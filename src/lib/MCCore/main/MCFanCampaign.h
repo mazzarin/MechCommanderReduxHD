@@ -44,6 +44,15 @@ namespace MCFanCampaign
     /// </summary>
     bool IsId(std::string_view id);
 
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md, CAMPAIGNS' pages): the game path of the picture the release ships for package
+    /// <paramref name="id"/>'s campaign in slot <paramref name="slot"/>, shown while the package isn't got:
+    /// <c>data\campaigns\&lt;id&gt;.&lt;slot&gt;.tga</c>, its first mission's briefing map as its package has it (the
+    /// release script copies it there, outside <see cref="Folder"/>, so a REMOVE keeps it). None for an id
+    /// <see cref="IsId"/> refuses or a slot not <see cref="OriginalSlot"/> or <see cref="ExpansionSlot"/>.
+    /// </summary>
+    std::optional<std::string> PicturePath(std::string_view id, std::string_view slot);
+
     /// <summary>A package played: its id and name, its folder and the folder its writes go to.</summary>
     struct MCPlayed
     {

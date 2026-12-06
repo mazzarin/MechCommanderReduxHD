@@ -41,6 +41,19 @@ namespace MCRmlArt
     /// </summary>
     std::string MapSource(std::string_view scenario, const std::optional<std::string>& package);
     /// <summary>
+    /// Port-only (SPEC-campaigns.md, CAMPAIGNS' pages): the picture the release ships for a fan campaign whose package
+    /// isn't got, <c>campaign:&lt;id&gt;.&lt;slot&gt;</c> (<c>campaign:dh42.original</c>): MCFanCampaign::PicturePath's
+    /// file, read from the release's own data whatever is in play (MCFanCampaign::MCReader) and drawn as <c>map:</c>'s,
+    /// with the pack's HD copy (found by its pixels) on HD.
+    /// </summary>
+    inline constexpr std::string_view CampaignScheme = "campaign:";
+
+    /// <summary>
+    /// The <c>campaign:</c> source of package <paramref name="id"/>'s campaign in slot <paramref name="slot"/> when the
+    /// release ships its picture; empty when it doesn't (a release before them) or can't name one.
+    /// </summary>
+    std::string CampaignPicture(std::string_view id, std::string_view slot);
+    /// <summary>
     /// Port-only (stage 8): a unit's outline as 1998's READY AREA tile draws it, each location coloured for its damage:
     /// <c>unit:mech/&lt;name index&gt;/&lt;states&gt;</c> or <c>unit:vehicle/...</c>, a state a location (0 to 3 its damage's
     /// fade, <c>-</c> unhurt, <c>x</c> none), from the logistics' icon shapes in the logistics' colours

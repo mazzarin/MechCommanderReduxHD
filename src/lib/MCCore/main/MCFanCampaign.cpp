@@ -39,6 +39,12 @@ namespace
     constexpr std::string_view ChangePart = "campaign.data";
 
     /// <summary>
+    /// The picture the release ships for a campaign whose package isn't got (MCFanCampaign::PicturePath): its id and
+    /// slot.
+    /// </summary>
+    constexpr std::string_view PictureFormat = "data\\campaigns\\{}.{}.tga";
+
+    /// <summary>
     /// <c>campaign.json</c>'s members the game reads: the package's id, name, version, size and campaigns; a campaign's
     /// slot, name, authors, credit and missions.
     /// </summary>
@@ -383,6 +389,16 @@ namespace
 bool MCFanCampaign::IsId(std::string_view id)
 {
     return !id.empty() && id.size() <= MostIdCharacters && id.front() != '-' && std::ranges::all_of(id, IsIdCharacter);
+}
+
+std::optional<std::string> MCFanCampaign::PicturePath(std::string_view id, std::string_view slot)
+{
+    if (!IsId(id) || (slot != OriginalSlot && slot != ExpansionSlot))
+    {
+        return std::nullopt;
+    }
+
+    return std::format(PictureFormat, id, slot);
 }
 
 auto MCFanCampaign::Find(const std::filesystem::path& gameFolder, const std::filesystem::path& userFolder,
