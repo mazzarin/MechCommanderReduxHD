@@ -47,8 +47,10 @@ public:
     void SetLauncherRoot(const std::filesystem::path& root) override;
     const std::filesystem::path& LauncherRoot() const override;
     /// <summary>Kept as set, never looked in: the files are in memory (a test of a fan campaign uses the disk).</summary>
-    void SetCampaignRoots(const std::filesystem::path& package, const std::filesystem::path& writes) override;
+    void SetCampaignRoots(const std::filesystem::path& package, const std::filesystem::path& writes,
+                          std::span<const std::filesystem::path> bases) override;
     const std::filesystem::path& CampaignRoot() const override;
+    std::span<const std::filesystem::path> CampaignBaseRoots() const override;
     const std::filesystem::path& CampaignWriteRoot() const override;
     std::filesystem::path Resolve(std::string_view gamePath) override;
     std::filesystem::path ResolveWrite(std::string_view gamePath, bool copyExisting) override;
@@ -88,5 +90,6 @@ private:
     std::filesystem::path _GameRoot;
     std::filesystem::path _LauncherRoot;
     std::filesystem::path _CampaignRoot;
+    std::vector<std::filesystem::path> _CampaignBaseRoots;
     std::filesystem::path _CampaignWriteRoot;
 };

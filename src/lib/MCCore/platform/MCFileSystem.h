@@ -22,8 +22,9 @@
 /// Port-only (Redux HD's fan campaigns, SPEC-campaigns.md): a fan campaign plays from its package's folder laid over
 /// the install (<see cref="SetCampaignRoots"/>), as its authors copied their files over their game folder, without
 /// touching the install's: a relative path is looked up in the campaign's own writes' folder, then the package, then
-/// the install, and the archives of both list together in name order (a package's archive named as the install's
-/// takes its place). Everything the game writes goes to the campaign's folder, but the player's own files
+/// the packages it sits on, top down ("Over other packages"), then the install, and the archives of all list together
+/// in name order (a package's archive named as one below it takes its place). Everything the game writes goes to the
+/// campaign's folder, but the player's own files
 /// (<see cref="IsPlayersFile"/>), which stay in the user folder the same in every campaign; the rest of the user
 /// folder (the game's own campaigns' saves) isn't seen, nor are the install's saves.
 ///
@@ -76,14 +77,23 @@ namespace MCFileSystem
     /// <summary>
     /// Port-only (Redux HD's fan campaigns): plays a fan campaign. <paramref name="package"/> is its package, its files
     /// as its authors laid them over the game folder, read and never written (never its saves nor the player's own
-    /// files, <see cref="IsPlayersFile"/>); <paramref name="writes"/> is where the game's writes for it go (made as
-    /// they're written; MCFanCampaign::Play makes it first), and the first place a file is looked for: its saves, the
-    /// temp files. Both empty: the game's own data.
+    /// files, <see cref="IsPlayersFile"/>); <paramref name="bases"/> the packages it sits on (SPEC-campaigns.md's "Over
+    /// other packages"), top first, read after it as it is, and before the install; <paramref name="writes"/> is where
+    /// the game's writes for it go (made as they're written; MCFanCampaign::Play makes it first), and the first place a
+    /// file is looked for: its saves, the temp files. A base's writes' folder is never read: the package's writes are its
+    /// own. Package and writes empty: the game's own data.
     /// </summary>
-    void SetCampaignRoots(const std::filesystem::path& package, const std::filesystem::path& writes);
+    void SetCampaignRoots(const std::filesystem::path& package, const std::filesystem::path& writes,
+                          std::span<const std::filesystem::path> bases = {});
 
-    /// <summary>The fan campaign's package folder, or empty when the game's own data plays.</summary>
+    /// <summary>
+    /// The fan campaign's package folder, or empty when the game's own data plays; never one of the packages it sits on
+    /// (<see cref="CampaignBaseRoots"/>).
+    /// </summary>
     const std::filesystem::path& CampaignRoot();
+
+    /// <summary>The folders of the packages the fan campaign's package sits on, top first; none over the install.</summary>
+    std::span<const std::filesystem::path> CampaignBaseRoots();
 
     /// <summary>The folder the fan campaign's writes go to, or empty when the game's own data plays.</summary>
     const std::filesystem::path& CampaignWriteRoot();
@@ -119,7 +129,8 @@ namespace MCFileSystem
     /// <summary>
     /// Maps a path as the game writes it to the file on disk, for reading. A relative path is taken from the user
     /// folder when it exists there (in a fan campaign, its writes' folder, SetCampaignRoots), else from the campaign's
-    /// package when it's there, else (a map or mod, IsLauncherContent) from the launcher's folder when it's there, else
+    /// package when it's there, else from the first package it sits on that has it, top down, else (a map or mod,
+    /// IsLauncherContent) from the launcher's folder when it's there, else
     /// from the game root; each component is matched without regard to case against what exists. Components that don't
     /// exist yet (a file about to be created) are kept as written. In a fan campaign, a save is its writes' folder's
     /// alone.
@@ -129,8 +140,9 @@ namespace MCFileSystem
 
     /// <summary>
     /// Maps a path to where the game may write it: under the user folder for a relative path (its folders are
-    /// created). When <paramref name="copyExisting"/> is set and the file exists only in the launcher's folder or the
-    /// install (as <see cref="Resolve"/> finds it), it is copied over first, so opening it for update changes the copy.
+    /// created). When <paramref name="copyExisting"/> is set and the file exists only in a fan campaign's packages, the
+    /// launcher's folder or the install (as <see cref="Resolve"/> finds it), it is copied over first, so opening it for
+    /// update changes the copy.
     /// </summary>
     std::filesystem::path ResolveWrite(std::string_view gamePath, bool copyExisting = false);
 

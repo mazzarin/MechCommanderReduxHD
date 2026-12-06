@@ -154,15 +154,22 @@ const std::filesystem::path& MCMemoryFileSource::LauncherRoot() const
     return _LauncherRoot;
 }
 
-void MCMemoryFileSource::SetCampaignRoots(const std::filesystem::path& package, const std::filesystem::path& writes)
+void MCMemoryFileSource::SetCampaignRoots(const std::filesystem::path& package, const std::filesystem::path& writes,
+                                          std::span<const std::filesystem::path> bases)
 {
     _CampaignRoot = package;
+    _CampaignBaseRoots.assign(bases.begin(), bases.end());
     _CampaignWriteRoot = writes;
 }
 
 const std::filesystem::path& MCMemoryFileSource::CampaignRoot() const
 {
     return _CampaignRoot;
+}
+
+std::span<const std::filesystem::path> MCMemoryFileSource::CampaignBaseRoots() const
+{
+    return _CampaignBaseRoots;
 }
 
 const std::filesystem::path& MCMemoryFileSource::CampaignWriteRoot() const
