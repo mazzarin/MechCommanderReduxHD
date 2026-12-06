@@ -8645,3 +8645,113 @@ TEST_CASE("hd art: the default fan campaigns' shared HD comes with the pack, a p
     same(MCHdArt::FindPicture(pixels[0], Width, Height), AheadFile({0, 0}, OwnSeed));
     same(MCHdArt::FindPicture(pixels[1], Width, Height), AheadFile({1, 0}, SharedSeed));
 }
+
+/// <summary>
+/// Port-only (SPEC-campaigns.md's "Over other packages"): a fan campaign's package that sits on others draws its HD over
+/// theirs, theirs top down: a numbered folder, a movie or a picture is the first's that made it; art a package changed
+/// that its HD hasn't made (its hd-unmade.txt) draws as the original, never from the HD of a package under it; art none
+/// made or changed is the pack's. Played without its bases, their HD and lists aren't read.
+/// </summary>
+TEST_CASE("hd art: a fan campaign over other packages draws its HD over theirs, theirs top down")
+{
+    constexpr int32_t Width = AheadWidth;
+    constexpr int32_t Height = AheadHeight;
+    constexpr uint8_t PackSeed = 1;
+    constexpr uint8_t OverSeed = 2;
+    constexpr uint8_t TopSeed = 3;
+    constexpr uint8_t BottomSeed = 4;
+    // Appearances: the package's HD's (the top base's too), one the package changed (the top base's HD has it), the top
+    // base's, one the top base changed (the bottom base's HD has it), the bottom base's, and one only the pack has.
+    constexpr int32_t OverMade = 40;
+    constexpr int32_t OverChanged = 41;
+    constexpr int32_t TopMade = 42;
+    constexpr int32_t TopChanged = 43;
+    constexpr int32_t BottomMade = 44;
+    constexpr int32_t PackOnly = 45;
+    const ScratchFolder scratch("campaign-hd-over");
+    const std::filesystem::path pack = scratch.Path() / "HD";
+    const std::filesystem::path campaigns = scratch.Path() / "Campaigns";
+    const std::filesystem::path package = campaigns / "over";
+    const std::filesystem::path top = campaigns / "top";
+    const std::filesystem::path bottom = campaigns / "bottom";
+    const std::filesystem::path writes = scratch.Path() / "user" / "Campaigns" / "over";
+    const std::array<std::filesystem::path, 2> bases = {top, bottom};
+    const auto appearance = [](int32_t number)
+    { return std::filesystem::path("objects") / "shapes90" / std::to_string(number) / "0"; };
+    const auto draw = [&](const std::filesystem::path& root, int32_t number, uint8_t seed)
+    {
+        std::filesystem::create_directories(root / appearance(number));
+        WriteBytes(root / appearance(number) / "0.hdf", AheadFile({0, 0}, seed));
+    };
+
+    for (int32_t number = OverMade; number <= PackOnly; ++number)
+    {
+        draw(pack, number, PackSeed);
+    }
+
+    draw(package / "HD", OverMade, OverSeed);
+    draw(top / "HD", OverMade, TopSeed);
+    draw(top / "HD", OverChanged, TopSeed);
+    draw(top / "HD", TopMade, TopSeed);
+    draw(bottom / "HD", TopChanged, BottomSeed);
+    draw(bottom / "HD", BottomMade, BottomSeed);
+    std::ofstream(package / "hd-unmade.txt", std::ios::binary)
+        << "# made by the import\nobjects/shapes90/41\nmovies/CHANGED.ivf\n";
+    std::ofstream(top / "hd-unmade.txt", std::ios::binary) << "# made by the import\nobjects/shapes90/43\n";
+    std::ofstream(bottom / "hd-unmade.txt", std::ios::binary) << "# made by the import\n";
+
+    // Movies: one the package changed (the top base's HD has it), one the top base's HD made; a picture the bottom base's
+    // HD has over the pack's.
+    const std::array<uint8_t, 1> movie = {1};
+    const std::filesystem::path movies = "movies";
+
+    for (const std::filesystem::path& root : {pack, top / "HD"})
+    {
+        std::filesystem::create_directories(root / movies);
+        WriteBytes(root / movies / "CHANGED.ivf", movie);
+        WriteBytes(root / movies / "TOP.ivf", movie);
+    }
+
+    std::vector<uint8_t> pixels(static_cast<size_t>(Width) * Height);
+    std::ranges::generate(pixels, [at = 0]() mutable { return static_cast<uint8_t>(at++); });
+    const std::string picture = MCHdArt::PictureName(MCHdArt::PictureHash(pixels, Width, Height)) + ".hdf";
+    WriteBytes(pack / "menus.hda", BuildArchive({Raw(picture, AheadFile({0, 0}, PackSeed))}));
+    std::filesystem::create_directories(bottom / "HD" / "menus");
+    WriteBytes(bottom / "HD" / "menus" / picture, AheadFile({0, 0}, BottomSeed));
+
+    const MCCampaignHdRestore restore;
+    GHdArt = 1;
+    MCFileSystem::SetCampaignRoots(package, writes, bases);
+    MCHdArt::SetPackFolder(pack);
+
+    const auto same = [](const std::shared_ptr<const MCHdArt::Frame>& found, const std::vector<uint8_t>& file)
+    {
+        REQUIRE(found != nullptr);
+        const auto decoded = MCHdArt::DecodeHdf(file, Width, Height);
+        REQUIRE(decoded.has_value());
+        CHECK(SameFrame(*found, *decoded));
+    };
+
+    const auto frameOf = [&](int32_t number) { return MCHdArt::FindInFolder(appearance(number), 0, Width, Height); };
+
+    same(frameOf(OverMade), AheadFile({0, 0}, OverSeed));
+    CHECK(frameOf(OverChanged) == nullptr);
+    same(frameOf(TopMade), AheadFile({0, 0}, TopSeed));
+    CHECK(frameOf(TopChanged) == nullptr);
+    same(frameOf(BottomMade), AheadFile({0, 0}, BottomSeed));
+    same(frameOf(PackOnly), AheadFile({0, 0}, PackSeed));
+    CHECK(!MCHdArt::FindMovie("changed").has_value());
+    CHECK(MCHdArt::FindMovie("top") == top / "HD" / movies / "TOP.ivf");
+    same(MCHdArt::FindPicture(pixels, Width, Height), AheadFile({0, 0}, BottomSeed));
+
+    // Without its bases (the packs found again): their HD and lists unread, the pack's in their place.
+    MCFileSystem::SetCampaignRoots(package, writes);
+    MCHdArt::SetPackFolder(pack);
+    same(frameOf(OverMade), AheadFile({0, 0}, OverSeed));
+    CHECK(frameOf(OverChanged) == nullptr);
+    same(frameOf(TopMade), AheadFile({0, 0}, PackSeed));
+    same(frameOf(TopChanged), AheadFile({0, 0}, PackSeed));
+    same(frameOf(BottomMade), AheadFile({0, 0}, PackSeed));
+    CHECK(MCHdArt::FindMovie("top") == pack / movies / "TOP.ivf");
+    same(MCHdArt::FindPicture(pixels, Width, Height), AheadFile({0, 0}, PackSeed));
+}

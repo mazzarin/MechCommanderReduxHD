@@ -20,7 +20,8 @@ struct MCFoundFile;
 /// <c>campaign.json</c>, in the game folder's <c>Campaigns\&lt;id&gt;\</c> (tools/campaigns/import_campaign.py in the
 /// workspace makes it). Played, it lies over the game's data as its authors copied their files over their game folder
 /// (MCFileSystem::SetCampaignRoots), and the game's writes for it (its saves, the temp files) go in the user folder's
-/// <c>Campaigns\&lt;id&gt;\</c>. The game starts in its own data (the command line's <c>--campaign &lt;id&gt;</c> starts it
+/// <c>Campaigns\&lt;id&gt;\</c>. A package may sit on others ("Over other packages": its <c>campaign.json</c>'s
+/// <c>"over"</c>), which then lie between it and the game's data; it plays only while the game folder has them all. The game starts in its own data (the command line's <c>--campaign &lt;id&gt;</c> starts it
 /// in a campaign instead: the tests'), and CAMPAIGNS, LOAD GAME and CONTINUE change it in place (<see cref="Change"/>).
 /// </summary>
 namespace MCFanCampaign
@@ -53,7 +54,9 @@ namespace MCFanCampaign
     /// </summary>
     std::optional<std::string> PicturePath(std::string_view id, std::string_view slot);
 
-    /// <summary>A package played: its id and name, its folder and the folder its writes go to.</summary>
+    /// <summary>
+    /// A package played: its id and name, its folder, the packages it sits on and the folder its writes go to.
+    /// </summary>
     struct MCPlayed
     {
         std::string Id;
@@ -63,11 +66,19 @@ namespace MCFanCampaign
         std::string Title;
         std::filesystem::path Package;
         std::filesystem::path Writes;
+        /// <summary>
+        /// The ids of the packages it sits on, bottom first, as its <c>campaign.json</c>'s <c>"over"</c> names them; and
+        /// their folders, top first, as they're read after its own (MCFileSystem::SetCampaignRoots). None: over the
+        /// game's data.
+        /// </summary>
+        std::vector<std::string> Over;
+        std::vector<std::filesystem::path> Bases;
     };
 
     /// <summary>
     /// The package <paramref name="id"/> in <paramref name="gameFolder"/>, its writes in <paramref name="userFolder"/>:
-    /// its folder there, holding a <c>campaign.json</c> that names it. Else why it can't play.
+    /// its folder there, holding a <c>campaign.json</c> that names it, and every package its <c>"over"</c> names there
+    /// (each a package naming a campaign, not it, over the game's data itself: one level only). Else why it can't play.
     /// </summary>
     std::expected<MCPlayed, std::string> Find(const std::filesystem::path& gameFolder,
                                               const std::filesystem::path& userFolder, std::string_view id);
@@ -170,6 +181,11 @@ namespace MCFanCampaign
         /// <summary>Its campaigns, MechCommander's slot first.</summary>
         std::vector<MCCampaign> Campaigns;
         /// <summary>
+        /// The ids of the packages it sits on, bottom first, as its <c>campaign.json</c>'s <c>"over"</c> names them
+        /// (SPEC-campaigns.md's "Over other packages"); none: over the game's data.
+        /// </summary>
+        std::vector<std::string> Over;
+        /// <summary>
         /// Whether the game folder no longer has it (<see cref="Known"/>'s): known by what was kept of it as it was played,
         /// its saves left in the user folder.
         /// </summary>
@@ -180,25 +196,28 @@ namespace MCFanCampaign
     };
 
     /// <summary>
-    /// The packages in <paramref name="gameFolder"/>'s <c>Campaigns</c> folder, by id: each a folder holding a
-    /// <c>campaign.json</c> that names it and a campaign; one that doesn't is left out, the log saying why. Each
-    /// <c>campaign.json</c> read once, and again once it changes (its size or time). The game's thread's.
+    /// The packages in <paramref name="gameFolder"/>'s <c>Campaigns</c> folder that can play, by id: each a folder
+    /// holding a <c>campaign.json</c> that names it and a campaign, and every package its <c>"over"</c> names (as
+    /// <see cref="Find"/> checks them); one that doesn't is left out, the log saying why (once each time the why
+    /// changes). Each <c>campaign.json</c> read once, and again once it changes (its size or time). The game's thread's.
     /// </summary>
     std::vector<MCPackage> Installed(const std::filesystem::path& gameFolder);
 
     /// <summary>
     /// The packages the game knows: those installed (<see cref="Installed"/>), then those removed whose saves the user
     /// folder keeps (each played once: its <c>Campaigns\&lt;id&gt;\campaign.json</c> there, what <see cref="Play"/> kept of
-    /// its own), by id. The game's thread's.
+    /// its own), by id. One the game folder has but that can't play (a package it sits on missing) is a removed one.
+    /// The game's thread's.
     /// </summary>
     std::vector<MCPackage> Known(const std::filesystem::path& gameFolder, const std::filesystem::path& userFolder);
 
     /// <summary>
     /// Port-only (SPEC-campaigns.md: LOAD GAME's ALL, the main menu's CONTINUE, CAMPAIGNS' pages): a campaign's data
     /// read without playing it, as the game's files would be were it in play: the release's own (<paramref name="id"/>
-    /// none), or package <paramref name="id"/>'s over it, its writes (its saves) in the user folder, from the folders the
-    /// game's files are set to now (MCFileSystem's). Its archives are opened at its first read from them. Any thread's,
-    /// once made on the game's; one read at a time.
+    /// none), or package <paramref name="id"/>'s over it (and over the packages it sits on, as <see cref="Installed"/>
+    /// finds them), its writes (its saves) in the user folder, from the folders the game's files are set to now
+    /// (MCFileSystem's). Its archives are opened at its first read from them. Any thread's, once made on the game's;
+    /// one read at a time.
     /// </summary>
     class MCReader
     {

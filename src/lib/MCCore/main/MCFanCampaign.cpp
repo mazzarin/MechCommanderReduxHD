@@ -67,6 +67,12 @@ namespace
     constexpr std::string_view CreditPageMember = "credit_page";
     constexpr std::string_view TitleMember = "title";
 
+    /// <summary>
+    /// <c>campaign.json</c>'s list of the packages a package sits on, bottom first (SPEC-campaigns.md's "Over other
+    /// packages").
+    /// </summary>
+    constexpr std::string_view OverMember = "over";
+
     /// <summary>The archives' pattern (the game's FastFiles, MCSystemConfig's OpenGameFastFiles).</summary>
     constexpr std::string_view ArchivePattern = "*.fst";
 
@@ -224,7 +230,100 @@ namespace
         }
 
         std::ranges::stable_sort(package.Campaigns, {}, &MCFanCampaign::MCCampaign::Expansion);
+
+        // The packages it sits on: a list of ids, or none (over the game's data).
+        if (const auto over = manifest.find(OverMember); over != manifest.end())
+        {
+            if (!over->is_array() ||
+                !std::ranges::all_of(*over, [](const nlohmann::json& base)
+                                     { return base.is_string() && MCFanCampaign::IsId(base.get<std::string>()); }))
+            {
+                return std::unexpected(
+                    std::format("its {}'s \"{}\" isn't a list of package ids", MCFanCampaign::Manifest, OverMember));
+            }
+
+            for (const nlohmann::json& base : *over)
+            {
+                package.Over.push_back(base.get<std::string>());
+            }
+        }
+
         return package;
+    }
+
+    /// <summary>
+    /// The package <paramref name="id"/> in folder <paramref name="folder"/> as ReadManifest reads it, naming a campaign
+    /// (one naming none isn't listed); else why not.
+    /// </summary>
+    std::expected<MCFanCampaign::MCPackage, std::string> ReadPackage(const std::filesystem::path& folder,
+                                                                     std::string_view id)
+    {
+        std::expected<MCFanCampaign::MCPackage, std::string> package = ReadManifest(folder, id);
+
+        if (package.has_value() && package->Campaigns.empty())
+        {
+            return std::unexpected(std::format("its {} names no campaign", MCFanCampaign::Manifest));
+        }
+
+        return package;
+    }
+
+    /// <summary>
+    /// A package a package sits on, as the checks of its <c>"over"</c> (OverRefused) find it by id: its own
+    /// <c>"over"</c>, else why the game folder hasn't it as a package.
+    /// </summary>
+    using MCBaseLookup = std::function<std::expected<std::vector<std::string>, std::string>(const std::string& id)>;
+
+    /// <summary>
+    /// Why <paramref name="package"/> can't sit on the packages its <c>campaign.json</c>'s <c>"over"</c> names; none
+    /// when it can: each a package the game folder has (<paramref name="baseOf"/>), not it, named once, and over the
+    /// game's data itself (one level only: SPEC-campaigns.md's "Over other packages"). The why names the base.
+    /// </summary>
+    std::optional<std::string> OverRefused(const MCFanCampaign::MCPackage& package, const MCBaseLookup& baseOf)
+    {
+        for (const std::string& base : package.Over)
+        {
+            if (base == package.Id)
+            {
+                return std::format("its {}'s \"{}\" names it", MCFanCampaign::Manifest, OverMember);
+            }
+
+            if (std::ranges::count(package.Over, base) > 1)
+            {
+                return std::format("its {}'s \"{}\" names {} twice", MCFanCampaign::Manifest, OverMember, base);
+            }
+
+            const std::expected<std::vector<std::string>, std::string> over = baseOf(base);
+
+            if (!over)
+            {
+                return std::format("{}, which it sits on, isn't a package of the game folder's: {}", base,
+                                   over.error());
+            }
+
+            if (!over->empty())
+            {
+                return std::format("{}, which it sits on, sits on other packages itself (one level only)", base);
+            }
+        }
+
+        return std::nullopt;
+    }
+
+    /// <summary>
+    /// The folders of the packages <paramref name="package"/> sits on, beside its own, top first: the order the game's
+    /// files are looked for in them (MCFileSystem::SetCampaignRoots).
+    /// </summary>
+    std::vector<std::filesystem::path> BaseFoldersOf(const MCFanCampaign::MCPackage& package)
+    {
+        std::vector<std::filesystem::path> folders;
+
+        for (const std::string& base : package.Over | std::views::reverse)
+        {
+            folders.push_back(package.Folder.parent_path() / MCFileSystem::FromUtf8(base));
+        }
+
+        return folders;
     }
 
     /// <summary>A <c>campaign.json</c> as read, with its file's size and time when it was (Installed's).</summary>
@@ -284,12 +383,7 @@ namespace
             }
             else
             {
-                read.Package = ReadManifest(entries->path(), id);
-
-                if (read.Package.has_value() && read.Package->Campaigns.empty())
-                {
-                    read.Package = std::unexpected(std::format("its {} names no campaign", MCFanCampaign::Manifest));
-                }
+                read.Package = ReadPackage(entries->path(), id);
 
                 if (!read.Package)
                 {
@@ -309,6 +403,58 @@ namespace
         kept = std::move(seen);
         std::ranges::sort(packages, {}, &MCFanCampaign::MCPackage::Id);
         return packages;
+    }
+
+    /// <summary>The why each package of a game folder that can't play was left out (Playable's), by its folder.</summary>
+    std::map<std::filesystem::path, std::string>& LoggedRefusals()
+    {
+        static std::map<std::filesystem::path, std::string> logged;
+        return logged;
+    }
+
+    /// <summary>
+    /// The packages of <paramref name="listed"/> (a game folder's, PackagesIn's) that can play: each with every package
+    /// it sits on among them (OverRefused). One that can't is left out, the log saying why each time the why changes.
+    /// </summary>
+    std::vector<MCFanCampaign::MCPackage> Playable(std::vector<MCFanCampaign::MCPackage> listed)
+    {
+        const MCBaseLookup baseOf =
+            [&listed](const std::string& id) -> std::expected<std::vector<std::string>, std::string>
+        {
+            const auto found = std::ranges::find(listed, id, &MCFanCampaign::MCPackage::Id);
+
+            if (found == listed.end())
+            {
+                return std::unexpected(std::string("the game folder hasn't it"));
+            }
+
+            return found->Over;
+        };
+
+        std::map<std::filesystem::path, std::string> refused;
+
+        for (const MCFanCampaign::MCPackage& package : listed)
+        {
+            if (std::optional<std::string> why = OverRefused(package, baseOf); why.has_value())
+            {
+                refused.emplace(package.Folder, std::move(*why));
+            }
+        }
+
+        for (const auto& [folder, why] : refused)
+        {
+            if (const auto logged = LoggedRefusals().find(folder);
+                logged == LoggedRefusals().end() || logged->second != why)
+            {
+                SDL_Log("Campaign: the package in %s is left out: %s", MCFileSystem::ToUtf8(folder).c_str(),
+                        why.c_str());
+            }
+        }
+
+        LoggedRefusals() = std::move(refused);
+        std::erase_if(listed, [](const MCFanCampaign::MCPackage& package)
+                      { return LoggedRefusals().contains(package.Folder); });
+        return listed;
     }
 
     /// <summary>A file's bytes; none, the log told, when it can't be read whole.</summary>
@@ -426,11 +572,33 @@ auto MCFanCampaign::Find(const std::filesystem::path& gameFolder, const std::fil
             std::format("the campaign {} in {}: {}", id, MCFileSystem::ToUtf8(package), manifest.error()));
     }
 
+    // The packages it sits on, each read as it is now (a start's, a change's: a few small files).
+    const MCBaseLookup baseOf =
+        [&package](const std::string& base) -> std::expected<std::vector<std::string>, std::string>
+    {
+        std::expected<MCPackage, std::string> read =
+            ReadPackage(package.parent_path() / MCFileSystem::FromUtf8(base), base);
+
+        if (!read)
+        {
+            return std::unexpected(std::move(read.error()));
+        }
+
+        return std::move(read->Over);
+    };
+
+    if (const std::optional<std::string> refused = OverRefused(*manifest, baseOf); refused.has_value())
+    {
+        return std::unexpected(std::format("the campaign {} in {}: {}", id, MCFileSystem::ToUtf8(package), *refused));
+    }
+
     return MCPlayed{.Id = std::string(id),
                     .Name = manifest->Name,
                     .Title = manifest->Title,
                     .Package = package,
-                    .Writes = userFolder / MCFileSystem::FromUtf8(Folder) / MCFileSystem::FromUtf8(id)};
+                    .Writes = userFolder / MCFileSystem::FromUtf8(Folder) / MCFileSystem::FromUtf8(id),
+                    .Over = manifest->Over,
+                    .Bases = BaseFoldersOf(*manifest)};
 }
 
 auto MCFanCampaign::Choose(const std::filesystem::path& gameFolder, const std::filesystem::path& userFolder,
@@ -469,9 +637,16 @@ void MCFanCampaign::Play(std::optional<MCPlayed> played)
     }
 
     WriteRecord(*played);
-    MCFileSystem::SetCampaignRoots(played->Package, played->Writes);
-    SDL_Log("Campaign: %s (%s), from %s; its saves in %s", played->Name.c_str(), played->Id.c_str(),
-            MCFileSystem::ToUtf8(played->Package).c_str(), MCFileSystem::ToUtf8(played->Writes).c_str());
+    MCFileSystem::SetCampaignRoots(played->Package, played->Writes, played->Bases);
+    std::string over;
+
+    for (const std::string& base : played->Over | std::views::reverse)
+    {
+        over += std::format(", then {}", base);
+    }
+
+    SDL_Log("Campaign: %s (%s), from %s%s; its saves in %s", played->Name.c_str(), played->Id.c_str(),
+            MCFileSystem::ToUtf8(played->Package).c_str(), over.c_str(), MCFileSystem::ToUtf8(played->Writes).c_str());
 }
 
 auto MCFanCampaign::InPlay() -> const std::optional<MCPlayed>&
@@ -507,6 +682,14 @@ bool MCFanCampaign::Change(const std::optional<std::string>& id)
         if (!found)
         {
             SDL_Log("Campaign: the data stays as it is: %s", found.error().c_str());
+            return false;
+        }
+
+        // Its bases' files are read as its own are: none the updater is changing.
+        if (const auto changing = std::ranges::find_if(found->Over, UpdaterChanging); changing != found->Over.end())
+        {
+            SDL_Log("Campaign: the data stays as it is: the updater is changing %s's files, which %s sits on",
+                    changing->c_str(), id->c_str());
             return false;
         }
 
@@ -587,7 +770,7 @@ auto MCFanCampaign::Installed(const std::filesystem::path& gameFolder) -> std::v
 {
     // No game folder (a test's files in memory): none, rather than a Campaigns folder where the game runs.
     return gameFolder.empty() ? std::vector<MCPackage>{}
-                              : PackagesIn(gameFolder / MCFileSystem::FromUtf8(Folder), KeptManifests());
+                              : Playable(PackagesIn(gameFolder / MCFileSystem::FromUtf8(Folder), KeptManifests()));
 }
 
 auto MCFanCampaign::Known(const std::filesystem::path& gameFolder, const std::filesystem::path& userFolder)
@@ -704,7 +887,13 @@ MCFanCampaign::MCReader::MCReader(std::optional<std::string> id)
     if (_Id.has_value())
     {
         const std::filesystem::path folder = MCFileSystem::FromUtf8(Folder) / MCFileSystem::FromUtf8(*_Id);
-        files.SetCampaignRoots(MCFileSystem::GameRoot() / folder, MCFileSystem::UserRoot() / folder);
+        // The packages it sits on as the game folder has them (Installed checks them, its manifests read once): one it
+        // can't play (removed, a base missing) is read over the game's data alone, as before there were bases.
+        const std::vector<MCPackage> installed = Installed(MCFileSystem::GameRoot());
+        const auto package = std::ranges::find(installed, *_Id, &MCPackage::Id);
+        files.SetCampaignRoots(MCFileSystem::GameRoot() / folder, MCFileSystem::UserRoot() / folder,
+                               package != installed.end() ? BaseFoldersOf(*package)
+                                                          : std::vector<std::filesystem::path>());
     }
 }
 

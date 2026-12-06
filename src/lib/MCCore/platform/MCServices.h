@@ -122,13 +122,17 @@ public:
     virtual const std::filesystem::path& LauncherRoot() const = 0;
 
     /// <summary>
-    /// Sets a fan campaign's package folder, laid over the install, and the folder the campaign's writes go to (empty:
-    /// none, the game's own data).
+    /// Sets a fan campaign's package folder, laid over the folders of the packages it sits on (<paramref name="bases"/>,
+    /// top first), laid over the install, and the folder the campaign's writes go to (empty: none, the game's own data).
     /// </summary>
-    virtual void SetCampaignRoots(const std::filesystem::path& package, const std::filesystem::path& writes) = 0;
+    virtual void SetCampaignRoots(const std::filesystem::path& package, const std::filesystem::path& writes,
+                                  std::span<const std::filesystem::path> bases) = 0;
 
     /// <summary>The fan campaign's package folder, or empty.</summary>
     virtual const std::filesystem::path& CampaignRoot() const = 0;
+
+    /// <summary>The folders of the packages the fan campaign's sits on, top first; none over the install.</summary>
+    virtual std::span<const std::filesystem::path> CampaignBaseRoots() const = 0;
 
     /// <summary>The folder a fan campaign's writes go to, or empty.</summary>
     virtual const std::filesystem::path& CampaignWriteRoot() const = 0;
@@ -193,8 +197,10 @@ public:
     const std::filesystem::path& UserRoot() const override;
     void SetLauncherRoot(const std::filesystem::path& root) override;
     const std::filesystem::path& LauncherRoot() const override;
-    void SetCampaignRoots(const std::filesystem::path& package, const std::filesystem::path& writes) override;
+    void SetCampaignRoots(const std::filesystem::path& package, const std::filesystem::path& writes,
+                          std::span<const std::filesystem::path> bases) override;
     const std::filesystem::path& CampaignRoot() const override;
+    std::span<const std::filesystem::path> CampaignBaseRoots() const override;
     const std::filesystem::path& CampaignWriteRoot() const override;
     std::filesystem::path Resolve(std::string_view gamePath) override;
     std::filesystem::path ResolveWrite(std::string_view gamePath, bool copyExisting) override;
@@ -232,7 +238,10 @@ private:
     /// </summary>
     bool PackageMayGive(std::string_view gamePath) const;
 
-    /// <summary>The fan campaign package's copy of <paramref name="gamePath"/>, when it holds one; else none.</summary>
+    /// <summary>
+    /// The fan campaign's copy of <paramref name="gamePath"/>: its package's when it holds one, else the first of the
+    /// packages it sits on, top down, that does; else none.
+    /// </summary>
     std::optional<std::filesystem::path> InCampaignFolder(std::string_view gamePath) const;
 
     /// <summary>
@@ -245,8 +254,11 @@ private:
     std::filesystem::path _UserRoot;
     /// <summary>A launcher's folder, read for its maps and mods only and never written (empty: none).</summary>
     std::filesystem::path _LauncherRoot;
-    /// <summary>A fan campaign's package, read and never written (empty: none).</summary>
-    std::filesystem::path _CampaignRoot;
+    /// <summary>
+    /// A fan campaign's package, then the packages it sits on, top first (SetCampaignRoots' bases): read in that order,
+    /// and never written (empty: none).
+    /// </summary>
+    std::vector<std::filesystem::path> _CampaignRoots;
     /// <summary>The folder a fan campaign's writes go to (empty: none).</summary>
     std::filesystem::path _CampaignWriteRoot;
 };

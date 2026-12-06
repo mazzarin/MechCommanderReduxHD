@@ -13,6 +13,7 @@
 #include "TestGame.h"
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiGlobals.h"
+#include "logistics/MCCampaignsMenu.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuScreens.h"
@@ -5719,6 +5720,209 @@ TEST_CASE("updater: a definitive package the player took out stays out through l
     publish("v3", 4);
     update();
     CHECK_EQ(Read(mission), std::string("dh42 mission one, v3"));
+}
+
+namespace
+{
+    // Port-only (SPEC-campaigns.md's Over other packages): a package that sits on others, as LosTech for Prometheus sits
+    // on Darkest Hours and Prometheus.
+
+    constexpr std::string_view LosTech = "lostech09";
+    /// <summary>A second package over dh42 alone: REMOVE's question on dh42 names two.</summary>
+    constexpr std::string_view Dh42Mod = "dh42-mod";
+
+    /// <summary>
+    /// <paramref name="list"/> with the package <paramref name="id"/> definitive or not (<paramref name="definitive"/>)
+    /// and over the packages <paramref name="over"/> (none: over the install).
+    /// </summary>
+    MCContentList::MCList Laid(MCContentList::MCList list, std::string_view id, bool definitive,
+                               std::vector<std::string> over = {})
+    {
+        const auto package = std::ranges::find(list.Packages, id, &MCContentList::MCPackage::Id);
+        REQUIRE(package != list.Packages.end());
+        package->Definitive = definitive;
+        package->Over = std::move(over);
+        return list;
+    }
+
+    /// <summary>Whether the copy's record has the package <paramref name="id"/>.</summary>
+    bool HasPackage(const MCHostedRelease& release, std::string_view id)
+    {
+        return InstalledSets(release).contains(MCContentList::CampaignSet(id));
+    }
+
+    /// <summary>The packages the copy keeps as taken out (<c>sets.json</c>'s "removed").</summary>
+    MCContentUpdater::MCPackageIds TakenOut(const MCHostedRelease& release)
+    {
+        const auto choice = MCContentUpdater::Choice(*MakeDisk(), release.Game.Path());
+        REQUIRE(choice.has_value());
+        return choice->Removed;
+    }
+
+    /// <summary>Whether CAMPAIGNS lists the package <paramref name="id"/> (the updater's packages).</summary>
+    bool ListedInCampaigns(std::string_view id)
+    {
+        return std::ranges::any_of(MCUpdater::CampaignPackages(),
+                                   [&](const MCUpdater::MCCampaignPackage& package) { return package.Id == id; });
+    }
+}
+
+TEST_CASE(
+    "updater: REMOVE of a package takes the packages over it out with it offline, kept as taken out, its question "
+    "naming them; GET of it brings them back")
+{
+    MCHostedRelease release("campaign-over-remove");
+    const std::filesystem::path& game = release.Game.Path();
+    MCContentList::MCList list = release.List;
+
+    for (const std::string_view id : {Dh42, Prom, LosTech, Dh42Mod})
+    {
+        list = WithPackage(release, std::move(list), id, "v1");
+    }
+
+    list = Laid(Laid(Laid(Laid(std::move(list), Dh42, true), Prom, true), LosTech, true, {"dh42", "prom"}), Dh42Mod,
+                true, {"dh42"});
+    release.SetList(std::move(list));
+    UpdateToRelease2(release);
+
+    for (const std::string_view id : {Dh42, Prom, LosTech, Dh42Mod})
+    {
+        REQUIRE(HasPackage(release, id));
+    }
+
+    const auto reachable = std::make_shared<std::atomic<bool>>(false);
+    MCUpdaterScope scope(release, false,
+                         [host = release.Host.Path(), reachable]() -> std::unique_ptr<MCContentStage::MCSource>
+                         {
+                             if (*reachable)
+                             {
+                                 return std::make_unique<MCFolderSource>(host);
+                             }
+
+                             return UnreachableSource();
+                         });
+    const std::vector<std::string> bases = {"dh42", "prom"};
+    const MCContentUpdater::MCPackageIds takenOut = {"lostech09", "prom"};
+    CHECK(Row(LosTech).Over == bases);
+    CHECK(Row(Dh42).Over.empty());
+
+    // REMOVE's question names the packages over the one it takes out, as the list names them; one over none, its own.
+    CHECK_EQ(MCCampaignsMenu::RemoveText(std::string(Prom)),
+             std::string("Its campaigns and solo missions go, and Package lostech09's with them. Their saves stay."));
+    CHECK_EQ(MCCampaignsMenu::RemoveText(std::string(Dh42)),
+             std::string("Its campaigns and solo missions go, and Package lostech09's and Package dh42-mod's with "
+                         "them. Their saves stay."));
+    CHECK_EQ(MCCampaignsMenu::RemoveText(std::string(LosTech)),
+             std::string("Its campaigns and solo missions go. Its saves stay."));
+
+    // A REMOVE that fails (another copy staging an update) fails lostech09's row with prom's; its RETRY is prom's GET,
+    // which takes both off the packages taken out, as they were.
+    {
+        const std::unique_ptr<MCUpdateLock> other = MCUpdateLock::Open(game, MCUpdateLock::StagingLock);
+        REQUIRE(other != nullptr);
+        REQUIRE(other->TryExclusive());
+        MCUpdater::RemoveCampaign(Prom);
+        CHECK(Row(Prom).Stage == MCStage::Failed);
+        CHECK(Row(LosTech).Stage == MCStage::Failed);
+        CHECK(TakenOut(release) == takenOut);
+    }
+
+    MCUpdater::GetCampaign(LosTech);
+    REQUIRE(FramesUntilIdle());
+    CHECK(Row(Prom).Chosen);
+    CHECK(Row(LosTech).Chosen);
+    CHECK(Row(LosTech).Stage == MCStage::None);
+    CHECK(TakenOut(release).empty());
+
+    // REMOVE of prom with the host out of reach: lostech09 goes with it, removing as it does; dh42-mod, over dh42
+    // alone, stays.
+    MCUpdater::RemoveCampaign(Prom);
+    CHECK(!Row(Prom).Chosen);
+    const MCUpdater::MCCampaignPackage removing = Row(LosTech);
+    CHECK(!removing.Chosen);
+    CHECK(MCMainMenuModel::PackageState(removing, true).Stage == MCMainMenuModel::MCPackageStage::Removing);
+    CHECK(Row(Dh42Mod).Chosen);
+    REQUIRE(FramesUntil([] { return !Row(Prom).Installed; }));
+    REQUIRE(FramesUntilIdle());
+    CHECK(!HasPackage(release, Prom));
+    CHECK(!HasPackage(release, LosTech));
+    CHECK(HasPackage(release, Dh42));
+    CHECK(HasPackage(release, Dh42Mod));
+    CHECK(!std::filesystem::exists(game / "Campaigns" / "prom" / "campaign.json"));
+    CHECK(!std::filesystem::exists(game / "Campaigns" / "lostech09" / "missions" / "m01.fit"));
+    CHECK(!std::filesystem::exists(game / "Campaigns" / "lostech09" / "HD" / "briefing.hda"));
+    CHECK_EQ(Read(game / "Campaigns" / "dh42-mod" / "missions" / "m01.fit"), std::string("dh42-mod mission one, v1"));
+    CHECK(TakenOut(release) == takenOut);
+
+    // Without prom, lostech09 isn't listed, nor got alone.
+    CHECK(!ListedInCampaigns(LosTech));
+    MCUpdater::GetCampaign(LosTech);
+    REQUIRE(FramesUntilIdle());
+    CHECK(!HasPackage(release, LosTech));
+    CHECK(TakenOut(release) == takenOut);
+
+    // GET of prom brings lostech09 back with it, neither taken out any more.
+    *reachable = true;
+    MCUpdater::GetCampaign(Prom);
+    CHECK(Row(LosTech).Chosen);
+    CHECK(Row(LosTech).Stage == MCStage::Downloading);
+    REQUIRE(FramesUntil([] { return Row(Prom).Installed && Row(LosTech).Installed; }));
+    REQUIRE(FramesUntilIdle());
+    CHECK(HasPackage(release, Prom));
+    CHECK(HasPackage(release, LosTech));
+    CHECK_EQ(Read(game / "Campaigns" / "lostech09" / "missions" / "m01.fit"), std::string("lostech09 mission one, v1"));
+    CHECK(TakenOut(release).empty());
+}
+
+TEST_CASE("updater: an update or a new install plans a package over others only with all its bases; GET of the base "
+          "the copy lacks brings it")
+{
+    MCHostedRelease release("campaign-over-plan");
+    const std::filesystem::path& game = release.Game.Path();
+    MCContentList::MCList list = release.List;
+
+    for (const std::string_view id : {Dh42, Prom, LosTech})
+    {
+        list = WithPackage(release, std::move(list), id, "v1");
+    }
+
+    // prom an add-on: a copy without it never gets lostech09, definitive as it is.
+    release.SetList(Laid(Laid(std::move(list), Dh42, true), LosTech, true, {"dh42", "prom"}));
+    UpdateToRelease2(release);
+    CHECK(HasPackage(release, Dh42));
+    CHECK(!HasPackage(release, Prom));
+    CHECK(!HasPackage(release, LosTech));
+    CHECK(!std::filesystem::exists(game / "Campaigns" / "lostech09"));
+
+    {
+        MCFolderSource source(release.Host.Path());
+        const auto change = MCContentUpdater::CheckSets(release.Setup(), *MakeDisk(), source);
+        REQUIRE(change.has_value());
+        CHECK(!change->has_value());
+    }
+
+    {
+        MCUpdaterScope scope(release, false);
+        CHECK(!ListedInCampaigns(LosTech));
+        MCUpdater::GetCampaign(Prom);
+        CHECK(Row(LosTech).Chosen);
+        REQUIRE(FramesUntil([] { return Row(Prom).Installed && Row(LosTech).Installed; }));
+        REQUIRE(FramesUntilIdle());
+    }
+
+    CHECK(HasPackage(release, LosTech));
+    CHECK_EQ(Read(game / "Campaigns" / "lostech09" / "missions" / "m01.fit"), std::string("lostech09 mission one, v1"));
+
+    // A new install, which has no add-on: dh42 alone.
+    const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+    MCFolderSource source(release.Host.Path());
+    std::filesystem::remove_all(game);
+    std::filesystem::create_directories(game);
+    REQUIRE(MCContentUpdater::Choose(*disk, game, WithHd).has_value());
+    REQUIRE(MCContentUpdater::Install(release.Setup(), *disk, source, GoOn).has_value());
+    REQUIRE(MCContentSwap::Run(*disk, game).Outcome == MCContentSwap::MCOutcome::Swapped);
+    CHECK(InstalledSets(release) == WithDh42);
+    CHECK(!std::filesystem::exists(game / "Campaigns" / "lostech09"));
 }
 
 TEST_CASE("updater: a package's download that can't reach the host fails as Unreachable on its row alone; GET tries "

@@ -205,9 +205,17 @@ namespace MCMainMenuModel
     MCCampaignList Campaigns();
 
     /// <summary>
+    /// Port-only (SPEC-campaigns.md's Over other packages): the updater's packages the copy is to have that sit on
+    /// package <paramref name="id"/> (OfferedPackages' Over names it), which its REMOVE takes out with it, in the list's
+    /// order.
+    /// </summary>
+    std::vector<MCUpdater::MCCampaignPackage> PackagesOver(const std::string& id);
+
+    /// <summary>
     /// Port-only (SPEC-campaigns.md): REMOVE on package <paramref name="id"/>: when its data plays or its campaign is held,
-    /// the game's own data changed back to first (over the painting, as MULTIPLAYER's), the campaign it holds let go;
-    /// then taken out (MCUpdater::RemoveCampaign). Its saves stay.
+    /// or a package's over it (<see cref="PackagesOver"/>, going with it), the game's own data changed back to first (over
+    /// the painting, as MULTIPLAYER's), the campaign it holds let go; then taken out (MCUpdater::RemoveCampaign). Its
+    /// saves stay.
     /// </summary>
     void RemovePackage(const std::string& id);
 

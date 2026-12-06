@@ -906,6 +906,56 @@ TEST_CASE("content list: a definitive package says so, an add-on doesn't; the fl
     CHECK(!MCContentList::Read(notTrue.dump()).has_value());
 }
 
+TEST_CASE("content list: a package over others names them, bottom first, each a package listed before it, never "
+          "itself, over none itself; the packages over one are found")
+{
+    // Port-only (Redux HD's fan campaigns, SPEC-campaigns.md's Over other packages: LosTech for Prometheus over Darkest
+    // Hours and Prometheus).
+    MCContentList::MCList list{.Format = 2, .Release = 14, .LowestProgram = 1};
+    list.Packages = {{.Id = "dh42", .Version = "4.2", .Name = "Darkest Hours 4.2", .Definitive = true},
+                     {.Id = "prometheus", .Version = "1.0", .Name = "Prometheus 1.0", .Definitive = true},
+                     {.Id = "lostech09",
+                      .Version = "0.9",
+                      .Name = "LosTech for Prometheus",
+                      .Definitive = true,
+                      .Over = {"dh42", "prometheus"}},
+                     {.Id = "dh42-mod", .Version = "1", .Name = "A mod", .Over = {"dh42"}},
+                     {.Id = "late", .Version = "1", .Name = "Listed last"}};
+    const std::string written = MCContentList::Write(list);
+    const auto read = MCContentList::Read(written);
+    REQUIRE(read.has_value());
+    CHECK(read->Packages == list.Packages);
+    CHECK_EQ(MCContentList::Write(*read), written);
+    CHECK(!MCUpdateJson::Object(written)["packages"][0].contains("over"));
+    const std::vector<std::string> overDh42 = {"lostech09", "dh42-mod"};
+    CHECK(MCContentList::PackagesOver(read->Packages, "dh42") == overDh42);
+    CHECK(MCContentList::PackagesOver(read->Packages, "prometheus") == std::vector<std::string>{"lostech09"});
+    CHECK(MCContentList::PackagesOver(read->Packages, "lostech09").empty());
+
+    // Refused: a base the list doesn't hold, one listed after it, itself, one over others itself, one named twice, and
+    // "over" not a list of names.
+    const auto refused = [&](std::vector<std::string> over)
+    {
+        MCContentList::MCList bad = list;
+        bad.Packages[2].Over = std::move(over);
+        return !MCContentList::Read(MCContentList::Write(bad)).has_value();
+    };
+
+    CHECK(refused({"dh42", "elsewhere"}));
+    CHECK(refused({"dh42", "late"}));
+    CHECK(refused({"dh42", "lostech09"}));
+    CHECK(refused({"dh42", "dh42"}));
+
+    // Prometheus over Darkest Hours: LosTech for Prometheus would be over a package over another.
+    MCContentList::MCList overOver = list;
+    overOver.Packages[1].Over = {"dh42"};
+    CHECK(!MCContentList::Read(MCContentList::Write(overOver)).has_value());
+
+    MCUpdateJson::MCJson notNames = MCUpdateJson::Object(written);
+    notNames["packages"][2]["over"] = "dh42";
+    CHECK(!MCContentList::Read(notNames.dump()).has_value());
+}
+
 TEST_CASE("content list: paths outside the folder, alike but for case, or that Windows can't hold are refused")
 {
     for (const std::string_view good :
