@@ -799,14 +799,14 @@ namespace
 namespace
 {
     /// <summary>
-    /// 1-1 on the scripted orders as single player plays it with two light 'Mechs (the recorded run): its lance lost at
-    /// 530 of the mission's seconds, so its three objectives failed in turn, then its script's big loss
-    /// (PLAYER_LOST_BIG).
+    /// 1-1 on the scripted orders as single player plays it with its starting lance (the recorded run): its three
+    /// objectives met in turn, then its script's big win (PLAYER_WIN_BIG).
     /// </summary>
-    constexpr std::array<MCObjectiveStep, 3> MissionOneSteps{{{.Objective = 0, .Status = MCScenarioObjective::Failed},
-                                                              {.Objective = 1, .Status = MCScenarioObjective::Failed},
-                                                              {.Objective = 2, .Status = MCScenarioObjective::Failed}}};
-    constexpr uint32_t MissionLostBig = 1;
+    constexpr std::array<MCObjectiveStep, 3> MissionOneSteps{
+        {{.Objective = 0, .Status = MCScenarioObjective::Succeeded},
+         {.Objective = 1, .Status = MCScenarioObjective::Succeeded},
+         {.Objective = 2, .Status = MCScenarioObjective::Succeeded}}};
+    constexpr uint32_t MissionWonBig = 5;
     /// <summary>The longest a scripted 1-1 is played, in the mission's seconds.</summary>
     constexpr float MissionOneCap = 1200.0f;
 
@@ -861,7 +861,7 @@ namespace
     /// <summary>Whether <paramref name="run"/> is single player's recorded run.</summary>
     bool AsSinglePlayer(const MCScriptedRun& run)
     {
-        return std::ranges::equal(run.Steps, MissionOneSteps) && run.Result == MissionLostBig;
+        return std::ranges::equal(run.Steps, MissionOneSteps) && run.Result == MissionWonBig;
     }
 }
 
@@ -890,8 +890,20 @@ namespace
     constexpr std::string_view CoopGuestUnitsFile = "guest-units";
     /// <summary>The file the guest says its scripted run's outcome in (Outcome), after how much it asked for.</summary>
     constexpr std::string_view CoopGuestOutcomeFile = "guest-outcome";
-    /// <summary>The 'Mechs each co-op player fields: 1-1's 85 tons shared by two.</summary>
-    constexpr size_t CoopMechs = 1;
+    /// <summary>
+    /// The 'Mechs each co-op player buys and fields, by chassis: single player's starting lance (START0.PKK) between two,
+    /// the host's Firestarter and a Commando and the guest's other Commando, 1-1's whole 85 tons, the players' one pool.
+    /// </summary>
+    constexpr std::array<std::string_view, 2> CoopHostChassis{"FIRESTARTER", "COMMANDO"};
+    constexpr std::array<std::string_view, 1> CoopGuestChassis{"COMMANDO"};
+    /// <summary>The 'Mechs of single player's starting lance, the co-op players' between them.</summary>
+    constexpr size_t StartingLance = CoopHostChassis.size() + CoopGuestChassis.size();
+
+    /// <summary>The 'Mechs co-op player <paramref name="player"/> (the host 0) fields.</summary>
+    std::span<const std::string_view> CoopChassis(int32_t player)
+    {
+        return player == 0 ? std::span<const std::string_view>(CoopHostChassis) : CoopGuestChassis;
+    }
 
     /// <summary>
     /// The mission's own units by its numbers, with their commanders: every mate of its enemy's and allies' groups
@@ -942,17 +954,17 @@ namespace
     }
 
     /// <summary>
-    /// The briefing, <paramref name="mechs"/> 'Mechs dropped (bought first when <paramref name="buy"/>: a co-op player
-    /// starts with none; else the first of single player's own), and the mission's load.
+    /// The briefing, <paramref name="mechs"/> 'Mechs dropped (a co-op player's <paramref name="bought"/> first, by
+    /// chassis: it starts with none; else the first of single player's own), and the mission's load.
     /// </summary>
-    void IntoTheMission(size_t mechs, bool buy)
+    void IntoTheMission(size_t mechs, std::span<const std::string_view> bought)
     {
         MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
         MCCampaignScreen& screen = MCRemadeTest::CampaignScreen(MCCampaignScreen::MCTab::Briefing);
 
-        if (buy)
+        if (!bought.empty())
         {
-            MCRemadeTest::FieldMechs(screen, mechs);
+            MCRemadeTest::FieldChassis(screen, bought);
         }
 
         screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
@@ -978,10 +990,11 @@ namespace
         CHECK(MCTestGuest::DialogText().empty());
     }
 
-    /// <summary>The co-op briefing, this player's 'Mechs bought and dropped, and the mission's load.</summary>
-    void IntoTheCoopMission()
+    /// <summary>The co-op briefing, player <paramref name="player"/>'s 'Mechs bought and dropped, and the mission's load.</summary>
+    void IntoTheCoopMission(int32_t player)
     {
-        IntoTheMission(CoopMechs, true);
+        const std::span<const std::string_view> chassis = CoopChassis(player);
+        IntoTheMission(chassis.size(), chassis);
     }
 
     /// <summary>
@@ -1024,7 +1037,7 @@ namespace
                                          mover->GetPosition().X, mover->GetPosition().Y);
             }
 
-            CHECK_EQ(units, CoopMechs);
+            CHECK_EQ(units, CoopChassis(player).size());
         }
     }
 
@@ -1141,7 +1154,7 @@ namespace
         MCTwoGames::PlayTo("the host's room",
                            [&folder] { return std::filesystem::exists(folder / CoopHostingSignal); });
         MCTestGuest::JoinFromLan(port, CoopGuestName);
-        IntoTheCoopMission();
+        IntoTheCoopMission(1);
         CheckCoopLoaded();
         MCTwoGames::Say(folder / CoopGuestUnitsFile, UnitsSeen());
 
@@ -1213,12 +1226,15 @@ namespace
         MCTwoGames::PlayTo("BEGIN PLANNING", [&screen] { return screen->Seen().CanBegin; });
         screen->PressBegin();
 
-        IntoTheCoopMission();
+        IntoTheCoopMission(0);
         CheckCoopLoaded();
         const std::filesystem::path guestUnits = folder.Path() / CoopGuestUnitsFile;
         MCTwoGames::PlayTo("the guest's units", [&guestUnits] { return std::filesystem::exists(guestUnits); });
         std::ifstream theirs(guestUnits);
         CHECK_EQ(std::string(std::istreambuf_iterator<char>(theirs), {}), UnitsSeen());
+
+        // Whether the guest asked for a resend: its process's output is then printed, its drift lines with it.
+        bool guestAsked = false;
 
         if (play != MCCoopPlay::Load)
         {
@@ -1228,21 +1244,34 @@ namespace
             }
 
             const MCScriptedRun run = PlayScripted(MCTwoGames::PacedFrame, [&ann] { return ann.Ended(); });
-            CHECK(AsSinglePlayer(run));
             const std::string ours = Outcome(run);
+            CHECK(AsSinglePlayer(run));
+
+            if (!AsSinglePlayer(run))
+            {
+                std::cout << ours;
+            }
+
             const std::filesystem::path guestOutcome = folder.Path() / CoopGuestOutcomeFile;
             MCTwoGames::PlayTo("the guest's outcome",
                                [&guestOutcome, &ann] { return std::filesystem::exists(guestOutcome) || ann.Ended(); });
             std::ifstream said(guestOutcome);
             std::string asked;
             std::getline(said, asked);
-            // What the guest asked for is said, not checked: its game still works out some hits on its own 'Mech
-            // itself (a pilot killed there and not on the host's), which its drift check finds (HISTORY.md, 6 Dec).
             std::cout << std::format("  the guest {}\n", asked);
+            guestAsked = asked + "\n" != AskedLine(0);
+
+            // A clean run's two games show the same throughout: the guest's drift check finds nothing to ask for. With
+            // lost and late messages, what it asked for is said, not checked.
+            if (play == MCCoopPlay::Scripted)
+            {
+                CHECK_EQ(asked + "\n", AskedLine(0));
+            }
+
             CHECK_EQ(std::string(std::istreambuf_iterator<char>(said), {}), ours);
         }
 
-        CHECK(ann.Passed());
+        CHECK(ann.Passed(guestAsked));
     }
 
     /// <summary>Plays a co-op two-game test: the guest's role when its options say so, else the host's.</summary>
@@ -1270,10 +1299,11 @@ namespace
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): two games play the campaign's first
 /// mission in co-op, the guest's this test in its role: the host's co-op room on the loopback, the mission's packet and
-/// data checked on both, each player's 'Mech bought and dropped from its share of the mission's weight, and the load.
-/// On both, the mission's own units are the computer commanders', each where its script's number finds it, and each
-/// player's 'Mech is its own commander's at a passable place: the host's at the mission's drop zone, the guest's beside
-/// it; both games have the same units under the same commanders.
+/// data checked on both, each player's 'Mechs bought and dropped from the mission's weight, the players' one pool
+/// (single player's starting lance between them: the host's Firestarter and a Commando, the guest's other Commando),
+/// and the load. On both, the mission's own units are the computer commanders', each where its script's number finds
+/// it, and each player's 'Mechs are its own commander's at passable places: the host's at the mission's drop zone, the
+/// guest's beside it; both games have the same units under the same commanders.
 /// </summary>
 TEST_CASE_ISOLATED(
     "game: two games load a campaign mission in co-op, the mission's units under the computer commanders")
@@ -1283,9 +1313,10 @@ TEST_CASE_ISOLATED(
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Done means"): two games play 1-1 in co-op over the loopback on
-/// the scripted orders, each its own 'Mech (the host's game running the script and the units' brains, the guest's
+/// the scripted orders, each its own 'Mechs (the host's game running the script and the units' brains, the guest's
 /// orders through it): on both, the same objectives decided in the same order and the same result as single player's
-/// run, and the same units' states and objectives' digest at the end.
+/// run, the guest's drift check asking for nothing throughout, and the same units' states and objectives' digest at
+/// the end.
 /// </summary>
 TEST_CASE_ISOLATED("game: two games play 1-1 in co-op on the scripted orders, ending as single player does")
 {
@@ -1303,11 +1334,11 @@ TEST_CASE_ISOLATED("game: two games play 1-1 in co-op with lost and late message
 }
 
 /// <summary>
-/// The co-op 1-1 tests' reference: single player's campaign, new, plays its first mission with as many 'Mechs as the
-/// co-op players field between them (the first of its own lance, light 'Mechs as theirs are) on the scripted orders (the players' 'Mechs all fire at the enemy unit nearest their lead, then at the objectives'
-/// buildings in turn, ordered again every 5 seconds), to its recorded end.
+/// The co-op 1-1 tests' reference: single player's campaign, new, plays its first mission with its starting lance (the
+/// 'Mechs the co-op players field between them) on the scripted orders (the players' 'Mechs all fire at the enemy unit
+/// nearest their lead, then at the objectives' buildings in turn, ordered again every 5 seconds), to its recorded end.
 /// </summary>
-TEST_CASE_ISOLATED("game: single player plays 1-1 with the co-op players' 'Mechs on the scripted orders, as recorded")
+TEST_CASE_ISOLATED("game: single player plays 1-1 with its starting lance on the scripted orders, as recorded")
 {
     if (!MCTestGame::Available())
     {
@@ -1317,7 +1348,7 @@ TEST_CASE_ISOLATED("game: single player plays 1-1 with the co-op players' 'Mechs
     REQUIRE(MCTestGame::StartLogistics());
     MCTwoGames::PlayTo("the main menu", [] { return !MCScreenChange::Running(); });
     NewCampaign();
-    IntoTheMission(CoopPlayers * CoopMechs, false);
+    IntoTheMission(StartingLance, {});
     const MCScriptedRun run = PlayScripted([] { MCTestGame::RunFrame(1.0f / 15.0f); });
 
     for (const MCObjectiveStep& step : run.Steps)

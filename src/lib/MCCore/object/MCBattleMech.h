@@ -117,6 +117,8 @@ public:
     virtual float GetWeaponHeat(int32_t weaponIndex);
     /// <summary>A networked mech's movement: follows the move chunks.</summary>
     virtual void NetUpdateMovement();
+    /// <summary>A critical hit's space that destroys its whole body location (the worst roll's).</summary>
+    static constexpr int32_t DestroyedSpace = 15;
     /// <summary>Plays a critical hit of a network chunk.</summary>
     virtual void HandleCriticalHit(int32_t bodyLocation, int32_t criticalSpace);
     /// <summary>The damage the mech's weapons deal against a still target in 10 seconds.</summary>

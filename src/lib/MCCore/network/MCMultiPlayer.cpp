@@ -547,6 +547,20 @@ int32_t MCMultiPlayer::AddWeaponHitChunk(MCGameObject& target, MCWeaponShotInfo&
     return AddWeaponHitChunk(chunk);
 }
 
+int32_t MCMultiPlayer::AddCriticalHitChunk(MCMover& mover, int32_t bodyLocation, int32_t criticalSpace)
+{
+    MCWeaponHitChunk chunk = EmptyWeaponHitChunk();
+    chunk.BuildCriticalHit(mover.NetRosterIndex, bodyLocation, criticalSpace);
+    return AddWeaponHitChunk(chunk);
+}
+
+int32_t MCMultiPlayer::AddEjectionChunk(MCMover& mover)
+{
+    MCWeaponHitChunk chunk = EmptyWeaponHitChunk();
+    chunk.BuildEjection(mover.NetRosterIndex);
+    return AddWeaponHitChunk(chunk);
+}
+
 size_t MCMultiPlayer::GrabWeaponHitChunks(std::span<uint32_t> chunks)
 {
     const size_t count = std::min(chunks.size(), WeaponHitChunks.size());
@@ -1424,6 +1438,35 @@ bool MCMultiPlayer::AllPlayersCheckedIn()
                                });
 }
 
+int32_t MCMultiPlayer::CoopOthersTons() const
+{
+    const uint32_t me = SessionManager->MyPlayer()->Id;
+    const std::optional<std::vector<uint32_t>> team = PlayersOnHomeTeam();
+    int32_t tons = 0;
+
+    // A player who left the team is no longer in it, nor its drop in the pool.
+    for (const auto& [player, dropped] : CoopDropTons)
+    {
+        if (player != me && team.has_value() && std::ranges::contains(*team, player))
+        {
+            tons += dropped;
+        }
+    }
+
+    return tons;
+}
+
+void MCMultiPlayer::ClearCheckIn(uint32_t playerID)
+{
+    for (int32_t& checkedIn : PlayerCheckedIn)
+    {
+        if (checkedIn == static_cast<int32_t>(playerID))
+        {
+            checkedIn = 0;
+        }
+    }
+}
+
 void MCMultiPlayer::SwitchServers()
 {
     if (IsServer)
@@ -1627,6 +1670,8 @@ void MCMultiPlayer::ResetForNewGame()
     TurretUpdateSequence = 0;
     NextWorldStateUpdateTime = 0.0f;
     CoopCheck = {};
+    CoopDropTons.clear();
+    CoopDropSent.reset();
     WeaponHitChunks.clear();
     WorldStateChunks.clear();
 }
@@ -1671,6 +1716,8 @@ void MCMultiPlayer::InitStartupParameters()
     TurretUpdateSequence = 0;
     NextWorldStateUpdateTime = 0.0f;
     CoopCheck = {};
+    CoopDropTons.clear();
+    CoopDropSent.reset();
     WeaponHitChunks.clear();
     WorldStateChunks.clear();
 }

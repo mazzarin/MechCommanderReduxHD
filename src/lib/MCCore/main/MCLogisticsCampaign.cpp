@@ -1412,8 +1412,14 @@ auto MCLogistics::GetCurrentMission() -> void
     }
     else
     {
-        // Each player on the team gets an equal share of the tonnage.
-        MaxDeployTonnage /= static_cast<int32_t>(MultiPlayer()->PlayersOnHomeTeam()->size());
+        // Each player on the team gets an equal share of the tonnage. Port-only (Redux HD; the workspace's SPEC-coop.md,
+        // "Between missions"): a co-op mission's weight is the players' one pool, each player's drop weighed with its
+        // teammates' (MCDeploy::TeamTons).
+        if (!MCCoopIds::Played())
+        {
+            MaxDeployTonnage /= static_cast<int32_t>(MultiPlayer()->PlayersOnHomeTeam()->size());
+        }
+
         // Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op match's, a campaign mission's, is its own.
         briefingFile = ReadRequiredText(file,
                                         MCCoopIds::Played()            ? "BriefingFile"

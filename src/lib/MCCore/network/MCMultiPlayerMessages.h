@@ -191,7 +191,13 @@ enum class MCMPMessageType : uint16_t
     /// <summary>Port-only (Redux HD): a co-op guest's ask for the units that drifted (<c>MCMPCoopDriftMessage</c>).</summary>
     CoopDrift = 71,
     /// <summary>Port-only (Redux HD): a co-op host's resend of units' states in full (<c>MCMPCoopUnitsMessage</c>).</summary>
-    CoopUnits = 72
+    CoopUnits = 72,
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a co-op player's drop, its tons and units
+    /// and whether it is ready (<c>MCMPCoopDropMessage</c>), to every player each time it changes: the mission's weight
+    /// is one pool.
+    /// </summary>
+    CoopDrop = 73
 };
 
 /// <summary>The header word of a guaranteed game message of <paramref name="type"/>.</summary>
@@ -704,6 +710,19 @@ struct MCMPCoopDriftMessage : public MCFIGuaranteedMessageHeader
 };
 
 static_assert(sizeof(MCMPCoopDriftMessage) == 0xb);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a co-op player's drop (MCMPMessageType::
+/// CoopDrop): its tons and units in the players' one pool, and whether the player is ready for battle with it.
+/// </summary>
+struct MCMPCoopDropMessage : public MCFIGuaranteedMessageHeader
+{
+    int32_t Tons = 0;
+    uint8_t Units = 0;
+    uint8_t Ready = 0;
+};
+
+static_assert(sizeof(MCMPCoopDropMessage) == 0xe);
 
 /// <summary>
 /// Port-only (Redux HD): a co-op host's resend (MCMPMessageType::CoopUnits): then <see cref="Count"/> units' states

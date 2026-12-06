@@ -8,6 +8,7 @@
 #include "lib/MCFatal.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
+#include "mission/MCCoopIds.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCAIControl.h"
 #include "object/MCMiscTerrainObject.h"
@@ -411,12 +412,12 @@ auto MCBattleMech::UpdateCriticalHitChunks(int32_t which) -> int32_t
         // The chunks come from the server; one naming a body location or critical space the mech doesn't have, or a
         // space holding no item (id -1), is skipped (15 destroys the location).
         if (bodyLocation >= NumBodyLocations() ||
-            (criticalSpace != 15 && criticalSpace >= std::ssize(BodyAt(bodyLocation).CriticalSpaces)))
+            (criticalSpace != DestroyedSpace && criticalSpace >= std::ssize(BodyAt(bodyLocation).CriticalSpaces)))
         {
             continue;
         }
 
-        if (criticalSpace != 15)
+        if (criticalSpace != DestroyedSpace)
         {
             const auto item = static_cast<int8_t>(
                 BodyAt(bodyLocation).CriticalSpaces[static_cast<size_t>(criticalSpace)].InventoryID);
@@ -637,7 +638,9 @@ auto MCBattleMech::HandleStatusChunk(int32_t updateAge, uint32_t chunk) -> int32
         Pilot.lock()->SetLastTarget(target, 0, 0);
     }
 
-    if (EjectOrderGiven == 0 && StatusChunk.EjectOrderGiven != 0)
+    // Port-only (Redux HD): in co-op the ejection comes among the host's hits, in their order (MCBattleMech::
+    // HandleEjection); the update's flag could come before hits the host's game made first.
+    if (EjectOrderGiven == 0 && StatusChunk.EjectOrderGiven != 0 && !MCCoopIds::InForce())
     {
         EjectOrderGiven = 1;
         HandleEjection();

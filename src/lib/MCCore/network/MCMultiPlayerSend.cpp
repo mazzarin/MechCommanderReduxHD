@@ -411,6 +411,7 @@ int32_t MCMultiPlayer::SendStartScenario(std::span<const int32_t> playerValues, 
     {
         CoopMission = (CoopMission + 1) & MCCoopMissionBits;
         CoopCheck = {};
+        CoopDropSent.reset();
     }
 
     constexpr size_t nameOffset = sizeof(MCMPStartScenarioMessage);
@@ -495,6 +496,22 @@ uint64_t MCMultiPlayer::CoopObjectivesDigest()
     }
 
     return MCCoopObjectivesDigest(statuses, types);
+}
+
+void MCMultiPlayer::SendCoopDrop(int32_t tons, int32_t units, bool ready)
+{
+    if (CoopDropSent == std::tuple(tons, units, ready))
+    {
+        return;
+    }
+
+    CoopDropSent = std::tuple(tons, units, ready);
+    auto drop = StartGuaranteedMessage<MCMPCoopDropMessage>(MCMPMessageType::CoopDrop);
+    drop.Tons = tons;
+    drop.Units = static_cast<uint8_t>(units);
+    drop.Ready = ready ? 1 : 0;
+    PutMessage(drop);
+    SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPCoopDropMessage)));
 }
 
 void MCMultiPlayer::SendCoopDigest()

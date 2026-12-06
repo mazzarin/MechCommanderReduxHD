@@ -100,6 +100,12 @@ void HandleAppCoopDigest(uint32_t fromID, std::span<const uint8_t> msg);
 void HandleAppCoopDrift(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Port-only (Redux HD): a co-op guest takes the host's units' states (MCMPMessageType::CoopUnits).</summary>
 void HandleAppCoopUnits(uint32_t fromID, std::span<const uint8_t> msg);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a co-op player's drop, its tons in the
+/// players' one pool (MCMPMessageType::CoopDrop). A player whose drop changed is no longer ready for battle.
+/// </summary>
+void HandleAppCoopDrop(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Sets each rostered turret's target from the server's turret update (drops out-of-order updates).</summary>
 void HandleAppTurretUpdate(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Hands each mover its weapon-fire chunks from the server's update.</summary>

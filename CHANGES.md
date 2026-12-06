@@ -406,6 +406,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A unit firing more shots than one update message holds no longer sends its first shots twice and its last ones
   never. The other players' games replay each shot once, so the weapons' ammunition and reloading stay as the host's
   (OB-277).
+- A critical hit on a component no longer counts twice on the other players' games when its body location is destroyed
+  later. The host's game counted it once, so the others could set off a second ammunition explosion there and an
+  ejection that killed the pilot, while on the host's game the 'Mech fought on (OB-278).
 - Searching for a host by address lists only that host's game. Before, any machine that answered could show up in its
   place.
 - A message too big for the receive buffer is dropped. In the original it stopped every later message from arriving.

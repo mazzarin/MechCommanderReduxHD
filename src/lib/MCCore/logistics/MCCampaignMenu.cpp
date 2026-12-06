@@ -1084,7 +1084,8 @@ void MCCampaignScreen::FillFoot()
 
 MCCampaignScreen::MCWeight MCCampaignScreen::Weighed() const
 {
-    const auto now = static_cast<float>(CurDeployTonnage);
+    // The team's, in co-op: the mission's weight is the players' one pool.
+    const auto now = static_cast<float>(MCDeploy::TeamTons());
     MCWeight weight{.Base = now, .Total = now};
     const std::shared_ptr<MCLogPart> carried = Carried();
 
@@ -1459,7 +1460,7 @@ void MCCampaignScreen::Answer(MCDeploy::MCRefusal refusal, const MCLogPart& part
             SoundSystem()->PlayBettySample(TooHeavyBetty);
             Layer().Kit().Refuse();
             const float over =
-                static_cast<float>(CurDeployTonnage) + part.CurTonnage - static_cast<float>(MaxDeployTonnage);
+                static_cast<float>(MCDeploy::TeamTons()) + part.CurTonnage - static_cast<float>(MaxDeployTonnage);
             _WhyText = std::format(MCCampaignMenu::TooHeavyFormat, MCCampaignMenu::TonsText(Tons(over)));
             break;
         }
@@ -2236,7 +2237,7 @@ void MCCampaignScreen::OnFrame()
 
     const double now = RmlNow();
     // The deploy data as it stands: the moves made here, and a teammate's or a cheat's made elsewhere.
-    uint64_t revision = MCDeploy::Revision() ^ static_cast<uint64_t>(CurDeployTonnage) ^
+    uint64_t revision = MCDeploy::Revision() ^ static_cast<uint64_t>(MCDeploy::TeamTons()) ^
                         (static_cast<uint64_t>(MaxDeployTonnage) << 16);
 
     for (size_t slot = 0; slot < MCDeploy::Slots; ++slot)

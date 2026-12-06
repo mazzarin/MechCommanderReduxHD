@@ -1,7 +1,9 @@
 #include "stdafx.h"
 #include "gui/MCScreenFlow.h"
 #include "logistics/MCCoopRoom.h"
+#include "logistics/MCDeploy.h"
 #include "logistics/MCMenuScreens.h"
+#include "main/MCMPPlayerLights.h"
 #include "network/MCMultiPlayerHandlers.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCLobbyUpdate.h"
@@ -464,9 +466,16 @@ void HandleAppReadyForBattle(uint32_t fromID, std::span<const uint8_t> msg)
     {
         game.PlayerCheckedIn[static_cast<size_t>(ready.CheckInId)] = static_cast<int32_t>(fromID);
 
-        if (game.AllPlayersCheckedIn())
+        // Port-only (Redux HD): a co-op room's drop is the players' one pool; while it is over (two ready at once, each
+        // before the other's drop reached it), their games unready them and the next ready starts it.
+        if (game.AllPlayersCheckedIn() && (!MCCoopIds::Played() || MCDeploy::DropFits()))
         {
             game.SendPrepareScenario();
+        }
+        else if (game.AllPlayersCheckedIn())
+        {
+            SDL_Log("Co-op drop: every player is ready, the team's %d tons over the mission's %d", MCDeploy::TeamTons(),
+                    MaxDeployTonnage);
         }
     }
 }
@@ -614,6 +623,7 @@ void HandleAppStartScenario(uint32_t fromID, std::span<const uint8_t> msg)
     {
         game.CoopMission = MCCoopMissionOf(LinkupHeaderOf(msg));
         game.CoopCheck = {};
+        game.CoopDropSent.reset();
     }
 
     game.InMission = true;
@@ -1391,6 +1401,61 @@ void HandleAppCoopDrift(uint32_t fromID, std::span<const uint8_t> msg)
     }
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD): the most tons a co-op player's drop can hold: every place of its zones holding a 100-ton
+    /// 'Mech.
+    /// </summary>
+    constexpr int32_t MostDropTons = static_cast<int32_t>(MCDeploy::Slots) * 100;
+}
+
+void HandleAppCoopDrop(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    MCMultiPlayer& game = Game();
+
+    if (!MCCoopIds::Played() || GlobalLog() == nullptr || msg.size() < sizeof(MCMPCoopDropMessage))
+    {
+        Dropped("a co-op drop outside a co-op room's planning", fromID);
+        return;
+    }
+
+    const auto drop = ReadLinkupMessage<MCMPCoopDropMessage>(msg);
+
+    if (drop.Tons < 0 || drop.Tons > MostDropTons || drop.Units > MCDeploy::Slots)
+    {
+        Dropped("a co-op drop past a drop's places", fromID);
+        return;
+    }
+
+    SDL_Log("Co-op drop: player %u has %d tons in %u units%s", fromID, drop.Tons, drop.Units,
+            drop.Ready != 0 ? ", ready" : "");
+    // Kept from any player: one not on the team yet counts once it is (MCMultiPlayer::CoopOthersTons), its game not
+    // telling an unchanged drop again.
+    game.CoopDropTons[fromID] = drop.Tons;
+
+    // A player no longer ready (its game unlocked its drop, the team's over the pool) is so on the host's checks and
+    // every light.
+    if (drop.Ready == 0)
+    {
+        game.ClearCheckIn(fromID);
+
+        if (const std::shared_ptr<MCMPPlayerLights>& lights = GlobalLog()->PlayerLights; lights != nullptr)
+        {
+            for (int32_t light = 0; light < lights->NumPlayers; light++)
+            {
+                if (lights->PlayerIDs[static_cast<size_t>(light)] == fromID &&
+                    lights->PlayerStatus[static_cast<size_t>(light)] == MCDeploy::ReadyLight)
+                {
+                    lights->SetPlayerStatus(fromID, MCDeploy::OnTeamLight);
+                }
+            }
+        }
+    }
+
+    MCDeploy::TeamChanged();
+}
+
 void HandleAppCoopUnits(uint32_t fromID, std::span<const uint8_t> msg)
 {
     const std::optional<std::vector<MCCoopUnitState>> units = MCReadCoopUnits(msg);
@@ -1449,6 +1514,39 @@ void HandleAppMoreUnitsTurretUpdate(uint32_t fromID, std::span<const uint8_t> ms
     game.TurretUpdateSequence = static_cast<uint16_t>(update->Sequence + 1);
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): makes a co-op host's critical hit
+    /// <paramref name="chunk"/> on this guest's game where it falls among the host's hits, as its mover makes the ones
+    /// it queues (UpdateCriticalHitChunks, which skips a location or space the mover doesn't have). One outside co-op,
+    /// or naming no mover of the roster, is dropped.
+    /// </summary>
+    void MakeCoopCriticalHit(MCMultiPlayer& game, const MCWeaponHitChunk& chunk, uint32_t fromID)
+    {
+        const std::shared_ptr<MCMover> mover = MCCoopIds::InForce() ? game.RosterMover(chunk.TargetId) : nullptr;
+
+        if (mover == nullptr)
+        {
+            Dropped("a critical hit outside co-op or on no mover", fromID);
+            return;
+        }
+
+        // Its pilot ejecting, where the host's did: none when its own hits here ejected it already (HandleEjection).
+        if (chunk.Ejection != 0)
+        {
+            mover->EjectOrderGiven = 1;
+            mover->HandleEjection();
+            return;
+        }
+
+        const std::array<uint8_t, 1> packed{
+            static_cast<uint8_t>(chunk.HitLocation * MCMover::CriticalSpacesPerLocation + chunk.CriticalSpace)};
+        mover->AddCriticalHitChunks(1, packed);
+        mover->UpdateCriticalHitChunks(1);
+    }
+}
+
 void HandleAppWeaponHitUpdate(uint32_t fromID, std::span<const uint8_t> msg)
 {
     MCMultiPlayer& game = Game();
@@ -1466,9 +1564,15 @@ void HandleAppWeaponHitUpdate(uint32_t fromID, std::span<const uint8_t> msg)
         chunk.Data = Get<uint32_t>(msg, 9 + i * 4);
         chunk.Unpack();
 
+        if (chunk.TargetType == MCWeaponHitChunk::CriticalHit)
+        {
+            MakeCoopCriticalHit(game, chunk, fromID);
+            continue;
+        }
+
         // The target is a mover of the roster (type 0) or the object a part id names (1 and 2); one that isn't there,
         // or isn't the kind the chunk needs, or an armor location the target doesn't have, is skipped. The original
-        // read past the roster, cast whatever it found, and was fatal on type 3.
+        // read past the roster, cast whatever it found, and was fatal on type 3 (now co-op's critical hit).
         std::shared_ptr<MCGameObject> target;
 
         if (chunk.TargetType == 0)
@@ -2220,6 +2324,12 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
         case MCMPMessageType::CoopUnits:
         {
             HandleAppCoopUnits(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopDrop:
+        {
+            HandleAppCoopDrop(fromID, bytes);
             break;
         }
 

@@ -12,6 +12,7 @@
 #include "main/MCLogWarrior.h"
 #include "main/MCLogWarriorList.h"
 #include "main/MCLogistics.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCMasterComponent.h"
@@ -100,6 +101,29 @@ namespace
     MCLogistics::DeploySlot& DeploySlotOf(size_t slot)
     {
         return Logistics().DeploySlots[slot / MCDeploy::GroupSlots][slot % MCDeploy::GroupSlots];
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): tells a co-op room's other players this
+    /// player's drop, its tons and units, when it changed (MCMultiPlayer::SendCoopDrop).
+    /// </summary>
+    void TellCoopDrop()
+    {
+        if (MultiPlayer() == nullptr || !MCCoopIds::Played())
+        {
+            return;
+        }
+
+        // This player's own slots (a match's SlotUnit shows its teammates' units too).
+        int32_t units = 0;
+
+        for (size_t slot = 0; slot < MCDeploy::Slots; slot++)
+        {
+            const MCLogistics::DeploySlot& deploy = DeploySlotOf(slot);
+            units += deploy.Unit >= 0 || deploy.Vehicle >= 0 ? 1 : 0;
+        }
+
+        MultiPlayer()->SendCoopDrop(CurDeployTonnage, units, MCDeploy::Locked());
     }
 
     /// <summary>The drop's tons with <paramref name="part"/>'s added (or, with <paramref name="sign"/> -1, taken off).</summary>
@@ -437,6 +461,7 @@ auto MCDeploy::CountTons() -> void
             CurDeployTonnage += GroupTons(group);
         }
 
+        TellCoopDrop();
         return;
     }
 
@@ -453,9 +478,50 @@ auto MCDeploy::CountTons() -> void
     }
 }
 
+auto MCDeploy::TeamTons() -> int32_t
+{
+    if (MultiPlayer() == nullptr || !MCCoopIds::Played())
+    {
+        return CurDeployTonnage;
+    }
+
+    return CurDeployTonnage + MultiPlayer()->CoopOthersTons();
+}
+
+auto MCDeploy::TeamChanged() -> void
+{
+    TheRevision++;
+
+    if (!Locked() || DropFits())
+    {
+        return;
+    }
+
+    // Every game sees the same tons, so each ready one over the pool unlocks itself; its player picks again, and the
+    // host's check-in of it is cleared (here, or by the drop it tells).
+    SDL_Log("Co-op drop: the team's %d tons are over the mission's %d; this player picks again", TeamTons(),
+            MaxDeployTonnage);
+    SetLocked(false);
+    MCMultiPlayer& game = *MultiPlayer();
+    const uint32_t me = game.SessionManager->MyPlayer()->Id;
+    game.ClearCheckIn(me);
+
+    if (Logistics().PlayerLights != nullptr)
+    {
+        Logistics().PlayerLights->SetPlayerStatus(me, MCDeploy::OnTeamLight);
+    }
+
+    TellCoopDrop();
+}
+
+auto MCDeploy::DropFits() -> bool
+{
+    return TeamTons() <= MaxDeployTonnage || !LimitHolds();
+}
+
 auto MCDeploy::Fits(const MCLogPart& part) -> bool
 {
-    return !(static_cast<float>(MaxDeployTonnage) < static_cast<float>(CurDeployTonnage) + part.CurTonnage);
+    return !(static_cast<float>(MaxDeployTonnage) < static_cast<float>(TeamTons()) + part.CurTonnage);
 }
 
 auto MCDeploy::LimitHolds() -> bool
@@ -666,7 +732,7 @@ auto MCDeploy::CanBegin() -> bool
         return false;
     }
 
-    return !((MaxDeployTonnage < CurDeployTonnage || !Logistics().RequiredAssigned()) && LimitHolds());
+    return !((MaxDeployTonnage < TeamTons() || !Logistics().RequiredAssigned()) && LimitHolds());
 }
 
 auto MCDeploy::Begin() -> MCBegin
@@ -689,6 +755,9 @@ auto MCDeploy::Begin() -> MCBegin
     }
 
     SetLocked(true);
+    // Port-only (Redux HD): a co-op player's drop, ready, goes before its ready message, so the host weighs the team's
+    // drop with its tons when it is the last to be ready (HandleAppReadyForBattle).
+    TellCoopDrop();
     MultiPlayer()->SendReadyForBattle();
     // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's (MCChatView).
     std::string text = MCFormatPrintf(LoadGameString(ReadyString, ReadyStringLength).c_str(),

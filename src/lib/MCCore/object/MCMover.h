@@ -281,6 +281,9 @@ public:
     /// <returns>How many.</returns>
     int32_t GrabWeaponFireChunks(int32_t which, std::span<uint64_t> packedChunks);
     int32_t ClearCriticalHitChunks(int32_t which);
+    /// <summary>A packed critical hit's byte: its body location times this, plus its critical space.</summary>
+    static constexpr int32_t CriticalSpacesPerLocation = 16;
+
     int32_t AddCriticalHitChunk(int32_t which, int32_t bodyLocation, int32_t criticalSpace);
     int32_t AddCriticalHitChunks(int32_t which, std::span<const uint8_t> packedChunks);
     /// <summary>Copies the queued chunks into <paramref name="packedChunks"/> (room for

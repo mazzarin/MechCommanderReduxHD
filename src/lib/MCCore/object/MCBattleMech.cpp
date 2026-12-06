@@ -22,6 +22,7 @@
 #include "main/MCGameStrings.h"
 #include "mission/MCNightLights.h"
 #include "mission/MCScenario.h"
+#include "mission/MCCoopIds.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCAIControl.h"
 #include "object/MCMiscTerrainObject.h"
@@ -1743,6 +1744,15 @@ auto MCBattleMech::HandleEjection() -> int
     if (Pilot.lock() == nullptr || (Pilot.lock()->Status != 0 && Pilot.lock()->Status != 1))
     {
         return 1;
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op host's ejection goes among its hits where it
+    // falls, before the hits it leads to, so a guest's game ejects the pilot with the wounds the host's had then. The
+    // mover update's flag (HandleStatusChunk) could reach it before hits the host's made first (one more wound: the
+    // ejection killed the pilot there, not on the guest's).
+    if (MultiPlayer() != nullptr && MultiPlayer()->IsServer != 0 && MCCoopIds::InForce())
+    {
+        MultiPlayer()->AddEjectionChunk(*this);
     }
 
     GetPilot()->Eject();

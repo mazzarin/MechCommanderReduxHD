@@ -477,13 +477,14 @@ auto MCBattleMech::CalcCriticalHit(int32_t hitLocation) -> void
         // The worst roll blows a head, arm or leg clean off; a torso takes three hits.
         if (location < MechCenterTorso || MechRightTorso < location)
         {
-            DestroyBodyLocation(location);
-
+            // Port-only (Redux HD): queued before it is made, so that in co-op the hits it leads to (an ammo explosion's)
+            // follow it among the host's hits (MCMover::AddCriticalHitChunk).
             if (MultiPlayer() != nullptr)
             {
-                AddCriticalHitChunk(0, location, 15);
+                AddCriticalHitChunk(0, location, DestroyedSpace);
             }
 
+            DestroyBodyLocation(location);
             return;
         }
 
@@ -518,25 +519,33 @@ auto MCBattleMech::CalcCriticalHit(int32_t hitLocation) -> void
         Assert(space >= 0 && space < NumLocationCriticalSpaces[location], static_cast<uint32_t>(space),
                " Bad Critical Hit Space ");
         MCCriticalSpace& criticalSpace = bodyLocation.CriticalSpaces[space];
-        criticalSpace.Hit = 1;
-        HitInventoryItem(static_cast<int8_t>(criticalSpace.InventoryID), 0);
 
+        // Port-only (Redux HD): queued before it is made, as the worst roll's is.
         if (MultiPlayer() != nullptr)
         {
             AddCriticalHitChunk(0, location, space);
         }
+
+        criticalSpace.Hit = 1;
+        HitInventoryItem(static_cast<int8_t>(criticalSpace.InventoryID), 0);
     } while (--numCriticalHits != 0);
 }
 
 auto MCBattleMech::HandleCriticalHit(int32_t bodyLocation, int32_t criticalSpace) -> void
 {
-    if (criticalSpace == 15)
+    if (criticalSpace == DestroyedSpace)
     {
         DestroyBodyLocation(bodyLocation);
         return;
     }
 
-    HitInventoryItem(static_cast<int8_t>(BodyAt(bodyLocation).CriticalSpaces[criticalSpace].InventoryID), 0);
+    // OB-278 (fixed): a guest's game made the host's critical hit without marking its space hit, as the host's game
+    // marks it (CalcCriticalHit). When the location was destroyed after, DestroyBodyLocation hit the item there again on
+    // the guest's game alone: a second ammo explosion there wounded the pilot twice more, and the ejection it forced
+    // killed him (a 'Mech the host's game had still fighting, its pilot unhurt).
+    MCCriticalSpace& space = BodyAt(bodyLocation).CriticalSpaces[criticalSpace];
+    space.Hit = 1;
+    HitInventoryItem(static_cast<int8_t>(space.InventoryID), 0);
 }
 
 auto MCBattleMech::InjureBodyLocation(int32_t bodyLocation, float damage) -> int

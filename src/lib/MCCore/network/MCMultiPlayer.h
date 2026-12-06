@@ -22,6 +22,9 @@
 #include "object/MCWeaponShotInfo.h"
 #include "sprite/MCSceneLights.h"
 
+#include <map>
+#include <tuple>
+
 class MCFidpMessage;
 class MCFitIniFile;
 class MCGameObject;
@@ -672,6 +675,18 @@ public:
     /// </summary>
     int32_t AddWeaponHitChunk(MCGameObject& target, MCWeaponShotInfo& shotInfo, int hitFlag);
 
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): queues a co-op host's critical hit on
+    /// <paramref name="mover"/> among the weapon hits, where it falls (MCWeaponHitChunk::CriticalHit).
+    /// </summary>
+    int32_t AddCriticalHitChunk(MCMover& mover, int32_t bodyLocation, int32_t criticalSpace);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): queues a co-op host's <paramref name="mover"/>'s
+    /// pilot ejecting among the weapon hits, where it falls (MCWeaponHitChunk::BuildEjection).
+    /// </summary>
+    int32_t AddEjectionChunk(MCMover& mover);
+
     /// <summary>Moves up to <paramref name="chunks"/>' size of the queued weapon-hit words into it.</summary>
     /// <returns>How many.</returns>
     size_t GrabWeaponHitChunks(std::span<uint32_t> chunks);
@@ -921,6 +936,19 @@ public:
     /// player <paramref name="to"/>, or every guest (MCMPMessageType::CoopUnits).
     /// </summary>
     void SendCoopUnits(std::optional<uint32_t> to, std::span<const uint16_t> indexes);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): tells every player this game's drop,
+    /// <paramref name="tons"/> in <paramref name="units"/> units, and whether its player is <paramref name="ready"/>, when
+    /// either changed since last told (MCMPMessageType::CoopDrop).
+    /// </summary>
+    void SendCoopDrop(int32_t tons, int32_t units, bool ready);
+
+    /// <summary>Port-only (Redux HD): the tons the other players of a co-op room have dropped (CoopDropTons).</summary>
+    int32_t CoopOthersTons() const;
+
+    /// <summary>Port-only (Redux HD): the player <paramref name="playerID"/> no longer ready for battle (its check-in cleared).</summary>
+    void ClearCheckIn(uint32_t playerID);
 
     /// <summary>Port-only (Redux HD): the digest of each roster unit's state (MCCoopUnitDigest), 0 for one gone.</summary>
     std::vector<uint32_t> CoopUnitDigests();
@@ -1230,6 +1258,17 @@ public:
     };
 
     MCCoopCheck CoopCheck;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): each other player's drop in tons, as its
+    /// game last told (MCMPMessageType::CoopDrop): the mission's weight is the players' one pool. Kept through the
+    /// mission (its tonnage bonus); each game tells its drop again at the next mission's planning.
+    /// </summary>
+    std::map<uint32_t, int32_t> CoopDropTons;
+    /// <summary>
+    /// Port-only (Redux HD): this game's drop as it last told the others, its tons, units and whether ready; none until
+    /// it has since the start.
+    /// </summary>
+    std::optional<std::tuple<int32_t, int32_t, bool>> CoopDropSent;
     /// <summary>
     /// Port-only (Redux HD): the co-op mission's instance number (MCCoopMissionBits wide), counted by the host at each
     /// start and taken by its guests from the start's message: its in-mission messages carry it (network/MCCoopMessages.h).

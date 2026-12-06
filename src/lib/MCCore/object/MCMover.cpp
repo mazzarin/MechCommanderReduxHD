@@ -6,6 +6,7 @@
 #include "main/MCGameStrings.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
+#include "mission/MCCoopIds.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCContactSystem.h"
 #include "object/MCForces.h"
@@ -1092,12 +1093,22 @@ auto MCMover::ClearCriticalHitChunks(int32_t which) -> int32_t
 
 auto MCMover::AddCriticalHitChunk(int32_t which, int32_t bodyLocation, int32_t criticalSpace) -> int32_t
 {
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op host's critical hit goes among its weapon
+    // hits, where it falls, so a guest's game makes it in the host's order. In its own queue it went after every hit of
+    // the update, and a guest's game made it after hits the host's made after it (a location destroyed first there).
+    if (which == 0 && MultiPlayer() != nullptr && MCCoopIds::InForce())
+    {
+        MultiPlayer()->AddCriticalHitChunk(*this, bodyLocation, criticalSpace);
+        return NumCriticalHitChunks[which];
+    }
+
     if (NumCriticalHitChunks[which] == MaxWeaponFireChunks)
     {
         Fatal(0, " Mover::addCriticalHitChunk--Too many criticalhit chunks ");
     }
 
-    CriticalHitChunks[which][NumCriticalHitChunks[which]] = static_cast<uint8_t>(bodyLocation * 16 + criticalSpace);
+    CriticalHitChunks[which][NumCriticalHitChunks[which]] =
+        static_cast<uint8_t>(bodyLocation * CriticalSpacesPerLocation + criticalSpace);
     NumCriticalHitChunks[which]++;
     return NumCriticalHitChunks[which];
 }

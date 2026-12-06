@@ -35,6 +35,7 @@
 #include "object/MCCommander.h"
 #include "object/MCForces.h"
 #include "object/MCBattleMech.h"
+#include "object/MCMechGameSystem.h"
 #include "object/MCEffectSystem.h"
 #include "object/MCFire.h"
 #include "object/MCMasterComponent.h"
@@ -236,6 +237,50 @@ TEST_CASE("network: a weapon hit on a mover packs its damage in quarter points a
     received.Unpack();
     CHECK(received.EqualTo(hit) != 0);
     CHECK_EQ(received.Damage, 12.25f);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op host's critical hit travels among its weapon hits
+/// as target type 3: its critical space at bits 2-5, its body location at 6-9, the mover's roster index at 10-19, the
+/// roster's last index included; it carries no damage.
+/// </summary>
+TEST_CASE("network: a co-op critical hit packs its space, location and roster index among the weapon hits, an ejection "
+          "its flag")
+{
+    MCTestContextScope scope;
+    MCMultiPlayer& game = InstallGame(scope);
+    constexpr int32_t lastMover = MCMultiPlayer::MaxMovers - 1;
+    constexpr int32_t location = MechLeftTorso;
+
+    MCWeaponHitChunk hit = EmptyWeaponHitChunk();
+    hit.BuildCriticalHit(lastMover, location, MCBattleMech::DestroyedSpace);
+    CHECK_EQ(game.AddWeaponHitChunk(hit), 1);
+    CHECK_EQ(hit.Data, 3u | (15u << 2) | (2u << 6) | (255u << 10));
+
+    MCWeaponHitChunk received = EmptyWeaponHitChunk();
+    received.Data = hit.Data;
+    received.Unpack();
+    CHECK(received.EqualTo(hit) != 0);
+    CHECK_EQ(received.TargetType, MCWeaponHitChunk::CriticalHit);
+    CHECK_EQ(received.TargetId, lastMover);
+    CHECK_EQ(static_cast<int32_t>(received.HitLocation), location);
+    CHECK_EQ(static_cast<int32_t>(received.CriticalSpace), MCBattleMech::DestroyedSpace);
+    CHECK_EQ(received.Damage, 0.0f);
+    CHECK_EQ(received.Ejection, 0);
+
+    MCWeaponHitChunk ejection = EmptyWeaponHitChunk();
+    ejection.BuildEjection(lastMover);
+    CHECK_EQ(game.AddWeaponHitChunk(ejection), 2);
+    CHECK_EQ(ejection.Data, 3u | (255u << 10) | (1u << 20));
+
+    MCWeaponHitChunk ejected = EmptyWeaponHitChunk();
+    ejected.Data = ejection.Data;
+    ejected.Unpack();
+    CHECK(ejected.EqualTo(ejection) != 0);
+    CHECK(ejected.EqualTo(hit) == 0);
+    CHECK_EQ(ejected.TargetType, MCWeaponHitChunk::CriticalHit);
+    CHECK_EQ(ejected.TargetId, lastMover);
+    CHECK_EQ(ejected.Ejection, 1);
 }
 
 /// <summary>
@@ -1916,6 +1961,55 @@ TEST_CASE("network: a critical hit on an empty critical space hits no item")
     CHECK_EQ(mech->NumCriticalHitChunks[1], 0);
     CHECK(mech->Inventory.empty());
     CHECK_EQ(mech->Body[0].DamageState, 0);
+}
+
+namespace
+{
+    /// <summary>A mech that notes the items its hits reach.</summary>
+    class ItemHitMech : public FakeMover
+    {
+    public:
+        int HitInventoryItem(int32_t itemIndex, int) override
+        {
+            ItemsHit(itemIndex);
+            return 0;
+        }
+
+        MCMock::Calls<int32_t> ItemsHit;
+    };
+}
+
+/// <summary>
+/// OB-278: a critical hit the server sends marks its space hit on a guest's game, as the server's marks it, so the
+/// location's destruction after hits the item there once on both (the original hit it again on the guest's alone).
+/// </summary>
+TEST_CASE("network: a critical hit from the server marks its space, and the location's destruction skips its item")
+{
+    ClientGame client;
+    constexpr int32_t item = 3;
+    constexpr int32_t space = 1;
+    const auto mech = std::make_shared<ItemHitMech>();
+    mech->Inventory.resize(item + 1);
+    mech->Body.resize(NumMechBodyLocations);
+    std::vector<MCCriticalSpace>& head = mech->Body[MechHead].CriticalSpaces;
+    head.resize(static_cast<size_t>(NumLocationCriticalSpaces[MechHead]));
+
+    for (MCCriticalSpace& empty : head)
+    {
+        empty.InventoryID = 0xff;
+    }
+
+    head[space].InventoryID = item;
+    const std::array<uint8_t, 1> chunk{static_cast<uint8_t>(MechHead * MCMover::CriticalSpacesPerLocation + space)};
+    mech->AddCriticalHitChunks(1, chunk);
+    mech->UpdateCriticalHitChunks(1);
+    CHECK(head[space].Hit != 0);
+    REQUIRE_EQ(mech->ItemsHit.Count(), 1u);
+    CHECK_EQ(std::get<0>(mech->ItemsHit.At(0)), item);
+
+    mech->DestroyBodyLocation(MechHead);
+    CHECK_EQ(mech->Body[MechHead].DamageState, 2);
+    CHECK_EQ(mech->ItemsHit.Count(), 1u);
 }
 
 /// <summary>

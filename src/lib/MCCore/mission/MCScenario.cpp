@@ -477,7 +477,8 @@ auto MCScenario::CalcResourcePointsEarned() const -> int32_t
 
 auto MCScenario::SetupBonus() -> void
 {
-    Objectives.AddTonnageBonus(MaxDeployTonnage - CurDeployTonnage, BonusTonnageDivisor, BonusPointsPerTon,
+    // Port-only (Redux HD): a co-op mission's weight left is the team's (MCDeploy::TeamTons).
+    Objectives.AddTonnageBonus(MaxDeployTonnage - MCDeploy::TeamTons(), BonusTonnageDivisor, BonusPointsPerTon,
                                LoadGameString(TonnageBonusNameString, 0xfe));
 }
 
