@@ -5801,7 +5801,8 @@ TEST_CASE(
 
                              return UnreachableSource();
                          });
-    CHECK(Row(LosTech).Over == std::vector<std::string>{"dh42", "prom"});
+    const std::vector<std::string> bases = {"dh42", "prom"};
+    CHECK(Row(LosTech).Over == bases);
     CHECK(Row(Dh42).Over.empty());
 
     // REMOVE's question names the packages over the one it takes out, as the list names them; one over none, its own.
@@ -5831,14 +5832,15 @@ TEST_CASE(
     CHECK(!std::filesystem::exists(game / "Campaigns" / "lostech09" / "missions" / "m01.fit"));
     CHECK(!std::filesystem::exists(game / "Campaigns" / "lostech09" / "HD" / "briefing.hda"));
     CHECK_EQ(Read(game / "Campaigns" / "dh42-mod" / "missions" / "m01.fit"), std::string("dh42-mod mission one, v1"));
-    CHECK(TakenOut(release) == MCContentUpdater::MCPackageIds{"lostech09", "prom"});
+    const MCContentUpdater::MCPackageIds takenOut = {"lostech09", "prom"};
+    CHECK(TakenOut(release) == takenOut);
 
     // Without prom, lostech09 isn't listed, nor got alone.
     CHECK(!ListedInCampaigns(LosTech));
     MCUpdater::GetCampaign(LosTech);
     REQUIRE(FramesUntilIdle());
     CHECK(!HasPackage(release, LosTech));
-    CHECK(TakenOut(release) == MCContentUpdater::MCPackageIds{"lostech09", "prom"});
+    CHECK(TakenOut(release) == takenOut);
 
     // GET of prom brings lostech09 back with it, neither taken out any more.
     *reachable = true;
@@ -5900,7 +5902,7 @@ TEST_CASE("updater: an update or a new install plans a package over others only 
     REQUIRE(MCContentUpdater::Choose(*disk, game, WithHd).has_value());
     REQUIRE(MCContentUpdater::Install(release.Setup(), *disk, source, GoOn).has_value());
     REQUIRE(MCContentSwap::Run(*disk, game).Outcome == MCContentSwap::MCOutcome::Swapped);
-    CHECK(InstalledSets(release) == MCContentUpdater::MCSets{"campaign:dh42", "campaign:dh42:hd", "game", "hd"});
+    CHECK(InstalledSets(release) == WithDh42);
     CHECK(!std::filesystem::exists(game / "Campaigns" / "lostech09"));
 }
 

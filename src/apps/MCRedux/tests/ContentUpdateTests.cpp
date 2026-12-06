@@ -927,7 +927,8 @@ TEST_CASE("content list: a package over others names them, bottom first, each a 
     CHECK(read->Packages == list.Packages);
     CHECK_EQ(MCContentList::Write(*read), written);
     CHECK(!MCUpdateJson::Object(written)["packages"][0].contains("over"));
-    CHECK(MCContentList::PackagesOver(read->Packages, "dh42") == std::vector<std::string>{"lostech09", "dh42-mod"});
+    const std::vector<std::string> overDh42 = {"lostech09", "dh42-mod"};
+    CHECK(MCContentList::PackagesOver(read->Packages, "dh42") == overDh42);
     CHECK(MCContentList::PackagesOver(read->Packages, "prometheus") == std::vector<std::string>{"lostech09"});
     CHECK(MCContentList::PackagesOver(read->Packages, "lostech09").empty());
 
