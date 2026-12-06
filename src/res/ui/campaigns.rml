@@ -47,7 +47,7 @@
                             <div class="fact" data-if="pageMissions != ''"><div class="label">Missions</div><div class="grow">{{pageMissions}}</div></div>
                             <div class="fact" data-if="pageSize != ''"><div class="label">Size</div><div class="grow">{{pageSize}}</div><div class="button small" id="remove" data-if="removable" data-hint="Remove">Remove</div></div>
                             <div class="say grey" id="page-summary" data-if="pageSummary != ''">{{pageSummary}}</div>
-                            <div class="say" data-if="pageSay != ''" data-class-red="sayFailed"><div id="page-say">{{pageSay}}</div><div class="meter" data-if="meter != ''"><div class="meter-fill cream" data-style-width="meter"></div></div></div>
+                            <div class="say" data-if="pageSay != ''" data-class-red="sayFailed"><div id="page-say">{{pageSay}}</div><div class="meter" data-if="meter != ''"><div class="meter-fill cream" data-style-width="meter == '' ? '0%' : meter"></div></div></div>
                         </div>
                     </div>
                 </div>
