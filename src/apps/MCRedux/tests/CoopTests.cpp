@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "MCTest.h"
 #include "MCMissionModules.h"
+#include "MCPort.h"
 #include "MCScratchFolder.h"
 #include "MCTestGuest.h"
 #include "MCTwoGames.h"
@@ -809,6 +810,19 @@ namespace
     constexpr uint32_t MissionWonBig = 5;
     /// <summary>The longest a scripted 1-1 is played, in the mission's seconds.</summary>
     constexpr float MissionOneCap = 1200.0f;
+    /// <summary>Single player's frame: the game's own fifteenth of a second, whatever the clock on the wall.</summary>
+    constexpr float FixedFrameSeconds = 1.0f / 15.0f;
+    /// <summary>
+    /// The dice single player's run starts its mission with (the test game's own first dice, MCTestGame): the menus
+    /// before it can take a frame more or less, waiting on their art, and throw dice in them.
+    /// </summary>
+    constexpr uint32_t MissionDice = 10;
+
+    /// <summary>One frame of single player's run, so that the same run plays out the same each time.</summary>
+    void FixedFrame()
+    {
+        MCTestGame::RunFrame(FixedFrameSeconds);
+    }
 
     /// <summary>What a scripted run of 1-1 came to: its objectives' steps in turn and its result.</summary>
     struct MCScriptedRun
@@ -955,11 +969,13 @@ namespace
 
     /// <summary>
     /// The briefing, <paramref name="mechs"/> 'Mechs dropped (a co-op player's <paramref name="bought"/> first, by
-    /// chassis: it starts with none; else the first of single player's own), and the mission's load.
+    /// chassis: it starts with none; else the first of single player's own), and the mission's load, played in
+    /// <paramref name="frame"/>s.
     /// </summary>
-    void IntoTheMission(size_t mechs, std::span<const std::string_view> bought)
+    void IntoTheMission(size_t mechs, std::span<const std::string_view> bought,
+                        const std::function<void()>& frame = MCTwoGames::PacedFrame)
     {
-        MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
+        MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); }, frame);
         MCCampaignScreen& screen = MCRemadeTest::CampaignScreen(MCCampaignScreen::MCTab::Briefing);
 
         if (!bought.empty())
@@ -968,7 +984,7 @@ namespace
         }
 
         screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
-        MCTwoGames::PacedFrame();
+        frame();
         const std::vector<std::shared_ptr<MCLogPart>> ready = MCDeploy::ReadyUnits();
         REQUIRE(ready.size() >= mechs);
 
@@ -978,15 +994,17 @@ namespace
             CHECK(MCDeploy::Send(*unit, std::nullopt) == MCDeploy::MCRefusal::None);
         }
 
-        MCTwoGames::PacedFrame();
+        frame();
         REQUIRE(MCDeploy::CanBegin());
         screen.PressBegin();
-        MCTwoGames::PlayTo("the mission",
-                           []
-                           {
-                               return (MultiPlayer() == nullptr || MultiPlayer()->InMission) && Scenario() != nullptr &&
-                                      !Scenario()->StartingUp;
-                           });
+        MCTwoGames::PlayTo(
+            "the mission",
+            []
+            {
+                return (MultiPlayer() == nullptr || MultiPlayer()->InMission) && Scenario() != nullptr &&
+                       !Scenario()->StartingUp;
+            },
+            frame);
         CHECK(MCTestGuest::DialogText().empty());
     }
 
@@ -1346,10 +1364,14 @@ TEST_CASE_ISOLATED("game: single player plays 1-1 with its starting lance on the
     }
 
     REQUIRE(MCTestGame::StartLogistics());
-    MCTwoGames::PlayTo("the main menu", [] { return !MCScreenChange::Running(); });
+    // Fixed frames all the way, and the same dice at the mission's start: the paced frames of the two-game tests follow
+    // the wall clock, and with them the mission started a fraction of a frame apart from run to run, its orders and
+    // moves drifting from there (won at 722-799 s, lost or unfinished now and then, under the suite's load).
+    MCTwoGames::PlayTo("the main menu", [] { return !MCScreenChange::Running(); }, FixedFrame);
     NewCampaign();
-    IntoTheMission(StartingLance, {});
-    const MCScriptedRun run = PlayScripted([] { MCTestGame::RunFrame(1.0f / 15.0f); });
+    IntoTheMission(StartingLance, {}, FixedFrame);
+    MCPort::SeedRand(MissionDice);
+    const MCScriptedRun run = PlayScripted(FixedFrame);
 
     for (const MCObjectiveStep& step : run.Steps)
     {
