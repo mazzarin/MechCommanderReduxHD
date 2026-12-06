@@ -1980,7 +1980,7 @@ namespace
 }
 
 /// <summary>
-/// OB-278: a critical hit the server sends marks its space hit on a guest's game, as the server's marks it, so the
+/// OB-279: a critical hit the server sends marks its space hit on a guest's game, as the server's marks it, so the
 /// location's destruction after hits the item there once on both (the original hit it again on the guest's alone).
 /// </summary>
 TEST_CASE("network: a critical hit from the server marks its space, and the location's destruction skips its item")

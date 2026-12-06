@@ -539,7 +539,7 @@ auto MCBattleMech::HandleCriticalHit(int32_t bodyLocation, int32_t criticalSpace
         return;
     }
 
-    // OB-278 (fixed): a guest's game made the host's critical hit without marking its space hit, as the host's game
+    // OB-279 (fixed): a guest's game made the host's critical hit without marking its space hit, as the host's game
     // marks it (CalcCriticalHit). When the location was destroyed after, DestroyBodyLocation hit the item there again on
     // the guest's game alone: a second ammo explosion there wounded the pilot twice more, and the ejection it forced
     // killed him (a 'Mech the host's game had still fighting, its pilot unhurt).
