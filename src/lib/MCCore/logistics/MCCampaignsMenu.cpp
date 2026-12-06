@@ -43,6 +43,9 @@ namespace
     constexpr std::string_view EscapeKey = "Esc";
     constexpr std::string_view DeleteKey = "Del";
     constexpr std::string_view BackWord = "Back";
+    /// <summary>REMOVE's line naming the packages over the one removed: "A's, B's and C's".</summary>
+    constexpr std::string_view ListComma = ", ";
+    constexpr std::string_view ListAnd = " and ";
     /// <summary>The download's meter's fill: its share in, as a width ("40%").</summary>
     constexpr std::string_view MeterFormat = "{}%";
     constexpr double WholePercent = 100.0;
@@ -360,7 +363,7 @@ void MCCampaignsScreen::PressRemove()
 
     _Dialog->Ask(
         MCSavesDialog::MCSay{.Question = std::format(MCCampaignsMenu::RemoveQuestionFormat, picked->get().PackageTitle),
-                             .First = std::string(MCCampaignsMenu::SavesStayText),
+                             .First = MCCampaignsMenu::RemoveText(*picked->get().Package),
                              .Answer = std::string(MCCampaignsMenu::RemoveWord),
                              .Asks = true,
                              .Answered = [this, id = *picked->get().Package]
@@ -437,6 +440,26 @@ MCScreenFlow::MCScreenKind MCCampaignsMenu::Kind()
     };
 
     return kind;
+}
+
+std::string MCCampaignsMenu::RemoveText(const std::string& id)
+{
+    const std::vector<MCUpdater::MCCampaignPackage> over = MCMainMenuModel::PackagesOver(id);
+
+    if (over.empty())
+    {
+        return std::format(SavesStayFormat, GoesText);
+    }
+
+    std::string names;
+
+    for (size_t index = 0; index < over.size(); index++)
+    {
+        names += index == 0 ? std::string_view() : index + 1 == over.size() ? ListAnd : ListComma;
+        names += std::format(OverNameFormat, over[index].Name);
+    }
+
+    return std::format(OverGoFormat, GoesText, names);
 }
 
 MCOptionalRef<MCCampaignsScreen> MCCampaignsMenu::Screen()

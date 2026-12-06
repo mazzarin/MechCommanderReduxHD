@@ -567,11 +567,26 @@ auto MCMainMenuModel::NamesOf(MCCampaign campaign, const std::optional<std::stri
                             : MCCampaignNames{.Whole = found->Title, .Short = found->Title};
 }
 
+auto MCMainMenuModel::PackagesOver(const std::string& id) -> std::vector<MCUpdater::MCCampaignPackage>
+{
+    std::vector<MCUpdater::MCCampaignPackage> over;
+    std::ranges::copy_if(OfferedPackages(), std::back_inserter(over), [&](const MCUpdater::MCCampaignPackage& package)
+                         { return package.Chosen && std::ranges::find(package.Over, id) != package.Over.end(); });
+    return over;
+}
+
 auto MCMainMenuModel::RemovePackage(const std::string& id) -> void
 {
-    if (MCFanCampaign::InPlayId() == id || MCFanCampaign::Held() == id)
+    // The packages over it go with it: none of them may play or be held either.
+    std::vector<std::string> going = {id};
+    std::ranges::transform(PackagesOver(id), std::back_inserter(going), &MCUpdater::MCCampaignPackage::Id);
+    const auto goes = [&](const std::optional<std::string>& package)
+    { return package.has_value() && std::ranges::find(going, *package) != going.end(); };
+
+    if (goes(MCFanCampaign::InPlayId()) || goes(MCFanCampaign::Held()))
     {
-        SDL_Log("Menus: REMOVE on %s, whose data plays or whose campaign is held: the game's own data first",
+        SDL_Log("Menus: REMOVE on %s, whose data (or a package's over it) plays or whose campaign is held: the game's "
+                "own data first",
                 id.c_str());
 
         if (MCFanCampaign::Change(std::nullopt))
