@@ -146,6 +146,8 @@ private:
     std::string _PageWith;
     std::string _PageSay;
     bool _SayFailed = false;
+    /// <summary>Port-only: the download's meter's fill ("40%"; empty: none, which the rml makes 0%, as RmlUi still styles
+    /// a hidden element).</summary>
     std::string _Meter;
     std::string _MainWord;
     bool _MainIsMain = true;
