@@ -1,7 +1,5 @@
 #pragma once
 
-#include "platform/MCSocket.h"
-
 class MCAudio;
 class MCSoundBuffer;
 
