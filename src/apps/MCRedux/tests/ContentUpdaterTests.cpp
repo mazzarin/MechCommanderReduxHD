@@ -5802,6 +5802,7 @@ TEST_CASE(
                              return UnreachableSource();
                          });
     const std::vector<std::string> bases = {"dh42", "prom"};
+    const MCContentUpdater::MCPackageIds takenOut = {"lostech09", "prom"};
     CHECK(Row(LosTech).Over == bases);
     CHECK(Row(Dh42).Over.empty());
 
@@ -5813,6 +5814,25 @@ TEST_CASE(
                          "them. Their saves stay."));
     CHECK_EQ(MCCampaignsMenu::RemoveText(std::string(LosTech)),
              std::string("Its campaigns and solo missions go. Its saves stay."));
+
+    // A REMOVE that fails (another copy staging an update) fails lostech09's row with prom's; its RETRY is prom's GET,
+    // which takes both off the packages taken out, as they were.
+    {
+        const std::unique_ptr<MCUpdateLock> other = MCUpdateLock::Open(game, MCUpdateLock::StagingLock);
+        REQUIRE(other != nullptr);
+        REQUIRE(other->TryExclusive());
+        MCUpdater::RemoveCampaign(Prom);
+        CHECK(Row(Prom).Stage == MCStage::Failed);
+        CHECK(Row(LosTech).Stage == MCStage::Failed);
+        CHECK(TakenOut(release) == takenOut);
+    }
+
+    MCUpdater::GetCampaign(LosTech);
+    REQUIRE(FramesUntilIdle());
+    CHECK(Row(Prom).Chosen);
+    CHECK(Row(LosTech).Chosen);
+    CHECK(Row(LosTech).Stage == MCStage::None);
+    CHECK(TakenOut(release).empty());
 
     // REMOVE of prom with the host out of reach: lostech09 goes with it, removing as it does; dh42-mod, over dh42
     // alone, stays.
@@ -5832,7 +5852,6 @@ TEST_CASE(
     CHECK(!std::filesystem::exists(game / "Campaigns" / "lostech09" / "missions" / "m01.fit"));
     CHECK(!std::filesystem::exists(game / "Campaigns" / "lostech09" / "HD" / "briefing.hda"));
     CHECK_EQ(Read(game / "Campaigns" / "dh42-mod" / "missions" / "m01.fit"), std::string("dh42-mod mission one, v1"));
-    const MCContentUpdater::MCPackageIds takenOut = {"lostech09", "prom"};
     CHECK(TakenOut(release) == takenOut);
 
     // Without prom, lostech09 isn't listed, nor got alone.

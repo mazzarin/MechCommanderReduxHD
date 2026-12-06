@@ -2210,6 +2210,25 @@ auto MCUpdater::GetCampaign(std::string_view id) -> void
         return;
     }
 
+    // Port-only (SPEC-campaigns.md's Over other packages): RETRY on a package whose failed change took it out with its
+    // base is the base's: GET of the base brings it back.
+    if (SetsFailure.has_value() && InChange(id))
+    {
+        std::vector<std::string> bases;
+        std::ranges::copy_if(ListedPackage(id)->get().Over, std::back_inserter(bases),
+                             [](const std::string& base) { return !PackagesChosen.contains(base); });
+
+        if (!bases.empty())
+        {
+            for (const std::string& base : bases)
+            {
+                ChangePackage(base, true);
+            }
+
+            return;
+        }
+    }
+
     ChangePackage(id, true);
 }
 
