@@ -77,7 +77,8 @@ public:
     void PressNew();
     /// <summary>
     /// Port-only (SPEC-campaigns.md): REMOVE: asks first, naming the package ("Remove Darkest Hours?", "Its campaigns
-    /// and solo missions go. Its saves stay."), then takes it out (MCMainMenuModel::RemovePackage), its campaigns together.
+    /// and solo missions go. Its saves stay.") and any over it that go with it (MCCampaignsMenu::RemoveText), then takes
+    /// it out (MCMainMenuModel::RemovePackage), its campaigns together.
     /// </summary>
     void PressRemove();
 
@@ -164,6 +165,20 @@ namespace MCCampaignsMenu
     inline constexpr std::string_view RestartWord = "Restart";
     inline constexpr std::string_view RemoveWord = "Remove";
     inline constexpr std::string_view RemoveQuestionFormat = "Remove {}?";
-    /// <summary>You, 6 Dec: a package's solo missions go with it (SOLO MISSIONS lists a copy another package has under that one).</summary>
-    inline constexpr std::string_view SavesStayText = "Its campaigns and solo missions go. Its saves stay.";
+    /// <summary>
+    /// REMOVE's second line: what goes (you, 6 Dec: a package's solo missions go with it; SOLO MISSIONS lists a copy
+    /// another package has under that one), then that its saves stay: "Its campaigns and solo missions go. Its saves
+    /// stay." With packages over it (SPEC-campaigns.md's Over other packages), which go with it, naming them as the list
+    /// does: "Its campaigns and solo missions go, and LosTech for Prometheus's with them. Their saves stay."
+    /// </summary>
+    inline constexpr std::string_view GoesText = "Its campaigns and solo missions go";
+    inline constexpr std::string_view SavesStayFormat = "{}. Its saves stay.";
+    inline constexpr std::string_view OverGoFormat = "{}, and {} with them. Their saves stay.";
+    inline constexpr std::string_view OverNameFormat = "{}'s";
+
+    /// <summary>
+    /// REMOVE's second line for package <paramref name="id"/>, naming the packages over it that go with it
+    /// (MCMainMenuModel::PackagesOver), two or more in plain English ("A's and B's").
+    /// </summary>
+    std::string RemoveText(const std::string& id);
 }

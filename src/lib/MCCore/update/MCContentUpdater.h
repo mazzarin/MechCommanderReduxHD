@@ -95,7 +95,8 @@ namespace MCContentUpdater
         MCPicked Picked = MCPicked::Machine;
         /// <summary>
         /// Port-only (Redux HD): the packages the player took out (REMOVE), which no release puts back where they're
-        /// definitive (MCContentList::MCPackage::Definitive); GET takes one off.
+        /// definitive (MCContentList::MCPackage::Definitive); GET takes one off. REMOVE of a base puts the packages over
+        /// it that it takes out here too, and GET of it takes them off (main/MCUpdater.h's RemoveCampaign, GetCampaign).
         /// </summary>
         MCPackageIds Removed;
 
@@ -293,7 +294,8 @@ namespace MCContentUpdater
     /// HD (and HD with it). Where the machine picked the HD art's size, a download takes the machine's
     /// (<see cref="MCSetup::Machine"/>), and a copy keeping its sets the size it has (the machine's when it has no HD).
     /// Port-only (Redux HD): the definitive packages the release installed lists, but those the player took out; a
-    /// download plans those of the release it takes too.
+    /// download plans those of the release it takes too. A package over others (MCContentList::MCPackage::Over) only
+    /// with every one of them.
     /// </summary>
     MCSets Wanted(const MCSetup& setup, MCUpdateDisk& disk, const MCInstalled::MCRecord& installed,
                   MCFor purpose = MCFor::Keeping);
