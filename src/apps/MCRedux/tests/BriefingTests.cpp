@@ -2513,6 +2513,38 @@ namespace
             MCTestGame::RunFrame(ToolFrameSeconds);
         }
     }
+
+    /// <summary>The longest a tool waits for SOLO MISSIONS after its click (far past any disk's).</summary>
+    constexpr std::chrono::seconds MostSoloWait{60};
+
+    /// <summary>
+    /// The main menu's SOLO MISSIONS clicked, then frames until the screen shows, and on until every package's missions
+    /// are in its list, as long as each takes a player (at most <see cref="MostSoloWait"/>): the seconds from the click
+    /// printed.
+    /// </summary>
+    void OpenSolo(std::string_view name)
+    {
+        MCTestGuest::ClickOn(MCMainPanel::Main, "solo");
+        const auto clicked = std::chrono::steady_clock::now();
+        const auto since = [&clicked] { return std::chrono::steady_clock::now() - clicked; };
+
+        while (!MCTestGuest::OnSolo() && since() < MostSoloWait)
+        {
+            MCTestGame::RunFrame(ToolFrameSeconds);
+        }
+
+        const std::chrono::duration<double> shown = since();
+
+        while (MCSoloMissions::Game().Looking() && since() < MostSoloWait)
+        {
+            MCTestGame::RunFrame(ToolFrameSeconds);
+        }
+
+        const std::chrono::duration<double> listed = since();
+        std::cout << std::format("  solo {}: SOLO MISSIONS shown {:.2f} s after its click, every package's missions in "
+                                 "{:.2f} s\n",
+                                 name, shown.count(), listed.count());
+    }
 }
 
 /// <summary>
@@ -2542,8 +2574,7 @@ TEST_CASE_ISOLATED("tool: --solo-walk plays a solo mission from SOLO MISSIONS' P
     BootWithHdOption();
     REQUIRE(MCTestGame::StartLogistics());
     RunWhileChanging();
-    MCTestGuest::ClickOn(MCMainPanel::Main, "solo");
-    RunWhileChanging();
+    OpenSolo(*name);
     REQUIRE(MCTestGuest::OnSolo());
     MCSoloScreen& screen = MCTestGuest::SoloScreen();
     const std::optional<std::string_view> package = MCTest::Option("solo-package");
