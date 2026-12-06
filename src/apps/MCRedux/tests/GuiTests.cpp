@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "MCTestShapes.h"
 #include "fixtures/MCRegisteredData.h"
 #include "fakes/MCMemoryFileSource.h"
 #include "gui/MCGuiAnimation.h"
@@ -118,6 +119,127 @@ TEST_CASE("gui: a font's data is registered while loaded and freed with it")
     }
 
     CHECK(!MCIsRegistered(data));
+}
+
+namespace
+{
+    /// <summary>The lines SDL_Log writes while one lives, passed on to the log it had.</summary>
+    class LogLines
+    {
+    public:
+        LogLines()
+        {
+            SDL_GetLogOutputFunction(&_Before, &_BeforeData);
+            SDL_SetLogOutputFunction(&LogLines::Write, this);
+        }
+
+        ~LogLines() { SDL_SetLogOutputFunction(_Before, _BeforeData); }
+
+        LogLines(const LogLines&) = delete;
+        LogLines& operator=(const LogLines&) = delete;
+
+        /// <summary>The lines written that hold <paramref name="text"/>.</summary>
+        std::vector<std::string> Holding(std::string_view text) const
+        {
+            const std::scoped_lock lock(_Mutex);
+            std::vector<std::string> found;
+            std::ranges::copy_if(_Lines, std::back_inserter(found),
+                                 [text](const std::string& line) { return line.contains(text); });
+            return found;
+        }
+
+    private:
+        // SDL's log calls back with its own pointer (a C API's).
+        static void SDLCALL Write(void* self, int category, SDL_LogPriority priority, const char* message)
+        {
+            LogLines& log = *static_cast<LogLines*>(self);
+            {
+                const std::scoped_lock lock(log._Mutex);
+                log._Lines.emplace_back(message);
+            }
+
+            if (log._Before != nullptr)
+            {
+                log._Before(log._BeforeData, category, priority, message);
+            }
+        }
+
+        SDL_LogOutputFunction _Before = nullptr;
+        void* _BeforeData = nullptr;
+        mutable std::mutex _Mutex;
+        std::vector<std::string> _Lines;
+    };
+
+    /// <summary>A port's pixels, copied.</summary>
+    std::vector<uint8_t> PortPixels(const MCGuiPort& port)
+    {
+        const std::span<const uint8_t> pixels = port.Pixels();
+        return {pixels.begin(), pixels.end()};
+    }
+
+    /// <summary>The picture files' header and colour map: the 18-byte header, 256 colours of 3 bytes.</summary>
+    constexpr size_t TgaHeaderBytes = 0x12;
+    constexpr size_t TgaPixelsAt = 0x312;
+}
+
+/// <summary>
+/// OB-278 (fixed): a picture whose file ends before its pixels do (Darkest Hours' X-Ray 01/01 tactical map) draws the
+/// rows the file holds and leaves the rest blank, even on a bitmap it keeps, reading nothing past the file; one line in
+/// the log names the file and its sizes. A file ending in its colour map draws nothing, its missing colours black. The
+/// original copied the whole picture and colour map from past the file's end.
+/// </summary>
+TEST_CASE("gui: a picture whose file is cut short draws the rows it holds, the rest blank, and says so (OB-278)")
+{
+    constexpr int16_t Width = 4;
+    constexpr int16_t Height = 3;
+    constexpr uint8_t Marked = 0x5a;
+    MCTestContextScope scope;
+    MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+    // The first row and half the second: the file ends mid-row.
+    const std::vector<uint8_t> held = {1, 2, 3, 4, 5, 6};
+    const std::vector<uint8_t> rowsFile = MCTestShapes::PictureTga(Width, Height, held);
+    const std::string rowsPath = std::string(ArtPath) + "shortrows.tga";
+    files.AddFile(rowsPath, rowsFile);
+    // Two colours of the map (blue, green, red), then the end.
+    std::vector<uint8_t> colorsFile = MCTestShapes::PictureTga(Width, Height, {});
+    colorsFile.resize(TgaHeaderBytes);
+    colorsFile.insert(colorsFile.end(), {0x10, 0x20, 0x40, 0x11, 0x22, 0x44});
+    const std::string colorsPath = std::string(ArtPath) + "shortcolors.tga";
+    files.AddFile(colorsPath, colorsFile);
+
+    // The port at the picture's size already, its pixels marked: the picture's Init keeps that bitmap.
+    MCGuiPort port;
+    REQUIRE_EQ(port.Init(Width, Height), 0);
+    std::ranges::fill(port.Pixels(), Marked);
+    const LogLines log;
+    REQUIRE_EQ(port.Init("shortrows.tga"), 0);
+    CHECK_EQ(port.Bitmap().XMax, Width - 1);
+    CHECK_EQ(port.Bitmap().YMax, Height - 1);
+    // The first row; the half row and the last blank.
+    const std::vector<uint8_t> drawn = {1, 2, 3, 4, 0, 0, 0, 0, 0, 0, 0, 0};
+    CHECK(PortPixels(port) == drawn);
+    const std::vector<std::string> rowsLines = log.Holding("shortrows.tga");
+    REQUIRE_EQ(rowsLines.size(), 1u);
+    CHECK_EQ(rowsLines[0], std::format("'{}' is cut short: {} bytes of its 4 by 3 picture's {}; 1 of its 3 rows drawn, "
+                                       "the rest blank",
+                                       rowsPath, rowsFile.size(), TgaPixelsAt + static_cast<size_t>(Width * Height)));
+
+    MCGuiPort colorsPort;
+    MCTgaColors colors{};
+    REQUIRE_EQ(colorsPort.Init("shortcolors.tga", colors), 0);
+    CHECK(std::ranges::all_of(colorsPort.Pixels(), [](uint8_t pixel) { return pixel == 0; }));
+    CHECK_EQ(colors[0].r, 0x40);
+    CHECK_EQ(colors[0].g, 0x20);
+    CHECK_EQ(colors[0].b, 0x10);
+    CHECK_EQ(colors[1].r, 0x44);
+    CHECK(std::ranges::all_of(std::span(colors).subspan(2), [](const SDL_Color& color)
+                              { return color.r == 0 && color.g == 0 && color.b == 0 && color.a == 0xff; }));
+    CHECK_EQ(log.Holding("shortcolors.tga").size(), 1u);
+
+    // The feature screen's palette and the logistics screens' (MCGuiSystem::ActivatePaletteFromTga): 6 bits a part.
+    const MCTgaPalette palette = ReadTgaPalette(colorsFile);
+    CHECK(std::ranges::equal(std::span(palette).first(6), std::array<uint8_t, 6>{0x10, 0x08, 0x04, 0x11, 0x08, 0x04}));
+    CHECK(std::ranges::all_of(std::span(palette).subspan(6), [](uint8_t part) { return part == 0; }));
 }
 
 namespace

@@ -39,9 +39,10 @@ public:
 
     /// <summary>
     /// Loads TGA file <paramref name="fileName"/> under <c>ArtPath</c> (the planet's <c>x</c> variant first on
-    /// planet 1). A file that can't be read is fatal (<c>GeneralMsg</c>). Port-only (Redux HD): its colour map goes in
-    /// <paramref name="colors"/> when given (what the game makes of the picture, in colours the screen showing it may
-    /// not hold).
+    /// planet 1). A file that can't be read, or whose header gives no picture, is fatal (<c>GeneralMsg</c>); one cut
+    /// short draws the rows it holds, the rest blank, and says so in the log (OB-278). Port-only (Redux HD): its colour
+    /// map goes in <paramref name="colors"/> when given (<see cref="ReadTgaColors"/>: what the game makes of the
+    /// picture, in colours the screen showing it may not hold).
     /// </summary>
     /// <returns>0.</returns>
     int32_t Init(std::string_view fileName, MCOptionalRef<MCTgaColors> colors = std::nullopt);
@@ -166,3 +167,21 @@ public:
     int32_t Resize(int32_t width, int32_t height) override;
     using MCGuiPort::Init;
 };
+
+/// <summary>
+/// Port-only (Redux HD): TGA file <paramref name="data"/>'s colour map, as the game's pictures hold it: 256 colours of
+/// blue, green and red after the 18-byte header, opaque. The colours a file cut short lacks are black.
+/// </summary>
+MCTgaColors ReadTgaColors(std::span<const uint8_t> data);
+
+/// <summary>The bytes of a colour in a TGA's colour map and in the game's palette: its three components.</summary>
+inline constexpr size_t MCTgaColorBytes = 3;
+
+/// <summary>The game's palette: 256 colours of red, green and blue, 6 bits each (MCGuiSystem::ActivatePalette's).</summary>
+using MCTgaPalette = std::array<uint8_t, std::tuple_size_v<MCTgaColors> * MCTgaColorBytes>;
+
+/// <summary>
+/// TGA file <paramref name="data"/>'s colour map as the game's palette, as the original made one (the feature screen's,
+/// MCGuiSystem::ActivatePaletteFromTga's): <see cref="ReadTgaColors"/>'s colours, each component's top 6 bits.
+/// </summary>
+MCTgaPalette ReadTgaPalette(std::span<const uint8_t> data);

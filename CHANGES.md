@@ -267,6 +267,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   files) are checked as they load. One the game can do without is skipped, and a save it can't read stays in the list
   without its details. A mission it can't play ends with a message saying which file is wrong and why. The original
   read and wrote past such files' data.
+- A picture whose file ends before the picture does, as a fan campaign's map can, no longer reads past the file: the
+  rows it holds are drawn and the rest left blank (OB-278).
 - A mission script asking for more entries than its array holds, or recursing without end, no longer overruns memory
   or the stack; the script stops with an error.
 - A Hollander falling backwards from a run, or an Atlas falling backwards with its arm turned a little toward its
