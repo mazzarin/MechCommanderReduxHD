@@ -3,6 +3,7 @@
 #include "logistics/MCMenuScreens.h"
 #include "network/MCMultiPlayerHandlers.h"
 #include "network/MCMultiPlayer.h"
+#include "linkup/MCSessionManager.h"
 #include "network/MCLobbyUpdate.h"
 #include "network/MCMcoSeats.h"
 #include "network/MCRoomEnd.h"

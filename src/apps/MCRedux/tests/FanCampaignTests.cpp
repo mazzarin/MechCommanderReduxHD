@@ -8,6 +8,7 @@
 #include "gui/MCScreenChange.h"
 #include "lib/MCFastFileSet.h"
 #include "lib/MCFile.h"
+#include "lib/MCPacketFile.h"
 #include "lib/MCReleaseData.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCSaves.h"
@@ -185,6 +186,48 @@ namespace
         Write(install / MCFileSystem::FromUtf8(MCFanCampaign::Folder) / MCFileSystem::FromUtf8(id) /
                   MCFileSystem::FromUtf8(MCFanCampaign::Manifest),
               text);
+    }
+
+    /// <summary>
+    /// A master mission file of <paramref name="scenarios"/>, all in the campaign, with the blocks the load reads (its
+    /// movies none: MCMission::ReadMissionLists).
+    /// </summary>
+    std::string MasterOf(std::initializer_list<std::string_view> scenarios)
+    {
+        std::string text = std::format("FITini\n[Movies]\nul numMovies = 0\n[Scenarios]\nul numScenarios = {}\n"
+                                       "ul LastScenario = {}\n",
+                                       scenarios.size(), scenarios.size() - 1);
+        size_t index = 0;
+
+        for (const std::string_view scenario : scenarios)
+        {
+            text += std::format("st Scenario{} = \"{}\"\n", index++, scenario);
+        }
+
+        return text + "FITend\n";
+    }
+
+    /// <summary>
+    /// The package's start file at <paramref name="path"/> in its folder, opening on scenario <paramref name="mission"/>:
+    /// a packet file whose one packet is its settings, written by the game's writer in the user folder and copied there.
+    /// </summary>
+    void WriteStart(const std::filesystem::path& path, int32_t mission)
+    {
+        const std::string settings = std::format("FITini\r\n[Planet]\r\nl Setting=0\r\n[General]\r\nl MissionNumber={}"
+                                                 "\r\n[ResourcePoints]\r\nul numPoints=1000\r\nFITend\r\n",
+                                                 mission);
+        const std::string written = GamePath(SavePath, "written-start", ".pkk");
+        {
+            MCPacketFile out;
+            REQUIRE_EQ(out.Create(written), 0);
+            out.Reserve(1);
+            const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(settings.data()), settings.size());
+            REQUIRE_EQ(out.WritePacket(0, bytes, MCPacketStorage::Raw), static_cast<int32_t>(bytes.size()));
+        }
+
+        std::filesystem::create_directories(path.parent_path());
+        std::filesystem::copy_file(MCFileSystem::ResolveWrite(written), path,
+                                   std::filesystem::copy_options::overwrite_existing);
     }
 }
 
@@ -667,6 +710,36 @@ TEST_CASE("fan campaign: a campaign's data is read without playing it")
     CHECK_EQ(MCRmlArt::MapSource("mis0101", std::nullopt), std::string("map:mis0101@"));
 }
 
+/// <summary>
+/// A campaign's first mission, whose map CAMPAIGNS shows until it's played: the one its start file opens on (X-Ray's
+/// second: its first, on a blank map, is never played), else the first whose mission file its data has (Exodus's
+/// first names one it lacks).
+/// </summary>
+TEST_CASE("fan campaign: a campaign's first mission is the one its start file opens on, else the first it has")
+{
+    const MCCampaignFolders folders("first");
+    const std::filesystem::path install = folders.Install.Path();
+    const std::filesystem::path package = PackageIn(install);
+    WriteManifest(install, Id, R"j({"id": "fan-pack", "name": "Fan Pack 1", "version": "1",
+        "campaigns": [{"slot": "original", "name": "Opened Late", "missions": 3},
+                      {"slot": "expansion", "name": "No Start", "missions": 2}]})j");
+    const std::filesystem::path missions = package / "data" / "missions";
+    Write(missions / "mechcmdr1.fit", MasterOf({"placeholder", "neverplayed", "opened"}));
+    Write(missions / "xmechcmdr1.fit", MasterOf({"lacking", "present"}));
+
+    for (const std::string_view mission : {"neverplayed", "opened", "present"})
+    {
+        Write(missions / std::format("{}.fit", mission), "a mission");
+    }
+
+    const MCCampaignFiles files(folders, false);
+    WriteStart(SaveFolderIn(package) / "start0.pkk", 2);
+    MCSaves::Game().Refresh();
+
+    CHECK_EQ(MCSaves::Game().FirstScenarioOf(MCSaves::MCCampaign::Original, std::string(Id)), std::string("opened"));
+    CHECK_EQ(MCSaves::Game().FirstScenarioOf(MCSaves::MCCampaign::Expansion, std::string(Id)), std::string("present"));
+}
+
 namespace
 {
     /// <summary>The tests' stand-in for the updater's packages (MCMainMenuModel::SetPackagesForTests), for the scope's length.</summary>
@@ -703,9 +776,9 @@ namespace
 
 /// <summary>
 /// CAMPAIGNS' fan rows as the updater has the release's packages (SPEC-campaigns.md): one not got by its size, nothing of
-/// its data read, its download's progress, stop, failure and wait in its row's and page's words; one got with its size
-/// naming its other campaign, its summary and REMOVE, which changes the data back to the game's own first when it plays,
-/// the campaign held let go.
+/// its data read, its picture the one the release ships, its download's progress, stop, failure and wait in its row's
+/// and page's words; one got with its size naming its other campaign, its summary and REMOVE, which changes the data
+/// back to the game's own first when it plays, the campaign held let go.
 /// </summary>
 TEST_CASE("fan campaign: CAMPAIGNS lists the release's packages got or not, each at its stage; REMOVE changes the data "
           "back first")
@@ -753,6 +826,18 @@ TEST_CASE("fan campaign: CAMPAIGNS lists the release's packages got or not, each
     CHECK(elsewhere.Say.empty());
     CHECK(elsewhere.Picture.empty());
     CHECK(!elsewhere.Removable);
+
+    // Its picture once the release ships it (outside Campaigns/, so REMOVE keeps it); none for a name it can't have.
+    const std::optional<std::string> shipped = MCFanCampaign::PicturePath("other-pack", MCFanCampaign::OriginalSlot);
+    REQUIRE(shipped.has_value());
+    CHECK_EQ(*shipped, std::string("data\\campaigns\\other-pack.original.tga"));
+    CHECK(!MCFanCampaign::PicturePath("HD", MCFanCampaign::OriginalSlot).has_value());
+    CHECK(!MCFanCampaign::PicturePath("../other-pack", MCFanCampaign::OriginalSlot).has_value());
+    CHECK(!MCFanCampaign::PicturePath("other-pack", "solo").has_value());
+    Write(folders.Install.Path() / "data" / "campaigns" / "other-pack.original.tga", "the release's picture");
+    constexpr std::string_view ShippedSource = "campaign:other-pack.original";
+    CHECK_EQ(ListedCampaign("Elsewhere").Picture, std::string(ShippedSource));
+    CHECK(MCRmlArt::CampaignPicture("other-pack", MCFanCampaign::ExpansionSlot).empty());
 
     // Got: its size (the package's, both campaigns' alike), its summary, REMOVE.
     const std::string gotSize = MCUpdateWork::SizeText(GotBytes);
@@ -822,8 +907,10 @@ TEST_CASE("fan campaign: CAMPAIGNS lists the release's packages got or not, each
     CHECK(elsewhere.Stage == MCPackageStage::NotGot);
     CHECK_EQ(elsewhere.Line(), std::format("Someone · 19 missions · {} to download", otherSize));
 
-    // REMOVE on the package in play, its campaign held: the game's own data first, none held.
+    // REMOVE on the package in play, its campaign held: the game's own data first, none held. The picture the release
+    // ships is its own data's, whatever plays.
     REQUIRE(MCFanCampaign::Change(std::string(Id)));
+    CHECK_EQ(ListedCampaign("Elsewhere").Picture, std::string(ShippedSource));
     MCFanCampaign::Hold();
     MCMainMenuModel::RemovePackage(std::string(Id));
     CHECK(!MCFanCampaign::InPlay().has_value());

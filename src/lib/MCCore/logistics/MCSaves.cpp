@@ -36,6 +36,10 @@ namespace
     /// <summary>The campaigns' master mission files, by the saves' [Planet] Setting (Port Arthur's, Cermak's).</summary>
     constexpr std::array<std::string_view, 2> MasterFiles = {"mechcmdr1", "xmechcmdr1"};
     static_assert(MasterFiles.size() == static_cast<size_t>(MCSaves::MCCampaign::Expansion) + 1);
+    /// <summary>The campaigns' start files (NEW CAMPAIGN's saves, in SavePath), by the same, and their extension.</summary>
+    constexpr std::array<std::string_view, 2> StartFiles = {"start0", "xstart0"};
+    static_assert(StartFiles.size() == MasterFiles.size());
+    constexpr std::string_view StartExtension = ".pkk";
     /// <summary>The game's names for its own saves ("PortArthurBefore_Op%i_Mis%i"), by campaign, and their length.</summary>
     constexpr std::array<uint32_t, 2> BeforeNames = {0x37b, 0x387};
     constexpr std::array<uint32_t, 2> AfterNames = {0x37a, 0x386};
@@ -364,6 +368,30 @@ namespace
     }
 }
 
+void MCSaves::MarkOpening(std::vector<MCScenario>& scenarios, MCCampaign campaign,
+                          MCOptionalRef<MCFanCampaign::MCReader> reader)
+{
+    MCPacketFile packets;
+    MCFitIniFile settings;
+    const std::string startPath = GamePath(SavePath, StartFiles[static_cast<size_t>(campaign)], StartExtension);
+
+    if (scenarios.empty() || !OpenSettings(startPath, packets, settings, reader))
+    {
+        return;
+    }
+
+    if (const MCFitResult<int32_t> mission = MissionAndPoints(settings).first;
+        mission.has_value() && *mission >= 0 && static_cast<size_t>(*mission) < scenarios.size())
+    {
+        scenarios[static_cast<size_t>(*mission)].Opens = true;
+    }
+    else
+    {
+        SDL_Log("MCSaves: the start file %s opens on none of its campaign's %zu missions", startPath.c_str(),
+                scenarios.size());
+    }
+}
+
 auto MCSaves::ReadSettings(const std::string& gamePath) -> std::optional<MCSettings>
 {
     MCPacketFile packets;
@@ -417,6 +445,11 @@ auto MCSaves::ReadScenarios(std::string_view master, MCOptionalRef<MCFanCampaign
 
 std::string MCSaves::FirstOf(const std::vector<MCScenario>& scenarios)
 {
+    if (const auto opens = std::ranges::find(scenarios, true, &MCScenario::Opens); opens != scenarios.end())
+    {
+        return opens->File;
+    }
+
     const auto first = std::ranges::find(scenarios, false, &MCScenario::Absent);
     // None there (a test's data without mission files): the first listed, as the master names it.
     return first != scenarios.end() ? first->File : scenarios.empty() ? std::string() : scenarios.front().File;
@@ -750,6 +783,7 @@ auto MCSaves::ScenariosOf(MCCampaign campaign, const MCLookedCampaign& data) -> 
     if (!scenarios.has_value() || scenarios->empty())
     {
         scenarios = ReadScenarios(MasterFiles[static_cast<size_t>(campaign)], MCOptionalOf(data.Reader));
+        MarkOpening(*scenarios, campaign, MCOptionalOf(data.Reader));
     }
 
     return *scenarios;
@@ -1311,6 +1345,16 @@ std::string MCSaves::PointsText(uint32_t points)
     }
 
     return digits;
+}
+
+std::string_view MCSaves::MasterFileOf(MCCampaign campaign)
+{
+    return MasterFiles[static_cast<size_t>(campaign)];
+}
+
+std::string_view MCSaves::StartFileOf(MCCampaign campaign)
+{
+    return StartFiles[static_cast<size_t>(campaign)];
 }
 
 std::string_view MCSaves::CampaignName(MCCampaign campaign)

@@ -20,6 +20,7 @@ class MCGuiSystem;
 class MCMission;
 class MCMoveSystem;
 class MCMultiPlayer;
+class MCNetTransport;
 class MCObjectSystem;
 class MCPalette;
 class MCScenario;

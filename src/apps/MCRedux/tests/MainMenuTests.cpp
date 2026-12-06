@@ -744,7 +744,20 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK_EQ(MCRemadeTest::Words(screen, "page-name"), "Xenocide");
     CHECK_EQ(MCRemadeTest::Words(screen, "main"), "Get");
     CHECK(!MCRemadeTest::Visible(screen, "remove"));
-    CheckFrames(*display, "campaigns_get", {0xb4a3f554, 0x335f8754, 0x930e5751});
+    // Its picture, which the release ships (its first mission's map; Desperate Measures' first, a stand-in, here).
+    CHECK(screen.PictureSource().empty());
+    const PutFiles shipped;
+    const std::optional<std::string> standInMap = MCLogistics::BriefingMapFile("MCX0101");
+    REQUIRE(standInMap.has_value());
+    std::optional<std::vector<uint8_t>> standInPicture = MCFanCampaign::MCReader(std::nullopt).Read(*standInMap);
+    REQUIRE(standInPicture.has_value());
+    const std::optional<std::string> shippedPath = MCFanCampaign::PicturePath(xenocide.Id, MCFanCampaign::OriginalSlot);
+    REQUIRE(shippedPath.has_value());
+    MCFileSystem::PutImage(*shippedPath, [picture = std::move(*standInPicture)] { return std::optional(picture); });
+    screen.SetUp(false);
+    SettleWindow();
+    CHECK_EQ(screen.PictureSource(), "campaign:xenocide-bengal.original");
+    CheckFrames(*display, "campaigns_get", {0x8ce5b7e8, 0x83ab618c, 0x4a7ef329});
     xenocide.Chosen = true;
     xenocide.Stage = MCUpdater::MCStage::Downloading;
     xenocide.Received = 52'000'000;
@@ -754,7 +767,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     SettleWindow();
     CHECK_EQ(MCRemadeTest::Words(screen, "main"), "Stop");
     CHECK_EQ(MCRemadeTest::Words(screen, "page-say"), "Downloading: 52.0 of 127.9 MB.");
-    CheckFrames(*display, "campaigns_downloading", {0xcea13b61, 0x89d6594e, 0xf71d7a12});
+    CheckFrames(*display, "campaigns_downloading", {0x279dfdbd, 0x5d355946, 0xb1fdd1ba});
     xenocide.Stage = MCUpdater::MCStage::Failed;
     xenocide.Failure = MCUpdateWork::MCFailureKind::DiskFull;
     xenocide.NeededBytes = 127'900'000;
@@ -764,7 +777,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     SettleWindow();
     CHECK_EQ(MCRemadeTest::Words(screen, "main"), "Retry");
     CHECK_EQ(MCRemadeTest::Words(screen, "page-say"), "Not enough space: 127.9 MB needed, 40.0 MB free.");
-    CheckFrames(*display, "campaigns_no_space", {0xe4b12cc2, 0x39cd0fb7, 0xd48a125b});
+    CheckFrames(*display, "campaigns_no_space", {0x9e35e836, 0xc9199f1f, 0x2fd4bb63});
     // Chosen, its download not begun behind an update's: waiting, no action.
     xenocide.Stage = MCUpdater::MCStage::None;
     xenocide.Failure = MCUpdateWork::MCFailureKind::Other;
@@ -774,7 +787,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     SettleWindow();
     CHECK(!MCRemadeTest::Visible(screen, "main"));
     CHECK_EQ(MCRemadeTest::Words(screen, "page-say"), "Waiting for the update to download.");
-    CheckFrames(*display, "campaigns_waiting", {0xf375a599, 0xf0c5352c, 0xa192adec});
+    CheckFrames(*display, "campaigns_waiting", {0xdde7ef3d, 0x71d48614, 0x3e42ca34});
     MCMainMenuModel::SetPackagesForTests(std::nullopt);
     screen.SetUp(false);
     SettleWindow();

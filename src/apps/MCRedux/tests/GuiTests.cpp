@@ -2,6 +2,7 @@
 #include "MCTest.h"
 #include "fixtures/MCRegisteredData.h"
 #include "fakes/MCMemoryFileSource.h"
+#include "ai/MCMoveGeometry.h"
 #include "gui/MCGuiAnimation.h"
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiPort.h"
@@ -18,6 +19,43 @@ namespace
     std::vector<uint8_t> EmptyShapeFile()
     {
         return {'1', '.', '1', '0', 0, 0, 0, 0};
+    }
+
+    /// <summary>
+    /// An 8-bit TGA of <paramref name="width"/> x <paramref name="height"/> pixels, all <paramref name="value"/>: the
+    /// 18-byte header (the width at +0x0c, the height at +0x0e) and a 256-entry palette, then the pixels at +0x312.
+    /// </summary>
+    std::vector<uint8_t> FlatTga(int16_t width, int16_t height, uint8_t value)
+    {
+        constexpr size_t PixelsAt = 0x312;
+        constexpr size_t WidthAt = 0x0c;
+        constexpr size_t HeightAt = 0x0e;
+        std::vector<uint8_t> bytes(PixelsAt + static_cast<size_t>(width) * static_cast<size_t>(height), value);
+        std::fill_n(bytes.begin(), PixelsAt, uint8_t{0});
+        std::memcpy(bytes.data() + WidthAt, &width, sizeof(width));
+        std::memcpy(bytes.data() + HeightAt, &height, sizeof(height));
+        return bytes;
+    }
+
+    /// <summary>Sets <c>CurPlanet</c> to <paramref name="planet"/> for its lifetime.</summary>
+    struct PlanetScope
+    {
+        explicit PlanetScope(int32_t planet) : _Saved(CurPlanet) { CurPlanet = planet; }
+        ~PlanetScope() { CurPlanet = _Saved; }
+        PlanetScope(const PlanetScope&) = delete;
+        PlanetScope& operator=(const PlanetScope&) = delete;
+
+        int32_t _Saved;
+    };
+
+    /// <summary>The pixels of a port loaded from <paramref name="fileName"/> on planet <paramref name="planet"/>.</summary>
+    std::vector<uint8_t> LoadedPixels(std::string_view fileName, int32_t planet)
+    {
+        const PlanetScope scope(planet);
+        MCGuiPort port;
+        REQUIRE_EQ(port.Init(fileName), 0);
+        const std::span<uint8_t> pixels = port.Pixels();
+        return {pixels.begin(), pixels.end()};
     }
 }
 
@@ -140,4 +178,20 @@ TEST_CASE("frame length: a frame across the counter's carry into its high half c
     CHECK_EQ(MCFrameCounts(BelowCarry, BelowCarry + (int64_t{2} << 32)), static_cast<double>(int64_t{2} << 32));
     // None passed: the original's 1e-4 counts, never a division by zero.
     CHECK(MCFrameCounts(BelowCarry, BelowCarry) > 0.0);
+}
+
+TEST_CASE("gui: on the expansion's planet a port loads a picture's x_ copy, as the original does")
+{
+    MCTestContextScope scope;
+    MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+    const std::string art(ArtPath);
+    files.AddFile(art + "hudpart.tga", FlatTga(3, 2, 0x11));
+    files.AddFile(art + "x_hudpart.tga", FlatTga(3, 2, 0x22));
+    files.AddFile(art + "plain.tga", FlatTga(2, 2, 0x33));
+
+    // Planet 1 takes the x_ copy (MCX.EXE's aPort::init formats "%sx_%s"), planet 0 the picture itself.
+    CHECK_EQ(LoadedPixels("hudpart.tga", 1), std::vector<uint8_t>(6, 0x22));
+    CHECK_EQ(LoadedPixels("hudpart.tga", 0), std::vector<uint8_t>(6, 0x11));
+    // A picture without an x_ copy is itself on either planet.
+    CHECK_EQ(LoadedPixels("plain.tga", 1), std::vector<uint8_t>(4, 0x33));
 }

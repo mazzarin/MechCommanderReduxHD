@@ -542,6 +542,11 @@ auto MCLogistics::MakeAhead() const -> void
     GuiSystem().ReadMenuSetAhead();
 }
 
+auto MCLogistics::ReadTexturesAhead() -> void
+{
+    ReadTexturesAhead(MCHdArt::ReadAs::Set);
+}
+
 auto MCLogistics::ReadTexturesAhead(MCHdArt::ReadAs as) -> void
 {
     if (!DrawsSharp())
