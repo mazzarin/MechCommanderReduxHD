@@ -761,8 +761,11 @@ namespace
     {
         /// <summary>The sets the copy has (the record's).</summary>
         MCContentUpdater::MCSets Installed;
-        /// <summary>The fan campaign in play (none: the game's own data): its files never change under it.</summary>
-        std::optional<std::string> InPlay;
+        /// <summary>
+        /// The fan campaign in play and, port-only (SPEC-campaigns.md's Over other packages), the packages it sits on,
+        /// whose files it reads with its own (none: the game's own data): their files never change under it.
+        /// </summary>
+        std::vector<std::string> InPlay;
         /// <summary>The game's lock, held shared for the run (none: the swap runs as it is).</summary>
         MCOptionalRef<MCUpdateLock> Lock;
     };
@@ -781,8 +784,31 @@ namespace
     }
 
     /// <summary>
+    /// The fan campaign in play (<see cref="CampaignInPlay"/>), then the packages it sits on as the release installed
+    /// lists them; none for the game's own data.
+    /// </summary>
+    std::vector<std::string> PackagesInPlay()
+    {
+        const std::optional<std::string> inPlay = CampaignInPlay();
+
+        if (!inPlay)
+        {
+            return {};
+        }
+
+        std::vector<std::string> packages = {*inPlay};
+
+        if (const MCOptionalRef<const MCContentList::MCPackage> package = ListedPackage(*inPlay); package.has_value())
+        {
+            std::ranges::copy(package->get().Over, std::back_inserter(packages));
+        }
+
+        return packages;
+    }
+
+    /// <summary>
     /// Whether <paramref name="change"/> goes in at once: it adds or takes out fan campaigns' packages alone, none the one
-    /// in play, and every file it moves is in one of their folders; with the shared fan HD, which every fan campaign
+    /// in play nor one it sits on, and every file it moves is in one of their folders; with the shared fan HD, which every fan campaign
     /// draws from, only while none plays nor can start before the swap. Any other (one that also mends a file of another
     /// set, or changes the HD pack) goes in at the next start.
     /// </summary>
@@ -806,7 +832,7 @@ namespace
                            !std::ranges::binary_search(changed, installed);
                 };
 
-                if (inPlace.InPlay || std::ranges::any_of(inPlace.Installed, leftPlayable))
+                if (!inPlace.InPlay.empty() || std::ranges::any_of(inPlace.Installed, leftPlayable))
                 {
                     return false;
                 }
@@ -818,7 +844,7 @@ namespace
 
             const std::optional<std::string_view> id = MCContentList::CampaignOf(set);
 
-            if (!id || (inPlace.InPlay && *inPlace.InPlay == *id))
+            if (!id || std::ranges::find(inPlace.InPlay, *id) != inPlace.InPlay.end())
             {
                 return false;
             }
@@ -948,7 +974,7 @@ namespace
         RunWork(
             "the change of sets",
             [setup = *Content, makeSource = MakeSource,
-             inPlace = MCInPlace{.Installed = Record.Sets, .InPlay = CampaignInPlay(), .Lock = GameLock},
+             inPlace = MCInPlace{.Installed = Record.Sets, .InPlay = PackagesInPlay(), .Lock = GameLock},
              end = SetsEnd](MCUpdateWork::MCContext& context)
             {
                 return MCUpdateWork::WithSource<std::optional<MCOffer>>(
