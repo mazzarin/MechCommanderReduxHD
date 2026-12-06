@@ -7,6 +7,7 @@
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCOperationVideo.h"
 #include "logistics/MCSaves.h"
+#include "logistics/MCSoloMissions.h"
 #include "main/MCGameContext.h"
 #include "main/MCSystemConfig.h"
 #include "main/MCUpdater.h"
@@ -501,6 +502,7 @@ bool MCFanCampaign::Change(const std::optional<std::string>& id)
     // Nothing reads the game's files while they change: the readers off the game's thread stopped or waited for.
     MCRmlArt::SettleReaders();
     MCSaves::Game().Settle();
+    MCSoloMissions::Game().Settle();
     MCFilesAhead::Forget();
     MCMatchMapCatalogue::Game().Finish();
     MCMusicAhead::LetGo();
@@ -712,6 +714,12 @@ bool MCFanCampaign::MCReader::RemoveSave(std::string_view gamePath)
 
 std::optional<std::vector<uint8_t>> MCFanCampaign::MCReader::Read(std::string_view gamePath)
 {
+    // A file the game made for itself (MCFileSystem::PutImage) before the folders', as MCFile::Open reads it.
+    if (std::optional<std::vector<uint8_t>> put = MCFileSystem::PutImageAt(gamePath); put.has_value())
+    {
+        return put;
+    }
+
     const std::scoped_lock lock(_Parts->Lock);
     const std::filesystem::path path = _Parts->Files.Resolve(gamePath);
     std::error_code error;
