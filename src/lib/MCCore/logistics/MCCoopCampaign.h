@@ -8,7 +8,9 @@
 #include "lib/MCOptionalRef.h"
 #include "main/MCLogistics.h"
 
+#include <expected>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -51,6 +53,27 @@ struct MCCoopCompany
     /// numbers its lists (MCLogistics::ReadCampaignBlocks), put in GlobalLog() while it is. The start is left empty.
     /// </summary>
     static std::vector<MCCoopCompany> Deal(MCCoopCompany& start, size_t seats);
+
+    /// <summary>
+    /// The company's image: single player's save of it (MCMissionLogisticsBridge::PackSaveGame, packed as a save file
+    /// is), made in memory with the company put in GlobalLog(): its holdings, and the campaign's parts as GlobalLog()
+    /// holds them (its mission, planet and shop). The same holdings and campaign give the same bytes: what a save writes
+    /// that is neither is written as none, the clocks of time played (TotalScenarioTime, TotalLogisticsTime: 0) and the
+    /// drop (no vehicle Deployed: the drop isn't saved, and the load takes a force vehicle out of it).
+    /// </summary>
+    /// <returns>The bytes, or why they weren't made (logged).</returns>
+    std::expected<std::vector<uint8_t>, std::string> Image();
+
+    /// <summary>
+    /// A company read from its image (<see cref="Image"/>) by single player's load of a save (MCLogistics::LoadCampaign,
+    /// as LOAD GAME loads one) into a new company put in GlobalLog(), the image written for it to a file of its own in
+    /// this game's temp folder in the save folder (where the game keeps SaveTempPath) and deleted after. The campaign's parts (its mission, planet, master file
+    /// and shop) are read into GlobalLog() as the load reads them: every seat's image holds the same, so seats read one
+    /// after another leave the campaign's. An image that isn't a save (damaged, cut short) is refused before the load
+    /// begins; one the load refuses leaves GlobalLog() with no campaign, as a refused save does.
+    /// </summary>
+    /// <returns>The company, or why it wasn't read (logged).</returns>
+    static std::expected<MCCoopCompany, std::string> FromImage(std::span<const uint8_t> image);
 
     /// <summary>The pilots not in the force.</summary>
     std::unique_ptr<MCLogWarriorList> WarriorList;
@@ -112,9 +135,47 @@ struct MCCoopSeat
 };
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): what a co-op save says of its campaign
+/// (<see cref="MCCoopCampaign::Facts"/>): which it is, how far it has got and who plays it.
+/// </summary>
+struct MCCoopCopy
+{
+    /// <summary>The campaign's id (<see cref="MCCoopCampaign::Id"/>).</summary>
+    std::string Id;
+    /// <summary>Its save's serial (<see cref="MCCoopCampaign::Serial"/>): the higher, the newer.</summary>
+    uint32_t Serial = 0;
+    /// <summary>Its planet (<see cref="MCCoopCampaign::Planet"/>).</summary>
+    int32_t Planet = 0;
+    /// <summary>Its current mission (<see cref="MCCoopCampaign::Mission"/>).</summary>
+    int32_t Mission = 0;
+    /// <summary>Its seats' players' names, in seat order.</summary>
+    std::vector<std::string> Names;
+};
+
+/// <summary>Port-only (Redux HD): what became of a co-op save offered to be kept (<see cref="MCCoopCampaign::KeepCopy"/>).</summary>
+enum class MCCoopKept : uint8_t
+{
+    /// <summary>Written: newer than the copy kept of its campaign, or the first.</summary>
+    Kept,
+    /// <summary>Not newer than the copy kept (its serial the same or lower): that one stays.</summary>
+    NotNewer,
+    /// <summary>Not a co-op save this game reads (damaged, cut short, another kind of file, a newer game's).</summary>
+    Refused,
+    /// <summary>The disk didn't take it: the copy kept, if any, stays.</summary>
+    NotWritten,
+};
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op campaign, as the host's game keeps
 /// it: its seats and how far it has got.
 /// </summary>
+/// <remarks>
+/// Its save (<see cref="Image"/>) is one packet file (lib/MCPacketFile.h, checksummed): packet 0 a FIT file, [Coop]
+/// Version, Id, Serial, Planet, Mission, DealTurn, Seats, Openings, then for each seat [Seat<i>n</i>] Key, Name and the
+/// SHA-256 of its image (Digest), and for each opening [Opening<i>n</i>] Digest; then each seat's image
+/// (MCCoopCompany::Image), then each opening's, raw. A game keeps the newest copy of each campaign in its save folder,
+/// as <i>Id</i>.coop (LOAD GAME lists .sav files only).
+/// </remarks>
 struct MCCoopCampaign
 {
     /// <summary>The most players a co-op campaign seats.</summary>
@@ -149,6 +210,50 @@ struct MCCoopCampaign
     /// n+1 seat deal (<see cref="Openings"/>). The file is read once a deal. Whether it read; refused, nothing changes.
     /// </summary>
     bool DealStart(std::string_view startFile);
+
+    /// <summary>
+    /// The campaign's save (the layout in the remarks above): each seat's and opening's company's image
+    /// (MCCoopCompany::Image), GlobalLog() holding the campaign's mission and planet. The same campaign gives the same
+    /// bytes on any game: what isn't the campaign (who sits where now, the time played, the drop) isn't written, and a
+    /// name is written as a FIT text holds it (no quote or control character, at most 63 bytes).
+    /// </summary>
+    /// <returns>The bytes, or why they weren't made (logged): no <see cref="Id"/> (never dealt), no company, more than
+    /// <see cref="MostSeats"/>, a seat's key not a key, GlobalLog() at another mission or planet.</returns>
+    std::expected<std::vector<uint8_t>, std::string> Image();
+
+    /// <summary>
+    /// The campaign a save made by <see cref="Image"/> holds, every part checked first (<see cref="Facts"/>): its seats
+    /// (each away, its company read by MCCoopCompany::FromImage) and openings, read one after another into GlobalLog(),
+    /// which is left at the campaign's mission, planet and shop, its master file read; Solo off.
+    /// </summary>
+    /// <returns>The campaign, or why it wasn't read (logged).</returns>
+    static std::expected<MCCoopCampaign, std::string> FromImage(std::span<const uint8_t> image);
+
+    /// <summary>
+    /// What co-op save <paramref name="image"/> says of its campaign, once every part of it is checked: the file and its
+    /// checksum, its header's version, id, planet, counts, keys and names, each image's digest, and that each is a save
+    /// of the header's mission and planet. Nothing is loaded.
+    /// </summary>
+    /// <returns>The facts, or why it isn't a co-op save this game reads.</returns>
+    static std::expected<MCCoopCopy, std::string> Facts(std::span<const uint8_t> image);
+
+    /// <summary>
+    /// Keeps co-op save <paramref name="image"/> (checked, <see cref="Facts"/>) as its campaign's copy in the save folder
+    /// (<i>Id</i>.coop) when its serial is newer than the copy kept's (or none is, or that one doesn't read): written
+    /// durably, beside it and renamed over it, as a save is (MCMissionLogisticsBridge::CommitSave).
+    /// </summary>
+    /// <returns>What became of it (logged unless kept or not newer).</returns>
+    static MCCoopKept KeepCopy(std::span<const uint8_t> image);
+
+    /// <summary>
+    /// The copy kept of campaign <paramref name="id"/>'s save (<see cref="KeepCopy"/>), checked (<see cref="Facts"/>)
+    /// and its campaign <paramref name="id"/>'s.
+    /// </summary>
+    /// <returns>The bytes, or why there are none (logged, naming the file, unless none is kept).</returns>
+    static std::expected<std::vector<uint8_t>, std::string> ReadCopy(std::string_view id);
+
+    /// <summary>The copies kept in the save folder that read (<see cref="ReadCopy"/>), by their files' names; each that doesn't, logged.</summary>
+    static std::vector<MCCoopCopy> Copies();
 
     /// <summary>The campaign's id (MCRandomId), kept from its start.</summary>
     std::string Id;

@@ -1619,6 +1619,32 @@ namespace MCMissionLogisticsBridge
         return parts;
     }
 
+    std::expected<std::vector<uint8_t>, int32_t> PackSaveImage(std::string_view name,
+                                                               std::span<const std::vector<uint8_t>> packets)
+    {
+        MCPacketFile packFile;
+        packFile.Open(name, MCFileMode::CreateInMemory);
+        packFile.Reserve(static_cast<int32_t>(packets.size()), true);
+
+        for (size_t packet = 0; packet < packets.size(); packet++)
+        {
+            if (const int32_t result = WriteCheckedPacket(packFile, static_cast<int32_t>(packet), packets[packet]);
+                result != 0)
+            {
+                return std::unexpected(result);
+            }
+        }
+
+        std::vector<uint8_t> packed = packFile.CloseToImage();
+
+        if (packFile.WriteFailed())
+        {
+            return std::unexpected(WRITE_ERR);
+        }
+
+        return packed;
+    }
+
     int32_t CommitSave(const MCSaveParts& parts)
     {
         // OB-200 (fixed): packed in memory, every packet checked, then written beside the save and renamed over it once
@@ -1628,35 +1654,18 @@ namespace MCMissionLogisticsBridge
         // LZ and checksum), SAVE GAME's own thread, and beside it under a name of its own, so two copies of the game
         // saving under one name never write into each other's.
         const std::string saveName = MCFileSystem::ToUtf8(parts.Save);
-        std::vector<uint8_t> packed;
+        const std::expected<std::vector<uint8_t>, int32_t> packed = PackSaveImage(saveName, parts.Packets);
 
+        if (!packed.has_value())
         {
-            MCPacketFile packFile;
-            packFile.Open(saveName, MCFileMode::CreateInMemory);
-            packFile.Reserve(static_cast<int32_t>(parts.Packets.size()), true);
-
-            for (size_t packet = 0; packet < parts.Packets.size(); packet++)
-            {
-                if (WriteCheckedPacket(packFile, static_cast<int32_t>(packet), parts.Packets[packet]) != 0)
-                {
-                    LogNotWritten(saveName, WRITE_ERR);
-                    return WRITE_ERR;
-                }
-            }
-
-            packed = packFile.CloseToImage();
-
-            if (packFile.WriteFailed())
-            {
-                LogNotWritten(saveName, WRITE_ERR);
-                return WRITE_ERR;
-            }
+            LogNotWritten(saveName, packed.error());
+            return packed.error();
         }
 
         const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
 
         if (!PutBytesDurably(*disk, parts.Save,
-                             std::string_view(reinterpret_cast<const char*>(packed.data()), packed.size())))
+                             std::string_view(reinterpret_cast<const char*>(packed->data()), packed->size())))
         {
             LogNotWritten(saveName, WRITE_ERR);
             return WRITE_ERR;

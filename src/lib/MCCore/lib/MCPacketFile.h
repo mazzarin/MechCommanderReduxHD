@@ -131,6 +131,14 @@ public:
     std::vector<uint8_t> CloseToImage() override;
 
     /// <summary>
+    /// Port-only (Redux HD): bytes in memory opened as a packet file to read, checked as <see cref="Open"/> checks a
+    /// file (its length, checksum and table): a co-op save's (logistics/MCCoopCampaign.h). Read whole, it takes no
+    /// children: its packets are read with <see cref="ReadPacket"/>.
+    /// </summary>
+    /// <returns>0, or the error <see cref="Open"/> gives such a file.</returns>
+    int32_t OpenImage(std::string_view fileName, std::vector<uint8_t> image) override;
+
+    /// <summary>
     /// Port-only (Redux HD): finishes a file written (its table and checksum, as <see cref="Close"/> does) and closes
     /// it, telling whether all of it is there.
     /// </summary>

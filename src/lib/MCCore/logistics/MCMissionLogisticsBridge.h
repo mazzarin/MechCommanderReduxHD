@@ -73,6 +73,15 @@ namespace MCMissionLogisticsBridge
     std::expected<MCSaveParts, int32_t> PackSaveGame(std::string_view fileName);
 
     /// <summary>
+    /// Port-only (Redux HD): <paramref name="packets"/> (a save's parts, <see cref="PackSaveGame"/>'s) packed in memory
+    /// as save <paramref name="name"/>'s file is (LZ, its checksum), every packet checked: <see cref="CommitSave"/>'s
+    /// packing, and a co-op seat's image (logistics/MCCoopCampaign.h). The file's bytes, or WRITE_ERR when a packet came
+    /// up short (logged, naming <paramref name="name"/>).
+    /// </summary>
+    std::expected<std::vector<uint8_t>, int32_t> PackSaveImage(std::string_view name,
+                                                               std::span<const std::vector<uint8_t>> packets);
+
+    /// <summary>
     /// Port-only (Redux HD): <see cref="LogisticsSaveGame"/>'s second half, from any thread (SAVE GAME's own): the parts
     /// packed (LZ, checksums) in memory, every packet checked, then written beside the old save under a name of its own,
     /// flushed, renamed over it, its folder flushed; 0, or WRITE_ERR, nothing left beside it and the old save kept.

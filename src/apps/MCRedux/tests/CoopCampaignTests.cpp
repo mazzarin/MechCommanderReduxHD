@@ -2,14 +2,24 @@
 #include "MCTest.h"
 #include "MCTestGuest.h"
 #include "TestGame.h"
+#include "ai/MCMoveGeometry.h"
+#include "lib/MCFile.h"
 #include "lib/MCRandomId.h"
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCMainMenuModel.h"
+#include "logistics/MCMissionLogisticsBridge.h"
+#include "logistics/MCPurMechList.h"
+#include "logistics/MCPurPilotList.h"
+#include "logistics/MCSaves.h"
+#include "logistics/MCStore.h"
 #include "logistics/MCUnitLimits.h"
+#include "main/MCGamePaths.h"
 #include "main/MCLogistics.h"
+#include "platform/MCFileSystem.h"
 
 // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op campaign's seats, each player's
-// own company, the host seating players by key, and a new campaign's start dealt among the seats.
+// own company, the host seating players by key, a new campaign's start dealt among the seats, and the campaign's save
+// and the copies a game keeps of it.
 
 namespace
 {
@@ -177,6 +187,55 @@ namespace
 
         REQUIRE(campaign.DealStart(StartFile));
         return campaign;
+    }
+
+    /// <summary>
+    /// The offset of the first byte <paramref name="actual"/> and <paramref name="expected"/> differ at (the shorter's
+    /// length when one is the start of the other); none when they're the same.
+    /// </summary>
+    std::optional<size_t> FirstDifference(const std::expected<std::vector<uint8_t>, std::string>& actual,
+                                          const std::expected<std::vector<uint8_t>, std::string>& expected)
+    {
+        REQUIRE(actual.has_value());
+        REQUIRE(expected.has_value());
+        const auto [differs, _] = std::ranges::mismatch(*actual, *expected);
+
+        if (differs == actual->end() && actual->size() == expected->size())
+        {
+            return std::nullopt;
+        }
+
+        return static_cast<size_t>(differs - actual->begin());
+    }
+
+    /// <summary>Checks <paramref name="actual"/>'s seats and openings against <paramref name="expected"/>'s, company by company.</summary>
+    void CheckCompanies(const MCCoopCampaign& actual, const MCCoopCampaign& expected)
+    {
+        REQUIRE_EQ(actual.Seats.size(), expected.Seats.size());
+        REQUIRE_EQ(actual.Openings.size(), expected.Openings.size());
+
+        for (size_t seat = 0; seat < actual.Seats.size(); seat++)
+        {
+            const std::string name = std::format("seat {}", seat);
+            MCTest::Scope scope(name);
+            CheckHoldings(HoldingsOf(actual.Seats[seat].Company), HoldingsOf(expected.Seats[seat].Company));
+            CheckConsistent(actual.Seats[seat].Company);
+        }
+
+        for (size_t opening = 0; opening < actual.Openings.size(); opening++)
+        {
+            const std::string name = std::format("opening {}", opening);
+            MCTest::Scope scope(name);
+            CheckHoldings(HoldingsOf(actual.Openings[opening]), HoldingsOf(expected.Openings[opening]));
+            CheckConsistent(actual.Openings[opening]);
+        }
+    }
+
+    /// <summary>The bytes of <paramref name="image"/> with the bytes at <paramref name="first"/> and <paramref name="second"/> swapped.</summary>
+    std::vector<uint8_t> Swapped(std::vector<uint8_t> image, size_t first, size_t second)
+    {
+        std::swap(image[first], image[second]);
+        return image;
     }
 
     /// <summary>Starts logistics with its saves pinned, and NEW CAMPAIGN (1998's): the logistics START0 is read with.</summary>
@@ -545,4 +604,312 @@ TEST_CASE_ISOLATED("game: co-op seats: the expansion's start dealt between two s
         MCTest::Scope scope(seat.Name);
         CheckConsistent(seat.Company);
     }
+}
+
+/// <summary>
+/// A dealt two-seat campaign's save read back is the same campaign: each seat's key and name (as a FIT text holds it),
+/// away, and company (its mechs, each force mech's pilot, its spare pilots, components and points), its opening, its id,
+/// serial, mission and deal's turn; a third player later takes what the three-seat deal's third had. The same campaign
+/// gives the same bytes, whatever the time played, and the campaign read back gives them again; the logistics is left at
+/// the campaign's mission, its own holdings as they were. A campaign never dealt, or one the logistics isn't at, isn't
+/// saved.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op save: a dealt campaign's save read back is the same campaign, and gives the same bytes")
+{
+    constexpr uint32_t SavedSerial = 7;
+    constexpr uint32_t SavedDealTurn = 1;
+    constexpr float PlayedSeconds = 1234.5f;
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const StartedCampaign started;
+    MCLogistics& logistics = *GlobalLog();
+    const Holdings own = OwnHoldings(logistics);
+    MCCoopCampaign campaign = DealtCampaign(2);
+    campaign.Serial = SavedSerial;
+    campaign.DealTurn = SavedDealTurn;
+    // A quote and a line's end, which a FIT text can't hold, left out.
+    campaign.Seats[1].Name = "Bo\"b\r\n";
+    const std::expected<std::vector<uint8_t>, std::string> image = campaign.Image();
+    REQUIRE(image.has_value());
+
+    // The time played isn't the campaign's.
+    TotalScenarioTime += PlayedSeconds;
+    TotalLogisticsTime += PlayedSeconds;
+    CHECK_EQ(FirstDifference(campaign.Image(), image), std::optional<size_t>());
+
+    const std::expected<MCCoopCopy, std::string> facts = MCCoopCampaign::Facts(*image);
+    REQUIRE(facts.has_value());
+    CHECK_EQ(facts->Id, campaign.Id);
+    CHECK_EQ(facts->Serial, SavedSerial);
+    CHECK_EQ(facts->Mission, 0);
+    CHECK_EQ(facts->Names, (std::vector<std::string>{std::string(Ann), std::string(Bob)}));
+
+    std::expected<MCCoopCampaign, std::string> read = MCCoopCampaign::FromImage(*image);
+    REQUIRE(read.has_value());
+    CHECK_EQ(read->Id, campaign.Id);
+    CHECK_EQ(read->Serial, SavedSerial);
+    CHECK_EQ(read->Planet, 0);
+    CHECK_EQ(read->Mission, 0);
+    CHECK_EQ(read->DealTurn, SavedDealTurn);
+    CheckCompanies(*read, campaign);
+    REQUIRE_EQ(read->Seats.size(), size_t{2});
+    CHECK_EQ(read->Seats[0].Key, std::string(AnnKey));
+    CHECK_EQ(read->Seats[0].Name, std::string(Ann));
+    CHECK_EQ(read->Seats[1].Key, std::string(BobKey));
+    CHECK_EQ(read->Seats[1].Name, std::string(Bob));
+    CHECK(std::ranges::none_of(read->Seats, &MCCoopSeat::Present));
+    CHECK_EQ(FirstDifference(read->Image(), image), std::optional<size_t>());
+
+    // The logistics at the campaign's mission, its own holdings as they were.
+    CHECK_EQ(logistics.CurrentMission, 0);
+    CHECK_EQ(CurPlanet, 0);
+    CheckHoldings(OwnHoldings(logistics), own);
+
+    // Ann and Bob back in their seats, and a third player after the round trip: what the three-seat deal's third had.
+    const MCCoopCampaign three = DealtCampaign(3);
+    CHECK_EQ(read->Seat(AnnKey, Ann, AnnPlayer), std::optional<size_t>(0));
+    CHECK_EQ(read->Seat(BobKey, Bob, BobPlayer), std::optional<size_t>(1));
+    REQUIRE_EQ(read->Seat(CyKey, Cy, CyPlayer), std::optional<size_t>(2));
+    CheckHoldings(HoldingsOf(read->Seats[2].Company), HoldingsOf(three.Seats[2].Company));
+    CHECK(read->Openings.empty());
+
+    // At another mission than the logistics', or never dealt: no save.
+    campaign.Mission = 1;
+    CHECK(!campaign.Image().has_value());
+    CHECK(!MCCoopCampaign().Image().has_value());
+}
+
+/// <summary>
+/// Seats' companies changed between missions round-trip: a mech one seat bought from the store and a pilot the other
+/// hired, each with the seat put in, and points added: read back, each seat's holdings and the store's stock and hired
+/// pilot as they were, and the same bytes.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op save: a mech one seat bought, a pilot the other hired and points round-trip")
+{
+    // START0's store has no mech in stock and no pilot for hire: a later mission's purchase file stocks them.
+    constexpr int32_t Stocked = 2;
+    constexpr int32_t AddedPoints = 321;
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const StartedCampaign started;
+    MCCoopCampaign campaign = DealtCampaign(2);
+    MCLogistics& logistics = *GlobalLog();
+    REQUIRE(!logistics.PurMechList->Mechs.empty());
+    MCPurMech& bought = *logistics.PurMechList->Mechs.front();
+    bought.CurVariant = 0;
+    MCPurMechData& shown = *bought.Variants.front();
+    shown.NumAvailable = Stocked;
+    const std::string boughtFile = shown.FileName;
+    const auto offShop = std::ranges::find(logistics.PurPilotList->Pilots, MCPurPilotData::OffShop,
+                                           [](const std::shared_ptr<MCPurPilotData>& pilot) { return pilot->Status; });
+    REQUIRE(offShop != logistics.PurPilotList->Pilots.end());
+    MCPurPilotData& hired = **offShop;
+    hired.Status = MCPurPilotData::ForHire;
+    const std::string hiredCallsign = hired.Callsign;
+    const int32_t buyerPoints = campaign.Seats[1].Company.ResourcePoints;
+    const int32_t hirerPoints = campaign.Seats[0].Company.ResourcePoints;
+
+    {
+        const MCCoopSeatInUse inUse(campaign.Seats[1].Company);
+        MCStore::BuyMechs(bought, 1, shown.Cost);
+    }
+
+    {
+        const MCCoopSeatInUse inUse(campaign.Seats[0].Company);
+        MCStore::HirePilot(hired, hired.Cost);
+    }
+
+    campaign.Seats[0].Company.ResourcePoints += AddedPoints;
+    CHECK_EQ(campaign.Seats[1].Company.ResourcePoints, buyerPoints - shown.Cost);
+    CHECK_EQ(campaign.Seats[1].Company.MechList->GetMechCount(), 1);
+    CHECK_EQ(campaign.Seats[0].Company.ResourcePoints, hirerPoints - hired.Cost + AddedPoints);
+    CHECK_EQ(campaign.Seats[0].Company.WarriorList->GetWarriorCount(), 1);
+    CHECK_EQ(hired.Status, MCPurPilotData::Hired);
+
+    const std::expected<std::vector<uint8_t>, std::string> image = campaign.Image();
+    REQUIRE(image.has_value());
+    std::expected<MCCoopCampaign, std::string> read = MCCoopCampaign::FromImage(*image);
+    REQUIRE(read.has_value());
+    CheckCompanies(*read, campaign);
+    CHECK_EQ(FirstDifference(read->Image(), image), std::optional<size_t>());
+
+    // The store read back: the mech's stock one fewer, the pilot hired.
+    const auto variant = std::ranges::find_if(
+        GlobalLog()->PurMechList->Mechs, [&](const std::shared_ptr<MCPurMech>& mech)
+        { return mech->Variants.front() != nullptr && mech->Variants.front()->FileName == boughtFile; });
+    REQUIRE(variant != GlobalLog()->PurMechList->Mechs.end());
+    CHECK_EQ((*variant)->Variants.front()->NumAvailable, Stocked - 1);
+    const auto pilot = std::ranges::find(GlobalLog()->PurPilotList->Pilots, hiredCallsign,
+                                         [](const std::shared_ptr<MCPurPilotData>& kept) { return kept->Callsign; });
+    REQUIRE(pilot != GlobalLog()->PurPilotList->Pilots.end());
+    CHECK_EQ((*pilot)->Status, MCPurPilotData::Hired);
+}
+
+/// <summary>
+/// A game keeps the newest copy of each campaign in its save folder (<i>Id</i>.coop), which LOAD GAME doesn't list:
+/// a save whose serial is newer takes the copy's place, an older or the same one doesn't; each campaign's copy apart,
+/// listed by its id, serial, mission and names. A copy that doesn't read (another campaign's under its name, one cut
+/// short) is refused and left out of the list, and the next save takes its place.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op save: a game keeps the newest copy of each campaign, never an older or the same")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const StartedCampaign started;
+    MCCoopCampaign campaign = DealtCampaign(2);
+    campaign.Serial = 1;
+    const std::expected<std::vector<uint8_t>, std::string> first = campaign.Image();
+    REQUIRE(first.has_value());
+    campaign.Serial = 2;
+    const std::expected<std::vector<uint8_t>, std::string> second = campaign.Image();
+    REQUIRE(second.has_value());
+
+    CHECK(!MCCoopCampaign::ReadCopy(campaign.Id).has_value());
+    CHECK(MCCoopCampaign::KeepCopy(*first) == MCCoopKept::Kept);
+    CHECK_EQ(FirstDifference(MCCoopCampaign::ReadCopy(campaign.Id), first), std::optional<size_t>());
+    CHECK(MCCoopCampaign::KeepCopy(*first) == MCCoopKept::NotNewer);
+    CHECK(MCCoopCampaign::KeepCopy(*second) == MCCoopKept::Kept);
+    CHECK(MCCoopCampaign::KeepCopy(*first) == MCCoopKept::NotNewer);
+    CHECK(MCCoopCampaign::KeepCopy(*second) == MCCoopKept::NotNewer);
+    CHECK_EQ(FirstDifference(MCCoopCampaign::ReadCopy(campaign.Id), second), std::optional<size_t>());
+
+    // Another campaign's copy kept beside it.
+    MCCoopCampaign other = DealtCampaign(2);
+    const std::expected<std::vector<uint8_t>, std::string> otherImage = other.Image();
+    REQUIRE(otherImage.has_value());
+    CHECK(MCCoopCampaign::KeepCopy(*otherImage) == MCCoopKept::Kept);
+    std::vector<MCCoopCopy> copies = MCCoopCampaign::Copies();
+    REQUIRE_EQ(copies.size(), size_t{2});
+    const auto kept = std::ranges::find(copies, campaign.Id, &MCCoopCopy::Id);
+    REQUIRE(kept != copies.end());
+    CHECK_EQ(kept->Serial, uint32_t{2});
+    CHECK_EQ(kept->Mission, 0);
+    CHECK_EQ(kept->Names, (std::vector<std::string>{std::string(Ann), std::string(Bob)}));
+    CHECK(std::ranges::find(copies, other.Id, &MCCoopCopy::Id) != copies.end());
+
+    // LOAD GAME lists saves alone: the pinned save folder holds none, and making and reading the copies wrote none.
+    MCSaves::Game().Refresh();
+    CHECK(MCSaves::Game().All().empty());
+
+    // Another campaign's save under a third id's name: refused, and left out.
+    const auto writeCopy = [](std::string_view id, std::span<const uint8_t> bytes)
+    {
+        std::ofstream file(MCFileSystem::ResolveWrite(GamePath(SavePath, id, ".coop")), std::ios::binary);
+        file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    };
+
+    const std::string foreign = MCRandomId();
+    writeCopy(foreign, *otherImage);
+    CHECK(!MCCoopCampaign::ReadCopy(foreign).has_value());
+    copies = MCCoopCampaign::Copies();
+    CHECK_EQ(copies.size(), size_t{2});
+    CHECK(std::ranges::find(copies, foreign, &MCCoopCopy::Id) == copies.end());
+
+    // The copy kept cut short: refused, and the next save, older or not, takes its place.
+    writeCopy(campaign.Id, std::span(*second).first(second->size() / 2));
+    CHECK(!MCCoopCampaign::ReadCopy(campaign.Id).has_value());
+    CHECK(MCCoopCampaign::KeepCopy(*first) == MCCoopKept::Kept);
+    CHECK_EQ(FirstDifference(MCCoopCampaign::ReadCopy(campaign.Id), first), std::optional<size_t>());
+
+    // An id that isn't one names no file.
+    CHECK(!MCCoopCampaign::ReadCopy("../start0").has_value());
+}
+
+/// <summary>
+/// A co-op save damaged (a byte changed, two swapped so its checksum still adds up, cut short, empty, another file) is
+/// refused before anything loads: read, checked or offered to keep; a seat's image damaged too. The logistics stays at
+/// its campaign, its own holdings as they were, and the save itself still reads.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op save: a damaged co-op save or seat's image is refused before anything loads")
+{
+    // Two places in the save's last image (an opening's), well inside its checksum's bytes.
+    constexpr size_t NearEnd = 100;
+    constexpr size_t NearerEnd = 50;
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const StartedCampaign started;
+    MCLogistics& logistics = *GlobalLog();
+    MCCoopCampaign campaign = DealtCampaign(2);
+    const Holdings own = OwnHoldings(logistics);
+    const std::expected<std::vector<uint8_t>, std::string> image = campaign.Image();
+    REQUIRE(image.has_value());
+    REQUIRE(image->size() > NearEnd);
+    const size_t first = image->size() - NearEnd;
+    // The first byte past it that differs from it, so the swap changes the image.
+    const auto differing = std::ranges::find_if(image->begin() + static_cast<std::ptrdiff_t>(image->size() - NearerEnd),
+                                                image->end(), [&](uint8_t byte) { return byte != (*image)[first]; });
+    REQUIRE(differing != image->end());
+    std::vector<uint8_t> flipped = *image;
+    flipped[image->size() / 2] ^= 1;
+    MCFileSystem::RemoveFile(GamePath(SavePath, campaign.Id, ".coop"));
+
+    const std::vector<std::pair<std::string_view, std::vector<uint8_t>>> damaged = {
+        {"a byte changed", flipped},
+        {"two bytes swapped", Swapped(*image, first, static_cast<size_t>(differing - image->begin()))},
+        {"cut short", std::vector<uint8_t>(image->begin(), image->begin() + static_cast<std::ptrdiff_t>(first))},
+        {"empty", {}},
+        {"a seat's image alone", *campaign.Seats[0].Company.Image()},
+    };
+
+    for (const auto& [what, bytes] : damaged)
+    {
+        MCTest::Scope scope(what);
+        CHECK(!MCCoopCampaign::Facts(bytes).has_value());
+        CHECK(!MCCoopCampaign::FromImage(bytes).has_value());
+        CHECK(MCCoopCampaign::KeepCopy(bytes) == MCCoopKept::Refused);
+    }
+
+    CHECK(!MCCoopCampaign::ReadCopy(campaign.Id).has_value());
+
+    // A seat's image damaged: refused by its own check, before the load.
+    std::expected<std::vector<uint8_t>, std::string> seat = campaign.Seats[0].Company.Image();
+    REQUIRE(seat.has_value());
+    (*seat)[seat->size() / 2] ^= 1;
+    CHECK(!MCCoopCompany::FromImage(*seat).has_value());
+    CHECK(!MCCoopCompany::FromImage(*image).has_value());
+
+    // The logistics at its campaign, its own holdings as they were; the save itself still reads.
+    CHECK_EQ(logistics.CurrentMission, 0);
+    CheckHoldings(OwnHoldings(logistics), own);
+    CHECK(MCCoopCampaign::FromImage(*image).has_value());
+}
+
+/// <summary>
+/// The drop isn't saved (the load takes a force vehicle out of it): the expansion's campaign, a seat's spare Centipede
+/// in the drop, gives the same save as with it out, and it's still in the drop after.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op save: a vehicle in the drop gives the same save as one out of it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const StartedCampaign started;
+    MCCoopCampaign campaign;
+    REQUIRE(campaign.Seat(AnnKey, Ann, AnnPlayer).has_value());
+    REQUIRE(campaign.Seat(BobKey, Bob, BobPlayer).has_value());
+    REQUIRE(campaign.DealStart(ExpansionStartFile));
+    const std::expected<std::vector<uint8_t>, std::string> image = campaign.Image();
+    REQUIRE(image.has_value());
+    REQUIRE_EQ(campaign.Seats[0].Company.VehicleList->GetVehicleCount(), 1);
+    MCLogVehicle& centipede = *campaign.Seats[0].Company.VehicleList->Vehicles.front();
+    centipede.Deployed = true;
+    CHECK_EQ(FirstDifference(campaign.Image(), image), std::optional<size_t>());
+    CHECK(centipede.Deployed);
 }

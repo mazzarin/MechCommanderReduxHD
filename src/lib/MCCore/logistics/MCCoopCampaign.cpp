@@ -2,8 +2,16 @@
 #include "logistics/MCCoopCampaign.h"
 #include "ai/MCMoveGeometry.h"
 #include "lib/MCFatal.h"
+#include "lib/MCFile.h"
+#include "lib/MCFitIniFile.h"
+#include "lib/MCPacketFile.h"
 #include "lib/MCRandomId.h"
+#include "lib/MCSha256.h"
+#include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCUnitLimits.h"
+#include "main/MCGamePaths.h"
+#include "platform/MCFileSystem.h"
+#include "update/MCUpdateDisk.h"
 
 namespace
 {
@@ -175,6 +183,690 @@ namespace
 
         start.ResourcePoints = 0;
     }
+
+    /// <summary>The co-op save's layout this game writes and reads (MCCoopCampaign's remarks); another's is refused.</summary>
+    constexpr int32_t CoopSaveVersion = 1;
+
+    /// <summary>The co-op save's packet holding its header (a FIT file); each seat's and opening's image follows it.</summary>
+    constexpr int32_t HeaderPacket = 0;
+
+    /// <summary>The co-op save's header's blocks (a seat's and an opening's followed by its index) and entries.</summary>
+    constexpr std::string_view CoopBlock = "Coop";
+    constexpr std::string_view SeatBlock = "Seat";
+    constexpr std::string_view OpeningBlock = "Opening";
+    constexpr std::string_view VersionEntry = "Version";
+    constexpr std::string_view IdEntry = "Id";
+    constexpr std::string_view SerialEntry = "Serial";
+    constexpr std::string_view PlanetEntry = "Planet";
+    constexpr std::string_view MissionEntry = "Mission";
+    constexpr std::string_view DealTurnEntry = "DealTurn";
+    constexpr std::string_view SeatsEntry = "Seats";
+    constexpr std::string_view OpeningsEntry = "Openings";
+    constexpr std::string_view KeyEntry = "Key";
+    constexpr std::string_view NameEntry = "Name";
+    constexpr std::string_view DigestEntry = "Digest";
+
+    /// <summary>
+    /// A save's packet holding its campaign file, and that file's entries naming its mission and planet
+    /// (MCMissionLogisticsBridge::PackSaveGame's).
+    /// </summary>
+    constexpr int32_t SaveCampaignPacket = 0;
+    constexpr std::string_view SaveGeneralBlock = "General";
+    constexpr std::string_view SaveMissionEntry = "MissionNumber";
+    constexpr std::string_view SavePlanetBlock = "Planet";
+    constexpr std::string_view SavePlanetEntry = "Setting";
+
+    /// <summary>The fewest packets a save holds: its campaign file and its shop (PackSaveGame's first and last).</summary>
+    constexpr int32_t LeastSavePackets = 2;
+
+    /// <summary>The planets a campaign plays (CurPlanet): 1998's campaign's (0) and the expansion's (1).</summary>
+    constexpr int32_t Planets = 2;
+
+    /// <summary>
+    /// The longest seat's image read, and the most its campaign file unpacks to: a save file's and packet's
+    /// (MCLogisticsCampaign.cpp's MostSaveFile and MostSavePacket, over a thousand times a real save's), which the
+    /// load refuses past anyway.
+    /// </summary>
+    constexpr uint32_t MostSeatImage = 16 << 20;
+    constexpr int32_t MostSeatPacket = 16 << 20;
+
+    /// <summary>The longest co-op save read: its images at their longest, and room for its header.</summary>
+    constexpr uint32_t MostHeader = 1 << 16;
+    constexpr uint32_t MostImage = static_cast<uint32_t>(MCCoopCampaign::MostSeats) * MostSeatImage + MostHeader;
+
+    /// <summary>The most bytes of a player's name a co-op save keeps: the multiplayer screens' name boxes hold 63.</summary>
+    constexpr size_t MostNameBytes = 63;
+
+    /// <summary>The control character after the printable ASCII ones (DEL); those before it are below the space.</summary>
+    constexpr unsigned char DeleteCharacter = 0x7f;
+
+    /// <summary>A UTF-8 byte that continues a character: its top two bits 10.</summary>
+    constexpr unsigned char ContinuationMask = 0xc0;
+    constexpr unsigned char ContinuationBits = 0x80;
+
+    /// <summary>The name a seat's image is made and read under in memory (for the log's lines: it's never on the disk).</summary>
+    constexpr std::string_view SeatImageName = "coopseat";
+
+    /// <summary>A seat's image's file's extension while the load reads it, in this game's temp folder.</summary>
+    constexpr std::string_view SeatExtension = ".seat";
+
+    /// <summary>The name a co-op save is made and read under in memory (for the log's lines).</summary>
+    constexpr std::string_view CoopImageName = "co-op save";
+
+    /// <summary>A co-op save's kept copy's extension, in the save folder (LOAD GAME lists .sav files only).</summary>
+    constexpr std::string_view CopyExtension = ".coop";
+
+    /// <summary><paramref name="reason"/> logged, as the error returned.</summary>
+    std::unexpected<std::string> Refused(std::string reason)
+    {
+        SDL_Log("Co-op: %s", reason.c_str());
+        return std::unexpected(std::move(reason));
+    }
+
+    /// <summary>An error code of the file layer or the load, as the log shows them (0xBADF000A).</summary>
+    std::string CodeText(int32_t code)
+    {
+        return std::format("{:#x}", static_cast<uint32_t>(code));
+    }
+
+    /// <summary>
+    /// Single player's load (MCLogistics::LoadCampaign) of save <paramref name="name"/><paramref name="extension"/> in the
+    /// save folder into <paramref name="company"/>, put in <paramref name="logistics"/> while it reads; a co-op
+    /// campaign's file, never a single mission's (Solo off: the load names a single mission's master file after its
+    /// save). The load's result.
+    /// </summary>
+    int32_t LoadCompany(MCCoopCompany& company, MCLogistics& logistics, std::string_view name,
+                        std::string_view extension, bool loadForce)
+    {
+        const MCCoopSeatInUse inUse(company, logistics);
+        Solo = false;
+        return logistics.LoadCampaign(name, extension, false, loadForce);
+    }
+
+    /// <summary>
+    /// While it lives, what a save writes that isn't a co-op campaign's is held as none, so the same campaign gives the
+    /// same image (MCCoopCompany::Image): the clocks of time played (TotalScenarioTime, TotalLogisticsTime, which no load
+    /// reads) 0, and no vehicle of the logistics' in the drop (Deployed: the drop isn't saved, and the load takes a force
+    /// vehicle out of it).
+    /// </summary>
+    class MCHeldForImage
+    {
+    public:
+        explicit MCHeldForImage(MCLogistics& logistics)
+            : _ScenarioTime(TotalScenarioTime), _LogisticsTime(TotalLogisticsTime)
+        {
+            TotalScenarioTime = 0.0f;
+            TotalLogisticsTime = 0.0f;
+
+            const auto hold = [this](const MCLogVehicleList& list)
+            {
+                for (const std::shared_ptr<MCLogVehicle>& vehicle : list.Vehicles)
+                {
+                    if (vehicle->Deployed)
+                    {
+                        vehicle->Deployed = false;
+                        _Deployed.push_back(vehicle);
+                    }
+                }
+            };
+
+            hold(*logistics.VehicleList);
+            hold(*logistics.ForceVehicleList);
+        }
+
+        ~MCHeldForImage()
+        {
+            TotalScenarioTime = _ScenarioTime;
+            TotalLogisticsTime = _LogisticsTime;
+
+            for (const std::shared_ptr<MCLogVehicle>& vehicle : _Deployed)
+            {
+                vehicle->Deployed = true;
+            }
+        }
+
+        MCHeldForImage(const MCHeldForImage&) = delete;
+        MCHeldForImage& operator=(const MCHeldForImage&) = delete;
+
+    private:
+        float _ScenarioTime;
+        float _LogisticsTime;
+        /// <summary>The vehicles in the drop, taken out while it lives.</summary>
+        std::vector<std::shared_ptr<MCLogVehicle>> _Deployed;
+    };
+
+    /// <summary>The save folder's folder of the games' temp folders, each a game's process's (SaveTempPath's).</summary>
+    constexpr std::string_view TempFolder = "temp";
+
+    /// <summary>The seats' images read this run (the game's thread's): each one's file a name of its own.</summary>
+    uint32_t SeatReads = 0;
+
+    /// <summary>
+    /// The name the load opens a seat's image's file by, for its next read (MCLogistics::LoadCampaign opens a save by its
+    /// name in SavePath): a file of its own in this game's temp folder in the save folder (temp\<i>process</i>\, where
+    /// the game keeps SaveTempPath; the tests' pinned save folder its own).
+    /// </summary>
+    std::string NextSeatReadName()
+    {
+        return std::format("{}\\{}\\{}{}", TempFolder, MCPort::ProcessId(), SeatImageName, ++SeatReads);
+    }
+
+    /// <summary>A file of the game's (a seat's image written for the load) deleted as this goes; the log says when it can't be.</summary>
+    class MCDeletedAfter
+    {
+    public:
+        explicit MCDeletedAfter(std::string gamePath) : _GamePath(std::move(gamePath)) {}
+
+        ~MCDeletedAfter()
+        {
+            if (!MCFileSystem::RemoveFile(_GamePath))
+            {
+                SDL_Log("Co-op: %s, written to read a seat's image, can't be deleted", _GamePath.c_str());
+            }
+        }
+
+        MCDeletedAfter(const MCDeletedAfter&) = delete;
+        MCDeletedAfter& operator=(const MCDeletedAfter&) = delete;
+
+    private:
+        std::string _GamePath;
+    };
+
+    /// <summary>Whether a FIT text (an st entry, between quotes) holds <paramref name="c"/>: not a quote, nor a control character.</summary>
+    bool FitTextHolds(char c)
+    {
+        const auto byte = static_cast<unsigned char>(c);
+        return c != '"' && byte >= ' ' && byte != DeleteCharacter;
+    }
+
+    /// <summary>
+    /// Player name <paramref name="name"/> as a co-op save writes it: what a FIT text can't hold left out, and cut to
+    /// <see cref="MostNameBytes"/> at a character's start (UTF-8's).
+    /// </summary>
+    std::string FitName(std::string_view name)
+    {
+        std::string kept;
+        std::ranges::copy_if(name, std::back_inserter(kept), FitTextHolds);
+
+        if (kept.size() > MostNameBytes)
+        {
+            size_t cut = MostNameBytes;
+
+            while (cut > 0 && (static_cast<unsigned char>(kept[cut]) & ContinuationMask) == ContinuationBits)
+            {
+                cut--;
+            }
+
+            kept.resize(cut);
+        }
+
+        return kept;
+    }
+
+    /// <summary>Whether <paramref name="key"/> may be a seat's: none, or a key as games keep them (MCInternetCopyId's, MCRandomId).</summary>
+    bool IsSeatKey(std::string_view key)
+    {
+        return key.empty() || MCIsRandomId(key);
+    }
+
+    /// <summary>The digest of an image the co-op save's header names it by: its SHA-256, in hex.</summary>
+    std::string DigestOf(std::span<const uint8_t> image)
+    {
+        return MCSha256::Hex(MCSha256::Of(image));
+    }
+
+    /// <summary>A co-op save's header block <paramref name="block"/>'s <paramref name="index"/>th: "Seat0".</summary>
+    std::string IndexedBlock(std::string_view block, size_t index)
+    {
+        return std::format("{}{}", block, index);
+    }
+
+    /// <summary>Packet <paramref name="packet"/> of <paramref name="file"/>, unpacked; none when it doesn't read whole, or is empty.</summary>
+    std::optional<std::vector<uint8_t>> PacketBytes(MCPacketFile& file, int32_t packet)
+    {
+        if (file.SeekPacket(packet) != NO_ERR || file.GetPacketSize() <= 0)
+        {
+            return std::nullopt;
+        }
+
+        const int32_t size = file.GetPacketSize();
+        std::vector<uint8_t> bytes(static_cast<size_t>(size));
+
+        if (file.ReadPacket(packet, bytes) != size)
+        {
+            return std::nullopt;
+        }
+
+        return bytes;
+    }
+
+    /// <summary>Entry <paramref name="entry"/> of block <paramref name="block"/> of <paramref name="file"/>, or why it isn't there.</summary>
+    template <MCFitValue T>
+    std::expected<T, std::string> ReadEntry(MCFitIniFile& file, std::string_view block, std::string_view entry)
+    {
+        if (file.SeekBlock(block) != 0)
+        {
+            return std::unexpected(std::format("it has no [{}]", block));
+        }
+
+        MCFitResult<T> value = file.Read<T>(entry);
+
+        if (!value.has_value())
+        {
+            return std::unexpected(std::format("its [{}] has no {}", block, entry));
+        }
+
+        return std::move(*value);
+    }
+
+    /// <summary>The first of <paramref name="reads"/>' errors (ReadEntry's), in their order; none when each read.</summary>
+    template <typename... Reads> std::optional<std::string> FirstMissing(const Reads&... reads)
+    {
+        std::optional<std::string> missing;
+        const auto note = [&missing](const auto& read)
+        {
+            if (!missing.has_value() && !read.has_value())
+            {
+                missing = read.error();
+            }
+        };
+
+        (note(reads), ...);
+        return missing;
+    }
+
+    /// <summary>The mission and planet a seat's image is a save of.</summary>
+    struct MCSeatFacts
+    {
+        int32_t Mission = 0;
+        int32_t Planet = 0;
+    };
+
+    /// <summary>
+    /// The mission and planet seat's image <paramref name="image"/> is a save of (its campaign file's [General]
+    /// MissionNumber and [Planet] Setting), checked as the load opens a save (its length, checksum and table) and its
+    /// campaign file read; or why it isn't a save.
+    /// </summary>
+    std::expected<MCSeatFacts, std::string> SeatFacts(std::span<const uint8_t> image)
+    {
+        if (image.size() > MostSeatImage)
+        {
+            return std::unexpected(std::format("it's {} bytes, past a save's {}", image.size(), MostSeatImage));
+        }
+
+        MCPacketFile file;
+        file.SetMostLength(MostSeatImage);
+
+        if (const int32_t opened = file.OpenImage(SeatImageName, std::vector<uint8_t>(image.begin(), image.end()));
+            opened != NO_ERR)
+        {
+            return std::unexpected(std::format("it isn't a save (its checksum or table: {})", CodeText(opened)));
+        }
+
+        file.SetMostUnpacked(MostSeatPacket);
+
+        if (file.GetNumPackets() < LeastSavePackets)
+        {
+            return std::unexpected(
+                std::format("it holds {} packets, a save {} at least", file.GetNumPackets(), LeastSavePackets));
+        }
+
+        std::optional<std::vector<uint8_t>> settings = PacketBytes(file, SaveCampaignPacket);
+
+        if (!settings.has_value())
+        {
+            return std::unexpected("its campaign file doesn't read");
+        }
+
+        MCFitIniFile campaign;
+
+        if (const int32_t opened = campaign.OpenImage(SeatImageName, std::move(*settings)); opened != 0)
+        {
+            return std::unexpected(std::format("its campaign file isn't a FIT file ({})", CodeText(opened)));
+        }
+
+        const std::expected<int32_t, std::string> mission =
+            ReadEntry<int32_t>(campaign, SaveGeneralBlock, SaveMissionEntry);
+        const std::expected<int32_t, std::string> planet =
+            ReadEntry<int32_t>(campaign, SavePlanetBlock, SavePlanetEntry);
+
+        if (const std::optional<std::string> missing = FirstMissing(mission, planet); missing.has_value())
+        {
+            return std::unexpected(std::format("its campaign file: {}", *missing));
+        }
+
+        return MCSeatFacts{.Mission = *mission, .Planet = *planet};
+    }
+
+    /// <summary>A co-op save read and checked: its facts, its header's other parts, and each seat's and opening's image.</summary>
+    struct MCCoopRead
+    {
+        MCCoopCopy Facts;
+        uint32_t DealTurn = 0;
+        /// <summary>Each seat's key, in seat order (its name is the facts').</summary>
+        std::vector<std::string> Keys;
+        std::vector<std::vector<uint8_t>> Seats;
+        std::vector<std::vector<uint8_t>> Openings;
+    };
+
+    /// <summary>
+    /// The image of a co-op save's company named <paramref name="what"/> in a refusal ("seat 1"): packet
+    /// <paramref name="packet"/> of <paramref name="file"/>, read, its digest the header's <paramref name="digest"/>, and
+    /// a save of <paramref name="facts"/>' mission and planet.
+    /// </summary>
+    std::expected<std::vector<uint8_t>, std::string> ReadCompanyImage(MCPacketFile& file, int32_t packet,
+                                                                      std::string_view digest, const MCCoopCopy& facts,
+                                                                      std::string_view what)
+    {
+        std::optional<std::vector<uint8_t>> image = PacketBytes(file, packet);
+
+        if (!image.has_value())
+        {
+            return std::unexpected(std::format("{}'s image doesn't read", what));
+        }
+
+        if (DigestOf(*image) != digest)
+        {
+            return std::unexpected(std::format("{}'s image isn't the one its header names (its digest)", what));
+        }
+
+        const std::expected<MCSeatFacts, std::string> seat = SeatFacts(*image);
+
+        if (!seat.has_value())
+        {
+            return std::unexpected(std::format("{}'s image: {}", what, seat.error()));
+        }
+
+        if (seat->Mission != facts.Mission || seat->Planet != facts.Planet)
+        {
+            return std::unexpected(std::format("{}'s image is a save of planet {}'s mission {}, the header's {}'s {}",
+                                               what, seat->Planet, seat->Mission, facts.Planet, facts.Mission));
+        }
+
+        return std::move(*image);
+    }
+
+    /// <summary>
+    /// Co-op save <paramref name="image"/> read, every part checked (MCCoopCampaign::Facts); or why it isn't one this
+    /// game reads. Nothing is logged: the caller says what it was.
+    /// </summary>
+    std::expected<MCCoopRead, std::string> ReadCoopImage(std::span<const uint8_t> image)
+    {
+        if (image.size() > MostImage)
+        {
+            return std::unexpected(std::format("it's {} bytes, past a co-op save's {}", image.size(), MostImage));
+        }
+
+        MCPacketFile file;
+        file.SetMostLength(MostImage);
+
+        if (const int32_t opened = file.OpenImage(CoopImageName, std::vector<uint8_t>(image.begin(), image.end()));
+            opened != NO_ERR || file.GetNumPackets() <= HeaderPacket)
+        {
+            return std::unexpected(
+                std::format("it isn't a packet file, or its checksum is wrong ({})", CodeText(opened)));
+        }
+
+        std::optional<std::vector<uint8_t>> headerBytes = PacketBytes(file, HeaderPacket);
+        MCFitIniFile header;
+
+        if (!headerBytes.has_value() || header.OpenImage(CoopImageName, std::move(*headerBytes)) != 0)
+        {
+            return std::unexpected("its header isn't a FIT file");
+        }
+
+        const std::expected<int32_t, std::string> version = ReadEntry<int32_t>(header, CoopBlock, VersionEntry);
+
+        if (!version.has_value())
+        {
+            return std::unexpected(version.error());
+        }
+
+        if (*version != CoopSaveVersion)
+        {
+            return std::unexpected(
+                std::format("it's a co-op save of version {}; this game reads version {}", *version, CoopSaveVersion));
+        }
+
+        std::expected<std::string, std::string> id = ReadEntry<std::string>(header, CoopBlock, IdEntry);
+        const std::expected<uint32_t, std::string> serial = ReadEntry<uint32_t>(header, CoopBlock, SerialEntry);
+        const std::expected<int32_t, std::string> planet = ReadEntry<int32_t>(header, CoopBlock, PlanetEntry);
+        const std::expected<int32_t, std::string> mission = ReadEntry<int32_t>(header, CoopBlock, MissionEntry);
+        const std::expected<uint32_t, std::string> dealTurn = ReadEntry<uint32_t>(header, CoopBlock, DealTurnEntry);
+        const std::expected<uint32_t, std::string> seats = ReadEntry<uint32_t>(header, CoopBlock, SeatsEntry);
+        const std::expected<uint32_t, std::string> openings = ReadEntry<uint32_t>(header, CoopBlock, OpeningsEntry);
+
+        if (std::optional<std::string> missing = FirstMissing(id, serial, planet, mission, dealTurn, seats, openings);
+            missing.has_value())
+        {
+            return std::unexpected(std::move(*missing));
+        }
+
+        if (!MCIsRandomId(*id))
+        {
+            return std::unexpected("its id isn't a co-op campaign's");
+        }
+
+        if (*planet < 0 || *planet >= Planets || *mission < 0)
+        {
+            return std::unexpected(std::format("it names planet {}'s mission {}", *planet, *mission));
+        }
+
+        if (*seats > MCCoopCampaign::MostSeats || *openings > MCCoopCampaign::MostSeats ||
+            *seats + *openings > MCCoopCampaign::MostSeats || *seats + *openings == 0)
+        {
+            return std::unexpected(std::format("it holds {} seats and {} openings: none, or past {} in all", *seats,
+                                               *openings, MCCoopCampaign::MostSeats));
+        }
+
+        const auto packets = static_cast<int32_t>(1 + *seats + *openings);
+
+        if (file.GetNumPackets() != packets)
+        {
+            return std::unexpected(std::format("it holds {} packets, its header {}", file.GetNumPackets(), packets));
+        }
+
+        MCCoopRead read{.Facts = {.Id = std::move(*id), .Serial = *serial, .Planet = *planet, .Mission = *mission},
+                        .DealTurn = *dealTurn};
+        int32_t packet = HeaderPacket + 1;
+
+        for (size_t seat = 0; seat < *seats; seat++, packet++)
+        {
+            const std::string block = IndexedBlock(SeatBlock, seat);
+            std::expected<std::string, std::string> key = ReadEntry<std::string>(header, block, KeyEntry);
+            std::expected<std::string, std::string> name = ReadEntry<std::string>(header, block, NameEntry);
+            const std::expected<std::string, std::string> digest = ReadEntry<std::string>(header, block, DigestEntry);
+
+            if (std::optional<std::string> missing = FirstMissing(key, name, digest); missing.has_value())
+            {
+                return std::unexpected(std::move(*missing));
+            }
+
+            if (!IsSeatKey(*key) || FitName(*name) != *name)
+            {
+                return std::unexpected(std::format("its seat {}'s key or name isn't one a co-op save writes", seat));
+            }
+
+            std::expected<std::vector<uint8_t>, std::string> company =
+                ReadCompanyImage(file, packet, *digest, read.Facts, std::format("seat {}", seat));
+
+            if (!company.has_value())
+            {
+                return std::unexpected(company.error());
+            }
+
+            read.Keys.push_back(std::move(*key));
+            read.Facts.Names.push_back(std::move(*name));
+            read.Seats.push_back(std::move(*company));
+        }
+
+        for (size_t opening = 0; opening < *openings; opening++, packet++)
+        {
+            const std::expected<std::string, std::string> digest =
+                ReadEntry<std::string>(header, IndexedBlock(OpeningBlock, opening), DigestEntry);
+
+            if (!digest.has_value())
+            {
+                return std::unexpected(digest.error());
+            }
+
+            std::expected<std::vector<uint8_t>, std::string> company =
+                ReadCompanyImage(file, packet, *digest, read.Facts, std::format("opening {}", opening));
+
+            if (!company.has_value())
+            {
+                return std::unexpected(company.error());
+            }
+
+            read.Openings.push_back(std::move(*company));
+        }
+
+        return read;
+    }
+
+    /// <summary>
+    /// The co-op save's header for <paramref name="campaign"/> (MCCoopCampaign's remarks), its images' digests
+    /// <paramref name="digests"/> (the seats', then the openings'): a FIT file's bytes, or why it wasn't made.
+    /// </summary>
+    std::expected<std::vector<uint8_t>, std::string> HeaderImage(const MCCoopCampaign& campaign,
+                                                                 std::span<const std::string> digests)
+    {
+        MCFitIniFile file;
+
+        if (const int32_t opened = file.Open(CoopImageName, MCFileMode::CreateInMemory); opened != 0)
+        {
+            return std::unexpected(std::format("its header wasn't made ({})", CodeText(opened)));
+        }
+
+        file.WriteBlock(CoopBlock);
+        file.WriteIdLong(VersionEntry, CoopSaveVersion);
+        file.WriteIdString(IdEntry, campaign.Id);
+        file.WriteIdULong(SerialEntry, campaign.Serial);
+        file.WriteIdLong(PlanetEntry, campaign.Planet);
+        file.WriteIdLong(MissionEntry, campaign.Mission);
+        file.WriteIdULong(DealTurnEntry, campaign.DealTurn);
+        file.WriteIdULong(SeatsEntry, static_cast<uint32_t>(campaign.Seats.size()));
+        file.WriteIdULong(OpeningsEntry, static_cast<uint32_t>(campaign.Openings.size()));
+        size_t image = 0;
+
+        for (size_t seat = 0; seat < campaign.Seats.size(); seat++)
+        {
+            file.WriteBlock(IndexedBlock(SeatBlock, seat));
+            file.WriteIdString(KeyEntry, campaign.Seats[seat].Key);
+            file.WriteIdString(NameEntry, FitName(campaign.Seats[seat].Name));
+            file.WriteIdString(DigestEntry, digests[image++]);
+        }
+
+        for (size_t opening = 0; opening < campaign.Openings.size(); opening++)
+        {
+            file.WriteBlock(IndexedBlock(OpeningBlock, opening));
+            file.WriteIdString(DigestEntry, digests[image++]);
+        }
+
+        std::vector<uint8_t> bytes = file.CloseToImage();
+
+        if (file.WriteFailed())
+        {
+            return std::unexpected("its header came up short");
+        }
+
+        return bytes;
+    }
+
+    /// <summary>
+    /// <paramref name="packets"/> as a co-op save's file: checksummed, each raw (the images are packed already); or why
+    /// it wasn't made.
+    /// </summary>
+    std::expected<std::vector<uint8_t>, std::string> PackCoopFile(std::span<const std::vector<uint8_t>> packets)
+    {
+        MCPacketFile file;
+
+        if (const int32_t opened = file.Open(CoopImageName, MCFileMode::CreateInMemory); opened != NO_ERR)
+        {
+            return std::unexpected(std::format("its file wasn't made ({})", CodeText(opened)));
+        }
+
+        file.Reserve(static_cast<int32_t>(packets.size()), true);
+
+        for (size_t packet = 0; packet < packets.size(); packet++)
+        {
+            file.WritePacket(static_cast<int32_t>(packet), packets[packet], MCPacketStorage::Raw);
+        }
+
+        std::vector<uint8_t> bytes = file.CloseToImage();
+
+        if (file.WriteFailed())
+        {
+            return std::unexpected("its file came up short");
+        }
+
+        return bytes;
+    }
+
+    /// <summary>The game path of campaign <paramref name="id"/>'s kept copy, in the save folder.</summary>
+    std::string CopyPath(std::string_view id)
+    {
+        return GamePath(SavePath, id, CopyExtension);
+    }
+
+    /// <summary>A kept copy read (<see cref="ReadKept"/>): its bytes and its facts.</summary>
+    struct MCKeptCopy
+    {
+        std::vector<uint8_t> Bytes;
+        MCCoopCopy Facts;
+    };
+
+    /// <summary>Why a kept copy wasn't read: none is kept, or what's wrong with the one that is.</summary>
+    struct MCCopyUnread
+    {
+        bool None = false;
+        std::string Reason;
+    };
+
+    /// <summary>
+    /// Campaign <paramref name="id"/>'s kept copy (an id checked: MCIsRandomId), read and checked (ReadCoopImage), and
+    /// its campaign <paramref name="id"/>'s; or why not. Nothing is logged: the caller says what it was.
+    /// </summary>
+    std::expected<MCKeptCopy, MCCopyUnread> ReadKept(std::string_view id)
+    {
+        MCFile file;
+
+        if (const int32_t opened = file.Open(CopyPath(id)); opened != NO_ERR)
+        {
+            return std::unexpected(MCCopyUnread{.None = opened == FILE_NOT_FOUND,
+                                                .Reason = std::format("it doesn't open ({})", CodeText(opened))});
+        }
+
+        const uint32_t size = file.FileSize();
+
+        if (size > MostImage)
+        {
+            return std::unexpected(
+                MCCopyUnread{.Reason = std::format("it's {} bytes, past a co-op save's {}", size, MostImage)});
+        }
+
+        std::vector<uint8_t> bytes(size);
+
+        if (const int32_t read = file.Read(bytes); !std::cmp_equal(read, size))
+        {
+            return std::unexpected(MCCopyUnread{.Reason = std::format("it read short ({} of {} bytes)", read, size)});
+        }
+
+        file.Close();
+        std::expected<MCCoopRead, std::string> read = ReadCoopImage(bytes);
+
+        if (!read.has_value())
+        {
+            return std::unexpected(MCCopyUnread{.Reason = std::move(read.error())});
+        }
+
+        if (read->Facts.Id != id)
+        {
+            return std::unexpected(MCCopyUnread{.Reason = std::format("it holds campaign {}'s save", read->Facts.Id)});
+        }
+
+        return MCKeptCopy{.Bytes = std::move(bytes), .Facts = std::move(read->Facts)};
+    }
 }
 
 MCCoopCompany::MCCoopCompany()
@@ -218,13 +910,8 @@ std::optional<MCCoopCompany> MCCoopCompany::ReadStart(std::string_view startFile
     }
 
     MCCoopCompany start;
-    int32_t result = 0;
-
-    {
-        const MCCoopSeatInUse inUse(start, *logistics);
-        // As NEW CAMPAIGN reads it (MCMainMenuModel's CampaignStartPieces): not a new campaign's flag, nor a save's force.
-        result = logistics->LoadCampaign(startFile, StartExtension, false, false);
-    }
+    // As NEW CAMPAIGN reads it (MCMainMenuModel's CampaignStartPieces): not a new campaign's flag, nor a save's force.
+    const int32_t result = LoadCompany(start, *logistics, startFile, StartExtension, false);
 
     if (result != 0)
     {
@@ -273,6 +960,81 @@ std::vector<MCCoopCompany> MCCoopCompany::Deal(MCCoopCompany& start, size_t seat
     }
 
     return shares;
+}
+
+std::expected<std::vector<uint8_t>, std::string> MCCoopCompany::Image()
+{
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    if (logistics == nullptr)
+    {
+        return Refused("no logistics to make a seat's image with");
+    }
+
+    const MCCoopSeatInUse inUse(*this, *logistics);
+    const MCHeldForImage held(*logistics);
+    const std::expected<MCMissionLogisticsBridge::MCSaveParts, int32_t> parts =
+        MCMissionLogisticsBridge::PackSaveGame(SeatImageName);
+
+    if (!parts.has_value())
+    {
+        return Refused(std::format("a seat's save wasn't made ({})", CodeText(parts.error())));
+    }
+
+    std::expected<std::vector<uint8_t>, int32_t> packed =
+        MCMissionLogisticsBridge::PackSaveImage(SeatImageName, parts->Packets);
+
+    if (!packed.has_value())
+    {
+        return Refused(std::format("a seat's save wasn't packed ({})", CodeText(packed.error())));
+    }
+
+    return std::move(*packed);
+}
+
+std::expected<MCCoopCompany, std::string> MCCoopCompany::FromImage(std::span<const uint8_t> image)
+{
+    if (const std::expected<MCSeatFacts, std::string> facts = SeatFacts(image); !facts.has_value())
+    {
+        return Refused(std::format("a seat's image refused: {}", facts.error()));
+    }
+
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    if (logistics == nullptr)
+    {
+        return Refused("no logistics to read a seat's image with");
+    }
+
+    // The load reads a save from the disk: its profiles are the save's packets, which a file in memory gives none of.
+    const std::string readName = NextSeatReadName();
+    const std::string gamePath = GamePath(SavePath, readName, SeatExtension);
+    MCFile file;
+
+    if (const int32_t created = file.Create(gamePath); created != NO_ERR)
+    {
+        return Refused(std::format("{} can't be made to read a seat's image ({})", gamePath, CodeText(created)));
+    }
+
+    const MCDeletedAfter deleted(gamePath);
+    const int32_t written = file.Write(image);
+    file.Close();
+
+    if (!std::cmp_equal(written, image.size()) || file.WriteFailed())
+    {
+        return Refused(
+            std::format("{} came up short ({} of {} bytes of a seat's image)", gamePath, written, image.size()));
+    }
+
+    MCCoopCompany company;
+
+    // As LOAD GAME loads a save: no new campaign, the save's force.
+    if (const int32_t result = LoadCompany(company, *logistics, readName, SeatExtension, true); result != 0)
+    {
+        return Refused(std::format("a seat's image ({}) was refused by the load ({})", gamePath, CodeText(result)));
+    }
+
+    return company;
 }
 
 MCCoopSeatInUse::MCCoopSeatInUse(MCCoopCompany& company, MCOptionalRef<MCLogistics> logistics)
@@ -436,4 +1198,251 @@ bool MCCoopCampaign::DealStart(std::string_view startFile)
     Openings.clear();
     std::ranges::move(dealt | std::views::drop(seated), std::back_inserter(Openings));
     return true;
+}
+
+std::expected<std::vector<uint8_t>, std::string> MCCoopCampaign::Image()
+{
+    if (!MCIsRandomId(Id))
+    {
+        return Refused("a co-op campaign with no id (never dealt) isn't saved");
+    }
+
+    const size_t companies = Seats.size() + Openings.size();
+
+    if (companies == 0 || companies > MostSeats)
+    {
+        return Refused(std::format("co-op campaign {} holds {} companies: none, or past {}", Id, companies, MostSeats));
+    }
+
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    if (logistics == nullptr)
+    {
+        return Refused(std::format("no logistics to save co-op campaign {} with", Id));
+    }
+
+    // Each image holds the logistics' mission, planet and shop: the campaign's.
+    if (logistics->CurrentMission != Mission || CurPlanet != Planet)
+    {
+        return Refused(std::format("co-op campaign {} is at planet {}'s mission {}, the logistics at {}'s {}", Id,
+                                   Planet, Mission, CurPlanet, logistics->CurrentMission));
+    }
+
+    for (size_t seat = 0; seat < Seats.size(); seat++)
+    {
+        if (!IsSeatKey(Seats[seat].Key))
+        {
+            return Refused(std::format("co-op campaign {}'s seat {} has a key that isn't one", Id, seat));
+        }
+    }
+
+    // The header's packet first, made once the images' digests are known.
+    std::vector<std::vector<uint8_t>> packets(1);
+    std::vector<std::string> digests;
+    std::string refusal;
+    const auto add = [&](MCCoopCompany& company, std::string_view what)
+    {
+        std::expected<std::vector<uint8_t>, std::string> image = company.Image();
+
+        if (!image.has_value())
+        {
+            refusal = std::format("co-op campaign {}'s {}'s image wasn't made: {}", Id, what, image.error());
+            return false;
+        }
+
+        digests.push_back(DigestOf(*image));
+        packets.push_back(std::move(*image));
+        return true;
+    };
+
+    for (size_t seat = 0; seat < Seats.size(); seat++)
+    {
+        if (!add(Seats[seat].Company, std::format("seat {}", seat)))
+        {
+            return Refused(std::move(refusal));
+        }
+    }
+
+    for (size_t opening = 0; opening < Openings.size(); opening++)
+    {
+        if (!add(Openings[opening], std::format("opening {}", opening)))
+        {
+            return Refused(std::move(refusal));
+        }
+    }
+
+    std::expected<std::vector<uint8_t>, std::string> header = HeaderImage(*this, digests);
+
+    if (!header.has_value())
+    {
+        return Refused(std::format("co-op campaign {}'s save: {}", Id, header.error()));
+    }
+
+    packets.front() = std::move(*header);
+    std::expected<std::vector<uint8_t>, std::string> packed = PackCoopFile(packets);
+
+    if (!packed.has_value())
+    {
+        return Refused(std::format("co-op campaign {}'s save: {}", Id, packed.error()));
+    }
+
+    return std::move(*packed);
+}
+
+std::expected<MCCoopCampaign, std::string> MCCoopCampaign::FromImage(std::span<const uint8_t> image)
+{
+    std::expected<MCCoopRead, std::string> read = ReadCoopImage(image);
+
+    if (!read.has_value())
+    {
+        return Refused(std::format("a co-op save refused: {}", read.error()));
+    }
+
+    MCCoopCampaign campaign;
+    campaign.Id = read->Facts.Id;
+    campaign.Serial = read->Facts.Serial;
+    campaign.Planet = read->Facts.Planet;
+    campaign.Mission = read->Facts.Mission;
+    campaign.DealTurn = read->DealTurn;
+
+    for (size_t seat = 0; seat < read->Seats.size(); seat++)
+    {
+        std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(read->Seats[seat]);
+
+        if (!company.has_value())
+        {
+            return Refused(
+                std::format("co-op campaign {}'s seat {} didn't read: {}", campaign.Id, seat, company.error()));
+        }
+
+        MCCoopSeat& taken = campaign.Seats.emplace_back();
+        taken.Key = std::move(read->Keys[seat]);
+        taken.Name = std::move(read->Facts.Names[seat]);
+        taken.Company = std::move(*company);
+    }
+
+    for (size_t opening = 0; opening < read->Openings.size(); opening++)
+    {
+        std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(read->Openings[opening]);
+
+        if (!company.has_value())
+        {
+            return Refused(
+                std::format("co-op campaign {}'s opening {} didn't read: {}", campaign.Id, opening, company.error()));
+        }
+
+        campaign.Openings.push_back(std::move(*company));
+    }
+
+    // Every image a save of the campaign's mission and planet (ReadCoopImage), the loads leave the logistics there.
+    if (const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+        logistics == nullptr || logistics->CurrentMission != campaign.Mission || CurPlanet != campaign.Planet)
+    {
+        return Refused(std::format("co-op campaign {} read, the logistics isn't at its planet {}'s mission {}",
+                                   campaign.Id, campaign.Planet, campaign.Mission));
+    }
+
+    return campaign;
+}
+
+std::expected<MCCoopCopy, std::string> MCCoopCampaign::Facts(std::span<const uint8_t> image)
+{
+    std::expected<MCCoopRead, std::string> read = ReadCoopImage(image);
+
+    if (!read.has_value())
+    {
+        return Refused(std::format("a co-op save refused: {}", read.error()));
+    }
+
+    return std::move(read->Facts);
+}
+
+MCCoopKept MCCoopCampaign::KeepCopy(std::span<const uint8_t> image)
+{
+    const std::expected<MCCoopRead, std::string> read = ReadCoopImage(image);
+
+    if (!read.has_value())
+    {
+        SDL_Log("Co-op: a co-op save offered to keep refused: %s", read.error().c_str());
+        return MCCoopKept::Refused;
+    }
+
+    const MCCoopCopy& facts = read->Facts;
+    const std::string gamePath = CopyPath(facts.Id);
+
+    if (const std::expected<MCKeptCopy, MCCopyUnread> kept = ReadKept(facts.Id); kept.has_value())
+    {
+        if (kept->Facts.Serial >= facts.Serial)
+        {
+            return MCCoopKept::NotNewer;
+        }
+    }
+    else if (!kept.error().None)
+    {
+        SDL_Log("Co-op: %s refused (%s): the save offered, serial %u, takes its place", gamePath.c_str(),
+                kept.error().Reason.c_str(), facts.Serial);
+    }
+
+    if (!PutBytesDurably(*MakeDisk(), MCFileSystem::ResolveWrite(gamePath),
+                         std::string_view(reinterpret_cast<const char*>(image.data()), image.size())))
+    {
+        SDL_Log("Co-op: %s, serial %u, wasn't written; the copy kept, if any, stays", gamePath.c_str(), facts.Serial);
+        return MCCoopKept::NotWritten;
+    }
+
+    return MCCoopKept::Kept;
+}
+
+std::expected<std::vector<uint8_t>, std::string> MCCoopCampaign::ReadCopy(std::string_view id)
+{
+    if (!MCIsRandomId(id))
+    {
+        return Refused(
+            std::format("no copy is read for an id that isn't a co-op campaign's ({} characters)", id.size()));
+    }
+
+    std::expected<MCKeptCopy, MCCopyUnread> kept = ReadKept(id);
+
+    if (!kept.has_value())
+    {
+        if (kept.error().None)
+        {
+            return std::unexpected(std::format("no copy of co-op campaign {} is kept", id));
+        }
+
+        return Refused(std::format("{} refused: {}", CopyPath(id), kept.error().Reason));
+    }
+
+    return std::move(kept->Bytes);
+}
+
+std::vector<MCCoopCopy> MCCoopCampaign::Copies()
+{
+    std::vector<MCCoopCopy> copies;
+
+    // (Each name ends with the extension, the pattern's, case ignored.)
+    for (const std::string& name : MCFileSystem::FindFiles(GamePath(SavePath, "*", CopyExtension)))
+    {
+        const std::string_view id =
+            std::string_view(name).substr(0, name.size() - std::min(name.size(), CopyExtension.size()));
+
+        if (!MCIsRandomId(id))
+        {
+            SDL_Log("Co-op: %s%s isn't named as a co-op campaign's copy (its id): left out", SavePath.c_str(),
+                    name.c_str());
+            continue;
+        }
+
+        std::expected<MCKeptCopy, MCCopyUnread> kept = ReadKept(id);
+
+        if (!kept.has_value())
+        {
+            SDL_Log("Co-op: %s refused: %s", CopyPath(id).c_str(), kept.error().Reason.c_str());
+            continue;
+        }
+
+        copies.push_back(std::move(kept->Facts));
+    }
+
+    return copies;
 }

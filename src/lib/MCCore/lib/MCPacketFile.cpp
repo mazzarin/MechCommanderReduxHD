@@ -229,6 +229,16 @@ std::vector<uint8_t> MCPacketFile::CloseToImage()
     return MCFile::CloseToImage();
 }
 
+int32_t MCPacketFile::OpenImage(std::string_view fileName, std::vector<uint8_t> image)
+{
+    if (const int32_t result = MCFile::OpenImage(fileName, std::move(image)); result != NO_ERR)
+    {
+        return result;
+    }
+
+    return AfterOpen();
+}
+
 int32_t MCPacketFile::ReadPacketOffset(int32_t packet, MCPacketStorage& storage) const
 {
     uint32_t offset = 0xffffffff;
