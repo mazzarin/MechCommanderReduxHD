@@ -504,6 +504,9 @@
     <ClCompile Include="logistics\MCChooseMapWindow.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCCoopCampaign.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCCoopRoom.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -2066,6 +2069,9 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCChooseMapWindow.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCCoopCampaign.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCCoopRoom.h">

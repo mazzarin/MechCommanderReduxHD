@@ -1317,6 +1317,12 @@ auto MCLogistics::ReadCampaignBlocks(MCCampaignReading& reading) -> int32_t
     MCPacketFile& packetFile = reading.PacketFile;
 
     packetFile.Close();
+    NumberHoldings();
+    return 0;
+}
+
+auto MCLogistics::NumberHoldings() const -> void
+{
     // The spares' rows numbered; then the force's, and each mech's battle rating worked out, as the 1998 'MECH BAY's rows
     // of the force did as its lists were shown on them (its mech tab). Its condition is worked out as a card shows it.
     NumberMechs();
@@ -1329,8 +1335,6 @@ auto MCLogistics::ReadCampaignBlocks(MCCampaignReading& reading) -> int32_t
     {
         mech->CalcBR();
     }
-
-    return 0;
 }
 
 auto MCLogistics::NumberForce() const -> void

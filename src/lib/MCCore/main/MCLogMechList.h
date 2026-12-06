@@ -72,6 +72,13 @@ public:
     /// <summary>The pilot index of the mech at <paramref name="index"/>, or -1.</summary>
     int32_t GetMechPilotIndex(int32_t index) const;
 
+    /// <summary>
+    /// Shifts the mechs' pilot indexes from <paramref name="from"/> on by <paramref name="amount"/>, as a pilot joins or
+    /// leaves the assigned list. Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"):
+    /// <see cref="MCLogistics::ShiftPilots"/>'s walk on the list itself, so a co-op seat's force shifts its own.
+    /// </summary>
+    void ShiftPilots(int32_t from, int32_t amount) const;
+
     /// <summary>The mech at <paramref name="index"/> into <paramref name="mech"/> (null past the end).</summary>
     /// <returns>0, or -1 past the end.</returns>
     int32_t GetMechInfo(int32_t index, std::shared_ptr<MCLogMech>& mech) const;

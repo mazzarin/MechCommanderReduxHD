@@ -459,6 +459,13 @@ public:
     void NumberForce() const;
 
     /// <summary>
+    /// Numbers every list's rows as a campaign's load ends (the spares', the inventory's, then the force's, and each force
+    /// mech's battle rating worked out). Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a
+    /// function of its own, so a co-op seat's lists, dealt from a start file, are numbered as the load numbers them.
+    /// </summary>
+    void NumberHoldings() const;
+
+    /// <summary>
     /// Readies the store's descriptions (each mech's variant shown, the vehicles', the components', the pilots' for
     /// hire) as the 1998 store's panes did as the shop was read (PrepareInfoDescription).
     /// </summary>

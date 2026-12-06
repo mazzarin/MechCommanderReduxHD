@@ -387,6 +387,7 @@
     <ClCompile Include="tests\ContentUpdateTests.cpp" />
     <ClCompile Include="tests\ControlsTests.cpp" />
     <ClCompile Include="tests\ControlTests.cpp" />
+    <ClCompile Include="tests\CoopCampaignTests.cpp" />
     <ClCompile Include="tests\CoopTests.cpp" />
     <ClCompile Include="tests\CursorTests.cpp" />
     <ClCompile Include="tests\DirectPlayTests.cpp" />
