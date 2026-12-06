@@ -1967,8 +1967,9 @@ namespace
     /// <summary>
     /// Port-only (Redux HD): GET (<paramref name="get"/>) or REMOVE on the package <paramref name="id"/>, kept as the
     /// copy's choice (its HD goes with HD), then planned (<see cref="PlanChange"/>). The packages over it
-    /// (SPEC-campaigns.md's Over other packages) go with its REMOVE, kept as taken out, and come back with its GET once
-    /// the copy is to have all their bases; a package over one the copy isn't to have isn't got.
+    /// (SPEC-campaigns.md's Over other packages) go with its REMOVE, kept as taken out, and come with its GET (those
+    /// taken out, and the definitive ones) once the copy is to have all their bases; a package over one the copy isn't
+    /// to have isn't got.
     /// </summary>
     void ChangePackage(std::string_view id, bool get)
     {
@@ -1993,11 +1994,14 @@ namespace
             sets.insert(MCContentList::CampaignSet(id));
             removed.erase(std::string(id));
 
-            // Those over it its REMOVE took out come back, each with all its bases.
+            // Those over it come with it, each once the copy is to have all its bases: those its REMOVE took out, and a
+            // definitive one (every copy with its bases has it).
             for (const std::string& over : MCContentList::PackagesOver(Record.Packages, id))
             {
-                if (const MCOptionalRef<const MCContentList::MCPackage> package = ListedPackage(over);
-                    removed.contains(over) && package.has_value() && BasesIn(package->get(), PackagesIn(sets)))
+                const MCOptionalRef<const MCContentList::MCPackage> package = ListedPackage(over);
+
+                if (package.has_value() && (removed.contains(over) || package->get().Definitive) &&
+                    BasesIn(package->get(), PackagesIn(sets)))
                 {
                     removed.erase(over);
                     sets.insert(MCContentList::CampaignSet(over));
@@ -2029,7 +2033,7 @@ namespace
 
         for (const std::string& over : changed | std::views::drop(1))
         {
-            SDL_Log("Updater: %s, over it, %s with it", over.c_str(), get ? "comes back" : "goes");
+            SDL_Log("Updater: %s, over it, %s with it", over.c_str(), get ? "comes" : "goes");
         }
 
         if (const auto kept = MCContentUpdater::Choose(*disk, Content->GameFolder, sets, PickedOn(*disk), removed);
