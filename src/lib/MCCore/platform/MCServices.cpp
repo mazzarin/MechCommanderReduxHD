@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "platform/MCServices.h"
 #include "main/MCGameContext.h"
+#include "platform/MCSocket.h"
 
 namespace
 {

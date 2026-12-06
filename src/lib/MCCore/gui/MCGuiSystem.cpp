@@ -10,6 +10,7 @@
 #include "gui/MCHardwareCursor.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
+#include "linkup/MCSessionManager.h"
 #include "gui/MCGuiSmackerWindow.h"
 #include "gui/MCUpdateDisplay.h"
 #include "ui/MCRmlFlow.h"
