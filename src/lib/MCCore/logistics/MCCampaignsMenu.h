@@ -135,7 +135,8 @@ private:
     /// <summary>Port-only: the main action drawn as the main one (STOP is plain), REMOVE shown.</summary>
     bool _MainIsMain = true;
     bool _Removable = false;
-    /// <summary>Port-only: the page's sentence, an error's red, the download's meter's fill ("40%"; empty: none), and a merge's summary.</summary>
+    /// <summary>Port-only: the page's sentence, an error's red, the download's meter's fill ("40%"; empty: none, which
+    /// the rml makes 0%, as RmlUi still styles a hidden element), and a merge's summary.</summary>
     std::string _PageSay;
     bool _SayFailed = false;
     std::string _Meter;
