@@ -55,6 +55,8 @@ namespace
     constexpr std::string_view FailedEmpty = "Its download failed.";
     constexpr std::string_view NextStartEmpty = "It's in at the next start.";
     constexpr std::string_view RemovingEmpty = "Being removed.";
+    /// <summary>A package got whose missions the look hasn't read yet: its list's place meanwhile.</summary>
+    constexpr std::string_view ReadingEmpty = "Reading its missions.";
     /// <summary>The hint line's keys and what they do.</summary>
     constexpr std::string_view EnterKey = "Enter";
     constexpr std::string_view EscapeKey = "Esc";
@@ -123,7 +125,7 @@ namespace
             case MCPackageStage::Removing:
                 return std::string(RemovingEmpty);
             case MCPackageStage::Got:
-                break;
+                return choice.Reading ? std::string(ReadingEmpty) : std::string();
         }
 
         return {};
@@ -248,12 +250,16 @@ void MCSoloScreen::MakeChoices()
     const std::vector<MCFanCampaign::MCPackage> installed = MCFanCampaign::Installed(MCFileSystem::GameRoot());
     _Choices.clear();
 
+    const auto sourceOf = [&sources](const MCChoice& choice)
+    {
+        return std::ranges::find_if(sources, [&choice](const MCSoloMissions::MCSource& listed)
+                                    { return listed.From == choice.From && listed.Package == choice.Package; });
+    };
+
     // A source's missions and their wins, as the look found them; false when it has none.
     const auto fill = [&](MCChoice& choice)
     {
-        const auto source =
-            std::ranges::find_if(sources, [&choice](const MCSoloMissions::MCSource& listed)
-                                 { return listed.From == choice.From && listed.Package == choice.Package; });
+        const auto source = sourceOf(choice);
 
         if (source == sources.end())
         {
@@ -267,17 +273,22 @@ void MCSoloScreen::MakeChoices()
         return !choice.Missions.empty();
     };
 
-    // A package got: listed with its missions (none: it has no solo missions, or the look hasn't read it yet).
+    // A package got: listed with its missions (none: it has no solo missions). One the look hasn't read yet is listed
+    // with its missions to come (its page's count the release's list's), unless that list says it has none: the
+    // stepper's sources as they'll be, SOLO MISSIONS shown before the packages are read.
     const auto addGot =
         [&](const MCFanCampaign::MCPackage& package, MCOptionalRef<const MCUpdater::MCCampaignPackage> shown)
     {
+        const std::optional<uint64_t> solos = shown.has_value() ? shown->get().Solos : std::nullopt;
         MCChoice choice{.From = MCFrom::Package,
                         .Package = package.Id,
                         .Name = package.Title,
                         .Credit = CreditOf(package),
-                        .State = MCMainMenuModel::PackageState(shown, true)};
+                        .State = MCMainMenuModel::PackageState(shown, true),
+                        .Solos = solos};
+        choice.Reading = sourceOf(choice) == sources.end() && missions.Looking() && solos.value_or(1) > 0;
 
-        if (fill(choice))
+        if (fill(choice) || choice.Reading)
         {
             _Choices.push_back(std::move(choice));
         }
@@ -670,16 +681,18 @@ MCScreenFlow::MCScreenKind MCSoloMenu::Kind()
             }
         };
 
-        const auto looked = []
+        // Shown once the release's own are in (read first, in a moment): each package's missions join it as read, so a
+        // look of every package's (seconds on a cold disk) never holds the press.
+        const auto listed = []
         {
             MCSoloMissions::Game().Update();
-            return !MCSoloMissions::Game().Looking();
+            return MCSoloMissions::Game().Listed();
         };
 
         return MCSavesMenu::FillAfter(
             made(), "solo.fill", fill,
             MCScreenChange::MCPiece{.Part = "solo.look", .Run = [] { MCSoloMissions::Game().Look(PackageOrder()); }},
-            MCScreenChange::MCPiece{.Part = "solo.looked", .Until = looked});
+            MCScreenChange::MCPiece{.Part = "solo.looked", .Until = listed});
     };
 
     // It gives way to the briefing its PLAY opens (Escape there goes to the main menu, as 1998's LOAD MISSION's).

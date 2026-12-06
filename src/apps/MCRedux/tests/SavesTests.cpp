@@ -3,6 +3,7 @@
 #include "MCFileSizeLimit.h"
 #include "MCMenusPictures.h"
 #include "MCScratchFolder.h"
+#include "MCTestFans.h"
 #include "MCTestGuest.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
@@ -973,98 +974,14 @@ namespace
     /// <summary>The scratch folders' group of LOAD GAME's tests.</summary>
     constexpr std::string_view LoadGroup = "mc_load_game_tests";
 
-    /// <summary>A fan package's id and its campaign.json.</summary>
-    struct MCFanManifest
-    {
-        std::string_view Id;
-        std::string_view Text;
-    };
-
     /// <summary>Two packages: one with an original and an expansion campaign, one with an original's alone.</summary>
-    constexpr std::array<MCFanManifest, 2> FanManifests{{
+    constexpr std::array<MCTestFans::MCFanManifest, 2> FanManifests{{
         {"fan-pack", R"j({"id": "fan-pack", "name": "Fan Pack 2", "version": "2", "campaigns": [
             {"slot": "original", "name": "The Fan's Own", "credit": "A fan", "missions": 3},
             {"slot": "expansion", "name": "Raid", "credit": "Another fan", "missions": 2}]})j"},
         {"other-pack", R"j({"id": "other-pack", "name": "Other Pack 1.0", "version": "1.0", "campaigns": [
             {"slot": "original", "name": "Elsewhere", "credit": "Someone", "missions": 19}]})j"},
     }};
-
-    /// <summary>
-    /// For the scope's length, the game folder with fan campaigns got: a scratch folder linking each of the install's
-    /// own entries but its Campaigns\, with a Campaigns\ of its own holding <paramref name="manifests"/>, made the game
-    /// root; the install's again after. <see cref="Linked"/> false where links can't be made (Windows makes them only
-    /// for administrators or in developer mode), the root left as it was.
-    /// </summary>
-    class MCFansGot
-    {
-    public:
-        explicit MCFansGot(std::span<const MCFanManifest> manifests)
-            : _Install(MCFileSystem::GameRoot()), _Folder(LoadGroup, "fans-got")
-        {
-            const std::string campaigns = MCMissionNames::Lowered(MCFanCampaign::Folder);
-
-            for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(_Install))
-            {
-                if (MCMissionNames::Lowered(MCFileSystem::ToUtf8(entry.path().filename())) == campaigns)
-                {
-                    continue;
-                }
-
-                // A folder's link made as a folder's (Windows tells the two apart; a file's link to a folder opens nothing).
-                std::error_code error;
-                const std::filesystem::path link = _Folder.Path() / entry.path().filename();
-
-                if (entry.is_directory(error))
-                {
-                    std::filesystem::create_directory_symlink(entry.path(), link, error);
-                }
-                else if (!error)
-                {
-                    std::filesystem::create_symlink(entry.path(), link, error);
-                }
-
-                if (error)
-                {
-                    std::cout << std::format("  LOAD GAME's fan campaigns: can't link {} ({}), not checked here\n",
-                                             MCFileSystem::ToUtf8(entry.path()), error.message());
-                    return;
-                }
-            }
-
-            for (const MCFanManifest& manifest : manifests)
-            {
-                const std::filesystem::path package = _Folder.Path() / MCFileSystem::FromUtf8(MCFanCampaign::Folder) /
-                                                      MCFileSystem::FromUtf8(manifest.Id);
-                std::filesystem::create_directories(package);
-                std::ofstream out(package / MCFileSystem::FromUtf8(MCFanCampaign::Manifest), std::ios::binary);
-                out.write(manifest.Text.data(), static_cast<std::streamsize>(manifest.Text.size()));
-                REQUIRE(out.good());
-            }
-
-            MCFileSystem::SetGameRoot(_Folder.Path());
-            _Linked = true;
-        }
-
-        ~MCFansGot()
-        {
-            if (_Linked)
-            {
-                // SOLO MISSIONS' look, which reads the packages off the game's thread, done before they go.
-                MCSoloMissions::Game().Settle();
-                MCFileSystem::SetGameRoot(_Install);
-            }
-        }
-
-        MCFansGot(const MCFansGot&) = delete;
-        MCFansGot& operator=(const MCFansGot&) = delete;
-
-        bool Linked() const { return _Linked; }
-
-    private:
-        std::filesystem::path _Install;
-        MCScratchFolder _Folder;
-        bool _Linked = false;
-    };
 }
 
 /// <summary>
@@ -1089,7 +1006,7 @@ TEST_CASE_ISOLATED("game: LOAD GAME's Q and E step its campaigns with fan campai
     RunWhileChanging();
     REQUIRE_EQ(MCScreenFlow::StackText(), std::string("main"));
 
-    const MCFansGot fans(FanManifests);
+    const MCTestFans::MCFansGot fans(LoadGroup, FanManifests);
 
     if (!fans.Linked())
     {

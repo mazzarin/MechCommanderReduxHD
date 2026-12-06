@@ -34,6 +34,8 @@ public:
         std::string Credit;
         /// <summary>Its package's stage and words (the release's own: got).</summary>
         MCMainMenuModel::MCPackageState State;
+        /// <summary>A package got whose missions the look hasn't read yet: listed, its missions to come.</summary>
+        bool Reading = false;
         /// <summary>A package not got: its size, its solo missions (none: not known) and its campaigns, on its page.</summary>
         std::string Size;
         std::optional<uint64_t> Solos;
