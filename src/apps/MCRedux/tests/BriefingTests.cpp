@@ -2287,6 +2287,54 @@ namespace
         std::cout << std::format("  {}: {} first uses in play ({:.1f} ms){}, {} past the list\n", label, uses.size(),
                                  ms, counts, MCFirstUses::Dropped());
     }
+
+    /// <summary>
+    /// With <c>--campaign-briefing-hold yes</c>, BEGIN MISSION waits as a player reading the briefing does: until the hold
+    /// has read every archive the mission's lists and its lance handed it (SPEC-memory.md's "From the briefing"), then a
+    /// second of the briefing's frames for the GPU's fill beside it. Without it, no wait.
+    /// </summary>
+    void WaitAsBriefingRead(std::string_view label)
+    {
+        if (!MCTest::Option("campaign-briefing-hold").has_value())
+        {
+            return;
+        }
+
+        const auto holding = std::chrono::steady_clock::now();
+        MCHdArt::WaitForHold();
+        const std::chrono::duration<double> read = std::chrono::steady_clock::now() - holding;
+
+        for (int32_t frame = 0; frame < ToolFramesPerSecond; frame++)
+        {
+            MCTestGame::RunFrame(ToolFrameSeconds);
+        }
+
+        std::cout << std::format("  {}: the hold read in {:.2f} s, {:.0f} MB held\n", label, read.count(),
+                                 static_cast<double>(MCHdArt::HeldBytes()) / ToolBytesPerMb);
+    }
+
+    /// <summary>
+    /// BEGIN MISSION on the briefing's deploy, then frames until the mission plays; the load's time, BEGIN MISSION to
+    /// play, printed.
+    /// </summary>
+    void LaunchToPlay(std::string_view label)
+    {
+        const auto launched = std::chrono::steady_clock::now();
+        REQUIRE(MCRemadeTest::Press(ShowDeploy(), "begin"));
+
+        for (int32_t frame = 0;
+             frame < MostFramesToLoad &&
+             !(Scenario() != nullptr && Mission()->State == MCMissionState::Scenario && !Scenario()->StartingUp);
+             frame++)
+        {
+            MCTestGame::RunFrame(ToolFrameSeconds);
+        }
+
+        REQUIRE(Scenario() != nullptr);
+        REQUIRE(Mission()->State == MCMissionState::Scenario);
+        const std::chrono::duration<double> load = std::chrono::steady_clock::now() - launched;
+        std::cout << std::format("  {}: loaded in {:.2f} s\n", label, load.count());
+    }
 }
 
 /// <summary>
@@ -2390,39 +2438,8 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
                                  CurDeployTonnage, MaxDeployTonnage);
         REQUIRE(deployed > 0);
 
-        // With --campaign-briefing-hold yes, BEGIN MISSION waits as a player reading the briefing does: until the hold has
-        // read every archive the mission's lists and its lance handed it (SPEC-memory.md's "From the briefing"), then a
-        // second of the briefing's frames for the GPU's fill beside it.
-        if (MCTest::Option("campaign-briefing-hold").has_value())
-        {
-            const auto holding = std::chrono::steady_clock::now();
-            MCHdArt::WaitForHold();
-            const std::chrono::duration<double> read = std::chrono::steady_clock::now() - holding;
-
-            for (int32_t frame = 0; frame < ToolFramesPerSecond; frame++)
-            {
-                MCTestGame::RunFrame(ToolFrameSeconds);
-            }
-
-            std::cout << std::format("  {}: the hold read in {:.2f} s, {:.0f} MB held\n", label, read.count(),
-                                     static_cast<double>(MCHdArt::HeldBytes()) / ToolBytesPerMb);
-        }
-
-        const auto launched = std::chrono::steady_clock::now();
-        REQUIRE(MCRemadeTest::Press(ShowDeploy(), "begin"));
-
-        for (int32_t frame = 0;
-             frame < MostFramesToLoad &&
-             !(Scenario() != nullptr && Mission()->State == MCMissionState::Scenario && !Scenario()->StartingUp);
-             frame++)
-        {
-            MCTestGame::RunFrame(ToolFrameSeconds);
-        }
-
-        REQUIRE(Scenario() != nullptr);
-        REQUIRE(Mission()->State == MCMissionState::Scenario);
-        const std::chrono::duration<double> load = std::chrono::steady_clock::now() - launched;
-        std::cout << std::format("  {}: loaded in {:.2f} s\n", label, load.count());
+        WaitAsBriefingRead(label);
+        LaunchToPlay(label);
         PrintScenario(label);
         const bool last = Mission()->CurrentScenario >= static_cast<int32_t>(Mission()->LastScenario);
         const bool played = PlayFor(seconds, label);
@@ -2507,7 +2524,10 @@ namespace
 /// 'Mechs crewed in the 'MECH BAY first when none is ready; a force with none at all gets one of Gold's 'Mechs and
 /// MechWarriors, and the line says so), BEGIN MISSION, <c>--campaign-seconds</c> of play (a minute by default), the
 /// mission ended won and its results closed: back on SOLO MISSIONS, the mission marked WON. With <c>--campaign-hd
-/// &lt;pack&gt;</c>, HD art on. One that SOLO MISSIONS refuses prints why and fails.
+/// &lt;pack&gt;</c>, HD art on. One that SOLO MISSIONS refuses prints why and fails. As the campaign walk: with
+/// <c>--campaign-briefing-hold yes</c> the briefing waits for the hold before BEGIN MISSION, with
+/// <c>--campaign-first-uses &lt;file&gt;</c> its first uses in play are appended there (its read-ahead lists' recording
+/// and check, tools/campaigns/hold_lists.py), and the load's time from BEGIN MISSION to play is printed.
 /// </summary>
 TEST_CASE_ISOLATED("tool: --solo-walk plays a solo mission from SOLO MISSIONS' PLAY, its force in the drop, ended won")
 {
@@ -2592,20 +2612,11 @@ TEST_CASE_ISOLATED("tool: --solo-walk plays a solo mission from SOLO MISSIONS' P
     std::cout << std::format("  {}: {} units deployed, {} tons of {}\n", label, deployed, CurDeployTonnage,
                              MaxDeployTonnage);
     REQUIRE(deployed > 0);
-    REQUIRE(MCRemadeTest::Press(ShowDeploy(), "begin"));
-
-    for (int32_t frame = 0;
-         frame < MostFramesToLoad &&
-         !(Scenario() != nullptr && Mission()->State == MCMissionState::Scenario && !Scenario()->StartingUp);
-         frame++)
-    {
-        MCTestGame::RunFrame(ToolFrameSeconds);
-    }
-
-    REQUIRE(Scenario() != nullptr);
-    REQUIRE(Mission()->State == MCMissionState::Scenario);
+    WaitAsBriefingRead(label);
+    LaunchToPlay(label);
     PrintScenario(label);
     const bool played = PlayFor(seconds, label);
+    ReportFirstUses(label, mission);
     REQUIRE(WinToResults());
     std::cout << std::format("  {}: {}, won\n", label,
                              played ? std::format("played {} s", seconds) : std::string("ended by its script"));
