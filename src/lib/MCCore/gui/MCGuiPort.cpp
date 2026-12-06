@@ -172,9 +172,10 @@ auto MCGuiPort::Init(std::string_view fileName) -> int32_t
     MCFile file;
     bool opened = false;
 
+    // The expansion's planet (1) has its own copy of some pictures, named with an "x_" prefix ("%sx_%s" in MCX.EXE).
     if (CurPlanet == 1)
     {
-        path = std::format("{}x{}", std::string_view(ArtPath), fileName);
+        path = std::format("{}x_{}", std::string_view(ArtPath), fileName);
         opened = file.Open(path) == 0;
     }
 

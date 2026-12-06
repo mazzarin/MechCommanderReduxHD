@@ -35,7 +35,7 @@ public:
     int32_t Init(int32_t artPacket);
 
     /// <summary>
-    /// Loads TGA file <paramref name="fileName"/> under <c>ArtPath</c> (the planet's <c>x</c> variant first on
+    /// Loads TGA file <paramref name="fileName"/> under <c>ArtPath</c> (the planet's <c>x_</c> variant first on
     /// planet 1). A file that can't be read is fatal (<c>GeneralMsg</c>).
     /// </summary>
     /// <returns>0.</returns>
