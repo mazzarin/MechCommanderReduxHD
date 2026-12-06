@@ -392,6 +392,13 @@ public:
     size_t MissionsOf(MCCampaign campaign, const std::optional<std::string>& package);
     std::string FirstScenarioOf(MCCampaign campaign, const std::optional<std::string>& package);
 
+    /// <summary>
+    /// The campaign's master mission file ("mechcmdr1") and start file ("start0", the save NEW CAMPAIGN opens), as the
+    /// game's data and every package name them.
+    /// </summary>
+    static std::string_view MasterFileOf(MCCampaign campaign);
+    static std::string_view StartFileOf(MCCampaign campaign);
+
     /// <summary>The campaign's name ("Original campaign") and its short one, for a list's column ("Original").</summary>
     static std::string_view CampaignName(MCCampaign campaign);
     static std::string_view CampaignShortName(MCCampaign campaign);
@@ -459,10 +466,26 @@ private:
         /// (Exodus's and Xenocide's first, placeholders: their start files begin at the next).
         /// </summary>
         bool Absent = false;
+        /// <summary>
+        /// Port-only (CAMPAIGNS' page): the one its campaign's start file opens on, NEW CAMPAIGN's first mission (X-Ray's
+        /// second: its first, on a blank map, is never played).
+        /// </summary>
+        bool Opens = false;
     };
 
-    /// <summary>The scenario a campaign's first mission plays: its first one its data has; none when it has none.</summary>
+    /// <summary>
+    /// The scenario a campaign's first mission plays: the one its start file opens on, else its first one its data has;
+    /// none when it has none.
+    /// </summary>
     static std::string FirstOf(const std::vector<MCScenario>& scenarios);
+
+    /// <summary>
+    /// Port-only (CAMPAIGNS' page): marks the one of <paramref name="scenarios"/> that <paramref name="campaign"/>'s start
+    /// file opens on (its mission number, as NEW CAMPAIGN plays it), read through <paramref name="reader"/> (none: the
+    /// data in play); none marked when it can't be read or names none of them.
+    /// </summary>
+    static void MarkOpening(std::vector<MCScenario>& scenarios, MCCampaign campaign,
+                            MCOptionalRef<MCFanCampaign::MCReader> reader);
 
     /// <summary>What a scenario's briefing names, read once (the game's data doesn't change while it runs).</summary>
     struct MCNamed

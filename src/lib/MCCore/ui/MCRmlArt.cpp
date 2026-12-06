@@ -13,6 +13,7 @@
 #include "main/MCLogistics.h"
 #include "main/MCLogisticsShared.h"
 #include "mission/MCMission.h"
+#include "platform/MCFileSystem.h"
 #include "platform/MCSdlHandle.h"
 #include "sprite/MCBc7.h"
 #include "sprite/MCHdArt.h"
@@ -219,12 +220,38 @@ namespace
         return GamePath(TerrainPath, map, ".log.tga");
     }
 
-    /// <summary>The picture a source names: <c>art:</c>'s, <c>map:</c>'s or <c>terrain:</c>'s file.</summary>
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): the picture the release ships for a campaign whose package isn't got
+    /// (<c>campaign:</c>'s <c>&lt;id&gt;.&lt;slot&gt;</c>), its path marked as one of the release's own data, read through
+    /// its reader whatever is in play.
+    /// </summary>
+    std::expected<std::string, std::string> CampaignPictureFile(std::string_view campaign)
+    {
+        const size_t dot = campaign.rfind('.');
+        const std::optional<std::string> path =
+            dot != std::string_view::npos
+                ? MCFanCampaign::PicturePath(campaign.substr(0, dot), campaign.substr(dot + 1))
+                : std::nullopt;
+
+        if (!path.has_value())
+        {
+            return std::unexpected(std::format("'{}' isn't the name of a campaign's picture", campaign));
+        }
+
+        return std::format("{}{}", CampaignMark, *path);
+    }
+
+    /// <summary>The picture a source names: <c>art:</c>'s, <c>map:</c>'s, <c>terrain:</c>'s or <c>campaign:</c>'s file.</summary>
     std::expected<std::string, std::string> GameFile(std::string_view source)
     {
         if (source.starts_with(MCRmlArt::MapScheme))
         {
             return MapFile(source.substr(MCRmlArt::MapScheme.size()));
+        }
+
+        if (source.starts_with(MCRmlArt::CampaignScheme))
+        {
+            return CampaignPictureFile(source.substr(MCRmlArt::CampaignScheme.size()));
         }
 
         if (source.starts_with(MCRmlArt::TerrainScheme))
@@ -1342,7 +1369,8 @@ namespace
 
     bool IsGameArt(std::string_view source)
     {
-        return source.starts_with(MCRmlArt::Scheme) || IsMapPicture(source);
+        return source.starts_with(MCRmlArt::Scheme) || IsMapPicture(source) ||
+               source.starts_with(MCRmlArt::CampaignScheme);
     }
 
     /// <summary>The part's step reached (with what it made), and whoever waits on it woken.</summary>
@@ -2256,6 +2284,27 @@ namespace MCRmlArt
         }
 
         return std::format("{}{}{}{}", MapScheme, scenario, CampaignMark, package.value_or(std::string()));
+    }
+
+    std::string CampaignPicture(std::string_view id, std::string_view slot)
+    {
+        const std::optional<std::string> path = MCFanCampaign::PicturePath(id, slot);
+
+        if (!path.has_value())
+        {
+            return {};
+        }
+
+        // A loose file in the release's own data (the release script's), or one the tests put.
+        std::error_code error;
+
+        if (!MCFileSystem::PutsImage(*path) &&
+            !std::filesystem::is_regular_file(CampaignReader(std::string_view())->Resolve(*path), error))
+        {
+            return {};
+        }
+
+        return std::format("{}{}.{}", CampaignScheme, id, slot);
     }
 
     std::expected<std::array<SDL_Color, 256>, std::string> Colors(std::string_view name)

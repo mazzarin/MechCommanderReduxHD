@@ -63,9 +63,6 @@ namespace
     constexpr std::string_view OneMission = "1 mission";
     /// <summary>The logistics state 1998's MULTIPLAYER ACCESS had.</summary>
     constexpr int32_t MultiplayerState = 10;
-    /// <summary>Each campaign's master mission file and start file, as NEW CAMPAIGN starts it (MCCampaign's order).</summary>
-    constexpr std::array<std::string_view, 2> MasterFiles = {"mechcmdr1", "xmechcmdr1"};
-    constexpr std::array<std::string_view, 2> StartFiles = {"start0", "xstart0"};
     /// <summary>The foot's version line with a fan campaign in play: "Redux HD 0.8.2 · Darkest Hours".</summary>
     constexpr std::string_view VersionInCampaignFormat = "{} · {}";
 
@@ -514,7 +511,10 @@ auto MCMainMenuModel::Campaigns() -> MCCampaignList
                                   .Bytes = shown.Bytes,
                                   .Size = SizeOf(shown.Bytes)};
             FillStage(entry, shown, false);
-            // Not got: none of its data to read (its saves' place, its first mission's map).
+            // Not got: none of its data to read (its saves' place); its picture the one the release ships, if it does.
+            entry.Picture = MCRmlArt::CampaignPicture(shown.Id, entry.Campaign == MCCampaign::Expansion
+                                                                    ? MCFanCampaign::ExpansionSlot
+                                                                    : MCFanCampaign::OriginalSlot);
             list.Campaigns.push_back(std::move(entry));
         }
     };
@@ -892,9 +892,9 @@ namespace
 
 auto MCMainMenuModel::NewCampaign(MCSaves::MCCampaign campaign, std::optional<std::string> package) -> void
 {
-    const auto slot = static_cast<size_t>(campaign);
     // The expansion's keeps the planet it had, as 1998's NEW CAMPAIGN for it did.
-    StartCampaign(MasterFiles[slot], StartFiles[slot], campaign == MCCampaign::Original, std::move(package));
+    StartCampaign(MCSaves::MasterFileOf(campaign), MCSaves::StartFileOf(campaign), campaign == MCCampaign::Original,
+                  std::move(package));
 }
 
 void BeginCampaign(std::string_view campaign, std::string_view startFile, bool firstPlanet)

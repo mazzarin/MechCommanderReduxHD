@@ -153,8 +153,8 @@ namespace MCMainMenuModel
         /// </summary>
         std::string Scenario;
         /// <summary>
-        /// That briefing map's picture as the page names it (MCRmlArt::MapSource: from its own data, in play or not);
-        /// empty for none.
+        /// That briefing map's picture as the page names it (MCRmlArt::MapSource: from its own data, in play or not), or
+        /// for a package not got the one the release ships (MCRmlArt::CampaignPicture); empty for none.
         /// </summary>
         std::string Picture;
         /// <summary>The game's campaign it plays: LOAD's saves, NEW CAMPAIGN's start.</summary>
