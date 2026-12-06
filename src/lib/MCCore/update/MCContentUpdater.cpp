@@ -321,11 +321,42 @@ namespace
     }
 
     /// <summary>
+    /// <paramref name="sets"/> without the packages of <paramref name="packages"/> (a list's) over a package they don't
+    /// hold: a copy has one only with all its bases (SPEC-campaigns.md's Over other packages). A base is over none, so
+    /// what this takes out is never another's base.
+    /// </summary>
+    void DropWithoutBases(MCSets& sets, const std::vector<MCContentList::MCPackage>& packages)
+    {
+        for (const MCContentList::MCPackage& package : packages)
+        {
+            if (!std::ranges::all_of(package.Over, [&](const std::string& base)
+                                     { return sets.contains(MCContentList::CampaignSet(base)); }))
+            {
+                sets.erase(MCContentList::CampaignSet(package.Id));
+            }
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="sets"/>' fan campaigns' packages settled as <paramref name="packages"/> (a list's) give them: the
+    /// definitive ones but those the player took out (<paramref name="removed"/>, <see cref="AddDefinitive"/>), none
+    /// without its bases (<see cref="DropWithoutBases"/>), and their HD with HD (<see cref="SettleCampaignsHd"/>).
+    /// </summary>
+    void SettlePackages(MCSets& sets, const std::vector<MCContentList::MCPackage>& packages,
+                        const MCContentUpdater::MCPackageIds& removed)
+    {
+        AddDefinitive(sets, packages, removed);
+        DropWithoutBases(sets, packages);
+        SettleCampaignsHd(sets, packages);
+    }
+
+    /// <summary>
     /// Plans <paramref name="content"/>'s list for the copy: <paramref name="sets"/> against what
     /// <paramref name="installed"/> records, and the hashes the last plan kept; this plan's are kept in their place. The
     /// program's own files on this platform are left to it (MCContentPlan::LeftToProgram). <paramref name="goOn"/> is
     /// asked as it hashes (MCContentPlan::Make). Port-only (Redux HD): with the definitive packages the list names, but
-    /// those the player took out, and the fan campaigns' HD sets as the list gives them.
+    /// those the player took out, none over a package the copy won't have, and the fan campaigns' HD sets as the list
+    /// gives them (<see cref="SettlePackages"/>).
     /// </summary>
     std::expected<void, std::string> PlanFor(const MCSetup& setup, MCUpdateDisk& disk, MCContent& content,
                                              const MCListRef& list, const MCInstalled::MCRecord& installed,
@@ -334,8 +365,7 @@ namespace
         const MCContentPlan::MCHashes hashes = ReadHashes(setup, disk);
         MCContentFolder folder(setup.GameFolder);
         MCSets planned = sets;
-        AddDefinitive(planned, content.List.Packages, Choice(disk, setup.GameFolder).value_or(MCChoice{}).Removed);
-        SettleCampaignsHd(planned, content.List.Packages);
+        SettlePackages(planned, content.List.Packages, Choice(disk, setup.GameFolder).value_or(MCChoice{}).Removed);
         auto plan =
             MCContentPlan::Make(folder, installed, content.List, list.Hash, planned, hashes, setup.Platform, goOn);
 
@@ -1074,8 +1104,8 @@ namespace
     /// update, a first install, a repair) keeps only the add-on packages the copy has, <paramref name="installed"/>
     /// recording them: one got comes by its own change of sets, never with an update (SPEC-campaigns.md's GET: it
     /// downloads at once, an update shown offered again once it's in). The definitive packages the release installed
-    /// lists come but for those the player took out (<paramref name="removed"/>), and each package's HD and the shared
-    /// HD with HD (<see cref="SettleCampaignsHd"/>).
+    /// lists come but for those the player took out (<paramref name="removed"/>), none over a package the copy won't
+    /// have, and each package's HD and the shared HD with HD (<see cref="SettlePackages"/>).
     /// </summary>
     void SettleCampaigns(MCSets& sets, const MCInstalled::MCRecord& installed, MCFor purpose,
                          const MCContentUpdater::MCPackageIds& removed)
@@ -1086,8 +1116,7 @@ namespace
                           { return MCContentList::CampaignOf(set).has_value() && !installed.Sets.contains(set); });
         }
 
-        AddDefinitive(sets, installed.Packages, removed);
-        SettleCampaignsHd(sets, installed.Packages);
+        SettlePackages(sets, installed.Packages, removed);
     }
 
     /// <summary>

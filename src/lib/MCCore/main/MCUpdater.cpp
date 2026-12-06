@@ -400,11 +400,27 @@ namespace
         return PackagesIn(ChangeSets) != PackagesIn(Record.Sets);
     }
 
+    /// <summary>The package <paramref name="id"/> as the release installed lists it; none when it doesn't.</summary>
+    MCOptionalRef<const MCContentList::MCPackage> ListedPackage(std::string_view id)
+    {
+        const auto package = std::ranges::find(Record.Packages, id, &MCContentList::MCPackage::Id);
+        return package != Record.Packages.end() ? MCOptionalRef<const MCContentList::MCPackage>(*package)
+                                                : std::nullopt;
+    }
+
     /// <summary>Whether the release installed holds the package <paramref name="id"/>.</summary>
     bool Listed(std::string_view id)
     {
-        return std::ranges::any_of(Record.Packages,
-                                   [&](const MCContentList::MCPackage& package) { return package.Id == id; });
+        return ListedPackage(id).has_value();
+    }
+
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md's Over other packages): whether <paramref name="ids"/> holds every package
+    /// <paramref name="package"/> sits on (one over the install: always).
+    /// </summary>
+    bool BasesIn(const MCContentList::MCPackage& package, const std::set<std::string, std::less<>>& ids)
+    {
+        return std::ranges::all_of(package.Over, [&](const std::string& base) { return ids.contains(base); });
     }
 
     /// <summary>
@@ -1950,30 +1966,59 @@ namespace
 {
     /// <summary>
     /// Port-only (Redux HD): GET (<paramref name="get"/>) or REMOVE on the package <paramref name="id"/>, kept as the
-    /// copy's choice (its HD goes with HD), then planned (<see cref="PlanChange"/>).
+    /// copy's choice (its HD goes with HD), then planned (<see cref="PlanChange"/>). The packages over it
+    /// (SPEC-campaigns.md's Over other packages) go with its REMOVE, kept as taken out, and come back with its GET once
+    /// the copy is to have all their bases; a package over one the copy isn't to have isn't got.
     /// </summary>
     void ChangePackage(std::string_view id, bool get)
     {
         const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
         MCContentUpdater::MCSets sets = MCContentUpdater::Wanted(*Content, *disk, Record);
-        const std::string set = MCContentList::CampaignSet(id);
         // Taken out, it stays out: no release puts a definitive package back; GET takes it off.
         MCContentUpdater::MCPackageIds removed =
             MCContentUpdater::Choice(*disk, Content->GameFolder).value_or(MCContentUpdater::MCChoice{}).Removed;
+        // The packages the choice adds or takes out: this one, and those over it that come or go with it.
+        std::vector<std::string> changed = {std::string(id)};
 
         if (get)
         {
-            sets.insert(set);
-
-            if (const auto taken = removed.find(id); taken != removed.end())
+            if (const MCOptionalRef<const MCContentList::MCPackage> package = ListedPackage(id);
+                package.has_value() && !BasesIn(package->get(), PackagesIn(sets)))
             {
-                removed.erase(taken);
+                SDL_Log("Updater: GET on %.*s refused: the copy isn't to have every package it's over",
+                        static_cast<int>(id.size()), id.data());
+                return;
+            }
+
+            sets.insert(MCContentList::CampaignSet(id));
+            removed.erase(std::string(id));
+
+            // Those over it its REMOVE took out come back, each with all its bases.
+            for (const std::string& over : MCContentList::PackagesOver(Record.Packages, id))
+            {
+                if (const MCOptionalRef<const MCContentList::MCPackage> package = ListedPackage(over);
+                    removed.contains(over) && package.has_value() && BasesIn(package->get(), PackagesIn(sets)))
+                {
+                    removed.erase(over);
+                    sets.insert(MCContentList::CampaignSet(over));
+                    changed.push_back(over);
+                }
             }
         }
         else
         {
-            sets.erase(set);
+            sets.erase(MCContentList::CampaignSet(id));
             removed.emplace(id);
+
+            // Those over it the copy is to have go with it, kept as taken out (GET of it brings them back).
+            for (const std::string& over : MCContentList::PackagesOver(Record.Packages, id))
+            {
+                if (sets.erase(MCContentList::CampaignSet(over)) != 0)
+                {
+                    removed.insert(over);
+                    changed.push_back(over);
+                }
+            }
         }
 
         // Kept with each package's HD and the shared HD beside it, as Wanted makes them: a game before packages plans
@@ -1981,6 +2026,11 @@ namespace
         sets = MCContentUpdater::WithCampaignsHd(std::move(sets), Record);
 
         SDL_Log("Updater: %s on %.*s", get ? "GET" : "REMOVE", static_cast<int>(id.size()), id.data());
+
+        for (const std::string& over : changed | std::views::drop(1))
+        {
+            SDL_Log("Updater: %s, over it, %s with it", over.c_str(), get ? "comes back" : "goes");
+        }
 
         if (const auto kept = MCContentUpdater::Choose(*disk, Content->GameFolder, sets, PickedOn(*disk), removed);
             !kept)
@@ -1993,13 +2043,16 @@ namespace
                 SetsFailure = MCUpdateWork::MCFailure{.Reason = kept.error()};
                 ChangeSets = Record.Sets;
 
-                if (get)
+                for (const std::string& package : changed)
                 {
-                    ChangeSets.insert(set);
-                }
-                else
-                {
-                    ChangeSets.erase(set);
+                    if (get)
+                    {
+                        ChangeSets.insert(MCContentList::CampaignSet(package));
+                    }
+                    else
+                    {
+                        ChangeSets.erase(MCContentList::CampaignSet(package));
+                    }
                 }
 
                 Changed();
@@ -2062,11 +2115,20 @@ auto MCUpdater::CampaignPackages() -> const std::vector<MCCampaignPackage>&
     for (const MCContentList::MCPackage& package : Record.Packages)
     {
         const std::string set = MCContentList::CampaignSet(package.Id);
+
+        // Port-only (SPEC-campaigns.md's Over other packages): one over a package the copy isn't to have is listed only
+        // while it's in the copy or its change (removing with its base).
+        if (!BasesIn(package, PackagesChosen) && !Record.Sets.contains(set) && !InChange(package.Id))
+        {
+            continue;
+        }
+
         MCCampaignPackage& shown = Packages.emplace_back(MCCampaignPackage{
             .Id = package.Id,
             .Version = Printable(package.Version, MaxVersionLength, false),
             .Name = Printable(package.Name, MaxFactLength, false),
             .Solos = package.Solos,
+            .Over = package.Over,
             .Installed = Record.Sets.contains(set),
             .Chosen = PackagesChosen.contains(package.Id),
             .Definitive = package.Definitive,
