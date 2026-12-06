@@ -5806,14 +5806,17 @@ TEST_CASE(
     CHECK(Row(LosTech).Over == bases);
     CHECK(Row(Dh42).Over.empty());
 
-    // REMOVE's question names the packages over the one it takes out, as the list names them; one over none, its own.
-    CHECK_EQ(MCCampaignsMenu::RemoveText(std::string(Prom)),
-             std::string("Its campaigns and solo missions go, and Package lostech09's with them. Their saves stay."));
+    // REMOVE's question names the campaigns of the packages over the one it takes out, as their rows do; one over
+    // none, its own.
+    CHECK_EQ(
+        MCCampaignsMenu::RemoveText(std::string(Prom)),
+        std::string("Its campaigns and solo missions will be removed, and Campaign lostech09 will also be removed. "
+                    "Your saves will remain."));
     CHECK_EQ(MCCampaignsMenu::RemoveText(std::string(Dh42)),
-             std::string("Its campaigns and solo missions go, and Package lostech09's and Package dh42-mod's with "
-                         "them. Their saves stay."));
+             std::string("Its campaigns and solo missions will be removed, and Campaign lostech09 and Campaign "
+                         "dh42-mod will also be removed. Your saves will remain."));
     CHECK_EQ(MCCampaignsMenu::RemoveText(std::string(LosTech)),
-             std::string("Its campaigns and solo missions go. Its saves stay."));
+             std::string("Its campaigns and solo missions will be removed. Your saves will remain."));
 
     // A REMOVE that fails (another copy staging an update) fails lostech09's row with prom's; its RETRY is prom's GET,
     // which takes both off the packages taken out, as they were.

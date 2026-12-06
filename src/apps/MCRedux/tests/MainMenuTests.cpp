@@ -898,8 +898,9 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
 /// <summary>
 /// Tool (Redux HD's fan campaigns, SPEC-campaigns.md): <c>--campaigns-shots yes</c>, with <c>--shots &lt;folder&gt;</c> and
 /// <c>--game</c> an install with packages: CAMPAIGNS with each campaign picked in turn, the packages in the game folder as
-/// the updater has them got (REMOVE beside their size), then REMOVE's question over the first fan campaign, each saved
-/// for the frames' comparison and its picture's hash printed. <c>--campaigns-shots &lt;width&gt;x&lt;height&gt;</c> takes
+/// the updater has them got (REMOVE beside their size), with their campaigns and the packages each sits on, then
+/// REMOVE's question over the first fan campaign whose package others sit on (naming those that go with it), else over
+/// the first, each saved for the frames' comparison and its picture's hash printed. <c>--campaigns-shots &lt;width&gt;x&lt;height&gt;</c> takes
 /// them at that window instead of the frames' (a window narrower than 3:2 puts the credit on the page).
 /// </summary>
 TEST_CASE_ISOLATED("tool: --campaigns-shots saves CAMPAIGNS with each campaign picked and REMOVE's question")
@@ -945,8 +946,22 @@ TEST_CASE_ISOLATED("tool: --campaigns-shots saves CAMPAIGNS with each campaign p
 
     for (const MCFanCampaign::MCPackage& package : MCFanCampaign::Installed(MCFileSystem::GameRoot()))
     {
-        got.push_back(MCUpdater::MCCampaignPackage{
-            .Id = package.Id, .Name = package.Name, .Installed = true, .Chosen = true, .Bytes = package.Bytes});
+        std::vector<MCContentList::MCCampaignFacts> campaigns;
+
+        for (const MCFanCampaign::MCCampaign& campaign : package.Campaigns)
+        {
+            campaigns.push_back(MCContentList::MCCampaignFacts{
+                .Slot = std::string(campaign.Expansion ? MCFanCampaign::ExpansionSlot : MCFanCampaign::OriginalSlot),
+                .Name = campaign.Name});
+        }
+
+        got.push_back(MCUpdater::MCCampaignPackage{.Id = package.Id,
+                                                   .Name = package.Name,
+                                                   .Campaigns = std::move(campaigns),
+                                                   .Over = package.Over,
+                                                   .Installed = true,
+                                                   .Chosen = true,
+                                                   .Bytes = package.Bytes});
     }
 
     MCMainMenuModel::SetPackagesForTests(got);
@@ -978,7 +993,11 @@ TEST_CASE_ISOLATED("tool: --campaigns-shots saves CAMPAIGNS with each campaign p
     }
 
     REQUIRE(firstFan.has_value());
-    screen.Pick(*firstFan);
+    const std::vector<MCMainMenuModel::MCCampaignEntry>& rows = screen.Campaigns();
+    const auto satOn = std::ranges::find_if(
+        rows, [](const MCMainMenuModel::MCCampaignEntry& campaign)
+        { return campaign.Package.has_value() && !MCMainMenuModel::PackagesOver(*campaign.Package).empty(); });
+    screen.Pick(satOn != rows.end() ? static_cast<int>(satOn - rows.begin()) : *firstFan);
     SettleWindow();
     screen.PressRemove();
     SettleWindow();

@@ -43,7 +43,7 @@ namespace
     constexpr std::string_view EscapeKey = "Esc";
     constexpr std::string_view DeleteKey = "Del";
     constexpr std::string_view BackWord = "Back";
-    /// <summary>REMOVE's line naming the packages over the one removed: "A's, B's and C's".</summary>
+    /// <summary>REMOVE's line naming the campaigns over the one removed: "A, B and C".</summary>
     constexpr std::string_view ListComma = ", ";
     constexpr std::string_view ListAnd = " and ";
     /// <summary>The download's meter's fill: its share in, as a width ("40%").</summary>
@@ -444,22 +444,36 @@ MCScreenFlow::MCScreenKind MCCampaignsMenu::Kind()
 
 std::string MCCampaignsMenu::RemoveText(const std::string& id)
 {
-    const std::vector<MCUpdater::MCCampaignPackage> over = MCMainMenuModel::PackagesOver(id);
+    // The rows CAMPAIGNS shows for the packages over it: their campaigns' names, or a package's own if none is listed.
+    std::vector<std::string> names;
 
-    if (over.empty())
+    for (const MCUpdater::MCCampaignPackage& package : MCMainMenuModel::PackagesOver(id))
     {
-        return std::format(SavesStayFormat, GoesText);
+        if (package.Campaigns.empty())
+        {
+            names.push_back(package.Name);
+        }
+
+        for (const MCContentList::MCCampaignFacts& campaign : package.Campaigns)
+        {
+            names.push_back(campaign.Name);
+        }
     }
 
-    std::string names;
-
-    for (size_t index = 0; index < over.size(); index++)
+    if (names.empty())
     {
-        names += index == 0 ? std::string_view() : index + 1 == over.size() ? ListAnd : ListComma;
-        names += std::format(OverNameFormat, over[index].Name);
+        return std::format(RemovedFormat, RemovedText, SavesRemainText);
     }
 
-    return std::format(OverGoFormat, GoesText, names);
+    std::string named;
+
+    for (size_t index = 0; index < names.size(); index++)
+    {
+        named += index == 0 ? std::string_view() : index + 1 == names.size() ? ListAnd : ListComma;
+        named += names[index];
+    }
+
+    return std::format(OverRemovedFormat, RemovedText, named, SavesRemainText);
 }
 
 MCOptionalRef<MCCampaignsScreen> MCCampaignsMenu::Screen()
