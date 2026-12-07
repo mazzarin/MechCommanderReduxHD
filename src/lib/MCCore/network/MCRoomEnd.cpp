@@ -1443,7 +1443,8 @@ auto MCRoomEnd::MatchStarts() -> void
                 players.push_back(MCRematch::MCPlayer{.Name = player->Name,
                                                       .Me = me,
                                                       .Colour = MCChatView::ColourOf(player->PlayerNumber),
-                                                      .Chooses = me || TakesRematchAll(*game, player->Id)});
+                                                      .Chooses = me || TakesRematchAll(*game, player->Id),
+                                                      .HeardFrom = player->Id});
             }
         }
     }

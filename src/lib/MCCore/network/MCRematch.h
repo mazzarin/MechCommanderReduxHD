@@ -36,8 +36,9 @@ namespace MCRematch
         /// <summary>Its build takes REMATCH for every player (MCMatchFeature::RematchAll): it chooses on its results.</summary>
         bool Chooses = false;
         /// <summary>
-        /// The session's player its choice was last heard from: while that player is still in the session, another of
-        /// the same name (a newcomer taking the name) isn't heard for it. 0: none yet.
+        /// The session's player it is (the battle's, from the match's start), then the one its choice was last heard from:
+        /// while that player is still in the session, another of the same name (a newcomer taking the name) isn't heard
+        /// for it. In the next session the first of its name to speak for it is.
         /// </summary>
         uint32_t HeardFrom = 0;
     };
