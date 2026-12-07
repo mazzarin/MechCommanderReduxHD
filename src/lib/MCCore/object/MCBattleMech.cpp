@@ -1146,7 +1146,7 @@ auto MCDrawnLift(const MCGameObject& object) -> float
     }
 
     const auto& mech = static_cast<const MCBattleMech&>(object);
-    return mech.Appearance != nullptr ? static_cast<const MCMechActor&>(*mech.Appearance).ShownLift() : 0.0f;
+    return mech.Appearance != nullptr ? static_cast<const MCMechActor&>(*mech.Appearance).DrawnLift : 0.0f;
 }
 
 auto MCBattleMech::FootPoint(const MCFootStep& foot, float degrees) const -> MCVector3D

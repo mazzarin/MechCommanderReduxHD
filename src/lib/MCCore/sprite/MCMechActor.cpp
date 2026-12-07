@@ -32,6 +32,7 @@
 #include "sprite/MCShape.h"
 #include "sprite/MCSpriteMath.h"
 #include "sprite/MCWeather.h"
+#include "terrain/MCMapBlockManager.h"
 #include "terrain/MCTerrain.h"
 #include "vfx/MCVfxFunctions.h"
 
@@ -1457,7 +1458,8 @@ auto MCMechActor::PlantedLift(const MCBattleMech& mech) -> std::optional<float>
         MCVector3D at = mech.FootPoint(foot, feet->Degrees);
         at.X += (*MovedWay)[0] * frames * frameUnits;
         at.Y += (*MovedWay)[1] * frames * frameUnits;
-        return MCTerrain::GetTerrainElevation(at);
+        // Off the map, the mech's own height: no ground to stand on there.
+        return TerrainElevationOnMap(at).value_or(mech.Position.Z);
     };
 
     // A foot just down: the ground under it, where it came down (put back by the ground covered since).
@@ -1470,11 +1472,6 @@ auto MCMechActor::PlantedLift(const MCBattleMech& mech) -> std::optional<float>
     const float landing = SmoothStep(1.0f - until / (LandingEaseShare * count));
     const float height = landing > 0.0f ? std::lerp(plantedHeight, stepAt(nextFoot, until), landing) : plantedHeight;
     return height - mech.Position.Z;
-}
-
-auto MCMechActor::ShownLift() const -> float
-{
-    return CurrentGesture != GestureJump ? DrawnLift : 0.0f;
 }
 
 auto MCMechActor::StepDrawnHeight(const MCBattleMech& mech) -> void
@@ -2262,9 +2259,8 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
         placed.Y += exact.Y - rounded.Y;
     }
 
-    // Port-only (HDStops): drawn at the height of the ground its planted foot stands on (StepDrawnHeight); a jump is
-    // placed by the camera.
-    const float lift = ShownLift();
+    // Port-only (HDStops): drawn at the height of the ground its planted foot stands on (StepDrawnHeight).
+    const float lift = DrawnLift;
     placed.Y -= lift;
     DrawnShift = MCVector2D(placed.X - ScreenPos.X, placed.Y - ScreenPos.Y);
 

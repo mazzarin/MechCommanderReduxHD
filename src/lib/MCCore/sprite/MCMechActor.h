@@ -346,9 +346,6 @@ public:
     /// </summary>
     float LegsAt() const;
 
-    /// <summary>Port-only (HDStops): the lift the mech is drawn at (<see cref="DrawnLift"/>), but jumping.</summary>
-    float ShownLift() const;
-
     /// <summary>
     /// Port-only (HDStops): plays the stride drawn on <paramref name="frames"/> of its gestures' frames toward gesture
     /// <paramref name="goal"/> (a stride, or standing), through the tree's art between them, leaving a stride where the

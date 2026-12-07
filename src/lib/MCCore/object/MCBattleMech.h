@@ -37,7 +37,7 @@ struct MCDrawnFeet
 
 /// <summary>
 /// Port-only (HDStops): how far above its position <paramref name="object"/> is drawn: a mech's lift to its planted
-/// foot's ground (MCMechActor::ShownLift); 0 for anything else.
+/// foot's ground (MCMechActor::DrawnLift); 0 for anything else.
 /// </summary>
 [[nodiscard]] float MCDrawnLift(const MCGameObject& object);
 
