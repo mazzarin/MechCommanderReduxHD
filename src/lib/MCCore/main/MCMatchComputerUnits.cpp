@@ -75,9 +75,9 @@ namespace
 
     /// <summary>
     /// Reads <paramref name="units"/>' orders: each pilot's section of the brain parameter file the mission's [Warriors]
-    /// block names, as its load reads them (MCScenario::LoadWarriors; one it names but the game hasn't is fatal there
-    /// too). A pilot without a section has no orders; one whose section fails part way keeps what was read, as the load
-    /// sets it.
+    /// block names, as its load reads them (MCScenario::LoadWarriors). None from a file it names but the game hasn't
+    /// (logged). A pilot without a section has no orders; one whose section fails part way keeps what was read, as the
+    /// load sets it.
     /// </summary>
     void ReadOrders(MCFitIniFile& mission, MCComputerUnits& units)
     {
@@ -96,10 +96,14 @@ namespace
         const std::string path = GamePath(WarriorPath, *fileName, ".fit");
         MCFitIniFile parameterFile;
 
+        // An orders file no game has (a map shipped without it, which every game's data check finds missing alike):
+        // the units play without orders, as a game before the orders played them, not stopping every game at its start.
         if (const int32_t result = parameterFile.Open(path); result != 0)
         {
-            Fatal(result,
-                  std::format(" could not open the brain parameter file {} for the match's computer units ", path));
+            SDL_Log("MCComputerUnits: the brain parameter file %s doesn't open (error 0x%x): the match's computer "
+                    "units play without orders",
+                    path.c_str(), static_cast<uint32_t>(result));
+            return;
         }
 
         for (MCComputerUnit& unit : units.Units)
@@ -123,7 +127,17 @@ namespace
 MCComputerUnits MCReadComputerUnits(MCFitIniFile& mission)
 {
     MCComputerUnits units;
-    RequireFitBlock(mission, "Parts", " Could not find the Parts block for the match's computer units ");
+
+    // A mission with no [Parts] has no computer units: the match plays without them, not stopping every game at its
+    // start (a map whose room packet says it has some over a mission saved without them, as the editor's Quick Save
+    // left one).
+    if (const int32_t result = mission.SeekBlock("Parts"); result != 0)
+    {
+        SDL_Log("MCComputerUnits: the mission has no Parts block (error 0x%x): no computer units",
+                static_cast<uint32_t>(result));
+        return units;
+    }
+
     const auto numParts =
         static_cast<int32_t>(RequireFit<uint32_t>(mission, "NumParts", " Could not find NumParts in the Parts block "));
     // A mission part's number -> its unit's index.

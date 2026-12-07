@@ -6774,7 +6774,8 @@ namespace
 /// the hint bar and REFIT ALL and REPAIR ALL on each force row, over its bars. Every force 'Mech's armour and structure at
 /// a quarter (REPAIR FORCE five figures) and a weapon each damaged with none to spare; at every window the players'
 /// reports name and the user's Mac: REFIT FORCE and REPAIR FORCE on one row, every price shown inside its button, the
-/// rows' repair lines whole; at the reports' windows, no two siblings overlapping and no text cut anywhere.
+/// rows' repair lines whole, no two siblings overlapping and no text cut anywhere (the user's Mac's too: its payload's
+/// ST SR Missile Pack, which ran a pixel past its box before round 16 cut a long part's name short).
 /// </summary>
 TEST_CASE_ISOLATED(
     "game: the MECH BAY's REPAIR and REFIT buttons keep their prices whole at every window, five figures too")
@@ -6841,11 +6842,7 @@ TEST_CASE_ISOLATED(
         menus.Frame();
         const std::string where = std::format("{}x{}: ", window.Width, window.Height);
         CHECK_EQ(where + PairFaults(screen) + RepairLineFaults(screen), where);
-
-        if (window.Width != UsersMacWindow.Width || window.Height != UsersMacWindow.Height)
-        {
-            CHECK_EQ(where + MCRmlChecks::BoxProblems(menus.Menus().Context()), where);
-        }
+        CHECK_EQ(where + MCRmlChecks::BoxProblems(menus.Menus().Context()), where);
     }
 }
 

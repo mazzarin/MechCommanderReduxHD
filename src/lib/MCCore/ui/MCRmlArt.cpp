@@ -641,8 +641,8 @@ namespace
     /// </summary>
     constexpr int32_t OutlineWidth = 0x19;
     constexpr int32_t OutlineHeight = 0x1e;
-    constexpr int32_t MechLocations = 8;
-    constexpr int32_t VehicleLocations = 5;
+    constexpr int32_t MechLocations = MCRmlArt::MechOutlineLocations;
+    constexpr int32_t VehicleLocations = MCRmlArt::VehicleOutlineLocations;
     /// <summary>The outline's ground (left transparent), and the colours the logistics screens show it in.</summary>
     constexpr uint8_t OutlineGround = 0xff;
     constexpr std::string_view LogisticsColors = "logart/lsrupm05";

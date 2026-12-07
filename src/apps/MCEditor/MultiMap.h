@@ -42,11 +42,12 @@ public:
     /// <summary>
     /// Writes mission <paramref name="name"/>: both teams' dispatches (Data\Missions\is&lt;name&gt;.txt and
     /// c&lt;name&gt;.txt), its NewMissions row (added or updated, with each team's artillery), its units', structures',
-    /// objectives' and drop zones' rows and its save.
+    /// objectives' and drop zones' rows and its save (<see cref="writeSave"/>, for a save of kind
+    /// <paramref name="save"/>).
     /// </summary>
     /// <returns>What writing the save returned.</returns>
     /// <remarks>0x004691b0.</remarks>
-    bool saveMission(DaoDatabase& database, CString& name) override;
+    bool saveMission(DaoDatabase& database, CString& name, MissionSave save) override;
     /// <summary>
     /// Checks each team has an objective and three drop zones, then (Redux HD) the game's limits on a match map
     /// (MCMapPastLimits), then the mission's size (<see cref="EditorMap::checkMissionSize"/>), 1998's budgets, for a map
@@ -76,11 +77,13 @@ public:
     /// packet file made by hand: Teditor\MPK.txt filled with the names, the time limit and the teams' resource points
     /// as the second packet, the description as the third, and in place of a signature the sum of every byte after it.
     /// Port-only (Redux HD): the room packet's keys go in the second packet (MCRoomPacketWithKeys): what the map needs,
-    /// its time limit and its match options.
+    /// its time limit and its match options. What it needs is the map's for a full save (<paramref name="save"/>); a
+    /// Quick Save, which leaves the mission FIT as the last full save wrote it, keeps the needs of the save it replaces
+    /// (MCMapNeedsOfPacket), which describe that FIT, or the map's where there was none.
     /// </summary>
     /// <returns>false when MPK.txt or the save doesn't open.</returns>
     /// <remarks>0x0046a0b0.</remarks>
-    bool writeSave(const CString& name, const char* saveName);
+    bool writeSave(const CString& name, const char* saveName, MissionSave save = MissionSave::Full);
 
     /// <summary>Each team's settings (+0x7114, team 1 first).</summary>
     std::array<MissionSettings, MULTI_TEAMS> teams;

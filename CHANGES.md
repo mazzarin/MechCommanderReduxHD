@@ -502,6 +502,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   breaks the import.
 - Pressing a tool's key while dragging on the map no longer leaves the view using a deleted tool.
 - Changing a control structure's side no longer crashes when one of its linked buildings was erased.
+- Closing the editor after changing only a unit's settings (its orders, pilot, paint scheme, side or variant) or a
+  building's side now asks to save them. The original closed without asking and lost them.
 - Drawing or saving after the libraries failed to load no longer uses the freed map.
 - The Select Mission dialog no longer crashes on a preview picture that isn't 256 colours.
 - Mission names with accented characters no longer read outside the character tables.

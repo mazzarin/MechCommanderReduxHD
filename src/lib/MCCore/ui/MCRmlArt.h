@@ -60,6 +60,9 @@ namespace MCRmlArt
     /// (<see cref="UnitSource"/> makes it).
     /// </summary>
     inline constexpr std::string_view UnitScheme = "unit:";
+    /// <summary>The locations a <c>unit:</c> outline gives a state: a mech's eight, a vehicle's five.</summary>
+    inline constexpr int32_t MechOutlineLocations = 8;
+    inline constexpr int32_t VehicleOutlineLocations = 5;
 
     /// <summary>The <c>unit:</c> source of <paramref name="part"/>'s outline as it stands.</summary>
     std::string UnitSource(const MCLogPart& part);

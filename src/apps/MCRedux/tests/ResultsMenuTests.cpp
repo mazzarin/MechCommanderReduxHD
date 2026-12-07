@@ -11,6 +11,7 @@
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCChatView.h"
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCMenuScreens.h"
 #include "main/MCGameContext.h"
@@ -32,6 +33,7 @@
 #include "platform/MCInput.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
+#include "ui/MCRmlArt.h"
 #include "ui/MCRmlChecks.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlMenus.h"
@@ -335,11 +337,11 @@ namespace
     }
 
     /// <summary>
-    /// The commander of the mission's first enemy unit under a commander a match's player could be, that unit woken (a
-    /// match's results count only units in the battle); -1 for none. (A test keeps no unit: one outliving the mission
-    /// would be destroyed after the game.)
+    /// The mission's first enemy unit (of class <paramref name="kind"/> if given) under a commander a match's player could
+    /// be, woken (a match's results count only units in the battle); none for none. (A test keeps no unit: one outliving
+    /// the mission would be destroyed after the game.)
     /// </summary>
-    int32_t WakeFirstEnemy()
+    std::shared_ptr<MCMover> WakeEnemyUnit(std::optional<MCObjectClass> kind = std::nullopt)
     {
         for (uint32_t number = 1; number <= Scenario()->NumWarriors(); number++)
         {
@@ -348,14 +350,33 @@ namespace
                                    ? std::dynamic_pointer_cast<MCMover>(LockObject(warrior->Vehicle))
                                    : nullptr;
 
-            if (mover != nullptr && MCForces::IsPlayerCommander(mover->GetCommanderId()))
+            if (mover != nullptr && MCForces::IsPlayerCommander(mover->GetCommanderId()) &&
+                (!kind.has_value() || mover->ObjectClass == *kind))
             {
                 mover->SetAwake(1);
-                return mover->GetCommanderId();
+                return mover;
             }
         }
 
-        return -1;
+        return nullptr;
+    }
+
+    /// <summary>The commander of the mission's first enemy unit a match's player could order, woken; -1 for none.</summary>
+    int32_t WakeFirstEnemy()
+    {
+        const std::shared_ptr<MCMover> mover = WakeEnemyUnit();
+        return mover != nullptr ? mover->GetCommanderId() : -1;
+    }
+
+    /// <summary>The campaign mission under way made a LAN match's, as a guest's game plays it.</summary>
+    std::shared_ptr<MCMultiPlayer> MakeMatch()
+    {
+        auto game = std::make_shared<MCMultiPlayer>();
+        MCGameContext::Current().SetMultiPlayer(game);
+        REQUIRE_EQ(game->Start(), 0);
+        game->SessionManager->CurrentConnection = MCNetProtocol::TcpIp;
+        game->InMission = true;
+        return game;
     }
 
     /// <summary>A player named <paramref name="name"/> in the session, ordering commander <paramref name="commander"/>.</summary>
@@ -669,12 +690,7 @@ TEST_CASE_ISOLATED("game: a match's results show each side's pilots' cards, and 
     const MCTestGame::SaveGameCleanup saves;
     REQUIRE(MCTestGame::StartLogistics());
     REQUIRE(MCTestGame::StartCampaignMission());
-    // The campaign mission under way made a LAN match's, as a guest's game plays it.
-    auto game = std::make_shared<MCMultiPlayer>();
-    MCGameContext::Current().SetMultiPlayer(game);
-    REQUIRE_EQ(game->Start(), 0);
-    game->SessionManager->CurrentConnection = MCNetProtocol::TcpIp;
-    game->InMission = true;
+    const std::shared_ptr<MCMultiPlayer> game = MakeMatch();
     // The two players, BOB the player's commander, ANN the enemy's.
     REQUIRE(HomeCommander() != nullptr);
     const int32_t home = HomeCommander()->GetId();
@@ -738,6 +754,70 @@ TEST_CASE_ISOLATED("game: a match's results show each side's pilots' cards, and 
     CHECK(Scenario() == nullptr);
     CHECK(!Mission()->ResultsUp());
     CHECK(!Menus().Mission().Showing());
+}
+
+/// <summary>
+/// 0.8.2's review (19): a match's vehicle's card names the vehicle, as the battle's own card does, not its crew (every
+/// match vehicle's is CREW, PCREWB), and draws its outline as the battle left it; each card's name is in its
+/// commander's colour, as the commanders' list beside it names them; the side's page laid out with nothing spilling.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match's results name a vehicle's card by its vehicle, each card in its commander's colour")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    const std::shared_ptr<MCMultiPlayer> game = MakeMatch();
+    REQUIRE(HomeCommander() != nullptr);
+    const int32_t home = HomeCommander()->GetId();
+    std::string vehicleName;
+    int32_t enemy = -1;
+
+    {
+        const std::shared_ptr<MCMover> vehicle = WakeEnemyUnit(MCObjectClass::GroundVehicle);
+        REQUIRE(vehicle != nullptr);
+        REQUIRE(vehicle->GetPilot() != nullptr);
+        enemy = vehicle->GetCommanderId();
+        vehicleName = vehicle->GetIfaceName();
+        vehicle->GetPilot()->Callsign = "CREW";
+    }
+
+    REQUIRE(enemy != home);
+    REQUIRE(!vehicleName.empty());
+    AddPlayer(*game->SessionManager, 1, "BOB", home);
+    AddPlayer(*game->SessionManager, 2, "ANN", enemy);
+    EndMission(Won, false);
+
+    std::shared_ptr<MCResultsScreen> results = TheResults();
+    REQUIRE(results != nullptr);
+    REQUIRE_EQ(results->Pages().size(), 2u);
+    const auto colouredBy = [](const MCResultsScreen::MCPilotPage& page, int32_t commander)
+    {
+        return std::ranges::all_of(page.Cards, [commander](const MCResultsScreen::MCPilotCard& card)
+                                   { return card.NameColour == MCChatView::ColourOf(commander); });
+    };
+
+    CHECK(colouredBy(results->Pages()[0], home));
+    CHECK(colouredBy(results->Pages()[1], enemy));
+    const std::vector<MCResultsScreen::MCPilotCard>& enemies = results->Pages()[1].Cards;
+    const auto card = std::ranges::find(enemies, vehicleName, &MCResultsScreen::MCPilotCard::Name);
+    REQUIRE(card != enemies.end());
+    CHECK(card->Outline.find(std::format("{}vehicle/", MCRmlArt::UnitScheme)) != std::string::npos);
+    CHECK(
+        std::ranges::none_of(enemies, [](const MCResultsScreen::MCPilotCard& shown) { return shown.Name == "CREW"; }));
+
+    MCScreenInput::RealKey(SDL_SCANCODE_C);
+    RunFrames(1);
+    REQUIRE_EQ(results->PageShown(), 1u);
+    CheckLaidOut("results_match_vehicle");
+
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    RunWhileChanging();
+    CHECK(Mission()->State == MCMissionState::Logistics);
 }
 
 /// <summary>
