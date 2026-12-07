@@ -1090,7 +1090,8 @@ public:
 
     /// <summary>
     /// Handles player <paramref name="playerID"/> leaving: host and server hand-over, messages, ending a lone game. Port-only
-    /// (Redux HD): in a mission the server hands its units on to a teammate (network/MCMechHandover.h).
+    /// (Redux HD): in a mission the server hands its units on to a teammate (network/MCMechHandover.h); a co-op
+    /// mission's host or server leaving ends the mission on this game, nothing taken over (<see cref="CoopHostGone"/>).
     /// </summary>
     void PlayerLeftGame(uint32_t playerID);
 
@@ -1365,6 +1366,13 @@ public:
     /// start and taken by its guests from the start's message: its in-mission messages carry it (network/MCCoopMessages.h).
     /// </summary>
     uint16_t CoopMission = 0;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): this game's co-op mission ended because its
+    /// host's game (or the server's) left mid-mission (<see cref="PlayerLeftGame"/>): nobody took it over, and no game
+    /// runs its script anew (MCScenario::RunsScript). Kept through the session's leave at its results
+    /// (MCMissionEnd::LeaveBattle); cleared as the next mission starts (HandleAppStartScenario).
+    /// </summary>
+    bool CoopHostGone = false;
     /// <summary>
     /// The update periods in seconds, as InitUpdateFrequencies settled them: mover updates, turret updates, world-state
     /// (and weapon) updates.

@@ -634,6 +634,8 @@ void HandleAppStartScenario(uint32_t fromID, std::span<const uint8_t> msg)
 
     game.InMission = true;
     game.PrepareScenarioReceived = false;
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a new mission, whatever host the last one lost.
+    game.CoopHostGone = false;
 
     if (AblGetDebugger() != nullptr)
     {

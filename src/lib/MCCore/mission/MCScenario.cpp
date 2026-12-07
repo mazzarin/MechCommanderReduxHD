@@ -484,7 +484,16 @@ auto MCScenario::SetupBonus() -> void
 
 auto MCScenario::RunsScript() -> bool
 {
-    return MultiPlayer() == nullptr || MultiPlayer()->IsServer != 0 || !MCCoopIds::InForce();
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game == nullptr || !MCCoopIds::InForce())
+    {
+        return true;
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op mission whose host's game has gone ends on
+    // every game; none runs its script anew from its start, a server or not.
+    return game->IsServer != 0 && !game->CoopHostGone;
 }
 
 auto MCScenario::HandleMultiplayMessage(int32_t code, int32_t param) const -> void

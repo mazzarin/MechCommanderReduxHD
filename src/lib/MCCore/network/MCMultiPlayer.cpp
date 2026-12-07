@@ -25,6 +25,7 @@
 #include "main/MCTelemetry.h"
 #include "main/MCLogistics.h"
 #include "main/MCSystemConfig.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
 #include "object/MCGameObject.h"
 #include "object/MCMechWarrior.h"
@@ -45,6 +46,9 @@ float WarpFactor = 1.0f;
 
 namespace
 {
+    /// <summary>MCMission::EndScenarioRequested's value for an end the network asks for (a quit's is -1).</summary>
+    constexpr int32_t EndFromNetwork = 1;
+
     /// <summary>The names of the three groups the server makes.</summary>
     constexpr std::string_view AllPlayerGroupName = "AllPlayerGroup";
     constexpr std::string_view InnerSphereGroupName = "InnerSphereGroup";
@@ -1575,6 +1579,10 @@ void MCMultiPlayer::SetServer(uint32_t newServerID)
 
 void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
 {
+    // Port-only (Redux HD): the session's host and server before this leave moves them (a co-op mission's end, below).
+    const uint32_t hostId = HostID;
+    const uint32_t serverId = ServerID;
+
     // Port (personal): the match's report counts the players lost (main/MCTelemetry.h).
     MCTelemetry::PlayerLost();
 
@@ -1594,6 +1602,20 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
     // handled, its number no longer counted).
     const std::shared_ptr<MCFidpPlayer> leaving = SessionManager->GetPlayer(playerID);
     const int32_t leaverNumber = leaving != nullptr ? leaving->PlayerNumber : -1;
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op mission's host's game (or the server's)
+    // gone mid-mission ends the mission on every game, nothing but its progress lost: no game takes it over (its units,
+    // its script from the start), as a match's new server does below. Any player hosts it again from its briefing with
+    // the copy kept before it (MCCoopSession::HostKept).
+    if (InMission && MCCoopIds::InForce() && (playerID == hostId || playerID == serverId))
+    {
+        SDL_Log("Co-op: %s (player %u), the mission's %s, has left: the mission ends here, its progress lost",
+                leaving != nullptr ? leaving->Name.c_str() : "a player gone", playerID,
+                playerID == hostId ? "host" : "server");
+        Mission()->EndScenarioRequested = EndFromNetwork;
+        CoopHostGone = true;
+        return;
+    }
 
     if (playerID == HostID)
     {
@@ -1637,7 +1659,7 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
 
     if (!LaunchedFromLobby ? NumPlayers() < 2 : NumPlayers() == 2)
     {
-        Mission()->EndScenarioRequested = 1;
+        Mission()->EndScenarioRequested = EndFromNetwork;
     }
 
     if (InMission)

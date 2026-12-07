@@ -1107,6 +1107,9 @@ namespace
     constexpr std::string_view CoopNewerPort = "29060";
     constexpr std::string_view CoopFieldedPort = "29061";
     constexpr std::string_view CoopCampaignPort = "29062";
+    constexpr std::string_view CoopHostDropPort = "29080";
+    /// <summary>The host-drop test's guest's own room, where it hosts its copy of the campaign again.</summary>
+    constexpr std::string_view CoopRehostPort = "29081";
     /// <summary>1998's campaign's start file, which the co-op room's new campaign is dealt from.</summary>
     constexpr std::string_view CoopStartFile = "start0";
     constexpr std::string_view CoopHostName = "BOB";
@@ -1140,6 +1143,19 @@ namespace
     constexpr std::string_view CoopGuestResultFile = "guest-result-";
     /// <summary>The guest's word that its force for a campaign mission is made, before the mission's number.</summary>
     constexpr std::string_view CoopGuestForceFile = "guest-force-";
+    /// <summary>
+    /// The host-drop test's guest's word: its save from the briefing (said once its mission is up), the copy it keeps
+    /// back on the games after the mission has ended under it (the host's game gone), and its own room's mission.
+    /// </summary>
+    constexpr std::string_view CoopGuestBeforeFile = "guest-before";
+    constexpr std::string_view CoopGuestKeptFile = "guest-kept";
+    constexpr std::string_view CoopGuestRehostedFile = "guest-rehosted";
+    /// <summary>How far into 1-1 the host's game drops, in the mission's seconds.</summary>
+    constexpr float HostDropsAt = 20.0f;
+    /// <summary>The campaign's first mission (1-1), a new campaign's, where the host-drop test's stays.</summary>
+    constexpr int32_t CoopFirstMission = 0;
+    /// <summary>How often the host-drop test's host, its game gone, looks for the guest's word.</summary>
+    constexpr std::chrono::milliseconds WordPoll{100};
     /// <summary>The missions the campaign test plays in a row: 1-1 and 1-2.</summary>
     constexpr size_t MissionsInARow = 2;
     /// <summary>
@@ -1444,10 +1460,12 @@ namespace
         Fielded,
         /// <summary>1-1 then 1-2 from the campaign's deal, the results taken after each and the room on to the next.</summary>
         Campaign,
+        /// <summary>1-1 from the campaign's deal, the host's game dropping in it; the guest hosts its copy.</summary>
+        HostDrop,
     };
 
-    constexpr std::array<std::string_view, 8> CoopPlayNames{"load",   "scripted", "lossy",   "seats",
-                                                            "orders", "newer",    "fielded", "campaign"};
+    constexpr std::array<std::string_view, 9> CoopPlayNames{"load",  "scripted", "lossy",    "seats",    "orders",
+                                                            "newer", "fielded",  "campaign", "host-drop"};
 
     std::string_view NameOf(MCCoopPlay play)
     {
@@ -2205,12 +2223,14 @@ namespace
     }
 
     /// <summary>
-    /// For a failure's log: where two co-op saves differ: their facts (serial, mission, players), then each seat's image
-    /// the same or not, and each differing one's packets' lines that differ.
+    /// For a failure's log: where two co-op saves differ (the guest's and the host's, unless <paramref name="first"/>
+    /// and <paramref name="second"/> name them): their facts (serial, mission, players), then each seat's image the
+    /// same or not, and each differing one's packets' lines that differ.
     /// </summary>
-    void SaySaveDifference(std::span<const uint8_t> guests, std::span<const uint8_t> hosts)
+    void SaySaveDifference(std::span<const uint8_t> guests, std::span<const uint8_t> hosts,
+                           std::string_view first = "guest's", std::string_view second = "host's")
     {
-        for (const auto& [whose, save] : {std::pair{"guest's", guests}, std::pair{"host's", hosts}})
+        for (const auto& [whose, save] : {std::pair{first, guests}, std::pair{second, hosts}})
         {
             if (const std::expected<MCCoopCopy, std::string> facts = MCCoopCampaign::Facts(save); facts.has_value())
             {
@@ -2450,6 +2470,166 @@ namespace
     }
 
     /// <summary>
+    /// Each unit's control by part id (MCControl::GetControlClass: 1 a player's, 2 the server's brains, 3 the
+    /// network's; 0 none): a game that takes a mission over gives every unit the server's (TakeOverMovers).
+    /// </summary>
+    std::map<int32_t, uint32_t> UnitControls()
+    {
+        std::map<int32_t, uint32_t> controls;
+
+        for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
+        {
+            if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId); mover != nullptr)
+            {
+                controls[partId] = mover->Control != nullptr ? mover->Control->GetControlClass() : 0;
+            }
+        }
+
+        return controls;
+    }
+
+    /// <summary>
+    /// Waits for the guest's word <paramref name="file"/> without running a frame, this game gone as a crash leaves it:
+    /// whether it came before the guest's game ended.
+    /// </summary>
+    bool WordWithoutFrames(const std::filesystem::path& file, MCTestGuest::PeerProcess& ann)
+    {
+        while (!std::filesystem::exists(file))
+        {
+            if (ann.Ended())
+            {
+                return std::filesystem::exists(file);
+            }
+
+            std::this_thread::sleep_for(WordPoll);
+        }
+
+        return true;
+    }
+
+    /// <summary>The host-drop guest's word on its own room: the campaign's mission, and the room's.</summary>
+    std::string RehostedLine(int32_t mission, std::string_view roomMission)
+    {
+        return std::format("campaign mission {}, the room's {}", mission, roomMission);
+    }
+
+    /// <summary>
+    /// The guest's part of the host-drop test, the briefing up: its save made there (a save needs the logistics: none
+    /// in a mission), then into 1-1, saying it once the mission is up. The host's game drops: the mission ends here
+    /// with nobody taking it over (no script run here, the session not this game's, the units' controls as they were)
+    /// and nothing applied; DONE goes back to the LAN games, where the save its session makes is the one from before
+    /// (each made there), and the copy it keeps is that save, byte for byte; then it hosts the copy again in a room of
+    /// its own, at the campaign's mission, 1-1.
+    /// </summary>
+    void PlayHostDropAsGuest(const std::filesystem::path& folder)
+    {
+        const std::string id = CoopSessionHeld().Campaign.Id;
+        const int32_t mission = CoopSessionHeld().Campaign.Mission;
+        CHECK_EQ(mission, CoopFirstMission);
+        const std::vector<uint8_t> before = CoopSaveMade();
+        IntoTheCoopMission(1);
+        const std::map<int32_t, uint32_t> controls = UnitControls();
+        SayBytes(folder / CoopGuestBeforeFile, before);
+
+        MCTwoGames::PlayTo("the host's game gone", [] { return MultiPlayer()->CoopHostGone; });
+        std::cout << std::format("  the host's game gone at {:.0f} s\n", ScenarioTime);
+        CHECK(!MCScenario::RunsScript());
+        CHECK(!MultiPlayer()->IsServer);
+        CHECK(!CoopSessionHeld().Hosting);
+
+        MCTwoGames::PlayTo("the results", [] { return Mission()->ResultsUp(); });
+        // Ended undecided (no script ran here to decide it), every unit as its control was.
+        CHECK(MultiPlayer()->CoopHostGone);
+        CHECK_EQ(ScenarioResult, 0u);
+        CHECK(UnitControls() == controls);
+        // The session's co-op campaign, held past DONE (which lets go of the game and its session) to make its save
+        // there, with the menus' logistics.
+        const std::shared_ptr<MCCoopSession> held = MultiPlayer()->CoopSession;
+        REQUIRE(held != nullptr);
+        const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
+        REQUIRE(results.has_value());
+        CHECK(!results->get().RematchShown());
+
+        // DONE: the games again, nothing applied to the campaign (the save the one from before), the copy kept.
+        results->get().MoveOn();
+        MCTwoGames::PlayTo("the LAN games", MCTestGuest::OnLan);
+        CHECK(Scenario() == nullptr);
+        CHECK_EQ(MCTestGuest::DialogText(), std::string());
+        CHECK(!held->Hosting);
+        CHECK(!held->AfterMission.has_value());
+        // The session's save now is the one from before, byte for byte, each made here (a save holds the logistics'
+        // mission and shop, MCCoopCampaign::Image: the games' logistics is at none, the campaign's mission put in for
+        // both, and has no shop).
+        std::expected<MCCoopCampaign, std::string> beforeCampaign = MCCoopCampaign::FromImage(before);
+        REQUIRE(beforeCampaign.has_value());
+        const int32_t gamesMission = std::exchange(GlobalLog()->CurrentMission, mission);
+        const std::expected<std::vector<uint8_t>, std::string> ended = held->MakeSave();
+        const std::expected<std::vector<uint8_t>, std::string> beforeHere = beforeCampaign->Image();
+        GlobalLog()->CurrentMission = gamesMission;
+        REQUIRE(ended.has_value());
+        REQUIRE(beforeHere.has_value());
+        CHECK(*ended == *beforeHere);
+
+        if (*ended != *beforeHere)
+        {
+            SaySaveDifference(*ended, *beforeHere, "session's", "one from before's");
+        }
+
+        const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(id);
+        REQUIRE(kept.has_value());
+        CHECK(*kept == before);
+        SayBytes(folder / CoopGuestKeptFile, *kept);
+
+        // Hosted again from this game's copy, in a LAN room of its own.
+        MCTestGuest::HostFromLan(std::format("127.0.0.1:{}", CoopRehostPort), CoopGuestName, CoopGameName, CoopPlayers);
+        MCTwoGames::PlayTo("its own room", MCTestGuest::InRoom);
+        MCSessionManager& manager = *MultiPlayer()->SessionManager;
+        GlobalLog()->Room.Assign(manager.MyPlayerID, 1, 0);
+        REQUIRE(MCCoopSession::HostKept(id));
+        MCCoopSession& again = CoopSessionHeld();
+        CHECK(again.Hosting);
+        CHECK_EQ(again.Campaign.Id, id);
+        CHECK_EQ(again.Campaign.Mission, mission);
+        CHECK_EQ(again.Campaign.SeatOf(manager.MyPlayerID), std::optional<size_t>(1));
+        CHECK_EQ(MultiPlayer()->RoomNeeds.Features, MCCoopNeeds);
+        const std::string roomMission = MCCoopRoom::MissionOf(MultiPlayer()->RoomMap.Packet).value_or("none");
+        CHECK_EQ(roomMission, std::string(CoopMission));
+        MCTwoGames::Say(folder / CoopGuestRehostedFile, RehostedLine(again.Campaign.Mission, roomMission));
+    }
+
+    /// <summary>
+    /// The host's part of the host-drop test, the briefing up: into 1-1, both games' saves before it the same; some
+    /// seconds in, this game drops as a crash leaves it (its links closed without a word, the session rolling over to
+    /// the guest's game) and runs no frame again, only waiting for the guest's word: the copy it keeps after the
+    /// mission's end the save from before it, and the room it hosts the copy in at mission 1-1.
+    /// </summary>
+    void PlayHostDropAsHost(const std::filesystem::path& folder, MCTestGuest::PeerProcess& ann)
+    {
+        const std::vector<uint8_t> before = CoopSaveMade();
+        IntoTheCoopMission(0);
+        const std::filesystem::path guestBefore = folder / CoopGuestBeforeFile;
+        MCTwoGames::PlayTo("the guest's mission",
+                           [&guestBefore, &ann] { return std::filesystem::exists(guestBefore) || ann.Ended(); });
+        CHECK(BytesSaid(guestBefore) == before);
+        MCTwoGames::PlayTo("the mission's first seconds", [] { return ScenarioTime >= HostDropsAt; });
+
+        // The drop: a leave that closes this game's links at once (MCDirectPlay::Leave), as a crash does.
+        MCSessionManager& manager = *MultiPlayer()->SessionManager;
+        manager.HandsOn = true;
+        REQUIRE(manager.LeaveSession());
+        std::cout << std::format("  the host's game dropped at {:.0f} s\n", ScenarioTime);
+
+        REQUIRE(WordWithoutFrames(folder / CoopGuestKeptFile, ann));
+        CHECK(BytesSaid(folder / CoopGuestKeptFile) == before);
+
+        REQUIRE(WordWithoutFrames(folder / CoopGuestRehostedFile, ann));
+        std::ifstream rehosted(folder / CoopGuestRehostedFile);
+        CHECK_EQ(std::string(std::istreambuf_iterator<char>(rehosted), {}),
+                 RehostedLine(CoopFirstMission, CoopMission));
+        CHECK(ann.Passed());
+    }
+
+    /// <summary>
     /// The guest's game: joins the host's co-op room at <paramref name="port"/>, is seated in its campaign and takes its
     /// save, loads the mission, says the units it has, and plays on as <paramref name="play"/> says, saying its outcome.
     /// </summary>
@@ -2495,6 +2675,12 @@ namespace
         if (play == MCCoopPlay::Campaign)
         {
             PlayCampaignAsGuest(folder);
+            return;
+        }
+
+        if (play == MCCoopPlay::HostDrop)
+        {
+            PlayHostDropAsGuest(folder);
             return;
         }
 
@@ -2724,6 +2910,12 @@ namespace
             return;
         }
 
+        if (play == MCCoopPlay::HostDrop)
+        {
+            PlayHostDropAsHost(folder.Path(), ann);
+            return;
+        }
+
         // The fielded test: the host's own first 'Mech and its MechWarrior changed here, the guest's on its seat.
         std::map<size_t, float> changed;
 
@@ -2910,6 +3102,20 @@ TEST_CASE_ISOLATED("game: co-op campaign: each seat's units are fielded as its s
 TEST_CASE_ISOLATED("game: co-op campaign: two games play 1-1 then 1-2, the results each seat's as the rules say")
 {
     PlayCoop(CoopCampaignPort, MCCoopPlay::Campaign);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): two games play 1-1 of a new co-op campaign; some
+/// seconds in, the host's game drops (its links closed without a word, as a crash leaves them: the session rolls over
+/// to the guest's game). The guest's mission ends with nobody taking it over (no script run anew, its units' controls
+/// as they were, its session not the host's) and nothing applied: back on the LAN games (DONE), the save its session
+/// makes is the one from before the mission, and the copy it keeps is that save, byte for byte. It hosts the copy
+/// again in a room of its own, at the same mission, 1-1.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: co-op campaign: the host's game dropping mid-mission ends it, and the guest hosts its copy again")
+{
+    PlayCoop(CoopHostDropPort, MCCoopPlay::HostDrop);
 }
 
 /// <summary>

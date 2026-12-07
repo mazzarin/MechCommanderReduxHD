@@ -131,7 +131,8 @@ public:
 
     /// <summary>
     /// Whether this game runs the mission's script: every game in single player and a match; port-only (Redux HD; the
-    /// workspace's SPEC-coop.md, "The script"), in co-op the host's alone, whose effects reach its guests (MCAblEffects).
+    /// workspace's SPEC-coop.md, "The script"), in co-op the host's alone, whose effects reach its guests
+    /// (MCAblEffects); none once the host's game has gone ("Leaving": MCMultiPlayer::CoopHostGone), the mission ending.
     /// </summary>
     static bool RunsScript();
 
