@@ -602,6 +602,57 @@ TEST_CASE("network: chunks queue in order, world events tallied by type, hits ta
     CHECK(game.WeaponHitChunks.empty());
 }
 
+/// <summary>
+/// A world update of more chunks than one message holds goes in pages of 125, in order, each a world-state update as
+/// every game reads one: its count at byte 8 and its chunks from byte 10, within the 0x200 bytes a message carries. The
+/// original sent the whole queue in one update, whose chunks past the 125th were lost (and at 256, every one).
+/// </summary>
+TEST_CASE("network: a world update of more chunks than a message holds goes in pages of 125, each read as before")
+{
+    constexpr size_t ChunkOffset = 10;
+    constexpr int32_t Mines = 300;
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    scope.Context().SetScenario(std::make_unique<MCScenario>());
+    MCMultiPlayer& game = InstallGame(scope);
+    REQUIRE_EQ(game.Start(), 0);
+
+    for (int32_t i = 0; i < Mines; i++)
+    {
+        game.AddMineChunk(i % 100, i / 100, 0, 1, 0);
+    }
+
+    game.AddMissionScriptMessageChunk(3, 9);
+    const std::vector<uint32_t> queued = game.WorldStateChunks;
+    REQUIRE_EQ(game.SendWorldStateUpdate(), 0);
+    std::vector<size_t> counts;
+    std::vector<uint32_t> received;
+
+    // Unnumbered in no session yet, the game's session manager keeps what it sends to everyone.
+    for (const std::shared_ptr<MCFidpMessage>& message : game.SessionManager->PreIDGroupMessages)
+    {
+        const std::span<const uint8_t> bytes = message->Bytes();
+        CHECK_EQ(message->Type(), std::to_underlying(MCMPMessageType::WorldStateUpdate));
+        REQUIRE(bytes.size() > ChunkOffset);
+        CHECK(bytes.size() <= MCMultiPlayer::MaxWireMessage);
+        const size_t count = bytes[8];
+        REQUIRE_EQ(bytes.size(), ChunkOffset + count * sizeof(uint32_t));
+        counts.push_back(count);
+
+        for (size_t i = 0; i < count; i++)
+        {
+            uint32_t chunk = 0;
+            std::memcpy(&chunk, bytes.data() + ChunkOffset + i * sizeof(uint32_t), sizeof(chunk));
+            received.push_back(chunk);
+        }
+    }
+
+    CHECK(counts == std::vector<size_t>({125, 125, 51}));
+    CHECK(received == queued);
+    CHECK(game.WorldStateChunks.empty());
+    CHECK_EQ(game.WorldStateChunkTally[MCWorldStateChunk::Mine], 0);
+}
+
 /// <summary>The multiplayer game is a context system: absent in a single-player game, a scope's own while it lasts.</summary>
 TEST_CASE("network: the multiplayer game is the context's, and gone with it")
 {
