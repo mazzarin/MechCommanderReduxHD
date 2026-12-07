@@ -1,0 +1,226 @@
+#pragma once
+
+// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): co-op's messages between missions, built and
+// read here apart from the game, so the tests take them apart: a guest's ask for its seat (CoopSeat), the host's seat
+// table (CoopSeats), a campaign's save and one seat's company sent in pieces (CoopSave, CoopSeatState) and put back
+// together (MCCoopAssembly), and a guest's logistics operation (CoopOrder). A read refuses what isn't as built: cut
+// short or padded, an id or key that isn't one, a name too long or holding what a save can't, a piece outside its
+// image, an operation or kind unknown.
+
+#include "network/MCMultiPlayerMessages.h"
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+/// <summary>Port-only (Redux HD): the most bytes of a player's name, or an order's thing's, co-op's messages carry.</summary>
+inline constexpr size_t MCCoopMostName = 63;
+
+/// <summary>Port-only (Redux HD): the most seats a co-op campaign has (MCCoopCampaign::MostSeats).</summary>
+inline constexpr size_t MCCoopMostSeats = 3;
+
+/// <summary>
+/// Port-only (Redux HD): the longest image co-op's messages carry: a co-op save of three seats is some 45 KB, a seat's
+/// some 15 KB; a piece naming a longer one is refused before anything is kept for it.
+/// </summary>
+inline constexpr uint32_t MCCoopMostImage = 4u << 20;
+
+/// <summary>
+/// Port-only (Redux HD): whether a co-op save holds <paramref name="name"/> as it is (a FIT text: no quote, no control
+/// character, at most <see cref="MCCoopMostName"/> bytes).
+/// </summary>
+bool MCCoopNameHolds(std::string_view name);
+
+/// <summary>Port-only (Redux HD): a co-op guest's ask for its seat (MCMPMessageType::CoopSeat).</summary>
+struct MCCoopSeatAsk
+{
+    /// <summary>The guest's key (MCCoopSeatKey: an MCRandomId).</summary>
+    std::string Key;
+    std::string Name;
+    /// <summary>The campaign whose copy it keeps (the room's), and that copy's serial; none: no copy.</summary>
+    std::string CopyId;
+    uint32_t CopySerial = 0;
+
+    bool operator==(const MCCoopSeatAsk&) const = default;
+};
+
+/// <summary>Port-only (Redux HD): the CoopSeat message for <paramref name="ask"/> (its name cut to MCCoopMostName bytes).</summary>
+std::vector<uint8_t> MCCoopSeatMessage(const MCCoopSeatAsk& ask);
+
+/// <summary>Port-only (Redux HD): what a CoopSeat message asks; none when malformed.</summary>
+std::optional<MCCoopSeatAsk> MCReadCoopSeat(std::span<const uint8_t> message);
+
+/// <summary>Port-only (Redux HD): a seat as a co-op host's table tells it.</summary>
+struct MCCoopSeatRow
+{
+    /// <summary>The key the seat is kept for (none: no player's yet).</summary>
+    std::string Key;
+    std::string Name;
+    /// <summary>The session's player sitting there, while <see cref="Present"/>.</summary>
+    uint32_t Player = 0;
+    bool Present = false;
+
+    bool operator==(const MCCoopSeatRow&) const = default;
+};
+
+/// <summary>Port-only (Redux HD): a co-op host's seat table (MCMPMessageType::CoopSeats): its campaign and the seats.</summary>
+struct MCCoopSeatTable
+{
+    std::string CampaignId;
+    uint32_t Serial = 0;
+    std::vector<MCCoopSeatRow> Rows;
+
+    bool operator==(const MCCoopSeatTable&) const = default;
+};
+
+/// <summary>Port-only (Redux HD): the CoopSeats message for <paramref name="table"/> (at most MCCoopMostSeats rows).</summary>
+std::vector<uint8_t> MCCoopSeatsMessage(const MCCoopSeatTable& table);
+
+/// <summary>Port-only (Redux HD): the table a CoopSeats message tells; none when malformed.</summary>
+std::optional<MCCoopSeatTable> MCReadCoopSeats(std::span<const uint8_t> message);
+
+/// <summary>
+/// Port-only (Redux HD): how the host answered a guest's order, in the seat state it sends after it
+/// (MCMPCoopImageMessage::Answer).
+/// </summary>
+enum class MCCoopAnswer : uint8_t
+{
+    /// <summary>The seat state answers no order (a change of the host's own, or a seat sent again).</summary>
+    None,
+    /// <summary>Done, as single player's logistics does it.</summary>
+    Done,
+    /// <summary>No such thing, or not the one the order names (the guest's view was behind): nothing done.</summary>
+    NotThere,
+    /// <summary>Single player's rules refuse it (the points don't pay, sold out, the force full...): nothing done.</summary>
+    Refused,
+};
+
+/// <summary>Port-only (Redux HD): what a co-op image's pieces say of it besides its bytes.</summary>
+struct MCCoopImageHead
+{
+    /// <summary>The campaign's id and the serial of its save (a seat state's: the save it changes).</summary>
+    std::string CampaignId;
+    uint32_t Serial = 0;
+    /// <summary>A seat state's: the host's count of seat states sent, this one's.</summary>
+    uint32_t Revision = 0;
+    /// <summary>A seat state's: the guest's order it answers (0: none), and how.</summary>
+    uint16_t Order = 0;
+    uint8_t Seat = 0;
+    MCCoopAnswer Answer = MCCoopAnswer::None;
+
+    bool operator==(const MCCoopImageHead&) const = default;
+};
+
+/// <summary>Port-only (Redux HD): a piece of a co-op image, as a CoopSave or CoopSeatState message carries it.</summary>
+struct MCCoopImagePiece
+{
+    MCCoopImageHead Head;
+    /// <summary>Where the piece goes in the image, and the image's length.</summary>
+    uint32_t Offset = 0;
+    uint32_t Total = 0;
+    std::vector<uint8_t> Bytes;
+
+    bool operator==(const MCCoopImagePiece&) const = default;
+};
+
+/// <summary>
+/// Port-only (Redux HD): <paramref name="image"/> (one byte at least, at most MCCoopMostImage) as messages of
+/// <paramref name="type"/> (CoopSave, CoopSeatState), each under MCMultiPlayer::MaxWireMessage, in order.
+/// </summary>
+std::vector<std::vector<uint8_t>> MCCoopImageMessages(MCMPMessageType type, const MCCoopImageHead& head,
+                                                      std::span<const uint8_t> image);
+
+/// <summary>Port-only (Redux HD): the piece a CoopSave or CoopSeatState message carries; none when malformed.</summary>
+std::optional<MCCoopImagePiece> MCReadCoopImage(std::span<const uint8_t> message);
+
+/// <summary>
+/// Port-only (Redux HD): one sender's image of one kind put back together from its pieces, which come in order
+/// (guaranteed messages): the first starts it, each next must follow on where the last ended, of the same image.
+/// </summary>
+class MCCoopAssembly
+{
+public:
+    /// <summary>What a piece did.</summary>
+    enum class MCTaken : uint8_t
+    {
+        /// <summary>Kept: more to come.</summary>
+        More,
+        /// <summary>The image's last: it's whole (<see cref="Take"/>'s out).</summary>
+        Whole,
+        /// <summary>Not the next of the image being put together (a piece lost, or another image's): it's dropped.</summary>
+        OutOfOrder,
+    };
+
+    /// <summary>Takes <paramref name="piece"/>; once it makes the image whole, the image and its head go to <paramref name="whole"/>.</summary>
+    MCTaken Take(MCCoopImagePiece piece, std::vector<uint8_t>& whole, MCCoopImageHead& head);
+
+private:
+    /// <summary>The image being put together, its head and length; none open.</summary>
+    std::optional<MCCoopImageHead> _Head;
+    uint32_t _Total = 0;
+    std::vector<uint8_t> _Bytes;
+};
+
+/// <summary>Port-only (Redux HD): a co-op guest's logistics operation, as single player's screens make them.</summary>
+enum class MCCoopOp : uint8_t
+{
+    /// <summary>Buys Count of the store's mech Index, its variant Other.</summary>
+    BuyMechs,
+    /// <summary>Buys Count of the store's vehicle Index.</summary>
+    BuyVehicles,
+    /// <summary>Buys Count of the store's part of master component Index.</summary>
+    BuyParts,
+    /// <summary>Hires the store's pilot Index.</summary>
+    HirePilot,
+    /// <summary>Sells the spare mech Index.</summary>
+    SellMech,
+    /// <summary>Sells the spare vehicle Index.</summary>
+    SellVehicle,
+    /// <summary>Sells Count of the spare part of master component Index.</summary>
+    SellParts,
+    /// <summary>Dismisses the spare pilot Index.</summary>
+    FirePilot,
+    /// <summary>Puts the spare unit Index (a mech or vehicle, its Kind) in the force.</summary>
+    JoinForce,
+    /// <summary>Takes the force's unit Index (its Kind) out of the force.</summary>
+    LeaveForce,
+    /// <summary>Puts the spare pilot Index aboard the force's mech Other (its pilot, if any, out first).</summary>
+    BoardPilot,
+    /// <summary>Takes the force's mech Index's pilot out.</summary>
+    PilotOut,
+};
+
+/// <summary>Port-only (Redux HD): how many operations there are (one past the last's value).</summary>
+inline constexpr uint8_t MCCoopOps = static_cast<uint8_t>(MCCoopOp::PilotOut) + 1;
+
+/// <summary>Port-only (Redux HD): the kind of unit an order names.</summary>
+enum class MCCoopUnitKind : uint8_t
+{
+    Mech,
+    Vehicle,
+};
+
+/// <summary>Port-only (Redux HD): a co-op guest's logistics operation (MCMPMessageType::CoopOrder).</summary>
+struct MCCoopOrder
+{
+    /// <summary>The guest's count of its orders, this one's (from 1): the seat state answering it names it.</summary>
+    uint16_t Number = 0;
+    MCCoopOp Op = MCCoopOp::BuyMechs;
+    MCCoopUnitKind Kind = MCCoopUnitKind::Mech;
+    int16_t Index = 0;
+    int16_t Other = 0;
+    int16_t Count = 1;
+    /// <summary>The name of the thing as the guest sees it (a unit's or variant's file, a pilot's callsign), checked.</summary>
+    std::string Name;
+
+    bool operator==(const MCCoopOrder&) const = default;
+};
+
+/// <summary>Port-only (Redux HD): the CoopOrder message for <paramref name="order"/>.</summary>
+std::vector<uint8_t> MCCoopOrderMessage(const MCCoopOrder& order);
+
+/// <summary>Port-only (Redux HD): the order a CoopOrder message makes; none when malformed.</summary>
+std::optional<MCCoopOrder> MCReadCoopOrder(std::span<const uint8_t> message);

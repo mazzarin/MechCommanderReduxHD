@@ -15,6 +15,8 @@
 #include "logistics/MCUnitLimits.h"
 #include "main/MCGamePaths.h"
 #include "main/MCLogistics.h"
+#include "network/MCCoopSeatMessages.h"
+#include "network/MCMultiPlayer.h"
 #include "platform/MCFileSystem.h"
 
 // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op campaign's seats, each player's
@@ -912,4 +914,171 @@ TEST_CASE_ISOLATED("game: co-op save: a vehicle in the drop gives the same save 
     centipede.Deployed = true;
     CHECK_EQ(FirstDifference(campaign.Image(), image), std::optional<size_t>());
     CHECK(centipede.Deployed);
+}
+
+namespace
+{
+    /// <summary><paramref name="message"/> with its byte at <paramref name="at"/> set to <paramref name="value"/>.</summary>
+    std::vector<uint8_t> WithByte(std::vector<uint8_t> message, size_t at, uint8_t value)
+    {
+        REQUIRE(at < message.size());
+        message[at] = value;
+        return message;
+    }
+
+    /// <summary><paramref name="message"/> one byte longer (padded) or shorter (cut short).</summary>
+    std::vector<uint8_t> Padded(std::vector<uint8_t> message)
+    {
+        message.push_back(0);
+        return message;
+    }
+
+    std::vector<uint8_t> CutShort(std::vector<uint8_t> message)
+    {
+        message.pop_back();
+        return message;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): co-op's messages between missions carry
+/// what they say: a guest's ask for its seat (its key, name and kept copy), the host's seat table, a save in pieces under
+/// the wire's most put back together, and a logistics operation; one malformed (cut short, padded, an id that isn't one,
+/// a name a save can't hold, a piece outside its image, an operation unknown) is refused.
+/// </summary>
+TEST_CASE("co-op: the seat, seat table, save and order messages carry what they say, and a malformed one is refused")
+{
+    // A guest's ask: its key, name and the copy it keeps; a name too long is cut at a character's start.
+    const MCCoopSeatAsk ask{.Key = std::string(AnnKey), .Name = "Ann", .CopyId = std::string(BobKey), .CopySerial = 7};
+    const std::vector<uint8_t> askMessage = MCCoopSeatMessage(ask);
+    CHECK_EQ(LinkupHeaderOf(askMessage), GuaranteedHeader(MCMPMessageType::CoopSeat));
+    CHECK(MCReadCoopSeat(askMessage) == std::optional(ask));
+    const std::string longName = std::string(MCCoopMostName - 1, 'x') + "\xc3\xa9";
+    const std::optional<MCCoopSeatAsk> cut =
+        MCReadCoopSeat(MCCoopSeatMessage({.Key = std::string(AnnKey), .Name = longName}));
+    REQUIRE(cut.has_value());
+    CHECK_EQ(cut->Name, std::string(MCCoopMostName - 1, 'x'));
+    CHECK(!MCReadCoopSeat(Padded(askMessage)).has_value());
+    CHECK(!MCReadCoopSeat(CutShort(askMessage)).has_value());
+    // No key; a key that isn't one; a serial without its copy; a name a save can't hold.
+    CHECK(!MCReadCoopSeat(MCCoopSeatMessage({.Name = "Ann"})).has_value());
+    CHECK(!MCReadCoopSeat(WithByte(askMessage, sizeof(MCFIGuaranteedMessageHeader), 'g')).has_value());
+    CHECK(!MCReadCoopSeat(MCCoopSeatMessage({.Key = std::string(AnnKey), .CopySerial = 3})).has_value());
+    CHECK(!MCReadCoopSeat(MCCoopSeatMessage({.Key = std::string(AnnKey), .Name = "A\"nn"})).has_value());
+    CHECK(!MCReadCoopSeat(MCCoopSeatMessage({.Key = std::string(AnnKey), .Name = "A\nnn"})).has_value());
+
+    // The host's seat table: its campaign, then each seat, present or away (an away seat's player none).
+    const MCCoopSeatTable table{
+        .CampaignId = std::string(CyKey),
+        .Serial = 4,
+        .Rows = {{.Key = std::string(BobKey), .Name = "Bob", .Player = BobPlayer, .Present = true},
+                 {.Key = std::string(AnnKey), .Name = "Ann"}}};
+    const std::vector<uint8_t> tableMessage = MCCoopSeatsMessage(table);
+    CHECK_EQ(LinkupHeaderOf(tableMessage), GuaranteedHeader(MCMPMessageType::CoopSeats));
+    CHECK(MCReadCoopSeats(tableMessage) == std::optional(table));
+    CHECK(!MCReadCoopSeats(Padded(tableMessage)).has_value());
+    CHECK(!MCReadCoopSeats(CutShort(tableMessage)).has_value());
+    CHECK(!MCReadCoopSeats(MCCoopSeatsMessage({.Serial = 4})).has_value());
+    // More seats than a campaign has; a seat neither present nor away.
+    const size_t countAt = sizeof(MCMPCoopSeatsMessage) - 1;
+    CHECK(!MCReadCoopSeats(WithByte(tableMessage, countAt, MCCoopMostSeats + 1)).has_value());
+    const size_t presentAt = sizeof(MCMPCoopSeatsMessage) + offsetof(MCMPCoopSeatsEntry, Present);
+    CHECK(!MCReadCoopSeats(WithByte(tableMessage, presentAt, 2)).has_value());
+
+    // A save in pieces, each under the wire's most, put back together whole in order.
+    constexpr size_t ImageBytes = 1500;
+    std::vector<uint8_t> image(ImageBytes);
+
+    for (size_t i = 0; i < image.size(); i++)
+    {
+        image[i] = static_cast<uint8_t>(i * 7);
+    }
+
+    const MCCoopImageHead head{.CampaignId = std::string(CyKey), .Serial = 5};
+    const std::vector<std::vector<uint8_t>> pieces = MCCoopImageMessages(MCMPMessageType::CoopSave, head, image);
+    REQUIRE(pieces.size() >= 3);
+    MCCoopAssembly assembly;
+    std::vector<uint8_t> whole;
+    MCCoopImageHead wholeHead;
+
+    for (size_t i = 0; i < pieces.size(); i++)
+    {
+        CHECK(pieces[i].size() <= MCMultiPlayer::MaxWireMessage);
+        CHECK_EQ(LinkupHeaderOf(pieces[i]), GuaranteedHeader(MCMPMessageType::CoopSave));
+        std::optional<MCCoopImagePiece> piece = MCReadCoopImage(pieces[i]);
+        REQUIRE(piece.has_value());
+        CHECK(piece->Head == head);
+        CHECK_EQ(assembly.Take(std::move(*piece), whole, wholeHead),
+                 i + 1 < pieces.size() ? MCCoopAssembly::MCTaken::More : MCCoopAssembly::MCTaken::Whole);
+    }
+
+    CHECK(whole == image);
+    CHECK(wholeHead == head);
+    // A piece lost: the next is out of order, and the image is dropped.
+    REQUIRE(assembly.Take(*MCReadCoopImage(pieces[0]), whole, wholeHead) == MCCoopAssembly::MCTaken::More);
+    CHECK_EQ(assembly.Take(*MCReadCoopImage(pieces[2]), whole, wholeHead), MCCoopAssembly::MCTaken::OutOfOrder);
+    CHECK_EQ(assembly.Take(*MCReadCoopImage(pieces[1]), whole, wholeHead), MCCoopAssembly::MCTaken::OutOfOrder);
+
+    // A seat's state names its seat and the order it answers.
+    const MCCoopImageHead stateHead{.CampaignId = std::string(CyKey),
+                                    .Serial = 6,
+                                    .Revision = 2,
+                                    .Order = 9,
+                                    .Seat = 1,
+                                    .Answer = MCCoopAnswer::Done};
+    const std::vector<std::vector<uint8_t>> states =
+        MCCoopImageMessages(MCMPMessageType::CoopSeatState, stateHead, std::span(image).first(10));
+    REQUIRE(states.size() == 1);
+    CHECK_EQ(LinkupHeaderOf(states[0]), GuaranteedHeader(MCMPMessageType::CoopSeatState));
+    REQUIRE(MCReadCoopImage(states[0]).has_value());
+    CHECK(MCReadCoopImage(states[0])->Head == stateHead);
+    // Cut short or padded; a piece past its image's end, of an image too long, of a seat past three, an answer unknown.
+    CHECK(!MCReadCoopImage(Padded(states[0])).has_value());
+    CHECK(!MCReadCoopImage(CutShort(states[0])).has_value());
+    const auto withField = [&states](size_t at, auto value)
+    {
+        std::vector<uint8_t> message = states[0];
+        std::memcpy(message.data() + at, &value, sizeof(value));
+        return message;
+    };
+
+    // The piece's fields, from its end: its answer, seat, order, count, total and offset (MCMPCoopImageMessage).
+    constexpr size_t answerAt = sizeof(MCMPCoopImageMessage) - sizeof(uint8_t);
+    constexpr size_t seatAt = answerAt - sizeof(uint8_t);
+    constexpr size_t totalAt = seatAt - 2 * sizeof(uint16_t) - sizeof(uint32_t);
+    constexpr size_t offsetAt = totalAt - sizeof(uint32_t);
+    CHECK(!MCReadCoopImage(withField(offsetAt, uint32_t{1})).has_value());
+    CHECK(!MCReadCoopImage(withField(totalAt, MCCoopMostImage + 1)).has_value());
+    CHECK(!MCReadCoopImage(withField(seatAt, static_cast<uint8_t>(MCCoopMostSeats))).has_value());
+    CHECK(!MCReadCoopImage(withField(answerAt, uint8_t{4})).has_value());
+    CHECK(!MCReadCoopImage(withField(sizeof(MCFIGuaranteedMessageHeader), uint8_t{'g'})).has_value());
+
+    // An order: its number, operation, kind, indexes, count and the thing's name.
+    const MCCoopOrder order{.Number = 3,
+                            .Op = MCCoopOp::BoardPilot,
+                            .Kind = MCCoopUnitKind::Mech,
+                            .Index = 2,
+                            .Other = 1,
+                            .Count = 1,
+                            .Name = "HUNTER"};
+    const std::vector<uint8_t> orderMessage = MCCoopOrderMessage(order);
+    CHECK_EQ(LinkupHeaderOf(orderMessage), GuaranteedHeader(MCMPMessageType::CoopOrder));
+    CHECK(MCReadCoopOrder(orderMessage) == std::optional(order));
+    CHECK(!MCReadCoopOrder(Padded(orderMessage)).has_value());
+    CHECK(!MCReadCoopOrder(CutShort(orderMessage)).has_value());
+    // No number; an operation or kind unknown; a place before the first; none of a thing, or more than a deal's most.
+    const auto changed = [&order](auto change)
+    {
+        MCCoopOrder bad = order;
+        change(bad);
+        return MCReadCoopOrder(MCCoopOrderMessage(bad));
+    };
+
+    CHECK(!changed([](MCCoopOrder& bad) { bad.Number = 0; }).has_value());
+    CHECK(!changed([](MCCoopOrder& bad) { bad.Op = static_cast<MCCoopOp>(MCCoopOps); }).has_value());
+    CHECK(!changed([](MCCoopOrder& bad) { bad.Kind = static_cast<MCCoopUnitKind>(2); }).has_value());
+    CHECK(!changed([](MCCoopOrder& bad) { bad.Index = -1; }).has_value());
+    CHECK(!changed([](MCCoopOrder& bad) { bad.Other = -1; }).has_value());
+    CHECK(!changed([](MCCoopOrder& bad) { bad.Count = 0; }).has_value());
+    CHECK(!changed([](MCCoopOrder& bad) { bad.Count = 200; }).has_value());
 }

@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "gui/MCScreenFlow.h"
 #include "logistics/MCCoopRoom.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCMenuScreens.h"
 #include "main/MCMPPlayerLights.h"
@@ -11,6 +12,7 @@
 #include "network/MCRoomEnd.h"
 #include "network/MCCoopDrift.h"
 #include "network/MCCoopMessages.h"
+#include "network/MCCoopSeatMessages.h"
 #include "network/MCMoreUnitsMessages.h"
 #include "network/MCWideMoverMessages.h"
 #include "network/MCWideTurretMessages.h"
@@ -1456,6 +1458,116 @@ void HandleAppCoopDrop(uint32_t fromID, std::span<const uint8_t> msg)
     MCDeploy::TeamChanged();
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): whether a co-op campaign's message
+    /// between missions from <paramref name="fromID"/> is taken: from another player, in the room or its planning (not a
+    /// mission), by the host when <paramref name="toHost"/> (a guest's ask, copy or order), else by a guest from the host.
+    /// </summary>
+    bool CoopSeatsMessageTaken(uint32_t fromID, bool toHost, std::string_view what)
+    {
+        const MCMultiPlayer& game = Game();
+        const bool mine = game.SessionManager != nullptr && fromID == game.SessionManager->MyPlayerID;
+
+        if (mine || game.InMission)
+        {
+            Dropped(std::format("{} outside a co-op room or its planning", what), fromID);
+            return false;
+        }
+
+        if (toHost != game.IsHost || (!toHost && fromID != game.ServerID && fromID != game.HostID))
+        {
+            Dropped(std::format("{}, {}", what, toHost ? "the host's to take" : "the host's to send"), fromID);
+            return false;
+        }
+
+        return true;
+    }
+}
+
+void HandleAppCoopSeat(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    const std::optional<MCCoopSeatAsk> ask = MCReadCoopSeat(msg);
+
+    if (!ask.has_value())
+    {
+        Dropped("a malformed co-op seat ask", fromID);
+        return;
+    }
+
+    if (CoopSeatsMessageTaken(fromID, true, "a co-op seat ask"))
+    {
+        MCCoopSession::TakeSeatAsk(fromID, *ask);
+    }
+}
+
+void HandleAppCoopSeats(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    const std::optional<MCCoopSeatTable> table = MCReadCoopSeats(msg);
+
+    if (!table.has_value())
+    {
+        Dropped("a malformed co-op seat table", fromID);
+        return;
+    }
+
+    if (CoopSeatsMessageTaken(fromID, false, "a co-op seat table"))
+    {
+        MCCoopSession::TakeSeatTable(*table);
+    }
+}
+
+void HandleAppCoopSave(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    std::optional<MCCoopImagePiece> piece = MCReadCoopImage(msg);
+
+    if (!piece.has_value() || piece->Head.Revision != 0 || piece->Head.Order != 0 || piece->Head.Seat != 0 ||
+        piece->Head.Answer != MCCoopAnswer::None)
+    {
+        Dropped("a malformed piece of a co-op save", fromID);
+        return;
+    }
+
+    // The host's to its guests; a guest's newer copy to the host.
+    if (CoopSeatsMessageTaken(fromID, Game().IsHost, "a piece of a co-op save"))
+    {
+        MCCoopSession::TakeSavePiece(fromID, std::move(*piece));
+    }
+}
+
+void HandleAppCoopOrder(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    const std::optional<MCCoopOrder> order = MCReadCoopOrder(msg);
+
+    if (!order.has_value())
+    {
+        Dropped("a malformed co-op order", fromID);
+        return;
+    }
+
+    if (CoopSeatsMessageTaken(fromID, true, "a co-op order"))
+    {
+        MCCoopSession::TakeOrder(fromID, *order);
+    }
+}
+
+void HandleAppCoopSeatState(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    std::optional<MCCoopImagePiece> piece = MCReadCoopImage(msg);
+
+    if (!piece.has_value())
+    {
+        Dropped("a malformed piece of a co-op seat's state", fromID);
+        return;
+    }
+
+    if (CoopSeatsMessageTaken(fromID, false, "a piece of a co-op seat's state"))
+    {
+        MCCoopSession::TakeSeatStatePiece(std::move(*piece));
+    }
+}
+
 void HandleAppCoopUnits(uint32_t fromID, std::span<const uint8_t> msg)
 {
     const std::optional<std::vector<MCCoopUnitState>> units = MCReadCoopUnits(msg);
@@ -2084,6 +2196,8 @@ namespace
             case MCMPMessageType::CoopEffects:
             case MCMPMessageType::CoopDigest:
             case MCMPMessageType::CoopUnits:
+            case MCMPMessageType::CoopSeats:
+            case MCMPMessageType::CoopSeatState:
             case MCMPMessageType::MoverCriticalHitUpdate:
             case MCMPMessageType::WeaponHitUpdate:
             case MCMPMessageType::WorldStateUpdate:
@@ -2330,6 +2444,36 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
         case MCMPMessageType::CoopDrop:
         {
             HandleAppCoopDrop(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopSeat:
+        {
+            HandleAppCoopSeat(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopSeats:
+        {
+            HandleAppCoopSeats(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopSave:
+        {
+            HandleAppCoopSave(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopOrder:
+        {
+            HandleAppCoopOrder(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopSeatState:
+        {
+            HandleAppCoopSeatState(fromID, bytes);
             break;
         }
 

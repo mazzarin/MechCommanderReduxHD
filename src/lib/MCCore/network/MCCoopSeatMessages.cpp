@@ -1,0 +1,355 @@
+#include "stdafx.h"
+#include "network/MCCoopSeatMessages.h"
+#include "lib/MCFatal.h"
+#include "lib/MCRandomId.h"
+#include "network/MCMultiPlayer.h"
+
+#include <algorithm>
+
+namespace
+{
+    /// <summary>The control character after the printable ASCII ones (DEL); those before it are below the space.</summary>
+    constexpr unsigned char DeleteCharacter = 0x7f;
+
+    /// <summary>The most of one thing an order counts: 1998's purchase dialog's (MCStore::MostInADeal).</summary>
+    constexpr int16_t MostOrderCount = 199;
+
+    /// <summary><paramref name="id"/> as a message carries it: its digits, or zeros for none.</summary>
+    MCMPCoopId WireId(std::string_view id)
+    {
+        Assert(id.empty() || MCIsRandomId(id), 0, " MCCoopSeatMessages: an id that isn't one ");
+        MCMPCoopId wire{};
+
+        if (MCIsRandomId(id))
+        {
+            std::ranges::copy(id, wire.begin());
+        }
+
+        return wire;
+    }
+
+    /// <summary>The id a message carries: none for zeros; refused (none at all) when it's neither zeros nor an id.</summary>
+    std::optional<std::string> IdOf(const MCMPCoopId& wire)
+    {
+        if (std::ranges::all_of(wire, [](char c) { return c == 0; }))
+        {
+            return std::string();
+        }
+
+        std::string id(wire.begin(), wire.end());
+        return MCIsRandomId(id) ? std::optional(std::move(id)) : std::nullopt;
+    }
+
+    /// <summary><paramref name="name"/> cut to MCCoopMostName bytes (at a character's start, UTF-8's).</summary>
+    std::string_view CutName(std::string_view name)
+    {
+        constexpr unsigned char continuationMask = 0xc0;
+        constexpr unsigned char continuationBits = 0x80;
+
+        if (name.size() <= MCCoopMostName)
+        {
+            return name;
+        }
+
+        size_t cut = MCCoopMostName;
+
+        while (cut > 0 && (static_cast<unsigned char>(name[cut]) & continuationMask) == continuationBits)
+        {
+            cut--;
+        }
+
+        return name.substr(0, cut);
+    }
+
+    /// <summary>Appends <paramref name="text"/>'s bytes.</summary>
+    void AppendText(std::vector<uint8_t>& bytes, std::string_view text)
+    {
+        bytes.insert(bytes.end(), text.begin(), text.end());
+    }
+
+    /// <summary>
+    /// The <paramref name="length"/> bytes at <paramref name="at"/> as a name a save holds, moving past them; none when
+    /// short or not such a name.
+    /// </summary>
+    std::optional<std::string> ReadName(std::span<const uint8_t> bytes, size_t& at, size_t length)
+    {
+        if (at > bytes.size() || bytes.size() - at < length)
+        {
+            return std::nullopt;
+        }
+
+        std::string name(reinterpret_cast<const char*>(bytes.data() + at), length);
+        at += length;
+        return MCCoopNameHolds(name) ? std::optional(std::move(name)) : std::nullopt;
+    }
+
+    /// <summary>Whether <paramref name="type"/> carries a co-op image's pieces.</summary>
+    bool CarriesImage(MCMPMessageType type)
+    {
+        return type == MCMPMessageType::CoopSave || type == MCMPMessageType::CoopSeatState;
+    }
+
+    /// <summary>The most bytes of an image one message carries.</summary>
+    constexpr size_t PieceBytes = MCMultiPlayer::MaxWireMessage - sizeof(MCMPCoopImageMessage);
+}
+
+bool MCCoopNameHolds(std::string_view name)
+{
+    return name.size() <= MCCoopMostName && std::ranges::all_of(name,
+                                                                [](char c)
+                                                                {
+                                                                    const auto byte = static_cast<unsigned char>(c);
+                                                                    return c != '"' && byte >= ' ' &&
+                                                                           byte != DeleteCharacter;
+                                                                });
+}
+
+std::vector<uint8_t> MCCoopSeatMessage(const MCCoopSeatAsk& ask)
+{
+    const std::string_view name = CutName(ask.Name);
+    MCMPCoopSeatMessage head;
+    head.Header = GuaranteedHeader(MCMPMessageType::CoopSeat);
+    head.Key = WireId(ask.Key);
+    head.CopyId = WireId(ask.CopyId);
+    head.CopySerial = ask.CopySerial;
+    head.NameLength = static_cast<uint8_t>(name.size());
+    std::vector<uint8_t> bytes;
+    AppendLinkupMessage(bytes, head);
+    AppendText(bytes, name);
+    return bytes;
+}
+
+std::optional<MCCoopSeatAsk> MCReadCoopSeat(std::span<const uint8_t> message)
+{
+    if (message.size() < sizeof(MCMPCoopSeatMessage))
+    {
+        return std::nullopt;
+    }
+
+    const auto head = ReadLinkupMessage<MCMPCoopSeatMessage>(message);
+    std::optional<std::string> key = IdOf(head.Key);
+    std::optional<std::string> copyId = IdOf(head.CopyId);
+    size_t at = sizeof(MCMPCoopSeatMessage);
+    std::optional<std::string> name = ReadName(message, at, head.NameLength);
+
+    // A guest has a key; a copy's serial goes with its id.
+    if (!key.has_value() || key->empty() || !copyId.has_value() || !name.has_value() || at != message.size() ||
+        (copyId->empty() && head.CopySerial != 0))
+    {
+        return std::nullopt;
+    }
+
+    return MCCoopSeatAsk{
+        .Key = std::move(*key), .Name = std::move(*name), .CopyId = std::move(*copyId), .CopySerial = head.CopySerial};
+}
+
+std::vector<uint8_t> MCCoopSeatsMessage(const MCCoopSeatTable& table)
+{
+    Assert(table.Rows.size() <= MCCoopMostSeats, static_cast<int32_t>(table.Rows.size()),
+           " MCCoopSeatMessages: a table of more seats than a campaign has ");
+    const size_t rows = std::min(table.Rows.size(), MCCoopMostSeats);
+    MCMPCoopSeatsMessage head;
+    head.Header = GuaranteedHeader(MCMPMessageType::CoopSeats);
+    head.CampaignId = WireId(table.CampaignId);
+    head.Serial = table.Serial;
+    head.Count = static_cast<uint8_t>(rows);
+    std::vector<uint8_t> bytes;
+    AppendLinkupMessage(bytes, head);
+
+    for (const MCCoopSeatRow& row : std::span(table.Rows).first(rows))
+    {
+        const std::string_view name = CutName(row.Name);
+        MCMPCoopSeatsEntry entry;
+        entry.Key = WireId(row.Key);
+        entry.Player = row.Player;
+        entry.Present = row.Present ? 1 : 0;
+        entry.NameLength = static_cast<uint8_t>(name.size());
+        AppendLinkupMessage(bytes, entry);
+        AppendText(bytes, name);
+    }
+
+    return bytes;
+}
+
+std::optional<MCCoopSeatTable> MCReadCoopSeats(std::span<const uint8_t> message)
+{
+    if (message.size() < sizeof(MCMPCoopSeatsMessage))
+    {
+        return std::nullopt;
+    }
+
+    const auto head = ReadLinkupMessage<MCMPCoopSeatsMessage>(message);
+    std::optional<std::string> id = IdOf(head.CampaignId);
+
+    if (!id.has_value() || id->empty() || head.Count > MCCoopMostSeats)
+    {
+        return std::nullopt;
+    }
+
+    MCCoopSeatTable table{.CampaignId = std::move(*id), .Serial = head.Serial};
+    size_t at = sizeof(MCMPCoopSeatsMessage);
+
+    for (uint8_t row = 0; row < head.Count; row++)
+    {
+        const std::optional<MCMPCoopSeatsEntry> entry = ReadNextLinkup<MCMPCoopSeatsEntry>(message, at);
+
+        if (!entry.has_value() || entry->Present > 1)
+        {
+            return std::nullopt;
+        }
+
+        std::optional<std::string> key = IdOf(entry->Key);
+        std::optional<std::string> name = ReadName(message, at, entry->NameLength);
+
+        if (!key.has_value() || !name.has_value())
+        {
+            return std::nullopt;
+        }
+
+        table.Rows.push_back({.Key = std::move(*key),
+                              .Name = std::move(*name),
+                              .Player = entry->Player,
+                              .Present = entry->Present != 0});
+    }
+
+    return at == message.size() ? std::optional(std::move(table)) : std::nullopt;
+}
+
+std::vector<std::vector<uint8_t>> MCCoopImageMessages(MCMPMessageType type, const MCCoopImageHead& head,
+                                                      std::span<const uint8_t> image)
+{
+    Assert(CarriesImage(type) && !image.empty() && image.size() <= MCCoopMostImage, static_cast<int32_t>(image.size()),
+           " MCCoopSeatMessages: an image no message carries ");
+    std::vector<std::vector<uint8_t>> messages;
+
+    if (!CarriesImage(type) || image.empty() || image.size() > MCCoopMostImage)
+    {
+        return messages;
+    }
+
+    for (size_t offset = 0; offset < image.size(); offset += PieceBytes)
+    {
+        const std::span<const uint8_t> piece = image.subspan(offset, std::min(PieceBytes, image.size() - offset));
+        MCMPCoopImageMessage wire;
+        wire.Header = GuaranteedHeader(type);
+        wire.CampaignId = WireId(head.CampaignId);
+        wire.Serial = head.Serial;
+        wire.Revision = head.Revision;
+        wire.Offset = static_cast<uint32_t>(offset);
+        wire.Total = static_cast<uint32_t>(image.size());
+        wire.Count = static_cast<uint16_t>(piece.size());
+        wire.Order = head.Order;
+        wire.Seat = head.Seat;
+        wire.Answer = static_cast<uint8_t>(head.Answer);
+        std::vector<uint8_t> bytes;
+        AppendLinkupMessage(bytes, wire);
+        bytes.insert(bytes.end(), piece.begin(), piece.end());
+        messages.push_back(std::move(bytes));
+    }
+
+    return messages;
+}
+
+std::optional<MCCoopImagePiece> MCReadCoopImage(std::span<const uint8_t> message)
+{
+    if (message.size() < sizeof(MCMPCoopImageMessage))
+    {
+        return std::nullopt;
+    }
+
+    const auto wire = ReadLinkupMessage<MCMPCoopImageMessage>(message);
+    std::optional<std::string> id = IdOf(wire.CampaignId);
+
+    if (!id.has_value() || id->empty() || wire.Count == 0 || wire.Total == 0 || wire.Total > MCCoopMostImage ||
+        wire.Offset >= wire.Total || wire.Total - wire.Offset < wire.Count ||
+        message.size() - sizeof(MCMPCoopImageMessage) != wire.Count || wire.Seat >= MCCoopMostSeats ||
+        wire.Answer > static_cast<uint8_t>(MCCoopAnswer::Refused))
+    {
+        return std::nullopt;
+    }
+
+    const std::span<const uint8_t> bytes = message.subspan(sizeof(MCMPCoopImageMessage));
+    return MCCoopImagePiece{.Head = {.CampaignId = std::move(*id),
+                                     .Serial = wire.Serial,
+                                     .Revision = wire.Revision,
+                                     .Order = wire.Order,
+                                     .Seat = wire.Seat,
+                                     .Answer = static_cast<MCCoopAnswer>(wire.Answer)},
+                            .Offset = wire.Offset,
+                            .Total = wire.Total,
+                            .Bytes = std::vector<uint8_t>(bytes.begin(), bytes.end())};
+}
+
+MCCoopAssembly::MCTaken MCCoopAssembly::Take(MCCoopImagePiece piece, std::vector<uint8_t>& whole, MCCoopImageHead& head)
+{
+    if (piece.Offset == 0)
+    {
+        _Head = std::move(piece.Head);
+        _Total = piece.Total;
+        _Bytes.clear();
+    }
+    else if (!_Head.has_value() || piece.Head != *_Head || piece.Total != _Total || piece.Offset != _Bytes.size())
+    {
+        _Head.reset();
+        _Bytes.clear();
+        return MCTaken::OutOfOrder;
+    }
+
+    _Bytes.insert(_Bytes.end(), piece.Bytes.begin(), piece.Bytes.end());
+
+    if (_Bytes.size() < _Total)
+    {
+        return MCTaken::More;
+    }
+
+    whole = std::move(_Bytes);
+    head = std::move(*_Head);
+    _Head.reset();
+    _Bytes.clear();
+    return MCTaken::Whole;
+}
+
+std::vector<uint8_t> MCCoopOrderMessage(const MCCoopOrder& order)
+{
+    const std::string_view name = CutName(order.Name);
+    MCMPCoopOrderMessage head;
+    head.Header = GuaranteedHeader(MCMPMessageType::CoopOrder);
+    head.Number = order.Number;
+    head.Op = static_cast<uint8_t>(order.Op);
+    head.Kind = static_cast<uint8_t>(order.Kind);
+    head.Index = order.Index;
+    head.Other = order.Other;
+    head.Count = order.Count;
+    head.NameLength = static_cast<uint8_t>(name.size());
+    std::vector<uint8_t> bytes;
+    AppendLinkupMessage(bytes, head);
+    AppendText(bytes, name);
+    return bytes;
+}
+
+std::optional<MCCoopOrder> MCReadCoopOrder(std::span<const uint8_t> message)
+{
+    if (message.size() < sizeof(MCMPCoopOrderMessage))
+    {
+        return std::nullopt;
+    }
+
+    const auto head = ReadLinkupMessage<MCMPCoopOrderMessage>(message);
+    size_t at = sizeof(MCMPCoopOrderMessage);
+    std::optional<std::string> name = ReadName(message, at, head.NameLength);
+
+    if (!name.has_value() || at != message.size() || head.Number == 0 || head.Op >= MCCoopOps ||
+        head.Kind > static_cast<uint8_t>(MCCoopUnitKind::Vehicle) || head.Index < 0 || head.Other < 0 ||
+        head.Count < 1 || head.Count > MostOrderCount)
+    {
+        return std::nullopt;
+    }
+
+    return MCCoopOrder{.Number = head.Number,
+                       .Op = static_cast<MCCoopOp>(head.Op),
+                       .Kind = static_cast<MCCoopUnitKind>(head.Kind),
+                       .Index = head.Index,
+                       .Other = head.Other,
+                       .Count = head.Count,
+                       .Name = std::move(*name)};
+}

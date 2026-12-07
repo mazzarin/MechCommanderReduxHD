@@ -14,6 +14,7 @@
 #include "mission/MCScenario.h"
 #include "network/MCCoopDrift.h"
 #include "network/MCCoopMessages.h"
+#include "network/MCCoopSeatMessages.h"
 #include "network/MCGameDataHash.h"
 #include "network/MCMoreUnitsMessages.h"
 #include "network/MCWideMoverMessages.h"
@@ -512,6 +513,56 @@ void MCMultiPlayer::SendCoopDrop(int32_t tons, int32_t units, bool ready)
     drop.Ready = ready ? 1 : 0;
     PutMessage(drop);
     SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPCoopDropMessage)));
+}
+
+namespace
+{
+    /// <summary>Port-only (Redux HD): sends each of <paramref name="messages"/>, built apart, to the server (the room's host).</summary>
+    void SendEachToServer(MCMultiPlayer& game, const std::vector<std::vector<uint8_t>>& messages)
+    {
+        for (const std::vector<uint8_t>& message : messages)
+        {
+            std::ranges::copy(message, game.MsgBuffer.begin());
+            game.SessionManager->SendMessageToServerGuaranteed(game.Outgoing(message.size()));
+        }
+    }
+}
+
+void MCMultiPlayer::SendCoopSeat(const MCCoopSeatAsk& ask)
+{
+    SendEachToServer(*this, {MCCoopSeatMessage(ask)});
+}
+
+void MCMultiPlayer::SendCoopSeats(const MCCoopSeatTable& table)
+{
+    SendEach(*this, {MCCoopSeatsMessage(table)}, true);
+}
+
+void MCMultiPlayer::SendCoopSave(std::optional<uint32_t> to, const MCCoopImageHead& head, std::span<const uint8_t> save)
+{
+    const std::vector<std::vector<uint8_t>> messages = MCCoopImageMessages(MCMPMessageType::CoopSave, head, save);
+
+    if (!to.has_value())
+    {
+        SendEachToServer(*this, messages);
+        return;
+    }
+
+    for (const std::vector<uint8_t>& message : messages)
+    {
+        std::ranges::copy(message, MsgBuffer.begin());
+        SessionManager->SendMessageToPlayerGuaranteed(*to, Outgoing(message.size()), true);
+    }
+}
+
+void MCMultiPlayer::SendCoopSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image)
+{
+    SendEach(*this, MCCoopImageMessages(MCMPMessageType::CoopSeatState, head, image), true);
+}
+
+void MCMultiPlayer::SendCoopOrder(const MCCoopOrder& order)
+{
+    SendEachToServer(*this, {MCCoopOrderMessage(order)});
 }
 
 void MCMultiPlayer::SendCoopDigest()

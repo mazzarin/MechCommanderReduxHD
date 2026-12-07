@@ -507,7 +507,13 @@
     <ClCompile Include="logistics\MCCoopCampaign.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCCoopOrders.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCCoopRoom.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCCoopSession.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCDeploy.cpp">
@@ -791,6 +797,9 @@
       <Filter>network</Filter>
     </ClCompile>
     <ClCompile Include="network\MCCoopMessages.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCCoopSeatMessages.cpp">
       <Filter>network</Filter>
     </ClCompile>
     <ClCompile Include="network\MCGameDataHash.cpp">
@@ -2074,7 +2083,13 @@
     <ClInclude Include="logistics\MCCoopCampaign.h">
       <Filter>logistics</Filter>
     </ClInclude>
+    <ClInclude Include="logistics\MCCoopOrders.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
     <ClInclude Include="logistics\MCCoopRoom.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCCoopSession.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCDeploy.h">
@@ -2353,6 +2368,9 @@
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCCoopMessages.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCCoopSeatMessages.h">
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCGameDataHash.h">

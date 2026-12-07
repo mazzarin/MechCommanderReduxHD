@@ -31,6 +31,11 @@ class MCGameObject;
 class MCMover;
 class MCMoverGroup;
 class MCMenuDialog;
+class MCCoopSession;
+struct MCCoopImageHead;
+struct MCCoopOrder;
+struct MCCoopSeatAsk;
+struct MCCoopSeatTable;
 class MCTacticalOrder;
 class MCTurret;
 class MCVector3D;
@@ -947,6 +952,30 @@ public:
     /// <summary>Port-only (Redux HD): the tons the other players of a co-op room have dropped (CoopDropTons).</summary>
     int32_t CoopOthersTons() const;
 
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op guest's ask for its seat in the
+    /// room's campaign, to the host (MCMPMessageType::CoopSeat).
+    /// </summary>
+    void SendCoopSeat(const MCCoopSeatAsk& ask);
+
+    /// <summary>Port-only (Redux HD): a co-op host's seat table, to every player (MCMPMessageType::CoopSeats).</summary>
+    void SendCoopSeats(const MCCoopSeatTable& table);
+
+    /// <summary>
+    /// Port-only (Redux HD): co-op save <paramref name="save"/> in pieces (MCMPMessageType::CoopSave): the host's to player
+    /// <paramref name="to"/>, or with none a guest's newer copy to the host.
+    /// </summary>
+    void SendCoopSave(std::optional<uint32_t> to, const MCCoopImageHead& head, std::span<const uint8_t> save);
+
+    /// <summary>
+    /// Port-only (Redux HD): a co-op host's seat state <paramref name="image"/> (one seat's company) in pieces, to every
+    /// player (MCMPMessageType::CoopSeatState).
+    /// </summary>
+    void SendCoopSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image);
+
+    /// <summary>Port-only (Redux HD): a co-op guest's logistics operation, to the host (MCMPMessageType::CoopOrder).</summary>
+    void SendCoopOrder(const MCCoopOrder& order);
+
     /// <summary>Port-only (Redux HD): the player <paramref name="playerID"/> no longer ready for battle (its check-in cleared).</summary>
     void ClearCheckIn(uint32_t playerID);
 
@@ -1269,6 +1298,11 @@ public:
     /// it has since the start.
     /// </summary>
     std::optional<std::tuple<int32_t, int32_t, bool>> CoopDropSent;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the co-op campaign this session's room
+    /// plays (logistics/MCCoopSession.h): the host's, or a guest's copy of it; none in a match.
+    /// </summary>
+    std::shared_ptr<MCCoopSession> CoopSession;
     /// <summary>
     /// Port-only (Redux HD): the co-op mission's instance number (MCCoopMissionBits wide), counted by the host at each
     /// start and taken by its guests from the start's message: its in-mission messages carry it (network/MCCoopMessages.h).

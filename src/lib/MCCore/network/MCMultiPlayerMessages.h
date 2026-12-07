@@ -197,7 +197,33 @@ enum class MCMPMessageType : uint16_t
     /// and whether it is ready (<c>MCMPCoopDropMessage</c>), to every player each time it changes: the mission's weight
     /// is one pool.
     /// </summary>
-    CoopDrop = 73
+    CoopDrop = 73,
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op guest's ask for its seat in the
+    /// room's campaign (<c>MCMPCoopSeatMessage</c>, network/MCCoopSeatMessages.h), to the host: its key, its name, and
+    /// the serial of the copy it keeps of that campaign. Sent only in a co-op room, so every game in it knows it.
+    /// </summary>
+    CoopSeat = 74,
+    /// <summary>
+    /// Port-only (Redux HD): a co-op host's seat table (<c>MCMPCoopSeatsMessage</c>), to everyone as it changes: the
+    /// campaign's id and serial, then each seat's key, name, player and whether the player is there.
+    /// </summary>
+    CoopSeats = 75,
+    /// <summary>
+    /// Port-only (Redux HD): a piece of a co-op campaign's save (<c>MCMPCoopImageMessage</c>), from the host to a guest
+    /// that lacks it or holds an older one, or from a guest whose kept copy is newer to the host.
+    /// </summary>
+    CoopSave = 76,
+    /// <summary>
+    /// Port-only (Redux HD): a co-op guest's logistics operation (<c>MCMPCoopOrderMessage</c>), to the host, which runs
+    /// it on the guest's seat as single player's logistics would and answers with the seat's state.
+    /// </summary>
+    CoopOrder = 77,
+    /// <summary>
+    /// Port-only (Redux HD): a piece of one seat's company's image (<c>MCMPCoopImageMessage</c>), from the host to
+    /// everyone after a change to it: every game takes the seat whole.
+    /// </summary>
+    CoopSeatState = 78
 };
 
 /// <summary>The header word of a guaranteed game message of <paramref name="type"/>.</summary>
@@ -734,6 +760,87 @@ struct MCMPCoopUnitsMessage : public MCFIGuaranteedMessageHeader
 };
 
 static_assert(sizeof(MCMPCoopUnitsMessage) == 0xa);
+
+/// <summary>Port-only (Redux HD): an id as co-op's messages carry a key or a campaign's (MCRandomId's 32 digits; none: zeros).</summary>
+using MCMPCoopId = std::array<char, 32>;
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op guest's ask for its seat
+/// (MCMPMessageType::CoopSeat): its key, the id and serial of the copy it keeps of the room's campaign (no id: none),
+/// then its name's <see cref="NameLength"/> bytes.
+/// </summary>
+struct MCMPCoopSeatMessage : public MCFIGuaranteedMessageHeader
+{
+    MCMPCoopId Key{};
+    MCMPCoopId CopyId{};
+    uint32_t CopySerial = 0;
+    uint8_t NameLength = 0;
+};
+
+static_assert(sizeof(MCMPCoopSeatMessage) == 0x4d);
+
+/// <summary>
+/// Port-only (Redux HD): a co-op host's seat table (MCMPMessageType::CoopSeats): its campaign's id and serial, then
+/// <see cref="Count"/> seats (<c>MCMPCoopSeatsEntry</c>), each followed by its name's bytes.
+/// </summary>
+struct MCMPCoopSeatsMessage : public MCFIGuaranteedMessageHeader
+{
+    MCMPCoopId CampaignId{};
+    uint32_t Serial = 0;
+    uint8_t Count = 0;
+};
+
+static_assert(sizeof(MCMPCoopSeatsMessage) == 0x2d);
+
+/// <summary>Port-only (Redux HD): a seat in a co-op host's seat table: its key, its player and whether there, its name's length.</summary>
+struct MCMPCoopSeatsEntry
+{
+    MCMPCoopId Key{};
+    uint32_t Player = 0;
+    uint8_t Present = 0;
+    uint8_t NameLength = 0;
+};
+
+static_assert(sizeof(MCMPCoopSeatsEntry) == 0x26);
+
+/// <summary>
+/// Port-only (Redux HD): a piece of a co-op image (MCMPMessageType::CoopSave: a campaign's save; CoopSeatState: one
+/// seat's company): its campaign's id and serial, the host's count of seat states sent (a seat state's), where the
+/// piece goes in the image and the image's length, the piece's <see cref="Count"/> bytes (which follow), the guest's
+/// order a seat state answers (0: none) and how, and the seat.
+/// </summary>
+struct MCMPCoopImageMessage : public MCFIGuaranteedMessageHeader
+{
+    MCMPCoopId CampaignId{};
+    uint32_t Serial = 0;
+    uint32_t Revision = 0;
+    uint32_t Offset = 0;
+    uint32_t Total = 0;
+    uint16_t Count = 0;
+    uint16_t Order = 0;
+    uint8_t Seat = 0;
+    uint8_t Answer = 0;
+};
+
+static_assert(sizeof(MCMPCoopImageMessage) == 0x3e);
+
+/// <summary>
+/// Port-only (Redux HD): a co-op guest's logistics operation (MCMPMessageType::CoopOrder): its number (the guest's
+/// count), what it is (MCCoopOp), on what (a kind, an index and another) and how many, then its thing's name's bytes,
+/// which the host checks.
+/// </summary>
+struct MCMPCoopOrderMessage : public MCFIGuaranteedMessageHeader
+{
+    uint16_t Number = 0;
+    uint8_t Op = 0;
+    uint8_t Kind = 0;
+    int16_t Index = 0;
+    int16_t Other = 0;
+    int16_t Count = 0;
+    uint8_t NameLength = 0;
+};
+
+static_assert(sizeof(MCMPCoopOrderMessage) == 0x13);
 
 #pragma pack(pop)
 

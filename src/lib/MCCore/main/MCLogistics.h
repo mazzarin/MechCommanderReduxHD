@@ -370,14 +370,29 @@ public:
     /// <summary>Saves the campaign as <paramref name="fileName"/>.</summary>
     static int32_t SaveCampaign(std::string_view fileName);
 
+    /// <summary>What a campaign's load reads (<see cref="LoadCampaign"/>).</summary>
+    enum class MCCampaignLoad : uint8_t
+    {
+        /// <summary>The campaign this game plays: single player's save, or in a session a match's file.</summary>
+        Played,
+        /// <summary>
+        /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op seat's company
+        /// (MCCoopCompany's loads): single player's save, its force, points and the campaign's shop, in a session too. In
+        /// one, what the session's planning holds is left as it is: the briefing's mission, drop zones and weight, the
+        /// players' lights, the drop's lock; and no load saves the campaign (a mission start's save).
+        /// </summary>
+        CoopSeat,
+    };
+
     /// <summary>
     /// Loads a campaign (or a saved game) and its force: save <paramref name="saveName"/> with extension
     /// <paramref name="extension"/>; <paramref name="newCampaign"/> starts one, <paramref name="loadForce"/> reloads
-    /// the force without the time passing. A save it refuses (non-zero) leaves no campaign: the lists it had emptied stay
-    /// empty and <see cref="CurrentMission"/> is -1, so nothing returns to them until a campaign loads. The reports say
-    /// why it was refused (MCTelemetry::LoadRefused).
+    /// the force without the time passing; <paramref name="kind"/> what it is. A save it refuses (non-zero) leaves no
+    /// campaign: the lists it had emptied stay empty and <see cref="CurrentMission"/> is -1, so nothing returns to them
+    /// until a campaign loads. The reports say why it was refused (MCTelemetry::LoadRefused).
     /// </summary>
-    int32_t LoadCampaign(std::string_view saveName, std::string_view extension, bool newCampaign, bool loadForce);
+    int32_t LoadCampaign(std::string_view saveName, std::string_view extension, bool newCampaign, bool loadForce,
+                         MCCampaignLoad kind = MCCampaignLoad::Played);
 
     /// <summary>
     /// Port-only (SPEC-menus.md's changes of screen): <see cref="LoadCampaign"/> as a change's pieces, one a step of its

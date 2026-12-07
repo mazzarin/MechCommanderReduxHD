@@ -5,6 +5,7 @@
 #include "network/MCIntroNote.h"
 #include "logistics/MCLoadingMenu.h"
 #include "logistics/MCMainMenuScreen.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCMenuScreens.h"
 #include "mission/MCMission.h"
 #include "logistics/MCPauseScreen.h"
@@ -1237,6 +1238,9 @@ auto MCMission::LoadScenario(std::string_view name) -> void
 
     if (Logistics != nullptr)
     {
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op game's seat back in its
+        // campaign before the logistics goes.
+        MCCoopSession::TakeOwnSeatOut();
         // Port-only (SPEC-menus.md's stage 2): its art kept for the way back.
         KeptLogisticsArt = Logistics->TakeArt();
         // Destroyed before the pointers to it are cleared, as in the original.

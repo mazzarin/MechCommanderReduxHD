@@ -273,14 +273,15 @@ namespace
     /// Single player's load (MCLogistics::LoadCampaign) of save <paramref name="name"/><paramref name="extension"/> in the
     /// save folder into <paramref name="company"/>, put in <paramref name="logistics"/> while it reads; a co-op
     /// campaign's file, never a single mission's (Solo off: the load names a single mission's master file after its
-    /// save). The load's result.
+    /// save), read as a seat's (MCCampaignLoad::CoopSeat: single player's in a session too, its planning left as it is).
+    /// The load's result.
     /// </summary>
     int32_t LoadCompany(MCCoopCompany& company, MCLogistics& logistics, std::string_view name,
                         std::string_view extension, bool loadForce)
     {
         const MCCoopSeatInUse inUse(company, logistics);
         Solo = false;
-        return logistics.LoadCampaign(name, extension, false, loadForce);
+        return logistics.LoadCampaign(name, extension, false, loadForce, MCLogistics::MCCampaignLoad::CoopSeat);
     }
 
     /// <summary>
@@ -1355,6 +1356,18 @@ std::expected<MCCoopCopy, std::string> MCCoopCampaign::Facts(std::span<const uin
     }
 
     return std::move(read->Facts);
+}
+
+std::expected<std::vector<std::vector<uint8_t>>, std::string> MCCoopCampaign::SeatImages(std::span<const uint8_t> image)
+{
+    std::expected<MCCoopRead, std::string> read = ReadCoopImage(image);
+
+    if (!read.has_value())
+    {
+        return Refused(std::format("a co-op save refused: {}", read.error()));
+    }
+
+    return std::move(read->Seats);
 }
 
 MCCoopKept MCCoopCampaign::KeepCopy(std::span<const uint8_t> image)

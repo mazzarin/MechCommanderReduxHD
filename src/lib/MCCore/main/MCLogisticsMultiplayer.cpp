@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "gui/MCScreenFlow.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCCoopSession.h"
+#include "logistics/MCPurPilotList.h"
 #include "logistics/MCMenuScreens.h"
 #include "main/MCLogistics.h"
 #include "gui/MCGuiSystem.h"
@@ -297,6 +299,34 @@ namespace
     }
 
     /// <summary>
+    /// The profile a match's start file names for <paramref name="warrior"/>: the file it was read from. Port-only (Redux
+    /// HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op seat's pilot read from its save's packet has
+    /// none, and is named by the campaign's profile of the same MechWarrior (the shop's, by name index), as a match names
+    /// a pilot: its base profile.
+    /// </summary>
+    std::string MatchProfileOf(const MCLogWarrior& warrior)
+    {
+        const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+        if (!warrior.FileName.empty() || logistics == nullptr || logistics->PurPilotList == nullptr)
+        {
+            return warrior.FileName;
+        }
+
+        const std::vector<std::shared_ptr<MCPurPilotData>>& pilots = logistics->PurPilotList->Pilots;
+        const auto same = std::ranges::find(pilots, warrior.NameIndex, &MCPurPilotData::NameIndex);
+
+        if (same == pilots.end())
+        {
+            SDL_Log("MCLogistics: MechWarrior %s has no profile of its own nor the campaign's",
+                    warrior.Callsign.c_str());
+            return warrior.FileName;
+        }
+
+        return (*same)->FileName;
+    }
+
+    /// <summary>
     /// The warrior blocks of a match's players' pilots, from <paramref name="first"/>: this game's player's
     /// (<paramref name="assigned"/>), then the other players' (<paramref name="others"/>); the number after the last.
     /// </summary>
@@ -310,7 +340,7 @@ namespace
             for (const std::shared_ptr<MCLogWarrior>& warrior : list->Warriors)
             {
                 out << "[Warrior" << warriorNumber << "]" << '\n';
-                out << "st Profile = \"" << warrior->FileName << "\"" << '\n';
+                out << "st Profile = \"" << MatchProfileOf(*warrior) << "\"" << '\n';
                 out << "st Brain = \"pbrain\"\n\n";
                 warriorNumber++;
             }
@@ -735,6 +765,16 @@ auto MCLogistics::LoadMatchMission(std::string_view mission) -> bool
     if (LoadCampaign(mission, ".MPK", false, false) != 0)
     {
         // What a refused file named is no mission to start (HandlePrepareScenarioMessage).
+        MpMissionName.clear();
+        return false;
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op campaign's planning is this
+    // game's seat's: its company, the campaign's shop and points, not the match store's.
+    if (MCCoopSession::Playing() && !MCCoopSession::PutOwnSeatIn())
+    {
+        SDL_Log("MCLogistics: co-op mission %.*s refused: this game's seat wasn't put in for its planning",
+                static_cast<int>(mission.size()), mission.data());
         MpMissionName.clear();
         return false;
     }

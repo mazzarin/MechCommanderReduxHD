@@ -122,7 +122,10 @@ private:
 /// <summary>Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): one player's place in a co-op campaign.</summary>
 struct MCCoopSeat
 {
-    /// <summary>The key of the player the seat is kept for (each game's own MCInternetCopyId()).</summary>
+    /// <summary>
+    /// The key of the player the seat is kept for (each game's own, made from its MCInternetCopyId(): MCCoopSeatKey in
+    /// logistics/MCCoopSession.h).
+    /// </summary>
     std::string Key;
     /// <summary>The player's name, as last seated.</summary>
     std::string Name;
@@ -236,6 +239,13 @@ struct MCCoopCampaign
     /// </summary>
     /// <returns>The facts, or why it isn't a co-op save this game reads.</returns>
     static std::expected<MCCoopCopy, std::string> Facts(std::span<const uint8_t> image);
+
+    /// <summary>
+    /// Each seat's image (MCCoopCompany::Image) co-op save <paramref name="image"/> holds, in seat order, once every part
+    /// of it is checked (<see cref="Facts"/>). Nothing is loaded.
+    /// </summary>
+    /// <returns>The images, or why it isn't a co-op save this game reads.</returns>
+    static std::expected<std::vector<std::vector<uint8_t>>, std::string> SeatImages(std::span<const uint8_t> image);
 
     /// <summary>
     /// Keeps co-op save <paramref name="image"/> (checked, <see cref="Facts"/>) as its campaign's copy in the save folder

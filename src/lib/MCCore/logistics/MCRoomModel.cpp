@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "logistics/MCRoomModel.h"
 #include "logistics/MCCoopRoom.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCFanMaps.h"
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCMissionNames.h"
@@ -596,6 +597,10 @@ auto MCRoomModel::Tend() -> void
     {
         game->UpdateMatchOptions();
     }
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op campaign's host tells newcomers
+    // the seats and keeps a gone player's seat for its key.
+    MCCoopSession::TendRoom();
 
     // Port-only (Redux HD): the start checked again when whom the map waits for changes (a player's features come, a
     // player leaves).
@@ -2301,8 +2306,13 @@ auto MCRoomModel::CheckGoodToGo() -> void
     const bool coop = (MultiPlayer()->RoomNeeds.Features & MCMatchFeature::Coop) != 0;
     const bool sides =
         coop ? !filled(Team2Players) : enemyTeam.has_value() && filled(*enemyTeam) && filled(Team2Players);
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op campaign's room starts once
+    // every player is seated and holds the campaign's save.
+    std::vector<uint32_t> seated;
+    std::ranges::transform(Seats, std::back_inserter(seated), &MCSeat::Id);
     const bool goodToGo = everyonePlaced && !MissionFile.empty() && homeTeam.has_value() && filled(*homeTeam) &&
-                          sides && filled(Team1Players) && AllShown() && !AskingFiles() && MapHeld.empty();
+                          sides && filled(Team1Players) && AllShown() && !AskingFiles() && MapHeld.empty() &&
+                          MCCoopSession::EveryoneSeated(seated);
 
     // Port-only: while a guest away updating has its place kept, its line is in the update's line's place, and START
     // asks before it starts without it.
