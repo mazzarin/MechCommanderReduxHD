@@ -1458,3 +1458,65 @@ std::vector<MCCoopCopy> MCCoopCampaign::Copies()
 
     return copies;
 }
+
+std::vector<size_t> MCCoopCampaign::DealRound(std::span<const size_t> finishers, uint32_t dealTurn)
+{
+    std::vector<size_t> round(finishers.begin(), finishers.end());
+    std::ranges::sort(round);
+    const auto [first, last] = std::ranges::unique(round);
+    round.erase(first, last);
+
+    // From the first finisher at or after the turn's seat, on round.
+    const auto from = std::ranges::lower_bound(round, static_cast<size_t>(dealTurn));
+    std::ranges::rotate(round, from);
+    return round;
+}
+
+std::vector<int32_t> MCCoopCampaign::SplitEarnings(int32_t points, std::span<const size_t> finishers, size_t seats,
+                                                   uint32_t dealTurn)
+{
+    std::vector<int32_t> shares(seats, 0);
+    std::vector<size_t> round = DealRound(finishers, dealTurn);
+    std::erase_if(round, [seats](size_t seat) { return seat >= seats; });
+
+    if (round.empty() || points <= 0)
+    {
+        return shares;
+    }
+
+    const auto paid = static_cast<int32_t>(round.size());
+    const int32_t each = points / paid;
+    const int32_t rest = points % paid;
+
+    for (size_t place = 0; place < round.size(); place++)
+    {
+        shares[round[place]] = each + (std::cmp_less(place, rest) ? 1 : 0);
+    }
+
+    return shares;
+}
+
+std::vector<size_t> MCCoopCampaign::DealInTurn(std::span<const size_t> finishers, uint32_t dealTurn, size_t things)
+{
+    const std::vector<size_t> round = DealRound(finishers, dealTurn);
+    std::vector<size_t> dealt;
+
+    if (round.empty())
+    {
+        return dealt;
+    }
+
+    dealt.reserve(things);
+
+    for (size_t thing = 0; thing < things; thing++)
+    {
+        dealt.push_back(round[thing % round.size()]);
+    }
+
+    return dealt;
+}
+
+void MCCoopCampaign::RotateDeal()
+{
+    DealTurn = Seats.empty() ? 0 : static_cast<uint32_t>((DealTurn + 1) % Seats.size());
+}

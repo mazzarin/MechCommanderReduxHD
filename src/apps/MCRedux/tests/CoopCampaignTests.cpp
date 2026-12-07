@@ -387,6 +387,71 @@ TEST_CASE("co-op seats: the host moves a player to another seat, whoever had it 
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a mission's earnings split evenly among the
+/// players who finished it, the rest a point each from the deal's turn; a player who left before the end paid nothing.
+/// </summary>
+TEST_CASE("co-op after a mission: the earnings split evenly among the finishers, the rest from the deal's turn")
+{
+    constexpr int32_t Even = 3000;
+    constexpr int32_t Odd = 3001;
+    constexpr int32_t ThreeWays = 1000;
+    const std::array<size_t, 2> two{0, 1};
+    const std::array<size_t, 3> three{0, 1, 2};
+    const std::array<size_t, 2> leftOne{0, 2};
+
+    // Two finishers, even and odd: the odd point to the deal's turn's seat (1), or the first after it.
+    CHECK_EQ(MCCoopCampaign::SplitEarnings(Even, two, 2, 0), (std::vector<int32_t>{1500, 1500}));
+    CHECK_EQ(MCCoopCampaign::SplitEarnings(Odd, two, 2, 0), (std::vector<int32_t>{1501, 1500}));
+    CHECK_EQ(MCCoopCampaign::SplitEarnings(Odd, two, 2, 1), (std::vector<int32_t>{1500, 1501}));
+
+    // Three: 1000 a third, 1001 one over from the turn, 1002 two over from it.
+    CHECK_EQ(MCCoopCampaign::SplitEarnings(ThreeWays * 3, three, 3, 2), (std::vector<int32_t>{1000, 1000, 1000}));
+    CHECK_EQ(MCCoopCampaign::SplitEarnings(ThreeWays * 3 + 1, three, 3, 2), (std::vector<int32_t>{1000, 1000, 1001}));
+    CHECK_EQ(MCCoopCampaign::SplitEarnings(ThreeWays * 3 + 2, three, 3, 2), (std::vector<int32_t>{1001, 1000, 1001}));
+
+    // Seat 1's player left before the end: the two who finished split it all, the turn (1) passing to seat 2.
+    CHECK_EQ(MCCoopCampaign::SplitEarnings(Odd, leftOne, 3, 1), (std::vector<int32_t>{1500, 0, 1501}));
+    // Nobody finished, or nothing earned: nothing paid.
+    CHECK_EQ(MCCoopCampaign::SplitEarnings(Odd, std::span<const size_t>(), 2, 0), (std::vector<int32_t>{0, 0}));
+    CHECK_EQ(MCCoopCampaign::SplitEarnings(0, two, 2, 0), (std::vector<int32_t>{0, 0}));
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): the things a mission hands over are dealt one
+/// at a time round the finishers from the deal's turn, a player who left skipped; the turn moves on a seat each mission.
+/// </summary>
+TEST_CASE("co-op after a mission: things dealt in turn round the finishers from the deal's turn, which rotates")
+{
+    const std::array<size_t, 2> two{0, 1};
+    const std::array<size_t, 3> three{0, 1, 2};
+    const std::array<size_t, 2> leftOne{0, 2};
+    constexpr size_t Things = 5;
+
+    CHECK_EQ(MCCoopCampaign::DealRound(three, 1), (std::vector<size_t>{1, 2, 0}));
+    CHECK_EQ(MCCoopCampaign::DealRound(leftOne, 1), (std::vector<size_t>{2, 0}));
+    CHECK_EQ(MCCoopCampaign::DealInTurn(two, 0, Things), (std::vector<size_t>{0, 1, 0, 1, 0}));
+    CHECK_EQ(MCCoopCampaign::DealInTurn(two, 1, Things), (std::vector<size_t>{1, 0, 1, 0, 1}));
+    CHECK_EQ(MCCoopCampaign::DealInTurn(three, 2, Things), (std::vector<size_t>{2, 0, 1, 2, 0}));
+    CHECK_EQ(MCCoopCampaign::DealInTurn(leftOne, 1, Things), (std::vector<size_t>{2, 0, 2, 0, 2}));
+    CHECK(MCCoopCampaign::DealInTurn(std::span<const size_t>(), 0, Things).empty());
+
+    // The turn goes round the seats a mission at a time, with or without anything dealt.
+    MCCoopCampaign campaign;
+    REQUIRE(campaign.Seat(AnnKey, Ann, AnnPlayer).has_value());
+    REQUIRE(campaign.Seat(BobKey, Bob, BobPlayer).has_value());
+    REQUIRE(campaign.Seat(CyKey, Cy, CyPlayer).has_value());
+    std::vector<uint32_t> turns;
+
+    for (size_t mission = 0; mission < Things; mission++)
+    {
+        turns.push_back(campaign.DealTurn);
+        campaign.RotateDeal();
+    }
+
+    CHECK_EQ(turns, (std::vector<uint32_t>{0, 1, 2, 0, 1}));
+}
+
+/// <summary>
 /// A seat put into a logistics trades its holdings (lists, drop, resource points) with the logistics' own, and
 /// gives them back as it goes; nested, the inner one gives back the outer one's.
 /// </summary>

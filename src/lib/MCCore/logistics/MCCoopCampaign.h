@@ -274,6 +274,35 @@ struct MCCoopCampaign
     /// <summary>The copies kept in the save folder that read (<see cref="ReadCopy"/>), by their files' names; each that doesn't, logged.</summary>
     static std::vector<MCCoopCopy> Copies();
 
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): the order a deal after a mission goes
+    /// round <paramref name="finishers"/> (seat indexes, the players who finished it): from the first of them at or
+    /// after seat <paramref name="dealTurn"/>, on in seat order and round. Each finisher once; none when none finished.
+    /// </summary>
+    static std::vector<size_t> DealRound(std::span<const size_t> finishers, uint32_t dealTurn);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a mission's earnings
+    /// <paramref name="points"/> split evenly among <paramref name="finishers"/>, the rest a point each to the first of
+    /// them in the deal's order (<see cref="DealRound"/> from <paramref name="dealTurn"/>): each of the
+    /// <paramref name="seats"/> seats' share, a seat whose player didn't finish none. All of it to nobody when none did.
+    /// </summary>
+    static std::vector<int32_t> SplitEarnings(int32_t points, std::span<const size_t> finishers, size_t seats,
+                                              uint32_t dealTurn);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): the seat each of <paramref name="things"/>
+    /// things dealt in turn goes to, one each round <paramref name="finishers"/> in the deal's order
+    /// (<see cref="DealRound"/> from <paramref name="dealTurn"/>). Empty when none finished.
+    /// </summary>
+    static std::vector<size_t> DealInTurn(std::span<const size_t> finishers, uint32_t dealTurn, size_t things);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): the deal's turn moves on a seat (round
+    /// the seats), as it does after each mission whether or not anything was dealt.
+    /// </summary>
+    void RotateDeal();
+
     /// <summary>The campaign's id (MCRandomId), kept from its start.</summary>
     std::string Id;
     /// <summary>How many times the campaign has been saved (a game keeps the copy of the highest).</summary>
