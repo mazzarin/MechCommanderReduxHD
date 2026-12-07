@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "iface/MCTacticalInterface.h"
 #include "object/MCBuilding.h"
 #include "appear/MCAppearanceType.h"
 #include "appear/MCAppearanceTypeList.h"
@@ -554,7 +555,7 @@ auto MCBuilding::HandleWeaponHit(MCWeaponShotInfo& shotInfo, int addMultiplayChu
 
         if (IsCaptured() != 0)
         {
-            TacticalMap()->RemoveSalvage(*this, 1);
+            TacticalInterface()->RemoveSalvage(*this, 1);
         }
 
         newDamage = destroyLevel;

@@ -159,16 +159,11 @@ public:
     /// <summary>The screen area the video window's picture occupies (below its name line).</summary>
     tagRECT GetVideoRect() const;
 
-    /// <summary>Adds a salvageable object to the salvage page.</summary>
-    /// <returns>Nonzero (-1) when it is (now) listed.</returns>
-    int AddSalvage(std::shared_ptr<MCGameObject> obj);
-
-    /// <summary>Removes an object from the salvage list (and rebuilds the page if <paramref name="refresh"/>).</summary>
-    /// <returns>Nonzero (-1) when it was listed.</returns>
-    int RemoveSalvage(const MCGameObject& obj, int refresh);
-
-    /// <summary>Drops salvage that has been destroyed, then rebuilds the page.</summary>
+    /// <summary>Drops salvage that has been destroyed (MCBattleModel::DropWreckedSalvage), then rebuilds the page.</summary>
     void UpdateSalvage();
+
+    /// <summary>Appends the salvage line of <paramref name="obj"/> to the salvage page (MCTacticalInterface::AddSalvage).</summary>
+    void AddSalvageString(MCGameObject& obj) const;
 
     /// <summary>Rebuilds the salvage page's text from the list, keeping the scroll position.</summary>
     void RefreshSalvageList();
@@ -361,9 +356,6 @@ public:
     }
 
 private:
-    /// <summary>Appends the salvage line of <paramref name="obj"/> to the salvage page.</summary>
-    void AddSalvageString(MCGameObject& obj) const;
-
     /// <summary>Draws the selected unit's effectiveness bar.</summary>
     void DrawBar();
 

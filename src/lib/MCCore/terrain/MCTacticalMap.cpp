@@ -1761,55 +1761,9 @@ auto MCTacticalMap::GetVideoRect() const -> tagRECT
     return rect;
 }
 
-auto MCTacticalMap::AddSalvage(std::shared_ptr<MCGameObject> obj) -> int
-{
-    if (obj->ObjectClass != MCObjectClass::BattleMech && obj->ObjectClass != MCObjectClass::GroundVehicle &&
-        obj->IsBuilding() == 0)
-    {
-        return 0;
-    }
-
-    // A mech whose status byte is 2 isn't salvage.
-    if (static_cast<uint8_t>(obj->Status) == 2 && obj->ObjectClass == MCObjectClass::BattleMech)
-    {
-        return 0;
-    }
-
-    if (BattleSalvage().Contains(*obj))
-    {
-        return -1;
-    }
-
-    if (MultiPlayer() == nullptr && obj->IsBuilding() != 0)
-    {
-        SoundSystem()->PlayBettySample(2);
-    }
-
-    BattleSalvage().Add(obj);
-    AddSalvageString(*obj);
-    return -1;
-}
-
-auto MCTacticalMap::RemoveSalvage(const MCGameObject& obj, int refresh) -> int
-{
-    if (!BattleSalvage().Remove(obj))
-    {
-        return 0;
-    }
-
-    if (refresh != 0)
-    {
-        RefreshSalvageList();
-    }
-
-    return -1;
-}
-
 auto MCTacticalMap::UpdateSalvage() -> void
 {
-    // Drop destroyed units.
-    BattleSalvage().RemoveIf([](const std::shared_ptr<MCGameObject>& obj)
-                             { return obj != nullptr && IsMoverClass(obj->ObjectClass) && obj->IsDestroyed() != 0; });
+    TacticalInterface()->Battle().DropWreckedSalvage();
     RefreshSalvageList();
 }
 

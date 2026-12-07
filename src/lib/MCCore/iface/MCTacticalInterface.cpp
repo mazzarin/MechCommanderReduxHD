@@ -446,6 +446,50 @@ auto MCTacticalInterface::NoteChatLine() -> void
     }
 }
 
+auto MCTacticalInterface::AddSalvage(std::shared_ptr<MCGameObject> obj) -> int
+{
+    if (obj->ObjectClass != MCObjectClass::BattleMech && obj->ObjectClass != MCObjectClass::GroundVehicle &&
+        obj->IsBuilding() == 0)
+    {
+        return 0;
+    }
+
+    // A mech whose status byte is 2 isn't salvage.
+    if (static_cast<uint8_t>(obj->Status) == 2 && obj->ObjectClass == MCObjectClass::BattleMech)
+    {
+        return 0;
+    }
+
+    if (_Battle->Salvage.Contains(*obj))
+    {
+        return -1;
+    }
+
+    if (MultiPlayer() == nullptr && obj->IsBuilding() != 0)
+    {
+        SoundSystem()->PlayBettySample(2);
+    }
+
+    _Battle->Salvage.Add(obj);
+    TacticalMap()->AddSalvageString(*obj);
+    return -1;
+}
+
+auto MCTacticalInterface::RemoveSalvage(const MCGameObject& obj, int refresh) -> int
+{
+    if (!_Battle->Salvage.Remove(obj))
+    {
+        return 0;
+    }
+
+    if (refresh != 0)
+    {
+        TacticalMap()->RefreshSalvageList();
+    }
+
+    return -1;
+}
+
 auto MCTacticalInterface::RemoveMech(int32_t partId) -> void
 {
     // The original narrowed the part id to 16 bits for this check.

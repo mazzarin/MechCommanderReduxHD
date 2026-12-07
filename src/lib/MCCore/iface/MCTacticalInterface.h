@@ -105,6 +105,16 @@ public:
     /// <summary>Redraws the mech bar.</summary>
     void UpdateInterface() const;
 
+    /// <summary>
+    /// Lists <paramref name="obj"/> as salvage when it is a mech (not status 2), a ground vehicle or a building, and not
+    /// listed yet; a building in single player plays Betty's line.
+    /// </summary>
+    /// <returns>Nonzero (-1) when it is (now) listed.</returns>
+    int AddSalvage(std::shared_ptr<MCGameObject> obj);
+    /// <summary>Takes <paramref name="obj"/> off the salvage list (and rebuilds the page if <paramref name="refresh"/>).</summary>
+    /// <returns>Nonzero (-1) when it was listed.</returns>
+    int RemoveSalvage(const MCGameObject& obj, int refresh);
+
     /// <summary>A match's chat message arrived (the network message's buffer): kept, shown and announced.</summary>
     void ReceiveChat(uint32_t fromID, std::span<const uint8_t> message);
     /// <summary>

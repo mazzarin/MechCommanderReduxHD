@@ -86,6 +86,12 @@ auto MCBattleModel::Clear() -> void
     Speaker.reset();
 }
 
+auto MCBattleModel::DropWreckedSalvage() -> void
+{
+    Salvage.RemoveIf([](const std::shared_ptr<MCGameObject>& obj)
+                     { return obj != nullptr && IsMoverClass(obj->ObjectClass) && obj->IsDestroyed() != 0; });
+}
+
 auto MCBattleModel::MakeUnit(int32_t partId) -> std::shared_ptr<MCForceUnit>
 {
     return std::make_shared<MCForceUnit>(MCForceUnit{.PartId = partId});

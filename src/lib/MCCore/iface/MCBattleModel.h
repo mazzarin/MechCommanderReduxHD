@@ -141,6 +141,12 @@ public:
     void RevealObjectives(float metersPerPixel);
 
     /// <summary>
+    /// Drops the units wrecked since they were listed: SALVAGE's rule, every half second while it is open in single
+    /// player (1998's), whichever style shows it.
+    /// </summary>
+    void DropWreckedSalvage();
+
+    /// <summary>
     /// What is salvaged, in the order listed: the SALVAGE page shows it, and in single player the results and the
     /// campaign take it as it is left.
     /// </summary>

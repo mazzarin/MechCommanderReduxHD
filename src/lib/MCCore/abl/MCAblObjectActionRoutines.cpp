@@ -245,11 +245,11 @@ auto ExecHbSetSalvageStatus(MCAblRuntime& abl) -> MCAblTypeId
         {
             if (status == 1)
             {
-                result = TacticalMap()->AddSalvage(object);
+                result = TacticalInterface()->AddSalvage(object);
             }
             else
             {
-                result = TacticalMap()->RemoveSalvage(*object, 1);
+                result = TacticalInterface()->RemoveSalvage(*object, 1);
             }
         }
     }

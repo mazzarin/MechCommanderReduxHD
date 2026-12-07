@@ -8,6 +8,7 @@
 #include "gui/MCScreenFlow.h"
 #include "gui/MCUpdateDisplay.h"
 #include "iface/MCMechIcon.h"
+#include "iface/MCTacticalInterface.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignMenu.h"
@@ -560,7 +561,7 @@ TEST_CASE_ISOLATED("game: a long salvage scrolls inside the results' panel, ever
         if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
             mover != nullptr && mover->ObjectClass == MCObjectClass::BattleMech)
         {
-            map->AddSalvage(mover);
+            TacticalInterface()->AddSalvage(mover);
         }
     }
 
