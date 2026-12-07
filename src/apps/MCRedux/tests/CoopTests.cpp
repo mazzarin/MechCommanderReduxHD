@@ -1572,14 +1572,15 @@ namespace
     constexpr std::string_view SweepTestName =
         "tool: --coop-sweep plays a campaign mission in single player and in co-op on the same orders";
     /// <summary>
-    /// The shutdowns test's run: 5-1's single-player reference (the 6 Dec sweep's: its force), its host's port and the
-    /// mission seconds it plays, past the first two digests after its brains' shutdowns (at 7 s; the guest asked at
-    /// 10.7 s when they went only by asking).
+    /// The shutdowns test's run: 5-1's single-player reference (the 6 Dec sweep's: its force, and its end at the cap: no
+    /// objective done yet), its host's port and the mission seconds it plays, past the first two digests after its
+    /// brains' shutdowns (at 7 s; the guest asked at 10.7 s when they went only by asking).
     /// </summary>
     constexpr std::string_view ShutdownsMission = "mis0501";
-    constexpr std::string_view ShutdownsReference = "mission mis0501\nplay sp\nweight 500\nslots 12\n"
-                                                    "unit\tM\tATLAS\tHAWK\t100\t-\nunit\tM\tATLAS\tBEAST\t100\t-\n"
-                                                    "unit\tM\tATLAS\tHUNTER\t100\t-\nunit\tM\tATLAS\tLYNX\t100\t-\n";
+    constexpr std::string_view ShutdownsReference =
+        "mission mis0501\nplay sp\nweight 500\nslots 12\nsteps -\nresult 0\n"
+        "unit\tM\tATLAS\tHAWK\t100\t-\nunit\tM\tATLAS\tBEAST\t100\t-\n"
+        "unit\tM\tATLAS\tHUNTER\t100\t-\nunit\tM\tATLAS\tLYNX\t100\t-\n";
     constexpr std::string_view ShutdownsPort = "29061";
     constexpr std::string_view ShutdownsSeconds = "20";
     /// <summary>The most a guest's game runs: past a capped mission's play at the sweep's pace, with its loads.</summary>
