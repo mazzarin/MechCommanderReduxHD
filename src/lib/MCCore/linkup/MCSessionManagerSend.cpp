@@ -48,9 +48,18 @@ int MCSessionManager::RemovePlayerFromGame(MCFidpPlayer& player)
     }
 
     _RemovingPlayer = true;
-    // Port-only: said, as the original removed a player in silence.
+    // Port-only: said, as the original removed a player in silence, with the oldest message it hasn't acknowledged.
     SDL_Log("MCSessionManager: player %u removed from the game: %d of its guaranteed messages unacknowledged",
             player.Id, player.VerifyCountDifference());
+
+    if (std::scoped_lock lock(player.CriticalSection); !player.VerifyList.empty())
+    {
+        const MCFidpMessage& oldest = *player.VerifyList.front();
+        const auto now = static_cast<uint64_t>(MCPort::PerformanceCounter());
+        SDL_Log("MCSessionManager: its oldest, of type %u, sent %d times, first %llu ms ago", oldest.Type(),
+                oldest.TimesSent, static_cast<unsigned long long>((now - oldest.FirstSendTime) / TicksPerMs()));
+    }
+
     MCFIValueMessage msg;
     msg.Header = LinkupHeader(MCLinkupMessageType::PlayerRemoved, FIMSG_GUARANTEED);
     msg.Value = player.Id;

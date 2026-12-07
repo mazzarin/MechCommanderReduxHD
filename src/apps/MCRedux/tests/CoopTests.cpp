@@ -1184,7 +1184,8 @@ namespace
 
         text += std::format("result {}\nobjectives {:016x}\n", run.Result, MCMultiPlayer::CoopObjectivesDigest());
 
-        for (int32_t i = 0; i < MultiPlayer()->NumMovers; i++)
+        // A game whose session ended has no roster left.
+        for (int32_t i = 0; MultiPlayer() != nullptr && i < MultiPlayer()->NumMovers; i++)
         {
             const std::shared_ptr<MCMover> mover = LockObject(MultiPlayer()->MoverRoster[static_cast<size_t>(i)]);
 
@@ -1564,6 +1565,8 @@ namespace
     constexpr std::string_view SweepGuestOption = "coop-sweep-guest";
     constexpr std::string_view SweepSeatOption = "coop-sweep-seat";
     constexpr std::string_view SweepDefaultPort = "29060";
+    /// <summary>A sweep run's result when its game's session ended under it, the mission gone (no mission's result).</summary>
+    constexpr uint32_t SweepSessionLost = 99;
     constexpr int32_t SweepDefaultSeconds = 1500;
     /// <summary>The sweep's tool, a test of its own that a test may run in a process of its own.</summary>
     constexpr std::string_view SweepTestName =
@@ -2434,6 +2437,17 @@ namespace
 
             frame();
             run.Frames++;
+
+            // The session lost under this game (the host's dropped it): the mission is gone, and its end with it.
+            if (Scenario() == nullptr)
+            {
+                std::cout << std::format("  the mission is gone at {:.0f} s: the session ended under this game\n",
+                                         ScenarioTime);
+                run.Result = SweepSessionLost;
+                run.Time = ScenarioTime;
+                return run;
+            }
+
             const size_t before = run.Steps.size();
             NoteObjectives(last, run.Steps);
             run.StepTimes.resize(run.Steps.size(), ScenarioTime);
@@ -2883,7 +2897,8 @@ namespace
         const float from = ScenarioTime;
         const MCSweepRun run =
             PlaySweep(SweepFrame, setup.Cap, [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
-        const MCMultiPlayer::MCCoopCheck& check = MultiPlayer()->CoopCheck;
+        const MCMultiPlayer::MCCoopCheck check =
+            MultiPlayer() != nullptr ? MultiPlayer()->CoopCheck : MCMultiPlayer::MCCoopCheck{};
         MCTwoGames::Say(folder / std::vformat(SweepGuestOutcomeFile, std::make_format_args(seat)),
                         std::format("asked {}\nreported {}\ntime {:.0f}\n{}{}\n", check.Asked, check.Reported ? 1 : 0,
                                     run.Time, TrafficLines(traffic, run.Time - from), SweepOutcomeLine) +
