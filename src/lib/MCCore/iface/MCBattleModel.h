@@ -13,6 +13,7 @@
 class MCBaseObject;
 class MCGameObject;
 class MCGuiPort;
+class MCMechWarrior;
 
 /// <summary>
 /// The battle's salvage list: the salvageable objects, in the order they were added. It refers to them
@@ -93,8 +94,8 @@ public:
     static constexpr size_t NumLances = 4;
 
     /// <summary>
-    /// Empties the salvage, the force, the lances' links, the supports' targeting and the chat (a scenario's start and
-    /// end); the fog starts and ends with <see cref="OpenFog"/>.
+    /// Empties the salvage, the force, the lances' links, the supports' targeting, the chat and the speaker (a
+    /// scenario's start and end); the fog starts and ends with <see cref="OpenFog"/>.
     /// </summary>
     void Clear();
 
@@ -194,6 +195,13 @@ public:
     std::vector<std::string> Chat;
     /// <summary>A chat line came while the chat page wasn't on show; cleared as the deck or its chat page shows.</summary>
     bool ChatUnread = false;
+
+    /// <summary>
+    /// The pilot whose radio message plays with its video, on the deck's map page (the scenario owns the pilots): its
+    /// name heads the video, and its unit blinks on its card and is pointed at on the map. Set and ended by
+    /// MCVideoWindow::SetStar.
+    /// </summary>
+    std::weak_ptr<MCMechWarrior> Speaker;
 
 private:
     /// <summary>Each lance's link: set by MCTacticalInterface::SetUnit, cleared when its point dies.</summary>

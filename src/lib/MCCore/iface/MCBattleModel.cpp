@@ -83,6 +83,7 @@ auto MCBattleModel::Clear() -> void
     _Supports.clear();
     Chat.clear();
     ChatUnread = false;
+    Speaker.reset();
 }
 
 auto MCBattleModel::MakeUnit(int32_t partId) -> std::shared_ptr<MCForceUnit>

@@ -167,7 +167,7 @@ namespace
     {
         const std::shared_ptr<MCTacticalMap> map = TacticalMap();
 
-        if (map->VideoWindow->Star.expired())
+        if (TacticalInterface()->Battle().Speaker.expired())
         {
             return;
         }
