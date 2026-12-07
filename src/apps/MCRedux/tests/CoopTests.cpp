@@ -1567,10 +1567,12 @@ namespace
     constexpr std::string_view SweepPortOption = "coop-sweep-port";
     constexpr std::string_view SweepSecondsOption = "coop-sweep-seconds";
     constexpr std::string_view SweepPlayersOption = "coop-sweep-players";
+    /// <summary>The co-op games' pace (SweepSpeed unless given): the mission's whole seconds in one of the clock's.</summary>
+    constexpr std::string_view SweepSpeedOption = "coop-sweep-speed";
     /// <summary>A guest's role: the folder the games share and its seat (1 or 2).</summary>
     constexpr std::string_view SweepGuestOption = "coop-sweep-guest";
     constexpr std::string_view SweepSeatOption = "coop-sweep-seat";
-    constexpr std::string_view SweepDefaultPort = "29060";
+    constexpr std::string_view SweepDefaultPort = "29063";
     /// <summary>A sweep run's result when its game's session ended under it, the mission gone (no mission's result).</summary>
     constexpr uint32_t SweepSessionLost = 99;
     constexpr int32_t SweepDefaultSeconds = 1500;
@@ -1587,12 +1589,14 @@ namespace
         "mission mis0501\nplay sp\nweight 500\nslots 12\nsteps -\nresult 0\n"
         "unit\tM\tATLAS\tHAWK\t100\t-\nunit\tM\tATLAS\tBEAST\t100\t-\n"
         "unit\tM\tATLAS\tHUNTER\t100\t-\nunit\tM\tATLAS\tLYNX\t100\t-\n";
-    constexpr std::string_view ShutdownsPort = "29061";
+    constexpr std::string_view ShutdownsPort = "29064";
     constexpr std::string_view ShutdownsSeconds = "20";
     /// <summary>The most a guest's game runs: past a capped mission's play at the sweep's pace, with its loads.</summary>
     constexpr std::chrono::seconds SweepPeerLife{3600};
     /// <summary>The co-op games' pace: the mission's seconds in one of the clock's.</summary>
     constexpr float SweepSpeed = 4.0f;
+    /// <summary>This run's pace (<see cref="SweepSpeedOption"/>).</summary>
+    float SweepPace = SweepSpeed;
     /// <summary>The most units a run fields between its players, and the lightest 'Mech a unit's share counts on.</summary>
     constexpr size_t SweepMostUnits = 4;
     constexpr int32_t SweepLightestMech = 25;
@@ -2049,7 +2053,7 @@ namespace
     }
 
     /// <summary>
-    /// The co-op games' frame: the game's own fifteenth of a second, paced at SweepSpeed by the clock, so both games' play
+    /// The co-op games' frame: the game's own fifteenth of a second, paced at SweepPace by the clock, so both games' play
     /// goes on together. Frames fallen behind (the game busy, or waiting in the menus) catch up a quarter of a second at
     /// most, then keep pace from there.
     /// </summary>
@@ -2058,7 +2062,7 @@ namespace
         using Clock = std::chrono::steady_clock;
         constexpr std::chrono::milliseconds MostBehind{250};
         const auto interval =
-            std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(FixedFrameSeconds / SweepSpeed));
+            std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(FixedFrameSeconds / SweepPace));
         static Clock::time_point due = Clock::now();
         std::this_thread::sleep_until(due);
         MCTestGame::RunFrame(FixedFrameSeconds);
@@ -3208,7 +3212,8 @@ namespace
                 SweepNames[seat],
                 std::vector<std::pair<std::string, std::string>>{
                     {std::string(SweepGuestOption), MCFileSystem::ToUtf8(folder.Path())},
-                    {std::string(SweepSeatOption), std::to_string(seat)}},
+                    {std::string(SweepSeatOption), std::to_string(seat)},
+                    {std::string(SweepSpeedOption), std::to_string(static_cast<int32_t>(SweepPace))}},
                 SweepPeerLife));
         }
 
@@ -3373,10 +3378,11 @@ namespace
 /// enemy's units and buildings; boxed in, burn out through the forest, as 1-2's briefing has the player do), capped at
 /// <c>--coop-sweep-seconds</c> of the mission (1500), as <c>--coop-sweep-play</c> says: <c>sp</c> single player's
 /// reference (written to <c>--coop-sweep-out</c>'s <c>&lt;mission&gt;-sp.txt</c>: its force, objectives' steps and
-/// result), <c>coop</c> two games on the loopback (<c>--coop-sweep-port</c>, 29060) fielding the reference's force
+/// result), <c>coop</c> two games on the loopback (<c>--coop-sweep-port</c>, 29063) fielding the reference's force
 /// between them, <c>lossy</c> the same with lost and late messages, <c>traffic</c> with <c>--coop-sweep-players</c> (2
-/// or 3) at the internet's update rates, counting each game's bytes. A co-op run writes
-/// <c>&lt;mission&gt;-&lt;play&gt;.txt</c> there and checks that its games end alike and as single player's did.
+/// or 3) at the internet's update rates, counting each game's bytes; its games paced at <c>--coop-sweep-speed</c> (4)
+/// times the game's own. A co-op run writes <c>&lt;mission&gt;-&lt;play&gt;.txt</c> there and checks that its games end
+/// alike and as single player's did.
 /// </summary>
 TEST_CASE_ISOLATED(SweepTestName)
 {
@@ -3410,6 +3416,16 @@ TEST_CASE_ISOLATED(SweepTestName)
     {
         std::from_chars(players->data(), players->data() + players->size(), setup.Players);
         REQUIRE((setup.Players == 2 || setup.Players == 3));
+    }
+
+    SweepPace = SweepSpeed;
+
+    if (const std::optional<std::string_view> speed = MCTest::Option(SweepSpeedOption); speed.has_value())
+    {
+        int32_t pace = 0;
+        std::from_chars(speed->data(), speed->data() + speed->size(), pace);
+        REQUIRE(pace > 0);
+        SweepPace = static_cast<float>(pace);
     }
 
     if (setup.Play == MCSweepPlay::Single)
@@ -3465,4 +3481,144 @@ TEST_CASE_ISOLATED("game: two games play 5-1's start in co-op, the brains' shutd
         ReadKeyed(folder.Path() / std::format("{}-coop.txt", ShutdownsMission));
     REQUIRE(result.contains("guest1-asked"));
     CHECK_EQ(result.at("guest1-asked"), std::string("0"));
+}
+
+namespace
+{
+    /// <summary>
+    /// The Elementals' tests' runs (the workspace's SPEC-coop.md, "Who decides what"): 2-4 (mis0204), the campaigns'
+    /// mission whose Elementals jump, are hit and die in single player's sweep run; its reference (7 Dec's sweep's: its
+    /// force and end); each test's host port.
+    /// </summary>
+    constexpr std::string_view ElementalsMission = "mis0204";
+    constexpr std::string_view ElementalsForce = "unit\tM\tATLAS\tHAWK\t100\t-\nunit\tM\tATLAS\tBEAST\t100\t-\n"
+                                                 "unit\tM\tATLAS\tHUNTER\t100\t-\nunit\tM\tATLAS\tLYNX\t100\t-\n";
+    constexpr std::string_view ElementalsEnd = "steps 0:2\nresult 1\ntime 441\n";
+    constexpr std::string_view ElementalsPort = "29065";
+    /// <summary>
+    /// The lossy test's run: at the game's own pace (at the sweep's, four times it, the resends' wait on the clock is a
+    /// quarter of the game's, and a message lost four or five times running drops the guest: the sweep's finding 11),
+    /// for the mission's first 55 s, by when the host's Elementals have jumped and died (7 Dec: 4 dead at 50 s); its end
+    /// there (no objective done), its port.
+    /// </summary>
+    constexpr std::string_view ElementalsLossySpeed = "1";
+    constexpr std::string_view ElementalsLossySeconds = "55";
+    constexpr std::string_view ElementalsLossyEnd = "steps -\nresult 0\n";
+    constexpr std::string_view ElementalsLossyPort = "29066";
+    /// <summary>What an Elementals line counts (MCSweepElementals::Line), after the mission's number.</summary>
+    constexpr std::array<std::string_view, 3> ElementalCountNames = {"moved", "jumped", "dead"};
+
+    /// <summary>An Elementals line's counts by name ("moved 8" as moved: 8); the mission's number as "of".</summary>
+    std::map<std::string, int32_t, std::less<>> ElementalCounts(std::string_view line)
+    {
+        std::map<std::string, int32_t, std::less<>> counts;
+        std::string name = "of";
+
+        for (auto part : std::views::split(line, ' '))
+        {
+            const std::string_view word(part.begin(), part.end());
+            int32_t number = 0;
+
+            if (std::from_chars(word.data(), word.data() + word.size(), number).ec == std::errc{})
+            {
+                counts[name] = number;
+            }
+            else
+            {
+                name = word;
+            }
+        }
+
+        return counts;
+    }
+
+    /// <summary>
+    /// Plays 2-4 in co-op on the sweep's orders (its tool, in a process of its own) with <paramref name="options"/>
+    /// (its play, port, pace, cap), single player's reference ending as <paramref name="end"/> says: the guest's game
+    /// loads it, and its Elementals move, jump and die as the host's do, the games' ends alike.
+    /// </summary>
+    /// <returns>The run's file's lines by key.</returns>
+    std::map<std::string, std::string> PlayElementals(std::string_view play, std::string_view end,
+                                                      std::vector<std::pair<std::string, std::string>> options)
+    {
+        const MCScratchFolder folder("mc_tests_coop_elementals", play);
+        std::ofstream(folder.Path() / std::format("{}-sp.txt", ElementalsMission))
+            << std::format("mission {}\nplay sp\n{}", ElementalsMission, end) << ElementalsForce;
+        options.insert(options.end(), {{std::string(SweepOption), std::string(ElementalsMission)},
+                                       {std::string(SweepPlayOption), std::string(play)},
+                                       {std::string(SweepOutOption), MCFileSystem::ToUtf8(folder.Path())}});
+        const auto [passed, output] = MCTest::StartPeer(SweepTestName, std::move(options)).get();
+
+        if (!passed)
+        {
+            std::cout << "  the sweep's process:\n" << output;
+        }
+
+        CHECK(passed);
+        std::map<std::string, std::string> result =
+            ReadKeyed(folder.Path() / std::format("{}-{}.txt", ElementalsMission, play));
+        REQUIRE(result.contains("elementals"));
+        REQUIRE(result.contains("guest1-elementals"));
+        const auto host = ElementalCounts(result.at("elementals"));
+        const auto guest = ElementalCounts(result.at("guest1-elementals"));
+        std::cout << std::format("  Elementals: the host's {}, the guest's {}\n", result.at("elementals"),
+                                 result.at("guest1-elementals"));
+
+        for (const std::string_view name : ElementalCountNames)
+        {
+            REQUIRE(host.contains(name));
+            REQUIRE(guest.contains(name));
+            CHECK(host.find(name)->second > 0);
+            CHECK(guest.find(name)->second > 0);
+        }
+
+        CHECK_EQ(result.at("guest1-same"), std::string("yes"));
+        return result;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Who decides what"): two games play 2-4 in co-op on the sweep's
+/// orders to its end: the guest's game loads the mission's Elementals (1998's multiplayer had no network control for
+/// them, and a guest's game crashed at the load), and on both games they move, jump, are hit and die as the host's
+/// decide; the games end alike (every unit's state, so the same digests) and as single player does, the guest's drift
+/// check asking for nothing.
+/// </summary>
+TEST_CASE_ISOLATED("game: two games play 2-4 in co-op, the guest's Elementals moving, jumping and dying as the host's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::map<std::string, std::string> result =
+        PlayElementals("coop", ElementalsEnd, {{std::string(SweepPortOption), std::string(ElementalsPort)}});
+    const auto host = ElementalCounts(result.at("elementals"));
+    const auto guest = ElementalCounts(result.at("guest1-elementals"));
+    CHECK(result.at("result") != "0");
+    CHECK_EQ(result.at("guest1-asked"), std::string("0"));
+    // Hit and living on: a guest's game takes two hits in one update where the host's took them frames apart, so only
+    // whether some were is compared.
+    CHECK(host.find("hit")->second > 0);
+    CHECK(guest.find("hit")->second > 0);
+    CHECK_EQ(guest.find("dead")->second, host.find("dead")->second);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): two games play 2-4's first 55 s in co-op, at the game's
+/// own pace, with one in ten of each game's messages lost and one in five late: the guest's Elementals still move, jump
+/// and die as the host's, and the games stand alike at the end.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: two games play 2-4 in co-op with lost and late messages, the guest's Elementals as the host's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    PlayElementals("lossy", ElementalsLossyEnd,
+                   {{std::string(SweepPortOption), std::string(ElementalsLossyPort)},
+                    {std::string(SweepSpeedOption), std::string(ElementalsLossySpeed)},
+                    {std::string(SweepSecondsOption), std::string(ElementalsLossySeconds)}});
 }
