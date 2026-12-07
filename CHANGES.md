@@ -182,22 +182,23 @@ adds are in the [README](README.md#what-redux-hd-adds).
   (its walk to stand and run to walk), instead of dropping from mid-stride to standing where a move ends. Six of the
   expansion's mechs have no run to walk drawn (the Wendigo, Turkina, BushWhacker and Mauler none, the ShadowCat and
   FireFalcon a blank one, so they vanished as they slowed from a run): theirs is made from their own run and walk, cut
-  where the two look most alike. They stop where the original stops them. The expansion's mechs' stops are given the slowing their data leaves out (OB-186). In
-  multiplayer the host's choice applies (MATCH OPTIONS' BRAKING, its `MechBraking` until it changes it) once every
-  player's build has it; with an older build in the match, mechs stop as the original's.
+  where the two look most alike. They stop where the original stops them. The expansion's mechs' stops are given the slowing their data leaves out (OB-186). BRAKING
+  is off by default, for players who had it on too, and never plays in multiplayer: MATCH OPTIONS has no BRAKING row,
+  and a match with this build's game in it plays without braking. With it on, a mech sent to capture isn't braked (the
+  capture halts it, as the original's), and a mech knocked down mid-stop falls at once.
 - **Redux HD.** The session screen has a second tab under MULTIPLAYER CHAT, **MATCH OPTIONS**, where the host picks
   the match's weather (the mission's own, clear, rain, a downpour, light snow, snow or a blizzard), its time of day
-  (the mission's own, day, dusk or night), braking, and whether there are artillery strikes, sensor probes, sensors and
+  (the mission's own, day, dusk or night), and whether there are artillery strikes, sensor probes, sensors and
   mines. Every player sees the host's weather and time of day over the mission's and over their own WEATHER and HD
   LIGHTING choices; a player with either off sees the original's clear day. Whatever the player sees, units see as far
   as in a mission set at the host's time of day (as the editor's dusk and night missions: 0.8 and 0.6 of the day's
   sight), and the weather changes sight, long-range aim, footing, fires and vehicles' speed (see the
   [manual](MANUAL.md#a-missions-weather)). Each is played only if every player's game has it, as each says when the
   session screen opens: while one lacks it (a game that says nothing, as the original's, lacks them all), the match
-  plays the mission's own (braking off; artillery, probes, sensors and mines on) and MATCH OPTIONS names whose games
-  lack it. The guests see what the match plays, and new chat makes MULTIPLAYER CHAT blink behind the options. A
-  launcher sets them with `-matchweather`, `-matchtime`, `-matchbraking`, `-matchartillery`, `-matchprobes`,
-  `-matchsensors` and `-matchmines`.
+  plays the mission's own (artillery, probes, sensors and mines on) and MATCH OPTIONS names whose games lack it. The
+  guests see what the match plays, and new chat makes MULTIPLAYER CHAT blink behind the options. A launcher sets them
+  with `-matchweather`, `-matchtime`, `-matchartillery`, `-matchprobes`, `-matchsensors` and `-matchmines`
+  (`-matchbraking` is taken and changes nothing).
 - **Redux HD.** At night the mechs' and vehicles' headlights change sight: units see half as far as by day all round, a
   lit unit's headlight shows the ground ahead to 85% of the day's sight, and the enemy sees a lit unit from as far.
   **LIGHTS** (N) turns the selected units' headlights off or on. In a night mission, and in a match at night when every

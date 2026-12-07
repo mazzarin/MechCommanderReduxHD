@@ -20,6 +20,7 @@
 #include "network/MCMultiPlayer.h"
 #include "object/MCBattleMech.h"
 #include "object/MCBattleMechType.h"
+#include "object/MCBuilding.h"
 #include "object/MCMechGameSystem.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
@@ -28,6 +29,7 @@
 #include "object/MCObjectSystem.h"
 #include "object/MCTree.h"
 #include "object/MCTreeType.h"
+#include "object/MCTurret.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
 #include "platform/MCRenderer.h"
@@ -1898,7 +1900,7 @@ namespace
 /// mission 1's three mechs, ordered as a player's click orders them, walk and run to points round them at 60 frames a
 /// second. The first to near the goal claims it (MCBattleMech::ClaimedCell) and the others end their moves short of it,
 /// fitted there; a running mech walks behind a slower one ahead on its path; a run's stop plays walk strides where its
-/// run's can't reach. Release 8's braking (version 1, played now only in a match with a game of release 8's) fitted the
+/// run's can't reach. Release 8's braking (version 1, no longer played) fitted the
 /// stops to the goal, so a mech whose end another took glided on past where crash avoidance ended its move, onto that
 /// mech (two mechs under 5 m apart in 58 of 69 of these moves; the original none, its closest 7.8 m), or, fitted short,
 /// stopped dead when its end was taken late. A mech the server holds to a walk is sent to the guests' games walking
@@ -2095,6 +2097,193 @@ TEST_CASE_ISOLATED(
         CHECK_EQ(quick, braking != 0);
         CHECK_EQ(played, braking != 0);
         CHECK_EQ(frames[0].front().Gesture == MCStopGesture::Stand, braking == 0);
+    }
+
+    GMechBraking = 0;
+}
+
+/// <summary>
+/// With MechBraking a mech sent to capture isn't braked (MCMechWarrior::MoveUnbraked): it plans no stop for its path's
+/// end, which it never reaches, and runs on until the capture halts it inside 30 m of its prize, dropping from its
+/// stride to standing as the original's does. Braked, it slowed 50 to 100 m out and came to every prize later (the
+/// capture review, 7 Dec). Mission 1's player mech, drawn as the Mad Cat, runs to capture the nearest building past
+/// 90 m, the mission's other units asleep (none blocks the capture) and its turrets on the mech's side.
+/// </summary>
+TEST_CASE_ISOLATED("game: with MechBraking a mech sent to capture isn't braked: it runs until the capture halts it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    GMechBraking = 1;
+    REQUIRE_EQ(MCMechBrakingVersion(), BrakingVersion2);
+    const auto mech = std::static_pointer_cast<MCBattleMech>(GetMoverFromPartId(0x200));
+    REQUIRE(mech != nullptr);
+    const auto actor = std::static_pointer_cast<MCMechActor>(mech->Appearance);
+    const std::shared_ptr<MCSpriteTree> tree = MCTestGame::FindMechTree("madcat");
+    REQUIRE(tree != nullptr);
+    tree->PreloadGestures();
+    REQUIRE_EQ(actor->Init(tree, mech), 0);
+    const int32_t side = mech->GetAlignment();
+    constexpr float NearestMetres = 90.0f;
+    std::shared_ptr<MCBuilding> prize;
+    float prizeMetres = std::numeric_limits<float>::max();
+    static_cast<void>(ObjectList()->FindIf(
+        [&](MCBaseObject& object)
+        {
+            const auto* game = dynamic_cast<MCGameObject*>(&object);
+            const auto shared =
+                game != nullptr
+                    ? std::dynamic_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(game->PartId))
+                    : nullptr;
+
+            if (shared == nullptr || shared == mech)
+            {
+                return false;
+            }
+
+            if (const auto building = std::dynamic_pointer_cast<MCBuilding>(shared); building != nullptr)
+            {
+                const float metres = GroundMetres(building->GetPosition(), mech->GetPosition());
+                prize = metres >= NearestMetres && metres < prizeMetres ? building : prize;
+                prizeMetres = prize == building ? metres : prizeMetres;
+            }
+            else if (const auto turret = std::dynamic_pointer_cast<MCTurret>(shared); turret != nullptr)
+            {
+                turret->SetAlignment(side);
+            }
+            else if (const auto mover = std::dynamic_pointer_cast<MCMover>(shared); mover != nullptr)
+            {
+                if (mover->GetPilot() != nullptr)
+                {
+                    mover->GetPilot()->ClearMoveOrders();
+                    mover->GetPilot()->ClearAttackOrders();
+                }
+
+                mover->SetAwake(0);
+            }
+
+            return false;
+        }));
+    REQUIRE(prize != nullptr);
+    prize->Captureable = true;
+    prize->SetAlignment(side == 0 ? 1 : 0);
+    std::cout << std::format("  capturing {} from {:.0f} m\n", prize->Name, prizeMetres);
+
+    constexpr float FrameSeconds = 1.0f / 15.0f;
+    constexpr int32_t MostFrames = 900;
+    constexpr int32_t AfterFrames = 15;
+    constexpr uint8_t Runs = 1;
+    MCTacticalOrder order;
+    order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Capture, 0);
+    order.Target = prize;
+    order.MoveParams.WayPath.Mode[0] = Runs;
+    mech->HandleTacticalOrder(order, 1, 0);
+    const std::shared_ptr<MCMechWarrior> pilot = mech->GetPilot();
+    const auto captured = [&] { return prize->IsCaptured() != 0 || prize->GetAlignment() == side; };
+    bool unbraked = false;
+    bool planned = false;
+    bool walkToStand = false;
+    bool dropped = false;
+    int32_t after = 0;
+
+    for (int32_t frame = 0; frame < MostFrames && after < AfterFrames; ++frame)
+    {
+        const int32_t before = actor->CurrentGesture;
+        MCTestGame::RunFrame(FrameSeconds);
+        unbraked = unbraked || pilot->MoveUnbraked();
+        planned = planned || actor->PlannedStop;
+        walkToStand = walkToStand || actor->CurrentGesture == MCStopGesture::WalkToStand;
+        dropped = dropped || ((before == MCStopGesture::Walk || before == MCStopGesture::Run) &&
+                              actor->CurrentGesture == MCStopGesture::Stand);
+        after = captured() ? after + 1 : 0;
+    }
+
+    std::cout << std::format("  captured {}, braked {}, stood {} m from it\n", captured(), planned,
+                             static_cast<int32_t>(GroundMetres(mech->GetPosition(), prize->GetPosition())));
+    REQUIRE(captured());
+    CHECK(unbraked);
+    CHECK(!pilot->MoveUnbraked());
+    CHECK(!planned);
+    CHECK(!walkToStand);
+    CHECK(dropped);
+    CHECK(GroundMetres(mech->GetPosition(), prize->GetPosition()) < 30.0f);
+    GMechBraking = 0;
+}
+
+/// <summary>
+/// With MechBraking a mech knocked down as it brakes to a halt falls at once (MCMechActor::CutBrakedStop), as from its
+/// stride. A braked stop plays as one transition, which a fall once waited out, the mech walking on with its fall
+/// waiting (the capture review's live fire, 7 Dec: 12 of 206 runs, up to 44 m). Mission 1's player mech, drawn as the
+/// Mad Cat, runs 145 m and fails a piloting check (MCMover::PilotingCheckPending) as its run to walk plays, and on the
+/// next run as its walk to stand plays.
+/// </summary>
+TEST_CASE_ISOLATED("game: with MechBraking a mech knocked down as it brakes to a halt falls at once")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    GMechBraking = 1;
+    const auto mech = std::static_pointer_cast<MCBattleMech>(GetMoverFromPartId(0x200));
+    REQUIRE(mech != nullptr);
+    const auto actor = std::static_pointer_cast<MCMechActor>(mech->Appearance);
+    const std::shared_ptr<MCSpriteTree> tree = MCTestGame::FindMechTree("madcat");
+    REQUIRE(tree != nullptr);
+    tree->PreloadGestures();
+    REQUIRE_EQ(actor->Init(tree, mech), 0);
+    constexpr float FrameSeconds = 1.0f / 15.0f;
+    constexpr float RunMetres = 145.0f;
+    constexpr int32_t MostFrames = 900;
+    constexpr int32_t FallFrames = 2;
+    constexpr uint32_t RunParam = 1;
+    // The fall gestures the transition table lists first from a run, a walk or a stand.
+    constexpr int32_t FirstFall = 14;
+    constexpr int32_t LastFall = 19;
+    const auto stands = [&] { return actor->CurrentGesture == MCStopGesture::Stand && !actor->InTransition; };
+    float way = 30.0f;
+
+    for (const int32_t knockedIn : {MCStopGesture::RunToWalk, MCStopGesture::WalkToStand})
+    {
+        MCTest::Scope scope(std::format("knocked down in gesture {}", knockedIn));
+        int32_t frame = 0;
+
+        // Up and standing first (after the last fall, it gets up).
+        for (; frame < MostFrames && !stands(); ++frame)
+        {
+            MCTestGame::RunFrame(FrameSeconds);
+        }
+
+        REQUIRE(stands());
+        mech->GetPilot()->OrderMoveToPoint(0, 1, MCOrderOrigin::Player, PointAlong(mech->GetPosition(), way, RunMetres),
+                                           -1, RunParam);
+        way += 180.0f;
+
+        for (frame = 0; frame < MostFrames && !(actor->PlannedStop && actor->CurrentGesture == knockedIn); ++frame)
+        {
+            MCTestGame::RunFrame(FrameSeconds);
+        }
+
+        REQUIRE(actor->PlannedStop);
+        REQUIRE_EQ(actor->CurrentGesture, knockedIn);
+        mech->PilotingCheckPending = true;
+
+        for (frame = 0;
+             frame < FallFrames && !(actor->CurrentGesture >= FirstFall && actor->CurrentGesture <= LastFall); ++frame)
+        {
+            MCTestGame::RunFrame(FrameSeconds);
+        }
+
+        std::cout << std::format("  knocked down in {}: gesture {} after {} frames\n", knockedIn, actor->CurrentGesture,
+                                 frame);
+        CHECK(actor->CurrentGesture >= FirstFall);
+        CHECK(actor->CurrentGesture <= LastFall);
+        CHECK(!actor->PlannedStop);
+        CHECK(!mech->PilotingCheckPending);
     }
 
     GMechBraking = 0;
@@ -2612,14 +2801,15 @@ TEST_CASE_ISOLATED(
 /// server sends each mover's next cells (up to four, its own first), ever fewer as it closes on its move's end, then its
 /// own cell alone; a mover held up (its path paused) sends its own cell straight after a full chunk. The guest takes the
 /// move as held up while the latest chunk with a cell to go was full, and as there once one showed the end; a chunk of
-/// its own cell alone keeps the last word. A mech yet to move isn't held up. With MechBraking the guest fits a stop only
-/// to the end a chunk showed, and keeps that end past a chunk of the step being walked into. A server that says so in a
+/// its own cell alone keeps the last word. A mech yet to move isn't held up. The guest keeps the end a chunk showed
+/// (ChunkMoveEnd, where earlier builds' braking fitted its stop; no match brakes since 7 Dec) past a chunk of the step
+/// being walked into. A server that says so in a
 /// chunk with room left (MCChunkWord) is taken at its word: a mech held up in its move's last cells is sent its own cell
 /// with the move going on, and a chunk ending at a leg's end before the next leg is planned goes on too (the guest's
 /// mech once stood there, or braked to a halt the host's never made); its own cell where the move ends is there.
 /// </summary>
 TEST_CASE_ISOLATED("game: a multiplayer guest takes a mech's move as going on when the server's moves stop short, and "
-                   "as ending where they count down to (held strides let go, braking fitted to that end)")
+                   "as ending where they count down to (held strides let go, that end kept)")
 {
     if (!MCTestGame::Available())
     {
@@ -2634,7 +2824,7 @@ TEST_CASE_ISOLATED("game: a multiplayer guest takes a mech's move as going on wh
     REQUIRE(MultiPlayer()->IsServer == 0);
 
     // Whether the guest takes the move as going on past the server's chunk of <cells> cells on east, from <from> cells
-    // east of the mech's own: held up (HDStops), and so not ending there (MechBraking: no stop planned at its end).
+    // east of the mech's own: held up (HDStops), and so not ending there (no end kept).
     constexpr int32_t East = 2;
     const MCMovePath steps{};
     const auto goesOn = [&](int32_t cells, int32_t from, MCChunkWord word = MCChunkWord::None)
@@ -2672,8 +2862,8 @@ TEST_CASE_ISOLATED("game: a multiplayer guest takes a mech's move as going on wh
     CHECK(goesOn(1, 1));
     CHECK(goesOn(1, 1));
 
-    // Going on, then counting down to the move's end (three cells east), and there. The end stays where braking
-    // fits the stop to, past a chunk of the step being walked into (a leg's end) or of the cell it stands in.
+    // Going on, then counting down to the move's end (three cells east), and there. The end stays, past a chunk of the
+    // step being walked into (a leg's end) or of the cell it stands in.
     CHECK(goesOn(Full, 0));
     CHECK(!goesOn(3, 1));
     const MCVector3D end = pathEnd();

@@ -1278,7 +1278,7 @@ auto MCBattleMech::UpdatePathLock(int set) -> void
     const bool stepsLeft = path.NumStepsWhenNotPaused > 0 && path.CurStep < path.NumStepsWhenNotPaused;
     std::optional<MCPathRangeLock> wanted;
 
-    if (IsDestroyed() != 0 || IsDisabled() != 0 || warrior->MoveOrders.YieldTime > -1.0f ||
+    if (IsDestroyed() != 0 || IsDisabled() != 0 || warrior->MoveOrders.YieldTime > -1.0f || warrior->MoveUnbraked() ||
         (stepsLeft && !MoveEndsWith(path)))
     {
         wanted.reset();
@@ -1388,6 +1388,18 @@ auto MCBattleMech::PlanStop(int32_t& newGestureStateGoal) -> void
     std::optional<float> metresLeft;
     StopStep.reset();
     EndStopStep.reset();
+
+    // Port-only (MechBraking version 2): a capture plans no stop and keeps the original's pace (no walking behind a
+    // slower unit, no run held back); the capture halts it. A stop planned for an earlier move gives way while its
+    // stride still plays, and plays out once in its stopping art.
+    if (warrior->MoveUnbraked())
+    {
+        HeldToWalk = false;
+        Following = false;
+        static_cast<void>(actor.CancelPlannedStop());
+        static_cast<void>(actor.FitStop(std::nullopt));
+        return;
+    }
 
     if ((stepsLeft || end.has_value()) && (keepsGoing || actor.PlannedStop) && MoveEndsWith(path))
     {

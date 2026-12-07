@@ -52,7 +52,7 @@ MCMapOptions MCReadMapOptions(MCFitIniFile& facts, std::string_view map)
         options.Set |= MPMatchOptionRules(key.Flag);
     }
 
-    options.Rules = read.Rules.value_or(MCMatchRule::BrakingFromPrefs) & options.Set;
+    options.Rules = read.Rules.value_or(0) & options.Set;
 
     if (options.Set != 0)
     {
@@ -110,9 +110,8 @@ MCMatchOptions MCMapOptionsOver(const MCMatchOptions& own, const MCMapOptions& m
         return own;
     }
 
-    // As chosen rules have them: none is braking as the PREFS say (MCWantedRules), which a map's braking replaces.
     MCMatchOptions over = own;
-    over.Rules = (own.Rules.value_or(MCMatchRule::BrakingFromPrefs) & ~set) | (map.Rules & set);
+    over.Rules = (own.Rules.value_or(0) & ~set) | (map.Rules & set);
     return over;
 }
 

@@ -24,8 +24,8 @@ look back.
   splash in them, the rain catches the lights at dusk and night, and the snow settles as the mission goes on. A mission
   has the weather its map maker set, or every mission has the weather you choose.
 - **Motion.** Walking mechs and the scrolling view move smoothly instead of a whole pixel at a time, and mechs turn
-  smoothly. BRAKING (it changes play) has mechs brake to a halt through the stopping art the original drew, instead of
-  stopping dead.
+  smoothly. BRAKING (off by default, never in multiplayer; it changes play) has mechs brake to a halt
+  through the stopping art the original drew, instead of stopping dead.
 - **Effects.** Flecks, debris, smoke, embers, splashes and wakes. The biggest blasts shake the screen. Mechs leave
   footprints where they step, and more prints and craters stay.
 - **Sound.** The music, effects and voices, cleaner, the voices heard over the battle; rain and thunder.
@@ -133,7 +133,7 @@ mission, points, tech bases and teams set. Guests need no extra options.
 | `-slot <player> <team> <slot>`        | Puts the player named `-player` on team 1 or 2, in slot 0 to 2 (the slot decides the player's drop zones). One per player, up to six. |
 | `-matchweather <weather>`             | The match's weather: `clear`, `rain`, `downpour`, `lightsnow`, `snow` or `blizzard`. Without it (or with `mission`), the mission's own. It changes play as [A Mission's Weather](#a-missions-weather) says. |
 | `-matchtime <time>`                   | The time of day every player sees: `day`, `dusk` or `night`. Without it (or with `mission`), the mission's own. Units see as far as in a mission set then: at dusk 0.8 of the day's sight, at night 0.6 (or 0.5 with the [lights](#a-missions-time-of-day), when every player's game has them). |
-| `-matchbraking <on\|off>`             | Whether mechs brake to a halt. Without it (or with `prefs`), the host's `MechBraking`. |
+| `-matchbraking <on\|off>`             | Taken for launchers that pass it, and changes nothing: no match brakes. |
 | `-matchartillery <on\|off>`           | Off: commanders get no artillery strikes. On (the original's) without it. |
 | `-matchprobes <on\|off>`              | Off: commanders get no sensor probes or camera drones. On without it. |
 | `-matchsensors <on\|off>`             | Off: units find their foes by sight alone: no unit's or sensor tower's sensors (a commander's sensor probe still senses). On without it. |
@@ -150,7 +150,7 @@ launcher should check the files match.
 The host picks the same options in the game, under the room's **MATCH OPTIONS**, and a host started with them but no
 `-matchmap` opens the room with them chosen. Each is played only if every player's game has it: every build says what
 it has when the session screen opens (and when asked for a mission file), the host passes on what each said, and while
-a player's game lacks an option, the match plays the mission's own (braking off; artillery, probes, sensors, mines,
+a player's game lacks an option, the match plays the mission's own (artillery, probes, sensors, mines,
 elite pilots and every weapon on) and every player's MATCH OPTIONS names the players whose games lack it. A game that
 says nothing, as the original's, lacks them all. A player with WEATHER or HD LIGHTING off still sees the original's
 clear day.
@@ -339,9 +339,9 @@ computer's units, a third side, and the mission's weather and night.
   whom it fights: **Both teams**, or alongside **Team 1** or **Team 2**.
 - **Mission > Time Limit** sets the match's time limit in minutes (0 for none), for the mission and its room alike. It
   was on **Settings--Team 1**.
-- **Mission > Match Options** sets the value each row of the room's **MATCH OPTIONS** starts at (BRAKING, ARTILLERY,
-  PROBES, SENSORS, MINES, MOST SKILLED PILOT and each weapon family), or leaves it to the host (**HOST'S CHOICE**). The
-  host can still change any of them.
+- **Mission > Match Options** sets the value each row of the room's **MATCH OPTIONS** starts at (ARTILLERY, PROBES,
+  SENSORS, MINES, MOST SKILLED PILOT and each weapon family), or leaves it to the host (**HOST'S CHOICE**). The host
+  can still change any of them.
 - **The status bar** names the mission's time of day and weather and, on a match map, counts its units and turrets and
   says what it needs: **ANY GAME** for a map every game plays, or what a player's game must have to join its room, such
   as **REDUX HD: TURRETS, UNITS, WEATHER**.

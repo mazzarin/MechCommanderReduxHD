@@ -108,8 +108,8 @@ bool MPIsMatchOptionFlag(std::string_view word);
 
 /// <summary>
 /// Reads a match option of the command line into <paramref name="options"/>: <paramref name="flag"/> -matchweather
-/// (clear, rain, downpour, lightsnow, snow or blizzard), -matchtime (day, dusk or night), -matchbraking (on or off),
-/// any of them <c>mission</c> (or for braking <c>prefs</c>) for the choice it would have without, -matchpilot (elite, as
+/// (clear, rain, downpour, lightsnow, snow or blizzard), -matchtime (day, dusk or night), either <c>mission</c> for the
+/// mission's own, -matchbraking (on, off or prefs: taken, but no match brakes since 7 Dec), -matchpilot (elite, as
 /// the original, veteran, regular or green: the most skilled pilot for hire), or an on/off ban flag (-matchartillery,
 /// -matchprobes, -matchsensors, -matchmines, and each weapon family's: -matchlrms, -matchsrms, -matchthunderbolts,
 /// -matchppcs, -matchlasers, -matchpulselasers, -matchflamers, -matchautocannons, -matchgauss, -matchmachineguns, -matchlongtoms: on,
@@ -120,7 +120,7 @@ bool MPReadMatchOption(std::string_view flag, std::string_view value, MCMatchOpt
 
 /// <summary>
 /// Port-only (Redux HD): the rules (MCMatchRule bits) match option flag <paramref name="flag"/> sets: an on/off ban
-/// flag's rule, -matchpilot's ranks, -matchbraking's braking; none for the weather's and time of day's, or another word.
+/// flag's rule, -matchpilot's ranks; none for the weather's, time of day's and braking's, or another word.
 /// </summary>
 uint32_t MPMatchOptionRules(std::string_view flag);
 

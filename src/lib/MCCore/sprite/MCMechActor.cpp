@@ -46,6 +46,10 @@ namespace
     /// <summary>Per gesture, the state gesture it counts as for the transitions (-1: none).</summary>
     constexpr std::array<int32_t, 10> EquivalentGestureArray = {0, -1, 1, -1, 2, -1, -1, 3, -1, 0};
 
+    /// <summary>The gesture goals that fall (forward, then backward; MCMechActor::SetGestureGoal).</summary>
+    constexpr int32_t FirstFallGoal = 7;
+    constexpr int32_t LastFallGoal = 8;
+
     /// <summary>
     /// Port-only (SPEC-first-use.md): how many of the frames a gesture to come starts on are read ahead sooner, at the
     /// facings either side too (MCMechActor::ReadAhead): the first draws the frame the gesture starts, the next a game
@@ -431,6 +435,13 @@ auto MCMechActor::SetGestureGoal(int32_t goal) -> int32_t
     if (state == goal)
     {
         return static_cast<int32_t>(0xeade0001);
+    }
+
+    // Port-only (MechBraking version 2): a fall doesn't wait out a braked stop.
+    if (goal >= FirstFallGoal && goal <= LastFallGoal && PlannedStop && InTransition &&
+        MCMechBrakingVersion() >= BrakingVersion2)
+    {
+        CutBrakedStop();
     }
 
     if (InTransition)
@@ -1052,6 +1063,18 @@ auto MCMechActor::EndQuickStop() -> void
     QuickEntry.reset();
     QuickLoops = false;
     StrideRate = 1.0f;
+}
+
+auto MCMechActor::CutBrakedStop() -> void
+{
+    const bool runs = CurrentGesture == MCStopGesture::Run || CurrentGesture == MCStopGesture::RunToWalk;
+    CurrentStateGesture = runs ? MCStopState::Run : MCStopState::Walk;
+    InTransition = false;
+    GestureGoal = -1;
+    NextGesture = -1;
+    TransitionStep = 0;
+    GestureDone = false;
+    EndQuickStop();
 }
 
 int GHdStops = 0;

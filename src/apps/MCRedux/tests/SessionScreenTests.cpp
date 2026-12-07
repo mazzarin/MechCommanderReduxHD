@@ -170,7 +170,7 @@ TEST_CASE_ISOLATED(
     Settle();
     REQUIRE(RoomScreenShown());
     MCRoomScreen& room = *RoomScreen();
-    CheckMenusFrames("room host", {0xeb478729, 0x32d13c98, 0xb45d50c8});
+    CheckMenusFrames("room host", {0xd1384db2, 0xcc3f8dda, 0x94da9002});
 
     // The teams picked, points and tech bases set, a line each way in the chat.
     room.PressJoin(hostId, MCRoomModel::Team1);
@@ -188,7 +188,7 @@ TEST_CASE_ISOLATED(
     CHECK(teams.Team2.front() == "Ann");
     CHECK_EQ(teams.Points1, std::string("300,000"));
     CHECK_EQ(teams.Tech2, std::string("Clan"));
-    CheckMenusFrames("room teams", {0x9f014950, 0xcbfcb09f, 0xf2de2fc1});
+    CheckMenusFrames("room teams", {0xc0b28233, 0xdef1611d, 0x5928cbbb});
     menus.SetClock({});
 
     // CHOOSE MAP: the room packets by name, the first picked; from the keys, the next.
@@ -227,12 +227,12 @@ TEST_CASE_ISOLATED(
                                      return name;
                                  }));
     CHECK_EQ(choose.Picked(), 0);
-    CheckMenusFrames("room choose map", {0x9ac317f0, 0xf8e2695e, 0x2be0086b});
+    CheckMenusFrames("room choose map", {0x2e5a1d07, 0xa88c8ff5, 0x7851facd});
     // The keys' focus is on the picked map: Down picks the next.
     MCScreenInput::RealKey(SDL_SCANCODE_DOWN);
     Settle();
     CHECK_EQ(choose.Picked(), 1);
-    CheckMenusFrames("room choose map keys", {0x177b8dde, 0xe143f09d, 0xd37c5afb});
+    CheckMenusFrames("room choose map keys", {0x0aef50d7, 0xf4435d2e, 0x26bd3a13});
 
     // Capture Base (Locked): its description longer than its place, scrolling with its rail and fade, its banners the
     // menus' own.
@@ -240,7 +240,7 @@ TEST_CASE_ISOLATED(
     REQUIRE(locked != choose.Maps().end());
     choose.Pick(static_cast<int>(locked - choose.Maps().begin()));
     Settle();
-    CheckMenusFrames("room choose map locked", {0xf587cd74, 0x9aaaeab5, 0x25421309});
+    CheckMenusFrames("room choose map locked", {0x509bf72f, 0x99be0fce, 0xc011da63});
 
     // Capture Base: its points and no time limit, CHOOSE loads it (the guest has the same file).
     const auto capture = std::ranges::find(choose.Maps(), std::string("CPTRBASE"), &MCMatchMap::File);
@@ -249,7 +249,7 @@ TEST_CASE_ISOLATED(
     CHECK_EQ(MCChooseMapWindow::FactsOf(*capture), std::string("300,000 RP a team. No time limit."));
     choose.Pick(static_cast<int>(capture - choose.Maps().begin()));
     Settle();
-    CheckMenusFrames("room choose map picked", {0x80f85d8f, 0x0bf1d0b7, 0x64caacea});
+    CheckMenusFrames("room choose map picked", {0xcb7ce82c, 0x3f87528c, 0x4f8bedcb});
     guest.AnswerFiles(MCMissionDataHash(GamePath(SavePath, "CPTRBASE", ".mpk")));
     choose.PressChoose();
     REQUIRE(SettleUntil([&] { return guest.MissionsLoaded() == 1; }));
@@ -257,7 +257,7 @@ TEST_CASE_ISOLATED(
     CHECK(!ChooseMapWindowShown());
     CHECK_EQ(room.Seen().Map, std::string("Capture Base"));
     CHECK(!room.Seen().MapText.empty());
-    CheckMenusFrames("room map", {0x03ddf159, 0x8798e46b, 0x60b4c31d});
+    CheckMenusFrames("room map", {0x04e09d3a, 0x2f148f4d, 0x9fccf747});
 
     // CHANGE opens it again, the room's map picked; ENTER on it (the keys' focus there) chooses it again, as its row's
     // ENTER does in every list.
@@ -283,15 +283,15 @@ TEST_CASE_ISOLATED(
     MCTestGuest::PressInRoom("view-options");
     REQUIRE(MatchOptionsWindowShown());
     MCMatchOptionsWindow& options = *MatchOptionsWindow();
-    CheckMenusFrames("match options forces", {0xf98c1bd3, 0x3840873d, 0xe891cd0d});
+    CheckMenusFrames("match options forces", {0x7c9e942f, 0xd5dfd630, 0x02689acc});
     options.ShowTab(MCMatchOptionsWindow::MCTab::Play);
     Settle();
-    CheckMenusFrames("match options play", {0x56e93e71, 0x9da15dbf, 0xce70b312});
+    CheckMenusFrames("match options play", {0x9770bf75, 0x4a8bba53, 0xf5764634});
     // Q and E move the tabs, as the briefing's do.
     MCScreenInput::RealKey(SDL_SCANCODE_E);
     Settle();
     CHECK(options.Tab() == MCMatchOptionsWindow::MCTab::Weapons);
-    CheckMenusFrames("match options weapons", {0x541cb23b, 0x4380af47, 0xd4daf45f});
+    CheckMenusFrames("match options weapons", {0x0365f490, 0x837f5060, 0x76bdfa36});
     options.PressDone();
     Settle();
 }
@@ -455,7 +455,7 @@ TEST_CASE_ISOLATED("game: a LAN guest's room shows the map its host loads, and w
     CHECK_EQ(seen.Points1, std::string("300,000"));
     CHECK_EQ(seen.Points2, std::string("300,000"));
     CHECK_EQ(seen.Status, std::string("Waiting for Bob to choose the teams."));
-    CheckMenusFrames("room guest map", {0x328d2292, 0xd3ca2255, 0x0e771f48});
+    CheckMenusFrames("room guest map", {0xdd01cf7f, 0x873ab4c5, 0xb84901a8});
 
     // Bob on team 1, Ann on team 2 with the Clan's mechs, a line each way: the room waits for Bob to begin planning.
     bob.SendJoinTeam(ann, bob.Id(), MCRoomModel::Team1, 0);
@@ -475,7 +475,7 @@ TEST_CASE_ISOLATED("game: a LAN guest's room shows the map its host loads, and w
     CHECK(seen.Team2.front() == "Ann");
     CHECK_EQ(seen.Map, std::string("Capture Base"));
     CHECK_EQ(seen.Status, std::string("Waiting for Bob to begin planning."));
-    CheckMenusFrames("room guest", {0x18acc5a8, 0x5cd675fd, 0x4ec21b8c});
+    CheckMenusFrames("room guest", {0xc3427981, 0xd323c7bd, 0x2484c410});
 
     // A guest's MATCH OPTIONS: VIEW, the values, the host setting them.
     MCTestGuest::PressInRoom("view-options");
@@ -483,7 +483,7 @@ TEST_CASE_ISOLATED("game: a LAN guest's room shows the map its host loads, and w
     MCMatchOptionsWindow& options = *MatchOptionsWindow();
     options.ShowTab(MCMatchOptionsWindow::MCTab::Weapons);
     Settle();
-    CheckMenusFrames("match options guest", {0xabb5fee1, 0x648dd687, 0xf7e0859d});
+    CheckMenusFrames("match options guest", {0x9dab30ca, 0xa4994360, 0x03927d8b});
     options.PressDone();
     Settle();
 
@@ -497,7 +497,7 @@ TEST_CASE_ISOLATED("game: a LAN guest's room shows the map its host loads, and w
     CHECK(!seen.MapText.empty());
     CHECK_EQ(seen.Points1, std::string("600,000"));
     CHECK_EQ(seen.Status, std::string("Waiting for Bob to begin planning."));
-    CheckMenusFrames("room guest change map", {0xe767355d, 0x1c584429, 0x356deb1d});
+    CheckMenusFrames("room guest change map", {0xa7f63430, 0x1358a7e1, 0xa665f7d9});
 
     // A 1998 map its packet names by its file's abbreviation (DValley): the room shows the app's name; the room keeps
     // the packet's own, which it sends (the service lists it, other builds read it).
@@ -1307,18 +1307,17 @@ namespace
     /// <summary>The MATCH OPTIONS list's rows (logistics/MCMatchOptionRows.cpp): its headings and its options.</summary>
     constexpr int32_t WeatherRow = 1;
     constexpr int32_t TimeRow = 2;
-    constexpr int32_t BrakingRow = 3;
-    constexpr int32_t ArtilleryRow = 4;
-    constexpr int32_t ProbesRow = 5;
-    constexpr int32_t SensorsRow = 6;
-    constexpr int32_t MinesRow = 7;
-    constexpr int32_t PilotRow = 8;
+    constexpr int32_t ArtilleryRow = 3;
+    constexpr int32_t ProbesRow = 4;
+    constexpr int32_t SensorsRow = 5;
+    constexpr int32_t MinesRow = 6;
+    constexpr int32_t PilotRow = 7;
     /// <summary>The WEAPONS heading, its families' rows after it (WeaponFamilies' order).</summary>
-    constexpr int32_t WeaponsRow = 9;
-    constexpr int32_t FirstWeaponRow = 10;
+    constexpr int32_t WeaponsRow = 8;
+    constexpr int32_t FirstWeaponRow = 9;
     constexpr int32_t WeaponRows = static_cast<int32_t>(WeaponFamilies.size());
-    constexpr std::array RuleRows = {WeatherRow, TimeRow,  BrakingRow, ArtilleryRow, ProbesRow,
-                                     SensorsRow, MinesRow, PilotRow,   WeaponsRow};
+    constexpr std::array RuleRows = {WeatherRow, TimeRow,  ArtilleryRow, ProbesRow,
+                                     SensorsRow, MinesRow, PilotRow,     WeaponsRow};
 
     /// <summary>Every row held when a player's game has no rule of the match's: the rules' rows and the weapons'.</summary>
     std::vector<int32_t> HeldRows()
@@ -1781,7 +1780,7 @@ TEST_CASE_ISOLATED("game: a room shows MCO's waiting players, and its host lets 
     CHECK_EQ(seen.Status, std::string("Waiting for Kerensky to get ready."));
     CHECK_EQ(seen.Start, std::string("Let in"));
     CHECK(!seen.CanLetIn);
-    CheckMenusFrames("room let in off", {0x8a96e11a, 0x442fdb06, 0xe7d14caa});
+    CheckMenusFrames("room let in off", {0xa4ef8c01, 0x8954727c, 0x372a3acc});
     MCTestGuest::PressInRoom("begin");
     room.PressLetIn();
     Settle();
@@ -1793,7 +1792,7 @@ TEST_CASE_ISOLATED("game: a room shows MCO's waiting players, and its host lets 
     seen = room.Seen();
     CHECK_EQ(seen.Status, std::string("Clanner and Kerensky are waiting in MechCommander Online."));
     CHECK(seen.CanLetIn);
-    CheckMenusFrames("room let in", {0x237313a0, 0x0d138b8f, 0x7dedd1d8});
+    CheckMenusFrames("room let in", {0x86bb29ab, 0xb5680d39, 0x3d5a00b2});
     Rml::Element* button = MCTestGuest::ElementOf(room, "begin");
     REQUIRE(button != nullptr);
     button->Focus(true);
@@ -1808,7 +1807,7 @@ TEST_CASE_ISOLATED("game: a room shows MCO's waiting players, and its host lets 
     seen = room.Seen();
     CHECK_EQ(seen.Status, std::string("Couldn't let Clanner and Kerensky in. Try again."));
     CHECK(seen.CanLetIn);
-    CheckMenusFrames("room let in failed", {0x6a07f232, 0x4a718076, 0x7f9c5c55});
+    CheckMenusFrames("room let in failed", {0x08ed52c9, 0x9b915bd8, 0x05c143fb});
     MCMcoSeats::FailLetInForTests(false);
     MCTestGuest::PressInRoom("begin");
     CHECK_EQ(MCMcoSeats::LetInsForTests(), 3);
@@ -1930,11 +1929,11 @@ TEST_CASE_ISOLATED("game: the host's REMOVE on a room's card asks first, by a ri
     CHECK(cardOf("data-remove", annId)->IsPseudoClassSet("focus-visible"));
     REQUIRE(!room.Keys.empty());
     CHECK_EQ(room.Keys.front().Does, std::string("Remove"));
-    CheckMenusFrames("room remove card", {0x5439e5f7, 0x1361dda6, 0x550ef1fb});
+    CheckMenusFrames("room remove card", {0xa9511e96, 0xdca59a26, 0xdea571a3});
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Settle();
     REQUIRE_EQ(RemoveQuestion(), std::string("Remove Ann from the game? They can't come back for 10 minutes."));
-    CheckMenusFrames("room remove", {0x4aa273a8, 0x74159385, 0x96238f14});
+    CheckMenusFrames("room remove", {0xe7aeef20, 0x13a46562, 0xe063ea79});
     PressRemoveAnswer();
     REQUIRE(SettleUntil([&] { return ann.Lost(); }));
     Settle();
@@ -1988,9 +1987,9 @@ TEST_CASE("session screen: a held match option tells whose game doesn't have it 
 /// Port: MATCH OPTIONS (SPEC-menus.md's stage 4: a window over the remade room, the room's CHANGE) shows the match's
 /// options on FORCES, PLAY and WEAPONS, the 1998 tab's rows and no others. The match plays the host's choices as far as
 /// every player's build plays them: while the guest's says nothing (as the original's) every option is held at the
-/// mission's own (or off), saying whose game hasn't it; a build of the braking's round frees braking; one of the first
-/// match options the weather, not the time of day (its sight is a rule of its own); one that plays them all, every
-/// option. The host's changes are the match's and go to the guest at once, as do the options when the room opens; a
+/// mission's own (or off), saying whose game hasn't it; a build of the braking's round frees none (braking no row since
+/// 7 Dec, and never sent, an earlier launcher's choice of it too); one of the first match options neither the weather
+/// nor the time of day (its sight is a rule of its own); one that plays them all, every option. The host's changes are the match's and go to the guest at once, as do the options when the room opens; a
 /// guest reads the values, the host setting them; DONE goes back to the room.
 /// </summary>
 TEST_CASE_ISOLATED("game: the room's MATCH OPTIONS sets the match's options and sends them")
@@ -2012,7 +2011,7 @@ TEST_CASE_ISOLATED("game: the room's MATCH OPTIONS sets the match's options and 
     MCMultiPlayer& game = *MultiPlayer();
 
     // The guest who joins is shown the room (its game says nothing: an older build's), and the host chooses options its
-    // game hasn't (chosen first, they would turn it away).
+    // game hasn't (chosen first, they would turn it away), braking with them as an earlier launcher chose it.
     Guest guest;
     REQUIRE(guest.Join(*manager.DirectPlay, OptionsHostAddress));
     REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(guest.Id()); }));
@@ -2042,15 +2041,13 @@ TEST_CASE_ISOLATED("game: the room's MATCH OPTIONS sets the match's options and 
     MCMatchOptionsWindow& window = *MatchOptionsWindow();
     CHECK(window.Tab() == MCMatchOptionsWindow::MCTab::Forces);
     CHECK(MCMatchOptionsWindow::RowsOf(MCMatchOptionsWindow::MCTab::Forces) == std::vector{PilotRow});
-    const std::vector<int32_t> playRows = {WeatherRow, TimeRow,    BrakingRow, ArtilleryRow,
-                                           ProbesRow,  SensorsRow, MinesRow};
+    const std::vector<int32_t> playRows = {WeatherRow, TimeRow, ArtilleryRow, ProbesRow, SensorsRow, MinesRow};
     CHECK(MCMatchOptionsWindow::RowsOf(MCMatchOptionsWindow::MCTab::Play) == playRows);
     CHECK_EQ(MCMatchOptionsWindow::RowsOf(MCMatchOptionsWindow::MCTab::Weapons).size(),
              static_cast<size_t>(WeaponRows));
     const auto value = [&window](int32_t row) { return window.Seen(row).Value; };
     CHECK_EQ(value(WeatherRow), std::string("Mission's"));
     CHECK_EQ(value(TimeRow), std::string("Mission's"));
-    CHECK_EQ(value(BrakingRow), std::string("Off"));
 
     for (const int32_t row : {ArtilleryRow, ProbesRow, SensorsRow, MinesRow})
     {
@@ -2082,23 +2079,21 @@ TEST_CASE_ISOLATED("game: the room's MATCH OPTIONS sets the match's options and 
     CHECK(game.MatchOptions.Weather == MCWeatherKind::Rain);
     SaveShot("match options 1 held", ScreenHash());
 
-    // A build of the braking's round: braking, not the weather or time of day.
+    // A build of the braking's round: no row freed, braking not sent.
     const uint32_t hostId = manager.MyPlayer()->Id;
     guest.SendRules(hostId, MCMatchRule::MechBraking);
     Settle();
-    CHECK(held(BrakingRow).empty());
-    CHECK(window.Seen(BrakingRow).Set);
-    CHECK_EQ(value(BrakingRow), std::string("On"));
     CHECK_EQ(held(WeatherRow), std::string(NotInGuests));
     CHECK_EQ(held(TimeRow), std::string(NotInGuests));
-    sentIs(MissionOwn, MissionOwn, MCMatchRule::MechBraking);
+    CHECK_EQ(held(ArtilleryRow), std::string(NotInGuests));
+    sentIs(MissionOwn, MissionOwn, 0);
 
     // A build of the first match options: neither the weather (it hasn't its play) nor the time of day (its sight).
     guest.SendRules(hostId, MCMatchRule::MechBraking | MCMatchRule::MatchWeather | MCMatchRule::MatchTimeOfDay);
     Settle();
     CHECK_EQ(held(WeatherRow), std::string(NotInGuests));
     CHECK_EQ(held(TimeRow), std::string(NotInGuests));
-    sentIs(MissionOwn, MissionOwn, MCMatchRule::MechBraking);
+    sentIs(MissionOwn, MissionOwn, 0);
 
     // A build of the time of day's sight (night's first version, without the lights): the time of day at that
     // version, not the weather.
@@ -2108,7 +2103,7 @@ TEST_CASE_ISOLATED("game: the room's MATCH OPTIONS sets the match's options and 
     CHECK_EQ(held(WeatherRow), std::string(NotInGuests));
     CHECK(held(TimeRow).empty());
     CHECK_EQ(value(TimeRow), std::string("Night"));
-    sentIs(MissionOwn, static_cast<int8_t>(MCTimeOfDay::Night), MCMatchRule::MechBraking | MCMatchRule::TimeOfDayRules);
+    sentIs(MissionOwn, static_cast<int8_t>(MCTimeOfDay::Night), MCMatchRule::TimeOfDayRules);
 
     // A build of night's second version (the lights too): night at that version.
     guest.SendRules(hostId, sightRules | MCMatchRule::NightLights);
@@ -2116,8 +2111,7 @@ TEST_CASE_ISOLATED("game: the room's MATCH OPTIONS sets the match's options and 
     CHECK_EQ(held(WeatherRow), std::string(NotInGuests));
     CHECK(held(TimeRow).empty());
     CHECK_EQ(value(TimeRow), std::string("Night"));
-    sentIs(MissionOwn, static_cast<int8_t>(MCTimeOfDay::Night),
-           MCMatchRule::MechBraking | MCMatchRule::TimeOfDayRules | MCMatchRule::NightLights);
+    sentIs(MissionOwn, static_cast<int8_t>(MCTimeOfDay::Night), MCMatchRule::TimeOfDayRules | MCMatchRule::NightLights);
 
     // A build of the match's first rules (3 Nov, 524): neither the most skilled pilot nor the weapons.
     guest.SendRules(hostId, MCMatchRule::Supported & ~(MCMatchRule::PilotRanks | MCMatchRule::WeaponBans));
@@ -2147,19 +2141,17 @@ TEST_CASE_ISOLATED("game: the room's MATCH OPTIONS sets the match's options and 
     // A family's row says what it covers once it's no longer held.
     CHECK_EQ(window.Seen(FirstWeaponRow + 1).Line, std::string("Streak racks too."));
     sentIs(static_cast<int8_t>(MCWeatherKind::Rain), static_cast<int8_t>(MCTimeOfDay::Night),
-           MCMatchRule::MechBraking | MCMatchRule::BrakingV2 | MCMatchRule::TimeOfDayRules | MCMatchRule::WeatherPlay |
-               MCMatchRule::NightLights);
+           MCMatchRule::TimeOfDayRules | MCMatchRule::WeatherPlay | MCMatchRule::NightLights);
     // The guest heard every player's rules from the host (its own, and the host's).
     const std::optional<MCMPPlayersRulesMessage> players = guest.PlayersRules();
     REQUIRE(players.has_value());
     CHECK_EQ(players->Count, 2);
 
-    // RAIN, DOWNPOUR; NIGHT, MISSION'S; braking off; artillery off: as the host's controls move them.
+    // RAIN, DOWNPOUR; NIGHT, MISSION'S; artillery off: as the host's controls move them.
     window.ShowTab(MCMatchOptionsWindow::MCTab::Play);
     Settle();
     window.Step(WeatherRow, 1);
     window.Step(TimeRow, 1);
-    window.Step(BrakingRow, 1);
     window.Step(ArtilleryRow, 1);
     Settle();
     CHECK_EQ(value(ArtilleryRow), std::string("Off"));
@@ -2167,10 +2159,9 @@ TEST_CASE_ISOLATED("game: the room's MATCH OPTIONS sets the match's options and 
     CHECK_EQ(value(SensorsRow), std::string("On"));
     CHECK_EQ(value(WeatherRow), std::string("Downpour"));
     CHECK_EQ(value(TimeRow), std::string("Mission's"));
-    CHECK_EQ(value(BrakingRow), std::string("Off"));
     CHECK(game.MatchOptions.Weather == MCWeatherKind::Downpour);
     CHECK(!game.MatchOptions.TimeOfDay.has_value());
-    CHECK_EQ(game.WantedRules() & MCMatchRule::MechBraking, 0u);
+    CHECK_EQ(game.WantedRules() & (MCMatchRule::MechBraking | MCMatchRule::BrakingV2), 0u);
     sentIs(static_cast<int8_t>(MCWeatherKind::Downpour), MissionOwn,
            MCMatchRule::WeatherPlay | MCMatchRule::NoArtillery | MCMatchRule::NightLights);
     SaveShot("match options 2 play", ScreenHash());
@@ -3204,14 +3195,15 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     // before MoreUnits, AlliedSide, WeatherPlay and NightLights, Ann's 0xfc656ca82f742c99 and Cal's 0xfc55fce774e5e5b9;
     // with 0x3f, MoreUnits alone, Ann's 0x50c6c0cdc3dfb169 and Cal's 0xbb281b5b344af237; with 0x5f, AlliedSide alone,
     // Ann's 0xdbc6192c80e88e11 and Cal's 0xf384604213ee9c6d; with 0x19f, WeatherPlay and NightLights alone, Ann's
-    // 0x62c3e1ab3e59e6c3 and Cal's 0x5c1a5de9fff5dbd4).
+    // 0x62c3e1ab3e59e6c3 and Cal's 0x5c1a5de9fff5dbd4). Since 7 Dec no braking in the rules (before, with the PREFS'
+    // MechBraking, Ann's 0xfe31f01cc5f0b9e1 and Cal's 0xc4859c960eda00cf).
     constexpr std::array<uint16_t, 47> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7,  7,  41, 7,   41, 43,
                                                    43, 37, 39, 43, 43, 43, 43, 49, 3,  50, 7,  42, 49, 41,  41, 44,
                                                    44, 43, 43, 37, 39, 43, 43, 7,  41, 33, 33, 5,  13, 260, 40};
-    constexpr uint64_t AnnDigest = 0xfe31f01cc5f0b9e1ull;
+    constexpr uint64_t AnnDigest = 0x51b14d45209eb9a9ull;
     constexpr std::array<uint16_t, 21> CalTypes = {2,  3,  3,  3,  50, 16, 7,  42, 49, 41, 41,
                                                    44, 44, 43, 43, 37, 39, 43, 43, 7,  41};
-    constexpr uint64_t CalDigest = 0xc4859c960eda00cfull;
+    constexpr uint64_t CalDigest = 0x58e0c18ae36c2141ull;
     MCTestGuest::CheckRecorded(ann, ids, hostId, ann.Instance(), AnnTypes, AnnDigest);
     MCTestGuest::CheckRecorded(cal, ids, hostId, ann.Instance(), CalTypes, CalDigest);
 }
@@ -3946,7 +3938,7 @@ TEST_CASE_ISOLATED("game: a launcher's match on a map with settings of its own p
     CHECK_EQ(rules & MCMatchRule::NoSensors, 0u);
     CHECK_EQ(rules & MCMatchRule::NoProbes, MCMatchRule::NoProbes);
     CHECK(MCMostSkilledPilot(rules) == MCPilotRank::Veteran);
-    CHECK_EQ(MCWantedRules(game.MatchOptions.Rules, true) & MCMatchRule::MechBraking, MCMatchRule::MechBraking);
+    CHECK_EQ(MCWantedRules(game.MatchOptions.Rules) & (MCMatchRule::MechBraking | MCMatchRule::BrakingV2), 0u);
     CHECK(MPConfiguredMatchWaiting());
 
     ann.Leave();

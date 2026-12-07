@@ -46,6 +46,11 @@ namespace MCHdSettings
         /// (<see cref="UsePersonalGameplay"/>).
         /// </summary>
         bool Gameplay = false;
+        /// <summary>
+        /// A PREFS of an older format (its PrefsVersion below this; main/MCSystemConfig.h) reads it as its default, the
+        /// player's own choice too: a release that changed it for every player (BRAKING off, PrefsBrakingOff).
+        /// </summary>
+        int32_t DefaultBelow = 0;
     };
 
     /// <summary>Every HD setting, in PREFS' order.</summary>

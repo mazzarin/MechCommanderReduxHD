@@ -750,8 +750,8 @@ auto ParseCommandLine(std::string_view commandLine) -> void
         {
             // Port: the match's options, the host's first choices on the session screen's MATCH OPTIONS (and a
             // -matchmap match's): "-matchweather <clear|rain|downpour|lightsnow|snow|blizzard|mission>", "-matchtime
-            // <day|dusk|night|mission>", "-matchbraking <on|off|prefs>", "-matchartillery", "-matchsensors" and
-            // "-matchmines" <on|off>.
+            // <day|dusk|night|mission>", "-matchartillery", "-matchsensors" and "-matchmines" <on|off>;
+            // "-matchbraking <on|off|prefs>" taken but changing nothing (no match brakes since 7 Dec).
             // Port-only (Redux HD): a flag read is given, which a -matchmap map's own starting values leave as it says.
             if (hasArgument && MPReadMatchOption(word, words[++i], GameConfiguration.Options))
             {

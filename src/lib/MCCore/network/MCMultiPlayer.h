@@ -50,7 +50,11 @@ template <std::unsigned_integral T> constexpr bool MCSerialBefore(T first, T sec
 /// </summary>
 namespace MCMatchRule
 {
-    /// <summary>Mechs brake to a halt (PREFS MechBraking, sprite/MCMechStops.h).</summary>
+    /// <summary>
+    /// Mechs brake to a halt (PREFS MechBraking, sprite/MCMechStops.h): earlier builds' rule. Port-only (7 Dec): no longer
+    /// played in a match: this build neither wants nor says it plays it, so a room with this build's game in it
+    /// plays without braking.
+    /// </summary>
     inline constexpr uint32_t MechBraking = 1;
     /// <summary>The weather the host chose (MCMatchOptions::Weather, MCWeather::SetMatchWeather).</summary>
     inline constexpr uint32_t MatchWeather = 2;
@@ -151,28 +155,17 @@ namespace MCMatchRule
     /// </summary>
     inline constexpr uint32_t Rematch = 1u << 27;
     /// <summary>
-    /// Port-only (Redux HD): braking at version 2 (MCOptionVersions::Braking; sprite/MCMechStops.h's
-    /// MCMechBrakingVersion), BRAKING to the player as ever. In the match's rules with MechBraking whenever every
-    /// player's build plays it; with a build that doesn't in the match, braking plays at version 1.
+    /// Port-only (Redux HD): earlier builds' braking at version 2, with MechBraking. No longer played in a match, as
+    /// MechBraking.
     /// </summary>
     inline constexpr uint32_t BrakingV2 = 1u << 28;
-    /// <summary>
-    /// Not a rule, never sent: in the host's chosen rules (MCMatchOptions::Rules, from the command line), braking as the
-    /// host's PREFS say (MCWantedRules), with the other rules chosen.
-    /// </summary>
-    inline constexpr uint32_t BrakingFromPrefs = 1u << 31;
-    /// <summary>
-    /// Port-only (Redux HD): what a choice of braking covers in the host's chosen rules: braking, its version's rules
-    /// (MCWantedRules) and the PREFS' (-matchbraking's, BRAKING's, a map's Braking).
-    /// </summary>
-    inline constexpr uint32_t BrakingChoice = MechBraking | BrakingFromPrefs | BrakingV2;
     /// <summary>
     /// Every rule this build plays by, and what its file report carries (<see cref="DataHashV2"/>; no longer
     /// <see cref="DataHash"/>, whose hash an earlier build compares with its own).
     /// </summary>
-    inline constexpr uint32_t Supported = MechBraking | WeatherRules | TimeOfDayRules | NoArtillery | NoSensors |
-                                          NoMines | NoProbes | PilotRanks | WeaponBans | DataHashV2 | RejoinsHost |
-                                          NightLights | MechHandover | Rematch | BrakingV2;
+    inline constexpr uint32_t Supported = WeatherRules | TimeOfDayRules | NoArtillery | NoSensors | NoMines | NoProbes |
+                                          PilotRanks | WeaponBans | DataHashV2 | RejoinsHost | NightLights |
+                                          MechHandover | Rematch;
 } // namespace MCMatchRule
 
 /// <summary>A pilot's rank (MCPurPilotData::Rank, MCLogWarrior's): the purchase files' PilotCosts order.</summary>
@@ -210,7 +203,6 @@ enum class MCMatchOption : uint8_t
 {
     Weather,
     TimeOfDay,
-    Braking,
     Artillery,
     Probes,
     Sensors,
@@ -240,8 +232,8 @@ struct MCValueVersions
 /// <summary>
 /// Port: an option of the capability map (<see cref="MCOptionCapabilities"/>): its name, as its row and the lines that
 /// name it say it; what every value of it needs at its first version; and the values a later version changed. A value
-/// is a weather or time of day (MCWeatherKind, MCTimeOfDay), or 1 for a rule row's rule played (braking on, ARTILLERY
-/// and the like off).
+/// is a weather or time of day (MCWeatherKind, MCTimeOfDay), or 1 for a rule row's rule played (ARTILLERY and the like
+/// off).
 /// </summary>
 struct MCOptionCapability
 {
@@ -262,15 +254,6 @@ namespace MCOptionVersions
         MCValueVersion{.Version = 2, .Rules = MCMatchRule::TimeOfDayRules | MCMatchRule::NightLights}};
     inline constexpr std::array TimeOfDay = {
         MCValueVersions{.Value = static_cast<int32_t>(MCTimeOfDay::Night), .Versions = Night}};
-    /// <summary>
-    /// BRAKING on: version 1 braking to a halt (Redux HD release 1); version 2 a group move's mechs braked to where the
-    /// original halts them too (MCMatchRule::BrakingV2; MCMechBrakingVersion), whose games play version 1 with a game
-    /// of version 1 in the room.
-    /// </summary>
-    inline constexpr std::array BrakingOn = {
-        MCValueVersion{.Version = 1, .Rules = MCMatchRule::MechBraking},
-        MCValueVersion{.Version = 2, .Rules = MCMatchRule::MechBraking | MCMatchRule::BrakingV2}};
-    inline constexpr std::array Braking = {MCValueVersions{.Value = 1, .Versions = BrakingOn}};
 }
 
 /// <summary>
@@ -288,10 +271,6 @@ inline constexpr std::array MCOptionCapabilities = {
                        .Name = "TIME OF DAY",
                        .Rules = MCMatchRule::TimeOfDayRules,
                        .Changed = MCOptionVersions::TimeOfDay},
-    MCOptionCapability{.Option = MCMatchOption::Braking,
-                       .Name = "BRAKING",
-                       .Rules = MCMatchRule::MechBraking,
-                       .Changed = MCOptionVersions::Braking},
     MCOptionCapability{.Option = MCMatchOption::Artillery, .Name = "ARTILLERY", .Rules = MCMatchRule::NoArtillery},
     MCOptionCapability{.Option = MCMatchOption::Probes, .Name = "PROBES", .Rules = MCMatchRule::NoProbes},
     MCOptionCapability{.Option = MCMatchOption::Sensors, .Name = "SENSORS", .Rules = MCMatchRule::NoSensors},
@@ -314,11 +293,10 @@ static_assert(std::ranges::all_of(MCOptionCapabilities, [](const MCOptionCapabil
 
 /// <summary>
 /// Port: the value of <paramref name="option"/> the host's <paramref name="chosen"/> options need of every game: one it
-/// set away from a room with no choices (a weather or time of day of its own, braking on when its PREFS,
-/// <paramref name="prefsBraking"/>, have it off, ARTILLERY and the like off); none when it chose nothing of it, or what
-/// every game plays (the rule off).
+/// set away from a room with no choices (a weather or time of day of its own, ARTILLERY and the like off); none when it
+/// chose nothing of it, or what every game plays (the rule off).
 /// </summary>
-std::optional<int32_t> MCChosenValue(const MCMatchOptions& chosen, const MCOptionCapability& option, bool prefsBraking);
+std::optional<int32_t> MCChosenValue(const MCMatchOptions& chosen, const MCOptionCapability& option);
 
 /// <summary>
 /// Port: the versions a game may play <paramref name="option"/>'s <paramref name="value"/> at, oldest first: its own
@@ -338,8 +316,7 @@ std::optional<MCValueVersion> MCRoomVersion(const MCOptionCapability& option, in
 /// <paramref name="rules"/> can't play at the room's version: why it is refused (none: it may come in). The map is
 /// <paramref name="map"/> (the game's, or a test's).
 /// </summary>
-std::vector<MCMatchOption> MCOptionsRefusing(const MCMatchOptions& chosen, bool prefsBraking, uint32_t roomRules,
-                                             uint32_t rules,
+std::vector<MCMatchOption> MCOptionsRefusing(const MCMatchOptions& chosen, uint32_t roomRules, uint32_t rules,
                                              std::span<const MCOptionCapability> map = MCOptionCapabilities);
 
 /// <summary>
@@ -464,11 +441,10 @@ std::vector<uint32_t> MCPlayersLacking(uint32_t features, std::span<const uint32
 uint32_t MCFeaturesHad(uint32_t features, uint32_t rules);
 
 /// <summary>
-/// Port: the rules a host wants of its <paramref name="chosen"/> ones (none: braking as its PREFS,
-/// <paramref name="prefsBraking"/>; MCMatchRule::BrakingFromPrefs the same, with the others chosen). Braking is wanted
-/// with its latest version's rules (MCMatchRule::BrakingV2), so the match plays the latest every build plays.
+/// Port: the rules a host wants of its <paramref name="chosen"/> ones (none: none). Port-only (7 Dec): never braking
+/// (MCMatchRule::MechBraking, BrakingV2), which no match plays.
 /// </summary>
-uint32_t MCWantedRules(std::optional<uint32_t> chosen, bool prefsBraking);
+uint32_t MCWantedRules(std::optional<uint32_t> chosen);
 
 /// <summary>
 /// Port: of the rules <paramref name="wanted"/>, those every one of <paramref name="players"/> plays by, as its rules

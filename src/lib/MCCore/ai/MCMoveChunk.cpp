@@ -239,7 +239,8 @@ auto MCMoveChunk::FinishBuild(MCMover& mover) -> void
 
     if (Run != 0 && mover.ObjectClass == MCObjectClass::BattleMech)
     {
-        // Port-only (MechBraking): a mech the server holds to a walk walks on the guests' games too.
+        // Port-only (MechBraking): a mech the server holds to a walk walks on the guests' games too (never since 7 Dec:
+        // no match brakes, so no server holds one).
         const auto& mech = static_cast<MCBattleMech&>(mover);
         Run = mech.LegStatus == 0 && !mech.HeldToWalk ? 1 : 0;
     }

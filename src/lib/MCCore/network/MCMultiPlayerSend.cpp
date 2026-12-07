@@ -203,7 +203,7 @@ int32_t MCMultiPlayer::SendPlayerRules()
 
 uint32_t MCMultiPlayer::WantedRules() const
 {
-    return MCWantedRules(MatchOptions.Rules, GMechBraking != 0);
+    return MCWantedRules(MatchOptions.Rules);
 }
 
 int32_t MCMultiPlayer::SendMatchRules()

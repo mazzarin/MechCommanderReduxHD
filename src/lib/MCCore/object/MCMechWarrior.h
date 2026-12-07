@@ -211,6 +211,12 @@ public:
     /// </summary>
     bool MoveGoesOnPast(const MCMovePath& path) const;
     /// <summary>
+    /// Port-only (MechBraking version 2): whether its move is played as without braking: a capture's, which the
+    /// capture halts where it fires (MCTacticalOrder::CaptureStatus, inside 30 m of the prize), as the original halts
+    /// it. Braked, the mech slowed for a stop at its path's end it never reached.
+    /// </summary>
+    bool MoveUnbraked() const;
+    /// <summary>
     /// Per weapon, whether it can fire at the target now (the attack chance, or -1 not ready, -2 no ammo, -3 out
     /// of range, -4 not locked, -5 no chance); returns how many can, or -1 can't fire, -2 no target, -3 out of range.
     /// </summary>
