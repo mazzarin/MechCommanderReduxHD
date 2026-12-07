@@ -1710,7 +1710,7 @@ namespace
 
             const std::string name = GlobalLog()->ForceMechList->Mechs[at]->MechName;
             const auto mech = static_cast<int16_t>(at);
-            GiveDone([mech] { return MCCoopOrders::RepairMech(MCCoopPlace::Force, mech); });
+            GiveDone([mech] { return MCCoopOrders::RepairMech(MCCoopBayList::Force, mech); });
             std::cout << std::format("  player {} repaired its {}: {}; points {}\n", player, name, CoopSeatDetail(),
                                      ResourcePoints);
         }

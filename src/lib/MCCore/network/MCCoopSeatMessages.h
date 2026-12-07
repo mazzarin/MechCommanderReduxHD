@@ -218,7 +218,7 @@ enum class MCCoopUnitKind : uint8_t
 };
 
 /// <summary>Port-only (Redux HD): the list the mech a 'Mech bay order names is in.</summary>
-enum class MCCoopPlace : uint8_t
+enum class MCCoopBayList : uint8_t
 {
     Force,
     Spare,
@@ -237,7 +237,7 @@ struct MCCoopOrder
     /// <summary>The name of the thing as the guest sees it (a unit's or variant's file, a pilot's callsign), checked.</summary>
     std::string Name;
     /// <summary>A 'Mech bay order's: the list its mech (Index) is in.</summary>
-    MCCoopPlace Place = MCCoopPlace::Force;
+    MCCoopBayList Place = MCCoopBayList::Force;
     /// <summary>A 'Mech bay order's setting: a knob's place, a fitted copy's item number, the refit question's answer.</summary>
     int16_t Value = 0;
 

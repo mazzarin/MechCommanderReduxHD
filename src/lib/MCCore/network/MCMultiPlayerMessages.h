@@ -827,7 +827,7 @@ static_assert(sizeof(MCMPCoopImageMessage) == 0x3e);
 /// <summary>
 /// Port-only (Redux HD): a co-op guest's logistics operation (MCMPMessageType::CoopOrder): its number (the guest's
 /// count), what it is (MCCoopOp), on what (a kind, an index and another) and how many, a 'Mech bay order's place
-/// (MCCoopPlace) and setting, then its thing's name's bytes, which the host checks.
+/// (MCCoopBayList) and setting, then its thing's name's bytes, which the host checks.
 /// </summary>
 struct MCMPCoopOrderMessage : public MCFIGuaranteedMessageHeader
 {

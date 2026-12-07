@@ -1145,7 +1145,7 @@ TEST_CASE("co-op: the seat, seat table, save and order messages carry what they 
                                .Index = 1,
                                .Other = 5,
                                .Name = "Commando W",
-                               .Place = MCCoopPlace::Spare,
+                               .Place = MCCoopBayList::Spare,
                                .Value = 7};
     CHECK(MCReadCoopOrder(MCCoopOrderMessage(bayOrder)) == std::optional(bayOrder));
     // No number; an operation, kind or list unknown; a place before the first; none of a thing, or more than a deal's
@@ -1164,7 +1164,7 @@ TEST_CASE("co-op: the seat, seat table, save and order messages carry what they 
     CHECK(!changed([](MCCoopOrder& bad) { bad.Other = -1; }).has_value());
     CHECK(!changed([](MCCoopOrder& bad) { bad.Count = 0; }).has_value());
     CHECK(!changed([](MCCoopOrder& bad) { bad.Count = 200; }).has_value());
-    CHECK(!changed([](MCCoopOrder& bad) { bad.Place = static_cast<MCCoopPlace>(2); }).has_value());
+    CHECK(!changed([](MCCoopOrder& bad) { bad.Place = static_cast<MCCoopBayList>(2); }).has_value());
     CHECK(!changed([](MCCoopOrder& bad) { bad.Value = -1; }).has_value());
 }
 
@@ -1538,7 +1538,7 @@ TEST_CASE_ISOLATED("game: co-op 'Mech bay: an order works on the force 'Mech it 
                        DamageWeapon(*mech, true, 1);
                        MCMechBay::LeaveForce(*mech);
                    });
-    const auto spare = MCCoopPlace::Spare;
+    const auto spare = MCCoopBayList::Spare;
     const uint8_t weapon = stored.OnOrderCopy(
         [](MCLogistics& logistics)
         {
@@ -1556,7 +1556,7 @@ TEST_CASE_ISOLATED("game: co-op 'Mech bay: an order works on the force 'Mech it 
                             MCCoopAnswer::Refused);
 
     // No force 'Mech there; one named otherwise, or past the list's end.
-    stored.CheckNothingDone([] { return MCCoopOrders::RepairMech(MCCoopPlace::Force, 0); }, MCCoopAnswer::NotThere);
+    stored.CheckNothingDone([] { return MCCoopOrders::RepairMech(MCCoopBayList::Force, 0); }, MCCoopAnswer::NotThere);
     MCCoopOrder renamed = OrderNaming(MCCoopOp::RepairMech, "Firestarter W");
     renamed.Place = spare;
     stored.CheckNothingDone(renamed, MCCoopAnswer::NotThere);
@@ -1586,7 +1586,7 @@ TEST_CASE_ISOLATED("game: co-op 'Mech bay: REPAIR ALL through an order repairs a
         static_cast<void>(MCMechBay::RepairAll(mech));
     };
 
-    const BayGive order = [] { return MCCoopOrders::RepairMech(MCCoopPlace::Force, 0); };
+    const BayGive order = [] { return MCCoopOrders::RepairMech(MCCoopBayList::Force, 0); };
 
     BayTest bay(OneMechSeat, DamagedWithPoints);
     const int32_t cost = bay.OnOrderCopy(
@@ -1700,7 +1700,7 @@ TEST_CASE_ISOLATED("game: co-op 'Mech bay: a repair knob moved through an order 
     }
 
     const StartedCampaign started;
-    const auto force = MCCoopPlace::Force;
+    const auto force = MCCoopBayList::Force;
     const auto armour = MCMechBay::MCKnob::Armor;
     const auto engine = MCMechBay::MCKnob::Engine;
     const auto moved = [](MCMechBay::MCKnob knob, int32_t place) -> BayCalls
@@ -1769,7 +1769,7 @@ TEST_CASE_ISOLATED(
     }
 
     const StartedCampaign started;
-    const auto force = MCCoopPlace::Force;
+    const auto force = MCCoopBayList::Force;
     const auto refit = [force](bool ok) -> BayGive
     { return [force, ok] { return MCCoopOrders::RefitMech(force, 0, ok); }; };
     const BayCalls fromSpares = [](MCLogistics& logistics)
@@ -1994,7 +1994,7 @@ TEST_CASE_ISOLATED(
                     SetSpares(heavy, 1);
                     ResourcePoints = PlentyOfPoints;
                 });
-    const auto force = MCCoopPlace::Force;
+    const auto force = MCCoopBayList::Force;
     const int32_t spares = bay.OnOrderCopy(
         [heavy, weapon](MCLogistics& logistics)
         {
@@ -2096,7 +2096,7 @@ TEST_CASE_ISOLATED("game: co-op 'Mech bay: a part taken out through an order goe
         };
     };
 
-    const auto force = MCCoopPlace::Force;
+    const auto force = MCCoopBayList::Force;
     const auto takeOut = [force](uint8_t masterID, uint8_t itemNum) -> BayGive
     { return [force, masterID, itemNum] { return MCCoopOrders::TakeOutPart(force, 0, masterID, itemNum); }; };
 

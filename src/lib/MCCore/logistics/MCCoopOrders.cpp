@@ -344,9 +344,9 @@ namespace
     // The 'MECH BAY's orders, each as MCLogisticsTabs does it on the 'Mech it works on.
 
     /// <summary>The 'Mechs of <paramref name="logistics"/>' list <paramref name="place"/>: the force's or the spares'.</summary>
-    const std::vector<std::shared_ptr<MCLogMech>>& MechsAt(const MCLogistics& logistics, MCCoopPlace place)
+    const std::vector<std::shared_ptr<MCLogMech>>& MechsAt(const MCLogistics& logistics, MCCoopBayList place)
     {
-        return place == MCCoopPlace::Force ? logistics.ForceMechList->Mechs : logistics.MechList->Mechs;
+        return place == MCCoopBayList::Force ? logistics.ForceMechList->Mechs : logistics.MechList->Mechs;
     }
 
     /// <summary>
@@ -364,7 +364,7 @@ namespace
             return std::unexpected(MCCoopAnswer::NotThere);
         }
 
-        if (order.Place != MCCoopPlace::Force)
+        if (order.Place != MCCoopBayList::Force)
         {
             return std::unexpected(MCCoopAnswer::Refused);
         }
@@ -639,7 +639,7 @@ namespace
     /// A 'Mech bay order of <paramref name="op"/> on the 'Mech <paramref name="mech"/> of list <paramref name="place"/>,
     /// named as this game shows it.
     /// </summary>
-    MCCoopOrder BayOrderOf(MCCoopOp op, MCCoopPlace place, int16_t mech)
+    MCCoopOrder BayOrderOf(MCCoopOp op, MCCoopBayList place, int16_t mech)
     {
         const std::shared_ptr<MCLogistics> logistics = GlobalLog();
         MCCoopOrder order = OrderOf(op, mech,
@@ -867,7 +867,7 @@ std::optional<MCCoopAnswer> MCCoopOrders::PilotOut(int16_t mech)
                                              : ""));
 }
 
-std::optional<MCCoopAnswer> MCCoopOrders::RepairMech(MCCoopPlace place, int16_t mech)
+std::optional<MCCoopAnswer> MCCoopOrders::RepairMech(MCCoopBayList place, int16_t mech)
 {
     return Give(BayOrderOf(MCCoopOp::RepairMech, place, mech));
 }
@@ -877,7 +877,7 @@ std::optional<MCCoopAnswer> MCCoopOrders::RepairForce()
     return Give(OrderOf(MCCoopOp::RepairForce, 0, ""));
 }
 
-std::optional<MCCoopAnswer> MCCoopOrders::MoveKnob(MCCoopPlace place, int16_t mech, MCMechBay::MCKnob knob,
+std::optional<MCCoopAnswer> MCCoopOrders::MoveKnob(MCCoopBayList place, int16_t mech, MCMechBay::MCKnob knob,
                                                    int16_t position)
 {
     MCCoopOrder order = BayOrderOf(MCCoopOp::MoveKnob, place, mech);
@@ -886,7 +886,7 @@ std::optional<MCCoopAnswer> MCCoopOrders::MoveKnob(MCCoopPlace place, int16_t me
     return Give(std::move(order));
 }
 
-std::optional<MCCoopAnswer> MCCoopOrders::RefitMech(MCCoopPlace place, int16_t mech, bool ok)
+std::optional<MCCoopAnswer> MCCoopOrders::RefitMech(MCCoopBayList place, int16_t mech, bool ok)
 {
     MCCoopOrder order = BayOrderOf(MCCoopOp::RefitMech, place, mech);
     order.Value = static_cast<int16_t>(ok);
@@ -900,14 +900,14 @@ std::optional<MCCoopAnswer> MCCoopOrders::RefitForce(bool ok)
     return Give(std::move(order));
 }
 
-std::optional<MCCoopAnswer> MCCoopOrders::FitPart(MCCoopPlace place, int16_t mech, uint8_t masterID)
+std::optional<MCCoopAnswer> MCCoopOrders::FitPart(MCCoopBayList place, int16_t mech, uint8_t masterID)
 {
     MCCoopOrder order = BayOrderOf(MCCoopOp::FitPart, place, mech);
     order.Other = masterID;
     return Give(std::move(order));
 }
 
-std::optional<MCCoopAnswer> MCCoopOrders::TakeOutPart(MCCoopPlace place, int16_t mech, uint8_t masterID,
+std::optional<MCCoopAnswer> MCCoopOrders::TakeOutPart(MCCoopBayList place, int16_t mech, uint8_t masterID,
                                                       uint8_t itemNum)
 {
     MCCoopOrder order = BayOrderOf(MCCoopOp::TakeOutPart, place, mech);

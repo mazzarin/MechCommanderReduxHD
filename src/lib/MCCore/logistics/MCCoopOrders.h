@@ -65,26 +65,26 @@ namespace MCCoopOrders
     // (<paramref name="place"/>): the bay works on the force's alone (MCLogisticsTabs::WorkedMech), as the host checks.
 
     /// <summary>REPAIR ALL on the 'Mech (MCLogisticsTabs::RepairAll).</summary>
-    std::optional<MCCoopAnswer> RepairMech(MCCoopPlace place, int16_t mech);
+    std::optional<MCCoopAnswer> RepairMech(MCCoopBayList place, int16_t mech);
     /// <summary>REPAIR FORCE (MCLogisticsTabs::RepairForce).</summary>
     std::optional<MCCoopAnswer> RepairForce();
     /// <summary>
     /// The 'Mech's repair knob <paramref name="knob"/> moved to <paramref name="position"/> on the knobs' track
     /// (MCLogisticsTabs::MoveSlider's place: MCMechBay::KnobLeft to KnobRight, the engine's at MCMechBay::EngineKnob).
     /// </summary>
-    std::optional<MCCoopAnswer> MoveKnob(MCCoopPlace place, int16_t mech, MCMechBay::MCKnob knob, int16_t position);
+    std::optional<MCCoopAnswer> MoveKnob(MCCoopBayList place, int16_t mech, MCMechBay::MCKnob knob, int16_t position);
     /// <summary>
     /// REFIT ALL on the 'Mech (MCLogisticsTabs::RefitAll), <paramref name="ok"/> the player's answer to its question
     /// (buy the store's parts and strip what has none; or, the points short, strip what the spares didn't refit).
     /// </summary>
-    std::optional<MCCoopAnswer> RefitMech(MCCoopPlace place, int16_t mech, bool ok);
+    std::optional<MCCoopAnswer> RefitMech(MCCoopBayList place, int16_t mech, bool ok);
     /// <summary>REFIT FORCE (MCLogisticsTabs::RefitForce), <paramref name="ok"/> the player's answer to its question.</summary>
     std::optional<MCCoopAnswer> RefitForce(bool ok);
     /// <summary>A spare part of master component <paramref name="masterID"/> fitted into the 'Mech (MCLogisticsTabs::FitPart).</summary>
-    std::optional<MCCoopAnswer> FitPart(MCCoopPlace place, int16_t mech, uint8_t masterID);
+    std::optional<MCCoopAnswer> FitPart(MCCoopBayList place, int16_t mech, uint8_t masterID);
     /// <summary>
     /// Copy <paramref name="itemNum"/> (its item number) of the part of master component <paramref name="masterID"/>
     /// taken out of the 'Mech to the spares (MCLogisticsTabs::TakeOutPart).
     /// </summary>
-    std::optional<MCCoopAnswer> TakeOutPart(MCCoopPlace place, int16_t mech, uint8_t masterID, uint8_t itemNum);
+    std::optional<MCCoopAnswer> TakeOutPart(MCCoopBayList place, int16_t mech, uint8_t masterID, uint8_t itemNum);
 }
