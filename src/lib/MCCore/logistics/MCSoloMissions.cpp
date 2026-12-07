@@ -197,6 +197,7 @@ void MCSoloMissions::Look(const std::vector<std::string>& order)
     for (const MCFanCampaign::MCPackage& package : installed)
     {
         job->Looked.Order.push_back(package.Id);
+        job->Looked.Over.emplace(package.Id, package.Over);
         const std::optional<MCStamp> stamp = ManifestStampOf<MCStamp>(package.Folder);
 
         if (const auto kept = std::ranges::find(_Kept, package.Id, &MCKept::Package);
@@ -446,10 +447,11 @@ void MCSoloMissions::TakeParts(size_t parts)
     // Those gone (removed) let go of.
     std::erase_if(_Kept, [&job](const MCKept& kept)
                   { return std::ranges::find(job.Looked.Order, kept.Package) == job.Looked.Order.end(); });
-    MakeSources(job.Looked.Order);
+    MakeSources(job.Looked.Order, job.Looked.Over);
 }
 
-void MCSoloMissions::MakeSources(const std::vector<std::string>& order)
+void MCSoloMissions::MakeSources(const std::vector<std::string>& order,
+                                 const std::unordered_map<std::string, std::vector<std::string>>& over)
 {
     std::vector<MCMission> gold;
     std::vector<MCMission> yours;
@@ -462,48 +464,97 @@ void MCSoloMissions::MakeSources(const std::vector<std::string>& order)
     SortByFile(gold);
     SortByFile(yours);
 
-    // Each copy once: under the first source that has it, the later packages carrying it named on it.
-    std::vector<MCSource> sources;
-    std::unordered_map<uint64_t, std::pair<size_t, size_t>> first;
-    const auto add = [&](MCFrom from, std::optional<std::string> package, const std::vector<MCMission>& missions)
+    // The sources in their order: Gold's, each package's as kept, the player's.
+    struct MCFound
     {
-        MCSource source{.From = from, .Package = std::move(package)};
-
-        for (const MCMission& mission : missions)
-        {
-            if (const auto found = first.find(mission.Key); found != first.end())
-            {
-                // The first may be in the source being made (only a collision of keys: each holds its file's path).
-                MCSource& holder = found->second.first < sources.size() ? sources[found->second.first] : source;
-                MCMission& shown = holder.Missions[found->second.second];
-
-                if (source.Package.has_value() &&
-                    std::ranges::find(shown.AlsoIn, *source.Package) == shown.AlsoIn.end())
-                {
-                    shown.AlsoIn.push_back(*source.Package);
-                }
-
-                continue;
-            }
-
-            first.emplace(mission.Key, std::pair{sources.size(), source.Missions.size()});
-            source.Missions.push_back(MCMission{.Solo = mission.Solo, .Key = mission.Key});
-        }
-
-        sources.push_back(std::move(source));
+        MCFrom From = MCFrom::Gold;
+        std::optional<std::string> Package;
+        const std::vector<MCMission>& Missions;
     };
 
-    add(MCFrom::Gold, std::nullopt, gold);
+    std::vector<MCFound> found{{.From = MCFrom::Gold, .Missions = gold}};
 
     for (const std::string& id : order)
     {
         if (const auto kept = std::ranges::find(_Kept, id, &MCKept::Package); kept != _Kept.end())
         {
-            add(MCFrom::Package, id, kept->Missions);
+            found.push_back(MCFound{.From = MCFrom::Package, .Package = id, .Missions = kept->Missions});
         }
     }
 
-    add(MCFrom::Yours, std::nullopt, yours);
+    found.push_back(MCFound{.From = MCFrom::Yours, .Missions = yours});
+
+    // Each content's sources that hold it, in their order.
+    std::unordered_map<uint64_t, std::vector<size_t>> holders;
+
+    for (size_t index = 0; index < found.size(); index++)
+    {
+        for (const MCMission& mission : found[index].Missions)
+        {
+            std::vector<size_t>& held = holders[mission.Key];
+
+            if (held.empty() || held.back() != index)
+            {
+                held.push_back(index);
+            }
+        }
+    }
+
+    // Each copy listed once, under the first source that holds it; when that's a package over others, under the first
+    // of its bases that holds it, where it comes from (you, 6 Dec: "list them under Prometheus").
+    const auto ownerOf = [&found, &over](const std::vector<size_t>& held)
+    {
+        const MCFound& first = found[held.front()];
+        const auto bases = first.Package.has_value() ? over.find(*first.Package) : over.end();
+
+        if (bases != over.end())
+        {
+            for (const size_t holder : held)
+            {
+                if (found[holder].Package.has_value() &&
+                    std::ranges::find(bases->second, *found[holder].Package) != bases->second.end())
+                {
+                    return holder;
+                }
+            }
+        }
+
+        return held.front();
+    };
+
+    std::vector<MCSource> sources;
+    std::unordered_map<uint64_t, std::pair<size_t, size_t>> listed;
+
+    for (size_t index = 0; index < found.size(); index++)
+    {
+        MCSource source{.From = found[index].From, .Package = found[index].Package};
+
+        for (const MCMission& mission : found[index].Missions)
+        {
+            // Two of one source's with one content are only a collision of keys (each holds its file's path): the first.
+            if (ownerOf(holders.at(mission.Key)) == index && !listed.contains(mission.Key))
+            {
+                listed.emplace(mission.Key, std::pair{index, source.Missions.size()});
+                source.Missions.push_back(MCMission{.Solo = mission.Solo, .Key = mission.Key});
+            }
+        }
+
+        sources.push_back(std::move(source));
+    }
+
+    // The other packages carrying each named on it.
+    for (const auto& [key, at] : listed)
+    {
+        MCMission& shown = sources[at.first].Missions[at.second];
+
+        for (const size_t holder : holders.at(key))
+        {
+            if (holder != at.first && found[holder].Package.has_value())
+            {
+                shown.AlsoIn.push_back(*found[holder].Package);
+            }
+        }
+    }
 
     if (sources.back().Missions.empty())
     {
