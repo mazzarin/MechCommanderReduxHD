@@ -59,6 +59,24 @@ namespace
     /// <summary>Where the description packet's offset is in the header.</summary>
     inline constexpr LONG DESCRIPTION_OFFSET = offsetof(SaveHeader, offsets) + 2 * sizeof(uint32_t);
 
+    /// <summary>
+    /// Port-only (Redux HD): the text of the save at <paramref name="savePath"/> up to FITend (its header with it), where
+    /// its room packet's keys are read back; none when it doesn't open.
+    /// </summary>
+    std::optional<std::string> savedPacketText(const CString& savePath)
+    {
+        std::ifstream save(static_cast<LPCTSTR>(savePath), std::ios::binary);
+
+        if (!save.is_open())
+        {
+            return std::nullopt;
+        }
+
+        std::string text((std::istreambuf_iterator<char>(save)), std::istreambuf_iterator<char>());
+        text.resize(std::min(text.size(), text.find(FIT_END)));
+        return text;
+    }
+
     /// <summary>The game folder the editor works in (the original's Paths\DataPath).</summary>
     CString dataPath()
     {
@@ -210,7 +228,7 @@ MCMapContents MultiMap::contents() const
     return map;
 }
 
-bool MultiMap::saveMission(DaoDatabase& database, CString& name)
+bool MultiMap::saveMission(DaoDatabase& database, CString& name, MissionSave save)
 {
     const auto [team1Path, team2Path] = dispatchPaths(name);
     const MissionSettings& team1 = teams[0];
@@ -263,10 +281,10 @@ bool MultiMap::saveMission(DaoDatabase& database, CString& name)
     saveUnits(database, missionId);
     writeDropZones(database, missionId);
     mission.Close();
-    return writeSave(name, nullptr);
+    return writeSave(name, nullptr, save);
 }
 
-bool MultiMap::writeSave(const CString& name, const char* saveName)
+bool MultiMap::writeSave(const CString& name, const char* saveName, MissionSave kind)
 {
     const CString path = dataPath();
     const std::optional<std::vector<char>> save = readTemplate(path + "\\Teditor\\MPK.txt");
@@ -278,6 +296,15 @@ bool MultiMap::writeSave(const CString& name, const char* saveName)
 
     const CString gameName = saveName != nullptr ? CString(saveName) : name;
     const CString savePath = path + "\\Data\\Savegame\\" + gameName + ".mpk";
+    std::string needs = MCNeedsWords(MCMapNeedsOf(contents()));
+
+    // Port-only (Redux HD): a Quick Save keeps the needs of the save it replaces, read before it is written over.
+    if (const std::optional<std::string> saved = kind == MissionSave::Quick ? savedPacketText(savePath) : std::nullopt;
+        saved.has_value())
+    {
+        needs = MCMapNeedsOfPacket(*saved);
+    }
+
     FILE* file = std::fopen(savePath, "w+b");
 
     if (file == nullptr)
@@ -309,7 +336,7 @@ bool MultiMap::writeSave(const CString& name, const char* saveName)
     }
 
     MCMapPacketKeys keys;
-    keys.Needs = MCNeedsWords(MCMapNeedsOf(contents()));
+    keys.Needs = std::move(needs);
     keys.MissionTime =
         team1.timeLimit > 0 ? std::optional<uint32_t>(static_cast<uint32_t>(team1.timeLimit)) : std::nullopt;
     keys.Options = matchOptions;
@@ -423,11 +450,7 @@ bool MultiMap::loadMission(DaoDatabase& database, const CString& name)
     }
 
     // Port-only (Redux HD): the rows the map starts at values of its own, its save's [MatchOptions].
-    {
-        std::ifstream save(static_cast<LPCTSTR>(savePath), std::ios::binary);
-        const std::string text((std::istreambuf_iterator<char>(save)), std::istreambuf_iterator<char>());
-        matchOptions = MCMapOptionsOfPacket(std::string_view(text).substr(0, text.find(FIT_END)));
-    }
+    matchOptions = MCMapOptionsOfPacket(savedPacketText(savePath).value_or(std::string()));
 
     // The description: the third packet, by the offsets of the third and fourth.
     // EB-132 fixed: the original reads it whether or not the save opened (MFC throws from the first seek), and a third

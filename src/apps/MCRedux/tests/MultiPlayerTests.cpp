@@ -9,6 +9,7 @@
 #include "MCScratchFolder.h"
 #include "fakes/MCMemoryFileSource.h"
 #include "lib/MCFastFileSet.h"
+#include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
 #include "linkup/MCFidpMessage.h"
@@ -3931,6 +3932,42 @@ TEST_CASE("network: a match map's computer units go into the start file under ea
     // The map's word, and what a player sees of it in a line naming what a game lacks.
     CHECK_EQ(MCMatchNeedsOf("computerunits").Features, MCMatchFeature::ComputerUnits);
     CHECK_EQ(MCFeaturesShown(MCMatchFeature::ComputerUnits), std::string("UNITS"));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a match map whose room packet says it has computer units over a mission with no [Parts] block
+/// (the editor's Quick Save wrote the one and not the other) plays without them: every game's start file is written
+/// with none, where it stopped every game at the match's start.
+/// </summary>
+TEST_CASE("network: a match map's mission with no Parts block has no computer units, and the game goes on")
+{
+    MCTestContextScope scope;
+    MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+    files.AddFile("data\\missions\\noparts.fit", "FITini\r\n[Warriors]\r\nul NumWarriors = 0\r\nFITend\r\n");
+    MCFitIniFile file;
+    REQUIRE_EQ(file.Open("data\\missions\\noparts.fit"), 0);
+    std::optional<std::string> stopped;
+    MCComputerUnits units;
+    // The game's stop, thrown to end the read here rather than the process.
+    MCFatalHook = [](std::string_view report) { throw std::runtime_error(std::string(report)); };
+
+    try
+    {
+        units = MCReadComputerUnits(file);
+    }
+    catch (const std::runtime_error& stop)
+    {
+        stopped = stop.what();
+    }
+
+    MCFatalHook = nullptr;
+    CHECK_EQ(stopped.value_or(""), std::string());
+    CHECK(units.Units.empty());
+    CHECK(std::ranges::all_of(units.Groups, [](const auto& groups) { return groups.empty(); }));
+    const MCComputerUnitsText text = MCWriteComputerUnits(units, 6, 9, 3);
+    CHECK(text.Warriors.empty());
+    CHECK(text.Parts.empty());
+    CHECK(text.Orders.empty());
 }
 
 namespace

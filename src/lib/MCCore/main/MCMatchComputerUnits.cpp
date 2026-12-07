@@ -123,7 +123,17 @@ namespace
 MCComputerUnits MCReadComputerUnits(MCFitIniFile& mission)
 {
     MCComputerUnits units;
-    RequireFitBlock(mission, "Parts", " Could not find the Parts block for the match's computer units ");
+
+    // A mission with no [Parts] has no computer units: the match plays without them, not stopping every game at its
+    // start (a map whose room packet says it has some over a mission saved without them, as the editor's Quick Save
+    // left one).
+    if (const int32_t result = mission.SeekBlock("Parts"); result != 0)
+    {
+        SDL_Log("MCComputerUnits: the mission has no Parts block (error 0x%x): no computer units",
+                static_cast<uint32_t>(result));
+        return units;
+    }
+
     const auto numParts =
         static_cast<int32_t>(RequireFit<uint32_t>(mission, "NumParts", " Could not find NumParts in the Parts block "));
     // A mission part's number -> its unit's index.
