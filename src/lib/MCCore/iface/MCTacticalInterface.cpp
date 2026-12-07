@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "iface/MCTacticalInterface.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCTouchpadNotice.h"
 #include "camera/MCCamera.h"
 #include "camera/MCViewWindow.h"
@@ -92,7 +93,9 @@ auto UpdateMouseStateCallback() -> void
     MCTouchpadNotice::Tend();
 }
 
-MCTacticalInterface::MCTacticalInterface() = default;
+MCTacticalInterface::MCTacticalInterface() : _Battle(std::make_unique<MCBattleModel>())
+{
+}
 
 MCTacticalInterface::~MCTacticalInterface()
 {
@@ -342,6 +345,7 @@ auto MCTacticalInterface::EndScenario() -> void
 
     GuiSystem().RemoveCallback(*_ScrollCallback);
     _ScrollCallback.reset();
+    _Battle->Clear();
 }
 
 auto MCTacticalInterface::AddMech(int32_t partId, int32_t lance, bool active, bool onBar) -> void

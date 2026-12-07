@@ -354,6 +354,9 @@
     <ClCompile Include="gui\MCUpdateDisplay.cpp">
       <Filter>gui</Filter>
     </ClCompile>
+    <ClCompile Include="iface\MCBattleModel.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
     <ClCompile Include="iface\MCCommandParser.cpp">
       <Filter>iface</Filter>
     </ClCompile>
@@ -1899,6 +1902,9 @@
     </ClInclude>
     <ClInclude Include="gui\MCUpdateDisplay.h">
       <Filter>gui</Filter>
+    </ClInclude>
+    <ClInclude Include="iface\MCBattleModel.h">
+      <Filter>iface</Filter>
     </ClInclude>
     <ClInclude Include="iface\MCCommandParser.h">
       <Filter>iface</Filter>

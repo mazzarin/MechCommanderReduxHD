@@ -7,6 +7,7 @@
 #include "lib/MCVector3D.h"
 
 class MCBaseObject;
+class MCBattleModel;
 class MCCommandParser;
 class MCFloatHelp;
 class MCFriendlyMechIcon;
@@ -86,8 +87,11 @@ public:
     /// Preferences' ACCEPT over a mission).
     /// </summary>
     void TakePlayerKeys();
-    /// <summary>Drops the selection, parser, buttons, lance icons and reserve icons.</summary>
+    /// <summary>Drops the selection, parser, buttons, lance icons and reserve icons, and empties the battle model.</summary>
     void EndScenario();
+
+    /// <summary>Port-only (Redux HD): the battle's model, which the views read (SPEC-menus.md).</summary>
+    MCBattleModel& Battle() const { return *_Battle; }
 
     /// <summary>
     /// Makes an icon for the mover with part id <paramref name="partId"/>: on the mech bar in lance
@@ -265,6 +269,8 @@ public:
     std::weak_ptr<MCViewWindow> DragTarget;
 
 private:
+    /// <summary>The battle's model (<see cref="Battle"/>), kept from start-up to shutdown.</summary>
+    std::unique_ptr<MCBattleModel> _Battle;
     /// <summary>A key going down: the mode, map page, zoom, scroll or lance it picks.</summary>
     void HandleKeyDown(MCGuiEvent& event);
     /// <summary>A key coming up: forced orders end, scrolling stops, held keys act (lance links, artillery).</summary>

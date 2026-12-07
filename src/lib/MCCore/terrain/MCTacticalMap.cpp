@@ -8,6 +8,7 @@
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiScrollTextObject.h"
 #include "gui/MCGuiChatWindow.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFile.h"
@@ -497,58 +498,13 @@ namespace
     }
 }
 
-auto MCSalvageList::Add(std::shared_ptr<MCGameObject> obj) -> bool
+namespace
 {
-    if (Contains(*obj))
+    /// <summary>The battle model's salvage list (no limit: the original's list held 100, OB-052).</summary>
+    MCSalvageList& BattleSalvage()
     {
-        return false;
+        return TacticalInterface()->Battle().Salvage;
     }
-
-    _Objects.push_back(obj);
-    return true;
-}
-
-auto MCSalvageList::Remove(const MCGameObject& obj) -> bool
-{
-    const auto found = std::ranges::find_if(_Objects, [&obj](const std::weak_ptr<MCGameObject>& listed)
-                                            { return listed.lock().get() == &obj; });
-
-    if (found == _Objects.end())
-    {
-        return false;
-    }
-
-    _Objects.erase(found);
-    return true;
-}
-
-auto MCSalvageList::RemoveIf(const std::function<bool(const std::shared_ptr<MCGameObject>&)>& drop) -> void
-{
-    std::erase_if(_Objects, [&drop](const std::weak_ptr<MCGameObject>& listed) { return drop(LockObject(listed)); });
-}
-
-auto MCSalvageList::operator[](size_t index) const -> std::shared_ptr<MCGameObject>
-{
-    return LockObject(_Objects[index]);
-}
-
-auto MCSalvageList::Pins() const -> std::vector<std::shared_ptr<MCGameObject>>
-{
-    std::vector<std::shared_ptr<MCGameObject>> pins;
-    pins.reserve(_Objects.size());
-
-    for (const std::weak_ptr<MCGameObject>& listed : _Objects)
-    {
-        pins.push_back(LockObject(listed));
-    }
-
-    return pins;
-}
-
-auto MCSalvageList::Contains(const MCGameObject& obj) const -> bool
-{
-    return std::ranges::any_of(_Objects, [&obj](const std::weak_ptr<MCGameObject>& listed)
-                               { return listed.lock().get() == &obj; });
 }
 
 auto TogglePalette() -> void
@@ -981,7 +937,6 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
     SalvageText = CreateChild<MCGuiScrollTextObject>(initText);
     SalvageText->ShowGuiWindow(false);
 
-    Salvage = {};
     ScrollX = 0;
     ScrollY = 0;
     SetDisplayType(MCTacmapPage::Map);
@@ -1891,7 +1846,7 @@ auto MCTacticalMap::AddSalvage(std::shared_ptr<MCGameObject> obj) -> int
         return 0;
     }
 
-    if (Salvage.Contains(*obj))
+    if (BattleSalvage().Contains(*obj))
     {
         return -1;
     }
@@ -1901,14 +1856,14 @@ auto MCTacticalMap::AddSalvage(std::shared_ptr<MCGameObject> obj) -> int
         SoundSystem()->PlayBettySample(2);
     }
 
-    Salvage.Add(obj);
+    BattleSalvage().Add(obj);
     AddSalvageString(*obj);
     return -1;
 }
 
 auto MCTacticalMap::RemoveSalvage(const MCGameObject& obj, int refresh) -> int
 {
-    if (!Salvage.Remove(obj))
+    if (!BattleSalvage().Remove(obj))
     {
         return 0;
     }
@@ -1924,8 +1879,8 @@ auto MCTacticalMap::RemoveSalvage(const MCGameObject& obj, int refresh) -> int
 auto MCTacticalMap::UpdateSalvage() -> void
 {
     // Drop destroyed units.
-    Salvage.RemoveIf([](const std::shared_ptr<MCGameObject>& obj)
-                     { return obj != nullptr && IsMoverClass(obj->ObjectClass) && obj->IsDestroyed() != 0; });
+    BattleSalvage().RemoveIf([](const std::shared_ptr<MCGameObject>& obj)
+                             { return obj != nullptr && IsMoverClass(obj->ObjectClass) && obj->IsDestroyed() != 0; });
     RefreshSalvageList();
 }
 
@@ -1935,7 +1890,7 @@ auto MCTacticalMap::RefreshSalvageList() -> void
     SalvageText->Clear();
 
     // Port: an object gone from the world (OB-170) has no line; the original read the freed object.
-    for (const std::shared_ptr<MCGameObject>& obj : Salvage.Pins())
+    for (const std::shared_ptr<MCGameObject>& obj : BattleSalvage().Pins())
     {
         if (obj != nullptr)
         {

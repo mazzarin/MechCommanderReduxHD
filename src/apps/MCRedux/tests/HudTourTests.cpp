@@ -6,6 +6,7 @@
 #include "camera/MCMainWindow.h"
 #include "engine/MCByteFlag.h"
 #include "gui/MCGuiEvent.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCOrderSink.h"
@@ -656,7 +657,7 @@ TEST_CASE_ISOLATED("game: the HUD tour drives 1998's battle interface through it
     std::vector<int32_t> salvage;
     std::string salvageLine;
 
-    for (const std::shared_ptr<MCGameObject>& salvaged : map->Salvage.Pins())
+    for (const std::shared_ptr<MCGameObject>& salvaged : TacticalInterface()->Battle().Salvage.Pins())
     {
         salvage.push_back(salvaged != nullptr ? salvaged->PartId : 0);
         salvageLine += std::format(" {}", salvage.back());

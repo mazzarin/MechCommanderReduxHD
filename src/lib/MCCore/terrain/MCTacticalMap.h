@@ -59,37 +59,6 @@ struct MCTacmapProjection
 };
 
 /// <summary>
-/// The tactical map's salvage list: the salvageable objects, in the order they were added. It refers to them
-/// (<c>weak_ptr</c>): one gone from the world reads as none (<see cref="LockObject"/>).
-/// </summary>
-class MCSalvageList
-{
-public:
-    /// <summary>Adds <paramref name="obj"/> unless it is listed.</summary>
-    /// <returns>Whether it was added.</returns>
-    bool Add(std::shared_ptr<MCGameObject> obj);
-
-    /// <summary>Removes <paramref name="obj"/>.</summary>
-    /// <returns>Whether it was listed.</returns>
-    bool Remove(const MCGameObject& obj);
-
-    /// <summary>Whether <paramref name="obj"/> is listed.</summary>
-    bool Contains(const MCGameObject& obj) const;
-
-    /// <summary>Removes the objects <paramref name="drop"/> picks (it is given each one's pin, null when gone).</summary>
-    void RemoveIf(const std::function<bool(const std::shared_ptr<MCGameObject>&)>& drop);
-
-    size_t size() const { return _Objects.size(); }
-    /// <summary>Object <paramref name="index"/> (null once it left the world).</summary>
-    std::shared_ptr<MCGameObject> operator[](size_t index) const;
-    /// <summary>The objects in order, each pinned (null for one gone from the world).</summary>
-    std::vector<std::shared_ptr<MCGameObject>> Pins() const;
-
-private:
-    std::vector<std::weak_ptr<MCGameObject>> _Objects;
-};
-
-/// <summary>
 /// The tactical map: the MFD in the corner of the mission screen, with the revealed map, the units, the command
 /// palette, the support buttons, and the info/mission/salvage (or chat) pages.
 /// </summary>
@@ -327,8 +296,6 @@ public:
     bool TabHighlighted = false;
     /// <summary>The map area as a pane on the MFD's window.</summary>
     MCPane MapPane = {};
-    /// <summary>The salvage objects (no limit: the original's list held 100, OB-052).</summary>
-    MCSalvageList Salvage;
     /// <summary>The salvage page.</summary>
     MCGuiHandle<MCGuiScrollTextObject> SalvageText;
     /// <summary>The info/mission page text.</summary>

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCMissionLogisticsBridge.h"
+#include "iface/MCBattleModel.h"
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
@@ -18,7 +19,7 @@
 #include "object/MCObjectSystem.h"
 #include "object/MCObjectType.h"
 #include "platform/MCFileSystem.h"
-#include "terrain/MCTacticalMap.h"
+#include "iface/MCTacticalInterface.h"
 #include "update/MCUpdateDisk.h"
 
 float TotalScenarioTime = 0.0f;
@@ -791,10 +792,11 @@ namespace MCMissionLogisticsBridge
         auto salvagedMech = [](const std::shared_ptr<MCGameObject>& salvage)
         { return salvage != nullptr && salvage->ObjectClass == MCObjectClass::BattleMech; };
 
-        const std::shared_ptr<MCTacticalMap> tacMap = TacticalMap();
-        const auto numMechs = static_cast<uint32_t>(std::ranges::count_if(*InnerSphereMechList(), mechReturns) +
-                                                    std::ssize(giftsHad.Mechs) +
-                                                    std::ranges::count_if(tacMap->Salvage.Pins(), salvagedMech));
+        // The battle's salvage as the mission left it.
+        const std::vector<std::shared_ptr<MCGameObject>> salvaged = TacticalInterface()->Battle().Salvage.Pins();
+        const auto numMechs =
+            static_cast<uint32_t>(std::ranges::count_if(*InnerSphereMechList(), mechReturns) +
+                                  std::ssize(giftsHad.Mechs) + std::ranges::count_if(salvaged, salvagedMech));
         file.WriteIdULong("NumMechs", numMechs);
         uint32_t mechIndex = 0;
         packet = numWarriors;
@@ -843,7 +845,7 @@ namespace MCMissionLogisticsBridge
             }
         }
 
-        for (const std::shared_ptr<MCGameObject>& salvage : tacMap->Salvage.Pins())
+        for (const std::shared_ptr<MCGameObject>& salvage : salvaged)
         {
             if (!salvagedMech(salvage))
             {
@@ -860,11 +862,11 @@ namespace MCMissionLogisticsBridge
 
         // The components salvaged on the map.
         WriteComponents(file,
-                        [tacMap](uint8_t id)
+                        [&salvaged](uint8_t id)
                         {
                             int32_t count = 0;
 
-                            for (const std::shared_ptr<MCGameObject>& salvage : tacMap->Salvage.Pins())
+                            for (const std::shared_ptr<MCGameObject>& salvage : salvaged)
                             {
                                 if (salvage == nullptr)
                                 {
