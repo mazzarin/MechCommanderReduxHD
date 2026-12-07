@@ -20,6 +20,9 @@ public:
     /// <summary>Grays out when none are left, then draws the count (white while its support holds the mouse).</summary>
     void Draw() override;
 
+    /// <summary>Held while its support holds the mouse, pressed or armed (MCTacticalInterface::HoldsSupport).</summary>
+    bool IsHeld() const override;
+
     /// <summary>Its support's event (MCTacticalInterface::SupportEvent).</summary>
     void HandleEvent(MCGuiEvent& event) override;
 

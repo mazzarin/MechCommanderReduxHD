@@ -37,12 +37,17 @@ auto MCArtilleryButton::Draw() -> void
     {
         font = GreyFont;
     }
-    else if (TacticalInterface()->HoldsSupport(CommandId) && GuiSystem().CurrentObject().get() == this)
+    else if (IsHeld() && GuiSystem().CurrentObject().get() == this)
     {
         font = WhiteFont;
     }
 
     font->WriteString(DisplayPort->Frame(), 0x13, 9, count.data(), -1);
+}
+
+auto MCArtilleryButton::IsHeld() const -> bool
+{
+    return TacticalInterface()->HoldsSupport(CommandId);
 }
 
 auto MCArtilleryButton::HandleEvent(MCGuiEvent& event) -> void
