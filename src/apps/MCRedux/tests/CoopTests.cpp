@@ -3706,7 +3706,7 @@ namespace
         // difficulty (HARD), the guest's own Preferences EASY.
         if (play == MCCoopPlay::Difficulty)
         {
-            CHECK_NE(DifficultySettings.SalvageChance[0], DifficultySettings.SalvageChance[1]);
+            CHECK(DifficultySettings.SalvageChance[0] != DifficultySettings.SalvageChance[1]);
             const std::string expected =
                 std::format(DifficultyFormat, CoopHostDifficulty, DifficultySettings.Salvage(0, CoopHostDifficulty),
                             CoopGuestDifficulty);
