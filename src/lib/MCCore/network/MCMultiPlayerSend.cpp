@@ -70,6 +70,13 @@ namespace
     constexpr int32_t MoverFireChunksPerMessage = 0x77;
     /// <summary>The most weapon-hit chunks one update message holds.</summary>
     constexpr size_t HitChunksPerMessage = 0x7d;
+    /// <summary>Where a world-state update's chunks start: past the header, their count and a byte none reads.</summary>
+    constexpr size_t WorldStateChunkOffset = 10;
+    /// <summary>The most world-state chunks one update message holds.</summary>
+    constexpr size_t WorldStateChunksPerMessage = 0x7d;
+    static_assert(WorldStateChunkOffset + WorldStateChunksPerMessage * sizeof(uint32_t) <=
+                      MCMultiPlayer::MaxWireMessage,
+                  "a world-state update's page fits in a message");
 
     /// <summary>Writes <paramref name="value"/> at <paramref name="offset"/> of <paramref name="buffer"/>.</summary>
     template <class T> void Put(std::span<uint8_t> buffer, size_t offset, const T& value)
@@ -1365,33 +1372,29 @@ int32_t MCMultiPlayer::SendWeaponHitUpdate()
 
 int32_t MCMultiPlayer::SendWorldStateUpdate()
 {
-    // The header, the number of chunks (a byte), a byte the receivers skip, the chunks: all the queued ones.
-    constexpr size_t chunkOffset = 10;
-
+    // The header, the number of chunks (a byte), a byte the receivers skip, the chunks: all the queued ones, in order.
+    // Port fix: in pages of WorldStateChunksPerMessage, each a world-state update of its own, which every game (an older
+    // build's, MCX.EXE's) reads as it always did. The original sent the whole queue in one update with its count in a
+    // byte: past 125 chunks it outgrew the 0x200 bytes a message carries and lost its last chunks, and at 256 the count
+    // wrapped and lost them all (only an assertion stood guard), so a busy battle's mines and script messages went
+    // missing on the other games.
     if (WorldStateChunks.empty())
     {
         return 0;
     }
 
-    StartGuaranteedMessage(MCMPMessageType::WorldStateUpdate);
-    MsgBuffer[8] = static_cast<uint8_t>(WorldStateChunks.size());
-    const size_t numChunks = std::min(WorldStateChunks.size(), (MsgBufferSize - chunkOffset) / 4);
-    std::memcpy(MsgBuffer.data() + chunkOffset, WorldStateChunks.data(), numChunks * 4);
-    WorldStateChunks.clear();
-    const auto size = static_cast<uint32_t>(MsgBuffer[8] * 4 + chunkOffset);
-
-    if (size > 0x1ff)
+    for (size_t first = 0; first < WorldStateChunks.size(); first += WorldStateChunksPerMessage)
     {
-        const std::string text = std::format(" sendWorldStateUpdate: msgSz too large! [{},{},{},{},{},{},{},{},{},{}] ",
-                                             WorldStateChunkTally[0], WorldStateChunkTally[1], WorldStateChunkTally[2],
-                                             WorldStateChunkTally[3], WorldStateChunkTally[4], WorldStateChunkTally[5],
-                                             WorldStateChunkTally[6], WorldStateChunkTally[7], WorldStateChunkTally[8],
-                                             WorldStateChunkTally[9]);
-        DebugMissionScriptMessages();
-        Assert(false, size, text);
+        const size_t numChunks = std::min(WorldStateChunks.size() - first, WorldStateChunksPerMessage);
+        StartGuaranteedMessage(MCMPMessageType::WorldStateUpdate);
+        MsgBuffer[8] = static_cast<uint8_t>(numChunks);
+        std::memcpy(MsgBuffer.data() + WorldStateChunkOffset, WorldStateChunks.data() + first,
+                    numChunks * sizeof(uint32_t));
+        SessionManager->SendMessageToGroup(
+            0, Outgoing(static_cast<uint32_t>(WorldStateChunkOffset + numChunks * sizeof(uint32_t))));
     }
 
-    SessionManager->SendMessageToGroup(0, Outgoing(size));
+    WorldStateChunks.clear();
     WorldStateChunkTally.fill(0);
 
     if (const std::shared_ptr<MCAblRuntime> abl = AblRuntime())

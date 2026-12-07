@@ -11,6 +11,8 @@
 #include "lib/MCFitIniFile.h"
 #include "main/MCGameContext.h"
 #include "mission/MCScenario.h"
+#include "network/MCMatchFeatures.h"
+#include "network/MCMultiPlayer.h"
 #include "network/MCScriptEvents.h"
 #include "network/MCWorldStateChunk.h"
 #include "object/MCMover.h"
@@ -724,6 +726,51 @@ TEST_CASE("abl modules: a brain scope sets whose brain runs and clears it")
     CHECK(brain.Contact() == nullptr);
     // The alarm stays: the original's callers never cleared it.
     CHECK_EQ(brain.Alarm, 7);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): in co-op, getalarmtriggers hands a
+/// pilot's brain the units its alarm names by the mission's numbers, as every other routine hands a script a unit: a
+/// shooter under the Clans' computer commander is the mission's enemy's. Triggers that aren't units (a damage rate, a
+/// path's error) and every trigger outside co-op are as raised.
+/// </summary>
+TEST_CASE("abl routines: getalarmtriggers names a co-op mission's units by the mission's numbers")
+{
+    // Mission 1-1's Uller, its enemy's first unit: the Clans' computer commander's in co-op.
+    constexpr int32_t MissionUller = 0x380;
+    constexpr int32_t GameUller = 0xc80;
+    MCAblRuntimeScope abl;
+    const auto warrior = std::make_shared<MCMechWarrior>();
+
+    // The alarm raised with the one trigger, and its brain's handler run: how many triggers it read, times 10000, and
+    // the first.
+    const auto runAlarm = [&](MCPilotAlarmType alarm, uint32_t trigger)
+    {
+        warrior->ClearAlarm(alarm);
+        warrior->TriggerAlarm(alarm, trigger);
+        MCAblBrainScope scope({}, {}, 3, warrior);
+        AblRuntime()->Brain.Alarm = std::to_underlying(alarm);
+        return abl.Run(Returns("var\r\n    integer[10] triggers;\r\n    integer count;\r\n",
+                               "    count = getalarmtriggers(triggers);\r\n", "count * 10000 + triggers[0]"));
+    };
+
+    struct MCCoopInForce
+    {
+        MCCoopInForce() { MCSetMatchFeaturesInForce(MCMatchFeature::Coop); }
+        ~MCCoopInForce() { MCSetMatchFeaturesInForce(0); }
+        MCCoopInForce(const MCCoopInForce&) = delete;
+        MCCoopInForce& operator=(const MCCoopInForce&) = delete;
+    };
+
+    std::optional<MCCoopInForce> coop(std::in_place);
+    CHECK_EQ(runAlarm(MCPilotAlarmType::HitByWeaponFire, GameUller), 10000 + MissionUller);
+    CHECK_EQ(runAlarm(MCPilotAlarmType::TargetOfWeaponFire, GameUller), 10000 + MissionUller);
+    CHECK_EQ(runAlarm(MCPilotAlarmType::DeathOfMate, GameUller), 10000 + MissionUller);
+    CHECK_EQ(runAlarm(MCPilotAlarmType::KilledTarget, GameUller), 10000 + MissionUller);
+    CHECK_EQ(runAlarm(MCPilotAlarmType::DamageTakenRate, GameUller), 10000 + GameUller);
+    CHECK_EQ(runAlarm(MCPilotAlarmType::NoMovePath, static_cast<uint32_t>(-4)), 10000 - 4);
+    coop.reset();
+    CHECK_EQ(runAlarm(MCPilotAlarmType::HitByWeaponFire, GameUller), 10000 + GameUller);
 }
 
 TEST_CASE("abl debugger: watches, break points and traces")

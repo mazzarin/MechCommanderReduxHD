@@ -475,14 +475,31 @@ auto MCTrainCar::TakeHostPlace(MCVector3D position, std::optional<std::pair<floa
 {
     const std::shared_ptr<MCTrain> train = Train.lock();
 
-    if (Derailed || train == nullptr)
+    // Off the rails here, or on the host's game (no speeds): this car alone. The host's car stopped where it left its
+    // rails, and the cars ahead of it ran on; this game's, still on the rails, have run on as the host's (7 Dec: moved
+    // with it, 2-5's cars ahead of a car shot off its rails stood 2-3 m behind the host's to the mission's end).
+    if (Derailed || train == nullptr || !speeds.has_value())
     {
         if (!GameMap().OnMap(position, TrackLockReach))
         {
             return false;
         }
 
+        // A car still on its rails here takes its cells' locks with it, as the train's own move does (MCTrain::Update).
+        const bool onRails = !Derailed && train != nullptr;
+
+        if (onRails)
+        {
+            LockTrackCells(*this, train->TrackDirection, 0);
+        }
+
         SetPosition(position);
+
+        if (onRails)
+        {
+            LockTrackCells(*this, train->TrackDirection, 1);
+        }
+
         return true;
     }
 

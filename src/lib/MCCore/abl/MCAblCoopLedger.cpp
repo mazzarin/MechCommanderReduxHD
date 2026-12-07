@@ -186,15 +186,13 @@ namespace
         // A strike from the server: the artillery chunk.
         {Key::CallStrike, MCCoopCarrier::ArtilleryChunk},
         {Key::CallStrikeEx, MCCoopCarrier::ArtilleryChunk},
-        // A pilot's line, sent by the server when the script asks it to propagate.
-        {Key::PlaySpeech, MCCoopCarrier::RadioLines},
         // The script's message to every game's handleMessage.
         {Key::SendMessage, MCCoopCarrier::ScriptMessageChunk}};
 
     /// <summary>
     /// Effects co-op's own message takes: the objectives' status, kind, timers and markers; music, sound effects, Betty
     /// and videos; sides, capturability and captures; contacts, units switched on and off and made; reveals; salvage
-    /// stocked and marked; gates, animations, building names and trains.
+    /// stocked and marked; gates, animations, building names and trains; a pilot's scripted line (every game hears it).
     /// </summary>
     constexpr Key CoopEffects[] = {
         Key::SetObjectiveTimer, Key::SetObjectiveStatus, Key::SetObjectiveType, Key::PlayDigitalMusic,
@@ -202,7 +200,8 @@ namespace
         Key::ObjectChangeSides, Key::SetCaptured,        Key::SetCaptureable,   Key::SetPotentialContact,
         Key::SetObjectActive,   Key::ObjectCreate,       Key::SetRevealed,      Key::SetSalvage,
         Key::SetSalvageStatus,  Key::SetObjectivePos,    Key::LockGateOpen,     Key::LockGateClosed,
-        Key::ReleaseGateLock,   Key::SetAnimation,       Key::SetBuildingName,  Key::SetTrainSpeed};
+        Key::ReleaseGateLock,   Key::SetAnimation,       Key::SetBuildingName,  Key::SetTrainSpeed,
+        Key::PlaySpeech};
 
     constexpr auto Ledger = []
     {

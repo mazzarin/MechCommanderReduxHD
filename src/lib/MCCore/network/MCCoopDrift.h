@@ -7,8 +7,8 @@
 // next MCCoopMatchSeconds: the units it doesn't find in two digests running it asks for (CoopDrift), noting the
 // mission's first drift in its report, and the host's game resends those units in full (CoopUnits), and the objectives
 // in its effects message when they differ. A unit's state here is what both games hold alike: its status, presence,
-// side, damage and its pilot's status (a mover's place and orders go in the match's own updates; a train car's place
-// goes in its resend). The messages are built and read here, apart from the game, so the tests take them apart;
+// side, damage and its pilot's status and wounds (a mover's place and orders go in the match's own updates; a train
+// car's place goes in its resend). The messages are built and read here, apart from the game, so the tests take them apart;
 // MCCoopStateOf and MCCoopSetState are the game's side.
 
 #include <cstdint>
@@ -59,6 +59,12 @@ enum class MCCoopPlace : uint8_t
 inline constexpr size_t MCCoopMaxPlace = static_cast<size_t>(MCCoopPlace::Count);
 
 /// <summary>
+/// Port-only (Redux HD): the most wounds a unit's state gives its pilot: the most a MechWarrior's file can give him (its
+/// "Wounds" a signed byte). A pilot dies at 6 (the injury that kills him lands on fewer: play keeps them under 12).
+/// </summary>
+inline constexpr float MCCoopMostWounds = 127.0f;
+
+/// <summary>
 /// Port-only (Redux HD): a train car's state's first location's damage state, flags: off the rails, and wrecked (gone
 /// through a broken bridge or into the water).
 /// </summary>
@@ -87,6 +93,8 @@ struct MCCoopUnitState
     uint8_t Awake = 0;
     int32_t Alignment = 0;
     int32_t PilotStatus = 0;
+    /// <summary>Its pilot's wounds (MCMechWarrior::Wounds: 6 is death); none for a unit without one.</summary>
+    float PilotWounds = 0.0f;
     /// <summary>Each body location's damage state and internal structure.</summary>
     std::vector<uint8_t> DamageStates;
     std::vector<float> Internal;
@@ -148,7 +156,8 @@ std::vector<std::vector<uint8_t>> MCCoopUnitMessages(std::span<const MCCoopUnitS
 
 /// <summary>
 /// Port-only (Redux HD): the units' states a resend message carries; none when malformed (short, padded, more locations
-/// than MCCoopMaxLocations, a place of more than MCCoopMaxPlace values, or a value not a finite number).
+/// than MCCoopMaxLocations, a place of more than MCCoopMaxPlace values, a value not a finite number, or a pilot's wounds
+/// below none or past MCCoopMostWounds).
 /// </summary>
 std::optional<std::vector<MCCoopUnitState>> MCReadCoopUnits(std::span<const uint8_t> message);
 
@@ -158,7 +167,9 @@ MCCoopUnitState MCCoopStateOf(MCMover& mover, uint16_t index);
 /// <summary>
 /// Port-only (Redux HD): gives <paramref name="mover"/> <paramref name="state"/>, the host's: whether it could (its
 /// locations' counts the mover's). A change of status goes through the mover's own (shut down, started up, disabled,
-/// its pilot told); a unit disabled here stays so.
+/// withdrawn, its pilot told), and the host's destruction through its type's (blown apart, its wreck and explosion: a
+/// guest's game leaves that to the host's, MCMover::FollowsHost). A unit disabled here that the host's has running or
+/// shut down is brought back as the host's has it; one destroyed here stays so.
 /// </summary>
 bool MCCoopSetState(MCMover& mover, const MCCoopUnitState& state);
 

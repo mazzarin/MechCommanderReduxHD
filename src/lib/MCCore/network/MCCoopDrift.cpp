@@ -4,10 +4,14 @@
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerMessages.h"
 #include "object/MCElemental.h"
+#include "object/MCGroundVehicle.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
+#include "object/MCObjectType.h"
+#include "object/MCSensorSystem.h"
 #include "object/MCTrain.h"
 #include "object/MCTrainCar.h"
+#include "sound/MCRadio.h"
 
 #include <algorithm>
 #include <cmath>
@@ -29,8 +33,10 @@ namespace
         Shut = 5,
     };
 
-    /// <summary>The cause a resend's disabling gives the pilot's alarm: none of the game's own.</summary>
+    /// <summary>The cause a resend's disabling or destruction gives the pilot's alarm: none of the game's own.</summary>
     constexpr uint32_t ResentCause = 0;
+    /// <summary>A mover's engine not counting down to blowing (MCMover::EngineBlowTime's own).</summary>
+    constexpr float NoEngineBlow = -1.0f;
 
     /// <summary>The status co-op compares for <paramref name="status"/>, a mover's.</summary>
     MCCoopStatus CoopStatusOf(int32_t status)
@@ -88,6 +94,66 @@ namespace
         }
     }
 
+    /// <summary>
+    /// Whether a pilot's status (MCMechWarrior::Status) has him in his unit: normal, or 1, as MCBattleMech::HandleEjection
+    /// takes it (not withdrawn, ejected or dead).
+    /// </summary>
+    bool PilotAboard(int32_t status)
+    {
+        return status == 0 || status == 1;
+    }
+
+    /// <summary>
+    /// Brings back <paramref name="mover"/>, which this game disabled and the host's has running or shut down (a hit that
+    /// landed twice here: the 6 Dec review's c9-6), from what its disabling took from it here: its status (running; the
+    /// host's shutdown follows), its fall (it stands up as it moves on), its engine's countdown (the host's runs, so its
+    /// engine does), its sensors, a vehicle's smoke, and its pilot back in it with his radio where the host's is in his.
+    /// The state gives the rest: its body, armor and pilot's status and wounds.
+    /// </summary>
+    void Revive(MCMover& mover, const MCCoopUnitState& state)
+    {
+        mover.Status = Normal;
+        mover.DisableThisFrame = false;
+        mover.EngineBlowTime = NoEngineBlow;
+
+        if (const std::shared_ptr<MCSensorSystem> sensors = mover.SensorSystem.lock(); sensors != nullptr)
+        {
+            sensors->SetTeam(mover.GetTeam());
+        }
+
+        if (mover.ObjectClass == MCObjectClass::GroundVehicle)
+        {
+            static_cast<MCGroundVehicle&>(mover).Smoke.reset();
+        }
+
+        const std::shared_ptr<MCMechWarrior> pilot = mover.GetPilot();
+
+        if (pilot != nullptr && PilotAboard(state.PilotStatus))
+        {
+            mover.EjectOrderGiven = 0;
+
+            if (const std::shared_ptr<MCRadio> radio = pilot->Radio.lock(); radio != nullptr)
+            {
+                radio->Enabled = true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Blows <paramref name="mover"/> apart as the host's game did, by its type's own (its wreck, explosion and crater, its
+    /// pilot told): a guest's game leaves that to the host's (MCMover::FollowsHost). Set bare where the type doesn't (a
+    /// withdrawing unit's withdraws it).
+    /// </summary>
+    void Destroy(MCMover& mover)
+    {
+        mover.ObjType->HandleDestruction(mover, ResentCause);
+
+        if (mover.IsDestroyed() == 0)
+        {
+            mover.Status = Destroyed;
+        }
+    }
+
     /// <summary>Appends <paramref name="state"/> as a resend carries it (its index first).</summary>
     void AppendState(std::vector<uint8_t>& bytes, const MCCoopUnitState& state)
     {
@@ -97,6 +163,7 @@ namespace
         AppendLinkupMessage(bytes, state.Awake);
         AppendLinkupMessage(bytes, state.Alignment);
         AppendLinkupMessage(bytes, state.PilotStatus);
+        AppendLinkupMessage(bytes, state.PilotWounds);
         AppendLinkupMessage(bytes, static_cast<uint8_t>(state.DamageStates.size()));
         AppendLinkupMessage(bytes, static_cast<uint8_t>(state.Armor.size()));
         AppendLinkupMessage(bytes, static_cast<uint8_t>(state.Place.size()));
@@ -146,13 +213,15 @@ namespace
         const auto awake = ReadNextLinkup<uint8_t>(bytes, at);
         const auto alignment = ReadNextLinkup<int32_t>(bytes, at);
         const auto pilotStatus = ReadNextLinkup<int32_t>(bytes, at);
+        const auto wounds = ReadNextLinkup<float>(bytes, at);
         const auto body = ReadNextLinkup<uint8_t>(bytes, at);
         const auto armor = ReadNextLinkup<uint8_t>(bytes, at);
         const auto place = ReadNextLinkup<uint8_t>(bytes, at);
 
-        if (!index || !status || !exists || !awake || !alignment || !pilotStatus || !body || !armor || !place ||
-            *status > MCCoopStatus::Destroyed || *body > MCCoopMaxLocations || *armor > MCCoopMaxLocations ||
-            *place > MCCoopMaxPlace)
+        // The wounds' test also refuses a value that isn't a number.
+        if (!index || !status || !exists || !awake || !alignment || !pilotStatus || !wounds || !body || !armor ||
+            !place || *status > MCCoopStatus::Destroyed || !(*wounds >= 0.0f && *wounds <= MCCoopMostWounds) ||
+            *body > MCCoopMaxLocations || *armor > MCCoopMaxLocations || *place > MCCoopMaxPlace)
         {
             return std::nullopt;
         }
@@ -162,7 +231,8 @@ namespace
                  .Exists = *exists,
                  .Awake = *awake,
                  .Alignment = *alignment,
-                 .PilotStatus = *pilotStatus};
+                 .PilotStatus = *pilotStatus,
+                 .PilotWounds = *wounds};
 
         for (uint8_t i = 0; i < *body; i++)
         {
@@ -229,9 +299,9 @@ namespace
 
 std::string MCCoopDescribe(const MCCoopUnitState& state)
 {
-    std::string text =
-        std::format("unit {}: status {}, exists {}, awake {}, side {}, pilot {}; body", state.Index,
-                    static_cast<int32_t>(state.Status), state.Exists, state.Awake, state.Alignment, state.PilotStatus);
+    std::string text = std::format("unit {}: status {}, exists {}, awake {}, side {}, pilot {} ({} wounds); body",
+                                   state.Index, static_cast<int32_t>(state.Status), state.Exists, state.Awake,
+                                   state.Alignment, state.PilotStatus, state.PilotWounds);
 
     for (size_t i = 0; i < state.DamageStates.size(); i++)
     {
@@ -410,6 +480,7 @@ MCCoopUnitState MCCoopStateOf(MCMover& mover, uint16_t index)
     if (const std::shared_ptr<MCMechWarrior> pilot = mover.GetPilot(); pilot != nullptr)
     {
         state.PilotStatus = pilot->Status;
+        state.PilotWounds = pilot->Wounds;
     }
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): an Elemental's one location.
@@ -442,12 +513,27 @@ bool MCCoopSetState(MCMover& mover, const MCCoopUnitState& state)
         return false;
     }
 
+    // The host's unit withdrew at its way out (SPEC-coop.md, "The script"): this one leaves with it, as a withdrawal.
+    if (const std::shared_ptr<MCMechWarrior> pilot = mover.GetPilot();
+        pilot != nullptr && state.PilotStatus == MCMechWarrior::WithdrawnStatus &&
+        pilot->Status != MCMechWarrior::WithdrawnStatus && mover.IsDestroyed() == 0)
+    {
+        mover.WithdrawAsHost();
+    }
+
     if (mover.ObjectClass == MCObjectClass::Elemental)
     {
         SetElementalState(static_cast<MCElemental&>(mover), state);
     }
 
-    const MCCoopStatus status = CoopStatusOf(mover.Status);
+    MCCoopStatus status = CoopStatusOf(mover.Status);
+
+    // Disabled here and living on the host's game: brought back first, then shut down where the host's is.
+    if (state.Status < MCCoopStatus::Disabled && status == MCCoopStatus::Disabled)
+    {
+        Revive(mover, state);
+        status = MCCoopStatus::Running;
+    }
 
     if (state.Status >= MCCoopStatus::Disabled && status < MCCoopStatus::Disabled)
     {
@@ -462,10 +548,9 @@ bool MCCoopSetState(MCMover& mover, const MCCoopUnitState& state)
         mover.StartUp();
     }
 
-    // Blown apart: as the mover's own disabling leaves a unit with none of its body left.
-    if (state.Status == MCCoopStatus::Destroyed && mover.IsDisabled() != 0)
+    if (state.Status == MCCoopStatus::Destroyed && mover.IsDestroyed() == 0)
     {
-        mover.Status = Destroyed;
+        Destroy(mover);
     }
 
     mover.SetExists(state.Exists);
@@ -482,6 +567,7 @@ bool MCCoopSetState(MCMover& mover, const MCCoopUnitState& state)
     if (const std::shared_ptr<MCMechWarrior> pilot = mover.GetPilot(); pilot != nullptr)
     {
         pilot->Status = state.PilotStatus;
+        pilot->Wounds = state.PilotWounds;
     }
 
     for (size_t i = 0; i < mover.Body.size(); i++)
@@ -532,9 +618,10 @@ bool MCCoopSetState(MCTrainCar& car, const MCCoopUnitState& state)
     const uint8_t flags = state.DamageStates.front();
     const bool derailed = (flags & MCCoopCarDerailed) != 0;
 
-    // Where the host's is first, so it leaves the rails there; a car off them on the host's game is in a train of its own,
-    // whose speeds aren't its old train's. A place that would take a car of its train off the map is refused whole: the
-    // guest's train, its cells' locks and the rest of its state as they were.
+    // Where the host's is first, so it leaves the rails there; a car off them on the host's game is in a train of its
+    // own, whose speeds aren't its old train's, and moves alone (the cars ahead of it on the host's ran on). A place
+    // that would take a car of its train off the map is refused whole: the guest's train, its cells' locks and the rest
+    // of its state as they were.
     const MCVector3D position(place(MCCoopPlace::X), place(MCCoopPlace::Y), place(MCCoopPlace::Z));
     std::optional<std::pair<float, float>> speeds;
 

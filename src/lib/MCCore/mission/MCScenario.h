@@ -107,9 +107,13 @@ public:
     /// <summary>Starts the timers of the objectives that have a time limit.</summary>
     void StartObjectiveTimers();
 
-    /// <summary>(Re)starts objective <paramref name="objectiveNumber"/>'s timer at <paramref name="time"/> milliseconds.</summary>
+    /// <summary>
+    /// (Re)starts objective <paramref name="objectiveNumber"/>'s timer at <paramref name="time"/> milliseconds, counted
+    /// from now or (port-only, Redux HD: a co-op host's, which a guest's game has a moment after) from
+    /// <paramref name="startedAt"/>, a scenario time in seconds.
+    /// </summary>
     /// <returns>0, or <see cref="MCObjectiveList::BadObjective"/>.</returns>
-    int32_t SetObjectiveTimer(int32_t objectiveNumber, float time) const;
+    int32_t SetObjectiveTimer(int32_t objectiveNumber, float time, std::optional<float> startedAt = std::nullopt) const;
 
     /// <summary>Seconds left on objective <paramref name="objectiveNumber"/>'s timer (0 when none).</summary>
     float CheckObjectiveTimer(int32_t objectiveNumber) const;

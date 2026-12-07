@@ -418,8 +418,13 @@ auto MCBattleMech::DestroyBodyLocation(int32_t location) -> void
     {
         case MechCenterTorso:
         {
-            // The center torso gone destroys the mech, unless it was already ruled dead.
-            if (CenterTorsoInjuredTime < ScenarioTime && (EngineBlowTime <= -1.0f || EngineBlowTime < ScenarioTime))
+            // The center torso gone destroys the mech, unless it was already ruled dead. Port-only (Redux HD; the
+            // workspace's SPEC-coop.md, "Who decides what"): a co-op guest's game only disables it. Which it is turns on
+            // when its hits land (its first center-torso injury in this frame), and a guest's game can take in one frame
+            // hits the host's took over several (the co-op sweep's X3-3: a 'Mech blown apart on a guest, only disabled on
+            // the host); the host's resend blows it apart where the host's was (MCCoopSetState).
+            if (FollowsHost() ||
+                (CenterTorsoInjuredTime < ScenarioTime && (EngineBlowTime <= -1.0f || EngineBlowTime < ScenarioTime)))
             {
                 Disable(0);
                 return;
