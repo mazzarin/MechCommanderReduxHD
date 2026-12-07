@@ -999,10 +999,10 @@ namespace
     /// <summary>The missions the campaign test plays in a row: 1-1 and 1-2.</summary>
     constexpr size_t MissionsInARow = 2;
     /// <summary>
-    /// The longest 1-2 is played on the scripted orders after its cap, its objectives set met on the host as its script
-    /// sets them, for the script to end it: in the mission's seconds.
+    /// The most the campaign test's guest game runs: both missions to their caps at the co-op pace, with their loads and
+    /// the planning between them.
     /// </summary>
-    constexpr float CampaignEndCap = 120.0f;
+    constexpr std::chrono::seconds CampaignPeerLife{1800};
     /// <summary>The newer copy's serial, and the points that mark the host's seat in it.</summary>
     constexpr uint32_t CoopNewerSerial = 5;
     constexpr int32_t CoopNewerMark = 4321;
@@ -1630,11 +1630,128 @@ namespace
         REQUIRE_EQ(session.LastAnswer, MCCoopAnswer::Done);
     }
 
+    /// <summary>Whether single player won't drop <paramref name="mech"/> for its damage (its engine, a location destroyed).</summary>
+    bool DamagedOutOfDrop(const MCLogMech& mech)
+    {
+        const MCDeploy::MCRefusal refusal = MCDeploy::CantDrop(mech);
+        return refusal == MCDeploy::MCRefusal::EngineDamaged || refusal == MCDeploy::MCRefusal::LocationDestroyed;
+    }
+
     /// <summary>
-    /// This player's force for a co-op campaign mission after the first, made at the briefing as a player makes it: a
-    /// 'Mech single player won't drop stays (a damaged engine, a location destroyed: co-op has no repairs yet); when no
-    /// unit can drop, the store's cheapest 'Mech the points pay for bought, put in the force and boarded by the
-    /// healthiest spare MechWarrior. How many it drops: as many as it fielded in 1-1, fewer when it has fewer.
+    /// REPAIR ALL through its order (a guest's through the host, its seat sent back) on each of this player's force
+    /// 'Mechs single player won't drop for their damage, each said.
+    /// </summary>
+    void RepairUndroppable(int32_t player)
+    {
+        // By place, the lists read again each time: a guest's seat comes back from the host after each order, new.
+        for (size_t at = 0; at < GlobalLog()->ForceMechList->Mechs.size(); at++)
+        {
+            if (!DamagedOutOfDrop(*GlobalLog()->ForceMechList->Mechs[at]))
+            {
+                continue;
+            }
+
+            const std::string name = GlobalLog()->ForceMechList->Mechs[at]->MechName;
+            const auto mech = static_cast<int16_t>(at);
+            GiveDone([mech] { return MCCoopOrders::RepairMech(MCCoopPlace::Force, mech); });
+            std::cout << std::format("  player {} repaired its {}: {}; points {}\n", player, name, CoopSeatDetail(),
+                                     ResourcePoints);
+        }
+    }
+
+    /// <summary>Each of this player's force 'Mechs without a MechWarrior boarded by the healthiest spare one, while there's one.</summary>
+    void BoardSpares(int32_t player)
+    {
+        for (size_t at = 0; at < GlobalLog()->ForceMechList->Mechs.size(); at++)
+        {
+            const std::vector<std::shared_ptr<MCLogWarrior>>& pilots = GlobalLog()->WarriorList->Warriors;
+
+            if (GlobalLog()->ForceMechList->Mechs[at]->PilotIndex >= 0 || pilots.empty())
+            {
+                continue;
+            }
+
+            const auto pilot =
+                static_cast<int16_t>(std::ranges::max_element(pilots, {}, &MCLogWarrior::Health) - pilots.begin());
+            const std::string callsign = pilots[static_cast<size_t>(pilot)]->Callsign;
+            const auto mech = static_cast<int16_t>(at);
+            GiveDone([pilot, mech] { return MCCoopOrders::BoardPilot(pilot, mech); });
+            std::cout << std::format("  player {}'s {} boarded its force 'Mech {}: {}\n", player, callsign, at,
+                                     CoopSeatDetail());
+        }
+    }
+
+    /// <summary>
+    /// This player's 'Mechs made droppable as a player makes them in the 'MECH BAY: REPAIR ALL on each force 'Mech
+    /// single player won't drop for its damage; with none droppable still, each stored 'Mech so damaged put back in
+    /// the force (the bay works on the force's alone) and repaired; then each force 'Mech without a MechWarrior
+    /// boarded.
+    /// </summary>
+    void RepairForTheDrop(int32_t player)
+    {
+        RepairUndroppable(player);
+
+        if (DroppableUnits().empty())
+        {
+            // From the list's end: each joining takes its 'Mech out of the list, the places before it kept.
+            for (size_t at = GlobalLog()->MechList->Mechs.size(); at-- > 0;)
+            {
+                if (DamagedOutOfDrop(*GlobalLog()->MechList->Mechs[at]))
+                {
+                    const auto spare = static_cast<int16_t>(at);
+                    GiveDone([spare] { return MCCoopOrders::JoinForce(MCCoopUnitKind::Mech, spare); });
+                }
+            }
+
+            RepairUndroppable(player);
+        }
+
+        BoardSpares(player);
+    }
+
+    /// <summary>
+    /// The store's cheapest 'Mech the points pay for bought, put in the force and boarded by the healthiest spare
+    /// MechWarrior, each through its order.
+    /// </summary>
+    void BuyForTheDrop(int32_t player)
+    {
+        const std::vector<std::shared_ptr<MCPurMech>>& store = GlobalLog()->PurMechList->Mechs;
+        std::optional<size_t> cheapest;
+
+        for (size_t mech = 0; mech < store.size(); mech++)
+        {
+            const auto price = [&store](size_t at) { return store[at]->Variants[store[at]->CurVariant]->Cost; };
+
+            if (store[mech] != nullptr && MCStore::WhyNotBuy(*store[mech]) == MCStore::MCRefusal::None &&
+                (!cheapest.has_value() || price(mech) < price(*cheapest)))
+            {
+                cheapest = mech;
+            }
+        }
+
+        if (!cheapest.has_value())
+        {
+            std::cout << std::format("  no 'Mech to buy: {}; points {}\n", CoopSeatDetail(), ResourcePoints);
+        }
+
+        REQUIRE(cheapest.has_value());
+        const MCPurMech& bought = *store[*cheapest];
+        const std::string name = bought.Variants[bought.CurVariant]->FileName;
+        GiveDone([&] { return MCCoopOrders::BuyMechs(static_cast<int16_t>(*cheapest), bought.CurVariant, 1); });
+        const std::vector<std::shared_ptr<MCLogMech>>& spares = GlobalLog()->MechList->Mechs;
+        const auto spare = std::ranges::find(spares, name, &MCLogMech::FileName);
+        REQUIRE(spare != spares.end());
+        const auto spareIndex = static_cast<int16_t>(spare - spares.begin());
+        GiveDone([spareIndex] { return MCCoopOrders::JoinForce(MCCoopUnitKind::Mech, spareIndex); });
+        BoardSpares(player);
+        std::cout << std::format("  player {} bought a {} for the mission: {}\n", player, name, CoopSeatDetail());
+    }
+
+    /// <summary>
+    /// This player's force for a co-op campaign mission after the first, made at the briefing as a player makes it: the
+    /// 'Mechs single player won't drop (a damaged engine, a location destroyed) repaired in the 'MECH BAY
+    /// (<see cref="RepairForTheDrop"/>); only when that makes none droppable, the store's cheapest 'Mech bought (<see
+    /// cref="BuyForTheDrop"/>). How many it drops: as many as it fielded in 1-1, fewer when it has fewer.
     /// </summary>
     size_t CampaignForce(int32_t player)
     {
@@ -1642,45 +1759,12 @@ namespace
 
         if (DroppableUnits().empty())
         {
-            const std::vector<std::shared_ptr<MCPurMech>>& store = GlobalLog()->PurMechList->Mechs;
-            std::optional<size_t> cheapest;
+            RepairForTheDrop(player);
+        }
 
-            for (size_t mech = 0; mech < store.size(); mech++)
-            {
-                const auto price = [&store](size_t at) { return store[at]->Variants[store[at]->CurVariant]->Cost; };
-
-                if (store[mech] != nullptr && MCStore::WhyNotBuy(*store[mech]) == MCStore::MCRefusal::None &&
-                    (!cheapest.has_value() || price(mech) < price(*cheapest)))
-                {
-                    cheapest = mech;
-                }
-            }
-
-            if (!cheapest.has_value())
-            {
-                std::cout << std::format("  no 'Mech to buy: {}; points {}\n", CoopSeatDetail(), ResourcePoints);
-            }
-
-            REQUIRE(cheapest.has_value());
-            const MCPurMech& bought = *store[*cheapest];
-            const std::string name = bought.Variants[bought.CurVariant]->FileName;
-            GiveDone([&] { return MCCoopOrders::BuyMechs(static_cast<int16_t>(*cheapest), bought.CurVariant, 1); });
-            const std::vector<std::shared_ptr<MCLogMech>>& spares = GlobalLog()->MechList->Mechs;
-            const auto spare = std::ranges::find(spares, name, &MCLogMech::FileName);
-            REQUIRE(spare != spares.end());
-            const auto spareIndex = static_cast<int16_t>(spare - spares.begin());
-            GiveDone([spareIndex] { return MCCoopOrders::JoinForce(MCCoopUnitKind::Mech, spareIndex); });
-            const std::vector<std::shared_ptr<MCLogMech>>& force = GlobalLog()->ForceMechList->Mechs;
-            const auto joined = std::ranges::find_if(force, [&name](const std::shared_ptr<MCLogMech>& mech)
-                                                     { return mech->FileName == name && mech->PilotIndex < 0; });
-            const std::vector<std::shared_ptr<MCLogWarrior>>& pilots = GlobalLog()->WarriorList->Warriors;
-            const auto healthiest = std::ranges::max_element(pilots, {}, &MCLogWarrior::Health);
-            REQUIRE(joined != force.end());
-            REQUIRE(healthiest != pilots.end());
-            const auto pilot = static_cast<int16_t>(healthiest - pilots.begin());
-            const auto mech = static_cast<int16_t>(joined - force.begin());
-            GiveDone([pilot, mech] { return MCCoopOrders::BoardPilot(pilot, mech); });
-            std::cout << std::format("  player {} bought a {} for the mission: {}\n", player, name, CoopSeatDetail());
+        if (DroppableUnits().empty())
+        {
+            BuyForTheDrop(player);
         }
 
         const size_t units = std::min(CoopChassis(player).size(), DroppableUnits().size());
@@ -1692,6 +1776,42 @@ namespace
 
         REQUIRE(units > 0);
         return units;
+    }
+
+    /// <summary>
+    /// The seat in GlobalLog() as the 'MECH BAY's orders change it, to compare between the games: each force 'Mech with
+    /// its engine's hits, its armour and internal structure left and its MechWarrior, the stored 'Mechs, the spare
+    /// MechWarriors and the points.
+    /// </summary>
+    std::string SeatForceText()
+    {
+        const MCLogistics& logistics = *GlobalLog();
+        std::string text = "force:";
+
+        for (const std::shared_ptr<MCLogMech>& mech : logistics.ForceMechList->Mechs)
+        {
+            std::shared_ptr<MCLogWarrior> pilot;
+            logistics.AssignedWarriorList->GetWarriorInfo(mech->PilotIndex, pilot);
+            text += std::format(" {} (engine hits {}, armour {}, structure {}, {})", mech->FileName,
+                                MCMechBay::EngineOf(*mech)->Hits, MCMechBay::Points(mech->Armor, false),
+                                MCMechBay::Points(mech->Internals, false), pilot != nullptr ? pilot->Callsign : "-");
+        }
+
+        text += "; bay:";
+
+        for (const std::shared_ptr<MCLogMech>& mech : logistics.MechList->Mechs)
+        {
+            text += std::format(" {}", mech->FileName);
+        }
+
+        text += "; spare:";
+
+        for (const std::shared_ptr<MCLogWarrior>& pilot : logistics.WarriorList->Warriors)
+        {
+            text += std::format(" {}", pilot->Callsign);
+        }
+
+        return text + std::format("; points {}", ResourcePoints);
     }
 
     /// <summary>What a co-op seat holds that a mission's results change, as the host's game holds it.</summary>
@@ -1990,9 +2110,11 @@ namespace
     }
 
     /// <summary>
-    /// The host: plays 1-2 on the scripted orders; when it hasn't ended within the scripted cap, its objectives set met
-    /// on the host's game as its script sets them, the script then ending it (a result sent, so every game ends). Said
-    /// which it was.
+    /// The host: plays 1-2 on the scripted orders; when it hasn't ended within the scripted cap, ended on the host's game
+    /// (its script runs there alone) as a big win, its objectives met, the result sent so every game ends, as the match
+    /// tests end a match their script doesn't. 1-2's script decides an objective only while it's undecided, so marking
+    /// them met wouldn't end it, and its time run out ends it as a loss, which keeps nothing to compare. Said which it
+    /// was.
     /// </summary>
     MCScriptedRun PlayCampaignMission(MCTestGuest::PeerProcess& ann)
     {
@@ -2004,8 +2126,7 @@ namespace
             return run;
         }
 
-        std::cout
-            << "  the mission didn't end in its cap: its objectives set met on the host, for its script to end it\n";
+        std::cout << "  the mission didn't end in its cap: ended on the host as a big win, its objectives met\n";
         MCObjectiveList& objectives = Scenario()->Objectives;
 
         for (int32_t i = 0; i < objectives.Count(); i++)
@@ -2013,10 +2134,9 @@ namespace
             objectives.SetStatus(i, MCScenarioObjective::Succeeded);
         }
 
-        const float until = ScenarioTime + CampaignEndCap;
-        MCTwoGames::PlayTo("the script's end", [until] { return ScenarioResult != 0 || ScenarioTime > until; });
+        ScenarioResult = MissionWonBig;
+        MultiPlayer()->SendEndScenario(static_cast<int32_t>(ScenarioResult));
         run.Result = ScenarioResult;
-        std::cout << std::format("  the script ended it: result {}\n", run.Result);
         return run;
     }
 
@@ -2037,13 +2157,22 @@ namespace
             }
             else
             {
+                // The force made, the seat as this game holds it said: the host's copy of it must be the same.
                 const size_t units = CampaignForce(1);
-                MCTwoGames::Say(folder / std::format("{}{}", CoopGuestForceFile, mission), "made");
+                MCTwoGames::Say(folder / std::format("{}{}", CoopGuestForceFile, mission), SeatForceText());
                 IntoTheMission(units, {});
             }
 
-            const MCScriptedRun run =
+            MCScriptedRun run =
                 PlayScripted(MCTwoGames::PacedFrame, [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
+
+            // Past its cap, on until the host ends the mission (PlayCampaignMission).
+            if (run.Result == 0)
+            {
+                MCTwoGames::PlayTo("the host's end of the mission", [] { return ScenarioResult != 0; });
+                run.Result = ScenarioResult;
+            }
+
             MCTwoGames::Say(folder / std::format("{}{}", CoopGuestResultFile, mission), std::format("{}", run.Result));
             // The host's rematch: back in its room, the campaign's save after the mission taken.
             MCTwoGames::PlayTo("the host's save after the mission",
@@ -2083,6 +2212,22 @@ namespace
                 const std::filesystem::path guestForce = folder / std::format("{}{}", CoopGuestForceFile, mission);
                 MCTwoGames::PlayTo("the guest's force",
                                    [&guestForce, &ann] { return std::filesystem::exists(guestForce) || ann.Ended(); });
+
+                // The guest's seat after its orders, as its game holds it (the seat states the host sent it) and as
+                // this game does.
+                const std::shared_ptr<MCFidpPlayer> guest = MCTestGuest::PlayerNamed(CoopGuestName);
+                REQUIRE(guest != nullptr);
+                const std::optional<size_t> guestSeat = session.Campaign.SeatOf(guest->Id);
+                REQUIRE(guestSeat.has_value());
+                std::string hostsView;
+
+                {
+                    const MCCoopSeatInUse inUse(session.Campaign.Seats[*guestSeat].Company);
+                    hostsView = SeatForceText();
+                }
+
+                std::ifstream saidForce(guestForce);
+                CHECK_EQ(std::string(std::istreambuf_iterator<char>(saidForce), {}), hostsView);
             }
 
             const std::vector<MCSeatHeld> before = SeatsHeld(session);
@@ -2289,7 +2434,8 @@ namespace
         MCTestGuest::PeerProcess ann(CoopGuestName,
                                      {{std::string(CoopGuestFolderOption), MCFileSystem::ToUtf8(folder.Path())},
                                       {std::string(CoopPortOption), std::string(port)},
-                                      {std::string(CoopPlayOption), std::string(NameOf(play))}});
+                                      {std::string(CoopPlayOption), std::string(NameOf(play))}},
+                                     play == MCCoopPlay::Campaign ? std::optional(CampaignPeerLife) : std::nullopt);
         // Says this game's test is over when it ends, so a test that fails doesn't leave ANN's game waiting for it.
         struct MCHostEnd
         {
@@ -2591,12 +2737,14 @@ TEST_CASE_ISOLATED("game: co-op campaign: each seat's units are fielded as its s
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission" and "Done means"): two games play the new
-/// campaign's 1-1 on the scripted orders, then 1-2 from the campaign's deal (ended on the host as its script would when
-/// it doesn't end in its cap). After each, the host's REMATCH hosts the room again at the campaign's next mission, the
-/// guest back in its seat by its key; both games' saves are byte for byte the same; each seat's points are its own plus
-/// its share of the earnings, each salvaged 'Mech is in the seat of the unit that disabled it, the parts and the rest
-/// are dealt in turn from the deal's turn, which moves on a seat, and a MechWarrior's skills change only on the seat that
-/// fielded it.
+/// campaign's 1-1 on the scripted orders, then 1-2 from the campaign's deal: each player's 'Mechs 1-1 left undroppable
+/// repaired in the 'MECH BAY first (REPAIR ALL through its order, a guest's seat the same on both games after), boarded
+/// if their MechWarrior left them; 1-2 ended on the host as a big win when it doesn't end in its cap.
+/// After each, the host's REMATCH hosts the room again at the campaign's next mission, the guest back in its seat by
+/// its key; both games' saves are byte for byte the same; each seat's points are its own plus its share of the
+/// earnings, each salvaged 'Mech is in the seat of the unit that disabled it, the parts and the rest are dealt in turn
+/// from the deal's turn, which moves on a seat, and a MechWarrior's skills change only on the seat that fielded it; a
+/// loss keeps nothing.
 /// </summary>
 TEST_CASE_ISOLATED("game: co-op campaign: two games play 1-1 then 1-2, the results each seat's as the rules say")
 {
