@@ -1064,6 +1064,16 @@ TEST_CASE_ISOLATED(
     CHECK(MultiPlayer()->IsHost);
     CHECK(MCTestGuest::RoomShows(annNext.Id()));
     CHECK(!MCTestGuest::RoomShows(bobNext.Id()));
+
+    // Given in place: ANN's room, open already, isn't told to show it afresh (her teams and map cleared until the host's
+    // picks came again), nor is BOB's game, still on his results.
+    for (int32_t frame = 0; frame < MostChangeFrames / 10; frame++)
+    {
+        Step();
+    }
+
+    CHECK_EQ(annNext.SessionScreens(), 0);
+    CHECK_EQ(bobNext.SessionScreens(), 0);
     CHECK(MCRoomEnd::OnResults(bobNext.Id()));
     const std::vector<MCRoomEnd::MCAway> away = MCRoomEnd::AwayPlaces();
     REQUIRE_EQ(away.size(), 1u);
@@ -1139,6 +1149,122 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a LAN guest follows its host
     // palette kept, which put in again would fade the screen down for a second as he comes back.
     MCMenuScreens::OpenRoom("room");
     CHECK(GuiSystem().PendingPalette.empty());
+    CHECK(OnScreen(MCMenuScreens::Room()));
+    IsMPlayerGame = false;
+}
+
+/// <summary>
+/// Port-only (SPEC-rematch.md): a guest's REMATCH before its host's. Its room is drawn at once from the match: the map,
+/// both teams' places, the tech bases and the points as BOB set them, BOB in his place on his results. His REMATCH puts
+/// him in his slot at once, no frame showing anyone on no team; his room's word, given in place (no word to show the room
+/// afresh), leaves the room as it was.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: REMATCH for every player: a LAN guest's room opened before its host's is drawn from the match, "
+    "and its host comes back to his slot")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "28934";
+    constexpr std::string_view Mission = "CPTRBASE";
+    constexpr int32_t Team1Points = 250'000;
+    constexpr int32_t Team2Points = 350'000;
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+
+    // BOB's match of Capture Base: BOB on team 1, the Inner Sphere's; ANN (this game) on team 2, the Clan's; the points
+    // as BOB set them, not the map's 300,000.
+    auto bob = std::make_unique<Host>();
+    REQUIRE(bob->Open(Port, "BOB", "BOB'S GAME"));
+    MCSessionManager& manager = JoinBobsMatch(*bob, Port);
+    MCRoomPicks picks{.Mission = std::string(Mission),
+                      .TechBases = {MCRoomModel::InnerSphere, MCRoomModel::Clan},
+                      .Points = {Team1Points, Team2Points}};
+    picks.Team1.front() = "BOB";
+    picks.Team2.front() = "ANN";
+    MCRoomEnd::SetMatchPicks(picks);
+    const std::shared_ptr<MCResultsScreen> results = PlayToResults();
+    REQUIRE(results != nullptr);
+
+    // BOB's word: this game follows into his next session, where he numbers it, still on his results.
+    bob->Lock();
+    bob->SendRoomEnds(manager.MyPlayerID, std::to_underlying(MCRoomEnd::MCHow::Rematch));
+    REQUIRE(SettleUntil([] { return !InSession(); }));
+    bob->Close();
+    bob.reset();
+    Host bobNext;
+    REQUIRE(bobNext.Open(Port, "BOB", "BOB'S GAME"));
+    REQUIRE(SettleUntil([] { return MCRoomEnd::InNextSession(); }));
+    const uint32_t ann = manager.MyPlayerID;
+    bobNext.SendNumbers(ann, {bobNext.Id(), ann});
+    REQUIRE(SettleUntil([&] { return manager.ServerID == bobNext.Id(); }));
+
+    // This game's REMATCH: its room drawn from the match at once, BOB shown on his results in his place.
+    MCRoomEnd::Rematch();
+    REQUIRE(SettleUntil([] { return GlobalLog() != nullptr && RoomScreenShown(); }));
+    Settle();
+    const auto drawnFromTheMatch = [](const MCRoomScreen::MCSeen& seen)
+    {
+        CHECK_EQ(seen.Map, std::string("Capture Base"));
+        CHECK_EQ(seen.Tech1, std::string("Inner Sphere"));
+        CHECK_EQ(seen.Tech2, std::string("Clan"));
+        CHECK_EQ(seen.Points1, std::string("250,000"));
+        CHECK_EQ(seen.Points2, std::string("350,000"));
+        CHECK(seen.Pool.empty());
+        REQUIRE(!seen.Team2.empty());
+        CHECK_EQ(seen.Team2.front(), std::string("ANN"));
+    };
+
+    MCRoomScreen::MCSeen seen = RoomScreen()->Seen();
+    drawnFromTheMatch(seen);
+    REQUIRE(!seen.Team1.empty());
+    CHECK_EQ(seen.Team1.front(), std::string("BOB | On results"));
+    CHECK_EQ(GlobalLog()->Room.LoadedMission, std::string(Mission));
+    SaveShot("rematch all 4 guest's room before its host's", ScreenHash());
+
+    // BOB's REMATCH: in his slot from the frame his word is heard, nobody on no team in any frame.
+    bobNext.SendTo(ann, RematchChoice(MCRematch::MCChoice::Rematch));
+    bool everOnNoTeam = false;
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            seen = RoomScreen()->Seen();
+            everOnNoTeam = everOnNoTeam || !seen.Pool.empty() || seen.Map.empty();
+            return !seen.Team1.empty() && seen.Team1.front() == "BOB (host)";
+        }));
+    CHECK(!everOnNoTeam);
+    drawnFromTheMatch(seen);
+
+    // His room's word in place, as it opens: the teams, the tech bases, the map once every game has its file, the
+    // points. The room as it was.
+    bobNext.SendJoinTeam(ann, bobNext.Id(), MCRoomModel::Team1, 0);
+    bobNext.SendJoinTeam(ann, ann, MCRoomModel::Team2, 0);
+    bobNext.SendTechBase(ann, MCRoomModel::Team1, MCRoomModel::InnerSphere);
+    bobNext.SendTechBase(ann, MCRoomModel::Team2, MCRoomModel::Clan);
+    bobNext.SendLoadMission(ann, GamePath(SavePath, Mission, ".mpk"));
+    MCMPTwoLongMessage points{};
+    points.Header = PlainHeader(MCMPMessageType::RPUpdate);
+    points.Value1 = Team1Points;
+    points.Value2 = MCRoomModel::Team1;
+    bobNext.SendTo(ann, points);
+    points.Value1 = Team2Points;
+    points.Value2 = MCRoomModel::Team2;
+    bobNext.SendTo(ann, points);
+
+    for (int32_t frame = 0; frame < MostChangeFrames / 10; frame++)
+    {
+        Step();
+        seen = RoomScreen()->Seen();
+        everOnNoTeam = everOnNoTeam || !seen.Pool.empty() || seen.Map.empty();
+    }
+
+    CHECK(!everOnNoTeam);
+    drawnFromTheMatch(seen);
+    CHECK_EQ(seen.Team1.front(), std::string("BOB (host)"));
     CHECK(OnScreen(MCMenuScreens::Room()));
     IsMPlayerGame = false;
 }

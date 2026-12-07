@@ -2229,10 +2229,12 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
 
         case MCMPMessageType::RematchChoice:
         {
-            // Port-only (Redux HD; SPEC-rematch.md): a player's choice on its results (network/MCRematch.h).
+            // Port-only (Redux HD; SPEC-rematch.md): a player's choice on its results (network/MCRematch.h); a REMATCH
+            // seated at once in a guest's room on the next session.
             if (bytes.size() >= sizeof(MCMPLongMessage))
             {
                 MCRematch::Heard(fromID, ReadLinkupMessage<MCMPLongMessage>(bytes).Value);
+                MCRoomEnd::SeatArrivals();
             }
 
             break;
@@ -2275,8 +2277,9 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
                 GlobalLog()->Room.GuestSeatsInPlace(fromID);
             }
 
-            // Port-only (SPEC-rematch.md): a match's player whose room opens chose REMATCH.
+            // Port-only (SPEC-rematch.md): a match's player whose room opens chose REMATCH, and a guest's room seats it.
             MCRematch::RoomOpenedBy(fromID);
+            MCRoomEnd::SeatArrivals();
 
             break;
         }

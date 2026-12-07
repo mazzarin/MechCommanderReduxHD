@@ -33,6 +33,7 @@
 //   as the menus' does, and the game ends once they have left (RunGame waits for it, the window gone).
 
 class MCRoomModel;
+struct MCRoomPicks;
 
 namespace MCRoomEnd
 {
@@ -214,10 +215,24 @@ namespace MCRoomEnd
     void PlayerLeft(uint32_t playerId);
 
     /// <summary>
-    /// Port-only (SPEC-rematch.md): while this guest's host is still on its results, the team (1 or 2) and slot the
-    /// match's picks gave player <paramref name="name"/>, where its room shows it until the host's room places it.
+    /// Port-only (SPEC-rematch.md): whether the host's room is opening on its match's next session, giving the room in
+    /// place (MCRoomModel::Activate): no word to show it afresh, which would set up the rooms its guests have open there.
     /// </summary>
-    std::optional<std::pair<int8_t, int32_t>> PicksPlace(std::string_view name);
+    bool OpensInPlace();
+
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): a guest's room on its match's next session has seated player
+    /// <paramref name="playerId"/>: one of the match's goes in its slot from the match if it's free, as its host's room
+    /// places it (MCRoomModel::PlaceByName).
+    /// </summary>
+    void PlaceArrival(MCRoomModel& room, uint32_t playerId);
+
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): a guest's room on its match's next session seats the players come into it at once
+    /// (MCRoomModel::SeatArrivals), as their choices are heard and each frame, not on its tick: a host back from its
+    /// results goes from its place there straight to its slot.
+    /// </summary>
+    void SeatArrivals();
 
     /// <summary>Port-only (SPEC-rematch.md): a place the room shows for a match's player not in it yet.</summary>
     struct MCAway
@@ -301,4 +316,10 @@ namespace MCRoomEnd
 
     /// <summary>Tests' hook: the waits go by <paramref name="clock"/> (none: the steady clock).</summary>
     void SetClock(std::function<std::chrono::steady_clock::time_point()> clock);
+
+    /// <summary>
+    /// Tests' hook: the match's <paramref name="picks"/>, as its room had them (a test's match starts with no room on the
+    /// screen).
+    /// </summary>
+    void SetMatchPicks(const MCRoomPicks& picks);
 }

@@ -199,6 +199,11 @@ namespace
     /// <summary>Port-only (SPEC-rematch.md): the match's players the room showed away last frame, by name.</summary>
     std::vector<std::string> AwayBefore;
     /// <summary>
+    /// Port-only (SPEC-rematch.md): the host's room opening on the next session (MCRoomEnd::OpensInPlace), set while it
+    /// opens.
+    /// </summary>
+    bool OpeningInPlace = false;
+    /// <summary>
     /// Port-only (SPEC-rematch.md): the host's DONE, waiting for its step to the room's next session so that it hands the
     /// room on (HandingOnWaits); the results close once it's over (MCRoomEnd::Frame).
     /// </summary>
@@ -1056,8 +1061,9 @@ namespace
 
     /// <summary>
     /// Port-only (SPEC-rematch.md): the room opens on the next session this game is in, its results closed: a host's
-    /// (one handed it too) takes the match's picks, each player placed by name as its room opens; a guest's is given the
-    /// room by its host (it seats in place: MCMPMessageType::SeatsInPlace).
+    /// (one handed it too) takes the match's picks, each player placed by name as its room opens, the rooms of its guests
+    /// there given the room in place; a guest's is drawn from the match's picks, then given the room by its host (it seats
+    /// in place: MCMPMessageType::SeatsInPlace).
     /// </summary>
     void OpenNextRoom()
     {
@@ -1091,7 +1097,9 @@ namespace
         SDL_Log("Room end: the room opens on its next session, as its %s", game->IsHost ? "host" : "guest");
         DropMessage(*GlobalLog());
         MCScreenFlow::Land(MCMenuScreens::RoomStack());
+        OpeningInPlace = game->IsHost != 0;
         MCMenuScreens::OpenRoom(game->IsHost ? "room again" : "room");
+        OpeningInPlace = false;
 
         NextRoomOpened = Now();
         AwayBefore.clear();
@@ -1100,6 +1108,13 @@ namespace
         {
             game->MapOptionsFrom = Returning->Mission;
             GlobalLog()->Room.TakePicks(*Returning);
+        }
+
+        // A guest's drawn at once from the match, as its host's room places everyone (its word comes as it can: once
+        // the host is back from its results, the mission once every game has checked its file).
+        if (!game->IsHost && MatchRoom.has_value() && GlobalLog()->Room.Made())
+        {
+            GlobalLog()->Room.ShowPicks(MatchRoom->Picks);
         }
 
         // The host keeps the places of the guests it told who aren't in yet: an older build's (rejoining through its
@@ -1697,36 +1712,30 @@ auto MCRoomEnd::AwayPlaces() -> std::vector<MCAway>
     return away;
 }
 
-auto MCRoomEnd::PicksPlace(std::string_view name) -> std::optional<std::pair<int8_t, int32_t>>
+auto MCRoomEnd::OpensInPlace() -> bool
+{
+    return OpeningInPlace;
+}
+
+auto MCRoomEnd::PlaceArrival(MCRoomModel& room, uint32_t playerId) -> void
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
 
-    // Only in the room's next session, while a guest's host is still on its results: its room, once open, places
-    // everyone.
-    if (!Next.has_value() || !Next->In || !MatchRoom.has_value() || game == nullptr || game->IsHost ||
-        game->SessionManager == nullptr || game->SessionManager->CurrentSession() == nullptr ||
-        !std::ranges::any_of(game->SessionManager->GetPlayers(nullptr),
-                             [&game](const std::shared_ptr<MCFidpPlayer>& player)
-                             {
-                                 return player != nullptr && game->SessionManager->DirectPlay != nullptr &&
-                                        game->SessionManager->DirectPlay->IsSessionHostPlayer(player->Id) &&
-                                        OnResults(player->Id);
-                             }))
+    if (game != nullptr && game->IsHost == 0 && Next.has_value() && Next->In && MatchRoom.has_value())
     {
-        return std::nullopt;
+        room.PlaceByName(MatchRoom->Picks, playerId);
     }
+}
 
-    for (int8_t team = MCRoomModel::Team1; team <= MCRoomModel::Team2; ++team)
+auto MCRoomEnd::SeatArrivals() -> void
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game != nullptr && game->IsHost == 0 && Next.has_value() && Next->In && !game->InMission &&
+        GlobalLog() != nullptr && GlobalLog()->Room.Made())
     {
-        const auto& names = team == MCRoomModel::Team1 ? MatchRoom->Picks.Team1 : MatchRoom->Picks.Team2;
-
-        if (const auto slot = std::ranges::find(names, name); slot != names.end())
-        {
-            return std::pair{team, static_cast<int32_t>(slot - names.begin())};
-        }
+        GlobalLog()->Room.SeatArrivals();
     }
-
-    return std::nullopt;
 }
 
 auto MCRoomEnd::StartQuestion() -> std::string
@@ -2112,9 +2121,11 @@ auto MCRoomEnd::Frame() -> void
             CouldntReach();
         }
 
-        // The room says who is back from their results, or has rejoined (who left, the host's line says).
+        // A guest's room seats who has come back from their results at once, in their places from the match; the room
+        // says who is back, or has rejoined (who left, the host's line says).
         if (Next.has_value() && Next->In && !game->InMission && GlobalLog() != nullptr)
         {
+            MCRoomEnd::SeatArrivals();
             SayWhoIsBack(*game);
         }
 
@@ -2190,4 +2201,12 @@ auto MCRoomEnd::Frame() -> void
 auto MCRoomEnd::SetClock(std::function<Clock::time_point()> clock) -> void
 {
     TestClock = std::move(clock);
+}
+
+auto MCRoomEnd::SetMatchPicks(const MCRoomPicks& picks) -> void
+{
+    if (MatchRoom.has_value())
+    {
+        MatchRoom->Picks = picks;
+    }
 }
