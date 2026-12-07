@@ -290,8 +290,10 @@ namespace
         MCMcoRooms::Now().HostBoth(std::move(both));
     }
 
-    /// <summary>The MCO room as the model last heard it.</summary>
-    void HearRoom()
+    std::set<std::string> SeatsInGame(MCSessionManager& manager);
+
+    /// <summary>The MCO room as the model last heard it, the host's game <paramref name="manager"/>'s.</summary>
+    void HearRoom(MCSessionManager& manager)
     {
         MCMcoRooms& mco = MCMcoRooms::Now();
 
@@ -343,24 +345,33 @@ namespace
 
             if (live && !Host.Live)
             {
+                // Port-only (Redux HD): a Redux HD guest's own seat is in the game already, never let in or held a place;
+                // one said since those waiting were last worked out too.
+                const std::set<std::string> inGame = SeatsInGame(manager);
+
                 for (const MCMcoSeats::MCWaiting& one : Host.Waiting)
                 {
-                    Host.LetIn.insert(one.ClientId);
-                    Host.Arriving.insert(one.ClientId);
+                    if (!inGame.contains(one.ClientId))
+                    {
+                        Host.LetIn.insert(one.ClientId);
+                        Host.Arriving.insert(one.ClientId);
+                    }
                 }
 
                 // Port-only (the WIP 16 review): MCO launches every READY seat at START, one readied in the second
                 // before it (not yet among those waiting) too: let in as they are, not matched by name or cut off.
-                for (const MCMcoApi::MCRoomPlayer& seat : Host.RoomSeats)
+                for (const std::string& id : MCMcoSeats::LetInAtStart(Host.RoomSeats, inGame))
                 {
-                    if (!seat.Host && seat.Ready && Host.LetIn.insert(seat.ClientId).second)
+                    if (Host.LetIn.insert(id).second)
                     {
-                        Host.Arriving.insert(seat.ClientId);
+                        Host.Arriving.insert(id);
                     }
                 }
 
+                // Port-only (Redux HD): followed while any place is held, one readied in that second's alone too, so its
+                // place goes as its game joins (not held, and its player listed twice, all the battle).
                 Host.LetInAt = now;
-                Host.LetInUnderWay = !Host.Waiting.empty();
+                Host.LetInUnderWay = !Host.Arriving.empty();
             }
 
             // Port-only (Redux HD): MCO's match failed or over, no one is on their way: those still in MCO's room wait
@@ -530,6 +541,12 @@ namespace
         }
 
         return known;
+    }
+
+    /// <summary>Port-only (Redux HD): the room's seats that are the game's players already (KnownSeats), by MCO id.</summary>
+    std::set<std::string> SeatsInGame(MCSessionManager& manager)
+    {
+        return KnownSeats(manager).Seats;
     }
 
     /// <summary>
@@ -834,7 +851,7 @@ namespace
             Kept.reset();
         }
 
-        HearRoom();
+        HearRoom(manager);
 
         // No room (not yet asked, or gone: off for a battle, refused, MCO not answering): asked for again in the room.
         if (Host.RoomId.empty())
@@ -1865,6 +1882,22 @@ std::set<std::string> MCMcoSeats::ArrivingIn(const std::set<std::string>& arrivi
     }
 
     return still;
+}
+
+std::vector<std::string> MCMcoSeats::LetInAtStart(const std::vector<MCMcoApi::MCRoomPlayer>& seats,
+                                                  const std::set<std::string>& inGame)
+{
+    std::vector<std::string> letIn;
+
+    for (const MCMcoApi::MCRoomPlayer& seat : seats)
+    {
+        if (!seat.Host && seat.Ready && !inGame.contains(seat.ClientId))
+        {
+            letIn.push_back(seat.ClientId);
+        }
+    }
+
+    return letIn;
 }
 
 MCMcoSeats::MCArrival MCMcoSeats::ArrivedAs(const std::vector<MCMcoApi::MCRoomPlayer>& seats,

@@ -158,6 +158,26 @@ TEST_CASE("mco seats: MCO's players let in are on their way until their games jo
 }
 
 /// <summary>
+/// Port-only (Redux HD; the REMATCH live check, 7 Dec): MCO's START lets in each READY seat but the host's, and never a
+/// Redux HD guest's own seat, in the game already. It was let in at BEGIN PLANNING, held a place at the door all the
+/// battle, and the host's room was listed with that guest twice ("LAPTOP", "MAC", "MAC").
+/// </summary>
+TEST_CASE("mco seats: MCO's START lets in its READY seats but the host's and those of the game's players")
+{
+    const std::vector<MCMcoApi::MCRoomPlayer> seats{
+        {.ClientId = "a", .Username = "LAPTOP", .Ready = true, .Host = true},
+        {.ClientId = "m", .Username = "MAC", .Ready = true},
+        {.ClientId = "c", .Username = "CLANNER", .Ready = true},
+        {.ClientId = "d", .Username = "DAN", .Ready = false},
+    };
+
+    // MAC's game is the host's guest, its seat known as its own: CLANNER alone comes in by MCO.
+    CHECK((MCMcoSeats::LetInAtStart(seats, {"m"}) == std::vector<std::string>{"c"}));
+    // No seat known as a player's: every READY one, the host's never, DAN's not READY.
+    CHECK((MCMcoSeats::LetInAtStart(seats, {}) == std::vector<std::string>{"m", "c"}));
+}
+
+/// <summary>
 /// Port-only (Redux HD; review WIP 15's #2): a player come over MCO's relay is the one seat let in under its name that
 /// isn't known as another's, kept from then on for REMOVE; with two let in as "Player" (MCO's name for each new guest)
 /// either could be, so REMOVE kicks neither. By name alone at REMOVE, it banned the first of them from MCO's room.

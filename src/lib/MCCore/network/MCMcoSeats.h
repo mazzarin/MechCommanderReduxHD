@@ -250,6 +250,15 @@ namespace MCMcoSeats
                                      std::chrono::steady_clock::time_point since,
                                      std::chrono::steady_clock::time_point now);
 
+    /// <summary>
+    /// Port-only (the WIP 16 review): the room's seats (<paramref name="seats"/>) let in as MCO's match starts, as MCO
+    /// launches every READY seat at START, one readied in the second before it too: those READY, by MCO id, but the
+    /// host's. Port-only (Redux HD): never one of the game's players already (<paramref name="inGame"/>, MCO ids: a Redux
+    /// HD guest's own seat), whose place was held all the battle and who was listed twice on our list.
+    /// </summary>
+    std::vector<std::string> LetInAtStart(const std::vector<MCMcoApi::MCRoomPlayer>& seats,
+                                          const std::set<std::string>& inGame);
+
     /// <summary>Port-only (Redux HD): the seat a player come over MCO's relay is, as <see cref="ArrivedAs"/> finds it.</summary>
     struct MCArrival
     {
