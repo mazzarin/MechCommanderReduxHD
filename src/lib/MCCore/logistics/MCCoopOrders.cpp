@@ -295,6 +295,22 @@ namespace
     }
 
     /// <summary>
+    /// The spare <paramref name="warrior"/> aboard the force's <paramref name="mech"/> (MCLogisticsTabs::BoardPilot's),
+    /// one already aboard back to the spares first.
+    /// </summary>
+    void Aboard(MCLogistics& logistics, MCLogWarrior& warrior, MCLogMech& mech)
+    {
+        if (mech.PilotIndex >= 0 && MCMechBay::PilotOut(mech) != nullptr)
+        {
+            logistics.NumberPilots();
+        }
+
+        MCMechBay::Assign(warrior);
+        MCMechBay::Board(warrior, mech, mech.SlotIndex);
+        logistics.NumberPilots();
+    }
+
+    /// <summary>
     /// The spare MechWarrior <paramref name="order"/> puts aboard a force 'Mech (MCLogisticsTabs::BoardPilot's): both as
     /// the guest saw them (the 'Mech by its file: an order before it may have moved the force's).
     /// </summary>
@@ -314,15 +330,40 @@ namespace
             return MCCoopAnswer::Refused;
         }
 
-        // One aboard goes back to the spares first.
-        if (mech->PilotIndex >= 0 && MCMechBay::PilotOut(*mech) != nullptr)
+        Aboard(logistics, *warrior, *mech);
+        return MCCoopAnswer::Done;
+    }
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Between missions"): the MechWarrior of the force 'Mech
+    /// <paramref name="order"/> names moved aboard the other it names (MCLogisticsTabs::MovePilot's): out to the spares,
+    /// then aboard, both 'Mechs as the guest saw them (by their files).
+    /// </summary>
+    MCCoopAnswer DoMovePilot(MCLogistics& logistics, const MCCoopOrder& order)
+    {
+        const std::shared_ptr<MCLogMech> from = At(logistics.ForceMechList->Mechs, order.Index);
+        const std::shared_ptr<MCLogMech> to = At(logistics.ForceMechList->Mechs, order.Other);
+
+        if (from == nullptr || to == nullptr || from->FileName != order.Name || to->FileName != order.OtherName)
         {
-            logistics.NumberPilots();
+            return MCCoopAnswer::NotThere;
         }
 
-        MCMechBay::Assign(*warrior);
-        MCMechBay::Board(*warrior, *mech, mech->SlotIndex);
+        // Nothing moves unless both may: two 'Mechs of the seat's own, the first carrying a MechWarrior.
+        if (from == to || from->PilotIndex < 0 || !MCMechBay::CanBoard(*from) || !MCMechBay::CanBoard(*to))
+        {
+            return MCCoopAnswer::Refused;
+        }
+
+        const std::shared_ptr<MCLogWarrior> pilot = MCMechBay::PilotOut(*from);
+
+        if (pilot == nullptr)
+        {
+            return MCCoopAnswer::Refused;
+        }
+
         logistics.NumberPilots();
+        Aboard(logistics, *pilot, *to);
         return MCCoopAnswer::Done;
     }
 
@@ -625,6 +666,39 @@ namespace
         return MCCoopAnswer::Done;
     }
 
+    /// <summary>
+    /// 1998's REFIT ALL on the 'Mech <paramref name="order"/> names (the CLASSIC 'MECH BAY's: MCMechBay::Refit): its
+    /// damaged parts swapped for spares alone, what has none left damaged (done).
+    /// </summary>
+    MCCoopAnswer DoRefitSpares(const MCLogistics& logistics, const MCCoopOrder& order)
+    {
+        const std::expected<std::shared_ptr<MCLogMech>, MCCoopAnswer> mech = WorkedMech(logistics, order);
+
+        if (!mech.has_value())
+        {
+            return mech.error();
+        }
+
+        std::vector<std::shared_ptr<MCLogInventoryItem>> used;
+        static_cast<void>(MCMechBay::Refit(**mech, used));
+        return MCCoopAnswer::Done;
+    }
+
+    /// <summary>1998's refit question's OK on the 'Mech <paramref name="order"/> names: what has no spare comes off (done).</summary>
+    MCCoopAnswer DoStripUnrepaired(const MCLogistics& logistics, const MCCoopOrder& order)
+    {
+        const std::expected<std::shared_ptr<MCLogMech>, MCCoopAnswer> mech = WorkedMech(logistics, order);
+
+        if (!mech.has_value())
+        {
+            return mech.error();
+        }
+
+        MCMechBay::StripUnrepaired(**mech);
+        logistics.ReIndexInventory();
+        return MCCoopAnswer::Done;
+    }
+
     /// <summary>An order of <paramref name="op"/> on <paramref name="index"/> naming <paramref name="name"/>.</summary>
     MCCoopOrder OrderOf(MCCoopOp op, int16_t index, std::string_view name)
     {
@@ -706,6 +780,12 @@ MCCoopAnswer MCCoopOrders::Apply(const MCCoopOrder& order)
             return DoFitPart(*logistics, order);
         case MCCoopOp::TakeOutPart:
             return DoTakeOutPart(*logistics, order);
+        case MCCoopOp::MovePilot:
+            return DoMovePilot(*logistics, order);
+        case MCCoopOp::RefitSpares:
+            return DoRefitSpares(*logistics, order);
+        case MCCoopOp::StripUnrepaired:
+            return DoStripUnrepaired(*logistics, order);
     }
 
     return MCCoopAnswer::NotThere;
@@ -921,4 +1001,30 @@ std::optional<MCCoopAnswer> MCCoopOrders::TakeOutPart(MCCoopBayList place, int16
     order.Other = masterID;
     order.Value = itemNum;
     return Give(std::move(order));
+}
+
+std::optional<MCCoopAnswer> MCCoopOrders::MovePilot(int16_t from, int16_t to)
+{
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    const auto fileOf = [&logistics](int16_t mech)
+    {
+        return logistics != nullptr
+                   ? NameAt(logistics->ForceMechList->Mechs, mech, [](const MCLogMech& held) { return held.FileName; })
+                   : std::string();
+    };
+
+    MCCoopOrder order = OrderOf(MCCoopOp::MovePilot, from, fileOf(from));
+    order.Other = to;
+    order.OtherName = fileOf(to);
+    return Give(std::move(order));
+}
+
+std::optional<MCCoopAnswer> MCCoopOrders::RefitSpares(MCCoopBayList place, int16_t mech)
+{
+    return Give(BayOrderOf(MCCoopOp::RefitSpares, place, mech));
+}
+
+std::optional<MCCoopAnswer> MCCoopOrders::StripUnrepaired(MCCoopBayList place, int16_t mech)
+{
+    return Give(BayOrderOf(MCCoopOp::StripUnrepaired, place, mech));
 }

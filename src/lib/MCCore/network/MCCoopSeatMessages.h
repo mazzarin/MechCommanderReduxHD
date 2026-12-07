@@ -248,10 +248,20 @@ enum class MCCoopOp : uint8_t
     FitPart,
     /// <summary>Takes copy Value (its item number) of the part of master component Other out of the mech Index of Place.</summary>
     TakeOutPart,
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Between missions"): the pilot of the force's mech Index moved aboard the
+    /// force's mech Other (its pilot, if any, out first), in one step: the 'MECH BAY's drag of a FORCE card's photo onto
+    /// another (MCLogisticsTabs::MovePilot), whose spare place between the two only the host knows.
+    /// </summary>
+    MovePilot,
+    /// <summary>1998's REFIT ALL on the mech Index of Place: its damaged parts swapped for spares alone (MCMechBay::Refit).</summary>
+    RefitSpares,
+    /// <summary>1998's refit question's OK on the mech Index of Place: its damaged parts with no spare taken off.</summary>
+    StripUnrepaired,
 };
 
 /// <summary>Port-only (Redux HD): how many operations there are (one past the last's value).</summary>
-inline constexpr uint8_t MCCoopOps = static_cast<uint8_t>(MCCoopOp::TakeOutPart) + 1;
+inline constexpr uint8_t MCCoopOps = static_cast<uint8_t>(MCCoopOp::StripUnrepaired) + 1;
 
 /// <summary>Port-only (Redux HD): the kind of unit an order names.</summary>
 enum class MCCoopUnitKind : uint8_t
@@ -280,7 +290,8 @@ struct MCCoopOrder
     /// <summary>The name of the thing as the guest sees it (a unit's or variant's file, a pilot's callsign), checked.</summary>
     std::string Name;
     /// <summary>
-    /// The name of the other thing (Other) as the guest sees it, checked: a MechWarrior's 'Mech's file (BoardPilot).
+    /// The name of the other thing (Other) as the guest sees it, checked: a MechWarrior's 'Mech's file (BoardPilot,
+    /// MovePilot).
     /// </summary>
     std::string OtherName;
     /// <summary>A 'Mech bay order's: the list its mech (Index) is in.</summary>

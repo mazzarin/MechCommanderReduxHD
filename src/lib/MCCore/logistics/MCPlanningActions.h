@@ -1,0 +1,183 @@
+#pragma once
+// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): the planning screens' actions, one layer the
+// remade PURCHASING and 'MECH BAY (logistics/MCLogisticsTabs) and the CLASSIC ones call, by MCStore's and MCMechBay's own
+// names and arguments. Outside a co-op campaign's planning, and on its host, each is theirs, straight through: single
+// player and matches unchanged, and the host's own actions done at once, its seat's state sent to the guests once the
+// frame's actions are done (Tend). On a co-op guest the seat is the host's to change: an action goes to it as an order
+// (logistics/MCCoopOrders), done nowhere here, and its answer comes with the seat's state, which replaces the seat's
+// lists (and the shop's) under the screen; until then the seat takes no other action (Waiting). A pick-up (Assign,
+// TakeOut) is the screen's own, done here and never sent: its put-down (Board, FirePilot, ToSpares) sends the one order
+// the two make, its putting back (Unassign, PutBack) none. The drop (MCDeploy) is each game's own, told to the others by
+// its deploy messages: it has no orders, and OutOfDrop is done here everywhere. Read-only queries (SalePrice, KnobsOf,
+// WhyNotFit...) are MCStore's and MCMechBay's own.
+
+#include "lib/MCOptionalRef.h"
+#include "logistics/MCMechBay.h"
+#include "logistics/MCStore.h"
+#include "network/MCCoopSeatMessages.h"
+
+#include <expected>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+class MCLogMech;
+class MCLogPart;
+class MCLogVehicle;
+class MCLogWarrior;
+class MCPurMech;
+class MCPurPilotData;
+class MCPurVehicle;
+struct MCLogInventoryItem;
+
+namespace MCPlanningActions
+{
+    /// <summary>Why an action wasn't done here.</summary>
+    enum class MCAway : uint8_t
+    {
+        /// <summary>A co-op guest's: sent to the host as an order, its answer to come (<see cref="Waiting"/> until then).</summary>
+        Sent,
+        /// <summary>A co-op guest's: an order of its seat is still out; nothing done or sent.</summary>
+        Waiting,
+        /// <summary>A co-op guest's: the thing isn't in its seat's lists (nothing to name in an order); nothing done or sent.</summary>
+        NotHeld,
+    };
+
+    /// <summary>What an action did: done here, with MCStore's or MCMechBay's own result; or why not (<see cref="MCAway"/>).</summary>
+    template <class T> using MCActed = std::expected<T, MCAway>;
+
+    /// <summary>Whether this game plans a co-op campaign's mission as a guest: its actions go to the host.</summary>
+    bool Guest();
+
+    /// <summary>
+    /// Whether the 'MECH BAY mends 'Mechs here (its sliders, REPAIR ALL, REFIT ALL, the force's): single player's, and a
+    /// co-op campaign's ("used as in single player"); a match's force is outfitted as it was bought.
+    /// </summary>
+    bool Repairs();
+
+    /// <summary>Whether a co-op guest's order is out, its answer not come: its seat takes no other action.</summary>
+    bool Waiting();
+
+    /// <summary>
+    /// How many times a co-op seat's state (or a save) has been read into the logistics, each replacing its lists and the
+    /// shop's with new ones: a screen holding a pick finds it again by what it was once this changes.
+    /// </summary>
+    uint64_t Replaced();
+
+    /// <summary>
+    /// The frame's end of the planning's actions (MCGuiSystem's frame): the co-op host's own seat, changed by the frame's
+    /// actions and no pick-up held, saved and sent to the guests (MCCoopSession::OwnSeatChanged), which replaces its lists
+    /// with the seat as its image reads (as every guest holds it).
+    /// </summary>
+    void Tend();
+
+    /// <summary>A co-op guest's order answered: what it was, the answer, and the sentence a refusal says.</summary>
+    struct MCAnswered
+    {
+        MCCoopOrder Order;
+        MCCoopAnswer Answer = MCCoopAnswer::None;
+        /// <summary>
+        /// A refused order's (or one whose thing wasn't there) one sentence naming the thing ("Atlas AS7-D wasn't bought:
+        /// not enough RP."); empty when done.
+        /// </summary>
+        std::string Sentence;
+    };
+
+    /// <summary>The answer to this game's last order, once, as it comes; none before (or with none out).</summary>
+    std::optional<MCAnswered> TakeAnswer();
+
+    /// <summary>The thing the order out is on, as a screen names it (a unit's file, a MechWarrior's callsign, a part's name); empty with none out.</summary>
+    std::string WaitingOn();
+
+    // ---- MCStore's (logistics/MCStore.h): a guest's, an order each ----
+
+    MCActed<void> BuyMechs(MCPurMech& purMech, int32_t quantity, int32_t each);
+    MCActed<void> HirePilot(MCPurPilotData& pilot, int32_t cost);
+    MCActed<MCStore::MCPartRow> BuyParts(MCLogInventoryItem& part, int32_t quantity, int32_t each,
+                                         std::shared_ptr<MCLogInventoryItem>& spare);
+    MCActed<void> BuyVehicles(MCPurVehicle& purVehicle, int32_t quantity, int32_t each);
+    MCActed<void> SellMech(MCLogMech& sold, int32_t price);
+    /// <summary>A guest's: the MechWarrior picked up (<see cref="Assign"/>) named at the place they were picked up from.</summary>
+    MCActed<void> FirePilot(MCLogWarrior& warrior, int32_t price);
+    MCActed<bool> SellParts(MCLogInventoryItem& sold, int32_t quantity, int32_t each);
+    MCActed<void> SellVehicle(MCLogVehicle& sold, int32_t price);
+
+    // ---- MCMechBay's (logistics/MCMechBay.h) ----
+
+    /// <summary>A pick-up: done here everywhere, a guest's remembered for its put-down's order (Board, FirePilot).</summary>
+    MCActed<void> Assign(MCLogWarrior& warrior);
+    /// <summary>The pick-up put back: done here everywhere, no order.</summary>
+    MCActed<void> Unassign(MCLogWarrior& warrior);
+    /// <summary>A guest's: the MechWarrior picked up (<see cref="Assign"/>) aboard the 'Mech, one order (BoardPilot).</summary>
+    MCActed<void> Board(MCLogWarrior& warrior, MCLogMech& mech, int32_t row);
+    MCActed<std::shared_ptr<MCLogWarrior>> PilotOut(MCLogMech& mech);
+    /// <summary>A pick-up off the 'Mech's payload: done here everywhere, a guest's remembered for <see cref="ToSpares"/>.</summary>
+    MCActed<std::optional<MCMechBay::MCTaken>> TakeOut(MCLogMech& mech, const MCLogInventoryItem& item,
+                                                       uint8_t itemNum);
+    /// <summary>A guest's: the part picked up (<see cref="TakeOut"/>) to the spares, one order (TakeOutPart).</summary>
+    MCActed<MCMechBay::MCSpareRow> ToSpares(const MCMechBay::MCTaken& taken,
+                                            std::shared_ptr<MCLogInventoryItem>& spare);
+    /// <summary>The pick-up put back into the 'Mech: done here everywhere, no order.</summary>
+    MCActed<void> PutBack(MCLogMech& mech, const MCMechBay::MCTaken& taken);
+    /// <summary>Out of the drop: the drop's, done here everywhere (its deploy messages tell the others), no order.</summary>
+    MCActed<void> OutOfDrop(MCLogMech& mech);
+    /// <summary>A part fitted (its spare's count the caller's, as MCMechBay's): a guest's order FitPart.</summary>
+    MCActed<bool> Fit(MCLogMech& mech, uint8_t masterID);
+    /// <summary>1998's REFIT ALL (the spares alone): a guest's order RefitSpares; the parts with no spare are those left damaged.</summary>
+    MCActed<std::string> Refit(MCLogMech& mech, std::vector<std::shared_ptr<MCLogInventoryItem>>& used);
+    MCActed<void> StripUnrepaired(MCLogMech& mech);
+    MCActed<bool> RepairAll(MCLogMech& mech);
+    MCActed<std::optional<int32_t>> MoveKnob(MCLogMech& mech, const MCMechBay::MCKnobs& knobs, MCMechBay::MCKnob knob,
+                                             int32_t position);
+    MCActed<bool> JoinForce(MCLogMech& mech);
+    MCActed<bool> JoinForce(MCLogVehicle& vehicle);
+    MCActed<bool> LeaveForce(MCLogMech& mech);
+    MCActed<void> LeaveForce(MCLogVehicle& vehicle);
+
+    // ---- The remade 'MECH BAY's own, each one step (and one order) ----
+
+    /// <summary>REPAIR FORCE (MCMechBay::RepairEach of MCMechBay::ForceToRepair()): a guest's order RepairForce.</summary>
+    MCActed<bool> RepairEach(const std::vector<std::shared_ptr<MCLogMech>>& mechs);
+    /// <summary>
+    /// The spare <paramref name="warrior"/> aboard <paramref name="mech"/>, one aboard to the spares first (MCMechBay's
+    /// PilotOut, Assign and Board, the lists numbered): a guest's order BoardPilot.
+    /// </summary>
+    MCActed<void> BoardPilot(MCLogWarrior& warrior, MCLogMech& mech);
+    /// <summary>
+    /// <paramref name="from"/>'s MechWarrior aboard <paramref name="to"/>, as out to the spares then <see
+    /// cref="BoardPilot"/>: a guest's order MovePilot, in one step.
+    /// </summary>
+    MCActed<void> MovePilot(MCLogMech& from, MCLogMech& to);
+    /// <summary>
+    /// A guest's remade REFIT ALL on <paramref name="mech"/>, or REFIT FORCE (MCMechBay::ForceToRefit()) with none,
+    /// <paramref name="ok"/> the player's answer to its question: its order (RefitMech, RefitForce), which the host does as
+    /// the screen does (MCCoopOrders' DoRefit). Single player's and the host's the screen does itself, asking between its
+    /// steps; there this does nothing (NotHeld, logged).
+    /// </summary>
+    MCActed<void> SendRefit(MCOptionalRef<MCLogMech> mech, bool ok);
+
+    // ---- A unit picked, found again once the lists are replaced (Replaced) ----
+
+    /// <summary>What a unit is, to find it again: its list (the force's or the spares', a 'Mech's or a vehicle's), its row there, its file and MechWarrior.</summary>
+    struct MCUnitKey
+    {
+        bool Mech = true;
+        bool Force = true;
+        size_t Row = 0;
+        std::string File;
+        std::string Callsign;
+
+        bool operator==(const MCUnitKey&) const = default;
+    };
+
+    /// <summary><paramref name="unit"/>'s key; none when it is in none of the logistics' lists.</summary>
+    std::optional<MCUnitKey> KeyOf(const MCLogPart& unit);
+
+    /// <summary>
+    /// The unit <paramref name="key"/> was, in the logistics as they are now: the one of its file and MechWarrior nearest
+    /// its row in its list, else in the other (it joined or left the force), else of its file alone; one gone, the
+    /// nearest row of its list (none when the list is empty).
+    /// </summary>
+    std::shared_ptr<MCLogPart> Find(const MCUnitKey& key);
+}

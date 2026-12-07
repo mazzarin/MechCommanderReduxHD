@@ -117,6 +117,13 @@ struct MCCoopCompany
     static std::expected<MCCoopCompany, std::string> FromImage(std::span<const uint8_t> image,
                                                                std::string_view results = {});
 
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Between missions"): how many images <see cref="FromImage"/> has read,
+    /// each making the shop's lists in GlobalLog() again and a company's new: a planning screen's picks are found again
+    /// by what they were once it changes (MCPlanningActions::Replaced).
+    /// </summary>
+    static uint64_t ImagesRead();
+
     /// <summary>The pilots not in the force.</summary>
     std::unique_ptr<MCLogWarriorList> WarriorList;
     /// <summary>The pilots in the force, each flying the force mech whose MCLogMech::PilotIndex is its place here.</summary>
