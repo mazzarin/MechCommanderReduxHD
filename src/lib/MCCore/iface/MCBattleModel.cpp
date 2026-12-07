@@ -6,6 +6,7 @@
 #include "main/MCGamePaths.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
+#include "object/MCCommander.h"
 #include "object/MCForces.h"
 #include "object/MCGameObject.h"
 #include "object/MCObjectSystem.h"
@@ -86,6 +87,25 @@ auto MCBattleModel::Clear() -> void
     ChatUnread = false;
     DataObject.reset();
     Speaker.reset();
+}
+
+auto MCBattleModel::StrikesLeft(int32_t commandId) -> std::optional<int32_t>
+{
+    const std::shared_ptr<MCCommander> commander = HomeCommander();
+
+    switch (commandId)
+    {
+        case SupportCommands[0]:
+            return commander->NumSmallStrikes;
+        case SupportCommands[1]:
+            return commander->NumLargeStrikes;
+        case SupportCommands[2]:
+            return commander->NumSensorStrikes;
+        case SupportCommands[3]:
+            return commander->NumCameraDrones;
+        default:
+            return std::nullopt;
+    }
 }
 
 auto MCBattleModel::DropWreckedSalvage() -> void

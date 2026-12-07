@@ -17,8 +17,6 @@
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
 #include "sound/MCSoundSystem.h"
-#include "terrain/MCArtilleryButton.h"
-#include "terrain/MCTacticalMap.h"
 
 namespace
 {
@@ -313,13 +311,7 @@ auto MCTacticalInterface::HandleMouse(MCGuiEvent& event) -> void
                 HomeCommander()->SetNumLargeStrikes(HomeCommander()->NumLargeStrikes + 1);
                 CallArtillery(HomeCommander()->Id, 1, strikePos, 3, 0);
 
-                if (const std::shared_ptr<MCTacticalMap> map = TacticalMap(); map != nullptr)
-                {
-                    for (const MCGuiHandle<MCArtilleryButton>& button : map->ArtilleryButtons)
-                    {
-                        button->Draw();
-                    }
-                }
+                DrawSupports();
 
                 return;
             }

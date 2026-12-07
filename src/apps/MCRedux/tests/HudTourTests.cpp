@@ -6,6 +6,7 @@
 #include "camera/MCMainWindow.h"
 #include "engine/MCByteFlag.h"
 #include "gui/MCGuiEvent.h"
+#include "gui/MCGuiSystem.h"
 #include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCMechBar.h"
@@ -68,8 +69,12 @@ namespace
     constexpr size_t ArmorFrontButton = 0;
     constexpr size_t RearButton = 1;
     constexpr size_t PayloadButton = 2;
-    /// <summary>The support buttons the tour arms: the small strike's (key 1) and the sensor strike's.</summary>
+    /// <summary>
+    /// The support buttons the tour arms, the small strike's (key 1) and the sensor strike's, and the large strike's
+    /// (their keys' order, MCBattleModel::SupportCommands).
+    /// </summary>
     constexpr size_t SmallStrikeButton = 0;
+    constexpr size_t LargeStrikeButton = 1;
     constexpr size_t SensorStrikeButton = 2;
     /// <summary>The strikes of each kind the tour gives the player.</summary>
     constexpr int32_t StrikesGiven = 2;
@@ -842,4 +847,122 @@ TEST_CASE_ISOLATED("game: the battle takes the INTERFACE STYLE picked, as a miss
     CHECK(iface->Style() == MCInterfaceStyle::Modern);
     CHECK(TacticalMap() == nullptr);
     CHECK(iface->MechBar == nullptr);
+}
+
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD): mission 1's supports in <paramref name="style"/>, the controller's whichever style shows
+    /// them (SPEC-menus.md, "The same play in both styles"): the small strike armed by its key held and called by a
+    /// click in the view's middle, where the player's mechs see; the large strike, none left, armed by nothing; the
+    /// sensor strike armed by its key and let go unused as the key comes up, the mouse the battle's again.
+    /// </summary>
+    void SupportsIn(MCInterfaceStyle style)
+    {
+        MCTestGame::BootOptions.Started = [style] { TacticalInterface()->SetStyle(style); };
+        REQUIRE(MCTestGame::StartMission(1));
+        const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+        CHECK_EQ(TacticalMap() != nullptr, style == MCInterfaceStyle::Classic);
+        const std::shared_ptr<MCGuiObject> pane = MainHolder()->GetActivePane();
+        REQUIRE(pane != nullptr);
+        const auto [viewX, viewY] = Middle(*pane);
+        const MCBattleModel& battle = iface->Battle();
+        constexpr int32_t small = MCBattleModel::SupportCommands[SmallStrikeButton];
+        constexpr int32_t large = MCBattleModel::SupportCommands[LargeStrikeButton];
+        constexpr int32_t sensor = MCBattleModel::SupportCommands[SensorStrikeButton];
+        HomeCommander()->SetNumSmallStrikes(StrikesGiven);
+        HomeCommander()->SetNumLargeStrikes(0);
+        HomeCommander()->SetNumSensorStrikes(StrikesGiven);
+        Frames(1);
+
+        SendCommandKey(MCKeyCommand::Artillery1, true);
+        CHECK(battle.IsArmed(small));
+        CHECK(iface->HoldsSupport(small));
+        Click(viewX, viewY);
+        CHECK(!battle.IsArmed(small));
+        CHECK(!iface->HoldsSupport(small));
+        SendCommandKey(MCKeyCommand::Artillery1, false);
+        Frames(StrikeFrames);
+        CHECK_EQ(HomeCommander()->NumSmallStrikes, StrikesGiven - 1);
+
+        SendCommandKey(MCKeyCommand::Artillery2, true);
+        CHECK(!battle.IsArmed(large));
+        CHECK(!iface->HoldsSupport(large));
+        SendCommandKey(MCKeyCommand::Artillery2, false);
+
+        SendCommandKey(MCKeyCommand::Artillery3, true);
+        CHECK(battle.IsArmed(sensor));
+        CHECK(iface->HoldsSupport(sensor));
+        SendCommandKey(MCKeyCommand::Artillery3, false);
+        CHECK(!battle.IsArmed(sensor));
+        CHECK(GuiSystem().GrabbedObject() == nullptr);
+        Frames(StrikeFrames);
+        CHECK_EQ(HomeCommander()->NumSensorStrikes, StrikesGiven);
+        std::cout << std::format("  strikes left: small {}, large {}, sensor {}\n", HomeCommander()->NumSmallStrikes,
+                                 HomeCommander()->NumLargeStrikes, HomeCommander()->NumSensorStrikes);
+    }
+}
+
+TEST_CASE_ISOLATED(
+    "game: a support is armed by its key and called by a click on the battlefield with 1998's interface (CLASSIC)")
+{
+    if (MCTestGame::Available())
+    {
+        SupportsIn(MCInterfaceStyle::Classic);
+    }
+}
+
+/// <summary>Port-only (Redux HD): the same with none of 1998's interface made (MODERN).</summary>
+TEST_CASE_ISOLATED("game: a support is armed by its key and called by a click on the battlefield with none of 1998's "
+                   "interface made (MODERN)")
+{
+    if (MCTestGame::Available())
+    {
+        SupportsIn(MCInterfaceStyle::Modern);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): a support armed in one style is called in the other, the controller holding its aim through
+/// INTERFACE STYLE's switch: the small strike armed by its key in CLASSIC is called by a click once MODERN shows, then
+/// the same from MODERN to CLASSIC.
+/// </summary>
+TEST_CASE_ISOLATED("game: a support armed in one style is called by a click in the other, switched mid-battle")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    const MCOptionalRef<const MCSettingsModel::MCSetting> row = MCSettingsModel::Find("interface-style");
+    REQUIRE(row.has_value());
+    constexpr int32_t small = MCBattleModel::SupportCommands[SmallStrikeButton];
+    HomeCommander()->SetNumSmallStrikes(StrikesGiven);
+
+    const auto armedThenSwitched = [&](std::string_view how, MCInterfaceStyle from, MCInterfaceStyle to, int32_t left)
+    {
+        MCTest::Scope scope{std::string(how)};
+        row->get().Set(std::to_underlying(from));
+        Frames(1);
+        REQUIRE(iface->Style() == from);
+        SendCommandKey(MCKeyCommand::Artillery1, true);
+        CHECK(iface->Battle().IsArmed(small));
+        row->get().Set(std::to_underlying(to));
+        Frames(1);
+        REQUIRE(iface->Style() == to);
+        CHECK(iface->HoldsSupport(small));
+        const std::shared_ptr<MCGuiObject> pane = MainHolder()->GetActivePane();
+        REQUIRE(pane != nullptr);
+        const auto [x, y] = Middle(*pane);
+        Click(x, y);
+        CHECK(!iface->Battle().IsArmed(small));
+        SendCommandKey(MCKeyCommand::Artillery1, false);
+        Frames(StrikeFrames);
+        CHECK_EQ(HomeCommander()->NumSmallStrikes, left);
+    };
+
+    armedThenSwitched("CLASSIC to MODERN", MCInterfaceStyle::Classic, MCInterfaceStyle::Modern, StrikesGiven - 1);
+    armedThenSwitched("MODERN to CLASSIC", MCInterfaceStyle::Modern, MCInterfaceStyle::Classic, StrikesGiven - 2);
 }

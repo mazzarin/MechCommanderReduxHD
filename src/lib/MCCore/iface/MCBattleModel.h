@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -72,7 +73,7 @@ struct MCSupportArming
 {
     /// <summary>Armed: the next click on the map or the active view is its target.</summary>
     bool Armed = false;
-    /// <summary>Armed by a key (MCTacticalMap::ActivateArtillery) rather than a click.</summary>
+    /// <summary>Armed by a key held (MCTacticalInterface::SupportKey) rather than a click.</summary>
     bool KeyArmed = false;
 };
 
@@ -120,7 +121,14 @@ public:
     /// <summary>Every lance unlinked, as a mission's new lance icons start (whatever the mission file says).</summary>
     void UnlinkLances() { _LanceLinked = {}; }
 
-    /// <summary>The targeting of support <paramref name="commandId"/> (0xf8, 0xf9, 0xfa or 0x204).</summary>
+    /// <summary>
+    /// The supports' command ids in their keys' order (Artillery1-4, 1998's buttons from the left): the small strike,
+    /// the large strike, the sensor probe and the camera drone.
+    /// </summary>
+    static constexpr std::array<int32_t, 4> SupportCommands = {0xf9, 0xf8, 0xfa, 0x204};
+    /// <summary>The home commander's strikes left of support <paramref name="commandId"/>, or none for another id.</summary>
+    static std::optional<int32_t> StrikesLeft(int32_t commandId);
+    /// <summary>The targeting of support <paramref name="commandId"/> (one of <see cref="SupportCommands"/>).</summary>
     MCSupportArming& Support(int32_t commandId) { return _Supports[commandId]; }
     /// <summary>Whether support <paramref name="commandId"/> waits for its target.</summary>
     bool IsArmed(int32_t commandId) const

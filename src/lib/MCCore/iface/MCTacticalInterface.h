@@ -216,6 +216,29 @@ public:
     /// </summary>
     static void CallStrike(int32_t strikeType, std::optional<MCVector3D> position, std::shared_ptr<MCGameObject> target,
                            bool forCommander, bool forClans, float delay);
+    /// <summary>
+    /// Port-only (Redux HD): an event for support <paramref name="commandId"/>, as 1998's button took it, whichever
+    /// style shows the supports (SPEC-menus.md, "The same play in both styles"). A press takes the mouse and its
+    /// release arms the support ("Calling ..." on CLASSIC's status line); the next click calls it where the battlefield
+    /// shows or on CLASSIC's map, or lets it go elsewhere; Backspace or Escape coming up lets it go. A spent support's
+    /// press only sounds. Any other event goes on to what lies under the mouse, unless that is
+    /// <paramref name="from"/>, the object the event reached.
+    /// </summary>
+    void SupportEvent(int32_t commandId, MCGuiEvent& event, MCGuiObject& from);
+    /// <summary>
+    /// Port-only (Redux HD): support key <paramref name="index"/> (Artillery1-4) going down arms its support as a
+    /// click on 1998's button did, aimed while the key is held; coming up lets it go.
+    /// </summary>
+    void SupportKey(size_t index, bool down);
+    /// <summary>Port-only (Redux HD): whether support <paramref name="commandId"/> holds the mouse, pressed or armed.</summary>
+    bool HoldsSupport(int32_t commandId) const;
+    /// <summary>The support whose press or targeting holds the mouse, when one does (<see cref="HoldsSupport"/>).</summary>
+    int32_t AimedSupport() const { return _AimedSupport; }
+    /// <summary>
+    /// Port-only (Redux HD): redraws support <paramref name="commandId"/>'s button where CLASSIC's map shows the
+    /// supports, or every one's with none (a strike called).
+    /// </summary>
+    static void DrawSupports(std::optional<int32_t> commandId = std::nullopt);
     /// <summary>Hides the twelve floating tags.</summary>
     void HideTags();
     /// <summary>Makes the selected <paramref name="movers"/> lance <paramref name="groupId"/> and relinks their icons.</summary>
@@ -350,8 +373,24 @@ private:
     /// </summary>
     void NoteChatLine();
 
+    /// <summary>Port-only (Redux HD): makes <see cref="_SupportAim"/>, hidden, on the screen window.</summary>
+    void MakeSupportAim();
+    /// <summary>Support <paramref name="commandId"/> takes the mouse until its target's click (1998's button took it).</summary>
+    void HoldSupport(int32_t commandId);
+    /// <summary>Support <paramref name="commandId"/>'s targeting click at screen point (<paramref name="x"/>, <paramref name="y"/>).</summary>
+    void AimSupport(int32_t commandId, int32_t x, int32_t y);
+    /// <summary>A support's targeting over: CLASSIC's status line and the cursor let go.</summary>
+    static void ReleaseSupportLine();
+
     /// <summary>The battle's model (<see cref="Battle"/>), kept from start-up to shutdown.</summary>
     std::unique_ptr<MCBattleModel> _Battle;
+    /// <summary>
+    /// Port-only (Redux HD): what holds the mouse while a support is pressed or armed, whichever style shows the
+    /// supports: a hidden child of the screen window that hands its events to <see cref="SupportEvent"/>.
+    /// </summary>
+    MCGuiHandle<MCGuiObject> _SupportAim;
+    /// <summary>The support whose press or targeting <see cref="_SupportAim"/> holds the mouse for.</summary>
+    int32_t _AimedSupport = 0;
     /// <summary>The interface style (<see cref="Style"/>).</summary>
     MCInterfaceStyle _Style = MCInterfaceStyle::Classic;
     /// <summary>The player's style when <see cref="FollowStyleSetting"/> last looked.</summary>

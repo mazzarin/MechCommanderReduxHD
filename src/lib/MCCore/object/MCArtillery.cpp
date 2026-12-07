@@ -28,8 +28,6 @@
 #include "object/MCSensorSystem.h"
 #include "object/MCTeam.h"
 #include "sound/MCSoundSystem.h"
-#include "terrain/MCArtilleryButton.h"
-#include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
 #include "vfx/MCVfxFunctions.h"
 
@@ -178,12 +176,9 @@ void CallArtillery(int32_t commanderId, int32_t strikeType, MCVector3D location,
 
     strike.SetPosition(location);
 
-    if (const std::shared_ptr<MCTacticalMap> map = TacticalMap(); commander == HomeCommander() && map != nullptr)
+    if (commander == HomeCommander())
     {
-        for (const MCGuiHandle<MCArtilleryButton>& button : map->ArtilleryButtons)
-        {
-            button->Draw();
-        }
+        MCTacticalInterface::DrawSupports();
     }
 
     if (seconds != -1)
