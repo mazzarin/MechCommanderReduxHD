@@ -4,6 +4,7 @@
 #include "gui/MCGuiSystem.h"
 #include "gui/MCGuiRef.h"
 #include "iface/MCInterfaceTypes.h"
+#include "lib/MCVector3D.h"
 #include "platform/MCRegisteredBlock.h"
 #include "platform/MCWin32Defs.h"
 #include "terrain/MCArtilleryButton.h"
@@ -17,7 +18,6 @@ class MCGuiScrollTextObject;
 class MCGameObject;
 class MCMechWarrior;
 class MCMover;
-class MCVector3D;
 
 /// <summary>
 /// The tactical map's projection: how a world position maps to the map's pixels at a zoom and scroll. The map is
@@ -205,8 +205,18 @@ public:
     /// <summary>Blinks the chat tab: a line came while the chat page isn't on show (MCTacticalInterface::NoteChatLine).</summary>
     void BlinkChatTab();
 
-    /// <summary>Arms (or disarms) support button <paramref name="button"/> as if clicked.</summary>
-    void ActivateArtillery(int32_t button, int arm);
+    /// <summary>
+    /// Port-only (Redux HD): "Calling <support>..." held on the status line while support
+    /// <paramref name="commandId"/> waits for its target (MCTacticalInterface::SupportEvent).
+    /// </summary>
+    void ShowCalling(int32_t commandId);
+    /// <summary>
+    /// Port-only (Redux HD): the world point under screen point (<paramref name="x"/>, <paramref name="y"/>) when it
+    /// is on the map's picture with the MAP page up, or none: a support's target there.
+    /// </summary>
+    std::optional<MCVector3D> MapTarget(int32_t x, int32_t y);
+    /// <summary>Port-only (Redux HD): redraws support <paramref name="commandId"/>'s button, or every one's with none.</summary>
+    void DrawSupports(std::optional<int32_t> commandId) const;
 
     /// <summary>Shows or hides the command palette.</summary>
     void TogglePalette();
@@ -216,7 +226,7 @@ public:
     /// </summary>
     void ShowStatus(std::optional<std::string> text);
 
-    /// <summary>Lets a support button give up the status line and the targeting cursor.</summary>
+    /// <summary>Lets a support give up the status line (the controller lets the targeting cursor go).</summary>
     void ReleaseStatusLine();
 
     /// <summary>The zoom-in button's click area, which takes the event whole.</summary>

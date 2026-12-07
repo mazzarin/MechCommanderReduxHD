@@ -59,11 +59,8 @@ namespace
     /// <summary>The timer that blinks the chat tab.</summary>
     constexpr int16_t ChatBlinkTimer = 1;
 
-    /// <summary>The support command ids (and the button's strike count).</summary>
-    constexpr int32_t StrikeSmall = 0xf9;
-    constexpr int32_t StrikeLarge = 0xf8;
-    constexpr int32_t StrikeSensor = 0xfa;
-    constexpr int32_t StrikeCameraDrone = 0x204;
+    /// <summary>The string table's "Calling %s..." (a support waiting for its target).</summary>
+    constexpr uint32_t CallingTextId = 0x98;
 
     /// <summary>The palette button's action that toggles the zoom instead of choosing a mode.</summary>
     constexpr MCInterfaceMode ActionToggleZoom = MCInterfaceMode::ToggleZoom;
@@ -560,8 +557,6 @@ auto MCTacticalMap::ReleaseStatusLine() -> void
 {
     StatusLocked = false;
     StatusText.reset();
-    GuiSystem().CursorHidden = false;
-    GuiSystem().SetCurrentCursor(static_cast<MCCursorType>(0));
 }
 
 auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
@@ -692,29 +687,29 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
     SetHideDirection(static_cast<MCDirection>(0));
 
     // The support buttons.
+    // Their supports are the battle model's, in their keys' order (MCBattleModel::SupportCommands).
     struct SupportButton
     {
         int32_t X;
-        int32_t CommandId;
         uint32_t HelpId;
         std::array<std::string_view, 3> Pictures;
     };
 
-    static constexpr std::array<SupportButton, 4> supportButtons = {{
-        {6, StrikeSmall, 0x93, {"mfdtbh00.tga", "mfdtbg00.tga", "mfdtbn00.tga"}},
-        {0x26, StrikeLarge, 0x94, {"mfdtbh01.tga", "mfdtbg01.tga", "mfdtbn01.tga"}},
-        {0x47, StrikeSensor, 0x95, {"mfdtbh02.tga", "mfdtbg02.tga", "mfdtbn02.tga"}},
-        {0x68, StrikeCameraDrone, 0x96, {"mfdtbh03.tga", "mfdtbg03.tga", "mfdtbn03.tga"}},
+    static constexpr std::array<SupportButton, MCBattleModel::SupportCommands.size()> supportButtons = {{
+        {6, 0x93, {"mfdtbh00.tga", "mfdtbg00.tga", "mfdtbn00.tga"}},
+        {0x26, 0x94, {"mfdtbh01.tga", "mfdtbg01.tga", "mfdtbn01.tga"}},
+        {0x47, 0x95, {"mfdtbh02.tga", "mfdtbg02.tga", "mfdtbn02.tga"}},
+        {0x68, 0x96, {"mfdtbh03.tga", "mfdtbg03.tga", "mfdtbn03.tga"}},
     }};
 
     for (size_t i = 0; i < supportButtons.size(); i++)
     {
         const SupportButton& spec = supportButtons[i];
         ArtilleryButtons[i] = CreateChild<MCArtilleryButton>(
-            [&spec](MCArtilleryButton& button)
+            [&spec, i](MCArtilleryButton& button)
             {
                 SetUpButton(button, spec.X, 6, 0x1f, 0x16, spec.Pictures[0], spec.Pictures[1], spec.Pictures[2]);
-                button.CommandId = spec.CommandId;
+                button.CommandId = MCBattleModel::SupportCommands[i];
                 button.HelpText = LoadHelpText(spec.HelpId);
             });
     }
@@ -2103,39 +2098,37 @@ auto MCTacticalMap::BlinkChatTab() -> void
     }
 }
 
-auto MCTacticalMap::ActivateArtillery(int32_t button, int arm) -> void
+auto MCTacticalMap::ShowCalling(int32_t commandId) -> void
 {
-    if (button < 0 || button >= 4)
+    const auto button = std::ranges::find(ArtilleryButtons, commandId,
+                                          [](const MCGuiHandle<MCArtilleryButton>& made) { return made->CommandId; });
+    const std::string help = button != ArtilleryButtons.end() ? (*button)->HelpText : std::string();
+    CallingText = MCFormatPrintf(TableString(CallingTextId), help.c_str());
+    ShowStatus(CallingText);
+    StatusLocked = true;
+}
+
+auto MCTacticalMap::MapTarget(int32_t x, int32_t y) -> std::optional<MCVector3D>
+{
+    const POINT inMap{x - GlobalX(), y - GlobalY()};
+
+    if (PtInRect(MapRect, inMap) == 0 || TacticalInterface()->Battle().Page != MCTacmapPage::Map)
     {
-        return;
+        return std::nullopt;
     }
 
-    MCArtilleryButton& strike = *ArtilleryButtons[static_cast<size_t>(button)];
-    MCSupportArming& arming = strike.Arming();
-    MCGuiEvent event;
+    MCVector3D target(static_cast<float>(inMap.x), static_cast<float>(inMap.y), 0.0f);
+    TacMapToWorld(target, true);
+    return target;
+}
 
-    if (arm == 0)
+auto MCTacticalMap::DrawSupports(std::optional<int32_t> commandId) const -> void
+{
+    for (const MCGuiHandle<MCArtilleryButton>& button : ArtilleryButtons)
     {
-        // Disarm as if Escape were pressed.
-        arming.KeyArmed = false;
-        event.Clear();
-        event.Type = EventKeyUp;
-        event.Key = 0x1b;
-    }
-    else
-    {
-        // Arm as if clicked (pressed, then released).
-        if (arming.KeyArmed)
+        if (!commandId.has_value() || button->CommandId == *commandId)
         {
-            return;
+            button->Draw();
         }
-
-        arming.KeyArmed = true;
-        event.Clear();
-        event.Type = EventLeftDown;
-        strike.HandleEvent(event);
-        event.Type = EventLeftUp;
     }
-
-    strike.HandleEvent(event);
 }

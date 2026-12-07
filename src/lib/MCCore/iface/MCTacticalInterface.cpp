@@ -117,6 +117,8 @@ MCTacticalInterface::~MCTacticalInterface()
         CloseGuiObject(tag);
     }
 
+    CloseGuiObject(_SupportAim);
+
     if (_ScrollCallback != nullptr && HasGuiSystem())
     {
         GuiSystem().RemoveCallback(*_ScrollCallback);
@@ -201,6 +203,8 @@ auto MCTacticalInterface::Init() -> int32_t
         tag->SetDepth(0x28);
         tag->ShowGuiWindow(false);
     }
+
+    MakeSupportAim();
 
     // The default key bindings. Port: the player's (MCKeyBindings), which are the defaults unless the CONTROLS screen
     // changed them.
@@ -408,6 +412,12 @@ auto MCTacticalInterface::EndScenario() -> void
     }
 
     HideTags();
+
+    // Port-only (Redux HD): a support holding the mouse lets it go with the battle (1998's button did as it went).
+    if (HoldsSupport(_AimedSupport))
+    {
+        GuiSystem().Release();
+    }
 
     if (MainHolder() != nullptr)
     {

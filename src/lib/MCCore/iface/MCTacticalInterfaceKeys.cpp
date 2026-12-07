@@ -474,9 +474,10 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
             {
                 SetMode(MCInterfaceMode::CameraFollow);
             }
-            else if (tacMap != nullptr && artillery >= 0)
+            else if (artillery >= 0)
             {
-                tacMap->ActivateArtillery(artillery, 1);
+                // Port-only (Redux HD): the controller's support, with 1998's map or none.
+                SupportKey(static_cast<size_t>(artillery), true);
             }
             else if (BunnyStrikesOn != 0 && is(MCKeyCommand::DebugStrike))
             {
@@ -572,11 +573,11 @@ auto MCTacticalInterface::HandleKeyUp(MCGuiEvent& event) -> void
             // Port-only (hotfix 0.8.1): once a press.
             TacMapShown = false;
         }
+    }
 
-        if (const int32_t artillery = ArtilleryKey(*this, key); artillery >= 0)
-        {
-            tacMap->ActivateArtillery(artillery, 0);
-        }
+    if (const int32_t artillery = ArtilleryKey(*this, key); artillery >= 0)
+    {
+        SupportKey(static_cast<size_t>(artillery), false);
     }
 
     // The lance-link keys (ctrl+F1-F4) wait for a click on the lance's point.
