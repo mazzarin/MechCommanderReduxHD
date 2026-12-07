@@ -1138,15 +1138,9 @@ auto MCMission::RunFeatureScreen() -> bool
         std::vector<uint8_t> picture(size);
         pictureFile.Read(picture);
         pictureFile.Close();
-        // The TGA's colour map starts at +0x12, as 256 BGR triples of 8-bit components.
-        std::array<uint8_t, 0x300> palette = {};
-
-        for (int32_t i = 0; i < 0x100; i++)
-        {
-            palette[i * 3 + 0] = picture[0x12 + i * 3 + 2] >> 2;
-            palette[i * 3 + 1] = picture[0x12 + i * 3 + 1] >> 2;
-            palette[i * 3 + 2] = picture[0x12 + i * 3 + 0] >> 2;
-        }
+        // The TGA's colour map as the game's palette. OB-278 (fixed): the colours a file cut short lacks are black (the
+        // original read them from past its end).
+        const MCTgaPalette palette = ReadTgaPalette(picture);
 
         GuiSystem().SetCursorVisible(false);
         FeatureScreen = ScreenWindow()->CreateChild<MCGuiObject>(
