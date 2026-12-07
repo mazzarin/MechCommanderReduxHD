@@ -283,22 +283,6 @@ namespace
         return Joined(lines, between);
     }
 
-    /// <summary>The force 'Mechs (the player's own) with a weapon, piece of equipment or jammer damaged, in its order.</summary>
-    std::vector<std::shared_ptr<MCLogMech>> ForceToRefit()
-    {
-        std::vector<std::shared_ptr<MCLogMech>> damaged;
-
-        for (const std::shared_ptr<MCLogMech>& mech : GlobalLog()->ForceMechList->Mechs)
-        {
-            if (mech->LocalPart != 0 && MCMechBay::ItemsDamaged(*mech))
-            {
-                damaged.push_back(mech);
-            }
-        }
-
-        return damaged;
-    }
-
     /// <summary>The 'Mechs a refit window asks about, held weakly while it stands, and those still about when it is answered.</summary>
     std::vector<std::weak_ptr<MCLogMech>> Held(const std::vector<std::shared_ptr<MCLogMech>>& mechs)
     {
@@ -318,40 +302,6 @@ namespace
         }
 
         return mechs;
-    }
-
-    /// <summary>
-    /// Each of <paramref name="mechs"/> out of the drop and refitted from the spares (MCMechBay::Refit, 1998's REFIT
-    /// ALL); with <paramref name="strip"/>, what is still damaged then comes off (1998's question's OK).
-    /// </summary>
-    /// <returns>Each 'Mech's parts that had no spare, by name, in its order.</returns>
-    std::vector<std::vector<std::string>> RefitEach(const std::vector<std::shared_ptr<MCLogMech>>& mechs, bool strip)
-    {
-        constexpr char NameSeparator = ',';
-        std::vector<std::vector<std::string>> missing;
-
-        for (const std::shared_ptr<MCLogMech>& mech : mechs)
-        {
-            MCMechBay::OutOfDrop(*mech);
-            std::vector<std::shared_ptr<MCLogInventoryItem>> used;
-            const std::string names = MCMechBay::Refit(*mech, used);
-            std::vector<std::string>& parts = missing.emplace_back();
-
-            for (size_t start = 0; start < names.size();)
-            {
-                const size_t end = std::min(names.find(NameSeparator, start), names.size());
-                parts.push_back(names.substr(start, end - start));
-                start = end + 1;
-            }
-
-            if (strip)
-            {
-                MCMechBay::StripUnrepaired(*mech);
-            }
-        }
-
-        GlobalLog()->ReIndexInventory();
-        return missing;
     }
 
     double RmlNow()
@@ -2728,17 +2678,14 @@ void MCLogisticsTabs::FillForceRepair()
     // What each force 'Mech's REPAIR ALL would cost, as its label says.
     if (_ForceRepairs)
     {
-        for (const std::shared_ptr<MCLogMech>& mech : GlobalLog()->ForceMechList->Mechs)
+        for (const std::shared_ptr<MCLogMech>& mech : MCMechBay::ForceToRepair())
         {
-            if (mech->LocalPart != 0 && MCMechBay::StructureDamaged(*mech))
-            {
-                _CanRepairForce = true;
-                cost += RepairCost(*mech);
-            }
+            _CanRepairForce = true;
+            cost += RepairCost(*mech);
         }
 
         // And what REFIT FORCE's parts from the store would cost.
-        const std::vector<std::shared_ptr<MCLogMech>> refitted = ForceToRefit();
+        const std::vector<std::shared_ptr<MCLogMech>> refitted = MCMechBay::ForceToRefit();
         _CanRefitForce = !refitted.empty();
         refitCost = _CanRefitForce ? MCMechBay::PlanRefit(refitted).Cost : 0;
     }
@@ -2757,23 +2704,11 @@ void MCLogisticsTabs::RepairForce()
     // Each damaged force 'Mech's REPAIR ALL in the force's order (each out of the drop, as its own), until the points
     // run short: then 1998's message once, as REPAIR ALL's, and the rest left as they are.
     PlayLogSound(PickedSound);
-    const std::vector<std::shared_ptr<MCLogMech>> force = GlobalLog()->ForceMechList->Mechs;
 
-    for (const std::shared_ptr<MCLogMech>& mech : force)
+    if (MCMechBay::RepairEach(MCMechBay::ForceToRepair()))
     {
-        if (mech->LocalPart == 0 || !MCMechBay::StructureDamaged(*mech))
-        {
-            continue;
-        }
-
-        MCMechBay::OutOfDrop(*mech);
-
-        if (MCMechBay::RepairAll(*mech))
-        {
-            ShowLogMessage(ShortOfPointsMessage);
-            PlayLogSound(RefusedSound);
-            break;
-        }
+        ShowLogMessage(ShortOfPointsMessage);
+        PlayLogSound(RefusedSound);
     }
 
     Refill();
@@ -2800,7 +2735,7 @@ void MCLogisticsTabs::RefitForce()
         return;
     }
 
-    Refit(ForceToRefit(), std::string(RefitForceHeading), true);
+    Refit(MCMechBay::ForceToRefit(), std::string(RefitForceHeading), true);
 }
 
 std::string MCLogisticsTabs::MechName(const MCLogMech& mech) const
@@ -2831,7 +2766,7 @@ void MCLogisticsTabs::Refit(const std::vector<std::shared_ptr<MCLogMech>>& mechs
     // Nothing to buy and nothing coming off: refitted at once, no window (the user's).
     if (plan.Cost == 0 && plan.Drops.empty())
     {
-        static_cast<void>(RefitEach(mechs, false));
+        static_cast<void>(MCMechBay::RefitEach(mechs, false));
         Refill();
         return;
     }
@@ -2883,7 +2818,7 @@ void MCLogisticsTabs::Refit(const std::vector<std::shared_ptr<MCLogMech>>& mechs
                                               }
 
                                               MCMechBay::BuyForRefit(again);
-                                              static_cast<void>(RefitEach(mechs, true));
+                                              static_cast<void>(MCMechBay::RefitEach(mechs, true));
                                               // The lists filled again (Refill's mark: the window holds no tabs).
                                               MCDeploy::Changed();
                                           }});
@@ -2892,7 +2827,7 @@ void MCLogisticsTabs::Refit(const std::vector<std::shared_ptr<MCLogMech>>& mechs
 void MCLogisticsTabs::RefitFromSpares(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const std::string& heading,
                                       int32_t cost, bool force)
 {
-    const std::vector<std::vector<std::string>> missing = RefitEach(mechs, false);
+    const std::vector<std::vector<std::string>> missing = MCMechBay::RefitEach(mechs, false);
     std::vector<std::string> lines;
 
     for (size_t at = 0; at < mechs.size(); at++)

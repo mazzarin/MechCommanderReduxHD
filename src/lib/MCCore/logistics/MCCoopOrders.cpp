@@ -18,6 +18,8 @@
 #include "network/MCMultiPlayer.h"
 #include "object/MCMasterComponent.h"
 
+#include <expected>
+
 namespace
 {
     /// <summary>The item of master component <paramref name="masterID"/> in <paramref name="list"/>; none when it has none.</summary>
@@ -339,6 +341,286 @@ namespace
         return MCCoopAnswer::Done;
     }
 
+    // The 'MECH BAY's orders, each as MCLogisticsTabs does it on the 'Mech it works on.
+
+    /// <summary>The 'Mechs of <paramref name="logistics"/>' list <paramref name="place"/>: the force's or the spares'.</summary>
+    const std::vector<std::shared_ptr<MCLogMech>>& MechsAt(const MCLogistics& logistics, MCCoopPlace place)
+    {
+        return place == MCCoopPlace::Force ? logistics.ForceMechList->Mechs : logistics.MechList->Mechs;
+    }
+
+    /// <summary>
+    /// The 'Mech a 'Mech bay order works on, or why not: not there (not at its place, or not the one it names), refused
+    /// when it's a spare (the 'MECH BAY works on the force's alone, MCLogisticsTabs::WorkedMech: a stored one is shown
+    /// as it is).
+    /// </summary>
+    std::expected<std::shared_ptr<MCLogMech>, MCCoopAnswer> WorkedMech(const MCLogistics& logistics,
+                                                                       const MCCoopOrder& order)
+    {
+        const std::shared_ptr<MCLogMech> mech = At(MechsAt(logistics, order.Place), order.Index);
+
+        if (mech == nullptr || mech->FileName != order.Name)
+        {
+            return std::unexpected(MCCoopAnswer::NotThere);
+        }
+
+        if (order.Place != MCCoopPlace::Force)
+        {
+            return std::unexpected(MCCoopAnswer::Refused);
+        }
+
+        return mech;
+    }
+
+    /// <summary>REPAIR ALL on the 'Mech <paramref name="order"/> names: short of points, what they pay for (done).</summary>
+    MCCoopAnswer DoRepairMech(const MCLogistics& logistics, const MCCoopOrder& order)
+    {
+        const std::expected<std::shared_ptr<MCLogMech>, MCCoopAnswer> mech = WorkedMech(logistics, order);
+
+        if (!mech.has_value())
+        {
+            return mech.error();
+        }
+
+        // Nothing damaged: the button does nothing.
+        if (!MCMechBay::StructureDamaged(**mech))
+        {
+            return MCCoopAnswer::Refused;
+        }
+
+        MCMechBay::OutOfDrop(**mech);
+        static_cast<void>(MCMechBay::RepairAll(**mech));
+        return MCCoopAnswer::Done;
+    }
+
+    /// <summary>REPAIR FORCE: each damaged force 'Mech's REPAIR ALL in turn, until the points run short (done).</summary>
+    MCCoopAnswer DoRepairForce()
+    {
+        const std::vector<std::shared_ptr<MCLogMech>> damaged = MCMechBay::ForceToRepair();
+
+        if (damaged.empty())
+        {
+            return MCCoopAnswer::Refused;
+        }
+
+        static_cast<void>(MCMechBay::RepairEach(damaged));
+        return MCCoopAnswer::Done;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="place"/> is one the 'MECH BAY's slider puts <paramref name="knob"/> at (MoveSlider's): on
+    /// the track, the engine's at one of its levels.
+    /// </summary>
+    bool SliderPlace(MCMechBay::MCKnob knob, int32_t place)
+    {
+        if (knob != MCMechBay::MCKnob::Engine)
+        {
+            return place >= MCMechBay::KnobLeft && place <= MCMechBay::KnobRight;
+        }
+
+        for (uint8_t hits = 0; hits <= MCMechBay::MostEngineHits; hits++)
+        {
+            if (MCMechBay::EngineKnob(hits) == place)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The 'Mech's repair knob <paramref name="order"/> moves (MCLogisticsTabs::MoveSlider's).</summary>
+    MCCoopAnswer DoMoveKnob(const MCLogistics& logistics, const MCCoopOrder& order)
+    {
+        const std::expected<std::shared_ptr<MCLogMech>, MCCoopAnswer> mech = WorkedMech(logistics, order);
+
+        if (!mech.has_value())
+        {
+            return mech.error();
+        }
+
+        const auto knob = static_cast<MCMechBay::MCKnob>(order.Other);
+
+        // A knob the bay has, at a place its slider makes, and not where it is (the slider then does nothing).
+        if (order.Other > static_cast<int16_t>(MCMechBay::MCKnob::Engine) || !SliderPlace(knob, order.Value) ||
+            order.Value == MCMechBay::KnobAt(**mech, knob))
+        {
+            return MCCoopAnswer::Refused;
+        }
+
+        // An engine level the points don't reach is refused, the 'Mech left out of the drop as the screen leaves it.
+        MCMechBay::OutOfDrop(**mech);
+        return MCMechBay::MoveKnob(**mech, MCMechBay::KnobsOf(**mech), knob, order.Value).has_value()
+                   ? MCCoopAnswer::Done
+                   : MCCoopAnswer::Refused;
+    }
+
+    /// <summary>
+    /// <paramref name="mechs"/> refitted as MCLogisticsTabs::Refit does it, <paramref name="ok"/> the player's answer
+    /// to its question: the store's parts too dear, the spares alone, then on OK what they didn't refit comes off;
+    /// nothing to buy and nothing coming off, refitted at once (no question); else on OK the store's parts bought and
+    /// what neither had comes off, on CANCEL nothing.
+    /// </summary>
+    MCCoopAnswer DoRefit(MCLogistics& logistics, const std::vector<std::shared_ptr<MCLogMech>>& mechs, bool ok)
+    {
+        const MCMechBay::MCRefitPlan plan = MCMechBay::PlanRefit(mechs);
+
+        if (!plan.Damaged)
+        {
+            return MCCoopAnswer::Refused;
+        }
+
+        if (plan.Cost > ResourcePoints)
+        {
+            static_cast<void>(MCMechBay::RefitEach(mechs, false));
+
+            if (ok)
+            {
+                for (const std::shared_ptr<MCLogMech>& mech : mechs)
+                {
+                    MCMechBay::StripUnrepaired(*mech);
+                }
+
+                logistics.ReIndexInventory();
+            }
+
+            return MCCoopAnswer::Done;
+        }
+
+        if (plan.Cost == 0 && plan.Drops.empty())
+        {
+            static_cast<void>(MCMechBay::RefitEach(mechs, false));
+            return MCCoopAnswer::Done;
+        }
+
+        if (!ok)
+        {
+            return MCCoopAnswer::Refused;
+        }
+
+        MCMechBay::BuyForRefit(plan);
+        static_cast<void>(MCMechBay::RefitEach(mechs, true));
+        return MCCoopAnswer::Done;
+    }
+
+    /// <summary>REFIT ALL on the 'Mech <paramref name="order"/> names (MCLogisticsTabs::RefitAll).</summary>
+    MCCoopAnswer DoRefitMech(MCLogistics& logistics, const MCCoopOrder& order)
+    {
+        const std::expected<std::shared_ptr<MCLogMech>, MCCoopAnswer> mech = WorkedMech(logistics, order);
+
+        if (!mech.has_value())
+        {
+            return mech.error();
+        }
+
+        // Only with a weapon, equipment or jammer damaged, as 1998's button (its CanRepairItems).
+        if (!MCMechBay::ItemsDamaged(**mech))
+        {
+            return MCCoopAnswer::Refused;
+        }
+
+        return DoRefit(logistics, {*mech}, order.Value != 0);
+    }
+
+    /// <summary>REFIT FORCE (MCLogisticsTabs::RefitForce): the force 'Mechs with a part damaged.</summary>
+    MCCoopAnswer DoRefitForce(MCLogistics& logistics, const MCCoopOrder& order)
+    {
+        const std::vector<std::shared_ptr<MCLogMech>> damaged = MCMechBay::ForceToRefit();
+
+        if (damaged.empty())
+        {
+            return MCCoopAnswer::Refused;
+        }
+
+        return DoRefit(logistics, damaged, order.Value != 0);
+    }
+
+    /// <summary>The spare part <paramref name="order"/> fits into its 'Mech (MCLogisticsTabs::FitPart).</summary>
+    MCCoopAnswer DoFitPart(MCLogistics& logistics, const MCCoopOrder& order)
+    {
+        const std::expected<std::shared_ptr<MCLogMech>, MCCoopAnswer> mech = WorkedMech(logistics, order);
+
+        if (!mech.has_value())
+        {
+            return mech.error();
+        }
+
+        const std::shared_ptr<MCLogInventoryItem> part = ItemOf(*logistics.ComponentInventory, order.Other);
+
+        if (part == nullptr)
+        {
+            return MCCoopAnswer::NotThere;
+        }
+
+        const MCMechBay::MCFit why =
+            MCMechBay::WhyNotFit(part->MasterID, MCMechBay::FittedTons(part->MasterID), std::cref(**mech));
+
+        if (why != MCMechBay::MCFit::None || part->Count <= 0)
+        {
+            return MCCoopAnswer::Refused;
+        }
+
+        // 1998's pick-up takes one copy off the row (the last one's row goes); its drop on the 'Mech fits it, or gives it
+        // back.
+        if (--part->Count == 0)
+        {
+            logistics.ReIndexInventory();
+        }
+
+        if (!MCMechBay::Fit(**mech, part->MasterID))
+        {
+            ++part->Count;
+            logistics.ReIndexInventory();
+            return MCCoopAnswer::Refused;
+        }
+
+        return MCCoopAnswer::Done;
+    }
+
+    /// <summary>The fitted copy <paramref name="order"/> takes out of its 'Mech to the spares (MCLogisticsTabs::TakeOutPart).</summary>
+    MCCoopAnswer DoTakeOutPart(MCLogistics& logistics, const MCCoopOrder& order)
+    {
+        const std::expected<std::shared_ptr<MCLogMech>, MCCoopAnswer> mech = WorkedMech(logistics, order);
+
+        if (!mech.has_value())
+        {
+            return mech.error();
+        }
+
+        // A copy the 'Mech's payload lists (its weapons and equipment, by item number as the screen holds it).
+        const std::vector<MCMechBay::MCFittedCopy> copies = MCMechBay::FittedCopies(**mech);
+        const auto copy = std::ranges::find_if(copies,
+                                               [&order](const MCMechBay::MCFittedCopy& fitted)
+                                               {
+                                                   return fitted.Item->MasterID == order.Other &&
+                                                          static_cast<uint8_t>(fitted.Copy->ItemNum) == order.Value;
+                                               });
+
+        if (copy == copies.end())
+        {
+            return MCCoopAnswer::NotThere;
+        }
+
+        const std::optional<MCMechBay::MCTaken> taken =
+            MCMechBay::TakeOut(**mech, *copy->Item, static_cast<uint8_t>(copy->Copy->ItemNum));
+
+        if (!taken.has_value())
+        {
+            return MCCoopAnswer::NotThere;
+        }
+
+        // Into the component inventory (a damaged part is thrown away): a spare back from none gets its row again.
+        MCMechBay::OutOfDrop(**mech);
+        std::shared_ptr<MCLogInventoryItem> spare;
+
+        if (MCMechBay::ToSpares(*taken, spare) == MCMechBay::MCSpareRow::Listed)
+        {
+            logistics.ReIndexInventory();
+        }
+
+        return MCCoopAnswer::Done;
+    }
+
     /// <summary>An order of <paramref name="op"/> on <paramref name="index"/> naming <paramref name="name"/>.</summary>
     MCCoopOrder OrderOf(MCCoopOp op, int16_t index, std::string_view name)
     {
@@ -351,6 +633,21 @@ namespace
     {
         const std::shared_ptr<T> item = At(items, index);
         return item != nullptr ? std::string(name(*item)) : std::string();
+    }
+
+    /// <summary>
+    /// A 'Mech bay order of <paramref name="op"/> on the 'Mech <paramref name="mech"/> of list <paramref name="place"/>,
+    /// named as this game shows it.
+    /// </summary>
+    MCCoopOrder BayOrderOf(MCCoopOp op, MCCoopPlace place, int16_t mech)
+    {
+        const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+        MCCoopOrder order = OrderOf(op, mech,
+                                    logistics != nullptr ? NameAt(MechsAt(*logistics, place), mech,
+                                                                  [](const MCLogMech& unit) { return unit.FileName; })
+                                                         : "");
+        order.Place = place;
+        return order;
     }
 }
 
@@ -391,6 +688,20 @@ MCCoopAnswer MCCoopOrders::Apply(const MCCoopOrder& order)
             return DoBoardPilot(*logistics, order);
         case MCCoopOp::PilotOut:
             return DoPilotOut(*logistics, order);
+        case MCCoopOp::RepairMech:
+            return DoRepairMech(*logistics, order);
+        case MCCoopOp::RepairForce:
+            return DoRepairForce();
+        case MCCoopOp::MoveKnob:
+            return DoMoveKnob(*logistics, order);
+        case MCCoopOp::RefitMech:
+            return DoRefitMech(*logistics, order);
+        case MCCoopOp::RefitForce:
+            return DoRefitForce(*logistics, order);
+        case MCCoopOp::FitPart:
+            return DoFitPart(*logistics, order);
+        case MCCoopOp::TakeOutPart:
+            return DoTakeOutPart(*logistics, order);
     }
 
     return MCCoopAnswer::NotThere;
@@ -554,4 +865,53 @@ std::optional<MCCoopAnswer> MCCoopOrders::PilotOut(int16_t mech)
                         logistics != nullptr ? NameAt(logistics->ForceMechList->Mechs, mech,
                                                       [](const MCLogMech& unit) { return unit.FileName; })
                                              : ""));
+}
+
+std::optional<MCCoopAnswer> MCCoopOrders::RepairMech(MCCoopPlace place, int16_t mech)
+{
+    return Give(BayOrderOf(MCCoopOp::RepairMech, place, mech));
+}
+
+std::optional<MCCoopAnswer> MCCoopOrders::RepairForce()
+{
+    return Give(OrderOf(MCCoopOp::RepairForce, 0, ""));
+}
+
+std::optional<MCCoopAnswer> MCCoopOrders::MoveKnob(MCCoopPlace place, int16_t mech, MCMechBay::MCKnob knob,
+                                                   int16_t position)
+{
+    MCCoopOrder order = BayOrderOf(MCCoopOp::MoveKnob, place, mech);
+    order.Other = static_cast<int16_t>(knob);
+    order.Value = position;
+    return Give(std::move(order));
+}
+
+std::optional<MCCoopAnswer> MCCoopOrders::RefitMech(MCCoopPlace place, int16_t mech, bool ok)
+{
+    MCCoopOrder order = BayOrderOf(MCCoopOp::RefitMech, place, mech);
+    order.Value = static_cast<int16_t>(ok);
+    return Give(std::move(order));
+}
+
+std::optional<MCCoopAnswer> MCCoopOrders::RefitForce(bool ok)
+{
+    MCCoopOrder order = OrderOf(MCCoopOp::RefitForce, 0, "");
+    order.Value = static_cast<int16_t>(ok);
+    return Give(std::move(order));
+}
+
+std::optional<MCCoopAnswer> MCCoopOrders::FitPart(MCCoopPlace place, int16_t mech, uint8_t masterID)
+{
+    MCCoopOrder order = BayOrderOf(MCCoopOp::FitPart, place, mech);
+    order.Other = masterID;
+    return Give(std::move(order));
+}
+
+std::optional<MCCoopAnswer> MCCoopOrders::TakeOutPart(MCCoopPlace place, int16_t mech, uint8_t masterID,
+                                                      uint8_t itemNum)
+{
+    MCCoopOrder order = BayOrderOf(MCCoopOp::TakeOutPart, place, mech);
+    order.Other = masterID;
+    order.Value = itemNum;
+    return Give(std::move(order));
 }

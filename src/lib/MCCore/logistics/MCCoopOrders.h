@@ -10,13 +10,19 @@
 #include <optional>
 #include <string_view>
 
+namespace MCMechBay
+{
+    enum class MCKnob : uint8_t;
+}
+
 namespace MCCoopOrders
 {
     /// <summary>
     /// Does <paramref name="order"/> on the seat in GlobalLog() now (MCCoopSeatInUse) as single player's screens do it,
     /// refusing what they would refuse: the points don't pay, sold out, the force or the units full, a unit the mission
-    /// needs, a 'Mech no MechWarrior may board. A thing not where the order says, or not the one it names (the
-    /// guest's view behind), isn't there.
+    /// needs, a 'Mech no MechWarrior may board; in the 'MECH BAY, a 'Mech not in the force, nothing to repair or refit,
+    /// a knob where it is or an engine level the points don't reach, a part that doesn't fit. A thing not where the
+    /// order says, or not the one it names (the guest's view behind), isn't there.
     /// </summary>
     MCCoopAnswer Apply(const MCCoopOrder& order);
 
@@ -54,4 +60,31 @@ namespace MCCoopOrders
     std::optional<MCCoopAnswer> BoardPilot(int16_t spare, int16_t mech);
     /// <summary>Takes the force's 'Mech <paramref name="mech"/>'s MechWarrior out.</summary>
     std::optional<MCCoopAnswer> PilotOut(int16_t mech);
+
+    // The 'MECH BAY's, each on the 'Mech <paramref name="mech"/> of the force's or the spares' list
+    // (<paramref name="place"/>): the bay works on the force's alone (MCLogisticsTabs::WorkedMech), as the host checks.
+
+    /// <summary>REPAIR ALL on the 'Mech (MCLogisticsTabs::RepairAll).</summary>
+    std::optional<MCCoopAnswer> RepairMech(MCCoopPlace place, int16_t mech);
+    /// <summary>REPAIR FORCE (MCLogisticsTabs::RepairForce).</summary>
+    std::optional<MCCoopAnswer> RepairForce();
+    /// <summary>
+    /// The 'Mech's repair knob <paramref name="knob"/> moved to <paramref name="position"/> on the knobs' track
+    /// (MCLogisticsTabs::MoveSlider's place: MCMechBay::KnobLeft to KnobRight, the engine's at MCMechBay::EngineKnob).
+    /// </summary>
+    std::optional<MCCoopAnswer> MoveKnob(MCCoopPlace place, int16_t mech, MCMechBay::MCKnob knob, int16_t position);
+    /// <summary>
+    /// REFIT ALL on the 'Mech (MCLogisticsTabs::RefitAll), <paramref name="ok"/> the player's answer to its question
+    /// (buy the store's parts and strip what has none; or, the points short, strip what the spares didn't refit).
+    /// </summary>
+    std::optional<MCCoopAnswer> RefitMech(MCCoopPlace place, int16_t mech, bool ok);
+    /// <summary>REFIT FORCE (MCLogisticsTabs::RefitForce), <paramref name="ok"/> the player's answer to its question.</summary>
+    std::optional<MCCoopAnswer> RefitForce(bool ok);
+    /// <summary>A spare part of master component <paramref name="masterID"/> fitted into the 'Mech (MCLogisticsTabs::FitPart).</summary>
+    std::optional<MCCoopAnswer> FitPart(MCCoopPlace place, int16_t mech, uint8_t masterID);
+    /// <summary>
+    /// Copy <paramref name="itemNum"/> (its item number) of the part of master component <paramref name="masterID"/>
+    /// taken out of the 'Mech to the spares (MCLogisticsTabs::TakeOutPart).
+    /// </summary>
+    std::optional<MCCoopAnswer> TakeOutPart(MCCoopPlace place, int16_t mech, uint8_t masterID, uint8_t itemNum);
 }

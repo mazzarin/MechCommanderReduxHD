@@ -5,7 +5,7 @@
 // table (CoopSeats), a campaign's save and one seat's company sent in pieces (CoopSave, CoopSeatState) and put back
 // together (MCCoopAssembly), and a guest's logistics operation (CoopOrder). A read refuses what isn't as built: cut
 // short or padded, an id or key that isn't one, a name too long or holding what a save can't, a piece outside its
-// image, an operation or kind unknown.
+// image, an operation, kind or place unknown, a setting below zero.
 
 #include "network/MCMultiPlayerMessages.h"
 
@@ -191,16 +191,37 @@ enum class MCCoopOp : uint8_t
     BoardPilot,
     /// <summary>Takes the force's mech Index's pilot out.</summary>
     PilotOut,
+    /// <summary>REPAIR ALL on the mech Index of Place: its engine, then structure, then armor, as far as the points go.</summary>
+    RepairMech,
+    /// <summary>REPAIR FORCE: REPAIR ALL on each damaged force mech in turn, until the points run short.</summary>
+    RepairForce,
+    /// <summary>Moves repair knob Other (MCMechBay::MCKnob) of the mech Index of Place to the track's place Value.</summary>
+    MoveKnob,
+    /// <summary>REFIT ALL on the mech Index of Place; Value 1: the player's OK to the refit's question, else 0.</summary>
+    RefitMech,
+    /// <summary>REFIT FORCE; Value 1: the player's OK to the refit's question, else 0.</summary>
+    RefitForce,
+    /// <summary>Fits a spare part of master component Other into the mech Index of Place.</summary>
+    FitPart,
+    /// <summary>Takes copy Value (its item number) of the part of master component Other out of the mech Index of Place.</summary>
+    TakeOutPart,
 };
 
 /// <summary>Port-only (Redux HD): how many operations there are (one past the last's value).</summary>
-inline constexpr uint8_t MCCoopOps = static_cast<uint8_t>(MCCoopOp::PilotOut) + 1;
+inline constexpr uint8_t MCCoopOps = static_cast<uint8_t>(MCCoopOp::TakeOutPart) + 1;
 
 /// <summary>Port-only (Redux HD): the kind of unit an order names.</summary>
 enum class MCCoopUnitKind : uint8_t
 {
     Mech,
     Vehicle,
+};
+
+/// <summary>Port-only (Redux HD): the list the mech a 'Mech bay order names is in.</summary>
+enum class MCCoopPlace : uint8_t
+{
+    Force,
+    Spare,
 };
 
 /// <summary>Port-only (Redux HD): a co-op guest's logistics operation (MCMPMessageType::CoopOrder).</summary>
@@ -215,6 +236,10 @@ struct MCCoopOrder
     int16_t Count = 1;
     /// <summary>The name of the thing as the guest sees it (a unit's or variant's file, a pilot's callsign), checked.</summary>
     std::string Name;
+    /// <summary>A 'Mech bay order's: the list its mech (Index) is in.</summary>
+    MCCoopPlace Place = MCCoopPlace::Force;
+    /// <summary>A 'Mech bay order's setting: a knob's place, a fitted copy's item number, the refit question's answer.</summary>
+    int16_t Value = 0;
 
     bool operator==(const MCCoopOrder&) const = default;
 };

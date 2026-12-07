@@ -320,6 +320,8 @@ std::vector<uint8_t> MCCoopOrderMessage(const MCCoopOrder& order)
     head.Index = order.Index;
     head.Other = order.Other;
     head.Count = order.Count;
+    head.Place = static_cast<uint8_t>(order.Place);
+    head.Value = order.Value;
     head.NameLength = static_cast<uint8_t>(name.size());
     std::vector<uint8_t> bytes;
     AppendLinkupMessage(bytes, head);
@@ -340,7 +342,8 @@ std::optional<MCCoopOrder> MCReadCoopOrder(std::span<const uint8_t> message)
 
     if (!name.has_value() || at != message.size() || head.Number == 0 || head.Op >= MCCoopOps ||
         head.Kind > static_cast<uint8_t>(MCCoopUnitKind::Vehicle) || head.Index < 0 || head.Other < 0 ||
-        head.Count < 1 || head.Count > MostOrderCount)
+        head.Count < 1 || head.Count > MostOrderCount || head.Place > static_cast<uint8_t>(MCCoopPlace::Spare) ||
+        head.Value < 0)
     {
         return std::nullopt;
     }
@@ -351,5 +354,7 @@ std::optional<MCCoopOrder> MCReadCoopOrder(std::span<const uint8_t> message)
                        .Index = head.Index,
                        .Other = head.Other,
                        .Count = head.Count,
-                       .Name = std::move(*name)};
+                       .Name = std::move(*name),
+                       .Place = static_cast<MCCoopPlace>(head.Place),
+                       .Value = head.Value};
 }

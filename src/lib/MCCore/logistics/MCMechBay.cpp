@@ -454,6 +454,36 @@ bool MCMechBay::RepairAll(MCLogMech& mech)
     return shortOfPoints;
 }
 
+std::vector<std::shared_ptr<MCLogMech>> MCMechBay::ForceToRepair()
+{
+    std::vector<std::shared_ptr<MCLogMech>> damaged;
+
+    for (const std::shared_ptr<MCLogMech>& mech : GlobalLog()->ForceMechList->Mechs)
+    {
+        if (mech->LocalPart != 0 && StructureDamaged(*mech))
+        {
+            damaged.push_back(mech);
+        }
+    }
+
+    return damaged;
+}
+
+bool MCMechBay::RepairEach(const std::vector<std::shared_ptr<MCLogMech>>& mechs)
+{
+    for (const std::shared_ptr<MCLogMech>& mech : mechs)
+    {
+        OutOfDrop(*mech);
+
+        if (RepairAll(*mech))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 bool MCMechBay::ItemsDamaged(const MCLogMech& mech)
 {
     // Any weapon, equipment or jammer copy damaged.
@@ -620,6 +650,51 @@ void MCMechBay::StripUnrepaired(MCLogMech& mech)
 
     // Port-only (Redux HD): the rating counted again, as Refit's (its ammunition went with each weapon).
     mech.CalcBR();
+}
+
+std::vector<std::shared_ptr<MCLogMech>> MCMechBay::ForceToRefit()
+{
+    std::vector<std::shared_ptr<MCLogMech>> damaged;
+
+    for (const std::shared_ptr<MCLogMech>& mech : GlobalLog()->ForceMechList->Mechs)
+    {
+        if (mech->LocalPart != 0 && ItemsDamaged(*mech))
+        {
+            damaged.push_back(mech);
+        }
+    }
+
+    return damaged;
+}
+
+std::vector<std::vector<std::string>> MCMechBay::RefitEach(const std::vector<std::shared_ptr<MCLogMech>>& mechs,
+                                                           bool strip)
+{
+    constexpr char NameSeparator = ',';
+    std::vector<std::vector<std::string>> missing;
+
+    for (const std::shared_ptr<MCLogMech>& mech : mechs)
+    {
+        OutOfDrop(*mech);
+        std::vector<std::shared_ptr<MCLogInventoryItem>> used;
+        const std::string names = Refit(*mech, used);
+        std::vector<std::string>& parts = missing.emplace_back();
+
+        for (size_t start = 0; start < names.size();)
+        {
+            const size_t end = std::min(names.find(NameSeparator, start), names.size());
+            parts.push_back(names.substr(start, end - start));
+            start = end + 1;
+        }
+
+        if (strip)
+        {
+            StripUnrepaired(*mech);
+        }
+    }
+
+    GlobalLog()->ReIndexInventory();
+    return missing;
 }
 
 MCMechBay::MCRefitPlan MCMechBay::PlanRefit(const std::vector<std::shared_ptr<MCLogMech>>& mechs)

@@ -881,9 +881,10 @@ void MCCoopSession::TakeOrder(uint32_t from, const MCCoopOrder& order)
             session.ReadSeatBack(*seat);
         }
 
-        SDL_Log("Co-op: player %u's order %u (operation %u on %d, %d, x%d) on seat %zu: %.*s", from, order.Number,
-                static_cast<uint32_t>(order.Op), order.Index, order.Other, order.Count, *seat,
-                Length(AnswerWords(answer)), AnswerWords(answer).data());
+        SDL_Log("Co-op: player %u's order %u (operation %u on %d, %d, x%d, place %u, setting %d) on seat %zu: %.*s",
+                from, order.Number, static_cast<uint32_t>(order.Op), order.Index, order.Other, order.Count,
+                static_cast<uint32_t>(order.Place), order.Value, *seat, Length(AnswerWords(answer)),
+                AnswerWords(answer).data());
         MCDeploy::Changed();
     }
 
