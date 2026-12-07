@@ -399,6 +399,9 @@
     <ClCompile Include="iface\MCTacticalInterfaceSelection.cpp">
       <Filter>iface</Filter>
     </ClCompile>
+    <ClCompile Include="iface\MCTacticalInterfaceUnits.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
     <ClCompile Include="iface\MCTouchpadNotice.cpp">
       <Filter>iface</Filter>
     </ClCompile>

@@ -38,45 +38,6 @@ namespace
     {
         GuiSystem().SetCurrentCursor(static_cast<MCCursorType>(cursor));
     }
-
-    /// <summary>Points the main window's active camera at the mover and shows the floating tags.</summary>
-    void CenterCameraOn(std::shared_ptr<MCBaseObject> mover)
-    {
-        // Port fix: with no active pane the original used the icon itself as the camera, calling its resize
-        // (slot 0x20) with the mover pointer.
-        std::shared_ptr<MCCamera> camera;
-
-        if (MainHolder()->GetActivePane() != nullptr)
-        {
-            camera = MainHolder()->GetActivePane()->GetCamera();
-        }
-
-        if (camera == nullptr)
-        {
-            return;
-        }
-
-        camera->ChangeTarget(std::move(mover), false);
-        TacticalInterface()->FloatingTags[0]->ShowGuiWindow(true);
-    }
-
-    /// <summary>
-    /// A single-mover order: sent to the server in a multiplayer client, otherwise given to the mover straight away.
-    /// </summary>
-    void GiveMoverOrder(MCTacticalOrder& order, MCMover& mover)
-    {
-        MCOrderSink& sink = TacticalInterface()->Orders();
-
-        if (MultiPlayer() != nullptr && MultiPlayer()->IsServer == 0)
-        {
-            int32_t partId = mover.PartId;
-            sink.SendToServer(order, false, std::span(&partId, 1), {}, false);
-        }
-        else
-        {
-            sink.Give(mover, order);
-        }
-    }
 }
 
 auto MCFriendlyMechIcon::Init(int32_t xPos, int32_t yPos, int32_t width, int32_t height, std::string_view bitmapName)
@@ -125,87 +86,12 @@ auto MCFriendlyMechIcon::Enter() -> void
         }
     }
 
-    // The cursor for the current mode; an attack mode with no armed mover selected leaves the cursor as it is.
-    MCInterfaceCursor cursor = MCInterfaceCursor::Normal;
-    const MCInterfaceMode mode = iface->CurrentMode();
-
-    if (iface->AnySelected())
+    // The cursor for the current mode (an attack mode with no armed mover selected leaves it as it is).
+    if (const std::optional<MCInterfaceCursor> cursor = iface->HoverUnitCursor(shown); cursor.has_value())
     {
-        auto attackCursor = [&](MCInterfaceCursor attack)
-        {
-            if (!iface->AnySelected(true))
-            {
-                return false;
-            }
-
-            cursor = attack;
-            return true;
-        };
-
-        bool setCursor = true;
-
-        switch (mode)
-        {
-            case MCInterfaceMode::AttackOptimalRange:
-            case MCInterfaceMode::AttackConservingAmmo:
-            {
-                setCursor = attackCursor(MCInterfaceCursor::OptimalRange);
-                break;
-            }
-            case MCInterfaceMode::AttackLongRange:
-            {
-                setCursor = attackCursor(MCInterfaceCursor::LongRange);
-                break;
-            }
-            case MCInterfaceMode::AttackMediumRange:
-            {
-                setCursor = attackCursor(MCInterfaceCursor::MediumRange);
-                break;
-            }
-            case MCInterfaceMode::AttackShortRange:
-            {
-                setCursor = attackCursor(MCInterfaceCursor::ShortRange);
-                break;
-            }
-            case MCInterfaceMode::Info:
-            {
-                cursor = MCInterfaceCursor::Info;
-                break;
-            }
-            default:
-            {
-                if (mode == MCInterfaceMode::AttackFromPosition || IsAimedShot(mode))
-                {
-                    setCursor = attackCursor(MCInterfaceCursor::FromPosition);
-                    break;
-                }
-
-                // One selected refit vehicle over a mover needing a refit: the refit mode.
-                if (iface->SelectedMovers.size() == 1 && static_cast<MCMover&>(*shown).NeedsRefit(0) != 0)
-                {
-                    const auto selected = std::static_pointer_cast<MCGameObject>(
-                        ObjectList()->FindObjectFromPart(iface->SelectedMovers[0]));
-
-                    if (selected != nullptr && selected->ObjectClass == MCObjectClass::GroundVehicle &&
-                        selected->GetRefitPoints() > 0.0f)
-                    {
-                        SetCursor(MCInterfaceCursor::Refit);
-                        iface->SetMode(MCInterfaceMode::Refit);
-                        setCursor = false;
-                    }
-                }
-                break;
-            }
-        }
-
-        if (!setCursor)
-        {
-            MCGuiObject::Enter();
-            return;
-        }
+        SetCursor(*cursor);
     }
 
-    SetCursor(cursor);
     MCGuiObject::Enter();
 }
 
@@ -492,11 +378,8 @@ auto MCFriendlyMechIcon::SetID(int32_t newPartId) -> void
 
 auto MechIconHandleEvent(MCGuiObject& icon, MCGuiEvent& event) -> void
 {
-    std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
     auto& mechIcon = static_cast<MCMechIcon&>(icon);
     const auto mover = std::static_pointer_cast<MCMover>(LockObject(mechIcon.Mover));
-    MCTacticalOrder order;
-    order.Reset();
 
     if (event.Type == 1)
     {
@@ -506,7 +389,7 @@ auto MechIconHandleEvent(MCGuiObject& icon, MCGuiEvent& event) -> void
 
     if (event.Type == 6)
     {
-        CenterCameraOn(mover);
+        TacticalInterface()->FocusUnit(mover);
         return;
     }
 
@@ -516,197 +399,5 @@ auto MechIconHandleEvent(MCGuiObject& icon, MCGuiEvent& event) -> void
     }
 
     GuiSystem().Release();
-
-    // An attack mode (or aimed shot, which only a mech can take) makes the selection attack this mover.
-    MCInterfaceMode mode = iface->CurrentMode();
-
-    if ((IsAttackMode(mode) || IsAimedShot(mode)) && iface->AnySelected(true))
-    {
-        if (mover->ObjectClass != MCObjectClass::BattleMech && IsAimedShot(mode))
-        {
-            mode = MCInterfaceMode::AttackOptimalRange;
-        }
-
-        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::AttackObject, 0);
-        order.Target = mover != nullptr ? mover->SharedAs<MCGameObject>() : nullptr;
-        order.AttackParams.Type = 1;
-        order.AttackParams.Method = 0;
-        order.AttackParams.Range = -4;
-        order.AttackParams.Pursue = -1;
-
-        // Only the range modes and from-position change the order here (no ammunition conserving, no aimed shot).
-        switch (mode)
-        {
-            case MCInterfaceMode::AttackOptimalRange:
-                order.AttackParams.Range = -1;
-                break;
-            case MCInterfaceMode::AttackLongRange:
-                order.AttackParams.Range = 2;
-                break;
-            case MCInterfaceMode::AttackMediumRange:
-                order.AttackParams.Range = 1;
-                break;
-            case MCInterfaceMode::AttackShortRange:
-                order.AttackParams.Range = 0;
-                break;
-            case MCInterfaceMode::AttackFromPosition:
-                order.AttackParams.Pursue = 0;
-                break;
-            default:
-                break;
-        }
-
-        iface->CommandParser->SendTacOrder(order, true);
-        iface->UpdateInterface();
-        return;
-    }
-
-    switch (iface->CurrentMode())
-    {
-        case MCInterfaceMode::None:
-        {
-            // Select the mover; shift adds it to (or takes it out of) the selection.
-            const int32_t iconPartId = mechIcon.PartId;
-
-            if (event.ShiftKey == 0)
-            {
-                iface->DeselectEnemy();
-                iface->ClearMechSelection();
-                iface->CommandParser->ClearSubjects();
-
-                if (!iface->AnySelected())
-                {
-                    TacticalMap()->SetID(iconPartId);
-                }
-
-                iface->SelectMech(iconPartId);
-            }
-            else
-            {
-                if (iface->IsSelected(iconPartId))
-                {
-                    iface->DeselectMech(iconPartId);
-                    iface->CommandParser->RemoveSubject(iconPartId);
-                    iface->UpdateInterface();
-                    return;
-                }
-
-                iface->SelectMech(iconPartId);
-                iface->DeselectEnemy();
-            }
-
-            iface->CommandParser->AddSubject(iconPartId);
-            SoundSystem()->PlayInterfaceSample(0x10);
-            break;
-        }
-
-        case MCInterfaceMode::Eject:
-        {
-            order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Eject, 0);
-            GiveMoverOrder(order, *mover);
-            iface->UpdateInterface();
-            return;
-        }
-        case MCInterfaceMode::Stop:
-        {
-            order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::HoldFire, 0);
-            GiveMoverOrder(order, *mover);
-            iface->UpdateInterface();
-            return;
-        }
-        case MCInterfaceMode::Refit:
-        {
-            order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Refit, 0);
-            order.Target = mover != nullptr ? mover->SharedAs<MCGameObject>() : nullptr;
-            iface->CommandParser->SendTacOrder(order, false);
-            iface->UpdateInterface();
-            return;
-        }
-        case MCInterfaceMode::Guard:
-        {
-            order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Guard, 0);
-            order.Target = mover != nullptr ? mover->SharedAs<MCGameObject>() : nullptr;
-            order.MoveParams.WayPath.Mode[0] = 0;
-            order.MoveParams.Wait = -1;
-            iface->CommandParser->SendTacOrder(order, true);
-            iface->UpdateInterface();
-            return;
-        }
-        case MCInterfaceMode::PowerUp:
-        {
-            order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::PowerUp, 0);
-            GiveMoverOrder(order, *mover);
-            iface->UpdateInterface();
-            return;
-        }
-        case MCInterfaceMode::PowerDown:
-        {
-            order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::PowerDown, 0);
-            GiveMoverOrder(order, *mover);
-            iface->UpdateInterface();
-            return;
-        }
-        case MCInterfaceMode::LinkLance1:
-        case MCInterfaceMode::LinkLance2:
-        case MCInterfaceMode::LinkLance3:
-        case MCInterfaceMode::LinkLance4:
-        {
-            // Make the selection the lance, with this mover as its point.
-            SoundSystem()->PlayBettySample(5);
-            const int32_t groupId = LinkedLance(iface->CurrentMode());
-
-            if (!iface->IsSelected(mover->PartId))
-            {
-                iface->SelectMech(mover->PartId);
-            }
-
-            std::vector<std::shared_ptr<MCMover>> movers(iface->SelectedMovers.size());
-            // Port fix: the original leaves the point index unset when no selected button holds this mover.
-            int32_t pointIndex = 0;
-
-            for (size_t i = 0; i < iface->SelectedMovers.size(); i++)
-            {
-                std::shared_ptr<MCFriendlyMechIcon> button = iface->MechBar->GetButtonFromID(iface->SelectedMovers[i]);
-
-                if (button == nullptr)
-                {
-                    continue;
-                }
-
-                movers[i] = std::static_pointer_cast<MCMover>(LockObject(button->Mover));
-                button->Unit->IsPoint = movers[i] == mover;
-
-                if (button->Unit->IsPoint)
-                {
-                    pointIndex = static_cast<int32_t>(i);
-                }
-            }
-
-            iface->SetUnit(groupId, movers, pointIndex);
-            iface->MechBar->PlaceButtons(true);
-            iface->SetMode(MCInterfaceMode::None);
-            GuiSystem().CursorHidden = false;
-            icon.Enter();
-            iface->SelectLance(HomeCommander()->GetGroup(groupId));
-            iface->CommandParser->AddSubject(HomeCommander()->GetGroup(groupId));
-            iface->UpdateInterface();
-            return;
-        }
-
-        case MCInterfaceMode::Info:
-        {
-            TacticalMap()->HideMe(false);
-            TacticalMap()->SetDisplayType(MCTacmapPage::Info);
-            TacticalMap()->SetID(mechIcon.PartId);
-            iface->UpdateInterface();
-            return;
-        }
-        case MCInterfaceMode::CameraFollow:
-            CenterCameraOn(mover);
-            break;
-        default:
-            break;
-    }
-
-    iface->UpdateInterface();
+    TacticalInterface()->ClickUnit(mechIcon.PartId, mover, event.ShiftKey != 0, [&icon] { icon.Enter(); });
 }

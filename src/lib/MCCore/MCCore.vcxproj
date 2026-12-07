@@ -152,6 +152,7 @@
     <ClCompile Include="iface\MCTacticalInterfaceKeys.cpp" />
     <ClCompile Include="iface\MCTacticalInterfaceMouseState.cpp" />
     <ClCompile Include="iface\MCTacticalInterfaceSelection.cpp" />
+    <ClCompile Include="iface\MCTacticalInterfaceUnits.cpp" />
     <ClCompile Include="iface\MCTouchpadNotice.cpp" />
     <ClCompile Include="lib\MCDice.cpp" />
     <ClCompile Include="lib\MCDiskFile.cpp">

@@ -6,6 +6,9 @@
 #include "lib/MCOptionalRef.h"
 #include "lib/MCVector3D.h"
 
+#include <functional>
+#include <optional>
+
 class MCBaseObject;
 class MCBattleModel;
 class MCCommandParser;
@@ -104,6 +107,29 @@ public:
     void RemoveMech(int32_t partId);
     /// <summary>Redraws the mech bar.</summary>
     void UpdateInterface() const;
+
+    /// <summary>
+    /// A click on the card of the unit with part id <paramref name="partId"/> (<paramref name="mover"/>): the order
+    /// mode's order for it, or with none the unit picked (<paramref name="shift"/> adds it or takes it out). A lance
+    /// linked with it as its point calls <paramref name="rehover"/> (the card's hover, the mode now none), as 1998's.
+    /// </summary>
+    void ClickUnit(int32_t partId, const std::shared_ptr<MCMover>& mover, bool shift,
+                   const std::function<void()>& rehover);
+    /// <summary>The active view's camera on <paramref name="mover"/>, its tag shown (a card's right click).</summary>
+    void FocusUnit(std::shared_ptr<MCBaseObject> mover) const;
+    /// <summary>The deck out on the DATA page of the unit with part id <paramref name="partId"/>.</summary>
+    void ShowUnitData(int32_t partId);
+    /// <summary>
+    /// The cursor over the card of <paramref name="shown"/> in the order mode, or none to leave it as it is (an attack
+    /// mode with no armed unit picked). One refit vehicle picked, over a unit needing a refit, sets REFIT: a card
+    /// counts as its unit.
+    /// </summary>
+    std::optional<MCInterfaceCursor> HoverUnitCursor(const std::shared_ptr<MCGameObject>& shown);
+    /// <summary>
+    /// A click on <paramref name="lance"/>'s icon: EJECT, POWER UP and POWER DOWN go to the whole lance; otherwise the
+    /// lance is picked (<paramref name="shift"/> adds it or takes it out).
+    /// </summary>
+    void ClickLance(const std::weak_ptr<MCMoverGroup>& lance, bool shift);
 
     /// <summary>
     /// Lists <paramref name="obj"/> as salvage when it is a mech (not status 2), a ground vehicle or a building, and not
