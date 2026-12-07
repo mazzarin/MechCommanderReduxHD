@@ -12,6 +12,7 @@
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCRoomEnd.h"
+#include "network/MCRematch.h"
 #include "object/MCBattleMech.h"
 #include "object/MCForces.h"
 #include "object/MCMasterComponent.h"
@@ -34,6 +35,10 @@ namespace
     /// <summary>The document's buttons (ui/results.rml).</summary>
     constexpr const char* MoveOnId = "move-on";
     constexpr const char* RematchId = "rematch";
+    /// <summary>Port-only (SPEC-rematch.md): the choices line's word classes, and a name's colour not among the places.</summary>
+    constexpr std::string_view ChoiceWordClass = "state";
+    constexpr std::string_view ChoiceRematchClass = "state cream";
+    constexpr std::string_view ChoiceColour = "cream";
     constexpr const char* RetryId = "retry";
     /// <summary>A match's switch over the pilots' boxes: whose side; its keys (MCRmlLayer: a screen's list switch).</summary>
     constexpr const char* PagesId = "pages";
@@ -270,6 +275,11 @@ void MCResultsScreen::MakeModels(Rml::Context& context)
     model.Value("earned", _Earned);
     model.Value("moveOn", _MoveOn);
     model.Value("rematch", _RematchShown);
+    model.Value("rematchChosen", _RematchChosen);
+    model.Value("choicesShown", _ChoicesShown);
+    model.Value("choicesSaid", _ChoicesSaid);
+    model.List("choices", _Choices, std::pair{"name", &MCChoiceRow::Name}, std::pair{"colour", &MCChoiceRow::Colour},
+               std::pair{"word", &MCChoiceRow::Word}, std::pair{"wordClass", &MCChoiceRow::WordClass});
     model.Value("retry", _RetryShown);
     model.Value("time", _MatchTime);
     model.Value("salvageShown", _SalvageShown);
@@ -374,7 +384,10 @@ void MCResultsScreen::SetUp()
 
     MCMissionEnd::SayResult();
     MCMissionEnd::LeaveBattle();
-    _RematchShown = _Match && MCRoomEnd::OffersRematch();
+    _RematchShown = _Match && (MCRoomEnd::OffersRematchAll() || MCRoomEnd::OffersRematch());
+    _RematchChosen = false;
+    _ChoicesSeen.reset();
+    ShowChoices();
     // Port-only (SPEC-menus.md's RETRY): beside REPLAY MISSION, a loss's quick way back into the same mission.
     _RetryShown = !_Match && Mission()->CanRetry();
     _ClosesAt = MCMissionEnd::TimesOut()
@@ -691,7 +704,9 @@ void MCResultsScreen::OnFrame()
         _Count.Run(_Results);
     }
 
-    if (ShowCounted() && _Model != nullptr)
+    const bool choices = _Match && ShowChoices();
+
+    if ((ShowCounted() || choices) && _Model != nullptr)
     {
         _Model->Changed();
     }
@@ -705,6 +720,72 @@ void MCResultsScreen::OnFrame()
     }
 }
 
+auto MCResultsScreen::ChoicesText() const -> std::string
+{
+    if (!_ChoicesShown)
+    {
+        return {};
+    }
+
+    std::string text;
+
+    for (const MCChoiceRow& row : _Choices)
+    {
+        text += (text.empty() ? "" : ", ") + row.Name + (row.Word.empty() ? "" : " " + row.Word);
+    }
+
+    return _ChoicesSaid.empty() ? text : text + " | " + _ChoicesSaid;
+}
+
+auto MCResultsScreen::ShowChoices() -> bool
+{
+    const uint32_t changes = MCRematch::Changes();
+    const std::string said = MCRoomEnd::ResultsLine();
+    const bool offered = MCRoomEnd::OffersRematchAll();
+
+    if (_ChoicesSeen == changes && said == _ChoicesSaid && offered == _OfferedSeen)
+    {
+        return false;
+    }
+
+    _ChoicesSeen = changes;
+    _OfferedSeen = offered;
+    _ChoicesSaid = said;
+    _Choices.clear();
+    bool chosen = false;
+
+    // The others, in the match's order, each in its colour as the commanders' places have it.
+    for (const MCRematch::MCPlayer& player : MCRematch::Players())
+    {
+        if (player.Me)
+        {
+            continue;
+        }
+
+        const auto place = std::ranges::find(_Places, player.Name, &MCPlaceRow::Name);
+        const std::string_view word = MCRematch::WordOf(player.Choice);
+        chosen = chosen || player.Choice != MCRematch::MCChoice::None;
+        _Choices.push_back(MCChoiceRow{.Name = player.Name,
+                                       .Colour = place != _Places.end() ? place->Colour : std::string(ChoiceColour),
+                                       .Word = std::string(word),
+                                       .WordClass = player.Choice == MCRematch::MCChoice::Rematch
+                                                        ? std::string(ChoiceRematchClass)
+                                                        : std::string(ChoiceWordClass)});
+    }
+
+    // Hidden until someone has chosen, or the line says why REMATCH went.
+    _ChoicesShown = chosen || !said.empty();
+
+    // REMATCH goes with the rematch started without this game (or the room's next session gone).
+    if (_RematchShown && !offered && !MCRoomEnd::OffersRematch())
+    {
+        _RematchShown = false;
+        _RematchChosen = false;
+    }
+
+    return true;
+}
+
 void MCResultsScreen::Skip()
 {
     _Count.Skip();
@@ -715,14 +796,34 @@ void MCResultsScreen::MoveOn()
     // Port-only (Redux HD): a rematch under way closes them itself (network/MCRoomEnd.h).
     if (!MCRoomEnd::Rematching())
     {
+        // Port-only (SPEC-rematch.md): DONE told to everyone first, where every player chooses.
+        if (_Match)
+        {
+            MCRoomEnd::Done();
+        }
+
         Mission()->LeaveResults();
     }
 }
 
 void MCResultsScreen::Rematch()
 {
-    if (!_RematchShown)
+    if (!_RematchShown || _RematchChosen)
     {
+        return;
+    }
+
+    // Port-only (Redux HD; SPEC-rematch.md): REMATCH for every player stays, off, until the results close into the room.
+    if (MCRoomEnd::OffersRematchAll())
+    {
+        _RematchChosen = true;
+        MCRoomEnd::Rematch();
+
+        if (_Model != nullptr)
+        {
+            _Model->Changed("rematchChosen");
+        }
+
         return;
     }
 

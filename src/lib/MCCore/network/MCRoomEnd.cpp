@@ -7,11 +7,13 @@
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCChatView.h"
 #include "logistics/MCGamesScreen.h"
 #include "logistics/MCInternetMenu.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuDialog.h"
+#include "logistics/MCRoomModel.h"
 #include "main/MCGameContext.h"
 #include "main/MCGameSession.h"
 #include "main/MCLogistics.h"
@@ -22,6 +24,7 @@
 #include "network/MCMcoSeats.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerMessages.h"
+#include "network/MCRematch.h"
 #include "network/MCRemove.h"
 #include "platform/MCDirectPlay.h"
 #include "platform/MCDisplay.h"
@@ -53,6 +56,32 @@ namespace
     /// <summary>What a host says over the games list while its internet game's place on the service comes back, and if it can't.</summary>
     constexpr std::string_view ReopeningText = "Opening your room again...";
     constexpr std::string_view NotReopenedText = "Couldn't open your room again.";
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-rematch.md): what a rematcher whose host's room couldn't be reached says over its games,
+    /// and what the results say once the rematch has started without this game.
+    /// </summary>
+    constexpr std::string_view CouldntReachFormat = "Couldn't reach {}'s room.";
+    constexpr std::string_view RematchStartedText = "The rematch has started.";
+    // Port-only (SPEC-rematch.md): the room's notes on a match's player not in it yet, and START's question about them.
+    constexpr std::string_view OnResultsNote = "On results";
+    constexpr std::string_view RejoiningNote = "Rejoining";
+    constexpr std::string_view StillOnResultsFormat = "{} is still on the results. Start without {}?";
+    constexpr std::string_view StillOnResultsThemFormat = "{} are still on the results. Start without them?";
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): how often a game on its results tries the room's next session: a LAN game's every
+    /// half second; an internet game's every second, past InternetFollowSlowAfter every 2 s, past MCLobbyUpdate's
+    /// RejoinWait every 4 s, as the games service lets an address try 30 codes a minute.
+    /// </summary>
+    constexpr std::chrono::milliseconds FollowTryEvery{500};
+    constexpr std::chrono::milliseconds InternetFollowEvery{1000};
+    constexpr std::chrono::milliseconds InternetFollowSlowly{2000};
+    constexpr std::chrono::milliseconds InternetFollowSlowest{4000};
+    constexpr std::chrono::seconds InternetFollowSlowAfter{5};
+    static_assert(InternetFollowSlowAfter / InternetFollowEvery +
+                          (MCLobbyUpdate::RejoinWait - InternetFollowSlowAfter) / InternetFollowSlowly +
+                          (std::chrono::minutes{1} - MCLobbyUpdate::RejoinWait) / InternetFollowSlowest <=
+                      30,
+                  "a follower's tries in its first minute stay within the games service's 30 codes a minute");
 
     /// <summary>A host's REMATCH: its wait for its guests to leave on its word, then the room hosted again.</summary>
     struct MCEnding
@@ -60,6 +89,40 @@ namespace
         /// <summary>The guests told, by id: the wait ends when none is left in the session.</summary>
         std::vector<uint32_t> Told;
         Clock::time_point Until;
+        /// <summary>Port-only (SPEC-rematch.md): the room's next session is hosted under the results once they have left.</summary>
+        bool UnderResults = false;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-rematch.md): the room's next session under the results: hosted by the room's host,
+    /// followed by each guest whose build and its host's have MCMatchFeature::RematchAll.
+    /// </summary>
+    struct MCNext
+    {
+        /// <summary>This game hosts it.</summary>
+        bool Hosting = false;
+        /// <summary>This game is in it (hosted, or joined).</summary>
+        bool In = false;
+        /// <summary>A host's internet game coming back to its place on the service before the session is made.</summary>
+        bool Reopening = false;
+        /// <summary>The games screen the room came from.</summary>
+        MCRoomEnd::MCGames From = MCRoomEnd::MCGames::None;
+        /// <summary>A follower's way in: the host's address or the game's code, and the name it joins with.</summary>
+        MCLobbyUpdate::MCRoomAgain Room;
+        /// <summary>The host's name as typed, for what a rematcher says if the room can't be reached.</summary>
+        std::string HostName;
+        /// <summary>A follower's tries: since when, and the next.</summary>
+        Clock::time_point Since;
+        Clock::time_point NextTry;
+        /// <summary>A LAN follower has set its connection to the host's address.</summary>
+        bool Connected = false;
+        /// <summary>A rematcher not in by then goes to its games, saying so.</summary>
+        std::optional<Clock::time_point> GiveUpAt;
+        /// <summary>
+        /// A follower tells its choice again once its host has numbered it (MCSessionManager::HasPlayerNumber): before, the
+        /// host may not know it yet, and drops what it says.
+        /// </summary>
+        bool TellWhenNumbered = false;
     };
 
     /// <summary>A match's room ended under it: the games screen to go back to after the scenario, and why.</summary>
@@ -98,6 +161,21 @@ namespace
     };
 
     std::optional<MCEnding> Ending;
+    /// <summary>Port-only (SPEC-rematch.md): the room's next session under the results.</summary>
+    std::optional<MCNext> Next;
+    /// <summary>Port-only (SPEC-rematch.md): a guest told the next session is hosted, leaving the battle's once at its results.</summary>
+    bool FollowHeard = false;
+    /// <summary>Port-only (SPEC-rematch.md): a guest's REMATCH before its host's word: given up if it doesn't come by then.</summary>
+    std::optional<Clock::time_point> RematchWanted;
+    /// <summary>Port-only (SPEC-rematch.md): the results closing into the room's next session's room (AfterMatch opens it).</summary>
+    bool NextAfterResults = false;
+    /// <summary>Port-only (SPEC-rematch.md): what the results say instead of REMATCH (started, couldn't be hosted).</summary>
+    std::string NextLine;
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): when this game's room opened on the next session: a rematcher not in it is shown
+    /// *Rejoining* for MCLobbyUpdate::RejoinWait from then, as long as the host keeps its place.
+    /// </summary>
+    std::optional<Clock::time_point> NextRoomOpened;
     /// <summary>The host said it closed the room (its name), the guest's leave coming.</summary>
     std::optional<std::string> ClosedBy;
     /// <summary>Port-only (Redux HD): the host said it removed this game's player (its name), the guest's leave coming.</summary>
@@ -314,7 +392,8 @@ namespace
             room.Address = LanAddress(manager, room.Hosting);
         }
 
-        if (room.Hosting && GlobalLog() != nullptr && GlobalLog()->Room.Made())
+        // Port-only (SPEC-rematch.md): every game's, so whoever hosts the room's next session takes them again.
+        if (GlobalLog() != nullptr && GlobalLog()->Room.Made())
         {
             room.Picks = GlobalLog()->Room.Picks();
         }
@@ -464,6 +543,452 @@ namespace
         // The wait (its REJOINING line) over the games once they show.
         MCRoomEnd::ShowGames(rejoin->From, {}, [room = rejoin->Room] { MCLobbyUpdate::WaitForRoom(room); });
     }
+
+    /// <summary>Port-only (SPEC-rematch.md): whether player <paramref name="id"/>'s build takes REMATCH for every player.</summary>
+    bool TakesRematchAll(const MCMultiPlayer& game, uint32_t id)
+    {
+        const auto said = game.PlayerFeatures.find(id);
+        return said != game.PlayerFeatures.end() && (said->second & MCMatchFeature::RematchAll) != 0;
+    }
+
+    /// <summary>Port-only (SPEC-rematch.md): whether this game's host's build takes REMATCH for every player.</summary>
+    bool HostTakesRematchAll(const MCMultiPlayer& game)
+    {
+        if (game.IsHost)
+        {
+            return true;
+        }
+
+        MCSessionManager& manager = *game.SessionManager;
+
+        for (const std::shared_ptr<MCFidpPlayer>& player : manager.GetPlayers(nullptr))
+        {
+            if (player != nullptr && player->Id != manager.MyPlayerID && manager.DirectPlay != nullptr &&
+                manager.DirectPlay->IsSessionHostPlayer(player->Id))
+            {
+                return TakesRematchAll(game, player->Id);
+            }
+        }
+
+        return std::ranges::any_of(std::array{game.HostID, game.ServerID, manager.ServerID},
+                                   [&game](uint32_t id) { return id != 0 && TakesRematchAll(game, id); });
+    }
+
+    /// <summary>Port-only (SPEC-rematch.md): whether this game hosts its room's next session (a host handed it on, too).</summary>
+    bool HostsNext()
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+        return Next.has_value() && game != nullptr && game->SessionManager != nullptr &&
+               (Next->In ? game->SessionManager->IsHost : Next->Hosting);
+    }
+
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): the results close into the room's next session's room (AfterMatch opens it); with the
+    /// results gone already, at once.
+    /// </summary>
+    void CloseIntoRoom()
+    {
+        SDL_Log("Room end: the results close into the room's next session");
+        NextAfterResults = true;
+
+        if (AtResults())
+        {
+            Mission()->LeaveResults();
+        }
+        else if (GlobalLog() != nullptr)
+        {
+            MCRoomEnd::AfterMatch();
+        }
+    }
+
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): the host's room's next session couldn't be hosted: the results say so, DONE their
+    /// way on.
+    /// </summary>
+    void NotHostedNext()
+    {
+        SDL_Log("Room end: the room's next session couldn't be hosted under the results");
+        Next.reset();
+        Returning.reset();
+
+        if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr)
+        {
+            game->SessionManager->EndInternet();
+        }
+
+        MCMcoSeats::Ended();
+        NextLine = std::string(NotReopenedText);
+    }
+
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): the host's next session made, on its port or over its internet game back in its
+    /// place: this game is in it under its results; its REMATCH pressed meanwhile, the results close into the room.
+    /// </summary>
+    void MakeNextSession()
+    {
+        MCMultiPlayer& game = *MultiPlayer();
+        const MCMatchRoom& room = *MatchRoom;
+
+        if (game.CreateSession(room.Name, room.PlayerName, room.MaxPlayers) != 0)
+        {
+            NotHostedNext();
+            return;
+        }
+
+        game.InMission = GlobalLog() == nullptr;
+        Next->In = true;
+        Next->Reopening = false;
+        SDL_Log("Room end: \"%s\"'s next session hosted under the results", room.Name.c_str());
+
+        if (MCRematch::Own() == MCRematch::MCChoice::Rematch)
+        {
+            CloseIntoRoom();
+        }
+    }
+
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): the host's guests have left the battle's session on its word: it leaves it too (an
+    /// internet game's place kept) and hosts the room's next session, its results still up.
+    /// </summary>
+    void HostNext()
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+        if (game == nullptr || !MatchRoom.has_value())
+        {
+            return;
+        }
+
+        const MCMatchRoom room = *MatchRoom;
+        MCSessionManager& manager = *game->SessionManager;
+        SDL_Log("Room end: hosting \"%s\"'s next session under the results", room.Name.c_str());
+
+        // The results stay up over it; the room, where the step is begun from it (no results), is left as a rematch's is.
+        if (GlobalLog() != nullptr)
+        {
+            LeaveRoomNow(*game);
+        }
+        else
+        {
+            game->LeaveSession();
+            game->InMission = true;
+        }
+
+        game->ForgetPlayersRules();
+        Returning = room.Picks;
+        Next = MCNext{.Hosting = true, .From = room.From};
+
+        if (room.From == MCRoomEnd::MCGames::Internet)
+        {
+            // As INTERNET CONNECTION hosts: the connection first, then the game back in its place.
+            manager.ConnectTcp({});
+
+            if (!room.Place.has_value() || !manager.BeginInternet(true, room.Place->Code, room.Public, room.Place))
+            {
+                NotHostedNext();
+                return;
+            }
+
+            Next->Reopening = true;
+            return;
+        }
+
+        manager.ConnectTcp(room.Address);
+        MakeNextSession();
+    }
+
+    /// <summary>Port-only (SPEC-rematch.md): the host's internet game along to its place; the next session made once there.</summary>
+    void TendNextReopening()
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+        const MCInternetGame::Stage stage = game != nullptr && game->SessionManager->Internet != nullptr
+                                                ? game->SessionManager->Internet->Update()
+                                                : MCInternetGame::Stage::Failed;
+
+        if (stage == MCInternetGame::Stage::Failed)
+        {
+            NotHostedNext();
+        }
+        else if (stage == MCInternetGame::Stage::Ready)
+        {
+            MakeNextSession();
+        }
+    }
+
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): the host begins its room's next session: it tells the room (RoomEnds, Rematch) and,
+    /// once its guests have left the battle's (LeaveWait at most), hosts it under its results (HostNext).
+    /// </summary>
+    void BeginNext()
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+        if (game == nullptr || !game->IsHost || !MatchRoom.has_value() || Next.has_value() || Ending.has_value() ||
+            HostAfterResults || !NextLine.empty())
+        {
+            return;
+        }
+
+        MatchRoom->Guests = TakingGuests(*game);
+
+        // An internet game keeps its place on the service through the leave, to come back to with the same code.
+        if (MatchRoom->From == MCRoomEnd::MCGames::Internet)
+        {
+            const std::unique_ptr<MCInternetGame>& internet = game->SessionManager->Internet;
+            MatchRoom->Place = internet != nullptr ? internet->Place() : std::nullopt;
+
+            if (!MatchRoom->Place.has_value())
+            {
+                SDL_Log("Room end: the room's next session can't be hosted: the room's game isn't on the service");
+                NextLine = std::string(NotReopenedText);
+                return;
+            }
+
+            internet->KeepPlace(true);
+            // Port-only (Redux HD): its MCO room too, MCO's players waiting in it let into the rematch as into the match.
+            MCMcoSeats::KeepForRematch();
+        }
+
+        std::vector<uint32_t> told;
+        std::ranges::transform(MatchRoom->Guests, std::back_inserter(told), &MCLobbyUpdate::MCPlace::Id);
+        SDL_Log("Room end: the room's next session: telling %zu guests, then hosting it under the results",
+                told.size());
+
+        if (game->SessionManager->CurrentSession() != nullptr)
+        {
+            SendRoomEnds(*game, MCRoomEnd::MCHow::Rematch);
+        }
+
+        Ending = MCEnding{.Told = std::move(told), .Until = Now() + MCRoomEnd::LeaveWait, .UnderResults = true};
+    }
+
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): whether the host begins its room's next session now, its results up: someone chose
+    /// REMATCH, or every guest's build takes REMATCH for every player (an older guest is pulled to it only on a REMATCH).
+    /// </summary>
+    bool NextDue(MCMultiPlayer& game)
+    {
+        if (!game.IsHost || Next.has_value() || Ending.has_value() || !AtResults() ||
+            game.SessionManager->CurrentSession() == nullptr || !MCRoomEnd::OffersRematchAll())
+        {
+            return false;
+        }
+
+        if (std::ranges::any_of(MCRematch::Players(), [](const MCRematch::MCPlayer& player)
+                                { return player.Choice == MCRematch::MCChoice::Rematch; }))
+        {
+            return true;
+        }
+
+        const std::vector<MCLobbyUpdate::MCPlace> guests = TakingGuests(game);
+        return !guests.empty() && std::ranges::all_of(guests, [&game](const MCLobbyUpdate::MCPlace& guest)
+                                                      { return TakesRematchAll(game, guest.Id); });
+    }
+
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): a rematcher whose host's room couldn't be reached: its results close onto its games,
+    /// saying so (AfterMatch).
+    /// </summary>
+    void CouldntReach()
+    {
+        const std::string host = Next.has_value() ? Next->HostName : std::string(SomeHostSentence);
+        const MCRoomEnd::MCGames from = Next.has_value()        ? Next->From
+                                        : MatchRoom.has_value() ? MatchRoom->From
+                                                                : MCRoomEnd::MCGames::None;
+        SDL_Log("Room end: the room's next session couldn't be reached; back to the games");
+        Next.reset();
+        RematchWanted.reset();
+
+        if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr)
+        {
+            game->SessionManager->EndInternet();
+        }
+
+        AfterScenario = MCBackToGames{.Games = from, .Line = std::format(CouldntReachFormat, host)};
+
+        if (AtResults())
+        {
+            Mission()->LeaveResults();
+        }
+    }
+
+    /// <summary>Port-only (SPEC-rematch.md): a follower in its room's next session, its results up.</summary>
+    void FollowedIn()
+    {
+        MCMultiPlayer& game = *MultiPlayer();
+        Next->In = true;
+        game.InMission = true;
+        NumLanPlayers = static_cast<int32_t>(game.SessionManager->GetPlayers(nullptr).size());
+        SDL_Log("Room end: in the room's next session under the results");
+        Next->TellWhenNumbered = true;
+
+        if (MCRematch::Own() == MCRematch::MCChoice::Rematch)
+        {
+            CloseIntoRoom();
+        }
+    }
+
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): a follower's next try at its room's next session, by the host's address or the
+    /// game's code; a rematcher past its wait goes to its games.
+    /// </summary>
+    void TryFollow()
+    {
+        MCMultiPlayer& game = *MultiPlayer();
+        MCSessionManager& manager = *game.SessionManager;
+        MCNext& next = *Next;
+        const Clock::time_point now = Now();
+
+        if (now < next.NextTry)
+        {
+            return;
+        }
+
+        if (next.GiveUpAt.has_value() && now >= *next.GiveUpAt)
+        {
+            CouldntReach();
+            return;
+        }
+
+        const Clock::duration since = now - next.Since;
+        const Clock::duration pace = !next.Room.Internet                 ? Clock::duration(FollowTryEvery)
+                                     : since < InternetFollowSlowAfter   ? Clock::duration(InternetFollowEvery)
+                                     : since < MCLobbyUpdate::RejoinWait ? Clock::duration(InternetFollowSlowly)
+                                                                         : Clock::duration(InternetFollowSlowest);
+
+        if (next.Room.Internet)
+        {
+            if (manager.Internet == nullptr && !manager.BeginInternet(false, next.Room.Address, next.Room.RelayOnly))
+            {
+                next.NextTry = now + pace;
+                return;
+            }
+
+            const MCInternetGame::Stage stage = manager.Internet->Update();
+            next.Room.RelayOnly = next.Room.RelayOnly || manager.Internet->Public();
+
+            if (stage == MCInternetGame::Stage::Failed)
+            {
+                manager.EndInternet();
+                next.NextTry = now + pace;
+                return;
+            }
+
+            // Under way: moved along the next frame.
+            if (stage != MCInternetGame::Stage::Ready)
+            {
+                next.NextTry = now;
+                return;
+            }
+        }
+        else if (!next.Connected)
+        {
+            manager.ConnectTcp(next.Room.Address);
+            next.Connected = true;
+        }
+
+        // A try that doesn't wait for the host's answers (over the results, as over the menus): moved along each frame.
+        const MCLobbyJoin tried = manager.TryLobbyJoin(next.Room.PlayerName, false);
+
+        if (tried == MCLobbyJoin::Joining)
+        {
+            next.NextTry = now;
+            return;
+        }
+
+        if (tried == MCLobbyJoin::Joined)
+        {
+            FollowedIn();
+            return;
+        }
+
+        // A room that refused the join (the battle's, closing; the next not yet hosted) is asked again afresh.
+        if (tried == MCLobbyJoin::Refused)
+        {
+            manager.EndInternet();
+
+            if (!next.Room.Internet)
+            {
+                manager.ConnectTcp(next.Room.Address);
+            }
+        }
+
+        next.NextTry = now + pace;
+    }
+
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): the room opens on the next session this game is in, its results closed: a host's
+    /// (one handed it too) takes the match's picks, each player placed by name as its room opens; a guest's is given the
+    /// room by its host (it seats in place: MCMPMessageType::SeatsInPlace).
+    /// </summary>
+    void OpenNextRoom()
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+        if (game == nullptr || !Next.has_value() || !Next->In || game->SessionManager->CurrentSession() == nullptr)
+        {
+            const MCRoomEnd::MCGames from = Next.has_value()        ? Next->From
+                                            : MatchRoom.has_value() ? MatchRoom->From
+                                                                    : MCRoomEnd::MCGames::Lan;
+            SDL_Log("Room end: the room's next session went before its room opened; back to the games");
+            Next.reset();
+            MCRematch::Forget();
+            MCRoomEnd::ShowGames(from, {});
+            return;
+        }
+
+        MCSessionManager& manager = *game->SessionManager;
+        // The session's host as the transport has it (one handed the room at the results heard no leave there).
+        game->IsHost = manager.IsHost;
+        game->IsServer = manager.IsHost;
+        game->ServerID = manager.ServerID;
+        game->HostID = manager.ServerID;
+        game->InMission = false;
+
+        if (game->IsHost && !Returning.has_value() && MatchRoom.has_value())
+        {
+            Returning = MatchRoom->Picks;
+        }
+
+        SDL_Log("Room end: the room opens on its next session, as its %s", game->IsHost ? "host" : "guest");
+        DropMessage(*GlobalLog());
+        MCScreenFlow::Land(MCMenuScreens::RoomStack());
+        MCMenuScreens::OpenRoom(game->IsHost ? "room again" : "room");
+
+        NextRoomOpened = Now();
+
+        if (game->IsHost && Returning.has_value())
+        {
+            game->MapOptionsFrom = Returning->Mission;
+            GlobalLog()->Room.TakePicks(*Returning);
+        }
+
+        // The host keeps the places of the guests it told who aren't in yet: an older build's (rejoining through its
+        // games, as before), and a rematcher's, for MCLobbyUpdate::RejoinWait ("Talon isn't back yet." at START).
+        if (game->IsHost && MatchRoom.has_value())
+        {
+            const auto& players = manager.GetPlayers(nullptr);
+            std::vector<MCLobbyUpdate::MCPlace> kept;
+
+            for (const MCLobbyUpdate::MCPlace& guest : MatchRoom->Guests)
+            {
+                const MCRematch::MCPlayer* player = MCRematch::Other(guest.Name);
+                const bool in = std::ranges::any_of(players, [&guest](const std::shared_ptr<MCFidpPlayer>& present)
+                                                    { return present != nullptr && present->Name == guest.Name; });
+
+                if (!in && (player == nullptr || !player->Chooses || player->Choice == MCRematch::MCChoice::Rematch))
+                {
+                    kept.push_back(guest);
+                }
+            }
+
+            if (!kept.empty())
+            {
+                SDL_Log("Room end: keeping %zu guests' places in the room's next session", kept.size());
+                MCLobbyUpdate::KeepPlacesFor(kept);
+            }
+        }
+    }
 }
 
 auto MCRoomEnd::WaitsForGuests() -> bool
@@ -526,8 +1051,12 @@ auto MCRoomEnd::GamesOf() -> MCGames
 auto MCRoomEnd::ShowGames(MCGames games, std::string_view line, std::function<void()> then) -> void
 {
     MCLogistics& logistics = *GlobalLog();
-    // Back at the games, no rematch is pending (JoinAgain has taken its own before).
+    // Back at the games, no rematch is pending (JoinAgain has taken its own before); port-only (SPEC-rematch.md): nor a
+    // room's next session, nor the match's choices.
     Rejoin.reset();
+    Next.reset();
+    NextRoomOpened.reset();
+    MCRematch::Forget();
 
     // MCO's match is over for this game: its player is back in MCO's room, which INTERNET shows.
     if (games == MCGames::Mco && MCMcoRooms::Available())
@@ -663,6 +1192,25 @@ auto MCRoomEnd::HostSaid(uint32_t fromId, int32_t how) -> bool
             return false;
         }
 
+        // Port-only (Redux HD; SPEC-rematch.md): both builds take REMATCH for every player: this game follows the room's
+        // next session under its results, leaving the battle's once they're up (MCRoomEnd::Frame).
+        if (HostTakesRematchAll(*game) && MatchRoom.has_value() && MCRematch::Kept() && !Next.has_value())
+        {
+            SDL_Log("Room end: the host hosts the room's next session; following it under the results");
+            const Clock::time_point now = Now();
+            Next = MCNext{.From = room->From,
+                          .Room = {.Address = room->Address,
+                                   .Internet = room->From == MCGames::Internet,
+                                   .RelayOnly = room->Public,
+                                   .PlayerName = room->PlayerName},
+                          .HostName = HostName(*game, false),
+                          .Since = now,
+                          .NextTry = now,
+                          .GiveUpAt = std::exchange(RematchWanted, std::nullopt)};
+            FollowHeard = true;
+            return false;
+        }
+
         // The session goes once the results are closed (MCRoomEnd::Frame).
         SDL_Log("Room end: the host hosts its room again for a rematch");
         Rejoin = MCRejoin{.From = room->From,
@@ -672,6 +1220,25 @@ auto MCRoomEnd::HostSaid(uint32_t fromId, int32_t how) -> bool
                                    .PlayerName = room->PlayerName,
                                    .Text = std::format(RejoiningFormat, HostName(*game, false))}};
         RejoinHeard = true;
+        return false;
+    }
+
+    // Port-only (Redux HD; SPEC-rematch.md): the rematch has started without this game, still on its results: it leaves
+    // the room's next session, its REMATCH gone.
+    if (how == std::to_underlying(MCHow::Started))
+    {
+        if (!AtResults() || !Next.has_value())
+        {
+            SDL_Log("Room end: the host's start of the rematch, ignored: this game isn't on its results");
+            return false;
+        }
+
+        SDL_Log("Room end: the rematch has started without this game");
+        MCRematch::Started();
+        NextLine = std::string(RematchStartedText);
+        Next.reset();
+        game->LeaveSession();
+        game->InMission = true;
         return false;
     }
 
@@ -714,10 +1281,30 @@ auto MCRoomEnd::SessionLost() -> bool
         return false;
     }
 
+    // Port-only (SPEC-rematch.md): a follower's battle's session closing behind it: it follows the next.
+    if (FollowHeard && Next.has_value())
+    {
+        SDL_Log("Room end: the battle's session closed; following the room's next session");
+        FollowHeard = false;
+        game->LeaveSession();
+        game->InMission = true;
+        Next->Since = Now();
+        Next->NextTry = Next->Since;
+        return true;
+    }
+
     // The battle is over: the results stay, and DONE goes on as it does (the session already gone).
     if (AtResults())
     {
         SDL_Log("Room end: the session is lost at the results; they stay");
+
+        // Port-only (SPEC-rematch.md): the room's next session gone under the results (nobody took it on): no REMATCH.
+        if (Next.has_value() && Next->In)
+        {
+            NextLine = SentenceOf(closedBy, Next->HostName.empty() ? HostName(*game, false) : Next->HostName);
+            Next.reset();
+        }
+
         game->LeaveSession();
         game->InMission = true;
         return true;
@@ -804,6 +1391,241 @@ auto MCRoomEnd::MatchStarts() -> void
     Returning.reset();
     // A rematch's hosting is the last match's way back, never this one's.
     HostAfterResults = false;
+    // Port-only (Redux HD; SPEC-rematch.md): the match's players, none chosen; no next session yet.
+    Next.reset();
+    FollowHeard = false;
+    RematchWanted.reset();
+    NextAfterResults = false;
+    NextLine.clear();
+    NextRoomOpened.reset();
+    std::vector<MCRematch::MCPlayer> players;
+
+    if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr && game->SessionManager != nullptr)
+    {
+        for (const std::shared_ptr<MCFidpPlayer>& player : game->SessionManager->GetPlayers(nullptr))
+        {
+            if (player != nullptr)
+            {
+                const bool me = player->Id == game->SessionManager->MyPlayerID;
+                players.push_back(MCRematch::MCPlayer{.Name = player->Name,
+                                                      .Me = me,
+                                                      .Colour = MCChatView::ColourOf(player->PlayerNumber),
+                                                      .Chooses = me || TakesRematchAll(*game, player->Id)});
+            }
+        }
+    }
+
+    if (MatchRoom.has_value())
+    {
+        MCRematch::MatchStarts(std::move(players));
+    }
+    else
+    {
+        MCRematch::Forget();
+    }
+}
+
+auto MCRoomEnd::OffersRematchAll() -> bool
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game == nullptr || game->SessionManager == nullptr || LaunchedFromLobby || !MatchRoom.has_value() ||
+        MatchRoom->From == MCGames::None || MatchRoom->From == MCGames::Mco || !MCRematch::Kept() ||
+        MCRematch::HasStarted() || !NextLine.empty())
+    {
+        return false;
+    }
+
+    // Hosting or following the next session already: its host took it.
+    if (Next.has_value())
+    {
+        return true;
+    }
+
+    return game->SessionManager->CurrentSession() != nullptr && HostTakesRematchAll(*game);
+}
+
+auto MCRoomEnd::Done() -> void
+{
+    if (OffersRematchAll())
+    {
+        MCRematch::Choose(MCRematch::MCChoice::Done);
+    }
+}
+
+auto MCRoomEnd::InNextSession() -> bool
+{
+    return Next.has_value() && Next->In;
+}
+
+auto MCRoomEnd::ResultsLine() -> std::string
+{
+    return NextLine;
+}
+
+auto MCRoomEnd::PlayerLeft(uint32_t playerId) -> void
+{
+    // A player gone from the battle's session as its host moves the room to the next is following it, not done.
+    const bool moving = (Next.has_value() && !Next->In) || (Ending.has_value() && Ending->UnderResults);
+
+    if (!moving)
+    {
+        MCRematch::PlayerLeft(playerId);
+    }
+}
+
+auto MCRoomEnd::OnResults(uint32_t playerId) -> bool
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (!Next.has_value() || !Next->In || game == nullptr || game->SessionManager == nullptr)
+    {
+        return false;
+    }
+
+    const std::shared_ptr<MCFidpPlayer> player = game->SessionManager->GetPlayer(playerId);
+    const MCRematch::MCPlayer* other = player != nullptr ? MCRematch::Other(player->Name) : nullptr;
+    return other != nullptr && other->Chooses && other->Choice != MCRematch::MCChoice::Rematch;
+}
+
+auto MCRoomEnd::AnyOnResults() -> bool
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    return game != nullptr && game->SessionManager != nullptr &&
+           std::ranges::any_of(game->SessionManager->GetPlayers(nullptr),
+                               [](const std::shared_ptr<MCFidpPlayer>& player)
+                               { return player != nullptr && OnResults(player->Id); });
+}
+
+auto MCRoomEnd::AwayPlaces() -> std::vector<MCAway>
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    std::vector<MCAway> away;
+
+    if (!Next.has_value() || !Next->In || !MatchRoom.has_value() || game == nullptr ||
+        game->SessionManager == nullptr || game->InMission)
+    {
+        return away;
+    }
+
+    const auto& players = game->SessionManager->GetPlayers(nullptr);
+
+    for (const MCRematch::MCPlayer& player : MCRematch::Players())
+    {
+        const auto inSession = std::ranges::find_if(players, [&player](const std::shared_ptr<MCFidpPlayer>& present)
+                                                    { return present != nullptr && present->Name == player.Name; });
+        const bool in = inSession != players.end();
+        // Still on its results in the session, or a rematcher not in it yet; any other is in the room, or gone.
+        const bool rejoining = !in && player.Choice == MCRematch::MCChoice::Rematch && NextRoomOpened.has_value() &&
+                               Now() < *NextRoomOpened + MCLobbyUpdate::RejoinWait &&
+                               (!game->IsHost || MCLobbyUpdate::KeepsPlaceOf(player.Name));
+        const std::string_view note = in && OnResults((*inSession)->Id) ? OnResultsNote
+                                      : rejoining                       ? RejoiningNote
+                                                                        : std::string_view();
+
+        if (player.Me || note.empty())
+        {
+            continue;
+        }
+
+        MCAway place{.Name = player.Name, .Colour = player.Colour, .Note = std::string(note)};
+
+        for (int8_t team = MCRoomModel::Team1; team <= MCRoomModel::Team2; ++team)
+        {
+            const auto& names = team == MCRoomModel::Team1 ? MatchRoom->Picks.Team1 : MatchRoom->Picks.Team2;
+
+            if (const auto slot = std::ranges::find(names, player.Name); slot != names.end())
+            {
+                place.Team = team;
+                place.Slot = static_cast<int32_t>(slot - names.begin());
+            }
+        }
+
+        away.push_back(std::move(place));
+    }
+
+    return away;
+}
+
+auto MCRoomEnd::PicksPlace(std::string_view name) -> std::optional<std::pair<int8_t, int32_t>>
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    // Only while a guest's host is still on its results: its room, once open, places everyone.
+    if (!MatchRoom.has_value() || game == nullptr || game->IsHost || game->SessionManager == nullptr ||
+        !std::ranges::any_of(game->SessionManager->GetPlayers(nullptr),
+                             [&game](const std::shared_ptr<MCFidpPlayer>& player)
+                             {
+                                 return player != nullptr && game->SessionManager->DirectPlay != nullptr &&
+                                        game->SessionManager->DirectPlay->IsSessionHostPlayer(player->Id) &&
+                                        OnResults(player->Id);
+                             }))
+    {
+        return std::nullopt;
+    }
+
+    for (int8_t team = MCRoomModel::Team1; team <= MCRoomModel::Team2; ++team)
+    {
+        const auto& names = team == MCRoomModel::Team1 ? MatchRoom->Picks.Team1 : MatchRoom->Picks.Team2;
+
+        if (const auto slot = std::ranges::find(names, name); slot != names.end())
+        {
+            return std::pair{team, static_cast<int32_t>(slot - names.begin())};
+        }
+    }
+
+    return std::nullopt;
+}
+
+auto MCRoomEnd::StartQuestion() -> std::string
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game == nullptr || !game->IsHost || game->SessionManager == nullptr)
+    {
+        return {};
+    }
+
+    const auto& players = game->SessionManager->GetPlayers(nullptr);
+    const auto onResults = [](const std::shared_ptr<MCFidpPlayer>& player)
+    { return player != nullptr && OnResults(player->Id); };
+    const std::string names =
+        MCNamedInSentence(players, onResults, [](const std::shared_ptr<MCFidpPlayer>& player) { return player->Name; });
+
+    if (names.empty())
+    {
+        return {};
+    }
+
+    return std::ranges::count_if(players, onResults) == 1
+               ? std::vformat(StillOnResultsFormat, std::make_format_args(names, names))
+               : std::vformat(StillOnResultsThemFormat, std::make_format_args(names));
+}
+
+auto MCRoomEnd::StartWithout() -> void
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game == nullptr || !game->IsHost || game->SessionManager == nullptr)
+    {
+        return;
+    }
+
+    MCSessionManager& manager = *game->SessionManager;
+
+    for (const std::shared_ptr<MCFidpPlayer>& player : manager.GetPlayers(nullptr))
+    {
+        if (player != nullptr && OnResults(player->Id))
+        {
+            SDL_Log("Room end: the rematch starts without %s, still on the results", player->Name.c_str());
+            SendRoomEnds(*game, MCHow::Started, player->Id);
+
+            if (manager.DirectPlay != nullptr)
+            {
+                manager.DirectPlay->RemovePlayer(player->Id, LeaveWait);
+            }
+        }
+    }
 }
 
 auto MCRoomEnd::OffersRematch() -> bool
@@ -821,6 +1643,38 @@ auto MCRoomEnd::OffersRematch() -> bool
 auto MCRoomEnd::Rematch() -> void
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    // Port-only (Redux HD; SPEC-rematch.md): REMATCH for every player: the choice told; the results close into the room
+    // once this game is in the room's next session (the host's begins it, its room opening once it's hosted).
+    if (OffersRematchAll())
+    {
+        MCRematch::Choose(MCRematch::MCChoice::Rematch);
+
+        if (Next.has_value() && Next->In)
+        {
+            CloseIntoRoom();
+            return;
+        }
+
+        if (game->IsHost)
+        {
+            BeginNext();
+            return;
+        }
+
+        const Clock::time_point giveUp = Now() + MCLobbyUpdate::RejoinWait;
+
+        if (Next.has_value())
+        {
+            Next->GiveUpAt = giveUp;
+        }
+        else
+        {
+            RematchWanted = giveUp;
+        }
+
+        return;
+    }
 
     if (game == nullptr || !game->IsHost || LaunchedFromLobby || !MatchRoom.has_value() || !MatchRoom->Hosting ||
         Ending.has_value() || HostAfterResults)
@@ -862,7 +1716,11 @@ auto MCRoomEnd::Rematch() -> void
 
 auto MCRoomEnd::Rematching() -> bool
 {
-    return Ending.has_value() || HostAfterResults;
+    // Port-only (SPEC-rematch.md): the step's own wait under the results leaves DONE to the player.
+    // Port-only (SPEC-rematch.md): the step to the room's next session is under way for every player, but the host's
+    // own REMATCH waits on it as before.
+    return (Ending.has_value() && (!Ending->UnderResults || MCRematch::Own() == MCRematch::MCChoice::Rematch)) ||
+           HostAfterResults || NextAfterResults;
 }
 
 auto MCRoomEnd::LeaveToGames() -> void
@@ -963,7 +1821,7 @@ auto MCRoomEnd::PlaceReturning(MCRoomModel& room) -> void
 
 auto MCRoomEnd::TakesOnAfterMatch() -> bool
 {
-    if (AfterScenario.has_value() || HostAfterResults || JoinAfterResults)
+    if (AfterScenario.has_value() || HostAfterResults || JoinAfterResults || NextAfterResults)
     {
         return true;
     }
@@ -975,7 +1833,7 @@ auto MCRoomEnd::TakesOnAfterMatch() -> bool
 
 auto MCRoomEnd::RematchAfterMatch() -> bool
 {
-    return HostAfterResults || JoinAfterResults;
+    return HostAfterResults || JoinAfterResults || NextAfterResults;
 }
 
 auto MCRoomEnd::AfterMatch() -> bool
@@ -983,7 +1841,15 @@ auto MCRoomEnd::AfterMatch() -> bool
     if (std::optional<MCBackToGames> back = std::exchange(AfterScenario, std::nullopt); back.has_value())
     {
         MatchRoom.reset();
+        MCRematch::Forget();
         ShowGames(back->Games, back->Line);
+        return true;
+    }
+
+    // Port-only (Redux HD; SPEC-rematch.md): REMATCH: the room opens on the next session this game is in.
+    if (std::exchange(NextAfterResults, false))
+    {
+        OpenNextRoom();
         return true;
     }
 
@@ -1008,6 +1874,16 @@ auto MCRoomEnd::AfterMatch() -> bool
     {
         return false;
     }
+
+    // Port-only (SPEC-rematch.md): DONE from the room's next session: left as a room is (a host's handed on).
+    if (Next.has_value() && Next->In && game->SessionManager->CurrentSession() != nullptr)
+    {
+        SDL_Log("Room end: leaving the room's next session");
+        game->LeaveSession();
+    }
+
+    Next.reset();
+    MCRematch::Forget();
 
     // DONE: the session left (an internet game's place on the service with it), the games again.
     SDL_Log("Room end: the match is over; back to the games");
@@ -1044,6 +1920,49 @@ auto MCRoomEnd::Frame() -> void
         }
     }
 
+    // Port-only (Redux HD; SPEC-rematch.md): the room's next session under the results.
+    if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr && game->SessionManager != nullptr)
+    {
+        // The host begins it as its results show, or at the first REMATCH; its internet game back in its place first.
+        if (NextDue(*game))
+        {
+            BeginNext();
+        }
+
+        if (Next.has_value() && Next->Hosting && Next->Reopening)
+        {
+            TendNextReopening();
+        }
+
+        // A guest told leaves the battle's session once its results are up, then tries the next until it's in.
+        if (Next.has_value() && !Next->Hosting && FollowHeard && AtResults())
+        {
+            SDL_Log("Room end: leaving the battle's session to follow the room's next");
+            FollowHeard = false;
+            game->LeaveSession();
+            game->InMission = true;
+            Next->Since = Now();
+            Next->NextTry = Next->Since;
+        }
+        else if (Next.has_value() && !Next->Hosting && !FollowHeard && !Next->In && AtResults())
+        {
+            TryFollow();
+        }
+
+        // A REMATCH whose host never said it hosts the next session.
+        if (RematchWanted.has_value() && !Next.has_value() && Now() >= *RematchWanted && AtResults())
+        {
+            CouldntReach();
+        }
+
+        // A follower's choice told again once its host has numbered it, its results up or its room open.
+        if (Next.has_value() && Next->In && Next->TellWhenNumbered && game->SessionManager->HasPlayerNumber)
+        {
+            Next->TellWhenNumbered = false;
+            MCRematch::TellAgain();
+        }
+    }
+
     if (!Ending.has_value())
     {
         return;
@@ -1064,10 +1983,18 @@ auto MCRoomEnd::Frame() -> void
         SDL_Log("Room end: not waiting longer for every guest to leave");
     }
 
+    const bool underResults = Ending->UnderResults;
     Ending.reset();
 
     if (game == nullptr)
     {
+        return;
+    }
+
+    // Port-only (SPEC-rematch.md): the room's next session, hosted under the results.
+    if (underResults)
+    {
+        HostNext();
         return;
     }
 

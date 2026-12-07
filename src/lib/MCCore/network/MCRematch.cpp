@@ -1,0 +1,244 @@
+#include "stdafx.h"
+#include "network/MCRematch.h"
+#include "linkup/MCFidpPlayer.h"
+#include "linkup/MCSessionManager.h"
+#include "network/MCMultiPlayer.h"
+#include "network/MCMultiPlayerMessages.h"
+#include <algorithm>
+#include <utility>
+
+namespace
+{
+    constexpr std::string_view RematchWord = "Rematch";
+    constexpr std::string_view DoneWord = "Done";
+
+    /// <summary>The match's players and their choices, from its start (MCRematch::MatchStarts).</summary>
+    std::vector<MCRematch::MCPlayer> Match;
+    bool Begun = false;
+    bool RematchStarted = false;
+    uint32_t ChangeCount = 0;
+
+    /// <summary>A choice as the log says it.</summary>
+    const char* Logged(MCRematch::MCChoice choice)
+    {
+        switch (choice)
+        {
+            case MCRematch::MCChoice::Rematch:
+                return "REMATCH";
+            case MCRematch::MCChoice::Done:
+                return "DONE";
+            case MCRematch::MCChoice::None:
+                break;
+        }
+
+        return "nothing";
+    }
+
+    /// <summary>The match's player named <paramref name="name"/>.</summary>
+    MCRematch::MCPlayer* PlayerNamed(std::string_view name)
+    {
+        const auto found = std::ranges::find(Match, name, &MCRematch::MCPlayer::Name);
+        return found != Match.end() ? &*found : nullptr;
+    }
+
+    /// <summary>The name of the session's player <paramref name="playerId"/> (empty if it has none).</summary>
+    std::string NameOf(uint32_t playerId)
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+        const std::shared_ptr<MCFidpPlayer> player =
+            game != nullptr && game->SessionManager != nullptr ? game->SessionManager->GetPlayer(playerId) : nullptr;
+        return player != nullptr ? player->Name : std::string();
+    }
+
+    /// <summary>Sets <paramref name="player"/>'s choice, counted as a change when it is one.</summary>
+    void Set(MCRematch::MCPlayer& player, MCRematch::MCChoice choice)
+    {
+        if (player.Choice != choice)
+        {
+            player.Choice = choice;
+            ChangeCount++;
+        }
+    }
+
+    /// <summary>
+    /// Tells everyone in this game's session whose build takes REMATCH for every player its own choice: each player but
+    /// those known to lack MCMatchFeature::RematchAll (a newcomer whose features this guest hasn't heard yet is told).
+    /// </summary>
+    void Tell(MCRematch::MCChoice choice)
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+        if (game == nullptr || game->SessionManager == nullptr || game->SessionManager->CurrentSession() == nullptr)
+        {
+            return;
+        }
+
+        MCSessionManager& manager = *game->SessionManager;
+        MCMPLongMessage message{};
+        message.Header = PlainHeader(MCMPMessageType::RematchChoice);
+        message.Value = std::to_underlying(choice);
+
+        for (const std::shared_ptr<MCFidpPlayer>& player : manager.GetPlayers(nullptr))
+        {
+            const auto features =
+                player != nullptr ? game->PlayerFeatures.find(player->Id) : game->PlayerFeatures.end();
+
+            if (player == nullptr || player->Id == manager.MyPlayerID ||
+                (features != game->PlayerFeatures.end() && (features->second & MCMatchFeature::RematchAll) == 0))
+            {
+                continue;
+            }
+
+            manager.SendPlainMessage(player->Id, LinkupBytes(message));
+        }
+    }
+}
+
+auto MCRematch::MatchStarts(std::vector<MCPlayer> players) -> void
+{
+    Match = std::move(players);
+
+    for (MCPlayer& player : Match)
+    {
+        player.Choice = MCChoice::None;
+    }
+
+    Begun = true;
+    RematchStarted = false;
+    ChangeCount++;
+}
+
+auto MCRematch::Forget() -> void
+{
+    if (Begun)
+    {
+        Match.clear();
+        Begun = false;
+        RematchStarted = false;
+        ChangeCount++;
+    }
+}
+
+auto MCRematch::Kept() -> bool
+{
+    return Begun;
+}
+
+auto MCRematch::Choose(MCChoice choice) -> void
+{
+    const auto me = std::ranges::find(Match, true, &MCPlayer::Me);
+
+    if (me == Match.end())
+    {
+        return;
+    }
+
+    SDL_Log("Rematch: this game chooses %s", Logged(choice));
+    Set(*me, choice);
+    Tell(choice);
+}
+
+auto MCRematch::Own() -> MCChoice
+{
+    const auto me = std::ranges::find(Match, true, &MCPlayer::Me);
+    return me != Match.end() ? me->Choice : MCChoice::None;
+}
+
+auto MCRematch::Heard(uint32_t playerId, int32_t value) -> void
+{
+    const std::string name = NameOf(playerId);
+    MCPlayer* player = PlayerNamed(name);
+
+    if (player == nullptr || player->Me || value < std::to_underlying(MCChoice::None) ||
+        value > std::to_underlying(MCChoice::Done))
+    {
+        SDL_Log("Rematch: a choice %d from player %u (\"%s\"), not one of the match's, ignored", value, playerId,
+                name.c_str());
+        return;
+    }
+
+    SDL_Log("Rematch: %s chooses %s", name.c_str(), Logged(static_cast<MCChoice>(value)));
+    Set(*player, static_cast<MCChoice>(value));
+}
+
+auto MCRematch::PlayerLeft(uint32_t playerId) -> void
+{
+    MCPlayer* player = PlayerNamed(NameOf(playerId));
+
+    if (player != nullptr && !player->Me && player->Choice != MCChoice::Rematch)
+    {
+        SDL_Log("Rematch: %s left without REMATCH", player->Name.c_str());
+        Set(*player, MCChoice::Done);
+    }
+}
+
+auto MCRematch::RoomOpenedBy(uint32_t playerId) -> void
+{
+    MCPlayer* player = PlayerNamed(NameOf(playerId));
+
+    if (player != nullptr && !player->Me && player->Chooses && player->Choice == MCChoice::None)
+    {
+        SDL_Log("Rematch: %s's room is open: it chose REMATCH", player->Name.c_str());
+        Set(*player, MCChoice::Rematch);
+    }
+}
+
+auto MCRematch::TellAgain() -> void
+{
+    if (const MCChoice own = Own(); own != MCChoice::None)
+    {
+        Tell(own);
+    }
+}
+
+auto MCRematch::Other(std::string_view name) -> const MCPlayer*
+{
+    const MCPlayer* player = PlayerNamed(name);
+    return player != nullptr && !player->Me ? player : nullptr;
+}
+
+auto MCRematch::Players() -> std::span<const MCPlayer>
+{
+    return Match;
+}
+
+auto MCRematch::ChoiceOf(std::string_view name) -> MCChoice
+{
+    const MCPlayer* player = PlayerNamed(name);
+    return player != nullptr ? player->Choice : MCChoice::None;
+}
+
+auto MCRematch::Changes() -> uint32_t
+{
+    return ChangeCount;
+}
+
+auto MCRematch::Started() -> void
+{
+    if (!RematchStarted)
+    {
+        SDL_Log("Rematch: the rematch has started without this game");
+        RematchStarted = true;
+        ChangeCount++;
+    }
+}
+
+auto MCRematch::HasStarted() -> bool
+{
+    return RematchStarted;
+}
+
+auto MCRematch::WordOf(MCChoice choice) -> std::string_view
+{
+    switch (choice)
+    {
+        case MCChoice::Rematch:
+            return RematchWord;
+        case MCChoice::Done:
+            return DoneWord;
+        case MCChoice::None:
+            break;
+    }
+
+    return {};
+}

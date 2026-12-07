@@ -34,14 +34,16 @@
                         </div>
                         <div data-for="slot, s : slots1">
                             <div class="slot" data-if="slot.open" data-event-dragdrop="drop(1, s)">Open</div>
-                            <div class="person in-team" data-if="!slot.open" data-class-me="slot.me" data-class-drags="can_teams"
-                                 data-class-removable="hosting &amp;&amp; !slot.me" data-attr-data-remove="slot.id"
-                                 data-attr-data-hint-right="hosting &amp;&amp; !slot.me ? 'Remove' : ''"
+                            <div class="person in-team" data-if="!slot.open" data-class-me="slot.me" data-class-away="slot.away"
+                                 data-class-drags="can_teams &amp;&amp; !slot.away"
+                                 data-class-removable="hosting &amp;&amp; !slot.me &amp;&amp; !slot.away" data-attr-data-remove="slot.id"
+                                 data-attr-data-hint-right="hosting &amp;&amp; !slot.me &amp;&amp; !slot.away ? 'Remove' : ''"
                                  data-event-dragstart="drag(slot.id)" data-event-dragdrop="drop(1, s)">
                                 <div data-attr-class="'name ' + slot.colour">{{slot.name}}</div>
                                 <div class="host" data-if="slot.host">Host</div>
                                 <div class="grow"></div>
-                                <div class="button small" data-if="can_teams" data-class-off="full2" data-event-click="join(slot.id, 2)" data-hint="To team 2">Team 2</div>
+                                <div class="away-note" data-if="slot.away">{{slot.note}}</div>
+                                <div class="button small" data-if="can_teams &amp;&amp; !slot.away" data-class-off="full2" data-event-click="join(slot.id, 2)" data-hint="To team 2">Team 2</div>
                             </div>
                         </div>
                     </div>
@@ -56,14 +58,16 @@
                         </div>
                         <div data-for="slot, s : slots2">
                             <div class="slot" data-if="slot.open" data-event-dragdrop="drop(2, s)">Open</div>
-                            <div class="person in-team" data-if="!slot.open" data-class-me="slot.me" data-class-drags="can_teams"
-                                 data-class-removable="hosting &amp;&amp; !slot.me" data-attr-data-remove="slot.id"
-                                 data-attr-data-hint-right="hosting &amp;&amp; !slot.me ? 'Remove' : ''"
+                            <div class="person in-team" data-if="!slot.open" data-class-me="slot.me" data-class-away="slot.away"
+                                 data-class-drags="can_teams &amp;&amp; !slot.away"
+                                 data-class-removable="hosting &amp;&amp; !slot.me &amp;&amp; !slot.away" data-attr-data-remove="slot.id"
+                                 data-attr-data-hint-right="hosting &amp;&amp; !slot.me &amp;&amp; !slot.away ? 'Remove' : ''"
                                  data-event-dragstart="drag(slot.id)" data-event-dragdrop="drop(2, s)">
                                 <div data-attr-class="'name ' + slot.colour">{{slot.name}}</div>
                                 <div class="host" data-if="slot.host">Host</div>
                                 <div class="grow"></div>
-                                <div class="button small" data-if="can_teams" data-class-off="full1" data-event-click="join(slot.id, 1)" data-hint="To team 1">Team 1</div>
+                                <div class="away-note" data-if="slot.away">{{slot.note}}</div>
+                                <div class="button small" data-if="can_teams &amp;&amp; !slot.away" data-class-off="full1" data-event-click="join(slot.id, 1)" data-hint="To team 1">Team 1</div>
                             </div>
                         </div>
                     </div>
@@ -79,9 +83,10 @@
                             <div class="button small" data-if="can_teams" data-class-off="full1" data-event-click="join(card.id, 1)" data-hint="To team 1">Team 1</div>
                             <div class="button small" data-if="can_teams" data-class-off="full2" data-event-click="join(card.id, 2)" data-hint="To team 2">Team 2</div>
                         </div>
-                        <div class="person waiting" data-for="wait : waiting" data-class-removable="hosting"
+                        <div class="person waiting" data-for="wait : waiting" data-class-removable="hosting &amp;&amp; !wait.away"
+                             data-class-away="wait.away"
                              data-attr-data-remove-name="wait.name" data-attr-data-remove-seat="wait.seat"
-                             data-attr-data-hint-right="hosting ? 'Remove' : ''">
+                             data-attr-data-hint-right="hosting &amp;&amp; !wait.away ? 'Remove' : ''">
                             <div class="name grey">{{wait.name}}</div>
                             <div class="note">{{wait.mark}}</div>
                             <div class="grow"></div>

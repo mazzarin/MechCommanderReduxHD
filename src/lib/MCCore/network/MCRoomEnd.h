@@ -19,6 +19,15 @@
 //   team and slot by name, taken again as the player returns. The room keeps its guests' places for a while, as it does
 //   for guests away updating (network/MCLobbyUpdate.h). Each guest's results close, and its game joins the room again
 //   as a guest whose host restarts into an update does; one that doesn't come back is said over the games.
+// - Port-only (Redux HD; SPEC-rematch.md): REMATCH for every player, between builds with MCMatchFeature::RematchAll
+//   (network/MCRematch.h keeps the choices). The host's game hosts the room's next session under its results, as they
+//   show when every guest's build takes it, else at the first REMATCH: it tells the room (RoomEnds, Rematch), waits for
+//   its guests to leave the battle's session (LeaveWait at most) and hosts the next on its port, or an internet game back
+//   in its place on the service. Each guest whose build and its host's take it follows underneath, its results up,
+//   joining the next session by the host's address or code until it's in. A game on its results sits in the next
+//   session without its room; its REMATCH closes the results into the room, opened on the session it's in (the host's
+//   with the match's picks), its DONE leaves it (the host's handing it on). An older guest is told as before: its
+//   results close and it rejoins through its games list.
 // - A launcher's game (-host, -join) keeps the original's way: its room is the launcher's (the original's message,
 //   whose OK ends the game; the game ends after the results), and it has no REMATCH. Its host's LEAVE tells its guests
 //   as the menus' does, and the game ends once they have left (RunGame waits for it, the window gone).
@@ -53,6 +62,11 @@ namespace MCRoomEnd
         /// saying who removed it. An earlier build ignores it, and its link closes a moment later.
         /// </summary>
         Removed = 2,
+        /// <summary>
+        /// Port-only (Redux HD; SPEC-rematch.md): to a game still on its results in the room's next session, the host's
+        /// START: the rematch has started without it. It leaves the session, its REMATCH gone.
+        /// </summary>
+        Started = 3,
     };
 
     /// <summary>
@@ -147,10 +161,91 @@ namespace MCRoomEnd
     bool OffersRematch();
 
     /// <summary>
-    /// The host's REMATCH: the room is told, and once its guests have left (<see cref="LeaveWait"/> at most) the results
-    /// close and the room is hosted again (<see cref="AfterMatch"/>).
+    /// Port-only (Redux HD; SPEC-rematch.md): whether this game's results offer REMATCH for every player: a match the
+    /// menus took to its room (not MCO's, not a launcher's), whose host's build and this one's have
+    /// MCMatchFeature::RematchAll, the rematch not started without it.
+    /// </summary>
+    bool OffersRematchAll();
+
+    /// <summary>
+    /// The results' REMATCH. Port-only (Redux HD; SPEC-rematch.md), for every player (<see cref="OffersRematchAll"/>):
+    /// the choice told to everyone, and the results close into the room once this game is in the room's next session.
+    /// Otherwise, the host's: the room is told, and once its guests have left (<see cref="LeaveWait"/> at most) the
+    /// results close and the room is hosted again (<see cref="AfterMatch"/>).
     /// </summary>
     void Rematch();
+
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-rematch.md): the results' DONE in a match offering REMATCH for every player: the choice
+    /// told to everyone before this game leaves.
+    /// </summary>
+    void Done();
+
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-rematch.md): whether this game is in its room's next session (hosted or followed),
+    /// its results still up or its room open on it.
+    /// </summary>
+    bool InNextSession();
+
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-rematch.md): what the results say at the end of their choices line: the rematch started
+    /// without this game, or its room couldn't be reached or hosted; empty while REMATCH stands.
+    /// </summary>
+    std::string ResultsLine();
+
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-rematch.md): whether player <paramref name="playerId"/> of the room's next session is one
+    /// of the match's still on its results (its build chooses, and it hasn't chosen REMATCH): its game has no room open, so
+    /// no room seats it until its REMATCH (its room's MCMPMessageType::SeatsInPlace).
+    /// </summary>
+    bool OnResults(uint32_t playerId);
+
+    /// <summary>Port-only (SPEC-rematch.md): whether any player of the room's next session is still on its results.</summary>
+    bool AnyOnResults();
+
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): player <paramref name="playerId"/> leaves this game's session: one of the match's
+    /// gone without REMATCH chose DONE, unless the room is moving to its next session (it's following).
+    /// </summary>
+    void PlayerLeft(uint32_t playerId);
+
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): while this guest's host is still on its results, the team (1 or 2) and slot the
+    /// match's picks gave player <paramref name="name"/>, where its room shows it until the host's room places it.
+    /// </summary>
+    std::optional<std::pair<int8_t, int32_t>> PicksPlace(std::string_view name);
+
+    /// <summary>Port-only (SPEC-rematch.md): a place the room shows for a match's player not in it yet.</summary>
+    struct MCAway
+    {
+        std::string Name;
+        std::string Colour;
+        /// <summary>Its team (1 or 2) and slot in the match's picks; team 0: none.</summary>
+        int8_t Team = 0;
+        int32_t Slot = 0;
+        /// <summary>What the room says of it: *On results*, or *Rejoining* (chose REMATCH, not in the session yet).</summary>
+        std::string Note;
+
+        bool operator==(const MCAway&) const = default;
+    };
+
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): the match's players the room shows as away, in the match's order: those still on
+    /// their results, and rematchers not in the next session yet. None outside a room opened on its next session.
+    /// </summary>
+    std::vector<MCAway> AwayPlaces();
+
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): START's question while the match's players are still on their results ("Cal is still
+    /// on the results. Start without Cal?"); empty when none is.
+    /// </summary>
+    std::string StartQuestion();
+
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): START goes on without the players still on their results: each is told the rematch
+    /// has started (RoomEnds, Started) and taken out of the session once it has had the word.
+    /// </summary>
+    void StartWithout();
 
     /// <summary>Whether a rematch is under way from the results (DONE then does nothing).</summary>
     bool Rematching();

@@ -76,6 +76,13 @@ namespace
     /// (GiveNewcomerTheRoom) to answer before everyone is shown the room again, as for a player whose game didn't ping.
     /// </summary>
     constexpr uint32_t NewcomerFilesMs = ShowAnywayMs;
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): START's longest wait for the match's players still on their results to leave once
+    /// told the rematch has started (their removal's wait, and a moment).
+    /// </summary>
+    constexpr uint32_t StartWithoutWaitMs = static_cast<uint32_t>(MCRoomEnd::LeaveWait.count()) + 1000;
+    /// <summary>Port-only (SPEC-rematch.md): until when START waits for them (MCPort::Milliseconds); none: no wait.</summary>
+    std::optional<uint32_t> StartOnceGone;
     /// <summary>The characters the 1998 room's points' box holds (its 8-byte buffer, the last a NUL).</summary>
     constexpr size_t PointsBoxChars = 7;
     /// <summary>The description box's fonts: the mission's, and the check-in's wait.</summary>
@@ -274,6 +281,24 @@ namespace
 
         if (!Room().CanStart)
         {
+            return;
+        }
+
+        // Port-only (SPEC-rematch.md): the match's players still on their results first: OK tells them the rematch has
+        // started, and the start waits for them to leave the session (WatchRoom), then goes on as below.
+        if (const std::string onResults = MCRoomEnd::StartQuestion(); !onResults.empty())
+        {
+            AskMenuQuestion(
+                *GlobalLog()->Question, onResults,
+                []
+                {
+                    if (RoomCurrent())
+                    {
+                        MCRoomEnd::StartWithout();
+                        StartOnceGone = MCPort::Milliseconds() + StartWithoutWaitMs;
+                    }
+                },
+                nullptr, "bg_cancl.tga", true);
             return;
         }
 
@@ -745,10 +770,14 @@ auto MCRoomModel::Activate(bool refresh) -> void
     Team2TechBase = Clan;
     ToView([](MCRoomView& view) { view.ShowTechBases(); });
 
-    // The players' ids in ascending order (the empty slots last).
+    // The players' ids in ascending order (the empty slots last). Port-only (SPEC-rematch.md): a match's player still on
+    // its results has no room open: it's seated as its REMATCH opens one (SeatsInPlace).
     std::vector<uint32_t> sessionIds;
-    const auto& players = MultiPlayer()->SessionManager->GetPlayers(nullptr);
+    std::vector<std::shared_ptr<MCFidpPlayer>> players;
+    std::ranges::copy_if(MultiPlayer()->SessionManager->GetPlayers(nullptr), std::back_inserter(players),
+                         [](const auto& player) { return player != nullptr && !MCRoomEnd::OnResults(player->Id); });
     NumPlayers = static_cast<int32_t>(players.size());
+    StartOnceGone.reset();
 
     // Port-only (Redux HD): a host's room opened alone (hosting) has heard no guest's word yet.
     if (isHost && !refresh && players.size() == 1)
@@ -1072,9 +1101,13 @@ auto MCRoomModel::PlaceByName(const MCRoomPicks& picks) -> void
 auto MCRoomModel::AllShown() const -> bool
 {
     // A player leaving has lost its number (it is still listed while its leave is told).
-    return std::ranges::all_of(
-        MultiPlayer()->SessionManager->GetPlayers(nullptr), [this](const auto& player)
-        { return player == nullptr || !player->HasPlayerNumber || SeatIndexOf(player->Id).has_value(); });
+    // Port-only (SPEC-rematch.md): a match's player still on its results isn't in the room yet.
+    return std::ranges::all_of(MultiPlayer()->SessionManager->GetPlayers(nullptr),
+                               [this](const auto& player)
+                               {
+                                   return player == nullptr || !player->HasPlayerNumber ||
+                                          SeatIndexOf(player->Id).has_value() || MCRoomEnd::OnResults(player->Id);
+                               });
 }
 
 auto MCRoomModel::ShownWithGameUp(uint32_t playerId) const -> bool
@@ -1102,7 +1135,8 @@ auto MCRoomModel::WatchRoom() -> void
         {
             for (const auto& player : players)
             {
-                if (player != nullptr && player->HasPlayerNumber && !SeatIndexOf(player->Id).has_value())
+                if (player != nullptr && player->HasPlayerNumber && !SeatIndexOf(player->Id).has_value() &&
+                    !MCRoomEnd::OnResults(player->Id))
                 {
                     SeatNewcomer(player->Id);
                 }
@@ -1118,6 +1152,20 @@ auto MCRoomModel::WatchRoom() -> void
         SDL_Log("Session screen: this game hosts the room now (its host has gone), %zu players in it", players.size());
         ShowRoomAgain();
         return;
+    }
+
+    // Port-only (SPEC-rematch.md): START told the match's players still on their results the rematch has started: it goes
+    // on once they've left (or their removal's wait is over).
+    if (StartOnceGone.has_value() &&
+        (!MCRoomEnd::AnyOnResults() || static_cast<int32_t>(MCPort::Milliseconds() - *StartOnceGone) >= 0))
+    {
+        StartOnceGone.reset();
+        StartMission();
+
+        if (!RoomCurrent())
+        {
+            return;
+        }
     }
 
     // Port: a configured match (MPGameConfiguration) goes on as soon as every player it named has joined, straight to
@@ -1162,7 +1210,9 @@ auto MCRoomModel::WatchRoom() -> void
 
     for (const auto& player : players)
     {
-        if (player == nullptr || player->Id == manager.MyPlayerID || !player->HasPlayerNumber)
+        // Port-only (SPEC-rematch.md): a match's player still on its results is seated as its REMATCH opens its room.
+        if (player == nullptr || player->Id == manager.MyPlayerID || !player->HasPlayerNumber ||
+            MCRoomEnd::OnResults(player->Id))
         {
             continue;
         }

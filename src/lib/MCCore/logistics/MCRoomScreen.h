@@ -14,12 +14,14 @@
 #include "logistics/MCChooseMapWindow.h"
 #include "logistics/MCQuestionWindow.h"
 #include "logistics/MCRoomModel.h"
+#include "network/MCRoomEnd.h"
 #include "ui/MCRmlScreen.h"
 
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ObserverPtr.h>
 
 #include <array>
+#include <tuple>
 
 class MCRmlModel;
 
@@ -142,6 +144,12 @@ private:
         std::string Colour;
         bool Host = false;
         bool Me = false;
+        /// <summary>
+        /// Port-only (SPEC-rematch.md): a match's player not in the room yet, in its place from the match, dimmed, with
+        /// its note (*On results*, *Rejoining*).
+        /// </summary>
+        bool Away = false;
+        std::string Note;
 
         bool operator==(const MCSlot&) const = default;
     };
@@ -165,6 +173,11 @@ private:
         std::string Mark;
         /// <summary>Port-only (Redux HD): its seat's MCO id (the host's; a guest's cards have none), which REMOVE takes out.</summary>
         std::string Seat;
+        /// <summary>
+        /// Port-only (SPEC-rematch.md): a match's player not in the room yet whose place from the match is taken (its
+        /// mark its note): nothing to remove.
+        /// </summary>
+        bool Away = false;
 
         bool operator==(const MCWaitingCard&) const = default;
     };
@@ -260,7 +273,10 @@ private:
     /// (the players and MCO's waiting ones; the description; what the match plays and who can play it, as numbers):
     /// each is built again only when it changes, not every frame. None before the first.
     /// </summary>
-    std::optional<std::pair<std::vector<MCRoomModel::MCPlayer>, std::vector<MCMcoSeats::MCWaiting>>> _TeamsFrom;
+    /// Port-only (SPEC-rematch.md): the match's players not in the room yet are among what the places are built from.
+    std::optional<std::tuple<std::vector<MCRoomModel::MCPlayer>, std::vector<MCMcoSeats::MCWaiting>,
+                             std::vector<MCRoomEnd::MCAway>>>
+        _TeamsFrom;
     std::optional<std::vector<std::string>> _MapTextFrom;
     std::optional<std::vector<uint32_t>> _OptionsFrom;
     MCBuilt _Built;

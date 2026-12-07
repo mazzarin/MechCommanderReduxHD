@@ -80,9 +80,17 @@ namespace MCMatchFeature
     /// rule (MCFeaturesHad).
     /// </summary>
     inline constexpr uint32_t NightLights = 256;
+    /// <summary>
+    /// No map's need: the build takes REMATCH for every player (SPEC-rematch.md; network/MCRematch.h): each player
+    /// chooses REMATCH or DONE on their own results (MCMPMessageType::RematchChoice), and its game follows the room's
+    /// next session under its results, hosted there by the room's host (network/MCRoomEnd.h). A host offers it only where
+    /// its own build has it; a guest without it is pulled through its games list as before (MCMatchRule::Rematch). (512
+    /// is co-op's.)
+    /// </summary>
+    inline constexpr uint32_t RematchAll = 1024;
     /// <summary>Every feature this build has.</summary>
     inline constexpr uint32_t Supported = ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades |
-                                          MoreUnits | AlliedSide | WeatherPlay | NightLights;
+                                          MoreUnits | AlliedSide | WeatherPlay | NightLights | RematchAll;
 } // namespace MCMatchFeature
 
 /// <summary>Port-only (Redux HD): a feature a map can need, as its room packet names it and as the menus name it.</summary>
