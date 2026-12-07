@@ -83,10 +83,16 @@ public:
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script": a withdrawal counts by the mission's exits,
     /// whatever any player's view shows): whether this withdrawing unit leaves the mission now. Single player and
     /// matches keep 1998's rule, once off this game's screen (<paramref name="visibleNow"/> 0). A co-op host's leaves at
-    /// its way out (MCMechWarrior::AtWithdrawExit); a guest's never decides, and leaves with the host's
+    /// its way out (MCMechWarrior::AtWithdrawExit): clear of the fight, or cornered once no player sees it
+    /// (<see cref="SeenByPlayers"/>), never in front of one. A guest's never decides, and leaves with the host's
     /// (<see cref="WithdrawAsHost"/>).
     /// </summary>
     bool WithdrawalEnds(int visibleNow);
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-coop.md, "The script"): whether the players see this unit on this game, as their fog
+    /// of war shows it: one of their own side's, or in their side's sight (its visual contact, which the game draws).
+    /// </summary>
+    bool SeenByPlayers();
     /// <summary>
     /// Port-only (Redux HD; SPEC-coop.md, "The script"): a co-op guest's unit withdrawn as the host's has (its pilot's
     /// status in the host's resend, MCCoopSetState): gone from the mission as a withdrawal, not a loss.

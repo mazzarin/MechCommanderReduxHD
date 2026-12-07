@@ -17,6 +17,7 @@
 #include "ai/MCMoveSystem.h"
 #include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
+#include "engine/MCByteFlag.h"
 #include "gui/MCScreenChange.h"
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
@@ -52,6 +53,7 @@
 #include "object/MCArtillery.h"
 #include "object/MCBattleMech.h"
 #include "object/MCCommander.h"
+#include "object/MCContactSystem.h"
 #include "object/MCElemental.h"
 #include "object/MCForces.h"
 #include "object/MCMechWarrior.h"
@@ -419,6 +421,11 @@ TEST_CASE_ISOLATED("game: a pilot's scripted line from the host is said on a gam
 
 namespace
 {
+    /// <summary>
+    /// How far from a withdrawing unit, in world units, the withdrawal tests put the players' units beside it.
+    /// </summary>
+    constexpr float WithdrawBeside = 300.0f;
+
     /// <summary>The loaded mission's first unit of the Clans' team, there and not disabled; none if it has none.</summary>
     std::shared_ptr<MCMover> FirstClanUnit()
     {
@@ -432,6 +439,16 @@ namespace
 
         return nullptr;
     }
+
+    /// <summary>Puts every one of <paramref name="players"/> at <paramref name="place"/>.</summary>
+    void PutUnits(std::span<const std::shared_ptr<MCMover>> players, MCVector3D place)
+    {
+        for (const std::shared_ptr<MCMover>& player : players)
+        {
+            MCVector3D at = place;
+            player->SetPosition(at);
+        }
+    }
 }
 
 /// <summary>
@@ -442,7 +459,6 @@ namespace
 /// </summary>
 TEST_CASE_ISOLATED("game: a co-op host's withdrawing unit leaves at its way out, whatever its screen shows")
 {
-    constexpr float Beside = 300.0f;
     /// <summary>How much farther than the route's range the players' units are put off.</summary>
     constexpr float PastRange = 1.2f;
 
@@ -458,26 +474,18 @@ TEST_CASE_ISOLATED("game: a co-op host's withdrawing unit leaves at its way out,
     REQUIRE(!players.empty());
     const std::shared_ptr<MCMechWarrior> pilot = unit->GetPilot();
     const MCVector3D start = unit->GetPosition();
-    const auto putPlayers = [&players](MCVector3D place)
-    {
-        for (const std::shared_ptr<MCMover>& player : players)
-        {
-            MCVector3D at = place;
-            player->SetPosition(at);
-        }
-    };
-
+    const auto putPlayers = [&players](MCVector3D place) { PutUnits(players, place); };
     unit->Withdrawing = true;
 
     // Beside it, on a side that leaves it open ground to flee across: not at its way out.
     bool cornered = true;
 
-    for (const MCVector3D side : {MCVector3D(Beside, 0.0f, 0.0f), MCVector3D(-Beside, 0.0f, 0.0f),
-                                  MCVector3D(0.0f, Beside, 0.0f), MCVector3D(0.0f, -Beside, 0.0f)})
+    for (const MCVector3D side : {MCVector3D(WithdrawBeside, 0.0f, 0.0f), MCVector3D(-WithdrawBeside, 0.0f, 0.0f),
+                                  MCVector3D(0.0f, WithdrawBeside, 0.0f), MCVector3D(0.0f, -WithdrawBeside, 0.0f)})
     {
         putPlayers(start + side);
 
-        if (!pilot->AtWithdrawExit())
+        if (pilot->AtWithdrawExit() == MCWithdrawExit::None)
         {
             cornered = false;
             break;
@@ -539,6 +547,71 @@ TEST_CASE_ISOLATED("game: a co-op guest's unit withdraws when the host's resend 
     CHECK(MCCoopSetState(*unit, state));
     CHECK_EQ(unit->IsDestroyed(), 0);
     CHECK_EQ(pilot->Status, MCMechWarrior::WithdrawnStatus);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script": a retreating unit never vanishes in front of a
+/// player's): a co-op host's withdrawing unit cornered at its way out, the map's edge just ahead and the players' units
+/// within its route's range, stays while the players see it, and leaves once they don't, on its screen or off. It once
+/// left at once, a player's unit beside it. Mission 1-1's first Clan unit stands in, put a tile in from the map's east
+/// edge, the players' units inland of it: beside it in sight, then off where their sight doesn't reach it.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host's cornered withdrawing unit stays while a player sees it, and leaves unseen")
+{
+    /// <summary>How far, in meters, the players' units stand off out of sight: within the route's range.</summary>
+    constexpr float OutOfSight = MCMechWarrior::WithdrawRange * 0.6f;
+    /// <summary>The look a unit's sight marks (MCTerrain::MarkSeen's only one): all round.</summary>
+    constexpr float AllRound = 360.0f;
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCMover> unit = FirstClanUnit();
+    REQUIRE(unit != nullptr);
+    const std::vector<std::shared_ptr<MCMover>> players = InnerSphereTeam()->GetRoster();
+    REQUIRE(!players.empty());
+    const std::shared_ptr<MCMechWarrior> pilot = unit->GetPilot();
+    unit->Withdrawing = true;
+    MCSetMatchFeaturesInForce(MCMatchFeature::Coop);
+
+    // A tile in from the east edge: the map's last column (columns run with X) less one.
+    const float tileSide = 1.0f / MCTerrain::OneOvermetersPerVertex;
+    MCVector3D cornerPlace = unit->GetPosition();
+    cornerPlace.X += static_cast<float>(GameMap().Width - 2 - MCScenarioMap::TileColumnOf(cornerPlace)) * tileSide;
+    unit->SetPosition(cornerPlace);
+    MCByteFlag* const sight = Terrain()->SideVisibleBits(InnerSphereTeam()->Alignment);
+    REQUIRE(sight != nullptr);
+    // The players' units at a place, their side's sight what they see from there alone, as each unit marks it.
+    const auto putPlayers = [&players, sight](MCVector3D place)
+    {
+        PutUnits(players, place);
+        sight->ResetAll(false);
+        Terrain()->MarkSeen(place, MCVector3D(), AllRound, Scenario()->MaxVisualRange,
+                            MCTerrain::SeenBy(InnerSphereTeam()->Alignment));
+        PotentialContactManager().UpdateStatus();
+    };
+
+    // Beside it, inland: cornered, and in their sight.
+    putPlayers(cornerPlace - MCVector3D(WithdrawBeside, 0.0f, 0.0f));
+    REQUIRE(pilot->AtWithdrawExit() == MCWithdrawExit::Cornered);
+    CHECK(unit->SeenByPlayers());
+    CHECK(!unit->WithdrawalEnds(0));
+    CHECK(!unit->WithdrawalEnds(1));
+
+    // Off inland past their sight, within the route's range: still cornered, unseen, so it leaves.
+    putPlayers(cornerPlace - MCVector3D(OutOfSight / MetersPerWorldUnit, 0.0f, 0.0f));
+    REQUIRE(pilot->AtWithdrawExit() == MCWithdrawExit::Cornered);
+    CHECK(!unit->SeenByPlayers());
+    CHECK(unit->WithdrawalEnds(0));
+    CHECK(unit->WithdrawalEnds(1));
+
+    // In their sight again (their sight reaching it from beside it): it stays.
+    putPlayers(cornerPlace - MCVector3D(WithdrawBeside, 0.0f, 0.0f));
+    CHECK(!unit->WithdrawalEnds(1));
+    MCSetMatchFeaturesInForce(0);
 }
 
 TEST_CASE("co-op: a mission's messages name it in their header, its type and flags kept")

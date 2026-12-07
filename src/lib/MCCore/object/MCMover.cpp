@@ -1649,7 +1649,38 @@ auto MCMover::WithdrawalEnds(int visibleNow) -> bool
     }
 
     const std::shared_ptr<MCMechWarrior> pilot = Pilot.lock();
-    return MCScenario::RunsScript() && pilot != nullptr && pilot->AtWithdrawExit();
+
+    if (!MCScenario::RunsScript() || pilot == nullptr)
+    {
+        return false;
+    }
+
+    // Cornered, it stays while any player sees it, as single player's stays on the player's screen.
+    const MCWithdrawExit exit = pilot->AtWithdrawExit();
+
+    if (exit == MCWithdrawExit::None || (exit == MCWithdrawExit::Cornered && SeenByPlayers()))
+    {
+        return false;
+    }
+
+    SDL_Log("MCMover: part %d withdraws at its way out at %.1f s, %s", static_cast<int32_t>(PartId), ScenarioTime,
+            exit == MCWithdrawExit::Clear ? "no enemy within its route's range" : "cornered, unseen");
+    return true;
+}
+
+auto MCMover::SeenByPlayers() -> bool
+{
+    // The co-op host's team: every player's, on one side.
+    const std::shared_ptr<MCTeam> players = HomeTeam();
+
+    if (players == nullptr)
+    {
+        return false;
+    }
+
+    // Their own side's units are drawn on their screens wherever they are; another side's only in their sight.
+    return GetAlignment() == players->Alignment ||
+           static_cast<MCContactStatus>(GetContactType(players->Id)) == MCContactStatus::Visual;
 }
 
 auto MCMover::WithdrawAsHost() -> void
