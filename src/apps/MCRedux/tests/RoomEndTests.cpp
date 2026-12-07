@@ -1,11 +1,13 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "MCInternetSpots.h"
 #include "MCTestGuest.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "gui/MCGuiEvent.h"
 #include "gui/MCGuiPort.h"
+#include "gui/MCGuiSystem.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
 #include "lib/MCFile.h"
@@ -22,6 +24,7 @@
 #include "mission/MCMission.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
+#include "network/MCInternetGame.h"
 #include "network/MCGameDataHash.h"
 #include "network/MCLobbyUpdate.h"
 #include "network/MCMultiPlayer.h"
@@ -1131,6 +1134,64 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a LAN guest follows its host
     CHECK(!MultiPlayer()->IsHost);
     CHECK(MCRoomEnd::AwayPlaces().empty());
     SaveShot("rematch all 3 guest's room", ScreenHash());
+
+    // BOB's room opening shows it again (his word to show it: HandleAppSwitchScreen), set up at once where it shows: its
+    // palette kept, which put in again would fade the screen down for a second as he comes back.
+    MCMenuScreens::OpenRoom("room");
+    CHECK(GuiSystem().PendingPalette.empty());
+    CHECK(OnScreen(MCMenuScreens::Room()));
+    IsMPlayerGame = false;
+}
+
+/// <summary>
+/// Port-only (SPEC-rematch.md): an internet guest follows its host's next session over its game's link. Leaving the
+/// battle's session leaves DirectPlay with no connection: the follow sets it to the host's code, as JOIN GAME does, before
+/// the link, so its search for the session goes over the link (none did, and the host closed the link as unused). BOB's
+/// match here is on the loopback, this game's internet game a join of Bob's on the stand-in service.
+/// </summary>
+TEST_CASE_ISOLATED("game: REMATCH for every player: an internet guest's search for its host's next session goes over "
+                   "its game's link")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "28932";
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope scope(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    auto bob = std::make_unique<Host>();
+    REQUIRE(bob->Open(Port, "BOB", "BOB'S GAME"));
+    MCSessionManager& manager = JoinBobsMatch(*bob, Port);
+
+    // The match's internet game: Bob's, joined, its link open.
+    MCInternetSpots::MCBobsGame bobsGame;
+    REQUIRE(manager.BeginInternet(false, MCFakeGames::GameCode, false));
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            static_cast<void>(bobsGame.Game->Update());
+            return manager.Internet != nullptr && manager.Internet->Update() == MCInternetGame::Stage::Ready;
+        }));
+    const std::shared_ptr<MCResultsScreen> results = PlayToResults();
+    REQUIRE(results != nullptr);
+
+    // BOB's word, then his leave: this game follows his room's next session on the game's code, its search reaching
+    // Bob's port over the link.
+    bob->Lock();
+    bob->SendRoomEnds(manager.MyPlayerID, std::to_underlying(MCRoomEnd::MCHow::Rematch));
+    REQUIRE(SettleUntil([] { return !InSession(); }));
+    bob->Close();
+    bob.reset();
+    REQUIRE(SettleUntil([&] { return bobsGame.Reached(); }));
+    CHECK_EQ(manager.TcpAddress(), std::string(MCFakeGames::GameCode));
+    CHECK(Mission()->State == MCMissionState::Results);
+    CHECK(results->RematchShown());
     IsMPlayerGame = false;
 }
 

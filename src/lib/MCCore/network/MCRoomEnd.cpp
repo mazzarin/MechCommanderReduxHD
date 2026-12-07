@@ -68,8 +68,11 @@ namespace
     constexpr std::string_view RejoiningNote = "Rejoining";
     constexpr std::string_view StillOnResultsFormat = "{} is still on the results. Start without {}?";
     constexpr std::string_view StillOnResultsThemFormat = "{} are still on the results. Start without them?";
-    /// <summary>The room's line as a match's player not in it yet arrives (the chat's lines in its 1998 capitals).</summary>
-    constexpr std::string_view IsBackFormat = "{} IS BACK.";
+    /// <summary>
+    /// The room's line as a match's player not in it yet arrives, its name as typed, as 1998's own "%s has entered the
+    /// mission." has it (the chat writes a line all in capitals as a sentence, which made MAC Mac).
+    /// </summary>
+    constexpr std::string_view IsBackFormat = "{} is back.";
     /// <summary>
     /// Port-only (SPEC-rematch.md): how often a game on its results tries the room's next session: a LAN game's every
     /// half second; an internet game's every second, past InternetFollowSlowAfter every 2 s, past MCLobbyUpdate's
@@ -129,7 +132,7 @@ namespace
         /// <summary>A follower's tries: since when, and the next.</summary>
         Clock::time_point Since;
         Clock::time_point NextTry;
-        /// <summary>A LAN follower has set its connection to the host's address.</summary>
+        /// <summary>A follower has set its connection to the host's address (an internet game's code).</summary>
         bool Connected = false;
         /// <summary>A rematcher not in by then goes to its games, saying so.</summary>
         std::optional<Clock::time_point> GiveUpAt;
@@ -964,6 +967,15 @@ namespace
                                      : since < MCLobbyUpdate::RejoinWait ? Clock::duration(InternetFollowSlowly)
                                                                          : Clock::duration(InternetFollowSlowest);
 
+        // Leaving the battle's session made DirectPlay afresh, with no connection: it's set to the host's address, an
+        // internet game's code as the links name it, before the link (as JOIN GAME sets it: setting it again would end
+        // the link). Without it, a search never went over the link, which the host closed as unused.
+        if (!next.Connected)
+        {
+            manager.ConnectTcp(next.Room.Address);
+            next.Connected = true;
+        }
+
         if (next.Room.Internet)
         {
             if (manager.Internet == nullptr && !manager.BeginInternet(false, next.Room.Address, next.Room.RelayOnly))
@@ -989,11 +1001,6 @@ namespace
                 return;
             }
         }
-        else if (!next.Connected)
-        {
-            manager.ConnectTcp(next.Room.Address);
-            next.Connected = true;
-        }
 
         // A try that doesn't wait for the host's answers (over the results, as over the menus): moved along each frame.
         const MCLobbyJoin tried = manager.TryLobbyJoin(next.Room.PlayerName, false);
@@ -1010,15 +1017,12 @@ namespace
             return;
         }
 
-        // A room that refused the join (the battle's, closing; the next not yet hosted) is asked again afresh.
+        // A room that refused the join (the battle's, closing; the next not yet hosted) is asked again afresh, as a
+        // rejoin's is.
         if (tried == MCLobbyJoin::Refused)
         {
             manager.EndInternet();
-
-            if (!next.Room.Internet)
-            {
-                manager.ConnectTcp(next.Room.Address);
-            }
+            manager.ConnectTcp(next.Room.Address);
         }
 
         next.NextTry = now + pace;
@@ -1026,7 +1030,7 @@ namespace
 
     /// <summary>
     /// Port-only (SPEC-rematch.md): the room's line for each of the match's players shown away last frame who is in the
-    /// session and not away now ("ANN IS BACK.").
+    /// session and not away now ("Ann is back.").
     /// </summary>
     void SayWhoIsBack(MCMultiPlayer& game)
     {
@@ -1043,7 +1047,7 @@ namespace
             if (in && !std::ranges::contains(away, name) && chat != nullptr)
             {
                 SDL_Log("Room end: %s is back in the room", name.c_str());
-                chat->AddLine(std::format(IsBackFormat, Upper(MCChatView::AsNameBytes(name))));
+                chat->AddLine(std::format(IsBackFormat, MCChatView::AsNameBytes(name)));
             }
         }
 

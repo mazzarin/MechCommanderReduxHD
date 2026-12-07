@@ -198,50 +198,8 @@ namespace
         Settle();
     }
 
-    /// <summary>How long a link on the loopback gets to open: one that can't (relays only, and none) fails soon.</summary>
-    constexpr auto LoopbackOpen = std::chrono::milliseconds(1500);
     /// <summary>A link's open long enough for a test to call its join off first.</summary>
     constexpr auto SlowOpen = std::chrono::milliseconds(20000);
-    constexpr auto HostStep = std::chrono::milliseconds(5);
-
-    /// <summary>
-    /// The internet games' links on the loopback, the service never carrying one (the stand-in has no relays); one that
-    /// can't open fails after <paramref name="open"/>.
-    /// </summary>
-    void LinksOnLoopback(std::chrono::milliseconds open = LoopbackOpen)
-    {
-        MCInternetSetup setup = MCInternetGame::SetupNow();
-        setup.BindAddress = "127.0.0.1";
-        setup.Deadlines = {.Open = open, .Service = std::nullopt};
-        MCInternetGame::Setup(std::move(setup));
-    }
-
-    /// <summary>The game's port on its host (MCDirectPlay's), where a host's game listens.</summary>
-    constexpr uint16_t GamePort = 28800;
-
-    /// <summary>
-    /// Bob's game, on another machine (its own network, here in the process), hosted on the stand-in service, private:
-    /// none of its links relayed. It listens on the game's port, as its DirectPlay does (a host answers links then).
-    /// </summary>
-    struct MCBobsGame
-    {
-        MCNetSwitch Net{std::make_unique<MCLoopbackTransport>()};
-        std::unique_ptr<MCInternetGame> Game = MCInternetGame::Host(Net, false);
-
-        MCBobsGame()
-        {
-            REQUIRE(Game != nullptr);
-            REQUIRE(Net.ListenTcp(GamePort) != MCSocket::InvalidHandle);
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-
-            while (Game->Update() != MCInternetGame::Stage::Ready && std::chrono::steady_clock::now() < deadline)
-            {
-                std::this_thread::sleep_for(HostStep);
-            }
-
-            REQUIRE(Game->Update() == MCInternetGame::Stage::Ready);
-        }
-    };
 
     /// <summary>
     /// JOIN GAME, run on until the join fails with <paramref name="failure"/> (its RETRY's dialog, called off): whether
