@@ -234,6 +234,12 @@ auto MCRematch::ChoiceOf(std::string_view name) -> MCChoice
     return player != nullptr ? player->Choice : MCChoice::None;
 }
 
+auto MCRematch::NameNumbered(int32_t number) -> std::string_view
+{
+    const auto found = number >= 0 ? std::ranges::find(Match, number, &MCPlayer::Number) : Match.end();
+    return found != Match.end() ? std::string_view(found->Name) : std::string_view();
+}
+
 auto MCRematch::Changes() -> uint32_t
 {
     return ChangeCount;

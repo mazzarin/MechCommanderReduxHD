@@ -176,10 +176,14 @@ namespace MCRoomEnd
     void Rematch();
 
     /// <summary>
-    /// Port-only (Redux HD; SPEC-rematch.md): the results' DONE in a match offering REMATCH for every player: the choice
-    /// told to everyone before this game leaves.
+    /// Port-only (Redux HD; SPEC-rematch.md): the results' DONE in a match: in one offering REMATCH for every player, the
+    /// choice told to everyone before this game leaves.
     /// </summary>
-    void Done();
+    /// <returns>
+    /// Whether the results close now. A host's DONE while its step to the room's next session is under way waits for it,
+    /// so that it hands the room on (<see cref="Frame"/> closes them).
+    /// </returns>
+    bool Done();
 
     /// <summary>
     /// Port-only (Redux HD; SPEC-rematch.md): whether this game is in its room's next session (hosted or followed),
@@ -290,7 +294,8 @@ namespace MCRoomEnd
 
     /// <summary>
     /// Each frame, in the menus and at the results: a host's wait for its guests to leave on its word, its internet
-    /// game's way back to its place on the service, and a guest's leave on its host's REMATCH.
+    /// game's way back to its place on the service, and a guest's leave on its host's REMATCH; port-only
+    /// (SPEC-rematch.md): the room's next session hosted and followed, and a host's DONE once it can hand the room on.
     /// </summary>
     void Frame();
 

@@ -41,6 +41,8 @@ namespace MCRematch
         /// for it. In the next session the first of its name to speak for it is.
         /// </summary>
         uint32_t HeardFrom = 0;
+        /// <summary>Its player number in the match (its commander's), -1 for none.</summary>
+        int32_t Number = -1;
     };
 
     /// <summary>
@@ -87,6 +89,12 @@ namespace MCRematch
 
     /// <summary>The choice of the match's player <paramref name="name"/> (None for a name not in the match).</summary>
     MCChoice ChoiceOf(std::string_view name);
+
+    /// <summary>
+    /// The name of the match's player numbered <paramref name="number"/> as it started (empty for none): the results'
+    /// commanders for a game that left the battle's session before them (its host moved the room on meanwhile).
+    /// </summary>
+    std::string_view NameNumbered(int32_t number);
 
     /// <summary>Counts every change of a choice or the start, so a screen can tell when to show them again.</summary>
     uint32_t Changes();

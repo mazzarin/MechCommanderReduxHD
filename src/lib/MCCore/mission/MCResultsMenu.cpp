@@ -796,13 +796,12 @@ void MCResultsScreen::MoveOn()
     // Port-only (Redux HD): a rematch under way closes them itself (network/MCRoomEnd.h).
     if (!MCRoomEnd::Rematching())
     {
-        // Port-only (SPEC-rematch.md): DONE told to everyone first, where every player chooses.
-        if (_Match)
+        // Port-only (SPEC-rematch.md): DONE told to everyone first, where every player chooses; a host's waits for its
+        // step to the room's next session, which then closes the results to hand the room on.
+        if (!_Match || MCRoomEnd::Done())
         {
-            MCRoomEnd::Done();
+            Mission()->LeaveResults();
         }
-
-        Mission()->LeaveResults();
     }
 }
 
