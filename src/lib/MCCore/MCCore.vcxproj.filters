@@ -2940,6 +2940,9 @@
     <ClInclude Include="sprite\MCMechStopsKnown.h">
       <Filter>sprite</Filter>
     </ClInclude>
+    <ClInclude Include="sprite\MCMechStridesKnown.h">
+      <Filter>sprite</Filter>
+    </ClInclude>
     <ClInclude Include="sprite\MCOpeningLists.h">
       <Filter>sprite</Filter>
     </ClInclude>

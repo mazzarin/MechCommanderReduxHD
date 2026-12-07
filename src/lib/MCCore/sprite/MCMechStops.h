@@ -385,6 +385,33 @@ struct MCKnownStops
 [[nodiscard]] std::span<const MCKnownStops> MCKnownStopsTable();
 
 /// <summary>
+/// Port-only (HDStops): how far a planted foot moves back a frame in a tree's 1998 legs art, its walk's and its run's,
+/// in metres: the ground the legs cover a frame where the foot stays put. The art's foot moves back 14-42% less than
+/// the mech covers at its gesture's speed (the Masakari's 18% walking, 25% running), so played at that speed a planted
+/// foot slides. Measured from each tree's legs across the screen by mc_tests --mech-strides-table
+/// (tests/HdArtTests.cpp), which writes the table (sprite/MCMechStridesKnown.h).
+/// </summary>
+struct MCKnownStrides
+{
+    /// <summary>The tree's FIT name, for the logs and the tests.</summary>
+    std::string_view Tree;
+    /// <summary>Its art's hash (MCStopsArtHash: its walk's and run's packets among them).</summary>
+    uint64_t ArtHash = 0;
+    float WalkMetres = 0.0f;
+    float RunMetres = 0.0f;
+};
+
+/// <summary>Port-only (HDStops): every tree's strides the table holds.</summary>
+[[nodiscard]] std::span<const MCKnownStrides> MCKnownStridesTable();
+
+/// <summary>
+/// Port-only (HDStops): the metres a planted foot of <paramref name="tree"/>'s art moves back a frame in its walk or
+/// run (<paramref name="gesture"/>), by its art's hash (as its stops were looked up: MCPrepareStops); none for another
+/// gesture, or art the table hasn't (a mod's), which is drawn as the original plays it.
+/// </summary>
+[[nodiscard]] std::optional<float> MCDrawnStrideMetres(MCSpriteTree& tree, int32_t gesture);
+
+/// <summary>
 /// Port-only (MechBraking): the run's frame a run to walk starts after (FIT RunToRWFrame). The expansion's mechs leave
 /// it 0, which would start the run to walk from any frame of the run; braking, their run plays out first. None: the
 /// run plays out.

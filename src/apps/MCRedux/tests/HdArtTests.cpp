@@ -22615,3 +22615,346 @@ TEST_CASE_ISOLATED("tool: --hd-translucent-check finds translucent frames' solid
                              redrawn.Missing, redrawn.Inside, redrawn.Frames);
     CHECK_EQ(total.Missing, 0u);
 }
+
+// The legs' strides (HDStops' paced legs, sprite/MCMechStops.h's MCKnownStrides): each tree's planted foot against the
+// ground in its 1998 art.
+namespace
+{
+    /// <summary>The rows up from a legs frame's lowest that are its lowest foot's sole.</summary>
+    constexpr int32_t SoleRows = 3;
+    /// <summary>
+    /// The share of the ground's move a frame the sole moves back by at least when its foot stands (the 27 Nov survey's
+    /// stance: the foot moving on the ground under half the mech's speed).
+    /// </summary>
+    constexpr float StanceShare = 0.5f;
+    /// <summary>
+    /// The stride's stored legs facing measured: the fifth of its nine, which walks across the screen.
+    /// </summary>
+    constexpr size_t AcrossFacing = 4;
+    /// <summary>The step the mech is turned by to find each facing's way on the screen, degrees.</summary>
+    constexpr float FacingScanStep = 0.25f;
+    /// <summary>The farthest the table's strides lie from the art's, a share of the art's.</summary>
+    constexpr float StrideTolerance = 0.001f;
+    /// <summary>The share of the ground covered the 1998 art's planted feet move back by, its least and most.</summary>
+    constexpr float LeastFootShare = 0.55f;
+    constexpr float MostFootShare = 0.9f;
+
+    /// <summary>
+    /// A stride gesture's planted foot in the art: pixels back a frame, the ground's at its speed, metres, and the
+    /// frames of the cycle it stands.
+    /// </summary>
+    struct ArtStride
+    {
+        float FootPixels = 0.0f;
+        float GroundPixels = 0.0f;
+        float FootMetres = 0.0f;
+        int32_t StanceFrames = 0;
+    };
+
+    /// <summary>The way on the screen a mech facing <see cref="Facing"/> walks: pixels a world unit.</summary>
+    struct FacingWay
+    {
+        float Facing = 0.0f;
+        float ScreenPerWorld = 0.0f;
+    };
+
+    /// <summary>
+    /// Each facing <paramref name="mech"/> is turned to, a <see cref="FacingScanStep"/> apart, and the screen pixels a
+    /// world unit it walks there (MCBattleMech's update walks along its frame's -j turned an eighth; the screen's
+    /// projection).
+    /// </summary>
+    std::vector<FacingWay> FacingWays(MCBattleMech& mech)
+    {
+        constexpr float WholeTurn = 360.0f;
+        constexpr double EighthTurn = MCMoverMath::HalfPi / 2.0;
+        std::vector<FacingWay> ways;
+
+        for (float degrees = -WholeTurn / 2.0f; degrees < WholeTurn / 2.0f; degrees += FacingScanStep)
+        {
+            MCTestGame::FaceMech(mech, degrees);
+            const MCFrameOfRef frame = mech.GetFrame();
+            MCFrameOfRef turned = frame;
+            MCMoverMath::RotateAboutK(turned, static_cast<float>(std::sin(EighthTurn)),
+                                      static_cast<float>(std::cos(EighthTurn)));
+            const float vx = -turned.J.X;
+            const float vy = -turned.J.Y;
+            ways.push_back({static_cast<float>(MCMoverMath::ExactFrameFacing(frame)),
+                            std::hypot((vx + vy) * MCTerrain::ProjectionCos, (vx - vy) * MCTerrain::ProjectionSin)});
+        }
+
+        return ways;
+    }
+
+    /// <summary>A legs frame's lowest foot's sole: its back and front ends and its row, from the hot spot.</summary>
+    struct FootRows
+    {
+        float Back = 0.0f;
+        float Front = 0.0f;
+        int32_t Bottom = 0;
+    };
+
+    /// <summary>
+    /// The sole of <paramref name="frame"/>'s lowest foot (<see cref="SoleRows"/>); none if it draws nothing.
+    /// </summary>
+    std::optional<FootRows> FootEnds(const DecodedFrame& frame)
+    {
+        const auto drawn = [&](int32_t x, int32_t y)
+        {
+            return frame.Drawn[static_cast<size_t>(y) * static_cast<size_t>(frame.Width) + static_cast<size_t>(x)] != 0;
+        };
+
+        int32_t bottom = -1;
+
+        for (int32_t y = 0; y < frame.Height; ++y)
+        {
+            for (int32_t x = 0; x < frame.Width && bottom != y; ++x)
+            {
+                bottom = drawn(x, y) ? y : bottom;
+            }
+        }
+
+        if (bottom < 0)
+        {
+            return std::nullopt;
+        }
+
+        int32_t back = frame.Width;
+        int32_t front = -1;
+
+        for (int32_t y = std::max(0, bottom - SoleRows + 1); y <= bottom; ++y)
+        {
+            for (int32_t x = 0; x < frame.Width; ++x)
+            {
+                if (drawn(x, y))
+                {
+                    back = std::min(back, x);
+                    front = std::max(front, x);
+                }
+            }
+        }
+
+        return FootRows{static_cast<float>(back + frame.XMin), static_cast<float>(front + frame.XMin),
+                        bottom + frame.YMin};
+    }
+
+    /// <summary>
+    /// The planted foot of <paramref name="tree"/>'s stride gesture <paramref name="gesture"/> in its 1998 legs art at
+    /// the facing across the screen (<see cref="AcrossFacing"/>), each frame placed by its hot spot, as the 27 Nov
+    /// survey measured it (its slides a stance are those it measured in play): a frame's lowest rows are its near
+    /// foot's sole (the far foot stands higher on the screen), which stands in the frames it moves back by over half
+    /// the ground the mech covers a frame at its gesture's speed (<see cref="StanceShare"/>), a frame to the next round
+    /// the loop as it plays; their mean move. None where the art can't be read.
+    /// </summary>
+    std::optional<ArtStride> MeasureArtStride(const std::shared_ptr<MCSpriteTree>& tree, int32_t gesture,
+                                              std::span<const FacingWay> ways)
+    {
+        if (static_cast<size_t>(gesture) >= tree->Gestures.size())
+        {
+            return std::nullopt;
+        }
+
+        // The legs' stored facings of the gesture, in their order in the part PAK.
+        std::set<uint32_t> packets;
+
+        for (const FacingWay& way : ways)
+        {
+            if (const std::optional<MCGesturePacket> where = tree->GesturePacket(gesture, 0, way.Facing))
+            {
+                packets.insert(where->Packet);
+            }
+        }
+
+        if (packets.size() <= AcrossFacing)
+        {
+            return std::nullopt;
+        }
+
+        const uint32_t across = *std::next(packets.begin(), static_cast<std::ptrdiff_t>(AcrossFacing));
+
+        // Its way on the screen at the facing it's drawn for, unmirrored.
+        std::optional<float> screenPerWorld;
+        float nearest = std::numeric_limits<float>::max();
+        std::optional<MCGesturePacket> where;
+
+        for (const FacingWay& way : ways)
+        {
+            const std::optional<MCGesturePacket> packet = tree->GesturePacket(gesture, 0, way.Facing);
+            const std::optional<MCDrawnFacing> drawn = tree->DrawnFacing(gesture, 0, way.Facing);
+
+            if (packet.has_value() && packet->Packet == across && !packet->Reverse && drawn.has_value() &&
+                std::fabs(way.Facing - drawn->Degrees) < nearest)
+            {
+                nearest = std::fabs(way.Facing - drawn->Degrees);
+                screenPerWorld = way.ScreenPerWorld;
+                where = packet;
+            }
+        }
+
+        if (!screenPerWorld.has_value())
+        {
+            return std::nullopt;
+        }
+
+        const std::shared_ptr<MCShape> shape = SpriteManager()->GetMechShapeData(
+            tree->FileNumbers[where->FilePart], where->Packet, where->FilePart, Turn, tree, true);
+
+        if (shape == nullptr || !VfxIsShapeTable(shape->FrameList()))
+        {
+            return std::nullopt;
+        }
+
+        const MCGestureData& data = tree->Gestures[static_cast<size_t>(gesture)];
+        const auto played = static_cast<int32_t>(data.NumFrames);
+        const int32_t stored = VfxShapeCount(shape->FrameList());
+        std::vector<FootRows> ends;
+
+        for (int32_t frame = 0; frame < played && stored > 0; ++frame)
+        {
+            const auto decoded = Decode(shape->FrameList(), std::min(frame, stored - 1));
+            const std::optional<FootRows> foot = decoded.has_value() ? FootEnds(*decoded) : std::nullopt;
+
+            if (!foot.has_value())
+            {
+                return std::nullopt;
+            }
+
+            ends.push_back(*foot);
+        }
+
+        if (!(std::fabs(data.FrameRate) > 0.0f))
+        {
+            return std::nullopt;
+        }
+
+        const float pixelsPerMetre = WorldUnitsPerMeter * *screenPerWorld;
+        const float ground = data.StartVelocity / std::fabs(data.FrameRate) * pixelsPerMetre;
+        std::vector<float> back;
+
+        for (size_t frame = 0; frame < ends.size(); ++frame)
+        {
+            const FootRows& now = ends[frame];
+            const FootRows& next = ends[(frame + 1) % ends.size()];
+            const float moved = (now.Back + now.Front - next.Back - next.Front) / 2.0f;
+
+            if (moved > StanceShare * ground)
+            {
+                back.push_back(moved);
+            }
+        }
+
+        if (back.empty())
+        {
+            return std::nullopt;
+        }
+
+        ArtStride stride;
+        stride.FootPixels = std::accumulate(back.begin(), back.end(), 0.0f) / static_cast<float>(back.size());
+        stride.GroundPixels = ground;
+        stride.StanceFrames = static_cast<int32_t>(back.size());
+        stride.FootMetres = stride.FootPixels / pixelsPerMetre;
+        return stride;
+    }
+} // namespace
+
+/// <summary>
+/// Tool: <c>--mech-strides-table &lt;file&gt;</c> measures every mech tree's walk and run in its 1998 legs art
+/// (MeasureArtStride) and writes the program's table of them (sprite/MCMechStridesKnown.h), each by its art's hash.
+/// </summary>
+TEST_CASE_ISOLATED("tool: --mech-strides-table writes every mech tree's strides for the program's table")
+{
+    const std::optional<std::string_view> out = MCTest::Option("mech-strides-table");
+
+    if (!out.has_value() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::vector<FacingWay> ways = FacingWays(*OwnPlayerMech().Mech);
+    std::string rows;
+    std::set<uint64_t> hashes;
+    std::cout << "tree             legs   walk: foot ground share  slide   run: foot ground share  slide\n";
+
+    for (const std::shared_ptr<MCSpriteTree>& tree : MCTestGame::EveryMechTree())
+    {
+        REQUIRE(tree != nullptr);
+        MCTest::Scope scope(tree->Name);
+        const uint64_t hash = MCStopsArtHash(*tree);
+        REQUIRE(hashes.insert(hash).second);
+        const std::optional<ArtStride> walk = MeasureArtStride(tree, MCStopGesture::Walk, ways);
+        const std::optional<ArtStride> run = MeasureArtStride(tree, MCStopGesture::Run, ways);
+        const auto columns = [](const std::optional<ArtStride>& stride)
+        {
+            return stride.has_value() ? std::format("{:>10.2f} {:>6.2f} {:>5.2f} {:>6.1f}", stride->FootPixels,
+                                                    stride->GroundPixels, stride->FootPixels / stride->GroundPixels,
+                                                    (stride->GroundPixels - stride->FootPixels) *
+                                                        static_cast<float>(stride->StanceFrames))
+                                      : std::format("{:>31}", "-");
+        };
+
+        std::cout << std::format("{:<16} {:>4} {} {}\n", tree->Name, tree->FileNumbers[MCMechPart::Legs], columns(walk),
+                                 columns(run));
+        rows += std::format("        {{\"{}\", 0x{:016x}ull, {}f, {}f}},\n", tree->Name, hash,
+                            walk.has_value() ? walk->FootMetres : 0.0f, run.has_value() ? run->FootMetres : 0.0f);
+    }
+
+    std::ofstream file{std::filesystem::path(*out)};
+    file << "#pragma once\n\n"
+            "// Port-only (HDStops): every shipped mech tree's strides (sprite/MCMechStops.h's MCKnownStrides), "
+            "measured from the\n"
+            "// game's art by mc_tests --mech-strides-table (tests/HdArtTests.cpp), which writes this file. Don't "
+            "edit it.\n\n"
+            "#include \"sprite/MCMechStops.h\"\n\n"
+            "/// <summary>The trees' strides, by their art's hash (MCStopsArtHash).</summary>\n"
+            "inline auto MCMechStridesKnown() -> const std::vector<MCKnownStrides>&\n"
+            "{\n"
+            "    static const std::vector<MCKnownStrides> known = {\n"
+         << rows
+         << "    };\n"
+            "    return known;\n"
+            "}\n";
+    REQUIRE(file.good());
+}
+
+/// <summary>
+/// The table holds every mech tree of the game's data by its art's hash, each stride as its art's planted foot moves
+/// (MeasureArtStride): a tree whose art changed fails here until the table is made again (mc_tests
+/// --mech-strides-table). Every tree's art is short of the ground it covers, as measured 27 Nov (its foot moves back
+/// 55-90% of it).
+/// </summary>
+TEST_CASE_ISOLATED("game: the program's table holds every mech tree's strides, as its art's planted foot moves")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::vector<FacingWay> ways = FacingWays(*OwnPlayerMech().Mech);
+    size_t trees = 0;
+
+    for (const std::shared_ptr<MCSpriteTree>& tree : MCTestGame::EveryMechTree())
+    {
+        REQUIRE(tree != nullptr);
+        MCTest::Scope scope(tree->Name);
+        const uint64_t hash = MCStopsArtHash(*tree);
+        const auto known = std::ranges::find(MCKnownStridesTable(), hash, &MCKnownStrides::ArtHash);
+        REQUIRE(known != MCKnownStridesTable().end());
+        CHECK_EQ(known->Tree, tree->Name);
+        ++trees;
+
+        for (const auto& [gesture, metres] :
+             {std::pair{MCStopGesture::Walk, known->WalkMetres}, std::pair{MCStopGesture::Run, known->RunMetres}})
+        {
+            MCTest::Scope stride(gesture == MCStopGesture::Walk ? "walk" : "run");
+            const std::optional<ArtStride> measured = MeasureArtStride(tree, gesture, ways);
+            REQUIRE(measured.has_value());
+            CHECK(std::fabs(metres - measured->FootMetres) <= StrideTolerance * measured->FootMetres);
+            CHECK(measured->FootPixels >= LeastFootShare * measured->GroundPixels);
+            CHECK(measured->FootPixels <= MostFootShare * measured->GroundPixels);
+            CHECK_EQ(MCDrawnStrideMetres(*tree, gesture), std::optional(metres));
+        }
+    }
+
+    CHECK_EQ(trees, MCKnownStridesTable().size());
+}

@@ -2389,6 +2389,140 @@ namespace
 } // namespace
 
 /// <summary>
+/// With HDStops a mech walking or running on is drawn paced by the ground it covers (MCDrawnMode::Paced): its legs go
+/// on a frame for each MCDrawnStrideMetres it moves, as far as its art's planted foot moves back a frame, so the foot
+/// stays put where, played at its gesture's own rate, the 1998 legs slide 14-42% of the ground (mission 1's mech's walk
+/// 18%, its run 39%), each frame by the ground covered then (none jumps); braking to its move's end (MechBraking), they
+/// reach the frame its stride gives way to the stop at with it, and hand back to its own gestures there: drawn as it
+/// plays through its stop, and standing at its move's end. Without, its legs play at the gesture's own rate, as the
+/// original.
+/// </summary>
+TEST_CASE_ISOLATED("game: with HDStops a walking or running mech's legs are drawn paced by the ground it covers, "
+                   "handing back to its stop")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const auto mech = std::static_pointer_cast<MCBattleMech>(GetMoverFromPartId(0x200));
+    REQUIRE(mech != nullptr);
+    const auto actor = std::static_pointer_cast<MCMechActor>(mech->Appearance);
+    MCSpriteTree& tree = *actor->MechTree;
+    const std::shared_ptr<MCMechWarrior> pilot = mech->GetPilot();
+    Eye()->ChangeTarget(mech, true);
+    constexpr float FrameSeconds = 1.0f / 15.0f;
+    constexpr int32_t SettleFrames = 15;
+    constexpr int32_t MostFrames = 1500;
+    constexpr int32_t StillFrames = 15;
+    constexpr int32_t SteadyFrames = 45;
+    // The move, out and back along one line, and the metres measured: short of where braking claims the move's end and
+    // fits its strides to it (ClaimLeastMetres, or two strides).
+    constexpr float Metres = 300.0f;
+    constexpr float UnmeasuredMetres = 100.0f;
+    constexpr uint32_t RunParam = 1;
+    constexpr float PaceTolerance = 0.01f;
+    // The least a 1998 stride's planted foot slides, a share of the ground (every tree's 14% or more): with room.
+    constexpr float LeastSlide = 0.1f;
+    // The most a frame's step may lie off the ground it covers that frame, frames (none jumps).
+    constexpr float MostOff = 0.05f;
+    // The frames the legs may be drawn on their own once the mech's stop has started (the drawn's way into it).
+    constexpr int32_t MostOwnInStop = 2;
+    constexpr float TurnWay = 180.0f;
+    float way = 10.0f;
+
+    for (const bool run : {false, true})
+    {
+        for (const int stops : {1, 0})
+        {
+            MCTest::Scope scope(std::format("{}, HDStops {}", run ? "running" : "walking", stops));
+            GHdStops = stops;
+            GMechBraking = 1;
+
+            for (int32_t frame = 0; frame < SettleFrames; ++frame)
+            {
+                MCTestGame::RunFrame(FrameSeconds);
+            }
+
+            const int32_t stride = run ? MCStopGesture::Run : MCStopGesture::Walk;
+            const auto count = static_cast<float>(tree.Gestures[static_cast<size_t>(stride)].NumFrames);
+            const std::optional<float> footMetres = MCDrawnStrideMetres(tree, stride);
+            REQUIRE(footMetres.has_value());
+            const double radians = way * MCMoverMath::DegreesToRadians;
+            way += TurnWay;
+            MCVector3D last = mech->GetPosition();
+            const MCVector3D start = last;
+            const float units = Metres * WorldUnitsPerMeter;
+            pilot->OrderMoveToPoint(0, 1, MCOrderOrigin::Player,
+                                    MCVector3D(last.X + static_cast<float>(std::cos(radians)) * units,
+                                               last.Y + static_cast<float>(std::sin(radians)) * units, last.Z),
+                                    -1, run ? RunParam : 0);
+            float metres = 0.0f;
+            float frames = 0.0f;
+            float mostOff = 0.0f;
+            int32_t steady = 0;
+            int32_t ownInStop = 0;
+            std::optional<float> lastLegs;
+            int32_t still = 0;
+
+            for (int32_t frame = 0; frame < MostFrames && still < StillFrames; ++frame)
+            {
+                MCTestGame::RunFrame(FrameSeconds);
+                const MCVector3D at = mech->GetPosition();
+                const float moved = std::hypot(at.X - last.X, at.Y - last.Y) * MetersPerWorldUnit;
+                last = at;
+                // The legs as drawn: the stride drawn on's frame and how far into it, else the mech's own frame.
+                const bool drawnOn = actor->DrawnStride.has_value();
+                const float legs = drawnOn ? actor->DrawnStride->Frame[MCMechPart::Legs]
+                                           : static_cast<float>(actor->CurrentFrame[MCMechPart::Legs]);
+                const bool measured =
+                    std::hypot(at.X - start.X, at.Y - start.Y) * MetersPerWorldUnit < Metres - UnmeasuredMetres;
+                const bool striding = measured && actor->CurrentGesture == stride && !actor->InTransition &&
+                                      actor->DrawnGesture() == stride && (stops == 0 || drawnOn);
+
+                if (striding && lastLegs.has_value())
+                {
+                    const float step = std::fmod(legs - *lastLegs + count, count);
+                    frames += step;
+                    metres += moved;
+                    mostOff = std::max(mostOff, std::fabs(step - moved / *footMetres));
+                    ++steady;
+                }
+
+                lastLegs = striding ? std::optional(legs) : std::nullopt;
+                const bool stopping = actor->CurrentGesture == MCStopGesture::WalkToStand ||
+                                      actor->CurrentGesture == MCStopGesture::RunToWalk;
+                ownInStop += stopping && drawnOn ? 1 : 0;
+                still = actor->CurrentGesture == MCStopGesture::Stand && !actor->InTransition ? still + 1 : 0;
+            }
+
+            REQUIRE(still == StillFrames);
+            REQUIRE(steady >= SteadyFrames);
+            const float paced = frames * *footMetres / metres;
+            std::cout << std::format("  {}, HDStops {}: {:.1f} frames over {:.1f} metres, {:.3f} of the art's pace, a "
+                                     "frame's step at most {:.3f} off its ground's, {} frames drawn on in the stop\n",
+                                     run ? "running" : "walking", stops, frames, metres, paced, mostOff, ownInStop);
+
+            if (stops != 0)
+            {
+                CHECK(std::fabs(paced - 1.0f) < PaceTolerance);
+                CHECK(mostOff < MostOff);
+                CHECK(ownInStop <= MostOwnInStop);
+                CHECK(!actor->DrawnStride.has_value());
+            }
+            else
+            {
+                CHECK(paced < 1.0f - LeastSlide);
+            }
+        }
+    }
+
+    GHdStops = 0;
+    GMechBraking = 0;
+}
+
+/// <summary>
 /// With HDStops a mech whose move is held up mid-stride (its path paused, as a unit in its way pauses it) holds its
 /// stride as drawn while it stands, then goes on from it: mission 1's mech walks or runs 120 metres, paused in the middle
 /// of a stride for a second, or five (it settles to standing; from a run, too far to step in place, it drops to standing
@@ -2507,8 +2641,10 @@ TEST_CASE_ISOLATED("game: with HDStops a mech held up mid-stride holds its strid
 
                 if (f->DrawnGesture != prev->DrawnGesture)
                 {
-                    // Or dropped to standing as the original stops, the mech standing still, from too far to settle.
-                    const bool dropped = !f->Held && f->Gesture == MCStopGesture::Stand && f->Still && !prev->Near;
+                    // Or dropped to standing as the original stops: the mech standing still, from too far to settle; or
+                    // drawn paced, with the mech at its move's end.
+                    const bool dropped = !f->Held && f->Gesture == MCStopGesture::Stand &&
+                                         ((f->Still && !prev->Near) || prev->Mode == MCDrawnMode::Paced);
                     CHECK((byArt(prev->DrawnGesture, f->DrawnGesture) || dropped));
                     continue;
                 }
