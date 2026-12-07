@@ -516,8 +516,9 @@ auto MCLogistics::WriteStartFile(std::string_view scenarioName, std::string_view
     uint32_t numWarriors = 0;
     check(ReadEntry(in, "NumWarriors", numWarriors), " Could not find NumWarriors in Warriors Block ");
     // Per warrior number: the part that uses it (first half) and its new number (second half, from numWarriors).
-    // Port fix: the buffer is always made and cleared (with no warriors the original used the start file's name).
-    std::vector<char> pilotMap(static_cast<size_t>(numWarriors) * 2 + 2, 0);
+    // Port fix: the buffer is always made and cleared (with no warriors the original used the start file's name); its
+    // numbers are int32_t (the original's char wrapped a 128th part or pilot).
+    std::vector<int32_t> pilotMap(static_cast<size_t>(numWarriors) * 2 + 2, 0);
     check(in.SeekBlock("Parts") == 0, " Could not find Parts Block ");
     uint32_t numParts = 0;
     check(ReadEntry(in, "NumParts", numParts), " Could not find NumParts in Parts Block ");
@@ -536,7 +537,7 @@ auto MCLogistics::WriteStartFile(std::string_view scenarioName, std::string_view
             // Port fix: a pilot number past the scenario's warriors wrote past the map.
             if (copy.ULongValue < pilotMap.size())
             {
-                pilotMap[copy.ULongValue] = static_cast<char>(part);
+                pilotMap[copy.ULongValue] = part;
             }
         }
     }
@@ -550,7 +551,7 @@ auto MCLogistics::WriteStartFile(std::string_view scenarioName, std::string_view
             continue;
         }
 
-        pilotMap[numWarriors + warrior] = static_cast<char>(nextWarrior);
+        pilotMap[numWarriors + warrior] = nextWarrior;
         result = in.SeekBlock(std::format("Warrior{}", warrior));
         Assert(result == 0, warrior, " Could not find Warrior Number Block ");
         result = out.WriteBlock(std::format("Warrior{}", nextWarrior++));
@@ -603,9 +604,9 @@ auto MCLogistics::WriteStartFile(std::string_view scenarioName, std::string_view
         copy.String("ObjectProfile", 9, " Could not find ObjectProfile in PartNumber Block ",
                     " Could not write ObjectProfile in PartNumber Block ");
         check(ReadEntry(in, "Pilot", copy.ULongValue), " Could not find Pilot in PartNumber Block ");
-        const char newPilot =
+        const int32_t newPilot =
             numWarriors + copy.ULongValue < pilotMap.size() ? pilotMap[numWarriors + copy.ULongValue] : 0;
-        check(out.WriteIdULong("Pilot", static_cast<uint32_t>(static_cast<int32_t>(newPilot))) > 0,
+        check(out.WriteIdULong("Pilot", static_cast<uint32_t>(newPilot)) > 0,
               " Could not write Pilot in PartNumber Block ");
         copy.Float("PositionX", " Could not find PositionX in PartNumber Block ",
                    " Could not write PositionX in PartNumber Block ");
