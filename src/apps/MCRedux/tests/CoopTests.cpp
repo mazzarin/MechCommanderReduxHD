@@ -52,6 +52,8 @@
 #include "main/MCMissionGlobals.h"
 #include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
+#include "mission/MCMissionEnd.h"
+#include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
 #include "network/MCCoopDrift.h"
 #include "network/MCCoopMessages.h"
@@ -2393,8 +2395,15 @@ namespace
             std::ifstream said(guestResult);
             CHECK_EQ(std::string(std::istreambuf_iterator<char>(said), {}), std::format("{}", run.Result));
 
-            // REMATCH from the results: the guest told, the room hosted again at the campaign's mission.
+            // NEXT MISSION (REMATCH's place: a co-op room's way on with everyone, REPLAY MISSION after a loss; no
+            // player chooses alone) from the results: the guest told, the room hosted again at the campaign's mission.
             MCTwoGames::PlayTo("the results", [] { return Mission()->ResultsUp() && MCRoomEnd::OffersRematch(); });
+            CHECK(!MCRoomEnd::OffersRematchAll());
+            const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
+            REQUIRE(results.has_value());
+            CHECK(results->get().RematchShown());
+            CHECK_EQ(results->get().RematchWord(), std::string(MCMissionEnd::Lost() ? MCResultsMenu::ReplayMissionWord
+                                                                                    : MCResultsMenu::NextMissionWord));
             const std::shared_ptr<MCFidpSession> matchRoom = manager.CurrentSession();
             MCRoomEnd::Rematch();
             MCTwoGames::PlayTo("the room again",

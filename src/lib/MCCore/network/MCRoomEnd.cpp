@@ -19,6 +19,7 @@
 #include "main/MCGameContext.h"
 #include "main/MCGameSession.h"
 #include "main/MCLogistics.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
 #include "network/MCInternetGame.h"
 #include "network/MCLobbyUpdate.h"
@@ -1568,6 +1569,14 @@ auto MCRoomEnd::OffersRematchAll() -> bool
     if (game == nullptr || game->SessionManager == nullptr || LaunchedFromLobby || !MatchRoom.has_value() ||
         MatchRoom->From == MCGames::None || MatchRoom->From == MCGames::Mco || !MCRematch::Kept() ||
         MCRematch::HasStarted() || !NextLine.empty() || DoneWanted)
+    {
+        return false;
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op room goes on with everyone at its
+    // host's NEXT MISSION (OffersRematch, HostAgain: MCCoopSession::RoomReopened), the campaign's next mission; no player
+    // chooses alone.
+    if (MCCoopIds::Played())
     {
         return false;
     }
