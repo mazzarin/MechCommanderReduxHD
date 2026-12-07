@@ -59,6 +59,7 @@
 #include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
 #include "object/MCTeam.h"
+#include "object/MCTrain.h"
 #include "object/MCTrainCar.h"
 #include "platform/MCFileSystem.h"
 
@@ -540,7 +541,8 @@ TEST_CASE("co-op: the digest, drift and resend messages carry what they say, and
     const float nan = std::numeric_limits<float>::quiet_NaN();
     std::memcpy(notANumber.data() + notANumber.size() - sizeof(float), &nan, sizeof(nan));
     CHECK(!MCReadCoopUnits(notANumber).has_value());
-    // A car's (the first unit's) place of more values than a place has, or one that isn't a number (its last value).
+    // A car's (the first unit's) place of more values than a place has, or with a value (each of its position's and
+    // speeds', the message's last) that isn't a finite number: past the map's tiles, as a whole tile's, at any.
     const std::vector<uint8_t> car = MCCoopUnitMessages(std::span(states).first(1)).front();
     REQUIRE(MCReadCoopUnits(car).has_value());
     CHECK(MCReadCoopUnits(car)->front() == states.front());
@@ -549,9 +551,19 @@ TEST_CASE("co-op: the digest, drift and resend messages carry what they say, and
     std::vector<uint8_t> farPlace = car;
     farPlace[placeAt] = static_cast<uint8_t>(MCCoopMaxPlace + 1);
     CHECK(!MCReadCoopUnits(farPlace).has_value());
-    std::vector<uint8_t> placeNotANumber = car;
-    std::memcpy(placeNotANumber.data() + placeNotANumber.size() - sizeof(float), &nan, sizeof(nan));
-    CHECK(!MCReadCoopUnits(placeNotANumber).has_value());
+
+    for (size_t value = 0; value < MCCoopMaxPlace; value++)
+    {
+        for (const float notFinite :
+             {nan, std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity()})
+        {
+            MCTest::Scope entry(std::format("place value {}, {}", value, notFinite));
+            std::vector<uint8_t> placeNotFinite = car;
+            std::memcpy(placeNotFinite.data() + placeNotFinite.size() - (MCCoopMaxPlace - value) * sizeof(float),
+                        &notFinite, sizeof(notFinite));
+            CHECK(!MCReadCoopUnits(placeNotFinite).has_value());
+        }
+    }
 }
 
 /// <summary>
@@ -4031,4 +4043,134 @@ TEST_CASE_ISOLATED("game: two games play 2-5 in co-op with lost and late message
                {{std::string(SweepPortOption), std::string(TrainsLossyPort)},
                 {std::string(SweepSpeedOption), std::string(TrainsLossySpeed)},
                 {std::string(SweepSecondsOption), std::string(TrainsLossySeconds)}});
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a train car's resend whose place would take a car of its
+/// train off the map, or the cells its locks reach past the map's edge, is refused whole: nothing moves, no tile's locks
+/// change, and the mission plays on. A bad or hostile host's place once moved a guest's train there, its cells' locks
+/// then written outside the map's tiles. A place that keeps the train on the map still moves it, and a car off the map (a
+/// train coming onto it) locks no cell. 2-5's train, standing at the mission's start.
+/// </summary>
+TEST_CASE_ISOLATED("game: a train car's resend that would take its train off the map is refused, the map's tiles kept")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // 2-5 is the campaign's eleventh game segment (its scenario 10).
+    constexpr int32_t TrainsSegment = 11;
+    constexpr int32_t FramesAfter = 30;
+    // How near, in world units, a car moved by a place stands to where it was sent (float sums' rounding).
+    constexpr float MovedWithin = 0.01f;
+    REQUIRE(MCTestGame::StartMission(TrainsSegment));
+    std::vector<std::shared_ptr<MCTrainCar>> cars;
+    ObjectList()->FindIf(
+        [&cars](MCBaseObject& object)
+        {
+            if (object.ObjectClass == MCObjectClass::TrainCar)
+            {
+                cars.push_back(std::static_pointer_cast<MCTrainCar>(object.shared_from_this()));
+            }
+
+            return false;
+        });
+    REQUIRE(!cars.empty());
+    std::ranges::sort(cars, {},
+                      [](const std::shared_ptr<MCTrainCar>& car) { return static_cast<int32_t>(car->PartId); });
+    MCTrainCar& lead = *cars.front();
+    const std::shared_ptr<MCTrain> train = lead.Train.lock();
+    REQUIRE(train != nullptr);
+    const auto overlays = []
+    {
+        std::vector<uint32_t> overlay;
+        std::ranges::transform(GameMap().Map, std::back_inserter(overlay), &MCMapTile::Overlay);
+        return overlay;
+    };
+
+    const auto places = [&cars]
+    {
+        std::vector<std::pair<float, float>> place;
+        std::ranges::transform(cars, std::back_inserter(place), [](const std::shared_ptr<MCTrainCar>& car)
+                               { return std::pair(car->GetPosition().X, car->GetPosition().Y); });
+        return place;
+    };
+
+    const std::vector<uint32_t> tiles = overlays();
+    const std::vector<std::pair<float, float>> standing = places();
+    const MCCoopUnitState own = MCCoopStateOf(lead, 0);
+    // Its own place, taken back: on the map, so it is taken, and moves nothing.
+    CHECK(MCCoopSetState(lead, own));
+    CHECK(places() == standing);
+    CHECK(overlays() == tiles);
+
+    // A tile's side in world units, and how far the lead's tile is from the map's last row and column.
+    const float tileSide = 1.0f / MCTerrain::OneOvermetersPerVertex;
+    const MCVector3D at = lead.GetPosition();
+    const auto lastRow = static_cast<float>(GameMap().Height - 1 - MCScenarioMap::TileRowOf(at));
+    const auto lastColumn = static_cast<float>(GameMap().Width - 1 - MCScenarioMap::TileColumnOf(at));
+    const auto shifted = [&own, &at](float x, float y)
+    {
+        MCCoopUnitState state = own;
+        state.Place[static_cast<size_t>(MCCoopPlace::X)] = x;
+        state.Place[static_cast<size_t>(MCCoopPlace::Y)] = y;
+        return state;
+    };
+
+    constexpr float Far = 1.0e9f;
+    const std::array refused{
+        std::pair(std::string_view("far past the right"), shifted(Far, at.Y)),
+        std::pair(std::string_view("far past the top"), shifted(at.X, Far)),
+        std::pair(std::string_view("at the float's end"), shifted(-std::numeric_limits<float>::max(), at.Y)),
+        // The lead on the last row or column: on the map, but its locks reach the row or column past it.
+        std::pair(std::string_view("on the last row"), shifted(at.X, at.Y - lastRow * tileSide)),
+        std::pair(std::string_view("on the last column"), shifted(at.X + lastColumn * tileSide, at.Y)),
+    };
+
+    for (const auto& [where, state] : refused)
+    {
+        MCTest::Scope entry(where);
+        CHECK(!MCCoopSetState(lead, state));
+        CHECK(places() == standing);
+        CHECK(overlays() == tiles);
+    }
+
+    // The mission plays on.
+    for (int32_t frame = 0; frame < FramesAfter; frame++)
+    {
+        MCTestGame::RunFrame(FixedFrameSeconds);
+    }
+
+    // A place a tile down, on the map: the train on its rails moves there as one.
+    const std::vector<std::pair<float, float>> before = places();
+    REQUIRE(MCScenarioMap::TileRowOf(at) + 1 + TrackLockReach < GameMap().Height);
+    CHECK(MCCoopSetState(lead, shifted(lead.GetPosition().X, lead.GetPosition().Y - tileSide)));
+    const std::vector<std::pair<float, float>> after = places();
+
+    for (size_t i = 0; i < cars.size(); i++)
+    {
+        MCTest::Scope entry(std::format("car {}", static_cast<int32_t>(cars[i]->PartId)));
+
+        if (!cars[i]->Derailed && cars[i]->Train.lock() == train)
+        {
+            CHECK(std::abs(after[i].first - before[i].first) < MovedWithin);
+            CHECK(std::abs(after[i].second - (before[i].second - tileSide)) < MovedWithin);
+        }
+    }
+
+    // A car off the map, two rows above its top (as a train coming onto it may be), locks no cell: its cells' locks
+    // reach the row below, still off it.
+    constexpr float RowsAbove = 2.0f;
+    MCTrainCar& last = *cars.back();
+    const MCVector3D home = last.GetPosition();
+    const std::vector<uint32_t> locked = overlays();
+    MCVector3D away(home.X, home.Y + static_cast<float>(MCScenarioMap::TileRowOf(home) + RowsAbove) * tileSide, home.Z);
+    REQUIRE(MCScenarioMap::TileRowOf(away) + TrackLockReach < 0.0);
+    last.SetPosition(away);
+    LockTrackCells(last, train->TrackDirection, 1);
+    LockTrackCells(last, train->TrackDirection, 0);
+    CHECK(overlays() == locked);
+    MCVector3D back = home;
+    last.SetPosition(back);
 }

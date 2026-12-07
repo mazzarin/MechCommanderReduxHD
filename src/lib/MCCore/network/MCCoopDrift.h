@@ -172,7 +172,8 @@ MCCoopUnitState MCCoopStateOf(MCTrainCar& car, uint16_t index);
 
 /// <summary>
 /// Port-only (Redux HD): gives a guest's train car <paramref name="car"/> <paramref name="state"/>, the host's: whether it
-/// could (a car's locations and place). It goes off the rails, is destroyed or wrecked as the host's is (none of it
-/// undone), takes the host's damage, and its train (on the rails) the host's place and speeds.
+/// could (a car's locations and place, a place that keeps every car it moves on the map: MCTrainCar::TakeHostPlace). It
+/// goes off the rails, is destroyed or wrecked as the host's is (none of it undone), takes the host's damage, and its
+/// train (on the rails) the host's place and speeds.
 /// </summary>
 bool MCCoopSetState(MCTrainCar& car, const MCCoopUnitState& state);

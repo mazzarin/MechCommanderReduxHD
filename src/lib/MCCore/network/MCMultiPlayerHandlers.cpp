@@ -1474,9 +1474,9 @@ void HandleAppCoopUnits(uint32_t fromID, std::span<const uint8_t> msg)
 
     for (const MCCoopUnitState& state : *units)
     {
-        if (!game.SetCoopUnitState(state))
+        if (const std::expected<void, std::string> set = game.SetCoopUnitState(state); !set.has_value())
         {
-            Dropped(std::format("a co-op resend of unit {}, not this game's", state.Index), fromID);
+            Dropped(std::format("a co-op resend of {}", set.error()), fromID);
         }
     }
 }

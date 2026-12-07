@@ -22,7 +22,9 @@
 #include "object/MCWeaponShotInfo.h"
 #include "sprite/MCSceneLights.h"
 
+#include <expected>
 #include <map>
+#include <string>
 #include <tuple>
 #include <utility>
 
@@ -655,10 +657,13 @@ public:
     std::optional<MCCoopUnitState> CoopUnitState(size_t index);
 
     /// <summary>
-    /// Port-only (Redux HD): gives co-op's unit <c>state.Index</c> the host's <paramref name="state"/> (MCCoopSetState):
-    /// whether there is one that could take it.
+    /// Port-only (Redux HD): gives co-op's unit <c>state.Index</c> the host's <paramref name="state"/> (MCCoopSetState).
     /// </summary>
-    bool SetCoopUnitState(const MCCoopUnitState& state);
+    /// <returns>
+    /// Nothing, or why not, in a log line's words: no such unit, or one that couldn't take it (its part and the state;
+    /// a train car's place off the map).
+    /// </returns>
+    std::expected<void, std::string> SetCoopUnitState(const MCCoopUnitState& state);
 
     /// <summary>
     /// Adds a turret to the synchronised roster (at most <see cref="MaxTurrets1998"/>; port-only (Redux HD): at most

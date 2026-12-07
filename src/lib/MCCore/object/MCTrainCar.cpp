@@ -417,12 +417,12 @@ auto MCTrainCar::LeaveRails(MCTrain& oldTrain, float angle) -> void
     // Into water: the car (and its one-car train) is gone.
     std::shared_ptr<MCObjectPosition> objectPosition = GetObjPosition();
 
-    // Port fix: the original reads the object position without checking it for null.
-    if (objectPosition != nullptr)
+    // Port fix: the original reads the object position without checking it for null, nor its tile for one on the map.
+    if (objectPosition != nullptr && GameMap().OnMap(objectPosition->TileR, objectPosition->TileC))
     {
         const int32_t tileR = objectPosition->TileR;
         const int32_t tileC = objectPosition->TileC;
-        const MCMapTile& tile = GameMap().Map[GameMap().Width * tileR + tileC];
+        const MCMapTile& tile = GameMap().TileAt(tileR, tileC);
 
         if ((tile.Cells & 0x7f) == 0x2b)
         {
@@ -471,27 +471,35 @@ auto MCTrainCar::HostDecides() -> bool
     return MultiPlayer() != nullptr && MultiPlayer()->IsServer == 0 && MCCoopIds::InForce();
 }
 
-auto MCTrainCar::TakeHostPlace(MCVector3D position, std::optional<std::pair<float, float>> speeds) -> void
+auto MCTrainCar::TakeHostPlace(MCVector3D position, std::optional<std::pair<float, float>> speeds) -> bool
 {
     const std::shared_ptr<MCTrain> train = Train.lock();
 
     if (Derailed || train == nullptr)
     {
+        if (!GameMap().OnMap(position, TrackLockReach))
+        {
+            return false;
+        }
+
         SetPosition(position);
-        return;
+        return true;
     }
 
     // Each car on the rails as the train's own move takes it (MCTrain::Update): its cells freed, moved, its new ones
-    // locked.
+    // locked; none moved unless every one lands on the map with its locked cells.
     const MCVector3D offset = position - GetPosition();
+    std::vector<std::shared_ptr<MCTrainCar>> cars = train->PinCars();
+    std::erase_if(cars, [](const std::shared_ptr<MCTrainCar>& car) { return car->Derailed; });
 
-    for (const std::shared_ptr<MCTrainCar>& car : train->PinCars())
+    if (!std::ranges::all_of(cars, [&offset](const std::shared_ptr<MCTrainCar>& car)
+                             { return GameMap().OnMap(car->GetPosition() + offset, TrackLockReach); }))
     {
-        if (car->Derailed)
-        {
-            continue;
-        }
+        return false;
+    }
 
+    for (const std::shared_ptr<MCTrainCar>& car : cars)
+    {
         LockTrackCells(*car, train->TrackDirection, 0);
         MCVector3D moved = car->GetPosition() + offset;
         car->SetPosition(moved);
@@ -503,6 +511,8 @@ auto MCTrainCar::TakeHostPlace(MCVector3D position, std::optional<std::pair<floa
         train->Speed = speeds->first;
         train->DesiredSpeed = speeds->second;
     }
+
+    return true;
 }
 
 auto MCTrainCar::DerailAsHost() -> void
@@ -557,6 +567,14 @@ auto MCTrainCar::MineCheck() -> void
     int32_t cellR = 0;
     int32_t cellC = 0;
     MCScenarioMap::WorldToMapPos(GetPosition(), tileR, tileC, cellR, cellC);
+
+    // Port fix: the original reads the mines of a car off the map (a train coming onto it) outside the map's tiles.
+    // Off the map there are none.
+    if (!GameMap().OnMap(tileR, tileC))
+    {
+        return;
+    }
+
     // Each side's mines only go off under the other side.
     const uint32_t mine = Alignment == -1 || Alignment == 0 ? GameMap().GetInnerSphereMine(tileR, tileC, cellR, cellC)
                                                             : GameMap().GetClanMine(tileR, tileC, cellR, cellC);
@@ -572,7 +590,7 @@ auto MCTrainCar::MineCheck() -> void
     MCWeaponShotInfo shot;
     shot.Init(nullptr, -2, MineBaseDamage, hitLocation, 0.0f);
     HandleWeaponHit(shot, MultiPlayer() != nullptr ? 1 : 0);
-    MCMapTile& tile = GameMap().Map[GameMap().Width * tileR + tileC];
+    MCMapTile& tile = GameMap().TileAt(tileR, tileC);
 
     if (GetAlignment() == -1 || GetAlignment() == 0)
     {

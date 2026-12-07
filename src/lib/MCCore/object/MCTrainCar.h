@@ -61,7 +61,11 @@ public:
     /// train, whose cars on the rails all move alike (and which takes the host's speed and desired speed, given
     /// <paramref name="speeds"/>); off them, alone.
     /// </summary>
-    void TakeHostPlace(MCVector3D position, std::optional<std::pair<float, float>> speeds);
+    /// <returns>
+    /// Whether it was: not when a car it moves would land off the map, or its locked cells reach past it (TrackLockReach),
+    /// so nothing moves.
+    /// </returns>
+    [[nodiscard]] bool TakeHostPlace(MCVector3D position, std::optional<std::pair<float, float>> speeds);
     /// <summary>
     /// Port-only (Redux HD): off the rails as the host's car went, splitting its train; alone, as the cars the host's
     /// took with it come in their own states.

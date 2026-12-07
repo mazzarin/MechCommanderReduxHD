@@ -59,10 +59,25 @@ auto MCScenarioMap::WorldToMapPos(MCVector3D pos, int32_t& tileR, int32_t& tileC
 
 auto MCScenarioMap::WorldToMapTilePos(MCVector3D pos, int32_t& tileR, int32_t& tileC) -> void
 {
-    tileC = static_cast<int16_t>(static_cast<int32_t>(
-        std::floor(static_cast<double>(MCTerrain::OneOvermetersPerVertex) * pos.X + VerticesMapSideDivTwo())));
-    tileR = static_cast<int16_t>(static_cast<int32_t>(
-        std::floor((static_cast<double>(MetersMapSideDivTwo()) - pos.Y) * MCTerrain::OneOvermetersPerVertex)));
+    tileC = static_cast<int16_t>(static_cast<int32_t>(TileColumnOf(pos)));
+    tileR = static_cast<int16_t>(static_cast<int32_t>(TileRowOf(pos)));
+}
+
+auto MCScenarioMap::TileColumnOf(MCVector3D pos) -> double
+{
+    return std::floor(static_cast<double>(MCTerrain::OneOvermetersPerVertex) * pos.X + VerticesMapSideDivTwo());
+}
+
+auto MCScenarioMap::TileRowOf(MCVector3D pos) -> double
+{
+    return std::floor((static_cast<double>(MetersMapSideDivTwo()) - pos.Y) * MCTerrain::OneOvermetersPerVertex);
+}
+
+auto MCScenarioMap::OnMap(MCVector3D pos, int32_t margin) const -> bool
+{
+    const double row = TileRowOf(pos);
+    const double column = TileColumnOf(pos);
+    return 0.0 <= row && row + margin < Height && 0.0 <= column && column + margin < Width;
 }
 
 auto MCScenarioMap::CellPassable(MCVector3D pos) const -> bool
