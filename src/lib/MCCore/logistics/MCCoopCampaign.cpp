@@ -251,9 +251,6 @@ namespace
     /// <summary>The name a co-op save is made and read under in memory (for the log's lines).</summary>
     constexpr std::string_view CoopImageName = "co-op save";
 
-    /// <summary>A co-op save's kept copy's extension, in the save folder (LOAD GAME lists .sav files only).</summary>
-    constexpr std::string_view CopyExtension = ".coop";
-
     /// <summary><paramref name="reason"/> logged, as the error returned.</summary>
     std::unexpected<std::string> Refused(std::string reason)
     {
@@ -897,7 +894,7 @@ namespace
     /// <summary>The game path of campaign <paramref name="id"/>'s kept copy, in the save folder.</summary>
     std::string CopyPath(std::string_view id)
     {
-        return GamePath(SavePath, id, CopyExtension);
+        return GamePath(SavePath, id, MCCoopCampaign::CopyExtension);
     }
 
     /// <summary>A kept copy read (<see cref="ReadKept"/>): its bytes and its facts.</summary>
@@ -1566,7 +1563,7 @@ std::vector<MCCoopCopy> MCCoopCampaign::Copies()
     std::vector<MCCoopCopy> copies;
 
     // (Each name ends with the extension, the pattern's, case ignored.)
-    for (const std::string& name : MCFileSystem::FindFiles(GamePath(SavePath, "*", CopyExtension)))
+    for (const std::string& name : MCFileSystem::FindFiles(GamePath(SavePath, "*", MCCoopCampaign::CopyExtension)))
     {
         const std::string_view id =
             std::string_view(name).substr(0, name.size() - std::min(name.size(), CopyExtension.size()));
