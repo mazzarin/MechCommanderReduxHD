@@ -563,41 +563,11 @@ auto MCTacticalMap::ReleaseStatusLine() -> void
     GuiSystem().SetCurrentCursor(static_cast<MCCursorType>(0));
 }
 
-auto MCTacticalMap::SetRevealedBitmap(std::string_view fileName) const -> void
-{
-    const std::string gifName = GamePath(TerrainPath, fileName, ".gif");
-
-    if (!FileExists(gifName))
-    {
-        return;
-    }
-
-    MCFile gifFile;
-    gifFile.Open(gifName);
-    const uint32_t size = gifFile.FileSize();
-
-    if (size == 0)
-    {
-        return;
-    }
-
-    std::vector<uint8_t> gif(size);
-    gifFile.Read(gif);
-    gifFile.Close();
-
-    // The mission's picture of the revealed area: one the game can't draw leaves the map unrevealed.
-    if (const std::expected<int32_t, std::string> drawn = VfxGifDraw(VisibilityPort->Frame(), gif); !drawn.has_value())
-    {
-        SDL_Log("MCTacticalMap: %s not drawn: %s", gifName.c_str(), drawn.error().c_str());
-    }
-}
-
 auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
 {
     Zoom = 1;
     InfoObject.reset();
     ZoomOffset = 0;
-    ObjectivesRevealed = false;
     MCHdArt::SetLineArtFrames({}, MCHdArt::LineArtSet::PartDiagram);
     PartShapes = {};
     MapVertexSide = MCTerrain::VerticesBlockSide * MCTerrain::BlocksMapSide;
@@ -616,14 +586,8 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
         MCHdArt::NoteMapPicture(pictureName, picture->Pixels, picture->Width, picture->Height);
     }
 
-    // The fog of war: a port whose pixels are the home side's visible bits.
-    VisibilityPort = std::make_unique<MCGuiPort>();
-    VisibilityPort->Init(MapVertexSide, MapVertexSide);
-    MCRenderer::DestroyTexture(VisibilityPort->Bitmap());
-    VisibilityPort->Bitmap().Pixels = Terrain()->HomeVisibleBits().Window().Pixels;
-    // Port: the fog of war is a kept frame surface: the reveals draw it on the GPU as well as in the flags the game
-    // reads, and the map page samples the GPU's copy instead of uploading the flags whenever they change.
-    MCRenderer::AddFrameSurface(VisibilityPort->SharedBitmap(), true);
+    // The fog of war: a port whose pixels are the home side's visible bits, the battle model's.
+    TacticalInterface()->Battle().OpenFog(MapVertexSide);
 
     const float side = static_cast<float>(MapVertexSide) * static_cast<float>(MapVertexSide);
     MapDiagonal = std::sqrt(side + side) * MCTerrain::MetersPerVertex;
@@ -981,12 +945,9 @@ auto MCTacticalMap::OnDestroy() -> void
 {
     MapPort.reset();
 
-    if (VisibilityPort != nullptr)
+    if (const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface(); tactical != nullptr)
     {
-        // The bitmap's pixels are the visible bits'; the original clears the pane's window first.
-        MCRenderer::RemoveFrameSurface(VisibilityPort->Bitmap());
-        VisibilityPort->Frame().Window.reset();
-        VisibilityPort.reset();
+        tactical->Battle().CloseFog();
     }
 
     for (std::unique_ptr<MCGuiPort>& port : InfoPorts)
@@ -1421,7 +1382,7 @@ auto MCTacticalMap::Display() -> void
     // The original revealed the objectives' areas as it drew the map's units, after the fog of war.
     if (updating && DisplayType == MCTacmapPage::Map)
     {
-        RevealObjectives();
+        TacticalInterface()->Battle().RevealObjectives(MetersPerPixel);
     }
 }
 
@@ -1456,50 +1417,6 @@ auto MCTacticalMap::UpdateMapPage() -> void
     {
         MarkerBlinkTime = 0.0f;
         MarkersLit = !MarkersLit;
-    }
-}
-
-auto MCTacticalMap::RevealObjectives() -> void
-{
-    if (ObjectivesRevealed)
-    {
-        return;
-    }
-
-    // Once a pending objective with a position is found, every objective's area is revealed in the fog of war.
-    const auto numObjectives = static_cast<int32_t>(HomeTeam()->NumObjectives);
-
-    for (int32_t i = 0; i < numObjectives; i++)
-    {
-        const MCScenarioObjective& objective = Scenario()->Objectives[HomeTeam()->FirstObjective + i];
-
-        if (objective.Position[0] == -99.0f || objective.Position[1] == -99.0f || objective.Position[2] == -99.0f ||
-            objective.Status != 0)
-        {
-            continue;
-        }
-
-        for (int32_t j = 0; j < numObjectives; j++)
-        {
-            const MCScenarioObjective& area = Scenario()->Objectives[HomeTeam()->FirstObjective + j];
-
-            if (area.Radius <= 0.0)
-            {
-                continue;
-            }
-
-            const auto column = static_cast<float>(std::floor(static_cast<double>(
-                MCTerrain::OneOvermetersPerVertex * (area.Position[0] - MCTerrain::MapTopLeft3d100.X))));
-            const auto row = static_cast<float>(std::floor(static_cast<double>(
-                MCTerrain::OneOvermetersPerVertex * (MCTerrain::MapTopLeft3d100.Y - area.Position[1]))));
-            const auto xc = static_cast<int32_t>(std::floor(static_cast<double>(column)));
-            const auto yc = static_cast<int32_t>(std::floor(static_cast<double>(row)));
-            const auto radius = static_cast<int32_t>(area.Radius / MetersPerPixel * WorldUnitsPerMeter);
-            VfxEllipseFill(VisibilityPort->Frame(), xc, yc, radius, radius, 0x14);
-        }
-
-        ObjectivesRevealed = true;
-        return;
     }
 }
 

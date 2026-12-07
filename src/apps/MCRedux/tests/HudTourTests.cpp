@@ -400,7 +400,8 @@ TEST_CASE_ISOLATED("game: the HUD tour drives 1998's battle interface through it
     REQUIRE(strip != nullptr);
     REQUIRE(pane != nullptr);
     const auto [viewX, viewY] = Middle(*pane);
-    std::cout << std::format("  objectives revealed as the tour starts: {}\n", map->ObjectivesRevealed);
+    std::cout << std::format("  objectives revealed as the tour starts: {}\n",
+                             TacticalInterface()->Battle().ObjectivesRevealed);
 
     // The palette as a mission shows it at first (windows.fit's ShowPalette, which a test before may have saved off).
     if (!map->PaletteFrame->IsShowing())
@@ -442,12 +443,12 @@ TEST_CASE_ISOLATED("game: the HUD tour drives 1998's battle interface through it
     };
 
     // The objectives' areas revealed in the fog of war (the map page's update does it once, at the mission's start).
-    for (int32_t frame = 0; frame < MostWaitFrames && !map->ObjectivesRevealed; frame++)
+    for (int32_t frame = 0; frame < MostWaitFrames && !TacticalInterface()->Battle().ObjectivesRevealed; frame++)
     {
         MCTestGame::RunFrame(FrameSeconds);
     }
 
-    REQUIRE(map->ObjectivesRevealed);
+    REQUIRE(TacticalInterface()->Battle().ObjectivesRevealed);
     const uint32_t fogRevealed = FogHash();
     const size_t fogRevealedBits = FogBitsSet();
     CHECK(fogRevealedBits > 0);

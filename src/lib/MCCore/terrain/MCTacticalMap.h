@@ -110,12 +110,9 @@ public:
 
     void HideMe(bool hide) override;
 
-    /// <summary>Draws <c>&lt;terrainPath&gt;&lt;name&gt;.gif</c> (the pre-revealed parts) into the fog of war.</summary>
-    void SetRevealedBitmap(std::string_view fileName) const;
-
     /// <summary>
-    /// Builds the MFD at (<paramref name="xPos"/>, <paramref name="yPos"/>): the map ports (the map picture, and
-    /// the fog-of-war port that aliases the visible bits), the backgrounds, tabs, buttons, pages and string tables.
+    /// Builds the MFD at (<paramref name="xPos"/>, <paramref name="yPos"/>): the map picture's port (and opens the
+    /// battle model's fog, MCBattleModel::OpenFog), the backgrounds, tabs, buttons, pages and string tables.
     /// </summary>
     int32_t Init(int32_t xPos, int32_t yPos);
 
@@ -153,13 +150,6 @@ public:
     /// text (once a second), the markers' blink, and the first reveal of the objectives' areas in the fog of war.
     /// </summary>
     void UpdateMapPage();
-
-    /// <summary>
-    /// Port: once a pending objective with a position exists, reveals every objective's area in the fog of war (the
-    /// visible bits game logic reads). The original did it as it drew the map's units, after the fog; the MFD runs it
-    /// after drawing the map page, at the same point of the frame.
-    /// </summary>
-    void RevealObjectives();
 
     /// <summary>Port: draws the info page's unit (what the original's draw drew of it).</summary>
     void DrawInfoPage();
@@ -276,8 +266,6 @@ public:
     bool ShowRanges = true;
     /// <summary>The map picture (<c>&lt;terrainName&gt;.tga</c>).</summary>
     std::unique_ptr<MCGuiPort> MapPort;
-    /// <summary>The fog-of-war port: its bitmap is the visible bits of the home side.</summary>
-    std::unique_ptr<MCGuiPort> VisibilityPort;
     /// <summary>Background of the map page (mfdmwn00.tga).</summary>
     std::unique_ptr<MCGuiPort> MapBackground;
     /// <summary>Background of the info page (mfddwn00.tga).</summary>
@@ -360,8 +348,6 @@ public:
     bool MouseInside = false;
     /// <summary>The map is being dragged.</summary>
     bool MapDragging = false;
-    /// <summary>Set once the objectives' areas have been revealed in the fog of war.</summary>
-    bool ObjectivesRevealed = false;
     /// <summary>Colour remap for the destroyed parts of the diagram (0xff = unchanged; 0xe6 and 0xe8 map to 0x13).</summary>
     MCRegisteredBlock ColorRemap;
     /// <summary>"Calling ..." text of an armed support button.</summary>

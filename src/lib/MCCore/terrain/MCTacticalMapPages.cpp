@@ -6,6 +6,7 @@
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiScrollTextObject.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCMsvcSort.h"
 #include "main/MCMissionGlobals.h"
@@ -492,7 +493,8 @@ auto MCTacticalMap::DrawMapPage() -> void
         vertices[1] = {0x88, 0x22, 0, u[1] - 0x10000, v[1] + 0x10000, 0};
         vertices[2] = {0x88, 0xa4, 0, u[2] - 0x10000, v[2] - 0x10000, 0};
         vertices[3] = {6, 0xa4, 0, u[3] + 0x10000, v[3] - 0x20000, 0};
-        VfxMapPolygon(DisplayPort->Frame(), vertices, VisibilityPort->Bitmap(), VfxMapTransparent);
+        VfxMapPolygon(DisplayPort->Frame(), vertices, TacticalInterface()->Battle().FogPort->Bitmap(),
+                      VfxMapTransparent);
     }
 
     // What each camera window sees, as a rectangle in its colour.

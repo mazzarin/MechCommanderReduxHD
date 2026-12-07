@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "mission/MCScenario.h"
 #include "gui/MCGuiChatWindow.h"
+#include "iface/MCBattleModel.h"
+#include "iface/MCTacticalInterface.h"
 #include "object/MCBuildingMarines.h"
 #include "object/MCCameraDrone.h"
 #include "platform/MCInput.h"
@@ -909,7 +911,7 @@ auto MCScenario::LoadTerrain(MCFitIniFile& file, std::string_view terrainName) -
     // Read from whichever block is current (the TerrainSystem block's, on the game's path).
     if (const MCFitResult<std::string> tacMapGifName = file.Read<std::string>("TacMapGifName"); tacMapGifName)
     {
-        TacticalMap()->SetRevealedBitmap(tacMapGifName->c_str());
+        TacticalInterface()->Battle().DrawRevealedPicture(tacMapGifName->c_str());
     }
 }
 
