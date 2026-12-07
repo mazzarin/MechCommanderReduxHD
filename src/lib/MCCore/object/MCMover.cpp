@@ -1631,6 +1631,11 @@ auto MCMover::StartUp() -> void
     }
 }
 
+auto MCMover::FollowsHost() -> bool
+{
+    return MultiPlayer() != nullptr && MultiPlayer()->IsServer == 0 && MCCoopIds::InForce();
+}
+
 auto MCMover::IsWithdrawing() -> int
 {
     return Pilot.lock()->CurTacOrder.Code == MCTacticalOrderCode::Withdraw ? 1 : 0;

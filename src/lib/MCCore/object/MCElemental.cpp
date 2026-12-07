@@ -18,7 +18,6 @@
 #include "lib/MCVector2D.h"
 #include "lib/MCFitIniFile.h"
 #include "main/MCMissionGlobals.h"
-#include "mission/MCCoopIds.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCAIControl.h"
@@ -788,11 +787,6 @@ auto MCElemental::Incapacitate() -> void
     {
         ObjType->HandleDestruction(*this, 0);
     }
-}
-
-auto MCElemental::FollowsHost() -> bool
-{
-    return MultiPlayer() != nullptr && MultiPlayer()->IsServer == 0 && MCCoopIds::InForce();
 }
 
 auto MCElemental::RemoveMarine(float deathTime) -> void

@@ -158,7 +158,8 @@ MCCoopUnitState MCCoopStateOf(MCMover& mover, uint16_t index);
 /// <summary>
 /// Port-only (Redux HD): gives <paramref name="mover"/> <paramref name="state"/>, the host's: whether it could (its
 /// locations' counts the mover's). A change of status goes through the mover's own (shut down, started up, disabled,
-/// its pilot told); a unit disabled here stays so.
+/// its pilot told), and the host's destruction through its type's (blown apart, its wreck and explosion: a guest's game
+/// leaves that to the host's, MCMover::FollowsHost); a unit disabled here stays so.
 /// </summary>
 bool MCCoopSetState(MCMover& mover, const MCCoopUnitState& state);
 

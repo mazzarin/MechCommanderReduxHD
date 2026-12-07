@@ -219,6 +219,12 @@ public:
     virtual void Disable(uint32_t cause);
     virtual void ShutDown();
     virtual void StartUp();
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Who decides what"): whether this game follows the host's for
+    /// its movers (a co-op guest's), deciding nothing that the moment its hits land would decide otherwise: an Elemental's
+    /// collisions' damage and its marine taken off off the screen, whether a 'Mech's lost center torso blows it apart.
+    /// </summary>
+    static bool FollowsHost();
     virtual void DestroyBodyLocation(int32_t location) {}
     virtual void CalcCriticalHit(int32_t hitLocation) {}
     virtual int InjureBodyLocation(int32_t bodyLocation, float damage) { return 0; }

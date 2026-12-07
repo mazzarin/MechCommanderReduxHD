@@ -6,6 +6,7 @@
 #include "object/MCElemental.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
+#include "object/MCObjectType.h"
 #include "object/MCTrain.h"
 #include "object/MCTrainCar.h"
 
@@ -29,7 +30,7 @@ namespace
         Shut = 5,
     };
 
-    /// <summary>The cause a resend's disabling gives the pilot's alarm: none of the game's own.</summary>
+    /// <summary>The cause a resend's disabling or destruction gives the pilot's alarm: none of the game's own.</summary>
     constexpr uint32_t ResentCause = 0;
 
     /// <summary>The status co-op compares for <paramref name="status"/>, a mover's.</summary>
@@ -85,6 +86,21 @@ namespace
         if (state.Status >= MCCoopStatus::Disabled && CoopStatusOf(elemental.Status) < MCCoopStatus::Disabled)
         {
             elemental.Incapacitate();
+        }
+    }
+
+    /// <summary>
+    /// Blows <paramref name="mover"/> apart as the host's game did, by its type's own (its wreck, explosion and crater, its
+    /// pilot told): a guest's game leaves that to the host's (MCMover::FollowsHost). Set bare where the type doesn't (a
+    /// withdrawing unit's withdraws it).
+    /// </summary>
+    void Destroy(MCMover& mover)
+    {
+        mover.ObjType->HandleDestruction(mover, ResentCause);
+
+        if (mover.IsDestroyed() == 0)
+        {
+            mover.Status = Destroyed;
         }
     }
 
@@ -462,10 +478,9 @@ bool MCCoopSetState(MCMover& mover, const MCCoopUnitState& state)
         mover.StartUp();
     }
 
-    // Blown apart: as the mover's own disabling leaves a unit with none of its body left.
-    if (state.Status == MCCoopStatus::Destroyed && mover.IsDisabled() != 0)
+    if (state.Status == MCCoopStatus::Destroyed && mover.IsDestroyed() == 0)
     {
-        mover.Status = Destroyed;
+        Destroy(mover);
     }
 
     mover.SetExists(state.Exists);
