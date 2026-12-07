@@ -8539,64 +8539,60 @@ namespace
     }
 
     /// <summary>
-    /// With <c>--hd-footprints-on 1</c>, turns HDFootprints on (GHdFootprints): footprints under the feet as drawn. The
-    /// ring of footprints and craters keeps the mission's length (three times it needs PREFS, read as the mission starts,
-    /// before its ring is made).
+    /// With <c>--&lt;name&gt; 1</c>, turns <paramref name="setting"/> on and says so (<paramref name="on"/>); with
+    /// <c>--&lt;name&gt; 0</c>, turns it off (the recorder starts from the player's game, every HD setting on).
     /// </summary>
-    void FootprintsFromOptions()
+    void SwitchFromOption(std::string_view name, int& setting, std::string_view on)
     {
-        if (MCTest::Option("hd-footprints-on").has_value())
+        const std::optional<std::string_view> given = MCTest::Option(name);
+
+        if (!given.has_value())
         {
-            GHdFootprints = 1;
-            std::cout << "  footprints: under the feet\n";
+            return;
+        }
+
+        setting = *given == "0" ? 0 : 1;
+
+        if (setting != 0)
+        {
+            std::cout << std::format("  {}\n", on);
         }
     }
 
     /// <summary>
+    /// With <c>--hd-footprints-on 1</c>, turns HDFootprints on (GHdFootprints): footprints under the feet as drawn; 0
+    /// turns it off. The ring of footprints and craters keeps the mission's length (three times it needs PREFS, read as
+    /// the mission starts, before its ring is made).
+    /// </summary>
+    void FootprintsFromOptions()
+    {
+        SwitchFromOption("hd-footprints-on", GHdFootprints, "footprints: under the feet");
+    }
+
+    /// <summary>
     /// With <c>--hd-turns 1</c>, turns HDTurns on (GHdTurns): mechs drawn turning eased, their legs between facings where
-    /// the pack has the middles.
+    /// the pack has the middles; 0 turns it off. As much for <c>--hd-smooth-place</c> and <c>--hd-smooth-camera</c>
+    /// (PREFS HDSmoothMotion turns both on).
     /// </summary>
     void TurnsFromOptions()
     {
-        if (MCTest::Option("hd-turns").has_value())
-        {
-            GHdTurns = 1;
-            std::cout << "  turns: eased, legs between facings\n";
-        }
-
+        SwitchFromOption("hd-turns", GHdTurns, "turns: eased, legs between facings");
         // HDSmoothPlace: mechs drawn where they are, past the original's whole pixels.
-        if (MCTest::Option("hd-smooth-place").has_value())
-        {
-            GHdSmoothPlace = 1;
-            std::cout << "  smooth place: mechs drawn between the original's pixels\n";
-        }
-
+        SwitchFromOption("hd-smooth-place", GHdSmoothPlace, "smooth place: mechs drawn between the original's pixels");
         // HDSmoothCamera: the world view moved by the camera's place between the original's pixels.
-        if (MCTest::Option("hd-smooth-camera").has_value())
-        {
-            GHdSmoothCamera = 1;
-            std::cout << "  smooth camera: the view moved between the original's pixels, by whole drawn pixels\n";
-        }
+        SwitchFromOption("hd-smooth-camera", GHdSmoothCamera,
+                         "smooth camera: the view moved between the original's pixels, by whole drawn pixels");
     }
 
     /// <summary>
     /// With <c>--hd-stops 1</c>, turns HDStops on (GHdStops): a mech stopped mid-stride with its move held up holds its
     /// stride and walks on from it; with <c>--mech-braking 1</c>, MechBraking (GMechBraking): mechs brake to a halt
-    /// through their stopping art where their moves end.
+    /// through their stopping art where their moves end. 0 turns either off.
     /// </summary>
     void StopsFromOptions()
     {
-        if (MCTest::Option("hd-stops").has_value())
-        {
-            GHdStops = 1;
-            std::cout << "  stops: strides held while held up\n";
-        }
-
-        if (MCTest::Option("mech-braking").has_value())
-        {
-            GMechBraking = 1;
-            std::cout << "  mech braking: halts through the stopping art\n";
-        }
+        SwitchFromOption("hd-stops", GHdStops, "stops: strides held while held up");
+        SwitchFromOption("mech-braking", GMechBraking, "mech braking: halts through the stopping art");
     }
 
     /// <summary>
@@ -15983,6 +15979,58 @@ namespace
         return value;
     }
 
+    /// <summary>
+    /// The HD settings (main/MCHdSettings.h, in its order) a showcase run starts from: the player's game, each as the
+    /// personal build has it (gameplay's too: UseHdByDefault, UsePersonalGameplay), or with <paramref name="original"/>
+    /// the 1998 game's; then <c>--hd-set &lt;Key&gt;=&lt;value&gt;,...</c> over them (a setting's PREFS key and value,
+    /// kept to its choices), so one take turns a single setting off or on.
+    /// </summary>
+    std::vector<int32_t> ShowcaseSettings(bool original)
+    {
+        const std::span<const MCHdSettings::MCSetting> all = MCHdSettings::All();
+        std::vector<int32_t> values;
+
+        for (const MCHdSettings::MCSetting& setting : all)
+        {
+            values.push_back(original ? setting.Original : setting.Personal);
+        }
+
+        const std::optional<std::string_view> given = MCTest::Option("hd-set");
+
+        for (const auto part : given.value_or("") | std::views::split(','))
+        {
+            const std::string_view pair(part.begin(), part.end());
+            const size_t equals = pair.find('=');
+            const std::string_view key = pair.substr(0, equals);
+            const auto found = std::ranges::find(all, key, &MCHdSettings::MCSetting::Key);
+            int32_t value = 0;
+
+            if (pair.empty())
+            {
+                continue;
+            }
+
+            if (equals == std::string_view::npos || found == all.end() ||
+                std::from_chars(pair.data() + equals + 1, pair.data() + pair.size(), value).ec != std::errc{})
+            {
+                FAIL(std::format("--hd-set: '{}' is no <Key>=<value> of an HD setting (main/MCHdSettings.cpp)", pair));
+            }
+
+            values[static_cast<size_t>(found - all.begin())] = std::clamp(value, found->Least, found->Most);
+        }
+
+        return values;
+    }
+
+    /// <summary>The value of <paramref name="key"/> among <paramref name="values"/> (MCHdSettings' order).</summary>
+    int32_t SettingOf(std::span<const int32_t> values, std::string_view key)
+    {
+        const std::span<const MCHdSettings::MCSetting> all = MCHdSettings::All();
+        const auto found = std::ranges::find(all, key, &MCHdSettings::MCSetting::Key);
+        REQUIRE(found != all.end());
+        return values[static_cast<size_t>(found - all.begin())];
+    }
+
     /// <summary>A showcase option's frames (<c>--showcase-&lt;name&gt; &lt;n&gt;,&lt;n&gt;...</c>), else none.</summary>
     std::vector<int32_t> ShowcaseFrames(std::string_view name)
     {
@@ -16036,15 +16084,21 @@ namespace
 
 /// <summary>
 /// Tool: <c>--showcase &lt;pack&gt; --shots &lt;folder&gt;</c> records a mission's battle (<c>--mission &lt;n&gt;</c>,
-/// default 1) for a before/after video, picture and sound: the game booted with its original sound on (so pilots'
-/// videos play with their radio calls), into a mixer without a device whose mix is taken frame by frame, drawn as --hd-pack's
-/// pictures are (<c>--window</c>), the player's mechs (up to 12) sent at the nearest enemy as --hd-audit plays it. Each of
+/// default 1) for a before/after video, picture and sound, as the player's game plays it: every HD setting as the
+/// personal build has it, gameplay's too (main/MCHdSettings.h; with <c>--hd-original 1</c> the 1998 game's, every one
+/// off and the original's art), then <c>--hd-set &lt;Key&gt;=&lt;value&gt;,...</c> over them (PREFS keys: HDFootprints=0
+/// takes the 1998 footprints into a take of the player's game), the HD flags below tuning those on (--hd-lighting's
+/// strengths...) or turning one off (<c>--hd-turns 0</c>); the log's <c>settings:</c> line lists every one as played.
+/// The game booted with its sound on (so pilots' videos play with their radio calls), into a mixer without a device
+/// whose mix is taken frame by frame, drawn as --hd-pack's pictures are (<c>--window</c>), the player's mechs (up to 12)
+/// sent at the nearest enemy as --hd-audit plays it. Each of
 /// <c>--showcase-frames &lt;n&gt;</c> frames (default 900: 30 seconds at 30 a second) from frame
 /// <c>--showcase-from &lt;n&gt;</c> on (default 0; the earlier ones are played, their sound mixed and dropped) is saved
 /// as <c>frames/NNNNN.png</c>, or with <c>--showcase-video 1</c> into <c>video.mp4</c>, or not at all with
 /// <c>--showcase-pictures 0</c>, and its share of the mix appended to <c>sound.f32</c> (48 kHz stereo, 32-bit float),
-/// with HD art on from the pack, or with <c>--hd-original 1</c> off; the sound is the original's, or the pack's with
-/// <c>--showcase-hd-audio &lt;n&gt;</c> (PREFS HDAudio), at the preferences' levels or
+/// with HD art on from the pack, or with <c>--hd-original 1</c> off; the sound as the settings have it (the pack's in
+/// the player's game, the original's in 1998's), or as <c>--showcase-hd-audio &lt;n&gt;</c> (PREFS HDAudio) says, at
+/// the preferences' levels or
 /// <c>--showcase-volumes &lt;music&gt;,&lt;radio&gt;,&lt;effects&gt;</c>; <c>--showcase-frames 0</c> scouts two
 /// minutes, saving only a look every
 /// <c>--showcase-peek &lt;n&gt;</c> frames (<c>peek/NNNNN.png</c>). Staging, all optional, a mech named by its place
@@ -16098,7 +16152,9 @@ namespace
 /// the game's hits wear the rest of its armor, so its bars fall as it is hit (<c>--showcase-wear</c> sends the enemy
 /// mechs nearest a mech at it from a frame on, to wear it down). The player's mechs are printed first, and
 /// each second's mix level, state and the force's health bars.
-/// A run plays out the same every time, so the two runs differ only in how they look and sound.
+/// A run plays out the same every time, so two runs with the same gameplay settings (MechBraking, MoreUnits,
+/// RepairWalkOut) and sound differ only in how they look and sound; a 1998 run (--hd-original 1) parts from the
+/// player's game where its rules differ (a mech braking to a stop).
 /// </summary>
 TEST_CASE_ISOLATED("tool: --showcase records a mission's battle, picture and sound, for a before/after video")
 {
@@ -16157,10 +16213,14 @@ TEST_CASE_ISOLATED("tool: --showcase records a mission's battle, picture and sou
     MCTestContextScope scope;
     scope.Context().SetAudio(std::make_unique<MCNullAudioDevice>());
     MCTestGame::BootOptions.Sound = true;
-    // The original's sound unless --showcase-hd-audio <n> (PREFS HDAudio) says otherwise: the radio's lines last as long
-    // in each run, so when the next one starts, and the dice it takes, match (HD audio's lines differ by a few samples,
-    // enough to part an HD audio run from an original one within minutes; HD audio runs keep in step with each other).
-    const int32_t hdAudio = ShowcaseOption("hd-audio", HdAudioOff);
+    // The player's game, every HD setting as the personal build has it, or with --hd-original 1 the 1998 game's; with
+    // --hd-set's over them (ShowcaseSettings); the HD flags after tune them or turn more on.
+    const std::vector<int32_t> settings = ShowcaseSettings(original);
+    // The sound as the settings have it unless --showcase-hd-audio <n> (PREFS HDAudio) says otherwise: the radio's lines
+    // last as long in each run, so when the next one starts, and the dice it takes, match (HD audio's lines differ by a
+    // few samples, enough to part an HD audio run from an original one within minutes; HD audio runs keep in step with
+    // each other).
+    const int32_t hdAudio = ShowcaseOption("hd-audio", SettingOf(settings, "HDAudio"));
     // --showcase-volumes <music>,<radio>,<effects> (PREFS' 0-127 levels; the preferences' defaults otherwise): two runs
     // differing only by one kind's level at 0 differ by that kind's own sound.
     const std::vector<int32_t> volumes = ShowcaseFrames("volumes");
@@ -16169,6 +16229,8 @@ TEST_CASE_ISOLATED("tool: --showcase records a mission's battle, picture and sou
     REQUIRE((volumes.empty() || volumes.size() == VolumeKinds));
     MCTestGame::BootOptions.Started = [&]
     {
+        // Once PREFS are read.
+        MCHdSettings::Restore(settings);
         GHdAudio = hdAudio;
         MCHdArt::SetPackFolder(original ? std::filesystem::path() : packFolder);
 
@@ -16190,6 +16252,14 @@ TEST_CASE_ISOLATED("tool: --showcase records a mission's battle, picture and sou
 
     std::optional<MCHdArtOn> hdArt;
     StartPictures(*pack, hdArt, spec->Mission);
+    std::string settingsLine;
+
+    for (const MCHdSettings::MCSetting& setting : MCHdSettings::All())
+    {
+        settingsLine += std::format("{}{} {}", settingsLine.empty() ? "" : ", ", setting.Key, setting.Value.get());
+    }
+
+    std::cout << std::format("  settings: {}\n", settingsLine);
     const std::shared_ptr<MCSoundRenderer> sound = MCGameContext::Current().SoundRenderer();
     REQUIRE(sound != nullptr);
     REQUIRE(!sound->Mixer().HasDevice());
