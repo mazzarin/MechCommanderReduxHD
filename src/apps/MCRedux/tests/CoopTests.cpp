@@ -12,6 +12,10 @@
 #include "abl/MCAblEffects.h"
 #include "abl/MCAblRuntime.h"
 #include "abl/MCAblSymbolTable.h"
+#include "ai/MCGlobalMap.h"
+#include "ai/MCMoveGeometry.h"
+#include "ai/MCMoveSystem.h"
+#include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
 #include "gui/MCScreenChange.h"
 #include "lib/MCFile.h"
@@ -48,6 +52,7 @@
 #include "object/MCCommander.h"
 #include "object/MCForces.h"
 #include "object/MCMechWarrior.h"
+#include "object/MCMiscTerrainObject.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
 #include "object/MCObjectQueue.h"
@@ -2198,15 +2203,17 @@ namespace
     /// <summary>
     /// Whether the orders give aim <paramref name="key"/> up: the players' lead (the same unit) has kept within
     /// SweepStuckMeters of one place for SweepStuckSeconds, whatever the aims meanwhile, so this one is given up for
-    /// SweepGiveUpSeconds.
+    /// SweepGiveUpSeconds. Ground gained in place (<paramref name="groundGained"/>: a forest burnt down) starts the clock
+    /// again.
     /// </summary>
-    bool GiveUpWhenStuck(MCMover& lead, int32_t key)
+    bool GiveUpWhenStuck(MCMover& lead, int32_t key, bool groundGained)
     {
         static int32_t leadPart = 0;
         static MCVector3D anchor;
         static float anchored = 0.0f;
 
-        if (static_cast<int32_t>(lead.PartId) != leadPart || lead.DistanceFrom(anchor) > SweepStuckMeters)
+        if (groundGained || static_cast<int32_t>(lead.PartId) != leadPart ||
+            lead.DistanceFrom(anchor) > SweepStuckMeters)
         {
             leadPart = static_cast<int32_t>(lead.PartId);
             anchor = lead.GetPosition();
@@ -2225,12 +2232,182 @@ namespace
     }
 
     /// <summary>
+    /// The tiles of the open ground the players' lead can walk to when it is boxed in: the passable cells reached from its
+    /// own, stepping as the path finder does (a diagonal step past an open side), fewer than one sector of the global map
+    /// holds. None when the ground reaches that far: the lead isn't boxed in. 1-2 drops the force in a forest clearing of
+    /// 23 tiles, which its briefing has it burn its way out of (1998's design).
+    /// </summary>
+    std::optional<std::vector<bool>> BoxedInGround(MCMover& lead)
+    {
+        const MCScenarioMap& map = GameMap();
+        const int32_t rows = map.Height * MapCellDim;
+        const int32_t cols = map.Width * MapCellDim;
+        const int32_t sector = GlobalMoveMap().SectorDim;
+        const size_t mostCells = static_cast<size_t>(sector * sector * MapCellDim * MapCellDim);
+        const auto open = [&map, rows, cols](int32_t r, int32_t c)
+        {
+            return r >= 0 && r < rows && c >= 0 && c < cols &&
+                   map.TileAt(r / MapCellDim, c / MapCellDim).GetCellPassable(r % MapCellDim, c % MapCellDim) != 0;
+        };
+
+        int32_t tileR = 0;
+        int32_t tileC = 0;
+        int32_t cellR = 0;
+        int32_t cellC = 0;
+        MCScenarioMap::WorldToMapPos(lead.GetPosition(), tileR, tileC, cellR, cellC);
+
+        // Off the map (a unit leaving it): no ground of its own to be boxed in on.
+        if (!map.OnMap(tileR, tileC))
+        {
+            return std::nullopt;
+        }
+
+        const auto index = [cols](int32_t r, int32_t c) { return static_cast<size_t>(r * cols + c); };
+        std::vector<bool> seen(static_cast<size_t>(rows * cols));
+        std::vector<std::pair<int32_t, int32_t>> reached{{tileR * MapCellDim + std::clamp(cellR, 0, MapCellDim - 1),
+                                                          tileC * MapCellDim + std::clamp(cellC, 0, MapCellDim - 1)}};
+        seen[index(reached.front().first, reached.front().second)] = true;
+
+        for (size_t next = 0; next < reached.size(); next++)
+        {
+            if (reached.size() >= mostCells)
+            {
+                return std::nullopt;
+            }
+
+            const auto [r, c] = reached[next];
+
+            for (int32_t dr = -1; dr <= 1; dr++)
+            {
+                for (int32_t dc = -1; dc <= 1; dc++)
+                {
+                    const bool diagonal = dr != 0 && dc != 0;
+
+                    if ((dr == 0 && dc == 0) || !open(r + dr, c + dc) || seen[index(r + dr, c + dc)] ||
+                        (diagonal && !open(r + dr, c) && !open(r, c + dc)))
+                    {
+                        continue;
+                    }
+
+                    seen[index(r + dr, c + dc)] = true;
+                    reached.emplace_back(r + dr, c + dc);
+                }
+            }
+        }
+
+        std::vector<bool> tiles(static_cast<size_t>(map.Width * map.Height));
+
+        for (const auto& [r, c] : reached)
+        {
+            tiles[static_cast<size_t>((r / MapCellDim) * map.Width + c / MapCellDim)] = true;
+        }
+
+        return tiles;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="forest"/> is alight: it burns down by itself, its cells opening when the fire ends
+    /// (MCFire's end, MCMiscTerrainObject::SetDamage); more hits only make it burn longer. A hit reaching its damage
+    /// level marks it destroyed (IsDestroyed) while it still burns, its cells still shut.
+    /// </summary>
+    bool Alight(MCMiscTerrainObject& forest)
+    {
+        return !forest.Destroyed && (forest.FireObject != nullptr || forest.IsDestroyed() != 0);
+    }
+
+    /// <summary>
+    /// The forest the players' lead burns its way out through, as a player does: when it is boxed in (BoxedInGround) and
+    /// <paramref name="aim"/> is off its ground, the forest on or beside that ground nearest the aim whose cells are still
+    /// shut (one alight among them: Alight), not given up. None when the lead isn't boxed in, the aim is on or beside its
+    /// ground, or no forest borders it.
+    /// </summary>
+    std::shared_ptr<MCMiscTerrainObject> ForestInTheWay(MCMover& lead, MCVector3D aim)
+    {
+        const std::optional<std::vector<bool>> ground = BoxedInGround(lead);
+
+        if (!ground.has_value())
+        {
+            return nullptr;
+        }
+
+        const MCScenarioMap& map = GameMap();
+        const auto onOrBeside = [&map, &ground](int32_t tileR, int32_t tileC)
+        {
+            for (int32_t r = tileR - 1; r <= tileR + 1; r++)
+            {
+                for (int32_t c = tileC - 1; c <= tileC + 1; c++)
+                {
+                    if (map.OnMap(r, c) && (*ground)[static_cast<size_t>(r * map.Width + c)])
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        };
+
+        int32_t tileR = 0;
+        int32_t tileC = 0;
+        int32_t cellR = 0;
+        int32_t cellC = 0;
+        MCScenarioMap::WorldToMapPos(aim, tileR, tileC, cellR, cellC);
+
+        if (onOrBeside(tileR, tileC))
+        {
+            return nullptr;
+        }
+
+        std::shared_ptr<MCMiscTerrainObject> nearest;
+        double nearestDistance = std::numeric_limits<double>::max();
+        ObjectList()->FindIf(
+            [&](MCBaseObject& object)
+            {
+                if (object.ObjectClass != MCObjectClass::MiscTerrainObject)
+                {
+                    return false;
+                }
+
+                const auto forest = std::dynamic_pointer_cast<MCMiscTerrainObject>(object.shared_from_this());
+
+                if (forest == nullptr || forest->Kind != MCMiscTerrainKind::Forest || forest->Destroyed ||
+                    GivenUp(static_cast<int32_t>(forest->PartId)))
+                {
+                    return false;
+                }
+
+                int32_t forestR = 0;
+                int32_t forestC = 0;
+                int32_t forestCellR = 0;
+                int32_t forestCellC = 0;
+                MCScenarioMap::WorldToMapPos(forest->GetPosition(), forestR, forestC, forestCellR, forestCellC);
+
+                if (!onOrBeside(forestR, forestC))
+                {
+                    return false;
+                }
+
+                MCVector3D at = aim;
+
+                if (const double distance = forest->DistanceFrom(at); distance < nearestDistance)
+                {
+                    nearest = forest;
+                    nearestDistance = distance;
+                }
+
+                return false;
+            });
+        return nearest;
+    }
+
+    /// <summary>
     /// The sweep's orders, the same for every mission and on every game: each of <paramref name="commander"/>'s units still
     /// up, as a player's click orders it, fights the enemy unit nearest the players' lead when one is near; else captures
     /// the nearest building the script has made capturable; else makes for the next objective's place the script has
     /// set; else attacks the enemy unit nearest the lead wherever it is; else the nearest building the script names that
-    /// isn't the players' (nor to capture); else the enemy's nearest building or turret. An aim the lead gets nowhere with
-    /// is given up for a while (GiveUpWhenStuck).
+    /// isn't the players' (nor to capture); else the enemy's nearest building or turret. A lead boxed in away from its aim
+    /// burns the forest in the way first (ForestInTheWay). An aim the lead gets nowhere with is given up for a while
+    /// (GiveUpWhenStuck).
     /// </summary>
     void OrderSweep(int32_t commander)
     {
@@ -2297,10 +2474,29 @@ namespace
         static std::string aim;
         static float aimSaid = 0.0f;
         MCVector3D at = place.has_value() ? place->At : target->GetPosition();
-        std::string now = place.has_value() ? std::format("make for ({:.0f}, {:.0f})", at.X, at.Y)
-                          : code == MCTacticalOrderCode::Capture
-                              ? std::format("capture part {}", static_cast<int32_t>(target->PartId))
-                              : std::format("attack part {}", static_cast<int32_t>(target->PartId));
+        const std::shared_ptr<MCMiscTerrainObject> forest = ForestInTheWay(*lead, at);
+        // The last round's forest burnt down since, its cells open: ground gained, though the lead hasn't moved.
+        static std::weak_ptr<MCMiscTerrainObject> burning;
+        const std::shared_ptr<MCMiscTerrainObject> burnt = burning.lock();
+        const bool groundGained = burnt != nullptr && burnt->Destroyed;
+        burning = forest;
+
+        if (forest != nullptr)
+        {
+            target = forest;
+            place.reset();
+            code = MCTacticalOrderCode::AttackObject;
+            at = target->GetPosition();
+        }
+
+        const bool waitForFire = forest != nullptr && Alight(*forest);
+        std::string now =
+            place.has_value() ? std::format("make for ({:.0f}, {:.0f})", at.X, at.Y)
+            : waitForFire ? std::format("wait for forest part {} to burn down", static_cast<int32_t>(target->PartId))
+            : forest != nullptr ? std::format("burn forest part {}", static_cast<int32_t>(target->PartId))
+            : code == MCTacticalOrderCode::Capture
+                ? std::format("capture part {}", static_cast<int32_t>(target->PartId))
+                : std::format("attack part {}", static_cast<int32_t>(target->PartId));
 
         if (now != aim || ScenarioTime - aimSaid >= AimSaidEvery)
         {
@@ -2311,8 +2507,15 @@ namespace
             aimSaid = ScenarioTime;
         }
 
+        // The forest in the way is alight: no orders until it burns down (more fire would only make it burn longer).
+        if (waitForFire)
+        {
+            return;
+        }
+
         if (GiveUpWhenStuck(*lead,
-                            place.has_value() ? PlaceKey(place->Objective) : static_cast<int32_t>(target->PartId)))
+                            place.has_value() ? PlaceKey(place->Objective) : static_cast<int32_t>(target->PartId),
+                            groundGained))
         {
             std::cout << std::format("  {:.0f} s: gave {} up for {:.0f} s\n", ScenarioTime, aim, SweepGiveUpSeconds);
             aim.clear();
@@ -2336,7 +2539,8 @@ namespace
         {
             order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::AttackObject, 0);
             order.Target = target;
-            // As a player's click sets them (MCTacticalInterfaceClicks.cpp's initAttack): the default range, pursuing.
+            // As a player's click sets them (MCTacticalInterfaceClicks.cpp's initAttack, and a forest's as an enemy
+            // object's): the default range, pursuing.
             order.AttackParams.Type = 1;
             order.AttackParams.Method = 0;
             order.AttackParams.Range = -4;
@@ -3086,13 +3290,14 @@ namespace
 
 /// <summary>
 /// Tool (Redux HD; the workspace's SPEC-coop.md, "Done means": a sweep outside the suite): <c>--coop-sweep
-/// &lt;mission&gt;</c> plays one of the campaigns' missions on the sweep's orders (the same for every mission: fight what's
-/// near, capture what the script makes capturable, make for the objectives' places it sets, then hunt the enemy's units
-/// and buildings), capped at <c>--coop-sweep-seconds</c> of the mission (1500), as <c>--coop-sweep-play</c> says:
-/// <c>sp</c> single player's reference (written to <c>--coop-sweep-out</c>'s <c>&lt;mission&gt;-sp.txt</c>: its force,
-/// objectives' steps and result), <c>coop</c> two games on the loopback (<c>--coop-sweep-port</c>, 29060) fielding the
-/// reference's force between them, <c>lossy</c> the same with lost and late messages, <c>traffic</c> with
-/// <c>--coop-sweep-players</c> (2 or 3) at the internet's update rates, counting each game's bytes. A co-op run writes
+/// &lt;mission&gt;</c> plays one of the campaigns' missions on the sweep's orders (the same for every mission: fight
+/// what's near, capture what the script makes capturable, make for the objectives' places it sets, then hunt the
+/// enemy's units and buildings; boxed in, burn out through the forest, as 1-2's briefing has the player do), capped at
+/// <c>--coop-sweep-seconds</c> of the mission (1500), as <c>--coop-sweep-play</c> says: <c>sp</c> single player's
+/// reference (written to <c>--coop-sweep-out</c>'s <c>&lt;mission&gt;-sp.txt</c>: its force, objectives' steps and
+/// result), <c>coop</c> two games on the loopback (<c>--coop-sweep-port</c>, 29060) fielding the reference's force
+/// between them, <c>lossy</c> the same with lost and late messages, <c>traffic</c> with <c>--coop-sweep-players</c> (2
+/// or 3) at the internet's update rates, counting each game's bytes. A co-op run writes
 /// <c>&lt;mission&gt;-&lt;play&gt;.txt</c> there and checks that its games end alike and as single player's did.
 /// </summary>
 TEST_CASE_ISOLATED(SweepTestName)
