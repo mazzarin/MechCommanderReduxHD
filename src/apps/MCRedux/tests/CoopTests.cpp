@@ -1300,6 +1300,7 @@ namespace
     constexpr std::string_view CoopResendPort = "29069";
     constexpr std::string_view CoopDestructionPort = "29070";
     constexpr std::string_view CoopRevivePort = "29071";
+    constexpr std::string_view CoopDigestHitPort = "29075";
     constexpr std::string_view CoopHostName = "BOB";
     constexpr std::string_view CoopGuestName = "ANN";
     constexpr std::string_view CoopGameName = "Co-op";
@@ -1484,10 +1485,12 @@ namespace
         Destruction,
         /// <summary>A guest's 'Mech disabled and a pilot hurt on its game alone, then brought back (ReviveAct).</summary>
         Revive,
+        /// <summary>The host's digest and a later hit reaching the guest in one frame, two rounds running (DigestHitAct).</summary>
+        DigestHit,
     };
 
-    constexpr std::array<std::string_view, 6> CoopPlayNames{"load",   "scripted",    "lossy",
-                                                            "resend", "destruction", "revive"};
+    constexpr std::array<std::string_view, 7> CoopPlayNames{"load",        "scripted", "lossy",     "resend",
+                                                            "destruction", "revive",   "digest-hit"};
 
     std::string_view NameOf(MCCoopPlay play)
     {
@@ -1587,7 +1590,8 @@ namespace
     /// </summary>
     bool IsFocused(MCCoopPlay play)
     {
-        return play == MCCoopPlay::Resend || play == MCCoopPlay::Destruction || play == MCCoopPlay::Revive;
+        return play == MCCoopPlay::Resend || play == MCCoopPlay::Destruction || play == MCCoopPlay::Revive ||
+               play == MCCoopPlay::DigestHit;
     }
 
     /// <summary>
@@ -1886,6 +1890,114 @@ namespace
                            });
     }
 
+    /// <summary>
+    /// The digest-and-hit test's files (DigestHitAct): the host's digests held; the guest's frames held for round N, no
+    /// look for a digest open (round DigestHitRounds: the act's last look over); the host's digest and hit of round N
+    /// sent. Its rounds: two, as a guest asks for what it missed in two digests running.
+    /// </summary>
+    constexpr std::string_view DigestsHeldFile = "digests-held";
+    constexpr std::string_view FramesHeldFile = "frames-held-{}";
+    constexpr std::string_view DigestSentFile = "digest-sent-{}";
+    constexpr int32_t DigestHitRounds = 2;
+    /// <summary>How long the guest's frames stay held once both are sent, for the loopback to bring them, and its poll.</summary>
+    constexpr std::chrono::milliseconds LoopbackWait{100};
+    constexpr std::chrono::milliseconds HeldPoll{5};
+
+    /// <summary>The digest-and-hit test's file <paramref name="name"/> of round <paramref name="round"/>.</summary>
+    std::filesystem::path RoundFile(const std::filesystem::path& folder, std::string_view name, int32_t round)
+    {
+        return folder / std::vformat(name, std::make_format_args(round));
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): the digest-and-hit test's host (the sweep of 42's
+    /// s42-2). Its own digests held, it sends one of its own each round once the guest's frames are held, then hits the
+    /// guest's 'Mech and sends the hit at once: the guest takes the two in one frame, as a guest running behind the host
+    /// takes a digest and the next update's hits, its 'Mech then past the digest's state. Two rounds running, then its
+    /// digests go on as before.
+    /// </summary>
+    /// <returns>The units watched: the guest's 'Mech.</returns>
+    std::vector<uint16_t> DigestHitAct(const std::filesystem::path& folder)
+    {
+        const std::vector<uint16_t> theirs = CommandersMechs(1);
+        REQUIRE(!theirs.empty());
+        MCBattleMech& mech = RosterMech(theirs.front());
+        REQUIRE(mech.Armor[MechLeftLeg].CurArmor > static_cast<float>(DigestHitRounds) * ScratchDamage);
+        MCMultiPlayer& game = *MultiPlayer();
+        game.CoopCheck.NextDigestTime = std::numeric_limits<float>::max();
+        MCTwoGames::Say(folder / DigestsHeldFile, "1");
+
+        for (int32_t round = 0; round < DigestHitRounds; round++)
+        {
+            const std::filesystem::path held = RoundFile(folder, FramesHeldFile, round);
+            MCTwoGames::PlayTo("the guest's frames held", [&held] { return std::filesystem::exists(held); });
+            game.SendCoopDigest();
+            HitMech(mech, MechLeftLeg, ScratchDamage, true);
+            game.SendHeldUpdates();
+            MCTwoGames::Say(RoundFile(folder, DigestSentFile, round), "1");
+        }
+
+        const std::filesystem::path over = RoundFile(folder, FramesHeldFile, DigestHitRounds);
+        MCTwoGames::PlayTo("the guest's last look over", [&over] { return std::filesystem::exists(over); });
+        game.CoopCheck.NextDigestTime = ScenarioTime;
+        return {theirs.front()};
+    }
+
+    /// <summary>
+    /// Waits, this game's frames held, until <paramref name="path"/> is there: whether it came before
+    /// MCTwoGames::PeerWait and the host's test's end.
+    /// </summary>
+    bool WaitHeld(const std::filesystem::path& path)
+    {
+        const auto deadline = std::chrono::steady_clock::now() + MCTwoGames::PeerWait;
+
+        while (!std::filesystem::exists(path))
+        {
+            if (std::chrono::steady_clock::now() >= deadline || std::filesystem::exists(MCTwoGames::HostEnded))
+            {
+                return false;
+            }
+
+            std::this_thread::sleep_for(HeldPoll);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The digest-and-hit test's guest: each round, with no look for a digest open, holds its frames until the host's
+    /// digest and hit are sent, then takes both in one frame (the digest's look opened, the hit taken).
+    /// </summary>
+    void DigestHitGuest(const std::filesystem::path& folder)
+    {
+        MCTwoGames::PlayTo("the host's digests held",
+                           [&folder] { return std::filesystem::exists(folder / DigestsHeldFile); });
+        const std::vector<uint16_t> theirs = CommandersMechs(1);
+        REQUIRE(!theirs.empty());
+        MCBattleMech& mech = RosterMech(theirs.front());
+        const MCMultiPlayer::MCCoopCheck& check = MultiPlayer()->CoopCheck;
+
+        for (int32_t round = 0; round <= DigestHitRounds; round++)
+        {
+            // A frame first: a digest the host sent before holding them comes in, its look then played out.
+            MCTwoGames::PacedFrame();
+            MCTwoGames::PlayTo("the guest's look over", [&check] { return !check.RoundEnd.has_value(); });
+            MCTwoGames::Say(RoundFile(folder, FramesHeldFile, round), "1");
+
+            if (round == DigestHitRounds)
+            {
+                break;
+            }
+
+            REQUIRE(WaitHeld(RoundFile(folder, DigestSentFile, round)));
+            std::this_thread::sleep_for(LoopbackWait);
+            const float leg = mech.Armor[MechLeftLeg].CurArmor;
+            MCTwoGames::PacedFrame();
+            CHECK(check.RoundEnd.has_value());
+            CHECK_EQ(mech.Armor[MechLeftLeg].CurArmor, leg - ScratchDamage);
+        }
+    }
+
     /// <summary>What a focused test's guest says after its lines, once done: the revive test's 'Mech walked off.</summary>
     constexpr std::string_view WalkedLine = "walked\n";
 
@@ -1900,6 +2012,10 @@ namespace
         if (play == MCCoopPlay::Revive)
         {
             ReviveAct(ReviveUnits());
+        }
+        else if (play == MCCoopPlay::DigestHit)
+        {
+            DigestHitGuest(folder);
         }
 
         std::vector<uint16_t> units;
@@ -1948,6 +2064,7 @@ namespace
         MCTwoGames::PlayTo("the focused test's moment", [] { return ScenarioTime >= FocusActAt; });
         const std::vector<uint16_t> units = play == MCCoopPlay::Resend        ? ResendAct(guest)
                                             : play == MCCoopPlay::Destruction ? DestructionAct()
+                                            : play == MCCoopPlay::DigestHit   ? DigestHitAct(folder)
                                                                               : ReviveUnits();
         const std::filesystem::path report = folder / FocusGuestFile;
         std::string said;
@@ -2211,6 +2328,19 @@ TEST_CASE_ISOLATED(
     "game: two games in co-op, a guest's unit disabled or hurt on its game alone comes back as the host's")
 {
     PlayCoop(CoopRevivePort, MCCoopPlay::Revive);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): two games load 1-1 in co-op, and twice running the
+/// guest's game takes the host's digest and a hit the host sent after it in one frame, as a guest running behind the
+/// host does (the sweep of 42's s42-2: X3-3's guest asked for an enemy 'Mech under fire). Its 'Mech is past the
+/// digest's state by its look, a moment later; it looks as the digest comes in, so it finds the 'Mech and asks for
+/// nothing.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: two games in co-op, a guest taking the host's digest and a later hit in one frame asks nothing")
+{
+    PlayCoop(CoopDigestHitPort, MCCoopPlay::DigestHit);
 }
 
 /// <summary>
