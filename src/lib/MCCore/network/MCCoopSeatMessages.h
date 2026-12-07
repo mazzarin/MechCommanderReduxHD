@@ -5,7 +5,7 @@
 // table (CoopSeats), a campaign's save and one seat's company sent in pieces (CoopSave, CoopSeatState) and put back
 // together (MCCoopAssembly), and a guest's logistics operation (CoopOrder). A read refuses what isn't as built: cut
 // short or padded, an id or key that isn't one, a name too long or holding what a save can't, a piece outside its
-// image, an operation, kind or place unknown, a setting below zero.
+// image, an operation, kind or place unknown, a setting below zero, a difficulty or planet unknown.
 
 #include "network/MCMultiPlayerMessages.h"
 
@@ -21,6 +21,15 @@ inline constexpr size_t MCCoopMostName = 63;
 
 /// <summary>Port-only (Redux HD): the most seats a co-op campaign has (MCCoopCampaign::MostSeats).</summary>
 inline constexpr size_t MCCoopMostSeats = 3;
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The room and the door"): the difficulties a co-op host's table
+/// carries, Preferences' (GameDifficulty: 0 Easy, 1 Regular, 2 Hard).
+/// </summary>
+inline constexpr uint8_t MCCoopDifficulties = 3;
+
+/// <summary>Port-only (Redux HD): the planets a co-op campaign is on (MCCoopCampaign::Planet: 1998's campaign, the expansion's).</summary>
+inline constexpr uint8_t MCCoopPlanets = 2;
 
 /// <summary>
 /// Port-only (Redux HD): the longest image co-op's messages carry: a co-op save of three seats is some 45 KB, a seat's
@@ -43,6 +52,8 @@ struct MCCoopSeatAsk
     /// <summary>The campaign whose copy it keeps (the room's), and that copy's serial; none: no copy.</summary>
     std::string CopyId;
     uint32_t CopySerial = 0;
+    /// <summary>Port-only (the workspace's SPEC-coop.md, "Joining"): when that copy's file was written (SDL's time; 0 unknown).</summary>
+    int64_t CopySaved = 0;
 
     bool operator==(const MCCoopSeatAsk&) const = default;
 };
@@ -53,6 +64,19 @@ std::vector<uint8_t> MCCoopSeatMessage(const MCCoopSeatAsk& ask);
 /// <summary>Port-only (Redux HD): what a CoopSeat message asks; none when malformed.</summary>
 std::optional<MCCoopSeatAsk> MCReadCoopSeat(std::span<const uint8_t> message);
 
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a seat's company as the room shows it: its 'Mechs (in
+/// the force and spare), MechWarriors (assigned and spare) and resource points.
+/// </summary>
+struct MCCoopStock
+{
+    uint16_t Mechs = 0;
+    uint16_t Pilots = 0;
+    int32_t Points = 0;
+
+    bool operator==(const MCCoopStock&) const = default;
+};
+
 /// <summary>Port-only (Redux HD): a seat as a co-op host's table tells it.</summary>
 struct MCCoopSeatRow
 {
@@ -62,6 +86,8 @@ struct MCCoopSeatRow
     /// <summary>The session's player sitting there, while <see cref="Present"/>.</summary>
     uint32_t Player = 0;
     bool Present = false;
+    /// <summary>Port-only (the workspace's SPEC-coop.md, "Joining"): its company.</summary>
+    MCCoopStock Stock;
 
     bool operator==(const MCCoopSeatRow&) const = default;
 };
@@ -71,6 +97,22 @@ struct MCCoopSeatTable
 {
     std::string CampaignId;
     uint32_t Serial = 0;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Joining"): the player whose copy the room plays (0: a new campaign's)
+    /// and when that copy's file was written (SDL's time; 0 unknown).
+    /// </summary>
+    uint32_t CopyPlayer = 0;
+    int64_t CopySaved = 0;
+    /// <summary>The campaign's planet (MCCoopCampaign::Planet) and mission (its Mission), which the room plays.</summary>
+    uint8_t Planet = 0;
+    uint16_t Mission = 0;
+    /// <summary>
+    /// The host's difficulty (MCCoopDifficulties' one), which every game plays the campaign's mission at (the
+    /// workspace's SPEC-coop.md, "The room and the door").
+    /// </summary>
+    uint8_t Difficulty = 0;
+    /// <summary>The company of the seat the campaign would open next; none at its most seats.</summary>
+    std::optional<MCCoopStock> Opening;
     std::vector<MCCoopSeatRow> Rows;
 
     bool operator==(const MCCoopSeatTable&) const = default;

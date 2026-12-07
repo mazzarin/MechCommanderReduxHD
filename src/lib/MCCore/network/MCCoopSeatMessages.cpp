@@ -112,6 +112,7 @@ std::vector<uint8_t> MCCoopSeatMessage(const MCCoopSeatAsk& ask)
     head.Key = WireId(ask.Key);
     head.CopyId = WireId(ask.CopyId);
     head.CopySerial = ask.CopySerial;
+    head.CopySaved = ask.CopySaved;
     head.NameLength = static_cast<uint8_t>(name.size());
     std::vector<uint8_t> bytes;
     AppendLinkupMessage(bytes, head);
@@ -132,15 +133,18 @@ std::optional<MCCoopSeatAsk> MCReadCoopSeat(std::span<const uint8_t> message)
     size_t at = sizeof(MCMPCoopSeatMessage);
     std::optional<std::string> name = ReadName(message, at, head.NameLength);
 
-    // A guest has a key; a copy's serial goes with its id.
+    // A guest has a key; a copy's serial and time go with its id.
     if (!key.has_value() || key->empty() || !copyId.has_value() || !name.has_value() || at != message.size() ||
-        (copyId->empty() && head.CopySerial != 0))
+        (copyId->empty() && (head.CopySerial != 0 || head.CopySaved != 0)))
     {
         return std::nullopt;
     }
 
-    return MCCoopSeatAsk{
-        .Key = std::move(*key), .Name = std::move(*name), .CopyId = std::move(*copyId), .CopySerial = head.CopySerial};
+    return MCCoopSeatAsk{.Key = std::move(*key),
+                         .Name = std::move(*name),
+                         .CopyId = std::move(*copyId),
+                         .CopySerial = head.CopySerial,
+                         .CopySaved = head.CopySaved};
 }
 
 std::vector<uint8_t> MCCoopSeatsMessage(const MCCoopSeatTable& table)
@@ -152,6 +156,20 @@ std::vector<uint8_t> MCCoopSeatsMessage(const MCCoopSeatTable& table)
     head.Header = GuaranteedHeader(MCMPMessageType::CoopSeats);
     head.CampaignId = WireId(table.CampaignId);
     head.Serial = table.Serial;
+    head.CopyPlayer = table.CopyPlayer;
+    head.CopySaved = table.CopySaved;
+    head.Mission = table.Mission;
+    head.Difficulty = table.Difficulty;
+    head.Planet = table.Planet;
+
+    if (table.Opening.has_value())
+    {
+        head.HasOpening = 1;
+        head.OpeningMechs = table.Opening->Mechs;
+        head.OpeningPilots = table.Opening->Pilots;
+        head.OpeningPoints = table.Opening->Points;
+    }
+
     head.Count = static_cast<uint8_t>(rows);
     std::vector<uint8_t> bytes;
     AppendLinkupMessage(bytes, head);
@@ -164,6 +182,9 @@ std::vector<uint8_t> MCCoopSeatsMessage(const MCCoopSeatTable& table)
         entry.Player = row.Player;
         entry.Present = row.Present ? 1 : 0;
         entry.NameLength = static_cast<uint8_t>(name.size());
+        entry.Mechs = row.Stock.Mechs;
+        entry.Pilots = row.Stock.Pilots;
+        entry.Points = row.Stock.Points;
         AppendLinkupMessage(bytes, entry);
         AppendText(bytes, name);
     }
@@ -181,12 +202,26 @@ std::optional<MCCoopSeatTable> MCReadCoopSeats(std::span<const uint8_t> message)
     const auto head = ReadLinkupMessage<MCMPCoopSeatsMessage>(message);
     std::optional<std::string> id = IdOf(head.CampaignId);
 
-    if (!id.has_value() || id->empty() || head.Count > MCCoopMostSeats)
+    if (!id.has_value() || id->empty() || head.Count > MCCoopMostSeats || head.Difficulty >= MCCoopDifficulties ||
+        head.Planet >= MCCoopPlanets || head.HasOpening > 1)
     {
         return std::nullopt;
     }
 
-    MCCoopSeatTable table{.CampaignId = std::move(*id), .Serial = head.Serial};
+    MCCoopSeatTable table{.CampaignId = std::move(*id),
+                          .Serial = head.Serial,
+                          .CopyPlayer = head.CopyPlayer,
+                          .CopySaved = head.CopySaved,
+                          .Planet = head.Planet,
+                          .Mission = head.Mission,
+                          .Difficulty = head.Difficulty};
+
+    if (head.HasOpening != 0)
+    {
+        table.Opening =
+            MCCoopStock{.Mechs = head.OpeningMechs, .Pilots = head.OpeningPilots, .Points = head.OpeningPoints};
+    }
+
     size_t at = sizeof(MCMPCoopSeatsMessage);
 
     for (uint8_t row = 0; row < head.Count; row++)
@@ -209,7 +244,8 @@ std::optional<MCCoopSeatTable> MCReadCoopSeats(std::span<const uint8_t> message)
         table.Rows.push_back({.Key = std::move(*key),
                               .Name = std::move(*name),
                               .Player = entry->Player,
-                              .Present = entry->Present != 0});
+                              .Present = entry->Present != 0,
+                              .Stock = {.Mechs = entry->Mechs, .Pilots = entry->Pilots, .Points = entry->Points}});
     }
 
     return at == message.size() ? std::optional(std::move(table)) : std::nullopt;

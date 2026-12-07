@@ -1,7 +1,10 @@
 #include "stdafx.h"
 #include "mission/MCDifficultySettings.h"
+#include "logistics/MCCoopSession.h"
 #include "main/MCPrefs.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCScenarioReading.h"
+#include "network/MCMultiPlayer.h"
 
 MCDifficultySettings DifficultySettings;
 
@@ -83,12 +86,32 @@ auto MCDifficultySettings::Salvage(int32_t normal, int32_t difficulty) const -> 
     return normal;
 }
 
+auto MissionDifficulty() -> int32_t
+{
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The room and the door"): a co-op mission plays at its host's
+    // difficulty on every game, never a guest's own Preferences.
+    if (MCCoopIds::InForce() || MCCoopIds::Played())
+    {
+        if (const std::optional<int32_t> host = MCCoopSession::PlayedDifficulty(); host.has_value())
+        {
+            return *host;
+        }
+    }
+
+    return GameDifficulty;
+}
+
+auto MissionHasDifficulty() -> bool
+{
+    return MultiPlayer() == nullptr || MCCoopIds::InForce();
+}
+
 auto ApplyDifficultySkill(float skill, int player) -> float
 {
-    return DifficultySettings.ApplySkill(skill, player != 0, GameDifficulty);
+    return DifficultySettings.ApplySkill(skill, player != 0, MissionDifficulty());
 }
 
 auto ApplyDifficultyWeapon(float value, int player) -> float
 {
-    return DifficultySettings.ApplyWeapon(value, player != 0, GameDifficulty);
+    return DifficultySettings.ApplyWeapon(value, player != 0, MissionDifficulty());
 }

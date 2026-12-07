@@ -240,6 +240,23 @@ struct MCCoopCampaign
     /// </summary>
     std::optional<size_t> Seat(std::string_view key, std::string_view name, uint32_t player);
 
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Joining"): whether a seat is kept for key <paramref name="key"/> that
+    /// the session's player <paramref name="player"/> would sit in (<see cref="Seat"/>'s first choice): its key that,
+    /// no other player sitting there now.
+    /// </summary>
+    bool KeptFor(std::string_view key, uint32_t player) const;
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Joining": the host's seat button for a player not in a seat): seats the
+    /// player with key <paramref name="key"/>, named <paramref name="name"/>, the session's player
+    /// <paramref name="player"/>, in seat <paramref name="seat"/>: an absent player's (its key and name become theirs,
+    /// its company stays), or the next new one (<paramref name="seat"/> the seats' count, while fewer than
+    /// <see cref="MostSeats"/>: it holds the next of <see cref="Openings"/>). Whether they were seated (a seat taken,
+    /// or past the next new one, isn't).
+    /// </summary>
+    bool SeatAt(std::string_view key, std::string_view name, uint32_t player, size_t seat);
+
     /// <summary>The seat of the session's player <paramref name="player"/>, while they sit there; none otherwise.</summary>
     std::optional<size_t> SeatOf(uint32_t player) const;
 
@@ -314,6 +331,12 @@ struct MCCoopCampaign
     /// time; each that doesn't, logged.
     /// </summary>
     static std::vector<MCCoopCopy> Copies();
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting" and "Joining"): when the copy kept of campaign
+    /// <paramref name="id"/> was last written, as SDL tells time; 0 when it can't be told (logged).
+    /// </summary>
+    static SDL_Time CopySaved(std::string_view id);
 
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Hosting": the co-op HOST GAME's DELETE): this game's kept copy of campaign

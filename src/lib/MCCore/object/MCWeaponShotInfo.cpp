@@ -58,7 +58,8 @@ auto MCWeaponShotInfo::Init(std::shared_ptr<MCGameObject> shooter, int32_t weapo
 {
     Attacker = shooter;
 
-    if (MultiPlayer() == nullptr && shooter != nullptr)
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The room and the door"): a co-op mission's too, at its host's.
+    if (MissionHasDifficulty() && shooter != nullptr)
     {
         // The difficulty scales the player's shots, and the enemy's mechs, vehicles, elementals and turrets.
         const MCObjectClass shooterClass = shooter->ObjectClass;

@@ -12,6 +12,7 @@
 
 #include "logistics/MCChatView.h"
 #include "logistics/MCChooseMapWindow.h"
+#include "logistics/MCCoopRoomView.h"
 #include "logistics/MCQuestionWindow.h"
 #include "logistics/MCRoomModel.h"
 #include "network/MCRoomEnd.h"
@@ -91,6 +92,12 @@ public:
     };
 
     MCBuilt Built() const { return _Built; }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): the room's co-op parts (logistics/MCCoopRoomView),
+    /// shown in a co-op campaign's room in the teams', the map's and the match options' places.
+    /// </summary>
+    MCCoopRoomView& Coop() { return _Coop; }
 
     /// <summary>What a player's presses do (and the tests'): each the model's action, as a click would.</summary>
     void PressBegin();
@@ -268,6 +275,8 @@ private:
     bool _StartOn = false;
     /// <summary>Port-only (Redux HD): REMOVE's question while it shows (closed with the room).</summary>
     MCGuiHandle<MCQuestionWindow> _Question;
+    /// <summary>Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): the co-op room's parts.</summary>
+    MCCoopRoomView _Coop;
     /// <summary>
     /// Port-only (Redux HD): what the teams' places, the map's description and the match options were last built from
     /// (the players and MCO's waiting ones; the description; what the match plays and who can play it, as numbers):

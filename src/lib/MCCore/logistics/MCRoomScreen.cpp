@@ -223,6 +223,8 @@ void MCRoomScreen::MakeModels(Rml::Context& context)
     model.Value("mco_line", _McoLine);
     model.Value("start_word", _StartWord);
     model.Value("start_on", _StartOn);
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op campaign's room's parts.
+    _Coop.Bind(model);
 
     // A card's TEAM 1 and TEAM 2, and its drag onto a team's place or back to the players on no team.
     const auto argument = [](const Rml::VariantList& arguments, size_t at)
@@ -585,12 +587,21 @@ void MCRoomScreen::ShowRoom()
     const MCRoomModel::MCWhere where = room.Where();
     const std::vector<MCRoomModel::MCPlayer> players = room.Players();
     const std::vector<MCMcoSeats::MCWaiting> waiting = room.Waiting();
-    Keep("eyebrow", _Eyebrow, RoomPlace());
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op campaign's room says so after where it is,
+    // and on this network says nothing more.
+    if (_Model != nullptr)
+    {
+        _Coop.Show(*_Model, Document());
+    }
+
+    const bool coop = _Coop.Shown();
+    Keep("eyebrow", _Eyebrow, coop ? MCCoopRoomView::Eyebrow(RoomPlace()) : RoomPlace());
     Keep("name", _Name, room.Name());
     Keep("access", _Access,
-         std::string(where == MCRoomModel::MCWhere::Internet ? (room.Public() ? PublicAccess : PrivateAccess)
-                     : where == MCRoomModel::MCWhere::Lan    ? LanAccess
-                                                             : std::string_view()));
+         std::string(where == MCRoomModel::MCWhere::Internet       ? (room.Public() ? PublicAccess : PrivateAccess)
+                     : where == MCRoomModel::MCWhere::Lan && !coop ? LanAccess
+                                                                   : std::string_view()));
     Keep("code", _Code, where == MCRoomModel::MCWhere::Internet ? room.Code() : std::string());
     // MCO's waiting players are counted, as the host's door holds their places and INTERNET's list counts them.
     Keep("count", _Count, static_cast<int>(players.size() + waiting.size()));

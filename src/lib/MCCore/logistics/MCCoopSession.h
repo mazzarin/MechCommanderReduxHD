@@ -5,7 +5,8 @@
 // guest is told the seat table (CoopSeats) and asks for its seat by its key (CoopSeat); the host seats it by key, never
 // by order or name, and sends its save (CoopSave) to every guest that lacks it or holds an older one; a guest whose kept
 // copy is newer sends that instead, and the room plays it. A new campaign is dealt again among the seats as each player
-// comes, until its first planning begins. For the planning each game puts its own seat's company into GlobalLog() (the
+// comes, until its first planning begins. Port-only (the workspace's SPEC-coop.md, "Joining"): in a campaign begun, a
+// newcomer (a key it keeps no seat for) waits, not in a seat, until the host seats them (SeatPlayer). For the planning each game puts its own seat's company into GlobalLog() (the
 // campaign's shop with it); a guest's logistics operations go to the host (CoopOrder, MCCoopOrders), which runs them on
 // that seat and sends the seat's state (CoopSeatState), which every game takes whole.
 
@@ -153,8 +154,28 @@ public:
 
     // ---- Every game's ----
 
-    /// <summary>The room's tick (MCRoomModel::Tend): the host tells the newcomers the seats, and frees a gone player's seat.</summary>
+    /// <summary>
+    /// The room's tick (MCRoomModel::Tend): the host tells the newcomers the seats, and frees a gone player's seat.
+    /// Port-only (the workspace's SPEC-coop.md, "Joining"): it puts every player on the room's first team, as the co-op
+    /// room's start wants them (MCRoomModel::CheckGoodToGo), and tells everyone the seats again when its Preferences'
+    /// difficulty changed.
+    /// </summary>
     static void TendRoom();
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Joining": the host's seat button): player <paramref name="player"/>
+    /// seated in seat <paramref name="seat"/>: one not in a seat (by the key it asked with) in an absent player's seat or
+    /// the campaign's next new one (MCCoopCampaign::SeatAt); one seated moved there, whoever had it taking theirs
+    /// (MCCoopCampaign::MoveSeat). The campaign saved, kept and shared. Whether it was done (logged when not).
+    /// </summary>
+    static bool SeatPlayer(uint32_t player, size_t seat);
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "The room and the door"): the difficulty this game plays a co-op mission
+    /// at, every game's: the host's, as its last seat table told it (the host's own, as it last sent it). None when this
+    /// game has no co-op campaign's table.
+    /// </summary>
+    static std::optional<int32_t> PlayedDifficulty();
 
     /// <summary>
     /// The host's START waits for this: every player of the room <paramref name="players"/> seated and sent the
@@ -273,8 +294,17 @@ public:
     /// <summary>This game's seat in the campaign (its player's, while there); none before it's seated.</summary>
     std::optional<size_t> OwnSeat() const;
 
-    /// <summary>A guest's: the host's seat table as last told (its campaign and serial, each seat's player).</summary>
+    /// <summary>A guest's: the host's seat table as last told (its campaign and serial, each seat's player); the host's: as last sent.</summary>
     const MCCoopSeatTable& Table() const { return _Table; }
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Joining"): the seat table as the room shows it: the host's as it stands
+    /// now, a guest's as last told.
+    /// </summary>
+    MCCoopSeatTable TableShown();
+
+    /// <summary>Port-only (the workspace's SPEC-coop.md, "Joining"): the host's: whether player <paramref name="player"/> asked for a seat (its key known).</summary>
+    bool Asked(uint32_t player) const { return _Guests.contains(player); }
 
     /// <summary>
     /// The campaign's save as this game holds it now (MCCoopCampaign::Image, its own seat taken out of GlobalLog() while
@@ -317,6 +347,8 @@ private:
         std::string Name;
         /// <summary>The serial of the campaign's save it holds (its kept copy's, or the last sent it); none: none.</summary>
         std::optional<uint32_t> Serial;
+        /// <summary>Port-only (the workspace's SPEC-coop.md, "Joining"): when its kept copy's file was written (0: unknown, none).</summary>
+        int64_t Saved = 0;
     };
 
     /// <summary>While it lives, this game's seat is out of GlobalLog() (if it was in), back in after.</summary>
@@ -349,6 +381,8 @@ private:
     bool Deal();
     /// <summary>The host: the seat table to everyone.</summary>
     void SendTable();
+    /// <summary>Port-only (the workspace's SPEC-coop.md, "Joining"): the host: the seat table as it stands.</summary>
+    MCCoopSeatTable TableNow();
     /// <summary>The host: the save to guest <paramref name="player"/>, which then holds it.</summary>
     void SendSave(uint32_t player);
     /// <summary>The host: seat <paramref name="seat"/>'s state to everyone, answering order <paramref name="order"/> (0: none).</summary>
@@ -396,6 +430,12 @@ private:
     std::string _StartFile;
     /// <summary>The host's: a new campaign whose first planning hasn't begun.</summary>
     bool _Fresh = false;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Joining"): the host's: the player whose copy the room plays (this game's
+    /// kept copy, or a guest's newer one) and when its file was written; a new campaign's none.
+    /// </summary>
+    uint32_t _CopyPlayer = 0;
+    int64_t _CopySaved = 0;
     /// <summary>The host's: the campaign's save as last made, and the guests it knows (by session id).</summary>
     std::vector<uint8_t> _Save;
     std::map<uint32_t, MCGuest> _Guests;

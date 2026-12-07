@@ -11,7 +11,11 @@
      bottom LEAVE, whom the room waits for and the host's BEGIN PLANNING. The room's model (logistics/MCRoomModel).
      Port-only (Redux HD; SPEC-mco-hosting.md): MCO's players waiting as WAITING cards after the players on no team,
      never placed; the foot's line says who waits, and the host's button is LET IN while they do. The host's REMOVE on
-     any other player's card (a right-click, or Enter with the keys on it), asked first (MCRoomScreen). -->
+     any other player's card (a right-click, or Enter with the keys on it), asked first (MCRoomScreen).
+     Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op campaign's room (coop, logistics/MCCoopRoomView)
+     shows SEATS, numbered (each its player's card with its company, an absent player's seat or the new one OPEN), then
+     NOT IN A SEAT, in the teams' place, the host's SEAT buttons on a player's card as TEAM 1 and TEAM 2 are; the mission
+     and its briefing in the map's place, OPTIONS with DIFFICULTY in the match options'; a guest's foot line its own. -->
 <body class="night" data-model="room">
     <div class="stage16">
         <div id="room" class="content">
@@ -23,7 +27,41 @@
             </div>
             <div id="body" class="row">
                 <div id="teams" class="column">
-                    <div class="team">
+                    <div class="team" data-if="coop">
+                        <div class="team-head"><div class="team-name">Seats</div><div class="grow"></div></div>
+                        <div class="seat" data-for="seat : coop_seats">
+                            <div class="seat-n">{{seat.number}}</div>
+                            <div class="slot seat-card" data-if="seat.open">
+                                <div class="seat-words"><div class="seat-top"><div class="away">{{seat.name}}</div></div><div class="seat-facts">{{seat.facts}}</div></div>
+                                <div class="grow"></div><div>Open</div>
+                            </div>
+                            <div class="person in-team seat-card" data-if="!seat.open" data-class-me="seat.me"
+                                 data-class-removable="seat.removable" data-attr-data-remove="seat.player"
+                                 data-attr-data-hint-right="seat.removable ? 'Remove' : ''">
+                                <div class="seat-words">
+                                    <div class="seat-top"><div data-attr-class="'name ' + seat.colour">{{seat.name}}</div><div class="host" data-if="seat.host">Host</div></div>
+                                    <div class="seat-facts">{{seat.facts}}</div>
+                                </div>
+                                <div class="grow"></div>
+                                <div class="button small" data-if="seat.to1" data-event-click="coop_seat(seat.player, 1)" data-hint="To seat 1">Seat 1</div>
+                                <div class="button small" data-if="seat.to2" data-event-click="coop_seat(seat.player, 2)" data-hint="To seat 2">Seat 2</div>
+                                <div class="button small" data-if="seat.to3" data-event-click="coop_seat(seat.player, 3)" data-hint="To seat 3">Seat 3</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="pool-drop" data-if="coop &amp;&amp; coop_waiting.size > 0">
+                        <div class="pool-head"><div class="pool-name">Not in a seat</div><div class="grow"></div></div>
+                        <div class="person" data-for="wait : coop_waiting" data-class-me="wait.me"
+                             data-class-removable="wait.removable" data-attr-data-remove="wait.player"
+                             data-attr-data-hint-right="wait.removable ? 'Remove' : ''">
+                            <div data-attr-class="'name ' + wait.colour">{{wait.name}}</div>
+                            <div class="grow"></div>
+                            <div class="button small" data-if="wait.to1" data-event-click="coop_seat(wait.player, 1)" data-hint="To seat 1">Seat 1</div>
+                            <div class="button small" data-if="wait.to2" data-event-click="coop_seat(wait.player, 2)" data-hint="To seat 2">Seat 2</div>
+                            <div class="button small" data-if="wait.to3" data-event-click="coop_seat(wait.player, 3)" data-hint="To seat 3">Seat 3</div>
+                        </div>
+                    </div>
+                    <div class="team" data-if="!coop">
                         <div class="team-head">
                             <div class="team-name">Team 1</div><div class="grow"></div>
                             <div class="switch small" id="tech1" data-if="hosting" data-class-off="!can_forces" data-hint="Tech base"><div>Inner Sphere</div><div>Clan</div></div>
@@ -47,7 +85,7 @@
                             </div>
                         </div>
                     </div>
-                    <div class="team">
+                    <div class="team" data-if="!coop">
                         <div class="team-head">
                             <div class="team-name">Team 2</div><div class="grow"></div>
                             <div class="switch small" id="tech2" data-if="hosting" data-class-off="!can_forces" data-hint="Tech base"><div>Inner Sphere</div><div>Clan</div></div>
@@ -71,7 +109,7 @@
                             </div>
                         </div>
                     </div>
-                    <div class="pool-drop" id="pool" data-if="pool.size > 0 || waiting.size > 0" data-event-dragdrop="drop(0, 0)">
+                    <div class="pool-drop" id="pool" data-if="!coop &amp;&amp; (pool.size > 0 || waiting.size > 0)" data-event-dragdrop="drop(0, 0)">
                         <div class="pool-head"><div class="pool-name">Not on a team</div><div class="grow"></div><div class="note" data-if="can_teams &amp;&amp; pool.size > 0">Drag a player onto a team.</div></div>
                         <div class="person" data-for="card : pool" data-class-me="card.me" data-class-drags="can_teams"
                              data-class-removable="hosting &amp;&amp; !card.me" data-attr-data-remove="card.id"
@@ -94,11 +132,30 @@
                     </div>
                 </div>
                 <div id="match" class="column">
-                    <div class="map-empty" data-if="!has_map">
+                    <div class="map-chosen" data-if="coop">
+                        <div class="map-top">
+                            <div class="map-pic" data-style-decorator="map_picture"></div>
+                            <div class="map-names">
+                                <div class="map-title">{{coop_title}}</div>
+                                <div class="data grey">{{coop_where}}</div>
+                                <div class="data grey" data-if="coop_copy != ''">{{coop_copy}}</div>
+                                <div class="map-change" data-if="coop_can_change"><div class="button small" id="change-campaign" data-hint="Choose campaign">Change</div></div>
+                            </div>
+                        </div>
+                        <div class="map-text scroll-box">
+                            <div class="scroller reading" id="coop-words">
+                                <div class="para" data-for="line : coop_lines">{{line.text}}</div>
+                            </div>
+                            <div class="fade"></div>
+                        </div>
+                    </div>
+                    <div class="pool-head options-head" data-if="coop"><div class="pool-name">Options</div><div class="grow"></div></div>
+                    <div class="opt" data-if="coop"><div class="opt-name">Difficulty</div><div class="grow"></div><div class="opt-value">{{coop_difficulty}}</div></div>
+                    <div class="map-empty" data-if="!coop &amp;&amp; !has_map">
                         <div class="map-word">No map yet</div>
                         <div class="button main" id="choose-map" data-if="can_teams" data-hint="Choose map">Choose map</div>
                     </div>
-                    <div class="map-chosen" data-if="has_map">
+                    <div class="map-chosen" data-if="!coop &amp;&amp; has_map">
                         <div class="map-top">
                             <div class="map-pic" data-style-decorator="map_picture"></div>
                             <div class="map-names">
@@ -119,8 +176,8 @@
                             <div class="fade"></div>
                         </div>
                     </div>
-                    <div class="pool-head options-head"><div class="pool-name">Match options</div><div class="grow"></div><div class="button small" id="view-options" data-hint="Match options">{{options_word}}</div></div>
-                    <div class="opt" data-for="opt : opts"><div class="opt-name">{{opt.name}}</div><div class="grow"></div><div class="opt-value" data-class-grey="opt.off">{{opt.value}}</div></div>
+                    <div class="pool-head options-head" data-if="!coop"><div class="pool-name">Match options</div><div class="grow"></div><div class="button small" id="view-options" data-hint="Match options">{{options_word}}</div></div>
+                    <div data-if="!coop"><div class="opt" data-for="opt : opts"><div class="opt-name">{{opt.name}}</div><div class="grow"></div><div class="opt-value" data-class-grey="opt.off">{{opt.value}}</div></div></div>
                 </div>
                 <div id="talk" class="chat">
                     <div class="chat-box"><div class="chat-lines">
@@ -138,7 +195,8 @@
                 <div class="status update-line" id="update" data-if="update_line != ''" data-hint="Update">{{update_line}}</div>
                 <div class="status" data-if="waits != ''">{{waits}}</div>
                 <div class="status" data-if="mco_line != ''">{{mco_line}}</div>
-                <div class="status" data-if="!hosting &amp;&amp; waits == '' &amp;&amp; mco_line == '' &amp;&amp; wait_name != ''">Waiting for <span data-attr-class="wait_colour">{{wait_name}}</span> {{wait_what}}</div>
+                <div class="status" data-if="!coop &amp;&amp; !hosting &amp;&amp; waits == '' &amp;&amp; mco_line == '' &amp;&amp; wait_name != ''">Waiting for <span data-attr-class="wait_colour">{{wait_name}}</span> {{wait_what}}</div>
+                <div class="status" data-if="coop &amp;&amp; !hosting &amp;&amp; waits == '' &amp;&amp; mco_line == '' &amp;&amp; wait_name != ''">Waiting for <span data-attr-class="wait_colour">{{wait_name}}</span> {{coop_wait_what}}</div>
                 <div class="button main" id="begin" data-if="hosting" data-class-off="!start_on" data-attr-data-hint="start_word">{{start_word}}</div>
             </div>
         </div>

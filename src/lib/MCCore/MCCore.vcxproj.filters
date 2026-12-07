@@ -516,6 +516,12 @@
     <ClCompile Include="logistics\MCCoopRoom.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCCoopRoomModel.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCCoopRoomView.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCCoopRows.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -2108,6 +2114,12 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCCoopRoom.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCCoopRoomModel.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCCoopRoomView.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCCoopRows.h">

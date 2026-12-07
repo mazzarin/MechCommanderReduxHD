@@ -1024,8 +1024,14 @@ namespace
 /// </summary>
 TEST_CASE("co-op: the seat, seat table, save and order messages carry what they say, and a malformed one is refused")
 {
-    // A guest's ask: its key, name and the copy it keeps; a name too long is cut at a character's start.
-    const MCCoopSeatAsk ask{.Key = std::string(AnnKey), .Name = "Ann", .CopyId = std::string(BobKey), .CopySerial = 7};
+    // A guest's ask: its key, name and the copy it keeps (port-only, "Joining": when its file was written); a name too
+    // long is cut at a character's start.
+    constexpr int64_t CopyWritten = 1'765'000'000'000'000'000;
+    const MCCoopSeatAsk ask{.Key = std::string(AnnKey),
+                            .Name = "Ann",
+                            .CopyId = std::string(BobKey),
+                            .CopySerial = 7,
+                            .CopySaved = CopyWritten};
     const std::vector<uint8_t> askMessage = MCCoopSeatMessage(ask);
     CHECK_EQ(LinkupHeaderOf(askMessage), GuaranteedHeader(MCMPMessageType::CoopSeat));
     CHECK(MCReadCoopSeat(askMessage) == std::optional(ask));
@@ -1040,15 +1046,29 @@ TEST_CASE("co-op: the seat, seat table, save and order messages carry what they 
     CHECK(!MCReadCoopSeat(MCCoopSeatMessage({.Name = "Ann"})).has_value());
     CHECK(!MCReadCoopSeat(WithByte(askMessage, sizeof(MCFIGuaranteedMessageHeader), 'g')).has_value());
     CHECK(!MCReadCoopSeat(MCCoopSeatMessage({.Key = std::string(AnnKey), .CopySerial = 3})).has_value());
+    CHECK(!MCReadCoopSeat(MCCoopSeatMessage({.Key = std::string(AnnKey), .CopySaved = CopyWritten})).has_value());
     CHECK(!MCReadCoopSeat(MCCoopSeatMessage({.Key = std::string(AnnKey), .Name = "A\"nn"})).has_value());
     CHECK(!MCReadCoopSeat(MCCoopSeatMessage({.Key = std::string(AnnKey), .Name = "A\nnn"})).has_value());
 
-    // The host's seat table: its campaign, then each seat, present or away (an away seat's player none).
+    // The host's seat table: its campaign, then each seat, present or away (an away seat's player none); port-only
+    // ("Joining"): the copy played, its planet and mission, the host's difficulty, each seat's company and the new one's.
+    constexpr uint16_t TableMission = 13;
+    constexpr uint8_t HardDifficulty = 2;
     const MCCoopSeatTable table{
         .CampaignId = std::string(CyKey),
         .Serial = 4,
-        .Rows = {{.Key = std::string(BobKey), .Name = "Bob", .Player = BobPlayer, .Present = true},
-                 {.Key = std::string(AnnKey), .Name = "Ann"}}};
+        .CopyPlayer = BobPlayer,
+        .CopySaved = CopyWritten,
+        .Planet = 1,
+        .Mission = TableMission,
+        .Difficulty = HardDifficulty,
+        .Opening = MCCoopStock{.Mechs = 2, .Pilots = 3, .Points = 90'000},
+        .Rows = {{.Key = std::string(BobKey),
+                  .Name = "Bob",
+                  .Player = BobPlayer,
+                  .Present = true,
+                  .Stock = {.Mechs = 6, .Pilots = 8, .Points = 412'800}},
+                 {.Key = std::string(AnnKey), .Name = "Ann", .Stock = {.Mechs = 5, .Pilots = 7, .Points = 268'000}}}};
     const std::vector<uint8_t> tableMessage = MCCoopSeatsMessage(table);
     CHECK_EQ(LinkupHeaderOf(tableMessage), GuaranteedHeader(MCMPMessageType::CoopSeats));
     CHECK(MCReadCoopSeats(tableMessage) == std::optional(table));
@@ -1060,6 +1080,17 @@ TEST_CASE("co-op: the seat, seat table, save and order messages carry what they 
     CHECK(!MCReadCoopSeats(WithByte(tableMessage, countAt, MCCoopMostSeats + 1)).has_value());
     const size_t presentAt = sizeof(MCMPCoopSeatsMessage) + offsetof(MCMPCoopSeatsEntry, Present);
     CHECK(!MCReadCoopSeats(WithByte(tableMessage, presentAt, 2)).has_value());
+    // A difficulty, planet or new seat's flag past those there are (the bytes before the count, as the head lays them).
+    const size_t hasOpeningAt = countAt - 1;
+    const size_t planetAt = hasOpeningAt - 1;
+    const size_t difficultyAt = planetAt - 1;
+    CHECK(!MCReadCoopSeats(WithByte(tableMessage, difficultyAt, MCCoopDifficulties)).has_value());
+    CHECK(!MCReadCoopSeats(WithByte(tableMessage, planetAt, MCCoopPlanets)).has_value());
+    CHECK(!MCReadCoopSeats(WithByte(tableMessage, hasOpeningAt, 2)).has_value());
+    // No new seat at a campaign's most seats.
+    MCCoopSeatTable full = table;
+    full.Opening.reset();
+    CHECK(MCReadCoopSeats(MCCoopSeatsMessage(full)) == std::optional(full));
 
     // A save in pieces, each under the wire's most, put back together whole in order.
     constexpr size_t ImageBytes = 1500;

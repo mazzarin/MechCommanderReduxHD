@@ -358,6 +358,19 @@ namespace
     /// <summary>The save folder's folder of the games' temp folders, each a game's process's (SaveTempPath's).</summary>
     constexpr std::string_view TempFolder = "temp";
 
+    /// <summary>A new seat opened in <paramref name="campaign"/>, holding the next of its openings (an empty company with none).</summary>
+    MCCoopSeat& OpenSeat(MCCoopCampaign& campaign)
+    {
+        MCCoopSeat& opened = campaign.Seats.emplace_back();
+
+        if (!campaign.Openings.empty())
+        {
+            opened.Company = std::move(campaign.Openings.front());
+            campaign.Openings.erase(campaign.Openings.begin());
+        }
+
+        return opened;
+    }
 }
 
 std::string MCCoopTempName(std::string_view name)
@@ -1196,15 +1209,39 @@ std::optional<size_t> MCCoopCampaign::Seat(std::string_view key, std::string_vie
         return std::nullopt;
     }
 
-    MCCoopSeat& opened = Seats.emplace_back();
+    OpenSeat(*this);
+    return sitDown(Seats.size() - 1);
+}
 
-    if (!Openings.empty())
+bool MCCoopCampaign::KeptFor(std::string_view key, uint32_t player) const
+{
+    return !key.empty() && std::ranges::any_of(Seats, [&](const MCCoopSeat& seat)
+                                               { return seat.Key == key && (!seat.Present || seat.Player == player); });
+}
+
+bool MCCoopCampaign::SeatAt(std::string_view key, std::string_view name, uint32_t player, size_t seat)
+{
+    const bool opens = seat == Seats.size() && Seats.size() < MostSeats;
+
+    if (!opens && (seat >= Seats.size() || Seats[seat].Present))
     {
-        opened.Company = std::move(Openings.front());
-        Openings.erase(Openings.begin());
+        return false;
     }
 
-    return sitDown(Seats.size() - 1);
+    // One player sits in one seat.
+    Leave(player);
+
+    if (opens)
+    {
+        OpenSeat(*this);
+    }
+
+    MCCoopSeat& taken = Seats[seat];
+    taken.Key = key;
+    taken.Name = name;
+    taken.Present = true;
+    taken.Player = player;
+    return true;
 }
 
 std::optional<size_t> MCCoopCampaign::SeatOf(uint32_t player) const
@@ -1549,24 +1586,27 @@ std::vector<MCCoopCopy> MCCoopCampaign::Copies()
             continue;
         }
 
-        // Port-only (the workspace's SPEC-coop.md, "Hosting"): its file's time, the copy's date in HOST GAME and LOAD GAME.
-        std::error_code error;
-        const std::filesystem::path file = MCFileSystem::Resolve(CopyPath(id));
-        const std::filesystem::file_time_type written = std::filesystem::last_write_time(file, error);
-
-        if (error)
-        {
-            SDL_Log("Co-op: %s's time can't be told (%s)", MCFileSystem::ToUtf8(file).c_str(), error.message().c_str());
-        }
-        else
-        {
-            kept->Facts.Saved = MCSaves::TimeOf(written);
-        }
-
+        // Port-only (the workspace's SPEC-coop.md, "Hosting"): its file's time, the copy's date in HOST GAME.
+        kept->Facts.Saved = CopySaved(id);
         copies.push_back(std::move(kept->Facts));
     }
 
     return copies;
+}
+
+SDL_Time MCCoopCampaign::CopySaved(std::string_view id)
+{
+    std::error_code error;
+    const std::filesystem::path file = MCFileSystem::Resolve(CopyPath(id));
+    const std::filesystem::file_time_type written = std::filesystem::last_write_time(file, error);
+
+    if (error)
+    {
+        SDL_Log("Co-op: %s's time can't be told (%s)", MCFileSystem::ToUtf8(file).c_str(), error.message().c_str());
+        return 0;
+    }
+
+    return MCSaves::TimeOf(written);
 }
 
 bool MCCoopCampaign::DeleteCopy(std::string_view id)

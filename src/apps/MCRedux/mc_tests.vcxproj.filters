@@ -77,6 +77,9 @@
     <ClCompile Include="tests\CoopCampaignTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\CoopRoomTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\CoopTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>

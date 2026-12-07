@@ -30,6 +30,9 @@
 #include "logistics/MCCoopOrders.h"
 #include "logistics/MCCoopRoom.h"
 #include "logistics/MCCoopSession.h"
+#include "main/MCPrefs.h"
+#include "mission/MCDifficultySettings.h"
+#include "object/MCMechGameSystem.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCLogisticsTabs.h"
 #include "logistics/MCMainMenuModel.h"
@@ -1412,6 +1415,8 @@ namespace
     constexpr std::string_view CoopResendPort = "29069";
     constexpr std::string_view CoopDestructionPort = "29070";
     constexpr std::string_view CoopRevivePort = "29071";
+    /// <summary>Port-only (the workspace's SPEC-coop.md, "The room and the door"): the difficulty test's.</summary>
+    constexpr std::string_view CoopDifficultyPort = "29090";
     constexpr std::string_view CoopHostName = "BOB";
     constexpr std::string_view CoopGuestName = "ANN";
     constexpr std::string_view CoopGameName = "Co-op";
@@ -1466,6 +1471,13 @@ namespace
     /// <summary>The newer copy's serial, and the points that mark the host's seat in it.</summary>
     constexpr uint32_t CoopNewerSerial = 5;
     constexpr int32_t CoopNewerMark = 4321;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "The room and the door"): the difficulty test's Preferences: the host's
+    /// HARD, the guest's own EASY; and the guest's word of the difficulty its mission plays at.
+    /// </summary>
+    constexpr int32_t CoopHostDifficulty = 2;
+    constexpr int32_t CoopGuestDifficulty = 0;
+    constexpr std::string_view CoopGuestDifficultyFile = "guest-difficulty";
     /// <summary>
     /// Each game's own seat in its planning, as piece 1's two-seat deal of START0 gives it: the host's seat 0 and the
     /// guest's seat 1 (CoopSeatText).
@@ -1597,6 +1609,17 @@ namespace
     }
 
     /// <summary>The session's co-op campaign.</summary>
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "The room and the door"): the difficulty test's word: the difficulty the
+    /// mission plays at, its salvage chance, and this game's own Preferences'.
+    /// </summary>
+    constexpr std::string_view DifficultyFormat = "difficulty {} salvage {} own {}";
+
+    std::string DifficultySeen()
+    {
+        return std::format(DifficultyFormat, MissionDifficulty(), MechSalvageChance, GameDifficulty);
+    }
+
     MCCoopSession& CoopSessionHeld()
     {
         const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
@@ -1768,11 +1791,13 @@ namespace
         Destruction,
         /// <summary>A guest's 'Mech disabled and a pilot hurt on its game alone, then brought back (ReviveAct).</summary>
         Revive,
+        /// <summary>Port-only ("The room and the door"): the load, the host's Preferences HARD and the guest's EASY.</summary>
+        Difficulty,
     };
 
-    constexpr std::array<std::string_view, 12> CoopPlayNames{"load",      "scripted", "lossy",       "seats",
-                                                             "orders",    "newer",    "fielded",     "campaign",
-                                                             "host-drop", "resend",   "destruction", "revive"};
+    constexpr std::array<std::string_view, 13> CoopPlayNames{
+        "load",     "scripted",  "lossy",  "seats",       "orders", "newer",     "fielded",
+        "campaign", "host-drop", "resend", "destruction", "revive", "difficulty"};
 
     std::string_view NameOf(MCCoopPlay play)
     {
@@ -3348,6 +3373,12 @@ namespace
             REQUIRE_EQ(MCCoopCampaign::KeepCopy(BytesSaid(folder / CoopNewerCopyFile)), MCCoopKept::Kept);
         }
 
+        // The difficulty test: this game's own Preferences EASY, the host's HARD.
+        if (play == MCCoopPlay::Difficulty)
+        {
+            GameDifficulty = CoopGuestDifficulty;
+        }
+
         MCTestGuest::JoinFromLan(port, CoopGuestName);
         MCTwoGames::PlayTo("the host's campaign", HoldsHostsCampaign);
         SayBytes(folder / CoopGuestSaveFile, CoopSaveMade());
@@ -3402,6 +3433,12 @@ namespace
         }
 
         MCTwoGames::Say(folder / CoopGuestUnitsFile, UnitsSeen());
+
+        if (play == MCCoopPlay::Difficulty)
+        {
+            MCTwoGames::Say(folder / CoopGuestDifficultyFile, DifficultySeen());
+            return;
+        }
 
         if (play == MCCoopPlay::Load)
         {
@@ -3495,6 +3532,13 @@ namespace
             ~MCHostEnd() { Say(); }
         } const ended{folder.Path() / CoopHostEndedSignal};
         REQUIRE(MCTestGame::StartLogistics());
+
+        // The difficulty test: this game's Preferences HARD, the guest's own EASY.
+        if (play == MCCoopPlay::Difficulty)
+        {
+            GameDifficulty = CoopHostDifficulty;
+        }
+
         // The newer copy's test: the host keeps a copy of a campaign, the guest a newer one (its host's seat marked).
         std::string kept;
 
@@ -3541,6 +3585,23 @@ namespace
         // The co-op campaign hosted (a new one, START0 dealt; or the copy kept), its mission the room's; the guest seated
         // by its key and sent the save, the room's start waiting for it.
         REQUIRE((kept.empty() ? MCCoopSession::HostNew(CoopStartFile) : MCCoopSession::HostKept(kept)));
+
+        // Port-only (the workspace's SPEC-coop.md, "Joining"): the newer copy's guest is new to the campaign (neither copy
+        // keeps a seat for its key): once its copy is the room's it waits, BEGIN PLANNING off, until the host seats it in
+        // the campaign's next new seat.
+        if (play == MCCoopPlay::Newer)
+        {
+            MCTwoGames::PlayTo("the guest's copy played, the guest waiting",
+                               [&]
+                               {
+                                   const MCCoopSession& held = CoopSessionHeld();
+                                   return (held.Campaign.Serial >= CoopNewerSerial && held.Asked(guest)) || ann.Ended();
+                               });
+            CHECK(!CoopSessionHeld().Campaign.SeatOf(guest).has_value());
+            CHECK(!room.CanStart);
+            REQUIRE(MCCoopSession::SeatPlayer(guest, 1));
+        }
+
         MCTwoGames::PlayTo("the mission's data check and the guest seated",
                            [&room] { return room.CanStart && MCTestGuest::DialogText().empty(); });
         CHECK_EQ(MultiPlayer()->RoomNeeds.Features, MCCoopNeeds);
@@ -3640,6 +3701,25 @@ namespace
         MCTwoGames::PlayTo("the guest's units", [&guestUnits] { return std::filesystem::exists(guestUnits); });
         std::ifstream theirs(guestUnits);
         CHECK_EQ(std::string(std::istreambuf_iterator<char>(theirs), {}), UnitsSeen());
+
+        // Port-only (the workspace's SPEC-coop.md, "The room and the door"): both games play the mission at the host's
+        // difficulty (HARD), the guest's own Preferences EASY.
+        if (play == MCCoopPlay::Difficulty)
+        {
+            CHECK_NE(DifficultySettings.SalvageChance[0], DifficultySettings.SalvageChance[1]);
+            const std::string expected =
+                std::format(DifficultyFormat, CoopHostDifficulty, DifficultySettings.Salvage(0, CoopHostDifficulty),
+                            CoopGuestDifficulty);
+            CHECK_EQ(MissionDifficulty(), CoopHostDifficulty);
+            CHECK_EQ(MechSalvageChance, DifficultySettings.Salvage(0, CoopHostDifficulty));
+            const std::filesystem::path guestDifficulty = folder.Path() / CoopGuestDifficultyFile;
+            MCTwoGames::PlayTo("the guest's difficulty", [&guestDifficulty, &ann]
+                               { return std::filesystem::exists(guestDifficulty) || ann.Ended(); });
+            std::ifstream said(guestDifficulty);
+            CHECK_EQ(std::string(std::istreambuf_iterator<char>(said), {}), expected);
+            CHECK(ann.Passed());
+            return;
+        }
 
         if (play == MCCoopPlay::Fielded)
         {
@@ -3779,11 +3859,22 @@ TEST_CASE_ISOLATED("game: co-op campaign: a guest's purchases and pilots go thro
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the host hosts the copy it keeps of a
 /// campaign; the guest joining keeps a newer copy of it, which it sends: the room plays that one (the host's seat as
-/// marked in it), and both games hold the same save.
+/// marked in it), and both games hold the same save. Port-only ("Joining"): neither copy keeps a seat for the guest's
+/// key, so it waits, the room's start off, until the host seats it in the campaign's next new seat.
 /// </summary>
 TEST_CASE_ISOLATED("game: co-op campaign: a guest's newer copy of the host's campaign is the one the room plays")
 {
     PlayCoop(CoopNewerPort, MCCoopPlay::Newer);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The room and the door"): the host's Preferences HARD, the
+/// guest's own EASY: both games load the campaign's mission at the host's difficulty (its salvage chance HARD's), the
+/// guest's Preferences left as they were.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op campaign: every game plays the mission at the host's difficulty, never its own")
+{
+    PlayCoop(CoopDifficultyPort, MCCoopPlay::Difficulty);
 }
 
 /// <summary>

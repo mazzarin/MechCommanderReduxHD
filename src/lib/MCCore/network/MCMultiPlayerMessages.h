@@ -206,7 +206,9 @@ enum class MCMPMessageType : uint16_t
     CoopSeat = 74,
     /// <summary>
     /// Port-only (Redux HD): a co-op host's seat table (<c>MCMPCoopSeatsMessage</c>), to everyone as it changes: the
-    /// campaign's id and serial, then each seat's key, name, player and whether the player is there.
+    /// campaign's id and serial, then each seat's key, name, player and whether the player is there; port-only (the
+    /// workspace's SPEC-coop.md, "Joining"): the copy played and its mission, each seat's company in numbers, a new
+    /// seat's, and the host's difficulty.
     /// </summary>
     CoopSeats = 75,
     /// <summary>
@@ -772,42 +774,63 @@ using MCMPCoopId = std::array<char, 32>;
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op guest's ask for its seat
-/// (MCMPMessageType::CoopSeat): its key, the id and serial of the copy it keeps of the room's campaign (no id: none),
-/// then its name's <see cref="NameLength"/> bytes.
+/// (MCMPMessageType::CoopSeat): its key, the id and serial of the copy it keeps of the room's campaign (no id: none) and,
+/// port-only (the workspace's SPEC-coop.md, "Joining"), when that copy's file was written (SDL's time, 0 unknown), then
+/// its name's <see cref="NameLength"/> bytes.
 /// </summary>
 struct MCMPCoopSeatMessage : public MCFIGuaranteedMessageHeader
 {
     MCMPCoopId Key{};
     MCMPCoopId CopyId{};
     uint32_t CopySerial = 0;
+    int64_t CopySaved = 0;
     uint8_t NameLength = 0;
 };
 
-static_assert(sizeof(MCMPCoopSeatMessage) == 0x4d);
+static_assert(sizeof(MCMPCoopSeatMessage) == 0x55);
 
 /// <summary>
-/// Port-only (Redux HD): a co-op host's seat table (MCMPMessageType::CoopSeats): its campaign's id and serial, then
-/// <see cref="Count"/> seats (<c>MCMPCoopSeatsEntry</c>), each followed by its name's bytes.
+/// Port-only (Redux HD): a co-op host's seat table (MCMPMessageType::CoopSeats): its campaign's id and serial; port-only
+/// (the workspace's SPEC-coop.md, "Joining"): the copy the room plays (its player, 0 for a new campaign, and when its
+/// file was written, SDL's time, 0 unknown), the campaign's planet and mission, a new seat's company while it has fewer
+/// than three (<see cref="HasOpening"/>: its 'Mechs, MechWarriors and resource points) and the host's difficulty
+/// (MCCoopDifficulty), every game's in the mission; then <see cref="Count"/> seats (<c>MCMPCoopSeatsEntry</c>), each
+/// followed by its name's bytes.
 /// </summary>
 struct MCMPCoopSeatsMessage : public MCFIGuaranteedMessageHeader
 {
     MCMPCoopId CampaignId{};
     uint32_t Serial = 0;
+    uint32_t CopyPlayer = 0;
+    int64_t CopySaved = 0;
+    uint16_t Mission = 0;
+    uint16_t OpeningMechs = 0;
+    uint16_t OpeningPilots = 0;
+    int32_t OpeningPoints = 0;
+    uint8_t Difficulty = 0;
+    uint8_t Planet = 0;
+    uint8_t HasOpening = 0;
     uint8_t Count = 0;
 };
 
-static_assert(sizeof(MCMPCoopSeatsMessage) == 0x2d);
+static_assert(sizeof(MCMPCoopSeatsMessage) == 0x46);
 
-/// <summary>Port-only (Redux HD): a seat in a co-op host's seat table: its key, its player and whether there, its name's length.</summary>
+/// <summary>
+/// Port-only (Redux HD): a seat in a co-op host's seat table: its key, its player and whether there, its name's length;
+/// port-only (the workspace's SPEC-coop.md, "Joining"): its company's 'Mechs, MechWarriors and resource points.
+/// </summary>
 struct MCMPCoopSeatsEntry
 {
     MCMPCoopId Key{};
     uint32_t Player = 0;
     uint8_t Present = 0;
     uint8_t NameLength = 0;
+    uint16_t Mechs = 0;
+    uint16_t Pilots = 0;
+    int32_t Points = 0;
 };
 
-static_assert(sizeof(MCMPCoopSeatsEntry) == 0x26);
+static_assert(sizeof(MCMPCoopSeatsEntry) == 0x2e);
 
 /// <summary>
 /// Port-only (Redux HD): a piece of a co-op image (MCMPMessageType::CoopSave: a campaign's save; CoopSeatState: one

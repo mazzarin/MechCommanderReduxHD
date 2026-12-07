@@ -639,7 +639,8 @@ auto MCScenario::LoadGameSystem() -> std::pair<int32_t, float>
     Assert(LoadMoverGameSystem(file) == 0, 0, " could not load Mover System in GameSys ");
     Assert(LoadMultiplayerGameSystem(file) == 0, 0, " could not load Multiplayer System in GameSys ");
     Assert(LoadMechGameSystem(file) == 0, 0, " could not load Mech System in GameSys ");
-    MechSalvageChance = DifficultySettings.Salvage(MechSalvageChance, GameDifficulty);
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The room and the door"): a co-op mission's, its host's.
+    MechSalvageChance = DifficultySettings.Salvage(MechSalvageChance, MissionDifficulty());
     Assert(LoadGroundVehicleGameSystem(file) == 0, 0, " could not load Ground Vehicle System in GameSys ");
     Assert(LoadElementalGameSystem(file) == 0, 0, " could not load Elemental System in GameSys ");
 

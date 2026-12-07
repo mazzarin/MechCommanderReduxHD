@@ -216,3 +216,24 @@ input.text.field.small.rp-box { width: 48dp; color: var(--c-cream); }
 .person.away { background-color: var(--c-sunk); border-left-color: var(--c-sunk); }
 .person.away .name { opacity: 0.55; }
 .person .away-note { font-size: var(--font-fine); line-height: var(--h-list-row); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); }
+
+/* Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op campaign's room's seats, a row each: its
+   number, then its player's card (two lines: the name with HOST, then the seat's mechs, pilots and RP; the host's SEAT
+   buttons at its right under the pointer or with the keys) or, open, a sunk well naming whose seat it is (an absent
+   player's, or the new one) and OPEN. The mission in the map's place keeps the map's look; its orders a paragraph each. */
+.seat { display: flex; flex-direction: row; align-items: center; margin-top: var(--s-2); }
+.seat > * { flex: 0 0 auto; }
+.seat > .seat-n { width: 12dp; font-size: var(--font-data); line-height: 30dp; font-weight: var(--weight-caps); color: var(--c-grey); }
+.seat > .person, .seat > .slot { flex: 1 1 0; margin-top: 0dp; }
+.person.seat-card, .slot.seat-card { box-sizing: border-box; height: 30dp; display: flex; flex-direction: row; align-items: center; }
+.slot.seat-card { padding-right: var(--s-8); padding-left: 10dp; }
+.seat-card > * { flex: 0 0 auto; }
+.seat-card > .grow { flex: 1 1 0; }
+.seat-words { display: flex; flex-direction: column; }
+.seat-words > * { flex: 0 0 auto; }
+.seat-top { display: flex; flex-direction: row; align-items: center; gap: var(--inline-gap); height: 15dp; }
+.seat-top > * { flex: 0 0 auto; }
+.seat-card .seat-top .name, .seat-card .seat-top .host { line-height: 15dp; }
+.seat-top .away { font-size: var(--font-text); line-height: 15dp; font-weight: var(--weight-caps); text-transform: none; letter-spacing: 0dp; color: var(--c-grey); }
+.seat-facts { font-size: var(--font-fine); line-height: 11dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); white-space: nowrap; }
+#coop-words .para { margin-bottom: var(--s-2); }

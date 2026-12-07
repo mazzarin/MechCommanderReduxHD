@@ -223,9 +223,14 @@ namespace MCTestGuest
         }
 
         /// <summary>Leaves <paramref name="message"/> for the listener, which owns the connection, to send to <paramref name="to"/>.</summary>
-        template <typename Message> void Send(uint32_t to, Message message)
+        template <typename Message> void Send(uint32_t to, Message message) { SendBytes(to, LinkupBytes(message)); }
+
+        /// <summary>
+        /// Leaves the whole message <paramref name="bytes"/> (its header first, then what follows it) for the listener to
+        /// send to <paramref name="to"/>.
+        /// </summary>
+        void SendBytes(uint32_t to, std::span<const uint8_t> bytes)
         {
-            const std::span<uint8_t> bytes = LinkupBytes(message);
             const std::lock_guard lock(_Mutex);
             _ToSend.emplace_back(to, std::vector<uint8_t>(bytes.begin(), bytes.end()));
         }
@@ -587,6 +592,16 @@ namespace MCTestGuest
         /// owns the connection).
         /// </summary>
         template <typename Message> void SendTo(uint32_t to, Message message) { Send(to, message); }
+
+        /// <summary>
+        /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): asks the co-op room's host
+        /// <paramref name="to"/> for a seat by key <paramref name="key"/> (a co-op seat's ask, MCCoopSeatMessage), as a
+        /// game's guest does once told the seats.
+        /// </summary>
+        void AskSeat(uint32_t to, std::string_view key)
+        {
+            SendBytes(to, MCCoopSeatMessage({.Key = std::string(key), .Name = _Name}));
+        }
 
     private:
         /// <summary>
@@ -1837,21 +1852,33 @@ namespace MCTestGuest
     }
 
     /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Joining"): the key <see cref="KeepCoopCopy"/> keeps seat
+    /// <paramref name="seat"/> (past the first) for: a game's key's length (MCCoopSeatKey's), each its own.
+    /// </summary>
+    inline std::string CoopSeatKeyFor(size_t seat)
+    {
+        return std::format("{:0{}}", seat, MCRandomIdDigits);
+    }
+
+    /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Hosting"): a co-op campaign of <paramref name="campaign"/>'s kept as a
     /// game keeps one at a mission's end (MCCoopCampaign::KeepCopy), its seats <paramref name="names"/>' (this game's
     /// player first), at mission <paramref name="mission"/> (its index); its id. Its start dealt loads the campaign's
-    /// start into the game, which is left as the main menu finds it: no campaign loaded.
+    /// start into the game, which is left as the main menu finds it: no campaign loaded. Port-only ("Joining"): each
+    /// seat's key <paramref name="keys"/>' where it gives one, else this game's (the first) or CoopSeatKeyFor's.
     /// </summary>
     inline std::string KeepCoopCopy(MCSaves::MCCampaign campaign, std::span<const std::string_view> names,
-                                    int32_t mission)
+                                    int32_t mission, std::span<const std::string> keys = {})
     {
-        // The other seats' keys (a game's key's length, MCCoopSeatKey's, each its own) and players.
+        // The other seats' players.
         constexpr uint32_t FirstPlayer = 11;
         MCCoopCampaign kept;
 
         for (size_t seat = 0; seat < names.size(); seat++)
         {
-            const std::string key = seat == 0 ? MCCoopSeatKey() : std::format("{:0{}}", seat, MCRandomIdDigits);
+            const std::string key = seat < keys.size() && !keys[seat].empty() ? keys[seat]
+                                    : seat == 0                               ? MCCoopSeatKey()
+                                                                              : CoopSeatKeyFor(seat);
             REQUIRE_EQ(kept.Seat(key, names[seat], FirstPlayer + static_cast<uint32_t>(seat)), std::optional(seat));
         }
 
