@@ -2066,8 +2066,10 @@ TEST_CASE("network: a guest's attack and stop orders say no way point after a ch
 /// The match plays by the server's rules beyond the original (NoArtillery and the like) that every player's build
 /// plays by: a player's rules message is kept by its id; the match's is taken only from the server or host, keeping
 /// the rules this build plays by, and a short one is dropped. Port-only (7 Dec): in a match mechs never brake, whatever
-/// the rules (an earlier server's MechBraking left out) and the player's own MechBraking. The rules agreed: those
-/// wanted that every player said it plays by, none with a player that said none (a build without them).
+/// the rules (an earlier server's MechBraking left out) and the player's own MechBraking. This build's game says
+/// braking's old rules too (MCMatchRule::Said, so that an older host that chose BRAKING lets it in), and keeps only
+/// what it plays of what it reads. The rules agreed: those wanted that every player said it plays by, none with a
+/// player that said none (a build without them).
 /// </summary>
 TEST_CASE("network: a match plays by the server's rules that every player's build plays by")
 {
@@ -2087,13 +2089,22 @@ TEST_CASE("network: a match plays by the server's rules that every player's buil
     CHECK_EQ(game.PlayerRules.at(9), MCMatchRule::NoArtillery);
     CHECK(!MCMechBrakingInForce());
 
+    // What this build's game says, its join card and rules message alike: braking's old rules with what it plays, which
+    // an older host's door asks of a joiner when its host chose BRAKING. A room of this build's games never agrees them.
+    constexpr uint32_t braking = MCMatchRule::MechBraking | MCMatchRule::BrakingV2;
+    CHECK_EQ(MCMatchRule::Said & ~MCMatchRule::Supported, braking);
+    CHECK(MCJoinCardRules(MCOwnJoinCard()) == std::optional(MCMatchRule::Said));
+    Deliver(9, rulesMessage(MCMPMessageType::PlayerRules, MCMatchRule::Said));
+    CHECK_EQ(game.PlayerRules.at(9), MCMatchRule::Said);
+    const std::array<uint32_t, 1> nine = {9};
+    CHECK_EQ(MCAgreedRules(braking, nine, game.PlayerRules), 0u);
+
     const std::vector<uint8_t> every = rulesMessage(MCMPMessageType::MatchRules, 0xffffffff);
     Deliver(9, every);
     CHECK_EQ(game.MatchRules, 0u);
     Deliver(7, every);
     CHECK_EQ(game.MatchRules, MCMatchRule::Supported);
     CHECK(!MCMechBrakingInForce());
-    CHECK_EQ(MCMechBrakingVersion(), 0);
 
     // An earlier server's braking, at either version: left out.
     Deliver(7, rulesMessage(MCMPMessageType::MatchRules,
@@ -2622,21 +2633,21 @@ TEST_CASE("network: a map's needs and each game's features ride after the rules,
     CHECK(!MCIsFeatureRow("SENSORS"));
     static_assert((MCMatchFeature::Supported & both) == both);
 
-    // The join card: this build's says its rules, the player it was and its features. An earlier build reads its first
-    // two words (release 1 to 0.5's card), or three (since): the same rules and player; an earlier build's card says
-    // no feature. The card fits the player data a joiner may send.
+    // The join card: this build's says its rules (MCMatchRule::Said), the player it was and its features. An earlier
+    // build reads its first two words (release 1 to 0.5's card), or three (since): the same rules and player; an earlier
+    // build's card says no feature. The card fits the player data a joiner may send.
     const std::vector<uint8_t> card = MCOwnJoinCard(7);
     constexpr size_t Word = sizeof(uint32_t);
     CHECK_EQ(card.size(), 4 * Word);
     CHECK(card.size() <= 0x40);
-    CHECK(MCJoinCardRules(card) == std::optional(MCMatchRule::Supported));
+    CHECK(MCJoinCardRules(card) == std::optional(MCMatchRule::Said));
     CHECK(MCJoinCardWas(card) == std::optional(7u));
     CHECK_EQ(MCJoinCardFeatures(card), MCMatchFeature::Supported);
-    CHECK(MCJoinCardRules(std::span(card).first(2 * Word)) == std::optional(MCMatchRule::Supported));
+    CHECK(MCJoinCardRules(std::span(card).first(2 * Word)) == std::optional(MCMatchRule::Said));
     CHECK(MCJoinCardWas(std::span(card).first(3 * Word)) == std::optional(7u));
     CHECK_EQ(MCJoinCardFeatures(std::span(card).first(3 * Word)), 0u);
     CHECK_EQ(MCJoinCardFeatures({}), 0u);
-    const std::vector<uint8_t> earlier = MCJoinCard(MCMatchRule::Supported, 7);
+    const std::vector<uint8_t> earlier = MCJoinCard(MCMatchRule::Said, 7);
     CHECK(std::ranges::equal(std::span(card).first(3 * Word), std::span(earlier).first(3 * Word)));
     std::vector<uint8_t> otherTag = card;
     otherTag[0] ^= 1;

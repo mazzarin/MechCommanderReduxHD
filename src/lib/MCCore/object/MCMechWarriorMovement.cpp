@@ -920,7 +920,7 @@ auto MCMechWarrior::MoveGoesOnPast(const MCMovePath& path) const -> bool
 
 auto MCMechWarrior::MoveUnbraked() const -> bool
 {
-    return CurTacOrder.Code == MCTacticalOrderCode::Capture && MCMechBrakingVersion() >= BrakingVersion2;
+    return CurTacOrder.Code == MCTacticalOrderCode::Capture && MCMechBrakingInForce();
 }
 
 auto MCMechWarrior::CalcWithdrawGoal(float withdrawRange) const -> MCVector3D

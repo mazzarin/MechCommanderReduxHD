@@ -183,8 +183,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   expansion's mechs have no run to walk drawn (the Wendigo, Turkina, BushWhacker and Mauler none, the ShadowCat and
   FireFalcon a blank one, so they vanished as they slowed from a run): theirs is made from their own run and walk, cut
   where the two look most alike. They stop where the original stops them. The expansion's mechs' stops are given the slowing their data leaves out (OB-186). BRAKING
-  is off by default, for players who had it on too, and never plays in multiplayer: MATCH OPTIONS has no BRAKING row,
-  and a match with this build's game in it plays without braking. With it on, a mech sent to capture isn't braked (the
+  is off by default, for players who had it on too, and this build never brakes in multiplayer: MATCH OPTIONS has no
+  BRAKING row, and its game joins an older Redux HD host that chose BRAKING, whose game still brakes until it updates.
+  With it on, a mech sent to capture isn't braked (the
   capture halts it, as the original's), and a mech knocked down mid-stop falls at once.
 - **Redux HD.** The session screen has a second tab under MULTIPLAYER CHAT, **MATCH OPTIONS**, where the host picks
   the match's weather (the mission's own, clear, rain, a downpour, light snow, snow or a blizzard), its time of day

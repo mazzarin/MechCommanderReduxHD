@@ -1070,7 +1070,7 @@ std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was, uint32_t features)
 
 std::vector<uint8_t> MCOwnJoinCard(uint32_t was)
 {
-    return MCJoinCard(MCMatchRule::Supported, was, MCMatchFeature::Supported);
+    return MCJoinCard(MCMatchRule::Said, was, MCMatchFeature::Supported);
 }
 
 std::optional<uint32_t> MCJoinCardWas(std::span<const uint8_t> data)

@@ -65,11 +65,6 @@ auto MCMechBrakingInForce() -> bool
     return MultiPlayer() == nullptr && GMechBraking != 0;
 }
 
-auto MCMechBrakingVersion() -> int32_t
-{
-    return MCMechBrakingInForce() ? BrakingVersion2 : 0;
-}
-
 auto MCPlanStride(float framesLeft, int32_t strideFrames, float metresPerFrame, float metres)
     -> std::optional<MCStridePlan>
 {

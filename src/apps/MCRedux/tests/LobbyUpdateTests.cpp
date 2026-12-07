@@ -1707,7 +1707,7 @@ TEST_CASE_ISOLATED("game: a lobby's guest refused at the door says what its game
     REQUIRE(MCTestGame::StartLobby(std::format("-join 127.0.0.1:28927 -player ANN -session \"{}\"", RoomName)));
     CHECK(!InSession());
     CHECK_EQ(DialogText(), std::string(RefusedForTime));
-    CHECK((bob.Cards() == std::vector<std::optional<uint32_t>>{MCMatchRule::Supported}));
+    CHECK((bob.Cards() == std::vector<std::optional<uint32_t>>{MCMatchRule::Said}));
     CHECK(bob.Joined().empty());
     CHECK_EQ(MultiPlayer()->SessionManager->RefusalReason(), std::string("time of day"));
 

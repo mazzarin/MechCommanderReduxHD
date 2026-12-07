@@ -51,9 +51,9 @@ template <std::unsigned_integral T> constexpr bool MCSerialBefore(T first, T sec
 namespace MCMatchRule
 {
     /// <summary>
-    /// Mechs brake to a halt (PREFS MechBraking, sprite/MCMechStops.h): earlier builds' rule. Port-only (7 Dec): no longer
-    /// played in a match: this build neither wants nor says it plays it, so a room with this build's game in it
-    /// plays without braking.
+    /// Mechs brake to a halt (PREFS MechBraking, sprite/MCMechStops.h): earlier builds' rule. Port-only (7 Dec): this
+    /// build never wants or plays it, and drops it from the rules it reads; it says it plays it (<see cref="Said"/>)
+    /// only so that an older host that chose BRAKING lets it in.
     /// </summary>
     inline constexpr uint32_t MechBraking = 1;
     /// <summary>The weather the host chose (MCMatchOptions::Weather, MCWeather::SetMatchWeather).</summary>
@@ -166,6 +166,13 @@ namespace MCMatchRule
     inline constexpr uint32_t Supported = WeatherRules | TimeOfDayRules | NoArtillery | NoSensors | NoMines | NoProbes |
                                           PilotRanks | WeaponBans | DataHashV2 | RejoinsHost | NightLights |
                                           MechHandover | Rematch;
+    /// <summary>
+    /// Port-only (7 Dec): the rules this build's game says it plays by: <see cref="Supported"/>, and braking's
+    /// (<see cref="MechBraking"/>, <see cref="BrakingV2"/>), which it never plays, so that an older Redux HD host that
+    /// chose BRAKING lets it in rather than turning it away. That host's game brakes the mechs it runs, and this one
+    /// shows their moves unbraked, until the host updates. Rules this build reads are kept to Supported.
+    /// </summary>
+    inline constexpr uint32_t Said = Supported | MechBraking | BrakingV2;
 } // namespace MCMatchRule
 
 /// <summary>A pilot's rank (MCPurPilotData::Rank, MCLogWarrior's): the purchase files' PilotCosts order.</summary>
@@ -683,7 +690,7 @@ public:
     int32_t SendPlayerCheckIn();
 
     /// <summary>
-    /// Port: sends the server the rules this build plays by (MCMatchRule::Supported): as the session screen opens, with
+    /// Port: sends the server the rules this build says it plays by (MCMatchRule::Said): as the session screen opens, with
     /// its answer to a file inquiry and at check-in. Port-only (Redux HD): and after them, the features it has
     /// (MCMatchFeature::Supported).
     /// </summary>

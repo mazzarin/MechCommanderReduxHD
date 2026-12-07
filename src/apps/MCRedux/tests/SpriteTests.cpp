@@ -1903,8 +1903,7 @@ namespace
 /// run's can't reach. Release 8's braking (version 1, no longer played) fitted the
 /// stops to the goal, so a mech whose end another took glided on past where crash avoidance ended its move, onto that
 /// mech (two mechs under 5 m apart in 58 of 69 of these moves; the original none, its closest 7.8 m), or, fitted short,
-/// stopped dead when its end was taken late. A mech the server holds to a walk is sent to the guests' games walking
-/// (MCMoveChunk::Run).
+/// stopped dead when its end was taken late.
 /// </summary>
 TEST_CASE_ISOLATED("game: with MechBraking a lance's group move brakes each mech to a halt a cell or so from the "
                    "others, as the original halts them")
@@ -1916,7 +1915,7 @@ TEST_CASE_ISOLATED("game: with MechBraking a lance's group move brakes each mech
 
     REQUIRE(MCTestGame::StartMission(1));
     GMechBraking = 1;
-    REQUIRE_EQ(MCMechBrakingVersion(), BrakingVersion2);
+    REQUIRE(MCMechBrakingInForce());
     constexpr float FrameSeconds = 1.0f / 60.0f;
     // A mech that stops dead halts from walking speed (5.9 m/s and up); one braked from its stopping art's last frame.
     constexpr float DeadHalt = 5.0f;
@@ -1976,17 +1975,6 @@ TEST_CASE_ISOLATED("game: with MechBraking a lance's group move brakes each mech
     }
 
     CHECK(followed);
-
-    // A mech the server holds to a walk where its orders run is sent walking, so the guests' games walk it too.
-    MCBattleMech& lead = *mechs.front();
-    lead.GetPilot()->MoveOrders.Run = 1;
-    lead.BuildMoveChunk();
-    CHECK(lead.GetMoveChunk().Run == 1);
-    lead.HeldToWalk = true;
-    lead.BuildMoveChunk();
-    CHECK(lead.GetMoveChunk().Run == 0);
-    lead.HeldToWalk = false;
-    lead.GetPilot()->MoveOrders.Run = 0;
     GMechBraking = 0;
 }
 
@@ -2118,7 +2106,7 @@ TEST_CASE_ISOLATED("game: with MechBraking a mech sent to capture isn't braked: 
 
     REQUIRE(MCTestGame::StartMission(1));
     GMechBraking = 1;
-    REQUIRE_EQ(MCMechBrakingVersion(), BrakingVersion2);
+    REQUIRE(MCMechBrakingInForce());
     const auto mech = std::static_pointer_cast<MCBattleMech>(GetMoverFromPartId(0x200));
     REQUIRE(mech != nullptr);
     const auto actor = std::static_pointer_cast<MCMechActor>(mech->Appearance);
@@ -2801,15 +2789,13 @@ TEST_CASE_ISOLATED(
 /// server sends each mover's next cells (up to four, its own first), ever fewer as it closes on its move's end, then its
 /// own cell alone; a mover held up (its path paused) sends its own cell straight after a full chunk. The guest takes the
 /// move as held up while the latest chunk with a cell to go was full, and as there once one showed the end; a chunk of
-/// its own cell alone keeps the last word. A mech yet to move isn't held up. The guest keeps the end a chunk showed
-/// (ChunkMoveEnd, where earlier builds' braking fitted its stop; no match brakes since 7 Dec) past a chunk of the step
-/// being walked into. A server that says so in a
+/// its own cell alone keeps the last word. A mech yet to move isn't held up. A server that says so in a
 /// chunk with room left (MCChunkWord) is taken at its word: a mech held up in its move's last cells is sent its own cell
 /// with the move going on, and a chunk ending at a leg's end before the next leg is planned goes on too (the guest's
 /// mech once stood there, or braked to a halt the host's never made); its own cell where the move ends is there.
 /// </summary>
 TEST_CASE_ISOLATED("game: a multiplayer guest takes a mech's move as going on when the server's moves stop short, and "
-                   "as ending where they count down to (held strides let go, that end kept)")
+                   "as ending where they count down to (held strides let go)")
 {
     if (!MCTestGame::Available())
     {
@@ -2824,9 +2810,8 @@ TEST_CASE_ISOLATED("game: a multiplayer guest takes a mech's move as going on wh
     REQUIRE(MultiPlayer()->IsServer == 0);
 
     // Whether the guest takes the move as going on past the server's chunk of <cells> cells on east, from <from> cells
-    // east of the mech's own: held up (HDStops), and so not ending there (no end kept).
+    // east of the mech's own: held up (HDStops), and so not ending there.
     constexpr int32_t East = 2;
-    const MCMovePath steps{};
     const auto goesOn = [&](int32_t cells, int32_t from, MCChunkWord word = MCChunkWord::None)
     {
         MCMoveChunk chunk;
@@ -2840,69 +2825,47 @@ TEST_CASE_ISOLATED("game: a multiplayer guest takes a mech's move as going on wh
         chunk.Pack(*mech);
         mech->HandleMoveChunk(chunk.Data);
         REQUIRE(mech->MoveChunk.NumSteps == cells);
-        const bool heldUp = mech->MoveHeldUp();
-        CHECK_EQ(mech->MoveEndsWith(steps), !heldUp);
-        return heldUp;
+        return mech->MoveHeldUp();
     };
-
-    // The guest's path's last step, as the server's latest chunk left it.
-    const auto pathEnd = [&] { return mech->GetPilot()->GetMovePath().Goal; };
-    const auto endShownAt = [&](const MCVector3D& at)
-    { return mech->ChunkMoveEnd.has_value() && mech->ChunkMoveEnd->X == at.X && mech->ChunkMoveEnd->Y == at.Y; };
 
     constexpr int32_t Full = MCMoveChunk::MaxSteps;
     CHECK(!mech->MoveHeldUp());
-    CHECK(mech->MoveEndsWith(steps));
-    CHECK(!mech->ChunkMoveEnd.has_value());
     CHECK(!goesOn(1, 0));
 
     // Moving on, then held up: its own cell straight after a full chunk, for as long as it waits.
     CHECK(goesOn(Full, 0));
-    CHECK(!mech->ChunkMoveEnd.has_value());
     CHECK(goesOn(1, 1));
     CHECK(goesOn(1, 1));
 
-    // Going on, then counting down to the move's end (three cells east), and there. The end stays, past a chunk of the
-    // step being walked into (a leg's end) or of the cell it stands in.
+    // Going on, then counting down to the move's end (three cells east), and there: past a chunk of the step being
+    // walked into (a leg's end) or of the cell it stands in.
     CHECK(goesOn(Full, 0));
     CHECK(!goesOn(3, 1));
-    const MCVector3D end = pathEnd();
-    CHECK(endShownAt(end));
     CHECK(!goesOn(1, 2));
-    CHECK(pathEnd().X != end.X);
-    CHECK(endShownAt(end));
     CHECK(!goesOn(2, 2));
     CHECK(!goesOn(1, 3));
-    CHECK(endShownAt(end));
 
     // A move shorter than a chunk from the start, there; then a long move again, its end not shown.
     CHECK(!goesOn(2, 0));
     CHECK(!goesOn(1, 1));
     CHECK(goesOn(Full, 1));
-    CHECK(!mech->ChunkMoveEnd.has_value());
 
     // The server's word. Counting down to the end, then held up in the last cells: its own cell, going on; walking on,
     // the end shown again.
     constexpr MCChunkWord EndsHere = MCChunkWord::EndsHere;
     constexpr MCChunkWord GoesOn = MCChunkWord::GoesOn;
     CHECK(!goesOn(3, 1, EndsHere));
-    const MCVector3D shown = pathEnd();
-    CHECK(endShownAt(shown));
     CHECK(goesOn(1, 2, GoesOn));
-    CHECK(!mech->ChunkMoveEnd.has_value());
     CHECK(!goesOn(2, 2, EndsHere));
-    CHECK(endShownAt(shown));
 
     // A leg's last cells before the next leg is planned: going on, then the next leg's cells.
     CHECK(goesOn(Full, 0));
     CHECK(goesOn(3, 1, GoesOn));
     CHECK(goesOn(1, 3, GoesOn));
-    CHECK(!mech->ChunkMoveEnd.has_value());
     CHECK(goesOn(Full, 3));
 
     // Stopped short of what was shown: its own cell, where the move ends.
     CHECK(!goesOn(1, 1, EndsHere));
-    CHECK(endShownAt(pathEnd()));
 
     MCGameContext::Current().SetMultiPlayer(nullptr);
 }

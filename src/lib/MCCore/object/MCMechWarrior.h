@@ -211,7 +211,7 @@ public:
     /// </summary>
     bool MoveGoesOnPast(const MCMovePath& path) const;
     /// <summary>
-    /// Port-only (MechBraking version 2): whether its move is played as without braking: a capture's, which the
+    /// Port-only (MechBraking): whether its move is played as without braking: a capture's, which the
     /// capture halts where it fires (MCTacticalOrder::CaptureStatus, inside 30 m of the prize), as the original halts
     /// it. Braked, the mech slowed for a stop at its path's end it never reached.
     /// </summary>

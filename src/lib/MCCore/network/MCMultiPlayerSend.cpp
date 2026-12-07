@@ -183,7 +183,7 @@ int32_t MCMultiPlayer::SendPlayerRules()
 {
     // Port-only (Redux HD): the features after the rules, which an earlier server doesn't read.
     auto rules = StartGuaranteedMessage<MCMPPlayerRulesMessage>(MCMPMessageType::PlayerRules);
-    rules.Value = static_cast<int32_t>(MCMatchRule::Supported);
+    rules.Value = static_cast<int32_t>(MCMatchRule::Said);
     rules.Features = MCMatchFeature::Supported;
     PutMessage(rules);
 
@@ -257,7 +257,7 @@ void MCMultiPlayer::SendPlayersRules()
         }
     }
 
-    players[SessionManager->MyPlayer()->Id] = MCMatchRule::Supported;
+    players[SessionManager->MyPlayer()->Id] = MCMatchRule::Said;
 
     for (const auto& [id, rules] : players)
     {

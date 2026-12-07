@@ -437,9 +437,8 @@ auto MCMechActor::SetGestureGoal(int32_t goal) -> int32_t
         return static_cast<int32_t>(0xeade0001);
     }
 
-    // Port-only (MechBraking version 2): a fall doesn't wait out a braked stop.
-    if (goal >= FirstFallGoal && goal <= LastFallGoal && PlannedStop && InTransition &&
-        MCMechBrakingVersion() >= BrakingVersion2)
+    // Port-only (MechBraking): a fall doesn't wait out a braked stop.
+    if (goal >= FirstFallGoal && goal <= LastFallGoal && PlannedStop && InTransition && MCMechBrakingInForce())
     {
         CutBrakedStop();
     }
@@ -869,7 +868,7 @@ auto MCMechActor::FitStop(std::optional<float> metresLeft) -> bool
                                      CurrentFrame[MCMechPart::Legs]);
     // Port-only (MechBraking): a run's stop that its strides can't fit plays walk strides more, the fewest that
     // fit, each paced as a stride is (at its own pace first).
-    const bool walksMore = running && MCMechBrakingVersion() >= BrakingVersion2;
+    const bool walksMore = running;
     constexpr std::array<float, 3> WalkRates{1.0f, MinStrideRate, MaxStrideRate};
     std::optional<MCStridePlan> plan;
     int32_t extraWalks = 0;
@@ -955,9 +954,9 @@ auto MCMechActor::QuickStop(MCBattleMech& mech) -> void
 {
     const bool planned = PlannedStop && InTransition;
 
-    if (MCMechBrakingVersion() < BrakingVersion2 || StopCountdown != 0.0f || CurrentFrame[MCMechPart::Legs] < 0 ||
+    if (!MCMechBrakingInForce() || StopCountdown != 0.0f || CurrentFrame[MCMechPart::Legs] < 0 ||
         static_cast<uint8_t>(mech.Status) == 4 || mech.IsDisabled() != 0 || mech.MoveHeldUp() ||
-        (MultiPlayer() != nullptr && MultiPlayer()->IsServer == 0) || (planned && QuickStopped))
+        (planned && QuickStopped))
     {
         return;
     }
@@ -981,9 +980,8 @@ auto MCMechActor::QuickStop(MCBattleMech& mech) -> void
     }
 
     // Not told to STOP: the move ended for a unit in its way (crash avoidance ends it, or takes its end after the
-    // stop was fitted). Braking on past there walks into that unit, so it stops where the original stops it. In a
-    // match a STOP stops it dead too: its guests' games, which see no STOP, stop it so.
-    if (!QuickStopAsked || MultiPlayer() != nullptr)
+    // stop was fitted). Braking on past there walks into that unit, so it stops where the original stops it.
+    if (!QuickStopAsked)
     {
         if (planned)
         {
