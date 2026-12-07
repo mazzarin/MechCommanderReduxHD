@@ -45,7 +45,8 @@ auto MCVideoWindow::Draw() -> void
 
 auto MCVideoWindow::Update() -> void
 {
-    const std::shared_ptr<MCMechWarrior> star = TacticalInterface()->Battle().Speaker.lock();
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    const std::shared_ptr<MCMechWarrior> star = iface != nullptr ? iface->Battle().Speaker.lock() : nullptr;
 
     if (star == nullptr)
     {
@@ -56,7 +57,7 @@ auto MCVideoWindow::Update() -> void
     if (BlinkTime + 0.5 < ScenarioTime)
     {
         BlinkOn = !BlinkOn;
-        TacticalInterface()->MechBar->VideoId = BlinkOn ? star->GetVehicle()->PartId : -1;
+        iface->MechBar->VideoId = BlinkOn ? star->GetVehicle()->PartId : -1;
     }
 
     // Track the unit on the tactical map.
@@ -99,6 +100,13 @@ auto MCVideoWindow::Display() -> void
 
 auto MCVideoWindow::SetStar(std::shared_ptr<MCMechWarrior> newStar) -> void
 {
+    // The sound system's end ends its message after the game's interface is gone (the context's teardown): no speaker
+    // is left to clear then.
+    if (TacticalInterface() == nullptr)
+    {
+        return;
+    }
+
     if (newStar != nullptr)
     {
         BlinkOn = false;
