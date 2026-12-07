@@ -1,0 +1,720 @@
+#include "stdafx.h"
+#include "MCTest.h"
+#include "ScreenInput.h"
+#include "TestGame.h"
+#include "ai/MCTacticalOrder.h"
+#include "camera/MCMainWindow.h"
+#include "engine/MCByteFlag.h"
+#include "gui/MCGuiEvent.h"
+#include "iface/MCCommandParser.h"
+#include "iface/MCMechBar.h"
+#include "iface/MCOrderSink.h"
+#include "iface/MCTacticalInterface.h"
+#include "lib/MCFitIniFile.h"
+#include "mission/MCMission.h"
+#include "object/MCBattleMech.h"
+#include "object/MCCommander.h"
+#include "object/MCForces.h"
+#include "object/MCGroundVehicle.h"
+#include "object/MCGroundVehicleGameSystem.h"
+#include "object/MCMover.h"
+#include "object/MCMoverGroup.h"
+#include "platform/MCInput.h"
+#include "terrain/MCTacticalMap.h"
+#include "terrain/MCTerrain.h"
+
+// The HUD tour: 1998's battle interface (the tactical interface, the mech bar and its cards, the tactical map and its
+// pages, palette and supports) driven through its states on mission 1, and what it leaves recorded as constants. It is
+// the yardstick of the battle model's refactor (the HUD walk's step 1): each commit that moves the interface's state or
+// orders into the model must give the same constants.
+
+using namespace MCScreenInput;
+
+namespace
+{
+    /// <summary>A frame's length: the original's 15 a second.</summary>
+    constexpr float FrameSeconds = 1.0f / 15.0f;
+    /// <summary>The frames a step of the tour runs for its picture to settle.</summary>
+    constexpr int32_t SettleFrames = 10;
+    /// <summary>The frames a support strike gets to land.</summary>
+    constexpr int32_t StrikeFrames = 45;
+    /// <summary>Frames for an ejection to play out (the pilot out, the mech disabled) before its salvage shows.</summary>
+    constexpr int32_t EjectFrames = 60;
+    /// <summary>The most frames the objectives' reveal or the mech bar's dance may take.</summary>
+    constexpr int32_t MostWaitFrames = 300;
+    /// <summary>FNV-1a's start and prime, as the screen hash folds.</summary>
+    constexpr uint32_t FnvOffset = 0x811c9dc5u;
+    constexpr uint32_t FnvPrime = 0x01000193u;
+    /// <summary>A key binding's key code (the bits above are its modifiers).</summary>
+    constexpr uint32_t KeyCodeBits = 0xffffu;
+
+    /// <summary>Mission 1's units the tour uses: the player's three mechs, the clan's Uller and one of its vehicles.</summary>
+    constexpr int32_t FirstMech = 0x200;
+    constexpr int32_t SecondMech = 0x201;
+    constexpr int32_t ThirdMech = 0x202;
+    constexpr int32_t Uller = 896;
+    constexpr int32_t ClanVehicle = 908;
+
+    /// <summary>Where the tab strip's tabs are, down from its top (TabStripEvent's bands), and its top that hides the map.</summary>
+    constexpr int32_t MapTab = 0x30;
+    constexpr int32_t InfoTab = 0x60;
+    constexpr int32_t MissionTab = 0x90;
+    constexpr int32_t SalvageTab = 0xc0;
+    constexpr int32_t StripTop = 0x10;
+    /// <summary>The info page's data buttons: armor front, rear, payload.</summary>
+    constexpr size_t ArmorFrontButton = 0;
+    constexpr size_t RearButton = 1;
+    constexpr size_t PayloadButton = 2;
+    /// <summary>The support buttons the tour arms: the small strike's (key 1) and the sensor strike's.</summary>
+    constexpr size_t SmallStrikeButton = 0;
+    constexpr size_t SensorStrikeButton = 2;
+    /// <summary>The strikes of each kind the tour gives the player.</summary>
+    constexpr int32_t StrikesGiven = 2;
+    /// <summary>The refit points the tour gives the clan's vehicle, made a refit vehicle.</summary>
+    constexpr float RefitPointsGiven = 100.0f;
+    /// <summary>The margin the box select keeps from the view's edges and the interface's windows.</summary>
+    constexpr int32_t BoxMargin = 8;
+    /// <summary>What the mission saves in windows.fit (MCMission::SaveWindowStatus), as bits.</summary>
+    constexpr uint32_t SavedMainZoomed = 1;
+    constexpr uint32_t SavedTacHidden = 2;
+    constexpr uint32_t SavedShowPalette = 4;
+
+    uint32_t Fold(uint32_t hash, uint32_t value)
+    {
+        return (hash ^ value) * FnvPrime;
+    }
+
+    /// <summary>FNV-1a of <paramref name="lines"/>' bytes, each ended by a line feed.</summary>
+    uint32_t TextHash(std::span<const std::string> lines)
+    {
+        uint32_t hash = FnvOffset;
+
+        for (const std::string& line : lines)
+        {
+            for (const char letter : line + '\n')
+            {
+                hash = Fold(hash, static_cast<uint8_t>(letter));
+            }
+        }
+
+        return hash;
+    }
+
+    /// <summary>FNV-1a of the home team's visible bits (the fog of war the tactical map shows and play reads).</summary>
+    uint32_t FogHash()
+    {
+        uint32_t hash = FnvOffset;
+
+        for (const uint8_t bits : Terrain()->HomeVisibleBits().Data())
+        {
+            hash = Fold(hash, bits);
+        }
+
+        return hash;
+    }
+
+    /// <summary>
+    /// The bits set in the home side's fog bytes: at the tour's start, the objectives' reveal (its 0x14 bytes, which
+    /// count as no sight); nothing in the tour's legs marks more.
+    /// </summary>
+    size_t FogBitsSet()
+    {
+        size_t set = 0;
+
+        for (const uint8_t bits : Terrain()->HomeVisibleBits().Data())
+        {
+            set += static_cast<size_t>(std::popcount(bits));
+        }
+
+        return set;
+    }
+
+    /// <summary>Runs <paramref name="frames"/> frames.</summary>
+    void Frames(int32_t frames)
+    {
+        for (int32_t frame = 0; frame < frames; frame++)
+        {
+            MCTestGame::RunFrame(FrameSeconds);
+        }
+    }
+
+    /// <summary>Sends the interface the key <paramref name="command"/> is bound to, going down or coming up.</summary>
+    void SendCommandKey(MCKeyCommand command, bool down)
+    {
+        const uint32_t key = TacticalInterface()->Key(command);
+        MCGuiEvent event;
+        event.Clear();
+        event.Type = down ? MCGuiEventType::KeyDown : MCGuiEventType::KeyUp;
+        event.ScanCode = static_cast<int16_t>(key & KeyCodeBits);
+        event.ShiftKey = (key & KeyShift) != 0 ? 1 : 0;
+        event.CtrlKey = (key & KeyCtrl) != 0 ? 1 : 0;
+        event.AltKey = (key & KeyAlt) != 0 ? 1 : 0;
+        TacticalInterface()->HandleEvent(event);
+    }
+
+    /// <summary>Presses and lets go of the key <paramref name="command"/> is bound to.</summary>
+    void PressCommandKey(MCKeyCommand command)
+    {
+        SendCommandKey(command, true);
+        SendCommandKey(command, false);
+    }
+
+    /// <summary>The middle of <paramref name="object"/> on the screen.</summary>
+    std::pair<int32_t, int32_t> Middle(MCGuiObject& object)
+    {
+        return {object.GlobalX() + object.Width() / 2, object.GlobalY() + object.Height() / 2};
+    }
+
+    /// <summary>Clicks the middle of <paramref name="object"/>, shift held with <paramref name="shift"/>.</summary>
+    void ClickMiddle(MCGuiObject& object, bool shift = false)
+    {
+        const auto [x, y] = Middle(object);
+        Click(x, y, shift);
+    }
+
+    /// <summary>The mech bar's card of mover <paramref name="partId"/>.</summary>
+    MCFriendlyMechIcon& Card(int32_t partId)
+    {
+        const std::shared_ptr<MCFriendlyMechIcon> card = TacticalInterface()->MechBar->GetButtonFromID(partId);
+        REQUIRE(card != nullptr);
+        return *card;
+    }
+
+    /// <summary>Where <paramref name="position"/> shows on the tactical map's page, on the screen.</summary>
+    std::pair<int32_t, int32_t> OnTacticalMap(MCVector3D position)
+    {
+        const std::shared_ptr<MCTacticalMap> map = TacticalMap();
+        map->WorldToTacMap(position, true);
+        return {map->GlobalX() + static_cast<int32_t>(position.X), map->GlobalY() + static_cast<int32_t>(position.Y)};
+    }
+
+    /// <summary>Runs frames until the mech bar's cards have danced into place.</summary>
+    void FinishDance()
+    {
+        for (int32_t frame = 0; frame < MostWaitFrames && TacticalInterface()->MechBar->Dancing; frame++)
+        {
+            MCTestGame::RunFrame(FrameSeconds);
+        }
+
+        REQUIRE(!TacticalInterface()->MechBar->Dancing);
+    }
+
+    /// <summary>
+    /// The window states the mission saves (MCMission::SaveWindowStatus), read back from the windows.fit it wrote, as
+    /// <see cref="SavedMainZoomed"/>, <see cref="SavedTacHidden"/> and <see cref="SavedShowPalette"/>.
+    /// </summary>
+    uint32_t SavedWindowStatus()
+    {
+        MCMission::SaveWindowStatus();
+        MCFitIniFile file;
+        REQUIRE_EQ(file.Open("windows.fit"), 0);
+        REQUIRE_EQ(file.SeekBlock("Info"), 0);
+        constexpr auto values = std::to_array<std::pair<std::string_view, uint32_t>>(
+            {{"MainZoomed", SavedMainZoomed}, {"TacHidden", SavedTacHidden}, {"ShowPalette", SavedShowPalette}});
+        uint32_t saved = 0;
+
+        for (const auto& [name, bit] : values)
+        {
+            const MCFitResult<bool> value = file.Read<bool>(name);
+            REQUIRE(value.has_value());
+            saved |= *value ? bit : 0;
+        }
+
+        file.Close();
+        return saved;
+    }
+
+    /// <summary>The interface's orders, recorded in turn instead of given: how each came, its subject, its parameters.</summary>
+    class MCTourOrderSink final : public MCOrderSink
+    {
+    public:
+        void Give(MCMover& mover, MCTacticalOrder& order) override { Record("give", mover.PartId, order); }
+
+        void Give(MCMoverGroup& group, MCTacticalOrder& order, std::span<const MCVector3D> destinations) override
+        {
+            Record(std::format("lance, {} destinations,", destinations.size()), group.GetId(), order);
+        }
+
+        void Queue(MCMover& mover, MCTacticalOrder& order) override { Record("queue", mover.PartId, order); }
+
+        void SendToServer(MCTacticalOrder& order, bool queued, std::span<int32_t> moverParts,
+                          std::span<const std::weak_ptr<MCMoverGroup>> groups, bool fromGroup) override
+        {
+            Record(std::format("server, queued {}, {} lances, from a lance {},", queued, groups.size(), fromGroup),
+                   static_cast<int32_t>(moverParts.size()), order);
+        }
+
+        /// <summary>A line per order: how it came, the subject's part id (a lance's id), the time's bits, the parameters.</summary>
+        std::vector<std::string> Lines;
+
+    private:
+        void Record(std::string_view how, int32_t subject, const MCTacticalOrder& order)
+        {
+            float time = 0.0f;
+            std::array<int32_t, MCTacticalOrder::NumParams> params{};
+            order.GetParamData(time, params);
+            std::string line = std::format("{} {} at {:#x}:", how, subject, std::bit_cast<uint32_t>(time));
+
+            for (const int32_t param : params)
+            {
+                line += std::format(" {}", param);
+            }
+
+            Lines.push_back(std::move(line));
+        }
+    };
+
+    /// <summary>The presents' screen hashes, folded leg by leg and over the whole tour.</summary>
+    class MCTourPresents
+    {
+    public:
+        void Present(uint32_t screen)
+        {
+            _Leg = Fold(_Leg, screen);
+            Tour = Fold(Tour, screen);
+            Count++;
+        }
+
+        /// <summary>Ends leg <paramref name="name"/>: its fold is kept, and the next leg folds from the start.</summary>
+        void EndLeg(std::string_view name)
+        {
+            Legs.emplace_back(name, _Leg);
+            std::cout << std::format("  leg \"{}\": {:#010x}\n", name, _Leg);
+            _Leg = FnvOffset;
+        }
+
+        uint32_t Tour = FnvOffset;
+        int32_t Count = 0;
+        std::vector<std::pair<std::string, uint32_t>> Legs;
+
+    private:
+        uint32_t _Leg = FnvOffset;
+    };
+
+    /// <summary>
+    /// The selection as the movers took it: each selected mover's part id and the index its select event (0x1c) gave it
+    /// (the order it was picked in), or its order's rank once the parser sent it one.
+    /// </summary>
+    std::string SelectionLine(std::string_view step)
+    {
+        std::string line(step);
+        line += ':';
+
+        for (const int32_t partId : TacticalInterface()->SelectedMovers)
+        {
+            const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+            line += std::format(" {}={}", partId, mover != nullptr ? mover->SelectionIndex : 0);
+        }
+
+        return line;
+    }
+
+    /// <summary>The mech bar as it stands: its cards in order (place, lance, point, in play), then its lance icons.</summary>
+    std::string BarLine(std::string_view step)
+    {
+        const std::shared_ptr<MCMechBar> bar = TacticalInterface()->MechBar.Lock();
+        std::string line(step);
+        line += ':';
+
+        for (const std::shared_ptr<MCFriendlyMechIcon>& card : bar->Buttons())
+        {
+            line += std::format(" {}@{} lance {}{}{};", card->PartId, card->X(), card->Lance,
+                                card->IsPoint ? " point" : "", card->Active ? "" : " out");
+        }
+
+        for (const std::shared_ptr<MCLanceIcon>& lance : bar->LanceIcons())
+        {
+            line +=
+                std::format(" lance {} {}{};", lance->LanceId, lance->NumActiveMovers, lance->Linked ? " linked" : "");
+        }
+
+        return line;
+    }
+
+    /// <summary>A leg of the tour and its presents' fold, as recorded.</summary>
+    struct MCRecordedLeg
+    {
+        std::string_view Name;
+        uint32_t Presents = 0;
+    };
+
+    // Recorded on personal cacbd876 (mission 1, the tests' 640x480 window, the software renderer).
+    constexpr auto RecordedLegs = std::to_array<MCRecordedLeg>({
+        {"the objectives revealed", 0xad988461},
+        {"pages by key", 0x93555e77},
+        {"pages by tab", 0x16b08a32},
+        {"palette and map hidden", 0xc6f27e4d},
+        {"palette and map back", 0x59dbe019},
+        {"cards pick", 0x4925915f},
+        {"box select", 0x5a6997ca},
+        {"card orders", 0x92f1d66a},
+        {"data views", 0x37277630},
+        {"lance linked", 0x4be8cdfb},
+        {"point killed", 0x924eb04d},
+        {"refit hover", 0xdadbda9b},
+        {"support by key", 0x48e51a65},
+        {"support by click", 0x5ed74d1c},
+        {"salvage", 0xe6898dfc},
+        {"map zoom and click", 0x75436670},
+    });
+    constexpr uint32_t RecordedTour = 0x45b7c8e2;
+    constexpr int32_t RecordedPresents = 477;
+    constexpr uint32_t RecordedOrders = 0xdf6ae875;
+    constexpr size_t RecordedOrderCount = 3;
+    constexpr uint32_t RecordedSelections = 0xd8047b9f;
+    constexpr uint32_t RecordedBar = 0x85dddabf;
+    constexpr uint32_t RecordedFogRevealed = 0x59536eff;
+    constexpr uint32_t RecordedFogAtEnd = 0x59536eff;
+    constexpr size_t RecordedFogRevealedBits = 560;
+    constexpr auto RecordedSalvage = std::to_array<int32_t>({896});
+    constexpr uint32_t RecordedSavedHidden = 2;
+    constexpr uint32_t RecordedSavedShown = 4;
+}
+
+/// <summary>
+/// The HUD tour: on mission 1, every tactical map page by its key and its tab; the palette and the map hidden and back
+/// (windows.fit saved each way); cards clicked to pick, shift-clicked to add and take out; the lance key and SELECT
+/// VISIBLE; a box select; card clicks in the eject, guard and info modes, through a recording order sink; the info
+/// page's data views; a lance linked to a point, and the point killed; a card hovered with one refit vehicle picked; a
+/// support armed by its key and one by its button, each aimed; the salvage page with the clan's Uller left as salvage;
+/// the map's zoom keys and a click on the map. Recorded: each leg's fold of the presents' screen hashes and the
+/// tour's; the orders in turn; the selection's indices at each pick; the mech bar's cards and lances; the fog of war
+/// once the objectives were revealed and at the end; the salvage list's part ids; windows.fit's values.
+/// </summary>
+TEST_CASE_ISOLATED("game: the HUD tour drives 1998's battle interface through its states and leaves what it recorded")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    const std::shared_ptr<MCTacticalMap> map = TacticalMap();
+    REQUIRE(iface != nullptr);
+    REQUIRE(map != nullptr);
+    REQUIRE(MCInput::Display() != nullptr);
+    const std::shared_ptr<MCGuiObject> strip = map->TabStrip.Lock();
+    const std::shared_ptr<MCGuiObject> pane = MainHolder()->GetActivePane();
+    REQUIRE(strip != nullptr);
+    REQUIRE(pane != nullptr);
+    const auto [viewX, viewY] = Middle(*pane);
+    std::cout << std::format("  objectives revealed as the tour starts: {}\n", map->ObjectivesRevealed);
+
+    // The palette as a mission shows it at first (windows.fit's ShowPalette, which a test before may have saved off).
+    if (!map->PaletteFrame->IsShowing())
+    {
+        map->TogglePalette();
+    }
+
+    const auto sink = std::make_shared<MCTourOrderSink>();
+    iface->SetOrderSink(sink);
+    MCTourPresents presents;
+    MCTestGame::OnPresent = [&presents] { presents.Present(ScreenHash()); };
+
+    // The tour's hooks taken out however it ends.
+    struct MCTourEnd
+    {
+        ~MCTourEnd()
+        {
+            MCTestGame::OnPresent = nullptr;
+
+            if (TacticalInterface() != nullptr)
+            {
+                TacticalInterface()->SetOrderSink(nullptr);
+            }
+        }
+    } const tourEnd;
+
+    std::vector<std::string> selections;
+    std::vector<std::string> bar;
+    const auto noteSelection = [&selections](std::string_view step)
+    {
+        selections.push_back(SelectionLine(step));
+        std::cout << "  selection " << selections.back() << '\n';
+    };
+
+    const auto noteBar = [&bar](std::string_view step)
+    {
+        bar.push_back(BarLine(step));
+        std::cout << "  bar " << bar.back() << '\n';
+    };
+
+    // The objectives' areas revealed in the fog of war (the map page's update does it once, at the mission's start).
+    for (int32_t frame = 0; frame < MostWaitFrames && !map->ObjectivesRevealed; frame++)
+    {
+        MCTestGame::RunFrame(FrameSeconds);
+    }
+
+    REQUIRE(map->ObjectivesRevealed);
+    const uint32_t fogRevealed = FogHash();
+    const size_t fogRevealedBits = FogBitsSet();
+    CHECK(fogRevealedBits > 0);
+    Frames(SettleFrames);
+    noteBar("start");
+    presents.EndLeg("the objectives revealed");
+
+    // Every page by its key, then by its tab.
+    struct MCPageStep
+    {
+        MCKeyCommand Key = MCKeyCommand::Unused;
+        int32_t Tab = 0;
+        MCTacmapPage Page = MCTacmapPage::Map;
+    };
+
+    constexpr auto pages = std::to_array<MCPageStep>({
+        {MCKeyCommand::InfoPage, InfoTab, MCTacmapPage::Info},
+        {MCKeyCommand::MissionPage, MissionTab, MCTacmapPage::Mission},
+        {MCKeyCommand::SalvagePage, SalvageTab, MCTacmapPage::Salvage},
+        {MCKeyCommand::MapPage, MapTab, MCTacmapPage::Map},
+    });
+
+    for (const MCPageStep& page : pages)
+    {
+        PressCommandKey(page.Key);
+        CHECK(map->DisplayType == page.Page);
+        Frames(SettleFrames);
+    }
+
+    presents.EndLeg("pages by key");
+
+    for (const MCPageStep& page : pages)
+    {
+        Click(strip->GlobalX() + strip->Width() / 2, strip->GlobalY() + page.Tab);
+        CHECK(map->DisplayType == page.Page);
+        Frames(SettleFrames);
+    }
+
+    presents.EndLeg("pages by tab");
+
+    // The palette hidden by its key and the map by SHOW MAP (HOLD) let go, then both back by their buttons.
+    PressCommandKey(MCKeyCommand::TogglePalette);
+    CHECK(!map->PaletteFrame->IsShowing());
+    PressCommandKey(MCKeyCommand::HoldTacticalMap);
+    CHECK(map->IsHidden());
+    Frames(SettleFrames);
+    const uint32_t savedHidden = SavedWindowStatus();
+    presents.EndLeg("palette and map hidden");
+
+    Click(strip->GlobalX() + strip->Width() / 2, strip->GlobalY() + StripTop);
+    CHECK(!map->IsHidden());
+    Frames(SettleFrames);
+    ClickMiddle(*map->PaletteButton);
+    CHECK(map->PaletteFrame->IsShowing());
+    Frames(SettleFrames);
+    presents.EndLeg("palette and map back");
+
+    // Cards clicked: one picked, another added with shift, the first taken out with shift, a third picked alone; the
+    // first lance's key; SELECT VISIBLE.
+    iface->ClearMechSelection();
+    ClickMiddle(Card(FirstMech));
+    noteSelection("first card");
+    ClickMiddle(Card(SecondMech), true);
+    noteSelection("second card added");
+    ClickMiddle(Card(FirstMech), true);
+    noteSelection("first card taken out");
+    ClickMiddle(Card(ThirdMech));
+    noteSelection("third card");
+    PressCommandKey(MCKeyCommand::SelectLance1);
+    noteSelection("first lance");
+    PressCommandKey(MCKeyCommand::SelectVisible);
+    noteSelection("select visible");
+    Frames(SettleFrames);
+    presents.EndLeg("cards pick");
+
+    // A box dragged over the view, right of the tactical map and above the mech bar.
+    iface->ClearMechSelection();
+    const int32_t boxLeft = std::max(pane->GlobalX(), strip->GlobalX() + strip->Width()) + BoxMargin;
+    const int32_t boxBottom = std::min(pane->GlobalY() + pane->Height(), iface->MechBar->GlobalY()) - BoxMargin;
+    Drag(boxLeft, pane->GlobalY() + BoxMargin, pane->GlobalX() + pane->Width() - BoxMargin, boxBottom);
+    noteSelection("box");
+    CHECK(!iface->SelectedMovers.empty());
+    Frames(SettleFrames);
+    presents.EndLeg("box select");
+
+    // Cards clicked in a mode, its key held: the third mech ordered to eject, the first to guard the second; the third's
+    // data shown.
+    iface->ClearMechSelection();
+    ClickMiddle(Card(FirstMech));
+    noteSelection("first card again");
+    SendCommandKey(MCKeyCommand::Eject, true);
+    ClickMiddle(Card(ThirdMech));
+    SendCommandKey(MCKeyCommand::Eject, false);
+    SendCommandKey(MCKeyCommand::Guard, true);
+    ClickMiddle(Card(SecondMech));
+    SendCommandKey(MCKeyCommand::Guard, false);
+    SendCommandKey(MCKeyCommand::Info, true);
+    ClickMiddle(Card(ThirdMech));
+    SendCommandKey(MCKeyCommand::Info, false);
+    CHECK(map->DisplayType == MCTacmapPage::Info);
+    Frames(SettleFrames);
+    presents.EndLeg("card orders");
+
+    for (const size_t view : {PayloadButton, RearButton, ArmorFrontButton})
+    {
+        ClickMiddle(*map->DataButtons[view]);
+        Frames(SettleFrames);
+    }
+
+    PressCommandKey(MCKeyCommand::MapPage);
+    Frames(SettleFrames);
+    presents.EndLeg("data views");
+
+    // The first two mechs linked as the first lance, the second its point (ctrl+F1, then a click on its card); the
+    // lance picked whole by its key.
+    iface->ClearMechSelection();
+    ClickMiddle(Card(FirstMech));
+    ClickMiddle(Card(SecondMech), true);
+    PressCommandKey(MCKeyCommand::LinkLance1);
+    CHECK(iface->CurrentMode == MCInterfaceMode::LinkLance1);
+    ClickMiddle(Card(SecondMech));
+    FinishDance();
+    CHECK(Card(SecondMech).IsPoint);
+    PressCommandKey(MCKeyCommand::SelectLance1);
+    noteSelection("linked lance");
+    noteBar("linked");
+    Frames(SettleFrames);
+    presents.EndLeg("lance linked");
+
+    // The point killed: its pilot ejects, which takes the mech out of play and off the interface (RemoveMech).
+    const auto point = std::dynamic_pointer_cast<MCBattleMech>(GetMoverFromPartId(SecondMech));
+    REQUIRE(point != nullptr);
+    point->HandleEjection();
+    CHECK(point->IsDisabled() != 0);
+    Frames(SettleFrames);
+    FinishDance();
+    noteSelection("point killed");
+    noteBar("point killed");
+    presents.EndLeg("point killed");
+
+    // A card hovered with one refit vehicle picked (the clan's vehicle made one) over a damaged mech: the refit mode;
+    // the click then.
+    const auto vehicle = std::dynamic_pointer_cast<MCGroundVehicle>(GetMoverFromPartId(ClanVehicle));
+    const std::shared_ptr<MCMover> damaged = GetMoverFromPartId(FirstMech);
+    REQUIRE(vehicle != nullptr);
+    REQUIRE(damaged != nullptr);
+    vehicle->Refitter = true;
+    vehicle->Armor[GroundVehicleTurret].CurArmor = RefitPointsGiven;
+    damaged->Armor.front().CurArmor = std::floor(damaged->Armor.front().MaxArmor / 2.0f);
+    REQUIRE(damaged->NeedsRefit(0) != 0);
+    iface->ClearMechSelection();
+    iface->SelectedMovers.assign({ClanVehicle});
+    iface->CommandParser->AddSubject(ClanVehicle);
+    iface->SetMode(MCInterfaceMode::None);
+    SendMouse(MCGuiEventType::MouseMove, viewX, viewY, false);
+    const auto [hoverX, hoverY] = Middle(Card(FirstMech));
+    SendMouse(MCGuiEventType::MouseMove, hoverX, hoverY, false);
+    std::cout << std::format("  mode over the damaged mech's card: {}\n", std::to_underlying(iface->CurrentMode));
+    CHECK(iface->CurrentMode == MCInterfaceMode::Refit);
+    ClickMiddle(Card(FirstMech));
+    iface->ClearMechSelection();
+    Frames(SettleFrames);
+    presents.EndLeg("refit hover");
+
+    // The small strike armed by its key held and aimed in the view's middle, where the player's mechs see (an
+    // artillery strike at a point the team can't see is refused); the sensor strike armed by its button and aimed on the
+    // map at the Uller, out of sight, lifting the fog there.
+    HomeCommander()->SetNumSmallStrikes(StrikesGiven);
+    HomeCommander()->SetNumSensorStrikes(StrikesGiven);
+    // A frame for the support buttons to take their new counts (an empty one ignores its key).
+    Frames(1);
+    const std::shared_ptr<MCMover> uller = GetMoverFromPartId(Uller);
+    REQUIRE(uller != nullptr);
+    SendCommandKey(MCKeyCommand::Artillery1, true);
+    CHECK(map->ArtilleryButtons[SmallStrikeButton]->Armed);
+    Click(viewX, viewY);
+    SendCommandKey(MCKeyCommand::Artillery1, false);
+    CHECK(!map->ArtilleryButtons[SmallStrikeButton]->Armed);
+    Frames(StrikeFrames);
+    CHECK_EQ(HomeCommander()->NumSmallStrikes, StrikesGiven - 1);
+    presents.EndLeg("support by key");
+
+    ClickMiddle(*map->ArtilleryButtons[SensorStrikeButton]);
+    CHECK(map->ArtilleryButtons[SensorStrikeButton]->Armed);
+    const auto [ullerX, ullerY] = OnTacticalMap(uller->GetPosition());
+    Click(ullerX, ullerY);
+    CHECK(!map->ArtilleryButtons[SensorStrikeButton]->Armed);
+    Frames(StrikeFrames);
+    CHECK_EQ(HomeCommander()->NumSensorStrikes, StrikesGiven - 1);
+    std::cout << std::format("  strikes left: small {}, sensor {}\n", HomeCommander()->NumSmallStrikes,
+                             HomeCommander()->NumSensorStrikes);
+    presents.EndLeg("support by click");
+
+    // The Uller's pilot ejects, leaving it as salvage, and the salvage page shows it (its list updated twice a second).
+    // Its salvage roll pinned: a roll of 0 blows an ejected mech apart instead.
+    uller->SalvageRoll = 1;
+
+    if (const auto ullerMech = std::dynamic_pointer_cast<MCBattleMech>(uller); ullerMech != nullptr)
+    {
+        ullerMech->HandleEjection();
+    }
+
+    Frames(EjectFrames);
+
+    PressCommandKey(MCKeyCommand::SalvagePage);
+    Frames(SettleFrames);
+    std::vector<int32_t> salvage;
+    std::string salvageLine;
+
+    for (const std::shared_ptr<MCGameObject>& salvaged : map->Salvage.Pins())
+    {
+        salvage.push_back(salvaged != nullptr ? salvaged->PartId : 0);
+        salvageLine += std::format(" {}", salvage.back());
+    }
+
+    PressCommandKey(MCKeyCommand::MapPage);
+    Frames(SettleFrames);
+    presents.EndLeg("salvage");
+
+    // The map zoomed in and out by its keys, then a click on the map at the first mech.
+    PressCommandKey(MCKeyCommand::TacticalMapZoomIn);
+    Frames(SettleFrames);
+    std::cout << std::format("  the map's zoom in: {}\n", map->Zoom);
+    PressCommandKey(MCKeyCommand::TacticalMapZoomOut);
+    Frames(SettleFrames);
+    std::cout << std::format("  the map's zoom out: {}\n", map->Zoom);
+    const auto [mechX, mechY] = OnTacticalMap(damaged->GetPosition());
+    Click(mechX, mechY);
+    SendMouse(MCGuiEventType::MouseMove, viewX, viewY, false);
+    Frames(SettleFrames);
+    const uint32_t savedShown = SavedWindowStatus();
+    const uint32_t fogAtEnd = FogHash();
+    presents.EndLeg("map zoom and click");
+    MCTestGame::OnPresent = nullptr;
+
+    // What the tour leaves, printed to record again.
+    for (const std::string& line : sink->Lines)
+    {
+        std::cout << "  order " << line << '\n';
+    }
+
+    std::cout << std::format("  presents {}: {:#010x}\n", presents.Count, presents.Tour);
+    std::cout << std::format("  orders {}: {:#010x}\n", sink->Lines.size(), TextHash(sink->Lines));
+    std::cout << std::format("  selections {:#010x}, bar {:#010x}\n", TextHash(selections), TextHash(bar));
+    std::cout << std::format("  fog revealed {:#010x} ({} bits), at the end {:#010x}\n", fogRevealed, fogRevealedBits,
+                             fogAtEnd);
+    std::cout << std::format("  salvage:{}\n", salvageLine);
+    std::cout << std::format("  windows.fit hidden {}, shown {}\n", savedHidden, savedShown);
+
+    REQUIRE_EQ(presents.Legs.size(), RecordedLegs.size());
+
+    for (size_t leg = 0; leg < RecordedLegs.size(); leg++)
+    {
+        MCTest::Scope scope(RecordedLegs[leg].Name);
+        CHECK_EQ(presents.Legs[leg].first, std::string(RecordedLegs[leg].Name));
+        CHECK_EQ(presents.Legs[leg].second, RecordedLegs[leg].Presents);
+    }
+
+    CHECK_EQ(presents.Tour, RecordedTour);
+    CHECK_EQ(presents.Count, RecordedPresents);
+    CHECK_EQ(TextHash(sink->Lines), RecordedOrders);
+    CHECK_EQ(sink->Lines.size(), RecordedOrderCount);
+    CHECK_EQ(TextHash(selections), RecordedSelections);
+    CHECK_EQ(TextHash(bar), RecordedBar);
+    CHECK_EQ(fogRevealed, RecordedFogRevealed);
+    CHECK_EQ(fogAtEnd, RecordedFogAtEnd);
+    CHECK_EQ(fogRevealedBits, RecordedFogRevealedBits);
+    CHECK((salvage == std::vector<int32_t>(RecordedSalvage.begin(), RecordedSalvage.end())));
+    CHECK_EQ(savedHidden, RecordedSavedHidden);
+    CHECK_EQ(savedShown, RecordedSavedShown);
+}

@@ -423,6 +423,7 @@
     <ClCompile Include="tests\HdMovieTests.cpp" />
     <ClCompile Include="tests\HdOptionsTests.cpp" />
     <ClCompile Include="tests\HdPackTests.cpp" />
+    <ClCompile Include="tests\HudTourTests.cpp" />
     <ClCompile Include="tests\IceChannelTests.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>

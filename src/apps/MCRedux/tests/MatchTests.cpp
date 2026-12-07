@@ -82,6 +82,30 @@ namespace
     constexpr std::string_view GuestComputerFile = "guest-computer";
     /// <summary>Whom the guest's game saw the turrets and the Renegades' guards fire at (MCRenegadesWatch).</summary>
     constexpr std::string_view GuestRenegadesFile = "guest-renegades";
+    /// <summary>The guest's game is in the battle, its chat window there to take the host's lines.</summary>
+    constexpr std::string_view GuestInBattleSignal = "guest-in-battle";
+
+    /// <summary>
+    /// The battle's chat: the host's lines, then the guest's, long enough that the window's first lines scroll off its
+    /// top. What both games' windows then hold, recorded on personal cacbd876 (the battle model's proof).
+    /// </summary>
+    constexpr auto HostChat = std::to_array<std::string_view>({
+        "Moving up the east ridge with both lances now.",
+        "Their Atlas is holding the bridge, watch your flank.",
+        "Calling a strike on the bridge in ten seconds.",
+        "Pull back to the trees if your armor gets thin.",
+        "Two of theirs are down, the rest are falling back.",
+        "Hold the river crossing until I say otherwise.",
+    });
+    constexpr auto GuestChat = std::to_array<std::string_view>({
+        "Copy that, I see your lances on the ridge line.",
+        "My scouts have eyes on the bridge and the Atlas.",
+        "Strike is clear, my units are well behind it.",
+        "Falling back to the trees, the Hunchback is hurt.",
+        "Their last mech is running for the dropship.",
+        "Good match, see you in the next room.",
+    });
+    constexpr uint64_t RecordedChat = 0x253bb0e3eddeb60c;
 
     /// <summary>How long a game waits for the other, which boots and loads beside it on a loaded machine.</summary>
     constexpr std::chrono::seconds PeerWait{90};
@@ -1625,6 +1649,63 @@ namespace
     }
 
     /// <summary>
+    /// The battle's chat (<see cref="HostChat"/>, then <see cref="GuestChat"/> once the host's have come), each line typed
+    /// as a player does: Enter opens the chat line, the text, Enter sends it. Both games' windows then hold the same last
+    /// lines, in order (<see cref="RecordedChat"/>).
+    /// </summary>
+    void ChatLeg(const std::filesystem::path& folder)
+    {
+        const std::filesystem::path guestInBattle = folder / GuestInBattleSignal;
+        auto shows = [](std::string_view text)
+        {
+            const std::vector<MCGuiChatWindow::ChatLine>& lines = TacticalMap()->ChatWindow->ChatLines;
+            return !lines.empty() && lines.back().Text.ends_with(text);
+        };
+
+        auto type = [&shows](std::span<const std::string_view> said)
+        {
+            for (const std::string_view line : said)
+            {
+                MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+
+                for (const char letter : line)
+                {
+                    MCScreenInput::SendKey(static_cast<uint8_t>(letter));
+                }
+
+                MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+                CHECK(shows(line));
+            }
+        };
+
+        if (MultiPlayer()->IsServer != 0)
+        {
+            PlayTo("the guest in the battle", [&guestInBattle] { return std::filesystem::exists(guestInBattle); });
+            type(HostChat);
+            PlayTo("the guest's chat", [&shows] { return shows(GuestChat.back()); });
+        }
+        else
+        {
+            Say(guestInBattle, "1");
+            PlayTo("the host's chat", [&shows] { return shows(HostChat.back()); });
+            type(GuestChat);
+        }
+
+        std::vector<std::string> lines;
+
+        for (const MCGuiChatWindow::ChatLine& line : TacticalMap()->ChatWindow->ChatLines)
+        {
+            lines.push_back(line.Text);
+        }
+
+        const uint64_t digest = MCTestGuest::LinesDigest(lines);
+        std::cout << std::format("  {}'s chat window: {} lines of the {} sent, {:#018x}\n", PlayerName(), lines.size(),
+                                 HostChat.size() + GuestChat.size(), digest);
+        CHECK(lines.size() < HostChat.size() + GuestChat.size());
+        CHECK_EQ(digest, RecordedChat);
+    }
+
+    /// <summary>
     /// The match's results, then DONE: back at the LAN games, nothing said over them. The results' players by kills.
     /// </summary>
     std::string Leave()
@@ -2337,6 +2418,7 @@ namespace
     /// </summary>
     void HostBattle(const std::filesystem::path& folder)
     {
+        ChatLeg(folder);
         const std::vector<MCUnit> end = Battle();
 
         if (!Over())
@@ -2400,6 +2482,7 @@ namespace
             return;
         }
 
+        ChatLeg(folder);
         const std::vector<MCUnit> end = Battle();
 
         // Port-only (Redux HD): what it saw of the computer units and the third side, however the battle ended (they
