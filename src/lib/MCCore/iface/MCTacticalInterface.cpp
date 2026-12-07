@@ -82,6 +82,12 @@ auto TacticalInterface() -> std::shared_ptr<MCTacticalInterface>
     return MCGameContext::Current().TacticalInterface();
 }
 
+auto BattleOpen() -> bool
+{
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    return iface != nullptr && iface->Battle().IsOpen();
+}
+
 auto UpdateMouseStateCallback() -> void
 {
     TacticalInterface()->RevealObjectivesOffMap();
@@ -117,11 +123,8 @@ MCTacticalInterface::~MCTacticalInterface()
     }
 }
 
-auto MCTacticalInterface::Init() -> int32_t
+auto MCTacticalInterface::MakeMechBar() -> void
 {
-    ReleaseHeldKeys();
-
-    // The mech bar, along the bottom of the screen.
     MechBar = ScreenWindow()->CreateChild<MCMechBar>(
         [this](MCMechBar& bar)
         {
@@ -132,6 +135,38 @@ auto MCTacticalInterface::Init() -> int32_t
         });
     MechBar->MoveTo(0, GuiSystem().Height() - MechBar->Height() - 1, false);
     MechBar->SetDepth(0x4b);
+}
+
+auto MCTacticalInterface::SetStyle(MCInterfaceStyle style) -> void
+{
+    Assert(!BattleOpen(), static_cast<uint32_t>(style), "the interface style changes between battles");
+
+    if (style == _Style)
+    {
+        return;
+    }
+
+    _Style = style;
+
+    if (style == MCInterfaceStyle::Classic)
+    {
+        MakeMechBar();
+    }
+    else
+    {
+        CloseGuiObject(MechBar);
+    }
+}
+
+auto MCTacticalInterface::Init() -> int32_t
+{
+    ReleaseHeldKeys();
+
+    // The mech bar, along the bottom of the screen: 1998's, CLASSIC's only.
+    if (_Style == MCInterfaceStyle::Classic)
+    {
+        MakeMechBar();
+    }
 
     // iface.fit's parameters.
     MCFitIniFile ifaceFile;
@@ -310,7 +345,11 @@ auto MCTacticalInterface::StartScenario() -> void
     }
 
     SelectedEnemy.reset();
-    ::TacticalMap()->SetDepth(0x50);
+
+    if (const std::shared_ptr<MCTacticalMap> map = ::TacticalMap(); map != nullptr)
+    {
+        map->SetDepth(0x50);
+    }
 
     // DATA on the force's first unit (the bar's first card).
     if (!_Battle->Force.empty())
@@ -473,13 +512,27 @@ auto MCTacticalInterface::ReceiveChat(uint32_t fromID, std::span<const uint8_t> 
 
 auto MCTacticalInterface::ShowScriptLine(std::string_view text) -> void
 {
-    if (TacticalMap()->ChatWindow == nullptr)
+    // The chat is a match's.
+    if (MultiPlayer() == nullptr)
     {
         return;
     }
 
     AddChatLine(MCGuiChatWindow::NoticeLine(text));
     NoteChatLine();
+}
+
+auto MCTacticalInterface::ShowPage(MCTacmapPage page) const -> void
+{
+    if (const std::shared_ptr<MCTacticalMap> map = TacticalMap(); map != nullptr)
+    {
+        map->HideMe(false);
+        map->SetDisplayType(page);
+        return;
+    }
+
+    _Battle->DeckHidden = false;
+    _Battle->Page = page;
 }
 
 auto MCTacticalInterface::RevealObjectivesOffMap() const -> void
@@ -496,7 +549,11 @@ auto MCTacticalInterface::RevealObjectivesOffMap() const -> void
 auto MCTacticalInterface::AddChatLine(std::string line) -> void
 {
     _Battle->Chat.push_back(line);
-    TacticalMap()->ChatWindow->AddLine(std::move(line));
+
+    if (const std::shared_ptr<MCTacticalMap> map = TacticalMap(); map != nullptr && map->ChatWindow != nullptr)
+    {
+        map->ChatWindow->AddLine(std::move(line));
+    }
 }
 
 auto MCTacticalInterface::NoteChatLine() -> void
@@ -504,7 +561,11 @@ auto MCTacticalInterface::NoteChatLine() -> void
     if (_Battle->DeckHidden || _Battle->Page != MCTacmapPage::Salvage)
     {
         _Battle->ChatUnread = true;
-        TacticalMap()->BlinkChatTab();
+
+        if (const std::shared_ptr<MCTacticalMap> map = TacticalMap(); map != nullptr)
+        {
+            map->BlinkChatTab();
+        }
     }
 
     if (SoundSystem() != nullptr)
@@ -538,7 +599,12 @@ auto MCTacticalInterface::AddSalvage(std::shared_ptr<MCGameObject> obj) -> int
     }
 
     _Battle->Salvage.Add(obj);
-    TacticalMap()->AddSalvageString(*obj);
+
+    if (const std::shared_ptr<MCTacticalMap> map = TacticalMap(); map != nullptr)
+    {
+        map->AddSalvageString(*obj);
+    }
+
     return -1;
 }
 
@@ -549,9 +615,9 @@ auto MCTacticalInterface::RemoveSalvage(const MCGameObject& obj, int refresh) ->
         return 0;
     }
 
-    if (refresh != 0)
+    if (const std::shared_ptr<MCTacticalMap> map = TacticalMap(); refresh != 0 && map != nullptr)
     {
-        TacticalMap()->RefreshSalvageList();
+        map->RefreshSalvageList();
     }
 
     return -1;

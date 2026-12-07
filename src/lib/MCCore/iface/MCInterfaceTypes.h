@@ -1,6 +1,17 @@
 #pragma once
 
 /// <summary>
+/// Port-only (Redux HD): the battle's interface style (SPEC-menus.md). CLASSIC makes 1998's: the tactical map, the mech
+/// bar and its cards; MODERN makes none of them. Both read the battle model (MCBattleModel), and the controller
+/// (MCTacticalInterface) applies the rules for both.
+/// </summary>
+enum class MCInterfaceStyle : uint8_t
+{
+    Classic,
+    Modern,
+};
+
+/// <summary>
 /// The command the player's next click gives: the tactical interface's mode, which the keys and the command palette's
 /// buttons choose. The original's <c>IntMode</c>; its enumerator names were lost, so these come from what each mode
 /// does (and the palette's help strings 0x8a..0x90).

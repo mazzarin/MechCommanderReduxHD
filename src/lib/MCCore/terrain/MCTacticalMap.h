@@ -99,8 +99,8 @@ public:
     void HideMe(bool hide) override;
 
     /// <summary>
-    /// Builds the MFD at (<paramref name="xPos"/>, <paramref name="yPos"/>): the map picture's port (and opens the
-    /// battle model's fog, MCBattleModel::OpenFog), the backgrounds, tabs, buttons, pages and string tables.
+    /// Builds the MFD at (<paramref name="xPos"/>, <paramref name="yPos"/>): the map picture's port, the backgrounds,
+    /// tabs, buttons, pages and string tables (the battle model's fog is open by then: MCTerrain opens it).
     /// </summary>
     int32_t Init(int32_t xPos, int32_t yPos);
 

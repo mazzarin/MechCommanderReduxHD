@@ -90,13 +90,6 @@ namespace
         }
     }
 
-    /// <summary>Brings up the tactical map (out of its hidden slide) on <paramref name="page"/>.</summary>
-    void ShowTacticalMapPage(MCTacmapPage page)
-    {
-        TacticalMap()->HideMe(false);
-        TacticalMap()->SetDisplayType(page);
-    }
-
     /// <summary>The lance (0-3) <paramref name="key"/> names among the four bindings from <paramref name="first"/>, or -1.</summary>
     int32_t LanceKey(const MCTacticalInterface& iface, uint32_t key, MCKeyCommand first)
     {
@@ -254,7 +247,7 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
         {
             if (tacMap != nullptr)
             {
-                ShowTacticalMapPage(MCTacmapPage::Map);
+                ShowPage(MCTacmapPage::Map);
                 TacScrollKeysHeld[static_cast<size_t>(tacScrollKey)] = true;
                 TacScrollDirection = HeldScrollDirection(TacScrollKeysHeld);
             }
@@ -267,7 +260,7 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
         {
             if (tacMap != nullptr)
             {
-                ShowTacticalMapPage(MCTacmapPage::Map);
+                ShowPage(MCTacmapPage::Map);
                 APostMessage(*tacMap, 0x1a);
             }
         }
@@ -275,7 +268,7 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
         {
             if (tacMap != nullptr)
             {
-                ShowTacticalMapPage(MCTacmapPage::Map);
+                ShowPage(MCTacmapPage::Map);
                 APostMessage(*tacMap, 0x1b);
             }
         }
@@ -283,18 +276,18 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
         {
             TacMapShown = false;
 
-            if (tacMap != nullptr)
+            if (BattleOpen())
             {
-                ShowTacticalMapPage(MCTacmapPage::Map);
+                ShowPage(MCTacmapPage::Map);
             }
         }
         else if (is(MCKeyCommand::SalvagePage))
         {
             TacMapShown = false;
 
-            if (tacMap != nullptr)
+            if (BattleOpen())
             {
-                ShowTacticalMapPage(MCTacmapPage::Salvage);
+                ShowPage(MCTacmapPage::Salvage);
             }
         }
         else if (MultiPlayer() != nullptr && is(MCKeyCommand::Chat))
@@ -304,7 +297,7 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
 
             if (tacMap != nullptr && Scenario() != nullptr && EventsToMissionResultsScreen == 0 && GameAsked == 0)
             {
-                ShowTacticalMapPage(MCTacmapPage::Salvage);
+                ShowPage(MCTacmapPage::Salvage);
                 const std::shared_ptr<MCGuiObject> chatInput = tacMap->ChatWindow->ChatInput.Lock();
 
                 if (GuiSystem().TextObject() != chatInput)
@@ -318,18 +311,18 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
         {
             TacMapShown = false;
 
-            if (tacMap != nullptr)
+            if (BattleOpen())
             {
-                ShowTacticalMapPage(MCTacmapPage::Mission);
+                ShowPage(MCTacmapPage::Mission);
             }
         }
         else if (is(MCKeyCommand::InfoPage))
         {
             TacMapShown = false;
 
-            if (tacMap != nullptr)
+            if (BattleOpen())
             {
-                ShowTacticalMapPage(MCTacmapPage::Info);
+                ShowPage(MCTacmapPage::Info);
             }
         }
         else if (is(MCKeyCommand::InterfaceSizeUp) || is(MCKeyCommand::InterfaceSizeUpAlternate) ||

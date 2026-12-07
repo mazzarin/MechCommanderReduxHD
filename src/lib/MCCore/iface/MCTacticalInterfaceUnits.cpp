@@ -65,9 +65,7 @@ auto MCTacticalInterface::FocusUnit(std::shared_ptr<MCBaseObject> mover) const -
 
 auto MCTacticalInterface::ShowUnitData(int32_t partId) -> void
 {
-    const std::shared_ptr<MCTacticalMap> map = TacticalMap();
-    map->HideMe(false);
-    map->SetDisplayType(MCTacmapPage::Info);
+    ShowPage(MCTacmapPage::Info);
     SetDataUnit(partId);
 }
 

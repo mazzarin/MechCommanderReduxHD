@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cmath>
+#include <cstdint>
+
 /// <summary>The tactical map's fixed layout and the event types it handles (shared by its source files).</summary>
 namespace MCTacmapLayout
 {
@@ -19,6 +22,14 @@ namespace MCTacmapLayout
     inline constexpr float MapCenterY = 99.0f;
     /// <summary>1/260: meters per pixel at zoom 1 from the map's diagonal (0x00784274).</summary>
     inline constexpr float DiagonalToPixels = 1.0f / 260.0f;
+
+    /// <summary>A map's diagonal in metres: <paramref name="vertexSide"/> vertices square, <paramref name="metersPerVertex"/> apart.</summary>
+    inline float MapDiagonalMeters(int32_t vertexSide, float metersPerVertex)
+    {
+        const float side = static_cast<float>(vertexSide) * static_cast<float>(vertexSide);
+        return std::sqrt(side + side) * metersPerVertex;
+    }
+
     /// <summary>1/130: the map picture's pixels per MFD pixel at zoom 1 (0x00784270).</summary>
     inline constexpr float PictureToPixels = 1.0f / 130.0f;
     /// <summary>cos 45 degrees (0x0077f0cc; 0x0077f0c4 holds its negative).</summary>

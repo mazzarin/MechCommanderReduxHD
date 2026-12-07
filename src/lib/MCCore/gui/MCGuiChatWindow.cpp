@@ -42,7 +42,7 @@ namespace
 
 auto ScenarioChatCallback(MCFidpMessage& message) -> void
 {
-    if (TacticalMap() != nullptr)
+    if (BattleOpen())
     {
         TacticalInterface()->ReceiveChat(message.FromID, message.Bytes());
     }

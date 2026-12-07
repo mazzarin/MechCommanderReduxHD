@@ -22,13 +22,6 @@
 
 namespace
 {
-    /// <summary>Brings up the tactical map (out of its hidden slide) on <paramref name="page"/>.</summary>
-    void ShowTacticalMapPage(MCTacmapPage page)
-    {
-        TacticalMap()->HideMe(false);
-        TacticalMap()->SetDisplayType(page);
-    }
-
     /// <summary>Whether the tactical map may show <paramref name="object"/>'s data: a revealed non-elemental mover.</summary>
     bool CanShowInfo(MCGameObject& object)
     {
@@ -320,9 +313,12 @@ auto MCTacticalInterface::HandleMouse(MCGuiEvent& event) -> void
                 HomeCommander()->SetNumLargeStrikes(HomeCommander()->NumLargeStrikes + 1);
                 CallArtillery(HomeCommander()->Id, 1, strikePos, 3, 0);
 
-                for (const MCGuiHandle<MCArtilleryButton>& button : TacticalMap()->ArtilleryButtons)
+                if (const std::shared_ptr<MCTacticalMap> map = TacticalMap(); map != nullptr)
                 {
-                    button->Draw();
+                    for (const MCGuiHandle<MCArtilleryButton>& button : map->ArtilleryButtons)
+                    {
+                        button->Draw();
+                    }
                 }
 
                 return;
@@ -541,8 +537,7 @@ auto MCTacticalInterface::HandleClick(MCGuiEvent& event) -> void
 
     auto showInfo = [&]()
     {
-        ShowTacticalMapPage(MCTacmapPage::Info);
-        SetDataUnit(clickedPartId);
+        ShowUnitData(clickedPartId);
         finish();
     };
 
@@ -793,7 +788,7 @@ auto MCTacticalInterface::HandleClick(MCGuiEvent& event) -> void
 
                 if (mode == MCInterfaceMode::Info)
                 {
-                    ShowTacticalMapPage(MCTacmapPage::Info);
+                    ShowPage(MCTacmapPage::Info);
                 }
 
                 if (mode == MCInterfaceMode::CameraFollow && camera != nullptr)
@@ -986,7 +981,7 @@ auto MCTacticalInterface::HandleClick(MCGuiEvent& event) -> void
             {
                 if (command == MCInterfaceMode::Info)
                 {
-                    ShowTacticalMapPage(MCTacmapPage::Info);
+                    ShowPage(MCTacmapPage::Info);
                 }
                 else if (command == MCInterfaceMode::CameraFollow)
                 {

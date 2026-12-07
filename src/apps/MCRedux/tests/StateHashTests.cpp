@@ -2,6 +2,9 @@
 #include "MCTest.h"
 #include "TestGame.h"
 #include "engine/MCByteFlag.h"
+#include "iface/MCBattleModel.h"
+#include "iface/MCMechBar.h"
+#include "iface/MCTacticalInterface.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
 #include "mission/MCWeatherPlay.h"
@@ -18,6 +21,7 @@
 #include "object/MCTeam.h"
 #include "platform/MCRenderer.h"
 #include "sprite/MCWeather.h"
+#include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
 
 #include <functional>
@@ -185,6 +189,25 @@ TEST_CASE_ISOLATED("game: mission 1's staged battle without the weather's play m
     if (MCTestGame::Available())
     {
         CHECK_EQ(MissionOneBattle({}), BattleState);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): mission 1's staged battle with none of 1998's interface made (the tactical map, the mech bar
+/// and its cards: SPEC-menus.md's MODERN) plays as the recorded run: the controller and the game's code need no view of
+/// 1998's, the battle model keeping the force and the fog.
+/// </summary>
+TEST_CASE_ISOLATED("game: mission 1's staged battle plays the same with none of 1998's interface made")
+{
+    if (MCTestGame::Available())
+    {
+        MCTestGame::BootOptions.Started = [] { TacticalInterface()->SetStyle(MCInterfaceStyle::Modern); };
+        CHECK_EQ(MissionOneBattle({}), BattleState);
+        CHECK(TacticalMap() == nullptr);
+        CHECK(TacticalInterface()->MechBar == nullptr);
+        CHECK(TacticalInterface()->Battle().IsOpen());
+        std::cout << std::format("  force: {} units\n", TacticalInterface()->Battle().Force.size());
+        CHECK(!TacticalInterface()->Battle().Force.empty());
     }
 }
 

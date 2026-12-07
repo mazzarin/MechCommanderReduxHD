@@ -132,12 +132,14 @@ public:
     /// <summary>
     /// Makes the fog port over the home side's visible bits (<paramref name="side"/> vertices square), a kept frame
     /// surface, and marks the objectives unrevealed, to be marked as big as a map at
-    /// <paramref name="revealMetersPerPixel"/> (the tactical map's first zoom) draws them. The tactical map opens it as
-    /// it is made, and closes it as it goes.
+    /// <paramref name="revealMetersPerPixel"/> (the tactical map's first zoom) draws them. The terrain opens it as a map
+    /// loads, whichever style shows it, and closes it as the map goes.
     /// </summary>
     void OpenFog(int32_t side, float revealMetersPerPixel);
     /// <summary>Drops the fog port, the frame surface first (its pixels are the visible bits').</summary>
     void CloseFog();
+    /// <summary>Whether the fog is open: a map is loaded (<see cref="OpenFog"/>).</summary>
+    bool IsOpen() const { return FogPort != nullptr; }
 
     /// <summary>Draws <c>&lt;terrainPath&gt;&lt;name&gt;.gif</c>, the mission's pre-revealed parts, into the fog.</summary>
     void DrawRevealedPicture(std::string_view fileName) const;

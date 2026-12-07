@@ -125,7 +125,7 @@ auto ExecStdPrint(MCAblRuntime& abl) -> void
 
     // Port-only (Redux HD): in a match, the game's own line on the chat page, the tab blinking (the original wrote it as
     // a chat message from "?", unannounced). A script's prints are compiled only where it turns them on (#print_on).
-    if (TacticalMap())
+    if (BattleOpen())
     {
         TacticalInterface()->ShowScriptLine(text);
     }

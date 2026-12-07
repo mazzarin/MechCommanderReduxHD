@@ -541,7 +541,10 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
         _HighlightedObject.reset();
     }
 
-    ::TacticalMap()->UpdateOrderPalette();
+    if (const std::shared_ptr<MCTacticalMap> map = ::TacticalMap(); map != nullptr)
+    {
+        map->UpdateOrderPalette();
+    }
 
     if (window->GetCamera() == nullptr && window->ObjectType != 8)
     {

@@ -2126,10 +2126,24 @@ auto MCMission::SaveWindowStatus() -> void
 auto MCMission::LoadWindowStatus() -> void
 {
     MCFitIniFile windowFile;
+    const std::shared_ptr<MCTacticalMap> map = TacticalMap();
     MainHolder()->SetTiled(false);
-    TacticalMap()->ShowGuiWindow(true);
+
+    if (map != nullptr)
+    {
+        map->ShowGuiWindow(true);
+    }
+
     MainHolder()->ZoomActivePane();
-    TacticalMap()->HideMe(false);
+
+    if (map != nullptr)
+    {
+        map->HideMe(false);
+    }
+    else
+    {
+        TacticalInterface()->Battle().DeckHidden = false;
+    }
 
     if (windowFile.Open("windows.fit") != 0)
     {
@@ -2140,7 +2154,11 @@ auto MCMission::LoadWindowStatus() -> void
     {
         const bool showPalette = windowFile.Read<bool>("ShowPalette").value_or(true);
         TacticalInterface()->Battle().PaletteShown = showPalette;
-        TacticalMap()->PaletteFrame->ShowGuiWindow(showPalette);
+
+        if (map != nullptr)
+        {
+            map->PaletteFrame->ShowGuiWindow(showPalette);
+        }
     }
 
     windowFile.Close();

@@ -587,13 +587,8 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
         MCHdArt::NoteMapPicture(pictureName, picture->Pixels, picture->Width, picture->Height);
     }
 
-    const float side = static_cast<float>(MapVertexSide) * static_cast<float>(MapVertexSide);
-    MapDiagonal = std::sqrt(side + side) * MCTerrain::MetersPerVertex;
+    MapDiagonal = MapDiagonalMeters(MapVertexSide, MCTerrain::MetersPerVertex);
     MetersPerPixel = (MapDiagonal * DiagonalToPixels) / static_cast<float>(Zoom);
-
-    // The fog of war: a port whose pixels are the home side's visible bits, the battle model's; the objectives' areas
-    // drawn as big as this first zoom draws them.
-    TacticalInterface()->Battle().OpenFog(MapVertexSide, MetersPerPixel);
 
     MapBackground = LoadBackground("mfdmwn00.tga", "Error reading tacmap MFD background");
     InfoBackground = LoadBackground("mfddwn00.tga", "Error reading info MFD background");
@@ -948,11 +943,6 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
 auto MCTacticalMap::OnDestroy() -> void
 {
     MapPort.reset();
-
-    if (const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface(); tactical != nullptr)
-    {
-        tactical->Battle().CloseFog();
-    }
 
     for (std::unique_ptr<MCGuiPort>& port : InfoPorts)
     {

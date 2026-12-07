@@ -95,6 +95,13 @@ public:
 
     /// <summary>Port-only (Redux HD): the battle's model, which the views read (SPEC-menus.md).</summary>
     MCBattleModel& Battle() const { return *_Battle; }
+    /// <summary>Port-only (Redux HD): the interface style, whether 1998's map, bar and cards are made.</summary>
+    MCInterfaceStyle Style() const { return _Style; }
+    /// <summary>
+    /// Port-only (Redux HD): sets the style between battles: CLASSIC makes the mech bar, MODERN drops it, and a map
+    /// loaded after makes the tactical map with CLASSIC only (MCTerrain).
+    /// </summary>
+    void SetStyle(MCInterfaceStyle style);
 
     /// <summary>
     /// Makes an icon for the mover with part id <paramref name="partId"/>: on the mech bar in lance
@@ -119,6 +126,8 @@ public:
                    const std::function<void()>& rehover);
     /// <summary>The active view's camera on <paramref name="mover"/>, its tag shown (a card's right click).</summary>
     void FocusUnit(std::shared_ptr<MCBaseObject> mover) const;
+    /// <summary>The deck out (from its hidden slide) on <paramref name="page"/>.</summary>
+    void ShowPage(MCTacmapPage page) const;
     /// <summary>The deck out on the DATA page of the unit with part id <paramref name="partId"/>.</summary>
     void ShowUnitData(int32_t partId);
     /// <summary>
@@ -321,6 +330,8 @@ public:
     std::weak_ptr<MCViewWindow> DragTarget;
 
 private:
+    /// <summary>Makes the mech bar along the screen's bottom, hidden until a scenario starts.</summary>
+    void MakeMechBar();
     /// <summary>
     /// A chat line arrived: while the chat page isn't on show it is unread (its tab blinks), and the chat sound plays.
     /// </summary>
@@ -328,6 +339,8 @@ private:
 
     /// <summary>The battle's model (<see cref="Battle"/>), kept from start-up to shutdown.</summary>
     std::unique_ptr<MCBattleModel> _Battle;
+    /// <summary>The interface style (<see cref="Style"/>).</summary>
+    MCInterfaceStyle _Style = MCInterfaceStyle::Classic;
     /// <summary>A key going down: the mode, map page, zoom, scroll or lance it picks.</summary>
     void HandleKeyDown(MCGuiEvent& event);
     /// <summary>A key coming up: forced orders end, scrolling stops, held keys act (lance links, artillery).</summary>
@@ -356,6 +369,12 @@ private:
 
 /// <summary>The game's tactical interface (null before start-up makes it).</summary>
 std::shared_ptr<MCTacticalInterface> TacticalInterface();
+
+/// <summary>
+/// Port-only (Redux HD): whether a battle is on: a map loaded, its fog open in the battle model, whichever style shows
+/// it (where the game's code asked whether the tactical map was made).
+/// </summary>
+bool BattleOpen();
 
 /// <summary>Per-frame callback: updates the mouse state once the mission is past its first turn.</summary>
 void UpdateMouseStateCallback();

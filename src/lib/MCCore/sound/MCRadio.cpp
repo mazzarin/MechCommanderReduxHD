@@ -310,8 +310,8 @@ int32_t MCRadio::PlayMessage(MCRadioMessageType msgType)
     const std::shared_ptr<MCTacticalMap> tacMap = TacticalMap();
 
     if (info.MovieCode != NoMovieCode && !MovieName.empty() &&
-        owner->GetVehicle()->ObjectClass == MCObjectClass::BattleMech && tacMap->IsShowing() != 0 &&
-        TacticalInterface()->Battle().ShowsMapPage() && tacMap->VideoWindow != nullptr)
+        owner->GetVehicle()->ObjectClass == MCObjectClass::BattleMech && tacMap != nullptr &&
+        tacMap->IsShowing() != 0 && TacticalInterface()->Battle().ShowsMapPage() && tacMap->VideoWindow != nullptr)
     {
         // On the screen, hidden until the message plays (the original added it to the screen then).
         message->MovieWindow = ScreenWindow()->CreateChild<MCGuiSmackerWindow>(

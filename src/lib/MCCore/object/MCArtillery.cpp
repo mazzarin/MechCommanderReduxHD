@@ -178,9 +178,9 @@ void CallArtillery(int32_t commanderId, int32_t strikeType, MCVector3D location,
 
     strike.SetPosition(location);
 
-    if (commander == HomeCommander())
+    if (const std::shared_ptr<MCTacticalMap> map = TacticalMap(); commander == HomeCommander() && map != nullptr)
     {
-        for (const MCGuiHandle<MCArtilleryButton>& button : TacticalMap()->ArtilleryButtons)
+        for (const MCGuiHandle<MCArtilleryButton>& button : map->ArtilleryButtons)
         {
             button->Draw();
         }
