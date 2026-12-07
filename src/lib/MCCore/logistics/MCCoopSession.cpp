@@ -1088,6 +1088,8 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
         {
             ask.CopyId = keptFacts->Id;
             ask.CopySerial = keptFacts->Serial;
+            // Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): when it was saved, for the room's line.
+            ask.CopySaved = MCCoopCampaign::CopySaved(keptFacts->Id);
         }
 
         MultiPlayer()->SendCoopSeat(ask);

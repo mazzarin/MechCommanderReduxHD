@@ -207,8 +207,9 @@ namespace
         REQUIRE(document.has_value());
         Rml::ElementList buttons;
         document->get().QuerySelectorAll(buttons, "#teams .pool-drop .person .button");
-        const auto found =
-            std::ranges::find_if(buttons, [word](const Rml::Element* button) { return button->GetInnerRML() == word; });
+        // The shown one: data-if hides the seats not offered.
+        const auto found = std::ranges::find_if(buttons, [word](Rml::Element* button)
+                                                { return button->IsVisible(true) && button->GetInnerRML() == word; });
         return found != buttons.end() ? *found : nullptr;
     }
 
