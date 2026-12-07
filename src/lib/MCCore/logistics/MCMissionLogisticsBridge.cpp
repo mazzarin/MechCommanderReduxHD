@@ -515,17 +515,6 @@ namespace
                 static_cast<int>(saveName.size()), saveName.data(), result);
     }
 
-    /// <summary>The scenario's warrior <paramref name="index"/> (1-based; null out of range).</summary>
-    std::shared_ptr<MCMechWarrior> ScenarioWarrior(uint32_t index)
-    {
-        if (static_cast<int32_t>(index) < 1 || Scenario()->NumWarriors() < index)
-        {
-            return nullptr;
-        }
-
-        return Scenario()->Warrior(index);
-    }
-
     /// <summary>
     /// Whether a mission unit goes back to logistics: a player mech still under player control, not one that
     /// only joins on a win (NotMineYet) unless the mission was won.
@@ -584,34 +573,11 @@ namespace
     /// </summary>
     MCGiftsHad GiftsWithPilotsHad()
     {
-        std::vector<std::shared_ptr<MCBaseObject>> gifts;
-        std::vector<std::shared_ptr<MCMechWarrior>> pilots;
+        const std::vector<MCMissionLogisticsBridge::MCMissionGift> gifts = MCMissionLogisticsBridge::MissionGifts();
         std::vector<std::string> callsigns;
-        const auto scenarioWarriors = static_cast<int32_t>(Scenario()->NumWarriors());
-
-        for (int32_t i = 1; i <= scenarioWarriors; i++)
-        {
-            std::shared_ptr<MCMechWarrior> pilot = ScenarioWarrior(static_cast<uint32_t>(i));
-            const std::shared_ptr<MCGameObject> vehicle = pilot != nullptr ? LockObject(pilot->Vehicle) : nullptr;
-
-            if (vehicle == nullptr || vehicle->ObjectClass != MCObjectClass::BattleMech)
-            {
-                continue;
-            }
-
-            auto& mech = static_cast<MCBattleMech&>(*vehicle);
-
-            if (mech.NotMineYet == 0 ||
-                !ReturnsFromMission(vehicle->ObjectClass, mech.GetAlignment(), mech.NetPlayerId, mech.NotMineYet))
-            {
-                continue;
-            }
-
-            callsigns.push_back(pilot->Callsign);
-            gifts.push_back(vehicle);
-            pilots.push_back(std::move(pilot));
-        }
-
+        std::ranges::transform(gifts, std::back_inserter(callsigns),
+                               [](const MCMissionLogisticsBridge::MCMissionGift& gift)
+                               { return gift.Pilot->Callsign; });
         const std::vector<bool> had =
             MCMissionLogisticsBridge::GiftsHadAlready(std::exchange(StartFileRoster, {}), callsigns);
         MCGiftsHad found;
@@ -620,8 +586,8 @@ namespace
         {
             if (had[gift])
             {
-                found.Mechs.push_back(gifts[gift]);
-                found.Pilots.push_back(pilots[gift]);
+                found.Mechs.push_back(gifts[gift].Mech);
+                found.Pilots.push_back(gifts[gift].Pilot);
             }
         }
 
@@ -740,6 +706,45 @@ void DestroyAllFitFiles(std::string_view path)
 
 namespace MCMissionLogisticsBridge
 {
+    std::shared_ptr<MCMechWarrior> ScenarioWarrior(uint32_t index)
+    {
+        if (static_cast<int32_t>(index) < 1 || Scenario()->NumWarriors() < index)
+        {
+            return nullptr;
+        }
+
+        return Scenario()->Warrior(index);
+    }
+
+    std::vector<MCMissionGift> MissionGifts()
+    {
+        std::vector<MCMissionGift> gifts;
+        const auto scenarioWarriors = static_cast<int32_t>(Scenario()->NumWarriors());
+
+        for (int32_t i = 1; i <= scenarioWarriors; i++)
+        {
+            std::shared_ptr<MCMechWarrior> pilot = ScenarioWarrior(static_cast<uint32_t>(i));
+            const std::shared_ptr<MCGameObject> vehicle = pilot != nullptr ? LockObject(pilot->Vehicle) : nullptr;
+
+            if (vehicle == nullptr || vehicle->ObjectClass != MCObjectClass::BattleMech)
+            {
+                continue;
+            }
+
+            auto mech = std::static_pointer_cast<MCBattleMech>(vehicle);
+
+            if (mech->NotMineYet == 0 ||
+                !ReturnsFromMission(vehicle->ObjectClass, mech->GetAlignment(), mech->NetPlayerId, mech->NotMineYet))
+            {
+                continue;
+            }
+
+            gifts.push_back({.Mech = std::move(mech), .Pilot = std::move(pilot)});
+        }
+
+        return gifts;
+    }
+
     std::vector<bool> GiftsHadAlready(std::span<const std::string> roster, std::span<const std::string> gifts)
     {
         std::vector<std::string> had(roster.begin(), roster.end());
@@ -976,6 +981,12 @@ namespace MCMissionLogisticsBridge
         const auto writeMech = [&](MCBattleMech& mech, bool notAssigned) -> int32_t
         {
             WritePacketBlock(file, "Mech", mechIndex, packet);
+
+            // A 'Mech joining the bay is the player's, as single player's results write one.
+            if (notAssigned)
+            {
+                mech.NotMineYet = false;
+            }
 
             if (const int32_t result = MissionResultsMechProfileWriter(ProfileName(packet), mech, notAssigned);
                 result != 0)

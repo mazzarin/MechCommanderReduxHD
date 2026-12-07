@@ -10,6 +10,9 @@
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCGamePaths.h"
+#include "main/MCInventoryList.h"
+#include "main/MCLogMech.h"
+#include "main/MCLogMechList.h"
 #include "platform/MCFileSystem.h"
 #include "update/MCUpdateDisk.h"
 
@@ -258,6 +261,26 @@ namespace
     std::string CodeText(int32_t code)
     {
         return std::format("{:#x}", static_cast<uint32_t>(code));
+    }
+
+    /// <summary>
+    /// Puts each of <paramref name="company"/>'s 'Mechs' copies of a component back in the order its file numbers them.
+    /// Single player's load, as the original's, puts a copy numbered above the first in front of it, so a seat read and
+    /// made again swapped which copy carried a hit: the image a guest's game made of a seat it read wasn't the host's,
+    /// and its mission's start file put a damaged weapon in the other arm.
+    /// </summary>
+    void CopiesInFileOrder(const MCCoopCompany& company)
+    {
+        for (const MCLogMechList* list : {company.MechList.get(), company.ForceMechList.get()})
+        {
+            for (const std::shared_ptr<MCLogMech>& mech : list->Mechs)
+            {
+                for (const std::shared_ptr<MCLogInventoryItem>& item : mech->Inventory->Items)
+                {
+                    std::ranges::stable_sort(item->Stats, {}, &MCLogInventoryStat::ItemNum);
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -1047,6 +1070,7 @@ std::expected<MCCoopCompany, std::string> MCCoopCompany::FromImage(std::span<con
         return Refused(std::format("a seat's image ({}) was refused by the load ({})", gamePath, CodeText(result)));
     }
 
+    CopiesInFileOrder(company);
     return company;
 }
 

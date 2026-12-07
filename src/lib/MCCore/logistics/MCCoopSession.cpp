@@ -1179,8 +1179,6 @@ namespace
 {
     /// <summary>A result below which a mission is lost (single player's: 4 and 5 won, 1 to 3 not).</summary>
     constexpr uint32_t WonFrom = 4;
-    /// <summary>The most of a mission's inactive player-side parts single player's start hands over (the "Raven system").</summary>
-    constexpr size_t MostHandedOver = 4;
     /// <summary>A seat's results file's name in this game's temp folder (MCCoopTempName), before its seat's number.</summary>
     constexpr std::string_view ResultsName = "coopresults";
     /// <summary>A results file's extension (as a mission's "&lt;mission&gt;.pkk").</summary>
@@ -1243,15 +1241,6 @@ namespace
         }
 
         return held;
-    }
-
-    /// <summary>The scenario's MechWarrior <paramref name="number"/> (from 1), none past its warriors.</summary>
-    std::shared_ptr<MCMechWarrior> ScenarioWarrior(int32_t number)
-    {
-        const std::shared_ptr<MCScenario> scenario = Scenario();
-        return scenario != nullptr && number >= 1 && std::cmp_less_equal(number, scenario->NumWarriors())
-                   ? scenario->Warrior(static_cast<uint32_t>(number))
-                   : nullptr;
     }
 
     /// <summary>A part's name as its log line and the dealt list say it: its component's.</summary>
@@ -1359,7 +1348,8 @@ void MCCoopSession::Gather(MCCoopAfterMission& after)
         }
 
         const std::shared_ptr<MCMover> mover = GetMoverFromPartId(unit.PartId);
-        std::shared_ptr<MCMechWarrior> pilot = ScenarioWarrior(unit.Warrior);
+        std::shared_ptr<MCMechWarrior> pilot =
+            MCMissionLogisticsBridge::ScenarioWarrior(static_cast<uint32_t>(unit.Warrior));
 
         if (mover == nullptr || mover->ObjectClass != MCObjectClass::BattleMech || pilot == nullptr)
         {
@@ -1393,41 +1383,9 @@ void MCCoopSession::Gather(MCCoopAfterMission& after)
             {.Kind = MCCoopDealt::MCKind::SalvagedMech, .Seat = seat, .What = mech->DebugStatus, .Disabler = disabler});
     }
 
-    // The mission's inactive player-side 'Mechs single player's start would hand over (its "Raven system"), in its
-    // parts' order: a won mission hands them over, each with its MechWarrior unless a seat has them already (OB-275).
-    std::vector<std::pair<std::shared_ptr<MCBattleMech>, std::shared_ptr<MCMechWarrior>>> handed;
-    const std::shared_ptr<MCScenario> scenario = Scenario();
-    std::set<int32_t> fieldedParts;
-    std::ranges::transform(Fielded, std::inserter(fieldedParts, fieldedParts.end()), &MCCoopFielded::Part);
-    size_t inactive = 0;
-
-    for (uint32_t number = 1; number <= scenario->NumParts() && inactive < MostHandedOver; number++)
-    {
-        const MCPart& part = scenario->Parts[number];
-
-        if (fieldedParts.contains(static_cast<int32_t>(number)) || part.TeamId != MCForces::InnerSphereId ||
-            (part.Active != 0 && !part.Captureable))
-        {
-            continue;
-        }
-
-        inactive++;
-        const std::shared_ptr<MCBaseObject> object = LockObject(part.Object);
-
-        if (object == nullptr || object->ObjectClass != MCObjectClass::BattleMech)
-        {
-            continue;
-        }
-
-        auto mech = std::static_pointer_cast<MCBattleMech>(object);
-
-        if (mech->GetAlignment() != HomeTeam()->Alignment)
-        {
-            continue;
-        }
-
-        handed.emplace_back(std::move(mech), ScenarioWarrior(static_cast<int32_t>(part.Pilot)));
-    }
+    // What the mission hands over, as single player's results give it (its held player-side 'Mechs, NotMineYet, the
+    // host's to fly): a won mission's, each with its MechWarrior unless a seat has them already (OB-275).
+    const std::vector<MCMissionLogisticsBridge::MCMissionGift> handed = MCMissionLogisticsBridge::MissionGifts();
 
     // Dealt in turn among the finishers from the deal's turn: the parts a copy at a time, the 'Mechs no seat's unit
     // disabled, then what the mission hands over.

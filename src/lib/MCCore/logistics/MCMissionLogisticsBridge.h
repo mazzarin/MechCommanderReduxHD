@@ -41,6 +41,22 @@ namespace MCMissionLogisticsBridge
     /// </summary>
     MCMissionSalvage MissionSalvage();
 
+    /// <summary>The scenario's MechWarrior <paramref name="index"/> (its start file's Warrior&lt;n&gt;, 1-based); null out of range.</summary>
+    std::shared_ptr<MCMechWarrior> ScenarioWarrior(uint32_t index);
+
+    /// <summary>A 'Mech a won mission hands over (single player's NotMineYet) and the MechWarrior aboard it.</summary>
+    struct MCMissionGift
+    {
+        std::shared_ptr<MCBattleMech> Mech;
+        std::shared_ptr<MCMechWarrior> Pilot;
+    };
+
+    /// <summary>
+    /// What the mission hands over as single player's results give it, in the scenario's MechWarriors' order: each 'Mech
+    /// still NotMineYet on the player's side, its MechWarrior aboard; none unless the mission was won.
+    /// </summary>
+    std::vector<MCMissionGift> MissionGifts();
+
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): what a co-op mission gives one seat, as
     /// single player's results give the player (<see cref="CoopSeatResultsWriter"/>).
