@@ -618,9 +618,10 @@ bool MCCoopSetState(MCTrainCar& car, const MCCoopUnitState& state)
     const uint8_t flags = state.DamageStates.front();
     const bool derailed = (flags & MCCoopCarDerailed) != 0;
 
-    // Where the host's is first, so it leaves the rails there; a car off them on the host's game is in a train of its own,
-    // whose speeds aren't its old train's. A place that would take a car of its train off the map is refused whole: the
-    // guest's train, its cells' locks and the rest of its state as they were.
+    // Where the host's is first, so it leaves the rails there; a car off them on the host's game is in a train of its
+    // own, whose speeds aren't its old train's, and moves alone (the cars ahead of it on the host's ran on). A place
+    // that would take a car of its train off the map is refused whole: the guest's train, its cells' locks and the rest
+    // of its state as they were.
     const MCVector3D position(place(MCCoopPlace::X), place(MCCoopPlace::Y), place(MCCoopPlace::Z));
     std::optional<std::pair<float, float>> speeds;
 

@@ -57,9 +57,10 @@ public:
     /// </summary>
     static bool HostDecides();
     /// <summary>
-    /// Port-only (Redux HD): a co-op guest's car put at the host's <paramref name="position"/>: on the rails with its
-    /// train, whose cars on the rails all move alike (and which takes the host's speed and desired speed, given
-    /// <paramref name="speeds"/>); off them, alone.
+    /// Port-only (Redux HD): a co-op guest's car put at the host's <paramref name="position"/>. The host's car on its
+    /// rails (<paramref name="speeds"/>, its train's speed and desired speed, given): with its train, whose cars on the
+    /// rails here all move alike and take those speeds. The host's off them (no speeds), or this car off them here:
+    /// alone, the others of its train where this game has them.
     /// </summary>
     /// <returns>
     /// Whether it was: not when a car it moves would land off the map, or its locked cells reach past it (TrackLockReach),

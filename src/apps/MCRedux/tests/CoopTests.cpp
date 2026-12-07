@@ -4786,6 +4786,44 @@ TEST_CASE_ISOLATED("game: two games play 2-5 in co-op with lost and late message
                 {std::string(SweepSecondsOption), std::string(TrainsLossySeconds)}});
 }
 
+namespace
+{
+    /// <summary>2-5 (TrainsMission) is the campaign's eleventh game segment (its scenario 10).</summary>
+    constexpr int32_t TrainsSegment = 11;
+    /// <summary>
+    /// How near, in world units, a car moved by a place stands to where it was sent (float sums' rounding).
+    /// </summary>
+    constexpr float MovedWithin = 0.01f;
+
+    /// <summary>The mission's train cars, by part (each train's lead first).</summary>
+    std::vector<std::shared_ptr<MCTrainCar>> MissionTrainCars()
+    {
+        std::vector<std::shared_ptr<MCTrainCar>> cars;
+        ObjectList()->FindIf(
+            [&cars](MCBaseObject& object)
+            {
+                if (object.ObjectClass == MCObjectClass::TrainCar)
+                {
+                    cars.push_back(std::static_pointer_cast<MCTrainCar>(object.shared_from_this()));
+                }
+
+                return false;
+            });
+        std::ranges::sort(cars, {},
+                          [](const std::shared_ptr<MCTrainCar>& car) { return static_cast<int32_t>(car->PartId); });
+        return cars;
+    }
+
+    /// <summary>Where each of <paramref name="cars"/> stands (X, Y).</summary>
+    std::vector<std::pair<float, float>> CarPlaces(std::span<const std::shared_ptr<MCTrainCar>> cars)
+    {
+        std::vector<std::pair<float, float>> place;
+        std::ranges::transform(cars, std::back_inserter(place), [](const std::shared_ptr<MCTrainCar>& car)
+                               { return std::pair(car->GetPosition().X, car->GetPosition().Y); });
+        return place;
+    }
+}
+
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a train car's resend whose place would take a car of its
 /// train off the map, or the cells its locks reach past the map's edge, is refused whole: nothing moves, no tile's locks
@@ -4800,26 +4838,10 @@ TEST_CASE_ISOLATED("game: a train car's resend that would take its train off the
         return;
     }
 
-    // 2-5 is the campaign's eleventh game segment (its scenario 10).
-    constexpr int32_t TrainsSegment = 11;
     constexpr int32_t FramesAfter = 30;
-    // How near, in world units, a car moved by a place stands to where it was sent (float sums' rounding).
-    constexpr float MovedWithin = 0.01f;
     REQUIRE(MCTestGame::StartMission(TrainsSegment));
-    std::vector<std::shared_ptr<MCTrainCar>> cars;
-    ObjectList()->FindIf(
-        [&cars](MCBaseObject& object)
-        {
-            if (object.ObjectClass == MCObjectClass::TrainCar)
-            {
-                cars.push_back(std::static_pointer_cast<MCTrainCar>(object.shared_from_this()));
-            }
-
-            return false;
-        });
+    const std::vector<std::shared_ptr<MCTrainCar>> cars = MissionTrainCars();
     REQUIRE(!cars.empty());
-    std::ranges::sort(cars, {},
-                      [](const std::shared_ptr<MCTrainCar>& car) { return static_cast<int32_t>(car->PartId); });
     MCTrainCar& lead = *cars.front();
     const std::shared_ptr<MCTrain> train = lead.Train.lock();
     REQUIRE(train != nullptr);
@@ -4830,13 +4852,7 @@ TEST_CASE_ISOLATED("game: a train car's resend that would take its train off the
         return overlay;
     };
 
-    const auto places = [&cars]
-    {
-        std::vector<std::pair<float, float>> place;
-        std::ranges::transform(cars, std::back_inserter(place), [](const std::shared_ptr<MCTrainCar>& car)
-                               { return std::pair(car->GetPosition().X, car->GetPosition().Y); });
-        return place;
-    };
+    const auto places = [&cars] { return CarPlaces(cars); };
 
     const std::vector<uint32_t> tiles = overlays();
     const std::vector<std::pair<float, float>> standing = places();
@@ -4914,4 +4930,98 @@ TEST_CASE_ISOLATED("game: a train car's resend that would take its train off the
     CHECK(overlays() == locked);
     MCVector3D back = home;
     last.SetPosition(back);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): train cars resent off their rails each move alone to
+/// the host's place, and the cars ahead of them, still on the rails, run on from where this game has them. On the
+/// host's game a car shot off its rails stops there, with the cars behind it it takes along, and the cars ahead run on;
+/// by the resend this game's train has run past that place. Moving the first such car with its train took the cars
+/// ahead back to where the host's stood at the derailing, behind the host's by the resend's wait (7 Dec, 2-5 for 900 s:
+/// 2-3 m to the mission's end). 2-5's train on the move, its third car off its rails and the eight behind it with it,
+/// as in that run.
+/// </summary>
+TEST_CASE_ISOLATED("game: train cars resent off their rails move alone, the cars ahead running on from where they are")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // The script's speed (mis0205.abl's SetTrainSpeed) and the frames the train runs at it before and after the resend.
+    constexpr float TrainSpeed = 8.0f;
+    constexpr int32_t FramesRunning = 30;
+    // The car off its rails (the third), and how far back along the track, in world units, the host's cars stopped from
+    // where this game's have run to.
+    constexpr size_t OffCar = 2;
+    constexpr float StoppedBehind = 10.0f;
+    REQUIRE(MCTestGame::StartMission(TrainsSegment));
+    const std::vector<std::shared_ptr<MCTrainCar>> cars = MissionTrainCars();
+    REQUIRE(cars.size() > OffCar + 1);
+    const std::shared_ptr<MCTrain> train = cars.front()->Train.lock();
+    REQUIRE(train != nullptr);
+    // As the script's effect sets it (MCAblEffects' SetTrainSpeed): within the train's top speed.
+    train->DesiredSpeed = std::min(TrainSpeed, train->MaxSpeed);
+
+    for (int32_t frame = 0; frame < FramesRunning; frame++)
+    {
+        MCTestGame::RunFrame(FixedFrameSeconds);
+    }
+
+    REQUIRE(train->Speed > 0.0f);
+    // Forward along the track: from the car off its rails to the one ahead of it.
+    const MCVector3D forward = cars[OffCar - 1]->GetPosition() - cars[OffCar]->GetPosition();
+    const float length = std::hypot(forward.X, forward.Y);
+    REQUIRE(length > 0.0f);
+    const float backX = -forward.X / length * StoppedBehind;
+    const float backY = -forward.Y / length * StoppedBehind;
+
+    // The host's resend of the cars off their rails, all in one message, each where it stopped.
+    const std::vector<std::pair<float, float>> before = CarPlaces(cars);
+    std::vector<MCCoopUnitState> sent;
+
+    for (size_t i = OffCar; i < cars.size(); i++)
+    {
+        MCCoopUnitState state = MCCoopStateOf(*cars[i], static_cast<uint16_t>(i));
+        state.DamageStates.front() |= MCCoopCarDerailed;
+        state.Place[static_cast<size_t>(MCCoopPlace::X)] = before[i].first + backX;
+        state.Place[static_cast<size_t>(MCCoopPlace::Y)] = before[i].second + backY;
+        sent.push_back(std::move(state));
+    }
+
+    for (const MCCoopUnitState& state : sent)
+    {
+        CHECK(MCCoopSetState(*cars[state.Index], state));
+    }
+
+    const std::vector<std::pair<float, float>> after = CarPlaces(cars);
+
+    for (size_t i = 0; i < cars.size(); i++)
+    {
+        MCTest::Scope entry(std::format("car {}", static_cast<int32_t>(cars[i]->PartId)));
+
+        if (i < OffCar)
+        {
+            CHECK(!cars[i]->Derailed);
+            CHECK(after[i] == before[i]);
+            continue;
+        }
+
+        const MCCoopUnitState& state = sent[i - OffCar];
+        CHECK(cars[i]->Derailed);
+        CHECK(std::abs(after[i].first - state.Place[static_cast<size_t>(MCCoopPlace::X)]) < MovedWithin);
+        CHECK(std::abs(after[i].second - state.Place[static_cast<size_t>(MCCoopPlace::Y)]) < MovedWithin);
+    }
+
+    // The cars ahead run on along the track; those off it stand.
+    for (int32_t frame = 0; frame < FramesRunning; frame++)
+    {
+        MCTestGame::RunFrame(FixedFrameSeconds);
+    }
+
+    const std::vector<std::pair<float, float>> later = CarPlaces(cars);
+    const auto along = [&forward, length](std::pair<float, float> from, std::pair<float, float> to)
+    { return ((to.first - from.first) * forward.X + (to.second - from.second) * forward.Y) / length; };
+    CHECK(along(after.front(), later.front()) > 0.0f);
+    CHECK(later.back() == after.back());
 }
