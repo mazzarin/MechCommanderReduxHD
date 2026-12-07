@@ -1174,3 +1174,68 @@ TEST_CASE_ISOLATED("game: mission 9's map pictures, with a route arrow, are draw
 
     CheckDrawnAsTheTools(RouteMission);
 }
+
+/// <summary>
+/// a2-3: a briefing's pin pointing up (a fan's: Darkest Hours has eight maps with them), as the editor puts a crowded
+/// objective's, is drawn again on the HD briefing map as the briefing-map tools draw it, not left out: mission 1's pin 1
+/// with its tail turned up.
+/// </summary>
+TEST_CASE_ISOLATED("game: a briefing's pin pointing up, as fan maps' are, is drawn again on the HD briefing map")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // Mission 1's pin 1: its anchor (its gold ring's top left), its disc's middle from there, the reach of its number
+    // round that middle (inside its gold ring), and how far its window reaches round the anchor (map_marks.PIN_WINDOW's
+    // left and right, the tail's reach below).
+    constexpr std::array<int32_t, 2> PinAnchor = {156, 106};
+    constexpr int32_t DiscMiddle = 7;
+    constexpr double NumberReach = 6.0;
+    constexpr int32_t WindowLeft = -12;
+    constexpr int32_t WindowRight = 28;
+    REQUIRE(MCTestGame::StartMission(1));
+    MCTestGame::RunFrame(FrameSeconds);
+    const std::expected<MCMapPictures::MCMapData, std::string> map = MapInPlay();
+    const std::expected<MCMapPictures::MCTileTable, std::string> tiles = GameTileTable();
+    const std::expected<MCMapPictures::MCIndexedPicture, std::string> briefing = MapTga(".log.tga");
+    const std::expected<MCMapPictures::MCIndexedPicture, std::string> tactical = MapTga(".tga");
+    REQUIRE_VALUE(map);
+    REQUIRE_VALUE(tiles);
+    REQUIRE_VALUE(briefing);
+    REQUIRE_VALUE(tactical);
+
+    // The pin turned up: each pixel round it but its number swapped with its mirror across the disc's middle, which
+    // its ring is drawn even about (a flip's dy of twice it, pixels' middles half a pixel in: rows middle + k and
+    // middle - 1 - k).
+    MCMapPictures::MCRgbPicture colours = MCMapPictures::ColoursOf(*briefing);
+    const int32_t middleX = PinAnchor[0] + DiscMiddle;
+    const int32_t middleY = PinAnchor[1] + DiscMiddle;
+    const auto at = [&colours](int32_t x, int32_t y)
+    { return colours.Rgb.begin() + (static_cast<std::ptrdiff_t>(y) * colours.Width + x) * RgbBytes; };
+
+    for (int32_t k = 0; k < WindowRight - DiscMiddle; ++k)
+    {
+        for (int32_t x = PinAnchor[0] + WindowLeft; x <= PinAnchor[0] + WindowRight; ++x)
+        {
+            // The pixel's middle from the disc's.
+            const double dx = x + 0.5 - middleX;
+            const double dy = k + 0.5;
+
+            if (dx * dx + dy * dy > NumberReach * NumberReach)
+            {
+                std::swap_ranges(at(x, middleY + k), at(x, middleY + k) + RgbBytes, at(x, middleY - 1 - k));
+            }
+        }
+    }
+
+    const std::expected<MCMapPictures::MCDrawn, std::string> drawn =
+        MCMapPictures::DrawBriefingMap(*map, *tiles, colours, MCMapPictures::ColoursOf(*tactical));
+    REQUIRE_VALUE(drawn);
+
+    for (const std::string& note : drawn->Notes)
+    {
+        FAIL_CHECK(note);
+    }
+}
