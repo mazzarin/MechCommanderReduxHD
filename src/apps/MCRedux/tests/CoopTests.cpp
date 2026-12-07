@@ -3381,6 +3381,8 @@ namespace
     constexpr uint8_t ScreensArmourCut = 3;
     constexpr uint8_t ScreensWeaponHits = 1;
     constexpr std::string_view PendingWords = "Waiting for the host";
+    /// <summary>How far a slider's knob placed again from the points it stands for may be from where it was dragged.</summary>
+    constexpr int32_t KnobRounding = 1;
     /// <summary>The guest's seat in the planning screens' test (the deal's second).</summary>
     constexpr size_t ScreensGuestSeat = 1;
     /// <summary>The 'Mech the guest starts with, which its store buy mustn't share a file with.</summary>
@@ -3526,6 +3528,8 @@ namespace
         REQUIRE(MCMechBay::ItemsDamaged(LabMech(tabs)));
 
         // The armour slider dragged: one order, its thing waiting; the drag's last place the next once it's answered.
+        const int32_t pointsBefore = ResourcePoints;
+        const int32_t armourBefore = MCMechBay::Points(LabMech(tabs).Armor, false);
         const int32_t knob = MCMechBay::KnobAt(LabMech(tabs), MCKnob::Armor);
         const int32_t halfway = knob + (MCMechBay::KnobRight - knob) / 2;
         REQUIRE(halfway > knob + 1);
@@ -3539,8 +3543,16 @@ namespace
         MCTwoGames::PlayTo("the slider's last place", [&session, sent]
                            { return session.OrdersSent == sent + 2 && session.OrdersAnswered == session.OrdersSent; });
         MCTwoGames::PacedFrame();
-        CHECK_EQ(MCMechBay::KnobAt(LabMech(tabs), MCKnob::Armor), halfway);
+        CHECK(std::abs(MCMechBay::KnobAt(LabMech(tabs), MCKnob::Armor) - halfway) <= KnobRounding);
         CHECK(tabs.Rows().front().What != PendingWords);
+        CHECK(ResourcePoints < pointsBefore);
+        CHECK(MCMechBay::Points(LabMech(tabs).Armor, false) > armourBefore);
+
+        // Taken back to its floor, as in single player: the repair refunded (the damage the 'Mech came with is kept
+        // through the seat's states).
+        Ordered("the armour slider taken back", [&tabs] { tabs.MoveSlider(MCKnob::Armor, MCMechBay::KnobLeft); });
+        CHECK_EQ(ResourcePoints, pointsBefore);
+        CHECK_EQ(MCMechBay::Points(LabMech(tabs).Armor, false), armourBefore);
 
         // REPAIR ALL; REFIT ALL, its window's REFIT the order.
         Ordered("REPAIR ALL", [&tabs] { tabs.RepairAll(); });

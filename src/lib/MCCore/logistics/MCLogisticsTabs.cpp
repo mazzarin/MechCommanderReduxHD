@@ -39,6 +39,9 @@ namespace
     using MCPlace = MCLogisticsTabs::MCPlace;
     using MCTab = MCCampaignScreen::MCTab;
 
+    /// <summary>A unit's MCLogPart::PartType when it is a 'Mech (else a vehicle).</summary>
+    constexpr int32_t MechPart = 1;
+
     /// <summary>The cards' ids: their place's prefix and their index (force3, store0); the lab's MechWarrior's.</summary>
     constexpr std::string_view ForcePrefix = "force";
     /// <summary>
@@ -315,7 +318,7 @@ namespace
         for (const MCPlanningActions::MCUnitKey& key : keys)
         {
             if (const std::shared_ptr<MCLogPart> unit = MCPlanningActions::Find(key, false);
-                unit != nullptr && unit->PartType == 1)
+                unit != nullptr && unit->PartType == MechPart)
             {
                 mechs.push_back(std::static_pointer_cast<MCLogMech>(unit));
             }
@@ -488,8 +491,8 @@ namespace
     /// <summary>An owned unit's name as a heading: a 'Mech's chassis with its variant's letter; a vehicle's whole.</summary>
     MCCampaignMenu::MCVariantName UnitName(const MCLogPart& unit)
     {
-        return unit.PartType == 1 ? MCCampaignMenu::VariantName(unit.FileName)
-                                  : MCCampaignMenu::MCVariantName{.Chassis = unit.FileName};
+        return unit.PartType == MechPart ? MCCampaignMenu::VariantName(unit.FileName)
+                                         : MCCampaignMenu::MCVariantName{.Chassis = unit.FileName};
     }
 
     /// <summary>A store 'Mech's variants: each one's letter, whether any are left, the one shown.</summary>
@@ -1066,6 +1069,12 @@ void MCLogisticsTabs::CatchUp()
     if (const std::optional<MCThing> lab = _LabKey.has_value() ? Again(*_LabKey, true) : std::nullopt; lab.has_value())
     {
         _LabPart = lab->Unit;
+
+        // Its sliders' floor and scale its own (the one found again may be another 'Mech, the old one gone).
+        if (const std::shared_ptr<MCLogPart> unit = lab->Unit.lock(); unit != nullptr && unit->PartType == MechPart)
+        {
+            _Knobs = MCMechBay::KnobsOf(static_cast<const MCLogMech&>(*unit));
+        }
     }
     else
     {
@@ -1176,7 +1185,7 @@ bool MCLogisticsTabs::Answers()
         {
             _LabPart = unit;
 
-            if (unit->PartType == 1)
+            if (unit->PartType == MechPart)
             {
                 _Knobs = MCMechBay::KnobsOf(static_cast<const MCLogMech&>(*unit));
             }
@@ -1299,7 +1308,7 @@ MCCampaignScreen::MCUnitRow MCLogisticsTabs::UnitRow(const MCLogPart& unit) cons
     row.Shade = card.Shade;
 
     // A vehicle: its name, tons and diagram alone.
-    if (unit.PartType != 1)
+    if (unit.PartType != MechPart)
     {
         return row;
     }
@@ -1990,7 +1999,8 @@ std::shared_ptr<MCLogMech> MCLogisticsTabs::WorkedMech() const
     const std::shared_ptr<MCLogPart> lab = _LabPart.lock();
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
 
-    if (lab == nullptr || lab->PartType != 1 || logistics == nullptr || !In(logistics->ForceMechList->Mechs, *lab))
+    if (lab == nullptr || lab->PartType != MechPart || logistics == nullptr ||
+        !In(logistics->ForceMechList->Mechs, *lab))
     {
         return nullptr;
     }
@@ -2037,7 +2047,7 @@ void MCLogisticsTabs::FillInvInfo()
         _InvPicture = MCCampaignMenu::Pictured(MCRmlArt::UnitSource(*unit));
         _InvPicClass = std::string(UnitPictureClass);
 
-        if (unit->PartType == 1)
+        if (unit->PartType == MechPart)
         {
             const auto& mech = static_cast<const MCLogMech&>(*unit);
             _InvStats = MechStats(mech.CurTonnage, mech.ArmorTonnage, MCMechBay::Points(mech.Internals, true),
@@ -2092,7 +2102,7 @@ void MCLogisticsTabs::FillLab()
 
     const std::shared_ptr<MCLogPart> lab = _LabPart.lock();
 
-    if (Purchasing() || lab == nullptr || lab->PartType != 1)
+    if (Purchasing() || lab == nullptr || lab->PartType != MechPart)
     {
         return;
     }
@@ -2239,7 +2249,7 @@ MCLogisticsTabs::MCThing MCLogisticsTabs::Now(const MCThing& thing)
     if (const std::shared_ptr<MCLogPart> unit = thing.Unit.lock();
         unit != nullptr && (thing.Place == MCPlace::Force || thing.Place == MCPlace::Stored))
     {
-        const bool mech = unit->PartType == 1;
+        const bool mech = unit->PartType == MechPart;
 
         if (mech ? In(logistics->ForceMechList->Mechs, *unit) : In(logistics->ForceVehicleList->Vehicles, *unit))
         {
@@ -2692,7 +2702,7 @@ void MCLogisticsTabs::Pick(MCPlace place, size_t index)
 
             _LabPart = unit;
 
-            if (unit->PartType == 1)
+            if (unit->PartType == MechPart)
             {
                 _Knobs = MCMechBay::KnobsOf(static_cast<const MCLogMech&>(*unit));
             }
@@ -2886,7 +2896,7 @@ void MCLogisticsTabs::MoveUnit(const MCThing& thing)
         // Into the lab, its knobs where it arrived, to be worked on.
         _LabPart = unit;
 
-        if (unit->PartType == 1)
+        if (unit->PartType == MechPart)
         {
             _Knobs = MCMechBay::KnobsOf(static_cast<const MCLogMech&>(*unit));
         }
@@ -2896,7 +2906,7 @@ void MCLogisticsTabs::MoveUnit(const MCThing& thing)
 bool MCLogisticsTabs::IntoForce(MCLogPart& unit)
 {
     PlayLogSound(PickedSound);
-    const MCPlanningActions::MCActed<bool> acted = unit.PartType == 1
+    const MCPlanningActions::MCActed<bool> acted = unit.PartType == MechPart
                                                        ? MCPlanningActions::JoinForce(static_cast<MCLogMech&>(unit))
                                                        : MCPlanningActions::JoinForce(static_cast<MCLogVehicle&>(unit));
 
@@ -2917,7 +2927,7 @@ bool MCLogisticsTabs::IntoForce(MCLogPart& unit)
         PlayLogSound(PlacedSound);
     }
 
-    if (unit.PartType == 1)
+    if (unit.PartType == MechPart)
     {
         GlobalLog()->NumberMechs();
     }
@@ -2934,7 +2944,7 @@ void MCLogisticsTabs::OutOfForce(MCLogPart& unit)
     PlayLogSound(PlacedSound);
     const MCThing thing{.Unit = unit.shared_from_this(), .Place = MCPlace::Force};
 
-    if (unit.PartType == 1)
+    if (unit.PartType == MechPart)
     {
         auto& mech = static_cast<MCLogMech&>(unit);
         static_cast<void>(MCPlanningActions::OutOfDrop(mech));
@@ -3111,7 +3121,8 @@ std::shared_ptr<MCLogMech> MCLogisticsTabs::ForceMechAt(size_t index) const
     const std::shared_ptr<MCLogPart> unit = index < _ForceThings.size() ? _ForceThings[index].Unit.lock() : nullptr;
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
 
-    if (unit == nullptr || unit->PartType != 1 || logistics == nullptr || !In(logistics->ForceMechList->Mechs, *unit))
+    if (unit == nullptr || unit->PartType != MechPart || logistics == nullptr ||
+        !In(logistics->ForceMechList->Mechs, *unit))
     {
         return nullptr;
     }
@@ -3695,7 +3706,7 @@ void MCLogisticsTabs::OfferDeal(const MCThing& offered)
             return;
         }
 
-        const bool mech = unit->PartType == 1;
+        const bool mech = unit->PartType == MechPart;
         deal = {.Thing = thing,
                 .Sale = true,
                 .Each = mech ? MCStore::SalePrice(static_cast<MCLogMech&>(*unit))
@@ -3868,7 +3879,7 @@ void MCLogisticsTabs::DealConfirm()
     }
     else if (const std::shared_ptr<MCLogPart> unit = thing.Unit.lock(); unit != nullptr)
     {
-        if (unit->PartType == 1)
+        if (unit->PartType == MechPart)
         {
             if (Acted(MCPlanningActions::SellMech(static_cast<MCLogMech&>(*unit), deal.Each), thing))
             {
