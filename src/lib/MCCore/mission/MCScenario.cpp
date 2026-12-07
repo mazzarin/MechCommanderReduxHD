@@ -48,6 +48,8 @@ namespace
     constexpr int16_t ObjectiveTimerId = 0x49f1;
     /// <summary>The event the objective timers send (the ABL scripts see it expire).</summary>
     constexpr int32_t ObjectiveTimerEvent = 0x1405;
+    /// <summary>The objective timers' milliseconds in a second of scenario time.</summary>
+    constexpr double TimerMillisecondsASecond = 1000.0;
     /// <summary>Betty's two-minute warning.</summary>
     constexpr int32_t TwoMinuteWarningSample = 8;
     /// <summary>Betty's thirty-second warning.</summary>
@@ -436,7 +438,7 @@ auto MCScenario::StartObjectiveTimers() -> void
     }
 }
 
-auto MCScenario::SetObjectiveTimer(int32_t objectiveNumber, float time) const -> int32_t
+auto MCScenario::SetObjectiveTimer(int32_t objectiveNumber, float time, std::optional<float> startedAt) const -> int32_t
 {
     if (!Objectives.IsValid(objectiveNumber))
     {
@@ -446,6 +448,15 @@ auto MCScenario::SetObjectiveTimer(int32_t objectiveNumber, float time) const ->
     const auto id = static_cast<int16_t>(objectiveNumber + ObjectiveTimerId);
     GuiSystem().RemoveTimer(GuiSystem(), id);
     GuiSystem().AddTimer(GuiSystem().weak_from_this(), id, static_cast<int32_t>(time), ObjectiveTimerEvent, 0, true);
+
+    // The timer counts in scenario milliseconds (MCGuiTimerManager::AddTimer).
+    if (const std::shared_ptr<MCGuiTimer> timer = GuiSystem().TimerManager->GetTimer(GuiSystem(), id);
+        timer != nullptr && startedAt.has_value())
+    {
+        timer->LastTime =
+            static_cast<uint32_t>(static_cast<int32_t>(static_cast<double>(*startedAt) * TimerMillisecondsASecond));
+    }
+
     return 0;
 }
 

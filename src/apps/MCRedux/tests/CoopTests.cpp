@@ -333,6 +333,44 @@ TEST_CASE("co-op: the effects message carries the host's effects in order, and a
     CHECK(!MCReadCoopEffects(notANumber).has_value());
 }
 
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): an objective's timer the host's script starts
+/// carries the host's scenario time it started at, so a guest's game, which has the effect a moment later (more after a
+/// resend), counts down to the host's deadline rather than from the effect's arrival. A timer started here counts from
+/// now, as before.
+/// </summary>
+TEST_CASE_ISOLATED("game: an objective's timer from the host counts down to the host's deadline, however late it comes")
+{
+    constexpr float Seconds = 60.0f;
+    constexpr float Late = 3.0f;
+    constexpr float Frame = 1.0f / 15.0f;
+    constexpr float Within = 0.01f;
+    constexpr float MillisecondsASecond = 1000.0f;
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    REQUIRE(Scenario()->Objectives.IsValid(0));
+    const float started = ScenarioTime;
+
+    while (ScenarioTime < started + Late)
+    {
+        MCTestGame::RunFrame(Frame);
+    }
+
+    REQUIRE(ScenarioTime > started);
+    const MCAblEffect hosts{
+        .Routine = MCAblRoutineKey::SetObjectiveTimer, .Integers = {0}, .Reals = {Seconds, started}};
+    REQUIRE(MCAblEffects::WellFormed(hosts));
+    CHECK_EQ(MCAblEffects::Apply(hosts), 0);
+    CHECK(std::abs(Scenario()->CheckObjectiveTimer(0) - (Seconds - (ScenarioTime - started))) < Within);
+    CHECK_EQ(Scenario()->SetObjectiveTimer(0, Seconds * MillisecondsASecond), 0);
+    CHECK(std::abs(Scenario()->CheckObjectiveTimer(0) - Seconds) < Within);
+}
+
 TEST_CASE("co-op: a mission's messages name it in their header, its type and flags kept")
 {
     const uint16_t effects = GuaranteedHeader(MCMPMessageType::CoopEffects);

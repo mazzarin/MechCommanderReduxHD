@@ -39,7 +39,9 @@ namespace
         MCAblEffectShape Shape;
     };
 
-    constexpr MCShapedRoutine Shapes[] = {{Key::SetObjectiveTimer, {.Integers = 1, .Reals = 1}}, // objective; seconds
+    // Port-only (Redux HD): an objective's timer carries its seconds and the host's scenario time it started at, so a
+    // guest's counts down to the host's deadline, not from when the effect arrives.
+    constexpr MCShapedRoutine Shapes[] = {{Key::SetObjectiveTimer, {.Integers = 1, .Reals = 2}}, // objective; seconds
                                           {Key::SetObjectiveStatus, {.Integers = 2}},            // objective, status
                                           {Key::SetObjectiveType, {.Integers = 2}},              // objective, kind
                                           {Key::SetObjectivePos, {.Integers = 1, .Reals = 3}},   // objective; x, y, z
@@ -412,7 +414,7 @@ auto MCAblEffects::Apply(const MCAblEffect& effect) -> int32_t
     switch (effect.Routine)
     {
         case Key::SetObjectiveTimer:
-            return Scenario()->SetObjectiveTimer(n[0], r[0] * MillisecondsASecond);
+            return Scenario()->SetObjectiveTimer(n[0], r[0] * MillisecondsASecond, r[1]);
         case Key::SetObjectiveStatus:
             return Scenario()->Objectives.SetStatus(n[0], static_cast<uint32_t>(n[1]));
         case Key::SetObjectiveType:

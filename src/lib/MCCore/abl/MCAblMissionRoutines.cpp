@@ -142,8 +142,9 @@ auto ExecHbSetObjectiveTimer(MCAblRuntime& abl) -> MCAblTypeId
     abl.Pop();
     abl.GetCodeToken();
     abl.ExecExpression();
-    abl.Top().Integer = MCAblEffects::Make(
-        {.Routine = MCAblRoutineKey::SetObjectiveTimer, .Integers = {objectiveNumber}, .Reals = {abl.Top().Real}});
+    abl.Top().Integer = MCAblEffects::Make({.Routine = MCAblRoutineKey::SetObjectiveTimer,
+                                            .Integers = {objectiveNumber},
+                                            .Reals = {abl.Top().Real, ScenarioTime}});
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
