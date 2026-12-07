@@ -739,14 +739,17 @@ namespace
         return MCCoopIds::InForce() ? MCForces::IsPlayerCommander(commander) : commander == HomeCommander()->GetId();
     }
 
-    /// <summary>The players' lead: their first unit still up, by part; none when all are down.</summary>
-    std::shared_ptr<MCMover> PlayersLead()
+    /// <summary>
+    /// The players' lead: their first unit still up, by part; none when all are down. With <paramref name="inPlay"/>
+    /// only a unit in play (awake: not a mission's held part the script hasn't switched on, far off, 1-3's).
+    /// </summary>
+    std::shared_ptr<MCMover> PlayersLead(bool inPlay = false)
     {
         for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
         {
             if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
                 mover != nullptr && IsPlayersCommander(mover->GetCommanderId()) && mover->IsDisabled() == 0 &&
-                mover->GetExists() != 0)
+                mover->GetExists() != 0 && (!inPlay || mover->GetAwake() != 0))
             {
                 return mover;
             }
@@ -2165,7 +2168,7 @@ namespace
     /// </summary>
     void OrderSweep(int32_t commander)
     {
-        const std::shared_ptr<MCMover> lead = PlayersLead();
+        const std::shared_ptr<MCMover> lead = PlayersLead(true);
 
         if (lead == nullptr)
         {
