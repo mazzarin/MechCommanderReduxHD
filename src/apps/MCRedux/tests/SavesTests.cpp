@@ -12,6 +12,7 @@
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
 #include "lib/MCFile.h"
+#include "logistics/MCCoopHostWindow.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuScreens.h"
@@ -2223,4 +2224,124 @@ TEST_CASE_ISOLATED("game: SAVE GAME's write is put on the disk off the game's th
     CHECK(LeftBeside(file).empty());
     CHECK(MCSaves::Game().Find(name).has_value());
     held.reset();
+}
+
+namespace
+{
+    /// <summary>Port-only (the workspace's SPEC-coop.md, "Hosting"): the co-op copy's players, and its next mission.</summary>
+    constexpr std::array<std::string_view, 2> CoopNames = {"Fox", "Kestrel"};
+    constexpr std::string_view CoopPlayers = "Fox, Kestrel";
+    /// <summary>The copy's next mission (its index): the original campaign's Operation 1, Mission 2.</summary>
+    constexpr int32_t CoopMission = 1;
+    /// <summary>The copy's age: between the two saves' (SaveFirstMission's an hour and two hours).</summary>
+    constexpr int64_t CoopSavedAgo = 3 * SecondsPerHour / 2;
+}
+
+/// <summary>
+/// Port-only (the workspace's SPEC-coop.md, "Hosting"): LOAD GAME lists a co-op campaign this game keeps among the
+/// saves by date: its next mission, its campaign, before the mission, no RP, and its players under PLAYERS (a column
+/// only while one is listed). Picked, its main action is HOST, which opens the co-op HOST GAME over LOAD GAME with it
+/// picked; DELETE asks first, as for a save, then deletes this game's copy, the save after it picked.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: LOAD GAME lists a co-op campaign with its players, its HOST opens the co-op HOST GAME, DELETE "
+    "deletes it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    NewCampaign();
+    RunWhileChanging();
+    const auto [before, named] = SaveFirstMission();
+    MCMenuScreens::LeaveCampaign();
+    RunWhileChanging();
+
+    // No co-op campaign kept: no PLAYERS.
+    REQUIRE(MCScreenFlow::Open(MCMenuScreens::Load()));
+    RunWhileChanging();
+    REQUIRE(MCSavesMenu::Screen().has_value());
+    MCSavesScreen& screen = MCSavesMenu::Screen()->get();
+    REQUIRE_EQ(screen.Saves().size(), size_t{2});
+    CHECK(!MCRemadeTest::Visible(screen, "players-head"));
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    RunWhileChanging();
+
+    // A co-op campaign kept, saved between the two: listed between them.
+    const std::string kept = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, CoopNames, CoopMission);
+    std::filesystem::last_write_time(MCFileSystem::Resolve(GamePath(SavePath, kept, ".coop")),
+                                     std::filesystem::file_time_type::clock::now() -
+                                         std::chrono::seconds(CoopSavedAgo));
+    REQUIRE(MCScreenFlow::Open(MCMenuScreens::Load()));
+    RunWhileChanging();
+    REQUIRE(screen.Shown());
+    CHECK_EQ(screen.Saves(), (std::vector<std::string>{named, kept, before}));
+    CHECK(MCRemadeTest::Visible(screen, "players-head"));
+    REQUIRE_EQ(screen.Rows().size(), size_t{3});
+    const MCSavesScreen::MCRow& row = screen.Rows()[1];
+    const MCSaves::MCSave mission = MCSaves::ReleaseMission(MCSaves::MCCampaign::Original, CoopMission);
+    REQUIRE(mission.Read);
+    CHECK_EQ(mission.Operation, 1);
+    CHECK_EQ(mission.Mission, 2);
+    CHECK_EQ(row.Mission, mission.MissionName);
+    CHECK_EQ(row.Campaign, "Original");
+    CHECK_EQ(row.When, "Before");
+    CHECK(row.Points.empty());
+    CHECK_EQ(row.Players, CoopPlayers);
+    CHECK(screen.Rows()[0].Players.empty());
+    CHECK_EQ(screen.Picked(), 0);
+    CHECK_EQ(MCRemadeTest::Words(screen, "main"), "Load");
+
+    // Picked: HOST, its facts with its players.
+    MCScreenInput::RealKey(SDL_SCANCODE_DOWN);
+    RunWhileChanging();
+    REQUIRE_EQ(screen.Picked(), 1);
+    REQUIRE(screen.PickedCoop().has_value());
+    CHECK_EQ(screen.PickedCoop()->Id, kept);
+    CHECK_EQ(MCRemadeTest::Words(screen, "main"), "Host");
+    CHECK_EQ(MCRemadeTest::Words(screen, "pick-campaign"), "Original campaign · Co-op");
+    CHECK_EQ(MCRemadeTest::Words(screen, "pick-heading"), mission.MissionName);
+
+    // Enter: the co-op HOST GAME over LOAD GAME, the copy picked; Escape back.
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    RunWhileChanging();
+    const MCGuiHandle<MCCoopHostWindow> window = MCCoopHostMenu::Window();
+    REQUIRE(window);
+    REQUIRE(window->Shown());
+    CHECK(window->Campaign() == MCSaves::MCCampaign::Original);
+    REQUIRE(window->Picked() >= 0);
+    REQUIRE(static_cast<size_t>(window->Picked()) < window->Rows().size());
+    CHECK(window->Rows()[static_cast<size_t>(window->Picked())].Id == kept);
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    RunWhileChanging();
+    CHECK(!window->Shown());
+    CHECK(screen.Shown());
+    CHECK_EQ(MCScreenFlow::StackText(), std::string("main > load"));
+
+    // DELETE: the saves' question, naming its mission and its players.
+    MCScreenInput::RealKey(SDL_SCANCODE_DELETE);
+    REQUIRE(screen.Dialog());
+    REQUIRE(screen.Dialog()->Shown());
+    CHECK_EQ(screen.Dialog()->Saying().Question, std::string(MCSavesMenu::DeleteQuestion));
+    CHECK_EQ(screen.Dialog()->Saying().First, std::format("Operation 1, Mission 2: {}.", mission.MissionName));
+    CHECK(screen.Dialog()->Saying().Second.starts_with(std::format("Co-op with {}, saved ", CoopPlayers)));
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    CHECK(!screen.Dialog()->Shown());
+    CHECK(MCCoopCampaign::ReadCopy(kept).has_value());
+
+    // Right to DELETE, Enter: this game's copy gone, the save after it picked, no PLAYERS.
+    MCScreenInput::RealKey(SDL_SCANCODE_DELETE);
+    MCScreenInput::RealKey(SDL_SCANCODE_RIGHT);
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    CHECK(!screen.Dialog()->Shown());
+    CHECK(!MCCoopCampaign::ReadCopy(kept).has_value());
+    CHECK(MCCoopCampaign::Copies().empty());
+    CHECK_EQ(screen.Saves(), (std::vector<std::string>{named, before}));
+    CHECK_EQ(screen.PickedSave(), std::optional<std::string>(before));
+    Settle();
+    CHECK(!MCRemadeTest::Visible(screen, "players-head"));
 }

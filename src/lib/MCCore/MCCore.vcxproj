@@ -192,8 +192,10 @@
     <ClCompile Include="logistics\MCChatView.cpp" />
     <ClCompile Include="logistics\MCChooseMapWindow.cpp" />
     <ClCompile Include="logistics\MCCoopCampaign.cpp" />
+    <ClCompile Include="logistics\MCCoopHostWindow.cpp" />
     <ClCompile Include="logistics\MCCoopOrders.cpp" />
     <ClCompile Include="logistics\MCCoopRoom.cpp" />
+    <ClCompile Include="logistics\MCCoopRows.cpp" />
     <ClCompile Include="logistics\MCCoopSession.cpp" />
     <ClCompile Include="logistics\MCDeploy.cpp" />
     <ClCompile Include="logistics\MCDueArtNotice.cpp" />
@@ -787,8 +789,10 @@
     <ClInclude Include="logistics\MCChatView.h" />
     <ClInclude Include="logistics\MCChooseMapWindow.h" />
     <ClInclude Include="logistics\MCCoopCampaign.h" />
+    <ClInclude Include="logistics\MCCoopHostWindow.h" />
     <ClInclude Include="logistics\MCCoopOrders.h" />
     <ClInclude Include="logistics\MCCoopRoom.h" />
+    <ClInclude Include="logistics\MCCoopRows.h" />
     <ClInclude Include="logistics\MCCoopSession.h" />
     <ClInclude Include="logistics\MCDeploy.h" />
     <ClInclude Include="logistics\MCDueArtNotice.h" />

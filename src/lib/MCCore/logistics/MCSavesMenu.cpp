@@ -3,6 +3,8 @@
 #include "logistics/MCMainMenuModel.h"
 #include "ai/MCMoveGeometry.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCCoopHostWindow.h"
+#include "logistics/MCCoopRows.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCRegistrySettings.h"
 #include "logistics/MCUnitLimits.h"
@@ -357,11 +359,13 @@ void MCSavesScreen::MakeModels(Rml::Context& context)
     model.Value("pickSaved", _PickSaved);
     model.Value("pickPoints", _PickPoints);
     model.Value("pickDate", _PickDate);
+    model.Value("pickPlayers", _PickPlayers);
+    model.Value("players", _Players);
     model.Value("fans", _Fans);
     model.Value("pickRemoved", _PickRemoved);
     model.List("rows", _Rows, std::pair{"mission", &MCRow::Mission}, std::pair{"campaign", &MCRow::Campaign},
                std::pair{"when", &MCRow::When}, std::pair{"points", &MCRow::Points}, std::pair{"date", &MCRow::Date},
-               std::pair{"removed", &MCRow::Removed});
+               std::pair{"removed", &MCRow::Removed}, std::pair{"players", &MCRow::Players});
     model.Event("pick",
                 [this](const Rml::VariantList& arguments)
                 {
@@ -465,8 +469,10 @@ void MCSavesScreen::SetUp(MCMode mode, std::optional<MCSaves::MCCampaign> campai
     _Does = _Saving ? "Save" : "Load";
     _Name = _Saving ? MCSaves::FreeName().value_or(std::string()) : std::string();
     _Picked = -1;
-    // The saves as the opening's look found them (Kind's saves.look).
+    // The saves as the opening's look found them (Kind's saves.look); port-only (the workspace's SPEC-coop.md,
+    // "Hosting"): LOAD GAME's co-op campaigns, read as it opens.
     MCSaves::Game().Update();
+    _Coops = _Saving ? std::vector<MCCoopCopy>() : MCCoopCampaign::Copies();
     Fill(std::nullopt, std::nullopt);
 }
 
@@ -510,6 +516,16 @@ std::optional<std::string> MCSavesScreen::PickedSave() const
     return _Names[static_cast<size_t>(_Picked)];
 }
 
+std::optional<MCCoopCopy> MCSavesScreen::PickedCoop() const
+{
+    if (_Picked < 0 || static_cast<size_t>(_Picked) >= _RowCoops.size())
+    {
+        return std::nullopt;
+    }
+
+    return _RowCoops[static_cast<size_t>(_Picked)];
+}
+
 std::optional<std::string> MCSavesScreen::PickedPackage() const
 {
     if (_Picked < 0 || static_cast<size_t>(_Picked) >= _Packages.size())
@@ -539,12 +555,14 @@ void MCSavesScreen::Fill(std::optional<std::string> keep, const std::optional<st
 
     _Names.clear();
     _Packages.clear();
+    _RowCoops.clear();
     _Rows.clear();
 
-    for (const MCSaves::MCSave& save : saves)
+    const auto addSave = [this, &known](const MCSaves::MCSave& save)
     {
         _Names.push_back(save.Name);
         _Packages.push_back(save.Package);
+        _RowCoops.emplace_back();
 
         // A removed campaign's save: its numbers, else its name; REMOVED in place of its facts.
         if (save.Removed)
@@ -556,7 +574,7 @@ void MCSavesScreen::Fill(std::optional<std::string> keep, const std::optional<st
                 .Campaign = MCMainMenuModel::NamesOf(save.Campaign, save.Package, known).Short,
                 .Removed = true,
             });
-            continue;
+            return;
         }
 
         _Rows.push_back(MCRow{
@@ -566,7 +584,56 @@ void MCSavesScreen::Fill(std::optional<std::string> keep, const std::optional<st
             .Points = save.Read ? MCSaves::PointsText(save.ResourcePoints) : std::string(),
             .Date = MCSaves::Game().DateText(save.Saved),
         });
+    };
+
+    // Port-only (the workspace's SPEC-coop.md, "Hosting"): a co-op campaign kept, its next mission's (it stands before
+    // it), its players beside it; no RP (each player's own).
+    const auto addCoop = [this, &known](const MCCoopCopy& copy)
+    {
+        const MCSaves::MCCampaign campaign = MCCoopRows::CampaignOf(copy);
+        const MCSaves::MCSave mission = MCSaves::ReleaseMission(campaign, copy.Mission);
+        _Names.push_back(copy.Id);
+        _Packages.emplace_back();
+        _RowCoops.emplace_back(copy);
+        _Rows.push_back(MCRow{
+            .Mission =
+                mission.Read ? mission.MissionName : MCMainMenuModel::NamesOf(campaign, std::nullopt, known).Whole,
+            .Campaign = MCMainMenuModel::NamesOf(campaign, std::nullopt, known).Short,
+            .When = std::string(WhenText(mission.When)),
+            .Date = MCSaves::Game().DateText(copy.Saved),
+            .Players = MCCoopRows::PlayersOf(copy),
+        });
+    };
+
+    // Port-only: LOAD GAME's co-op campaigns among the saves, newest first with them: a campaign's own (the release's
+    // two alone play co-op), every one on ALL.
+    std::vector<std::reference_wrapper<const MCCoopCopy>> coops;
+
+    if (!_Saving && !_Package.has_value())
+    {
+        std::ranges::copy_if(_Coops, std::back_inserter(coops), [this](const MCCoopCopy& copy)
+                             { return !_Campaign.has_value() || MCCoopRows::CampaignOf(copy) == *_Campaign; });
+        std::ranges::stable_sort(coops, std::ranges::greater(), [](const MCCoopCopy& copy) { return copy.Saved; });
     }
+
+    auto coop = coops.begin();
+
+    for (const MCSaves::MCSave& save : saves)
+    {
+        for (; coop != coops.end() && coop->get().Saved > save.Saved; ++coop)
+        {
+            addCoop(*coop);
+        }
+
+        addSave(save);
+    }
+
+    for (; coop != coops.end(); ++coop)
+    {
+        addCoop(*coop);
+    }
+
+    _Players = !coops.empty();
 
     std::optional<size_t> kept;
 
@@ -600,6 +667,13 @@ void MCSavesScreen::ShowPick()
     const std::optional<std::string> picked = PickedSave();
     _PickEyebrow.clear();
     _PickRemoved.clear();
+    _PickPlayers.clear();
+
+    if (const std::optional<MCCoopCopy> coop = PickedCoop(); coop.has_value())
+    {
+        ShowCoop(*coop);
+        return;
+    }
 
     if (picked.has_value())
     {
@@ -653,6 +727,41 @@ void MCSavesScreen::ShowPick()
               read && !shown->Scenario.empty() ? MCRmlArt::MapSource(shown->Scenario, shown->Package) : std::string());
 }
 
+void MCSavesScreen::ShowCoop(const MCCoopCopy& copy)
+{
+    const MCSaves::MCCampaign campaign = MCCoopRows::CampaignOf(copy);
+    const MCSaves::MCSave mission = MCSaves::ReleaseMission(campaign, copy.Mission);
+    const std::vector<MCFanCampaign::MCPackage> known = MCMainMenuModel::KnownPackages();
+    _PickShown = true;
+    _PickHeading = !_Rows.empty() && _Picked >= 0 ? _Rows[static_cast<size_t>(_Picked)].Mission : std::string();
+    const std::string whole = MCMainMenuModel::NamesOf(campaign, std::nullopt, known).Whole;
+    _PickCampaign = std::vformat(MCSavesMenu::CoopCampaignFormat, std::make_format_args(whole));
+    _PickOperation =
+        mission.Read ? std::format("{}{}{}", mission.Operation, OperationDot, mission.OperationName) : std::string();
+    _PickMission = mission.Read ? std::to_string(mission.Mission) : std::string();
+    _PickSaved = std::string(SavedText(mission.When));
+    _PickPoints.clear();
+    _PickDate = MCSaves::Game().DateText(copy.Saved);
+    _PickPlayers = MCCoopRows::PlayersOf(copy);
+    _Map.Want(*this, mission.Read && !mission.Scenario.empty() ? MCRmlArt::MapSource(mission.Scenario, std::nullopt)
+                                                               : std::string());
+}
+
+std::optional<size_t> MCSavesScreen::RowAfter(std::optional<size_t> index) const
+{
+    if (index.has_value() && *index + 1 < _Names.size())
+    {
+        return *index + 1;
+    }
+
+    if (index.has_value() && *index > 0)
+    {
+        return *index - 1;
+    }
+
+    return std::nullopt;
+}
+
 void MCSavesScreen::SetControls()
 {
     const size_t count = _Rows.size();
@@ -661,6 +770,8 @@ void MCSavesScreen::SetControls()
     _Empty = _Campaign.has_value() ? "No saves in this campaign yet." : "No saves yet.";
     _CanDelete = _Picked >= 0;
     _CanMain = _Saving || (_Picked >= 0 && _PickRemoved.empty());
+    // Port-only (the workspace's SPEC-coop.md, "Hosting"): a co-op campaign's main action HOST.
+    _Does = _Saving ? "Save" : PickedCoop().has_value() ? std::string(MCSavesMenu::HostWord) : "Load";
 
     if (_Saving)
     {
@@ -668,7 +779,7 @@ void MCSavesScreen::SetControls()
     }
     else if (count > 0)
     {
-        Keys = {{"Enter", "Load"}, {"Del", "Delete"}, {"Esc", "Back"}};
+        Keys = {{"Enter", _Does}, {"Del", "Delete"}, {"Esc", "Back"}};
     }
     else
     {
@@ -751,6 +862,14 @@ void MCSavesScreen::PressMain()
 
     if (!_Saving)
     {
+        // Port-only (the workspace's SPEC-coop.md, "Hosting"): a co-op campaign's HOST, the co-op HOST GAME over the
+        // screen with it picked.
+        if (const std::optional<MCCoopCopy> coop = PickedCoop(); coop.has_value() && _CanMain)
+        {
+            MCCoopHostMenu::Open(Layer(), MCCoopRows::CampaignOf(*coop), coop->Id);
+            return;
+        }
+
         if (const std::optional<std::string> name = PickedSave(); name.has_value() && _CanMain)
         {
             Load(*name, PickedPackage());
@@ -791,6 +910,12 @@ void MCSavesScreen::PressDelete()
         return;
     }
 
+    if (const std::optional<MCCoopCopy> coop = PickedCoop(); coop.has_value())
+    {
+        DeleteCoop(*coop);
+        return;
+    }
+
     const std::optional<std::string> name = PickedSave();
     const std::optional<std::string> package = PickedPackage();
     const MCOptionalRef<const MCSaves::MCSave> save =
@@ -821,16 +946,7 @@ void MCSavesScreen::PressDelete()
                 }
             }
 
-            std::optional<size_t> next;
-
-            if (index.has_value() && *index + 1 < _Names.size())
-            {
-                next = *index + 1;
-            }
-            else if (index.has_value() && *index > 0)
-            {
-                next = *index - 1;
-            }
+            const std::optional<size_t> next = RowAfter(index);
 
             if (!MCSaves::Game().Delete(name, package))
             {
@@ -849,6 +965,40 @@ void MCSavesScreen::PressDelete()
                 _Name = PickedSave().value_or(MCSaves::FreeName().value_or(std::string()));
                 Changed();
             }
+        },
+    });
+}
+
+void MCSavesScreen::DeleteCoop(const MCCoopCopy& copy)
+{
+    const MCSaves::MCSave mission = MCSaves::ReleaseMission(MCCoopRows::CampaignOf(copy), copy.Mission);
+    const std::string players = MCCoopRows::PlayersOf(copy);
+    const std::string date = copy.Saved != 0 ? MCSaves::Game().DateSentence(copy.Saved) : std::string();
+    Say(MCSavesDialog::MCSay{
+        .Question = std::string(MCSavesMenu::DeleteQuestion),
+        .First = WhatText(mission),
+        .Second = date.empty() ? std::vformat(MCSavesMenu::CoopWhoFormat, std::make_format_args(players))
+                               : std::vformat(MCSavesMenu::CoopWhenFormat, std::make_format_args(players, date)),
+        .Answer = "Delete",
+        .Asks = true,
+        .Answered =
+            [this, id = copy.Id]
+        {
+            const auto row = std::ranges::find(_Names, id);
+            const std::optional<size_t> next =
+                RowAfter(row != _Names.end() ? std::optional(static_cast<size_t>(row - _Names.begin())) : std::nullopt);
+
+            if (!MCCoopCampaign::DeleteCopy(id))
+            {
+                // Still there: its row kept picked, and the window says so.
+                Fill(id, std::nullopt);
+                Say(MCSavesDialog::MCSay{.Question = std::string(MCSavesMenu::DeleteFailedText), .Answer = "OK"});
+                return;
+            }
+
+            std::erase_if(_Coops, [&id](const MCCoopCopy& kept) { return kept.Id == id; });
+            Fill(next.has_value() ? std::optional(_Names[*next]) : std::nullopt,
+                 next.has_value() ? _Packages[*next] : std::nullopt);
         },
     });
 }

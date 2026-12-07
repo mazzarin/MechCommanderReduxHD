@@ -616,6 +616,11 @@ std::string MCMainMenuModel::Stands(int32_t operation, int32_t mission)
     return ::Stands(operation, mission);
 }
 
+std::string_view MCMainMenuModel::TitleOf(MCSaves::MCCampaign campaign)
+{
+    return CampaignTitles[static_cast<size_t>(campaign)];
+}
+
 auto MCMainMenuModel::SoloRefusal(const MCSaves::MCSoloStop& stop) -> std::string
 {
     using MCSoloFault = MCSaves::MCSoloFault;

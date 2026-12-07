@@ -8,6 +8,9 @@
 #include "linkup/MCSessionManager.h"
 #include "gui/MCGuiEvent.h"
 #include "gui/MCScreenChange.h"
+#include "lib/MCRandomId.h"
+#include "logistics/MCCoopCampaign.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCGamesScreen.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMainMenuScreen.h"
@@ -15,6 +18,7 @@
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCSoloMenu.h"
 #include "logistics/MCRoomScreen.h"
+#include "logistics/MCSaves.h"
 #include "main/MCLogistics.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerMessages.h"
@@ -1830,5 +1834,35 @@ namespace MCTestGuest
         const bool shown = SettleUntil([&] { return RoomShows(guest.Id()); });
         Settle();
         return shown;
+    }
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting"): a co-op campaign of <paramref name="campaign"/>'s kept as a
+    /// game keeps one at a mission's end (MCCoopCampaign::KeepCopy), its seats <paramref name="names"/>' (this game's
+    /// player first), at mission <paramref name="mission"/> (its index); its id. Its start dealt loads the campaign's
+    /// start into the game, which is left as the main menu finds it: no campaign loaded.
+    /// </summary>
+    inline std::string KeepCoopCopy(MCSaves::MCCampaign campaign, std::span<const std::string_view> names,
+                                    int32_t mission)
+    {
+        // The other seats' keys (a game's key's length, MCCoopSeatKey's, each its own) and players.
+        constexpr uint32_t FirstPlayer = 11;
+        MCCoopCampaign kept;
+
+        for (size_t seat = 0; seat < names.size(); seat++)
+        {
+            const std::string key = seat == 0 ? MCCoopSeatKey() : std::format("{:0{}}", seat, MCRandomIdDigits);
+            REQUIRE_EQ(kept.Seat(key, names[seat], FirstPlayer + static_cast<uint32_t>(seat)), std::optional(seat));
+        }
+
+        REQUIRE(kept.DealStart(MCSaves::StartFileOf(campaign)));
+        // Its image is the game's at the copy's mission.
+        kept.Mission = mission;
+        GlobalLog()->CurrentMission = mission;
+        const std::expected<std::vector<uint8_t>, std::string> image = kept.Image();
+        REQUIRE(image.has_value());
+        REQUIRE_EQ(MCCoopCampaign::KeepCopy(*image), MCCoopKept::Kept);
+        GlobalLog()->CurrentMission = -1;
+        return kept.Id;
     }
 }

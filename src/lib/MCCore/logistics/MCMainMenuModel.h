@@ -61,6 +61,12 @@ namespace MCMainMenuModel
     /// <summary>Where a campaign stands, as its rows say it: "Operation 2, Mission 3".</summary>
     std::string Stands(int32_t operation, int32_t mission);
 
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting"): the release's <paramref name="campaign"/>'s name as CAMPAIGNS
+    /// lists it ("MechCommander", "Desperate Measures").
+    /// </summary>
+    std::string_view TitleOf(MCSaves::MCCampaign campaign);
+
     /// <summary>A row of CAMPAIGNS or SOLO MISSIONS: its name and the line under it.</summary>
     struct MCRow
     {

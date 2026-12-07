@@ -6,7 +6,9 @@
 </head>
 <!-- Port-only (SPEC-menus.md, stage 5): LOAD GAME and SAVE GAME (logistics/MCSavesMenu), one panel over the painting
      viewing the saves list (logistics/MCSaves): the saves newest first, ALL or one campaign's, the picked one's facts and
-     its mission's map beside them. SAVE GAME adds a name and SAVE at the foot. -->
+     its mission's map beside them. SAVE GAME adds a name and SAVE at the foot. Port-only (the workspace's SPEC-coop.md,
+     "Hosting"): LOAD GAME lists the co-op campaigns this game keeps among the saves, a PLAYERS column with them; on one,
+     HOST in LOAD's place opens the co-op HOST GAME over the screen. -->
 <body class="stone painting" data-model="saves">
     <div class="stage16">
         <div id="frame" class="content">
@@ -30,6 +32,7 @@
                         <div class="list-head row">
                             <div class="cell grow">Mission</div>
                             <div class="cell c-campaign" data-if="all">Campaign</div>
+                            <div class="cell c-players" id="players-head" data-if="players">Players</div>
                             <div class="cell c-when">Saved</div>
                             <div class="cell c-rp">RP</div>
                             <div class="cell c-saved">Date</div>
@@ -40,6 +43,7 @@
                                      data-class-off="row.removed" data-event-click="pick(i)" data-event-focus="pick(i)">
                                     <div class="cell grow">{{row.mission}}</div>
                                     <div class="cell c-campaign" data-if="all">{{row.campaign}}</div>
+                                    <div class="cell c-players" data-if="players &amp;&amp; !row.removed">{{row.players}}</div>
                                     <div class="cell c-when" data-if="!row.removed">{{row.when}}</div>
                                     <div class="cell c-rp" data-if="!row.removed">{{row.points}}</div>
                                     <div class="cell c-saved" data-if="!row.removed">{{row.date}}</div>
@@ -60,6 +64,7 @@
                             <div class="fact" data-if="pickSaved != ''"><div class="label">Saved</div><div>{{pickSaved}}</div></div>
                             <div class="fact" data-if="pickPoints != ''"><div class="label">RP</div><div class="cream">{{pickPoints}}</div></div>
                             <div class="fact" data-if="pickDate != ''"><div class="label">Date</div><div>{{pickDate}}</div></div>
+                            <div class="fact" data-if="pickPlayers != ''"><div class="label">Players</div><div>{{pickPlayers}}</div></div>
                             <div class="grey" data-if="pickRemoved != ''">{{pickRemoved}}</div>
                             <div class="savemap" id="map"></div>
                         </div>

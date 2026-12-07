@@ -9,6 +9,7 @@
 // menu's CAMPAIGNS; its LOAD opens LOAD GAME on the campaign's saves, which goes back to it; BACK and Escape to the main
 // menu. Port-only (SPEC-campaigns.md): a fan campaign's package got, downloaded or taken out from it: the main action
 // GET, STOP, RESUME, RETRY or RESTART by where its package is, REMOVE beside its size (and on Delete), asking first.
+// Port-only (the workspace's SPEC-coop.md, "Hosting"): a 1998 campaign's CO-OP before LOAD, the co-op HOST GAME over it.
 
 #include "gui/MCScreenFlow.h"
 #include "logistics/MCMainMenuModel.h"
@@ -58,6 +59,11 @@ public:
 
     /// <summary>Port-only: whether REMOVE shows beside the picked campaign's size (its package got, the updater's).</summary>
     bool Removable() const { return _Removable; }
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting"): whether CO-OP shows at the foot: the picked campaign is one
+    /// of the release's two (a fan campaign shows none until it's been checked for co-op).
+    /// </summary>
+    bool Coop() const { return _Coop; }
     /// <summary>Port-only: the page's sentence (a download's, its error, or why it waits); empty for none.</summary>
     const std::string& PageSay() const { return _PageSay; }
 
@@ -75,6 +81,11 @@ public:
     void PressMain();
     void PressLoad();
     void PressNew();
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting"): CO-OP: the co-op HOST GAME over the screen for the picked
+    /// campaign (logistics/MCCoopHostWindow), its newest co-op campaign picked.
+    /// </summary>
+    void PressCoop();
     /// <summary>
     /// Port-only (SPEC-campaigns.md): REMOVE: asks first, naming the package ("Remove Darkest Hours?", "Its campaigns
     /// and solo missions will be removed. Your saves will remain.") and the campaigns of any over it that go with it
@@ -131,6 +142,8 @@ private:
     /// <summary>Port-only (SPEC-campaigns.md): a fan campaign's package's size on its page ("79 MB"); empty for the release's.</summary>
     std::string _PageSize;
     bool _Started = false;
+    /// <summary>Port-only (the workspace's SPEC-coop.md, "Hosting"): CO-OP shown.</summary>
+    bool _Coop = false;
     std::string _MainWord;
     /// <summary>Port-only: the main action drawn as the main one (STOP is plain), REMOVE shown.</summary>
     bool _MainIsMain = true;

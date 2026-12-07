@@ -8,6 +8,8 @@
 #include "lib/MCOptionalRef.h"
 #include "main/MCLogistics.h"
 
+#include <SDL3/SDL_time.h>
+
 #include <expected>
 #include <optional>
 #include <span>
@@ -193,6 +195,11 @@ struct MCCoopCopy
     int32_t Mission = 0;
     /// <summary>Its seats' players' names, in seat order.</summary>
     std::vector<std::string> Names;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting"): when its kept copy's file was last written, as SDL tells time
+    /// (<see cref="MCCoopCampaign::Copies"/>'s; 0 when it can't be told, and for a save not kept).
+    /// </summary>
+    SDL_Time Saved = 0;
 };
 
 /// <summary>Port-only (Redux HD): what became of a co-op save offered to be kept (<see cref="MCCoopCampaign::KeepCopy"/>).</summary>
@@ -302,8 +309,18 @@ struct MCCoopCampaign
     /// <returns>The bytes, or why there are none (logged, naming the file, unless none is kept).</returns>
     static std::expected<std::vector<uint8_t>, std::string> ReadCopy(std::string_view id);
 
-    /// <summary>The copies kept in the save folder that read (<see cref="ReadCopy"/>), by their files' names; each that doesn't, logged.</summary>
+    /// <summary>
+    /// The copies kept in the save folder that read (<see cref="ReadCopy"/>), by their files' names, each with its file's
+    /// time; each that doesn't, logged.
+    /// </summary>
     static std::vector<MCCoopCopy> Copies();
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting": LOAD GAME's DELETE): this game's kept copy of campaign
+    /// <paramref name="id"/> deleted (MCFileSystem::RemoveSave), the other players' copies untouched. Whether none is left
+    /// (logged when one is).
+    /// </summary>
+    static bool DeleteCopy(std::string_view id);
 
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): the order a deal after a mission goes

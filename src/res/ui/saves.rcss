@@ -25,6 +25,9 @@
 .c-when { flex: 0 0 56dp; }
 .c-rp { flex: 0 0 52dp; }
 .c-saved { flex: 0 0 92dp; }
+/* Port-only (the workspace's SPEC-coop.md, "Hosting"): a co-op save's players, on two lines when they're long. */
+.c-players { flex: 0 0 132dp; }
+#saves .list-row .cell.c-players { white-space: normal; word-break: break-word; }
 /* Port-only (SPEC-campaigns.md): a removed campaign's save, REMOVED across its facts' columns. */
 .c-removed { flex: 0 0 200dp; }
 /* The stepper with fan campaigns got, as wide as a campaign's name. */

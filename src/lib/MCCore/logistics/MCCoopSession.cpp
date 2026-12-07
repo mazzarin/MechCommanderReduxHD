@@ -30,6 +30,9 @@ namespace
     /// <summary>What a copy's seat key is made from, before its MCInternetCopyId().</summary>
     constexpr std::string_view SeatKeyLabel = "Redux HD co-op seat ";
 
+    /// <summary>The host's place on the co-op room's team, as CAMPAIGNS' co-op HOST GAME puts it there: the first.</summary>
+    constexpr int8_t HostPlace = 0;
+
     /// <summary>This game's player's id in the session.</summary>
     uint32_t OwnId()
     {
@@ -218,6 +221,24 @@ bool MCCoopSession::HostKept(std::string_view id)
 
     SDL_Log("Co-op: kept campaign %s hosted at serial %u", session.Campaign.Id.c_str(), session.Campaign.Serial);
     return session.Commit() && session.ChooseMission();
+}
+
+bool MCCoopSession::HostInRoom(std::string_view startFile, const std::optional<std::string>& kept)
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    if (game == nullptr || !game->IsHost || logistics == nullptr || !logistics->Room.Made())
+    {
+        const std::string_view hosted = kept.has_value() ? std::string_view(*kept) : startFile;
+        SDL_Log("Co-op: HOST GAME's co-op campaign (%.*s) waits for a room this game hosts", Length(hosted),
+                hosted.data());
+        return false;
+    }
+
+    // The co-op room's players on one side, this game's in the first place.
+    logistics->Room.Assign(OwnId(), MCRoomModel::Team1, HostPlace);
+    return kept.has_value() ? HostKept(*kept) : HostNew(startFile);
 }
 
 bool MCCoopSession::ChooseMission()

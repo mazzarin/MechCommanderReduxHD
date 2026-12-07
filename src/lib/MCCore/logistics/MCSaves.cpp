@@ -165,16 +165,6 @@ namespace
         return Months[static_cast<size_t>(std::clamp(date.month, 1, static_cast<int>(Months.size())) - 1)];
     }
 
-    /// <summary>A file's time <paramref name="written"/>, as SDL tells time.</summary>
-    SDL_Time SdlTimeOf(std::filesystem::file_time_type written)
-    {
-        // The file clock's epoch is the library's own: measured from now on both clocks.
-        const auto sinceNow = written - std::filesystem::file_time_type::clock::now();
-        const auto atSystem = std::chrono::system_clock::now() +
-                              std::chrono::duration_cast<std::chrono::system_clock::duration>(sinceNow);
-        return std::chrono::duration_cast<std::chrono::nanoseconds>(atSystem.time_since_epoch()).count();
-    }
-
     /// <summary>
     /// Port-only (SPEC-campaigns.md): opens <paramref name="gamePath"/> into <paramref name="file"/> from the data in play,
     /// or read whole through <paramref name="reader"/> (a campaign's not in play); MCFile::Open's result.
@@ -445,14 +435,35 @@ auto MCSaves::ReadScenarios(std::string_view master, MCOptionalRef<MCFanCampaign
 
 std::string MCSaves::FirstOf(const std::vector<MCScenario>& scenarios)
 {
+    const std::optional<size_t> first = FirstAt(scenarios);
+    return first.has_value() ? scenarios[*first].File : std::string();
+}
+
+std::optional<size_t> MCSaves::FirstAt(const std::vector<MCScenario>& scenarios)
+{
     if (const auto opens = std::ranges::find(scenarios, true, &MCScenario::Opens); opens != scenarios.end())
     {
-        return opens->File;
+        return static_cast<size_t>(opens - scenarios.begin());
     }
 
     const auto first = std::ranges::find(scenarios, false, &MCScenario::Absent);
+
     // None there (a test's data without mission files): the first listed, as the master names it.
-    return first != scenarios.end() ? first->File : scenarios.empty() ? std::string() : scenarios.front().File;
+    if (first != scenarios.end())
+    {
+        return static_cast<size_t>(first - scenarios.begin());
+    }
+
+    return scenarios.empty() ? std::nullopt : std::optional<size_t>(0);
+}
+
+SDL_Time MCSaves::TimeOf(std::filesystem::file_time_type written)
+{
+    // The file clock's epoch is the library's own: measured from now on both clocks.
+    const auto sinceNow = written - std::filesystem::file_time_type::clock::now();
+    const auto atSystem =
+        std::chrono::system_clock::now() + std::chrono::duration_cast<std::chrono::system_clock::duration>(sinceNow);
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(atSystem.time_since_epoch()).count();
 }
 
 auto MCSaves::OpenScenarios(std::string_view master, MCOptionalRef<MCFanCampaign::MCReader> reader)
@@ -564,7 +575,7 @@ auto MCSaves::LookIn(const std::string& folder, const std::vector<MCSeen>& known
             }
             else
             {
-                seen.Saved = SdlTimeOf(seen.Written);
+                seen.Saved = TimeOf(seen.Written);
             }
 
             // A save whose file is as it was is as it was read.
@@ -895,9 +906,44 @@ void MCSaves::NameMission(MCSave& save, const MCScenario& scenario, const MCLook
 
 auto MCSaves::Unsaved(MCCampaign campaign, int32_t mission, uint32_t points) -> MCSave
 {
-    MCSave save{.Campaign = campaign, .When = MCWhen::Named, .ResourcePoints = points};
+    return Game().Named(campaign, mission, points, InPlayCampaign());
+}
+
+auto MCSaves::ReleaseMission(MCCampaign campaign, std::optional<int32_t> mission) -> MCSave
+{
+    // The game's own data, read through a reader of its own while a fan campaign's plays.
+    MCLookedCampaign data;
+
+    if (!InPlay(std::nullopt))
+    {
+        data.Reader = std::make_shared<MCFanCampaign::MCReader>(std::nullopt);
+    }
+
     MCSaves& saves = Game();
-    const std::vector<MCScenario>& scenarios = saves.ScenariosOf(campaign);
+
+    if (!mission.has_value())
+    {
+        const std::optional<size_t> first = FirstAt(saves.ScenariosOf(campaign, data));
+
+        if (!first.has_value())
+        {
+            SDL_Log("MCSaves: the %s's master mission file names no mission",
+                    std::string(CampaignName(campaign)).c_str());
+            return MCSave{.Campaign = campaign, .When = MCWhen::Before};
+        }
+
+        mission = static_cast<int32_t>(*first);
+    }
+
+    MCSave save = saves.Named(campaign, *mission, 0, data);
+    save.When = MCWhen::Before;
+    return save;
+}
+
+auto MCSaves::Named(MCCampaign campaign, int32_t mission, uint32_t points, const MCLookedCampaign& data) -> MCSave
+{
+    MCSave save{.Campaign = campaign, .When = MCWhen::Named, .ResourcePoints = points};
+    const std::vector<MCScenario>& scenarios = ScenariosOf(campaign, data);
 
     if (mission < 0 || static_cast<size_t>(mission) >= scenarios.size())
     {
@@ -905,7 +951,7 @@ auto MCSaves::Unsaved(MCCampaign campaign, int32_t mission, uint32_t points) -> 
         return save;
     }
 
-    saves.NameMission(save, scenarios[static_cast<size_t>(mission)]);
+    NameMission(save, scenarios[static_cast<size_t>(mission)], data);
     save.OpensOperation = save.Operation;
     save.OpensMission = save.Mission;
     save.OpensScenario = save.Scenario;

@@ -142,6 +142,15 @@ public:
     /// <summary>Hosts the copy this game keeps of co-op campaign <paramref name="id"/> in its room, at its mission. Whether it could be.</summary>
     static bool HostKept(std::string_view id);
 
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting"): CAMPAIGNS' and LOAD GAME's co-op HOST GAME once its room is
+    /// up (logistics/MCCoopHostWindow): this game put on the room's first team's first place, as the co-op room's start
+    /// wants its players (MCRoomModel's: no one on the second team), then the copy it keeps of campaign
+    /// <paramref name="kept"/> hosted (<see cref="HostKept"/>), or with none a new campaign from start file
+    /// <paramref name="startFile"/> (<see cref="HostNew"/>). Whether it could be (logged when not).
+    /// </summary>
+    static bool HostInRoom(std::string_view startFile, const std::optional<std::string>& kept);
+
     // ---- Every game's ----
 
     /// <summary>The room's tick (MCRoomModel::Tend): the host tells the newcomers the seats, and frees a gone player's seat.</summary>

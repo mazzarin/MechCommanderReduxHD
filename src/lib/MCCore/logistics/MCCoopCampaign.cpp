@@ -9,6 +9,7 @@
 #include "lib/MCSha256.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCMissionLogisticsBridge.h"
+#include "logistics/MCSaves.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCGamePaths.h"
 #include "main/MCInventoryList.h"
@@ -1548,10 +1549,42 @@ std::vector<MCCoopCopy> MCCoopCampaign::Copies()
             continue;
         }
 
+        // Port-only (the workspace's SPEC-coop.md, "Hosting"): its file's time, the copy's date in HOST GAME and LOAD GAME.
+        std::error_code error;
+        const std::filesystem::path file = MCFileSystem::Resolve(CopyPath(id));
+        const std::filesystem::file_time_type written = std::filesystem::last_write_time(file, error);
+
+        if (error)
+        {
+            SDL_Log("Co-op: %s's time can't be told (%s)", MCFileSystem::ToUtf8(file).c_str(), error.message().c_str());
+        }
+        else
+        {
+            kept->Facts.Saved = MCSaves::TimeOf(written);
+        }
+
         copies.push_back(std::move(kept->Facts));
     }
 
     return copies;
+}
+
+bool MCCoopCampaign::DeleteCopy(std::string_view id)
+{
+    if (!MCIsRandomId(id))
+    {
+        SDL_Log("Co-op: no copy is deleted for an id that isn't a co-op campaign's (%zu characters)", id.size());
+        return false;
+    }
+
+    if (!MCFileSystem::RemoveSave(CopyPath(id)))
+    {
+        SDL_Log("Co-op: %s couldn't be deleted", CopyPath(id).c_str());
+        return false;
+    }
+
+    SDL_Log("Co-op: this game's copy of campaign %.*s deleted", static_cast<int>(id.size()), id.data());
+    return true;
 }
 
 std::vector<size_t> MCCoopCampaign::DealRound(std::span<const size_t> finishers, uint32_t dealTurn)
