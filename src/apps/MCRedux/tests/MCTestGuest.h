@@ -1328,8 +1328,10 @@ namespace MCTestGuest
     public:
         /// <param name="who">Whose game it is, over what it printed when its test failed.</param>
         /// <param name="options">The options that tell the test its role.</param>
-        PeerProcess(std::string_view who, std::vector<std::pair<std::string, std::string>> options)
-            : _Who(who), _End(MCTest::StartPeer(MCTest::CurrentTestName(), std::move(options)))
+        /// <param name="life">The most it runs, past the ten minutes a peer has (MCTest::StartPeer).</param>
+        PeerProcess(std::string_view who, std::vector<std::pair<std::string, std::string>> options,
+                    std::optional<std::chrono::seconds> life = std::nullopt)
+            : _Who(who), _End(MCTest::StartPeer(MCTest::CurrentTestName(), std::move(options), std::nullopt, life))
         {
         }
 
