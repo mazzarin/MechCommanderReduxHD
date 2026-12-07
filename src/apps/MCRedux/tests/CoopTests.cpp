@@ -30,9 +30,6 @@
 #include "logistics/MCCoopOrders.h"
 #include "logistics/MCCoopRoom.h"
 #include "logistics/MCCoopSession.h"
-#include "main/MCPrefs.h"
-#include "mission/MCDifficultySettings.h"
-#include "object/MCMechGameSystem.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCLogisticsTabs.h"
 #include "logistics/MCMainMenuModel.h"
@@ -54,7 +51,9 @@
 #include "main/MCLogWarriorList.h"
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
+#include "main/MCPrefs.h"
 #include "mission/MCCoopIds.h"
+#include "mission/MCDifficultySettings.h"
 #include "mission/MCMission.h"
 #include "mission/MCMissionEnd.h"
 #include "mission/MCResultsMenu.h"
@@ -73,6 +72,7 @@
 #include "object/MCElemental.h"
 #include "object/MCForces.h"
 #include "object/MCMasterComponent.h"
+#include "object/MCMechGameSystem.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMiscTerrainObject.h"
 #include "object/MCMover.h"
@@ -1608,7 +1608,6 @@ namespace
         IntoTheMission(CoopChassis(player).size(), {});
     }
 
-    /// <summary>The session's co-op campaign.</summary>
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "The room and the door"): the difficulty test's word: the difficulty the
     /// mission plays at, its salvage chance, and this game's own Preferences'.
@@ -1620,6 +1619,7 @@ namespace
         return std::format(DifficultyFormat, MissionDifficulty(), MechSalvageChance, GameDifficulty);
     }
 
+    /// <summary>The session's co-op campaign.</summary>
     MCCoopSession& CoopSessionHeld()
     {
         const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
