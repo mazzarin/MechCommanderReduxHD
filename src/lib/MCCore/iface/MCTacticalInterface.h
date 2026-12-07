@@ -168,12 +168,12 @@ public:
     /// </summary>
     bool CanSelectionJumpTo(MCVector3D position, std::shared_ptr<MCGameObject> target, bool fromWayPoint) const;
 
-    /// <summary>Sets the mode, for more than one order (<see cref="OneShotMode"/> cleared).</summary>
-    void SetMode(MCInterfaceMode mode)
-    {
-        CurrentMode = mode;
-        OneShotMode = false;
-    }
+    /// <summary>Sets the battle model's mode, for more than one order (MCBattleModel::OneShot cleared).</summary>
+    void SetMode(MCInterfaceMode mode);
+    /// <summary>Port-only (Redux HD): sets the mode for one order only (a command palette button's).</summary>
+    void SetOneShotMode(MCInterfaceMode mode);
+    /// <summary>The battle model's mode (MCBattleModel::Mode).</summary>
+    MCInterfaceMode CurrentMode() const;
 
     /// <summary>Where the interface's orders go: the game's sink unless a test put its own in.</summary>
     MCOrderSink& Orders() const;
@@ -209,13 +209,6 @@ public:
     std::array<bool, 4> ScrollKeysHeld{};
     /// <summary>Which tactical map scroll keys are held, as <see cref="ScrollKeysHeld"/>.</summary>
     std::array<bool, 4> TacScrollKeysHeld{};
-    /// <summary>The mode the next click's order is given in.</summary>
-    MCInterfaceMode CurrentMode = MCInterfaceMode::Unset;
-    /// <summary>
-    /// Set when the mode was picked for one order only (a command palette button): the parser goes back to
-    /// <see cref="MCInterfaceMode::None"/> after sending it.
-    /// </summary>
-    bool OneShotMode = false;
     /// <summary>How many frames the mech bar's buttons take to dance into place (<c>Shuffle Frames</c>, 15).</summary>
     int16_t ShuffleFrames = 0;
     /// <summary>

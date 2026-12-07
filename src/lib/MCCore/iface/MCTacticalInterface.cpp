@@ -269,6 +269,23 @@ auto MCTacticalInterface::ZoomOut(float factor, bool sound) -> void
     }
 }
 
+auto MCTacticalInterface::SetMode(MCInterfaceMode mode) -> void
+{
+    _Battle->Mode = mode;
+    _Battle->OneShot = false;
+}
+
+auto MCTacticalInterface::SetOneShotMode(MCInterfaceMode mode) -> void
+{
+    _Battle->Mode = mode;
+    _Battle->OneShot = true;
+}
+
+auto MCTacticalInterface::CurrentMode() const -> MCInterfaceMode
+{
+    return _Battle->Mode;
+}
+
 auto MCTacticalInterface::StartScenario() -> void
 {
     CommandParser = std::make_unique<MCCommandParser>(*this);

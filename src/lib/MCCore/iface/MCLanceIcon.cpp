@@ -107,7 +107,7 @@ auto MCLanceIcon::HandleEvent(MCGuiEvent& event) -> void
     std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
 
     // The eject, power down and power up modes go to the whole lance.
-    const MCInterfaceMode mode = iface->CurrentMode;
+    const MCInterfaceMode mode = iface->CurrentMode();
 
     if (mode == MCInterfaceMode::Eject || mode == MCInterfaceMode::PowerUp || mode == MCInterfaceMode::PowerDown)
     {

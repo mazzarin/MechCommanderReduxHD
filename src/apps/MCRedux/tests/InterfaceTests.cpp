@@ -264,7 +264,7 @@ TEST_CASE_ISOLATED("game: the default keys pick their modes and the order keys o
         MCTest::Scope scope(binding.Name);
         iface->SetMode(MCInterfaceMode::None);
         SendKey(binding.ScanCode, binding.Modifiers);
-        CHECK_EQ(static_cast<int32_t>(iface->CurrentMode), static_cast<int32_t>(binding.Mode));
+        CHECK_EQ(static_cast<int32_t>(iface->CurrentMode()), static_cast<int32_t>(binding.Mode));
     }
 
     CHECK(sink.Orders.empty());
@@ -289,7 +289,7 @@ TEST_CASE_ISOLATED("game: the default keys pick their modes and the order keys o
         MCTest::Scope scope(binding.Name);
         sink.Orders.clear();
         SendKey(binding.ScanCode);
-        CHECK_EQ(static_cast<int32_t>(iface->CurrentMode), static_cast<int32_t>(binding.Mode));
+        CHECK_EQ(static_cast<int32_t>(iface->CurrentMode()), static_cast<int32_t>(binding.Mode));
         CHECK(OrderedMovers(sink, binding.Code) == force);
         CHECK_EQ(sink.Orders.size(), force.size());
     }
@@ -299,16 +299,16 @@ TEST_CASE_ISOLATED("game: the default keys pick their modes and the order keys o
     CHECK(iface->ForcingOrder);
     SendKey(0x43, 0, false);
     CHECK(!iface->ForcingOrder);
-    CHECK(iface->CurrentMode == MCInterfaceMode::None);
+    CHECK(iface->CurrentMode() == MCInterfaceMode::None);
 
     // With nothing selected the attack keys pick nothing, and the order keys order nobody.
     iface->ClearMechSelection();
     iface->SetMode(MCInterfaceMode::None);
     sink.Orders.clear();
     SendKey(0x26);
-    CHECK(iface->CurrentMode == MCInterfaceMode::None);
+    CHECK(iface->CurrentMode() == MCInterfaceMode::None);
     SendKey(0xe);
-    CHECK(iface->CurrentMode == MCInterfaceMode::Stop);
+    CHECK(iface->CurrentMode() == MCInterfaceMode::Stop);
     CHECK(sink.Orders.empty());
 
     iface->SetOrderSink(nullptr);
@@ -342,16 +342,16 @@ TEST_CASE_ISOLATED("game: a mission takes the keys the player bound")
 
     iface->SetMode(MCInterfaceMode::None);
     SendKey(0x25);
-    CHECK(iface->CurrentMode == MCInterfaceMode::Jump);
+    CHECK(iface->CurrentMode() == MCInterfaceMode::Jump);
     SendKey(0x25, 0, false);
 
     iface->SetMode(MCInterfaceMode::None);
     SendKey(0x24);
-    CHECK(iface->CurrentMode == MCInterfaceMode::None);
+    CHECK(iface->CurrentMode() == MCInterfaceMode::None);
     SendKey(0x24, 0, false);
 
     SendKey(0x24, KeyShift);
-    CHECK(iface->CurrentMode == MCInterfaceMode::Guard);
+    CHECK(iface->CurrentMode() == MCInterfaceMode::Guard);
     SendKey(0x24, KeyShift, false);
 
     MCKeyBindings::SetPlayer(MCKeyBindings::Defaults());
@@ -408,7 +408,7 @@ TEST_CASE_ISOLATED("game: the LAPTOP keys aim, power, eject and force a run or a
         MCTest::Scope scope(binding.Name);
         iface->SetMode(MCInterfaceMode::None);
         SendKey(binding.ScanCode, binding.Modifiers);
-        CHECK_EQ(static_cast<int32_t>(iface->CurrentMode), static_cast<int32_t>(binding.Mode));
+        CHECK_EQ(static_cast<int32_t>(iface->CurrentMode()), static_cast<int32_t>(binding.Mode));
         SendKey(binding.ScanCode, binding.Modifiers, false);
     }
 
@@ -425,12 +425,12 @@ TEST_CASE_ISOLATED("game: the LAPTOP keys aim, power, eject and force a run or a
     iface->SetMode(MCInterfaceMode::None);
     SendKey(0x13);
     CHECK(iface->ForcingOrder);
-    CHECK(iface->CurrentMode == MCInterfaceMode::Run);
+    CHECK(iface->CurrentMode() == MCInterfaceMode::Run);
     SendKey(0x13, 0, false);
     CHECK(!iface->ForcingOrder);
     SendKey(0x23);
     CHECK(iface->ForcingOrder);
-    CHECK(iface->CurrentMode == MCInterfaceMode::Jump);
+    CHECK(iface->CurrentMode() == MCInterfaceMode::Jump);
     SendKey(0x23, 0, false);
     CHECK(!iface->ForcingOrder);
 
@@ -582,7 +582,7 @@ TEST_CASE_ISOLATED("game: F picks the lay-mines mode for one selected mine layer
         MCTest::Scope scope("F with a vehicle that lays no mines");
         select({layer->PartId});
         SendKey(KeyF);
-        CHECK(iface->CurrentMode == MCInterfaceMode::None);
+        CHECK(iface->CurrentMode() == MCInterfaceMode::None);
         SendKey(KeyF, 0, false);
     }
 
@@ -593,16 +593,16 @@ TEST_CASE_ISOLATED("game: F picks the lay-mines mode for one selected mine layer
         MCTest::Scope scope("F with the mine layer");
         select({layer->PartId});
         SendKey(KeyF);
-        CHECK(iface->CurrentMode == MCInterfaceMode::LayMines);
+        CHECK(iface->CurrentMode() == MCInterfaceMode::LayMines);
         SendKey(KeyF, 0, false);
-        CHECK(iface->CurrentMode == MCInterfaceMode::None);
+        CHECK(iface->CurrentMode() == MCInterfaceMode::None);
     }
 
     {
         MCTest::Scope scope("ctrl+F with the mine layer");
         select({layer->PartId});
         SendKey(KeyF, KeyCtrl);
-        CHECK(iface->CurrentMode == MCInterfaceMode::LayMines);
+        CHECK(iface->CurrentMode() == MCInterfaceMode::LayMines);
         SendKey(KeyF, KeyCtrl, false);
     }
 
@@ -610,7 +610,7 @@ TEST_CASE_ISOLATED("game: F picks the lay-mines mode for one selected mine layer
         MCTest::Scope scope("F with a mech");
         select({mech->PartId});
         SendKey(KeyF);
-        CHECK(iface->CurrentMode == MCInterfaceMode::None);
+        CHECK(iface->CurrentMode() == MCInterfaceMode::None);
         SendKey(KeyF, 0, false);
     }
 
@@ -618,7 +618,7 @@ TEST_CASE_ISOLATED("game: F picks the lay-mines mode for one selected mine layer
         MCTest::Scope scope("F with the mine layer and a mech");
         select({layer->PartId, mech->PartId});
         SendKey(KeyF);
-        CHECK(iface->CurrentMode == MCInterfaceMode::None);
+        CHECK(iface->CurrentMode() == MCInterfaceMode::None);
         SendKey(KeyF, 0, false);
     }
 
@@ -627,7 +627,7 @@ TEST_CASE_ISOLATED("game: F picks the lay-mines mode for one selected mine layer
         layer->MinesToLay = 0;
         select({layer->PartId});
         SendKey(KeyF);
-        CHECK(iface->CurrentMode == MCInterfaceMode::None);
+        CHECK(iface->CurrentMode() == MCInterfaceMode::None);
         SendKey(KeyF, 0, false);
     }
 

@@ -220,7 +220,7 @@ auto MCTacticalInterface::HandleMouse(MCGuiEvent& event) -> void
                 forcedOrder.MoveParams.WayPath.Mode[0] = static_cast<uint8_t>(ForcedOrder);
                 forcedOrder.MoveParams.Wait = 0;
 
-                if (CurrentMode == MCInterfaceMode::LayMines)
+                if (_Battle->Mode == MCInterfaceMode::LayMines)
                 {
                     forcedOrder.MoveParams.Mode = 1;
                 }
@@ -300,7 +300,7 @@ auto MCTacticalInterface::HandleMouse(MCGuiEvent& event) -> void
                 dragWindow->SelectionBox[2] = 0.0f;
                 DragTarget.reset();
 
-                if (IsLanceLink(CurrentMode))
+                if (IsLanceLink(_Battle->Mode))
                 {
                     SetMode(MCInterfaceMode::None);
                     GuiSystem().CursorHidden = false;
@@ -312,7 +312,7 @@ auto MCTacticalInterface::HandleMouse(MCGuiEvent& event) -> void
 
             const std::shared_ptr<MCCamera> camera = target != nullptr ? target->GetCamera() : nullptr;
 
-            if (CurrentMode == MCInterfaceMode::DebugStrike && camera != nullptr)
+            if (_Battle->Mode == MCInterfaceMode::DebugStrike && camera != nullptr)
             {
                 // The debug "bunny" strike: a large strike where the player clicked.
                 const MCVector2D screenPos = MCWindowPoint(*target, event.X, event.Y);
@@ -440,7 +440,7 @@ auto MCTacticalInterface::HandleClick(MCGuiEvent& event) -> void
     // anything else they are plain attacks (from the optimal range).
     const std::shared_ptr<MCGuiObject> target = event.Target.lock();
     const std::shared_ptr<MCCamera> camera = target != nullptr ? target->GetCamera() : nullptr;
-    const MCInterfaceMode mode = CurrentMode;
+    const MCInterfaceMode mode = _Battle->Mode;
     MCInterfaceMode command = mode;
     const auto clicked = std::static_pointer_cast<MCGameObject>(LockObject(MouseObject));
     int32_t clickedPartId = 0;

@@ -568,7 +568,7 @@ TEST_CASE_ISOLATED("game: the HUD tour drives 1998's battle interface through it
     ClickMiddle(Card(FirstMech));
     ClickMiddle(Card(SecondMech), true);
     PressCommandKey(MCKeyCommand::LinkLance1);
-    CHECK(iface->CurrentMode == MCInterfaceMode::LinkLance1);
+    CHECK(iface->CurrentMode() == MCInterfaceMode::LinkLance1);
     ClickMiddle(Card(SecondMech));
     FinishDance();
     CHECK(Card(SecondMech).Unit->IsPoint);
@@ -606,8 +606,8 @@ TEST_CASE_ISOLATED("game: the HUD tour drives 1998's battle interface through it
     SendMouse(MCGuiEventType::MouseMove, viewX, viewY, false);
     const auto [hoverX, hoverY] = Middle(Card(FirstMech));
     SendMouse(MCGuiEventType::MouseMove, hoverX, hoverY, false);
-    std::cout << std::format("  mode over the damaged mech's card: {}\n", std::to_underlying(iface->CurrentMode));
-    CHECK(iface->CurrentMode == MCInterfaceMode::Refit);
+    std::cout << std::format("  mode over the damaged mech's card: {}\n", std::to_underlying(iface->CurrentMode()));
+    CHECK(iface->CurrentMode() == MCInterfaceMode::Refit);
     ClickMiddle(Card(FirstMech));
     iface->ClearMechSelection();
     Frames(SettleFrames);

@@ -135,6 +135,18 @@ public:
     bool ObjectivesRevealed = false;
 
     /// <summary>
+    /// The mode the next click's order is given in, set by a click, a key or what the mouse is over
+    /// (MCTacticalInterface::SetMode), never by a drawn piece. Kept from one mission to the next until the interface's
+    /// start sets <see cref="MCInterfaceMode::None"/>.
+    /// </summary>
+    MCInterfaceMode Mode = MCInterfaceMode::Unset;
+    /// <summary>
+    /// Set when the mode was picked for one order only (a command palette button): the parser goes back to
+    /// <see cref="MCInterfaceMode::None"/> after sending it.
+    /// </summary>
+    bool OneShot = false;
+
+    /// <summary>
     /// The force: the units with a card on the bar, in the order their cards were added (a box picks them in this
     /// order, whatever order the cards are drawn in), each shared with its card. Its units are "ours".
     /// </summary>

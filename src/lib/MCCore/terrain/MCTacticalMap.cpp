@@ -404,8 +404,7 @@ namespace
                 }
             }
 
-            TacticalInterface()->CurrentMode = action;
-            TacticalInterface()->OneShotMode = true;
+            TacticalInterface()->SetOneShotMode(action);
             return;
         }
 
@@ -2046,7 +2045,7 @@ auto MCTacticalMap::MakePartDiagramsAhead(std::span<const int32_t> partIds) -> v
 auto MCTacticalMap::UpdateOrderPalette() -> void
 {
     // A mode chosen: only its button pushed.
-    const MCInterfaceMode mode = TacticalInterface()->CurrentMode;
+    const MCInterfaceMode mode = TacticalInterface()->CurrentMode();
 
     if (mode != MCInterfaceMode::None)
     {

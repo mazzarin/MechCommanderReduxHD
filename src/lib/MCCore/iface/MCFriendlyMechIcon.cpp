@@ -127,7 +127,7 @@ auto MCFriendlyMechIcon::Enter() -> void
 
     // The cursor for the current mode; an attack mode with no armed mover selected leaves the cursor as it is.
     MCInterfaceCursor cursor = MCInterfaceCursor::Normal;
-    const MCInterfaceMode mode = iface->CurrentMode;
+    const MCInterfaceMode mode = iface->CurrentMode();
 
     if (iface->AnySelected())
     {
@@ -518,7 +518,7 @@ auto MechIconHandleEvent(MCGuiObject& icon, MCGuiEvent& event) -> void
     GuiSystem().Release();
 
     // An attack mode (or aimed shot, which only a mech can take) makes the selection attack this mover.
-    MCInterfaceMode mode = iface->CurrentMode;
+    MCInterfaceMode mode = iface->CurrentMode();
 
     if ((IsAttackMode(mode) || IsAimedShot(mode)) && iface->AnySelected(true))
     {
@@ -561,7 +561,7 @@ auto MechIconHandleEvent(MCGuiObject& icon, MCGuiEvent& event) -> void
         return;
     }
 
-    switch (iface->CurrentMode)
+    switch (iface->CurrentMode())
     {
         case MCInterfaceMode::None:
         {
@@ -653,7 +653,7 @@ auto MechIconHandleEvent(MCGuiObject& icon, MCGuiEvent& event) -> void
         {
             // Make the selection the lance, with this mover as its point.
             SoundSystem()->PlayBettySample(5);
-            const int32_t groupId = LinkedLance(iface->CurrentMode);
+            const int32_t groupId = LinkedLance(iface->CurrentMode());
 
             if (!iface->IsSelected(mover->PartId))
             {

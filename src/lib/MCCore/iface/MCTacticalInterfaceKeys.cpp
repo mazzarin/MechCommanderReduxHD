@@ -516,7 +516,7 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
 
     // A key other than a lance-link key ends the hidden-cursor state of a lance link.
     if (GuiSystem().CursorHidden != 0 &&
-        GuiSystem().CursorShape == static_cast<int32_t>(MCInterfaceCursor::LinkLance) && !IsLanceLink(CurrentMode))
+        GuiSystem().CursorShape == static_cast<int32_t>(MCInterfaceCursor::LinkLance) && !IsLanceLink(_Battle->Mode))
     {
         GuiSystem().CursorHidden = false;
     }
@@ -561,7 +561,7 @@ auto MCTacticalInterface::HandleKeyUp(MCGuiEvent& event) -> void
         return;
     }
 
-    if (!IsLanceLink(CurrentMode))
+    if (!IsLanceLink(_Battle->Mode))
     {
         SetMode(MCInterfaceMode::None);
     }
