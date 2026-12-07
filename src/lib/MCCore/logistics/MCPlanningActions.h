@@ -140,6 +140,13 @@ namespace MCPlanningActions
     /// <summary>REPAIR FORCE (MCMechBay::RepairEach of MCMechBay::ForceToRepair()): a guest's order RepairForce.</summary>
     MCActed<bool> RepairEach(const std::vector<std::shared_ptr<MCLogMech>>& mechs);
     /// <summary>
+    /// The remade REFIT ALL's and REFIT FORCE's steps (MCMechBay::RefitEach, BuyForRefit), single player's and the host's:
+    /// a guest's refit is one order (<see cref="SendRefit"/>), so these send nothing there (NotHeld, logged).
+    /// </summary>
+    MCActed<std::vector<std::vector<std::string>>> RefitEach(const std::vector<std::shared_ptr<MCLogMech>>& mechs,
+                                                             bool strip);
+    MCActed<void> BuyForRefit(const MCMechBay::MCRefitPlan& plan);
+    /// <summary>
     /// The spare <paramref name="warrior"/> aboard <paramref name="mech"/>, one aboard to the spares first (MCMechBay's
     /// PilotOut, Assign and Board, the lists numbered): a guest's order BoardPilot.
     /// </summary>
@@ -176,8 +183,8 @@ namespace MCPlanningActions
 
     /// <summary>
     /// The unit <paramref name="key"/> was, in the logistics as they are now: the one of its file and MechWarrior nearest
-    /// its row in its list, else in the other (it joined or left the force), else of its file alone; one gone, the
-    /// nearest row of its list (none when the list is empty).
+    /// its row in its list, else in the other (it joined or left the force); with <paramref name="nearest"/>, else of its
+    /// file alone, and one gone the nearest row of its list (none when the list is empty).
     /// </summary>
-    std::shared_ptr<MCLogPart> Find(const MCUnitKey& key);
+    std::shared_ptr<MCLogPart> Find(const MCUnitKey& key, bool nearest = true);
 }

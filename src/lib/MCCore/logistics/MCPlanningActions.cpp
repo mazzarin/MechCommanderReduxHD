@@ -311,22 +311,29 @@ namespace
                        });
     }
 
-    /// <summary><paramref name="key"/> found in its own list (<paramref name="same"/>), else in the other, else its own's nearest row.</summary>
+    /// <summary>
+    /// <paramref name="key"/> found in its own list (<paramref name="same"/>), its file and MechWarrior's, else (with
+    /// <paramref name="nearest"/>) its file's alone; then so in the other; with <paramref name="nearest"/>, else its own
+    /// list's nearest row.
+    /// </summary>
     template <class Unit>
     std::shared_ptr<MCLogPart> FindIn(const MCLogistics& logistics, const std::vector<std::shared_ptr<Unit>>& same,
                                       const std::vector<std::shared_ptr<Unit>>& other,
-                                      const MCPlanningActions::MCUnitKey& key)
+                                      const MCPlanningActions::MCUnitKey& key, bool nearest)
     {
-        for (const auto& [list, callsign] :
-             {std::pair{&same, true}, std::pair{&same, false}, std::pair{&other, true}, std::pair{&other, false}})
+        for (const std::vector<std::shared_ptr<Unit>>* list : {&same, &other})
         {
-            if (std::shared_ptr<MCLogPart> found = Matching(logistics, *list, key, callsign); found != nullptr)
+            for (const bool callsign : {true, false})
             {
-                return found;
+                if (std::shared_ptr<MCLogPart> found = Matching(logistics, *list, key, callsign);
+                    found != nullptr && (callsign || nearest))
+                {
+                    return found;
+                }
             }
         }
 
-        return same.empty() ? nullptr : same[std::min(key.Row, same.size() - 1)];
+        return same.empty() || !nearest ? nullptr : same[std::min(key.Row, same.size() - 1)];
     }
 }
 
@@ -531,10 +538,11 @@ MCPlanningActions::MCActed<void> MCPlanningActions::SellMech(MCLogMech& sold, in
 
 MCPlanningActions::MCActed<void> MCPlanningActions::FirePilot(MCLogWarrior& warrior, int32_t price)
 {
+    TheLiftHeld = false;
+
     if (!Guest())
     {
         MCStore::FirePilot(warrior, price);
-        TheLiftHeld = false;
         Changed();
         return {};
     }
@@ -1020,6 +1028,31 @@ MCPlanningActions::MCActed<bool> MCPlanningActions::RepairEach(const std::vector
     return Send(MCCoopOrder{.Op = MCCoopOp::RepairForce}, "The force");
 }
 
+MCPlanningActions::MCActed<std::vector<std::vector<std::string>>> MCPlanningActions::RefitEach(
+    const std::vector<std::shared_ptr<MCLogMech>>& mechs, bool strip)
+{
+    if (Guest())
+    {
+        return NotHeld("a refit's step", "the force");
+    }
+
+    std::vector<std::vector<std::string>> missing = MCMechBay::RefitEach(mechs, strip);
+    Changed();
+    return missing;
+}
+
+MCPlanningActions::MCActed<void> MCPlanningActions::BuyForRefit(const MCMechBay::MCRefitPlan& plan)
+{
+    if (Guest())
+    {
+        return NotHeld("a refit's buy", "the store's parts");
+    }
+
+    MCMechBay::BuyForRefit(plan);
+    Changed();
+    return {};
+}
+
 MCPlanningActions::MCActed<void> MCPlanningActions::BoardPilot(MCLogWarrior& warrior, MCLogMech& mech)
 {
     if (Guest())
@@ -1159,7 +1192,7 @@ std::optional<MCPlanningActions::MCUnitKey> MCPlanningActions::KeyOf(const MCLog
     return std::nullopt;
 }
 
-std::shared_ptr<MCLogPart> MCPlanningActions::Find(const MCUnitKey& key)
+std::shared_ptr<MCLogPart> MCPlanningActions::Find(const MCUnitKey& key, bool nearest)
 {
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
 
@@ -1172,10 +1205,12 @@ std::shared_ptr<MCLogPart> MCPlanningActions::Find(const MCUnitKey& key)
     {
         const std::vector<std::shared_ptr<MCLogMech>>& force = logistics->ForceMechList->Mechs;
         const std::vector<std::shared_ptr<MCLogMech>>& spares = logistics->MechList->Mechs;
-        return key.Force ? FindIn(*logistics, force, spares, key) : FindIn(*logistics, spares, force, key);
+        return key.Force ? FindIn(*logistics, force, spares, key, nearest)
+                         : FindIn(*logistics, spares, force, key, nearest);
     }
 
     const std::vector<std::shared_ptr<MCLogVehicle>>& force = logistics->ForceVehicleList->Vehicles;
     const std::vector<std::shared_ptr<MCLogVehicle>>& spares = logistics->VehicleList->Vehicles;
-    return key.Force ? FindIn(*logistics, force, spares, key) : FindIn(*logistics, spares, force, key);
+    return key.Force ? FindIn(*logistics, force, spares, key, nearest)
+                     : FindIn(*logistics, spares, force, key, nearest);
 }
