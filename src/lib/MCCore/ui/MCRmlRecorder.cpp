@@ -22,6 +22,8 @@ void MCRmlRecorder::Begin(int32_t width, int32_t height)
     _Frame->Width = width;
     _Frame->Height = height;
     _ScissorOn = false;
+    _Transform.reset();
+    _ClipOn = false;
 }
 
 std::shared_ptr<const MCUiDraws> MCRmlRecorder::Finish()
@@ -70,6 +72,11 @@ void MCRmlRecorder::RenderGeometry(Rml::CompiledGeometryHandle geometry, Rml::Ve
 
     MCUiDraw draw{.Geometry = found->second, .X = translation.x, .Y = translation.y};
 
+    if (_Transform.has_value())
+    {
+        draw = MCUiDraw{.Geometry = Transformed(geometry, *found->second, translation), .Exact = true};
+    }
+
     if (const auto live = _LiveOf.find(texture); live != _LiveOf.end())
     {
         const auto shown = _Live.find(live->second);
@@ -100,12 +107,21 @@ void MCRmlRecorder::RenderGeometry(Rml::CompiledGeometryHandle geometry, Rml::Ve
         draw.Scissor = _Scissor;
     }
 
+    if (_ClipOn)
+    {
+        SDL_Rect clipped{};
+        draw.Scissor = draw.Scissor.has_value() && SDL_GetRectIntersection(&*draw.Scissor, &_Clip, &clipped)
+                           ? clipped
+                           : (draw.Scissor.has_value() ? SDL_Rect{} : _Clip);
+    }
+
     _Frame->Draws.push_back(std::move(draw));
 }
 
 void MCRmlRecorder::ReleaseGeometry(Rml::CompiledGeometryHandle geometry)
 {
     _Geometry.erase(geometry);
+    _TransformedOf.erase(geometry);
 }
 
 Rml::TextureHandle MCRmlRecorder::Keep(std::shared_ptr<const MCUiTexture> texture)
@@ -183,4 +199,101 @@ void MCRmlRecorder::EnableScissorRegion(bool enable)
 void MCRmlRecorder::SetScissorRegion(Rml::Rectanglei region)
 {
     _Scissor = SDL_Rect{region.Left(), region.Top(), region.Width(), region.Height()};
+}
+
+void MCRmlRecorder::SetTransform(const Rml::Matrix4f* transform)
+{
+    _Transform = transform != nullptr ? std::optional<Rml::Matrix4f>(*transform) : std::nullopt;
+}
+
+namespace
+{
+    /// <summary>Where window place (<paramref name="x"/>, <paramref name="y"/>) goes through <paramref name="transform"/>.</summary>
+    Rml::Vector2f Through(const Rml::Matrix4f& transform, float x, float y)
+    {
+        const Rml::Vector4f place = transform * Rml::Vector4f(x, y, 0.0f, 1.0f);
+        return place.w != 0.0f ? Rml::Vector2f(place.x / place.w, place.y / place.w) : Rml::Vector2f(place.x, place.y);
+    }
+}
+
+std::shared_ptr<const MCUiGeometry> MCRmlRecorder::Transformed(Rml::CompiledGeometryHandle geometry,
+                                                               const MCUiGeometry& source, Rml::Vector2f translation)
+{
+    const Rml::Matrix4f& transform = *_Transform;
+
+    if (const auto kept = _TransformedOf.find(geometry);
+        kept != _TransformedOf.end() && kept->second.Translation == translation && kept->second.Transform == transform)
+    {
+        return kept->second.Geometry;
+    }
+
+    auto moved = std::make_shared<MCUiGeometry>(source);
+
+    for (MCUiVertex& vertex : moved->Vertices)
+    {
+        const Rml::Vector2f place = Through(transform, vertex.X + translation.x, vertex.Y + translation.y);
+        vertex.X = place.x;
+        vertex.Y = place.y;
+    }
+
+    _TransformedOf.insert_or_assign(geometry, MCTransformed{translation, transform, moved});
+    return moved;
+}
+
+SDL_Rect MCRmlRecorder::Covered(const MCUiGeometry& source, Rml::Vector2f translation) const
+{
+    if (source.Vertices.empty())
+    {
+        return {};
+    }
+
+    float left = std::numeric_limits<float>::max();
+    float top = std::numeric_limits<float>::max();
+    float right = std::numeric_limits<float>::lowest();
+    float bottom = std::numeric_limits<float>::lowest();
+
+    for (const MCUiVertex& vertex : source.Vertices)
+    {
+        const Rml::Vector2f place = _Transform.has_value()
+                                        ? Through(*_Transform, vertex.X + translation.x, vertex.Y + translation.y)
+                                        : Rml::Vector2f(vertex.X + translation.x, vertex.Y + translation.y);
+        left = std::min(left, place.x);
+        top = std::min(top, place.y);
+        right = std::max(right, place.x);
+        bottom = std::max(bottom, place.y);
+    }
+
+    // The pixels whose centres lie in [left, right) x [top, bottom), as a rectangle's rasterisation takes them.
+    const auto first = [](float edge) { return static_cast<int>(std::ceil(edge - 0.5f)); };
+    const int x0 = first(left);
+    const int y0 = first(top);
+    return SDL_Rect{x0, y0, std::max(first(right) - x0, 0), std::max(first(bottom) - y0, 0)};
+}
+
+void MCRmlRecorder::EnableClipMask(bool enable)
+{
+    _ClipOn = enable;
+}
+
+void MCRmlRecorder::RenderToClipMask(Rml::ClipMaskOperation operation, Rml::CompiledGeometryHandle geometry,
+                                     Rml::Vector2f translation)
+{
+    const auto found = _Geometry.find(geometry);
+
+    if (found == _Geometry.end())
+    {
+        return;
+    }
+
+    const SDL_Rect covered = Covered(*found->second, translation);
+
+    if (operation == Rml::ClipMaskOperation::Intersect)
+    {
+        SDL_Rect both{};
+        _Clip = SDL_GetRectIntersection(&_Clip, &covered, &both) ? both : SDL_Rect{};
+        return;
+    }
+
+    // Set, and an inverse mask (which no menu's sheet asks for), clip to the mask's bounds.
+    _Clip = covered;
 }

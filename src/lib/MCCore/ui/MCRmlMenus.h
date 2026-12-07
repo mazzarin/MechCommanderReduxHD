@@ -5,6 +5,11 @@
 #include "ui/MCRmlKit.h"
 #include "ui/MCRmlLayer.h"
 
+namespace Rml
+{
+    class FontEngineInterface;
+}
+
 namespace MCRmlArt
 {
     class MCPicturesAhead;
@@ -173,6 +178,8 @@ private:
     std::unique_ptr<MCRmlSystem> _System;
     std::unique_ptr<MCRmlFiles> _Files;
     std::unique_ptr<MCRmlRecorder> _Recorder;
+    /// <summary>Port-only: the game's fonts beside RmlUi's own (ui/MCRmlGameFonts: CLASSIC's words).</summary>
+    std::unique_ptr<Rml::FontEngineInterface> _Fonts;
     std::unique_ptr<MCRmlKit> _Kit;
     std::unique_ptr<MCRmlLayer> _Mission;
     std::unique_ptr<MCRmlLayer> _Menus;

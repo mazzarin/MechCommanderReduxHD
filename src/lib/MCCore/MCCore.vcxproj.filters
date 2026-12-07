@@ -1496,10 +1496,16 @@
     <ClCompile Include="ui\MCRmlChecks.cpp">
       <Filter>ui</Filter>
     </ClCompile>
+    <ClCompile Include="ui\MCRmlClassic.cpp">
+      <Filter>ui</Filter>
+    </ClCompile>
     <ClCompile Include="ui\MCRmlDialog.cpp">
       <Filter>ui</Filter>
     </ClCompile>
     <ClCompile Include="ui\MCRmlFlow.cpp">
+      <Filter>ui</Filter>
+    </ClCompile>
+    <ClCompile Include="ui\MCRmlGameFonts.cpp">
       <Filter>ui</Filter>
     </ClCompile>
     <ClCompile Include="ui\MCRmlKit.cpp">
@@ -3062,6 +3068,9 @@
     <ClInclude Include="ui\MCRmlChecks.h">
       <Filter>ui</Filter>
     </ClInclude>
+    <ClInclude Include="ui\MCRmlClassic.h">
+      <Filter>ui</Filter>
+    </ClInclude>
     <ClInclude Include="ui\MCRmlDialog.h">
       <Filter>ui</Filter>
     </ClInclude>
@@ -3069,6 +3078,9 @@
       <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="ui\MCRmlFlow.h">
+      <Filter>ui</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\MCRmlGameFonts.h">
       <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="ui\MCRmlKit.h">

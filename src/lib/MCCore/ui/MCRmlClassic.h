@@ -1,0 +1,45 @@
+#pragma once
+
+#include <functional>
+
+/// <summary>
+/// Port-only (CLASSIC's room, briefing, PURCHASING and 'MECH BAY; SPEC-menus.md's INTERFACE STYLE): the pieces CLASSIC's
+/// documents (<c>ui/classic/</c>) are built of, laid out as release 12 (0.7.3) showed those screens, and each meant to be
+/// swapped for a modern one on its own later.
+/// </summary>
+namespace MCRmlClassic
+{
+    /// <summary>The 1998 screens' size, in their own pixels.</summary>
+    inline constexpr int ScreenWidth = 640;
+    inline constexpr int ScreenHeight = 480;
+
+    /// <summary>
+    /// Where 0.7.3 showed its 640x480 screen in a window of <paramref name="width"/> x <paramref name="height"/>: the
+    /// window's whole height (or width, when narrower than 4:3), the other side the 1998 screen's shape rounded down,
+    /// centred; each side scaled on its own.
+    /// </summary>
+    struct MCView
+    {
+        int X = 0;
+        int Y = 0;
+        int Width = ScreenWidth;
+        int Height = ScreenHeight;
+    };
+
+    MCView ViewOf(int width, int height);
+
+    /// <summary>
+    /// Whether 0.7.3 drew its screen at the size it showed it (its sharp screen: HD art on, <paramref name="hd"/>, and
+    /// the view larger than 640x480 both ways), else at 640x480, shown scaled.
+    /// </summary>
+    bool DrawnSharp(const MCView& view, bool hd);
+
+    /// <summary>
+    /// Registers CLASSIC's elements with RmlUi (after its start): <c>&lt;classic-stage&gt;</c>, the 1998 screen, laid out in
+    /// its own 640x480 pixels and drawn over <see cref="ViewOf"/>'s view of the window by one transform, so its pictures
+    /// and words land at 0.7.3's places, between the window's pixels where its scale isn't whole. Each frame it tells
+    /// the game's fonts (ui/MCRmlGameFonts) whether its words are sharp, <paramref name="hd"/> saying whether HD art is
+    /// on.
+    /// </summary>
+    void Register(std::function<bool()> hd);
+}

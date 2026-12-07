@@ -2,6 +2,7 @@
 
 #include "platform/MCUiDraws.h"
 
+#include <RmlUi/Core/Types.h>
 #include <RmlUi/Core/RenderInterface.h>
 
 /// <summary>
@@ -9,8 +10,9 @@
 /// (platform/MCUiDraws.h) for the presenter to draw over the window: the GPU renderer's (MCVulkanPresenter) and the
 /// software renderer's (MCSdlPresenter) each draw what is recorded here, the GPU's on a thread of its own after the game
 /// has gone on. Geometry and pictures are kept as RmlUi compiles and loads them and are shared with the frames that draw
-/// them, so letting go of one here never pulls it from under a frame. Only the basic draws: no clip masks, transforms,
-/// layers, filters or shaders, which the menus' style sheets never ask for (RmlUi draws nothing for them).
+/// them, so letting go of one here never pulls it from under a frame. Only the basic draws, and CLASSIC's stage's
+/// transform with the clip masks RmlUi clips its contents by (as scissors): no layers, filters or shaders, which the
+/// menus' style sheets never ask for (RmlUi draws nothing for them).
 /// </summary>
 class MCRmlRecorder final : public Rml::RenderInterface
 {
@@ -70,6 +72,23 @@ public:
     void EnableScissorRegion(bool enable) override;
     void SetScissorRegion(Rml::Rectanglei region) override;
 
+    /// <summary>
+    /// Port-only (CLASSIC's screens, SPEC-menus.md): the transform the draws after it go through (none: the window's
+    /// pixels). CLASSIC's stage is laid out in 1998's pixels and scaled to the window by one, so its pictures and words
+    /// land at 0.7.3's fractional places, which RmlUi's pixel-snapped boxes can't. Only 2D affine transforms are drawn
+    /// as asked: a perspective's depth is left out.
+    /// </summary>
+    void SetTransform(const Rml::Matrix4f* transform) override;
+
+    /// <summary>
+    /// Port-only: RmlUi clips a transformed box's contents with a mask (its border box), drawn here as the scissor that
+    /// bounds it in the window's pixels (a pixel is in when its centre is): exact for CLASSIC's axis-aligned stage. An
+    /// inverse mask, or one with a radius, clips to its bounds' scissor too.
+    /// </summary>
+    void EnableClipMask(bool enable) override;
+    void RenderToClipMask(Rml::ClipMaskOperation operation, Rml::CompiledGeometryHandle geometry,
+                          Rml::Vector2f translation) override;
+
 private:
     /// <summary>Keeps <paramref name="texture"/> under a new handle.</summary>
     Rml::TextureHandle Keep(std::shared_ptr<const MCUiTexture> texture);
@@ -86,4 +105,26 @@ private:
     std::shared_ptr<MCUiDraws> _Frame;
     bool _ScissorOn = false;
     SDL_Rect _Scissor{};
+    /// <summary>The transform set (<see cref="SetTransform"/>); none: the window's pixels.</summary>
+    std::optional<Rml::Matrix4f> _Transform;
+    /// <summary>The clip mask's bounds while one is on (<see cref="EnableClipMask"/>); empty: clips everything.</summary>
+    bool _ClipOn = false;
+    SDL_Rect _Clip{};
+
+    /// <summary>A transformed draw's geometry kept for the next frame's same draw: its source, place and transform.</summary>
+    struct MCTransformed
+    {
+        Rml::Vector2f Translation;
+        Rml::Matrix4f Transform;
+        std::shared_ptr<const MCUiGeometry> Geometry;
+    };
+
+    std::unordered_map<Rml::CompiledGeometryHandle, MCTransformed> _TransformedOf;
+
+    /// <summary>The geometry <paramref name="geometry"/> moved by <paramref name="translation"/> through the transform.</summary>
+    std::shared_ptr<const MCUiGeometry> Transformed(Rml::CompiledGeometryHandle geometry, const MCUiGeometry& source,
+                                                    Rml::Vector2f translation);
+
+    /// <summary>The window pixels whose centres lie in the bounds of <paramref name="vertices"/> as drawn.</summary>
+    SDL_Rect Covered(const MCUiGeometry& source, Rml::Vector2f translation) const;
 };

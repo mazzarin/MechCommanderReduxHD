@@ -80,6 +80,14 @@ auto TacticalInterface() -> std::shared_ptr<MCTacticalInterface>
     return MCGameContext::Current().TacticalInterface();
 }
 
+int GInterfaceStyle = std::to_underlying(MCInterfaceStyle::Classic);
+
+auto InterfaceStyle() -> MCInterfaceStyle
+{
+    return GInterfaceStyle == std::to_underlying(MCInterfaceStyle::Modern) ? MCInterfaceStyle::Modern
+                                                                           : MCInterfaceStyle::Classic;
+}
+
 auto UpdateMouseStateCallback() -> void
 {
     if (Turn > 1)
