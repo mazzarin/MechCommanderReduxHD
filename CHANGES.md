@@ -86,9 +86,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   says VULKAN (FAILED), and HD OPTIONS shows the options only the GPU draws dimmed, each saying it needs VULKAN.
 - Palette changes appear on the next frame drawn instead of instantly.
 - **Redux HD.** Hold V in a mission to see how far the selected units' weapons reach: a thin ring on the ground for
-  each range the payload screen lists their weapons under (short, medium and long, in its colours), as far as the
-  farthest of them shoots. A weapon destroyed or out of ammo no longer counts. The Preferences screen's RANGE RINGS
-  turns it on or off; the key can be changed on the CONTROLS screen.
+  each range the payload screen lists their weapons under (short, medium and long, in the colours of the command
+  palette's S, M and L buttons), as far as the farthest of them shoots. With several units selected, each range is
+  one outline round their reach together. A weapon destroyed or out of ammo no longer counts. The Preferences
+  screen's RANGE RINGS turns it on or off; the key can be changed on the CONTROLS screen.
 
 ### Mouse
 

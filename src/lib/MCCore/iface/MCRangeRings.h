@@ -1,10 +1,11 @@
 #pragma once
 
-// Port-only (Redux HD): range rings. While the player holds RANGE RINGS (V), each selected unit shows how far its
-// weapons reach: a ring on the ground for each of the payload screen's range bands its working weapons are in (1998's
-// short, medium and long lists, which take a weapon by its long range: logistics/MCMechBay.h), at the farthest long
-// range among them, in the band's colour. A player option (PREFS "RangeRings", main/MCHdSettings.h): off by default,
-// on in the personal build.
+// Port-only (Redux HD): range rings. While the player holds RANGE RINGS (V), the selected units show how far their
+// weapons reach: each unit a ring on the ground for each of the payload screen's range bands its working weapons are in
+// (1998's short, medium and long lists, which take a weapon by its long range: logistics/MCMechBay.h), at the farthest
+// long range among them, in the colour of the command palette's button for that range (S, M or L). Several units'
+// rings of a band are drawn as one outline, the edge of their reach together. A player option (PREFS "RangeRings",
+// main/MCHdSettings.h): off by default, on in the personal build.
 
 class MCCamera;
 class MCMover;
@@ -45,7 +46,8 @@ namespace MCRangeRings
 
     /// <summary>
     /// Adds the selected units' rings to the draw list for <paramref name="camera"/> when they show, each following
-    /// the ground, under every unit and object, the markers and the interface.
+    /// the ground, under every unit and object, the markers and the interface; where a ring of one unit lies inside
+    /// another's of its band, it isn't drawn (each band one outline).
     /// </summary>
     void Draw(const MCCamera& camera);
 }

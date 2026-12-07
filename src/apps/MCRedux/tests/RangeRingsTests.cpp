@@ -64,42 +64,64 @@ namespace
     }
 
     /// <summary>
-    /// How many of <paramref name="samples"/> points round <paramref name="centre"/>, <paramref name="radius"/> away on
-    /// the ground, show <paramref name="color"/> on the main view's picture of the world (the pixel or one next to it).
+    /// Whether the ground's <paramref name="point"/> shows <paramref name="color"/> on the main view's picture of the
+    /// world (its pixel or one next to it).
     /// </summary>
-    int32_t RingPointsShowing(const MCVector3D& centre, float radius, uint8_t color, int32_t samples)
+    bool PointShowing(MCVector3D point, uint8_t color)
     {
         const std::shared_ptr<MCViewWindow> view = Eye()->View();
         REQUIRE(view != nullptr);
         const std::span<const uint8_t> world = view->WorldWindow->Bytes();
         const int32_t width = view->WorldWidth();
         const int32_t height = view->WorldHeight();
+        point.Z = MCTerrain::GetTerrainElevation(point);
+        const MCVector2D at = Eye()->Project(point);
+        const auto x = static_cast<int32_t>(std::lround(at.X));
+        const auto y = static_cast<int32_t>(std::lround(at.Y));
+
+        for (int32_t dy = -1; dy <= 1; dy++)
+        {
+            for (int32_t dx = -1; dx <= 1; dx++)
+            {
+                const int32_t px = x + dx;
+                const int32_t py = y + dy;
+
+                if (px >= 0 && px < width && py >= 0 && py < height &&
+                    world[static_cast<size_t>(py) * static_cast<size_t>(width) + static_cast<size_t>(px)] == color)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The ground's point <paramref name="angle"/> round <paramref name="centre"/>, <paramref name="radius"/> away.
+    /// </summary>
+    MCVector3D RoundPoint(const MCVector3D& centre, float radius, float angle)
+    {
+        return {centre.X + radius * std::cos(angle), centre.Y + radius * std::sin(angle), 0.0f};
+    }
+
+    /// <summary>The angle of sample <paramref name="sample"/> of <paramref name="samples"/> round a ring.</summary>
+    float SampleAngle(int32_t sample, int32_t samples)
+    {
+        return 2.0f * std::numbers::pi_v<float> * static_cast<float>(sample) / static_cast<float>(samples);
+    }
+
+    /// <summary>
+    /// How many of <paramref name="samples"/> points round <paramref name="centre"/>, <paramref name="radius"/> away on
+    /// the ground, show <paramref name="color"/> on the main view's picture of the world.
+    /// </summary>
+    int32_t RingPointsShowing(const MCVector3D& centre, float radius, uint8_t color, int32_t samples)
+    {
         int32_t showing = 0;
 
         for (int32_t sample = 0; sample < samples; sample++)
         {
-            const float angle =
-                2.0f * std::numbers::pi_v<float> * static_cast<float>(sample) / static_cast<float>(samples);
-            MCVector3D point(centre.X + radius * std::cos(angle), centre.Y + radius * std::sin(angle), 0.0f);
-            point.Z = MCTerrain::GetTerrainElevation(point);
-            const MCVector2D at = Eye()->Project(point);
-            const auto x = static_cast<int32_t>(std::lround(at.X));
-            const auto y = static_cast<int32_t>(std::lround(at.Y));
-            bool found = false;
-
-            for (int32_t dy = -1; dy <= 1 && !found; dy++)
-            {
-                for (int32_t dx = -1; dx <= 1 && !found; dx++)
-                {
-                    const int32_t px = x + dx;
-                    const int32_t py = y + dy;
-                    found =
-                        px >= 0 && px < width && py >= 0 && py < height &&
-                        world[static_cast<size_t>(py) * static_cast<size_t>(width) + static_cast<size_t>(px)] == color;
-                }
-            }
-
-            showing += found ? 1 : 0;
+            showing += PointShowing(RoundPoint(centre, radius, SampleAngle(sample, samples)), color) ? 1 : 0;
         }
 
         return showing;
@@ -159,8 +181,9 @@ TEST_CASE("range rings: the option is off by default, on in the personal build, 
 /// <summary>
 /// Mission 1 on the CPU: the lead mech's rings are its payload lists' farthest long ranges, each band's in its colour
 /// (a weapon disabled or out of shots leaves its band's ring when it was the band's only one). Held V draws them round
-/// the selected lead at those radii on the ground; V let go (shift held by then), the option off, or a text line taking
-/// V's key-up, none. With --shots, the view without and with the rings.
+/// the selected lead at those radii on the ground, and with a teammate selected too, its ring and the teammate's of a
+/// band as one outline; V let go (shift held by then), the option off, or a text line taking V's key-up, none. With
+/// --shots, the view without and with the rings.
 /// </summary>
 TEST_CASE_ISOLATED("range rings: held V draws the selected mech's rings at its weapons' long ranges")
 {
@@ -177,7 +200,7 @@ TEST_CASE_ISOLATED("range rings: held V draws the selected mech's rings at its w
     const auto lead = std::dynamic_pointer_cast<MCBattleMech>(GetMoverFromPartId(MCMover::FirstPartId));
     REQUIRE(lead != nullptr);
 
-    // Its rings: the payload screen's lists' reach, short first, each band's colour the payload's.
+    // Its rings: the payload screen's lists' reach, short first, each band's colour the command palette's S, M or L.
     const std::vector<MCRing> rings = MCRangeRings::RingsOf(*lead);
     REQUIRE(!rings.empty());
     CHECK(rings == PayloadRings(*lead));
@@ -203,9 +226,9 @@ TEST_CASE_ISOLATED("range rings: held V draws the selected mech's rings at its w
 
     CHECK(mostRings >= 2);
 
-    CHECK_EQ(MCRangeRings::ColorOf(MCFitList::ShortRange), uint8_t{0xe1});
-    CHECK_EQ(MCRangeRings::ColorOf(MCFitList::MediumRange), uint8_t{0xe3});
-    CHECK_EQ(MCRangeRings::ColorOf(MCFitList::LongRange), uint8_t{0xae});
+    CHECK_EQ(MCRangeRings::ColorOf(MCFitList::ShortRange), uint8_t{0xe2});
+    CHECK_EQ(MCRangeRings::ColorOf(MCFitList::MediumRange), uint8_t{0xe5});
+    CHECK_EQ(MCRangeRings::ColorOf(MCFitList::LongRange), uint8_t{0xee});
 
     // A band's weapons all disabled: its ring goes; they work again, it's back.
     {
@@ -316,6 +339,79 @@ TEST_CASE_ISOLATED("range rings: held V draws the selected mech's rings at its w
     {
         MCTest::Scope scope(std::format("band {}", static_cast<int32_t>(ring.Band)));
         CHECK(showing(ring) >= Samples * 3 / 4);
+    }
+
+    // A teammate selected too, its ring of the lead's band crossing the lead's: one outline, the edge of their reach
+    // together (the lead's ring not drawn inside the teammate's, drawn outside it); the teammate let go, the whole
+    // ring.
+    {
+        constexpr float Margin = 12.0f;
+        constexpr int32_t EdgeSamples = Samples * 2;
+        const MCRing& leadRing = rings.front();
+        const uint8_t color = MCRangeRings::ColorOf(leadRing.Band);
+        const auto apart = [&](const MCVector3D& point, const MCVector3D& from)
+        { return std::hypot(point.X - from.X, point.Y - from.Y); };
+        std::shared_ptr<MCMover> mate;
+        float mateRadius = 0.0f;
+
+        for (int32_t part = MCMover::FirstPartId + 1; part < MCMover::EndPartId && mate == nullptr; part++)
+        {
+            const std::shared_ptr<MCMover> mover = GetMoverFromPartId(part);
+
+            if (mover == nullptr || mover->GetTeam() != lead->GetTeam() || mover->IsDestroyed() != 0)
+            {
+                continue;
+            }
+
+            const float between = apart(mover->Position, lead->Position);
+
+            for (const MCRing& ring : MCRangeRings::RingsOf(*mover))
+            {
+                if (ring.Band == leadRing.Band && between > std::abs(ring.Radius - leadRing.Radius) + Margin &&
+                    between < ring.Radius + leadRing.Radius - Margin)
+                {
+                    mate = mover;
+                    mateRadius = ring.Radius;
+                }
+            }
+        }
+
+        REQUIRE(mate != nullptr);
+        iface->SelectMech(mate->PartId);
+        iface->CommandParser->AddSubject(mate->PartId);
+        MCTestGame::RunFrame(frame);
+        int32_t inside = 0;
+        int32_t insideShowing = 0;
+        int32_t outside = 0;
+        int32_t outsideShowing = 0;
+
+        for (int32_t sample = 0; sample < EdgeSamples; sample++)
+        {
+            const MCVector3D point = RoundPoint(lead->Position, leadRing.Radius, SampleAngle(sample, EdgeSamples));
+            const float fromMate = apart(point, mate->Position);
+
+            if (fromMate < mateRadius - Margin)
+            {
+                inside++;
+                insideShowing += PointShowing(point, color) ? 1 : 0;
+            }
+            else if (fromMate > mateRadius + Margin)
+            {
+                outside++;
+                outsideShowing += PointShowing(point, color) ? 1 : 0;
+            }
+        }
+
+        REQUIRE(inside > 0);
+        REQUIRE(outside > 0);
+        CHECK(insideShowing <= inside / 4);
+        CHECK(outsideShowing >= outside * 3 / 4);
+
+        iface->ClearMechSelection();
+        iface->SelectMech(lead->PartId);
+        iface->CommandParser->AddSubject(lead->PartId);
+        MCTestGame::RunFrame(frame);
+        CHECK(showing(leadRing) >= Samples * 3 / 4);
     }
 
     // The option off: none, held or not.
