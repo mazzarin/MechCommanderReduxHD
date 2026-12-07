@@ -3,11 +3,13 @@
 #include "TestGame.h"
 #include "abl/MCAblCompiler.h"
 #include "abl/MCAblRuntime.h"
+#include "abl/MCAblScanner.h"
 #include "fakes/MCMemoryFileSource.h"
 #include "lib/MCFastFile.h"
 #include "lib/MCFastFileSet.h"
 #include "lib/MCFitIniFile.h"
 #include "main/MCGameContext.h"
+#include "object/MCMoverGroup.h"
 
 // ABL: what AblInit makes and AblClose takes down, the scanner and the compiler. Expected values come from the language as the retail scripts use it and from the original's error
 // table (MCAblSyntaxError).
@@ -720,4 +722,72 @@ TEST_CASE("game: every retail mission's ABL compiles: its libraries, its script 
 
     std::cout << std::format("  {} missions, {} different modules\n", missionCount, modulesCompiled.size());
     CHECK(missionCount > 30);
+}
+
+/// <summary>
+/// OB-281 (fixed): Gold's salvage rig convoy (MCX0202): each of its escorts' unit names (getVehicleID(force, group,
+/// member)) names a rig of the convoy, the mission's Clan group 1, by its slot; 1998's tests "is my rig captured?" named
+/// the group by its unit list number (CLAN_STAR1, 166), units no mission has, so never passed.
+/// </summary>
+TEST_CASE("game: Gold's salvage rig escorts ask after the rigs of their own convoy")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    MCTestContextScope scope;
+
+    // The convoy: the mission's Clan group 1, a rig in each slot it lists.
+    constexpr int32_t ConvoyGroup = 1;
+    MCFitIniFile mission;
+    REQUIRE_EQ(mission.Open("data\\missions\\mcx0202.fit"), NO_ERR);
+    REQUIRE_EQ(mission.SeekBlock(std::format("Commander1Group:{}", ConvoyGroup)), NO_ERR);
+    std::array<int32_t, MCMoverGroup::MaxMovers> rigs{};
+    REQUIRE(mission.ReadArray<int32_t>("Mates", rigs));
+
+    constexpr auto Escorts = std::to_array<std::string_view>(
+        {"mx0202escort", "mx0202escort2", "mx0202escort3", "mx0202escorta", "mx0202escortb", "mx0202escortc"});
+    // Each escort names a rig to escort and asks whether one is captured, at least.
+    constexpr size_t LeastNamesAnEscort = 2;
+    size_t names = 0;
+
+    for (const std::string_view escort : Escorts)
+    {
+        MCTest::Scope entry(escort);
+        MCAblDirectives directives;
+        MCAblScanner scanner(directives, false);
+        REQUIRE(scanner.Open(std::format("data\\missions\\warriors\\{}.abl", escort)));
+        const auto next = [&scanner]()
+        {
+            scanner.Next();
+            return scanner.Token();
+        };
+
+        // Each call in the brain's own file: getVehicleID ( force , group , member ).
+        for (MCAblToken token = next(); token != MCAblToken::Eof; token = next())
+        {
+            if (token != MCAblToken::Identifier || scanner.Word() != "getvehicleid" || scanner.FileNumber() != 0)
+            {
+                continue;
+            }
+
+            REQUIRE_EQ(next(), MCAblToken::LParen);
+            next();
+            REQUIRE_EQ(next(), MCAblToken::Comma);
+            REQUIRE_EQ(next(), MCAblToken::Number);
+            CHECK_EQ(scanner.Literal().Integer, ConvoyGroup);
+            REQUIRE_EQ(next(), MCAblToken::Comma);
+            REQUIRE_EQ(next(), MCAblToken::Number);
+            const int32_t member = scanner.Literal().Integer;
+            REQUIRE(member >= 0);
+            REQUIRE(static_cast<size_t>(member) < rigs.size());
+            CHECK(rigs[static_cast<size_t>(member)] > 0);
+            names++;
+        }
+    }
+
+    CHECK(names >= Escorts.size() * LeastNamesAnEscort);
+    std::cout << std::format("  {} escorts, {} rigs named\n", Escorts.size(), names);
 }
