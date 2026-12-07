@@ -1181,6 +1181,14 @@ TEST_CASE("co-op: the seat, seat table, save and order messages carry what they 
                                .Place = MCCoopBayList::Spare,
                                .Value = 7};
     CHECK(MCReadCoopOrder(MCCoopOrderMessage(bayOrder)) == std::optional(bayOrder));
+    // A MechWarrior moved: both 'Mechs' rows and files.
+    const MCCoopOrder moveOrder{.Number = 5,
+                                .Op = MCCoopOp::MovePilot,
+                                .Index = 0,
+                                .Other = 1,
+                                .Name = "Commando A",
+                                .OtherName = "Firestarter W"};
+    CHECK(MCReadCoopOrder(MCCoopOrderMessage(moveOrder)) == std::optional(moveOrder));
     // No number; an operation, kind or list unknown; a place before the first; none of a thing, or more than a deal's
     // most; a setting below zero.
     const auto changed = [&order](auto change)
@@ -1446,19 +1454,19 @@ namespace
         void CheckAsScreen(const BayGive& give, MCCoopAnswer expected, const BayCalls& calls)
         {
             const BaySeen before = Seen(*_OrderSeat);
-            CHECK_EQ(Answer(give), expected);
-            const BaySeen ordered = Seen(*_OrderSeat);
-            StoreBack();
-
-            {
-                const MCCoopSeatInUse inUse(*_ScreenSeat);
-                calls(*GlobalLog());
-            }
-
-            const BaySeen screened = Seen(*_ScreenSeat);
-            CHECK_EQ(ordered.Text, screened.Text);
-            CHECK(ordered.Image == screened.Image);
+            const BaySeen ordered = GivenAsScreen(give, expected, calls);
             CHECK(ordered.Text != before.Text);
+        }
+
+        /// <summary>
+        /// As <see cref="CheckAsScreen"/>, for a change the bay's text doesn't show (a MechWarrior's place): the seat's
+        /// image not as before.
+        /// </summary>
+        void CheckImageAsScreen(const BayGive& give, MCCoopAnswer expected, const BayCalls& calls)
+        {
+            const BaySeen before = Seen(*_OrderSeat);
+            const BaySeen ordered = GivenAsScreen(give, expected, calls);
+            CHECK(ordered.Image != before.Image);
         }
 
         /// <summary><paramref name="give"/> answered <paramref name="expected"/> (refused, not there): nothing changed.</summary>
@@ -1486,6 +1494,27 @@ namespace
         }
 
     private:
+        /// <summary>
+        /// <paramref name="give"/> done on the order's copy, then <paramref name="calls"/> on the screen's: the order
+        /// answered <paramref name="expected"/>, and both copies the same after; the order's copy as it is then.
+        /// </summary>
+        BaySeen GivenAsScreen(const BayGive& give, MCCoopAnswer expected, const BayCalls& calls)
+        {
+            CHECK_EQ(Answer(give), expected);
+            BaySeen ordered = Seen(*_OrderSeat);
+            StoreBack();
+
+            {
+                const MCCoopSeatInUse inUse(*_ScreenSeat);
+                calls(*GlobalLog());
+            }
+
+            const BaySeen screened = Seen(*_ScreenSeat);
+            CHECK_EQ(ordered.Text, screened.Text);
+            CHECK(ordered.Image == screened.Image);
+            return ordered;
+        }
+
         /// <summary>The store's parts' counts as they were.</summary>
         void StoreBack()
         {
@@ -2172,6 +2201,129 @@ TEST_CASE_ISOLATED("game: co-op 'Mech bay: a part taken out through an order goe
             return uint8_t{0};
         });
     bay.CheckNothingDone(takeOut(engine, 0), MCCoopAnswer::NotThere);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a MechWarrior moved from one force 'Mech into
+/// another through an order, in one step, does what the screen's move does (out of the first, the second's MechWarrior
+/// to the spares, aboard the second). Onto the same 'Mech, or from one carrying none, it's refused; 'Mechs not as named
+/// (the guest's view behind) aren't there. Nothing changes then.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op 'Mech bay: a MechWarrior moved through an order moves as the screen's, in one step")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const StartedCampaign started;
+    BayTest bay(TwoMechSeat, [](MCLogistics&) {});
+    const auto callsignAboard = [](const MCLogistics& logistics, size_t mech)
+    {
+        std::shared_ptr<MCLogWarrior> pilot;
+        logistics.AssignedWarriorList->GetWarriorInfo(logistics.ForceMechList->Mechs[mech]->PilotIndex, pilot);
+        return pilot != nullptr ? pilot->Callsign : std::string();
+    };
+
+    const std::pair<std::string, std::string> before = bay.OnOrderCopy(
+        [&callsignAboard](MCLogistics& logistics)
+        {
+            REQUIRE_EQ(logistics.ForceMechList->Mechs.size(), 2u);
+            return std::pair{callsignAboard(logistics, 0), callsignAboard(logistics, 1)};
+        });
+    REQUIRE(!before.first.empty());
+    REQUIRE(!before.second.empty());
+
+    // The screen's: out of the first, the second's MechWarrior out to the spares, aboard the second.
+    bay.CheckImageAsScreen([] { return MCCoopOrders::MovePilot(0, 1); }, MCCoopAnswer::Done,
+                           [](MCLogistics& logistics)
+                           {
+                               MCLogMech& from = *logistics.ForceMechList->Mechs[0];
+                               MCLogMech& to = *logistics.ForceMechList->Mechs[1];
+                               const std::shared_ptr<MCLogWarrior> pilot = MCMechBay::PilotOut(from);
+                               REQUIRE(pilot != nullptr);
+                               logistics.NumberPilots();
+                               REQUIRE(MCMechBay::PilotOut(to) != nullptr);
+                               logistics.NumberPilots();
+                               MCMechBay::Assign(*pilot);
+                               MCMechBay::Board(*pilot, to, to.SlotIndex);
+                               logistics.NumberPilots();
+                           });
+    bay.OnOrderCopy(
+        [&](MCLogistics& logistics)
+        {
+            CHECK_EQ(callsignAboard(logistics, 0), std::string());
+            CHECK_EQ(callsignAboard(logistics, 1), before.first);
+            CHECK(std::ranges::contains(logistics.WarriorList->Warriors, before.second, &MCLogWarrior::Callsign));
+            return 0;
+        });
+
+    // Onto the same 'Mech; from one carrying none; 'Mechs not as named.
+    bay.CheckNothingDone([] { return MCCoopOrders::MovePilot(1, 1); }, MCCoopAnswer::Refused);
+    bay.CheckNothingDone([] { return MCCoopOrders::MovePilot(0, 1); }, MCCoopAnswer::Refused);
+    const MCCoopOrder renamed{.Number = 1,
+                              .Op = MCCoopOp::MovePilot,
+                              .Index = 1,
+                              .Other = 0,
+                              .Name = "Firestarter W",
+                              .OtherName = "Firestarter W"};
+    bay.CheckNothingDone(renamed, MCCoopAnswer::NotThere);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): 1998's REFIT ALL (the CLASSIC 'MECH BAY's)
+/// through an order refits from the spares alone as the screen's does, and its question's OK through another takes off
+/// what is still damaged as the screen's. A 'Mech not there isn't.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op 'Mech bay: 1998's REFIT ALL and its OK through orders refit and strip as the screen's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const StartedCampaign started;
+    const auto force = MCCoopBayList::Force;
+    const auto damaged = [](MCLogistics& logistics) { return MCMechBay::ItemsDamaged(FirstForceMech(logistics)); };
+
+    // From a spare: refitted, the spare used.
+    uint8_t weapon = 0;
+    BayTest spare(OneMechSeat,
+                  [&weapon](MCLogistics& logistics) { weapon = DamageWeapon(FirstForceMech(logistics), true, 1); });
+    spare.CheckAsScreen([force] { return MCCoopOrders::RefitSpares(force, 0); }, MCCoopAnswer::Done,
+                        [](MCLogistics& logistics)
+                        {
+                            std::vector<std::shared_ptr<MCLogInventoryItem>> used;
+                            static_cast<void>(MCMechBay::Refit(FirstForceMech(logistics), used));
+                        });
+    spare.OnOrderCopy(
+        [&damaged, weapon](MCLogistics& logistics)
+        {
+            CHECK(!damaged(logistics));
+            CHECK_EQ(SparesOf(weapon), 0);
+            return 0;
+        });
+
+    // No spare: the question's OK takes the damaged weapon off.
+    BayTest none(OneMechSeat,
+                 [&weapon](MCLogistics& logistics) { weapon = DamageWeapon(FirstForceMech(logistics), true, 0); });
+    const int32_t fitted = none.OnOrderCopy([&weapon](MCLogistics& logistics)
+                                            { return FirstForceMech(logistics).Inventory->GetItemCount(weapon); });
+    none.CheckAsScreen([force] { return MCCoopOrders::StripUnrepaired(force, 0); }, MCCoopAnswer::Done,
+                       [](MCLogistics& logistics)
+                       {
+                           MCMechBay::StripUnrepaired(FirstForceMech(logistics));
+                           logistics.ReIndexInventory();
+                       });
+    none.OnOrderCopy(
+        [&damaged, weapon, fitted](MCLogistics& logistics)
+        {
+            CHECK(!damaged(logistics));
+            CHECK_EQ(FirstForceMech(logistics).Inventory->GetItemCount(weapon), fitted - 1);
+            return 0;
+        });
+    none.CheckNothingDone([force] { return MCCoopOrders::StripUnrepaired(force, 1); }, MCCoopAnswer::NotThere);
+    none.CheckNothingDone([force] { return MCCoopOrders::RefitSpares(force, 1); }, MCCoopAnswer::NotThere);
 }
 
 /// <summary>
