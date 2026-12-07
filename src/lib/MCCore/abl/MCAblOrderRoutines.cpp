@@ -9,6 +9,7 @@
 #include "lib/MCFile.h"
 #include "lib/MCFrameOfRef.h"
 #include "lib/MCVector2D.h"
+#include "main/MCPreviewMap.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCArtillery.h"
@@ -404,8 +405,9 @@ auto ExecHbObjectChangeSides(MCAblRuntime& abl) -> void
     }
 
     // Port-only (Redux HD): side 3 is the map's third side, whatever its allegiance: its ally's alongside a team
-    // (MCMatchFeature::AlliedSide, MCThirdSide::Alignment).
-    if (alignment == MCRenegadesAlignment && MultiPlayer() != nullptr)
+    // (MCMatchFeature::AlliedSide, MCThirdSide::Alignment), in a match and in its map's preview, whose forces load as
+    // its match's.
+    if (alignment == MCRenegadesAlignment && (MultiPlayer() != nullptr || MCPreviewMap::Running()))
     {
         alignment = ThirdSideAlignment();
     }
