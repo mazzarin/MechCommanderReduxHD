@@ -1126,14 +1126,15 @@ TEST_CASE("co-op: the seat, seat table, save and order messages carry what they 
     CHECK(!MCReadCoopImage(withField(answerAt, uint8_t{4})).has_value());
     CHECK(!MCReadCoopImage(withField(sizeof(MCFIGuaranteedMessageHeader), uint8_t{'g'})).has_value());
 
-    // An order: its number, operation, kind, indexes, count and the thing's name.
+    // An order: its number, operation, kind, indexes, count and the things' names.
     const MCCoopOrder order{.Number = 3,
                             .Op = MCCoopOp::BoardPilot,
                             .Kind = MCCoopUnitKind::Mech,
                             .Index = 2,
                             .Other = 1,
                             .Count = 1,
-                            .Name = "HUNTER"};
+                            .Name = "HUNTER",
+                            .OtherName = "atlas"};
     const std::vector<uint8_t> orderMessage = MCCoopOrderMessage(order);
     CHECK_EQ(LinkupHeaderOf(orderMessage), GuaranteedHeader(MCMPMessageType::CoopOrder));
     CHECK(MCReadCoopOrder(orderMessage) == std::optional(order));

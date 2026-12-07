@@ -49,6 +49,10 @@ namespace
     /// <summary>MCMission::EndScenarioRequested's value for an end the network asks for (a quit's is -1).</summary>
     constexpr int32_t EndFromNetwork = 1;
 
+    /// <summary>The game's string "%s has left the game.", and the longest it's read.</summary>
+    constexpr uint32_t PlayerLeftString = 0x382;
+    constexpr int PlayerLeftStringLength = 0xfe;
+
     /// <summary>The names of the three groups the server makes.</summary>
     constexpr std::string_view AllPlayerGroupName = "AllPlayerGroup";
     constexpr std::string_view InnerSphereGroupName = "InnerSphereGroup";
@@ -1614,6 +1618,15 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
                 playerID == hostId ? "host" : "server");
         Mission()->EndScenarioRequested = EndFromNetwork;
         CoopHostGone = true;
+
+        // Each game says it for itself (the original's "... has left the game."), no server being left to say it.
+        if (leaving != nullptr)
+        {
+            ShowChat(MCFormatPrintf(LoadGameString(PlayerLeftString, PlayerLeftStringLength).c_str(),
+                                    MCChatView::AsNameBytes(leaving->Name).c_str()),
+                     MCChatKind::Notice);
+        }
+
         return;
     }
 
@@ -1636,7 +1649,8 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
             // Port-only (Redux HD): marked the game's notice, as is the new server's line (MCChatKind); the name in the
             // chat's 1998 bytes (the WIP 15 review), as a said line's sender's.
             SendChat(0,
-                     MCFormatPrintf(LoadGameString(0x382, 0xfe).c_str(), MCChatView::AsNameBytes(player->Name).c_str()),
+                     MCFormatPrintf(LoadGameString(PlayerLeftString, PlayerLeftStringLength).c_str(),
+                                    MCChatView::AsNameBytes(player->Name).c_str()),
                      MCChatKind::Notice);
 
             // Port-only (Redux HD): the new server says so on a line of its own, the original's for a new server

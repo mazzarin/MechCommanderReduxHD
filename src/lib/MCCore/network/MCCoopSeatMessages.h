@@ -236,6 +236,10 @@ struct MCCoopOrder
     int16_t Count = 1;
     /// <summary>The name of the thing as the guest sees it (a unit's or variant's file, a pilot's callsign), checked.</summary>
     std::string Name;
+    /// <summary>
+    /// The name of the other thing (Other) as the guest sees it, checked: a MechWarrior's 'Mech's file (BoardPilot).
+    /// </summary>
+    std::string OtherName;
     /// <summary>A 'Mech bay order's: the list its mech (Index) is in.</summary>
     MCCoopBayList Place = MCCoopBayList::Force;
     /// <summary>A 'Mech bay order's setting: a knob's place, a fitted copy's item number, the refit question's answer.</summary>

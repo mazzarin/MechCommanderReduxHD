@@ -753,6 +753,21 @@ public:
     /// </summary>
     int32_t SendChat(uint32_t toID, std::string_view text, MCChatKind kind = MCChatKind::Said);
 
+    /// <summary>
+    /// Port-only (Redux HD): shows chat <paramref name="text"/> on this game alone, as <paramref name="kind"/>: what each
+    /// game says for itself when no game can say it for everyone (a co-op mission's host gone, PlayerLeftGame).
+    /// </summary>
+    void ShowChat(std::string_view text, MCChatKind kind);
+
+    /// <summary>
+    /// Port-only (Redux HD): chat <paramref name="text"/> to <paramref name="toID"/> as <paramref name="kind"/> built in
+    /// the message buffer (<see cref="SendChat"/>'s); its size.
+    /// </summary>
+    uint32_t BuildChat(uint32_t toID, std::string_view text, MCChatKind kind);
+
+    /// <summary>Port-only (Redux HD): the chat line built (<see cref="BuildChat"/>, <paramref name="size"/> bytes) shown here.</summary>
+    void ShowBuiltChat(uint32_t size);
+
     /// <summary>Port: first sends the server this build's rules (<see cref="SendPlayerRules"/>).</summary>
     int32_t SendPlayerCheckIn();
 

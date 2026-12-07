@@ -294,13 +294,17 @@ namespace
         return MCCoopAnswer::Done;
     }
 
-    /// <summary>The spare MechWarrior <paramref name="order"/> puts aboard a force 'Mech (MCLogisticsTabs::BoardPilot's).</summary>
+    /// <summary>
+    /// The spare MechWarrior <paramref name="order"/> puts aboard a force 'Mech (MCLogisticsTabs::BoardPilot's): both as
+    /// the guest saw them (the 'Mech by its file: an order before it may have moved the force's).
+    /// </summary>
     MCCoopAnswer DoBoardPilot(MCLogistics& logistics, const MCCoopOrder& order)
     {
         const std::shared_ptr<MCLogWarrior> warrior = At(logistics.WarriorList->Warriors, order.Index);
         const std::shared_ptr<MCLogMech> mech = At(logistics.ForceMechList->Mechs, order.Other);
 
-        if (warrior == nullptr || mech == nullptr || warrior->Callsign != order.Name || warrior->Assigned)
+        if (warrior == nullptr || mech == nullptr || warrior->Callsign != order.Name || warrior->Assigned ||
+            mech->FileName != order.OtherName)
         {
             return MCCoopAnswer::NotThere;
         }
@@ -855,6 +859,9 @@ std::optional<MCCoopAnswer> MCCoopOrders::BoardPilot(int16_t spare, int16_t mech
                                               [](const MCLogWarrior& warrior) { return warrior.Callsign; })
                                      : "");
     order.Other = mech;
+    order.OtherName = logistics != nullptr ? NameAt(logistics->ForceMechList->Mechs, mech,
+                                                    [](const MCLogMech& held) { return held.FileName; })
+                                           : "";
     return Give(std::move(order));
 }
 

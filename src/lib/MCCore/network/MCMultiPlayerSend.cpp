@@ -202,13 +202,8 @@ std::span<uint8_t> MCMultiPlayer::Outgoing(size_t size)
     return std::span(MsgBuffer).first(size);
 }
 
-int32_t MCMultiPlayer::SendChat(uint32_t toID, std::string_view text, MCChatKind kind)
+uint32_t MCMultiPlayer::BuildChat(uint32_t toID, std::string_view text, MCChatKind kind)
 {
-    if (SessionManager == nullptr)
-    {
-        return -1;
-    }
-
     constexpr size_t textOffset = sizeof(MCMPChatMessage);
     text = text.substr(0, MsgBufferSize - textOffset - 1 - MCChatTrailerSize);
     StartGuaranteedMessage(MCMPMessageType::Chat);
@@ -219,19 +214,45 @@ int32_t MCMultiPlayer::SendChat(uint32_t toID, std::string_view text, MCChatKind
     // Port-only (Redux HD): the line's kind after its NUL (MCChatKind), which every receiver's text ends before.
     MsgBuffer[end + 1] = MCChatTrailerMark;
     MsgBuffer[end + 2] = static_cast<uint8_t>(kind);
-    const auto size = static_cast<uint32_t>(end + 1 + MCChatTrailerSize);
+    return static_cast<uint32_t>(end + 1 + MCChatTrailerSize);
+}
+
+void MCMultiPlayer::ShowBuiltChat(uint32_t size)
+{
+    const uint32_t myID = SessionManager->MyPlayer()->Id;
+    MCFidpMessage message(myID, 0x200);
+    message.FromID = myID;
+    message.SetMessageBuffer(Built(size));
+    ChatCallback(message);
+}
+
+int32_t MCMultiPlayer::SendChat(uint32_t toID, std::string_view text, MCChatKind kind)
+{
+    if (SessionManager == nullptr)
+    {
+        return -1;
+    }
+
+    const uint32_t size = BuildChat(toID, text, kind);
     SessionManager->SendMessageToGroup(toID, Outgoing(size));
 
     if (HandleOwnMessages)
     {
-        const uint32_t myID = SessionManager->MyPlayer()->Id;
-        MCFidpMessage message(myID, 0x200);
-        message.FromID = myID;
-        message.SetMessageBuffer(Built(size));
-        ChatCallback(message);
+        ShowBuiltChat(size);
     }
 
     return 0;
+}
+
+void MCMultiPlayer::ShowChat(std::string_view text, MCChatKind kind)
+{
+    if (SessionManager == nullptr || SessionManager->MyPlayer() == nullptr)
+    {
+        SDL_Log("MCMultiPlayer: chat line not shown, no session: %.*s", static_cast<int>(text.size()), text.data());
+        return;
+    }
+
+    ShowBuiltChat(BuildChat(0, text, kind));
 }
 
 int32_t MCMultiPlayer::SendPlayerRules()

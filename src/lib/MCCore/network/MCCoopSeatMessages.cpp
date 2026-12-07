@@ -312,6 +312,7 @@ MCCoopAssembly::MCTaken MCCoopAssembly::Take(MCCoopImagePiece piece, std::vector
 std::vector<uint8_t> MCCoopOrderMessage(const MCCoopOrder& order)
 {
     const std::string_view name = CutName(order.Name);
+    const std::string_view otherName = CutName(order.OtherName);
     MCMPCoopOrderMessage head;
     head.Header = GuaranteedHeader(MCMPMessageType::CoopOrder);
     head.Number = order.Number;
@@ -323,9 +324,11 @@ std::vector<uint8_t> MCCoopOrderMessage(const MCCoopOrder& order)
     head.Place = static_cast<uint8_t>(order.Place);
     head.Value = order.Value;
     head.NameLength = static_cast<uint8_t>(name.size());
+    head.OtherNameLength = static_cast<uint8_t>(otherName.size());
     std::vector<uint8_t> bytes;
     AppendLinkupMessage(bytes, head);
     AppendText(bytes, name);
+    AppendText(bytes, otherName);
     return bytes;
 }
 
@@ -339,11 +342,13 @@ std::optional<MCCoopOrder> MCReadCoopOrder(std::span<const uint8_t> message)
     const auto head = ReadLinkupMessage<MCMPCoopOrderMessage>(message);
     size_t at = sizeof(MCMPCoopOrderMessage);
     std::optional<std::string> name = ReadName(message, at, head.NameLength);
+    std::optional<std::string> otherName =
+        name.has_value() ? ReadName(message, at, head.OtherNameLength) : std::nullopt;
 
-    if (!name.has_value() || at != message.size() || head.Number == 0 || head.Op >= MCCoopOps ||
-        head.Kind > static_cast<uint8_t>(MCCoopUnitKind::Vehicle) || head.Index < 0 || head.Other < 0 ||
-        head.Count < 1 || head.Count > MostOrderCount || head.Place > static_cast<uint8_t>(MCCoopBayList::Spare) ||
-        head.Value < 0)
+    if (!name.has_value() || !otherName.has_value() || at != message.size() || head.Number == 0 ||
+        head.Op >= MCCoopOps || head.Kind > static_cast<uint8_t>(MCCoopUnitKind::Vehicle) || head.Index < 0 ||
+        head.Other < 0 || head.Count < 1 || head.Count > MostOrderCount ||
+        head.Place > static_cast<uint8_t>(MCCoopBayList::Spare) || head.Value < 0)
     {
         return std::nullopt;
     }
@@ -355,6 +360,7 @@ std::optional<MCCoopOrder> MCReadCoopOrder(std::span<const uint8_t> message)
                        .Other = head.Other,
                        .Count = head.Count,
                        .Name = std::move(*name),
+                       .OtherName = std::move(*otherName),
                        .Place = static_cast<MCCoopBayList>(head.Place),
                        .Value = head.Value};
 }

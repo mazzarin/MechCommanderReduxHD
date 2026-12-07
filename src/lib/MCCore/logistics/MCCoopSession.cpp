@@ -1704,14 +1704,36 @@ void MCCoopSession::ApplyResults()
         logistics->PurPilotList->SetPilotStatus(pilot, MCPurPilotData::Killed);
     }
 
+    // No seat's results read: the campaign stays where it was on every game, as after a lost mission (only a seat's
+    // read moves the logistics to the next mission: a new one's is none).
+    if (applied == 0)
+    {
+        SDL_Log("Co-op: campaign %s took mission %d's results on no seat: it stays at mission %d",
+                session.Campaign.Id.c_str(), after.Mission, session.Campaign.Mission);
+        return;
+    }
+
     // The campaign at its next mission, the deal's turn a seat on; saved (its serial on), kept, each seat held as its
     // image reads (as every guest holds it), and sent.
+    const int32_t missionBefore = session.Campaign.Mission;
+    const uint32_t dealTurnBefore = session.Campaign.DealTurn;
     session.Campaign.Mission = logistics->CurrentMission;
     session.Campaign.RotateDeal();
 
     if (!session.Commit())
     {
-        SDL_Log("Co-op: campaign %s wasn't saved after mission %d", session.Campaign.Id.c_str(), after.Mission);
+        // Not saved, so not sent: the host holds again what its guests do, the seats as their images (unchanged) read.
+        SDL_Log("Co-op: campaign %s wasn't saved after mission %d: its results are dropped, the campaign kept at "
+                "mission %d",
+                session.Campaign.Id.c_str(), after.Mission, missionBefore);
+        session.Campaign.Mission = missionBefore;
+        session.Campaign.DealTurn = dealTurnBefore;
+
+        for (size_t seat = 0; seat < session.Campaign.Seats.size(); seat++)
+        {
+            session.ReadSeatBack(seat);
+        }
+
         return;
     }
 

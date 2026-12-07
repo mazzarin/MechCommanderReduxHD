@@ -681,6 +681,9 @@ namespace
                 std::format("it isn't a packet file, or its checksum is wrong ({})", CodeText(opened)));
         }
 
+        // Each packet (its header, a seat's image) unpacks to a seat's image at most: a packet claiming more is refused
+        // before its size is allocated (PacketBytes), as a seat's save's are.
+        file.SetMostUnpacked(MostSeatPacket);
         std::optional<std::vector<uint8_t>> headerBytes = PacketBytes(file, HeaderPacket);
         MCFitIniFile header;
 
