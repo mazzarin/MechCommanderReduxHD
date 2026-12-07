@@ -157,7 +157,7 @@ body.over-battle .obj-head, body.over-battle .strip, body.over-battle .mc-plate,
 
 /* Port-only (SPEC-rematch.md): the results' line of the others' choices under the title, each name in its colour with
    its choice in small caps (REMATCH's in cream), what the line says at its right end. */
-.choices { display: flex; flex-direction: row; align-items: center; gap: var(--s-16); margin-top: -2dp; margin-bottom: var(--s-8); }
+.choices { display: flex; flex-direction: row; align-items: center; gap: var(--s-16); margin-bottom: var(--s-8); }
 .choices > * { flex: 0 0 auto; }
 .choices > .grow { flex: 1 1 0; }
 .choices .who { display: flex; flex-direction: row; align-items: center; gap: var(--s-4); font-size: var(--font-text); line-height: var(--h-list-row); font-weight: var(--weight-caps); white-space: nowrap; }

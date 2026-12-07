@@ -50,6 +50,26 @@ namespace
         return player != nullptr ? player->Name : std::string();
     }
 
+    /// <summary>
+    /// Whether session player <paramref name="playerId"/> speaks for the match's <paramref name="player"/>: the one it was
+    /// heard from, or any of its name once that one has gone (it comes back with another id in the next session).
+    /// </summary>
+    bool SpeaksFor(MCRematch::MCPlayer& player, uint32_t playerId)
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+        if (player.HeardFrom != 0 && player.HeardFrom != playerId && game != nullptr &&
+            game->SessionManager != nullptr && game->SessionManager->GetPlayer(player.HeardFrom) != nullptr)
+        {
+            SDL_Log("Rematch: player %u says it's %s, heard from player %u still here; ignored", playerId,
+                    player.Name.c_str(), player.HeardFrom);
+            return false;
+        }
+
+        player.HeardFrom = playerId;
+        return true;
+    }
+
     /// <summary>Sets <paramref name="player"/>'s choice, counted as a change when it is one.</summary>
     void Set(MCRematch::MCPlayer& player, MCRematch::MCChoice choice)
     {
@@ -157,6 +177,11 @@ auto MCRematch::Heard(uint32_t playerId, int32_t value) -> void
         return;
     }
 
+    if (!SpeaksFor(*player, playerId))
+    {
+        return;
+    }
+
     SDL_Log("Rematch: %s chooses %s", name.c_str(), Logged(static_cast<MCChoice>(value)));
     Set(*player, static_cast<MCChoice>(value));
 }
@@ -176,7 +201,8 @@ auto MCRematch::RoomOpenedBy(uint32_t playerId) -> void
 {
     MCPlayer* player = PlayerNamed(NameOf(playerId));
 
-    if (player != nullptr && !player->Me && player->Chooses && player->Choice == MCChoice::None)
+    if (player != nullptr && !player->Me && player->Chooses && player->Choice == MCChoice::None &&
+        SpeaksFor(*player, playerId))
     {
         SDL_Log("Rematch: %s's room is open: it chose REMATCH", player->Name.c_str());
         Set(*player, MCChoice::Rematch);

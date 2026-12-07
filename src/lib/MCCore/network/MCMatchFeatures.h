@@ -88,9 +88,11 @@ namespace MCMatchFeature
     /// is co-op's.)
     /// </summary>
     inline constexpr uint32_t RematchAll = 1024;
-    /// <summary>Every feature this build has.</summary>
-    inline constexpr uint32_t Supported = ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades |
-                                          MoreUnits | AlliedSide | WeatherPlay | NightLights | RematchAll;
+    /// <summary>Every feature this build has that a map can need (each named in MCMatchFeatureNames).</summary>
+    inline constexpr uint32_t MapNeeds = ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades |
+                                         MoreUnits | AlliedSide | WeatherPlay | NightLights;
+    /// <summary>Every feature this build has: a map's needs, and REMATCH for every player.</summary>
+    inline constexpr uint32_t Supported = MapNeeds | RematchAll;
 } // namespace MCMatchFeature
 
 /// <summary>Port-only (Redux HD): a feature a map can need, as its room packet names it and as the menus name it.</summary>

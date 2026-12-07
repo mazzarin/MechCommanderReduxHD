@@ -10,6 +10,7 @@
 #include "logistics/MCChatView.h"
 #include "logistics/MCGamesScreen.h"
 #include "logistics/MCInternetMenu.h"
+#include "logistics/MCLogChat.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuDialog.h"
@@ -67,6 +68,8 @@ namespace
     constexpr std::string_view RejoiningNote = "Rejoining";
     constexpr std::string_view StillOnResultsFormat = "{} is still on the results. Start without {}?";
     constexpr std::string_view StillOnResultsThemFormat = "{} are still on the results. Start without them?";
+    /// <summary>The room's line as a match's player not in it yet arrives (the chat's lines in its 1998 capitals).</summary>
+    constexpr std::string_view IsBackFormat = "{} IS BACK.";
     /// <summary>
     /// Port-only (SPEC-rematch.md): how often a game on its results tries the room's next session: a LAN game's every
     /// half second; an internet game's every second, past InternetFollowSlowAfter every 2 s, past MCLobbyUpdate's
@@ -176,6 +179,8 @@ namespace
     /// *Rejoining* for MCLobbyUpdate::RejoinWait from then, as long as the host keeps its place.
     /// </summary>
     std::optional<Clock::time_point> NextRoomOpened;
+    /// <summary>Port-only (SPEC-rematch.md): the match's players the room showed away last frame, by name.</summary>
+    std::vector<std::string> AwayBefore;
     /// <summary>The host said it closed the room (its name), the guest's leave coming.</summary>
     std::optional<std::string> ClosedBy;
     /// <summary>Port-only (Redux HD): the host said it removed this game's player (its name), the guest's leave coming.</summary>
@@ -917,6 +922,32 @@ namespace
     }
 
     /// <summary>
+    /// Port-only (SPEC-rematch.md): the room's line for each of the match's players shown away last frame who is in the
+    /// session and not away now ("ANN IS BACK.").
+    /// </summary>
+    void SayWhoIsBack(MCMultiPlayer& game)
+    {
+        std::vector<std::string> away;
+        std::ranges::transform(MCRoomEnd::AwayPlaces(), std::back_inserter(away), &MCRoomEnd::MCAway::Name);
+        const auto& players = game.SessionManager->GetPlayers(nullptr);
+        const std::shared_ptr<MCLogChat> chat = GlobalLog()->Chat;
+
+        for (const std::string& name : AwayBefore)
+        {
+            const bool in = std::ranges::any_of(players, [&name](const std::shared_ptr<MCFidpPlayer>& player)
+                                                { return player != nullptr && player->Name == name; });
+
+            if (in && !std::ranges::contains(away, name) && chat != nullptr)
+            {
+                SDL_Log("Room end: %s is back in the room", name.c_str());
+                chat->AddLine(std::format(IsBackFormat, Upper(MCChatView::AsNameBytes(name))));
+            }
+        }
+
+        AwayBefore = std::move(away);
+    }
+
+    /// <summary>
     /// Port-only (SPEC-rematch.md): the room opens on the next session this game is in, its results closed: a host's
     /// (one handed it too) takes the match's picks, each player placed by name as its room opens; a guest's is given the
     /// room by its host (it seats in place: MCMPMessageType::SeatsInPlace).
@@ -956,6 +987,7 @@ namespace
         MCMenuScreens::OpenRoom(game->IsHost ? "room again" : "room");
 
         NextRoomOpened = Now();
+        AwayBefore.clear();
 
         if (game->IsHost && Returning.has_value())
         {
@@ -1398,6 +1430,7 @@ auto MCRoomEnd::MatchStarts() -> void
     NextAfterResults = false;
     NextLine.clear();
     NextRoomOpened.reset();
+    AwayBefore.clear();
     std::vector<MCRematch::MCPlayer> players;
 
     if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr && game->SessionManager != nullptr)
@@ -1551,8 +1584,10 @@ auto MCRoomEnd::PicksPlace(std::string_view name) -> std::optional<std::pair<int
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
 
-    // Only while a guest's host is still on its results: its room, once open, places everyone.
-    if (!MatchRoom.has_value() || game == nullptr || game->IsHost || game->SessionManager == nullptr ||
+    // Only in the room's next session, while a guest's host is still on its results: its room, once open, places
+    // everyone.
+    if (!Next.has_value() || !Next->In || !MatchRoom.has_value() || game == nullptr || game->IsHost ||
+        game->SessionManager == nullptr || game->SessionManager->CurrentSession() == nullptr ||
         !std::ranges::any_of(game->SessionManager->GetPlayers(nullptr),
                              [&game](const std::shared_ptr<MCFidpPlayer>& player)
                              {
@@ -1953,6 +1988,12 @@ auto MCRoomEnd::Frame() -> void
         if (RematchWanted.has_value() && !Next.has_value() && Now() >= *RematchWanted && AtResults())
         {
             CouldntReach();
+        }
+
+        // The room says who is back from their results, or has rejoined (who left, the host's line says).
+        if (Next.has_value() && Next->In && !game->InMission && GlobalLog() != nullptr)
+        {
+            SayWhoIsBack(*game);
         }
 
         // A follower's choice told again once its host has numbered it, its results up or its room open.
