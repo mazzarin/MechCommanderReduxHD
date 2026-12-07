@@ -224,6 +224,23 @@ public:
     // ---- The drop (MCLogistics' deploy messages) ----
 
     /// <summary>
+    /// The planning of a mission whose weight is <paramref name="tons"/> (its MaxTonnage) begins (MCLogistics::
+    /// GetCurrentMission): the drop's limit (MaxDeployTonnage) is its own, raised where it can't give each player present
+    /// one unit (<see cref="Reweigh"/>).
+    /// </summary>
+    static void Weigh(int32_t tons);
+
+    /// <summary>
+    /// The drop's limit worked out again from the seats as this game holds them (MCCoopDropWeight of each present seat's
+    /// MCCoopLightestDrop), once a seat changed or a player came or left: the same on every game once each holds the
+    /// host's seats. A drop over a lowered limit is picked again (MCDeploy::TeamChanged). Nothing outside a planning.
+    /// </summary>
+    void Reweigh();
+
+    /// <summary>The weight of the mission being planned (<see cref="Weigh"/>); 0 outside a planning.</summary>
+    int32_t MissionTons = 0;
+
+    /// <summary>
     /// Player <paramref name="from"/>'s game put unit <paramref name="unit"/> of its seat's force (a 'Mech's place in
     /// its ForceMechList when <paramref name="mech"/>, else a vehicle's in its ForceVehicleList) in drop place
     /// <paramref name="place"/> of lance <paramref name="lance"/> (MCMPMessageType::DeployForce): recorded as that

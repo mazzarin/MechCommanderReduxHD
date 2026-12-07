@@ -112,6 +112,12 @@ namespace MCDeploy
     MCRefusal CantDrop(const MCLogPart& part);
 
     /// <summary>
+    /// Why <paramref name="mech"/>'s damage keeps it out of a drop (<see cref="CantDrop"/>'s: its engine damaged, a
+    /// location destroyed); <see cref="MCRefusal::None"/> when none does.
+    /// </summary>
+    MCRefusal DamageRefusal(const MCLogMech& mech);
+
+    /// <summary>
     /// The original's pick-up from READY AREA (MCMechBriefBlock::PickUp): why <paramref name="part"/> can't be carried
     /// (<see cref="CantDrop"/>, or the buttons locked); else it and its pilot marked in the drop while carried, as the
     /// original marked them, which a place (<see cref="Place"/>, <see cref="Send"/>) keeps and <see cref="Unlift"/> undoes.

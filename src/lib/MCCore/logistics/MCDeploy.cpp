@@ -541,7 +541,11 @@ auto MCDeploy::CantDrop(const MCLogPart& part) -> MCRefusal
         return MCRefusal::None;
     }
 
-    const auto& mech = static_cast<const MCLogMech&>(part);
+    return DamageRefusal(static_cast<const MCLogMech&>(part));
+}
+
+auto MCDeploy::DamageRefusal(const MCLogMech& mech) -> MCRefusal
+{
     const auto& items = mech.Inventory->Items;
     const auto engine =
         std::ranges::find_if(items, [](const std::shared_ptr<MCLogInventoryItem>& item)

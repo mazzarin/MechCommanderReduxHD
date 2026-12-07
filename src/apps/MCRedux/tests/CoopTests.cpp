@@ -694,6 +694,94 @@ TEST_CASE("co-op: a mission's unit numbers name its units under co-op's commande
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op lance past a mission's drop
+/// zones drops beside one, a step further out each time the lances go round the zones again: on a one-zone mission the
+/// third player's lance beside the second's, never on it; with two zones the third beside the first. Each moves across
+/// toward the map's middle by the places' width and a place's spacing, its places the zone's own.
+/// </summary>
+TEST_CASE("co-op drop: lances past a mission's zones drop beside them, a step further each time round")
+{
+    // 1998's spacing of drop places (MCCoopBesideZone's): four places 71 apart, 213 across, so a step is 284.
+    constexpr float Spacing = 71.0f;
+    constexpr float Step = 284.0f;
+    const MCLogistics::DropZonePosition left{.X = -1000.0f, .Y = 500.0f};
+    const MCLogistics::DropZonePosition right{.X = 1500.0f, .Y = -300.0f};
+    std::array<MCLogistics::DeploySlotInfo, MCLogistics::LanceSlots> places{};
+
+    for (size_t place = 0; place < places.size(); place++)
+    {
+        places[place] = {.OffsetX = (static_cast<float>(place) - 1.0f) * Spacing,
+                         .OffsetY = static_cast<float>(place),
+                         .Rotation = 90.0f};
+    }
+
+    std::array<MCLogistics::DropZonePosition, MCLogistics::MaxDropZones> zones{};
+    std::array<std::array<MCLogistics::DeploySlotInfo, MCLogistics::LanceSlots>, MCLogistics::MaxDropZones>
+        placements{};
+    const auto lancesBeside = [&](size_t count)
+    {
+        zones.fill({});
+        placements.fill({});
+        zones[0] = left;
+        zones[1] = right;
+        placements[0] = places;
+        placements[1] = places;
+        MCCoopLancesBeside(zones, placements, count);
+    };
+
+    // One zone: the second lance a step beside it, the third two.
+    lancesBeside(1);
+    CHECK_EQ(zones[0].X, left.X);
+    CHECK_EQ(zones[1].X, left.X + Step);
+    CHECK_EQ(zones[2].X, left.X + 2.0f * Step);
+    CHECK_EQ(zones[1].Y, left.Y);
+    CHECK_EQ(zones[2].Y, left.Y);
+    CHECK_EQ(placements[1][3].OffsetX, places[3].OffsetX);
+    CHECK_EQ(placements[2][2].OffsetY, places[2].OffsetY);
+    CHECK_EQ(placements[2][0].Rotation, places[0].Rotation);
+
+    // Two zones: the third lance a step beside the first; the second the mission's own.
+    lancesBeside(2);
+    CHECK_EQ(zones[1].X, right.X);
+    CHECK_EQ(zones[2].X, left.X + Step);
+
+    // A zone on the map's right half: toward the middle is left.
+    CHECK_EQ(MCCoopBesideZone(right, places, 1).Zone.X, right.X - Step);
+
+    // As many zones as lances: none moved.
+    lancesBeside(3);
+    CHECK_EQ(zones[2].X, 0.0f);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): the spot a co-op unit placed off open
+/// ground starts at (MCNearestSpot): the place itself when it fits, else the first that does on rings 5 m apart, none
+/// past the reach.
+/// </summary>
+TEST_CASE("co-op drop: a place off open ground moves to the nearest spot that fits, none past the reach")
+{
+    constexpr float Within = 0.01f;
+    constexpr float OpenFromMeters = 12.0f;
+    constexpr float FoundAtMeters = 15.0f;
+    constexpr float ReachMeters = 100.0f;
+    constexpr float ShortReachMeters = 10.0f;
+    const MCVector3D point(100.0f, 200.0f, 0.0f);
+    const auto open = [&](const MCVector3D& spot) { return spot.X - point.X >= OpenFromMeters * WorldUnitsPerMeter; };
+
+    const std::optional<MCVector3D> itself = MCNearestSpot(point, ReachMeters, [](const MCVector3D&) { return true; });
+    REQUIRE(itself.has_value());
+    CHECK_EQ(itself->X, point.X);
+    CHECK_EQ(itself->Y, point.Y);
+
+    // Open ground 12 m east: the 15 m ring's east spot, the 10 m ring's all short of it.
+    const std::optional<MCVector3D> moved = MCNearestSpot(point, ReachMeters, open);
+    REQUIRE(moved.has_value());
+    CHECK(std::abs(moved->X - (point.X + FoundAtMeters * WorldUnitsPerMeter)) < Within);
+    CHECK(std::abs(moved->Y - point.Y) < Within);
+    CHECK(!MCNearestSpot(point, ShortReachMeters, open).has_value());
+}
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The room and the door"): a co-op room's packet names its campaign
 /// mission and needs co-op of every game; CHOOSE MAP doesn't list it, and a packet's name says which mission it plays. A
 /// guest asked about one writes it again unless it is as this build writes it.

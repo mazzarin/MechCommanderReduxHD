@@ -4,6 +4,7 @@
 #include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCDeploy.h"
 #include "mission/MCCoopIds.h"
 #include "logistics/MCMissionLogisticsBridge.h"
@@ -1472,6 +1473,11 @@ auto MCLogistics::GetCurrentMission() -> void
         {
             MaxDeployTonnage /= static_cast<int32_t>(MultiPlayer()->PlayersOnHomeTeam()->size());
         }
+        else
+        {
+            // Raised where it can't give each player one unit, as every game works it out (MCCoopSession::Weigh).
+            MCCoopSession::Weigh(MaxDeployTonnage);
+        }
 
         // Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op match's, a campaign mission's, is its own.
         briefingFile = ReadRequiredText(file,
@@ -1542,16 +1548,10 @@ auto MCLogistics::GetCurrentMission() -> void
     }
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op player's lance past the
-    // mission's zones drops beside one of them (MCCoopBesideZone).
+    // mission's zones drops beside one of them (MCCoopLancesBeside).
     if (MCCoopIds::Played() && numDropZones > 0)
     {
-        for (size_t lance = static_cast<size_t>(numDropZones); lance < NumLances; lance++)
-        {
-            const size_t zone = lance % static_cast<size_t>(numDropZones);
-            const MCCoopLance beside = MCCoopBesideZone(DropZonePositions[zone], DeploySlotPlacements[zone]);
-            DropZonePositions[lance] = beside.Zone;
-            DeploySlotPlacements[lance] = beside.Places;
-        }
+        MCCoopLancesBeside(DropZonePositions, DeploySlotPlacements, static_cast<size_t>(numDropZones));
     }
 
     file.Close();

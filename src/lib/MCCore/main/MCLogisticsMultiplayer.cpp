@@ -601,14 +601,30 @@ auto MCLogistics::SetUpPlayerLights(std::span<const uint32_t> sortedIds) -> void
 }
 
 MCCoopLance MCCoopBesideZone(const MCLogistics::DropZonePosition& zone,
-                             const std::array<MCLogistics::DeploySlotInfo, MCLogistics::LanceSlots>& places)
+                             const std::array<MCLogistics::DeploySlotInfo, MCLogistics::LanceSlots>& places,
+                             size_t step)
 {
     // The spacing of 1998's drop places (mission 1-1's: 71 world units between neighbours).
     constexpr float PlaceSpacing = 71.0f;
     const auto [least, most] =
         std::ranges::minmax(places | std::views::transform(&MCLogistics::DeploySlotInfo::OffsetX));
-    const float across = (most - least + PlaceSpacing) * (zone.X <= 0.0f ? 1.0f : -1.0f);
+    const float across = (most - least + PlaceSpacing) * static_cast<float>(step) * (zone.X <= 0.0f ? 1.0f : -1.0f);
     return {.Zone = {.X = zone.X + across, .Y = zone.Y}, .Places = places};
+}
+
+void MCCoopLancesBeside(std::span<MCLogistics::DropZonePosition> positions,
+                        std::span<std::array<MCLogistics::DeploySlotInfo, MCLogistics::LanceSlots>> placements,
+                        size_t zones)
+{
+    const size_t lances = std::min({MCLogistics::NumLances, positions.size(), placements.size()});
+
+    for (size_t lance = zones; zones > 0 && lance < lances; lance++)
+    {
+        const size_t zone = lance % zones;
+        const MCCoopLance beside = MCCoopBesideZone(positions[zone], placements[zone], lance / zones);
+        positions[lance] = beside.Zone;
+        placements[lance] = beside.Places;
+    }
 }
 
 auto MCLogistics::SetupSlotsForMultiplayer(int32_t playerIndex, int32_t numPlayers) -> void

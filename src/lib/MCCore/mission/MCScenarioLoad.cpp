@@ -10,6 +10,7 @@
 #include "abl/MCAblEffects.h"
 #include "abl/MCAblRuntime.h"
 #include "ai/MCMoveSystem.h"
+#include "ai/MCScenarioMap.h"
 #include "appear/MCAppearanceTypeList.h"
 #include "camera/MCCamera.h"
 #include "camera/MCCameraList.h"
@@ -20,12 +21,14 @@
 #include "gui/MCUpdateDisplay.h"
 #include "lib/MCFile.h"
 #include "lib/MCPacketFile.h"
+#include "logistics/MCCoopSession.h"
 #include "main/MCGamePaths.h"
 #include "main/MCLogistics.h"
 #include "main/MCMatchComputerUnits.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCPrefs.h"
 #include "main/MCPreviewMap.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCDifficultySettings.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenarioReading.h"
@@ -179,6 +182,74 @@ namespace
     bool LoadsAsMatch()
     {
         return MultiPlayer() != nullptr || MCPreviewMap::Running();
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): how far from a co-op player's
+    /// unit placed off open ground open ground is looked for, and how far apart the players' units are kept there.
+    /// </summary>
+    constexpr float CoopOpenGroundMeters = 100.0f;
+    constexpr float CoopUnitsApartMeters = 10.0f;
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op player's unit, part
+    /// <paramref name="part"/> of <paramref name="parts"/>, placed off open ground (a lance beside a drop zone,
+    /// MCCoopBesideZone, on a cliff or a building) starts at the nearest open spot clear of the players' units placed
+    /// before it: the same on every game, each loading the same map and start file. Where none is near, it stays.
+    /// </summary>
+    void CoopUnitOnOpenGround(std::vector<MCPart>& parts, int32_t part)
+    {
+        const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
+
+        if (!MCCoopIds::Played() || !session.has_value())
+        {
+            return;
+        }
+
+        const std::vector<MCCoopFielded>& fielded = session->get().Fielded;
+        const auto players = [&](int32_t number)
+        { return std::ranges::any_of(fielded, [number](const MCCoopFielded& unit) { return unit.Part == number; }); };
+        std::array<float, 3>& position = parts[static_cast<size_t>(part)].Position;
+        const MCVector3D at(position[0], position[1], position[2]);
+
+        if (!players(part) || GameMap().CellPassable(at))
+        {
+            return;
+        }
+
+        const float apart = CoopUnitsApartMeters * WorldUnitsPerMeter;
+        const auto clear = [&](const MCVector3D& spot)
+        {
+            if (!GameMap().CellPassable(spot))
+            {
+                return false;
+            }
+
+            for (int32_t other = 1; other < part; other++)
+            {
+                const std::array<float, 3>& placed = parts[static_cast<size_t>(other)].Position;
+
+                if (players(other) && std::hypot(placed[0] - spot.X, placed[1] - spot.Y) < apart)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        };
+
+        if (const std::optional<MCVector3D> open = MCNearestSpot(at, CoopOpenGroundMeters, clear); open.has_value())
+        {
+            SDL_Log("Co-op: part %d placed off open ground at (%.0f, %.0f) starts at (%.0f, %.0f)", part, at.X, at.Y,
+                    open->X, open->Y);
+            position[0] = open->X;
+            position[1] = open->Y;
+        }
+        else
+        {
+            SDL_Log("Co-op: part %d placed off open ground at (%.0f, %.0f) has none within %.0f m: it starts there",
+                    part, at.X, at.Y, CoopOpenGroundMeters);
+        }
     }
 }
 
@@ -1058,6 +1129,7 @@ auto MCScenario::LoadParts(MCFitIniFile& file) -> void
             part.Alignment = static_cast<int8_t>(ThirdSideAlignment());
         }
 
+        CoopUnitOnOpenGround(Parts, i);
         CreatePartObject(i);
     }
 

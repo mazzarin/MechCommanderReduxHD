@@ -2,6 +2,9 @@
 
 #include "ai/MCMoveGeometry.h"
 
+#include <functional>
+#include <optional>
+
 class MCFile;
 class MCGameObject;
 class MCMover;
@@ -215,3 +218,15 @@ public:
     /// <summary>Per tile, how many marked paths cross it (<see cref="MCMovePath::Mark"/>).</summary>
     std::vector<uint8_t> PathMap;
 };
+
+/// <summary>
+/// The spot nearest <paramref name="point"/> that <paramref name="fits"/>: the point itself, else the first of rings
+/// <see cref="MCSpotRingMeters"/> apart out to <paramref name="meters"/>, <see cref="MCSpotRingSpots"/> evenly round each
+/// from east; none when none fits.
+/// </summary>
+std::optional<MCVector3D> MCNearestSpot(const MCVector3D& point, float meters,
+                                        const std::function<bool(const MCVector3D&)>& fits);
+
+/// <summary>The gap between <see cref="MCNearestSpot"/>'s rings, and how many spots each has.</summary>
+inline constexpr float MCSpotRingMeters = 5.0f;
+inline constexpr int32_t MCSpotRingSpots = 24;

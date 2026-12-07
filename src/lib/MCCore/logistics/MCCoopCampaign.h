@@ -32,6 +32,23 @@ void MCCoopEmptyDrop(MCCoopDrop& drop);
 std::string MCCoopTempName(std::string_view name);
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): the tons of the lightest unit a player with
+/// 'Mechs <paramref name="mechs"/> and <paramref name="storedMechs"/> and vehicles <paramref name="vehicles"/> and
+/// <paramref name="storedVehicles"/> (a force's and its store's) could drop: a vehicle, or a 'Mech whose damage doesn't
+/// keep it out (MCDeploy::DamageRefusal); none when there's none.
+/// </summary>
+std::optional<float> MCCoopLightestDrop(const MCLogMechList& mechs, const MCLogMechList& storedMechs,
+                                        const MCLogVehicleList& vehicles, const MCLogVehicleList& storedVehicles);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): the drop's limit of a co-op mission whose
+/// weight is <paramref name="missionTons"/>, for players whose lightest units that could drop weigh
+/// <paramref name="lightest"/> (MCCoopLightestDrop; none for one with none): the mission's own, or where it can't give
+/// each one unit (4-1's 15 tons, X3-2's 70), just enough to: their sum, in whole tons.
+/// </summary>
+int32_t MCCoopDropWeight(int32_t missionTons, std::span<const std::optional<float>> lightest);
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): one co-op player's own campaign holdings,
 /// the parts of <see cref="MCLogistics"/> single player keeps of its one player (its lists, drop and resource points).
 /// The campaign's shop, mission and planet stay the logistics'.

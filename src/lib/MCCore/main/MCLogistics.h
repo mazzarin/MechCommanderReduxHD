@@ -934,10 +934,23 @@ struct MCCoopLance
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "What the player sees"): the lance of places beside a mission's
 /// drop zone at <paramref name="zone"/> with <paramref name="places"/>, for a co-op player past the mission's zones: the
-/// same places, the zone moved across by their width and a place's spacing, toward the map's middle.
+/// same places, the zone moved across toward the map's middle <paramref name="step"/> times by their width and a place's
+/// spacing (the first lance past the zones one step, a lance past them again two).
 /// </summary>
 MCCoopLance MCCoopBesideZone(const MCLogistics::DropZonePosition& zone,
-                             const std::array<MCLogistics::DeploySlotInfo, MCLogistics::LanceSlots>& places);
+                             const std::array<MCLogistics::DeploySlotInfo, MCLogistics::LanceSlots>& places,
+                             size_t step);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): each co-op lance past a mission's
+/// <paramref name="zones"/> drop zones placed in <paramref name="positions"/> and <paramref name="placements"/> beside one
+/// of them (MCCoopBesideZone): lance n beside zone n % <paramref name="zones"/>, a step further out each time the lances
+/// go round the zones again (on a one-zone mission a third player's past the second's). A place off open ground is moved
+/// to the nearest when the mission loads (MCScenario::LoadParts).
+/// </summary>
+void MCCoopLancesBeside(std::span<MCLogistics::DropZonePosition> positions,
+                        std::span<std::array<MCLogistics::DeploySlotInfo, MCLogistics::LanceSlots>> placements,
+                        size_t zones);
 
 /// <summary>How many characters of a cheat code have been typed.</summary>
 extern int32_t LogCurCheatChar;

@@ -535,3 +535,29 @@ auto MCScenarioMap::ClearMines() -> void
         tile.Overlay &= ~MineBits;
     }
 }
+
+auto MCNearestSpot(const MCVector3D& point, float meters, const std::function<bool(const MCVector3D&)>& fits)
+    -> std::optional<MCVector3D>
+{
+    if (fits(point))
+    {
+        return point;
+    }
+
+    for (float ring = MCSpotRingMeters; ring <= meters; ring += MCSpotRingMeters)
+    {
+        for (int32_t i = 0; i < MCSpotRingSpots; ++i)
+        {
+            const float turn = static_cast<float>(i) * 2.0f * std::numbers::pi_v<float> / MCSpotRingSpots;
+            const MCVector3D spot(point.X + std::cos(turn) * ring * WorldUnitsPerMeter,
+                                  point.Y + std::sin(turn) * ring * WorldUnitsPerMeter, point.Z);
+
+            if (fits(spot))
+            {
+                return spot;
+            }
+        }
+    }
+
+    return std::nullopt;
+}

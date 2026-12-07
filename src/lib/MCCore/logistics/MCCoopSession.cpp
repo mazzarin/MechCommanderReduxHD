@@ -308,6 +308,7 @@ void MCCoopSession::SendTable()
     }
 
     game->SendCoopSeats(table);
+    Reweigh();
 }
 
 void MCCoopSession::SendSave(uint32_t player)
@@ -342,6 +343,65 @@ void MCCoopSession::SendSeatState(size_t seat, uint16_t order, MCCoopAnswer answ
                              .Seat = static_cast<uint8_t>(seat),
                              .Answer = answer},
                             SeatImages[seat]);
+    Reweigh();
+}
+
+void MCCoopSession::Weigh(int32_t tons)
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value())
+    {
+        return;
+    }
+
+    current->get().MissionTons = tons;
+    current->get().Reweigh();
+}
+
+void MCCoopSession::Reweigh()
+{
+    if (MissionTons <= 0 || GlobalLog() == nullptr)
+    {
+        return;
+    }
+
+    const std::shared_ptr<MCLogistics> logistics = _SeatLogistics.lock();
+    std::vector<std::optional<float>> lightest;
+
+    for (size_t seat = 0; seat < Campaign.Seats.size(); seat++)
+    {
+        const MCCoopSeat& held = Campaign.Seats[seat];
+
+        if (!held.Present)
+        {
+            continue;
+        }
+
+        // This game's own seat is in the planning's logistics while it's in (PutOwnSeatIn).
+        if (OwnSeatIn == seat && logistics != nullptr)
+        {
+            lightest.push_back(MCCoopLightestDrop(*logistics->ForceMechList, *logistics->MechList,
+                                                  *logistics->ForceVehicleList, *logistics->VehicleList));
+        }
+        else
+        {
+            lightest.push_back(MCCoopLightestDrop(*held.Company.ForceMechList, *held.Company.MechList,
+                                                  *held.Company.ForceVehicleList, *held.Company.VehicleList));
+        }
+    }
+
+    const int32_t limit = MCCoopDropWeight(MissionTons, lightest);
+
+    if (limit == MaxDeployTonnage)
+    {
+        return;
+    }
+
+    SDL_Log("Co-op drop: the mission's %d tons with %zu players present: the drop's limit %d (was %d)", MissionTons,
+            lightest.size(), limit, MaxDeployTonnage);
+    MaxDeployTonnage = limit;
+    MCDeploy::TeamChanged();
 }
 
 void MCCoopSession::TendRoom()
@@ -536,6 +596,7 @@ void MCCoopSession::TakeOwnSeatOut()
 
     session.OwnSeatIn.reset();
     session._SeatLogistics.reset();
+    session.MissionTons = 0;
 }
 
 void MCCoopSession::TakeSeatAsk(uint32_t from, const MCCoopSeatAsk& ask)
@@ -645,12 +706,6 @@ void MCCoopSession::TakeSavePiece(uint32_t from, MCCoopImagePiece piece)
 
 bool MCCoopSession::TakeCampaign(MCCoopCampaign campaign, std::span<const uint8_t> save)
 {
-    if (OwnSeatIn.has_value())
-    {
-        SDL_Log("Co-op: campaign %s's save isn't taken while its planning goes on", campaign.Id.c_str());
-        return false;
-    }
-
     std::expected<std::vector<std::vector<uint8_t>>, std::string> images = MCCoopCampaign::SeatImages(save);
 
     if (!images.has_value())
@@ -658,8 +713,44 @@ bool MCCoopSession::TakeCampaign(MCCoopCampaign campaign, std::span<const uint8_
         return false;
     }
 
+    if (!OwnSeatIn.has_value())
+    {
+        Campaign = std::move(campaign);
+        SeatImages = std::move(*images);
+        return true;
+    }
+
+    // A save taken while this game plans (the host's after a mission reaching a guest whose planning began first): its
+    // seat in the planning replaced by the save's, as a seat state's (ReplaceOwnSeat), if the save keeps it in its place.
+    const size_t own = *OwnSeatIn;
+
+    if (own >= campaign.Seats.size() || own >= images->size() || campaign.Seats[own].Key != Campaign.Seats[own].Key)
+    {
+        SDL_Log("Co-op: campaign %s's save (serial %u) isn't taken while its planning goes on: seat %zu isn't this "
+                "game's in it",
+                campaign.Id.c_str(), campaign.Serial, own);
+        return false;
+    }
+
+    std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage((*images)[own]);
+
+    if (!company.has_value())
+    {
+        SDL_Log(
+            "Co-op: campaign %s's save (serial %u) isn't taken while its planning goes on: seat %zu wasn't read: %s",
+            campaign.Id.c_str(), campaign.Serial, own, company.error().c_str());
+        return false;
+    }
+
+    // While the seat is in, its place in the campaign holds the logistics' own holdings, which the new campaign keeps.
+    MCCoopCompany held = std::move(Campaign.Seats[own].Company);
     Campaign = std::move(campaign);
     SeatImages = std::move(*images);
+    Campaign.Seats[own].Company = std::move(held);
+    ReplaceOwnSeat(std::move(*company));
+    MCDeploy::Changed();
+    SDL_Log("Co-op: campaign %s's save (serial %u) taken during the planning: seat %zu's put in again",
+            Campaign.Id.c_str(), Campaign.Serial, own);
     return true;
 }
 
@@ -763,6 +854,8 @@ void MCCoopSession::SeatAsTold()
         Campaign.Seats[seat].Present = _Table.Rows[seat].Present;
         Campaign.Seats[seat].Player = _Table.Rows[seat].Player;
     }
+
+    Reweigh();
 }
 
 void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
@@ -962,6 +1055,7 @@ void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const u
     }
 
     MCDeploy::Changed();
+    Reweigh();
 }
 
 void MCCoopSession::ReplaceOwnSeat(MCCoopCompany company)

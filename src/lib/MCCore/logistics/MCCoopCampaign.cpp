@@ -7,12 +7,15 @@
 #include "lib/MCPacketFile.h"
 #include "lib/MCRandomId.h"
 #include "lib/MCSha256.h"
+#include "logistics/MCDeploy.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCGamePaths.h"
 #include "main/MCInventoryList.h"
 #include "main/MCLogMech.h"
 #include "main/MCLogMechList.h"
+#include "main/MCLogVehicle.h"
+#include "main/MCLogVehicleList.h"
 #include "platform/MCFileSystem.h"
 #include "update/MCUpdateDisk.h"
 
@@ -359,6 +362,52 @@ namespace
 std::string MCCoopTempName(std::string_view name)
 {
     return std::format("{}\\{}\\{}", TempFolder, MCPort::ProcessId(), name);
+}
+
+std::optional<float> MCCoopLightestDrop(const MCLogMechList& mechs, const MCLogMechList& storedMechs,
+                                        const MCLogVehicleList& vehicles, const MCLogVehicleList& storedVehicles)
+{
+    std::optional<float> lightest;
+    const auto weigh = [&](const MCLogPart& part)
+    {
+        if (!lightest.has_value() || part.CurTonnage < *lightest)
+        {
+            lightest = part.CurTonnage;
+        }
+    };
+
+    for (const MCLogMechList* list : {&mechs, &storedMechs})
+    {
+        for (const std::shared_ptr<MCLogMech>& mech : list->Mechs)
+        {
+            if (MCDeploy::DamageRefusal(*mech) == MCDeploy::MCRefusal::None)
+            {
+                weigh(*mech);
+            }
+        }
+    }
+
+    for (const MCLogVehicleList* list : {&vehicles, &storedVehicles})
+    {
+        for (const std::shared_ptr<MCLogVehicle>& vehicle : list->Vehicles)
+        {
+            weigh(*vehicle);
+        }
+    }
+
+    return lightest;
+}
+
+int32_t MCCoopDropWeight(int32_t missionTons, std::span<const std::optional<float>> lightest)
+{
+    float least = 0.0f;
+
+    for (const std::optional<float>& tons : lightest)
+    {
+        least += tons.value_or(0.0f);
+    }
+
+    return std::max(missionTons, static_cast<int32_t>(std::ceil(least)));
 }
 
 namespace

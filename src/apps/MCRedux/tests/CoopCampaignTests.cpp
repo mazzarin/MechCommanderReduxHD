@@ -2140,3 +2140,61 @@ TEST_CASE_ISOLATED("game: co-op 'Mech bay: a part taken out through an order goe
         });
     bay.CheckNothingDone(takeOut(engine, 0), MCCoopAnswer::NotThere);
 }
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a co-op mission too light to give each player
+/// one unit (4-1's 15 tons) has its drop's limit raised just enough: the sum of each player's lightest unit that could
+/// drop (START0's deal between two: a 25-ton Commando each); a heavier mission keeps its own. A 'Mech whose damage keeps
+/// it out of a drop doesn't count (the first seat's next lightest is its 30-ton Firestarter), and a seat with no unit
+/// adds nothing.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op drop: a mission too light for a unit each is raised just enough, a heavier one kept")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // 4-1's and X3-2's weights, and one heavier than two units.
+    constexpr int32_t FourOneTons = 15;
+    constexpr int32_t ThreeTwoTons = 70;
+    constexpr int32_t HeavyTons = 200;
+    constexpr float CommandoTons = 25.0f;
+    constexpr float FirestarterTons = 30.0f;
+    const StartedCampaign started;
+    MCCoopCampaign two = DealtCampaign(2);
+    const auto lightest = [](const MCCoopCompany& company)
+    {
+        return MCCoopLightestDrop(*company.ForceMechList, *company.MechList, *company.ForceVehicleList,
+                                  *company.VehicleList);
+    };
+
+    const auto seats = [&]
+    { return std::vector<std::optional<float>>{lightest(two.Seats[0].Company), lightest(two.Seats[1].Company)}; };
+    const auto checkLightest = [&](float first, float second)
+    {
+        const std::vector<std::optional<float>> weights = seats();
+        CHECK_EQ(weights[0].value_or(0.0f), first);
+        CHECK_EQ(weights[1].value_or(0.0f), second);
+    };
+
+    checkLightest(CommandoTons, CommandoTons);
+    CHECK_EQ(MCCoopDropWeight(FourOneTons, seats()), 50);
+    CHECK_EQ(MCCoopDropWeight(ThreeTwoTons, seats()), ThreeTwoTons);
+    CHECK_EQ(MCCoopDropWeight(HeavyTons, seats()), HeavyTons);
+
+    // The first seat's Commando damaged out of a drop: its Firestarter counts.
+    const std::vector<std::shared_ptr<MCLogMech>>& force = two.Seats[0].Company.ForceMechList->Mechs;
+    const auto commando = std::ranges::find_if(force, [](const std::shared_ptr<MCLogMech>& mech)
+                                               { return mech->CurTonnage == CommandoTons; });
+    REQUIRE(commando != force.end());
+    Damage(**commando);
+    checkLightest(FirestarterTons, CommandoTons);
+    CHECK_EQ(MCCoopDropWeight(FourOneTons, seats()), 55);
+    CHECK_EQ(MCCoopDropWeight(ThreeTwoTons, seats()), ThreeTwoTons);
+
+    // A seat with no unit adds nothing: the others' units still get theirs.
+    const MCCoopCompany empty;
+    CHECK(!lightest(empty).has_value());
+    CHECK_EQ(MCCoopDropWeight(FourOneTons, (std::vector<std::optional<float>>{CommandoTons, std::nullopt})), 25);
+}
