@@ -3,9 +3,13 @@
 #include "MCTestGuest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
-#include "iface/MCInterfaceTypes.h"
+#include "logistics/MCClassicStyle.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCCampaignClassic.h"
+#include "logistics/MCCampaignMenu.h"
+#include "logistics/MCMainMenuModel.h"
 #include "logistics/MCRoomScreen.h"
+#include "logistics/MCUnitLimits.h"
 #include "main/MCLogistics.h"
 #include "network/MCMultiPlayer.h"
 #include "platform/MCDisplay.h"
@@ -20,6 +24,7 @@
 #include <RmlUi/Core/Context.h>
 
 #include <charconv>
+#include <fstream>
 
 // Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the CLASSIC screens drawn as release 12 (0.7.3) drew them,
 // driven through release 12's own test steps (its SessionScreenTests' and FrameHashTests'), at any window.
@@ -36,9 +41,18 @@ namespace
     /// <summary>The window a shot is taken at when --window doesn't say.</summary>
     constexpr int32_t DefaultWidth = 1920;
     constexpr int32_t DefaultHeight = 1080;
-    /// <summary>A frame's time, and the frames a drag takes to move (RmlUi's drag starts once the mouse moves).</summary>
+    /// <summary>
+    /// A frame's time, and the frames a drag takes to move (RmlUi's drag starts once the mouse moves): the room's, and
+    /// release 12's logistics test's (its Drag's eight steps).
+    /// </summary>
     constexpr float Frame = 1.0f / 15.0f;
     constexpr int32_t DragFrames = 4;
+    constexpr int32_t LogisticsDragFrames = 8;
+    /// <summary>The frames release 12's logistics test settled each step for.</summary>
+    constexpr int32_t LogisticsSettleFrames = 30;
+    /// <summary>Release 12's test's points and store stock to buy with.</summary>
+    constexpr int32_t EnoughPoints = 100000;
+    constexpr int32_t StockEach = 2;
     constexpr uint8_t LeftButton = 1;
     /// <summary>SDL's ticks in a second, as the menus' clock reads them.</summary>
     constexpr double NanosecondsPerSecond = 1e9;
@@ -75,19 +89,19 @@ namespace
         PixelButton(LeftButton, false, px, py, Frame);
     }
 
-    void StageDrag(int32_t x0, int32_t y0, int32_t x1, int32_t y1)
+    /// <summary>A drag on the stage in <paramref name="steps"/> moves, each at a stage pixel, as release 12's test's Drag.</summary>
+    void StageDrag(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t steps = DragFrames)
     {
         const auto [ax, ay] = OnStage(x0, y0);
-        const auto [bx, by] = OnStage(x1, y1);
         PixelMove(ax, ay, Frame);
         PixelButton(LeftButton, true, ax, ay, Frame);
 
-        for (int32_t step = 1; step <= DragFrames; ++step)
+        for (int32_t step = 1; step <= steps; ++step)
         {
-            const float along = static_cast<float>(step) / static_cast<float>(DragFrames);
-            PixelMove(ax + (bx - ax) * along, ay + (by - ay) * along, Frame);
+            StageMove(x0 + (x1 - x0) * step / steps, y0 + (y1 - y0) * step / steps);
         }
 
+        const auto [bx, by] = OnStage(x1, y1);
         PixelButton(LeftButton, false, bx, by, Frame);
     }
 
@@ -210,4 +224,194 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's room through release 
     }
 
     menus.SetClock({});
+}
+
+namespace
+{
+    /// <summary>
+    /// Release 12's logistics test's PREFS.CFG (its MCRecordedPrefs: brightness 1, which its shots show), written in the
+    /// test's user folder while it lives.
+    /// </summary>
+    class MCReleasedPrefs
+    {
+    public:
+        MCReleasedPrefs() : _Path(MCTestGame::UserFolder() / "prefs.cfg")
+        {
+            std::filesystem::create_directories(_Path.parent_path());
+            std::ofstream file(_Path, std::ios::binary);
+            file << "FITini \r\n\r\n[MechCommander]\r\nb PaletteCycle=TRUE\r\nb DirectDraw=TRUE\r\n"
+                    "b Use90Pixel=TRUE\r\nb Force45Pixel=FALSE\r\nb Force16Mb=FALSE\r\nb Force32Mb=FALSE\r\n"
+                    "l Difficulty=1\r\nl Brightness=1\r\nl MusicVolume=0\r\nl RadioVolume=27\r\nl SFXVolume=27\r\n"
+                    "FITend \r\n";
+        }
+
+        ~MCReleasedPrefs()
+        {
+            std::error_code error;
+            std::filesystem::remove(_Path, error);
+
+            if (error)
+            {
+                SDL_Log("the test's PREFS.CFG (%s) can't be removed: %s", _Path.string().c_str(),
+                        error.message().c_str());
+            }
+        }
+
+        MCReleasedPrefs(const MCReleasedPrefs&) = delete;
+        MCReleasedPrefs& operator=(const MCReleasedPrefs&) = delete;
+
+    private:
+        std::filesystem::path _Path;
+    };
+
+    /// <summary>The campaign screen's page changed as release 12's test changed its screen (SetUp*Screen).</summary>
+    void ShowPage(MCCampaignScreen::MCTab tab)
+    {
+        const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
+        REQUIRE(screen.has_value());
+        screen->get().ChooseTab(tab);
+    }
+
+    /// <summary>The page's inventory on another tab as release 12's test set it up (SetUp*Inv(true, true)).</summary>
+    void ShowInventory(MCClassicInventory::MCTab tab)
+    {
+        const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
+        REQUIRE(screen.has_value());
+        const MCOptionalRef<MCCampaignClassic> classic = screen->get().Classic();
+        REQUIRE(classic.has_value());
+        classic->get().ShowInventory(tab);
+    }
+
+    /// <summary>Release 12's test's drag from a store row onto the inventory.</summary>
+    void DragToInventory()
+    {
+        StageDrag(300, 80, 100, 200, LogisticsDragFrames);
+    }
+}
+
+/// <summary>
+/// Scratch (classic-menus): --classic-shots &lt;folder&gt; shoots CLASSIC's campaign pages through release 12's logistics
+/// test's steps (FrameHashTests' "game: the GPU alone draws the logistics screens' recorded frames"; a new campaign's
+/// briefing with its video, the pages, the mission's tab, units dragged into the drop, between slots and back, the box's
+/// list scrolled; PURCHASING's buys and sales; the 'MECH BAY's parts, MechWarriors and 'Mechs moved, its rows picked),
+/// each settled as it settled them, its shot named as its, at --window, with --hd-pack's HD art.
+/// </summary>
+TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages through release 12's steps")
+{
+    using MCTab = MCCampaignScreen::MCTab;
+
+    if (!MCTest::Option("classic-shots").has_value() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+    MCTestGame::BootOptions.Started = [] { GInterfaceStyle = std::to_underlying(MCInterfaceStyle::Classic); };
+    // Release 12's briefing played the operation's video by itself.
+    MCCampaignMenu::AutoPlaysVideo = true;
+    const MCReleasedPrefs prefs;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    REQUIRE(MCTestGame::StartLogistics([&saves] { saves.emplace(); }));
+    SetWindowAndArt();
+    const auto settle = []
+    {
+        for (int32_t frame = 0; frame < LogisticsSettleFrames; frame++)
+        {
+            MCTestGame::RunFrame(Frame);
+        }
+    };
+
+    settle();
+
+    struct MCStep
+    {
+        int32_t Index = 0;
+        std::string_view Name;
+        std::function<void()> Act;
+    };
+
+    // Release 12's steps from its briefing on, at its coordinates on the 640x480 screen, numbered as its shots.
+    const MCStep steps[] = {
+        {5, "briefing", [] { NewCampaign(); }},
+        {6, "purchase", [] { ShowPage(MCTab::Purchasing); }},
+        {7, "purchase, pilots", [] { ShowInventory(MCClassicInventory::MCTab::Pilots); }},
+        {8, "purchase, components", [] { ShowInventory(MCClassicInventory::MCTab::Components); }},
+        {9, "purchase, mechs", [] { ShowInventory(MCClassicInventory::MCTab::Mechs); }},
+        {10, "repair", [] { ShowPage(MCTab::MechBay); }},
+        {11, "briefing again", [] { ShowPage(MCTab::Briefing); }},
+        {12, "briefing, mission tab", [] { StageClick(202, 265); }},
+        {13, "briefing, deploy", [] { StageDrag(40, 385, 245, 60, LogisticsDragFrames); }},
+        {14, "briefing, deploy second", [] { StageDrag(90, 385, 300, 60, LogisticsDragFrames); }},
+        {15, "briefing, hover", [] { StageMove(100, 60); }},
+        {16, "briefing, slot to slot", [] { StageDrag(250, 60, 250, 110, LogisticsDragFrames); }},
+        {17, "briefing, onto a unit", [] { StageDrag(250, 110, 300, 60, LogisticsDragFrames); }},
+        {18, "briefing, box list scroll", [] { StageClick(626, 467); }},
+        {19, "briefing, back to pane", [] { StageDrag(300, 60, 60, 400, LogisticsDragFrames); }},
+        {20, "briefing, deploy again", [] { StageDrag(40, 385, 245, 60, LogisticsDragFrames); }},
+        {21, "purchase again",
+         []
+         {
+             // Enough points and stock to buy with.
+             ResourcePoints = EnoughPoints;
+             MCTestGame::StockStore(StockEach);
+             StageClick(100, 60);
+         }},
+        {22, "purchase, buy drag", [] { DragToInventory(); }},
+        {23, "purchase, quantity up", [] { StageClick(378, 249); }},
+        {24, "purchase, accept", [] { StageClick(316, 299); }},
+        {25, "purchase, inventory row", [] { StageClick(100, 120); }},
+        {26, "purchase, variant", [] { StageClick(393, 32); }},
+        {27, "purchase, scroll", [] { StageClick(631, 474); }},
+        {28, "purchase, too poor",
+         []
+         {
+             ResourcePoints = 0;
+             DragToInventory();
+         }},
+        {29, "purchase, message ok", [] { StageClick(366, 283); }},
+        {30, "purchase, inventory info", [] { StageClick(60, 165); }},
+        {31, "purchase, pilots tab", [] { StageClick(202, 180); }},
+        {32, "purchase, components tab",
+         []
+         {
+             ResourcePoints = EnoughPoints;
+             StageClick(202, 265);
+         }},
+        {33, "purchase, component drag", [] { DragToInventory(); }},
+        {34, "purchase, component accept", [] { StageClick(316, 299); }},
+        {35, "purchase, vehicles tab", [] { StageClick(202, 335); }},
+        {36, "purchase, vehicle drag", [] { DragToInventory(); }},
+        {37, "purchase, vehicle accept", [] { StageClick(316, 299); }},
+        {38, "purchase, mechs tab", [] { StageClick(202, 125); }},
+        {39, "repair again", [] { StageClick(100, 78); }},
+        {40, "repair, payload", [] { StageClick(560, 60); }},
+        {41, "repair, second mech", [] { StageClick(300, 170); }},
+        {42, "repair, component info", [] { StageMove(100, 160); }},
+        {43, "repair, weapon info", [] { StageMove(560, 175); }},
+        {44, "repair, mech info", [] { StageMove(300, 200); }},
+        {45, "repair, weapon off", [] { StageDrag(560, 175, 100, 200, LogisticsDragFrames); }},
+        {46, "repair, mount laser", [] { StageDrag(100, 160, 300, 190, LogisticsDragFrames); }},
+        {47, "repair, pilots tab", [] { StageClick(202, 180); }},
+        {48, "repair, pilot info", [] { StageMove(100, 140); }},
+        {49, "repair, vehicles tab", [] { StageClick(202, 335); }},
+        {50, "repair, mechs tab", [] { StageClick(202, 125); }},
+        {51, "repair, mech row info", [] { StageMove(100, 140); }},
+        {52, "repair, mech into force", [] { StageDrag(100, 140, 300, 300, LogisticsDragFrames); }},
+        {53, "repair, select first", [] { StageClick(300, 60); }},
+        {54, "repair, mech out", [] { StageDrag(260, 170, 100, 200, LogisticsDragFrames); }},
+        {55, "repair, weapon list scroll", [] { StageClick(560, 125); }},
+        {56, "repair, first mech out", [] { StageDrag(260, 60, 100, 200, LogisticsDragFrames); }},
+        {57, "briefing after repair", [] { ShowPage(MCTab::Briefing); }},
+        {58, "briefing, unit out of slot", [] { StageDrag(300, 60, 60, 400, LogisticsDragFrames); }},
+    };
+
+    for (const MCStep& step : steps)
+    {
+        const MCTest::Scope scope{std::string(step.Name)};
+        step.Act();
+        settle();
+        Shoot(std::format("logistics{:02} {}", step.Index, step.Name));
+    }
+
+    MCCampaignMenu::AutoPlaysVideo = false;
 }

@@ -54,6 +54,7 @@
 /* The chat's scroll bar, at the history's end: its rail, ends and slider as 1998's MCScrollPane built them. */
 #chat-window { left: 2px; top: 66px; width: 191px; height: 266px; }
 .rail { left: 177px; width: 13px; height: 5px; }
+.rail-tile { left: 0px; top: 0px; width: 13px; height: 5px; }
 .slider-column { top: 139px; width: 1px; height: 72px; }
 
 /* The chat box's and RP boxes' words are drawn as plain text, the chat's as release 12 broke them over its rows (the

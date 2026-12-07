@@ -141,7 +141,7 @@ std::expected<std::unique_ptr<MCRmlMenus>, std::string> MCRmlMenus::Create(const
     made._Started = true;
     RmlStarted = true;
     // Port-only: CLASSIC's elements (ui/MCRmlClassic.h).
-    MCRmlClassic::Register([&made] { return made._Hd; });
+    MCRmlClassic::Register([&made] { return made._Hd.On; });
 
     for (const MCFaceFile& face : FaceFiles)
     {
@@ -314,7 +314,7 @@ void MCRmlMenus::SetWindow(int32_t width, int32_t height)
     _Menus->SetWindow(_Width, _Height);
 }
 
-void MCRmlMenus::SetHd(bool hd)
+void MCRmlMenus::SetHd(MCRmlArt::MCHd hd)
 {
     if (hd == _Hd)
     {

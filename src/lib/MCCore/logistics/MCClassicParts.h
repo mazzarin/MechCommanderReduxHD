@@ -1,0 +1,299 @@
+#pragma once
+
+// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the parts release 12's (0.7.3's) campaign pages drew by hand,
+// painted into lists of things drawn (logistics/MCClassicPainter) where and as release 12 painted them: a unit's tile
+// (its MCMechBriefBlock), the 'Mech's repair block's pieces (its MCMechRepairBlock: the base, the pilot, the battle
+// rating, the sliders, the diagram, the weapon list), a scroll pane's column and slider (its MCScrollPane). The pages
+// (logistics/MCCampaignClassic) put them together; each is a part that can be swapped for a modern one on its own.
+
+#include "logistics/MCClassicPainter.h"
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+class MCLogMech;
+class MCLogPart;
+class MCLogVehicle;
+class MCLogWarrior;
+struct MCLogInventoryItem;
+
+/// <summary>What a CLASSIC page's parts ask of the campaign screen they're on (logistics/MCCampaignClassic).</summary>
+class MCClassicHost
+{
+public:
+    MCClassicHost() = default;
+    MCClassicHost(const MCClassicHost&) = delete;
+    MCClassicHost& operator=(const MCClassicHost&) = delete;
+    virtual ~MCClassicHost() = default;
+
+    /// <summary>The ticker's help line: release 12's string <paramref name="id"/>, or none (cleared).</summary>
+    virtual void ShowHelp(std::optional<uint32_t> id) = 0;
+    /// <summary>The bar's zones' hover help, its buttons' lights off first (release 12's): whether one holds the mouse.</summary>
+    virtual bool BarHover(int x, int y) = 0;
+    /// <summary>The bar's buttons pressed: whether one took it.</summary>
+    virtual bool BarClick(int x, int y) = 0;
+    /// <summary>Release 12's ShowLogMessage: its message box, which takes every event till its OK.</summary>
+    virtual void ShowMessage(std::string text) = 0;
+    /// <summary>
+    /// Release 12's REFIT ALL question (its MCRefitDialog): the damaged parts with no spare, <paramref name="missing"/>
+    /// comma-separated, and its OK (Return, Escape too), which runs <paramref name="strip"/>; CANCEL leaves them.
+    /// </summary>
+    virtual void ShowRefit(std::string missing, std::function<void()> strip) = 0;
+};
+
+namespace MCClassicParts
+{
+    /// <summary>A unit's part type when it's a 'Mech (MCLogPart::PartType).</summary>
+    inline constexpr int32_t MechPartType = 1;
+    /// <summary>A unit's tile (release 12's MCMechBriefBlock): its size.</summary>
+    inline constexpr int TileWidth = 0x34;
+    inline constexpr int TileHeight = 0x2e;
+    /// <summary>The icon release 12's PURCHASING and 'MECH BAY carried (their MCDragIcon): its side.</summary>
+    inline constexpr int IconSize = 0x20;
+
+    /// <summary>A zone of release 12's pages, as its PtInRect took it (the right and bottom edges left out).</summary>
+    struct MCZone
+    {
+        int Left = 0;
+        int Top = 0;
+        int Right = 0;
+        int Bottom = 0;
+
+        constexpr bool Holds(int x, int y) const { return Left <= x && x < Right && Top <= y && y < Bottom; }
+    };
+
+    /// <summary>The mouse's events as the campaign page passes them on (MCCampaignClassic::OnMouse), and its buttons.</summary>
+    inline constexpr int MouseMove = 0;
+    inline constexpr int MousePress = 1;
+    inline constexpr int MouseRelease = 2;
+    inline constexpr int MouseWheel = 3;
+    inline constexpr int LeftButton = 0;
+    inline constexpr int RightButton = 1;
+    /// <summary>A held arrow's repeat (release 12's 200 ms timer).</summary>
+    inline constexpr uint64_t RepeatMs = 200;
+
+    /// <summary>Release 12's logistics sounds: a pick-up, a put-down, a refusal, a tab or button.</summary>
+    inline constexpr uint32_t PickedUpSound = 0x35;
+    inline constexpr uint32_t PlacedSound = 0x34;
+    inline constexpr uint32_t RefusedSound = 0x33;
+    inline constexpr uint32_t TabSound = 0x36;
+    /// <summary>A MechWarrior's speech when picked up, and when placed.</summary>
+    inline constexpr int32_t PilotPickedSpeech = 10;
+    inline constexpr int32_t PilotSpeech = 2;
+
+    /// <summary>The clock the pages' repeats and blinks run on, in milliseconds.</summary>
+    uint64_t NowMs();
+
+    /// <summary>A MechWarrior's speech <paramref name="speech"/> in their voice <paramref name="audio"/>.</summary>
+    void PlayPilotSpeech(const std::string& audio, int32_t speech);
+
+    /// <summary>A carried icon's edge (release 12's MCDragIcon::Begin), round a box <paramref name="width"/> x <paramref name="height"/>.</summary>
+    void PaintIconEdge(MCPainter& painter, int width, int height);
+
+    /// <summary>The pilot <paramref name="mech"/> carries (a match's other player's from the network); none.</summary>
+    std::shared_ptr<MCLogWarrior> PilotOf(const MCLogMech& mech);
+
+    /// <summary>A MechWarrior's portrait by its picture's file name (<c>pilot03.tga</c>): logart's, as the rows drew it.</summary>
+    std::string PortraitSource(std::string_view picture);
+
+    /// <summary>
+    /// Release 12's DrawPilotSkillBar: a skill <paramref name="value"/> as a bar <paramref name="width"/> wide at
+    /// (<paramref name="x"/>, <paramref name="y"/>), four rows high.
+    /// </summary>
+    void PaintSkillBar(MCPainter& painter, int32_t value, int x, int y, int width);
+
+    /// <summary>A MechWarrior's health as <paramref name="pips"/> red pips from (<paramref name="x"/>, <paramref name="y"/>), three apart.</summary>
+    void PaintPips(MCPainter& painter, int x, int y, int pips);
+
+    /// <summary>
+    /// Release 12's DrawInfoDescription: <paramref name="description"/> as its formatter wrote it, its first font
+    /// made the blue drop font's (PrepareInfoDescription), in a view <paramref name="width"/> x
+    /// <paramref name="height"/> at (<paramref name="x"/>, <paramref name="y"/>) that cuts it.
+    /// </summary>
+    void PaintDescription(MCPainter& painter, std::string_view description, int x, int y, int width, int height);
+
+    /// <summary>
+    /// <paramref name="part"/>'s tile at the painter's (0, 0) (release 12's PaintBlock): its art, the pilot's callsign
+    /// (a vehicle's file name), the outline, the pilot's picture, the status and health bars; framed in a drop slot.
+    /// </summary>
+    void PaintTile(MCPainter& painter, const MCLogPart& part, bool framed);
+
+    /// <summary>
+    /// Release 12's MCScrollPane's place in content taller than its pane: its percent scrolled, the slider's place and
+    /// size, an arrow held, the slider dragged. Its arrows and the wheel step the slider by the black font's height, or
+    /// a list's by whole rows (its MCListView's, while it has a row).
+    /// </summary>
+    class MCScroll
+    {
+    public:
+        static constexpr int ArrowHeight = 16;
+        static constexpr int SliderWidth = 13;
+
+        /// <summary>The pane <paramref name="paneHeight"/> rows high.</summary>
+        explicit MCScroll(int paneHeight = 0) : _PaneHeight(paneHeight) {}
+
+        /// <summary>
+        /// Content <paramref name="height"/> rows high shown (ShowContent): from its top, or with
+        /// <paramref name="keep"/> where it was scrolled to.
+        /// </summary>
+        void Show(int height, bool keep);
+        void SetScrollPos(float position);
+        void SetSliderPos(int position);
+        /// <summary>How far the content is scrolled, in rows.</summary>
+        int Offset() const;
+        int PaneHeight() const { return _PaneHeight; }
+        int ContentHeight() const { return _ContentHeight; }
+        int SliderPos() const { return _SliderPos; }
+        int SliderHeight() const { return _SliderHeight; }
+        /// <summary>The arrow shown pressed: 0 none, -1 up, 1 down.</summary>
+        int HeldArrow() const { return _Grabbed && _SliderHeight > 0 ? _Arrow : 0; }
+        bool Grabbed() const { return _Grabbed; }
+
+        /// <summary>The left button down in the column at <paramref name="y"/> rows from the pane's top.</summary>
+        void Press(int y);
+        /// <summary>The left button up, over the column or not.</summary>
+        void Release(bool overColumn);
+        /// <summary>The mouse moved to <paramref name="y"/> rows from the pane's top while grabbed.</summary>
+        void Drag(int y);
+        /// <summary>The arrow's 200 ms repeat while held, the mouse <paramref name="y"/> rows from the pane's top.</summary>
+        void Repeat(int y);
+        /// <summary>The wheel turned <paramref name="steps"/> (up negative); whether it scrolled.</summary>
+        bool Wheel(int steps);
+        /// <summary>A list's rows <paramref name="height"/> rows high (0: no rows), which its arrows and wheel step by.</summary>
+        void SetRowHeight(int height) { _RowHeight = height; }
+
+    private:
+        void SetUpSlider();
+        /// <summary>Release 12's ScrollToRow: <paramref name="row"/>'s top at the pane's.</summary>
+        void ScrollToRow(int row);
+        /// <summary>Release 12's NextRow: the row below the one at the pane's top (or the one cut there).</summary>
+        int NextRow() const;
+        /// <summary>The row an arrow's or the wheel's step up goes to: the one cut at the top, else the one above.</summary>
+        int RowAbove() const;
+
+        int _PaneHeight = 0;
+        int _ContentHeight = 0;
+        float _ScrollPos = 0.0f;
+        float _ScrollUnit = 0.0f;
+        float _MaxScroll = 0.0f;
+        int _SliderPos = ArrowHeight;
+        int _SliderHeight = 0;
+        int _SliderMax = 0;
+        int _LastOffset = 0;
+        int _RowHeight = 0;
+        int _Arrow = 0;
+        bool _Grabbed = false;
+        bool _Dragging = false;
+        int _DragY = -1;
+    };
+
+    /// <summary>Where a list (release 12's MCListView) is: its content's left, top and width, its rows' size.</summary>
+    struct MCListPlace
+    {
+        int Left = 0;
+        int Top = 0;
+        int ContentWidth = 0;
+        int RowWidth = 0;
+        int RowHeight = 0;
+    };
+
+    /// <summary>
+    /// The row of <paramref name="rows"/> a mouse event at (<paramref name="x"/>, <paramref name="y"/>) goes to, and its
+    /// <paramref name="top"/> (release 12's MCListView's: a press to the first whose rows hold it; any other event, left of
+    /// the column, to the first whose box, its right and bottom edges too, holds it).
+    /// </summary>
+    std::optional<size_t> ListRowAt(const MCListPlace& list, const MCScroll& scroll, size_t rows, int x, int y,
+                                    bool press, int& top);
+
+    /// <summary>
+    /// A pane's slider column <paramref name="height"/> rows high at the painter's (<paramref name="x"/>,
+    /// <paramref name="y"/>) (release 12's DrawSliderColumn): its track, arrows, an arrow held, the slider.
+    /// </summary>
+    void PaintColumn(MCPainter& painter, int x, int y, int height, const MCScroll& scroll);
+
+    /// <summary>A 'Mech's weapons and equipment as release 12's repair block listed them (SetWeaponLists).</summary>
+    struct MCWeaponLists
+    {
+        std::vector<int32_t> Short;
+        std::vector<int32_t> Medium;
+        std::vector<int32_t> Long;
+        std::vector<int32_t> Equipment;
+        /// <summary>Each entry's copy's damage, the lists' in order.</summary>
+        std::vector<int32_t> Hits;
+        /// <summary>The copies of weapons and equipment the list's height counts (SetInventory).</summary>
+        int Lines = 0;
+    };
+
+    MCWeaponLists WeaponLists(const MCLogMech& mech);
+    /// <summary>The weapon list's height in a pane <paramref name="paneHeight"/> rows high (SetInventory).</summary>
+    int WeaponListHeight(const MCWeaponLists& lists, int paneHeight);
+    /// <summary>A weapon list's line's fitted copy: its item, and that copy's item number.</summary>
+    struct MCListedCopy
+    {
+        std::shared_ptr<MCLogInventoryItem> Item;
+        uint8_t ItemNum = 0;
+    };
+
+    /// <summary>
+    /// The copy on line <paramref name="line"/> of <paramref name="mech"/>'s weapon list (release 12's
+    /// GetItemFromScrollPane: a heading, the short-range weapons, a heading, the medium, a heading, the long, a heading,
+    /// the equipment); none on a heading or past the list.
+    /// </summary>
+    std::optional<MCListedCopy> CopyAtLine(const MCLogMech& mech, const MCWeaponLists& lists, int line);
+
+    /// <summary>The weapon list <paramref name="width"/> wide at the painter's (0, 0) (release 12's DrawWeaponList).</summary>
+    void PaintWeaponList(MCPainter& painter, const MCLogMech& mech, const MCWeaponLists& lists, int width, int height);
+
+    /// <summary>A repair block's weapon tonnage bar at <paramref name="x"/>, filled <paramref name="fill"/> pixels.</summary>
+    void PaintTonnageBar(MCPainter& painter, int x, int fill);
+
+    /// <summary>
+    /// <paramref name="mech"/>'s repair block in the briefing box's layout (release 12's MCMechRepairBlock::DrawBackground
+    /// with a port): its base, the pilot, the buttons off, the diagram, the battle rating and the three sliders, at the
+    /// painter's (0, 0). The weapon list, its column and the tonnage bar are the box's (MCBriefingBox::PaintBox).
+    /// </summary>
+    void PaintBriefingBlock(MCPainter& painter, const MCLogMech& mech);
+
+    /// <summary>The <c>classic-diagram:</c> source of <paramref name="mech"/>'s damage diagram as it stands.</summary>
+    std::string DiagramSource(const MCLogMech& mech);
+
+    /// <summary>What a 'MECH BAY row shows besides its 'Mech (release 12's MCMechRepairBlock's state).</summary>
+    struct MCRepairLook
+    {
+        /// <summary>The picked unit's row (framed; the others darkened).</summary>
+        bool Selected = false;
+        /// <summary>The button held down: 0 none, 1 REFIT ALL, 2 REPAIR ALL.</summary>
+        int Pressed = 0;
+        /// <summary>Its MechWarrior carried off (the panel blank under the icon).</summary>
+        bool PilotLifted = false;
+    };
+
+    /// <summary>A 'MECH BAY row (release 12's repair blocks' InitWithoutPort, painted 0x19d wide).</summary>
+    inline constexpr int RepairRowWidth = 0x19d;
+    inline constexpr int RepairRowHeight = 0x70;
+    /// <summary>A 'Mech row's weapon list's pane (its Init(0x62, 0x58, 0x135, 0x11)).</summary>
+    inline constexpr int RowListLeft = 0x135;
+    inline constexpr int RowListTop = 0x11;
+    inline constexpr int RowListWidth = 0x62;
+    inline constexpr int RowListHeight = 0x58;
+
+    /// <summary>
+    /// <paramref name="mech"/>'s 'MECH BAY row at the painter's (0, 0) (release 12's MCMechRepairBlock::DrawRow): its
+    /// base, name and tonnage, the frame when picked, the status and the pilot, the buttons, the diagram, the battle
+    /// rating, the three sliders, the payload, the weapon list <paramref name="list"/> scrolled, darkened when not picked.
+    /// </summary>
+    void PaintRepairRow(MCPainter& painter, const MCLogMech& mech, const MCRepairLook& look, const MCScroll& list,
+                        const MCWeaponLists& lists);
+
+    /// <summary>
+    /// <paramref name="vehicle"/>'s row at the painter's (0, 0) (release 12's MCVehicleRepairBlock::PaintRow): the
+    /// 'MECH BAY's (framed when <paramref name="selected"/>, else darkened) or, with <paramref name="briefing"/>, the
+    /// briefing box's.
+    /// </summary>
+    void PaintVehicleRow(MCPainter& painter, const MCLogVehicle& vehicle, bool briefing, bool selected);
+}

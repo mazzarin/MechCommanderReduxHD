@@ -2,17 +2,13 @@
 
 #include "lib/MCOptionalRef.h"
 #include "platform/MCUiDraws.h"
+#include "ui/MCRmlArt.h"
 #include "ui/MCRmlKit.h"
 #include "ui/MCRmlLayer.h"
 
 namespace Rml
 {
     class FontEngineInterface;
-}
-
-namespace MCRmlArt
-{
-    class MCPicturesAhead;
 }
 
 class MCRmlFiles;
@@ -58,7 +54,7 @@ public:
         int32_t Width = ScreenWidth;
         int32_t Height = ScreenHeight;
         /// <summary>HD art on: the pack's pictures in place of the 1998 ones (and the app's art's HD copies).</summary>
-        bool Hd = false;
+        MCRmlArt::MCHd Hd;
         /// <summary>The documents' folder (empty: the app's own, MCRmlFiles::AppFolder).</summary>
         std::filesystem::path Folder;
         /// <summary>The mission layer's unit for a window (none: the mission's INTERFACE SIZE on the game's display).</summary>
@@ -119,9 +115,9 @@ public:
     /// Turns HD art on or off: the pictures read again. Port-only (SPEC-menus.md: no late read): the shown screens'
     /// read ahead first, the old drawn until they're in (<see cref="Frame"/> lets go of them then).
     /// </summary>
-    void SetHd(bool hd);
-    /// <summary>Whether the menus' pictures are read with their HD copies.</summary>
-    bool Hd() const { return _Hd; }
+    void SetHd(MCRmlArt::MCHd hd);
+    /// <summary>Which of the menus' pictures are read with their HD copies.</summary>
+    MCRmlArt::MCHd Hd() const { return _Hd; }
     /// <summary>The menus' files (their documents and the app's art).</summary>
     const MCRmlFiles& Files() const { return *_Files; }
 
@@ -185,11 +181,11 @@ private:
     std::unique_ptr<MCRmlLayer> _Menus;
     std::function<bool()> _InputHeld;
     std::function<void()> _PlayerInput;
-    bool _Hd = false;
+    MCRmlArt::MCHd _Hd;
     /// <summary>
     /// Port-only: the art RmlUi's pictures are of (SetHd's until its switch), and the switch's pictures.
     /// </summary>
-    bool _ArtDrawn = false;
+    MCRmlArt::MCHd _ArtDrawn;
     std::shared_ptr<MCRmlArt::MCPicturesAhead> _NewArt;
     bool _Started = false;
     int32_t _Width = 0;

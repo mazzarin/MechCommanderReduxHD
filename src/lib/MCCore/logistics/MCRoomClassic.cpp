@@ -359,13 +359,7 @@ void MCRoomClassic::OnShow()
 
 template <typename T> void MCRoomClassic::Keep(MCRmlModel& model, const char* name, T& value, T now)
 {
-    if (value == now)
-    {
-        return;
-    }
-
-    value = std::move(now);
-    model.Changed(name);
+    model.Keep(name, value, std::move(now));
 }
 
 template <typename T> void MCRoomClassic::Set(const char* name, T& value, T now)
@@ -908,11 +902,8 @@ void MCRoomClassic::ShowOptions(MCRmlModel& model)
 std::pair<int, int> MCRoomClassic::OnList(int x, int y) const
 {
     const Rml::Vector2i window = _Screen.Layer().Context().GetDimensions();
-    const MCRmlClassic::MCView view = MCRmlClassic::ViewOf(window.x, window.y);
-    const auto stage = [](int at, int from, int size, int screen)
-    { return size > 0 ? static_cast<int>(std::floor(static_cast<double>(at - from) * screen / size)) : 0; };
-    return {stage(x, view.X, view.Width, MCRmlClassic::ScreenWidth) - MCOptionList::Left,
-            stage(y, view.Y, view.Height, MCRmlClassic::ScreenHeight) - MCOptionList::Top};
+    const auto [stageX, stageY] = MCRmlClassic::StagePoint(window.x, window.y, x, y);
+    return {stageX - MCOptionList::Left, stageY - MCOptionList::Top};
 }
 
 std::optional<int32_t> MCRoomClassic::ChangeableAt(int x, int y) const

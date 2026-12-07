@@ -1,5 +1,5 @@
 #include "stdafx.h"
-#include "iface/MCInterfaceTypes.h"
+#include "logistics/MCClassicStyle.h"
 #include "MCTest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"

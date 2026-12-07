@@ -1,0 +1,182 @@
+#pragma once
+
+// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the 'MECH BAY as release 12 (0.7.3) drew it, pixel for pixel
+// (classic-mechbay-r12-elements.md): its picture, the inventory (logistics/MCClassicInventory), the force along the
+// right (its MCRepairScreen's UnitPane: each 'Mech row an MCMechRepairBlock's, each vehicle row an
+// MCVehicleRepairBlock's, its scroll column) and what's carried between them (release 12's MCDragIcon). The rules are
+// MCMechBay's; the bar, the message box and the refit question are the campaign page's (logistics/MCCampaignClassic),
+// which routes the mouse here.
+
+#include "logistics/MCClassicInventory.h"
+#include "logistics/MCClassicPainter.h"
+#include "logistics/MCClassicParts.h"
+#include "logistics/MCMechBay.h"
+
+#include <map>
+#include <memory>
+#include <optional>
+#include <vector>
+
+class MCLogMech;
+class MCLogVehicle;
+struct MCLogInventoryItem;
+
+class MCMechBayClassic
+{
+public:
+    using MCTab = MCClassicInventory::MCTab;
+
+    explicit MCMechBayClassic(MCClassicHost& host);
+
+    /// <summary>
+    /// Release 12's SetUpRepairScreen: the inventory on logistics' tab, its box blank, its list from the top; the force's
+    /// first 'Mech picked when no unit is.
+    /// </summary>
+    void SetUp();
+    /// <summary>The page left: anything carried put back, a knob let go.</summary>
+    void OnHide();
+    /// <summary>Release 12's SetUp*Inv(true, true) alone: a test's step.</summary>
+    void ShowInventory(MCTab tab);
+    /// <summary>A mouse event at a point of the 640x480 screen (MCCampaignClassic's kinds).</summary>
+    void Mouse(int kind, int x, int y, int button);
+    /// <summary>The held arrows' 200 ms repeats.</summary>
+    void Frame();
+
+    /// <summary>The page's own picture with the inventory's header and box.</summary>
+    void PaintLook(MCPainter& painter) const;
+    void PaintInventory(MCPainter& painter) { _Inventory.PaintList(painter); }
+    /// <summary>The force's pane: its emblem, the rows, its column.</summary>
+    void PaintPane(MCPainter& painter);
+    void PaintIcon(MCPainter& painter);
+
+private:
+    /// <summary>A force row's unit: a 'Mech, or a vehicle.</summary>
+    struct MCUnit
+    {
+        std::shared_ptr<MCLogMech> Mech;
+        std::shared_ptr<MCLogVehicle> Vehicle;
+    };
+
+    /// <summary>What a 'Mech row keeps (release 12's MCMechRepairBlock's): its weapon list's place, its picture for the box.</summary>
+    struct MCRowState
+    {
+        MCClassicParts::MCScroll List{MCClassicParts::RowListHeight};
+        /// <summary>RepairMech's picture as its first showing worked it out (release 12's DragPort).</summary>
+        std::optional<MCClassicInventory::MCMechLook> Look;
+    };
+
+    /// <summary>What's carried (release 12's drag state and icon), and by which button.</summary>
+    struct MCCarry
+    {
+        /// <summary>A spare from the inventory.</summary>
+        std::optional<MCClassicInventory::MCRow> Inventory;
+        /// <summary>A force 'Mech: whole, or its MechWarrior, or a part taken out of it.</summary>
+        std::shared_ptr<MCLogMech> Mech;
+        bool Pilot = false;
+        std::optional<MCMechBay::MCTaken> Taken;
+        /// <summary>The part's item, kept for its picture and the box while it's carried.</summary>
+        std::shared_ptr<MCLogInventoryItem> Part;
+        /// <summary>A force vehicle.</summary>
+        std::shared_ptr<MCLogVehicle> Vehicle;
+        /// <summary>The right button's carry (release 12's Carrying, RightHeld), which a move doesn't move.</summary>
+        bool Right = false;
+        int IconX = 0;
+        int IconY = 0;
+    };
+
+    /// <summary>A repair knob held (release 12's Drag.Slider): its 'Mech, which knob, where the 'Mech arrived.</summary>
+    struct MCKnobHold
+    {
+        std::weak_ptr<MCLogMech> Mech;
+        MCMechBay::MCKnob Knob = MCMechBay::MCKnob::Armor;
+        MCMechBay::MCKnobs Knobs;
+        bool Right = false;
+        /// <summary>The row's top when the knob was taken.</summary>
+        int Top = 0;
+    };
+
+    /// <summary>The scroll column the left button holds.</summary>
+    enum class MCGrab : uint8_t
+    {
+        None,
+        Inventory,
+        Units,
+        List
+    };
+
+    /// <summary>Release 12's 'MECH BAY's greyed rows: a part the picked 'Mech can't take, a MechWarrior with no seat in it.</summary>
+    bool Greyed(const MCClassicInventory::MCRow& row) const;
+    std::shared_ptr<MCLogMech> SelectedMech() const;
+    std::shared_ptr<MCLogVehicle> SelectedVehicle() const;
+    /// <summary>Release 12's SelectMech: the 'Mech picked (none: no unit), the pilots' or components' list set up again.</summary>
+    void Select(const std::shared_ptr<MCLogMech>& mech);
+    void Select(const std::shared_ptr<MCLogVehicle>& vehicle);
+    /// <summary>The pilots' or components' list set up again for a new pick (their greyed rows).</summary>
+    void RefreshForPick();
+    MCRowState& RowOf(const std::shared_ptr<MCLogMech>& mech);
+
+    /// <summary>The force's rows: its 'Mechs, then its vehicles (release 12's ShowForce).</summary>
+    std::vector<MCUnit> Units() const;
+    /// <summary>
+    /// The row a mouse event goes to and its top (release 12's pane's: a press to the first whose rows hold it, any
+    /// other event, left of the column, to the first whose box holds it).
+    /// </summary>
+    std::optional<MCUnit> UnitAt(int x, int y, bool press, int& top) const;
+    /// <summary>Whether a drop at a point is inside the force's pane (release 12's OverPaneInside).</summary>
+    static bool OverUnits(int x, int y);
+    /// <summary>The force's 'Mech whose row a drop at <paramref name="y"/> lands on, if it's the picked one.</summary>
+    std::shared_ptr<MCLogMech> PickedMechAt(int y) const;
+    /// <summary>A 'Mech row's top on the screen as the force is scrolled.</summary>
+    int RowTopOf(const std::shared_ptr<MCLogMech>& mech) const;
+    /// <summary>Whether one more unit would be past the force's size (release 12's check with it assigned).</summary>
+    bool ForceFullWithOneMore() const;
+
+    /// <summary>A scroll column held: the mouse drags its slider, the release lets go.</summary>
+    void GrabbedMouse(int kind, int x, int y);
+    /// <summary>The held column's pane's top on the screen.</summary>
+    int GrabbedTop() const;
+    void Wheel(int x, int y, int steps, bool inUnits);
+    void ScreenHover(int x, int y);
+    void ScreenClick(int x, int y);
+    void InventoryMouse(int kind, int x, int y, int button);
+    void MechRowMouse(int kind, int x, int y, int button, const std::shared_ptr<MCLogMech>& mech, int top);
+    void VehicleRowMouse(int kind, int x, int y, int button, const std::shared_ptr<MCLogVehicle>& vehicle);
+    /// <summary>
+    /// A 'Mech row's hover: its help line (with <paramref name="help"/>), and on a move its weapon's or its own details in
+    /// the box.
+    /// </summary>
+    void MechRowHover(int kind, int x, int y, const std::shared_ptr<MCLogMech>& mech, int top, bool help);
+    void KnobMouse(int kind, int x, int y, int button);
+    void CarryMouse(int kind, int x, int y, int button);
+    void DropSpare(const MCCarry& carry, int x, int y);
+    /// <summary>A spare part dropped (release 12's MCCompInventoryBlock): into the picked 'Mech, else back on its row.</summary>
+    void DropPart(MCLogInventoryItem& part, bool right, int x, int y, bool overInventory);
+    void DropFromRow(const MCCarry& carry, int x, int y);
+    /// <summary>
+    /// A spare unit into the force at its head, picked (a vehicle's put-down sounding with <paramref name="placedSound"/>);
+    /// with the force full, back in the inventory, the message shown.
+    /// </summary>
+    bool JoinForce(const MCClassicInventory::MCRow& row, bool placedSound);
+    /// <summary>The force full: the refusal, the inventory's tab set up again, the message.</summary>
+    void RefuseJoin(MCTab tab);
+    /// <summary>Release 12's RepairStructure (REPAIR ALL) and RepairItems (REFIT ALL).</summary>
+    void RepairAll(const std::shared_ptr<MCLogMech>& mech);
+    void RefitAll(const std::shared_ptr<MCLogMech>& mech);
+
+    void PaintMechRow(MCPainter& painter, const std::shared_ptr<MCLogMech>& mech);
+
+    MCClassicHost& _Host;
+    MCClassicInventory _Inventory;
+    MCClassicParts::MCScroll _UnitScroll;
+    std::weak_ptr<MCLogMech> _SelectedMech;
+    std::weak_ptr<MCLogVehicle> _SelectedVehicle;
+    std::map<std::weak_ptr<MCLogMech>, MCRowState, std::owner_less<>> _Rows;
+    std::optional<MCCarry> _Carry;
+    std::optional<MCKnobHold> _Knob;
+    MCGrab _Grabbed = MCGrab::None;
+    /// <summary>The 'Mech whose weapon list's column is held, and its row's top.</summary>
+    std::weak_ptr<MCLogMech> _GrabbedList;
+    int _GrabbedTop = 0;
+    uint64_t _RepeatAt = 0;
+    int _MouseY = 0;
+};

@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "ui/MCRmlFlow.h"
 #include "gui/MCScreenChange.h"
-#include "iface/MCInterfaceTypes.h"
+#include "logistics/MCClassicStyle.h"
 #include "lib/MCFatal.h"
 #include "logistics/MCIdleCheck.h"
 #include "logistics/MCSettingsModel.h"
@@ -30,15 +30,15 @@ namespace
     }
 
     /// <summary>
-    /// Whether the menus' pictures are HD, as PREFS' HD ART says; in CLASSIC (SPEC-menus.md's INTERFACE STYLE) only where
-    /// release 12 drew its 640x480 screen sharp at a window of <paramref name="width"/> x <paramref name="height"/>
-    /// pixels (larger both ways), its 1998 pictures where it showed it no larger.
+    /// Whether the menus' pictures are HD, as PREFS' HD ART says; in CLASSIC (SPEC-menus.md's INTERFACE STYLE) the maps
+    /// alone where release 12 didn't draw its 640x480 screen sharp at a window of <paramref name="width"/> x
+    /// <paramref name="height"/> pixels (no larger both ways): it drew its 1998 pictures there, but a map's HD copy.
     /// </summary>
-    bool HdArt(int width, int height)
+    MCRmlArt::MCHd HdArt(int width, int height)
     {
         const bool hd = MCHdSettings::Find(HdArtKey).Value.get() != 0;
-        return hd && (GInterfaceStyle != std::to_underlying(MCInterfaceStyle::Classic) ||
-                      MCRmlClassic::DrawnSharp(MCRmlClassic::ViewOf(width, height), hd));
+        return {hd, GInterfaceStyle != std::to_underlying(MCInterfaceStyle::Classic) ||
+                        MCRmlClassic::DrawnSharp(MCRmlClassic::ViewOf(width, height), hd)};
     }
 
     /// <summary>Closes the kind's screen, if one is made (an afresh kind's as it hides, or before it's made again).</summary>

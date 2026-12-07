@@ -171,6 +171,15 @@ auto IsWeapon(MCComponentForm form) -> bool
            form == MCComponentForm::WeaponMissile;
 }
 
+auto WeaponWorth(const MCMasterComponent& component) -> int16_t
+{
+    auto perTen = static_cast<int16_t>(static_cast<int32_t>(static_cast<double>(component.Damage) * 10.0 /
+                                                            static_cast<double>(component.RecycleTime)));
+    return static_cast<int16_t>(
+        static_cast<int32_t>(static_cast<double>(perTen) * static_cast<double>(component.WeaponRange[3]) *
+                             static_cast<double>(0.041666668f)));
+}
+
 auto IsEquipment(MCComponentForm form) -> bool
 {
     return form == MCComponentForm::Sensor || form == MCComponentForm::Ecm || form == MCComponentForm::Probe;

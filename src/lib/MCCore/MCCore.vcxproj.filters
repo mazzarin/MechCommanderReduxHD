@@ -489,6 +489,9 @@
     <ClCompile Include="logistics\MCBriefingText.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCCampaignClassic.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCCampaignMenu.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -499,6 +502,15 @@
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCChooseMapWindow.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCClassicInventory.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCClassicPainter.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCClassicParts.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCDeploy.cpp">
@@ -552,6 +564,9 @@
     <ClCompile Include="logistics\MCMechBay.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCMechBayClassic.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCMenuDialog.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -571,6 +586,9 @@
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCPrefsScreen.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCPurchaseClassic.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCPurMechList.cpp">
@@ -2053,6 +2071,9 @@
     <ClInclude Include="logistics\MCBriefingText.h">
       <Filter>logistics</Filter>
     </ClInclude>
+    <ClInclude Include="logistics\MCCampaignClassic.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
     <ClInclude Include="logistics\MCCampaignMenu.h">
       <Filter>logistics</Filter>
     </ClInclude>
@@ -2063,6 +2084,18 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCChooseMapWindow.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCClassicInventory.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCClassicPainter.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCClassicParts.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCClassicStyle.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCDeploy.h">
@@ -2116,6 +2149,9 @@
     <ClInclude Include="logistics\MCMechBay.h">
       <Filter>logistics</Filter>
     </ClInclude>
+    <ClInclude Include="logistics\MCMechBayClassic.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
     <ClInclude Include="logistics\MCMenuDialog.h">
       <Filter>logistics</Filter>
     </ClInclude>
@@ -2138,6 +2174,9 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCPrefsScreen.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCPurchaseClassic.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCPurMechList.h">

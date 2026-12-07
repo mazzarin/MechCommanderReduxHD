@@ -109,7 +109,10 @@ namespace
         return state;
     }
 
-    /// <summary>The palette as set now (8 bits a channel); black when the display isn't up.</summary>
+    /// <summary>
+    /// The palette as set now (8 bits a channel), the game's entries before the player's brightness; black when the
+    /// display isn't up.
+    /// </summary>
     std::array<MCVfxRgb, Characters> PaletteNow()
     {
         std::array<MCVfxRgb, Characters> palette{};
@@ -117,6 +120,7 @@ namespace
         if (HasGuiSystem() && GuiSystem().Display() != nullptr)
         {
             GuiSystem().Display()->GetPalette(0, palette);
+            GuiSystem().BeforeGamma(palette);
         }
 
         return palette;

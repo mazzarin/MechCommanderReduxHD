@@ -1,0 +1,62 @@
+<rml>
+<head>
+    <title>Campaign</title>
+    <link type="text/rcss" href="classic.rcss"/>
+    <link type="text/rcss" href="campaign.rcss"/>
+</head>
+<!-- Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): release 12's (0.7.3's) campaign pages, BRIEFING/DEPLOYMENT,
+     PURCHASING and the 'MECH BAY, pixel for pixel (classic-briefing-r12-elements.md): each part of a page a list of
+     what release 12 drew there, in its order, each thing cut to the box it was drawn in (logistics/MCClassicPainter):
+     the page's own (its picture, the map, the lances, the tonnage, BEGIN MISSION, the tab, the operation's art, the
+     drop slots, the unit box; PURCHASING's picture and INVENTORY INFORMATION), the unit box's darkening on a scaled
+     screen, the bar along the top (the four buttons, the ticker, RP, the clock), the mission's pane, READY AREA, the
+     inventory's list, the store's, the operation's video, what's carried, the dialogs (PURCHASING's purchase dialog,
+     the message box). The mouse is
+     read on the page as a whole and routed as release 12 routed it (logistics/MCCampaignClassic). -->
+<body data-model="campaign" data-event-mousemove="c_mouse(0, ev.mouse_x, ev.mouse_y, 0)" data-event-mousedown="c_mouse(1, ev.mouse_x, ev.mouse_y, ev.button)" data-event-mouseup="c_mouse(2, ev.mouse_x, ev.mouse_y, ev.button)" data-event-mousescroll="c_mouse(3, 0, 0, ev.wheel_delta_y)">
+    <classic-stage>
+        <div class="at clip" data-for="d : c_look" data-style-left="d.x + 'px'" data-style-top="d.y + 'px'" data-style-width="d.cw + 'px'" data-style-height="d.ch + 'px'" data-style-background-color="d.colour">
+            <img class="at" data-if="d.kind == 1" data-attr-src="d.source" data-style-left="d.ix + 'px'" data-style-top="d.iy + 'px'" data-style-width="d.width + 'px'" data-style-height="d.height + 'px'"/>
+            <div class="text" data-if="d.kind == 2" data-style-left="d.ix + 'px'" data-style-top="d.iy + 'px'" data-style-font-family="d.kind == 2 ? d.family : 'mc-white'" data-style-font-size="d.height + 'px'" data-style-line-height="d.height + 'px'">{{d.text}}</div>
+        </div>
+
+        <div class="fill" id="box-fade" data-style-background-color="c_box_fade"></div>
+        <div class="at clip" data-for="d : c_bar" data-style-left="d.x + 'px'" data-style-top="d.y + 'px'" data-style-width="d.cw + 'px'" data-style-height="d.ch + 'px'" data-style-background-color="d.colour">
+            <img class="at" data-if="d.kind == 1" data-attr-src="d.source" data-style-left="d.ix + 'px'" data-style-top="d.iy + 'px'" data-style-width="d.width + 'px'" data-style-height="d.height + 'px'"/>
+            <div class="text" data-if="d.kind == 2" data-style-left="d.ix + 'px'" data-style-top="d.iy + 'px'" data-style-font-family="d.kind == 2 ? d.family : 'mc-white'" data-style-font-size="d.height + 'px'" data-style-line-height="d.height + 'px'">{{d.text}}</div>
+        </div>
+
+        <div class="at clip" data-for="d : c_mission" data-style-left="d.x + 'px'" data-style-top="d.y + 'px'" data-style-width="d.cw + 'px'" data-style-height="d.ch + 'px'" data-style-background-color="d.colour">
+            <img class="at" data-if="d.kind == 1" data-attr-src="d.source" data-style-left="d.ix + 'px'" data-style-top="d.iy + 'px'" data-style-width="d.width + 'px'" data-style-height="d.height + 'px'"/>
+            <div class="text" data-if="d.kind == 2" data-style-left="d.ix + 'px'" data-style-top="d.iy + 'px'" data-style-font-family="d.kind == 2 ? d.family : 'mc-white'" data-style-font-size="d.height + 'px'" data-style-line-height="d.height + 'px'">{{d.text}}</div>
+        </div>
+
+        <div class="at clip" data-for="d : c_ready" data-style-left="d.x + 'px'" data-style-top="d.y + 'px'" data-style-width="d.cw + 'px'" data-style-height="d.ch + 'px'" data-style-background-color="d.colour">
+            <img class="at" data-if="d.kind == 1" data-attr-src="d.source" data-style-left="d.ix + 'px'" data-style-top="d.iy + 'px'" data-style-width="d.width + 'px'" data-style-height="d.height + 'px'"/>
+            <div class="text" data-if="d.kind == 2" data-style-left="d.ix + 'px'" data-style-top="d.iy + 'px'" data-style-font-family="d.kind == 2 ? d.family : 'mc-white'" data-style-font-size="d.height + 'px'" data-style-line-height="d.height + 'px'">{{d.text}}</div>
+        </div>
+
+        <div class="at clip" data-for="d : c_inventory" data-style-left="d.x + 'px'" data-style-top="d.y + 'px'" data-style-width="d.cw + 'px'" data-style-height="d.ch + 'px'" data-style-background-color="d.colour">
+            <img class="at" data-if="d.kind == 1" data-attr-src="d.source" data-style-left="d.ix + 'px'" data-style-top="d.iy + 'px'" data-style-width="d.width + 'px'" data-style-height="d.height + 'px'"/>
+            <div class="text" data-if="d.kind == 2" data-style-left="d.ix + 'px'" data-style-top="d.iy + 'px'" data-style-font-family="d.kind == 2 ? d.family : 'mc-white'" data-style-font-size="d.height + 'px'" data-style-line-height="d.height + 'px'">{{d.text}}</div>
+        </div>
+
+        <div class="at clip" data-for="d : c_store" data-style-left="d.x + 'px'" data-style-top="d.y + 'px'" data-style-width="d.cw + 'px'" data-style-height="d.ch + 'px'" data-style-background-color="d.colour">
+            <img class="at" data-if="d.kind == 1" data-attr-src="d.source" data-style-left="d.ix + 'px'" data-style-top="d.iy + 'px'" data-style-width="d.width + 'px'" data-style-height="d.height + 'px'"/>
+            <div class="text" data-if="d.kind == 2" data-style-left="d.ix + 'px'" data-style-top="d.iy + 'px'" data-style-font-family="d.kind == 2 ? d.family : 'mc-white'" data-style-font-size="d.height + 'px'" data-style-line-height="d.height + 'px'">{{d.text}}</div>
+        </div>
+
+        <img class="at" id="video" data-if="c_movie_shown" src="live:classic-video" data-style-height="c_movie_height + 'px'"/>
+        <div class="at clip" data-for="d : c_icon" data-style-left="d.x + 'px'" data-style-top="d.y + 'px'" data-style-width="d.cw + 'px'" data-style-height="d.ch + 'px'" data-style-background-color="d.colour">
+            <img class="at" data-if="d.kind == 1" data-attr-src="d.source" data-style-left="d.ix + 'px'" data-style-top="d.iy + 'px'" data-style-width="d.width + 'px'" data-style-height="d.height + 'px'"/>
+            <div class="text" data-if="d.kind == 2" data-style-left="d.ix + 'px'" data-style-top="d.iy + 'px'" data-style-font-family="d.kind == 2 ? d.family : 'mc-white'" data-style-font-size="d.height + 'px'" data-style-line-height="d.height + 'px'">{{d.text}}</div>
+        </div>
+
+        <div class="at clip" data-for="d : c_dialog" data-style-left="d.x + 'px'" data-style-top="d.y + 'px'" data-style-width="d.cw + 'px'" data-style-height="d.ch + 'px'" data-style-background-color="d.colour">
+            <img class="at" data-if="d.kind == 1" data-attr-src="d.source" data-style-left="d.ix + 'px'" data-style-top="d.iy + 'px'" data-style-width="d.width + 'px'" data-style-height="d.height + 'px'"/>
+            <div class="text" data-if="d.kind == 2" data-style-left="d.ix + 'px'" data-style-top="d.iy + 'px'" data-style-font-family="d.kind == 2 ? d.family : 'mc-white'" data-style-font-size="d.height + 'px'" data-style-line-height="d.height + 'px'">{{d.text}}</div>
+        </div>
+
+    </classic-stage>
+</body>
+</rml>

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <utility>
 
 /// <summary>
 /// Port-only (CLASSIC's room, briefing, PURCHASING and 'MECH BAY; SPEC-menus.md's INTERFACE STYLE): the pieces CLASSIC's
@@ -27,6 +28,12 @@ namespace MCRmlClassic
     };
 
     MCView ViewOf(int width, int height);
+
+    /// <summary>
+    /// The 1998 screen's pixel under (<paramref name="x"/>, <paramref name="y"/>) of a window of <paramref name="width"/>
+    /// x <paramref name="height"/> (its pixels, as RmlUi's mouse reads them): where 0.7.3 took the mouse to be.
+    /// </summary>
+    std::pair<int, int> StagePoint(int width, int height, int x, int y);
 
     /// <summary>
     /// Whether 0.7.3 drew its screen at the size it showed it (its sharp screen: HD art on, <paramref name="hd"/>, and

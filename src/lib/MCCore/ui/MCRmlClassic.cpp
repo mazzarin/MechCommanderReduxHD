@@ -90,6 +90,14 @@ MCRmlClassic::MCView MCRmlClassic::ViewOf(int width, int height)
     return view;
 }
 
+std::pair<int, int> MCRmlClassic::StagePoint(int width, int height, int x, int y)
+{
+    const MCView view = ViewOf(width, height);
+    const auto stage = [](int at, int from, int size, int screen)
+    { return size > 0 ? static_cast<int>(std::floor(static_cast<double>(at - from) * screen / size)) : 0; };
+    return {stage(x, view.X, view.Width, ScreenWidth), stage(y, view.Y, view.Height, ScreenHeight)};
+}
+
 bool MCRmlClassic::DrawnSharp(const MCView& view, bool hd)
 {
     return hd && view.Width > ScreenWidth && view.Height > ScreenHeight;

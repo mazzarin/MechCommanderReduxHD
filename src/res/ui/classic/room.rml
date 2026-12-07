@@ -116,7 +116,7 @@
                 </div>
             </div>
             <div class="fill" style="left: 177px; top: 6px; width: 13px; height: 222px; background-color: #000000;"></div>
-            <img class="at rail" data-for="tile : c_rail" data-style-top="tile.y + 'px'" src="art:logart/scroll"/>
+            <div class="at rail" data-for="tile : c_rail" data-style-top="tile.y + 'px'"><img class="at rail-tile" src="art:logart/scroll"/></div>
             <img class="at" style="left: 177px; top: 6px; width: 13px; height: 16px;" src="art:logart/supbup"/>
             <img class="at" style="left: 177px; top: 213px; width: 13px; height: 15px;" src="art:logart/sdnbup"/>
             <div class="fill slider-column" style="left: 177px; background-color: #3c3838;"></div>

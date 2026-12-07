@@ -1,0 +1,147 @@
+#pragma once
+
+// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): PURCHASING as release 12 (0.7.3) drew it, pixel for pixel
+// (classic-purchasing-r12-elements.md): its picture, the inventory (logistics/MCClassicInventory), the store along the
+// right (its MCLogInvScreen's UnitPane: each row a purchase block's, its scroll column), what's carried between them
+// (release 12's MCDragIcon) and the purchase dialog (its MCPurchaseDlg). The rules are MCStore's; the bar and the
+// message box are the campaign page's (logistics/MCCampaignClassic), which routes the mouse here.
+
+#include "logistics/MCClassicInventory.h"
+#include "logistics/MCClassicPainter.h"
+#include "logistics/MCClassicParts.h"
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+class MCPurMech;
+class MCPurPilotData;
+class MCPurVehicle;
+struct MCLogInventoryItem;
+
+class MCPurchaseClassic
+{
+public:
+    using MCTab = MCClassicInventory::MCTab;
+
+    explicit MCPurchaseClassic(MCClassicHost& host);
+
+    /// <summary>
+    /// Release 12's SetUpPurchaseScreen: the inventory's tab as logistics has it, its box blank, both lists from the
+    /// top, the store on that tab, nothing carried.
+    /// </summary>
+    void SetUp();
+    /// <summary>The page left: anything carried put back, the dialog closed unanswered.</summary>
+    void OnHide();
+    /// <summary>Release 12's SetUp*Inv(true, true) alone (the store as it is): a test's step.</summary>
+    void ShowInventory(MCTab tab);
+    /// <summary>A mouse event at a point of the 640x480 screen (MCCampaignClassic's kinds); whether the page took it.</summary>
+    void Mouse(int kind, int x, int y, int button);
+    /// <summary>Return or Escape for the dialog: whether it took it.</summary>
+    bool Key(bool accept);
+    /// <summary>The held arrows' 200 ms repeats.</summary>
+    void Frame();
+    /// <summary>Whether the purchase dialog is up (it takes every event).</summary>
+    bool DialogShown() const { return _Deal.has_value(); }
+
+    /// <summary>The page's own picture with the inventory's header and box.</summary>
+    void PaintLook(MCPainter& painter) const;
+    void PaintInventory(MCPainter& painter) { _Inventory.PaintList(painter); }
+    /// <summary>The store's pane: its emblem, the rows, its column.</summary>
+    void PaintPane(MCPainter& painter);
+    void PaintIcon(MCPainter& painter);
+    void PaintDialog(MCPainter& painter) const;
+
+private:
+    /// <summary>A store row's thing: one of a 'Mech for sale, a MechWarrior for hire, a component, a vehicle.</summary>
+    struct MCStoreRow
+    {
+        std::shared_ptr<MCPurMech> Mech;
+        std::shared_ptr<MCPurPilotData> Pilot;
+        std::shared_ptr<MCLogInventoryItem> Part;
+        std::shared_ptr<MCPurVehicle> Vehicle;
+    };
+
+    /// <summary>What's carried (release 12's drag state and icon): from the inventory or the store, by which button.</summary>
+    struct MCCarry
+    {
+        std::optional<MCClassicInventory::MCRow> Inventory;
+        std::optional<MCStoreRow> Store;
+        /// <summary>The right button's carry (release 12's Carrying), which a move doesn't move.</summary>
+        bool Right = false;
+        int IconX = 0;
+        int IconY = 0;
+    };
+
+    /// <summary>Release 12's MCPurchaseDlg: a deal shown, its count, its answer.</summary>
+    struct MCDeal
+    {
+        int32_t Type = 0;
+        int32_t UnitCost = 0;
+        int32_t Most = 1;
+        int32_t Quantity = 1;
+        std::string Title;
+        std::string Subtitle;
+        std::function<void(MCPainter&)> Picture;
+        /// <summary>The answer: accepted (release 12's -1) and the count.</summary>
+        std::function<void(bool accepted, int32_t quantity)> Answer;
+        /// <summary>The spinner's arrow held: 0 none, 1 up, -1 down.</summary>
+        int Held = 0;
+        uint64_t RepeatAt = 0;
+    };
+
+    /// <summary>The store's tab's layout: its rows' width and whether its black hides lsrbk01 (all but the pilots').</summary>
+    void ShowStore(MCTab tab, bool keepScroll);
+    std::vector<MCStoreRow> StoreRows() const;
+    /// <summary>
+    /// The row a mouse event goes to and its top (release 12's pane's: a press to the first whose rows hold it, any
+    /// other event, left of the column, to the first whose box holds it).
+    /// </summary>
+    std::optional<MCStoreRow> StoreRowAt(int x, int y, bool press, int& top) const;
+    int PictureIndexOf(const MCPurMech& purMech);
+
+    void ScreenHover(int x, int y);
+    void ScreenClick(int x, int y);
+    void InventoryMouse(int kind, int x, int y, int button);
+    void StoreMouse(int kind, int x, int y, int button);
+    void CarryMouse(int kind, int x, int y, int button);
+    void DialogMouse(int kind, int x, int y, int button);
+    void DropFromStore(const MCCarry& carry, int x, int y);
+    void DropFromInventory(const MCCarry& carry, int x, int y);
+    void OfferSale(const MCClassicInventory::MCRow& row);
+    void Open(MCDeal deal);
+    void CloseDeal(bool accepted);
+    /// <summary>Release 12's CheckMaxUnits: the force full (its message shown).</summary>
+    bool ForceFull();
+    /// <summary>Release 12's CheckNumUnits: the warning near the limit.</summary>
+    void WarnNearLimit();
+
+    void PaintStoreRow(MCPainter& painter, const MCStoreRow& row);
+    void PaintMechRow(MCPainter& painter, MCPurMech& purMech);
+    void PaintPilotRow(MCPainter& painter, const MCPurPilotData& pilot);
+    void PaintPartRow(MCPainter& painter, const MCLogInventoryItem& part);
+    void PaintVehicleRow(MCPainter& painter, const MCPurVehicle& purVehicle);
+    /// <summary>
+    /// A 'Mech's small diagram as the store drew it (wiped, the outline at (3, 0)) in its 30x30 box, its <c>unit:</c>
+    /// source ended by <paramref name="ending"/> (MCRmlArt::AsReleased on a row, AsReleasedPixels in a dialog).
+    /// </summary>
+    static void PaintStoreDiagram(MCPainter& painter, int x, int y, int32_t nameIndex, std::string_view ending);
+
+    MCClassicHost& _Host;
+    MCClassicInventory _Inventory;
+    MCTab _StoreTab = MCTab::Mechs;
+    /// <summary>The pilots' rows' width after a hire (release 12's RemovePilot's picture, 3 pixels narrower).</summary>
+    bool _PilotsNarrowed = false;
+    MCClassicParts::MCScroll _StoreScroll;
+    std::map<const MCPurMech*, int32_t> _PictureIndex;
+    std::optional<MCCarry> _Carry;
+    std::optional<MCDeal> _Deal;
+    /// <summary>The list whose column holds the mouse's press: 0 none, 1 the inventory, 2 the store.</summary>
+    int _Grabbed = 0;
+    uint64_t _RepeatAt = 0;
+    int _MouseY = 0;
+};

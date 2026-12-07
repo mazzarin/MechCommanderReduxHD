@@ -5,22 +5,6 @@
 #include "main/MCLogisticsShared.h"
 #include "object/MCBattleMech.h"
 
-namespace
-{
-    /// <summary>
-    /// A weapon's worth in the condition figures: its damage per 10 seconds, as a short, times its long range over 24,
-    /// as a short.
-    /// </summary>
-    int16_t WeaponWorth(const MCMasterComponent& component)
-    {
-        auto perTen = static_cast<int16_t>(static_cast<int32_t>(static_cast<double>(component.Damage) * 10.0 /
-                                                                static_cast<double>(component.RecycleTime)));
-        return static_cast<int16_t>(
-            static_cast<int32_t>(static_cast<double>(perTen) * static_cast<double>(component.WeaponRange[3]) *
-                                 static_cast<double>(0.041666668f)));
-    }
-}
-
 MCLogPart::MCLogPart() = default;
 
 MCLogPart::~MCLogPart() = default;

@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "logistics/MCRoomScreen.h"
 #include "gui/MCScreenFlow.h"
-#include "iface/MCInterfaceTypes.h"
+#include "logistics/MCClassicStyle.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCChatView.h"
