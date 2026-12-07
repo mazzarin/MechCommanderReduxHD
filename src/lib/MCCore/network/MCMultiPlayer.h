@@ -24,6 +24,7 @@
 
 #include <map>
 #include <tuple>
+#include <utility>
 
 class MCFidpMessage;
 class MCFitIniFile;
@@ -943,6 +944,14 @@ public:
     void SendCoopUnits(std::optional<uint32_t> to, std::span<const uint16_t> indexes);
 
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op host's resend, to every guest, of the units
+    /// whose status or pilot's status changed since the guests last had it. 1998's updates carry neither as a brain
+    /// changes them (a shutdown or start-up its orders make, which a mech's body state only shows; a pilot withdrawn),
+    /// so a guest would have them only on asking, two digests later.
+    /// </summary>
+    void SendCoopChanges();
+
+    /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): tells every player this game's drop,
     /// <paramref name="tons"/> in <paramref name="units"/> units, and whether its player is <paramref name="ready"/>, when
     /// either changed since last told (MCMPMessageType::CoopDrop).
@@ -1026,6 +1035,12 @@ public:
 
     /// <summary>The server's per-frame sends: world state and weapons, movers and turrets, each on its timer.</summary>
     int32_t UpdateClients();
+
+    /// <summary>
+    /// The server's world-state update, on its timer or before a co-op resend: the co-op script's effects, the world
+    /// state, and the fire, hits and critical hits it holds.
+    /// </summary>
+    void SendHeldUpdates();
 
     int PlayersInSession() const;
 
@@ -1268,6 +1283,8 @@ public:
     {
         /// <summary>The host's: when, in the mission's seconds, it sends its next digest.</summary>
         float NextDigestTime = MCCoopDigestSeconds;
+        /// <summary>The host's: each roster unit's status and its pilot's as the guests last had them (SendCoopChanges).</summary>
+        std::vector<std::pair<MCCoopStatus, int32_t>> SentStatuses;
         /// <summary>A guest's: the host's last digest of each roster unit, and whether it's been found here.</summary>
         std::vector<uint32_t> HostUnits;
         std::vector<MCCoopMatch> Matches;

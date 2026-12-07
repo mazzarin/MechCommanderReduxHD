@@ -41,7 +41,8 @@ namespace MCCoopRoom
 
     /// <summary>
     /// For a guest asked about the room packet <paramref name="fileName"/> (a path, as the host sends it): a co-op
-    /// room's written here when this game lacks it, so its data check finds it; anything else left alone.
+    /// room's written here unless it is there as this build writes it (one another build left is written again), so its
+    /// data check finds the host's; anything else left alone.
     /// </summary>
     void Provide(std::string_view fileName);
 }

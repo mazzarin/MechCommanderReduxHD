@@ -384,7 +384,14 @@ bool MCCoopSetState(MCMover& mover, const MCCoopUnitState& state)
     }
 
     mover.SetExists(state.Exists);
-    mover.SetAwake(state.Awake);
+
+    // Only a change: waking a unit powers it up when it's shut down (MCMover::SetAwake), which would start every
+    // shut-down unit the host's resend names (6 Dec's sweep: 5-5's ambushers, running on the guests at the end).
+    if ((mover.GetAwake() != 0) != (state.Awake != 0))
+    {
+        mover.SetAwake(state.Awake);
+    }
+
     mover.SetAlignment(state.Alignment);
 
     if (const std::shared_ptr<MCMechWarrior> pilot = mover.GetPilot(); pilot != nullptr)

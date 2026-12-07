@@ -552,6 +552,26 @@ public:
     /// </summary>
     void WriteCoopBlocks(MCFitIniFile& mission, MCFitIniFile& out) const;
 
+    /// <summary>Port-only (Redux HD): a co-op start file's warriors and parts after the mission's held parts.</summary>
+    struct MCHeldParts
+    {
+        /// <summary>The highest warrior and part numbers.</summary>
+        int32_t Warriors = 0;
+        int32_t Parts = 0;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op start file's mission's
+    /// inactive (or capturable) player-side parts, the ones single player's Raven system adds to the force (a rescue's
+    /// mech, 2-1's Hunchback IIC, 1-2's APC), written as single player writes them, after the players' warriors and
+    /// parts (<paramref name="warriors"/>, <paramref name="parts"/>: the highest numbers so far): the host's game's
+    /// (commander 0), each where it stands, inactive until the script switches it on, in the host's second group,
+    /// where single player's force of one lance has them (the scripts' PLAYER_LANCE1: 2-1 fails its escort at once
+    /// without the Hunchback IIC there). Its pilot's profile is the mission's, a vehicle's crew its profile's.
+    /// </summary>
+    static MCHeldParts WriteCoopHeldParts(MCFitIniFile& in, MCFitIniFile& out, int32_t warriors, int32_t parts,
+                                          uint32_t controlType);
+
     /// <summary>Port-only (Redux HD): a co-op start file's players' units (<see cref="CoopForceText"/>).</summary>
     struct MCCoopForce
     {

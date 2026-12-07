@@ -2867,18 +2867,19 @@ TEST_CASE("network: a map's needs and each game's features ride after the rules,
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The room and the door"): a co-op room needs co-op and the units'
-/// features it relies on (more units, the computer's units, an allied side) of every game, said in its room packet's
-/// Needs as any map's; a game lacking any of them is told the match's CO-OP alone, which stands for them all.
+/// features it relies on (more units, the computer's units, an allied side, more turrets) of every game, said in its
+/// room packet's Needs as any map's; a game lacking any of them is told the match's CO-OP alone, which stands for them
+/// all.
 /// </summary>
 TEST_CASE("network: a co-op room needs co-op and the units' features it relies on, told as CO-OP alone")
 {
     CHECK_EQ(MCCoopNeeds, MCMatchFeature::Coop | MCMatchFeature::MoreUnits | MCMatchFeature::ComputerUnits |
-                              MCMatchFeature::AlliedSide);
+                              MCMatchFeature::AlliedSide | MCMatchFeature::ManyTurrets);
     CHECK_EQ(MCMatchNeedsOf(MCNeedsWords(MCCoopNeeds)).Features, MCCoopNeeds);
     CHECK_EQ(MCNeedsWords(MCMatchFeature::Coop), std::string("Coop"));
     CHECK((MCFeatureRows(MCCoopNeeds) == std::vector<std::string>{"CO-OP"}));
     CHECK((MCFeatureRows(MCMatchFeature::Coop) == std::vector<std::string>{"CO-OP"}));
-    CHECK((MCFeatureRows(MCMatchFeature::CoopRelies) == std::vector<std::string>{"UNITS"}));
+    CHECK((MCFeatureRows(MCMatchFeature::CoopRelies) == std::vector<std::string>{"TURRETS", "UNITS"}));
     CHECK((MCFeatureRows(MCCoopNeeds | MCMatchFeature::WeatherPlay) == std::vector<std::string>{"WEATHER", "CO-OP"}));
     CHECK_EQ(MCRefusedText("CO-OP"),
              std::string("YOUR GAME DOESN'T HAVE THIS MATCH'S CO-OP. UPDATE YOUR GAME TO JOIN."));

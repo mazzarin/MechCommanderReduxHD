@@ -8,7 +8,6 @@
 #include "main/MCGamePaths.h"
 #include "network/MCMapPacket.h"
 #include "network/MCMatchFeatures.h"
-#include "platform/MCFileSystem.h"
 
 namespace
 {
@@ -206,7 +205,9 @@ void MCCoopRoom::Provide(std::string_view fileName)
 {
     const std::optional<std::string> mission = MissionOf(fileName);
 
-    if (mission.has_value() && !MCFileSystem::Exists(fileName) && !Write(*mission))
+    // Written whenever asked (Write leaves one as it would be written alone): a packet another build left, its needs not
+    // this build's, would fail the room's data check (6 Dec's sweep: a guest's from before co-op needed ManyTurrets).
+    if (mission.has_value() && !Write(*mission))
     {
         SDL_Log("Co-op room: asked about %.*s, which this game can't make", static_cast<int>(fileName.size()),
                 fileName.data());
