@@ -52,6 +52,33 @@ auto MCWeaponFireChunk::Init() -> void
     Data = 0;
 }
 
+auto MCWeaponFireChunk::BuildTarget(const std::shared_ptr<MCGameObject>& target, std::optional<MCVector3D> point,
+                                    int32_t weapon, int hitTarget, float angle, int32_t missiles,
+                                    int32_t missilesPastAMS, int32_t antiMissileShots, int32_t location) -> void
+{
+    if (target == nullptr)
+    {
+        BuildLocationTarget(*point, weapon, hitTarget, missiles);
+    }
+    else if (IsMoverClass(target->ObjectClass))
+    {
+        BuildMoverTarget(static_cast<MCBigGameObject&>(*target), weapon, hitTarget, angle, missiles, missilesPastAMS,
+                         antiMissileShots, location);
+    }
+    else if (target->ObjectClass == MCObjectClass::TrainCar)
+    {
+        BuildTrainTarget(static_cast<MCBigGameObject&>(*target), weapon, hitTarget, angle, missiles);
+    }
+    else if (target->ObjectClass == MCObjectClass::CameraDrone)
+    {
+        BuildCameraDroneTarget(static_cast<MCBigGameObject&>(*target), weapon, hitTarget, angle, missiles);
+    }
+    else
+    {
+        BuildTerrainTarget(static_cast<MCBigGameObject&>(*target), weapon, hitTarget, missiles);
+    }
+}
+
 auto MCWeaponFireChunk::BuildMoverTarget(MCBigGameObject& target, int32_t weapon, int hitTarget, float angle,
                                          int32_t missiles, int32_t missilesPastAMS, int32_t antiMissileShots,
                                          int32_t location) -> void

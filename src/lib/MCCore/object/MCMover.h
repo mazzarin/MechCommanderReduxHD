@@ -275,6 +275,11 @@ public:
     std::shared_ptr<MCMover> GetPoint() const;
     /// <summary>Packs and queues a weapon fire chunk (Fatal past <see cref="MaxWeaponFireChunks"/>).</summary>
     int32_t AddWeaponFireChunk(int32_t which, MCWeaponFireChunk& chunk);
+    /// <summary>
+    /// Packs one of its shots' chunks, checks that it unpacks the same (fatal, <paramref name="badChunk"/>, when not) and
+    /// queues it to send.
+    /// </summary>
+    void QueueWeaponFireChunk(MCWeaponFireChunk& chunk, std::string_view badChunk);
     int32_t AddWeaponFireChunks(int32_t which, std::span<const uint64_t> packedChunks);
     /// <summary>Takes up to <paramref name="packedChunks"/>'s size queued chunks into it, the first queued first; the
     /// rest stay queued in order (OB-277).</summary>
@@ -295,6 +300,41 @@ public:
     /// <summary>Copies the queued chunks into <paramref name="packedChunks"/> (room for
     /// <see cref="MaxRadioChunks"/>), leaving them queued.</summary>
     int32_t GrabRadioChunks(int32_t which, std::span<uint8_t> packedChunks);
+    /// <summary>
+    /// Its move chunk from its pilot's paths (MCMoveChunk::Build), as <see cref="PackMoveChunk"/> packs it; its cell
+    /// alone without a pilot.
+    /// </summary>
+    void BuildPathMoveChunk(std::string_view badChunk);
+    /// <summary>
+    /// Packs its move chunk as built and checks that it unpacks to what was packed (fatal, <paramref name="badChunk"/>,
+    /// when it unpacks to something else); one that doesn't unpack is replaced by its cell alone.
+    /// </summary>
+    void PackMoveChunk(std::string_view badChunk);
+    /// <summary>
+    /// The server's move chunk <paramref name="chunk"/> as its pilot's path, from the step nearest it; a chunk with steps
+    /// off the map is ignored.
+    /// </summary>
+    void FollowMoveChunk(uint32_t chunk);
+    /// <summary>
+    /// Its status chunk's target: its pilot's last target, by kind (a terrain object, a mover by roster index, a camera
+    /// drone, a train car); fatal (<paramref name="badTarget"/>) for any other kind.
+    /// </summary>
+    void SetStatusChunkTarget(std::string_view badTarget);
+    /// <summary>Its status chunk's jump order, to the cell <paramref name="landing"/> is in.</summary>
+    void SetStatusChunkJump(MCVector3D landing);
+    /// <summary>The server's status chunk's target (none while it jumps) as its pilot's last target.</summary>
+    void TakeStatusChunkTarget();
+    /// <summary>
+    /// Packs its status chunk as built and checks that it unpacks to what was packed (fatal, <paramref name="badChunk"/>,
+    /// when it doesn't).
+    /// </summary>
+    void PackStatusChunk(std::string_view badChunk);
+    /// <summary>
+    /// Unpacks the server's status chunk <paramref name="chunk"/> into its own and takes its target
+    /// (<see cref="TakeStatusChunkTarget"/>).
+    /// </summary>
+    /// <returns>Whether the chunk unpacked.</returns>
+    bool TakeStatusChunk(uint32_t chunk);
     void PlayMessage(MCRadioMessageType messageId, int propogateIfMultiplayer) const;
     int32_t GetInventoryDamage(int32_t itemIndex);
     float GetProbeEffect();
