@@ -2373,6 +2373,17 @@ namespace
     constexpr std::string_view SweepPlayersOption = "coop-sweep-players";
     /// <summary>The co-op games' pace (SweepSpeed unless given): the mission's whole seconds in one of the clock's.</summary>
     constexpr std::string_view SweepSpeedOption = "coop-sweep-speed";
+    /// <summary>
+    /// What the orders aim at before anything else (SweepAimTrain), on every game; without it, the orders' own aims
+    /// (OrderSweep).
+    /// </summary>
+    constexpr std::string_view SweepAimOption = "coop-sweep-aim";
+    /// <summary>
+    /// The aim at the mission's train: a car behind its front one once the train is near, until a car is destroyed
+    /// (TrainAimed), so a test sees the train shot off its rails and split as soon as the force reaches it, whatever the
+    /// battle around it does.
+    /// </summary>
+    constexpr std::string_view SweepAimTrain = "train";
     /// <summary>A guest's role: the folder the games share and its seat (1 or 2).</summary>
     constexpr std::string_view SweepGuestOption = "coop-sweep-guest";
     constexpr std::string_view SweepSeatOption = "coop-sweep-seat";
@@ -2401,6 +2412,8 @@ namespace
     constexpr float SweepSpeed = 4.0f;
     /// <summary>This run's pace (<see cref="SweepSpeedOption"/>).</summary>
     float SweepPace = SweepSpeed;
+    /// <summary>Whether this run's orders aim at the train first (<see cref="SweepAimOption"/>).</summary>
+    bool SweepAimsAtTrain = false;
     /// <summary>The most units a run fields between its players, and the lightest 'Mech a unit's share counts on.</summary>
     constexpr size_t SweepMostUnits = 4;
     constexpr int32_t SweepLightestMech = 25;
@@ -3210,8 +3223,50 @@ namespace
     }
 
     /// <summary>
+    /// The train car the train's aim attacks (SweepAimTrain) once a car on its rails is near the players' lead (within
+    /// SweepEngageMeters; till then the orders' own aims, which make for the train and fight what's in the way): the car
+    /// on its rails nearest the lead but a train's front one, so the cars ahead of it run on once it is shot off its
+    /// rails, its train split. None once one of the mission's cars is destroyed.
+    /// </summary>
+    std::shared_ptr<MCTrainCar> TrainAimed(MCMover& lead)
+    {
+        std::shared_ptr<MCTrainCar> nearest;
+        double nearestDistance = std::numeric_limits<double>::max();
+        bool destroyed = false;
+        ObjectList()->FindIf(
+            [&lead, &nearest, &nearestDistance, &destroyed](MCBaseObject& object)
+            {
+                if (object.ObjectClass != MCObjectClass::TrainCar)
+                {
+                    return false;
+                }
+
+                const auto car = std::static_pointer_cast<MCTrainCar>(object.shared_from_this());
+                destroyed = destroyed || car->IsDestroyed() != 0;
+                const std::shared_ptr<MCTrain> train = car->Train.lock();
+
+                if (car->Derailed || car->IsDestroyed() != 0 || train == nullptr || train->PinCars().front() == car)
+                {
+                    return false;
+                }
+
+                MCVector3D at = car->GetPosition();
+
+                if (const double distance = lead.DistanceFrom(at); distance < nearestDistance)
+                {
+                    nearest = car;
+                    nearestDistance = distance;
+                }
+
+                return false;
+            });
+        return destroyed || nearestDistance > SweepEngageMeters ? nullptr : nearest;
+    }
+
+    /// <summary>
     /// The sweep's orders, the same for every mission and on every game: each of <paramref name="commander"/>'s units still
-    /// up, as a player's click orders it, fights the enemy unit nearest the players' lead when one is near; else captures
+    /// up, as a player's click orders it, attacks the train when the run aims at it and it is near (TrainAimed); else
+    /// fights the enemy unit nearest the players' lead when one is near; else captures
     /// the nearest building the script has made capturable; else makes for the next objective's place the script has
     /// set; else attacks the enemy unit nearest the lead wherever it is; else the nearest building the script names that
     /// isn't the players' (nor to capture); else the enemy's nearest building or turret. A lead boxed in away from its aim
@@ -3230,7 +3285,13 @@ namespace
         const int32_t enemy = EnemySide(*lead);
         const auto [unit, distance] = NearestEnemyUnit(*lead);
         MCTacticalOrder order;
-        std::shared_ptr<MCGameObject> target = distance <= SweepEngageMeters ? unit : nullptr;
+        std::shared_ptr<MCGameObject> target = SweepAimsAtTrain ? TrainAimed(*lead) : nullptr;
+
+        if (target == nullptr && distance <= SweepEngageMeters)
+        {
+            target = unit;
+        }
+
         std::optional<MCSweepPlace> place;
         MCTacticalOrderCode code = MCTacticalOrderCode::AttackObject;
 
@@ -3644,7 +3705,8 @@ namespace
 
     /// <summary>
     /// How far apart two games' train cars stood (MCSweepTrains::Places of each): at the notes both took, the most any
-    /// car was from itself, in meters, and when; and at the last such note. "-" when they noted none alike.
+    /// car was from itself, in meters, when, and which car (its place among the mission's cars by part, from 0); and at
+    /// the last such note. "-" when they noted none alike.
     /// </summary>
     std::string TrainsApart(std::string_view ours, std::string_view theirs)
     {
@@ -3674,8 +3736,10 @@ namespace
         const auto others = notes(theirs);
         double most = -1.0;
         std::string mostAt;
+        size_t mostCar = 0;
         double last = -1.0;
         float lastTime = -1.0f;
+        size_t lastCar = 0;
 
         for (const auto& [time, places] : mine)
         {
@@ -3687,6 +3751,7 @@ namespace
             }
 
             double apart = 0.0;
+            size_t car = 0;
 
             for (size_t i = 0; i + 1 < places.size(); i += 2)
             {
@@ -3697,25 +3762,32 @@ namespace
 
                 const double dx = std::stod(places[i]) - std::stod(found->second[i]);
                 const double dy = std::stod(places[i + 1]) - std::stod(found->second[i + 1]);
-                apart = std::max(apart, std::sqrt(dx * dx + dy * dy) * MetersPerWorldUnit);
+
+                if (const double meters = std::sqrt(dx * dx + dy * dy) * MetersPerWorldUnit; meters > apart)
+                {
+                    apart = meters;
+                    car = i / 2;
+                }
             }
 
             if (apart > most)
             {
                 most = apart;
                 mostAt = time;
+                mostCar = car;
             }
 
             if (const float at = std::stof(time); at > lastTime)
             {
                 lastTime = at;
                 last = apart;
+                lastCar = car;
             }
         }
 
-        return most < 0.0
-                   ? std::string("-")
-                   : std::format("most {:.1f} m at {} s, last {:.1f} m at {:.0f} s", most, mostAt, last, lastTime);
+        return most < 0.0 ? std::string("-")
+                          : std::format("most {:.1f} m at {} s (car {}), last {:.1f} m at {:.0f} s (car {})", most,
+                                        mostAt, mostCar, last, lastTime, lastCar);
     }
 
     /// <summary>What a sweep run came to: its objectives' steps, when each came, its result, its time and frames.</summary>
@@ -4269,16 +4341,21 @@ namespace
         MCScratchFolder folder("mc_tests_coop_sweep", setup.Port);
         std::vector<std::unique_ptr<MCTestGuest::PeerProcess>> guests;
 
-        // Before this game opens its sockets, which the peers would hold too.
+        // Before this game opens its sockets, which the peers would hold too. Each guest's orders aim as the host's.
         for (size_t seat = 1; seat < setup.Players; seat++)
         {
-            guests.push_back(std::make_unique<MCTestGuest::PeerProcess>(
-                SweepNames[seat],
-                std::vector<std::pair<std::string, std::string>>{
-                    {std::string(SweepGuestOption), MCFileSystem::ToUtf8(folder.Path())},
-                    {std::string(SweepSeatOption), std::to_string(seat)},
-                    {std::string(SweepSpeedOption), std::to_string(static_cast<int32_t>(SweepPace))}},
-                SweepPeerLife));
+            std::vector<std::pair<std::string, std::string>> options{
+                {std::string(SweepGuestOption), MCFileSystem::ToUtf8(folder.Path())},
+                {std::string(SweepSeatOption), std::to_string(seat)},
+                {std::string(SweepSpeedOption), std::to_string(static_cast<int32_t>(SweepPace))}};
+
+            if (SweepAimsAtTrain)
+            {
+                options.emplace_back(SweepAimOption, SweepAimTrain);
+            }
+
+            guests.push_back(
+                std::make_unique<MCTestGuest::PeerProcess>(SweepNames[seat], std::move(options), SweepPeerLife));
         }
 
         struct MCHostEnd
@@ -4457,7 +4534,8 @@ namespace
 /// result), <c>coop</c> two games on the loopback (<c>--coop-sweep-port</c>, 29063) fielding the reference's force
 /// between them, <c>lossy</c> the same with lost and late messages, <c>traffic</c> with <c>--coop-sweep-players</c> (2
 /// or 3) at the internet's update rates, counting each game's bytes; its games paced at <c>--coop-sweep-speed</c> (4)
-/// times the game's own. A co-op run writes <c>&lt;mission&gt;-&lt;play&gt;.txt</c> there and checks that its games end
+/// times the game's own; with <c>--coop-sweep-aim train</c> its orders shoot the train off its rails once near it
+/// before anything else. A co-op run writes <c>&lt;mission&gt;-&lt;play&gt;.txt</c> there and checks that its games end
 /// alike and as single player's did.
 /// </summary>
 TEST_CASE_ISOLATED(SweepTestName)
@@ -4503,6 +4581,10 @@ TEST_CASE_ISOLATED(SweepTestName)
         REQUIRE(pace > 0);
         SweepPace = static_cast<float>(pace);
     }
+
+    const std::optional<std::string_view> aim = MCTest::Option(SweepAimOption);
+    REQUIRE((!aim.has_value() || *aim == SweepAimTrain));
+    SweepAimsAtTrain = aim.has_value();
 
     if (setup.Play == MCSweepPlay::Single)
     {
@@ -4704,17 +4786,20 @@ TEST_CASE_ISOLATED(
 namespace
 {
     /// <summary>
-    /// The trains' tests' runs (the workspace's SPEC-coop.md, "Who decides what"): 2-5 (mis0205, "Destroy Supply Train"),
-    /// whose train sets off at 17 s and is shot off its rails on the sweep's orders (7 Dec: its lead car destroyed at
-    /// 216 s in single player, 255-260 s in co-op, whose battle goes otherwise); the first 360 s, before co-op's
-    /// earliest win (388 s), single player's reference no end by then (its force the sweep's); each test's host port.
+    /// The trains' tests' runs (the workspace's SPEC-coop.md, "Who decides what"): 2-5 (mis0205, "Destroy Supply
+    /// Train"), whose train sets off at 17 s. The lossless test's orders aim at it once the force has fought its way to
+    /// it (SweepAimTrain): 7 Dec, it turned on the second car at 203-213 s and shot it off its rails at 230-242 s in
+    /// four runs, three side by side, the nine behind off with it and the lead running on; on the sweep's own orders
+    /// the escorts came first, and since the enemy's pilots answer their attackers (c9-9) the train wasn't reached by
+    /// 360 s under the suite's load. Its first 360 s, single player's reference no end by then (its force the
+    /// sweep's); each test's host port.
     /// </summary>
     constexpr std::string_view TrainsMission = "mis0205";
     constexpr std::string_view TrainsForce = "unit\tM\tCENTURION\tHAWK\t55\t-\nunit\tM\tCENTURION\tBEAST\t55\t-\n"
                                              "unit\tM\tCENTURION\tHUNTER\t55\t-\nunit\tM\tCENTURION\tLYNX\t55\t-\n";
     constexpr std::string_view TrainsSeconds = "360";
     constexpr std::string_view TrainsEnd = "steps -\nresult 0\n";
-    constexpr std::string_view TrainsPort = "29067";
+    constexpr std::string_view TrainsPort = "29072";
     /// <summary>
     /// The lossy test's run: at the game's own pace (the sweep's finding 11), for the mission's first 60 s, the train's
     /// first 43 s on the move (its derailing, minutes later, the lossless test's and the sweep's); its port.
@@ -4823,9 +4908,10 @@ namespace
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Who decides what"): two games play 2-5 in co-op on the sweep's
-/// orders, without a message lost, until its train has been shot off its rails: the host's game plays the mission's train
-/// (only movers go in the match's rosters), the guest's leaves its rails and dies as the host's decides, its cars where the
-/// host's stand; the games stand alike at the end, the guest's drift check asking for nothing.
+/// orders aimed at the train, without a message lost, until it has been shot off its rails: the host's game plays the
+/// mission's train (only movers go in the match's rosters), the guest's leaves its rails and dies as the host's
+/// decides, its cars where the host's stand; the games stand alike at the end, the guest's drift check asking for
+/// nothing.
 /// </summary>
 TEST_CASE_ISOLATED("game: two games play 2-5 in co-op, the guest's train running, derailing and dying as the host's")
 {
@@ -4837,7 +4923,8 @@ TEST_CASE_ISOLATED("game: two games play 2-5 in co-op, the guest's train running
     const std::map<std::string, std::string> result =
         PlayTrains("coop", TrainSeenNames, TrainsMostApartMeters,
                    {{std::string(SweepPortOption), std::string(TrainsPort)},
-                    {std::string(SweepSecondsOption), std::string(TrainsSeconds)}});
+                    {std::string(SweepSecondsOption), std::string(TrainsSeconds)},
+                    {std::string(SweepAimOption), std::string(SweepAimTrain)}});
     CHECK_EQ(result.at("guest1-asked"), std::string("0"));
 }
 
