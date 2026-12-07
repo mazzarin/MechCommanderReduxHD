@@ -88,7 +88,7 @@ namespace
         return MCTest::Option(ShotsOption).has_value();
     }
 
-    /// <summary>The game started for a co-op room's test (its saves its own), drawn at the frames' window for shots.</summary>
+    /// <summary>The game started for a co-op room's test (its saves its own), drawn as every machine draws it for shots.</summary>
     void StartRoomGame(std::optional<MCTestGame::PinnedSaves>& pinned)
     {
         if (ShotsWanted())
@@ -97,18 +97,13 @@ namespace
         }
 
         REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
-
-        if (ShotsWanted())
-        {
-            const std::shared_ptr<MCDisplay> display = MCInput::Display();
-            REQUIRE(display != nullptr);
-            REQUIRE(MCMenusPictures::SetWindowPixels(*display, ShotWidth, ShotHeight));
-        }
-
         GameDifficulty = MCPrefsDefaults::Difficulty;
     }
 
-    /// <summary>The game window saved as <paramref name="name"/> (--shots), when shots are wanted.</summary>
+    /// <summary>
+    /// The game window, at the frames' size, saved as <paramref name="name"/> (--shots), when shots are wanted: sized
+    /// only now, as the menus' clicks before it land where the window's first size puts them.
+    /// </summary>
     void Shot(std::string_view name)
     {
         if (!ShotsWanted())
@@ -116,9 +111,10 @@ namespace
             return;
         }
 
-        Settle();
         const std::shared_ptr<MCDisplay> display = MCInput::Display();
         REQUIRE(display != nullptr);
+        REQUIRE(MCMenusPictures::SetWindowPixels(*display, ShotWidth, ShotHeight));
+        Settle();
         std::cout << std::format("  {}: {}\n", name, MCMenusPictures::WindowNow(*display, name));
     }
 
