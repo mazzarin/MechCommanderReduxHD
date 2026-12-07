@@ -47,8 +47,10 @@
 #include "network/MCCoopMessages.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCMultiPlayerHandlers.h"
 #include "network/MCMultiPlayerMessages.h"
 #include "object/MCArtillery.h"
+#include "object/MCBattleMech.h"
 #include "object/MCCommander.h"
 #include "object/MCElemental.h"
 #include "object/MCForces.h"
@@ -61,16 +63,20 @@
 #include "object/MCTeam.h"
 #include "object/MCTrain.h"
 #include "object/MCTrainCar.h"
+#include "object/MCWeaponShotInfo.h"
 #include "platform/MCFileSystem.h"
 
 #include <charconv>
+#include <cmath>
 #include <functional>
 #include <map>
 #include <mutex>
+#include <numeric>
 #include <random>
 #include <ranges>
 #include <regex>
 #include <set>
+#include <sstream>
 #include <thread>
 
 #if defined(__APPLE__)
@@ -1016,6 +1022,9 @@ namespace
     constexpr std::string_view CoopLoadPort = "29055";
     constexpr std::string_view CoopScriptedPort = "29056";
     constexpr std::string_view CoopLossyPort = "29057";
+    constexpr std::string_view CoopResendPort = "29069";
+    constexpr std::string_view CoopDestructionPort = "29070";
+    constexpr std::string_view CoopRevivePort = "29071";
     constexpr std::string_view CoopHostName = "BOB";
     constexpr std::string_view CoopGuestName = "ANN";
     constexpr std::string_view CoopGameName = "Co-op";
@@ -1194,9 +1203,16 @@ namespace
         Scripted,
         /// <summary>1-1 on the scripted orders, some of each game's messages lost and some late (MakeLossy).</summary>
         Lossy,
+        /// <summary>The host's resends of a unit with a hit held for the next update (ResendAct).</summary>
+        Resend,
+        /// <summary>Two 'Mechs' center torsos lost, one disabled and one blown apart on the host's game (DestructionAct).</summary>
+        Destruction,
+        /// <summary>A guest's 'Mech disabled and a pilot hurt on its game alone, then brought back (ReviveAct).</summary>
+        Revive,
     };
 
-    constexpr std::array<std::string_view, 3> CoopPlayNames{"load", "scripted", "lossy"};
+    constexpr std::array<std::string_view, 6> CoopPlayNames{"load",   "scripted",    "lossy",
+                                                            "resend", "destruction", "revive"};
 
     std::string_view NameOf(MCCoopPlay play)
     {
@@ -1291,6 +1307,400 @@ namespace
     }
 
     /// <summary>
+    /// Whether <paramref name="play"/> is a focused test of co-op's unit states: after the load, a moment's play around
+    /// what one game does to a few units, the guest's game ending with them as the host's has them.
+    /// </summary>
+    bool IsFocused(MCCoopPlay play)
+    {
+        return play == MCCoopPlay::Resend || play == MCCoopPlay::Destruction || play == MCCoopPlay::Revive;
+    }
+
+    /// <summary>
+    /// The focused tests' files: the host's (the units it watches, their indexes on its first line, then their lines,
+    /// kept as they stand) and the guest's report (how much it asked for, its lines of the same units, what it did after).
+    /// </summary>
+    constexpr std::string_view FocusHostFile = "focus-host";
+    constexpr std::string_view FocusGuestFile = "focus-guest";
+    /// <summary>When, in the mission's seconds, a focused test's game acts: the host's digests going by then.</summary>
+    constexpr float FocusActAt = 2.0f * MCCoopDigestSeconds;
+    /// <summary>
+    /// How long, in the mission's seconds, a focused test's guest plays on with its units as the host's has them: three of
+    /// the host's digests and its look for each, so that a drift its check finds is asked for first.
+    /// </summary>
+    constexpr float FocusHoldSeconds = 3.0f * MCCoopDigestSeconds + MCCoopMatchSeconds;
+    /// <summary>The armor location of a 'Mech's center torso's front (its armor's first eight its body's, then the rear torsos').</summary>
+    constexpr int32_t CenterTorsoFront = MechCenterTorso;
+    /// <summary>A hit that goes through any campaign 'Mech's center torso, armor and structure (a hit's most is 255).</summary>
+    constexpr float TorsoBreakingDamage = 60.0f;
+    /// <summary>A hit that only scratches a 'Mech's leg armor.</summary>
+    constexpr float ScratchDamage = 2.0f;
+    /// <summary>
+    /// How long, in the mission's seconds, a 'Mech's knocked-out engine counts down to blowing (MCBattleMech's
+    /// HitInventoryItem): its center torso's loss in that time blows it apart.
+    /// </summary>
+    constexpr float EngineBlowSeconds = 5.0f;
+    /// <summary>
+    /// What the staged torsos keep of their structure: a point, under half (damage state 1); a body location's damage
+    /// state once destroyed.
+    /// </summary>
+    constexpr float TorsoStructureLeft = 1.0f;
+    constexpr uint8_t TorsoHalfGone = 1;
+    constexpr uint8_t LocationGone = 2;
+    /// <summary>A 'Mech's status (MCGameObject::Status) disabled, and blown apart.</summary>
+    constexpr int32_t DisabledStatus = 1;
+    constexpr int32_t DestroyedStatus = 2;
+    /// <summary>How far, in tiles, the revived 'Mech is sent, and how far it must walk on the guest's game.</summary>
+    constexpr int32_t WalkTiles = 6;
+    constexpr float WalkedTiles = 1.5f;
+
+    /// <summary>Commander <paramref name="commander"/>'s 'Mechs, by their index in the match's roster (both games' own).</summary>
+    std::vector<uint16_t> CommandersMechs(int32_t commander)
+    {
+        std::vector<uint16_t> mechs;
+
+        for (size_t i = 0; i < MultiPlayer()->CoopUnitCount(); i++)
+        {
+            const std::shared_ptr<MCMover> mover = MultiPlayer()->RosterMover(static_cast<int32_t>(i));
+
+            if (mover != nullptr && mover->ObjectClass == MCObjectClass::BattleMech &&
+                mover->GetCommanderId() == commander)
+            {
+                mechs.push_back(static_cast<uint16_t>(i));
+            }
+        }
+
+        return mechs;
+    }
+
+    /// <summary>The 'Mech at roster index <paramref name="index"/>.</summary>
+    MCBattleMech& RosterMech(uint16_t index)
+    {
+        const std::shared_ptr<MCMover> mover = MultiPlayer()->RosterMover(index);
+        REQUIRE(mover != nullptr);
+        REQUIRE(mover->ObjectClass == MCObjectClass::BattleMech);
+        return static_cast<MCBattleMech&>(*mover);
+    }
+
+    /// <summary>
+    /// Hits <paramref name="mech"/>'s armor location <paramref name="location"/> for <paramref name="damage"/> with its first
+    /// weapon's shot from nowhere: as the host's weapons hit, for the guests too when <paramref name="send"/>.
+    /// </summary>
+    void HitMech(MCBattleMech& mech, int32_t location, float damage, bool send)
+    {
+        MCWeaponShotInfo shot;
+        shot.Init(nullptr, mech.Inventory[mech.NumOther].MasterID, damage, location, 0.0f);
+        mech.HandleWeaponHit(shot, send ? 1 : 0);
+    }
+
+    /// <summary>A line for each of <paramref name="units"/> (roster indexes): its state as co-op's digest covers it, and the digest.</summary>
+    std::string FocusLines(std::span<const uint16_t> units)
+    {
+        std::string lines;
+
+        for (const uint16_t index : units)
+        {
+            const std::optional<MCCoopUnitState> state = MultiPlayer()->CoopUnitState(index);
+            lines += state.has_value() ? std::format("{} ({:08x})\n", MCCoopDescribe(*state), MCCoopUnitDigest(*state))
+                                       : std::format("unit {} gone\n", index);
+        }
+
+        return lines;
+    }
+
+    /// <summary>The host's file: the indexes of <paramref name="units"/>, then their lines.</summary>
+    std::string FocusHostText(std::span<const uint16_t> units)
+    {
+        std::string text = "units";
+
+        for (const uint16_t index : units)
+        {
+            text += std::format(" {}", index);
+        }
+
+        return text + "\n" + FocusLines(units);
+    }
+
+    /// <summary>The host's file's units (its first line's indexes), and their lines (the rest); none before it's there.</summary>
+    std::optional<std::pair<std::vector<uint16_t>, std::string>> ReadFocusHost(const std::filesystem::path& path)
+    {
+        std::ifstream file(path);
+        std::string head;
+
+        if (!std::getline(file, head))
+        {
+            return std::nullopt;
+        }
+
+        std::vector<uint16_t> units;
+        std::istringstream indexes(head.substr(head.find(' ') + 1));
+
+        for (uint16_t index = 0; indexes >> index;)
+        {
+            units.push_back(index);
+        }
+
+        return std::pair(units, std::string(std::istreambuf_iterator<char>(file), {}));
+    }
+
+    /// <summary>
+    /// Whether each of <paramref name="units"/> this game has destroyed has played its death's explosion (a 'Mech's once
+    /// its wreck lies still): 1998's effects, which a guest's game plays as the host's resend blows it apart.
+    /// </summary>
+    bool ExplosionsPlayed(std::span<const uint16_t> units)
+    {
+        return std::ranges::all_of(units,
+                                   [](uint16_t index)
+                                   {
+                                       const std::shared_ptr<MCMover> mover = MultiPlayer()->RosterMover(index);
+                                       return mover == nullptr || mover->IsDestroyed() == 0 ||
+                                              mover->DeathExplosionDone;
+                                   });
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): the resend test's host (the 6 Dec review's c9-6). Its
+    /// game hits the guest's 'Mech, the hit held for the next update, and the guest's drift check's ask for it comes in
+    /// then (MCMultiPlayerHandlers' own); then hits it again, and resends every unit to every guest, as the mission's end
+    /// does. The states carry the hits, which go first (MCMultiPlayer::SendCoopUnits: the sweep's finding 8), so the
+    /// guest's game counts each once: its 'Mech as the host's, and nothing asked.
+    /// </summary>
+    /// <returns>The units watched: the guest's 'Mech.</returns>
+    std::vector<uint16_t> ResendAct(uint32_t guest)
+    {
+        const std::vector<uint16_t> theirs = CommandersMechs(1);
+        REQUIRE(!theirs.empty());
+        const uint16_t target = theirs.front();
+        MCBattleMech& mech = RosterMech(target);
+        const float leg = mech.Armor[MechLeftLeg].CurArmor;
+        REQUIRE(leg > ScratchDamage);
+        HitMech(mech, MechLeftLeg, ScratchDamage, true);
+        CHECK_EQ(mech.Armor[MechLeftLeg].CurArmor, leg - ScratchDamage);
+        REQUIRE(!MultiPlayer()->WeaponHitChunks.empty());
+        const std::vector<std::vector<uint8_t>> ask = MCCoopDriftMessages({.Units = {target}});
+        REQUIRE_EQ(ask.size(), 1);
+        HandleAppCoopDrift(guest, ask.front());
+        CHECK(MultiPlayer()->WeaponHitChunks.empty());
+
+        HitMech(mech, MechRightLeg, ScratchDamage, true);
+        std::vector<uint16_t> every(MultiPlayer()->CoopUnitCount());
+        std::iota(every.begin(), every.end(), uint16_t{0});
+        MultiPlayer()->SendCoopUnits(std::nullopt, every);
+        CHECK(MultiPlayer()->WeaponHitChunks.empty());
+        return {target};
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Who decides what"): the destruction test's host (the co-op
+    /// sweep's finding 12). Two 'Mechs' center torsos are bared to a point of structure (resent, so the guest's stand
+    /// alike) and lost to one hit each, its game deciding each as 1998's does. Its second 'Mech only disabled: its engine
+    /// knocked out (a critical hit among the hits: disabled, its pilot out) past its countdown before, and its torso's
+    /// first injury then, as X3-3's host had it (on a guest's game the hit lands alone, the torso's first injury and its
+    /// loss in one frame, which blew it apart there). The guest's 'Mech blown apart: its torso's first injury and its
+    /// loss in one hit, its engine's countdown starting with it.
+    /// </summary>
+    /// <returns>The units watched: the disabled 'Mech and the one blown apart.</returns>
+    std::vector<uint16_t> DestructionAct()
+    {
+        const std::vector<uint16_t> ours = CommandersMechs(0);
+        const std::vector<uint16_t> theirs = CommandersMechs(1);
+        REQUIRE(ours.size() >= 2);
+        REQUIRE(!theirs.empty());
+        const std::array<uint16_t, 2> units{ours.back(), theirs.front()};
+        MCBattleMech& disabled = RosterMech(units[0]);
+        MCBattleMech& blown = RosterMech(units[1]);
+
+        for (MCBattleMech* mech : {&disabled, &blown})
+        {
+            mech->Armor[CenterTorsoFront].CurArmor = 0.0f;
+            MCBodyLocation& torso = mech->Body[MechCenterTorso];
+            torso.CurInternalStructure = TorsoStructureLeft;
+            torso.DamageState = TorsoHalfGone;
+            CHECK(mech->CenterTorsoInjuredTime < 0.0f);
+        }
+
+        MultiPlayer()->SendCoopUnits(std::nullopt, units);
+        const std::vector<MCCriticalSpace>& spaces = disabled.Body[MechCenterTorso].CriticalSpaces;
+        const auto engine = std::ranges::find(spaces, disabled.Engine, &MCCriticalSpace::InventoryID);
+        REQUIRE(engine != spaces.end());
+        const auto space = static_cast<int32_t>(engine - spaces.begin());
+        disabled.AddCriticalHitChunk(0, MechCenterTorso, space);
+        disabled.HandleCriticalHit(MechCenterTorso, space);
+        CHECK_EQ(disabled.Status, DisabledStatus);
+        const float knockedOut = ScenarioTime;
+        MCTwoGames::PlayTo("the engine's countdown",
+                           [knockedOut] { return ScenarioTime > knockedOut + EngineBlowSeconds; });
+
+        disabled.CenterTorsoInjuredTime = knockedOut;
+        HitMech(disabled, CenterTorsoFront, TorsoBreakingDamage, true);
+        HitMech(blown, CenterTorsoFront, TorsoBreakingDamage, true);
+        CHECK_EQ(disabled.Body[MechCenterTorso].DamageState, LocationGone);
+        CHECK_EQ(disabled.Status, DisabledStatus);
+        CHECK_EQ(blown.Status, DestroyedStatus);
+        return {units.begin(), units.end()};
+    }
+
+    /// <summary>
+    /// The revive test's units (the 6 Dec review's c9-7): the guest's 'Mech, which its game alone disables, and the host's
+    /// first, whose pilot its game alone hurts.
+    /// </summary>
+    std::vector<uint16_t> ReviveUnits()
+    {
+        const std::vector<uint16_t> theirs = CommandersMechs(1);
+        const std::vector<uint16_t> ours = CommandersMechs(0);
+        REQUIRE(!theirs.empty());
+        REQUIRE(!ours.empty());
+        return {theirs.front(), ours.front()};
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): the revive test's guest acts as a hit counted twice on
+    /// its game alone would: its 'Mech's center torso lost (disabled here, its engine knocked out and its pilot out, while
+    /// the host's runs on), and the host's first 'Mech's pilot hurt (his wounds alone apart, which the digest once missed).
+    /// </summary>
+    void ReviveAct(std::span<const uint16_t> units)
+    {
+        MCBattleMech& mech = RosterMech(units[0]);
+        HitMech(mech, CenterTorsoFront, TorsoBreakingDamage, false);
+        CHECK_EQ(mech.Status, DisabledStatus);
+        CHECK(mech.EngineBlowTime > 0.0f);
+        const std::shared_ptr<MCMechWarrior> pilot = RosterMech(units[1]).GetPilot();
+        REQUIRE(pilot != nullptr);
+        pilot->Injure(1.0f, 0);
+    }
+
+    /// <summary>
+    /// The revive test's guest, its 'Mech brought back by the host's resends: up, its engine whole, its pilot in it, and
+    /// it takes its player's order (sent through the host, as a guest's are), walking off on both games.
+    /// </summary>
+    void WalkOff(uint16_t index)
+    {
+        MCBattleMech& mech = RosterMech(index);
+        CHECK_EQ(mech.Status, 0);
+        CHECK(mech.EngineBlowTime < 0.0f);
+        CHECK_EQ(mech.GetPilot()->Status, 0);
+        const MCVector3D start = mech.GetPosition();
+        const float tileSide = 1.0f / MCTerrain::OneOvermetersPerVertex;
+        std::optional<MCVector3D> goal;
+
+        for (const auto [x, y] : {std::pair(1, 0), std::pair(-1, 0), std::pair(0, 1), std::pair(0, -1), std::pair(1, 1),
+                                  std::pair(-1, -1), std::pair(1, -1), std::pair(-1, 1)})
+        {
+            const MCVector3D there(start.X + static_cast<float>(x * WalkTiles) * tileSide,
+                                   start.Y + static_cast<float>(y * WalkTiles) * tileSide, start.Z);
+
+            if (const auto [row, col] = MCTestGame::CellAt(there); MCTestGame::CellPassable(row, col))
+            {
+                goal = there;
+                break;
+            }
+        }
+
+        REQUIRE(goal.has_value());
+        const MCWayPathPoint point{*goal, true};
+        MCTacticalOrder order;
+        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
+        order.InitWayPath(std::span(&point, 1));
+        order.MoveParams.Wait = 0;
+        const std::array<int32_t, 1> parts{static_cast<int32_t>(mech.PartId)};
+        MultiPlayer()->SendPlayerOrder(order, false, parts, {}, false);
+        MCTwoGames::PlayTo("the 'Mech walking off",
+                           [&mech, start, tileSide]
+                           {
+                               const MCVector3D at = mech.GetPosition();
+                               return std::hypot(at.X - start.X, at.Y - start.Y) >= WalkedTiles * tileSide;
+                           });
+    }
+
+    /// <summary>What a focused test's guest says after its lines, once done: the revive test's 'Mech walked off.</summary>
+    constexpr std::string_view WalkedLine = "walked\n";
+
+    /// <summary>
+    /// A focused test's guest: acts (the revive test's), then plays until its units stand as the host's says (its file)
+    /// for <see cref="FocusHoldSeconds"/> and each it destroyed has played its explosion, says its report, and ends.
+    /// </summary>
+    void PlayFocusAsGuest(const std::filesystem::path& folder, MCCoopPlay play)
+    {
+        MCTwoGames::PlayTo("the focused test's moment", [] { return ScenarioTime >= FocusActAt; });
+
+        if (play == MCCoopPlay::Revive)
+        {
+            ReviveAct(ReviveUnits());
+        }
+
+        std::vector<uint16_t> units;
+        std::optional<float> alikeSince;
+        MCTwoGames::PlayTo("the units as the host's",
+                           [&]
+                           {
+                               const auto host = ReadFocusHost(folder / FocusHostFile);
+
+                               if (!host.has_value() || FocusLines(host->first) != host->second)
+                               {
+                                   alikeSince.reset();
+                                   return false;
+                               }
+
+                               units = host->first;
+
+                               if (!alikeSince.has_value())
+                               {
+                                   alikeSince = ScenarioTime;
+                               }
+
+                               return ScenarioTime >= *alikeSince + FocusHoldSeconds && ExplosionsPlayed(units);
+                           });
+
+        std::string after;
+
+        if (play == MCCoopPlay::Revive)
+        {
+            WalkOff(units.front());
+            after = WalkedLine;
+        }
+
+        MCTwoGames::Say(folder / FocusGuestFile, AskedLine(MultiPlayer()->CoopCheck.Asked) + FocusLines(units) + after);
+    }
+
+    /// <summary>
+    /// A focused test's host: acts (the resend and destruction tests'), keeps its file of the units watched as they stand
+    /// until the guest's report, and checks it: the guest's units as the host's, asked for none where the host's game
+    /// decides, each once where the guest's game drifted on its own (the revive test, whose 'Mech then walked off).
+    /// </summary>
+    /// <returns>Whether the guest asked for any.</returns>
+    bool PlayFocusAsHost(const std::filesystem::path& folder, MCCoopPlay play, uint32_t guest,
+                         MCTestGuest::PeerProcess& ann)
+    {
+        MCTwoGames::PlayTo("the focused test's moment", [] { return ScenarioTime >= FocusActAt; });
+        const std::vector<uint16_t> units = play == MCCoopPlay::Resend        ? ResendAct(guest)
+                                            : play == MCCoopPlay::Destruction ? DestructionAct()
+                                                                              : ReviveUnits();
+        const std::filesystem::path report = folder / FocusGuestFile;
+        std::string said;
+        MCTwoGames::PlayTo("the guest's report",
+                           [&]
+                           {
+                               if (const std::string text = FocusHostText(units); text != said)
+                               {
+                                   MCTwoGames::Say(folder / FocusHostFile, text);
+                                   said = text;
+                               }
+
+                               return std::filesystem::exists(report) || ann.Ended();
+                           });
+
+        std::ifstream theirs(report);
+        std::string asked;
+        std::getline(theirs, asked);
+        asked += "\n";
+        std::cout << std::format("  the guest {}", asked);
+        const bool revive = play == MCCoopPlay::Revive;
+        CHECK_EQ(asked, AskedLine(revive ? static_cast<uint32_t>(units.size()) : 0));
+        CHECK_EQ(std::string(std::istreambuf_iterator<char>(theirs), {}),
+                 FocusLines(units) + std::string(revive ? WalkedLine : ""));
+        return asked != AskedLine(0);
+    }
+
+    /// <summary>
     /// The guest's game: joins the host's co-op room at <paramref name="port"/>, loads the mission, says the units it
     /// has, and plays on as <paramref name="play"/> says, saying its outcome.
     /// </summary>
@@ -1308,6 +1718,12 @@ namespace
 
         if (play == MCCoopPlay::Load)
         {
+            return;
+        }
+
+        if (IsFocused(play))
+        {
+            PlayFocusAsGuest(folder, play);
             return;
         }
 
@@ -1384,7 +1800,11 @@ namespace
         // Whether the guest asked for a resend: its process's output is then printed, its drift lines with it.
         bool guestAsked = false;
 
-        if (play != MCCoopPlay::Load)
+        if (IsFocused(play))
+        {
+            guestAsked = PlayFocusAsHost(folder.Path(), play, guest, ann);
+        }
+        else if (play != MCCoopPlay::Load)
         {
             if (play == MCCoopPlay::Lossy)
             {
@@ -1479,6 +1899,43 @@ TEST_CASE_ISOLATED("game: two games play 1-1 in co-op on the scripted orders, en
 TEST_CASE_ISOLATED("game: two games play 1-1 in co-op with lost and late messages, ending as single player does")
 {
     PlayCoop(CoopLossyPort, MCCoopPlay::Lossy);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): two games load 1-1 in co-op, and the host's game resends
+/// the guest's 'Mech with a hit held for the next update: answering the guest's drift check's ask, and with every unit
+/// to every guest, as the mission's end does. The hits go first, so the guest's game counts each once: its 'Mech as the
+/// host's, its drift check asking for nothing (the 6 Dec review's c9-6, fixed with the sweep's finding 8).
+/// </summary>
+TEST_CASE_ISOLATED("game: two games in co-op, a unit resent with a hit held counts the hit once on the guest")
+{
+    PlayCoop(CoopResendPort, MCCoopPlay::Resend);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Who decides what"): two games load 1-1 in co-op, and two 'Mechs
+/// lose their center torsos on the host's game: one disabled (its torso's first injury frames before), one blown apart
+/// (the first injury and the loss in one hit). The guest's game takes each hit on its own and decides neither: the
+/// disabled 'Mech stays disabled there (the co-op sweep's X3-3 blew it apart on the guest, the torso's first injury and
+/// its loss landing in one frame), and the other is blown apart by the host's resend, its wreck's explosion played; the
+/// two games alike, nothing asked.
+/// </summary>
+TEST_CASE_ISOLATED("game: two games in co-op, a 'Mech's lost center torso blows it apart or disables it as on the host")
+{
+    PlayCoop(CoopDestructionPort, MCCoopPlay::Destruction);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): two games load 1-1 in co-op, and the guest's game alone
+/// loses its 'Mech's center torso (disabled there, its engine out and its pilot ejected) and hurts the host's first
+/// 'Mech's pilot, as a hit counted twice would. Its drift check asks for both, once each: the host's resend brings its
+/// 'Mech back as the host's has it (running, its pilot in it), which then walks off on its player's order, and gives the
+/// pilot the host's wounds, which co-op's digest now covers (the 6 Dec review's c9-7).
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: two games in co-op, a guest's unit disabled or hurt on its game alone comes back as the host's")
+{
+    PlayCoop(CoopRevivePort, MCCoopPlay::Revive);
 }
 
 /// <summary>
