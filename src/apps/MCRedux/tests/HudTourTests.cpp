@@ -12,6 +12,8 @@
 #include "iface/MCOrderSink.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFitIniFile.h"
+#include "logistics/MCSettingsModel.h"
+#include "main/MCHdSettings.h"
 #include "mission/MCMission.h"
 #include "object/MCBattleMech.h"
 #include "object/MCCommander.h"
@@ -773,4 +775,71 @@ TEST_CASE_ISOLATED(
     markAgain("the deck on its DATA page");
     std::cout << std::format("  fog {:#010x} ({} bits), marked again the same at zoom {}\n", atStart, bitsAtStart,
                              map->Zoom);
+}
+
+/// <summary>
+/// Port-only (Redux HD): PREFS "InterfaceStyle" is CLASSIC in the original's game and MODERN in the personal build, a
+/// look; DISPLAY's INTERFACE STYLE row (the pause's too) sets it, and ORIGINAL puts CLASSIC back.
+/// </summary>
+TEST_CASE("interface style: CLASSIC in the original's game, MODERN in the personal build, set by DISPLAY's row")
+{
+    const MCHdSettings::MCSetting& setting = MCHdSettings::Find("InterfaceStyle");
+    CHECK(&setting.Value.get() == &GInterfaceStyle);
+    CHECK_EQ(setting.Original, std::to_underlying(MCInterfaceStyle::Classic));
+    CHECK_EQ(setting.Personal, std::to_underlying(MCInterfaceStyle::Modern));
+    CHECK(!setting.Boolean);
+    CHECK(!setting.Gameplay);
+    CHECK(!setting.Player);
+    CHECK_EQ(MCHdSettings::Default(setting), std::to_underlying(MCInterfaceStyle::Classic));
+
+    const MCOptionalRef<const MCSettingsModel::MCSetting> found = MCSettingsModel::Find("interface-style");
+    REQUIRE(found.has_value());
+    const MCSettingsModel::MCSetting& row = found->get();
+    CHECK(row.Section == MCSettingsModel::MCSection::Display);
+    CHECK_EQ(row.Name, "Interface style");
+    CHECK(row.Quick == MCSettingsModel::MCQuick::View);
+    CHECK((row.Choices() == std::vector<std::string>{"Classic", "Modern"}));
+    REQUIRE(row.UseOriginal);
+
+    const int kept = GInterfaceStyle;
+    row.Set(1);
+    CHECK(InterfaceStyle() == MCInterfaceStyle::Modern);
+    CHECK_EQ(row.Get(), 1);
+    row.UseOriginal();
+    CHECK(InterfaceStyle() == MCInterfaceStyle::Classic);
+    GInterfaceStyle = kept;
+}
+
+/// <summary>
+/// Port-only (Redux HD): the battle takes the INTERFACE STYLE the player picked: MODERN picked in the menus, mission 1
+/// loads with none of 1998's interface; CLASSIC picked mid-battle (DISPLAY's or the pause's row), the map and the mech
+/// bar are there by the next frame, and MODERN again drops them.
+/// </summary>
+TEST_CASE_ISOLATED("game: the battle takes the INTERFACE STYLE picked, as a mission loads and at once mid-battle")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.Started = [] { GInterfaceStyle = std::to_underlying(MCInterfaceStyle::Modern); };
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    CHECK(iface->Style() == MCInterfaceStyle::Modern);
+    CHECK(TacticalMap() == nullptr);
+    CHECK(iface->MechBar == nullptr);
+
+    const MCOptionalRef<const MCSettingsModel::MCSetting> row = MCSettingsModel::Find("interface-style");
+    REQUIRE(row.has_value());
+    row->get().Set(std::to_underlying(MCInterfaceStyle::Classic));
+    Frames(1);
+    CHECK(iface->Style() == MCInterfaceStyle::Classic);
+    CHECK(TacticalMap() != nullptr);
+    CHECK(iface->MechBar != nullptr);
+
+    row->get().Set(std::to_underlying(MCInterfaceStyle::Modern));
+    Frames(1);
+    CHECK(iface->Style() == MCInterfaceStyle::Modern);
+    CHECK(TacticalMap() == nullptr);
+    CHECK(iface->MechBar == nullptr);
 }

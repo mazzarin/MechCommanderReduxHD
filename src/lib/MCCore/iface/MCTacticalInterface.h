@@ -103,6 +103,12 @@ public:
     /// picked units, an armed support or order, the open page (SPEC-menus.md).
     /// </summary>
     void SetStyle(MCInterfaceStyle style);
+    /// <summary>
+    /// Port-only (Redux HD): the style switched to the player's (<see cref="InterfaceStyle"/>) when they picked another
+    /// since the last call, in Preferences or the pause (a style set otherwise, as the tests' <see cref="SetStyle"/>,
+    /// stays until they do). Each battle frame, and as a mission loads.
+    /// </summary>
+    void FollowStyleSetting();
 
     /// <summary>
     /// Makes an icon for the mover with part id <paramref name="partId"/>: on the mech bar in lance
@@ -348,6 +354,8 @@ private:
     std::unique_ptr<MCBattleModel> _Battle;
     /// <summary>The interface style (<see cref="Style"/>).</summary>
     MCInterfaceStyle _Style = MCInterfaceStyle::Classic;
+    /// <summary>The player's style when <see cref="FollowStyleSetting"/> last looked.</summary>
+    MCInterfaceStyle _StylePicked = MCInterfaceStyle::Classic;
     /// <summary>A key going down: the mode, map page, zoom, scroll or lance it picks.</summary>
     void HandleKeyDown(MCGuiEvent& event);
     /// <summary>A key coming up: forced orders end, scrolling stops, held keys act (lance links, artillery).</summary>

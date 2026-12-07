@@ -1217,6 +1217,8 @@ auto MCMission::LoadScenario(std::string_view name) -> void
     // Port-only (Redux HD): the battle model starts empty, as the tactical map this load makes began (salvage may be
     // listed while the mission loads, before the interface starts).
     TacticalInterface()->Battle().Clear();
+    // Port-only (Redux HD): the style picked in the menus since the last battle, before the terrain makes 1998's map.
+    TacticalInterface()->FollowStyleSetting();
     // Port-only (SPEC-menus.md's stage 9): the remade results' names for the mission, read while logistics is here,
     // and the menus' RmlUi started if it isn't (a game segment's), so the results find it at the end.
     MCResultsMenu::BeforeMission();

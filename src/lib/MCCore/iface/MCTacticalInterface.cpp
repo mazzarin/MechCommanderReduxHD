@@ -94,6 +94,14 @@ auto TacticalInterface() -> std::shared_ptr<MCTacticalInterface>
     return MCGameContext::Current().TacticalInterface();
 }
 
+int GInterfaceStyle = std::to_underlying(MCInterfaceStyle::Classic);
+
+auto InterfaceStyle() -> MCInterfaceStyle
+{
+    return GInterfaceStyle == std::to_underlying(MCInterfaceStyle::Modern) ? MCInterfaceStyle::Modern
+                                                                           : MCInterfaceStyle::Classic;
+}
+
 auto BattleOpen() -> bool
 {
     const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
@@ -102,6 +110,7 @@ auto BattleOpen() -> bool
 
 auto UpdateMouseStateCallback() -> void
 {
+    TacticalInterface()->FollowStyleSetting();
     TacticalInterface()->RevealObjectivesOffMap();
 
     if (Turn > 1)
@@ -165,6 +174,15 @@ auto MCTacticalInterface::SetStyle(MCInterfaceStyle style) -> void
     else
     {
         DropClassic();
+    }
+}
+
+auto MCTacticalInterface::FollowStyleSetting() -> void
+{
+    if (const MCInterfaceStyle picked = InterfaceStyle(); picked != _StylePicked)
+    {
+        _StylePicked = picked;
+        SetStyle(picked);
     }
 }
 
@@ -261,6 +279,10 @@ auto MCTacticalInterface::DropClassic() -> void
 auto MCTacticalInterface::Init() -> int32_t
 {
     ReleaseHeldKeys();
+
+    // Port-only (Redux HD): the player's style, PREFS being read by now.
+    _Style = InterfaceStyle();
+    _StylePicked = _Style;
 
     // The mech bar, along the bottom of the screen: 1998's, CLASSIC's only.
     if (_Style == MCInterfaceStyle::Classic)
