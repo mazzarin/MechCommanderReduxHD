@@ -50,6 +50,7 @@
 #include "network/MCMultiPlayerMessages.h"
 #include "object/MCArtillery.h"
 #include "object/MCCommander.h"
+#include "object/MCElemental.h"
 #include "object/MCForces.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMiscTerrainObject.h"
@@ -2598,6 +2599,78 @@ namespace
         return std::format("{}/{} {}/{}", counts[0], counts[1], counts[2], counts[3]);
     }
 
+    /// <summary>
+    /// What a run's Elementals did on this game (the workspace's SPEC-coop.md, "Who decides what": a guest's follow the
+    /// host's): how many the mission has, how many moved off their start (a cell's diagonal), jumped, were hit and died.
+    /// </summary>
+    class MCSweepElementals
+    {
+    public:
+        /// <summary>Notes where each Elemental is and whether it jumps, a frame's.</summary>
+        void Note()
+        {
+            if (!Found)
+            {
+                Found = true;
+
+                for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
+                {
+                    if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+                        mover != nullptr && mover->ObjectClass == MCObjectClass::Elemental)
+                    {
+                        Units.push_back(
+                            {.Unit = std::static_pointer_cast<MCElemental>(mover), .Start = mover->GetPosition()});
+                    }
+                }
+            }
+
+            for (MCTracked& tracked : Units)
+            {
+                const std::shared_ptr<MCElemental> elemental = LockObject(tracked.Unit);
+
+                if (elemental == nullptr)
+                {
+                    continue;
+                }
+
+                tracked.Moved = tracked.Moved || elemental->DistanceFrom(tracked.Start) >= MapCellDiagonal();
+                tracked.Jumped = tracked.Jumped || elemental->IsJumping() != 0;
+            }
+        }
+
+        /// <summary>"N moved M jumped J hit H dead D", as its Elementals stand now.</summary>
+        std::string Line() const
+        {
+            size_t hit = 0;
+            size_t dead = 0;
+
+            for (const MCTracked& tracked : Units)
+            {
+                if (const std::shared_ptr<MCElemental> elemental = LockObject(tracked.Unit); elemental != nullptr)
+                {
+                    hit += elemental->CurHealth < elemental->MaxHealth ? 1 : 0;
+                    dead += elemental->IsDestroyed() != 0 ? 1 : 0;
+                }
+            }
+
+            return std::format("{} moved {} jumped {} hit {} dead {}", Units.size(),
+                               std::ranges::count_if(Units, &MCTracked::Moved),
+                               std::ranges::count_if(Units, &MCTracked::Jumped), hit, dead);
+        }
+
+    private:
+        struct MCTracked
+        {
+            std::weak_ptr<MCElemental> Unit;
+            MCVector3D Start;
+            bool Moved = false;
+            bool Jumped = false;
+        };
+
+        bool Found = false;
+        std::vector<MCTracked> Units;
+    };
+
     /// <summary>What a sweep run came to: its objectives' steps, when each came, its result, its time and frames.</summary>
     struct MCSweepRun
     {
@@ -2608,6 +2681,8 @@ namespace
         int64_t Frames = 0;
         /// <summary>The players' units and the enemy's up at its end (UnitsUp).</summary>
         std::string Up;
+        /// <summary>What its Elementals did (MCSweepElementals::Line).</summary>
+        std::string Elementals;
     };
 
     /// <summary>
@@ -2629,6 +2704,7 @@ namespace
         }
 
         MCSweepRun run;
+        MCSweepElementals elementals;
         std::vector<uint32_t> last;
         float nextOrders = 0.0f;
 
@@ -2653,6 +2729,7 @@ namespace
                 return run;
             }
 
+            elementals.Note();
             const size_t before = run.Steps.size();
             NoteObjectives(last, run.Steps);
             run.StepTimes.resize(run.Steps.size(), ScenarioTime);
@@ -2667,8 +2744,10 @@ namespace
         run.Result = ScenarioResult;
         run.Time = ScenarioTime;
         run.Up = UnitsUp();
-        std::cout << std::format("  the mission ended {} at {:.0f} s ({} frames), {} objective steps; up {}\n",
-                                 run.Result, run.Time, run.Frames, run.Steps.size(), run.Up);
+        run.Elementals = elementals.Line();
+        std::cout << std::format(
+            "  the mission ended {} at {:.0f} s ({} frames), {} objective steps; up {}; elementals {}\n", run.Result,
+            run.Time, run.Frames, run.Steps.size(), run.Up, run.Elementals);
         return run;
     }
 
@@ -2854,9 +2933,9 @@ namespace
         std::filesystem::create_directories(setup.Out);
         MCTwoGames::Say(ReferencePath(setup),
                         std::format("mission {}\nplay sp\nweight {}\nslots {}\nsteps {}\nresult {}\ntime {:.0f}\n"
-                                    "frames {}\nwall {:.0f}\nup {}\n{}",
+                                    "frames {}\nwall {:.0f}\nup {}\nelementals {}\n{}",
                                     setup.Mission, weight, slots, StepsText(run.Steps), run.Result, run.Time,
-                                    run.Frames, seconds, run.Up, ForceLines(force)));
+                                    run.Frames, seconds, run.Up, run.Elementals, ForceLines(force)));
     }
 }
 
@@ -3105,8 +3184,9 @@ namespace
         const MCMultiPlayer::MCCoopCheck check =
             MultiPlayer() != nullptr ? MultiPlayer()->CoopCheck : MCMultiPlayer::MCCoopCheck{};
         MCTwoGames::Say(folder / std::vformat(SweepGuestOutcomeFile, std::make_format_args(seat)),
-                        std::format("asked {}\nreported {}\ntime {:.0f}\n{}{}\n", check.Asked, check.Reported ? 1 : 0,
-                                    run.Time, TrafficLines(traffic, run.Time - from), SweepOutcomeLine) +
+                        std::format("asked {}\nreported {}\ntime {:.0f}\nelementals {}\n{}{}\n", check.Asked,
+                                    check.Reported ? 1 : 0, run.Time, run.Elementals,
+                                    TrafficLines(traffic, run.Time - from), SweepOutcomeLine) +
                             Outcome(MCScriptedRun{.Steps = run.Steps, .Result = run.Result}));
     }
 
@@ -3215,12 +3295,13 @@ namespace
         const std::string ours = Outcome(MCScriptedRun{.Steps = run.Steps, .Result = run.Result});
         const bool asSinglePlayer =
             StepsText(run.Steps) == reference["steps"] && std::to_string(run.Result) == reference["result"];
-        std::string lines =
-            std::format("mission {}\nplay {}\nplayers {}\nsteps {}\nresult {}\ntime {:.0f}\nframes {}\nwall {:.0f}\n"
-                        "up {}\nsp-steps {}\nsp-result {}\nsp-time {}\nsp-up {}\nas-sp {}\n",
-                        setup.Mission, SweepPlayNames[static_cast<size_t>(setup.Play)], setup.Players,
-                        StepsText(run.Steps), run.Result, run.Time, run.Frames, seconds, run.Up, reference["steps"],
-                        reference["result"], reference["time"], reference["up"], asSinglePlayer ? "yes" : "no");
+        std::string lines = std::format(
+            "mission {}\nplay {}\nplayers {}\nsteps {}\nresult {}\ntime {:.0f}\nframes {}\nwall {:.0f}\n"
+            "up {}\nelementals {}\nsp-steps {}\nsp-result {}\nsp-time {}\nsp-up {}\nsp-elementals {}\n"
+            "as-sp {}\n",
+            setup.Mission, SweepPlayNames[static_cast<size_t>(setup.Play)], setup.Players, StepsText(run.Steps),
+            run.Result, run.Time, run.Frames, seconds, run.Up, run.Elementals, reference["steps"], reference["result"],
+            reference["time"], reference["up"], reference["elementals"], asSinglePlayer ? "yes" : "no");
         lines += TrafficLines(traffic, run.Time - from);
         lines += std::format("host-id {}\n", manager.MyPlayerID);
 
