@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "iface/MCMechBar.h"
 #include "camera/MCMainWindow.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCMsvcSort.h"
 #include "object/MCMoverGroup.h"
@@ -71,7 +72,7 @@ auto MCMechBar::Display() -> void
         {
             button->DrawBox(0x35, -1, -1, -1, -1);
 
-            if (button->IsShowing() != 0 && button->Lance == NoLance)
+            if (button->IsShowing() != 0 && button->Unit->Lance == NoLance)
             {
                 const int32_t buttonRight = button->Right();
                 VfxLineDraw(Frame(), buttonRight, 0xf, buttonRight, Height() - 1, 0x10);
@@ -238,14 +239,14 @@ auto MCMechBar::PlaceButtons(bool animate) -> void
             continue;
         }
 
-        int32_t key = button->X() + button->Lance * 10000;
+        int32_t key = button->X() + button->Unit->Lance * 10000;
 
-        if (button->IsPoint)
+        if (button->Unit->IsPoint)
         {
             key -= 1000;
         }
 
-        if (!button->Active)
+        if (!button->Unit->Active)
         {
             key += 100000;
         }
@@ -284,7 +285,7 @@ auto MCMechBar::PlaceButtons(bool animate) -> void
         }
 
         const std::shared_ptr<MCFriendlyMechIcon> button = _Buttons[entry.Index].Lock();
-        const int32_t buttonLance = button->Lance;
+        const int32_t buttonLance = button->Unit->Lance;
         int32_t xPos = nextX;
 
         if (buttonLance != lastLance || buttonLance == NoLance)
@@ -304,7 +305,7 @@ auto MCMechBar::PlaceButtons(bool animate) -> void
             xPos++;
         }
 
-        button->TargetX = button->Active ? xPos : xPos + 1000;
+        button->TargetX = button->Unit->Active ? xPos : xPos + 1000;
         button->ShuffleStep = (xPos - button->X()) / TacticalInterface()->ShuffleFrames;
         nextX = xPos - 1 + SpacingX;
     }

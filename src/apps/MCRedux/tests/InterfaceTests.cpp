@@ -6,6 +6,7 @@
 #include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
 #include "gui/MCGuiSystem.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCKeyBindings.h"
 #include "iface/MCMechBar.h"
@@ -106,7 +107,7 @@ namespace
 
         for (const std::shared_ptr<MCFriendlyMechIcon>& button : iface->MechBar->Buttons())
         {
-            if (button->Active)
+            if (button->Unit->Active)
             {
                 iface->SelectMech(button->PartId);
                 iface->CommandParser->AddSubject(button->PartId);
@@ -556,7 +557,7 @@ TEST_CASE_ISOLATED("game: F picks the lay-mines mode for one selected mine layer
     for (const std::shared_ptr<MCFriendlyMechIcon>& button : iface->MechBar->Buttons())
     {
         if (const auto mover = std::static_pointer_cast<MCMover>(LockObject(button->Mover));
-            button->Active && mover != nullptr && mover->ObjectClass == MCObjectClass::BattleMech)
+            button->Unit->Active && mover != nullptr && mover->ObjectClass == MCObjectClass::BattleMech)
         {
             mech = mover;
             break;
@@ -655,7 +656,7 @@ TEST_CASE_ISOLATED("game: clicks and lance keys select movers; shift adds and re
     for (const std::shared_ptr<MCFriendlyMechIcon>& button : iface->MechBar->Buttons())
     {
         if (const auto mover = std::static_pointer_cast<MCMover>(LockObject(button->Mover));
-            button->Active && mover != nullptr)
+            button->Unit->Active && mover != nullptr)
         {
             movers.push_back(mover);
         }

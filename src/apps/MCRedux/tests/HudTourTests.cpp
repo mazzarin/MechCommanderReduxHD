@@ -319,14 +319,14 @@ namespace
 
         for (const std::shared_ptr<MCFriendlyMechIcon>& card : bar->Buttons())
         {
-            line += std::format(" {}@{} lance {}{}{};", card->PartId, card->X(), card->Lance,
-                                card->IsPoint ? " point" : "", card->Active ? "" : " out");
+            line += std::format(" {}@{} lance {}{}{};", card->PartId, card->X(), card->Unit->Lance,
+                                card->Unit->IsPoint ? " point" : "", card->Unit->Active ? "" : " out");
         }
 
         for (const std::shared_ptr<MCLanceIcon>& lance : bar->LanceIcons())
         {
-            line +=
-                std::format(" lance {} {}{};", lance->LanceId, lance->NumActiveMovers, lance->Linked ? " linked" : "");
+            line += std::format(" lance {} {}{};", lance->LanceId, lance->NumActiveMovers,
+                                TacticalInterface()->Battle().IsLinked(lance->LanceId) ? " linked" : "");
         }
 
         return line;
@@ -571,7 +571,7 @@ TEST_CASE_ISOLATED("game: the HUD tour drives 1998's battle interface through it
     CHECK(iface->CurrentMode == MCInterfaceMode::LinkLance1);
     ClickMiddle(Card(SecondMech));
     FinishDance();
-    CHECK(Card(SecondMech).IsPoint);
+    CHECK(Card(SecondMech).Unit->IsPoint);
     PressCommandKey(MCKeyCommand::SelectLance1);
     noteSelection("linked lance");
     noteBar("linked");

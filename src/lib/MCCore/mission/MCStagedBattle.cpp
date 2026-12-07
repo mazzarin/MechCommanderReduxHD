@@ -5,6 +5,7 @@
 #include "camera/MCCamera.h"
 #include "camera/MCCameraList.h"
 #include "camera/MCViewWindow.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCDice.h"
@@ -3591,7 +3592,7 @@ void MCStaging::SendLanceAt(const std::shared_ptr<MCMover>& target)
 
     for (const std::shared_ptr<MCFriendlyMechIcon>& button : iface->MechBar->Buttons())
     {
-        if (button->Active)
+        if (button->Unit->Active)
         {
             iface->SelectMech(button->PartId);
         }

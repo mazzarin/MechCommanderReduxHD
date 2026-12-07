@@ -5,6 +5,7 @@
 #include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
 #include "camera/MCViewWindow.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCOrderSink.h"
@@ -697,9 +698,9 @@ auto MCTacticalInterface::HandleClick(MCGuiEvent& event) -> void
                         }
 
                         movers[i] = std::static_pointer_cast<MCMover>(LockObject(button->Mover));
-                        button->IsPoint = movers[i] == LockObject(MouseObject);
+                        button->Unit->IsPoint = movers[i] == LockObject(MouseObject);
 
-                        if (button->IsPoint)
+                        if (button->Unit->IsPoint)
                         {
                             pointIndex = static_cast<int32_t>(i);
                         }

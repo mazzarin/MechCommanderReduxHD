@@ -2,6 +2,7 @@
 #include "iface/MCLanceIcon.h"
 #include "ai/MCTacticalOrder.h"
 #include "gui/MCFloatHelp.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCFriendlyMechIcon.h"
 #include "iface/MCMechBar.h"
@@ -176,7 +177,7 @@ auto MCLanceIcon::Enter() -> void
 
         std::shared_ptr<MCFriendlyMechIcon> button = iface->MechBar->GetButtonFromID(member->PartId);
 
-        if (button == nullptr || !button->Active || member->GetPilot() == nullptr)
+        if (button == nullptr || !button->Unit->Active || member->GetPilot() == nullptr)
         {
             continue;
         }
@@ -201,7 +202,7 @@ auto MCLanceIcon::ShowTest() -> void
 
 auto MCLanceIcon::GetNumActiveMovers() const -> int32_t
 {
-    return static_cast<int32_t>(std::ranges::count_if(TacticalInterface()->MechBar->Buttons(),
-                                                      [this](const std::shared_ptr<MCFriendlyMechIcon>& button)
-                                                      { return button->Lance == LanceId && button->Active; }));
+    return static_cast<int32_t>(std::ranges::count_if(
+        TacticalInterface()->MechBar->Buttons(), [this](const std::shared_ptr<MCFriendlyMechIcon>& button)
+        { return button->Unit->Lance == LanceId && button->Unit->Active; }));
 }

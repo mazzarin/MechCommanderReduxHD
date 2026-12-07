@@ -1,5 +1,8 @@
 #pragma once
 
+#include "iface/MCInterfaceTypes.h"
+
+#include <array>
 #include <functional>
 #include <memory>
 #include <string_view>
@@ -43,6 +46,22 @@ private:
 };
 
 /// <summary>
+/// Port-only (Redux HD): one of the player's units with a card: its lance, whether it leads it, whether it is in play.
+/// The battle model keeps it; the card shares it (1998 kept these on the cards).
+/// </summary>
+struct MCForceUnit
+{
+    /// <summary>The unit's part id.</summary>
+    int32_t PartId = 0;
+    /// <summary>Its lance (0-3), or <see cref="NoLance"/>; indexes the cards' lance colours.</summary>
+    int32_t Lance = NoLance;
+    /// <summary>Whether it is its lance's point (leader).</summary>
+    bool IsPoint = false;
+    /// <summary>Whether it is in play (its card shown, counting in its lance).</summary>
+    bool Active = false;
+};
+
+/// <summary>
 /// Port-only (Redux HD): the battle's model, what the battle's interface keeps for the player whichever style draws
 /// it (SPEC-menus.md, "The same play in both styles"). The controller owns it (<see cref="MCTacticalInterface::Battle"/>)
 /// and clears it as each scenario starts and ends; the views read it.
@@ -56,8 +75,28 @@ public:
     MCBattleModel(const MCBattleModel&) = delete;
     MCBattleModel& operator=(const MCBattleModel&) = delete;
 
-    /// <summary>Empties the salvage (a scenario's start and end); the fog starts and ends with <see cref="OpenFog"/>.</summary>
+    /// <summary>The lances a commander has (and the bar shows).</summary>
+    static constexpr size_t NumLances = 4;
+
+    /// <summary>
+    /// Empties the salvage, the force and the lances' links (a scenario's start and end); the fog starts and ends with
+    /// <see cref="OpenFog"/>.
+    /// </summary>
     void Clear();
+
+    /// <summary>
+    /// A unit for a card of the unit with part id <paramref name="partId"/>, not yet in the force: <see cref="Force"/>
+    /// or <see cref="Reserve"/> takes it once its card is made.
+    /// </summary>
+    static std::shared_ptr<MCForceUnit> MakeUnit(int32_t partId);
+    /// <summary>The unit with a card on the bar with part id <paramref name="partId"/>, or null.</summary>
+    std::shared_ptr<MCForceUnit> FindUnit(int32_t partId) const;
+    /// <summary>Whether lance <paramref name="lance"/> (0-3) is linked: picked as a whole, not unit by unit.</summary>
+    bool IsLinked(int32_t lance) const { return _LanceLinked.at(static_cast<size_t>(lance)); }
+    /// <summary>Links lance <paramref name="lance"/> (0-3), or unlinks it.</summary>
+    void SetLinked(int32_t lance, bool linked) { _LanceLinked.at(static_cast<size_t>(lance)) = linked; }
+    /// <summary>Every lance unlinked, as a mission's new lance icons start (whatever the mission file says).</summary>
+    void UnlinkLances() { _LanceLinked = {}; }
 
     /// <summary>
     /// Makes the fog port over the home side's visible bits (<paramref name="side"/> vertices square), a kept frame
@@ -91,4 +130,16 @@ public:
 
     /// <summary>Set once the objectives' areas are marked in the fog (<see cref="RevealObjectives"/>).</summary>
     bool ObjectivesRevealed = false;
+
+    /// <summary>
+    /// The force: the units with a card on the bar, in the order their cards were added (a box picks them in this
+    /// order, whatever order the cards are drawn in), each shared with its card. Its units are "ours".
+    /// </summary>
+    std::vector<std::shared_ptr<MCForceUnit>> Force;
+    /// <summary>The units whose cards are kept aside (reserve cards), never on the bar.</summary>
+    std::vector<std::shared_ptr<MCForceUnit>> Reserve;
+
+private:
+    /// <summary>Each lance's link: set by MCTacticalInterface::SetUnit, cleared when its point dies.</summary>
+    std::array<bool, NumLances> _LanceLinked = {};
 };

@@ -77,6 +77,21 @@ MCBattleModel::~MCBattleModel()
 auto MCBattleModel::Clear() -> void
 {
     Salvage.Clear();
+    Force.clear();
+    Reserve.clear();
+    UnlinkLances();
+}
+
+auto MCBattleModel::MakeUnit(int32_t partId) -> std::shared_ptr<MCForceUnit>
+{
+    return std::make_shared<MCForceUnit>(MCForceUnit{.PartId = partId});
+}
+
+auto MCBattleModel::FindUnit(int32_t partId) const -> std::shared_ptr<MCForceUnit>
+{
+    const auto found = std::ranges::find_if(Force, [partId](const std::shared_ptr<MCForceUnit>& unit)
+                                            { return unit->PartId == partId; });
+    return found != Force.end() ? *found : nullptr;
 }
 
 auto MCBattleModel::OpenFog(int32_t side) -> void

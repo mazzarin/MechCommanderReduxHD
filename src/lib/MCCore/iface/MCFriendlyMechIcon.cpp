@@ -5,6 +5,7 @@
 #include "camera/MCMainWindow.h"
 #include "gui/MCGuiFont.h"
 #include "gui/MCFloatHelp.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCOrderSink.h"
@@ -94,8 +95,6 @@ auto MCFriendlyMechIcon::Init(int32_t xPos, int32_t yPos, int32_t width, int32_t
     PilotPictureShown.clear();
     DiagramX = 6;
     DiagramY = 0x10;
-    Lance = NoLance;
-    IsPoint = false;
     return 0;
 }
 
@@ -116,7 +115,7 @@ auto MCFriendlyMechIcon::Enter() -> void
     bar->Draw();
 
     // The pilot's tag, shown when the mover was seen this turn.
-    if (shown != nullptr && Active && shown->GetPilot() != nullptr)
+    if (shown != nullptr && Unit->Active && shown->GetPilot() != nullptr)
     {
         MCTacticalInterface::TagMover(tag, *shown);
 
@@ -220,7 +219,7 @@ auto MCFriendlyMechIcon::UpdateModel() -> void
     MCMechIcon::UpdateModel();
     const auto shown = std::static_pointer_cast<MCGameObject>(LockObject(Mover));
 
-    if (shown == nullptr || !Active)
+    if (shown == nullptr || !Unit->Active)
     {
         return;
     }
@@ -262,7 +261,7 @@ auto MCFriendlyMechIcon::DrawIcon(MCGuiPort& target) -> void
     const auto shown = std::static_pointer_cast<MCMover>(LockObject(Mover));
     DrawWeapon(target);
     MCMechIcon::DrawIcon(target);
-    FillPortBox(target, 2, 2, 0x31, 9, LanceColors[Lance]);
+    FillPortBox(target, 2, 2, 0x31, 9, LanceColors[Unit->Lance]);
 
     // A vehicle with a name shows it instead of its pilot.
     if (shown->ObjectClass == MCObjectClass::GroundVehicle)
@@ -276,7 +275,7 @@ auto MCFriendlyMechIcon::DrawIcon(MCGuiPort& target) -> void
 
 auto MCFriendlyMechIcon::Display() -> void
 {
-    if (Active)
+    if (Unit->Active)
     {
         MCMechIcon::Display();
     }
@@ -319,7 +318,7 @@ auto MCFriendlyMechIcon::DrawPilot(MCGuiPort& target) -> void
 {
     const auto shown = std::static_pointer_cast<MCGameObject>(LockObject(Mover));
 
-    if (shown == nullptr || !Active)
+    if (shown == nullptr || !Unit->Active)
     {
         return;
     }
@@ -485,7 +484,7 @@ auto MCFriendlyMechIcon::SetID(int32_t newPartId) -> void
         PilotPictureShown = shown->GetPilot()->Picture;
     }
 
-    IsPoint = shown == shown->GetPoint();
+    Unit->IsPoint = shown == shown->GetPoint();
     // The original drew the icon here; it draws itself each frame.
     UpdateModel();
 }
@@ -674,9 +673,9 @@ auto MechIconHandleEvent(MCGuiObject& icon, MCGuiEvent& event) -> void
                 }
 
                 movers[i] = std::static_pointer_cast<MCMover>(LockObject(button->Mover));
-                button->IsPoint = movers[i] == mover;
+                button->Unit->IsPoint = movers[i] == mover;
 
-                if (button->IsPoint)
+                if (button->Unit->IsPoint)
                 {
                     pointIndex = static_cast<int32_t>(i);
                 }

@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "iface/MCTacticalInterface.h"
 #include "ai/MCMoveSystem.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCMechBar.h"
 #include "main/MCMissionGlobals.h"
@@ -135,7 +136,8 @@ auto MCTacticalInterface::DeselectMech(int32_t partId) -> void
     // A mover taken out of a selected lance breaks the lance up: its other members stay selected on their own.
     if (std::shared_ptr<MCFriendlyMechIcon> icon = MechBar->GetButtonFromID(partId); icon != nullptr)
     {
-        if (std::shared_ptr<MCLanceIcon> lanceIcon = MechBar->GetLanceIconFromID(icon->Lance); lanceIcon != nullptr)
+        if (std::shared_ptr<MCLanceIcon> lanceIcon = MechBar->GetLanceIconFromID(icon->Unit->Lance);
+            lanceIcon != nullptr)
         {
             const std::shared_ptr<MCMoverGroup> group = lanceIcon->Group.lock();
 
@@ -178,7 +180,7 @@ auto MCTacticalInterface::SelectLance(std::weak_ptr<MCMoverGroup> lance) -> void
     const std::shared_ptr<MCMoverGroup> group = lance.lock();
     std::shared_ptr<MCLanceIcon> lanceIcon = MechBar->GetLanceIconFromID(group->GetId());
 
-    if (!lanceIcon->Linked)
+    if (!_Battle->IsLinked(lanceIcon->LanceId))
     {
         // Not a linked lance: select its movers one by one.
         for (const std::shared_ptr<MCMover>& member : group->GetMovers())

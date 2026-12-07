@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "main/MCMissionGlobals.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCTacticalInterface.h"
 #include "ai/MCTacticalOrder.h"
 #include "camera/MCCamera.h"
@@ -424,18 +425,18 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
                         continue;
                     }
 
-                    if (button->IsPoint)
+                    if (button->Unit->IsPoint)
                     {
                         for (const std::shared_ptr<MCFriendlyMechIcon>& other : MechBar->Buttons())
                         {
-                            if (other != button && other->Lance == button->Lance)
+                            if (other != button && other->Unit->Lance == button->Unit->Lance)
                             {
-                                other->Lance = NoLance;
+                                other->Unit->Lance = NoLance;
                             }
                         }
                     }
 
-                    button->Lance = NoLance;
+                    button->Unit->Lance = NoLance;
 
                     // Port fix: the original read the group of a null mover when the button was missing.
                     if (const auto member = std::static_pointer_cast<MCMover>(LockObject(button->Mover));
