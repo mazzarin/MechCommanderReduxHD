@@ -640,15 +640,22 @@ TEST_CASE_ISOLATED("game: a co-op room takes a guest's newer copy only as announ
     REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, talon.Id()));
     talon.SendRules(hostId, MCMatchRule::Supported, MCMatchFeature::Supported);
 
-    // Each try: Talon asks announcing serial + 1, sends a copy, and the host answers with its table.
+    // Each try: Talon asks announcing serial + 1, then sends a copy, handed to the host's co-op session as the network's
+    // handlers hand them (a test guest's reliable messages after its first carry no send count, so the host's link would
+    // drop them as repeats).
     const auto tryCopy = [&](uint32_t sent, std::span<const uint8_t> copy)
     {
-        const size_t tables = talon.Watched(MCMPMessageType::CoopSeats).size();
-        talon.AskSeatWithCopy(hostId, talonKey, id, serial + 1);
-        REQUIRE(SettleUntil([&] { return talon.Watched(MCMPMessageType::CoopSeats).size() > tables; }));
-        const size_t asked = talon.Watched(MCMPMessageType::CoopSeats).size();
-        talon.SendCoopSave(hostId, id, sent, copy);
-        REQUIRE(SettleUntil([&] { return talon.Watched(MCMPMessageType::CoopSeats).size() > asked; }));
+        MCCoopSession::TakeSeatAsk(
+            talon.Id(), {.Key = talonKey, .Name = std::string(TalonName), .CopyId = id, .CopySerial = serial + 1});
+
+        for (const std::vector<uint8_t>& message :
+             MCCoopImageMessages(MCMPMessageType::CoopSave, {.CampaignId = id, .Serial = sent}, copy))
+        {
+            std::optional<MCCoopImagePiece> piece = MCReadCoopImage(message);
+            REQUIRE(piece.has_value());
+            MCCoopSession::TakeSavePiece(talon.Id(), std::move(*piece));
+        }
+
         Settle();
     };
 
@@ -672,8 +679,8 @@ TEST_CASE_ISOLATED("game: a co-op room takes a guest's newer copy only as announ
     CHECK(!Session().Campaign.SeatOf(talon.Id()).has_value());
 
     // Every table Talon was sent named the seats, never their keys.
+    REQUIRE(SettleUntil([&talon] { return !talon.Watched(MCMPMessageType::CoopSeats).empty(); }));
     const std::vector<std::vector<uint8_t>> tables = talon.Watched(MCMPMessageType::CoopSeats);
-    REQUIRE(!tables.empty());
     const std::optional<MCCoopSeatTable> last = MCReadCoopSeats(tables.back());
     REQUIRE(last.has_value());
     REQUIRE(!last->Rows.empty());
