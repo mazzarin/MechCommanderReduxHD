@@ -11,6 +11,7 @@
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiScrollTextObject.h"
 #include "gui/MCGuiSystem.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCTacticalInterface.h"
 #include "main/MCLogistics.h"
@@ -349,7 +350,7 @@ TEST_CASE_ISOLATED("game: the map's objective numbers keep their size after the 
     REQUIRE(MCTestGame::StartMission(1));
     const std::shared_ptr<MCTacticalMap> map = TacticalMap();
     REQUIRE(map != nullptr);
-    REQUIRE(map->DisplayType == MCTacmapPage::Map);
+    REQUIRE(TacticalInterface()->Battle().Page == MCTacmapPage::Map);
 
     // Mission 1 has a pending objective with a position, so the map shows a number.
     int32_t numbered = 0;

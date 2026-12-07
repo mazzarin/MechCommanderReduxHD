@@ -343,7 +343,7 @@ namespace
         const std::shared_ptr<MCTacticalMap> map = TacticalMap();
         map->HideMe(false);
 
-        if (map->DisplayType != page)
+        if (map->DisplayType() != page)
         {
             map->SetDisplayType(page);
 
@@ -443,7 +443,7 @@ namespace
                     return;
                 }
 
-                if (map->DisplayType == page && map->IsHidden() == 0)
+                if (map->DisplayType() == page && map->IsHidden() == 0)
                 {
                     return;
                 }
@@ -484,7 +484,7 @@ namespace
     {
         if (event.Type == EventLeftDown)
         {
-            if (TacticalMap()->DisplayType != MCTacmapPage::Salvage)
+            if (TacticalMap()->DisplayType() != MCTacmapPage::Salvage)
             {
                 SoundSystem()->PlayInterfaceSample(0x36);
                 SwitchPage(MCTacmapPage::Salvage);
@@ -522,9 +522,11 @@ auto MCTacticalMap::TogglePalette() -> void
         return;
     }
 
-    PaletteFrame->ShowGuiWindow(PaletteFrame->IsShowing() == 0);
+    MCBattleModel& battle = TacticalInterface()->Battle();
+    battle.PaletteShown = !battle.PaletteShown;
+    PaletteFrame->ShowGuiWindow(battle.PaletteShown);
 
-    if (PaletteFrame->IsShowing() == 0)
+    if (!battle.PaletteShown)
     {
         SoundSystem()->PlayInterfaceSample(0x41);
     }
@@ -543,7 +545,7 @@ auto MCTacticalMap::TogglePalette() -> void
         SoundSystem()->PlayInterfaceSample(0x40);
     }
 
-    PaletteButton->Pushed = PaletteFrame->IsShowing();
+    PaletteButton->Pushed = battle.PaletteShown;
 }
 
 auto MCTacticalMap::ShowStatus(std::optional<std::string> text) -> void
@@ -803,6 +805,7 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
             frame.SetBackground("mfdcwn00.tga");
         });
     PaletteFrame->ShowGuiWindow(false);
+    TacticalInterface()->Battle().PaletteShown = false;
     PaletteBottom = PaletteFrame->CreateChild<MCGuiObject>(
         [width = PaletteFrame->Width()](MCGuiObject& bottom)
         {
@@ -903,6 +906,7 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
     ScrollX = 0;
     ScrollY = 0;
     SetDisplayType(MCTacmapPage::Map);
+    TacticalInterface()->Battle().DeckHidden = false;
 
     // The map area, as rectangles and as a pane on the MFD's window.
     MapPane.Window = DisplayPort->Frame().Window;
@@ -989,7 +993,7 @@ auto MCTacticalMap::RefreshPage() -> void
         return;
     }
 
-    if (DisplayType == MCTacmapPage::Info)
+    if (DisplayType() == MCTacmapPage::Info)
     {
         const std::shared_ptr<MCGameObject> obj = LockObject(InfoObject);
         const int32_t firstPixel = InfoText->FirstPixel;
@@ -1032,7 +1036,7 @@ auto MCTacticalMap::RefreshPage() -> void
         return;
     }
 
-    if (DisplayType == MCTacmapPage::Mission)
+    if (DisplayType() == MCTacmapPage::Mission)
     {
         // The home side's objectives, each with its type and its timer or status.
         MCGuiScrollTextObject& text = *InfoText;
@@ -1100,7 +1104,7 @@ auto MCTacticalMap::HandleEvent(MCGuiEvent& event) -> void
     const POINT local{screenX - GlobalX(), screenY - GlobalY()};
 
     // The zoom buttons' areas take the event whole.
-    if (DisplayType == MCTacmapPage::Map)
+    if (DisplayType() == MCTacmapPage::Map)
     {
         if (PtInRect(ZoomInRect, local) != 0)
         {
@@ -1115,15 +1119,15 @@ auto MCTacticalMap::HandleEvent(MCGuiEvent& event) -> void
         }
     }
 
-    const bool textPage = DisplayType != MCTacmapPage::Map;
+    const bool textPage = DisplayType() != MCTacmapPage::Map;
     // The info and mission pages scroll InfoText, the salvage page SalvageText.
-    MCGuiScrollTextObject& text = DisplayType == MCTacmapPage::Salvage ? *SalvageText : *InfoText;
+    MCGuiScrollTextObject& text = DisplayType() == MCTacmapPage::Salvage ? *SalvageText : *InfoText;
 
     switch (event.Type)
     {
         case EventLeftDown:
         {
-            if (DisplayType == MCTacmapPage::Map && PtInRect(MapRect, local) != 0)
+            if (DisplayType() == MCTacmapPage::Map && PtInRect(MapRect, local) != 0)
             {
                 MapDragging = true;
             }
@@ -1158,7 +1162,7 @@ auto MCTacticalMap::HandleEvent(MCGuiEvent& event) -> void
                 {
                     // The info pages measure the click from InfoText's screen top, the salvage page from the track.
                     const int32_t yPos =
-                        DisplayType == MCTacmapPage::Salvage ? local.y - PageRects[2].top : local.y - text.GlobalY();
+                        DisplayType() == MCTacmapPage::Salvage ? local.y - PageRects[2].top : local.y - text.GlobalY();
                     text.ReceiveClick(0, yPos);
                 }
             }
@@ -1167,7 +1171,7 @@ auto MCTacticalMap::HandleEvent(MCGuiEvent& event) -> void
 
         case EventLeftUp:
         {
-            if (DisplayType == MCTacmapPage::Map && MapDragging)
+            if (DisplayType() == MCTacmapPage::Map && MapDragging)
             {
                 // A click on the map moves the active camera there.
                 MapDragging = false;
@@ -1208,7 +1212,7 @@ auto MCTacticalMap::HandleEvent(MCGuiEvent& event) -> void
                 if (!ChatPending)
                 {
                     const std::shared_ptr<MCGuiObject> blinker =
-                        (DisplayType == MCTacmapPage::Salvage ? ChatBlinkerOn : ChatBlinkerOff).Lock();
+                        (DisplayType() == MCTacmapPage::Salvage ? ChatBlinkerOn : ChatBlinkerOff).Lock();
 
                     if (blinker != nullptr)
                     {
@@ -1275,9 +1279,9 @@ auto MCTacticalMap::HandleEvent(MCGuiEvent& event) -> void
 
 auto MCTacticalMap::MouseWheel(int32_t steps, int32_t xPos, int32_t yPos) -> bool
 {
-    if (DisplayType != MCTacmapPage::Map)
+    if (DisplayType() != MCTacmapPage::Map)
     {
-        MCGuiScrollTextObject& text = DisplayType == MCTacmapPage::Salvage ? *SalvageText : *InfoText;
+        MCGuiScrollTextObject& text = DisplayType() == MCTacmapPage::Salvage ? *SalvageText : *InfoText;
         return text.MouseWheel(steps, xPos, yPos);
     }
 
@@ -1344,7 +1348,7 @@ auto MCTacticalMap::Display() -> void
 
     if (updating)
     {
-        switch (DisplayType)
+        switch (DisplayType())
         {
             case MCTacmapPage::Map:
             {
@@ -1379,7 +1383,7 @@ auto MCTacticalMap::Display() -> void
     DrawInFramePass(*DisplayPort);
 
     // The original revealed the objectives' areas as it drew the map's units, after the fog of war.
-    if (updating && DisplayType == MCTacmapPage::Map)
+    if (updating && DisplayType() == MCTacmapPage::Map)
     {
         TacticalInterface()->Battle().RevealObjectives(MetersPerPixel);
     }
@@ -1462,11 +1466,13 @@ auto MCTacticalMap::HideMe(bool hide) -> void
         HomeY = GlobalY();
         HideOffset = (2 - GlobalX()) - Width();
         Hidden = hide;
+        TacticalInterface()->Battle().DeckHidden = Hidden;
         return;
     }
 
     // Slide back home.
     Hidden = false;
+    TacticalInterface()->Battle().DeckHidden = false;
     HideOffset = HomeX != GlobalX() ? HomeX - GlobalX() : HomeY - GlobalY();
 }
 
@@ -1547,9 +1553,14 @@ auto MCTacticalMap::TacMapToWorld(MCVector3D& pos, bool scrolled) const -> void
     pos.Z = TerrainElevationAt(pos);
 }
 
+auto MCTacticalMap::DisplayType() const -> MCTacmapPage
+{
+    return TacticalInterface()->Battle().Page;
+}
+
 auto MCTacticalMap::SetDisplayType(MCTacmapPage type) -> void
 {
-    DisplayType = type;
+    TacticalInterface()->Battle().Page = type;
 
     // Hide every page's parts, then show the new page's.
     SalvageText->ShowGuiWindow(false);
@@ -1890,7 +1901,7 @@ auto MCTacticalMap::SetID(int32_t partId) -> void
 {
     auto obj = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(partId));
 
-    if (DisplayType != MCTacmapPage::Info)
+    if (DisplayType() != MCTacmapPage::Info)
     {
         InfoObject = obj;
         return;
@@ -2151,13 +2162,13 @@ auto MCTacticalMap::ShowScriptLine(std::string_view text) -> void
 
 auto MCTacticalMap::NoteChatLine() -> void
 {
-    if (IsHidden() != 0 || DisplayType != MCTacmapPage::Salvage)
+    if (IsHidden() != 0 || DisplayType() != MCTacmapPage::Salvage)
     {
         // Not on show: blink the chat tab.
         ChatPending = true;
         GuiSystem().AddTimer(weak_from_this(), ChatBlinkTimer, 500, 0, 0, false);
         const std::shared_ptr<MCGuiObject> blinker =
-            (DisplayType == MCTacmapPage::Salvage ? ChatBlinkerOn : ChatBlinkerOff).Lock();
+            (DisplayType() == MCTacmapPage::Salvage ? ChatBlinkerOn : ChatBlinkerOff).Lock();
 
         if (blinker != nullptr)
         {

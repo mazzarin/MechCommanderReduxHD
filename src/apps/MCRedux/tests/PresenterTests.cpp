@@ -7,6 +7,8 @@
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiInput.h"
 #include "gui/MCGuiSystem.h"
+#include "iface/MCBattleModel.h"
+#include "iface/MCTacticalInterface.h"
 #include "lib/MCFitIniFile.h"
 #include "logistics/MCPrefsScreen.h"
 #include "logistics/MCSettingsModel.h"
@@ -762,7 +764,7 @@ TEST_CASE_ISOLATED("game: INTERFACE SIZE 150% draws a 1080P mission's interface 
     const std::shared_ptr<MCTacticalMap> map = TacticalMap();
     REQUIRE(map != nullptr);
     REQUIRE(map->IsHidden() == 0);
-    REQUIRE(map->DisplayType == MCTacmapPage::Map);
+    REQUIRE(TacticalInterface()->Battle().Page == MCTacmapPage::Map);
     const int32_t localX = (map->MapRect.left + map->MapRect.right) / 2;
     const int32_t localY = (map->MapRect.top + map->MapRect.bottom) / 2;
     const float scale = static_cast<float>(MCTestGame::LargeWindowHeight) / static_cast<float>(display->Height());

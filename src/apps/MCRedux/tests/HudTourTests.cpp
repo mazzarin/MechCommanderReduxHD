@@ -404,7 +404,7 @@ TEST_CASE_ISOLATED("game: the HUD tour drives 1998's battle interface through it
                              TacticalInterface()->Battle().ObjectivesRevealed);
 
     // The palette as a mission shows it at first (windows.fit's ShowPalette, which a test before may have saved off).
-    if (!map->PaletteFrame->IsShowing())
+    if (!TacticalInterface()->Battle().PaletteShown)
     {
         map->TogglePalette();
     }
@@ -474,7 +474,7 @@ TEST_CASE_ISOLATED("game: the HUD tour drives 1998's battle interface through it
     for (const MCPageStep& page : pages)
     {
         PressCommandKey(page.Key);
-        CHECK(map->DisplayType == page.Page);
+        CHECK(TacticalInterface()->Battle().Page == page.Page);
         Frames(SettleFrames);
     }
 
@@ -483,7 +483,7 @@ TEST_CASE_ISOLATED("game: the HUD tour drives 1998's battle interface through it
     for (const MCPageStep& page : pages)
     {
         Click(strip->GlobalX() + strip->Width() / 2, strip->GlobalY() + page.Tab);
-        CHECK(map->DisplayType == page.Page);
+        CHECK(TacticalInterface()->Battle().Page == page.Page);
         Frames(SettleFrames);
     }
 
@@ -491,7 +491,7 @@ TEST_CASE_ISOLATED("game: the HUD tour drives 1998's battle interface through it
 
     // The palette hidden by its key and the map by SHOW MAP (HOLD) let go, then both back by their buttons.
     PressCommandKey(MCKeyCommand::TogglePalette);
-    CHECK(!map->PaletteFrame->IsShowing());
+    CHECK(!TacticalInterface()->Battle().PaletteShown);
     PressCommandKey(MCKeyCommand::HoldTacticalMap);
     CHECK(map->IsHidden());
     Frames(SettleFrames);
@@ -502,7 +502,7 @@ TEST_CASE_ISOLATED("game: the HUD tour drives 1998's battle interface through it
     CHECK(!map->IsHidden());
     Frames(SettleFrames);
     ClickMiddle(*map->PaletteButton);
-    CHECK(map->PaletteFrame->IsShowing());
+    CHECK(TacticalInterface()->Battle().PaletteShown);
     Frames(SettleFrames);
     presents.EndLeg("palette and map back");
 
@@ -548,7 +548,7 @@ TEST_CASE_ISOLATED("game: the HUD tour drives 1998's battle interface through it
     SendCommandKey(MCKeyCommand::Info, true);
     ClickMiddle(Card(ThirdMech));
     SendCommandKey(MCKeyCommand::Info, false);
-    CHECK(map->DisplayType == MCTacmapPage::Info);
+    CHECK(TacticalInterface()->Battle().Page == MCTacmapPage::Info);
     Frames(SettleFrames);
     presents.EndLeg("card orders");
 

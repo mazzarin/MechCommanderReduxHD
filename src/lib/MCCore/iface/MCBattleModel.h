@@ -173,6 +173,18 @@ public:
     /// <summary>The units whose cards are kept aside (reserve cards), never on the bar.</summary>
     std::vector<std::shared_ptr<MCForceUnit>> Reserve;
 
+    /// <summary>
+    /// The deck's page. The deck's state (this, <see cref="DeckHidden"/> and <see cref="PaletteShown"/>) is set as the
+    /// deck is made each scenario (MCTacticalMap::Init), then by the player.
+    /// </summary>
+    MCTacmapPage Page = MCTacmapPage::Map;
+    /// <summary>Whether the player put the deck away (CLASSIC's tactical map slides off the screen).</summary>
+    bool DeckHidden = false;
+    /// <summary>Whether the command palette is open.</summary>
+    bool PaletteShown = false;
+    /// <summary>Whether the deck is out on its map page, where the speaking pilot's video plays.</summary>
+    bool ShowsMapPage() const { return !DeckHidden && Page == MCTacmapPage::Map; }
+
 private:
     /// <summary>Each lance's link: set by MCTacticalInterface::SetUnit, cleared when its point dies.</summary>
     std::array<bool, NumLances> _LanceLinked = {};

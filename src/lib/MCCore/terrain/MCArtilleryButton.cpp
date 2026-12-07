@@ -147,7 +147,7 @@ auto MCArtilleryButton::HandleEvent(MCGuiEvent& event) -> void
         GuiSystem().Release();
         Draw();
 
-        if (PtInRect(map->MapRect, inMap) == 0 || map->DisplayType != MCTacmapPage::Map)
+        if (PtInRect(map->MapRect, inMap) == 0 || TacticalInterface()->Battle().Page != MCTacmapPage::Map)
         {
             // Outside the tactical map: the click must land in the active view.
             std::shared_ptr<MCGuiObject> target = ScreenWindow()->FindObject(screenX, screenY);

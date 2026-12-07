@@ -2116,8 +2116,8 @@ auto MCMission::SaveWindowStatus() -> void
         windowFile.WriteIdBoolean("MainZoomed", false);
     }
 
-    windowFile.WriteIdBoolean("TacHidden", TacticalMap()->IsHidden());
-    windowFile.WriteIdBoolean("ShowPalette", TacticalMap()->PaletteFrame->IsShowing());
+    windowFile.WriteIdBoolean("TacHidden", TacticalInterface()->Battle().DeckHidden);
+    windowFile.WriteIdBoolean("ShowPalette", TacticalInterface()->Battle().PaletteShown);
     windowFile.Close();
     MCFileSystem::RemoveFile("windows.fit");
     MCFileSystem::RenameFile(tempName, "windows.fit");
@@ -2138,7 +2138,9 @@ auto MCMission::LoadWindowStatus() -> void
 
     if (windowFile.SeekBlock("Info") == 0)
     {
-        TacticalMap()->PaletteFrame->ShowGuiWindow(windowFile.Read<bool>("ShowPalette").value_or(true));
+        const bool showPalette = windowFile.Read<bool>("ShowPalette").value_or(true);
+        TacticalInterface()->Battle().PaletteShown = showPalette;
+        TacticalMap()->PaletteFrame->ShowGuiWindow(showPalette);
     }
 
     windowFile.Close();

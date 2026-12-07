@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "iface/MCBattleModel.h"
+#include "iface/MCTacticalInterface.h"
 #include "sound/MCRadio.h"
 #include "gui/MCGuiSmackerWindow.h"
 #include "lib/MCDice.h"
@@ -309,7 +311,7 @@ int32_t MCRadio::PlayMessage(MCRadioMessageType msgType)
 
     if (info.MovieCode != NoMovieCode && !MovieName.empty() &&
         owner->GetVehicle()->ObjectClass == MCObjectClass::BattleMech && tacMap->IsShowing() != 0 &&
-        tacMap->IsHidden() == 0 && tacMap->DisplayType == MCTacmapPage::Map && tacMap->VideoWindow != nullptr)
+        TacticalInterface()->Battle().ShowsMapPage() && tacMap->VideoWindow != nullptr)
     {
         // On the screen, hidden until the message plays (the original added it to the screen then).
         message->MovieWindow = ScreenWindow()->CreateChild<MCGuiSmackerWindow>(

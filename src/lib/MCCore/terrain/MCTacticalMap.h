@@ -3,6 +3,7 @@
 #include "gui/MCGuiButton.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCGuiRef.h"
+#include "iface/MCInterfaceTypes.h"
 #include "platform/MCRegisteredBlock.h"
 #include "platform/MCWin32Defs.h"
 #include "terrain/MCArtilleryButton.h"
@@ -17,19 +18,6 @@ class MCGameObject;
 class MCMechWarrior;
 class MCMover;
 class MCVector3D;
-
-/// <summary>What the tactical map's MFD shows (<see cref="MCTacticalMap::SetDisplayType"/>).</summary>
-enum class MCTacmapPage : int32_t
-{
-    /// <summary>The map.</summary>
-    Map = 0,
-    /// <summary>The selected unit's data.</summary>
-    Info = 1,
-    /// <summary>The mission objectives.</summary>
-    Mission = 2,
-    /// <summary>The salvage list, or the chat window in multiplayer.</summary>
-    Salvage = 3
-};
 
 /// <summary>
 /// The tactical map's projection: how a world position maps to the map's pixels at a zoom and scroll. The map is
@@ -154,8 +142,10 @@ public:
     /// <summary>Port: draws the info page's unit (what the original's draw drew of it).</summary>
     void DrawInfoPage();
 
-    /// <summary>Switches the MFD page.</summary>
+    /// <summary>Switches the MFD page (the battle model's <c>Page</c>).</summary>
     void SetDisplayType(MCTacmapPage type);
+    /// <summary>The page the MFD shows: the battle model's.</summary>
+    MCTacmapPage DisplayType() const;
 
     /// <summary>Scrolls the map picture; each axis only moves if the zoomed view stays on the picture.</summary>
     void ScrollMap(int32_t dx, int32_t dy);
@@ -316,8 +306,6 @@ public:
     MCGuiHandle<MCGuiChatWindow> ChatWindow;
     /// <summary>A chat message is unread (the tab blinks).</summary>
     bool ChatPending = false;
-    /// <summary>The current page.</summary>
-    MCTacmapPage DisplayType = MCTacmapPage::Map;
     /// <summary>
     /// The part diagram shapes of the info page. Port-only: their frames but the silhouette are line art
     /// (MCHdArt::LineArtSet::PartDiagram, SetPartShapes), cleared before the block goes.

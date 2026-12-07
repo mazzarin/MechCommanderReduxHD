@@ -294,7 +294,7 @@ auto MCTacticalMap::Draw() -> void
     }
 
     // The page's background, drawn with its holes (colour 0xff) open.
-    switch (DisplayType)
+    switch (DisplayType())
     {
         case MCTacmapPage::Map:
         {

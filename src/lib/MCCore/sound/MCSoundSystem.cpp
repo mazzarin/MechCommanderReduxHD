@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "iface/MCBattleModel.h"
+#include "iface/MCTacticalInterface.h"
 #include "sound/MCSoundSystem.h"
 #include "ai/MCMoveGeometry.h"
 #include "camera/MCCamera.h"
@@ -771,8 +773,7 @@ void MCSoundSystem::UpdateRadio()
     MoveFromQueueToPlaying();
     const std::shared_ptr<MCTacticalMap> tacMap = TacticalMap();
 
-    if (tacMap != nullptr && tacMap->IsHidden() == 0 && tacMap->DisplayType == MCTacmapPage::Map &&
-        CurrentMessage->MovieWindow != nullptr)
+    if (tacMap != nullptr && TacticalInterface()->Battle().ShowsMapPage() && CurrentMessage->MovieWindow != nullptr)
     {
         tacMap->VideoWindow->SetStar(CurrentMessage->Pilot.lock());
     }
@@ -794,8 +795,7 @@ void MCSoundSystem::UpdateRadio()
     WholeMsgDone = false;
     const std::shared_ptr<MCGuiSmackerWindow> window = CurrentMessage->MovieWindow.Lock();
 
-    if (window != nullptr && CurrentMessage->Movie != nullptr && tacMap->IsHidden() == 0 &&
-        tacMap->DisplayType == MCTacmapPage::Map &&
+    if (window != nullptr && CurrentMessage->Movie != nullptr && TacticalInterface()->Battle().ShowsMapPage() &&
         window->StartSmackerMovie(std::move(CurrentMessage->Movie), false, std::move(CurrentMessage->HdMovie)) == 0)
     {
         // Shown in front of its depth (the original added it to the screen here).

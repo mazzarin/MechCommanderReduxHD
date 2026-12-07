@@ -315,3 +315,18 @@ inline constexpr int32_t NoLance = 5;
 
 /// <summary>Each lance's colour (0-3), then no lance's (index <see cref="NoLance"/>).</summary>
 inline constexpr std::array<uint8_t, 8> LanceColors = {0xee, 0xe5, 0x0e, 0xb5, 0x12, 0x00, 0x00, 0x00};
+
+/// <summary>
+/// The deck's page: what CLASSIC's MFD (the tactical map) shows, and MODERN's band (MCBattleModel::Page).
+/// </summary>
+enum class MCTacmapPage : int32_t
+{
+    /// <summary>The map.</summary>
+    Map = 0,
+    /// <summary>The selected unit's data.</summary>
+    Info = 1,
+    /// <summary>The mission objectives.</summary>
+    Mission = 2,
+    /// <summary>The salvage list, or the chat window in multiplayer.</summary>
+    Salvage = 3
+};
