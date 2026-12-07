@@ -7,7 +7,6 @@
 // back to the campaign screen it was left from, BACK to the main menu.
 
 #include "gui/MCScreenFlow.h"
-#include "logistics/MCCoopCampaign.h"
 #include "logistics/MCSaves.h"
 #include "ui/MCRmlPictureSlot.h"
 #include "ui/MCRmlScreen.h"
@@ -86,11 +85,6 @@ public:
         std::string Date;
         /// <summary>Port-only (SPEC-campaigns.md): a removed fan campaign's save, dim, REMOVED in place of its facts.</summary>
         bool Removed = false;
-        /// <summary>
-        /// Port-only (the workspace's SPEC-coop.md, "Hosting"): a co-op campaign's players ("Fox, Ironside, Kestrel");
-        /// empty for a single player's save.
-        /// </summary>
-        std::string Players;
     };
 
     MCSavesScreen();
@@ -110,14 +104,9 @@ public:
     /// <summary>The list's rows, the picked one's index (-1 for none) and the save's name it stands for.</summary>
     const std::vector<MCRow>& Rows() const { return _Rows; }
     int Picked() const { return _Picked; }
-    /// <summary>
-    /// The saves the rows show, by name, in the rows' order; port-only (the workspace's SPEC-coop.md, "Hosting"): a
-    /// co-op campaign's by its id (MCCoopCampaign::Id).
-    /// </summary>
+    /// <summary>The saves the rows show, by name, in the rows' order.</summary>
     const std::vector<std::string>& Saves() const { return _Names; }
     std::optional<std::string> PickedSave() const;
-    /// <summary>Port-only (the workspace's SPEC-coop.md, "Hosting"): the picked row's co-op campaign; none for a save.</summary>
-    std::optional<MCCoopCopy> PickedCoop() const;
     /// <summary>Port-only: the package whose save the picked row is (none: the release's own, or none picked).</summary>
     std::optional<std::string> PickedPackage() const;
 
@@ -140,11 +129,7 @@ public:
     /// <summary>Picks row <paramref name="row"/> (-1 for none), as a click does.</summary>
     void Pick(int row);
 
-    /// <summary>
-    /// The buttons: LOAD or SAVE (the main one), DELETE. Port-only (the workspace's SPEC-coop.md, "Hosting"): on a co-op
-    /// campaign, the main one HOST (the co-op HOST GAME over the screen, that campaign picked), and DELETE this game's
-    /// copy alone.
-    /// </summary>
+    /// <summary>The buttons: LOAD or SAVE (the main one), DELETE.</summary>
     void PressMain();
     void PressDelete();
 
@@ -176,15 +161,6 @@ private:
     /// <summary>The window, made on first use, saying <paramref name="say"/>.</summary>
     void Say(MCSavesDialog::MCSay say);
     void Load(const std::string& name, const std::optional<std::string>& package);
-    /// <summary>
-    /// Port-only (the workspace's SPEC-coop.md, "Hosting"): the co-op campaign <paramref name="copy"/>'s facts beside the
-    /// list, LOAD GAME's saves' own facts and its players.
-    /// </summary>
-    void ShowCoop(const MCCoopCopy& copy);
-    /// <summary>Port-only: DELETE's question on co-op campaign <paramref name="copy"/>, its answer deleting this game's copy.</summary>
-    void DeleteCoop(const MCCoopCopy& copy);
-    /// <summary>The row after the one at <paramref name="index"/> (the one before, for the last): picked in its place as it goes.</summary>
-    std::optional<size_t> RowAfter(std::optional<size_t> index) const;
     void Save(const std::string& name);
     /// <summary>
     /// Port-only (SPEC-campaigns.md): the campaigns the stepper steps through with fan campaigns got (none without: the
@@ -203,12 +179,6 @@ private:
     /// <summary>The saves the rows show, by name and package, in the rows' order.</summary>
     std::vector<std::string> _Names;
     std::vector<std::optional<std::string>> _Packages;
-    /// <summary>
-    /// Port-only (the workspace's SPEC-coop.md, "Hosting"): the co-op campaigns this game keeps (MCCoopCampaign::Copies,
-    /// read as LOAD GAME opens and after a DELETE of one), and by row the one each shows (none: a save).
-    /// </summary>
-    std::vector<MCCoopCopy> _Coops;
-    std::vector<std::optional<MCCoopCopy>> _RowCoops;
     /// <summary>
     /// Port-only: the stepper's campaigns after ALL (<see cref="ReadCampaignChoices"/>), by slot and package, and its
     /// words; whether it shows (fan campaigns got), and the picked save's removal said ("Exodus was removed.").
@@ -252,9 +222,6 @@ private:
     std::string _PickSaved;
     std::string _PickPoints;
     std::string _PickDate;
-    /// <summary>Port-only (the workspace's SPEC-coop.md, "Hosting"): a co-op campaign's players, and the PLAYERS column shown.</summary>
-    std::string _PickPlayers;
-    bool _Players = false;
 };
 
 namespace MCSavesMenu
@@ -301,15 +268,6 @@ namespace MCSavesMenu
     inline constexpr std::string_view DeleteFailedText = "Couldn't delete the save.";
     inline constexpr std::string_view SavedText = "Game saved.";
     inline constexpr std::string_view DeleteQuestion = "Delete this save?";
-    /// <summary>
-    /// Port-only (the workspace's SPEC-coop.md, "Hosting"): a co-op campaign's main action, its campaign's line over its
-    /// facts ("Original campaign · Co-op"), and DELETE's line naming its players ("Co-op with Fox, Ironside, Kestrel,
-    /// saved yesterday at 22:10.").
-    /// </summary>
-    inline constexpr std::string_view HostWord = "Host";
-    inline constexpr std::string_view CoopCampaignFormat = "{} · Co-op";
-    inline constexpr std::string_view CoopWhenFormat = "Co-op with {}, saved {}.";
-    inline constexpr std::string_view CoopWhoFormat = "Co-op with {}.";
     inline constexpr std::string_view OverwriteQuestion = "Overwrite this saved game?";
     /// <summary>"Game saved." closes itself after this long, as 1998's did.</summary>
     inline constexpr double SavedSeconds = 3.0;

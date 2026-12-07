@@ -2224,11 +2224,10 @@ TEST_CASE_ISOLATED("game: the co-op HOST GAME hosts a new co-op campaign on LAN 
 
 /// <summary>
 /// Tool (port-only, the workspace's SPEC-coop.md, "Hosting"): <c>--coop-shots 1</c> with <c>--shots &lt;folder&gt;</c> saves,
-/// at 1920x1080, CAMPAIGNS with CO-OP on the original campaign's page, the co-op HOST GAME over it with a kept co-op
-/// campaign and a new one (internet, then LAN), and LOAD GAME with the co-op campaign among the saves, picked; each
-/// picture's hash printed.
+/// at 1920x1080, CAMPAIGNS with CO-OP on the original campaign's page and the co-op HOST GAME over it with a kept co-op
+/// campaign and a new one (internet, then LAN); each picture's hash printed.
 /// </summary>
-TEST_CASE_ISOLATED("tool: --coop-shots saves CAMPAIGNS' CO-OP, the co-op HOST GAME and LOAD GAME's co-op row")
+TEST_CASE_ISOLATED("tool: --coop-shots saves CAMPAIGNS' CO-OP and the co-op HOST GAME")
 {
     if (!MCTest::Option("coop-shots").has_value() || !MCTestGame::Available())
     {
@@ -2275,18 +2274,84 @@ TEST_CASE_ISOLATED("tool: --coop-shots saves CAMPAIGNS' CO-OP, the co-op HOST GA
 
     window.PressCancel();
     SettleWindow();
+}
+
+/// <summary>
+/// Port-only (the workspace's SPEC-coop.md, "Hosting": a co-op campaign is hosted, or deleted, from its campaign's
+/// CO-OP; LOAD GAME is single player's): the co-op HOST GAME's DELETE, on for a kept co-op campaign and off on a new
+/// one, asks as LOAD GAME asks of a save (the mission it stands before, its players and when it was saved, CANCEL
+/// first); Escape keeps the copy, DELETE from the keys deletes this game's copy, the new campaign's row picked after it.
+/// LOAD GAME lists no co-op campaign.
+/// </summary>
+TEST_CASE_ISOLATED("game: the co-op HOST GAME's DELETE asks, then deletes this game's copy of the co-op campaign")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    const std::string kept = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, CoopNames, CoopMission);
+    REQUIRE(OnMainMenu());
+
+    // LOAD GAME: single player's saves alone (none here), the co-op campaign kept not among them.
+    Click(MCMainPanel::Main, "load");
+    REQUIRE(MCSavesMenu::Screen().has_value());
+    CHECK(MCSavesMenu::Screen()->get().Saves().empty());
     Press(SDL_SCANCODE_ESCAPE);
     REQUIRE(OnMainMenu());
 
-    Click(MCMainPanel::Main, "load");
-    REQUIRE(MCSavesMenu::Screen().has_value());
-    MCSavesScreen& load = MCSavesMenu::Screen()->get();
-    REQUIRE(load.Shown());
-    const auto coop =
-        std::ranges::find_if(load.Rows(), [](const MCSavesScreen::MCRow& row) { return !row.Players.empty(); });
-    REQUIRE(coop != load.Rows().end());
-    load.Pick(static_cast<int>(coop - load.Rows().begin()));
-    MCScreenInput::RealMove(0, 0);
+    Click(MCMainPanel::Main, "campaigns");
+    REQUIRE(OnCampaigns());
+    ClickCampaigns("coop");
+    MCCoopHostWindow& window = CoopWindowShown();
+    REQUIRE_EQ(window.Rows().size(), size_t{2});
+    REQUIRE_EQ(window.Picked(), 0);
+    const auto deleteOff = [&window]
+    {
+        const Rml::Element* button = MCRemadeTest::Find(window, "delete");
+        REQUIRE(button != nullptr);
+        return button->IsClassSet("off");
+    };
+
+    CHECK(!deleteOff());
+
+    // The new campaign's row: DELETE off, the Delete key nothing.
+    Press(SDL_SCANCODE_DOWN);
+    REQUIRE_EQ(window.Picked(), 1);
+    CHECK(deleteOff());
+    Press(SDL_SCANCODE_DELETE);
+    CHECK((!window.Dialog() || !window.Dialog()->Shown()));
+    Press(SDL_SCANCODE_UP);
+    REQUIRE_EQ(window.Picked(), 0);
+
+    // The copy's row: the Delete key asks, naming its mission and its players; Escape keeps it.
+    const MCSaves::MCSave mission = MCSaves::ReleaseMission(MCSaves::MCCampaign::Original, CoopMission);
+    REQUIRE(mission.Read);
+    Press(SDL_SCANCODE_DELETE);
+    REQUIRE(window.Dialog());
+    REQUIRE(window.Dialog()->Shown());
+    CHECK_EQ(window.Dialog()->Saying().Question, std::string(MCCoopHostMenu::DeleteQuestion));
+    CHECK_EQ(window.Dialog()->Saying().First, std::format("Operation 1, Mission 2: {}.", mission.MissionName));
+    CHECK(window.Dialog()->Saying().Second.starts_with(std::format("Co-op with {}, saved ", CoopPlayers)));
+    Press(SDL_SCANCODE_ESCAPE);
+    CHECK(!window.Dialog()->Shown());
+    CHECK(window.Shown());
+    CHECK(MCCoopCampaign::ReadCopy(kept).has_value());
+
+    // Asked again, right to DELETE, Enter: this game's copy gone, the new campaign's row left and picked.
+    Press(SDL_SCANCODE_DELETE);
+    REQUIRE(window.Dialog()->Shown());
+    Press(SDL_SCANCODE_RIGHT);
+    Press(SDL_SCANCODE_RETURN);
+    CHECK(!window.Dialog()->Shown());
+    CHECK(!MCCoopCampaign::ReadCopy(kept).has_value());
+    CHECK(MCCoopCampaign::Copies().empty());
+    REQUIRE_EQ(window.Rows().size(), size_t{1});
+    CHECK_EQ(window.Rows()[0].Name, "New campaign");
+    CHECK_EQ(window.Picked(), 0);
     SettleWindow();
-    std::cout << std::format("  LOAD GAME: {}\n", MCMenusPictures::WindowNow(*display, "coop_load_game"));
+    CHECK(deleteOff());
 }

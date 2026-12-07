@@ -6,10 +6,10 @@
     <link type="text/rcss" href="host.rcss"/>
 </head>
 <!-- Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): the co-op HOST GAME, a window over CAMPAIGNS (a 1998
-     campaign's CO-OP) or LOAD GAME (a co-op save's HOST), in HOST GAME's shape: its campaign over the title; CO-OP
-     CAMPAIGN, the co-op campaigns of that campaign this game holds, its players over where it stands and when it was
-     saved, then a new one; WHERE (INTERNET or LAN), the game's name, who can join (an internet game: PUBLIC or PRIVATE);
-     CANCEL and HOST GAME. logistics/MCCoopHostWindow. -->
+     campaign's CO-OP), in HOST GAME's shape: its campaign over the title; CO-OP CAMPAIGN, the co-op campaigns of that
+     campaign this game holds, its players over where it stands and when it was saved, then a new one; WHERE (INTERNET or
+     LAN), the game's name, who can join (an internet game: PUBLIC or PRIVATE); CANCEL, DELETE (this game's copy of the
+     co-op campaign picked, asked first; off on a new one) and HOST GAME. logistics/MCCoopHostWindow. -->
 <body class="window-body" data-model="coop_host">
     <div class="veil"></div>
     <div class="window-place">
@@ -40,6 +40,7 @@
             <div class="foot row">
                 <div class="button" id="cancel" data-hint="Cancel">Cancel</div>
                 <div class="grow"></div>
+                <div class="button" id="delete" data-class-off="!can_delete" data-hint="Delete">Delete</div>
                 <div class="button main" id="host" data-hint="Host">Host game</div>
             </div>
             <div class="hints row"><div class="mouse-hints grow"></div><div class="keys"></div></div>

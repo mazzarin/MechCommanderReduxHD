@@ -1,7 +1,7 @@
 #pragma once
 
 // Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): a 1998 campaign's co-op campaigns as the menus list
-// them: the co-op HOST GAME over CAMPAIGNS and LOAD GAME (logistics/MCCoopHostWindow), and the room's CHOOSE CAMPAIGN.
+// them: the co-op HOST GAME over CAMPAIGNS (logistics/MCCoopHostWindow), and the room's CHOOSE CAMPAIGN.
 // Each this game holds (its own and its copies of other players': MCCoopCampaign::Copies), newest first, its players'
 // names over where it stands and when it was saved; then a new one, from the campaign's first mission.
 
@@ -36,7 +36,7 @@ namespace MCCoopRows
     /// <summary>The release's campaign copy <paramref name="copy"/> plays (its planet: 0 the original's, 1 the expansion's).</summary>
     MCSaves::MCCampaign CampaignOf(const MCCoopCopy& copy);
 
-    /// <summary>Its players' names as its row and LOAD GAME's PLAYERS say them: "Fox, Ironside, Kestrel".</summary>
+    /// <summary>Its players' names as its row and DELETE's question say them: "Fox, Ironside, Kestrel".</summary>
     std::string PlayersOf(const MCCoopCopy& copy);
 
     /// <summary>

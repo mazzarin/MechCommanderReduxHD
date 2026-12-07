@@ -17,6 +17,7 @@
 
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/Input.h>
 
 namespace
 {
@@ -29,6 +30,7 @@ namespace
     constexpr const char* WhoId = "who";
     constexpr const char* NameId = "game-name";
     constexpr const char* CancelId = "cancel";
+    constexpr const char* DeleteId = "delete";
     constexpr const char* HostId = "host";
     constexpr const char* ValueAttribute = "value";
     /// <summary>WHERE's and WHO CAN JOIN's choices, in their switches' order.</summary>
@@ -39,6 +41,7 @@ namespace
     /// <summary>The hint line's keys.</summary>
     constexpr std::string_view EnterKey = "ENTER";
     constexpr std::string_view EscapeKey = "ESC";
+    constexpr std::string_view DeleteKey = "DEL";
     constexpr std::string_view HostWord = "Host game";
     constexpr std::string_view CancelWord = "Cancel";
     constexpr std::string_view OkWord = "OK";
@@ -102,6 +105,7 @@ void MCCoopHostWindow::MakeModels(Rml::Context& context)
     model.Value("eyebrow", _Eyebrow);
     model.Value("picked", _Picked);
     model.Value("internet", _Internet);
+    model.Value("can_delete", _CanDelete);
     model.List("rows", _Rows, std::pair{"name", &MCCoopRow::Name}, std::pair{"line", &MCCoopRow::Line});
     model.Event("pick",
                 [this](const Rml::VariantList& arguments)
@@ -116,6 +120,7 @@ void MCCoopHostWindow::MakeModels(Rml::Context& context)
 void MCCoopHostWindow::OnLoaded(Rml::ElementDocument& /*document*/)
 {
     OnClick(CancelId, [this] { PressCancel(); });
+    OnClick(DeleteId, [this] { PressDelete(); });
     OnClick(HostId, [this] { PressHost(); });
     // WHO CAN JOIN for an internet game alone: a LAN game is this network's, with no one else to keep out.
     OnChange(WhereId,
@@ -153,9 +158,7 @@ void MCCoopHostWindow::OpenFor(MCSaves::MCCampaign campaign, std::optional<std::
     const MCChoices last = Document().has_value() ? Choices() : _Last;
     _Campaign = campaign;
     _Eyebrow = std::format(MCCoopHostMenu::EyebrowFormat, MCMainMenuModel::TitleOf(campaign));
-    _Rows = MCCoopRows::RowsOf(campaign, MCCoopCampaign::Copies());
-    const auto picked = pick.has_value() ? std::ranges::find(_Rows, pick, &MCCoopRow::Id) : _Rows.end();
-    _Picked = picked != _Rows.end() ? static_cast<int>(picked - _Rows.begin()) : 0;
+    ReadRows(pick);
     _Internet = last.Where == MCGamesWhere::Internet;
     // The models in before the document reads them (its first opening) or before it shows (the focus on the pick).
     Changed();
@@ -242,7 +245,115 @@ void MCCoopHostWindow::Pick(int row)
     }
 
     _Picked = picked;
+    ShowDelete();
     Changed();
+}
+
+void MCCoopHostWindow::ReadRows(const std::optional<std::string>& pick)
+{
+    _Rows = MCCoopRows::RowsOf(_Campaign, MCCoopCampaign::Copies());
+    const auto picked = pick.has_value() ? std::ranges::find(_Rows, pick, &MCCoopRow::Id) : _Rows.end();
+    _Picked = picked != _Rows.end() ? static_cast<int>(picked - _Rows.begin()) : 0;
+    ShowDelete();
+}
+
+void MCCoopHostWindow::ShowDelete()
+{
+    _CanDelete = _Picked >= 0 && static_cast<size_t>(_Picked) < _Rows.size() &&
+                 _Rows[static_cast<size_t>(_Picked)].Id.has_value();
+    Keys = {{std::string(EnterKey), std::string(HostWord)}};
+
+    if (_CanDelete)
+    {
+        Keys.push_back({std::string(DeleteKey), std::string(MCCoopHostMenu::DeleteWord)});
+    }
+
+    Keys.push_back({std::string(EscapeKey), std::string(CancelWord)});
+
+    if (Document().has_value())
+    {
+        ShowKeys();
+    }
+}
+
+void MCCoopHostWindow::PressDelete()
+{
+    if (!_CanDelete || _Picked < 0 || static_cast<size_t>(_Picked) >= _Rows.size())
+    {
+        return;
+    }
+
+    const std::string id = *_Rows[static_cast<size_t>(_Picked)].Id;
+    const std::vector<MCCoopCopy> copies = MCCoopCampaign::Copies();
+    const auto copy = std::ranges::find(copies, id, &MCCoopCopy::Id);
+
+    if (copy == copies.end())
+    {
+        SDL_Log("Co-op: HOST GAME's DELETE on campaign %s, whose copy is gone; its rows read again", id.c_str());
+        ReadRows(std::nullopt);
+        Changed();
+        return;
+    }
+
+    // LOAD GAME's question for a save: the mission it stands before, its players and when it was saved.
+    const MCSaves::MCSave mission = MCSaves::ReleaseMission(_Campaign, copy->Mission);
+    const std::string players = MCCoopRows::PlayersOf(*copy);
+    const std::string date = copy->Saved != 0 ? MCSaves::Game().DateSentence(copy->Saved) : std::string();
+    Say(MCSavesDialog::MCSay{
+        .Question = std::string(MCCoopHostMenu::DeleteQuestion),
+        .First = mission.Read
+                     ? std::vformat(MCCoopHostMenu::MissionFormat,
+                                    std::make_format_args(mission.Operation, mission.Mission, mission.MissionName))
+                     : std::string(),
+        .Second = date.empty() ? std::vformat(MCCoopHostMenu::WhoFormat, std::make_format_args(players))
+                               : std::vformat(MCCoopHostMenu::WhenFormat, std::make_format_args(players, date)),
+        .Answer = std::string(MCCoopHostMenu::DeleteWord),
+        .Asks = true,
+        .Answered =
+            [this, id]
+        {
+            // The row after it picked in its place, as LOAD GAME picks after a DELETE: a new campaign's row is always
+            // last, so a copy's always has one after it.
+            const auto row = std::ranges::find(_Rows, std::optional(id), &MCCoopRow::Id);
+            const int after = static_cast<int>(row - _Rows.begin());
+
+            if (!MCCoopCampaign::DeleteCopy(id))
+            {
+                // Still there: its row kept picked, and the window says so.
+                ReadRows(id);
+                Changed();
+                Say(MCSavesDialog::MCSay{.Question = std::string(MCCoopHostMenu::DeleteFailedText),
+                                         .Answer = std::string(OkWord)});
+                return;
+            }
+
+            ReadRows(std::nullopt);
+            _Picked = std::min(after, static_cast<int>(_Rows.size()) - 1);
+            ShowDelete();
+            Changed();
+        },
+    });
+}
+
+void MCCoopHostWindow::Say(MCSavesDialog::MCSay say)
+{
+    if (!_Dialog)
+    {
+        _Dialog = Layer().CreateChild<MCSavesDialog>([](MCSavesDialog&) {});
+    }
+
+    _Dialog->Ask(std::move(say));
+}
+
+bool MCCoopHostWindow::OnKey(int key, int /*modifiers*/)
+{
+    if (key == Rml::Input::KI_DELETE)
+    {
+        PressDelete();
+        return true;
+    }
+
+    return false;
 }
 
 void MCCoopHostWindow::PressHost()
@@ -277,6 +388,11 @@ void MCCoopHostWindow::Changed()
 
 void MCCoopHostWindow::OnDestroy()
 {
+    if (_Dialog)
+    {
+        _Dialog->Close();
+    }
+
     _Model.reset();
     MCRmlScreen::OnDestroy();
 }

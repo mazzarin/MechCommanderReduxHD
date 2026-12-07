@@ -316,7 +316,7 @@ struct MCCoopCampaign
     static std::vector<MCCoopCopy> Copies();
 
     /// <summary>
-    /// Port-only (the workspace's SPEC-coop.md, "Hosting": LOAD GAME's DELETE): this game's kept copy of campaign
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting": the co-op HOST GAME's DELETE): this game's kept copy of campaign
     /// <paramref name="id"/> deleted (MCFileSystem::RemoveSave), the other players' copies untouched. Whether none is left
     /// (logged when one is).
     /// </summary>
