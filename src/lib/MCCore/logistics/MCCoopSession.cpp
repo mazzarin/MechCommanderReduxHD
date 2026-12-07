@@ -369,11 +369,8 @@ MCCoopSeatTable MCCoopSession::TableNow()
 
     for (const MCCoopSeat& seat : Campaign.Seats)
     {
-        table.Rows.push_back({.Key = seat.Key,
-                              .Name = seat.Name,
-                              .Player = seat.Player,
-                              .Present = seat.Present,
-                              .Stock = StockOf(seat.Company)});
+        table.Rows.push_back(
+            {.Name = seat.Name, .Player = seat.Player, .Present = seat.Present, .Stock = StockOf(seat.Company)});
     }
 
     if (Campaign.Seats.size() < MCCoopCampaign::MostSeats)
@@ -931,14 +928,30 @@ void MCCoopSession::Adopt(std::span<const uint8_t> save, uint32_t from)
         return;
     }
 
+    // The room keeps its own campaign: the guest's copy forgotten, the room's sent again.
+    const auto keepOwn = [&](const char* why)
+    {
+        SDL_Log("Co-op: player %u's copy dropped: %s; campaign %s stays at serial %u", from, why, Campaign.Id.c_str(),
+                Campaign.Serial);
+        guest->second.Serial.reset();
+        Share();
+    };
+
     const std::expected<MCCoopCopy, std::string> facts = MCCoopCampaign::Facts(save);
 
     if (!facts.has_value() || facts->Id != Campaign.Id || facts->Serial <= Campaign.Serial)
     {
-        SDL_Log("Co-op: player %u's copy isn't a newer save of campaign %s (serial %u): the room keeps its own", from,
-                Campaign.Id.c_str(), Campaign.Serial);
-        guest->second.Serial.reset();
-        Share();
+        keepOwn("it isn't a newer save of the room's campaign");
+        return;
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): the guest needn't be seated (a newer copy's player
+    // waits until it's the room's), so only the copy its ask announced is taken, and only one that keeps this game's
+    // own seat: a copy of the campaign this host played. Keys travel in saves alone (never the room's table), so a
+    // newcomer who never sat in the campaign can't make one.
+    if (guest->second.Serial != facts->Serial)
+    {
+        keepOwn("its serial isn't the one its ask for a seat announced");
         return;
     }
 
@@ -946,6 +959,13 @@ void MCCoopSession::Adopt(std::span<const uint8_t> save, uint32_t from)
 
     if (!read.has_value())
     {
+        keepOwn("it doesn't read");
+        return;
+    }
+
+    if (!read->KeptFor(MCCoopSeatKey(), OwnId()))
+    {
+        keepOwn("it keeps no seat for this game");
         return;
     }
 
@@ -975,7 +995,7 @@ void MCCoopSession::Adopt(std::span<const uint8_t> save, uint32_t from)
             Campaign.Serial);
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a guest sits again where the copy keeps a seat for
-    // its key, else waits for the host to seat them; this game always sits (by its key, else as a newcomer would).
+    // its key, else waits for the host to seat them; this game sits in its own, the copy keeping it.
     const uint32_t me = OwnId();
 
     for (const MCCoopSeat& seat : there)

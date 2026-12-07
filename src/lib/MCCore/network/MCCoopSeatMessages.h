@@ -77,11 +77,12 @@ struct MCCoopStock
     bool operator==(const MCCoopStock&) const = default;
 };
 
-/// <summary>Port-only (Redux HD): a seat as a co-op host's table tells it.</summary>
+/// <summary>
+/// Port-only (Redux HD): a seat as a co-op host's table tells it. Not its key: the table goes to everyone in the room,
+/// a newcomer the host hasn't seated too, who would otherwise sit in an absent player's seat by asking with its key.
+/// </summary>
 struct MCCoopSeatRow
 {
-    /// <summary>The key the seat is kept for (none: no player's yet).</summary>
-    std::string Key;
     std::string Name;
     /// <summary>The session's player sitting there, while <see cref="Present"/>.</summary>
     uint32_t Player = 0;

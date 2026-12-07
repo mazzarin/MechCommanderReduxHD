@@ -1054,21 +1054,19 @@ TEST_CASE("co-op: the seat, seat table, save and order messages carry what they 
     // ("Joining"): the copy played, its planet and mission, the host's difficulty, each seat's company and the new one's.
     constexpr uint16_t TableMission = 13;
     constexpr uint8_t HardDifficulty = 2;
-    const MCCoopSeatTable table{
-        .CampaignId = std::string(CyKey),
-        .Serial = 4,
-        .CopyPlayer = BobPlayer,
-        .CopySaved = CopyWritten,
-        .Planet = 1,
-        .Mission = TableMission,
-        .Difficulty = HardDifficulty,
-        .Opening = MCCoopStock{.Mechs = 2, .Pilots = 3, .Points = 90'000},
-        .Rows = {{.Key = std::string(BobKey),
-                  .Name = "Bob",
-                  .Player = BobPlayer,
-                  .Present = true,
-                  .Stock = {.Mechs = 6, .Pilots = 8, .Points = 412'800}},
-                 {.Key = std::string(AnnKey), .Name = "Ann", .Stock = {.Mechs = 5, .Pilots = 7, .Points = 268'000}}}};
+    const MCCoopSeatTable table{.CampaignId = std::string(CyKey),
+                                .Serial = 4,
+                                .CopyPlayer = BobPlayer,
+                                .CopySaved = CopyWritten,
+                                .Planet = 1,
+                                .Mission = TableMission,
+                                .Difficulty = HardDifficulty,
+                                .Opening = MCCoopStock{.Mechs = 2, .Pilots = 3, .Points = 90'000},
+                                .Rows = {{.Name = "Bob",
+                                          .Player = BobPlayer,
+                                          .Present = true,
+                                          .Stock = {.Mechs = 6, .Pilots = 8, .Points = 412'800}},
+                                         {.Name = "Ann", .Stock = {.Mechs = 5, .Pilots = 7, .Points = 268'000}}}};
     const std::vector<uint8_t> tableMessage = MCCoopSeatsMessage(table);
     CHECK_EQ(LinkupHeaderOf(tableMessage), GuaranteedHeader(MCMPMessageType::CoopSeats));
     CHECK(MCReadCoopSeats(tableMessage) == std::optional(table));

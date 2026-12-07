@@ -603,6 +603,32 @@ namespace MCTestGuest
             SendBytes(to, MCCoopSeatMessage({.Key = std::string(key), .Name = _Name}));
         }
 
+        /// <summary>
+        /// Port-only (the workspace's SPEC-coop.md, "Joining"): asks as <see cref="AskSeat"/>, saying it keeps a copy of
+        /// campaign <paramref name="copyId"/> at serial <paramref name="copySerial"/>.
+        /// </summary>
+        void AskSeatWithCopy(uint32_t to, std::string_view key, std::string_view copyId, uint32_t copySerial)
+        {
+            SendBytes(
+                to,
+                MCCoopSeatMessage(
+                    {.Key = std::string(key), .Name = _Name, .CopyId = std::string(copyId), .CopySerial = copySerial}));
+        }
+
+        /// <summary>
+        /// Port-only (the workspace's SPEC-coop.md, "Joining"): sends player <paramref name="to"/> co-op save
+        /// <paramref name="save"/>, of campaign <paramref name="campaignId"/> at serial <paramref name="serial"/>, in its
+        /// pieces, as a guest sends its newer copy.
+        /// </summary>
+        void SendCoopSave(uint32_t to, std::string_view campaignId, uint32_t serial, std::span<const uint8_t> save)
+        {
+            for (const std::vector<uint8_t>& piece : MCCoopImageMessages(
+                     MCMPMessageType::CoopSave, {.CampaignId = std::string(campaignId), .Serial = serial}, save))
+            {
+                SendBytes(to, piece);
+            }
+        }
+
     private:
         /// <summary>
         /// How long a guest pings (<see cref="Ping"/>), and how often: as long as a test waits for an answer. A host

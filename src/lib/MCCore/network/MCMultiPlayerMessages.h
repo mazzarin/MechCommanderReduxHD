@@ -816,12 +816,12 @@ struct MCMPCoopSeatsMessage : public MCFIGuaranteedMessageHeader
 static_assert(sizeof(MCMPCoopSeatsMessage) == 0x46);
 
 /// <summary>
-/// Port-only (Redux HD): a seat in a co-op host's seat table: its key, its player and whether there, its name's length;
+/// Port-only (Redux HD): a seat in a co-op host's seat table: its player and whether there, its name's length (not its
+/// key: MCCoopSeatRow);
 /// port-only (the workspace's SPEC-coop.md, "Joining"): its company's 'Mechs, MechWarriors and resource points.
 /// </summary>
 struct MCMPCoopSeatsEntry
 {
-    MCMPCoopId Key{};
     uint32_t Player = 0;
     uint8_t Present = 0;
     uint8_t NameLength = 0;
@@ -830,7 +830,7 @@ struct MCMPCoopSeatsEntry
     int32_t Points = 0;
 };
 
-static_assert(sizeof(MCMPCoopSeatsEntry) == 0x2e);
+static_assert(sizeof(MCMPCoopSeatsEntry) == 0x0e);
 
 /// <summary>
 /// Port-only (Redux HD): a piece of a co-op image (MCMPMessageType::CoopSave: a campaign's save; CoopSeatState: one

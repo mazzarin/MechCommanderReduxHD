@@ -178,7 +178,6 @@ std::vector<uint8_t> MCCoopSeatsMessage(const MCCoopSeatTable& table)
     {
         const std::string_view name = CutName(row.Name);
         MCMPCoopSeatsEntry entry;
-        entry.Key = WireId(row.Key);
         entry.Player = row.Player;
         entry.Present = row.Present ? 1 : 0;
         entry.NameLength = static_cast<uint8_t>(name.size());
@@ -233,16 +232,14 @@ std::optional<MCCoopSeatTable> MCReadCoopSeats(std::span<const uint8_t> message)
             return std::nullopt;
         }
 
-        std::optional<std::string> key = IdOf(entry->Key);
         std::optional<std::string> name = ReadName(message, at, entry->NameLength);
 
-        if (!key.has_value() || !name.has_value())
+        if (!name.has_value())
         {
             return std::nullopt;
         }
 
-        table.Rows.push_back({.Key = std::move(*key),
-                              .Name = std::move(*name),
+        table.Rows.push_back({.Name = std::move(*name),
                               .Player = entry->Player,
                               .Present = entry->Present != 0,
                               .Stock = {.Mechs = entry->Mechs, .Pilots = entry->Pilots, .Points = entry->Points}});

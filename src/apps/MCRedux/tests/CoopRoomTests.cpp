@@ -63,6 +63,9 @@ namespace
     constexpr std::string_view NewSeatPort = "29087";
     constexpr std::string_view GuestPort = "29088";
     constexpr std::string_view WaitingGuestPort = "29089";
+    constexpr std::string_view NewerCopyPort = "29091";
+    /// <summary>A newer copy's mark: Fox's resource points in it.</summary>
+    constexpr int32_t NewerCopyMark = 123'456;
     /// <summary>The shots' option and window (the frames'), and their names.</summary>
     constexpr std::string_view ShotsOption = "coop-room-shots";
     constexpr int ShotWidth = 1920;
@@ -573,4 +576,108 @@ TEST_CASE_ISOLATED(
     "game: a co-op room's newcomer waits for the host to seat them, then sits in an absent player's seat")
 {
     PlayGuestView(WaitingGuestPort, false);
+}
+
+namespace
+{
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Joining"): the room's campaign as a copy of it at serial
+    /// <paramref name="serial"/>, Fox's resource points <see cref="NewerCopyMark"/>; its first seat (Fox's, this game's)
+    /// kept for key <paramref name="hostKey"/>.
+    /// </summary>
+    std::vector<uint8_t> NewerCopy(uint32_t serial, std::string_view hostKey)
+    {
+        const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(Session().Campaign.Id);
+        REQUIRE(kept.has_value());
+        std::expected<MCCoopCampaign, std::string> copy = MCCoopCampaign::FromImage(*kept);
+        REQUIRE(copy.has_value());
+        copy->Serial = serial;
+        copy->Seats[0].Key = hostKey;
+        copy->Seats[0].Company.ResourcePoints = NewerCopyMark;
+        // An image is the logistics' at its mission (the room's is the campaign's).
+        const int32_t mission = std::exchange(GlobalLog()->CurrentMission, copy->Mission);
+        const std::expected<std::vector<uint8_t>, std::string> image = copy->Image();
+        GlobalLog()->CurrentMission = mission;
+        REQUIRE(image.has_value());
+        return *image;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a guest not seated (a newcomer, waiting) can't replace
+/// the room's campaign. The host takes a guest's newer copy only as its ask for a seat announced it (its serial), and only
+/// one that keeps the host's own seat (a copy of the campaign the host played); the room keeps its own otherwise. The
+/// room's table never carries the seats' keys.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op room takes a guest's newer copy only as announced and keeping the host's seat")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(NewerCopyPort, TwoSeats);
+    const std::string id = Session().Campaign.Id;
+    const uint32_t serial = Session().Campaign.Serial;
+    const std::string hostKey = MCCoopSeatKey();
+    const std::string talonKey = MCTestGuest::CoopSeatKeyFor(NewcomerKeySeat);
+    const std::vector<uint8_t> forged = NewerCopy(serial + 1, talonKey);
+    const std::vector<uint8_t> skipped = NewerCopy(serial + 2, hostKey);
+    const std::vector<uint8_t> newer = NewerCopy(serial + 1, hostKey);
+
+    // Talon, new to the campaign, announces a newer copy: it waits, unseated.
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    const uint32_t hostId = manager.MyPlayerID;
+    Guest talon(std::string(TalonName), MCMatchRule::Supported);
+    talon.SayItHas(MCMatchFeature::Supported);
+    talon.AnswerFiles(MCMissionDataHash(GlobalLog()->Room.MissionFile));
+    talon.Watch(MCMPMessageType::CoopSeats);
+    REQUIRE(talon.Join(*manager.DirectPlay, std::format(HostAddressFormat, NewerCopyPort)));
+    REQUIRE(SettleUntil([&talon] { return MCTestGuest::RoomShows(talon.Id()) && talon.SessionScreens() > 0; }));
+    REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, talon.Id()));
+    talon.SendRules(hostId, MCMatchRule::Supported, MCMatchFeature::Supported);
+
+    // Each try: Talon asks announcing serial + 1, sends a copy, and the host answers with its table.
+    const auto tryCopy = [&](uint32_t sent, std::span<const uint8_t> copy)
+    {
+        const size_t tables = talon.Watched(MCMPMessageType::CoopSeats).size();
+        talon.AskSeatWithCopy(hostId, talonKey, id, serial + 1);
+        REQUIRE(SettleUntil([&] { return talon.Watched(MCMPMessageType::CoopSeats).size() > tables; }));
+        const size_t asked = talon.Watched(MCMPMessageType::CoopSeats).size();
+        talon.SendCoopSave(hostId, id, sent, copy);
+        REQUIRE(SettleUntil([&] { return talon.Watched(MCMPMessageType::CoopSeats).size() > asked; }));
+        Settle();
+    };
+
+    // A copy that keeps no seat for the host (Fox's seat Talon's): the room keeps its own, Talon waiting.
+    tryCopy(serial + 1, forged);
+    CHECK_EQ(Session().Campaign.Serial, serial);
+    CHECK_EQ(Session().Campaign.Seats[0].Key, hostKey);
+    CHECK(Session().Campaign.Seats[0].Company.ResourcePoints != NewerCopyMark);
+    CHECK(!Session().Campaign.SeatOf(talon.Id()).has_value());
+
+    // A copy newer than announced: the room keeps its own.
+    tryCopy(serial + 2, skipped);
+    CHECK_EQ(Session().Campaign.Serial, serial);
+    CHECK(Session().Campaign.Seats[0].Company.ResourcePoints != NewerCopyMark);
+
+    // The copy announced, keeping Fox's seat: the room plays it, Fox in his seat, Talon still waiting for the host.
+    tryCopy(serial + 1, newer);
+    CHECK(Session().Campaign.Serial >= serial + 1);
+    CHECK_EQ(Session().Campaign.Seats[0].Company.ResourcePoints, NewerCopyMark);
+    CHECK_EQ(Session().Campaign.SeatOf(hostId), std::optional<size_t>(0));
+    CHECK(!Session().Campaign.SeatOf(talon.Id()).has_value());
+
+    // Every table Talon was sent named the seats, never their keys.
+    const std::vector<std::vector<uint8_t>> tables = talon.Watched(MCMPMessageType::CoopSeats);
+    REQUIRE(!tables.empty());
+    const std::optional<MCCoopSeatTable> last = MCReadCoopSeats(tables.back());
+    REQUIRE(last.has_value());
+    REQUIRE(!last->Rows.empty());
+    CHECK_EQ(last->Rows[0].Name, std::string(HostName));
+    const std::string_view lastBytes(reinterpret_cast<const char*>(tables.back().data()), tables.back().size());
+    CHECK(!lastBytes.contains(hostKey));
 }
