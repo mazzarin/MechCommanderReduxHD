@@ -104,6 +104,8 @@ namespace
         {MCKeyCommand::InterfaceSizeDownAlternate, 0x4a, KeyAlt},
         // Port-only (Redux HD): the headlights, N (free on both layouts).
         {MCKeyCommand::Lights, 0x31, 0},
+        // Port-only (Redux HD): the range rings, V held (free in the original's keys and the LAPTOP set).
+        {MCKeyCommand::RangeRings, 0x2f, 0},
     };
 
     /// <summary>
@@ -187,6 +189,7 @@ namespace
         {"LONG RANGE", MCKeyCommand::AttackLongRange},
         {"FROM POSITION", MCKeyCommand::AttackFromPosition},
         {"CONSERVE AMMO", MCKeyCommand::AttackConservingAmmo},
+        {"RANGE RINGS (HOLD)", MCKeyCommand::RangeRings},
         {"AIMED SHOTS"},
         {"HEAD", MCKeyCommand::AimHead},
         {"CENTER TORSO", MCKeyCommand::AimCenterTorso},
@@ -328,6 +331,7 @@ namespace
         {MCKeyCommand::InterfaceSizeUpAlternate, "InterfaceSizeUpAlternate"},
         {MCKeyCommand::InterfaceSizeDownAlternate, "InterfaceSizeDownAlternate"},
         {MCKeyCommand::Lights, "Lights"},
+        {MCKeyCommand::RangeRings, "RangeRings"},
     };
 
     /// <summary>A key's name (as PREFS keeps it), and the Mac keyboard's label for it when that differs.</summary>

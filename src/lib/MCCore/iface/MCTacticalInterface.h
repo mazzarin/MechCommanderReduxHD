@@ -179,8 +179,11 @@ public:
     /// <summary>The binding of <paramref name="command"/>.</summary>
     uint32_t Key(MCKeyCommand command) const { return Keys[static_cast<size_t>(command)]; }
 
-    /// <summary>Lets go of every scroll key (their key-ups never come once the window loses focus).</summary>
-    void ReleaseScrollKeys();
+    /// <summary>
+    /// Lets go of every held key: the scroll keys and RANGE RINGS (their key-ups never come once the window loses
+    /// focus).
+    /// </summary>
+    void ReleaseHeldKeys();
 
     /// <summary>Restores every live mech bar mover's armour, internal structure, weapons and ammunition (a cheat).</summary>
     void CheatHealAll() const;
@@ -250,6 +253,8 @@ public:
     std::array<uint32_t, NumKeyCommands> Keys{};
     /// <summary>Whether the tactical map's large view is held up (<see cref="MCKeyCommand::HoldTacticalMap"/>).</summary>
     bool TacMapShown = false;
+    /// <summary>Port-only (Redux HD): whether RANGE RINGS is held (<see cref="MCKeyCommand::RangeRings"/>).</summary>
+    bool RangeRingsHeld = false;
     /// <summary>The floating tags shown over movers (kept: one per mover of a full force).</summary>
     std::array<MCGuiHandle<MCFloatHelp>, MaxSelectedMovers> FloatingTags;
     /// <summary>Whether a forced-order key is held: the next click's order is queued.</summary>

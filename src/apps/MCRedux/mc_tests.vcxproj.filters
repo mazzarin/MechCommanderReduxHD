@@ -317,6 +317,9 @@
     <ClCompile Include="tests\PurchaseTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\RangeRingsTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\ReleaseCopyTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>

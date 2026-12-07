@@ -378,6 +378,9 @@
     <ClCompile Include="iface\MCOrderSink.cpp">
       <Filter>iface</Filter>
     </ClCompile>
+    <ClCompile Include="iface\MCRangeRings.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
     <ClCompile Include="iface\MCTacticalInterface.cpp">
       <Filter>iface</Filter>
     </ClCompile>
@@ -1922,6 +1925,9 @@
       <Filter>iface</Filter>
     </ClInclude>
     <ClInclude Include="iface\MCOrderSink.h">
+      <Filter>iface</Filter>
+    </ClInclude>
+    <ClInclude Include="iface\MCRangeRings.h">
       <Filter>iface</Filter>
     </ClInclude>
     <ClInclude Include="iface\MCTacticalInterface.h">

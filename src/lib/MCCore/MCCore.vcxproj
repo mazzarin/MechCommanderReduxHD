@@ -145,6 +145,7 @@
     <ClCompile Include="iface\MCMechBar.cpp" />
     <ClCompile Include="iface\MCMechIcon.cpp" />
     <ClCompile Include="iface\MCOrderSink.cpp" />
+    <ClCompile Include="iface\MCRangeRings.cpp" />
     <ClCompile Include="iface\MCTacticalInterface.cpp" />
     <ClCompile Include="iface\MCTacticalInterfaceClicks.cpp" />
     <ClCompile Include="iface\MCTacticalInterfaceKeys.cpp" />
@@ -730,6 +731,7 @@
     <ClInclude Include="iface\MCMechBar.h" />
     <ClInclude Include="iface\MCMechIcon.h" />
     <ClInclude Include="iface\MCOrderSink.h" />
+    <ClInclude Include="iface\MCRangeRings.h" />
     <ClInclude Include="iface\MCTacticalInterface.h" />
     <ClInclude Include="iface\MCTouchpadNotice.h" />
     <ClInclude Include="lib\MCDice.h" />

@@ -3,6 +3,7 @@
 #include "ai/MCRefit.h"
 #include "camera/MCCamera.h"
 #include "engine/MCCraterManager.h"
+#include "iface/MCRangeRings.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
 #include "logistics/MCUnitLimits.h"
@@ -75,6 +76,8 @@ namespace
         MCSetting{.Key = "MoreUnits", .Value = GMoreUnits, .Gameplay = true},
         // RepairWalkOut (gameplay) has a mech repaired at a repair bay walk out of it by itself (ai/MCRefit.h).
         MCSetting{.Key = "RepairWalkOut", .Value = GRepairWalkOut, .Gameplay = true},
+        // RangeRings lets RANGE RINGS show the selected units' weapons' ranges on the ground (iface/MCRangeRings.h).
+        MCSetting{.Key = "RangeRings", .Value = GRangeRings},
         // Reports sends reports of the computer, how the game runs, its settings and its crashes, under a random ID, once
         // the player has seen what they hold (main/MCTelemetry.h): off until then, whatever the build.
         MCSetting{.Key = "Reports", .Value = GReports, .Personal = 0, .Player = true},
