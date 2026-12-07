@@ -7,6 +7,7 @@
 #include "lib/MCFrameOfRef.h"
 #include "lib/MCDice.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCAIControl.h"
@@ -32,6 +33,7 @@
 #include "sound/MCSoundSystem.h"
 #include "terrain/MCTerrain.h"
 #include "object/MCObjectType.h"
+#include "object/MCWeaponFireChunk.h"
 #include "object/MCWeaponShotInfo.h"
 
 namespace
@@ -133,6 +135,68 @@ namespace
     }
 
     /// <summary>
+    /// The hot spot a shot at <paramref name="target"/>'s <paramref name="location"/> aims at: a mech's body location's;
+    /// 0 for anything else.
+    /// </summary>
+    int32_t TargetHotSpot(MCGameObject& target, int32_t location)
+    {
+        if (target.ObjectClass == MCObjectClass::BattleMech && location >= 0)
+        {
+            // Port fix: the original reads body[location], past the eight body locations for a rear torso hit
+            // (8..10); the torso it maps to is read instead.
+            const MCBodyLocation& body = static_cast<MCBattleMech&>(target).BodyAt(MechArmorToBodyLocation[location]);
+            return static_cast<int32_t>(body.HotSpotNumber);
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// Firing gives an unrevealed elemental away to the other side's mechs within visual range; Port-only (Redux HD): to
+    /// each enemy side's so, where a match has the Renegades (EnemySidesOf).
+    /// </summary>
+    void RevealFiring(MCElemental& elemental)
+    {
+        for (const MCEnemySide& side :
+             elemental.IsRevealed() == 0 ? EnemySidesOf(elemental.GetAlignment()) : std::vector<MCEnemySide>())
+        {
+            for (std::shared_ptr<MCBaseObject> enemy : *side.Units)
+            {
+                MCVector3D enemyPosition = static_cast<MCGameObject&>(*enemy).GetPosition();
+
+                if (elemental.DistanceFrom(enemyPosition) < Scenario()->MaxVisualRange)
+                {
+                    Terrain()->MarkRadiusSeen(elemental.GetPosition(), elemental.GetFrame().J, 360.0f,
+                                              Scenario()->FireVisualRange, side.SeenBy);
+                    break;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Who decides what"): a co-op host's Elemental's shot of weapon
+    /// <paramref name="weaponIndex"/>, queued for the guests (MCElemental::HandleWeaponFire replays it): a hit at
+    /// <paramref name="target"/>, or a miss at <paramref name="point"/>. 1998's sent none.
+    /// </summary>
+    void SendShot(MCElemental& elemental, const std::shared_ptr<MCGameObject>& target, std::optional<MCVector3D> point,
+                  int32_t weaponIndex, int hit, float entryAngle, int32_t missiles, int32_t missilesPastAMS,
+                  int32_t antiMissileShots, int32_t hitLocation)
+    {
+        if (MultiPlayer() == nullptr || MultiPlayer()->IsServer == 0 || !MCCoopIds::InForce())
+        {
+            return;
+        }
+
+        MCWeaponFireChunk chunk;
+        chunk.Init();
+        chunk.BuildTarget(target, point, weaponIndex - elemental.NumOther, hit, entryAngle, missiles, missilesPastAMS,
+                          antiMissileShots, hitLocation);
+        elemental.QueueWeaponFireChunk(chunk,
+                                       " Elemental.fireWeapon: Bad WeaponFireChunk (save wfchunk.dbg file now) ");
+    }
+
+    /// <summary>
     /// Splits a missile flight into volleys: SRMs and LRMs fly in clusters (<see cref="ClusterSizeSrm"/>,
     /// <see cref="ClusterSizeLrm"/>), anything else in one.
     /// </summary>
@@ -196,20 +260,19 @@ auto MCElemental::HandleWeaponHit(MCWeaponShotInfo& shotInfo, int addMultiplayCh
         return 0;
     }
 
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Who decides what"): a co-op host's hit goes to the guests, as a
+    // vehicle's (1998's never sent an Elemental's). A copy: the chunk's cause replaces the shot's master id.
+    if (addMultiplayChunk != 0 && MCCoopIds::InForce())
+    {
+        MCWeaponShotInfo sent = shotInfo;
+        MultiPlayer()->AddWeaponHitChunk(*this, sent, 0);
+    }
+
     CurHealth = static_cast<int32_t>(static_cast<double>(CurHealth) - shotInfo.Damage);
 
     if (CurHealth < 1)
     {
-        Pilot.lock()->HandleOwnVehicleIncapacitation(0);
-
-        if (ElementalCanJump == 0)
-        {
-            RemoveMarine(0.0f);
-        }
-        else
-        {
-            ObjType->HandleDestruction(*this, 0);
-        }
+        Incapacitate();
     }
 
     DamageRateTally = shotInfo.Damage + DamageRateTally;
@@ -362,20 +425,6 @@ auto MCElemental::FireWeapon(std::shared_ptr<MCGameObject> target, float targetT
 
     MCInventoryItem& item = Inventory[weaponIndex];
     const auto fired = [&]() -> const MCMasterComponent& { return MasterComponentList[item.MasterID]; };
-    const auto hotSpotOf = [&](int32_t location)
-    {
-        if (target->ObjectClass == MCObjectClass::BattleMech)
-        {
-            // Port fix: the original reads body[location], past the eight body locations for a rear torso hit
-            // (8..10); the torso it maps to is read instead.
-            const MCBodyLocation& body =
-                std::static_pointer_cast<MCBattleMech>(target)->BodyAt(MechArmorToBodyLocation[location]);
-            return static_cast<int32_t>(body.HotSpotNumber);
-        }
-
-        return 0;
-    };
-
     std::shared_ptr<MCGameObject> fx;
 
     if (hitRoll < hitChance)
@@ -397,7 +446,9 @@ auto MCElemental::FireWeapon(std::shared_ptr<MCGameObject> target, float targetT
             }
 
             int32_t antiMissileShots = 0;
+            const int32_t missilesFired = missiles;
             missiles = target->FireAntiMissileSystem(missiles, antiMissileShots);
+            const int32_t missilesPastAMS = missiles;
 
             if (antiMissileShots > 0)
             {
@@ -431,7 +482,9 @@ auto MCElemental::FireWeapon(std::shared_ptr<MCGameObject> target, float targetT
 
                     if (volley == 0)
                     {
-                        targetHotSpot = hotSpotOf(hitLocation);
+                        targetHotSpot = TargetHotSpot(*target, hitLocation);
+                        SendShot(*this, target, std::nullopt, weaponIndex, 1, entryAngle, missilesFired,
+                                 missilesPastAMS, antiMissileShots, hitLocation);
                     }
 
                     shot.Init(SharedAs<MCGameObject>(), item.MasterID, fired().Damage * static_cast<float>(volleySize),
@@ -454,6 +507,7 @@ auto MCElemental::FireWeapon(std::shared_ptr<MCGameObject> target, float targetT
             }
 
             Assert(hitLocation != -1, 0, " Elemental.FireWeapon: Bad Hit Location ");
+            SendShot(*this, target, std::nullopt, weaponIndex, 1, entryAngle, 0, 0, 0, hitLocation);
             MCWeaponShotInfo shot;
             shot.Init(SharedAs<MCGameObject>(), item.MasterID, fired().Damage, hitLocation, entryAngle);
             fx = CreateObject(static_cast<int32_t>(WeaponFXTable[fired().WeaponEffect]));
@@ -463,7 +517,7 @@ auto MCElemental::FireWeapon(std::shared_ptr<MCGameObject> target, float targetT
                 AddBulletShot(static_cast<MCBullet&>(*fx), shot);
             }
 
-            AimWeaponFX(*this, *fx, *target, shot, hotSpotOf(hitLocation));
+            AimWeaponFX(*this, *fx, *target, shot, TargetHotSpot(*target, hitLocation));
         }
     }
     else if (isStreak == 0)
@@ -478,7 +532,8 @@ auto MCElemental::FireWeapon(std::shared_ptr<MCGameObject> target, float targetT
 
         if (fired().Form == MCComponentForm::WeaponMissile)
         {
-            int32_t missiles = static_cast<int32_t>(fired().NumMissiles * 0.5 + 0.5);
+            const int32_t missilesFired = static_cast<int32_t>(fired().NumMissiles * 0.5 + 0.5);
+            int32_t missiles = missilesFired;
             int32_t volleySize = 1;
             const int32_t numVolleys = MissileVolleys(fired(), missiles, volleySize);
 
@@ -504,6 +559,7 @@ auto MCElemental::FireWeapon(std::shared_ptr<MCGameObject> target, float targetT
                 }
 
                 MCVector3D landing = MissPoint(*target, 1);
+                SendShot(*this, nullptr, landing, weaponIndex, 0, 0.0f, missilesFired, 0, 0, 0);
                 ConnectMissFX(*this, *fx, landing, shot);
             }
         }
@@ -512,6 +568,7 @@ auto MCElemental::FireWeapon(std::shared_ptr<MCGameObject> target, float targetT
             shot.Init(SharedAs<MCGameObject>(), item.MasterID, fired().Damage, -1, entryAngle);
             fx = CreateObject(static_cast<int32_t>(WeaponFXTable[fired().WeaponEffect]));
             MCVector3D landing = MissPoint(*target, 0);
+            SendShot(*this, nullptr, landing, weaponIndex, 0, 0.0f, 0, 0, 0, 0);
 
             if (fx->ObjectClass == MCObjectClass::Bullet)
             {
@@ -532,21 +589,87 @@ auto MCElemental::FireWeapon(std::shared_ptr<MCGameObject> target, float targetT
         targetPilot->TriggerAlarm(MCPilotAlarmType::TargetOfWeaponFire, static_cast<uint32_t>(PartId));
     }
 
-    // Firing gives an unrevealed elemental away to the other side's mechs within visual range; Port-only (Redux HD): to
-    // each enemy side's so, where a match has the Renegades (EnemySidesOf).
-    for (const MCEnemySide& side : IsRevealed() == 0 ? EnemySidesOf(Alignment) : std::vector<MCEnemySide>())
-    {
-        for (std::shared_ptr<MCBaseObject> enemy : *side.Units)
-        {
-            MCVector3D enemyPosition = static_cast<MCGameObject&>(*enemy).GetPosition();
+    RevealFiring(*this);
 
-            if (DistanceFrom(enemyPosition) < Scenario()->MaxVisualRange)
+    if (Group.lock() != nullptr)
+    {
+        Group.lock()->HandleMateFiredWeapon(static_cast<uint32_t>(PartId));
+    }
+
+    return 0;
+}
+
+auto MCElemental::HandleWeaponFire(int32_t weaponIndex, std::shared_ptr<MCGameObject> target,
+                                   std::optional<MCVector3D> targetPoint, int hit, float entryAngle,
+                                   int32_t numMissiles, int32_t missilesPastAMS, int32_t antiMissileShots,
+                                   int32_t hitLocation) -> int32_t
+{
+    // As the host's FireWeapon: the recycle, a shot's ammunition, then the effect.
+    const int32_t numShots = GetWeaponShots(weaponIndex);
+    StartWeaponRecycle(weaponIndex);
+
+    if (numShots != UNLIMITED_SHOTS)
+    {
+        DeductWeaponShot(weaponIndex, 1);
+    }
+
+    const MCInventoryItem& item = Inventory[weaponIndex];
+    const MCMasterComponent& fired = MasterComponentList[item.MasterID];
+    const bool missile = fired.Form == MCComponentForm::WeaponMissile;
+    const bool onTarget = hit != 0 && target != nullptr;
+
+    if (onTarget && antiMissileShots > 0)
+    {
+        target->ReduceAntiMissileAmmo(antiMissileShots);
+    }
+
+    // A missile flight's volleys (as many as the host's), each a shot of its own in a bullet; anything else one shot.
+    const int32_t missiles = onTarget ? missilesPastAMS : numMissiles;
+    std::shared_ptr<MCGameObject> fx;
+
+    if ((onTarget || targetPoint.has_value()) && (!missile || missiles > 0))
+    {
+        fx = CreateObject(static_cast<int32_t>(WeaponFXTable[fired.WeaponEffect]));
+        const int32_t location = onTarget ? hitLocation : -1;
+        MCWeaponShotInfo shot;
+        int32_t volleySize = 1;
+        const int32_t numVolleys = missile ? MissileVolleys(fired, missiles, volleySize) : 1;
+        int32_t left = missile ? missiles : 1;
+
+        for (int32_t volley = 0; volley < numVolleys; volley++)
+        {
+            const int32_t size = missile ? std::min(volleySize, left) : 1;
+            left -= size;
+            shot.Init(SharedAs<MCGameObject>(), item.MasterID, fired.Damage * static_cast<float>(size), location,
+                      entryAngle);
+
+            if (fx->ObjectClass == MCObjectClass::Bullet)
             {
-                Terrain()->MarkRadiusSeen(Position, Frame.J, 360.0f, Scenario()->FireVisualRange, side.SeenBy);
-                break;
+                AddBulletShot(static_cast<MCBullet&>(*fx), shot);
             }
         }
+
+        if (onTarget)
+        {
+            AimWeaponFX(*this, *fx, *target, shot, TargetHotSpot(*target, hitLocation));
+        }
+        else
+        {
+            MCVector3D landing = *targetPoint;
+            ConnectMissFX(*this, *fx, landing, shot);
+        }
+
+        WeaponList()->Add(std::move(fx));
     }
+
+    if (target != nullptr && IsMoverClass(target->ObjectClass))
+    {
+        std::shared_ptr<MCMechWarrior> targetPilot = target->GetPilot();
+        targetPilot->UpdateAttackerStatus(static_cast<uint32_t>(PartId), ScenarioTime);
+        targetPilot->TriggerAlarm(MCPilotAlarmType::TargetOfWeaponFire, static_cast<uint32_t>(PartId));
+    }
+
+    RevealFiring(*this);
 
     if (Group.lock() != nullptr)
     {

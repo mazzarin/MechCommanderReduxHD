@@ -368,6 +368,7 @@
     <ClCompile Include="object\MCElementalDynamics.cpp" />
     <ClCompile Include="object\MCElementalGameSystem.cpp" />
     <ClCompile Include="object\MCElementalMovement.cpp" />
+    <ClCompile Include="object\MCElementalNetwork.cpp" />
     <ClCompile Include="object\MCElementalType.cpp" />
     <ClCompile Include="object\MCExplosion.cpp" />
     <ClCompile Include="object\MCExplosionType.cpp" />
