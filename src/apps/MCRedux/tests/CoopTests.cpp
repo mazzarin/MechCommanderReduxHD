@@ -371,7 +371,8 @@ namespace
                               .Exists = 1,
                               .Awake = static_cast<uint8_t>(n % 2),
                               .Alignment = n % 3,
-                              .PilotStatus = n % 5};
+                              .PilotStatus = n % 5,
+                              .PilotWounds = static_cast<float>(n % 7) * 0.5f};
 
         for (size_t i = 0; i < BodyLocations; i++)
         {
@@ -434,6 +435,9 @@ TEST_CASE("co-op: the digest, drift and resend messages carry what they say, and
     MCCoopUnitState turned = states[1];
     turned.Alignment++;
     CHECK(MCCoopUnitDigest(turned) != digests[1]);
+    MCCoopUnitState wounded = states[1];
+    wounded.PilotWounds += 1.0f;
+    CHECK(MCCoopUnitDigest(wounded) != digests[1]);
     // A train car's place isn't digested (a guest's train runs a moment apart); its flags and damage are.
     MCCoopUnitState rolled = states[CarEvery];
     rolled.Place[static_cast<size_t>(MCCoopPlace::Y)] += 1.0f;
@@ -532,11 +536,23 @@ TEST_CASE("co-op: the digest, drift and resend messages carry what they say, and
     std::vector<uint8_t> badStatus = one;
     badStatus[statusAt] = static_cast<uint8_t>(MCCoopStatus::Destroyed) + 1;
     CHECK(!MCReadCoopUnits(badStatus).has_value());
-    // Past the index, status, presence, wakefulness, side and pilot's status: the body's count.
-    const size_t bodyAt = statusAt + sizeof(MCCoopStatus) + 2 * sizeof(uint8_t) + 2 * sizeof(int32_t);
+    // Past the index, status, presence, wakefulness, side and pilot's status: his wounds, then the body's count.
+    const size_t woundsAt = statusAt + sizeof(MCCoopStatus) + 2 * sizeof(uint8_t) + 2 * sizeof(int32_t);
+    const size_t bodyAt = woundsAt + sizeof(float);
     std::vector<uint8_t> tooMany = one;
     tooMany[bodyAt] = static_cast<uint8_t>(MCCoopMaxLocations + 1);
     CHECK(!MCReadCoopUnits(tooMany).has_value());
+
+    // A pilot's wounds below none, past the most a pilot's file can give him, or not a finite number; the most, taken.
+    for (const float wounds : {-1.0f, MCCoopMostWounds + 1.0f, std::numeric_limits<float>::quiet_NaN(),
+                               std::numeric_limits<float>::infinity(), MCCoopMostWounds})
+    {
+        MCTest::Scope entry(std::format("wounds {}", wounds));
+        std::vector<uint8_t> hurt = one;
+        std::memcpy(hurt.data() + woundsAt, &wounds, sizeof(wounds));
+        CHECK_EQ(MCReadCoopUnits(hurt).has_value(), wounds == MCCoopMostWounds);
+    }
+
     std::vector<uint8_t> notANumber = one;
     const float nan = std::numeric_limits<float>::quiet_NaN();
     std::memcpy(notANumber.data() + notANumber.size() - sizeof(float), &nan, sizeof(nan));
