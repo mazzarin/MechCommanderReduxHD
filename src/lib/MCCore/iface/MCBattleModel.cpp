@@ -8,6 +8,7 @@
 #include "mission/MCScenario.h"
 #include "object/MCForces.h"
 #include "object/MCGameObject.h"
+#include "object/MCObjectSystem.h"
 #include "platform/MCRenderer.h"
 #include "terrain/MCTerrain.h"
 #include "vfx/MCVfx.h"
@@ -91,6 +92,23 @@ auto MCBattleModel::DropWreckedSalvage() -> void
 {
     Salvage.RemoveIf([](const std::shared_ptr<MCGameObject>& obj)
                      { return obj != nullptr && IsMoverClass(obj->ObjectClass) && obj->IsDestroyed() != 0; });
+}
+
+auto MCBattleModel::FindMover(MCForceUnit& unit) -> void
+{
+    const std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(unit.PartId);
+
+    if (object == nullptr)
+    {
+        return;
+    }
+
+    if (const MCObjectClass objectClass = object->ObjectClass;
+        objectClass == MCObjectClass::BattleMech || objectClass == MCObjectClass::GroundVehicle ||
+        objectClass == MCObjectClass::Elemental || objectClass == MCObjectClass::Mover)
+    {
+        unit.Mover = object;
+    }
 }
 
 auto MCBattleModel::MakeUnit(int32_t partId) -> std::shared_ptr<MCForceUnit>

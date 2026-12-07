@@ -107,6 +107,8 @@ public:
     void RemoveMech(int32_t partId);
     /// <summary>Redraws the mech bar.</summary>
     void UpdateInterface() const;
+    /// <summary>Moves 1998's cards to their places by lance (the mech bar's PlaceButtons), where they are made.</summary>
+    void PlaceCards() const;
 
     /// <summary>
     /// A click on the card of the unit with part id <paramref name="partId"/> (<paramref name="mover"/>): the order

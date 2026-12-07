@@ -92,6 +92,8 @@ public:
 
     /// <summary>The lances a commander has (and the bar shows).</summary>
     static constexpr size_t NumLances = 4;
+    /// <summary>The most units the force holds (1998's mech bar's buttons); a unit past them gets none.</summary>
+    static constexpr size_t MaxForce = 12;
 
     /// <summary>
     /// Empties the salvage, the force, the lances' links, the supports' targeting, the chat, the DATA page's unit and
@@ -106,6 +108,11 @@ public:
     static std::shared_ptr<MCForceUnit> MakeUnit(int32_t partId);
     /// <summary>The unit with a card on the bar with part id <paramref name="partId"/>, or null.</summary>
     std::shared_ptr<MCForceUnit> FindUnit(int32_t partId) const;
+    /// <summary>
+    /// Points <paramref name="unit"/> at its mover, found by its part id, as a card's SetID did where there is no card:
+    /// unchanged when none is found, or it isn't a mech, vehicle, elemental or mover.
+    /// </summary>
+    static void FindMover(MCForceUnit& unit);
     /// <summary>Whether lance <paramref name="lance"/> (0-3) is linked: picked as a whole, not unit by unit.</summary>
     bool IsLinked(int32_t lance) const { return _LanceLinked.at(static_cast<size_t>(lance)); }
     /// <summary>Links lance <paramref name="lance"/> (0-3), or unlinks it.</summary>

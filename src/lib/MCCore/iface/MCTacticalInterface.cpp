@@ -312,13 +312,18 @@ auto MCTacticalInterface::StartScenario() -> void
     SelectedEnemy.reset();
     ::TacticalMap()->SetDepth(0x50);
 
-    if (std::shared_ptr<MCFriendlyMechIcon> first = MechBar->GetButton(0); first != nullptr)
+    // DATA on the force's first unit (the bar's first card).
+    if (!_Battle->Force.empty())
     {
-        SetDataUnit(first->PartId);
+        SetDataUnit(_Battle->Force.front()->PartId);
     }
 
-    MechBar->ShowGuiWindow(true);
-    MechBar->InitLances();
+    if (const std::shared_ptr<MCMechBar> bar = MechBar.Lock(); bar != nullptr)
+    {
+        bar->ShowGuiWindow(true);
+        bar->InitLances();
+    }
+
     // The new lance icons start unlinked, whatever the mission file's groups (the battle model keeps their links).
     _Battle->UnlinkLances();
 
@@ -356,8 +361,13 @@ auto MCTacticalInterface::EndScenario() -> void
     ClearMechSelection();
     _HighlightedObject.reset();
     CommandParser.reset();
-    MechBar->CleanUp();
-    MechBar->ShowGuiWindow(false);
+
+    if (const std::shared_ptr<MCMechBar> bar = MechBar.Lock(); bar != nullptr)
+    {
+        bar->CleanUp();
+        bar->ShowGuiWindow(false);
+    }
+
     HideTags();
 
     if (MainHolder() != nullptr)
@@ -384,31 +394,75 @@ auto MCTacticalInterface::AddMech(int32_t partId, int32_t lance, bool active, bo
         unit->Lance = onBar ? lance : NoLance;
     };
 
+    const std::shared_ptr<MCMechBar> bar = MechBar.Lock();
+
+    // With no mech bar (a style with no cards of 1998's), the unit as its card would have set it.
+    const auto noCard = [&]
+    {
+        MCBattleModel::FindMover(*unit);
+        unit->Active = active;
+        unit->Lance = onBar ? lance : NoLance;
+    };
+
     if (!onBar)
     {
-        MechBar->AddReserveIcon(setUp);
+        if (bar != nullptr)
+        {
+            bar->AddReserveIcon(setUp);
+        }
+        else
+        {
+            noCard();
+        }
+
         _Battle->Reserve.push_back(unit);
         return;
     }
 
-    // Port: a full bar makes no icon (the original made one and deleted it).
-    if (const MCGuiHandle<MCFriendlyMechIcon> button = MechBar->AddButton(setUp); button != nullptr)
+    // Port: a full force takes no unit (the original's bar made an icon and deleted it).
+    static_assert(MCBattleModel::MaxForce == MCMechBar::MaxButtons);
+
+    if (bar == nullptr)
+    {
+        if (_Battle->Force.size() < MCBattleModel::MaxForce)
+        {
+            noCard();
+            _Battle->Force.push_back(unit);
+        }
+
+        return;
+    }
+
+    if (const MCGuiHandle<MCFriendlyMechIcon> button = bar->AddButton(setUp); button != nullptr)
     {
         _Battle->Force.push_back(unit);
-        MechBar->Draw();
+        bar->Draw();
         button->SetEventRoutine(MechIconHandleEvent);
     }
 }
 
 auto MCTacticalInterface::ActivateMech(int32_t partId) const -> void
 {
-    if (std::shared_ptr<MCFriendlyMechIcon> icon = MechBar->GetButtonFromID(partId); icon != nullptr)
+    const std::shared_ptr<MCForceUnit> unit = _Battle->FindUnit(partId);
+
+    if (unit == nullptr)
     {
-        icon->Unit->Active = true;
-        icon->ShowGuiWindow(true);
-        icon->SetID(icon->PartId);
-        MechBar->PlaceButtons(true);
+        return;
     }
+
+    unit->Active = true;
+    const std::shared_ptr<MCMechBar> bar = MechBar.Lock();
+    const std::shared_ptr<MCFriendlyMechIcon> icon = bar != nullptr ? bar->GetButtonFromID(partId) : nullptr;
+
+    if (icon == nullptr)
+    {
+        MCBattleModel::FindMover(*unit);
+        return;
+    }
+
+    icon->ShowGuiWindow(true);
+    icon->SetID(icon->PartId);
+    bar->PlaceButtons(true);
 }
 
 auto MCTacticalInterface::ReceiveChat(uint32_t fromID, std::span<const uint8_t> message) -> void
@@ -508,11 +562,11 @@ auto MCTacticalInterface::RemoveMech(int32_t partId) -> void
     // The original narrowed the part id to 16 bits for this check.
     if (IsOurs(static_cast<int16_t>(partId)))
     {
-        std::shared_ptr<MCFriendlyMechIcon> icon = MechBar->GetButtonFromID(partId);
+        const std::shared_ptr<MCForceUnit> unit = _Battle->FindUnit(partId);
 
-        if (icon != nullptr)
+        if (unit != nullptr)
         {
-            if (!icon->Unit->IsPoint)
+            if (!unit->IsPoint)
             {
                 // Drop it from the selection (OB-156 fixed) and tell the mover.
                 std::erase(SelectedMovers, partId);
@@ -531,10 +585,10 @@ auto MCTacticalInterface::RemoveMech(int32_t partId) -> void
             else
             {
                 // The lance's point died: once no member is left standing, the lance goes from the selection.
-                std::shared_ptr<MCLanceIcon> lanceIcon = MechBar->GetLanceIconFromID(icon->Unit->Lance);
-                Assert(lanceIcon != nullptr, partId, " InterfaceObject.RemoveMech: NULL lanceIcon ");
-                _Battle->SetLinked(lanceIcon->LanceId, false);
-                const std::shared_ptr<MCMoverGroup> group = lanceIcon->Group.lock();
+                Assert(unit->Lance >= 0 && unit->Lance < static_cast<int32_t>(MCBattleModel::NumLances), partId,
+                       " InterfaceObject.RemoveMech: NULL lanceIcon ");
+                _Battle->SetLinked(unit->Lance, false);
+                const std::shared_ptr<MCMoverGroup> group = HomeCommander()->GetGroup(unit->Lance);
                 const bool anyStanding =
                     std::ranges::any_of(group->GetMovers(), [](const std::shared_ptr<MCMover>& member)
                                         { return member->IsDisabled() == 0; });
@@ -560,9 +614,20 @@ auto MCTacticalInterface::RemoveMech(int32_t partId) -> void
     }
 }
 
+auto MCTacticalInterface::PlaceCards() const -> void
+{
+    if (const std::shared_ptr<MCMechBar> bar = MechBar.Lock(); bar != nullptr)
+    {
+        bar->PlaceButtons(true);
+    }
+}
+
 auto MCTacticalInterface::UpdateInterface() const -> void
 {
-    MechBar->Draw();
+    if (const std::shared_ptr<MCMechBar> bar = MechBar.Lock(); bar != nullptr)
+    {
+        bar->Draw();
+    }
 }
 
 auto MCTacticalInterface::CallStrike(int32_t strikeType, std::optional<MCVector3D> position,
@@ -673,27 +738,34 @@ auto MCTacticalInterface::SetUnit(int32_t groupId, std::span<const std::shared_p
             _Battle->FindUnit(point->PartId)->IsPoint = true;
         }
 
-        // Original behaviour: marks the lance icon of groupId each time, not that of the lance just relinked.
-        _Battle->SetLinked(MechBar->GetLanceIconFromID(groupId)->LanceId, true);
+        // Original behaviour: marks lance groupId each time, not the lance just relinked.
+        _Battle->SetLinked(groupId, true);
     }
 }
 
 auto MCTacticalInterface::SetPoint(int32_t partId, bool isPoint) const -> void
 {
-    if (std::shared_ptr<MCFriendlyMechIcon> button = MechBar->GetButtonFromID(partId); button != nullptr)
+    if (const std::shared_ptr<MCForceUnit> unit = _Battle->FindUnit(partId); unit != nullptr)
     {
-        button->Unit->IsPoint = isPoint;
+        unit->IsPoint = isPoint;
     }
 }
 
 auto MCTacticalInterface::GetMechIconFromID(int32_t partId) const -> std::shared_ptr<MCFriendlyMechIcon>
 {
-    if (std::shared_ptr<MCFriendlyMechIcon> icon = MechBar->GetButtonFromID(partId); icon != nullptr)
+    const std::shared_ptr<MCMechBar> bar = MechBar.Lock();
+
+    if (bar == nullptr)
+    {
+        return nullptr;
+    }
+
+    if (std::shared_ptr<MCFriendlyMechIcon> icon = bar->GetButtonFromID(partId); icon != nullptr)
     {
         return icon;
     }
 
-    return MechBar->GetReserveIcon(partId);
+    return bar->GetReserveIcon(partId);
 }
 
 auto MCTacticalInterface::Orders() const -> MCOrderSink&

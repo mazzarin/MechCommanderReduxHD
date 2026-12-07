@@ -241,24 +241,24 @@ auto MCTacticalInterface::ClickUnit(int32_t partId, const std::shared_ptr<MCMove
 
             for (size_t i = 0; i < SelectedMovers.size(); i++)
             {
-                std::shared_ptr<MCFriendlyMechIcon> button = MechBar->GetButtonFromID(SelectedMovers[i]);
+                const std::shared_ptr<MCForceUnit> unit = _Battle->FindUnit(SelectedMovers[i]);
 
-                if (button == nullptr)
+                if (unit == nullptr)
                 {
                     continue;
                 }
 
-                movers[i] = std::static_pointer_cast<MCMover>(LockObject(button->Mover));
-                button->Unit->IsPoint = movers[i] == mover;
+                movers[i] = std::static_pointer_cast<MCMover>(LockObject(unit->Mover));
+                unit->IsPoint = movers[i] == mover;
 
-                if (button->Unit->IsPoint)
+                if (unit->IsPoint)
                 {
                     pointIndex = static_cast<int32_t>(i);
                 }
             }
 
             SetUnit(groupId, movers, pointIndex);
-            MechBar->PlaceButtons(true);
+            PlaceCards();
             SetMode(MCInterfaceMode::None);
             GuiSystem().CursorHidden = false;
             rehover();

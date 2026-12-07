@@ -123,10 +123,9 @@ auto MCTacticalInterface::QueueForcedOrder(MCTacticalOrder& order) -> void
 
         for (size_t i = 0; i < SelectedMovers.size(); i++)
         {
-            if (std::shared_ptr<MCFriendlyMechIcon> button = MechBar->GetButtonFromID(SelectedMovers[i]);
-                button != nullptr)
+            if (const std::shared_ptr<MCForceUnit> unit = _Battle->FindUnit(SelectedMovers[i]); unit != nullptr)
             {
-                moverParts[i] = button->PartId;
+                moverParts[i] = unit->PartId;
             }
         }
 
@@ -135,14 +134,14 @@ auto MCTacticalInterface::QueueForcedOrder(MCTacticalOrder& order) -> void
 
     for (int32_t partId : SelectedMovers)
     {
-        std::shared_ptr<MCFriendlyMechIcon> button = MechBar->GetButtonFromID(partId);
+        const std::shared_ptr<MCForceUnit> unit = _Battle->FindUnit(partId);
 
-        if (button == nullptr)
+        if (unit == nullptr)
         {
             continue;
         }
 
-        const std::shared_ptr<MCBaseObject> object = LockObject(button->Mover);
+        const std::shared_ptr<MCBaseObject> object = LockObject(unit->Mover);
 
         if (object == nullptr || !IsMoverClass(object->ObjectClass))
         {
@@ -690,34 +689,37 @@ auto MCTacticalInterface::HandleClick(MCGuiEvent& event) -> void
 
                     for (size_t i = 0; i < SelectedMovers.size(); i++)
                     {
-                        std::shared_ptr<MCFriendlyMechIcon> button = MechBar->GetButtonFromID(SelectedMovers[i]);
+                        const std::shared_ptr<MCForceUnit> unit = _Battle->FindUnit(SelectedMovers[i]);
 
-                        if (button == nullptr)
+                        if (unit == nullptr)
                         {
                             continue;
                         }
 
-                        movers[i] = std::static_pointer_cast<MCMover>(LockObject(button->Mover));
-                        button->Unit->IsPoint = movers[i] == LockObject(MouseObject);
+                        movers[i] = std::static_pointer_cast<MCMover>(LockObject(unit->Mover));
+                        unit->IsPoint = movers[i] == LockObject(MouseObject);
 
-                        if (button->Unit->IsPoint)
+                        if (unit->IsPoint)
                         {
                             pointIndex = static_cast<int32_t>(i);
                         }
                     }
 
-                    for (const std::shared_ptr<MCLanceIcon>& lanceIcon : MechBar->LanceIcons())
+                    if (const std::shared_ptr<MCMechBar> bar = MechBar.Lock(); bar != nullptr)
                     {
-                        if (const std::shared_ptr<MCMoverGroup> group =
-                                lanceIcon != nullptr ? lanceIcon->Group.lock() : nullptr;
-                            group != nullptr)
+                        for (const std::shared_ptr<MCLanceIcon>& lanceIcon : bar->LanceIcons())
                         {
-                            lanceIcon->NumActiveMovers = group->NumMovers();
+                            if (const std::shared_ptr<MCMoverGroup> group =
+                                    lanceIcon != nullptr ? lanceIcon->Group.lock() : nullptr;
+                                group != nullptr)
+                            {
+                                lanceIcon->NumActiveMovers = group->NumMovers();
+                            }
                         }
                     }
 
                     SetUnit(lance, movers, pointIndex);
-                    MechBar->PlaceButtons(true);
+                    PlaceCards();
                     SetMode(MCInterfaceMode::None);
                     GuiSystem().CursorHidden = false;
                     ClearMechSelection();

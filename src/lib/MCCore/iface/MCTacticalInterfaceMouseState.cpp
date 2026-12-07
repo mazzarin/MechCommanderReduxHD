@@ -119,7 +119,7 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
         cursorEvent.Y = cursor.y;
         cursorEvent.Target = ScreenWindow()->FindObject(cursor.x, cursor.y);
 
-        if (cursorEvent.TargetObject() == MechBar.Lock())
+        if (const std::shared_ptr<MCMechBar> bar = MechBar.Lock(); bar != nullptr && cursorEvent.TargetObject() == bar)
         {
             cursorEvent.Target = MainHolder()->GetActivePane();
         }
@@ -140,10 +140,14 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
         return;
     }
 
-    if (window->ParentObject() != MechBar.Lock())
+    if (const std::shared_ptr<MCMechBar> bar = MechBar.Lock(); bar == nullptr || window->ParentObject() != bar)
     {
         HideTags();
-        MechBar->HighlightId = -1;
+
+        if (bar != nullptr)
+        {
+            bar->HighlightId = -1;
+        }
     }
 
     // The floating tag, in the colours the object calls for.
@@ -234,8 +238,12 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
 
                             MouseTarget = MCMouseTarget::OwnMover;
                             showTag(0, 0xb);
-                            MechBar->HighlightId = object->PartId;
-                            MechBar->Draw();
+
+                            if (const std::shared_ptr<MCMechBar> bar = MechBar.Lock(); bar != nullptr)
+                            {
+                                bar->HighlightId = object->PartId;
+                                bar->Draw();
+                            }
                             break;
                         }
 

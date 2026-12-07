@@ -134,12 +134,11 @@ auto MCTacticalInterface::DeselectMech(int32_t partId) -> void
     std::erase(SelectedMovers, partId);
 
     // A mover taken out of a selected lance breaks the lance up: its other members stay selected on their own.
-    if (std::shared_ptr<MCFriendlyMechIcon> icon = MechBar->GetButtonFromID(partId); icon != nullptr)
+    if (const std::shared_ptr<MCForceUnit> unit = _Battle->FindUnit(partId); unit != nullptr)
     {
-        if (std::shared_ptr<MCLanceIcon> lanceIcon = MechBar->GetLanceIconFromID(icon->Unit->Lance);
-            lanceIcon != nullptr)
+        if (unit->Lance >= 0 && unit->Lance < static_cast<int32_t>(MCBattleModel::NumLances))
         {
-            const std::shared_ptr<MCMoverGroup> group = lanceIcon->Group.lock();
+            const std::shared_ptr<MCMoverGroup> group = HomeCommander()->GetGroup(unit->Lance);
 
             if (group != nullptr && IsSelected(*group))
             {
@@ -148,7 +147,7 @@ auto MCTacticalInterface::DeselectMech(int32_t partId) -> void
 
                 for (const std::shared_ptr<MCMover>& member : group->GetMovers())
                 {
-                    if (member != LockObject(icon->Mover))
+                    if (member != LockObject(unit->Mover))
                     {
                         SelectMech(member->PartId);
                         CommandParser->AddSubject(member->PartId);
@@ -178,9 +177,8 @@ auto MCTacticalInterface::DeselectEnemy() const -> void
 auto MCTacticalInterface::SelectLance(std::weak_ptr<MCMoverGroup> lance) -> void
 {
     const std::shared_ptr<MCMoverGroup> group = lance.lock();
-    std::shared_ptr<MCLanceIcon> lanceIcon = MechBar->GetLanceIconFromID(group->GetId());
 
-    if (!_Battle->IsLinked(lanceIcon->LanceId))
+    if (!_Battle->IsLinked(group->GetId()))
     {
         // Not a linked lance: select its movers one by one.
         for (const std::shared_ptr<MCMover>& member : group->GetMovers())

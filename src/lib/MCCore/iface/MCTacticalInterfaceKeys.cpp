@@ -64,9 +64,9 @@ namespace
     /// <summary>Marks whether the mech bar movers draw their order lines (while a forced order is being given).</summary>
     void DrawOrderLines(MCTacticalInterface& iface, bool selectedOnly, int32_t draw)
     {
-        auto mark = [draw](std::shared_ptr<MCFriendlyMechIcon> button)
+        auto mark = [draw](const std::shared_ptr<MCForceUnit>& unit)
         {
-            const std::shared_ptr<MCBaseObject> mover = button != nullptr ? LockObject(button->Mover) : nullptr;
+            const std::shared_ptr<MCBaseObject> mover = unit != nullptr ? LockObject(unit->Mover) : nullptr;
 
             if (mover != nullptr && IsMoverClass(mover->ObjectClass))
             {
@@ -78,15 +78,15 @@ namespace
         {
             for (int32_t partId : iface.SelectedMovers)
             {
-                mark(iface.MechBar->GetButtonFromID(partId));
+                mark(iface.Battle().FindUnit(partId));
             }
 
             return;
         }
 
-        for (const std::shared_ptr<MCFriendlyMechIcon>& button : iface.MechBar->Buttons())
+        for (const std::shared_ptr<MCForceUnit>& unit : iface.Battle().Force)
         {
-            mark(button);
+            mark(unit);
         }
     }
 
@@ -418,28 +418,28 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
                 // Break up the selected movers' lances; a point takes its whole lance with it.
                 for (int32_t partId : SelectedMovers)
                 {
-                    std::shared_ptr<MCFriendlyMechIcon> button = MechBar->GetButtonFromID(partId);
+                    const std::shared_ptr<MCForceUnit> unit = _Battle->FindUnit(partId);
 
-                    if (button == nullptr)
+                    if (unit == nullptr)
                     {
                         continue;
                     }
 
-                    if (button->Unit->IsPoint)
+                    if (unit->IsPoint)
                     {
                         for (const std::shared_ptr<MCForceUnit>& other : _Battle->Force)
                         {
-                            if (other != button->Unit && other->Lance == button->Unit->Lance)
+                            if (other != unit && other->Lance == unit->Lance)
                             {
                                 other->Lance = NoLance;
                             }
                         }
                     }
 
-                    button->Unit->Lance = NoLance;
+                    unit->Lance = NoLance;
 
                     // Port fix: the original read the group of a null mover when the button was missing.
-                    if (const auto member = std::static_pointer_cast<MCMover>(LockObject(button->Mover));
+                    if (const auto member = std::static_pointer_cast<MCMover>(LockObject(unit->Mover));
                         member != nullptr && member->Group.lock() != nullptr)
                     {
                         member->Group.lock()->Remove(*member);
@@ -452,7 +452,7 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
                     DeselectLance(SelectedLances[i].lock());
                 }
 
-                MechBar->PlaceButtons(true);
+                PlaceCards();
             }
             else if (lanceToSelect >= 0)
             {
