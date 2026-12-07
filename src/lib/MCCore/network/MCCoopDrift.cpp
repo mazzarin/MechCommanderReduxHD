@@ -3,6 +3,7 @@
 #include "lib/MCFatal.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerMessages.h"
+#include "object/MCElemental.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
 
@@ -43,6 +44,39 @@ namespace
                 return MCCoopStatus::ShutDown;
             default:
                 return MCCoopStatus::Running;
+        }
+    }
+
+    /// <summary>
+    /// The one location a state gives an Elemental, which has no body or armor locations of its own: its damage state
+    /// says whether it rides in its carrier (<see cref="InCarrier"/>), its internal structure is its health.
+    /// </summary>
+    constexpr size_t ElementalLocations = 1;
+    /// <summary>The Elemental's location's damage state while it rides in its carrier.</summary>
+    constexpr uint8_t InCarrier = 1;
+
+    /// <summary>How many body locations a state gives <paramref name="mover"/>.</summary>
+    size_t LocationsOf(const MCMover& mover)
+    {
+        return mover.ObjectClass == MCObjectClass::Elemental ? ElementalLocations : mover.Body.size();
+    }
+
+    /// <summary>
+    /// Sets an Elemental as <paramref name="state"/> has it: its health, out of its carrier where the host's is, and
+    /// its death where the host's is dead (as its last hit kills it: MCElemental::Incapacitate).
+    /// </summary>
+    void SetElementalState(MCElemental& elemental, const MCCoopUnitState& state)
+    {
+        elemental.CurHealth = static_cast<int32_t>(state.Internal.front());
+
+        if (elemental.InTransport() != 0 && state.DamageStates.front() != InCarrier)
+        {
+            elemental.LeaveCarrier(elemental.GetPosition());
+        }
+
+        if (state.Status >= MCCoopStatus::Disabled && CoopStatusOf(elemental.Status) < MCCoopStatus::Disabled)
+        {
+            elemental.Incapacitate();
         }
     }
 
@@ -340,6 +374,14 @@ MCCoopUnitState MCCoopStateOf(MCMover& mover, uint16_t index)
         state.PilotStatus = pilot->Status;
     }
 
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): an Elemental's one location.
+    if (mover.ObjectClass == MCObjectClass::Elemental)
+    {
+        auto& elemental = static_cast<MCElemental&>(mover);
+        state.DamageStates.push_back(elemental.InTransport() != 0 ? InCarrier : 0);
+        state.Internal.push_back(static_cast<float>(elemental.CurHealth));
+    }
+
     for (const MCBodyLocation& location : mover.Body)
     {
         state.DamageStates.push_back(location.DamageState);
@@ -356,10 +398,15 @@ MCCoopUnitState MCCoopStateOf(MCMover& mover, uint16_t index)
 
 bool MCCoopSetState(MCMover& mover, const MCCoopUnitState& state)
 {
-    if (state.DamageStates.size() != mover.Body.size() || state.Internal.size() != mover.Body.size() ||
+    if (state.DamageStates.size() != LocationsOf(mover) || state.Internal.size() != LocationsOf(mover) ||
         state.Armor.size() != mover.Armor.size())
     {
         return false;
+    }
+
+    if (mover.ObjectClass == MCObjectClass::Elemental)
+    {
+        SetElementalState(static_cast<MCElemental&>(mover), state);
     }
 
     const MCCoopStatus status = CoopStatusOf(mover.Status);
