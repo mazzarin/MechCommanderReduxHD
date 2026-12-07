@@ -1,0 +1,51 @@
+#pragma once
+
+// Port-only (Redux HD): range rings. While the player holds RANGE RINGS (V), each selected unit shows how far its
+// weapons reach: a ring on the ground for each of the payload screen's range bands its working weapons are in (1998's
+// short, medium and long lists, which take a weapon by its long range: logistics/MCMechBay.h), at the farthest long
+// range among them, in the band's colour. A player option (PREFS "RangeRings", main/MCHdSettings.h): off by default,
+// on in the personal build.
+
+class MCCamera;
+class MCMover;
+
+namespace MCMechBay
+{
+    enum class MCFitList : uint8_t;
+}
+
+/// <summary>Port-only: PREFS "RangeRings": 1 lets RANGE RINGS show the selection's rings, 0 (the default) doesn't.</summary>
+extern int GRangeRings;
+
+namespace MCRangeRings
+{
+    /// <summary>A ring: the range band it stands for, and how far its weapons reach (world units, as a weapon's ranges).</summary>
+    struct MCRing
+    {
+        MCMechBay::MCFitList Band{};
+        float Radius = 0.0f;
+
+        bool operator==(const MCRing&) const = default;
+    };
+
+    /// <summary>
+    /// <paramref name="mover"/>'s rings, short first: one for each band a weapon of its that can fire (not disabled,
+    /// with shots left) is in, at the farthest long range of those weapons. None for a mover without such a weapon.
+    /// </summary>
+    std::vector<MCRing> RingsOf(MCMover& mover);
+
+    /// <summary>The palette index a ring of <paramref name="band"/> is drawn in (a weapon band's: short, medium or long).</summary>
+    uint8_t ColorOf(MCMechBay::MCFitList band);
+
+    /// <summary>
+    /// Whether the rings show now: the option is on, a mission's interface is up and RANGE RINGS is held. A text line
+    /// (the chat's) having the keys lets go of RANGE RINGS: its key-up would go to the line, never the interface.
+    /// </summary>
+    bool Shown();
+
+    /// <summary>
+    /// Adds the selected units' rings to the draw list for <paramref name="camera"/> when they show, each following
+    /// the ground, under every unit and object, the markers and the interface.
+    /// </summary>
+    void Draw(const MCCamera& camera);
+}

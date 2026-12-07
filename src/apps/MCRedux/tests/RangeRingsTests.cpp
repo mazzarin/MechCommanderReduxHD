@@ -1,0 +1,359 @@
+#include "stdafx.h"
+#include "MCTest.h"
+#include "ScreenInput.h"
+#include "TestGame.h"
+#include "camera/MCCamera.h"
+#include "camera/MCViewWindow.h"
+#include "gui/MCGuiGlobals.h"
+#include "gui/MCGuiSystem.h"
+#include "iface/MCCommandParser.h"
+#include "iface/MCKeyBindings.h"
+#include "iface/MCRangeRings.h"
+#include "iface/MCTacticalInterface.h"
+#include "logistics/MCMechBay.h"
+#include "logistics/MCSettingsModel.h"
+#include "main/MCHdSettings.h"
+#include "object/MCBattleMech.h"
+#include "object/MCMasterComponent.h"
+#include "object/MCObjectSystem.h"
+#include "platform/MCInput.h"
+#include "platform/MCRenderer.h"
+#include "terrain/MCTerrain.h"
+
+// Port-only (Redux HD): range rings (iface/MCRangeRings.h). Held V shows each selected unit's weapons' reach on the
+// ground, a ring for each of the payload screen's range bands it has a working weapon in.
+
+namespace
+{
+    using MCMechBay::MCFitList;
+    using MCRangeRings::MCRing;
+
+    /// <summary>RANGE RINGS' default key: V, a scan code no other command has in either key set.</summary>
+    constexpr uint32_t RingsKey = 0x2f;
+
+    /// <summary>A weapon's long range, the last of its four.</summary>
+    constexpr size_t LongRange = 3;
+
+    /// <summary>
+    /// <paramref name="mover"/>'s rings worked out from its weapons as the payload screen lists them: each list's
+    /// farthest long range (a weapon that can't fire left out), short first.
+    /// </summary>
+    std::vector<MCRing> PayloadRings(MCMover& mover)
+    {
+        std::map<MCFitList, float> farthest;
+
+        for (int32_t i = mover.NumOther; i < mover.NumOther + mover.NumWeapons; i++)
+        {
+            const MCInventoryItem& item = mover.Inventory[static_cast<size_t>(i)];
+            const std::optional<MCFitList> list = MCMechBay::FitListOf(item.MasterID);
+
+            if (item.Disabled == 0 && mover.GetWeaponShots(i) > 0 && list.has_value() && *list != MCFitList::Equipment)
+            {
+                farthest[*list] = std::max(farthest[*list], MasterComponentList[item.MasterID].WeaponRange[LongRange]);
+            }
+        }
+
+        std::vector<MCRing> rings;
+
+        for (const auto& [list, radius] : farthest)
+        {
+            rings.push_back(MCRing{.Band = list, .Radius = radius});
+        }
+
+        return rings;
+    }
+
+    /// <summary>
+    /// How many of <paramref name="samples"/> points round <paramref name="centre"/>, <paramref name="radius"/> away on
+    /// the ground, show <paramref name="color"/> on the main view's picture of the world (the pixel or one next to it).
+    /// </summary>
+    int32_t RingPointsShowing(const MCVector3D& centre, float radius, uint8_t color, int32_t samples)
+    {
+        const std::shared_ptr<MCViewWindow> view = Eye()->View();
+        REQUIRE(view != nullptr);
+        const std::span<const uint8_t> world = view->WorldWindow->Bytes();
+        const int32_t width = view->WorldWidth();
+        const int32_t height = view->WorldHeight();
+        int32_t showing = 0;
+
+        for (int32_t sample = 0; sample < samples; sample++)
+        {
+            const float angle =
+                2.0f * std::numbers::pi_v<float> * static_cast<float>(sample) / static_cast<float>(samples);
+            MCVector3D point(centre.X + radius * std::cos(angle), centre.Y + radius * std::sin(angle), 0.0f);
+            point.Z = MCTerrain::GetTerrainElevation(point);
+            const MCVector2D at = Eye()->Project(point);
+            const auto x = static_cast<int32_t>(std::lround(at.X));
+            const auto y = static_cast<int32_t>(std::lround(at.Y));
+            bool found = false;
+
+            for (int32_t dy = -1; dy <= 1 && !found; dy++)
+            {
+                for (int32_t dx = -1; dx <= 1 && !found; dx++)
+                {
+                    const int32_t px = x + dx;
+                    const int32_t py = y + dy;
+                    found =
+                        px >= 0 && px < width && py >= 0 && py < height &&
+                        world[static_cast<size_t>(py) * static_cast<size_t>(width) + static_cast<size_t>(px)] == color;
+                }
+            }
+
+            showing += found ? 1 : 0;
+        }
+
+        return showing;
+    }
+}
+
+/// <summary>
+/// RANGE RINGS is V in the original's keys and the LAPTOP set, no other command's key in either; CONTROLS lists it
+/// among the attack commands, as held, and PREFS keeps it as RangeRings.
+/// </summary>
+TEST_CASE("range rings: V holds them up, in the original's keys and the LAPTOP set alike")
+{
+    for (const MCKeyBindings::MCKeyTable* keys : {&MCKeyBindings::Defaults(), &MCKeyBindings::Laptop()})
+    {
+        CHECK_EQ((*keys)[static_cast<size_t>(MCKeyCommand::RangeRings)], RingsKey);
+        CHECK_EQ(MCKeyBindings::FindCommand(*keys, RingsKey, MCKeyCommand::RangeRings), MCKeyCommand::Unused);
+    }
+
+    CHECK_EQ(MCKeyBindings::KeyName(RingsKey), "V");
+    CHECK_EQ(MCKeyBindings::CommandId(MCKeyCommand::RangeRings), "RangeRings");
+    CHECK_EQ(MCKeyBindings::CommandLabel(MCKeyCommand::RangeRings), "RANGE RINGS (HOLD)");
+}
+
+/// <summary>
+/// PREFS "RangeRings" is off in the original's game and on in the personal build, not a gameplay setting; DISPLAY's
+/// RANGE RINGS row sets it, its line naming the key, and ORIGINAL (HD's) leaves it.
+/// </summary>
+TEST_CASE("range rings: the option is off by default, on in the personal build, and DISPLAY's row sets it")
+{
+    const MCHdSettings::MCSetting& setting = MCHdSettings::Find("RangeRings");
+    CHECK(&setting.Value.get() == &GRangeRings);
+    CHECK_EQ(setting.Original, 0);
+    CHECK_EQ(setting.Personal, 1);
+    CHECK(setting.Boolean);
+    CHECK(!setting.Gameplay);
+    CHECK(!setting.Player);
+    CHECK_EQ(MCHdSettings::Default(setting), 0);
+
+    const MCOptionalRef<const MCSettingsModel::MCSetting> found = MCSettingsModel::Find("range-rings");
+    REQUIRE(found.has_value());
+    const MCSettingsModel::MCSetting& row = found->get();
+    CHECK(row.Section == MCSettingsModel::MCSection::Display);
+    CHECK_EQ(row.Name, "Range rings");
+    CHECK(!row.UseOriginal);
+    REQUIRE(row.Line);
+    CHECK_EQ(row.Line(), "Hold V in a mission.");
+
+    const int kept = GRangeRings;
+    row.Set(1);
+    CHECK_EQ(GRangeRings, 1);
+    CHECK_EQ(row.Get(), 1);
+    row.UseDefault();
+    CHECK_EQ(GRangeRings, 0);
+    GRangeRings = kept;
+}
+
+/// <summary>
+/// Mission 1 on the CPU: the lead mech's rings are its payload lists' farthest long ranges, each band's in its colour
+/// (a weapon disabled or out of shots leaves its band's ring when it was the band's only one). Held V draws them round
+/// the selected lead at those radii on the ground; V let go (shift held by then), the option off, or a text line taking
+/// V's key-up, none. With --shots, the view without and with the rings.
+/// </summary>
+TEST_CASE_ISOLATED("range rings: held V draws the selected mech's rings at its weapons' long ranges")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::Off);
+    REQUIRE(MCTestGame::StartMission(1));
+    REQUIRE(MCRenderer::GpuDrawing() == MCGpuDrawing::Off);
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    REQUIRE(iface != nullptr);
+    const auto lead = std::dynamic_pointer_cast<MCBattleMech>(GetMoverFromPartId(MCMover::FirstPartId));
+    REQUIRE(lead != nullptr);
+
+    // Its rings: the payload screen's lists' reach, short first, each band's colour the payload's.
+    const std::vector<MCRing> rings = MCRangeRings::RingsOf(*lead);
+    REQUIRE(!rings.empty());
+    CHECK(rings == PayloadRings(*lead));
+    CHECK(std::ranges::is_sorted(rings, {}, &MCRing::Band));
+
+    // Its Commando's weapons are all in the short list, the farthest of them reaching 75.
+    const std::vector<MCRing> leads = {MCRing{.Band = MCFitList::ShortRange, .Radius = 75.0f}};
+    CHECK(rings == leads);
+
+    // Every unit's on the map, both sides: some in two bands or more.
+    size_t mostRings = 0;
+
+    for (int32_t part = MCMover::FirstPartId; part < MCMover::EndPartId; part++)
+    {
+        if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(part); mover != nullptr)
+        {
+            const std::vector<MCRing> its = MCRangeRings::RingsOf(*mover);
+            CHECK(its == PayloadRings(*mover));
+            CHECK(std::ranges::is_sorted(its, {}, &MCRing::Band));
+            mostRings = std::max(mostRings, its.size());
+        }
+    }
+
+    CHECK(mostRings >= 2);
+
+    CHECK_EQ(MCRangeRings::ColorOf(MCFitList::ShortRange), uint8_t{0xe1});
+    CHECK_EQ(MCRangeRings::ColorOf(MCFitList::MediumRange), uint8_t{0xe3});
+    CHECK_EQ(MCRangeRings::ColorOf(MCFitList::LongRange), uint8_t{0xae});
+
+    // A band's weapons all disabled: its ring goes; they work again, it's back.
+    {
+        const MCFitList band = rings.front().Band;
+        std::vector<size_t> disabled;
+
+        for (int32_t i = lead->NumOther; i < lead->NumOther + lead->NumWeapons; i++)
+        {
+            MCInventoryItem& item = lead->Inventory[static_cast<size_t>(i)];
+
+            if (MCMechBay::FitListOf(item.MasterID) == band && item.Disabled == 0)
+            {
+                item.Disabled = 1;
+                disabled.push_back(static_cast<size_t>(i));
+            }
+        }
+
+        const std::vector<MCRing> without = MCRangeRings::RingsOf(*lead);
+        CHECK(std::ranges::none_of(without, [band](const MCRing& ring) { return ring.Band == band; }));
+        CHECK_EQ(without.size(), rings.size() - 1);
+
+        for (const size_t i : disabled)
+        {
+            lead->Inventory[i].Disabled = 0;
+        }
+
+        CHECK(MCRangeRings::RingsOf(*lead) == rings);
+    }
+
+    // Out of ammo: its short ring is its energy weapons' farthest reach, or gone without any; ammo back, as it was.
+    {
+        std::vector<std::pair<size_t, int32_t>> emptied;
+        float energyReach = 0.0f;
+
+        for (int32_t i = lead->NumOther; i < lead->NumOther + lead->NumWeapons; i++)
+        {
+            const MCInventoryItem& item = lead->Inventory[static_cast<size_t>(i)];
+            const MCMasterComponent& weapon = MasterComponentList[item.MasterID];
+
+            if (weapon.MissileType == 0)
+            {
+                energyReach = std::max(energyReach, weapon.WeaponRange[LongRange]);
+            }
+            else
+            {
+                const auto ammo = static_cast<size_t>(item.AmmoIndex);
+                emptied.emplace_back(ammo, lead->AmmoTypeTotal[ammo].CurAmount);
+                lead->AmmoTypeTotal[ammo].CurAmount = 0;
+            }
+        }
+
+        REQUIRE(!emptied.empty());
+        const std::vector<MCRing> outOfAmmo = MCRangeRings::RingsOf(*lead);
+
+        if (energyReach > 0.0f)
+        {
+            const std::vector<MCRing> energyOnly = {MCRing{.Band = MCFitList::ShortRange, .Radius = energyReach}};
+            CHECK(outOfAmmo == energyOnly);
+        }
+        else
+        {
+            CHECK(outOfAmmo.empty());
+        }
+
+        // Back in reverse, so a tally two weapons share gets its first amount, not the 0 the second saw.
+        for (const auto& [ammo, amount] : std::views::reverse(emptied))
+        {
+            lead->AmmoTypeTotal[ammo].CurAmount = amount;
+        }
+
+        CHECK(MCRangeRings::RingsOf(*lead) == rings);
+    }
+
+    // The lead alone selected, the view on it.
+    iface->ClearMechSelection();
+    iface->SelectMech(lead->PartId);
+    iface->CommandParser->AddSubject(lead->PartId);
+    Eye()->ChangeTarget(lead, true);
+    const float frame = 1.0f / 15.0f;
+    GRangeRings = 1;
+
+    for (int32_t settle = 0; settle < 4; settle++)
+    {
+        MCTestGame::RunFrame(frame);
+    }
+
+    constexpr int32_t Samples = 32;
+    const auto showing = [&](const MCRing& ring)
+    { return RingPointsShowing(lead->Position, ring.Radius, MCRangeRings::ColorOf(ring.Band), Samples); };
+
+    // Not held: no ring.
+    CHECK(!MCRangeRings::Shown());
+    MCScreenInput::SaveShot("range_rings_off", MCScreenInput::ScreenHash());
+
+    for (const MCRing& ring : rings)
+    {
+        CHECK(showing(ring) < Samples / 4);
+    }
+
+    // V held: each ring on the ground at its radius (trees and units stand over a few of its points).
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, true, SDL_KMOD_NONE);
+    CHECK(iface->RangeRingsHeld);
+    CHECK(MCRangeRings::Shown());
+    MCTestGame::RunFrame(frame);
+    MCScreenInput::SaveShot("range_rings_on", MCScreenInput::ScreenHash());
+
+    for (const MCRing& ring : rings)
+    {
+        MCTest::Scope scope(std::format("band {}", static_cast<int32_t>(ring.Band)));
+        CHECK(showing(ring) >= Samples * 3 / 4);
+    }
+
+    // The option off: none, held or not.
+    GRangeRings = 0;
+    MCTestGame::RunFrame(frame);
+    CHECK(!MCRangeRings::Shown());
+    CHECK(showing(rings.front()) < Samples / 4);
+    GRangeRings = 1;
+
+    // V let go with shift down by then: gone.
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, false, SDL_KMOD_LSHIFT);
+    CHECK(!iface->RangeRingsHeld);
+    MCTestGame::RunFrame(frame);
+    CHECK(showing(rings.front()) < Samples / 4);
+
+    // Losing focus lets go of it too.
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, true, SDL_KMOD_NONE);
+    CHECK(iface->RangeRingsHeld);
+    iface->ReleaseHeldKeys();
+    CHECK(!iface->RangeRingsHeld);
+
+    // A text line opened with V down (the console here, as the chat's in a match) gets V's key-up: the rings go at
+    // once, and stay gone once the line is closed.
+    const bool debugWas = DebugOn;
+    DebugOn = true;
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, true, SDL_KMOD_NONE);
+    CHECK(MCRangeRings::Shown());
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    REQUIRE(GuiSystem().TextObject() != nullptr);
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, false, SDL_KMOD_NONE);
+    MCTestGame::RunFrame(frame);
+    CHECK(!MCRangeRings::Shown());
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    CHECK(GuiSystem().TextObject() == nullptr);
+    MCTestGame::RunFrame(frame);
+    CHECK(!iface->RangeRingsHeld);
+    CHECK(showing(rings.front()) < Samples / 4);
+    DebugOn = debugWas;
+    MCInput::SetCapture();
+    GRangeRings = 0;
+}

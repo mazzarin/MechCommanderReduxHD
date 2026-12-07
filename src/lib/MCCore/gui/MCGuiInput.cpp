@@ -952,7 +952,7 @@ auto WindowProc(uint32_t message, uint32_t wParam, int32_t lParam) -> int32_t
 
             if (wParam == 0 && TacticalInterface() != nullptr)
             {
-                TacticalInterface()->ReleaseScrollKeys();
+                TacticalInterface()->ReleaseHeldKeys();
             }
 
             // A multiplayer game keeps running while another window has the front. Port-only: the original also left

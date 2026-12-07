@@ -165,8 +165,9 @@ TEST_CASE("controls: the default keys are the original's")
     CHECK_EQ(key(MCKeyCommand::Unbound), MCKeyBindings::NoKey);
     CHECK_EQ(key(MCKeyCommand::Unused), 0u);
 
-    // Port-only (Redux HD): LIGHTS is N, free on both layouts.
+    // Port-only (Redux HD): LIGHTS is N, free on both layouts; RANGE RINGS V, free in both key sets.
     CHECK_EQ(key(MCKeyCommand::Lights), 0x31u);
+    CHECK_EQ(key(MCKeyCommand::RangeRings), 0x2fu);
 
     // Before PREFS or the CONTROLS screen changes them, the player's are the defaults.
     CHECK(MCKeyBindings::Player() == MCKeyBindings::Defaults());

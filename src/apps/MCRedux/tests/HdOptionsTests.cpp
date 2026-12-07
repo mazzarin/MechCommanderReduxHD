@@ -116,7 +116,7 @@ TEST_CASE("hd settings: each HD setting has its own key and global, off in the o
                  setting.Key == "MechBraking" || setting.Key == "MoreUnits" || setting.Key == "RepairWalkOut");
     }
 
-    CHECK_EQ(keys.size(), size_t{19});
+    CHECK_EQ(keys.size(), size_t{20});
 }
 
 /// <summary>
@@ -615,7 +615,7 @@ TEST_CASE_ISOLATED("game: the HD OPTIONS page sets the HD settings with a player
 /// A run that asked for the GPU renderer and draws on the CPU, the GPU having failed to start (the display's
 /// fallback): Preferences' RENDERER says "Vulkan (failed)" and keeps VULKAN for the next start; the HD settings only the
 /// GPU draws are held, each line saying it needs Vulkan, and refuse a click; the ones the CPU keeps (HD AUDIO,
-/// FOOTPRINTS, the mechs' motion, BRAKING, REPORTS) aren't. With SOFTWARE chosen they stay held; a run on the software
+/// FOOTPRINTS, the mechs' motion, BRAKING, REPORTS, RANGE RINGS) aren't. With SOFTWARE chosen they stay held; a run on the software
 /// renderer by choice with VULKAN chosen for the next start holds none of them for the GPU.
 /// </summary>
 TEST_CASE_ISOLATED("game: after the GPU fails to start, HD OPTIONS dims what only the GPU draws and RENDERER says so")
@@ -650,8 +650,8 @@ TEST_CASE_ISOLATED("game: after the GPU fails to start, HD OPTIONS dims what onl
     constexpr std::array<std::string_view, 11> gpuOnly = {"hd-art",        "hd-lighting",   "sun-shadows",  "relief",
                                                           "cloud-shadows", "swaying-trees", "particles",    "flecks",
                                                           "screen-shake",  "weather",       "smooth-motion"};
-    constexpr std::array<std::string_view, 6> cpuKeeps = {"hd-audio",     "footprints", "smooth-turns",
-                                                          "held-strides", "braking",    "reports"};
+    constexpr std::array<std::string_view, 7> cpuKeeps = {"hd-audio", "footprints", "smooth-turns", "held-strides",
+                                                          "braking",  "reports",    "range-rings"};
     CHECK_EQ(gpuOnly.size() + cpuKeeps.size() + Unlisted.size(), MCHdSettings::All().size());
 
     // The settings held as they shouldn't be, or not held as they should, named.
