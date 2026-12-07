@@ -250,6 +250,40 @@ namespace MCMcoSeats
                                      std::chrono::steady_clock::time_point since,
                                      std::chrono::steady_clock::time_point now);
 
+    /// <summary>
+    /// Port-only (the WIP 16 review): the room's seats (<paramref name="seats"/>) let in as MCO's match starts, as MCO
+    /// launches every READY seat at START, one readied in the second before it too: those READY, by MCO id, but the
+    /// host's. Port-only (Redux HD): never one of the game's players already (<paramref name="inGame"/>, MCO ids: a Redux
+    /// HD guest's own seat), whose place was held all the battle and who was listed twice on our list.
+    /// </summary>
+    std::vector<std::string> LetInAtStart(const std::vector<MCMcoApi::MCRoomPlayer>& seats,
+                                          const std::set<std::string>& inGame);
+
+    /// <summary>
+    /// Port-only (Redux HD): how long the seat of one of the game's players gone from it (a Redux HD guest's DONE, or the
+    /// match's session left for its rematch) isn't one of MCO's waiting players: its game leaves MCO's room as it goes
+    /// (<see cref="Ended"/>), which the host hears a poll or two later, and a rematcher is back in the game in seconds.
+    /// </summary>
+    inline constexpr std::chrono::seconds DepartWait{10};
+
+    /// <summary>
+    /// Port-only (Redux HD): the seats, by MCO id, of the game's players gone from it under <see cref="DepartWait"/>
+    /// before <paramref name="now"/> (<paramref name="departed"/>: when each went; those past it dropped). Taken for MCO's
+    /// waiting players till MCO's room caught up, they were held a place, and as they left MCO's room were said to leave
+    /// twice ("MAC has left the game." and "MAC left.").
+    /// </summary>
+    std::set<std::string> Departing(std::map<std::string, std::chrono::steady_clock::time_point>& departed,
+                                    std::chrono::steady_clock::time_point now);
+
+    /// <summary>
+    /// Port-only (Redux HD): the names of MCO's players that have waited in the host's room (<paramref name="waited"/>,
+    /// kept for <see cref="SessionLinesOf"/>): those waiting now (<paramref name="waiting"/>) added, the game's players
+    /// (<paramref name="inGame"/>) taken off for good. One that has played says nothing more as it leaves MCO's room: the
+    /// game said it left ("MAC has left the game.").
+    /// </summary>
+    void NoteWaited(std::set<std::string>& waited, const std::set<std::string>& waiting,
+                    const std::set<std::string>& inGame);
+
     /// <summary>Port-only (Redux HD): the seat a player come over MCO's relay is, as <see cref="ArrivedAs"/> finds it.</summary>
     struct MCArrival
     {

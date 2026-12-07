@@ -719,6 +719,11 @@ private:
     std::array<uint32_t, MaxLinkupPlayers> _NewPlayerNumbers{};
     /// <summary>Set once the host locked the session (no new players).</summary>
     bool _SessionLocked = false;
+    /// <summary>
+    /// Port-only (Redux HD): the mission the host's room last showed on the service's list, kept for its battle once its
+    /// room's screens are gone (the REMATCH live check, 7 Dec: the list lost the map's name as the host's battle began).
+    /// </summary>
+    std::string _ListedMission;
     /// <summary>Port-only (Redux HD): the last TCP/IP connection's address (<see cref="TcpAddress"/>).</summary>
     std::string _TcpAddress;
     /// <summary>Port: the host's reason for refusing the last join at the door (RefusalReason).</summary>
