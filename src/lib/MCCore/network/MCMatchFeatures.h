@@ -89,10 +89,11 @@ namespace MCMatchFeature
     inline constexpr uint32_t Coop = 512;
     /// <summary>
     /// What co-op relies on: the mission's units, as many as it has (MoreUnits), run by the host under the computer
-    /// commanders (ComputerUnits), its allies alongside the players (AlliedSide). A co-op room needs them with
+    /// commanders (ComputerUnits), its allies alongside the players (AlliedSide), and its turrets, as many as it has
+    /// (ManyTurrets: 5-7 and three of the expansion's missions have more than 1998's 64). A co-op room needs them with
     /// <see cref="Coop"/>, which names them all to a player (MCFeatureRows).
     /// </summary>
-    inline constexpr uint32_t CoopRelies = MoreUnits | ComputerUnits | AlliedSide;
+    inline constexpr uint32_t CoopRelies = MoreUnits | ComputerUnits | AlliedSide | ManyTurrets;
     /// <summary>Every feature this build has.</summary>
     inline constexpr uint32_t Supported = ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades |
                                           MoreUnits | AlliedSide | WeatherPlay | NightLights | Coop;
