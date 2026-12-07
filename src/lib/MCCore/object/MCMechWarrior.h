@@ -234,6 +234,23 @@ public:
     int32_t CombatDecisionTree();
     /// <summary>A point away from the enemy, walking the escape vector until off the map or blocked.</summary>
     MCVector3D CalcWithdrawGoal(float withdrawRange) const;
+    /// <summary>How far from the enemy a withdrawal's route runs (m): its order's and its moves'.</summary>
+    static constexpr float WithdrawRange = 1000.0f;
+    /// <summary>A pilot's <see cref="Status"/> once its unit has withdrawn (<see cref="HandleOwnVehicleWithdrawn"/>).</summary>
+    static constexpr int32_t WithdrawnStatus = 2;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script": a withdrawal counts by the mission's exits,
+    /// whatever any player's view shows): how near the end of its route a withdrawing unit has reached its way out, in
+    /// world units (about three tiles), as bertbargo1-YES's MechCommanderCoop's extraction point.
+    /// </summary>
+    static constexpr float WithdrawExitRadius = 400.0f;
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-coop.md, "The script"): whether this pilot's unit stands at its way out, a
+    /// withdrawal's route from here (<see cref="CalcWithdrawGoal"/>) ending within <see cref="WithdrawExitRadius"/>:
+    /// no enemy within <see cref="WithdrawRange"/> to flee, or the map's edge or ground it can't cross just ahead.
+    /// Past the map's edge it has left already (MCMover::SetPosition).
+    /// </summary>
+    bool AtWithdrawExit() const;
     /// <summary>Whether the vehicle is on, or its path crosses, a blown bridge.</summary>
     int MovingOverBlownBridge();
     /// <summary>Times out moves, reroutes around gates and blown bridges, and keeps attack moves in range.</summary>

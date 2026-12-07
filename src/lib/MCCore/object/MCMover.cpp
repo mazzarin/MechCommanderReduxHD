@@ -1636,6 +1636,23 @@ auto MCMover::IsWithdrawing() -> int
     return Pilot.lock()->CurTacOrder.Code == MCTacticalOrderCode::Withdraw ? 1 : 0;
 }
 
+auto MCMover::WithdrawalEnds(int visibleNow) -> bool
+{
+    if (!MCCoopIds::InForce())
+    {
+        return visibleNow == 0;
+    }
+
+    const std::shared_ptr<MCMechWarrior> pilot = Pilot.lock();
+    return MCScenario::RunsScript() && pilot != nullptr && pilot->AtWithdrawExit();
+}
+
+auto MCMover::WithdrawAsHost() -> void
+{
+    Withdrawing = true;
+    ObjType->HandleDestruction(*this, 0);
+}
+
 auto MCMover::GetGroupId() -> int32_t
 {
     if (Group.lock() != nullptr)
