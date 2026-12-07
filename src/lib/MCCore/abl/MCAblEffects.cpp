@@ -12,6 +12,7 @@
 #include "object/MCForces.h"
 #include "object/MCGate.h"
 #include "object/MCGroundVehicle.h"
+#include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
 #include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
@@ -56,15 +57,16 @@ namespace
                                           {Key::SetPotentialContact, {.Integers = 2}}, // object or group, contact kind
                                           {Key::SetObjectActive, {.Integers = 2}},     // object or group, active
                                           {Key::ObjectCreate, {.Integers = 1}},        // the mission's part
-                                          {Key::SetRevealed, {.Integers = 1, .Reals = 3}},    // team; radius, x, y
-                                          {Key::SetSalvage, {.Integers = 3}},                 // object, item, count
-                                          {Key::SetSalvageStatus, {.Integers = 2}},           // object, status
-                                          {Key::LockGateOpen, {.Integers = 1}},               // gate
-                                          {Key::LockGateClosed, {.Integers = 1}},             // gate
-                                          {Key::ReleaseGateLock, {.Integers = 1}},            // gate
-                                          {Key::SetAnimation, {.Integers = 3}},               // object, state, substate
-                                          {Key::SetBuildingName, {.Integers = 2}},            // building, string
-                                          {Key::SetTrainSpeed, {.Integers = 1, .Reals = 1}}}; // train car; speed
+                                          {Key::SetRevealed, {.Integers = 1, .Reals = 3}},   // team; radius, x, y
+                                          {Key::SetSalvage, {.Integers = 3}},                // object, item, count
+                                          {Key::SetSalvageStatus, {.Integers = 2}},          // object, status
+                                          {Key::LockGateOpen, {.Integers = 1}},              // gate
+                                          {Key::LockGateClosed, {.Integers = 1}},            // gate
+                                          {Key::ReleaseGateLock, {.Integers = 1}},           // gate
+                                          {Key::SetAnimation, {.Integers = 3}},              // object, state, substate
+                                          {Key::SetBuildingName, {.Integers = 2}},           // building, string
+                                          {Key::SetTrainSpeed, {.Integers = 1, .Reals = 1}}, // train car; speed
+                                          {Key::PlaySpeech, {.Integers = 2}}};               // speaker's unit, line
 
     /// <summary>An objective timer's seconds as the GUI's timers count them.</summary>
     constexpr float MillisecondsASecond = 1000.0f;
@@ -379,6 +381,25 @@ namespace
         return 0;
     }
 
+    /// <summary>
+    /// The pilot of the unit the script names <paramref name="partId"/> says line <paramref name="line"/> on this game,
+    /// whoever commands it (MCMechWarrior::ScriptedRadioMessage): 0.
+    /// </summary>
+    int32_t Speak(int32_t partId, int32_t line)
+    {
+        if (const std::shared_ptr<MCGameObject> object = GameObject(partId);
+            object != nullptr && IsMoverClass(object->ObjectClass))
+        {
+            if (const std::shared_ptr<MCMechWarrior> pilot = static_cast<MCMover&>(*object).GetPilot();
+                pilot != nullptr)
+            {
+                pilot->ScriptedRadioMessage(line);
+            }
+        }
+
+        return 0;
+    }
+
     /// <summary>Plays a sound system call when there is a sound system (none in a game without sound): 0.</summary>
     template <typename Play> int32_t WithSound(Play play)
     {
@@ -465,6 +486,8 @@ auto MCAblEffects::Apply(const MCAblEffect& effect) -> int32_t
             return SetBuildingName(n[0], n[1]);
         case Key::SetTrainSpeed:
             return SetTrainSpeed(n[0], r[0]);
+        case Key::PlaySpeech:
+            return Speak(n[0], n[1]);
         default:
             return 0;
     }

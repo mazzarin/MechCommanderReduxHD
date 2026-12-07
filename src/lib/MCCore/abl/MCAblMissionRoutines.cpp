@@ -278,8 +278,21 @@ auto ExecHbPlaySpeech(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.ExecExpression();
     std::shared_ptr<MCMechWarrior> warrior = FindWarrior(abl, warriorIndex);
+    const std::shared_ptr<MCGameObject> speaker = warrior != nullptr ? warrior->GetVehicle() : nullptr;
 
-    if (warrior)
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "In the mission": voice lines are the same on every screen): in
+    // co-op the line is an effect naming its speaker's unit, which every game's pilot says whoever commands it. 1998's
+    // way played it only on the game whose player commands the pilot. A pilot whose radio the script switched off on the
+    // host's game is silent on every game.
+    if (MCCoopIds::InForce() && speaker != nullptr)
+    {
+        if (const std::shared_ptr<MCRadio> radio = warrior->Radio.lock(); radio != nullptr && radio->Enabled)
+        {
+            MCAblEffects::Make({.Routine = MCAblRoutineKey::PlaySpeech,
+                                .Integers = {MCCoopIds::ToScript(speaker->PartId), abl.Top().Integer}});
+        }
+    }
+    else if (warrior)
     {
         warrior->RadioMessage(abl.Top().Integer, 1);
     }

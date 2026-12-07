@@ -62,6 +62,7 @@
 #include "object/MCTrain.h"
 #include "object/MCTrainCar.h"
 #include "platform/MCFileSystem.h"
+#include "sound/MCRadio.h"
 
 #include <charconv>
 #include <functional>
@@ -369,6 +370,44 @@ TEST_CASE_ISOLATED("game: an objective's timer from the host counts down to the 
     CHECK(std::abs(Scenario()->CheckObjectiveTimer(0) - (Seconds - (ScenarioTime - started))) < Within);
     CHECK_EQ(Scenario()->SetObjectiveTimer(0, Seconds * MillisecondsASecond), 0);
     CHECK(std::abs(Scenario()->CheckObjectiveTimer(0) - Seconds) < Within);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "In the mission": voice lines are the same on every screen): a
+/// pilot's scripted line reaches every game as the host's effect naming its unit, and each game's pilot says it whoever
+/// commands it. 1998's radio line from the host plays only on the game whose player commands the pilot, so a guest never
+/// heard the host's own pilots' lines. Mission 1-1's first mech stands in for a pilot another player commands.
+/// </summary>
+TEST_CASE_ISOLATED("game: a pilot's scripted line from the host is said on a game whose player doesn't command it")
+{
+    constexpr int32_t FirstMech = 0x200;
+    constexpr auto Line = static_cast<int32_t>(MCRadioMessageType::MoveBlocked);
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCMover> mech = GetMoverFromPartId(FirstMech);
+    REQUIRE(mech != nullptr);
+    const std::shared_ptr<MCMechWarrior> pilot = mech->GetPilot();
+    REQUIRE(pilot != nullptr);
+    REQUIRE(pilot->MaySpeak(Line));
+    mech->NetPlayerId = -1;
+    REQUIRE(pilot->UnderHomeCommand() == 0);
+    pilot->LastMessageType = -1;
+
+    // 1998's line: another player's pilot, not heard here.
+    pilot->RadioMessage(Line, 0);
+    CHECK_EQ(pilot->LastMessageType, -1);
+
+    // The host's effect: said here.
+    const MCAblEffect line{.Routine = MCAblRoutineKey::PlaySpeech, .Integers = {FirstMech, Line}};
+    REQUIRE(MCAblEffects::WellFormed(line));
+    CHECK_EQ(MCAblEffects::Apply(line), 0);
+    CHECK_EQ(pilot->LastMessageType, Line);
+    CHECK_EQ(pilot->LastMessageTime, ScenarioTime);
 }
 
 TEST_CASE("co-op: a mission's messages name it in their header, its type and flags kept")

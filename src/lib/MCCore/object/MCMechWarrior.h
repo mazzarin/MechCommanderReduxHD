@@ -97,6 +97,20 @@ public:
         RadioMessage(std::to_underlying(type), propogateIfMultiplayer);
     }
 
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "In the mission": voice lines are the same on every screen):
+    /// plays a co-op script's line <paramref name="messageId"/> on this game, whoever's command the pilot is under
+    /// (skipping repeats too soon after the last, as <see cref="RadioMessage(int32_t, int)"/> does).
+    /// </summary>
+    void ScriptedRadioMessage(int32_t messageId);
+    /// <summary>
+    /// Whether the pilot may say radio message <paramref name="messageId"/> at all: a message there is, a radio, in the
+    /// fight, the mission running.
+    /// </summary>
+    bool MaySpeak(int32_t messageId) const;
+    /// <summary>Plays radio message <paramref name="messageId"/> on this game, skipping repeats too soon after the last.</summary>
+    void PlayRadioLine(int32_t messageId);
+
     /// <summary>The aggressiveness; halfway to 100 while on a combat order when <paramref name="current"/>.</summary>
     int32_t GetAggressiveness(int current) const;
     /// <summary>Queues a player order (0; 2 when full); starts it when it is the only one.</summary>
