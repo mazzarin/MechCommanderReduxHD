@@ -624,7 +624,8 @@ TEST_CASE("co-op: a mission's unit numbers name its units under co-op's commande
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The room and the door"): a co-op room's packet names its campaign
-/// mission and needs co-op of every game; CHOOSE MAP doesn't list it, and a packet's name says which mission it plays.
+/// mission and needs co-op of every game; CHOOSE MAP doesn't list it, and a packet's name says which mission it plays. A
+/// guest asked about one writes it again unless it is as this build writes it.
 /// </summary>
 TEST_CASE_ISOLATED("game: a co-op room's packet names its campaign mission and needs co-op, unlisted in CHOOSE MAP")
 {
@@ -651,7 +652,21 @@ TEST_CASE_ISOLATED("game: a co-op room's packet names its campaign mission and n
     REQUIRE(text.has_value());
     CHECK(text->contains("st MissionName = \"mis0101\""));
     CHECK(!MCCoopRoom::PacketText("nosuchmission").has_value());
-    CHECK(MCFileSystem::RemoveFile(GamePath(SavePath, MCCoopRoom::PacketName("mis0101"), MCMatchMapExtension)));
+    // One another build left (its needs then not these) is written again when a host asks about it, so the room's data
+    // check finds the host's.
+    const std::string packet = GamePath(SavePath, MCCoopRoom::PacketName("mis0101"), MCMatchMapExtension);
+    {
+        MCFile stale;
+        REQUIRE_EQ(stale.Create(packet), 0);
+        stale.WriteString("another build's packet");
+    }
+
+    CHECK(!MCReadMatchMap(MCCoopRoom::PacketName("mis0101")).has_value());
+    MCCoopRoom::Provide(packet);
+    const std::optional<MCMatchMap> provided = MCReadMatchMap(MCCoopRoom::PacketName("mis0101"));
+    REQUIRE(provided.has_value());
+    CHECK_EQ(provided->Needs.Features, MCCoopNeeds);
+    CHECK(MCFileSystem::RemoveFile(packet));
 }
 
 namespace
@@ -1388,6 +1403,39 @@ TEST_CASE_ISOLATED("game: two games play 1-1 in co-op with lost and late message
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): the host's state of a shut-down unit, resent to a guest
+/// whose unit is shut down too (as each resend and the mission's end send every unit), leaves it shut down: waking a
+/// unit powers it up (MCMover::SetAwake), so only a change of the awake flag wakes it. The 6 Dec sweep's 5-5 ended with
+/// its four ambushing mechs shut down on the host and running on the guests, started by the end's resend.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op resend of a shut-down unit's own state leaves it shut down")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCMover> mech = GetMoverFromPartId(MCMover::FirstPartId);
+    REQUIRE(mech != nullptr);
+    constexpr int32_t ShutDownStatus = 5;
+    constexpr int32_t MostFrames = 150;
+    mech->ShutDown();
+
+    for (int32_t frame = 0; frame < MostFrames && mech->Status != ShutDownStatus; frame++)
+    {
+        MCTestGame::RunFrame(FixedFrameSeconds);
+    }
+
+    REQUIRE_EQ(mech->Status, ShutDownStatus);
+    CHECK(MCCoopSetState(*mech, MCCoopStateOf(*mech, 0)));
+    CHECK_EQ(mech->Status, ShutDownStatus);
+    MCTestGame::RunFrame(FixedFrameSeconds);
+    CHECK_EQ(mech->Status, ShutDownStatus);
+    CHECK_EQ(MCCoopStateOf(*mech, 0).Status, MCCoopStatus::ShutDown);
+}
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op start file has the mission's
 /// inactive player-side parts as single player's force of one lance has them, the host's (commander 0) in its second
 /// group: 2-1's Hunchback IIC, whose escort its script watches as that group's first unit (PLAYER_LANCE1; without it
@@ -1517,6 +1565,20 @@ namespace
     constexpr std::string_view SweepSeatOption = "coop-sweep-seat";
     constexpr std::string_view SweepDefaultPort = "29060";
     constexpr int32_t SweepDefaultSeconds = 1500;
+    /// <summary>The sweep's tool, a test of its own that a test may run in a process of its own.</summary>
+    constexpr std::string_view SweepTestName =
+        "tool: --coop-sweep plays a campaign mission in single player and in co-op on the same orders";
+    /// <summary>
+    /// The shutdowns test's run: 5-1's single-player reference (the 6 Dec sweep's: its force), its host's port and the
+    /// mission seconds it plays, past the first two digests after its brains' shutdowns (at 7 s; the guest asked at
+    /// 10.7 s when they went only by asking).
+    /// </summary>
+    constexpr std::string_view ShutdownsMission = "mis0501";
+    constexpr std::string_view ShutdownsReference = "mission mis0501\nplay sp\nweight 500\nslots 12\n"
+                                                    "unit\tM\tATLAS\tHAWK\t100\t-\nunit\tM\tATLAS\tBEAST\t100\t-\n"
+                                                    "unit\tM\tATLAS\tHUNTER\t100\t-\nunit\tM\tATLAS\tLYNX\t100\t-\n";
+    constexpr std::string_view ShutdownsPort = "29061";
+    constexpr std::string_view ShutdownsSeconds = "20";
     /// <summary>The most a guest's game runs: past a capped mission's play at the sweep's pace, with its loads.</summary>
     constexpr std::chrono::seconds SweepPeerLife{3600};
     /// <summary>The co-op games' pace: the mission's seconds in one of the clock's.</summary>
@@ -2948,6 +3010,7 @@ namespace
         }
 
         bool guestsAsked = false;
+        bool guestsDiffered = false;
 
         for (size_t seat = 1; seat < setup.Players; seat++)
         {
@@ -2972,6 +3035,7 @@ namespace
             const bool same = run.Result != 0 ? theirs == ours : StepLines(theirs) == StepLines(ours);
             lines += head + std::format("guest{}-same {}\n", seat, same ? "yes" : "no");
             guestsAsked = guestsAsked || !head.contains(std::format("guest{}-asked 0\n", seat));
+            guestsDiffered = guestsDiffered || !same;
             CHECK(same);
 
             if (!same)
@@ -2999,7 +3063,7 @@ namespace
 
         for (const std::unique_ptr<MCTestGuest::PeerProcess>& guest : guests)
         {
-            CHECK(guest->Passed(guestsAsked));
+            CHECK(guest->Passed(guestsAsked || guestsDiffered));
         }
     }
 }
@@ -3015,7 +3079,7 @@ namespace
 /// <c>--coop-sweep-players</c> (2 or 3) at the internet's update rates, counting each game's bytes. A co-op run writes
 /// <c>&lt;mission&gt;-&lt;play&gt;.txt</c> there and checks that its games end alike and as single player's did.
 /// </summary>
-TEST_CASE_ISOLATED("tool: --coop-sweep plays a campaign mission in single player and in co-op on the same orders")
+TEST_CASE_ISOLATED(SweepTestName)
 {
     const std::optional<std::string_view> mission = MCTest::Option(SweepOption);
 
@@ -3067,4 +3131,39 @@ TEST_CASE_ISOLATED("tool: --coop-sweep plays a campaign mission in single player
     }
 
     SweepHost(setup);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): two games play 5-1's first seconds in co-op on the
+/// sweep's orders (its tool, in a process of its own): the five enemy vehicles their brains shut down at about 7 s
+/// reach the guest's game as the host's sends them (MCMultiPlayer::SendCoopChanges), and the guest's drift check asks
+/// for nothing. 1998's updates don't carry a shutdown: the 6 Dec sweep's guest asked for all five at 10.7 s.
+/// </summary>
+TEST_CASE_ISOLATED("game: two games play 5-1's start in co-op, the brains' shutdowns on the guest without asking")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCScratchFolder folder("mc_tests_coop_shutdowns", ShutdownsPort);
+    std::ofstream(folder.Path() / std::format("{}-sp.txt", ShutdownsMission)) << ShutdownsReference;
+    const auto [passed, output] =
+        MCTest::StartPeer(SweepTestName, {{std::string(SweepOption), std::string(ShutdownsMission)},
+                                          {std::string(SweepPlayOption), "coop"},
+                                          {std::string(SweepOutOption), MCFileSystem::ToUtf8(folder.Path())},
+                                          {std::string(SweepPortOption), std::string(ShutdownsPort)},
+                                          {std::string(SweepSecondsOption), std::string(ShutdownsSeconds)}})
+            .get();
+
+    if (!passed)
+    {
+        std::cout << "  the sweep's process:\n" << output;
+    }
+
+    CHECK(passed);
+    const std::map<std::string, std::string> result =
+        ReadKeyed(folder.Path() / std::format("{}-coop.txt", ShutdownsMission));
+    REQUIRE(result.contains("guest1-asked"));
+    CHECK_EQ(result.at("guest1-asked"), std::string("0"));
 }

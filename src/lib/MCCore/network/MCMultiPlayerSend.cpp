@@ -27,6 +27,7 @@
 #include "sprite/MCMechStops.h"
 
 #include <numeric>
+#include <utility>
 
 // The multiplayer game's sends: the session messages (chat, check-in, setup, the scenario's start and end), the
 // players' orders, and the server's updates of movers, turrets, weapons and the world, each packed into the message
@@ -612,6 +613,9 @@ void MCMultiPlayer::SendCoopDrift(const MCCoopDriftReport& report)
 
 void MCMultiPlayer::SendCoopUnits(std::optional<uint32_t> to, std::span<const uint16_t> indexes)
 {
+    // The hits it holds go first: the states carry them, so a guest that had them after would count them twice (6 Dec's
+    // sweep: 3-5's end, a mech's last hits on a guest after the end's resend).
+    SendHeldUpdates();
     std::vector<MCCoopUnitState> states;
 
     for (const uint16_t index : indexes)
@@ -643,14 +647,43 @@ void MCMultiPlayer::SendCoopUnits(std::optional<uint32_t> to, std::span<const ui
     }
 }
 
+void MCMultiPlayer::SendCoopChanges()
+{
+    std::vector<uint16_t> changed;
+    CoopCheck.SentStatuses.resize(static_cast<size_t>(std::max(NumMovers, 0)));
+
+    for (int32_t i = 0; i < NumMovers; i++)
+    {
+        const std::shared_ptr<MCMover> mover = LockObject(MoverRoster[static_cast<size_t>(i)]);
+
+        if (mover == nullptr)
+        {
+            continue;
+        }
+
+        const MCCoopUnitState state = MCCoopStateOf(*mover, static_cast<uint16_t>(i));
+        const std::pair now(state.Status, state.PilotStatus);
+
+        if (std::exchange(CoopCheck.SentStatuses[static_cast<size_t>(i)], now) != now)
+        {
+            changed.push_back(static_cast<uint16_t>(i));
+        }
+    }
+
+    if (!changed.empty())
+    {
+        SendCoopUnits(std::nullopt, changed);
+    }
+}
+
 int32_t MCMultiPlayer::SendEndScenario(int32_t result)
 {
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op host's script effects of the end's frame
-    // first, so a guest ends on the same objectives, and every unit as it ends, so its results (the pilots' fates, which
-    // each game works out from the hits it has, the last a moment before the end) are the host's.
+    // first (with the hits it holds, SendCoopUnits), so a guest ends on the same objectives, and every unit as it ends,
+    // so its results (the pilots' fates, which each game works out from the hits it has, the last a moment before the
+    // end) are the host's.
     if (MCCoopIds::InForce())
     {
-        SendCoopEffects();
         std::vector<uint16_t> everyUnit(static_cast<size_t>(std::max(NumMovers, 0)));
         std::iota(everyUnit.begin(), everyUnit.end(), uint16_t{0});
         SendCoopUnits(std::nullopt, everyUnit);
@@ -1363,6 +1396,17 @@ void MCMultiPlayer::SendFileReport(uint32_t to, std::string_view fileName, uint3
     SessionManager->SendMessageToPlayerGuaranteed(to, Outgoing(static_cast<uint32_t>(length + nameOffset + 1)), true);
 }
 
+void MCMultiPlayer::SendHeldUpdates()
+{
+    // Port-only (Redux HD): first, so a unit the script made is on the guests' maps before a strike or hit names it.
+    SendCoopEffects();
+    SendWorldStateUpdate();
+    SendMoverWeaponFireUpdate();
+    SendTurretWeaponFireUpdate();
+    SendWeaponHitUpdate();
+    SendMoverCriticalHitUpdate();
+}
+
 int32_t MCMultiPlayer::UpdateClients()
 {
     if (!InMission)
@@ -1372,14 +1416,13 @@ int32_t MCMultiPlayer::UpdateClients()
 
     if (NextWorldStateUpdateTime < ScenarioTime)
     {
-        // Port-only (Redux HD): first, so a unit the script made is on the guests' maps before a strike or hit names it.
-        SendCoopEffects();
-        SendWorldStateUpdate();
-        SendMoverWeaponFireUpdate();
-        SendTurretWeaponFireUpdate();
-        SendWeaponHitUpdate();
-        SendMoverCriticalHitUpdate();
+        SendHeldUpdates();
         NextWorldStateUpdateTime += WorldStateUpdateFrequency;
+
+        if (MCCoopIds::InForce())
+        {
+            SendCoopChanges();
+        }
 
         // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): the co-op host's digest every few seconds, after
         // the hits it holds have gone, so that a guest's state comes to it.
