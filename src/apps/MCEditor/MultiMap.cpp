@@ -73,7 +73,12 @@ namespace
         }
 
         std::string text((std::istreambuf_iterator<char>(save)), std::istreambuf_iterator<char>());
-        text.resize(std::min(text.size(), text.find(FIT_END)));
+
+        if (const size_t end = text.find(FIT_END); end != std::string::npos)
+        {
+            text.resize(end);
+        }
+
         return text;
     }
 
