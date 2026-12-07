@@ -3,6 +3,8 @@
 #include "TestGame.h"
 #include "engine/MCByteFlag.h"
 #include "iface/MCBattleModel.h"
+#include "iface/MCFriendlyMechIcon.h"
+#include "iface/MCLanceIcon.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCTacticalInterface.h"
 #include "main/MCMissionGlobals.h"
@@ -39,10 +41,11 @@ namespace
     /// </summary>
     /// <summary>
     /// Boots mission <paramref name="segment"/> (then <paramref name="setup"/>, if any), runs <see cref="StateFrames"/>
-    /// frames and folds each frame's MCTestGame::StateHash into one hash.
+    /// frames and folds each frame's MCTestGame::StateHash into one hash; <paramref name="eachFrame"/>, if any, after
+    /// each frame's hash, with the frame's number.
     /// </summary>
     uint32_t MissionStateHash(int32_t segment, int weather, const std::function<void()>& setup = {},
-                              int32_t stateFrames = StateFrames)
+                              int32_t stateFrames = StateFrames, const std::function<void(int32_t)>& eachFrame = {})
     {
         REQUIRE(MCTestGame::StartMission(segment));
         GHdWeather = weather;
@@ -61,6 +64,11 @@ namespace
             const uint32_t hash = MCTestGame::StateHash();
             frames = (frames ^ hash) * 0x01000193;
             distinct.insert(hash);
+
+            if (eachFrame)
+            {
+                eachFrame(frame);
+            }
         }
 
         std::cout << std::format("  mission {}: state 0x{:08x}\n", segment, frames);
@@ -84,7 +92,7 @@ namespace
     /// Mission 1's battle, staged, with <paramref name="play"/> in force from its start (MCWeatherPlay; its sight cut
     /// as the scenario's load cuts it): its state over <see cref="BattleFrames"/> frames.
     /// </summary>
-    uint32_t MissionOneBattle(const MCWeatherPlay& play)
+    uint32_t MissionOneBattle(const MCWeatherPlay& play, const std::function<void(int32_t)>& eachFrame = {})
     {
         const uint32_t state = MissionStateHash(
             1, HdWeatherOff,
@@ -100,7 +108,7 @@ namespace
 
                 REQUIRE(MCTestGame::OrderMissionOneAttack() != nullptr);
             },
-            BattleFrames);
+            BattleFrames, eachFrame);
         std::cout << std::format("  staged battle: 0x{:08x}\n", state);
         MCSetWeatherPlay({});
         return state;
@@ -108,6 +116,37 @@ namespace
 
     /// <summary>The staged battle without any weather's play (the original's play: its hash in the plain run's test).</summary>
     constexpr uint32_t BattleState = 0x596bbd27u;
+
+    /// <summary>
+    /// Port-only (Redux HD): what 1998's interface shows of the battle: each card's unit, lance, point and whether it is
+    /// active and shown, the lance icons' units, the map's page, whether it is away and whether the palette shows.
+    /// </summary>
+    std::string ClassicShows()
+    {
+        const std::shared_ptr<MCMechBar> bar = TacticalInterface()->MechBar.Lock();
+        const std::shared_ptr<MCTacticalMap> map = TacticalMap();
+        REQUIRE(bar != nullptr);
+        REQUIRE(map != nullptr);
+        std::string shows;
+
+        for (const std::shared_ptr<MCFriendlyMechIcon>& card : bar->Buttons())
+        {
+            shows +=
+                std::format("{} lance {}{}{}{}; ", card->PartId, card->Unit->Lance, card->Unit->IsPoint ? " point" : "",
+                            card->Unit->Active ? " active" : "", card->IsShowing() != 0 ? " shown" : "");
+        }
+
+        for (const std::shared_ptr<MCLanceIcon>& lance : bar->LanceIcons())
+        {
+            shows += std::format("lance {} {}; ", lance->LanceId, lance->NumActiveMovers);
+        }
+
+        return shows + std::format("page {} away {} palette {}", std::to_underlying(map->DisplayType()),
+                                   map->IsHidden() ? 1 : 0, map->PaletteFrame->IsShowing() != 0 ? 1 : 0);
+    }
+
+    /// <summary>The frames between switches of the interface style in the staged battle (20 seconds).</summary>
+    constexpr int32_t StyleSwitchFrames = 300;
 
     /// <summary>Port-only: the staged battle with <paramref name="play"/> plays out unlike the original's.</summary>
     void ChangesMissionOne(const MCWeatherPlay& play)
@@ -208,6 +247,50 @@ TEST_CASE_ISOLATED("game: mission 1's staged battle plays the same with none of 
         CHECK(TacticalInterface()->Battle().IsOpen());
         std::cout << std::format("  force: {} units\n", TacticalInterface()->Battle().Force.size());
         CHECK(!TacticalInterface()->Battle().Force.empty());
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): mission 1's staged battle with INTERFACE STYLE switched as it goes (each 20 seconds 1998's
+/// interface dropped or made again from the battle model, and once there and back at once) plays the recorded run, and
+/// 1998's interface made again shows what it showed: the cards, the lances, the page, the palette.
+/// </summary>
+TEST_CASE_ISOLATED("game: mission 1's staged battle plays the same with the interface style switched as it goes")
+{
+    if (MCTestGame::Available())
+    {
+        int32_t switches = 0;
+        const auto switchStyle = [&switches](int32_t frame)
+        {
+            if (frame % StyleSwitchFrames != StyleSwitchFrames - 1)
+            {
+                return;
+            }
+
+            const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+
+            if (iface->Style() == MCInterfaceStyle::Classic)
+            {
+                // There and back at once: 1998's interface made again shows what it did.
+                const std::string before = ClassicShows();
+                iface->SetStyle(MCInterfaceStyle::Modern);
+                CHECK(TacticalMap() == nullptr);
+                CHECK(iface->MechBar == nullptr);
+                iface->SetStyle(MCInterfaceStyle::Classic);
+                CHECK_EQ(ClassicShows(), before);
+                iface->SetStyle(MCInterfaceStyle::Modern);
+            }
+            else
+            {
+                iface->SetStyle(MCInterfaceStyle::Classic);
+            }
+
+            switches++;
+        };
+
+        CHECK_EQ(MissionOneBattle({}, switchStyle), BattleState);
+        std::cout << std::format("  style switched {} times\n", switches);
+        CHECK_EQ(switches, BattleFrames / StyleSwitchFrames);
     }
 }
 

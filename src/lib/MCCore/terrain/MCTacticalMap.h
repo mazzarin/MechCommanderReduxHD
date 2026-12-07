@@ -97,6 +97,8 @@ public:
     void Display() override;
 
     void HideMe(bool hide) override;
+    /// <summary>Port-only (Redux HD): puts the MFD away at once, as HideMe's slide leaves it (no sound, no slide).</summary>
+    void PlaceHidden();
 
     /// <summary>
     /// Builds the MFD at (<paramref name="xPos"/>, <paramref name="yPos"/>): the map picture's port, the backgrounds,

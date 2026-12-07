@@ -136,6 +136,14 @@ auto MCBattleModel::OpenFog(int32_t side, float revealMetersPerPixel) -> void
     MCRenderer::AddFrameSurface(FogPort->SharedBitmap(), true);
 }
 
+auto MCBattleModel::StartDeck() -> void
+{
+    Page = MCTacmapPage::Map;
+    DeckHidden = false;
+    PaletteShown = false;
+    DataObject.reset();
+}
+
 auto MCBattleModel::CloseFog() -> void
 {
     if (FogPort == nullptr)

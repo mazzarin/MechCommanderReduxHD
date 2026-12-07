@@ -30,6 +30,7 @@
 #include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
 #include "platform/MCFrameLog.h"
+#include "sound/MCRadioMessage.h"
 #include "sound/MCSoundSystem.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
@@ -41,6 +42,17 @@ namespace
     /// <c>iface.fit</c> has none: Windows' default.
     /// </summary>
     constexpr int16_t SystemDragWidth = 4;
+
+    /// <summary>Port-only (Redux HD): starts 1998's card <paramref name="icon"/> for <paramref name="unit"/>.</summary>
+    void StartCard(MCFriendlyMechIcon& icon, const std::shared_ptr<MCForceUnit>& unit)
+    {
+        icon.Unit = unit;
+        icon.Init(0, 0, 0x34, 0x2e, {});
+        icon.SetID(unit->PartId);
+    }
+
+    /// <summary>The depth of the tactical map over the battlefield's windows (a scenario's start sets it).</summary>
+    constexpr int32_t TacticalMapDepth = 0x50;
 
     /// <summary>
     /// The strike types <see cref="MCTacticalInterface::CallStrike"/> takes (artillery object type numbers), each with
@@ -139,8 +151,6 @@ auto MCTacticalInterface::MakeMechBar() -> void
 
 auto MCTacticalInterface::SetStyle(MCInterfaceStyle style) -> void
 {
-    Assert(!BattleOpen(), static_cast<uint32_t>(style), "the interface style changes between battles");
-
     if (style == _Style)
     {
         return;
@@ -150,11 +160,101 @@ auto MCTacticalInterface::SetStyle(MCInterfaceStyle style) -> void
 
     if (style == MCInterfaceStyle::Classic)
     {
-        MakeMechBar();
+        MakeClassic();
     }
     else
     {
-        CloseGuiObject(MechBar);
+        DropClassic();
+    }
+}
+
+auto MCTacticalInterface::MakeClassic() -> void
+{
+    MakeMechBar();
+
+    if (!BattleOpen())
+    {
+        return;
+    }
+
+    // The cards in the force's order, then the reserve's, as the scenario's start made them, then the lance icons.
+    const std::shared_ptr<MCMechBar> bar = MechBar.Lock();
+
+    for (const std::shared_ptr<MCForceUnit>& unit : _Battle->Force)
+    {
+        if (const MCGuiHandle<MCFriendlyMechIcon> button = bar->AddButton(
+                [&unit](MCFriendlyMechIcon& icon)
+                {
+                    StartCard(icon, unit);
+                    icon.ShowGuiWindow(unit->Active);
+                });
+            button != nullptr)
+        {
+            button->SetEventRoutine(MechIconHandleEvent);
+        }
+    }
+
+    for (const std::shared_ptr<MCForceUnit>& unit : _Battle->Reserve)
+    {
+        bar->AddReserveIcon(
+            [&unit](MCFriendlyMechIcon& icon)
+            {
+                StartCard(icon, unit);
+                icon.ShowGuiWindow(unit->Active);
+            });
+    }
+
+    bar->ShowGuiWindow(true);
+    bar->InitLances();
+
+    // The map, then what it shows from the model: the chat's lines (the window keeps the last that fit), the salvage,
+    // the DATA unit.
+    const std::expected<void, std::string> made = Terrain()->MakeTacticalMap();
+    Assert(made.has_value(), 0, "the interface style's switch could not make the tactical map");
+    const std::shared_ptr<MCTacticalMap> map = ::TacticalMap();
+    map->SetDepth(TacticalMapDepth);
+    map->ShowGuiWindow(true);
+    // The map's own making let go of them.
+    MakeOwnPartDiagrams();
+
+    if (map->ChatWindow != nullptr)
+    {
+        for (const std::string& line : _Battle->Chat)
+        {
+            map->ChatWindow->AddLine(line);
+        }
+    }
+
+    if (_Battle->ChatUnread)
+    {
+        map->BlinkChatTab();
+    }
+
+    map->RefreshSalvageList();
+
+    if (const std::shared_ptr<MCGameObject> data = _Battle->DataObject.lock(); data != nullptr)
+    {
+        map->SetID(data->PartId);
+    }
+
+    map->RefreshPage();
+}
+
+auto MCTacticalInterface::DropClassic() -> void
+{
+    // A pilot's movie plays in CLASSIC's map: it ends with it (the pilot's voice goes on).
+    if (const std::shared_ptr<MCSoundSystem> sound = SoundSystem();
+        sound != nullptr && sound->CurrentMessage != nullptr && !_Battle->Speaker.expired())
+    {
+        sound->CurrentMessage->CloseMovie();
+    }
+
+    _Battle->Speaker.reset();
+    CloseGuiObject(MechBar);
+
+    if (const std::shared_ptr<MCTerrain> terrain = Terrain(); terrain != nullptr)
+    {
+        terrain->DropTacticalMap();
     }
 }
 
@@ -348,7 +448,7 @@ auto MCTacticalInterface::StartScenario() -> void
 
     if (const std::shared_ptr<MCTacticalMap> map = ::TacticalMap(); map != nullptr)
     {
-        map->SetDepth(0x50);
+        map->SetDepth(TacticalMapDepth);
     }
 
     // DATA on the force's first unit (the bar's first card).
@@ -366,6 +466,14 @@ auto MCTacticalInterface::StartScenario() -> void
     // The new lance icons start unlinked, whatever the mission file's groups (the battle model keeps their links).
     _Battle->UnlinkLances();
 
+    MakeOwnPartDiagrams();
+    DragTarget.reset();
+    ForcingOrder = false;
+    TakePlayerKeys();
+}
+
+auto MCTacticalInterface::MakeOwnPartDiagrams() const -> void
+{
     // Port-only: the player's units' part diagrams made ahead as line art, for the DATA page.
     std::vector<int32_t> ownUnits;
 
@@ -375,9 +483,6 @@ auto MCTacticalInterface::StartScenario() -> void
     }
 
     MCTacticalMap::MakePartDiagramsAhead(ownUnits);
-    DragTarget.reset();
-    ForcingOrder = false;
-    TakePlayerKeys();
 }
 
 auto MCTacticalInterface::TakePlayerKeys() -> void
@@ -425,9 +530,7 @@ auto MCTacticalInterface::AddMech(int32_t partId, int32_t lance, bool active, bo
     const std::shared_ptr<MCForceUnit> unit = MCBattleModel::MakeUnit(partId);
     const auto setUp = [&](MCFriendlyMechIcon& icon)
     {
-        icon.Unit = unit;
-        icon.Init(0, 0, 0x34, 0x2e, {});
-        icon.SetID(partId);
+        StartCard(icon, unit);
         unit->Active = active;
         icon.ShowGuiWindow(active);
         unit->Lance = onBar ? lance : NoLance;

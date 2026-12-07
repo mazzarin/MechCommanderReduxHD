@@ -567,7 +567,6 @@ auto MCTacticalMap::ReleaseStatusLine() -> void
 auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
 {
     Zoom = 1;
-    TacticalInterface()->Battle().DataObject.reset();
     ZoomOffset = 0;
     MCHdArt::SetLineArtFrames({}, MCHdArt::LineArtSet::PartDiagram);
     PartShapes = {};
@@ -800,8 +799,7 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
             frame.SetDepth(10);
             frame.SetBackground("mfdcwn00.tga");
         });
-    PaletteFrame->ShowGuiWindow(false);
-    TacticalInterface()->Battle().PaletteShown = false;
+    PaletteFrame->ShowGuiWindow(TacticalInterface()->Battle().PaletteShown);
     PaletteBottom = PaletteFrame->CreateChild<MCGuiObject>(
         [width = PaletteFrame->Width()](MCGuiObject& bottom)
         {
@@ -901,8 +899,13 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
 
     ScrollX = 0;
     ScrollY = 0;
-    SetDisplayType(MCTacmapPage::Map);
-    TacticalInterface()->Battle().DeckHidden = false;
+    // The deck as the battle model has it: its page, and out or away (a map made again as the style switches).
+    SetDisplayType(TacticalInterface()->Battle().Page);
+
+    if (TacticalInterface()->Battle().DeckHidden)
+    {
+        PlaceHidden();
+    }
 
     // The map area, as rectangles and as a pane on the MFD's window.
     MapPane.Window = DisplayPort->Frame().Window;
@@ -1466,6 +1469,16 @@ auto MCTacticalMap::HideMe(bool hide) -> void
     Hidden = false;
     TacticalInterface()->Battle().DeckHidden = false;
     HideOffset = HomeX != GlobalX() ? HomeX - GlobalX() : HomeY - GlobalY();
+}
+
+auto MCTacticalMap::PlaceHidden() -> void
+{
+    // Where HideMe's slide comes to rest, at once and without its sound.
+    HomeX = GlobalX();
+    HomeY = GlobalY();
+    Hidden = true;
+    HideOffset = 0;
+    MoveTo(X() + (2 - GlobalX()) - Width(), Y(), true);
 }
 
 auto MCTacmapProjection::WorldToMap(MCVector3D& pos, bool scrolled) const -> void

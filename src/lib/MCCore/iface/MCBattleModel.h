@@ -138,6 +138,11 @@ public:
     void OpenFog(int32_t side, float revealMetersPerPixel);
     /// <summary>Drops the fog port, the frame surface first (its pixels are the visible bits').</summary>
     void CloseFog();
+    /// <summary>
+    /// A map's deck as it starts, whichever style draws it: on its map page, out, the palette away (windows.fit brings
+    /// it back), no DATA unit. The terrain calls it as a map loads, after <see cref="OpenFog"/>.
+    /// </summary>
+    void StartDeck();
     /// <summary>Whether the fog is open: a map is loaded (<see cref="OpenFog"/>).</summary>
     bool IsOpen() const { return FogPort != nullptr; }
 

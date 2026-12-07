@@ -98,8 +98,9 @@ public:
     /// <summary>Port-only (Redux HD): the interface style, whether 1998's map, bar and cards are made.</summary>
     MCInterfaceStyle Style() const { return _Style; }
     /// <summary>
-    /// Port-only (Redux HD): sets the style between battles: CLASSIC makes the mech bar, MODERN drops it, and a map
-    /// loaded after makes the tactical map with CLASSIC only (MCTerrain).
+    /// Port-only (Redux HD): switches the style at once, mid-battle too: CLASSIC makes the mech bar and, in a battle,
+    /// its cards and the tactical map from the battle model; MODERN drops them. What is going on stays: the force, the
+    /// picked units, an armed support or order, the open page (SPEC-menus.md).
     /// </summary>
     void SetStyle(MCInterfaceStyle style);
 
@@ -332,6 +333,12 @@ public:
 private:
     /// <summary>Makes the mech bar along the screen's bottom, hidden until a scenario starts.</summary>
     void MakeMechBar();
+    /// <summary>Makes 1998's interface: the mech bar and, in a battle, its cards and the tactical map, from the model.</summary>
+    void MakeClassic();
+    /// <summary>Drops 1998's interface: the bar, its cards and the tactical map (and the pilot's movie in it).</summary>
+    void DropClassic();
+    /// <summary>Port-only: makes the force's units' part diagrams ahead as line art, for the DATA page.</summary>
+    void MakeOwnPartDiagrams() const;
     /// <summary>
     /// A chat line arrived: while the chat page isn't on show it is unread (its tab blinks), and the chat sound plays.
     /// </summary>

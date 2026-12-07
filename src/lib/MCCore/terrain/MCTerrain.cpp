@@ -172,6 +172,32 @@ auto MCTerrain::Unload() -> void
     }
 }
 
+auto MCTerrain::MakeTacticalMap() -> std::expected<void, std::string>
+{
+    const std::expected<MCGuiHandle<MCTacticalMap>, int32_t> map = ScreenWindow()->TryCreateChild<MCTacticalMap>(
+        [this](MCTacticalMap& made)
+        {
+            // Stored first: the map's Init reaches itself through TacticalMap().
+            TacticalMap = made.WeakAs<MCTacticalMap>();
+            return made.Init(0, 0);
+        });
+
+    if (!map.has_value())
+    {
+        return std::unexpected(std::format("could not build the tactical map ({})", map.error()));
+    }
+
+    TacticalMap = *map;
+    TacticalMap->RefreshPage();
+    return {};
+}
+
+auto MCTerrain::DropTacticalMap() -> void
+{
+    CloseGuiObject(TacticalMap);
+    TacticalMap = {};
+}
+
 auto MCTerrain::SetGeometry(int32_t verticesBlockSide, int32_t blocksMapSide, float metersPerVertex,
                             float metersPerElevLevel) -> void
 {
@@ -348,25 +374,15 @@ auto MCTerrain::Load(std::string_view fileName) -> std::expected<void, std::stri
     const int32_t mapVertexSide = VerticesBlockSide * BlocksMapSide;
     tactical->Battle().OpenFog(mapVertexSide, MCTacmapLayout::MapDiagonalMeters(mapVertexSide, MetersPerVertex) *
                                                   MCTacmapLayout::DiagonalToPixels);
+    tactical->Battle().StartDeck();
 
     // 1998's tactical map, CLASSIC's only.
     if (tactical->Style() == MCInterfaceStyle::Classic)
     {
-        const std::expected<MCGuiHandle<MCTacticalMap>, int32_t> map = ScreenWindow()->TryCreateChild<MCTacticalMap>(
-            [this](MCTacticalMap& made)
-            {
-                // Stored first: the map's Init reaches itself through TacticalMap().
-                TacticalMap = made.WeakAs<MCTacticalMap>();
-                return made.Init(0, 0);
-            });
-
-        if (!map.has_value())
+        if (std::expected<void, std::string> made = MakeTacticalMap(); !made.has_value())
         {
-            return std::unexpected("could not build the tactical map");
+            return made;
         }
-
-        TacticalMap = *map;
-        TacticalMap->RefreshPage();
     }
 
     terrainFile.Close();
