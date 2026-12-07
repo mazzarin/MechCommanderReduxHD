@@ -1149,12 +1149,6 @@ MCCoopSeatInUse::~MCCoopSeatInUse()
 
 std::optional<size_t> MCCoopCampaign::Seat(std::string_view key, std::string_view name, uint32_t player)
 {
-    // A player seated under another key leaves that seat first: one player sits in one seat.
-    if (const std::optional<size_t> sitting = SeatOf(player); sitting.has_value() && Seats[*sitting].Key != key)
-    {
-        Leave(player);
-    }
-
     const auto sitDown = [&](size_t seat)
     {
         MCCoopSeat& taken = Seats[seat];
@@ -1164,6 +1158,18 @@ std::optional<size_t> MCCoopCampaign::Seat(std::string_view key, std::string_vie
         taken.Player = player;
         return seat;
     };
+
+    // One player sits in one seat: seated under this key (none included), the player keeps it; under another, leaves it
+    // first.
+    if (const std::optional<size_t> sitting = SeatOf(player); sitting.has_value())
+    {
+        if (Seats[*sitting].Key == key)
+        {
+            return sitDown(*sitting);
+        }
+
+        Leave(player);
+    }
 
     // The seat kept for the key, unless another player sits there now.
     if (!key.empty())

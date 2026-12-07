@@ -322,6 +322,9 @@ TEST_CASE("co-op seats: a newcomer takes the first seat whose player is away, ne
     CHECK(campaign.Leave(DeePlayer));
     campaign.Seats[1].Key.clear();
     CHECK_EQ(campaign.Seat({}, Ann, AnnPlayer), std::optional<size_t>(1));
+    // Asked again, still the one seat: never a second as a newcomer's.
+    CHECK_EQ(campaign.Seat({}, Ann, AnnPlayer), std::optional<size_t>(1));
+    CHECK_EQ(std::ranges::count_if(campaign.Seats, [](const MCCoopSeat& seat) { return seat.Player == AnnPlayer; }), 1);
     CHECK(campaign.Leave(AnnPlayer));
     CHECK_EQ(campaign.Seat(DeeKey, Dee, DeePlayer), std::optional<size_t>(1));
     CHECK_EQ(campaign.Seats[1].Key, std::string(DeeKey));
