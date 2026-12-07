@@ -447,6 +447,60 @@ TEST_CASE("mco seats: MCO's room lines the host brings into the session: its wai
     CHECK(MCMcoSeats::SessionLinesOf(chat, 0, {}, {}, {}).empty());
 }
 
+/// <summary>
+/// Port-only (Redux HD; the REMATCH live checks, 7 Dec: "MAC has left the game." then "MAC left."): one of the game's
+/// players whose seat waited in MCO's room a moment (the rematch's step, its game gone before its seat) isn't said to
+/// leave MCO's room: the game said it left. One that waited and never played is.
+/// </summary>
+TEST_CASE("mco seats: one of the game's players whose seat once waited isn't said to leave MCO's room as its game goes")
+{
+    // MAC's seat waits a moment before its guest's word, then MAC plays; KERENSKY waits throughout.
+    std::set<std::string> waited;
+    MCMcoSeats::NoteWaited(waited, {"MAC", "KERENSKY"}, {"LAPTOP"});
+    MCMcoSeats::NoteWaited(waited, {"KERENSKY"}, {"LAPTOP", "MAC"});
+    // MAC's DONE: out of the game, its seat gone from MCO's room a poll later; KERENSKY leaves too.
+    MCMcoSeats::NoteWaited(waited, {"KERENSKY"}, {"LAPTOP"});
+    const std::vector<MCMcoChatLine> chat{
+        {.Id = 1, .Text = "MAC left the room.", .Event = "left", .About = "MAC"},
+        {.Id = 2, .Text = "KERENSKY left the room.", .Event = "left", .About = "KERENSKY"},
+    };
+
+    CHECK((MCMcoSeats::SessionLinesOf(chat, 0, {}, {}, waited) == std::vector<std::string>{"KERENSKY left."}));
+    // One of the game's players waiting again (its game gone, its seat staying in MCO's room) has waited once more.
+    MCMcoSeats::NoteWaited(waited, {"MAC"}, {"LAPTOP"});
+    CHECK(waited.contains("MAC"));
+}
+
+/// <summary>
+/// Port-only (Redux HD; the REMATCH live checks, 7 Dec): the seat of one of the game's players gone from it a moment
+/// ago, still in MCO's room till the host hears it leave, isn't one of MCO's waiting players (held a place, listed, said to
+/// leave); past MCMcoSeats::DepartWait, one still there waits as MCO's players do.
+/// </summary>
+TEST_CASE("mco seats: the seat of one of the game's players just gone from it isn't MCO's waiting player for a while")
+{
+    using Clock = std::chrono::steady_clock;
+    const Clock::time_point now = Clock::now();
+    std::map<std::string, Clock::time_point> departed{{"m", now - std::chrono::seconds(1)},
+                                                      {"o", now - MCMcoSeats::DepartWait}};
+    const std::set<std::string> departing = MCMcoSeats::Departing(departed, now);
+    CHECK((departing == std::set<std::string>{"m"}));
+    CHECK((departed.size() == 1 && departed.contains("m")));
+
+    const std::vector<MCMcoApi::MCRoomPlayer> seats{
+        {.ClientId = "a", .Username = "LAPTOP", .Ready = true, .Host = true},
+        {.ClientId = "m", .Username = "MAC", .Ready = true},
+        {.ClientId = "k", .Username = "KERENSKY", .Ready = false},
+    };
+
+    using MCMcoSeats::MCWaiting;
+    const std::vector<MCWaiting> kerensky{{.Name = "KERENSKY", .Ready = false, .ClientId = "k"}};
+    CHECK((MCMcoSeats::WaitingIn(seats, departing, {}) == kerensky));
+    const std::vector<MCWaiting> both{{.Name = "MAC", .Ready = true, .ClientId = "m"},
+                                      {.Name = "KERENSKY", .Ready = false, .ClientId = "k"}};
+    CHECK((MCMcoSeats::WaitingIn(seats, MCMcoSeats::Departing(departed, now + MCMcoSeats::DepartWait), {}) == both));
+    CHECK(departed.empty());
+}
+
 TEST_CASE("mco seats: a line of the host's MCO room reaches its guests whole, never with the chat's codes")
 {
     MCMPMcoChatMessage message = MCMcoSeats::ChatMessage("CLANNER: anyone up for a match");

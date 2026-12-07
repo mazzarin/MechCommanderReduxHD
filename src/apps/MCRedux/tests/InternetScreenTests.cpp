@@ -32,6 +32,7 @@
 #include "network/MCRoomEnd.h"
 #include "main/MCGameContext.h"
 #include "main/MCLogistics.h"
+#include "mission/MCMission.h"
 #include "network/MCInternetGame.h"
 #include "network/MCMultiPlayer.h"
 #include "platform/MCNetSwitch.h"
@@ -1517,6 +1518,63 @@ TEST_CASE_ISOLATED("game: an internet host's REMATCH hosts its room again on the
     CHECK(!GlobalLog()->Room.MissionFile.empty());
     CHECK(DialogText().empty());
     SaveShot("internet 14 rematch", ScreenHash());
+}
+
+/// <summary>
+/// Port-only (Redux HD; the REMATCH live check, 7 Dec: the list lost Arena's name 167 and 91 s into two battles, as the
+/// laptop's loads ended): an internet host's room keeps its mission on the service's list all its battle, though its
+/// room's screens go as its mission starts (MCMission::StartScenario).
+/// </summary>
+TEST_CASE_ISOLATED("game: an internet host's room keeps its mission on the service's list once its battle has started")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t BattleFrames = 30;
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCServicesScope scope(list, service);
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCGamesScreen& screen = OpenInternetScreen(list);
+    HostFrom(screen);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    GlobalLog()->Room.LoadMission("ARENA");
+    REQUIRE(SettleUntil([] { return DialogText().empty(); }));
+    const auto listedMission = [&service]
+    {
+        const std::optional<Json> room = service.Room();
+        return room.has_value() ? room->value("mission", std::string()) : std::string();
+    };
+
+    REQUIRE(SettleUntil([&] { return !listedMission().empty(); }));
+    const std::string mission = listedMission();
+
+    // The match starts (its lock and its hook), in battle on the list; then its mission, the room's screens let go. The
+    // campaign's first mission stands in for it, started as a campaign's (the multiplayer game set aside meanwhile), then
+    // played as the match's.
+    REQUIRE(manager.LockSession());
+    MCRoomEnd::MatchStarts();
+    REQUIRE(SettleUntil([&] { return service.Room()->at("battle") == true; }));
+    const std::shared_ptr<MCMultiPlayer> host = MultiPlayer();
+    MCGameContext::Current().SetMultiPlayer(nullptr);
+    const bool started = MCTestGame::StartCampaignMission();
+    MCGameContext::Current().SetMultiPlayer(host);
+    REQUIRE(started);
+    REQUIRE(GlobalLog() == nullptr);
+    host->InMission = true;
+    IsMPlayerGame = true;
+
+    for (int32_t frame = 0; frame < BattleFrames; frame++)
+    {
+        Step();
+    }
+
+    CHECK(service.Room()->at("battle") == true);
+    CHECK_EQ(listedMission(), mission);
+    IsMPlayerGame = false;
 }
 
 /// <summary>
