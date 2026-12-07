@@ -3934,6 +3934,30 @@ TEST_CASE("network: a match map's computer units go into the start file under ea
     CHECK_EQ(MCFeaturesShown(MCMatchFeature::ComputerUnits), std::string("UNITS"));
 }
 
+namespace
+{
+    /// <summary>The match's computer units <paramref name="mission"/> gives, and the report the game stopped with, if it did.</summary>
+    std::pair<MCComputerUnits, std::optional<std::string>> ReadUnitsOrStop(MCFitIniFile& mission)
+    {
+        MCComputerUnits units;
+        std::optional<std::string> stopped;
+        // The game's stop, thrown to end the read here rather than the process.
+        MCFatalHook = [](std::string_view report) { throw std::runtime_error(std::string(report)); };
+
+        try
+        {
+            units = MCReadComputerUnits(mission);
+        }
+        catch (const std::runtime_error& stop)
+        {
+            stopped = stop.what();
+        }
+
+        MCFatalHook = nullptr;
+        return {std::move(units), std::move(stopped)};
+    }
+}
+
 /// <summary>
 /// Port-only (Redux HD): a match map whose room packet says it has computer units over a mission with no [Parts] block
 /// (the editor's Quick Save wrote the one and not the other) plays without them: every game's start file is written
@@ -3946,21 +3970,7 @@ TEST_CASE("network: a match map's mission with no Parts block has no computer un
     files.AddFile("data\\missions\\noparts.fit", "FITini\r\n[Warriors]\r\nul NumWarriors = 0\r\nFITend\r\n");
     MCFitIniFile file;
     REQUIRE_EQ(file.Open("data\\missions\\noparts.fit"), 0);
-    std::optional<std::string> stopped;
-    MCComputerUnits units;
-    // The game's stop, thrown to end the read here rather than the process.
-    MCFatalHook = [](std::string_view report) { throw std::runtime_error(std::string(report)); };
-
-    try
-    {
-        units = MCReadComputerUnits(file);
-    }
-    catch (const std::runtime_error& stop)
-    {
-        stopped = stop.what();
-    }
-
-    MCFatalHook = nullptr;
+    const auto [units, stopped] = ReadUnitsOrStop(file);
     CHECK_EQ(stopped.value_or(""), std::string());
     CHECK(units.Units.empty());
     CHECK(std::ranges::all_of(units.Groups, [](const auto& groups) { return groups.empty(); }));
@@ -4093,6 +4103,33 @@ TEST_CASE("network: a match map's computer units carry their orders into the sta
     CHECK_EQ(failed.Result, UnknownStaticType);
     const MCBrainParameters before{.Cells = {{.Cell = 2, .Value = 7}}, .Statics = {{.Name = "A", .Value = 1}}};
     CHECK(failed.Parameters == std::optional(before));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a match map whose mission names an orders file no game has (a map shipped without its
+/// &lt;mission&gt;Params.fit) plays its units without orders, as a game before the orders played it, where every game
+/// in the match stopped at its start.
+/// </summary>
+TEST_CASE(
+    "network: a match map's computer units whose orders file is missing play without orders, and the game goes on")
+{
+    MCTestContextScope scope;
+    MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+    files.AddFile("data\\missions\\noorders.fit",
+                  "FITini\r\n[Warriors]\r\nul NumWarriors = 1\r\nst BrainParameterFile = \"goneParams\"\r\n"
+                  "[Warrior1]\r\nst Profile = \"PMW00031\"\r\nst Brain = \"DredPatrol01\"\r\n"
+                  "[Parts]\r\nul NumParts = 1\r\n[Part1]\r\nul ObjectNumber = 15\r\nul ControlType = 2\r\n"
+                  "b PlayerPart = False\r\nul ControlDataType = 1\r\nc MyIcon = 0\r\nc TeamID = 1\r\n"
+                  "c CommanderID = 1\r\nst ObjectProfile = \"PM200400\"\r\nul Pilot = 1\r\nf PositionX = 100\r\n"
+                  "f PositionY = -40\r\nf PositionZ = -1.0\r\nf Rotation = 90\r\nul Gesture = 2\r\n"
+                  "f Velocity = 0.0\r\nl Active = 1\r\nl Exists = 1\r\nFITend\r\n");
+    MCFitIniFile file;
+    REQUIRE_EQ(file.Open("data\\missions\\noorders.fit"), 0);
+    const auto [units, stopped] = ReadUnitsOrStop(file);
+    CHECK_EQ(stopped.value_or(""), std::string());
+    REQUIRE_EQ(units.Units.size(), 1u);
+    CHECK(!units.Units[0].Orders.has_value());
+    CHECK(MCWriteComputerUnits(units, 9, 12, 2).Orders.empty());
 }
 
 /// <summary>
