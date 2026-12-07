@@ -691,8 +691,8 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     SettleWindow();
 
     // CAMPAIGNS, a screen of its own: MechCommander Gold's two, the original (its save) picked, its page the briefing map
-    // of the mission its CONTINUE plays, LOAD and NEW CAMPAIGN before it; the expansion, not started, NEW CAMPAIGN alone,
-    // its first mission's map.
+    // of the mission its CONTINUE plays, CO-OP, LOAD and NEW CAMPAIGN before it; the expansion, not started, CO-OP and
+    // NEW CAMPAIGN, its first mission's map.
     Click(MCMainPanel::Main, "campaigns");
     REQUIRE(OnCampaigns());
     MCCampaignsScreen& screen = CampaignsScreen();
@@ -714,7 +714,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK(MCRemadeTest::Visible(screen, "load-saves"));
     CHECK(MCRemadeTest::Visible(screen, "new"));
     CHECK_EQ(screen.PictureSource(), "map:mis0101");
-    CheckFrames(*display, "campaigns", {0x4be70b83, 0xe2dc188c, 0x2c11b5a0});
+    CheckFrames(*display, "campaigns", {0x0525bd88, 0x22589a34, 0x99473712});
     screen.Pick(1);
     SettleWindow();
     CHECK_EQ(MCRemadeTest::Words(screen, "page-name"), "Desperate Measures");
@@ -722,7 +722,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK(!MCRemadeTest::Visible(screen, "load-saves"));
     CHECK(!MCRemadeTest::Visible(screen, "new"));
     CHECK_EQ(screen.PictureSource(), "map:MCX0101");
-    CheckFrames(*display, "campaigns_new", {0x91227747, 0x397bdeb3, 0x3e49403c});
+    CheckFrames(*display, "campaigns_new", {0xba4ce064, 0x6dc62c3f, 0xe48be153});
 
     // Port-only (SPEC-campaigns.md): a fan campaign's package as the updater has it, after the release's two: not got (its
     // size and GET), downloading (its sentence and meter, STOP plain, as UPDATE's), failed for want of space (RETRY).

@@ -16,6 +16,7 @@
 #include "lib/MCFastFileSet.h"
 #include "logistics/MCSoloMissions.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCCoopCampaign.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuDialog.h"
@@ -211,10 +212,12 @@ namespace MCTestGame
         const std::string pinned = std::format("data\\{}\\", PinnedSaveFolder);
 
         // The save folder also holds what the game ships there (campaign starts, solo missions, multiplayer maps):
-        // copies of all of it but the saves.
+        // copies of all of it but the saves, and (port-only, Redux HD) the co-op campaigns kept, which LOAD GAME lists.
         for (const std::string& file : MCFileSystem::FindFiles(GamePath(_Kept, "*")))
         {
-            if (MCPort::StrICmp(std::filesystem::path(file).extension().string(), SaveExtension) != 0)
+            if (const std::string extension = std::filesystem::path(file).extension().string();
+                MCPort::StrICmp(extension, SaveExtension) != 0 &&
+                MCPort::StrICmp(extension, MCCoopCampaign::CopyExtension) != 0)
             {
                 MCTest::Scope scope(std::format("pinning the saves: copying {}", file));
                 REQUIRE(MCFileSystem::CopyFile(_Kept + file, pinned + file));

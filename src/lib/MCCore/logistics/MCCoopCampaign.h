@@ -224,12 +224,15 @@ enum class MCCoopKept : uint8_t
 /// Version, Id, Serial, Planet, Mission, DealTurn, Seats, Openings, then for each seat [Seat<i>n</i>] Key, Name and the
 /// SHA-256 of its image (Digest), and for each opening [Opening<i>n</i>] Digest; then each seat's image
 /// (MCCoopCompany::Image), then each opening's, raw. A game keeps the newest copy of each campaign in its save folder,
-/// as <i>Id</i>.coop (LOAD GAME lists .sav files only).
+/// as <i>Id</i>.coop (the saves list, MCSaves, reads .sav files only; LOAD GAME lists the copies beside them).
 /// </remarks>
 struct MCCoopCampaign
 {
     /// <summary>The most players a co-op campaign seats.</summary>
     static constexpr size_t MostSeats = 3;
+
+    /// <summary>A kept copy's extension in the save folder (<i>Id</i>.coop; the saves' is .sav).</summary>
+    static constexpr std::string_view CopyExtension = ".coop";
 
     /// <summary>
     /// Seats the player with key <paramref name="key"/>, named <paramref name="name"/>, the session's player

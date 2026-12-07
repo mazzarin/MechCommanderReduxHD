@@ -2273,7 +2273,7 @@ TEST_CASE_ISOLATED(
 
     // A co-op campaign kept, saved between the two: listed between them.
     const std::string kept = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, CoopNames, CoopMission);
-    std::filesystem::last_write_time(MCFileSystem::Resolve(GamePath(SavePath, kept, ".coop")),
+    std::filesystem::last_write_time(MCFileSystem::Resolve(GamePath(SavePath, kept, MCCoopCampaign::CopyExtension)),
                                      std::filesystem::file_time_type::clock::now() -
                                          std::chrono::seconds(CoopSavedAgo));
     REQUIRE(MCScreenFlow::Open(MCMenuScreens::Load()));
