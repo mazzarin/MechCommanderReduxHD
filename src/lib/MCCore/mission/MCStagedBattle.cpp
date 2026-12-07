@@ -3590,11 +3590,11 @@ void MCStaging::SendLanceAt(const std::shared_ptr<MCMover>& target)
 
     iface->ClearMechSelection();
 
-    for (const std::shared_ptr<MCFriendlyMechIcon>& button : iface->MechBar->Buttons())
+    for (const std::shared_ptr<MCForceUnit>& unit : iface->Battle().Force)
     {
-        if (button->Unit->Active)
+        if (unit->Active)
         {
-            iface->SelectMech(button->PartId);
+            iface->SelectMech(unit->PartId);
         }
     }
 

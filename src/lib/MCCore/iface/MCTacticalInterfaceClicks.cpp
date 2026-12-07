@@ -269,9 +269,9 @@ auto MCTacticalInterface::HandleMouse(MCGuiEvent& event) -> void
                 const auto top = static_cast<int32_t>(std::min(box[1], box[3]));
                 const auto bottom = static_cast<int32_t>(box[3] < box[1] ? box[1] : box[3]);
 
-                for (const std::shared_ptr<MCFriendlyMechIcon>& button : MechBar->Buttons())
+                for (const std::shared_ptr<MCForceUnit>& unit : _Battle->Force)
                 {
-                    const std::shared_ptr<MCBaseObject> member = LockObject(button->Mover);
+                    const std::shared_ptr<MCBaseObject> member = LockObject(unit->Mover);
 
                     if (member == nullptr || member->GetAppearance() == nullptr)
                     {
@@ -289,8 +289,8 @@ auto MCTacticalInterface::HandleMouse(MCGuiEvent& event) -> void
 
                     if (x >= left && x < right && y >= top && y < bottom)
                     {
-                        SelectMech(button->PartId);
-                        CommandParser->AddSubject(button->PartId);
+                        SelectMech(unit->PartId);
+                        CommandParser->AddSubject(unit->PartId);
                     }
                 }
 

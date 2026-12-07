@@ -475,6 +475,7 @@ auto MCFriendlyMechIcon::SetID(int32_t newPartId) -> void
     NumParts = shown->NumBodyLocations();
     Mover = object;
     PartId = newPartId;
+    Unit->Mover = object;
 
     // Port-only (the first-use rule): a portrait the icon shows already isn't read again.
     if (shown->GetPilot() != nullptr && !shown->GetPilot()->Picture.empty() &&

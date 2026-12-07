@@ -427,11 +427,11 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
 
                     if (button->Unit->IsPoint)
                     {
-                        for (const std::shared_ptr<MCFriendlyMechIcon>& other : MechBar->Buttons())
+                        for (const std::shared_ptr<MCForceUnit>& other : _Battle->Force)
                         {
-                            if (other != button && other->Unit->Lance == button->Unit->Lance)
+                            if (other != button->Unit && other->Lance == button->Unit->Lance)
                             {
-                                other->Unit->Lance = NoLance;
+                                other->Lance = NoLance;
                             }
                         }
                     }

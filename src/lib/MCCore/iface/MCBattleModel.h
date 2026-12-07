@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+class MCBaseObject;
 class MCGameObject;
 class MCGuiPort;
 
@@ -53,6 +54,8 @@ struct MCForceUnit
 {
     /// <summary>The unit's part id.</summary>
     int32_t PartId = 0;
+    /// <summary>The unit (none once it left the world), as its card shows it.</summary>
+    std::weak_ptr<MCBaseObject> Mover;
     /// <summary>Its lance (0-3), or <see cref="NoLance"/>; indexes the cards' lance colours.</summary>
     int32_t Lance = NoLance;
     /// <summary>Whether it is its lance's point (leader).</summary>

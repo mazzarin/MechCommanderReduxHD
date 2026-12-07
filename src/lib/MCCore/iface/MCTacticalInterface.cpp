@@ -61,12 +61,12 @@ namespace
         {0x204, {3, 7}},
     });
 
-    /// <summary>Each live mech bar mover, in the bar's order.</summary>
-    template <typename Visit> void ForEachLiveBarMover(const MCMechBar& bar, Visit visit)
+    /// <summary>Each live unit of the force, in its order (the bar's).</summary>
+    template <typename Visit> void ForEachLiveBarMover(const MCBattleModel& battle, Visit visit)
     {
-        for (const std::shared_ptr<MCFriendlyMechIcon>& button : bar.Buttons())
+        for (const std::shared_ptr<MCForceUnit>& unit : battle.Force)
         {
-            const auto mover = std::static_pointer_cast<MCMover>(LockObject(button->Mover));
+            const auto mover = std::static_pointer_cast<MCMover>(LockObject(unit->Mover));
 
             if (mover != nullptr && mover->IsDisabled() == 0)
             {
@@ -305,9 +305,9 @@ auto MCTacticalInterface::StartScenario() -> void
     // Port-only: the player's units' part diagrams made ahead as line art, for the DATA page.
     std::vector<int32_t> ownUnits;
 
-    for (const std::shared_ptr<MCFriendlyMechIcon>& icon : MechBar->Buttons())
+    for (const std::shared_ptr<MCForceUnit>& unit : _Battle->Force)
     {
-        ownUnits.push_back(icon->PartId);
+        ownUnits.push_back(unit->PartId);
     }
 
     MCTacticalMap::MakePartDiagramsAhead(ownUnits);
@@ -539,9 +539,9 @@ auto MCTacticalInterface::SetUnit(int32_t groupId, std::span<const std::shared_p
     }
 
     // Relink every icon to its lance and mark the points.
-    for (const std::shared_ptr<MCFriendlyMechIcon>& button : MechBar->Buttons())
+    for (const std::shared_ptr<MCForceUnit>& unit : _Battle->Force)
     {
-        button->Unit->Lance = NoLance;
+        unit->Lance = NoLance;
     }
 
     for (int32_t lance = 0; lance < static_cast<int32_t>(MCMechBar::NumLances); lance++)
@@ -552,13 +552,13 @@ auto MCTacticalInterface::SetUnit(int32_t groupId, std::span<const std::shared_p
         {
             if (member != nullptr)
             {
-                MechBar->GetButtonFromID(member->PartId)->Unit->Lance = lance;
+                _Battle->FindUnit(member->PartId)->Lance = lance;
             }
         }
 
         if (std::shared_ptr<MCMover> point = group->GetPoint(); point != nullptr)
         {
-            MechBar->GetButtonFromID(point->PartId)->Unit->IsPoint = true;
+            _Battle->FindUnit(point->PartId)->IsPoint = true;
         }
 
         // Original behaviour: marks the lance icon of groupId each time, not that of the lance just relinked.
@@ -601,7 +601,7 @@ auto MCTacticalInterface::TagMover(MCFloatHelp& tag, MCGameObject& mover) -> voi
 
 auto MCTacticalInterface::CheatHealAll() const -> void
 {
-    ForEachLiveBarMover(*MechBar,
+    ForEachLiveBarMover(*_Battle,
                         [](MCMover& mover)
                         {
                             for (int32_t j = 0; j < mover.NumArmorLocations(); j++)
@@ -640,7 +640,7 @@ auto MCTacticalInterface::CheatHealAll() const -> void
 
 auto MCTacticalInterface::CheatDeadEye() const -> void
 {
-    ForEachLiveBarMover(*MechBar,
+    ForEachLiveBarMover(*_Battle,
                         [](MCMover& mover)
                         {
                             if (mover.GetPilot() != nullptr)

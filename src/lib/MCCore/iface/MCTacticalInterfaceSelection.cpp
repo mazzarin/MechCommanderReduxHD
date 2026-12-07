@@ -230,9 +230,9 @@ auto MCTacticalInterface::ClearMechSelection() -> void
 {
     if (Mission() != nullptr && Mission()->ScenarioCallback != nullptr)
     {
-        for (const std::shared_ptr<MCFriendlyMechIcon>& icon : MechBar->Buttons())
+        for (const std::shared_ptr<MCForceUnit>& unit : _Battle->Force)
         {
-            if (const std::shared_ptr<MCBaseObject> mover = LockObject(icon->Mover); mover != nullptr)
+            if (const std::shared_ptr<MCBaseObject> mover = LockObject(unit->Mover); mover != nullptr)
             {
                 SendSelectionEvent(*mover, 0x1d);
             }
@@ -246,7 +246,7 @@ auto MCTacticalInterface::ClearMechSelection() -> void
 
 auto MCTacticalInterface::IsOurs(int32_t partId) const -> bool
 {
-    return MechBar->GetButtonFromID(partId) != nullptr;
+    return _Battle->FindUnit(partId) != nullptr;
 }
 
 auto MCTacticalInterface::AnySelected(bool armed) const -> bool
