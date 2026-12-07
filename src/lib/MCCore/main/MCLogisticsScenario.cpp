@@ -15,6 +15,7 @@
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
+#include "object/MCMoverGroup.h"
 
 namespace
 {
@@ -96,6 +97,31 @@ namespace
         float Y = 0;
         float Rotation = 0;
     };
+
+    /// <summary>The brain in pilot profile <paramref name="profile"/>'s General block, as a pilot added from it has.</summary>
+    std::string ProfileBrain(std::string_view profile)
+    {
+        MCFitIniFile file;
+        const int32_t result = file.Open(GamePath(WarriorPath, profile, ".fit"));
+        Assert(result == 0, static_cast<uint32_t>(result), std::format(" could not open pilot profile {} ", profile));
+        Assert(file.SeekBlock("General") == 0, 0, std::format(" no General block in pilot profile {} ", profile));
+        std::string brain;
+        Assert(ReadText(file, "Brain", 0xff, brain), 0, std::format(" no Brain in pilot profile {} ", profile));
+        return brain;
+    }
+
+    /// <summary>The crew in vehicle profile <paramref name="profile"/>, as the force's vehicle made from it has.</summary>
+    std::string VehicleCrew(std::string_view profile)
+    {
+        MCFitIniFile file;
+        const int32_t result = file.Open(GamePath(ProfilePath, profile, ".fit"));
+        Assert(result == 0, static_cast<uint32_t>(result), std::format(" could not open vehicle profile {} ", profile));
+        Assert(file.SeekBlock("General") == 0, 0, std::format(" no General block in vehicle profile {} ", profile));
+        std::string crew;
+        Assert(ReadText(file, "Crew", 8, crew), 0, std::format(" no Crew in vehicle profile {} ", profile));
+        return crew;
+    }
+
 }
 
 auto MCLogistics::PrepareScenario(std::string_view scenarioName, std::string_view startFile) -> int32_t
@@ -200,6 +226,87 @@ auto MCLogistics::WriteCoopBlocks(MCFitIniFile& mission, MCFitIniFile& out) cons
     std::array<int32_t, CoopStrikeKinds> enemy{};
     enemy.fill(EnemyStrikes);
     commander(MCCoopIds::GameCommander(1), enemy);
+}
+
+auto MCLogistics::WriteCoopHeldParts(MCFitIniFile& in, MCFitIniFile& out, int32_t warriors, int32_t parts,
+                                     uint32_t controlType) -> MCHeldParts
+{
+    // The host's commander, and its group after its own lance's.
+    constexpr int32_t HostCommander = 0;
+    constexpr int32_t HeldGroup = 1;
+    const auto check = [](bool ok, std::string_view message) { MCScenarioCopier::Check(ok, message); };
+    std::array<int32_t, MCMoverGroup::MaxMovers> mates{};
+    size_t held = 0;
+    uint32_t numParts = 0;
+    check(in.SeekBlock("Parts") == 0 && ReadEntry(in, "NumParts", numParts), " Could not read Num Parts ");
+
+    for (int32_t part = 1; part <= static_cast<int32_t>(numParts) && held < MaxRavenParts; part++)
+    {
+        const std::string partBlock = std::format("Part{}", part);
+        check(in.SeekBlock(partBlock) == 0, " Could not locate part block");
+        char teamId = 0;
+        int32_t active = 0;
+        check(ReadEntry(in, "TeamId", teamId), "Could not read alignment");
+
+        if (teamId != 0 || !ReadEntry(in, "Active", active) ||
+            (active != 0 && !in.Read<bool>("Capturable").value_or(false)))
+        {
+            continue;
+        }
+
+        std::string profile;
+        uint32_t objectNumber = 0;
+        uint32_t pilot = 0;
+        MCPartPlace place;
+        check(ReadText(in, "ObjectProfile", 9, profile) && ReadEntry(in, "ObjectNumber", objectNumber) &&
+                  ReadEntry(in, "Pilot", pilot) && ReadEntry(in, "PositionX", place.X) &&
+                  ReadEntry(in, "PositionY", place.Y) && ReadEntry(in, "Rotation", place.Rotation),
+              std::format(" Could not read the mission's held part {} ", part));
+        const bool mech = !profile.contains('v') && !profile.contains('V');
+        std::string warriorProfile;
+
+        if (mech)
+        {
+            check(in.SeekBlock(std::format("Warrior{}", pilot)) == 0 && ReadText(in, "Profile", 0x31, warriorProfile),
+                  std::format(" Could not read the pilot of the mission's held part {} ", part));
+        }
+        else
+        {
+            warriorProfile = VehicleCrew(profile);
+        }
+
+        check(out.WriteBlock(std::format("Warrior{}", ++warriors)) > 0, " Could not write Warrior Number Block ");
+        check(out.WriteIdString("Profile", warriorProfile) > 0, " Could not write Warrior Profile ");
+        check(out.WriteIdString("Brain", ProfileBrain(warriorProfile)) > 0, " Could not write Warrior Brain ");
+
+        if (mech)
+        {
+            check(out.WriteIdBoolean("NotMineYet", true) > 0, " Could not write NotMineYet ");
+        }
+
+        check(out.WriteBlock(std::format("Part{}", ++parts)) > 0, " Could not write PartNumber Block ");
+        check(
+            out.WriteIdULong("ControlType", controlType) > 0 && out.WriteIdULong("ControlDataType", mech ? 1 : 2) > 0 &&
+                out.WriteIdULong("ObjectNumber", objectNumber) > 0 && out.WriteIdString("ObjectProfile", profile) > 0 &&
+                out.WriteIdChar("TeamId", 0) > 0 && out.WriteIdChar("CommanderId", HostCommander) > 0 &&
+                out.WriteIdULong("Pilot", static_cast<uint32_t>(warriors)) > 0 &&
+                out.WriteIdFloat("PositionX", place.X) > 0 && out.WriteIdFloat("PositionY", place.Y) > 0 &&
+                out.WriteIdFloat("PositionZ", -1.0f) > 0 && out.WriteIdFloat("Rotation", place.Rotation) > 0 &&
+                out.WriteIdULong("Gesture", 2) > 0 && out.WriteIdFloat("Velocity", 0.0f) > 0 &&
+                out.WriteIdLong("Active", 0) > 0 && out.WriteIdLong("Exists", 1) > 0 &&
+                out.WriteIdChar("MyIcon", 0) > 0,
+            std::format(" Could not write the mission's held part {} ", part));
+        mates[held++] = parts;
+    }
+
+    if (held > 0)
+    {
+        check(out.WriteBlock(std::format("Commander{}Group:{}", HostCommander, HeldGroup)) > 0 &&
+                  out.WriteIdLongArray("Mates", mates) > 0,
+              " Could not write the host's held group ");
+    }
+
+    return {.Warriors = warriors, .Parts = parts};
 }
 
 auto MCLogistics::WriteStartFile(std::string_view scenarioName, std::string_view startFile, bool coop) -> int32_t
@@ -865,7 +972,8 @@ auto MCLogistics::WriteStartFile(std::string_view scenarioName, std::string_view
     {
         const MCCoopForce force = CoopForceText(firstForceWarrior - 1, firstForcePart - 1);
         check(out.WriteText(force.Text) > 0, " Could not write the players' units ");
-        writeCounts(force.Warriors + 1, force.Parts + 1);
+        const MCHeldParts held = WriteCoopHeldParts(in, out, force.Warriors, force.Parts, coopControlType);
+        writeCounts(held.Warriors + 1, held.Parts + 1);
         writeTrains();
         WriteCoopBlocks(in, out);
         in.Close();

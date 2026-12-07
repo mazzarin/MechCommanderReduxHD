@@ -950,13 +950,15 @@ namespace
         return player == 0 ? std::span<const std::string_view>(CoopHostChassis) : CoopGuestChassis;
     }
 
+    /// <summary>The unit numbers each commander has (MCScenario::LoadGroups' 0x180 a commander).</summary>
+    constexpr int32_t CommanderParts = 0x180;
+
     /// <summary>
     /// The mission's own units by its numbers, with their commanders: every mate of its enemy's and allies' groups
     /// (MCScenario::LoadGroups' numbering).
     /// </summary>
     std::map<int32_t, int32_t> MissionComputerParts(std::string_view mission)
     {
-        constexpr int32_t CommanderParts = 0x180;
         MCFitIniFile file;
         REQUIRE_EQ(file.Open(GamePath(MissionPath, mission, ".fit")), NO_ERR);
         std::map<int32_t, int32_t> parts;
@@ -1380,6 +1382,88 @@ TEST_CASE_ISOLATED("game: two games play 1-1 in co-op on the scripted orders, en
 TEST_CASE_ISOLATED("game: two games play 1-1 in co-op with lost and late messages, ending as single player does")
 {
     PlayCoop(CoopLossyPort, MCCoopPlay::Lossy);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op start file has the mission's
+/// inactive player-side parts as single player's force of one lance has them, the host's (commander 0) in its second
+/// group: 2-1's Hunchback IIC, whose escort its script watches as that group's first unit (PLAYER_LANCE1; without it
+/// co-op failed the objective at once), and 1-2's APC, each where the mission has it, inactive, a 'Mech's pilot the
+/// mission's and not the players' yet, a vehicle's crew its profile's; 1-1 has none, so nothing.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op start file has the mission's inactive player-side parts, the host's, inactive")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    // Past a start file's own warriors and parts, as the players' would be.
+    constexpr int32_t Warriors = 40;
+    constexpr int32_t Parts = 30;
+    constexpr uint32_t HostsControl = 2;
+    const std::string written = GamePath(SaveTempPath, "coopheld", ".fit");
+
+    struct MCHeldCase
+    {
+        std::string_view Mission;
+        std::string_view Profile;
+        uint32_t DataType;
+        float X;
+        float Y;
+        std::string_view Pilot;
+    };
+
+    for (const MCHeldCase& held : {MCHeldCase{"mis0201", "PM203100", 1, -5000.0f, 700.0f, "PMW00071"},
+                                   MCHeldCase{"mis0102", "PV20600", 2, 0.0f, 0.0f, "PCREWB"}})
+    {
+        MCTest::Scope entry(held.Mission);
+        MCFitIniFile mission;
+        REQUIRE_EQ(mission.Open(GamePath(MissionPath, held.Mission, ".fit")), NO_ERR);
+        MCFitIniFile out;
+        REQUIRE_EQ(out.Create(written), NO_ERR);
+        const MCLogistics::MCHeldParts numbers =
+            MCLogistics::WriteCoopHeldParts(mission, out, Warriors, Parts, HostsControl);
+        out.Close();
+        CHECK_EQ(numbers.Warriors, Warriors + 1);
+        CHECK_EQ(numbers.Parts, Parts + 1);
+
+        MCFitIniFile file;
+        REQUIRE_EQ(file.Open(written), NO_ERR);
+        REQUIRE_EQ(file.SeekBlock(std::format("Part{}", Parts + 1)), 0);
+        CHECK_EQ(file.Read<std::string>("ObjectProfile").value_or(""), held.Profile);
+        CHECK_EQ(file.Read<uint32_t>("ControlDataType").value_or(0), held.DataType);
+        CHECK_EQ(file.Read<uint32_t>("ControlType").value_or(0), HostsControl);
+        CHECK_EQ(file.Read<char>("CommanderId").value_or(-1), 0);
+        CHECK_EQ(file.Read<int32_t>("Active").value_or(-1), 0);
+        CHECK_EQ(file.Read<uint32_t>("Pilot").value_or(0), static_cast<uint32_t>(Warriors + 1));
+
+        if (held.DataType == 1)
+        {
+            CHECK_EQ(file.Read<float>("PositionX").value_or(0.0f), held.X);
+            CHECK_EQ(file.Read<float>("PositionY").value_or(0.0f), held.Y);
+        }
+
+        REQUIRE_EQ(file.SeekBlock(std::format("Warrior{}", Warriors + 1)), 0);
+        CHECK_EQ(file.Read<std::string>("Profile").value_or(""), held.Pilot);
+        CHECK(!file.Read<std::string>("Brain").value_or("").empty());
+        CHECK_EQ(file.Read<bool>("NotMineYet").value_or(false), held.DataType == 1);
+        REQUIRE_EQ(file.SeekBlock("Commander0Group:1"), 0);
+        std::array<int32_t, MCMoverGroup::MaxMovers> mates{};
+        REQUIRE(file.ReadArray<int32_t>("Mates", mates).has_value());
+        CHECK_EQ(mates[0], Parts + 1);
+        CHECK_EQ(mates[1], 0);
+    }
+
+    MCFitIniFile mission;
+    REQUIRE_EQ(mission.Open(GamePath(MissionPath, CoopMission, ".fit")), NO_ERR);
+    MCFitIniFile out;
+    REQUIRE_EQ(out.Create(written), NO_ERR);
+    const MCLogistics::MCHeldParts none = MCLogistics::WriteCoopHeldParts(mission, out, Warriors, Parts, HostsControl);
+    out.Close();
+    CHECK_EQ(none.Warriors, Warriors);
+    CHECK_EQ(none.Parts, Parts);
 }
 
 /// <summary>
@@ -2217,7 +2301,9 @@ namespace
     {
         std::array<int32_t, 4> counts{};
 
-        for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
+        // The commanders' groups' numbers only: single player keeps movers of its own past them (0xff3 on, 2-1).
+        for (int32_t partId = MCMover::FirstPartId;
+             partId < MCMover::FirstPartId + MCCoopIds::Commanders * CommanderParts; partId++)
         {
             const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
 
@@ -2591,7 +2677,8 @@ namespace
 
     /// <summary>
     /// The mission as co-op loads it (CheckCoopLoaded's, for any mission): its own units under the computer commanders,
-    /// each where its number finds it; each player's units under its own commander, as many as its seat fields.
+    /// each where its number finds it; each player's lance (its commander's first group) as many units as its seat
+    /// fields (the host's second group has the mission's held parts, WriteCoopHeldParts).
     /// </summary>
     void CheckSweepLoaded(std::string_view mission, std::span<const MCSweepUnit> force, size_t players)
     {
@@ -2609,7 +2696,9 @@ namespace
         {
             size_t units = 0;
 
-            for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
+            const int32_t lance = MCMover::FirstPartId + static_cast<int32_t>(player) * CommanderParts;
+
+            for (int32_t partId = lance; partId < lance + MCMoverGroup::MaxMovers; partId++)
             {
                 const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
                 units += mover != nullptr && mover->GetCommanderId() == static_cast<int32_t>(player) ? 1 : 0;
