@@ -2,6 +2,7 @@
 #include "MCTest.h"
 #include "MCFakeUpdaterBackend.h"
 #include "MCMenusPictures.h"
+#include "MCTestFans.h"
 #include "MCTestGuest.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
@@ -1430,6 +1431,183 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS' missions are read ahead and kept, one r
     REQUIRE(MCTestGuest::OnSolo());
     CHECK_EQ(MCTestGuest::SoloScreen().Rows().size(), rows);
     CHECK_EQ(missions.Reads(), ahead + 1);
+}
+
+namespace
+{
+    /// <summary>The scratch folders' group of SOLO MISSIONS' tests.</summary>
+    constexpr std::string_view SoloGroup = "mc_solo_missions_tests";
+    /// <summary>A package with a solo mission of its own: a copy of a shipped .sol under this name.</summary>
+    constexpr std::string_view FanSolo = "FANSOLO";
+    constexpr std::string_view SoloPackId = "solo-pack";
+    constexpr std::string_view SoloPackManifest = R"j({"id": "solo-pack", "name": "Solo Pack 1", "version": "1",
+        "campaigns": [{"slot": "original", "name": "Solo's Own", "credit": "A fan", "missions": 1}]})j";
+    /// <summary>Three packages carrying that copy: one over another (its "over"), first in the list, and one apart.</summary>
+    constexpr std::string_view OverPackId = "aa-over";
+    constexpr std::string_view OverPackManifest = R"j({"id": "aa-over", "name": "Over Pack 1", "version": "1",
+        "over": ["zz-base"],
+        "campaigns": [{"slot": "original", "name": "Over's Own", "credit": "A fan", "missions": 1}]})j";
+    constexpr std::string_view BasePackId = "zz-base";
+    constexpr std::string_view BasePackManifest = R"j({"id": "zz-base", "name": "Base Pack 1", "version": "1",
+        "campaigns": [{"slot": "original", "name": "Base's Own", "credit": "A fan", "missions": 1}]})j";
+    constexpr std::string_view ApartPackId = "mm-apart";
+    constexpr std::string_view ApartPackManifest = R"j({"id": "mm-apart", "name": "Apart Pack 1", "version": "1",
+        "campaigns": [{"slot": "original", "name": "Apart's Own", "credit": "A fan", "missions": 1}]})j";
+    /// <summary>The longest a test waits for a look of a package's one solo mission (far past any disk's).</summary>
+    constexpr std::chrono::seconds MostLookWait{30};
+
+    /// <summary>
+    /// A package's solo mission: a copy of a shipped .sol as <see cref="FanSolo"/>, in its folder's save folder as the
+    /// game has it (the pinned one), where a package's solo missions are looked for.
+    /// </summary>
+    MCTestFans::MCFanFile FanSoloFile()
+    {
+        MCFanCampaign::MCReader release(std::nullopt);
+        std::optional<std::vector<uint8_t>> sol = release.Read(GamePath(SavePath, ShippedSolo, SoloExtension));
+        REQUIRE(sol.has_value());
+        std::string inPackage = GamePath(SavePath, FanSolo, SoloExtension);
+        std::ranges::replace(inPackage, '\\', '/');
+        return MCTestFans::MCFanFile{.Path = std::move(inPackage), .Bytes = std::move(*sol)};
+    }
+
+    /// <summary>
+    /// For the scope's length, SOLO MISSIONS' looks wait before the packages, as on a slow disk; let go after, however
+    /// the test ends, so the look ends before anything settles it.
+    /// </summary>
+    struct MCPackagesHeld
+    {
+        MCPackagesHeld() { MCSoloMissions::HoldPackagesForTests(true); }
+        ~MCPackagesHeld() { MCSoloMissions::HoldPackagesForTests(false); }
+        MCPackagesHeld(const MCPackagesHeld&) = delete;
+        MCPackagesHeld& operator=(const MCPackagesHeld&) = delete;
+    };
+}
+
+/// <summary>
+/// Port-only (SPEC-campaigns.md, "Its solo missions"; 6 Dec: the five packages' 656 held the press about a second on
+/// this Mac, more on the A10): SOLO MISSIONS shows once the release's own are read, before the packages'. A package got
+/// whose missions aren't read yet is on the stepper, its list saying so; once read, its missions join the list, the
+/// source and mission picked kept.
+/// </summary>
+TEST_CASE_ISOLATED("game: SOLO MISSIONS shows before the packages' missions are read, each joining it once read")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+    MCSoloMissions& missions = MCSoloMissions::Game();
+    const std::array<MCTestFans::MCFanFile, 1> files{FanSoloFile()};
+    const std::array<MCTestFans::MCFanManifest, 1> packages{{{SoloPackId, SoloPackManifest, files}}};
+    missions.Settle();
+    const MCTestFans::MCFansGot fans(SoloGroup, packages);
+
+    if (!fans.Linked())
+    {
+        return;
+    }
+
+    // Shown with Gold's three while the package's mission is still to read: the package on the stepper, its list
+    // saying so.
+    std::optional<MCPackagesHeld> held;
+    held.emplace();
+    Click(MCMainPanel::Main, "solo");
+    REQUIRE(MCTestGuest::OnSolo());
+    CHECK(missions.Looking());
+    MCSoloScreen& solo = MCTestGuest::SoloScreen();
+    REQUIRE_EQ(solo.Choices().size(), size_t{2});
+    CHECK_EQ(solo.Chosen(), 0);
+    CHECK_EQ(solo.Rows().size(), GoldSolos);
+    CHECK(solo.Choices()[1].Reading);
+    CHECK(solo.Choices()[1].Missions.empty());
+    solo.Choose(1);
+    SettleWindow();
+    CHECK(solo.Rows().empty());
+    CHECK_EQ(MCRemadeTest::Words(solo, "empty"), "Reading its missions.");
+    solo.Choose(0);
+    constexpr int LastGold = static_cast<int>(GoldSolos) - 1;
+    solo.Pick(LastGold);
+    SettleWindow();
+
+    // Let go: its mission joins the list as the look ends, Gold's last still picked.
+    held.reset();
+    const auto letGo = std::chrono::steady_clock::now();
+
+    while (missions.Looking() && std::chrono::steady_clock::now() - letGo < MostLookWait)
+    {
+        MCTestGame::RunFrame(FlowFrame);
+    }
+
+    CHECK(!missions.Looking());
+    REQUIRE_EQ(solo.Choices().size(), size_t{2});
+    CHECK(!solo.Choices()[1].Reading);
+    REQUIRE_EQ(solo.Choices()[1].Missions.size(), size_t{1});
+    CHECK_EQ(MCMissionNames::Lowered(solo.Choices()[1].Missions.front().Solo.Name), MCMissionNames::Lowered(FanSolo));
+    CHECK_EQ(solo.Chosen(), 0);
+    CHECK_EQ(solo.Picked(), LastGold);
+}
+
+/// <summary>
+/// Port-only (SPEC-campaigns.md, "Its solo missions"; you, 6 Dec: "list them under Prometheus"): a solo mission a package
+/// carries from a package it sits on lists under that base, though the list puts the package first, the package named
+/// on it; any other copy, as before, under the first package in the list that carries it. (No shipped package has such
+/// a copy yet: LosTech for Prometheus's 19 are its own.)
+/// </summary>
+TEST_CASE_ISOLATED("game: SOLO MISSIONS lists a package's copy of its base's solo mission under the base")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+    const std::array<MCTestFans::MCFanFile, 1> files{FanSoloFile()};
+    const std::array<MCTestFans::MCFanManifest, 3> packages{{{OverPackId, OverPackManifest, files},
+                                                             {BasePackId, BasePackManifest, files},
+                                                             {ApartPackId, ApartPackManifest, files}}};
+    MCSoloMissions::Game().Settle();
+    const MCTestFans::MCFansGot fans(SoloGroup, packages);
+
+    if (!fans.Linked())
+    {
+        return;
+    }
+
+    // The packages' missions in the list's order given: the copy's source and the packages named on it.
+    const auto listedIn = [](std::vector<std::string> order)
+    {
+        MCSoloMissions list;
+        list.Look(order);
+        list.Settle();
+        std::vector<std::pair<std::string, std::vector<std::string>>> listed;
+
+        for (const MCSoloMissions::MCSource& source : list.Sources())
+        {
+            for (const MCSoloMissions::MCMission& mission : source.Missions)
+            {
+                if (MCMissionNames::Lowered(mission.Solo.Name) == MCMissionNames::Lowered(FanSolo))
+                {
+                    listed.emplace_back(source.Package.value_or(std::string()), mission.AlsoIn);
+                }
+            }
+        }
+
+        return listed;
+    };
+
+    using MCListed = std::vector<std::pair<std::string, std::vector<std::string>>>;
+    const std::string over(OverPackId);
+    const std::string base(BasePackId);
+    const std::string apart(ApartPackId);
+    CHECK((listedIn({over, base, apart}) == MCListed{{base, {over, apart}}}));
+    CHECK((listedIn({apart, over, base}) == MCListed{{apart, {over, base}}}));
 }
 
 /// <summary>

@@ -13,6 +13,7 @@
 #include "xxhash.h"
 
 #include <charconv>
+#include <chrono>
 #include <fstream>
 #include <set>
 #include <unordered_map>
@@ -46,6 +47,13 @@ namespace
     constexpr uint64_t MissingFile = 0x6d697373696e6721ULL;
     /// <summary>The extensions of the files a script names that it includes (as tools/fan-maps' scan follows them).</summary>
     constexpr std::array<std::string_view, 3> IncludedExtensions = {".abi", ".abl", ".fit"};
+    /// <summary>The parts of a look before its packages: the release's own.</summary>
+    constexpr size_t ReleaseParts = 1;
+    /// <summary>For the tests: a held look's wait before the packages, asked again after each of these.</summary>
+    constexpr auto HeldWait = std::chrono::milliseconds(1);
+
+    /// <summary>For the tests (MCSoloMissions::HoldPackagesForTests): looks wait before the packages while set.</summary>
+    std::atomic<bool> HeldForTests = false;
 
     /// <summary>
     /// The files a script's text <paramref name="text"/> includes: each quoted name ending in an included file's
@@ -189,6 +197,7 @@ void MCSoloMissions::Look(const std::vector<std::string>& order)
     for (const MCFanCampaign::MCPackage& package : installed)
     {
         job->Looked.Order.push_back(package.Id);
+        job->Looked.Over.emplace(package.Id, package.Over);
         const std::optional<MCStamp> stamp = ManifestStampOf<MCStamp>(package.Folder);
 
         if (const auto kept = std::ranges::find(_Kept, package.Id, &MCKept::Package);
@@ -197,11 +206,13 @@ void MCSoloMissions::Look(const std::vector<std::string>& order)
             continue;
         }
 
-        // Readers made on the game's thread, read on the look's.
+        // Readers made on the game's thread, read on the look's; each package's place in what it finds made here, so
+        // the game's thread can take in one read while the look reads the next.
         toRead.push_back(MCToRead{.Package = package.Id,
                                   .Folder = package.Folder,
                                   .Stamp = stamp.value_or(MCStamp{.Written = std::filesystem::file_time_type::max()}),
                                   .Reader = std::make_shared<MCFanCampaign::MCReader>(package.Id)});
+        job->Looked.Read.push_back(MCKept{.Package = package.Id, .Stamp = toRead.back().Stamp});
     }
 
     // The missions' names (MCMissionNames, read at their first use) read on the game's thread, so the look only reads them.
@@ -211,15 +222,22 @@ void MCSoloMissions::Look(const std::vector<std::string>& order)
     job->Thread = std::jthread(
         [&running, release = std::move(release), kept = _KeptRelease, toRead = std::move(toRead)]
         {
-            LookIn(running.Looked, release, kept, toRead);
+            LookIn(running, release, kept, toRead);
             running.Done.store(true, std::memory_order_release);
         });
     _Job = std::move(job);
 }
 
-void MCSoloMissions::LookIn(MCLooked& looked, const std::shared_ptr<MCFanCampaign::MCReader>& release,
+void MCSoloMissions::HoldPackagesForTests(bool hold)
+{
+    HeldForTests.store(hold, std::memory_order_release);
+}
+
+void MCSoloMissions::LookIn(MCJob& job, const std::shared_ptr<MCFanCampaign::MCReader>& release,
                             const std::vector<MCKeptMission>& kept, const std::vector<MCToRead>& packages)
 {
+    MCLooked& looked = job.Looked;
+
     // The release's own: Gold's three by their names (a copy in the user folder too), any other the player's; each read
     // again only once a file its read opened changed.
     for (const MCFoundFile& found : release->FindFileSources(GamePath(SavePath, "*", SoloExtension)))
@@ -244,10 +262,18 @@ void MCSoloMissions::LookIn(MCLooked& looked, const std::shared_ptr<MCFanCampaig
         looked.Reads++;
     }
 
-    for (const MCToRead& package : packages)
+    // The release's own counted: the game's thread's from here (SOLO MISSIONS shows with them).
+    job.Parts.store(ReleaseParts, std::memory_order_release);
+
+    while (HeldForTests.load(std::memory_order_acquire))
     {
-        looked.Read.push_back(
-            MCKept{.Package = package.Package, .Stamp = package.Stamp, .Missions = ReadPackage(package, looked.Reads)});
+        std::this_thread::sleep_for(HeldWait);
+    }
+
+    for (size_t index = 0; index < packages.size(); index++)
+    {
+        looked.Read[index].Missions = ReadPackage(packages[index], looked.Reads);
+        job.Parts.store(ReleaseParts + index + 1, std::memory_order_release);
     }
 }
 
@@ -257,7 +283,14 @@ auto MCSoloMissions::StampOf(MCFanCampaign::MCReader& reader, const std::string&
     std::error_code error;
     stamp.There = std::filesystem::is_regular_file(stamp.File, error);
 
-    // One in the game's archives (no file of its own) is there as long as they are: it stamps as missing, unchanged.
+    // One in the game's archives (no file of its own) is there as long as they are: it stamps as missing, unchanged. The
+    // file system tells a missing file (or folder on its way) as an error, which here it isn't: each look read Gold's
+    // three again, logging their files.
+    if (error == std::errc::no_such_file_or_directory || error == std::errc::not_a_directory)
+    {
+        error.clear();
+    }
+
     if (stamp.There)
     {
         stamp.Size = std::filesystem::file_size(stamp.File, error);
@@ -355,8 +388,15 @@ uint64_t MCSoloMissions::KeyOf(const MCSaves::MCSolo& solo, MCFanCampaign::MCRea
 
 void MCSoloMissions::Update()
 {
-    if (_Job == nullptr || !_Job->Done.load(std::memory_order_acquire))
+    if (_Job == nullptr)
     {
+        return;
+    }
+
+    // What the look has read so far, taken in as it comes (each package's missions shown once read).
+    if (!_Job->Done.load(std::memory_order_acquire))
+    {
+        TakeParts(_Job->Parts.load(std::memory_order_acquire));
         return;
     }
 
@@ -376,15 +416,43 @@ void MCSoloMissions::Settle()
     }
 
     _Job->Thread.join();
-    MCLooked looked = std::move(_Job->Looked);
+    TakeParts(_Job->Parts.load(std::memory_order_acquire));
+    _Reads += _Job->Looked.Reads;
     _Job.reset();
-    TakeIn(std::move(looked));
 }
 
-void MCSoloMissions::TakeIn(MCLooked looked)
+void MCSoloMissions::TakeParts(size_t parts)
 {
-    _Reads += looked.Reads;
-    _KeptRelease = looked.Release;
+    MCJob& job = *_Job;
+
+    if (parts <= job.Taken)
+    {
+        return;
+    }
+
+    // The release's own, then the packages read, kept in place of what was.
+    for (; job.Taken < parts; job.Taken++)
+    {
+        if (job.Taken < ReleaseParts)
+        {
+            _KeptRelease = std::move(job.Looked.Release);
+            continue;
+        }
+
+        MCKept& read = job.Looked.Read[job.Taken - ReleaseParts];
+        std::erase_if(_Kept, [&read](const MCKept& kept) { return kept.Package == read.Package; });
+        _Kept.push_back(std::move(read));
+    }
+
+    // Those gone (removed) let go of.
+    std::erase_if(_Kept, [&job](const MCKept& kept)
+                  { return std::ranges::find(job.Looked.Order, kept.Package) == job.Looked.Order.end(); });
+    MakeSources(job.Looked.Order, job.Looked.Over);
+}
+
+void MCSoloMissions::MakeSources(const std::vector<std::string>& order,
+                                 const std::unordered_map<std::string, std::vector<std::string>>& over)
+{
     std::vector<MCMission> gold;
     std::vector<MCMission> yours;
 
@@ -396,58 +464,97 @@ void MCSoloMissions::TakeIn(MCLooked looked)
     SortByFile(gold);
     SortByFile(yours);
 
-    // The packages read kept in place of what was; those gone (removed) let go of.
-    for (MCKept& read : looked.Read)
+    // The sources in their order: Gold's, each package's as kept, the player's.
+    struct MCFound
     {
-        std::erase_if(_Kept, [&read](const MCKept& kept) { return kept.Package == read.Package; });
-        _Kept.push_back(std::move(read));
-    }
-
-    std::erase_if(_Kept, [&looked](const MCKept& kept)
-                  { return std::ranges::find(looked.Order, kept.Package) == looked.Order.end(); });
-
-    // Each copy once: under the first source that has it, the later packages carrying it named on it.
-    std::vector<MCSource> sources;
-    std::unordered_map<uint64_t, std::pair<size_t, size_t>> first;
-    const auto add = [&](MCFrom from, std::optional<std::string> package, const std::vector<MCMission>& missions)
-    {
-        MCSource source{.From = from, .Package = std::move(package)};
-
-        for (const MCMission& mission : missions)
-        {
-            if (const auto found = first.find(mission.Key); found != first.end())
-            {
-                // The first may be in the source being made (only a collision of keys: each holds its file's path).
-                MCSource& holder = found->second.first < sources.size() ? sources[found->second.first] : source;
-                MCMission& shown = holder.Missions[found->second.second];
-
-                if (source.Package.has_value() &&
-                    std::ranges::find(shown.AlsoIn, *source.Package) == shown.AlsoIn.end())
-                {
-                    shown.AlsoIn.push_back(*source.Package);
-                }
-
-                continue;
-            }
-
-            first.emplace(mission.Key, std::pair{sources.size(), source.Missions.size()});
-            source.Missions.push_back(MCMission{.Solo = mission.Solo, .Key = mission.Key});
-        }
-
-        sources.push_back(std::move(source));
+        MCFrom From = MCFrom::Gold;
+        std::optional<std::string> Package;
+        const std::vector<MCMission>& Missions;
     };
 
-    add(MCFrom::Gold, std::nullopt, gold);
+    std::vector<MCFound> found{{.From = MCFrom::Gold, .Missions = gold}};
 
-    for (const std::string& id : looked.Order)
+    for (const std::string& id : order)
     {
         if (const auto kept = std::ranges::find(_Kept, id, &MCKept::Package); kept != _Kept.end())
         {
-            add(MCFrom::Package, id, kept->Missions);
+            found.push_back(MCFound{.From = MCFrom::Package, .Package = id, .Missions = kept->Missions});
         }
     }
 
-    add(MCFrom::Yours, std::nullopt, yours);
+    found.push_back(MCFound{.From = MCFrom::Yours, .Missions = yours});
+
+    // Each content's sources that hold it, in their order.
+    std::unordered_map<uint64_t, std::vector<size_t>> holders;
+
+    for (size_t index = 0; index < found.size(); index++)
+    {
+        for (const MCMission& mission : found[index].Missions)
+        {
+            std::vector<size_t>& held = holders[mission.Key];
+
+            if (held.empty() || held.back() != index)
+            {
+                held.push_back(index);
+            }
+        }
+    }
+
+    // Each copy listed once, under the first source that holds it; when that's a package over others, under the first
+    // of its bases that holds it, where it comes from (you, 6 Dec: "list them under Prometheus").
+    const auto ownerOf = [&found, &over](const std::vector<size_t>& held)
+    {
+        const MCFound& first = found[held.front()];
+        const auto bases = first.Package.has_value() ? over.find(*first.Package) : over.end();
+
+        if (bases != over.end())
+        {
+            for (const size_t holder : held)
+            {
+                if (found[holder].Package.has_value() &&
+                    std::ranges::find(bases->second, *found[holder].Package) != bases->second.end())
+                {
+                    return holder;
+                }
+            }
+        }
+
+        return held.front();
+    };
+
+    std::vector<MCSource> sources;
+    std::unordered_map<uint64_t, std::pair<size_t, size_t>> listed;
+
+    for (size_t index = 0; index < found.size(); index++)
+    {
+        MCSource source{.From = found[index].From, .Package = found[index].Package};
+
+        for (const MCMission& mission : found[index].Missions)
+        {
+            // Two of one source's with one content are only a collision of keys (each holds its file's path): the first.
+            if (ownerOf(holders.at(mission.Key)) == index && !listed.contains(mission.Key))
+            {
+                listed.emplace(mission.Key, std::pair{index, source.Missions.size()});
+                source.Missions.push_back(MCMission{.Solo = mission.Solo, .Key = mission.Key});
+            }
+        }
+
+        sources.push_back(std::move(source));
+    }
+
+    // The other packages carrying each named on it.
+    for (const auto& [key, at] : listed)
+    {
+        MCMission& shown = sources[at.first].Missions[at.second];
+
+        for (const size_t holder : holders.at(key))
+        {
+            if (holder != at.first && found[holder].Package.has_value())
+            {
+                shown.AlsoIn.push_back(*found[holder].Package);
+            }
+        }
+    }
 
     if (sources.back().Missions.empty())
     {
