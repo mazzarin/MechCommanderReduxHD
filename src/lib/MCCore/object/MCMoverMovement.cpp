@@ -2,6 +2,7 @@
 #include "object/MCMover.h"
 #include "lib/MCFatal.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCCoopIds.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMoverGroup.h"
@@ -27,14 +28,18 @@ namespace
     /// <summary>
     /// The jumping the path finders allow, as calcMovePath and calcEscapePath each repeat it: 8 offsets at no cost,
     /// or the mover's jump range when an AI mover in single player. An elemental away from its last target
-    /// (or without one) sets JumpOnBlocked.
+    /// (or without one) sets JumpOnBlocked. Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op host's AI
+    /// Elementals jump as single player's do; their move chunks end before a jump, which their status chunks carry
+    /// (MCElemental::BuildStatusChunk). 1998's matches gave no mover jumps, which their chunks couldn't carry.
     /// </summary>
     void SetUpPathJumps(MCMover& mover, MCPathSearch& search, int32_t& numOffsets, int32_t& jumpCost)
     {
         jumpCost = 0;
         numOffsets = 8;
+        const bool jumpsAsSinglePlayer =
+            MultiPlayer() == nullptr || (MCCoopIds::InForce() && mover.ObjectClass == MCObjectClass::Elemental);
 
-        if (mover.Pilot.lock()->OnHomeTeam() == 0 && MultiPlayer() == nullptr)
+        if (mover.Pilot.lock()->OnHomeTeam() == 0 && jumpsAsSinglePlayer)
         {
             mover.GetJumpRange(numOffsets, jumpCost);
         }

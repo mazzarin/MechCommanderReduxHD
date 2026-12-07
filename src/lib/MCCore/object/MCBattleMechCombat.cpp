@@ -853,18 +853,7 @@ namespace
     /// <summary>Packs a weapon fire chunk, checks that it unpacks the same, queues it and logs it.</summary>
     void SendWeaponFireChunk(MCBattleMech& mech, MCWeaponFireChunk& chunk)
     {
-        chunk.Pack();
-        MCWeaponFireChunk check;
-        check.Init();
-        check.Data = chunk.Data;
-        check.Unpack(mech);
-
-        if (chunk.EqualTo(check) == 0)
-        {
-            Fatal(0, " Mech.fireWeapon: Bad WeaponFireChunk (save wfchunk.dbg file now) ");
-        }
-
-        mech.AddWeaponFireChunk(0, chunk);
+        mech.QueueWeaponFireChunk(chunk, " Mech.fireWeapon: Bad WeaponFireChunk (save wfchunk.dbg file now) ");
     }
 
     /// <summary>
@@ -877,31 +866,8 @@ namespace
     {
         MCWeaponFireChunk chunk;
         chunk.Init();
-
-        if (target == nullptr)
-        {
-            chunk.BuildLocationTarget(*point, weapon, hit, missiles);
-        }
-        else if (target->ObjectClass == MCObjectClass::BattleMech ||
-                 target->ObjectClass == MCObjectClass::GroundVehicle ||
-                 target->ObjectClass == MCObjectClass::Elemental || target->ObjectClass == MCObjectClass::Mover)
-        {
-            chunk.BuildMoverTarget(static_cast<MCBigGameObject&>(*target), weapon, hit, entryAngle, missiles,
-                                   missilesPastAMS, antiMissileShots, hitLocation);
-        }
-        else if (target->ObjectClass == MCObjectClass::TrainCar)
-        {
-            chunk.BuildTrainTarget(static_cast<MCBigGameObject&>(*target), weapon, hit, entryAngle, missiles);
-        }
-        else if (target->ObjectClass == MCObjectClass::CameraDrone)
-        {
-            chunk.BuildCameraDroneTarget(static_cast<MCBigGameObject&>(*target), weapon, hit, entryAngle, missiles);
-        }
-        else
-        {
-            chunk.BuildTerrainTarget(static_cast<MCBigGameObject&>(*target), weapon, hit, missiles);
-        }
-
+        chunk.BuildTarget(target, point, weapon, hit, entryAngle, missiles, missilesPastAMS, antiMissileShots,
+                          hitLocation);
         SendWeaponFireChunk(mech, chunk);
     }
 

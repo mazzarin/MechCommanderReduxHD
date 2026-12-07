@@ -2,10 +2,47 @@
 #include "object/MCNetControl.h"
 #include "object/MCBattleMech.h"
 #include "object/MCBattleMechType.h"
+#include "object/MCElemental.h"
 #include "object/MCGroundVehicle.h"
 #include "object/MCGroundVehicleType.h"
 #include "object/MCMechControlData.h"
 #include "object/MCMechWarrior.h"
+
+namespace
+{
+    /// <summary>The most wounds a pilot can take and still drive (a sixth knocks it out).</summary>
+    constexpr float MostWoundsDriving = 6.0f;
+
+    /// <summary>
+    /// A remote vehicle's or Elemental's frame: the received weapon fire, critical hit and radio chunks, then, while it
+    /// can move, its pilot's alarms and <paramref name="move"/> (its network movement); a unit shutting down or
+    /// disabled this frame moves once more, to stop.
+    /// </summary>
+    /// <returns>1.</returns>
+    int32_t UpdateNetMover(MCMover& mover, const std::weak_ptr<MCMechWarrior>& pilot, const std::function<void()>& move)
+    {
+        if (mover.GetAwake())
+        {
+            mover.UpdateWeaponFireChunks(1);
+            mover.UpdateCriticalHitChunks(1);
+            mover.UpdateRadioChunks(1);
+
+            if (!mover.IsDisabled() && pilot.lock()->Wounds < MostWoundsDriving)
+            {
+                pilot.lock()->CheckAlarms();
+                move();
+                return 1;
+            }
+
+            if (mover.ShutDownThisFrame || mover.DisableThisFrame)
+            {
+                move();
+            }
+        }
+
+        return 1;
+    }
+}
 
 MCMechNetControl::MCMechNetControl(MCGameObject& mech)
     : MCControl(mech.WeakAs<MCGameObject>())
@@ -66,25 +103,17 @@ auto MCGroundVehicleNetControl::Update() -> int32_t
 {
     ControlData->Reset();
     auto vehicle = std::static_pointer_cast<MCGroundVehicle>(LockObject(Me));
+    return UpdateNetMover(*vehicle, Pilot, [&vehicle] { vehicle->NetUpdateMovement(); });
+}
 
-    if (vehicle->GetAwake())
-    {
-        vehicle->UpdateWeaponFireChunks(1);
-        vehicle->UpdateCriticalHitChunks(1);
-        vehicle->UpdateRadioChunks(1);
+MCElementalNetControl::MCElementalNetControl(MCGameObject& elemental)
+    : MCControl(elemental.WeakAs<MCGameObject>()), Pilot(elemental.GetPilot())
+{
+}
 
-        if (!vehicle->IsDisabled() && Pilot.lock()->Wounds < 6.0f)
-        {
-            Pilot.lock()->CheckAlarms();
-            vehicle->NetUpdateMovement();
-            return 1;
-        }
-
-        if (vehicle->ShutDownThisFrame || vehicle->DisableThisFrame)
-        {
-            vehicle->NetUpdateMovement();
-        }
-    }
-
-    return 1;
+auto MCElementalNetControl::Update() -> int32_t
+{
+    ControlData->Reset();
+    auto elemental = std::static_pointer_cast<MCElemental>(LockObject(Me));
+    return UpdateNetMover(*elemental, Pilot, [&elemental] { elemental->NetUpdateMovement(); });
 }

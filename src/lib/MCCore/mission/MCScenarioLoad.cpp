@@ -1574,20 +1574,29 @@ auto MCScenario::CreatePartObject(int32_t partNumber) -> void
     // The part number is kept in the object's id.
     object->IdNumber = static_cast<uint32_t>(partNumber);
 
-    if (MultiPlayer() != nullptr)
+    // Port fix: only movers go in the match's rosters. The original put every part there as a mover; a train car (an
+    // MCTrainCar, which 1998's match maps never had and co-op's campaign missions do) was then read as one by every
+    // roster pass, and its roster index written past it.
+    if (MultiPlayer() != nullptr && IsMoverClass(objectClass))
     {
-        MultiPlayer()->AddToMoverRoster(std::static_pointer_cast<MCMover>(object));
+        const auto mover = std::static_pointer_cast<MCMover>(object);
+        MultiPlayer()->AddToMoverRoster(mover);
 
         // Port-only (Redux HD): a map's computer units (MCForces::ComputerCommander) are no player's to order.
         if (MCForces::IsPlayerCommander(part.CommanderId))
         {
-            MultiPlayer()->AddToPlayerMoverRoster(part.CommanderId, std::static_pointer_cast<MCMover>(object));
+            MultiPlayer()->AddToPlayerMoverRoster(part.CommanderId, mover);
         }
 
         if (part.CommanderId == MultiPlayer()->CheckInId)
         {
-            MultiPlayer()->AddToLocalMovers(std::static_pointer_cast<MCMover>(object));
+            MultiPlayer()->AddToLocalMovers(mover);
         }
+    }
+    else if (MultiPlayer() != nullptr && objectClass == MCObjectClass::TrainCar)
+    {
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): co-op's digest numbers the cars after the movers.
+        MultiPlayer()->AddToCoopCars(std::static_pointer_cast<MCTrainCar>(object));
     }
 
     if (part.Exists == 0)

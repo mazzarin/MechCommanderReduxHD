@@ -61,6 +61,7 @@
 #include "network/MCRoomEnd.h"
 #include "object/MCArtillery.h"
 #include "object/MCCommander.h"
+#include "object/MCElemental.h"
 #include "object/MCForces.h"
 #include "object/MCMasterComponent.h"
 #include "object/MCMechWarrior.h"
@@ -70,6 +71,8 @@
 #include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
 #include "object/MCTeam.h"
+#include "object/MCTrain.h"
+#include "object/MCTrainCar.h"
 #include "platform/MCFileSystem.h"
 
 #include <charconv>
@@ -395,12 +398,32 @@ namespace
 
         return state;
     }
+
+    /// <summary>A train car's state for the messages' test: its two locations and its place, from <paramref name="n"/>.</summary>
+    MCCoopUnitState CarState(uint16_t n)
+    {
+        MCCoopUnitState state{.Index = n,
+                              .Status = n % 2 != 0 ? MCCoopStatus::Destroyed : MCCoopStatus::Running,
+                              .Exists = 1,
+                              .Awake = 1,
+                              .Alignment = 1,
+                              .DamageStates = {static_cast<uint8_t>(n % 4), 0},
+                              .Internal = {static_cast<float>(n) * 0.25f, static_cast<float>(n) * 0.5f}};
+
+        for (size_t i = 0; i < MCCoopMaxPlace; i++)
+        {
+            state.Place.push_back(static_cast<float>(n * 3 + i) * 0.5f);
+        }
+
+        return state;
+    }
 }
 
 TEST_CASE("co-op: the digest, drift and resend messages carry what they say, and a malformed one is refused")
 {
-    // Enough units for each kind to take more than one message.
+    // Enough units for each kind to take more than one message; every tenth a train car.
     constexpr uint16_t Units = 300;
+    constexpr uint16_t CarEvery = 10;
     constexpr uint64_t Objectives = 0x0123456789abcdefull;
     std::vector<uint32_t> digests;
     std::vector<MCCoopUnitState> states;
@@ -408,7 +431,7 @@ TEST_CASE("co-op: the digest, drift and resend messages carry what they say, and
 
     for (uint16_t i = 0; i < Units; i++)
     {
-        states.push_back(MechState(i));
+        states.push_back(i % CarEvery == 0 ? CarState(i) : MechState(i));
         digests.push_back(MCCoopUnitDigest(states.back()));
         report.Units.push_back(i);
     }
@@ -423,6 +446,13 @@ TEST_CASE("co-op: the digest, drift and resend messages carry what they say, and
     MCCoopUnitState turned = states[1];
     turned.Alignment++;
     CHECK(MCCoopUnitDigest(turned) != digests[1]);
+    // A train car's place isn't digested (a guest's train runs a moment apart); its flags and damage are.
+    MCCoopUnitState rolled = states[CarEvery];
+    rolled.Place[static_cast<size_t>(MCCoopPlace::Y)] += 1.0f;
+    CHECK_EQ(MCCoopUnitDigest(rolled), digests[CarEvery]);
+    MCCoopUnitState derailed = states[CarEvery];
+    derailed.DamageStates.front() ^= MCCoopCarDerailed;
+    CHECK(MCCoopUnitDigest(derailed) != digests[CarEvery]);
     const std::array<uint32_t, 2> statuses{1, 0};
     const std::array<uint32_t, 2> kinds{1, 1};
     const std::array<uint32_t, 2> met{1, 1};
@@ -507,8 +537,9 @@ TEST_CASE("co-op: the digest, drift and resend messages carry what they say, and
         CHECK(!readable(whole.first(sizeof(MCFIMessageHeader))));
     }
 
-    // A unit's state with a status past the last, more locations than a unit has, or armor that isn't a number.
-    const std::vector<uint8_t> one = MCCoopUnitMessages(std::span(states).first(1)).front();
+    // A unit's state (a mech's) with a status past the last, more locations than a unit has, or armor that isn't a
+    // number.
+    const std::vector<uint8_t> one = MCCoopUnitMessages(std::span(states).subspan(1, 1)).front();
     const size_t statusAt = sizeof(MCMPCoopUnitsMessage) + sizeof(uint16_t);
     std::vector<uint8_t> badStatus = one;
     badStatus[statusAt] = static_cast<uint8_t>(MCCoopStatus::Destroyed) + 1;
@@ -522,6 +553,29 @@ TEST_CASE("co-op: the digest, drift and resend messages carry what they say, and
     const float nan = std::numeric_limits<float>::quiet_NaN();
     std::memcpy(notANumber.data() + notANumber.size() - sizeof(float), &nan, sizeof(nan));
     CHECK(!MCReadCoopUnits(notANumber).has_value());
+    // A car's (the first unit's) place of more values than a place has, or with a value (each of its position's and
+    // speeds', the message's last) that isn't a finite number: past the map's tiles, as a whole tile's, at any.
+    const std::vector<uint8_t> car = MCCoopUnitMessages(std::span(states).first(1)).front();
+    REQUIRE(MCReadCoopUnits(car).has_value());
+    CHECK(MCReadCoopUnits(car)->front() == states.front());
+    // After the body's and the armor's counts: the place's.
+    const size_t placeAt = bodyAt + 2 * sizeof(uint8_t);
+    std::vector<uint8_t> farPlace = car;
+    farPlace[placeAt] = static_cast<uint8_t>(MCCoopMaxPlace + 1);
+    CHECK(!MCReadCoopUnits(farPlace).has_value());
+
+    for (size_t value = 0; value < MCCoopMaxPlace; value++)
+    {
+        for (const float notFinite :
+             {nan, std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity()})
+        {
+            MCTest::Scope entry(std::format("place value {}, {}", value, notFinite));
+            std::vector<uint8_t> placeNotFinite = car;
+            std::memcpy(placeNotFinite.data() + placeNotFinite.size() - (MCCoopMaxPlace - value) * sizeof(float),
+                        &notFinite, sizeof(notFinite));
+            CHECK(!MCReadCoopUnits(placeNotFinite).has_value());
+        }
+    }
 }
 
 /// <summary>
@@ -1366,23 +1420,26 @@ namespace
 
         text += std::format("result {}\nobjectives {:016x}\n", run.Result, MCMultiPlayer::CoopObjectivesDigest());
 
-        // A game whose session ended has no roster left.
-        for (int32_t i = 0; MultiPlayer() != nullptr && i < MultiPlayer()->NumMovers; i++)
+        // A game whose session ended has no roster left. The movers, then the train cars (co-op's units: their damage
+        // states the cars' flags).
+        for (size_t i = 0; MultiPlayer() != nullptr && i < MultiPlayer()->CoopUnitCount(); i++)
         {
-            const std::shared_ptr<MCMover> mover = LockObject(MultiPlayer()->MoverRoster[static_cast<size_t>(i)]);
+            const std::optional<MCCoopUnitState> state = MultiPlayer()->CoopUnitState(i);
 
-            if (mover == nullptr)
+            if (!state.has_value())
             {
                 text += std::format("unit {} gone\n", i);
                 continue;
             }
 
-            const MCCoopUnitState state = MCCoopStateOf(*mover, static_cast<uint16_t>(i));
+            const std::shared_ptr<MCMover> mover = MultiPlayer()->RosterMover(static_cast<int32_t>(i));
             text += std::format(
-                "unit {} {} status {} exists {} awake {} side {} pilot {} internal {} armor {} ({:08x})\n", i,
-                mover->IconName, static_cast<int32_t>(state.Status), state.Exists, state.Awake, state.Alignment,
-                state.PilotStatus, std::ranges::fold_left(state.Internal, 0.0f, std::plus{}),
-                std::ranges::fold_left(state.Armor, 0.0f, std::plus{}), MCCoopUnitDigest(state));
+                "unit {} {} status {} exists {} awake {} side {} pilot {} damage {} internal {} armor {} ({:08x})\n", i,
+                mover != nullptr ? mover->IconName : std::string("car"), static_cast<int32_t>(state->Status),
+                state->Exists, state->Awake, state->Alignment, state->PilotStatus,
+                std::ranges::fold_left(state->DamageStates, 0, std::plus{}),
+                std::ranges::fold_left(state->Internal, 0.0f, std::plus{}),
+                std::ranges::fold_left(state->Armor, 0.0f, std::plus{}), MCCoopUnitDigest(*state));
         }
 
         return text;
@@ -2916,6 +2973,8 @@ namespace
     constexpr std::string_view SweepPortOption = "coop-sweep-port";
     constexpr std::string_view SweepSecondsOption = "coop-sweep-seconds";
     constexpr std::string_view SweepPlayersOption = "coop-sweep-players";
+    /// <summary>The co-op games' pace (SweepSpeed unless given): the mission's whole seconds in one of the clock's.</summary>
+    constexpr std::string_view SweepSpeedOption = "coop-sweep-speed";
     /// <summary>A guest's role: the folder the games share and its seat (1 or 2).</summary>
     constexpr std::string_view SweepGuestOption = "coop-sweep-guest";
     constexpr std::string_view SweepSeatOption = "coop-sweep-seat";
@@ -2942,6 +3001,8 @@ namespace
     constexpr std::chrono::seconds SweepPeerLife{3600};
     /// <summary>The co-op games' pace: the mission's seconds in one of the clock's.</summary>
     constexpr float SweepSpeed = 4.0f;
+    /// <summary>This run's pace (<see cref="SweepSpeedOption"/>).</summary>
+    float SweepPace = SweepSpeed;
     /// <summary>The most units a run fields between its players, and the lightest 'Mech a unit's share counts on.</summary>
     constexpr size_t SweepMostUnits = 4;
     constexpr int32_t SweepLightestMech = 25;
@@ -3398,7 +3459,7 @@ namespace
     }
 
     /// <summary>
-    /// The co-op games' frame: the game's own fifteenth of a second, paced at SweepSpeed by the clock, so both games' play
+    /// The co-op games' frame: the game's own fifteenth of a second, paced at SweepPace by the clock, so both games' play
     /// goes on together. Frames fallen behind (the game busy, or waiting in the menus) catch up a quarter of a second at
     /// most, then keep pace from there.
     /// </summary>
@@ -3407,7 +3468,7 @@ namespace
         using Clock = std::chrono::steady_clock;
         constexpr std::chrono::milliseconds MostBehind{250};
         const auto interval =
-            std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(FixedFrameSeconds / SweepSpeed));
+            std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(FixedFrameSeconds / SweepPace));
         static Clock::time_point due = Clock::now();
         std::this_thread::sleep_until(due);
         MCTestGame::RunFrame(FixedFrameSeconds);
@@ -3948,6 +4009,259 @@ namespace
         return std::format("{}/{} {}/{}", counts[0], counts[1], counts[2], counts[3]);
     }
 
+    /// <summary>
+    /// What a run's Elementals did on this game (the workspace's SPEC-coop.md, "Who decides what": a guest's follow the
+    /// host's): how many the mission has, how many moved off their start (a cell's diagonal), jumped, lost health and
+    /// died (destroyed, or gone from the game after it).
+    /// </summary>
+    class MCSweepElementals
+    {
+    public:
+        /// <summary>Notes where each Elemental is, whether it jumps, its health and whether it's dead, a frame's.</summary>
+        void Note()
+        {
+            if (!Found)
+            {
+                Found = true;
+
+                for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
+                {
+                    if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+                        mover != nullptr && mover->ObjectClass == MCObjectClass::Elemental)
+                    {
+                        const auto elemental = std::static_pointer_cast<MCElemental>(mover);
+                        Units.push_back(
+                            {.Unit = elemental, .Start = elemental->GetPosition(), .Health = elemental->CurHealth});
+                    }
+                }
+            }
+
+            for (MCTracked& tracked : Units)
+            {
+                const std::shared_ptr<MCElemental> elemental = LockObject(tracked.Unit);
+
+                if (elemental == nullptr || elemental->IsDestroyed() != 0)
+                {
+                    tracked.Dead = true;
+                    continue;
+                }
+
+                tracked.Moved = tracked.Moved || elemental->DistanceFrom(tracked.Start) >= MapCellDiagonal();
+                tracked.Jumped = tracked.Jumped || elemental->IsJumping() != 0;
+                tracked.Hit = tracked.Hit || elemental->CurHealth < tracked.Health;
+            }
+        }
+
+        /// <summary>"N moved M jumped J hit H dead D", so far.</summary>
+        std::string Line() const
+        {
+            return std::format(
+                "{} moved {} jumped {} hit {} dead {}", Units.size(), std::ranges::count_if(Units, &MCTracked::Moved),
+                std::ranges::count_if(Units, &MCTracked::Jumped), std::ranges::count_if(Units, &MCTracked::Hit),
+                std::ranges::count_if(Units, &MCTracked::Dead));
+        }
+
+    private:
+        struct MCTracked
+        {
+            std::weak_ptr<MCElemental> Unit;
+            MCVector3D Start;
+            /// <summary>Its health at the start.</summary>
+            int32_t Health = 0;
+            bool Moved = false;
+            bool Jumped = false;
+            bool Hit = false;
+            bool Dead = false;
+        };
+
+        bool Found = false;
+        std::vector<MCTracked> Units;
+    };
+
+    /// <summary>How often, in the mission's seconds, a run notes where each train car is (MCSweepTrains::Places).</summary>
+    constexpr float SweepTrainSeconds = 5.0f;
+
+    /// <summary>
+    /// What a run's train cars did on this game (the workspace's SPEC-coop.md, "Who decides what": a guest's follow the
+    /// host's): how many the mission has, how many moved off their start (a cell's diagonal), were hit, went off the
+    /// rails, were destroyed and wrecked; and where each was every SweepTrainSeconds of the mission, which the host
+    /// compares with its guests' (TrainsApart).
+    /// </summary>
+    class MCSweepTrains
+    {
+    public:
+        /// <summary>Notes each car's state, a frame's, and where each is when a note of the places is due.</summary>
+        void Note()
+        {
+            if (!Found)
+            {
+                Found = true;
+                ObjectList()->FindIf(
+                    [this](MCBaseObject& object)
+                    {
+                        if (object.ObjectClass == MCObjectClass::TrainCar)
+                        {
+                            const auto car = std::static_pointer_cast<MCTrainCar>(object.shared_from_this());
+                            Cars.push_back(
+                                {.Car = car, .Part = static_cast<int32_t>(car->PartId), .Start = car->GetPosition()});
+                        }
+
+                        return false;
+                    });
+                std::ranges::sort(Cars, {}, &MCTracked::Part);
+            }
+
+            const bool sample = !Cars.empty() && ScenarioTime >= NextSample;
+            std::string line = sample ? std::format("{:.0f}", ScenarioTime) : std::string();
+
+            for (MCTracked& tracked : Cars)
+            {
+                const std::shared_ptr<MCTrainCar> car = LockObject(tracked.Car);
+
+                if (car == nullptr)
+                {
+                    tracked.Dead = true;
+                    line += sample ? " - -" : "";
+                    continue;
+                }
+
+                tracked.Moved = tracked.Moved || car->DistanceFrom(tracked.Start) >= MapCellDiagonal();
+                tracked.Hit = tracked.Hit || car->DamageTaken > 0.0f;
+                const bool wasDerailed = std::exchange(tracked.Derailed, tracked.Derailed || car->Derailed);
+                const bool wasDead = std::exchange(tracked.Dead, tracked.Dead || car->IsDestroyed() != 0);
+                tracked.Wrecked = tracked.Wrecked || car->Wrecked;
+
+                if (wasDerailed != tracked.Derailed || wasDead != tracked.Dead)
+                {
+                    std::cout << std::format("  train car {} {} at {:.1f} s\n", tracked.Part,
+                                             tracked.Dead ? "destroyed" : "off the rails", ScenarioTime);
+                }
+
+                if (sample)
+                {
+                    const MCVector3D at = car->GetPosition();
+                    line += std::format(" {:.0f} {:.0f}", at.X, at.Y);
+                }
+            }
+
+            if (sample)
+            {
+                PlacesNoted += (PlacesNoted.empty() ? "" : ";") + line;
+                NextSample += SweepTrainSeconds;
+            }
+        }
+
+        /// <summary>"N moved M hit H derailed D dead X wrecked W", so far.</summary>
+        std::string Line() const
+        {
+            return std::format(
+                "{} moved {} hit {} derailed {} dead {} wrecked {}", Cars.size(),
+                std::ranges::count_if(Cars, &MCTracked::Moved), std::ranges::count_if(Cars, &MCTracked::Hit),
+                std::ranges::count_if(Cars, &MCTracked::Derailed), std::ranges::count_if(Cars, &MCTracked::Dead),
+                std::ranges::count_if(Cars, &MCTracked::Wrecked));
+        }
+
+        /// <summary>
+        /// Where each car was at each note: "time x y x y ..." (world units, the cars in their parts' order, "- -" for one
+        /// gone), the notes split by ';'; "-" for a mission without trains.
+        /// </summary>
+        std::string Places() const { return PlacesNoted.empty() ? std::string("-") : PlacesNoted; }
+
+    private:
+        struct MCTracked
+        {
+            std::weak_ptr<MCTrainCar> Car;
+            int32_t Part = 0;
+            MCVector3D Start;
+            bool Moved = false;
+            bool Hit = false;
+            bool Derailed = false;
+            bool Dead = false;
+            bool Wrecked = false;
+        };
+
+        bool Found = false;
+        std::vector<MCTracked> Cars;
+        float NextSample = 0.0f;
+        std::string PlacesNoted;
+    };
+
+    /// <summary>
+    /// How far apart two games' train cars stood (MCSweepTrains::Places of each): at the notes both took, the most any
+    /// car was from itself, in meters, and when; and at the last such note. "-" when they noted none alike.
+    /// </summary>
+    std::string TrainsApart(std::string_view ours, std::string_view theirs)
+    {
+        const auto notes = [](std::string_view places)
+        {
+            std::map<std::string, std::vector<std::string>> byTime;
+
+            for (auto part : std::views::split(places, ';'))
+            {
+                std::vector<std::string> words;
+
+                for (auto word : std::views::split(std::string_view(part.begin(), part.end()), ' '))
+                {
+                    words.emplace_back(word.begin(), word.end());
+                }
+
+                if (words.size() > 1)
+                {
+                    byTime[words.front()] = std::vector(words.begin() + 1, words.end());
+                }
+            }
+
+            return byTime;
+        };
+
+        const auto mine = notes(ours);
+        const auto others = notes(theirs);
+        double most = -1.0;
+        std::string mostAt;
+        double last = -1.0;
+        float lastTime = -1.0f;
+
+        for (const auto& [time, places] : mine)
+        {
+            const auto found = others.find(time);
+
+            if (found == others.end() || found->second.size() != places.size())
+            {
+                continue;
+            }
+
+            double apart = 0.0;
+
+            for (size_t i = 0; i + 1 < places.size(); i += 2)
+            {
+                if (places[i] == "-" || found->second[i] == "-")
+                {
+                    continue;
+                }
+
+                const double dx = std::stod(places[i]) - std::stod(found->second[i]);
+                const double dy = std::stod(places[i + 1]) - std::stod(found->second[i + 1]);
+                apart = std::max(apart, std::sqrt(dx * dx + dy * dy) * MetersPerWorldUnit);
+            }
+
+            if (apart > most)
+            {
+                most = apart;
+                mostAt = time;
+            }
+
+            if (const float at = std::stof(time); at > lastTime)
+            {
+                lastTime = at;
+                last = apart;
+            }
+        }
+
+        return most < 0.0
+                   ? std::string("-")
+                   : std::format("most {:.1f} m at {} s, last {:.1f} m at {:.0f} s", most, mostAt, last, lastTime);
+    }
+
     /// <summary>What a sweep run came to: its objectives' steps, when each came, its result, its time and frames.</summary>
     struct MCSweepRun
     {
@@ -3958,6 +4272,11 @@ namespace
         int64_t Frames = 0;
         /// <summary>The players' units and the enemy's up at its end (UnitsUp).</summary>
         std::string Up;
+        /// <summary>What its Elementals did (MCSweepElementals::Line).</summary>
+        std::string Elementals;
+        /// <summary>What its train cars did, and where they were (MCSweepTrains::Line, Places).</summary>
+        std::string Trains;
+        std::string TrainPlaces;
     };
 
     /// <summary>
@@ -3979,6 +4298,8 @@ namespace
         }
 
         MCSweepRun run;
+        MCSweepElementals elementals;
+        MCSweepTrains trains;
         std::vector<uint32_t> last;
         float nextOrders = 0.0f;
 
@@ -4003,6 +4324,8 @@ namespace
                 return run;
             }
 
+            elementals.Note();
+            trains.Note();
             const size_t before = run.Steps.size();
             NoteObjectives(last, run.Steps);
             run.StepTimes.resize(run.Steps.size(), ScenarioTime);
@@ -4017,8 +4340,12 @@ namespace
         run.Result = ScenarioResult;
         run.Time = ScenarioTime;
         run.Up = UnitsUp();
-        std::cout << std::format("  the mission ended {} at {:.0f} s ({} frames), {} objective steps; up {}\n",
-                                 run.Result, run.Time, run.Frames, run.Steps.size(), run.Up);
+        run.Elementals = elementals.Line();
+        run.Trains = trains.Line();
+        run.TrainPlaces = trains.Places();
+        std::cout << std::format(
+            "  the mission ended {} at {:.0f} s ({} frames), {} objective steps; up {}; elementals {}; trains {}\n",
+            run.Result, run.Time, run.Frames, run.Steps.size(), run.Up, run.Elementals, run.Trains);
         return run;
     }
 
@@ -4204,9 +4531,9 @@ namespace
         std::filesystem::create_directories(setup.Out);
         MCTwoGames::Say(ReferencePath(setup),
                         std::format("mission {}\nplay sp\nweight {}\nslots {}\nsteps {}\nresult {}\ntime {:.0f}\n"
-                                    "frames {}\nwall {:.0f}\nup {}\n{}",
+                                    "frames {}\nwall {:.0f}\nup {}\nelementals {}\ntrains {}\n{}",
                                     setup.Mission, weight, slots, StepsText(run.Steps), run.Result, run.Time,
-                                    run.Frames, seconds, run.Up, ForceLines(force)));
+                                    run.Frames, seconds, run.Up, run.Elementals, run.Trains, ForceLines(force)));
     }
 }
 
@@ -4217,6 +4544,8 @@ namespace
     constexpr std::string_view SweepGuestOutcomeFile = "guest-outcome-{}";
     /// <summary>The line in a guest's outcome after which its Outcome comes.</summary>
     constexpr std::string_view SweepOutcomeLine = "outcome";
+    /// <summary>The key of a guest's line of its trains' places (MCSweepTrains::Places), which the host compares.</summary>
+    constexpr std::string_view SweepTrainPlacesKey = "train-places";
 
     /// <summary>
     /// A sweep's crash prints its call stack and where the program is loaded (atos -l symbolizes it) to the error
@@ -4455,8 +4784,10 @@ namespace
         const MCMultiPlayer::MCCoopCheck check =
             MultiPlayer() != nullptr ? MultiPlayer()->CoopCheck : MCMultiPlayer::MCCoopCheck{};
         MCTwoGames::Say(folder / std::vformat(SweepGuestOutcomeFile, std::make_format_args(seat)),
-                        std::format("asked {}\nreported {}\ntime {:.0f}\n{}{}\n", check.Asked, check.Reported ? 1 : 0,
-                                    run.Time, TrafficLines(traffic, run.Time - from), SweepOutcomeLine) +
+                        std::format("asked {}\nreported {}\ntime {:.0f}\nelementals {}\ntrains {}\n{} {}\n{}{}\n",
+                                    check.Asked, check.Reported ? 1 : 0, run.Time, run.Elementals, run.Trains,
+                                    SweepTrainPlacesKey, run.TrainPlaces, TrafficLines(traffic, run.Time - from),
+                                    SweepOutcomeLine) +
                             Outcome(MCScriptedRun{.Steps = run.Steps, .Result = run.Result}));
     }
 
@@ -4481,7 +4812,8 @@ namespace
                 SweepNames[seat],
                 std::vector<std::pair<std::string, std::string>>{
                     {std::string(SweepGuestOption), MCFileSystem::ToUtf8(folder.Path())},
-                    {std::string(SweepSeatOption), std::to_string(seat)}},
+                    {std::string(SweepSeatOption), std::to_string(seat)},
+                    {std::string(SweepSpeedOption), std::to_string(static_cast<int32_t>(SweepPace))}},
                 SweepPeerLife));
         }
 
@@ -4565,12 +4897,14 @@ namespace
         const std::string ours = Outcome(MCScriptedRun{.Steps = run.Steps, .Result = run.Result});
         const bool asSinglePlayer =
             StepsText(run.Steps) == reference["steps"] && std::to_string(run.Result) == reference["result"];
-        std::string lines =
-            std::format("mission {}\nplay {}\nplayers {}\nsteps {}\nresult {}\ntime {:.0f}\nframes {}\nwall {:.0f}\n"
-                        "up {}\nsp-steps {}\nsp-result {}\nsp-time {}\nsp-up {}\nas-sp {}\n",
-                        setup.Mission, SweepPlayNames[static_cast<size_t>(setup.Play)], setup.Players,
-                        StepsText(run.Steps), run.Result, run.Time, run.Frames, seconds, run.Up, reference["steps"],
-                        reference["result"], reference["time"], reference["up"], asSinglePlayer ? "yes" : "no");
+        std::string lines = std::format(
+            "mission {}\nplay {}\nplayers {}\nsteps {}\nresult {}\ntime {:.0f}\nframes {}\nwall {:.0f}\n"
+            "up {}\nelementals {}\ntrains {}\nsp-steps {}\nsp-result {}\nsp-time {}\nsp-up {}\nsp-elementals {}\n"
+            "sp-trains {}\nas-sp {}\n",
+            setup.Mission, SweepPlayNames[static_cast<size_t>(setup.Play)], setup.Players, StepsText(run.Steps),
+            run.Result, run.Time, run.Frames, seconds, run.Up, run.Elementals, run.Trains, reference["steps"],
+            reference["result"], reference["time"], reference["up"], reference["elementals"], reference["trains"],
+            asSinglePlayer ? "yes" : "no");
         lines += TrafficLines(traffic, run.Time - from);
         lines += std::format("host-id {}\n", manager.MyPlayerID);
 
@@ -4594,10 +4928,21 @@ namespace
             std::string theirs;
             std::string head;
 
+            std::string theirPlaces;
+
             for (std::string line; std::getline(file, line) && line != SweepOutcomeLine;)
             {
+                // Its trains' places are compared here, not written out.
+                if (line.starts_with(std::format("{} ", SweepTrainPlacesKey)))
+                {
+                    theirPlaces = line.substr(SweepTrainPlacesKey.size() + 1);
+                    continue;
+                }
+
                 head += std::format("guest{}-{}\n", seat, line);
             }
+
+            head += std::format("guest{}-trains-apart {}\n", seat, TrainsApart(run.TrainPlaces, theirPlaces));
 
             theirs.assign(std::istreambuf_iterator<char>(file), {});
             // A mission that ended ends alike on every game, every unit's state the host's (resent before the end); one
@@ -4647,8 +4992,9 @@ namespace
 /// reference (written to <c>--coop-sweep-out</c>'s <c>&lt;mission&gt;-sp.txt</c>: its force, objectives' steps and
 /// result), <c>coop</c> two games on the loopback (<c>--coop-sweep-port</c>, 29063) fielding the reference's force
 /// between them, <c>lossy</c> the same with lost and late messages, <c>traffic</c> with <c>--coop-sweep-players</c> (2
-/// or 3) at the internet's update rates, counting each game's bytes. A co-op run writes
-/// <c>&lt;mission&gt;-&lt;play&gt;.txt</c> there and checks that its games end alike and as single player's did.
+/// or 3) at the internet's update rates, counting each game's bytes; its games paced at <c>--coop-sweep-speed</c> (4)
+/// times the game's own. A co-op run writes <c>&lt;mission&gt;-&lt;play&gt;.txt</c> there and checks that its games end
+/// alike and as single player's did.
 /// </summary>
 TEST_CASE_ISOLATED(SweepTestName)
 {
@@ -4682,6 +5028,16 @@ TEST_CASE_ISOLATED(SweepTestName)
     {
         std::from_chars(players->data(), players->data() + players->size(), setup.Players);
         REQUIRE((setup.Players == 2 || setup.Players == 3));
+    }
+
+    SweepPace = SweepSpeed;
+
+    if (const std::optional<std::string_view> speed = MCTest::Option(SweepSpeedOption); speed.has_value())
+    {
+        int32_t pace = 0;
+        std::from_chars(speed->data(), speed->data() + speed->size(), pace);
+        REQUIRE(pace > 0);
+        SweepPace = static_cast<float>(pace);
     }
 
     if (setup.Play == MCSweepPlay::Single)
@@ -4737,4 +5093,434 @@ TEST_CASE_ISOLATED("game: two games play 5-1's start in co-op, the brains' shutd
         ReadKeyed(folder.Path() / std::format("{}-coop.txt", ShutdownsMission));
     REQUIRE(result.contains("guest1-asked"));
     CHECK_EQ(result.at("guest1-asked"), std::string("0"));
+}
+
+namespace
+{
+    /// <summary>
+    /// The Elementals' tests' runs (the workspace's SPEC-coop.md, "Who decides what"): 2-4 (mis0204), the campaigns'
+    /// mission whose Elementals jump, are hit and die in single player's sweep run; its reference (7 Dec's sweep's: its
+    /// force and end); each test's host port.
+    /// </summary>
+    constexpr std::string_view ElementalsMission = "mis0204";
+    constexpr std::string_view ElementalsForce = "unit\tM\tATLAS\tHAWK\t100\t-\nunit\tM\tATLAS\tBEAST\t100\t-\n"
+                                                 "unit\tM\tATLAS\tHUNTER\t100\t-\nunit\tM\tATLAS\tLYNX\t100\t-\n";
+    constexpr std::string_view ElementalsEnd = "steps 0:2\nresult 1\ntime 441\n";
+    constexpr std::string_view ElementalsPort = "29065";
+    /// <summary>
+    /// The lossy test's run: at the game's own pace (at the sweep's, four times it, the resends' wait on the clock is a
+    /// quarter of the game's, and a message lost four or five times running drops the guest: the sweep's finding 11),
+    /// for the mission's first 55 s, by when the host's Elementals have jumped and died (7 Dec: 4 dead at 50 s); its end
+    /// there (no objective done), its port.
+    /// </summary>
+    constexpr std::string_view ElementalsLossySpeed = "1";
+    constexpr std::string_view ElementalsLossySeconds = "55";
+    constexpr std::string_view ElementalsLossyEnd = "steps -\nresult 0\n";
+    constexpr std::string_view ElementalsLossyPort = "29066";
+    /// <summary>What an Elementals line counts (MCSweepElementals::Line), after the mission's number.</summary>
+    constexpr std::array<std::string_view, 3> ElementalCountNames = {"moved", "jumped", "dead"};
+
+    /// <summary>
+    /// An Elementals or trains line's counts by name ("moved 8" as moved: 8); the mission's number of them as "of".
+    /// </summary>
+    std::map<std::string, int32_t, std::less<>> SweepCounts(std::string_view line)
+    {
+        std::map<std::string, int32_t, std::less<>> counts;
+        std::string name = "of";
+
+        for (auto part : std::views::split(line, ' '))
+        {
+            const std::string_view word(part.begin(), part.end());
+            int32_t number = 0;
+
+            if (std::from_chars(word.data(), word.data() + word.size(), number).ec == std::errc{})
+            {
+                counts[name] = number;
+            }
+            else
+            {
+                name = word;
+            }
+        }
+
+        return counts;
+    }
+
+    /// <summary>
+    /// Plays 2-4 in co-op on the sweep's orders (its tool, in a process of its own) with <paramref name="options"/>
+    /// (its play, port, pace, cap), single player's reference ending as <paramref name="end"/> says: the guest's game
+    /// loads it, and its Elementals move, jump and die as the host's do, the games' ends alike.
+    /// </summary>
+    /// <returns>The run's file's lines by key.</returns>
+    std::map<std::string, std::string> PlayElementals(std::string_view play, std::string_view end,
+                                                      std::vector<std::pair<std::string, std::string>> options)
+    {
+        const MCScratchFolder folder("mc_tests_coop_elementals", play);
+        std::ofstream(folder.Path() / std::format("{}-sp.txt", ElementalsMission))
+            << std::format("mission {}\nplay sp\n{}", ElementalsMission, end) << ElementalsForce;
+        options.insert(options.end(), {{std::string(SweepOption), std::string(ElementalsMission)},
+                                       {std::string(SweepPlayOption), std::string(play)},
+                                       {std::string(SweepOutOption), MCFileSystem::ToUtf8(folder.Path())}});
+        const auto [passed, output] = MCTest::StartPeer(SweepTestName, std::move(options)).get();
+
+        if (!passed)
+        {
+            std::cout << "  the sweep's process:\n" << output;
+        }
+
+        CHECK(passed);
+        std::map<std::string, std::string> result =
+            ReadKeyed(folder.Path() / std::format("{}-{}.txt", ElementalsMission, play));
+        REQUIRE(result.contains("elementals"));
+        REQUIRE(result.contains("guest1-elementals"));
+        const auto host = SweepCounts(result.at("elementals"));
+        const auto guest = SweepCounts(result.at("guest1-elementals"));
+        std::cout << std::format("  Elementals: the host's {}, the guest's {}\n", result.at("elementals"),
+                                 result.at("guest1-elementals"));
+
+        for (const std::string_view name : ElementalCountNames)
+        {
+            REQUIRE(host.contains(name));
+            REQUIRE(guest.contains(name));
+            CHECK(host.find(name)->second > 0);
+            CHECK(guest.find(name)->second > 0);
+        }
+
+        CHECK_EQ(result.at("guest1-same"), std::string("yes"));
+        return result;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Who decides what"): two games play 2-4 in co-op on the sweep's
+/// orders to its end: the guest's game loads the mission's Elementals (1998's multiplayer had no network control for
+/// them, and a guest's game crashed at the load), and on both games they move, jump, are hit and die as the host's
+/// decide; the games end alike (every unit's state, so the same digests) and as single player does, the guest's drift
+/// check asking for nothing.
+/// </summary>
+TEST_CASE_ISOLATED("game: two games play 2-4 in co-op, the guest's Elementals moving, jumping and dying as the host's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::map<std::string, std::string> result =
+        PlayElementals("coop", ElementalsEnd, {{std::string(SweepPortOption), std::string(ElementalsPort)}});
+    const auto host = SweepCounts(result.at("elementals"));
+    const auto guest = SweepCounts(result.at("guest1-elementals"));
+    CHECK(result.at("result") != "0");
+    CHECK_EQ(result.at("guest1-asked"), std::string("0"));
+    // Hit and living on: a guest's game takes two hits in one update where the host's took them frames apart, so only
+    // whether some were is compared.
+    CHECK(host.find("hit")->second > 0);
+    CHECK(guest.find("hit")->second > 0);
+    CHECK_EQ(guest.find("dead")->second, host.find("dead")->second);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): two games play 2-4's first 55 s in co-op, at the game's
+/// own pace, with one in ten of each game's messages lost and one in five late: the guest's Elementals still move, jump
+/// and die as the host's, and the games stand alike at the end.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: two games play 2-4 in co-op with lost and late messages, the guest's Elementals as the host's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    PlayElementals("lossy", ElementalsLossyEnd,
+                   {{std::string(SweepPortOption), std::string(ElementalsLossyPort)},
+                    {std::string(SweepSpeedOption), std::string(ElementalsLossySpeed)},
+                    {std::string(SweepSecondsOption), std::string(ElementalsLossySeconds)}});
+}
+
+namespace
+{
+    /// <summary>
+    /// The trains' tests' runs (the workspace's SPEC-coop.md, "Who decides what"): 2-5 (mis0205, "Destroy Supply Train"),
+    /// whose train sets off at 17 s and is shot off its rails on the sweep's orders (7 Dec: its lead car destroyed at
+    /// 216 s in single player, 255-260 s in co-op, whose battle goes otherwise); the first 360 s, before co-op's
+    /// earliest win (388 s), single player's reference no end by then (its force the sweep's); each test's host port.
+    /// </summary>
+    constexpr std::string_view TrainsMission = "mis0205";
+    constexpr std::string_view TrainsForce = "unit\tM\tCENTURION\tHAWK\t55\t-\nunit\tM\tCENTURION\tBEAST\t55\t-\n"
+                                             "unit\tM\tCENTURION\tHUNTER\t55\t-\nunit\tM\tCENTURION\tLYNX\t55\t-\n";
+    constexpr std::string_view TrainsSeconds = "360";
+    constexpr std::string_view TrainsEnd = "steps -\nresult 0\n";
+    constexpr std::string_view TrainsPort = "29067";
+    /// <summary>
+    /// The lossy test's run: at the game's own pace (the sweep's finding 11), for the mission's first 60 s, the train's
+    /// first 43 s on the move (its derailing, minutes later, the lossless test's and the sweep's); its port.
+    /// </summary>
+    constexpr std::string_view TrainsLossySpeed = "1";
+    constexpr std::string_view TrainsLossySeconds = "60";
+    constexpr std::string_view TrainsLossyPort = "29068";
+    /// <summary>What a trains line counts (MCSweepTrains::Line), after the mission's number of cars.</summary>
+    constexpr std::array<std::string_view, 5> TrainCountNames = {"moved", "hit", "derailed", "dead", "wrecked"};
+    /// <summary>What the lossless run sees happen on both games: the train moves, is hit, leaves its rails, a car dies.</summary>
+    constexpr std::array<std::string_view, 4> TrainSeenNames = {"moved", "hit", "derailed", "dead"};
+    /// <summary>What the lossy run sees by its end: the train on the move.</summary>
+    constexpr std::array<std::string_view, 1> TrainLossySeenNames = {"moved"};
+    /// <summary>
+    /// The most, in meters, a guest's car may stand from the host's at the lossless run's last note of their places:
+    /// the host's place resent with each car's change. With lost and late messages none is checked: a guest's train
+    /// sets off when the host's order reaches it, and runs that far behind (7 Dec: 3.8 m, half a second at 2-5's 8 m/s),
+    /// its place a snapshot of the host's, not reckoned forward; the cars stand where the host's do once stopped.
+    /// </summary>
+    constexpr double TrainsMostApartMeters = 1.0;
+
+    /// <summary>The last of a trains-apart line's distances ("last 1.6 m at 1500 s" as 1.6); none without one.</summary>
+    std::optional<double> LastApart(std::string_view line)
+    {
+        constexpr std::string_view Last = "last ";
+        const size_t at = line.find(Last);
+
+        if (at == std::string_view::npos)
+        {
+            return std::nullopt;
+        }
+
+        // strtod: from_chars reads no doubles on the macOS the build targets.
+        const std::string rest(line.substr(at + Last.size()));
+        char* end = nullptr;
+        const double meters = std::strtod(rest.c_str(), &end);
+
+        if (end == rest.c_str())
+        {
+            return std::nullopt;
+        }
+
+        return meters;
+    }
+
+    /// <summary>
+    /// Plays 2-5 in co-op on the sweep's orders (its tool, in a process of its own) with <paramref name="options"/> (its
+    /// play, port, pace, cap): the host's game plays the mission's train (1998's multiplayer never had one: the host's
+    /// game crashed at its first frame), and the guest's train does as the host's (each of <paramref name="seen"/>
+    /// seen), at the end within <paramref name="mostApart"/> of where the host's stands, given one; the games stand alike
+    /// at the end.
+    /// </summary>
+    /// <returns>The run's file's lines by key.</returns>
+    std::map<std::string, std::string> PlayTrains(std::string_view play, std::span<const std::string_view> seen,
+                                                  std::optional<double> mostApart,
+                                                  std::vector<std::pair<std::string, std::string>> options)
+    {
+        const MCScratchFolder folder("mc_tests_coop_trains", play);
+        std::ofstream(folder.Path() / std::format("{}-sp.txt", TrainsMission))
+            << std::format("mission {}\nplay sp\n{}", TrainsMission, TrainsEnd) << TrainsForce;
+        options.insert(options.end(), {{std::string(SweepOption), std::string(TrainsMission)},
+                                       {std::string(SweepPlayOption), std::string(play)},
+                                       {std::string(SweepOutOption), MCFileSystem::ToUtf8(folder.Path())}});
+        const auto [passed, output] = MCTest::StartPeer(SweepTestName, std::move(options)).get();
+
+        if (!passed)
+        {
+            std::cout << "  the sweep's process:\n" << output;
+        }
+
+        CHECK(passed);
+        std::map<std::string, std::string> result =
+            ReadKeyed(folder.Path() / std::format("{}-{}.txt", TrainsMission, play));
+        REQUIRE(result.contains("trains"));
+        REQUIRE(result.contains("guest1-trains"));
+        REQUIRE(result.contains("guest1-trains-apart"));
+        const auto host = SweepCounts(result.at("trains"));
+        const auto guest = SweepCounts(result.at("guest1-trains"));
+        std::cout << std::format("  trains: the host's {}, the guest's {}; apart {}\n", result.at("trains"),
+                                 result.at("guest1-trains"), result.at("guest1-trains-apart"));
+
+        for (const std::string_view name : TrainCountNames)
+        {
+            REQUIRE(host.contains(name));
+            REQUIRE(guest.contains(name));
+            CHECK_EQ(guest.find(name)->second, host.find(name)->second);
+        }
+
+        for (const std::string_view name : seen)
+        {
+            CHECK(host.find(name)->second > 0);
+        }
+
+        const std::optional<double> apart = LastApart(result.at("guest1-trains-apart"));
+        REQUIRE(apart.has_value());
+
+        if (mostApart.has_value())
+        {
+            CHECK(*apart <= *mostApart);
+        }
+
+        CHECK_EQ(result.at("guest1-same"), std::string("yes"));
+        return result;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Who decides what"): two games play 2-5 in co-op on the sweep's
+/// orders, without a message lost, until its train has been shot off its rails: the host's game plays the mission's train
+/// (only movers go in the match's rosters), the guest's leaves its rails and dies as the host's decides, its cars where the
+/// host's stand; the games stand alike at the end, the guest's drift check asking for nothing.
+/// </summary>
+TEST_CASE_ISOLATED("game: two games play 2-5 in co-op, the guest's train running, derailing and dying as the host's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::map<std::string, std::string> result =
+        PlayTrains("coop", TrainSeenNames, TrainsMostApartMeters,
+                   {{std::string(SweepPortOption), std::string(TrainsPort)},
+                    {std::string(SweepSecondsOption), std::string(TrainsSeconds)}});
+    CHECK_EQ(result.at("guest1-asked"), std::string("0"));
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): two games play 2-5 in co-op at the game's own pace, with
+/// one in ten of each game's messages lost and one in five late, for its first minute: the guest's train sets off and
+/// runs as the host's (a moment behind it: TrainsMostApartMeters), and the games stand alike at the end.
+/// </summary>
+TEST_CASE_ISOLATED("game: two games play 2-5 in co-op with lost and late messages, the guest's train as the host's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    PlayTrains("lossy", TrainLossySeenNames, std::nullopt,
+               {{std::string(SweepPortOption), std::string(TrainsLossyPort)},
+                {std::string(SweepSpeedOption), std::string(TrainsLossySpeed)},
+                {std::string(SweepSecondsOption), std::string(TrainsLossySeconds)}});
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a train car's resend whose place would take a car of its
+/// train off the map, or the cells its locks reach past the map's edge, is refused whole: nothing moves, no tile's locks
+/// change, and the mission plays on. A bad or hostile host's place once moved a guest's train there, its cells' locks
+/// then written outside the map's tiles. A place that keeps the train on the map still moves it, and a car off the map (a
+/// train coming onto it) locks no cell. 2-5's train, standing at the mission's start.
+/// </summary>
+TEST_CASE_ISOLATED("game: a train car's resend that would take its train off the map is refused, the map's tiles kept")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // 2-5 is the campaign's eleventh game segment (its scenario 10).
+    constexpr int32_t TrainsSegment = 11;
+    constexpr int32_t FramesAfter = 30;
+    // How near, in world units, a car moved by a place stands to where it was sent (float sums' rounding).
+    constexpr float MovedWithin = 0.01f;
+    REQUIRE(MCTestGame::StartMission(TrainsSegment));
+    std::vector<std::shared_ptr<MCTrainCar>> cars;
+    ObjectList()->FindIf(
+        [&cars](MCBaseObject& object)
+        {
+            if (object.ObjectClass == MCObjectClass::TrainCar)
+            {
+                cars.push_back(std::static_pointer_cast<MCTrainCar>(object.shared_from_this()));
+            }
+
+            return false;
+        });
+    REQUIRE(!cars.empty());
+    std::ranges::sort(cars, {},
+                      [](const std::shared_ptr<MCTrainCar>& car) { return static_cast<int32_t>(car->PartId); });
+    MCTrainCar& lead = *cars.front();
+    const std::shared_ptr<MCTrain> train = lead.Train.lock();
+    REQUIRE(train != nullptr);
+    const auto overlays = []
+    {
+        std::vector<uint32_t> overlay;
+        std::ranges::transform(GameMap().Map, std::back_inserter(overlay), &MCMapTile::Overlay);
+        return overlay;
+    };
+
+    const auto places = [&cars]
+    {
+        std::vector<std::pair<float, float>> place;
+        std::ranges::transform(cars, std::back_inserter(place), [](const std::shared_ptr<MCTrainCar>& car)
+                               { return std::pair(car->GetPosition().X, car->GetPosition().Y); });
+        return place;
+    };
+
+    const std::vector<uint32_t> tiles = overlays();
+    const std::vector<std::pair<float, float>> standing = places();
+    const MCCoopUnitState own = MCCoopStateOf(lead, 0);
+    // Its own place, taken back: on the map, so it is taken, and moves nothing.
+    CHECK(MCCoopSetState(lead, own));
+    CHECK(places() == standing);
+    CHECK(overlays() == tiles);
+
+    // A tile's side in world units, and how far the lead's tile is from the map's last row and column.
+    const float tileSide = 1.0f / MCTerrain::OneOvermetersPerVertex;
+    const MCVector3D at = lead.GetPosition();
+    const auto lastRow = static_cast<float>(GameMap().Height - 1 - MCScenarioMap::TileRowOf(at));
+    const auto lastColumn = static_cast<float>(GameMap().Width - 1 - MCScenarioMap::TileColumnOf(at));
+    const auto shifted = [&own, &at](float x, float y)
+    {
+        MCCoopUnitState state = own;
+        state.Place[static_cast<size_t>(MCCoopPlace::X)] = x;
+        state.Place[static_cast<size_t>(MCCoopPlace::Y)] = y;
+        return state;
+    };
+
+    constexpr float Far = 1.0e9f;
+    const std::array refused{
+        std::pair(std::string_view("far past the right"), shifted(Far, at.Y)),
+        std::pair(std::string_view("far past the top"), shifted(at.X, Far)),
+        std::pair(std::string_view("at the float's end"), shifted(-std::numeric_limits<float>::max(), at.Y)),
+        // The lead on the last row or column: on the map, but its locks reach the row or column past it.
+        std::pair(std::string_view("on the last row"), shifted(at.X, at.Y - lastRow * tileSide)),
+        std::pair(std::string_view("on the last column"), shifted(at.X + lastColumn * tileSide, at.Y)),
+    };
+
+    for (const auto& [where, state] : refused)
+    {
+        MCTest::Scope entry(where);
+        CHECK(!MCCoopSetState(lead, state));
+        CHECK(places() == standing);
+        CHECK(overlays() == tiles);
+    }
+
+    // The mission plays on.
+    for (int32_t frame = 0; frame < FramesAfter; frame++)
+    {
+        MCTestGame::RunFrame(FixedFrameSeconds);
+    }
+
+    // A place a tile down, on the map: the train on its rails moves there as one.
+    const std::vector<std::pair<float, float>> before = places();
+    REQUIRE(MCScenarioMap::TileRowOf(at) + 1 + TrackLockReach < GameMap().Height);
+    CHECK(MCCoopSetState(lead, shifted(lead.GetPosition().X, lead.GetPosition().Y - tileSide)));
+    const std::vector<std::pair<float, float>> after = places();
+
+    for (size_t i = 0; i < cars.size(); i++)
+    {
+        MCTest::Scope entry(std::format("car {}", static_cast<int32_t>(cars[i]->PartId)));
+
+        if (!cars[i]->Derailed && cars[i]->Train.lock() == train)
+        {
+            CHECK(std::abs(after[i].first - before[i].first) < MovedWithin);
+            CHECK(std::abs(after[i].second - (before[i].second - tileSide)) < MovedWithin);
+        }
+    }
+
+    // A car off the map, two rows above its top (as a train coming onto it may be), locks no cell: its cells' locks
+    // reach the row below, still off it.
+    constexpr float RowsAbove = 2.0f;
+    MCTrainCar& last = *cars.back();
+    const MCVector3D home = last.GetPosition();
+    const std::vector<uint32_t> locked = overlays();
+    MCVector3D away(home.X, home.Y + static_cast<float>(MCScenarioMap::TileRowOf(home) + RowsAbove) * tileSide, home.Z);
+    REQUIRE(MCScenarioMap::TileRowOf(away) + TrackLockReach < 0.0);
+    last.SetPosition(away);
+    LockTrackCells(last, train->TrackDirection, 1);
+    LockTrackCells(last, train->TrackDirection, 0);
+    CHECK(overlays() == locked);
+    MCVector3D back = home;
+    last.SetPosition(back);
 }

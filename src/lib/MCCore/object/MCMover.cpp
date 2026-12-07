@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "object/MCMover.h"
+#include "ai/MCMoveGeometry.h"
 #include "engine/MCByteFlag.h"
 #include "lib/MCFatal.h"
 #include "main/MCMissionGlobals.h"
@@ -947,6 +948,22 @@ auto MCMover::AddWeaponFireChunk(int32_t which, MCWeaponFireChunk& chunk) -> int
     return NumWeaponFireChunks[which];
 }
 
+auto MCMover::QueueWeaponFireChunk(MCWeaponFireChunk& chunk, std::string_view badChunk) -> void
+{
+    chunk.Pack();
+    MCWeaponFireChunk check;
+    check.Init();
+    check.Data = chunk.Data;
+    check.Unpack(*this);
+
+    if (chunk.EqualTo(check) == 0)
+    {
+        Fatal(0, badChunk);
+    }
+
+    AddWeaponFireChunk(0, chunk);
+}
+
 auto MCMover::AddWeaponFireChunks(int32_t which, std::span<const uint64_t> packedChunks) -> int32_t
 {
     // The chunks come from the server; those that don't fit are dropped (the original was fatal).
@@ -1174,6 +1191,236 @@ auto MCMover::GrabRadioChunks(int32_t which, std::span<uint8_t> packedChunks) ->
     const int32_t numChunks = NumRadioChunks[which];
     std::copy_n(RadioChunks[which].begin(), numChunks, packedChunks.begin());
     return numChunks;
+}
+
+auto MCMover::BuildPathMoveChunk(std::string_view badChunk) -> void
+{
+    MoveChunk.Reset();
+
+    if (Pilot.lock() != nullptr)
+    {
+        Pilot.lock()->GetMovePath();
+        MoveChunk.Build(*this, *Pilot.lock()->MoveOrders.Path[0], *Pilot.lock()->MoveOrders.Path[1]);
+    }
+
+    PackMoveChunk(badChunk);
+}
+
+auto MCMover::PackMoveChunk(std::string_view badChunk) -> void
+{
+    MoveChunk.Pack(*this);
+
+    // Checks the chunk unpacks to what was packed; a chunk that can't is replaced by an empty one.
+    MCMoveChunk check;
+    check.StepPos[0][0] = -1;
+    check.StepPos[0][1] = -1;
+    check.Run = 0;
+    check.NumSteps = 0;
+    check.Data = MoveChunk.Data;
+
+    if (check.Unpack(*this))
+    {
+        if (MoveChunk.EqualTo(*this, check) == 0)
+        {
+            Fatal(0, badChunk);
+        }
+    }
+    else
+    {
+        MoveChunk.Reset();
+        MoveChunk.Build(*this);
+        MoveChunk.Pack(*this);
+    }
+}
+
+auto MCMover::FollowMoveChunk(uint32_t chunk) -> void
+{
+    MoveChunk.Reset();
+    MoveChunk.Data = chunk;
+
+    // Steps off the map, from the server's message, are ignored.
+    if (MoveChunk.Unpack(*this) && MoveChunk.OnMap())
+    {
+        MCMovePath& path = GetPilot()->GetMovePath();
+        path.SetMoveChunk(MoveChunk);
+
+        // Skip ahead to the step nearest the mover.
+        if (path.NumStepsWhenNotPaused > 1)
+        {
+            int32_t step = path.NumStepsWhenNotPaused;
+
+            do
+            {
+                step--;
+
+                if (step < 1)
+                {
+                    break;
+                }
+            } while (MapCellDiagonal() < DistanceFrom(path.StepList[step].Destination));
+
+            path.CurStep = step;
+        }
+
+        NewMoveChunk = true;
+    }
+}
+
+auto MCMover::SetStatusChunkTarget(std::string_view badTarget) -> void
+{
+    if (Pilot.lock() == nullptr)
+    {
+        return;
+    }
+
+    std::shared_ptr<MCGameObject> target = Pilot.lock()->GetLastTarget();
+
+    if (target == nullptr)
+    {
+        return;
+    }
+
+    const MCObjectClass targetClass = target->ObjectClass;
+
+    switch (targetClass)
+    {
+        case MCObjectClass::Unused1:
+        case MCObjectClass::Building:
+        case MCObjectClass::Debris:
+        case MCObjectClass::Tree:
+        case MCObjectClass::TerrainObject:
+        case MCObjectClass::Unused17:
+        case MCObjectClass::MiscTerrainObject:
+        case MCObjectClass::Jet:
+        case MCObjectClass::TreeBuilding:
+        case MCObjectClass::Turret:
+        case MCObjectClass::Gate:
+        case MCObjectClass::Light:
+        {
+            // A terrain object: its block, vertex and item from the part id.
+            StatusChunk.TargetType = 2;
+            StatusChunk.TargetId = target->PartId;
+            const int32_t terrainPart = target->PartId - 0x1000;
+            StatusChunk.TargetBlockOrTrainNumber = terrainPart / 0xc80;
+            const int32_t inBlock = terrainPart % 0xc80;
+            StatusChunk.TargetVertexOrCarNumber = inBlock / 8;
+            StatusChunk.TargetItemNumber = static_cast<uint8_t>(inBlock % 8);
+            break;
+        }
+
+        case MCObjectClass::BattleMech:
+        case MCObjectClass::GroundVehicle:
+        case MCObjectClass::Elemental:
+        {
+            StatusChunk.TargetType = 1;
+            StatusChunk.TargetId = std::static_pointer_cast<MCMover>(target)->NetRosterIndex;
+            break;
+        }
+        case MCObjectClass::CameraDrone:
+        {
+            StatusChunk.TargetType = 3;
+            StatusChunk.TargetId = target->PartId;
+            StatusChunk.TargetBlockOrTrainNumber = 0x80;
+            StatusChunk.TargetVertexOrCarNumber = target->PartId - 0x802c8;
+            break;
+        }
+        case MCObjectClass::TrainCar:
+        {
+            StatusChunk.TargetType = 3;
+            StatusChunk.TargetId = target->PartId;
+            const int32_t trainPart = target->PartId - 0x7d000;
+            StatusChunk.TargetBlockOrTrainNumber = trainPart / 100;
+            StatusChunk.TargetVertexOrCarNumber = trainPart % 100;
+            break;
+        }
+
+        default:
+            Fatal(static_cast<int32_t>(targetClass), badTarget);
+    }
+}
+
+auto MCMover::SetStatusChunkJump(MCVector3D landing) -> void
+{
+    StatusChunk.JumpOrder = 1;
+    int32_t cellR = 0;
+    int32_t cellC = 0;
+    WorldCoordToMapCell(landing, cellR, cellC);
+    StatusChunk.TargetCellRC[0] = static_cast<int16_t>(cellR);
+    StatusChunk.TargetCellRC[1] = static_cast<int16_t>(cellC);
+}
+
+auto MCMover::TakeStatusChunkTarget() -> void
+{
+    int32_t targetPartId = 0;
+
+    if (StatusChunk.JumpOrder == 0 && static_cast<int8_t>(StatusChunk.TargetType) > 0)
+    {
+        if (StatusChunk.TargetType == 1)
+        {
+            targetPartId = LockObject(MultiPlayer()->MoverRoster[StatusChunk.TargetId])->PartId;
+        }
+        else if (StatusChunk.TargetType < 4)
+        {
+            targetPartId = StatusChunk.TargetId;
+        }
+    }
+
+    if (Pilot.lock() == nullptr)
+    {
+        return;
+    }
+
+    std::shared_ptr<MCGameObject> target;
+    int keepTarget = 0;
+
+    if (targetPartId != 0)
+    {
+        std::shared_ptr<MCGameObject> lastTarget = Pilot.lock()->GetLastTarget();
+
+        if (lastTarget != nullptr && lastTarget->PartId == targetPartId)
+        {
+            keepTarget = 1;
+        }
+        else
+        {
+            target = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(targetPartId));
+        }
+    }
+
+    if (keepTarget == 0)
+    {
+        Pilot.lock()->SetLastTarget(target, 0, 0);
+    }
+}
+
+auto MCMover::PackStatusChunk(std::string_view badChunk) -> void
+{
+    StatusChunk.Pack();
+
+    // Checks the chunk unpacks to what was packed.
+    MCStatusChunk check;
+    check.Data = StatusChunk.Data;
+    check.Unpack();
+
+    if (!StatusChunk.EqualTo(check))
+    {
+        Fatal(0, badChunk);
+    }
+}
+
+auto MCMover::TakeStatusChunk(uint32_t chunk) -> bool
+{
+    StatusChunk.Reset();
+    StatusChunk.Data = chunk;
+    StatusChunk.Unpack();
+
+    if (StatusChunkUnpackErr != 0)
+    {
+        return false;
+    }
+
+    TakeStatusChunkTarget();
+    return true;
 }
 
 auto MCMover::UpdateRadioChunks(int32_t which) -> int32_t

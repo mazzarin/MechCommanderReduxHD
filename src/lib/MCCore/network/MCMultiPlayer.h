@@ -22,7 +22,9 @@
 #include "object/MCWeaponShotInfo.h"
 #include "sprite/MCSceneLights.h"
 
+#include <expected>
 #include <map>
+#include <string>
 #include <tuple>
 #include <utility>
 
@@ -38,6 +40,7 @@ struct MCCoopOrder;
 struct MCCoopSeatAsk;
 struct MCCoopSeatTable;
 class MCTacticalOrder;
+class MCTrainCar;
 class MCTurret;
 class MCVector3D;
 
@@ -643,6 +646,30 @@ public:
     /// <summary>Adds a mover to player <paramref name="playerNumber"/>'s roster (first free of 12 slots).</summary>
     void AddToPlayerMoverRoster(int32_t playerNumber, std::shared_ptr<MCMover> mover);
 
+    /// <summary>Port-only (Redux HD): adds one of the mission's train cars to <see cref="CoopCars"/>.</summary>
+    void AddToCoopCars(std::shared_ptr<MCTrainCar> car);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): how many units co-op's digest, asks and resends
+    /// number: the roster's movers, then <see cref="CoopCars"/>.
+    /// </summary>
+    size_t CoopUnitCount() const;
+
+    /// <summary>
+    /// Port-only (Redux HD): co-op's unit <paramref name="index"/>'s state (MCCoopStateOf: a mover's or a train car's);
+    /// none for one gone or past <see cref="CoopUnitCount"/>.
+    /// </summary>
+    std::optional<MCCoopUnitState> CoopUnitState(size_t index);
+
+    /// <summary>
+    /// Port-only (Redux HD): gives co-op's unit <c>state.Index</c> the host's <paramref name="state"/> (MCCoopSetState).
+    /// </summary>
+    /// <returns>
+    /// Nothing, or why not, in a log line's words: no such unit, or one that couldn't take it (its part and the state;
+    /// a train car's place off the map).
+    /// </returns>
+    std::expected<void, std::string> SetCoopUnitState(const MCCoopUnitState& state);
+
     /// <summary>
     /// Adds a turret to the synchronised roster (at most <see cref="MaxTurrets1998"/>; port-only (Redux HD): at most
     /// <see cref="MaxWideTurrets"/> in a match with MCMatchFeature::ManyTurrets); stores its index in the turret.
@@ -938,8 +965,8 @@ public:
     void SendCoopDrift(const MCCoopDriftReport& report);
 
     /// <summary>
-    /// Port-only (Redux HD): a co-op host's resend of the roster's units <paramref name="indexes"/> (those in it), to
-    /// player <paramref name="to"/>, or every guest (MCMPMessageType::CoopUnits).
+    /// Port-only (Redux HD): a co-op host's resend of its units <paramref name="indexes"/> (those it has: CoopUnitCount),
+    /// to player <paramref name="to"/>, or every guest (MCMPMessageType::CoopUnits).
     /// </summary>
     void SendCoopUnits(std::optional<uint32_t> to, std::span<const uint16_t> indexes);
 
@@ -947,7 +974,9 @@ public:
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op host's resend, to every guest, of the units
     /// whose status or pilot's status changed since the guests last had it. 1998's updates carry neither as a brain
     /// changes them (a shutdown or start-up its orders make, which a mech's body state only shows; a pilot withdrawn),
-    /// so a guest would have them only on asking, two digests later.
+    /// so a guest would have them only on asking, two digests later. So too each train car that went off the rails, was
+    /// destroyed or wrecked, whose train stopped or started, or drives toward another speed: the host's game alone
+    /// decides those (MCTrainCar::HostDecides), and its train stops for a collision only there.
     /// </summary>
     void SendCoopChanges();
 
@@ -988,7 +1017,7 @@ public:
     /// <summary>Port-only (Redux HD): the player <paramref name="playerID"/> no longer ready for battle (its check-in cleared).</summary>
     void ClearCheckIn(uint32_t playerID);
 
-    /// <summary>Port-only (Redux HD): the digest of each roster unit's state (MCCoopUnitDigest), 0 for one gone.</summary>
+    /// <summary>Port-only (Redux HD): the digest of each unit's state (MCCoopUnitDigest; CoopUnitCount), 0 for one gone.</summary>
     std::vector<uint32_t> CoopUnitDigests();
 
     /// <summary>
@@ -1127,6 +1156,12 @@ public:
     std::array<std::weak_ptr<MCMover>, MaxLocalMovers> LocalMovers{};
     /// <summary>Every synchronised mover, by roster index.</summary>
     std::array<std::weak_ptr<MCMover>, MaxMovers> MoverRoster{};
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): the mission's train cars, in its parts' order. A car
+    /// is no mover, so in no roster (MCScenario::CreatePartObject), and no 1998 message names it but a hit's: co-op's
+    /// digest, asks and resends number the cars after the roster's movers.
+    /// </summary>
+    std::vector<std::weak_ptr<MCTrainCar>> CoopCars;
     /// <summary>
     /// Per player number: its movers, by slot (an order names them so). Port-only (Redux HD): a dropped player's go into
     /// a teammate's free slots (network/MCMechHandover.h), its own left empty.
@@ -1283,9 +1318,12 @@ public:
     {
         /// <summary>The host's: when, in the mission's seconds, it sends its next digest.</summary>
         float NextDigestTime = MCCoopDigestSeconds;
-        /// <summary>The host's: each roster unit's status and its pilot's as the guests last had them (SendCoopChanges).</summary>
-        std::vector<std::pair<MCCoopStatus, int32_t>> SentStatuses;
-        /// <summary>A guest's: the host's last digest of each roster unit, and whether it's been found here.</summary>
+        /// <summary>
+        /// The host's: each unit's status and its pilot's as the guests last had them (SendCoopChanges); a train car's
+        /// flags, whether its train stands and the speed it drives toward in place of a pilot's (CoopChangeOf).
+        /// </summary>
+        std::vector<std::pair<MCCoopStatus, uint64_t>> SentStatuses;
+        /// <summary>A guest's: the host's last digest of each unit (CoopUnitCount), and whether it's been found here.</summary>
         std::vector<uint32_t> HostUnits;
         std::vector<MCCoopMatch> Matches;
         /// <summary>A guest's: the host's last digest of the objectives, and whether it's been found here.</summary>
@@ -1293,7 +1331,7 @@ public:
         bool ObjectivesFound = false;
         /// <summary>A guest's: when, in the mission's seconds, its look for the host's last digest ends; none open.</summary>
         std::optional<float> RoundEnd;
-        /// <summary>A guest's: the roster's units not found in the last digest (asked for on the second).</summary>
+        /// <summary>A guest's: the units not found in the last digest (asked for on the second).</summary>
         std::vector<uint8_t> DifferedLast;
         /// <summary>A guest's: whether the objectives weren't found in the last digest.</summary>
         bool ObjectivesDifferedLast = false;

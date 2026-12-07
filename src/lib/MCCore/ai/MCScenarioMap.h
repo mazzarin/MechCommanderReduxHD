@@ -112,6 +112,10 @@ public:
     static void WorldToMapPos(MCVector3D pos, int32_t& tileR, int32_t& tileC, int32_t& cellR, int32_t& cellC);
     /// <summary>The tile of a world position (floored).</summary>
     static void WorldToMapTilePos(MCVector3D pos, int32_t& tileR, int32_t& tileC);
+    /// <summary>The tile column of a world position, floored, before it's cut to a whole tile's 16 bits.</summary>
+    static double TileColumnOf(MCVector3D pos);
+    /// <summary>The tile row of a world position, floored, before it's cut to a whole tile's 16 bits.</summary>
+    static double TileRowOf(MCVector3D pos);
 
     /// <summary>
     /// Whether tile (tileR, tileC) is on the map (port helper). The original indexes <see cref="Map"/> with the tile of
@@ -122,6 +126,13 @@ public:
     {
         return tileR >= 0 && tileR < Height && tileC >= 0 && tileC < Width;
     }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): whether world position <paramref name="pos"/>'s
+    /// tile, and the <paramref name="margin"/> tiles past it down and right, are on the map. Worked in doubles, as a
+    /// place another game sent (any finite number) may lie past what WorldToMapTilePos's 16-bit tiles hold.
+    /// </summary>
+    bool OnMap(MCVector3D pos, int32_t margin) const;
 
     /// <summary>The tile at (tileR, tileC) (on the map).</summary>
     MCMapTile& TileAt(int32_t tileR, int32_t tileC) { return Map[static_cast<size_t>(Width * tileR + tileC)]; }

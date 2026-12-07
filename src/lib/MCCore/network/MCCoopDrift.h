@@ -2,12 +2,14 @@
 
 // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): that every game of a co-op mission shows the same. Every
 // few seconds (MCCoopDigestSeconds), with its world-state update, the host's game sends a digest (XXH3) of each unit's
-// state, in the match's roster order, and of the objectives (MCMPMessageType::CoopDigest). A guest's game, a moment
-// behind, looks for each in its own state over the next MCCoopMatchSeconds: the units it doesn't find in two digests
-// running it asks for (CoopDrift), noting the mission's first drift in its report, and the host's game resends those
-// units in full (CoopUnits), and the objectives in its effects message when they differ. A unit's state here is what both games hold alike: its status, presence, side, damage and its pilot's status
-// (its place and orders go in the match's own updates). The messages are built and read here, apart from the game, so
-// the tests take them apart; MCCoopStateOf and MCCoopSetState are the game's side.
+// state, in the match's roster order and then the mission's train cars (no mover, so in no roster), and of the
+// objectives (MCMPMessageType::CoopDigest). A guest's game, a moment behind, looks for each in its own state over the
+// next MCCoopMatchSeconds: the units it doesn't find in two digests running it asks for (CoopDrift), noting the
+// mission's first drift in its report, and the host's game resends those units in full (CoopUnits), and the objectives
+// in its effects message when they differ. A unit's state here is what both games hold alike: its status, presence,
+// side, damage and its pilot's status (a mover's place and orders go in the match's own updates; a train car's place
+// goes in its resend). The messages are built and read here, apart from the game, so the tests take them apart;
+// MCCoopStateOf and MCCoopSetState are the game's side.
 
 #include <cstdint>
 #include <optional>
@@ -16,6 +18,7 @@
 #include <vector>
 
 class MCMover;
+class MCTrainCar;
 
 /// <summary>Port-only (Redux HD): how often, in the mission's seconds, a co-op host's game sends its digest.</summary>
 inline constexpr float MCCoopDigestSeconds = 4.0f;
@@ -37,6 +40,30 @@ enum class MCCoopMatch : uint8_t
 
 /// <summary>Port-only (Redux HD): the most body or armor locations a unit's state carries (a mech has 8 and 11).</summary>
 inline constexpr size_t MCCoopMaxLocations = 16;
+
+/// <summary>
+/// Port-only (Redux HD): what a train car's place (MCCoopUnitState::Place) holds, in order: its position's three
+/// coordinates, its train's speed and the speed the train drives toward.
+/// </summary>
+enum class MCCoopPlace : uint8_t
+{
+    X,
+    Y,
+    Z,
+    Speed,
+    DesiredSpeed,
+    Count,
+};
+
+/// <summary>Port-only (Redux HD): the most values a unit's place carries (a train car's MCCoopPlace::Count).</summary>
+inline constexpr size_t MCCoopMaxPlace = static_cast<size_t>(MCCoopPlace::Count);
+
+/// <summary>
+/// Port-only (Redux HD): a train car's state's first location's damage state, flags: off the rails, and wrecked (gone
+/// through a broken bridge or into the water).
+/// </summary>
+inline constexpr uint8_t MCCoopCarDerailed = 1;
+inline constexpr uint8_t MCCoopCarWrecked = 2;
 
 /// <summary>
 /// Port-only (Redux HD): a unit's status as co-op's digest compares it: its steps between (starting up, shutting down)
@@ -65,6 +92,11 @@ struct MCCoopUnitState
     std::vector<float> Internal;
     /// <summary>Each armor location's armor.</summary>
     std::vector<float> Armor;
+    /// <summary>
+    /// A train car's place (MCCoopPlace's values; none for a mover, whose place goes in the match's own updates): a
+    /// resend carries it, the digest leaves it out, as a guest's train runs a moment apart from the host's.
+    /// </summary>
+    std::vector<float> Place;
 
     bool operator==(const MCCoopUnitState&) const = default;
 };
@@ -72,7 +104,9 @@ struct MCCoopUnitState
 /// <summary>Port-only (Redux HD): <paramref name="state"/> in a log line's words.</summary>
 std::string MCCoopDescribe(const MCCoopUnitState& state);
 
-/// <summary>Port-only (Redux HD): the digest of <paramref name="state"/> (XXH3, its low 32 bits), its index apart.</summary>
+/// <summary>
+/// Port-only (Redux HD): the digest of <paramref name="state"/> (XXH3, its low 32 bits), its index and place apart.
+/// </summary>
 uint32_t MCCoopUnitDigest(const MCCoopUnitState& state);
 
 /// <summary>Port-only (Redux HD): the digest of the objectives' <paramref name="statuses"/> and <paramref name="types"/>.</summary>
@@ -114,7 +148,7 @@ std::vector<std::vector<uint8_t>> MCCoopUnitMessages(std::span<const MCCoopUnitS
 
 /// <summary>
 /// Port-only (Redux HD): the units' states a resend message carries; none when malformed (short, padded, more locations
-/// than MCCoopMaxLocations, or a value not a finite number).
+/// than MCCoopMaxLocations, a place of more than MCCoopMaxPlace values, or a value not a finite number).
 /// </summary>
 std::optional<std::vector<MCCoopUnitState>> MCReadCoopUnits(std::span<const uint8_t> message);
 
@@ -127,3 +161,19 @@ MCCoopUnitState MCCoopStateOf(MCMover& mover, uint16_t index);
 /// its pilot told); a unit disabled here stays so.
 /// </summary>
 bool MCCoopSetState(MCMover& mover, const MCCoopUnitState& state);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): train car <paramref name="car"/>'s state, at co-op's unit
+/// index <paramref name="index"/> (after the roster's movers): destroyed or running, its presence and side; one location
+/// whose damage state is its flags (MCCoopCarDerailed, MCCoopCarWrecked) and whose internal structure is the damage it
+/// has left, a second's the damage it has taken; and its place.
+/// </summary>
+MCCoopUnitState MCCoopStateOf(MCTrainCar& car, uint16_t index);
+
+/// <summary>
+/// Port-only (Redux HD): gives a guest's train car <paramref name="car"/> <paramref name="state"/>, the host's: whether it
+/// could (a car's locations and place, a place that keeps every car it moves on the map: MCTrainCar::TakeHostPlace). It
+/// goes off the rails, is destroyed or wrecked as the host's is (none of it undone), takes the host's damage, and its
+/// train (on the rails) the host's place and speeds.
+/// </summary>
+bool MCCoopSetState(MCTrainCar& car, const MCCoopUnitState& state);

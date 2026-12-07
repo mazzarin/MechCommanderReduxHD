@@ -3,8 +3,11 @@
 #include "lib/MCFatal.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerMessages.h"
+#include "object/MCElemental.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
+#include "object/MCTrain.h"
+#include "object/MCTrainCar.h"
 
 #include <algorithm>
 #include <cmath>
@@ -46,6 +49,45 @@ namespace
         }
     }
 
+    /// <summary>
+    /// The one location a state gives an Elemental, which has no body or armor locations of its own: its damage state
+    /// says whether it rides in its carrier (<see cref="InCarrier"/>), its internal structure is its health.
+    /// </summary>
+    constexpr size_t ElementalLocations = 1;
+    /// <summary>The Elemental's location's damage state while it rides in its carrier.</summary>
+    constexpr uint8_t InCarrier = 1;
+
+    /// <summary>
+    /// The locations a train car's state has (MCCoopStateOf): its flags and the damage it has left, and the damage it has
+    /// taken.
+    /// </summary>
+    constexpr size_t CarLocations = 2;
+
+    /// <summary>How many body locations a state gives <paramref name="mover"/>.</summary>
+    size_t LocationsOf(const MCMover& mover)
+    {
+        return mover.ObjectClass == MCObjectClass::Elemental ? ElementalLocations : mover.Body.size();
+    }
+
+    /// <summary>
+    /// Sets an Elemental as <paramref name="state"/> has it: its health, out of its carrier where the host's is, and
+    /// its death where the host's is dead (as its last hit kills it: MCElemental::Incapacitate).
+    /// </summary>
+    void SetElementalState(MCElemental& elemental, const MCCoopUnitState& state)
+    {
+        elemental.CurHealth = static_cast<int32_t>(state.Internal.front());
+
+        if (elemental.InTransport() != 0 && state.DamageStates.front() != InCarrier)
+        {
+            elemental.LeaveCarrier(elemental.GetPosition());
+        }
+
+        if (state.Status >= MCCoopStatus::Disabled && CoopStatusOf(elemental.Status) < MCCoopStatus::Disabled)
+        {
+            elemental.Incapacitate();
+        }
+    }
+
     /// <summary>Appends <paramref name="state"/> as a resend carries it (its index first).</summary>
     void AppendState(std::vector<uint8_t>& bytes, const MCCoopUnitState& state)
     {
@@ -57,6 +99,7 @@ namespace
         AppendLinkupMessage(bytes, state.PilotStatus);
         AppendLinkupMessage(bytes, static_cast<uint8_t>(state.DamageStates.size()));
         AppendLinkupMessage(bytes, static_cast<uint8_t>(state.Armor.size()));
+        AppendLinkupMessage(bytes, static_cast<uint8_t>(state.Place.size()));
 
         for (size_t i = 0; i < state.DamageStates.size(); i++)
         {
@@ -68,6 +111,29 @@ namespace
         {
             AppendLinkupMessage(bytes, armor);
         }
+
+        for (const float value : state.Place)
+        {
+            AppendLinkupMessage(bytes, value);
+        }
+    }
+
+    /// <summary>Reads <paramref name="count"/> finite floats at <paramref name="at"/> into <paramref name="values"/>.</summary>
+    bool ReadFloats(std::span<const uint8_t> bytes, size_t& at, uint8_t count, std::vector<float>& values)
+    {
+        for (uint8_t i = 0; i < count; i++)
+        {
+            const auto value = ReadNextLinkup<float>(bytes, at);
+
+            if (!value || !std::isfinite(*value))
+            {
+                return false;
+            }
+
+            values.push_back(*value);
+        }
+
+        return true;
     }
 
     /// <summary>Reads a state at <paramref name="at"/>, moving past it; none when malformed.</summary>
@@ -82,9 +148,11 @@ namespace
         const auto pilotStatus = ReadNextLinkup<int32_t>(bytes, at);
         const auto body = ReadNextLinkup<uint8_t>(bytes, at);
         const auto armor = ReadNextLinkup<uint8_t>(bytes, at);
+        const auto place = ReadNextLinkup<uint8_t>(bytes, at);
 
-        if (!index || !status || !exists || !awake || !alignment || !pilotStatus || !body || !armor ||
-            *status > MCCoopStatus::Destroyed || *body > MCCoopMaxLocations || *armor > MCCoopMaxLocations)
+        if (!index || !status || !exists || !awake || !alignment || !pilotStatus || !body || !armor || !place ||
+            *status > MCCoopStatus::Destroyed || *body > MCCoopMaxLocations || *armor > MCCoopMaxLocations ||
+            *place > MCCoopMaxPlace)
         {
             return std::nullopt;
         }
@@ -110,16 +178,9 @@ namespace
             state.Internal.push_back(*internal);
         }
 
-        for (uint8_t i = 0; i < *armor; i++)
+        if (!ReadFloats(bytes, at, *armor, state.Armor) || !ReadFloats(bytes, at, *place, state.Place))
         {
-            const auto value = ReadNextLinkup<float>(bytes, at);
-
-            if (!value || !std::isfinite(*value))
-            {
-                return std::nullopt;
-            }
-
-            state.Armor.push_back(*value);
+            return std::nullopt;
         }
 
         return state;
@@ -184,6 +245,16 @@ std::string MCCoopDescribe(const MCCoopUnitState& state)
         text += std::format(" {}", armor);
     }
 
+    if (!state.Place.empty())
+    {
+        text += "; place";
+
+        for (const float value : state.Place)
+        {
+            text += std::format(" {}", value);
+        }
+    }
+
     return text;
 }
 
@@ -191,6 +262,7 @@ uint32_t MCCoopUnitDigest(const MCCoopUnitState& state)
 {
     MCCoopUnitState unindexed = state;
     unindexed.Index = 0;
+    unindexed.Place.clear();
     std::vector<uint8_t> bytes;
     AppendState(bytes, unindexed);
     return static_cast<uint32_t>(XXH3_64bits(bytes.data(), bytes.size()));
@@ -340,6 +412,14 @@ MCCoopUnitState MCCoopStateOf(MCMover& mover, uint16_t index)
         state.PilotStatus = pilot->Status;
     }
 
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): an Elemental's one location.
+    if (mover.ObjectClass == MCObjectClass::Elemental)
+    {
+        auto& elemental = static_cast<MCElemental&>(mover);
+        state.DamageStates.push_back(elemental.InTransport() != 0 ? InCarrier : 0);
+        state.Internal.push_back(static_cast<float>(elemental.CurHealth));
+    }
+
     for (const MCBodyLocation& location : mover.Body)
     {
         state.DamageStates.push_back(location.DamageState);
@@ -356,10 +436,15 @@ MCCoopUnitState MCCoopStateOf(MCMover& mover, uint16_t index)
 
 bool MCCoopSetState(MCMover& mover, const MCCoopUnitState& state)
 {
-    if (state.DamageStates.size() != mover.Body.size() || state.Internal.size() != mover.Body.size() ||
+    if (state.DamageStates.size() != LocationsOf(mover) || state.Internal.size() != LocationsOf(mover) ||
         state.Armor.size() != mover.Armor.size())
     {
         return false;
+    }
+
+    if (mover.ObjectClass == MCObjectClass::Elemental)
+    {
+        SetElementalState(static_cast<MCElemental&>(mover), state);
     }
 
     const MCCoopStatus status = CoopStatusOf(mover.Status);
@@ -408,6 +493,85 @@ bool MCCoopSetState(MCMover& mover, const MCCoopUnitState& state)
     for (size_t i = 0; i < mover.Armor.size(); i++)
     {
         mover.Armor[i].CurArmor = state.Armor[i];
+    }
+
+    return true;
+}
+
+MCCoopUnitState MCCoopStateOf(MCTrainCar& car, uint16_t index)
+{
+    const auto flags =
+        static_cast<uint8_t>((car.Derailed ? MCCoopCarDerailed : 0) | (car.Wrecked ? MCCoopCarWrecked : 0));
+    const std::shared_ptr<MCTrain> train = car.Train.lock();
+    const MCVector3D position = car.GetPosition();
+    MCCoopUnitState state{.Index = index,
+                          .Status = car.IsDestroyed() != 0 ? MCCoopStatus::Destroyed : MCCoopStatus::Running,
+                          .Exists = static_cast<uint8_t>(car.GetExists() != 0),
+                          .Awake = static_cast<uint8_t>(car.GetAwake() != 0),
+                          .Alignment = car.GetAlignment(),
+                          .DamageStates = {flags, 0},
+                          .Internal = {car.Damage, car.DamageTaken}};
+    state.Place.resize(MCCoopMaxPlace);
+    state.Place[static_cast<size_t>(MCCoopPlace::X)] = position.X;
+    state.Place[static_cast<size_t>(MCCoopPlace::Y)] = position.Y;
+    state.Place[static_cast<size_t>(MCCoopPlace::Z)] = position.Z;
+    state.Place[static_cast<size_t>(MCCoopPlace::Speed)] = train != nullptr ? train->Speed : 0.0f;
+    state.Place[static_cast<size_t>(MCCoopPlace::DesiredSpeed)] = train != nullptr ? train->DesiredSpeed : 0.0f;
+    return state;
+}
+
+bool MCCoopSetState(MCTrainCar& car, const MCCoopUnitState& state)
+{
+    if (state.DamageStates.size() != CarLocations || state.Internal.size() != CarLocations || !state.Armor.empty() ||
+        state.Place.size() != MCCoopMaxPlace)
+    {
+        return false;
+    }
+
+    const auto place = [&state](MCCoopPlace value) { return state.Place[static_cast<size_t>(value)]; };
+    const uint8_t flags = state.DamageStates.front();
+    const bool derailed = (flags & MCCoopCarDerailed) != 0;
+
+    // Where the host's is first, so it leaves the rails there; a car off them on the host's game is in a train of its own,
+    // whose speeds aren't its old train's. A place that would take a car of its train off the map is refused whole: the
+    // guest's train, its cells' locks and the rest of its state as they were.
+    const MCVector3D position(place(MCCoopPlace::X), place(MCCoopPlace::Y), place(MCCoopPlace::Z));
+    std::optional<std::pair<float, float>> speeds;
+
+    if (!derailed)
+    {
+        speeds.emplace(place(MCCoopPlace::Speed), place(MCCoopPlace::DesiredSpeed));
+    }
+
+    if (!car.TakeHostPlace(position, speeds))
+    {
+        return false;
+    }
+
+    if (derailed)
+    {
+        car.DerailAsHost();
+    }
+
+    if (state.Status == MCCoopStatus::Destroyed)
+    {
+        car.DestroyAsHost();
+    }
+
+    if ((flags & MCCoopCarWrecked) != 0)
+    {
+        car.WreckAsHost();
+    }
+
+    car.Damage = state.Internal.front();
+    car.DamageTaken = state.Internal.back();
+    car.SetExists(state.Exists);
+    car.SetAwake(state.Awake);
+
+    // Only a change: a car's side sets its sensor contact again.
+    if (car.GetAlignment() != state.Alignment)
+    {
+        car.SetAlignment(state.Alignment);
     }
 
     return true;

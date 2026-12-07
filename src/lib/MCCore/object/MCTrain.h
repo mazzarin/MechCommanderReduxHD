@@ -66,6 +66,13 @@ inline constexpr float CarOffset = 84.0f;
 
 /// <summary>
 /// Sets (<paramref name="locked"/> 1) or clears the path locks of the three map cells a train car covers, from the cell
-/// under it: down a column (one right of it) for the -45/135 tracks, along a row (one below it) for the others.
+/// under it: down a column (one right of it) for the -45/135 tracks, along a row (one below it) for the others. Only
+/// cells on the map are locked (a port fix).
 /// </summary>
 void LockTrackCells(MCTrainCar& car, int32_t trackDirection, uint32_t locked);
+
+/// <summary>
+/// Port-only (Redux HD): how many tiles past a car's own, down or right, its cells' locks (LockTrackCells) reach: the
+/// two cells after the one under it may be the next tile's.
+/// </summary>
+inline constexpr int32_t TrackLockReach = 1;

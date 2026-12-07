@@ -28,6 +28,7 @@
 #include "object/MCGameObject.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
+#include "object/MCTrainCar.h"
 #include "object/MCTurret.h"
 #include "platform/MCFileSystem.h"
 #include "sprite/MCMechStops.h"
@@ -445,6 +446,77 @@ std::shared_ptr<MCMover> MCMultiPlayer::RosterMover(int32_t index) const
 std::shared_ptr<MCTurret> MCMultiPlayer::RosterTurret(int32_t index) const
 {
     return index >= 0 && index < NumTurrets ? LockObject(TurretRoster[static_cast<size_t>(index)]) : nullptr;
+}
+
+void MCMultiPlayer::AddToCoopCars(std::shared_ptr<MCTrainCar> car)
+{
+    CoopCars.push_back(std::move(car));
+}
+
+size_t MCMultiPlayer::CoopUnitCount() const
+{
+    return static_cast<size_t>(std::max(NumMovers, 0)) + CoopCars.size();
+}
+
+std::optional<MCCoopUnitState> MCMultiPlayer::CoopUnitState(size_t index)
+{
+    const auto movers = static_cast<size_t>(std::max(NumMovers, 0));
+
+    if (index >= CoopUnitCount())
+    {
+        return std::nullopt;
+    }
+
+    if (index < movers)
+    {
+        const std::shared_ptr<MCMover> mover = LockObject(MoverRoster[index]);
+        return mover != nullptr ? std::optional(MCCoopStateOf(*mover, static_cast<uint16_t>(index))) : std::nullopt;
+    }
+
+    const std::shared_ptr<MCTrainCar> car = LockObject(CoopCars[index - movers]);
+    return car != nullptr ? std::optional(MCCoopStateOf(*car, static_cast<uint16_t>(index))) : std::nullopt;
+}
+
+std::expected<void, std::string> MCMultiPlayer::SetCoopUnitState(const MCCoopUnitState& state)
+{
+    const auto movers = static_cast<size_t>(std::max(NumMovers, 0));
+    const size_t index = state.Index;
+    // A unit that couldn't take it: its kind and part, and the state.
+    const auto taken = [&state](bool set, std::string_view kind, int32_t part) -> std::expected<void, std::string>
+    {
+        if (set)
+        {
+            return {};
+        }
+
+        return std::unexpected(std::format("{} {}, which can't take it ({})", kind, part, MCCoopDescribe(state)));
+    };
+
+    if (index >= CoopUnitCount())
+    {
+        return std::unexpected(std::format("unit {}, not this game's", index));
+    }
+
+    if (index < movers)
+    {
+        const std::shared_ptr<MCMover> mover = LockObject(MoverRoster[index]);
+
+        if (mover == nullptr)
+        {
+            return std::unexpected(std::format("unit {}, gone", index));
+        }
+
+        return taken(MCCoopSetState(*mover, state), "part", static_cast<int32_t>(mover->PartId));
+    }
+
+    const std::shared_ptr<MCTrainCar> car = LockObject(CoopCars[index - movers]);
+
+    if (car == nullptr)
+    {
+        return std::unexpected(std::format("unit {}, gone", index));
+    }
+
+    return taken(MCCoopSetState(*car, state), "train car", static_cast<int32_t>(car->PartId));
 }
 
 // ---- chunk queues --------------------------------------------------------------------------------------------------
@@ -1663,6 +1735,7 @@ void MCMultiPlayer::ResetForNewGame()
     SessionLostHeld = false;
     ScenarioResult = 0;
     MoverRoster.fill({});
+    CoopCars.clear();
     PlayerTeams = {};
     NextMoverUpdateTime = 0.0f;
     MoverUpdateSequence = 0;
@@ -1709,6 +1782,7 @@ void MCMultiPlayer::InitStartupParameters()
     SessionLostHeld = false;
     ScenarioResult = 0;
     MoverRoster.fill({});
+    CoopCars.clear();
     PlayerTeams = {};
     NextMoverUpdateTime = 0.0f;
     MoverUpdateSequence = 0;

@@ -20,6 +20,12 @@ struct MCPathStep
     /// jump. Read as a signed char; MoveChunk::build sends it as the chunk's step direction.
     /// </summary>
     uint8_t Direction = 0;
+
+    /// <summary>The last <see cref="Direction"/> to a neighbour; past it a step is a jump.</summary>
+    static constexpr int8_t LastNeighbourDirection = 7;
+
+    /// <summary>Whether the step is a jump (its direction, read as a signed char, past a neighbour's).</summary>
+    bool IsJump() const { return static_cast<int8_t>(Direction) > LastNeighbourDirection; }
 };
 
 /// <summary>A mover's cell path.</summary>

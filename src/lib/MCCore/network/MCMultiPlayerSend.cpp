@@ -28,6 +28,7 @@
 #include "object/MCTurret.h"
 #include "sprite/MCMechStops.h"
 
+#include <bit>
 #include <numeric>
 #include <utility>
 
@@ -37,6 +38,29 @@
 
 namespace
 {
+    /// <summary>Where CoopChangeOf puts whether a train car's train stands, and the speed it drives toward.</summary>
+    constexpr uint64_t CarStandsBit = 1u << 8;
+    constexpr uint32_t CarDesiredSpeedShift = 32;
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): what of a unit's state beside its status a co-op host
+    /// resends as it changes (MCMultiPlayer::SendCoopChanges): a mover's pilot's status; a train car's (the units with a
+    /// place) flags, whether its train stands and the speed the train drives toward, the host's game alone deciding the
+    /// first two and its stops for a collision, and a guest's having the third from the script's effect a moment apart.
+    /// </summary>
+    uint64_t CoopChangeOf(const MCCoopUnitState& state)
+    {
+        if (state.Place.size() != MCCoopMaxPlace)
+        {
+            return static_cast<uint32_t>(state.PilotStatus);
+        }
+
+        const float speed = state.Place[static_cast<size_t>(MCCoopPlace::Speed)];
+        const float desired = state.Place[static_cast<size_t>(MCCoopPlace::DesiredSpeed)];
+        return state.DamageStates.front() | (speed == 0.0f ? CarStandsBit : 0) |
+               static_cast<uint64_t>(std::bit_cast<uint32_t>(desired)) << CarDesiredSpeedShift;
+    }
+
     /// <summary>scenarioTime of a client's next player update to the server.</summary>
     /// <remarks>Original behaviour: a file static, so it carries over from one game to the next.</remarks>
     float NextPlayerUpdateTime = 0.0f;
@@ -473,10 +497,10 @@ std::vector<uint32_t> MCMultiPlayer::CoopUnitDigests()
 {
     std::vector<uint32_t> digests;
 
-    for (int32_t i = 0; i < NumMovers; i++)
+    for (size_t i = 0; i < CoopUnitCount(); i++)
     {
-        const std::shared_ptr<MCMover> mover = LockObject(MoverRoster[static_cast<size_t>(i)]);
-        digests.push_back(mover != nullptr ? MCCoopUnitDigest(MCCoopStateOf(*mover, static_cast<uint16_t>(i))) : 0);
+        const std::optional<MCCoopUnitState> state = CoopUnitState(i);
+        digests.push_back(state.has_value() ? MCCoopUnitDigest(*state) : 0);
     }
 
     return digests;
@@ -585,9 +609,8 @@ void MCMultiPlayer::CheckCoopDrift()
     {
         if (check.Matches[i] == MCCoopMatch::Awaited)
         {
-            const std::shared_ptr<MCMover> mover = LockObject(MoverRoster[i]);
-            const uint32_t own =
-                mover != nullptr ? MCCoopUnitDigest(MCCoopStateOf(*mover, static_cast<uint16_t>(i))) : 0;
+            const std::optional<MCCoopUnitState> state = CoopUnitState(i);
+            const uint32_t own = state.has_value() ? MCCoopUnitDigest(*state) : 0;
 
             if (own == check.HostUnits[i])
             {
@@ -621,10 +644,9 @@ void MCMultiPlayer::CheckCoopDrift()
         {
             report.Units.push_back(static_cast<uint16_t>(i));
 
-            if (const std::shared_ptr<MCMover> mover = LockObject(MoverRoster[i]); mover != nullptr)
+            if (const std::optional<MCCoopUnitState> state = CoopUnitState(i); state.has_value())
             {
-                SDL_Log("MCMultiPlayer: co-op drift at %.1f s, here %s", ScenarioTime,
-                        MCCoopDescribe(MCCoopStateOf(*mover, static_cast<uint16_t>(i))).c_str());
+                SDL_Log("MCMultiPlayer: co-op drift at %.1f s, here %s", ScenarioTime, MCCoopDescribe(*state).c_str());
             }
         }
 
@@ -672,12 +694,9 @@ void MCMultiPlayer::SendCoopUnits(std::optional<uint32_t> to, std::span<const ui
 
     for (const uint16_t index : indexes)
     {
-        if (index < NumMovers)
+        if (std::optional<MCCoopUnitState> state = CoopUnitState(index); state.has_value())
         {
-            if (const std::shared_ptr<MCMover> mover = LockObject(MoverRoster[index]); mover != nullptr)
-            {
-                states.push_back(MCCoopStateOf(*mover, index));
-            }
+            states.push_back(std::move(*state));
         }
     }
 
@@ -702,21 +721,20 @@ void MCMultiPlayer::SendCoopUnits(std::optional<uint32_t> to, std::span<const ui
 void MCMultiPlayer::SendCoopChanges()
 {
     std::vector<uint16_t> changed;
-    CoopCheck.SentStatuses.resize(static_cast<size_t>(std::max(NumMovers, 0)));
+    CoopCheck.SentStatuses.resize(CoopUnitCount());
 
-    for (int32_t i = 0; i < NumMovers; i++)
+    for (size_t i = 0; i < CoopUnitCount(); i++)
     {
-        const std::shared_ptr<MCMover> mover = LockObject(MoverRoster[static_cast<size_t>(i)]);
+        const std::optional<MCCoopUnitState> state = CoopUnitState(i);
 
-        if (mover == nullptr)
+        if (!state.has_value())
         {
             continue;
         }
 
-        const MCCoopUnitState state = MCCoopStateOf(*mover, static_cast<uint16_t>(i));
-        const std::pair now(state.Status, state.PilotStatus);
+        const std::pair now(state->Status, CoopChangeOf(*state));
 
-        if (std::exchange(CoopCheck.SentStatuses[static_cast<size_t>(i)], now) != now)
+        if (std::exchange(CoopCheck.SentStatuses[i], now) != now)
         {
             changed.push_back(static_cast<uint16_t>(i));
         }
@@ -736,7 +754,7 @@ int32_t MCMultiPlayer::SendEndScenario(int32_t result)
     // end) are the host's.
     if (MCCoopIds::InForce())
     {
-        std::vector<uint16_t> everyUnit(static_cast<size_t>(std::max(NumMovers, 0)));
+        std::vector<uint16_t> everyUnit(CoopUnitCount());
         std::iota(everyUnit.begin(), everyUnit.end(), uint16_t{0});
         SendCoopUnits(std::nullopt, everyUnit);
         // (SPEC-coop.md, "After the mission"): the players who finish it, for its earnings and deal.

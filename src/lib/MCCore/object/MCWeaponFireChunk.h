@@ -3,6 +3,7 @@
 #include "lib/MCVector3D.h"
 
 class MCBigGameObject;
+class MCGameObject;
 
 /// <summary>
 /// A weapon fired, as sent between multiplayer machines: the target (a mover by roster index, a terrain object by
@@ -33,6 +34,13 @@ public:
     void BuildCameraDroneTarget(MCBigGameObject& target, int32_t weapon, int hitTarget, float angle, int32_t missiles);
     /// <summary>Targets a map location (its cell).</summary>
     void BuildLocationTarget(MCVector3D location, int32_t weapon, int hitTarget, int32_t missiles);
+    /// <summary>
+    /// Targets <paramref name="target"/> by its kind (a mover, a train car, a camera drone, a terrain object) or, when
+    /// it is null, the location <paramref name="point"/>.
+    /// </summary>
+    void BuildTarget(const std::shared_ptr<MCGameObject>& target, std::optional<MCVector3D> point, int32_t weapon,
+                     int hitTarget, float angle, int32_t missiles, int32_t missilesPastAMS, int32_t antiMissileShots,
+                     int32_t location);
     /// <summary>Packs the fields into <see cref="Data"/>.</summary>
     void Pack();
     /// <summary>Unpacks <see cref="Data"/>; <paramref name="attacker"/> tells whether the weapon fires missiles.</summary>

@@ -486,93 +486,16 @@ auto MCBattleMech::BuildStatusChunk() -> int32_t
     {
         if (InJump == 0)
         {
-            std::shared_ptr<MCGameObject> target = Pilot.lock()->GetLastTarget();
-
-            if (target != nullptr)
-            {
-                const MCObjectClass targetClass = target->ObjectClass;
-
-                switch (targetClass)
-                {
-                    case MCObjectClass::Unused1:
-                    case MCObjectClass::Building:
-                    case MCObjectClass::Debris:
-                    case MCObjectClass::Tree:
-                    case MCObjectClass::TerrainObject:
-                    case MCObjectClass::Unused17:
-                    case MCObjectClass::MiscTerrainObject:
-                    case MCObjectClass::Jet:
-                    case MCObjectClass::TreeBuilding:
-                    case MCObjectClass::Turret:
-                    case MCObjectClass::Gate:
-                    case MCObjectClass::Light:
-                    {
-                        // A terrain object: its block, vertex and item from the part id.
-                        StatusChunk.TargetType = 2;
-                        StatusChunk.TargetId = target->PartId;
-                        const int32_t terrainPart = target->PartId - 0x1000;
-                        StatusChunk.TargetBlockOrTrainNumber = terrainPart / 0xc80;
-                        const int32_t inBlock = terrainPart % 0xc80;
-                        StatusChunk.TargetVertexOrCarNumber = inBlock / 8;
-                        StatusChunk.TargetItemNumber = static_cast<uint8_t>(inBlock % 8);
-                        break;
-                    }
-
-                    case MCObjectClass::BattleMech:
-                    case MCObjectClass::GroundVehicle:
-                    case MCObjectClass::Elemental:
-                    {
-                        StatusChunk.TargetType = 1;
-                        StatusChunk.TargetId = std::static_pointer_cast<MCMover>(target)->NetRosterIndex;
-                        break;
-                    }
-                    case MCObjectClass::CameraDrone:
-                    {
-                        StatusChunk.TargetType = 3;
-                        StatusChunk.TargetId = target->PartId;
-                        StatusChunk.TargetBlockOrTrainNumber = 0x80;
-                        StatusChunk.TargetVertexOrCarNumber = target->PartId - 0x802c8;
-                        break;
-                    }
-                    case MCObjectClass::TrainCar:
-                    {
-                        StatusChunk.TargetType = 3;
-                        StatusChunk.TargetId = target->PartId;
-                        const int32_t trainPart = target->PartId - 0x7d000;
-                        StatusChunk.TargetBlockOrTrainNumber = trainPart / 100;
-                        StatusChunk.TargetVertexOrCarNumber = trainPart % 100;
-                        break;
-                    }
-
-                    default:
-                        Fatal(static_cast<int32_t>(targetClass), " BattleMech.buildStatusChunk: bad target type ");
-                }
-            }
+            SetStatusChunkTarget(" BattleMech.buildStatusChunk: bad target type ");
         }
         else
         {
-            StatusChunk.JumpOrder = 1;
-            int32_t cellR = 0;
-            int32_t cellC = 0;
-            WorldCoordToMapCell(JumpGoal, cellR, cellC);
-            StatusChunk.TargetCellRC[0] = static_cast<int16_t>(cellR);
-            StatusChunk.TargetCellRC[1] = static_cast<int16_t>(cellC);
+            SetStatusChunkJump(JumpGoal);
         }
     }
 
     StatusChunk.EjectOrderGiven = EjectOrderGiven;
-    StatusChunk.Pack();
-
-    // Checks the chunk unpacks to what was packed.
-    MCStatusChunk check;
-    check.Data = StatusChunk.Data;
-    check.Unpack();
-
-    if (!StatusChunk.EqualTo(check))
-    {
-        Fatal(0, " BAD status chunk in mech: save stchunk.dbg file! ");
-    }
-
+    PackStatusChunk(" BAD status chunk in mech: save stchunk.dbg file! ");
     return 0;
 }
 
@@ -597,45 +520,11 @@ auto MCBattleMech::HandleStatusChunk(int32_t updateAge, uint32_t chunk) -> int32
         return 0;
     }
 
-    int32_t targetPartId = 0;
-
-    if (StatusChunk.JumpOrder == 0 && static_cast<int8_t>(StatusChunk.TargetType) > 0)
-    {
-        if (StatusChunk.TargetType == 1)
-        {
-            targetPartId = LockObject(MultiPlayer()->MoverRoster[StatusChunk.TargetId])->PartId;
-        }
-        else if (StatusChunk.TargetType < 4)
-        {
-            targetPartId = StatusChunk.TargetId;
-        }
-    }
+    TakeStatusChunkTarget();
 
     if (Pilot.lock() == nullptr)
     {
         return 0;
-    }
-
-    std::shared_ptr<MCGameObject> target;
-    int keepTarget = 0;
-
-    if (targetPartId != 0)
-    {
-        std::shared_ptr<MCGameObject> lastTarget = Pilot.lock()->GetLastTarget();
-
-        if (lastTarget != nullptr && lastTarget->PartId == targetPartId)
-        {
-            keepTarget = 1;
-        }
-        else
-        {
-            target = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(targetPartId));
-        }
-    }
-
-    if (keepTarget == 0)
-    {
-        Pilot.lock()->SetLastTarget(target, 0, 0);
     }
 
     // Port-only (Redux HD): in co-op the ejection comes among the host's hits, in their order (MCBattleMech::
@@ -651,38 +540,7 @@ auto MCBattleMech::HandleStatusChunk(int32_t updateAge, uint32_t chunk) -> int32
 
 auto MCBattleMech::BuildMoveChunk() -> int32_t
 {
-    MoveChunk.Reset();
-
-    if (Pilot.lock() != nullptr)
-    {
-        Pilot.lock()->GetMovePath();
-        MoveChunk.Build(*this, *Pilot.lock()->MoveOrders.Path[0], *Pilot.lock()->MoveOrders.Path[1]);
-    }
-
-    MoveChunk.Pack(*this);
-
-    // Checks the chunk unpacks to what was packed; a chunk that can't is replaced by an empty one.
-    MCMoveChunk check;
-    check.StepPos[0][0] = -1;
-    check.StepPos[0][1] = -1;
-    check.Run = 0;
-    check.NumSteps = 0;
-    check.Data = MoveChunk.Data;
-
-    if (check.Unpack(*this))
-    {
-        if (MoveChunk.EqualTo(*this, check) == 0)
-        {
-            Fatal(0, " Bad mech movechunk: save mvchunk.dbg file! ");
-        }
-    }
-    else
-    {
-        MoveChunk.Reset();
-        MoveChunk.Build(*this);
-        MoveChunk.Pack(*this);
-    }
-
+    BuildPathMoveChunk(" Bad mech movechunk: save mvchunk.dbg file! ");
     return 0;
 }
 

@@ -47,3 +47,23 @@ public:
     /// <summary>The vehicle type's dynamics type.</summary>
     std::shared_ptr<MCDynamicsType> DynamicsType;
 };
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Who decides what"): a co-op host's Elemental on a guest's game.
+/// 1998's multiplayer never networked Elementals; a guest's start file gives the mission's units this control (the
+/// host's game runs them), as the vehicle's.
+/// </summary>
+class MCElementalNetControl : public MCControl
+{
+public:
+    /// <summary>Controls <paramref name="elemental"/>, remembering its pilot.</summary>
+    explicit MCElementalNetControl(MCGameObject& elemental);
+
+    /// <summary>As <see cref="MCGroundVehicleNetControl::Update"/>.</summary>
+    /// <returns>1.</returns>
+    int32_t Update() override;
+    uint32_t GetControlClass() override { return 3; }
+
+    /// <summary>The Elemental's pilot.</summary>
+    std::weak_ptr<MCMechWarrior> Pilot;
+};

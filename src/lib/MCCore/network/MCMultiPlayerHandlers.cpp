@@ -1325,11 +1325,11 @@ void HandleAppCoopDigest(uint32_t fromID, std::span<const uint8_t> msg)
         return;
     }
 
-    const auto roster = static_cast<size_t>(std::max(game.NumMovers, 0));
+    const size_t roster = game.CoopUnitCount();
 
     if (digest->First + digest->Units.size() > roster)
     {
-        Dropped("a co-op digest of units past the roster", fromID);
+        Dropped("a co-op digest of units past this game's", fromID);
         return;
     }
 
@@ -1377,12 +1377,10 @@ void HandleAppCoopDrift(uint32_t fromID, std::span<const uint8_t> msg)
 
     for (const uint16_t index : report->Units)
     {
-        if (const std::shared_ptr<MCMover> mover =
-                index < game.NumMovers ? LockObject(game.MoverRoster[index]) : nullptr;
-            mover != nullptr)
+        if (const std::optional<MCCoopUnitState> state = game.CoopUnitState(index); state.has_value())
         {
             SDL_Log("MCMultiPlayer: co-op drift at %.1f s, player %u asks for %s", ScenarioTime, fromID,
-                    MCCoopDescribe(MCCoopStateOf(*mover, index)).c_str());
+                    MCCoopDescribe(*state).c_str());
         }
     }
 
@@ -1588,12 +1586,9 @@ void HandleAppCoopUnits(uint32_t fromID, std::span<const uint8_t> msg)
 
     for (const MCCoopUnitState& state : *units)
     {
-        const std::shared_ptr<MCMover> mover =
-            state.Index < game.NumMovers ? LockObject(game.MoverRoster[state.Index]) : nullptr;
-
-        if (mover == nullptr || !MCCoopSetState(*mover, state))
+        if (const std::expected<void, std::string> set = game.SetCoopUnitState(state); !set.has_value())
         {
-            Dropped(std::format("a co-op resend of unit {}, not this game's", state.Index), fromID);
+            Dropped(std::format("a co-op resend of {}", set.error()), fromID);
         }
     }
 }
