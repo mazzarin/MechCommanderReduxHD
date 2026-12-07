@@ -41,8 +41,8 @@
 
 /* A team, a group on the night as every screen's, no box: its name, tech base and points along its top (the host's a
    switch and a box), its three places under them (an open one sunk a step and marked OPEN, a player's their card). */
-.team { margin-bottom: var(--s-12); }
-.team > * { flex: 0 0 auto; }
+.team, .seats { margin-bottom: var(--s-12); }
+.team > *, .seats > * { flex: 0 0 auto; }
 .team-head { display: flex; flex-direction: row; align-items: center; height: 16dp; gap: var(--inline-gap); margin-bottom: var(--s-4); }
 .team-head > * { flex: 0 0 auto; }
 .team-head > .grow { flex: 1 1 0; }

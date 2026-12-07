@@ -27,7 +27,7 @@
             </div>
             <div id="body" class="row">
                 <div id="teams" class="column">
-                    <div class="team" data-if="coop">
+                    <div class="seats" data-if="coop">
                         <div class="team-head"><div class="team-name">Seats</div><div class="grow"></div></div>
                         <div class="seat" data-for="seat : coop_seats">
                             <div class="seat-n">{{seat.number}}</div>
