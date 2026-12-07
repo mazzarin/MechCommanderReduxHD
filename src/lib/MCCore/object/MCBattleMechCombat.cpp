@@ -184,7 +184,12 @@ auto MCBattleMech::HitInventoryItem(int32_t itemIndex, int setupOnly) -> int
     // Port fix: Health is unsigned here (the original's was a signed byte). A component already at 0 that was hit
     // again (a second critical on the same space, then its limb being blown off) wrapped to 255 and no longer read
     // as damaged or destroyed, so the payload list showed it in its normal colour. It stays at 0.
-    if (item.Health > 0)
+    // The original's went below 0 instead, past its disable level and off 0, so a spent component's later hits (the
+    // other spaces of an engine, a gyro, a Guardian ECM) did nothing more: it was disabled and destroyed once, its
+    // smoke, trip, engine countdown and ammo blast once. Only the hit that takes its last health counts here too.
+    const bool spent = item.Health == 0;
+
+    if (!spent)
     {
         item.Health--;
     }
@@ -235,7 +240,7 @@ auto MCBattleMech::HitInventoryItem(int32_t itemIndex, int setupOnly) -> int
 
     const auto disableLevel = static_cast<int8_t>(component.DisableLevel);
 
-    if (GetInventoryDamage(itemIndex) == disableLevel)
+    if (!spent && GetInventoryDamage(itemIndex) == disableLevel)
     {
         // Disabled: the component stops working; smoke from the hot spot above the weapons it sits nearest.
         int32_t smokeSpot = 1;
@@ -290,13 +295,24 @@ auto MCBattleMech::HitInventoryItem(int32_t itemIndex, int setupOnly) -> int
                 break;
             case MCComponentForm::Ecm:
             {
-                Team.lock()->RemoveEcm(*EcmTracker.lock());
+                // A mech carries one tracker however many ECMs it has (MCMover::SetTeam): the first disabled takes
+                // it off the team, a second has none to take.
+                if (const std::shared_ptr<MCSystemTracker> tracker = EcmTracker.lock(); tracker != nullptr)
+                {
+                    Team.lock()->RemoveEcm(*tracker);
+                }
+
                 EcmTracker.reset();
                 break;
             }
             case MCComponentForm::Jammer:
             {
-                Team.lock()->RemoveJammer(*JammerTracker.lock());
+                // As the ECM's: one tracker, taken by the first jammer disabled.
+                if (const std::shared_ptr<MCSystemTracker> tracker = JammerTracker.lock(); tracker != nullptr)
+                {
+                    Team.lock()->RemoveJammer(*tracker);
+                }
+
                 JammerTracker.reset();
                 break;
             }
@@ -334,7 +350,7 @@ auto MCBattleMech::HitInventoryItem(int32_t itemIndex, int setupOnly) -> int
         }
     }
 
-    if (Inventory[itemIndex].Health == 0)
+    if (!spent && Inventory[itemIndex].Health == 0)
     {
         // Destroyed: the cockpit hurts the pilot, a leg actuator trips the mech, ammunition explodes.
         switch (component.Form)

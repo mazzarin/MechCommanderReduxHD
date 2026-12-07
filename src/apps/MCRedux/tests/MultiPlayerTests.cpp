@@ -3244,7 +3244,8 @@ TEST_CASE("network: the weather's play and the night lights are needs a game has
     CHECK(MCIsPluralRow("UNITS"));
     CHECK(!MCIsPluralRow("SENSORS"));
 
-    CHECK_EQ(MCMatchNeedsOf(MCNeedsWords(MCMatchFeature::Supported)).Features, MCMatchFeature::Supported);
+    CHECK_EQ(MCMatchNeedsOf(MCNeedsWords(MCMatchFeature::Supported)).Features,
+             MCMatchFeature::Supported & ~MCMatchFeature::RematchAll);
     CHECK_EQ(MCNeedsWords(MCMatchFeature::WeatherPlay | (1u << 30)), std::string("WeatherPlay"));
     CHECK(MCNeedsWords(0).empty());
     CHECK((MCMatchNeedsOf("weatherplay NIGHTLIGHTS").Features == environment));

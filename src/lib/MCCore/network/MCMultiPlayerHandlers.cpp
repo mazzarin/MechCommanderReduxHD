@@ -7,8 +7,10 @@
 #include "main/MCMPPlayerLights.h"
 #include "network/MCMultiPlayerHandlers.h"
 #include "network/MCMultiPlayer.h"
+#include "linkup/MCSessionManager.h"
 #include "network/MCLobbyUpdate.h"
 #include "network/MCMcoSeats.h"
+#include "network/MCRematch.h"
 #include "network/MCRoomEnd.h"
 #include "network/MCCoopDrift.h"
 #include "network/MCCoopMessages.h"
@@ -322,6 +324,8 @@ void HandleSysCreatePlayer(const DPMSG_CREATEPLAYERORGROUP& msg, std::span<const
 
     // Port (personal): a guest back from its update (network/MCLobbyUpdate.h), by the player its card says it was.
     MCLobbyUpdate::PlayerJoined(msg.dpId, MCJoinCardWas(card));
+    // Port-only (Redux HD; SPEC-rematch.md): a player joining the room's next session hears each game's choice again.
+    MCRematch::TellAgain();
 }
 
 void HandleSysAddPlayerToGroup(const DPMSG_ADDPLAYERTOGROUP& msg)
@@ -2116,6 +2120,8 @@ void MultiPlayerSystemCallback(MCFidpMessage& msg)
 
             if (destroy.dwPlayerType == DPPLAYERTYPE_PLAYER)
             {
+                // Port-only (Redux HD; SPEC-rematch.md): one of the match's players gone without REMATCH chose DONE.
+                MCRoomEnd::PlayerLeft(destroy.dpId);
                 Game().PlayerLeftGame(destroy.dpId);
             }
 
@@ -2669,6 +2675,17 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
             break;
         }
 
+        case MCMPMessageType::RematchChoice:
+        {
+            // Port-only (Redux HD; SPEC-rematch.md): a player's choice on its results (network/MCRematch.h).
+            if (bytes.size() >= sizeof(MCMPLongMessage))
+            {
+                MCRematch::Heard(fromID, ReadLinkupMessage<MCMPLongMessage>(bytes).Value);
+            }
+
+            break;
+        }
+
         case MCMPMessageType::McoRoom:
         {
             // Port-only (Redux HD): the host's internet game is an MCO room too: this guest sits in it quietly.
@@ -2705,6 +2722,9 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
             {
                 GlobalLog()->Room.GuestSeatsInPlace(fromID);
             }
+
+            // Port-only (SPEC-rematch.md): a match's player whose room opens chose REMATCH.
+            MCRematch::RoomOpenedBy(fromID);
 
             break;
         }

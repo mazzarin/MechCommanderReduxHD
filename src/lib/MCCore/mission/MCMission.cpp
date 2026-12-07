@@ -7,6 +7,9 @@
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCMenuScreens.h"
+#include "logistics/MCSaves.h"
+#include "main/MCFanCampaign.h"
+#include "logistics/MCSoloMissions.h"
 #include "mission/MCMission.h"
 #include "logistics/MCPauseScreen.h"
 #include "lib/MCReleaseData.h"
@@ -1136,15 +1139,9 @@ auto MCMission::RunFeatureScreen() -> bool
         std::vector<uint8_t> picture(size);
         pictureFile.Read(picture);
         pictureFile.Close();
-        // The TGA's colour map starts at +0x12, as 256 BGR triples of 8-bit components.
-        std::array<uint8_t, 0x300> palette = {};
-
-        for (int32_t i = 0; i < 0x100; i++)
-        {
-            palette[i * 3 + 0] = picture[0x12 + i * 3 + 2] >> 2;
-            palette[i * 3 + 1] = picture[0x12 + i * 3 + 1] >> 2;
-            palette[i * 3 + 2] = picture[0x12 + i * 3 + 0] >> 2;
-        }
+        // The TGA's colour map as the game's palette. OB-278 (fixed): the colours a file cut short lacks are black (the
+        // original read them from past its end).
+        const MCTgaPalette palette = ReadTgaPalette(picture);
 
         GuiSystem().SetCursorVisible(false);
         FeatureScreen = ScreenWindow()->CreateChild<MCGuiObject>(
@@ -1983,6 +1980,10 @@ auto MCMission::EndScenarioLeavingWayBack() -> std::function<void()>
     {
         if (Solo != 0)
         {
+            // Port-only (SPEC-campaigns.md, "Its solo missions"): the win kept (MCMissionName: "campaign" and its .sol's
+            // name), of the package whose data plays, so SOLO MISSIONS marks it WON.
+            MCSoloMissions::Game().Won(MCSaves::SoloOf(MissionName), MCFanCampaign::InPlayId());
+
             // A won solo (quick-start) mission: back to the main screen. Port-only (SPEC-menus.md's stage 2): back to SOLO
             // MISSIONS, where it was picked, the main menu under it.
             return [this]

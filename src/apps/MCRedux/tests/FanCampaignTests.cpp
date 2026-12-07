@@ -8,6 +8,7 @@
 #include "gui/MCScreenChange.h"
 #include "lib/MCFastFileSet.h"
 #include "lib/MCFile.h"
+#include "lib/MCPacketFile.h"
 #include "lib/MCReleaseData.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCSaves.h"
@@ -185,6 +186,48 @@ namespace
         Write(install / MCFileSystem::FromUtf8(MCFanCampaign::Folder) / MCFileSystem::FromUtf8(id) /
                   MCFileSystem::FromUtf8(MCFanCampaign::Manifest),
               text);
+    }
+
+    /// <summary>
+    /// A master mission file of <paramref name="scenarios"/>, all in the campaign, with the blocks the load reads (its
+    /// movies none: MCMission::ReadMissionLists).
+    /// </summary>
+    std::string MasterOf(std::initializer_list<std::string_view> scenarios)
+    {
+        std::string text = std::format("FITini\n[Movies]\nul numMovies = 0\n[Scenarios]\nul numScenarios = {}\n"
+                                       "ul LastScenario = {}\n",
+                                       scenarios.size(), scenarios.size() - 1);
+        size_t index = 0;
+
+        for (const std::string_view scenario : scenarios)
+        {
+            text += std::format("st Scenario{} = \"{}\"\n", index++, scenario);
+        }
+
+        return text + "FITend\n";
+    }
+
+    /// <summary>
+    /// The package's start file at <paramref name="path"/> in its folder, opening on scenario <paramref name="mission"/>:
+    /// a packet file whose one packet is its settings, written by the game's writer in the user folder and copied there.
+    /// </summary>
+    void WriteStart(const std::filesystem::path& path, int32_t mission)
+    {
+        const std::string settings = std::format("FITini\r\n[Planet]\r\nl Setting=0\r\n[General]\r\nl MissionNumber={}"
+                                                 "\r\n[ResourcePoints]\r\nul numPoints=1000\r\nFITend\r\n",
+                                                 mission);
+        const std::string written = GamePath(SavePath, "written-start", ".pkk");
+        {
+            MCPacketFile out;
+            REQUIRE_EQ(out.Create(written), 0);
+            out.Reserve(1);
+            const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(settings.data()), settings.size());
+            REQUIRE_EQ(out.WritePacket(0, bytes, MCPacketStorage::Raw), static_cast<int32_t>(bytes.size()));
+        }
+
+        std::filesystem::create_directories(path.parent_path());
+        std::filesystem::copy_file(MCFileSystem::ResolveWrite(written), path,
+                                   std::filesystem::copy_options::overwrite_existing);
     }
 }
 
@@ -667,6 +710,36 @@ TEST_CASE("fan campaign: a campaign's data is read without playing it")
     CHECK_EQ(MCRmlArt::MapSource("mis0101", std::nullopt), std::string("map:mis0101@"));
 }
 
+/// <summary>
+/// A campaign's first mission, whose map CAMPAIGNS shows until it's played: the one its start file opens on (X-Ray's
+/// second: its first, on a blank map, is never played), else the first whose mission file its data has (Exodus's
+/// first names one it lacks).
+/// </summary>
+TEST_CASE("fan campaign: a campaign's first mission is the one its start file opens on, else the first it has")
+{
+    const MCCampaignFolders folders("first");
+    const std::filesystem::path install = folders.Install.Path();
+    const std::filesystem::path package = PackageIn(install);
+    WriteManifest(install, Id, R"j({"id": "fan-pack", "name": "Fan Pack 1", "version": "1",
+        "campaigns": [{"slot": "original", "name": "Opened Late", "missions": 3},
+                      {"slot": "expansion", "name": "No Start", "missions": 2}]})j");
+    const std::filesystem::path missions = package / "data" / "missions";
+    Write(missions / "mechcmdr1.fit", MasterOf({"placeholder", "neverplayed", "opened"}));
+    Write(missions / "xmechcmdr1.fit", MasterOf({"lacking", "present"}));
+
+    for (const std::string_view mission : {"neverplayed", "opened", "present"})
+    {
+        Write(missions / std::format("{}.fit", mission), "a mission");
+    }
+
+    const MCCampaignFiles files(folders, false);
+    WriteStart(SaveFolderIn(package) / "start0.pkk", 2);
+    MCSaves::Game().Refresh();
+
+    CHECK_EQ(MCSaves::Game().FirstScenarioOf(MCSaves::MCCampaign::Original, std::string(Id)), std::string("opened"));
+    CHECK_EQ(MCSaves::Game().FirstScenarioOf(MCSaves::MCCampaign::Expansion, std::string(Id)), std::string("present"));
+}
+
 namespace
 {
     /// <summary>The tests' stand-in for the updater's packages (MCMainMenuModel::SetPackagesForTests), for the scope's length.</summary>
@@ -703,9 +776,9 @@ namespace
 
 /// <summary>
 /// CAMPAIGNS' fan rows as the updater has the release's packages (SPEC-campaigns.md): one not got by its size, nothing of
-/// its data read, its download's progress, stop, failure and wait in its row's and page's words; one got with its size
-/// naming its other campaign, its summary and REMOVE, which changes the data back to the game's own first when it plays,
-/// the campaign held let go.
+/// its data read, its picture the one the release ships, its download's progress, stop, failure and wait in its row's
+/// and page's words; one got with its size naming its other campaign, its summary and REMOVE, which changes the data
+/// back to the game's own first when it plays, the campaign held let go.
 /// </summary>
 TEST_CASE("fan campaign: CAMPAIGNS lists the release's packages got or not, each at its stage; REMOVE changes the data "
           "back first")
@@ -753,6 +826,18 @@ TEST_CASE("fan campaign: CAMPAIGNS lists the release's packages got or not, each
     CHECK(elsewhere.Say.empty());
     CHECK(elsewhere.Picture.empty());
     CHECK(!elsewhere.Removable);
+
+    // Its picture once the release ships it (outside Campaigns/, so REMOVE keeps it); none for a name it can't have.
+    const std::optional<std::string> shipped = MCFanCampaign::PicturePath("other-pack", MCFanCampaign::OriginalSlot);
+    REQUIRE(shipped.has_value());
+    CHECK_EQ(*shipped, std::string("data\\campaigns\\other-pack.original.tga"));
+    CHECK(!MCFanCampaign::PicturePath("HD", MCFanCampaign::OriginalSlot).has_value());
+    CHECK(!MCFanCampaign::PicturePath("../other-pack", MCFanCampaign::OriginalSlot).has_value());
+    CHECK(!MCFanCampaign::PicturePath("other-pack", "solo").has_value());
+    Write(folders.Install.Path() / "data" / "campaigns" / "other-pack.original.tga", "the release's picture");
+    constexpr std::string_view ShippedSource = "campaign:other-pack.original";
+    CHECK_EQ(ListedCampaign("Elsewhere").Picture, std::string(ShippedSource));
+    CHECK(MCRmlArt::CampaignPicture("other-pack", MCFanCampaign::ExpansionSlot).empty());
 
     // Got: its size (the package's, both campaigns' alike), its summary, REMOVE.
     const std::string gotSize = MCUpdateWork::SizeText(GotBytes);
@@ -822,10 +907,260 @@ TEST_CASE("fan campaign: CAMPAIGNS lists the release's packages got or not, each
     CHECK(elsewhere.Stage == MCPackageStage::NotGot);
     CHECK_EQ(elsewhere.Line(), std::format("Someone · 19 missions · {} to download", otherSize));
 
-    // REMOVE on the package in play, its campaign held: the game's own data first, none held.
+    // REMOVE on the package in play, its campaign held: the game's own data first, none held. The picture the release
+    // ships is its own data's, whatever plays.
     REQUIRE(MCFanCampaign::Change(std::string(Id)));
+    CHECK_EQ(ListedCampaign("Elsewhere").Picture, std::string(ShippedSource));
     MCFanCampaign::Hold();
     MCMainMenuModel::RemovePackage(std::string(Id));
     CHECK(!MCFanCampaign::InPlay().has_value());
     CHECK(!MCFanCampaign::Held().has_value());
+}
+
+namespace
+{
+    /// <summary>
+    /// A package over two others (SPEC-campaigns.md's "Over other packages", as LosTech 0.9 sits on Darkest Hours and
+    /// Prometheus): the packages it sits on, bottom first, and it.
+    /// </summary>
+    constexpr std::string_view BottomId = "bottom-pack";
+    constexpr std::string_view TopId = "top-pack";
+    constexpr std::string_view OverId = "over-pack";
+
+    /// <summary>The package <paramref name="id"/>'s folder in <paramref name="install"/>.</summary>
+    std::filesystem::path PackageIn(const std::filesystem::path& install, std::string_view id)
+    {
+        return install / MCFileSystem::FromUtf8(MCFanCampaign::Folder) / MCFileSystem::FromUtf8(id);
+    }
+
+    /// <summary>
+    /// The over package's campaign.json, naming a campaign, with <paramref name="over"/> as its "over" (JSON; empty: none).
+    /// </summary>
+    void WriteOverManifest(const std::filesystem::path& install, std::string_view over)
+    {
+        WriteManifest(install, OverId,
+                      std::format(R"j({{"id": "{}", "name": "Over Pack 0.9", "version": "0.9",{}
+                                   "campaigns": [{{"slot": "original", "name": "Rearmed"}}]}})j",
+                                  OverId, over.empty() ? std::string() : std::format(R"j( "over": {},)j", over)));
+    }
+
+    /// <summary>
+    /// Three packages in <paramref name="install"/>'s Campaigns\: the bottom base and the top base, each over the
+    /// install, and the over package on both. Loose files: the install's loose.fit under the bottom base's, the install's
+    /// archived campaign under both bases', the top's over the bottom's, the install's start under the top base's and the
+    /// package's; one file each that only one has. Archives: the bottom base's BOTTOM.FST and ART.FST, the top base's
+    /// ART.FST (over the bottom base's and the install's), the package's 00_OVER.FST.
+    /// </summary>
+    void WritePackagesOver(const std::filesystem::path& install)
+    {
+        const std::filesystem::path bottom = PackageIn(install, BottomId);
+        WriteManifest(install, BottomId, R"j({"id": "bottom-pack", "name": "Bottom Pack",
+            "campaigns": [{"slot": "original", "name": "Bottom"}]})j");
+        Write(bottom / "data" / "missions" / "loose.fit", "the bottom base's loose");
+        Write(bottom / "data" / "missions" / "mechcmdr1.fit", "the bottom base's campaign");
+        Write(bottom / "data" / "missions" / "bottom.fit", "only the bottom base's");
+        Write(SaveFolderIn(bottom) / "bottom.sav", "a save in the bottom base");
+        WriteArchive(bottom / "ART.FST", {{"data\\art\\a.tga", "the bottom base's ART.FST"}});
+        WriteArchive(bottom / "BOTTOM.FST",
+                     {{"data\\art\\b.tga", "the bottom base's b"}, {"data\\art\\d.tga", "the bottom base's d"}});
+
+        const std::filesystem::path top = PackageIn(install, TopId);
+        WriteManifest(install, TopId, R"j({"id": "top-pack", "name": "Top Pack",
+            "campaigns": [{"slot": "expansion", "name": "Top"}]})j");
+        Write(top / "data" / "missions" / "mechcmdr1.fit", "the top base's campaign");
+        Write(top / "data" / "missions" / "top.fit", "only the top base's");
+        Write(top / "data" / "savegame" / "start0.pkk", "the top base's start");
+        WriteArchive(top / "ART.FST",
+                     {{"data\\art\\a.tga", "the top base's ART.FST"}, {"data\\art\\c.tga", "the top base's c"}});
+
+        const std::filesystem::path over = PackageIn(install, OverId);
+        WriteOverManifest(install, R"(["bottom-pack", "top-pack"])");
+        Write(over / "data" / "savegame" / "start0.pkk", "the package's start");
+        Write(over / "data" / "missions" / "over.fit", "only the package's");
+        WriteArchive(over / "00_OVER.FST", {{"data\\art\\d.tga", "the package's d"}});
+    }
+
+    /// <summary>Where package <paramref name="id"/>'s writes go: the user folder's Campaigns\&lt;id&gt;.</summary>
+    std::filesystem::path WritesOf(const MCCampaignFolders& folders, std::string_view id)
+    {
+        return folders.User.Path() / MCFileSystem::FromUtf8(MCFanCampaign::Folder) / MCFileSystem::FromUtf8(id);
+    }
+
+    /// <summary>The ids of <paramref name="packages"/>, in their order.</summary>
+    std::vector<std::string> IdsOf(const std::vector<MCFanCampaign::MCPackage>& packages)
+    {
+        std::vector<std::string> ids;
+
+        for (const MCFanCampaign::MCPackage& package : packages)
+        {
+            ids.push_back(package.Id);
+        }
+
+        return ids;
+    }
+}
+
+/// <summary>
+/// SPEC-campaigns.md's "Over other packages": a package whose "over" names others (bottom first) plays through them: a
+/// file is its own, else the top base's, else the bottom base's, else the install's; the archives of all list together
+/// in name order, a name kept by the upper one (the top base's ART.FST in place of the bottom base's and the install's);
+/// its writes and saves are its own, a base's never read; read without playing it, it's the same.
+/// </summary>
+TEST_CASE("fan campaign: a package over other packages plays through them, its writes its own")
+{
+    const MCCampaignFolders folders("over");
+    const std::filesystem::path install = folders.Install.Path();
+    WritePackagesOver(install);
+    const std::filesystem::path package = PackageIn(install, OverId);
+    const std::filesystem::path top = PackageIn(install, TopId);
+    const std::filesystem::path bottom = PackageIn(install, BottomId);
+    const std::filesystem::path writes = WritesOf(folders, OverId);
+
+    // Found: its bases' ids as its campaign.json names them, their folders top first.
+    const auto found = MCFanCampaign::Find(install, folders.User.Path(), OverId);
+    REQUIRE(found.has_value());
+    CHECK((found->Over == std::vector<std::string>{std::string(BottomId), std::string(TopId)}));
+    CHECK((found->Bases == std::vector<std::filesystem::path>{top, bottom}));
+
+    // Installed: all three, the package's "over" with it.
+    const std::vector<MCFanCampaign::MCPackage> installed = MCFanCampaign::Installed(install);
+    REQUIRE(
+        (IdsOf(installed) == std::vector<std::string>{std::string(BottomId), std::string(OverId), std::string(TopId)}));
+    CHECK(installed[1].Over == found->Over);
+    CHECK(installed[0].Over.empty());
+
+    // A base's own writes and saves, never read in the package's campaign.
+    Write(WritesOf(folders, TopId) / "data" / "missions" / "top.fit", "the top base's own write");
+    Write(SaveFolderIn(WritesOf(folders, TopId)) / "top.sav", "the top base's save");
+    Write(SaveFolderIn(writes) / "over.sav", "the package's save");
+    const std::map<std::string, std::string> installBefore = FolderContents(install);
+
+    const MCCampaignFiles files(folders, false);
+    REQUIRE(MCFanCampaign::Change(std::string(OverId)));
+    CHECK(MCFileSystem::CampaignRoot() == package);
+    CHECK((std::vector<std::filesystem::path>(MCFileSystem::CampaignBaseRoots().begin(),
+                                              MCFileSystem::CampaignBaseRoots().end()) ==
+           std::vector<std::filesystem::path>{top, bottom}));
+    CHECK(MCFileSystem::CampaignWriteRoot() == writes);
+
+    // Loose: the package's, then the top base's, the bottom base's, the install's.
+    CHECK(GameFile(StartFile) == "the package's start");
+    CHECK(GameFile(CampaignMaster) == "the top base's campaign");
+    CHECK(GameFile(LooseFile) == "the bottom base's loose");
+    CHECK(GameFile("data\\missions\\over.fit") == "only the package's");
+    CHECK(GameFile("data\\missions\\top.fit") == "only the top base's");
+    CHECK(GameFile("data\\missions\\bottom.fit") == "only the bottom base's");
+    CHECK(GameFile("system.cfg") == "the install's system");
+    CHECK((MCFileSystem::FindFiles("data\\missions\\*.fit") ==
+           std::vector<std::string>{"bottom.fit", "loose.fit", "mechcmdr1.fit", "over.fit", "top.fit"}));
+
+    // The archives in name order, the top base's ART.FST in place of the bottom base's and the install's.
+    CHECK((MCFileSystem::FindFiles("*.fst") ==
+           std::vector<std::string>{"00_OVER.FST", "ART.FST", "BOTTOM.FST", "MISSION.FST"}));
+    CHECK(IsFile(MCFileSystem::Resolve("ART.FST"), top / "ART.FST"));
+    CHECK(GameFile("data\\art\\a.tga") == "the top base's ART.FST");
+    CHECK(GameFile("data\\art\\b.tga") == "the bottom base's b");
+    CHECK(GameFile("data\\art\\c.tga") == "the top base's c");
+    CHECK(GameFile("data\\art\\d.tga") == "the package's d");
+    CHECK(GameFile(GameSystem) == "the install's game system");
+
+    // Its saves its own: not a base's (in its package or its writes), nor the install's.
+    const std::string saves = std::format("{}*.sav", SavePath);
+    CHECK((MCFileSystem::FindFiles(saves) == std::vector<std::string>{"over.sav"}));
+
+    // Its writes in its own folder: a base's file readied for update copied there from the base.
+    const std::filesystem::path updated = MCFileSystem::ResolveWrite("data\\missions\\bottom.fit", true);
+    CHECK(IsFile(updated, writes / "data" / "missions" / "bottom.fit"));
+    CHECK(Read(updated) == "only the bottom base's");
+    CHECK(MCFileSystem::ResolveWrite(CampaignMaster, true) == writes / "data" / "missions" / "mechcmdr1.fit");
+    CHECK(Read(writes / "data" / "missions" / "mechcmdr1.fit") == "the top base's campaign");
+    CHECK(!MCFileSystem::RemoveFile("BOTTOM.FST"));
+    CHECK(MCFileSystem::Exists("BOTTOM.FST"));
+    CHECK(FolderContents(install) == installBefore);
+    CHECK(!std::filesystem::exists(WritesOf(folders, TopId) / "data" / "missions" / "mechcmdr1.fit"));
+
+    // Read without playing it: the same, through its bases.
+    REQUIRE(MCFanCampaign::Change(std::nullopt));
+    const auto text = [](const std::optional<std::vector<uint8_t>>& bytes)
+    { return bytes.has_value() ? std::optional(std::string(bytes->begin(), bytes->end())) : std::nullopt; };
+    MCFanCampaign::MCReader reader{std::string(OverId)};
+    CHECK(text(reader.Read("data\\missions\\top.fit")) == "only the top base's");
+    CHECK(text(reader.Read(LooseFile)) == "the bottom base's loose");
+    CHECK(text(reader.Read("data\\art\\a.tga")) == "the top base's ART.FST");
+    CHECK(text(reader.Read("data\\art\\b.tga")) == "the bottom base's b");
+    CHECK(text(reader.Read("data\\art\\d.tga")) == "the package's d");
+    REQUIRE_EQ(reader.FindFileSources(saves).size(), size_t{1});
+    CHECK_EQ(reader.FindFileSources(saves).front().Name, std::string("over.sav"));
+}
+
+/// <summary>
+/// A package over others plays only while the game folder has them all, as packages over the install: one whose "over"
+/// isn't a list of ids, names an unknown package, a folder without a campaign.json, itself, a package twice or a package
+/// over others itself (one level only) isn't found nor installed, its bases still are; an empty "over" is over the
+/// install. Played once, then a base removed: it's known as removed, its saves kept, and the data doesn't change to it.
+/// </summary>
+TEST_CASE("fan campaign: a package over a missing or refused package doesn't play")
+{
+    const MCCampaignFolders folders("over-refused");
+    const std::filesystem::path install = folders.Install.Path();
+    const std::filesystem::path user = folders.User.Path();
+    WritePackagesOver(install);
+    Write(PackageIn(install, "bare-pack") / "ART.FST", "a folder without a campaign.json");
+    const std::vector<std::string> bases{std::string(BottomId), std::string(TopId)};
+
+    for (const std::string_view over :
+         {R"("bottom-pack")", R"([7])", R"(["Bottom Pack"])", R"(["bottom-pack", "absent-pack"])", R"(["bare-pack"])",
+          R"(["over-pack"])", R"(["bottom-pack", "top-pack", "bottom-pack"])", "null", "{}"})
+    {
+        MCTest::Scope scope(over);
+        WriteOverManifest(install, over);
+        CHECK(!MCFanCampaign::Find(install, user, OverId).has_value());
+        CHECK(!MCFanCampaign::Choose(install, user, OverId).has_value());
+        CHECK(IdsOf(MCFanCampaign::Installed(install)) == bases);
+    }
+
+    // An empty "over", or none: over the install.
+    for (const std::string_view over : {"[]", ""})
+    {
+        MCTest::Scope scope(over);
+        WriteOverManifest(install, over);
+        const auto found = MCFanCampaign::Find(install, user, OverId);
+        REQUIRE(found.has_value());
+        CHECK(found->Over.empty());
+        CHECK(found->Bases.empty());
+        CHECK(IdsOf(MCFanCampaign::Installed(install)).size() == bases.size() + 1);
+    }
+
+    // A base over another itself: refused (one level only), that base still playing over its own.
+    WriteOverManifest(install, R"(["bottom-pack", "top-pack"])");
+    WriteManifest(install, TopId, R"j({"id": "top-pack", "name": "Top Pack", "over": ["bottom-pack"],
+        "campaigns": [{"slot": "expansion", "name": "Top"}]})j");
+    CHECK(!MCFanCampaign::Find(install, user, OverId).has_value());
+    const std::vector<MCFanCampaign::MCPackage> oneLevel = MCFanCampaign::Installed(install);
+    REQUIRE(IdsOf(oneLevel) == bases);
+    CHECK(oneLevel[1].Over == std::vector<std::string>{std::string(BottomId)});
+
+    // Played once (its record kept), then its top base removed: known as removed, the data never changed to it.
+    WriteManifest(install, TopId, R"j({"id": "top-pack", "name": "Top Pack",
+        "campaigns": [{"slot": "expansion", "name": "Top"}]})j");
+    Write(SaveFolderIn(WritesOf(folders, OverId)) / "over.sav", "the package's save");
+    const MCCampaignFiles files(folders, false);
+    REQUIRE(MCFanCampaign::Change(std::string(OverId)));
+    REQUIRE(MCFanCampaign::Change(std::nullopt));
+    std::filesystem::rename(PackageIn(install, TopId), install / "removed-top");
+
+    CHECK(!MCFanCampaign::Find(install, user, OverId).has_value());
+    CHECK(IdsOf(MCFanCampaign::Installed(install)) == std::vector<std::string>{std::string(BottomId)});
+    const std::vector<MCFanCampaign::MCPackage> known = MCFanCampaign::Known(install, user);
+    const auto over = std::ranges::find(known, OverId, &MCFanCampaign::MCPackage::Id);
+    REQUIRE(over != known.end());
+    CHECK(over->Removed);
+    CHECK(!MCFanCampaign::Change(std::string(OverId)));
+    CHECK(!MCFanCampaign::InPlayId().has_value());
+
+    MCSaves& saves = MCSaves::Game();
+    saves.Refresh();
+    const MCOptionalRef<const MCSaves::MCSave> kept = saves.Find("over", std::string(OverId));
+    REQUIRE(kept.has_value());
+    CHECK(kept->get().Removed);
 }

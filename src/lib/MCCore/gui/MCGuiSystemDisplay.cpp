@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "gui/MCGuiSystem.h"
+#include "gui/MCGuiPort.h"
 #include "camera/MCMainWindow.h"
 #include "gui/MCGuiSmackerWindow.h"
 #include "gui/MCScreenChange.h"
@@ -470,26 +471,11 @@ auto MCGuiSystem::ActivatePaletteFromTga(std::string_view fileName) -> void
     tgaFile.Read(tga);
     tgaFile.Close();
 
-    // The colour map at byte 0x12: blue-green-red, 8 bits, made 6-bit.
+    // The colour map made the game's palette. OB-278 (fixed): the colours a file cut short lacks are black (the
+    // original read them from past its end).
+    const MCTgaPalette bytes = ReadTgaPalette(tga);
     std::array<MCVfxRgb, 256> palette = {};
-    const std::span<const uint8_t> map = std::span<const uint8_t>(tga).subspan(0x12, palette.size() * 3);
-
-    for (size_t i = 0; i < palette.size(); i++)
-    {
-        palette[i].R = static_cast<uint8_t>(map[i * 3 + 2] >> 2);
-        palette[i].G = static_cast<uint8_t>(map[i * 3 + 1] >> 2);
-        palette[i].B = static_cast<uint8_t>(map[i * 3] >> 2);
-    }
-
-    std::array<uint8_t, 768> bytes = {};
-
-    for (size_t i = 0; i < palette.size(); i++)
-    {
-        bytes[i * 3] = palette[i].R;
-        bytes[i * 3 + 1] = palette[i].G;
-        bytes[i * 3 + 2] = palette[i].B;
-    }
-
+    std::ranges::copy(RgbEntries(bytes), palette.begin());
     ActivatePalette(bytes, 0, 0x100);
     InitAlphaLookup(palette);
 }

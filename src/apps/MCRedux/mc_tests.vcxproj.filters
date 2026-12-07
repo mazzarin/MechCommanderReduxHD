@@ -556,6 +556,9 @@
     <ClInclude Include="tests\MCTestArchive.h">
       <Filter>tests</Filter>
     </ClInclude>
+    <ClInclude Include="tests\MCTestFans.h">
+      <Filter>tests</Filter>
+    </ClInclude>
     <ClInclude Include="tests\MCTestGuest.h">
       <Filter>tests</Filter>
     </ClInclude>

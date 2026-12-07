@@ -1346,6 +1346,12 @@ auto MCLobbyUpdate::BackToMenus() -> void
     LobbyLaunchArgs.Place.reset();
 }
 
+auto MCLobbyUpdate::KeepsPlaceOf(std::string_view name) -> bool
+{
+    return std::ranges::any_of(Coming,
+                               [name](const MCComing& coming) { return coming.Rematch && coming.Name == name; });
+}
+
 auto MCLobbyUpdate::KeepPlacesFor(std::span<const MCPlace> guests) -> void
 {
     const Clock::time_point until = Now() + RejoinWait;

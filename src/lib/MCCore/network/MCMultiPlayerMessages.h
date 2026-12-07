@@ -223,7 +223,13 @@ enum class MCMPMessageType : uint16_t
     /// Port-only (Redux HD): a piece of one seat's company's image (<c>MCMPCoopImageMessage</c>), from the host to
     /// everyone after a change to it: every game takes the seat whole.
     /// </summary>
-    CoopSeatState = 78
+    CoopSeatState = 78,
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-rematch.md): a player's choice on its match's results (<c>MCMPLongMessage</c>, its value
+    /// an <c>MCRematch::MCChoice</c>), sent to everyone as it's made, and again by each game as it joins the room's next
+    /// session (network/MCRematch.h). Only between builds with MCMatchFeature::RematchAll; 69-89 are co-op's.
+    /// </summary>
+    RematchChoice = 90
 };
 
 /// <summary>The header word of a guaranteed game message of <paramref name="type"/>.</summary>

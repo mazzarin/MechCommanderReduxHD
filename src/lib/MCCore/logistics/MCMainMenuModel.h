@@ -87,6 +87,47 @@ namespace MCMainMenuModel
     };
 
     /// <summary>
+    /// Port-only (SPEC-campaigns.md): a package's stage and what's said of it: its row's words in place of where the
+    /// player is when it isn't got ("128 MB to download", "Downloading: 52 of 128 MB"); its page's sentence (the
+    /// download's, its error, or why it waits), an error's in red; its meter (the share in; none below 0); and whether
+    /// REMOVE takes it out (got, and the updater's to take out: none of its change under way).
+    /// </summary>
+    struct MCPackageState
+    {
+        MCPackageStage Stage = MCPackageStage::Got;
+        std::string Status;
+        std::string Say;
+        bool SayFailed = false;
+        double Meter = -1;
+        bool Removable = false;
+    };
+
+    /// <summary>
+    /// The state of a package <paramref name="got"/> or not from the updater's <paramref name="package"/>: none for a
+    /// package it doesn't list (a copy without updates, the tests'), which plays, REMOVE not offered.
+    /// </summary>
+    MCPackageState PackageState(MCOptionalRef<const MCUpdater::MCCampaignPackage> package, bool got);
+
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): the action a package at <paramref name="stage"/> offers in its screen's main
+    /// action's place (CAMPAIGNS', SOLO MISSIONS'): "Get", "Stop" (drawn plain), "Resume", "Retry", "Restart" (where the
+    /// game can start again); empty for none (got, waiting, being taken out).
+    /// </summary>
+    std::string_view PackageWord(MCPackageStage stage);
+
+    /// <summary>That action on package <paramref name="id"/>: its download got, stopped, resumed or tried again, or the game started again.</summary>
+    void PressPackage(const std::string& id, MCPackageStage stage);
+
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): the updater's fan campaigns' packages, the release's in its list's order (got or
+    /// not), as CAMPAIGNS and SOLO MISSIONS list them (the tests' when set).
+    /// </summary>
+    const std::vector<MCUpdater::MCCampaignPackage>& OfferedPackages();
+
+    /// <summary>A package's size as a page gives it ("127.9 MB"); empty when it isn't known.</summary>
+    std::string SizeOf(uint64_t bytes);
+
+    /// <summary>
     /// Port-only (SPEC-campaigns.md, "What the player sees"): a campaign CAMPAIGNS lists, with what its row and page
     /// show and what its actions play: the release's two now (MechCommander Gold's), a fan package's campaigns later,
     /// each from its campaign.json (its group, name, authors, missions and picture).
@@ -112,8 +153,8 @@ namespace MCMainMenuModel
         /// </summary>
         std::string Scenario;
         /// <summary>
-        /// That briefing map's picture as the page names it (MCRmlArt::MapSource: from its own data, in play or not);
-        /// empty for none.
+        /// That briefing map's picture as the page names it (MCRmlArt::MapSource: from its own data, in play or not), or
+        /// for a package not got the one the release ships (MCRmlArt::CampaignPicture); empty for none.
         /// </summary>
         std::string Picture;
         /// <summary>The game's campaign it plays: LOAD's saves, NEW CAMPAIGN's start.</summary>
@@ -164,26 +205,19 @@ namespace MCMainMenuModel
     MCCampaignList Campaigns();
 
     /// <summary>
-    /// Port-only (SPEC-campaigns.md): REMOVE on package <paramref name="id"/>: when its data plays or its campaign is held,
-    /// the game's own data changed back to first (over the painting, as MULTIPLAYER's), the campaign it holds let go;
-    /// then taken out (MCUpdater::RemoveCampaign). Its saves stay.
+    /// Port-only (SPEC-campaigns.md's Over other packages): the updater's packages the copy is to have that sit on
+    /// package <paramref name="id"/> (OfferedPackages' Over names it), which its REMOVE takes out with it, in the list's
+    /// order.
     /// </summary>
-    void RemovePackage(const std::string& id);
+    std::vector<MCUpdater::MCCampaignPackage> PackagesOver(const std::string& id);
 
     /// <summary>
-    /// SOLO MISSIONS: a row a single mission the game ships, by its briefing's name with what it starts with under it
-    /// ("Buy 245 tons with 325,000 RP"), and each one's file. One that can't start is listed by its file's name, why
-    /// under it (<see cref="SoloRefusal"/>), and refused.
+    /// Port-only (SPEC-campaigns.md): REMOVE on package <paramref name="id"/>: when its data plays or its campaign is held,
+    /// or a package's over it (<see cref="PackagesOver"/>, going with it), the game's own data changed back to first (over
+    /// the painting, as MULTIPLAYER's), the campaign it holds let go; then taken out (MCUpdater::RemoveCampaign). Its
+    /// saves stay.
     /// </summary>
-    struct MCSoloList
-    {
-        std::vector<MCRow> Rows;
-        std::vector<std::string> Files;
-        /// <summary>Why each can't start, its row's line (PLAY says it); empty for one that plays.</summary>
-        std::vector<std::string> Refusals;
-    };
-
-    MCSoloList SoloMissions();
+    void RemovePackage(const std::string& id);
 
     /// <summary>
     /// Port-only (Redux HD): why a single mission whose read stopped at <paramref name="stop"/> can't start, naming the

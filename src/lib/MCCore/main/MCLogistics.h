@@ -18,7 +18,7 @@
 #include "main/MCLogWarriorList.h"
 #include "main/MCMPPlayerLights.h"
 #include "platform/MCRegisteredBlock.h"
-#include "sprite/MCHdArt.h"
+#include "platform/MCSharpLines.h"
 
 class MCCoopSession;
 class MCFidpMessage;
@@ -32,6 +32,11 @@ class MCPurPilotList;
 class MCPurVehicleList;
 struct MCDeployForce;
 enum class MCPilotRank : int32_t;
+
+namespace MCHdArt
+{
+    enum class ReadAs : uint8_t;
+}
 
 namespace MCTelemetry
 {
@@ -157,7 +162,10 @@ public:
     /// shows (MCHdArt::ReadPicturesAhead) as <paramref name="as"/>: MakeAhead's for the menus, and a mission's
     /// interface as its load ends and as the scenario starts.
     /// </summary>
-    static void ReadTexturesAhead(MCHdArt::ReadAs as = MCHdArt::ReadAs::Set);
+    static void ReadTexturesAhead(MCHdArt::ReadAs as);
+
+    /// <summary>Port-only: <see cref="ReadTexturesAhead(MCHdArt::ReadAs)"/> as a set's reads (MCHdArt::ReadAs::Set).</summary>
+    static void ReadTexturesAhead();
 
     /// <summary>Port-only: a picture's 8-bit pixels, row by row, and its size (<see cref="BriefingMapOf"/>).</summary>
     struct MCPicturePixels

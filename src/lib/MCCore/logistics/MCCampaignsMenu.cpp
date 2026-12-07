@@ -43,6 +43,9 @@ namespace
     constexpr std::string_view EscapeKey = "Esc";
     constexpr std::string_view DeleteKey = "Del";
     constexpr std::string_view BackWord = "Back";
+    /// <summary>REMOVE's line naming the campaigns over the one removed: "A, B and C".</summary>
+    constexpr std::string_view ListComma = ", ";
+    constexpr std::string_view ListAnd = " and ";
     /// <summary>The download's meter's fill: its share in, as a width ("40%").</summary>
     constexpr std::string_view MeterFormat = "{}%";
     constexpr double WholePercent = 100.0;
@@ -55,26 +58,12 @@ namespace
     /// </summary>
     std::string_view MainWordOf(MCPackageStage stage, bool started)
     {
-        switch (stage)
+        if (stage == MCPackageStage::Got)
         {
-            case MCPackageStage::Got:
-                return started ? MCCampaignsMenu::ContinueWord : MCCampaignsMenu::NewCampaignWord;
-            case MCPackageStage::NotGot:
-                return MCCampaignsMenu::GetWord;
-            case MCPackageStage::Downloading:
-                return MCCampaignsMenu::StopWord;
-            case MCPackageStage::Stopped:
-                return MCCampaignsMenu::ResumeWord;
-            case MCPackageStage::Failed:
-                return MCCampaignsMenu::RetryWord;
-            case MCPackageStage::NextStart:
-                return MCUpdater::CanRestartForCampaigns() ? MCCampaignsMenu::RestartWord : std::string_view();
-            case MCPackageStage::Waiting:
-            case MCPackageStage::Removing:
-                break;
+            return started ? MCCampaignsMenu::ContinueWord : MCCampaignsMenu::NewCampaignWord;
         }
 
-        return {};
+        return MCMainMenuModel::PackageWord(stage);
     }
 
     /// <summary>Whether the next opening picks the campaign it opens on (the main menu's CAMPAIGNS), not the one kept.</summary>
@@ -326,35 +315,7 @@ void MCCampaignsScreen::PressMain()
     // Port-only (SPEC-campaigns.md): a package not got: its download's action, the list shown again as it moves on.
     if (campaign.Stage != MCPackageStage::Got && campaign.Package.has_value())
     {
-        const std::string& id = *campaign.Package;
-
-        switch (campaign.Stage)
-        {
-            case MCPackageStage::NotGot:
-            case MCPackageStage::Failed:
-                MCUpdater::GetCampaign(id);
-                break;
-            case MCPackageStage::Downloading:
-                MCUpdater::StopCampaign(id);
-                break;
-            case MCPackageStage::Stopped:
-                MCUpdater::ResumeCampaign(id);
-                break;
-            case MCPackageStage::NextStart:
-            {
-                if (MCUpdater::CanRestartForCampaigns())
-                {
-                    MCUpdater::RestartForCampaigns();
-                }
-
-                break;
-            }
-            case MCPackageStage::Got:
-            case MCPackageStage::Waiting:
-            case MCPackageStage::Removing:
-                break;
-        }
-
+        MCMainMenuModel::PressPackage(*campaign.Package, campaign.Stage);
         SetUp(false);
         return;
     }
@@ -402,7 +363,7 @@ void MCCampaignsScreen::PressRemove()
 
     _Dialog->Ask(
         MCSavesDialog::MCSay{.Question = std::format(MCCampaignsMenu::RemoveQuestionFormat, picked->get().PackageTitle),
-                             .First = std::string(MCCampaignsMenu::SavesStayText),
+                             .First = MCCampaignsMenu::RemoveText(*picked->get().Package),
                              .Answer = std::string(MCCampaignsMenu::RemoveWord),
                              .Asks = true,
                              .Answered = [this, id = *picked->get().Package]
@@ -479,6 +440,40 @@ MCScreenFlow::MCScreenKind MCCampaignsMenu::Kind()
     };
 
     return kind;
+}
+
+std::string MCCampaignsMenu::RemoveText(const std::string& id)
+{
+    // The rows CAMPAIGNS shows for the packages over it: their campaigns' names, or a package's own if none is listed.
+    std::vector<std::string> names;
+
+    for (const MCUpdater::MCCampaignPackage& package : MCMainMenuModel::PackagesOver(id))
+    {
+        if (package.Campaigns.empty())
+        {
+            names.push_back(package.Name);
+        }
+
+        for (const MCContentList::MCCampaignFacts& campaign : package.Campaigns)
+        {
+            names.push_back(campaign.Name);
+        }
+    }
+
+    if (names.empty())
+    {
+        return std::format(RemovedFormat, RemovedText, SavesRemainText);
+    }
+
+    std::string named;
+
+    for (size_t index = 0; index < names.size(); index++)
+    {
+        named += index == 0 ? std::string_view() : index + 1 == names.size() ? ListAnd : ListComma;
+        named += names[index];
+    }
+
+    return std::format(OverRemovedFormat, RemovedText, named, SavesRemainText);
 }
 
 MCOptionalRef<MCCampaignsScreen> MCCampaignsMenu::Screen()

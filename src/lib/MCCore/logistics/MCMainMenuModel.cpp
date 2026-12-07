@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCMainMenuModel.h"
+#include "logistics/MCCampaignsMenu.h"
 #include "ai/MCMoveGeometry.h"
 #include "gui/MCScreenFlow.h"
 #include "gui/MCUpdateDisplay.h"
@@ -37,7 +38,6 @@ namespace
     constexpr std::string_view LineFormat = "{} · {}";
     /// <summary>UPDATE for the HD art a program installed alone came for, which names no release to update to.</summary>
     constexpr std::string_view BareUpdate = "Update";
-    constexpr std::string_view SoloFormat = "Buy {} tons with {} RP";
     constexpr std::string_view OnlineFormat = "{} players online";
     constexpr std::string_view OneOnline = "1 player online";
     constexpr std::string_view SoloReturn = "Solo mission";
@@ -63,9 +63,6 @@ namespace
     constexpr std::string_view OneMission = "1 mission";
     /// <summary>The logistics state 1998's MULTIPLAYER ACCESS had.</summary>
     constexpr int32_t MultiplayerState = 10;
-    /// <summary>Each campaign's master mission file and start file, as NEW CAMPAIGN starts it (MCCampaign's order).</summary>
-    constexpr std::array<std::string_view, 2> MasterFiles = {"mechcmdr1", "xmechcmdr1"};
-    constexpr std::array<std::string_view, 2> StartFiles = {"start0", "xstart0"};
     /// <summary>The foot's version line with a fan campaign in play: "Redux HD 0.8.2 · Darkest Hours".</summary>
     constexpr std::string_view VersionInCampaignFormat = "{} · {}";
 
@@ -165,12 +162,6 @@ namespace
         return text;
     }
 
-    /// <summary>A package's size as a campaign's page gives it ("127.9 MB"); empty when it isn't known.</summary>
-    std::string SizeOf(uint64_t bytes)
-    {
-        return bytes == 0 ? std::string() : MCUpdateWork::SizeText(bytes);
-    }
-
     /// <summary>Why a package's change waits for an update's work (MCUpdater::MCHdHold); empty when it doesn't.</summary>
     std::string_view HeldText(MCUpdater::MCHdHold hold)
     {
@@ -214,101 +205,173 @@ namespace
     }
 
     /// <summary><paramref name="entry"/> removing: its row's word, and <paramref name="say"/> on its page.</summary>
-    void FillRemoving(MCMainMenuModel::MCCampaignEntry& entry, std::string_view say)
+    void FillRemoving(MCMainMenuModel::MCPackageState& entry, std::string_view say)
     {
         entry.Stage = MCMainMenuModel::MCPackageStage::Removing;
         entry.Status = std::string(RemovingRow);
         entry.Say = std::string(say);
     }
 
-    /// <summary>
-    /// <paramref name="entry"/>'s stage and words from the updater's <paramref name="package"/>: none for a package it
-    /// doesn't list (a copy without updates, the tests'), which plays, REMOVE not offered.
-    /// </summary>
+    /// <summary><paramref name="entry"/>'s stage and words from the updater's <paramref name="package"/> (PackageState's).</summary>
     void FillStage(MCMainMenuModel::MCCampaignEntry& entry, MCOptionalRef<const MCUpdater::MCCampaignPackage> package,
                    bool got)
     {
-        using MCPackageStage = MCMainMenuModel::MCPackageStage;
-        entry.Stage = got ? MCPackageStage::Got : MCPackageStage::NotGot;
-
-        if (!package.has_value())
-        {
-            return;
-        }
-
-        const MCUpdater::MCCampaignPackage& shown = package->get();
-        const std::string progress = Progress(shown.Received, shown.Expected);
-        entry.Removable = got && shown.Chosen && shown.Stage == MCUpdater::MCStage::None;
-
-        switch (shown.Stage)
-        {
-            case MCUpdater::MCStage::Downloading:
-            {
-                if (!shown.Chosen)
-                {
-                    FillRemoving(entry, RemovingText);
-                    return;
-                }
-
-                entry.Stage = shown.Stopped ? MCPackageStage::Stopped : MCPackageStage::Downloading;
-                entry.Status = shown.Stopped        ? std::format(StoppedRowFormat, progress)
-                               : shown.Expected > 0 ? std::format(DownloadingRowFormat, progress)
-                                                    : std::string(DownloadingRow);
-                entry.Say = shown.Stopped        ? std::format(StoppedFormat, progress)
-                            : shown.Expected > 0 ? std::format(DownloadingFormat, progress)
-                                                 : std::string(StartingText);
-                entry.Meter = shown.Expected > 0
-                                  ? static_cast<double>(shown.Received) / static_cast<double>(shown.Expected)
-                                  : 0.0;
-                return;
-            }
-            case MCUpdater::MCStage::Ready:
-            {
-                const bool restarts = MCUpdater::CanRestartForCampaigns();
-                entry.Stage = MCPackageStage::NextStart;
-                entry.Status = std::string(NextStartRow);
-                entry.Say = std::string(shown.Chosen ? (restarts ? GotRestartText : GotNextStartText)
-                                                     : (restarts ? GoneRestartText : GoneNextStartText));
-                return;
-            }
-            case MCUpdater::MCStage::Failed:
-            {
-                entry.Stage = MCPackageStage::Failed;
-                entry.Status = std::string(FailedRow);
-                entry.Say = FailureText(shown);
-                entry.SayFailed = true;
-                return;
-            }
-            default:
-                break;
-        }
-
-        // A REMOVE chosen, waiting for an update's work: removing already, its campaigns not started meanwhile.
-        if (got && !shown.Chosen)
-        {
-            const std::string_view held = HeldText(shown.Hold);
-            FillRemoving(entry, held.empty() ? RemovingText : held);
-            return;
-        }
-
-        // Port-only (SPEC-campaigns.md): chosen, its download not begun (a GET made behind an update's work, or a package
-        // the release installs in every copy, queued by an update): waiting, never offered to GET again.
-        if (!got && shown.Chosen)
-        {
-            const std::string_view held = HeldText(shown.Hold);
-            entry.Stage = MCPackageStage::Waiting;
-            entry.Status = std::string(WaitingRow);
-            entry.Say = std::string(held.empty() ? DownloadsNextText : held);
-            return;
-        }
-
-        if (!got)
-        {
-            entry.Status =
-                shown.Bytes > 0 ? std::format(ToDownloadFormat, MCUpdateWork::SizeText(shown.Bytes)) : std::string();
-            entry.Say = std::string(HeldText(shown.Hold));
-        }
+        MCMainMenuModel::MCPackageState state = MCMainMenuModel::PackageState(package, got);
+        entry.Stage = state.Stage;
+        entry.Status = std::move(state.Status);
+        entry.Say = std::move(state.Say);
+        entry.SayFailed = state.SayFailed;
+        entry.Meter = state.Meter;
+        entry.Removable = state.Removable;
     }
+}
+
+std::string MCMainMenuModel::SizeOf(uint64_t bytes)
+{
+    return bytes == 0 ? std::string() : MCUpdateWork::SizeText(bytes);
+}
+
+std::string_view MCMainMenuModel::PackageWord(MCPackageStage stage)
+{
+    switch (stage)
+    {
+        case MCPackageStage::NotGot:
+            return MCCampaignsMenu::GetWord;
+        case MCPackageStage::Downloading:
+            return MCCampaignsMenu::StopWord;
+        case MCPackageStage::Stopped:
+            return MCCampaignsMenu::ResumeWord;
+        case MCPackageStage::Failed:
+            return MCCampaignsMenu::RetryWord;
+        case MCPackageStage::NextStart:
+            return MCUpdater::CanRestartForCampaigns() ? MCCampaignsMenu::RestartWord : std::string_view();
+        case MCPackageStage::Got:
+        case MCPackageStage::Waiting:
+        case MCPackageStage::Removing:
+            break;
+    }
+
+    return {};
+}
+
+void MCMainMenuModel::PressPackage(const std::string& id, MCPackageStage stage)
+{
+    switch (stage)
+    {
+        case MCPackageStage::NotGot:
+        case MCPackageStage::Failed:
+            MCUpdater::GetCampaign(id);
+            break;
+        case MCPackageStage::Downloading:
+            MCUpdater::StopCampaign(id);
+            break;
+        case MCPackageStage::Stopped:
+            MCUpdater::ResumeCampaign(id);
+            break;
+        case MCPackageStage::NextStart:
+        {
+            if (MCUpdater::CanRestartForCampaigns())
+            {
+                MCUpdater::RestartForCampaigns();
+            }
+
+            break;
+        }
+        case MCPackageStage::Got:
+        case MCPackageStage::Waiting:
+        case MCPackageStage::Removing:
+            break;
+    }
+}
+
+auto MCMainMenuModel::OfferedPackages() -> const std::vector<MCUpdater::MCCampaignPackage>&
+{
+    return PackagesForTests.has_value() ? *PackagesForTests : MCUpdater::CampaignPackages();
+}
+
+auto MCMainMenuModel::PackageState(MCOptionalRef<const MCUpdater::MCCampaignPackage> package, bool got)
+    -> MCPackageState
+{
+    MCPackageState entry{.Stage = got ? MCPackageStage::Got : MCPackageStage::NotGot};
+
+    if (!package.has_value())
+    {
+        return entry;
+    }
+
+    const MCUpdater::MCCampaignPackage& shown = package->get();
+    const std::string progress = Progress(shown.Received, shown.Expected);
+    entry.Removable = got && shown.Chosen && shown.Stage == MCUpdater::MCStage::None;
+
+    switch (shown.Stage)
+    {
+        case MCUpdater::MCStage::Downloading:
+        {
+            if (!shown.Chosen)
+            {
+                FillRemoving(entry, RemovingText);
+                return entry;
+            }
+
+            entry.Stage = shown.Stopped ? MCPackageStage::Stopped : MCPackageStage::Downloading;
+            entry.Status = shown.Stopped        ? std::format(StoppedRowFormat, progress)
+                           : shown.Expected > 0 ? std::format(DownloadingRowFormat, progress)
+                                                : std::string(DownloadingRow);
+            entry.Say = shown.Stopped        ? std::format(StoppedFormat, progress)
+                        : shown.Expected > 0 ? std::format(DownloadingFormat, progress)
+                                             : std::string(StartingText);
+            entry.Meter =
+                shown.Expected > 0 ? static_cast<double>(shown.Received) / static_cast<double>(shown.Expected) : 0.0;
+            return entry;
+        }
+        case MCUpdater::MCStage::Ready:
+        {
+            const bool restarts = MCUpdater::CanRestartForCampaigns();
+            entry.Stage = MCPackageStage::NextStart;
+            entry.Status = std::string(NextStartRow);
+            entry.Say = std::string(shown.Chosen ? (restarts ? GotRestartText : GotNextStartText)
+                                                 : (restarts ? GoneRestartText : GoneNextStartText));
+            return entry;
+        }
+        case MCUpdater::MCStage::Failed:
+        {
+            entry.Stage = MCPackageStage::Failed;
+            entry.Status = std::string(FailedRow);
+            entry.Say = FailureText(shown);
+            entry.SayFailed = true;
+            return entry;
+        }
+        default:
+            break;
+    }
+
+    // A REMOVE chosen, waiting for an update's work: removing already, its campaigns not started meanwhile.
+    if (got && !shown.Chosen)
+    {
+        const std::string_view held = HeldText(shown.Hold);
+        FillRemoving(entry, held.empty() ? RemovingText : held);
+        return entry;
+    }
+
+    // Port-only (SPEC-campaigns.md): chosen, its download not begun (a GET made behind an update's work, or a package
+    // the release installs in every copy, queued by an update): waiting, never offered to GET again.
+    if (!got && shown.Chosen)
+    {
+        const std::string_view held = HeldText(shown.Hold);
+        entry.Stage = MCPackageStage::Waiting;
+        entry.Status = std::string(WaitingRow);
+        entry.Say = std::string(held.empty() ? DownloadsNextText : held);
+        return entry;
+    }
+
+    if (!got)
+    {
+        entry.Status =
+            shown.Bytes > 0 ? std::format(ToDownloadFormat, MCUpdateWork::SizeText(shown.Bytes)) : std::string();
+        entry.Say = std::string(HeldText(shown.Hold));
+    }
+
+    return entry;
 }
 
 auto MCMainMenuModel::Choices() -> MCChoices
@@ -404,8 +467,7 @@ auto MCMainMenuModel::Campaigns() -> MCCampaignList
     // updater's), then any other package in the game folder (a copy without updates, the tests'); a package's in its
     // slots' order, its campaigns' rows saying the same of it.
     const std::vector<MCFanCampaign::MCPackage> installed = MCFanCampaign::Installed(MCFileSystem::GameRoot());
-    const std::vector<MCUpdater::MCCampaignPackage>& offered =
-        PackagesForTests.has_value() ? *PackagesForTests : MCUpdater::CampaignPackages();
+    const std::vector<MCUpdater::MCCampaignPackage>& offered = OfferedPackages();
     const auto addGot =
         [&](const MCFanCampaign::MCPackage& package, MCOptionalRef<const MCUpdater::MCCampaignPackage> shown)
     {
@@ -449,7 +511,10 @@ auto MCMainMenuModel::Campaigns() -> MCCampaignList
                                   .Bytes = shown.Bytes,
                                   .Size = SizeOf(shown.Bytes)};
             FillStage(entry, shown, false);
-            // Not got: none of its data to read (its saves' place, its first mission's map).
+            // Not got: none of its data to read (its saves' place); its picture the one the release ships, if it does.
+            entry.Picture = MCRmlArt::CampaignPicture(shown.Id, entry.Campaign == MCCampaign::Expansion
+                                                                    ? MCFanCampaign::ExpansionSlot
+                                                                    : MCFanCampaign::OriginalSlot);
             list.Campaigns.push_back(std::move(entry));
         }
     };
@@ -502,11 +567,26 @@ auto MCMainMenuModel::NamesOf(MCCampaign campaign, const std::optional<std::stri
                             : MCCampaignNames{.Whole = found->Title, .Short = found->Title};
 }
 
+auto MCMainMenuModel::PackagesOver(const std::string& id) -> std::vector<MCUpdater::MCCampaignPackage>
+{
+    std::vector<MCUpdater::MCCampaignPackage> over;
+    std::ranges::copy_if(OfferedPackages(), std::back_inserter(over), [&](const MCUpdater::MCCampaignPackage& package)
+                         { return package.Chosen && std::ranges::find(package.Over, id) != package.Over.end(); });
+    return over;
+}
+
 auto MCMainMenuModel::RemovePackage(const std::string& id) -> void
 {
-    if (MCFanCampaign::InPlayId() == id || MCFanCampaign::Held() == id)
+    // The packages over it go with it: none of them may play or be held either.
+    std::vector<std::string> going = {id};
+    std::ranges::transform(PackagesOver(id), std::back_inserter(going), &MCUpdater::MCCampaignPackage::Id);
+    const auto goes = [&](const std::optional<std::string>& package)
+    { return package.has_value() && std::ranges::find(going, *package) != going.end(); };
+
+    if (goes(MCFanCampaign::InPlayId()) || goes(MCFanCampaign::Held()))
     {
-        SDL_Log("Menus: REMOVE on %s, whose data plays or whose campaign is held: the game's own data first",
+        SDL_Log("Menus: REMOVE on %s, whose data (or a package's over it) plays or whose campaign is held: the game's "
+                "own data first",
                 id.c_str());
 
         if (MCFanCampaign::Change(std::nullopt))
@@ -534,24 +614,6 @@ auto MCMainMenuModel::KnownPackages() -> std::vector<MCFanCampaign::MCPackage>
 std::string MCMainMenuModel::Stands(int32_t operation, int32_t mission)
 {
     return ::Stands(operation, mission);
-}
-
-auto MCMainMenuModel::SoloMissions() -> MCSoloList
-{
-    MCSoloList list;
-
-    for (const MCSaves::MCSolo& solo : MCSaves::Game().KeptSolos())
-    {
-        std::string refusal = SoloRefusal(solo.Stop);
-        list.Rows.push_back({.Title = solo.MissionName,
-                             .Line = solo.Plays()
-                                         ? std::format(SoloFormat, solo.Tons, MCSaves::PointsText(solo.ResourcePoints))
-                                         : refusal});
-        list.Files.push_back(solo.Name);
-        list.Refusals.push_back(std::move(refusal));
-    }
-
-    return list;
 }
 
 auto MCMainMenuModel::SoloRefusal(const MCSaves::MCSoloStop& stop) -> std::string
@@ -845,9 +907,9 @@ namespace
 
 auto MCMainMenuModel::NewCampaign(MCSaves::MCCampaign campaign, std::optional<std::string> package) -> void
 {
-    const auto slot = static_cast<size_t>(campaign);
     // The expansion's keeps the planet it had, as 1998's NEW CAMPAIGN for it did.
-    StartCampaign(MasterFiles[slot], StartFiles[slot], campaign == MCCampaign::Original, std::move(package));
+    StartCampaign(MCSaves::MasterFileOf(campaign), MCSaves::StartFileOf(campaign), campaign == MCCampaign::Original,
+                  std::move(package));
 }
 
 void BeginCampaign(std::string_view campaign, std::string_view startFile, bool firstPlanet)

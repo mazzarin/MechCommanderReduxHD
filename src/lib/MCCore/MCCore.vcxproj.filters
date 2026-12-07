@@ -630,6 +630,12 @@
     <ClCompile Include="logistics\MCSmuti.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCSoloMenu.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCSoloMissions.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCStore.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -881,6 +887,9 @@
       <Filter>network</Filter>
     </ClCompile>
     <ClCompile Include="network\MCRejoinNote.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCRematch.cpp">
       <Filter>network</Filter>
     </ClCompile>
     <ClCompile Include="network\MCRemove.cpp">
@@ -2212,6 +2221,12 @@
     <ClInclude Include="logistics\MCSmuti.h">
       <Filter>logistics</Filter>
     </ClInclude>
+    <ClInclude Include="logistics\MCSoloMenu.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCSoloMissions.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
     <ClInclude Include="logistics\MCStore.h">
       <Filter>logistics</Filter>
     </ClInclude>
@@ -2458,6 +2473,9 @@
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCRejoinNote.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCRematch.h">
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCRemove.h">

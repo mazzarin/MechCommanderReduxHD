@@ -10,6 +10,7 @@
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCRematch.h"
 #include "object/MCForces.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
@@ -297,12 +298,19 @@ auto MCMissionEnd::CommanderLines(const MCMissionResults& results) -> std::vecto
             continue;
         }
 
+        // Port-only (SPEC-rematch.md): a guest whose host moved the room on while it was still in battle left the
+        // battle's session before its results: its players named as the match started.
+        const std::string name = player != nullptr ? player->Name
+                                 : score.Score < 0 || game->SessionManager->CurrentSession() != nullptr
+                                     ? std::string()
+                                     : std::string(MCRematch::NameNumbered(score.CommanderId));
+
         // Port-only (Redux HD): placed among the commanders listed, so a player gone before the results (no name left
         // to show) leaves no gap ("2. Falcon" alone).
-        if (player != nullptr)
+        if (!name.empty())
         {
             lines.push_back({.Place = static_cast<int32_t>(lines.size()) + 1,
-                             .Name = player->Name,
+                             .Name = name,
                              .Number = score.CommanderId,
                              .Score = score.Score,
                              .Team = TeamOf(results, score.CommanderId, game->HomeTeam)});

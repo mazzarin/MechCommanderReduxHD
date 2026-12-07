@@ -10,6 +10,7 @@
 // their objects: MoveChunk (ai/MCMoveChunk.h), StatusChunk (object/MCStatusChunk.h), WeaponFireChunk and
 // WeaponHitChunk (object/MCWeaponFireChunk.h, object/MCWeaponHitChunk.h), ArtilleryChunk (object/MCArtilleryChunk.h).
 
+#include "linkup/MCFidpNetworkProtocol.h"
 #include "linkup/MCSessionManager.h"
 #include "network/MCCoopDrift.h"
 #include "network/MCGameDataHash.h"
@@ -31,6 +32,7 @@
 class MCFidpMessage;
 class MCFitIniFile;
 class MCGameObject;
+class MCSessionManager;
 class MCMover;
 class MCMoverGroup;
 class MCMenuDialog;

@@ -7,6 +7,7 @@
 #include "lib/MCFatal.h"
 #include "linkup/MCFidpMessage.h"
 #include "linkup/MCFidpPlayer.h"
+#include "linkup/MCSessionManager.h"
 #include "logistics/MCCoopSession.h"
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"

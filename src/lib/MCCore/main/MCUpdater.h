@@ -178,6 +178,13 @@ namespace MCUpdater
         std::string Version;
         std::string Name;
         std::vector<MCContentList::MCCampaignFacts> Campaigns;
+        /// <summary>Port-only (SOLO MISSIONS): the solo missions it brings; none when the release's list doesn't say.</summary>
+        std::optional<uint64_t> Solos;
+        /// <summary>
+        /// The packages it sits on, as the release's list gives them (MCContentList::MCPackage::Over): REMOVE of one takes
+        /// it out too. Listed only while the copy has them all, or while it's in the copy or its change.
+        /// </summary>
+        std::vector<std::string> Over;
         /// <summary>Whether the copy has it (its files in place: it plays), and whether the player chose it (GET).</summary>
         bool Installed = false;
         bool Chosen = false;
@@ -411,7 +418,9 @@ namespace MCUpdater
     /// GET on the package <paramref name="id"/>: kept as the copy's choice, then planned against the release installed and
     /// downloaded while the game plays (with an update shown, the update is put aside and offered again once the package
     /// is in). It goes in at once when it changes packages alone and none is in play, else at the next start. GET again
-    /// after a failure tries again (RETRY). A choice made while an update's work comes first waits for it.
+    /// after a failure tries again (RETRY). A choice made while an update's work comes first waits for it. The packages
+    /// over it that REMOVE took out (kept as taken out) come back with it, each once the copy is to have all its bases;
+    /// a package over one the copy isn't to have can't be got.
     /// </summary>
     void GetCampaign(std::string_view id);
 
@@ -425,7 +434,8 @@ namespace MCUpdater
     /// REMOVE on the package <paramref name="id"/>: taken out of the copy from its record alone, offline, deleted whatever
     /// its files hold (the player's saves for it, in the user folder, stay). At once when it isn't in play (change the
     /// game's data back to its own first), else at the next start. On a package downloading or stopped, its GET is called
-    /// off and what it downloaded goes. Kept: no update brings a definitive package back (GET does).
+    /// off and what it downloaded goes. Kept: no update brings a definitive package back (GET does). The packages over it
+    /// the copy is to have go with it, kept as taken out too (SPEC-campaigns.md's Over other packages).
     /// </summary>
     void RemoveCampaign(std::string_view id);
 

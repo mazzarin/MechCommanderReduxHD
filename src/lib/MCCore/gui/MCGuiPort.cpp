@@ -13,6 +13,20 @@
 namespace
 {
     /// <summary>
+    /// A TGA as the game's pictures are (MCGuiPort::Init by name): its 16-bit width and height at +0x0c and +0x0e, a
+    /// colour map of 256 colours (blue, green and red) after the 18-byte header, its 8-bit pixels after that, row by
+    /// row.
+    /// </summary>
+    constexpr size_t TgaWidthAt = 0x0c;
+    constexpr size_t TgaHeightAt = 0x0e;
+    constexpr size_t TgaHeaderBytes = 0x12;
+    constexpr size_t TgaPixelsAt = TgaHeaderBytes + std::tuple_size_v<MCTgaColors> * MCTgaColorBytes;
+    static_assert(TgaPixelsAt == 0x312);
+    constexpr uint8_t Opaque = 0xff;
+    /// <summary>The colour index of a picture's pixels its file cuts off: a new bitmap's.</summary>
+    constexpr uint8_t ClearedPixel = 0;
+
+    /// <summary>
     /// Points <paramref name="window"/> and <paramref name="pane"/> at a <paramref name="width"/> x
     /// <paramref name="height"/> bitmap (the pane covers all of it).
     /// </summary>
@@ -172,9 +186,10 @@ auto MCGuiPort::Init(std::string_view fileName, MCOptionalRef<MCTgaColors> color
     MCShapeFile file;
     bool opened = false;
 
+    // The expansion's planet (1) has its own copy of some pictures, named with an "x_" prefix ("%sx_%s" in MCX.EXE).
     if (CurPlanet == 1)
     {
-        path = std::format("{}x{}", std::string_view(ArtPath), fileName);
+        path = std::format("{}x_{}", std::string_view(ArtPath), fileName);
         opened = file.Open(path) == 0;
     }
 
@@ -195,7 +210,9 @@ auto MCGuiPort::Init(std::string_view fileName, MCOptionalRef<MCTgaColors> color
 
     const uint32_t size = file.FileSize();
 
-    if (size == 0)
+    // OB-278 (fixed): a file too short for the header is one that can't be read, as an empty one (the original read
+    // the picture's size from past its end).
+    if (size < TgaHeaderBytes)
     {
         GeneralMsg(std::format("Error reading '{}'", path));
     }
@@ -203,15 +220,19 @@ auto MCGuiPort::Init(std::string_view fileName, MCOptionalRef<MCTgaColors> color
     std::vector<uint8_t> data(size);
     file.Read(data);
     file.Close();
-
-    // A TGA header: the image width and height are the 16-bit values at +0x0c and +0x0e, and the 8-bit pixels follow
-    // the 18-byte header and a 256-entry palette.
     int16_t tgaWidth = 0;
     int16_t tgaHeight = 0;
-    std::memcpy(&tgaWidth, data.data() + 0x0c, sizeof(tgaWidth));
-    std::memcpy(&tgaHeight, data.data() + 0x0e, sizeof(tgaHeight));
+    std::memcpy(&tgaWidth, data.data() + TgaWidthAt, sizeof(tgaWidth));
+    std::memcpy(&tgaHeight, data.data() + TgaHeightAt, sizeof(tgaHeight));
     const int32_t width = tgaWidth;
     const int32_t height = tgaHeight;
+
+    // OB-278 (fixed): a header giving no picture can't be read either (the original sized a port by it).
+    if (width <= 0 || height <= 0)
+    {
+        GeneralMsg(std::format("Error reading '{}': its header gives a {} by {} picture", path, width, height));
+    }
+
     const int32_t result = Init(width, height);
 
     if (result != 0)
@@ -219,23 +240,34 @@ auto MCGuiPort::Init(std::string_view fileName, MCOptionalRef<MCTgaColors> color
         Fatal(result, std::format("Failed trying to create a {} by {} aPort with dataBuffer", width, height));
     }
 
-    const std::shared_ptr<MCTexture> texture = _Window->Texture.lock();
-    std::memcpy(MCRenderer::LockTexture(*texture).data(), data.data() + 0x312, static_cast<size_t>(height * width));
-    MCRenderer::UnlockTexture(*texture);
+    // OB-278 (fixed): a file cut short (a fan campaign's tactical map, Darkest Hours' X-Ray 01/01) draws the rows it
+    // holds, the rest blank, and says so in the log (the original copied the whole picture, reading past the file).
+    const auto rowBytes = static_cast<size_t>(width);
+    const size_t pictureBytes = rowBytes * static_cast<size_t>(height);
+    const std::span<const uint8_t> held = std::span<const uint8_t>(data).subspan(std::min(data.size(), TgaPixelsAt));
+    const size_t rows = std::min(held.size(), pictureBytes) / rowBytes;
 
-    // Port-only (Redux HD): the palette, from +0x12: 256 colours of blue, green and red.
+    if (held.size() < pictureBytes)
+    {
+        SDL_Log("%s", std::format("'{}' is cut short: {} bytes of its {} by {} picture's {}; {} of its {} rows drawn, "
+                                  "the rest blank",
+                                  path, size, width, height, TgaPixelsAt + pictureBytes, rows, height)
+                          .c_str());
+    }
+
+    if (const std::shared_ptr<MCTexture> texture = _Window->Texture.lock(); texture != nullptr)
+    {
+        const std::span<uint8_t> pixels = MCRenderer::LockTexture(*texture);
+        const size_t drawn = std::min(rows * rowBytes, pixels.size());
+        std::copy_n(held.begin(), drawn, pixels.begin());
+        std::ranges::fill(pixels.subspan(drawn), ClearedPixel);
+        MCRenderer::UnlockTexture(*texture);
+    }
+
+    // Port-only (Redux HD): the colour map.
     if (colors.has_value())
     {
-        constexpr size_t ColorMap = 0x12;
-        constexpr size_t ColorBytes = 3;
-        constexpr uint8_t Opaque = 0xff;
-        MCTgaColors& map = colors->get();
-
-        for (size_t entry = 0; entry < map.size(); entry++)
-        {
-            const uint8_t* color = data.data() + ColorMap + entry * ColorBytes;
-            map[entry] = SDL_Color{color[2], color[1], color[0], Opaque};
-        }
+        colors->get() = ReadTgaColors(data);
     }
 
     return 0;
@@ -337,6 +369,44 @@ auto MCGuiPort::CopyTo(const MCPane& dest, int32_t xPos, int32_t yPos, bool tran
     }
 
     VfxPaneCopy(*_Pane, 0, 0, dest, xPos, yPos, -1);
+}
+
+auto ReadTgaColors(std::span<const uint8_t> data) -> MCTgaColors
+{
+    MCTgaColors colors;
+    colors.fill(SDL_Color{0, 0, 0, Opaque});
+
+    for (size_t entry = 0; entry < colors.size(); entry++)
+    {
+        const size_t at = TgaHeaderBytes + entry * MCTgaColorBytes;
+
+        if (data.size() < at + MCTgaColorBytes)
+        {
+            break;
+        }
+
+        const std::span<const uint8_t> color = data.subspan(at, MCTgaColorBytes);
+        colors[entry] = SDL_Color{color[2], color[1], color[0], Opaque};
+    }
+
+    return colors;
+}
+
+auto ReadTgaPalette(std::span<const uint8_t> data) -> MCTgaPalette
+{
+    // The game's palette holds 6 bits of each 8-bit component.
+    constexpr int32_t ToSixBits = 2;
+    const MCTgaColors colors = ReadTgaColors(data);
+    MCTgaPalette palette{};
+
+    for (size_t entry = 0; entry < colors.size(); entry++)
+    {
+        palette[entry * MCTgaColorBytes] = static_cast<uint8_t>(colors[entry].r >> ToSixBits);
+        palette[entry * MCTgaColorBytes + 1] = static_cast<uint8_t>(colors[entry].g >> ToSixBits);
+        palette[entry * MCTgaColorBytes + 2] = static_cast<uint8_t>(colors[entry].b >> ToSixBits);
+    }
+
+    return palette;
 }
 
 // aScrollPort

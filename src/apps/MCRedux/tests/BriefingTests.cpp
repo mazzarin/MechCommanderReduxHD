@@ -12,6 +12,7 @@
 #include "gui/MCGuiSmackerWindow.h"
 #include "gui/MCScreenChange.h"
 #include "lib/MCFile.h"
+#include "lib/MCFirstUse.h"
 #include "lib/MCFitIniFile.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCCampaignsMenu.h"
@@ -24,6 +25,7 @@
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCSavesMenu.h"
+#include "logistics/MCSoloMenu.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurPilotList.h"
@@ -557,11 +559,11 @@ TEST_CASE_ISOLATED("game: the hold is kept past a mission's end only where a mis
     CHECK(!keeps(Won, false));
     MCGameContext::Current().SetMultiPlayer(nullptr);
 
-    // A quick-start mission won: SOLO MISSIONS (stage 2's landing; remade in the main menu's panel, stage 7), and
-    // nothing held.
+    // A quick-start mission won: SOLO MISSIONS (stage 2's landing; a screen of its own over the main menu since 6 Dec),
+    // and nothing held.
     PlayToResultsAndBack(Won, true);
     CHECK(MCMenuScreens::Top() == MCMenuScreens::Main());
-    CHECK(MCMainMenuScreens::Shown(MCMainPanel::Solo));
+    CHECK(MCTestGuest::OnSolo());
     CHECK(!MCHdArt::HoldsFor(missions[0]));
     CHECK(!MCHdArt::HoldsFor(missions[1]));
     CHECK_EQ(MCHdArt::HeldBytes(), 0u);
@@ -1732,6 +1734,8 @@ namespace
     constexpr int32_t ProgressSeconds = 10;
     /// <summary>The result a won mission ends with (above 3 a win).</summary>
     constexpr uint32_t WonResult = 4;
+    /// <summary>The bytes of a megabyte, for the tools' lines.</summary>
+    constexpr double ToolBytesPerMb = 1024.0 * 1024.0;
     /// <summary>The most frames a mission's load (its screen change and start-up) takes before a tool gives up.</summary>
     constexpr int32_t MostFramesToLoad = 3000;
     /// <summary>The most frames the next briefing takes to come up after a won mission's results close.</summary>
@@ -2242,19 +2246,115 @@ TEST_CASE("tool: --briefing-json prints what the remade BRIEFING shows of each b
     }
 }
 
+namespace
+{
+    /// <summary>
+    /// With <c>--campaign-first-uses &lt;file&gt;</c>, the first uses the game's thread made in mission
+    /// <paramref name="mission"/>'s play (lib/MCFirstUse.h; a wait on HD art's readers is a read late) appended to the
+    /// file, a line each: the data in play, the mission, the frame, the kind, its milliseconds, its bytes and what;
+    /// their count by kind to the output. Without it, none taken.
+    /// </summary>
+    void ReportFirstUses(std::string_view label, std::string_view mission)
+    {
+        const std::optional<std::string_view> out = MCTest::Option("campaign-first-uses");
+
+        if (!out.has_value())
+        {
+            return;
+        }
+
+        const std::vector<MCFirstUse> uses = MCFirstUses::Take();
+        std::ofstream file(MCFileSystem::FromUtf8(*out), std::ios::app);
+        REQUIRE(file.good());
+        std::map<std::string_view, size_t> kinds;
+        double ms = 0.0;
+
+        for (const MCFirstUse& use : uses)
+        {
+            file << std::format("{}\t{}\t{}\t{}\t{:.3f}\t{}\t{}\n", DataInPlay(), mission, use.Frame,
+                                MCFirstUses::KindName(use.Kind), use.Ms, use.Bytes, use.What);
+            ++kinds[MCFirstUses::KindName(use.Kind)];
+            ms += use.Ms;
+        }
+
+        std::string counts;
+
+        for (const auto& [kind, count] : kinds)
+        {
+            counts += std::format(", {} {}", count, kind);
+        }
+
+        std::cout << std::format("  {}: {} first uses in play ({:.1f} ms){}, {} past the list\n", label, uses.size(),
+                                 ms, counts, MCFirstUses::Dropped());
+    }
+
+    /// <summary>
+    /// With <c>--campaign-briefing-hold yes</c>, BEGIN MISSION waits as a player reading the briefing does: until the hold
+    /// has read every archive the mission's lists and its lance handed it (SPEC-memory.md's "From the briefing"), then a
+    /// second of the briefing's frames for the GPU's fill beside it. Without it, no wait.
+    /// </summary>
+    void WaitAsBriefingRead(std::string_view label)
+    {
+        if (!MCTest::Option("campaign-briefing-hold").has_value())
+        {
+            return;
+        }
+
+        const auto holding = std::chrono::steady_clock::now();
+        MCHdArt::WaitForHold();
+        const std::chrono::duration<double> read = std::chrono::steady_clock::now() - holding;
+
+        for (int32_t frame = 0; frame < ToolFramesPerSecond; frame++)
+        {
+            MCTestGame::RunFrame(ToolFrameSeconds);
+        }
+
+        std::cout << std::format("  {}: the hold read in {:.2f} s, {:.0f} MB held\n", label, read.count(),
+                                 static_cast<double>(MCHdArt::HeldBytes()) / ToolBytesPerMb);
+    }
+
+    /// <summary>
+    /// BEGIN MISSION on the briefing's deploy, then frames until the mission plays; the load's time, BEGIN MISSION to
+    /// play, printed.
+    /// </summary>
+    void LaunchToPlay(std::string_view label)
+    {
+        const auto launched = std::chrono::steady_clock::now();
+        REQUIRE(MCRemadeTest::Press(ShowDeploy(), "begin"));
+
+        for (int32_t frame = 0;
+             frame < MostFramesToLoad &&
+             !(Scenario() != nullptr && Mission()->State == MCMissionState::Scenario && !Scenario()->StartingUp);
+             frame++)
+        {
+            MCTestGame::RunFrame(ToolFrameSeconds);
+        }
+
+        REQUIRE(Scenario() != nullptr);
+        REQUIRE(Mission()->State == MCMissionState::Scenario);
+        const std::chrono::duration<double> load = std::chrono::steady_clock::now() - launched;
+        std::cout << std::format("  {}: loaded in {:.2f} s\n", label, load.count());
+    }
+}
+
 /// <summary>
-/// Tool (Redux HD's fan campaigns, SPEC-campaigns.md): <c>--campaign-walk original|expansion</c> starts that slot's
-/// NEW CAMPAIGN from the main menu and plays its missions in turn, as a player does: each briefing's READY AREA units
-/// into the drop, BEGIN MISSION, <c>--campaign-seconds</c> of play (a minute by default), the mission ended won, its
-/// results closed, the next briefing; to the campaign's end. A line a mission, for the campaign's whole way through
-/// logistics, its start file and each mission's force, roster and store. With <c>--campaign-hd &lt;pack&gt;</c>, HD art on. With
+/// Tool (Redux HD's fan campaigns, SPEC-campaigns.md): <c>--campaign-walk original|expansion</c> starts that slot's NEW
+/// CAMPAIGN from the main menu and plays its missions in turn, as a player does: each briefing's READY AREA units into
+/// the drop, BEGIN MISSION, <c>--campaign-seconds</c> of play (a minute by default), the mission ended won, its results
+/// closed, the next briefing; to the campaign's end. A line a mission, for the campaign's whole way through logistics,
+/// its start file and each mission's force, roster and store. With <c>--campaign-hd &lt;pack&gt;</c>, HD art on. With
 /// <c>--campaign-from &lt;n&gt;</c> it starts at mission n with the campaign's starting force (saved at mission n and
-/// loaded back, as LOAD GAME loads a save), and with <c>--campaign-to &lt;n&gt;</c> it stops after mission n: one mission
-/// alone, or the rest of a walk a mission stopped; with <c>--campaign-save &lt;name&gt;</c> too, the next mission's
-/// briefing is saved as SAVE GAME saves it. With <c>--campaign &lt;id&gt;</c>, a fan campaign's package plays
-/// (main/MCFanCampaign.h). A briefing whose force is all lost (the walk's minute of attacks
-/// against a mission's whole garrison) gets the campaign's starting force back the same way, and says so. With
-/// <c>--shots &lt;folder&gt;</c>, each briefing's picture is saved there.
+/// loaded back, as LOAD GAME loads a save), and with <c>--campaign-to &lt;n&gt;</c> it stops after mission n: one
+/// mission alone, or the rest of a walk a mission stopped; with <c>--campaign-save &lt;name&gt;</c> too, the next
+/// mission's briefing is saved as SAVE GAME saves it. With <c>--campaign &lt;id&gt;</c> or <c>--campaign-pick
+/// &lt;id&gt;</c>, a fan campaign's package plays (main/MCFanCampaign.h), its campaign picked from CAMPAIGNS. A
+/// briefing whose force is all lost (the walk's minute of attacks against a mission's whole garrison) gets the
+/// campaign's starting force back the same way, and says so. With <c>--shots &lt;folder&gt;</c>, each briefing's
+/// picture is saved there. With <c>--campaign-first-uses &lt;file&gt;</c>, each mission's first uses in play
+/// (SPEC-first-use.md's guard) are appended there and counted, a mission's first play (SPEC-campaigns.md's "Its
+/// read-ahead lists": its package's lists, a fresh user folder) showing whether any read is late. With
+/// <c>--campaign-briefing-hold yes</c>, each briefing waits for the hold before BEGIN MISSION, as a player reading it
+/// does. Each load's time from BEGIN MISSION to play is printed.
 /// </summary>
 TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn from its briefings, each ended won")
 {
@@ -2274,8 +2374,13 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
         *slot == "original" ? MCSaves::MCCampaign::Original : MCSaves::MCCampaign::Expansion;
 
     // With --campaign-pick <id>, the game starts in its own data and package <id>'s campaign is picked from CAMPAIGNS:
-    // its NEW CAMPAIGN changes the data in place.
-    if (const std::optional<std::string_view> pick = MCTest::Option("campaign-pick"); pick.has_value())
+    // its NEW CAMPAIGN changes the data in place. With --campaign <id> the same: the boot's package, held by no
+    // campaign, is changed back to the game's own as the main menu shows (MCMainMenuScreen's OnShow), so it's picked as
+    // a player starts it.
+    const std::optional<std::string_view> pick =
+        MCTest::Option("campaign-pick").has_value() ? MCTest::Option("campaign-pick") : MCTest::Option("campaign");
+
+    if (pick.has_value())
     {
         REQUIRE(!MCFanCampaign::InPlay().has_value());
         NewFromCampaigns(*pick, campaign);
@@ -2332,21 +2437,13 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
         std::cout << std::format("  {}: briefing up, {} units deployed, {} tons of {}\n", label, deployed,
                                  CurDeployTonnage, MaxDeployTonnage);
         REQUIRE(deployed > 0);
-        REQUIRE(MCRemadeTest::Press(ShowDeploy(), "begin"));
 
-        for (int32_t frame = 0;
-             frame < MostFramesToLoad &&
-             !(Scenario() != nullptr && Mission()->State == MCMissionState::Scenario && !Scenario()->StartingUp);
-             frame++)
-        {
-            MCTestGame::RunFrame(ToolFrameSeconds);
-        }
-
-        REQUIRE(Scenario() != nullptr);
-        REQUIRE(Mission()->State == MCMissionState::Scenario);
+        WaitAsBriefingRead(label);
+        LaunchToPlay(label);
         PrintScenario(label);
         const bool last = Mission()->CurrentScenario >= static_cast<int32_t>(Mission()->LastScenario);
         const bool played = PlayFor(seconds, label);
+        ReportFirstUses(label, mission);
         REQUIRE(WinToResults());
         std::cout << std::format("  {}: {}, won\n", label,
                                  played ? std::format("played {} s", seconds) : std::string("ended by its script"));
@@ -2416,16 +2513,53 @@ namespace
             MCTestGame::RunFrame(ToolFrameSeconds);
         }
     }
+
+    /// <summary>The longest a tool waits for SOLO MISSIONS after its click (far past any disk's).</summary>
+    constexpr std::chrono::seconds MostSoloWait{60};
+
+    /// <summary>
+    /// The main menu's SOLO MISSIONS clicked, then frames until the screen shows, and on until every package's missions
+    /// are in its list, as long as each takes a player (at most <see cref="MostSoloWait"/>): the seconds from the click
+    /// printed.
+    /// </summary>
+    void OpenSolo(std::string_view name)
+    {
+        MCTestGuest::ClickOn(MCMainPanel::Main, "solo");
+        const auto clicked = std::chrono::steady_clock::now();
+        const auto since = [&clicked] { return std::chrono::steady_clock::now() - clicked; };
+
+        while (!MCTestGuest::OnSolo() && since() < MostSoloWait)
+        {
+            MCTestGame::RunFrame(ToolFrameSeconds);
+        }
+
+        const std::chrono::duration<double> shown = since();
+
+        while (MCSoloMissions::Game().Looking() && since() < MostSoloWait)
+        {
+            MCTestGame::RunFrame(ToolFrameSeconds);
+        }
+
+        const std::chrono::duration<double> listed = since();
+        std::cout << std::format("  solo {}: SOLO MISSIONS shown {:.2f} s after its click, every package's missions in "
+                                 "{:.2f} s\n",
+                                 name, shown.count(), listed.count());
+    }
 }
 
 /// <summary>
 /// Tool (Redux HD's fan campaigns' solo missions, tools/fan-maps/solo_test.py): <c>--solo-walk &lt;name&gt;</c> plays the
-/// single mission whose .sol is <c>&lt;name&gt;</c> as a player starts it: SOLO MISSIONS, its row picked, PLAY, its
-/// briefing's READY AREA units into the drop (spare 'Mechs crewed in the 'MECH BAY first when none is ready; a force with
-/// none at all gets one of Gold's 'Mechs and MechWarriors, and the line says so), BEGIN MISSION,
-/// <c>--campaign-seconds</c> of play (a minute by default), the mission ended won and its results closed. With
-/// <c>--campaign &lt;id&gt;</c>, from a fan campaign's package (main/MCFanCampaign.h); with <c>--campaign-hd
-/// &lt;pack&gt;</c>, HD art on. One that SOLO MISSIONS refuses prints why and fails.
+/// single mission whose .sol is <c>&lt;name&gt;</c> as a player starts it: SOLO MISSIONS, its source on the stepper
+/// (<c>--solo-package &lt;id&gt;</c>'s, a fan campaign's package installed in the game folder; else MechCommander Gold or
+/// YOUR MISSIONS, whichever lists it; a copy an earlier package carries, under that one), its row picked, PLAY (the data
+/// changed in place to its package's, as a player's PLAY does), its briefing's READY AREA units into the drop (spare
+/// 'Mechs crewed in the 'MECH BAY first when none is ready; a force with none at all gets one of Gold's 'Mechs and
+/// MechWarriors, and the line says so), BEGIN MISSION, <c>--campaign-seconds</c> of play (a minute by default), the
+/// mission ended won and its results closed: back on SOLO MISSIONS, the mission marked WON. With <c>--campaign-hd
+/// &lt;pack&gt;</c>, HD art on. One that SOLO MISSIONS refuses prints why and fails. As the campaign walk: with
+/// <c>--campaign-briefing-hold yes</c> the briefing waits for the hold before BEGIN MISSION, with
+/// <c>--campaign-first-uses &lt;file&gt;</c> its first uses in play are appended there (its read-ahead lists' recording
+/// and check, tools/campaigns/hold_lists.py), and the load's time from BEGIN MISSION to play is printed.
 /// </summary>
 TEST_CASE_ISOLATED("tool: --solo-walk plays a solo mission from SOLO MISSIONS' PLAY, its force in the drop, ended won")
 {
@@ -2440,26 +2574,52 @@ TEST_CASE_ISOLATED("tool: --solo-walk plays a solo mission from SOLO MISSIONS' P
     BootWithHdOption();
     REQUIRE(MCTestGame::StartLogistics());
     RunWhileChanging();
-    const MCMainMenuModel::MCSoloList solos = MCMainMenuModel::SoloMissions();
-    const auto found = std::ranges::find_if(solos.Files, [&name](const std::string& file)
-                                            { return MCPort::StrICmp(file, *name) == 0; });
-    REQUIRE(found != solos.Files.end());
-    const auto row = static_cast<size_t>(found - solos.Files.begin());
-    const std::string label = std::format("solo {} ({})", *found, solos.Rows[row].Title);
-    std::cout << std::format("  {}: listed {} of {}, \"{}\"\n", label, row + 1, solos.Files.size(),
-                             solos.Rows[row].Line);
+    OpenSolo(*name);
+    REQUIRE(MCTestGuest::OnSolo());
+    MCSoloScreen& screen = MCTestGuest::SoloScreen();
+    const std::optional<std::string_view> package = MCTest::Option("solo-package");
+    const auto isIt = [&name](const MCSoloMissions::MCMission& mission)
+    { return MCPort::StrICmp(mission.Solo.Name, *name) == 0; };
+    const auto lists = [&isIt](const MCSoloScreen::MCChoice& choice)
+    { return std::ranges::any_of(choice.Missions, isIt); };
 
-    if (!solos.Refusals[row].empty())
+    // Its source: the package named; else the first that lists it (Gold's, then YOUR MISSIONS).
+    const std::vector<MCSoloScreen::MCChoice>& choices = screen.Choices();
+    auto source = std::ranges::find_if(choices, [&](const MCSoloScreen::MCChoice& choice)
+                                       { return package.has_value() ? choice.Package == *package : lists(choice); });
+    REQUIRE(source != choices.end());
+
+    // A copy an earlier package carries is listed there alone (its win is that one's): played from there.
+    if (!lists(*source))
     {
-        std::cout << std::format("  {}: SOLO MISSIONS refuses it: {}\n", label, solos.Refusals[row]);
+        const auto carries = [&](const MCSoloMissions::MCMission& mission)
+        { return isIt(mission) && std::ranges::find(mission.AlsoIn, *package) != mission.AlsoIn.end(); };
+        source = std::ranges::find_if(choices, [&carries](const MCSoloScreen::MCChoice& choice)
+                                      { return std::ranges::any_of(choice.Missions, carries); });
+        REQUIRE(source != choices.end());
+        std::cout << std::format("  solo {}: a copy, listed under {}\n", *name, source->Name);
     }
 
-    REQUIRE(solos.Refusals[row].empty());
-    MCTestGuest::ClickOn(MCMainPanel::Main, "solo");
-    RunWhileChanging();
-    MCTestGuest::Panel(MCMainPanel::Solo).Pick(static_cast<int>(row));
-    MCTestGuest::ClickOn(MCMainPanel::Solo, "main");
-    RunWhileChanging();
+    const auto chosen = static_cast<size_t>(source - choices.begin());
+    screen.Choose(static_cast<int>(chosen));
+    const MCSoloScreen::MCChoice& choice = screen.Choices().at(chosen);
+    const auto found = std::ranges::find_if(choice.Missions, isIt);
+    REQUIRE(found != choice.Missions.end());
+    const auto row = static_cast<size_t>(found - choice.Missions.begin());
+    const std::string label = std::format("solo {} ({})", found->Solo.Name, found->Solo.MissionName);
+    std::cout << std::format("  {}: listed {} of {} under {}, {} tons, {} RP\n", label, row + 1, choice.Missions.size(),
+                             choice.Name, screen.Rows().at(row).Tons, screen.Rows().at(row).Points);
+    screen.Pick(static_cast<int>(row));
+    Settle();
+
+    if (screen.MainOff())
+    {
+        std::cout << std::format("  {}: SOLO MISSIONS refuses it: {}\n", label, screen.PageSay());
+    }
+
+    REQUIRE(!screen.MainOff());
+    MCTestGuest::ClickSolo("main");
+    Settle();
     REQUIRE(GlobalLog() != nullptr);
     REQUIRE(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
     REQUIRE(Solo);
@@ -2483,29 +2643,29 @@ TEST_CASE_ISOLATED("tool: --solo-walk plays a solo mission from SOLO MISSIONS' P
     std::cout << std::format("  {}: {} units deployed, {} tons of {}\n", label, deployed, CurDeployTonnage,
                              MaxDeployTonnage);
     REQUIRE(deployed > 0);
-    REQUIRE(MCRemadeTest::Press(ShowDeploy(), "begin"));
-
-    for (int32_t frame = 0;
-         frame < MostFramesToLoad &&
-         !(Scenario() != nullptr && Mission()->State == MCMissionState::Scenario && !Scenario()->StartingUp);
-         frame++)
-    {
-        MCTestGame::RunFrame(ToolFrameSeconds);
-    }
-
-    REQUIRE(Scenario() != nullptr);
-    REQUIRE(Mission()->State == MCMissionState::Scenario);
+    WaitAsBriefingRead(label);
+    LaunchToPlay(label);
     PrintScenario(label);
     const bool played = PlayFor(seconds, label);
+    ReportFirstUses(label, mission);
     REQUIRE(WinToResults());
     std::cout << std::format("  {}: {}, won\n", label,
                              played ? std::format("played {} s", seconds) : std::string("ended by its script"));
     ScenarioResult = WonResult;
     Mission()->CloseResultsScreen();
-    RunWhileChanging();
-    CHECK(MCMainMenuScreens::Shown(MCMainPanel::Solo));
-    std::cout << std::format("  {}: back to SOLO MISSIONS: {}\n", label,
-                             MCMainMenuScreens::Shown(MCMainPanel::Solo) ? "yes" : "no");
+    Settle();
+    const bool back = MCTestGuest::OnSolo();
+    CHECK(back);
+    std::cout << std::format("  {}: back to SOLO MISSIONS: {}\n", label, back ? "yes" : "no");
+
+    // Marked WON on its row, picked (the screen as the data changed back may be another: asked again).
+    if (back)
+    {
+        const MCSoloScreen& after = MCTestGuest::SoloScreen();
+        const bool marked = after.Picked() >= 0 && !after.Rows().at(static_cast<size_t>(after.Picked())).Won.empty();
+        CHECK(marked);
+        std::cout << std::format("  {}: marked WON: {}\n", label, marked ? "yes" : "no");
+    }
 }
 
 /// <summary>

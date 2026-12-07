@@ -15,7 +15,9 @@
      rank, kills and skills; each counted up a step at a time. A match's, as 1998's: its numbers for the player's team,
      the commanders by kills and the best pilot at the left; the same twelve boxes, a side's pilots at a time under a
      switch of whose side (Z and C: Friendly first, then Enemy; past twelve a page each twelve); REMATCH (the host's)
-     and DONE. -->
+     and DONE. Port-only (SPEC-rematch.md): REMATCH on every player's, and under the title a line of the others' choices
+     (each name in its colour, *Rematch* or *Done* once chosen; shown once someone has chosen), ending with why REMATCH
+     went ("The rematch has started."). -->
 <body class="over-battle" data-model="results">
     <div class="veil light"></div>
     <div class="stage16">
@@ -26,7 +28,11 @@
                         <div class="title caps">{{title}}</div></div>
                     <div class="earned" data-if="earned != ''"><div class="eyebrow">RP earned</div><div class="title">{{earned}}</div></div>
                     <div class="data grey caps" data-if="match">Match time <span class="white">{{time}}</span></div>
-                    <div class="ways row"><div class="button" id="rematch" data-if="rematch">Rematch</div><div class="button" id="retry" data-if="retry">Retry</div><div class="button main" id="move-on" data-first>{{moveOn}}</div></div>
+                    <div class="ways row"><div class="button" id="rematch" data-if="rematch" data-class-off="rematchChosen">Rematch</div><div class="button" id="retry" data-if="retry">Retry</div><div class="button main" id="move-on" data-first>{{moveOn}}</div></div>
+                </div>
+                <div class="choices" id="choices" data-if="choicesShown">
+                    <div class="who" data-for="c : choices"><div data-attr-class="c.colour">{{c.name}}</div><div data-attr-class="c.wordClass" data-if="c.word != ''">{{c.word}}</div></div>
+                    <div class="grow"></div><div class="said" data-if="choicesSaid != ''">{{choicesSaid}}</div>
                 </div>
                 <div class="result-body cards">
                     <div class="outcome">

@@ -132,8 +132,8 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD): bytes in memory opened as a packet file to read, checked as <see cref="Open"/> checks a
-    /// file (its length, checksum and table): a co-op save's (logistics/MCCoopCampaign.h). Read whole, it takes no
-    /// children: its packets are read with <see cref="ReadPacket"/>.
+    /// file (its length, checksum and table): a co-op save's (logistics/MCCoopCampaign.h), SOLO MISSIONS' package's
+    /// (MCFanCampaign::MCReader's). Read whole, it takes no children: its packets are read with <see cref="ReadPacket"/>.
     /// </summary>
     /// <returns>0, or the error <see cref="Open"/> gives such a file.</returns>
     int32_t OpenImage(std::string_view fileName, std::vector<uint8_t> image) override;

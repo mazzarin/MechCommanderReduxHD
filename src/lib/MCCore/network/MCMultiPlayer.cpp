@@ -2,6 +2,7 @@
 #include "main/MCMissionGlobals.h"
 #include "logistics/MCMenuScreens.h"
 #include "network/MCMultiPlayer.h"
+#include "linkup/MCSessionManager.h"
 #include "ui/MCRmlDialog.h"
 #include "network/MCLobbyUpdate.h"
 #include "network/MCMechHandover.h"

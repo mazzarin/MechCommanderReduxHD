@@ -23,7 +23,9 @@
 #include "object/MCBattleMech.h"
 #include "object/MCBattleMechType.h"
 #include "object/MCDebris.h"
+#include "object/MCMasterComponent.h"
 #include "object/MCMechGameSystem.h"
+#include "object/MCTeam.h"
 #include "terrain/MCTerrain.h"
 
 namespace
@@ -984,6 +986,103 @@ TEST_CASE_ISOLATED("game: a hit taking off an arm notes how far past it went, fo
     CHECK(MCDebris::StyleOfBlow(0.25f) == MCArmStyle::Thrown);
     CHECK(MCDebris::StyleOfBlow(0.99f) == MCArmStyle::Thrown);
     CHECK(MCDebris::StyleOfBlow(1.0f) == MCArmStyle::Shattered);
+}
+
+/// <summary>
+/// A component's hits after the one that takes its last health (its other spaces: a Guardian ECM's second, an engine's
+/// sixth) do nothing more, as in the original, whose health went below 0, past its disable level: it is disabled once,
+/// an ECM leaves its team once, an engine's countdown starts once. A mech has one ECM tracker however many ECMs it
+/// carries: a second ECM disabled after the first has none to take. An ECM's second hit crashed a LosTech walk
+/// (6 Dec).
+/// </summary>
+TEST_CASE_ISOLATED("game: a spent component's later hits change nothing, as in the original, a second ECM's too")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCBattleMech> mech = FirstMech();
+    REQUIRE(mech != nullptr);
+    const std::shared_ptr<MCTeam> team = mech->Team.lock();
+    REQUIRE(team != nullptr);
+    const int32_t inUse = mech->NumOther + mech->NumWeapons + mech->NumAmmos;
+    // A component its spaces can hit more often than its health takes: the game's Guardian ECM, a fusion engine.
+    const auto outlasted = [](const MCMasterComponent& component)
+    {
+        return component.CriticalSpacesReq > component.Health &&
+               static_cast<int8_t>(component.DisableLevel) == static_cast<int8_t>(component.Health);
+    };
+
+    const auto guardian =
+        std::ranges::find_if(MasterComponentList, [&](const MCMasterComponent& component)
+                             { return component.Form == MCComponentForm::Ecm && outlasted(component); });
+    REQUIRE(guardian != MasterComponentList.end());
+    const auto ecmId = static_cast<uint8_t>(std::distance(MasterComponentList.begin(), guardian));
+    int32_t engine = -1;
+    std::vector<int32_t> others;
+
+    for (int32_t index = 0; index < inUse; index++)
+    {
+        const MCMasterComponent& component = MasterComponentList[mech->Inventory[static_cast<size_t>(index)].MasterID];
+
+        if (component.Form == MCComponentForm::Engine)
+        {
+            engine = index;
+        }
+        else if (index < mech->NumOther && component.Form != MCComponentForm::Cockpit)
+        {
+            others.push_back(index);
+        }
+    }
+
+    REQUIRE(engine >= 0);
+    REQUIRE(outlasted(MasterComponentList[mech->Inventory[static_cast<size_t>(engine)].MasterID]));
+    REQUIRE(std::ssize(others) >= 2);
+
+    // Two of its other components made Guardian ECMs, the first holding the mech's tracker on its team.
+    const std::array ecms = {others[0], others[1]};
+
+    for (const int32_t index : ecms)
+    {
+        MCInventoryItem& item = mech->Inventory[static_cast<size_t>(index)];
+        item.MasterID = ecmId;
+        item.Health = guardian->Health;
+        item.Disabled = 0;
+    }
+
+    mech->Ecm = static_cast<uint8_t>(ecms[0]);
+    std::shared_ptr<MCSystemTracker> tracker = team->AddEcm(mech, ecmId);
+    mech->EcmTracker = tracker;
+    const std::weak_ptr<MCSystemTracker> held = tracker;
+    tracker.reset();
+    REQUIRE(!held.expired());
+
+    // The ECM's first space hit: disabled, and off its team.
+    MCInventoryItem& first = mech->Inventory[static_cast<size_t>(ecms[0])];
+    mech->HitInventoryItem(ecms[0], 0);
+    CHECK_EQ(first.Disabled, 1);
+    CHECK_EQ(static_cast<int32_t>(first.Health), 0);
+    CHECK(held.expired());
+    // Its second space hit (or its limb blown off): nothing more.
+    mech->HitInventoryItem(ecms[0], 0);
+    CHECK_EQ(first.Disabled, 1);
+    CHECK_EQ(static_cast<int32_t>(first.Health), 0);
+    // The second ECM disabled: no tracker left to take.
+    mech->HitInventoryItem(ecms[1], 0);
+    CHECK_EQ(mech->Inventory[static_cast<size_t>(ecms[1])].Disabled, 1);
+
+    // The engine's first space hit starts its countdown; a later space's hit, seconds on, doesn't start it again.
+    const float savedTime = ScenarioTime;
+    constexpr float Later = 2.0f;
+    mech->HitInventoryItem(engine, 0);
+    const float blowTime = mech->EngineBlowTime;
+    CHECK(blowTime > ScenarioTime);
+    ScenarioTime += Later;
+    mech->HitInventoryItem(engine, 0);
+    CHECK_EQ(mech->EngineBlowTime, blowTime);
+    ScenarioTime = savedTime;
 }
 
 /// <summary>

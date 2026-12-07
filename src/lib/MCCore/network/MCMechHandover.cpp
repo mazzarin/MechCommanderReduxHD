@@ -4,6 +4,7 @@
 #include "iface/MCMechBar.h"
 #include "iface/MCTacticalInterface.h"
 #include "linkup/MCFidpPlayer.h"
+#include "linkup/MCSessionManager.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCForces.h"
 #include "object/MCMover.h"

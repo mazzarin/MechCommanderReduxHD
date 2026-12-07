@@ -233,6 +233,8 @@
     <ClCompile Include="logistics\MCSettingsModel.cpp" />
     <ClCompile Include="logistics\MCSettingsScreen.cpp" />
     <ClCompile Include="logistics\MCSmuti.cpp" />
+    <ClCompile Include="logistics\MCSoloMenu.cpp" />
+    <ClCompile Include="logistics\MCSoloMissions.cpp" />
     <ClCompile Include="logistics\MCStore.cpp" />
     <ClCompile Include="logistics\MCUnitLimits.cpp" />
     <ClCompile Include="logistics\MCUpdateModel.cpp" />
@@ -330,6 +332,7 @@
     <ClCompile Include="network\MCMultiPlayerHandlers.cpp" />
     <ClCompile Include="network\MCMultiPlayerSend.cpp" />
     <ClCompile Include="network\MCRejoinNote.cpp" />
+    <ClCompile Include="network\MCRematch.cpp" />
     <ClCompile Include="network\MCRemove.cpp" />
     <ClCompile Include="network\MCRoomEnd.cpp" />
     <ClCompile Include="network\MCScriptEvents.cpp">
@@ -826,6 +829,8 @@
     <ClInclude Include="logistics\MCSettingsModel.h" />
     <ClInclude Include="logistics\MCSettingsScreen.h" />
     <ClInclude Include="logistics\MCSmuti.h" />
+    <ClInclude Include="logistics\MCSoloMenu.h" />
+    <ClInclude Include="logistics\MCSoloMissions.h" />
     <ClInclude Include="logistics\MCStore.h" />
     <ClInclude Include="logistics\MCUnitLimits.h" />
     <ClInclude Include="logistics\MCUpdateModel.h" />
@@ -910,6 +915,7 @@
     <ClInclude Include="network\MCMultiPlayerHandlers.h" />
     <ClInclude Include="network\MCMultiPlayerMessages.h" />
     <ClInclude Include="network\MCRejoinNote.h" />
+    <ClInclude Include="network\MCRematch.h" />
     <ClInclude Include="network\MCRemove.h" />
     <ClInclude Include="network\MCRoomEnd.h" />
     <ClInclude Include="network\MCScriptEvents.h" />

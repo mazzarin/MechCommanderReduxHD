@@ -76,8 +76,9 @@ public:
     void PressLoad();
     void PressNew();
     /// <summary>
-    /// Port-only (SPEC-campaigns.md): REMOVE: asks first, naming the package ("Remove Darkest Hours?", "Its saves
-    /// stay."), then takes it out (MCMainMenuModel::RemovePackage), its campaigns together.
+    /// Port-only (SPEC-campaigns.md): REMOVE: asks first, naming the package ("Remove Darkest Hours?", "Its campaigns
+    /// and solo missions will be removed. Your saves will remain.") and the campaigns of any over it that go with it
+    /// (MCCampaignsMenu::RemoveText), then takes it out (MCMainMenuModel::RemovePackage), its campaigns together.
     /// </summary>
     void PressRemove();
 
@@ -134,7 +135,8 @@ private:
     /// <summary>Port-only: the main action drawn as the main one (STOP is plain), REMOVE shown.</summary>
     bool _MainIsMain = true;
     bool _Removable = false;
-    /// <summary>Port-only: the page's sentence, an error's red, the download's meter's fill ("40%"; empty: none), and a merge's summary.</summary>
+    /// <summary>Port-only: the page's sentence, an error's red, the download's meter's fill ("40%"; empty: none, which
+    /// the rml makes 0%, as RmlUi still styles a hidden element), and a merge's summary.</summary>
     std::string _PageSay;
     bool _SayFailed = false;
     std::string _Meter;
@@ -164,5 +166,23 @@ namespace MCCampaignsMenu
     inline constexpr std::string_view RestartWord = "Restart";
     inline constexpr std::string_view RemoveWord = "Remove";
     inline constexpr std::string_view RemoveQuestionFormat = "Remove {}?";
-    inline constexpr std::string_view SavesStayText = "Its saves stay.";
+    /// <summary>
+    /// REMOVE's second line (you, 6 Dec: "say its campaigns and solo missions will be removed, and Lost Tech for
+    /// Prometheus will also be removed. Your saves will remain."): what goes (a package's solo missions go with it; SOLO
+    /// MISSIONS lists a copy another package has under that one), then that the saves remain. With packages over it
+    /// (SPEC-campaigns.md's Over other packages), which go with it, naming their campaigns as CAMPAIGNS' rows do: "Its
+    /// campaigns and solo missions will be removed, and LosTech: Prometheus and LosTech: DH Expansion will also be
+    /// removed. Your saves will remain."
+    /// </summary>
+    inline constexpr std::string_view RemovedText = "Its campaigns and solo missions will be removed";
+    inline constexpr std::string_view SavesRemainText = "Your saves will remain.";
+    inline constexpr std::string_view RemovedFormat = "{}. {}";
+    inline constexpr std::string_view OverRemovedFormat = "{}, and {} will also be removed. {}";
+
+    /// <summary>
+    /// REMOVE's second line for package <paramref name="id"/>, naming the campaigns of the packages over it that go
+    /// with it (MCMainMenuModel::PackagesOver) as their rows do, a package the list gives no campaigns by its name; two
+    /// or more in plain English ("A and B", "A, B and C").
+    /// </summary>
+    std::string RemoveText(const std::string& id);
 }

@@ -38,6 +38,9 @@ namespace
     constexpr std::string_view CreditPageKey = "credit_page";
     constexpr std::string_view SharedHdKey = "shared_hd";
     constexpr std::string_view DefinitiveKey = "definitive";
+    constexpr std::string_view SolosKey = "solos";
+    /// <summary>The packages a package sits on (MCPackage::Over), bottom first.</summary>
+    constexpr std::string_view OverKey = "over";
     constexpr char Separator = '/';
     /// <summary>Characters Windows refuses in a name.</summary>
     constexpr std::string_view WindowsRefuses = "\\:*?\"<>|";
@@ -313,6 +316,40 @@ namespace
         return flag.get<bool>();
     }
 
+    /// <summary>
+    /// Refuses <paramref name="package"/>'s bases (MCPackage::Over) unless each is a package of <paramref name="before"/>
+    /// (those listed before it), named once, never itself, and itself over none (one level only).
+    /// </summary>
+    void CheckOver(const MCPackage& package, const std::vector<MCPackage>& before)
+    {
+        std::set<std::string, std::less<>> named;
+
+        for (const std::string& base : package.Over)
+        {
+            if (base == package.Id)
+            {
+                Fail("the package \"{}\" is over itself", package.Id);
+            }
+
+            if (!named.insert(base).second)
+            {
+                Fail("the package \"{}\" is over \"{}\" twice", package.Id, base);
+            }
+
+            const auto found = std::ranges::find(before, base, &MCPackage::Id);
+
+            if (found == before.end())
+            {
+                Fail("the package \"{}\" is over \"{}\", which isn't a package listed before it", package.Id, base);
+            }
+
+            if (!found->Over.empty())
+            {
+                Fail("the package \"{}\" is over \"{}\", which is over other packages itself", package.Id, base);
+            }
+        }
+    }
+
     MCCampaignFacts ReadCampaignFacts(const MCJson& json)
     {
         return {.Slot = Text(json, SlotKey),
@@ -410,6 +447,17 @@ void MCContentList::WritePackages(MCUpdateJson::MCJson& object, const std::vecto
             }
         }
 
+        if (package.Solos.has_value())
+        {
+            entry[std::string(SolosKey)] = *package.Solos;
+        }
+
+        // Port-only: written only for a package over others (absent: over the install).
+        if (!package.Over.empty())
+        {
+            entry[std::string(OverKey)] = package.Over;
+        }
+
         entries.push_back(std::move(entry));
     }
 
@@ -433,6 +481,11 @@ std::vector<MCPackage> MCContentList::ReadPackages(const MCUpdateJson::MCJson& o
         package.SharedHd = FlagOf(entry, SharedHdKey);
         package.Definitive = FlagOf(entry, DefinitiveKey);
 
+        if (entry.contains(std::string(SolosKey)))
+        {
+            package.Solos = Count(entry, SolosKey);
+        }
+
         if (!ids.insert(package.Id).second)
         {
             Fail("the package \"{}\" is named twice", package.Id);
@@ -443,10 +496,28 @@ std::vector<MCPackage> MCContentList::ReadPackages(const MCUpdateJson::MCJson& o
             package.Campaigns.push_back(ReadCampaignFacts(campaign));
         }
 
+        // Port-only: the packages it sits on, each listed before it (SPEC-campaigns.md's Over other packages).
+        package.Over = StringsOr(entry, OverKey);
+        CheckOver(package, packages);
         packages.push_back(std::move(package));
     }
 
     return packages;
+}
+
+std::vector<std::string> MCContentList::PackagesOver(const std::vector<MCPackage>& packages, std::string_view id)
+{
+    std::vector<std::string> over;
+
+    for (const MCPackage& package : packages)
+    {
+        if (std::ranges::find(package.Over, id) != package.Over.end())
+        {
+            over.push_back(package.Id);
+        }
+    }
+
+    return over;
 }
 
 std::vector<MCFile> MCContentList::ForSets(const MCList& list, const std::set<std::string, std::less<>>& sets)

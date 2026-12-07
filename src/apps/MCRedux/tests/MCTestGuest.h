@@ -13,6 +13,7 @@
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuDialog.h"
 #include "logistics/MCMenuScreens.h"
+#include "logistics/MCSoloMenu.h"
 #include "logistics/MCRoomScreen.h"
 #include "main/MCLogistics.h"
 #include "network/MCMultiPlayer.h"
@@ -942,6 +943,9 @@ namespace MCTestGuest
         /// <summary>Ends the session once what waits to be sent is out, as the host's game quitting does.</summary>
         void Close() { Disconnect(); }
 
+        /// <summary>Sends <paramref name="message"/> to player <paramref name="to"/> (0: everyone), as the host.</summary>
+        template <typename Message> void SendTo(uint32_t to, Message message) { Send(to, message); }
+
         /// <summary>
         /// Tells player <paramref name="to"/> to start <paramref name="mission"/> (a bare name), as a host's START does,
         /// though not guaranteed (the game takes it either way).
@@ -1581,7 +1585,7 @@ namespace MCTestGuest
 
     // ---- The remade main menu (SPEC-menus.md's stage 7: logistics/MCMainMenuScreen) ----
 
-    /// <summary>The main menu's <paramref name="panel"/> (the menu, SOLO MISSIONS, MULTIPLAYER), made.</summary>
+    /// <summary>The main menu's <paramref name="panel"/> (the menu, MULTIPLAYER), made.</summary>
     inline MCMainMenuScreen& Panel(MCMainPanel panel)
     {
         const MCOptionalRef<MCMainMenuScreen> screen = MCMainMenuScreens::Screen(panel);
@@ -1595,6 +1599,47 @@ namespace MCTestGuest
         Rml::Element* element = ElementOf(Panel(panel), id);
         REQUIRE(element != nullptr);
         RealClickOn(*element);
+    }
+
+    // ---- SOLO MISSIONS, a screen of its own (you, 6 Dec: logistics/MCSoloMenu) ----
+
+    /// <summary>SOLO MISSIONS, made.</summary>
+    inline MCSoloScreen& SoloScreen()
+    {
+        const MCOptionalRef<MCSoloScreen> screen = MCSoloMenu::Screen();
+        REQUIRE(screen.has_value());
+        return screen->get();
+    }
+
+    /// <summary>Whether SOLO MISSIONS shows on the menus' layer's top, no change running.</summary>
+    inline bool OnSolo()
+    {
+        const MCOptionalRef<MCSoloScreen> screen = MCSoloMenu::Screen();
+
+        if (!screen.has_value() || !screen->get().Shown() || MCScreenChange::Running())
+        {
+            return false;
+        }
+
+        const MCOptionalRef<MCRmlScreen> top = screen->get().Layer().Top();
+        return top.has_value() && &top->get() == &screen->get();
+    }
+
+    /// <summary>A player's click on SOLO MISSIONS' <paramref name="id"/> ("main", "back").</summary>
+    inline void ClickSolo(const char* id)
+    {
+        Rml::Element* element = ElementOf(SoloScreen(), id);
+        REQUIRE(element != nullptr);
+        RealClickOn(*element);
+    }
+
+    /// <summary>The source on SOLO MISSIONS' stepper <paramref name="name"/> shown (MechCommander Gold, a package's).</summary>
+    inline void ChooseSolo(std::string_view name)
+    {
+        MCSoloScreen& solo = SoloScreen();
+        const auto found = std::ranges::find(solo.Choices(), name, &MCSoloScreen::MCChoice::Name);
+        REQUIRE(found != solo.Choices().end());
+        solo.Choose(static_cast<int>(found - solo.Choices().begin()));
     }
 
     /// <summary>MULTIPLAYER's INTERNET and LAN clicked.</summary>

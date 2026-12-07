@@ -119,9 +119,27 @@ namespace MCContentList
         /// player took it out (MCContentUpdater::MCChoice::Removed); otherwise an add-on, which only GET brings.
         /// </summary>
         bool Definitive = false;
+        /// <summary>
+        /// Port-only (SOLO MISSIONS' page of a package not got): the solo missions it brings, as its <c>campaign.json</c>
+        /// counts them; none when the list doesn't say.
+        /// </summary>
+        std::optional<uint64_t> Solos;
+        /// <summary>
+        /// Port-only (SPEC-campaigns.md's Over other packages): the packages it sits on, bottom first (LosTech 0.9's
+        /// <c>["dh42", "prometheus"]</c>); empty, over the install. Each is a package listed before it, never itself, and
+        /// over the install (one level only). A copy has it only with all of them: REMOVE of one takes it out too, and
+        /// an update or install plans it only with them (MCContentUpdater).
+        /// </summary>
+        std::vector<std::string> Over;
 
         bool operator==(const MCPackage&) const = default;
     };
+
+    /// <summary>
+    /// Port-only: the ids of <paramref name="packages"/> (a list's) that sit on the package <paramref name="id"/>
+    /// (<see cref="MCPackage::Over"/> names it), in the list's order.
+    /// </summary>
+    std::vector<std::string> PackagesOver(const std::vector<MCPackage>& packages, std::string_view id);
 
     /// <summary>
     /// The folders in the game folder updates keep for themselves, never content. Every path in the update folder is

@@ -2,6 +2,7 @@
 #include "MCTest.h"
 #include "MCFakeUpdaterBackend.h"
 #include "MCMenusPictures.h"
+#include "MCTestFans.h"
 #include "MCTestGuest.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
@@ -22,6 +23,7 @@
 #include "logistics/MCPrefsScreen.h"
 #include "logistics/MCRegistrySettings.h"
 #include "logistics/MCSaves.h"
+#include "logistics/MCSoloMissions.h"
 #include "logistics/MCSavesMenu.h"
 #include "logistics/MCUpdateModel.h"
 #include "logistics/MCUpdateScreen.h"
@@ -47,10 +49,12 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 
-// Port-only (SPEC-menus.md's stage 7): the main menu remade, its submenus SOLO MISSIONS and MULTIPLAYER in its panel, and
-// CAMPAIGNS, a screen of its own (you, 5 Dec), from the keys and the mouse, drawn the same on every machine and laid out
-// at every players' window.
+// Port-only (SPEC-menus.md's stage 7): the main menu remade, its submenu MULTIPLAYER in its panel, and CAMPAIGNS (you,
+// 5 Dec) and SOLO MISSIONS (6 Dec), screens of their own, from the keys and the mouse, drawn the same on every machine
+// and laid out at every players' window.
 
 namespace
 {
@@ -353,9 +357,19 @@ namespace
                                               "ul LastScenario = 0\nst Scenario0 = \"nomission\"\nFITend\n";
     /// <summary>The master file of a single mission (MCLogistics' MissionName for a .sol: "campaign" and its name).</summary>
     constexpr std::string_view SoloMasterPrefix = "campaign";
-    /// <summary>How many SOLO MISSIONS lists then; the last, the shipped THEGUNS (Destroy Garrison).</summary>
-    constexpr size_t LongSoloList = 12;
+    /// <summary>
+    /// More copies, so YOUR MISSIONS' list (the copies, LOST and these) is longer than its room at every window; how many
+    /// it lists then. The shipped THEGUNS (Destroy Garrison) is MechCommander Gold's last.
+    /// </summary>
+    constexpr size_t PaddingSolos = 11;
+    constexpr std::string_view PaddingFormat = "PAD{:02}";
+    constexpr size_t LongSoloList = 20;
     constexpr std::string_view LastSolo = "THEGUNS";
+    constexpr size_t GoldSolos = 3;
+    /// <summary>Xenocide &amp; Bengal Lancers' solo missions, as the release's content list counts them.</summary>
+    constexpr uint64_t XenocideSolos = 159;
+    /// <summary>X-Ray &amp; DSC Raid's.</summary>
+    constexpr uint64_t XraySolos = 26;
     /// <summary>The windows SOLO MISSIONS' long list is walked from the keys at: 4:3, 16:9 and 21:9 (3440x1440's).</summary>
     constexpr std::array<MCMenusPictures::MCWindowSize, 3> KeyWindows = {{{640, 480}, {1280, 720}, {1280, 536}}};
     /// <summary>How far a row may lie past its list's room and still show whole (RmlUi's layout is floats).</summary>
@@ -411,6 +425,20 @@ namespace
 
         CopySolo(LostSolo);
         PutText(SoloCampaignFile(LostSolo), std::string(LostCampaign));
+
+        for (size_t pad = 1; pad <= PaddingSolos; ++pad)
+        {
+            CopySolo(std::format(PaddingFormat, pad));
+        }
+    }
+
+    /// <summary>The row of SOLO MISSIONS' source shown named <paramref name="mission"/>.</summary>
+    int SoloRowOf(std::string_view mission)
+    {
+        const std::vector<MCSoloScreen::MCRow>& rows = MCTestGuest::SoloScreen().Rows();
+        const auto found = std::ranges::find(rows, mission, &MCSoloScreen::MCRow::Mission);
+        REQUIRE(found != rows.end());
+        return static_cast<int>(found - rows.begin());
     }
 
     /// <summary>
@@ -549,9 +577,9 @@ namespace
     /// </summary>
     void CheckLongSoloList()
     {
-        const MCMainMenuScreen& solo = Panel(MCMainPanel::Solo);
-        Rml::Element* list = MCTestGuest::ElementOf(solo, "rows");
-        Rml::Element* panel = MCTestGuest::ElementOf(solo, "menu");
+        const MCSoloScreen& solo = MCTestGuest::SoloScreen();
+        Rml::Element* list = MCTestGuest::ElementOf(solo, "list");
+        Rml::Element* panel = MCTestGuest::ElementOf(solo, "solo");
         Rml::Element* back = MCTestGuest::ElementOf(solo, "back");
         Rml::Element* play = MCTestGuest::ElementOf(solo, "main");
         REQUIRE(list != nullptr);
@@ -570,9 +598,11 @@ namespace
             CHECK(Foot(*button) <= Foot(*panel));
         }
 
-        const std::vector<Rml::Element*> rows = MCTestGuest::RowsOf(solo, "rows");
+        const std::vector<Rml::Element*> rows = MCTestGuest::RowsOf(solo, "list");
         REQUIRE_EQ(rows.size(), LongSoloList);
         REQUIRE_EQ(solo.Picked(), 0);
+        rows.front()->Focus(true);
+        SettleWindow();
         CHECK(InView(*rows.front()));
         const auto reached = [&solo, &rows](size_t row)
         {
@@ -704,7 +734,9 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
                                                          .Name = "Bengal Lancers",
                                                          .Missions = 12,
                                                          .Credit = "Akula, remade by RizZen and magicX"}},
+                                          .Solos = XenocideSolos,
                                           .Bytes = 127'900'000};
+    const MCUpdater::MCCampaignPackage offered = xenocide;
     MCMainMenuModel::SetPackagesForTests(std::vector{xenocide});
     screen.SetUp(false);
     screen.Pick(2);
@@ -713,7 +745,20 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK_EQ(MCRemadeTest::Words(screen, "page-name"), "Xenocide");
     CHECK_EQ(MCRemadeTest::Words(screen, "main"), "Get");
     CHECK(!MCRemadeTest::Visible(screen, "remove"));
-    CheckFrames(*display, "campaigns_get", {0xb4a3f554, 0x335f8754, 0x930e5751});
+    // Its picture, which the release ships (its first mission's map; Desperate Measures' first, a stand-in, here).
+    CHECK(screen.PictureSource().empty());
+    const PutFiles shipped;
+    const std::optional<std::string> standInMap = MCLogistics::BriefingMapFile("MCX0101");
+    REQUIRE(standInMap.has_value());
+    std::optional<std::vector<uint8_t>> standInPicture = MCFanCampaign::MCReader(std::nullopt).Read(*standInMap);
+    REQUIRE(standInPicture.has_value());
+    const std::optional<std::string> shippedPath = MCFanCampaign::PicturePath(xenocide.Id, MCFanCampaign::OriginalSlot);
+    REQUIRE(shippedPath.has_value());
+    MCFileSystem::PutImage(*shippedPath, [picture = std::move(*standInPicture)] { return std::optional(picture); });
+    screen.SetUp(false);
+    SettleWindow();
+    CHECK_EQ(screen.PictureSource(), "campaign:xenocide-bengal.original");
+    CheckFrames(*display, "campaigns_get", {0x8ce5b7e8, 0x83ab618c, 0x4a7ef329});
     xenocide.Chosen = true;
     xenocide.Stage = MCUpdater::MCStage::Downloading;
     xenocide.Received = 52'000'000;
@@ -723,7 +768,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     SettleWindow();
     CHECK_EQ(MCRemadeTest::Words(screen, "main"), "Stop");
     CHECK_EQ(MCRemadeTest::Words(screen, "page-say"), "Downloading: 52.0 of 127.9 MB.");
-    CheckFrames(*display, "campaigns_downloading", {0xcea13b61, 0x89d6594e, 0xf71d7a12});
+    CheckFrames(*display, "campaigns_downloading", {0x279dfdbd, 0x5d355946, 0xb1fdd1ba});
     xenocide.Stage = MCUpdater::MCStage::Failed;
     xenocide.Failure = MCUpdateWork::MCFailureKind::DiskFull;
     xenocide.NeededBytes = 127'900'000;
@@ -733,7 +778,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     SettleWindow();
     CHECK_EQ(MCRemadeTest::Words(screen, "main"), "Retry");
     CHECK_EQ(MCRemadeTest::Words(screen, "page-say"), "Not enough space: 127.9 MB needed, 40.0 MB free.");
-    CheckFrames(*display, "campaigns_no_space", {0xe4b12cc2, 0x39cd0fb7, 0xd48a125b});
+    CheckFrames(*display, "campaigns_no_space", {0x9e35e836, 0xc9199f1f, 0x2fd4bb63});
     // Chosen, its download not begun behind an update's: waiting, no action.
     xenocide.Stage = MCUpdater::MCStage::None;
     xenocide.Failure = MCUpdateWork::MCFailureKind::Other;
@@ -743,7 +788,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     SettleWindow();
     CHECK(!MCRemadeTest::Visible(screen, "main"));
     CHECK_EQ(MCRemadeTest::Words(screen, "page-say"), "Waiting for the update to download.");
-    CheckFrames(*display, "campaigns_waiting", {0xf375a599, 0xf0c5352c, 0xa192adec});
+    CheckFrames(*display, "campaigns_waiting", {0xdde7ef3d, 0x71d48614, 0x3e42ca34});
     MCMainMenuModel::SetPackagesForTests(std::nullopt);
     screen.SetUp(false);
     SettleWindow();
@@ -751,19 +796,65 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     ClickCampaigns("back");
     REQUIRE(OnMainMenu());
 
-    // SOLO MISSIONS: the single missions by their briefings' names, what each starts with under it.
+    // SOLO MISSIONS, a screen of its own (you, 6 Dec): MechCommander Gold's three alone (no stepper), by their
+    // briefings' names, their tons and RP; the first picked, its page (its map) and PLAY.
     Click(MCMainPanel::Main, "solo");
-    REQUIRE(OnTop(MCMainPanel::Solo));
-    const std::vector<MCMainMenuScreen::MCRow>& solos = Panel(MCMainPanel::Solo).Rows();
-    REQUIRE_EQ(solos.size(), size_t{3});
-    CHECK_EQ(solos[0].Title, "Destroy All Aces");
-    CHECK_EQ(solos[0].Line, "Buy 245 tons with 325,000 RP");
-    CHECK_EQ(solos[1].Title, "Port Arthur Redux");
-    CHECK_EQ(solos[1].Line, "Buy 990 tons with 425,000 RP");
-    CHECK_EQ(solos[2].Title, "Destroy Garrison");
-    CHECK_EQ(solos[2].Line, "Buy 200 tons with 185,000 RP");
-    CHECK_EQ(Panel(MCMainPanel::Solo).Picked(), 0);
-    CheckFrames(*display, "main_menu_solo", {0x2f56e400, 0x34748700, 0x910de581});
+    REQUIRE(MCTestGuest::OnSolo());
+    MCSoloScreen& soloScreen = MCTestGuest::SoloScreen();
+    CHECK_EQ(soloScreen.Choices().size(), size_t{1});
+    const std::vector<MCSoloScreen::MCRow>& solos = soloScreen.Rows();
+    REQUIRE_EQ(solos.size(), GoldSolos);
+    CHECK_EQ(solos[0].Mission, "Destroy All Aces");
+    CHECK_EQ(solos[0].Tons, "245");
+    CHECK_EQ(solos[0].Points, "325,000");
+    CHECK_EQ(solos[1].Mission, "Port Arthur Redux");
+    CHECK_EQ(solos[1].Tons, "990");
+    CHECK_EQ(solos[1].Points, "425,000");
+    CHECK_EQ(solos[2].Mission, "Destroy Garrison");
+    CHECK_EQ(solos[2].Tons, "200");
+    CHECK_EQ(solos[2].Points, "185,000");
+    CHECK_EQ(soloScreen.Picked(), 0);
+    CHECK_EQ(soloScreen.MainWord(), "Play");
+    CHECK(!soloScreen.MainOff());
+    CheckFrames(*display, "solo_missions", {0xbb701706, 0x817ed7e3, 0x61ed6a07});
+
+    // Port-only (SPEC-campaigns.md): the package as the updater offers it, after Gold's on the stepper: not got (its
+    // MISSIONS, the release's count, SIZE and what comes with it; GET), downloading (its sentence and meter, STOP
+    // plain), chosen and waiting behind an update's (no action).
+    MCUpdater::MCCampaignPackage solosPackage = offered;
+    MCMainMenuModel::SetPackagesForTests(std::vector{solosPackage});
+    soloScreen.SetUp(false);
+    REQUIRE_EQ(soloScreen.Choices().size(), size_t{2});
+    soloScreen.Choose(1);
+    SettleWindow();
+    CHECK(soloScreen.Rows().empty());
+    CHECK_EQ(MCRemadeTest::Words(soloScreen, "page-name"), soloScreen.Choices()[1].Name);
+    CHECK_EQ(soloScreen.Choices()[1].Solos, std::optional<uint64_t>{XenocideSolos});
+    CHECK_EQ(soloScreen.MainWord(), "Get");
+    CheckFrames(*display, "solo_missions_get", {0x8d895d4b, 0xc16f7473, 0x424f363a});
+    solosPackage.Chosen = true;
+    solosPackage.Stage = MCUpdater::MCStage::Downloading;
+    solosPackage.Received = 52'000'000;
+    solosPackage.Expected = 127'900'000;
+    MCMainMenuModel::SetPackagesForTests(std::vector{solosPackage});
+    soloScreen.SetUp(false);
+    SettleWindow();
+    CHECK_EQ(soloScreen.Chosen(), 1);
+    CHECK_EQ(soloScreen.MainWord(), "Stop");
+    CHECK_EQ(soloScreen.PageSay(), "Downloading: 52.0 of 127.9 MB.");
+    CheckFrames(*display, "solo_missions_downloading", {0xc299be78, 0x517c4dbc, 0x546bf625});
+    solosPackage.Stage = MCUpdater::MCStage::None;
+    solosPackage.Hold = MCUpdater::MCHdHold::UpdateDownloading;
+    MCMainMenuModel::SetPackagesForTests(std::vector{solosPackage});
+    soloScreen.SetUp(false);
+    SettleWindow();
+    CHECK(soloScreen.MainWord().empty());
+    CHECK_EQ(soloScreen.PageSay(), "Waiting for the update to download.");
+    CheckFrames(*display, "solo_missions_waiting", {0xa7375fef, 0x5ea2aa9a, 0x2df5caed});
+    CHECK_EQ(soloScreen.StepLine(), "Waiting to download");
+    CHECK_EQ(MCRemadeTest::Words(soloScreen, "empty"), "Waiting to download.");
+    MCMainMenuModel::SetPackagesForTests(std::nullopt);
+    soloScreen.SetUp(true);
     Press(SDL_SCANCODE_ESCAPE);
     REQUIRE(OnMainMenu());
 
@@ -808,14 +899,39 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
 /// <summary>
 /// Tool (Redux HD's fan campaigns, SPEC-campaigns.md): <c>--campaigns-shots yes</c>, with <c>--shots &lt;folder&gt;</c> and
 /// <c>--game</c> an install with packages: CAMPAIGNS with each campaign picked in turn, the packages in the game folder as
-/// the updater has them got (REMOVE beside their size), then REMOVE's question over the first fan campaign, each saved
-/// for the frames' comparison and its picture's hash printed.
+/// the updater has them got (REMOVE beside their size), with their campaigns and the packages each sits on, then
+/// REMOVE's question over the first fan campaign whose package others sit on (naming those that go with it), else over
+/// the first, each saved for the frames' comparison and its picture's hash printed. <c>--campaigns-shots &lt;width&gt;x&lt;height&gt;</c> takes
+/// them at that window instead of the frames' (a window narrower than 3:2 puts the credit on the page).
 /// </summary>
 TEST_CASE_ISOLATED("tool: --campaigns-shots saves CAMPAIGNS with each campaign picked and REMOVE's question")
 {
-    if (!MCTest::Option("campaigns-shots").has_value() || !MCTestGame::Available())
+    const std::optional<std::string_view> shots = MCTest::Option("campaigns-shots");
+
+    if (!shots.has_value() || !MCTestGame::Available())
     {
         return;
+    }
+
+    // The frames' window (the style frames are drawn at 1280x720), or the one the option names.
+    constexpr int FrameWidth = 1280;
+    constexpr int FrameHeight = 720;
+    int shotWidth = FrameWidth;
+    int shotHeight = FrameHeight;
+
+    if (const size_t by = shots->find('x'); by != std::string_view::npos)
+    {
+        const std::string_view width = shots->substr(0, by);
+        const std::string_view height = shots->substr(by + 1);
+        const bool read = std::from_chars(width.data(), width.data() + width.size(), shotWidth).ec == std::errc{} &&
+                          std::from_chars(height.data(), height.data() + height.size(), shotHeight).ec == std::errc{};
+
+        if (!read)
+        {
+            std::cout << std::format("  --campaigns-shots {}: a window is <width>x<height>\n", *shots);
+        }
+
+        REQUIRE(read);
     }
 
     const MCTestGame::KeepPrefs keptPrefs;
@@ -823,10 +939,7 @@ TEST_CASE_ISOLATED("tool: --campaigns-shots saves CAMPAIGNS with each campaign p
     REQUIRE(MCTestGame::StartLogistics());
     const std::shared_ptr<MCDisplay> display = MCInput::Display();
     REQUIRE(display != nullptr);
-    // The frames' window (the style frames are drawn at 1280x720).
-    constexpr int ShotWidth = 1280;
-    constexpr int ShotHeight = 720;
-    REQUIRE(MCMenusPictures::SetWindowPixels(*display, ShotWidth, ShotHeight));
+    REQUIRE(MCMenusPictures::SetWindowPixels(*display, shotWidth, shotHeight));
     RunWhileChanging();
     SettleWindow();
     REQUIRE(OnMainMenu());
@@ -834,8 +947,22 @@ TEST_CASE_ISOLATED("tool: --campaigns-shots saves CAMPAIGNS with each campaign p
 
     for (const MCFanCampaign::MCPackage& package : MCFanCampaign::Installed(MCFileSystem::GameRoot()))
     {
-        got.push_back(MCUpdater::MCCampaignPackage{
-            .Id = package.Id, .Name = package.Name, .Installed = true, .Chosen = true, .Bytes = package.Bytes});
+        std::vector<MCContentList::MCCampaignFacts> campaigns;
+
+        for (const MCFanCampaign::MCCampaign& campaign : package.Campaigns)
+        {
+            campaigns.push_back(MCContentList::MCCampaignFacts{
+                .Slot = std::string(campaign.Expansion ? MCFanCampaign::ExpansionSlot : MCFanCampaign::OriginalSlot),
+                .Name = campaign.Name});
+        }
+
+        got.push_back(MCUpdater::MCCampaignPackage{.Id = package.Id,
+                                                   .Name = package.Name,
+                                                   .Campaigns = std::move(campaigns),
+                                                   .Over = package.Over,
+                                                   .Installed = true,
+                                                   .Chosen = true,
+                                                   .Bytes = package.Bytes});
     }
 
     MCMainMenuModel::SetPackagesForTests(got);
@@ -843,6 +970,8 @@ TEST_CASE_ISOLATED("tool: --campaigns-shots saves CAMPAIGNS with each campaign p
     REQUIRE(OnCampaigns());
     MCCampaignsScreen& screen = CampaignsScreen();
     std::optional<int> firstFan;
+    // The first row picked, then each next one with Down, as a player steps: the list scrolls to the row picked.
+    screen.Pick(0);
 
     for (size_t row = 0; row < screen.Campaigns().size(); row++)
     {
@@ -853,14 +982,23 @@ TEST_CASE_ISOLATED("tool: --campaigns-shots saves CAMPAIGNS with each campaign p
             firstFan = static_cast<int>(row);
         }
 
-        screen.Pick(static_cast<int>(row));
+        if (row > 0)
+        {
+            Press(SDL_SCANCODE_DOWN);
+        }
+
+        REQUIRE_EQ(screen.Picked(), static_cast<int>(row));
         SettleWindow();
         std::cout << std::format("  {} ({}): {}\n", campaign.Name, campaign.Line(),
                                  MCMenusPictures::WindowNow(*display, std::format("campaigns_row{:02}", row)));
     }
 
     REQUIRE(firstFan.has_value());
-    screen.Pick(*firstFan);
+    const std::vector<MCMainMenuModel::MCCampaignEntry>& rows = screen.Campaigns();
+    const auto satOn = std::ranges::find_if(
+        rows, [](const MCMainMenuModel::MCCampaignEntry& campaign)
+        { return campaign.Package.has_value() && !MCMainMenuModel::PackagesOver(*campaign.Package).empty(); });
+    screen.Pick(satOn != rows.end() ? static_cast<int>(satOn - rows.begin()) : *firstFan);
     SettleWindow();
     screen.PressRemove();
     SettleWindow();
@@ -902,8 +1040,44 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus lay out and read at eve
     Press(SDL_SCANCODE_ESCAPE);
     REQUIRE(OnTop(MCMainPanel::Main));
     Click(MCMainPanel::Main, "solo");
-    REQUIRE(OnTop(MCMainPanel::Solo));
-    CheckLayout("solo missions");
+    REQUIRE(MCTestGuest::OnSolo());
+    CheckLayout("solo missions", MCLaidOut::Screen);
+
+    // Port-only (SPEC-campaigns.md): packages not got, downloading, on the stepper and their pages: the five's longest
+    // name (Xenocide & Bengal Lancers) and longest credit (X-Ray's).
+    const std::vector<MCUpdater::MCCampaignPackage> longest = {
+        {.Id = "xenocide-bengal",
+         .Version = "Reloaded",
+         .Name = "Xenocide & Bengal Lancers",
+         .Campaigns = {{.Slot = "original", .Name = "Xenocide", .Credit = "Shadowcat, remade by RizZen and magicX"}},
+         .Solos = XenocideSolos,
+         .Chosen = true,
+         .Bytes = 127'900'000,
+         .Stage = MCUpdater::MCStage::Downloading,
+         .Received = 52'000'000,
+         .Expected = 127'900'000},
+        {.Id = "xray-dsc",
+         .Version = "Reloaded",
+         .Name = "X-Ray & DSC Raid",
+         .Campaigns = {{.Slot = "original",
+                        .Name = "X-Ray",
+                        .Credit = "magicX, Salgoth and WolfCross, remade by RizZen and magicX"}},
+         .Solos = XraySolos,
+         .Bytes = 19'400'000}};
+    MCMainMenuModel::SetPackagesForTests(longest);
+    MCSoloScreen& solo = MCTestGuest::SoloScreen();
+    solo.SetUp(false);
+    REQUIRE_EQ(solo.Choices().size(), longest.size() + 1);
+
+    for (int choice = 1; choice < static_cast<int>(solo.Choices().size()); choice++)
+    {
+        solo.Choose(choice);
+        CheckLayout(std::format("solo missions, {} not got", solo.Choices()[static_cast<size_t>(choice)].Name),
+                    MCLaidOut::Screen);
+    }
+
+    MCMainMenuModel::SetPackagesForTests(std::nullopt);
+    solo.SetUp(true);
     Press(SDL_SCANCODE_ESCAPE);
     REQUIRE(OnTop(MCMainPanel::Main));
     Click(MCMainPanel::Main, "multiplayer");
@@ -961,7 +1135,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus work from the keys")
     Press(SDL_SCANCODE_DOWN);
     CHECK_EQ(FocusId(), "solo");
     Press(SDL_SCANCODE_RETURN);
-    REQUIRE(OnTop(MCMainPanel::Solo));
+    REQUIRE(MCTestGuest::OnSolo());
     Press(SDL_SCANCODE_RETURN);
     RequireBriefing();
     CHECK(Solo);
@@ -1002,16 +1176,17 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus work from the keys")
 }
 
 /// <summary>
-/// SOLO MISSIONS with twelve single missions, as a Windows player's (28 Nov: the list ran out of its panel over the
-/// version line and the legal lines, BACK and PLAY pushed off the window): the three shipped, eight copies under other
-/// names and one whose campaign file names a missing mission (those nine can't start, and are listed by their files'
-/// names and why). The list scrolls in the panel with the kit's rail, BACK and PLAY under it, at every window the players'
-/// reports name; at 4:3, 16:9 and 21:9 Down reaches every row and Up back, each scrolled to; reopened after the list was
-/// left at its end, it shows its first row picked; PLAY on the last row opens that mission's briefing. The frames are
-/// recorded (--shots saves them).
+/// SOLO MISSIONS with twenty of the player's own besides the three shipped, as a Windows player's eight copies under
+/// other names (28 Nov: the list ran out of its panel over the version line and the legal lines, BACK and PLAY pushed
+/// off the window), one whose campaign file names a missing mission, and eleven more copies: none can start, each listed
+/// by its file's name, why on its page, PLAY off. YOUR MISSIONS' list scrolls in the panel with the kit's rail, BACK and
+/// PLAY under it, at every window the players' reports name; at 4:3, 16:9 and 21:9 Down reaches every row and Up back,
+/// each scrolled to; reopened after the list was left at its end, it shows MechCommander Gold's first row picked; Right
+/// and Left on the list step the sources; PLAY on Gold's last opens that mission's briefing. The frames are recorded
+/// (--shots saves them).
 /// </summary>
-TEST_CASE_ISOLATED(
-    "game: SOLO MISSIONS' long list scrolls in its panel, BACK and PLAY shown, every row reached from the keys")
+TEST_CASE_ISOLATED("game: SOLO MISSIONS' long list scrolls in its panel, BACK and PLAY shown, every row and source "
+                   "reached from the keys")
 {
     if (!MCTestGame::Available())
     {
@@ -1034,20 +1209,28 @@ TEST_CASE_ISOLATED(
     RunWhileChanging();
     REQUIRE(OnMainMenu());
 
+    // MechCommander Gold's three first, then YOUR MISSIONS: the copies (ASD first) without their campaign files, LOST's
+    // naming a mission file it lacks, and the padding's; each can't start, why on its page, PLAY off.
     Click(MCMainPanel::Main, "solo");
-    REQUIRE(OnTop(MCMainPanel::Solo));
-    const std::vector<MCMainMenuScreen::MCRow>& solos = Panel(MCMainPanel::Solo).Rows();
+    REQUIRE(MCTestGuest::OnSolo());
+    MCSoloScreen& solo = MCTestGuest::SoloScreen();
+    REQUIRE_EQ(solo.Choices().size(), size_t{2});
+    CHECK_EQ(solo.Rows().size(), GoldSolos);
+    CHECK_EQ(solo.Rows().back().Mission, "Destroy Garrison");
+    MCTestGuest::ChooseSolo(MCSoloMenu::YoursName);
+    SettleWindow();
+    const std::vector<MCSoloScreen::MCRow>& solos = solo.Rows();
     REQUIRE_EQ(solos.size(), LongSoloList);
-    CHECK_EQ(solos.front().Title, "Destroy All Aces");
-    CHECK_EQ(solos.back().Title, "Destroy Garrison");
-    // The copies (sorted after it, ASD first) without their campaign files; LOST's names a mission file it lacks.
-    CHECK_EQ(solos[1].Title, std::string(CopiedSolos.front()));
-    CHECK_EQ(solos[1].Line, "Its campaign file campaignASD.fit is missing.");
-    const auto lost = std::ranges::find(solos, LostSolo, &MCMainMenuScreen::MCRow::Title);
-    REQUIRE(lost != solos.end());
-    CHECK_EQ(lost->Line, "Its mission file nomission.fit is missing.");
-    CheckFrames(*display, "main_menu_solo_long", {0xe17f7f56, 0x6ac46e7a, 0xd1981b60});
-    CheckLayout("twelve solo missions");
+    CHECK_EQ(solos.front().Mission, std::string(CopiedSolos.front()));
+    CHECK(solos.front().Off);
+    CHECK_EQ(solo.PageSay(), "Its campaign file campaignASD.fit is missing.");
+    CHECK(solo.MainOff());
+    solo.Pick(SoloRowOf(LostSolo));
+    CHECK_EQ(solo.PageSay(), "Its mission file nomission.fit is missing.");
+    solo.Pick(0);
+    SettleWindow();
+    CheckFrames(*display, "solo_missions_long", {0x0781a59e, 0x5a5a0212, 0x2725bb4b});
+    CheckLayout("twenty solo missions", MCLaidOut::Screen);
 
     int width = 0;
     int height = 0;
@@ -1064,31 +1247,50 @@ TEST_CASE_ISOLATED(
     REQUIRE(MCMenusPictures::SetWindowPixels(*display, width, height));
     SettleWindow();
 
-    // Left at the list's end and opened again: on its first row, scrolled back to it.
-    const auto toLast = []
+    // Left at the list's end and opened again: on MechCommander Gold's first, the focus on it, in view.
+    for (size_t row = 1; row < LongSoloList; ++row)
     {
-        for (size_t row = 1; row < LongSoloList; ++row)
-        {
-            Press(SDL_SCANCODE_DOWN);
-        }
+        Press(SDL_SCANCODE_DOWN);
+    }
 
-        REQUIRE_EQ(Panel(MCMainPanel::Solo).Picked(), static_cast<int>(LongSoloList - 1));
-    };
-
-    toLast();
+    REQUIRE_EQ(solo.Picked(), static_cast<int>(LongSoloList - 1));
     Press(SDL_SCANCODE_ESCAPE);
     REQUIRE(OnMainMenu());
     Click(MCMainPanel::Main, "solo");
-    REQUIRE(OnTop(MCMainPanel::Solo));
-    const std::vector<Rml::Element*> rows = MCTestGuest::RowsOf(Panel(MCMainPanel::Solo), "rows");
-    REQUIRE_EQ(rows.size(), LongSoloList);
-    CHECK_EQ(Panel(MCMainPanel::Solo).Picked(), 0);
+    REQUIRE(MCTestGuest::OnSolo());
+    CHECK_EQ(solo.Chosen(), 0);
+    const std::vector<Rml::Element*> rows = MCTestGuest::RowsOf(solo, "list");
+    REQUIRE_EQ(rows.size(), GoldSolos);
+    CHECK_EQ(solo.Picked(), 0);
     CHECK(Focused() == rows.front());
     CHECK(InView(*rows.front()));
 
-    // PLAY on the last: its mission's briefing.
-    toLast();
-    Click(MCMainPanel::Solo, "main");
+    // Right on the list: YOUR MISSIONS, the focus on its first row; Left back.
+    Press(SDL_SCANCODE_RIGHT);
+    CHECK_EQ(solo.Choices()[static_cast<size_t>(solo.Chosen())].Name, MCSoloMenu::YoursName);
+    CHECK_EQ(MCTestGuest::RowsOf(solo, "list").size(), LongSoloList);
+    CHECK(Focused() == MCTestGuest::RowsOf(solo, "list").front());
+    Press(SDL_SCANCODE_LEFT);
+    CHECK_EQ(solo.Chosen(), 0);
+
+    // Q and E step them too, as LOAD GAME's switch, to the ends (nothing moves past them), the focus on the list.
+    Press(SDL_SCANCODE_E);
+    CHECK_EQ(solo.Chosen(), 1);
+    CHECK(Focused() == MCTestGuest::RowsOf(solo, "list").front());
+    Press(SDL_SCANCODE_E);
+    CHECK_EQ(solo.Chosen(), 1);
+    Press(SDL_SCANCODE_Q);
+    CHECK_EQ(solo.Chosen(), 0);
+    CHECK(Focused() == MCTestGuest::RowsOf(solo, "list").front());
+    Press(SDL_SCANCODE_Q);
+    CHECK_EQ(solo.Chosen(), 0);
+
+    // PLAY on MechCommander Gold's last: its mission's briefing.
+    Press(SDL_SCANCODE_DOWN);
+    Press(SDL_SCANCODE_DOWN);
+    REQUIRE_EQ(solo.Picked(), static_cast<int>(GoldSolos - 1));
+    MCTestGuest::ClickSolo("main");
+    RunWhileChanging();
     RequireBriefing();
     CHECK(Solo);
     CHECK_EQ(MCMissionNames::Lowered(MissionName),
@@ -1128,66 +1330,52 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS says why each that can't start can't, an
     REQUIRE(OnMainMenu());
 
     Click(MCMainPanel::Main, "solo");
-    REQUIRE(OnTop(MCMainPanel::Solo));
-    const std::vector<MCMainMenuScreen::MCRow>& solos = Panel(MCMainPanel::Solo).Rows();
-    REQUIRE_EQ(solos.size(), FaultySoloList);
-    CHECK_EQ(solos.front().Title, "Destroy All Aces");
-    CHECK_EQ(solos.front().Line, "Buy 245 tons with 325,000 RP");
-    const auto rowOf = [&solos](std::string_view title)
-    {
-        const auto found = std::ranges::find(solos, title, &MCMainMenuScreen::MCRow::Title);
-        REQUIRE(found != solos.end());
-        return static_cast<int>(found - solos.begin());
-    };
+    REQUIRE(MCTestGuest::OnSolo());
+    MCSoloScreen& solo = MCTestGuest::SoloScreen();
+    CHECK_EQ(solo.Rows().front().Mission, "Destroy All Aces");
+    MCTestGuest::ChooseSolo(MCSoloMenu::YoursName);
+    SettleWindow();
+    const std::vector<MCSoloScreen::MCRow>& solos = solo.Rows();
+    REQUIRE_EQ(solos.size(), FaultySoloList - GoldSolos);
 
+    // Each that can't start: dim, its file's name, why on its page, PLAY off.
     for (const auto& [name, why] : RefusedSolos)
     {
         const MCTest::Scope scope{std::string(name)};
-        CHECK_EQ(solos[static_cast<size_t>(rowOf(name))].Line, std::string(why));
+        const int row = SoloRowOf(name);
+        CHECK(solos[static_cast<size_t>(row)].Off);
+        solo.Pick(row);
+        CHECK_EQ(solo.PageSay(), std::string(why));
+        CHECK(solo.MainOff());
     }
 
-    const int noTitle = rowOf(NoTitleHeading);
-    CHECK_EQ(solos[static_cast<size_t>(noTitle)].Line, std::string(NoTitleLine));
-    CheckFrames(*display, "main_menu_solo_faults", {0xb081a89c, 0x31ce4883, 0x2bcbab44});
-    CheckLayout("solo missions that can't start");
+    const int noTitle = SoloRowOf(NoTitleHeading);
+    CHECK(!solos[static_cast<size_t>(noTitle)].Off);
+    CHECK_EQ(solos[static_cast<size_t>(noTitle)].Tons, "245");
+    CHECK_EQ(solos[static_cast<size_t>(noTitle)].Points, "325,000");
+    solo.Pick(0);
+    SettleWindow();
+    CheckFrames(*display, "solo_missions_faults", {0xec73ee2f, 0x366c1e99, 0xffce5ca1});
+    CheckLayout("solo missions that can't start", MCLaidOut::Screen);
 
-    // Down to the list's end: the one with no title among the rest.
-    for (size_t row = 1; row < FaultySoloList; ++row)
-    {
-        Press(SDL_SCANCODE_DOWN);
-    }
-
-    REQUIRE_EQ(Panel(MCMainPanel::Solo).Picked(), static_cast<int>(FaultySoloList - 1));
-    // Each window's frame scrolled to the picked row again (a change of window keeps the list's scroll in pixels).
-    MCScreenInput::RealMove(0, 0);
-    MCMenusPictures::CheckWindowFrames(*display, "main_menu_solo_faults_end", {0x0988d760, 0x78ec1571, 0x25ac9aba},
-                                       []
-                                       {
-                                           SettleWindow();
-                                           Rml::Element* picked = Focused();
-                                           REQUIRE(picked != nullptr);
-                                           picked->ScrollIntoView(Rml::ScrollAlignment::Nearest);
-                                           SettleWindow();
-                                       });
-
-    // PLAY on each that can't start: why, over the panel, naming it; OK (Escape) back to the list.
+    // PLAY on each that can't start: refused, its click going no further, the list as it was.
     for (const auto& [name, why] : RefusedSolos)
     {
         const MCTest::Scope scope{std::string(name)};
-        Panel(MCMainPanel::Solo).Pick(rowOf(name));
-        Click(MCMainPanel::Solo, "main");
-        REQUIRE(MCRmlDialogs::Shown());
-        CHECK_EQ(MCRmlDialogs::Dialog()->Said().Eyebrow, std::string(name));
-        CHECK_EQ(MCRmlDialogs::Dialog()->Said().Text, std::string(why));
-        CHECK_EQ(GlobalLog()->CurrentMission, -1);
-        Press(SDL_SCANCODE_ESCAPE);
+        solo.Pick(SoloRowOf(name));
+        SettleWindow();
+        MCTestGuest::ClickSolo("main");
+        RunWhileChanging();
         CHECK(!MCRmlDialogs::Shown());
-        CHECK(OnTop(MCMainPanel::Solo));
+        CHECK_EQ(GlobalLog()->CurrentMission, -1);
+        CHECK(MCTestGuest::OnSolo());
     }
 
     // PLAY on the one with no title: its briefing, its campaign file the game's own load opened.
-    Panel(MCMainPanel::Solo).Pick(noTitle);
-    Click(MCMainPanel::Solo, "main");
+    solo.Pick(noTitle);
+    SettleWindow();
+    MCTestGuest::ClickSolo("main");
+    RunWhileChanging();
     RequireBriefing();
     CHECK(Solo);
     CHECK_EQ(MCMissionNames::Lowered(MissionName),
@@ -1198,8 +1386,9 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS says why each that can't start can't, an
 
 /// <summary>
 /// Port-only (Redux HD, the WIP 15 review's Other 5): SOLO MISSIONS' single missions are read ahead while the main menu
-/// shows, and kept: its press reads none, and a later open reads again only one whose file changed. Each open read every
-/// .sol, its campaign file, mission and briefing in the press (a few ms with the three shipped, more with each fan one).
+/// shows (off the game's thread since 6 Dec, logistics/MCSoloMissions), and kept: its press reads none, and a later open
+/// reads again only one whose file changed. Each open read every .sol, its campaign file, mission and briefing in the
+/// press (a few ms with the three shipped, more with each fan one).
 /// </summary>
 TEST_CASE_ISOLATED("game: SOLO MISSIONS' missions are read ahead and kept, one read again only once its file changes")
 {
@@ -1212,37 +1401,284 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS' missions are read ahead and kept, one r
     REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
     RunWhileChanging();
     REQUIRE(OnMainMenu());
-    MCSaves& saves = MCSaves::Game();
+    MCSoloMissions& missions = MCSoloMissions::Game();
 
-    // The main menu's reads ahead, a piece a frame: the single missions among them.
-    for (int32_t frame = 0; frame < MostChangeFrames && saves.SoloReads() == 0; frame++)
+    // The main menu's reads ahead, a piece a frame: the single missions' look among them, off the game's thread.
+    for (int32_t frame = 0; frame < MostChangeFrames && (missions.Reads() == 0 || missions.Looking()); frame++)
     {
         MCTestGame::RunFrame(FlowFrame);
+        missions.Update();
     }
 
-    const uint64_t ahead = saves.SoloReads();
+    const uint64_t ahead = missions.Reads();
     REQUIRE(ahead > 0);
     Click(MCMainPanel::Main, "solo");
-    REQUIRE(OnTop(MCMainPanel::Solo));
-    const size_t rows = Panel(MCMainPanel::Solo).Rows().size();
+    REQUIRE(MCTestGuest::OnSolo());
+    const size_t rows = MCTestGuest::SoloScreen().Rows().size();
     CHECK_EQ(rows, static_cast<size_t>(ahead));
-    CHECK_EQ(saves.SoloReads(), ahead);
+    CHECK_EQ(missions.Reads(), ahead);
     Press(SDL_SCANCODE_ESCAPE);
     REQUIRE(OnMainMenu());
 
     // One .sol written again (a later time; the pinned save folder's copy, in the tests' user folder): the next open
     // reads it alone.
-    REQUIRE(!saves.KeptSolos().empty());
     constexpr std::string_view SoloFile = ".sol";
-    const std::filesystem::path sol =
-        MCFileSystem::ResolveWrite(GamePath(SavePath, saves.KeptSolos().front().Name, SoloFile));
+    const std::filesystem::path sol = MCFileSystem::ResolveWrite(GamePath(SavePath, ShippedSolo, SoloFile));
     REQUIRE(std::filesystem::is_regular_file(sol));
     constexpr auto Later = std::chrono::seconds(10);
     std::filesystem::last_write_time(sol, std::filesystem::last_write_time(sol) + Later);
     Click(MCMainPanel::Main, "solo");
-    REQUIRE(OnTop(MCMainPanel::Solo));
-    CHECK_EQ(Panel(MCMainPanel::Solo).Rows().size(), rows);
-    CHECK_EQ(saves.SoloReads(), ahead + 1);
+    REQUIRE(MCTestGuest::OnSolo());
+    CHECK_EQ(MCTestGuest::SoloScreen().Rows().size(), rows);
+    CHECK_EQ(missions.Reads(), ahead + 1);
+}
+
+namespace
+{
+    /// <summary>The scratch folders' group of SOLO MISSIONS' tests.</summary>
+    constexpr std::string_view SoloGroup = "mc_solo_missions_tests";
+    /// <summary>A package with a solo mission of its own: a copy of a shipped .sol under this name.</summary>
+    constexpr std::string_view FanSolo = "FANSOLO";
+    constexpr std::string_view SoloPackId = "solo-pack";
+    constexpr std::string_view SoloPackManifest = R"j({"id": "solo-pack", "name": "Solo Pack 1", "version": "1",
+        "campaigns": [{"slot": "original", "name": "Solo's Own", "credit": "A fan", "missions": 1}]})j";
+    /// <summary>Three packages carrying that copy: one over another (its "over"), first in the list, and one apart.</summary>
+    constexpr std::string_view OverPackId = "aa-over";
+    constexpr std::string_view OverPackManifest = R"j({"id": "aa-over", "name": "Over Pack 1", "version": "1",
+        "over": ["zz-base"],
+        "campaigns": [{"slot": "original", "name": "Over's Own", "credit": "A fan", "missions": 1}]})j";
+    constexpr std::string_view BasePackId = "zz-base";
+    constexpr std::string_view BasePackManifest = R"j({"id": "zz-base", "name": "Base Pack 1", "version": "1",
+        "campaigns": [{"slot": "original", "name": "Base's Own", "credit": "A fan", "missions": 1}]})j";
+    constexpr std::string_view ApartPackId = "mm-apart";
+    constexpr std::string_view ApartPackManifest = R"j({"id": "mm-apart", "name": "Apart Pack 1", "version": "1",
+        "campaigns": [{"slot": "original", "name": "Apart's Own", "credit": "A fan", "missions": 1}]})j";
+    /// <summary>The longest a test waits for a look of a package's one solo mission (far past any disk's).</summary>
+    constexpr std::chrono::seconds MostLookWait{30};
+
+    /// <summary>
+    /// A package's solo mission: a copy of a shipped .sol as <see cref="FanSolo"/>, in its folder's save folder as the
+    /// game has it (the pinned one), where a package's solo missions are looked for.
+    /// </summary>
+    MCTestFans::MCFanFile FanSoloFile()
+    {
+        MCFanCampaign::MCReader release(std::nullopt);
+        std::optional<std::vector<uint8_t>> sol = release.Read(GamePath(SavePath, ShippedSolo, SoloExtension));
+        REQUIRE(sol.has_value());
+        std::string inPackage = GamePath(SavePath, FanSolo, SoloExtension);
+        std::ranges::replace(inPackage, '\\', '/');
+        return MCTestFans::MCFanFile{.Path = std::move(inPackage), .Bytes = std::move(*sol)};
+    }
+
+    /// <summary>
+    /// For the scope's length, SOLO MISSIONS' looks wait before the packages, as on a slow disk; let go after, however
+    /// the test ends, so the look ends before anything settles it.
+    /// </summary>
+    struct MCPackagesHeld
+    {
+        MCPackagesHeld() { MCSoloMissions::HoldPackagesForTests(true); }
+        ~MCPackagesHeld() { MCSoloMissions::HoldPackagesForTests(false); }
+        MCPackagesHeld(const MCPackagesHeld&) = delete;
+        MCPackagesHeld& operator=(const MCPackagesHeld&) = delete;
+    };
+}
+
+/// <summary>
+/// Port-only (SPEC-campaigns.md, "Its solo missions"; 6 Dec: the five packages' 656 held the press about a second on
+/// this Mac, more on the A10): SOLO MISSIONS shows once the release's own are read, before the packages'. A package got
+/// whose missions aren't read yet is on the stepper, its list saying so; once read, its missions join the list, the
+/// source and mission picked kept.
+/// </summary>
+TEST_CASE_ISOLATED("game: SOLO MISSIONS shows before the packages' missions are read, each joining it once read")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+    MCSoloMissions& missions = MCSoloMissions::Game();
+    const std::array<MCTestFans::MCFanFile, 1> files{FanSoloFile()};
+    const std::array<MCTestFans::MCFanManifest, 1> packages{{{SoloPackId, SoloPackManifest, files}}};
+    missions.Settle();
+    const MCTestFans::MCFansGot fans(SoloGroup, packages);
+
+    if (!fans.Linked())
+    {
+        return;
+    }
+
+    // Shown with Gold's three while the package's mission is still to read: the package on the stepper, its list
+    // saying so.
+    std::optional<MCPackagesHeld> held;
+    held.emplace();
+    Click(MCMainPanel::Main, "solo");
+    REQUIRE(MCTestGuest::OnSolo());
+    CHECK(missions.Looking());
+    MCSoloScreen& solo = MCTestGuest::SoloScreen();
+    REQUIRE_EQ(solo.Choices().size(), size_t{2});
+    CHECK_EQ(solo.Chosen(), 0);
+    CHECK_EQ(solo.Rows().size(), GoldSolos);
+    CHECK(solo.Choices()[1].Reading);
+    CHECK(solo.Choices()[1].Missions.empty());
+    solo.Choose(1);
+    SettleWindow();
+    CHECK(solo.Rows().empty());
+    CHECK_EQ(MCRemadeTest::Words(solo, "empty"), "Reading its missions.");
+    solo.Choose(0);
+    constexpr int LastGold = static_cast<int>(GoldSolos) - 1;
+    solo.Pick(LastGold);
+    SettleWindow();
+
+    // Let go: its mission joins the list as the look ends, Gold's last still picked.
+    held.reset();
+    const auto letGo = std::chrono::steady_clock::now();
+
+    while (missions.Looking() && std::chrono::steady_clock::now() - letGo < MostLookWait)
+    {
+        MCTestGame::RunFrame(FlowFrame);
+    }
+
+    CHECK(!missions.Looking());
+    REQUIRE_EQ(solo.Choices().size(), size_t{2});
+    CHECK(!solo.Choices()[1].Reading);
+    REQUIRE_EQ(solo.Choices()[1].Missions.size(), size_t{1});
+    CHECK_EQ(MCMissionNames::Lowered(solo.Choices()[1].Missions.front().Solo.Name), MCMissionNames::Lowered(FanSolo));
+    CHECK_EQ(solo.Chosen(), 0);
+    CHECK_EQ(solo.Picked(), LastGold);
+}
+
+/// <summary>
+/// Port-only (SPEC-campaigns.md, "Its solo missions"; you, 6 Dec: "list them under Prometheus"): a solo mission a package
+/// carries from a package it sits on lists under that base, though the list puts the package first, the package named
+/// on it; any other copy, as before, under the first package in the list that carries it. (No shipped package has such
+/// a copy yet: LosTech for Prometheus's 19 are its own.)
+/// </summary>
+TEST_CASE_ISOLATED("game: SOLO MISSIONS lists a package's copy of its base's solo mission under the base")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+    const std::array<MCTestFans::MCFanFile, 1> files{FanSoloFile()};
+    const std::array<MCTestFans::MCFanManifest, 3> packages{{{OverPackId, OverPackManifest, files},
+                                                             {BasePackId, BasePackManifest, files},
+                                                             {ApartPackId, ApartPackManifest, files}}};
+    MCSoloMissions::Game().Settle();
+    const MCTestFans::MCFansGot fans(SoloGroup, packages);
+
+    if (!fans.Linked())
+    {
+        return;
+    }
+
+    // The packages' missions in the list's order given: the copy's source and the packages named on it.
+    const auto listedIn = [](std::vector<std::string> order)
+    {
+        MCSoloMissions list;
+        list.Look(order);
+        list.Settle();
+        std::vector<std::pair<std::string, std::vector<std::string>>> listed;
+
+        for (const MCSoloMissions::MCSource& source : list.Sources())
+        {
+            for (const MCSoloMissions::MCMission& mission : source.Missions)
+            {
+                if (MCMissionNames::Lowered(mission.Solo.Name) == MCMissionNames::Lowered(FanSolo))
+                {
+                    listed.emplace_back(source.Package.value_or(std::string()), mission.AlsoIn);
+                }
+            }
+        }
+
+        return listed;
+    };
+
+    using MCListed = std::vector<std::pair<std::string, std::vector<std::string>>>;
+    const std::string over(OverPackId);
+    const std::string base(BasePackId);
+    const std::string apart(ApartPackId);
+    CHECK((listedIn({over, base, apart}) == MCListed{{base, {over, apart}}}));
+    CHECK((listedIn({apart, over, base}) == MCListed{{apart, {over, base}}}));
+}
+
+/// <summary>
+/// Port-only (SPEC-menus.md, SOLO MISSIONS; you, 6 Dec: wins kept): a single mission won is marked WON on its row (the
+/// day) and its page, its source's line counting it, and kept in the user folder, so the next start's list reads it.
+/// </summary>
+TEST_CASE_ISOLATED("game: SOLO MISSIONS marks a mission won on its row and page, kept in the user folder")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+    Click(MCMainPanel::Main, "solo");
+    REQUIRE(MCTestGuest::OnSolo());
+    MCSoloScreen& solo = MCTestGuest::SoloScreen();
+    const std::string_view guns = MCSoloMissions::GoldFiles.back();
+    const auto row = static_cast<size_t>(SoloRowOf("Destroy Garrison"));
+    CHECK(solo.Rows().at(row).Won.empty());
+    CHECK_EQ(solo.StepLine(), "3 missions");
+
+    // THEGUNS won, as a won single mission's end tells it (MCMission): its row and page say today.
+    MCSoloMissions::Game().Won(guns, std::nullopt);
+    SettleWindow();
+    CHECK_EQ(solo.Rows().at(row).Won, "Today");
+    CHECK_EQ(solo.StepLine(), "3 missions · 1 won");
+    solo.Pick(static_cast<int>(row));
+    SettleWindow();
+    CHECK_EQ(MCRemadeTest::Words(solo, "page-won"), "Today");
+
+    // Kept in the user folder: a list of its own, as the next start makes it, reads it.
+    const std::filesystem::path winsPath = MCFileSystem::UserRoot() / MCFileSystem::FromUtf8(MCSoloMissions::WinsFile);
+    CHECK(std::filesystem::is_regular_file(winsPath));
+    const auto wonAgain = [guns](MCSoloMissions& list)
+    {
+        list.Look({});
+        list.Settle();
+        REQUIRE(!list.Sources().empty());
+        const MCSoloMissions::MCSource& gold = list.Sources().front();
+        const auto won = std::ranges::find_if(
+            gold.Missions, [guns](const MCSoloMissions::MCMission& mission)
+            { return MCMissionNames::Lowered(mission.Solo.Name) == MCMissionNames::Lowered(guns); });
+        REQUIRE(won != gold.Missions.end());
+        CHECK(!list.WonAt(gold.Missions.front(), gold).has_value());
+        return list.WonAt(*won, gold).has_value();
+    };
+
+    MCSoloMissions again;
+    CHECK(wonAgain(again));
+
+    // A file that isn't a list of wins: set aside before a win writes over it, the win kept in a new one.
+    constexpr std::string_view NotWins = "not a list of wins";
+    std::ofstream(winsPath, std::ios::binary | std::ios::trunc) << NotWins;
+    MCSoloMissions broken;
+    CHECK(!wonAgain(broken));
+    std::filesystem::path aside = winsPath;
+    aside += ".bad";
+    REQUIRE(std::filesystem::is_regular_file(aside));
+    std::ifstream asideFile(aside, std::ios::binary);
+    CHECK_EQ(std::string(std::istreambuf_iterator<char>(asideFile), std::istreambuf_iterator<char>()), NotWins);
+    asideFile.close();
+    broken.Won(guns, std::nullopt);
+    MCSoloMissions after;
+    CHECK(wonAgain(after));
+    std::error_code removed;
+    std::filesystem::remove(aside, removed);
+    CHECK(!removed);
 }
 
 /// <summary>
@@ -1272,12 +1708,12 @@ TEST_CASE_ISOLATED("game: a single mission its briefing doesn't name is named by
     REQUIRE(OnMainMenu());
 
     Click(MCMainPanel::Main, "solo");
-    REQUIRE(OnTop(MCMainPanel::Solo));
-    const std::vector<MCMainMenuScreen::MCRow>& solos = Panel(MCMainPanel::Solo).Rows();
-    const auto found = std::ranges::find(solos, UnheadedSolo, &MCMainMenuScreen::MCRow::Title);
-    REQUIRE(found != solos.end());
-    Panel(MCMainPanel::Solo).Pick(static_cast<int>(found - solos.begin()));
-    Click(MCMainPanel::Solo, "main");
+    REQUIRE(MCTestGuest::OnSolo());
+    MCTestGuest::ChooseSolo(MCSoloMenu::YoursName);
+    MCTestGuest::SoloScreen().Pick(SoloRowOf(UnheadedSolo));
+    SettleWindow();
+    MCTestGuest::ClickSolo("main");
+    RunWhileChanging();
     RequireBriefing();
     REQUIRE(MCCampaignMenu::Screen().has_value());
     CHECK_EQ(MCCampaignMenu::Screen()->get().Title(), std::string(UnheadedSolo));
@@ -1391,18 +1827,20 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus work from the mouse")
     Press(SDL_SCANCODE_ESCAPE);
     REQUIRE(OnMainMenu());
 
-    // SOLO MISSIONS: opened by a click, Escape back to the main menu; again, a click picks the second, PLAY plays it.
+    // SOLO MISSIONS: opened by a click, BACK to the main menu; again, a click picks the second, PLAY plays it.
     Click(MCMainPanel::Main, "solo");
-    REQUIRE(OnTop(MCMainPanel::Solo));
-    Press(SDL_SCANCODE_ESCAPE);
+    REQUIRE(MCTestGuest::OnSolo());
+    MCTestGuest::ClickSolo("back");
+    RunWhileChanging();
     REQUIRE(OnMainMenu());
     Click(MCMainPanel::Main, "solo");
-    REQUIRE(OnTop(MCMainPanel::Solo));
-    const std::vector<Rml::Element*> rows = MCTestGuest::RowsOf(Panel(MCMainPanel::Solo), "rows");
+    REQUIRE(MCTestGuest::OnSolo());
+    const std::vector<Rml::Element*> rows = MCTestGuest::RowsOf(MCTestGuest::SoloScreen(), "list");
     REQUIRE(rows.size() >= 2);
     MCTestGuest::RealClickOn(*rows[1]);
-    CHECK_EQ(Panel(MCMainPanel::Solo).Picked(), 1);
-    Click(MCMainPanel::Solo, "main");
+    CHECK_EQ(MCTestGuest::SoloScreen().Picked(), 1);
+    MCTestGuest::ClickSolo("main");
+    RunWhileChanging();
     RequireBriefing();
     CHECK(Solo);
     BackFromBriefing();
