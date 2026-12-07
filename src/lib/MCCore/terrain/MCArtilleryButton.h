@@ -3,6 +3,7 @@
 #include "gui/MCGuiButton.h"
 
 class MCGuiEvent;
+struct MCSupportArming;
 
 /// <summary>
 /// One of the four support (artillery/airstrike) buttons of the tactical map: shows how many strikes of its kind the
@@ -13,7 +14,7 @@ class MCArtilleryButton : public MCGuiButton
 public:
     ~MCArtilleryButton() override = default;
 
-    /// <summary>aButton::init, then clears the armed flags.</summary>
+    /// <summary>aButton::init (its targeting starts clear with the battle model's).</summary>
     int32_t Init(int32_t xPos, int32_t yPos, int32_t w, int32_t h, std::string_view fileName) override;
 
     /// <summary>Grays out when none are left, then draws the count.</summary>
@@ -30,10 +31,9 @@ public:
     int32_t CommandId = 0;
     /// <summary>Help text shown in the status line (string table 0x93..0x96).</summary>
     std::string HelpText;
-    /// <summary>Armed by <see cref="MCTacticalMap::ActivateArtillery"/> (a hotkey) rather than a click.</summary>
-    bool KeyArmed = false;
-    /// <summary>Armed (waiting for the target click).</summary>
-    bool Armed = false;
+
+    /// <summary>Its support's targeting, kept in the battle model (MCBattleModel::Support).</summary>
+    MCSupportArming& Arming() const;
 };
 
 /// <summary>The commander's strikes left for support command <paramref name="commandId"/>, or none for another id.</summary>

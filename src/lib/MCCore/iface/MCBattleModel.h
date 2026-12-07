@@ -4,6 +4,7 @@
 
 #include <array>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string_view>
 #include <vector>
@@ -64,6 +65,15 @@ struct MCForceUnit
     bool Active = false;
 };
 
+/// <summary>Port-only (Redux HD): a support's targeting (1998 kept it on its button).</summary>
+struct MCSupportArming
+{
+    /// <summary>Armed: the next click on the map or the active view is its target.</summary>
+    bool Armed = false;
+    /// <summary>Armed by a key (MCTacticalMap::ActivateArtillery) rather than a click.</summary>
+    bool KeyArmed = false;
+};
+
 /// <summary>
 /// Port-only (Redux HD): the battle's model, what the battle's interface keeps for the player whichever style draws
 /// it (SPEC-menus.md, "The same play in both styles"). The controller owns it (<see cref="MCTacticalInterface::Battle"/>)
@@ -82,8 +92,8 @@ public:
     static constexpr size_t NumLances = 4;
 
     /// <summary>
-    /// Empties the salvage, the force and the lances' links (a scenario's start and end); the fog starts and ends with
-    /// <see cref="OpenFog"/>.
+    /// Empties the salvage, the force, the lances' links and the supports' targeting (a scenario's start and end); the
+    /// fog starts and ends with <see cref="OpenFog"/>.
     /// </summary>
     void Clear();
 
@@ -100,6 +110,15 @@ public:
     void SetLinked(int32_t lance, bool linked) { _LanceLinked.at(static_cast<size_t>(lance)) = linked; }
     /// <summary>Every lance unlinked, as a mission's new lance icons start (whatever the mission file says).</summary>
     void UnlinkLances() { _LanceLinked = {}; }
+
+    /// <summary>The targeting of support <paramref name="commandId"/> (0xf8, 0xf9, 0xfa or 0x204).</summary>
+    MCSupportArming& Support(int32_t commandId) { return _Supports[commandId]; }
+    /// <summary>Whether support <paramref name="commandId"/> waits for its target.</summary>
+    bool IsArmed(int32_t commandId) const
+    {
+        const auto found = _Supports.find(commandId);
+        return found != _Supports.end() && found->second.Armed;
+    }
 
     /// <summary>
     /// Makes the fog port over the home side's visible bits (<paramref name="side"/> vertices square), a kept frame
@@ -157,4 +176,6 @@ public:
 private:
     /// <summary>Each lance's link: set by MCTacticalInterface::SetUnit, cleared when its point dies.</summary>
     std::array<bool, NumLances> _LanceLinked = {};
+    /// <summary>The supports' targeting, by command id; one not listed is unarmed.</summary>
+    std::map<int32_t, MCSupportArming> _Supports;
 };

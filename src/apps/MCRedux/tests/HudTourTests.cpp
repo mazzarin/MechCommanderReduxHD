@@ -623,19 +623,19 @@ TEST_CASE_ISOLATED("game: the HUD tour drives 1998's battle interface through it
     const std::shared_ptr<MCMover> uller = GetMoverFromPartId(Uller);
     REQUIRE(uller != nullptr);
     SendCommandKey(MCKeyCommand::Artillery1, true);
-    CHECK(map->ArtilleryButtons[SmallStrikeButton]->Armed);
+    CHECK(TacticalInterface()->Battle().IsArmed(map->ArtilleryButtons[SmallStrikeButton]->CommandId));
     Click(viewX, viewY);
     SendCommandKey(MCKeyCommand::Artillery1, false);
-    CHECK(!map->ArtilleryButtons[SmallStrikeButton]->Armed);
+    CHECK(!TacticalInterface()->Battle().IsArmed(map->ArtilleryButtons[SmallStrikeButton]->CommandId));
     Frames(StrikeFrames);
     CHECK_EQ(HomeCommander()->NumSmallStrikes, StrikesGiven - 1);
     presents.EndLeg("support by key");
 
     ClickMiddle(*map->ArtilleryButtons[SensorStrikeButton]);
-    CHECK(map->ArtilleryButtons[SensorStrikeButton]->Armed);
+    CHECK(TacticalInterface()->Battle().IsArmed(map->ArtilleryButtons[SensorStrikeButton]->CommandId));
     const auto [ullerX, ullerY] = OnTacticalMap(uller->GetPosition());
     Click(ullerX, ullerY);
-    CHECK(!map->ArtilleryButtons[SensorStrikeButton]->Armed);
+    CHECK(!TacticalInterface()->Battle().IsArmed(map->ArtilleryButtons[SensorStrikeButton]->CommandId));
     Frames(StrikeFrames);
     CHECK_EQ(HomeCommander()->NumSensorStrikes, StrikesGiven - 1);
     std::cout << std::format("  strikes left: small {}, sensor {}\n", HomeCommander()->NumSmallStrikes,

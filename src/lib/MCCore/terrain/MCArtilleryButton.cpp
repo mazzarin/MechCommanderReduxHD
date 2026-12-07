@@ -3,6 +3,7 @@
 #include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
 #include "gui/MCGuiFont.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCTacticalInterface.h"
 #include "main/MCGameStrings.h"
@@ -52,10 +53,13 @@ auto MCStrikesLeft(int32_t commandId) -> std::optional<int32_t>
 auto MCArtilleryButton::Init(int32_t xPos, int32_t yPos, int32_t w, int32_t h, std::string_view fileName) -> int32_t
 {
     const int32_t result = MCGuiButton::Init(xPos, yPos, w, h, fileName);
-    Armed = false;
-    KeyArmed = false;
     Disabled = false;
     return result;
+}
+
+auto MCArtilleryButton::Arming() const -> MCSupportArming&
+{
+    return TacticalInterface()->Battle().Support(CommandId);
 }
 
 auto MCArtilleryButton::Draw() -> void
@@ -92,6 +96,7 @@ auto MCArtilleryButton::Draw() -> void
 auto MCArtilleryButton::HandleEvent(MCGuiEvent& event) -> void
 {
     const std::shared_ptr<MCTacticalMap> map = TacticalMap();
+    MCSupportArming& arming = Arming();
 
     if (Disabled != 0)
     {
@@ -110,7 +115,7 @@ auto MCArtilleryButton::HandleEvent(MCGuiEvent& event) -> void
 
     if (event.Type == EventLeftDown)
     {
-        if (!Armed)
+        if (!arming.Armed)
         {
             GuiSystem().Grab(weak_from_this());
             Draw();
@@ -121,14 +126,14 @@ auto MCArtilleryButton::HandleEvent(MCGuiEvent& event) -> void
 
     if (event.Type == EventLeftUp)
     {
-        if (!Armed)
+        if (!arming.Armed)
         {
             // Armed: "Calling <strike>..." holds the status line until the target click.
             const std::string format = TableString(0x98);
             map->CallingText = MCFormatPrintf(format.c_str(), HelpText.c_str());
             map->ShowStatus(map->CallingText);
             map->StatusLocked = true;
-            Armed = true;
+            arming.Armed = true;
             GuiSystem().SetCurrentCursor(static_cast<MCCursorType>(9));
             GuiSystem().CursorHidden = true;
             Draw();
@@ -138,7 +143,7 @@ auto MCArtilleryButton::HandleEvent(MCGuiEvent& event) -> void
         const int32_t screenX = event.X;
         const int32_t screenY = event.Y;
         const POINT inMap{screenX - map->GlobalX(), screenY - map->GlobalY()};
-        Armed = false;
+        arming.Armed = false;
         GuiSystem().Release();
         Draw();
 
@@ -149,7 +154,7 @@ auto MCArtilleryButton::HandleEvent(MCGuiEvent& event) -> void
 
             if (target != MainHolder()->GetActivePane() && target != TacticalInterface()->MechBar.Lock())
             {
-                Armed = false;
+                arming.Armed = false;
                 GuiSystem().Release();
                 map->ReleaseStatusLine();
                 Draw();
@@ -195,7 +200,7 @@ auto MCArtilleryButton::HandleEvent(MCGuiEvent& event) -> void
         if (event.Key == 8 || event.Key == 0x1b)
         {
             GuiSystem().Release();
-            Armed = false;
+            arming.Armed = false;
             map->ReleaseStatusLine();
             Draw();
         }

@@ -2179,12 +2179,13 @@ auto MCTacticalMap::ActivateArtillery(int32_t button, int arm) -> void
     }
 
     MCArtilleryButton& strike = *ArtilleryButtons[static_cast<size_t>(button)];
+    MCSupportArming& arming = strike.Arming();
     MCGuiEvent event;
 
     if (arm == 0)
     {
         // Disarm as if Escape were pressed.
-        strike.KeyArmed = false;
+        arming.KeyArmed = false;
         event.Clear();
         event.Type = EventKeyUp;
         event.Key = 0x1b;
@@ -2192,12 +2193,12 @@ auto MCTacticalMap::ActivateArtillery(int32_t button, int arm) -> void
     else
     {
         // Arm as if clicked (pressed, then released).
-        if (strike.KeyArmed)
+        if (arming.KeyArmed)
         {
             return;
         }
 
-        strike.KeyArmed = true;
+        arming.KeyArmed = true;
         event.Clear();
         event.Type = EventLeftDown;
         strike.HandleEvent(event);

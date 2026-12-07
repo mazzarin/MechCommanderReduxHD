@@ -80,6 +80,7 @@ auto MCBattleModel::Clear() -> void
     Force.clear();
     Reserve.clear();
     UnlinkLances();
+    _Supports.clear();
 }
 
 auto MCBattleModel::MakeUnit(int32_t partId) -> std::shared_ptr<MCForceUnit>
