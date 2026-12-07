@@ -81,6 +81,8 @@ auto MCBattleModel::Clear() -> void
     Reserve.clear();
     UnlinkLances();
     _Supports.clear();
+    Chat.clear();
+    ChatUnread = false;
 }
 
 auto MCBattleModel::MakeUnit(int32_t partId) -> std::shared_ptr<MCForceUnit>

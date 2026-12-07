@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "gui/MCGuiChatWindow.h"
 #include "iface/MCTacticalInterface.h"
 #include "iface/MCBattleModel.h"
 #include "iface/MCTouchpadNotice.h"
@@ -405,6 +406,43 @@ auto MCTacticalInterface::ActivateMech(int32_t partId) const -> void
         icon->ShowGuiWindow(true);
         icon->SetID(icon->PartId);
         MechBar->PlaceButtons(true);
+    }
+}
+
+auto MCTacticalInterface::ReceiveChat(uint32_t fromID, std::span<const uint8_t> message) -> void
+{
+    AddChatLine(MCGuiChatWindow::NetworkLine(fromID, message));
+    NoteChatLine();
+}
+
+auto MCTacticalInterface::ShowScriptLine(std::string_view text) -> void
+{
+    if (TacticalMap()->ChatWindow == nullptr)
+    {
+        return;
+    }
+
+    AddChatLine(MCGuiChatWindow::NoticeLine(text));
+    NoteChatLine();
+}
+
+auto MCTacticalInterface::AddChatLine(std::string line) -> void
+{
+    _Battle->Chat.push_back(line);
+    TacticalMap()->ChatWindow->AddLine(std::move(line));
+}
+
+auto MCTacticalInterface::NoteChatLine() -> void
+{
+    if (_Battle->DeckHidden || _Battle->Page != MCTacmapPage::Salvage)
+    {
+        _Battle->ChatUnread = true;
+        TacticalMap()->BlinkChatTab();
+    }
+
+    if (SoundSystem() != nullptr)
+    {
+        SoundSystem()->PlayInterfaceSample(0x11);
     }
 }
 

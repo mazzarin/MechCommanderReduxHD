@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -92,8 +93,8 @@ public:
     static constexpr size_t NumLances = 4;
 
     /// <summary>
-    /// Empties the salvage, the force, the lances' links and the supports' targeting (a scenario's start and end); the
-    /// fog starts and ends with <see cref="OpenFog"/>.
+    /// Empties the salvage, the force, the lances' links, the supports' targeting and the chat (a scenario's start and
+    /// end); the fog starts and ends with <see cref="OpenFog"/>.
     /// </summary>
     void Clear();
 
@@ -184,6 +185,15 @@ public:
     bool PaletteShown = false;
     /// <summary>Whether the deck is out on its map page, where the speaking pilot's video plays.</summary>
     bool ShowsMapPage() const { return !DeckHidden && Page == MCTacmapPage::Map; }
+
+    /// <summary>
+    /// The match's chat, oldest first, every line of it: each as 1998's chat formatter takes it, a player's
+    /// "%fc&lt;colour&gt;name: %fc&lt;colour&gt;text" and the game's own "%fc&lt;colour&gt;text", as the lobby's chat
+    /// view reads them (MCChatView). CLASSIC's chat page shows the last lines that fit.
+    /// </summary>
+    std::vector<std::string> Chat;
+    /// <summary>A chat line came while the chat page wasn't on show; cleared as the deck or its chat page shows.</summary>
+    bool ChatUnread = false;
 
 private:
     /// <summary>Each lance's link: set by MCTacticalInterface::SetUnit, cleared when its point dies.</summary>

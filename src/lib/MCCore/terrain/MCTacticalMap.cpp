@@ -1434,6 +1434,7 @@ auto MCTacticalMap::HideMe(bool hide) -> void
     {
         // Shown: the chat tab stops blinking.
         GuiSystem().RemoveTimer(*this, ChatBlinkTimer);
+        TacticalInterface()->Battle().ChatUnread = false;
 
         for (const std::shared_ptr<MCGuiObject>& blinker : {ChatBlinkerOn.Lock(), ChatBlinkerOff.Lock()})
         {
@@ -1679,6 +1680,7 @@ auto MCTacticalMap::SetDisplayType(MCTacmapPage type) -> void
 
             // Multiplayer: the chat window, and the tab stops blinking.
             GuiSystem().RemoveTimer(*this, ChatBlinkTimer);
+            TacticalInterface()->Battle().ChatUnread = false;
 
             for (const std::shared_ptr<MCGuiObject>& blinker : {ChatBlinkerOn.Lock(), ChatBlinkerOff.Lock()})
             {
@@ -2143,42 +2145,16 @@ auto MCTacticalMap::ToggleZoom() -> void
     button.Pushed = button.Pushed == 0;
 }
 
-auto MCTacticalMap::HandleChatMessage(uint32_t fromID, std::span<const uint8_t> message) -> void
+auto MCTacticalMap::BlinkChatTab() -> void
 {
-    ChatWindow->HandleNetworkMessage(fromID, message);
-    NoteChatLine();
-}
+    ChatPending = true;
+    GuiSystem().AddTimer(weak_from_this(), ChatBlinkTimer, 500, 0, 0, false);
+    const std::shared_ptr<MCGuiObject> blinker =
+        (DisplayType() == MCTacmapPage::Salvage ? ChatBlinkerOn : ChatBlinkerOff).Lock();
 
-auto MCTacticalMap::ShowScriptLine(std::string_view text) -> void
-{
-    if (ChatWindow == nullptr)
+    if (blinker != nullptr)
     {
-        return;
-    }
-
-    ChatWindow->ProcessNotice(text);
-    NoteChatLine();
-}
-
-auto MCTacticalMap::NoteChatLine() -> void
-{
-    if (IsHidden() != 0 || DisplayType() != MCTacmapPage::Salvage)
-    {
-        // Not on show: blink the chat tab.
-        ChatPending = true;
-        GuiSystem().AddTimer(weak_from_this(), ChatBlinkTimer, 500, 0, 0, false);
-        const std::shared_ptr<MCGuiObject> blinker =
-            (DisplayType() == MCTacmapPage::Salvage ? ChatBlinkerOn : ChatBlinkerOff).Lock();
-
-        if (blinker != nullptr)
-        {
-            blinker->ShowGuiWindow(true);
-        }
-    }
-
-    if (SoundSystem() != nullptr)
-    {
-        SoundSystem()->PlayInterfaceSample(0x11);
+        blinker->ShowGuiWindow(true);
     }
 }
 

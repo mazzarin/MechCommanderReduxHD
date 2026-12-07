@@ -105,6 +105,16 @@ public:
     /// <summary>Redraws the mech bar.</summary>
     void UpdateInterface() const;
 
+    /// <summary>A match's chat message arrived (the network message's buffer): kept, shown and announced.</summary>
+    void ReceiveChat(uint32_t fromID, std::span<const uint8_t> message);
+    /// <summary>
+    /// Port-only (Redux HD): a mission script's printed <paramref name="text"/> in a match, kept and shown as the game's
+    /// own line (the original showed it as from "?") and announced as a message; no chat (single player), nothing.
+    /// </summary>
+    void ShowScriptLine(std::string_view text);
+    /// <summary>Keeps chat <paramref name="line"/> (formatted) in the battle model and shows it on the chat page.</summary>
+    void AddChatLine(std::string line);
+
     bool IsSelected(int32_t partId) const;
     bool IsSelected(const MCMoverGroup& group) const;
     /// <summary>Selects the mover with part id <paramref name="partId"/> (unless it is disabled, or the selection is full).</summary>
@@ -262,6 +272,11 @@ public:
     std::weak_ptr<MCViewWindow> DragTarget;
 
 private:
+    /// <summary>
+    /// A chat line arrived: while the chat page isn't on show it is unread (its tab blinks), and the chat sound plays.
+    /// </summary>
+    void NoteChatLine();
+
     /// <summary>The battle's model (<see cref="Battle"/>), kept from start-up to shutdown.</summary>
     std::unique_ptr<MCBattleModel> _Battle;
     /// <summary>A key going down: the mode, map page, zoom, scroll or lance it picks.</summary>

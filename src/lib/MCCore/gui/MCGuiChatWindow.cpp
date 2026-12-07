@@ -44,7 +44,7 @@ auto ScenarioChatCallback(MCFidpMessage& message) -> void
 {
     if (TacticalMap() != nullptr)
     {
-        TacticalMap()->HandleChatMessage(message.FromID, message.Bytes());
+        TacticalInterface()->ReceiveChat(message.FromID, message.Bytes());
     }
 }
 
@@ -189,7 +189,6 @@ auto MCGuiChatInput::HandleEvent(MCGuiEvent& event) -> void
 
                 if (MultiPlayer() != nullptr && !Text.empty())
                 {
-                    const auto chatWindow = std::static_pointer_cast<MCGuiChatWindow>(ParentObject());
                     int32_t color;
 
                     if (!TeamButton->Pushed)
@@ -203,7 +202,8 @@ auto MCGuiChatInput::HandleEvent(MCGuiEvent& event) -> void
                         color = 4;
                     }
 
-                    chatWindow->ProcessChatString(MultiPlayer()->SessionManager->MyPlayer()->Id, Text, color);
+                    TacticalInterface()->AddChatLine(
+                        MCGuiChatWindow::PlayerLine(MultiPlayer()->SessionManager->MyPlayer()->Id, Text, color));
                 }
 
                 Text.clear();
@@ -307,14 +307,14 @@ auto MCGuiChatWindow::Init(int32_t xPos, int32_t yPos, int32_t width, int32_t he
     return 0;
 }
 
-auto MCGuiChatWindow::HandleNetworkMessage(uint32_t fromID, std::span<const uint8_t> data) -> void
+auto MCGuiChatWindow::NetworkLine(uint32_t fromID, std::span<const uint8_t> data) -> std::string
 {
     // The message's team flag at byte 8, the text from byte 9 to its NUL.
     const std::string_view text(reinterpret_cast<const char*>(data.data()) + 9, data.size() - 9);
-    ProcessChatString(fromID, text, data[8] != 0 ? 6 : 4);
+    return PlayerLine(fromID, text, data[8] != 0 ? 6 : 4);
 }
 
-auto MCGuiChatWindow::ProcessChatString(uint32_t playerId, std::string_view text, int32_t color) -> void
+auto MCGuiChatWindow::PlayerLine(uint32_t playerId, std::string_view text, int32_t color) -> std::string
 {
     std::string name = "?";
     int32_t playerNumber = 0;
@@ -335,12 +335,12 @@ auto MCGuiChatWindow::ProcessChatString(uint32_t playerId, std::string_view text
     }
 
     text = text.substr(0, text.find('\0'));
-    AddLine(std::format("%fc{}{}: %fc{}{}", PlayerColor[static_cast<size_t>(playerNumber)], name, color, text));
+    return std::format("%fc{}{}: %fc{}{}", PlayerColor[static_cast<size_t>(playerNumber)], name, color, text);
 }
 
-auto MCGuiChatWindow::ProcessNotice(std::string_view text) -> void
+auto MCGuiChatWindow::NoticeLine(std::string_view text) -> std::string
 {
-    AddLine(std::format("%fc{}{}", ToAllColor, text.substr(0, text.find('\0'))));
+    return std::format("%fc{}{}", ToAllColor, text.substr(0, text.find('\0')));
 }
 
 auto MCGuiChatWindow::AddLine(std::string line) -> void

@@ -204,14 +204,8 @@ public:
         return MCTacmapProjection{MetersPerPixel, Zoom, MapWidth, MapHeight, ScrollX, ScrollY};
     }
 
-    /// <summary>Passes a chat message (the network message's buffer) to the chat window and blinks the chat tab.</summary>
-    void HandleChatMessage(uint32_t fromID, std::span<const uint8_t> message);
-    /// <summary>
-    /// Port-only (Redux HD): a mission script's printed <paramref name="text"/> in a match, shown on the chat page as the
-    /// game's own line (the original showed it as from "?") with the chat tab blinking as for a message; no chat page
-    /// (single player), nothing.
-    /// </summary>
-    void ShowScriptLine(std::string_view text);
+    /// <summary>Blinks the chat tab: a line came while the chat page isn't on show (MCTacticalInterface::NoteChatLine).</summary>
+    void BlinkChatTab();
 
     /// <summary>Arms (or disarms) support button <paramref name="button"/> as if clicked.</summary>
     void ActivateArtillery(int32_t button, int arm);
@@ -367,9 +361,6 @@ public:
     }
 
 private:
-    /// <summary>A chat line arrived: the chat tab blinks while the chat page isn't on show, and the chat sound plays.</summary>
-    void NoteChatLine();
-
     /// <summary>Appends the salvage line of <paramref name="obj"/> to the salvage page.</summary>
     void AddSalvageString(MCGameObject& obj) const;
 

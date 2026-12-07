@@ -127,7 +127,7 @@ auto ExecStdPrint(MCAblRuntime& abl) -> void
     // a chat message from "?", unannounced). A script's prints are compiled only where it turns them on (#print_on).
     if (TacticalMap())
     {
-        TacticalMap()->ShowScriptLine(text);
+        TacticalInterface()->ShowScriptLine(text);
     }
 
     abl.GetCodeToken();
