@@ -225,10 +225,15 @@ auto MCMechWarrior::Load(MCFitIniFile& warriorFile) -> int32_t
     return 0;
 }
 
-auto MCMechWarrior::RadioMessage(int32_t messageId, int propogateIfMultiplayer) -> void
+auto MCMechWarrior::MaySpeak(int32_t messageId) const -> bool
 {
     // Issue #25: any id below 0 is none (a script's playspeech can give one; the original let -2 and below through).
-    if (messageId >= RadioMessageTypeCount || Radio.lock() == nullptr || Status != 0 || messageId < 0 || Turn <= 0)
+    return messageId < RadioMessageTypeCount && Radio.lock() != nullptr && Status == 0 && messageId >= 0 && Turn > 0;
+}
+
+auto MCMechWarrior::RadioMessage(int32_t messageId, int propogateIfMultiplayer) -> void
+{
+    if (!MaySpeak(messageId))
     {
         return;
     }
@@ -243,6 +248,19 @@ auto MCMechWarrior::RadioMessage(int32_t messageId, int propogateIfMultiplayer) 
         return;
     }
 
+    PlayRadioLine(messageId);
+}
+
+auto MCMechWarrior::ScriptedRadioMessage(int32_t messageId) -> void
+{
+    if (MaySpeak(messageId))
+    {
+        PlayRadioLine(messageId);
+    }
+}
+
+auto MCMechWarrior::PlayRadioLine(int32_t messageId) -> void
+{
     switch (static_cast<MCRadioMessageType>(messageId))
     {
         case MCRadioMessageType::SensorContact:

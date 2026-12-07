@@ -635,13 +635,10 @@ auto MCElemental::Update() -> int32_t
         const int visibleNow = OnScreen();
         const int offScreen = visibleNow == 0 ? 1 : 0;
 
-        if (Withdrawing != 0)
+        if (Withdrawing != 0 && WithdrawalEnds(visibleNow))
         {
-            if (visibleNow == 0)
-            {
-                ObjType->HandleDestruction(*this, 0);
-                Removed = true;
-            }
+            ObjType->HandleDestruction(*this, 0);
+            Removed = true;
         }
 
         // Original behaviour (OB-002): a marine off the screen is removed. Port-only (Redux HD): a co-op guest's goes when
@@ -787,6 +784,12 @@ auto MCElemental::Incapacitate() -> void
     {
         ObjType->HandleDestruction(*this, 0);
     }
+}
+
+auto MCElemental::WithdrawAsHost() -> void
+{
+    MCMover::WithdrawAsHost();
+    Removed = true;
 }
 
 auto MCElemental::RemoveMarine(float deathTime) -> void

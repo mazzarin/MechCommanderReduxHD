@@ -65,6 +65,8 @@
 #include "object/MCTrainCar.h"
 #include "object/MCWeaponShotInfo.h"
 #include "platform/MCFileSystem.h"
+#include "sound/MCRadio.h"
+#include "terrain/MCTerrain.h"
 
 #include <charconv>
 #include <cmath>
@@ -337,6 +339,206 @@ TEST_CASE("co-op: the effects message carries the host's effects in order, and a
     const float nan = std::numeric_limits<float>::quiet_NaN();
     std::memcpy(notANumber.data() + notANumber.size() - sizeof(float), &nan, sizeof(nan));
     CHECK(!MCReadCoopEffects(notANumber).has_value());
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): an objective's timer the host's script starts
+/// carries the host's scenario time it started at, so a guest's game, which has the effect a moment later (more after a
+/// resend), counts down to the host's deadline rather than from the effect's arrival. A timer started here counts from
+/// now, as before.
+/// </summary>
+TEST_CASE_ISOLATED("game: an objective's timer from the host counts down to the host's deadline, however late it comes")
+{
+    constexpr float Seconds = 60.0f;
+    constexpr float Late = 3.0f;
+    constexpr float Frame = 1.0f / 15.0f;
+    constexpr float Within = 0.01f;
+    constexpr float MillisecondsASecond = 1000.0f;
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    REQUIRE(Scenario()->Objectives.IsValid(0));
+    const float started = ScenarioTime;
+
+    while (ScenarioTime < started + Late)
+    {
+        MCTestGame::RunFrame(Frame);
+    }
+
+    REQUIRE(ScenarioTime > started);
+    const MCAblEffect hosts{
+        .Routine = MCAblRoutineKey::SetObjectiveTimer, .Integers = {0}, .Reals = {Seconds, started}};
+    REQUIRE(MCAblEffects::WellFormed(hosts));
+    CHECK_EQ(MCAblEffects::Apply(hosts), 0);
+    CHECK(std::abs(Scenario()->CheckObjectiveTimer(0) - (Seconds - (ScenarioTime - started))) < Within);
+    CHECK_EQ(Scenario()->SetObjectiveTimer(0, Seconds * MillisecondsASecond), 0);
+    CHECK(std::abs(Scenario()->CheckObjectiveTimer(0) - Seconds) < Within);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "In the mission": voice lines are the same on every screen): a
+/// pilot's scripted line reaches every game as the host's effect naming its unit, and each game's pilot says it whoever
+/// commands it. 1998's radio line from the host plays only on the game whose player commands the pilot, so a guest never
+/// heard the host's own pilots' lines. Mission 1-1's first mech stands in for a pilot another player commands.
+/// </summary>
+TEST_CASE_ISOLATED("game: a pilot's scripted line from the host is said on a game whose player doesn't command it")
+{
+    constexpr int32_t FirstMech = 0x200;
+    constexpr auto Line = static_cast<int32_t>(MCRadioMessageType::MoveBlocked);
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCMover> mech = GetMoverFromPartId(FirstMech);
+    REQUIRE(mech != nullptr);
+    const std::shared_ptr<MCMechWarrior> pilot = mech->GetPilot();
+    REQUIRE(pilot != nullptr);
+    REQUIRE(pilot->MaySpeak(Line));
+    mech->NetPlayerId = -1;
+    REQUIRE(pilot->UnderHomeCommand() == 0);
+    pilot->LastMessageType = -1;
+
+    // 1998's line: another player's pilot, not heard here.
+    pilot->RadioMessage(Line, 0);
+    CHECK_EQ(pilot->LastMessageType, -1);
+
+    // The host's effect: said here.
+    const MCAblEffect line{.Routine = MCAblRoutineKey::PlaySpeech, .Integers = {FirstMech, Line}};
+    REQUIRE(MCAblEffects::WellFormed(line));
+    CHECK_EQ(MCAblEffects::Apply(line), 0);
+    CHECK_EQ(pilot->LastMessageType, Line);
+    CHECK_EQ(pilot->LastMessageTime, ScenarioTime);
+}
+
+namespace
+{
+    /// <summary>The loaded mission's first unit of the Clans' team, there and not disabled; none if it has none.</summary>
+    std::shared_ptr<MCMover> FirstClanUnit()
+    {
+        for (const std::shared_ptr<MCMover>& mover : ClanTeam()->GetRoster())
+        {
+            if (mover->IsDisabled() == 0 && mover->GetPilot() != nullptr)
+            {
+                return mover;
+            }
+        }
+
+        return nullptr;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script": a withdrawal counts by the mission's exits, whatever
+/// any player's view shows): a co-op host's withdrawing unit leaves at its way out, where its route from the enemy ends,
+/// on its screen or off; 1998's leaves once off this game's screen, wherever it is. Mission 1-1's first Clan unit stands
+/// in, the players' units put beside it and then far off.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host's withdrawing unit leaves at its way out, whatever its screen shows")
+{
+    constexpr float Beside = 300.0f;
+    /// <summary>How much farther than the route's range the players' units are put off.</summary>
+    constexpr float PastRange = 1.2f;
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCMover> unit = FirstClanUnit();
+    REQUIRE(unit != nullptr);
+    const std::vector<std::shared_ptr<MCMover>> players = InnerSphereTeam()->GetRoster();
+    REQUIRE(!players.empty());
+    const std::shared_ptr<MCMechWarrior> pilot = unit->GetPilot();
+    const MCVector3D start = unit->GetPosition();
+    const auto putPlayers = [&players](MCVector3D place)
+    {
+        for (const std::shared_ptr<MCMover>& player : players)
+        {
+            MCVector3D at = place;
+            player->SetPosition(at);
+        }
+    };
+
+    unit->Withdrawing = true;
+
+    // Beside it, on a side that leaves it open ground to flee across: not at its way out.
+    bool cornered = true;
+
+    for (const MCVector3D side : {MCVector3D(Beside, 0.0f, 0.0f), MCVector3D(-Beside, 0.0f, 0.0f),
+                                  MCVector3D(0.0f, Beside, 0.0f), MCVector3D(0.0f, -Beside, 0.0f)})
+    {
+        putPlayers(start + side);
+
+        if (!pilot->AtWithdrawExit())
+        {
+            cornered = false;
+            break;
+        }
+    }
+
+    REQUIRE(!cornered);
+
+    // 1998's: this game's screen alone decides.
+    CHECK(unit->WithdrawalEnds(0));
+    CHECK(!unit->WithdrawalEnds(1));
+
+    // A co-op host's: not off its screen while the enemy is beside it.
+    MCSetMatchFeaturesInForce(MCMatchFeature::Coop);
+    CHECK(!unit->WithdrawalEnds(0));
+    CHECK(!unit->WithdrawalEnds(1));
+
+    // Far off, past the route's range: at its way out, on the screen too.
+    const float halfSide = WorldUnitsMapSide * 0.5f;
+    const float farOff = MCMechWarrior::WithdrawRange * PastRange / MetersPerWorldUnit;
+    putPlayers(start + MCVector3D(start.X + farOff <= halfSide ? farOff : -farOff, 0.0f, 0.0f));
+    MCVector3D farPlace = players.front()->GetPosition();
+    REQUIRE(unit->DistanceFrom(farPlace) > MCMechWarrior::WithdrawRange);
+    CHECK(unit->WithdrawalEnds(0));
+    CHECK(unit->WithdrawalEnds(1));
+    MCSetMatchFeaturesInForce(0);
+    CHECK(!unit->WithdrawalEnds(1));
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-coop.md, "The script"): a co-op guest's unit leaves with the host's, which the host's resend
+/// gives with its pilot withdrawn: taken off as a withdrawal (not updated, drawn or lost), once.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest's unit withdraws when the host's resend has its pilot withdrawn")
+{
+    constexpr float Frame = 1.0f / 15.0f;
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCMover> unit = FirstClanUnit();
+    REQUIRE(unit != nullptr);
+    const std::shared_ptr<MCMechWarrior> pilot = unit->GetPilot();
+    MCCoopUnitState state = MCCoopStateOf(*unit, 0);
+    REQUIRE(state.PilotStatus != MCMechWarrior::WithdrawnStatus);
+    REQUIRE(MCCoopSetState(*unit, state));
+    CHECK(!unit->Withdrawing);
+
+    state.PilotStatus = MCMechWarrior::WithdrawnStatus;
+    REQUIRE(MCCoopSetState(*unit, state));
+    CHECK(unit->Withdrawing);
+    CHECK_EQ(pilot->Status, MCMechWarrior::WithdrawnStatus);
+    CHECK_EQ(unit->IsDestroyed(), 0);
+    MCTestGame::RunFrame(Frame);
+    CHECK_EQ(unit->CollisionsOn, 0);
+    CHECK(MCCoopSetState(*unit, state));
+    CHECK_EQ(unit->IsDestroyed(), 0);
+    CHECK_EQ(pilot->Status, MCMechWarrior::WithdrawnStatus);
 }
 
 TEST_CASE("co-op: a mission's messages name it in their header, its type and flags kept")
@@ -3133,6 +3335,64 @@ namespace
     }
 
     /// <summary>
+    /// What a run's withdrawals came to on this game (the workspace's SPEC-coop.md, "The script": a withdrawal counts by
+    /// the mission's exits, whatever any player's view shows): the units whose pilots withdrew, when each did, and how
+    /// many of them are gone from this game (withdrawing, so neither updated nor drawn).
+    /// </summary>
+    class MCSweepWithdrawals
+    {
+    public:
+        /// <summary>Notes the units whose pilots have withdrawn since the last frame's note, and when.</summary>
+        void Note()
+        {
+            for (int32_t partId = MCMover::FirstPartId;
+                 partId < MCMover::FirstPartId + MCCoopIds::Commanders * CommanderParts; partId++)
+            {
+                const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+                const std::shared_ptr<MCMechWarrior> pilot = mover != nullptr ? mover->GetPilot() : nullptr;
+
+                if (pilot != nullptr && pilot->Status == MCMechWarrior::WithdrawnStatus)
+                {
+                    Times.try_emplace(partId, ScenarioTime);
+                }
+            }
+        }
+
+        /// <summary>"N gone G at T1 T2 ...", the seconds in order; "0" for none.</summary>
+        std::string Line() const
+        {
+            if (Times.empty())
+            {
+                return "0";
+            }
+
+            std::vector<float> times;
+            int32_t gone = 0;
+
+            for (const auto& [partId, time] : Times)
+            {
+                times.push_back(time);
+                const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+                gone += mover != nullptr && mover->Withdrawing ? 1 : 0;
+            }
+
+            std::ranges::sort(times);
+            std::string line = std::format("{} gone {} at", Times.size(), gone);
+
+            for (const float time : times)
+            {
+                line += std::format(" {:.0f}", time);
+            }
+
+            return line;
+        }
+
+    private:
+        /// <summary>When each unit's pilot withdrew, by its part number.</summary>
+        std::map<int32_t, float> Times;
+    };
+
+    /// <summary>
     /// What a run's Elementals did on this game (the workspace's SPEC-coop.md, "Who decides what": a guest's follow the
     /// host's): how many the mission has, how many moved off their start (a cell's diagonal), jumped, lost health and
     /// died (destroyed, or gone from the game after it).
@@ -3397,6 +3657,8 @@ namespace
         std::string Up;
         /// <summary>What its Elementals did (MCSweepElementals::Line).</summary>
         std::string Elementals;
+        /// <summary>Its units' withdrawals (MCSweepWithdrawals::Line).</summary>
+        std::string Withdrawn;
         /// <summary>What its train cars did, and where they were (MCSweepTrains::Line, Places).</summary>
         std::string Trains;
         std::string TrainPlaces;
@@ -3423,6 +3685,7 @@ namespace
         MCSweepRun run;
         MCSweepElementals elementals;
         MCSweepTrains trains;
+        MCSweepWithdrawals withdrawals;
         std::vector<uint32_t> last;
         float nextOrders = 0.0f;
 
@@ -3449,6 +3712,7 @@ namespace
 
             elementals.Note();
             trains.Note();
+            withdrawals.Note();
             const size_t before = run.Steps.size();
             NoteObjectives(last, run.Steps);
             run.StepTimes.resize(run.Steps.size(), ScenarioTime);
@@ -3465,10 +3729,12 @@ namespace
         run.Up = UnitsUp();
         run.Elementals = elementals.Line();
         run.Trains = trains.Line();
+        run.Withdrawn = withdrawals.Line();
         run.TrainPlaces = trains.Places();
         std::cout << std::format(
-            "  the mission ended {} at {:.0f} s ({} frames), {} objective steps; up {}; elementals {}; trains {}\n",
-            run.Result, run.Time, run.Frames, run.Steps.size(), run.Up, run.Elementals, run.Trains);
+            "  the mission ended {} at {:.0f} s ({} frames), {} objective steps; up {}; elementals {}; trains {}; "
+            "withdrawn {}\n",
+            run.Result, run.Time, run.Frames, run.Steps.size(), run.Up, run.Elementals, run.Trains, run.Withdrawn);
         return run;
     }
 
@@ -3654,9 +3920,10 @@ namespace
         std::filesystem::create_directories(setup.Out);
         MCTwoGames::Say(ReferencePath(setup),
                         std::format("mission {}\nplay sp\nweight {}\nslots {}\nsteps {}\nresult {}\ntime {:.0f}\n"
-                                    "frames {}\nwall {:.0f}\nup {}\nelementals {}\ntrains {}\n{}",
+                                    "frames {}\nwall {:.0f}\nup {}\nelementals {}\ntrains {}\nwithdrawn {}\n{}",
                                     setup.Mission, weight, slots, StepsText(run.Steps), run.Result, run.Time,
-                                    run.Frames, seconds, run.Up, run.Elementals, run.Trains, ForceLines(force)));
+                                    run.Frames, seconds, run.Up, run.Elementals, run.Trains, run.Withdrawn,
+                                    ForceLines(force)));
     }
 }
 
@@ -3907,10 +4174,11 @@ namespace
         const MCMultiPlayer::MCCoopCheck check =
             MultiPlayer() != nullptr ? MultiPlayer()->CoopCheck : MCMultiPlayer::MCCoopCheck{};
         MCTwoGames::Say(folder / std::vformat(SweepGuestOutcomeFile, std::make_format_args(seat)),
-                        std::format("asked {}\nreported {}\ntime {:.0f}\nelementals {}\ntrains {}\n{} {}\n{}{}\n",
+                        std::format("asked {}\nreported {}\ntime {:.0f}\nelementals {}\ntrains {}\nwithdrawn {}\n{} "
+                                    "{}\n{}{}\n",
                                     check.Asked, check.Reported ? 1 : 0, run.Time, run.Elementals, run.Trains,
-                                    SweepTrainPlacesKey, run.TrainPlaces, TrafficLines(traffic, run.Time - from),
-                                    SweepOutcomeLine) +
+                                    run.Withdrawn, SweepTrainPlacesKey, run.TrainPlaces,
+                                    TrafficLines(traffic, run.Time - from), SweepOutcomeLine) +
                             Outcome(MCScriptedRun{.Steps = run.Steps, .Result = run.Result}));
     }
 
@@ -4022,12 +4290,12 @@ namespace
             StepsText(run.Steps) == reference["steps"] && std::to_string(run.Result) == reference["result"];
         std::string lines = std::format(
             "mission {}\nplay {}\nplayers {}\nsteps {}\nresult {}\ntime {:.0f}\nframes {}\nwall {:.0f}\n"
-            "up {}\nelementals {}\ntrains {}\nsp-steps {}\nsp-result {}\nsp-time {}\nsp-up {}\nsp-elementals {}\n"
-            "sp-trains {}\nas-sp {}\n",
+            "up {}\nelementals {}\ntrains {}\nwithdrawn {}\nsp-steps {}\nsp-result {}\nsp-time {}\nsp-up {}\n"
+            "sp-elementals {}\nsp-trains {}\nsp-withdrawn {}\nas-sp {}\n",
             setup.Mission, SweepPlayNames[static_cast<size_t>(setup.Play)], setup.Players, StepsText(run.Steps),
-            run.Result, run.Time, run.Frames, seconds, run.Up, run.Elementals, run.Trains, reference["steps"],
-            reference["result"], reference["time"], reference["up"], reference["elementals"], reference["trains"],
-            asSinglePlayer ? "yes" : "no");
+            run.Result, run.Time, run.Frames, seconds, run.Up, run.Elementals, run.Trains, run.Withdrawn,
+            reference["steps"], reference["result"], reference["time"], reference["up"], reference["elementals"],
+            reference["trains"], reference["withdrawn"], asSinglePlayer ? "yes" : "no");
         lines += TrafficLines(traffic, run.Time - from);
         lines += std::format("host-id {}\n", manager.MyPlayerID);
 

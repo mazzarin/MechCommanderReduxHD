@@ -513,6 +513,14 @@ bool MCCoopSetState(MCMover& mover, const MCCoopUnitState& state)
         return false;
     }
 
+    // The host's unit withdrew at its way out (SPEC-coop.md, "The script"): this one leaves with it, as a withdrawal.
+    if (const std::shared_ptr<MCMechWarrior> pilot = mover.GetPilot();
+        pilot != nullptr && state.PilotStatus == MCMechWarrior::WithdrawnStatus &&
+        pilot->Status != MCMechWarrior::WithdrawnStatus && mover.IsDestroyed() == 0)
+    {
+        mover.WithdrawAsHost();
+    }
+
     if (mover.ObjectClass == MCObjectClass::Elemental)
     {
         SetElementalState(static_cast<MCElemental&>(mover), state);

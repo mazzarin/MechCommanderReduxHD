@@ -154,6 +154,8 @@ public:
     /// the carrier's deploy order sets it down on the host's game.
     /// </summary>
     void LeaveCarrier(MCVector3D place);
+    /// <summary>Port-only (Redux HD): withdrawn as the host's has, taken off as its own withdrawal takes it.</summary>
+    void WithdrawAsHost() override;
 
     /// <summary>
     /// Port-only (Redux HD): the body state a co-op host's status chunk gives an Elemental riding in its carrier

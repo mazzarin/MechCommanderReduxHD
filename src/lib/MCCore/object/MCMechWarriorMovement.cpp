@@ -993,6 +993,19 @@ auto MCMechWarrior::CalcWithdrawGoal(float withdrawRange) const -> MCVector3D
     return goal;
 }
 
+auto MCMechWarrior::AtWithdrawExit() const -> bool
+{
+    const auto mover = std::static_pointer_cast<MCMover>(LockObject(Vehicle));
+
+    if (mover == nullptr)
+    {
+        return false;
+    }
+
+    const MCVector3D offset = CalcWithdrawGoal(WithdrawRange) - mover->GetPosition();
+    return std::hypot(offset.X, offset.Y) <= WithdrawExitRadius;
+}
+
 auto MCMechWarrior::MovingOverBlownBridge() -> int
 {
     if (!PollMovePath())
@@ -1330,7 +1343,7 @@ auto MCMechWarrior::MovementDecisionTree() -> int
 
         if (code == MCTacticalOrderCode::Withdraw)
         {
-            MCVector3D goal = CalcWithdrawGoal(1000.0f);
+            MCVector3D goal = CalcWithdrawGoal(WithdrawRange);
             SetMoveGoal(0, goal, nullptr);
             RequestMovePath(CurTacOrder.SelectionIndex, 0x101, 5);
             return 1;
