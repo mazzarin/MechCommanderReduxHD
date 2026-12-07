@@ -906,8 +906,20 @@ auto ExecHbGetAlarmTriggers(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     std::span<uint32_t> triggerList = abl.NextReference<uint32_t>();
-    abl.Top().Integer = abl.Brain.Warrior()->GetAlarmTriggers(static_cast<MCPilotAlarmType>(abl.Brain.Alarm),
-                                                              ArrayArgument(triggerList, MCPilotAlarm::MaxTriggers));
+    const auto alarm = static_cast<MCPilotAlarmType>(abl.Brain.Alarm);
+    const std::span<uint32_t> triggers = ArrayArgument(triggerList, MCPilotAlarm::MaxTriggers);
+    const int32_t numTriggers = abl.Brain.Warrior()->GetAlarmTriggers(alarm, triggers);
+    abl.Top().Integer = numTriggers;
+
+    // Port-only (Redux HD): in co-op, the mission's numbers of the units the triggers name (MCCoopIds), as every other
+    // routine hands them to a script.
+    if (AlarmTriggersNameParts(alarm))
+    {
+        std::ranges::transform(triggers.first(std::min(static_cast<size_t>(numTriggers), triggers.size())),
+                               triggers.begin(), [](uint32_t partId)
+                               { return static_cast<uint32_t>(MCCoopIds::ToScript(static_cast<int32_t>(partId))); });
+    }
+
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
