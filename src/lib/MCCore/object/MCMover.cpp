@@ -1336,7 +1336,7 @@ namespace
         }
 
         SDL_Log("MCMover: co-op salvage %d blown apart isn't in the roster; the guests learn it from the digest",
-                mover.PartId);
+                static_cast<int32_t>(mover.PartId));
     }
 }
 

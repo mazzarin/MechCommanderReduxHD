@@ -2764,7 +2764,7 @@ namespace
     /// <summary>A guest's role: the folder the games share and its seat (1 or 2).</summary>
     constexpr std::string_view SweepGuestOption = "coop-sweep-guest";
     constexpr std::string_view SweepSeatOption = "coop-sweep-seat";
-    constexpr std::string_view SweepDefaultPort = "29060";
+    constexpr std::string_view SweepDefaultPort = "29063";
     /// <summary>A sweep run's result when its game's session ended under it, the mission gone (no mission's result).</summary>
     constexpr uint32_t SweepSessionLost = 99;
     constexpr int32_t SweepDefaultSeconds = 1500;
@@ -2781,7 +2781,7 @@ namespace
         "mission mis0501\nplay sp\nweight 500\nslots 12\nsteps -\nresult 0\n"
         "unit\tM\tATLAS\tHAWK\t100\t-\nunit\tM\tATLAS\tBEAST\t100\t-\n"
         "unit\tM\tATLAS\tHUNTER\t100\t-\nunit\tM\tATLAS\tLYNX\t100\t-\n";
-    constexpr std::string_view ShutdownsPort = "29061";
+    constexpr std::string_view ShutdownsPort = "29064";
     constexpr std::string_view ShutdownsSeconds = "20";
     /// <summary>The most a guest's game runs: past a capped mission's play at the sweep's pace, with its loads.</summary>
     constexpr std::chrono::seconds SweepPeerLife{3600};
@@ -4490,7 +4490,7 @@ namespace
 /// enemy's units and buildings; boxed in, burn out through the forest, as 1-2's briefing has the player do), capped at
 /// <c>--coop-sweep-seconds</c> of the mission (1500), as <c>--coop-sweep-play</c> says: <c>sp</c> single player's
 /// reference (written to <c>--coop-sweep-out</c>'s <c>&lt;mission&gt;-sp.txt</c>: its force, objectives' steps and
-/// result), <c>coop</c> two games on the loopback (<c>--coop-sweep-port</c>, 29060) fielding the reference's force
+/// result), <c>coop</c> two games on the loopback (<c>--coop-sweep-port</c>, 29063) fielding the reference's force
 /// between them, <c>lossy</c> the same with lost and late messages, <c>traffic</c> with <c>--coop-sweep-players</c> (2
 /// or 3) at the internet's update rates, counting each game's bytes. A co-op run writes
 /// <c>&lt;mission&gt;-&lt;play&gt;.txt</c> there and checks that its games end alike and as single player's did.
