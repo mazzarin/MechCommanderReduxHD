@@ -755,7 +755,7 @@ TEST_CASE_ISOLATED(
     // Each way the map page doesn't draw: the marks made again come from the controller, the same as at the start.
     const auto markAgain = [&](std::string_view how)
     {
-        MCTest::Scope scope(std::string(how));
+        MCTest::Scope scope{std::string(how)};
         REQUIRE(!battle.ShowsMapPage());
         battle.ObjectivesRevealed = false;
         Frames(1);
