@@ -2142,7 +2142,7 @@ namespace
 
     /// <summary>
     /// The guest's part of the campaign test: 1-1 then 1-2 from the campaign's deal, saying after each its result and its
-    /// save once it holds the host's after the mission.
+    /// save once it holds the host's after the mission; then in the host's room until its test ends.
     /// </summary>
     void PlayCampaignAsGuest(const std::filesystem::path& folder)
     {
@@ -2183,6 +2183,10 @@ namespace
                                });
             SayBytes(folder / std::format("{}{}", CoopGuestAfterFile, mission), CoopSaveMade());
         }
+
+        // Back in the room after the last mission until the host has seen it seated (the next mission's file checked on
+        // this game too) and compared the saves: leaving sooner would hold the host's room on its check.
+        MCTwoGames::PlayTo("the host's test's end", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
     }
 
     /// <summary>
@@ -2440,7 +2444,8 @@ namespace
         struct MCHostEnd
         {
             std::filesystem::path Signal;
-            ~MCHostEnd() { std::ofstream(Signal).put('1'); }
+            void Say() const { std::ofstream(Signal).put('1'); }
+            ~MCHostEnd() { Say(); }
         } const ended{folder.Path() / CoopHostEndedSignal};
         REQUIRE(MCTestGame::StartLogistics());
         // The newer copy's test: the host keeps a copy of a campaign, the guest a newer one (its host's seat marked).
@@ -2559,6 +2564,8 @@ namespace
         if (play == MCCoopPlay::Campaign)
         {
             PlayCampaignAsHost(folder.Path(), ann);
+            // The guest stays in the room until this game's checks are done (PlayCampaignAsGuest).
+            ended.Say();
             CHECK(ann.Passed());
             return;
         }
