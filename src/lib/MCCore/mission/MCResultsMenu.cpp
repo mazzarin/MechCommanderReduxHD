@@ -14,6 +14,7 @@
 #include "network/MCRoomEnd.h"
 #include "object/MCBattleMech.h"
 #include "object/MCForces.h"
+#include "object/MCGroundVehicle.h"
 #include "object/MCMasterComponent.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
@@ -155,25 +156,36 @@ namespace
     }
 
     /// <summary>
-    /// A 'Mech's outline as the battle left it, each location in its damage's colour as the battle's own diagram had it
-    /// (none for another mover).
+    /// A unit's outline as the battle left it, a 'Mech's or a vehicle's, each location in its damage's colour as the
+    /// battle's own diagram had it (none for another mover).
     /// </summary>
     std::string BattleOutline(const MCMover& mover)
     {
-        if (mover.ObjectClass != MCObjectClass::BattleMech)
+        const bool mech = mover.ObjectClass == MCObjectClass::BattleMech;
+
+        if (!mech && mover.ObjectClass != MCObjectClass::GroundVehicle)
         {
             return std::string(MCCampaignScreen::NoPicture);
         }
 
-        std::array<std::optional<int32_t>, MCMechIcon::MaxParts> states;
+        std::vector<std::optional<int32_t>> states(
+            static_cast<size_t>(mech ? MCRmlArt::MechOutlineLocations : MCRmlArt::VehicleOutlineLocations));
 
         for (size_t location = 0; location < states.size(); ++location)
         {
-            states[location] = MCMechIcon::LocationState(mover, static_cast<int32_t>(location));
+            const auto at = static_cast<int32_t>(location);
+
+            // A vehicle's location without armour is none, as the store's outline of it (MCLogistics::VehicleBodyLocState).
+            if (mech ||
+                (at < mover.NumBodyLocations() && at < mover.NumArmorLocations() && mover.Armor[location].MaxArmor > 0))
+            {
+                states[location] = MCMechIcon::LocationState(mover, at);
+            }
         }
 
-        return MCCampaignMenu::Pictured(
-            MCRmlArt::UnitSource(true, static_cast<const MCBattleMech&>(mover).NameIndex, states));
+        const int32_t nameIndex = mech ? static_cast<const MCBattleMech&>(mover).NameIndex
+                                       : static_cast<const MCGroundVehicle&>(mover).NameIndex;
+        return MCCampaignMenu::Pictured(MCRmlArt::UnitSource(mech, nameIndex, states));
     }
 
     /// <summary>A pilot's health in pips.</summary>
@@ -211,6 +223,7 @@ namespace
         const bool dead = warrior.Status == PilotDead;
         const bool wounded = warrior.Wounds > WoundedPast;
         const float condition = mover != nullptr ? Condition(*mover) : 0.0f;
+        const bool vehicle = mover != nullptr && mover->ObjectClass == MCObjectClass::GroundVehicle;
         MCResultsScreen::MCPilotCard card{
             .Outline = mover != nullptr ? BattleOutline(*mover) : std::string(MCCampaignScreen::NoPicture),
             .Face = Face(warrior),
@@ -218,7 +231,10 @@ namespace
             .Shade = MCCampaignMenu::ConditionShade(condition),
             .Health = dead ? 0 : Health(warrior),
             .Lost = mover != nullptr && mover->IsDisabled() != 0,
-            .Name = warrior.Callsign,
+            // A vehicle's crew's card names the vehicle, as the battle's own card does (MCFriendlyMechIcon::DrawIcon):
+            // every match vehicle's crew is CREW.
+            .Name = vehicle ? std::string(mover->GetIfaceName()) : warrior.Callsign,
+            .Vehicle = vehicle,
             .Status = std::string(dead      ? MCResultsMenu::KilledWord
                                   : wounded ? MCResultsMenu::WoundedWord
                                             : MCResultsMenu::ActiveWord),
@@ -291,6 +307,7 @@ void MCResultsScreen::MakeModels(Rml::Context& context)
                std::pair{"condition", &MCPilotCard::Condition}, std::pair{"shade", &MCPilotCard::Shade},
                std::pair{"health", &MCPilotCard::Health}, std::pair{"lost", &MCPilotCard::Lost},
                std::pair{"face", &MCPilotCard::Face}, std::pair{"name", &MCPilotCard::Name},
+               std::pair{"nameColour", &MCPilotCard::NameColour}, std::pair{"vehicle", &MCPilotCard::Vehicle},
                std::pair{"status", &MCPilotCard::Status}, std::pair{"statusColour", &MCPilotCard::StatusColour},
                std::pair{"kills", &MCPilotCard::Kills}, std::pair{"rank", &MCPilotCard::Rank},
                std::pair{"promoted", &MCPilotCard::Promoted}, std::pair{"gone", &MCPilotCard::Gone},
@@ -559,7 +576,19 @@ void MCResultsScreen::FillMatch()
         if (const std::shared_ptr<MCMechWarrior> pilot = result.Warrior.lock(); pilot != nullptr)
         {
             const bool ours = home != nullptr && pilot->Alignment == home->Alignment;
-            (ours ? friendly : enemy).push_back(PilotCard(*pilot));
+            MCPilotCard card = PilotCard(*pilot);
+
+            // Whose unit: its name in its commander's colour, as the commanders' list and the chat name them.
+            if (const std::shared_ptr<MCMover> unit = MoverOf(*pilot); unit != nullptr)
+            {
+                if (const MCOptionalRef<const MCMissionEnd::MCCommanderLine> who = commander(unit->GetCommanderId());
+                    who.has_value())
+                {
+                    card.NameColour = MCChatView::ColourOf(who->get().Number);
+                }
+            }
+
+            (ours ? friendly : enemy).push_back(std::move(card));
         }
     }
 

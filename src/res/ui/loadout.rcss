@@ -179,6 +179,8 @@
 .mc-half { display: flex; flex-direction: row; }
 .mc-half > * { flex: 1 1 0; }
 .mc-face.seat { box-sizing: border-box; background-color: var(--c-sunk); border: var(--line) var(--c-rule); }
+/* A vehicle's name in its own case, as the store's vehicle card writes it (REFIT TRUCK in capitals spills). */
+.mc-plate.vehicle { text-transform: none; letter-spacing: var(--track-01); }
 .mcard.picked { background-color: var(--c-chosen); }
 .mcard.picked .mc-plate { background-color: var(--c-chosen-deep); }
 .mcard.off .mc-plate { color: var(--c-dim); }

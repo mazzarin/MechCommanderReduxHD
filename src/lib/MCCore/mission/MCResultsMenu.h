@@ -79,7 +79,11 @@ public:
         int Health = 0;
         /// <summary>The 'Mech disabled or destroyed.</summary>
         bool Lost = false;
+        /// <summary>The pilot's callsign, or a vehicle's name; in a match, its commander's colour class.</summary>
         std::string Name;
+        std::string NameColour;
+        /// <summary>A vehicle's card: its name in its own case.</summary>
+        bool Vehicle = false;
         /// <summary>"Active", "Wounded" or "Killed", and its colour class.</summary>
         std::string Status;
         std::string StatusColour;
