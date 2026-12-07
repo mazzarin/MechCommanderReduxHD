@@ -679,6 +679,57 @@ namespace
     }
 }
 
+namespace
+{
+    /// <summary>Writes the component counts of <paramref name="parts"/> (by master id), the others none.</summary>
+    void WriteSalvagedParts(MCFitIniFile& file, const std::map<uint8_t, int32_t>& parts)
+    {
+        WriteComponents(file,
+                        [&parts](uint8_t id)
+                        {
+                            const auto found = parts.find(id);
+                            return found != parts.end() ? found->second : 0;
+                        });
+    }
+
+    /// <summary>
+    /// A mission's results packed into one packet file, <paramref name="fileName"/>.pkk in the save folder: its starting
+    /// fit <paramref name="fitName"/>, then its <paramref name="numProfiles"/> profiles; the temp files deleted. 0 or the
+    /// first file error.
+    /// </summary>
+    int32_t PackResults(std::string_view fileName, const std::string& fitName, int32_t numProfiles)
+    {
+        constexpr int32_t TempProfiles = 12;
+        MCPacketFile packFile;
+        packFile.Create(GamePath(SavePath, fileName, ".pkk"));
+        packFile.Reserve(numProfiles + 1, true);
+        MCFile source;
+
+        if (const int32_t result = PackFileInto(packFile, source, fitName, 0); result != 0)
+        {
+            return result;
+        }
+
+        if (const int32_t result = PackProfiles(packFile, source, numProfiles); result != 0)
+        {
+            return result;
+        }
+
+        packFile.Close();
+        DeleteFile(fitName);
+        DeleteProfiles(numProfiles);
+        DeleteFile(TempFit("bridge"));
+
+        for (int32_t i = 0; i < TempProfiles; i++)
+        {
+            DeleteFile(TempFit(std::format("mech{:04}", i)));
+            DeleteFile(TempFit(std::format("warr{:04}", i)));
+        }
+
+        return 0;
+    }
+}
+
 void DestroyAllFitFiles(std::string_view path)
 {
     for (const std::string& name : MCFileSystem::FindFiles(std::format("{}*.fit", path)))
@@ -788,13 +839,9 @@ namespace MCMissionLogisticsBridge
                    std::ranges::find(giftsHad.Mechs, object) == giftsHad.Mechs.end();
         };
 
-        auto salvagedMech = [](const std::shared_ptr<MCGameObject>& salvage)
-        { return salvage != nullptr && salvage->ObjectClass == MCObjectClass::BattleMech; };
-
-        const std::shared_ptr<MCTacticalMap> tacMap = TacticalMap();
+        const MCMissionSalvage salvage = MissionSalvage();
         const auto numMechs = static_cast<uint32_t>(std::ranges::count_if(*InnerSphereMechList(), mechReturns) +
-                                                    std::ssize(giftsHad.Mechs) +
-                                                    std::ranges::count_if(tacMap->Salvage.Pins(), salvagedMech));
+                                                    std::ssize(giftsHad.Mechs) + std::ssize(salvage.Mechs));
         file.WriteIdULong("NumMechs", numMechs);
         uint32_t mechIndex = 0;
         packet = numWarriors;
@@ -843,14 +890,9 @@ namespace MCMissionLogisticsBridge
             }
         }
 
-        for (const std::shared_ptr<MCGameObject>& salvage : tacMap->Salvage.Pins())
+        for (const std::shared_ptr<MCBattleMech>& mech : salvage.Mechs)
         {
-            if (!salvagedMech(salvage))
-            {
-                continue;
-            }
-
-            if (const int32_t result = writeUnassigned(static_cast<MCBattleMech&>(*salvage)); result != 0)
+            if (const int32_t result = writeUnassigned(*mech); result != 0)
             {
                 return result;
             }
@@ -859,60 +901,127 @@ namespace MCMissionLogisticsBridge
         file.WriteIdULong("NumVehicles", 0);
 
         // The components salvaged on the map.
-        WriteComponents(file,
-                        [tacMap](uint8_t id)
-                        {
-                            int32_t count = 0;
+        WriteSalvagedParts(file, salvage.Parts);
+        file.Close();
+        return PackResults(fileName, fitName, static_cast<int32_t>(numMechs + numWarriors));
+    }
 
-                            for (const std::shared_ptr<MCGameObject>& salvage : tacMap->Salvage.Pins())
-                            {
-                                if (salvage == nullptr)
-                                {
-                                    continue;
-                                }
+    MCMissionSalvage MissionSalvage()
+    {
+        MCMissionSalvage salvage;
 
-                                for (const MCSalvageItem& item : salvage->GetSalvage())
-                                {
-                                    if (item.ItemId == id)
-                                    {
-                                        count += item.NumItems;
-                                    }
-                                }
-                            }
+        for (const std::shared_ptr<MCGameObject>& pin : TacticalMap()->Salvage.Pins())
+        {
+            if (pin == nullptr)
+            {
+                continue;
+            }
 
-                            return count;
-                        });
+            if (pin->ObjectClass == MCObjectClass::BattleMech)
+            {
+                salvage.Mechs.push_back(std::static_pointer_cast<MCBattleMech>(pin));
+            }
+
+            for (const MCSalvageItem& item : pin->GetSalvage())
+            {
+                salvage.Parts[item.ItemId] += item.NumItems;
+            }
+        }
+
+        return salvage;
+    }
+
+    int32_t CoopSeatResultsWriter(std::string_view fileName, const MCCoopSeatResults& results, int32_t& firstSpare)
+    {
+        // Its starting fit in the temp folder under a name of its own (the file's name may name a folder).
+        constexpr std::string_view CoopResultsFit = "coopresults";
+        const std::string fitName = TempFit(CoopResultsFit);
+        MCFitIniFile file;
+
+        if (const int32_t result = file.Create(fitName); result != 0)
+        {
+            return result;
+        }
+
+        file.WriteBlock("Planet");
+        file.WriteIdLong("Setting", CurPlanet);
+        file.WriteBlock("General");
+        file.WriteIdString("PurchaseFile", CurPlanet == 0 ? "purchase" : "xpur");
+        file.WriteBlock("ResourcePoints");
+        file.WriteIdULong("numPoints", results.Points);
+
+        // The seat's own 'Mechs' MechWarriors, then the 'Mechs (each replacing the one its pilot slot flies), then the
+        // bay's, as single player's results have them.
+        file.WriteBlock("Warriors");
+        const auto numWarriors = static_cast<uint32_t>(results.Units.size());
+        file.WriteIdULong("NumWarriors", numWarriors);
+        uint32_t packet = 0;
+
+        for (const auto& [mech, warrior] : results.Units)
+        {
+            WritePacketBlock(file, "Warrior", packet, packet);
+
+            if (const int32_t result = MissionResultsWarriorProfileWriter(ProfileName(packet), *warrior); result != 0)
+            {
+                return result;
+            }
+
+            ++packet;
+        }
+
+        file.WriteBlock("Mechs");
+        const auto numMechs = static_cast<uint32_t>(results.Units.size() + results.Bay.size());
+        file.WriteIdULong("NumMechs", numMechs);
+        uint32_t mechIndex = 0;
+        const auto writeMech = [&](MCBattleMech& mech, bool notAssigned) -> int32_t
+        {
+            WritePacketBlock(file, "Mech", mechIndex, packet);
+
+            if (const int32_t result = MissionResultsMechProfileWriter(ProfileName(packet), mech, notAssigned);
+                result != 0)
+            {
+                return result;
+            }
+
+            ++mechIndex;
+            ++packet;
+            return 0;
+        };
+
+        for (const auto& [mech, warrior] : results.Units)
+        {
+            if (const int32_t result = writeMech(*mech, false); result != 0)
+            {
+                return result;
+            }
+        }
+
+        for (const std::shared_ptr<MCBattleMech>& mech : results.Bay)
+        {
+            if (const int32_t result = writeMech(*mech, true); result != 0)
+            {
+                return result;
+            }
+        }
+
+        file.WriteIdULong("NumVehicles", 0);
+        WriteSalvagedParts(file, results.Parts);
         file.Close();
 
-        // Everything goes into one packet file: the starting fit, then the profiles.
-        MCPacketFile packFile;
-        packFile.Create(GamePath(SavePath, fileName, ".pkk"));
-        const auto numProfiles = static_cast<int32_t>(numMechs + numWarriors);
-        packFile.Reserve(numProfiles + 1, true);
-        MCFile source;
+        // The spare MechWarriors' profiles after the results' own (the load reads the [Warriors] it names only).
+        firstSpare = static_cast<int32_t>(packet) + 1;
 
-        if (const int32_t result = PackFileInto(packFile, source, fitName, 0); result != 0)
+        for (const std::shared_ptr<MCMechWarrior>& warrior : results.Spares)
         {
-            return result;
+            if (const int32_t result = MissionResultsWarriorProfileWriter(ProfileName(packet), *warrior); result != 0)
+            {
+                return result;
+            }
+
+            ++packet;
         }
 
-        if (const int32_t result = PackProfiles(packFile, source, numProfiles); result != 0)
-        {
-            return result;
-        }
-
-        packFile.Close();
-        DeleteFile(fitName);
-        DeleteProfiles(numProfiles);
-        DeleteFile(TempFit("bridge"));
-
-        for (int32_t i = 0; i < 12; i++)
-        {
-            DeleteFile(TempFit(std::format("mech{:04}", i)));
-            DeleteFile(TempFit(std::format("warr{:04}", i)));
-        }
-
-        return 0;
+        return PackResults(fileName, fitName, static_cast<int32_t>(packet));
     }
 
     int32_t MissionResultsMechProfileWriter(std::string_view fileName, MCBattleMech& mech, bool notAssigned)

@@ -268,11 +268,12 @@ namespace
     /// The load's result.
     /// </summary>
     int32_t LoadCompany(MCCoopCompany& company, MCLogistics& logistics, std::string_view name,
-                        std::string_view extension, bool loadForce)
+                        std::string_view extension, bool loadForce, std::string_view results = {})
     {
         const MCCoopSeatInUse inUse(company, logistics);
         Solo = false;
-        return logistics.LoadCampaign(name, extension, false, loadForce, MCLogistics::MCCampaignLoad::CoopSeat);
+        return logistics.LoadCampaign(name, extension, false, loadForce, MCLogistics::MCCampaignLoad::CoopSeat,
+                                      results);
     }
 
     /// <summary>
@@ -330,6 +331,15 @@ namespace
     /// <summary>The save folder's folder of the games' temp folders, each a game's process's (SaveTempPath's).</summary>
     constexpr std::string_view TempFolder = "temp";
 
+}
+
+std::string MCCoopTempName(std::string_view name)
+{
+    return std::format("{}\\{}\\{}", TempFolder, MCPort::ProcessId(), name);
+}
+
+namespace
+{
     /// <summary>The seats' images read this run (the game's thread's): each one's file a name of its own.</summary>
     uint32_t SeatReads = 0;
 
@@ -340,7 +350,7 @@ namespace
     /// </summary>
     std::string NextSeatReadName()
     {
-        return std::format("{}\\{}\\{}{}", TempFolder, MCPort::ProcessId(), SeatImageName, ++SeatReads);
+        return MCCoopTempName(std::format("{}{}", SeatImageName, ++SeatReads));
     }
 
     /// <summary>A file of the game's (a seat's image written for the load) deleted as this goes; the log says when it can't be.</summary>
@@ -992,7 +1002,8 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopCompany::Image()
     return std::move(*packed);
 }
 
-std::expected<MCCoopCompany, std::string> MCCoopCompany::FromImage(std::span<const uint8_t> image)
+std::expected<MCCoopCompany, std::string> MCCoopCompany::FromImage(std::span<const uint8_t> image,
+                                                                   std::string_view results)
 {
     if (const std::expected<MCSeatFacts, std::string> facts = SeatFacts(image); !facts.has_value())
     {
@@ -1028,8 +1039,10 @@ std::expected<MCCoopCompany, std::string> MCCoopCompany::FromImage(std::span<con
 
     MCCoopCompany company;
 
-    // As LOAD GAME loads a save: no new campaign, the save's force.
-    if (const int32_t result = LoadCompany(company, *logistics, readName, SeatExtension, true); result != 0)
+    // As LOAD GAME loads a save: no new campaign, the save's force. With results, as single player's way back from a
+    // won mission loads its start: the time passing, the results applied, the next mission's shop.
+    if (const int32_t result = LoadCompany(company, *logistics, readName, SeatExtension, results.empty(), results);
+        result != 0)
     {
         return Refused(std::format("a seat's image ({}) was refused by the load ({})", gamePath, CodeText(result)));
     }

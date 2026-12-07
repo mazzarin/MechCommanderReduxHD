@@ -25,6 +25,13 @@ using MCCoopDrop = decltype(MCLogistics::DeploySlots);
 void MCCoopEmptyDrop(MCCoopDrop& drop);
 
 /// <summary>
+/// Port-only (Redux HD): the name file <paramref name="name"/> has in this game's temp folder in the save folder
+/// (temp\<i>process</i>\, where the game keeps SaveTempPath), as MCLogistics::LoadCampaign opens a save by its name in
+/// SavePath.
+/// </summary>
+std::string MCCoopTempName(std::string_view name);
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): one co-op player's own campaign holdings,
 /// the parts of <see cref="MCLogistics"/> single player keeps of its one player (its lists, drop and resource points).
 /// The campaign's shop, mission and planet stay the logistics'.
@@ -81,8 +88,15 @@ struct MCCoopCompany
     /// after another leave the campaign's. An image that isn't a save (damaged, cut short) is refused before the load
     /// begins; one the load refuses leaves GlobalLog() with no campaign, as a refused save does.
     /// </summary>
+    /// <remarks>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): with <paramref name="results"/> (a co-op
+    /// seat's results file in the save folder: MCMissionLogisticsBridge::CoopSeatResultsWriter) the image comes back
+    /// from its mission with them, as single player's company after a won mission: the pilots healing, the results
+    /// applied (MCLogistics::ReadCampaignMission), at the next mission with its shop.
+    /// </remarks>
     /// <returns>The company, or why it wasn't read (logged).</returns>
-    static std::expected<MCCoopCompany, std::string> FromImage(std::span<const uint8_t> image);
+    static std::expected<MCCoopCompany, std::string> FromImage(std::span<const uint8_t> image,
+                                                               std::string_view results = {});
 
     /// <summary>The pilots not in the force.</summary>
     std::unique_ptr<MCLogWarriorList> WarriorList;

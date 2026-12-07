@@ -7,6 +7,7 @@
 #include "lib/MCFatal.h"
 #include "linkup/MCFidpMessage.h"
 #include "linkup/MCFidpPlayer.h"
+#include "logistics/MCCoopSession.h"
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCTelemetry.h"
@@ -705,6 +706,8 @@ int32_t MCMultiPlayer::SendEndScenario(int32_t result)
         std::vector<uint16_t> everyUnit(static_cast<size_t>(std::max(NumMovers, 0)));
         std::iota(everyUnit.begin(), everyUnit.end(), uint16_t{0});
         SendCoopUnits(std::nullopt, everyUnit);
+        // (SPEC-coop.md, "After the mission"): the players who finish it, for its earnings and deal.
+        MCCoopSession::MissionEnded();
     }
 
     auto end = StartGuaranteedMessage<MCMPLongMessage>(MCMPMessageType::EndScenario);

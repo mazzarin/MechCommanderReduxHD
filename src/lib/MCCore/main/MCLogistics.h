@@ -392,8 +392,14 @@ public:
     /// campaign: the lists it had emptied stay empty and <see cref="CurrentMission"/> is -1, so nothing returns to them
     /// until a campaign loads. The reports say why it was refused (MCTelemetry::LoadRefused).
     /// </summary>
+    /// <remarks>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op seat's company (CoopSeat) read
+    /// with <paramref name="results"/> (a results file in the save folder, as a mission's "&lt;mission&gt;.pkk") comes back
+    /// from its save's mission with them, as single player's after a won mission: the time passing, the results
+    /// applied, the next mission's shop.
+    /// </remarks>
     int32_t LoadCampaign(std::string_view saveName, std::string_view extension, bool newCampaign, bool loadForce,
-                         MCCampaignLoad kind = MCCampaignLoad::Played);
+                         MCCampaignLoad kind = MCCampaignLoad::Played, std::string_view results = {});
 
     /// <summary>
     /// Port-only (SPEC-menus.md's changes of screen): <see cref="LoadCampaign"/> as a change's pieces, one a step of its

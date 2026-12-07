@@ -392,7 +392,7 @@ namespace
 struct MCLogistics::MCCampaignReading
 {
     MCCampaignReading(MCLogistics& logistics, std::string_view saveName, std::string_view extension, bool newCampaign,
-                      bool loadForce, MCCampaignLoad kind = MCCampaignLoad::Played);
+                      bool loadForce, MCCampaignLoad kind = MCCampaignLoad::Played, std::string_view results = {});
     MCCampaignReading(const MCCampaignReading&) = delete;
     MCCampaignReading& operator=(const MCCampaignReading&) = delete;
     ~MCCampaignReading();
@@ -404,6 +404,11 @@ struct MCLogistics::MCCampaignReading
     bool LoadForce = false;
     /// <summary>Port-only (Redux HD): what the load reads (a co-op seat's company is single player's save, in a session too).</summary>
     MCCampaignLoad Kind = MCCampaignLoad::Played;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op seat's results to come back
+    /// with (LoadCampaign's), the save's mission played; none for any other load.
+    /// </summary>
+    std::string Results;
     MCTelemetry::MCRefusedLoad Read;
     MCPacketFile PacketFile;
     MCFitIniFile File;
@@ -437,13 +442,14 @@ struct MCLogistics::MCCampaignReading
 
 MCLogistics::MCCampaignReading::MCCampaignReading(MCLogistics& logistics, std::string_view saveName,
                                                   std::string_view extension, bool newCampaign, bool loadForce,
-                                                  MCCampaignLoad kind)
+                                                  MCCampaignLoad kind, std::string_view results)
     : Logistics(logistics.weak_from_this())
     , SaveName(saveName)
     , Extension(extension)
     , NewCampaign(newCampaign)
     , LoadForce(loadForce)
     , Kind(kind)
+    , Results(results)
 {
     // The file's kind, for the reports: its extension, without the dot, in lower case.
     std::string fileKind(extension.substr(extension.starts_with('.') ? 1 : 0));
@@ -462,9 +468,9 @@ MCLogistics::MCCampaignReading::~MCCampaignReading()
 }
 
 auto MCLogistics::LoadCampaign(std::string_view saveName, std::string_view extension, bool newCampaign, bool loadForce,
-                               MCCampaignLoad kind) -> int32_t
+                               MCCampaignLoad kind, std::string_view results) -> int32_t
 {
-    MCCampaignReading reading(*this, saveName, extension, newCampaign, loadForce, kind);
+    MCCampaignReading reading(*this, saveName, extension, newCampaign, loadForce, kind, results);
 
     for (const MCCampaignStep& step : CampaignSteps())
     {
@@ -814,6 +820,13 @@ auto MCLogistics::ReadCampaignStart(MCCampaignReading& reading) -> int32_t
 
             savedMission = *number;
             CurrentMission = savedMission;
+
+            // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op seat coming back from
+            // its save's mission, won, goes on to the next, as single player's way back sets it before its load.
+            if (!reading.Results.empty() && reading.Kind == MCCampaignLoad::CoopSeat)
+            {
+                CurrentMission = savedMission + 1;
+            }
         }
         else
         {
@@ -1087,8 +1100,10 @@ auto MCLogistics::ReadCampaignMission(MCCampaignReading& reading) -> int32_t
     else
     {
         // Coming back from a mission: apply its results (the "<mission>.pkk" save the mission wrote).
-        const std::string& resultName = CurrentMission - 1 == -1 ? Mission()->Scenarios[Mission()->CurrentScenario]
-                                                                 : Mission()->Scenarios[CurrentMission - 1];
+        // Port-only (Redux HD): a co-op seat's results are its own file (LoadCampaign's).
+        const std::string& resultName = !reading.Results.empty()   ? reading.Results
+                                        : CurrentMission - 1 == -1 ? Mission()->Scenarios[Mission()->CurrentScenario]
+                                                                   : Mission()->Scenarios[CurrentMission - 1];
         MCPacketFile resultFile;
         result = OpenSave(resultFile, GamePath(SavePath, resultName, ".pkk"));
 

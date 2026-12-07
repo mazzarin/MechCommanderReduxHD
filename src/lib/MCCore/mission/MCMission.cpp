@@ -1950,6 +1950,13 @@ auto MCMission::EndScenarioLeavingWayBack() -> std::function<void()>
         }
     }
 
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op host's results, gathered while the
+    // mission is still there.
+    if (GlobalGameSegment == 0 && MultiPlayer() != nullptr)
+    {
+        MCCoopSession::GatherResults();
+    }
+
     EndScenarioRequested = 0;
     RemoveCallback(ScenarioCallback);
     TacticalInterface()->EndScenario();
@@ -2069,6 +2076,9 @@ auto MCMission::BackToLogistics() -> void
     }
 
     LastLogisticsMissionState = 0;
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op campaign takes its mission's
+    // results (the host's), its session ready for the next room.
+    MCCoopSession::ApplyResults();
     MultiPlayer()->ChatCallback = LogisticsChatCallback;
     State = MCMissionState::Logistics;
     MCMenuScreens::ShowBack(MCMenuScreens::Main(), MCMenuScreens::MCBackWay::InPlace);

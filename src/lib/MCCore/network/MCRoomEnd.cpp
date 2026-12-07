@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "gui/MCScreenFlow.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCMenuScreens.h"
 #include "network/MCRoomEnd.h"
 #include "ui/MCRmlFlow.h"
@@ -365,6 +366,9 @@ namespace
         // with the picks, it leaves them as the host changed them (MCMultiPlayer::TakeMapOptions).
         game.MapOptionsFrom = room.Picks.Mission;
         GlobalLog()->Room.TakePicks(room.Picks);
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op campaign's room goes on to its
+        // mission (the next after a win), every player seated by their key again.
+        MCCoopSession::RoomReopened();
         MCLobbyUpdate::KeepPlacesFor(room.Guests);
     }
 
