@@ -221,6 +221,7 @@
     <ClCompile Include="logistics\MCQuestionWindow.cpp" />
     <ClCompile Include="logistics\MCRegistrySettings.cpp" />
     <ClCompile Include="logistics\MCReportsNotice.cpp" />
+    <ClCompile Include="logistics\MCRoomClassic.cpp" />
     <ClCompile Include="logistics\MCRoomModel.cpp" />
     <ClCompile Include="logistics\MCRoomScreen.cpp" />
     <ClCompile Include="logistics\MCSaves.cpp" />
@@ -808,6 +809,7 @@
     <ClInclude Include="logistics\MCQuestionWindow.h" />
     <ClInclude Include="logistics\MCRegistrySettings.h" />
     <ClInclude Include="logistics\MCReportsNotice.h" />
+    <ClInclude Include="logistics\MCRoomClassic.h" />
     <ClInclude Include="logistics\MCRoomModel.h" />
     <ClInclude Include="logistics\MCRoomScreen.h" />
     <ClInclude Include="logistics\MCSaves.h" />

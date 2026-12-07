@@ -48,9 +48,24 @@ auto MCSmuti::Line() const -> std::string_view
 
 auto MCSmuti::WriteLine(int32_t xPos) -> void
 {
+    Write(xPos, CurY, Line());
+}
+
+auto MCSmuti::Writes() const -> bool
+{
+    return Port.has_value() || Runs.has_value();
+}
+
+auto MCSmuti::Write(int32_t x, int32_t y, std::string_view text) -> void
+{
     if (Port.has_value())
     {
-        Font->WriteString(Port->get().Frame(), xPos, CurY, Line());
+        Font->WriteString(Port->get().Frame(), x, y, text);
+    }
+
+    if (Runs.has_value())
+    {
+        Runs->get().push_back(MCRun{.X = x, .Y = y, .Font = Font, .Text = std::string(text)});
     }
 }
 
@@ -88,9 +103,9 @@ auto MCSmuti::Process(std::string_view text, MCOptionalRef<MCGuiPort> port, int3
     // Writes a character straight into the port at CurX and moves past it.
     auto drawChar = [this](uint8_t c)
     {
-        if (Port.has_value())
+        if (Writes())
         {
-            Font->WriteChar(Port->get().Frame(), CurX, CurY, static_cast<char>(c));
+            Write(CurX, CurY, std::string_view(reinterpret_cast<const char*>(&c), 1));
         }
 
         CurX += Font->Width(c);
@@ -177,9 +192,9 @@ auto MCSmuti::Process(std::string_view text, MCOptionalRef<MCGuiPort> port, int3
                     {
                         // Too wide: write it from the left edge (including the character that overflowed) and carry
                         // that character onto the next line.
-                        if (Port.has_value())
+                        if (Writes())
                         {
-                            Font->WriteString(Port->get().Frame(), 0, CurY, centerText);
+                            Write(0, CurY, centerText);
                         }
 
                         CurX = 0;
@@ -194,9 +209,9 @@ auto MCSmuti::Process(std::string_view text, MCOptionalRef<MCGuiPort> port, int3
 
                         // Original behaviour (OB-070): the overflowing character is drawn at x 0 and then again after
                         // itself.
-                        if (Port.has_value())
+                        if (Writes())
                         {
-                            Font->WriteChar(Port->get().Frame(), 0, CurY, static_cast<char>(c));
+                            Write(0, CurY, std::string_view(reinterpret_cast<const char*>(&c), 1));
                         }
 
                         CurX = Font->Width(c);
@@ -206,9 +221,9 @@ auto MCSmuti::Process(std::string_view text, MCOptionalRef<MCGuiPort> port, int3
                         const int32_t x = (Width - lineWidth) / 2;
                         CurX = x;
 
-                        if (Port.has_value())
+                        if (Writes())
                         {
-                            Font->WriteString(Port->get().Frame(), x, CurY, centerText);
+                            Write(x, CurY, centerText);
                         }
 
                         CurX = Font->Width(centerText) + x;
@@ -255,7 +270,7 @@ auto MCSmuti::Process(std::string_view text, MCOptionalRef<MCGuiPort> port, int3
                             }
 
                             // Original behaviour (OB-163): the line is written but stays in the buffer.
-                            if (Port.has_value() && At(0) != '\0')
+                            if (Writes() && At(0) != '\0')
                             {
                                 Put(LineLength, '\0');
                                 WriteLine(LineStartX);

@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "iface/MCInterfaceTypes.h"
 #include "MCTest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
@@ -538,6 +539,13 @@ namespace MCTestGame
         /// <summary>Set by StartLogistics: the boot's clock moves on with the presents.</summary>
         bool clockFollowsPresents = false;
 
+        /// <summary>
+        /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): set by StartLogistics and StartLobby: the boot shows the
+        /// remade menus (INTERFACE STYLE MODERN), which the menus' tests were written for; a CLASSIC test, or
+        /// BootOptions.Started, sets CLASSIC. A mission's boot keeps the original's (CLASSIC).
+        /// </summary>
+        bool menusBoot = false;
+
         /// <summary>RunGame up to MCGuiSystem::Run, with <paramref name="commandLine"/>, in a hidden window.</summary>
         bool Boot(std::string commandLine);
 
@@ -685,6 +693,7 @@ namespace MCTestGame
         booted = -1;
         // The screen wipes draw frames until a quarter of a second has passed.
         clockFollowsPresents = true;
+        menusBoot = true;
 
         if (!Boot(""))
         {
@@ -721,6 +730,7 @@ namespace MCTestGame
 
         booted = -1;
         clockFollowsPresents = true;
+        menusBoot = true;
 
         if (!Boot(std::string(commandLine)))
         {
@@ -919,6 +929,11 @@ namespace MCTestGame
             if (const std::shared_ptr<MCDisplay> display = MCInput::Display(); display != nullptr)
             {
                 display->OnPresent = Presented;
+
+                if (menusBoot)
+                {
+                    GInterfaceStyle = std::to_underlying(MCInterfaceStyle::Modern);
+                }
 
                 if (BootOptions.Started)
                 {

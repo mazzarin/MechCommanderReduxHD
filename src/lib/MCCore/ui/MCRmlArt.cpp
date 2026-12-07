@@ -367,6 +367,180 @@ namespace
         return picture;
     }
 
+    /// <summary>
+    /// Port-only (CLASSIC's room, MCRmlArt::ClassicTabsScheme): release 12's lettered tabs (its MCMatchOptionsTab). The
+    /// briefing's tab pictures, 13 x 231, two tabs a picture, the top one's word read down it: lsbdw00 OPERATION
+    /// BRIEFING in front of MISSION BRIEFING, lsbdw01 behind it; lsbdw02 MULTIPLAYER CHAT in front of MISSION
+    /// BRIEFING, lsbdw03 behind it.
+    /// </summary>
+    namespace MCLetteredTabs
+    {
+        constexpr std::string_view OperationInFront = "art:logart/lsbdw00";
+        constexpr std::string_view OperationBehind = "art:logart/lsbdw01";
+        constexpr std::string_view ChatInFront = "art:logart/lsbdw02";
+        constexpr std::string_view ChatBehind = "art:logart/lsbdw03";
+        constexpr int32_t Width = 13;
+        constexpr int32_t Height = 231;
+        /// <summary>The first row the tab behind MULTIPLAYER CHAT shows of (the rows above are the front tab's).</summary>
+        constexpr int32_t BehindTop = 122;
+        /// <summary>
+        /// A tab's face, the columns its word is written on (inclusive): in front, or behind. The rows of the bottom
+        /// tab's word (MISSION BRIEFING), and rows of its face with no word above and below it.
+        /// </summary>
+        constexpr std::pair<int32_t, int32_t> FrontFace = {0, 10};
+        constexpr std::pair<int32_t, int32_t> BehindFace = {2, 11};
+        constexpr int32_t OldWordTop = 133;
+        constexpr int32_t OldWordBottom = 216;
+        constexpr std::array<std::pair<int32_t, int32_t>, 2> BlankFaceRows = {{{123, 132}, {217, 225}}};
+        constexpr std::string_view FrontWord = "front";
+
+        /// <summary>A tab's word in the pictures: MULTIPLAYER CHAT, OPERATION BRIEFING, MISSION BRIEFING.</summary>
+        enum class MCWord : uint8_t
+        {
+            Chat,
+            Operation,
+            Mission,
+        };
+
+        /// <summary>A run of MATCH OPTIONS' letters as a word has them: the word and its rows; none, rows of blank face.</summary>
+        struct MCLetters
+        {
+            std::optional<MCWord> Word;
+            int32_t Top = 0;
+            int32_t Rows = 0;
+        };
+
+        /// <summary>MATCH OPTIONS: M, AT and CH from MULTIPLAYER CHAT, OP and TION from OPERATION, S from MISSION.</summary>
+        constexpr std::array Letters = {
+            MCLetters{MCWord::Chat, 18, 8}, MCLetters{MCWord::Chat, 94, 11},      MCLetters{MCWord::Chat, 82, 12},
+            MCLetters{std::nullopt, 0, 3},  MCLetters{MCWord::Operation, 13, 12}, MCLetters{MCWord::Operation, 43, 20},
+            MCLetters{std::nullopt, 0, 1},  MCLetters{MCWord::Mission, 145, 5},
+        };
+
+        /// <summary>The picture with <paramref name="word"/> on the tab in front (<paramref name="front"/>) or behind.</summary>
+        std::string_view PictureOf(MCWord word, bool front)
+        {
+            switch (word)
+            {
+                case MCWord::Chat:
+                    return front ? ChatInFront : ChatBehind;
+                case MCWord::Operation:
+                    return front ? OperationInFront : OperationBehind;
+                case MCWord::Mission:
+                default:
+                    // MISSION BRIEFING is the bottom tab: in front where the top one is behind.
+                    return front ? OperationBehind : OperationInFront;
+            }
+        }
+
+        /// <summary>A row of a tab's face put into the lettered tabs: row <c>From</c> of a picture as row <c>To</c>.</summary>
+        struct MCFaceRow
+        {
+            std::string_view Picture;
+            int32_t From = 0;
+            int32_t To = 0;
+        };
+
+        /// <summary>
+        /// The face rows that letter MATCH OPTIONS on the base picture (MATCH OPTIONS in front: lsbdw03, behind: lsbdw02):
+        /// MISSION BRIEFING wiped with blank rows of the face, then the letters, centred where the old word was.
+        /// </summary>
+        std::vector<MCFaceRow> LetteredRows(bool front, std::string_view base)
+        {
+            std::vector<int32_t> blankRows;
+
+            for (const auto& [first, last] : BlankFaceRows)
+            {
+                for (int32_t row = first; row <= last; ++row)
+                {
+                    blankRows.push_back(row);
+                }
+            }
+
+            std::vector<MCFaceRow> rows;
+
+            for (int32_t row = OldWordTop; row <= OldWordBottom; ++row)
+            {
+                rows.push_back({base, blankRows[static_cast<size_t>(row - OldWordTop) % blankRows.size()], row});
+            }
+
+            int32_t letterRows = 0;
+
+            for (const MCLetters& letters : Letters)
+            {
+                letterRows += letters.Rows;
+            }
+
+            int32_t row = (OldWordTop + OldWordBottom + 1 - letterRows) / 2;
+
+            for (const MCLetters& letters : Letters)
+            {
+                if (letters.Word.has_value())
+                {
+                    for (int32_t offset = 0; offset < letters.Rows; ++offset)
+                    {
+                        rows.push_back({PictureOf(*letters.Word, front), letters.Top + offset, row + offset});
+                    }
+                }
+
+                row += letters.Rows;
+            }
+
+            return rows;
+        }
+    }
+
+    /// <summary>The lettered tabs <c>classic-tabs:</c><paramref name="which"/> names, or why they can't be made.</summary>
+    std::expected<MCArtPicture, std::string> LetteredTabs(std::string_view which)
+    {
+        using namespace MCLetteredTabs;
+        const bool front = which == FrontWord;
+        const std::string_view base = front ? ChatBehind : ChatInFront;
+        const std::vector<MCFaceRow> rows = LetteredRows(front, base);
+        std::map<std::string_view, MCArtPicture> art;
+        art.emplace(base, MCArtPicture{});
+
+        for (const MCFaceRow& row : rows)
+        {
+            art.emplace(row.Picture, MCArtPicture{});
+        }
+
+        for (auto& [name, picture] : art)
+        {
+            std::expected<MCArtPicture, std::string> read = ReadArt(name);
+
+            if (!read)
+            {
+                return std::unexpected(std::format("the lettered tabs' {}: {}", name, read.error()));
+            }
+
+            if (read->Width != Width || read->Height != Height)
+            {
+                return std::unexpected(std::format("the lettered tabs' {} is {}x{}, not {}x{}", name, read->Width,
+                                                   read->Height, Width, Height));
+            }
+
+            picture = std::move(*read);
+        }
+
+        const std::pair<int32_t, int32_t> face = front ? FrontFace : BehindFace;
+        MCArtPicture lettered = art.at(base);
+
+        for (const MCFaceRow& row : rows)
+        {
+            const MCArtPicture& from = art.at(row.Picture);
+            std::copy(from.Pixels.begin() + row.From * Width + face.first,
+                      from.Pixels.begin() + row.From * Width + face.second + 1,
+                      lettered.Pixels.begin() + row.To * Width + face.first);
+        }
+
+        // Behind MULTIPLAYER CHAT only the bottom tab is drawn: the background has the one in front.
+        const int32_t top = front ? 0 : BehindTop;
+        lettered.Pixels.erase(lettered.Pixels.begin(), lettered.Pixels.begin() + top * Width);
+        lettered.Height = Height - top;
+        return lettered;
+    }
+
     /// <summary>The 1998 picture in its colours, premultiplied (its key transparent).</summary>
     std::vector<uint8_t> Coloured(const MCArtPicture& picture)
     {
@@ -1736,12 +1910,15 @@ namespace
         MCFirstUseScope use(
             MCFirstUseKind::Unpack, [source] { return std::format("a menus' picture: {}", source); }, 0);
 
-        if (!IsGameArt(source))
+        const bool lettered = source.starts_with(MCRmlArt::ClassicTabsScheme);
+
+        if (!IsGameArt(source) && !lettered)
         {
             return LoadAppArt(source, hd, files);
         }
 
-        const std::expected<MCArtPicture, std::string> picture = ReadArt(source);
+        const std::expected<MCArtPicture, std::string> picture =
+            lettered ? LetteredTabs(source.substr(MCRmlArt::ClassicTabsScheme.size())) : ReadArt(source);
 
         if (!picture)
         {
@@ -1948,7 +2125,9 @@ namespace MCRmlArt
 
             std::string key = KeyOf(source, hd);
 
-            if (source.empty() || source.starts_with(MCRmlRecorder::LiveScheme) || state.Given.contains(key))
+            // Port-only (CLASSIC): the lettered tabs are made from two pictures each, at their first draw.
+            if (source.empty() || source.starts_with(MCRmlRecorder::LiveScheme) ||
+                source.starts_with(MCRmlArt::ClassicTabsScheme) || state.Given.contains(key))
             {
                 continue;
             }

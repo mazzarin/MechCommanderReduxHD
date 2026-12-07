@@ -2,6 +2,8 @@
 
 #include "ui/MCRmlRecorder.h"
 
+class MCGuiFont;
+
 namespace Rml
 {
     class FontEngineInterface;
@@ -34,6 +36,9 @@ namespace MCRmlGameFonts
 
     /// <summary>The font engine to give RmlUi before it starts (it lives until RmlUi has shut down).</summary>
     std::unique_ptr<Rml::FontEngineInterface> MakeEngine();
+
+    /// <summary>The family of one of the game's fonts (<c>mc-white10</c>); empty for a font not loaded as one.</summary>
+    std::string FamilyOf(const MCGuiFont& font);
 
     /// <summary>Whether <paramref name="source"/> is a glyph picture's (<see cref="Scheme"/>).</summary>
     bool Names(std::string_view source);

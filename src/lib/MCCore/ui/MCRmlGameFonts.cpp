@@ -595,6 +595,14 @@ std::unique_ptr<Rml::FontEngineInterface> MCRmlGameFonts::MakeEngine()
     return std::make_unique<MCEngine>();
 }
 
+std::string MCRmlGameFonts::FamilyOf(const MCGuiFont& font)
+{
+    const auto& fonts = NamedFonts();
+    const auto named =
+        std::ranges::find_if(fonts, [&font](const MCNamedFont& named) { return named.Font.get().get() == &font; });
+    return named != fonts.end() ? std::format("{}{}", FamilyPrefix, named->Stem) : std::string();
+}
+
 bool MCRmlGameFonts::Names(std::string_view source)
 {
     return source.starts_with(Scheme);

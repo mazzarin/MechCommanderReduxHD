@@ -88,6 +88,15 @@ namespace MCRmlArt
     std::string TerrainPicture(std::string_view map);
 
     /// <summary>
+    /// Port-only (CLASSIC's room, ui/MCRmlClassic.h): the two tabs at the room's chat with the bottom one's word MATCH
+    /// OPTIONS, as release 12 lettered them from the briefing's tabs' letters (lsbdw00 to lsbdw03):
+    /// <c>classic-tabs:front</c> (MATCH OPTIONS in front, MULTIPLAYER CHAT behind, the whole picture) or
+    /// <c>classic-tabs:behind</c> (MATCH OPTIONS behind: its tab's rows, the background having the one in front). With
+    /// HD art, the pack's copy found by their pixels, as any picture's.
+    /// </summary>
+    inline constexpr std::string_view ClassicTabsScheme = "classic-tabs:";
+
+    /// <summary>
     /// The picture <paramref name="source"/> names, with its HD copy when <paramref name="hd"/> and the pack has one;
     /// why not, for a source that isn't a picture's or one the game can't read.
     /// </summary>

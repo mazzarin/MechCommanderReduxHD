@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "logistics/MCRoomScreen.h"
 #include "gui/MCScreenFlow.h"
+#include "iface/MCInterfaceTypes.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCChatView.h"
@@ -163,9 +164,21 @@ namespace
     }
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the room's document in the style INTERFACE STYLE picks:
+    /// release 12's room (MCRoomClassic) or the remade one.
+    /// </summary>
+    const char* StyleDocument()
+    {
+        return InterfaceStyle() == MCInterfaceStyle::Classic ? MCRoomClassic::Document : RoomDocument;
+    }
+}
+
 MCRoomScreen::MCRoomScreen()
 {
-    SetDocument(RoomDocument);
+    SetDocument(StyleDocument());
     Keys = {{std::string(EnterKey), std::string(SayWord)}, {std::string(EscapeKey), std::string(LeaveWord)}};
     Back = [] { MCScreenFlow::Back(); };
 }
@@ -223,6 +236,12 @@ void MCRoomScreen::MakeModels(Rml::Context& context)
     model.Value("start_word", _StartWord);
     model.Value("start_on", _StartOn);
 
+    if (DocumentPath() == MCRoomClassic::Document)
+    {
+        _Classic = std::make_unique<MCRoomClassic>(*this);
+        _Classic->Bind(model);
+    }
+
     // A card's TEAM 1 and TEAM 2, and its drag onto a team's place or back to the players on no team.
     const auto argument = [](const Rml::VariantList& arguments, size_t at)
     { return arguments.size() > at ? arguments[at].Get<int>() : 0; };
@@ -244,6 +263,21 @@ void MCRoomScreen::MakeModels(Rml::Context& context)
 
 void MCRoomScreen::OnLoaded(Rml::ElementDocument& document)
 {
+    // Port-only (CLASSIC): its RP boxes and chat box; the rest are its model's events.
+    if (_Classic != nullptr)
+    {
+        for (const int8_t team : {MCRoomModel::Team1, MCRoomModel::Team2})
+        {
+            OnText(MCRoomClassic::PointsId(static_cast<size_t>(team - MCRoomModel::Team1)),
+                   [this, team](const std::string& typed, bool /*enter*/) { _Classic->TypedPoints(team, typed); });
+        }
+
+        _SayBox = document.GetElementById(SayId) != nullptr ? document.GetElementById(SayId)->GetObserverPtr()
+                                                            : Rml::ObserverPtr<Rml::Element>();
+        OnChatLine(SayId, [this](const std::string& line) { _Classic->Said(line); });
+        return;
+    }
+
     const auto kept = [&document](const char* id)
     {
         Rml::Element* element = document.GetElementById(id);
@@ -346,6 +380,12 @@ void MCRoomScreen::OnLoaded(Rml::ElementDocument& document)
 
 MCOptionalRef<Rml::Element> MCRoomScreen::FirstFocus(Rml::ElementDocument& document)
 {
+    // Port-only (CLASSIC): release 12's room gave no box the keys until one was clicked (so no caret blinks).
+    if (DocumentPath() == MCRoomClassic::Document)
+    {
+        return std::nullopt;
+    }
+
     // The chat's box: what a player in a room does most (the host's BEGIN PLANNING is a click or a Tab away).
     Rml::Element* say = document.GetElementById(SayId);
     return say != nullptr ? MCOptionalRef<Rml::Element>(*say) : std::nullopt;
@@ -375,6 +415,12 @@ void MCRoomScreen::OnShow()
     ShowRoom();
     ShowControls();
 
+    if (_Classic != nullptr && _Model != nullptr)
+    {
+        _Classic->OnShow();
+        _Classic->Show(*_Model, ClassicFoot());
+    }
+
     if (_Model != nullptr)
     {
         _Model->Changed();
@@ -399,6 +445,7 @@ void MCRoomScreen::OnDestroy()
         question->Close();
     }
 
+    _Classic.reset();
     _Model.reset();
     MCRmlScreen::OnDestroy();
 }
@@ -415,6 +462,23 @@ void MCRoomScreen::OnFrame()
     ShowRoom();
     ShowControls();
     ShowCardKeys();
+
+    if (_Classic != nullptr && _Model != nullptr)
+    {
+        _Classic->Show(*_Model, ClassicFoot());
+    }
+}
+
+MCRoomClassic::MCFoot MCRoomScreen::ClassicFoot() const
+{
+    // The update's line as release 12's room said it, in 1998's capitals, while nobody is waited for.
+    const bool updateShows = GlobalLog() != nullptr && Room().StartWaits.empty() && MCLobbyUpdate::InRoom();
+    return MCRoomClassic::MCFoot{.Hosting = _Hosting,
+                                 .CanTeams = _CanTeams,
+                                 .CanForces = _CanForces,
+                                 .CanBegin = _LetsIn ? _CanLetIn : _CanBegin,
+                                 .CanTeamChat = _CanTeamChat,
+                                 .Update = updateShows ? UpdateLineText() : std::string()};
 }
 
 bool MCRoomScreen::OnKey(int key, int /*modifiers*/)
@@ -1126,6 +1190,14 @@ namespace
 
 void ShowRoomScreen()
 {
+    // Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the room in the style INTERFACE STYLE picks as it opens; one
+    // made in the other style is made again.
+    if (const std::shared_ptr<MCRoomScreen> made = Made().Lock();
+        made != nullptr && !made->Shown() && made->DocumentPath() != StyleDocument())
+    {
+        made->Close();
+    }
+
     MCRmlFlow::Needed(Made(), "the room").Show();
 }
 
