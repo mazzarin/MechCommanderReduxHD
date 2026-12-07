@@ -9511,6 +9511,101 @@ TEST_CASE_ISOLATED("game: with HDFootprints a walking mech's footprints land und
 }
 
 /// <summary>
+/// With HDStops a walking mech is drawn at the height of the ground its planted foot stands on
+/// (MCMechActor::StepDrawnHeight), where the 1998 art draws it at the ground's under its middle, so on a slope its
+/// planted foot sinks below its print or floats over it as it walks on: mission 1's mech, walking a leg each of 8 ways
+/// with HDFootprints (a print at the ground's height under the foot), is drawn at each print's height as the foot comes
+/// down and still a third of the way to the next step; stepping up or down to the next foot's over the half step before
+/// it comes down, its height drawn moves in a frame no more than a few times the most the ground under its middle
+/// does (a frame's rise on the walk's steepest slope). Without, at the ground's under its middle, off its last print by
+/// the walk's slopes.
+/// </summary>
+TEST_CASE_ISOLATED("game: with HDStops a walking mech is drawn at the height of the ground its planted foot stands on")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const PlayerMech player = OwnPlayerMech();
+    constexpr int32_t Legs = 8;
+    constexpr int32_t PerLeg = 6;
+    // World units, a window pixel each: the most the height drawn lies off a print (the print is made where the foot is
+    // on the frame its legs reach the foot's, up to a frame's ground past where it came down: on a slope, its rise).
+    constexpr float OnPrint = 1.5f;
+    // The least the 1998 height lies off its last print somewhere on the walk.
+    constexpr float OffPrint = 2.0f;
+    // The most the height drawn moves in a frame, of the most the mech's own height does: a step's rise over the half
+    // step before the foot comes down, eased.
+    constexpr float MostStepShare = 3.5f;
+    std::optional<float> mostStepOriginal;
+    GHdFootprints = 1;
+
+    for (const int hd : {0, 1})
+    {
+        MCTest::Scope scope(std::format("HDStops {}", hd));
+        GHdStops = hd;
+        // The height drawn each frame since the last print.
+        std::vector<float> since;
+        std::optional<float> lastHeight;
+        std::optional<MadePrint> last;
+        float mostStep = 0.0f;
+        float mostLanding = 0.0f;
+        float mostHalfway = 0.0f;
+        size_t halfways = 0;
+
+        const auto step = [&]()
+        {
+            Eye()->SetPosition(player.Mech->GetPosition());
+            MCTestGame::RunFrame(FrameSeconds);
+            const float height = player.Mech->GetPosition().Z + player.Actor->DrawnLift;
+            mostStep = lastHeight.has_value() ? std::max(mostStep, std::fabs(height - *lastHeight)) : mostStep;
+            lastHeight = height;
+            since.push_back(height);
+        };
+
+        WalkPrinting(player, Legs, PerLeg, step,
+                     [&](const MadePrint& made)
+                     {
+                         const float height = made.Mech.Z + player.Actor->DrawnLift;
+                         mostLanding = std::max(mostLanding, std::fabs(height - made.Print.Z));
+
+                         if (last.has_value() && last->Leg == made.Leg && since.size() >= 2)
+                         {
+                             mostHalfway = std::max(mostHalfway, std::fabs(since[since.size() / 3] - last->Print.Z));
+                             ++halfways;
+                         }
+
+                         last = made;
+                         since.clear();
+                     });
+
+        std::cout << std::format(
+            "  HDStops {}: off the landing foot's print at most {:.2f}, the planted foot's a third of "
+            "the way on {:.2f} ({} steps), the most a frame moved {:.2f}\n",
+            hd, mostLanding, mostHalfway, halfways, mostStep);
+        CHECK(halfways >= static_cast<size_t>(Legs));
+
+        if (hd != 0)
+        {
+            CHECK(mostLanding < OnPrint);
+            CHECK(mostHalfway < OnPrint);
+            REQUIRE(mostStepOriginal.has_value());
+            CHECK(mostStep < *mostStepOriginal * MostStepShare);
+        }
+        else
+        {
+            CHECK(mostHalfway > OffPrint);
+            mostStepOriginal = mostStep;
+        }
+    }
+
+    GHdStops = 0;
+    GHdFootprints = 0;
+}
+
+/// <summary>
 /// With HDTurns a mech's drawn facing (MCMechActor::TurnedFacing) follows its own, eased: mission 1's mech, walking a
 /// leg then turned 120 degrees onto another, is drawn turning no faster than TurnEaseRate (or kept within TurnLagMost),
 /// lags its facing by more than a facing's width (~21 degrees) as it turns, and catches up once it walks straight; with

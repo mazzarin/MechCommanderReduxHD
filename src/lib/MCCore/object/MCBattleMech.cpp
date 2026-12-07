@@ -1039,16 +1039,13 @@ namespace
     }
 
     /// <summary>
-    /// Leaves a footprint at hot spot offset (<paramref name="offsetX"/>, <paramref name="offsetY"/>) turned by
-    /// -<paramref name="angle"/> degrees, rotation <paramref name="direction"/> (of 16), with a step sound. Port-only
-    /// (HD particles, HD weather): the foot splashes in water or a puddle.
+    /// Leaves a footprint where <paramref name="foot"/> steps, its offset turned by -<paramref name="angle"/> degrees,
+    /// rotation <paramref name="direction"/> (of 16), with a step sound. Port-only (HD particles, HD weather): the foot
+    /// splashes in water or a puddle.
     /// </summary>
-    void MakeFootprint(MCBattleMech& mech, float offsetX, float offsetY, float angle, int32_t direction)
+    void MakeFootprint(MCBattleMech& mech, const MCFootStep& foot, float angle, int32_t direction)
     {
-        RotateXY(offsetX, offsetY, -angle);
-        MCVector3D printPos;
-        printPos.X = offsetX * 20.0f + mech.Position.X;
-        printPos.Y = offsetY * 20.0f + mech.Position.Y;
+        MCVector3D printPos = mech.FootPoint(foot, angle);
         // OB-280 (fixed with HDFootprints): the original made a print at the mech's height, the ground's under its
         // middle, so on a slope it was drawn off the ground under it, and off the foot (about 5 pixels).
         printPos.Z = GHdFootprints != 0 ? MCTerrain::GetTerrainElevation(printPos) : mech.Position.Z;
@@ -1080,6 +1077,84 @@ namespace
 
         return direction;
     }
+
+    /// <summary>A foot hot spot's offset, in the packet's units, is this many world units.</summary>
+    constexpr float FootOffsetScale = 20.0f;
+    /// <summary>The walking gestures (their prints re-armed once past them).</summary>
+    constexpr std::array<int32_t, 3> WalkingGestures = {4, 7, 11};
+    /// <summary>The degrees of one of the facings the original snapped a foot's offset to.</summary>
+    constexpr float SnappedFacingDegrees = 40.0f;
+}
+
+auto MCBattleMech::DrawnFeet(bool asDrawn) const -> std::optional<MCDrawnFeet>
+{
+    const auto& actor = static_cast<const MCMechActor&>(*Appearance);
+    const auto& mechType = TypeAs<MCBattleMechType>();
+    const int32_t gestureNow = actor.DrawnGesture();
+    const uint32_t packetIndex = MCMechActor::GetHotSpotIndex(static_cast<uint32_t>(gestureNow));
+
+    // The original's test let the index equal the packet count, reading the 32 bytes past the data.
+    if (packetIndex >= mechType.NumHotSpotPackets)
+    {
+        return std::nullopt;
+    }
+
+    // A packet is 8 values of 4 bytes: the first foot's frame (int), its x, y offsets (floats), one unused, then the
+    // same for the second foot.
+    const std::span<const uint8_t> packet =
+        std::span<const uint8_t>(mechType.HotSpotData).subspan(packetIndex * 0x20, 0x20);
+    MCFrameOfRef frame = Frame;
+    const float stepFacing = FrameFacing(frame);
+    const auto snapped =
+        static_cast<int32_t>(std::floor(static_cast<double>(stepFacing * (1.0f / SnappedFacingDegrees))));
+    // OB-185 (fixed with HDFootprints): the original printed a foot as its legs came within two frames of its frame, so
+    // two early, behind the foot by that much walking; turned the foot's offset by the facing floored to 40 degrees
+    // (its legs' 9 stored facings taken for the whole circle; they're mirrored to 17), as much as 40 degrees off the
+    // legs as drawn; and took the legs as mirrored left of straight ahead and straight back, which are drawn
+    // unmirrored, printing each foot at the other's place there. A print could land between the feet. With HDFootprints
+    // a foot prints at its frame (or up to two after, should frames be skipped), turned and mirrored as its legs are
+    // drawn (with HDTurns, as last drawn in this gesture, eased, maybe as a turn middle; else as drawn at the eased
+    // facing).
+    const bool drawnInGesture = GHdTurns != 0 && actor.DrawnLegs.has_value() && actor.DrawnLegsGesture == gestureNow;
+    const float legsFacing = GHdTurns != 0 && actor.TurnedFacing.has_value() ? *actor.TurnedFacing : stepFacing;
+    const std::optional<MCDrawnFacing> drawn = !asDrawn ? std::nullopt
+                                               : drawnInGesture
+                                                   ? actor.DrawnLegs
+                                                   : actor.MechTree->DrawnFacing(gestureNow, 0, legsFacing);
+    // A mirrored actor swaps the feet's offsets. (The original also checks, dead, for a half turn.)
+    const int mirrored = drawn.has_value() ? drawn->Mirrored : actor.Reverse[0] != 0;
+    const size_t firstOffset = mirrored ? 5 : 1;
+    const size_t secondOffset = mirrored ? 1 : 5;
+    MCDrawnFeet feet;
+    feet.Gesture = gestureNow;
+    feet.Feet[0] = MCFootStep{HotSpotValue<int32_t>(packet, 0), HotSpotValue<float>(packet, firstOffset),
+                              HotSpotValue<float>(packet, firstOffset + 1)};
+    feet.Feet[1] = MCFootStep{HotSpotValue<int32_t>(packet, 4), HotSpotValue<float>(packet, secondOffset),
+                              HotSpotValue<float>(packet, secondOffset + 1)};
+    feet.Degrees = drawn.has_value() ? drawn->Degrees : static_cast<float>(snapped) * SnappedFacingDegrees;
+    // The original turned the first foot's print's shape by the exact facing.
+    feet.PrintDegrees = drawn.has_value() ? drawn->Degrees : stepFacing;
+    feet.AsDrawn = drawn.has_value();
+    return feet;
+}
+
+auto MCDrawnLift(const MCGameObject& object) -> float
+{
+    if (object.ObjectClass != MCObjectClass::BattleMech)
+    {
+        return 0.0f;
+    }
+
+    const auto& mech = static_cast<const MCBattleMech&>(object);
+    return mech.Appearance != nullptr ? static_cast<const MCMechActor&>(*mech.Appearance).ShownLift() : 0.0f;
+}
+
+auto MCBattleMech::FootPoint(const MCFootStep& foot, float degrees) const -> MCVector3D
+{
+    float offsetX = foot.X;
+    float offsetY = foot.Y;
+    RotateXY(offsetX, offsetY, -degrees);
+    return MCVector3D(offsetX * FootOffsetScale + Position.X, offsetY * FootOffsetScale + Position.Y, Position.Z);
 }
 
 auto MCBattleMech::Update() -> int32_t
@@ -1428,48 +1503,15 @@ auto MCBattleMech::Update() -> int32_t
         // is re-armed by the walking gestures once past it. Port-only (HDStops): as the legs are drawn.
         if (visibleNow != 0 && FootPrints != 0 && gesture != 20 && IsRevealed() != 0)
         {
-            const int32_t gestureNow = actor.DrawnGesture();
-            const uint32_t packetIndex = MCMechActor::GetHotSpotIndex(static_cast<uint32_t>(gestureNow));
-            const int32_t frameNow = actor.DrawnLegsFrame();
-
-            // The original's test let the index equal the packet count, reading the 32 bytes past the data.
-            if (packetIndex < mechType.NumHotSpotPackets)
+            if (const std::optional<MCDrawnFeet> feet = DrawnFeet(GHdFootprints != 0); feet.has_value())
             {
-                // A packet is 8 values of 4 bytes: the first foot's frame (int), its x, y offsets (floats), one
-                // unused, then the same for the second foot.
-                const std::span<const uint8_t> packet =
-                    std::span<const uint8_t>(mechType.HotSpotData).subspan(packetIndex * 0x20, 0x20);
-                const int walking = gestureNow == 4 || gestureNow == 7 || gestureNow == 11;
-                const float stepFacing = FrameFacing(Frame);
-                const auto snapped = static_cast<int32_t>(std::floor(static_cast<double>(stepFacing * 0.025f)));
-                // OB-185 (fixed with HDFootprints): the original printed a foot as its legs came within two frames of
-                // its frame, so two early, behind the foot by that much walking; turned the foot's offset by the
-                // facing floored to 40 degrees (its legs' 9 stored facings taken for the whole circle; they're
-                // mirrored to 17), as much as 40 degrees off the legs as drawn; and took the legs as mirrored left of
-                // straight ahead and straight back, which are drawn unmirrored, printing each foot at the other's
-                // place there. A print could land between the feet. With HDFootprints a foot prints at its frame (or
-                // up to two after, should frames be skipped), turned and mirrored as its legs are drawn (with HDTurns,
-                // as last drawn in this gesture, eased, maybe as a turn middle; else as drawn at the eased facing).
-                const bool drawnInGesture =
-                    GHdTurns != 0 && actor.DrawnLegs.has_value() && actor.DrawnLegsGesture == gestureNow;
-                const float legsFacing =
-                    GHdTurns != 0 && actor.TurnedFacing.has_value() ? *actor.TurnedFacing : stepFacing;
-                const std::optional<MCDrawnFacing> drawn = GHdFootprints == 0 ? std::nullopt
-                                                           : drawnInGesture
-                                                               ? actor.DrawnLegs
-                                                               : actor.MechTree->DrawnFacing(gestureNow, 0, legsFacing);
-                // A mirrored actor swaps the feet's offsets. (The original also checks, dead, for a half turn.)
-                const int mirrored = drawn.has_value() ? drawn->Mirrored : actor.Reverse[0] != 0;
-                const size_t firstOffset = mirrored ? 1 : 5;
-                const size_t secondOffset = mirrored ? 5 : 1;
-                const int32_t firstFrame = HotSpotValue<int32_t>(packet, 0);
-                const int32_t secondFrame = HotSpotValue<int32_t>(packet, 4);
-                const float angle = drawn.has_value() ? drawn->Degrees : static_cast<float>(snapped) * 40.0f;
-                const int32_t earliest = drawn.has_value() ? 0 : FootFrameSlack;
+                const bool walking = std::ranges::contains(WalkingGestures, feet->Gesture);
+                const int32_t frameNow = actor.DrawnLegsFrame();
+                const int32_t earliest = feet->AsDrawn ? 0 : FootFrameSlack;
                 const auto atStep = [&](int32_t footFrame)
                 { return footFrame - earliest <= frameNow && frameNow <= footFrame + FootFrameSlack; };
 
-                if (!atStep(secondFrame))
+                if (!atStep(feet->Feet[1].Frame))
                 {
                     if (walking)
                     {
@@ -1479,11 +1521,10 @@ auto MCBattleMech::Update() -> int32_t
                 else if (SecondStepPrinted == 0)
                 {
                     SecondStepPrinted = true;
-                    MakeFootprint(*this, HotSpotValue<float>(packet, firstOffset),
-                                  HotSpotValue<float>(packet, firstOffset + 1), angle, FootprintDirection(angle));
+                    MakeFootprint(*this, feet->Feet[1], feet->Degrees, FootprintDirection(feet->Degrees));
                 }
 
-                if (!atStep(firstFrame))
+                if (!atStep(feet->Feet[0].Frame))
                 {
                     if (walking)
                     {
@@ -1493,10 +1534,7 @@ auto MCBattleMech::Update() -> int32_t
                 else if (FirstStepPrinted == 0)
                 {
                     FirstStepPrinted = true;
-                    // The original turned this print's shape by the exact facing.
-                    const int32_t direction = FootprintDirection(drawn.has_value() ? drawn->Degrees : stepFacing);
-                    MakeFootprint(*this, HotSpotValue<float>(packet, secondOffset),
-                                  HotSpotValue<float>(packet, secondOffset + 1), angle, direction);
+                    MakeFootprint(*this, feet->Feet[0], feet->Degrees, FootprintDirection(feet->PrintDegrees));
                 }
             }
         }

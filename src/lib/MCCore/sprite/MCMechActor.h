@@ -323,6 +323,33 @@ public:
     void StepDrawnStride(const MCBattleMech& mech);
 
     /// <summary>
+    /// Port-only (HDStops): lifts the mech as drawn (<see cref="DrawnLift"/>) to the ground its planted foot stands on,
+    /// where the 1998 art draws it at the ground under its middle with its feet for flat ground, so on a slope the
+    /// planted foot sinks into it or floats over it as the mech walks on. Walking or running, at the height of the
+    /// ground under the foot that last stepped (its step put back by the ground covered since:
+    /// <see cref="PlantedLift"/>), eased to the next foot's as that comes down (<see cref="LandingEaseShare"/>), so the
+    /// body steps up and down a hill; eased in and out over <see cref="LiftEaseSeconds"/> as the mech starts and stops.
+    /// </summary>
+    void StepDrawnHeight(const MCBattleMech& mech);
+
+    /// <summary>
+    /// Port-only (HDStops): walking or running as drawn, how far the ground under its planted foot is above the mech's
+    /// height, eased to the next foot's as that comes down; none in another gesture, or with legs the strides table
+    /// doesn't know (MCDrawnStrideMetres). The planted foot's ground is taken as it comes down (<see cref="Planted"/>),
+    /// so a turn of the legs while it's down doesn't move it.
+    /// </summary>
+    std::optional<float> PlantedLift(const MCBattleMech& mech);
+
+    /// <summary>
+    /// Port-only (HDStops): the legs' frame, and how far into it, as the mech plays them: the stride drawn on's, else
+    /// its own by its time in the frame.
+    /// </summary>
+    float LegsAt() const;
+
+    /// <summary>Port-only (HDStops): the lift the mech is drawn at (<see cref="DrawnLift"/>), but jumping.</summary>
+    float ShownLift() const;
+
+    /// <summary>
     /// Port-only (HDStops): plays the stride drawn on <paramref name="frames"/> of its gestures' frames toward gesture
     /// <paramref name="goal"/> (a stride, or standing), through the tree's art between them, leaving a stride where the
     /// mech left it; <paramref name="settling"/>, a start or a walk speeding up goes back the way it came.
@@ -553,6 +580,39 @@ public:
     /// (<see cref="StepDrawnStride"/> takes it).
     /// </summary>
     std::optional<MCPacedStop> PacedStop;
+    /// <summary>
+    /// Port-only (HDStops): the foot a walking or running mech stands on, and the ground's height under it.
+    /// </summary>
+    struct PlantedFoot
+    {
+        int32_t Gesture = 0;
+        size_t Foot = 0;
+        float Height = 0.0f;
+    };
+
+    /// <summary>Port-only (HDStops): the foot the mech last stood on (<see cref="PlantedLift"/>).</summary>
+    std::optional<PlantedFoot> Planted;
+    /// <summary>Port-only (HDStops): the way the mech last moved, along the ground (a unit long).</summary>
+    std::optional<std::array<float, 2>> MovedWay;
+    /// <summary>
+    /// Port-only (HDStops): how far above the mech's height (the ground's under its middle) it is drawn, world units
+    /// (a window pixel each, up): <see cref="StepDrawnHeight"/>'s.
+    /// </summary>
+    float DrawnLift = 0.0f;
+    /// <summary>Port-only (HDStops): how far the lift is eased in, 0 to 1 (<see cref="LiftEaseSeconds"/>).</summary>
+    float LiftShare = 0.0f;
+    /// <summary>Port-only (HDStops): the lift the mech last walked or ran at, eased out as it stops.</summary>
+    float WalkLift = 0.0f;
+
+    /// <summary>
+    /// Port-only (HDStops): the seconds the lift eases in over as the mech walks off, and out as it stops.
+    /// </summary>
+    static constexpr float LiftEaseSeconds = 0.3f;
+    /// <summary>
+    /// Port-only (HDStops): the share of a walk's or run's frames over which the height eases to the next foot's before
+    /// it comes down.
+    /// </summary>
+    static constexpr float LandingEaseShare = 0.25f;
 };
 
 /// <summary>
