@@ -11,6 +11,7 @@
 #include "lib/MCDice.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCGameStrings.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCCollisionSystem.h"
@@ -39,6 +40,8 @@ namespace
     constexpr double EighthTurn = 0x1.921fb5443e88cp-1;
     /// <summary>Radians to degrees at float precision, as TrainCar::relFacingTo uses it.</summary>
     constexpr double RadiansToDegreesFloat = 0x1.ca5dc2p+5;
+    /// <summary>A destroyed object's status (MCGameObject::IsDestroyed).</summary>
+    constexpr int32_t DestroyedStatus = 2;
 
     /// <summary>Turns <paramref name="frame"/> about its up axis by the angle of sine <paramref name="s"/>.</summary>
     void TurnFrame(MCFrameOfRef& frame, float s, float c)
@@ -202,15 +205,17 @@ auto MCTrainCar::Update() -> int32_t
 {
     JustCreated = false;
     bool visibleNow = false;
+    // Port-only (Redux HD): a co-op guest's car blows up and is wrecked as the host's (HostDecides).
+    const bool decides = !HostDecides();
 
     if (!Wrecked)
     {
         // Damaged past half (or, from 10 points up, by chance) the car blows up and jumps the rails.
         const auto& carType = TypeAs<MCTrainCarType>();
         const int32_t maxDamage = carType.Damage;
-        bool blowUp = static_cast<float>(maxDamage / 2) <= DamageTaken;
+        bool blowUp = decides && static_cast<float>(maxDamage / 2) <= DamageTaken;
 
-        if (!blowUp && 10.0f <= DamageTaken)
+        if (decides && !blowUp && 10.0f <= DamageTaken)
         {
             // Original behaviour (OB-024): the roll derails the car when its damage percentage is BELOW the roll, so
             // lightly damaged cars go more often.
@@ -238,7 +243,7 @@ auto MCTrainCar::Update() -> int32_t
         {
             const uint32_t overlayType = GameMap().Map[GameMap().Width * tileR + tileC].Overlay & 0x7f;
 
-            if (overlayType == 0x38 || overlayType == 0x3a)
+            if (decides && (overlayType == 0x38 || overlayType == 0x3a))
             {
                 Wrecked = true;
                 Derailed = true;
@@ -329,7 +334,9 @@ auto MCTrainCar::HandleWeaponHit(MCWeaponShotInfo& shotInfo, int addMultiplayChu
         const float remaining = Damage - shotInfo.Damage;
         Damage = remaining;
 
-        if (remaining <= 0.0f)
+        // Port-only (Redux HD): a co-op guest's car is destroyed as the host's (HostDecides), which jumps the rails by its
+        // own dice and its own train's speed.
+        if (remaining <= 0.0f && !HostDecides())
         {
             // Destroyed: it jumps the rails and leaves its train.
             Status = 2;
@@ -378,11 +385,16 @@ auto MCTrainCar::Derail(float angle) -> void
         behind->Derail(-angle);
     }
 
+    LeaveRails(*oldTrain, angle);
+}
+
+auto MCTrainCar::LeaveRails(MCTrain& oldTrain, float angle) -> void
+{
     // Port fix: the neighbour's derail can split the old train and take it out of the list (the original freed it,
     // then called RemoveCar on it). Only a train the manager still runs is used.
-    if (TrainManager().Holds(*oldTrain))
+    if (TrainManager().Holds(oldTrain))
     {
-        oldTrain->RemoveCar(*this, false);
+        oldTrain.RemoveCar(*this, false);
     }
 
     // Slew it round: a random swing (Faithful: -50..0 whichever side it was hit, 1..100 when head on).
@@ -452,6 +464,85 @@ auto MCTrainCar::Derail(float angle) -> void
 
     MCVector3D where = GetPosition();
     CreateExplosion(MineExplosion, where, 0.0f, 0.0f);
+}
+
+auto MCTrainCar::HostDecides() -> bool
+{
+    return MultiPlayer() != nullptr && MultiPlayer()->IsServer == 0 && MCCoopIds::InForce();
+}
+
+auto MCTrainCar::TakeHostPlace(MCVector3D position, std::optional<std::pair<float, float>> speeds) -> void
+{
+    const std::shared_ptr<MCTrain> train = Train.lock();
+
+    if (Derailed || train == nullptr)
+    {
+        SetPosition(position);
+        return;
+    }
+
+    // Each car on the rails as the train's own move takes it (MCTrain::Update): its cells freed, moved, its new ones
+    // locked.
+    const MCVector3D offset = position - GetPosition();
+
+    for (const std::shared_ptr<MCTrainCar>& car : train->PinCars())
+    {
+        if (car->Derailed)
+        {
+            continue;
+        }
+
+        LockTrackCells(*car, train->TrackDirection, 0);
+        MCVector3D moved = car->GetPosition() + offset;
+        car->SetPosition(moved);
+        LockTrackCells(*car, train->TrackDirection, 1);
+    }
+
+    if (speeds.has_value())
+    {
+        train->Speed = speeds->first;
+        train->DesiredSpeed = speeds->second;
+    }
+}
+
+auto MCTrainCar::DerailAsHost() -> void
+{
+    const std::shared_ptr<MCTrain> train = Train.lock();
+
+    if (Derailed || train == nullptr)
+    {
+        Derailed = true;
+        return;
+    }
+
+    LockTrackCells(*this, train->TrackDirection, 0);
+    Derailed = true;
+    LeaveRails(*train, LastHitAngle);
+}
+
+auto MCTrainCar::DestroyAsHost() -> void
+{
+    if (IsDestroyed() != 0)
+    {
+        return;
+    }
+
+    Status = DestroyedStatus;
+    DerailAsHost();
+    Speed = 0.0f;
+    ObjType->HandleDestruction(*this, 0);
+}
+
+auto MCTrainCar::WreckAsHost() -> void
+{
+    if (Wrecked)
+    {
+        return;
+    }
+
+    DerailAsHost();
+    Wrecked = true;
+    CollisionsOn = 0;
 }
 
 auto MCTrainCar::MineCheck() -> void

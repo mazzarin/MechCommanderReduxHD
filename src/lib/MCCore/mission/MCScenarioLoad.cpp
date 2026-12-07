@@ -1593,6 +1593,11 @@ auto MCScenario::CreatePartObject(int32_t partNumber) -> void
             MultiPlayer()->AddToLocalMovers(mover);
         }
     }
+    else if (MultiPlayer() != nullptr && objectClass == MCObjectClass::TrainCar)
+    {
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): co-op's digest numbers the cars after the movers.
+        MultiPlayer()->AddToCoopCars(std::static_pointer_cast<MCTrainCar>(object));
+    }
 
     if (part.Exists == 0)
     {

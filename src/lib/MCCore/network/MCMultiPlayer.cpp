@@ -28,6 +28,7 @@
 #include "object/MCGameObject.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
+#include "object/MCTrainCar.h"
 #include "object/MCTurret.h"
 #include "platform/MCFileSystem.h"
 #include "sprite/MCMechStops.h"
@@ -445,6 +446,55 @@ std::shared_ptr<MCMover> MCMultiPlayer::RosterMover(int32_t index) const
 std::shared_ptr<MCTurret> MCMultiPlayer::RosterTurret(int32_t index) const
 {
     return index >= 0 && index < NumTurrets ? LockObject(TurretRoster[static_cast<size_t>(index)]) : nullptr;
+}
+
+void MCMultiPlayer::AddToCoopCars(std::shared_ptr<MCTrainCar> car)
+{
+    CoopCars.push_back(std::move(car));
+}
+
+size_t MCMultiPlayer::CoopUnitCount() const
+{
+    return static_cast<size_t>(std::max(NumMovers, 0)) + CoopCars.size();
+}
+
+std::optional<MCCoopUnitState> MCMultiPlayer::CoopUnitState(size_t index)
+{
+    const auto movers = static_cast<size_t>(std::max(NumMovers, 0));
+
+    if (index >= CoopUnitCount())
+    {
+        return std::nullopt;
+    }
+
+    if (index < movers)
+    {
+        const std::shared_ptr<MCMover> mover = LockObject(MoverRoster[index]);
+        return mover != nullptr ? std::optional(MCCoopStateOf(*mover, static_cast<uint16_t>(index))) : std::nullopt;
+    }
+
+    const std::shared_ptr<MCTrainCar> car = LockObject(CoopCars[index - movers]);
+    return car != nullptr ? std::optional(MCCoopStateOf(*car, static_cast<uint16_t>(index))) : std::nullopt;
+}
+
+bool MCMultiPlayer::SetCoopUnitState(const MCCoopUnitState& state)
+{
+    const auto movers = static_cast<size_t>(std::max(NumMovers, 0));
+    const size_t index = state.Index;
+
+    if (index >= CoopUnitCount())
+    {
+        return false;
+    }
+
+    if (index < movers)
+    {
+        const std::shared_ptr<MCMover> mover = LockObject(MoverRoster[index]);
+        return mover != nullptr && MCCoopSetState(*mover, state);
+    }
+
+    const std::shared_ptr<MCTrainCar> car = LockObject(CoopCars[index - movers]);
+    return car != nullptr && MCCoopSetState(*car, state);
 }
 
 // ---- chunk queues --------------------------------------------------------------------------------------------------
@@ -1663,6 +1713,7 @@ void MCMultiPlayer::ResetForNewGame()
     SessionLostHeld = false;
     ScenarioResult = 0;
     MoverRoster.fill({});
+    CoopCars.clear();
     PlayerTeams = {};
     NextMoverUpdateTime = 0.0f;
     MoverUpdateSequence = 0;
@@ -1709,6 +1760,7 @@ void MCMultiPlayer::InitStartupParameters()
     SessionLostHeld = false;
     ScenarioResult = 0;
     MoverRoster.fill({});
+    CoopCars.clear();
     PlayerTeams = {};
     NextMoverUpdateTime = 0.0f;
     MoverUpdateSequence = 0;
