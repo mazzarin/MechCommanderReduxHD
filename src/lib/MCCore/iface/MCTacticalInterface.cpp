@@ -84,6 +84,8 @@ auto TacticalInterface() -> std::shared_ptr<MCTacticalInterface>
 
 auto UpdateMouseStateCallback() -> void
 {
+    TacticalInterface()->RevealObjectivesOffMap();
+
     if (Turn > 1)
     {
         MCFrameLog::Scope part("logic.mouseState");
@@ -424,6 +426,17 @@ auto MCTacticalInterface::ShowScriptLine(std::string_view text) -> void
 
     AddChatLine(MCGuiChatWindow::NoticeLine(text));
     NoteChatLine();
+}
+
+auto MCTacticalInterface::RevealObjectivesOffMap() const -> void
+{
+    if (const std::shared_ptr<MCTacticalMap> map = TacticalMap();
+        map != nullptr && map->IsShowing() != 0 && _Battle->ShowsMapPage())
+    {
+        return;
+    }
+
+    _Battle->RevealObjectives();
 }
 
 auto MCTacticalInterface::AddChatLine(std::string line) -> void

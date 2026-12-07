@@ -587,12 +587,13 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
         MCHdArt::NoteMapPicture(pictureName, picture->Pixels, picture->Width, picture->Height);
     }
 
-    // The fog of war: a port whose pixels are the home side's visible bits, the battle model's.
-    TacticalInterface()->Battle().OpenFog(MapVertexSide);
-
     const float side = static_cast<float>(MapVertexSide) * static_cast<float>(MapVertexSide);
     MapDiagonal = std::sqrt(side + side) * MCTerrain::MetersPerVertex;
     MetersPerPixel = (MapDiagonal * DiagonalToPixels) / static_cast<float>(Zoom);
+
+    // The fog of war: a port whose pixels are the home side's visible bits, the battle model's; the objectives' areas
+    // drawn as big as this first zoom draws them.
+    TacticalInterface()->Battle().OpenFog(MapVertexSide, MetersPerPixel);
 
     MapBackground = LoadBackground("mfdmwn00.tga", "Error reading tacmap MFD background");
     InfoBackground = LoadBackground("mfddwn00.tga", "Error reading info MFD background");
@@ -1385,7 +1386,7 @@ auto MCTacticalMap::Display() -> void
     // The original revealed the objectives' areas as it drew the map's units, after the fog of war.
     if (updating && DisplayType() == MCTacmapPage::Map)
     {
-        TacticalInterface()->Battle().RevealObjectives(MetersPerPixel);
+        TacticalInterface()->Battle().RevealObjectives();
     }
 }
 

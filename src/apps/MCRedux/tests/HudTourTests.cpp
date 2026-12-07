@@ -720,3 +720,57 @@ TEST_CASE_ISOLATED("game: the HUD tour drives 1998's battle interface through it
     CHECK_EQ(savedHidden, RecordedSavedHidden);
     CHECK_EQ(savedShown, RecordedSavedShown);
 }
+
+/// <summary>
+/// Port-only (Redux HD): the objectives' areas are the side's sight, so they are marked whatever the deck shows
+/// (SPEC-menus.md, "The same play in both styles"): marked again on mission 1 with the map zoomed in and the deck put
+/// away, then out on the DATA page, they cover the same fog as at the mission's start, as big as the map's first zoom
+/// draws them.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: the objectives' areas are marked in the fog whatever the deck shows, as big as its first zoom")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCTacticalMap> map = TacticalMap();
+    REQUIRE(map != nullptr);
+    MCBattleModel& battle = TacticalInterface()->Battle();
+
+    for (int32_t frame = 0; frame < MostWaitFrames && !battle.ObjectivesRevealed; frame++)
+    {
+        MCTestGame::RunFrame(FrameSeconds);
+    }
+
+    REQUIRE(battle.ObjectivesRevealed);
+    const uint32_t atStart = FogHash();
+    const size_t bitsAtStart = FogBitsSet();
+    PressCommandKey(MCKeyCommand::TacticalMapZoomIn);
+    Frames(SettleFrames);
+    REQUIRE(map->Zoom > 1);
+
+    // Each way the map page doesn't draw: the marks made again come from the controller, the same as at the start.
+    const auto markAgain = [&](std::string_view how)
+    {
+        MCTest::Scope scope(std::string(how));
+        REQUIRE(!battle.ShowsMapPage());
+        battle.ObjectivesRevealed = false;
+        Frames(1);
+        CHECK(battle.ObjectivesRevealed);
+        CHECK_EQ(FogHash(), atStart);
+        CHECK_EQ(FogBitsSet(), bitsAtStart);
+    };
+
+    map->HideMe(true);
+    Frames(SettleFrames);
+    markAgain("the deck put away");
+    map->HideMe(false);
+    map->SetDisplayType(MCTacmapPage::Info);
+    Frames(SettleFrames);
+    markAgain("the deck on its DATA page");
+    std::cout << std::format("  fog {:#010x} ({} bits), marked again the same at zoom {}\n", atStart, bitsAtStart,
+                             map->Zoom);
+}

@@ -124,9 +124,11 @@ public:
 
     /// <summary>
     /// Makes the fog port over the home side's visible bits (<paramref name="side"/> vertices square), a kept frame
-    /// surface, and marks the objectives unrevealed. The tactical map opens it as it is made, and closes it as it goes.
+    /// surface, and marks the objectives unrevealed, to be marked as big as a map at
+    /// <paramref name="revealMetersPerPixel"/> (the tactical map's first zoom) draws them. The tactical map opens it as
+    /// it is made, and closes it as it goes.
     /// </summary>
-    void OpenFog(int32_t side);
+    void OpenFog(int32_t side, float revealMetersPerPixel);
     /// <summary>Drops the fog port, the frame surface first (its pixels are the visible bits').</summary>
     void CloseFog();
 
@@ -135,10 +137,12 @@ public:
 
     /// <summary>
     /// Once a pending objective with a position exists, marks every objective's area in the fog (byte 0x14, which no
-    /// sight check counts as seen, over what it covers), as big as a map at <paramref name="metersPerPixel"/> draws
-    /// it. Once a mission. The tactical map calls it as it updates its map page, where 1998 did it.
+    /// sight check counts as seen, over what it covers), as big as the tactical map's first zoom draws it. Once a
+    /// mission, the first frame there is one: the side's sight can't wait on a page (SPEC-menus.md, "The same play in
+    /// both styles"). The tactical map calls it as it draws its map page, where 1998 did it, and the controller each
+    /// frame the map page doesn't draw (MCTacticalInterface::RevealObjectivesOffMap). Nothing while the fog is closed.
     /// </summary>
-    void RevealObjectives(float metersPerPixel);
+    void RevealObjectives();
 
     /// <summary>
     /// Drops the units wrecked since they were listed: SALVAGE's rule, every half second while it is open in single
@@ -212,6 +216,8 @@ public:
 private:
     /// <summary>Each lance's link: set by MCTacticalInterface::SetUnit, cleared when its point dies.</summary>
     std::array<bool, NumLances> _LanceLinked = {};
+    /// <summary>The objectives' areas' scale: the tactical map's metres per pixel at its first zoom (OpenFog).</summary>
+    float _RevealMetersPerPixel = 1.0f;
     /// <summary>The supports' targeting, by command id; one not listed is unarmed.</summary>
     std::map<int32_t, MCSupportArming> _Supports;
 };

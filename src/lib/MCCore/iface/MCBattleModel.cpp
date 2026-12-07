@@ -104,9 +104,10 @@ auto MCBattleModel::FindUnit(int32_t partId) const -> std::shared_ptr<MCForceUni
     return found != Force.end() ? *found : nullptr;
 }
 
-auto MCBattleModel::OpenFog(int32_t side) -> void
+auto MCBattleModel::OpenFog(int32_t side, float revealMetersPerPixel) -> void
 {
     ObjectivesRevealed = false;
+    _RevealMetersPerPixel = revealMetersPerPixel;
     FogPort = std::make_unique<MCGuiPort>();
     FogPort->Init(side, side);
     MCRenderer::DestroyTexture(FogPort->Bitmap());
@@ -158,9 +159,9 @@ auto MCBattleModel::DrawRevealedPicture(std::string_view fileName) const -> void
     }
 }
 
-auto MCBattleModel::RevealObjectives(float metersPerPixel) -> void
+auto MCBattleModel::RevealObjectives() -> void
 {
-    if (ObjectivesRevealed)
+    if (ObjectivesRevealed || FogPort == nullptr)
     {
         return;
     }
@@ -193,7 +194,7 @@ auto MCBattleModel::RevealObjectives(float metersPerPixel) -> void
                 MCTerrain::OneOvermetersPerVertex * (MCTerrain::MapTopLeft3d100.Y - area.Position[1]))));
             const auto xc = static_cast<int32_t>(std::floor(static_cast<double>(column)));
             const auto yc = static_cast<int32_t>(std::floor(static_cast<double>(row)));
-            const auto radius = static_cast<int32_t>(area.Radius / metersPerPixel * WorldUnitsPerMeter);
+            const auto radius = static_cast<int32_t>(area.Radius / _RevealMetersPerPixel * WorldUnitsPerMeter);
             VfxEllipseFill(FogPort->Frame(), xc, yc, radius, radius, 0x14);
         }
 

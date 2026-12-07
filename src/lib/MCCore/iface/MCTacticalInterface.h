@@ -151,6 +151,12 @@ public:
     /// <summary>Keeps chat <paramref name="line"/> (formatted) in the battle model and shows it on the chat page.</summary>
     void AddChatLine(std::string line);
 
+    /// <summary>
+    /// Port-only (Redux HD): marks the objectives' areas in the fog (MCBattleModel::RevealObjectives) unless the
+    /// tactical map draws its map page this frame, which marks them as it draws, as 1998's did. Each frame.
+    /// </summary>
+    void RevealObjectivesOffMap() const;
+
     bool IsSelected(int32_t partId) const;
     bool IsSelected(const MCMoverGroup& group) const;
     /// <summary>Selects the mover with part id <paramref name="partId"/> (unless it is disabled, or the selection is full).</summary>
