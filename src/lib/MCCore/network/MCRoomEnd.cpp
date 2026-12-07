@@ -1333,8 +1333,10 @@ auto MCRoomEnd::HostSaid(uint32_t fromId, int32_t how) -> bool
         }
 
         // Port-only (Redux HD; SPEC-rematch.md): both builds take REMATCH for every player: this game follows the room's
-        // next session under its results, leaving the battle's once they're up (MCRoomEnd::Frame).
-        if (HostTakesRematchAll(*game) && MatchRoom.has_value() && MCRematch::Kept() && !Next.has_value())
+        // next session under its results, leaving the battle's once they're up (MCRoomEnd::Frame). Not a co-op room's,
+        // whose host's NEXT MISSION hosts the room again for everyone (OffersRematchAll): this game rejoins it, below.
+        if (HostTakesRematchAll(*game) && !MCCoopIds::Played() && MatchRoom.has_value() && MCRematch::Kept() &&
+            !Next.has_value())
         {
             SDL_Log("Room end: the host hosts the room's next session; following it under the results");
             const Clock::time_point now = Now();
