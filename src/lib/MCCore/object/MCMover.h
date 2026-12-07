@@ -560,6 +560,13 @@ public:
     /// <summary>The salvage roll (MechSalvageChance), -999 until rolled.</summary>
     int32_t SalvageRoll = -999;
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Artillery and salvage"): the part id of the unit whose hit
+    /// disabled it (MCBattleMech::HandleWeaponHit's KilledTarget alarm), <see cref="NoDisabler"/> when no hit did: a
+    /// co-op mission's salvaged 'Mech goes to that unit's seat.
+    /// </summary>
+    int32_t Disabler = NoDisabler;
+    static constexpr int32_t NoDisabler = 0;
+    /// <summary>
     /// Set by the interface while the player holds a forced-order key (ctrl, F9-F12) with this mover selected;
     /// cleared on release. The mover's queued waypoints are then joined by lines.
     /// </summary>

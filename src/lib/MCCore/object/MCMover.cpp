@@ -1300,6 +1300,46 @@ auto MCMover::GetChallenger() -> std::shared_ptr<MCGameObject>
     return current;
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Artillery and salvage"): whether this game rolls a disabled
+    /// enemy 'Mech's salvage: single player's, and a co-op mission's host's (a match's never).
+    /// </summary>
+    bool RollsSalvage()
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+        return game == nullptr || (MCCoopIds::InForce() && game->IsServer != 0);
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op host's 'Mech blown apart by its salvage roll,
+    /// which only the host's game rolls, sent to every guest as it now is.
+    /// </summary>
+    void TellBlownApart(const MCMover& mover)
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+        if (game == nullptr)
+        {
+            return;
+        }
+
+        for (int32_t index = 0; index < game->NumMovers; index++)
+        {
+            if (LockObject(game->MoverRoster[static_cast<size_t>(index)]).get() == &mover)
+            {
+                const std::array<uint16_t, 1> unit{static_cast<uint16_t>(index)};
+                game->SendCoopUnits(std::nullopt, unit);
+                return;
+            }
+        }
+
+        SDL_Log("MCMover: co-op salvage %d blown apart isn't in the roster; the guests learn it from the digest",
+                mover.PartId);
+    }
+}
+
 auto MCMover::Disable(uint32_t cause) -> void
 {
     if (IsDisabled() != 0)
@@ -1322,7 +1362,9 @@ auto MCMover::Disable(uint32_t cause) -> void
     else
     {
         // An enemy mech is salvage, unless the roll (or the cause) blows it apart.
-        if (MultiPlayer() == nullptr && ObjectClass == MCObjectClass::BattleMech)
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Artillery and salvage"): a co-op mission's host rolls it
+        // as single player does.
+        if (RollsSalvage() && ObjectClass == MCObjectClass::BattleMech)
         {
             if (SalvageRoll == -999)
             {
@@ -1339,6 +1381,7 @@ auto MCMover::Disable(uint32_t cause) -> void
                     }
 
                     Status = 2;
+                    TellBlownApart(*this);
                 }
                 else
                 {
@@ -1354,6 +1397,7 @@ auto MCMover::Disable(uint32_t cause) -> void
 
                 Status = 2;
                 TacticalMap()->RemoveSalvage(*this, 1);
+                TellBlownApart(*this);
             }
         }
 

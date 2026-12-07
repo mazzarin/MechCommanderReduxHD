@@ -835,6 +835,9 @@ auto MCBattleMech::HandleWeaponHit(MCWeaponShotInfo& shotInfo, int addMultiplayC
          attacker->ObjectClass == MCObjectClass::Elemental || attacker->ObjectClass == MCObjectClass::Mover))
     {
         attacker->GetPilot()->TriggerAlarm(MCPilotAlarmType::KilledTarget, static_cast<uint32_t>(PartId));
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Artillery and salvage"): who disabled it, for co-op's
+        // salvage.
+        Disabler = attacker->PartId;
     }
 
     shotInfo.Init(LockObject(originalShot.Attacker), originalShot.MasterId, originalShot.Damage,
