@@ -311,7 +311,7 @@ TEST_CASE_ISOLATED("game: the tactical map draws every page")
     const uint32_t infoEmpty = show("info empty",
                                     [map]
                                     {
-                                        map->InfoObject.reset();
+                                        TacticalInterface()->Battle().DataObject.reset();
                                         map->SetDisplayType(MCTacmapPage::Info);
                                     });
     const uint32_t infoMech = show("info mech", [map, icon] { map->SetID(icon->PartId); });

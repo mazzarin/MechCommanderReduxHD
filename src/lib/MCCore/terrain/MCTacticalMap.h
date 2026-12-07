@@ -168,7 +168,10 @@ public:
     /// <summary>Rebuilds the salvage page's text from the list, keeping the scroll position.</summary>
     void RefreshSalvageList();
 
-    /// <summary>Shows the unit with part id <paramref name="partId"/> on the info page.</summary>
+    /// <summary>
+    /// Shows the unit with part id <paramref name="partId"/> on the info page: the battle model's DATA unit, which it
+    /// sets (MCTacticalInterface::SetDataUnit).
+    /// </summary>
     void SetID(int32_t partId);
 
     /// <summary>
@@ -269,8 +272,6 @@ public:
     MCGuiHandle<MCGuiScrollTextObject> InfoText;
     /// <summary>The pilot video window.</summary>
     MCGuiHandle<MCVideoWindow> VideoWindow;
-    /// <summary>The unit shown on the info page.</summary>
-    std::weak_ptr<MCGameObject> InfoObject;
     /// <summary>The support buttons.</summary>
     std::array<MCGuiHandle<MCArtilleryButton>, 4> ArtilleryButtons;
     /// <summary>The palette toggle button.</summary>

@@ -94,8 +94,8 @@ public:
     static constexpr size_t NumLances = 4;
 
     /// <summary>
-    /// Empties the salvage, the force, the lances' links, the supports' targeting, the chat and the speaker (a
-    /// scenario's start and end); the fog starts and ends with <see cref="OpenFog"/>.
+    /// Empties the salvage, the force, the lances' links, the supports' targeting, the chat, the DATA page's unit and
+    /// the speaker (a scenario's start and end); the fog starts and ends with <see cref="OpenFog"/>.
     /// </summary>
     void Clear();
 
@@ -205,6 +205,12 @@ public:
     std::vector<std::string> Chat;
     /// <summary>A chat line came while the chat page wasn't on show; cleared as the deck or its chat page shows.</summary>
     bool ChatUnread = false;
+
+    /// <summary>
+    /// The unit the DATA page shows. Shown another while DATA is open, it keeps the last unit that moves (a building
+    /// clicked leaves it); while closed, it takes any (MCTacticalInterface::SetDataUnit).
+    /// </summary>
+    std::weak_ptr<MCGameObject> DataObject;
 
     /// <summary>
     /// The pilot whose radio message plays with its video, on the deck's map page (the scenario owns the pilots): its

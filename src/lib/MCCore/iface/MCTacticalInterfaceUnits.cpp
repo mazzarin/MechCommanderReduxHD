@@ -68,7 +68,24 @@ auto MCTacticalInterface::ShowUnitData(int32_t partId) -> void
     const std::shared_ptr<MCTacticalMap> map = TacticalMap();
     map->HideMe(false);
     map->SetDisplayType(MCTacmapPage::Info);
-    map->SetID(partId);
+    SetDataUnit(partId);
+}
+
+auto MCTacticalInterface::SetDataUnit(int32_t partId) const -> void
+{
+    if (const std::shared_ptr<MCTacticalMap> map = TacticalMap(); map != nullptr)
+    {
+        map->SetID(partId);
+        return;
+    }
+
+    // Without the tactical map, its rule: DATA open keeps the last unit that moves.
+    const auto obj = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(partId));
+
+    if (_Battle->Page != MCTacmapPage::Info || (obj != nullptr && IsMoverClass(obj->ObjectClass)))
+    {
+        _Battle->DataObject = obj;
+    }
 }
 
 auto MCTacticalInterface::ClickUnit(int32_t partId, const std::shared_ptr<MCMover>& mover, bool shift,
@@ -134,7 +151,7 @@ auto MCTacticalInterface::ClickUnit(int32_t partId, const std::shared_ptr<MCMove
 
                 if (!AnySelected())
                 {
-                    TacticalMap()->SetID(partId);
+                    SetDataUnit(partId);
                 }
 
                 SelectMech(partId);

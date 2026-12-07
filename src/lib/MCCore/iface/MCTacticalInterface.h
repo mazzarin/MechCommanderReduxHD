@@ -120,6 +120,11 @@ public:
     /// <summary>The deck out on the DATA page of the unit with part id <paramref name="partId"/>.</summary>
     void ShowUnitData(int32_t partId);
     /// <summary>
+    /// Makes the unit with part id <paramref name="partId"/> the DATA page's (MCBattleModel::DataObject): the tactical
+    /// map, where it is made, shows it and sets it as it loads its pictures.
+    /// </summary>
+    void SetDataUnit(int32_t partId) const;
+    /// <summary>
     /// The cursor over the card of <paramref name="shown"/> in the order mode, or none to leave it as it is (an attack
     /// mode with no armed unit picked). One refit vehicle picked, over a unit needing a refit, sets REFIT: a card
     /// counts as its unit.

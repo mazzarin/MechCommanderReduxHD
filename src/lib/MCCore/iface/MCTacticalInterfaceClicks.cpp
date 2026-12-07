@@ -543,7 +543,7 @@ auto MCTacticalInterface::HandleClick(MCGuiEvent& event) -> void
     auto showInfo = [&]()
     {
         ShowTacticalMapPage(MCTacmapPage::Info);
-        ::TacticalMap()->SetID(clickedPartId);
+        SetDataUnit(clickedPartId);
         finish();
     };
 
@@ -571,7 +571,7 @@ auto MCTacticalInterface::HandleClick(MCGuiEvent& event) -> void
             enemy->SetSelected(1);
         }
 
-        ::TacticalMap()->SetID(enemy->PartId);
+        SetDataUnit(enemy->PartId);
     };
 
     switch (MouseTarget)
@@ -750,7 +750,7 @@ auto MCTacticalInterface::HandleClick(MCGuiEvent& event) -> void
 
                 if (!AnySelected())
                 {
-                    ::TacticalMap()->SetID(clickedPartId);
+                    SetDataUnit(clickedPartId);
                 }
 
                 SelectMech(clickedPartId);
@@ -992,7 +992,7 @@ auto MCTacticalInterface::HandleClick(MCGuiEvent& event) -> void
                     return;
                 }
 
-                ::TacticalMap()->SetID(clicked->PartId);
+                SetDataUnit(clicked->PartId);
                 finish();
                 return;
             }

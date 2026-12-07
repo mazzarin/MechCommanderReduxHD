@@ -83,6 +83,7 @@ auto MCBattleModel::Clear() -> void
     _Supports.clear();
     Chat.clear();
     ChatUnread = false;
+    DataObject.reset();
     Speaker.reset();
 }
 

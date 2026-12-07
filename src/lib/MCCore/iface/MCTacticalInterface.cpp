@@ -314,7 +314,7 @@ auto MCTacticalInterface::StartScenario() -> void
 
     if (std::shared_ptr<MCFriendlyMechIcon> first = MechBar->GetButton(0); first != nullptr)
     {
-        ::TacticalMap()->SetID(first->PartId);
+        SetDataUnit(first->PartId);
     }
 
     MechBar->ShowGuiWindow(true);

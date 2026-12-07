@@ -567,7 +567,7 @@ auto MCTacticalMap::ReleaseStatusLine() -> void
 auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
 {
     Zoom = 1;
-    InfoObject.reset();
+    TacticalInterface()->Battle().DataObject.reset();
     ZoomOffset = 0;
     MCHdArt::SetLineArtFrames({}, MCHdArt::LineArtSet::PartDiagram);
     PartShapes = {};
@@ -996,7 +996,7 @@ auto MCTacticalMap::RefreshPage() -> void
 
     if (DisplayType() == MCTacmapPage::Info)
     {
-        const std::shared_ptr<MCGameObject> obj = LockObject(InfoObject);
+        const std::shared_ptr<MCGameObject> obj = LockObject(TacticalInterface()->Battle().DataObject);
         const int32_t firstPixel = InfoText->FirstPixel;
 
         if (obj == nullptr || !IsMoverClass(obj->ObjectClass))
@@ -1631,7 +1631,7 @@ auto MCTacticalMap::SetDisplayType(MCTacmapPage type) -> void
             TabHighlighted = false;
 
             // (The original wiped the picture without a unit, and copied the page's background; draw does both.)
-            if (const std::shared_ptr<MCGameObject> info = LockObject(InfoObject))
+            if (const std::shared_ptr<MCGameObject> info = LockObject(TacticalInterface()->Battle().DataObject))
             {
                 SetID(info->PartId);
             }
@@ -1860,7 +1860,7 @@ auto MCTacticalMap::SetID(int32_t partId) -> void
 
     if (DisplayType() != MCTacmapPage::Info)
     {
-        InfoObject = obj;
+        TacticalInterface()->Battle().DataObject = obj;
         return;
     }
 
@@ -1939,7 +1939,7 @@ auto MCTacticalMap::SetID(int32_t partId) -> void
     shapeFile.Read(shapes.Bytes());
     shapeFile.Close();
     SetPartShapes(std::move(shapes), *std::static_pointer_cast<MCMover>(obj));
-    InfoObject = obj;
+    TacticalInterface()->Battle().DataObject = obj;
     RefreshPage();
 }
 

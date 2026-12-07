@@ -304,7 +304,7 @@ auto MCTacticalMap::Draw() -> void
         }
         case MCTacmapPage::Info:
         {
-            if (LockObject(InfoObject) == nullptr)
+            if (LockObject(TacticalInterface()->Battle().DataObject) == nullptr)
             {
                 VfxPaneWipe(DisplayPort->Frame(), 0x10);
             }
@@ -333,7 +333,7 @@ auto MCTacticalMap::Draw() -> void
 
 auto MCTacticalMap::DrawInfoPage() -> void
 {
-    const std::shared_ptr<MCGameObject> obj = LockObject(InfoObject);
+    const std::shared_ptr<MCGameObject> obj = LockObject(TacticalInterface()->Battle().DataObject);
 
     if (obj == nullptr || !IsMoverClass(obj->ObjectClass))
     {
@@ -419,7 +419,8 @@ auto MCTacticalMap::DrawInfoPage() -> void
         WriteText(*BlueFont, Port().Frame(), 0x47 - TextWidth(*GreenFont, line) / 2, 0x54, line);
 
         // The passengers, with their pictures.
-        const auto vehicle = std::static_pointer_cast<MCGroundVehicle>(LockObject(InfoObject));
+        const auto vehicle =
+            std::static_pointer_cast<MCGroundVehicle>(LockObject(TacticalInterface()->Battle().DataObject));
         int32_t shown = 0;
         int32_t xPos = 10;
 
@@ -853,12 +854,13 @@ auto MCTacticalMap::AddSalvageString(MCGameObject& obj) const -> void
 auto MCTacticalMap::DrawBar() -> void
 {
     // The unit's effectiveness: green, yellow below half, red at a fifth.
-    if (LockObject(InfoObject) == nullptr)
+    if (LockObject(TacticalInterface()->Battle().DataObject) == nullptr)
     {
         return;
     }
 
-    const float effectiveness = static_cast<MCMover&>(*LockObject(InfoObject)).GetTotalEffectiveness();
+    const float effectiveness =
+        static_cast<MCMover&>(*LockObject(TacticalInterface()->Battle().DataObject)).GetTotalEffectiveness();
     uint8_t color = 0xb;
 
     if (!(effectiveness >= 0.5))
@@ -877,7 +879,7 @@ auto MCTacticalMap::DrawBar() -> void
 
 auto MCTacticalMap::DrawParts() -> void
 {
-    const auto mover = std::static_pointer_cast<MCMover>(LockObject(InfoObject));
+    const auto mover = std::static_pointer_cast<MCMover>(LockObject(TacticalInterface()->Battle().DataObject));
 
     if (mover == nullptr)
     {
@@ -917,7 +919,7 @@ auto MCTacticalMap::DrawParts() -> void
 
 auto MCTacticalMap::GetColors() -> void
 {
-    const auto mover = std::static_pointer_cast<MCMover>(LockObject(InfoObject));
+    const auto mover = std::static_pointer_cast<MCMover>(LockObject(TacticalInterface()->Battle().DataObject));
 
     if (mover == nullptr)
     {
@@ -991,7 +993,7 @@ auto MCTacticalMap::DrawWeapons() const -> void
     MCGuiScrollTextObject& text = *InfoText;
     const int32_t firstPixel = text.FirstPixel;
     text.Clear();
-    const auto mover = std::static_pointer_cast<MCMover>(LockObject(InfoObject));
+    const auto mover = std::static_pointer_cast<MCMover>(LockObject(TacticalInterface()->Battle().DataObject));
 
     if (mover == nullptr || !IsMoverClass(mover->ObjectClass))
     {
