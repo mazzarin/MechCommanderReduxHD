@@ -16,6 +16,15 @@
 #include <vector>
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a drop as a co-op seat holds it, per lance
+/// and place the unit of its force there (MCLogistics::DeploySlots).
+/// </summary>
+using MCCoopDrop = decltype(MCLogistics::DeploySlots);
+
+/// <summary>Port-only (Redux HD): empties every place of drop <paramref name="drop"/> (no unit: -1).</summary>
+void MCCoopEmptyDrop(MCCoopDrop& drop);
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): one co-op player's own campaign holdings,
 /// the parts of <see cref="MCLogistics"/> single player keeps of its one player (its lists, drop and resource points).
 /// The campaign's shop, mission and planet stay the logistics'.
@@ -90,7 +99,7 @@ struct MCCoopCompany
     /// <summary>The spare components.</summary>
     std::unique_ptr<MCInventoryList> ComponentInventory;
     /// <summary>The drop: per lance and slot, the force unit placed there (none: -1).</summary>
-    decltype(MCLogistics::DeploySlots) DeploySlots{};
+    MCCoopDrop DeploySlots{};
     /// <summary>The resource points (single player's are the global ResourcePoints).</summary>
     int32_t ResourcePoints = 0;
 };

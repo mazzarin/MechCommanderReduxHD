@@ -438,6 +438,23 @@ TEST_CASE("logistics: deploy and remove force messages pack and unpack")
     CHECK(!vehicleBack.ClanSide);
     CHECK_EQ(vehicleBack.PilotNameIndex, 0xff);
     CHECK_EQ(vehicleBack.Items.size(), 44u);
+    CHECK(!vehicleBack.SeatUnit.has_value());
+    CHECK(!back.SeatUnit.has_value());
+
+    // Port-only (Redux HD): a co-op seat's unit follows the items, two bytes (a mark and its place in the seat's force).
+    MCDeployForce seatMech = mech;
+    seatMech.SeatUnit = 2;
+    const std::vector<uint8_t> seatBytes = PackDeployForce(seatMech);
+    REQUIRE_EQ(seatBytes.size(), bytes.size() + 2);
+    CHECK(std::ranges::equal(std::span(seatBytes).first(bytes.size()), bytes));
+    REQUIRE(UnpackDeployForce(seatBytes).has_value());
+    const MCDeployForce seatBack = *UnpackDeployForce(seatBytes);
+    CHECK(seatBack.SeatUnit == std::optional<uint8_t>(2));
+    CHECK(seatBack.Items == mech.Items);
+    // A byte past the items that isn't the mark names no seat's unit.
+    std::vector<uint8_t> unmarked = seatBytes;
+    unmarked[bytes.size()] = 0;
+    CHECK(!UnpackDeployForce(unmarked).value_or(MCDeployForce{}).SeatUnit.has_value());
 
     const std::vector<uint8_t> remove = PackRemoveForce(2, 1);
     REQUIRE_EQ(remove.size(), 10u);

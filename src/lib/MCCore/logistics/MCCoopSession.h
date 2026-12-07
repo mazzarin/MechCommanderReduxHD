@@ -24,6 +24,36 @@
 /// </summary>
 std::string MCCoopSeatKey();
 
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a unit a co-op mission fields from a
+/// seat, as its start file wrote it (every game writes the same): whose it is, which of the seat's units, and what the
+/// mission calls it and its MechWarrior. A unit handed over in the mission (network/MCMechHandover.h) stays its seat's:
+/// its part id and commander don't change.
+/// </summary>
+struct MCCoopFielded
+{
+    /// <summary>The seat whose unit it is.</summary>
+    size_t Seat = 0;
+    /// <summary>A 'Mech or a vehicle, and its place in the seat's force then (ForceMechList, ForceVehicleList).</summary>
+    MCCoopUnitKind Kind = MCCoopUnitKind::Mech;
+    int32_t Unit = -1;
+    /// <summary>Its numbers in the start file: its Part&lt;n&gt; (the scenario's Parts[n]) and its pilot's Warrior&lt;n&gt;.</summary>
+    int32_t Part = 0;
+    int32_t Warrior = 0;
+    /// <summary>The mission's unit's part id (GetMoverFromPartId): its commander's group's place (MCScenario::LoadGroups).</summary>
+    int32_t PartId = 0;
+    /// <summary>Its commander: its seat's player's number in the session then.</summary>
+    int32_t Commander = 0;
+    /// <summary>
+    /// What it was: the unit's name (MCLogPart's FileName) and its MechWarrior's callsign (a 'Mech's; empty for a
+    /// vehicle's crew), which single player's results name pilots by.
+    /// </summary>
+    std::string Name;
+    std::string Callsign;
+
+    bool operator==(const MCCoopFielded&) const = default;
+};
+
 /// <summary>Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the co-op campaign of a game's session.</summary>
 class MCCoopSession
 {
@@ -87,6 +117,34 @@ public:
     /// <summary>A guest's operation sent to the host, numbered (<see cref="OrdersSent"/>).</summary>
     void SendOrder(MCCoopOrder order);
 
+    /// <summary>
+    /// The host changed seat <paramref name="seat"/> itself (its own order, or what a mission's results did to it): the
+    /// campaign saved again, the seat held as its image reads (as every guest holds it: this game's own put back into
+    /// GlobalLog() so, its drop put back and told again), and its state sent to every guest.
+    /// </summary>
+    void SeatChanged(size_t seat);
+
+    // ---- The drop (MCLogistics' deploy messages) ----
+
+    /// <summary>
+    /// Player <paramref name="from"/>'s game put unit <paramref name="unit"/> of its seat's force (a 'Mech's place in
+    /// its ForceMechList when <paramref name="mech"/>, else a vehicle's in its ForceVehicleList) in drop place
+    /// <paramref name="place"/> of lance <paramref name="lance"/> (MCMPMessageType::DeployForce): recorded as that
+    /// seat's drop.
+    /// </summary>
+    static void TakeDropPlaced(uint32_t from, size_t lance, size_t place, bool mech, uint8_t unit);
+    /// <summary>Player <paramref name="from"/>'s drop place <paramref name="slot"/> (lance * 4 + place) emptied (RemoveForce).</summary>
+    static void TakeDropEmptied(uint32_t from, int32_t slot);
+
+    /// <summary>
+    /// The drop of seat <paramref name="seat"/> as this game holds it: its own seat's, GlobalLog()'s while it's in for
+    /// the planning; another's, as its player's game told it (<see cref="TakeDropPlaced"/>). Empty when there's none.
+    /// </summary>
+    MCCoopDrop DropOf(size_t seat) const;
+
+    /// <summary>The unit the mission fields from a seat as part id <paramref name="partId"/> (<see cref="Fielded"/>); none for another.</summary>
+    MCOptionalRef<const MCCoopFielded> FieldedPart(int32_t partId) const;
+
     // ---- What it holds ----
 
     /// <summary>This game's seat in the campaign (its player's, while there); none before it's seated.</summary>
@@ -115,6 +173,16 @@ public:
     MCCoopAnswer LastAnswer = MCCoopAnswer::None;
     /// <summary>The host's count of seat states sent; a guest's, the last it took.</summary>
     uint32_t Revision = 0;
+    /// <summary>
+    /// The other seats' drops, by seat, as their players' games told them (<see cref="TakeDropPlaced"/>): each place's
+    /// unit of that seat's force. Begun again with each planning.
+    /// </summary>
+    std::map<size_t, MCCoopDrop> Drops;
+    /// <summary>
+    /// The units the last co-op mission's start file fielded from the seats, in its parts' order (the same on every
+    /// game; MCLogistics::CoopForceText): which seat's each mission unit and MechWarrior is, for its results.
+    /// </summary>
+    std::vector<MCCoopFielded> Fielded;
 
 private:
     /// <summary>The host's: what it knows of a guest seated or asking.</summary>
@@ -174,8 +242,9 @@ private:
     /// <summary>A guest: the seat <paramref name="head"/> names replaced by <paramref name="image"/>, the host's.</summary>
     void TakeSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image);
     /// <summary>
-    /// A guest: this game's seat, in GlobalLog() for the planning, replaced by <paramref name="company"/>; its drop
-    /// (this game's own, never in a save) kept by unit and put back (MCDeploy::Keep, PutBackKept).
+    /// This game's seat, in GlobalLog() for the planning, replaced by <paramref name="company"/>; its drop (this game's
+    /// own, never in a save) kept by unit and put back (MCDeploy::Keep, PutBackKept), which tells the other games each
+    /// unit's place in the seat's force again, and each place it no longer fills.
     /// </summary>
     void ReplaceOwnSeat(MCCoopCompany company);
     /// <summary>

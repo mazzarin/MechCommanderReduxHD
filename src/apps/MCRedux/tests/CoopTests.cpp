@@ -47,10 +47,12 @@
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerMessages.h"
+#include "lib/MCFile.h"
 #include "object/MCArtillery.h"
 #include "object/MCCommander.h"
 #include "object/MCForces.h"
 #include "object/MCMasterComponent.h"
+#include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
 #include "object/MCObjectQueue.h"
@@ -909,6 +911,7 @@ namespace
     constexpr std::string_view CoopSeatsPort = "29058";
     constexpr std::string_view CoopOrdersPort = "29059";
     constexpr std::string_view CoopNewerPort = "29060";
+    constexpr std::string_view CoopFieldedPort = "29061";
     /// <summary>1998's campaign's start file, which the co-op room's new campaign is dealt from.</summary>
     constexpr std::string_view CoopStartFile = "start0";
     constexpr std::string_view CoopHostName = "BOB";
@@ -931,6 +934,9 @@ namespace
     constexpr std::string_view CoopGuestPlannedSignal = "guest-planned";
     constexpr std::string_view CoopGuestOrderedFile = "guest-ordered";
     constexpr std::string_view CoopNewerCopyFile = "newer-copy";
+    /// <summary>The fielded test's guest's word: the units the mission fields from the seats, and its start file.</summary>
+    constexpr std::string_view CoopGuestFieldedFile = "guest-fielded";
+    constexpr std::string_view CoopGuestStartFile = "guest-start";
     /// <summary>The newer copy's serial, and the points that mark the host's seat in it.</summary>
     constexpr uint32_t CoopNewerSerial = 5;
     constexpr int32_t CoopNewerMark = 4321;
@@ -1177,9 +1183,12 @@ namespace
         Orders,
         /// <summary>The host's kept campaign, the guest bringing a newer copy of it.</summary>
         Newer,
+        /// <summary>The seats' first 'Mechs and MechWarriors changed on the host, then the load: fielded as changed.</summary>
+        Fielded,
     };
 
-    constexpr std::array<std::string_view, 6> CoopPlayNames{"load", "scripted", "lossy", "seats", "orders", "newer"};
+    constexpr std::array<std::string_view, 7> CoopPlayNames{"load",   "scripted", "lossy",  "seats",
+                                                            "orders", "newer",    "fielded"};
 
     std::string_view NameOf(MCCoopPlay play)
     {
@@ -1348,6 +1357,144 @@ namespace
                                  MasterComponentList[masterID].Name, each, salePrice, mechPrice);
     }
 
+    /// <summary>A MechWarrior's skills' places (MCLogWarrior::Skills, MCMechWarrior::SkillRank).</summary>
+    constexpr size_t PilotingSkill = 0;
+    constexpr size_t GunnerySkill = 3;
+    /// <summary>
+    /// The fielded test's change to each seat's force's first 'Mech: its MechWarrior's piloting and gunnery set (START0's
+    /// are lower), and armour cut from each of its locations.
+    /// </summary>
+    constexpr char FieldedPiloting = 66;
+    constexpr char FieldedGunnery = 71;
+    constexpr uint8_t ArmourCut = 3;
+
+    /// <summary>
+    /// The host: seat <paramref name="seat"/>'s force's first 'Mech and its MechWarrior changed as the fielded test
+    /// says, on the seat (this game's own in its planning, another's put in), and the seat's state sent; the 'Mech's
+    /// armour left.
+    /// </summary>
+    float ChangeSeatsFirstMech(MCCoopSession& session, size_t seat)
+    {
+        float armour = 0.0f;
+
+        {
+            std::optional<MCCoopSeatInUse> inUse;
+
+            if (session.OwnSeatIn != seat)
+            {
+                inUse.emplace(session.Campaign.Seats[seat].Company);
+            }
+
+            const MCLogistics& logistics = *GlobalLog();
+            REQUIRE(!logistics.ForceMechList->Mechs.empty());
+            MCLogMech& mech = *logistics.ForceMechList->Mechs.front();
+            std::shared_ptr<MCLogWarrior> pilot;
+            REQUIRE_EQ(logistics.AssignedWarriorList->GetWarriorInfo(mech.PilotIndex, pilot), 0);
+            pilot->Skills[PilotingSkill] = FieldedPiloting;
+            pilot->Skills[GunnerySkill] = FieldedGunnery;
+
+            for (MCLogMech::ArmorPoints& location : mech.Armor)
+            {
+                location.CurArmor = location.CurArmor > ArmourCut ? location.CurArmor - ArmourCut : 0;
+                armour += location.CurArmor;
+            }
+
+            std::cout << std::format("  seat {}'s {} and {}: piloting {}, gunnery {}, armour {:.0f}\n", seat,
+                                     mech.FileName, pilot->Callsign, static_cast<int32_t>(FieldedPiloting),
+                                     static_cast<int32_t>(FieldedGunnery), armour);
+        }
+
+        session.SeatChanged(seat);
+        return armour;
+    }
+
+    /// <summary>Whether this game's seat's first 'Mech's MechWarrior is as the fielded test changes it.</summary>
+    bool OwnFirstMechChanged()
+    {
+        const MCLogistics& logistics = *GlobalLog();
+        std::shared_ptr<MCLogWarrior> pilot;
+        return !logistics.ForceMechList->Mechs.empty() &&
+               logistics.AssignedWarriorList->GetWarriorInfo(logistics.ForceMechList->Mechs.front()->PilotIndex,
+                                                             pilot) == 0 &&
+               pilot->Skills[PilotingSkill] == FieldedPiloting && pilot->Skills[GunnerySkill] == FieldedGunnery;
+    }
+
+    /// <summary>The armour mission unit <paramref name="mover"/> has left, all its locations'.</summary>
+    float ArmourLeft(MCMover& mover)
+    {
+        const MCCoopUnitState state = MCCoopStateOf(mover, 0);
+        return std::ranges::fold_left(state.Armor, 0.0f, std::plus{});
+    }
+
+    /// <summary>
+    /// The units the mission fields from the seats (MCCoopSession::Fielded), a line each: whose and which, its numbers,
+    /// and what the mission made of it: its unit's commander, its MechWarrior's callsign, piloting and gunnery, and its
+    /// armour.
+    /// </summary>
+    std::string FieldedSeen()
+    {
+        std::string seen;
+
+        for (const MCCoopFielded& unit : CoopSessionHeld().Fielded)
+        {
+            const std::shared_ptr<MCMover> mover = GetMoverFromPartId(unit.PartId);
+            REQUIRE(mover != nullptr);
+            const std::shared_ptr<MCMechWarrior> pilot = mover->GetPilot();
+            REQUIRE(pilot != nullptr);
+            seen += std::format(
+                "seat {} {} {} part {} warrior {} id {} commander {} ({}): {} {} piloting {} gunnery {} "
+                "armour {:.0f}\n",
+                unit.Seat, unit.Kind == MCCoopUnitKind::Mech ? "mech" : "vehicle", unit.Unit, unit.Part, unit.Warrior,
+                unit.PartId, unit.Commander, mover->GetCommanderId(), unit.Name, pilot->Callsign,
+                pilot->SkillRank[PilotingSkill], pilot->SkillRank[GunnerySkill], ArmourLeft(*mover));
+        }
+
+        return seen;
+    }
+
+    /// <summary>
+    /// This game's co-op start file ("bridge") and the profiles it wrote for the units it fields (each 'Mech's and its
+    /// MechWarrior's), every line naming a unit's ControlType left out (the host's and a guest's differ): the same on
+    /// every game.
+    /// </summary>
+    std::string StartFileSeen()
+    {
+        constexpr std::string_view StartFile = "bridge";
+        constexpr std::string_view ControlTypeKey = "ControlType";
+        std::string text;
+        const auto add = [&text, ControlTypeKey](const std::string& name)
+        {
+            MCFile file;
+            REQUIRE_EQ(file.Open(GamePath(SaveTempPath, name, ".fit")), NO_ERR);
+            std::vector<uint8_t> bytes(file.FileSize());
+            file.Read(bytes);
+            text += std::format("-- {}\n", name);
+
+            for (const auto line :
+                 std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()) | std::views::split('\n'))
+            {
+                if (const std::string_view said(line.begin(), line.end()); !said.contains(ControlTypeKey))
+                {
+                    text += std::format("{}\n", said);
+                }
+            }
+        };
+
+        add(std::string(StartFile));
+
+        for (const MCCoopFielded& unit : CoopSessionHeld().Fielded)
+        {
+            add(std::format("part{}", unit.Part));
+
+            if (unit.Kind == MCCoopUnitKind::Mech)
+            {
+                add(std::format("warr{:04}", unit.Part));
+            }
+        }
+
+        return text;
+    }
+
     /// <summary>
     /// The guest's game: joins the host's co-op room at <paramref name="port"/>, is seated in its campaign and takes its
     /// save, loads the mission, says the units it has, and plays on as <paramref name="play"/> says, saying its outcome.
@@ -1391,8 +1538,22 @@ namespace
             return;
         }
 
+        // The fielded test: this seat's first 'Mech as the host changed it (the host's own changed first, its state
+        // ahead of this seat's).
+        if (play == MCCoopPlay::Fielded)
+        {
+            MCTwoGames::PlayTo("the host's change of this seat", OwnFirstMechChanged);
+        }
+
         IntoTheCoopMission(1);
         CheckCoopLoaded();
+
+        if (play == MCCoopPlay::Fielded)
+        {
+            MCTwoGames::Say(folder / CoopGuestStartFile, StartFileSeen());
+            MCTwoGames::Say(folder / CoopGuestFieldedFile, FieldedSeen());
+        }
+
         MCTwoGames::Say(folder / CoopGuestUnitsFile, UnitsSeen());
 
         if (play == MCCoopPlay::Load)
@@ -1408,6 +1569,54 @@ namespace
         const MCScriptedRun run =
             PlayScripted(MCTwoGames::PacedFrame, [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
         MCTwoGames::Say(folder / CoopGuestOutcomeFile, AskedLine(MultiPlayer()->CoopCheck.Asked) + Outcome(run));
+    }
+
+    /// <summary>
+    /// The host's checks of the fielded test, the mission loaded on both games: every unit of single player's starting
+    /// lance fielded from its seat; each seat's changed 'Mech (<paramref name="changed"/>: by seat, its armour left) in
+    /// the mission with its MechWarrior's changed skills and its armour as cut; and the guest's game the same: its
+    /// units fielded from the same seats under the same numbers, as changed, and its start file and the profiles it
+    /// wrote the host's, but for each unit's ControlType (in <paramref name="folder"/>, as it said them).
+    /// </summary>
+    void CheckFielded(const std::filesystem::path& folder, const std::map<size_t, float>& changed)
+    {
+        const std::vector<MCCoopFielded>& fielded = CoopSessionHeld().Fielded;
+        CHECK_EQ(fielded.size(), StartingLance);
+
+        for (const auto& [seat, armour] : changed)
+        {
+            MCTest::Scope scope(std::format("seat {}'s first 'Mech", seat));
+            const auto unit = std::ranges::find_if(fielded, [seat](const MCCoopFielded& each)
+                                                   { return each.Seat == seat && each.Unit == 0; });
+            REQUIRE(unit != fielded.end());
+            CHECK_EQ(unit->Kind, MCCoopUnitKind::Mech);
+            const std::shared_ptr<MCMover> mover = GetMoverFromPartId(unit->PartId);
+            REQUIRE(mover != nullptr);
+            CHECK_EQ(mover->GetCommanderId(), unit->Commander);
+            const std::shared_ptr<MCMechWarrior> pilot = mover->GetPilot();
+            REQUIRE(pilot != nullptr);
+            CHECK_EQ(pilot->Callsign, unit->Callsign);
+            CHECK_EQ(pilot->SkillRank[PilotingSkill], static_cast<float>(FieldedPiloting));
+            CHECK_EQ(pilot->SkillRank[GunnerySkill], static_cast<float>(FieldedGunnery));
+            CHECK_EQ(ArmourLeft(*mover), armour);
+            CHECK(CoopSessionHeld().FieldedPart(unit->PartId).has_value());
+        }
+
+        // The guest's 'Mech is its seat's Commando W, HUNTER aboard.
+        const auto guests = std::ranges::find(fielded, size_t{1}, &MCCoopFielded::Seat);
+        REQUIRE(guests != fielded.end());
+        CHECK_EQ(guests->Name, std::string("Commando W"));
+        CHECK_EQ(guests->Callsign, std::string("HUNTER"));
+
+        const std::string ours = FieldedSeen();
+        std::cout << ours;
+        const std::filesystem::path theirsFile = folder / CoopGuestFieldedFile;
+        MCTwoGames::PlayTo("the guest's fielded units", [&theirsFile] { return std::filesystem::exists(theirsFile); });
+        std::ifstream theirs(theirsFile);
+        CHECK_EQ(std::string(std::istreambuf_iterator<char>(theirs), {}), ours);
+        std::ifstream theirStart(folder / CoopGuestStartFile);
+        const std::string start = StartFileSeen();
+        CHECK_EQ(std::string(std::istreambuf_iterator<char>(theirStart), {}), start);
     }
 
     /// <summary>
@@ -1544,12 +1753,30 @@ namespace
             return;
         }
 
+        // The fielded test: the host's own first 'Mech and its MechWarrior changed here, the guest's on its seat.
+        std::map<size_t, float> changed;
+
+        if (play == MCCoopPlay::Fielded)
+        {
+            const std::optional<size_t> own = session.OwnSeatIn;
+            REQUIRE(own.has_value());
+            changed[*own] = ChangeSeatsFirstMech(session, *own);
+            changed[1] = ChangeSeatsFirstMech(session, 1);
+        }
+
         IntoTheCoopMission(0);
         CheckCoopLoaded();
         const std::filesystem::path guestUnits = folder.Path() / CoopGuestUnitsFile;
         MCTwoGames::PlayTo("the guest's units", [&guestUnits] { return std::filesystem::exists(guestUnits); });
         std::ifstream theirs(guestUnits);
         CHECK_EQ(std::string(std::istreambuf_iterator<char>(theirs), {}), UnitsSeen());
+
+        if (play == MCCoopPlay::Fielded)
+        {
+            CheckFielded(folder.Path(), changed);
+            CHECK(ann.Passed());
+            return;
+        }
 
         // Whether the guest asked for a resend: its process's output is then printed, its drift lines with it.
         bool guestAsked = false;
@@ -1683,6 +1910,19 @@ TEST_CASE_ISOLATED("game: co-op campaign: a guest's purchases and pilots go thro
 TEST_CASE_ISOLATED("game: co-op campaign: a guest's newer copy of the host's campaign is the one the room plays")
 {
     PlayCoop(CoopNewerPort, MCCoopPlay::Newer);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): before the mission, the host changes
+/// its own seat's first 'Mech (in its planning) and the guest's seat's (put in), each MechWarrior's piloting and
+/// gunnery up and the 'Mech's armour cut, and sends each seat's state; the guest's game takes its seat. Both games load
+/// 1-1 with each player's own units as their seats hold them: the changed MechWarriors' skills and the 'Mechs' armour
+/// in the mission on both, every unit recorded as its seat's under the same numbers, and the two games' start files and
+/// the profiles they wrote the same but for each unit's ControlType.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op campaign: each seat's units are fielded as its seat holds them, the same on both games")
+{
+    PlayCoop(CoopFieldedPort, MCCoopPlay::Fielded);
 }
 
 /// <summary>

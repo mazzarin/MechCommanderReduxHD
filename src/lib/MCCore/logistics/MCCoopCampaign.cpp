@@ -39,15 +39,6 @@ namespace
         return turn % seats;
     }
 
-    /// <summary>Empties every slot of drop <paramref name="drop"/>.</summary>
-    void EmptyDrop(decltype(MCLogistics::DeploySlots)& drop)
-    {
-        for (auto& lance : drop)
-        {
-            lance.fill(EmptyDropSlot);
-        }
-    }
-
     /// <summary>
     /// Gives <paramref name="share"/> each component <paramref name="start"/> lists, with no copies, as a load lists every
     /// component before its save's counts (MCLogistics::ReadCampaignComponents): each its one record, numbered as the
@@ -870,6 +861,14 @@ namespace
     }
 }
 
+void MCCoopEmptyDrop(MCCoopDrop& drop)
+{
+    for (auto& lance : drop)
+    {
+        lance.fill(EmptyDropSlot);
+    }
+}
+
 MCCoopCompany::MCCoopCompany()
     : WarriorList(std::make_unique<MCLogWarriorList>())
     , AssignedWarriorList(std::make_unique<MCLogWarriorList>())
@@ -879,7 +878,7 @@ MCCoopCompany::MCCoopCompany()
     , ForceVehicleList(std::make_unique<MCLogVehicleList>())
     , ComponentInventory(std::make_unique<MCInventoryList>())
 {
-    EmptyDrop(DeploySlots);
+    MCCoopEmptyDrop(DeploySlots);
 }
 
 MCCoopCompany::~MCCoopCompany() = default;

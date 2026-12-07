@@ -20,6 +20,7 @@
 #include "platform/MCRegisteredBlock.h"
 #include "sprite/MCHdArt.h"
 
+class MCCoopSession;
 class MCFidpMessage;
 class MCFitIniFile;
 class MCLogChat;
@@ -562,6 +563,16 @@ public:
     /// player of its lance.
     /// </summary>
     MCCoopForce CoopForceText(int32_t warriors, int32_t parts);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): <see cref="CoopForceText"/> in a
+    /// co-op campaign (<paramref name="session"/>'s): each lance's places in turn, the unit the seat's drop holds there
+    /// written with that seat put in (MCCoopSeatInUse) as single player's start file writes its force (the 'Mech's own
+    /// profile with its damage and loadout, its MechWarrior's with its skills, wounds and experience, a vehicle with its
+    /// crew), under its player's commander at its lance's places. Every game writes the same (but each unit's
+    /// ControlType, the host's or a guest's), and records which seat's unit each is (MCCoopSession::Fielded).
+    /// </summary>
+    MCCoopForce CoopSeatsForceText(MCCoopSession& session, int32_t warriors, int32_t parts);
 
     /// <summary>The local player's deployed units into the match's drop slots, under its commander (its check-in id).</summary>
     void TakeLocalDropSlots();

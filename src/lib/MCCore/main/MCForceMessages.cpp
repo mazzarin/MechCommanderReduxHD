@@ -41,13 +41,21 @@ namespace
 
     constexpr uint8_t FlagMech = 1;
     constexpr uint8_t FlagClan = 2;
+
+    /// <summary>
+    /// Port-only (Redux HD): what marks a co-op seat's unit after a deploy message's items (MCDeployForce::SeatUnit), and
+    /// the bytes it takes with the unit's place.
+    /// </summary>
+    constexpr uint8_t SeatUnitMark = 0xc5;
+    constexpr size_t SeatUnitBytes = 2;
 }
 
 auto PackDeployForce(const MCDeployForce& force) -> std::vector<uint8_t>
 {
     // The original's message size keeps the count's low byte.
     const size_t count = force.Items.size() & 0xff;
-    std::vector<uint8_t> bytes(sizeof(MCDeployForceMessage) + count * 2);
+    const size_t itemsEnd = sizeof(MCDeployForceMessage) + count * 2;
+    std::vector<uint8_t> bytes(itemsEnd + (force.SeatUnit.has_value() ? SeatUnitBytes : 0));
     MCDeployForceMessage message;
     message.Header = GuaranteedHeader(MCMPMessageType::DeployForce);
     message.Flags =
@@ -61,6 +69,12 @@ auto PackDeployForce(const MCDeployForce& force) -> std::vector<uint8_t>
     for (size_t index = 0; index < count; index++)
     {
         bytes[sizeof(MCDeployForceMessage) + index * 2] = force.Items[index];
+    }
+
+    if (force.SeatUnit.has_value())
+    {
+        bytes[itemsEnd] = SeatUnitMark;
+        bytes[itemsEnd + 1] = *force.SeatUnit;
     }
 
     return bytes;
@@ -92,6 +106,14 @@ auto UnpackDeployForce(std::span<const uint8_t> message) -> std::optional<MCDepl
     for (size_t index = 0; index < header.NumItems; index++)
     {
         force.Items.push_back(message[sizeof(MCDeployForceMessage) + index * 2]);
+    }
+
+    // Port-only (Redux HD): a co-op seat's unit after the items.
+    const std::span<const uint8_t> rest = message.subspan(sizeof(MCDeployForceMessage) + header.NumItems * 2u);
+
+    if (rest.size() == SeatUnitBytes && rest[0] == SeatUnitMark)
+    {
+        force.SeatUnit = rest[1];
     }
 
     return force;

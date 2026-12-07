@@ -23,19 +23,26 @@ struct MCDeployForce
     uint8_t PilotNameIndex = 0xff;
     /// <summary>The master id of each component copy.</summary>
     std::vector<uint8_t> Items;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): in a co-op campaign, the unit's
+    /// place in its player's seat's force (its ForceMechList for a mech, its ForceVehicleList for a vehicle), which every
+    /// game holds: the mission fields that unit, not the name's stock one. None in a match.
+    /// </summary>
+    std::optional<uint8_t> SeatUnit;
 };
 
 /// <summary>
 /// The bytes of a deploy force message for <paramref name="force"/>: the guaranteed header, the flags (bit 0 mech, bit 1
 /// Clan side, bits 2-3 name variant, bits 4-5 lance, bits 6-7 slot), the name indexes, a pad byte, the item count and
 /// each item's master id as a 16-bit value. A count over 255 keeps its low byte, and only that many items are sent,
-/// as the original's message size did.
+/// as the original's message size did. Port-only (Redux HD): a co-op seat's unit (<see cref="MCDeployForce::SeatUnit"/>)
+/// follows the items as two bytes, a mark and the unit's place; a match's message is as before.
 /// </summary>
 std::vector<uint8_t> PackDeployForce(const MCDeployForce& force);
 
 /// <summary>
 /// The unit in deploy force message <paramref name="message"/> (as <see cref="PackDeployForce"/> lays it out); none
-/// when the message is shorter than its header and items.
+/// when the message is shorter than its header and items. Its seat's unit when the items are followed by one.
 /// </summary>
 std::optional<MCDeployForce> UnpackDeployForce(std::span<const uint8_t> message);
 
