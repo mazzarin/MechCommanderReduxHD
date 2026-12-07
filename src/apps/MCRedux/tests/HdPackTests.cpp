@@ -31,6 +31,7 @@
 #include "object/MCMover.h"
 #include "sprite/MCBc7.h"
 #include "sprite/MCHdArt.h"
+#include "sprite/MCHoldLists.h"
 #include "sprite/MCInBetween.h"
 #include "sprite/MCMechActor.h"
 #include "sprite/MCPackRecords.h"
@@ -7953,6 +7954,126 @@ TEST_CASE_ISOLATED("tool: --hd-guard-mission lists the original art a mission's 
     std::cout << std::format("  mission {}: {} reads of the original's art in {} frames\n", segment, total, frames);
     MCHdArt::GuardOriginalReads(false);
     CHECK_EQ(total, size_t{0});
+}
+
+/// <summary>
+/// Port-only: with a version 2 pack drawn and the guard of test runs on (MCHdArt::GuardOriginalReads), every byte of an
+/// art file (the sprite PAKs a load opens, MCHdArt::GuardArtFile) read from the disk past its packet tables is noted, by
+/// the game (MCHdArt::ArtFileRead) and by a list's read ahead (MCHdArt::ArtFileReadAhead); its tables are not, nor any
+/// other packet file's bytes. The program's own lists (sprite/MCHoldLists.h), every mission's pieces of the sprite
+/// and tile folders' files read ahead, read none of the art files' pictures.
+/// </summary>
+TEST_CASE_ISOLATED("game: the guard notes an art file's bytes read past its tables, and the program's lists read none")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // The mission's load opens the sprite PAKs; a version 2 pack of no art, made from them, drawn.
+    REQUIRE(MCTestGame::StartMission(1));
+    const ScratchFolder scratch("art-file-guard");
+    REQUIRE(MCHdArt::WritePackFile(scratch.Path()).has_value());
+    const int previous = GHdArt;
+    GHdArt = 1;
+    MCHdArt::SetPackFolder(scratch.Path());
+    MCHdArt::GuardOriginalReads(true);
+    REQUIRE(MCHdArt::GuardingOriginalReads());
+    const auto noted = [](std::string_view kind)
+    {
+        const std::optional<std::vector<MCHdArt::GuardedRead>> reads = MCHdArt::GuardedReads();
+        const auto found = reads.has_value() ? std::ranges::find(*reads, kind, &MCHdArt::GuardedRead::Kind)
+                                             : std::vector<MCHdArt::GuardedRead>::const_iterator{};
+        return reads.has_value() && found != reads->end() ? found->Count : size_t{0};
+    };
+
+    // A sprite PAK opened and an appearance in it: their tables alone, nothing noted.
+    constexpr std::string_view ShapesPak = "data\\sprites\\shapes90.pak";
+    MCPacketFile pak;
+    REQUIRE_EQ(pak.Open(ShapesPak), 0);
+    int32_t packet = 0;
+
+    while (packet < pak.GetNumPackets() && (pak.SeekPacket(packet) != 0 || pak.GetPacketSize() == 0))
+    {
+        ++packet;
+    }
+
+    REQUIRE(packet < pak.GetNumPackets());
+    const MCStoredPacket stored = pak.StoredPacket(packet).value();
+    MCPacketFile appearance;
+    REQUIRE_EQ(appearance.Open(pak, stored.Size), 0);
+    const uint64_t appearanceTable =
+        (uint64_t{2} + static_cast<uint64_t>(appearance.GetNumPackets())) * sizeof(uint32_t);
+    CHECK_EQ(noted(MCHdArt::ArtFileRead), size_t{0});
+
+    // One of its frames' packets read: its pictures, noted.
+    REQUIRE_EQ(appearance.SeekPacket(0), 0);
+    std::vector<uint8_t> frames(static_cast<size_t>(appearance.GetPacketSize()));
+    CHECK(appearance.ReadPacket(0, frames) > 0);
+    CHECK(noted(MCHdArt::ArtFileRead) >= size_t{1});
+
+    // Another packet file read (the appearances' list, which holds no pictures): nothing more noted.
+    const size_t gameReads = noted(MCHdArt::ArtFileRead);
+    MCPacketFile list;
+    REQUIRE_EQ(list.Open("data\\sprites\\sprites.pak"), 0);
+    REQUIRE_EQ(list.SeekPacket(1), 0);
+    std::vector<uint8_t> fit(static_cast<size_t>(list.GetPacketSize()));
+    CHECK(list.ReadPacket(1, fit) > 0);
+    CHECK_EQ(noted(MCHdArt::ArtFileRead), gameReads);
+
+    // A list's read ahead: its pieces of the PAK's table and the appearance's not noted, one of its pictures noted.
+    constexpr uint64_t PictureBytes = 4096;
+    const std::filesystem::path root = MCFileSystem::GameRoot();
+    std::string name = MCFileSystem::ToUtf8(MCFileSystem::Resolve(ShapesPak).lexically_relative(root));
+    std::ranges::replace(name, '\\', '/');
+    const std::vector<MCFilesAhead::MCFilePiece> ahead = {
+        {name, 0, (uint64_t{2} + static_cast<uint64_t>(pak.GetNumPackets())) * sizeof(uint32_t)},
+        {name, stored.Offset, appearanceTable},
+        {name, stored.Offset + appearanceTable, PictureBytes}};
+    MCFilesAhead::ForgetPieces();
+    const uint64_t from = MCFilesAhead::PiecesReadBytes();
+    MCFilesAhead::ReadPiecesAhead(ahead);
+    CHECK(MCTestGame::WaitForPiecesRead(
+        from, std::ranges::fold_left(ahead | std::views::transform(&MCFilesAhead::MCFilePiece::Bytes), uint64_t{0},
+                                     std::plus<>())));
+    CHECK_EQ(noted(MCHdArt::ArtFileReadAhead), size_t{1});
+
+    // The program's lists: every mission's pieces of the sprite and tile folders' files, read ahead, each file an art
+    // file but the appearances' list (its packets text), whichever missions open them.
+    constexpr std::string_view AppearanceList = "data/sprites/sprites.pak";
+    std::vector<MCFilesAhead::MCFilePiece> listed;
+    uint64_t listedBytes = 0;
+
+    for (const MCHoldLists::Mission& mission : MCHoldLists::Missions)
+    {
+        for (const MCHoldLists::Piece& piece : mission.Pieces)
+        {
+            if (const std::string_view file = MCHoldLists::Files.at(piece.File);
+                file.starts_with("data/sprites/") || file.starts_with("data/tiles/"))
+            {
+                if (!MCIEquals(file, AppearanceList))
+                {
+                    MCHdArt::GuardArtFile(file);
+                }
+
+                listed.push_back({std::string(file), piece.Offset, piece.Bytes});
+                listedBytes += piece.Bytes;
+            }
+        }
+    }
+
+    REQUIRE(!listed.empty());
+    MCHdArt::GuardOriginalReads(true);
+    MCFilesAhead::ForgetPieces();
+    const uint64_t listFrom = MCFilesAhead::PiecesReadBytes();
+    MCFilesAhead::ReadPiecesAhead(listed);
+    CHECK(MCTestGame::WaitForPiecesRead(listFrom, listedBytes));
+    std::cout << std::format("  the program's lists: {} pieces of the sprite and tile folders' files, {} bytes\n",
+                             listed.size(), listedBytes);
+    CHECK_EQ(MCTestGame::PrintGuardedReads("the program's lists"), size_t{0});
+    MCHdArt::GuardOriginalReads(false);
+    GHdArt = previous;
+    MCHdArt::SetPackFolder({});
 }
 
 namespace

@@ -14,6 +14,7 @@
 #include "gui/MCScreenFlow.h"
 #include "gui/MCUpdateDisplay.h"
 #include "lib/MCFastFileSet.h"
+#include "lib/MCFilesAhead.h"
 #include "logistics/MCSoloMissions.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCMainMenuScreen.h"
@@ -654,6 +655,18 @@ namespace MCTestGame
 
         std::cout << "  the preview never paused (mission state " << std::to_underlying(Mission()->State) << ")\n";
         return false;
+    }
+
+    bool WaitForPiecesRead(uint64_t from, uint64_t bytes)
+    {
+        constexpr int32_t PieceWaitMs = 10000;
+
+        for (int32_t waited = 0; waited < PieceWaitMs && MCFilesAhead::PiecesReadBytes() - from < bytes; ++waited)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+
+        return MCFilesAhead::PiecesReadBytes() - from >= bytes;
     }
 
     size_t PrintGuardedReads(std::string_view label)

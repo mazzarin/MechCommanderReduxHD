@@ -7,6 +7,7 @@
 #include "lib/MCFirstUse.h"
 #include "lib/MCInflate.h"
 #include "lib/MCOptionalRef.h"
+#include "lib/MCPacketFile.h"
 #include "lib/MCZstd.h"
 #include "main/MCGameContext.h"
 #include "platform/MCAllocator.h"
@@ -8510,16 +8511,145 @@ namespace
     /// </summary>
     struct Guard
     {
+        /// <summary>A packet file's read from the disk while the guard is on, judged when the reads are asked for.</summary>
+        struct DiskRead
+        {
+            std::filesystem::path Path;
+            uint64_t Offset = 0;
+            uint64_t Bytes = 0;
+            bool Ahead = false;
+        };
+
         std::mutex Lock;
         std::atomic<bool> On = false;
         std::map<std::string, MCHdArt::GuardedRead, std::less<>> Reads;
         size_t Examples = MCHdArt::GuardExamples;
+        /// <summary>The packet files' reads from the disk not judged yet (GuardDiskRead).</summary>
+        std::vector<DiskRead> DiskReads;
+        /// <summary>The original's art files (MCHdArt::GuardArtFile), by their names in upper case.</summary>
+        std::set<std::string, std::less<>> ArtFiles;
+        /// <summary>Each art file's tables, read once (MCPacketFile::TablesIn), by its path.</summary>
+        std::map<std::filesystem::path, std::vector<MCPacketTable>> Tables;
     };
 
     Guard& TheGuard()
     {
         static Guard guard;
         return guard;
+    }
+
+    /// <summary>
+    /// The guard's note of <paramref name="kind"/>'s read, <paramref name="what"/> an example, with its lock held.
+    /// </summary>
+    void AddGuardedRead(Guard& guard, std::string_view kind, std::string_view what)
+    {
+        auto found = guard.Reads.find(kind);
+
+        if (found == guard.Reads.end())
+        {
+            found = guard.Reads.emplace(std::string(kind), MCHdArt::GuardedRead{.Kind = std::string(kind)}).first;
+        }
+
+        if (found->second.Examples.size() < guard.Examples)
+        {
+            found->second.Examples.emplace_back(what);
+        }
+
+        found->second.Count++;
+    }
+
+    /// <summary>The upper-case name of the file <paramref name="gamePath"/> names, without its folders.</summary>
+    std::string FileNameOf(std::string_view gamePath)
+    {
+        const size_t slash = gamePath.find_last_of("/\\");
+        return Upper(slash == std::string_view::npos ? gamePath : gamePath.substr(slash + 1));
+    }
+
+    /// <summary>
+    /// MCFilesAhead's watch while the guard is on (any thread): a packet file's read from the disk kept to be judged
+    /// against its tables (JudgeDiskReads), the game's art files being known only once the load opens them.
+    /// </summary>
+    void GuardDiskRead(const std::filesystem::path& path, uint64_t offset, uint64_t bytes, bool ahead)
+    {
+        Guard& guard = TheGuard();
+
+        if (!guard.On.load(std::memory_order_relaxed) || Upper(MCFileSystem::ToUtf8(path.extension())) != ".PAK")
+        {
+            return;
+        }
+
+        std::scoped_lock lock(guard.Lock);
+        guard.DiskReads.push_back(Guard::DiskRead{.Path = path, .Offset = offset, .Bytes = bytes, .Ahead = ahead});
+    }
+
+    /// <summary>
+    /// <paramref name="path"/>'s tables, read through a handle of the guard's own (not the game's files, whose reads
+    /// the guard watches).
+    /// </summary>
+    std::vector<MCPacketTable> GuardTablesOf(const std::filesystem::path& path)
+    {
+        std::ifstream file(path, std::ios::binary);
+        std::error_code error;
+        const uint64_t length = std::filesystem::file_size(path, error);
+
+        if (!file || error)
+        {
+            SDL_Log("MCHdArt: the guard couldn't read the tables of %s (%s): its reads count whole",
+                    MCFileSystem::ToUtf8(path).c_str(), error ? error.message().c_str() : "not opened");
+            return {};
+        }
+
+        return MCPacketFile::TablesIn(
+            [&file](uint64_t at, std::span<uint8_t> into)
+            {
+                file.clear();
+                file.seekg(static_cast<std::streamoff>(at));
+                file.read(reinterpret_cast<char*>(into.data()), static_cast<std::streamsize>(into.size()));
+                return file.gcount() == static_cast<std::streamsize>(into.size());
+            },
+            length);
+    }
+
+    /// <summary>
+    /// Judges the packet files' reads from the disk kept so far (GuardDiskRead), with the guard's lock held: each read
+    /// of an art file's bytes (MCHdArt::GuardArtFile) past its tables is a read of the original's pictures, noted by
+    /// whether a list's read ahead or the game read it. Reads of other packet files are let go; <paramref name="noting"/>
+    /// false (no version 2 pack drawn) notes none.
+    /// </summary>
+    void JudgeDiskReads(Guard& guard, bool noting)
+    {
+        for (const Guard::DiskRead& read : std::exchange(guard.DiskReads, {}))
+        {
+            const std::string name = FileNameOf(MCFileSystem::ToUtf8(read.Path));
+
+            if (!noting || !guard.ArtFiles.contains(name))
+            {
+                continue;
+            }
+
+            auto tables = guard.Tables.find(read.Path);
+
+            if (tables == guard.Tables.end())
+            {
+                tables = guard.Tables.emplace(read.Path, GuardTablesOf(read.Path)).first;
+            }
+
+            uint64_t inTables = 0;
+
+            for (const MCPacketTable& table : tables->second)
+            {
+                const uint64_t from = std::max(read.Offset, table.Offset);
+                const uint64_t to = std::min(read.Offset + read.Bytes, table.Offset + table.Bytes);
+                inTables += to > from ? to - from : 0;
+            }
+
+            if (const uint64_t past = read.Bytes - inTables; past > 0)
+            {
+                AddGuardedRead(
+                    guard, read.Ahead ? MCHdArt::ArtFileReadAhead : MCHdArt::ArtFileRead,
+                    std::format("{} at {}: {} bytes, {} past its tables", name, read.Offset, read.Bytes, past));
+            }
+        }
     }
 } // namespace
 
@@ -8528,8 +8658,17 @@ void MCHdArt::GuardOriginalReads(bool on, size_t examples)
     Guard& guard = TheGuard();
     std::scoped_lock lock(guard.Lock);
     guard.Reads.clear();
+    guard.DiskReads.clear();
     guard.Examples = examples;
     guard.On = on;
+    MCFilesAhead::WatchDiskReads(on ? &GuardDiskRead : nullptr);
+}
+
+void MCHdArt::GuardArtFile(std::string_view gamePath)
+{
+    Guard& guard = TheGuard();
+    std::scoped_lock lock(guard.Lock);
+    guard.ArtFiles.insert(FileNameOf(gamePath));
 }
 
 bool MCHdArt::GuardingOriginalReads()
@@ -8546,23 +8685,12 @@ void MCHdArt::NoteOriginalRead(std::string_view kind, std::string_view what)
 
     Guard& guard = TheGuard();
     std::scoped_lock lock(guard.Lock);
-    auto found = guard.Reads.find(kind);
-
-    if (found == guard.Reads.end())
-    {
-        found = guard.Reads.emplace(std::string(kind), GuardedRead{.Kind = std::string(kind)}).first;
-    }
-
-    if (found->second.Examples.size() < guard.Examples)
-    {
-        found->second.Examples.emplace_back(what);
-    }
-
-    found->second.Count++;
+    AddGuardedRead(guard, kind, what);
 }
 
 auto MCHdArt::GuardedReads() -> std::optional<std::vector<GuardedRead>>
 {
+    const bool noting = GuardingOriginalReads();
     Guard& guard = TheGuard();
     std::scoped_lock lock(guard.Lock);
 
@@ -8570,6 +8698,8 @@ auto MCHdArt::GuardedReads() -> std::optional<std::vector<GuardedRead>>
     {
         return std::nullopt;
     }
+
+    JudgeDiskReads(guard, noting);
 
     std::vector<GuardedRead> reads;
     std::ranges::transform(guard.Reads, std::back_inserter(reads), [](const auto& entry) { return entry.second; });
