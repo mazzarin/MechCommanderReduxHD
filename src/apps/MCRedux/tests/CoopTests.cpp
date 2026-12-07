@@ -2601,12 +2601,13 @@ namespace
 
     /// <summary>
     /// What a run's Elementals did on this game (the workspace's SPEC-coop.md, "Who decides what": a guest's follow the
-    /// host's): how many the mission has, how many moved off their start (a cell's diagonal), jumped, were hit and died.
+    /// host's): how many the mission has, how many moved off their start (a cell's diagonal), jumped, lost health and
+    /// died (destroyed, or gone from the game after it).
     /// </summary>
     class MCSweepElementals
     {
     public:
-        /// <summary>Notes where each Elemental is and whether it jumps, a frame's.</summary>
+        /// <summary>Notes where each Elemental is, whether it jumps, its health and whether it's dead, a frame's.</summary>
         void Note()
         {
             if (!Found)
@@ -2618,8 +2619,9 @@ namespace
                     if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
                         mover != nullptr && mover->ObjectClass == MCObjectClass::Elemental)
                     {
+                        const auto elemental = std::static_pointer_cast<MCElemental>(mover);
                         Units.push_back(
-                            {.Unit = std::static_pointer_cast<MCElemental>(mover), .Start = mover->GetPosition()});
+                            {.Unit = elemental, .Start = elemental->GetPosition(), .Health = elemental->CurHealth});
                     }
                 }
             }
@@ -2628,34 +2630,25 @@ namespace
             {
                 const std::shared_ptr<MCElemental> elemental = LockObject(tracked.Unit);
 
-                if (elemental == nullptr)
+                if (elemental == nullptr || elemental->IsDestroyed() != 0)
                 {
+                    tracked.Dead = true;
                     continue;
                 }
 
                 tracked.Moved = tracked.Moved || elemental->DistanceFrom(tracked.Start) >= MapCellDiagonal();
                 tracked.Jumped = tracked.Jumped || elemental->IsJumping() != 0;
+                tracked.Hit = tracked.Hit || elemental->CurHealth < tracked.Health;
             }
         }
 
-        /// <summary>"N moved M jumped J hit H dead D", as its Elementals stand now.</summary>
+        /// <summary>"N moved M jumped J hit H dead D", so far.</summary>
         std::string Line() const
         {
-            size_t hit = 0;
-            size_t dead = 0;
-
-            for (const MCTracked& tracked : Units)
-            {
-                if (const std::shared_ptr<MCElemental> elemental = LockObject(tracked.Unit); elemental != nullptr)
-                {
-                    hit += elemental->CurHealth < elemental->MaxHealth ? 1 : 0;
-                    dead += elemental->IsDestroyed() != 0 ? 1 : 0;
-                }
-            }
-
-            return std::format("{} moved {} jumped {} hit {} dead {}", Units.size(),
-                               std::ranges::count_if(Units, &MCTracked::Moved),
-                               std::ranges::count_if(Units, &MCTracked::Jumped), hit, dead);
+            return std::format(
+                "{} moved {} jumped {} hit {} dead {}", Units.size(), std::ranges::count_if(Units, &MCTracked::Moved),
+                std::ranges::count_if(Units, &MCTracked::Jumped), std::ranges::count_if(Units, &MCTracked::Hit),
+                std::ranges::count_if(Units, &MCTracked::Dead));
         }
 
     private:
@@ -2663,8 +2656,12 @@ namespace
         {
             std::weak_ptr<MCElemental> Unit;
             MCVector3D Start;
+            /// <summary>Its health at the start.</summary>
+            int32_t Health = 0;
             bool Moved = false;
             bool Jumped = false;
+            bool Hit = false;
+            bool Dead = false;
         };
 
         bool Found = false;
