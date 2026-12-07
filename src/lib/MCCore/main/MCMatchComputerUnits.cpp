@@ -2,8 +2,10 @@
 #include "main/MCMatchComputerUnits.h"
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
+#include "lib/MCOptionalRef.h"
 #include "main/MCGamePaths.h"
 #include "mission/MCScenarioReading.h"
+#include "network/MCMapUnits.h"
 #include "object/MCForces.h"
 #include "object/MCMoverGroup.h"
 
@@ -11,6 +13,12 @@ namespace
 {
     /// <summary>The most units a group holds.</summary>
     constexpr size_t GroupSize = MCMoverGroup::MaxMovers;
+
+    /// <summary>A group's mates as the mission lists them: each slot's part number, 0 for none.</summary>
+    using MCMates = std::array<int32_t, GroupSize>;
+
+    /// <summary>The mission's groups: each mission commander's and group number's mates.</summary>
+    using MCMissionGroups = std::map<std::pair<int32_t, int32_t>, MCMates>;
 
     /// <summary>
     /// The side (MCComputerUnits::TeamIds) a computer unit of team <paramref name="teamId"/> fights for: an allied one
@@ -32,14 +40,15 @@ namespace
     /// <summary>
     /// Appends the mission's groups of mission commander <paramref name="commander"/> to <paramref name="units"/>' sides,
     /// each group's computer units only (<paramref name="unitOf"/>: a mission part's index in the units), each unit in
-    /// its first group alone (<paramref name="grouped"/>).
+    /// its first group alone (<paramref name="grouped"/>); each group's mates as the mission lists them go to
+    /// <paramref name="missionGroups"/>.
     /// </summary>
     void ReadGroups(MCFitIniFile& mission, int32_t commander, const std::map<int32_t, size_t>& unitOf,
-                    std::vector<bool>& grouped, MCComputerUnits& units)
+                    std::vector<bool>& grouped, MCComputerUnits& units, MCMissionGroups& missionGroups)
     {
         for (int32_t group = 0; mission.SeekBlock(std::format("Commander{}Group:{}", commander, group)) == 0; group++)
         {
-            std::array<int32_t, GroupSize> mates{};
+            MCMates mates{};
 
             if (const MCFitResult<uint32_t> read = mission.ReadArray<int32_t>("Mates", mates); !read)
             {
@@ -48,6 +57,7 @@ namespace
                                   commander, group));
             }
 
+            missionGroups[{commander, group}] = mates;
             std::array<std::vector<size_t>, MCComputerUnits::Sides> bySide;
 
             for (const int32_t mate : mates)
@@ -122,6 +132,119 @@ namespace
             unit.Orders = std::move(read.Parameters);
         }
     }
+
+    /// <summary>
+    /// The statics an order names a unit by (an escort's charge, a kill order's prey; the editor's writeUnitTarget):
+    /// its force, its group and its slot in the group, as the miscfunc library's getVehicleID takes them.
+    /// </summary>
+    constexpr std::string_view TargetForce = "VehicleForce";
+    constexpr std::string_view TargetGroup = "VehicleGroup";
+    constexpr std::string_view TargetMember = "VehicleMember";
+
+    /// <summary>
+    /// getVehicleID's force of commander 0 (the scripts' PLAYER_FORCE): a force from it on names its commander past it;
+    /// one under it is commander itself, which the editor writes as the unit's side (MCMapSide).
+    /// </summary>
+    constexpr int32_t FirstForce = 500;
+
+    /// <summary>A unit's place in the match: its commander, its group and its slot in the group.</summary>
+    struct MCTargetPlace
+    {
+        int32_t Commander = 0;
+        int32_t Group = 0;
+        int32_t Slot = 0;
+    };
+
+    /// <summary>The place an order names for no unit: a commander past the match's last, which has none.</summary>
+    constexpr MCTargetPlace NoTarget{MCForces::MaxCommanders, 0, 0};
+
+    /// <summary>The integer static <paramref name="name"/> of <paramref name="orders"/>, if it has one.</summary>
+    MCOptionalRef<int32_t> IntegerStatic(MCBrainParameters& orders, std::string_view name)
+    {
+        const auto found = std::ranges::find(orders.Statics, name, &MCBrainStatic::Name);
+        return found != orders.Statics.end() ? MCOptionalOf(std::get_if<int32_t>(&found->Value)) : std::nullopt;
+    }
+
+    /// <summary>The mission commander <paramref name="force"/> names (FirstForce), or none for no side's.</summary>
+    std::optional<int32_t> MissionCommanderOf(int32_t force)
+    {
+        if (force >= FirstForce)
+        {
+            return force - FirstForce;
+        }
+
+        // A unit's side as the editor writes it; 0, which it writes for an order whose unit was never set, is none.
+        if (force == MCMapSide::Team1 || force == MCMapSide::Team2 || force == MCMapSide::Third)
+        {
+            return MCMissionUnitCommander(force, true);
+        }
+
+        return std::nullopt;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the Astra review's a6-5): points each of <paramref name="units"/>' orders that name a unit
+    /// (TargetForce, TargetGroup, TargetMember) at that unit where the match puts it, or at none where it isn't one of
+    /// the match's computer units (a player's stand-in, an empty slot). The map names it as its mission numbers it (its
+    /// commander, group and slot in <paramref name="missionGroups"/>); the match puts its computer units under their
+    /// sides' computer commanders, leaves the stand-ins out and splits groups by side, so a name copied as it was pointed
+    /// at players' units or at none.
+    /// </summary>
+    void PointTargetsAtMatchUnits(MCComputerUnits& units, const MCMissionGroups& missionGroups,
+                                  const std::map<int32_t, size_t>& unitOf)
+    {
+        std::map<size_t, MCTargetPlace> placeOf;
+
+        for (size_t side = 0; side < MCComputerUnits::Sides; side++)
+        {
+            const int32_t commander = MCForces::ComputerCommander(MCComputerUnits::TeamIds[side]);
+
+            for (size_t group = 0; group < units.Groups[side].size(); group++)
+            {
+                const std::vector<size_t>& members = units.Groups[side][group];
+
+                for (size_t slot = 0; slot < members.size(); slot++)
+                {
+                    placeOf[members[slot]] = {commander, static_cast<int32_t>(group), static_cast<int32_t>(slot)};
+                }
+            }
+        }
+
+        for (MCComputerUnit& unit : units.Units)
+        {
+            if (!unit.Orders.has_value())
+            {
+                continue;
+            }
+
+            const MCOptionalRef<int32_t> forceStatic = IntegerStatic(*unit.Orders, TargetForce);
+            const MCOptionalRef<int32_t> groupStatic = IntegerStatic(*unit.Orders, TargetGroup);
+            const MCOptionalRef<int32_t> memberStatic = IntegerStatic(*unit.Orders, TargetMember);
+
+            if (!forceStatic.has_value() || !groupStatic.has_value() || !memberStatic.has_value())
+            {
+                continue;
+            }
+
+            int32_t& force = forceStatic->get();
+            int32_t& group = groupStatic->get();
+            int32_t& member = memberStatic->get();
+            MCTargetPlace target = NoTarget;
+            const std::optional<int32_t> commander = MissionCommanderOf(force);
+            const auto mates = commander.has_value() ? missionGroups.find({*commander, group}) : missionGroups.end();
+
+            if (mates != missionGroups.end() && member >= 0 && static_cast<size_t>(member) < GroupSize)
+            {
+                const auto named = unitOf.find(mates->second[static_cast<size_t>(member)]);
+                const auto place = named != unitOf.end() ? placeOf.find(named->second) : placeOf.end();
+                target = place != placeOf.end() ? place->second : NoTarget;
+            }
+
+            force = FirstForce + target.Commander;
+            group = target.Group;
+            member = target.Slot;
+        }
+    }
 }
 
 MCComputerUnits MCReadComputerUnits(MCFitIniFile& mission)
@@ -170,10 +293,11 @@ MCComputerUnits MCReadComputerUnits(MCFitIniFile& mission)
 
     // The mission's groups, whichever commander's (a mission may split a side between two).
     std::vector<bool> grouped(units.Units.size(), false);
+    MCMissionGroups missionGroups;
 
     for (int32_t commander = 0; commander < MCForces::MaxCommanders; commander++)
     {
-        ReadGroups(mission, commander, unitOf, grouped, units);
+        ReadGroups(mission, commander, unitOf, grouped, units, missionGroups);
     }
 
     // Units the mission groups with none: in groups of their own, as many to a group as it holds.
@@ -198,6 +322,7 @@ MCComputerUnits MCReadComputerUnits(MCFitIniFile& mission)
     }
 
     ReadOrders(mission, units);
+    PointTargetsAtMatchUnits(units, missionGroups, unitOf);
     return units;
 }
 
