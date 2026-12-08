@@ -518,6 +518,16 @@ namespace
     {
         return gameFolder / MCFileSystem::FromUtf8(ChosenFile);
     }
+
+    /// <summary>Why the installed release's list can't be planned from: a format newer than this game reads.</summary>
+    constexpr std::string_view NewerInstalledList =
+        "the installed release's list is in a newer format than this game reads";
+
+    /// <summary>The installed release's list, as <paramref name="installed"/> names it (its size not recorded).</summary>
+    MCListRef InstalledList(const MCInstalled::MCRecord& installed)
+    {
+        return {installed.List, std::nullopt, installed.Release, installed.Epoch};
+    }
 }
 
 uint64_t MCContentUpdater::MCOffer::ContentBytes() const
@@ -733,8 +743,7 @@ std::expected<std::optional<MCOffer>, std::string> MCContentUpdater::CheckSets(c
     }
 
     auto content =
-        PlanContent(setup, disk, source, {installed->List, std::nullopt, installed->Release, installed->Epoch},
-                    *installed, sets, setup.RunningBuild, goOn);
+        PlanContent(setup, disk, source, InstalledList(*installed), *installed, sets, setup.RunningBuild, goOn);
 
     if (!content)
     {
@@ -743,11 +752,76 @@ std::expected<std::optional<MCOffer>, std::string> MCContentUpdater::CheckSets(c
 
     if (*content == nullptr)
     {
-        return std::unexpected("the installed release's list is in a newer format than this game reads");
+        return std::unexpected(std::string(NewerInstalledList));
     }
 
     offer.Content = std::move(*content);
     return offer;
+}
+
+std::expected<std::optional<MCInstalled::MCRecord>, std::string> MCContentUpdater::RecordPackages(
+    const MCSetup& setup, MCUpdateDisk& disk, MCContentStage::MCSource& source)
+{
+    const std::unique_ptr<MCUpdateLock> staging = MCUpdateLock::Open(setup.GameFolder, MCUpdateLock::StagingLock);
+
+    if (staging == nullptr || !staging->TryExclusive())
+    {
+        SDL_Log("Updates: another copy of the game is staging an update: the release's packages are read later");
+        return std::nullopt;
+    }
+
+    auto installed = MCInstalled::Read(disk, setup.GameFolder);
+
+    if (!installed)
+    {
+        return std::unexpected(installed.error());
+    }
+
+    if (installed->Release == 0)
+    {
+        return std::nullopt;
+    }
+
+    if (installed->PackagesKnown)
+    {
+        return std::move(*installed);
+    }
+
+    if (const auto waiting = MCContentSwap::Waiting(disk, setup.GameFolder); !waiting || *waiting)
+    {
+        if (!waiting)
+        {
+            return std::unexpected(waiting.error());
+        }
+
+        SDL_Log("Updates: an update waits for the next start: the release's packages are read after it");
+        return std::nullopt;
+    }
+
+    const auto content = FetchList(setup, disk, source, InstalledList(*installed), setup.RunningBuild);
+
+    if (!content)
+    {
+        return std::unexpected(content.error().Reason);
+    }
+
+    if (*content == nullptr)
+    {
+        return std::unexpected(std::string(NewerInstalledList));
+    }
+
+    installed->Packages = (*content)->List.Packages;
+    installed->PackagesKnown = true;
+    const std::filesystem::path path = setup.GameFolder / MCFileSystem::FromUtf8(MCInstalled::RecordPath);
+
+    if (!WriteDurably(disk, setup.GameFolder, path, MCInstalled::Text(*installed)))
+    {
+        return std::unexpected(std::format("{} can't be written", MCFileSystem::ToUtf8(path)));
+    }
+
+    SDL_Log("Updates: release %llu's record names the %zu packages its list does (an earlier version installed it)",
+            static_cast<unsigned long long>(installed->Release), installed->Packages.size());
+    return std::move(*installed);
 }
 
 namespace

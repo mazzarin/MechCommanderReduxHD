@@ -45,6 +45,7 @@
 #include "update/MCUpdatePlace.h"
 #include "update/MCUpdateWork.h"
 #include "update/MCUpdateDisk.h"
+#include "update/MCUpdateJson.h"
 #include "update/MCUpdateLock.h"
 #include "ui/MCRmlChecks.h"
 #include "ui/MCRmlLayer.h"
@@ -5960,6 +5961,175 @@ TEST_CASE("updater: a package's download that can't reach the host fails as Unre
     CHECK(Row(Dh42).Stage == MCStage::Downloading);
     REQUIRE(FramesUntil([] { return Row(Dh42).Installed; }));
     CHECK(Row(Dh42).Stage == MCStage::None);
+}
+
+namespace
+{
+    // Port-only (Redux HD): a copy a version before the fan campaigns' packages (0.8.2) brought to a release with them.
+
+    /// <summary>The key a record keeps the release's packages under.</summary>
+    constexpr std::string_view PackagesKey = "packages";
+
+    /// <summary>The copy's record as JSON, as written.</summary>
+    MCUpdateJson::MCJson RecordJson(const MCHostedRelease& release)
+    {
+        return MCUpdateJson::MCJson::parse(Read(release.Game.Path() / MCFileSystem::FromUtf8(MCInstalled::RecordPath)));
+    }
+
+    /// <summary>
+    /// The copy brought to the release hosted as a version before the packages does it (0.8.2's updater): planned for
+    /// <paramref name="sets"/> alone, staged and armed, its journal's record naming no packages (that version knows
+    /// none); then swapped in by this version's start, as the new program's first start commits it.
+    /// </summary>
+    void UpdateBeforePackages(const MCHostedRelease& release, const MCContentUpdater::MCSets& sets)
+    {
+        const std::filesystem::path& game = release.Game.Path();
+        const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+        const auto installed = MCInstalled::Read(game);
+        REQUIRE(installed.has_value());
+        // The plan points into the list: both made together, as the updater does.
+        auto content = std::make_shared<MCContentUpdater::MCContent>();
+        content->List = release.List;
+        MCContentFolder folder(game);
+        auto plan = MCContentPlan::Make(folder, *installed, content->List, MCSha256::Of(release.ListText), sets);
+        REQUIRE(plan.has_value());
+        content->Plan = std::move(*plan);
+        const MCContentUpdater::MCOffer offer{
+            .Release = {.Number = release.List.Release, .List = MCSha256::Of(release.ListText)},
+            .Content = std::move(content)};
+        MCFolderSource source(release.Host.Path());
+        REQUIRE(MCContentUpdater::Stage(release.Setup(), *disk, source, offer, GoOn).has_value());
+        REQUIRE(MCContentUpdater::Arm(release.Setup(), *disk, offer).has_value());
+
+        const std::filesystem::path ready = game / MCFileSystem::FromUtf8(MCContentSwap::ReadyFile);
+        MCUpdateJson::MCJson journal = MCUpdateJson::MCJson::parse(Read(ready));
+        REQUIRE(journal.at("record").contains(std::string(PackagesKey)));
+        journal.at("record").erase(std::string(PackagesKey));
+        Write(ready, journal.dump(1));
+        REQUIRE(MCContentSwap::Run(*disk, game).Outcome == MCContentSwap::MCOutcome::Swapped);
+        CHECK(!RecordJson(release).contains(PackagesKey));
+    }
+}
+
+TEST_CASE("updater: a copy a version before the packages updated (its record names none) reads its release's packages "
+          "once the host answers, and gets the definitive ones but one taken out and one over it; offline, nothing "
+          "changes")
+{
+    MCHostedRelease release("campaign-before-packages");
+    const std::filesystem::path& game = release.Game.Path();
+    MCContentList::MCList list = release.List;
+
+    for (const std::string_view id : {Dh42, Prom, LosTech, Dh42Mod})
+    {
+        list = WithPackage(release, std::move(list), id, "v1");
+    }
+
+    // dh42, prom and lostech09 over both definitive, dh42-mod an add-on; prom taken out (REMOVE).
+    list = Laid(Laid(Laid(WithSharedHd(release, std::move(list), "v1", {Dh42}), Dh42, true), Prom, true), LosTech, true,
+                {"dh42", "prom"});
+    release.SetList(std::move(list));
+    const MCContentUpdater::MCPackageIds takenOut = {std::string(Prom)};
+    REQUIRE(
+        MCContentUpdater::Choose(*MakeDisk(), game, WithHd, MCContentUpdater::MCPicked::Machine, takenOut).has_value());
+    UpdateBeforePackages(release, WithHd);
+
+    {
+        const auto record = MCInstalled::Read(game);
+        REQUIRE(record.has_value());
+        CHECK_EQ(record->Release, release.List.Release);
+        CHECK(!record->PackagesKnown);
+        CHECK(record->Packages.empty());
+        CHECK(record->Sets == WithHd);
+    }
+
+    // Offline: nothing listed, nothing downloads, the record as it was.
+    const std::string before = RecordJson(release).dump();
+
+    {
+        MCUpdaterScope scope(release, false, [] { return UnreachableSource(); });
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntilIdle());
+        CHECK(MCUpdater::CampaignPackages().empty());
+        CHECK(Stage() == MCStage::None);
+        CHECK(MCUpdater::HdPack().Stage == MCStage::None);
+    }
+
+    CHECK_EQ(RecordJson(release).dump(), before);
+
+    // The host answers: the record names the list's packages, and the definitive ones come in at once, their HD and
+    // the shared HD with HD, but prom, taken out, and lostech09, over it; the add-on doesn't.
+    {
+        MCUpdaterScope scope(release, false);
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntil([] { return ListedInCampaigns(Dh42) && Row(Dh42).Installed; }));
+        REQUIRE(FramesUntilIdle());
+        CHECK(Row(Dh42).Chosen);
+        CHECK(Row(Dh42).Stage == MCStage::None);
+
+        for (const std::string_view id : {Prom, Dh42Mod})
+        {
+            CHECK(!Row(id).Installed);
+            CHECK(!Row(id).Chosen);
+        }
+
+        // Over a package taken out: not listed (SPEC-campaigns.md's Over other packages).
+        CHECK(!ListedInCampaigns(LosTech));
+        CHECK(Stage() == MCStage::None);
+    }
+
+    const auto record = MCInstalled::Read(game);
+    REQUIRE(record.has_value());
+    CHECK(record->PackagesKnown);
+    CHECK(record->Packages == release.List.Packages);
+    const MCContentUpdater::MCSets withDh42AndShared = {"campaign:dh42", "campaign:dh42:hd", "campaigns:hd", "game",
+                                                        "hd"};
+    CHECK(record->Sets == withDh42AndShared);
+    CHECK_EQ(Read(game / "Campaigns" / "dh42" / "missions" / "m01.fit"), std::string("dh42 mission one, v1"));
+    CHECK(std::filesystem::exists(game / "Campaigns" / "HD" / "maps" / "briefing.hda"));
+
+    for (const std::string_view id : {Prom, LosTech, Dh42Mod})
+    {
+        CHECK(!std::filesystem::exists(game / "Campaigns" / MCFileSystem::FromUtf8(id)));
+    }
+
+    CHECK(TakenOut(release) == takenOut);
+
+    // GET of prom brings it, and lostech09 over it.
+    {
+        MCUpdaterScope scope(release, false);
+        MCUpdater::GetCampaign(Prom);
+        REQUIRE(FramesUntil([] { return Row(Prom).Installed && Row(LosTech).Installed; }));
+        REQUIRE(FramesUntilIdle());
+    }
+
+    CHECK(TakenOut(release).empty());
+}
+
+TEST_CASE("updater: a record a version before the packages wrote, for a release that lists none, says so once the host "
+          "answers (an empty \"packages\"); the copy stays as it is")
+{
+    MCHostedRelease release("campaign-before-none");
+    const std::filesystem::path& game = release.Game.Path();
+    UpdateBeforePackages(release, WithHd);
+    const std::map<std::string, std::string> files = InstallOwn(game);
+
+    {
+        MCUpdaterScope scope(release, false);
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntilIdle());
+        CHECK(MCUpdater::CampaignPackages().empty());
+        CHECK(Stage() == MCStage::None);
+    }
+
+    const MCUpdateJson::MCJson json = RecordJson(release);
+    REQUIRE(json.contains(PackagesKey));
+    CHECK(json.at(std::string(PackagesKey)) == MCUpdateJson::MCJson::array());
+    const auto record = MCInstalled::Read(game);
+    REQUIRE(record.has_value());
+    CHECK(record->PackagesKnown);
+    CHECK(record->Sets == WithHd);
+    CHECK(!release.Armed());
+    CHECK(InstallOwn(game) == files);
 }
 
 namespace
