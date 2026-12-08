@@ -37,6 +37,7 @@
 #include <RmlUi/Core/URL.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <condition_variable>
 #include <deque>
@@ -99,6 +100,9 @@ namespace
         static std::map<std::string, std::string, std::less<>> files;
         return files;
     }
+
+    /// <summary>For the tests: the mission files MapFile read for their maps (MCRmlArt::MapReadsForTests).</summary>
+    std::atomic<uint64_t> MapReads = 0;
 
     /// <summary>
     /// Port-only (SPEC-campaigns.md): between a <c>map:</c> source's mission and the package whose data it's read from
@@ -186,6 +190,7 @@ namespace
         }
 
         std::optional<std::string> path;
+        MapReads.fetch_add(1, std::memory_order_relaxed);
 
         if (!package.has_value())
         {
@@ -2276,14 +2281,30 @@ namespace MCRmlArt
         OutlineColors().Colors.reset();
     }
 
-    std::string MapSource(std::string_view scenario, const std::optional<std::string>& package)
+    std::string MapSource(std::string_view scenario, const std::optional<std::string>& package, std::string_view map)
     {
-        if (MCFanCampaign::InPlayId() == package)
+        const bool inPlay = MCFanCampaign::InPlayId() == package;
+        const std::string mission =
+            inPlay ? std::string(scenario)
+                   : std::format("{}{}{}", scenario, CampaignMark, package.value_or(std::string()));
+
+        // Port-only (the Astra review's a4-9): its map as the caller's read found it, kept as MapFile keeps one it reads.
+        if (!map.empty())
         {
-            return std::format("{}{}", MapScheme, scenario);
+            if (const std::expected<std::string, std::string> file = TerrainFile(map); file.has_value())
+            {
+                MapFiles().try_emplace(
+                    mission,
+                    inPlay ? *file : std::format("{}{}{}", package.value_or(std::string()), CampaignMark, *file));
+            }
         }
 
-        return std::format("{}{}{}{}", MapScheme, scenario, CampaignMark, package.value_or(std::string()));
+        return std::format("{}{}", MapScheme, mission);
+    }
+
+    uint64_t MapReadsForTests()
+    {
+        return MapReads.load(std::memory_order_relaxed);
     }
 
     std::string CampaignPicture(std::string_view id, std::string_view slot)

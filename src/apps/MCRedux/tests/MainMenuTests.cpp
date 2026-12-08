@@ -40,6 +40,7 @@
 #include "platform/MCInput.h"
 #include "platform/MCRegistry.h"
 #include "ui/MCRmlChecks.h"
+#include "ui/MCRmlArt.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlFlow.h"
 #include "ui/MCRmlMenus.h"
@@ -1734,6 +1735,55 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS' look leaves a package being swapped alo
     missions.Settle();
     CHECK(listsPackage());
     CHECK_EQ(missions.Reads(), reads + 2);
+}
+
+/// <summary>
+/// The Astra review's a4-9: LOAD GAME's and SOLO MISSIONS' pictures of a mission's briefing map take its map from the
+/// saves' and the single missions' looks, which read its mission file already off the game's thread: arrowing onto one
+/// not yet seen reads no mission file on the game's thread.
+/// </summary>
+TEST_CASE_ISOLATED("game: LOAD GAME and SOLO MISSIONS show a mission's briefing map without reading its mission file")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    SaveFirstMission();
+    const uint64_t reads = MCRmlArt::MapReadsForTests();
+
+    // SOLO MISSIONS: each of Gold's three picked, its map shown.
+    Click(MCMainPanel::Main, "solo");
+    REQUIRE(MCTestGuest::OnSolo());
+    MCSoloScreen& solo = MCTestGuest::SoloScreen();
+    REQUIRE_EQ(solo.Rows().size(), GoldSolos);
+
+    for (int row = 0; row < static_cast<int>(GoldSolos); row++)
+    {
+        solo.Pick(row);
+        SettleWindow();
+    }
+
+    CHECK_EQ(MCRmlArt::MapReadsForTests(), reads);
+    Press(SDL_SCANCODE_ESCAPE);
+    REQUIRE(OnMainMenu());
+
+    // LOAD GAME: each save picked.
+    Click(MCMainPanel::Main, "load");
+    REQUIRE(MCSavesMenu::Screen().has_value());
+    MCSavesScreen& load = MCSavesMenu::Screen()->get();
+    REQUIRE(!load.Saves().empty());
+
+    for (int row = 0; row < static_cast<int>(load.Saves().size()); row++)
+    {
+        load.Pick(row);
+        SettleWindow();
+    }
+
+    CHECK_EQ(MCRmlArt::MapReadsForTests(), reads);
 }
 
 /// <summary>

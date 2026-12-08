@@ -496,7 +496,8 @@ void MCSoloScreen::ShowPick()
             _PageTons = std::to_string(solo.Tons);
             _PagePoints = MCSaves::PointsText(solo.ResourcePoints);
             _PageWon = won.has_value() ? MCSaves::Game().DayText(*won) : std::string();
-            picture = solo.Scenario.empty() ? std::string() : MCRmlArt::MapSource(solo.Scenario, choice.Package);
+            picture =
+                solo.Scenario.empty() ? std::string() : MCRmlArt::MapSource(solo.Scenario, choice.Package, solo.Map);
         }
         else
         {
