@@ -298,6 +298,7 @@
     <ClCompile Include="mission\MCTrailerMission.cpp" />
     <ClCompile Include="mission\MCWeatherPlay.cpp" />
     <ClCompile Include="network\MCCoopDrift.cpp" />
+    <ClCompile Include="network\MCCoopListing.cpp" />
     <ClCompile Include="network\MCCoopMessages.cpp" />
     <ClCompile Include="network\MCCoopSeatMessages.cpp" />
     <ClCompile Include="network\MCGameDataHash.cpp" />
@@ -899,6 +900,7 @@
     <ClInclude Include="mission\MCTrailerMission.h" />
     <ClInclude Include="mission\MCWeatherPlay.h" />
     <ClInclude Include="network\MCCoopDrift.h" />
+    <ClInclude Include="network\MCCoopListing.h" />
     <ClInclude Include="network\MCCoopMessages.h" />
     <ClInclude Include="network\MCCoopSeatMessages.h" />
     <ClInclude Include="network\MCGameDataHash.h" />
