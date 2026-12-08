@@ -145,6 +145,16 @@ public:
     void ReadAhead() override;
 
     /// <summary>
+    /// Port-only (SPEC-first-use.md: the player's mechs' move starts): adds to <paramref name="packets"/> what a move
+    /// from where <paramref name="mech"/> stands draws first, every part at every facing it stores: the first frames of
+    /// each move's first gesture and of the walk or run it leads to, of the gesture it stands in, and of the gun raised.
+    /// A mech sent off turns to its way as it starts, a facing or two a frame, past the facings either side that
+    /// ReadAhead's reads cover. Asked with the opening view (MCHdArt::MCOpeningViewAsks), so they're unpacked and on the
+    /// GPU before play.
+    /// </summary>
+    void MoveStartsAhead(MCBattleMech& mech, std::vector<MCHdArt::PacketAhead>& packets);
+
+    /// <summary>
     /// Port-only (SPEC-first-use.md: a unit's first frames): the packets each part draws now, as Render takes them (the
     /// tree's part at its rotation, an arm from the other's sprites when mirrored; a part gone none), for a mission's load
     /// to read with the rest.
@@ -179,6 +189,12 @@ public:
 
     /// <summary>The upper body's gesture: the combat gestures while the gun is up or moving, else the legs'.</summary>
     int32_t UpperGesture() const;
+
+    /// <summary>
+    /// The upper body's gesture over the legs' gesture <paramref name="legs"/>: the combat gestures while the gun is up or
+    /// moving, else <paramref name="legs"/> (UpperGesture's with the legs' gesture now).
+    /// </summary>
+    int32_t UpperGestureOver(int32_t legs) const;
 
     /// <summary>
     /// The arms' rotations as drawn, the original's rotation2 and rotation3: the facing <paramref name="facing"/> with the

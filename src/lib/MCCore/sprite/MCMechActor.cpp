@@ -53,6 +53,29 @@ namespace
     /// </summary>
     constexpr int32_t NextFirstFrames = 2;
 
+    /// <summary>
+    /// Port-only (SPEC-first-use.md: the player's mechs' move starts, MCMechActor::MoveStartsAhead): the rotations a
+    /// part is asked at to have every facing it stores (a legs PAK's 9, mirrored; an upper part's 17 or 32), each once.
+    /// </summary>
+    constexpr int32_t EveryFacingSteps = 64;
+    constexpr float EveryFacingTurn = 360.0f;
+
+    /// <summary>A tree's parts as ForEachPartDrawn numbers them: the legs, the torso and the two arms.</summary>
+    constexpr int32_t TreeLegs = 0;
+    constexpr int32_t TreeTorso = 1;
+    constexpr std::array<int32_t, 2> TreeArms{2, 3};
+
+    /// <summary>Port-only (MCMechActor::MoveStartsAhead): no gesture of the legs (MCSpriteTree::PacketsAhead asks none).</summary>
+    constexpr int32_t NoLegs = -1;
+
+    /// <summary>
+    /// Port-only (MCMechActor::MoveStartsAhead): how many of each move's first frames (its transition's, the walk's or
+    /// run's after it, the gun's raised) are read at every facing with the opening view: a mech sent off turns two of its
+    /// sixteen facings a frame, so half a turn takes four, and from there the frames at the facing it holds are read ahead
+    /// from its draws (7 Dec: whole transitions put 170-350 MB more on the GPU before play).
+    /// </summary>
+    constexpr int32_t MoveStartFrames = 6;
+
     /// <summary>The gestures (the tree's gesture numbers).</summary>
     constexpr int32_t GestureStand = 2;
     constexpr int32_t GestureJump = 20;
@@ -1888,9 +1911,12 @@ auto MCMechActor::DrawnFacing(MCBattleMech& mech) const -> float
 
 auto MCMechActor::UpperGesture() const -> int32_t
 {
-    return InCombatMode                                ? GestureCombat
-           : (CombatModeRaising || CombatModeLowering) ? GestureCombatChange
-                                                       : CurrentGesture;
+    return UpperGestureOver(CurrentGesture);
+}
+
+auto MCMechActor::UpperGestureOver(int32_t legs) const -> int32_t
+{
+    return InCombatMode ? GestureCombat : (CombatModeRaising || CombatModeLowering) ? GestureCombatChange : legs;
 }
 
 auto MCMechActor::ArmRotations(const MCBattleMech& mech, float facing) -> std::pair<float, float>
@@ -1969,6 +1995,21 @@ auto MCMechActor::ReadAhead() -> void
     std::vector<MCHdArt::PacketAhead> soon;
     std::vector<MCHdArt::PacketAhead> later;
 
+    // Port-only (SPEC-first-use.md: the player's mechs' move starts): with the opening view, the load's too, unless the
+    // whole mission is on the GPU already (it fits and its fill is done: MCHdArt::FinishLoadFill waited for it). Asked
+    // before the sets' first frames below, which a packet is asked for once by (MCSpriteTree::PacketsAhead): more of
+    // its first frames than those.
+    if (MCHdArt::AskingOpeningView() && HomeTeam() != nullptr && mech->GetAlignment() == HomeTeam()->Alignment &&
+        MCHdArt::GetReaderSettings().MoveStartsAhead)
+    {
+        const MCHdArt::GpuFill fill = MCHdArt::GpuFillNow();
+
+        if (!fill.Fits || fill.Reading || fill.Waiting > 0)
+        {
+            MoveStartsAhead(*mech, soon);
+        }
+    }
+
     // Each part's packets with the legs in gesture legs and the upper parts in upper, and with turns the facings either
     // side.
     const auto add = [&](int32_t legs, int32_t upper, bool turns, std::vector<MCHdArt::PacketAhead>& packets,
@@ -1989,18 +2030,12 @@ auto MCMechActor::ReadAhead() -> void
         add(legs, upper, true, heads, MCGestureStart{NextFirstFrames, fromEnd});
     };
 
-    // The upper parts' gesture over the legs' gesture legs, as UpperGesture takes it.
-    const auto upperOver = [&](int32_t legs)
-    {
-        return InCombatMode ? GestureCombat : (CombatModeRaising || CombatModeLowering) ? GestureCombatChange : legs;
-    };
-
     // Soon: the gestures drawn now, at their facing and those a turn comes to, and the one a transition plays next.
     add(CurrentGesture, UpperGesture(), true, soon);
 
     if (InTransition)
     {
-        add(NextGesture, upperOver(NextGesture), false, soon);
+        add(NextGesture, UpperGestureOver(NextGesture), false, soon);
     }
 
     // Later, as sets: a move's first gesture from standing, walking or running to either of the others, and the upper
@@ -2012,7 +2047,7 @@ auto MCMechActor::ReadAhead() -> void
             if (goal != CurrentStateGesture)
             {
                 const int32_t first = MCStopTransition(*MechTree, goal, CurrentStateGesture, 0, MCMechBrakingInForce());
-                addLater(first, upperOver(first));
+                addLater(first, UpperGestureOver(first));
             }
         }
     }
@@ -2036,6 +2071,61 @@ auto MCMechActor::ReadAhead() -> void
 
     MCHdArt::ReadPacketsAhead(soon, MCHdArt::ReadAs::Soon);
     MCHdArt::ReadPacketsAhead(later, MCHdArt::ReadAs::Set);
+}
+
+auto MCMechActor::MoveStartsAhead(MCBattleMech& mech, std::vector<MCHdArt::PacketAhead>& packets) -> void
+{
+    // Each part's packets of the legs' gesture legs (none: NoLegs) and the upper parts' upper at every facing they
+    // store, their first MoveStartFrames frames; an arm at both arms' parts, as either draws from the other's sprites
+    // when mirrored.
+    const MCGestureStart start{MoveStartFrames, false};
+    const auto everyFacing = [&](int32_t legs, int32_t upper)
+    {
+        for (int32_t step = 0; step < EveryFacingSteps; ++step)
+        {
+            const float rotation = EveryFacingTurn * static_cast<float>(step) / static_cast<float>(EveryFacingSteps);
+            MechTree->PacketsAhead(legs, TreeLegs, rotation, false, packets, start);
+
+            if (!Wrecked)
+            {
+                MechTree->PacketsAhead(upper, TreeTorso, rotation, false, packets, start);
+            }
+
+            if (!RightArmGone || !LeftArmGone)
+            {
+                for (const int32_t arm : TreeArms)
+                {
+                    MechTree->PacketsAhead(upper, arm, rotation, false, packets, start);
+                }
+            }
+        }
+    };
+
+    // From standing, walking or running: each move's first gesture (a transition, played as the mech turns to its way,
+    // a facing or two a frame) and the walk or run it leads to.
+    if (!InTransition && CurrentStateGesture >= MCStopState::Stand && CurrentStateGesture <= MCStopState::Run)
+    {
+        everyFacing(CurrentGesture, UpperGesture());
+
+        for (const int32_t goal : {MCStopState::Stand, MCStopState::Walk, MCStopState::Run})
+        {
+            if (goal != CurrentStateGesture)
+            {
+                const int32_t first = MCStopTransition(*MechTree, goal, CurrentStateGesture, 0, MCMechBrakingInForce());
+                everyFacing(first, UpperGestureOver(first));
+                const int32_t gesture = StateGesture(goal).value_or(MCStopGesture::Stand);
+                everyFacing(gesture, UpperGestureOver(gesture));
+            }
+        }
+    }
+
+    // The gun raised as the mech is sent at an enemy (Update, on CombatModeChanged), the upper parts alone: the change,
+    // then the gun up.
+    if (!InCombatMode && !CombatModeRaising && !CombatModeLowering)
+    {
+        everyFacing(NoLegs, GestureCombatChange);
+        everyFacing(NoLegs, GestureCombat);
+    }
 }
 
 auto MCMechActor::Render(int32_t depthFixup) -> int32_t

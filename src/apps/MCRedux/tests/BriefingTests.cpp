@@ -57,6 +57,7 @@
 #include "network/MCRoomEnd.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCFrameLog.h"
+#include "platform/MCMemoryLedger.h"
 #include "sound/MCSoundSystem.h"
 #include "gui/MCGuiGlobals.h"
 #include "sprite/MCHdArt.h"
@@ -1943,6 +1944,30 @@ namespace
     }
 
     /// <summary>
+    /// With HD on, the mission's fill on the GPU <paramref name="when"/> (MCHdArt::GpuFillNow): whether the whole mission
+    /// fits, its frames asked for and up, those waiting in the slots, the opening's walk, and the HD pictures' bytes on
+    /// the GPU (the memory ledger's).
+    /// </summary>
+    void PrintGpuFill(std::string_view label, std::string_view when)
+    {
+        if (!MCTest::Option("campaign-hd").has_value())
+        {
+            return;
+        }
+
+        const MCHdArt::GpuFill fill = MCHdArt::GpuFillNow();
+        std::cout << std::format(
+            "  {}: the GPU fill {}: {}, {:.0f} MB for the mission, {} frames asked, {} up ({:.0f} MB), "
+            "{} waiting, {}reading; the opening {} asked ({:.0f} MB), {}; the player's mechs' "
+            "part archives {}; the HD pictures on the GPU {:.0f} MB\n",
+            label, when, fill.Fits ? "fits" : "doesn't fit", static_cast<double>(fill.MissionBytes) / ToolBytesPerMb,
+            fill.Asked, fill.Up, static_cast<double>(fill.UpBytes) / ToolBytesPerMb, fill.Waiting,
+            fill.Reading ? "" : "not ", fill.OpeningAsked, static_cast<double>(fill.OpeningBytes) / ToolBytesPerMb,
+            fill.OpeningDone ? "walked" : "not walked", MCHdArt::OpeningLance().size(),
+            static_cast<double>(MCMemoryLedger::Of(MCMemoryLedger::MCHolder::GpuHdPictures).Payload) / ToolBytesPerMb);
+    }
+
+    /// <summary>
     /// The scenario playing played for <paramref name="seconds"/> of game time, the player's units sent at the nearest
     /// enemy every ten seconds, a line each time; it may end itself first (its script's win or loss).
     /// </summary>
@@ -1980,6 +2005,11 @@ namespace
 
             MCTestGame::RunFrame(1.0f / static_cast<float>(hz));
 
+            if (frame + 1 == hz)
+            {
+                PrintGpuFill(label, "after a second of play");
+            }
+
             if ((frame + 1) % (ProgressSeconds * hz) == 0 && Scenario() != nullptr)
             {
                 std::cout << std::format("  {}: {} s, the player's {} units and the enemy's {} in play\n", label,
@@ -1987,6 +2017,7 @@ namespace
             }
         }
 
+        PrintGpuFill(label, "at play's end");
         return true;
     }
 
@@ -2020,7 +2051,8 @@ namespace
 
     /// <summary>
     /// The HD pack <c>--campaign-hd &lt;pack&gt;</c> names, on for the boot as a player's is, when given; else the game's
-    /// own art.
+    /// own art. With <c>--campaign-move-starts off</c>, the player's mechs' move starts aren't read with the opening
+    /// view (MCHdArt::ReaderSettings::MoveStartsAhead), to measure them.
     /// </summary>
     void BootWithHdOption()
     {
@@ -2036,6 +2068,7 @@ namespace
             GHdArt = 1;
             MCHdArt::ReaderSettings settings = MCHdArt::GetReaderSettings();
             settings.Hold = true;
+            settings.MoveStartsAhead = MCTest::Option("campaign-move-starts") != std::optional<std::string_view>("off");
             MCHdArt::SetReaderSettings(settings);
             MCHdArt::SetPackFolder(folder);
         };
@@ -2056,9 +2089,17 @@ namespace
                 REQUIRE(MCFrameLog::Open(MCFileSystem::FromUtf8(*log)));
             }
 
+            // The frame log closed first when the trace fails, as the destructor doesn't run then.
             if (const std::optional<std::string_view> trace = MCTest::Option("campaign-trace"); trace.has_value())
             {
-                REQUIRE(MCHdArt::OpenTrace(MCFileSystem::FromUtf8(*trace)));
+                const bool traced = MCHdArt::OpenTrace(MCFileSystem::FromUtf8(*trace));
+
+                if (!traced)
+                {
+                    MCFrameLog::Close();
+                }
+
+                REQUIRE(traced);
             }
         }
 
@@ -2384,6 +2425,7 @@ namespace
         REQUIRE(Mission()->State == MCMissionState::Scenario);
         const std::chrono::duration<double> load = std::chrono::steady_clock::now() - launched;
         std::cout << std::format("  {}: loaded in {:.2f} s\n", label, load.count());
+        PrintGpuFill(label, "at play's start");
     }
 }
 
