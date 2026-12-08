@@ -3383,6 +3383,8 @@ namespace
     constexpr std::string_view PendingWords = "Waiting for the host";
     /// <summary>How far a slider's knob placed again from the points it stands for may be from where it was dragged.</summary>
     constexpr int32_t KnobRounding = 1;
+    /// <summary>How many of a part the guest buys in one deal (fewer when the store has fewer).</summary>
+    constexpr int32_t ScreensPartsBought = 2;
     /// <summary>The guest's seat in the planning screens' test (the deal's second).</summary>
     constexpr size_t ScreensGuestSeat = 1;
     /// <summary>The 'Mech the guest starts with, which its store buy mustn't share a file with.</summary>
@@ -3584,34 +3586,37 @@ namespace
         CHECK(!MCMechBay::StructureDamaged(*GlobalLog()->ForceMechList->Mechs.front()));
         CHECK(!MCMechBay::ItemsDamaged(*GlobalLog()->ForceMechList->Mechs.front()));
 
-        // PURCHASING: two of a part (its row waiting; pressed again meanwhile, no deal and nothing sent), one sold back.
+        // PURCHASING: two of a part, the store's most stocked (the host's buy and the refits have taken some), its row
+        // waiting (pressed again meanwhile, no deal and nothing sent); one sold back.
         show(MCCampaignScreen::MCTab::Purchasing);
         tabs.ChooseKind(MCLogisticsTabs::MCKind::Components);
         MCTwoGames::PacedFrame();
         const std::vector<std::shared_ptr<MCLogInventoryItem>> store = MCStore::ListedParts();
-        const auto part = std::ranges::find_if(store, [](const std::shared_ptr<MCLogInventoryItem>& item)
-                                               { return MCStore::MostParts(item->Count) >= 2; });
+        const auto part = std::ranges::max_element(store, {}, [](const std::shared_ptr<MCLogInventoryItem>& item)
+                                                   { return MCStore::MostParts(item->Count); });
         REQUIRE(part != store.end());
+        const int32_t copies = std::min(ScreensPartsBought, MCStore::MostParts((*part)->Count));
+        REQUIRE(copies > 0);
         const uint8_t masterID = (*part)->MasterID;
         const std::string partName = MasterComponentList[masterID].Name;
         const int32_t each = MasterComponentList[masterID].ResourcePoints;
         const int32_t points = ResourcePoints;
-        Ordered("two parts bought",
+        Ordered("parts bought",
                 [&]
                 {
-                    Deal(tabs, MCPlace::Store, StorePartRow(masterID), 2);
+                    Deal(tabs, MCPlace::Store, StorePartRow(masterID), copies);
                     CHECK_EQ(ResourcePoints, points);
                     CHECK_EQ(tabs.StoreGoods()[StorePartRow(masterID)].Why, std::string(PendingWords));
                     tabs.PressDeal();
                     CHECK(!tabs.DealOpen());
                 });
-        CHECK_EQ(ResourcePoints, points - 2 * each);
+        CHECK_EQ(ResourcePoints, points - copies * each);
         CHECK(tabs.StoreGoods()[StorePartRow(masterID)].Why.empty());
         const std::shared_ptr<MCLogInventoryItem> spare = SparePart(masterID);
         REQUIRE(spare != nullptr);
         const int32_t salePrice = MCStore::SalePrice(*spare);
         Ordered("a part sold", [&] { Deal(tabs, MCPlace::Stock, StockRow(tabs, partName)); });
-        CHECK_EQ(ResourcePoints, points - 2 * each + salePrice);
+        CHECK_EQ(ResourcePoints, points - copies * each + salePrice);
 
         // A 'Mech bought; at the 'MECH BAY into the force (the lab's then), the Commando's MechWarrior moved into it,
         // HAWK aboard the Commando, the new one's MechWarrior out.
