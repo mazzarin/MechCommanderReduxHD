@@ -190,6 +190,11 @@ namespace
     MCOptionalRef<MCUpdateLock> GameLock;
     /// <summary>The change of sets' progress last told: CAMPAIGNS' rows move on as it does (MCUpdater::Revision).</summary>
     std::pair<uint64_t, uint64_t> SetsToldProgress;
+    /// <summary>
+    /// Port-only (Redux HD): the record the check gave its release's packages (MCContentUpdater::RecordPackages: an
+    /// earlier version installed the release), written on the work's thread before the work ends; none, as it was.
+    /// </summary>
+    std::shared_ptr<std::optional<MCInstalled::MCRecord>> PackagesRecorded;
 
     /// <summary>The input's quit: the game ends as if the player had closed it.</summary>
     void InputQuit()
@@ -270,6 +275,7 @@ namespace
         SetsFailure.reset();
         LookAfterSets = false;
         SetsToldProgress = {};
+        PackagesRecorded.reset();
     }
 
     /// <summary>Who chose the HD art's size, as the copy keeps it on <paramref name="disk"/> (the machine's without a choice kept).</summary>
@@ -1158,17 +1164,43 @@ namespace
         LookAfterChange();
     }
 
-    /// <summary>The content's check, on the work's thread: release.json read and the content planned.</summary>
+    /// <summary>
+    /// The content's check, on the work's thread: release.json read and the content planned. Port-only (Redux HD): a
+    /// record that doesn't know its release's packages (an earlier version installed it) is given them once the host
+    /// has answered, so CAMPAIGNS shows them and the definitive ones come (<see cref="CheckDone"/>); offline, nothing
+    /// changes.
+    /// </summary>
     void LookForUpdate()
     {
         Step = MCStep::CheckingContent;
+        PackagesRecorded = std::make_shared<std::optional<MCInstalled::MCRecord>>();
         RunWork(
             "the update's check",
-            [setup = *Content, makeSource = MakeSource](MCUpdateWork::MCContext& context)
+            [setup = *Content, makeSource = MakeSource, recordPackages = Record.Release != 0 && !Record.PackagesKnown,
+             recorded = PackagesRecorded](MCUpdateWork::MCContext& context)
             {
                 return MCUpdateWork::WithSource<std::optional<MCOffer>>(
-                    makeSource, context.Stop, [&](MCContentStage::MCSource& source)
-                    { return MCContentUpdater::Check(setup, *MakeDisk(), source, MCUpdateWork::GoOn(context.Stop)); });
+                    makeSource, context.Stop,
+                    [&](MCContentStage::MCSource& source) -> MCWorkResult
+                    {
+                        const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+                        auto found = MCContentUpdater::Check(setup, *disk, source, MCUpdateWork::GoOn(context.Stop));
+
+                        if (found && recordPackages)
+                        {
+                            if (auto written = MCContentUpdater::RecordPackages(setup, *disk, source); written)
+                            {
+                                *recorded = std::move(*written);
+                            }
+                            else
+                            {
+                                SDL_Log("Updater: the release's packages can't be read yet: %s",
+                                        written.error().c_str());
+                            }
+                        }
+
+                        return found;
+                    });
             });
     }
 
@@ -1239,6 +1271,16 @@ namespace
     void CheckDone(const std::string& error, std::optional<MCOffer> offer)
     {
         Step = MCStep::Idle;
+
+        // Port-only (Redux HD): the record knows its release's packages now: CAMPAIGNS shows them, and the definitive
+        // ones the copy lacks come as a change of sets (Settle, or ahead of the update found: ShowFound).
+        if (const auto recorded = std::exchange(PackagesRecorded, nullptr);
+            recorded != nullptr && recorded->has_value())
+        {
+            SDL_Log("Updater: the release's %zu packages are read from its list", (*recorded)->Packages.size());
+            ReadHd(**recorded);
+            Changed();
+        }
 
         if (!error.empty())
         {
