@@ -3369,15 +3369,13 @@ namespace
     }
 
     /// <summary>
-    /// The guest's game: joins the host's co-op room at <paramref name="port"/>, is seated in its campaign and takes its
-    /// save, loads the mission, says the units it has, and plays on as <paramref name="play"/> says, saying its outcome.
-    /// </summary>
-    /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Between missions"): the planning screens' test. The guest's seat as the
     /// host changes it: points enough for a 'Mech of 1-1's store, its first 'Mech's armour cut and a weapon copy hit
-    /// (twice); what a guest's thing says while its order is out (MCLogisticsTabs').
+    /// (twice); the store stocked with as many of everything (1-1's has no 'Mech left); what a guest's thing says while
+    /// its order is out (MCLogisticsTabs').
     /// </summary>
-    constexpr int32_t ScreensPoints = 100000;
+    constexpr int32_t ScreensPoints = 2'000'000;
+    constexpr int32_t ScreensStock = 3;
     constexpr uint8_t ScreensArmourCut = 3;
     constexpr uint8_t ScreensWeaponHits = 1;
     constexpr std::string_view PendingWords = "Waiting for the host";
@@ -3761,6 +3759,7 @@ namespace
         };
 
         word(CoopGuestPickedSignal);
+        MCTestGame::StockStore(ScreensStock);
         DamageGuestSeat(session, ScreensPoints);
         word(CoopGuestDamageSignal);
         DamageGuestSeat(session, std::nullopt);
@@ -3780,6 +3779,10 @@ namespace
         CHECK(ann.Passed());
     }
 
+    /// <summary>
+    /// The guest's game: joins the host's co-op room at <paramref name="port"/>, is seated in its campaign and takes its
+    /// save, loads the mission, says the units it has, and plays on as <paramref name="play"/> says, saying its outcome.
+    /// </summary>
     void PlayCoopAsGuest(const std::filesystem::path& folder, std::string_view port, MCCoopPlay play)
     {
         MCTwoGames::HostEnded = folder / CoopHostEndedSignal;
