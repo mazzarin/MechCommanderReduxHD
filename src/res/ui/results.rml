@@ -87,7 +87,7 @@
                                     <div class="strip"><div class="state" data-attr-class="'state ' + p.statusColour">{{p.status}}</div><div class="rank" data-class-cream="p.promoted">{{p.rank}}</div><div class="kills">Kills <span class="white">{{p.kills}}</span></div></div>
                                     <div class="pilot-body">
                                         <div class="mcard">
-                                            <div class="mc-plate">{{p.name}}</div>
+                                            <div class="mc-plate" data-attr-class="'mc-plate ' + p.nameColour + (p.vehicle ? ' vehicle' : '')">{{p.name}}</div>
                                             <div class="mc-gauges"><div class="condition"><div data-attr-class="p.shade" data-style-width="p.condition + '%'"></div></div><div class="health"><div class="pip" data-class-lost="p.health &lt; 1"></div><div class="pip" data-class-lost="p.health &lt; 2"></div><div class="pip" data-class-lost="p.health &lt; 3"></div><div class="pip" data-class-lost="p.health &lt; 4"></div><div class="pip" data-class-lost="p.health &lt; 5"></div><div class="pip" data-class-lost="p.health &lt; 6"></div></div></div>
                                             <div class="mc-pics"><div class="mc-outline" data-style-decorator="p.outline"><div class="lost" data-if="p.lost"></div></div><div class="mc-half"><div class="mc-face" data-if="!p.gone" data-style-decorator="p.face"></div><div class="mc-skull" data-if="p.gone"></div></div></div>
                                         </div>

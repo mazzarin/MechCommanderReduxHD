@@ -452,10 +452,14 @@ auto MCMenuScreens::OpenRoom(std::string name) -> void
     MCLogistics& logistics = *GlobalLog();
 
     // Shown already (the host's word to show it again), or dark already (a change's own work): set up at once.
+    // Port-only (SPEC-rematch.md): a room on the screen keeps its palette, which put in again would fade the screen down
+    // for a second (a rematch's guest in the room as its host comes back; any guest as an earlier build's newcomer has
+    // the room shown again).
     if (Top() == Room() || MCScreenChange::InPiece())
     {
+        const bool onScreen = Top() == Room() && RoomScreenShown();
         RoomShowing = false;
-        logistics.SetUpSessionScreen();
+        logistics.SetUpSessionScreen(!onScreen);
         MCScreenFlow::Noted();
         return;
     }

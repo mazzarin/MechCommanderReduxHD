@@ -11,6 +11,7 @@
 #include "ai/MCTacticalOrder.h"
 #include "gui/MCGuiChatWindow.h"
 #include "gui/MCGuiSystem.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFile.h"
@@ -83,6 +84,30 @@ namespace
     constexpr std::string_view GuestComputerFile = "guest-computer";
     /// <summary>Whom the guest's game saw the turrets and the Renegades' guards fire at (MCRenegadesWatch).</summary>
     constexpr std::string_view GuestRenegadesFile = "guest-renegades";
+    /// <summary>The guest's game is in the battle, its chat window there to take the host's lines.</summary>
+    constexpr std::string_view GuestInBattleSignal = "guest-in-battle";
+
+    /// <summary>
+    /// The battle's chat: the host's lines, then the guest's, long enough that the window's first lines scroll off its
+    /// top. What both games' windows then hold, recorded on personal cacbd876 (the battle model's proof).
+    /// </summary>
+    constexpr auto HostChat = std::to_array<std::string_view>({
+        "Moving up the east ridge with both lances now.",
+        "Their Atlas is holding the bridge, watch your flank.",
+        "Calling a strike on the bridge in ten seconds.",
+        "Pull back to the trees if your armor gets thin.",
+        "Two of theirs are down, the rest are falling back.",
+        "Hold the river crossing until I say otherwise.",
+    });
+    constexpr auto GuestChat = std::to_array<std::string_view>({
+        "Copy that, I see your lances on the ridge line.",
+        "My scouts have eyes on the bridge and the Atlas.",
+        "Strike is clear, my units are well behind it.",
+        "Falling back to the trees, the Hunchback is hurt.",
+        "Their last mech is running for the dropship.",
+        "Good match, see you in the next room.",
+    });
+    constexpr uint64_t RecordedChat = 0x253bb0e3eddeb60c;
 
     /// <summary>The battle's length, and its first part, the units only sent forward, in the match's seconds.</summary>
     constexpr float BattleSeconds = 60.0f;
@@ -1046,7 +1071,7 @@ namespace
     }
 
     /// <summary>
-    /// Port-only (Redux HD): the minimap as this game draws it now (MCTacticalMap::DrawObjects onto canvases of the map's
+    /// Port-only (Redux HD): the minimap as this game draws it now (MCMinimap::DrawObjects onto canvases of the map's
     /// pane, as the frame draws it on the MFD), <paramref name="when"/>. The dots, drawn without the sensor rings (a
     /// home sensor's ring may cross a contact's dot, as in 1998): the third side's units' in its ally colour where they
     /// fight alongside this player's team, and otherwise unseen, an unidentified contact's yellow or its enemy colour;
@@ -1057,7 +1082,7 @@ namespace
     /// </summary>
     void CheckThirdSideDots(std::string_view when)
     {
-        // An unidentified contact's yellow (MCTacticalMap::DrawObjects).
+        // An unidentified contact's yellow (MCMinimap::DrawObjects).
         constexpr uint8_t UnidentifiedColor = 10;
         // How near another dot (pixels, either way) a unit's may be covered.
         constexpr int32_t CoveredWithin = 3;
@@ -1071,22 +1096,23 @@ namespace
         }
 
         MCTacticalMap& map = *TacticalMap();
-        const MCPane kept = map.MapPane;
-        const bool ranges = map.ShowRanges;
+        MCMinimap& minimap = map.Minimap();
+        const MCPane kept = minimap.MapPane;
+        const bool ranges = minimap.ShowRanges;
         // The minimap's objects as drawn: with or without the sensors' rings, and with or without the objectives'
         // markers, which the dots are drawn over (an unseen unit leaves its pixel to a marker under it).
-        const auto drawnWith = [&map, &kept](bool rings, bool markers)
+        const auto drawnWith = [&minimap, &kept](bool rings, bool markers)
         {
             const std::shared_ptr<MCWindow> canvas = MCWindow::Make(kept.X1 + 1, kept.Y1 + 1);
-            const bool shown = map.ShowRanges;
-            const bool lit = MCTacticalMap::MarkersLit;
-            map.ShowRanges = rings;
-            MCTacticalMap::MarkersLit = lit && markers;
-            map.MapPane = MCPane{canvas, kept.X0, kept.Y0, kept.X1, kept.Y1};
-            map.DrawObjects();
-            map.MapPane = kept;
-            map.ShowRanges = shown;
-            MCTacticalMap::MarkersLit = lit;
+            const bool shown = minimap.ShowRanges;
+            const bool lit = MCMinimap::MarkersLit;
+            minimap.ShowRanges = rings;
+            MCMinimap::MarkersLit = lit && markers;
+            minimap.MapPane = MCPane{canvas, kept.X0, kept.Y0, kept.X1, kept.Y1};
+            minimap.DrawObjects();
+            minimap.MapPane = kept;
+            minimap.ShowRanges = shown;
+            MCMinimap::MarkersLit = lit;
             return canvas;
         };
 
@@ -1578,6 +1604,72 @@ namespace
         }
 
         return end;
+    }
+
+    /// <summary>
+    /// The battle's chat (<see cref="HostChat"/>, then <see cref="GuestChat"/> once the host's have come), each line typed
+    /// as a player does: Enter opens the chat line, the text, Enter sends it. Both games' windows then hold the same last
+    /// lines, in order (<see cref="RecordedChat"/>).
+    /// </summary>
+    void ChatLeg(const std::filesystem::path& folder)
+    {
+        const std::filesystem::path guestInBattle = folder / GuestInBattleSignal;
+        auto shows = [](std::string_view text)
+        {
+            const std::vector<MCGuiChatWindow::ChatLine>& lines = TacticalMap()->ChatWindow->ChatLines;
+            return !lines.empty() && lines.back().Text.ends_with(text);
+        };
+
+        auto type = [&shows](std::span<const std::string_view> said)
+        {
+            for (const std::string_view line : said)
+            {
+                MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+
+                for (const char letter : line)
+                {
+                    MCScreenInput::SendKey(static_cast<uint8_t>(letter));
+                }
+
+                MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+                CHECK(shows(line));
+            }
+        };
+
+        if (MultiPlayer()->IsServer != 0)
+        {
+            PlayTo("the guest in the battle", [&guestInBattle] { return std::filesystem::exists(guestInBattle); });
+            type(HostChat);
+            PlayTo("the guest's chat", [&shows] { return shows(GuestChat.back()); });
+        }
+        else
+        {
+            Say(guestInBattle, "1");
+            PlayTo("the host's chat", [&shows] { return shows(HostChat.back()); });
+            type(GuestChat);
+        }
+
+        std::vector<std::string> lines;
+
+        for (const MCGuiChatWindow::ChatLine& line : TacticalMap()->ChatWindow->ChatLines)
+        {
+            lines.push_back(line.Text);
+        }
+
+        const uint64_t digest = MCTestGuest::LinesDigest(lines);
+        std::cout << std::format("  {}'s chat window: {} lines of the {} sent, {:#018x}\n", PlayerName(), lines.size(),
+                                 HostChat.size() + GuestChat.size(), digest);
+        CHECK(lines.size() < HostChat.size() + GuestChat.size());
+        CHECK_EQ(digest, RecordedChat);
+
+        // Port-only (Redux HD): the battle model keeps the whole match's chat, the window the last lines that fit.
+        const std::vector<std::string>& chat = TacticalInterface()->Battle().Chat;
+        std::vector<std::string_view> said(HostChat.begin(), HostChat.end());
+        said.insert(said.end(), GuestChat.begin(), GuestChat.end());
+        REQUIRE(chat.size() >= said.size());
+        CHECK(std::ranges::equal(std::span(chat).last(lines.size()), lines));
+        CHECK(std::ranges::equal(std::span(chat).last(said.size()), said,
+                                 [](const std::string& line, std::string_view text) { return line.ends_with(text); }));
     }
 
     /// <summary>
@@ -2293,6 +2385,7 @@ namespace
     /// </summary>
     void HostBattle(const std::filesystem::path& folder)
     {
+        ChatLeg(folder);
         const std::vector<MCUnit> end = Battle();
 
         if (!Over())
@@ -2356,6 +2449,7 @@ namespace
             return;
         }
 
+        ChatLeg(folder);
         const std::vector<MCUnit> end = Battle();
 
         // Port-only (Redux HD): what it saw of the computer units and the third side, however the battle ended (they

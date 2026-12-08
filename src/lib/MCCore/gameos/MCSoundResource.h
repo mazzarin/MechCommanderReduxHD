@@ -49,10 +49,16 @@ public:
     /// play, off the game's thread: its header read, the HD audio pack's music <paramref name="hdMusic"/>
     /// (MCHdAudio::Music's, looked for on the game's thread) opened and checked in place of its samples when it fits,
     /// and its first samples (MCSoundChannel::PrimeBytes) read into memory, so its play's prime reads nothing. None,
-    /// with the reason logged, for a file whose play would stop the game: the play opens it then, and stops there.
+    /// with the reason logged, for a file that won't play: its play opens it then (<see cref="OpenToPlay"/>).
     /// </summary>
     static std::shared_ptr<MCSoundResource> OpenAhead(std::string_view fileName,
                                                       const std::optional<std::filesystem::path>& hdMusic);
+    /// <summary>
+    /// Port fix (the Astra review's a3-5): the stream <paramref name="fileName"/> opened to play as a stream resource
+    /// opens it (its FLAC in its place, else its WAV, HD's music standing in for that), or why it won't play: its play
+    /// skips it then, as a missing track (a package's FLAC alone, cut short or damaged, stopped the game).
+    /// </summary>
+    static std::expected<std::shared_ptr<MCSoundResource>, std::string> OpenToPlay(std::string_view fileName);
     /// <summary>
     /// Port-only (Redux HD's fan campaigns, SPEC-campaigns.md): the loose FLAC a stream <paramref name="fileName"/> (a
     /// <c>.wav</c>) plays from in its place, where the game's files have one of its name (<c>.flac</c>): a fan
@@ -135,6 +141,11 @@ private:
     /// </summary>
     /// <returns>Its samples' frames, or why it can't be played (the original stopped the game there).</returns>
     std::expected<uint64_t, MCOpenError> OpenStream();
+    /// <summary>
+    /// Opens the stream (<see cref="OpenStream"/>), HD's music standing in for its WAV where the pack has it; why it
+    /// can't be played.
+    /// </summary>
+    std::expected<void, MCOpenError> OpenPlayed();
     /// <summary>
     /// Plays the FLAC at <paramref name="path"/> in place of the stream's WAV (<see cref="FlacInPlaceOf"/>): its
     /// format and length. Its frames, or none (logged) when it won't play: cut short, or not FLAC.

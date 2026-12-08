@@ -37,6 +37,7 @@
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/Input.h>
 
 #include <condition_variable>
 #include <fstream>
@@ -891,9 +892,9 @@ namespace
 }
 
 /// <summary>
-/// The main menu's LOAD GAME opens the remade screen over it: every campaign's saves newest first, the newest picked
-/// with its facts and its mission's map; Q and E change the campaign shown; Escape goes back; LOAD plays the picked save,
-/// its briefing up and LOAD GAME given way to it.
+/// The main menu's LOAD GAME opens the remade screen over it: the campaign with saves at the left, chosen, its saves
+/// newest first beside it, the newest picked with its facts and its mission's map; with one campaign, Q and E have
+/// nothing to step to; Escape goes back; LOAD plays the picked save, its briefing up and LOAD GAME given way to it.
 /// </summary>
 TEST_CASE_ISOLATED("game: LOAD GAME lists the saves, picks the newest and loads it into its briefing")
 {
@@ -919,30 +920,25 @@ TEST_CASE_ISOLATED("game: LOAD GAME lists the saves, picks the newest and loads 
     CHECK(screen.Shown());
     CHECK(screen.Mode() == MCSavesScreen::MCMode::Load);
     CHECK_EQ(MCScreenFlow::StackText(), std::string("main > load"));
+    REQUIRE_EQ(screen.Choices().size(), size_t{1});
+    CHECK_EQ(screen.Choices()[0].Name, std::string("MechCommander"));
+    CHECK_EQ(screen.Chosen(), 0);
+    CHECK(screen.Campaign() == MCSaves::MCCampaign::Original);
     REQUIRE_EQ(screen.Rows().size(), size_t{2});
     CHECK_EQ(screen.Rows()[0].Mission, named);
     CHECK_EQ(screen.Rows()[0].When, std::string("Named"));
     CHECK_EQ(screen.Rows()[1].Mission, std::string("Liberate work camps"));
     CHECK_EQ(screen.Rows()[1].When, std::string("Before"));
-    CHECK_EQ(screen.Rows()[1].Campaign, std::string("Original"));
     CHECK_EQ(screen.Picked(), 0);
     CHECK_EQ(screen.MapSource(), std::string("map:mis0101"));
-    CHECK(!screen.Campaign().has_value());
+    CHECK_EQ(FocusedRow(screen), screen.Picked());
 
-    // E: the original campaign's (both), again: the expansion's (none), Q twice back to ALL.
+    // Q and E: one campaign, nothing to step to (the hint line doesn't name them).
+    CHECK_EQ(KeysText(screen), std::string("Enter Load, Del Delete, Esc Back"));
     MCScreenInput::RealKey(SDL_SCANCODE_E);
-    MCTestGame::RunFrame(FlowFrame);
-    CHECK(screen.Campaign() == MCSaves::MCCampaign::Original);
-    CHECK_EQ(screen.Rows().size(), size_t{2});
-    MCScreenInput::RealKey(SDL_SCANCODE_E);
-    MCTestGame::RunFrame(FlowFrame);
-    CHECK(screen.Campaign() == MCSaves::MCCampaign::Expansion);
-    CHECK(screen.Rows().empty());
-    CHECK_EQ(screen.Picked(), -1);
-    MCScreenInput::RealKey(SDL_SCANCODE_Q);
     MCScreenInput::RealKey(SDL_SCANCODE_Q);
     MCTestGame::RunFrame(FlowFrame);
-    CHECK(!screen.Campaign().has_value());
+    CHECK_EQ(screen.Chosen(), 0);
     CHECK_EQ(screen.Picked(), 0);
     CHECK_EQ(FocusedRow(screen), screen.Picked());
 
@@ -985,11 +981,13 @@ namespace
 }
 
 /// <summary>
-/// Port-only (SPEC-campaigns.md): with fan campaigns got, LOAD GAME's stepper in the switch's place (ALL, MechCommander
-/// Gold's two, then each package's campaigns): Q and E step it as SOLO MISSIONS' sources, to its ends, where nothing
-/// moves; back on a list with saves, the focus on its picked row.
+/// Port-only (SPEC-menus.md, "LOAD GAME"; you, 7 Dec: "I like B"): LOAD GAME lists the campaigns with saves at its left
+/// in CAMPAIGNS' order (MechCommander, Desperate Measures, then the fan campaigns'; fan campaigns got without a save
+/// aren't listed), opening on the newest save's; Q and E step them from either list, to its ends; Left and Right go
+/// between the campaigns and the saves, Up and Down through each; a campaign's last save deleted takes it from the list,
+/// the one before it shown.
 /// </summary>
-TEST_CASE_ISOLATED("game: LOAD GAME's Q and E step its campaigns with fan campaigns got, to the ends")
+TEST_CASE_ISOLATED("game: LOAD GAME's campaigns with saves at its left: Q, E, Left, Right, and the last save deleted")
 {
     if (!MCTestGame::Available())
     {
@@ -1002,6 +1000,14 @@ TEST_CASE_ISOLATED("game: LOAD GAME's Q and E step its campaigns with fan campai
     NewCampaign();
     RunWhileChanging();
     SaveFirstMission();
+    MCMenuScreens::LeaveCampaign();
+    RunWhileChanging();
+
+    // The expansion's campaign begun after, its save the newest.
+    constexpr std::string_view ExpansionSave = "Cermak, first";
+    MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Expansion);
+    RunWhileChanging();
+    REQUIRE_EQ(MCLogistics::SaveCampaign(std::string(ExpansionSave)), 0);
     MCMenuScreens::LeaveCampaign();
     RunWhileChanging();
     REQUIRE_EQ(MCScreenFlow::StackText(), std::string("main"));
@@ -1018,68 +1024,151 @@ TEST_CASE_ISOLATED("game: LOAD GAME's Q and E step its campaigns with fan campai
     REQUIRE(MCSavesMenu::Screen().has_value());
     MCSavesScreen& screen = MCSavesMenu::Screen()->get();
     REQUIRE(screen.Shown());
-    REQUIRE(MCTestGuest::ElementOf(screen, "which-fan") != nullptr);
-    CHECK(MCTestGuest::ElementOf(screen, "which-fan")->IsVisible(true));
-    CHECK(!MCTestGuest::ElementOf(screen, "which")->IsVisible(true));
-    CHECK(!screen.Campaign().has_value());
-    REQUIRE_EQ(screen.Rows().size(), size_t{2});
+
+    // CAMPAIGNS' order, not the saves': the newest's campaign chosen, its save picked and the keys' focus on it.
+    REQUIRE_EQ(screen.Choices().size(), size_t{2});
+    CHECK_EQ(screen.Choices()[0].Name, std::string("MechCommander"));
+    CHECK_EQ(screen.Choices()[1].Name, std::string("Desperate Measures"));
+    CHECK_EQ(screen.Chosen(), 1);
+    CHECK(screen.Campaign() == MCSaves::MCCampaign::Expansion);
+    REQUIRE_EQ(screen.Saves().size(), size_t{1});
+    CHECK_EQ(screen.Saves()[0], std::string(ExpansionSave));
+    CHECK_EQ(KeysText(screen), std::string("Q E Campaign, Enter Load, Del Delete, Esc Back"));
     CHECK_EQ(FocusedRow(screen), 0);
 
-    // Q at ALL, its first: nothing moves.
     const auto press = [](SDL_Scancode key)
     {
         MCScreenInput::RealKey(key);
         MCTestGame::RunFrame(FlowFrame);
     };
 
-    press(SDL_SCANCODE_Q);
-    CHECK(!screen.Campaign().has_value());
-
-    // E through them: the original campaign's (both saves), the expansion's, then the packages' (none of theirs).
-    struct MCStep
+    // The campaigns' row with the keys' focus (-1: none).
+    const auto focusedCampaign = [&screen]
     {
-        MCSaves::MCCampaign Campaign;
-        std::optional<std::string> Package;
-        size_t Saves;
+        const std::vector<Rml::Element*> rows = MCTestGuest::RowsOf(screen, "choice-list");
+        const auto found = std::ranges::find(rows, screen.Layer().Context().GetFocusElement());
+        return found != rows.end() ? static_cast<int>(found - rows.begin()) : -1;
     };
 
-    const std::array<MCStep, 5> steps{{
-        {MCSaves::MCCampaign::Original, std::nullopt, 2},
-        {MCSaves::MCCampaign::Expansion, std::nullopt, 0},
-        {MCSaves::MCCampaign::Original, std::string(FanManifests[0].Id), 0},
-        {MCSaves::MCCampaign::Expansion, std::string(FanManifests[0].Id), 0},
-        {MCSaves::MCCampaign::Original, std::string(FanManifests[1].Id), 0},
-    }};
-
-    for (const MCStep& step : steps)
-    {
-        press(SDL_SCANCODE_E);
-        CHECK(screen.Campaign() == step.Campaign);
-        CHECK(screen.Package() == step.Package);
-        CHECK_EQ(screen.Rows().size(), step.Saves);
-    }
-
-    // E at the last: nothing moves. Q back to the original campaign's: the focus on its newest, picked.
-    press(SDL_SCANCODE_E);
-    CHECK(screen.Package() == std::optional<std::string>(FanManifests[1].Id));
-
-    for (size_t step = 0; step + 1 < steps.size(); step++)
-    {
-        press(SDL_SCANCODE_Q);
-    }
-
+    // Q from the saves: MechCommander's, its newest picked and focused; Q again at the first: nothing moves.
+    press(SDL_SCANCODE_Q);
+    CHECK_EQ(screen.Chosen(), 0);
     CHECK(screen.Campaign() == MCSaves::MCCampaign::Original);
-    CHECK(!screen.Package().has_value());
-    REQUIRE_EQ(screen.Rows().size(), size_t{2});
+    CHECK_EQ(screen.Saves().size(), size_t{2});
     CHECK_EQ(screen.Picked(), 0);
     CHECK_EQ(FocusedRow(screen), 0);
     press(SDL_SCANCODE_Q);
-    CHECK(!screen.Campaign().has_value());
-    CHECK_EQ(FocusedRow(screen), screen.Picked());
+    CHECK_EQ(screen.Chosen(), 0);
+
+    // Down in the saves, then Left: the campaigns, on MechCommander; E there: Desperate Measures, the focus with it.
+    press(SDL_SCANCODE_DOWN);
+    CHECK_EQ(screen.Picked(), 1);
+    press(SDL_SCANCODE_LEFT);
+    CHECK_EQ(focusedCampaign(), 0);
+    CHECK_EQ(screen.Picked(), 1);
+    press(SDL_SCANCODE_E);
+    CHECK_EQ(screen.Chosen(), 1);
+    CHECK_EQ(focusedCampaign(), 1);
+    CHECK_EQ(screen.Saves().size(), size_t{1});
+    press(SDL_SCANCODE_E);
+    CHECK_EQ(screen.Chosen(), 1);
+
+    // Up in the campaigns: MechCommander's saves shown as it takes the focus; Right: its newest.
+    press(SDL_SCANCODE_UP);
+    CHECK_EQ(focusedCampaign(), 0);
+    CHECK_EQ(screen.Chosen(), 0);
+    CHECK_EQ(screen.Saves().size(), size_t{2});
+    press(SDL_SCANCODE_RIGHT);
+    CHECK_EQ(FocusedRow(screen), 0);
+    CHECK_EQ(screen.Picked(), 0);
+
+    // Desperate Measures' one save deleted: it leaves the list, MechCommander shown (the one before it, the last).
+    press(SDL_SCANCODE_E);
+    REQUIRE_EQ(screen.Chosen(), 1);
+    press(SDL_SCANCODE_DELETE);
+    REQUIRE(screen.Dialog());
+    REQUIRE(screen.Dialog()->Shown());
+    screen.Dialog()->Answer();
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE_EQ(screen.Choices().size(), size_t{1});
+    CHECK_EQ(screen.Chosen(), 0);
+    CHECK(screen.Campaign() == MCSaves::MCCampaign::Original);
+    CHECK_EQ(screen.Saves().size(), size_t{2});
+    CHECK_EQ(screen.Picked(), 0);
+    CHECK_EQ(KeysText(screen), std::string("Enter Load, Del Delete, Esc Back"));
 
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
     RunWhileChanging();
     CHECK(!screen.Shown());
+}
+
+/// <summary>
+/// SAVE GAME lists the campaign played's saves alone, without LOAD GAME's campaigns' list (SPEC-menus.md: LOAD GAME's
+/// panel "without the campaigns' list"), with fan campaigns got or not: Q and E step nothing. The Astra review's a4-1:
+/// SAVE GAME offered ALL and the other campaigns, and another campaign's save picked lent its name to a save written in
+/// the one played (over its save of that name, the question naming that one).
+/// </summary>
+TEST_CASE_ISOLATED("game: SAVE GAME lists the campaign played's saves alone, with no other campaign to step to")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view OriginalSave = "Checkpoint";
+    constexpr std::string_view ExpansionSave = "Raid checkpoint";
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+
+    // A save in the original campaign, then the expansion's played and saved, then left for the main menu.
+    NewCampaign();
+    RunWhileChanging();
+    REQUIRE_EQ(MCLogistics::SaveCampaign(std::string(OriginalSave)), 0);
+    MCMenuScreens::LeaveCampaign();
+    RunWhileChanging();
+    NewMcxCampaign();
+    RunWhileChanging();
+    REQUIRE_EQ(MCLogistics::SaveCampaign(std::string(ExpansionSave)), 0);
+    MCMenuScreens::LeaveCampaign();
+    RunWhileChanging();
+
+    const auto saveGameShowsItsOwn = [&](std::string_view when)
+    {
+        const MCTest::Scope scope{when};
+        REQUIRE(MCScreenFlow::Open(MCMenuScreens::Save()));
+        RunWhileChanging();
+        REQUIRE(MCSavesMenu::Screen().has_value());
+        MCSavesScreen& screen = MCSavesMenu::Screen()->get();
+        REQUIRE(screen.Shown());
+        REQUIRE(screen.Mode() == MCSavesScreen::MCMode::Save);
+        CHECK(screen.Choices().empty());
+        REQUIRE(MCTestGuest::ElementOf(screen, "choices") != nullptr);
+        CHECK(!MCTestGuest::ElementOf(screen, "choices")->IsVisible(true));
+
+        // Q and E, which step LOAD GAME's campaigns (the NAME box has the keys here, so asked of the screen as they
+        // reach it).
+        for (const int key : {Rml::Input::KI_Q, Rml::Input::KI_E, Rml::Input::KI_E})
+        {
+            CHECK(!screen.OnKey(key, 0));
+            MCTestGame::RunFrame(FlowFrame);
+            CHECK(screen.Campaign() == MCSaves::MCCampaign::Expansion);
+            CHECK(!screen.Package().has_value());
+            CHECK(screen.Saves() == std::vector<std::string>{std::string(ExpansionSave)});
+        }
+
+        MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+        RunWhileChanging();
+        CHECK(!screen.Shown());
+    };
+
+    saveGameShowsItsOwn("without fan campaigns");
+    const MCTestFans::MCFansGot fans(LoadGroup, FanManifests);
+
+    if (fans.Linked())
+    {
+        saveGameShowsItsOwn("with fan campaigns got");
+    }
 }
 
 /// <summary>
@@ -1325,9 +1414,9 @@ TEST_CASE_ISOLATED("game: LOAD GAME, its DELETE question and SAVE GAME draw the 
     };
 
     constexpr std::array<MCDrawn, 3> Drawn = {{
-        {"load", {0x0ecd4154, 0x9a1ea64d, 0x127ea482}},
-        {"delete", {0x071b5f91, 0x61aa6558, 0xa29fdaa9}},
-        {"save", {0x87193fe8, 0x9d88c4cf, 0x94b9fa16}},
+        {"load", {0x12e87b52, 0x2c6fffdd, 0x85c673d7}},
+        {"delete", {0x090fcfa8, 0x654677f2, 0x7da38d1e}},
+        {"save", {0x0d8cc87b, 0x5717db2e, 0x3aa2134d}},
     }};
 
     const auto drawEach = [&display](const MCDrawn& drawn)
@@ -1760,7 +1849,7 @@ namespace
 }
 
 /// <summary>
-/// The mouse alone: a row clicked picks it, the switch's tabs filter the list, DELETE and its CANCEL, BACK; SAVE GAME's
+/// The mouse alone: a row clicked picks it, a campaign clicked shows its saves, DELETE and its CANCEL, BACK; SAVE GAME's
 /// row fills NAME, SAVE and OVERWRITE write it, OK goes back to the campaign; LOAD loads.
 /// </summary>
 TEST_CASE_ISOLATED("game: LOAD GAME and SAVE GAME work from the mouse")
@@ -1779,7 +1868,7 @@ TEST_CASE_ISOLATED("game: LOAD GAME and SAVE GAME work from the mouse")
     MCMenuScreens::LeaveCampaign();
     RunWhileChanging();
 
-    // LOAD GAME: a row, the switch, DELETE's CANCEL, BACK.
+    // LOAD GAME: a row, the campaign, DELETE's CANCEL, BACK.
     REQUIRE(MCScreenFlow::Open(MCMenuScreens::Load()));
     RunWhileChanging();
     MCSavesScreen& screen = MCSavesMenu::Screen()->get();
@@ -1787,13 +1876,12 @@ TEST_CASE_ISOLATED("game: LOAD GAME and SAVE GAME work from the mouse")
     ClickOn(RowOf(screen, 1));
     CHECK_EQ(screen.Picked(), 1);
     CHECK_EQ(screen.PickedSave(), std::optional<std::string>(before));
-    Rml::Element& tabs = ElementOf(screen, "which");
-    REQUIRE_EQ(tabs.GetNumChildren(), 3);
-    ClickOn(*tabs.GetChild(2));
-    CHECK(screen.Campaign() == std::optional<MCSaves::MCCampaign>(MCSaves::MCCampaign::Expansion));
-    CHECK(screen.Saves().empty());
-    ClickOn(*tabs.GetChild(0));
-    CHECK(!screen.Campaign().has_value());
+    // Its campaign clicked again: shown already, nothing moves.
+    const std::vector<Rml::Element*> campaigns = MCTestGuest::RowsOf(screen, "choice-list");
+    REQUIRE_EQ(campaigns.size(), size_t{1});
+    ClickOn(*campaigns[0]);
+    CHECK(screen.Campaign() == std::optional<MCSaves::MCCampaign>(MCSaves::MCCampaign::Original));
+    CHECK_EQ(screen.Picked(), 1);
     REQUIRE_EQ(screen.Saves().size(), size_t{2});
     ClickOn(ElementOf(screen, "delete"));
     REQUIRE(screen.Dialog());

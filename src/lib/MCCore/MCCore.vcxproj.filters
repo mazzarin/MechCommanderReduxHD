@@ -360,6 +360,15 @@
     <ClCompile Include="gui\MCUpdateDisplay.cpp">
       <Filter>gui</Filter>
     </ClCompile>
+    <ClCompile Include="iface\MCBattleDeck.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
+    <ClCompile Include="iface\MCBattleModel.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
+    <ClCompile Include="iface\MCClassicWords.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
     <ClCompile Include="iface\MCCommandParser.cpp">
       <Filter>iface</Filter>
     </ClCompile>
@@ -384,6 +393,9 @@
     <ClCompile Include="iface\MCOrderSink.cpp">
       <Filter>iface</Filter>
     </ClCompile>
+    <ClCompile Include="iface\MCRangeRings.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
     <ClCompile Include="iface\MCTacticalInterface.cpp">
       <Filter>iface</Filter>
     </ClCompile>
@@ -397,6 +409,12 @@
       <Filter>iface</Filter>
     </ClCompile>
     <ClCompile Include="iface\MCTacticalInterfaceSelection.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
+    <ClCompile Include="iface\MCTacticalInterfaceSupports.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
+    <ClCompile Include="iface\MCTacticalInterfaceUnits.cpp">
       <Filter>iface</Filter>
     </ClCompile>
     <ClCompile Include="iface\MCTouchpadNotice.cpp">
@@ -1523,6 +1541,9 @@
     <ClCompile Include="terrain\MCMapPictures.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
+    <ClCompile Include="terrain\MCMinimap.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
     <ClCompile Include="terrain\MCTacticalMap.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
@@ -1963,6 +1984,15 @@
     <ClInclude Include="gui\MCUpdateDisplay.h">
       <Filter>gui</Filter>
     </ClInclude>
+    <ClInclude Include="iface\MCBattleDeck.h">
+      <Filter>iface</Filter>
+    </ClInclude>
+    <ClInclude Include="iface\MCBattleModel.h">
+      <Filter>iface</Filter>
+    </ClInclude>
+    <ClInclude Include="iface\MCClassicWords.h">
+      <Filter>iface</Filter>
+    </ClInclude>
     <ClInclude Include="iface\MCCommandParser.h">
       <Filter>iface</Filter>
     </ClInclude>
@@ -1988,6 +2018,9 @@
       <Filter>iface</Filter>
     </ClInclude>
     <ClInclude Include="iface\MCOrderSink.h">
+      <Filter>iface</Filter>
+    </ClInclude>
+    <ClInclude Include="iface\MCRangeRings.h">
       <Filter>iface</Filter>
     </ClInclude>
     <ClInclude Include="iface\MCTacticalInterface.h">
@@ -3141,6 +3174,9 @@
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCMapPictures.h">
+      <Filter>terrain</Filter>
+    </ClInclude>
+    <ClInclude Include="terrain\MCMinimap.h">
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCTacticalMap.h">

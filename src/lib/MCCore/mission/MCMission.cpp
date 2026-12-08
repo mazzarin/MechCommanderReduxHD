@@ -37,6 +37,7 @@
 #include "gui/MCGuiPort.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCUpdateDisplay.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFile.h"
 #include "lib/MCFilesAhead.h"
@@ -1214,6 +1215,11 @@ auto MCMission::LoadScenario(std::string_view name) -> void
 
     SoundSystem()->PlayBettySample(0x13);
     EndScenarioRequested = 0;
+    // Port-only (Redux HD): the battle model starts empty, as the tactical map this load makes began (salvage may be
+    // listed while the mission loads, before the interface starts).
+    TacticalInterface()->Battle().Clear();
+    // Port-only (Redux HD): the style picked in the menus since the last battle, before the terrain makes 1998's map.
+    TacticalInterface()->FollowStyleSetting();
     // Port-only (SPEC-menus.md's stage 9): the remade results' names for the mission, read while logistics is here,
     // and the menus' RmlUi started if it isn't (a game segment's), so the results find it at the end.
     MCResultsMenu::BeforeMission();
@@ -1376,13 +1382,17 @@ auto MCMission::PrepareOpeningView() -> void
     {
         const MCHdArt::MCOpeningViewAsks asking;
 
-        // Every object looked at (FindIf finds none).
+        // Every object looked at (FindIf finds none), where it stands in play: the map's objects are set on their
+        // vertices by their first updates, which come after this.
         ObjectList()->FindIf(
             [&eye](MCBaseObject& object)
             {
-                if (const std::shared_ptr<MCAppearance> appearance = object.GetAppearance();
-                    appearance != nullptr && !appearance->Owner.expired() &&
-                    MCAppearance::NearView(appearance->GetScreenPos(*eye), *eye))
+                const std::shared_ptr<MCAppearance> appearance = object.GetAppearance();
+
+                if (const std::shared_ptr<MCGameObject> owner =
+                        appearance != nullptr ? appearance->Owner.lock() : nullptr;
+                    owner != nullptr &&
+                    MCAppearance::NearView(MCAppearance::ScreenPosAt(owner->PlacedPosition(), *eye), *eye))
                 {
                     appearance->ReadAhead();
                 }
@@ -2126,8 +2136,8 @@ auto MCMission::SaveWindowStatus() -> void
         windowFile.WriteIdBoolean("MainZoomed", false);
     }
 
-    windowFile.WriteIdBoolean("TacHidden", TacticalMap()->IsHidden());
-    windowFile.WriteIdBoolean("ShowPalette", TacticalMap()->PaletteFrame->IsShowing());
+    windowFile.WriteIdBoolean("TacHidden", TacticalInterface()->Battle().DeckHidden);
+    windowFile.WriteIdBoolean("ShowPalette", TacticalInterface()->Battle().PaletteShown);
     windowFile.Close();
     MCFileSystem::RemoveFile("windows.fit");
     MCFileSystem::RenameFile(tempName, "windows.fit");
@@ -2136,10 +2146,24 @@ auto MCMission::SaveWindowStatus() -> void
 auto MCMission::LoadWindowStatus() -> void
 {
     MCFitIniFile windowFile;
+    const std::shared_ptr<MCTacticalMap> map = TacticalMap();
     MainHolder()->SetTiled(false);
-    TacticalMap()->ShowGuiWindow(true);
+
+    if (map != nullptr)
+    {
+        map->ShowGuiWindow(true);
+    }
+
     MainHolder()->ZoomActivePane();
-    TacticalMap()->HideMe(false);
+
+    if (map != nullptr)
+    {
+        map->HideMe(false);
+    }
+    else
+    {
+        TacticalInterface()->Battle().DeckHidden = false;
+    }
 
     if (windowFile.Open("windows.fit") != 0)
     {
@@ -2148,7 +2172,13 @@ auto MCMission::LoadWindowStatus() -> void
 
     if (windowFile.SeekBlock("Info") == 0)
     {
-        TacticalMap()->PaletteFrame->ShowGuiWindow(windowFile.Read<bool>("ShowPalette").value_or(true));
+        const bool showPalette = windowFile.Read<bool>("ShowPalette").value_or(true);
+        TacticalInterface()->Battle().PaletteShown = showPalette;
+
+        if (map != nullptr)
+        {
+            map->PaletteFrame->ShowGuiWindow(showPalette);
+        }
     }
 
     windowFile.Close();

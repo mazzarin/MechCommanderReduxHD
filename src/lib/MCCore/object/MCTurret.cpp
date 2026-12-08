@@ -59,12 +59,10 @@
 #include "object/MCWeaponFireChunk.h"
 #include "object/MCWeaponShotInfo.h"
 #include "object/MCMoverMath.h"
+#include "object/MCVertexPlacement.h"
 
 namespace
 {
-    /// <summary>Sixty degrees in radians, as MCX.EXE stores it.</summary>
-    constexpr double SIXTY_DEGREES = 0x1.0c152382d45b2p+0;
-
     /// <summary>The entry angle of each packed chunk value (turret.cpp's own copy of the table).</summary>
     const float ChunkEntryAngles[4] = {0.0f, 180.0f, -90.0f, 90.0f};
 
@@ -357,52 +355,26 @@ auto MCTurret::IsVisible() -> int
     return 1;
 }
 
+auto MCTurret::VertexPlace() -> MCVector3D
+{
+    return PlaceOnVertex(Position, BlockNumber, VertexNumber, TileOffsetX, TileOffsetY);
+}
+
+auto MCTurret::PlacedPosition() -> MCVector3D
+{
+    return JustCreated ? VertexPlace() : GetPosition();
+}
+
 auto MCTurret::Update() -> int32_t
 {
     auto& type = TypeAs<MCTurretType>();
 
     if (JustCreated != 0)
     {
-        // Set the turret on its vertex: the block's corner, the vertex within it, then the offset within the tile
-        // (turned into the isometric grid's 60-degree axes).
+        // Set the turret on its vertex.
         JustCreated = false;
         const int32_t verticesBlockSide = MCTerrain::VerticesBlockSide;
-        float blockX = static_cast<float>(BlockNumber % MCTerrain::BlocksMapSide - MCTerrain::BlocksMapSide / 2) *
-                       MCTerrain::MetersBlockSide;
-        float blockY = static_cast<float>(MCTerrain::BlocksMapSide / 2 - BlockNumber / MCTerrain::BlocksMapSide) *
-                       MCTerrain::MetersBlockSide;
-
-        if ((MCTerrain::BlocksMapSide & 1) != 0)
-        {
-            blockX = blockX - MCTerrain::MetersBlockSide * 0.5f;
-            blockY = MCTerrain::MetersBlockSide * 0.5f + blockY;
-        }
-
-        const float vertexX = static_cast<float>(VertexNumber % verticesBlockSide) * MCTerrain::MetersPerVertex;
-        blockY = blockY - static_cast<float>(VertexNumber / verticesBlockSide) * MCTerrain::MetersPerVertex;
-        const double offsetY = static_cast<double>(TileOffsetY);
-        const double offsetX = static_cast<double>(TileOffsetX);
-        double offsetAngle;
-
-        if (offsetY == 0.0)
-        {
-            offsetAngle = 90.0;
-        }
-        else
-        {
-            offsetAngle = std::atan(offsetX / offsetY) * MCMoverMath::RadiansToDegrees;
-        }
-
-        Position.Y = blockY;
-        const auto offsetDistance = static_cast<float>(std::sqrt(offsetY * offsetY + offsetX * offsetX));
-        const double axisAngle = (60.0 - offsetAngle) * MCMoverMath::DegreesToRadians;
-        const auto alongAxis = static_cast<float>(std::sin(axisAngle) * offsetDistance / std::sin(SIXTY_DEGREES));
-        Position.X = vertexX + blockX;
-        const float elevation = MCTerrain::GetTerrainElevation(Position);
-        Position.X =
-            static_cast<float>(std::cos(SIXTY_DEGREES) * alongAxis + std::cos(axisAngle) * offsetDistance + Position.X);
-        Position.Y = Position.Y - alongAxis;
-        Position.Z = elevation;
+        Position = VertexPlace();
 
         TileCol = (BlockNumber % MCTerrain::BlocksMapSide) * verticesBlockSide + VertexNumber % verticesBlockSide;
         const int32_t halfMap = (verticesBlockSide * MCTerrain::BlocksMapSide) >> 1;

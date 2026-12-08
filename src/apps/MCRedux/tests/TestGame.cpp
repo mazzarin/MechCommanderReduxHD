@@ -14,7 +14,9 @@
 #include "gui/MCScreenFlow.h"
 #include "gui/MCUpdateDisplay.h"
 #include "lib/MCFastFileSet.h"
+#include "lib/MCFilesAhead.h"
 #include "logistics/MCSoloMissions.h"
+#include "iface/MCClassicWords.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCMainMenuScreen.h"
@@ -682,6 +684,18 @@ namespace MCTestGame
         return false;
     }
 
+    bool WaitForPiecesRead(uint64_t from, uint64_t bytes)
+    {
+        constexpr int32_t PieceWaitMs = 10000;
+
+        for (int32_t waited = 0; waited < PieceWaitMs && MCFilesAhead::PiecesReadBytes() - from < bytes; ++waited)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+
+        return MCFilesAhead::PiecesReadBytes() - from >= bytes;
+    }
+
     size_t PrintGuardedReads(std::string_view label)
     {
         const std::optional<std::vector<MCHdArt::GuardedRead>> reads = MCHdArt::GuardedReads();
@@ -941,6 +955,10 @@ namespace MCTestGame
             // BootOptions.Started, sets another).
             GScrollSpeed = AutoScrollSpeed;
             GInterfaceSize = OriginalInterfaceSize;
+            // Port-only (Redux HD): --bitmap-letters keeps 1998's bitmap letters in CLASSIC's battle (its 8-bit screen
+            // whole, as builds before CLASSIC's first step drew it: a proof's runs against them).
+            MCClassicWords::SetBitmapLetters(MCClassicWords::BitmapLetters() ||
+                                             MCTest::Option("bitmap-letters").has_value());
 
             if (const std::shared_ptr<MCDisplay> display = MCInput::Display(); display != nullptr)
             {

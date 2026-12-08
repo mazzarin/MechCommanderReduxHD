@@ -1618,6 +1618,14 @@ void DreditorView::setClickedSide(int32_t side)
 
     playClickSound();
     EditorMap& editorMap = *map();
+    // EB-136 fixed: the original doesn't mark the mission changed, so a session of only side changes was lost without
+    // the question to save it on closing.
+    bool changed = false;
+    const auto setSide = [side, &changed](EditorObject& object)
+    {
+        changed = changed || object.side != side;
+        object.side = side;
+    };
 
     if (!isMoverClass(objectIdClass(clickedObject->id)))
     {
@@ -1634,14 +1642,19 @@ void DreditorView::setClickedSide(int32_t side)
                     // EB-090: the original writes the side through a null object when no object is on the cell.
                     if (EditorObject* linked = editorMap.objectAt(cell.x, cell.y); linked != nullptr)
                     {
-                        linked->side = side;
+                        setSide(*linked);
                     }
                 }
             }
         }
     }
 
-    clickedObject->side = side;
+    setSide(*clickedObject);
+
+    if (changed)
+    {
+        m_pDocument->SetModifiedFlag(TRUE);
+    }
 }
 
 void DreditorView::OnToolsMakeHilly()
@@ -2125,7 +2138,7 @@ void DreditorView::openUnitSettings(MoverObject& mover)
         delete pausingDialog;
     }
 
-    auto* dialog = new UnitSettingsDialog(*map(), mover, this);
+    auto* dialog = new UnitSettingsDialog(*map(), mover, *m_pDocument, this);
     pausingDialog = dialog;
     dialog->Create(UnitSettingsDialog::IDD, this);
     dialog->CenterWindow();

@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "iface/MCBattleModel.h"
+#include "iface/MCTacticalInterface.h"
 #include "sound/MCRadio.h"
 #include "gui/MCGuiSmackerWindow.h"
 #include "lib/MCDice.h"
@@ -304,21 +306,29 @@ int32_t MCRadio::PlayMessage(MCRadioMessageType msgType)
     message->Priority = info.Priority;
     message->Pilot = owner;
 
-    // The pilot's video, when the tactical map shows its video window.
+    // The pilot's video, when the tactical map shows its video window (port-only, Redux HD: or MODERN's deck plays
+    // it, a picture of its own).
     const std::shared_ptr<MCTacticalMap> tacMap = TacticalMap();
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    const bool onMap = tacMap != nullptr && tacMap->IsShowing() != 0 && iface->Battle().ShowsMapPage() &&
+                       tacMap->VideoWindow != nullptr;
+    const bool onDeck = iface != nullptr && iface->DeckPlaysRadio();
 
     if (info.MovieCode != NoMovieCode && !MovieName.empty() &&
-        owner->GetVehicle()->ObjectClass == MCObjectClass::BattleMech && tacMap->IsShowing() != 0 &&
-        tacMap->IsHidden() == 0 && tacMap->DisplayType == MCTacmapPage::Map && tacMap->VideoWindow != nullptr)
+        owner->GetVehicle()->ObjectClass == MCObjectClass::BattleMech && (onMap || onDeck))
     {
         // On the screen, hidden until the message plays (the original added it to the screen then).
-        message->MovieWindow = ScreenWindow()->CreateChild<MCGuiSmackerWindow>(
-            [&message, area = tacMap->GetVideoRect()](MCGuiSmackerWindow& window)
-            {
-                message->MovieWindow = window.WeakAs<MCGuiSmackerWindow>();
-                window.Init(area, {});
-                window.ShowGuiWindow(false);
-            });
+        if (onMap)
+        {
+            message->MovieWindow = ScreenWindow()->CreateChild<MCGuiSmackerWindow>(
+                [&message, area = tacMap->GetVideoRect()](MCGuiSmackerWindow& window)
+                {
+                    message->MovieWindow = window.WeakAs<MCGuiSmackerWindow>();
+                    window.Init(area, {});
+                    window.ShowGuiWindow(false);
+                });
+        }
+
         const std::string path = VideoPath(info.MovieCode);
         const auto held = Movies.find(info.MovieCode);
         message->Movie =

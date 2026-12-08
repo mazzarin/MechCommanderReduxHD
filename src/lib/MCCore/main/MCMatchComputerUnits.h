@@ -53,8 +53,10 @@ struct MCComputerUnits
 /// <summary>
 /// Port-only (Redux HD): the computer units of <paramref name="mission"/> (a match map's mission file): its parts but
 /// those marked PlayerPart, their warriors with their orders (the [Warriors] block's BrainParameterFile, in
-/// WarriorPath, as the mission's load reads it), and groups. A part or warrior the mission lacks, a pilot it doesn't
-/// have, or a brain parameter file it names that the game hasn't, is fatal, as the mission's load would find it.
+/// WarriorPath, as the mission's load reads it), and groups. An order naming a unit (an escort's or a kill order's) names
+/// it where the match puts it, or none where it isn't a computer unit. A mission with no [Parts] block has none, and a
+/// brain parameter file it names that the game hasn't gives no orders (each logged). A part or warrior the mission lacks,
+/// or a pilot it doesn't have, is fatal, as the mission's load would find it.
 /// </summary>
 MCComputerUnits MCReadComputerUnits(MCFitIniFile& mission);
 

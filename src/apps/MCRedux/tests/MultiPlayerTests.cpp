@@ -9,6 +9,7 @@
 #include "MCScratchFolder.h"
 #include "fakes/MCMemoryFileSource.h"
 #include "lib/MCFastFileSet.h"
+#include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
 #include "linkup/MCFidpMessage.h"
@@ -18,6 +19,7 @@
 #include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
 #include "main/MCMatchComputerUnits.h"
+#include "network/MCMapUnits.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
 #include "mission/MCScenarioPart.h"
@@ -4115,6 +4117,52 @@ TEST_CASE("network: a match map's computer units go into the start file under ea
 
 namespace
 {
+    /// <summary>The match's computer units <paramref name="mission"/> gives, and the report the game stopped with, if it did.</summary>
+    std::pair<MCComputerUnits, std::optional<std::string>> ReadUnitsOrStop(MCFitIniFile& mission)
+    {
+        MCComputerUnits units;
+        std::optional<std::string> stopped;
+        // The game's stop, thrown to end the read here rather than the process.
+        MCFatalHook = [](std::string_view report) { throw std::runtime_error(std::string(report)); };
+
+        try
+        {
+            units = MCReadComputerUnits(mission);
+        }
+        catch (const std::runtime_error& stop)
+        {
+            stopped = stop.what();
+        }
+
+        MCFatalHook = nullptr;
+        return {std::move(units), std::move(stopped)};
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): a match map whose room packet says it has computer units over a mission with no [Parts] block
+/// (the editor's Quick Save wrote the one and not the other) plays without them: every game's start file is written
+/// with none, where it stopped every game at the match's start.
+/// </summary>
+TEST_CASE("network: a match map's mission with no Parts block has no computer units, and the game goes on")
+{
+    MCTestContextScope scope;
+    MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+    files.AddFile("data\\missions\\noparts.fit", "FITini\r\n[Warriors]\r\nul NumWarriors = 0\r\nFITend\r\n");
+    MCFitIniFile file;
+    REQUIRE_EQ(file.Open("data\\missions\\noparts.fit"), 0);
+    const auto [units, stopped] = ReadUnitsOrStop(file);
+    CHECK_EQ(stopped.value_or(""), std::string());
+    CHECK(units.Units.empty());
+    CHECK(std::ranges::all_of(units.Groups, [](const auto& groups) { return groups.empty(); }));
+    const MCComputerUnitsText text = MCWriteComputerUnits(units, 6, 9, 3);
+    CHECK(text.Warriors.empty());
+    CHECK(text.Parts.empty());
+    CHECK(text.Orders.empty());
+}
+
+namespace
+{
     /// <summary>
     /// A path brain's orders for pilot <paramref name="warrior"/> as the map editor writes them (UnitBrainWrite.cpp's
     /// PathBrain::write): the engage radius, run, the tactic and move and fire in cells 2, 9, 28 and 31; the path's two
@@ -4236,6 +4284,120 @@ TEST_CASE("network: a match map's computer units carry their orders into the sta
     CHECK_EQ(failed.Result, UnknownStaticType);
     const MCBrainParameters before{.Cells = {{.Cell = 2, .Value = 7}}, .Statics = {{.Name = "A", .Value = 1}}};
     CHECK(failed.Parameters == std::optional(before));
+}
+
+/// <summary>
+/// Port-only (Redux HD; the Astra review's a6-5): a match map's escort and kill orders name their units where the match
+/// puts them: under their sides' computer commanders, past the stand-ins it leaves out. The map names a unit by its side
+/// (as the editor writes it) or a script's force, its group and its slot, as its mission numbers them; a name copied as
+/// it was pointed at the players' units, and one naming a stand-in or no unit names none.
+/// </summary>
+TEST_CASE("network: a match map's escort and kill orders name their units where the match puts them")
+{
+    const RetailPaths paths;
+    MCTestContextScope scope;
+    MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+    const auto part = [](int number, bool player, int team, int pilot)
+    {
+        return std::format("[Part{}]\r\nul ObjectNumber = {}\r\nul ControlType = 2\r\nb PlayerPart = {}\r\n"
+                           "ul ControlDataType = 1\r\nc MyIcon = 0\r\nc TeamID = {}\r\nc CommanderID = {}\r\n"
+                           "st ObjectProfile = \"PM20{}\"\r\nul Pilot = {}\r\nf PositionX = {}\r\nf PositionY = -40\r\n"
+                           "f PositionZ = -1.0\r\nf Rotation = 90\r\nul Gesture = 2\r\nf Velocity = 0.0\r\n"
+                           "l Active = 1\r\nl Exists = 1\r\n",
+                           number, 14 + number, player ? "True" : "False", team, team, number, pilot, 100 * number);
+    };
+
+    // An order naming a unit as the editor writes it (UnitBrainWrite's writeUnitTarget).
+    const auto target = [](int warrior, int force, int group, int member)
+    {
+        return std::format("[Warrior{0}]\nl NumCells = 0\nl NumStaticVars = 3\n"
+                           "\n[Warrior{0}Static0]\nl Type = 0\nst Name = \"VehicleForce\"\nl Value = {1}\n"
+                           "\n[Warrior{0}Static1]\nl Type = 0\nst Name = \"VehicleGroup\"\nl Value = {2}\n"
+                           "\n[Warrior{0}Static2]\nl Type = 0\nst Name = \"VehicleMember\"\nl Value = {3}\n\n",
+                           warrior, force, group, member);
+    };
+
+    std::string mission = "FITini\r\n[Warriors]\r\nul NumWarriors = 5\r\nst BrainParameterFile = \"namesParams\"\r\n";
+
+    for (int warrior = 1; warrior <= 5; warrior++)
+    {
+        mission += std::format("[Warrior{}]\r\nst Profile = \"PMW0003{}\"\r\nst Brain = \"{}\"\r\n", warrior, warrior,
+                               warrior == 2 ? "DredKill01" : "DredEscort01");
+    }
+
+    // The Clans' group: a stand-in in slot 0, then two units; an Inner Sphere unit in a group of its own.
+    mission += "[Parts]\r\nul NumParts = 5\r\n" + part(1, true, 1, 3) + part(2, false, 1, 1) + part(3, false, 1, 2) +
+               part(4, false, 0, 4) + part(5, false, 0, 5) +
+               "[Commander1Group:0]\r\nl[12] Mates = 1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0\r\n"
+               "[Commander0Group:0]\r\nl[12] Mates = 4, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0\r\nFITend\r\n";
+    files.AddFile("data\\missions\\names.fit", mission);
+    constexpr int32_t ScriptsClanForce = 501;
+    files.AddFile(
+        "data\\missions\\warriors\\namesParams.fit",
+        // Pilot 1 escorts the third unit of the Clans' group (the editor's side 1); pilot 2 hunts its stand-in;
+        // pilot 4 escorts the Clans' third unit by a script's force; pilot 5 names no unit (the editor's 0s).
+        "FITini\n" + target(1, MCMapSide::Team2, 0, 2) + target(2, MCMapSide::Team2, 0, 0) +
+            target(4, ScriptsClanForce, 0, 2) + target(5, 0, 0, 0) + "FITend\n");
+    MCFitIniFile file;
+    REQUIRE_EQ(file.Open("data\\missions\\names.fit"), 0);
+    const MCComputerUnits units = MCReadComputerUnits(file);
+    REQUIRE_EQ(units.Units.size(), 4u);
+
+    // The name an order gives: its force, group and member.
+    static constexpr auto NameStatics =
+        std::to_array<std::string_view>({"VehicleForce", "VehicleGroup", "VehicleMember"});
+    const auto named = [&units](size_t unit)
+    {
+        std::array<int32_t, NameStatics.size()> name{};
+        const std::vector<MCBrainStatic>& statics = units.Units[unit].Orders.value().Statics;
+
+        for (size_t index = 0; index < NameStatics.size(); index++)
+        {
+            const auto found = std::ranges::find(statics, NameStatics[index], &MCBrainStatic::Name);
+            REQUIRE(found != statics.end());
+            name[index] = std::get<int32_t>(found->Value);
+        }
+
+        return name;
+    };
+
+    // The Clans' third unit is the match's Clan computer commander's group 0, slot 1 (the stand-in left out): its
+    // force getVehicleID's 500 past that commander.
+    constexpr int32_t FirstForce = 500;
+    const int32_t clans = FirstForce + MCForces::ComputerCommander(MCForces::ClanId);
+    const std::array<int32_t, 3> third{clans, 0, 1};
+    const std::array<int32_t, 3> none{FirstForce + MCForces::MaxCommanders, 0, 0};
+    CHECK(named(0) == third);
+    CHECK(named(1) == none);
+    CHECK(named(2) == third);
+    CHECK(named(3) == none);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a match map whose mission names an orders file no game has (a map shipped without its
+/// &lt;mission&gt;Params.fit) plays its units without orders, as a game before the orders played it, where every game
+/// in the match stopped at its start.
+/// </summary>
+TEST_CASE(
+    "network: a match map's computer units whose orders file is missing play without orders, and the game goes on")
+{
+    MCTestContextScope scope;
+    MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+    files.AddFile("data\\missions\\noorders.fit",
+                  "FITini\r\n[Warriors]\r\nul NumWarriors = 1\r\nst BrainParameterFile = \"goneParams\"\r\n"
+                  "[Warrior1]\r\nst Profile = \"PMW00031\"\r\nst Brain = \"DredPatrol01\"\r\n"
+                  "[Parts]\r\nul NumParts = 1\r\n[Part1]\r\nul ObjectNumber = 15\r\nul ControlType = 2\r\n"
+                  "b PlayerPart = False\r\nul ControlDataType = 1\r\nc MyIcon = 0\r\nc TeamID = 1\r\n"
+                  "c CommanderID = 1\r\nst ObjectProfile = \"PM200400\"\r\nul Pilot = 1\r\nf PositionX = 100\r\n"
+                  "f PositionY = -40\r\nf PositionZ = -1.0\r\nf Rotation = 90\r\nul Gesture = 2\r\n"
+                  "f Velocity = 0.0\r\nl Active = 1\r\nl Exists = 1\r\nFITend\r\n");
+    MCFitIniFile file;
+    REQUIRE_EQ(file.Open("data\\missions\\noorders.fit"), 0);
+    const auto [units, stopped] = ReadUnitsOrStop(file);
+    CHECK_EQ(stopped.value_or(""), std::string());
+    REQUIRE_EQ(units.Units.size(), 1u);
+    CHECK(!units.Units[0].Orders.has_value());
+    CHECK(MCWriteComputerUnits(units, 9, 12, 2).Orders.empty());
 }
 
 /// <summary>

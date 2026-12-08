@@ -37,9 +37,15 @@ namespace MCRmlArt
     /// Port-only (SPEC-campaigns.md, CAMPAIGNS' pages): the <c>map:</c> source of mission <paramref name="scenario"/>'s
     /// briefing map in package <paramref name="package"/>'s data (none: the release's own): <c>map:mis0101</c> for the
     /// data in play, else <c>map:mis0101@dh42</c> (<c>map:mis0101@</c> the release's), read without playing it
-    /// (MCFanCampaign::MCReader).
+    /// (MCFanCampaign::MCReader). Port-only (the Astra review's a4-9): <paramref name="map"/>, given, the map its
+    /// mission file names as a read of the caller's found it (the saves' look's, SOLO MISSIONS' look's): kept, so its
+    /// picture reads that file no more.
     /// </summary>
-    std::string MapSource(std::string_view scenario, const std::optional<std::string>& package);
+    std::string MapSource(std::string_view scenario, const std::optional<std::string>& package,
+                          std::string_view map = {});
+
+    /// <summary>For the tests: the mission files read for their maps (a <c>map:</c> picture's first ask, its map not given).</summary>
+    uint64_t MapReadsForTests();
     /// <summary>
     /// Port-only (SPEC-campaigns.md, CAMPAIGNS' pages): the picture the release ships for a fan campaign whose package
     /// isn't got, <c>campaign:&lt;id&gt;.&lt;slot&gt;</c> (<c>campaign:dh42.original</c>): MCFanCampaign::PicturePath's
@@ -60,6 +66,49 @@ namespace MCRmlArt
     /// (<see cref="UnitSource"/> makes it).
     /// </summary>
     inline constexpr std::string_view UnitScheme = "unit:";
+    /// <summary>The locations a <c>unit:</c> outline gives a state: a mech's eight, a vehicle's five.</summary>
+    inline constexpr int32_t MechOutlineLocations = 8;
+    inline constexpr int32_t VehicleOutlineLocations = 5;
+
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-menus.md, MODERN's DATA): a unit's part diagram as 1998's DATA page draws it over its
+    /// ground, <c>diagram:&lt;file&gt;/&lt;silhouette&gt;/&lt;scale&gt;</c> (<c>diagram:mechrep03/20/150</c>): every frame of
+    /// the art's <c>&lt;file&gt;.shp</c>, made once off the game's thread for the screen's pixels (<c>&lt;scale&gt;</c> of
+    /// them to a hundred MFD pixels), its outlines redrawn as the strokes 1998's page draws on a sharp screen
+    /// (MCSharpLines), its silhouette (frame <c>&lt;silhouette&gt;</c>) filled, each white in its coverage, packed in one
+    /// picture (<see cref="DiagramParts"/> says where). The page tints each part its colour as it draws it, so a hit
+    /// draws nothing anew.
+    /// </summary>
+    inline constexpr std::string_view DiagramScheme = "diagram:";
+    /// <summary>
+    /// A part of a <c>diagram:</c> picture: its frame; its box in the picture, in pixels; its place in the diagram, in
+    /// the screen's pixels from the ground's top left; the value its pixels have in the shapes (which 1998's page draws
+    /// through the location's colour table).
+    /// </summary>
+    struct MCDiagramPart
+    {
+        int32_t Frame = 0;
+        int32_t X = 0;
+        int32_t Y = 0;
+        int32_t Width = 0;
+        int32_t Height = 0;
+        int32_t Left = 0;
+        int32_t Top = 0;
+        uint8_t Ink = 0;
+
+        bool operator==(const MCDiagramPart&) const = default;
+    };
+
+    /// <summary>
+    /// The <c>diagram:</c> source of the part diagram file <paramref name="file"/> (MCTacticalMap::PartDiagramFile's),
+    /// its silhouette frame <paramref name="silhouette"/>, for <paramref name="scale"/> screen pixels to a hundred MFD
+    /// pixels.
+    /// </summary>
+    std::string DiagramSource(std::string_view file, int32_t silhouette, int32_t scale);
+    /// <summary>The parts of <c>diagram:</c> picture <paramref name="source"/>, once it's made (none before).</summary>
+    std::optional<std::vector<MCDiagramPart>> DiagramParts(std::string_view source);
+    /// <summary>For the tests: how many <c>diagram:</c> pictures have been made.</summary>
+    size_t DiagramsMade();
 
     /// <summary>The <c>unit:</c> source of <paramref name="part"/>'s outline as it stands.</summary>
     std::string UnitSource(const MCLogPart& part);
@@ -70,6 +119,11 @@ namespace MCRmlArt
     /// 0 to 3 its fade, none for a location the unit hasn't): the results' outline of a unit as its battle ended.
     /// </summary>
     std::string UnitSource(bool mech, int32_t nameIndex, std::span<const std::optional<int32_t>> states);
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-menus.md, MODERN): whether a <c>unit:</c> source can be drawn now: the logistics run, or
+    /// the mission they started keeps their art (a mission started straight, as a test's or the benchmark's, has none).
+    /// </summary>
+    bool DrawsUnits();
     /// <summary>
     /// Port-only (SPEC-menus.md's stage 4): a map's briefing picture by its map file, <c>terrain:&lt;map&gt;</c> (the
     /// room's and CHOOSE MAP's), its <c>&lt;map&gt;.log.tga</c> under the game's TerrainPath, read and drawn as

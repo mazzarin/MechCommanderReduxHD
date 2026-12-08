@@ -44,6 +44,11 @@ public:
     /// </summary>
     std::expected<void, std::string> Load(std::string_view fileName);
 
+    /// <summary>Port-only (Redux HD): makes 1998's tactical map (CLASSIC's), as the battle model's deck has it.</summary>
+    std::expected<void, std::string> MakeTacticalMap();
+    /// <summary>Port-only (Redux HD): drops the tactical map (MODERN makes none).</summary>
+    void DropTacticalMap();
+
     /// <summary>Updates the first window (the main camera's).</summary>
     void Update();
 

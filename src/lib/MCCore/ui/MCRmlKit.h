@@ -105,10 +105,12 @@ public:
         std::optional<float> Foot;
     };
 
+    /// <summary>One of the look's sounds (<see cref="TabSound"/>): a screen's own keys' (LOAD GAME's Q and E).</summary>
+    void Play(uint32_t sample);
+
 private:
     friend class MCListener;
 
-    void Play(uint32_t sample);
     /// <summary>A click or a press in an attached document, on its way down; a keydown, on its way up.</summary>
     void OnClick(Rml::Event& event);
     void OnKeyDown(Rml::Event& event);

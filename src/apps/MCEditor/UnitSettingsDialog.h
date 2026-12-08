@@ -21,9 +21,12 @@ public:
         IDD = IDD_UNIT_SETTINGS_DIALOG
     };
 
-    /// <summary>The settings of <paramref name="mover"/> on <paramref name="map"/>, for the view <paramref name="pParent"/>.</summary>
-    /// <remarks>0x004371b0.</remarks>
-    UnitSettingsDialog(EditorMap& map, MoverObject& mover, CWnd* pParent);
+    /// <summary>
+    /// The settings of <paramref name="mover"/> on <paramref name="map"/>, for the view <paramref name="pParent"/>
+    /// showing <paramref name="document"/>.
+    /// </summary>
+    /// <remarks>0x004371b0. Port-only (Redux HD): the document, marked changed by OK (EB-136).</remarks>
+    UnitSettingsDialog(EditorMap& map, MoverObject& mover, CDocument& document, CWnd* pParent);
     /// <summary>Deletes the orders dialog and the orders being edited.</summary>
     /// <remarks>0x004372d0.</remarks>
     ~UnitSettingsDialog() override;
@@ -93,6 +96,8 @@ protected:
     UnitOrdersDialog* ordersDialog = nullptr;
     /// <summary>The map (+0x1a0).</summary>
     EditorMap& map;
+    /// <summary>Port-only (Redux HD): the mission's document, marked changed when OK changes the unit.</summary>
+    CDocument& document;
     /// <summary>The Alignment button checked last (+0x1a4).</summary>
     UINT checkedAlignment = 0;
     /// <summary>

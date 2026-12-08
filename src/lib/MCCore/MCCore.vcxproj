@@ -139,6 +139,9 @@
     <ClCompile Include="gui\MCScreenChange.cpp" />
     <ClCompile Include="gui\MCScreenFlow.cpp" />
     <ClCompile Include="gui\MCUpdateDisplay.cpp" />
+    <ClCompile Include="iface\MCBattleDeck.cpp" />
+    <ClCompile Include="iface\MCBattleModel.cpp" />
+    <ClCompile Include="iface\MCClassicWords.cpp" />
     <ClCompile Include="iface\MCCommandParser.cpp" />
     <ClCompile Include="iface\MCConsoleCommands.cpp" />
     <ClCompile Include="iface\MCFriendlyMechIcon.cpp" />
@@ -147,11 +150,14 @@
     <ClCompile Include="iface\MCMechBar.cpp" />
     <ClCompile Include="iface\MCMechIcon.cpp" />
     <ClCompile Include="iface\MCOrderSink.cpp" />
+    <ClCompile Include="iface\MCRangeRings.cpp" />
     <ClCompile Include="iface\MCTacticalInterface.cpp" />
     <ClCompile Include="iface\MCTacticalInterfaceClicks.cpp" />
     <ClCompile Include="iface\MCTacticalInterfaceKeys.cpp" />
     <ClCompile Include="iface\MCTacticalInterfaceMouseState.cpp" />
     <ClCompile Include="iface\MCTacticalInterfaceSelection.cpp" />
+    <ClCompile Include="iface\MCTacticalInterfaceSupports.cpp" />
+    <ClCompile Include="iface\MCTacticalInterfaceUnits.cpp" />
     <ClCompile Include="iface\MCTouchpadNotice.cpp" />
     <ClCompile Include="lib\MCDice.cpp" />
     <ClCompile Include="lib\MCDiskFile.cpp">
@@ -585,6 +591,7 @@
       <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="terrain\MCMinimap.cpp" />
     <ClCompile Include="terrain\MCTacticalMap.cpp" />
     <ClCompile Include="terrain\MCTacticalMapPages.cpp" />
     <ClCompile Include="terrain\MCTerrain.cpp" />
@@ -743,6 +750,9 @@
     <ClInclude Include="gui\MCScreenChange.h" />
     <ClInclude Include="gui\MCScreenFlow.h" />
     <ClInclude Include="gui\MCUpdateDisplay.h" />
+    <ClInclude Include="iface\MCBattleDeck.h" />
+    <ClInclude Include="iface\MCBattleModel.h" />
+    <ClInclude Include="iface\MCClassicWords.h" />
     <ClInclude Include="iface\MCCommandParser.h" />
     <ClInclude Include="iface\MCConsoleCommands.h" />
     <ClInclude Include="iface\MCFriendlyMechIcon.h" />
@@ -752,6 +762,7 @@
     <ClInclude Include="iface\MCMechBar.h" />
     <ClInclude Include="iface\MCMechIcon.h" />
     <ClInclude Include="iface\MCOrderSink.h" />
+    <ClInclude Include="iface\MCRangeRings.h" />
     <ClInclude Include="iface\MCTacticalInterface.h" />
     <ClInclude Include="iface\MCTouchpadNotice.h" />
     <ClInclude Include="lib\MCDice.h" />
@@ -1139,6 +1150,7 @@
     <ClInclude Include="terrain\MCMapPictureParts.h" />
     <ClInclude Include="terrain\MCMapPictureRaster.h" />
     <ClInclude Include="terrain\MCMapPictures.h" />
+    <ClInclude Include="terrain\MCMinimap.h" />
     <ClInclude Include="terrain\MCTacticalMap.h" />
     <ClInclude Include="terrain\MCTacticalMapLayout.h" />
     <ClInclude Include="terrain\MCTerrain.h" />

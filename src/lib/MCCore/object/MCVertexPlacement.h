@@ -50,8 +50,9 @@ MCVector2D VertexScreenPlace(int32_t blockNumber, int32_t vertexNumber, const MC
 /// 60-degree axes), at the terrain's elevation there.
 /// </summary>
 /// <remarks>
-/// The buildings, tree buildings, terrain objects, trees, gates, walls and bridges all place themselves this way on
-/// their first update; the float and double steps are the ones MCX.EXE's code took.
+/// The buildings, tree buildings, terrain objects, trees, gates, walls, bridges and turrets all place themselves this
+/// way on their first update (each one's VertexPlace, which its PlacedPosition gives before then); the float and double
+/// steps are the ones MCX.EXE's code took.
 /// <paramref name="position"/> is the object's position so far (its height is what the terrain is asked with).
 /// </remarks>
 MCVector3D PlaceOnVertex(MCVector3D position, int32_t blockNumber, int32_t vertexNumber, int32_t pixelOffsetX,

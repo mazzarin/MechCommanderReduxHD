@@ -70,8 +70,11 @@ namespace
     constexpr std::string_view RejoiningNote = "Rejoining";
     constexpr std::string_view StillOnResultsFormat = "{} is still on the results. Start without {}?";
     constexpr std::string_view StillOnResultsThemFormat = "{} are still on the results. Start without them?";
-    /// <summary>The room's line as a match's player not in it yet arrives (the chat's lines in its 1998 capitals).</summary>
-    constexpr std::string_view IsBackFormat = "{} IS BACK.";
+    /// <summary>
+    /// The room's line as a match's player not in it yet arrives, its name as typed, as 1998's own "%s has entered the
+    /// mission." has it (the chat writes a line all in capitals as a sentence, which made MAC Mac).
+    /// </summary>
+    constexpr std::string_view IsBackFormat = "{} is back.";
     /// <summary>
     /// Port-only (SPEC-rematch.md): how often a game on its results tries the room's next session: a LAN game's every
     /// half second; an internet game's every second, past InternetFollowSlowAfter every 2 s, past MCLobbyUpdate's
@@ -131,7 +134,7 @@ namespace
         /// <summary>A follower's tries: since when, and the next.</summary>
         Clock::time_point Since;
         Clock::time_point NextTry;
-        /// <summary>A LAN follower has set its connection to the host's address.</summary>
+        /// <summary>A follower has set its connection to the host's address (an internet game's code).</summary>
         bool Connected = false;
         /// <summary>A rematcher not in by then goes to its games, saying so.</summary>
         std::optional<Clock::time_point> GiveUpAt;
@@ -197,6 +200,11 @@ namespace
     std::optional<Clock::time_point> NextRoomOpened;
     /// <summary>Port-only (SPEC-rematch.md): the match's players the room showed away last frame, by name.</summary>
     std::vector<std::string> AwayBefore;
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): the host's room opening on the next session (MCRoomEnd::OpensInPlace), set while it
+    /// opens.
+    /// </summary>
+    bool OpeningInPlace = false;
     /// <summary>
     /// Port-only (SPEC-rematch.md): the host's DONE, waiting for its step to the room's next session so that it hands the
     /// room on (HandingOnWaits); the results close once it's over (MCRoomEnd::Frame).
@@ -995,6 +1003,15 @@ namespace
                                      : since < MCLobbyUpdate::RejoinWait ? Clock::duration(InternetFollowSlowly)
                                                                          : Clock::duration(InternetFollowSlowest);
 
+        // Leaving the battle's session made DirectPlay afresh, with no connection: it's set to the host's address, an
+        // internet game's code as the links name it, before the link (as JOIN GAME sets it: setting it again would end
+        // the link). Without it, a search never went over the link, which the host closed as unused.
+        if (!next.Connected)
+        {
+            manager.ConnectTcp(next.Room.Address);
+            next.Connected = true;
+        }
+
         if (next.Room.Internet)
         {
             if (manager.Internet == nullptr && !manager.BeginInternet(false, next.Room.Address, next.Room.RelayOnly))
@@ -1020,11 +1037,6 @@ namespace
                 return;
             }
         }
-        else if (!next.Connected)
-        {
-            manager.ConnectTcp(next.Room.Address);
-            next.Connected = true;
-        }
 
         // A try that doesn't wait for the host's answers (over the results, as over the menus): moved along each frame.
         const MCLobbyJoin tried = manager.TryLobbyJoin(next.Room.PlayerName, false);
@@ -1041,15 +1053,12 @@ namespace
             return;
         }
 
-        // A room that refused the join (the battle's, closing; the next not yet hosted) is asked again afresh.
+        // A room that refused the join (the battle's, closing; the next not yet hosted) is asked again afresh, as a
+        // rejoin's is.
         if (tried == MCLobbyJoin::Refused)
         {
             manager.EndInternet();
-
-            if (!next.Room.Internet)
-            {
-                manager.ConnectTcp(next.Room.Address);
-            }
+            manager.ConnectTcp(next.Room.Address);
         }
 
         next.NextTry = now + pace;
@@ -1057,7 +1066,7 @@ namespace
 
     /// <summary>
     /// Port-only (SPEC-rematch.md): the room's line for each of the match's players shown away last frame who is in the
-    /// session and not away now ("ANN IS BACK.").
+    /// session and not away now ("Ann is back.").
     /// </summary>
     void SayWhoIsBack(MCMultiPlayer& game)
     {
@@ -1074,7 +1083,7 @@ namespace
             if (in && !std::ranges::contains(away, name) && chat != nullptr)
             {
                 SDL_Log("Room end: %s is back in the room", name.c_str());
-                chat->AddLine(std::format(IsBackFormat, Upper(MCChatView::AsNameBytes(name))));
+                chat->AddLine(std::format(IsBackFormat, MCChatView::AsNameBytes(name)));
             }
         }
 
@@ -1083,8 +1092,9 @@ namespace
 
     /// <summary>
     /// Port-only (SPEC-rematch.md): the room opens on the next session this game is in, its results closed: a host's
-    /// (one handed it too) takes the match's picks, each player placed by name as its room opens; a guest's is given the
-    /// room by its host (it seats in place: MCMPMessageType::SeatsInPlace).
+    /// (one handed it too) takes the match's picks, each player placed by name as its room opens, the rooms of its guests
+    /// there given the room in place; a guest's is drawn from the match's picks, then given the room by its host (it seats
+    /// in place: MCMPMessageType::SeatsInPlace).
     /// </summary>
     void OpenNextRoom()
     {
@@ -1118,7 +1128,9 @@ namespace
         SDL_Log("Room end: the room opens on its next session, as its %s", game->IsHost ? "host" : "guest");
         DropMessage(*GlobalLog());
         MCScreenFlow::Land(MCMenuScreens::RoomStack());
+        OpeningInPlace = game->IsHost != 0;
         MCMenuScreens::OpenRoom(game->IsHost ? "room again" : "room");
+        OpeningInPlace = false;
 
         NextRoomOpened = Now();
         AwayBefore.clear();
@@ -1127,6 +1139,13 @@ namespace
         {
             game->MapOptionsFrom = Returning->Mission;
             GlobalLog()->Room.TakePicks(*Returning);
+        }
+
+        // A guest's drawn at once from the match, as its host's room places everyone (its word comes as it can: once
+        // the host is back from its results, the mission once every game has checked its file).
+        if (!game->IsHost && MatchRoom.has_value() && GlobalLog()->Room.Made())
+        {
+            GlobalLog()->Room.ShowPicks(MatchRoom->Picks);
         }
 
         // The host keeps the places of the guests it told who aren't in yet: an older build's (rejoining through its
@@ -1894,36 +1913,30 @@ auto MCRoomEnd::AwayPlaces() -> std::vector<MCAway>
     return away;
 }
 
-auto MCRoomEnd::PicksPlace(std::string_view name) -> std::optional<std::pair<int8_t, int32_t>>
+auto MCRoomEnd::OpensInPlace() -> bool
+{
+    return OpeningInPlace;
+}
+
+auto MCRoomEnd::PlaceArrival(MCRoomModel& room, uint32_t playerId) -> void
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
 
-    // Only in the room's next session, while a guest's host is still on its results: its room, once open, places
-    // everyone.
-    if (!Next.has_value() || !Next->In || !MatchRoom.has_value() || game == nullptr || game->IsHost ||
-        game->SessionManager == nullptr || game->SessionManager->CurrentSession() == nullptr ||
-        !std::ranges::any_of(game->SessionManager->GetPlayers(nullptr),
-                             [&game](const std::shared_ptr<MCFidpPlayer>& player)
-                             {
-                                 return player != nullptr && game->SessionManager->DirectPlay != nullptr &&
-                                        game->SessionManager->DirectPlay->IsSessionHostPlayer(player->Id) &&
-                                        OnResults(player->Id);
-                             }))
+    if (game != nullptr && game->IsHost == 0 && Next.has_value() && Next->In && MatchRoom.has_value())
     {
-        return std::nullopt;
+        room.PlaceByName(MatchRoom->Picks, playerId);
     }
+}
 
-    for (int8_t team = MCRoomModel::Team1; team <= MCRoomModel::Team2; ++team)
+auto MCRoomEnd::SeatArrivals() -> void
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game != nullptr && game->IsHost == 0 && Next.has_value() && Next->In && !game->InMission &&
+        GlobalLog() != nullptr && GlobalLog()->Room.Made())
     {
-        const auto& names = team == MCRoomModel::Team1 ? MatchRoom->Picks.Team1 : MatchRoom->Picks.Team2;
-
-        if (const auto slot = std::ranges::find(names, name); slot != names.end())
-        {
-            return std::pair{team, static_cast<int32_t>(slot - names.begin())};
-        }
+        GlobalLog()->Room.SeatArrivals();
     }
-
-    return std::nullopt;
 }
 
 auto MCRoomEnd::StartQuestion() -> std::string
@@ -2365,9 +2378,11 @@ auto MCRoomEnd::Frame() -> void
             CouldntReach();
         }
 
-        // The room says who is back from their results, or has rejoined (who left, the host's line says).
+        // A guest's room seats who has come back from their results at once, in their places from the match; the room
+        // says who is back, or has rejoined (who left, the host's line says).
         if (Next.has_value() && Next->In && !game->InMission && GlobalLog() != nullptr)
         {
+            MCRoomEnd::SeatArrivals();
             SayWhoIsBack(*game);
         }
 
@@ -2443,4 +2458,12 @@ auto MCRoomEnd::Frame() -> void
 auto MCRoomEnd::SetClock(std::function<Clock::time_point()> clock) -> void
 {
     TestClock = std::move(clock);
+}
+
+auto MCRoomEnd::SetMatchPicks(const MCRoomPicks& picks) -> void
+{
+    if (MatchRoom.has_value())
+    {
+        MatchRoom->Picks = picks;
+    }
 }

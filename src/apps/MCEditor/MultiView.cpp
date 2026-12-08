@@ -294,6 +294,14 @@ void MultiView::OnMissionDescription()
 
 void MultiView::OnFileWriteDistributionFileDpk()
 {
+    // Port-only (Redux HD): saved in full first, as Preview is, so the mission FIT the .dpk carries from disk is the
+    // map's as it is now, as the save written beside it from the map is (a Quick Save or edits since would leave them
+    // apart: a save needing computer units over a FIT without them).
+    if (!static_cast<DreditorDoc*>(m_pDocument)->saveChecked())
+    {
+        return;
+    }
+
     CString name = m_pDocument->GetTitle();
 
     if (name.IsEmpty())

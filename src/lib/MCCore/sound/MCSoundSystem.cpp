@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "iface/MCBattleModel.h"
+#include "iface/MCTacticalInterface.h"
 #include "sound/MCSoundSystem.h"
 #include "ai/MCMoveGeometry.h"
 #include "camera/MCCamera.h"
@@ -771,8 +773,7 @@ void MCSoundSystem::UpdateRadio()
     MoveFromQueueToPlaying();
     const std::shared_ptr<MCTacticalMap> tacMap = TacticalMap();
 
-    if (tacMap != nullptr && tacMap->IsHidden() == 0 && tacMap->DisplayType == MCTacmapPage::Map &&
-        CurrentMessage->MovieWindow != nullptr)
+    if (tacMap != nullptr && TacticalInterface()->Battle().ShowsMapPage() && CurrentMessage->MovieWindow != nullptr)
     {
         tacMap->VideoWindow->SetStar(CurrentMessage->Pilot.lock());
     }
@@ -792,10 +793,27 @@ void MCSoundSystem::UpdateRadio()
 
     _Renderer.Play(PILOT_SPEECH_CHANNEL, _ChannelResource[PILOT_SPEECH_CHANNEL].lock());
     WholeMsgDone = false;
+
+    // Port-only (Redux HD; SPEC-menus.md, MODERN): MODERN's deck plays the pilot's video as a picture of its own; a
+    // window made for CLASSIC's map, the style switched since the message was queued, closes unplayed.
+    if (const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+        iface != nullptr && iface->DeckPlaysRadio())
+    {
+        CloseGuiObject(CurrentMessage->MovieWindow);
+        CurrentMessage->MovieWindow.reset();
+
+        if (CurrentMessage->Movie != nullptr)
+        {
+            iface->PlayRadio(CurrentMessage->Pilot.lock(), std::move(CurrentMessage->Movie),
+                             std::move(CurrentMessage->HdMovie));
+        }
+
+        return;
+    }
+
     const std::shared_ptr<MCGuiSmackerWindow> window = CurrentMessage->MovieWindow.Lock();
 
-    if (window != nullptr && CurrentMessage->Movie != nullptr && tacMap->IsHidden() == 0 &&
-        tacMap->DisplayType == MCTacmapPage::Map &&
+    if (window != nullptr && CurrentMessage->Movie != nullptr && TacticalInterface()->Battle().ShowsMapPage() &&
         window->StartSmackerMovie(std::move(CurrentMessage->Movie), false, std::move(CurrentMessage->HdMovie)) == 0)
     {
         // Shown in front of its depth (the original added it to the screen here).
@@ -1332,9 +1350,25 @@ int32_t MCSoundSystem::PlayDigitalMusic(int32_t musicId, bool loop)
 
     const std::string musicName = GamePath(SoundPath, DigitalMusicIds[musicId], ".wav");
     // Port-only (the workspace's SPEC-first-use.md: music): the track opened ahead (HoldMusicAhead), when it is.
-    std::shared_ptr<MCSoundResource> held = MCMusicAhead::Take(musicName);
+    std::shared_ptr<MCSoundResource> music = MCMusicAhead::Take(musicName);
 
-    if (held != nullptr || MCSoundResource::MusicExists(musicName))
+    // Else opened now. Port fix (the Astra review's a3-5): one that won't play is skipped as a missing track is (a
+    // package's FLAC alone, cut short or damaged); opening it stopped the game.
+    if (music == nullptr && MCSoundResource::MusicExists(musicName))
+    {
+        if (std::expected<std::shared_ptr<MCSoundResource>, std::string> opened =
+                MCSoundResource::OpenToPlay(musicName);
+            opened.has_value())
+        {
+            music = std::move(*opened);
+        }
+        else
+        {
+            SDL_Log("Music: %s won't play (%s); skipped", musicName.c_str(), opened.error().c_str());
+        }
+    }
+
+    if (music != nullptr)
     {
         const int32_t channel = MUSIC_CHANNEL_A + stream;
 
@@ -1343,8 +1377,7 @@ int32_t MCSoundSystem::PlayDigitalMusic(int32_t musicId, bool loop)
             _Renderer.DestroyResource(*resource);
         }
 
-        _ChannelResource[channel] = held != nullptr ? _Renderer.Adopt(std::move(held))
-                                                    : _Renderer.CreateResource(MCSoundResourceType::Stream, musicName);
+        _ChannelResource[channel] = _Renderer.Adopt(std::move(music));
 
         if (stream == 0)
         {
@@ -1646,6 +1679,13 @@ void MCSoundSystem::RemoveCurrentMessage()
 
             CurrentMessage->MovieWindow.reset();
             CurrentMessage->Movie.reset();
+        }
+
+        // Port-only (Redux HD): MODERN's deck's video ends with its message.
+        if (const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+            iface != nullptr && iface->DeckPlaysRadio())
+        {
+            iface->EndRadio();
         }
 
         CurrentMessage.reset();

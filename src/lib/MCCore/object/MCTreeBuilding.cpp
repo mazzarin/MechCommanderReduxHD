@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "iface/MCTacticalInterface.h"
 #include "object/MCTreeBuilding.h"
 #include "appear/MCAppearanceType.h"
 #include "appear/MCAppearanceTypeList.h"
@@ -131,6 +132,16 @@ auto MCTreeBuilding::IsCaptureable() -> int
     return Captureable && IsDestroyed() == 0 ? 1 : 0;
 }
 
+auto MCTreeBuilding::VertexPlace() -> MCVector3D
+{
+    return PlaceOnVertex(Position, BlockNumber, VertexNumber, PixelOffsetX, PixelOffsetY);
+}
+
+auto MCTreeBuilding::PlacedPosition() -> MCVector3D
+{
+    return JustCreated ? VertexPlace() : GetPosition();
+}
+
 auto MCTreeBuilding::Update() -> int32_t
 {
     if (!JustCreated)
@@ -140,7 +151,7 @@ auto MCTreeBuilding::Update() -> int32_t
 
     // Set the building on its vertex.
     JustCreated = false;
-    Position = PlaceOnVertex(Position, BlockNumber, VertexNumber, PixelOffsetX, PixelOffsetY);
+    Position = VertexPlace();
     const MCVertexCell cell = MCVertexCell::Of(BlockNumber, VertexNumber);
     CellColumn = cell.Col;
     VertexWorldX = cell.WorldX();
@@ -546,7 +557,7 @@ auto MCTreeBuilding::HandleWeaponHit(MCWeaponShotInfo& shotInfo, int addMultipla
 
     if (IsCaptured() != 0)
     {
-        TacticalMap()->RemoveSalvage(*this, 1);
+        TacticalInterface()->RemoveSalvage(*this, 1);
     }
 
     if (std::shared_ptr<MCGameObject> attacker = LockObject(shotInfo.Attacker);

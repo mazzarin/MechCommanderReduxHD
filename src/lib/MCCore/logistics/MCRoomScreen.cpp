@@ -675,34 +675,22 @@ void MCRoomScreen::ShowTeams(const std::vector<MCRoomModel::MCPlayer>& players,
     for (const MCRoomModel::MCPlayer& player : players)
     {
         const std::string colour = MCChatView::ColourOf(player.Number);
-        // Port-only (SPEC-rematch.md): while a guest's host is still on its results, a player on no team is shown in its
-        // place from the match, as the host's room will place it.
-        const std::optional<std::pair<int8_t, int32_t>> picked =
-            player.Team == MCRoomModel::Team1 || player.Team == MCRoomModel::Team2 ? std::nullopt
-                                                                                   : MCRoomEnd::PicksPlace(player.Name);
-        const int8_t teamOf = picked.has_value() ? picked->first : player.Team;
-        const int32_t slotOf = picked.has_value() ? picked->second : player.Slot;
 
-        if (teamOf == MCRoomModel::Team1 || teamOf == MCRoomModel::Team2)
+        if (player.Team == MCRoomModel::Team1 || player.Team == MCRoomModel::Team2)
         {
-            std::vector<MCSlot>& team = slots[static_cast<size_t>(teamOf - MCRoomModel::Team1)];
+            std::vector<MCSlot>& team = slots[static_cast<size_t>(player.Team - MCRoomModel::Team1)];
 
-            if (slotOf >= 0 && static_cast<size_t>(slotOf) < team.size() &&
-                (!picked.has_value() || team[static_cast<size_t>(slotOf)].Open))
+            if (player.Slot >= 0 && static_cast<size_t>(player.Slot) < team.size())
             {
-                team[static_cast<size_t>(slotOf)] = MCSlot{.Open = false,
-                                                           .Id = static_cast<int>(player.Id),
-                                                           .Name = player.Name,
-                                                           .Colour = colour,
-                                                           .Host = player.Host,
-                                                           .Me = player.Me};
-                continue;
+                team[static_cast<size_t>(player.Slot)] = MCSlot{.Open = false,
+                                                                .Id = static_cast<int>(player.Id),
+                                                                .Name = player.Name,
+                                                                .Colour = colour,
+                                                                .Host = player.Host,
+                                                                .Me = player.Me};
             }
 
-            if (!picked.has_value())
-            {
-                continue;
-            }
+            continue;
         }
 
         pool.push_back(MCCard{.Id = static_cast<int>(player.Id),

@@ -53,7 +53,8 @@ public:
     /// <summary>
     /// Port-only (the workspace's SPEC-first-use.md: pilot videos): reads the movie at <paramref name="path"/> ahead of
     /// its play on a thread of its own, the file whole and its first frame decoded, for <see cref="Open"/> from memory
-    /// once <see cref="FinishHolding"/> has returned. Held while the result lives (the memory ledger's HD holds).
+    /// once <see cref="FinishHolding"/> has returned. Held while the result lives (the memory ledger's HD holds), and
+    /// shared: the movie at the same path asked for again while its hold lives is that hold.
     /// </summary>
     static std::shared_ptr<const MCHdMovieHold> HoldAhead(const std::filesystem::path& path);
 
@@ -74,9 +75,11 @@ public:
 
     /// <summary>
     /// Port-only: as <see cref="Over"/>, for a movie the remade menus show as a picture of their own (the operation's
-    /// video), whatever the game's screen: their pictures are drawn at the window's pixels, never off a 640x480 screen.
+    /// video, MODERN's pilot on the radio), whatever the game's screen: their pictures are drawn at the window's pixels,
+    /// never off a 640x480 screen.
     /// </summary>
-    static std::unique_ptr<MCHdMovie> ForPicture(const MCSmackTag& movie);
+    static std::unique_ptr<MCHdMovie> ForPicture(const MCSmackTag& movie,
+                                                 std::shared_ptr<const MCHdMovieHold> held = nullptr);
     ~MCHdMovie();
     MCHdMovie(const MCHdMovie&) = delete;
     MCHdMovie& operator=(const MCHdMovie&) = delete;

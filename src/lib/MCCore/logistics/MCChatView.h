@@ -6,12 +6,14 @@
 // sent as the 1998 chat box (MCLogChatInput) sent it; whether a line came that the player hasn't seen.
 
 #include <cstdint>
+#include <optional>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
 class MCLogChat;
+enum class MCChatKind : uint8_t;
 class MCRmlModel;
 
 /// <summary>The chat's lines in a remade screen's model, and its say.</summary>
@@ -60,6 +62,12 @@ public:
     /// <summary>The chat's lines as a remade screen shows them, oldest first.</summary>
     static std::vector<MCLine> Read(const MCLogChat& chat);
 
+    /// <summary>
+    /// Port-only (Redux HD): one chat line as the chat formatter wrote it (the battle model's, MCBattleModel::Chat), as
+    /// a remade screen shows it: a player's "%fc&lt;colour&gt;name: %fc&lt;colour&gt;text", or the game's own.
+    /// </summary>
+    static MCLine ReadLine(std::string_view text);
+
     /// <summary>A player's name's colour class (the look's), by the player's number as the chat's colours go; grey for none.</summary>
     static std::string ColourOf(int32_t playerNumber);
 
@@ -99,6 +107,14 @@ public:
     static void SetUnread(bool unread);
 
 private:
+    /// <summary>
+    /// A line of a player's or the game's (<see cref="Read"/>'s, <see cref="ReadLine"/>'s): its sayer as the session
+    /// names them when known (<paramref name="sender"/>), and whether their game marked it a notice
+    /// (<paramref name="kind"/>; none: by its text).
+    /// </summary>
+    static MCLine LineOf(std::string_view text, const std::optional<std::string>& sender,
+                         std::optional<MCChatKind> kind);
+
     /// <summary><paramref name="typed"/> in the chat's 1998 bytes; a <paramref name="name"/>'s '%' kept as "%%".</summary>
     static std::string ChatBytesOf(std::string_view typed, bool name);
     std::string _Name;

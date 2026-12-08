@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCMissionLogisticsBridge.h"
+#include "iface/MCBattleModel.h"
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
@@ -18,7 +19,7 @@
 #include "object/MCObjectSystem.h"
 #include "object/MCObjectType.h"
 #include "platform/MCFileSystem.h"
-#include "terrain/MCTacticalMap.h"
+#include "iface/MCTacticalInterface.h"
 #include "update/MCUpdateDisk.h"
 
 float TotalScenarioTime = 0.0f;
@@ -915,7 +916,7 @@ namespace MCMissionLogisticsBridge
     {
         MCMissionSalvage salvage;
 
-        for (const std::shared_ptr<MCGameObject>& pin : TacticalMap()->Salvage.Pins())
+        for (const std::shared_ptr<MCGameObject>& pin : TacticalInterface()->Battle().Salvage.Pins())
         {
             if (pin == nullptr)
             {

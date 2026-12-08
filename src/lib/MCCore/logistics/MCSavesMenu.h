@@ -2,7 +2,8 @@
 
 // Port-only (SPEC-menus.md, stage 5): LOAD GAME and SAVE GAME remade, one RmlUi screen (ui/saves.rml) viewing the saves
 // list (logistics/MCSaves) in either mode, and its window (ui/saves_dialog.rml) for DELETE's question, an overwrite's
-// and the messages. The flow's "load" and "save" kinds (logistics/MCMenuScreens): opened from the main menu's LOAD GAME
+// and the messages. LOAD GAME lists the campaigns with saves at its left (SPEC-menus.md, "LOAD GAME", 7 Dec), the
+// chosen one's saves beside them; SAVE GAME the saves of the campaign played. The flow's "load" and "save" kinds (logistics/MCMenuScreens): opened from the main menu's LOAD GAME
 // and SAVE GAME, LOAD going to where the save stands through the old briefing (MCLoadSaveMenu's LoadSavedGame), SAVE
 // back to the campaign screen it was left from, BACK to the main menu.
 
@@ -79,7 +80,6 @@ public:
     struct MCRow
     {
         std::string Mission;
-        std::string Campaign;
         std::string When;
         std::string Points;
         std::string Date;
@@ -87,14 +87,25 @@ public:
         bool Removed = false;
     };
 
+    /// <summary>
+    /// Port-only (SPEC-menus.md, "LOAD GAME"): a campaign LOAD GAME lists at its left, one with saves: its slot, its
+    /// package (none: the release's own) and its name as CAMPAIGNS gives it ("MechCommander", "X-Ray").
+    /// </summary>
+    struct MCChoice
+    {
+        MCSaves::MCCampaign Campaign = MCSaves::MCCampaign::Original;
+        std::optional<std::string> Package;
+        std::string Name;
+    };
+
     MCSavesScreen();
     ~MCSavesScreen() override;
 
     /// <summary>
-    /// The screen set for <paramref name="mode"/>, the saves read again and the list on <paramref name="campaign"/>
-    /// (every campaign's without one) of <paramref name="package"/>'s data (port-only, SPEC-campaigns.md: a fan
-    /// campaign's; none, the release's own): LOAD GAME with its newest save picked, SAVE GAME with none and the first
-    /// free name typed.
+    /// The screen set for <paramref name="mode"/>, the saves read again and the list on <paramref name="campaign"/> of
+    /// <paramref name="package"/>'s data (port-only, SPEC-campaigns.md: a fan campaign's; none, the release's own):
+    /// LOAD GAME with that campaign chosen (without one, or one with no saves, the newest save's) and its newest save
+    /// picked, SAVE GAME with none picked and the first free name typed.
     /// </summary>
     void SetUp(MCMode mode, std::optional<MCSaves::MCCampaign> campaign,
                std::optional<std::string> package = std::nullopt);
@@ -110,9 +121,19 @@ public:
     /// <summary>Port-only: the package whose save the picked row is (none: the release's own, or none picked).</summary>
     std::optional<std::string> PickedPackage() const;
 
-    /// <summary>The campaign shown (none: ALL), and its package's (none: the release's own).</summary>
+    /// <summary>The campaign shown (none: no saves to show), and its package's (none: the release's own).</summary>
     std::optional<MCSaves::MCCampaign> Campaign() const { return _Campaign; }
     const std::optional<std::string>& Package() const { return _Package; }
+
+    /// <summary>
+    /// Port-only: LOAD GAME's campaigns with saves, in CAMPAIGNS' order (none on SAVE GAME), and the one shown (-1 for
+    /// none).
+    /// </summary>
+    const std::vector<MCChoice>& Choices() const { return _Choices; }
+    int Chosen() const { return _Chosen; }
+
+    /// <summary>Shows campaign <paramref name="choice"/>'s saves, its newest picked, as a click on it does.</summary>
+    void Choose(int choice);
 
     /// <summary>The name SAVE GAME's box holds.</summary>
     const std::string& Name() const { return _Name; }
@@ -155,7 +176,7 @@ private:
     void Fill(std::optional<std::string> keep, const std::optional<std::string>& keepPackage);
     /// <summary>The picked save's facts (or SAVE GAME's "This save") and its map shown beside the list.</summary>
     void ShowPick();
-    /// <summary>The switch, its words and the buttons set as the list and mode say.</summary>
+    /// <summary>The count, the buttons and the keys set as the list and mode say.</summary>
     void SetControls();
     void Changed();
     /// <summary>The window, made on first use, saying <paramref name="say"/>.</summary>
@@ -163,10 +184,25 @@ private:
     void Load(const std::string& name, const std::optional<std::string>& package);
     void Save(const std::string& name);
     /// <summary>
-    /// Port-only (SPEC-campaigns.md): the campaigns the stepper steps through with fan campaigns got (none without: the
-    /// switch's three), after ALL: the release's two, then each package's (MCFanCampaign::Installed), and their names.
+    /// Port-only (SPEC-menus.md, "LOAD GAME"): every campaign CAMPAIGNS lists, by its names (MCMainMenuModel::Campaigns),
+    /// and LOAD GAME's campaigns with saves among them, in that order (a removed package's after them).
     /// </summary>
-    void ReadCampaignChoices();
+    void ReadChoices();
+    /// <summary>LOAD GAME's campaigns with saves listed again from the saves, in <see cref="_Listed"/>'s order.</summary>
+    void ListChoices();
+    /// <summary>
+    /// After a delete: whether the campaign shown went from the list with its last save (the one after it shown then,
+    /// the one before for the last, and the keys' focus put back).
+    /// </summary>
+    bool Gone();
+    /// <summary>A campaign's name as CAMPAIGNS gives it ("MechCommander"); a package it doesn't list, by the package's.</summary>
+    std::string NameOf(MCSaves::MCCampaign campaign, const std::optional<std::string>& package) const;
+    /// <summary>The chosen campaign <paramref name="step"/> on (Q, E), to the list's ends; the keys' focus after it.</summary>
+    void StepChoice(int step);
+    /// <summary>The keys' focus on the chosen campaign (<paramref name="campaigns"/>) or on the picked save (Left, Right).</summary>
+    bool FocusList(bool campaigns);
+    /// <summary>The chosen campaign's row (none without one).</summary>
+    MCOptionalRef<Rml::Element> ChosenRow() const;
     /// <summary>SAVE's write of <paramref name="name"/> ended: the music on again, and how it went said.</summary>
     void ShowWritten(const std::string& name, MCSaves::MCWritten written);
     /// <summary>SAVE GAME's way out once saved: the campaign screen it was left from.</summary>
@@ -180,12 +216,12 @@ private:
     std::vector<std::string> _Names;
     std::vector<std::optional<std::string>> _Packages;
     /// <summary>
-    /// Port-only: the stepper's campaigns after ALL (<see cref="ReadCampaignChoices"/>), by slot and package, and its
-    /// words; whether it shows (fan campaigns got), and the picked save's removal said ("Exodus was removed.").
+    /// Port-only: every campaign CAMPAIGNS lists (<see cref="ReadChoices"/>), LOAD GAME's with saves and the one shown,
+    /// and the picked save's removal said ("Exodus was removed.").
     /// </summary>
-    std::vector<std::pair<MCSaves::MCCampaign, std::optional<std::string>>> _Choices;
-    std::string _ChoiceWords;
-    bool _Fans = false;
+    std::vector<MCChoice> _Listed;
+    std::vector<MCChoice> _Choices;
+    int _Chosen = -1;
     std::string _PickRemoved;
     std::vector<MCRow> _Rows;
     int _Picked = -1;
@@ -209,7 +245,6 @@ private:
     std::string _Count;
     std::string _Empty;
     std::string _Does;
-    bool _All = true;
     bool _Saving = false;
     bool _CanDelete = false;
     bool _CanMain = false;
@@ -252,8 +287,8 @@ namespace MCSavesMenu
 
     /// <summary>
     /// Port-only (stage 7): LOAD GAME opened through the flow on <paramref name="campaign"/>'s saves (a campaign's LOAD
-    /// in CAMPAIGNS), of <paramref name="package"/>'s data (none: the release's own); every campaign's without one, as
-    /// the main menu's LOAD GAME opens.
+    /// in CAMPAIGNS), of <paramref name="package"/>'s data (none: the release's own); on the newest save's campaign
+    /// without one, as the main menu's LOAD GAME opens.
     /// </summary>
     void OpenLoad(std::optional<MCSaves::MCCampaign> campaign, std::optional<std::string> package = std::nullopt);
 

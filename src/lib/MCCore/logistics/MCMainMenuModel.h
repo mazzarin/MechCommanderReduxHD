@@ -189,6 +189,11 @@ namespace MCMainMenuModel
         std::string Size;
         /// <summary>Whether REMOVE takes its package out: got, and the updater's to take out (none of its change under way).</summary>
         bool Removable = false;
+        /// <summary>
+        /// Port-only (the Astra review's a7-11): whether its package is in the game folder (the release's own: yes), its
+        /// stage made from that and the updater's (<see cref="Progressed"/>).
+        /// </summary>
+        bool Got = true;
 
         /// <summary>Its row's line: "FASA Interactive · 30 missions · Operation 2, Mission 3".</summary>
         std::string Line() const;
@@ -209,6 +214,13 @@ namespace MCMainMenuModel
     /// their packages (MCUpdater::CampaignPackages: the release's, got or not), then any other package in the game folder.
     /// </summary>
     MCCampaignList Campaigns();
+
+    /// <summary>
+    /// Port-only (the Astra review's a7-11): <paramref name="campaigns"/>' packages' stages, words and meters as the
+    /// updater has them now (OfferedPackages), nothing read from the disk: a download's bytes moved on, the packages
+    /// listed as they were.
+    /// </summary>
+    void Progressed(std::vector<MCCampaignEntry>& campaigns);
 
     /// <summary>
     /// Port-only (SPEC-campaigns.md's Over other packages): the updater's packages the copy is to have that sit on

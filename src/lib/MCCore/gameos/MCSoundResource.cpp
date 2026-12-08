@@ -72,19 +72,42 @@ MCSoundResource::MCSoundResource(MCSoundResourceType type, std::string_view file
     }
     else if (type == MCSoundResourceType::Stream)
     {
-        const std::expected<uint64_t, MCOpenError> frames = OpenStream();
-
-        if (!frames)
+        if (const std::expected<void, MCOpenError> opened = OpenPlayed(); !opened)
         {
-            Fatal(frames.error().Code, frames.error().Message);
-        }
-
-        // Port-only: a track's own FLAC is music a fan campaign changed, which HD's never stands in for.
-        if (_Flac == nullptr)
-        {
-            TryHdStream(*frames);
+            Fatal(opened.error().Code, opened.error().Message);
         }
     }
+}
+
+auto MCSoundResource::OpenPlayed() -> std::expected<void, MCOpenError>
+{
+    const std::expected<uint64_t, MCOpenError> frames = OpenStream();
+
+    if (!frames)
+    {
+        return std::unexpected(frames.error());
+    }
+
+    // Port-only: a track's own FLAC is music a fan campaign changed, which HD's never stands in for.
+    if (_Flac == nullptr)
+    {
+        TryHdStream(*frames);
+    }
+
+    return {};
+}
+
+auto MCSoundResource::OpenToPlay(std::string_view fileName)
+    -> std::expected<std::shared_ptr<MCSoundResource>, std::string>
+{
+    auto resource = std::make_shared<MCSoundResource>(Ahead{}, fileName);
+
+    if (const std::expected<void, MCOpenError> opened = resource->OpenPlayed(); !opened)
+    {
+        return std::unexpected(opened.error().Message);
+    }
+
+    return resource;
 }
 
 MCSoundResource::MCSoundResource(Ahead, std::string_view fileName)

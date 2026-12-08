@@ -23,7 +23,7 @@ namespace
     constexpr const char* TabClass = "tab";
     constexpr const char* NowClass = "now";
     constexpr const char* SwitchClass = "switch";
-    /// <summary>A switch Q and E step as tabs (a screen's groups: LOAD GAME's campaigns).</summary>
+    /// <summary>A switch or stepper Q and E step as tabs (a screen's groups: SOLO MISSIONS' sources).</summary>
     constexpr const char* TabsSwitchAttribute = "data-tabs";
     /// <summary>
     /// A list's switch Z and C step, as Q and E the tabs over it (PURCHASING's kinds, the 'MECH BAY's INVENTORY).
@@ -906,10 +906,10 @@ bool MCRmlKit::StepTab(Rml::ElementDocument& document, int step)
         return true;
     }
 
-    // Port-only (stage 5): a screen without tabs whose groups are a switch's (LOAD GAME's ALL and campaigns, marked
-    // data-tabs) has Q and E step it, as tabs, round from its last to its first. One whose groups are a stepper's
-    // (SOLO MISSIONS' sources, LOAD GAME's campaigns with fan campaigns got; 6 Dec) steps as its arrows do, to its ends,
-    // where nothing moves.
+    // Port-only (stage 5): a screen without tabs whose groups are a switch's (marked data-tabs) has Q and E step it, as
+    // tabs, round from its last to its first. One whose groups are a stepper's (SOLO MISSIONS' sources; 6 Dec) steps as
+    // its arrows do, to its ends, where nothing moves. A screen with neither has them itself (MCRmlLayer: LOAD GAME's
+    // campaigns).
     Rml::ElementList switches;
     Rml::ElementList steppers;
     document.QuerySelectorAll(switches, std::format(".{}[{}]", SwitchClass, TabsSwitchAttribute));

@@ -119,6 +119,11 @@ public:
     /// <summary>Where the owner is on screen through <paramref name="cam"/>.</summary>
     MCVector2D GetScreenPos(const MCCamera& cam) const;
 
+    /// <summary>
+    /// Where <paramref name="position"/> is on screen through <paramref name="cam"/>, as GetScreenPos projects.
+    /// </summary>
+    static MCVector2D ScreenPosAt(const MCVector3D& position, const MCCamera& cam);
+
     /// <summary>The cached <see cref="ScreenPos"/>.</summary>
     MCVector2D GetScreenPos() const { return ScreenPos; }
 

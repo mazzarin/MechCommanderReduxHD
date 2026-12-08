@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "iface/MCTacticalInterface.h"
 #include "object/MCMover.h"
 #include "ai/MCMoveGeometry.h"
 #include "engine/MCByteFlag.h"
@@ -1632,7 +1633,7 @@ auto MCMover::Disable(uint32_t cause) -> void
                 }
                 else
                 {
-                    TacticalMap()->AddSalvage(SharedAs<MCGameObject>());
+                    TacticalInterface()->AddSalvage(SharedAs<MCGameObject>());
                 }
             }
             else if (CantBlowSalvage == 0 && SalvageRoll == 0)
@@ -1643,7 +1644,7 @@ auto MCMover::Disable(uint32_t cause) -> void
                 }
 
                 Status = 2;
-                TacticalMap()->RemoveSalvage(*this, 1);
+                TacticalInterface()->RemoveSalvage(*this, 1);
                 TellBlownApart(*this);
             }
         }

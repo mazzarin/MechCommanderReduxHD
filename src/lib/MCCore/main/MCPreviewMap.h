@@ -6,6 +6,8 @@
 // playing: no lobby, no logistics, the mission alone as -mission's game segments load theirs. Its mission reads as a
 // match's start file would carry it (main/MCMatchComputerUnits.h), the map's computer units on all three sides under
 // their computer commanders, the third side under its own name, and loads with what the map needs, as its match would.
+// Its script runs as its match's server's (ABL's isServer): its units come in at their times, its third side on its
+// ally's side.
 // Once its start-up is over the game is paused, the whole map shown (the original's reveal) and every unit seen, the
 // camera free: it scrolls and zooms while paused. The time of day and weather are the mission's own, drawn as the
 // player's HD options draw them; nothing of the player's settings is changed, and none is saved while it runs.

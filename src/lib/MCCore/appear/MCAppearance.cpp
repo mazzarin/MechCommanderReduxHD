@@ -74,8 +74,12 @@ namespace
 
 auto MCAppearance::GetScreenPos(const MCCamera& cam) const -> MCVector2D
 {
+    return ScreenPosAt(Owner.lock()->GetPosition(), cam);
+}
+
+auto MCAppearance::ScreenPosAt(const MCVector3D& position, const MCCamera& cam) -> MCVector2D
+{
     MCVector2D result;
-    const MCVector3D position = Owner.lock()->GetPosition();
     const float sx = position.X - cam.Position.X;
     const float sy = position.Y - cam.Position.Y;
     result.X = sx * cam.CosAngle + sy * cam.CosAngle + cam.HalfWidth;

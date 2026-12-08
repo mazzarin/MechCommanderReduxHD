@@ -29,8 +29,6 @@
 #include "object/MCSensorSystem.h"
 #include "object/MCTeam.h"
 #include "sound/MCSoundSystem.h"
-#include "terrain/MCArtilleryButton.h"
-#include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
 #include "vfx/MCVfxFunctions.h"
 
@@ -198,10 +196,7 @@ void CallArtillery(int32_t commanderId, int32_t strikeType, MCVector3D location,
 
     if (commander == HomeCommander() || pooled)
     {
-        for (const MCGuiHandle<MCArtilleryButton>& button : TacticalMap()->ArtilleryButtons)
-        {
-            button->Draw();
-        }
+        MCTacticalInterface::DrawSupports();
     }
 
     if (seconds != -1)

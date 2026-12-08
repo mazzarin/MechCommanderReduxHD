@@ -3,6 +3,7 @@
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "abl/MCAblRuntime.h"
 #include "camera/MCCamera.h"
 #include "fakes/MCMemoryFileSource.h"
 #include "camera/MCViewWindow.h"
@@ -28,6 +29,9 @@
 #include "object/MCGameObject.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
+#include "object/MCObjectList.h"
+#include "object/MCObjectQueue.h"
+#include "object/MCObjectSystem.h"
 #include "object/MCPotentialContact.h"
 #include "object/MCTeam.h"
 #include "platform/MCFileSystem.h"
@@ -85,6 +89,8 @@ namespace
     /// <summary>What the made map needs, and its third side's name.</summary>
     constexpr std::string_view PreviewNeeds = "ComputerUnits Renegades";
     constexpr std::string_view ThirdSideName = "Pirates";
+    /// <summary>What the made map needs with its third side alongside a team (MCMatchFeature::AlliedSide).</summary>
+    constexpr std::string_view AlliedPreviewNeeds = "ComputerUnits Renegades AlliedSide";
     /// <summary>A mission no game has, which an old copy of a map names.</summary>
     constexpr std::string_view MissingMission = "zzgone";
     /// <summary>SavePath and WarriorPath as SYSTEM.CFG sets them, read only at the boot: the made maps are written before it.</summary>
@@ -187,6 +193,15 @@ namespace
         return std::format("{}/{}", MCFileSystem::ToUtf8(MCFileSystem::GameRoot()), gamePath);
     }
 
+    /// <summary>Writes <paramref name="text"/> as the game's file <paramref name="path"/>.</summary>
+    void WriteText(const std::string& path, std::string_view text)
+    {
+        MCFile written;
+        REQUIRE_EQ(written.Create(path), 0);
+        REQUIRE_EQ(written.Write(std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size())),
+                   static_cast<int32_t>(text.size()));
+    }
+
     /// <summary>The bytes of the game's file <paramref name="path"/>, as text.</summary>
     std::string ReadText(std::string_view path)
     {
@@ -202,27 +217,29 @@ namespace
     /// The map the preview test makes in the user folder from the Arena's, as the map editor would save one: its room
     /// packet naming its own mission and needing the map's units and its third side; its mission the Arena's, its third
     /// side named in its [Teams] block, a unit on each side after its [Campaign] block, the third side's on patrol (its
-    /// orders in the map's orders file). Gone when the test ends.
+    /// orders in the map's orders file). With <paramref name="ally"/> (MCThirdSideAllies' index), its third side fights
+    /// alongside that team. Gone when the test ends.
     /// </summary>
     class MCPreviewTestMap
     {
     public:
-        MCPreviewTestMap()
+        explicit MCPreviewTestMap(std::optional<size_t> ally = std::nullopt)
             : _Room{GamePath(SaveFolder, PreviewMapName, MCMatchMapExtension)}
             , _Mission{GamePath(MissionPath, PreviewMapName, ".fit")}
             , _Orders{GamePath(WarriorFolder, OrdersFile, ".fit")}
         {
             BeforeBoot(
-                [this]
+                [this, ally]
                 {
                     std::string mission;
                     MCTestGame::CopyRoomPacket(
                         GameFolderCopy(GamePath(SaveFolder, SourceMap, MCMatchMapExtension)), _Room.Path,
-                        [&mission](std::string text)
+                        [&mission, ally](std::string text)
                         {
                             mission = MCTestGame::FitText(text, MCMissionNameKey);
                             text = MCTestGame::WithFitText(std::move(text), MCMissionNameKey, PreviewMapName);
-                            return MCRoomPacketWithKeys(text, MCMapPacketKeys{.Needs = std::string(PreviewNeeds)});
+                            return MCRoomPacketWithKeys(
+                                text, MCMapPacketKeys{.Needs = std::string(ally ? AlliedPreviewNeeds : PreviewNeeds)});
                         });
 
                     std::string fit = ReadText(GamePath(MissionPath, mission, ".fit"));
@@ -230,7 +247,14 @@ namespace
                     REQUIRE(teams != std::string::npos);
                     const size_t afterTeams = fit.find('\n', teams);
                     REQUIRE(afterTeams != std::string::npos);
-                    fit.insert(afterTeams + 1, std::format("st {} = \"{}\"\r\n", MCThirdSideKey, ThirdSideName));
+                    std::string thirdSide = std::format("st {} = \"{}\"\r\n", MCThirdSideKey, ThirdSideName);
+
+                    if (ally.has_value())
+                    {
+                        thirdSide += std::format("st {} = \"{}\"\r\n", MCThirdSideAllyKey, MCThirdSideAllies.at(*ally));
+                    }
+
+                    fit.insert(afterTeams + 1, thirdSide);
                     const size_t end = fit.rfind("FITend");
                     REQUIRE(end != std::string::npos);
                     fit.insert(end, UnitBlocks(true));
@@ -243,15 +267,6 @@ namespace
         MCPreviewTestMap& operator=(const MCPreviewTestMap&) = delete;
 
     private:
-        /// <summary>Writes <paramref name="text"/> as the game's file <paramref name="path"/>.</summary>
-        static void WriteText(const std::string& path, std::string_view text)
-        {
-            MCFile written;
-            REQUIRE_EQ(written.Create(path), 0);
-            REQUIRE_EQ(written.Write(std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size())),
-                       static_cast<int32_t>(text.size()));
-        }
-
         MCMadeFile _Room;
         MCMadeFile _Mission;
         MCMadeFile _Orders;
@@ -437,6 +452,54 @@ TEST_CASE_ISOLATED("game: --preview-map shows a map paused and whole with every 
     REQUIRE(MCRemadeTest::Press(*pause, "leave"));
     CHECK(RunUntilQuit());
     CHECK(Mission()->State != MCMissionState::Results);
+}
+
+/// <summary>
+/// a1-5: a match map's preview is its match's one game, so its script's server part runs (isserver, which the map
+/// editor's match scripts put their structures, lookouts and units coming in at a time under), and side 3 is the third
+/// side's, alongside its ally's team: objectChangeSides(structure, 3) puts a structure on Team 1's side, as in the match.
+/// Before, the preview counted as no game's server and left side 3 the Renegades', every side's enemy.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a match map's preview runs its script as the match's server, side 3 on the third side's ally's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr size_t TeamOne = 0;
+    constexpr int32_t InnerSphereAlignment = 1;
+    constexpr std::string_view ScriptName = "zzsides";
+    // The structure given put on side 3; 1 where the script's server part would run.
+    const std::string script = std::format("module {} (integer structure) : integer;\r\nvar\r\n    integer server;\r\n"
+                                           "code\r\n    objectchangesides(structure, {});\r\n    server = 0;\r\n"
+                                           "    if (isserver) then\r\n        server = 1;\r\n    endif;\r\n"
+                                           "    return(server);\r\nendmodule.\r\n",
+                                           ScriptName, MCRenegadesAlignment);
+    const MCPreviewTestMap map(TeamOne);
+    const MCMadeFile module{GamePath(MissionPath, ScriptName, ".abl")};
+    BeforeBoot([&] { WriteText(module.Path, script); });
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    REQUIRE(MCTestGame::StartPreview(PreviewMapName));
+    REQUIRE(Forces().ThirdSide.Ally == std::optional<int32_t>(static_cast<int32_t>(TeamOne)));
+
+    // A structure of the map's that a script can change sides (one with a part of its own: no unit).
+    const auto structure = std::dynamic_pointer_cast<MCGameObject>(ObjectList()->FindIf(
+        [](MCBaseObject& object)
+        {
+            const auto* found = dynamic_cast<MCGameObject*>(&object);
+            return found != nullptr && found->PartId >= MCObjectList::FirstListedPartId;
+        }));
+    REQUIRE(structure != nullptr);
+    const int32_t handle = AblPreProcess(module.Path);
+    REQUIRE(handle >= 0);
+    std::array<MCAblParam, 1> params{};
+    params[0].SetInteger(structure->PartId);
+    const std::shared_ptr<MCAblModule> sides = MCAblModule::Create(handle);
+    REQUIRE(sides->Run(params).has_value());
+    CHECK_EQ(sides->ReturnValue(), 1);
+    CHECK_EQ(structure->GetAlignment(), InnerSphereAlignment);
 }
 
 /// <summary>
