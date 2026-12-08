@@ -32,7 +32,9 @@
 #include "ui/MCRmlMenus.h"
 #include "ui/MCRmlModel.h"
 
+#include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
+#include <RmlUi/Core/ElementDocument.h>
 
 namespace
 {
@@ -83,6 +85,8 @@ namespace
     constexpr int SecondsAMinute = 60;
 
     /// <summary>The model's value <paramref name="now"/> kept in <paramref name="kept"/>, the model told when it changed.</summary>
+    /// <summary>A card's attribute naming its unit's part id (battle_deck.rml).</summary>
+    constexpr const char* CardUnitAttribute = "unit";
     /// <summary>The CHAT page's line (battle_deck.rml).</summary>
     constexpr std::string_view ChatLineId = "chat-say";
     /// <summary>The live picture the speaking pilot's video draws (MCRmlRecorder::LiveScheme; battle_deck.rcss's #video).</summary>
@@ -433,6 +437,19 @@ auto MCBattleDeck::OnFrame() -> void
     Fill();
     PlaceMinimap();
 
+    // A card counts as its unit: the mouse coming onto one sets the cursor as over the unit (SPEC-menus.md, "The order
+    // mode"), as 1998's cards do.
+    if (const int over = CardUnderMouse(); over != _OverCard)
+    {
+        _OverCard = over;
+        const std::shared_ptr<MCForceUnit> unit = over != 0 ? TacticalInterface()->Battle().FindUnit(over) : nullptr;
+
+        if (unit != nullptr)
+        {
+            TacticalInterface()->EnterCard(MoverOf(*unit));
+        }
+    }
+
     if (_Radio != nullptr && _Radio->Step())
     {
         ShowRadioPicture(_Radio->Picture());
@@ -445,6 +462,27 @@ auto MCBattleDeck::OnFrame() -> void
         box->get().Focus();
         _FocusChat = false;
     }
+}
+
+auto MCBattleDeck::CardUnderMouse() const -> int
+{
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+
+    if (!TacticalInterface()->DeckHasMouse() || !document.has_value() || document->get().GetContext() == nullptr)
+    {
+        return 0;
+    }
+
+    // The card is the element under the mouse or the one holding it that names its unit (battle_deck.rml's unit).
+    for (Rml::Element* at = document->get().GetContext()->GetHoverElement(); at != nullptr; at = at->GetParentNode())
+    {
+        if (at->HasAttribute(CardUnitAttribute))
+        {
+            return at->GetAttribute<int>(CardUnitAttribute, 0);
+        }
+    }
+
+    return 0;
 }
 
 auto MCBattleDeck::PlayRadio(std::unique_ptr<MCSmackTag> movie, std::shared_ptr<const MCHdMovieHold> held) -> void

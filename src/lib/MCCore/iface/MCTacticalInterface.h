@@ -155,6 +155,11 @@ public:
     /// </summary>
     std::optional<MCInterfaceCursor> HoverUnitCursor(const std::shared_ptr<MCGameObject>& shown);
     /// <summary>
+    /// The mouse came onto <paramref name="shown"/>'s card, in either style: the cursor as over the unit
+    /// (<see cref="HoverUnitCursor"/>), unless that leaves it as it is.
+    /// </summary>
+    void EnterCard(const std::shared_ptr<MCGameObject>& shown);
+    /// <summary>
     /// A click on <paramref name="lance"/>'s icon: EJECT, POWER UP and POWER DOWN go to the whole lance; otherwise the
     /// lance is picked (<paramref name="shift"/> adds it or takes it out).
     /// </summary>

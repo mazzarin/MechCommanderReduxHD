@@ -36,12 +36,6 @@ namespace
     /// <summary>Where a card writes its callsign or vehicle's name on its lance's plate.</summary>
     constexpr int32_t NameX = 5;
     constexpr int32_t NameY = 3;
-
-    /// <summary>Sets the cursor to <paramref name="cursor"/>.</summary>
-    void SetCursor(MCInterfaceCursor cursor)
-    {
-        GuiSystem().SetCurrentCursor(static_cast<MCCursorType>(cursor));
-    }
 }
 
 auto MCFriendlyMechIcon::Init(int32_t xPos, int32_t yPos, int32_t width, int32_t height, std::string_view bitmapName)
@@ -91,10 +85,7 @@ auto MCFriendlyMechIcon::Enter() -> void
     }
 
     // The cursor for the current mode (an attack mode with no armed mover selected leaves it as it is).
-    if (const std::optional<MCInterfaceCursor> cursor = iface->HoverUnitCursor(shown); cursor.has_value())
-    {
-        SetCursor(*cursor);
-    }
+    iface->EnterCard(shown);
 
     MCGuiObject::Enter();
 }

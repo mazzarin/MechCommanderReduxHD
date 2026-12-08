@@ -185,6 +185,8 @@ private:
     void FillPages();
     /// <summary>The minimap's object placed at the map well's box on the screen (made the first time).</summary>
     void PlaceMinimap();
+    /// <summary>The card the mouse is over now: its unit's part id; 0: none.</summary>
+    int CardUnderMouse() const;
 
     std::unique_ptr<MCRmlModel> _Model;
     std::vector<MCGroup> _Groups;
@@ -207,6 +209,8 @@ private:
     int _DataFire = 0;
     /// <summary>The minimap under the map's well, on the screen window.</summary>
     MCGuiHandle<MCDeckMinimap> _Minimap;
+    /// <summary>The card the mouse was over last frame (its unit's part id; 0: none).</summary>
+    int _OverCard = 0;
     /// <summary>The speaking pilot's callsign (empty: none speaks), and their video while it plays.</summary>
     std::string _Speaker;
     std::unique_ptr<MCOperationVideo> _Radio;

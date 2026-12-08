@@ -19,7 +19,7 @@
     <div data-for="g : groups" class="group">
         <div class="group-head" data-class-picked="g.picked"><div class="label">{{g.name}}</div></div>
         <div class="group-units">
-            <div data-for="u : g.units" data-attr-class="u.cls" data-event-click="card(u.id, ev.shift_key)" data-event-mousedown="cardPress(u.id, ev.button)">
+            <div data-for="u : g.units" data-attr-class="u.cls" data-attr-unit="u.id" data-event-click="card(u.id, ev.shift_key)" data-event-mousedown="cardPress(u.id, ev.button)">
                 <div class="name">{{u.name}}</div>
                 <img class="radio" src="art/hud/hud_radio.png" data-if="u.radio"/>
                 <div class="pics"><div class="mech-pic" data-style-decorator="u.outline"></div><div class="pilot-pic" data-style-decorator="u.face"></div></div>

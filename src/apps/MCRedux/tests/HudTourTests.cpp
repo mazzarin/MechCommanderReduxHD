@@ -1057,6 +1057,20 @@ TEST_CASE_ISOLATED(
     CHECK(MCRmlMenus::Running()->get().Deck().MouseOver());
     CHECK(iface->DeckHasMouse());
 
+    // A card counts as its unit: in short range's attack, the mouse coming onto a card shows its cursor, as over the
+    // unit (over the deck's other surfaces, the cursor is left as it is).
+    const Rml::Vector2f onTab = PixelMiddle(*DeckElements(*deck, "tab").front());
+    MCScreenInput::PixelMove(onTab.x, onTab.y, DeckFrame);
+    Frames(1);
+    iface->SetMode(MCInterfaceMode::AttackShortRange);
+    GuiSystem().SetCurrentCursor(static_cast<MCCursorType>(MCInterfaceCursor::Normal));
+    cards = DeckElements(*deck, "unit");
+    const Rml::Vector2f onCard = PixelMiddle(*cards.front());
+    MCScreenInput::PixelMove(onCard.x, onCard.y, DeckFrame);
+    Frames(1);
+    CHECK(GuiSystem().CurrentCursor == static_cast<MCCursorType>(MCInterfaceCursor::ShortRange));
+    iface->SetMode(MCInterfaceMode::None);
+
     // The small strike armed from the bar, then called by a click on the deck's map.
     constexpr int32_t small = MCBattleModel::SupportCommands[SmallStrikeButton];
     HomeCommander()->SetNumSmallStrikes(StrikesGiven);

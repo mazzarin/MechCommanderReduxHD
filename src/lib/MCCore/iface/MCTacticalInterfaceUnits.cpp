@@ -4,6 +4,7 @@
 #include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
 #include "gui/MCFloatHelp.h"
+#include "gui/MCGuiSystem.h"
 #include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCFriendlyMechIcon.h"
@@ -318,8 +319,9 @@ auto MCTacticalInterface::HoverUnitCursor(const std::shared_ptr<MCGameObject>& s
         return attackCursor(MCInterfaceCursor::FromPosition);
     }
 
-    // One selected refit vehicle over a mover needing a refit: the refit mode (a card counts as its unit).
-    if (SelectedMovers.size() == 1 && static_cast<MCMover&>(*shown).NeedsRefit(0) != 0)
+    // One selected refit vehicle over a mover needing a refit: the refit mode (a card counts as its unit). Port: a card
+    // whose unit is gone has none to refit.
+    if (SelectedMovers.size() == 1 && shown != nullptr && static_cast<MCMover&>(*shown).NeedsRefit(0) != 0)
     {
         const auto selected =
             std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(SelectedMovers[0]));
@@ -333,6 +335,14 @@ auto MCTacticalInterface::HoverUnitCursor(const std::shared_ptr<MCGameObject>& s
     }
 
     return MCInterfaceCursor::Normal;
+}
+
+auto MCTacticalInterface::EnterCard(const std::shared_ptr<MCGameObject>& shown) -> void
+{
+    if (const std::optional<MCInterfaceCursor> cursor = HoverUnitCursor(shown); cursor.has_value())
+    {
+        GuiSystem().SetCurrentCursor(static_cast<MCCursorType>(*cursor));
+    }
 }
 
 auto MCTacticalInterface::ClickLance(const std::weak_ptr<MCMoverGroup>& lance, bool shift) -> void
