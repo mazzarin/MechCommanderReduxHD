@@ -15,7 +15,9 @@
      Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op campaign's room (coop, logistics/MCCoopRoomView)
      shows SEATS, numbered (each its player's card with its company, an absent player's seat or the new one OPEN), then
      NOT IN A SEAT, in the teams' place, the host's SEAT buttons on a player's card as TEAM 1 and TEAM 2 are; the mission
-     and its briefing in the map's place, OPTIONS with DIFFICULTY in the match options'; a guest's foot line its own. -->
+     and its briefing in the map's place (the host's CHANGE under it opening CHOOSE CAMPAIGN), OPTIONS with DIFFICULTY in
+     the match options'; a guest's foot line its own. Port-only (Redux HD; SPEC-coop.md, "Hosting"): a room of two or
+     three with nothing chosen offers its host CHOOSE CAMPAIGN under CHOOSE MAP (logistics/MCChooseCampaignWindow). -->
 <body class="night" data-model="room">
     <div class="stage16">
         <div id="room" class="content">
@@ -152,8 +154,10 @@
                     <div class="pool-head options-head" data-if="coop"><div class="pool-name">Options</div><div class="grow"></div></div>
                     <div class="opt" data-if="coop"><div class="opt-name">Difficulty</div><div class="grow"></div><div class="opt-value">{{coop_difficulty}}</div></div>
                     <div class="map-empty" data-if="!coop &amp;&amp; !has_map">
-                        <div class="map-word">No map yet</div>
-                        <div class="button main" id="choose-map" data-if="can_teams" data-hint="Choose map">Choose map</div>
+                        <div class="map-word" data-if="!can_campaign">No map yet</div>
+                        <div class="map-word" data-if="can_campaign">No map or campaign yet</div>
+                        <div class="button main" id="choose-map" data-if="can_teams" data-class-main="!can_campaign" data-class-pair="can_campaign" data-hint="Choose map">Choose map</div>
+                        <div class="button pair" id="choose-campaign" data-if="can_campaign" data-hint="Choose campaign">Choose campaign</div>
                     </div>
                     <div class="map-chosen" data-if="!coop &amp;&amp; has_map">
                         <div class="map-top">

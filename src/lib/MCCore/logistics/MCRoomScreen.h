@@ -11,6 +11,7 @@
 // screen, hidden, while its logic moves into the model: the flow's "room" kind is the same, what is sent is unchanged.
 
 #include "logistics/MCChatView.h"
+#include "logistics/MCChooseCampaignModel.h"
 #include "logistics/MCChooseMapWindow.h"
 #include "logistics/MCCoopRoomView.h"
 #include "logistics/MCQuestionWindow.h"
@@ -114,6 +115,14 @@ public:
     /// <summary>A chat line sent, to the player's team or to all, as ENTER in the chat's box sends it.</summary>
     void Say(std::string_view text, bool toTeam);
     void PressChooseMap();
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): CHOOSE CAMPAIGN, which a room of two or three
+    /// with nothing chosen offers its host beside CHOOSE MAP (MCChooseCampaignModel::Offered), and a co-op room's host's
+    /// CHANGE under the mission (MCCoopRoomModel::CanChange), the room's campaign picked: its window over the room, whose
+    /// CHOOSE makes the room co-op on the one picked or switches it (MCChooseCampaignModel::Host), the room saying so
+    /// when it can't be. Nothing otherwise.
+    /// </summary>
+    void PressChooseCampaign();
     void PressOptions();
     void PressUpdate();
     /// <summary>
@@ -250,6 +259,8 @@ private:
     std::vector<MCCard> _Pool;
     std::vector<MCWaitingCard> _Waiting;
     bool _HasMap = false;
+    /// <summary>Port-only (Redux HD): the room offers its host CHOOSE CAMPAIGN beside CHOOSE MAP.</summary>
+    bool _CanCampaign = false;
     std::string _MapTitle;
     /// <summary>The decorator that draws the map's picture.</summary>
     std::string _MapPicture;

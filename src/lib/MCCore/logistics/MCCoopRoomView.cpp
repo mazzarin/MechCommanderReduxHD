@@ -169,6 +169,8 @@ void MCCoopRoomView::Show(MCRmlModel& model, MCOptionalRef<Rml::ElementDocument>
     Keep(model, "coop_lines", _Lines, std::move(lines));
     Keep(model, "coop_difficulty", _Difficulty, _Model.Difficulty());
     Keep(model, "coop_wait_what", _WaitWhat, _Model.WaitWhat());
+    // Port-only (the workspace's SPEC-coop.md, "Hosting"): the host's CHANGE, opening CHOOSE CAMPAIGN.
+    Keep(model, "coop_can_change", _CanChange, _Shown && _Model.CanChange());
 }
 
 bool MCCoopRoomView::PressSeat(uint32_t player, int number)
@@ -184,7 +186,8 @@ MCCoopRoomView::MCSeen MCCoopRoomView::Seen() const
                 .Copy = _Copy,
                 .Difficulty = _Difficulty,
                 .WaitWhat = _Hosting ? std::string() : _WaitWhat,
-                .CanBegin = _Model.CanBegin()};
+                .CanBegin = _Model.CanBegin(),
+                .CanChange = _CanChange};
 
     for (const MCSeatRow& seat : _Seats)
     {

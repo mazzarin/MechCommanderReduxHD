@@ -111,6 +111,7 @@ void MCCoopRoomModel::Read()
         _Seats.clear();
         _Waiting.clear();
         _CanBegin = false;
+        _CanChange = false;
         return;
     }
 
@@ -124,6 +125,7 @@ void MCCoopRoomModel::Read()
 
     _Hosting = room.Hosting();
     _CanBegin = _Hosting && room.CanStart;
+    _CanChange = room.CanChangeTeams();
     _Difficulty = DifficultyName(table.Difficulty);
 
     // The seats: who sits in each, or whose it is; the campaign's next new seat last.

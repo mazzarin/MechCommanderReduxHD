@@ -3,9 +3,10 @@
 // campaign's room (ui/room.rml's coop parts), which only reads the co-op room's model (logistics/MCCoopRoomModel): in
 // the teams' place SEATS, numbered, each its player's card (HOST beside the host's) with its company under the name, an
 // absent player's seat or the new one sunk and OPEN, then NOT IN A SEAT; in the map's place the mission (its picture,
-// name, where it is, whose copy, its briefing's orders) and OPTIONS with DIFFICULTY in the match options'; the guest's
-// foot line ("Waiting for Fox to begin planning", or "to seat you"). The host's seat buttons (SEAT 1 to SEAT 3) show on
-// a player's card under the pointer or with the keys, as a match room's TEAM 1 and TEAM 2 do.
+// name, where it is, whose copy, its briefing's orders; the host's CHANGE under them, opening CHOOSE CAMPAIGN) and OPTIONS
+// with DIFFICULTY in the match options'; the guest's foot line ("Waiting for Fox to begin planning", or "to seat you").
+// The host's seat buttons (SEAT 1 to SEAT 3) show on a player's card under the pointer or with the keys, as a match
+// room's TEAM 1 and TEAM 2 do.
 
 #include "logistics/MCChooseMapWindow.h"
 #include "logistics/MCCoopRoomModel.h"
@@ -39,6 +40,8 @@ public:
         /// <summary>A guest's foot line's end: "to begin planning", "to seat you".</summary>
         std::string WaitWhat;
         bool CanBegin = false;
+        /// <summary>Port-only (the workspace's SPEC-coop.md, "Hosting"): the host's CHANGE under the mission shows.</summary>
+        bool CanChange = false;
     };
 
     /// <summary>Its values, lists and the seat buttons' action (<c>coop_seat(player, n)</c>) bound in the room's model.</summary>
@@ -111,6 +114,6 @@ private:
     std::vector<MCDescriptionLine> _Lines;
     std::string _Difficulty;
     std::string _WaitWhat;
-    /// <summary>The host's CHANGE beside the mission (CHOOSE CAMPAIGN, a later piece's): hidden until then.</summary>
+    /// <summary>The host's CHANGE under the mission, opening CHOOSE CAMPAIGN (MCCoopRoomModel::CanChange).</summary>
     bool _CanChange = false;
 };
