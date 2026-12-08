@@ -101,6 +101,11 @@ protected:
 private:
     /// <summary>The picked campaign's page, the buttons and the hint line's keys set as it says.</summary>
     void ShowPick();
+    /// <summary>
+    /// Port-only (the Astra review's a7-11): a download's bytes moved on: the packages' rows' lines and the page as the
+    /// updater has them now, the list as it was.
+    /// </summary>
+    void ShowProgress();
     void Changed();
     /// <summary>The picked campaign; none without one.</summary>
     MCOptionalRef<const MCMainMenuModel::MCCampaignEntry> PickedCampaign() const;
@@ -111,6 +116,11 @@ private:
     uint64_t _Revision = 0;
     /// <summary>Port-only: the updater's the list shows (MCUpdater::Revision: a package's download moved on).</summary>
     uint64_t _UpdaterRevision = 0;
+    /// <summary>
+    /// Port-only (the Astra review's a7-11): the updater's the list was made at (MCUpdater::ListRevision: a package came
+    /// or went, or its stage changed).
+    /// </summary>
+    uint64_t _ListRevision = 0;
     /// <summary>Port-only: REMOVE's question (LOAD GAME's window: its sheet is this screen's too).</summary>
     MCGuiHandle<MCSavesDialog> _Dialog;
     /// <summary>

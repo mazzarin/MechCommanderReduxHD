@@ -224,6 +224,7 @@ namespace
         entry.SayFailed = state.SayFailed;
         entry.Meter = state.Meter;
         entry.Removable = state.Removable;
+        entry.Got = got;
     }
 }
 
@@ -543,6 +544,25 @@ auto MCMainMenuModel::Campaigns() -> MCCampaignList
 
     list.Opens = static_cast<int>(newest.value_or(0));
     return list;
+}
+
+void MCMainMenuModel::Progressed(std::vector<MCCampaignEntry>& campaigns)
+{
+    const std::vector<MCUpdater::MCCampaignPackage>& offered = OfferedPackages();
+
+    for (MCCampaignEntry& entry : campaigns)
+    {
+        if (!entry.Package.has_value())
+        {
+            continue;
+        }
+
+        if (const auto shown = std::ranges::find(offered, *entry.Package, &MCUpdater::MCCampaignPackage::Id);
+            shown != offered.end())
+        {
+            FillStage(entry, *shown, entry.Got);
+        }
+    }
 }
 
 auto MCMainMenuModel::NamesOf(MCCampaign campaign, const std::optional<std::string>& package,
