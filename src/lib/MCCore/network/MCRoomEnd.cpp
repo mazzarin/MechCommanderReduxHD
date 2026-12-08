@@ -2190,10 +2190,11 @@ auto MCRoomEnd::TakesOnAfterMatch() -> bool
     }
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op mission's results go on
-    // to the room at the host's NEXT MISSION, or end the game at DONE (AfterMatch then leaves it to the original's way).
+    // to the room at the host's NEXT MISSION; its DONE ends the game at them, as a launcher's match's results do.
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
     return game != nullptr && game->InMission &&
-           ((!LaunchedFromLobby && MatchRoom.has_value() && MatchRoom->From != MCGames::None) || LauncherCoop());
+           ((!LaunchedFromLobby && MatchRoom.has_value() && MatchRoom->From != MCGames::None) ||
+            (LauncherCoop() && !DoneChosen));
 }
 
 auto MCRoomEnd::RematchAfterMatch() -> bool

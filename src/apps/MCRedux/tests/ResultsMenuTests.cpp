@@ -824,14 +824,14 @@ TEST_CASE_ISOLATED("game: a launcher's co-op mission's results stay up past 90 s
     RunFrames(SettleFrames);
     CHECK(Mission()->ResultsUp());
 
-    // DONE: the results fade out, and the game ends.
+    // DONE: the game ends at them, as a launcher's match's does.
     Menus().SetClock({});
     std::optional<int32_t> quit;
-    TheResults()->MoveOn();
 
     try
     {
-        RunWhileChanging();
+        TheResults()->MoveOn();
+        RunFrames(SettleFrames);
     }
     catch (const MCGameQuit& thrown)
     {
@@ -839,6 +839,7 @@ TEST_CASE_ISOLATED("game: a launcher's co-op mission's results stay up past 90 s
     }
 
     CHECK(quit == std::optional<int32_t>(0));
+    CHECK(Scenario() == nullptr);
     IsMPlayerGame = false;
     LaunchedFromLobby = false;
 }
