@@ -129,6 +129,8 @@ namespace
     std::optional<SDL_Time> FillFromSaves(MCMainMenuModel::MCCampaignEntry& entry, MCSaves& saves)
     {
         std::optional<SDL_Time> saved;
+        // Port-only (the Astra review's a4-9): the latest's mission's map as the saves' look read it.
+        std::string map;
 
         if (const MCOptionalRef<const MCSaves::MCSave> latest = saves.Latest(entry.Campaign, entry.Package);
             latest.has_value())
@@ -137,6 +139,7 @@ namespace
             entry.Played = Stands(save.OpensOperation, save.OpensMission);
             entry.Latest = save.Name;
             entry.Scenario = save.OpensScenario;
+            map = save.OpensMap;
             saved = save.Saved;
         }
         else
@@ -144,7 +147,8 @@ namespace
             entry.Scenario = saves.FirstScenarioOf(entry.Campaign, entry.Package);
         }
 
-        entry.Picture = entry.Scenario.empty() ? std::string() : MCRmlArt::MapSource(entry.Scenario, entry.Package);
+        entry.Picture =
+            entry.Scenario.empty() ? std::string() : MCRmlArt::MapSource(entry.Scenario, entry.Package, map);
         return saved;
     }
 

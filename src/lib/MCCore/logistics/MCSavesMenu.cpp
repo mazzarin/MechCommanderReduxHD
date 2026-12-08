@@ -810,8 +810,8 @@ void MCSavesScreen::ShowPick()
                                        : std::string("Now");
     // Port-only (SPEC-menus.md: no late read): its mission's map, read ahead (MCRmlPictureSlot); the game's thread read
     // and decoded it as it was picked, then again to draw it.
-    _Map.Want(*this,
-              read && !shown->Scenario.empty() ? MCRmlArt::MapSource(shown->Scenario, shown->Package) : std::string());
+    _Map.Want(*this, read && !shown->Scenario.empty() ? MCRmlArt::MapSource(shown->Scenario, shown->Package, shown->Map)
+                                                      : std::string());
 }
 
 void MCSavesScreen::SetControls()

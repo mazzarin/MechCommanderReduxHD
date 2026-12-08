@@ -97,6 +97,13 @@ public:
         std::string OperationName;
         std::string MissionName;
         std::string Scenario;
+        /// <summary>
+        /// Port-only (the Astra review's a4-9): the maps <see cref="Scenario"/>'s and <see cref="OpensScenario"/>'s
+        /// mission files name (their Campaign blocks' MapFile), as the look read them, so a picture of either reads
+        /// neither file again; empty when not read.
+        /// </summary>
+        std::string Map;
+        std::string OpensMap;
         uint32_t ResourcePoints = 0;
         /// <summary>When its file was last written; 0 if that can't be told.</summary>
         SDL_Time Saved = 0;
@@ -186,6 +193,11 @@ public:
         /// </summary>
         std::string Scenario;
         std::string Script;
+        /// <summary>
+        /// Port-only (the Astra review's a4-9): the map its mission file names (its Campaign block's MapFile), so its
+        /// page's picture reads the file no more; empty when its read stopped before it.
+        /// </summary>
+        std::string Map;
         uint32_t ResourcePoints = 0;
         /// <summary>The tons that drop (its mission's MaxTonnage).</summary>
         int32_t Tons = 0;
@@ -492,6 +504,8 @@ private:
     {
         std::string Operation;
         std::string Mission;
+        /// <summary>Port-only (the Astra review's a4-9): the map its mission file names; empty when it names none.</summary>
+        std::string Map;
     };
 
     /// <summary>
@@ -625,6 +639,8 @@ private:
     /// </summary>
     void NameMission(MCSave& save, const MCScenario& scenario);
     void NameMission(MCSave& save, const MCScenario& scenario, const MCLookedCampaign& data);
+    /// <summary>What mission file <paramref name="scenario"/> of <paramref name="data"/>'s campaign names, read once.</summary>
+    const MCNamed& NamedOf(const std::string& scenario, const MCLookedCampaign& data);
     /// <summary>
     /// <paramref name="save"/> told from its <paramref name="settings"/>: its campaign, mission and points, from
     /// <paramref name="data"/>'s campaign; a removed package's by its name's numbers alone.
