@@ -38,6 +38,8 @@ namespace
     constexpr std::string_view SeatKeyLabel = "Redux HD co-op seat ";
     /// <summary>What a seat key's print is made from, before the key.</summary>
     constexpr std::string_view SeatPrintLabel = "Redux HD co-op seat print ";
+    /// <summary>How much of a seat key's print the log says: enough to tell two apart, never the key.</summary>
+    constexpr size_t LoggedPrint = 8;
 
     /// <summary>The first 128 bits of the SHA-256 of <paramref name="text"/>, as MCRandomId's digits.</summary>
     std::string IdOfHash(std::string_view text)
@@ -944,8 +946,9 @@ void MCCoopSession::TakeSeatAsk(uint32_t from, const MCCoopSeatAsk& ask)
     // until its first planning.
     if (!session._Fresh && !session.Campaign.KeptFor(guest.Key, from))
     {
-        SDL_Log("Co-op: player %u (%s) waits for the host to seat them: campaign %s keeps no seat for its key", from,
-                ask.Name.c_str(), session.Campaign.Id.c_str());
+        SDL_Log("Co-op: player %u (%s) waits for the host to seat them: campaign %s keeps no seat for its key (print "
+                "%.*s...)",
+                from, ask.Name.c_str(), session.Campaign.Id.c_str(), static_cast<int>(LoggedPrint), guest.Key.c_str());
         session.SendTable();
         CheckRoom();
         return;
@@ -1288,6 +1291,8 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
     {
         session._AskedIn = table.CampaignId;
         MCCoopSeatAsk ask{.Key = MCCoopSeatKey(table.CampaignId), .Name = OwnName()};
+        SDL_Log("Co-op: this game asks for a seat in campaign %s (its key's print %.*s...)", table.CampaignId.c_str(),
+                static_cast<int>(LoggedPrint), MCCoopSeatPrint(ask.Key).c_str());
 
         if (keptFacts.has_value() && keptFacts->Id == table.CampaignId)
         {
