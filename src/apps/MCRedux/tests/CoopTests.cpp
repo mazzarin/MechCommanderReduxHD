@@ -4387,11 +4387,12 @@ TEST_CASE_ISOLATED(
 namespace
 {
     /// <summary>
-    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): the launcher co-op test's port (29055 to
-    /// 29119 are the other two-game tests'); its guest's words: its mission up, and its room again after the host's NEXT
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): the launcher co-op tests' ports (29055 to
+    /// 29119 are the other two-game tests'); the guest's words: its mission up, and its room again after the host's NEXT
     /// MISSION (<see cref="LauncherRoomLine"/>); and the host's word that its checks of the room are done.
     /// </summary>
     constexpr std::string_view CoopLauncherPort = "29120";
+    constexpr std::string_view CoopLauncherDonePort = "29121";
     constexpr std::string_view LauncherGuestMissionSignal = "guest-mission";
     constexpr std::string_view LauncherGuestRoomFile = "guest-room";
     constexpr std::string_view LauncherHostCheckedSignal = "host-checked";
@@ -4399,6 +4400,40 @@ namespace
     constexpr float LauncherMissionSeconds = 5.0f;
     /// <summary>The campaign's mission after 1-1 won: 1-2.</summary>
     constexpr int32_t CoopSecondMission = 1;
+    /// <summary>The option that tells the launcher test's guest it chooses DONE on its results.</summary>
+    constexpr std::string_view CoopGuestDoneOption = "coop-guest-done";
+
+    /// <summary>How the launcher test's guest leaves its results: on its host's NEXT MISSION, or by its own DONE.</summary>
+    enum class MCLauncherGuest
+    {
+        FollowsNextMission,
+        ChoosesDone,
+    };
+
+    /// <summary>
+    /// The exit code a launcher's game ends with once <paramref name="act"/> runs, frames played after it for <see
+    /// cref="MCTwoGames::PeerWait"/> at most; none if it went on.
+    /// </summary>
+    std::optional<int32_t> GameEndOn(const std::function<void()>& act)
+    {
+        const auto deadline = std::chrono::steady_clock::now() + MCTwoGames::PeerWait;
+
+        try
+        {
+            act();
+
+            while (std::chrono::steady_clock::now() < deadline)
+            {
+                MCTwoGames::PacedFrame();
+            }
+        }
+        catch (const MCGameQuit& ended)
+        {
+            return ended.ExitCode;
+        }
+
+        return std::nullopt;
+    }
 
     /// <summary>
     /// The launcher test's guest's word on its room: the campaign's mission, its seat, and whether it's the session and
@@ -4433,11 +4468,12 @@ namespace
 
     /// <summary>
     /// The launcher test's guest: started by its launcher (-join) into the host's room, seated in the new campaign, into
-    /// 1-1. On its results (the host's end of the mission) it has DONE alone; at the host's NEXT MISSION they close into
-    /// its room in the same session, as the same player, the campaign at 1-2 and its seat kept. Once the host has checked
-    /// the room, its LEAVE asks and ends the game.
+    /// 1-1. On its results (the host's end of the mission) it has DONE alone, which ends its game where it chooses it
+    /// (<paramref name="leaving"/>); else at the host's NEXT MISSION they close into its room in the same session, as the
+    /// same player, the campaign at 1-2 and its seat kept, and once the host has checked the room, its LEAVE asks and
+    /// ends the game.
     /// </summary>
-    void PlayLauncherCoopAsGuest(const std::filesystem::path& folder, std::string_view port)
+    void PlayLauncherCoopAsGuest(const std::filesystem::path& folder, std::string_view port, MCLauncherGuest leaving)
     {
         MCTwoGames::HostEnded = folder / CoopHostEndedSignal;
         REQUIRE(WordBeforeBoot(folder / CoopHostingSignal));
@@ -4457,6 +4493,14 @@ namespace
         REQUIRE(results.has_value());
         CHECK(!results->get().RematchShown());
         CHECK(!MCMissionEnd::TimesOut());
+
+        // DONE ends a launcher's co-op game at its results, as a launcher's match's.
+        if (leaving == MCLauncherGuest::ChoosesDone)
+        {
+            CHECK(GameEndOn([&results] { results->get().MoveOn(); }) == std::optional<int32_t>(0));
+            return;
+        }
+
         const uint32_t serial = CoopSessionHeld().Campaign.Serial;
 
         // The host's NEXT MISSION: the co-op room again, holding the campaign's save after the mission, seated again.
@@ -4479,34 +4523,32 @@ namespace
         MCTwoGames::PacedFrame();
         REQUIRE(MCRmlDialogs::Shown());
         CHECK_EQ(MCRmlDialogs::Dialog()->Said().Heading, std::string(MCMenuScreens::LeaveGameQuestion));
-        std::optional<int32_t> quit;
-
-        try
-        {
-            MCRmlDialogs::Dialog()->PressMain();
-        }
-        catch (const MCGameQuit& ended)
-        {
-            quit = ended.ExitCode;
-        }
-
-        CHECK(quit == std::optional<int32_t>(0));
+        CHECK(GameEndOn([] { MCRmlDialogs::Dialog()->PressMain(); }) == std::optional<int32_t>(0));
     }
 
     /// <summary>
     /// The launcher test's host: started by its launcher (-host) into its room for two, a new co-op campaign hosted and
-    /// the guest seated, 1-1 played a few seconds and ended as a win. Its results offer NEXT MISSION and stay up for it;
-    /// pressed, both games are back in the co-op room in the same session as the same players, the session taking
-    /// joins again, the campaign at 1-2 with each player in their seat by key. The guest's LEAVE then ends its game, its
-    /// player gone from the room.
+    /// the guest seated, 1-1 played a few seconds and ended as a win. Its results offer NEXT MISSION and stay up for it.
+    /// A guest that chooses DONE (<paramref name="leaving"/>) leaves the session, the results staying up; NEXT MISSION
+    /// then takes this game alone back to the co-op room in the same session, the campaign at 1-2 with it in its seat.
+    /// Else NEXT MISSION takes both games back to the co-op room in the same session as the same players, the session
+    /// taking joins again, the campaign at 1-2 with each player in their seat by key; the guest's LEAVE then ends its
+    /// game, its player gone from the room.
     /// </summary>
-    void PlayLauncherCoopAsHost(std::string_view port)
+    void PlayLauncherCoopAsHost(std::string_view port, MCLauncherGuest leaving)
     {
         MCScratchFolder folder("mc_tests_coop", port);
+        std::vector<std::pair<std::string, std::string>> options = {
+            {std::string(CoopGuestFolderOption), MCFileSystem::ToUtf8(folder.Path())},
+            {std::string(CoopPortOption), std::string(port)}};
+
+        if (leaving == MCLauncherGuest::ChoosesDone)
+        {
+            options.emplace_back(std::string(CoopGuestDoneOption), "1");
+        }
+
         // Before this game opens its sockets, which the peer would hold too.
-        MCTestGuest::PeerProcess ann(CoopGuestName,
-                                     {{std::string(CoopGuestFolderOption), MCFileSystem::ToUtf8(folder.Path())},
-                                      {std::string(CoopPortOption), std::string(port)}});
+        MCTestGuest::PeerProcess ann(CoopGuestName, options);
         // Says this game's test is over when it ends, so a test that fails doesn't leave ANN's game waiting for it.
         struct MCHostEnd
         {
@@ -4560,6 +4602,15 @@ namespace
         CHECK(!MCMissionEnd::TimesOut());
         CHECK(MCRoomEnd::TakesOnAfterMatch());
         const uint32_t serial = CoopSessionHeld().Campaign.Serial;
+
+        // The guest's DONE ends its game: its player leaves the session, these results staying up with NEXT MISSION.
+        if (leaving == MCLauncherGuest::ChoosesDone)
+        {
+            MCTwoGames::PlayTo("the guest's DONE", [guest, &manager] { return manager.GetPlayer(guest) == nullptr; });
+            CHECK(Mission()->ResultsUp());
+            CHECK(MCRoomEnd::OffersRematch());
+        }
+
         results->get().Rematch();
 
         // The co-op room again, in the same session, as the same player, the session taking joins again.
@@ -4570,6 +4621,17 @@ namespace
         CHECK_EQ(manager.MyPlayerID, me);
         CHECK(!manager.SessionLocked());
         CHECK((session->SessionDesc.dwFlags & DPSESSION_NEWPLAYERSDISABLED) == 0);
+
+        // Alone: the campaign at 1-2, this player in its seat.
+        if (leaving == MCLauncherGuest::ChoosesDone)
+        {
+            const MCCoopSession& alone = CoopSessionHeld();
+            CHECK(alone.Campaign.Serial > serial);
+            CHECK_EQ(alone.Campaign.Mission, CoopSecondMission);
+            CHECK_EQ(alone.Campaign.SeatOf(me), std::optional<size_t>(0));
+            CHECK(ann.Passed());
+            return;
+        }
 
         // The campaign at 1-2, the room's mission, each player in their seat by key once the guest asked again.
         MCTwoGames::PlayTo(
@@ -4620,11 +4682,35 @@ TEST_CASE_ISOLATED(
     {
         const auto port = MCTest::Option(CoopPortOption);
         REQUIRE(port.has_value());
-        PlayLauncherCoopAsGuest(MCFileSystem::FromUtf8(*folder), *port);
+        PlayLauncherCoopAsGuest(MCFileSystem::FromUtf8(*folder), *port, MCLauncherGuest::FollowsNextMission);
         return;
     }
 
-    PlayLauncherCoopAsHost(CoopLauncherPort);
+    PlayLauncherCoopAsHost(CoopLauncherPort, MCLauncherGuest::FollowsNextMission);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op guest's DONE on its
+/// results ends its game, as a launcher's match's results do; its host's results stay up, and NEXT MISSION takes the host
+/// alone back to the co-op room in the same session, the campaign at 1-2.
+/// </summary>
+TEST_CASE_ISOLATED("game: a launcher's co-op guest's DONE ends its game, its host's NEXT MISSION going on alone")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    if (const auto folder = MCTest::Option(CoopGuestFolderOption); folder.has_value())
+    {
+        const auto port = MCTest::Option(CoopPortOption);
+        REQUIRE(port.has_value());
+        REQUIRE(MCTest::Option(CoopGuestDoneOption).has_value());
+        PlayLauncherCoopAsGuest(MCFileSystem::FromUtf8(*folder), *port, MCLauncherGuest::ChoosesDone);
+        return;
+    }
+
+    PlayLauncherCoopAsHost(CoopLauncherDonePort, MCLauncherGuest::ChoosesDone);
 }
 
 /// <summary>
