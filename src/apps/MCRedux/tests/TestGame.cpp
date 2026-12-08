@@ -15,6 +15,7 @@
 #include "gui/MCUpdateDisplay.h"
 #include "lib/MCFastFileSet.h"
 #include "logistics/MCSoloMissions.h"
+#include "iface/MCClassicWords.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMainMenuModel.h"
@@ -915,6 +916,10 @@ namespace MCTestGame
             // BootOptions.Started, sets another).
             GScrollSpeed = AutoScrollSpeed;
             GInterfaceSize = OriginalInterfaceSize;
+            // Port-only (Redux HD): --bitmap-letters keeps 1998's bitmap letters in CLASSIC's battle (its 8-bit screen
+            // whole, as builds before CLASSIC's first step drew it: a proof's runs against them).
+            MCClassicWords::SetBitmapLetters(MCClassicWords::BitmapLetters() ||
+                                             MCTest::Option("bitmap-letters").has_value());
 
             if (const std::shared_ptr<MCDisplay> display = MCInput::Display(); display != nullptr)
             {

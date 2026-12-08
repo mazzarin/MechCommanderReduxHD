@@ -2,6 +2,7 @@
 #include "gui/MCGuiChatWindow.h"
 #include "iface/MCTacticalInterface.h"
 #include "iface/MCBattleDeck.h"
+#include "iface/MCClassicWords.h"
 #include "iface/MCBattleModel.h"
 #include "iface/MCTouchpadNotice.h"
 #include "camera/MCCamera.h"
@@ -200,6 +201,7 @@ auto MCTacticalInterface::MakeModern() -> void
         return;
     }
 
+    menus->get().SetDeckFits(true);
     _Deck = menus->get().Deck().CreateChild<MCBattleDeck>([](MCBattleDeck&) {});
 
     if (const std::expected<void, std::string> opened = _Deck->Open(); !opened.has_value())
@@ -208,6 +210,36 @@ auto MCTacticalInterface::MakeModern() -> void
     }
 
     MakeDeckPictures();
+}
+
+auto MCTacticalInterface::MakeClassicWords() -> void
+{
+    const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
+
+    if (_Style != MCInterfaceStyle::Classic || !BattleOpen() || !menus.has_value() || _Words != nullptr ||
+        MCClassicWords::BitmapLetters())
+    {
+        return;
+    }
+
+    // At the mission's unit: 1998's places are its screen's pixels.
+    menus->get().SetDeckFits(false);
+    _Words = menus->get().Deck().CreateChild<MCClassicWords>([](MCClassicWords&) {});
+
+    if (const std::expected<void, std::string> opened = _Words->Open(); !opened.has_value())
+    {
+        Assert(false, 0, std::format("CLASSIC's words could not be made: {}", opened.error()).c_str());
+    }
+}
+
+auto MCTacticalInterface::DropClassicWords() -> void
+{
+    if (const std::shared_ptr<MCClassicWords> words = _Words.Lock(); words != nullptr)
+    {
+        words->Close();
+    }
+
+    _Words = {};
 }
 
 auto MCTacticalInterface::MakeDeckPictures() const -> void
@@ -364,6 +396,7 @@ auto MCTacticalInterface::MakeClassic() -> void
     }
 
     map->RefreshPage();
+    MakeClassicWords();
 }
 
 auto MCTacticalInterface::DropClassic() -> void
@@ -377,6 +410,7 @@ auto MCTacticalInterface::DropClassic() -> void
 
     _Battle->Speaker.reset();
     CloseGuiObject(MechBar);
+    DropClassicWords();
 
     if (const std::shared_ptr<MCTerrain> terrain = Terrain(); terrain != nullptr)
     {

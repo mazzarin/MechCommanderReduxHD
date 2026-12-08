@@ -6,6 +6,7 @@
 #include "engine/MCFont.h"
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiSystem.h"
+#include "iface/MCClassicWords.h"
 #include "lib/MCFatal.h"
 #include "mission/MCScenario.h"
 #include "terrain/MCTerrain.h"
@@ -92,16 +93,25 @@ auto MCMainWindow::Display() -> void
 
     MCGuiHolderObject::Display();
 
-    if (Scenario()->TimeLimit == 0 || LastClockTime == ActualTime)
+    // Port-only (Redux HD): in CLASSIC the clock is set in the menus' letters every frame (MCClassicWords keeps a
+    // frame's words), its pane wiped as the time steps.
+    const bool words = MCClassicWords::Catching();
+
+    if (Scenario()->TimeLimit == 0 || (LastClockTime == ActualTime && !words))
     {
         return;
     }
 
     // The mission clock, once per time step.
-    LastClockTime = ActualTime;
     MCGuiObject& pane = *ClockPane;
-    VfxPaneWipe(pane.Port().Frame(), pane.BackColor());
-    pane.DrawBox(0x1f, -1, -1, -1, -1);
+
+    if (LastClockTime != ActualTime)
+    {
+        LastClockTime = ActualTime;
+        VfxPaneWipe(pane.Port().Frame(), pane.BackColor());
+        pane.DrawBox(0x1f, -1, -1, -1, -1);
+    }
+
     LineFont()->Scaled = true;
     LineFont()->Scale = 1.5f;
     const uint8_t fontHeight = LineHeight(*LineFont());
@@ -123,9 +133,17 @@ auto MCMainWindow::Display() -> void
         clock = std::format("{:02}:{:02}", minutes, seconds);
     }
 
+    const int32_t y = (paneHeight - fontHeight) / 2 + 2;
+
+    if (MCClassicWords::TakeCentred(static_cast<uint8_t>(textColor), clock, pane.GlobalX(), pane.Width(),
+                                    pane.GlobalY() + y))
+    {
+        return;
+    }
+
     const int32_t textWidth = LineFont()->PrintWidth(clock, false);
     const int32_t x = (pane.Width() - textWidth) / 2 + 1;
-    LineFont()->Print(x, (paneHeight - fontHeight) / 2 + 2, clock, textColor, pane.Port().Frame());
+    LineFont()->Print(x, y, clock, textColor, pane.Port().Frame());
 }
 
 auto MCMainWindow::Retile() -> void

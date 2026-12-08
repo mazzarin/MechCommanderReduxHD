@@ -139,6 +139,7 @@
     <ClCompile Include="gui\MCUpdateDisplay.cpp" />
     <ClCompile Include="iface\MCBattleDeck.cpp" />
     <ClCompile Include="iface\MCBattleModel.cpp" />
+    <ClCompile Include="iface\MCClassicWords.cpp" />
     <ClCompile Include="iface\MCCommandParser.cpp" />
     <ClCompile Include="iface\MCConsoleCommands.cpp" />
     <ClCompile Include="iface\MCFriendlyMechIcon.cpp" />
@@ -729,6 +730,7 @@
     <ClInclude Include="gui\MCUpdateDisplay.h" />
     <ClInclude Include="iface\MCBattleDeck.h" />
     <ClInclude Include="iface\MCBattleModel.h" />
+    <ClInclude Include="iface\MCClassicWords.h" />
     <ClInclude Include="iface\MCCommandParser.h" />
     <ClInclude Include="iface\MCConsoleCommands.h" />
     <ClInclude Include="iface\MCFriendlyMechIcon.h" />

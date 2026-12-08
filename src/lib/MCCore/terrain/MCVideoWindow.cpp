@@ -3,6 +3,7 @@
 #include "engine/MCFont.h"
 #include "gui/MCGuiPort.h"
 #include "iface/MCBattleModel.h"
+#include "iface/MCClassicWords.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCTacticalInterface.h"
 #include "main/MCMissionGlobals.h"
@@ -12,6 +13,14 @@
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
 #include "vfx/MCVfxFunctions.h"
+
+namespace
+{
+    /// <summary>The speaking pilot's callsign over the video: its place and the palette's colour 1998 wrote it in.</summary>
+    constexpr int32_t CallsignX = 3;
+    constexpr int32_t CallsignY = 3;
+    constexpr uint8_t CallsignColor = 0xe3;
+}
 
 auto MCVideoWindow::Init(int32_t xPos, int32_t yPos, int32_t w, int32_t h, std::string_view fileName) -> int32_t
 {
@@ -38,7 +47,13 @@ auto MCVideoWindow::Draw() -> void
     LineFont()->Scaled = false;
     LineFont()->Scale = 1.0f;
     FillBox(1, 1, static_cast<int16_t>(Width() - 2), 0xb, 0x10);
-    LineFont()->Print(3, 3, star->Callsign, 0xe3, DisplayPort->Frame());
+
+    // Port-only (Redux HD): in CLASSIC, in the menus' letters (MCClassicWords).
+    if (!MCClassicWords::Take(CallsignColor, star->Callsign, GlobalX() + CallsignX, GlobalY() + CallsignY))
+    {
+        LineFont()->Print(CallsignX, CallsignY, star->Callsign, CallsignColor, DisplayPort->Frame());
+    }
+
     LineFont()->Scale = 2.0f;
     LineFont()->Scaled = true;
 }

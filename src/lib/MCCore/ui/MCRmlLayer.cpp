@@ -821,6 +821,17 @@ bool MCRmlLayer::Typing() const
 
 void MCRmlLayer::Update()
 {
+    // A copy: a screen's work may not show or hide screens, but the list stays the layer's.
+    const std::vector<MCGuiHandle<MCRmlScreen>> shown = _ShownOrder;
+
+    for (const MCGuiHandle<MCRmlScreen>& handle : shown)
+    {
+        if (const std::shared_ptr<MCRmlScreen> screen = handle.Lock(); screen != nullptr && screen->Shown())
+        {
+            screen->BeforeLayout();
+        }
+    }
+
     _Kit.Update(_Context);
     _Context.Update();
     _Kit.Fit(_Context);

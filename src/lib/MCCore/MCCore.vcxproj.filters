@@ -360,6 +360,9 @@
     <ClCompile Include="iface\MCBattleModel.cpp">
       <Filter>iface</Filter>
     </ClCompile>
+    <ClCompile Include="iface\MCClassicWords.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
     <ClCompile Include="iface\MCCommandParser.cpp">
       <Filter>iface</Filter>
     </ClCompile>
@@ -1919,6 +1922,9 @@
       <Filter>iface</Filter>
     </ClInclude>
     <ClInclude Include="iface\MCBattleModel.h">
+      <Filter>iface</Filter>
+    </ClInclude>
+    <ClInclude Include="iface\MCClassicWords.h">
       <Filter>iface</Filter>
     </ClInclude>
     <ClInclude Include="iface\MCCommandParser.h">

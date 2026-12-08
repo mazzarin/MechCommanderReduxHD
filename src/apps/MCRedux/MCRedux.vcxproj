@@ -267,6 +267,12 @@
     <CopyFileToFolders Include="..\..\res\ui\battle_deck.rcss">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\battle_words.rml">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\battle_words.rcss">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\art\hud\hud_drone.png">
       <DestinationFolders>$(OutDir)ui\art\hud</DestinationFolders>
     </CopyFileToFolders>

@@ -97,9 +97,11 @@ public:
     bool ZoomOut();
     /// <summary>
     /// Draws the map on <paramref name="frame"/> in <see cref="Square"/>: the picture, scrolled and zoomed, the fog of
-    /// war, what each camera sees, then the objectives, units and contacts (<see cref="DrawObjects"/>).
+    /// war, what each camera sees, then the objectives, units and contacts (<see cref="DrawObjects"/>). Port-only (Redux
+    /// HD): <paramref name="screenX"/>, <paramref name="screenY"/>, the frame's top left on the screen, where CLASSIC's
+    /// words set the objectives' numbers (MCClassicWords).
     /// </summary>
-    void Draw(MCPane& frame);
+    void Draw(MCPane& frame, int32_t screenX = 0, int32_t screenY = 0);
     /// <summary>Draws the objectives, units, contacts and sensor ranges on the map.</summary>
     void DrawObjects();
     /// <summary>Steps the objectives' markers' blink, five times a second, by the frame's length.</summary>
@@ -134,6 +136,9 @@ public:
     std::unique_ptr<MCGuiPort> MapPort;
     /// <summary>The map's square as a pane on the window it is drawn on (set as it draws).</summary>
     MCPane MapPane = {};
+    /// <summary>Port-only (Redux HD): the frame's top left on the screen as <see cref="Draw"/> was last given it.</summary>
+    int32_t FrameScreenX = 0;
+    int32_t FrameScreenY = 0;
     /// <summary>The markers' blink: lit, and the time since the last toggle (kept from mission to mission, as the
     /// original's globals were).</summary>
     static bool MarkersLit;

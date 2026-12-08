@@ -111,6 +111,11 @@ public:
     MCRmlLayer& Menus() const { return *_Menus; }
     MCRmlLayer& Mission() const { return *_Mission; }
     MCRmlLayer& Deck() const { return *_Deck; }
+    /// <summary>
+    /// Port-only (Redux HD): whether the deck's layer narrows its unit to fit the deck's 827 units across
+    /// (<see cref="DeckUnit"/>: MODERN's deck) or keeps the mission's, a game pixel (CLASSIC's words at 1998's places).
+    /// </summary>
+    void SetDeckFits(bool fits) { _DeckFits = fits; }
 
     /// <summary>
     /// Whether a remade screen shows on the menus' layer or the mission's (SDL's events go to RmlUi then; the deck takes
@@ -188,6 +193,8 @@ private:
     std::unique_ptr<MCRmlRecorder> _Recorder;
     std::unique_ptr<MCRmlKit> _Kit;
     std::unique_ptr<MCRmlLayer> _Deck;
+    /// <summary>Whether the deck's layer fits the deck (MODERN) or keeps the mission's unit (CLASSIC's words).</summary>
+    bool _DeckFits = true;
     std::unique_ptr<MCRmlLayer> _Mission;
     std::unique_ptr<MCRmlLayer> _Menus;
     std::function<bool()> _InputHeld;

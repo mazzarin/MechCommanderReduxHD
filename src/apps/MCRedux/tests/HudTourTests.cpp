@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "MCTest.h"
 #include "ScreenInput.h"
+#include "MCMenusPictures.h"
 #include "MCTestGuest.h"
 #include "TestGame.h"
 #include "ai/MCTacticalOrder.h"
@@ -10,11 +11,13 @@
 #include "gui/MCGuiSystem.h"
 #include "iface/MCBattleDeck.h"
 #include "iface/MCBattleModel.h"
+#include "iface/MCClassicWords.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCOrderSink.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFitIniFile.h"
+#include "main/MCGameStrings.h"
 #include "logistics/MCSettingsModel.h"
 #include "main/MCGamePaths.h"
 #include "main/MCHdSettings.h"
@@ -35,6 +38,7 @@
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlMenus.h"
 
+#include <RmlUi/Core/ComputedValues.h>
 #include <RmlUi/Core/ElementDocument.h>
 
 // The HUD tour: 1998's battle interface (the tactical interface, the mech bar and its cards, the tactical map and its
@@ -406,6 +410,8 @@ TEST_CASE_ISOLATED("game: the HUD tour drives 1998's battle interface through it
         return;
     }
 
+    // 1998's bitmap letters: what the tour records is the 8-bit screen with its words.
+    MCClassicWords::SetBitmapLetters(true);
     REQUIRE(MCTestGame::StartMission(1));
     const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
     const std::shared_ptr<MCTacticalMap> map = TacticalMap();
@@ -1256,4 +1262,131 @@ TEST_CASE_ISOLATED("game: MODERN's deck plays a pilot's radio video in its corne
     REQUIRE(deck != nullptr);
     CHECK(!deck->RadioShown());
     CHECK(!video().IsVisible());
+}
+
+namespace
+{
+    /// <summary>CLASSIC's words as the deck's layer shows them; none when none shows.</summary>
+    std::shared_ptr<MCClassicWords> ShownWords()
+    {
+        const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
+        const MCOptionalRef<MCRmlScreen> top = menus.has_value() ? menus->get().Deck().Top() : std::nullopt;
+        return top.has_value() ? std::dynamic_pointer_cast<MCClassicWords>(top->get().shared_from_this()) : nullptr;
+    }
+
+    /// <summary>The words the screen sets now, as shown (each word has two elements, one per colour's source).</summary>
+    std::vector<Rml::Element*> ShownWordElements(const MCClassicWords& words)
+    {
+        Rml::ElementList found;
+        words.Document()->get().GetElementsByClassName(found, "word");
+        std::erase_if(found, [](Rml::Element* word)
+                      { return word->GetComputedValues().display() == Rml::Style::Display::None; });
+        return found;
+    }
+
+    /// <summary>The shown word whose text is <paramref name="text"/>; none without one.</summary>
+    Rml::Element* WordElement(const MCClassicWords& words, const std::string& text)
+    {
+        for (Rml::Element* word : ShownWordElements(words))
+        {
+            if (word->GetInnerRML() == text)
+            {
+                return word;
+            }
+        }
+
+        return nullptr;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-menus.md, CLASSIC's first step): mission 1 in CLASSIC sets 1998's words in the menus'
+/// letters, on the deck's layer at the mission's unit: each card in play's callsign; the status line, at 1998's place;
+/// none taking the mouse, a move over a word the battle's. MODERN drops them and fits its layer, CLASSIC makes them
+/// again; with 1998's bitmap letters (tests only) none are made.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC sets 1998's battle words in the menus' letters at their places, taking no clicks")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.Started = [] { TacticalInterface()->SetStyle(MCInterfaceStyle::Classic); };
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    REQUIRE(iface->Style() == MCInterfaceStyle::Classic);
+    Frames(2);
+    std::shared_ptr<MCClassicWords> words = ShownWords();
+    REQUIRE(words != nullptr);
+    CHECK(MCClassicWords::Catching());
+    const MCRmlMenus& menus = MCRmlMenus::Running()->get();
+    CHECK_EQ(menus.Deck().Unit(), menus.Mission().Unit());
+
+    // Each card in play's callsign.
+    int callsigns = 0;
+
+    for (const std::shared_ptr<MCForceUnit>& unit : iface->Battle().Force)
+    {
+        const std::shared_ptr<MCBaseObject> object = unit->Mover.lock();
+        const auto mover = std::dynamic_pointer_cast<MCMover>(object);
+        const std::shared_ptr<MCMechWarrior> pilot = mover != nullptr ? mover->GetPilot() : nullptr;
+
+        if (unit->Active && mover != nullptr && mover->ObjectClass == MCObjectClass::BattleMech && pilot != nullptr &&
+            !pilot->Callsign.empty())
+        {
+            if (WordElement(*words, pilot->Callsign) == nullptr)
+            {
+                std::cout << std::format("  no word for the callsign {}\n", pilot->Callsign);
+            }
+
+            CHECK(WordElement(*words, pilot->Callsign) != nullptr);
+            callsigns++;
+        }
+    }
+
+    CHECK(callsigns > 0);
+
+    // The status line, at 1998's place: its letters' top left (21, 226) on the map, Saira's box a pixel left, two up.
+    const std::shared_ptr<MCTacticalMap> map = TacticalMap();
+    REQUIRE(map != nullptr);
+    const std::string status = map->StatusText.value_or(LoadGameString(0x97, 0xfe));
+    Rml::Element* const line = WordElement(*words, status);
+    std::cout << std::format("  the status line: {}\n", status);
+    REQUIRE(line != nullptr);
+    const float unit = menus.Deck().Unit();
+    const Rml::Vector2f at = line->GetAbsoluteOffset(Rml::BoxArea::Border) / unit;
+    CHECK_EQ(static_cast<int>(std::lround(at.x)), map->GlobalX() + 0x15 - 1);
+    CHECK_EQ(static_cast<int>(std::lround(at.y)), map->GlobalY() + 0xe2 - 2);
+
+    // No word takes the mouse: over one, the battle is over what lies there.
+    const Rml::Vector2f middle = PixelMiddle(*line);
+    MCScreenInput::PixelMove(middle.x, middle.y, DeckFrame);
+    Frames(1);
+    CHECK(!menus.Deck().MouseOver());
+    // The window as it shows (saved by --shots).
+    std::cout << std::format("  {}\n", MCMenusPictures::WindowNow(*MCInput::Display(), "classic-words"));
+
+    // MODERN drops them and fits its layer; CLASSIC makes them again.
+    iface->SetStyle(MCInterfaceStyle::Modern);
+    Frames(1);
+    CHECK(!MCClassicWords::Catching());
+    CHECK(ShownWords() == nullptr);
+    iface->SetStyle(MCInterfaceStyle::Classic);
+    Frames(2);
+    words = ShownWords();
+    REQUIRE(words != nullptr);
+    CHECK(!ShownWordElements(*words).empty());
+    CHECK_EQ(menus.Deck().Unit(), menus.Mission().Unit());
+
+    // With 1998's bitmap letters, none.
+    iface->SetStyle(MCInterfaceStyle::Modern);
+    MCClassicWords::SetBitmapLetters(true);
+    iface->SetStyle(MCInterfaceStyle::Classic);
+    Frames(1);
+    CHECK(!MCClassicWords::Catching());
+    CHECK(ShownWords() == nullptr);
+    Frames(1);
+    std::cout << std::format("  {}\n", MCMenusPictures::WindowNow(*MCInput::Display(), "classic-bitmap"));
+    MCClassicWords::SetBitmapLetters(false);
 }

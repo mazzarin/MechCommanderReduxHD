@@ -3,9 +3,17 @@
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiSystem.h"
 #include "iface/MCBattleModel.h"
+#include "iface/MCClassicWords.h"
 #include "iface/MCTacticalInterface.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
+
+namespace
+{
+    /// <summary>Where a support's button writes how many are left, in its corner.</summary>
+    constexpr int32_t CountX = 0x13;
+    constexpr int32_t CountY = 9;
+}
 
 auto MCArtilleryButton::Init(int32_t xPos, int32_t yPos, int32_t w, int32_t h, std::string_view fileName) -> int32_t
 {
@@ -42,7 +50,11 @@ auto MCArtilleryButton::Draw() -> void
         font = WhiteFont;
     }
 
-    font->WriteString(DisplayPort->Frame(), 0x13, 9, count.data(), -1);
+    // Port-only (Redux HD): in CLASSIC, in the menus' letters (MCClassicWords).
+    if (!MCClassicWords::Take(*font, count, GlobalX() + CountX, GlobalY() + CountY, MCClassicWords::MCLook::Count))
+    {
+        font->WriteString(DisplayPort->Frame(), CountX, CountY, count.data(), -1);
+    }
 }
 
 auto MCArtilleryButton::IsHeld() const -> bool

@@ -167,8 +167,13 @@ std::expected<std::unique_ptr<MCRmlMenus>, std::string> MCRmlMenus::Create(const
 
     const MCRmlLayer::MCUnit missionUnit = options.MissionUnit ? options.MissionUnit : MCRmlLayer::MCUnit(MissionUnit);
     made._Deck = MCRmlLayer::Make(
-        *deck, MCRmlLayer::MCKind::Deck, [missionUnit](int32_t width, int32_t height)
-        { return DeckUnit(missionUnit(width, height), width); }, *made._Kit);
+        *deck, MCRmlLayer::MCKind::Deck,
+        [missionUnit, &made](int32_t width, int32_t height)
+        {
+            const float unit = missionUnit(width, height);
+            return made._DeckFits ? DeckUnit(unit, width) : unit;
+        },
+        *made._Kit);
     made._Mission = MCRmlLayer::Make(*mission, MCRmlLayer::MCKind::Mission, missionUnit, *made._Kit);
     made._Menus = MCRmlLayer::Make(*menusContext, MCRmlLayer::MCKind::Menus, MenusUnit, *made._Kit);
     made._Deck->SetWindow(made._Width, made._Height);

@@ -201,6 +201,11 @@ protected:
     virtual std::vector<std::string> LaterPictures() const { return {}; }
     /// <summary>The screen about to show (its models brought up to date first); nothing here.</summary>
     virtual void OnShow() {}
+    /// <summary>
+    /// Port-only (Redux HD): the shown screen's work before its layer lays out the frame, after the game's draw (CLASSIC's
+    /// words, which that draw handed it, MCClassicWords); nothing here.
+    /// </summary>
+    virtual void BeforeLayout() {}
     /// <summary>The screen just hidden (what it listens to while shown let go); nothing here.</summary>
     virtual void OnHide() {}
     /// <summary>
