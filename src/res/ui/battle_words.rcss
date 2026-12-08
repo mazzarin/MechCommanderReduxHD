@@ -16,5 +16,5 @@ div { display: block; pointer-events: none; }
 .word.yellow, .word .yellow { color: var(--c-yellow); }
 .word .white { color: var(--c-white); }
 /* The typed line's caret: a line a letter high, a game pixel after the last letter, as 1998's. */
-.caret { display: inline-block; width: 1dp; height: 1em; margin-left: 1dp; vertical-align: text-bottom;
+.caret { display: inline-block; width: 1dp; height: 1em; margin-left: 1dp /* place */; vertical-align: text-bottom;
          background-color: var(--c-white); }
