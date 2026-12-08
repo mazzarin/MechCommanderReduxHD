@@ -781,21 +781,17 @@ using MCMPCoopSignature = std::array<uint8_t, 64>;
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op guest's ask for its seat
-/// (MCMPMessageType::CoopSeat): its key and its signature for the room, the id and serial of the copy it keeps of the
-/// room's campaign (no id: none) and, port-only (the workspace's SPEC-coop.md, "Joining"), when that copy's file was
-/// written (SDL's time, 0 unknown), then its name's <see cref="NameLength"/> bytes.
+/// (MCMPMessageType::CoopSeat): its key and its signature for the room, then its name's <see cref="NameLength"/> bytes.
+/// The host's save is the one played, so the guest's copy of the campaign isn't said.
 /// </summary>
 struct MCMPCoopSeatMessage : public MCFIGuaranteedMessageHeader
 {
     MCMPCoopKey Key{};
     MCMPCoopSignature Signature{};
-    MCMPCoopId CopyId{};
-    uint32_t CopySerial = 0;
-    int64_t CopySaved = 0;
     uint8_t NameLength = 0;
 };
 
-static_assert(sizeof(MCMPCoopSeatMessage) == 0x95);
+static_assert(sizeof(MCMPCoopSeatMessage) == 0x69);
 
 /// <summary>
 /// Port-only (Redux HD): a co-op host's seat table (MCMPMessageType::CoopSeats): its campaign's id and serial; port-only

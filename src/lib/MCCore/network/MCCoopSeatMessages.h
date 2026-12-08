@@ -65,11 +65,6 @@ struct MCCoopSeatAsk
     std::string Key;
     MCCoopSignature Signature{};
     std::string Name;
-    /// <summary>The campaign whose copy it keeps (the room's), and that copy's serial; none: no copy.</summary>
-    std::string CopyId;
-    uint32_t CopySerial = 0;
-    /// <summary>Port-only (the workspace's SPEC-coop.md, "Joining"): when that copy's file was written (SDL's time; 0 unknown).</summary>
-    int64_t CopySaved = 0;
 
     bool operator==(const MCCoopSeatAsk&) const = default;
 };

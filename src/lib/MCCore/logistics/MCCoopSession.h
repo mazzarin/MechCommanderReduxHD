@@ -52,18 +52,19 @@ bool MCCoopAsksIn(const MCCoopSeatTable& table, std::span<const uint8_t> kept);
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the ask for a seat in
-/// <paramref name="table"/>'s room of the copy whose seat secret is <paramref name="secret"/>, as <paramref name="name"/>:
-/// its key in the table's campaign, signing the campaign, the room's nonce and its host's key, so the ask seats it in
-/// that room alone.
+/// <paramref name="table"/>'s room of the copy whose seat secret is <paramref name="secret"/>, as <paramref name="name"/>,
+/// player <paramref name="player"/> there: its key in the table's campaign, signing the campaign, the room's nonce, its
+/// host's key and the player, so the ask seats that player in that room alone.
 /// </summary>
-MCCoopSeatAsk MCCoopSignedAsk(const MCCoopSeatTable& table, std::string_view secret, std::string_view name);
+MCCoopSeatAsk MCCoopSignedAsk(const MCCoopSeatTable& table, std::string_view secret, std::string_view name,
+                              uint32_t player);
 
 /// <summary>
 /// Port-only (Redux HD): whether <paramref name="ask"/>'s key signed campaign <paramref name="campaignId"/>, room nonce
-/// <paramref name="nonce"/> and host key <paramref name="hostKey"/> (MCCoopSignedAsk's).
+/// <paramref name="nonce"/>, host key <paramref name="hostKey"/> and player <paramref name="player"/> (MCCoopSignedAsk's).
 /// </summary>
 bool MCCoopAskSigned(const MCCoopSeatAsk& ask, std::string_view campaignId, std::string_view nonce,
-                     std::string_view hostKey);
+                     std::string_view hostKey, uint32_t player);
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a unit a co-op mission fields from a
@@ -283,7 +284,7 @@ public:
     static void TakeSeatAsk(uint32_t from, const MCCoopSeatAsk& ask);
     /// <summary>A guest takes the host's seat table (CoopSeats).</summary>
     static void TakeSeatTable(const MCCoopSeatTable& table);
-    /// <summary>A piece of a save from <paramref name="from"/> (CoopSave): the host's to a guest, a guest's newer copy to the host.</summary>
+    /// <summary>A piece of a save from <paramref name="from"/> (CoopSave): the host's to a guest.</summary>
     static void TakeSavePiece(uint32_t from, MCCoopImagePiece piece);
     /// <summary>The host takes guest <paramref name="from"/>'s logistics operation (CoopOrder).</summary>
     static void TakeOrder(uint32_t from, const MCCoopOrder& order);
@@ -400,10 +401,12 @@ private:
         /// <summary>The key it asked with, which signed its ask (MCCoopAskSigned).</summary>
         std::string Key;
         std::string Name;
-        /// <summary>The serial of the campaign's save it holds (its kept copy's, or the last sent it); none: none.</summary>
+        /// <summary>
+        /// The serial of the campaign's save last sent it; none: none. Port-only (the workspace's SPEC-coop.md, "Seats
+        /// and the save"): never the serial of a copy it keeps, which the room doesn't play: two copies of one serial
+        /// may differ (a campaign played on apart).
+        /// </summary>
         std::optional<uint32_t> Serial;
-        /// <summary>Port-only (the workspace's SPEC-coop.md, "Joining"): when its kept copy's file was written (0: unknown, none).</summary>
-        int64_t Saved = 0;
     };
 
     /// <summary>While it lives, this game's seat is out of GlobalLog() (if it was in), back in after.</summary>
@@ -450,10 +453,14 @@ private:
     /// taken from it), this game's seat put back into GlobalLog() if it was in.
     /// </summary>
     bool TakeCampaign(MCCoopCampaign campaign, std::span<const uint8_t> save);
-    /// <summary>The host: a guest's newer copy <paramref name="save"/> adopted, the players there seated again by key.</summary>
-    void Adopt(std::span<const uint8_t> save, uint32_t from);
     /// <summary>A guest: the save the host sent taken.</summary>
     void TakeHostSave(std::span<const uint8_t> save);
+    /// <summary>
+    /// A guest: the host's save <paramref name="save"/> kept as its copy of the campaign: once the planning has begun
+    /// in this room, whatever the serial of the copy kept (backed up first if it was as far on as the room's or
+    /// further); before, only a newer one (<see cref="MCCoopCampaign::KeepCopy"/>), and none over a copy that was.
+    /// </summary>
+    void KeepHosts(std::span<const uint8_t> save);
     /// <summary>A guest: the seats' players as the host's table last told them.</summary>
     void SeatAsTold();
     /// <summary>A guest: the seat <paramref name="head"/> names replaced by <paramref name="image"/>, the host's.</summary>
@@ -501,10 +508,9 @@ private:
     /// <summary>The host's: a new campaign whose first planning hasn't begun.</summary>
     bool _Fresh = false;
     /// <summary>
-    /// Port-only (the workspace's SPEC-coop.md, "Joining"): the host's: the player whose copy the room plays (this game's
-    /// kept copy, or a guest's newer one) and when its file was written; a new campaign's none.
+    /// Port-only (the workspace's SPEC-coop.md, "Joining"): the host's: when its copy's file, which the room plays, was
+    /// written; a new campaign's none.
     /// </summary>
-    uint32_t _CopyPlayer = 0;
     int64_t _CopySaved = 0;
     /// <summary>The host's: the campaign's save as last made, and the guests it knows (by session id).</summary>
     std::vector<uint8_t> _Save;
@@ -521,6 +527,13 @@ private:
     /// </summary>
     std::string _Nonce = MCRandomId();
     MCCoopSeatTable _Signed;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): a guest's: the planning has begun in the room (so
+    /// the host's saves are kept whatever the serial of the copy kept), and the copy it kept when it asked for its seat
+    /// was as far on as the room's or further (its serial), not yet backed up.
+    /// </summary>
+    bool _Played = false;
+    bool _KeptAhead = false;
     /// <summary>The logistics this game's seat is in for the planning (<see cref="OwnSeatIn"/>).</summary>
     std::weak_ptr<MCLogistics> _SeatLogistics;
     /// <summary>The saves being put together, by sender, and the seat states (the host's).</summary>

@@ -1018,9 +1018,9 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD): co-op save <paramref name="save"/> in pieces (MCMPMessageType::CoopSave): the host's to player
-    /// <paramref name="to"/>, or with none a guest's newer copy to the host.
+    /// <paramref name="to"/> (the host's save is the one played: a guest sends none).
     /// </summary>
-    void SendCoopSave(std::optional<uint32_t> to, const MCCoopImageHead& head, std::span<const uint8_t> save);
+    void SendCoopSave(uint32_t to, const MCCoopImageHead& head, std::span<const uint8_t> save);
 
     /// <summary>
     /// Port-only (Redux HD): a co-op host's seat state <paramref name="image"/> (one seat's company) in pieces, to every

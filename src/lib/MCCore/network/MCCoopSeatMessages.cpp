@@ -134,9 +134,6 @@ std::vector<uint8_t> MCCoopSeatMessage(const MCCoopSeatAsk& ask)
     head.Header = GuaranteedHeader(MCMPMessageType::CoopSeat);
     head.Key = WireKey(ask.Key);
     head.Signature = ask.Signature;
-    head.CopyId = WireId(ask.CopyId);
-    head.CopySerial = ask.CopySerial;
-    head.CopySaved = ask.CopySaved;
     head.NameLength = static_cast<uint8_t>(name.size());
     std::vector<uint8_t> bytes;
     AppendLinkupMessage(bytes, head);
@@ -153,23 +150,16 @@ std::optional<MCCoopSeatAsk> MCReadCoopSeat(std::span<const uint8_t> message)
 
     const auto head = ReadLinkupMessage<MCMPCoopSeatMessage>(message);
     std::string key = KeyOf(head.Key);
-    std::optional<std::string> copyId = IdOf(head.CopyId);
     size_t at = sizeof(MCMPCoopSeatMessage);
     std::optional<std::string> name = ReadName(message, at, head.NameLength);
 
-    // A guest has a key; a copy's serial and time go with its id.
-    if (key.empty() || !copyId.has_value() || !name.has_value() || at != message.size() ||
-        (copyId->empty() && (head.CopySerial != 0 || head.CopySaved != 0)))
+    // A guest has a key.
+    if (key.empty() || !name.has_value() || at != message.size())
     {
         return std::nullopt;
     }
 
-    return MCCoopSeatAsk{.Key = std::move(key),
-                         .Signature = head.Signature,
-                         .Name = std::move(*name),
-                         .CopyId = std::move(*copyId),
-                         .CopySerial = head.CopySerial,
-                         .CopySaved = head.CopySaved};
+    return MCCoopSeatAsk{.Key = std::move(key), .Signature = head.Signature, .Name = std::move(*name)};
 }
 
 std::vector<uint8_t> MCCoopSeatsMessage(const MCCoopSeatTable& table)

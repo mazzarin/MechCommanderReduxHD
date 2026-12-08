@@ -1484,7 +1484,8 @@ namespace
     constexpr std::string_view CoopGuestOutcomeFile = "guest-outcome";
     /// <summary>
     /// The files of the campaign's tests: the guest's save (made from the seats it holds) once it holds the host's; its
-    /// word that its planning holds its seat; its save after its orders; the newer copy of the host's campaign it brings.
+    /// word that its planning holds its seat; its save after its orders; the further-on copy of the host's campaign it
+    /// brings.
     /// </summary>
     constexpr std::string_view CoopGuestSaveFile = "guest-save";
     constexpr std::string_view CoopGuestPlannedSignal = "guest-planned";
@@ -1532,7 +1533,7 @@ namespace
     /// the planning between them.
     /// </summary>
     constexpr std::chrono::seconds CampaignPeerLife{1800};
-    /// <summary>The newer copy's serial, and the points that mark the host's seat in it.</summary>
+    /// <summary>The guest's further-on copy's serial, and the points that mark the host's seat in it.</summary>
     constexpr uint32_t CoopNewerSerial = 5;
     constexpr int32_t CoopNewerMark = 4321;
     /// <summary>
@@ -1858,7 +1859,7 @@ namespace
         Seats,
         /// <summary>The seats, then a logistics operation of the host's own and the guest's through the host.</summary>
         Orders,
-        /// <summary>The host's kept campaign, the guest bringing a newer copy of it.</summary>
+        /// <summary>The host's kept campaign, the guest bringing a further-on copy of it: the host's played, then kept.</summary>
         Newer,
         /// <summary>The seats' first 'Mechs and MechWarriors changed on the host, then the load: fielded as changed.</summary>
         Fielded,
@@ -3900,7 +3901,7 @@ namespace
         MCTwoGames::PlayTo("the host's room",
                            [&folder] { return std::filesystem::exists(folder / CoopHostingSignal); });
 
-        // A newer copy of the host's campaign, kept before joining.
+        // A further-on copy of the host's campaign, kept before joining.
         if (play == MCCoopPlay::Newer)
         {
             REQUIRE_EQ(MCCoopCampaign::KeepCopy(BytesSaid(folder / CoopNewerCopyFile)), MCCoopKept::Kept);
@@ -3918,10 +3919,20 @@ namespace
 
         // In the room until the host has seen this game seated and compared the saves (leaving at once, its seat could
         // go before the host looked).
-        if (play == MCCoopPlay::BigSave || play == MCCoopPlay::Newer)
+        if (play == MCCoopPlay::BigSave)
         {
             MCTwoGames::PlayTo("the host's test's end", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
             return;
+        }
+
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the room plays the host's save, not
+        // the further-on copy this game brought, which stays its copy until the planning begins.
+        if (play == MCCoopPlay::Newer)
+        {
+            CHECK(CoopSessionHeld().Campaign.Seats[0].Company.ResourcePoints != CoopNewerMark);
+            const std::expected<std::vector<uint8_t>, std::string> copy =
+                MCCoopCampaign::ReadCopy(CoopSessionHeld().Campaign.Id);
+            CHECK((copy.has_value() && *copy == BytesSaid(folder / CoopNewerCopyFile)));
         }
 
         MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
@@ -3933,9 +3944,25 @@ namespace
             return;
         }
 
-        if (play == MCCoopPlay::Orders)
+        if (play == MCCoopPlay::Orders || play == MCCoopPlay::Newer)
         {
             GuestOrders();
+
+            // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): once the planning has begun, the
+            // host's save is this game's copy, the further-on copy it brought kept beside it as its one backup.
+            if (play == MCCoopPlay::Newer)
+            {
+                const std::expected<std::vector<uint8_t>, std::string> copy =
+                    MCCoopCampaign::ReadCopy(CoopSessionHeld().Campaign.Id);
+                CHECK((copy.has_value() && *copy == CoopSaveMade()));
+                const std::vector<std::string> backups =
+                    MCFileSystem::FindFiles(GamePath(SavePath, "*", MCCoopCampaign::BackupExtension));
+                REQUIRE_EQ(backups.size(), size_t{1});
+                CHECK(backups[0].starts_with(std::format("{}-{}-", CoopSessionHeld().Campaign.Id, CoopNewerSerial)));
+                CHECK(BytesSaid(MCFileSystem::Resolve(GamePath(SavePath, backups[0]))) ==
+                      BytesSaid(folder / CoopNewerCopyFile));
+            }
+
             SayBytes(folder / CoopGuestOrderedFile, CoopSaveMade());
             return;
         }
@@ -4134,12 +4161,14 @@ namespace
             GameDifficulty = CoopHostDifficulty;
         }
 
-        // The newer copy's test: the host keeps a copy of a campaign, the guest a newer one (its host's seat marked).
+        // The further-on copy's test: the host keeps a copy of a campaign, its second seat's player away (as the orders'
+        // test's seats are dealt), the guest a further-on one (its host's seat marked).
         std::string kept;
 
         if (play == MCCoopPlay::Newer)
         {
             MCCoopCampaign campaign = MCTestGuest::OwnCoopCampaign(CoopHostName, 0);
+            REQUIRE(campaign.Seat(CoopBesideAwayKey, CoopGuestName, 1).has_value());
             REQUIRE(campaign.DealStart(CoopStartFile));
             campaign.Serial = CoopNewerSerial - 1;
             const std::expected<std::vector<uint8_t>, std::string> older = campaign.Image();
@@ -4220,19 +4249,12 @@ namespace
         REQUIRE((kept.empty() ? MCCoopSession::HostNew(CoopStartFile) : MCCoopSession::HostKept(kept)));
 
         // Port-only (the workspace's SPEC-coop.md, "Joining"): a kept campaign's guest is new to it (no copy keeps a seat
-        // for its key: the newer copy's, the big save's, the beside test's): it waits, BEGIN PLANNING off (the newer
-        // copy's once its copy is the room's), until the host seats it in seat 2 (the newer copy's and the big save's
-        // next new seat; the beside test's, its player away).
+        // for its key: the further-on copy's, the big save's, the beside test's): it waits, BEGIN PLANNING off, until
+        // the host seats it in seat 2 (the big save's next new seat; the further-on copy's and the beside test's, its
+        // player away).
         if (!kept.empty())
         {
-            MCTwoGames::PlayTo("the guest waiting",
-                               [&]
-                               {
-                                   const MCCoopSession& held = CoopSessionHeld();
-                                   return ((play != MCCoopPlay::Newer || held.Campaign.Serial >= CoopNewerSerial) &&
-                                           held.Asked(guest)) ||
-                                          ann.Ended();
-                               });
+            MCTwoGames::PlayTo("the guest waiting", [&] { return CoopSessionHeld().Asked(guest) || ann.Ended(); });
             CHECK(!CoopSessionHeld().Campaign.SeatOf(guest).has_value());
             CHECK(!room.CanStart);
             REQUIRE(MCCoopSession::SeatPlayer(guest, 1));
@@ -4267,15 +4289,11 @@ namespace
             return;
         }
 
-        // The guest's newer copy is the one the room plays: the host's seat as marked in it.
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the room plays this game's save, not
+        // the guest's further-on copy (the host's seat as marked in it); on to the planning (the orders' test's).
         if (play == MCCoopPlay::Newer)
         {
-            CHECK(session.Campaign.Serial >= CoopNewerSerial);
-            CHECK_EQ(session.Campaign.Seats[0].Company.ResourcePoints, CoopNewerMark);
-            // The guest stays in the room until this game's checks are done.
-            ended.Say();
-            CHECK(ann.Passed());
-            return;
+            CHECK(session.Campaign.Seats[0].Company.ResourcePoints != CoopNewerMark);
         }
 
         const MCGuiHandle<MCRoomScreen> screen = RoomScreen();
@@ -4294,7 +4312,7 @@ namespace
             return;
         }
 
-        if (play == MCCoopPlay::Orders)
+        if (play == MCCoopPlay::Orders || play == MCCoopPlay::Newer)
         {
             // The host's own operation: done here, its seat's state sent; then the guest's through it.
             const std::vector<std::shared_ptr<MCLogInventoryItem>>& parts = GlobalLog()->PurchaseComponents->Items;
@@ -4544,11 +4562,13 @@ TEST_CASE_ISOLATED("game: a co-op guest's planning screens act through the host,
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the host hosts the copy it keeps of a
-/// campaign; the guest joining keeps a newer copy of it, which it sends: the room plays that one (the host's seat as
-/// marked in it), and both games hold the same save. Port-only ("Joining"): neither copy keeps a seat for the guest's
-/// key, so it waits, the room's start off, until the host seats it in the campaign's next new seat.
+/// campaign; the guest joining keeps a further-on copy of it (a higher serial, the host's seat marked): the room plays
+/// the host's, both games holding its save, the guest's copy its own until the planning begins. Then the host's next
+/// save is the guest's copy, whatever its serial, the copy it brought kept beside it as a backup. Port-only
+/// ("Joining"): neither copy keeps a seat for the guest's key, so it waits, the room's start off, until the host seats
+/// it in the campaign's next new seat.
 /// </summary>
-TEST_CASE_ISOLATED("game: co-op campaign: a guest's newer copy of the host's campaign is the one the room plays")
+TEST_CASE_ISOLATED("game: co-op campaign: the room plays the host's save, a guest's further-on copy kept as a backup")
 {
     PlayCoop(CoopNewerPort, MCCoopPlay::Newer);
 }

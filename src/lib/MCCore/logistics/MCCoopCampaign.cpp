@@ -1532,40 +1532,80 @@ std::expected<std::vector<std::vector<uint8_t>>, std::string> MCCoopCampaign::Se
     return CheckedRead(image).transform([](MCCoopRead&& read) { return std::move(read.Seats); });
 }
 
+namespace
+{
+    /// <summary>
+    /// MCCoopCampaign::KeepCopy's and KeepHostsCopy's: <paramref name="image"/> kept as its campaign's copy, when newer
+    /// than the copy kept unless it's the host's (<paramref name="hosts"/>); with <paramref name="backUp"/>, a copy kept
+    /// that differs written beside it first, as its backup.
+    /// </summary>
+    MCCoopKept KeepImage(std::span<const uint8_t> image, bool hosts, bool backUp)
+    {
+        const std::expected<MCCoopRead, std::string> read = ReadCoopImage(image);
+
+        if (!read.has_value())
+        {
+            SDL_Log("Co-op: a co-op save offered to keep refused: %s", read.error().c_str());
+            return MCCoopKept::Refused;
+        }
+
+        const MCCoopCopy& facts = read->Facts;
+        const std::string gamePath = CopyPath(facts.Id);
+        const auto bytesOf = [](std::span<const uint8_t> bytes)
+        { return std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()); };
+
+        if (const std::expected<MCKeptCopy, MCCopyUnread> kept = ReadKept(facts.Id); kept.has_value())
+        {
+            if ((!hosts && kept->Facts.Serial >= facts.Serial) || std::ranges::equal(kept->Bytes, image))
+            {
+                return MCCoopKept::NotNewer;
+            }
+
+            // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): named by its serial and when it
+            // was written, so two copies at one serial (a campaign played on apart) each keep their own.
+            if (backUp)
+            {
+                const std::string backup =
+                    GamePath(SavePath,
+                             std::format("{}-{}-{}", facts.Id, kept->Facts.Serial, MCCoopCampaign::CopySaved(facts.Id)),
+                             MCCoopCampaign::BackupExtension);
+
+                if (!PutBytesDurably(*MakeDisk(), MCFileSystem::ResolveWrite(backup), bytesOf(kept->Bytes)))
+                {
+                    SDL_Log("Co-op: %s wasn't written: %s, serial %u, stays, the host's save (serial %u) not kept",
+                            backup.c_str(), gamePath.c_str(), kept->Facts.Serial, facts.Serial);
+                    return MCCoopKept::NotWritten;
+                }
+
+                SDL_Log("Co-op: %s, serial %u, backed up as %s: the host's save, serial %u, takes its place",
+                        gamePath.c_str(), kept->Facts.Serial, backup.c_str(), facts.Serial);
+            }
+        }
+        else if (!kept.error().None)
+        {
+            SDL_Log("Co-op: %s refused (%s): the save offered, serial %u, takes its place", gamePath.c_str(),
+                    kept.error().Reason.c_str(), facts.Serial);
+        }
+
+        if (!PutBytesDurably(*MakeDisk(), MCFileSystem::ResolveWrite(gamePath), bytesOf(image)))
+        {
+            SDL_Log("Co-op: %s, serial %u, wasn't written; the copy kept, if any, stays", gamePath.c_str(),
+                    facts.Serial);
+            return MCCoopKept::NotWritten;
+        }
+
+        return MCCoopKept::Kept;
+    }
+}
+
 MCCoopKept MCCoopCampaign::KeepCopy(std::span<const uint8_t> image)
 {
-    const std::expected<MCCoopRead, std::string> read = ReadCoopImage(image);
+    return KeepImage(image, false, false);
+}
 
-    if (!read.has_value())
-    {
-        SDL_Log("Co-op: a co-op save offered to keep refused: %s", read.error().c_str());
-        return MCCoopKept::Refused;
-    }
-
-    const MCCoopCopy& facts = read->Facts;
-    const std::string gamePath = CopyPath(facts.Id);
-
-    if (const std::expected<MCKeptCopy, MCCopyUnread> kept = ReadKept(facts.Id); kept.has_value())
-    {
-        if (kept->Facts.Serial >= facts.Serial)
-        {
-            return MCCoopKept::NotNewer;
-        }
-    }
-    else if (!kept.error().None)
-    {
-        SDL_Log("Co-op: %s refused (%s): the save offered, serial %u, takes its place", gamePath.c_str(),
-                kept.error().Reason.c_str(), facts.Serial);
-    }
-
-    if (!PutBytesDurably(*MakeDisk(), MCFileSystem::ResolveWrite(gamePath),
-                         std::string_view(reinterpret_cast<const char*>(image.data()), image.size())))
-    {
-        SDL_Log("Co-op: %s, serial %u, wasn't written; the copy kept, if any, stays", gamePath.c_str(), facts.Serial);
-        return MCCoopKept::NotWritten;
-    }
-
-    return MCCoopKept::Kept;
+MCCoopKept MCCoopCampaign::KeepHostsCopy(std::span<const uint8_t> image, bool backUp)
+{
+    return KeepImage(image, true, backUp);
 }
 
 std::expected<std::vector<uint8_t>, std::string> MCCoopCampaign::ReadCopy(std::string_view id)

@@ -605,7 +605,7 @@ namespace MCTestGuest
         {
             const MCOptionalRef<MCCoopSession> host = MCCoopSession::Current();
             REQUIRE(host.has_value());
-            AskSeat(to, MCCoopSignedAsk(host->get().TableShown(), secret, _Name));
+            AskSeat(to, MCCoopSignedAsk(host->get().TableShown(), secret, _Name, Id()));
         }
 
         /// <summary>

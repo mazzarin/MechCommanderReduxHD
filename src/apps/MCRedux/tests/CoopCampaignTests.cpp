@@ -1021,24 +1021,18 @@ namespace
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): co-op's messages between missions carry
-/// what they say: a guest's ask for its seat (its key and signature, name and kept copy), the host's seat table (its
-/// room's nonce, the host's key and signature), a save in pieces under
-/// the wire's most put back together, and a logistics operation; one malformed (cut short, padded, an id that isn't one,
+/// what they say: a guest's ask for its seat (its key, signature and name), the host's seat table (its room's nonce,
+/// the host's key and signature), a save in pieces under the wire's most put back together, and a logistics operation; one malformed (cut short, padded, an id that isn't one,
 /// a name a save can't hold, a piece outside its image, an operation unknown) is refused.
 /// </summary>
 TEST_CASE("co-op: the seat, seat table, save and order messages carry what they say, and a malformed one is refused")
 {
-    // A guest's ask: its key and signature, name and the copy it keeps (port-only, "Joining": when its file was
-    // written); a name too long is cut at a character's start.
+    // A guest's ask: its key, signature and name; a name too long is cut at a character's start. (The table's copy, port-
+    // only, "Joining": when the host's copy's file was written.)
     constexpr int64_t CopyWritten = 1'765'000'000'000'000'000;
     MCCoopSignature signature{};
     std::iota(signature.begin(), signature.end(), uint8_t{1});
-    const MCCoopSeatAsk ask{.Key = std::string(AnnKey),
-                            .Signature = signature,
-                            .Name = "Ann",
-                            .CopyId = std::string(SomeCampaign),
-                            .CopySerial = 7,
-                            .CopySaved = CopyWritten};
+    const MCCoopSeatAsk ask{.Key = std::string(AnnKey), .Signature = signature, .Name = "Ann"};
     const std::vector<uint8_t> askMessage = MCCoopSeatMessage(ask);
     CHECK_EQ(LinkupHeaderOf(askMessage), GuaranteedHeader(MCMPMessageType::CoopSeat));
     CHECK(MCReadCoopSeat(askMessage) == std::optional(ask));
@@ -1049,12 +1043,8 @@ TEST_CASE("co-op: the seat, seat table, save and order messages carry what they 
     CHECK_EQ(cut->Name, std::string(MCCoopMostName - 1, 'x'));
     CHECK(!MCReadCoopSeat(Padded(askMessage)).has_value());
     CHECK(!MCReadCoopSeat(CutShort(askMessage)).has_value());
-    // No key; a copy's id that isn't one; a serial without its copy; a name a save can't hold.
+    // No key; a name a save can't hold.
     CHECK(!MCReadCoopSeat(MCCoopSeatMessage({.Name = "Ann"})).has_value());
-    const size_t copyIdAt = sizeof(MCFIGuaranteedMessageHeader) + sizeof(MCMPCoopKey) + sizeof(MCMPCoopSignature);
-    CHECK(!MCReadCoopSeat(WithByte(askMessage, copyIdAt, 'g')).has_value());
-    CHECK(!MCReadCoopSeat(MCCoopSeatMessage({.Key = std::string(AnnKey), .CopySerial = 3})).has_value());
-    CHECK(!MCReadCoopSeat(MCCoopSeatMessage({.Key = std::string(AnnKey), .CopySaved = CopyWritten})).has_value());
     CHECK(!MCReadCoopSeat(MCCoopSeatMessage({.Key = std::string(AnnKey), .Name = "A\"nn"})).has_value());
     CHECK(!MCReadCoopSeat(MCCoopSeatMessage({.Key = std::string(AnnKey), .Name = "A\nnn"})).has_value());
 

@@ -213,7 +213,7 @@ struct MCCoopCopy
 /// <summary>Port-only (Redux HD): what became of a co-op save offered to be kept (<see cref="MCCoopCampaign::KeepCopy"/>).</summary>
 enum class MCCoopKept : uint8_t
 {
-    /// <summary>Written: newer than the copy kept of its campaign, or the first.</summary>
+    /// <summary>Written: newer than the copy kept of its campaign, the first, or the host's (KeepHostsCopy).</summary>
     Kept,
     /// <summary>Not newer than the copy kept (its serial the same or lower): that one stays.</summary>
     NotNewer,
@@ -241,6 +241,11 @@ struct MCCoopCampaign
 
     /// <summary>A kept copy's extension in the save folder (<i>Id</i>.coop; the saves' is .sav).</summary>
     static constexpr std::string_view CopyExtension = ".coop";
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): a kept copy's backup's, beside it
+    /// (<i>Id</i>-<i>serial</i>-<i>time</i>.coopbackup, <see cref="KeepHostsCopy"/>); CO-OP lists none.
+    /// </summary>
+    static constexpr std::string_view BackupExtension = ".coopbackup";
 
     /// <summary>
     /// Seats the player with key <paramref name="key"/>, named <paramref name="name"/>, the session's player
@@ -336,6 +341,16 @@ struct MCCoopCampaign
     /// </summary>
     /// <returns>What became of it (logged unless kept or not newer).</returns>
     static MCCoopKept KeepCopy(std::span<const uint8_t> image);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): keeps the host's save
+    /// <paramref name="image"/> as its campaign's copy (as <see cref="KeepCopy"/> does) whatever the serial of the copy
+    /// kept: a guest's copy follows the host's, which the room plays. With <paramref name="backUp"/>, a copy kept that
+    /// differs is first written beside it as a backup (<see cref="BackupExtension"/>); if that isn't written, the copy
+    /// kept stays.
+    /// </summary>
+    /// <returns>What became of it (logged unless kept or not newer: the same bytes as the copy kept).</returns>
+    static MCCoopKept KeepHostsCopy(std::span<const uint8_t> image, bool backUp);
 
     /// <summary>
     /// The copy kept of campaign <paramref name="id"/>'s save (<see cref="KeepCopy"/>), checked (<see cref="Facts"/>)

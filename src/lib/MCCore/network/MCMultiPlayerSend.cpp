@@ -605,11 +605,10 @@ namespace
         std::chrono::steady_clock::duration Left = CoopImagePatience;
     };
 
-    /// <summary>Where a co-op image's pieces go: one player, the server, or every other player.</summary>
+    /// <summary>Where a co-op image's pieces go: one player, or every other player.</summary>
     enum class MCImageTo : uint8_t
     {
         Player,
-        Server,
         Everyone,
     };
 
@@ -628,9 +627,6 @@ namespace
         {
             case MCImageTo::Player:
                 waitFor.push_back({.Player = player});
-                break;
-            case MCImageTo::Server:
-                waitFor.push_back({.Player = manager.ServerID});
                 break;
             case MCImageTo::Everyone:
             {
@@ -671,9 +667,6 @@ namespace
                 case MCImageTo::Player:
                     manager.SendMessageToPlayerGuaranteed(player, game.Outgoing(piece.size()), true);
                     break;
-                case MCImageTo::Server:
-                    manager.SendMessageToServerGuaranteed(game.Outgoing(piece.size()));
-                    break;
                 case MCImageTo::Everyone:
                     manager.SendMessageToGroup(0, game.Outgoing(piece.size()));
                     break;
@@ -692,10 +685,9 @@ void MCMultiPlayer::SendCoopSeats(const MCCoopSeatTable& table)
     SendEach(*this, {MCCoopSeatsMessage(table)}, true);
 }
 
-void MCMultiPlayer::SendCoopSave(std::optional<uint32_t> to, const MCCoopImageHead& head, std::span<const uint8_t> save)
+void MCMultiPlayer::SendCoopSave(uint32_t to, const MCCoopImageHead& head, std::span<const uint8_t> save)
 {
-    const std::vector<std::vector<uint8_t>> messages = MCCoopImageMessages(MCMPMessageType::CoopSave, head, save);
-    SendImagePaced(*this, messages, to.has_value() ? MCImageTo::Player : MCImageTo::Server, to.value_or(0));
+    SendImagePaced(*this, MCCoopImageMessages(MCMPMessageType::CoopSave, head, save), MCImageTo::Player, to);
 }
 
 void MCMultiPlayer::SendCoopSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image)
