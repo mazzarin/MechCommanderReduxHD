@@ -188,7 +188,7 @@ namespace
 
         if (differs(&MCClassicWords::MCWord::Text, word.Text))
         {
-            letters.SetInnerRML(Rml::StringUtilities::EncodeRml(word.Text));
+            letters.SetInnerRML(word.Text);
         }
     }
 
@@ -204,6 +204,37 @@ namespace
         return MCBox{.W = screen != nullptr ? screen->Width() : 0, .H = screen != nullptr ? screen->Height() : 0};
     }
 
+    /// <summary>The typed line's caret (battle_words.rcss's), a line a letter high.</summary>
+    constexpr const char* CaretRml = "<span class=\"caret\"></span>";
+
+    /// <summary>1998's letters <paramref name="text"/> (its font's bytes) as RML.</summary>
+    std::string RmlOf(std::string_view text)
+    {
+        return Rml::StringUtilities::EncodeRml(MCChatView::AsUtf8(text));
+    }
+
+    /// <summary>
+    /// A word of RML <paramref name="rml"/> set at screen point (<paramref name="x"/>, <paramref name="y"/>) by
+    /// <paramref name="nudge"/>, in its class <paramref name="ink"/> or the colour <paramref name="colour"/>.
+    /// </summary>
+    void Push(std::string rml, int32_t x, int32_t y, const MCNudge& nudge, std::string_view ink, std::string colour)
+    {
+        const MCBox clip = ClipNow();
+        const int32_t left = x + nudge.X - clip.X;
+        Caught().push_back(MCClassicWords::MCWord{
+            .Cls = std::format("{} {}", nudge.Cls, ink),
+            .Text = std::move(rml),
+            .Colour = std::move(colour),
+            .X = left,
+            .Y = y + nudge.Y - clip.Y,
+            .W = nudge.W > 0 ? nudge.W : std::max(clip.W - left, 0),
+            .ClipX = clip.X,
+            .ClipY = clip.Y,
+            .ClipW = clip.W,
+            .ClipH = clip.H,
+        });
+    }
+
     /// <summary>
     /// A word set at screen point (<paramref name="x"/>, <paramref name="y"/>) by <paramref name="nudge"/>, in its class
     /// <paramref name="ink"/> or the colour <paramref name="colour"/>; whether it was taken.
@@ -217,25 +248,11 @@ namespace
         }
 
         // 1998 wrote nothing for an empty word, nor does this; it is still the caller's not to write.
-        if (text.empty())
+        if (!text.empty())
         {
-            return true;
+            Push(RmlOf(text), x, y, nudge, ink, std::move(colour));
         }
 
-        const MCBox clip = ClipNow();
-        const int32_t left = x + nudge.X - clip.X;
-        Caught().push_back(MCClassicWords::MCWord{
-            .Cls = std::format("{} {}", nudge.Cls, ink),
-            .Text = MCChatView::AsUtf8(text),
-            .Colour = std::move(colour),
-            .X = left,
-            .Y = y + nudge.Y - clip.Y,
-            .W = nudge.W > 0 ? nudge.W : std::max(clip.W - left, 0),
-            .ClipX = clip.X,
-            .ClipY = clip.Y,
-            .ClipW = clip.W,
-            .ClipH = clip.H,
-        });
         return true;
     }
 }
@@ -282,6 +299,40 @@ auto MCClassicWords::TakeCentred(uint8_t color, std::string_view text, int32_t l
 {
     return Catching() &&
            Add(text, left, y, MCNudge{"word data centre", 0, DataNudge.Y, width}, "palette", PaletteColour(color));
+}
+
+auto MCClassicWords::TakeAfter(const MCGuiFont& font, std::string_view text) -> bool
+{
+    if (!Catching() || Caught().empty())
+    {
+        return false;
+    }
+
+    if (!text.empty())
+    {
+        Caught().back().Text += std::format("<span class=\"{}\">{}</span>", InkOf(font), RmlOf(text));
+    }
+
+    return true;
+}
+
+auto MCClassicWords::TakeCaret(int32_t x, int32_t y, bool after) -> bool
+{
+    if (!Catching())
+    {
+        return false;
+    }
+
+    if (after && !Caught().empty())
+    {
+        Caught().back().Text += CaretRml;
+    }
+    else
+    {
+        Push(CaretRml, x, y, DataNudge, "white", {});
+    }
+
+    return true;
 }
 
 auto MCClassicWords::SetBitmapLetters(bool bitmap) -> void

@@ -4,6 +4,7 @@
 #include "gui/MCGuiButton.h"
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiSystem.h"
+#include "iface/MCClassicWords.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFatal.h"
 #include "linkup/MCFidpMessage.h"
@@ -16,6 +17,8 @@
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
 #include "vfx/MCVfxFunctions.h"
+
+#include <optional>
 
 bool FirstReturn = false;
 
@@ -87,12 +90,34 @@ auto MCGuiChatInput::Init(int32_t xPos, int32_t yPos, int32_t width, int32_t hei
 
 auto MCGuiChatInput::Draw() -> void
 {
-    DrawAndCheck(0);
+    {
+        // Port-only (Redux HD): in CLASSIC's battle, the typed line and its caret in the menus' letters
+        // (MCClassicWords), cut at the line's box; the caret after Saira's last letter, shown as 1998's was.
+        std::optional<MCClassicWords::MCClip> clip;
 
-    // Port: the caret, which the original drew into the picture in Display (a vertical line a text line high; in
-    // the background colour while CursorVisible, so it blinks).
-    const int32_t bottom = InputFont->Height() + 3 + CursorY;
-    VfxLineDraw(DisplayPort->Frame(), CursorX, CursorY, CursorX, bottom, CursorVisible ? 0x10 : 0x1f);
+        if (MCClassicWords::Catching())
+        {
+            clip.emplace(GlobalX(), GlobalY(), Width(), Height());
+        }
+
+        DrawAndCheck(0);
+
+        if (clip.has_value())
+        {
+            if (!CursorVisible)
+            {
+                MCClassicWords::TakeCaret(GlobalX() + CursorX, GlobalY() + CursorY, !Text.empty());
+            }
+        }
+        else
+        {
+            // Port: the caret, which the original drew into the picture in Display (a vertical line a text line
+            // high; in the background colour while CursorVisible, so it blinks).
+            const int32_t bottom = InputFont->Height() + 3 + CursorY;
+            VfxLineDraw(DisplayPort->Frame(), CursorX, CursorY, CursorX, bottom, CursorVisible ? 0x10 : 0x1f);
+        }
+    }
+
     MCGuiObject::Draw();
 }
 
@@ -108,6 +133,14 @@ auto MCGuiChatInput::DrawAndCheck(int32_t maxLines) -> bool
     }
 
     int32_t extraLines = 0;
+    // A piece of the line at (TextX, lineY): handed to CLASSIC's words, or written into the picture.
+    const auto write = [this](int32_t lineY, std::string_view piece)
+    {
+        if (!MCClassicWords::Take(*InputFont, piece, GlobalX() + TextX, GlobalY() + lineY))
+        {
+            InputFont->WriteString(DisplayPort->Frame(), TextX, lineY, piece);
+        }
+    };
 
     if (!Text.empty())
     {
@@ -120,7 +153,7 @@ auto MCGuiChatInput::DrawAndCheck(int32_t maxLines) -> bool
         {
             if (draw)
             {
-                InputFont->WriteString(DisplayPort->Frame(), TextX, lineY, line.substr(0, static_cast<size_t>(fits)));
+                write(lineY, line.substr(0, static_cast<size_t>(fits)));
             }
 
             line.remove_prefix(static_cast<size_t>(fits));
@@ -131,7 +164,7 @@ auto MCGuiChatInput::DrawAndCheck(int32_t maxLines) -> bool
 
         if (draw)
         {
-            InputFont->WriteString(DisplayPort->Frame(), TextX, lineY, line);
+            write(lineY, line);
         }
     }
 
@@ -360,10 +393,24 @@ auto MCGuiChatWindow::Draw() -> void
         lineY -= chatLine.Height;
     }
 
-    for (const ChatLine& chatLine : ChatLines)
     {
-        formatter.Process(chatLine.Text, Port(), 0, lineY);
-        lineY += chatLine.Height;
+        // Port-only (Redux HD): in CLASSIC's battle, the lines in the menus' letters (MCClassicWords), cut at the box
+        // as the lines scrolled off its top were.
+        std::optional<MCClassicWords::MCClip> clip;
+
+        if (MCClassicWords::Catching())
+        {
+            clip.emplace(GlobalX(), GlobalY(), Width(), Height());
+            formatter.TakeAt = MCSmuti::MCScreenPoint{.X = GlobalX(), .Y = GlobalY()};
+        }
+
+        for (const ChatLine& chatLine : ChatLines)
+        {
+            formatter.Process(chatLine.Text, Port(), 0, lineY);
+            lineY += chatLine.Height;
+        }
+
+        formatter.TakeAt.reset();
     }
 
     MCGuiObject::Draw();

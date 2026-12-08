@@ -14,7 +14,7 @@ class MCGuiFont;
 /// Port-only (Redux HD; SPEC-menus.md, CLASSIC's first step): CLASSIC's words in the menus' letters, always on in CLASSIC
 /// (you, 7 Dec: "always on"; upstream's CLASSIC too). 1998's interface draws its pictures as it did; each word it would
 /// write in its bitmap letters (a callsign, a support's count, the status line, the map's timer, an objective's number,
-/// a page's lines, the chat) is handed here instead (<see cref="Take"/>) with its place on the screen, and this screen
+/// a page's lines, the chat's lines and its typed line) is handed here instead (<see cref="Take"/>) with its place on the screen, and this screen
 /// sets it there in Saira at the floor (Data, 9 units; a callsign Fine, unspaced), in 1998's colour, on 1998's ground.
 /// Nothing moves. It lives on the battle's own layer (MCRmlMenus::Deck) at the mission's unit, a game pixel, and takes
 /// no events: the battle's are the game's. Its elements are its own, a clip and its word for each word, made as more are
@@ -41,6 +41,7 @@ public:
     struct MCWord
     {
         std::string Cls;
+        /// <summary>Its letters as RML: the text, and a run 1998 wrote on in another colour a span of its own.</summary>
         std::string Text;
         /// <summary>A palette colour (<c>#rrggbb</c>), or none: its class's.</summary>
         std::string Colour;
@@ -87,6 +88,18 @@ public:
     static bool TakeCentred(const MCGuiFont& font, std::string_view text, int32_t left, int32_t width, int32_t y);
     /// <summary>The same for letters 1998 draws in the palette's colour <paramref name="color"/>.</summary>
     static bool TakeCentred(uint8_t color, std::string_view text, int32_t left, int32_t width, int32_t y);
+    /// <summary>
+    /// <paramref name="text"/>, which 1998 writes in <paramref name="font"/> right after the word taken last (a chat
+    /// line's text after its sender's name), set running on from it, as Saira's letters end rather than 1998's; whether
+    /// it was taken (none taken yet: not).
+    /// </summary>
+    static bool TakeAfter(const MCGuiFont& font, std::string_view text);
+    /// <summary>
+    /// The typed line's caret, which 1998 draws a line high after the last letter: right after the word taken last when
+    /// <paramref name="after"/> (the line's last), otherwise at screen point (<paramref name="x"/>, <paramref name="y"/>)
+    /// (the line is empty); whether it was taken.
+    /// </summary>
+    static bool TakeCaret(int32_t x, int32_t y, bool after);
 
     /// <summary>
     /// Tests only: 1998's bitmap letters while set (the screen isn't made), so the screens recorded before this step

@@ -9,8 +9,12 @@ div { display: block; pointer-events: none; }
 .word.callsign { font-size: var(--font-fine-battle); line-height: 8dp /* place */; letter-spacing: 0; }
 .word.number { font-size: var(--font-heading); line-height: 14dp /* place */; }
 .word.centre { text-align: center; }
-.word.blue { color: var(--c-cyan); }
-.word.green { color: var(--c-green); }
-.word.red { color: var(--c-red); }
-.word.grey { color: var(--c-dim); }
-.word.yellow { color: var(--c-yellow); }
+.word.blue, .word .blue { color: var(--c-cyan); }
+.word.green, .word .green { color: var(--c-green); }
+.word.red, .word .red { color: var(--c-red); }
+.word.grey, .word .grey { color: var(--c-dim); }
+.word.yellow, .word .yellow { color: var(--c-yellow); }
+.word .white { color: var(--c-white); }
+/* The typed line's caret: a line a letter high, a game pixel after the last letter, as 1998's. */
+.caret { display: inline-block; width: 1dp; height: 1em; margin-left: 1dp; vertical-align: text-bottom;
+         background-color: var(--c-white); }
