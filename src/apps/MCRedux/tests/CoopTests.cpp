@@ -6,6 +6,7 @@
 #include "MCTestGuest.h"
 #include "MCTwoGames.h"
 #include "RemadeScreens.h"
+#include "ScreenInput.h"
 #include "TestGame.h"
 #include "abl/MCAblCompiler.h"
 #include "abl/MCAblCoopLedger.h"
@@ -20,8 +21,14 @@
 #include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
 #include "engine/MCByteFlag.h"
+#include "camera/MCMainWindow.h"
+#include "gui/MCGuiGlobals.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
+#include "gui/MCUpdateDisplay.h"
+#include "iface/MCBattleModel.h"
+#include "iface/MCCoopBanner.h"
+#include "iface/MCTacticalInterface.h"
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
@@ -38,9 +45,11 @@
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCMechBay.h"
+#include "logistics/MCPauseScreen.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurPilotList.h"
+#include "logistics/MCQuestionWindow.h"
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCSaves.h"
@@ -60,6 +69,7 @@
 #include "main/MCMissionGlobals.h"
 #include "main/MCPrefs.h"
 #include "mission/MCCoopIds.h"
+#include "mission/MCCoopMission.h"
 #include "mission/MCDifficultySettings.h"
 #include "mission/MCMission.h"
 #include "mission/MCMissionEnd.h"
@@ -1710,6 +1720,8 @@ namespace
     constexpr std::string_view CoopBesidePort = "29134";
     constexpr std::string_view CoopDigestHitPort = "29075";
     constexpr std::string_view CoopPilotsPort = "29140";
+    /// <summary>Port-only (the workspace's SPEC-coop.md, "In the mission"): the pause, marks, strikes and abort test's.</summary>
+    constexpr std::string_view CoopTogetherPort = "29176";
     constexpr std::string_view CoopHostName = "BOB";
     constexpr std::string_view CoopGuestName = "ANN";
     constexpr std::string_view CoopGameName = "Co-op";
@@ -2131,11 +2143,14 @@ namespace
         DigestHit,
         /// <summary>The load, every seat's MechWarriors given their campaign's state on the host first (GiveSeatsCampaignPilots).</summary>
         Pilots,
+        /// <summary>Port-only ("In the mission"): 1-1 paused, marked, resumed, struck from the pool, then aborted (PlayTogetherAsHost).</summary>
+        Together,
     };
 
-    constexpr std::array<std::string_view, 18> CoopPlayNames{
-        "load",   "scripted",    "lossy",  "seats",      "orders",  "newer",    "fielded", "campaign",   "host-drop",
-        "resend", "destruction", "revive", "difficulty", "screens", "big-save", "beside",  "digest-hit", "pilots"};
+    constexpr std::array<std::string_view, 19> CoopPlayNames{
+        "load",     "scripted",  "lossy",      "seats",       "orders",  "newer",      "fielded",
+        "campaign", "host-drop", "resend",     "destruction", "revive",  "difficulty", "screens",
+        "big-save", "beside",    "digest-hit", "pilots",      "together"};
 
     std::string_view NameOf(MCCoopPlay play)
     {
@@ -4573,6 +4588,742 @@ namespace
         CHECK(ann.Passed());
     }
 
+    // ---- Port-only (Redux HD; the workspace's SPEC-coop.md, "In the mission"): the players' controls together ----
+
+    /// <summary>When, in the mission's seconds, the together test's host pauses: its start-up long over on both games.</summary>
+    constexpr float TogetherPauseAt = 3.0f;
+    /// <summary>The pool's strikes of each kind the together test gives every player's commander on both games.</summary>
+    constexpr int32_t TogetherStrikes = 2;
+    /// <summary>Frames a paused game is watched for, its time held (two seconds of the game's).</summary>
+    constexpr int32_t TogetherWatchFrames = 30;
+    /// <summary>Frames for a style's battle interface to be made and drawn before a shot.</summary>
+    constexpr int32_t StyleFrames = 3;
+    /// <summary>The supports the test's players call (MCBattleModel::SupportCommands): the host a small strike, the guest a sensor probe.</summary>
+    constexpr int32_t TogetherHostSupport = MCBattleModel::SupportCommands[0];
+    constexpr int32_t TogetherGuestSupport = MCBattleModel::SupportCommands[2];
+    /// <summary>1-1's Clan Uller by the mission's number (MCCoopIds::FromScript gives the game's), whose pilot ejects.</summary>
+    constexpr int32_t TogetherUllerPart = 896;
+    /// <summary>A mover's salvage roll before any (MCMover::SalvageRoll), and its status once blown apart (MCMover::Disable).</summary>
+    constexpr int32_t NotRolled = -999;
+    constexpr int32_t BlownApartStatus = 2;
+    /// <summary>The window the together test's games play in: the shots' 1920x1080.</summary>
+    constexpr int TogetherWindowWidth = 1920;
+    constexpr int TogetherWindowHeight = 1080;
+    /// <summary>CheckMouse's event for the mouse moving (MCScreenInput::SendMouse).</summary>
+    constexpr int32_t MouseMove = 7;
+    /// <summary>
+    /// The together test's words: the host's pause and mark (its mark's spot), the guest's mark, the guest's pool once
+    /// both strikes are named, the host's Uller as its salvage roll left it and the guest's sight of it alike, and the
+    /// guest's end.
+    /// </summary>
+    constexpr std::string_view TogetherPausedFile = "together-paused";
+    constexpr std::string_view TogetherMarkedFile = "together-marked";
+    constexpr std::string_view TogetherStruckFile = "together-struck";
+    constexpr std::string_view TogetherSalvageFile = "together-salvage";
+    constexpr std::string_view TogetherSalvageSeenFile = "together-salvage-seen";
+    constexpr std::string_view TogetherEndedFile = "together-ended";
+    /// <summary>The chat's lines both games show for the two strikes, and what a guest's game says at its end.</summary>
+    constexpr std::string_view HostStrikeLine = "BOB called a small artillery strike.";
+    constexpr std::string_view GuestStrikeLine = "ANN called a sensor probe.";
+    constexpr std::string_view TogetherEndedLine = "result 3 requested 0 session 1 results 1\n";
+
+    /// <summary>The interface style's name in a shot's name.</summary>
+    std::string_view StyleName(MCInterfaceStyle style)
+    {
+        return style == MCInterfaceStyle::Modern ? "modern" : "classic";
+    }
+
+    /// <summary>Player <paramref name="player"/>'s mark on this game's minimap now, if it shows one.</summary>
+    std::optional<MCMapMark> MarkOf(int32_t player)
+    {
+        const std::vector<MCMapMark>& marks = TacticalInterface()->Battle().MarksAt(std::chrono::steady_clock::now());
+        const auto mark = std::ranges::find(marks, player, &MCMapMark::PlayerNumber);
+        return mark != marks.end() ? std::optional(*mark) : std::nullopt;
+    }
+
+    /// <summary>Where commander <paramref name="player"/>'s first unit (its lance's) stands.</summary>
+    MCVector3D LanceSpot(int32_t player)
+    {
+        const int32_t lance = MCMover::FirstPartId + player * CommanderParts;
+
+        for (int32_t partId = lance; partId < lance + MCMoverGroup::MaxMovers; partId++)
+        {
+            if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+                mover != nullptr && mover->GetCommanderId() == player)
+            {
+                return mover->GetPosition();
+            }
+        }
+
+        FAIL(std::format("player {} has no unit in its lance", player));
+        return {};
+    }
+
+    /// <summary>A spot's words in the test's files: its X and Y, as sent.</summary>
+    std::string SpotWords(float x, float y)
+    {
+        return std::format("{} {}\n", x, y);
+    }
+
+    /// <summary>Every player's commander given the test's strikes of each kind the players call (the pool, alike on each).</summary>
+    void GiveTogetherStrikes()
+    {
+        for (int32_t player = 0; player < MCForces::MaxPlayerCommanders; player++)
+        {
+            if (const std::shared_ptr<MCCommander> commander = CommanderById(player); commander != nullptr)
+            {
+                commander->SetNumSmallStrikes(TogetherStrikes);
+                commander->SetNumSensorStrikes(TogetherStrikes);
+            }
+        }
+    }
+
+    /// <summary>Whether this game's chat has a line holding <paramref name="words"/>.</summary>
+    bool ChatHas(std::string_view words)
+    {
+        return std::ranges::any_of(TacticalInterface()->Battle().Chat,
+                                   [words](const std::string& line) { return line.contains(words); });
+    }
+
+    /// <summary>This game's pool as its own commander shows it: its small strikes and sensor probes left.</summary>
+    std::string PoolWords()
+    {
+        return std::format("small {} sensor {}\n", HomeCommander()->NumSmallStrikes, HomeCommander()->NumSensorStrikes);
+    }
+
+    /// <summary>The words of the file <paramref name="path"/>, empty before it's there.</summary>
+    std::string WordsSaid(const std::filesystem::path& path)
+    {
+        std::ifstream file(path);
+        return std::string(std::istreambuf_iterator<char>(file), {});
+    }
+
+    /// <summary>The pause shown over the mission, if any.</summary>
+    std::shared_ptr<MCPauseScreen> MissionPause()
+    {
+        return MCPauseScreen::Shows() ? MCRemadeTest::OnTop<MCPauseScreen>(MCRemadeTest::MCLayer::Mission) : nullptr;
+    }
+
+    /// <summary>The early end's question over the pause, if it shows.</summary>
+    std::shared_ptr<MCQuestionWindow> MissionQuestion()
+    {
+        return MCRemadeTest::OnTop<MCQuestionWindow>(MCRemadeTest::MCLayer::Mission);
+    }
+
+    /// <summary>1-1's Uller on this game.</summary>
+    std::shared_ptr<MCBattleMech> TogetherUller()
+    {
+        auto uller =
+            std::dynamic_pointer_cast<MCBattleMech>(GetMoverFromPartId(MCCoopIds::FromScript(TogetherUllerPart)));
+        REQUIRE(uller != nullptr);
+        return uller;
+    }
+
+    /// <summary>A unit's state as the salvage roll leaves it: disabled, or blown apart.</summary>
+    std::string SalvageWords(MCMover& mover)
+    {
+        return std::format("disabled {} status {}\n", mover.IsDisabled() != 0, mover.Status);
+    }
+
+    /// <summary>This game's battle in <paramref name="style"/>, drawn, saved as shot <paramref name="name"/>_style.</summary>
+    void ShotInStyle(MCInterfaceStyle style, std::string_view name)
+    {
+        TacticalInterface()->SetStyle(style);
+
+        for (int32_t frame = 0; frame < StyleFrames; frame++)
+        {
+            MCTwoGames::PacedFrame();
+        }
+
+        MCScreenInput::SaveWindowShot(std::format("{}_{}", name, StyleName(style)));
+    }
+
+    /// <summary>
+    /// The together test's guest: its game paused by the host's (its time held, a banner naming the host in either
+    /// style, no pause of its own to give), the host's mark on its minimap and its own sent back, the battle again at the
+    /// host's resume, a sensor probe called from the pool and both strikes named in its chat, the Uller's salvage as the
+    /// host's roll left it (this game rolling none), then the host's abort: the mission over as single player's loss
+    /// (3), this game still in the session, at the results.
+    /// </summary>
+    void PlayTogetherAsGuest(const std::filesystem::path& folder)
+    {
+        MCTwoGames::PlayTo("the host's pause", [] { return MCCoopMission::PausedByHost(); });
+        CHECK(GamePaused);
+        CHECK(!MCCoopMission::CanPause());
+        const std::shared_ptr<MCCoopBanner> banner = MCCoopBanner::Made();
+        REQUIRE(banner != nullptr);
+        GiveTogetherStrikes();
+        const float held = ScenarioTime;
+        bool stood = true;
+        const auto watched = [held, &stood](const std::function<bool()>& done)
+        {
+            return [held, &stood, done]
+            {
+                stood = stood && (!GamePaused || ScenarioTime == held);
+                return done();
+            };
+        };
+
+        // The host's mark, where the host said; this game's own sent back.
+        MCTwoGames::PlayTo(
+            "the host's mark",
+            watched([&folder]
+                    { return MarkOf(0).has_value() && std::filesystem::exists(folder / TogetherPausedFile); }));
+        const std::optional<MCMapMark> hosts = MarkOf(0);
+        REQUIRE(hosts.has_value());
+        CHECK_EQ(SpotWords(hosts->X, hosts->Y), WordsSaid(folder / TogetherPausedFile));
+        const MCVector3D spot = LanceSpot(HomeCommander()->GetId());
+        MCCoopMission::Mark(spot);
+        REQUIRE(MarkOf(1).has_value());
+        MCTwoGames::Say(folder / TogetherMarkedFile, SpotWords(spot.X, spot.Y));
+
+        // The banner over either style's battlefield, naming the host.
+        for (const MCInterfaceStyle style : {MCInterfaceStyle::Modern, MCInterfaceStyle::Classic})
+        {
+            MCTest::Scope scope(StyleName(style));
+            ShotInStyle(style, "coop_pause_banner");
+            CHECK(banner->PlateShown());
+            CHECK_EQ(banner->Words(), std::format("{} paused the mission.", CoopHostName));
+            stood = stood && ScenarioTime == held;
+        }
+
+        // Enter, 1998's way out of its pause, ends nothing here.
+        MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+
+        for (int32_t frame = 0; frame < TogetherWatchFrames && GamePaused; frame++)
+        {
+            MCTwoGames::PacedFrame();
+            stood = stood && (!GamePaused || ScenarioTime == held);
+        }
+
+        CHECK_EQ(Mission()->EndScenarioRequested, 0);
+        CHECK_EQ(ScenarioResult, 0u);
+
+        // RESUME on the host's game: the battle again here, the banner gone.
+        MCTwoGames::PlayTo("the host's resume", watched([] { return !GamePaused && !MCCoopMission::PausedByHost(); }));
+        CHECK(stood);
+        CHECK(!banner->PlateShown());
+
+        // A sensor probe from the pool: its strike and the host's named in the chat, the pool alike on both games.
+        MCTacticalInterface::CallStrike(TogetherGuestSupport, spot, nullptr, true, false, 0.0f);
+        MCTwoGames::PlayTo("both strikes in the chat",
+                           [] { return ChatHas(HostStrikeLine) && ChatHas(GuestStrikeLine); });
+        MCTwoGames::Say(folder / TogetherStruckFile, PoolWords());
+
+        // The Uller's salvage as the host's roll left it, this game rolling none.
+        const std::shared_ptr<MCBattleMech> uller = TogetherUller();
+        const std::filesystem::path salvage = folder / TogetherSalvageFile;
+        MCTwoGames::PlayTo("the Uller as the host's roll left it", [&uller, &salvage]
+                           { return std::filesystem::exists(salvage) && SalvageWords(*uller) == WordsSaid(salvage); });
+        CHECK_EQ(uller->SalvageRoll, NotRolled);
+        MCTwoGames::Say(folder / TogetherSalvageSeenFile, SalvageWords(*uller));
+
+        // The host's ABORT: the mission over for everyone, a loss; this game stays in the session for the results.
+        MCTwoGames::PlayTo("the host's abort", [] { return ScenarioResult != 0; });
+        CHECK_EQ(ScenarioResult, MCCoopMission::EarlyEndResult);
+        const int32_t requested = Mission()->EndScenarioRequested;
+        MCTwoGames::PlayTo("the results", [] { return Mission()->ResultsUp(); });
+        MCTwoGames::Say(folder / TogetherEndedFile,
+                        std::format("result {} requested {} session {} results {}\n", ScenarioResult, requested,
+                                    MCTestGuest::InSession() ? 1 : 0, Mission()->ResultsUp() ? 1 : 0));
+    }
+
+    /// <summary>
+    /// The together test's host: pauses 1-1 for both games from its pause (PAUSED, its time held) and marks its first
+    /// unit's spot, sees the guest's mark come back, resumes, marks the battlefield's middle with X (in either style),
+    /// calls a small strike from the pool, sees both strikes named on both games and the pool alike, ejects the Uller's
+    /// pilot and rolls its salvage as single player's, then ABORT MISSION: the question naming the mission (in either
+    /// style; CANCEL keeps the pause), and the mission over on both games as single player's loss, the guest still in
+    /// the session at the results.
+    /// </summary>
+    void PlayTogetherAsHost(const std::filesystem::path& folder, MCTestGuest::PeerProcess& ann)
+    {
+        MCTwoGames::PlayTo("the pause's moment", [] { return ScenarioTime >= TogetherPauseAt; });
+        REQUIRE(MCCoopMission::CanPause());
+        GiveTogetherStrikes();
+        MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+        MCTwoGames::PlayTo("the pause", [] { return MissionPause() != nullptr; });
+        const std::shared_ptr<MCPauseScreen> pause = MissionPause();
+        CHECK_EQ(MCRemadeTest::Words(*pause, "name"), "Paused");
+        CHECK_EQ(MCRemadeTest::Words(*pause, "leave"), "Abort mission");
+        CHECK(GamePaused);
+        CHECK(!TacticalInterface()->Battle().PausedBy.has_value());
+        const float held = ScenarioTime;
+        const float clock = ActualTime;
+        const MCVector3D spot = LanceSpot(HomeCommander()->GetId());
+        MCCoopMission::Mark(spot);
+        MCTwoGames::Say(folder / TogetherPausedFile, SpotWords(spot.X, spot.Y));
+
+        // The guest's mark, where it said, the battle and the script's clock held still meanwhile.
+        const std::filesystem::path marked = folder / TogetherMarkedFile;
+        MCTwoGames::PlayTo("the guest's mark", [&marked, &ann]
+                           { return (MarkOf(1).has_value() && std::filesystem::exists(marked)) || ann.Ended(); });
+        const std::optional<MCMapMark> guests = MarkOf(1);
+        REQUIRE(guests.has_value());
+        CHECK_EQ(SpotWords(guests->X, guests->Y), WordsSaid(marked));
+        CHECK_EQ(ScenarioTime, held);
+        CHECK_EQ(ActualTime, clock);
+
+        // RESUME.
+        MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+        MCTwoGames::PlayTo("the battle again", [] { return !GamePaused && MissionPause() == nullptr; });
+
+        // X over the battlefield's middle: this player's mark there, on the minimap in either style.
+        const std::shared_ptr<MCGuiObject> view = MainHolder()->GetActivePane();
+        REQUIRE(view != nullptr);
+        MCScreenInput::SendMouse(MouseMove, view->GlobalX() + view->Width() / 2, view->GlobalY() + view->Height() / 2,
+                                 false);
+        MCTwoGames::PacedFrame();
+        const std::optional<MCVector3D> under = TacticalInterface()->SpotUnder(MouseScreenX, MouseScreenY);
+        REQUIRE(under.has_value());
+        MCScreenInput::RealKey(SDL_SCANCODE_X);
+        MCTwoGames::PacedFrame();
+        const std::optional<MCMapMark> keyed = MarkOf(0);
+        REQUIRE(keyed.has_value());
+        CHECK_EQ(SpotWords(keyed->X, keyed->Y), SpotWords(under->X, under->Y));
+
+        for (const MCInterfaceStyle style : {MCInterfaceStyle::Modern, MCInterfaceStyle::Classic})
+        {
+            ShotInStyle(style, "coop_marks");
+        }
+
+        // A small strike from the pool where the host's first unit stands, the guest's sensor probe through this game.
+        MCTacticalInterface::CallStrike(TogetherHostSupport, LanceSpot(HomeCommander()->GetId()), nullptr, true, false,
+                                        0.0f);
+        const std::filesystem::path struck = folder / TogetherStruckFile;
+        MCTwoGames::PlayTo("both strikes named here and on the guest's game",
+                           [&struck, &ann]
+                           {
+                               return (ChatHas(HostStrikeLine) && ChatHas(GuestStrikeLine) &&
+                                       std::filesystem::exists(struck)) ||
+                                      ann.Ended();
+                           });
+        CHECK(ChatHas(HostStrikeLine));
+        CHECK(ChatHas(GuestStrikeLine));
+        CHECK_EQ(PoolWords(), std::format("small {} sensor {}\n", TogetherStrikes - 1, TogetherStrikes - 1));
+        CHECK_EQ(WordsSaid(struck), PoolWords());
+
+        // The Uller's pilot ejects: this game rolls its salvage as single player's, the guest's game rolling none.
+        const std::shared_ptr<MCBattleMech> uller = TogetherUller();
+        REQUIRE_EQ(uller->SalvageRoll, NotRolled);
+        uller->HandleEjection();
+        MCTwoGames::PlayTo("the Uller disabled", [&uller] { return uller->IsDisabled() != 0; });
+        CHECK(uller->SalvageRoll != NotRolled);
+        const bool salvaged = std::ranges::contains(TacticalInterface()->Battle().Salvage.Pins(),
+                                                    std::static_pointer_cast<MCGameObject>(uller));
+        CHECK((salvaged || uller->Status == BlownApartStatus));
+        MCTwoGames::Say(folder / TogetherSalvageFile, SalvageWords(*uller));
+        const std::filesystem::path seen = folder / TogetherSalvageSeenFile;
+        MCTwoGames::PlayTo("the guest's Uller", [&seen, &ann] { return std::filesystem::exists(seen) || ann.Ended(); });
+        CHECK_EQ(WordsSaid(seen), SalvageWords(*uller));
+
+        // ABORT MISSION asks first, the mission named (CANCEL keeps the pause), in either style.
+        for (const MCInterfaceStyle style : {MCInterfaceStyle::Modern, MCInterfaceStyle::Classic})
+        {
+            MCTest::Scope scope(StyleName(style));
+            TacticalInterface()->SetStyle(style);
+            MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+            MCTwoGames::PlayTo("the pause again", [] { return MissionPause() != nullptr; });
+            REQUIRE(MCRemadeTest::Press(*MissionPause(), "leave"));
+            MCTwoGames::PlayTo("the question", [] { return MissionQuestion() != nullptr; });
+            CHECK_EQ(MCRemadeTest::Words(*MissionQuestion(), "heading"), "Abort Operation 1, Mission 1 for everyone?");
+            CHECK_EQ(MCRemadeTest::Words(*MissionQuestion(), "yes"), "Abort");
+            ShotInStyle(style, "coop_end_early");
+            MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+            MCTwoGames::PlayTo("the pause, the question gone", [] { return MissionQuestion() == nullptr; });
+            CHECK(MissionPause() != nullptr);
+            CHECK(GamePaused);
+            CHECK_EQ(ScenarioResult, 0u);
+            MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+            MCTwoGames::PlayTo("the battle again", [] { return !GamePaused && MissionPause() == nullptr; });
+        }
+
+        // ABORT: the mission over on both games, a loss, nobody leaving the session.
+        MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+        MCTwoGames::PlayTo("the pause again", [] { return MissionPause() != nullptr; });
+        REQUIRE(MCRemadeTest::Press(*MissionPause(), "leave"));
+        MCTwoGames::PlayTo("the question", [] { return MissionQuestion() != nullptr; });
+        REQUIRE(MCRemadeTest::Press(*MissionQuestion(), "yes"));
+        CHECK_EQ(ScenarioResult, MCCoopMission::EarlyEndResult);
+        CHECK_EQ(Mission()->EndScenarioRequested, 0);
+        const std::filesystem::path ended = folder / TogetherEndedFile;
+        MCTwoGames::PlayTo("the guest's end", [&ended, &ann] { return std::filesystem::exists(ended) || ann.Ended(); });
+        CHECK_EQ(WordsSaid(ended), TogetherEndedLine);
+        CHECK(Mission()->ResultsUp());
+    }
+
+    // ---- Port-only (Redux HD; the workspace's SPEC-coop.md, "In the mission" and "Leaving"): three games ----
+
+    /// <summary>The three-game test's ports: BOB's room, and CAT's when it hosts the campaign again.</summary>
+    constexpr std::string_view CoopThreePort = "29170";
+    constexpr std::string_view CoopThreeRehostPort = "29179";
+    /// <summary>The three-game test's option naming a guest's game (ANN's or CAT's), and the third player's name.</summary>
+    constexpr std::string_view CoopThreeNameOption = "coop-three-name";
+    constexpr std::string_view CoopThirdName = "CAT";
+    constexpr size_t ThreePlayers = 3;
+    /// <summary>
+    /// The three-game test's words, each guest's with its name after: ANN seated (CAT then joins); a guest's save once
+    /// it holds the host's, before the mission, and kept after it; the host's pause and mark; a guest's mark, its sight
+    /// of all three, its pool once CAT's probe is named; CAT's room open again; ANN's save in it; CAT's checks done.
+    /// </summary>
+    constexpr std::string_view ThreeAnnSeatedSignal = "three-ann-seated";
+    constexpr std::string_view ThreeSaveFile = "three-save-";
+    constexpr std::string_view ThreeBeforeFile = "three-before-";
+    constexpr std::string_view ThreePausedFile = "three-paused";
+    constexpr std::string_view ThreeMarkedFile = "three-marked-";
+    constexpr std::string_view ThreeSawFile = "three-saw-";
+    constexpr std::string_view ThreeStruckFile = "three-struck-";
+    constexpr std::string_view ThreeKeptFile = "three-kept-";
+    constexpr std::string_view ThreeRehostingSignal = "three-rehosting";
+    constexpr std::string_view ThreeRejoinedFile = "three-rejoined";
+    constexpr std::string_view ThreeRehostedFile = "three-rehosted";
+    /// <summary>CAT's sensor probe, named in every game's chat.</summary>
+    constexpr std::string_view ThirdStrikeLine = "CAT called a sensor probe.";
+    /// <summary>
+    /// How old a player's own mark may grow before the three-game test marks again (a new mark replaces it), so that each
+    /// game shows all three at once however the three games' frames fall.
+    /// </summary>
+    constexpr std::chrono::seconds MarkRefresh{2};
+
+    /// <summary>The three-game test's file <paramref name="file"/> of player <paramref name="name"/>.</summary>
+    std::filesystem::path ThreeWord(const std::filesystem::path& folder, std::string_view file, std::string_view name)
+    {
+        return folder / std::format("{}{}", file, name);
+    }
+
+    /// <summary>The network's player number of <paramref name="name"/> on this game (its marks' colour).</summary>
+    int32_t PlayerNumberOf(std::string_view name)
+    {
+        const std::shared_ptr<MCFidpPlayer> player = MCTestGuest::PlayerNamed(name);
+        REQUIRE(player != nullptr);
+        return player->PlayerNumber;
+    }
+
+    /// <summary>This game's mark at <paramref name="spot"/> made again once it is <see cref="MarkRefresh"/> old.</summary>
+    void KeepMark(const MCVector3D& spot)
+    {
+        const std::optional<MCMapMark> own = MarkOf(MultiPlayer()->SessionManager->MyPlayer()->PlayerNumber);
+
+        if (!own.has_value() || std::chrono::steady_clock::now() - own->Made >= MarkRefresh)
+        {
+            MCCoopMission::Mark(spot);
+        }
+    }
+
+    /// <summary>Whether this game's minimap shows the marks of all three players, BOB's, ANN's and CAT's.</summary>
+    bool ShowsThreeMarks()
+    {
+        return std::ranges::all_of(std::array{CoopHostName, CoopGuestName, CoopThirdName},
+                                   [](std::string_view name) { return MarkOf(PlayerNumberOf(name)).has_value(); });
+    }
+
+    /// <summary>The briefing up, every 'Mech this seat may drop dropped, and the mission's load on every game.</summary>
+    void IntoThreeMission()
+    {
+        MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
+        IntoTheMission(DroppableUnits().size(), {});
+    }
+
+    /// <summary>
+    /// A guest's part of the three-game test, ANN's or CAT's (<paramref name="name"/>): seated in BOB's new campaign
+    /// in turn (ANN seat 1, then CAT seat 2), the host's save held; in 1-1, paused by the host under its banner, its
+    /// mark sent and all three shown, the battle again at the host's resume, CAT's probe named and the pool alike; then
+    /// the host's game gone: the mission ended, nothing applied, the copy kept the one from before. CAT hosts it again
+    /// from the briefing, ANN joins it in its own seat, and the room plays CAT's copy (the host's).
+    /// </summary>
+    void PlayThreeAsGuest(const std::filesystem::path& folder, std::string_view name)
+    {
+        const bool third = name == CoopThirdName;
+        const size_t seat = third ? 2 : 1;
+        MCTwoGames::HostEnded = folder / CoopHostEndedSignal;
+        REQUIRE(MCTestGame::StartLogistics());
+        MCTestGuest::OpenLan();
+        const std::filesystem::path before = third ? folder / ThreeAnnSeatedSignal : folder / CoopHostingSignal;
+        MCTwoGames::PlayTo("its turn to join", [&before] { return std::filesystem::exists(before); });
+        MCTestGuest::JoinFromLan(CoopThreePort, name);
+        MCTwoGames::PlayTo("the host's campaign", HoldsHostsCampaign);
+        CHECK_EQ(CoopSessionHeld().OwnSeat(), std::optional<size_t>(seat));
+        SayBytes(ThreeWord(folder, ThreeSaveFile, name), CoopSaveMade());
+
+        MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
+        const std::string id = CoopSessionHeld().Campaign.Id;
+        const int32_t mission = CoopSessionHeld().Campaign.Mission;
+        const std::vector<uint8_t> saved = CoopSaveMade();
+        IntoThreeMission();
+        SayBytes(ThreeWord(folder, ThreeBeforeFile, name), saved);
+
+        // The host's pause: held still under the banner naming BOB.
+        MCTwoGames::PlayTo("the host's pause", [] { return MCCoopMission::PausedByHost(); });
+        const std::shared_ptr<MCCoopBanner> banner = MCCoopBanner::Made();
+        REQUIRE(banner != nullptr);
+        CHECK(banner->PlateShown());
+        CHECK(banner->Words().contains(std::format("{} paused the mission.", CoopHostName)));
+        GiveTogetherStrikes();
+        const float held = ScenarioTime;
+        bool stood = true;
+        const MCVector3D spot = LanceSpot(HomeCommander()->GetId());
+        MCCoopMission::Mark(spot);
+        MCTwoGames::Say(ThreeWord(folder, ThreeMarkedFile, name), SpotWords(spot.X, spot.Y));
+        MCTwoGames::PlayTo("all three marks",
+                           [&]
+                           {
+                               KeepMark(spot);
+                               stood = stood && (!GamePaused || ScenarioTime == held);
+                               return ShowsThreeMarks() && std::filesystem::exists(folder / ThreePausedFile);
+                           });
+        std::istringstream paused(WordsSaid(folder / ThreePausedFile));
+        float hostX = 0.0f;
+        float hostY = 0.0f;
+        paused >> hostX >> hostY;
+        const std::optional<MCMapMark> hosts = MarkOf(PlayerNumberOf(CoopHostName));
+        REQUIRE(hosts.has_value());
+        CHECK_EQ(SpotWords(hosts->X, hosts->Y), SpotWords(hostX, hostY));
+        MCTwoGames::Say(ThreeWord(folder, ThreeSawFile, name), "1");
+        MCTwoGames::PlayTo("the host's resume",
+                           [&]
+                           {
+                               stood = stood && (!GamePaused || ScenarioTime == held);
+                               return !GamePaused && !MCCoopMission::PausedByHost();
+                           });
+        CHECK(stood);
+        CHECK(!banner->PlateShown());
+
+        // CAT's sensor probe from the pool, named on every game.
+        if (third)
+        {
+            MCTacticalInterface::CallStrike(TogetherGuestSupport, spot, nullptr, true, false, 0.0f);
+        }
+
+        MCTwoGames::PlayTo("CAT's probe in the chat", [] { return ChatHas(ThirdStrikeLine); });
+        MCTwoGames::Say(ThreeWord(folder, ThreeStruckFile, name), PoolWords());
+
+        // The host's game gone: the mission over here, nothing applied, the copy kept the one from before.
+        MCTwoGames::PlayTo("the host's game gone", [] { return MultiPlayer()->CoopHostGone; });
+        CHECK(!MCScenario::RunsScript());
+        MCTwoGames::PlayTo("the results", [] { return Mission()->ResultsUp(); });
+        CHECK_EQ(ScenarioResult, 0u);
+        const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
+        REQUIRE(results.has_value());
+        results->get().MoveOn();
+        MCTwoGames::PlayTo("the LAN games", MCTestGuest::OnLan);
+        const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(id);
+        REQUIRE(kept.has_value());
+        CHECK(*kept == saved);
+        SayBytes(ThreeWord(folder, ThreeKeptFile, name), *kept);
+
+        if (third)
+        {
+            // CAT hosts its copy again, at its mission: ANN, whom the campaign knows, sits in its own seat.
+            MCTestGuest::HostFromLan(std::format("127.0.0.1:{}", CoopThreeRehostPort), name, CoopGameName,
+                                     static_cast<int32_t>(ThreePlayers));
+            MCTwoGames::PlayTo("its own room", MCTestGuest::InRoom);
+            MCSessionManager& manager = *MultiPlayer()->SessionManager;
+            GlobalLog()->Room.Assign(manager.MyPlayerID, 1, 0);
+            REQUIRE(MCCoopSession::HostKept(id));
+            CHECK_EQ(CoopSessionHeld().Campaign.SeatOf(manager.MyPlayerID), std::optional<size_t>(seat));
+            CHECK_EQ(CoopSessionHeld().Campaign.Mission, mission);
+            std::ofstream(folder / ThreeRehostingSignal).put('1');
+            MCTwoGames::PlayTo("ANN in its own seat",
+                               []
+                               {
+                                   const std::shared_ptr<MCFidpPlayer> ann = MCTestGuest::PlayerNamed(CoopGuestName);
+                                   return ann != nullptr &&
+                                          CoopSessionHeld().Campaign.SeatOf(ann->Id) == std::optional<size_t>(1);
+                               });
+            GlobalLog()->Room.Assign(MCTestGuest::PlayerNamed(CoopGuestName)->Id, 1, 1);
+            const std::filesystem::path rejoined = folder / ThreeRejoinedFile;
+            MCTwoGames::PlayTo("ANN's save", [&rejoined] { return std::filesystem::exists(rejoined); });
+            const bool same = BytesSaid(rejoined) == CoopSaveMade();
+            CHECK(same);
+            MCTwoGames::Say(folder / ThreeRehostedFile,
+                            std::format("{}, ANN's save the host's: {}\n", RehostedLine(mission, CoopMission), same));
+            return;
+        }
+
+        // ANN joins CAT's room: seated by its key in its own seat, the room's save CAT's copy, the one from before.
+        MCTwoGames::PlayTo("CAT's room", [&folder] { return std::filesystem::exists(folder / ThreeRehostingSignal); });
+        MCTestGuest::JoinFromLan(CoopThreeRehostPort, name);
+        MCTwoGames::PlayTo("CAT's campaign", HoldsHostsCampaign);
+        CHECK_EQ(CoopSessionHeld().OwnSeat(), std::optional<size_t>(seat));
+        CHECK_EQ(CoopSessionHeld().Campaign.Id, id);
+        CHECK_EQ(CoopSessionHeld().Campaign.Mission, mission);
+        const std::vector<uint8_t> again = CoopSaveMade();
+        CHECK(again == saved);
+        SayBytes(folder / ThreeRejoinedFile, again);
+        MCTwoGames::PlayTo("CAT's checks", [&folder] { return std::filesystem::exists(folder / ThreeRehostedFile); });
+    }
+
+    /// <summary>
+    /// The host's part of the three-game test: BOB's new campaign in a room of three, ANN then CAT seated as they come,
+    /// every game holding its save; 1-1 loaded on all three, paused here (PAUSED, the time held) and marked, all three
+    /// marks shown on every game in three colours, resumed; CAT's probe named on every game and the pool alike; then
+    /// this game drops as a crash leaves it: each guest's mission ends, each keeps the copy from before, and CAT's room
+    /// hosts it again with ANN in its own seat, playing CAT's copy.
+    /// </summary>
+    void PlayThreeAsHost()
+    {
+        MCScratchFolder folder("mc_tests_coop_three", CoopThreePort);
+        // Before this game opens its sockets, which the peers would hold too.
+        std::vector<std::unique_ptr<MCTestGuest::PeerProcess>> guests;
+
+        for (const std::string_view name : {CoopGuestName, CoopThirdName})
+        {
+            guests.push_back(std::make_unique<MCTestGuest::PeerProcess>(
+                name, std::vector<std::pair<std::string, std::string>>{
+                          {std::string(CoopGuestFolderOption), MCFileSystem::ToUtf8(folder.Path())},
+                          {std::string(CoopThreeNameOption), std::string(name)}}));
+        }
+
+        struct MCHostEnd
+        {
+            std::filesystem::path Signal;
+            ~MCHostEnd() { std::ofstream(Signal).put('1'); }
+        } const ended{folder.Path() / CoopHostEndedSignal};
+        const auto guestEnded = [&guests]
+        { return std::ranges::any_of(guests, [](const auto& guest) { return guest->Ended(); }); };
+
+        // BOB's new campaign, ANN and then CAT seated as they come (seats 1 and 2), each holding its save.
+        REQUIRE(MCTestGame::StartLogistics());
+        MCTestGuest::OpenLan();
+        MCTestGuest::HostFromLan(std::format("127.0.0.1:{}", CoopThreePort), CoopHostName, CoopGameName,
+                                 static_cast<int32_t>(ThreePlayers));
+        MCTwoGames::PlayTo("the room", MCTestGuest::InRoom);
+        MCSessionManager& manager = *MultiPlayer()->SessionManager;
+        MCRoomModel& room = GlobalLog()->Room;
+        room.Assign(manager.MyPlayerID, 1, 0);
+        REQUIRE(MCCoopSession::HostNew(CoopStartFile));
+        std::ofstream(folder.Path() / CoopHostingSignal).put('1');
+
+        for (size_t seat = 1; seat < ThreePlayers; seat++)
+        {
+            const std::string_view name = seat == 1 ? CoopGuestName : CoopThirdName;
+            MCTwoGames::PlayTo(std::format("{} seated", name),
+                               [&]
+                               {
+                                   const std::shared_ptr<MCFidpPlayer> player = MCTestGuest::PlayerNamed(name);
+                                   return (player != nullptr && MCTestGuest::RoomShowsReady(player->Id) &&
+                                           CoopSessionHeld().Campaign.SeatOf(player->Id) == std::optional(seat)) ||
+                                          guestEnded();
+                               });
+            REQUIRE(MCTestGuest::PlayerNamed(name) != nullptr);
+            room.Assign(MCTestGuest::PlayerNamed(name)->Id, 1, static_cast<int32_t>(seat));
+
+            if (seat == 1)
+            {
+                std::ofstream(folder.Path() / ThreeAnnSeatedSignal).put('1');
+            }
+        }
+
+        MCTwoGames::PlayTo("the mission's data check",
+                           [&room] { return room.CanStart && MCTestGuest::DialogText().empty(); });
+        CHECK_EQ(PlayerNumberOf(CoopGuestName), 1);
+        CHECK_EQ(PlayerNumberOf(CoopThirdName), 2);
+        const std::vector<uint8_t> saved = CoopSaveMade();
+
+        for (const std::string_view name : {CoopGuestName, CoopThirdName})
+        {
+            const std::filesystem::path said = ThreeWord(folder.Path(), ThreeSaveFile, name);
+            MCTwoGames::PlayTo(std::format("{}'s save", name),
+                               [&said, &guestEnded] { return std::filesystem::exists(said) || guestEnded(); });
+            CHECK(BytesSaid(said) == saved);
+        }
+
+        const MCGuiHandle<MCRoomScreen> screen = RoomScreen();
+        REQUIRE(screen);
+        MCTwoGames::PlayTo("BEGIN PLANNING", [&screen] { return screen->Seen().CanBegin; });
+        screen->PressBegin();
+        const std::vector<uint8_t> before = CoopSaveMade();
+        IntoThreeMission();
+
+        for (const std::string_view name : {CoopGuestName, CoopThirdName})
+        {
+            const std::filesystem::path said = ThreeWord(folder.Path(), ThreeBeforeFile, name);
+            MCTwoGames::PlayTo(std::format("{}'s mission", name),
+                               [&said, &guestEnded] { return std::filesystem::exists(said) || guestEnded(); });
+            CHECK(BytesSaid(said) == before);
+        }
+
+        // The pause, and every player's mark on every game in its own colour.
+        MCTwoGames::PlayTo("the pause's moment", [] { return ScenarioTime >= TogetherPauseAt; });
+        GiveTogetherStrikes();
+        MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+        MCTwoGames::PlayTo("the pause", [] { return MissionPause() != nullptr; });
+        CHECK_EQ(MCRemadeTest::Words(*MissionPause(), "name"), "Paused");
+        const float held = ScenarioTime;
+        const MCVector3D spot = LanceSpot(HomeCommander()->GetId());
+        MCCoopMission::Mark(spot);
+        MCTwoGames::Say(folder.Path() / ThreePausedFile, SpotWords(spot.X, spot.Y));
+        const auto sawBoth = [&folder]
+        {
+            return std::ranges::all_of(
+                std::array{CoopGuestName, CoopThirdName}, [&folder](std::string_view name)
+                { return std::filesystem::exists(ThreeWord(folder.Path(), ThreeSawFile, name)); });
+        };
+
+        MCTwoGames::PlayTo("all three marks here and the guests'",
+                           [&]
+                           {
+                               KeepMark(spot);
+                               return (ShowsThreeMarks() && sawBoth()) || guestEnded();
+                           });
+        CHECK(ShowsThreeMarks());
+        CHECK_EQ(ScenarioTime, held);
+        const std::set<uint8_t> colours{MCCoopMission::MarkColor(0), MCCoopMission::MarkColor(1),
+                                        MCCoopMission::MarkColor(2)};
+        CHECK_EQ(colours.size(), ThreePlayers);
+
+        for (const std::string_view name : {CoopGuestName, CoopThirdName})
+        {
+            const std::optional<MCMapMark> mark = MarkOf(PlayerNumberOf(name));
+            REQUIRE(mark.has_value());
+            CHECK_EQ(SpotWords(mark->X, mark->Y), WordsSaid(ThreeWord(folder.Path(), ThreeMarkedFile, name)));
+        }
+
+        MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+        MCTwoGames::PlayTo("the battle again", [] { return !GamePaused && MissionPause() == nullptr; });
+
+        // CAT's probe, named on every game; the pool alike on all three.
+        const auto struck = [&folder]
+        {
+            return std::ranges::all_of(
+                std::array{CoopGuestName, CoopThirdName}, [&folder](std::string_view name)
+                { return std::filesystem::exists(ThreeWord(folder.Path(), ThreeStruckFile, name)); });
+        };
+
+        MCTwoGames::PlayTo("CAT's probe named on every game",
+                           [&] { return (ChatHas(ThirdStrikeLine) && struck()) || guestEnded(); });
+        CHECK(ChatHas(ThirdStrikeLine));
+        CHECK_EQ(PoolWords(), std::format("small {} sensor {}\n", TogetherStrikes, TogetherStrikes - 1));
+
+        for (const std::string_view name : {CoopGuestName, CoopThirdName})
+        {
+            CHECK_EQ(WordsSaid(ThreeWord(folder.Path(), ThreeStruckFile, name)), PoolWords());
+        }
+
+        // The drop: this game's links closed at once, as a crash does, and no frame again.
+        manager.HandsOn = true;
+        REQUIRE(manager.LeaveSession());
+        std::cout << std::format("  the host's game dropped at {:.0f} s\n", ScenarioTime);
+
+        for (size_t guest = 0; guest < guests.size(); guest++)
+        {
+            const std::string_view name = guest == 0 ? CoopGuestName : CoopThirdName;
+            const std::filesystem::path kept = ThreeWord(folder.Path(), ThreeKeptFile, name);
+            REQUIRE(WordWithoutFrames(kept, *guests[guest]));
+            CHECK(BytesSaid(kept) == before);
+        }
+
+        const std::filesystem::path rehosted = folder.Path() / ThreeRehostedFile;
+        REQUIRE(WordWithoutFrames(rehosted, *guests[1]));
+        CHECK_EQ(WordsSaid(rehosted),
+                 std::format("{}, ANN's save the host's: true\n", RehostedLine(CoopFirstMission, CoopMission)));
+
+        for (const std::unique_ptr<MCTestGuest::PeerProcess>& guest : guests)
+        {
+            CHECK(guest->Passed());
+        }
+    }
+
     /// <summary>
     /// The guest's game: joins the host's co-op room at <paramref name="port"/>, is seated in its campaign and takes its
     /// save, loads the mission, says the units it has, and plays on as <paramref name="play"/> says, saying its outcome.
@@ -4717,6 +5468,12 @@ namespace
         if (play == MCCoopPlay::Pilots)
         {
             MCTwoGames::Say(folder / CoopGuestPilotsFile, BattlePilotLines());
+            return;
+        }
+
+        if (play == MCCoopPlay::Together)
+        {
+            PlayTogetherAsGuest(folder);
             return;
         }
 
@@ -5113,6 +5870,13 @@ namespace
             return;
         }
 
+        if (play == MCCoopPlay::Together)
+        {
+            PlayTogetherAsHost(folder.Path(), ann);
+            CHECK(ann.Passed());
+            return;
+        }
+
         if (play == MCCoopPlay::Fielded)
         {
             CheckFielded(folder.Path(), changed);
@@ -5237,6 +6001,44 @@ TEST_CASE_ISOLATED("game: two games play 1-1 in co-op on the scripted orders, en
 TEST_CASE_ISOLATED("game: two games load a co-op mission, every player's MechWarriors with their campaign's skills")
 {
     PlayCoop(CoopPilotsPort, MCCoopPlay::Pilots);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "In the mission"): two games play 1-1 in co-op and use the
+/// players' controls together: the host's pause stops both (the guest's game held still under a banner naming the
+/// host), each player's mark shows on both minimaps, the host's resume lets both go, a strike each from the players'
+/// pool is named in both chats with its caller and the pool is alike on both, and the host's ABORT MISSION, asked
+/// first, ends the mission on both games as single player's loss, nobody leaving the session.
+/// </summary>
+TEST_CASE_ISOLATED("game: two co-op games pause, mark, strike and abort the mission together")
+{
+    PlayCoop(CoopTogetherPort, MCCoopPlay::Together);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "In the mission" and "Leaving"): three games, BOB hosting 1-1
+/// with ANN and CAT: the host's pause holds both guests' games under its banner, each player's mark shows on all three
+/// minimaps in its own colour, CAT's probe from the pool is named in every chat with the pool alike; then the host's
+/// game drops mid-mission: the mission ends on both guests' games, each keeping the copy from before, and CAT hosts it
+/// again from the briefing with ANN in its own seat, the room playing CAT's copy (the host's).
+/// </summary>
+TEST_CASE_ISOLATED("game: three co-op games pause and mark together, then go on from the dropped host's mission")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    if (const auto name = MCTest::Option(CoopThreeNameOption); name.has_value())
+    {
+        const auto folder = MCTest::Option(CoopGuestFolderOption);
+        REQUIRE(folder.has_value());
+        REQUIRE((*name == CoopGuestName || *name == CoopThirdName));
+        PlayThreeAsGuest(MCFileSystem::FromUtf8(*folder), *name);
+        return;
+    }
+
+    PlayThreeAsHost();
 }
 
 /// <summary>

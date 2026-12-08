@@ -1,74 +1,43 @@
 #include "stdafx.h"
-#include "MCMenusPictures.h"
 #include "MCTest.h"
 #include "MCTestGuest.h"
-#include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
-#include "camera/MCMainWindow.h"
-#include "gui/MCGuiGlobals.h"
-#include "gui/MCGuiPort.h"
-#include "gui/MCUpdateDisplay.h"
 #include "iface/MCBattleModel.h"
-#include "iface/MCCoopBanner.h"
 #include "iface/MCInterfaceTypes.h"
-#include "iface/MCKeyBindings.h"
 #include "iface/MCTacticalInterface.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCoopSession.h"
-#include "logistics/MCPauseScreen.h"
-#include "logistics/MCQuestionWindow.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCCoopMission.h"
-#include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
-#include "object/MCArtillery.h"
-#include "object/MCCommander.h"
-#include "object/MCForces.h"
 #include "object/MCMover.h"
-#include "object/MCObjectSystem.h"
 #include "platform/MCInput.h"
 #include "terrain/MCMinimap.h"
 #include "vfx/MCVfx.h"
 
 // Port-only (Redux HD; the workspace's SPEC-coop.md, "In the mission" and "Pause, ending early and marks"): a co-op
-// mission's own controls on one game: the host's pause and early end, a guest's banner while its host has paused, the
-// players' marks on the minimap, and the strikes' callers in the chat. Two and three games playing them together are
-// CoopTests.cpp's.
+// mission's own controls where one game shows them: the strikes' chat lines, a mark's life and its look on the
+// minimap, and the gate on the host's pause. Two and three games playing them together, over a co-op load, are
+// CoopTests.cpp's ("pause, mark, strike and abort", "three co-op games").
 
 namespace
 {
     /// <summary>A frame of the game's pace.</summary>
     constexpr float FrameSeconds = 1.0f / 15.0f;
-    /// <summary>Frames for the menus' layers to settle (a screen shown, laid out, drawn).</summary>
+    /// <summary>Frames for the battle's layers to settle (a style made, laid out, drawn).</summary>
     constexpr int32_t SettleFrames = 3;
-    /// <summary>Frames a paused mission is watched for (two seconds of the game's).</summary>
-    constexpr int32_t WatchFrames = 30;
     /// <summary>The most frames the battle's start-up takes.</summary>
     constexpr int32_t MostStartFrames = 200;
-
-    /// <summary>The players' names, and the host's seat's key.</summary>
-    constexpr std::string_view HostName = "BOB";
-    constexpr std::string_view HostKey = "bob-seat-key";
-    /// <summary>The session's places: a three-player co-op room's.</summary>
-    constexpr int32_t Places = 3;
-
-    /// <summary>The shots' window: the user's 1920x1080 (--shots).</summary>
-    constexpr int ShotWidth = 1920;
-    constexpr int ShotHeight = 1080;
-
-    /// <summary>CheckMouse's event for the mouse moving (SendMouse).</summary>
-    constexpr int32_t MouseMove = 7;
-
     /// <summary>The player's first 'Mech in mission 1 (part 0x200).</summary>
     constexpr int32_t PlayerMechPart = 0x200;
-
-    /// <summary>The early end's question for the campaign's first mission, and its act.</summary>
-    constexpr std::string_view FirstMissionQuestion = "Abort Operation 1, Mission 1 for everyone?";
-    constexpr std::string_view AbortAct = "Abort";
+    /// <summary>The co-op players' numbers whose marks the minimap test shows: three players'.</summary>
+    constexpr int32_t MarkedPlayers = 3;
+    /// <summary>How far apart, in the world's units, the minimap test's marks are made (a few of its pixels), the middle one's at the player's first 'Mech.</summary>
+    constexpr float MarkSpacing = 400.0f;
 
     /// <summary>Runs <paramref name="frames"/> frames of the game's pace.</summary>
     void Frames(int32_t frames)
@@ -79,32 +48,12 @@ namespace
         }
     }
 
-    /// <summary>The interface style's name in a shot's name.</summary>
-    std::string_view StyleName(MCInterfaceStyle style)
+    /// <summary>Mission 1 booted in <paramref name="style"/>, its start-up over (single player's).</summary>
+    void StartMissionOne(MCInterfaceStyle style)
     {
-        return style == MCInterfaceStyle::Modern ? "modern" : "classic";
-    }
-
-    /// <summary>
-    /// Mission 1 booted at the shots' window in <paramref name="style"/>, then made a co-op mission hosted here at
-    /// <paramref name="port"/> by BOB, seated in its campaign (at Operation 1, Mission 1), the mission started on every
-    /// game (<paramref name="started"/>: its start sent; not yet, the host waiting on a game's load), its start-up over;
-    /// a co-op mission's banner read as its load reads it. The game.
-    /// </summary>
-    std::shared_ptr<MCMultiPlayer> HostCoopMission(std::string_view port, MCInterfaceStyle style, bool started = true)
-    {
-        MCTestGame::BootOptions.WindowWidth = ShotWidth;
-        MCTestGame::BootOptions.WindowHeight = ShotHeight;
         MCTestGame::BootOptions.Started = [style] { GInterfaceStyle = std::to_underlying(style); };
         REQUIRE(MCTestGame::StartMission(1));
         MCTestGame::ParkCursor();
-        const std::shared_ptr<MCMultiPlayer> game = MCTestGuest::HostMatch(port, HostName, "COOPMISSION", Places);
-        REQUIRE(game != nullptr);
-        MCSetMatchFeaturesInForce(MCMatchFeature::Coop);
-        game->InMission = started;
-        game->CoopSession = std::make_shared<MCCoopSession>();
-        REQUIRE(game->CoopSession->Campaign.Seat(HostKey, HostName, game->SessionManager->MyPlayer()->Id).has_value());
-        MCCoopBanner::ReadAhead();
 
         for (int32_t frame = 0; frame < MostStartFrames && (Scenario()->StartingUp || Turn <= Scenario()->StartUpTurns);
              frame++)
@@ -114,13 +63,6 @@ namespace
 
         REQUIRE(!Scenario()->StartingUp);
         REQUIRE(Turn > Scenario()->StartUpTurns);
-        return game;
-    }
-
-    /// <summary>The pause over the mission, if it shows.</summary>
-    std::shared_ptr<MCPauseScreen> ShownPause()
-    {
-        return MCPauseScreen::Shows() ? MCRemadeTest::OnTop<MCPauseScreen>(MCRemadeTest::MCLayer::Mission) : nullptr;
     }
 
     /// <summary>The minimap's objects as drawn now onto a canvas of its pane: the canvas.</summary>
@@ -138,10 +80,19 @@ namespace
         return canvas;
     }
 
-    /// <summary>How many of <paramref name="canvas"/>'s pixels are <paramref name="color"/>.</summary>
-    size_t Colored(const MCWindow& canvas, uint8_t color)
+    /// <summary>How many of the minimap's pixels, drawn now, are each marked player's colour.</summary>
+    std::array<size_t, MarkedPlayers> MarkPixels()
     {
-        return static_cast<size_t>(std::ranges::count(canvas.Bytes(), color));
+        const std::shared_ptr<MCWindow> canvas = DrawnMinimap();
+        std::array<size_t, MarkedPlayers> pixels{};
+
+        for (int32_t player = 0; player < MarkedPlayers; player++)
+        {
+            pixels[static_cast<size_t>(player)] =
+                static_cast<size_t>(std::ranges::count(canvas->Bytes(), MCCoopMission::MarkColor(player)));
+        }
+
+        return pixels;
     }
 }
 
@@ -189,272 +140,114 @@ TEST_CASE("co-op: a mark's ring closes in, then holds until its few seconds end"
 }
 
 /// <summary>
-/// A co-op mission's host pauses it for everyone from the pause (Escape), once every game has loaded it: before its start
-/// went to every game, Escape opens MENU, the battle playing on; after, PAUSED, the battle stopped (its time held) and
-/// ABORT MISSION its way out. Resume lets it go.
+/// The co-op host's pause waits until every game has loaded the mission (its start sent to every game, the start-up
+/// over), and is the host's alone: a guest's game can't pause it. Marks are a seated player's, in a co-op mission every
+/// game has loaded.
+/// No frame runs with the session up: mission 1 is single player's load, which a co-op host's updates can't carry.
 /// </summary>
-TEST_CASE_ISOLATED("game: a co-op host's pause stops the mission, refused until every game has loaded it")
+TEST_CASE_ISOLATED("game: a co-op host's pause is refused until every game has loaded the mission")
 {
     if (!MCTestGame::Available())
     {
         return;
     }
 
-    const std::shared_ptr<MCMultiPlayer> game = HostCoopMission("29171", MCInterfaceStyle::Modern, false);
-
-    // Not every game has loaded it: MENU, as a match's, the mission going on.
+    constexpr std::string_view HostName = "BOB";
+    constexpr std::string_view HostKey = "bob-seat-key";
+    constexpr int32_t Places = 3;
+    StartMissionOne(MCInterfaceStyle::Classic);
     CHECK(!MCCoopMission::CanPause());
-    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
-    Frames(SettleFrames);
-    std::shared_ptr<MCPauseScreen> pause = ShownPause();
-    REQUIRE(pause != nullptr);
-    CHECK_EQ(MCRemadeTest::Words(*pause, "name"), "Menu");
-    CHECK(!GamePaused);
-    pause->Resume();
-    Frames(SettleFrames);
+    CHECK(!MCCoopMission::CanMark());
 
-    // Every game has: PAUSED, the battle held still.
+    const std::shared_ptr<MCMultiPlayer> game = MCTestGuest::HostMatch("29171", HostName, "COOPMISSION", Places);
+    REQUIRE(game != nullptr);
+    MCSetMatchFeaturesInForce(MCMatchFeature::Coop);
+    game->CoopSession = std::make_shared<MCCoopSession>();
+    REQUIRE(game->CoopSession->Campaign.Seat(HostKey, HostName, game->SessionManager->MyPlayer()->Id).has_value());
+
+    // Not every game has loaded it: refused, and no mark yet.
+    game->InMission = false;
+    CHECK(!MCCoopMission::CanPause());
+    CHECK(!MCCoopMission::CanMark());
+
+    // Every game has: the host's, and a seated player's mark.
     game->InMission = true;
-    REQUIRE(MCCoopMission::CanPause());
-    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
-    Frames(SettleFrames);
-    pause = ShownPause();
-    REQUIRE(pause != nullptr);
-    CHECK_EQ(MCRemadeTest::Words(*pause, "name"), "Paused");
-    CHECK_EQ(MCRemadeTest::Words(*pause, "leave"), "Abort mission");
-    CHECK(GamePaused);
-    const float held = ScenarioTime;
-    const float clock = ActualTime;
-    Frames(WatchFrames);
-    CHECK_EQ(ScenarioTime, held);
-    CHECK_EQ(ActualTime, clock);
+    CHECK(MCCoopMission::CanPause());
+    CHECK(MCCoopMission::CanMark());
 
-    // RESUME: the battle again.
-    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
-    Frames(WatchFrames);
-    CHECK(!MCPauseScreen::Shows());
-    CHECK(!GamePaused);
-    CHECK(ScenarioTime > held);
+    // Never a guest's.
+    game->IsServer = 0;
+    CHECK(!MCCoopMission::CanPause());
+    game->IsServer = 1;
+
+    // Outside co-op: neither.
+    MCSetMatchFeaturesInForce(0);
+    CHECK(!MCCoopMission::CanPause());
+    CHECK(!MCCoopMission::CanMark());
 }
 
 /// <summary>
-/// The co-op host's ABORT MISSION asks whether to end the mission, named, for everyone; CANCEL keeps the pause, ABORT
-/// ends it on every game as single player's loss (3), the pause let go, the host still in the session for the results.
-/// With --shots, the question over each style's battlefield at 1920x1080.
+/// Each player's mark shows on the minimap in their colour, a ring and a dot, in both styles, three players' at once
+/// in three colours, until its few seconds end; outside a co-op mission X marks nothing.
 /// </summary>
-TEST_CASE_ISOLATED("game: a co-op host's ABORT MISSION asks first, then ends the mission for everyone as a loss")
+TEST_CASE_ISOLATED("game: each co-op player's mark shows on the minimap in their colour for a few seconds")
 {
     if (!MCTestGame::Available())
     {
         return;
     }
 
-    HostCoopMission("29172", MCInterfaceStyle::Modern);
+    StartMissionOne(MCInterfaceStyle::Modern);
+    const std::shared_ptr<MCMover> mech = GetMoverFromPartId(PlayerMechPart);
+    REQUIRE(mech != nullptr);
+    std::set<uint8_t> colours;
 
-    for (const MCInterfaceStyle style : {MCInterfaceStyle::Modern, MCInterfaceStyle::Classic})
+    for (int32_t player = 0; player < MarkedPlayers; player++)
     {
-        TacticalInterface()->SetStyle(style);
-        Frames(SettleFrames);
-        MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
-        Frames(SettleFrames);
-        const std::shared_ptr<MCPauseScreen> pause = ShownPause();
-        REQUIRE(pause != nullptr);
-        REQUIRE(MCRemadeTest::Press(*pause, "leave"));
-        Frames(SettleFrames);
-        const std::shared_ptr<MCQuestionWindow> question =
-            MCRemadeTest::OnTop<MCQuestionWindow>(MCRemadeTest::MCLayer::Mission);
-        REQUIRE(question != nullptr);
-        CHECK_EQ(MCRemadeTest::Words(*question, "heading"), std::string(FirstMissionQuestion));
-        CHECK_EQ(MCRemadeTest::Words(*question, "yes"), std::string(AbortAct));
-        MCScreenInput::SaveWindowShot(std::format("coop_end_early_{}", StyleName(style)));
-
-        // CANCEL (Escape): the pause again, the mission still paused.
-        MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
-        Frames(SettleFrames);
-        CHECK(MCRemadeTest::OnTop<MCPauseScreen>(MCRemadeTest::MCLayer::Mission) == pause);
-        CHECK(GamePaused);
-        CHECK_EQ(ScenarioResult, 0u);
-        pause->Resume();
-        Frames(SettleFrames);
+        colours.insert(MCCoopMission::MarkColor(player));
     }
 
-    // ABORT: the mission over for everyone, a loss; nobody leaves the session.
-    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
-    Frames(SettleFrames);
-    const std::shared_ptr<MCPauseScreen> pause = ShownPause();
-    REQUIRE(pause != nullptr);
-    REQUIRE(MCRemadeTest::Press(*pause, "leave"));
-    Frames(SettleFrames);
-    const std::shared_ptr<MCQuestionWindow> question =
-        MCRemadeTest::OnTop<MCQuestionWindow>(MCRemadeTest::MCLayer::Mission);
-    REQUIRE(question != nullptr);
-    REQUIRE(MCRemadeTest::Press(*question, "yes"));
-    CHECK_EQ(ScenarioResult, MCCoopMission::EarlyEndResult);
-    CHECK_EQ(Mission()->EndScenarioRequested, 0);
-    CHECK(!GamePaused);
-    Frames(SettleFrames);
-    CHECK(Mission()->ResultsUp());
-    CHECK(MultiPlayer() != nullptr);
-    CHECK(MultiPlayer()->SessionManager != nullptr);
-}
-
-/// <summary>
-/// A co-op guest's game paused by its host: the battle held still, a banner at the top of the battlefield naming the
-/// host, in both styles, 1998's PAUSED shape not drawn and Enter (1998's way out of its pause) aborting nothing; the
-/// pause's end lets the battle go and takes the banner away, as the mission's end does. With --shots, the banner over
-/// each style's battlefield at 1920x1080.
-/// </summary>
-TEST_CASE_ISOLATED("game: a co-op guest's game paused by its host holds still under a banner naming the host")
-{
-    if (!MCTestGame::Available())
-    {
-        return;
-    }
-
-    const std::shared_ptr<MCMultiPlayer> game = HostCoopMission("29173", MCInterfaceStyle::Modern);
-    const uint32_t hostId = game->SessionManager->MyPlayer()->Id;
-    const std::shared_ptr<MCCoopBanner> banner = MCCoopBanner::Made();
-    REQUIRE(banner != nullptr);
-    CHECK(!banner->PlateShown());
-
-    for (const MCInterfaceStyle style : {MCInterfaceStyle::Modern, MCInterfaceStyle::Classic})
-    {
-        TacticalInterface()->SetStyle(style);
-        Frames(SettleFrames);
-        MCCoopMission::TakePause(hostId, true);
-        Frames(SettleFrames);
-        CHECK(GamePaused);
-        CHECK(MCCoopMission::PausedByHost());
-        REQUIRE(TacticalInterface()->Battle().PausedBy.has_value());
-        CHECK_EQ(TacticalInterface()->Battle().PausedBy->Name, std::string(HostName));
-        CHECK(banner->PlateShown());
-        CHECK(banner->Words().contains(std::string(HostName)));
-        CHECK(banner->Words().contains("paused the mission."));
-        MCScreenInput::SaveWindowShot(std::format("coop_pause_banner_{}", StyleName(style)));
-
-        const float held = ScenarioTime;
-        MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
-        Frames(WatchFrames);
-        CHECK_EQ(ScenarioTime, held);
-        CHECK_EQ(Mission()->EndScenarioRequested, 0);
-
-        MCCoopMission::TakePause(hostId, false);
-        Frames(WatchFrames);
-        CHECK(!GamePaused);
-        CHECK(!banner->PlateShown());
-        CHECK(ScenarioTime > held);
-    }
-
-    // The mission's end takes a pause still held (its host's game gone) and the banner with it.
-    MCCoopMission::TakePause(hostId, true);
-    MCCoopMission::MissionEnding();
-    CHECK(!GamePaused);
-    CHECK(!TacticalInterface()->Battle().PausedBy.has_value());
-    CHECK(MCCoopBanner::Made() == nullptr);
-}
-
-/// <summary>
-/// A seated player's mark: X marks the spot under the mouse on the battlefield (or the minimap), on the minimap in the
-/// player's colour, a ring and a dot, until its few seconds end; a player with no seat marks nothing, and outside a
-/// co-op mission X marks nothing. With --shots, the mark on each style's minimap at 1920x1080.
-/// </summary>
-TEST_CASE_ISOLATED("game: a co-op player's mark shows on the minimap in their colour for a few seconds")
-{
-    if (!MCTestGame::Available())
-    {
-        return;
-    }
-
-    HostCoopMission("29174", MCInterfaceStyle::Modern);
+    CHECK_EQ(colours.size(), static_cast<size_t>(MarkedPlayers));
     MCBattleModel& battle = TacticalInterface()->Battle();
-    const uint8_t hostColor = MCCoopMission::MarkColor(0);
-    CHECK(hostColor != MCCoopMission::MarkColor(1));
-    CHECK(hostColor != MCCoopMission::MarkColor(2));
 
     for (const MCInterfaceStyle style : {MCInterfaceStyle::Modern, MCInterfaceStyle::Classic})
     {
+        MCTest::Scope scope(style == MCInterfaceStyle::Modern ? "MODERN" : "CLASSIC");
         TacticalInterface()->SetStyle(style);
         Frames(SettleFrames);
         battle.ClearMarks();
-        const size_t before = Colored(*DrawnMinimap(), hostColor);
+        const std::array<size_t, MarkedPlayers> before = MarkPixels();
+        const auto now = std::chrono::steady_clock::now();
 
-        // X over the battlefield's middle: a mark there, the host's.
-        const std::shared_ptr<MCGuiObject> pane = MainHolder()->GetActivePane();
-        REQUIRE(pane != nullptr);
-        MCScreenInput::SendMouse(MouseMove, pane->GlobalX() + pane->Width() / 2, pane->GlobalY() + pane->Height() / 2,
-                                 false);
-        Frames(1);
-        const std::optional<MCVector3D> spot = TacticalInterface()->SpotUnder(MouseScreenX, MouseScreenY);
-        REQUIRE(spot.has_value());
-        MCScreenInput::RealKey(SDL_SCANCODE_X);
-        Frames(1);
-        const std::vector<MCMapMark>& marks = battle.MarksAt(std::chrono::steady_clock::now());
-        REQUIRE_EQ(marks.size(), size_t{1});
-        CHECK_EQ(marks[0].PlayerNumber, 0);
-        CHECK(std::fabs(marks[0].X - spot->X) < 1.0f);
-        CHECK(std::fabs(marks[0].Y - spot->Y) < 1.0f);
-        CHECK(Colored(*DrawnMinimap(), hostColor) > before);
-        Frames(SettleFrames);
-        MCScreenInput::SaveWindowShot(std::format("coop_mark_{}", StyleName(style)));
+        for (int32_t player = 0; player < MarkedPlayers; player++)
+        {
+            battle.AddMark({.X = mech->GetPosition().X + static_cast<float>(player - 1) * MarkSpacing,
+                            .Y = mech->GetPosition().Y,
+                            .PlayerNumber = player,
+                            .Made = now});
+        }
 
-        // Its few seconds over: gone.
-        battle.AddMark({.X = spot->X,
-                        .Y = spot->Y,
-                        .PlayerNumber = 0,
-                        .Made = std::chrono::steady_clock::now() - MCBattleModel::MarkLife});
-        CHECK(Colored(*DrawnMinimap(), hostColor) == before);
+        const std::array<size_t, MarkedPlayers> marked = MarkPixels();
+
+        for (size_t player = 0; player < before.size(); player++)
+        {
+            CHECK(marked[player] > before[player]);
+        }
+
+        // Their few seconds over: gone.
+        for (int32_t player = 0; player < MarkedPlayers; player++)
+        {
+            battle.AddMark({.X = mech->GetPosition().X,
+                            .Y = mech->GetPosition().Y,
+                            .PlayerNumber = player,
+                            .Made = now - MCBattleModel::MarkLife});
+        }
+
+        CHECK(MarkPixels() == before);
     }
 
-    // A player with no seat marks nothing.
-    const MCVector3D unitSpot = GetMoverFromPartId(PlayerMechPart)->GetPosition();
-    constexpr uint32_t Unseated = 0x7fff;
-    CHECK(!MCCoopMission::TakeMark(Unseated, unitSpot));
-    CHECK(battle.MarksAt(std::chrono::steady_clock::now()).empty());
-
-    // Outside co-op, X marks nothing.
-    MCSetMatchFeaturesInForce(0);
+    // Single player's: X marks nothing.
     MCScreenInput::RealKey(SDL_SCANCODE_X);
     Frames(1);
     CHECK(battle.MarksAt(std::chrono::steady_clock::now()).empty());
-}
-
-/// <summary>
-/// A strike from the co-op players' pool is named in the chat with its caller and the strike, in both styles' chat
-/// (the battle model's); one outside co-op, a commander's own, names nobody.
-/// </summary>
-TEST_CASE_ISOLATED("game: a co-op strike from the players' pool is named in the chat with its caller")
-{
-    if (!MCTestGame::Available())
-    {
-        return;
-    }
-
-    constexpr int32_t SmallStrike = 0;
-    constexpr int32_t SensorProbe = 2;
-    constexpr int32_t NominalTime = -1;
-    constexpr int32_t Pool = 2;
-    HostCoopMission("29175", MCInterfaceStyle::Classic);
-    const std::shared_ptr<MCMover> mech = GetMoverFromPartId(PlayerMechPart);
-    REQUIRE(mech != nullptr);
-    const std::shared_ptr<MCCommander> host = CommanderById(0);
-    REQUIRE(host != nullptr);
-    host->SetNumSmallStrikes(Pool);
-    host->SetNumSensorStrikes(Pool);
-    const std::vector<std::string>& chat = TacticalInterface()->Battle().Chat;
-
-    CallArtillery(host->GetId(), SmallStrike, mech->GetPosition(), NominalTime, 0);
-    REQUIRE(!chat.empty());
-    CHECK(chat.back().contains("BOB called a small artillery strike."));
-    TacticalInterface()->SetStyle(MCInterfaceStyle::Modern);
-    Frames(SettleFrames);
-    CallArtillery(host->GetId(), SensorProbe, mech->GetPosition(), NominalTime, 0);
-    CHECK(chat.back().contains("BOB called a sensor probe."));
-    CHECK_EQ(host->NumSmallStrikes, Pool - 1);
-    CHECK_EQ(host->NumSensorStrikes, Pool - 1);
-
-    // A commander's own strike outside co-op: no line.
-    MCSetMatchFeaturesInForce(0);
-    const size_t lines = chat.size();
-    CallArtillery(host->GetId(), SmallStrike, mech->GetPosition(), NominalTime, 0);
-    CHECK_EQ(chat.size(), lines);
 }

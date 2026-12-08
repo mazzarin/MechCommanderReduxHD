@@ -9,6 +9,7 @@
 
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/ElementText.h>
 #include <RmlUi/Core/StringUtilities.h>
 
 namespace
@@ -115,7 +116,29 @@ bool MCCoopBanner::PlateShown() const
 std::string MCCoopBanner::Words() const
 {
     const MCOptionalRef<Rml::Element> plate = ElementById(PlateId);
-    return plate.has_value() ? plate->get().GetInnerRML() : std::string();
+
+    if (!plate.has_value())
+    {
+        return {};
+    }
+
+    // Its text as read, in order: the name's span and the words after it.
+    std::string words;
+    const std::function<void(Rml::Element&)> read = [&words, &read](Rml::Element& element)
+    {
+        if (const auto* const text = dynamic_cast<const Rml::ElementText*>(&element); text != nullptr)
+        {
+            words += text->GetText();
+        }
+
+        for (int child = 0; child < element.GetNumChildren(); ++child)
+        {
+            read(*element.GetChild(child));
+        }
+    };
+
+    read(plate->get());
+    return words;
 }
 
 void MCCoopBanner::OnLoaded(Rml::ElementDocument& /*document*/)
