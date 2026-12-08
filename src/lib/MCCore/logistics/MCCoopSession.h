@@ -245,6 +245,13 @@ public:
     static void MissionEnded();
 
     /// <summary>
+    /// A co-op campaign's mission's results screen (MCMissionEnd::Gather, every game's): each seat's fielded 'Mechs'
+    /// MechWarriors given the experience <paramref name="scenarioResult"/> brings them, as single player's results give
+    /// its pilots theirs (ApplyMissionExperience: a won mission's skill-ups), before the host gathers its results.
+    /// </summary>
+    static void GiveExperience(uint32_t scenarioResult);
+
+    /// <summary>
     /// The host's way back from a co-op mission begins, the mission still there (MCMission::EndScenarioLeavingWayBack):
     /// a win's results gathered as single player's are (<see cref="AfterMission"/>), each seat's file written: its own
     /// units' 'Mechs and MechWarriors as they ended (a unit handed over mid-mission still its seat's), its share of the

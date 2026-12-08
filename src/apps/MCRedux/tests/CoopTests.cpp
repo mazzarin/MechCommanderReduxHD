@@ -2894,7 +2894,8 @@ namespace
 
     /// <summary>
     /// The campaign test's experience: each fielded 'Mech's MechWarrior given its gunnery's rank in skill points more,
-    /// so a won mission's results raise its gunnery (MCMissionResults' ApplySkillUps) whatever its battle earns.
+    /// so a won mission's results raise its gunnery (MCCoopSession::GiveExperience, single player's skill-ups) whatever
+    /// its battle earns.
     /// </summary>
     void GiveFieldedExperience(const MCCoopSession& session)
     {
@@ -2915,7 +2916,8 @@ namespace
     /// MCMissionLogisticsBridge::CoopSeatResultsWriter and MissionResultsWarriorProfileWriter, the seat read back):
     /// each fielded 'Mech's MechWarrior went into the mission with its seat's skills (<paramref name="before"/>, against
     /// its battle pilot's at the start, <paramref name="started"/>), and its seat holds those skills plus what it earned
-    /// (its battle pilot's at the results, <paramref name="ended"/>, less its start) and its skill points left at the
+    /// (its battle pilot's at the results, its skill-ups given, <paramref name="ended"/>, less its start) and its skill
+    /// points left at the
     /// results; each one's gunnery risen (GiveFieldedExperience). One killed in the mission has left its seat.
     /// </summary>
     void CheckPilotsEarned(MCCoopSession& session, const std::vector<MCSeatHeld>& before,

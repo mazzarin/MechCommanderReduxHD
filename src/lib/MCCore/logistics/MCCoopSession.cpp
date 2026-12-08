@@ -21,6 +21,7 @@
 #include "main/MCSystemConfig.h"
 #include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
+#include "mission/MCMissionResults.h"
 #include "mission/MCScenario.h"
 #include "network/MCInternetCopy.h"
 #include "network/MCMultiPlayer.h"
@@ -1818,6 +1819,42 @@ void MCCoopSession::MissionEnded()
     SDL_Log("Co-op: campaign %s's mission %d ended (result %u) with %zu of its %zu seats' players",
             session.Campaign.Id.c_str(), session.Campaign.Mission, ScenarioResult, session._Finishers->size(),
             session.Campaign.Seats.size());
+}
+
+void MCCoopSession::GiveExperience(uint32_t scenarioResult)
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || !Playing() || Scenario() == nullptr)
+    {
+        return;
+    }
+
+    for (const MCCoopFielded& unit : current->get().Fielded)
+    {
+        if (unit.Kind != MCCoopUnitKind::Mech)
+        {
+            continue;
+        }
+
+        const std::shared_ptr<MCMover> mover = GetMoverFromPartId(unit.PartId);
+        const std::shared_ptr<MCMechWarrior> pilot =
+            MCMissionLogisticsBridge::ScenarioWarrior(static_cast<uint32_t>(unit.Warrior));
+
+        if (mover == nullptr || mover->ObjectClass != MCObjectClass::BattleMech || pilot == nullptr)
+        {
+            SDL_Log("Co-op: seat %zu's 'Mech %s (unit %d, part id %d) isn't in the mission at its results: its "
+                    "MechWarrior gains nothing",
+                    unit.Seat, unit.Name.c_str(), unit.Unit, unit.PartId);
+            continue;
+        }
+
+        // As single player's results: a 'Mech that never woke gives its pilot nothing.
+        if (mover->GetAwake() != 0)
+        {
+            ApplyMissionExperience(*pilot, *mover, scenarioResult);
+        }
+    }
 }
 
 void MCCoopSession::GatherResults()
