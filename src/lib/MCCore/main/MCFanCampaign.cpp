@@ -738,18 +738,34 @@ MCScreenChange::MCPiece MCFanCampaign::ChangePiece(std::optional<std::string> id
                                                    std::vector<MCScreenChange::MCPiece> then,
                                                    std::function<void()> refused)
 {
+    const auto change = [id, then, refused]
+    {
+        if (Change(id))
+        {
+            MCScreenChange::RunNext(then);
+            return;
+        }
+
+        SDL_Log("Campaign: the change to %s refused; its load or start left undone",
+                id.has_value() ? id->c_str() : "the game's own data");
+        refused();
+    };
+
     return {.Part = ChangePart,
-            .Run = [id = std::move(id), then = std::move(then), refused = std::move(refused)]
+            .Run = [id = std::move(id), then = std::move(then), change]
             {
-                if (Change(id))
+                // Its data in play already: the rest at once, the screen shown still fading out live.
+                if (InPlayId() == id)
                 {
                     MCScreenChange::RunNext(then);
                     return;
                 }
 
-                SDL_Log("Campaign: the change to %s refused; its load or start left undone",
-                        id.has_value() ? id->c_str() : "the game's own data");
-                refused();
+                // Port-only (the Astra review's a3-6): the change once the screen is dark (or at once with no fade:
+                // none running, or a job that runs before its fade-out), the fade-out drawn live meanwhile.
+                MCScreenChange::RunNext(
+                    {{.Until = [] { return MCScreenChange::Phase() != MCScreenChange::MCPhase::Out; }},
+                     {.Part = ChangePart, .Run = change}});
             }};
 }
 

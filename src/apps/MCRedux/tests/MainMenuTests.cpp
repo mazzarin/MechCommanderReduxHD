@@ -1649,6 +1649,71 @@ TEST_CASE_ISOLATED(
 }
 
 /// <summary>
+/// Port-only (the Astra review's a3-6): a change of screen into a package's data (LOAD, CONTINUE, NEW CAMPAIGN, PLAY on
+/// its solo mission) changes the data once the screen is dark, the screen shown fading out live until then (it stopped
+/// for the change: every archive closed and opened again); one whose data plays already goes on at once.
+/// </summary>
+TEST_CASE_ISOLATED("game: a change of screen changes the campaign's data once dark, the fade-out live until then")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+    const std::array<MCTestFans::MCFanFile, 1> files{FanSoloFile()};
+    const std::array<MCTestFans::MCFanManifest, 1> packages{{{SoloPackId, SoloPackManifest, files}}};
+    MCSoloMissions::Game().Settle();
+    const MCTestFans::MCFansGot fans(SoloGroup, packages);
+
+    if (!fans.Linked())
+    {
+        return;
+    }
+
+    // A change of screen whose job is the change of data, then a piece telling the phase it ran in; the frames run
+    // until it ends, counting those of its fade-out, each with the data as it was.
+    const auto change = [](const std::optional<std::string>& id, const std::optional<std::string>& was)
+    {
+        std::optional<MCScreenChange::MCPhase> ranIn;
+        size_t outFrames = 0;
+        MCScreenFlow::Change(
+            "campaign data", [] {},
+            {MCFanCampaign::ChangePiece(id, {{.Run = [&ranIn] { ranIn = MCScreenChange::Phase(); }}}, [] {})});
+        REQUIRE(MCScreenChange::Running());
+
+        for (int32_t frame = 0; frame < MostChangeFrames && MCScreenChange::Running(); frame++)
+        {
+            if (MCScreenChange::Phase() == MCScreenChange::MCPhase::Out)
+            {
+                outFrames++;
+                CHECK(MCFanCampaign::InPlayId() == was);
+            }
+
+            MCTestGame::RunFrame(FlowFrame);
+        }
+
+        CHECK(!MCScreenChange::Running());
+        CHECK(MCFanCampaign::InPlayId() == id);
+        return std::pair{ranIn, outFrames};
+    };
+
+    const std::optional<std::string> package(SoloPackId);
+    const auto [changed, changedOut] = change(package, std::nullopt);
+    CHECK(changed == MCScreenChange::MCPhase::Dark);
+    CHECK(changedOut > 1);
+
+    // Its data in play already: the rest at once, in the fade-out.
+    const auto [kept, keptOut] = change(package, package);
+    CHECK(kept == MCScreenChange::MCPhase::Out);
+    CHECK(keptOut > 1);
+    REQUIRE(MCFanCampaign::Change(std::nullopt));
+}
+
+/// <summary>
 /// Port-only (SPEC-campaigns.md, "Its solo missions"; you, 6 Dec: "list them under Prometheus"): a solo mission a package
 /// carries from a package it sits on lists under that base, though the list puts the package first, the package named
 /// on it; any other copy, as before, under the first package in the list that carries it. (No shipped package has such

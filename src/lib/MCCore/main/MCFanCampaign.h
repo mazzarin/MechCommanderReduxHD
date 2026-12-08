@@ -125,6 +125,9 @@ namespace MCFanCampaign
     /// The change to <paramref name="id"/>'s data (<see cref="Change"/>) as a change of screen's first piece, the rest of
     /// its job, <paramref name="then"/>, run after it once the data is <paramref name="id"/>'s; refused, the data as it
     /// was, <paramref name="refused"/> runs in their place (a load or start left undone, never run in the wrong data).
+    /// Port-only (the Astra review's a3-6): a change of the data waits for the screen to be dark, so the screen shown
+    /// fades out live rather than stopping for it (every archive closed and opened again, 10-15 ms warm on this Mac, more
+    /// on a cold disk); with the data <paramref name="id"/>'s already, <paramref name="then"/> runs at once.
     /// </summary>
     MCScreenChange::MCPiece ChangePiece(std::optional<std::string> id, std::vector<MCScreenChange::MCPiece> then,
                                         std::function<void()> refused);
