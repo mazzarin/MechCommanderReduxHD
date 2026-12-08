@@ -60,9 +60,11 @@ env:
 jobs:
   checks:
     # checks.yml's checks job, on every run here: the C++ formatted (scripts/ci/format.py) and the .vcxproj/.filters
-    # files listing every source file (scripts/ci/sync_projects.py), so a miss shows on the push that made it rather than
-    # on an upstream pull request; then the port's conventions (scripts/ci/conventions.py). A job of its own beside the build: a miss turns the run red, and the build and its
-    # artifact still come.
+    # files listing every source file (scripts/ci/sync_projects.py), so a miss shows on the push that made it rather
+    # than on an upstream pull request; then the port's conventions (scripts/ci/conventions.py). A job of its own beside
+    # the build: a miss turns the run red, and the build and its artifact still come. Not on a release's run, which runs
+    # no tests either: the commit's push run checked it, and the release script fails on a red run.
+    if: ${{ !inputs.commit }}
     runs-on: windows-2025-vs2026
     permissions:
       contents: read
