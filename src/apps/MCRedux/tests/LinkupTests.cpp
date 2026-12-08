@@ -21,6 +21,9 @@ namespace
     /// <summary>The game id the tests host under.</summary>
     constexpr _GUID TestApplication{0x87654321, 0x4321, 0x8765, {8, 7, 6, 5, 4, 3, 2, 1}};
 
+    /// <summary>The type of the guaranteed messages the burst test sends (one the linkup layer hands to the game).</summary>
+    constexpr uint16_t BurstType = 20;
+
     /// <summary>A DirectPlay name.</summary>
     DPNAME Name(std::string_view shortName)
     {
@@ -96,6 +99,55 @@ namespace
         }
 
         return nullptr;
+    }
+
+    /// <summary>
+    /// <paramref name="host"/> hosts a session at <paramref name="address"/> and <paramref name="guest"/> joins it: both
+    /// numbered, nothing waiting for a verify. The guest's player on the host.
+    /// </summary>
+    std::shared_ptr<MCFidpPlayer> HostWithGuest(MCSessionManager& host, MCSessionManager& guest,
+                                                std::string_view address)
+    {
+        host.ConnectTcp(address);
+        MCFidpSession hosted(TestApplication);
+        hosted.SetName("Bursts");
+        REQUIRE_EQ(host.HostSession(hosted, "Host"), 0);
+        guest.ConnectTcp(address);
+        const std::shared_ptr<MCFidpSession> found = FindSession(host, guest);
+        REQUIRE(found != nullptr);
+        const _GUID instance = found->SessionDesc.guidInstance;
+        REQUIRE_EQ(WhilePumping(host, [&] { return guest.JoinSession(instance, "Guest"); }), 0);
+        REQUIRE(Exchange(host, guest, [&] { return guest.HasPlayerNumber; }));
+        std::shared_ptr<MCFidpPlayer> guestOnHost = host.GetPlayer(guest.MyPlayerID);
+        REQUIRE(guestOnHost != nullptr);
+        REQUIRE(Exchange(host, guest, [&] { return guestOnHost->VerifyList.empty(); }));
+        return guestOnHost;
+    }
+
+    /// <summary>Sends <paramref name="value"/> from <paramref name="host"/> to <paramref name="guest"/>, guaranteed.</summary>
+    void SendBurstMessage(MCSessionManager& host, const MCSessionManager& guest, uint32_t value)
+    {
+        MCFIValueMessage message;
+        message.Header = FIMSG_GUARANTEED | BurstType;
+        message.Value = value;
+        host.SendMessageToPlayerGuaranteed(guest.MyPlayerID, LinkupBytes(message), true);
+    }
+
+    /// <summary>The values of the burst messages <paramref name="msg"/> brings, into <paramref name="received"/>.</summary>
+    void KeepBurstValue(MCFidpMessage& msg, std::vector<uint32_t>& received)
+    {
+        if ((LinkupHeaderOf(msg.Bytes()) & FIMSG_TYPE_MASK) == BurstType)
+        {
+            received.push_back(ReadLinkupMessage<MCFIValueMessage>(msg.Bytes()).Value);
+        }
+    }
+
+    /// <summary>The values 0 to <paramref name="count"/> - 1, in order: what a burst of that many sends.</summary>
+    std::vector<uint32_t> InOrder(uint32_t count)
+    {
+        std::vector<uint32_t> values(count);
+        std::iota(values.begin(), values.end(), 0u);
+        return values;
     }
 }
 
@@ -758,4 +810,45 @@ TEST_CASE("linkup: after a rollover the next joiner takes the old host's number 
             return std::ranges::all_of(guests, [](const std::optional<MCSessionManager>& guest)
                                        { return guest->Players.size() == RoomSize; });
         }));
+}
+
+/// <summary>
+/// OB-282: every guaranteed message from one player that a receive pass finds is taken and verified in that pass,
+/// however many: 1998's took 40 (0x28, what one verify holds) and refused the rest, which their sender resent 1.5 s
+/// later, and a next burst found more than the 128 a sender holds unverified and removed the receiver from the game.
+/// Each verify still holds at most 40. First found by bertbargo1-YES's MechCommanderCoop.
+/// </summary>
+TEST_CASE("linkup: a burst of guaranteed messages is taken whole in one receive pass, and the next after it (OB-282)")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    // Over the 40 one verify holds; two bursts are over the 128 a sender holds unverified.
+    constexpr uint32_t Burst = 100;
+    constexpr uint32_t Bursts = 2;
+    MCSessionManager host(TestApplication);
+    MCSessionManager guest(TestApplication);
+    const std::shared_ptr<MCFidpPlayer> guestOnHost = HostWithGuest(host, guest, "127.0.0.1:29130");
+    std::vector<uint32_t> received;
+    guest.ApplicationCallback = [&received](MCFidpMessage& msg) { KeepBurstValue(msg, received); };
+    const auto unverified = [&guestOnHost]
+    {
+        return std::ranges::count_if(guestOnHost->VerifyList, [](const std::shared_ptr<MCFidpMessage>& msg)
+                                     { return msg->Type() == BurstType; });
+    };
+
+    for (uint32_t burst = 0; burst < Bursts; burst++)
+    {
+        // The host sends a burst in one frame; the guest's next pass takes all of it, in order, and the host's next
+        // pass is told of every one: none waits for a resend, and the guest stays in the game.
+        for (uint32_t index = 0; index < Burst; index++)
+        {
+            SendBurstMessage(host, guest, burst * Burst + index);
+        }
+
+        CHECK(guestOnHost->HasPlayerNumber);
+        guest.ProcessMessages();
+        CHECK(received == InOrder((burst + 1) * Burst));
+        host.ProcessMessages();
+        CHECK_EQ(unverified(), 0);
+    }
 }

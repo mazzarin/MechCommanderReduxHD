@@ -692,8 +692,13 @@ private:
     void RTHandleNewGuaranteedMessage(std::shared_ptr<MCFidpMessage> msg, MCFidpPlayer& player);
     /// <summary>Receive pass: the DPID of player number <paramref name="playerNumber"/> (0 when none).</summary>
     uint32_t RTGetIDFromPlayerNumber(int playerNumber);
-    /// <summary>Adds an entry for <paramref name="sendCount"/> to player number <paramref name="playerNumber"/>'s verify.</summary>
+    /// <summary>
+    /// Adds an entry for <paramref name="sendCount"/> to player number <paramref name="playerNumber"/>'s verify, sending
+    /// it first when full.
+    /// </summary>
     void AddVerifyEntry(int32_t playerNumber, uint8_t sendCount);
+    /// <summary>Sends player number <paramref name="playerNumber"/>'s verify, when it has entries, and empties it.</summary>
+    void SendVerify(int32_t playerNumber);
     /// <summary>Resends <paramref name="player"/>'s unverified messages whose delay ran out at <paramref name="now"/>.</summary>
     void UpdatePlayerGuaranteedMessages(MCFidpPlayer& player, uint64_t now);
     /// <summary>Stamps each numbered player's next send count into <paramref name="message"/> for a group send.</summary>
