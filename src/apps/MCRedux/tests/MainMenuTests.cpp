@@ -2167,6 +2167,51 @@ TEST_CASE_ISOLATED(
 }
 
 /// <summary>
+/// Port-only (the workspace's SPEC-coop.md, "Hosting"): more co-op campaigns kept than the co-op HOST GAME's list
+/// shows: four rows inside the window, a fade at its foot while more lies below; the keys reach the last, the wheel
+/// scrolls it back (MCTestGuest::CheckLongCoopList). With --coop-shots 1 and --shots <folder>, the window then, at
+/// 1920x1080 (coop_host_long).
+/// </summary>
+TEST_CASE_ISOLATED("game: the co-op HOST GAME's co-op campaigns past four scroll inside the window")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const bool shots = MCTest::Option("coop-shots").has_value();
+
+    if (shots)
+    {
+        GRenderer = static_cast<int>(MCRendererKind::Software);
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    MCTestGuest::KeepCoopCopies(MCTestGuest::CoopListLongCopies, CoopNames);
+    REQUIRE(OnMainMenu());
+    Press(SDL_SCANCODE_RETURN);
+    REQUIRE(OnCampaigns());
+    MCCampaignsScreen& screen = CampaignsScreen();
+    REQUIRE_EQ(screen.Picked(), 0);
+    screen.PressCoop();
+    SettleWindow();
+    MCCoopHostWindow& window = CoopWindowShown();
+    REQUIRE((Focused() != nullptr && Focused()->IsClassSet("coop-row")));
+    MCTestGuest::CheckLongCoopList(window, MCTestGuest::CoopListLongCopies + 1, [] { RunWhileChanging(); });
+
+    if (shots)
+    {
+        MCTestGuest::CoopFramesShot("coop_host_long");
+    }
+
+    window.PressCancel();
+    SettleWindow();
+    CHECK(!window.Shown());
+}
+
+/// <summary>
 /// Port-only (the workspace's SPEC-coop.md, "Hosting"): the co-op HOST GAME's HOST GAME on LAN, a new campaign picked,
 /// hosts the room as LAN's HOST GAME does, for a co-op campaign's three players, in one change from CAMPAIGNS, landing
 /// on the LAN games; once it's up, the co-op campaign is hosted in it: this game's player in the first seat, the room on

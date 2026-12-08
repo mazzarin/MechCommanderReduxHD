@@ -24,6 +24,7 @@
                         <div class="camp-line">{{row.line}}</div>
                     </div>
                 </div>
+                <div class="fade"></div>
             </div>
             <div class="set-row">
                 <div class="set-words"><div class="set-name">Where</div></div>

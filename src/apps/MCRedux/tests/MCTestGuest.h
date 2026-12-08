@@ -31,6 +31,7 @@
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
 
+#include <cmath>
 #include <set>
 
 // The tests' side of a multiplayer session the game hosts: a second player joining over the loopback with DirectPlay's
@@ -1941,5 +1942,104 @@ namespace MCTestGuest
         REQUIRE(MCMenusPictures::SetWindowPixels(*display, CoopFramesWindow.Width, CoopFramesWindow.Height));
         Settle();
         std::cout << std::format("  {}: {}\n", name, MCMenusPictures::WindowNow(*display, name));
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): the most rows a co-op campaign list shows (HOST
+    /// GAME's and CHOOSE CAMPAIGN's, coop_host.rml's and choose_campaign.rml's), the rest scrolled to; the co-op
+    /// campaigns the long list's tests keep, more than it shows (New campaign under them).
+    /// </summary>
+    inline constexpr size_t CoopListRows = 4;
+    inline constexpr size_t CoopListLongCopies = 7;
+    inline constexpr const char* CoopListId = "coop-rows";
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): <paramref name="count"/> co-op campaigns of 1998's
+    /// first campaign kept (<see cref="KeepCoopCopy"/>), their seats <paramref name="names"/>', the n-th at the campaign's
+    /// n-th mission.
+    /// </summary>
+    inline void KeepCoopCopies(size_t count, std::span<const std::string_view> names)
+    {
+        for (size_t copy = 0; copy < count; copy++)
+        {
+            KeepCoopCopy(MCSaves::MCCampaign::Original, names, static_cast<int32_t>(copy + 1));
+        }
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): <paramref name="screen"/>'s co-op campaign list of
+    /// <paramref name="rows"/> rows, more than it shows, its first picked with the keys on it: <see cref="CoopListRows"/>
+    /// rows show, the rail beside them, the well inside its column and over what follows it, the fade at its foot; Down
+    /// to the last, each row picked whole in view, the fade gone at the end; the wheel over the list scrolls it back up,
+    /// the fade again. <paramref name="settle"/> runs the game after each press.
+    /// </summary>
+    inline void CheckLongCoopList(const MCRmlScreen& screen, size_t rows, const std::function<void()>& settle)
+    {
+        // How far a row may lie past the list's room and still show whole (RmlUi's layout is floats).
+        constexpr float Slack = 0.5f;
+        // The wheel turned a notch up, at a frame of the game's 15 a second.
+        constexpr int32_t NotchUp = 1;
+        constexpr float Frame = 1.0f / 15.0f;
+        Rml::Element* list = ElementOf(screen, CoopListId);
+        REQUIRE(list != nullptr);
+        Rml::Element* fade = list->GetNextSibling();
+        REQUIRE((fade != nullptr && fade->IsClassSet("fade")));
+        Rml::Element* well = list->GetParentNode();
+        REQUIRE(well != nullptr);
+        Rml::Element* column = well->GetParentNode();
+        REQUIRE(column != nullptr);
+        const auto top = [](Rml::Element& element) { return element.GetAbsoluteOffset(Rml::BoxArea::Border).y; };
+        const auto foot = [&top](Rml::Element& element)
+        { return top(element) + element.GetBox().GetSize(Rml::BoxArea::Border).y; };
+        const auto picked = [list] { return list->QuerySelector(".coop-row.picked"); };
+        const auto pickedInView = [&]
+        {
+            Rml::Element* row = picked();
+            const float roomTop = top(*list) + list->GetClientTop();
+            return row != nullptr && top(*row) >= roomTop - Slack &&
+                   foot(*row) <= roomTop + list->GetClientHeight() + Slack;
+        };
+
+        Rml::ElementList shown;
+        list->GetElementsByClassName(shown, "coop-row");
+        std::erase_if(shown, [](Rml::Element* row) { return !row->IsVisible(); });
+        REQUIRE(rows > CoopListRows);
+        REQUIRE_EQ(shown.size(), rows);
+        const float row = shown.front()->GetBox().GetSize(Rml::BoxArea::Margin).y;
+        CHECK(std::abs(list->GetClientHeight() - row * static_cast<float>(CoopListRows)) <= Slack);
+        CHECK(list->GetScrollHeight() > list->GetClientHeight() + Slack);
+        // The rail takes its room at the list's right.
+        CHECK(list->GetClientWidth() < list->GetBox().GetSize(Rml::BoxArea::Padding).x);
+        CHECK(foot(*well) <= foot(*column) + Slack);
+
+        if (Rml::Element* next = well->GetNextSibling(); next != nullptr)
+        {
+            CHECK(foot(*well) <= top(*next) + Slack);
+        }
+
+        CHECK_EQ(list->GetScrollTop(), 0.0f);
+        CHECK(fade->IsVisible());
+        REQUIRE(picked() == shown.front());
+
+        for (size_t at = 1; at < rows; at++)
+        {
+            MCScreenInput::RealKey(SDL_SCANCODE_DOWN);
+            settle();
+            const MCTest::Scope scope{std::format("row {}", at)};
+            CHECK(picked() == shown[at]);
+            CHECK(pickedInView());
+        }
+
+        CHECK(list->GetScrollTop() + list->GetClientHeight() >= list->GetScrollHeight() - Slack);
+        CHECK(!fade->IsVisible());
+
+        const float scrolled = list->GetScrollTop();
+        const Rml::Vector2f middle =
+            list->GetAbsoluteOffset(Rml::BoxArea::Border) + list->GetBox().GetSize(Rml::BoxArea::Border) / 2.0f;
+        MCScreenInput::PixelMove(middle.x, middle.y, Frame);
+        MCScreenInput::RealWheel(NotchUp);
+        settle();
+        CHECK(list->GetScrollTop() < scrolled);
+        CHECK(fade->IsVisible());
     }
 }

@@ -41,7 +41,7 @@
 // campaigns kept, newest first, then a new one) and keys, CHOOSE making the room co-op (a player seated by key, a
 // newcomer waiting), CHANGE switching it to another. With --coop-choose-shots 1 and --shots <folder> the room offering it,
 // its window on MechCommander's co-op campaigns and on Desperate Measures' new one are saved at 1920x1080 (the frames b1,
-// b2 and b3).
+// b2 and b3), and its window on more co-op campaigns than its list shows, scrolled (b4).
 
 using MCTestGuest::Guest;
 using MCTestGuest::Settle;
@@ -81,6 +81,7 @@ namespace
     constexpr std::string_view WaitingPort = "29105";
     constexpr std::string_view ChangePort = "29106";
     constexpr std::string_view OlderGamePort = "29107";
+    constexpr std::string_view LongListPort = "29108";
     /// <summary>The room's places (room.rml's): CHOOSE MAP, CHOOSE CAMPAIGN, a co-op room's CHANGE; the well's words.</summary>
     constexpr const char* ChooseMapId = "choose-map";
     constexpr const char* ChangeMapId = "change-map";
@@ -468,6 +469,35 @@ TEST_CASE_ISOLATED("game: CHOOSE CAMPAIGN lists the campaigns, their co-op campa
     CHECK(!MCCoopSession::Current().has_value());
     CHECK(!GlobalLog()->Room.HasMission());
     CHECK(MCRemadeTest::Visible(room, ChooseCampaignId));
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): more co-op campaigns kept than CHOOSE CAMPAIGN's list
+/// shows: four rows inside the window, a fade at its foot while more lies below; the keys reach the last, the wheel
+/// scrolls it back (MCTestGuest::CheckLongCoopList).
+/// </summary>
+TEST_CASE_ISOLATED("game: CHOOSE CAMPAIGN's co-op campaigns past four scroll inside the window")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    MCTestGuest::KeepCoopCopies(MCTestGuest::CoopListLongCopies, TwoSeats);
+    MCTestGuest::OpenLan();
+    MCRoomScreen& room = HostRoom(LongListPort, RoomPlayers);
+    room.PressChooseCampaign();
+    Settle();
+    MCChooseCampaignWindow& choose = ChooseShown();
+    REQUIRE(FocusOn(choose, CoopRowClass));
+    MCTestGuest::CheckLongCoopList(choose, MCTestGuest::CoopListLongCopies + 1, [] { Settle(); });
+    Shot("coop_choose_b4");
+
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    Settle();
+    CHECK(!ChooseCampaignWindowShown());
 }
 
 /// <summary>
