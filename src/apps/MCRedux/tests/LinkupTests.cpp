@@ -852,3 +852,94 @@ TEST_CASE("linkup: a burst of guaranteed messages is taken whole in one receive 
         CHECK_EQ(unverified(), 0);
     }
 }
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md): a long send that waits for room before each message, as a co-op
+/// save or seat's pieces do (<c>SendImagePaced</c>), keeps a player that answers in the game however many follow: 400
+/// here, a save of 180 KB (about 34 'Mechs a seat for three seats). No more than the room and the one sent after it
+/// ever wait for a verify, and each arrives once, in order. After bertbargo1-YES's MechCommanderCoop's test.
+/// </summary>
+TEST_CASE("linkup: a long guaranteed send that waits for room keeps an answering player in the game")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    constexpr uint32_t Count = 400;
+    constexpr int32_t Room = 96;
+    constexpr std::chrono::milliseconds Patience{5000};
+    MCSessionManager host(TestApplication);
+    MCSessionManager guest(TestApplication);
+    const std::shared_ptr<MCFidpPlayer> guestOnHost = HostWithGuest(host, guest, "127.0.0.1:29131");
+    std::vector<uint32_t> received;
+    std::atomic<bool> removed = false;
+    guest.ApplicationCallback = [&received, &removed](MCFidpMessage& msg)
+    {
+        removed = removed || msg.Type() == static_cast<uint16_t>(MCLinkupMessageType::PlayerRemoved);
+        KeepBurstValue(msg, received);
+    };
+
+    // The guest plays its frames on a thread of its own while the host is inside one call, as a guest's game does. No
+    // REQUIRE until the thread is joined: nothing may leave this scope while it runs.
+    std::atomic<bool> stop = false;
+    std::thread guestFrames(
+        [&]
+        {
+            while (!stop)
+            {
+                guest.ProcessMessages();
+                SDL_Delay(1);
+            }
+        });
+    bool everGaveUp = false;
+    int32_t mostUnverified = 0;
+
+    for (uint32_t index = 0; index < Count; index++)
+    {
+        everGaveUp = !host.WaitForRoom(guest.MyPlayerID, Room, Patience) || everGaveUp;
+        SendBurstMessage(host, guest, index);
+        mostUnverified = std::max(mostUnverified, guestOnHost->VerifyCountDifference());
+    }
+
+    // A room of none waits for every one to be verified.
+    const bool allVerified = host.WaitForRoom(guest.MyPlayerID, 0, Patience);
+    stop = true;
+    guestFrames.join();
+    CHECK(!everGaveUp);
+    CHECK(allVerified);
+    CHECK(guestOnHost->HasPlayerNumber);
+    CHECK(mostUnverified <= Room + 1);
+    REQUIRE(Exchange(host, guest, [&] { return received.size() >= Count; }));
+    CHECK(received == InOrder(Count));
+    CHECK(!removed);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md): a player that doesn't answer holds a send that waits for room
+/// only for its patience; the player stays in the game until the layer's own limit, as before. After
+/// bertbargo1-YES's MechCommanderCoop's test.
+/// </summary>
+TEST_CASE("linkup: a send that waits for room gives up on a player that doesn't answer after its patience")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    constexpr uint32_t Count = 3;
+    constexpr std::chrono::milliseconds Patience{50};
+    MCSessionManager host(TestApplication);
+    MCSessionManager guest(TestApplication);
+    const std::shared_ptr<MCFidpPlayer> guestOnHost = HostWithGuest(host, guest, "127.0.0.1:29132");
+
+    // The guest handles nothing from here on: three wait for its verify.
+    for (uint32_t index = 0; index < Count; index++)
+    {
+        SendBurstMessage(host, guest, index);
+    }
+
+    CHECK(host.WaitForRoom(guest.MyPlayerID, Count, Patience));
+    const std::chrono::steady_clock::time_point before = std::chrono::steady_clock::now();
+    CHECK(!host.WaitForRoom(guest.MyPlayerID, Count - 1, Patience));
+    CHECK(std::chrono::steady_clock::now() - before >= Patience);
+    CHECK_EQ(guestOnHost->VerifyCountDifference(), static_cast<int32_t>(Count));
+    CHECK(guestOnHost->HasPlayerNumber);
+    // Nobody else is waited for: the host itself, or a player not in the game.
+    CHECK(host.WaitForRoom(host.MyPlayerID, 0, Patience));
+    CHECK(host.WaitForRoom(guest.MyPlayerID + 1000, 0, Patience));
+}

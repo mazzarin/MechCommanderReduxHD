@@ -581,6 +581,97 @@ namespace
             game.SessionManager->SendMessageToServerGuaranteed(game.Outgoing(message.size()));
         }
     }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the most of this game's guaranteed
+    /// messages a player may hold unverified when the next piece of a co-op image (a save, a seat's state) goes to it.
+    /// 1998's linkup removes a player holding more than 127, and a late campaign's save passed that in one frame: 450
+    /// bytes a piece, a three-seat save passes 128 pieces at about nine 'Mechs a seat more than START0 deals. A quarter
+    /// of the window is left for the game's own messages. The fan co-op fork (bertbargo1-YES's MechCommanderCoop) found it and waits the same way.
+    /// </summary>
+    constexpr int32_t CoopImageRoom = 96;
+    /// <summary>
+    /// How long a piece waits for a player's room before going without it: the linkup then removes a player that
+    /// stopped answering, as it always has.
+    /// </summary>
+    constexpr std::chrono::milliseconds CoopImagePatience{5000};
+
+    /// <summary>Where a co-op image's pieces go: one player, the server, or every other player.</summary>
+    enum class MCImageTo : uint8_t
+    {
+        Player,
+        Server,
+        Everyone,
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): sends a co-op image's <paramref name="pieces"/> guaranteed (to <paramref name="player"/>
+    /// for <see cref="MCImageTo::Player"/>), each once the players it goes to have room for it (CoopImageRoom). A
+    /// player that made none within the patience isn't waited for again in this send.
+    /// </summary>
+    void SendImagePaced(MCMultiPlayer& game, const std::vector<std::vector<uint8_t>>& pieces, MCImageTo to,
+                        uint32_t player = 0)
+    {
+        MCSessionManager& manager = *game.SessionManager;
+        std::vector<uint32_t> waitFor;
+
+        switch (to)
+        {
+            case MCImageTo::Player:
+                waitFor.push_back(player);
+                break;
+            case MCImageTo::Server:
+                waitFor.push_back(manager.ServerID);
+                break;
+            case MCImageTo::Everyone:
+            {
+                for (const std::shared_ptr<MCFidpPlayer>& other : manager.Players)
+                {
+                    if (other != nullptr && other->Id != manager.MyPlayerID)
+                    {
+                        waitFor.push_back(other->Id);
+                    }
+                }
+
+                break;
+            }
+        }
+
+        for (const std::vector<uint8_t>& piece : pieces)
+        {
+            for (auto waited = waitFor.begin(); waited != waitFor.end();)
+            {
+                if (manager.WaitForRoom(*waited, CoopImageRoom, CoopImagePatience))
+                {
+                    ++waited;
+                    continue;
+                }
+
+                SDL_Log(
+                    "Co-op: player %u kept more than %d of this game's messages unverified for %lld ms: the rest of "
+                    "the image goes without waiting for it",
+                    *waited, CoopImageRoom, static_cast<long long>(CoopImagePatience.count()));
+                waited = waitFor.erase(waited);
+            }
+
+            Assert(piece.size() <= game.MsgBuffer.size(), static_cast<int32_t>(piece.size()),
+                   " SendImagePaced: a piece longer than the buffer ");
+            std::ranges::copy(piece, game.MsgBuffer.begin());
+
+            switch (to)
+            {
+                case MCImageTo::Player:
+                    manager.SendMessageToPlayerGuaranteed(player, game.Outgoing(piece.size()), true);
+                    break;
+                case MCImageTo::Server:
+                    manager.SendMessageToServerGuaranteed(game.Outgoing(piece.size()));
+                    break;
+                case MCImageTo::Everyone:
+                    manager.SendMessageToGroup(0, game.Outgoing(piece.size()));
+                    break;
+            }
+        }
+    }
 }
 
 void MCMultiPlayer::SendCoopSeat(const MCCoopSeatAsk& ask)
@@ -596,23 +687,12 @@ void MCMultiPlayer::SendCoopSeats(const MCCoopSeatTable& table)
 void MCMultiPlayer::SendCoopSave(std::optional<uint32_t> to, const MCCoopImageHead& head, std::span<const uint8_t> save)
 {
     const std::vector<std::vector<uint8_t>> messages = MCCoopImageMessages(MCMPMessageType::CoopSave, head, save);
-
-    if (!to.has_value())
-    {
-        SendEachToServer(*this, messages);
-        return;
-    }
-
-    for (const std::vector<uint8_t>& message : messages)
-    {
-        std::ranges::copy(message, MsgBuffer.begin());
-        SessionManager->SendMessageToPlayerGuaranteed(*to, Outgoing(message.size()), true);
-    }
+    SendImagePaced(*this, messages, to.has_value() ? MCImageTo::Player : MCImageTo::Server, to.value_or(0));
 }
 
 void MCMultiPlayer::SendCoopSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image)
 {
-    SendEach(*this, MCCoopImageMessages(MCMPMessageType::CoopSeatState, head, image), true);
+    SendImagePaced(*this, MCCoopImageMessages(MCMPMessageType::CoopSeatState, head, image), MCImageTo::Everyone);
 }
 
 void MCMultiPlayer::SendCoopOrder(const MCCoopOrder& order)

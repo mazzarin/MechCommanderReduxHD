@@ -14,6 +14,7 @@
 #include "linkup/MCLinkupMessages.h"
 #include "network/MCInternetPlace.h"
 
+#include <chrono>
 #include <functional>
 
 enum class MCServiceRefusal;
@@ -462,6 +463,14 @@ public:
     void SendMessageToPlayerGuaranteed(uint32_t playerID, std::span<uint8_t> message, bool firstSend);
     /// <summary>Sends the guaranteed <paramref name="message"/> to the server.</summary>
     void SendMessageToServerGuaranteed(std::span<uint8_t> message);
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md): receives and resends as a frame does until player
+    /// <paramref name="playerID"/> holds at most <paramref name="most"/> of this machine's guaranteed messages
+    /// unverified, for at most <paramref name="patience"/> by the wall clock (the game's may stand still). The receive
+    /// pass only queues what arrives, so the players don't change while it waits.
+    /// </summary>
+    /// <returns>Whether the player does then (one gone, or not numbered yet, does at once).</returns>
+    bool WaitForRoom(uint32_t playerID, int32_t most, std::chrono::milliseconds patience);
     /// <summary>Sends the plain <paramref name="message"/> to everyone.</summary>
     void BroadcastMessage(std::span<const uint8_t> message);
     /// <summary>

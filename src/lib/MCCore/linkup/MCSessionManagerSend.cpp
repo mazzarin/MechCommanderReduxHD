@@ -22,6 +22,9 @@ namespace
     {
         SetLinkupHeader(message, static_cast<uint16_t>((LinkupHeaderOf(message) | set) & ~clear));
     }
+
+    /// <summary>The pause between WaitForRoom's receive passes, in milliseconds.</summary>
+    constexpr uint32_t RoomWaitStepMs = 1;
 }
 
 void MCSessionManager::SendSystemInformation()
@@ -525,4 +528,37 @@ std::optional<std::string> MCSessionManager::GetStats()
     }
 
     return stats;
+}
+
+bool MCSessionManager::WaitForRoom(uint32_t playerID, int32_t most, std::chrono::milliseconds patience)
+{
+    const auto full = [this, playerID, most]
+    {
+        const std::shared_ptr<MCFidpPlayer> player = GetPlayer(playerID);
+        return player != nullptr && player->HasPlayerNumber && !IsMyPlayer(*player) &&
+               player->VerifyCountDifference() > most;
+    };
+
+    const std::chrono::steady_clock::time_point end = std::chrono::steady_clock::now() + patience;
+
+    while (full())
+    {
+        if (std::chrono::steady_clock::now() >= end)
+        {
+            return false;
+        }
+
+        {
+            std::scoped_lock lock(CriticalSection);
+            ReceiveThread();
+            UpdateGuaranteedMessages();
+        }
+
+        if (full())
+        {
+            SDL_Delay(RoomWaitStepMs);
+        }
+    }
+
+    return true;
 }

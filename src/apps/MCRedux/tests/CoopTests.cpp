@@ -58,6 +58,7 @@
 #include "mission/MCScenario.h"
 #include "network/MCCoopDrift.h"
 #include "network/MCCoopMessages.h"
+#include "network/MCCoopSeatMessages.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerHandlers.h"
@@ -1412,6 +1413,7 @@ namespace
     constexpr std::string_view CoopResendPort = "29069";
     constexpr std::string_view CoopDestructionPort = "29070";
     constexpr std::string_view CoopRevivePort = "29071";
+    constexpr std::string_view CoopBigSavePort = "29133";
     constexpr std::string_view CoopHostName = "BOB";
     constexpr std::string_view CoopGuestName = "ANN";
     constexpr std::string_view CoopGameName = "Co-op";
@@ -1466,6 +1468,13 @@ namespace
     /// <summary>The newer copy's serial, and the points that mark the host's seat in it.</summary>
     constexpr uint32_t CoopNewerSerial = 5;
     constexpr int32_t CoopNewerMark = 4321;
+    /// <summary>
+    /// The 'Mechs the big save's test puts in the host's bay (a stock profile's), and the most guaranteed messages a game
+    /// holds unverified for a player (MCFidpPlayer::IsVerifyListFull's window), which its save passes.
+    /// </summary>
+    constexpr int32_t CoopBigSaveMechs = 48;
+    constexpr std::string_view CoopBigSaveProfile = "PM100100";
+    constexpr size_t CoopMostUnverified = 128;
     /// <summary>
     /// Each game's own seat in its planning, as piece 1's two-seat deal of START0 gives it: the host's seat 0 and the
     /// guest's seat 1 (CoopSeatText).
@@ -1768,11 +1777,13 @@ namespace
         Destruction,
         /// <summary>A guest's 'Mech disabled and a pilot hurt on its game alone, then brought back (ReviveAct).</summary>
         Revive,
+        /// <summary>The host's kept campaign, a save of more pieces than a player may hold unverified, the guest seated.</summary>
+        BigSave,
     };
 
-    constexpr std::array<std::string_view, 12> CoopPlayNames{"load",      "scripted", "lossy",       "seats",
-                                                             "orders",    "newer",    "fielded",     "campaign",
-                                                             "host-drop", "resend",   "destruction", "revive"};
+    constexpr std::array<std::string_view, 13> CoopPlayNames{
+        "load",     "scripted",  "lossy",  "seats",       "orders", "newer",   "fielded",
+        "campaign", "host-drop", "resend", "destruction", "revive", "big-save"};
 
     std::string_view NameOf(MCCoopPlay play)
     {
@@ -3357,6 +3368,13 @@ namespace
             return;
         }
 
+        // In the room until the host has seen this game seated and compared the saves.
+        if (play == MCCoopPlay::BigSave)
+        {
+            MCTwoGames::PlayTo("the host's test's end", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
+            return;
+        }
+
         MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
         CHECK_EQ(CoopSeatText(), CoopGuestSeat);
 
@@ -3515,6 +3533,30 @@ namespace
             kept = campaign.Id;
         }
 
+        // The big save's test: the host keeps a campaign whose seat has CoopBigSaveMechs stock 'Mechs more in its bay, a
+        // save of more pieces than the guest may hold unverified, which the guest is sent when seated.
+        if (play == MCCoopPlay::BigSave)
+        {
+            MCCoopCampaign campaign;
+            REQUIRE(campaign.Seat(MCCoopSeatKey(), CoopHostName, 0).has_value());
+            REQUIRE(campaign.DealStart(CoopStartFile));
+            {
+                const MCCoopSeatInUse inUse(campaign.Seats[0].Company);
+
+                for (int32_t mech = 0; mech < CoopBigSaveMechs; mech++)
+                {
+                    REQUIRE(GlobalLog()->MechList->AddMech(CoopBigSaveProfile, false, true, true) != nullptr);
+                }
+            }
+
+            const std::expected<std::vector<uint8_t>, std::string> image = campaign.Image();
+            REQUIRE(image.has_value());
+            CHECK(MCCoopImageMessages(MCMPMessageType::CoopSave, MCCoopImageHead{}, *image).size() >
+                  CoopMostUnverified);
+            REQUIRE_EQ(MCCoopCampaign::KeepCopy(*image), MCCoopKept::Kept);
+            kept = campaign.Id;
+        }
+
         MCTestGuest::OpenLan();
         MCTestGuest::HostFromLan(std::format("127.0.0.1:{}", port), CoopHostName, CoopGameName, CoopPlayers);
         MCTwoGames::PlayTo("the room", MCTestGuest::InRoom);
@@ -3558,6 +3600,17 @@ namespace
         CHECK(BytesSaid(guestSave) == hostSave);
         const std::expected<std::vector<uint8_t>, std::string> keptSave = MCCoopCampaign::ReadCopy(session.Campaign.Id);
         CHECK((keptSave.has_value() && *keptSave == hostSave));
+
+        // The big save reached the guest whole (its save is the host's, above), the guest still in the game.
+        if (play == MCCoopPlay::BigSave)
+        {
+            const std::shared_ptr<MCFidpPlayer> stayed = manager.GetPlayer(guest);
+            CHECK((stayed != nullptr && stayed->HasPlayerNumber));
+            // The guest stays in the room until this game's checks are done.
+            ended.Say();
+            CHECK(ann.Passed());
+            return;
+        }
 
         // The guest's newer copy is the one the room plays: the host's seat as marked in it.
         if (play == MCCoopPlay::Newer)
@@ -3784,6 +3837,18 @@ TEST_CASE_ISOLATED("game: co-op campaign: a guest's purchases and pilots go thro
 TEST_CASE_ISOLATED("game: co-op campaign: a guest's newer copy of the host's campaign is the one the room plays")
 {
     PlayCoop(CoopNewerPort, MCCoopPlay::Newer);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the host hosts a kept campaign whose save
+/// is more pieces than the 128 guaranteed messages a game holds unverified for a player (48 'Mechs more in its bay); the
+/// guest joining is seated and sent it, each piece once the guest has room for it: the guest stays in the game and
+/// both games hold the same save. Sent in one frame, 1998's linkup removed the guest at the 129th piece. The fan co-op
+/// fork (bertbargo1-YES's MechCommanderCoop) found such saves.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op campaign: a save of more pieces than a guest may hold unverified reaches it whole")
+{
+    PlayCoop(CoopBigSavePort, MCCoopPlay::BigSave);
 }
 
 /// <summary>
