@@ -86,6 +86,7 @@
 #include <set>
 #include <sstream>
 #include <thread>
+#include <tuple>
 
 #if defined(__APPLE__)
 #include <csignal>
@@ -336,6 +337,93 @@ TEST_CASE_ISOLATED("game: a co-op host's strikes of the Clans' kinds land as sin
         CHECK_EQ(strikeType(kind), ArtilleryTypeTable[static_cast<size_t>(kind - MatchKindShift)]);
     }
 
+    MCGameContext::Current().SetMultiPlayer(nullptr);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's "Same battle" notes): a co-op host's computer 'Mechs search their paths with
+/// their jumps as single player's do, where 1998's matches gave no mover jumps: with other offsets to try, a search
+/// finds other paths (the same-battle sweep's 3-2 and 2-5 parted from single player's by them). On 3-2, its first
+/// computer 'Mech with jump jets searches from where it stands to a cell off to one side with its jumps' offsets and
+/// comes to single player's path in co-op too; in a match it searches with none.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host's computer 'Mech finds single player's path, its jumps too")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t Mission32 = 14;
+    // A local path (the window around the start), standing 'Mechs in the way and path locks costing (PathFinderParams).
+    constexpr int32_t LocalPath = 1;
+    constexpr uint32_t PathParams = 0xc0;
+    // A search's offsets without jumps: the eight neighbours.
+    constexpr int32_t Neighbours = 8;
+    // The goal's cells off the 'Mech's, each way.
+    constexpr int32_t GoalCells = 12;
+    REQUIRE(MCTestGame::StartMission(Mission32));
+    std::shared_ptr<MCMover> mech;
+
+    for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId && mech == nullptr; partId++)
+    {
+        const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+        int32_t offsets = 0;
+        int32_t cost = 0;
+
+        if (mover != nullptr && mover->ObjectClass == MCObjectClass::BattleMech && mover->GetPilot() != nullptr &&
+            mover->GetPilot()->OnHomeTeam() == 0 && mover->GetJumpRange(offsets, cost) > 0.0f)
+        {
+            mech = mover;
+        }
+    }
+
+    REQUIRE(mech != nullptr);
+    const MCVector3D start = mech->GetPosition();
+    int32_t tileR = 0;
+    int32_t tileC = 0;
+    int32_t cellR = 0;
+    int32_t cellC = 0;
+    MCScenarioMap::WorldToMapPos(start, tileR, tileC, cellR, cellC);
+    const MCVector3D goal =
+        MapCellToWorldPos(tileR * MapCellDim + cellR - GoalCells, tileC * MapCellDim + cellC - GoalCells);
+    struct MCSearched
+    {
+        int32_t Offsets = 0;
+        std::vector<std::tuple<int32_t, int32_t, int32_t, int32_t>> Cells;
+    };
+
+    const auto searched = [&mech, &start, &goal]
+    {
+        MCPathSearch search;
+        search.MovingObject = mech;
+        MCMovePath path;
+        const int32_t steps = mech->CalcMovePath(search, path, LocalPath, start, goal, {}, PathParams);
+        MCSearched found{.Offsets = PathFindMap().NumOffsets};
+
+        for (int32_t i = 0; i < steps; i++)
+        {
+            const MCPathStep& step = path.StepList[static_cast<size_t>(i)];
+            found.Cells.emplace_back(step.TileR, step.TileC, step.CellR, step.CellC);
+        }
+
+        return found;
+    };
+
+    const MCSearched singlePlayer = searched();
+    REQUIRE(singlePlayer.Offsets > Neighbours);
+
+    const auto host = std::make_shared<MCMultiPlayer>();
+    host->IsServer = true;
+    MCGameContext::Current().SetMultiPlayer(host);
+    MCSetMatchFeaturesInForce(MCMatchFeature::Coop);
+    const MCSearched coop = searched();
+    CHECK_EQ(coop.Offsets, singlePlayer.Offsets);
+    CHECK(coop.Cells == singlePlayer.Cells);
+
+    // A match keeps 1998's: no jumps.
+    MCSetMatchFeaturesInForce(0);
+    CHECK_EQ(searched().Offsets, Neighbours);
     MCGameContext::Current().SetMultiPlayer(nullptr);
 }
 
