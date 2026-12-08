@@ -3,6 +3,9 @@
 #include "main/MCGameContext.h"
 #include "platform/MCSocket.h"
 
+#include <cerrno>
+#include <system_error>
+
 namespace
 {
     /// <summary>Days from 1601-01-01 (the FILETIME epoch) to 1970-01-01.</summary>
@@ -20,6 +23,25 @@ namespace
 
     /// <summary>The CRT generator's state; per thread and starting at 1, as the CRT's.</summary>
     thread_local uint32_t RandSeed = 1;
+
+    /// <summary>What <c>std::tm</c> counts its years and months from.</summary>
+    constexpr int TmYearBase = 1900;
+    constexpr int TmMonthBase = 1;
+
+    /// <summary>Whether a failure to read the local time was logged: once, as the campaign screen asks every second.</summary>
+    std::atomic<bool> LocalTimeFailureLogged = false;
+
+    /// <summary>
+    /// The C library's local time of <paramref name="t"/> into <paramref name="local"/>: 0, or the error it failed with.
+    /// </summary>
+    int ReadLocalTime(std::time_t t, std::tm& local)
+    {
+#ifdef _WIN32
+        return localtime_s(&local, &t);
+#else
+        return localtime_r(&t, &local) != nullptr ? 0 : errno;
+#endif
+    }
 }
 
 uint32_t MCSystemClock::Milliseconds()
@@ -44,17 +66,35 @@ uint64_t MCSystemClock::UtcFileTime()
 
 uint64_t MCSystemClock::LocalFileTime()
 {
-#if defined(__APPLE__)
-    // libc++ has no std::chrono::current_zone(); use the C library's UTC offset for "now".
-    const auto now = std::chrono::system_clock::now();
-    const std::time_t t = std::chrono::system_clock::to_time_t(now);
+    // Port fix: std::chrono::current_zone() threw on Windows when ICU had no name for the machine's time zone (MSVC's
+    // STL then looks up "Etc/Unknown"), and nothing caught it: opening the campaign screen, whose bar shows the time,
+    // crashed the game. Every platform now takes the offset from the C library's local time, which knows every zone
+    // the machine can be set to. Its wall time, read as UTC, less the UTC second it came from is the offset; added to
+    // "now", it keeps the clock's fraction of a second.
+    using namespace std::chrono;
+    const auto now = system_clock::now();
+    const sys_seconds second = floor<seconds>(now);
+    const std::time_t t = system_clock::to_time_t(second);
     std::tm local{};
-    localtime_r(&t, &local);
-    return ToFileTime(now.time_since_epoch() + std::chrono::seconds(local.tm_gmtoff));
-#else
-    const auto local = std::chrono::current_zone()->to_local(std::chrono::system_clock::now());
-    return ToFileTime(local.time_since_epoch());
-#endif
+    const int error = ReadLocalTime(t, local);
+    const year_month_day date{year{local.tm_year + TmYearBase},
+                              month{static_cast<unsigned>(local.tm_mon + TmMonthBase)},
+                              day{static_cast<unsigned>(local.tm_mday)}};
+
+    if (error != 0 || !date.ok())
+    {
+        if (!LocalTimeFailureLogged.exchange(true))
+        {
+            SDL_Log("MCSystemClock: the C library couldn't give the local time of %lld (%s); the clock shows UTC",
+                    static_cast<long long>(t),
+                    error != 0 ? std::generic_category().message(error).c_str() : "its date isn't one");
+        }
+
+        return ToFileTime(now.time_since_epoch());
+    }
+
+    const sys_seconds wall = sys_days{date} + hours{local.tm_hour} + minutes{local.tm_min} + seconds{local.tm_sec};
+    return ToFileTime(now.time_since_epoch() + (wall - second));
 }
 
 int32_t MCCrtRandom::Next()
