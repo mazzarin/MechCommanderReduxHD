@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "iface/MCCommandParser.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCOrderSink.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFatal.h"
@@ -366,9 +367,10 @@ auto MCCommandParser::SendTacOrder(MCTacticalOrder order, bool sortMovers) -> bo
 
     SoundSystem()->PlayInterfaceSample(0x11);
 
-    if (_Owner.OneShotMode)
+    // The one-shot mode ends with its order (the flag stays until the palette's next update clears it).
+    if (_Owner.Battle().OneShot)
     {
-        _Owner.CurrentMode = MCInterfaceMode::None;
+        _Owner.Battle().Mode = MCInterfaceMode::None;
     }
 
     return true;

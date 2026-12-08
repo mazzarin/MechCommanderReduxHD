@@ -35,12 +35,15 @@ namespace MCScreenInput
 
     /// <summary>
     /// Sends the game a mouse event at (<paramref name="x"/>, <paramref name="y"/>) as CheckMouse makes them (type 1
-    /// left down, 4 left up, 7 a move), with the cursor moved there first.
+    /// left down, 4 left up, 7 a move), with the cursor moved there first; with <paramref name="shift"/>, shift held.
     /// </summary>
-    void SendMouse(int32_t type, int32_t x, int32_t y, bool leftHeld);
+    void SendMouse(int32_t type, int32_t x, int32_t y, bool leftHeld, bool shift = false);
 
-    /// <summary>Moves the mouse to (<paramref name="x"/>, <paramref name="y"/>) and clicks there.</summary>
-    void Click(int32_t x, int32_t y);
+    /// <summary>
+    /// Moves the mouse to (<paramref name="x"/>, <paramref name="y"/>) and clicks there; with <paramref name="shift"/>,
+    /// shift held.
+    /// </summary>
+    void Click(int32_t x, int32_t y, bool shift = false);
 
     /// <summary>Presses at (<paramref name="x0"/>, <paramref name="y0"/>), drags to (<paramref name="x1"/>, <paramref name="y1"/>) over a few frames and lets go.</summary>
     void Drag(int32_t x0, int32_t y0, int32_t x1, int32_t y1);

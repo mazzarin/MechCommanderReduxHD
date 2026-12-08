@@ -282,6 +282,8 @@ namespace
         std::optional<std::filesystem::path> PackPath;
         std::optional<std::filesystem::path> PackReadFrom;
         std::shared_ptr<const Packed> Pack;
+        /// <summary>Held while PackPicture reads the pack (not Lock: the game's thread takes pictures meanwhile).</summary>
+        std::mutex PackReading;
         MCSharpPictures::MCMadeTally Tally;
         /// <summary>The game's thread's priority as the making thread started, a step below which it runs.</summary>
         MCThreadPriority GamePriority;
@@ -825,6 +827,37 @@ void MCSharpPictures::MakeLineArt(std::span<const uint8_t> table, int32_t frame,
     state.LineArtBytes += job.Bytes;
     state.Asked.insert(job.Key);
     Queue(state, std::move(job), std::move(pack));
+}
+
+std::optional<MCSharpPictures::MCMadePicture> MCSharpPictures::PackPicture(const std::filesystem::path& archive,
+                                                                           uint64_t key, int32_t columns, int32_t rows)
+{
+    State& state = TheState();
+    const std::scoped_lock reading(state.PackReading);
+    std::shared_ptr<const Packed> pack;
+    bool read = false;
+
+    {
+        const std::scoped_lock lock(state.Lock);
+        read = state.PackReadFrom == archive;
+        pack = state.Pack;
+    }
+
+    // Read as the making thread reads it, and kept for it (it reads again only when its pack's path changes).
+    if (!read)
+    {
+        pack = ReadPack(archive);
+        const std::scoped_lock lock(state.Lock);
+
+        if (state.PackReadFrom != archive)
+        {
+            state.Pack = pack;
+            state.PackReadFrom = archive;
+            state.Tally.PackPictures = pack != nullptr ? static_cast<size_t>(pack->Archive->GetNumFiles()) : 0;
+        }
+    }
+
+    return pack != nullptr ? FromPack(*pack, key, RedGreenBytes(columns, rows)) : std::nullopt;
 }
 
 std::optional<MCSharpPictures::MCMadePicture> MCSharpPictures::Take(uint64_t key, int32_t columns, int32_t rows)

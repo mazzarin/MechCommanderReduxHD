@@ -4,6 +4,7 @@
 #include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
 #include "gui/MCFloatHelp.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCMechBar.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
@@ -111,6 +112,15 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
 
     if (!mouseEvent.has_value())
     {
+        // Port-only (Redux HD): over MODERN's deck, the battle is over nothing (SPEC-menus.md, "The order mode").
+        if (DeckHasMouse())
+        {
+            HideTags();
+            MouseTarget = MCMouseTarget::Nothing;
+            MouseObject.reset();
+            return;
+        }
+
         // The per-frame call: a mouse event at the cursor, over the window under it (the map, not the mech bar).
         const MCPoint cursor = MCInput::GetCursorPos();
         cursorEvent.Clear();
@@ -118,7 +128,7 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
         cursorEvent.Y = cursor.y;
         cursorEvent.Target = ScreenWindow()->FindObject(cursor.x, cursor.y);
 
-        if (cursorEvent.TargetObject() == MechBar.Lock())
+        if (const std::shared_ptr<MCMechBar> bar = MechBar.Lock(); bar != nullptr && cursorEvent.TargetObject() == bar)
         {
             cursorEvent.Target = MainHolder()->GetActivePane();
         }
@@ -139,10 +149,14 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
         return;
     }
 
-    if (window->ParentObject() != MechBar.Lock())
+    if (const std::shared_ptr<MCMechBar> bar = MechBar.Lock(); bar == nullptr || window->ParentObject() != bar)
     {
         HideTags();
-        MechBar->HighlightId = -1;
+
+        if (bar != nullptr)
+        {
+            bar->HighlightId = -1;
+        }
     }
 
     // The floating tag, in the colours the object calls for.
@@ -233,8 +247,12 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
 
                             MouseTarget = MCMouseTarget::OwnMover;
                             showTag(0, 0xb);
-                            MechBar->HighlightId = object->PartId;
-                            MechBar->Draw();
+
+                            if (const std::shared_ptr<MCMechBar> bar = MechBar.Lock(); bar != nullptr)
+                            {
+                                bar->HighlightId = object->PartId;
+                                bar->Draw();
+                            }
                             break;
                         }
 
@@ -442,8 +460,8 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
 
         if (allowed)
         {
-            if (CurrentMode != MCInterfaceMode::LayMines && CurrentMode != MCInterfaceMode::Run &&
-                CurrentMode != MCInterfaceMode::Jump && GuiSystem().CursorHidden == 0)
+            if (_Battle->Mode != MCInterfaceMode::LayMines && _Battle->Mode != MCInterfaceMode::Run &&
+                _Battle->Mode != MCInterfaceMode::Jump && GuiSystem().CursorHidden == 0)
             {
                 SetMode(MCInterfaceMode::None);
             }
@@ -459,9 +477,9 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
                 window->GetCamera()->InverseProject(mousePos, point);
             }
 
-            const bool run = CurrentMode == MCInterfaceMode::Run;
+            const bool run = _Battle->Mode == MCInterfaceMode::Run;
 
-            if (CurrentMode != MCInterfaceMode::Jump)
+            if (_Battle->Mode != MCInterfaceMode::Jump)
             {
                 if (GameMap().CellPassable(point) != 0)
                 {
@@ -493,20 +511,20 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
     // The refit and repair modes follow what the mouse is over.
     const auto object = std::static_pointer_cast<MCGameObject>(LockObject(MouseObject));
 
-    if (CurrentMode == MCInterfaceMode::Refit && !RefitCheck(object))
+    if (_Battle->Mode == MCInterfaceMode::Refit && !RefitCheck(object))
     {
         SetMode(MCInterfaceMode::None);
     }
-    else if (CurrentMode == MCInterfaceMode::None && RefitCheck(object))
+    else if (_Battle->Mode == MCInterfaceMode::None && RefitCheck(object))
     {
         SetMode(MCInterfaceMode::Refit);
     }
 
-    if (CurrentMode == MCInterfaceMode::Repair && !GetFixedCheck(object))
+    if (_Battle->Mode == MCInterfaceMode::Repair && !GetFixedCheck(object))
     {
         SetMode(MCInterfaceMode::None);
     }
-    else if (CurrentMode == MCInterfaceMode::None && GetFixedCheck(object))
+    else if (_Battle->Mode == MCInterfaceMode::None && GetFixedCheck(object))
     {
         SetMode(MCInterfaceMode::Repair);
     }
@@ -518,7 +536,7 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
     CaptureBlocked = false;
 
     if (object != nullptr && object->IsCaptureable() != 0 &&
-        (CurrentMode == MCInterfaceMode::None || CurrentMode == MCInterfaceMode::Run) &&
+        (_Battle->Mode == MCInterfaceMode::None || _Battle->Mode == MCInterfaceMode::Run) &&
         object->GetAlignment() != HomeTeam()->Alignment && HomeTeam()->LineOfSight(object->GetPosition()) != 0)
     {
         CanCapture = true;
@@ -532,7 +550,10 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
         _HighlightedObject.reset();
     }
 
-    ::TacticalMap()->UpdateOrderPalette();
+    if (const std::shared_ptr<MCTacticalMap> map = ::TacticalMap(); map != nullptr)
+    {
+        map->UpdateOrderPalette();
+    }
 
     if (window->GetCamera() == nullptr && window->ObjectType != 8)
     {
@@ -546,7 +567,7 @@ auto MCTacticalInterface::UpdateCursor(MCGuiObject& window, MCVector2D mousePos)
 {
     const auto object = std::static_pointer_cast<MCGameObject>(LockObject(MouseObject));
 
-    if (CurrentMode == MCInterfaceMode::Info)
+    if (_Battle->Mode == MCInterfaceMode::Info)
     {
         // The info mode wants a revealed mover (not an elemental).
         const bool showable = object != nullptr && IsMoverClass(object->ObjectClass) &&
@@ -555,7 +576,7 @@ auto MCTacticalInterface::UpdateCursor(MCGuiObject& window, MCVector2D mousePos)
         return;
     }
 
-    if (!AnySelected() || CurrentMode == MCInterfaceMode::CameraFollow)
+    if (!AnySelected() || _Battle->Mode == MCInterfaceMode::CameraFollow)
     {
         SetCursor(MCInterfaceCursor::Normal);
         return;
@@ -620,19 +641,19 @@ auto MCTacticalInterface::UpdateCursor(MCGuiObject& window, MCVector2D mousePos)
         case MCMouseTarget::OwnMover:
         {
             // A mover of the player's (or its icon).
-            if (const std::optional<MCInterfaceCursor> range = RangeCursor(CurrentMode); range.has_value())
+            if (const std::optional<MCInterfaceCursor> range = RangeCursor(_Battle->Mode); range.has_value())
             {
                 armedCursor(*range);
                 return;
             }
 
-            if (IsAimedShot(CurrentMode))
+            if (IsAimedShot(_Battle->Mode))
             {
                 aimedCursor();
                 return;
             }
 
-            switch (CurrentMode)
+            switch (_Battle->Mode)
             {
                 case MCInterfaceMode::Run:
                 {
@@ -669,22 +690,22 @@ auto MCTacticalInterface::UpdateCursor(MCGuiObject& window, MCVector2D mousePos)
         case MCMouseTarget::EnemyObject:
         {
             // An enemy. (Unlike over the player's own, the optimal range mode here takes the default: attack.)
-            if (CurrentMode != MCInterfaceMode::AttackOptimalRange)
+            if (_Battle->Mode != MCInterfaceMode::AttackOptimalRange)
             {
-                if (const std::optional<MCInterfaceCursor> range = RangeCursor(CurrentMode); range.has_value())
+                if (const std::optional<MCInterfaceCursor> range = RangeCursor(_Battle->Mode); range.has_value())
                 {
                     armedCursor(*range);
                     return;
                 }
             }
 
-            if (IsAimedShot(CurrentMode))
+            if (IsAimedShot(_Battle->Mode))
             {
                 aimedCursor();
                 return;
             }
 
-            switch (CurrentMode)
+            switch (_Battle->Mode)
             {
                 case MCInterfaceMode::Run:
                 {
@@ -738,19 +759,19 @@ auto MCTacticalInterface::UpdateCursor(MCGuiObject& window, MCVector2D mousePos)
         }
         case MCMouseTarget::DisabledEnemy:
         {
-            if (const std::optional<MCInterfaceCursor> range = RangeCursor(CurrentMode); range.has_value())
+            if (const std::optional<MCInterfaceCursor> range = RangeCursor(_Battle->Mode); range.has_value())
             {
                 armedCursor(*range);
                 return;
             }
 
-            if (IsAimedShot(CurrentMode))
+            if (IsAimedShot(_Battle->Mode))
             {
                 aimedCursor();
                 return;
             }
 
-            if (CurrentMode == MCInterfaceMode::Run)
+            if (_Battle->Mode == MCInterfaceMode::Run)
             {
                 runCursor();
                 return;
@@ -772,7 +793,7 @@ auto MCTacticalInterface::UpdateCursor(MCGuiObject& window, MCVector2D mousePos)
                 if (GameMap().CellPassable(point) != 0)
                 {
                     SetCursorOffset(mousePos);
-                    SetCursor(CurrentMode == MCInterfaceMode::Run ? MCInterfaceCursor::Run : MCInterfaceCursor::Move);
+                    SetCursor(_Battle->Mode == MCInterfaceMode::Run ? MCInterfaceCursor::Run : MCInterfaceCursor::Move);
                 }
                 else
                 {
@@ -785,7 +806,7 @@ auto MCTacticalInterface::UpdateCursor(MCGuiObject& window, MCVector2D mousePos)
         case MCMouseTarget::Object:
         case MCMouseTarget::Nothing:
         {
-            if (CurrentMode == MCInterfaceMode::Repair)
+            if (_Battle->Mode == MCInterfaceMode::Repair)
             {
                 SetCursor(MCInterfaceCursor::Refit);
                 return;
@@ -800,13 +821,13 @@ auto MCTacticalInterface::UpdateCursor(MCGuiObject& window, MCVector2D mousePos)
             if (object->IsRevealed() == 0)
             {
                 SetCursorOffset(mousePos);
-                SetCursor(CurrentMode == MCInterfaceMode::Run ? MCInterfaceCursor::Run : MCInterfaceCursor::Move);
+                SetCursor(_Battle->Mode == MCInterfaceMode::Run ? MCInterfaceCursor::Run : MCInterfaceCursor::Move);
                 return;
             }
 
             MCInterfaceCursor cursor = MCInterfaceCursor::Forbidden;
 
-            switch (CurrentMode)
+            switch (_Battle->Mode)
             {
                 case MCInterfaceMode::Run:
                 {
@@ -819,7 +840,7 @@ auto MCTacticalInterface::UpdateCursor(MCGuiObject& window, MCVector2D mousePos)
                 case MCInterfaceMode::AttackShortRange:
                 case MCInterfaceMode::AttackFromPosition:
                 {
-                    cursor = AnySelected(true) ? *RangeCursor(CurrentMode) : MCInterfaceCursor::Forbidden;
+                    cursor = AnySelected(true) ? *RangeCursor(_Battle->Mode) : MCInterfaceCursor::Forbidden;
                     break;
                 }
                 case MCInterfaceMode::Jump:
@@ -872,13 +893,13 @@ auto MCTacticalInterface::UpdateCursor(MCGuiObject& window, MCVector2D mousePos)
 auto MCTacticalInterface::PlainCursor(MCGuiObject& window, MCVector2D mousePos) -> void
 {
     // Over an ally, or nothing: the plain mode cursors.
-    if (const std::optional<MCInterfaceCursor> range = RangeCursor(CurrentMode); range.has_value())
+    if (const std::optional<MCInterfaceCursor> range = RangeCursor(_Battle->Mode); range.has_value())
     {
         SetCursor(AnySelected(true) ? *range : MCInterfaceCursor::Forbidden);
         return;
     }
 
-    if (IsAimedShot(CurrentMode))
+    if (IsAimedShot(_Battle->Mode))
     {
         if (!AnySelected(true))
         {
@@ -910,7 +931,7 @@ auto MCTacticalInterface::PlainCursor(MCGuiObject& window, MCVector2D mousePos) 
         return true;
     };
 
-    switch (CurrentMode)
+    switch (_Battle->Mode)
     {
         case MCInterfaceMode::Jump:
         {
@@ -964,7 +985,7 @@ auto MCTacticalInterface::PlainCursor(MCGuiObject& window, MCVector2D mousePos) 
             if (GameMap().CellPassable(point) != 0)
             {
                 SetCursorOffset(mousePos);
-                SetCursor(CurrentMode == MCInterfaceMode::Run ? MCInterfaceCursor::Run : MCInterfaceCursor::Move);
+                SetCursor(_Battle->Mode == MCInterfaceMode::Run ? MCInterfaceCursor::Run : MCInterfaceCursor::Move);
             }
             else
             {

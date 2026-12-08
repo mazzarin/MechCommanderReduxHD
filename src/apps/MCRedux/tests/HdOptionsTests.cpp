@@ -108,7 +108,8 @@ TEST_CASE("hd settings: each HD setting has its own key and global, off in the o
         CHECK_EQ(setting.Original, setting.Least);
         CHECK(setting.Personal >= setting.Least);
         CHECK(setting.Personal <= setting.Most);
-        CHECK_EQ(setting.Boolean, setting.Most == 1 && setting.Key != "HDFlecks");
+        // A choice of two is written as a boolean, but the fleck style's and the interface style's, numbers.
+        CHECK_EQ(setting.Boolean, setting.Most == 1 && setting.Key != "HDFlecks" && setting.Key != "InterfaceStyle");
         CHECK((setting.Personal != setting.Original) == (setting.Key != "HDFlecks" && !setting.Player));
         // The tests keep the original's defaults (only the app calls UseHdByDefault and UsePersonalGameplay).
         CHECK_EQ(MCHdSettings::Default(setting), setting.Original);
@@ -116,7 +117,7 @@ TEST_CASE("hd settings: each HD setting has its own key and global, off in the o
                  setting.Key == "MechBraking" || setting.Key == "MoreUnits" || setting.Key == "RepairWalkOut");
     }
 
-    CHECK_EQ(keys.size(), size_t{20});
+    CHECK_EQ(keys.size(), size_t{21});
 }
 
 /// <summary>
@@ -650,8 +651,8 @@ TEST_CASE_ISOLATED("game: after the GPU fails to start, HD OPTIONS dims what onl
     constexpr std::array<std::string_view, 11> gpuOnly = {"hd-art",        "hd-lighting",   "sun-shadows",  "relief",
                                                           "cloud-shadows", "swaying-trees", "particles",    "flecks",
                                                           "screen-shake",  "weather",       "smooth-motion"};
-    constexpr std::array<std::string_view, 7> cpuKeeps = {"hd-audio", "footprints", "smooth-turns", "held-strides",
-                                                          "braking",  "reports",    "range-rings"};
+    constexpr std::array<std::string_view, 8> cpuKeeps = {"hd-audio", "footprints", "smooth-turns", "held-strides",
+                                                          "braking",  "reports",    "range-rings",  "interface-style"};
     CHECK_EQ(gpuOnly.size() + cpuKeeps.size() + Unlisted.size(), MCHdSettings::All().size());
 
     // The settings held as they shouldn't be, or not held as they should, named.

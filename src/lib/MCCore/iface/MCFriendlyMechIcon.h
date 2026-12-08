@@ -8,6 +8,7 @@
 /// bars, and its lance colour. Clicking selects the mover (see <see cref="MechIconHandleEvent"/>).
 /// </summary>
 /// <remarks>Original source: <c>iface\iface.cpp</c> (<c>FriendlyMechIcon</c>).</remarks>
+struct MCForceUnit;
 class MCFriendlyMechIcon : public MCMechIcon
 {
 public:
@@ -39,16 +40,15 @@ public:
     /// </summary>
     void DrawIcon(MCGuiPort& target) override;
 
-    /// <summary>Whether the mover is in play (the icon is shown and counts in its lance).</summary>
-    bool Active = false;
-    /// <summary>The lance (0-3) the mover belongs to, or <see cref="NoLance"/>; indexes <see cref="LanceColors"/>.</summary>
-    int32_t Lance = NoLance;
+    /// <summary>
+    /// Port-only (Redux HD): the card's unit in the battle model (its lance, point and whether it is in play), set
+    /// before the card's Init.
+    /// </summary>
+    std::shared_ptr<MCForceUnit> Unit;
     /// <summary>The x the icon moves to when the mech bar shuffles its buttons.</summary>
     int32_t TargetX = 0;
     /// <summary>The x step per frame of that shuffle.</summary>
     int32_t ShuffleStep = 0;
-    /// <summary>Whether the mover is its lance's point (leader).</summary>
-    bool IsPoint = false;
     /// <summary>The pilot portrait.</summary>
     std::unique_ptr<MCGuiPort> PilotImage;
     /// <summary>Port-only: the pilot's picture <see cref="PilotImage"/> holds, or empty for another (wounded, dead).</summary>

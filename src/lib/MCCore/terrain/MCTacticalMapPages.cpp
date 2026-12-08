@@ -6,6 +6,8 @@
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiScrollTextObject.h"
+#include "iface/MCBattleModel.h"
+#include "iface/MCClassicWords.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCMsvcSort.h"
 #include "main/MCMissionGlobals.h"
@@ -62,156 +64,6 @@ namespace
         int16_t SortKey = 0;
     };
 
-    /// <summary>The MFD pixel of <paramref name="world"/> on the map pane (the map's position, less the pane's corner).</summary>
-    std::pair<int32_t, int32_t> MapPixel(MCTacticalMap& map, const MCVector3D& world)
-    {
-        MCVector3D pos(world.X, world.Y, 0.0f);
-        map.WorldToTacMap(pos, true);
-        return {static_cast<int32_t>(std::floor(static_cast<double>(pos.X))) - map.MapPane.X0,
-                static_cast<int32_t>(std::floor(static_cast<double>(pos.Y))) - map.MapPane.Y0};
-    }
-
-    /// <summary>The objectives' dots' colour (white).</summary>
-    constexpr uint8_t ObjectiveDotColor = 0x1f;
-    /// <summary>The objectives' numbers' colour: a pending objective's (yellow).</summary>
-    constexpr uint8_t ObjectiveNumberColor = 0xf2;
-    /// <summary>Port-only: the objectives' numbers' strokes on a sharp screen, in window pixels (the original's 1).</summary>
-    constexpr float ObjectiveNumberWidth = 1.5f;
-    /// <summary>Port-only: their dark outline, a window pixel past the strokes to each side.</summary>
-    constexpr float ObjectiveOutlineWidth = ObjectiveNumberWidth + 2.0f;
-    /// <summary>Port-only: the outline's colour, the grey ramp's black.</summary>
-    constexpr uint8_t ObjectiveOutlineColor = 0x10;
-    /// <summary>Port-only: how much further right an outlined number sits, so its outline clears the dot.</summary>
-    constexpr int32_t ObjectiveOutlineShift = 2;
-
-    /// <summary>
-    /// Port-only: whether the objectives' numbers are drawn bolder with a dark outline: on a sharp screen (HD art on the
-    /// GPU), where lines are drawn smooth. The units' dots are still drawn over them, as the original's.
-    /// </summary>
-    bool OutlineObjectiveNumbers()
-    {
-        const std::shared_ptr<MCDisplay> display = MCInput::Display();
-        return display != nullptr && display->SharpScreen();
-    }
-
-    /// <summary>
-    /// The home side's pending objectives that have a position, while the markers are lit: a numbered dot. With
-    /// <paramref name="outlined"/> (port-only), each number is drawn bolder over a dark outline.
-    /// </summary>
-    void DrawObjectiveMarkers(MCTacticalMap& map, bool outlined)
-    {
-        const auto numObjectives = static_cast<int32_t>(HomeTeam()->NumObjectives);
-        MCFont& font = *LineFont();
-        const float strokeWidth = font.StrokeWidth;
-        // The numbers are at the font's double scale (OB-182: the original took whatever scale the font's last user
-        // left, the hover tag's 1.0 among them).
-        font.Scale = 2.0f;
-        font.Scaled = true;
-
-        for (int32_t i = 0; i < numObjectives; i++)
-        {
-            const MCScenarioObjective& objective = Scenario()->Objectives[HomeTeam()->FirstObjective + i];
-
-            if (objective.Position[0] == -99.0f || objective.Position[1] == -99.0f || objective.Position[2] == -99.0f ||
-                objective.Status != 0 || !MCTacticalMap::MarkersLit)
-            {
-                continue;
-            }
-
-            const auto [xPos, yPos] = MapPixel(map, MCVector3D(objective.Position[0], objective.Position[1], 0.0f));
-            AGEllipseFill(map.MapPane, xPos, yPos, 2, 2, ObjectiveDotColor);
-            const std::string number = std::format("{}", i + 1);
-            int32_t numberX = xPos;
-
-            if (outlined)
-            {
-                numberX += ObjectiveOutlineShift;
-                font.StrokeWidth = ObjectiveOutlineWidth;
-                font.Print(numberX, yPos, number, ObjectiveOutlineColor, map.MapPane);
-                font.StrokeWidth = ObjectiveNumberWidth;
-            }
-
-            // The pending objective's colour (the status is 0 here).
-            font.Print(numberX, yPos, number, ObjectiveNumberColor, map.MapPane);
-            font.StrokeWidth = strokeWidth;
-        }
-    }
-
-    /// <summary>
-    /// Port-only (Redux HD): whether <paramref name="obj"/> is a match map's third side's: one of its units (its
-    /// commander's, MCForces::RenegadesCommander), whichever team it fights alongside, or what is on its side as both
-    /// teams' enemy (MCRenegadesAlignment). Never outside a match.
-    /// </summary>
-    bool OnThirdSide(MCGameObject& obj)
-    {
-        if (MultiPlayer() == nullptr)
-        {
-            return false;
-        }
-
-        return obj.GetAlignment() == MCRenegadesAlignment ||
-               (IsMoverClass(obj.ObjectClass) && obj.GetCommanderId() == MCForces::RenegadesCommander &&
-                MCMatchHas(MCMatchFeature::Renegades));
-    }
-
-    /// <summary>
-    /// Port-only (Redux HD): the colour <paramref name="obj"/> takes on the map if it is a match map's third side's
-    /// (OnThirdSide): MCTacticalMap::ThirdSideAllyColor on the home side's alignment,
-    /// MCTacticalMap::ThirdSideEnemyColor against it. Nothing for anyone else's, which keep their 1998 colours.
-    /// </summary>
-    std::optional<uint8_t> ThirdSideColor(MCGameObject& obj, int32_t homeAlignment)
-    {
-        if (!OnThirdSide(obj))
-        {
-            return std::nullopt;
-        }
-
-        return obj.GetAlignment() == homeAlignment ? MCTacticalMap::ThirdSideAllyColor
-                                                   : MCTacticalMap::ThirdSideEnemyColor;
-    }
-
-    /// <summary>
-    /// Draws a contact's sensor range around its dot: red, or white for the home side's alignment, or yellow while
-    /// the sensor is weakened. Port-only (Redux HD): a match map's third side's in its colour (ThirdSideColor) once
-    /// <paramref name="identified"/>, as its dot is: an unidentified contact's ring doesn't say whose it is.
-    /// </summary>
-    void DrawSensorRange(MCTacticalMap& map, MCGameObject& obj, int32_t xPos, int32_t yPos, int32_t homeAlignment,
-                         bool identified)
-    {
-        std::shared_ptr<MCSensorSystem> sensor = static_cast<MCMover&>(obj).SensorSystem.lock();
-        float range = -1.0f;
-
-        if (sensor != nullptr && sensor->Enabled() != 0)
-        {
-            range = (sensor->GetSkilledRange() * WorldUnitsPerMeter) / map.MetersPerPixel;
-        }
-
-        if (range <= 0.0)
-        {
-            return;
-        }
-
-        uint8_t color = 0xef;
-
-        if (obj.GetAlignment() == homeAlignment)
-        {
-            color = 0x1f;
-        }
-
-        if (const std::optional<uint8_t> third = ThirdSideColor(obj, homeAlignment); identified && third.has_value())
-        {
-            color = *third;
-        }
-
-        if (sensor->Multiplier < 1.0)
-        {
-            color = 0xf2;
-        }
-
-        const auto radius = static_cast<int32_t>(range);
-        AGEllipseDraw(map.MapPane, xPos, yPos, radius, radius, color);
-    }
-
     /// <summary>The part diagram's colour of a location from what is left of it: green, yellow, orange or red.</summary>
     uint8_t DamageColor(float current, uint8_t maximum)
     {
@@ -237,9 +89,10 @@ namespace
 
     /// <summary>
     /// The table the part diagram's shape is drawn through for a <see cref="DamageColor"/> colour: rows of the fade
-    /// palettes past the haze levels, or for a destroyed location (0x19) the map's colour remap.
+    /// palettes past the haze levels, or for a destroyed location (<see cref="MCTacticalMap::DestroyedPartColor"/>) the
+    /// map's colour remap.
     /// </summary>
-    MCColorTable PartColorTable(MCTacticalMap& map, uint8_t color)
+    MCColorTable PartColorTable(std::span<const uint8_t> remap, uint8_t color)
     {
         const int32_t row = GamePalette().NumBitmapHazeLevels;
         const auto fades = [](int32_t offset)
@@ -253,8 +106,8 @@ namespace
         {
             case 0xb:
                 return fades((row + 10) * 0x200);
-            case 0x19:
-                return std::span<const uint8_t>(map.ColorRemap.Bytes()).first<256>();
+            case MCTacticalMap::DestroyedPartColor:
+                return remap.first<256>();
             case 0xeb:
                 return fades(row * 0x200 + 0x1500);
             case 0xef:
@@ -272,11 +125,22 @@ namespace
         return LoadGameString(id, 0xfe);
     }
 
-    /// <summary>Writes <paramref name="text"/> in <paramref name="font"/> at (<paramref name="x"/>, <paramref name="y"/>).</summary>
-    void WriteText(MCGuiFont& font, MCPane& pane, int32_t x, int32_t y, std::string text)
+    /// <summary>
+    /// Writes <paramref name="text"/> in <paramref name="font"/> at (<paramref name="x"/>, <paramref name="y"/>) on
+    /// <paramref name="map"/>'s pane <paramref name="pane"/>. Port-only (Redux HD): in CLASSIC, in the menus' letters
+    /// (MCClassicWords).
+    /// </summary>
+    void WriteText(MCGuiObject& map, MCGuiFont& font, MCPane& pane, int32_t x, int32_t y, std::string text)
     {
-        font.WriteString(pane, x, y, text.data(), -1);
+        if (!MCClassicWords::Take(font, text, map.GlobalX() + x, map.GlobalY() + y))
+        {
+            font.WriteString(pane, x, y, text.data(), -1);
+        }
     }
+
+    /// <summary>The info page's unit line: the column it is centred on, and its letters' top.</summary>
+    constexpr int32_t InfoCentreX = 0x47;
+    constexpr int32_t InfoLineY = 0x54;
 
     /// <summary>The width of <paramref name="text"/> in <paramref name="font"/>.</summary>
     int32_t TextWidth(MCGuiFont& font, std::string text)
@@ -293,7 +157,7 @@ auto MCTacticalMap::Draw() -> void
     }
 
     // The page's background, drawn with its holes (colour 0xff) open.
-    switch (DisplayType)
+    switch (DisplayType())
     {
         case MCTacmapPage::Map:
         {
@@ -303,7 +167,7 @@ auto MCTacticalMap::Draw() -> void
         }
         case MCTacmapPage::Info:
         {
-            if (LockObject(InfoObject) == nullptr)
+            if (LockObject(TacticalInterface()->Battle().DataObject) == nullptr)
             {
                 VfxPaneWipe(DisplayPort->Frame(), 0x10);
             }
@@ -326,13 +190,13 @@ auto MCTacticalMap::Draw() -> void
 
     // The status line: a button's help, or the default text.
     FillBox(0x15, 0xe2, 0x87, 0xe8, 0x10);
-    WriteText(*BlueFont, Port().Frame(), 0x15, 0xe2, StatusText.has_value() ? *StatusText : TableString(0x97));
+    WriteText(*this, *BlueFont, Port().Frame(), 0x15, 0xe2, StatusText.has_value() ? *StatusText : TableString(0x97));
     MCGuiObject::Draw();
 }
 
 auto MCTacticalMap::DrawInfoPage() -> void
 {
-    const std::shared_ptr<MCGameObject> obj = LockObject(InfoObject);
+    const std::shared_ptr<MCGameObject> obj = LockObject(TacticalInterface()->Battle().DataObject);
 
     if (obj == nullptr || !IsMoverClass(obj->ObjectClass))
     {
@@ -349,7 +213,7 @@ auto MCTacticalMap::DrawInfoPage() -> void
         // Payload: the weapon list's background (the list is the info text).
         if (InfoViewBackgrounds[1] != nullptr)
         {
-            VfxPaneCopy(InfoViewBackgrounds[1]->Frame(), 0, 0, DisplayPort->Frame(), 6, 0x5d, -1);
+            VfxPaneCopy(InfoViewBackgrounds[1]->Frame(), 0, 0, DisplayPort->Frame(), DiagramLeft, DiagramTop, -1);
         }
     }
     else
@@ -359,10 +223,10 @@ auto MCTacticalMap::DrawInfoPage() -> void
 
         if (background != nullptr)
         {
-            VfxPaneCopy(background->Frame(), 0, 0, DisplayPort->Frame(), 6, 0x5d, -1);
+            VfxPaneCopy(background->Frame(), 0, 0, DisplayPort->Frame(), DiagramLeft, DiagramTop, -1);
         }
 
-        AGShapeDraw(Port().Frame(), PartShapes.Bytes(), PartSilhouette(*mover), 0x22, 0x65);
+        AGShapeDraw(Port().Frame(), PartShapes.Bytes(), PartSilhouette(*mover), DiagramPartsX, DiagramPartsY);
         DrawParts();
     }
 
@@ -407,18 +271,29 @@ auto MCTacticalMap::DrawInfoPage() -> void
         std::string line =
             MCFormatPrintf(TableString(0x81).c_str(), mover->GetIfaceName().data(), weightClass.c_str(), tonnage);
         line.resize(std::min<size_t>(line.size(), 63));
-        WriteText(*BlueFont, Port().Frame(), 0x47 - TextWidth(*BlueFont, line) / 2, 0x54, line);
+
+        if (!MCClassicWords::TakeCentred(*BlueFont, line, GlobalX(), 2 * InfoCentreX, GlobalY() + InfoLineY))
+        {
+            BlueFont->WriteString(Port().Frame(), InfoCentreX - TextWidth(*BlueFont, line) / 2, InfoLineY, line.data(),
+                                  -1);
+        }
     }
     else if (obj->ObjectClass == MCObjectClass::GroundVehicle)
     {
         FillBox(6, 0x2a, 0x88, 0x4c, 0x10);
         std::string line(mover->GetIfaceName());
         line.resize(std::min<size_t>(line.size(), 63));
+
         // Measured in greenFont, written in blueFont (as the original).
-        WriteText(*BlueFont, Port().Frame(), 0x47 - TextWidth(*GreenFont, line) / 2, 0x54, line);
+        if (!MCClassicWords::TakeCentred(*BlueFont, line, GlobalX(), 2 * InfoCentreX, GlobalY() + InfoLineY))
+        {
+            BlueFont->WriteString(Port().Frame(), InfoCentreX - TextWidth(*GreenFont, line) / 2, InfoLineY, line.data(),
+                                  -1);
+        }
 
         // The passengers, with their pictures.
-        const auto vehicle = std::static_pointer_cast<MCGroundVehicle>(LockObject(InfoObject));
+        const auto vehicle =
+            std::static_pointer_cast<MCGroundVehicle>(LockObject(TacticalInterface()->Battle().DataObject));
         int32_t shown = 0;
         int32_t xPos = 10;
 
@@ -433,7 +308,7 @@ auto MCTacticalMap::DrawInfoPage() -> void
 
             VfxPaneCopy(InfoPorts[static_cast<size_t>(shown)]->Frame(), 0, 0, DisplayPort->Frame(), xPos, 0xc4, 0xfff);
             const int32_t yPos = 0xa6 - (GreenFont->Height() + 2) * shown;
-            WriteText(*GreenFont, Port().Frame(), xPos, yPos, passenger->Name);
+            WriteText(*this, *GreenFont, Port().Frame(), xPos, yPos, passenger->Name);
             shown++;
             xPos += 0x23;
         }
@@ -447,328 +322,16 @@ auto MCTacticalMap::DrawMapPage() -> void
 
     if (Scenario()->TimeLimit < 0)
     {
-        WriteText(*WhiteFont, page, 0x3c, 0xab, TableString(0xbc));
+        WriteText(*this, *WhiteFont, page, 0x3c, 0xab, TableString(0xbc));
     }
     else if (MapTimeShown)
     {
         FillBox(0x37, 0xaa, 0x88, 0xb2, 0x12);
-        WriteText(*(MapTimeRed ? RedFont : WhiteFont), page, 0x3c, 0xab, MapTimeText);
+        WriteText(*this, *(MapTimeRed ? RedFont : WhiteFont), page, 0x3c, 0xab, MapTimeText);
     }
 
-    // The map picture, scrolled and zoomed, mapped onto the map area.
-    const int32_t halfWidth = MapWidth >> 1;
-    const int32_t halfHeight = MapHeight >> 1;
-    const int32_t zoomedHalfWidth = halfWidth / Zoom;
-    const int32_t zoomedHalfHeight = halfHeight / Zoom;
-    const int32_t left = ((ScrollX - zoomedHalfWidth) + halfWidth) * 0x10000;
-    const int32_t right = ((ScrollX - halfWidth) + zoomedHalfWidth + MapWidth) * 0x10000;
-    const int32_t top = ((ScrollY - zoomedHalfHeight) + halfHeight) * 0x10000;
-    const int32_t bottom = ((ScrollY - halfHeight) + zoomedHalfHeight + MapHeight) * 0x10000;
-    std::array<MCScreenVertex, 4> vertices{};
-    vertices[0] = {6, 0x22, 0, left, top, 0};
-    vertices[1] = {0x88, 0x22, 0, right, top, 0};
-    vertices[2] = {0x88, 0xa4, 0, right, bottom, 0};
-    vertices[3] = {6, 0xa4, 0, left, bottom, 0};
-    VfxMapPolygon(DisplayPort->Frame(), vertices, MapPort->Bitmap(), VfxMapTransparent);
-
-    if (DrawRevealedTacMap == 0)
-    {
-        // The fog of war: the visible bits, one texel per vertex, over the same area.
-        std::array<MCVector3D, 4> corners = {MCVector3D(6.0f, 34.0f, 0.0f), MCVector3D(136.0f, 34.0f, 0.0f),
-                                             MCVector3D(136.0f, 164.0f, 0.0f), MCVector3D(6.0f, 164.0f, 0.0f)};
-        std::array<int32_t, 4> u{};
-        std::array<int32_t, 4> v{};
-
-        for (size_t i = 0; i < corners.size(); i++)
-        {
-            TacMapToWorld(corners[i], true);
-            const float column = (corners[i].X - MCTerrain::MapTopLeft3d100.X) * MCTerrain::OneOvermetersPerVertex;
-            const float row = (MCTerrain::MapTopLeft3d100.Y - corners[i].Y) * MCTerrain::OneOvermetersPerVertex;
-            u[i] = static_cast<int32_t>(column * 65536.0 + 0.5);
-            v[i] = static_cast<int32_t>(row * 65536.0 + 0.5);
-        }
-
-        vertices[0] = {6, 0x22, 0, u[0] + 0x20000, v[0] + 0x10000, 0};
-        vertices[1] = {0x88, 0x22, 0, u[1] - 0x10000, v[1] + 0x10000, 0};
-        vertices[2] = {0x88, 0xa4, 0, u[2] - 0x10000, v[2] - 0x10000, 0};
-        vertices[3] = {6, 0xa4, 0, u[3] + 0x10000, v[3] - 0x20000, 0};
-        VfxMapPolygon(DisplayPort->Frame(), vertices, VisibilityPort->Bitmap(), VfxMapTransparent);
-    }
-
-    // What each camera window sees, as a rectangle in its colour.
-    for (int32_t windowNum = 0; windowNum < 4; windowNum++)
-    {
-        // Port fix: the original read four windows whatever the terrain's NumberOfWindows.
-        const std::shared_ptr<MCTerrainWindow> window = Terrain()->GetTerrainWindow(windowNum);
-        const std::shared_ptr<MCCamera> camera = window != nullptr ? window->Camera.lock() : nullptr;
-
-        if (camera == nullptr || !camera->Active)
-        {
-            continue;
-        }
-
-        const std::shared_ptr<MCViewWindow> view = camera->View();
-        const MCVector2D screenTopLeft(0.0f, 0.0f);
-        // Port: the corners of the world surface the view shows (its size follows the zoom).
-        const MCVector2D screenBottomRight(static_cast<float>(view->WorldWidth()),
-                                           static_cast<float>(view->WorldHeight()));
-        MCVector3D topLeft;
-        MCVector3D bottomRight;
-        camera->InverseProject(screenTopLeft, topLeft);
-        camera->InverseProject(screenBottomRight, bottomRight);
-        WorldToTacMap(topLeft, true);
-        WorldToTacMap(bottomRight, true);
-        uint8_t color = 0x1f;
-
-        switch (camera->CameraId)
-        {
-            case 1:
-                color = 0xef;
-                break;
-            case 2:
-                color = 0xb;
-                break;
-            case 3:
-                color = 0xf2;
-                break;
-            case 4:
-                color = 0xc;
-                break;
-        }
-
-        MCPane& pane = MapPane;
-        const auto paneLeft = static_cast<float>(pane.X0);
-        const auto paneTop = static_cast<float>(pane.Y0);
-        const auto x0 = static_cast<int32_t>(topLeft.X - paneLeft);
-        const auto y0 = static_cast<int32_t>(topLeft.Y - paneTop);
-        const auto x1 = static_cast<int32_t>(bottomRight.X - paneLeft);
-        const auto y1 = static_cast<int32_t>(bottomRight.Y - paneTop);
-        VfxLineDraw(pane, x0, y1, x1, y1, color);
-        VfxLineDraw(pane, x1, y0, x1, y1, color);
-        VfxLineDraw(pane, x1, y0, x0, y0, color);
-        VfxLineDraw(pane, x0, y0, x0, y1, color);
-    }
-
-    DrawObjects();
-}
-
-auto MCTacticalMap::DrawObjects() -> void
-{
-    // (The markers' blink is stepped by UpdateMapPage, and the objectives' areas revealed by RevealObjectives: the
-    // original did both here.)
-
-    // The home side's pending objectives that have a position: a numbered dot.
-    DrawObjectiveMarkers(*this, OutlineObjectiveNumbers());
-
-    // The sensor contacts: a dot (dark when not identified), and with the ranges on, the unit's sensor range.
-    const int32_t homeAlignment = HomeTeam()->Alignment;
-    std::vector<std::shared_ptr<MCBigGameObject>> contacts = HomeTeam()->GetSensorContacts();
-
-    for (const std::shared_ptr<MCBigGameObject>& obj : contacts)
-    {
-        int tagged = 0;
-        obj->GetContactType(HomeTeam()->Id, tagged);
-
-        if (obj->GetAwake() == 0 || obj->IsDisabled() != 0 || obj->InTransport() != 0)
-        {
-            continue;
-        }
-
-        const bool mover = IsMoverClass(obj->ObjectClass);
-
-        if (mover && obj->GetPilot()->Status == 2)
-        {
-            continue;
-        }
-
-        // Port-only (Redux HD): a match map's third side's identified in its colour: cyan on the home side, orange
-        // against it.
-        const auto [xPos, yPos] = MapPixel(*this, obj->GetPosition());
-        AGEllipseFill(MapPane, xPos, yPos, 2, 2, tagged == 0 ? 10 : ThirdSideColor(*obj, homeAlignment).value_or(0xcf));
-
-        if (ShowRanges && mover)
-        {
-            DrawSensorRange(*this, *(obj.get()), xPos, yPos, homeAlignment, tagged != 0);
-        }
-    }
-
-    // The contacts in line of sight (mechs and vehicles).
-    contacts = HomeTeam()->GetLosContacts();
-
-    for (const std::shared_ptr<MCBigGameObject>& obj : contacts)
-    {
-        if (static_cast<int32_t>(obj->ObjectClass) <= 1 || obj->ObjectClass >= MCObjectClass::Elemental ||
-            obj->GetAwake() == 0 || obj->IsDisabled() != 0 || obj->InTransport() != 0 || obj->GetPilot()->Status == 2)
-        {
-            continue;
-        }
-
-        const auto [xPos, yPos] = MapPixel(*this, obj->GetPosition());
-        AGEllipseFill(MapPane, xPos, yPos, 2, 2, ThirdSideColor(*obj, homeAlignment).value_or(0xcf));
-
-        if (ShowRanges)
-        {
-            DrawSensorRange(*this, *(obj.get()), xPos, yPos, homeAlignment, true);
-        }
-    }
-
-    if (ShowRanges)
-    {
-        // The home side's other sensors (not artillery's), then the enemy's revealed sensor buildings.
-        for (const std::weak_ptr<MCSensorSystem>& link : HomeTeam()->Sensors())
-        {
-            const std::shared_ptr<MCSensorSystem> sensor = link.lock();
-
-            if (sensor->Enabled() == 0 || LockObject(sensor->Owner)->ObjectClass == MCObjectClass::Artillery)
-            {
-                continue;
-            }
-
-            const float range = (sensor->GetSkilledRange() / MetersPerPixel) * WorldUnitsPerMeter;
-
-            if (range <= 0.0)
-            {
-                continue;
-            }
-
-            // Port-only (Redux HD): a match map's third side's, alongside the home side, in its colour.
-            const std::shared_ptr<MCGameObject> owner = LockObject(sensor->Owner);
-            const uint8_t color =
-                sensor->Multiplier < 1.0 ? 0xec : ThirdSideColor(*owner, homeAlignment).value_or(0x1f);
-            const auto [xPos, yPos] = MapPixel(*this, owner->GetPosition());
-            const auto radius = static_cast<int32_t>(range);
-            AGEllipseDraw(MapPane, xPos, yPos, radius, radius, color);
-        }
-
-        std::shared_ptr<MCTeam> enemy = HomeTeam() == InnerSphereTeam() ? ClanTeam() : InnerSphereTeam();
-
-        for (const std::weak_ptr<MCSensorSystem>& link : enemy->Sensors())
-        {
-            const std::shared_ptr<MCSensorSystem> sensor = link.lock();
-
-            if (LockObject(sensor->Owner)->IsBuilding() == 0 || sensor->Enabled() == 0 ||
-                LockObject(sensor->Owner)->IsRevealed() == 0)
-            {
-                continue;
-            }
-
-            const float range = (sensor->GetSkilledRange() / MetersPerPixel) * WorldUnitsPerMeter;
-
-            if (range <= 0.0)
-            {
-                continue;
-            }
-
-            const auto [xPos, yPos] = MapPixel(*this, LockObject(sensor->Owner)->GetPosition());
-            const uint8_t color = sensor->Multiplier < 1.0 ? 0xf2 : 0xef;
-            const auto radius = static_cast<int32_t>(range);
-            AGEllipseDraw(MapPane, xPos, yPos, radius, radius, color);
-        }
-    }
-
-    // The home side's mechs; the selected ones last, on top.
-    std::shared_ptr<MCObjectList> mechList = HomeTeam() == InnerSphereTeam() ? InnerSphereMechList() : ClanMechList();
-    std::vector<std::pair<int32_t, int32_t>> selected;
-
-    for (std::shared_ptr<MCBaseObject> node : *mechList)
-    {
-        const auto obj = std::static_pointer_cast<MCGameObject>(node);
-
-        if (obj->GetAwake() == 0 || obj->IsDisabled() != 0)
-        {
-            continue;
-        }
-
-        const std::pair<int32_t, int32_t> pixel = MapPixel(*this, obj->GetPosition());
-
-        if (!TacticalInterface()->IsSelected(obj->PartId))
-        {
-            // Port-only (Redux HD): a match map's third side's, alongside the home side, in its colour.
-            AGEllipseFill(MapPane, pixel.first, pixel.second, 2, 2, ThirdSideColor(*obj, homeAlignment).value_or(0xf));
-        }
-        else
-        {
-            selected.push_back(pixel);
-        }
-    }
-
-    for (const auto& [xPos, yPos] : selected)
-    {
-        AGEllipseFill(MapPane, xPos, yPos, 2, 2, 0xb);
-    }
-
-    // Artillery strikes: the home side's, and the enemy's in their last 4 seconds, blinking.
-    std::shared_ptr<MCObjectList> defaultList = ObjectList()->FindList(MCObjectQueue::DefaultListName);
-
-    if (defaultList == nullptr)
-    {
-        return;
-    }
-
-    for (std::shared_ptr<MCBaseObject> node : *defaultList)
-    {
-        if (node->ObjectClass != MCObjectClass::Artillery)
-        {
-            continue;
-        }
-
-        const auto strike = std::static_pointer_cast<MCArtillery>(node);
-        const bool ours = strike->GetAlignment() == HomeTeam()->Alignment;
-
-        if (!ours && strike->TimeToImpact >= 4.0)
-        {
-            continue;
-        }
-
-        const auto [xPos, yPos] = MapPixel(*this, strike->GetPosition());
-        auto& type = static_cast<MCArtilleryType&>(*strike->GetObjectType());
-        const auto diameter = static_cast<int32_t>(static_cast<int32_t>(type.NominalMinorRange) * 2);
-        auto dotSize = static_cast<int32_t>(static_cast<float>(diameter) / MetersPerPixel);
-        int32_t ring = 0;
-
-        if (dotSize == 0)
-        {
-            // Too small to see: a dot, and while the strike is live, its sensor range.
-            dotSize = 2;
-
-            if (strike->TimeToImpact < 0.0)
-            {
-                int32_t range = 0;
-
-                if (strike->SensorSystem.lock() != nullptr)
-                {
-                    range = static_cast<int32_t>(strike->SensorSystem.lock()->GetSkilledRange());
-                }
-
-                range = static_cast<int32_t>(static_cast<float>(range) / MetersPerPixel);
-                ring = static_cast<int32_t>(static_cast<float>(range) * WorldUnitsPerMeter);
-            }
-        }
-
-        if (MarkersLit)
-        {
-            continue;
-        }
-
-        uint8_t fill = 0xcf;
-
-        if (ours)
-        {
-            if (ring > 0)
-            {
-                AGEllipseDraw(MapPane, xPos, yPos, ring, ring,
-                              strike->SensorSystem.lock()->Multiplier < 1.0 ? 0xec : 0x1f);
-            }
-
-            fill = 0xf;
-        }
-        else if (ring > 0)
-        {
-            AGEllipseDraw(MapPane, xPos, yPos, ring, ring, strike->SensorSystem.lock()->Multiplier < 1.0 ? 0xf2 : 0xef);
-        }
-
-        AGEllipseFill(MapPane, xPos, yPos, dotSize, dotSize, fill);
-    }
+    // The minimap, the battle model's, in 1998's square.
+    Minimap().Draw(DisplayPort->Frame(), GlobalX(), GlobalY());
 }
 
 auto MCTacticalMap::AddSalvageString(MCGameObject& obj) const -> void
@@ -851,31 +414,26 @@ auto MCTacticalMap::AddSalvageString(MCGameObject& obj) const -> void
 auto MCTacticalMap::DrawBar() -> void
 {
     // The unit's effectiveness: green, yellow below half, red at a fifth.
-    if (LockObject(InfoObject) == nullptr)
+    if (LockObject(TacticalInterface()->Battle().DataObject) == nullptr)
     {
         return;
     }
 
-    const float effectiveness = static_cast<MCMover&>(*LockObject(InfoObject)).GetTotalEffectiveness();
-    uint8_t color = 0xb;
-
-    if (!(effectiveness >= 0.5))
-    {
-        color = effectiveness > 0.2 ? 0xf2 : 0xef;
-    }
-
-    FillBox(0x22, 0x5f, 0x6d, 0x61, 0x10);
-    const auto length = static_cast<int32_t>(effectiveness * 75.0f);
+    const float effectiveness =
+        static_cast<MCMover&>(*LockObject(TacticalInterface()->Battle().DataObject)).GetTotalEffectiveness();
+    FillBox(DiagramBarLeft, DiagramBarTop, DiagramBarRight, DiagramBarBottom, 0x10);
+    const int32_t length = BarLength(effectiveness);
 
     if (length != 0)
     {
-        FillBox(0x22, 0x5f, static_cast<int16_t>(length + 0x22), 0x61, color);
+        FillBox(DiagramBarLeft, DiagramBarTop, static_cast<int16_t>(length + DiagramBarLeft), DiagramBarBottom,
+                BarColor(effectiveness));
     }
 }
 
 auto MCTacticalMap::DrawParts() -> void
 {
-    const auto mover = std::static_pointer_cast<MCMover>(LockObject(InfoObject));
+    const auto mover = std::static_pointer_cast<MCMover>(LockObject(TacticalInterface()->Battle().DataObject));
 
     if (mover == nullptr)
     {
@@ -885,20 +443,20 @@ auto MCTacticalMap::DrawParts() -> void
     // The armor locations: a mech's front ones (0..7) or, in the rear view, its rear ones over the rear diagram;
     // other units all of theirs.
     int16_t first = 0;
-    int16_t end = mover->ObjectClass == MCObjectClass::BattleMech ? 8 : mover->NumArmorLocations();
+    int16_t end = mover->ObjectClass == MCObjectClass::BattleMech ? MechFrontArmor : mover->NumArmorLocations();
 
     if (DataDisplayMode == 1)
     {
-        AGShapeDraw(Port().Frame(), PartShapes.Bytes(), mover->NumBodyLocations() + mover->NumArmorLocations(), 0x22,
-                    0x65);
-        first = 8;
+        AGShapeDraw(Port().Frame(), PartShapes.Bytes(), mover->NumBodyLocations() + mover->NumArmorLocations(),
+                    DiagramPartsX, DiagramPartsY);
+        first = MechFrontArmor;
         end = mover->NumArmorLocations();
     }
 
     for (int32_t i = first; i < end; i++)
     {
-        AGShapeTranslateDraw(Port().Frame(), PartShapes.Bytes(), i, 0x22, 0x65,
-                             PartColorTable(*this, ArmorColors[static_cast<size_t>(i)]));
+        AGShapeTranslateDraw(Port().Frame(), PartShapes.Bytes(), i, DiagramPartsX, DiagramPartsY,
+                             PartColorTable(ColorRemap.Bytes(), ArmorColors[static_cast<size_t>(i)]));
     }
 
     // A mech's front view also shows its internal structure.
@@ -907,15 +465,15 @@ auto MCTacticalMap::DrawParts() -> void
         for (int32_t i = 0; i < mover->NumBodyLocations(); i++)
         {
             const int8_t numArmor = mover->NumArmorLocations();
-            AGShapeTranslateDraw(Port().Frame(), PartShapes.Bytes(), static_cast<int16_t>(numArmor + i), 0x22, 0x65,
-                                 PartColorTable(*this, BodyColors[static_cast<size_t>(i)]));
+            AGShapeTranslateDraw(Port().Frame(), PartShapes.Bytes(), static_cast<int16_t>(numArmor + i), DiagramPartsX,
+                                 DiagramPartsY, PartColorTable(ColorRemap.Bytes(), BodyColors[static_cast<size_t>(i)]));
         }
     }
 }
 
 auto MCTacticalMap::GetColors() -> void
 {
-    const auto mover = std::static_pointer_cast<MCMover>(LockObject(InfoObject));
+    const auto mover = std::static_pointer_cast<MCMover>(LockObject(TacticalInterface()->Battle().DataObject));
 
     if (mover == nullptr)
     {
@@ -924,17 +482,12 @@ auto MCTacticalMap::GetColors() -> void
 
     for (int32_t i = 0; i < mover->NumBodyLocations(); i++)
     {
-        const MCBodyLocation& location = mover->BodyAt(i);
-        BodyColors[static_cast<size_t>(i)] =
-            location.DamageState == 2 ? 0x19
-                                      : DamageColor(location.CurInternalStructure, location.MaxInternalStructure);
+        BodyColors[static_cast<size_t>(i)] = BodyColor(mover->BodyAt(i));
     }
 
     for (int32_t i = 0; i < mover->NumArmorLocations(); i++)
     {
-        const MCArmorLocation& location = mover->Armor[i];
-        ArmorColors[static_cast<size_t>(i)] =
-            location.CurArmor == 0.0 ? 0x19 : DamageColor(location.CurArmor, location.MaxArmor);
+        ArmorColors[static_cast<size_t>(i)] = ArmorColor(mover->Armor[i]);
     }
 }
 
@@ -980,8 +533,8 @@ auto MCTacticalMap::DrawPilot(MCMechWarrior& pilot) -> void
     }
 
     // The callsign and the rank. Port fix: a rank above 3 printed an uninitialised buffer; it prints nothing.
-    WriteText(*WhiteFont, frame, 10, 0x23, pilot.Callsign);
-    WriteText(*WhiteFont, frame, 0x33, 0x23, pilot.Rank <= 3 ? TableString(0x86 + pilot.Rank) : std::string());
+    WriteText(*this, *WhiteFont, frame, 10, 0x23, pilot.Callsign);
+    WriteText(*this, *WhiteFont, frame, 0x33, 0x23, pilot.Rank <= 3 ? TableString(0x86 + pilot.Rank) : std::string());
 }
 
 auto MCTacticalMap::DrawWeapons() const -> void
@@ -989,21 +542,77 @@ auto MCTacticalMap::DrawWeapons() const -> void
     MCGuiScrollTextObject& text = *InfoText;
     const int32_t firstPixel = text.FirstPixel;
     text.Clear();
-    const auto mover = std::static_pointer_cast<MCMover>(LockObject(InfoObject));
+    const auto mover = std::static_pointer_cast<MCMover>(LockObject(TacticalInterface()->Battle().DataObject));
 
     if (mover == nullptr || !IsMoverClass(mover->ObjectClass))
     {
         return;
     }
 
+    // The list's lines as 1998 printed them: a weapon's under its bracket's clan or inner sphere icon, the equipment
+    // indented, an ammo's name then its count.
+    static constexpr std::array<char, 3> bracketIcons = {'{', '|', '}'};
+    std::array<int32_t, 4> sectionCounts{};
+    const std::string amountFormat = TableString(0x380);
+
+    for (const MCPayloadLine& line : PayloadOf(*mover))
+    {
+        switch (line.Kind)
+        {
+            case MCPayloadLine::MCKind::Range:
+            case MCPayloadLine::MCKind::Equipment:
+                text.Print(line.Name, line.Color);
+                break;
+            case MCPayloadLine::MCKind::Weapon:
+            {
+                std::string printed = std::format("{}    {}", bracketIcons[line.Bracket], line.Name);
+
+                if (line.Clan)
+                {
+                    printed[0] = static_cast<char>(0x1d + line.Bracket);
+                }
+
+                text.Print(printed, line.Color);
+                sectionCounts[line.Bracket]++;
+                break;
+            }
+            case MCPayloadLine::MCKind::Item:
+                text.Print(std::format("    {}", line.Name), line.Color);
+                break;
+            case MCPayloadLine::MCKind::Ammo:
+            {
+                text.Print(std::format("  {}", line.Name), line.Color);
+                text.Print(MCFormatPrintf(amountFormat.c_str(), line.Amount), line.Color);
+                break;
+            }
+        }
+    }
+
+    // The weapon sections take the range colours.
+    int32_t start = 0;
+
+    for (size_t i = 0; i < 4; i++)
+    {
+        text.SectionStarts[i] = start;
+        start += 1 + sectionCounts[i];
+        text.SectionColors[i] = RangeColors[i];
+    }
+
+    text.FirstPixel = firstPixel;
+    text.ResetPortSize();
+    text.PositionScrollTab();
+}
+
+auto MCTacticalMap::PayloadOf(MCMover& mover) -> std::vector<MCPayloadLine>
+{
     // The weapons, sorted by range bracket (up to 75, 150, beyond) and then damage.
-    const int32_t numWeapons = std::max<int32_t>(mover->NumWeapons, 0);
+    const int32_t numWeapons = std::max<int32_t>(mover.NumWeapons, 0);
     std::vector<MCWeaponEntry> weapons(static_cast<size_t>(numWeapons));
-    const int32_t firstWeapon = mover->NumOther;
+    const int32_t firstWeapon = mover.NumOther;
 
     for (int32_t i = firstWeapon; i < numWeapons + firstWeapon; i++)
     {
-        const MCInventoryItem& item = mover->Inventory[i];
+        const MCInventoryItem& item = mover.Inventory[i];
         MCWeaponEntry& entry = weapons[static_cast<size_t>(i - firstWeapon)];
         entry.MasterID = item.MasterID;
         const MCMasterComponent& component = MasterComponentList[item.MasterID];
@@ -1027,7 +636,7 @@ auto MCTacticalMap::DrawWeapons() const -> void
         }
         else
         {
-            entry.State = mover->GetWeaponShots(i) == 0 ? 0 : 1;
+            entry.State = mover.GetWeaponShots(i) == 0 ? 0 : 1;
         }
     }
 
@@ -1046,18 +655,19 @@ auto MCTacticalMap::DrawWeapons() const -> void
                    return keyB < keyA ? 1 : -1;
                });
 
-    // Three sections under their headers: red when damaged, yellow without ammo, green ready. Clan weapons get the
-    // bracket's clan icon.
+    // Three sections under their headers: red when damaged, yellow without ammo, green ready.
     static constexpr std::array<int16_t, 3> bracketLimits = {0x4b, 0x96, 0xe1};
     static constexpr std::array<uint32_t, 3> headerIds = {0x55, 0x50, 0x6d};
-    static constexpr std::array<char, 3> bracketIcons = {'{', '|', '}'};
-    std::array<int32_t, 4> sectionCounts{};
+    std::vector<MCPayloadLine> lines;
     int32_t next = 0;
     uint8_t color = 0;
 
     for (size_t bracket = 0; bracket < 3; bracket++)
     {
-        text.Print(TableString(headerIds[bracket]).data(), 0x1f);
+        lines.push_back({.Kind = MCPayloadLine::MCKind::Range,
+                         .Name = TableString(headerIds[bracket]),
+                         .Color = PayloadHeaderColor,
+                         .Bracket = bracket});
         const auto limit = static_cast<float>(bracketLimits[bracket]);
 
         for (; next < numWeapons; next++)
@@ -1083,21 +693,18 @@ auto MCTacticalMap::DrawWeapons() const -> void
                 color = 0xc;
             }
 
-            std::string line = std::format("{}    {}", bracketIcons[bracket], component.Abbreviation);
-
-            if (component.TechBase == 1)
-            {
-                line[0] = static_cast<char>(0x1d + bracket);
-            }
-
-            text.Print(line.data(), color);
-            sectionCounts[bracket]++;
+            lines.push_back({.Kind = MCPayloadLine::MCKind::Weapon,
+                             .Name = component.Abbreviation,
+                             .Color = color,
+                             .Bracket = bracket,
+                             .Clan = component.TechBase == 1});
         }
     }
 
     // The equipment: sensor, ECM, jammer, probe; red when disabled or destroyed.
-    text.Print(TableString(0x37e).data(), 0x1f);
-    const std::array<uint8_t, 4> equipment = {mover->Sensor, mover->Ecm, mover->Jammer, mover->Probe};
+    lines.push_back(
+        {.Kind = MCPayloadLine::MCKind::Equipment, .Name = TableString(0x37e), .Color = PayloadHeaderColor});
+    const std::array<uint8_t, 4> equipment = {mover.Sensor, mover.Ecm, mover.Jammer, mover.Probe};
 
     for (const uint8_t index : equipment)
     {
@@ -1106,18 +713,16 @@ auto MCTacticalMap::DrawWeapons() const -> void
             continue;
         }
 
-        const MCInventoryItem& item = mover->Inventory[index];
-        color = (item.Disabled != 0 || item.Health == 0) ? 0xef : 0xc;
-        std::string line = std::format("    {}", MasterComponentList[item.MasterID].Abbreviation);
-        text.Print(line.data(), color);
+        const MCInventoryItem& item = mover.Inventory[index];
+        lines.push_back({.Kind = MCPayloadLine::MCKind::Item,
+                         .Name = MasterComponentList[item.MasterID].Abbreviation,
+                         .Color = static_cast<uint8_t>((item.Disabled != 0 || item.Health == 0) ? 0xef : 0xc)});
     }
 
     // The ammo: red when out, yellow under half.
-    const std::string amountFormat = TableString(0x380);
-
-    for (int32_t i = 0; i < mover->NumAmmoTypes(); i++)
+    for (int32_t i = 0; i < mover.NumAmmoTypes(); i++)
     {
-        const MCAmmoTally& ammo = mover->AmmoTypeTotal[i];
+        const MCAmmoTally& ammo = mover.AmmoTypeTotal[i];
         const int32_t amount = ammo.CurAmount;
 
         if (amount == 9999)
@@ -1134,23 +739,53 @@ auto MCTacticalMap::DrawWeapons() const -> void
             color = ammo.StartAmount / 2 <= amount ? 0xc : 0xf2;
         }
 
-        std::string line = std::format("  {}", MasterComponentList[ammo.MasterId].Abbreviation);
-        text.Print(line.data(), color);
-        line = MCFormatPrintf(amountFormat.c_str(), amount);
-        text.Print(line.data(), color);
+        lines.push_back({.Kind = MCPayloadLine::MCKind::Ammo,
+                         .Name = MasterComponentList[ammo.MasterId].Abbreviation,
+                         .Color = color,
+                         .Amount = amount});
     }
 
-    // The weapon sections take the range colours.
-    int32_t start = 0;
+    return lines;
+}
 
-    for (size_t i = 0; i < 4; i++)
+auto MCTacticalMap::ArmorColor(const MCArmorLocation& location) -> uint8_t
+{
+    return location.CurArmor == 0.0 ? DestroyedPartColor : DamageColor(location.CurArmor, location.MaxArmor);
+}
+
+auto MCTacticalMap::BodyColor(const MCBodyLocation& location) -> uint8_t
+{
+    return location.DamageState == 2 ? DestroyedPartColor
+                                     : DamageColor(location.CurInternalStructure, location.MaxInternalStructure);
+}
+
+auto MCTacticalMap::DestroyedInk(uint8_t ink) -> uint8_t
+{
+    // A destroyed location's outline, armor's (0xe8) or internal structure's (0xe6), drawn in one dark colour.
+    return ink == 0xe6 || ink == 0xe8 ? 0x13 : 0xff;
+}
+
+auto MCTacticalMap::PartInk(uint8_t color, uint8_t ink) -> uint8_t
+{
+    if (color == DestroyedPartColor)
     {
-        text.SectionStarts[i] = start;
-        start += 1 + sectionCounts[i];
-        text.SectionColors[i] = RangeColors[i];
+        return DestroyedInk(ink);
     }
 
-    text.FirstPixel = firstPixel;
-    text.ResetPortSize();
-    text.PositionScrollTab();
+    return PartColorTable({}, color)[ink];
+}
+
+auto MCTacticalMap::BarColor(float effectiveness) -> uint8_t
+{
+    if (!(effectiveness >= 0.5))
+    {
+        return effectiveness > 0.2 ? 0xf2 : 0xef;
+    }
+
+    return 0xb;
+}
+
+auto MCTacticalMap::BarLength(float effectiveness) -> int32_t
+{
+    return static_cast<int32_t>(effectiveness * DiagramBarLength);
 }

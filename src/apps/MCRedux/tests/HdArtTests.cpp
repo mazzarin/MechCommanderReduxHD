@@ -34,6 +34,7 @@
 #include "gui/MCGuiButton.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCHardwareCursor.h"
+#include "iface/MCClassicWords.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCFriendlyMechIcon.h"
 #include "iface/MCMechBar.h"
@@ -10922,8 +10923,8 @@ TEST_CASE_ISOLATED("game: the kept view's overlays show as a frame drawing them,
     GuiSystem().PaletteCycle = 0;
     const auto show = []
     {
-        MCTacticalMap::MarkersLit = true;
-        MCTacticalMap::MarkerBlinkTime = 0.0f;
+        MCMinimap::MarkersLit = true;
+        MCMinimap::MarkerBlinkTime = 0.0f;
         MCTestGame::RunFrame(FrameSeconds);
     };
 
@@ -11119,8 +11120,8 @@ TEST_CASE_ISOLATED("game: the kept view's trees show as a frame drawing them, a 
     GuiSystem().PaletteCycle = 0;
     const auto show = []
     {
-        MCTacticalMap::MarkersLit = true;
-        MCTacticalMap::MarkerBlinkTime = 0.0f;
+        MCMinimap::MarkersLit = true;
+        MCMinimap::MarkerBlinkTime = 0.0f;
         MCTestGame::RunFrame(FrameSeconds);
     };
 
@@ -17331,7 +17332,7 @@ namespace
         REQUIRE(map != nullptr);
         map->SetDisplayType(MCTacmapPage::Map);
         MCTestGame::RunFrame(FrameSeconds);
-        const std::shared_ptr<MCTexture> texture = map->MapPort->Bitmap().Texture.lock();
+        const std::shared_ptr<MCTexture> texture = map->Minimap().MapPort->Bitmap().Texture.lock();
         REQUIRE(texture != nullptr);
         DecodedFrame picture;
         picture.Width = texture->Width;
@@ -17409,6 +17410,10 @@ TEST_CASE_ISOLATED("game: HD art outlines the tactical map's objective numbers, 
         return;
     }
 
+    // 1998's bitmap letters: the outline is drawn under the 8-bit screen's numbers (CLASSIC sets them in the menus'
+    // letters, over it, from its first step).
+    MCClassicWords::SetBitmapLetters(true);
+
     const std::shared_ptr<MCVulkanRenderer> renderer = StartScaledUp(MCGpuDrawing::On);
 
     if (renderer == nullptr)
@@ -17467,8 +17472,8 @@ TEST_CASE_ISOLATED("game: HD art outlines the tactical map's objective numbers, 
         // Two frames, the second sharp from the start; the markers lit throughout (they blink five times a second).
         for (int32_t frame = 0; frame < 2; ++frame)
         {
-            MCTacticalMap::MarkersLit = true;
-            MCTacticalMap::MarkerBlinkTime = 0.0f;
+            MCMinimap::MarkersLit = true;
+            MCMinimap::MarkerBlinkTime = 0.0f;
             MCTestGame::RunFrame(FrameSeconds);
         }
 

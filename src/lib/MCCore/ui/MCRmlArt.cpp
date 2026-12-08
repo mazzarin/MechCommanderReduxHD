@@ -15,13 +15,17 @@
 #include "mission/MCMission.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCSdlHandle.h"
+#include "platform/MCSharpPictures.h"
 #include "sprite/MCBc7.h"
 #include "sprite/MCHdArt.h"
 #include "sprite/MCShapeFile.h"
 #include "sprite/MCSpriteMath.h"
+#include "terrain/MCTacticalMapLayout.h"
 #include "ui/MCRmlSystem.h"
 #include "vfx/MCAgShape.h"
+#include "vfx/MCVfxClip.h"
 #include "vfx/MCVfxFunctions.h"
+#include "smol-atlas.h"
 
 #include <RmlUi/Core/ComputedValues.h>
 #include <RmlUi/Core/Core.h>
@@ -38,6 +42,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <cmath>
 #include <condition_variable>
 #include <deque>
@@ -45,6 +50,7 @@
 #include <mutex>
 #include <set>
 #include <thread>
+#include <unordered_map>
 
 namespace
 {
@@ -78,8 +84,11 @@ namespace
         return color.r >= KeyLeast && color.b >= KeyLeast && color.g == 0;
     }
 
-    /// <summary>The art file a picture's name stands for (under ArtPath, its folders apart by backslashes).</summary>
-    std::expected<std::string, std::string> ArtFile(std::string_view name)
+    /// <summary>
+    /// The art file a picture's name stands for (under ArtPath, its folders apart by backslashes): a TGA, or the file of
+    /// <paramref name="extension"/>.
+    /// </summary>
+    std::expected<std::string, std::string> ArtFile(std::string_view name, std::string_view extension = ".tga")
     {
         if (name.empty() || name.find("..") != std::string_view::npos || name.find(':') != std::string_view::npos ||
             name.front() == '/' || name.front() == '\\')
@@ -87,7 +96,7 @@ namespace
             return std::unexpected(std::format("'{}' isn't the name of a picture in the game's art", name));
         }
 
-        std::string file = std::format("{}{}.tga", std::string_view(ArtPath), name);
+        std::string file = std::format("{}{}{}", std::string_view(ArtPath), name, extension);
         std::ranges::replace(file, '/', '\\');
         return file;
     }
@@ -1139,6 +1148,370 @@ namespace
             .Height = OutlineHeight,
         };
     }
+
+    /// <summary>A <c>diagram:</c> source's parts: its shapes' file, its silhouette frame, its screen pixels a hundred MFD pixels.</summary>
+    struct MCDiagramName
+    {
+        std::string File;
+        int32_t Silhouette = 0;
+        int32_t Scale = 0;
+    };
+
+    /// <summary>The smallest and largest scales a <c>diagram:</c> picture is made at (a hundredth of one to 16 screen pixels an MFD pixel).</summary>
+    constexpr int32_t LeastDiagramScale = 1;
+    constexpr int32_t MostDiagramScale = 1600;
+    constexpr float HundredthsOfOne = 100.0f;
+    /// <summary>The pixels left clear around each part in a <c>diagram:</c> picture, so smoothing never takes a neighbour's.</summary>
+    constexpr int32_t DiagramGap = 2;
+    /// <summary>The first side tried for a <c>diagram:</c> picture's packing, doubled while its parts don't fit.</summary>
+    constexpr int32_t FirstDiagramSide = 256;
+    constexpr int32_t MostDiagramSide = 8192;
+    constexpr float MostCoverage = 255.0f;
+
+    std::expected<MCDiagramName, std::string> ParseDiagram(std::string_view source)
+    {
+        const std::string_view rest = source.substr(MCRmlArt::DiagramScheme.size());
+        const size_t fileEnd = rest.find('/');
+        const size_t silhouetteEnd = fileEnd == std::string_view::npos ? fileEnd : rest.find('/', fileEnd + 1);
+        MCDiagramName name;
+
+        if (silhouetteEnd == std::string_view::npos)
+        {
+            return std::unexpected(std::format("'{}' isn't a part diagram's source", source));
+        }
+
+        name.File = std::string(rest.substr(0, fileEnd));
+        const std::string_view silhouette = rest.substr(fileEnd + 1, silhouetteEnd - fileEnd - 1);
+        const std::string_view scale = rest.substr(silhouetteEnd + 1);
+        const auto silhouetteRead =
+            std::from_chars(silhouette.data(), silhouette.data() + silhouette.size(), name.Silhouette);
+        const auto scaleRead = std::from_chars(scale.data(), scale.data() + scale.size(), name.Scale);
+
+        if (name.File.empty() || silhouetteRead.ec != std::errc{} || scaleRead.ec != std::errc{} ||
+            name.Scale < LeastDiagramScale || name.Scale > MostDiagramScale)
+        {
+            return std::unexpected(std::format("'{}' isn't a part diagram's source", source));
+        }
+
+        return name;
+    }
+
+    /// <summary>
+    /// The parts of the <c>diagram:</c> pictures made, by source (the game's thread reads them; readers make them), and
+    /// the pack's sharp.hda their strokes are taken from (MCHdArt::SharpArchive, asked on the game's thread as one is
+    /// asked for: NoteSharpArchive).
+    /// </summary>
+    struct MCDiagramsKept
+    {
+        std::mutex Lock;
+        std::unordered_map<std::string, std::vector<MCRmlArt::MCDiagramPart>> Parts;
+        size_t Made = 0;
+        std::optional<std::filesystem::path> Sharp;
+    };
+
+    MCDiagramsKept& DiagramsKept()
+    {
+        static MCDiagramsKept kept;
+        return kept;
+    }
+
+    /// <summary>The pack's sharp.hda as it is now, for the diagrams made next (the game's thread).</summary>
+    void NoteSharpArchive()
+    {
+        std::optional<std::filesystem::path> sharp = MCHdArt::SharpArchive();
+        MCDiagramsKept& kept = DiagramsKept();
+        const std::scoped_lock lock(kept.Lock);
+        kept.Sharp = std::move(sharp);
+    }
+
+    /// <summary>
+    /// <paramref name="plane"/> (<paramref name="width"/> x <paramref name="height"/> shares of coverage) made
+    /// <paramref name="outWidth"/> x <paramref name="outHeight"/> pixels, each the mean of the plane's pixels it covers:
+    /// <paramref name="ratio"/> of them a pixel, the plane's first starting <paramref name="offsetX"/>,
+    /// <paramref name="offsetY"/> of a pixel in (a box filter, so thin strokes keep their weight however small).
+    /// </summary>
+    std::vector<float> Shrink(std::span<const float> plane, int32_t width, int32_t height, float ratio, float offsetX,
+                              float offsetY, int32_t outWidth, int32_t outHeight)
+    {
+        // One axis at a time: each out pixel's span of the plane's, its partly covered ends weighed by their share.
+        const auto pass = [ratio](std::span<const float> in, int32_t inLength, int32_t lines, size_t inStep,
+                                  size_t inLine, float offset, int32_t outLength, size_t outStep, size_t outLine,
+                                  std::span<float> out)
+        {
+            for (int32_t o = 0; o < outLength; ++o)
+            {
+                const float from = (static_cast<float>(o) - offset) * ratio;
+                const float to = from + ratio;
+                const int32_t first = std::max(0, static_cast<int32_t>(std::floor(from)));
+                const int32_t last = std::min(inLength, static_cast<int32_t>(std::ceil(to)));
+
+                for (int32_t line = 0; line < lines; ++line)
+                {
+                    float sum = 0.0f;
+
+                    for (int32_t i = first; i < last; ++i)
+                    {
+                        const float share =
+                            std::min(to, static_cast<float>(i + 1)) - std::max(from, static_cast<float>(i));
+                        sum += in[static_cast<size_t>(i) * inStep + static_cast<size_t>(line) * inLine] * share;
+                    }
+
+                    out[static_cast<size_t>(o) * outStep + static_cast<size_t>(line) * outLine] = sum / ratio;
+                }
+            }
+        };
+
+        const auto w = static_cast<size_t>(width);
+        const auto ow = static_cast<size_t>(outWidth);
+        std::vector<float> across(ow * static_cast<size_t>(height));
+        pass(plane, width, height, 1, w, offsetX, outWidth, 1, ow, across);
+        std::vector<float> out(ow * static_cast<size_t>(outHeight));
+        pass(across, height, outWidth, ow, 1, offsetY, outHeight, ow, 1, out);
+        return out;
+    }
+
+    /// <summary>A part of a <c>diagram:</c> picture made, before it's packed: its place and its coverage.</summary>
+    struct MCDiagramMade
+    {
+        MCRmlArt::MCDiagramPart Part;
+        std::vector<float> Coverage;
+    };
+
+    /// <summary>
+    /// Frame <paramref name="frame"/> of the part diagram <paramref name="table"/> made for <paramref name="scale"/>
+    /// screen pixels an MFD pixel: its outline as strokes (the pack's sharp.hda's <paramref name="sharp"/>, as CLASSIC's
+    /// page takes them, else redrawn here), or filled when <paramref name="filled"/> (the silhouette); none when the
+    /// table has no such frame or it draws nothing.
+    /// </summary>
+    std::optional<MCDiagramMade> MakeDiagramPart(std::span<const uint8_t> table, int32_t frame, bool filled,
+                                                 std::span<const MCSharpLines::MCDrawnLoop> drawn, float scale,
+                                                 const std::optional<std::filesystem::path>& sharp)
+    {
+        if (!MCVfxHasShape(table, frame))
+        {
+            return std::nullopt;
+        }
+
+        const std::optional<MCSharpPictures::MCLineArtCut> cut = MCSharpPictures::CutLineArt(table, frame, drawn);
+
+        if (!cut.has_value())
+        {
+            return std::nullopt;
+        }
+
+        // The value its pixels have (one throughout a part diagram's frame: its outline's); the most common one if not.
+        std::array<size_t, 256> counts{};
+
+        for (const uint8_t value : cut->Art)
+        {
+            counts[value] += value != MCSharpText::NoInk ? 1 : 0;
+        }
+
+        const auto ink = static_cast<uint8_t>(std::distance(counts.begin(), std::ranges::max_element(counts)));
+
+        if (counts[ink] == 0)
+        {
+            return std::nullopt;
+        }
+
+        // Its place as 1998's page draws it: from the parts' point, by its header, measured from the ground's corner.
+        const std::span<const uint8_t> header = MCVfxShape(table, frame);
+        const int32_t left = MCVfxRead32(header, 0x08) + MCTacmapLayout::DiagramPartsX - MCTacmapLayout::DiagramLeft;
+        const int32_t top = MCVfxRead32(header, 0x0c) + MCTacmapLayout::DiagramPartsY - MCTacmapLayout::DiagramTop;
+        const float x = static_cast<float>(left) * scale;
+        const float y = static_cast<float>(top) * scale;
+        const float offsetX = x - std::floor(x);
+        const float offsetY = y - std::floor(y);
+        const auto outWidth = static_cast<int32_t>(std::ceil(offsetX + static_cast<float>(cut->Columns) * scale));
+        const auto outHeight = static_cast<int32_t>(std::ceil(offsetY + static_cast<float>(cut->Rows) * scale));
+
+        // The silhouette filled as its pixels lie; an outline as the strokes a sharp screen draws it with.
+        std::vector<float> plane;
+        int32_t planeScale = 1;
+
+        if (filled)
+        {
+            plane.reserve(cut->Art.size());
+            std::ranges::transform(cut->Art, std::back_inserter(plane),
+                                   [](uint8_t value) { return value != MCSharpText::NoInk ? 1.0f : 0.0f; });
+        }
+        else
+        {
+            planeScale = MCSharpText::Scale;
+            std::optional<MCSharpPictures::MCMadePicture> packed =
+                sharp.has_value() ? MCSharpPictures::PackPicture(*sharp, cut->Key, cut->Columns, cut->Rows)
+                                  : std::nullopt;
+            std::vector<uint8_t> strokes;
+
+            if (packed.has_value())
+            {
+                strokes.resize(packed->RgbaBytes());
+                packed->CopyRgbaTo(strokes);
+            }
+            else
+            {
+                strokes = MCSharpLines::Redraw(cut->Art, cut->Columns, cut->Columns, cut->Rows, drawn);
+            }
+
+            constexpr size_t CoverageAt = 1;
+            constexpr size_t RgbaBytes = 4;
+            plane.resize(strokes.size() / RgbaBytes);
+
+            for (size_t i = 0; i < plane.size(); ++i)
+            {
+                plane[i] = static_cast<float>(strokes[i * RgbaBytes + CoverageAt]) / MostCoverage;
+            }
+        }
+
+        MCDiagramMade made;
+        made.Part = {.Frame = frame,
+                     .Width = outWidth,
+                     .Height = outHeight,
+                     .Left = static_cast<int32_t>(std::floor(x)),
+                     .Top = static_cast<int32_t>(std::floor(y)),
+                     .Ink = ink};
+        made.Coverage = Shrink(plane, cut->Columns * planeScale, cut->Rows * planeScale,
+                               static_cast<float>(planeScale) / scale, offsetX, offsetY, outWidth, outHeight);
+        return made;
+    }
+
+    /// <summary>
+    /// The <c>diagram:</c> picture <paramref name="source"/> made from its shapes' file's <paramref name="bytes"/>: its
+    /// parts packed (smol-atlas), each white in its coverage; their places kept (MCRmlArt::DiagramParts). Any thread.
+    /// </summary>
+    std::expected<MCRmlRecorder::MCLoaded, std::string> MakeDiagram(std::string_view source,
+                                                                    std::span<const uint8_t> bytes)
+    {
+        const std::expected<MCDiagramName, std::string> name = ParseDiagram(source);
+
+        if (!name)
+        {
+            return std::unexpected(name.error());
+        }
+
+        // A mech's repair shapes (mechrep##) have parts drawn by hand (the Atlas's eyes).
+        constexpr std::string_view MechShapes = "mechrep";
+        size_t mech = 0;
+        const bool mechShapes =
+            name->File.starts_with(MechShapes) &&
+            std::from_chars(name->File.data() + MechShapes.size(), name->File.data() + name->File.size(), mech).ec ==
+                std::errc{};
+        const float scale = static_cast<float>(name->Scale) / HundredthsOfOne;
+        std::optional<std::filesystem::path> sharp;
+
+        {
+            MCDiagramsKept& kept = DiagramsKept();
+            const std::scoped_lock lock(kept.Lock);
+            sharp = kept.Sharp;
+        }
+
+        std::vector<MCDiagramMade> parts;
+
+        for (int32_t frame = 0; frame < VfxShapeCount(bytes); ++frame)
+        {
+            const std::vector<MCSharpLines::MCDrawnLoop> drawn =
+                mechShapes ? MCLogistics::RepairShapesDrawn(mech, frame) : std::vector<MCSharpLines::MCDrawnLoop>{};
+
+            if (std::optional<MCDiagramMade> made =
+                    MakeDiagramPart(bytes, frame, frame == name->Silhouette, drawn, scale, sharp);
+                made.has_value())
+            {
+                parts.push_back(std::move(*made));
+            }
+        }
+
+        if (parts.empty())
+        {
+            return std::unexpected(std::format("the part diagram {} draws nothing", name->File));
+        }
+
+        // Packed, the side doubled until they fit.
+        const auto destroy = [](smol_atlas_t* atlas) { sma_atlas_destroy(atlas); };
+        std::unique_ptr<smol_atlas_t, decltype(destroy)> atlas(sma_atlas_create(FirstDiagramSide, FirstDiagramSide),
+                                                               destroy);
+        bool packed = false;
+
+        for (int32_t side = FirstDiagramSide; !packed && side <= MostDiagramSide; side *= 2)
+        {
+            sma_atlas_clear(atlas.get(), side, side);
+            packed = true;
+
+            for (MCDiagramMade& part : parts)
+            {
+                const smol_atlas_item_t* const item =
+                    sma_item_add(atlas.get(), part.Part.Width + DiagramGap, part.Part.Height + DiagramGap);
+
+                if (item == nullptr)
+                {
+                    packed = false;
+                    break;
+                }
+
+                part.Part.X = sma_item_x(item);
+                part.Part.Y = sma_item_y(item);
+            }
+        }
+
+        if (!packed)
+        {
+            return std::unexpected(std::format("the part diagram {} doesn't fit a picture", name->File));
+        }
+
+        // The picture only as tall and wide as its parts reach.
+        int32_t width = 1;
+        int32_t height = 1;
+
+        for (const MCDiagramMade& part : parts)
+        {
+            width = std::max(width, part.Part.X + part.Part.Width);
+            height = std::max(height, part.Part.Y + part.Part.Height);
+        }
+
+        constexpr size_t RgbaBytes = 4;
+        std::vector<uint8_t> pixels(static_cast<size_t>(width) * static_cast<size_t>(height) * RgbaBytes);
+        std::vector<MCRmlArt::MCDiagramPart> places;
+
+        for (const MCDiagramMade& part : parts)
+        {
+            for (int32_t row = 0; row < part.Part.Height; ++row)
+            {
+                for (int32_t column = 0; column < part.Part.Width; ++column)
+                {
+                    const float coverage =
+                        std::clamp(part.Coverage[static_cast<size_t>(row) * static_cast<size_t>(part.Part.Width) +
+                                                 static_cast<size_t>(column)],
+                                   0.0f, 1.0f);
+                    const auto value = static_cast<uint8_t>(std::lround(coverage * MostCoverage));
+                    const size_t at = ((static_cast<size_t>(part.Part.Y + row) * static_cast<size_t>(width)) +
+                                       static_cast<size_t>(part.Part.X + column)) *
+                                      RgbaBytes;
+                    std::fill_n(pixels.begin() + static_cast<std::ptrdiff_t>(at), RgbaBytes, value);
+                }
+            }
+
+            places.push_back(part.Part);
+        }
+
+        {
+            MCDiagramsKept& kept = DiagramsKept();
+            const std::scoped_lock lock(kept.Lock);
+            kept.Parts.insert_or_assign(std::string(source), std::move(places));
+            ++kept.Made;
+        }
+
+        return MCRmlRecorder::MCLoaded{
+            .Texture = MCRmlRecorder::MakeTexture(width, height, std::move(pixels), true),
+            .Width = width,
+            .Height = height,
+        };
+    }
+
+    /// <summary>The shapes' file a <c>diagram:</c> source names, as the art's other files are found.</summary>
+    std::expected<std::string, std::string> DiagramFile(std::string_view source)
+    {
+        const std::expected<MCDiagramName, std::string> name = ParseDiagram(source);
+        return name ? ArtFile(name->File, ".shp") : std::unexpected(name.error());
+    }
 }
 
 /// <summary>
@@ -1156,6 +1529,8 @@ struct MCRmlArt::MCPicturesAhead::MCPart
         App,
         Game,
         OutlineColors,
+        /// <summary>A <c>diagram:</c> picture: its shapes' file read, then made (MakeDiagram).</summary>
+        Diagram,
     };
 
     /// <summary>
@@ -1493,6 +1868,12 @@ namespace
             part.ReadOriginal = true;
         }
 
+        if (part.Kind == MCPart::MCKind::Diagram)
+        {
+            Reached(part, MCPart::MCStep::Made, MakeDiagram(part.Source, bytes));
+            return;
+        }
+
         Parsed(part, ParseArt(bytes, part.GamePath));
     }
 
@@ -1660,7 +2041,17 @@ namespace
             MCFirstUseScope use(
                 MCFirstUseKind::Read, [&part] { return std::format("a menus' picture: {}", part->Source); }, 0);
             const std::expected<std::vector<uint8_t>, std::string> bytes = ReadGameBytes(part->GamePath);
-            Parsed(*part, bytes ? ParseArt(*bytes, part->GamePath) : std::unexpected(bytes.error()));
+
+            if (part->Kind == MCPart::MCKind::Diagram)
+            {
+                Reached(*part, MCPart::MCStep::Made,
+                        bytes ? MakeDiagram(part->Source, *bytes) : std::unexpected(bytes.error()));
+            }
+            else
+            {
+                Parsed(*part, bytes ? ParseArt(*bytes, part->GamePath) : std::unexpected(bytes.error()));
+            }
+
             return Advance(part, finishing);
         }
 
@@ -1740,6 +2131,15 @@ namespace
         // (the menus' screens' check finds it).
         MCFirstUseScope use(
             MCFirstUseKind::Unpack, [source] { return std::format("a menus' picture: {}", source); }, 0);
+
+        if (source.starts_with(MCRmlArt::DiagramScheme))
+        {
+            NoteSharpArchive();
+            const std::expected<std::string, std::string> path = DiagramFile(source);
+            const std::expected<std::vector<uint8_t>, std::string> bytes =
+                path ? ReadGameBytes(*path) : std::unexpected(path.error());
+            return bytes ? MakeDiagram(source, *bytes) : std::unexpected(bytes.error());
+        }
 
         if (!IsGameArt(source))
         {
@@ -1834,6 +2234,26 @@ namespace
 
 namespace MCRmlArt
 {
+    std::string DiagramSource(std::string_view file, int32_t silhouette, int32_t scale)
+    {
+        return std::format("{}{}/{}/{}", DiagramScheme, file, silhouette, scale);
+    }
+
+    std::optional<std::vector<MCDiagramPart>> DiagramParts(std::string_view source)
+    {
+        MCDiagramsKept& kept = DiagramsKept();
+        const std::scoped_lock lock(kept.Lock);
+        const auto found = kept.Parts.find(std::string(source));
+        return found != kept.Parts.end() ? std::optional(found->second) : std::nullopt;
+    }
+
+    size_t DiagramsMade()
+    {
+        MCDiagramsKept& kept = DiagramsKept();
+        const std::scoped_lock lock(kept.Lock);
+        return kept.Made;
+    }
+
     std::string UnitSource(bool mech, int32_t nameIndex, std::span<const std::optional<int32_t>> states)
     {
         std::string marks;
@@ -1844,6 +2264,11 @@ namespace MCRmlArt
         }
 
         return std::format("{}{}/{}/{}", UnitScheme, mech ? MechKind : VehicleKind, nameIndex, marks);
+    }
+
+    bool DrawsUnits()
+    {
+        return IconShapes() != nullptr;
     }
 
     std::string UnitSource(const MCLogPart& part)
@@ -1975,7 +2400,13 @@ namespace MCRmlArt
             part->Key = key;
             part->Hd = hd;
 
-            if (IsGameArt(source))
+            if (source.starts_with(DiagramScheme))
+            {
+                part->Kind = MCPart::MCKind::Diagram;
+                NoteSharpArchive();
+                Gather(*part, DiagramFile(source), context);
+            }
+            else if (IsGameArt(source))
             {
                 part->Kind = MCPart::MCKind::Game;
                 Gather(*part, GameFile(source), context);

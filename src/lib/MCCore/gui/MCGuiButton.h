@@ -32,6 +32,11 @@ public:
     /// grabbed, pushed).
     /// </summary>
     bool DrawsLive() override { return true; }
+    /// <summary>
+    /// Whether the button is held down, drawn with its down picture: while it holds the mouse (a button whose
+    /// press something else holds says so).
+    /// </summary>
+    virtual bool IsHeld() const;
 
     /// <summary>The up picture, or null; the caller keeps it as its pin.</summary>
     virtual std::shared_ptr<MCGuiPort> GetUpPicture() { return UpPicture; }

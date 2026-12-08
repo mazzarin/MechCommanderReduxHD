@@ -2,6 +2,7 @@
 #include "platform/MCDisplay.h"
 #include "main/MCGameContext.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCFrameLog.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCSdlHandle.h"
 #include "platform/MCSdlPresenter.h"
@@ -733,6 +734,7 @@ std::expected<void, std::string> MCDisplay::Present(bool ahead)
     // Port-only: the menus' draws for this frame, at the window's pixels now.
     if (int pixelWidth = 0, pixelHeight = 0; _OverlaySource && WindowPixelSize(pixelWidth, pixelHeight))
     {
+        MCFrameLog::Scope part("present.overlay");
         _Overlay = _OverlaySource(pixelWidth, pixelHeight);
     }
 

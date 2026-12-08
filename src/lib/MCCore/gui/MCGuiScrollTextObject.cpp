@@ -2,11 +2,14 @@
 #include "gui/MCGuiScrollTextObject.h"
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiSystem.h"
+#include "iface/MCClassicWords.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
 #include "platform/MCRenderer.h"
 #include "sprite/MCHdArt.h"
 #include "vfx/MCVfxFunctions.h"
+
+#include <optional>
 
 namespace
 {
@@ -335,6 +338,14 @@ auto MCGuiScrollTextObject::Draw() -> void
     size_t line = 0;
     bool more = true;
     int32_t lineY = 2;
+    // Port-only (Redux HD): in CLASSIC's battle, the lines in the menus' letters (MCClassicWords), cut at the box's
+    // edges as the scrolled port is.
+    std::optional<MCClassicWords::MCClip> clip;
+
+    if (MCClassicWords::Catching())
+    {
+        clip.emplace(GlobalX(), GlobalY(), Width(), Height());
+    }
 
     while (more && line < end)
     {
@@ -360,8 +371,14 @@ auto MCGuiScrollTextObject::Draw() -> void
 
         do
         {
-            font->WriteStringToNewline(Port().Frame(), lineX, lineY,
-                                       std::string_view(TextBuffer).substr(line, end - line));
+            const std::string_view rest = std::string_view(TextBuffer).substr(line, end - line);
+
+            if (!MCClassicWords::Take(color, rest.substr(0, rest.find('\n')), GlobalX() + lineX,
+                                      GlobalY() + lineY - FirstPixel))
+            {
+                font->WriteStringToNewline(Port().Frame(), lineX, lineY, rest);
+            }
+
             const size_t newline = TextBuffer.find('\n', line);
             more = newline < end;
 

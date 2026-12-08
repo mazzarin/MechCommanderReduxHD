@@ -6,7 +6,14 @@
 #include "lib/MCOptionalRef.h"
 #include "lib/MCVector3D.h"
 
+#include <functional>
+#include <memory>
+#include <optional>
+
 class MCBaseObject;
+class MCBattleDeck;
+class MCBattleModel;
+class MCClassicWords;
 class MCCommandParser;
 class MCFloatHelp;
 class MCFriendlyMechIcon;
@@ -15,11 +22,14 @@ class MCGuiCallback;
 class MCGuiEvent;
 class MCGuiObject;
 class MCMechBar;
+class MCMechWarrior;
 class MCMover;
 class MCMoverGroup;
 class MCOrderSink;
 class MCTacticalOrder;
 class MCViewWindow;
+struct MCHdMovieHold;
+struct MCSmackTag;
 
 /// <summary>
 /// The player's command interface in a mission: the mech bar, the current selection of movers and lances, the mode,
@@ -86,8 +96,25 @@ public:
     /// Preferences' ACCEPT over a mission).
     /// </summary>
     void TakePlayerKeys();
-    /// <summary>Drops the selection, parser, buttons, lance icons and reserve icons.</summary>
+    /// <summary>Drops the selection, parser, buttons, lance icons and reserve icons, and empties the battle model.</summary>
     void EndScenario();
+
+    /// <summary>Port-only (Redux HD): the battle's model, which the views read (SPEC-menus.md).</summary>
+    MCBattleModel& Battle() const { return *_Battle; }
+    /// <summary>Port-only (Redux HD): the interface style, whether 1998's map, bar and cards are made.</summary>
+    MCInterfaceStyle Style() const { return _Style; }
+    /// <summary>
+    /// Port-only (Redux HD): switches the style at once, mid-battle too: CLASSIC makes the mech bar and, in a battle,
+    /// its cards and the tactical map from the battle model; MODERN drops them. What is going on stays: the force, the
+    /// picked units, an armed support or order, the open page (SPEC-menus.md).
+    /// </summary>
+    void SetStyle(MCInterfaceStyle style);
+    /// <summary>
+    /// Port-only (Redux HD): the style switched to the player's (<see cref="InterfaceStyle"/>) when they picked another
+    /// since the last call, in Preferences or the pause (a style set otherwise, as the tests' <see cref="SetStyle"/>,
+    /// stays until they do). Each battle frame, and as a mission loads.
+    /// </summary>
+    void FollowStyleSetting();
 
     /// <summary>
     /// Makes an icon for the mover with part id <paramref name="partId"/>: on the mech bar in lance
@@ -100,6 +127,75 @@ public:
     void RemoveMech(int32_t partId);
     /// <summary>Redraws the mech bar.</summary>
     void UpdateInterface() const;
+    /// <summary>Moves 1998's cards to their places by lance (the mech bar's PlaceButtons), where they are made.</summary>
+    void PlaceCards() const;
+
+    /// <summary>
+    /// A click on the card of the unit with part id <paramref name="partId"/> (<paramref name="mover"/>): the order
+    /// mode's order for it, or with none the unit picked (<paramref name="shift"/> adds it or takes it out). A lance
+    /// linked with it as its point calls <paramref name="rehover"/> (the card's hover, the mode now none), as 1998's.
+    /// </summary>
+    void ClickUnit(int32_t partId, const std::shared_ptr<MCMover>& mover, bool shift,
+                   const std::function<void()>& rehover);
+    /// <summary>The active view's camera on <paramref name="mover"/>, its tag shown (a card's right click).</summary>
+    void FocusUnit(std::shared_ptr<MCBaseObject> mover) const;
+    /// <summary>The deck out (from its hidden slide) on <paramref name="page"/>.</summary>
+    void ShowPage(MCTacmapPage page) const;
+    /// <summary>The deck out on the DATA page of the unit with part id <paramref name="partId"/>.</summary>
+    void ShowUnitData(int32_t partId);
+    /// <summary>
+    /// Makes the unit with part id <paramref name="partId"/> the DATA page's (MCBattleModel::DataObject): the tactical
+    /// map, where it is made, shows it and sets it as it loads its pictures.
+    /// </summary>
+    void SetDataUnit(int32_t partId) const;
+    /// <summary>
+    /// The cursor over the card of <paramref name="shown"/> in the order mode, or none to leave it as it is (an attack
+    /// mode with no armed unit picked). One refit vehicle picked, over a unit needing a refit, sets REFIT: a card
+    /// counts as its unit.
+    /// </summary>
+    std::optional<MCInterfaceCursor> HoverUnitCursor(const std::shared_ptr<MCGameObject>& shown);
+    /// <summary>
+    /// The mouse came onto <paramref name="shown"/>'s card, in either style: the cursor as over the unit
+    /// (<see cref="HoverUnitCursor"/>), unless that leaves it as it is.
+    /// </summary>
+    void EnterCard(const std::shared_ptr<MCGameObject>& shown);
+    /// <summary>
+    /// A click on <paramref name="lance"/>'s icon: EJECT, POWER UP and POWER DOWN go to the whole lance; otherwise the
+    /// lance is picked (<paramref name="shift"/> adds it or takes it out).
+    /// </summary>
+    void ClickLance(const std::weak_ptr<MCMoverGroup>& lance, bool shift);
+
+    /// <summary>
+    /// Lists <paramref name="obj"/> as salvage when it is a mech (not status 2), a ground vehicle or a building, and not
+    /// listed yet; a building in single player plays Betty's line.
+    /// </summary>
+    /// <returns>Nonzero (-1) when it is (now) listed.</returns>
+    int AddSalvage(std::shared_ptr<MCGameObject> obj);
+    /// <summary>Takes <paramref name="obj"/> off the salvage list (and rebuilds the page if <paramref name="refresh"/>).</summary>
+    /// <returns>Nonzero (-1) when it was listed.</returns>
+    int RemoveSalvage(const MCGameObject& obj, int refresh);
+
+    /// <summary>A match's chat message arrived (the network message's buffer): kept, shown and announced.</summary>
+    void ReceiveChat(uint32_t fromID, std::span<const uint8_t> message);
+    /// <summary>
+    /// Port-only (Redux HD): a mission script's printed <paramref name="text"/> in a match, kept and shown as the game's
+    /// own line (the original showed it as from "?") and announced as a message; no chat (single player), nothing.
+    /// </summary>
+    void ShowScriptLine(std::string_view text);
+    /// <summary>Keeps chat <paramref name="line"/> (formatted) in the battle model and shows it on the chat page.</summary>
+    void AddChatLine(std::string line);
+    /// <summary>
+    /// The player's chat line <paramref name="text"/> (the game's chat bytes) sent to all, or to their team
+    /// (<paramref name="toTeam"/>), and kept as their own line, as 1998's chat box sent it (CLASSIC's box, MODERN's
+    /// CHAT page); nothing outside a match or when empty.
+    /// </summary>
+    void SayInChat(std::string_view text, bool toTeam);
+
+    /// <summary>
+    /// Port-only (Redux HD): marks the objectives' areas in the fog (MCBattleModel::RevealObjectives) unless the
+    /// tactical map draws its map page this frame, which marks them as it draws, as 1998's did. Each frame.
+    /// </summary>
+    void RevealObjectivesOffMap() const;
 
     bool IsSelected(int32_t partId) const;
     bool IsSelected(const MCMoverGroup& group) const;
@@ -137,6 +233,79 @@ public:
     /// </summary>
     static void CallStrike(int32_t strikeType, std::optional<MCVector3D> position, std::shared_ptr<MCGameObject> target,
                            bool forCommander, bool forClans, float delay);
+    /// <summary>
+    /// Port-only (Redux HD): an event for support <paramref name="commandId"/>, as 1998's button took it, whichever
+    /// style shows the supports (SPEC-menus.md, "The same play in both styles"). A press takes the mouse and its
+    /// release arms the support ("Calling ..." on CLASSIC's status line); the next click calls it where the battlefield
+    /// shows or on CLASSIC's map, or lets it go elsewhere; Backspace or Escape coming up lets it go. A spent support's
+    /// press only sounds. Any other event goes on to what lies under the mouse, unless that is
+    /// <paramref name="from"/>, the object the event reached.
+    /// </summary>
+    void SupportEvent(int32_t commandId, MCGuiEvent& event, MCGuiObject& from);
+    /// <summary>
+    /// Port-only (Redux HD): support key <paramref name="index"/> (Artillery1-4) going down arms its support as a
+    /// click on 1998's button did, aimed while the key is held; coming up lets it go.
+    /// </summary>
+    void SupportKey(size_t index, bool down);
+    /// <summary>
+    /// Port-only (Redux HD): a click on support <paramref name="index"/>'s button in MODERN's bar: armed as a click on
+    /// 1998's button armed it, another armed let go first; let go when it is armed.
+    /// </summary>
+    void ClickSupport(size_t index);
+    /// <summary>Port-only (Redux HD): whether support <paramref name="commandId"/> holds the mouse, pressed or armed.</summary>
+    bool HoldsSupport(int32_t commandId) const;
+    /// <summary>
+    /// Port-only (Redux HD): the world point on the map shown under screen point (<paramref name="x"/>,
+    /// <paramref name="y"/>), CLASSIC's map page's or MODERN's well's; none off it (a support's target).
+    /// </summary>
+    std::optional<MCVector3D> MapTarget(int32_t x, int32_t y) const;
+    /// <summary>
+    /// Port-only (Redux HD): the minimap zoomed in a step (<paramref name="in"/>) or out, with 1998's sounds (MODERN's
+    /// buttons; CLASSIC's map has its own).
+    /// </summary>
+    void ZoomMinimap(bool in) const;
+    /// <summary>Port-only (Redux HD): the picked units' headlights off, or on again if all are off (the LIGHTS key).</summary>
+    void ToggleLights() const;
+    /// <summary>Port-only (Redux HD): whether MODERN's deck has the mouse (the battle is then over nothing).</summary>
+    bool DeckHasMouse() const;
+    /// <summary>Port-only (Redux HD; SPEC-menus.md, MODERN): whether MODERN's deck is made, to play a pilot's radio video.</summary>
+    bool DeckPlaysRadio() const;
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-menus.md, MODERN): <paramref name="pilot"/> speaks on the radio, their video
+    /// (<paramref name="movie"/>, its HD frames read ahead in <paramref name="held"/> or none) played in MODERN's deck,
+    /// top right, until <see cref="EndRadio"/> (CLASSIC's map plays it in its video window).
+    /// </summary>
+    void PlayRadio(const std::shared_ptr<MCMechWarrior>& pilot, std::unique_ptr<MCSmackTag> movie,
+                   std::shared_ptr<const MCHdMovieHold> held);
+    /// <summary>Port-only (Redux HD): the radio's message over: MODERN's deck's video ends, its speaker with it.</summary>
+    void EndRadio();
+    /// <summary>
+    /// Port-only (Redux HD): makes MODERN's deck over a loaded battle (MCTerrain, once the minimap is open), when the
+    /// style is MODERN and the menus' RmlUi runs.
+    /// </summary>
+    void MakeModern();
+    /// <summary>Port-only (Redux HD): drops MODERN's deck and its minimap.</summary>
+    void DropModern();
+    /// <summary>
+    /// Port-only (SPEC-first-use.md): MODERN's deck's pictures, its model's too, made now (a load, the switch), so
+    /// play's frames read and unpack none.
+    /// </summary>
+    void MakeDeckPictures() const;
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-menus.md, CLASSIC's first step): makes CLASSIC's words in the menus' letters over a
+    /// loaded battle (MCClassicWords, on the deck's layer at the mission's unit), when the style is CLASSIC and the
+    /// menus' RmlUi runs (not with 1998's bitmap letters, tests only).
+    /// </summary>
+    void MakeClassicWords();
+    /// <summary>Port-only (Redux HD): drops CLASSIC's words: 1998 writes its own.</summary>
+    void DropClassicWords();
+    /// <summary>The support whose press or targeting holds the mouse, when one does (<see cref="HoldsSupport"/>).</summary>
+    int32_t AimedSupport() const { return _AimedSupport; }
+    /// <summary>
+    /// Port-only (Redux HD): redraws support <paramref name="commandId"/>'s button where CLASSIC's map shows the
+    /// supports, or every one's with none (a strike called).
+    /// </summary>
+    static void DrawSupports(std::optional<int32_t> commandId = std::nullopt);
     /// <summary>Hides the twelve floating tags.</summary>
     void HideTags();
     /// <summary>Makes the selected <paramref name="movers"/> lance <paramref name="groupId"/> and relinks their icons.</summary>
@@ -164,12 +333,12 @@ public:
     /// </summary>
     bool CanSelectionJumpTo(MCVector3D position, std::shared_ptr<MCGameObject> target, bool fromWayPoint) const;
 
-    /// <summary>Sets the mode, for more than one order (<see cref="OneShotMode"/> cleared).</summary>
-    void SetMode(MCInterfaceMode mode)
-    {
-        CurrentMode = mode;
-        OneShotMode = false;
-    }
+    /// <summary>Sets the battle model's mode, for more than one order (MCBattleModel::OneShot cleared).</summary>
+    void SetMode(MCInterfaceMode mode);
+    /// <summary>Port-only (Redux HD): sets the mode for one order only (a command palette button's).</summary>
+    void SetOneShotMode(MCInterfaceMode mode);
+    /// <summary>The battle model's mode (MCBattleModel::Mode).</summary>
+    MCInterfaceMode CurrentMode() const;
 
     /// <summary>Where the interface's orders go: the game's sink unless a test put its own in.</summary>
     MCOrderSink& Orders() const;
@@ -205,13 +374,6 @@ public:
     std::array<bool, 4> ScrollKeysHeld{};
     /// <summary>Which tactical map scroll keys are held, as <see cref="ScrollKeysHeld"/>.</summary>
     std::array<bool, 4> TacScrollKeysHeld{};
-    /// <summary>The mode the next click's order is given in.</summary>
-    MCInterfaceMode CurrentMode = MCInterfaceMode::Unset;
-    /// <summary>
-    /// Set when the mode was picked for one order only (a command palette button): the parser goes back to
-    /// <see cref="MCInterfaceMode::None"/> after sending it.
-    /// </summary>
-    bool OneShotMode = false;
     /// <summary>How many frames the mech bar's buttons take to dance into place (<c>Shuffle Frames</c>, 15).</summary>
     int16_t ShuffleFrames = 0;
     /// <summary>
@@ -265,6 +427,45 @@ public:
     std::weak_ptr<MCViewWindow> DragTarget;
 
 private:
+    /// <summary>Makes the mech bar along the screen's bottom, hidden until a scenario starts.</summary>
+    void MakeMechBar();
+    /// <summary>Makes 1998's interface: the mech bar and, in a battle, its cards and the tactical map, from the model.</summary>
+    void MakeClassic();
+    /// <summary>Drops 1998's interface: the bar, its cards and the tactical map (and the pilot's movie in it).</summary>
+    void DropClassic();
+    /// <summary>Port-only: makes the force's units' part diagrams ahead as line art, for the DATA page.</summary>
+    void MakeOwnPartDiagrams() const;
+    /// <summary>
+    /// A chat line arrived: while the chat page isn't on show it is unread (its tab blinks), and the chat sound plays.
+    /// </summary>
+    void NoteChatLine();
+
+    /// <summary>Port-only (Redux HD): makes <see cref="_SupportAim"/>, hidden, on the screen window.</summary>
+    void MakeSupportAim();
+    /// <summary>Support <paramref name="commandId"/> takes the mouse until its target's click (1998's button took it).</summary>
+    void HoldSupport(int32_t commandId);
+    /// <summary>Support <paramref name="commandId"/>'s targeting click at screen point (<paramref name="x"/>, <paramref name="y"/>).</summary>
+    void AimSupport(int32_t commandId, int32_t x, int32_t y);
+    /// <summary>A support's targeting over: CLASSIC's status line and the cursor let go.</summary>
+    static void ReleaseSupportLine();
+
+    /// <summary>The battle's model (<see cref="Battle"/>), kept from start-up to shutdown.</summary>
+    std::unique_ptr<MCBattleModel> _Battle;
+    /// <summary>
+    /// Port-only (Redux HD): what holds the mouse while a support is pressed or armed, whichever style shows the
+    /// supports: a hidden child of the screen window that hands its events to <see cref="SupportEvent"/>.
+    /// </summary>
+    MCGuiHandle<MCGuiObject> _SupportAim;
+    /// <summary>The support whose press or targeting <see cref="_SupportAim"/> holds the mouse for.</summary>
+    int32_t _AimedSupport = 0;
+    /// <summary>Port-only (Redux HD): MODERN's deck, while a battle shows in MODERN.</summary>
+    MCGuiHandle<MCBattleDeck> _Deck;
+    /// <summary>Port-only (Redux HD): CLASSIC's words in the menus' letters, while CLASSIC shows.</summary>
+    MCGuiHandle<MCClassicWords> _Words;
+    /// <summary>The interface style (<see cref="Style"/>).</summary>
+    MCInterfaceStyle _Style = MCInterfaceStyle::Classic;
+    /// <summary>The player's style when <see cref="FollowStyleSetting"/> last looked.</summary>
+    MCInterfaceStyle _StylePicked = MCInterfaceStyle::Classic;
     /// <summary>A key going down: the mode, map page, zoom, scroll or lance it picks.</summary>
     void HandleKeyDown(MCGuiEvent& event);
     /// <summary>A key coming up: forced orders end, scrolling stops, held keys act (lance links, artillery).</summary>
@@ -293,6 +494,12 @@ private:
 
 /// <summary>The game's tactical interface (null before start-up makes it).</summary>
 std::shared_ptr<MCTacticalInterface> TacticalInterface();
+
+/// <summary>
+/// Port-only (Redux HD): whether a battle is on: a map loaded, its fog open in the battle model, whichever style shows
+/// it (where the game's code asked whether the tactical map was made).
+/// </summary>
+bool BattleOpen();
 
 /// <summary>Per-frame callback: updates the mouse state once the mission is past its first turn.</summary>
 void UpdateMouseStateCallback();
