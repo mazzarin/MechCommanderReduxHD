@@ -180,6 +180,11 @@ public:
     /// <summary>The last target while it stays worth shooting; else clears it (and a combat order).</summary>
     std::shared_ptr<MCGameObject> GetLastTarget();
     /// <summary>
+    /// Port-only (Redux HD; the workspace's "Same battle" notes): the last target as <see cref="GetLastTarget"/> gives
+    /// it, changing nothing: one no longer worth shooting is null here and stays the pilot's for its brain to forget.
+    /// </summary>
+    std::shared_ptr<MCGameObject> PeekLastTarget() const;
+    /// <summary>
     /// Sets the last target (moving the vehicle's attacker count to it when the vehicle belongs to a player), and
     /// whether a disabled target still counts (<paramref name="obliterate"/>) and to conserve ammo.
     /// </summary>

@@ -428,6 +428,74 @@ TEST_CASE_ISOLATED("game: a co-op host's computer 'Mech finds single player's pa
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's "Same battle" notes): a co-op host's update of its units, which it sends at the
+/// end of each frame, leaves each pilot's last target and its orders as they are (its status chunk's target, which reads
+/// the pilot's), for its own brain to forget a target no longer worth shooting as single player's does; 1998's (a
+/// match's) forgot it there and then, and cleared the pilot's attack on it (on 1-3 the host's Saracen dropped its
+/// attack on the Commando it had just disabled at 10.13 s, a frame before single player's). On 1-1, a player's 'Mech set
+/// on an enemy unit with an attack order on it, the enemy then disabled: after the update its order and target stand in
+/// co-op, its own brain then forgetting both; in a match the update forgets them.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a co-op host's update leaves its pilots' targets and orders to their brains, as single player's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t Mission11 = 1;
+    REQUIRE(MCTestGame::StartMission(Mission11));
+    const std::shared_ptr<MCMover> mech = GetMoverFromPartId(MCMover::FirstPartId);
+    REQUIRE(mech != nullptr);
+    const std::shared_ptr<MCMechWarrior> pilot = mech->GetPilot();
+    REQUIRE(pilot != nullptr);
+    std::shared_ptr<MCMover> enemy;
+
+    for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId && enemy == nullptr; partId++)
+    {
+        if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+            mover != nullptr && mover->GetAlignment() != pilot->Alignment && mover->IsDisabled() == 0)
+        {
+            enemy = mover;
+        }
+    }
+
+    REQUIRE(enemy != nullptr);
+    constexpr std::string_view BadTarget = " the test's status chunk: bad target type ";
+    // Set on the enemy, which is then disabled, as a kill leaves it.
+    const auto aimAtDisabled = [&pilot, &enemy]
+    {
+        enemy->Status = 0;
+        pilot->CurTacOrder.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::AttackObject, 0);
+        pilot->CurTacOrder.Target = enemy;
+        pilot->SetLastTarget(enemy);
+        enemy->Status = 1;
+    };
+
+    const auto host = std::make_shared<MCMultiPlayer>();
+    host->IsServer = true;
+    MCGameContext::Current().SetMultiPlayer(host);
+    MCSetMatchFeaturesInForce(MCMatchFeature::Coop);
+    aimAtDisabled();
+    mech->SetStatusChunkTarget(BadTarget);
+    CHECK(pilot->CurTacOrder.Code == MCTacticalOrderCode::AttackObject);
+    CHECK(LockObject(pilot->LastTarget) == enemy);
+    // Its brain's look forgets both.
+    CHECK(pilot->GetLastTarget() == nullptr);
+    CHECK(!pilot->CurTacOrder.IsCombatOrder());
+
+    // A match's update forgets them.
+    MCSetMatchFeaturesInForce(0);
+    aimAtDisabled();
+    mech->SetStatusChunkTarget(BadTarget);
+    CHECK(!pilot->CurTacOrder.IsCombatOrder());
+    CHECK(LockObject(pilot->LastTarget) == nullptr);
+    enemy->Status = 0;
+    MCGameContext::Current().SetMultiPlayer(nullptr);
+}
+
+/// <summary>
 /// The effects message takes a host's effects to its guests whole and in order, in as many messages as they need, none
 /// longer than a message carries; a short, padded or unknown one is refused whole.
 /// </summary>
