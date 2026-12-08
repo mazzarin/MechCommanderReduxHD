@@ -797,6 +797,47 @@ TEST_CASE("service signaling: a room hosted on MCO too names its MCO room's id")
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op room's host says its campaign (a name as the
+/// service takes them: plain ASCII, cut to its 32), operation and mission with its room, said again as its mission
+/// moves on; a match's room says none, as before.
+/// </summary>
+TEST_CASE("service signaling: a co-op room says its campaign and mission with its room, a match's none")
+{
+    MCScriptedService service;
+    MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, true);
+    signaling.Host();
+    MCScriptedEnd& host = service.At(HostUrl);
+    host.Arrived.push_back(Text(HostedMessage));
+    CHECK(signaling.Take().empty());
+    MCServiceRoom room{.Name = "GAME", .Public = true, .Max = 3, .Players = {"BOB"}};
+    signaling.SetRoom(room);
+    REQUIRE_EQ(host.Sent.size(), size_t{1});
+    CHECK(!host.Sent[0].Data.contains("coop"));
+
+    room.Coop = MCCoopListing{.Campaign = "MechCommander", .Operation = 2, .Mission = 3};
+    signaling.SetRoom(room);
+    REQUIRE_EQ(host.Sent.size(), size_t{2});
+    CHECK_EQ(host.Sent[1].Data,
+             std::string(R"({"battle":false,"coop":{"campaign":"MechCommander","mission":3,"operation":2},"max":3,)"
+                         R"("mission":"","name":"GAME","players":["BOB"],"public":true,"t":"room"})"));
+
+    // NEXT MISSION: the room again with its next mission.
+    room.Coop->Operation = 3;
+    room.Coop->Mission = 1;
+    signaling.SetRoom(room);
+    REQUIRE_EQ(host.Sent.size(), size_t{3});
+    CHECK(host.Sent[2].Data.contains(R"("coop":{"campaign":"MechCommander","mission":1,"operation":3})"));
+
+    // A campaign's name past the service's: plain ASCII, cut to its 32.
+    constexpr std::string_view Plain = "Desperate Measures ";
+    room.Coop->Campaign = std::string("D\xE9sperate  Measures ") + std::string(MCServiceCampaignMost, 'x');
+    signaling.SetRoom(room);
+    REQUIRE_EQ(host.Sent.size(), size_t{4});
+    const std::string cut = std::string(Plain) + std::string(MCServiceCampaignMost - Plain.size(), 'x');
+    CHECK(host.Sent[3].Data.contains(std::format(R"("campaign":"{}")", cut)));
+}
+
+/// <summary>
 /// Port-only (Redux HD; SPEC-mco-hosting.md's "REMOVE"): a host removing a guest while its socket to the service is away
 /// says it once the socket is back in its place, after its room, so the guest's time kept out starts; it was lost.
 /// </summary>

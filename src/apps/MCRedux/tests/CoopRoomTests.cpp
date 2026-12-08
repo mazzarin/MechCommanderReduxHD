@@ -14,12 +14,15 @@
 #include "logistics/MCCoopRoomModel.h"
 #include "logistics/MCCoopRoomView.h"
 #include "logistics/MCCoopSession.h"
+#include "logistics/MCGamesScreen.h"
+#include "logistics/MCMainMenuModel.h"
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCSaves.h"
 #include "main/MCLogistics.h"
 #include "main/MCPrefs.h"
 #include "main/MCSystemConfig.h"
 #include "network/MCGameDataHash.h"
+#include "network/MCCoopListing.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
 #include "platform/MCDisplay.h"
@@ -66,10 +69,8 @@ namespace
     constexpr std::string_view NewerCopyPort = "29091";
     /// <summary>A newer copy's mark: Fox's resource points in it.</summary>
     constexpr int32_t NewerCopyMark = 123'456;
-    /// <summary>The shots' option and window (the frames'), and their names.</summary>
+    /// <summary>The shots' option (the frames' window: MCTestGuest::CoopFramesWindow).</summary>
     constexpr std::string_view ShotsOption = "coop-room-shots";
-    constexpr int ShotWidth = 1920;
-    constexpr int ShotHeight = 1080;
     /// <summary>The two-game tests' host's options: the folder the games signal in, its room's port, the guest's part.</summary>
     constexpr std::string_view FolderOption = "coop-room-folder";
     constexpr std::string_view PortOption = "coop-room-port";
@@ -86,15 +87,19 @@ namespace
     constexpr int32_t GuestDifficulty = 0;
     constexpr std::string_view HostDifficultyName = "Hard";
 
-    bool ShotsWanted()
+    /// <summary>Whether shots option <paramref name="option"/> asks for them (the room's, or the lists').</summary>
+    bool ShotsWanted(std::string_view option = ShotsOption)
     {
-        return MCTest::Option(ShotsOption).has_value();
+        return MCTest::Option(option).has_value();
     }
 
-    /// <summary>The game started for a co-op room's test (its saves its own), drawn as every machine draws it for shots.</summary>
-    void StartRoomGame(std::optional<MCTestGame::PinnedSaves>& pinned)
+    /// <summary>
+    /// The game started for a co-op room's test (its saves its own), drawn as every machine draws it when shots option
+    /// <paramref name="option"/> asks for them.
+    /// </summary>
+    void StartRoomGame(std::optional<MCTestGame::PinnedSaves>& pinned, std::string_view option = ShotsOption)
     {
-        if (ShotsWanted())
+        if (ShotsWanted(option))
         {
             GRenderer = static_cast<int>(MCRendererKind::Software);
         }
@@ -104,21 +109,15 @@ namespace
     }
 
     /// <summary>
-    /// The game window, at the frames' size, saved as <paramref name="name"/> (--shots), when shots are wanted: sized
-    /// only now, as the menus' clicks before it land where the window's first size puts them.
+    /// The game window, at the frames' size, saved as <paramref name="name"/> (--shots), when shots option
+    /// <paramref name="option"/> asks for them (MCTestGuest::CoopFramesShot).
     /// </summary>
-    void Shot(std::string_view name)
+    void Shot(std::string_view name, std::string_view option = ShotsOption)
     {
-        if (!ShotsWanted())
+        if (ShotsWanted(option))
         {
-            return;
+            MCTestGuest::CoopFramesShot(name);
         }
-
-        const std::shared_ptr<MCDisplay> display = MCInput::Display();
-        REQUIRE(display != nullptr);
-        REQUIRE(MCMenusPictures::SetWindowPixels(*display, ShotWidth, ShotHeight));
-        Settle();
-        std::cout << std::format("  {}: {}\n", name, MCMenusPictures::WindowNow(*display, name));
     }
 
     MCRoomScreen& RoomShown()
@@ -689,4 +688,227 @@ TEST_CASE_ISOLATED("game: a co-op room takes a guest's newer copy only as announ
     CHECK_EQ(last->Rows[0].Name, std::string(HostName));
     const std::string_view lastBytes(reinterpret_cast<const char*>(tables.back().data()), tables.back().size());
     CHECK(!lastBytes.contains(hostKey));
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op room's LAN words (its session's dwUser1 and
+/// dwUser2) read back as its campaign, operation and mission; a match's are 0, and words that aren't a co-op room's
+/// (no campaign of 1998's, a number past the lists', another mark) are listed as a match's.
+/// </summary>
+TEST_CASE("co-op listing: LAN's words carry a co-op room's campaign and mission, read back; a match's say none")
+{
+    using MCCoopListings::FromLan;
+    using MCCoopListings::LanWords;
+    using MCCoopListings::MCHosted;
+    using MCCoopListings::MCLanWords;
+
+    CHECK(LanWords(std::nullopt) == MCLanWords{});
+    CHECK(!FromLan(MCLanWords{}).has_value());
+
+    const MCHosted original{.Planet = 0, .Listing = {.Campaign = "MechCommander", .Operation = 2, .Mission = 3}};
+    const MCHosted expansion{
+        .Planet = 1, .Listing = {.Campaign = "Desperate Measures", .Operation = MCServiceCoopNumberMost, .Mission = 1}};
+    const MCLanWords words = LanWords(original);
+    CHECK(words.Mark != 0);
+    CHECK(FromLan(words) == std::optional(original.Listing));
+    CHECK(FromLan(LanWords(expansion)) == std::optional(expansion.Listing));
+
+    // The second word: the campaign's number (from 1), the operation's and the mission's, a byte each.
+    constexpr uint32_t ByteBits = 8;
+    const auto facts = [](uint32_t campaign, uint32_t operation, uint32_t mission)
+    { return campaign | operation << ByteBits | mission << (2 * ByteBits); };
+    CHECK_EQ(words.Facts, facts(1, 2, 3));
+
+    for (const uint32_t wrong :
+         {facts(0, 2, 3), facts(3, 2, 3), facts(1, 0, 3), facts(1, 2, 0), facts(1, 100, 3), facts(1, 2, 100)})
+    {
+        CHECK(!FromLan({.Mark = words.Mark, .Facts = wrong}).has_value());
+    }
+
+    CHECK(!FromLan({.Mark = words.Mark + 1, .Facts = words.Facts}).has_value());
+}
+
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): the listing tests' rooms' ports (29055-29109 are
+    /// other two-game tests').
+    /// </summary>
+    constexpr std::string_view LanWordsPort = "29110";
+    constexpr std::string_view LanListPort = "29111";
+    /// <summary>The looks a search on this machine takes for a room's words before giving up (this game's frames between).</summary>
+    constexpr int32_t SearchLooks = 200;
+
+    /// <summary>
+    /// The words this game's LAN session on <paramref name="probe"/>'s address says, as a search from this machine
+    /// reads them, once they read as <paramref name="expected"/>'s room (none: a match's); the last read when they
+    /// never do, none when no search finds the session.
+    /// </summary>
+    std::optional<MCCoopListings::MCLanWords> SearchedWords(MCDirectPlay& probe,
+                                                            const std::optional<MCCoopListing>& expected)
+    {
+        std::optional<MCCoopListings::MCLanWords> words;
+
+        for (int32_t look = 0; look < SearchLooks; look++)
+        {
+            DPSESSIONDESC2 asked{};
+            asked.dwSize = sizeof(asked);
+            asked.guidApplication = MultiPlayerAppGuid;
+            probe.EnumSessions(
+                asked, 0,
+                [&words](const DPSESSIONDESC2& session, uint32_t flags)
+                {
+                    if ((flags & DPESC_TIMEDOUT) == 0)
+                    {
+                        words = MCCoopListings::MCLanWords{.Mark = session.dwUser1, .Facts = session.dwUser2};
+                    }
+
+                    return false;
+                },
+                DPENUMSESSIONS_AVAILABLE | MCENUMSESSIONS_NOWAIT);
+
+            if (words.has_value() && MCCoopListings::FromLan(*words) == expected)
+            {
+                break;
+            }
+
+            Settle();
+        }
+
+        return words;
+    }
+
+    /// <summary>A campaign's mission as the lists name it: the campaign's title, its operation's and mission's numbers.</summary>
+    MCCoopListing ListingOf(MCSaves::MCCampaign campaign, std::optional<int32_t> mission)
+    {
+        const MCSaves::MCSave named = MCSaves::ReleaseMission(campaign, mission);
+        REQUIRE(named.Read);
+        return MCCoopListing{.Campaign = std::string(MCMainMenuModel::TitleOf(campaign)),
+                             .Operation = named.Operation,
+                             .Mission = named.Mission};
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a LAN room's host says its co-op campaign in its
+/// session, as a search on this machine reads it: none in a match's room (the words 0, as before co-op); the kept
+/// campaign's title and the mission it stands before once it's hosted; the new one's as CHANGE switches campaign.
+/// </summary>
+TEST_CASE_ISOLATED("game: a LAN co-op room's session says its campaign and mission to LAN's search, a match's none")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::string kept = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, ThreeSeats, RoomMission);
+    MCTestGuest::OpenLan();
+    const std::string address = std::format(HostAddressFormat, LanWordsPort);
+    MCTestGuest::HostFromLan(address, HostName, RoomGameName, RoomPlayers);
+    REQUIRE(SettleUntil(MCTestGuest::InRoom));
+    MCDirectPlay probe;
+    REQUIRE_EQ(MCTestGuest::Connect(probe, address), uint32_t{DP_OK});
+
+    // A match's room: its words 0.
+    std::optional<MCCoopListings::MCLanWords> words = SearchedWords(probe, std::nullopt);
+    REQUIRE(words.has_value());
+    CHECK(*words == MCCoopListings::MCLanWords{});
+
+    // The kept campaign hosted: MechCommander, the mission it stands before.
+    REQUIRE(MCCoopSession::HostInRoom(MCSaves::StartFileOf(MCSaves::MCCampaign::Original), kept));
+    const MCCoopListing original = ListingOf(MCSaves::MCCampaign::Original, RoomMission);
+    words = SearchedWords(probe, original);
+    REQUIRE(words.has_value());
+    CHECK(MCCoopListings::FromLan(*words) == std::optional(original));
+
+    // CHANGE: a new campaign on the expansion, at its first mission.
+    REQUIRE(MCCoopSession::HostInRoom(MCSaves::StartFileOf(MCSaves::MCCampaign::Expansion), std::nullopt));
+    const MCCoopListing expansion = ListingOf(MCSaves::MCCampaign::Expansion, std::nullopt);
+    CHECK(expansion != original);
+    words = SearchedWords(probe, expansion);
+    REQUIRE(words.has_value());
+    CHECK(MCCoopListings::FromLan(*words) == std::optional(expansion));
+}
+
+namespace
+{
+    /// <summary>
+    /// The host's game (the peer's) for the LAN list's test: Fox hosts the campaign kept with Ironside, Ironside (on
+    /// this game's side) seated by key, until the guest is done.
+    /// </summary>
+    void HostForTheList(const std::filesystem::path& folder, std::string_view port)
+    {
+        std::optional<MCTestGame::PinnedSaves> pinned;
+        REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+        HostKeptRoom(port, TwoSeats);
+        const std::unique_ptr<Guest> ironside =
+            JoinAndAsk(port, IronsideName, MCTestGuest::CoopSeatKeyFor(IronsideSeat));
+        MCTwoGames::Say(folder / HostingSignal, "1");
+        MCTwoGames::PlayTo("the guest done", [&folder] { return std::filesystem::exists(folder / DoneSignal); });
+    }
+
+    /// <summary>
+    /// The guest's game (this test's) for the LAN list's test: Fox's room listed as co-op, its page naming its campaign,
+    /// mission and players (saved at the frames' window with --coop-list-shots 1); JOIN GAME joins it, its room the
+    /// co-op campaign's.
+    /// </summary>
+    void ListAndJoin(std::string_view port)
+    {
+        MCScratchFolder folder("mc_tests_coop_list", port);
+        // Before this game opens its sockets, which the peer would hold too.
+        MCTestGuest::PeerProcess fox(HostName, {{std::string(FolderOption), MCFileSystem::ToUtf8(folder.Path())},
+                                                {std::string(PortOption), std::string(port)}});
+        std::optional<MCTestGame::PinnedSaves> pinned;
+        StartRoomGame(pinned, MCTestGuest::CoopListShotsOption);
+        MCTestGuest::OpenLan();
+        MCTwoGames::PlayTo("the host's room", [&folder, &fox]
+                           { return std::filesystem::exists(folder.Path() / HostingSignal) || fox.Ended(); });
+        REQUIRE(!fox.Ended());
+
+        // Listed as co-op: its campaign, mission and players on its page.
+        MCGamesScreen& lan = MCTestGuest::ListOnLan(port, KestrelName);
+        CHECK((lan.Seen().Rows == std::vector<std::string>{std::format("{} | 2/3 | Co-op, open", RoomGameName)}));
+        lan.PickRow(0);
+        Settle();
+        const MCCoopListing listed = ListingOf(MCSaves::MCCampaign::Original, RoomMission);
+        CHECK((lan.Seen().PickLines ==
+               std::vector<std::string>{"On this network", "Co-op: MechCommander",
+                                        std::format("Operation {}, Mission {}", listed.Operation, listed.Mission)}));
+        CHECK((lan.Seen().PickPlayers == std::vector<std::string>{std::string(HostName), std::string(IronsideName)}));
+        Shot("j2-lan-coop", MCTestGuest::CoopListShotsOption);
+
+        // JOIN GAME: the co-op room.
+        MCTestGuest::JoinLanRow(lan, 0);
+        MCRoomScreen& room = RoomShown();
+        MCTwoGames::PlayTo("the co-op room", [&room] { return room.Coop().Seen().Shown; });
+        CHECK_EQ(room.Seen().Eyebrow, "LAN · Co-op");
+        MCTwoGames::Say(folder.Path() / DoneSignal, "1");
+        CHECK(fox.Passed());
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): LAN lists another game's co-op room as co-op
+/// ("Co-op, open" under NOW), its page naming its campaign and the mission it stands before, and its players; JOIN GAME
+/// joins it as any game, into the co-op room. With --coop-list-shots 1 and --shots <folder> the list with the room
+/// picked is saved at 1920x1080 (the frames' j2).
+/// </summary>
+TEST_CASE_ISOLATED("game: LAN lists a co-op room as co-op, its campaign and mission on its page, and JOIN joins it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    if (const auto folder = MCTest::Option(FolderOption); folder.has_value())
+    {
+        const auto port = MCTest::Option(PortOption);
+        REQUIRE(port.has_value());
+        HostForTheList(MCFileSystem::FromUtf8(*folder), *port);
+        return;
+    }
+
+    ListAndJoin(LanListPort);
 }
