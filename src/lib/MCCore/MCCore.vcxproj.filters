@@ -823,6 +823,9 @@
     <ClCompile Include="network\MCCoopDrift.cpp">
       <Filter>network</Filter>
     </ClCompile>
+    <ClCompile Include="network\MCCoopListing.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
     <ClCompile Include="network\MCCoopMessages.cpp">
       <Filter>network</Filter>
     </ClCompile>
@@ -2425,6 +2428,9 @@
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="network\MCCoopDrift.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCCoopListing.h">
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCCoopMessages.h">

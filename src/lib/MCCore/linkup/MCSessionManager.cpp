@@ -9,6 +9,7 @@
 #include "logistics/MCRegistrySettings.h"
 #include "main/MCGameContext.h"
 #include "main/MCLogistics.h"
+#include "network/MCCoopListing.h"
 #include "network/MCInternetGame.h"
 #include "network/MCMcoSeats.h"
 #include "platform/MCDirectPlay.h"
@@ -939,8 +940,48 @@ std::optional<std::string> MCSessionManager::HostedInternetCode() const
                                                                                    : std::nullopt;
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): the host's session says its co-op room
+    /// <paramref name="coop"/> (none: a match's, as before co-op) in the words LAN's search lists it by, its description
+    /// sent again as they change (CHANGE, NEXT MISSION).
+    /// </summary>
+    void SayCoopOnLan(MCFidpSession& session, MCDirectPlay& directPlay,
+                      const std::optional<MCCoopListings::MCHosted>& coop)
+    {
+        const MCCoopListings::MCLanWords words = MCCoopListings::LanWords(coop);
+        DPSESSIONDESC2& desc = session.SessionDesc;
+
+        if (desc.dwUser1 == words.Mark && desc.dwUser2 == words.Facts)
+        {
+            return;
+        }
+
+        desc.dwUser1 = words.Mark;
+        desc.dwUser2 = words.Facts;
+
+        if (const uint32_t result = directPlay.SetSessionDesc(desc, 0); result != DP_OK)
+        {
+            SDL_Log(
+                "MCSessionManager: game \"%s\"'s co-op words (0x%08x) couldn't go in its session (DirectPlay's 0x%08x)",
+                session.Name.c_str(), words.Facts, result);
+        }
+    }
+}
+
 void MCSessionManager::TendInternet()
 {
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a host's co-op room, as LAN and INTERNET list it.
+    const std::shared_ptr<MCFidpSession> hosted = IsHost ? CurrentSession() : nullptr;
+    const std::optional<MCCoopListings::MCHosted> coop =
+        hosted != nullptr ? MCCoopListings::Hosted() : std::optional<MCCoopListings::MCHosted>();
+
+    if (hosted != nullptr && DirectPlay != nullptr)
+    {
+        SayCoopOnLan(*hosted, *DirectPlay, coop);
+    }
+
     if (Internet == nullptr)
     {
         return;
@@ -974,6 +1015,11 @@ void MCSessionManager::TendInternet()
     for (const std::shared_ptr<MCFidpPlayer>& player : Players)
     {
         room.Players.push_back(player->Name);
+    }
+
+    if (coop.has_value())
+    {
+        room.Coop = coop->Listing;
     }
 
     // Port-only (Redux HD; SPEC-mco-hosting.md): its MCO room's id, MCO's waiting players counted.

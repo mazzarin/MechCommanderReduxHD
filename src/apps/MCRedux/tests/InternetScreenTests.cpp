@@ -16,7 +16,9 @@
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
+#include "gui/MCGuiGlobals.h"
 #include "logistics/MCChatView.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCGamesScreen.h"
 #include "logistics/MCIdleCheck.h"
 #include "logistics/MCInternetMenu.h"
@@ -24,6 +26,7 @@
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCRegistrySettings.h"
+#include "logistics/MCSaves.h"
 #include "logistics/MCUpdateModel.h"
 #include "logistics/MCUpdateScreen.h"
 #include "gui/MCGuiStartup.h"
@@ -35,6 +38,7 @@
 #include "network/MCInternetGame.h"
 #include "network/MCMultiPlayer.h"
 #include "platform/MCNetSwitch.h"
+#include "platform/MCPresenter.h"
 #include "platform/MCUiSoftware.h"
 #include "platform/MCUtf8Path.h"
 #include "ui/MCRmlDialog.h"
@@ -742,6 +746,181 @@ TEST_CASE_ISOLATED("game: INTERNET and LAN draw their frames, and lay out and re
     Settle();
     REQUIRE(lan.HostWindow());
     CheckMenusFrames("lan host", {0x2f707058, 0x79043d66, 0x7df8ec06});
+}
+
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): the co-op room the scripted list lists: Fox's, on
+    /// MechCommander's operation 2, mission 3.
+    /// </summary>
+    constexpr std::string_view CoopCode = "S4TC";
+    constexpr std::string_view CoopName = "Saturday campaign";
+    constexpr int32_t CoopOperation = 2;
+    constexpr int32_t CoopMission = 3;
+    constexpr int64_t TwelveMinutes = 720;
+
+    bool CoopListShotsWanted()
+    {
+        return MCTest::Option(MCTestGuest::CoopListShotsOption).has_value();
+    }
+
+    /// <summary>A co-op room's campaign and mission as the service lists them: MechCommander's operation 2, mission 3.</summary>
+    Json CoopField()
+    {
+        return Json{{"campaign", "MechCommander"}, {"operation", CoopOperation}, {"mission", CoopMission}};
+    }
+
+    /// <summary>A co-op room as the service lists it (<see cref="CoopField"/>).</summary>
+    Json CoopGame(std::string_view code, std::string_view name, std::vector<std::string> players, int max,
+                  Json battleSeconds)
+    {
+        Json game = MCServiceScript::ListedGame(code, name, std::move(players), max, std::move(battleSeconds), Version);
+        game["coop"] = CoopField();
+        return game;
+    }
+
+    /// <summary>The frames' j1 list, as the service orders it: open games (the co-op room among them), full, in battle.</summary>
+    Json CoopListing()
+    {
+        return Listing(
+            {MCServiceScript::ListedGame("K7QF", "Capture Base 3v3", {"Ann", "Bob", "Cat", "Dan"}, 6, nullptr, Version),
+             CoopGame(CoopCode, CoopName, {"Fox", "Ironside"}, 3, nullptr),
+             MCServiceScript::ListedGame("M3VD", "Bob's game", {"Bob"}, 6, nullptr, Version),
+             MCServiceScript::ListedGame("PXYL", "Full house", {"A", "B", "C", "D"}, 4, nullptr, Version, "NA"),
+             MCServiceScript::ListedGame("Q4RT", "Night raid", {"Eve", "Gus"}, 4, TwelveMinutes, Version, "AS",
+                                         "Lost Outpost")},
+            37, 6);
+    }
+
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): INTERNET lists a co-op room as co-op ("Co-op, open"
+/// under NOW; locked and full as a match's are; in battle as a match's), its page naming its campaign and the mission it
+/// stands before where a match's battle names its map; JOIN GAME takes it as any game. The matches' rows as before. With
+/// --coop-list-shots 1 and --shots <folder> the list with the co-op room picked is saved at 1920x1080 (the frames' j1).
+/// </summary>
+TEST_CASE_ISOLATED("game: INTERNET lists a co-op room as co-op, its campaign and mission on its page")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // The shots drawn as every machine draws them.
+    if (CoopListShotsWanted())
+    {
+        GRenderer = static_cast<int>(MCRendererKind::Software);
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCServicesScope scope(list, service);
+    REQUIRE(MCTestGame::StartLogistics());
+    SaveUserName("Kestrel");
+    MCMainMenuScreens::ShowNow(MCMainPanel::Multiplayer);
+    Settle();
+    MCTestGuest::PressInternet();
+    REQUIRE(SettleUntil([] { return OnInternet(); }));
+    MCGamesScreen& screen = Internet();
+    screen.SetPlayerName("Kestrel");
+
+    // The co-op room among the matches, which show as before.
+    list.Send(CoopListing());
+    REQUIRE(SettleUntil(CountsAre("37 online, 6 in games")));
+    CHECK((screen.Seen().Rows == Rows{
+                                     "Capture Base 3v3 | 4/6 | Europe | Open",
+                                     "Saturday campaign | 2/3 | Europe | Co-op, open",
+                                     "Bob's game | 1/6 | Europe | Open",
+                                     "Full house | 4/4 | N. America | Full",
+                                     "Night raid | 2/4 | Asia | In battle for 12 min",
+                                 }));
+
+    // Its page: where, its campaign and mission, its players; JOIN GAME takes it.
+    screen.PickKey(std::string(CoopCode));
+    Settle();
+    CHECK_EQ(screen.Seen().PickName, CoopName);
+    CHECK((screen.Seen().PickLines ==
+           Rows{"Public, hosted in Europe", "Co-op: MechCommander", "Operation 2, Mission 3"}));
+    CHECK((screen.Seen().PickPlayers == Rows{"Fox", "Ironside"}));
+    CHECK(screen.Seen().CanJoin);
+
+    if (CoopListShotsWanted())
+    {
+        MCTestGuest::CoopFramesShot("j1-internet-coop");
+    }
+
+    // Private, full, in battle: as a match's, co-op said under NOW while it's not in battle, and on its page. (Their
+    // names short, as the list's at 640x480 hold: a longer one is cut there, a match's as a co-op room's.)
+    Json closed = MCServiceScript::PrivateGame("0123456789abcdef", "Closed co-op", {"Fox"}, 3, nullptr, Version);
+    closed["coop"] = CoopField();
+    list.Send(Listing({closed, CoopGame("K7QF", "Full co-op", {"Fox", "Ironside"}, 2, nullptr),
+                       CoopGame("PXYL", "Battle co-op", {"Fox", "Ironside"}, 3, TwelveMinutes)},
+                      37, 6));
+    REQUIRE(SettleUntil([&screen] { return screen.Seen().Rows.size() == 3; }));
+    CHECK((screen.Seen().Rows == Rows{
+                                     "Closed co-op | 1/3 | Europe | Co-op, locked",
+                                     "Full co-op | 2/2 | Europe | Co-op, full",
+                                     "Battle co-op | 2/3 | Europe | In battle for 12 min",
+                                 }));
+    screen.PickKey("PXYL");
+    Settle();
+    CHECK(!screen.Seen().CanJoin);
+    CHECK((screen.Seen().PickLines ==
+           Rows{"Public, hosted in Europe", "Co-op: MechCommander", "Operation 2, Mission 3", "In battle for 12 min"}));
+
+    // The private one picked: JOIN GAME asks for its code; its page laid out and read at every players' window.
+    screen.PickRow(0);
+    Settle();
+    CHECK(screen.Seen().CanJoin);
+    CHECK((screen.Seen().PickLines ==
+           Rows{"Private, hosted in Europe", "Co-op: MechCommander", "Operation 2, Mission 3"}));
+    CHECK_EQ(MenusProblems(), "");
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): an internet room's host tells the service its co-op
+/// campaign once its room is one (its campaign as CAMPAIGNS names it, the operation and mission its kept copy stands
+/// before), and again as CHANGE switches campaign (a new one on 1998's expansion: its first mission); a match's room
+/// tells none.
+/// </summary>
+TEST_CASE_ISOLATED("game: an internet co-op room's host lists its campaign and mission with its room, a match's none")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t KeptMission = 5;
+    constexpr std::array<std::string_view, 3> Seats = {"Commander", "Ironside", "Kestrel"};
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCServicesScope scope(list, service);
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    MCGamesScreen& screen = OpenInternetScreen(list);
+
+    // A match's room: no co-op campaign.
+    HostFrom(screen);
+    REQUIRE(SettleUntil([&] { return service.Room().has_value(); }));
+    CHECK(!service.Room()->contains("coop"));
+
+    // The kept campaign hosted in the room: its campaign and the mission it stands before.
+    const MCSaves::MCSave kept = MCSaves::ReleaseMission(MCSaves::MCCampaign::Original, KeptMission);
+    REQUIRE(kept.Read);
+    const std::string copy = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, Seats, KeptMission);
+    REQUIRE(MCCoopSession::HostInRoom(MCSaves::StartFileOf(MCSaves::MCCampaign::Original), copy));
+    const Json original{{"campaign", "MechCommander"}, {"operation", kept.Operation}, {"mission", kept.Mission}};
+    REQUIRE(SettleUntil([&] { return service.Room()->value("coop", Json()) == original; }));
+
+    // CHANGE: a new campaign on the expansion, at its first mission.
+    const MCSaves::MCSave first = MCSaves::ReleaseMission(MCSaves::MCCampaign::Expansion, std::nullopt);
+    REQUIRE(first.Read);
+    REQUIRE(MCCoopSession::HostInRoom(MCSaves::StartFileOf(MCSaves::MCCampaign::Expansion), std::nullopt));
+    const Json expansion{
+        {"campaign", "Desperate Measures"}, {"operation", first.Operation}, {"mission", first.Mission}};
+    CHECK(SettleUntil([&] { return service.Room()->value("coop", Json()) == expansion; }));
 }
 
 /// <summary>

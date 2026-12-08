@@ -1,5 +1,6 @@
 #pragma once
 
+#include "MCMenusPictures.h"
 #include "MCTest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
@@ -1777,24 +1778,37 @@ namespace MCTestGuest
     }
 
     /// <summary>
-    /// From the LAN games, joins the room the test's host holds on <paramref name="port"/> as <paramref name="name"/>,
-    /// as a player picking it from the list does: the room (the session screen) opens.
+    /// The LAN games, searching where the test's host holds its room on <paramref name="port"/>, as
+    /// <paramref name="name"/>, once the list's reads (every two seconds) list it: the LAN games' screen.
     /// </summary>
-    inline void JoinFromLan(std::string_view port, std::string_view name)
+    inline MCGamesScreen& ListOnLan(std::string_view port, std::string_view name)
     {
         REQUIRE(OnLan());
         MCSessionManager& manager = *MultiPlayer()->SessionManager;
         manager.ConnectTcp(std::format("127.0.0.1:{}", port));
         MCGamesScreen& lan = *Games(MCGamesWhere::Lan);
         lan.SetPlayerName(std::string(name));
-
-        // The list's reads (every two seconds), until the room is listed.
         REQUIRE(SettleUntil([&] { return !lan.Seen().Rows.empty(); }));
-        lan.PickRow(0);
+        return lan;
+    }
+
+    /// <summary>The LAN games' row <paramref name="row"/> picked and joined: the room (the session screen) opens.</summary>
+    inline void JoinLanRow(MCGamesScreen& lan, int32_t row)
+    {
+        lan.PickRow(row);
         REQUIRE(lan.Seen().CanJoin);
         lan.PressJoin();
         REQUIRE(SettleUntil([] { return OnScreen(MCMenuScreens::Room()) && InSession(); }));
         Settle();
+    }
+
+    /// <summary>
+    /// From the LAN games, joins the room the test's host holds on <paramref name="port"/> as <paramref name="name"/>,
+    /// as a player picking it from the list does: the room (the session screen) opens.
+    /// </summary>
+    inline void JoinFromLan(std::string_view port, std::string_view name)
+    {
+        JoinLanRow(ListOnLan(port, name), 0);
     }
 
     /// <summary>
@@ -1904,5 +1918,28 @@ namespace MCTestGuest
         REQUIRE_EQ(MCCoopCampaign::KeepCopy(*image), MCCoopKept::Kept);
         GlobalLog()->CurrentMission = -1;
         return kept.Id;
+    }
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Joining"): the co-op lists' shots' option (--coop-list-shots 1 with
+    /// --shots <folder>): INTERNET's and LAN's co-op rooms at the frames' window.
+    /// </summary>
+    inline constexpr std::string_view CoopListShotsOption = "coop-list-shots";
+
+    /// <summary>Port-only (the workspace's SPEC-coop.md): the window the co-op screens' frames are drawn at.</summary>
+    inline constexpr MCMenusPictures::MCWindowSize CoopFramesWindow{1920, 1080};
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md): the game window at <see cref="CoopFramesWindow"/>, saved as
+    /// <paramref name="name"/> (--shots), its hash printed; sized only now, as the menus' clicks before it land where
+    /// the window's first size puts them.
+    /// </summary>
+    inline void CoopFramesShot(std::string_view name)
+    {
+        const std::shared_ptr<MCDisplay> display = MCInput::Display();
+        REQUIRE(display != nullptr);
+        REQUIRE(MCMenusPictures::SetWindowPixels(*display, CoopFramesWindow.Width, CoopFramesWindow.Height));
+        Settle();
+        std::cout << std::format("  {}: {}\n", name, MCMenusPictures::WindowNow(*display, name));
     }
 }

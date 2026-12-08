@@ -69,6 +69,8 @@ namespace
     constexpr std::string_view SomeHost = "the host";
     constexpr std::string_view LanLine = "On this network";
     constexpr std::string_view OnMissionFormat = "{}, on {}";
+    /// <summary>Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op room's campaign's line.</summary>
+    constexpr std::string_view CoopCampaignFormat = "Co-op: {}";
     constexpr std::string_view NeedsFormat = "Needs version {}";
     constexpr std::string_view YouHaveFormat = "You have {}.";
     constexpr std::string_view GameNameFormat = "{}'s game";
@@ -1008,9 +1010,17 @@ void MCGamesScreen::ShowPick()
             }
         }
 
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op room's campaign and the mission it
+        // stands before, where a match's battle names its map.
+        if (game->Coop.has_value())
+        {
+            lines.push_back({std::format(CoopCampaignFormat, game->Coop->Campaign)});
+            lines.push_back({MCMainMenuModel::Stands(game->Coop->Operation, game->Coop->Mission)});
+        }
+
         if (game->InBattle)
         {
-            lines.push_back({game->Mission.empty()
+            lines.push_back({game->Mission.empty() || game->Coop.has_value()
                                  ? game->NowText()
                                  : std::format(OnMissionFormat, game->NowText(), ShownMap(game->Mission))});
         }

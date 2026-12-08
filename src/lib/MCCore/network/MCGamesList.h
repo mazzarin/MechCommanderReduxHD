@@ -60,6 +60,11 @@ struct MCListedGame
     bool Private = false;
     /// <summary>How many play, when only that is known (MCO's rooms name their host alone until joined).</summary>
     std::optional<int32_t> Count;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op room's campaign and the mission it stands
+    /// before, as its host lists them; none in a match (and from a host whose build has no co-op).
+    /// </summary>
+    std::optional<MCCoopListing> Coop;
 
     /// <summary>How many play in it.</summary>
     int32_t PlayerCount() const { return Count.value_or(static_cast<int32_t>(Players.size())); }
@@ -71,7 +76,7 @@ struct MCListedGame
     std::string PlayersText() const;
     /// <summary>
     /// What it's doing, the list's last column: "Open", "Locked", "Full", "In battle", "In battle for 12 min", "Needs
-    /// version 0.7.2".
+    /// version 0.7.2"; a co-op room's "Co-op, open", "Co-op, locked", "Co-op, full".
     /// </summary>
     std::string NowText() const;
     /// <summary>The host's release alone ("0.7.2" of "0.7.2 (901)").</summary>
