@@ -116,12 +116,8 @@ namespace
     /// <summary>An archive's extension: <c>X.hda</c> holds what folder <c>X</c> would (MCHdArt.h).</summary>
     constexpr std::string_view ArchiveExtension = ".hda";
     constexpr char ArchiveSeparator = '\\';
-    /// <summary>
-    /// The most archive files kept open at once, the others keeping their directories and opening again when read: the
-    /// pack has over a thousand archives (one for each appearance it draws) and none closes until the pack changes,
-    /// while the Mac gives an app started from the Finder 256 open files and Windows' C runtime 512.
-    /// </summary>
-    constexpr size_t MaxOpenArchiveFiles = 128;
+    /// <summary>The most archive files kept open at once (MCFastFile::HdArtMostOpen).</summary>
+    constexpr size_t MaxOpenArchiveFiles = MCFastFile::HdArtMostOpen;
     /// <summary>
     /// Port-only (HD art): once one of a numbered folder's frames is drawn the first time, the reading thread reads the
     /// rest of its steps (its in-betweens, or its turn middle's), then this many frames on with theirs.

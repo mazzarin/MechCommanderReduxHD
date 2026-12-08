@@ -76,6 +76,12 @@ namespace
     /// <summary>The archives' pattern (the game's FastFiles, MCSystemConfig's OpenGameFastFiles).</summary>
     constexpr std::string_view ArchivePattern = "*.fst";
 
+    /// <summary>
+    /// The archives' files a reader keeps open between reads: none. The saves' look makes a reader for every package at
+    /// once (0.9's seven hold 749 archives), so each reads its archive's file only while it reads.
+    /// </summary>
+    constexpr size_t ReaderOpenFiles = 0;
+
     /// <summary>Whether <paramref name="c"/> may be in an id: an ASCII lower-case letter, digit or '-'.</summary>
     bool IsIdCharacter(char c)
     {
@@ -934,7 +940,7 @@ struct MCFanCampaign::MCReader::MCParts
             return;
         }
 
-        Archives = std::make_unique<MCFastFileSet>();
+        Archives = std::make_unique<MCFastFileSet>(ReaderOpenFiles);
 
         for (const std::string& name : Files.FindFiles(ArchivePattern))
         {

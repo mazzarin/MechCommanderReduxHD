@@ -2,6 +2,10 @@
 #include "platform/MCFileSystem.h"
 #include "lib/MCFilesAhead.h"
 #include "main/MCGameContext.h"
+#if !defined(_WIN32)
+#include <climits>
+#include <sys/resource.h>
+#endif
 
 namespace
 {
@@ -740,6 +744,57 @@ namespace MCFileSystem
         }
 
         return WildcardMatch(pattern.substr(1), name.substr(1));
+    }
+
+    std::optional<uint64_t> RaiseOpenFileLimit()
+    {
+#if defined(_WIN32)
+        return std::nullopt;
+#else
+        rlimit limit{};
+
+        if (getrlimit(RLIMIT_NOFILE, &limit) != 0)
+        {
+            SDL_Log("Open files: the limit can't be read: %s", std::strerror(errno));
+            return std::nullopt;
+        }
+
+        const auto shown = [](rlim_t value)
+        { return value == RLIM_INFINITY ? std::string("unlimited") : std::to_string(value); };
+        rlim_t most = limit.rlim_max;
+#if defined(OPEN_MAX)
+        most = std::min<rlim_t>(most, OPEN_MAX);
+#endif
+
+        if (limit.rlim_cur >= most)
+        {
+            SDL_Log("Open files: up to %s", shown(limit.rlim_cur).c_str());
+            return static_cast<uint64_t>(limit.rlim_cur);
+        }
+
+        const rlim_t was = limit.rlim_cur;
+        limit.rlim_cur = most;
+
+        if (setrlimit(RLIMIT_NOFILE, &limit) != 0)
+        {
+            SDL_Log("Open files: up to %s, not raised to %s (most %s): %s", shown(was).c_str(), shown(most).c_str(),
+                    shown(limit.rlim_max).c_str(), std::strerror(errno));
+            return static_cast<uint64_t>(was);
+        }
+
+        SDL_Log("Open files: up to %s (was %s)", shown(most).c_str(), shown(was).c_str());
+        return static_cast<uint64_t>(most);
+#endif
+    }
+
+    std::optional<uint64_t> OpenFileLimit()
+    {
+#if defined(_WIN32)
+        return std::nullopt;
+#else
+        rlimit limit{};
+        return getrlimit(RLIMIT_NOFILE, &limit) == 0 ? std::optional<uint64_t>(limit.rlim_cur) : std::nullopt;
+#endif
     }
 
     bool NameLess(std::string_view a, std::string_view b)

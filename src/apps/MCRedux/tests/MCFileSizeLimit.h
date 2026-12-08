@@ -1,8 +1,8 @@
 #pragma once
 
 #if !defined(_WIN32)
+#include "MCProcessLimit.h"
 #include <csignal>
-#include <sys/resource.h>
 
 /// <summary>
 /// While it lives, no file this process writes grows past <paramref name="most"/> bytes: a write past it comes up short
@@ -12,37 +12,27 @@
 class MCFileSizeLimit
 {
 public:
-    explicit MCFileSizeLimit(rlim_t most)
-    {
-        _Signal = std::signal(SIGXFSZ, SIG_IGN);
-        _Set = getrlimit(RLIMIT_FSIZE, &_Was) == 0;
-
-        if (_Set)
-        {
-            const rlimit limited{.rlim_cur = most, .rlim_max = _Was.rlim_max};
-            _Set = setrlimit(RLIMIT_FSIZE, &limited) == 0;
-        }
-    }
-
-    MCFileSizeLimit(const MCFileSizeLimit&) = delete;
-    MCFileSizeLimit& operator=(const MCFileSizeLimit&) = delete;
-
-    ~MCFileSizeLimit()
-    {
-        if (_Set)
-        {
-            setrlimit(RLIMIT_FSIZE, &_Was);
-        }
-
-        std::signal(SIGXFSZ, _Signal);
-    }
+    explicit MCFileSizeLimit(rlim_t most) : _Limit(RLIMIT_FSIZE, most) {}
 
     /// <summary>Whether the limit is in force (the test checks it, so it never passes without one).</summary>
-    bool Set() const { return _Set; }
+    bool Set() const { return _Limit.Set(); }
 
 private:
-    rlimit _Was{};
-    bool _Set = false;
-    void (*_Signal)(int) = SIG_DFL;
+    /// <summary>SIGXFSZ ignored while it lives, its handler before put back after.</summary>
+    class MCIgnoredSignal
+    {
+    public:
+        MCIgnoredSignal() : _Was(std::signal(SIGXFSZ, SIG_IGN)) {}
+        MCIgnoredSignal(const MCIgnoredSignal&) = delete;
+        MCIgnoredSignal& operator=(const MCIgnoredSignal&) = delete;
+        ~MCIgnoredSignal() { std::signal(SIGXFSZ, _Was); }
+
+    private:
+        void (*_Was)(int) = SIG_DFL;
+    };
+
+    /// <summary>Made first and gone last, so the limit is never in force with the signal unignored.</summary>
+    MCIgnoredSignal _Ignored;
+    MCProcessLimit _Limit;
 };
 #endif

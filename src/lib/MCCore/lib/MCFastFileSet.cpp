@@ -2,6 +2,20 @@
 #include "lib/MCFastFileSet.h"
 #include "platform/MCFileSystem.h"
 
+size_t MCFastFileSet::MostOpenByDefault()
+{
+    const std::optional<uint64_t> limit = MCFileSystem::OpenFileLimit();
+
+    if (!limit.has_value())
+    {
+        return std::numeric_limits<size_t>::max();
+    }
+
+    const uint64_t others = MCFastFile::HdArtMostOpen + OtherFiles;
+    return static_cast<size_t>(
+        std::min<uint64_t>(*limit - std::min(*limit, others), std::numeric_limits<size_t>::max()));
+}
+
 std::expected<void, std::string> MCFastFileSet::Open(std::string_view fileName)
 {
     return Add(MCFastFile::Create(fileName), fileName.substr(fileName.find_last_of("\\/") + 1));
@@ -23,9 +37,22 @@ std::expected<void, std::string> MCFastFileSet::Add(std::expected<std::unique_pt
 
     // Port: in name order, so which archive's copy of a name is read doesn't hang on the folder listing.
     const auto at = std::ranges::upper_bound(_Names, name, MCFileSystem::NameLess);
-    _Files.insert(_Files.begin() + (at - _Names.begin()), std::move(*fastFile));
+    MCFastFile& added = **_Files.insert(_Files.begin() + (at - _Names.begin()), std::move(*fastFile));
     _Names.emplace(at, name);
+    KeepOpen(added);
     return {};
+}
+
+void MCFastFileSet::KeepOpen(MCFastFile& fastFile)
+{
+    std::erase_if(_Open, [&fastFile](const MCFastFile& open) { return &open == &fastFile; });
+    _Open.insert(_Open.begin(), fastFile);
+
+    while (_Open.size() > _MostOpen)
+    {
+        _Open.back().get().Release();
+        _Open.pop_back();
+    }
 }
 
 std::optional<std::vector<uint8_t>> MCFastFileSet::Read(std::string_view gamePath)
@@ -36,6 +63,7 @@ std::optional<std::vector<uint8_t>> MCFastFileSet::Read(std::string_view gamePat
         {
             std::vector<uint8_t> data(static_cast<size_t>(std::max(fastFile->EntryAt(*index).RealSize, 0)));
             fastFile->ReadEntry(*index, data);
+            KeepOpen(*fastFile);
             return data;
         }
     }
