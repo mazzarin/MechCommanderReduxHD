@@ -21,6 +21,7 @@
 #include <RmlUi/Core/Input.h>
 #include <RmlUi/Core/StringUtilities.h>
 
+#include <functional>
 #include <set>
 #include <tuple>
 
@@ -350,41 +351,78 @@ void MCRmlScreen::MakeLetters()
     // Styled at its layer's unit as it is now.
     document->get().UpdateDocument();
 
-    // Its faces' families, styles and sizes, the weights it uses, and its text: of every element, shown or not.
+    // Its faces' families, styles and sizes, and the weights it uses: of every element, shown or not.
     using MCFace = std::tuple<std::string, Rml::Style::FontStyle, int>;
     std::set<MCFace> faces;
     std::set<Rml::Style::FontWeight> weights;
-    std::string text;
-    std::vector<Rml::Element*> left = {&document->get()};
-
-    while (!left.empty())
+    std::set<Rml::Character> letters;
+    const auto walk = [&letters](Rml::Element& root, const std::function<void(Rml::Element&)>& each)
     {
-        Rml::Element* const element = left.back();
-        left.pop_back();
-        const Rml::ComputedValues& values = element->GetComputedValues();
-        // As RmlUi asks for a face (ElementStyle): its size in whole pixels.
-        faces.emplace(values.font_family(), values.font_style(), static_cast<int>(values.font_size()));
-        weights.insert(values.font_weight());
+        std::vector<Rml::Element*> left = {&root};
 
-        if (const auto* const words = dynamic_cast<const Rml::ElementText*>(element); words != nullptr)
+        while (!left.empty())
         {
-            text += words->GetText();
-        }
+            Rml::Element* const element = left.back();
+            left.pop_back();
+            each(*element);
 
-        for (int child = 0; child < element->GetNumChildren(true); ++child)
-        {
-            left.push_back(element->GetChild(child));
-        }
-    }
+            if (const auto* const words = dynamic_cast<const Rml::ElementText*>(element); words != nullptr)
+            {
+                for (Rml::StringIteratorU8 letter(words->GetText()); letter; ++letter)
+                {
+                    letters.insert(*letter);
+                }
+            }
 
-    // Each face's letters drawn once into a string's meshes, their textures made: RmlUi keeps a face's letters in one
-    // picture, which every string in it draws from. Its printable ASCII letters are made with the face; others as met.
+            for (int child = 0; child < element->GetNumChildren(true); ++child)
+            {
+                left.push_back(element->GetChild(child));
+            }
+        }
+    };
+
+    walk(document->get(),
+         [&faces, &weights](Rml::Element& element)
+         {
+             const Rml::ComputedValues& values = element.GetComputedValues();
+             // As RmlUi asks for a face (ElementStyle): its size in whole pixels.
+             faces.emplace(values.font_family(), values.font_style(), static_cast<int>(values.font_size()));
+             weights.insert(values.font_weight());
+         });
+
+    // The letters: every printable ASCII one (a face starts with them), those the menus write past them, and those of
+    // every document on every layer. A face's letters are shared by every screen that draws in it: one laid out later
+    // with a letter its picture lacks (the loading screen's "·", hidden) has it made again as it's next drawn.
     constexpr char FirstPrintable = ' ';
     constexpr char LastPrintable = '~';
+    constexpr std::string_view MenusLetters = "\u00b7\u00d7\u00a9\u2190\u2191\u2192\u2193";
 
     for (char letter = FirstPrintable; letter <= LastPrintable; ++letter)
     {
-        text += letter;
+        letters.insert(static_cast<Rml::Character>(letter));
+    }
+
+    for (Rml::StringIteratorU8 letter{Rml::String(MenusLetters)}; letter; ++letter)
+    {
+        letters.insert(*letter);
+    }
+
+    for (int at = 0; at < Rml::GetNumContexts(); ++at)
+    {
+        if (Rml::Context* const context = Rml::GetContext(at); context != nullptr)
+        {
+            for (int shown = 0; shown < context->GetNumDocuments(); ++shown)
+            {
+                walk(*context->GetDocument(shown), [](Rml::Element&) {});
+            }
+        }
+    }
+
+    std::string text;
+
+    for (const Rml::Character letter : letters)
+    {
+        text += Rml::StringUtilities::ToUTF8(letter);
     }
 
     Rml::RenderManager& render = *document->get().GetRenderManager();
