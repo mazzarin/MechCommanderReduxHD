@@ -3,6 +3,7 @@
 #include "MCGameFilesFixture.h"
 #include "MCScratchFolder.h"
 #include "MCTest.h"
+#include "fakes/MCNullAudioDevice.h"
 #include "TestGame.h"
 #include "gameos/MCSoundResource.h"
 #include "gui/MCScreenChange.h"
@@ -20,6 +21,7 @@
 #include "main/MCGameContext.h"
 #include "main/MCSystemConfig.h"
 #include "platform/MCFileSystem.h"
+#include "sound/MCSoundSystem.h"
 
 // A fan campaign (SPEC-campaigns.md): a package of the files a fan release changed, in the install's Campaigns\<id>\,
 // played over the install's data as its authors copied their files over their game folder (MCFileSystem::
@@ -154,6 +156,9 @@ namespace
         MCCampaignFiles(const MCCampaignFiles&) = delete;
         MCCampaignFiles& operator=(const MCCampaignFiles&) = delete;
 
+        /// <summary>The scope's game context, to give it other services (a sound system).</summary>
+        MCGameContext& Context() { return _Scope.Context(); }
+
     private:
         MCTestContextScope _Scope;
     };
@@ -271,6 +276,47 @@ TEST_CASE("fan campaign: its files play over the install's, loose first, then ev
     // A file the game wrote for the campaign comes first.
     Write(folders.Writes() / "data" / "missions" / "mechcmdr1.fit", "the campaign's own write");
     CHECK(GameFile(CampaignMaster) == "the campaign's own write");
+}
+
+namespace
+{
+    /// <summary>A music track a package has only as FLAC (no WAV of its name in any layer), and its file there.</summary>
+    constexpr std::string_view FlacOnlyTrack = "MUSIC49";
+    constexpr std::string_view FlacOnlyFile = "MUSIC49.flac";
+    /// <summary>The game's folder of sounds, as its start sets it (gui/MCGuiStartup.cpp).</summary>
+    constexpr std::string_view GameSoundPath = "data\\sound\\";
+}
+
+/// <summary>
+/// Port fix (the Astra review's a3-5): a package's music track that only its FLAC has (no WAV under it), its file cut
+/// short or damaged, is skipped at its play as a missing track is, the game playing on: the stream's opening stopped the
+/// game (Fatal), the read-ahead having refused it.
+/// </summary>
+TEST_CASE_ISOLATED("fan campaign: a music track only its FLAC has that won't play is skipped at its play, as a missing "
+                   "one is")
+{
+    const MCCampaignFolders folders("music-skipped");
+    MCCampaignFiles files(folders);
+    Write(PackageIn(folders.Install.Path()) / "data" / "sound" / FlacOnlyFile, "a download cut short");
+    SoundPath = GameSoundPath;
+    const std::string wave = GamePath(SoundPath, FlacOnlyTrack, ".wav");
+    REQUIRE(MCSoundResource::MusicExists(wave));
+    CHECK(MCSoundResource::OpenAhead(wave, std::nullopt) == nullptr);
+    const std::expected<std::shared_ptr<MCSoundResource>, std::string> opened = MCSoundResource::OpenToPlay(wave);
+    REQUIRE(!opened.has_value());
+    CHECK_EQ(opened.error(), std::format("Could not open Music File {}", wave));
+
+    // At its play: skipped, nothing playing.
+    files.Context().SetAudio(std::make_unique<MCNullAudioDevice>());
+    files.Context().SetSoundSystem(std::make_unique<MCSoundSystem>());
+    const std::shared_ptr<MCSoundSystem> sound = SoundSystem();
+    REQUIRE(sound != nullptr);
+    UseSound = 1;
+    UseMusic = 1;
+    sound->DigitalMusicIds = {std::string(FlacOnlyTrack)};
+    CHECK_EQ(sound->PlayDigitalMusic(0, true), 0);
+    CHECK_EQ(sound->CurrentMusicId, -1);
+    sound->PurgeSoundSystem();
 }
 
 /// <summary>
