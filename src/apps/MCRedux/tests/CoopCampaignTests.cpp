@@ -2218,11 +2218,13 @@ TEST_CASE_ISOLATED("game: co-op 'Mech bay: a MechWarrior moved through an order 
 
     const StartedCampaign started;
     BayTest bay(TwoMechSeat, [](MCLogistics&) {});
+    // (A 'Mech carrying none has PilotIndex -1, which GetWarriorInfo reads as the first, as 1998's did.)
     const auto callsignAboard = [](const MCLogistics& logistics, size_t mech)
     {
+        const int32_t index = logistics.ForceMechList->Mechs[mech]->PilotIndex;
         std::shared_ptr<MCLogWarrior> pilot;
-        logistics.AssignedWarriorList->GetWarriorInfo(logistics.ForceMechList->Mechs[mech]->PilotIndex, pilot);
-        return pilot != nullptr ? pilot->Callsign : std::string();
+        logistics.AssignedWarriorList->GetWarriorInfo(index, pilot);
+        return index >= 0 && pilot != nullptr ? pilot->Callsign : std::string();
     };
 
     const std::pair<std::string, std::string> before = bay.OnOrderCopy(

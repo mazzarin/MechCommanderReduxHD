@@ -3174,6 +3174,18 @@ void MCLogisticsTabs::MoveSlider(MCMechBay::MCKnob knob, int position)
         return;
     }
 
+    // The engine's slider counts levels (3 whole); 1998's knob is the place of that level.
+    const int32_t place =
+        knob == MCMechBay::MCKnob::Engine
+            ? MCMechBay::EngineKnob(static_cast<uint8_t>(EngineLevels - std::clamp(position, 0, EngineLevels)))
+            : std::clamp<int32_t>(position, MCMechBay::KnobLeft, MCMechBay::KnobRight);
+
+    // Where the 'Mech stands: nothing to do (the slider set there as the screen fills again says so back).
+    if (place == MCMechBay::KnobAt(*mech, knob))
+    {
+        return;
+    }
+
     // Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op guest's order out. On this 'Mech (a drag
     // moves the slider many times), the slider's last place is sent once the answer comes (Answers); else the slider
     // goes back where the 'Mech stands, quietly.
@@ -3188,17 +3200,6 @@ void MCLogisticsTabs::MoveSlider(MCMechBay::MCKnob knob, int position)
             Refill();
         }
 
-        return;
-    }
-
-    // The engine's slider counts levels (3 whole); 1998's knob is the place of that level.
-    const int32_t place =
-        knob == MCMechBay::MCKnob::Engine
-            ? MCMechBay::EngineKnob(static_cast<uint8_t>(EngineLevels - std::clamp(position, 0, EngineLevels)))
-            : std::clamp<int32_t>(position, MCMechBay::KnobLeft, MCMechBay::KnobRight);
-
-    if (place == MCMechBay::KnobAt(*mech, knob))
-    {
         return;
     }
 

@@ -1085,7 +1085,8 @@ MCPlanningActions::MCActed<void> MCPlanningActions::MovePilot(MCLogMech& from, M
 {
     if (!Guest())
     {
-        const std::shared_ptr<MCLogWarrior> pilot = MCMechBay::PilotOut(from);
+        // One carrying none moves none (its PilotIndex, -1, reads as the first MechWarrior aboard: MCLogWarriorList's).
+        const std::shared_ptr<MCLogWarrior> pilot = from.PilotIndex >= 0 ? MCMechBay::PilotOut(from) : nullptr;
 
         if (pilot == nullptr)
         {
