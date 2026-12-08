@@ -2189,18 +2189,29 @@ namespace
     constexpr size_t PieceTestBytes = 4096;
     constexpr uint64_t JoinedGap = MCDiskFile::RunGapBytes / 2;
     constexpr uint64_t FarAt = 1024u * 1024u;
-    /// <summary>How long a test waits for the pieces read ahead, a millisecond at a time.</summary>
-    constexpr int32_t PieceWaitMs = 10000;
+    /// <summary>The bytes of a table's read a test makes, and the gap one read would join across but for the table.</summary>
+    constexpr size_t TestTableBytes = 64;
+    constexpr uint64_t TableGap = 16;
 
-    /// <summary>Whether the pieces' reads ahead read <paramref name="bytes"/> past <paramref name="from"/>'s count in time.</summary>
-    bool PiecesRead(uint64_t from, uint64_t bytes)
+    /// <summary>
+    /// A loose file of the game folder's at least two far reads long: its path, and its name from the game folder as
+    /// spelled on the disk (a list's); none if there is none.
+    /// </summary>
+    std::optional<std::pair<std::filesystem::path, std::string>> LongGameFile()
     {
-        for (int32_t waited = 0; waited < PieceWaitMs && MCFilesAhead::PiecesReadBytes() - from < bytes; ++waited)
+        const std::filesystem::path root = MCFileSystem::GameRoot();
+
+        for (const std::filesystem::directory_entry& entry : std::filesystem::recursive_directory_iterator(root))
         {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            if (entry.is_regular_file() && entry.file_size() > FarAt * 2)
+            {
+                std::string name = MCFileSystem::ToUtf8(entry.path().lexically_relative(root));
+                std::ranges::replace(name, '\\', '/');
+                return std::pair(entry.path(), std::move(name));
+            }
         }
 
-        return MCFilesAhead::PiecesReadBytes() - from >= bytes;
+        return std::nullopt;
     }
 }
 
@@ -2213,21 +2224,10 @@ TEST_CASE("game: the pieces of the game folder's files a thread reads from the d
     }
 
     // A loose file of the game folder's at least a far read long, by its spelling on the disk.
-    const std::filesystem::path root = MCFileSystem::GameRoot();
-    std::optional<std::filesystem::path> found;
-
-    for (const std::filesystem::directory_entry& entry : std::filesystem::recursive_directory_iterator(root))
-    {
-        if (entry.is_regular_file() && entry.file_size() > FarAt * 2)
-        {
-            found = entry.path();
-            break;
-        }
-    }
-
-    REQUIRE(found.has_value());
-    std::string name = MCFileSystem::ToUtf8(found->lexically_relative(root));
-    std::ranges::replace(name, '\\', '/');
+    const std::optional<std::pair<std::filesystem::path, std::string>> longFile = LongGameFile();
+    REQUIRE(longFile.has_value());
+    const std::optional<std::filesystem::path> found = longFile->first;
+    const std::string& name = longFile->second;
     const uint64_t length = std::filesystem::file_size(*found);
     std::optional<MCDiskFile> file = MCDiskFile::Open(*found, MCDiskFileMode::Read, MCDiskFileReads::Direct);
     REQUIRE(file.has_value());
@@ -2269,11 +2269,150 @@ TEST_CASE("game: the pieces of the game folder's files a thread reads from the d
     ahead.push_back({name, length - PieceTestBytes / 2, PieceTestBytes});
     const uint64_t from = MCFilesAhead::PiecesReadBytes();
     MCFilesAhead::ReadPiecesAhead(ahead);
-    CHECK(PiecesRead(from, PieceTestBytes * 3 + JoinedGap + PieceTestBytes / 2));
+    CHECK(MCTestGame::WaitForPiecesRead(from, PieceTestBytes * 3 + JoinedGap + PieceTestBytes / 2));
     MCFilesAhead::ForgetPieces();
     CHECK_EQ(MCFilesAhead::PiecesReadBytes() - from, PieceTestBytes * 3 + JoinedGap + PieceTestBytes / 2);
     other.reset();
     std::filesystem::remove(outside);
+}
+
+/// <summary>
+/// Port-only: a read of a file's bytes alone (MCDiskFile::ReadExactAt, a packet file's table's) reads exactly them, from
+/// a buffered file's buffer when it holds them, and a load's list joins its piece only to those it meets, never across a
+/// gap: the gap is its packets (a sprite PAK's are the original's pictures, which a version 2 HD pack draws in their
+/// place).
+/// </summary>
+TEST_CASE("game: a table's read reads its bytes alone, and a load's list joins its piece only to those it meets")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::optional<std::pair<std::filesystem::path, std::string>> longFile = LongGameFile();
+    REQUIRE(longFile.has_value());
+    const auto& [path, name] = *longFile;
+    std::optional<MCDiskFile> file = MCDiskFile::Open(path, MCDiskFileMode::Read, MCDiskFileReads::Direct);
+    REQUIRE(file.has_value());
+    std::vector<uint8_t> bytes(PieceTestBytes);
+    std::vector<uint8_t> table(TestTableBytes);
+
+    // A run, a table a gap after it and another meeting that one, then a run a gap after them: each gap one read
+    // would take but for the table beside it.
+    const uint64_t tableAt = PieceTestBytes + TableGap;
+    const uint64_t afterAt = tableAt + TestTableBytes * 2 + TableGap;
+    MCFilesAhead::StartNotingPieces();
+    file->ReadAt(0, bytes);
+    CHECK_EQ(file->ReadExactAt(static_cast<uint32_t>(tableAt), table), TestTableBytes);
+    CHECK_EQ(file->ReadExactAt(static_cast<uint32_t>(tableAt + TestTableBytes), table), TestTableBytes);
+    file->ReadAt(static_cast<uint32_t>(afterAt), bytes);
+    MCFilesAhead::StopNotingPieces();
+    const std::vector<MCFilesAhead::MCFilePiece> noted = MCFilesAhead::NotedPieces();
+    const MCTest::Scope listed(MCFilesAhead::PiecesText(noted));
+    const std::vector<MCFilesAhead::MCFilePiece> apart = {
+        {name, 0, PieceTestBytes}, {name, tableAt, TestTableBytes * 2}, {name, afterAt, PieceTestBytes}};
+    CHECK(noted == apart);
+
+    // Buffered: a read fills the buffer around its bytes; a table inside it asks the system for nothing, one past it
+    // reads its own bytes and no more, the same bytes as a direct read's.
+    std::optional<MCDiskFile> buffered = MCDiskFile::Open(path, MCDiskFileMode::Read, MCDiskFileReads::Buffered);
+    REQUIRE(buffered.has_value());
+    buffered->ReadAt(0, std::span(bytes).first(1));
+    const size_t reads = buffered->SystemReads();
+    CHECK_EQ(buffered->ReadExactAt(static_cast<uint32_t>(tableAt), table), TestTableBytes);
+    CHECK_EQ(buffered->SystemReads(), reads);
+    MCFilesAhead::StartNotingPieces();
+    CHECK_EQ(buffered->ReadExactAt(static_cast<uint32_t>(FarAt), table), TestTableBytes);
+    MCFilesAhead::StopNotingPieces();
+    CHECK_EQ(buffered->SystemReads(), reads + 1);
+    const std::vector<MCFilesAhead::MCFilePiece> alone = {{name, FarAt, TestTableBytes}};
+    CHECK(MCFilesAhead::NotedPieces() == alone);
+    std::vector<uint8_t> direct(TestTableBytes);
+    file->ReadAt(static_cast<uint32_t>(FarAt), direct);
+    CHECK(table == direct);
+}
+
+/// <summary>
+/// Port-only: a sprite PAK's open, and its appearances' (packets that are packet files themselves, opened as the sprite
+/// manager opens one), read their headers and tables from the disk and none of the pictures between them, a load's list
+/// naming those bytes alone; MCPacketFile::TablesIn finds the same tables from the file.
+/// </summary>
+TEST_CASE("game: a sprite PAK's open and its appearances' read their tables alone, none of their pictures")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr size_t Appearances = 3;
+    MCPacketFile pak;
+    std::array<MCPacketFile, Appearances> appearances;
+    std::array<uint32_t, Appearances> at{};
+    size_t opened = 0;
+    MCFilesAhead::StartNotingPieces();
+    REQUIRE_EQ(pak.Open("data\\sprites\\shapes90.pak"), 0);
+
+    for (int32_t packet = 0; packet < pak.GetNumPackets() && opened < Appearances; ++packet)
+    {
+        if (pak.SeekPacket(packet) != 0 || pak.GetPacketSize() == 0)
+        {
+            continue;
+        }
+
+        at[opened] = pak.StoredPacket(packet).value().Offset;
+        REQUIRE_EQ(appearances[opened].Open(pak, static_cast<uint32_t>(pak.GetPacketSize())), 0);
+        REQUIRE(appearances[opened].GetNumPackets() > 0);
+        ++opened;
+    }
+
+    MCFilesAhead::StopNotingPieces();
+    REQUIRE_EQ(opened, Appearances);
+
+    // A packet file's header and table: two words, and one a packet. A table meeting the one before joins it.
+    const auto tableBytes = [](const MCPacketFile& file)
+    { return (uint64_t{2} + static_cast<uint64_t>(file.GetNumPackets())) * sizeof(uint32_t); };
+    std::vector<MCPacketTable> tables = {{.Offset = 0, .Bytes = tableBytes(pak)}};
+    std::vector<std::pair<uint64_t, uint64_t>> expected = {{0, tableBytes(pak)}};
+
+    for (size_t appearance = 0; appearance < Appearances; ++appearance)
+    {
+        tables.push_back({.Offset = at[appearance], .Bytes = tableBytes(appearances[appearance])});
+
+        if (expected.back().first + expected.back().second == at[appearance])
+        {
+            expected.back().second += tableBytes(appearances[appearance]);
+        }
+        else
+        {
+            expected.emplace_back(at[appearance], tableBytes(appearances[appearance]));
+        }
+    }
+
+    const std::vector<MCFilesAhead::MCFilePiece> noted = MCFilesAhead::NotedPieces();
+    const MCTest::Scope listed(MCFilesAhead::PiecesText(noted));
+    REQUIRE_EQ(noted.size(), expected.size());
+
+    for (size_t piece = 0; piece < noted.size(); ++piece)
+    {
+        CHECK_EQ(noted[piece].File, noted.front().File);
+        CHECK_EQ(noted[piece].Offset, expected[piece].first);
+        CHECK_EQ(noted[piece].Bytes, expected[piece].second);
+    }
+
+    // The same tables found from the file, every appearance's.
+    const std::filesystem::path path = MCFileSystem::GameRoot() / MCFileSystem::FromUtf8(noted.front().File);
+    std::ifstream in(path, std::ios::binary);
+    const std::vector<MCPacketTable> found = MCPacketFile::TablesIn(
+        [&in](uint64_t offset, std::span<uint8_t> into)
+        {
+            in.clear();
+            in.seekg(static_cast<std::streamoff>(offset));
+            in.read(reinterpret_cast<char*>(into.data()), static_cast<std::streamsize>(into.size()));
+            return in.gcount() == static_cast<std::streamsize>(into.size());
+        },
+        std::filesystem::file_size(path));
+    REQUIRE(found.size() > tables.size());
+    CHECK(std::ranges::equal(std::span(found).first(tables.size()), tables));
 }
 
 TEST_CASE("game: packet files open and read")

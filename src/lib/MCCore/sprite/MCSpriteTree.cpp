@@ -120,6 +120,12 @@ namespace
     /// </summary>
     constexpr uint64_t FirstFramesKey = uint64_t{1} << 63;
     constexpr uint64_t LastFramesKey = uint64_t{1} << 62;
+    /// <summary>
+    /// Port-only: where the frame a packet's start is asked from sits in its key (MCGestureStart::First), above the part
+    /// PAK's bits and below the start's own, so starts from different frames are each asked for.
+    /// </summary>
+    constexpr int32_t FirstFrameKeyShift = 40;
+    constexpr int32_t FirstFrameKeyBits = 20;
 
     /// <summary>
     /// The fall a fall from a run looks most like when it has no art, and the other way round: the same fall from
@@ -827,10 +833,29 @@ auto MCSpriteTree::PacketsAhead(int32_t gesture, int32_t part, float rotation, b
     // Asked for every frame, so nothing is made until a packet is new to this tree: its part's file name (the large
     // art's, as MCMechActor::Render draws) and folder.
     const bool legs = where->FilePart == MCMechPart::Legs;
+    const auto frames = static_cast<int32_t>(Gestures[gesture].NumFrames);
+    // A start's first frame, within the gesture's frames (and the key's bits for it), and the frames asked for: none
+    // asks nothing, so its key stays unspent.
+    const int32_t first = start.has_value() && !start->FromEnd
+                              ? std::clamp(start->First, 0, std::clamp(frames - 1, 0, (1 << FirstFrameKeyBits) - 1))
+                              : 0;
+    const int32_t count = start.has_value() ? std::clamp(start->Count, 0, frames - first) : frames;
+
+    if (count <= 0)
+    {
+        return;
+    }
+
+    uint64_t startKey = 0;
+
+    if (start.has_value())
+    {
+        startKey = start->FromEnd ? LastFramesKey : FirstFramesKey | static_cast<uint64_t>(first) << FirstFrameKeyShift;
+    }
+
     std::optional<std::string> partFile;
     const auto add = [&](uint32_t packet)
     {
-        const uint64_t startKey = !start.has_value() ? 0 : start->FromEnd ? LastFramesKey : FirstFramesKey;
         const uint64_t key = static_cast<uint64_t>(where->FilePart) << PartKeyShift | packet | startKey;
 
         if (!_AskedAhead.Ask(key))
@@ -846,13 +871,11 @@ auto MCSpriteTree::PacketsAhead(int32_t gesture, int32_t part, float rotation, b
 
         if (!partFile->empty())
         {
-            const auto frames = static_cast<int32_t>(Gestures[gesture].NumFrames);
-            const int32_t count = start.has_value() ? std::clamp(start->Count, 0, frames) : frames;
             std::filesystem::path folder =
                 MCHdArt::FolderOf(MCHdArt::MechShapeKey{*partFile, FileNumbers[where->FilePart], packet});
             _AskedAhead.NoteFolder(key, folder);
             packets.push_back(MCHdArt::PacketAhead{std::move(folder), count, legs,
-                                                   start.has_value() && start->FromEnd ? frames - count : 0});
+                                                   start.has_value() && start->FromEnd ? frames - count : first});
         }
     };
 

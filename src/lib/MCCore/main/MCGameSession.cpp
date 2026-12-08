@@ -23,6 +23,7 @@
 #include "object/MCMechWarrior.h"
 #include "sound/MCMusicAhead.h"
 #include "sound/MCSoundSystem.h"
+#include "sprite/MCHdArt.h"
 
 namespace
 {
@@ -161,6 +162,8 @@ MCGameSession::~MCGameSession()
     MCMatchMapCatalogue::Game().Finish();
     // Port-only: the music opened ahead (its thread opens the game's files) let go of before they are closed.
     MCMusicAhead::LetGo();
+    // Port-only (the Astra review's a8-1): the maps' own HD pictures' reads, which walk the archives, waited for.
+    MCHdArt::SettleMapPictures();
     MCGameContext::Current().FastFiles().Clear();
     MCReleaseData::Close();
     MCGameContext::Current().DescriptionTexts().reset();

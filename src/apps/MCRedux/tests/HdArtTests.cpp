@@ -34,8 +34,10 @@
 #include "gui/MCGuiButton.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCHardwareCursor.h"
+#include "iface/MCCommandParser.h"
 #include "iface/MCFriendlyMechIcon.h"
 #include "iface/MCMechBar.h"
+#include "iface/MCRangeRings.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCDice.h"
 #include "lib/MCFastFile.h"
@@ -16254,7 +16256,11 @@ namespace
 /// volley) hits, and no unit's cells block its line, so what it is staged for lands on cue. With losses staged, the
 /// force holds (structure, vital parts, pilots and the last of its armor) until then, so none falls before its time;
 /// the game's hits wear the rest of its armor, so its bars fall as it is hit (<c>--showcase-wear</c> sends the enemy
-/// mechs nearest a mech at it from a frame on, to wear it down). The player's mechs are printed first, and
+/// mechs nearest a mech at it from a frame on, to wear it down). <c>--showcase-range-rings &lt;frame&gt;</c> holds
+/// RANGE RINGS from that frame on (iface/MCRangeRings.h), with <c>--showcase-range-rings-mech &lt;n&gt;</c> that mech
+/// of the force alone selected (<c>--showcase-range-rings-count &lt;k&gt;</c>: it and the next k - 1;
+/// <c>--showcase-range-rings-held 0</c>: selected, the key up, for the take without them). The player's mechs are
+/// printed first, and
 /// each second's mix level, state and the force's health bars.
 /// A run plays out the same every time, so two runs with the same gameplay settings (MechBraking, MoreUnits,
 /// RepairWalkOut) and sound differ only in how they look and sound; a 1998 run (--hd-original 1) parts from the
@@ -16386,6 +16392,10 @@ TEST_CASE_ISOLATED("tool: --showcase records a mission's battle, picture and sou
     const bool video = ShowcaseOption("video", 0) != 0;
     // --showcase-pictures 0 records the sound alone (a mix's measures need no pictures).
     const bool pictures = ShowcaseOption("pictures", 1) != 0;
+    const int32_t rangeRings = ShowcaseOption("range-rings", -1);
+    const int32_t rangeRingsMech = ShowcaseOption("range-rings-mech", -1);
+    const int32_t rangeRingsCount = ShowcaseOption("range-rings-count", 1);
+    const bool rangeRingsHeld = ShowcaseOption("range-rings-held", 1) != 0;
 
     if (hud > 0)
     {
@@ -16417,6 +16427,31 @@ TEST_CASE_ISOLATED("tool: --showcase records a mission's battle, picture and sou
     for (int32_t frame = 0; frame < last; ++frame)
     {
         battle.Stage(frame);
+
+        // RANGE RINGS held from its frame on (the staging may select the lance again: the mechs named, alone, each
+        // frame).
+        if (rangeRings >= 0 && frame >= rangeRings)
+        {
+            const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+            REQUIRE(iface != nullptr);
+            GRangeRings = 1;
+            iface->RangeRingsHeld = rangeRingsHeld;
+
+            if (rangeRingsMech >= 0)
+            {
+                iface->ClearMechSelection();
+
+                for (int32_t place = rangeRingsMech; place < rangeRingsMech + rangeRingsCount; place++)
+                {
+                    if (const std::shared_ptr<MCMover> mech = GetMoverFromPartId(MCMover::FirstPartId + place);
+                        mech != nullptr)
+                    {
+                        iface->SelectMech(mech->PartId);
+                        iface->CommandParser->AddSubject(mech->PartId);
+                    }
+                }
+            }
+        }
 
         for (int64_t tick = static_cast<int64_t>(frame) * ResultsStepTicks / FramesPerSecond;
              tick < static_cast<int64_t>(frame + 1) * ResultsStepTicks / FramesPerSecond; ++tick)

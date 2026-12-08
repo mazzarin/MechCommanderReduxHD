@@ -70,6 +70,20 @@ auto MCTerrainObject::IsVisible() -> bool
     return true;
 }
 
+auto MCTerrainObject::VertexPlace() -> MCVector3D
+{
+    // The type's collision offset replaces the pixel offset.
+    const auto& objectType = TypeAs<MCTerrainObjectType>();
+    const int32_t offsetX = objectType.CollisionOffsetX != 0 ? objectType.CollisionOffsetX : PixelOffsetX;
+    const int32_t offsetY = objectType.CollisionOffsetY != 0 ? objectType.CollisionOffsetY : PixelOffsetY;
+    return PlaceOnVertex(Position, BlockNumber, VertexNumber, offsetX, offsetY);
+}
+
+auto MCTerrainObject::PlacedPosition() -> MCVector3D
+{
+    return JustCreated ? VertexPlace() : GetPosition();
+}
+
 auto MCTerrainObject::Update() -> int32_t
 {
     if (!JustCreated)
@@ -77,12 +91,9 @@ auto MCTerrainObject::Update() -> int32_t
         return 1;
     }
 
-    // Set the object on its vertex. The type's collision offset replaces the pixel offset.
+    // Set the object on its vertex.
     JustCreated = false;
-    const auto& objectType = TypeAs<MCTerrainObjectType>();
-    const int32_t offsetX = objectType.CollisionOffsetX != 0 ? objectType.CollisionOffsetX : PixelOffsetX;
-    const int32_t offsetY = objectType.CollisionOffsetY != 0 ? objectType.CollisionOffsetY : PixelOffsetY;
-    Position = PlaceOnVertex(Position, BlockNumber, VertexNumber, offsetX, offsetY);
+    Position = VertexPlace();
     const MCVertexCell cell = MCVertexCell::Of(BlockNumber, VertexNumber);
     CellColumn = cell.Col;
     VertexWorldX = cell.WorldX();

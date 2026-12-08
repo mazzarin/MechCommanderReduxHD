@@ -205,8 +205,7 @@ namespace MCMapPictures
 
         /// <summary>
         /// Where an object set on <paramref name="vertex"/> of <paramref name="block"/> stands, x and y in metres:
-        /// object/MCVertexPlacement.cpp's PlaceOnVertex (and MCTurret::Update's copy of it), its float and double steps
-        /// kept.
+        /// object/MCVertexPlacement.cpp's PlaceOnVertex, its float and double steps kept.
         /// </summary>
         std::pair<float, float> PlacedOn(const MCGeometry& map, int32_t block, int32_t vertex, int32_t pixelOffsetX,
                                          int32_t pixelOffsetY)

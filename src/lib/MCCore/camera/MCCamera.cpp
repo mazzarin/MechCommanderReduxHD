@@ -8,6 +8,7 @@
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCGuiTitleWindow.h"
+#include "iface/MCRangeRings.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
@@ -798,6 +799,8 @@ auto MCCamera::Render() -> void
         MCFrameLog::Scope part("draw.objects");
         CraterManager().Render();
         ObjectList()->Render();
+        // Port-only (Redux HD): the selection's range rings while their key is held, on the ground under every object.
+        MCRangeRings::Draw(*this);
     }
 
     {

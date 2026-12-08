@@ -145,6 +145,7 @@
     <ClCompile Include="iface\MCMechBar.cpp" />
     <ClCompile Include="iface\MCMechIcon.cpp" />
     <ClCompile Include="iface\MCOrderSink.cpp" />
+    <ClCompile Include="iface\MCRangeRings.cpp" />
     <ClCompile Include="iface\MCTacticalInterface.cpp" />
     <ClCompile Include="iface\MCTacticalInterfaceClicks.cpp" />
     <ClCompile Include="iface\MCTacticalInterfaceKeys.cpp" />
@@ -322,6 +323,7 @@
     <ClCompile Include="network\MCMultiPlayerHandlers.cpp" />
     <ClCompile Include="network\MCMultiPlayerSend.cpp" />
     <ClCompile Include="network\MCRejoinNote.cpp" />
+    <ClCompile Include="network\MCRematch.cpp" />
     <ClCompile Include="network\MCRemove.cpp" />
     <ClCompile Include="network\MCRoomEnd.cpp" />
     <ClCompile Include="network\MCScriptEvents.cpp">
@@ -730,6 +732,7 @@
     <ClInclude Include="iface\MCMechBar.h" />
     <ClInclude Include="iface\MCMechIcon.h" />
     <ClInclude Include="iface\MCOrderSink.h" />
+    <ClInclude Include="iface\MCRangeRings.h" />
     <ClInclude Include="iface\MCTacticalInterface.h" />
     <ClInclude Include="iface\MCTouchpadNotice.h" />
     <ClInclude Include="lib\MCDice.h" />
@@ -893,6 +896,7 @@
     <ClInclude Include="network\MCMultiPlayerHandlers.h" />
     <ClInclude Include="network\MCMultiPlayerMessages.h" />
     <ClInclude Include="network\MCRejoinNote.h" />
+    <ClInclude Include="network\MCRematch.h" />
     <ClInclude Include="network\MCRemove.h" />
     <ClInclude Include="network\MCRoomEnd.h" />
     <ClInclude Include="network\MCScriptEvents.h" />

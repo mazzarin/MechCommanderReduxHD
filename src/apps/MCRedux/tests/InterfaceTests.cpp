@@ -886,7 +886,7 @@ TEST_CASE_ISOLATED("game: held arrow keys scroll together, diagonally, until eac
 
     // Losing focus lets go of every scroll key.
     SendKey(up);
-    iface->ReleaseScrollKeys();
+    iface->ReleaseHeldKeys();
     CHECK_EQ(iface->ScrollDirection, -1);
     CHECK_EQ(iface->TacScrollDirection, -1);
     SendKey(left);

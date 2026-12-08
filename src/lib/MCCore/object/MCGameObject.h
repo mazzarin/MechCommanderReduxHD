@@ -86,6 +86,12 @@ public:
     virtual std::shared_ptr<MCTeam> GetTeam() { return nullptr; }
     virtual MCVector3D GetPosition();
     /// <summary>
+    /// Port-only (SPEC-memory.md's opening view): where the object stands in play. A map object is set on its terrain
+    /// vertex by its first update, and until then its position is no place on the map: this is where that update will
+    /// set it. Every other object, and a map object once set, is at its position.
+    /// </summary>
+    virtual MCVector3D PlacedPosition() { return GetPosition(); }
+    /// <summary>
     /// The point <paramref name="distance"/> meters from the object at <paramref name="angle"/>, pulled back along
     /// the way to the first cell that is passable (or, with bit 2 of <paramref name="flags"/>, impassable), on the
     /// terrain.

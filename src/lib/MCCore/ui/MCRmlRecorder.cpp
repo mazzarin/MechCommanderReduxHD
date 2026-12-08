@@ -138,7 +138,9 @@ Rml::TextureHandle MCRmlRecorder::LoadTexture(Rml::Vector2i& textureDimensions, 
     }
 
     textureDimensions = Rml::Vector2i(loaded->Width, loaded->Height);
-    return Keep(std::move(loaded->Texture));
+    const Rml::TextureHandle handle = Keep(std::move(loaded->Texture));
+    _Read.insert(handle);
+    return handle;
 }
 
 Rml::TextureHandle MCRmlRecorder::GenerateTexture(Rml::Span<const Rml::byte> source, Rml::Vector2i sourceDimensions)
@@ -161,6 +163,7 @@ Rml::TextureHandle MCRmlRecorder::GenerateTexture(Rml::Span<const Rml::byte> sou
 void MCRmlRecorder::ReleaseTexture(Rml::TextureHandle texture)
 {
     _Textures.erase(texture);
+    _Read.erase(texture);
     _LiveOf.erase(texture);
 }
 

@@ -101,6 +101,11 @@ namespace
         /// </summary>
         std::map<uint32_t, std::string> Arrived;
         /// <summary>
+        /// Port-only (Redux HD): the seats of the game's players gone from it, by MCO id, and when each went: not MCO's
+        /// waiting players for MCMcoSeats::DepartWait (MCMcoSeats::Departing).
+        /// </summary>
+        std::map<std::string, Clock::time_point> Departed;
+        /// <summary>
         /// Port-only (Redux HD): the players the game holds places for (HeldFor), as last tended, for our list's room
         /// (MCMcoSeats::FillRoom) each frame.
         /// </summary>
@@ -290,8 +295,10 @@ namespace
         MCMcoRooms::Now().HostBoth(std::move(both));
     }
 
-    /// <summary>The MCO room as the model last heard it.</summary>
-    void HearRoom()
+    std::set<std::string> SeatsInGame(MCSessionManager& manager);
+
+    /// <summary>The MCO room as the model last heard it, the host's game <paramref name="manager"/>'s.</summary>
+    void HearRoom(MCSessionManager& manager)
     {
         MCMcoRooms& mco = MCMcoRooms::Now();
 
@@ -343,24 +350,33 @@ namespace
 
             if (live && !Host.Live)
             {
+                // Port-only (Redux HD): a Redux HD guest's own seat is in the game already, never let in or held a place;
+                // one said since those waiting were last worked out too.
+                const std::set<std::string> inGame = SeatsInGame(manager);
+
                 for (const MCMcoSeats::MCWaiting& one : Host.Waiting)
                 {
-                    Host.LetIn.insert(one.ClientId);
-                    Host.Arriving.insert(one.ClientId);
+                    if (!inGame.contains(one.ClientId))
+                    {
+                        Host.LetIn.insert(one.ClientId);
+                        Host.Arriving.insert(one.ClientId);
+                    }
                 }
 
                 // Port-only (the WIP 16 review): MCO launches every READY seat at START, one readied in the second
                 // before it (not yet among those waiting) too: let in as they are, not matched by name or cut off.
-                for (const MCMcoApi::MCRoomPlayer& seat : Host.RoomSeats)
+                for (const std::string& id : MCMcoSeats::LetInAtStart(Host.RoomSeats, inGame))
                 {
-                    if (!seat.Host && seat.Ready && Host.LetIn.insert(seat.ClientId).second)
+                    if (Host.LetIn.insert(id).second)
                     {
-                        Host.Arriving.insert(seat.ClientId);
+                        Host.Arriving.insert(id);
                     }
                 }
 
+                // Port-only (Redux HD): followed while any place is held, one readied in that second's alone too, so its
+                // place goes as its game joins (not held, and its player listed twice, all the battle).
                 Host.LetInAt = now;
-                Host.LetInUnderWay = !Host.Waiting.empty();
+                Host.LetInUnderWay = !Host.Arriving.empty();
             }
 
             // Port-only (Redux HD): MCO's match failed or over, no one is on their way: those still in MCO's room wait
@@ -533,6 +549,34 @@ namespace
     }
 
     /// <summary>
+    /// Port-only (Redux HD): the room's seats that are the game's players already (KnownSeats), or were a moment ago
+    /// (Host.Departed), by MCO id.
+    /// </summary>
+    std::set<std::string> SeatsInGame(MCSessionManager& manager)
+    {
+        std::set<std::string> seats = KnownSeats(manager).Seats;
+
+        for (const auto& [seat, at] : Host.Departed)
+        {
+            seats.insert(seat);
+        }
+
+        return seats;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the seat a guest said (<paramref name="said"/>), one taken, departing from
+    /// <paramref name="at"/> as its guest leaves the game (MCMcoSeats::Departing).
+    /// </summary>
+    void Depart(const MCMcoSeats::MCSeatSaid& said, Clock::time_point at)
+    {
+        if (said.Seat == MCMcoSeats::MCSeat::Taken && !said.ClientId.empty())
+        {
+            Host.Departed[said.ClientId] = at;
+        }
+    }
+
+    /// <summary>
     /// Port-only (Redux HD): each player come over MCO's relay since last noted, kept with the seat let in that it is as
     /// it comes (MCMcoSeats::ArrivedAs, none of <paramref name="known"/>'s, to which it's added), so REMOVE never takes
     /// another MCO player of its name for it; with more than one such seat, kept as unknown. One no seat is let in for
@@ -675,17 +719,17 @@ namespace
             waitingIds.insert(one.ClientId);
         }
 
-        Host.Waited.insert(waitingNames.begin(), waitingNames.end());
-        std::set<std::string> waited = Host.Waited;
+        std::set<std::string> inGame;
 
         for (const std::string& name : NamesOf(manager))
         {
-            waited.erase(MCMcoApi::Printable(name));
+            inGame.insert(MCMcoApi::Printable(name));
         }
 
+        MCMcoSeats::NoteWaited(Host.Waited, waitingNames, inGame);
         const std::vector<std::string> lines =
             Host.Live ? std::vector<std::string>()
-                      : MCMcoSeats::SessionLinesOf(Host.Chat, Host.ChatSeen, waitingIds, waitingNames, waited);
+                      : MCMcoSeats::SessionLinesOf(Host.Chat, Host.ChatSeen, waitingIds, waitingNames, Host.Waited);
 
         for (const MCMcoChatLine& line : Host.Chat)
         {
@@ -793,6 +837,12 @@ namespace
                 internet.Code().c_str(), port);
         Host.For = &internet;
         Host.Told.clear();
+
+        for (const auto& [guest, said] : Host.Seats)
+        {
+            Depart(said, Clock::now());
+        }
+
         Host.Seats.clear();
         Host.Arrived.clear();
         Host.ToldWaiting.clear();
@@ -834,7 +884,7 @@ namespace
             Kept.reset();
         }
 
-        HearRoom();
+        HearRoom(manager);
 
         // No room (not yet asked, or gone: off for a battle, refused, MCO not answering): asked for again in the room.
         if (Host.RoomId.empty())
@@ -865,9 +915,21 @@ namespace
         Host.TendedFrom = from;
         Host.TendAt = Clock::now() + TendEvery;
 
-        // A guest gone takes its seat with it.
+        // A guest gone takes its seat with it. Port-only (Redux HD): the seat departing a while (MCMcoSeats::Departing).
         std::erase_if(Host.Told, [&](const auto& told) { return !InSession(manager, told.first); });
-        std::erase_if(Host.Seats, [&](const auto& seat) { return !InSession(manager, seat.first); });
+        const Clock::time_point gone = Clock::now();
+        std::erase_if(Host.Seats,
+                      [&](const auto& seat)
+                      {
+                          const bool left = !InSession(manager, seat.first);
+
+                          if (left)
+                          {
+                              Depart(seat.second, gone);
+                          }
+
+                          return left;
+                      });
         TellGuests(game, manager);
 
         // Port-only (Redux HD): in the session by MCO id: a guest's seat as its word and the room have it, an MCO
@@ -975,8 +1037,11 @@ namespace
 
         // After LET IN no one waits: an MCO player whose game closed waits for the next match, its place not held.
         // Port-only (Redux HD): those the places are held for kept for our list's room, worked out once a tending.
+        // Port-only (Redux HD): nor the seats of the game's players gone a moment ago (MCMcoSeats::Departing).
+        std::set<std::string> notWaiting = inSession;
+        notWaiting.merge(MCMcoSeats::Departing(Host.Departed, Clock::now()));
         Host.Waiting =
-            Host.Live ? std::vector<MCMcoSeats::MCWaiting>() : MCMcoSeats::WaitingIn(seats, inSession, joining);
+            Host.Live ? std::vector<MCMcoSeats::MCWaiting>() : MCMcoSeats::WaitingIn(seats, notWaiting, joining);
         Host.Held = HeldFor();
         Reserve(manager, static_cast<uint32_t>(Host.Held.size()));
         TellWaiting(manager);
@@ -1842,6 +1907,30 @@ std::vector<MCMcoSeats::MCWaiting> MCMcoSeats::WaitingIn(const std::vector<MCMco
     return waiting;
 }
 
+std::set<std::string> MCMcoSeats::Departing(std::map<std::string, Clock::time_point>& departed, Clock::time_point now)
+{
+    std::erase_if(departed, [&](const auto& gone) { return now - gone.second >= DepartWait; });
+    std::set<std::string> seats;
+
+    for (const auto& [seat, at] : departed)
+    {
+        seats.insert(seat);
+    }
+
+    return seats;
+}
+
+void MCMcoSeats::NoteWaited(std::set<std::string>& waited, const std::set<std::string>& waiting,
+                            const std::set<std::string>& inGame)
+{
+    waited.insert(waiting.begin(), waiting.end());
+
+    for (const std::string& name : inGame)
+    {
+        waited.erase(name);
+    }
+}
+
 std::set<std::string> MCMcoSeats::ArrivingIn(const std::set<std::string>& arriving,
                                              const std::set<std::string>& inSession,
                                              const std::vector<MCMcoApi::MCRoomPlayer>& seats,
@@ -1865,6 +1954,22 @@ std::set<std::string> MCMcoSeats::ArrivingIn(const std::set<std::string>& arrivi
     }
 
     return still;
+}
+
+std::vector<std::string> MCMcoSeats::LetInAtStart(const std::vector<MCMcoApi::MCRoomPlayer>& seats,
+                                                  const std::set<std::string>& inGame)
+{
+    std::vector<std::string> letIn;
+
+    for (const MCMcoApi::MCRoomPlayer& seat : seats)
+    {
+        if (!seat.Host && seat.Ready && !inGame.contains(seat.ClientId))
+        {
+            letIn.push_back(seat.ClientId);
+        }
+    }
+
+    return letIn;
 }
 
 MCMcoSeats::MCArrival MCMcoSeats::ArrivedAs(const std::vector<MCMcoApi::MCRoomPlayer>& seats,

@@ -34,6 +34,15 @@ public:
     /// turret, turns toward the target, opens or closes, fires when ready, and plays received weapon fire.
     /// </summary>
     int32_t Update() override;
+    /// <summary>
+    /// Port-only (SPEC-memory.md's opening view): where its first update will set it, until it has; then its position.
+    /// </summary>
+    MCVector3D PlacedPosition() override;
+    /// <summary>
+    /// Port-only: the place on its vertex its first update sets it at: the block's corner, the vertex within it, then
+    /// its offset within the tile (turned into the isometric grid's 60-degree axes), as every map object's.
+    /// </summary>
+    MCVector3D VertexPlace();
     void Render() override;
     std::shared_ptr<MCAppearance> GetAppearance() override { return Appearance; }
     /// <summary>Wakes the turret, or puts it to sleep, on events 0x1c..0x1f.</summary>

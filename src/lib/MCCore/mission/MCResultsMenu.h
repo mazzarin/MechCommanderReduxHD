@@ -95,6 +95,19 @@ public:
         std::vector<MCSkill> Skills;
     };
 
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-rematch.md): one of the match's other players in the line of choices under the title:
+    /// its name in its colour, and its choice once made (*Rematch*, *Done*).
+    /// </summary>
+    struct MCChoiceRow
+    {
+        std::string Name;
+        std::string Colour;
+        std::string Word;
+        /// <summary>The word's class: REMATCH's in cream.</summary>
+        std::string WordClass;
+    };
+
     /// <summary>A match's commander by kills.</summary>
     struct MCPlaceRow
     {
@@ -146,6 +159,13 @@ public:
     const std::string& Earned() const { return _Earned; }
     const std::string& MoveOnWord() const { return _MoveOn; }
     bool RematchShown() const { return _RematchShown; }
+    /// <summary>Port-only (SPEC-rematch.md): this game's REMATCH pressed, its button left off.</summary>
+    bool RematchChosen() const { return _RematchChosen; }
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): the line of the others' choices as it shows ("ANN Rematch, BOB"), its end's
+    /// sentence after " | "; empty while it's hidden.
+    /// </summary>
+    std::string ChoicesText() const;
     bool RetryShown() const { return _RetryShown; }
     const std::vector<MCFigure>& Figures() const { return _Figures; }
     const std::vector<MCObjectiveRow>& Objectives() const { return _Objectives; }
@@ -161,6 +181,12 @@ public:
     const MCMissionResults& Results() const { return _Results; }
 
     void OnFrame() override;
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-rematch.md): REMATCH and the line of the others' choices as they stand (a match offering
+    /// REMATCH for every player).
+    /// </summary>
+    /// <returns>Whether anything shown changed.</returns>
+    bool ShowChoices();
     void OnDestroy() override;
 
 protected:
@@ -187,6 +213,15 @@ private:
     std::string _Earned;
     std::string _MoveOn;
     bool _RematchShown = false;
+    /// <summary>Port-only (SPEC-rematch.md): this game chose REMATCH, its room not open yet: REMATCH shown off.</summary>
+    bool _RematchChosen = false;
+    /// <summary>Port-only (SPEC-rematch.md): the line of the others' choices, and what it says at its end.</summary>
+    std::vector<MCChoiceRow> _Choices;
+    std::string _ChoicesSaid;
+    bool _ChoicesShown = false;
+    /// <summary>Port-only (SPEC-rematch.md): the choices as last shown (MCRematch::Changes), and the line's end.</summary>
+    std::optional<uint32_t> _ChoicesSeen;
+    bool _OfferedSeen = false;
     bool _RetryShown = false;
     std::vector<MCFigure> _Figures;
     std::vector<MCObjectiveRow> _Objectives;

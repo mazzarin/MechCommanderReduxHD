@@ -103,13 +103,15 @@ struct MCGesturePacket
 
 /// <summary>
 /// Port-only (SPEC-first-use.md, <see cref="MCSpriteTree::PacketsAhead"/>): the frames of a gesture's packets it starts
-/// drawing on: its first <see cref="Count"/>, or with <see cref="FromEnd"/> its last (a gesture played backwards from
-/// its end, as the gun lowering plays the change).
+/// drawing on: its first <see cref="Count"/> from frame <see cref="First"/> (a transition's next gesture can start part
+/// way through, as a walk after the stand to walk does), or with <see cref="FromEnd"/> its last (a gesture played
+/// backwards from its end, as the gun lowering plays the change).
 /// </summary>
 struct MCGestureStart
 {
     int32_t Count = 0;
     bool FromEnd = false;
+    int32_t First = 0;
 };
 
 /// <summary>Port-only (HDFootprints): which way a mech part is drawn facing (<see cref="MCSpriteTree::DrawnFacing"/>).</summary>

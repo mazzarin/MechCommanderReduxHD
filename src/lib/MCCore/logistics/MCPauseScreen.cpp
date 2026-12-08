@@ -232,7 +232,7 @@ void MCPauseScreen::OpenOverMission()
 
     if (const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface(); tactical != nullptr)
     {
-        tactical->ReleaseScrollKeys();
+        tactical->ReleaseHeldKeys();
     }
 
     // Single player: the mission waits behind it (1998's pause); a match plays on.

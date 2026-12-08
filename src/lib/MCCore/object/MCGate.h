@@ -29,6 +29,12 @@ public:
     /// On the first update, places the gate at its vertex and map tile; then, while it stands, opens or closes it.
     /// </summary>
     int32_t Update() override;
+    /// <summary>
+    /// Port-only (SPEC-memory.md's opening view): where its first update will set it, until it has; then its position.
+    /// </summary>
+    MCVector3D PlacedPosition() override;
+    /// <summary>Port-only: the place on its vertex its first update sets it at (its pixel offsets).</summary>
+    MCVector3D VertexPlace();
     void Render() override;
     std::shared_ptr<MCAppearance> GetAppearance() override;
     /// <summary>Selected by the mouse-over event (0x1c), deselected by 0x1d.</summary>

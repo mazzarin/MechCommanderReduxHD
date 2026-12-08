@@ -1,6 +1,6 @@
 #pragma once
 
-// Port-only: the HD settings PREFS.CFG keeps, from "HDArt" to "RepairWalkOut", and "Reports" (main/MCTelemetry.h): the
+// Port-only: the HD settings PREFS.CFG keeps, from "HDArt" to "RangeRings", and "Reports" (main/MCTelemetry.h): the
 // setting each key holds, its choices, what it reads as when PREFS lacks it, and how it is read and written. The
 // preferences' HD OPTIONS page edits them (logistics/MCHdOptionsPanel.h).
 

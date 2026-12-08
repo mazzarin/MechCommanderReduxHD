@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gui/MCScreenChange.h"
+#include "lib/MCOptionalRef.h"
 
 struct MCFoundFile;
 
@@ -118,16 +119,22 @@ namespace MCFanCampaign
     /// <returns>Whether the data is <paramref name="id"/>'s now: false for a package the game folder hasn't (removed),
     /// or whose files the updater is changing (a GET or REMOVE under way, or a REMOVE chosen: MCUpdater's change of sets
     /// checks the campaign in play as it begins, so one started after could have its files moved out under it), the log
-    /// saying why, the data as it was.</returns>
-    bool Change(const std::optional<std::string>& id);
+    /// saying why, the data as it was; or for one whose saves' folder can't be made, the game's own data then. Port-only
+    /// (the Astra review's a3-2): <paramref name="why"/>, given, is set to a sentence saying why for the player ("Darkest
+    /// Hours is downloading.").</returns>
+    bool Change(const std::optional<std::string>& id, MCOptionalRef<std::string> why = std::nullopt);
 
     /// <summary>
     /// The change to <paramref name="id"/>'s data (<see cref="Change"/>) as a change of screen's first piece, the rest of
     /// its job, <paramref name="then"/>, run after it once the data is <paramref name="id"/>'s; refused, the data as it
-    /// was, <paramref name="refused"/> runs in their place (a load or start left undone, never run in the wrong data).
+    /// was, <paramref name="refused"/> runs in their place (a load or start left undone, never run in the wrong data),
+    /// given the sentence saying why (<see cref="Change"/>'s).
+    /// Port-only (the Astra review's a3-6): a change of the data waits for the screen to be dark, so the screen shown
+    /// fades out live rather than stopping for it (every archive closed and opened again, 10-15 ms warm on this Mac, more
+    /// on a cold disk); with the data <paramref name="id"/>'s already, <paramref name="then"/> runs at once.
     /// </summary>
     MCScreenChange::MCPiece ChangePiece(std::optional<std::string> id, std::vector<MCScreenChange::MCPiece> then,
-                                        std::function<void()> refused);
+                                        std::function<void(const std::string&)> refused);
 
     /// <summary>
     /// A change's screen dark (its show's first step), or a swap in place done: the game's pictures the screen fading out

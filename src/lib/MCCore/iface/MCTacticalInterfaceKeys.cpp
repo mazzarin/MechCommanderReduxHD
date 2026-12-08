@@ -203,6 +203,12 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
         TacMapShown = false;
     }
 
+    // Port-only (Redux HD): the range rings show while their key is held (iface/MCRangeRings.h).
+    if (is(MCKeyCommand::RangeRings))
+    {
+        RangeRingsHeld = true;
+    }
+
     if (Scenario() != nullptr)
     {
         if ((event.CtrlKey != 0 && (scanCode == 0x1d || scanCode == 0x11d)) || is(MCKeyCommand::ForcedOrder) ||
@@ -535,6 +541,12 @@ auto MCTacticalInterface::HandleKeyUp(MCGuiEvent& event) -> void
         DrawOrderLines(*this, false, 0);
     }
 
+    // Port-only (Redux HD): the range rings go as their key comes up, whatever modifiers are held by then.
+    if (static_cast<int16_t>(key) == static_cast<int16_t>(Key(MCKeyCommand::RangeRings)))
+    {
+        RangeRingsHeld = false;
+    }
+
     // Port fix (OB-174): any key-up stopped the arrow scrolling (unless it went to a main window
     // pane); now a released scroll key drops out and the ones still held go on.
     ReleaseScrollKey(*this, key, MCKeyCommand::ScrollUp, ScrollKeysHeld);
@@ -587,8 +599,9 @@ auto MCTacticalInterface::HandleKeyUp(MCGuiEvent& event) -> void
     }
 }
 
-auto MCTacticalInterface::ReleaseScrollKeys() -> void
+auto MCTacticalInterface::ReleaseHeldKeys() -> void
 {
+    RangeRingsHeld = false;
     ScrollKeysHeld = {};
     TacScrollKeysHeld = {};
     ScrollDirection = -1;

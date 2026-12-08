@@ -2,6 +2,7 @@
 #include "logistics/MCSettingsModel.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
+#include "iface/MCKeyBindings.h"
 #include "logistics/MCRegistrySettings.h"
 #include "main/MCArtModes.h"
 #include "main/MCHdSettings.h"
@@ -56,6 +57,7 @@ namespace
     constexpr std::string_view ParticlesKey = "HDParticles";
     constexpr std::string_view HdAudioKey = "HDAudio";
     constexpr std::string_view ReportsKey = "Reports";
+    constexpr std::string_view RangeRingsKey = "RangeRings";
 
     /// <summary>Whether REPORTS changed on the screen open now: the player's answer, given as it's kept.</summary>
     bool ReportsChanged = false;
@@ -569,6 +571,23 @@ namespace
                                 },
                                 .UseDefault = [] { GScrollSpeed = AutoScrollSpeed; },
                                 .Quick = MCQuick::View});
+        // Port-only (Redux HD): the range rings, shown while their key is held; a view of play, not HD's art, so
+        // ORIGINAL leaves it (Look false).
+        MCSetting rangeRings = HdSetting({.Id = "range-rings",
+                                          .Section = MCSection::Display,
+                                          .Group = PictureGroup,
+                                          .Name = "Range rings",
+                                          .Key = RangeRingsKey,
+                                          .Choices = OffOn,
+                                          .Look = false});
+        rangeRings.Line = []
+        {
+            const std::string key =
+                MCKeyBindings::KeyLabel(MCKeyBindings::Player()[static_cast<size_t>(MCKeyCommand::RangeRings)]);
+            return key.empty() ? std::string("Needs a key in Controls.") : std::format("Hold {} in a mission.", key);
+        };
+
+        all.push_back(std::move(rangeRings));
 
         // HD: the pack (a game that manages its content), the art, lighting, effects and motion.
         if (managed)

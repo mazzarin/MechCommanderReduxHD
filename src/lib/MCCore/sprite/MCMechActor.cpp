@@ -56,6 +56,8 @@ namespace
 
     /// <summary>The gestures (the tree's gesture numbers).</summary>
     constexpr int32_t GestureStand = 2;
+    /// <summary>The walk backwards (a move's reverse state: the stand to reverse, 10, then this).</summary>
+    constexpr int32_t GestureReverse = 9;
     constexpr int32_t GestureJump = 20;
     constexpr int32_t GestureFall = 21;
     constexpr int32_t GestureCombat = 0x1a;
@@ -107,6 +109,32 @@ namespace
     }
 
     /// <summary>
+    /// Render's stride rule (FollowStride): whether stride gesture <paramref name="data"/>'s mirrored parts run half a
+    /// cycle off the parts they follow (not when both its arms and its body are symmetrical).
+    /// </summary>
+    auto StrideHalfOff(const MCGestureData& data) -> bool
+    {
+        return !(data.ArmSymmetrical != 0 && data.Symmetrical != 0);
+    }
+
+    /// <summary>
+    /// Render's stride rule (FollowStride): the frame a mirrored part of a stride gesture of <paramref name="numFrames"/>
+    /// frames is on, half a cycle off the part it follows, on <paramref name="frame"/>, played
+    /// <paramref name="backwards"/> or not.
+    /// </summary>
+    auto HalfStrideOn(uint32_t numFrames, int32_t frame, bool backwards) -> int32_t
+    {
+        if (!backwards)
+        {
+            const uint32_t shifted = (numFrames >> 1) + static_cast<uint32_t>(frame);
+            return static_cast<int32_t>(numFrames - 1 < shifted ? shifted % numFrames : shifted);
+        }
+
+        const int32_t shifted = frame - static_cast<int32_t>(numFrames >> 1);
+        return shifted < 0 ? static_cast<int32_t>(numFrames - static_cast<uint32_t>(-shifted) % numFrames) : shifted;
+    }
+
+    /// <summary>
     /// Render's stride rule, for part <paramref name="part"/> of <paramref name="frames"/> in stride gesture
     /// <paramref name="gesture"/> (played <paramref name="backwards"/>): a mirrored part runs half a cycle off the part it
     /// follows, so the stride alternates; an unmirrored one keeps in step with it.
@@ -116,7 +144,7 @@ namespace
     {
         const MCGestureData& data = tree.Gestures[gesture];
 
-        if (data.ArmSymmetrical != 0 && data.Symmetrical != 0)
+        if (!StrideHalfOff(data))
         {
             return;
         }
@@ -134,25 +162,7 @@ namespace
             return;
         }
 
-        const int32_t frame = frames[part];
-        const uint32_t numFrames = data.NumFrames;
-
-        if (!backwards)
-        {
-            const uint32_t shifted = (numFrames >> 1) + static_cast<uint32_t>(frame);
-            frames[part] = static_cast<int32_t>(numFrames - 1 < shifted ? shifted % numFrames : shifted);
-            return;
-        }
-
-        int32_t shifted = frame - static_cast<int32_t>(numFrames >> 1);
-        frames[part] = shifted;
-
-        if (shifted < 0)
-        {
-            shifted = -shifted;
-            const uint32_t wrapped = static_cast<uint32_t>(shifted) % numFrames;
-            frames[part] = static_cast<int32_t>(numFrames - wrapped);
-        }
+        frames[part] = HalfStrideOn(data.NumFrames, frames[part], backwards);
     }
 
     /// <summary>Port-only (HDStops): the most gestures a stride drawn on goes through in an update.</summary>
@@ -402,6 +412,72 @@ namespace
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// The frame a transition's gesture <paramref name="gesture"/> starts on as the transition hands over to it, before
+    /// any special frame (SpecialStart), and whether it plays backwards: from its last frame when the gesture after it,
+    /// <paramref name="next"/>, is its reverse result, or when it is the transition's last (<paramref name="next"/> -1)
+    /// and its frame rate is negative; else from its first.
+    /// </summary>
+    auto HandOverDirection(const MCSpriteTree& tree, int32_t gesture, int32_t next) -> MCGestureStart
+    {
+        const MCGestureData& data = tree.Gestures[static_cast<size_t>(gesture)];
+        const bool backwards = next == -1 ? data.FrameRate < 0.0
+                                          : static_cast<uint32_t>(data.ReverseResult) == static_cast<uint32_t>(next);
+        return MCGestureStart{0, backwards, backwards ? static_cast<int32_t>(data.NumFrames) - 1 : 0};
+    }
+
+    /// <summary>
+    /// The special frame (the tree's MCMechSpecialInfo) a transition's gesture <paramref name="gesture"/> starts on after
+    /// <paramref name="previous"/>, if any: a walk after the stand to walk (or a run going into the walk by the one made
+    /// for a tree without a run to walk drawn: <paramref name="madeCut"/>), a run after the walk to run half way through
+    /// where the tree says, the walk backwards at the walk to stand's frame.
+    /// </summary>
+    auto SpecialStart(const MCSpriteTree& tree, int32_t previous, int32_t gesture,
+                      const std::optional<MCMadeRunToWalk>& madeCut) -> std::optional<int32_t>
+    {
+        const MCMechSpecialInfo& info = tree.SpecialInfo;
+
+        switch (gesture)
+        {
+            case MCStopGesture::Walk:
+            {
+                if (madeCut.has_value())
+                {
+                    return static_cast<int32_t>(madeCut->WalkFrame);
+                }
+
+                if (previous == MCStopGesture::StandToWalk && info.SWToWalkFrame != NoFrame)
+                {
+                    return static_cast<int32_t>(info.SWToWalkFrame);
+                }
+
+                return std::nullopt;
+            }
+            case MCStopGesture::Run:
+            {
+                if (info.SpecialDuaneFlag != 0 && previous == MCStopGesture::WalkToRun)
+                {
+                    return static_cast<int32_t>(tree.Gestures[MCStopGesture::Run].NumFrames >> 1);
+                }
+
+                return std::nullopt;
+            }
+            case GestureReverse:
+            {
+                if (info.WalkToWSFrame != NoFrame)
+                {
+                    return static_cast<int32_t>(info.WalkToWSFrame);
+                }
+
+                return std::nullopt;
+            }
+            default:
+            {
+                return std::nullopt;
+            }
+        }
     }
 }
 
@@ -2098,9 +2174,12 @@ auto MCMechActor::TorsoFacing(MCBattleMech& mech) const -> float
 
 auto MCMechActor::UpperGesture() const -> int32_t
 {
-    return InCombatMode                                ? GestureCombat
-           : (CombatModeRaising || CombatModeLowering) ? GestureCombatChange
-                                                       : CurrentGesture;
+    return UpperGestureOver(CurrentGesture);
+}
+
+auto MCMechActor::UpperGestureOver(int32_t legs) const -> int32_t
+{
+    return InCombatMode ? GestureCombat : (CombatModeRaising || CombatModeLowering) ? GestureCombatChange : legs;
 }
 
 auto MCMechActor::ArmRotations(const MCBattleMech& mech, float torso) -> std::pair<float, float>
@@ -2199,18 +2278,74 @@ auto MCMechActor::ReadAhead() -> void
         add(legs, upper, true, heads, MCGestureStart{NextFirstFrames, fromEnd});
     };
 
-    // The upper parts' gesture over the legs' gesture legs, as UpperGesture takes it.
-    const auto upperOver = [&](int32_t legs)
+    // Port-only (SPEC-first-use.md: what comes next where a turn takes it): the frames the next gesture starts on, at
+    // the part's facing and those a turn comes to. A mech sent off turns as it plays its transition (its legs a facing in
+    // about 30 ms, the torso and arms faster as they turn to its aim too), and the next gesture starts at the facing it
+    // has turned to by then, at the frame the hand-over gives it (a walk after the stand to walk part way through):
+    // asked only where it's drawn now, that one's first frames are read the frame they're drawn.
+    std::vector<MCHdArt::PacketAhead> starts;
+
+    // A start, and with a stride gesture (a walk or run) its mirrored parts' too, which run half a cycle off the parts
+    // they follow (Render's stride rule, FollowStride): at a mirrored facing a walk's legs start half way round. A
+    // stride is a cycle, so a start near its last frame goes on from its first.
+    const auto addStart = [&](int32_t legs, int32_t upper, const MCGestureStart& start)
     {
-        return InCombatMode ? GestureCombat : (CombatModeRaising || CombatModeLowering) ? GestureCombatChange : legs;
+        add(legs, upper, true, starts, start);
+
+        if (legs < 0 || static_cast<size_t>(legs) >= MechTree->Gestures.size() || !MCStrideGesture(legs))
+        {
+            return;
+        }
+
+        const MCGestureData& data = MechTree->Gestures[static_cast<size_t>(legs)];
+        const auto frames = static_cast<int32_t>(data.NumFrames);
+
+        if (frames <= 0)
+        {
+            return;
+        }
+
+        const int32_t count = std::clamp(start.Count, 0, frames);
+        const int32_t first = start.FromEnd ? frames - count : std::clamp(start.First, 0, frames - 1);
+        const auto onFromFirst = [&](int32_t from)
+        {
+            if (from + count > frames)
+            {
+                add(legs, upper, true, starts, MCGestureStart{count});
+            }
+        };
+
+        onFromFirst(first);
+
+        if (!StrideHalfOff(data))
+        {
+            return;
+        }
+
+        const int32_t half = HalfStrideOn(data.NumFrames, first, start.FromEnd);
+        add(legs, upper, true, starts, MCGestureStart{count, false, half});
+        onFromFirst(half);
     };
+
+    // Port-only (HDStops): a stride drawn on its own (held while the move is held up, settling, or following the mech's
+    // gestures back) draws its own gesture and frame, as Render takes them, not the mech's: from the frame it's on, then
+    // whole, at the facings a turn comes to too (a held walk taken up again where it was left, at the facing the mech
+    // has turned to meanwhile). Soon, ahead of the mech's own gesture, which isn't drawn meanwhile.
+    if (DrawnStride.has_value())
+    {
+        const bool combat = InCombatMode || CombatModeRaising || CombatModeLowering;
+        const int32_t drawnUpper = combat ? UpperGesture() : DrawnStride->Gesture;
+        addStart(DrawnStride->Gesture, drawnUpper, MCGestureStart{NextFirstFrames, false, DrawnLegsFrame()});
+        add(DrawnStride->Gesture, drawnUpper, true, soon);
+    }
 
     // Soon: the gestures drawn now, at their facing and those a turn comes to, and the one a transition plays next.
     add(CurrentGesture, UpperGesture(), true, soon);
 
     if (InTransition)
     {
-        add(NextGesture, upperOver(NextGesture), false, soon);
+        add(NextGesture, UpperGestureOver(NextGesture), false, soon);
+        addStart(NextGesture, UpperGestureOver(NextGesture), NextGestureStart());
     }
 
     // Later, as sets: a move's first gesture from standing, walking or running to either of the others, and the upper
@@ -2222,12 +2357,13 @@ auto MCMechActor::ReadAhead() -> void
             if (goal != CurrentStateGesture)
             {
                 const int32_t first = MCStopTransition(*MechTree, goal, CurrentStateGesture, 0, MCMechBrakingInForce());
-                addLater(first, upperOver(first));
+                addLater(first, UpperGestureOver(first));
             }
         }
     }
 
-    // The gun raised plays the change from its start, lowered from its end (Update, on CombatModeChanged).
+    // The gun raised plays the change from its start, lowered from its end (Update, on CombatModeChanged); as it's
+    // raised, the gun up from its first frame next (Update), at the facing the torso has turned to by then.
     if (!CombatModeRaising && !CombatModeLowering)
     {
         addLater(CurrentGesture, GestureCombatChange, InCombatMode);
@@ -2237,15 +2373,72 @@ auto MCMechActor::ReadAhead() -> void
             addLater(CurrentGesture, GestureCombat);
         }
     }
+    else if (CombatModeRaising)
+    {
+        add(CurrentGesture, GestureCombat, true, starts, MCGestureStart{NextFirstFrames});
+    }
 
     // The readers' settings only when there are some, as they're read under the readers' lock.
-    if (!heads.empty() && MCHdArt::GetReaderSettings().FirstFramesSoon)
+    if (!heads.empty() || !starts.empty())
     {
-        soon.insert(soon.end(), heads.begin(), heads.end());
+        const MCHdArt::ReaderSettings settings = MCHdArt::GetReaderSettings();
+
+        if (settings.FirstFramesSoon)
+        {
+            soon.insert(soon.end(), heads.begin(), heads.end());
+        }
+
+        // First, ahead of the whole packets: a few frames each, and the hand-over may draw them the next frame.
+        if (settings.NextStartsAhead)
+        {
+            soon.insert(soon.begin(), starts.begin(), starts.end());
+        }
     }
 
     MCHdArt::ReadPacketsAhead(soon, MCHdArt::ReadAs::Soon);
     MCHdArt::ReadPacketsAhead(later, MCHdArt::ReadAs::Set);
+}
+
+auto MCMechActor::TransitionGesture(int32_t goal, int32_t step) const -> int32_t
+{
+    // Port-only (MechBraking): a planned stop's extra walk strides.
+    return goal == MCStopState::Stand && PlannedStop && ExtraWalks > 0
+               ? StopGestureAt(*MechTree, CurrentStateGesture, step, ExtraWalks)
+               : MCStopTransition(*MechTree, goal, CurrentStateGesture, step, TransitionBrakes(goal));
+}
+
+auto MCMechActor::TransitionBrakes(int32_t goal) const -> bool
+{
+    return goal == MCStopState::Stand ? PlannedStop : MCMechBrakingInForce();
+}
+
+auto MCMechActor::NextGestureStart() const -> MCGestureStart
+{
+    const MCSpriteTree& tree = *MechTree;
+
+    if (NextGesture < 0 || static_cast<size_t>(NextGesture) >= tree.Gestures.size())
+    {
+        return MCGestureStart{NextFirstFrames};
+    }
+
+    const int32_t after = TransitionGesture(GestureGoal, TransitionStep + 1);
+    // As Update hands over: a run into the walk by the one made for a tree without a run to walk drawn goes on at its walk
+    // frame.
+    const std::optional<MCMadeRunToWalk> madeCut =
+        CurrentGesture == MCStopGesture::Run && NextGesture == MCStopGesture::Walk
+            ? MCRunToWalkMade(*MechTree, TransitionBrakes(GestureGoal))
+            : std::nullopt;
+    MCGestureStart start = HandOverDirection(tree, NextGesture, after);
+    start.Count = NextFirstFrames;
+
+    // A special frame starts it there, played either way: the frames from it on, or back from it.
+    if (const std::optional<int32_t> special = SpecialStart(tree, CurrentGesture, NextGesture, madeCut))
+    {
+        start.First = start.FromEnd ? std::max(0, *special - (NextFirstFrames - 1)) : *special;
+        start.FromEnd = false;
+    }
+
+    return start;
 }
 
 auto MCMechActor::Render(int32_t depthFixup) -> int32_t
@@ -2598,14 +2791,8 @@ auto MCMechActor::Update() -> int32_t
     // Start the transition to the goal: the table lists the gestures from the state to it. Port-only (MechBraking): a
     // planned stop, and a run slowing to a walk, through the stopping art (MCStopTransition).
     int32_t goal = GestureGoal;
-    const auto braking = [&] { return goal == MCStopState::Stand ? PlannedStop : MCMechBrakingInForce(); };
-    const auto transition = [&](int32_t step)
-    {
-        // Port-only (MechBraking): a planned stop's extra walk strides.
-        return goal == MCStopState::Stand && PlannedStop && ExtraWalks > 0
-                   ? StopGestureAt(*tree, CurrentStateGesture, step, ExtraWalks)
-                   : MCStopTransition(*tree, goal, CurrentStateGesture, step, braking());
-    };
+    const auto braking = [&] { return TransitionBrakes(goal); };
+    const auto transition = [&](int32_t step) { return TransitionGesture(goal, step); };
 
     if (goal != -1 && !InTransition && NextGesture == -1)
     {
@@ -2641,9 +2828,6 @@ auto MCMechActor::Update() -> int32_t
         TransitionStep++;
         NextGesture = transition(TransitionStep);
 
-        int32_t startFrame = 0;
-        bool checkReverse = true;
-
         if (NextGesture == -1)
         {
             // Arrived.
@@ -2673,42 +2857,13 @@ auto MCMechActor::Update() -> int32_t
                     mech->Status = 5;
                 }
             }
-
-            if (NextGesture == -1)
-            {
-                // A gesture with a negative frame rate plays backwards.
-                checkReverse = false;
-
-                if (tree->Gestures[CurrentGesture].FrameRate < 0.0)
-                {
-                    startFrame = static_cast<int32_t>(tree->Gestures[CurrentGesture].NumFrames) - 1;
-                    PlayBackwards = true;
-                }
-                else
-                {
-                    startFrame = 0;
-                    PlayBackwards = false;
-                }
-            }
         }
 
-        if (checkReverse)
-        {
-            // The gesture plays backwards when the next one is its reverse result.
-            const MCGestureData& data = tree->Gestures[CurrentGesture];
-
-            if (static_cast<uint32_t>(data.ReverseResult) == static_cast<uint32_t>(NextGesture))
-            {
-                startFrame = static_cast<int32_t>(data.NumFrames) - 1;
-                PlayBackwards = true;
-            }
-            else
-            {
-                startFrame = 0;
-                PlayBackwards = false;
-            }
-        }
-
+        // The gesture plays backwards from its end when the next one is its reverse result, or, the last, when its frame
+        // rate is negative.
+        const MCGestureStart direction = HandOverDirection(*tree, CurrentGesture, NextGesture);
+        int32_t startFrame = direction.First;
+        PlayBackwards = direction.FromEnd;
         StrideGesture = 0;
         HeightsGesture = -1;
         uint32_t gesture = static_cast<uint32_t>(CurrentGesture);
@@ -2758,43 +2913,19 @@ auto MCMechActor::Update() -> int32_t
                 break;
             }
             case 4:
-            {
-                StrideGesture = 1;
-                BodyTurnLocked = false;
-                UpperBodyLocked = false;
-
-                if (prevGesture == 3 && info.SWToWalkFrame != NoFrame)
-                {
-                    startFrame = static_cast<int32_t>(info.SWToWalkFrame);
-                }
-
-                if (madeCut.has_value())
-                {
-                    startFrame = static_cast<int32_t>(madeCut->WalkFrame);
-                }
-                break;
-            }
             case 7:
             {
                 StrideGesture = 1;
                 BodyTurnLocked = false;
                 UpperBodyLocked = false;
-
-                if (info.SpecialDuaneFlag != 0 && prevGesture == 6)
-                {
-                    startFrame = static_cast<int32_t>(tree->Gestures[7].NumFrames >> 1);
-                }
+                startFrame = SpecialStart(*tree, prevGesture, CurrentGesture, madeCut).value_or(startFrame);
                 break;
             }
             case 9:
             {
                 BodyTurnLocked = false;
                 UpperBodyLocked = false;
-
-                if (info.WalkToWSFrame != NoFrame)
-                {
-                    startFrame = static_cast<int32_t>(info.WalkToWSFrame);
-                }
+                startFrame = SpecialStart(*tree, prevGesture, CurrentGesture, madeCut).value_or(startFrame);
                 break;
             }
             case 11:

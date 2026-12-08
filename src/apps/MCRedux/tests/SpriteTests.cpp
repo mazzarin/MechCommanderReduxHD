@@ -795,6 +795,49 @@ TEST_CASE("sprites: the frames a gesture starts on are asked for apart from its 
 }
 
 /// <summary>
+/// Port-only (SPEC-first-use.md: what comes next where a turn takes it): a gesture a hand-over starts part way through
+/// (a walk after the stand to walk, a stride taken up again) has the frames it starts on asked for from that frame,
+/// apart from its first frames, once; up to its last frame at most; none asked uses nothing up.
+/// </summary>
+TEST_CASE("sprites: a gesture started part way through is asked for from the frame it starts on")
+{
+    SpriteFiles files({}, {}, {Fit(MechFit(false))});
+    auto tree = std::static_pointer_cast<MCSpriteTree>(AppearanceTypeList().GetAppearance(0x01000000));
+    REQUIRE(tree != nullptr);
+    constexpr int32_t Stand = 2;
+    constexpr int32_t Torso = 1;
+    constexpr int32_t StartFrames = 2;
+    constexpr int32_t From = 1;
+    constexpr int32_t PastEnd = 5;
+    constexpr float Facing = 90.0f;
+    const auto frames = static_cast<int32_t>(tree->Gestures[Stand].NumFrames);
+    REQUIRE(frames > From + StartFrames);
+    std::vector<MCHdArt::PacketAhead> packets;
+
+    // No frames: nothing asked, and the start can still be asked for.
+    tree->PacketsAhead(Stand, Torso, Facing, false, packets, MCGestureStart{0, false, From});
+    CHECK(packets.empty());
+
+    // From its first frame and from another: each asked for, once.
+    tree->PacketsAhead(Stand, Torso, Facing, false, packets, MCGestureStart{StartFrames});
+    tree->PacketsAhead(Stand, Torso, Facing, false, packets, MCGestureStart{StartFrames, false, From});
+    tree->PacketsAhead(Stand, Torso, Facing, false, packets, MCGestureStart{StartFrames, false, From});
+    REQUIRE_EQ(packets.size(), 2u);
+    CHECK_EQ(packets[0].First, 0);
+    CHECK_EQ(packets[1].First, From);
+    CHECK(packets[1].Frames == std::optional(StartFrames));
+    CHECK(packets[1].Folder == packets[0].Folder);
+
+    // Past the end: its last frame alone, the same start as from its last.
+    packets.clear();
+    tree->PacketsAhead(Stand, Torso, Facing, false, packets, MCGestureStart{StartFrames, false, frames + PastEnd});
+    tree->PacketsAhead(Stand, Torso, Facing, false, packets, MCGestureStart{StartFrames, false, frames - 1});
+    REQUIRE_EQ(packets.size(), 1u);
+    CHECK_EQ(packets[0].First, frames - 1);
+    CHECK(packets[0].Frames == std::optional(1));
+}
+
+/// <summary>
 /// Port-only (the first-use rule's load, 760ed525: every gesture read at the load): the packets a mech's gestures can
 /// give (MCSpriteTree::AllPackets) are only those its part PAK holds. A tree's gestures can name facings past the PAK's
 /// end (the legs90 PAKs hold 189 packets, and gestures with frames name 189 on): no mech plays them, and the original

@@ -27,6 +27,12 @@ public:
     /// appearance's size (fatal when larger than the collision grid's cells).
     /// </summary>
     int32_t Update() override;
+    /// <summary>
+    /// Port-only (SPEC-memory.md's opening view): where its first update will set it, until it has; then its position.
+    /// </summary>
+    MCVector3D PlacedPosition() override;
+    /// <summary>Port-only: the place on its vertex its first update sets it at (its pixel offsets).</summary>
+    MCVector3D VertexPlace();
     /// <summary>Advances the appearance (finishing a fall), then draws the tree, hazed by visibility, and its shadow.</summary>
     void Render() override;
     void RenderAtEdge() override;

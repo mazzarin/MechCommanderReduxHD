@@ -27,6 +27,15 @@ public:
     /// extent radius from the appearance when the type has none.
     /// </summary>
     int32_t Update() override;
+    /// <summary>
+    /// Port-only (SPEC-memory.md's opening view): where its first update will set it, until it has; then its position.
+    /// </summary>
+    MCVector3D PlacedPosition() override;
+    /// <summary>
+    /// Port-only: the place on its vertex its first update sets it at (its type's collision offset, when set, in place
+    /// of its pixel offset).
+    /// </summary>
+    MCVector3D VertexPlace();
     /// <summary>Draws the object hazed by how much of it is revealed, with its fire.</summary>
     void Render() override;
     void RenderAtEdge() override;
