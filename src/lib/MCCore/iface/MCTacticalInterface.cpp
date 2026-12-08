@@ -632,7 +632,12 @@ auto MCTacticalInterface::StartScenario() -> void
     // The new lance icons start unlinked, whatever the mission file's groups (the battle model keeps their links).
     _Battle->UnlinkLances();
 
-    MakeOwnPartDiagrams();
+    // CLASSIC's DATA page's diagrams (MODERN's schematic is MakeDeckPictures'; a switch to CLASSIC makes them then).
+    if (_Style == MCInterfaceStyle::Classic)
+    {
+        MakeOwnPartDiagrams();
+    }
+
     MakeDeckPictures();
     DragTarget.reset();
     ForcingOrder = false;

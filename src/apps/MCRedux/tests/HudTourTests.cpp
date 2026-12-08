@@ -18,6 +18,7 @@
 #include "iface/MCMechBar.h"
 #include "iface/MCOrderSink.h"
 #include "iface/MCTacticalInterface.h"
+#include "lib/MCFirstUse.h"
 #include "lib/MCFitIniFile.h"
 #include "main/MCGameStrings.h"
 #include "logistics/MCSettingsModel.h"
@@ -41,6 +42,7 @@
 #include "terrain/MCTerrain.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlMenus.h"
+#include "ui/MCRmlRecorder.h"
 
 #include <RmlUi/Core/ComputedValues.h>
 #include <RmlUi/Core/ElementDocument.h>
@@ -1261,6 +1263,68 @@ TEST_CASE_ISOLATED("game: MODERN's DATA shows 1998's schematic made in the load,
     CHECK_EQ(MCRmlArt::DiagramsMade(), made);
     std::cout << std::format("  schematic: {} pictures made in the load, {} parts on FRONT, {} payload lines\n", made,
                              front.size(), lines.size());
+}
+
+/// <summary>
+/// Port-only (SPEC-first-use.md): MODERN's deck makes none of the menus' letters in play, from its first frame on, as
+/// each page and DATA's views first show: a font's letters at each size its pages use are made in the load.
+/// </summary>
+TEST_CASE_ISOLATED("game: MODERN's deck makes none of its letters in play as its pages first show")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.Started = [] { TacticalInterface()->SetStyle(MCInterfaceStyle::Modern); };
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    Frames(2);
+    const std::shared_ptr<MCBattleDeck> deck = ShownDeck();
+    REQUIRE(deck != nullptr);
+    std::vector<MCFirstUse> letters;
+    const auto take = [&letters]
+    {
+        for (MCFirstUse& use : MCFirstUses::Take())
+        {
+            if (use.Kind == MCFirstUseKind::Build && use.What.starts_with(MCRmlRecorder::LettersUse))
+            {
+                letters.push_back(std::move(use));
+            }
+        }
+    };
+
+    take();
+
+    // Each page, DATA in its three views.
+    for (const MCTacmapPage page : {MCTacmapPage::Info, MCTacmapPage::Mission, MCTacmapPage::Salvage})
+    {
+        iface->ShowPage(page);
+        Frames(2);
+
+        if (page == MCTacmapPage::Info)
+        {
+            Rml::ElementList views;
+            deck->Document()->get().QuerySelectorAll(views, ".views > div");
+            std::erase_if(views, [](Rml::Element* element) { return !element->IsVisible(); });
+            REQUIRE(!views.empty());
+
+            for (Rml::Element* view : views)
+            {
+                ClickDeck(*view);
+                Frames(2);
+            }
+        }
+
+        take();
+    }
+
+    for (const MCFirstUse& use : letters)
+    {
+        std::cout << std::format("  frame {}: {} ({:.2f} ms)\n", use.Frame, use.What, use.Ms);
+    }
+
+    CHECK(letters.empty());
 }
 
 /// <summary>

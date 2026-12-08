@@ -7288,6 +7288,24 @@ namespace
         CHECK(std::ranges::equal(*drawn->RedGreen(), lines));
         CHECK_EQ(MCSharpPictures::Tally().TakenFromPack, fromPack + 1);
 
+        // Read by a reader (MODERN's schematic): the pack's, the size the key's picture is, again and again (nothing
+        // made ahead taken); from an archive the making thread hasn't read, read then.
+        const std::filesystem::path again = scratch.Path() / "again.hda";
+        WriteBytes(again, archive);
+
+        for (const std::filesystem::path& path : {scratch.Path() / "sharp.hda", again, again})
+        {
+            const MCTest::Scope scope(MCFileSystem::ToUtf8(path.filename()));
+            CHECK(!MCSharpPictures::PackPicture(path, cut->Key, cut->Columns + 1, cut->Rows).has_value());
+            const std::optional<MCSharpPictures::MCMadePicture> read =
+                MCSharpPictures::PackPicture(path, cut->Key, cut->Columns, cut->Rows);
+            REQUIRE(read.has_value());
+            REQUIRE(read->RedGreen().has_value());
+            CHECK(std::ranges::equal(*read->RedGreen(), lines));
+        }
+
+        CHECK_EQ(MCSharpPictures::Tally().TakenFromPack, fromPack + 1);
+
         // A pack without one: none.
         const ScratchFolder bare("sharp-pictures-none");
         MCHdArt::SetPackFolder(bare.Path());

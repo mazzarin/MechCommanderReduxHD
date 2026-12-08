@@ -1191,18 +1191,32 @@ namespace
         return name;
     }
 
-    /// <summary>The parts of the <c>diagram:</c> pictures made, by source (the game's thread reads them; readers make them).</summary>
+    /// <summary>
+    /// The parts of the <c>diagram:</c> pictures made, by source (the game's thread reads them; readers make them), and
+    /// the pack's sharp.hda their strokes are taken from (MCHdArt::SharpArchive, asked on the game's thread as one is
+    /// asked for: NoteSharpArchive).
+    /// </summary>
     struct MCDiagramsKept
     {
         std::mutex Lock;
         std::unordered_map<std::string, std::vector<MCRmlArt::MCDiagramPart>> Parts;
         size_t Made = 0;
+        std::optional<std::filesystem::path> Sharp;
     };
 
     MCDiagramsKept& DiagramsKept()
     {
         static MCDiagramsKept kept;
         return kept;
+    }
+
+    /// <summary>The pack's sharp.hda as it is now, for the diagrams made next (the game's thread).</summary>
+    void NoteSharpArchive()
+    {
+        std::optional<std::filesystem::path> sharp = MCHdArt::SharpArchive();
+        MCDiagramsKept& kept = DiagramsKept();
+        const std::scoped_lock lock(kept.Lock);
+        kept.Sharp = std::move(sharp);
     }
 
     /// <summary>
@@ -1260,11 +1274,13 @@ namespace
 
     /// <summary>
     /// Frame <paramref name="frame"/> of the part diagram <paramref name="table"/> made for <paramref name="scale"/>
-    /// screen pixels an MFD pixel: its outline redrawn as strokes, or filled when <paramref name="filled"/> (the
-    /// silhouette); none when the table has no such frame or it draws nothing.
+    /// screen pixels an MFD pixel: its outline as strokes (the pack's sharp.hda's <paramref name="sharp"/>, as CLASSIC's
+    /// page takes them, else redrawn here), or filled when <paramref name="filled"/> (the silhouette); none when the
+    /// table has no such frame or it draws nothing.
     /// </summary>
     std::optional<MCDiagramMade> MakeDiagramPart(std::span<const uint8_t> table, int32_t frame, bool filled,
-                                                 std::span<const MCSharpLines::MCDrawnLoop> drawn, float scale)
+                                                 std::span<const MCSharpLines::MCDrawnLoop> drawn, float scale,
+                                                 const std::optional<std::filesystem::path>& sharp)
     {
         if (!MCVfxHasShape(table, frame))
         {
@@ -1317,8 +1333,21 @@ namespace
         else
         {
             planeScale = MCSharpText::Scale;
-            const std::vector<uint8_t> strokes =
-                MCSharpLines::Redraw(cut->Art, cut->Columns, cut->Columns, cut->Rows, drawn);
+            std::optional<MCSharpPictures::MCMadePicture> packed =
+                sharp.has_value() ? MCSharpPictures::PackPicture(*sharp, cut->Key, cut->Columns, cut->Rows)
+                                  : std::nullopt;
+            std::vector<uint8_t> strokes;
+
+            if (packed.has_value())
+            {
+                strokes.resize(packed->RgbaBytes());
+                packed->CopyRgbaTo(strokes);
+            }
+            else
+            {
+                strokes = MCSharpLines::Redraw(cut->Art, cut->Columns, cut->Columns, cut->Rows, drawn);
+            }
+
             constexpr size_t CoverageAt = 1;
             constexpr size_t RgbaBytes = 4;
             plane.resize(strokes.size() / RgbaBytes);
@@ -1363,6 +1392,14 @@ namespace
             std::from_chars(name->File.data() + MechShapes.size(), name->File.data() + name->File.size(), mech).ec ==
                 std::errc{};
         const float scale = static_cast<float>(name->Scale) / HundredthsOfOne;
+        std::optional<std::filesystem::path> sharp;
+
+        {
+            MCDiagramsKept& kept = DiagramsKept();
+            const std::scoped_lock lock(kept.Lock);
+            sharp = kept.Sharp;
+        }
+
         std::vector<MCDiagramMade> parts;
 
         for (int32_t frame = 0; frame < VfxShapeCount(bytes); ++frame)
@@ -1371,7 +1408,7 @@ namespace
                 mechShapes ? MCLogistics::RepairShapesDrawn(mech, frame) : std::vector<MCSharpLines::MCDrawnLoop>{};
 
             if (std::optional<MCDiagramMade> made =
-                    MakeDiagramPart(bytes, frame, frame == name->Silhouette, drawn, scale);
+                    MakeDiagramPart(bytes, frame, frame == name->Silhouette, drawn, scale, sharp);
                 made.has_value())
             {
                 parts.push_back(std::move(*made));
@@ -2092,6 +2129,7 @@ namespace
 
         if (source.starts_with(MCRmlArt::DiagramScheme))
         {
+            NoteSharpArchive();
             const std::expected<std::string, std::string> path = DiagramFile(source);
             const std::expected<std::vector<uint8_t>, std::string> bytes =
                 path ? ReadGameBytes(*path) : std::unexpected(path.error());
@@ -2360,6 +2398,7 @@ namespace MCRmlArt
             if (source.starts_with(DiagramScheme))
             {
                 part->Kind = MCPart::MCKind::Diagram;
+                NoteSharpArchive();
                 Gather(*part, DiagramFile(source), context);
             }
             else if (IsGameArt(source))

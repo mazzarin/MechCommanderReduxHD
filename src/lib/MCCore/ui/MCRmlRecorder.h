@@ -32,6 +32,8 @@ public:
     /// yet: nothing drawn). A style sheet sizes its box, since RmlUi reads its size once, when it is first drawn.
     /// </summary>
     static constexpr std::string_view LiveScheme = "live:";
+    /// <summary>How a font's letters made in play are named as a first use (GenerateTexture).</summary>
+    static constexpr std::string_view LettersUse = "a menus' letters made";
 
     explicit MCRmlRecorder(MCLoader loader);
     ~MCRmlRecorder() override;
