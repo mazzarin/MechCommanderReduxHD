@@ -498,6 +498,13 @@ namespace MCUpdater
     /// </summary>
     uint64_t Revision();
 
+    /// <summary>
+    /// Port-only (the Astra review's a7-11): as <see cref="Revision"/>, but not moved by a change of sets' progress (its
+    /// bytes): CAMPAIGNS' and SOLO MISSIONS' lists are made again, and SOLO MISSIONS' look started, only once this moves
+    /// (a package's stage changed, one come or gone); their meters move with Revision.
+    /// </summary>
+    uint64_t ListRevision();
+
     /// <summary>The backend's reports: a newer version is out, as shown, with what it brings.</summary>
     void Found(std::string version, std::string notes);
 

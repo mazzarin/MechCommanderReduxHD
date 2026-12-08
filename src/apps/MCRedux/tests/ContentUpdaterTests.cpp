@@ -1699,14 +1699,16 @@ namespace
     }
 
     /// <summary>
-    /// The release's files hosted in a folder, each zip's download stalled after its first bytes until the gate opens
-    /// or the work stops (the player quitting midway); the patches come whole.
+    /// The release's files hosted in a folder, each zip's download stalled after its first bytes (<paramref name="after"/>
+    /// of them) until the gate opens or the work stops (the player quitting midway); with <paramref name="before"/>,
+    /// held at that gate first, before any of its bytes. The patches come whole.
     /// </summary>
     class MCStallingSource final : public MCContentStage::MCSource
     {
     public:
-        MCStallingSource(std::filesystem::path folder, std::shared_ptr<MCGate> gate)
-            : _Inner(std::move(folder)), _Gate(std::move(gate))
+        MCStallingSource(std::filesystem::path folder, std::shared_ptr<MCGate> gate, uint64_t after = SendBytes,
+                         std::shared_ptr<MCGate> before = nullptr)
+            : _Inner(std::move(folder)), _Gate(std::move(gate)), _After(after), _Before(std::move(before))
         {
         }
 
@@ -1716,6 +1718,18 @@ namespace
             if (!name.ends_with(".zip"))
             {
                 return _Inner.Fetch(name, to, size, received);
+            }
+
+            while (_Before != nullptr && !_Before->Open)
+            {
+                _Before->Reached = true;
+
+                if (!received({}))
+                {
+                    return std::unexpected("stopped");
+                }
+
+                std::this_thread::sleep_for(LookAgain);
             }
 
             uint64_t sent = 0;
@@ -1729,7 +1743,7 @@ namespace
                                         return false;
                                     }
 
-                                    while (sent >= SendBytes && !_Gate->Open)
+                                    while (sent >= _After && !_Gate->Open)
                                     {
                                         _Gate->Reached = true;
 
@@ -1753,6 +1767,8 @@ namespace
     private:
         MCFolderSource _Inner;
         std::shared_ptr<MCGate> _Gate;
+        uint64_t _After = SendBytes;
+        std::shared_ptr<MCGate> _Before;
     };
 
     /// <summary>What release 2's update downloads for a copy of release 1 with HD: the terrain's patch and a zip.</summary>
@@ -5289,6 +5305,43 @@ TEST_CASE(
     CHECK(!std::filesystem::exists(game / "Campaigns" / "dh42" / "campaign.json"));
     CHECK(InstalledSets(release) == WithHd);
     CHECK(InstallOwn(game) == own);
+}
+
+/// <summary>
+/// The Astra review's a7-11: a package's download moves the updater's revision with its bytes (its row's meter), not its
+/// list revision, which moves as the package's stage changes: CAMPAIGNS and SOLO MISSIONS make their lists again, and
+/// SOLO MISSIONS looks at the packages again, only then.
+/// </summary>
+TEST_CASE("updater: a package's bytes coming in move its row's meter, not the packages' list")
+{
+    MCHostedRelease release("campaign-progress");
+    ToReleaseWithPackages(release);
+    const auto held = std::make_shared<MCGate>();
+    const auto stall = std::make_shared<MCGate>();
+    MCUpdaterScope scope(release, false, [host = release.Host.Path(), held, stall]
+                         { return std::make_unique<MCStallingSource>(host, stall, 1, held); });
+    MCTestContextScope context;
+    context.Context().SetFiles(std::make_unique<MCDiskFileSource>());
+    const MCRootsScope roots(release.Game.Path(), release.User.Path());
+
+    MCUpdater::GetCampaign(Dh42);
+    REQUIRE(FramesUntil([&] { return held->Reached.load(); }));
+    MCUpdater::Frame();
+    REQUIRE(Row(Dh42).Stage == MCStage::Downloading);
+    const uint64_t listed = MCUpdater::ListRevision();
+    const uint64_t told = MCUpdater::Revision();
+    const uint64_t before = Row(Dh42).Received;
+
+    held->Open = true;
+    REQUIRE(FramesUntil([&] { return stall->Reached.load() && Row(Dh42).Received > before; }));
+    CHECK(Row(Dh42).Stage == MCStage::Downloading);
+    CHECK(MCUpdater::Revision() > told);
+    CHECK_EQ(MCUpdater::ListRevision(), listed);
+
+    stall->Open = true;
+    REQUIRE(FramesUntil([] { return Row(Dh42).Installed; }));
+    REQUIRE(FramesUntilIdle());
+    CHECK(MCUpdater::ListRevision() > listed);
 }
 
 TEST_CASE("updater: STOP holds a package's download where it is until RESUME; REMOVE while one downloads calls its GET "
