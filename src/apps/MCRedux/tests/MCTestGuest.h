@@ -596,11 +596,22 @@ namespace MCTestGuest
         /// <summary>
         /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): asks the co-op room's host
         /// <paramref name="to"/> for a seat by key <paramref name="key"/> (a co-op seat's ask, MCCoopSeatMessage), as a
-        /// game's guest does once told the seats.
+        /// game's guest does once told the seats. Port-only (SPEC-coop.md, "Hosting"): each ask counted as a game counts
+        /// its guaranteed messages (MCFidpPlayer's OutgoingSendCount), the count at every player number's place, the
+        /// host's among them: the host takes a count once, so an ask again (the room switched to another campaign) is
+        /// the next.
         /// </summary>
         void AskSeat(uint32_t to, std::string_view key)
         {
-            SendBytes(to, MCCoopSeatMessage({.Key = std::string(key), .Name = _Name}));
+            std::vector<uint8_t> ask = MCCoopSeatMessage({.Key = std::string(key), .Name = _Name});
+
+            for (int32_t number = 0; number < MaxLinkupPlayers; number++)
+            {
+                SetLinkupSendCount(ask, number, _SeatAsks);
+            }
+
+            _SeatAsks++;
+            SendBytes(to, ask);
         }
 
     private:
@@ -823,6 +834,8 @@ namespace MCTestGuest
         std::atomic<int32_t> _SessionScreens = 0;
         /// <summary>What the guest's file reports say (<see cref="AnswerFiles"/>).</summary>
         std::atomic<uint32_t> _FileAnswer = 0;
+        /// <summary>Port-only (Redux HD): the seats asked for so far (<see cref="AskSeat"/>), its next ask's count.</summary>
+        uint8_t _SeatAsks = 0;
         /// <summary>The load missions the host sent.</summary>
         std::atomic<int32_t> _MissionsLoaded = 0;
         /// <summary>

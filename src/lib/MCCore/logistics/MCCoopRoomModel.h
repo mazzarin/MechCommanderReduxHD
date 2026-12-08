@@ -96,6 +96,12 @@ public:
     /// <summary>The host's BEGIN PLANNING is on: everyone seated (MCCoopSession::EveryoneSeated), the room's start ready.</summary>
     bool CanBegin() const { return _CanBegin; }
 
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting"): the host's CHANGE under the mission shows, which opens CHOOSE
+    /// CAMPAIGN on the room's campaign (logistics/MCChooseCampaignModel): this game hosts the room and may change it.
+    /// </summary>
+    bool CanChange() const { return _CanChange; }
+
     /// <summary>A guest's: what it waits for the host to do: "to begin planning", or, not in a seat, "to seat you".</summary>
     const std::string& WaitWhat() const { return _WaitWhat; }
 
@@ -118,6 +124,7 @@ private:
     bool _Shown = false;
     bool _Hosting = false;
     bool _CanBegin = false;
+    bool _CanChange = false;
     std::vector<MCCoopRoomSeat> _Seats;
     std::vector<MCCoopRoomWaiter> _Waiting;
     MCCoopRoomMission _Mission;

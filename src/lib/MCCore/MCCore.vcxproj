@@ -190,6 +190,8 @@
     <ClCompile Include="logistics\MCCampaignMenu.cpp" />
     <ClCompile Include="logistics\MCCampaignsMenu.cpp" />
     <ClCompile Include="logistics\MCChatView.cpp" />
+    <ClCompile Include="logistics\MCChooseCampaignModel.cpp" />
+    <ClCompile Include="logistics\MCChooseCampaignWindow.cpp" />
     <ClCompile Include="logistics\MCChooseMapWindow.cpp" />
     <ClCompile Include="logistics\MCCoopCampaign.cpp" />
     <ClCompile Include="logistics\MCCoopHostWindow.cpp" />
@@ -790,6 +792,8 @@
     <ClInclude Include="logistics\MCCampaignMenu.h" />
     <ClInclude Include="logistics\MCCampaignsMenu.h" />
     <ClInclude Include="logistics\MCChatView.h" />
+    <ClInclude Include="logistics\MCChooseCampaignModel.h" />
+    <ClInclude Include="logistics\MCChooseCampaignWindow.h" />
     <ClInclude Include="logistics\MCChooseMapWindow.h" />
     <ClInclude Include="logistics\MCCoopCampaign.h" />
     <ClInclude Include="logistics\MCCoopHostWindow.h" />
