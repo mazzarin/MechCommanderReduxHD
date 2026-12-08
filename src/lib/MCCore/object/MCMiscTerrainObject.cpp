@@ -144,6 +144,17 @@ MCMiscTerrainObject::MCMiscTerrainObject() = default;
 
 MCMiscTerrainObject::~MCMiscTerrainObject() = default;
 
+auto MCMiscTerrainObject::VertexPlace() -> MCVector3D
+{
+    constexpr int32_t DownTheTile = 60;
+    return PlaceOnVertex(Position, BlockNumber, VertexNumber, 0, DownTheTile);
+}
+
+auto MCMiscTerrainObject::PlacedPosition() -> MCVector3D
+{
+    return JustCreated ? VertexPlace() : GetPosition();
+}
+
 auto MCMiscTerrainObject::Update() -> int32_t
 {
     if (!JustCreated)
@@ -151,11 +162,11 @@ auto MCMiscTerrainObject::Update() -> int32_t
         return 1;
     }
 
-    // Set the object on its vertex, 60 pixels down the tile.
+    // Set the object on its vertex.
     JustCreated = false;
     OverlayDestroyed = false;
     CollisionsOn = 1;
-    Position = PlaceOnVertex(Position, BlockNumber, VertexNumber, 0, 60);
+    Position = VertexPlace();
 
     // An object whose tile already shows it broken (a blocked bridge; an open wall or forest) starts destroyed.
     int32_t tileR;

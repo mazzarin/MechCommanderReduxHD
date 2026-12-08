@@ -1486,7 +1486,8 @@ TEST_CASE_ISOLATED(
     CHECK_EQ(campaigns.Campaigns[1].Played, std::string(MCMainMenuModel::NotStarted));
     CHECK(campaigns.Campaigns[1].Latest.empty());
 
-    // LOAD GAME: every save, the damaged ones by name alone; LOAD on one says it couldn't be loaded.
+    // LOAD GAME: MechCommander's saves, the damaged ones too (they can't tell their campaign) by name alone; LOAD on one
+    // says it couldn't be loaded.
     REQUIRE(MCScreenFlow::Open(MCMenuScreens::Load()));
     Settle();
     REQUIRE(MCSavesMenu::Screen().has_value());
@@ -1496,10 +1497,10 @@ TEST_CASE_ISOLATED(
     for (size_t row = 0; row < loadGame.Saves().size(); row++)
     {
         MCTest::Scope entry(loadGame.Saves()[row]);
-        // A named save is listed by its name too, with its campaign, as every save the game can read.
+        // A named save is listed by its name too, as every save the game can read; only it has its facts.
         const bool good = loadGame.Saves()[row] == GoodSave;
         CHECK_EQ(loadGame.Rows()[row].Mission, loadGame.Saves()[row]);
-        CHECK_EQ(loadGame.Rows()[row].Campaign, std::string(good ? "Original" : ""));
+        CHECK_EQ(!loadGame.Rows()[row].When.empty(), good);
     }
 
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
@@ -2139,9 +2140,9 @@ namespace
     }
 
     /// <summary>
-    /// LOAD GAME opened as the main menu opens it (ALL: every campaign's saves), the first save named
-    /// <paramref name="name"/> picked and LOAD pressed, as a player loads one: a save of another campaign's changes the
-    /// data to it first (SPEC-campaigns.md).
+    /// LOAD GAME opened as the main menu opens it, the first campaign at its left listing a save named
+    /// <paramref name="name"/> chosen, that save picked and LOAD pressed, as a player loads one: a save of another
+    /// campaign's changes the data to it first (SPEC-campaigns.md).
     /// </summary>
     void LoadFromAll(std::string_view name)
     {
@@ -2149,13 +2150,21 @@ namespace
         Settle();
         const MCOptionalRef<MCSavesScreen> screen = MCSavesMenu::Screen();
         REQUIRE(screen.has_value());
-        REQUIRE(!screen->get().Campaign().has_value());
         const std::vector<std::string>& names = screen->get().Saves();
-        const auto found = std::ranges::find(names, name);
+        auto found = std::ranges::find(names, name);
+
+        for (int choice = 0; found == names.end() && static_cast<size_t>(choice) < screen->get().Choices().size();
+             choice++)
+        {
+            screen->get().Choose(choice);
+            found = std::ranges::find(names, name);
+        }
+
         REQUIRE(found != names.end());
         screen->get().Pick(static_cast<int>(found - names.begin()));
-        std::cout << std::format("  LOAD GAME (all {} saves): {} picked, of {}\n", names.size(), name,
-                                 screen->get().PickedPackage().value_or("the release's own data"));
+        std::cout << std::format("  LOAD GAME ({}'s {} saves): {} picked, of {}\n",
+                                 screen->get().Choices().at(static_cast<size_t>(screen->get().Chosen())).Name,
+                                 names.size(), name, screen->get().PickedPackage().value_or("the release's own data"));
         screen->get().PressMain();
         Settle();
     }

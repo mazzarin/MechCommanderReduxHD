@@ -1819,11 +1819,11 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus work from the mouse")
     RequireBriefing();
     BackFromBriefing();
 
-    // LOAD GAME: every save; Escape back.
+    // LOAD GAME: on the newest save's campaign (the original's, the one with saves); Escape back.
     Click(MCMainPanel::Main, "load");
     REQUIRE(MCSavesMenu::Screen().has_value());
     CHECK(MCSavesMenu::Screen()->get().Shown());
-    CHECK(!MCSavesMenu::Screen()->get().Campaign().has_value());
+    CHECK(MCSavesMenu::Screen()->get().Campaign() == MCSaves::MCCampaign::Original);
     Press(SDL_SCANCODE_ESCAPE);
     REQUIRE(OnMainMenu());
 

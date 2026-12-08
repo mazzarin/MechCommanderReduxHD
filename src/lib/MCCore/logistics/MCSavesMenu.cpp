@@ -8,7 +8,6 @@
 #include "logistics/MCUnitLimits.h"
 #include "main/MCFanCampaign.h"
 #include "main/MCLogistics.h"
-#include "platform/MCFileSystem.h"
 #include "sound/MCSoundSystem.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlFlow.h"
@@ -29,28 +28,24 @@ namespace
     constexpr const char* DialogModel = "saves_dialog";
     /// <summary>The campaign screens' music, as the old screens play it again after a load or a save.</summary>
     constexpr int32_t LogisticsMusic = 0x16;
-    /// <summary>The switch's choices: ALL, then the campaigns in MCSaves::MCCampaign's order.</summary>
-    constexpr int AllChoice = 0;
-    constexpr std::array<MCSaves::MCCampaign, 2> Campaigns = {MCSaves::MCCampaign::Original,
-                                                              MCSaves::MCCampaign::Expansion};
     constexpr const char* ListId = "list";
     constexpr const char* RowClass = "list-row";
     constexpr const char* NameId = "name";
-    constexpr const char* WhichId = "which";
-    /// <summary>
-    /// Port-only (SPEC-campaigns.md): the stepper in the switch's place with fan campaigns got, its words (ALL's, then
-    /// each campaign's whole name, in data-choices as MCRmlKit's steppers take them).
-    /// </summary>
-    constexpr const char* WhichFanId = "which-fan";
-    constexpr const char* ChoicesAttribute = "data-choices";
-    constexpr std::string_view ChoicesSeparator = "|";
-    constexpr std::string_view AllWord = "All";
+    /// <summary>Port-only (SPEC-menus.md, "LOAD GAME"): the campaigns with saves, at the saves' left.</summary>
+    constexpr const char* ChoiceListId = "choice-list";
+    /// <summary>The eyebrow: where the screen was opened from (BACK goes there).</summary>
+    constexpr std::string_view FromMainMenu = "Main menu";
+    constexpr std::string_view FromCampaigns = "Campaigns";
+    constexpr std::string_view BetweenMissions = "Between missions";
+    /// <summary>The list's place with no saves to show: none at all (LOAD GAME), none of the campaign played (SAVE GAME).</summary>
+    constexpr std::string_view NoSavesText = "No saves yet.";
+    constexpr std::string_view NoCampaignSavesText = "No saves in this campaign yet.";
     /// <summary>A removed fan campaign's save's facts: "Exodus was removed.".</summary>
     constexpr std::string_view RemovedFormat = "{} was removed.";
     /// <summary>The window's buttons: a question's CANCEL, and its answer (a message's OK).</summary>
     constexpr const char* CancelId = "cancel";
     constexpr const char* AnswerId = "answer";
-    /// <summary>The campaign LOAD GAME opens on next (<see cref="MCSavesMenu::OpenLoad"/>); every campaign's without one.</summary>
+    /// <summary>The campaign LOAD GAME opens on next (<see cref="MCSavesMenu::OpenLoad"/>); the newest save's without one.</summary>
     std::optional<MCSaves::MCCampaign> NextLoadCampaign;
     /// <summary>Port-only: its package (none: the release's own).</summary>
     std::optional<std::string> NextLoadPackage;
@@ -181,6 +176,36 @@ namespace
     {
         Rml::SystemInterface* system = Rml::GetSystemInterface();
         return system != nullptr ? system->GetElapsedTime() : 0.0;
+    }
+
+    /// <summary>List <paramref name="id"/>'s rows as RmlUi made them from the model (its template, hidden, left out).</summary>
+    Rml::ElementList RowsOf(Rml::ElementDocument& document, const char* id)
+    {
+        Rml::ElementList rows;
+
+        if (Rml::Element* list = document.GetElementById(id); list != nullptr)
+        {
+            list->GetElementsByClassName(rows, RowClass);
+        }
+
+        std::erase_if(rows, [](Rml::Element* row) { return !row->IsVisible(); });
+        return rows;
+    }
+
+    /// <summary>Row <paramref name="row"/> of list <paramref name="id"/> (none past its rows).</summary>
+    MCOptionalRef<Rml::Element> RowOf(Rml::ElementDocument& document, const char* id, int row)
+    {
+        const Rml::ElementList rows = RowsOf(document, id);
+        return row >= 0 && static_cast<size_t>(row) < rows.size()
+                   ? MCOptionalRef<Rml::Element>(*rows[static_cast<size_t>(row)])
+                   : std::nullopt;
+    }
+
+    /// <summary>Whether <paramref name="element"/> is in list <paramref name="id"/>.</summary>
+    bool InList(Rml::ElementDocument& document, const char* id, MCOptionalRef<Rml::Element> element)
+    {
+        const Rml::Element* list = document.GetElementById(id);
+        return list != nullptr && element.has_value() && list->Contains(&element->get());
     }
 }
 
@@ -342,7 +367,6 @@ void MCSavesScreen::MakeModels(Rml::Context& context)
     model.Value("count", _Count);
     model.Value("empty", _Empty);
     model.Value("does", _Does);
-    model.Value("all", _All);
     model.Value("saving", _Saving);
     model.Value("canDelete", _CanDelete);
     model.Value("canMain", _CanMain);
@@ -357,11 +381,20 @@ void MCSavesScreen::MakeModels(Rml::Context& context)
     model.Value("pickSaved", _PickSaved);
     model.Value("pickPoints", _PickPoints);
     model.Value("pickDate", _PickDate);
-    model.Value("fans", _Fans);
     model.Value("pickRemoved", _PickRemoved);
-    model.List("rows", _Rows, std::pair{"mission", &MCRow::Mission}, std::pair{"campaign", &MCRow::Campaign},
-               std::pair{"when", &MCRow::When}, std::pair{"points", &MCRow::Points}, std::pair{"date", &MCRow::Date},
+    model.Value("chosen", _Chosen);
+    model.List("rows", _Rows, std::pair{"mission", &MCRow::Mission}, std::pair{"when", &MCRow::When},
+               std::pair{"points", &MCRow::Points}, std::pair{"date", &MCRow::Date},
                std::pair{"removed", &MCRow::Removed});
+    model.List("choices", _Choices, std::pair{"name", &MCChoice::Name});
+    model.Event("choose",
+                [this](const Rml::VariantList& arguments)
+                {
+                    if (!arguments.empty())
+                    {
+                        Choose(arguments.front().Get<int>());
+                    }
+                });
     model.Event("pick",
                 [this](const Rml::VariantList& arguments)
                 {
@@ -384,43 +417,6 @@ void MCSavesScreen::OnLoaded(Rml::ElementDocument& /*document*/)
             });
     OnClick("delete", [this] { PressDelete(); });
     OnClick("main", [this] { PressMain(); });
-    OnChange(WhichId,
-             [this](int choice)
-             {
-                 const std::optional<MCSaves::MCCampaign> campaign =
-                     choice > AllChoice && static_cast<size_t>(choice) <= Campaigns.size()
-                         ? std::optional(Campaigns[static_cast<size_t>(choice - 1)])
-                         : std::nullopt;
-
-                 if (campaign != _Campaign || _Package.has_value())
-                 {
-                     _Campaign = campaign;
-                     _Package.reset();
-                     Fill(PickedSave(), PickedPackage());
-                 }
-
-                 FocusListAfter(WhichId);
-             });
-    // Port-only (SPEC-campaigns.md): with fan campaigns got, the stepper: ALL, then each campaign.
-    OnChange(WhichFanId,
-             [this](int choice)
-             {
-                 const bool all = choice <= AllChoice || static_cast<size_t>(choice) > _Choices.size();
-                 const std::optional<MCSaves::MCCampaign> campaign =
-                     all ? std::nullopt : std::optional(_Choices[static_cast<size_t>(choice - 1)].first);
-                 std::optional<std::string> package =
-                     all ? std::nullopt : _Choices[static_cast<size_t>(choice - 1)].second;
-
-                 if (campaign != _Campaign || package != _Package)
-                 {
-                     _Campaign = campaign;
-                     _Package = std::move(package);
-                     Fill(PickedSave(), PickedPackage());
-                 }
-
-                 // Q and E step it as SOLO MISSIONS' sources (data-tabs, 6 Dec).
-                 FocusListAfter(WhichFanId);
-             });
 }
 
 MCOptionalRef<Rml::Element> MCSavesScreen::FirstFocus(Rml::ElementDocument& document)
@@ -434,19 +430,15 @@ MCOptionalRef<Rml::Element> MCSavesScreen::FirstFocus(Rml::ElementDocument& docu
         }
     }
 
-    Rml::ElementList rows;
-
-    if (Rml::Element* list = document.GetElementById(ListId); list != nullptr)
+    // LOAD GAME: the chosen campaign in view in its list too (it opens on the newest save's, which may be far down).
+    if (const MCOptionalRef<Rml::Element> chosen = ChosenRow(); chosen.has_value())
     {
-        list->GetElementsByClassName(rows, RowClass);
+        chosen->get().ScrollIntoView(Rml::ScrollAlignment::Nearest);
     }
 
-    // The list's rows as RmlUi made them from the model (its template, hidden, left out).
-    std::erase_if(rows, [](Rml::Element* row) { return !row->IsVisible(); });
-
-    if (_Picked >= 0 && static_cast<size_t>(_Picked) < rows.size())
+    if (const MCOptionalRef<Rml::Element> picked = RowOf(document, ListId, _Picked); picked.has_value())
     {
-        return *rows[static_cast<size_t>(_Picked)];
+        return picked;
     }
 
     return MCRmlScreen::FirstFocus(document);
@@ -457,47 +449,217 @@ void MCSavesScreen::SetUp(MCMode mode, std::optional<MCSaves::MCCampaign> campai
     EnsureRegistryVersion();
     _Mode = mode;
     _Saving = mode == MCMode::Save;
-    _Campaign = campaign;
-    _Package = campaign.has_value() ? std::move(package) : std::nullopt;
-    ReadCampaignChoices();
-    _Eyebrow = _Saving ? "Between missions" : "Main menu";
+    // The saves as the opening's look found them (Kind's saves.look).
+    MCSaves::Game().Update();
+    ReadChoices();
+    // CAMPAIGNS' LOAD opens it on its campaign; the main menu's on none.
+    _Eyebrow = _Saving ? BetweenMissions : campaign.has_value() ? FromCampaigns : FromMainMenu;
     _Title = _Saving ? "Save game" : "Load game";
     _Does = _Saving ? "Save" : "Load";
     _Name = _Saving ? MCSaves::FreeName().value_or(std::string()) : std::string();
     _Picked = -1;
-    // The saves as the opening's look found them (Kind's saves.look).
-    MCSaves::Game().Update();
-    Fill(std::nullopt, std::nullopt);
-}
+    _Chosen = -1;
 
-void MCSavesScreen::ReadCampaignChoices()
-{
-    _Choices.clear();
-    std::vector<std::string> words{std::string(AllWord)};
-
-    for (const MCSaves::MCCampaign campaign : Campaigns)
+    if (_Saving)
     {
-        _Choices.emplace_back(campaign, std::nullopt);
-        words.emplace_back(MCSaves::CampaignName(campaign));
+        _Campaign = campaign;
+        _Package = campaign.has_value() ? std::move(package) : std::nullopt;
+        Fill(std::nullopt, std::nullopt);
+        return;
     }
 
-    for (const MCFanCampaign::MCPackage& package : MCFanCampaign::Installed(MCFileSystem::GameRoot()))
+    // LOAD GAME: the campaign asked for, else the newest save's (CAMPAIGNS opens on it too), else the first.
+    const auto chosen = [this](MCSaves::MCCampaign slot, const std::optional<std::string>& of)
     {
-        for (const MCFanCampaign::MCCampaign& campaign : package.Campaigns)
+        return std::ranges::find_if(_Choices, [&](const MCChoice& choice)
+                                    { return choice.Campaign == slot && choice.Package == of; });
+    };
+
+    auto found = campaign.has_value() ? chosen(*campaign, package) : _Choices.end();
+
+    if (found == _Choices.end())
+    {
+        const std::vector<MCSaves::MCSave>& saves = MCSaves::Game().All();
+
+        if (const auto newest = std::ranges::find_if(saves, &MCSaves::MCSave::Read); newest != saves.end())
         {
-            _Choices.emplace_back(campaign.Expansion ? MCSaves::MCCampaign::Expansion : MCSaves::MCCampaign::Original,
-                                  package.Id);
-            words.push_back(campaign.Name);
+            found = chosen(newest->Campaign, newest->Package);
         }
     }
 
-    _Fans = _Choices.size() > Campaigns.size();
-    _ChoiceWords.clear();
-
-    for (const std::string& word : words)
+    if (found == _Choices.end())
     {
-        _ChoiceWords += _ChoiceWords.empty() ? word : std::format("{}{}", ChoicesSeparator, word);
+        found = _Choices.begin();
     }
+
+    _Campaign.reset();
+    _Package.reset();
+
+    if (found != _Choices.end())
+    {
+        _Chosen = static_cast<int>(found - _Choices.begin());
+        _Campaign = found->Campaign;
+        _Package = found->Package;
+    }
+
+    Fill(std::nullopt, std::nullopt);
+}
+
+void MCSavesScreen::ReadChoices()
+{
+    _Listed.clear();
+
+    for (const MCMainMenuModel::MCCampaignEntry& entry : MCMainMenuModel::Campaigns().Campaigns)
+    {
+        _Listed.push_back(MCChoice{.Campaign = entry.Campaign, .Package = entry.Package, .Name = entry.Name});
+    }
+
+    ListChoices();
+}
+
+void MCSavesScreen::ListChoices()
+{
+    _Choices.clear();
+
+    if (_Saving)
+    {
+        return;
+    }
+
+    const std::vector<MCSaves::MCSave>& saves = MCSaves::Game().All();
+    const auto readOf = [&saves](const MCChoice& choice)
+    {
+        return std::ranges::any_of(
+            saves, [&](const MCSaves::MCSave& save)
+            { return save.Read && save.Campaign == choice.Campaign && save.Package == choice.Package; });
+    };
+
+    // A save that can't be read is every campaign's of its data (MCSaves::Of): listed under its data's first campaign
+    // when none of its campaigns has one that can.
+    const auto onlyUnread = [&saves](const std::optional<std::string>& package)
+    {
+        return std::ranges::any_of(saves, [&](const MCSaves::MCSave& save)
+                                   { return !save.Read && save.Package == package; }) &&
+               std::ranges::none_of(saves,
+                                    [&](const MCSaves::MCSave& save) { return save.Read && save.Package == package; });
+    };
+
+    for (size_t index = 0; index < _Listed.size(); index++)
+    {
+        const MCChoice& choice = _Listed[index];
+        const bool first = std::ranges::find(_Listed, choice.Package, &MCChoice::Package) == _Listed.begin() + index;
+
+        if (readOf(choice) || (first && onlyUnread(choice.Package)))
+        {
+            _Choices.push_back(choice);
+        }
+    }
+
+    // A package CAMPAIGNS doesn't list (removed, and not the updater's): its saves' campaigns after CAMPAIGNS' own, those
+    // read first, then one for saves that can't be read.
+    for (const bool read : {true, false})
+    {
+        for (const MCSaves::MCSave& save : saves)
+        {
+            const MCSaves::MCCampaign campaign = save.Read ? save.Campaign : MCSaves::MCCampaign::Original;
+            const bool listed = std::ranges::find(_Listed, save.Package, &MCChoice::Package) != _Listed.end();
+            const bool chosen = std::ranges::any_of(
+                _Choices, [&](const MCChoice& choice)
+                { return choice.Package == save.Package && (!read || choice.Campaign == campaign); });
+
+            if (save.Read == read && !listed && !chosen)
+            {
+                _Choices.push_back(
+                    MCChoice{.Campaign = campaign, .Package = save.Package, .Name = NameOf(campaign, save.Package)});
+            }
+        }
+    }
+}
+
+std::string MCSavesScreen::NameOf(MCSaves::MCCampaign campaign, const std::optional<std::string>& package) const
+{
+    if (const auto listed = std::ranges::find_if(_Listed, [&](const MCChoice& choice)
+                                                 { return choice.Campaign == campaign && choice.Package == package; });
+        listed != _Listed.end())
+    {
+        return listed->Name;
+    }
+
+    return MCMainMenuModel::NamesOf(campaign, package, MCMainMenuModel::KnownPackages()).Whole;
+}
+
+void MCSavesScreen::Choose(int choice)
+{
+    if (choice < 0 || static_cast<size_t>(choice) >= _Choices.size() || choice == _Chosen)
+    {
+        return;
+    }
+
+    _Chosen = choice;
+    _Campaign = _Choices[static_cast<size_t>(choice)].Campaign;
+    _Package = _Choices[static_cast<size_t>(choice)].Package;
+    Fill(std::nullopt, std::nullopt);
+
+    // Its saves from the top, its newest picked.
+    if (const MCOptionalRef<Rml::ElementDocument> document = Document(); document.has_value())
+    {
+        if (Rml::Element* list = document->get().GetElementById(ListId); list != nullptr)
+        {
+            list->SetScrollTop(0.0f);
+        }
+    }
+}
+
+void MCSavesScreen::StepChoice(int step)
+{
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+
+    if (_Choices.empty() || !document.has_value())
+    {
+        return;
+    }
+
+    // To the list's ends, where nothing moves, as SOLO MISSIONS' sources step (6 Dec).
+    const int next = std::clamp(_Chosen + step, 0, static_cast<int>(_Choices.size()) - 1);
+
+    if (next == _Chosen)
+    {
+        Layer().Kit().Play(MCRmlKit::OffClickSound);
+        return;
+    }
+
+    const bool onCampaigns = InList(document->get(), ChoiceListId, MCOptionalOf(Layer().Context().GetFocusElement()));
+    Layer().Kit().Play(MCRmlKit::TabSound);
+    Choose(next);
+    // The new rows made first (the model's change), then the keys' focus where it was: the campaigns, or the saves.
+    Layer().Context().Update();
+    FocusList(onCampaigns);
+}
+
+bool MCSavesScreen::FocusList(bool campaigns)
+{
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+
+    if (!document.has_value())
+    {
+        return false;
+    }
+
+    const MCOptionalRef<Rml::Element> row = campaigns ? ChosenRow() : RowOf(document->get(), ListId, _Picked);
+
+    if (!row.has_value() || !row->get().Focus(true))
+    {
+        return false;
+    }
+
+    row->get().ScrollIntoView(Rml::ScrollAlignment::Nearest);
+    return true;
+}
+
+MCOptionalRef<Rml::Element> MCSavesScreen::ChosenRow() const
+{
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+    return document.has_value() ? RowOf(document->get(), ChoiceListId, _Chosen) : std::nullopt;
 }
 
 std::optional<std::string> MCSavesScreen::PickedSave() const
@@ -522,13 +684,10 @@ std::optional<std::string> MCSavesScreen::PickedPackage() const
 
 void MCSavesScreen::Fill(std::optional<std::string> keep, const std::optional<std::string>& keepPackage)
 {
-    // Port-only (SPEC-campaigns.md): ALL lists every campaign's, a campaign its own (its package's).
-    const MCSaves& all = MCSaves::Game();
+    // Port-only (SPEC-campaigns.md): the campaign's own (its package's); none with no campaign to show.
     std::vector<std::reference_wrapper<const MCSaves::MCSave>> saves =
-        _Campaign.has_value()
-            ? all.Of(_Campaign, _Package)
-            : std::vector<std::reference_wrapper<const MCSaves::MCSave>>(all.All().begin(), all.All().end());
-    const std::vector<MCFanCampaign::MCPackage> known = MCMainMenuModel::KnownPackages();
+        _Campaign.has_value() ? MCSaves::Game().Of(_Campaign, _Package)
+                              : std::vector<std::reference_wrapper<const MCSaves::MCSave>>();
 
     // SAVE GAME: the player's own first (what a name writes over), then the game's, each newest first.
     if (_Saving)
@@ -553,7 +712,6 @@ void MCSavesScreen::Fill(std::optional<std::string> keep, const std::optional<st
                 .Mission = save.Read && save.When != MCSaves::MCWhen::Named && save.Operation > 0
                                ? MCMainMenuModel::Stands(save.Operation, save.Mission)
                                : save.Name,
-                .Campaign = MCMainMenuModel::NamesOf(save.Campaign, save.Package, known).Short,
                 .Removed = true,
             });
             continue;
@@ -561,7 +719,6 @@ void MCSavesScreen::Fill(std::optional<std::string> keep, const std::optional<st
 
         _Rows.push_back(MCRow{
             .Mission = save.Read && save.When != MCSaves::MCWhen::Named ? save.MissionName : save.Name,
-            .Campaign = save.Read ? MCMainMenuModel::NamesOf(save.Campaign, save.Package, known).Short : std::string(),
             .When = save.Read ? std::string(WhenText(save.When)) : std::string(),
             .Points = save.Read ? MCSaves::PointsText(save.ResourcePoints) : std::string(),
             .Date = MCSaves::Game().DateText(save.Saved),
@@ -618,14 +775,18 @@ void MCSavesScreen::ShowPick()
     }
 
     _PickShown = shown.has_value();
-    const std::vector<MCFanCampaign::MCPackage> known = MCMainMenuModel::KnownPackages();
+    // Its campaign named as CAMPAIGNS names it (SAVE GAME's "This save": the one played, of the data in play).
+    const std::optional<std::string> shownPackage = !shown.has_value()     ? std::nullopt
+                                                    : _PickEyebrow.empty() ? shown->Package
+                                                                           : _Package;
 
     // Port-only (SPEC-campaigns.md): a removed campaign's save says so, in place of its facts, LOAD off.
     if (shown.has_value() && shown->Removed)
     {
+        const std::vector<MCFanCampaign::MCPackage> known = MCMainMenuModel::KnownPackages();
         const auto package = std::ranges::find(known, shown->Package, &MCFanCampaign::MCPackage::Id);
         _PickHeading = !_Rows.empty() && _Picked >= 0 ? _Rows[static_cast<size_t>(_Picked)].Mission : shown->Name;
-        _PickCampaign = MCMainMenuModel::NamesOf(shown->Campaign, shown->Package, known).Whole;
+        _PickCampaign = NameOf(shown->Campaign, shownPackage);
         _PickRemoved =
             std::vformat(RemovedFormat, std::make_format_args(package != known.end() ? package->Title : _PickCampaign));
         _PickOperation.clear();
@@ -639,7 +800,7 @@ void MCSavesScreen::ShowPick()
 
     const bool read = shown.has_value() && shown->Read;
     _PickHeading = !shown.has_value() ? std::string() : read ? shown->MissionName : shown->Name;
-    _PickCampaign = read ? MCMainMenuModel::NamesOf(shown->Campaign, shown->Package, known).Whole : std::string();
+    _PickCampaign = read ? NameOf(shown->Campaign, shownPackage) : std::string();
     _PickOperation = read ? std::format("{}{}{}", shown->Operation, OperationDot, shown->OperationName) : std::string();
     _PickMission = read ? std::to_string(shown->Mission) : std::string();
     _PickSaved = read ? std::string(SavedText(shown->When)) : std::string();
@@ -655,10 +816,10 @@ void MCSavesScreen::ShowPick()
 
 void MCSavesScreen::SetControls()
 {
-    const size_t count = _Rows.size();
-    _All = !_Campaign.has_value();
+    // LOAD GAME counts every campaign's saves (its campaigns at its left), SAVE GAME the campaign played's.
+    const size_t count = _Saving ? _Rows.size() : MCSaves::Game().All().size();
     _Count = count == 0 ? std::string("No saves") : count == 1 ? std::string("1 save") : std::format("{} saves", count);
-    _Empty = _Campaign.has_value() ? "No saves in this campaign yet." : "No saves yet.";
+    _Empty = _Saving ? NoCampaignSavesText : NoSavesText;
     _CanDelete = _Picked >= 0;
     _CanMain = _Saving || (_Picked >= 0 && _PickRemoved.empty());
 
@@ -666,9 +827,15 @@ void MCSavesScreen::SetControls()
     {
         Keys = {{"Enter", "Save"}, {"Esc", "Back"}};
     }
-    else if (count > 0)
+    else if (!_Rows.empty())
     {
         Keys = {{"Enter", "Load"}, {"Del", "Delete"}, {"Esc", "Back"}};
+
+        // Q and E step the campaigns, with more than one to step to.
+        if (_Choices.size() > 1)
+        {
+            Keys.insert(Keys.begin(), {"Q E", "Campaign"});
+        }
     }
     else
     {
@@ -676,40 +843,6 @@ void MCSavesScreen::SetControls()
     }
 
     ShowKeys();
-
-    if (const MCOptionalRef<Rml::ElementDocument> document = Document(); document.has_value())
-    {
-        if (Rml::Element* which = document->get().GetElementById(WhichId); which != nullptr)
-        {
-            int choice = AllChoice;
-
-            if (_Campaign.has_value())
-            {
-                choice = static_cast<int>(std::ranges::find(Campaigns, *_Campaign) - Campaigns.begin()) + 1;
-            }
-
-            if (MCRmlKit::Choice(*which) != choice)
-            {
-                MCRmlKit::SetChoice(*which, choice);
-            }
-        }
-
-        // Port-only (SPEC-campaigns.md): the stepper's words, and its choice.
-        if (Rml::Element* which = document->get().GetElementById(WhichFanId); which != nullptr)
-        {
-            const auto chosen = std::ranges::find_if(_Choices, [this](const auto& entry)
-                                                     { return entry.first == _Campaign && entry.second == _Package; });
-            const int choice = _Campaign.has_value() && chosen != _Choices.end()
-                                   ? static_cast<int>(chosen - _Choices.begin()) + 1
-                                   : AllChoice;
-            which->SetAttribute(ChoicesAttribute, _ChoiceWords);
-
-            if (MCRmlKit::Choice(*which) != choice)
-            {
-                MCRmlKit::SetChoice(*which, choice);
-            }
-        }
-    }
 }
 
 void MCSavesScreen::Changed()
@@ -840,6 +973,13 @@ void MCSavesScreen::PressDelete()
                 return;
             }
 
+            // LOAD GAME: a campaign left with no save goes from its list, the one after it shown (the one before, for
+            // the last), its newest picked.
+            if (!_Saving && Gone())
+            {
+                return;
+            }
+
             Fill(next.has_value() ? std::optional(_Names[*next]) : std::nullopt,
                  next.has_value() ? _Packages[*next] : std::nullopt);
 
@@ -853,11 +993,74 @@ void MCSavesScreen::PressDelete()
     });
 }
 
+bool MCSavesScreen::Gone()
+{
+    const int was = _Chosen;
+    const std::optional<MCSaves::MCCampaign> campaign = _Campaign;
+    const std::optional<std::string> package = _Package;
+    ListChoices();
+    const auto still = std::ranges::find_if(_Choices, [&](const MCChoice& choice)
+                                            { return choice.Campaign == campaign && choice.Package == package; });
+
+    if (still != _Choices.end())
+    {
+        _Chosen = static_cast<int>(still - _Choices.begin());
+        return false;
+    }
+
+    _Chosen = -1;
+    _Campaign.reset();
+    _Package.reset();
+
+    if (_Choices.empty())
+    {
+        Fill(std::nullopt, std::nullopt);
+    }
+    else
+    {
+        Choose(std::min(was, static_cast<int>(_Choices.size()) - 1));
+    }
+
+    // The keys' focus on the campaign shown's newest save (its row may be one the list dropped); none left, its campaign.
+    Layer().Context().Update();
+
+    if (!FocusList(false))
+    {
+        FocusList(true);
+    }
+
+    return true;
+}
+
 bool MCSavesScreen::OnKey(int key, int /*modifiers*/)
 {
     if (key == Rml::Input::KI_DELETE)
     {
         PressDelete();
+        return true;
+    }
+
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+
+    if (_Saving || _Choices.empty() || !document.has_value())
+    {
+        return false;
+    }
+
+    // Port-only (SPEC-menus.md, "LOAD GAME"): Q and E step the campaigns, from either list.
+    if (key == Rml::Input::KI_Q || key == Rml::Input::KI_E)
+    {
+        StepChoice(key == Rml::Input::KI_Q ? -1 : 1);
+        return true;
+    }
+
+    // Left and Right between the campaigns and the saves (the rows' own moves off: saves.rcss).
+    const MCOptionalRef<Rml::Element> focus = MCOptionalOf(Layer().Context().GetFocusElement());
+
+    if ((key == Rml::Input::KI_LEFT || key == Rml::Input::KI_RIGHT) &&
+        (InList(document->get(), ChoiceListId, focus) || InList(document->get(), ListId, focus)))
+    {
+        FocusList(key == Rml::Input::KI_LEFT);
         return true;
     }
 
@@ -1091,7 +1294,7 @@ void MCSavesMenu::OpenLoad(std::optional<MCSaves::MCCampaign> campaign, std::opt
     NextLoadCampaign = campaign;
     NextLoadPackage = std::move(package);
 
-    // Refused while another change runs: the press goes no further, and the next LOAD GAME opens on ALL.
+    // Refused while another change runs: the press goes no further, and the next LOAD GAME opens on the newest save's campaign.
     if (!MCScreenFlow::Open(MCMenuScreens::Load()))
     {
         NextLoadCampaign.reset();

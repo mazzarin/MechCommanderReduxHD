@@ -1,18 +1,27 @@
 #pragma once
 
+#include "MCTest.h"
 #include "fakes/MCFakeGamesService.h"
+#include "fakes/MCLoopbackTransport.h"
 #include "fakes/MCServiceScript.h"
+#include "network/MCInternetGame.h"
+#include "platform/MCNetSwitch.h"
 
 #include <nlohmann/json.hpp>
 
+#include <array>
+#include <chrono>
 #include <cstdint>
 #include <format>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <vector>
 
 // Where the tests click on INTERNET CONNECTION (the middles of its controls, in the screen's 640x480), its elements (the
-// LAN screen's), and the games a scripted list (fakes/MCServiceScript.h) shows: the internet screens' tests and the HD
-// menus tour share them. MULTIPLAYER (remade, stage 7) is pressed by its elements (MCTestGuest::PressInternet).
+// LAN screen's), the games a scripted list (fakes/MCServiceScript.h) shows, and an internet game hosted on the stand-in
+// service (Bob's): the internet screens' tests, the REMATCH tests and the HD menus tour share them. MULTIPLAYER (remade, stage 7) is pressed by its elements (MCTestGuest::PressInternet).
 namespace MCInternetSpots
 {
     /// <summary>
@@ -84,4 +93,86 @@ namespace MCInternetSpots
              MCServiceScript::ListedGame("W8ZE", "Next version", {"Eve"}, 6, nullptr, NewerVersion, "OC")},
             online, inGames);
     }
+
+    /// <summary>How long a link on the loopback gets to open: one that can't (relays only, and none) fails soon.</summary>
+    constexpr auto LoopbackOpen = std::chrono::milliseconds(1500);
+    /// <summary>How long Bob's game rests between its steps as it hosts.</summary>
+    constexpr auto HostStep = std::chrono::milliseconds(5);
+    /// <summary>How long Bob's game gets to be hosted on the stand-in service.</summary>
+    constexpr auto HostReady = std::chrono::seconds(10);
+
+    /// <summary>
+    /// The internet games' links on the loopback, the service never carrying one (the stand-in has no relays); one that
+    /// can't open fails after <paramref name="open"/>.
+    /// </summary>
+    inline void LinksOnLoopback(std::chrono::milliseconds open = LoopbackOpen)
+    {
+        MCInternetSetup setup = MCInternetGame::SetupNow();
+        setup.BindAddress = "127.0.0.1";
+        setup.Deadlines = {.Open = open, .Service = std::nullopt};
+        MCInternetGame::Setup(std::move(setup));
+    }
+
+    /// <summary>The game's port on its host (MCDirectPlay's), where a host's game listens.</summary>
+    constexpr uint16_t GamePort = 28800;
+
+    /// <summary>
+    /// Bob's game, on another machine (its own network, here in the process), hosted on the stand-in service, private:
+    /// none of its links relayed. It listens on the game's port, as its DirectPlay does (a host answers links then), for
+    /// connections and for searches' datagrams, answering none.
+    /// </summary>
+    struct MCBobsGame
+    {
+        MCNetSwitch Net{std::make_unique<MCLoopbackTransport>()};
+        std::unique_ptr<MCInternetGame> Game = MCInternetGame::Host(Net, false);
+        /// <summary>Its port's listener and its datagrams' socket, on its internet game's links.</summary>
+        MCSocket::Handle Listener = MCSocket::InvalidHandle;
+        MCSocket::Handle Datagrams = MCSocket::InvalidHandle;
+        /// <summary>The connections its port has taken in (<see cref="Reached"/>), kept open.</summary>
+        std::vector<MCSocket::Handle> Taken;
+        /// <summary>How many datagrams have reached its port (<see cref="Reached"/>): a search for its session each.</summary>
+        int32_t Searches = 0;
+
+        MCBobsGame()
+        {
+            REQUIRE(Game != nullptr);
+            Listener = Net.ListenTcp(GamePort);
+            REQUIRE(Listener != MCSocket::InvalidHandle);
+            Datagrams = Net.OpenUdp(GamePort);
+            REQUIRE(Datagrams != MCSocket::InvalidHandle);
+            const auto deadline = std::chrono::steady_clock::now() + HostReady;
+
+            while (Game->Update() != MCInternetGame::Stage::Ready && std::chrono::steady_clock::now() < deadline)
+            {
+                std::this_thread::sleep_for(HostStep);
+            }
+
+            REQUIRE(Game->Update() == MCInternetGame::Stage::Ready);
+        }
+
+        /// <summary>
+        /// A step of its game; whether a game has reached its port over a link: a search for its session (a datagram) or
+        /// a connection (taken in).
+        /// </summary>
+        bool Reached()
+        {
+            static_cast<void>(Game->Update());
+            MCSocket::Address from{};
+
+            if (const MCSocket::Handle stream = Net.AcceptTcp(Listener, from); stream != MCSocket::InvalidHandle)
+            {
+                Taken.push_back(stream);
+            }
+
+            constexpr size_t LargestDatagram = 2048;
+            std::array<uint8_t, LargestDatagram> datagram{};
+
+            while (Net.ReceiveFrom(Datagrams, datagram, from) > 0)
+            {
+                Searches++;
+            }
+
+            return !Taken.empty() || Searches > 0;
+        }
+    };
 }

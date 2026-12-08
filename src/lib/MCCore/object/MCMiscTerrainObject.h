@@ -42,6 +42,12 @@ public:
     /// </summary>
     int32_t Update() override;
     /// <summary>
+    /// Port-only (SPEC-memory.md's opening view): where its first update will set it, until it has; then its position.
+    /// </summary>
+    MCVector3D PlacedPosition() override;
+    /// <summary>Port-only: the place on its vertex its first update sets it at (60 pixels down the tile).</summary>
+    MCVector3D VertexPlace();
+    /// <summary>
     /// Clears the passability bits of a destroyed feature once its fire is out, draws the damage bar when selected
     /// or pointed at, and the forest-edge shape over a burnt forest tile.
     /// </summary>
