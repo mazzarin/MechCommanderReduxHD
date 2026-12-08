@@ -9221,6 +9221,8 @@ namespace
         int32_t Gesture = 0;
         int32_t LegsFrame = 0;
         bool Mirrored = false;
+        /// <summary>The print's rotation, of 16.</summary>
+        int32_t Rotation = 0;
     };
 
     /// <summary>The player's mech as the mission gave it, with its own tree (its hot spots are its type's).</summary>
@@ -9283,11 +9285,11 @@ namespace
                 }
 
                 const MCFrameOfRef facing = player.Mech->GetFrame();
-                made(MadePrint{leg, craters.Craters()[static_cast<size_t>((slot + slots - 1) % slots)].Position,
-                               player.Mech->GetPosition(),
+                const MCCraterData& crater = craters.Craters()[static_cast<size_t>((slot + slots - 1) % slots)];
+                made(MadePrint{leg, crater.Position, player.Mech->GetPosition(),
                                static_cast<float>(std::atan2(facing.I.Y, facing.I.X) / MCMoverMath::DegreesToRadians),
                                player.Actor->CurrentGesture, player.Actor->CurrentFrame[0],
-                               player.Actor->Reverse[0] != 0});
+                               player.Actor->Reverse[0] != 0, crater.Rotation});
                 slot = craters.NextSlot();
                 ++printed;
             }
@@ -9410,12 +9412,14 @@ TEST_CASE_ISOLATED("tool: --hd-footprints pictures where a walking mech's footpr
 
 /// <summary>
 /// Footprints, mission 1's mech walking eight ways: as the original made them, each foot's print two frames before its
-/// frame (its hot spot packet's), its offset turned by the facing floored to 40 degrees; with HDFootprints (OB-185), at
-/// its frame, turned as the legs are drawn (MCSpriteTree::DrawnFacing, within one of their 17 facings of the mech's
-/// way). A mirrored mech's feet swap offsets: the original took the legs as mirrored by the frame's mirroring
-/// (SetGesture's), which mirrors left of straight ahead and back though they're drawn unmirrored; HDFootprints as
-/// drawn. A print's height: the mech's, as the original made it, else (OB-280) the ground's under it, which on a slope
-/// is another (some of the walk's prints on one).
+/// frame (its hot spot packet's), its offset turned by the facing floored to 40 degrees, a mirrored mech's feet
+/// swapping offsets (the legs taken as mirrored by the frame's mirroring, SetGesture's, which mirrors left of straight
+/// ahead and back though they're drawn unmirrored). With HDFootprints (OB-185), at its frame, turned as the legs are
+/// drawn (MCSpriteTree::DrawnFacing, within one of their 17 facings of the mech's way): each foot its own offset (the
+/// feet table's where it has the foot), and drawn mirrored, the unmirrored facing's spot mirrored across the screen's
+/// upright; the print turned to the rotation nearest the legs', its drawn middle on the spot. A print's height: the
+/// mech's, as the original made it, else (OB-280) the ground's under the foot, which on a slope is another (some of the
+/// walk's prints on one).
 /// </summary>
 TEST_CASE_ISOLATED("game: with HDFootprints a walking mech's footprints land under its feet as its legs are drawn")
 {
@@ -9433,6 +9437,8 @@ TEST_CASE_ISOLATED("game: with HDFootprints a walking mech's footprints land und
     constexpr float FootScale = 20.0f;
     constexpr float OriginalStep = 40.0f;
     constexpr float LegFacing = 360.0f / 17.0f;
+    constexpr float PrintTurn = 22.5f;
+    constexpr long PrintRotations = 16;
     constexpr float Tolerance = 0.05f;
     // A foot packet's slots: the first foot's frame, x, y, then (from slot 4) the second's.
     constexpr size_t FirstFoot = 0;
@@ -9453,54 +9459,115 @@ TEST_CASE_ISOLATED("game: with HDFootprints a walking mech's footprints land und
         size_t swapped = 0;
         // Prints on a slope: the ground under them not at the mech's height.
         size_t sloped = 0;
+        // Prints of mirrored legs (HDFootprints) and of a foot the feet table has.
+        size_t mirroredPrints = 0;
+        size_t listed = 0;
 
-        WalkPrinting(player, Legs, PerLeg, step,
-                     [&](const MadePrint& made)
-                     {
-                         MCTest::Scope printScope(std::format("leg {}, facing {:.1f}", made.Leg, made.Facing));
-                         const std::span<const uint8_t> packet = FootPacket(type, made.Gesture);
-                         const int32_t early = hd != 0 ? 0 : EarlyFrames;
-                         const bool first = made.LegsFrame == FootValue<int32_t>(packet, FirstFoot) - early;
-                         const bool second = made.LegsFrame == FootValue<int32_t>(packet, SecondFoot) - early;
-                         REQUIRE(first != second);
-                         const std::optional<MCDrawnFacing> drawn =
-                             player.Tree->DrawnFacing(made.Gesture, 0, made.Facing);
-                         REQUIRE(drawn.has_value());
-                         // The actor's mirroring once the frame is drawn is the drawn one.
-                         CHECK_EQ(drawn->Mirrored, made.Mirrored);
-                         int32_t reverse = 0;
-                         float frameRate = 0.0f;
-                         player.Tree->SetGesture(made.Gesture, 0, made.Facing, reverse, frameRate);
-                         swapped += (reverse != 0) != drawn->Mirrored ? 1 : 0;
-                         const bool mirrored = hd != 0 ? drawn->Mirrored : reverse != 0;
-                         // A foot's offset: its own, or (mirrored) the other foot's.
-                         const size_t offset = (first != mirrored ? FirstFoot : SecondFoot) + 1;
-                         const float x = FootValue<float>(packet, offset);
-                         const float y = FootValue<float>(packet, offset + 1);
-                         float degrees = std::floor(made.Facing / OriginalStep) * OriginalStep;
+        WalkPrinting(
+            player, Legs, PerLeg, step,
+            [&](const MadePrint& made)
+            {
+                MCTest::Scope printScope(std::format("leg {}, facing {:.1f}", made.Leg, made.Facing));
+                const std::span<const uint8_t> packet = FootPacket(type, made.Gesture);
+                const int32_t early = hd != 0 ? 0 : EarlyFrames;
+                const bool first = made.LegsFrame == FootValue<int32_t>(packet, FirstFoot) - early;
+                const bool second = made.LegsFrame == FootValue<int32_t>(packet, SecondFoot) - early;
+                REQUIRE(first != second);
+                const std::optional<MCDrawnFacing> drawn = player.Tree->DrawnFacing(made.Gesture, 0, made.Facing);
+                REQUIRE(drawn.has_value());
+                // The actor's mirroring once the frame is drawn is the drawn one.
+                CHECK_EQ(drawn->Mirrored, made.Mirrored);
+                int32_t reverse = 0;
+                float frameRate = 0.0f;
+                player.Tree->SetGesture(made.Gesture, 0, made.Facing, reverse, frameRate);
+                swapped += (reverse != 0) != drawn->Mirrored ? 1 : 0;
+                // A foot's offset: the original's own, or (mirrored by the frame) the other foot's;
+                // HDFootprints' its own, or the feet table's.
+                const size_t own = first ? FirstFoot : SecondFoot;
+                const size_t offset = (hd != 0 || reverse == 0 ? own : FirstFoot + SecondFoot - own) + 1;
+                float x = FootValue<float>(packet, offset);
+                float y = FootValue<float>(packet, offset + 1);
+                float degrees = std::floor(made.Facing / OriginalStep) * OriginalStep;
+                bool flipped = false;
 
-                         if (hd != 0)
-                         {
-                             const float off = std::remainder(made.Facing - drawn->Degrees, 360.0f);
-                             CHECK(std::fabs(off) < LegFacing);
-                             degrees = drawn->Degrees;
-                         }
+                if (hd != 0)
+                {
+                    const float off = std::remainder(made.Facing - drawn->Degrees, 360.0f);
+                    CHECK(std::fabs(off) < LegFacing);
+                    degrees = drawn->Degrees;
 
-                         const double turn = degrees * MCMoverMath::DegreesToRadians;
-                         const auto c = static_cast<float>(std::cos(turn));
-                         const auto s = static_cast<float>(std::sin(turn));
-                         CHECK(std::fabs(made.Print.X - made.Mech.X - (c * x - s * y) * FootScale) < Tolerance);
-                         CHECK(std::fabs(made.Print.Y - made.Mech.Y - (s * x + c * y) * FootScale) < Tolerance);
-                         const float ground = MCTerrain::GetTerrainElevation(made.Print);
-                         CHECK(std::fabs(made.Print.Z - (hd != 0 ? ground : made.Mech.Z)) < Tolerance);
-                         sloped += std::fabs(ground - made.Mech.Z) >= Tolerance ? 1 : 0;
-                         ++checked;
-                     });
+                    if (const MCOptionalRef<const MCKnownFoot> known =
+                            MCKnownFootSpot(*player.Tree, made.Gesture, first ? 0 : 1, FootValue<int32_t>(packet, own)))
+                    {
+                        x = known->get().X;
+                        y = known->get().Y;
+                        ++listed;
+                    }
+
+                    // Drawn mirrored: the spot in the unmirrored facing's art, the other way round.
+                    flipped = drawn->Mirrored;
+                    degrees = flipped ? -degrees : degrees;
+                }
+
+                const double turn = degrees * MCMoverMath::DegreesToRadians;
+                const auto c = static_cast<float>(std::cos(turn));
+                const auto s = static_cast<float>(std::sin(turn));
+                MCVector2D spot((c * x - s * y) * FootScale, (s * x + c * y) * FootScale);
+                // Mirrored across the screen's upright through the mech: on the ground, x and y swapped and
+                // negated.
+                spot = flipped ? MCVector2D(-spot.Y, -spot.X) : spot;
+                mirroredPrints += flipped ? 1 : 0;
+                // The ground under the foot (with HDFootprints the print's height, so its middle is drawn on the foot).
+                const float ground =
+                    MCTerrain::GetTerrainElevation(MCVector3D(made.Mech.X + spot.X, made.Mech.Y + spot.Y, made.Mech.Z));
+
+                if (hd != 0)
+                {
+                    // Turned the nearest of the prints' 16 rotations to the legs', its drawn middle (screen
+                    // pixels from its hot spot) on the spot.
+                    const auto rotation = static_cast<int32_t>(
+                        ((std::lround(drawn->Degrees / PrintTurn) % PrintRotations) + PrintRotations) % PrintRotations);
+                    CHECK_EQ(made.Rotation, rotation);
+                    const auto print =
+                        Decode(CraterManager().Shapes()[static_cast<size_t>(type.FootprintType)], rotation);
+                    REQUIRE(print.has_value());
+                    double sumX = 0.0;
+                    double sumY = 0.0;
+                    int32_t pixels = 0;
+
+                    for (int32_t py = 0; py < print->Height; ++py)
+                    {
+                        for (int32_t px = 0; px < print->Width; ++px)
+                        {
+                            if (print->Drawn[static_cast<size_t>(py * print->Width + px)] != 0)
+                            {
+                                sumX += print->XMin + px;
+                                sumY += print->YMin + py;
+                                ++pixels;
+                            }
+                        }
+                    }
+
+                    REQUIRE(pixels > 0);
+                    const auto mx = static_cast<float>(sumX / pixels);
+                    const auto my = static_cast<float>(sumY / pixels);
+                    spot.X -= (mx / MCTerrain::ProjectionCos + my / MCTerrain::ProjectionSin) * 0.5f;
+                    spot.Y -= (mx / MCTerrain::ProjectionCos - my / MCTerrain::ProjectionSin) * 0.5f;
+                }
+
+                CHECK(std::fabs(made.Print.X - made.Mech.X - spot.X) < Tolerance);
+                CHECK(std::fabs(made.Print.Y - made.Mech.Y - spot.Y) < Tolerance);
+                CHECK(std::fabs(made.Print.Z - (hd != 0 ? ground : made.Mech.Z)) < Tolerance);
+                sloped += std::fabs(ground - made.Mech.Z) >= Tolerance ? 1 : 0;
+                ++checked;
+            });
 
         CHECK(checked >= static_cast<size_t>(Legs));
         CHECK(swapped > 0);
         CHECK(sloped > 0);
-        std::cout << std::format("  HDFootprints {}: {} prints, {} on a slope\n", hd, checked, sloped);
+        CHECK((hd == 0) == (mirroredPrints == 0));
+        std::cout << std::format("  HDFootprints {}: {} prints, {} on a slope, {} mirrored, {} from the feet table\n",
+                                 hd, checked, sloped, mirroredPrints, listed);
     }
 
     GHdFootprints = 0;
@@ -23122,4 +23189,813 @@ TEST_CASE_ISOLATED("game: the program's table holds every mech tree's strides, a
     }
 
     CHECK_EQ(trees, MCKnownStridesTable().size());
+}
+
+// The feet's spots (as drawn: HDFootprints' prints, HDStops' planted foot; sprite/MCMechStops.h's MCKnownFoot): each
+// tree's foot planted at its hot spot packet's frames in its 1998 legs art, against the packet's offsets.
+namespace
+{
+    /// <summary>The box round a legs frame's hot spot its pixels are read in: its left, top and side.</summary>
+    constexpr int32_t FeetBoxLeft = -80;
+    constexpr int32_t FeetBoxTop = -110;
+    constexpr int32_t FeetBoxSide = 160;
+    /// <summary>The frames a foot down stays put on the ground through from the frame it's looked for in, at least.</summary>
+    constexpr int32_t DownFrames = 2;
+    /// <summary>The frames from it the body stands still over in the art's own place (left out of a foot).</summary>
+    constexpr int32_t BodyFrames = 6;
+    /// <summary>The most frames a foot's stay down is followed for.</summary>
+    constexpr int32_t MostStay = 12;
+    /// <summary>The share of a foot's pixels that must stay put for it to count as still down.</summary>
+    constexpr float StayShare = 0.5f;
+    /// <summary>The fewest pixels a foot down shows.</summary>
+    constexpr int32_t LeastFootPixels = 12;
+    /// <summary>The rows up from a foot's lowest that are its sole.</summary>
+    constexpr int32_t SoleRowsUp = 5;
+    /// <summary>The frames after the packet's a foot is looked for down in, where none is down at it.</summary>
+    constexpr int32_t LateFrames = 2;
+    /// <summary>A fit's facings off by more than this many times the median (and these pixels) are left out of it.</summary>
+    constexpr float OutlierMedians = 2.0f;
+    constexpr float OutlierPixels = 4.0f;
+    /// <summary>The times the fit is made again without its outliers.</summary>
+    constexpr int32_t FitRounds = 2;
+    /// <summary>The fewest facings a fit is made from.</summary>
+    constexpr size_t LeastFitFacings = 3;
+    /// <summary>A fitted offset replaces the packet's where the art's feet lie this close to it (median, pixels)...</summary>
+    constexpr float FitsArt = 4.0f;
+    /// <summary>...and the packet's lie this much further off (median, pixels).</summary>
+    constexpr float BetterBy = 4.0f;
+    /// <summary>
+    /// ...but not where it lies this near the other foot's spot (packet units: 12 world units, about 8 pixels): the foot
+    /// the art puts down there is the other one (RefuseOtherFoot). The nearest two feet of a gesture listed lie 0.8 apart.
+    /// </summary>
+    constexpr float OtherFootUnits = 0.6f;
+    /// <summary>A foot's offset, in the packet's units, is this many world units (MCBattleMech::FootPoint's).</summary>
+    constexpr float PacketUnits = 20.0f;
+    /// <summary>The step the mech is turned by to find the legs' facings, degrees.</summary>
+    constexpr float FeetScanStep = 0.5f;
+    /// <summary>A hot spot packet: 32 bytes a gesture, each foot's frame, x and y in four 4-byte slots.</summary>
+    constexpr size_t HotSpotBytes = 32;
+    constexpr size_t SlotsAFoot = 4;
+
+    /// <summary>One unmirrored facing of a stride gesture's legs: its way, the walk a frame on the screen, its frames.</summary>
+    struct FeetFacing
+    {
+        float Degrees = 0.0f;
+        float WalkX = 0.0f;
+        float WalkY = 0.0f;
+        std::vector<std::vector<uint8_t>> Frames;
+    };
+
+    /// <summary>
+    /// The unmirrored facings of <paramref name="tree"/>'s gesture <paramref name="gesture"/> (the mirrored are their
+    /// mirror images), each frame's legs as drawn in the box round the hot spot, and the screen pixels a frame its
+    /// planted foot moves back by (the art's stride, <paramref name="metres"/>; <paramref name="mech"/> turned to each
+    /// facing for its way on the screen).
+    /// </summary>
+    std::vector<FeetFacing> UnmirroredFacings(const std::shared_ptr<MCSpriteTree>& tree, int32_t gesture,
+                                              MCBattleMech& mech, float metres)
+    {
+        constexpr float HalfTurn = 180.0f;
+        constexpr double EighthTurn = MCMoverMath::HalfPi / 2.0;
+        std::map<uint32_t, std::pair<MCGesturePacket, float>> stored;
+
+        for (float degrees = -HalfTurn; degrees < HalfTurn; degrees += FeetScanStep)
+        {
+            const std::optional<MCGesturePacket> where = tree->GesturePacket(gesture, 0, degrees);
+            const std::optional<MCDrawnFacing> drawn = tree->DrawnFacing(gesture, 0, degrees);
+
+            if (where.has_value() && drawn.has_value() && !drawn->Mirrored && !where->Reverse)
+            {
+                stored.emplace(where->Packet, std::pair{*where, drawn->Degrees});
+            }
+        }
+
+        std::vector<FeetFacing> facings;
+        const auto played = static_cast<int32_t>(tree->Gestures[static_cast<size_t>(gesture)].NumFrames);
+
+        for (const auto& [packet, value] : stored)
+        {
+            const auto& [where, degrees] = value;
+            const std::shared_ptr<MCShape> shape = SpriteManager()->GetMechShapeData(
+                tree->FileNumbers[where.FilePart], where.Packet, where.FilePart, Turn, tree, true);
+            REQUIRE(shape != nullptr);
+            REQUIRE(VfxIsShapeTable(shape->FrameList()));
+            const int32_t count = VfxShapeCount(shape->FrameList());
+            FeetFacing facing;
+            facing.Degrees = degrees;
+
+            for (int32_t frame = 0; frame < played; ++frame)
+            {
+                const auto art = Decode(shape->FrameList(), std::min(frame, count - 1));
+                REQUIRE(art.has_value());
+                std::vector<uint8_t> box(static_cast<size_t>(FeetBoxSide * FeetBoxSide), 0);
+
+                for (int32_t y = 0; y < art->Height; ++y)
+                {
+                    for (int32_t x = 0; x < art->Width; ++x)
+                    {
+                        const int32_t bx = x + art->XMin - FeetBoxLeft;
+                        const int32_t by = y + art->YMin - FeetBoxTop;
+
+                        if (bx >= 0 && by >= 0 && bx < FeetBoxSide && by < FeetBoxSide &&
+                            art->Drawn[static_cast<size_t>(y * art->Width + x)] != 0)
+                        {
+                            box[static_cast<size_t>(by * FeetBoxSide + bx)] = 1;
+                        }
+                    }
+                }
+
+                facing.Frames.push_back(std::move(box));
+            }
+
+            // The way it walks on the screen (MCBattleMech's update walks along its frame's -j turned an eighth).
+            MCTestGame::FaceMech(mech, degrees);
+            MCFrameOfRef turned = mech.GetFrame();
+            MCMoverMath::RotateAboutK(turned, static_cast<float>(std::sin(EighthTurn)),
+                                      static_cast<float>(std::cos(EighthTurn)));
+            const MCVector3D at = mech.GetPosition();
+            const MCVector2D from = MCTerrain::ProjectTerrainUnrounded(at);
+            const MCVector2D ahead =
+                MCTerrain::ProjectTerrainUnrounded(MCVector3D(at.X - turned.J.X, at.Y - turned.J.Y, at.Z));
+            const float units = metres * WorldUnitsPerMeter;
+            facing.WalkX = (ahead.X - from.X) * units;
+            facing.WalkY = (ahead.Y - from.Y) * units;
+            facings.push_back(std::move(facing));
+        }
+
+        return facings;
+    }
+
+    /// <summary>
+    /// The pixels of <paramref name="facing"/>'s frame <paramref name="start"/> that stay put on the ground (moving
+    /// back by the walk a frame) through <paramref name="frames"/> frames on.
+    /// </summary>
+    std::vector<uint8_t> StillOnGround(const FeetFacing& facing, int32_t start, int32_t frames)
+    {
+        const auto count = static_cast<int32_t>(facing.Frames.size());
+        std::vector<uint8_t> still(facing.Frames[0].size(), 1);
+
+        for (int32_t step = 0; step <= frames; ++step)
+        {
+            const std::vector<uint8_t>& frame =
+                facing.Frames[static_cast<size_t>(((start + step) % count + count) % count)];
+            const auto dx = static_cast<int32_t>(std::lround(static_cast<float>(step) * facing.WalkX));
+            const auto dy = static_cast<int32_t>(std::lround(static_cast<float>(step) * facing.WalkY));
+
+            for (int32_t y = 0; y < FeetBoxSide; ++y)
+            {
+                for (int32_t x = 0; x < FeetBoxSide; ++x)
+                {
+                    const int32_t fx = x - dx;
+                    const int32_t fy = y - dy;
+                    uint8_t& cell = still[static_cast<size_t>(y * FeetBoxSide + x)];
+                    cell = cell != 0 && fx >= 0 && fy >= 0 && fx < FeetBoxSide && fy < FeetBoxSide &&
+                                   frame[static_cast<size_t>(fy * FeetBoxSide + fx)] != 0
+                               ? 1
+                               : 0;
+                }
+            }
+        }
+
+        return still;
+    }
+
+    /// <summary>
+    /// <paramref name="facing"/>'s feet down at frame <paramref name="start"/>: patches (4-connected, of
+    /// <see cref="LeastFootPixels"/> or more) staying put on the ground <see cref="DownFrames"/> frames, not standing
+    /// still with the body over <see cref="BodyFrames"/>.
+    /// </summary>
+    std::vector<std::vector<uint8_t>> FeetDown(const FeetFacing& facing, int32_t start)
+    {
+        std::vector<uint8_t> down = StillOnGround(facing, start, DownFrames);
+        const auto count = static_cast<int32_t>(facing.Frames.size());
+
+        for (size_t cell = 0; cell < down.size(); ++cell)
+        {
+            bool body = true;
+
+            for (int32_t step = 0; step <= BodyFrames && body; ++step)
+            {
+                body = facing.Frames[static_cast<size_t>(((start + step) % count + count) % count)][cell] != 0;
+            }
+
+            down[cell] = down[cell] != 0 && !body ? 1 : 0;
+        }
+
+        std::vector<std::vector<uint8_t>> feet;
+        std::vector<uint8_t> seen(down.size(), 0);
+
+        for (int32_t seed = 0; seed < FeetBoxSide * FeetBoxSide; ++seed)
+        {
+            if (down[static_cast<size_t>(seed)] == 0 || seen[static_cast<size_t>(seed)] != 0)
+            {
+                continue;
+            }
+
+            std::vector<uint8_t> patch(down.size(), 0);
+            std::vector<int32_t> stack{seed};
+            seen[static_cast<size_t>(seed)] = 1;
+            int32_t pixels = 0;
+
+            while (!stack.empty())
+            {
+                const int32_t cell = stack.back();
+                stack.pop_back();
+                patch[static_cast<size_t>(cell)] = 1;
+                ++pixels;
+                const int32_t x = cell % FeetBoxSide;
+                const int32_t y = cell / FeetBoxSide;
+
+                for (const auto [nx, ny] :
+                     {std::pair{x - 1, y}, std::pair{x + 1, y}, std::pair{x, y - 1}, std::pair{x, y + 1}})
+                {
+                    const int32_t next = ny * FeetBoxSide + nx;
+
+                    if (nx >= 0 && ny >= 0 && nx < FeetBoxSide && ny < FeetBoxSide &&
+                        down[static_cast<size_t>(next)] != 0 && seen[static_cast<size_t>(next)] == 0)
+                    {
+                        seen[static_cast<size_t>(next)] = 1;
+                        stack.push_back(next);
+                    }
+                }
+            }
+
+            if (pixels >= LeastFootPixels)
+            {
+                feet.push_back(std::move(patch));
+            }
+        }
+
+        return feet;
+    }
+
+    /// <summary>The frames <paramref name="foot"/> stays down on the ground from <paramref name="start"/> (most of it).</summary>
+    int32_t StaysDown(const FeetFacing& facing, int32_t start, const std::vector<uint8_t>& foot)
+    {
+        const auto pixels = static_cast<float>(std::ranges::count(foot, uint8_t{1}));
+        int32_t frames = DownFrames;
+
+        while (frames < MostStay)
+        {
+            const std::vector<uint8_t> still = StillOnGround(facing, start, frames + 1);
+            size_t staying = 0;
+
+            for (size_t cell = 0; cell < foot.size(); ++cell)
+            {
+                staying += foot[cell] != 0 && still[cell] != 0 ? 1 : 0;
+            }
+
+            if (static_cast<float>(staying) < StayShare * pixels)
+            {
+                break;
+            }
+
+            ++frames;
+        }
+
+        return frames;
+    }
+
+    /// <summary>
+    /// Where <paramref name="facing"/>'s foot down at frame <paramref name="frame"/> stands: the middle of its sole
+    /// (its lowest <see cref="SoleRowsUp"/> rows), screen pixels from the hot spot. Both feet down, the one staying
+    /// down longer (just come down); none down there, a frame or two on (<see cref="LateFrames"/>), its sole moved back
+    /// to where it stands at <paramref name="frame"/>. None where no foot is down.
+    /// </summary>
+    std::optional<MCVector2D> FootDownAt(const FeetFacing& facing, int32_t frame)
+    {
+        for (int32_t late = 0; late <= LateFrames; ++late)
+        {
+            const std::vector<std::vector<uint8_t>> feet = FeetDown(facing, frame + late);
+
+            if (feet.empty())
+            {
+                continue;
+            }
+
+            const std::vector<uint8_t>* chosen = nullptr;
+            std::pair<int32_t, int64_t> best{-1, 0};
+
+            for (const std::vector<uint8_t>& foot : feet)
+            {
+                const std::pair<int32_t, int64_t> rank{StaysDown(facing, frame + late, foot),
+                                                       std::ranges::count(foot, uint8_t{1})};
+
+                if (rank > best)
+                {
+                    best = rank;
+                    chosen = &foot;
+                }
+            }
+
+            int32_t lowest = -1;
+
+            for (size_t cell = 0; cell < chosen->size(); ++cell)
+            {
+                lowest = (*chosen)[cell] != 0 ? std::max(lowest, static_cast<int32_t>(cell) / FeetBoxSide) : lowest;
+            }
+
+            double sumX = 0.0;
+            double sumY = 0.0;
+            int32_t sole = 0;
+
+            for (size_t cell = 0; cell < chosen->size(); ++cell)
+            {
+                const int32_t y = static_cast<int32_t>(cell) / FeetBoxSide;
+
+                if ((*chosen)[cell] != 0 && y >= lowest - SoleRowsUp)
+                {
+                    sumX += static_cast<double>(static_cast<int32_t>(cell) % FeetBoxSide + FeetBoxLeft);
+                    sumY += static_cast<double>(y + FeetBoxTop);
+                    ++sole;
+                }
+            }
+
+            return MCVector2D{static_cast<float>(sumX / sole) - static_cast<float>(late) * facing.WalkX,
+                              static_cast<float>(sumY / sole) - static_cast<float>(late) * facing.WalkY};
+        }
+
+        return std::nullopt;
+    }
+
+    /// <summary>Where an offset (the packet's units) turned by <paramref name="degrees"/> lies on the screen from the mech.</summary>
+    MCVector2D FootOnScreen(float x, float y, float degrees)
+    {
+        const double turn = degrees * MCMoverMath::DegreesToRadians;
+        const auto c = static_cast<float>(std::cos(turn));
+        const auto s = static_cast<float>(std::sin(turn));
+        const float wx = (c * x - s * y) * PacketUnits;
+        const float wy = (s * x + c * y) * PacketUnits;
+        return {(wx + wy) * MCTerrain::ProjectionCos, (wx - wy) * MCTerrain::ProjectionSin};
+    }
+
+    /// <summary>The offset (the packet's units) whose spots on the screen lie nearest <paramref name="seen"/>'s, least squares.</summary>
+    std::optional<std::pair<float, float>> FitFoot(std::span<const std::pair<float, MCVector2D>> seen)
+    {
+        double a11 = 0.0;
+        double a12 = 0.0;
+        double a22 = 0.0;
+        double b1 = 0.0;
+        double b2 = 0.0;
+
+        for (const auto& [degrees, at] : seen)
+        {
+            const MCVector2D ux = FootOnScreen(1.0f, 0.0f, degrees);
+            const MCVector2D uy = FootOnScreen(0.0f, 1.0f, degrees);
+            a11 += ux.X * ux.X + ux.Y * ux.Y;
+            a12 += ux.X * uy.X + ux.Y * uy.Y;
+            a22 += uy.X * uy.X + uy.Y * uy.Y;
+            b1 += ux.X * at.X + ux.Y * at.Y;
+            b2 += uy.X * at.X + uy.Y * at.Y;
+        }
+
+        const double determinant = a11 * a22 - a12 * a12;
+
+        if (seen.size() < LeastFitFacings || !(std::fabs(determinant) > 0.0))
+        {
+            return std::nullopt;
+        }
+
+        return std::pair{static_cast<float>((a22 * b1 - a12 * b2) / determinant),
+                         static_cast<float>((a11 * b2 - a12 * b1) / determinant)};
+    }
+
+    /// <summary>The middle value of <paramref name="values"/>.</summary>
+    float Median(std::vector<float> values)
+    {
+        REQUIRE(!values.empty());
+        std::ranges::sort(values);
+        const size_t half = values.size() / 2;
+        return values.size() % 2 != 0 ? values[half] : (values[half - 1] + values[half]) * 0.5f;
+    }
+
+    /// <summary>A foot of a stride gesture: its packet's frame and offset, the art's spots, the offset fitted to them.</summary>
+    struct ArtFoot
+    {
+        int32_t Frame = 0;
+        float PacketX = 0.0f;
+        float PacketY = 0.0f;
+        /// <summary>The facings the art shows it down in.</summary>
+        size_t Seen = 0;
+        size_t Facings = 0;
+        std::optional<std::pair<float, float>> Fitted;
+        /// <summary>The art's spots' median distance from the fitted offset's and the packet's, pixels.</summary>
+        float FitOff = 0.0f;
+        float PacketOff = 0.0f;
+        /// <summary>The fitted offset replaces the packet's (MCKnownFoot).</summary>
+        bool Corrects = false;
+        /// <summary>The fitted offset lay on the other foot's spot, so isn't used (RefuseOtherFoot).</summary>
+        bool OnOtherFoot = false;
+    };
+
+    /// <summary>
+    /// Foot <paramref name="foot"/> of <paramref name="tree"/>'s gesture <paramref name="gesture"/> in its 1998 legs art,
+    /// against its hot spot packet (<paramref name="packets"/>, the tree's mech type's): where the art puts the foot
+    /// down at the packet's frame in each unmirrored facing (FootDownAt), the offset fitted to them (made again
+    /// without the facings far off it), and whether it replaces the packet's: the art's feet lie within
+    /// <see cref="FitsArt"/> of it and the packet's <see cref="BetterBy"/> further off (median pixels).
+    /// </summary>
+    ArtFoot MeasureArtFoot(std::span<const FeetFacing> facings, std::span<const uint8_t> packet, int32_t foot)
+    {
+        ArtFoot measured;
+        const size_t own = static_cast<size_t>(foot) * SlotsAFoot;
+        measured.Frame = FootValue<int32_t>(packet, own);
+        measured.PacketX = FootValue<float>(packet, own + 1);
+        measured.PacketY = FootValue<float>(packet, own + 2);
+        measured.Facings = facings.size();
+        std::vector<std::pair<float, MCVector2D>> seen;
+
+        for (const FeetFacing& facing : facings)
+        {
+            if (const std::optional<MCVector2D> at = FootDownAt(facing, measured.Frame); at.has_value())
+            {
+                seen.emplace_back(facing.Degrees, *at);
+            }
+        }
+
+        measured.Seen = seen.size();
+        const auto off = [&](float x, float y)
+        {
+            std::vector<float> distances;
+
+            for (const auto& [degrees, at] : seen)
+            {
+                const MCVector2D spot = FootOnScreen(x, y, degrees);
+                distances.push_back(std::hypot(spot.X - at.X, spot.Y - at.Y));
+            }
+
+            return distances;
+        };
+
+        std::vector<std::pair<float, MCVector2D>> kept = seen;
+        measured.Fitted = FitFoot(kept);
+
+        for (int32_t round = 0; round < FitRounds && measured.Fitted.has_value(); ++round)
+        {
+            const std::vector<float> distances = off(measured.Fitted->first, measured.Fitted->second);
+            const float limit = std::max(OutlierMedians * Median(distances), OutlierPixels);
+            kept.clear();
+
+            for (size_t index = 0; index < seen.size(); ++index)
+            {
+                if (distances[index] <= limit)
+                {
+                    kept.push_back(seen[index]);
+                }
+            }
+
+            if (const std::optional<std::pair<float, float>> again = FitFoot(kept); again.has_value())
+            {
+                measured.Fitted = again;
+            }
+        }
+
+        if (!measured.Fitted.has_value())
+        {
+            return measured;
+        }
+
+        measured.FitOff = Median(off(measured.Fitted->first, measured.Fitted->second));
+        measured.PacketOff = Median(off(measured.PacketX, measured.PacketY));
+        measured.Corrects = measured.FitOff <= FitsArt && measured.PacketOff - measured.FitOff >= BetterBy;
+        return measured;
+    }
+
+    /// <summary>
+    /// Each mech tree's hot spot files, by the tree's packet in the sprite PAK, from the mech types in the object packets
+    /// (object2.pak): a type's "ObjectType" Appearance is its tree, its "HotSpots" HotSpotFileName the file
+    /// (MCBattleMechType::LoadHotSpots). A tree isn't always its file's name (thor's), and some trees draw several
+    /// types, each with its own file (lower case).
+    /// </summary>
+    std::map<int32_t, std::set<std::string>> MechHotSpotFiles()
+    {
+        constexpr uint32_t MechTreeType = 0x01000000u;
+        constexpr uint32_t AppearanceKind = 0xff000000u;
+        std::map<int32_t, std::set<std::string>> files;
+        MCPacketFile pak;
+        REQUIRE(pak.Open(GamePath(ObjectPath, "object2", ".pak")) == 0);
+
+        for (int32_t packet = 0; packet < pak.GetNumPackets(); ++packet)
+        {
+            MCFitIniFile fit;
+
+            if (pak.SeekPacket(packet) != 0 || pak.GetPacketSize() == 0 ||
+                fit.Open(pak, static_cast<uint32_t>(pak.GetPacketSize())) != 0 || fit.SeekBlock("ObjectType") != 0)
+            {
+                continue;
+            }
+
+            const MCFitResult<int32_t> appearance = fit.Read<int32_t>("Appearance");
+
+            if (!appearance.has_value() || (static_cast<uint32_t>(*appearance) & AppearanceKind) != MechTreeType ||
+                fit.SeekBlock("HotSpots") != 0)
+            {
+                continue;
+            }
+
+            if (MCFitResult<std::string> file = fit.Read<std::string>("HotSpotFileName"); file.has_value())
+            {
+                std::ranges::transform(*file, file->begin(), [](char c)
+                                       { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+                files[static_cast<int32_t>(static_cast<uint32_t>(*appearance) & ~AppearanceKind)].insert(*file);
+            }
+        }
+
+        return files;
+    }
+
+    /// <summary>
+    /// The hot spot packets in the mech hot spot file <paramref name="file"/> (shapes/&lt;file&gt;.inf, .hsp, as
+    /// MCBattleMechType::LoadHotSpots reads them); none where it has none.
+    /// </summary>
+    std::optional<std::vector<uint8_t>> TreeHotSpots(std::string_view file)
+    {
+        MCFitIniFile info;
+
+        if (info.Open(GamePath(ShapesPath, file, ".inf")) != 0 || info.SeekBlock("Info") != 0)
+        {
+            return std::nullopt;
+        }
+
+        MCFitReader read(info);
+        uint32_t packets = 0;
+        read.Value("numHotSpotPackets", packets);
+        MCPacketFile hotSpots;
+
+        if (read.Failed() || hotSpots.Open(GamePath(ShapesPath, file, ".hsp")) != 0 ||
+            hotSpots.SeekPacket(static_cast<int32_t>(packets)) != 0 ||
+            static_cast<size_t>(hotSpots.GetPacketSize()) != packets * HotSpotBytes)
+        {
+            return std::nullopt;
+        }
+
+        std::vector<uint8_t> data(packets * HotSpotBytes);
+        REQUIRE(hotSpots.ReadPacket(static_cast<int32_t>(packets), data) == static_cast<int32_t>(data.size()));
+        return data;
+    }
+
+    /// <summary>
+    /// Refuses a gesture's fitted offset that lies within <see cref="OtherFootUnits"/> of its other foot's spot (that
+    /// foot's fitted offset where it's used, else its packet's): the foot the art puts down at the packet's frame is the
+    /// other one, still planted, and the table would print both feet's prints on it, none on this one (the Vulture's
+    /// walk: its right foot comes down at frame 26, the first foot's, and still stands at frame 2, the second's).
+    /// </summary>
+    void RefuseOtherFoot(std::array<ArtFoot, 2>& feet)
+    {
+        const auto spot = [](const ArtFoot& foot)
+        { return foot.Corrects ? *foot.Fitted : std::pair{foot.PacketX, foot.PacketY}; };
+        std::array<bool, 2> onOther{};
+
+        for (size_t foot = 0; foot < feet.size(); ++foot)
+        {
+            if (feet[foot].Corrects)
+            {
+                const auto [x, y] = *feet[foot].Fitted;
+                const auto [otherX, otherY] = spot(feet[1 - foot]);
+                onOther[foot] = std::hypot(x - otherX, y - otherY) < OtherFootUnits;
+            }
+        }
+
+        for (size_t foot = 0; foot < feet.size(); ++foot)
+        {
+            feet[foot].Corrects = feet[foot].Corrects && !onOther[foot];
+            feet[foot].OnOtherFoot = onOther[foot];
+        }
+    }
+
+    /// <summary>
+    /// A foot of a mech tree's walk or run measured in its art (MeasureArtFoot) against one of its types' hot spot files'
+    /// packets, for the table's tool and test.
+    /// </summary>
+    struct TreeFeet
+    {
+        std::string Tree;
+        std::string File;
+        uint64_t ArtHash = 0;
+        int32_t Gesture = 0;
+        int32_t Foot = 0;
+        ArtFoot Measured;
+    };
+
+    /// <summary>
+    /// Every foot of every mech tree's walk and run against each of its types' hot spot files (a tree no type draws,
+    /// and a file the game hasn't, left out); mission 1's mech turned to see each facing's way on the screen.
+    /// </summary>
+    std::vector<TreeFeet> MeasureEveryTreesFeet()
+    {
+        MCBattleMech& mech = *OwnPlayerMech().Mech;
+        const std::map<int32_t, std::set<std::string>> files = MechHotSpotFiles();
+        std::vector<TreeFeet> every;
+
+        for (const auto& [name, packet] : MCTestGame::MechTrees())
+        {
+            MCTest::Scope scope(name);
+            const auto treeFiles = files.find(packet);
+
+            if (treeFiles == files.end())
+            {
+                continue;
+            }
+
+            const std::shared_ptr<MCSpriteTree> tree = MCTestGame::FindMechTree(name);
+            REQUIRE(tree != nullptr);
+            const uint64_t hash = MCStopsArtHash(*tree);
+
+            for (const int32_t gesture : {MCStopGesture::Walk, MCStopGesture::Run})
+            {
+                const std::optional<float> metres = MCDrawnStrideMetres(*tree, gesture);
+                REQUIRE(metres.has_value());
+                const std::vector<FeetFacing> facings = UnmirroredFacings(tree, gesture, mech, *metres);
+                const uint32_t index = MCMechActor::GetHotSpotIndex(static_cast<uint32_t>(gesture));
+
+                for (const std::string& file : treeFiles->second)
+                {
+                    MCTest::Scope fileScope(file);
+                    const std::optional<std::vector<uint8_t>> hotSpots = TreeHotSpots(file);
+
+                    // A type whose files the game hasn't (pu, the cougar's), which no mission could load.
+                    if (!hotSpots.has_value())
+                    {
+                        continue;
+                    }
+
+                    REQUIRE((index + 1) * HotSpotBytes <= hotSpots->size());
+                    const std::span<const uint8_t> footPacket =
+                        std::span<const uint8_t>(*hotSpots).subspan(index * HotSpotBytes, HotSpotBytes);
+
+                    std::array<ArtFoot, 2> feet = {MeasureArtFoot(facings, footPacket, 0),
+                                                   MeasureArtFoot(facings, footPacket, 1)};
+                    RefuseOtherFoot(feet);
+
+                    for (const int32_t foot : {0, 1})
+                    {
+                        every.push_back({tree->Name, file, hash, gesture, foot, feet[static_cast<size_t>(foot)]});
+                    }
+                }
+            }
+        }
+
+        return every;
+    }
+
+    /// <summary>
+    /// The table's feet among <paramref name="every"/>: each tree's foot at a frame some type's packet misses, once
+    /// (the types drawn by one tree share its art, so its fit).
+    /// </summary>
+    std::vector<const TreeFeet*> TableFeet(const std::vector<TreeFeet>& every)
+    {
+        std::vector<const TreeFeet*> table;
+
+        for (const TreeFeet& feet : every)
+        {
+            const bool listed =
+                std::ranges::any_of(table,
+                                    [&](const TreeFeet* entry)
+                                    {
+                                        return entry->ArtHash == feet.ArtHash && entry->Gesture == feet.Gesture &&
+                                               entry->Foot == feet.Foot && entry->Measured.Frame == feet.Measured.Frame;
+                                    });
+
+            if (feet.Measured.Corrects && !listed)
+            {
+                table.push_back(&feet);
+            }
+        }
+
+        return table;
+    }
+} // namespace
+
+/// <summary>
+/// Tool: <c>--mech-feet-table &lt;file&gt;</c> measures where every mech tree's walk and run put each foot down in its
+/// 1998 legs art against its types' hot spot packets (MeasureArtFoot), and writes the program's table of the feet
+/// whose packet misses the art (sprite/MCMechFeetKnown.h), each by its tree's art's hash; a line a foot on the way.
+/// </summary>
+TEST_CASE_ISOLATED("tool: --mech-feet-table writes the feet whose hot spot packets miss their legs art")
+{
+    const std::optional<std::string_view> out = MCTest::Option("mech-feet-table");
+
+    if (!out.has_value() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    // A float as a C++ literal: its shortest digits, with a point (3 would read as an int's 3f).
+    const auto literal = [](float value)
+    {
+        std::string digits = std::format("{}", value);
+        return digits.find_first_of(".e") == std::string::npos ? digits + ".0f" : digits + "f";
+    };
+
+    std::cout << "tree             file gait foot frame  packet          art's fit       seen  off: packet  fit\n";
+    const std::vector<TreeFeet> every = MeasureEveryTreesFeet();
+
+    for (const TreeFeet& feet : every)
+    {
+        const ArtFoot& foot = feet.Measured;
+        const std::pair<float, float> fitted = foot.Fitted.value_or(std::pair{0.0f, 0.0f});
+        std::cout << std::format(
+            "{:<16} {:>4} {:>4} {:>4} {:>5}  ({:+.2f},{:+.2f})  ({:+.2f},{:+.2f})  {}/{}  {:>11.1f} {:>4.1f}{}\n",
+            feet.Tree, feet.File, feet.Gesture == MCStopGesture::Walk ? "walk" : "run", feet.Foot, foot.Frame,
+            foot.PacketX, foot.PacketY, fitted.first, fitted.second, foot.Seen, foot.Facings, foot.PacketOff,
+            foot.FitOff,
+            foot.Corrects      ? "  corrected"
+            : foot.OnOtherFoot ? "  on the other foot"
+                               : "");
+    }
+
+    std::string rows;
+
+    for (const TreeFeet* feet : TableFeet(every))
+    {
+        rows += std::format("        {{\"{}\", 0x{:016x}ull, {}, {}, {}, {}, {}}},\n", feet->Tree, feet->ArtHash,
+                            feet->Gesture, feet->Foot, feet->Measured.Frame, literal(feet->Measured.Fitted->first),
+                            literal(feet->Measured.Fitted->second));
+    }
+
+    std::ofstream file{std::filesystem::path(*out)};
+    file << "#pragma once\n\n"
+            "// Port-only (as drawn): the feet whose mech type's hot spot packet misses its legs art "
+            "(sprite/MCMechStops.h's\n"
+            "// MCKnownFoot), measured from the game's art by mc_tests --mech-feet-table (tests/HdArtTests.cpp), which "
+            "writes this\n"
+            "// file. Don't edit it.\n\n"
+            "#include \"sprite/MCMechStops.h\"\n\n"
+            "/// <summary>The feet the table corrects, by their trees' art's hash (MCStopsArtHash).</summary>\n"
+            "inline auto MCMechFeetKnown() -> const std::vector<MCKnownFoot>&\n"
+            "{\n"
+         << (rows.empty() ? "    static const std::vector<MCKnownFoot> known = {};\n"
+                          : "    static const std::vector<MCKnownFoot> known = {\n" + rows + "    };\n")
+         << "\n"
+            "    return known;\n"
+            "}\n";
+    REQUIRE(file.good());
+}
+
+/// <summary>
+/// The table holds every foot of every mech tree's walk and run at a frame where one of its types' hot spot packets
+/// misses its legs art, as measured (MeasureArtFoot), and no other: a tree whose art or packets changed fails here
+/// until the table is made again (mc_tests --mech-feet-table). A tree's packets are its types' hot spot files'
+/// (MechHotSpotFiles; mission 1's mech's checked against its type's); the types one tree draws share its art's fit. As
+/// measured 7 Dec the packets of some feet put them on the other foot or behind the mech (the Masakari's run, 31 and 34
+/// pixels off), which the table's offsets bring to within a few pixels.
+/// </summary>
+TEST_CASE_ISOLATED("game: the program's feet table holds every foot whose hot spot packet misses its legs art")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const PlayerMech own = OwnPlayerMech();
+    const std::map<int32_t, std::set<std::string>> files = MechHotSpotFiles();
+    const std::vector<std::pair<std::string, int32_t>> trees = MCTestGame::MechTrees();
+    const auto ownTree = std::ranges::find(trees, own.Tree->Name, &std::pair<std::string, int32_t>::first);
+    REQUIRE(ownTree != trees.end());
+    REQUIRE(files.contains(ownTree->second));
+    CHECK(std::ranges::any_of(files.at(ownTree->second), [&](const std::string& file)
+                              { return TreeHotSpots(file) == own.Mech->TypeAs<MCBattleMechType>().HotSpotData; }));
+    constexpr float Tolerance = 0.001f;
+    const std::vector<TreeFeet> every = MeasureEveryTreesFeet();
+    const std::vector<const TreeFeet*> expected = TableFeet(every);
+    CHECK_EQ(expected.size(), MCKnownFeetTable().size());
+
+    for (const TreeFeet& feet : every)
+    {
+        MCTest::Scope scope(std::format("{} ({}) gesture {} foot {}", feet.Tree, feet.File, feet.Gesture, feet.Foot));
+        const ArtFoot& foot = feet.Measured;
+        const auto known = std::ranges::find_if(MCKnownFeetTable(),
+                                                [&](const MCKnownFoot& entry)
+                                                {
+                                                    return entry.ArtHash == feet.ArtHash &&
+                                                           entry.Gesture == feet.Gesture && entry.Foot == feet.Foot &&
+                                                           entry.Frame == foot.Frame;
+                                                });
+        // A foot whose packet misses is listed; one whose packet fits may be (another type's packet misses there).
+        CHECK((known != MCKnownFeetTable().end() || !foot.Corrects));
+
+        if (known == MCKnownFeetTable().end())
+        {
+            continue;
+        }
+
+        REQUIRE(foot.Fitted.has_value());
+        CHECK_EQ(known->Tree, feet.Tree);
+        CHECK(std::fabs(known->X - foot.Fitted->first) <= Tolerance);
+        CHECK(std::fabs(known->Y - foot.Fitted->second) <= Tolerance);
+        CHECK(foot.FitOff <= FitsArt);
+    }
+
+    // The game finds each row by its tree's art (MCKnownFootSpot, as DrawnFeet asks).
+    for (const MCKnownFoot& row : MCKnownFeetTable())
+    {
+        MCTest::Scope scope(std::format("{} gesture {} foot {} frame {}", row.Tree, row.Gesture, row.Foot, row.Frame));
+        const std::shared_ptr<MCSpriteTree> tree = MCTestGame::FindMechTree(row.Tree);
+        REQUIRE(tree != nullptr);
+        const MCOptionalRef<const MCKnownFoot> found = MCKnownFootSpot(*tree, row.Gesture, row.Foot, row.Frame);
+        REQUIRE(found.has_value());
+        CHECK_EQ(&found->get(), &row);
+    }
 }

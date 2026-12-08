@@ -2934,6 +2934,9 @@
     <ClInclude Include="sprite\MCMechActor.h">
       <Filter>sprite</Filter>
     </ClInclude>
+    <ClInclude Include="sprite\MCMechFeetKnown.h">
+      <Filter>sprite</Filter>
+    </ClInclude>
     <ClInclude Include="sprite\MCMechStops.h">
       <Filter>sprite</Filter>
     </ClInclude>

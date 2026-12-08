@@ -5,6 +5,7 @@
 #include "platform/MCFrameLog.h"
 #include "sprite/MCHdArt.h"
 #include "sprite/MCMechStopsKnown.h"
+#include "sprite/MCMechFeetKnown.h"
 #include "sprite/MCMechStridesKnown.h"
 #include "sprite/MCPackRecords.h"
 #include "sprite/MCShape.h"
@@ -1129,6 +1130,38 @@ auto MCDrawnStrideMetres(MCSpriteTree& tree, int32_t gesture) -> std::optional<f
 
     const float metres = gesture == MCStopGesture::Walk ? known->WalkMetres : known->RunMetres;
     return metres > 0.0f ? std::optional(metres) : std::nullopt;
+}
+
+auto MCKnownFeetTable() -> std::span<const MCKnownFoot>
+{
+    return MCMechFeetKnown();
+}
+
+auto MCKnownFootSpot(MCSpriteTree& tree, int32_t gesture, int32_t foot, int32_t frame)
+    -> MCOptionalRef<const MCKnownFoot>
+{
+    if (gesture != MCStopGesture::Walk && gesture != MCStopGesture::Run)
+    {
+        return std::nullopt;
+    }
+
+    MCPrepareStops(tree);
+
+    if (!tree.StopsLookedUpBy.has_value())
+    {
+        return std::nullopt;
+    }
+
+    for (const MCKnownFoot& known : MCKnownFeetTable())
+    {
+        if (known.ArtHash == *tree.StopsLookedUpBy && known.Gesture == gesture && known.Foot == foot &&
+            known.Frame == frame)
+        {
+            return known;
+        }
+    }
+
+    return std::nullopt;
 }
 
 auto MCFindKnownStops(uint64_t artHash) -> MCOptionalRef<const MCKnownStops>

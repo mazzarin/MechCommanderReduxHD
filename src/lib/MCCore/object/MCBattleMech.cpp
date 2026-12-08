@@ -14,6 +14,7 @@
 #include "engine/MCElementBuffer.h"
 #include "engine/MCCraterManager.h"
 #include "vfx/MCVfxFunctions.h"
+#include "vfx/MCVfxShapeRuns.h"
 #include "gui/MCGuiSystem.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFatal.h"
@@ -1039,21 +1040,66 @@ namespace
     }
 
     /// <summary>
+    /// Port-only (HDFootprints): the middle of the pixels footprint <paramref name="printType"/> draws at rotation
+    /// <paramref name="direction"/>, screen pixels from its hot spot; none (0, 0) for a print the crater shapes haven't.
+    /// </summary>
+    MCVector2D PrintMiddle(int32_t printType, int32_t direction)
+    {
+        const std::span<const std::vector<uint8_t>> prints = CraterManager().Shapes();
+
+        if (printType < 0 || static_cast<size_t>(printType) >= prints.size())
+        {
+            return {};
+        }
+
+        double sumX = 0.0;
+        double sumY = 0.0;
+        int64_t pixels = 0;
+        VfxShapeRuns(prints[static_cast<size_t>(printType)], direction,
+                     [&](int32_t x, int32_t y, int32_t count, std::span<const uint8_t>)
+                     {
+                         // A run's pixels x .. x + count - 1: their middle, count times.
+                         sumX += (static_cast<double>(x) + static_cast<double>(count - 1) * 0.5) * count;
+                         sumY += static_cast<double>(y) * count;
+                         pixels += count;
+                     });
+
+        if (pixels == 0)
+        {
+            return {};
+        }
+
+        return {static_cast<float>(sumX / static_cast<double>(pixels)),
+                static_cast<float>(sumY / static_cast<double>(pixels))};
+    }
+
+    /// <summary>
     /// Leaves a footprint where <paramref name="foot"/> steps, its offset turned by -<paramref name="angle"/> degrees,
     /// rotation <paramref name="direction"/> (of 16), with a step sound. Port-only (HD particles, HD weather): the foot
     /// splashes in water or a puddle.
     /// </summary>
     void MakeFootprint(MCBattleMech& mech, const MCFootStep& foot, float angle, int32_t direction)
     {
-        MCVector3D printPos = mech.FootPoint(foot, angle);
+        MCVector3D stepped = mech.FootPoint(foot, angle);
+        const int32_t printType = mech.TypeAs<MCBattleMechType>().FootprintType;
         // OB-280 (fixed with HDFootprints): the original made a print at the mech's height, the ground's under its
         // middle, so on a slope it was drawn off the ground under it, and off the foot (about 5 pixels).
-        printPos.Z = GHdFootprints != 0 ? MCTerrain::GetTerrainElevation(printPos) : mech.Position.Z;
-        const int32_t printType = mech.TypeAs<MCBattleMechType>().FootprintType;
+        stepped.Z = GHdFootprints != 0 ? MCTerrain::GetTerrainElevation(stepped) : mech.Position.Z;
+        MCVector3D printPos = stepped;
+
+        // Port-only (HDFootprints): the print's middle on the foot, not its hot spot (the claws' print's lies up to 8
+        // pixels off it, turned with it); at the ground's height under the foot, so its middle is drawn there.
+        if (GHdFootprints != 0)
+        {
+            const MCVector2D middle = PrintMiddle(printType, direction);
+            printPos.X -= (middle.X / MCTerrain::ProjectionCos + middle.Y / MCTerrain::ProjectionSin) * 0.5f;
+            printPos.Y -= (middle.X / MCTerrain::ProjectionCos - middle.Y / MCTerrain::ProjectionSin) * 0.5f;
+        }
+
         CraterManager().AddCrater(printType, printPos, direction);
         SoundSystem()->PlayDigitalSample(0xd, 1, mech, false, false);
         const float halfWidth = static_cast<MCMechActor*>(mech.Appearance.get())->ShapeMaxX * 0.5f;
-        MCParticles::AddStep(printPos, halfWidth);
+        MCParticles::AddStep(stepped, halfWidth);
         const std::span<const std::vector<uint8_t>> prints = CraterManager().Shapes();
         MCWeather::AddStep(printPos,
                            printType >= 0 && static_cast<size_t>(printType) < prints.size()
@@ -1065,17 +1111,20 @@ namespace
     /// <summary>The frames either side of a foot's frame (its hot spot packet's) its print may be made in.</summary>
     constexpr int32_t FootFrameSlack = 2;
 
-    /// <summary>A footprint's rotation (of 16) for <paramref name="degrees"/>.</summary>
-    int32_t FootprintDirection(float degrees)
+    /// <summary>The footprints' rotations: a sixteenth of a turn each.</summary>
+    constexpr int32_t PrintRotations = 16;
+
+    /// <summary>
+    /// A footprint's rotation (of 16) for <paramref name="degrees"/>: the one it falls in, as the original took it, or
+    /// with <paramref name="nearest"/> (HDFootprints, the legs' facing as drawn) the nearest. The legs' 17 facings lie
+    /// 21.2 degrees apart: the original's left a print turned up to 21 degrees short of its foot (a claw's toes
+    /// plainly askew), the nearest at most 11.
+    /// </summary>
+    int32_t FootprintDirection(float degrees, bool nearest)
     {
-        auto direction = static_cast<int32_t>(std::floor(static_cast<double>(degrees * (1.0f / 22.5f))));
-
-        if (direction < 0)
-        {
-            direction += 16;
-        }
-
-        return direction;
+        const double turns = static_cast<double>(degrees * (1.0f / 22.5f));
+        auto direction = static_cast<int32_t>(nearest ? std::lround(turns) : std::floor(turns));
+        return ((direction % PrintRotations) + PrintRotations) % PrintRotations;
     }
 
     /// <summary>A foot hot spot's offset, in the packet's units, is this many world units.</summary>
@@ -1121,16 +1170,37 @@ auto MCBattleMech::DrawnFeet(bool asDrawn) const -> std::optional<MCDrawnFeet>
                                                : drawnInGesture
                                                    ? actor.DrawnLegs
                                                    : actor.MechTree->DrawnFacing(gestureNow, 0, legsFacing);
-    // A mirrored actor swaps the feet's offsets. (The original also checks, dead, for a half turn.)
+    // A mirrored actor swaps the feet's offsets. (The original also checks, dead, for a half turn.) As drawn, each foot
+    // keeps its own offset, mirrored as its legs' art is (MCFootStep::Mirrored): a packet whose feet aren't mirror
+    // images of each other put a mirrored foot up to 5 pixels off; and the table's offset where the packet's misses
+    // the art (MCKnownFootSpot).
     const int mirrored = drawn.has_value() ? drawn->Mirrored : actor.Reverse[0] != 0;
-    const size_t firstOffset = mirrored ? 5 : 1;
-    const size_t secondOffset = mirrored ? 1 : 5;
+    const bool swapped = mirrored != 0 && !drawn.has_value();
     MCDrawnFeet feet;
     feet.Gesture = gestureNow;
-    feet.Feet[0] = MCFootStep{HotSpotValue<int32_t>(packet, 0), HotSpotValue<float>(packet, firstOffset),
-                              HotSpotValue<float>(packet, firstOffset + 1)};
-    feet.Feet[1] = MCFootStep{HotSpotValue<int32_t>(packet, 4), HotSpotValue<float>(packet, secondOffset),
-                              HotSpotValue<float>(packet, secondOffset + 1)};
+
+    for (size_t foot = 0; foot < feet.Feet.size(); ++foot)
+    {
+        constexpr size_t SlotsAFoot = 4;
+        const size_t own = foot * SlotsAFoot;
+        const size_t offset = (swapped ? (1 - foot) * SlotsAFoot : own) + 1;
+        MCFootStep& step = feet.Feet[foot];
+        step = MCFootStep{HotSpotValue<int32_t>(packet, own), HotSpotValue<float>(packet, offset),
+                          HotSpotValue<float>(packet, offset + 1)};
+
+        if (drawn.has_value())
+        {
+            if (const MCOptionalRef<const MCKnownFoot> known =
+                    MCKnownFootSpot(*actor.MechTree, gestureNow, static_cast<int32_t>(foot), step.Frame))
+            {
+                step.X = known->get().X;
+                step.Y = known->get().Y;
+            }
+
+            step.Mirrored = drawn->Mirrored;
+        }
+    }
+
     feet.Degrees = drawn.has_value() ? drawn->Degrees : static_cast<float>(snapped) * SnappedFacingDegrees;
     // The original turned the first foot's print's shape by the exact facing.
     feet.PrintDegrees = drawn.has_value() ? drawn->Degrees : stepFacing;
@@ -1153,8 +1223,17 @@ auto MCBattleMech::FootPoint(const MCFootStep& foot, float degrees) const -> MCV
 {
     float offsetX = foot.X;
     float offsetY = foot.Y;
-    RotateXY(offsetX, offsetY, -degrees);
-    return MCVector3D(offsetX * FootOffsetScale + Position.X, offsetY * FootOffsetScale + Position.Y, Position.Z);
+
+    if (!foot.Mirrored)
+    {
+        RotateXY(offsetX, offsetY, -degrees);
+        return MCVector3D(offsetX * FootOffsetScale + Position.X, offsetY * FootOffsetScale + Position.Y, Position.Z);
+    }
+
+    // Mirrored legs show the unmirrored facing's art (the other way, -degrees) flipped across the screen's upright
+    // through the hot spot: on the ground, x and y swapped and negated.
+    RotateXY(offsetX, offsetY, degrees);
+    return MCVector3D(-offsetY * FootOffsetScale + Position.X, -offsetX * FootOffsetScale + Position.Y, Position.Z);
 }
 
 auto MCBattleMech::Update() -> int32_t
@@ -1521,7 +1600,8 @@ auto MCBattleMech::Update() -> int32_t
                 else if (SecondStepPrinted == 0)
                 {
                     SecondStepPrinted = true;
-                    MakeFootprint(*this, feet->Feet[1], feet->Degrees, FootprintDirection(feet->Degrees));
+                    MakeFootprint(*this, feet->Feet[1], feet->Degrees,
+                                  FootprintDirection(feet->Degrees, feet->AsDrawn));
                 }
 
                 if (!atStep(feet->Feet[0].Frame))
@@ -1534,7 +1614,8 @@ auto MCBattleMech::Update() -> int32_t
                 else if (FirstStepPrinted == 0)
                 {
                     FirstStepPrinted = true;
-                    MakeFootprint(*this, feet->Feet[0], feet->Degrees, FootprintDirection(feet->PrintDegrees));
+                    MakeFootprint(*this, feet->Feet[0], feet->Degrees,
+                                  FootprintDirection(feet->PrintDegrees, feet->AsDrawn));
                 }
             }
         }

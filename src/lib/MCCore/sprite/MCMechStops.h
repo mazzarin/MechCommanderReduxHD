@@ -412,6 +412,44 @@ struct MCKnownStrides
 [[nodiscard]] std::optional<float> MCDrawnStrideMetres(MCSpriteTree& tree, int32_t gesture);
 
 /// <summary>
+/// Port-only (as drawn: HDFootprints' prints, HDStops' planted foot): where a foot of a tree's walk or run lands, where
+/// its mech type's 1998 hot spot packet misses its legs art. Some packets put a foot on the other foot or behind the
+/// mech (the Masakari's run, the Turkina's walk and run, the ShadowCat's walk: 30 to 50 pixels off); this is the offset
+/// that puts it on the art's foot. Measured from each tree's legs by mc_tests --mech-feet-table (tests/HdArtTests.cpp),
+/// which writes the table (sprite/MCMechFeetKnown.h): the sole of the foot planted at the packet's frame, in every
+/// unmirrored facing, the offset fitted to them; listed only where it fits the art closely and the packet's doesn't,
+/// and not where the foot planted then is the other one (on its spot: the Vulture's walk, whose packet's frames would
+/// print both feet's prints on its right foot).
+/// </summary>
+struct MCKnownFoot
+{
+    /// <summary>The tree's FIT name, for the logs and the tests.</summary>
+    std::string_view Tree;
+    /// <summary>Its art's hash (MCStopsArtHash).</summary>
+    uint64_t ArtHash = 0;
+    /// <summary>The walk or the run (MCStopGesture).</summary>
+    int32_t Gesture = 0;
+    /// <summary>The packet's first foot or its second.</summary>
+    int32_t Foot = 0;
+    /// <summary>The packet's frame for the foot, measured there (a packet that differs isn't corrected).</summary>
+    int32_t Frame = 0;
+    /// <summary>The foot's offset from the mech, the packet's units, before it's turned.</summary>
+    float X = 0.0f;
+    float Y = 0.0f;
+};
+
+/// <summary>Port-only (as drawn): every foot the table corrects.</summary>
+[[nodiscard]] std::span<const MCKnownFoot> MCKnownFeetTable();
+
+/// <summary>
+/// Port-only (as drawn): the table's offset for foot <paramref name="foot"/> (0 or 1) of <paramref name="tree"/>'s
+/// gesture <paramref name="gesture"/>, where the mech type's packet lands it on frame <paramref name="frame"/>; none
+/// where the packet's own offset is kept (art the table hasn't, a mod's, takes the packet's).
+/// </summary>
+[[nodiscard]] MCOptionalRef<const MCKnownFoot> MCKnownFootSpot(MCSpriteTree& tree, int32_t gesture, int32_t foot,
+                                                               int32_t frame);
+
+/// <summary>
 /// Port-only (MechBraking): the run's frame a run to walk starts after (FIT RunToRWFrame). The expansion's mechs leave
 /// it 0, which would start the run to walk from any frame of the run; braking, their run plays out first. None: the
 /// run plays out.

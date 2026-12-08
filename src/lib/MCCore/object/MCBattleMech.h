@@ -17,6 +17,11 @@ struct MCFootStep
     /// <summary>Its offset from the mech, the packet's units, before it's turned.</summary>
     float X = 0.0f;
     float Y = 0.0f;
+    /// <summary>
+    /// Port-only (as drawn): the legs are drawn mirrored, so the foot steps at the mirror image of where it steps in
+    /// the unmirrored facing's art (MCBattleMech::FootPoint), not where the other foot's offset turned puts it.
+    /// </summary>
+    bool Mirrored = false;
 };
 
 /// <summary>
@@ -82,7 +87,7 @@ public:
     std::optional<MCDrawnFeet> DrawnFeet(bool asDrawn) const;
     /// <summary>
     /// Where <paramref name="foot"/> steps, its offset turned by -<paramref name="degrees"/>: on the ground, at the
-    /// mech's height.
+    /// mech's height. A mirrored foot's is turned the other way and mirrored on the screen, as its legs' art is.
     /// </summary>
     MCVector3D FootPoint(const MCFootStep& foot, float degrees) const;
     /// <summary>The cockpit's hot spot: this many after the weapons'.</summary>
