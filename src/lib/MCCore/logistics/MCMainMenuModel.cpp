@@ -51,11 +51,13 @@ namespace
     constexpr std::string_view UnreadableFormat = "Its {} {} can't be read.";
     constexpr std::string_view MissionPastFormat = "Its mission isn't in {}.";
     constexpr std::string_view NoBriefingFileFormat = "Its mission file {} names no briefing.";
+    constexpr std::string_view NoScriptNameFormat = "Its mission file {} names no script.";
     /// <summary>The files' kinds in those sentences: the .sol, its campaign file, its mission's and its briefing.</summary>
     constexpr std::string_view SoloFileKind = "file";
     constexpr std::string_view CampaignFileKind = "campaign file";
     constexpr std::string_view MissionFileKind = "mission file";
     constexpr std::string_view BriefingKind = "briefing";
+    constexpr std::string_view ScriptKind = "script";
     /// <summary>The campaigns, and their own names in CAMPAIGNS.</summary>
     constexpr std::array<MCCampaign, 2> CampaignOrder = {MCCampaign::Original, MCCampaign::Expansion};
     constexpr std::array<std::string_view, 2> CampaignTitles = {"MechCommander", "Desperate Measures"};
@@ -667,6 +669,10 @@ auto MCMainMenuModel::SoloRefusal(const MCSaves::MCSoloStop& stop) -> std::strin
             return std::format(NoBriefingFileFormat, stop.File);
         case MCSoloFault::NoBriefing:
             return absent(BriefingKind);
+        case MCSoloFault::NoScriptName:
+            return std::format(NoScriptNameFormat, stop.File);
+        case MCSoloFault::NoScript:
+            return absent(ScriptKind);
     }
 
     return {};

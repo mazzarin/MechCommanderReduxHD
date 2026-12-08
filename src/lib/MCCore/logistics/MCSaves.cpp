@@ -31,6 +31,8 @@ namespace
     constexpr std::string_view FolderMarks = "\\/";
     /// <summary>A mission file's extension (a master mission file's, a scenario's).</summary>
     constexpr std::string_view MissionExtension = ".fit";
+    /// <summary>A mission's script's extension (its mission file's ScenarioScript's, as the load opens it).</summary>
+    constexpr std::string_view ScriptExtension = ".abl";
     /// <summary>Between the thousands of resource points (<see cref="MCSaves::PointsText"/>).</summary>
     constexpr char ThousandsMark = ',';
     /// <summary>The campaigns' master mission files, by the saves' [Planet] Setting (Port Arthur's, Cermak's).</summary>
@@ -303,6 +305,39 @@ namespace
         }
 
         return facts;
+    }
+
+    /// <summary>
+    /// Port-only (the Astra review's a4-3): where a single mission's script stops its load (the load crashed on it in
+    /// 0.8.2): mission file <paramref name="scenario"/> names none, or <paramref name="script"/> is missing or can't be
+    /// read; none when it reads.
+    /// </summary>
+    std::optional<MCSaves::MCSoloStop> ScriptStop(std::string_view scenario, std::string_view script,
+                                                  MCOptionalRef<MCFanCampaign::MCReader> reader)
+    {
+        using MCSoloFault = MCSaves::MCSoloFault;
+
+        if (script.empty())
+        {
+            SDL_Log("MCSaves: the mission file %.*s%.*s names no script", static_cast<int>(scenario.size()),
+                    scenario.data(), static_cast<int>(MissionExtension.size()), MissionExtension.data());
+            return MCSaves::MCSoloStop{.Fault = MCSoloFault::NoScriptName,
+                                       .File = std::format("{}{}", scenario, MissionExtension)};
+        }
+
+        const std::string path = GamePath(MissionPath, script, ScriptExtension);
+        MCFile file;
+
+        if (const int32_t opened = OpenIn(file, path, reader); opened != 0)
+        {
+            SDL_Log("MCSaves: the script %s can't be read (%d)", path.c_str(), opened);
+            return MCSaves::MCSoloStop{.Fault = MCSoloFault::NoScript,
+                                       .File = std::format("{}{}", script, ScriptExtension),
+                                       .Missing = opened == FILE_NOT_FOUND};
+        }
+
+        file.Close();
+        return std::nullopt;
     }
 
     /// <summary>
@@ -1047,6 +1082,16 @@ auto MCSaves::ReadSolo(std::string name, MCOptionalRef<MCFanCampaign::MCReader> 
     solo.Script = std::move(facts.Script);
     solo.Map = std::move(facts.Map);
     solo.Stop = std::move(facts.Stop);
+
+    // Port-only (the Astra review's a4-3): one that would play needs the script its load starts it with.
+    if (solo.Plays())
+    {
+        if (std::optional<MCSoloStop> stop = ScriptStop(scenario, solo.Script, reader); stop.has_value())
+        {
+            solo.Stop = std::move(*stop);
+        }
+    }
+
     solo.Briefing = std::move(facts.Briefing);
     solo.Tons = facts.Tons;
 
