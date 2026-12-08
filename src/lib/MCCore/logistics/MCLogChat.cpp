@@ -8,8 +8,6 @@
 
 namespace
 {
-    /// <summary>The sayer of a line from a player no longer in the session (OB-162).</summary>
-    constexpr std::string_view UnknownSender = "?";
     /// <summary>
     /// OB-271 (fixed): the name's colour code of a sayer the room hasn't numbered yet: none of the players'
     /// colours (MCLogistics::PlayerColors), so the remade chat shows the name as no player's (MCChatView::Read).
@@ -34,7 +32,7 @@ auto MCLogChat::ProcessChatString(uint32_t fromPlayerId, std::string_view text, 
     auto player = MultiPlayer()->SessionManager->GetPlayer(fromPlayerId);
     // OB-162 (fixed): a sender no longer in the session shows as "?" in player 0's colour (the original read its name
     // and number through null).
-    std::string name = fromPlayerId != 0 && player != nullptr ? player->Name : std::string(UnknownSender);
+    std::string name = fromPlayerId != 0 && player != nullptr ? player->Name : std::string(MCChatView::UnknownSender);
 
     if (textColor == -1)
     {

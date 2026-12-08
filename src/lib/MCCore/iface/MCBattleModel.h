@@ -3,6 +3,7 @@
 #include "iface/MCInterfaceTypes.h"
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -11,6 +12,7 @@
 #include <string_view>
 #include <vector>
 
+enum class MCChatKind : uint8_t;
 class MCBaseObject;
 class MCGameObject;
 class MCGuiPort;
@@ -83,6 +85,23 @@ struct MCSupportArming
 /// it (SPEC-menus.md, "The same play in both styles"). The controller owns it (<see cref="MCTacticalInterface::Battle"/>)
 /// and clears it as each scenario starts and ends; the views read it.
 /// </summary>
+/// <summary>A line of the match's chat (<see cref="MCBattleModel::Chat"/>).</summary>
+struct MCBattleChatLine
+{
+    /// <summary>
+    /// As 1998's chat formatter takes it: a player's "%fc&lt;colour&gt;name: %fc&lt;colour&gt;text", the game's own
+    /// "%fc&lt;colour&gt;text". CLASSIC's chat box shows it so.
+    /// </summary>
+    std::string Text;
+    /// <summary>Its sayer as the session names them (a player's line; "?" for one no longer in it), never its text's.</summary>
+    std::optional<std::string> Sender;
+    /// <summary>
+    /// What its sender's game said it is, a player's line or a notice (MCChatKindOf); none from a game that doesn't say
+    /// (1998's, an earlier build's): then by its text, as the lobby's chat reads such lines (MCChatView).
+    /// </summary>
+    std::optional<MCChatKind> Kind;
+};
+
 class MCBattleModel
 {
 public:
@@ -233,11 +252,11 @@ public:
     bool ShowsMapPage() const { return !DeckHidden && Page == MCTacmapPage::Map; }
 
     /// <summary>
-    /// The match's chat, oldest first, every line of it: each as 1998's chat formatter takes it, a player's
-    /// "%fc&lt;colour&gt;name: %fc&lt;colour&gt;text" and the game's own "%fc&lt;colour&gt;text", as the lobby's chat
-    /// view reads them (MCChatView). CLASSIC's chat page shows the last lines that fit.
+    /// The match's chat, oldest first, every line of it, with its sayer and kind as the lobby's chat keeps them
+    /// (MCChatView reads both: a player who types the game's sentence is shown saying it). CLASSIC's chat page shows the
+    /// last lines that fit.
     /// </summary>
-    std::vector<std::string> Chat;
+    std::vector<MCBattleChatLine> Chat;
     /// <summary>A chat line came while the chat page wasn't on show; cleared as the deck or its chat page shows.</summary>
     bool ChatUnread = false;
 

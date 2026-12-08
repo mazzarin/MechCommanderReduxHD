@@ -28,6 +28,7 @@ class MCMoverGroup;
 class MCOrderSink;
 class MCTacticalOrder;
 class MCViewWindow;
+struct MCBattleChatLine;
 struct MCHdMovieHold;
 struct MCSmackTag;
 
@@ -182,8 +183,8 @@ public:
     /// own line (the original showed it as from "?") and announced as a message; no chat (single player), nothing.
     /// </summary>
     void ShowScriptLine(std::string_view text);
-    /// <summary>Keeps chat <paramref name="line"/> (formatted) in the battle model and shows it on the chat page.</summary>
-    void AddChatLine(std::string line);
+    /// <summary>Keeps chat <paramref name="line"/> in the battle model and shows it on the chat page.</summary>
+    void AddChatLine(MCBattleChatLine line);
     /// <summary>
     /// The player's chat line <paramref name="text"/> (the game's chat bytes) sent to all, or to their team
     /// (<paramref name="toTeam"/>), and kept as their own line, as 1998's chat box sent it (CLASSIC's box, MODERN's

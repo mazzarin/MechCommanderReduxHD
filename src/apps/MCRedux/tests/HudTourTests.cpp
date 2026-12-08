@@ -1268,8 +1268,8 @@ TEST_CASE_ISOLATED("game: MODERN's DATA shows 1998's schematic made in the load,
 /// <summary>
 /// Port-only (Redux HD; SPEC-menus.md, MODERN): in a match MODERN's deck has CHAT for SALVAGE. The CHAT key (Enter)
 /// opens it with its line taking the keys; a line typed and sent with Enter goes to all as the player's own, the keys
-/// back with the battle; TEAM sends the next to the team; Escape leaves the line, the battle seeing neither its press
-/// nor its release (no LEAVE MATCH asked).
+/// back with the battle; the game's own sentence typed is still the player's line; TEAM sends the next to the team;
+/// Escape leaves the line, the battle seeing neither its press nor its release (no LEAVE MATCH asked).
 /// </summary>
 TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match, to all or to the team")
 {
@@ -1309,9 +1309,23 @@ TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Frames(1);
     REQUIRE(!iface->Battle().Chat.empty());
-    CHECK(iface->Battle().Chat.back().contains("ANN"));
-    CHECK(iface->Battle().Chat.back().contains(std::format("{}Moving up", ToAll)));
+    CHECK(iface->Battle().Chat.back().Text.contains("ANN"));
+    CHECK(iface->Battle().Chat.back().Text.contains(std::format("{}Moving up", ToAll)));
     CHECK(!layer.Typing());
+
+    // The game's own sentence typed: still the player's line, their name on it (its sayer and kind kept with it, never
+    // read from its text).
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    Frames(TypeFrames);
+    REQUIRE(layer.Typing());
+    MCTestGuest::RealType("Cal has left the game.");
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    Frames(2);
+    const std::vector<Rml::Element*> said = DeckElements(*deck, "line");
+    REQUIRE(!said.empty());
+    REQUIRE(said.back()->GetNumChildren() > 0);
+    CHECK_EQ(said.back()->GetChild(0)->GetInnerRML(), "ANN");
+    CHECK(said.back()->GetInnerRML().contains("Cal has left the game."));
 
     // TEAM on: the next line to the team.
     const std::vector<Rml::Element*> team = DeckElements(*deck, "team");
@@ -1325,7 +1339,7 @@ TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match
     MCTestGuest::RealType("Flank left");
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Frames(1);
-    CHECK(iface->Battle().Chat.back().contains(std::format("{}Flank left", ToTeam)));
+    CHECK(iface->Battle().Chat.back().Text.contains(std::format("{}Flank left", ToTeam)));
 
     // Escape leaves the line unsent, the battle still in play (its press and release the deck's).
     const size_t lines = iface->Battle().Chat.size();

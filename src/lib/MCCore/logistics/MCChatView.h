@@ -20,6 +20,9 @@ class MCRmlModel;
 class MCChatView
 {
 public:
+    /// <summary>The sayer of a line from a player no longer in the session (OB-162).</summary>
+    static constexpr std::string_view UnknownSender = "?";
+
     /// <summary>A line as a remade screen binds it.</summary>
     struct MCLine
     {
@@ -64,9 +67,12 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD): one chat line as the chat formatter wrote it (the battle model's, MCBattleModel::Chat), as
-    /// a remade screen shows it: a player's "%fc&lt;colour&gt;name: %fc&lt;colour&gt;text", or the game's own.
+    /// a remade screen shows it: a player's "%fc&lt;colour&gt;name: %fc&lt;colour&gt;text", or the game's own; its
+    /// sayer as the session names them (<paramref name="sender"/>) and the kind its sender's game said
+    /// (<paramref name="kind"/>; none: by its text), as <see cref="Read"/> takes a lobby line's.
     /// </summary>
-    static MCLine ReadLine(std::string_view text);
+    static MCLine ReadLine(std::string_view text, const std::optional<std::string>& sender,
+                           std::optional<MCChatKind> kind);
 
     /// <summary>A player's name's colour class (the look's), by the player's number as the chat's colours go; grey for none.</summary>
     static std::string ColourOf(int32_t playerNumber);

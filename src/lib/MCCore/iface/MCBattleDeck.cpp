@@ -1157,9 +1157,9 @@ auto MCBattleDeck::FillPages() -> void
     // CHAT: the match's every line, the name in its player's colour.
     std::vector<MCChatLine> chat;
 
-    for (const std::string& line : battle.Chat)
+    for (const MCBattleChatLine& line : battle.Chat)
     {
-        const MCChatView::MCLine read = MCChatView::ReadLine(line);
+        const MCChatView::MCLine read = MCChatView::ReadLine(line.Text, line.Sender, line.Kind);
         chat.push_back(MCChatLine{.Name = read.Name, .Colour = read.Colour, .Text = read.Text});
     }
 

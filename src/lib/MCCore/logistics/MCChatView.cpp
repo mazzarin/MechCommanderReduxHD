@@ -541,9 +541,10 @@ MCChatView::MCLine MCChatView::LineOf(std::string_view text, const std::optional
                   .Team = text[textColourAt] == TeamTextColour};
 }
 
-MCChatView::MCLine MCChatView::ReadLine(std::string_view text)
+MCChatView::MCLine MCChatView::ReadLine(std::string_view text, const std::optional<std::string>& sender,
+                                        std::optional<MCChatKind> kind)
 {
-    return LineOf(text, std::nullopt, std::nullopt);
+    return LineOf(text, sender, kind);
 }
 
 std::string MCChatView::ColourOf(int32_t playerNumber)

@@ -1707,7 +1707,13 @@ namespace
         CHECK_EQ(digest, RecordedChat);
 
         // Port-only (Redux HD): the battle model keeps the whole match's chat, the window the last lines that fit.
-        const std::vector<std::string>& chat = TacticalInterface()->Battle().Chat;
+        std::vector<std::string> chat;
+
+        for (const MCBattleChatLine& line : TacticalInterface()->Battle().Chat)
+        {
+            chat.push_back(line.Text);
+        }
+
         std::vector<std::string_view> said(HostChat.begin(), HostChat.end());
         said.insert(said.end(), GuestChat.begin(), GuestChat.end());
         REQUIRE(chat.size() >= said.size());
