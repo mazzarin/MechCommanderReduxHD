@@ -113,9 +113,10 @@ public:
     MCRmlLayer& Deck() const { return *_Deck; }
     /// <summary>
     /// Port-only (Redux HD): whether the deck's layer narrows its unit to fit the deck's 827 units across
-    /// (<see cref="DeckUnit"/>: MODERN's deck) or keeps the mission's, a game pixel (CLASSIC's words at 1998's places).
+    /// (<see cref="DeckUnit"/>: MODERN's deck) or keeps the mission's, a game pixel (CLASSIC's words at 1998's places):
+    /// at once, so a screen made on it next is laid out and its letters made at its unit, not again in the next frame.
     /// </summary>
-    void SetDeckFits(bool fits) { _DeckFits = fits; }
+    void SetDeckFits(bool fits);
 
     /// <summary>
     /// Whether a remade screen shows on the menus' layer or the mission's (SDL's events go to RmlUi then; the deck takes

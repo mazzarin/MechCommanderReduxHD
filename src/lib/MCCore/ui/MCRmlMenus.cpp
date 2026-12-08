@@ -309,6 +309,12 @@ float MCRmlMenus::DeckUnit(float missionUnit, int32_t width)
     return std::min(missionUnit, static_cast<float>(std::max(width, 1)) / DeckWidth);
 }
 
+void MCRmlMenus::SetDeckFits(bool fits)
+{
+    _DeckFits = fits;
+    _Deck->SetWindow(_Width, _Height);
+}
+
 void MCRmlMenus::SetWindow(int32_t width, int32_t height)
 {
     _Width = std::max(width, 1);
