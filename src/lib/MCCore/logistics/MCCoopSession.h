@@ -45,6 +45,12 @@ struct MCCoopFielded
     /// <summary>Its commander: its seat's player's number in the session then.</summary>
     int32_t Commander = 0;
     /// <summary>
+    /// The lance whose place it starts at, and whether that lance is past the mission's zones, beside one of them
+    /// (MCCoopLancesBeside).
+    /// </summary>
+    size_t Lance = 0;
+    bool Beside = false;
+    /// <summary>
     /// What it was: the unit's name (MCLogPart's FileName) and its MechWarrior's callsign (a 'Mech's; empty for a
     /// vehicle's crew), which single player's results name pilots by.
     /// </summary>

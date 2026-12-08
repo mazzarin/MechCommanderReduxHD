@@ -561,3 +561,29 @@ auto MCNearestSpot(const MCVector3D& point, float meters, const std::function<bo
 
     return std::nullopt;
 }
+
+auto MCNearestGroupMove(std::span<const MCVector3D> group, float meters,
+                        const std::function<bool(const MCVector3D&)>& fits) -> std::optional<MCVector3D>
+{
+    if (group.empty())
+    {
+        return MCVector3D(0.0f, 0.0f, 0.0f);
+    }
+
+    const MCVector3D first = group.front();
+    const auto everyFits = [&](const MCVector3D& spot)
+    {
+        return std::ranges::all_of(
+            group, [&](const MCVector3D& point)
+            { return fits(MCVector3D(point.X + spot.X - first.X, point.Y + spot.Y - first.Y, point.Z)); });
+    };
+
+    const std::optional<MCVector3D> spot = MCNearestSpot(first, meters, everyFits);
+
+    if (!spot.has_value())
+    {
+        return std::nullopt;
+    }
+
+    return MCVector3D(spot->X - first.X, spot->Y - first.Y, 0.0f);
+}
