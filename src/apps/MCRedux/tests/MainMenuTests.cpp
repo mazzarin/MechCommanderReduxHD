@@ -1680,9 +1680,9 @@ TEST_CASE_ISOLATED("game: a change of screen changes the campaign's data once da
     {
         std::optional<MCScreenChange::MCPhase> ranIn;
         size_t outFrames = 0;
-        MCScreenFlow::Change(
-            "campaign data", [] {},
-            {MCFanCampaign::ChangePiece(id, {{.Run = [&ranIn] { ranIn = MCScreenChange::Phase(); }}}, [] {})});
+        MCScreenFlow::Change("campaign data", [] {},
+                             {MCFanCampaign::ChangePiece(id, {{.Run = [&ranIn] { ranIn = MCScreenChange::Phase(); }}},
+                                                         [](const std::string&) {})});
         REQUIRE(MCScreenChange::Running());
 
         for (int32_t frame = 0; frame < MostChangeFrames && MCScreenChange::Running(); frame++)
@@ -1711,6 +1711,67 @@ TEST_CASE_ISOLATED("game: a change of screen changes the campaign's data once da
     CHECK(kept == MCScreenChange::MCPhase::Out);
     CHECK(keptOut > 1);
     REQUIRE(MCFanCampaign::Change(std::nullopt));
+}
+
+/// <summary>
+/// The Astra review's a3-2: NEW CAMPAIGN on a package whose data is refused (here its saves' folder can't be made: a
+/// file in its place) keeps the campaign held, RETURN TO GAME going back to it; CAMPAIGNS stays, saying why.
+/// </summary>
+TEST_CASE_ISOLATED("game: a refused change of data on NEW CAMPAIGN keeps the campaign held, CAMPAIGNS saying why")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+
+    // The game's own campaign held, at its first briefing.
+    NewCampaign();
+    RunWhileChanging();
+    RequireBriefing();
+    const int32_t held = GlobalLog()->CurrentMission;
+    REQUIRE(held != -1);
+    BackFromBriefing();
+
+    const std::array<MCTestFans::MCFanManifest, 1> packages{{{SoloPackId, SoloPackManifest}}};
+    const MCTestFans::MCFansGot fans(SoloGroup, packages);
+
+    if (!fans.Linked())
+    {
+        return;
+    }
+
+    const std::filesystem::path writes = MCFileSystem::UserRoot() / MCFileSystem::FromUtf8(MCFanCampaign::Folder) /
+                                         MCFileSystem::FromUtf8(std::string(SoloPackId));
+    std::filesystem::create_directories(writes.parent_path());
+    std::ofstream(writes) << "a file where the package's saves go";
+
+    Click(MCMainPanel::Main, "campaigns");
+    REQUIRE(OnCampaigns());
+    const std::vector<MCMainMenuModel::MCCampaignEntry>& campaigns = CampaignsScreen().Campaigns();
+    const auto picked = std::ranges::find(campaigns, std::optional<std::string>(SoloPackId),
+                                          &MCMainMenuModel::MCCampaignEntry::Package);
+    REQUIRE(picked != campaigns.end());
+    CampaignsScreen().Pick(static_cast<int>(picked - campaigns.begin()));
+    CampaignsScreen().PressNew();
+    RunWhileChanging();
+
+    CHECK(OnCampaigns());
+    REQUIRE(MCRmlDialogs::Shown());
+    CHECK_EQ(MCRmlDialogs::Dialog()->Said().Text, std::string("Solo Pack can't keep its saves."));
+    CHECK_EQ(GlobalLog()->CurrentMission, held);
+    CHECK(!MCFanCampaign::InPlayId().has_value());
+    MCRmlDialogs::Close();
+    std::filesystem::remove(writes);
+
+    Press(SDL_SCANCODE_ESCAPE);
+    REQUIRE(OnMainMenu());
+    Click(MCMainPanel::Main, "return");
+    RequireBriefing();
+    CHECK_EQ(GlobalLog()->CurrentMission, held);
 }
 
 /// <summary>
