@@ -1,11 +1,15 @@
-<!-- Title: what the player gets, in plain words ("Bugfix: X." for a fix). -->
+## What the player sees
+<!-- A sentence or two for players; the title goes in the release notes ("Bugfix: X." for a fix). Before/after pictures for anything visual. -->
 
-**What the player sees:** <!-- a sentence or two; before/after pictures for anything visual -->
+## Notes line
+<!-- The line you propose for CHANGELOG.md, or "none". -->
 
-**Release:** <!-- 0.9 --> · **Notes line:** <!-- its CHANGELOG.md line, or none -->
+## Kind
+- [ ] Beyond the original: an option (PREFS key, Preferences row), on in personal (`UseHdByDefault`)
+- [ ] Original-game bug fix: `OB-nnn (fixed)` comment and CHANGES.md entry
+- [ ] Port, platform, tooling or tests
 
-**Option:** <!-- beyond the original: its PREFS key and Preferences row, added to UseHdByDefault; or none -->
-
-**Original bugs:** <!-- OB-nnn (fixed), with CHANGES.md entries; or none -->
-
-**Tested:** Mac <!-- passed/total -->, Windows <!-- passed/total, run link -->; played <!-- mission or screen -->
+## Tested
+- [ ] Mac suite: <!-- passed/total -->
+- [ ] Windows run: <!-- link, passed/total -->
+- [ ] Played: <!-- mission, screen or match -->
