@@ -17,9 +17,15 @@ namespace
 {
     constexpr const char* WindowDocument = "choose_campaign.rml";
     constexpr const char* ModelName = "choose_campaign";
-    /// <summary>The document's places (choose_campaign.rml's): the co-op campaigns' list and its rows, the buttons, the map.</summary>
+    /// <summary>
+    /// The document's places (choose_campaign.rml's): the campaigns' list and the co-op campaigns', their rows (each
+    /// list's own kind), the buttons, the map.
+    /// </summary>
+    constexpr const char* CampaignsId = "campaigns";
     constexpr const char* RowsId = "coop-rows";
     constexpr const char* RowClass = "list-row";
+    constexpr const char* CampaignRowClass = "camp-row";
+    constexpr const char* CoopRowClass = "coop-row";
     constexpr const char* CancelId = "cancel";
     constexpr const char* ChooseId = "pick-campaign";
     constexpr const char* PictureId = "pick-picture";
@@ -55,6 +61,25 @@ namespace
         {
             model->Changed(name);
         }
+    }
+
+    /// <summary>
+    /// Row <paramref name="at"/> of the list <paramref name="list"/> in <paramref name="document"/>, as laid out (its
+    /// rows come with the model's next update); none before.
+    /// </summary>
+    Rml::Element* RowIn(const MCOptionalRef<Rml::ElementDocument>& document, const char* list, int at)
+    {
+        Rml::Element* rows = document.has_value() ? document->get().GetElementById(list) : nullptr;
+
+        if (rows == nullptr || at < 0)
+        {
+            return nullptr;
+        }
+
+        Rml::ElementList shown;
+        rows->GetElementsByClassName(shown, RowClass);
+        std::erase_if(shown, [](Rml::Element* row) { return !row->IsVisible(); });
+        return static_cast<size_t>(at) < shown.size() ? shown[static_cast<size_t>(at)] : nullptr;
     }
 
     /// <summary>The index a document's action was called with (a row's); -1 without one.</summary>
@@ -133,19 +158,16 @@ void MCChooseCampaignWindow::OnFrame()
 void MCChooseCampaignWindow::FocusPicked()
 {
     const MCOptionalRef<Rml::ElementDocument> document = Document();
-    Rml::Element* list = document.has_value() ? document->get().GetElementById(RowsId) : nullptr;
 
-    if (list == nullptr || _PickedRow < 0)
+    if (!document.has_value() || _PickedRow < 0)
     {
         _FocusPicked = false;
         return;
     }
 
-    Rml::ElementList rows;
-    list->GetElementsByClassName(rows, RowClass);
-    std::erase_if(rows, [](Rml::Element* row) { return !row->IsVisible(); });
+    Rml::Element* row = RowIn(document, RowsId, _PickedRow);
 
-    if (static_cast<size_t>(_PickedRow) >= rows.size())
+    if (row == nullptr)
     {
         return;
     }
@@ -153,10 +175,42 @@ void MCChooseCampaignWindow::FocusPicked()
     _FocusPicked = false;
     Rml::Context* context = document->get().GetContext();
     Rml::Element* focused = context != nullptr ? context->GetFocusElement() : nullptr;
-    Rml::Element& row = *rows[static_cast<size_t>(_PickedRow)];
     // The ring as it was: a keys player sees it on the row, a mouse player sees none.
-    row.Focus(focused != nullptr && focused->IsPseudoClassSet(FocusVisible));
-    row.ScrollIntoView(Rml::ScrollAlignment::Nearest);
+    row->Focus(focused != nullptr && focused->IsPseudoClassSet(FocusVisible));
+    row->ScrollIntoView(Rml::ScrollAlignment::Nearest);
+}
+
+bool MCChooseCampaignWindow::OnTyped(const SDL_KeyboardEvent& key)
+{
+    // Left and Right between the lists, onto the other's picked row (RmlUi's own moves stay within a list that
+    // scrolls): from a campaign Right, from a co-op campaign Left.
+    if (key.key != SDLK_LEFT && key.key != SDLK_RIGHT)
+    {
+        return false;
+    }
+
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+    Rml::Context* context = document.has_value() ? document->get().GetContext() : nullptr;
+    const Rml::Element* focused = context != nullptr ? context->GetFocusElement() : nullptr;
+    const bool fromCampaigns = focused != nullptr && focused->IsClassSet(CampaignRowClass) && key.key == SDLK_RIGHT;
+    const bool fromRows = focused != nullptr && focused->IsClassSet(CoopRowClass) && key.key == SDLK_LEFT;
+
+    if (!fromCampaigns && !fromRows)
+    {
+        return false;
+    }
+
+    Rml::Element* row =
+        fromCampaigns ? RowIn(document, RowsId, _PickedRow) : RowIn(document, CampaignsId, _PickedCampaign);
+
+    if (row == nullptr)
+    {
+        return false;
+    }
+
+    row->Focus(true);
+    row->ScrollIntoView(Rml::ScrollAlignment::Nearest);
+    return true;
 }
 
 void MCChooseCampaignWindow::OnHide()

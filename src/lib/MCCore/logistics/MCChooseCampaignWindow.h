@@ -73,6 +73,8 @@ protected:
     void OnLoaded(Rml::ElementDocument& document) override;
     void OnHide() override;
     bool OnKey(int key, int modifiers) override;
+    /// <summary>Left and Right between the lists (before RmlUi, whose moves stay within a list that scrolls).</summary>
+    bool OnTyped(const SDL_KeyboardEvent& key) override;
 
 private:
     /// <summary>The model's lists and picks put in the document's, each change said; the picked row's picture wanted.</summary>
