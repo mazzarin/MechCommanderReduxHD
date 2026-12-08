@@ -1062,6 +1062,68 @@ auto MCLogistics::ReadCampaignComponents(MCCampaignReading& reading) -> int32_t
     return 0;
 }
 
+auto MCLogistics::ReleaseFallen() -> void
+{
+    // Mechs whose pilot ejected (and lives), then those whose pilot died, leave the force with their pilot; the
+    // scan restarts after each.
+    auto releaseMechs = [&](auto leaves, bool modifierFirst)
+    {
+        for (int32_t index = 0; index < ForceMechList->GetMechCount();)
+        {
+            std::shared_ptr<MCLogMech> mech;
+            ForceMechList->GetMechInfo(index, mech);
+
+            // OB-283 (fixed): a force mech without a MechWarrior (its pilot taken out on the MECH BAY) stays. The
+            // original read its pilot (none) as the first pilot, so when that pilot ejected or died it left in their
+            // place, their own mech stayed in the force without one, and the game could crash. First found by
+            // bertbargo1-YES's MechCommanderCoop.
+            if (mech->PilotIndex < 0)
+            {
+                index++;
+                continue;
+            }
+
+            std::shared_ptr<MCLogWarrior> pilot;
+            AssignedWarriorList->GetWarriorInfo(mech->PilotIndex, pilot);
+            Assert(pilot != nullptr, 0, " Warrior in an assigned mech is NULL ");
+
+            if (!leaves(*pilot))
+            {
+                index++;
+                continue;
+            }
+
+            std::shared_ptr<MCLogMech> released = ForceMechList->ExtractMech(index);
+            std::shared_ptr<MCLogWarrior> releasedPilot = AssignedWarriorList->ExtractWarrior(released->PilotIndex);
+            ShiftPilots(released->PilotIndex, -1);
+            released->PilotIndex = -1;
+            released->Deployed = false;
+            released->Assigned = false;
+            releasedPilot->Ejected = false;
+            releasedPilot->Assigned = false;
+            MCLogMech& moved = *released;
+            MechList->AddMech(std::move(released), true);
+
+            if (modifierFirst)
+            {
+                moved.CalcPilotModifier();
+            }
+
+            WarriorList->AddWarrior(std::move(releasedPilot), true);
+
+            if (!modifierFirst)
+            {
+                moved.CalcPilotModifier();
+            }
+
+            index = 0;
+        }
+    };
+
+    releaseMechs([](const MCLogWarrior& pilot) { return pilot.Ejected && pilot.Health > 0.0f; }, true);
+    releaseMechs([](const MCLogWarrior& pilot) { return pilot.Health == 0.0f; }, false);
+}
+
 auto MCLogistics::ReadCampaignMission(MCCampaignReading& reading) -> int32_t
 {
     using MCTelemetry::MCLoadRefusal;
@@ -1184,53 +1246,7 @@ auto MCLogistics::ReadCampaignMission(MCCampaignReading& reading) -> int32_t
             }
         }
 
-        // Mechs whose pilot ejected (and lives), then those whose pilot died, leave the force with their pilot; the
-        // scan restarts after each.
-        auto releaseMechs = [&](auto leaves, bool modifierFirst)
-        {
-            for (int32_t index = 0; index < ForceMechList->GetMechCount();)
-            {
-                std::shared_ptr<MCLogMech> mech;
-                ForceMechList->GetMechInfo(index, mech);
-                std::shared_ptr<MCLogWarrior> pilot;
-                AssignedWarriorList->GetWarriorInfo(mech->PilotIndex, pilot);
-                Assert(pilot != nullptr, 0, " Warrior in an assigned mech is NULL ");
-
-                if (!leaves(*pilot))
-                {
-                    index++;
-                    continue;
-                }
-
-                std::shared_ptr<MCLogMech> released = ForceMechList->ExtractMech(index);
-                std::shared_ptr<MCLogWarrior> releasedPilot = AssignedWarriorList->ExtractWarrior(released->PilotIndex);
-                ShiftPilots(released->PilotIndex, -1);
-                released->PilotIndex = -1;
-                released->Deployed = false;
-                released->Assigned = false;
-                releasedPilot->Ejected = false;
-                releasedPilot->Assigned = false;
-                MCLogMech& moved = *released;
-                MechList->AddMech(std::move(released), true);
-
-                if (modifierFirst)
-                {
-                    moved.CalcPilotModifier();
-                }
-
-                WarriorList->AddWarrior(std::move(releasedPilot), true);
-
-                if (!modifierFirst)
-                {
-                    moved.CalcPilotModifier();
-                }
-
-                index = 0;
-            }
-        };
-
-        releaseMechs([](const MCLogWarrior& pilot) { return pilot.Ejected && pilot.Health > 0.0f; }, true);
-        releaseMechs([](const MCLogWarrior& pilot) { return pilot.Health == 0.0f; }, false);
+        ReleaseFallen();
 
         if (file.SeekBlock("Components") == 0)
         {

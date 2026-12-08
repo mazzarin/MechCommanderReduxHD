@@ -464,6 +464,13 @@ public:
     /// <summary>Shifts the force mechs' pilot indexes from <paramref name="from"/> on by <paramref name="amount"/>.</summary>
     void ShiftPilots(int32_t from, int32_t amount) const;
 
+    /// <summary>
+    /// After a mission's results are read: the force's mechs whose pilot ejected (and lives), then those whose pilot
+    /// died, leave the force for the mech bay, each with its pilot for the pilots' list; the scan starts again after
+    /// each.
+    /// </summary>
+    void ReleaseFallen();
+
     /// <summary>Whether every required mech and vehicle is in the drop.</summary>
     bool RequiredAssigned() const;
 
