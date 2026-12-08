@@ -50,7 +50,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <functional>
 #include <iterator>
+#include <set>
 
 // Port-only (SPEC-menus.md's stage 7): the main menu remade, its submenu MULTIPLAYER in its panel, and CAMPAIGNS (you,
 // 5 Dec) and SOLO MISSIONS (6 Dec), screens of their own, from the keys and the mouse, drawn the same on every machine
@@ -1431,6 +1433,143 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS' missions are read ahead and kept, one r
     REQUIRE(MCTestGuest::OnSolo());
     CHECK_EQ(MCTestGuest::SoloScreen().Rows().size(), rows);
     CHECK_EQ(missions.Reads(), ahead + 1);
+}
+
+namespace
+{
+    /// <summary>
+    /// The missions the pictures' test saves the original campaign at: a map each, none its first's (the campaign's own
+    /// screens draw that one too).
+    /// </summary>
+    constexpr std::array<int32_t, 3> SavedMissions = {1, 2, 3};
+    /// <summary>CAMPAIGNS' row of the expansion, whose picture no save of the test's shows.</summary>
+    constexpr int ExpansionRow = 1;
+    /// <summary>The rows of SOLO MISSIONS the pictures' test picks (Gold's first, each a map of its own).</summary>
+    constexpr size_t SoloRowsPicked = 6;
+
+    /// <summary>A screen's list: how many rows it has, a row picked, its picture wanted and drawn.</summary>
+    struct MCPictureList
+    {
+        std::string_view Name;
+        size_t Rows = 0;
+        std::function<void(int)> Pick;
+        std::function<std::string()> Wanted;
+        std::function<std::string()> Drawn;
+    };
+
+    /// <summary><paramref name="list"/>'s row <paramref name="row"/> picked, and its picture drawn.</summary>
+    void ShowRow(const MCPictureList& list, int row)
+    {
+        list.Pick(row);
+
+        for (int32_t frame = 0; frame < MostChangeFrames && list.Drawn() != list.Wanted(); frame++)
+        {
+            MCTestGame::RunFrame(FlowFrame);
+        }
+
+        REQUIRE_EQ(list.Drawn(), list.Wanted());
+        SettleWindow();
+    }
+
+    /// <summary>
+    /// Each of <paramref name="list"/>'s rows picked in turn, then the first again: once its picture is drawn, the menus
+    /// keep as many pictures as with the first's, and at least two pictures were drawn.
+    /// </summary>
+    void KeepsOnlyTheShown(const MCPictureList& list)
+    {
+        const MCTest::Scope scope{list.Name};
+        REQUIRE(list.Rows >= 2);
+        REQUIRE(MCRmlMenus::Running().has_value());
+        const MCRmlMenus& menus = MCRmlMenus::Running()->get();
+        std::set<std::string> pictures;
+        std::optional<size_t> kept;
+
+        for (size_t row = 0; row <= list.Rows; row++)
+        {
+            ShowRow(list, static_cast<int>(row % list.Rows));
+            pictures.insert(list.Drawn());
+
+            if (!kept.has_value())
+            {
+                kept = menus.PicturesKept();
+            }
+
+            CHECK_EQ(menus.PicturesKept(), *kept);
+        }
+
+        CHECK(pictures.size() >= 2);
+    }
+}
+
+/// <summary>
+/// Port-only (the Astra review's a8-10): SOLO MISSIONS, CAMPAIGNS and LOAD GAME keep the picture they show, the one
+/// shown before let go of as the pick moves on, as CHOOSE MAP's are: RmlUi kept every one looked at until the data
+/// changed, about 4 MiB each in HD (arrowing through the packages' 656 solo missions held hundreds of MiB).
+/// </summary>
+TEST_CASE_ISOLATED("game: SOLO MISSIONS, CAMPAIGNS and LOAD GAME keep only the picture shown as the pick moves on")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+
+    // A save of the original campaign at each of three missions, then the main menu.
+    NewCampaign();
+    RunWhileChanging();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    REQUIRE(logistics != nullptr);
+    const int32_t mission = logistics->CurrentMission;
+
+    for (const int32_t at : SavedMissions)
+    {
+        logistics->CurrentMission = at;
+        REQUIRE_EQ(MCLogistics::SaveCampaign(std::format("Mission {}", at)), 0);
+    }
+
+    logistics->CurrentMission = mission;
+    MCMenuScreens::LeaveCampaign();
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+
+    Click(MCMainPanel::Main, "solo");
+    REQUIRE(MCTestGuest::OnSolo());
+    MCSoloScreen& solo = MCTestGuest::SoloScreen();
+    KeepsOnlyTheShown({.Name = "SOLO MISSIONS",
+                       .Rows = std::min(solo.Rows().size(), SoloRowsPicked),
+                       .Pick = [&solo](int row) { solo.Pick(row); },
+                       .Wanted = [&solo] { return solo.PictureSource(); },
+                       .Drawn = [&solo] { return solo.PictureShown(); }});
+    Press(SDL_SCANCODE_ESCAPE);
+    REQUIRE(OnMainMenu());
+
+    Click(MCMainPanel::Main, "campaigns");
+    REQUIRE(OnCampaigns());
+    MCCampaignsScreen& campaigns = CampaignsScreen();
+    const MCPictureList campaignList{.Name = "CAMPAIGNS",
+                                     .Rows = campaigns.Rows().size(),
+                                     .Pick = [&campaigns](int row) { campaigns.Pick(row); },
+                                     .Wanted = [&campaigns] { return campaigns.PictureSource(); },
+                                     .Drawn = [&campaigns] { return campaigns.PictureShown(); }};
+    KeepsOnlyTheShown(campaignList);
+    // Left on the expansion: the original campaign's latest save's map, LOAD GAME's first, is then LOAD GAME's alone.
+    ShowRow(campaignList, ExpansionRow);
+    Press(SDL_SCANCODE_ESCAPE);
+    REQUIRE(OnMainMenu());
+
+    REQUIRE(MCScreenFlow::Open(MCMenuScreens::Load()));
+    RunWhileChanging();
+    REQUIRE(MCSavesMenu::Screen().has_value());
+    MCSavesScreen& load = MCSavesMenu::Screen()->get();
+    REQUIRE_EQ(load.Saves().size(), SavedMissions.size());
+    KeepsOnlyTheShown({.Name = "LOAD GAME",
+                       .Rows = load.Saves().size(),
+                       .Pick = [&load](int row) { load.Pick(row); },
+                       .Wanted = [&load] { return load.MapSource(); },
+                       .Drawn = [&load] { return load.MapShown(); }});
 }
 
 namespace
