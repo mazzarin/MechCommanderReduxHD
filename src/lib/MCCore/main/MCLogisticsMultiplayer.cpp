@@ -296,6 +296,14 @@ namespace
                               : others.GetWarriorIndex(mech.NetworkPilot.lock()) + numAssigned + 1;
     }
 
+    /// <summary>The warrior block of a match's player's pilot <paramref name="warrior"/>, numbered <paramref name="number"/>.</summary>
+    void WritePlayersWarrior(MCTextStream& out, const MCLogWarrior& warrior, int32_t number)
+    {
+        out << "[Warrior" << number << "]" << '\n';
+        out << "st Profile = \"" << warrior.FileName << "\"" << '\n';
+        out << "st Brain = \"pbrain\"\n\n";
+    }
+
     /// <summary>
     /// The warrior blocks of a match's players' pilots, from <paramref name="first"/>: this game's player's
     /// (<paramref name="assigned"/>), then the other players' (<paramref name="others"/>); the number after the last.
@@ -309,14 +317,32 @@ namespace
         {
             for (const std::shared_ptr<MCLogWarrior>& warrior : list->Warriors)
             {
-                out << "[Warrior" << warriorNumber << "]" << '\n';
-                out << "st Profile = \"" << warrior->FileName << "\"" << '\n';
-                out << "st Brain = \"pbrain\"\n\n";
-                warriorNumber++;
+                WritePlayersWarrior(out, *warrior, warriorNumber++);
             }
         }
 
         return warriorNumber;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md): the pilot of a player's 'Mech <paramref name="mech"/>: the
+    /// local player's in <paramref name="assigned"/> by its pilot index, another player's its network pilot.
+    /// </summary>
+    std::shared_ptr<MCLogWarrior> PlayersPilotOf(const MCLogMech& mech, const MCLogWarriorList& assigned)
+    {
+        if (!mech.LocalPart)
+        {
+            return mech.NetworkPilot.lock();
+        }
+
+        std::shared_ptr<MCLogWarrior> warrior;
+
+        if (mech.PilotIndex >= 0)
+        {
+            assigned.GetWarriorInfo(mech.PilotIndex, warrior);
+        }
+
+        return warrior;
     }
 
     /// <summary>
@@ -1065,10 +1091,11 @@ auto MCLogistics::TakeLocalDropSlots() -> void
 auto MCLogistics::CoopForceText(int32_t warriors, int32_t parts) -> MCCoopForce
 {
     MCTextStream out;
-    MCLogWarriorList& networkPilots = *MpWarriorList;
-    const int32_t numAssigned = AssignedWarriorList->GetWarriorCount();
-    // The players' pilots after the mission's, the local player's first; vehicles' crews after them.
-    int32_t numWarriors = WritePlayersWarriors(out, *AssignedWarriorList, networkPilots, warriors + 1) - 1;
+    // The players' pilots after the mission's, numbered as single player numbers its force's: by the drop's slots, each
+    // lance's in turn, a vehicle's crew in its slot's turn (the workspace's "Same battle" notes). Each pilot's first runs
+    // are spread by its number (MCMechWarrior's), so the host's units think on the frames single player's do; a match's
+    // numbering, its local player's pilots first, had them think on others.
+    int32_t numWarriors = warriors;
     TakeLocalDropSlots();
     const int32_t controlType = MultiPlayer()->IsServer != 0 ? 2 : 3;
     const uint32_t weaponBans = MCPlayedWeaponBans();
@@ -1087,6 +1114,18 @@ auto MCLogistics::CoopForceText(int32_t warriors, int32_t parts) -> MCCoopForce
                 continue;
             }
 
+            int32_t mechPilot = 0;
+
+            if (part->PartType == 1)
+            {
+                const std::shared_ptr<MCLogWarrior> pilot =
+                    PlayersPilotOf(static_cast<const MCLogMech&>(*part), *AssignedWarriorList);
+                Assert(pilot != nullptr, static_cast<uint32_t>(lance * LanceSlots + place),
+                       " A co-op drop slot's 'Mech has no pilot ");
+                mechPilot = ++numWarriors;
+                WritePlayersWarrior(out, *pilot, mechPilot);
+            }
+
             WriteDropPart(out, *part,
                           {.PartNumber = partNumber,
                            .ControlType = controlType,
@@ -1095,7 +1134,7 @@ auto MCLogistics::CoopForceText(int32_t warriors, int32_t parts) -> MCCoopForce
                            .Zone = DropZonePositions[lance],
                            .Place = DeploySlotPlacements[lance][place],
                            .WeaponBans = weaponBans,
-                           .MechPilot = warriors + PlayersPilot(*part, networkPilots, numAssigned)},
+                           .MechPilot = mechPilot},
                           numWarriors);
             auto [group, made] = groups.try_emplace(part->CommanderID);
 

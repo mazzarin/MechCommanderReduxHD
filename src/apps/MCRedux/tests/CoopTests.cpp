@@ -2462,6 +2462,95 @@ TEST_CASE_ISOLATED("game: a co-op start file has the mission's inactive player-s
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file", and its "Same battle" notes): a co-op
+/// start file numbers the players' pilots as single player's numbers its force's, by the drop's slots (each lance's in
+/// turn, each of its slots in turn) whatever the roster's order, so the host's units think on the frames single
+/// player's do: each pilot's first runs are spread by its number (MCMechWarrior's). The starting lance's 'Mechs drop in
+/// the roster's reverse order.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op start file numbers the players' pilots by the drop's slots, as single player's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTwoGames::PlayTo("the main menu", [] { return !MCScreenChange::Running(); }, FixedFrame);
+    NewCampaign();
+    // The briefing: the force holds the campaign's starting lance, each 'Mech's MechWarrior aboard.
+    MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); }, FixedFrame);
+    MCLogistics& logistics = *GlobalLog();
+    // Past a start file's own warriors and parts, as the players' are.
+    constexpr int32_t Warriors = 40;
+    constexpr int32_t Parts = 30;
+    const auto host = std::make_shared<MCMultiPlayer>();
+    host->IsServer = true;
+    host->CheckInId = 0;
+    MCGameContext::Current().SetMultiPlayer(host);
+    // A host's list of the other players' pilots, as its match's logistics make it: none sent yet.
+    logistics.MpWarriorList = std::make_unique<MCLogWarriorList>();
+
+    for (auto& lance : logistics.DeploySlots)
+    {
+        lance.fill({.Unit = -1, .Vehicle = -1});
+    }
+
+    for (auto& lance : logistics.DropSlots)
+    {
+        for (MCDropSlot& slot : lance)
+        {
+            slot.Part.reset();
+        }
+    }
+
+    // The first lance's slots take the force's 'Mechs last first; each slot's pilot, and the roster's order of them.
+    const auto dropped =
+        std::min(logistics.ForceMechList->GetMechCount(), static_cast<int32_t>(MCLogistics::LanceSlots));
+    REQUIRE(dropped >= 2);
+    std::vector<std::string> pilots;
+    std::vector<int32_t> rosterPlaces;
+
+    for (int32_t slot = 0; slot < dropped; slot++)
+    {
+        const int32_t unit = dropped - 1 - slot;
+        logistics.DeploySlots[0][static_cast<size_t>(slot)] = {.Unit = unit, .Vehicle = -1};
+        const int32_t pilot = logistics.ForceMechList->GetMechPilotIndex(unit);
+        std::shared_ptr<MCLogWarrior> warrior;
+        REQUIRE_EQ(logistics.AssignedWarriorList->GetWarriorInfo(pilot, warrior), 0);
+        pilots.push_back(warrior->FileName);
+        rosterPlaces.push_back(pilot);
+    }
+
+    // The slots' order isn't the roster's, or the check below shows nothing.
+    REQUIRE(!std::ranges::is_sorted(rosterPlaces));
+
+    const MCLogistics::MCCoopForce force = logistics.CoopForceText(Warriors, Parts);
+    CHECK_EQ(force.Warriors, Warriors + dropped);
+    CHECK_EQ(force.Parts, Parts + dropped);
+    const std::string written = GamePath(SaveTempPath, "coopforce", ".fit");
+    MCFitIniFile out;
+    REQUIRE_EQ(out.Create(written), NO_ERR);
+    REQUIRE(out.WriteText(force.Text) > 0);
+    out.Close();
+
+    MCFitIniFile file;
+    REQUIRE_EQ(file.Open(written), NO_ERR);
+
+    for (int32_t slot = 0; slot < dropped; slot++)
+    {
+        MCTest::Scope entry(std::format("slot {}", slot));
+        REQUIRE_EQ(file.SeekBlock(std::format("Part{}", Parts + 1 + slot)), 0);
+        CHECK_EQ(file.Read<uint32_t>("Pilot").value_or(0), static_cast<uint32_t>(Warriors + 1 + slot));
+        REQUIRE_EQ(file.SeekBlock(std::format("Warrior{}", Warriors + 1 + slot)), 0);
+        CHECK_EQ(file.Read<std::string>("Profile").value_or(""), pilots[static_cast<size_t>(slot)]);
+    }
+
+    logistics.MpWarriorList.reset();
+    MCGameContext::Current().SetMultiPlayer(nullptr);
+}
+
+/// <summary>
 /// The co-op 1-1 tests' reference: single player's campaign, new, plays its first mission with its starting lance (the
 /// 'Mechs the co-op players field between them) on the scripted orders (the players' 'Mechs all fire at the enemy unit
 /// nearest their lead, then at the objectives' buildings in turn, ordered again every 5 seconds), to its recorded end.
