@@ -1889,25 +1889,41 @@ namespace MCTestGuest
     }
 
     /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): a new co-op campaign's seats begun: its id given
+    /// first (each campaign's keys are its own), this game seated in the first as <paramref name="name"/>, player
+    /// <paramref name="player"/>, by its key's print, as MCCoopSession::HostNew seats it.
+    /// </summary>
+    inline MCCoopCampaign OwnCoopCampaign(std::string_view name, uint32_t player)
+    {
+        MCCoopCampaign campaign;
+        campaign.Id = MCRandomId();
+        REQUIRE(campaign.Seat(MCCoopSeatPrint(MCCoopSeatKey(campaign.Id)), name, player).has_value());
+        return campaign;
+    }
+
+    /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Hosting"): a co-op campaign of <paramref name="campaign"/>'s kept as a
     /// game keeps one at a mission's end (MCCoopCampaign::KeepCopy), its seats <paramref name="names"/>' (this game's
     /// player first), at mission <paramref name="mission"/> (its index); its id. Its start dealt loads the campaign's
-    /// start into the game, which is left as the main menu finds it: no campaign loaded. Port-only ("Joining"): each
-    /// seat's key <paramref name="keys"/>' where it gives one, else this game's (the first) or CoopSeatKeyFor's.
+    /// start into the game, which is left as the main menu finds it: no campaign loaded. Port-only ("Joining", "Seats
+    /// and the save"): each seat kept by its key's print: the key in the campaign of the game whose MCInternetCopyId()
+    /// <paramref name="copies"/> gives for the seat, else this game's (the first) or CoopSeatKeyFor's.
     /// </summary>
     inline std::string KeepCoopCopy(MCSaves::MCCampaign campaign, std::span<const std::string_view> names,
-                                    int32_t mission, std::span<const std::string> keys = {})
+                                    int32_t mission, std::span<const std::string> copies = {})
     {
         // The other seats' players.
         constexpr uint32_t FirstPlayer = 11;
         MCCoopCampaign kept;
+        kept.Id = MCRandomId();
 
         for (size_t seat = 0; seat < names.size(); seat++)
         {
-            const std::string key = seat < keys.size() && !keys[seat].empty() ? keys[seat]
-                                    : seat == 0                               ? MCCoopSeatKey()
-                                                                              : CoopSeatKeyFor(seat);
-            REQUIRE_EQ(kept.Seat(key, names[seat], FirstPlayer + static_cast<uint32_t>(seat)), std::optional(seat));
+            const std::string key = seat < copies.size() && !copies[seat].empty() ? MCCoopSeatKey(kept.Id, copies[seat])
+                                    : seat == 0                                   ? MCCoopSeatKey(kept.Id)
+                                                                                  : CoopSeatKeyFor(seat);
+            REQUIRE_EQ(kept.Seat(MCCoopSeatPrint(key), names[seat], FirstPlayer + static_cast<uint32_t>(seat)),
+                       std::optional(seat));
         }
 
         REQUIRE(kept.DealStart(MCSaves::StartFileOf(campaign)));

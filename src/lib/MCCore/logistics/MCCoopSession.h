@@ -19,11 +19,23 @@
 #include <set>
 
 /// <summary>
-/// Port-only (Redux HD): the key this copy of the game is seated by in a co-op campaign: made from its
-/// MCInternetCopyId() (the first 128 bits of the SHA-256 of a label and the id, as MCRandomId's digits), so the internet
-/// games' service's id for this copy never goes to the other players, whose saves hold the key.
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the key the copy of the game whose
+/// MCInternetCopyId() is <paramref name="copyId"/> is seated by in co-op campaign <paramref name="campaignId"/> (the first
+/// 128 bits of the SHA-256 of a label, the copy's id and the campaign's, as MCRandomId's digits). Each campaign's its own,
+/// so a host, who's told it, learns no key to another host's campaign; the internet games' service's id for the copy
+/// never goes to the other players.
 /// </summary>
-std::string MCCoopSeatKey();
+std::string MCCoopSeatKey(std::string_view campaignId, std::string_view copyId);
+
+/// <summary>This copy's key in co-op campaign <paramref name="campaignId"/> (its own MCInternetCopyId()'s).</summary>
+std::string MCCoopSeatKey(std::string_view campaignId);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): what a co-op campaign keeps of seat key
+/// <paramref name="key"/>, in its seats and saves: the first 128 bits of the SHA-256 of a label and the key. Every player
+/// who has sat in a campaign holds its saves, so they keep this alone: it seats no one, as no key can be found from it.
+/// </summary>
+std::string MCCoopSeatPrint(std::string_view key);
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a unit a co-op mission fields from a
@@ -357,6 +369,7 @@ private:
     /// <summary>The host's: what it knows of a guest seated or asking.</summary>
     struct MCGuest
     {
+        /// <summary>The print (MCCoopSeatPrint) of the key it asked with.</summary>
         std::string Key;
         std::string Name;
         /// <summary>The serial of the campaign's save it holds (its kept copy's, or the last sent it); none: none.</summary>

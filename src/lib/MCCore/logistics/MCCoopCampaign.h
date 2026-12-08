@@ -172,8 +172,8 @@ private:
 struct MCCoopSeat
 {
     /// <summary>
-    /// The key of the player the seat is kept for (each game's own, made from its MCInternetCopyId(): MCCoopSeatKey in
-    /// logistics/MCCoopSession.h).
+    /// The print (MCCoopSeatPrint in logistics/MCCoopSession.h) of the key of the player the seat is kept for (each
+    /// game's own in the campaign: MCCoopSeatKey). The key itself is never kept: a save's every player holds it.
     /// </summary>
     std::string Key;
     /// <summary>The player's name, as last seated.</summary>
@@ -282,7 +282,7 @@ struct MCCoopCampaign
 
     /// <summary>
     /// Starts the campaign from start file <paramref name="startFile"/> (<see cref="MCCoopCompany::ReadStart"/>): a new
-    /// <see cref="Id"/>, its planet and first mission; the seats taken (one at least) dealt the file among them
+    /// <see cref="Id"/> unless it has one (its seats' keys are the campaign's), its planet and first mission; the seats taken (one at least) dealt the file among them
     /// (<see cref="MCCoopCompany::Deal"/>), and each seat that may open later, index n, the share it would have had in an
     /// n+1 seat deal (<see cref="Openings"/>). The file is read once a deal. Whether it read; refused, nothing changes.
     /// </summary>
@@ -316,7 +316,7 @@ struct MCCoopCampaign
 
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): whether co-op save <paramref name="image"/>, every
-    /// part of it checked (<see cref="Facts"/>), keeps a seat for key <paramref name="key"/> (not empty). Nothing is
+    /// part of it checked (<see cref="Facts"/>), keeps a seat for key print <paramref name="key"/> (not empty). Nothing is
     /// loaded: a copy a host refuses never reaches its logistics (<see cref="FromImage"/> leaves the copy's shop there).
     /// </summary>
     static bool Keeps(std::span<const uint8_t> image, std::string_view key);

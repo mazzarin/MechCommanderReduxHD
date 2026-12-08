@@ -191,8 +191,11 @@ namespace
         start.ResourcePoints = 0;
     }
 
-    /// <summary>The co-op save's layout this game writes and reads (MCCoopCampaign's remarks); another's is refused.</summary>
-    constexpr int32_t CoopSaveVersion = 1;
+    /// <summary>
+    /// The co-op save's layout this game writes and reads (MCCoopCampaign's remarks); another's is refused. 2: its seats
+    /// keep their keys' prints (MCCoopSeatPrint), each campaign's keys its own; version 1's kept the keys.
+    /// </summary>
+    constexpr int32_t CoopSaveVersion = 2;
 
     /// <summary>The co-op save's packet holding its header (a FIT file); each seat's and opening's image follows it.</summary>
     constexpr int32_t HeaderPacket = 0;
@@ -1344,7 +1347,11 @@ bool MCCoopCampaign::DealStart(std::string_view startFile)
         dealt.push_back(std::move(MCCoopCompany::Deal(*start, seat + 1)[seat]));
     }
 
-    Id = MCRandomId();
+    if (Id.empty())
+    {
+        Id = MCRandomId();
+    }
+
     Serial = 0;
     DealTurn = 0;
     Planet = CurPlanet;

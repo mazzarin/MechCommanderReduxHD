@@ -34,8 +34,22 @@ static_assert(MCCoopCampaign::MostSeats == MCCoopMostSeats);
 
 namespace
 {
-    /// <summary>What a copy's seat key is made from, before its MCInternetCopyId().</summary>
+    /// <summary>What a copy's seat key is made from, before its MCInternetCopyId() and the campaign's id.</summary>
     constexpr std::string_view SeatKeyLabel = "Redux HD co-op seat ";
+    /// <summary>What a seat key's print is made from, before the key.</summary>
+    constexpr std::string_view SeatPrintLabel = "Redux HD co-op seat print ";
+
+    /// <summary>The first 128 bits of the SHA-256 of <paramref name="text"/>, as MCRandomId's digits.</summary>
+    std::string IdOfHash(std::string_view text)
+    {
+        return MCSha256::Hex(MCSha256::Of(text)).substr(0, MCRandomIdDigits);
+    }
+
+    /// <summary>The print of this copy's key in co-op campaign <paramref name="campaignId"/>: its seat's, as kept.</summary>
+    std::string OwnPrint(std::string_view campaignId)
+    {
+        return MCCoopSeatPrint(MCCoopSeatKey(campaignId));
+    }
 
     /// <summary>The host's place on the co-op room's team, as CAMPAIGNS' co-op HOST GAME puts it there: the first.</summary>
     constexpr int8_t HostPlace = 0;
@@ -282,10 +296,19 @@ namespace
     }
 }
 
-std::string MCCoopSeatKey()
+std::string MCCoopSeatKey(std::string_view campaignId, std::string_view copyId)
 {
-    return MCSha256::Hex(MCSha256::Of(std::format("{}{}", SeatKeyLabel, MCInternetCopyId())))
-        .substr(0, MCRandomIdDigits);
+    return IdOfHash(std::format("{}{} {}", SeatKeyLabel, copyId, campaignId));
+}
+
+std::string MCCoopSeatKey(std::string_view campaignId)
+{
+    return MCCoopSeatKey(campaignId, MCInternetCopyId());
+}
+
+std::string MCCoopSeatPrint(std::string_view key)
+{
+    return IdOfHash(std::format("{}{}", SeatPrintLabel, key));
 }
 
 MCOptionalRef<MCCoopSession> MCCoopSession::Current()
@@ -328,9 +351,11 @@ bool MCCoopSession::HostNew(std::string_view startFile)
         return false;
     }
 
+    // Its id first: this game's seat is kept by its key in it.
     MCCoopCampaign campaign;
+    campaign.Id = MCRandomId();
 
-    if (!campaign.Seat(MCCoopSeatKey(), OwnName(), OwnId()).has_value() || !campaign.DealStart(startFile))
+    if (!campaign.Seat(OwnPrint(campaign.Id), OwnName(), OwnId()).has_value() || !campaign.DealStart(startFile))
     {
         SDL_Log("Co-op: a new campaign's start file %.*s wasn't dealt", Length(startFile), startFile.data());
         return false;
@@ -381,7 +406,7 @@ bool MCCoopSession::HostKept(std::string_view id)
     session._CopyPlayer = OwnId();
     session._CopySaved = MCCoopCampaign::CopySaved(id);
 
-    if (!session.Campaign.Seat(MCCoopSeatKey(), OwnName(), OwnId()).has_value())
+    if (!session.Campaign.Seat(OwnPrint(session.Campaign.Id), OwnName(), OwnId()).has_value())
     {
         SDL_Log("Co-op: campaign %s has no seat for this game", session.Campaign.Id.c_str());
         return false;
@@ -897,7 +922,8 @@ void MCCoopSession::TakeSeatAsk(uint32_t from, const MCCoopSeatAsk& ask)
 
     MCCoopSession& session = *current;
     MCGuest& guest = session._Guests[from];
-    guest.Key = ask.Key;
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the campaign keeps its print alone.
+    guest.Key = MCCoopSeatPrint(ask.Key);
     guest.Name = ask.Name;
     guest.Serial =
         ask.CopyId == session.Campaign.Id ? std::optional(ask.CopySerial) : std::optional<uint32_t>(std::nullopt);
@@ -916,7 +942,7 @@ void MCCoopSession::TakeSeatAsk(uint32_t from, const MCCoopSeatAsk& ask)
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a newcomer to a campaign begun (its key holds no
     // seat) waits, not in a seat, until the host seats them (SeatPlayer); a new campaign deals everyone in as they come,
     // until its first planning.
-    if (!session._Fresh && !session.Campaign.KeptFor(ask.Key, from))
+    if (!session._Fresh && !session.Campaign.KeptFor(guest.Key, from))
     {
         SDL_Log("Co-op: player %u (%s) waits for the host to seat them: campaign %s keeps no seat for its key", from,
                 ask.Name.c_str(), session.Campaign.Id.c_str());
@@ -926,7 +952,7 @@ void MCCoopSession::TakeSeatAsk(uint32_t from, const MCCoopSeatAsk& ask)
     }
 
     const size_t seats = session.Campaign.Seats.size();
-    const std::optional<size_t> seat = session.Campaign.Seat(ask.Key, ask.Name, from);
+    const std::optional<size_t> seat = session.Campaign.Seat(guest.Key, ask.Name, from);
 
     if (!seat.has_value())
     {
@@ -1107,7 +1133,7 @@ void MCCoopSession::Adopt(std::span<const uint8_t> save, uint32_t from)
 
     // Its keys checked before it's read: reading a copy loads its seats into the logistics (its shop, mission and
     // planet), which the room's campaign needs as it saved them.
-    if (!MCCoopCampaign::Keeps(save, MCCoopSeatKey()))
+    if (!MCCoopCampaign::Keeps(save, OwnPrint(Campaign.Id)))
     {
         keepOwn("it keeps no seat for this game");
         return;
@@ -1261,7 +1287,7 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
     if (!seated && session._AskedIn != table.CampaignId)
     {
         session._AskedIn = table.CampaignId;
-        MCCoopSeatAsk ask{.Key = MCCoopSeatKey(), .Name = OwnName()};
+        MCCoopSeatAsk ask{.Key = MCCoopSeatKey(table.CampaignId), .Name = OwnName()};
 
         if (keptFacts.has_value() && keptFacts->Id == table.CampaignId)
         {
@@ -2158,7 +2184,7 @@ void MCCoopSession::RoomReopened()
     session._Told.clear();
     session.Drops.clear();
 
-    if (!session.Campaign.Seat(MCCoopSeatKey(), OwnName(), OwnId()).has_value())
+    if (!session.Campaign.Seat(OwnPrint(session.Campaign.Id), OwnName(), OwnId()).has_value())
     {
         SDL_Log("Co-op: campaign %s has no seat for this game in the room hosted again", session.Campaign.Id.c_str());
         return;

@@ -4139,8 +4139,7 @@ namespace
 
         if (play == MCCoopPlay::Newer)
         {
-            MCCoopCampaign campaign;
-            REQUIRE(campaign.Seat(MCCoopSeatKey(), CoopHostName, 0).has_value());
+            MCCoopCampaign campaign = MCTestGuest::OwnCoopCampaign(CoopHostName, 0);
             REQUIRE(campaign.DealStart(CoopStartFile));
             campaign.Serial = CoopNewerSerial - 1;
             const std::expected<std::vector<uint8_t>, std::string> older = campaign.Image();
@@ -4157,8 +4156,7 @@ namespace
         // The beside test: the host keeps a campaign at 1-2, START0 dealt between its seat and one the guest takes.
         if (play == MCCoopPlay::Beside)
         {
-            MCCoopCampaign campaign;
-            REQUIRE(campaign.Seat(MCCoopSeatKey(), CoopHostName, 0).has_value());
+            MCCoopCampaign campaign = MCTestGuest::OwnCoopCampaign(CoopHostName, 0);
             REQUIRE(campaign.Seat(CoopBesideAwayKey, CoopGuestName, 1).has_value());
             REQUIRE(campaign.DealStart(CoopStartFile));
             // Its image holds the logistics' mission, which the room's planning then loads: 1-2's.
@@ -4175,8 +4173,7 @@ namespace
         // save of more pieces than the guest may hold unverified, which the guest is sent when seated.
         if (play == MCCoopPlay::BigSave)
         {
-            MCCoopCampaign campaign;
-            REQUIRE(campaign.Seat(MCCoopSeatKey(), CoopHostName, 0).has_value());
+            MCCoopCampaign campaign = MCTestGuest::OwnCoopCampaign(CoopHostName, 0);
             REQUIRE(campaign.DealStart(CoopStartFile));
             {
                 const MCCoopSeatInUse inUse(campaign.Seats[0].Company);
