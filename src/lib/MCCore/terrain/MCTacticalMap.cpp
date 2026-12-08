@@ -840,9 +840,12 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
     }
 
     ColorRemap = MCRegisteredBlock(256, MCDataKind::Tables);
-    std::ranges::fill(ColorRemap.Bytes(), 0xff);
-    ColorRemap.Bytes()[0xe6] = 0x13;
-    ColorRemap.Bytes()[0xe8] = 0x13;
+
+    for (size_t ink = 0; ink < ColorRemap.Bytes().size(); ++ink)
+    {
+        ColorRemap.Bytes()[ink] = DestroyedInk(static_cast<uint8_t>(ink));
+    }
+
     return result;
 }
 
@@ -1734,6 +1737,11 @@ auto MCTacticalMap::SetID(int32_t partId) -> void
     SetPartShapes(std::move(shapes), *std::static_pointer_cast<MCMover>(obj));
     TacticalInterface()->Battle().DataObject = obj;
     RefreshPage();
+}
+
+auto MCTacticalMap::PartDiagramFile(MCGameObject& unit) -> std::optional<std::string>
+{
+    return PartShapesName(unit);
 }
 
 auto MCTacticalMap::PartSilhouette(const MCMover& mover) -> int32_t

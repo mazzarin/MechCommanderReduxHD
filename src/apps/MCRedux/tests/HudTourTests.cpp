@@ -25,6 +25,7 @@
 #include "main/MCHdSettings.h"
 #include "mission/MCMission.h"
 #include "object/MCBattleMech.h"
+#include "object/MCMoverParts.h"
 #include "object/MCCommander.h"
 #include "object/MCForces.h"
 #include "object/MCGroundVehicle.h"
@@ -36,6 +37,7 @@
 #include "platform/MCSmacker.h"
 #include "terrain/MCMinimap.h"
 #include "terrain/MCTacticalMap.h"
+#include "ui/MCRmlArt.h"
 #include "terrain/MCTerrain.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlMenus.h"
@@ -1157,6 +1159,111 @@ TEST_CASE_ISOLATED(
     REQUIRE(deck != nullptr);
     CHECK_EQ(static_cast<std::ptrdiff_t>(DeckElements(*deck, "unit").size()), inPlay);
     std::cout << std::format("  deck: {} cards, strikes left {}\n", inPlay, HomeCommander()->NumSmallStrikes);
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-menus.md, MODERN's DATA): DATA shows 1998's schematic at three quarters of its size, its
+/// picture made in the load: FRONT the silhouette, the front armor and the internal structure, each part tinted its
+/// colour, a hit changing a part's colour alone; REAR the rear outline and armor; PAYLOAD 1998's list under its ranges.
+/// Nothing is made again as the page shows, switches views or a part is hit.
+/// </summary>
+TEST_CASE_ISOLATED("game: MODERN's DATA shows 1998's schematic made in the load, tinted for damage, and PAYLOAD")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.Started = [] { TacticalInterface()->SetStyle(MCInterfaceStyle::Modern); };
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    Frames(2);
+    const std::shared_ptr<MCBattleDeck> deck = ShownDeck();
+    REQUIRE(deck != nullptr);
+
+    // The schematics made in the load, one for each part diagram on the map.
+    const size_t made = MCRmlArt::DiagramsMade();
+    CHECK(made > 0);
+
+    // DATA on a mech of the force.
+    const auto mech = std::ranges::find_if(iface->Battle().Force,
+                                           [](const auto& unit)
+                                           {
+                                               const std::shared_ptr<MCBaseObject> mover = unit->Mover.lock();
+                                               return unit->Active && mover != nullptr &&
+                                                      mover->ObjectClass == MCObjectClass::BattleMech;
+                                           });
+    REQUIRE(mech != iface->Battle().Force.end());
+    const std::shared_ptr<MCMover> mover = std::dynamic_pointer_cast<MCMover>((*mech)->Mover.lock());
+    REQUIRE(mover != nullptr);
+    iface->SetDataUnit((*mech)->PartId);
+    iface->ShowPage(MCTacmapPage::Info);
+    Frames(2);
+    const auto parts = [&deck]
+    {
+        Rml::ElementList found;
+        deck->Document()->get().QuerySelectorAll(found, ".plan img.drawn");
+        return found;
+    };
+
+    const auto views = [&deck]
+    {
+        Rml::ElementList found;
+        deck->Document()->get().QuerySelectorAll(found, ".views > div");
+        return found;
+    };
+
+    const int32_t armor = mover->NumArmorLocations();
+    const int32_t body = mover->NumBodyLocations();
+
+    // FRONT: the silhouette, the front armor, the internal structure, each a part of the schematic's picture.
+    Rml::ElementList front = parts();
+    CHECK_EQ(static_cast<int32_t>(front.size()), 1 + MCTacticalMap::MechFrontArmor + body);
+    REQUIRE(front.size() > 1);
+    CHECK(std::ranges::all_of(
+        front, [](Rml::Element* part)
+        { return part->GetAttribute<Rml::String>("src", "").starts_with(MCRmlArt::DiagramScheme); }));
+    REQUIRE(views().size() == 3u);
+
+    // A hit: the part's colour alone changes, to a destroyed location's.
+    const auto colourOf = [](Rml::Element& part)
+    {
+        const Rml::Property* const colour = part.GetProperty(Rml::PropertyId::ImageColor);
+        return colour != nullptr ? colour->ToString() : std::string();
+    };
+
+    const std::string whole = colourOf(*front[1]);
+    mover->Armor[0].CurArmor = 0.0f;
+    Frames(1);
+    front = parts();
+    REQUIRE(front.size() > 1);
+    CHECK(colourOf(*front[1]) != whole);
+    // The window as it shows (saved by --shots).
+    std::cout << std::format("  {}\n", MCMenusPictures::WindowNow(*MCInput::Display(), "data-front"));
+
+    // REAR: the rear outline over the silhouette, the rear armor.
+    ClickDeck(*views()[1]);
+    Frames(1);
+    CHECK_EQ(static_cast<int32_t>(parts().size()), 2 + armor - MCTacticalMap::MechFrontArmor);
+    std::cout << std::format("  {}\n", MCMenusPictures::WindowNow(*MCInput::Display(), "data-rear"));
+
+    // PAYLOAD: 1998's list under its ranges, no schematic.
+    ClickDeck(*views()[2]);
+    Frames(1);
+    CHECK(parts().empty());
+    Rml::ElementList lines;
+    deck->Document()->get().QuerySelectorAll(lines, ".payload > div");
+    REQUIRE(!lines.empty());
+    CHECK(lines.front()->IsClassSet("range"));
+    std::cout << std::format("  {}\n", MCMenusPictures::WindowNow(*MCInput::Display(), "data-payload"));
+
+    // FRONT again; nothing made since the load.
+    ClickDeck(*views()[0]);
+    Frames(2);
+    CHECK_EQ(static_cast<int32_t>(parts().size()), 1 + MCTacticalMap::MechFrontArmor + body);
+    CHECK_EQ(MCRmlArt::DiagramsMade(), made);
+    std::cout << std::format("  schematic: {} pictures made in the load, {} parts on FRONT, {} payload lines\n", made,
+                             front.size(), lines.size());
 }
 
 /// <summary>

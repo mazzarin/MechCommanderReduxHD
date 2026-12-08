@@ -43,10 +43,15 @@
             <div class="words"><div class="name">{{dataName}}</div>
                 <div data-for="k : skills" class="meter"><div class="say">{{k.name}}</div><div class="bar"><div data-style-width="k.fill + '%'"></div></div></div></div>
         </div>
-        <div class="mech">
-            <div class="side well"><div class="big" data-style-decorator="dataOutline"></div></div>
+        <div class="mech schematic">
             <div class="words"><div class="head"><div class="name">{{dataMech}}</div><div class="say">{{dataKind}}</div></div>
-                <div class="meter"><div class="say">Firepower</div><div class="bar"><div data-attr-class="dataShade" data-style-width="dataFire + '%'"></div></div></div></div>
+                <div class="meter"><div class="say">Firepower</div><div class="bar"><div data-attr-class="dataShade" data-style-width="dataFire + '%'"></div></div></div>
+                <div class="body"><div class="well plan" data-style-width="planWidth + 'px'" data-style-height="planHeight + 'px'">
+                        <img class="ground" data-if="dataGround != ''" data-attr-src="dataGround"/>
+                        <div data-for="b : bars" class="drawn" data-style-left="b.x + 'px'" data-style-top="b.y + 'px'" data-style-width="b.w + 'px'" data-style-height="b.h + 'px'" data-style-background-color="b.colour"></div>
+                        <img data-for="p : parts" class="drawn" data-attr-src="p.source" data-attr-rect="p.rect" data-style-left="p.x + 'px'" data-style-top="p.y + 'px'" data-style-width="p.w + 'px'" data-style-height="p.h + 'px'" data-style-image-color="p.colour"/>
+                        <div class="payload" data-if="dataView == 'payload'"><div data-for="l : payload" data-attr-class="l.cls"><div class="what">{{l.name}}</div><div class="amount">{{l.amount}}</div></div></div></div>
+                    <div class="views"><div data-for="v : views" data-attr-class="v.cls" data-event-click="view(v.index)">{{v.word}}</div></div></div></div>
         </div>
     </div>
     <div data-if="page == 'briefing'">

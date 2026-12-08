@@ -102,6 +102,12 @@ public:
     static bool TakeCaret(int32_t x, int32_t y, bool after);
 
     /// <summary>
+    /// The palette's colour <paramref name="color"/> as the display shows it now (its brightness's steps in), as
+    /// <c>#rrggbb</c>: a word or a part 1998 draws in it, drawn by the menus.
+    /// </summary>
+    static std::string PaletteColour(uint8_t color);
+
+    /// <summary>
     /// Tests only: 1998's bitmap letters while set (the screen isn't made), so the screens recorded before this step
     /// keep their hashes, the 8-bit screen holding its words.
     /// </summary>

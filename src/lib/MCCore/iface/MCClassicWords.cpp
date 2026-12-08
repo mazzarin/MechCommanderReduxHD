@@ -121,19 +121,6 @@ namespace
         return "white";
     }
 
-    /// <summary>The palette's colour <paramref name="color"/> as the display shows it now, as <c>#rrggbb</c>.</summary>
-    std::string PaletteColour(uint8_t color)
-    {
-        std::array<MCVfxRgb, 1> entry{};
-
-        if (const std::shared_ptr<MCDisplay> display = MCInput::Display(); display != nullptr)
-        {
-            display->GetPalette(color, entry);
-        }
-
-        return std::format("#{:02x}{:02x}{:02x}", entry[0].R, entry[0].G, entry[0].B);
-    }
-
     /// <summary>
     /// <paramref name="clip"/> and the word in it set to <paramref name="word"/>, where it differs from
     /// <paramref name="was"/> (none: all of it).
@@ -274,6 +261,18 @@ MCClassicWords::~MCClassicWords() = default;
 auto MCClassicWords::Catching() -> bool
 {
     return !Live().expired();
+}
+
+auto MCClassicWords::PaletteColour(uint8_t color) -> std::string
+{
+    std::array<MCVfxRgb, 1> entry{};
+
+    if (const std::shared_ptr<MCDisplay> display = MCInput::Display(); display != nullptr)
+    {
+        display->GetPalette(color, entry);
+    }
+
+    return std::format("#{:02x}{:02x}{:02x}", entry[0].R, entry[0].G, entry[0].B);
 }
 
 auto MCClassicWords::Take(const MCGuiFont& font, std::string_view text, int32_t x, int32_t y, MCLook look) -> bool

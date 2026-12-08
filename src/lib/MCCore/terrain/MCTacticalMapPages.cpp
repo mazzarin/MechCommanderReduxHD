@@ -89,9 +89,10 @@ namespace
 
     /// <summary>
     /// The table the part diagram's shape is drawn through for a <see cref="DamageColor"/> colour: rows of the fade
-    /// palettes past the haze levels, or for a destroyed location (0x19) the map's colour remap.
+    /// palettes past the haze levels, or for a destroyed location (<see cref="MCTacticalMap::DestroyedPartColor"/>) the
+    /// map's colour remap.
     /// </summary>
-    MCColorTable PartColorTable(MCTacticalMap& map, uint8_t color)
+    MCColorTable PartColorTable(std::span<const uint8_t> remap, uint8_t color)
     {
         const int32_t row = GamePalette().NumBitmapHazeLevels;
         const auto fades = [](int32_t offset)
@@ -105,8 +106,8 @@ namespace
         {
             case 0xb:
                 return fades((row + 10) * 0x200);
-            case 0x19:
-                return std::span<const uint8_t>(map.ColorRemap.Bytes()).first<256>();
+            case MCTacticalMap::DestroyedPartColor:
+                return remap.first<256>();
             case 0xeb:
                 return fades(row * 0x200 + 0x1500);
             case 0xef:
@@ -212,7 +213,7 @@ auto MCTacticalMap::DrawInfoPage() -> void
         // Payload: the weapon list's background (the list is the info text).
         if (InfoViewBackgrounds[1] != nullptr)
         {
-            VfxPaneCopy(InfoViewBackgrounds[1]->Frame(), 0, 0, DisplayPort->Frame(), 6, 0x5d, -1);
+            VfxPaneCopy(InfoViewBackgrounds[1]->Frame(), 0, 0, DisplayPort->Frame(), DiagramLeft, DiagramTop, -1);
         }
     }
     else
@@ -222,10 +223,10 @@ auto MCTacticalMap::DrawInfoPage() -> void
 
         if (background != nullptr)
         {
-            VfxPaneCopy(background->Frame(), 0, 0, DisplayPort->Frame(), 6, 0x5d, -1);
+            VfxPaneCopy(background->Frame(), 0, 0, DisplayPort->Frame(), DiagramLeft, DiagramTop, -1);
         }
 
-        AGShapeDraw(Port().Frame(), PartShapes.Bytes(), PartSilhouette(*mover), 0x22, 0x65);
+        AGShapeDraw(Port().Frame(), PartShapes.Bytes(), PartSilhouette(*mover), DiagramPartsX, DiagramPartsY);
         DrawParts();
     }
 
@@ -420,19 +421,13 @@ auto MCTacticalMap::DrawBar() -> void
 
     const float effectiveness =
         static_cast<MCMover&>(*LockObject(TacticalInterface()->Battle().DataObject)).GetTotalEffectiveness();
-    uint8_t color = 0xb;
-
-    if (!(effectiveness >= 0.5))
-    {
-        color = effectiveness > 0.2 ? 0xf2 : 0xef;
-    }
-
-    FillBox(0x22, 0x5f, 0x6d, 0x61, 0x10);
-    const auto length = static_cast<int32_t>(effectiveness * 75.0f);
+    FillBox(DiagramBarLeft, DiagramBarTop, DiagramBarRight, DiagramBarBottom, 0x10);
+    const int32_t length = BarLength(effectiveness);
 
     if (length != 0)
     {
-        FillBox(0x22, 0x5f, static_cast<int16_t>(length + 0x22), 0x61, color);
+        FillBox(DiagramBarLeft, DiagramBarTop, static_cast<int16_t>(length + DiagramBarLeft), DiagramBarBottom,
+                BarColor(effectiveness));
     }
 }
 
@@ -448,20 +443,20 @@ auto MCTacticalMap::DrawParts() -> void
     // The armor locations: a mech's front ones (0..7) or, in the rear view, its rear ones over the rear diagram;
     // other units all of theirs.
     int16_t first = 0;
-    int16_t end = mover->ObjectClass == MCObjectClass::BattleMech ? 8 : mover->NumArmorLocations();
+    int16_t end = mover->ObjectClass == MCObjectClass::BattleMech ? MechFrontArmor : mover->NumArmorLocations();
 
     if (DataDisplayMode == 1)
     {
-        AGShapeDraw(Port().Frame(), PartShapes.Bytes(), mover->NumBodyLocations() + mover->NumArmorLocations(), 0x22,
-                    0x65);
-        first = 8;
+        AGShapeDraw(Port().Frame(), PartShapes.Bytes(), mover->NumBodyLocations() + mover->NumArmorLocations(),
+                    DiagramPartsX, DiagramPartsY);
+        first = MechFrontArmor;
         end = mover->NumArmorLocations();
     }
 
     for (int32_t i = first; i < end; i++)
     {
-        AGShapeTranslateDraw(Port().Frame(), PartShapes.Bytes(), i, 0x22, 0x65,
-                             PartColorTable(*this, ArmorColors[static_cast<size_t>(i)]));
+        AGShapeTranslateDraw(Port().Frame(), PartShapes.Bytes(), i, DiagramPartsX, DiagramPartsY,
+                             PartColorTable(ColorRemap.Bytes(), ArmorColors[static_cast<size_t>(i)]));
     }
 
     // A mech's front view also shows its internal structure.
@@ -470,8 +465,8 @@ auto MCTacticalMap::DrawParts() -> void
         for (int32_t i = 0; i < mover->NumBodyLocations(); i++)
         {
             const int8_t numArmor = mover->NumArmorLocations();
-            AGShapeTranslateDraw(Port().Frame(), PartShapes.Bytes(), static_cast<int16_t>(numArmor + i), 0x22, 0x65,
-                                 PartColorTable(*this, BodyColors[static_cast<size_t>(i)]));
+            AGShapeTranslateDraw(Port().Frame(), PartShapes.Bytes(), static_cast<int16_t>(numArmor + i), DiagramPartsX,
+                                 DiagramPartsY, PartColorTable(ColorRemap.Bytes(), BodyColors[static_cast<size_t>(i)]));
         }
     }
 }
@@ -487,17 +482,12 @@ auto MCTacticalMap::GetColors() -> void
 
     for (int32_t i = 0; i < mover->NumBodyLocations(); i++)
     {
-        const MCBodyLocation& location = mover->BodyAt(i);
-        BodyColors[static_cast<size_t>(i)] =
-            location.DamageState == 2 ? 0x19
-                                      : DamageColor(location.CurInternalStructure, location.MaxInternalStructure);
+        BodyColors[static_cast<size_t>(i)] = BodyColor(mover->BodyAt(i));
     }
 
     for (int32_t i = 0; i < mover->NumArmorLocations(); i++)
     {
-        const MCArmorLocation& location = mover->Armor[i];
-        ArmorColors[static_cast<size_t>(i)] =
-            location.CurArmor == 0.0 ? 0x19 : DamageColor(location.CurArmor, location.MaxArmor);
+        ArmorColors[static_cast<size_t>(i)] = ArmorColor(mover->Armor[i]);
     }
 }
 
@@ -559,14 +549,70 @@ auto MCTacticalMap::DrawWeapons() const -> void
         return;
     }
 
+    // The list's lines as 1998 printed them: a weapon's under its bracket's clan or inner sphere icon, the equipment
+    // indented, an ammo's name then its count.
+    static constexpr std::array<char, 3> bracketIcons = {'{', '|', '}'};
+    std::array<int32_t, 4> sectionCounts{};
+    const std::string amountFormat = TableString(0x380);
+
+    for (const MCPayloadLine& line : PayloadOf(*mover))
+    {
+        switch (line.Kind)
+        {
+            case MCPayloadLine::MCKind::Range:
+            case MCPayloadLine::MCKind::Equipment:
+                text.Print(line.Name, line.Color);
+                break;
+            case MCPayloadLine::MCKind::Weapon:
+            {
+                std::string printed = std::format("{}    {}", bracketIcons[line.Bracket], line.Name);
+
+                if (line.Clan)
+                {
+                    printed[0] = static_cast<char>(0x1d + line.Bracket);
+                }
+
+                text.Print(printed, line.Color);
+                sectionCounts[line.Bracket]++;
+                break;
+            }
+            case MCPayloadLine::MCKind::Item:
+                text.Print(std::format("    {}", line.Name), line.Color);
+                break;
+            case MCPayloadLine::MCKind::Ammo:
+            {
+                text.Print(std::format("  {}", line.Name), line.Color);
+                text.Print(MCFormatPrintf(amountFormat.c_str(), line.Amount), line.Color);
+                break;
+            }
+        }
+    }
+
+    // The weapon sections take the range colours.
+    int32_t start = 0;
+
+    for (size_t i = 0; i < 4; i++)
+    {
+        text.SectionStarts[i] = start;
+        start += 1 + sectionCounts[i];
+        text.SectionColors[i] = RangeColors[i];
+    }
+
+    text.FirstPixel = firstPixel;
+    text.ResetPortSize();
+    text.PositionScrollTab();
+}
+
+auto MCTacticalMap::PayloadOf(MCMover& mover) -> std::vector<MCPayloadLine>
+{
     // The weapons, sorted by range bracket (up to 75, 150, beyond) and then damage.
-    const int32_t numWeapons = std::max<int32_t>(mover->NumWeapons, 0);
+    const int32_t numWeapons = std::max<int32_t>(mover.NumWeapons, 0);
     std::vector<MCWeaponEntry> weapons(static_cast<size_t>(numWeapons));
-    const int32_t firstWeapon = mover->NumOther;
+    const int32_t firstWeapon = mover.NumOther;
 
     for (int32_t i = firstWeapon; i < numWeapons + firstWeapon; i++)
     {
-        const MCInventoryItem& item = mover->Inventory[i];
+        const MCInventoryItem& item = mover.Inventory[i];
         MCWeaponEntry& entry = weapons[static_cast<size_t>(i - firstWeapon)];
         entry.MasterID = item.MasterID;
         const MCMasterComponent& component = MasterComponentList[item.MasterID];
@@ -590,7 +636,7 @@ auto MCTacticalMap::DrawWeapons() const -> void
         }
         else
         {
-            entry.State = mover->GetWeaponShots(i) == 0 ? 0 : 1;
+            entry.State = mover.GetWeaponShots(i) == 0 ? 0 : 1;
         }
     }
 
@@ -609,18 +655,19 @@ auto MCTacticalMap::DrawWeapons() const -> void
                    return keyB < keyA ? 1 : -1;
                });
 
-    // Three sections under their headers: red when damaged, yellow without ammo, green ready. Clan weapons get the
-    // bracket's clan icon.
+    // Three sections under their headers: red when damaged, yellow without ammo, green ready.
     static constexpr std::array<int16_t, 3> bracketLimits = {0x4b, 0x96, 0xe1};
     static constexpr std::array<uint32_t, 3> headerIds = {0x55, 0x50, 0x6d};
-    static constexpr std::array<char, 3> bracketIcons = {'{', '|', '}'};
-    std::array<int32_t, 4> sectionCounts{};
+    std::vector<MCPayloadLine> lines;
     int32_t next = 0;
     uint8_t color = 0;
 
     for (size_t bracket = 0; bracket < 3; bracket++)
     {
-        text.Print(TableString(headerIds[bracket]).data(), 0x1f);
+        lines.push_back({.Kind = MCPayloadLine::MCKind::Range,
+                         .Name = TableString(headerIds[bracket]),
+                         .Color = PayloadHeaderColor,
+                         .Bracket = bracket});
         const auto limit = static_cast<float>(bracketLimits[bracket]);
 
         for (; next < numWeapons; next++)
@@ -646,21 +693,18 @@ auto MCTacticalMap::DrawWeapons() const -> void
                 color = 0xc;
             }
 
-            std::string line = std::format("{}    {}", bracketIcons[bracket], component.Abbreviation);
-
-            if (component.TechBase == 1)
-            {
-                line[0] = static_cast<char>(0x1d + bracket);
-            }
-
-            text.Print(line.data(), color);
-            sectionCounts[bracket]++;
+            lines.push_back({.Kind = MCPayloadLine::MCKind::Weapon,
+                             .Name = component.Abbreviation,
+                             .Color = color,
+                             .Bracket = bracket,
+                             .Clan = component.TechBase == 1});
         }
     }
 
     // The equipment: sensor, ECM, jammer, probe; red when disabled or destroyed.
-    text.Print(TableString(0x37e).data(), 0x1f);
-    const std::array<uint8_t, 4> equipment = {mover->Sensor, mover->Ecm, mover->Jammer, mover->Probe};
+    lines.push_back(
+        {.Kind = MCPayloadLine::MCKind::Equipment, .Name = TableString(0x37e), .Color = PayloadHeaderColor});
+    const std::array<uint8_t, 4> equipment = {mover.Sensor, mover.Ecm, mover.Jammer, mover.Probe};
 
     for (const uint8_t index : equipment)
     {
@@ -669,18 +713,16 @@ auto MCTacticalMap::DrawWeapons() const -> void
             continue;
         }
 
-        const MCInventoryItem& item = mover->Inventory[index];
-        color = (item.Disabled != 0 || item.Health == 0) ? 0xef : 0xc;
-        std::string line = std::format("    {}", MasterComponentList[item.MasterID].Abbreviation);
-        text.Print(line.data(), color);
+        const MCInventoryItem& item = mover.Inventory[index];
+        lines.push_back({.Kind = MCPayloadLine::MCKind::Item,
+                         .Name = MasterComponentList[item.MasterID].Abbreviation,
+                         .Color = static_cast<uint8_t>((item.Disabled != 0 || item.Health == 0) ? 0xef : 0xc)});
     }
 
     // The ammo: red when out, yellow under half.
-    const std::string amountFormat = TableString(0x380);
-
-    for (int32_t i = 0; i < mover->NumAmmoTypes(); i++)
+    for (int32_t i = 0; i < mover.NumAmmoTypes(); i++)
     {
-        const MCAmmoTally& ammo = mover->AmmoTypeTotal[i];
+        const MCAmmoTally& ammo = mover.AmmoTypeTotal[i];
         const int32_t amount = ammo.CurAmount;
 
         if (amount == 9999)
@@ -697,23 +739,53 @@ auto MCTacticalMap::DrawWeapons() const -> void
             color = ammo.StartAmount / 2 <= amount ? 0xc : 0xf2;
         }
 
-        std::string line = std::format("  {}", MasterComponentList[ammo.MasterId].Abbreviation);
-        text.Print(line.data(), color);
-        line = MCFormatPrintf(amountFormat.c_str(), amount);
-        text.Print(line.data(), color);
+        lines.push_back({.Kind = MCPayloadLine::MCKind::Ammo,
+                         .Name = MasterComponentList[ammo.MasterId].Abbreviation,
+                         .Color = color,
+                         .Amount = amount});
     }
 
-    // The weapon sections take the range colours.
-    int32_t start = 0;
+    return lines;
+}
 
-    for (size_t i = 0; i < 4; i++)
+auto MCTacticalMap::ArmorColor(const MCArmorLocation& location) -> uint8_t
+{
+    return location.CurArmor == 0.0 ? DestroyedPartColor : DamageColor(location.CurArmor, location.MaxArmor);
+}
+
+auto MCTacticalMap::BodyColor(const MCBodyLocation& location) -> uint8_t
+{
+    return location.DamageState == 2 ? DestroyedPartColor
+                                     : DamageColor(location.CurInternalStructure, location.MaxInternalStructure);
+}
+
+auto MCTacticalMap::DestroyedInk(uint8_t ink) -> uint8_t
+{
+    // A destroyed location's outline, armor's (0xe8) or internal structure's (0xe6), drawn in one dark colour.
+    return ink == 0xe6 || ink == 0xe8 ? 0x13 : 0xff;
+}
+
+auto MCTacticalMap::PartInk(uint8_t color, uint8_t ink) -> uint8_t
+{
+    if (color == DestroyedPartColor)
     {
-        text.SectionStarts[i] = start;
-        start += 1 + sectionCounts[i];
-        text.SectionColors[i] = RangeColors[i];
+        return DestroyedInk(ink);
     }
 
-    text.FirstPixel = firstPixel;
-    text.ResetPortSize();
-    text.PositionScrollTab();
+    return PartColorTable({}, color)[ink];
+}
+
+auto MCTacticalMap::BarColor(float effectiveness) -> uint8_t
+{
+    if (!(effectiveness >= 0.5))
+    {
+        return effectiveness > 0.2 ? 0xf2 : 0xef;
+    }
+
+    return 0xb;
+}
+
+auto MCTacticalMap::BarLength(float effectiveness) -> int32_t
+{
+    return static_cast<int32_t>(effectiveness * DiagramBarLength);
 }

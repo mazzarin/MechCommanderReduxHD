@@ -116,9 +116,8 @@ img { display: block; }
 .edge.right { left: 129dp; top: 66.5dp; transform: rotate(90deg); }
 .edge.left { left: 0dp; top: 66.5dp; transform: rotate(-90deg); }
 
-/* DATA: the picked unit, in two rows of one shape: its pictures in wells down the left (the pilot's portrait with his
-   health under it; the 'Mech's outline as on its card, coloured for damage), its words and bars on the right, every
-   bar starting at one place (the four skills, firepower left as 1998's bar), FRONT REAR PAYLOAD under them. */
+/* DATA: the picked unit, in two rows: the pilot's portrait in a well with his health under it, his words and skills'
+   bars beside it; then the unit's name and firepower, and under them 1998's schematic beside FRONT REAR PAYLOAD. */
 .data .who, .data .mech { display: flex; flex-direction: row; }
 .data .side { width: 36dp; margin-right: 6dp /* place */; }
 .data .words { flex: 1 1 0; }
@@ -139,7 +138,6 @@ img { display: block; }
 .data .meter .bar > div.worn { background-color: var(--c-yellow); }
 .data .meter .bar > div.ok { background-color: var(--c-green); }
 .data .mech { margin-top: 3dp /* place */; padding-top: 3dp /* place */; border-top: var(--line) var(--c-deck-cell-edge); }
-.data .mech .side { width: 34dp; height: 67dp; display: flex; align-items: center; justify-content: center; }
 .data .mech .head { display: flex; flex-direction: row; height: 12dp; }
 .data .mech .head .name { margin-right: 5dp /* place */; }
 .data .mech .head .say { line-height: var(--leading-data); }
@@ -256,11 +254,21 @@ img { display: block; }
 .mech-pic, .pilot-pic { height: 28dp; }
 .mech-pic { width: 20dp; }
 .pilot-pic { width: 21dp; margin-left: var(--s-1); }
-.data .big { width: 34dp; height: 48dp; }
-/* FRONT and REAR on 1998's schematic (its part diagram, cut whole: 130 x 108), beside the views; firepower's bar where
-   the skills' start. */
+/* FRONT and REAR on 1998's schematic (its part diagram whole, 130 x 108, at three quarters of its size: its box and its
+   parts placed in the screen's pixels, each part a picture made ahead and tinted its colour), beside the views;
+   firepower's bar where the skills' start. PAYLOAD its list in the same well, scrolled when long. */
 .data .schematic .meter .say { width: 96dp; }
 .data .schematic .body { display: flex; flex-direction: row; margin-top: 3dp /* place */; }
-.data .schematic .plan { width: 97dp; height: 81dp; margin-right: 6dp /* place */; }
+.data .schematic .plan { position: relative; margin-right: 6dp /* place */; }
 .data .schematic .views { flex: 1 1 0; margin-top: 0; }
+.data .plan .ground { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.data .plan .drawn { position: absolute; }
+.data .plan .payload { position: absolute; left: 0; top: 0; right: 0; bottom: 0; overflow-y: auto; padding: var(--s-2) var(--s-4); }
+.data .payload > div { display: flex; flex-direction: row; line-height: var(--leading-data); }
+.data .payload .amount { margin-left: auto; }
+.data .payload .range, .data .payload .equipment { color: var(--c-grey); font-weight: var(--weight-caps); text-transform: uppercase;
+                                                   letter-spacing: var(--track-04); }
+.data .payload .ok { color: var(--c-green); }
+.data .payload .worn { color: var(--c-yellow); }
+.data .payload .bad { color: var(--c-red); }
 #video .face { width: 100dp; height: 75dp; decorator: image(live:radio fill); }

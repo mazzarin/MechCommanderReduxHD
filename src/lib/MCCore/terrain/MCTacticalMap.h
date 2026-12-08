@@ -19,6 +19,8 @@ class MCGuiScrollTextObject;
 class MCGameObject;
 class MCMechWarrior;
 class MCMover;
+struct MCArmorLocation;
+struct MCBodyLocation;
 
 /// <summary>
 /// The tactical map: the MFD in the corner of the mission screen, with the revealed map, the units, the command
@@ -152,6 +154,70 @@ public:
     /// its armor, internal structure and rear outline frames; another unit's after its armor frames).
     /// </summary>
     static int32_t PartSilhouette(const MCMover& mover);
+
+    /// <summary>
+    /// The part diagram file (no extension, under the art) the DATA page shows for <paramref name="unit"/>: a mech's
+    /// mechrep##, a vehicle's vr##; none for another unit.
+    /// </summary>
+    static std::optional<std::string> PartDiagramFile(MCGameObject& unit);
+
+    /// <summary>A mech's front armor locations (its first): the front view's; the rest the rear view's.</summary>
+    static constexpr int16_t MechFrontArmor = 8;
+
+    /// <summary>A destroyed location's colour in the part diagram, which draws it through the map's colour remap.</summary>
+    static constexpr uint8_t DestroyedPartColor = 0x19;
+    /// <summary>
+    /// The colour the DATA page's part diagram draws a location in for what is left of it: green, yellow, orange or red
+    /// by its share left, <see cref="DestroyedPartColor"/> when gone.
+    /// </summary>
+    static uint8_t ArmorColor(const MCArmorLocation& location);
+    static uint8_t BodyColor(const MCBodyLocation& location);
+    /// <summary>
+    /// The palette colour a part diagram's pixels of value <paramref name="ink"/> are drawn in for a location coloured
+    /// <paramref name="color"/> (<see cref="ArmorColor"/>'s, <see cref="BodyColor"/>'s): through its fade palette's row,
+    /// or for a destroyed location the map's colour remap (<see cref="DestroyedInk"/>).
+    /// </summary>
+    static uint8_t PartInk(uint8_t color, uint8_t ink);
+    /// <summary>The map's colour remap: a destroyed location's outline dark, any other value 0xff.</summary>
+    static uint8_t DestroyedInk(uint8_t ink);
+    /// <summary>The effectiveness bar over the diagram: its colour (green, yellow below half, red at a fifth), its length.</summary>
+    static uint8_t BarColor(float effectiveness);
+    static int32_t BarLength(float effectiveness);
+
+    /// <summary>The PAYLOAD list's headers' colour.</summary>
+    static constexpr uint8_t PayloadHeaderColor = 0x1f;
+
+    /// <summary>A line of the DATA page's PAYLOAD list (<see cref="PayloadOf"/>).</summary>
+    struct MCPayloadLine
+    {
+        /// <summary>A range's header, a weapon under it, the equipment's header, an item of it, an ammo with its count.</summary>
+        enum class MCKind : uint8_t
+        {
+            Range,
+            Weapon,
+            Equipment,
+            Item,
+            Ammo,
+        };
+
+        MCKind Kind = MCKind::Range;
+        /// <summary>A header's words, or the weapon's, item's or ammo's abbreviation.</summary>
+        std::string Name;
+        /// <summary>Its palette colour: red damaged or out, yellow without ammo or under half, green ready.</summary>
+        uint8_t Color = 0;
+        /// <summary>A range's and its weapons' bracket: short, medium, long.</summary>
+        size_t Bracket = 0;
+        /// <summary>A Clan weapon (1998 marks it with its bracket's Clan icon).</summary>
+        bool Clan = false;
+        /// <summary>An ammo's rounds left.</summary>
+        int32_t Amount = 0;
+    };
+
+    /// <summary>
+    /// The DATA page's PAYLOAD list for <paramref name="mover"/>, as 1998's lists it: the weapons by range bracket and
+    /// damage under the brackets' headers, the equipment, the ammo; each in its state's colour.
+    /// </summary>
+    static std::vector<MCPayloadLine> PayloadOf(MCMover& mover);
 
     /// <summary>
     /// Port-only: with HD art on a sharp screen, the part diagrams of the units with part ids <paramref name="partIds"/>

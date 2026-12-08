@@ -40,4 +40,24 @@ namespace MCTacmapLayout
     /// <summary>The map area's top-left corner in MFD pixels (0x0077a538, 0x0078427c).</summary>
     inline constexpr float MapLeft = 6.0f;
     inline constexpr float MapTop = 34.0f;
+
+    /// <summary>
+    /// The DATA page's part diagram (MCTacticalMap::DrawInfoPage): its ground's top left in MFD pixels and its size (the
+    /// mfddwn pictures), and the point its shapes' frames are drawn from (each placed by its header from there).
+    /// </summary>
+    inline constexpr int32_t DiagramLeft = 6;
+    inline constexpr int32_t DiagramTop = 0x5d;
+    inline constexpr int32_t DiagramWidth = 130;
+    inline constexpr int32_t DiagramHeight = 108;
+    inline constexpr int32_t DiagramPartsX = 0x22;
+    inline constexpr int32_t DiagramPartsY = 0x65;
+    /// <summary>
+    /// The unit's effectiveness bar over the diagram (MCTacticalMap::DrawBar): its box in MFD pixels, and its length at
+    /// full effectiveness.
+    /// </summary>
+    inline constexpr int32_t DiagramBarLeft = 0x22;
+    inline constexpr int32_t DiagramBarTop = 0x5f;
+    inline constexpr int32_t DiagramBarRight = 0x6d;
+    inline constexpr int32_t DiagramBarBottom = 0x61;
+    inline constexpr float DiagramBarLength = 75.0f;
 }

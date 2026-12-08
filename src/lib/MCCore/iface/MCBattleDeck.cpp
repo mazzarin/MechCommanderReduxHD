@@ -5,6 +5,7 @@
 #include "camera/MCViewWindow.h"
 #include "gui/MCGuiSystem.h"
 #include "iface/MCBattleModel.h"
+#include "iface/MCClassicWords.h"
 #include "iface/MCMechIcon.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFatal.h"
@@ -22,12 +23,18 @@
 #include "object/MCForces.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
+#include "object/MCMoverParts.h"
+#include "object/MCObjectList.h"
+#include "object/MCObjectQueue.h"
+#include "object/MCObjectSystem.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFrameLog.h"
 #include "platform/MCInput.h"
 #include "platform/MCSmacker.h"
 #include "sound/MCSoundSystem.h"
 #include "terrain/MCMinimap.h"
+#include "terrain/MCTacticalMap.h"
+#include "terrain/MCTacticalMapLayout.h"
 #include "terrain/MCTerrain.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlMenus.h"
@@ -36,6 +43,7 @@
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <set>
 
 namespace
 {
@@ -95,6 +103,45 @@ namespace
     constexpr int32_t ModePickedSample = 0x35;
     constexpr int32_t ModeDroppedSample = 0x34;
     constexpr int32_t ZoomSample = 0x2f;
+
+    /// <summary>DATA's views, 1998's order (its DataDisplayMode's): their words, and battle_deck.rml's names.</summary>
+    constexpr std::array<std::string_view, 3> ViewWords = {"Front", "Rear", "Payload"};
+    constexpr std::array<std::string_view, 3> ViewNames = {"front", "rear", "payload"};
+    constexpr int FrontView = 0;
+    constexpr int RearView = 1;
+    constexpr int PayloadView = 2;
+    /// <summary>1998's DATA views' buttons' sound.</summary>
+    constexpr int32_t ViewSample = 0x47;
+    /// <summary>The schematic's grounds under its parts: the player's side's, another's (1998's).</summary>
+    constexpr std::string_view OwnGround = "art:mfddwn01";
+    constexpr std::string_view OtherGround = "art:mfddwn03";
+    /// <summary>The schematic at three quarters of 1998's size, its scale in hundredths (MCRmlArt::DiagramSource's).</summary>
+    constexpr float SchematicShare = 0.75f;
+    constexpr float Hundredths = 100.0f;
+    /// <summary>The effectiveness bar's ground (1998's black).</summary>
+    constexpr uint8_t BarGround = 0x10;
+    /// <summary>PAYLOAD's lines' colours as 1998 draws them: damaged or out, without ammo or under half.</summary>
+    constexpr uint8_t PayloadLost = 0xef;
+    constexpr uint8_t PayloadWorn = 0xf2;
+
+    /// <summary>A PAYLOAD line's class (battle_deck.rcss's): a header's kind, else its state by 1998's colour.</summary>
+    std::string PayloadClass(const MCTacticalMap::MCPayloadLine& line)
+    {
+        using MCKind = MCTacticalMap::MCPayloadLine::MCKind;
+
+        if (line.Kind == MCKind::Range || line.Kind == MCKind::Equipment)
+        {
+            return line.Kind == MCKind::Range ? "range" : "equipment";
+        }
+
+        return line.Color == PayloadLost ? "bad" : line.Color == PayloadWorn ? "worn" : "ok";
+    }
+
+    /// <summary>The screen pixels <paramref name="mfd"/> MFD pixels take at <paramref name="scale"/> pixels an MFD pixel.</summary>
+    int Pixels(float mfd, float scale)
+    {
+        return static_cast<int>(std::lround(mfd * scale));
+    }
 
     /// <summary>RmlUi's right mouse button.</summary>
     constexpr int RightButton = 1;
@@ -303,9 +350,18 @@ auto MCBattleDeck::MakeModels(Rml::Context& context) -> void
                std::pair{"name", &MCSalvageRow::Name}, std::pair{"note", &MCSalvageRow::Note});
     model.List("chat", _Chat, std::pair{"name", &MCChatLine::Name}, std::pair{"colour", &MCChatLine::Colour},
                std::pair{"text", &MCChatLine::Text});
+    model.List("views", _Views, std::pair{"index", &MCTab::Index}, std::pair{"cls", &MCTab::Cls},
+               std::pair{"word", &MCTab::Word});
+    model.List("parts", _Parts, std::pair{"source", &MCDrawn::Source}, std::pair{"rect", &MCDrawn::Rect},
+               std::pair{"x", &MCDrawn::X}, std::pair{"y", &MCDrawn::Y}, std::pair{"w", &MCDrawn::W},
+               std::pair{"h", &MCDrawn::H}, std::pair{"colour", &MCDrawn::Colour});
+    model.List("bars", _Bars, std::pair{"source", &MCDrawn::Source}, std::pair{"rect", &MCDrawn::Rect},
+               std::pair{"x", &MCDrawn::X}, std::pair{"y", &MCDrawn::Y}, std::pair{"w", &MCDrawn::W},
+               std::pair{"h", &MCDrawn::H}, std::pair{"colour", &MCDrawn::Colour});
+    model.List("payload", _Payload, std::pair{"cls", &MCPayloadRow::Cls}, std::pair{"name", &MCPayloadRow::Name},
+               std::pair{"amount", &MCPayloadRow::Amount});
     // The pictures' decorators start as none: an empty one is a syntax error to RmlUi.
     _DataFace = MCCampaignScreen::NoPicture;
-    _DataOutline = MCCampaignScreen::NoPicture;
     model.Value("clock", _Clock);
     model.Value("speaker", _Speaker);
     model.Value("chatTeam", _ChatTeam);
@@ -315,7 +371,10 @@ auto MCBattleDeck::MakeModels(Rml::Context& context) -> void
     model.Value("dataMech", _DataMech);
     model.Value("dataKind", _DataKind);
     model.Value("dataShade", _DataShade);
-    model.Value("dataOutline", _DataOutline);
+    model.Value("dataView", _DataView);
+    model.Value("dataGround", _DataGround);
+    model.Value("planWidth", _PlanWidth);
+    model.Value("planHeight", _PlanHeight);
     model.Value("dataHealth", _DataHealth);
     model.Value("dataFire", _DataFire);
 
@@ -412,6 +471,21 @@ auto MCBattleDeck::MakeModels(Rml::Context& context) -> void
                 {
                     _ChatTeam = !_ChatTeam;
                     _Model->Changed("chatTeam");
+                });
+
+    // A DATA view's button: FRONT, REAR or PAYLOAD shown, with 1998's click.
+    model.Event("view",
+                [this](const Rml::VariantList& arguments)
+                {
+                    const int view = arguments.empty() ? -1 : arguments[0].Get<int>();
+
+                    if (view < 0 || std::cmp_greater_equal(view, ViewWords.size()) || view == _View)
+                    {
+                        return;
+                    }
+
+                    _View = view;
+                    SoundSystem()->PlayInterfaceSample(ViewSample);
                 });
 
     model.Event("tab",
@@ -576,6 +650,35 @@ auto MCBattleDeck::LaterPictures() const -> std::vector<std::string>
     add(MoveGlyphs);
     add(std::array{ZoomGlyph, LightsGlyph});
     add(RowMarks);
+    add(std::array{OwnGround, OtherGround});
+
+    // Port-only (SPEC-first-use.md): DATA's schematics, every unit's on the map, made in the load or the switch to
+    // MODERN (one picture a part diagram file), not as a unit is shown.
+    std::set<std::string> diagrams;
+    const std::shared_ptr<MCObjectQueue> objects = ObjectList();
+    const std::vector<std::shared_ptr<MCObjectList>> lists =
+        objects != nullptr ? objects->Lists() : std::vector<std::shared_ptr<MCObjectList>>{};
+
+    for (const std::shared_ptr<MCObjectList>& list : lists)
+    {
+        if (list == nullptr || list->IsTerrainList())
+        {
+            continue;
+        }
+
+        for (const std::shared_ptr<MCBaseObject>& object : *list)
+        {
+            if (object != nullptr && IsMoverClass(object->ObjectClass))
+            {
+                if (std::string diagram = DiagramOf(static_cast<MCMover&>(*object)); !diagram.empty())
+                {
+                    diagrams.insert(std::move(diagram));
+                }
+            }
+        }
+    }
+
+    sources.insert(sources.end(), diagrams.begin(), diagrams.end());
 
     for (const std::shared_ptr<MCForceUnit>& unit : TacticalInterface()->Battle().Force)
     {
@@ -769,6 +872,163 @@ auto MCBattleDeck::FillBar() -> void
     Keep(*_Model, "orders", _Orders, std::move(orders));
 }
 
+auto MCBattleDeck::DiagramScale() const -> int
+{
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+    Rml::Context* const context = document.has_value() ? document->get().GetContext() : nullptr;
+    return context != nullptr
+               ? static_cast<int>(std::lround(SchematicShare * context->GetDensityIndependentPixelRatio() * Hundredths))
+               : 0;
+}
+
+auto MCBattleDeck::DiagramOf(MCMover& mover) const -> std::string
+{
+    const int scale = DiagramScale();
+    const std::optional<std::string> file = MCTacticalMap::PartDiagramFile(mover);
+    return scale > 0 && file.has_value() ? MCRmlArt::DiagramSource(*file, MCTacticalMap::PartSilhouette(mover), scale)
+                                         : std::string();
+}
+
+auto MCBattleDeck::FillSchematic(const std::shared_ptr<MCMover>& mover) -> void
+{
+    using namespace MCTacmapLayout;
+
+    // The views the unit has: a mech's FRONT REAR PAYLOAD, another's FRONT PAYLOAD (1998 hides REAR).
+    const bool mech = mover != nullptr && mover->ObjectClass == MCObjectClass::BattleMech;
+
+    if (!mech && _View == RearView)
+    {
+        _View = FrontView;
+    }
+
+    std::vector<MCTab> views;
+
+    for (size_t view = 0; view < ViewWords.size(); ++view)
+    {
+        if (std::cmp_not_equal(view, RearView) || mech)
+        {
+            views.push_back(MCTab{.Index = static_cast<int>(view),
+                                  .Cls = std::cmp_equal(view, _View) ? "now" : "",
+                                  .Word = std::string(ViewWords[view])});
+        }
+    }
+
+    Keep(*_Model, "views", _Views, std::move(views));
+    Keep(*_Model, "dataView", _DataView, std::string(ViewNames[static_cast<size_t>(_View)]));
+
+    // The well three quarters of 1998's diagram, in the screen's pixels its parts are made for.
+    const float scale = static_cast<float>(DiagramScale()) / Hundredths;
+    Keep(*_Model, "planWidth", _PlanWidth, Pixels(DiagramWidth, scale));
+    Keep(*_Model, "planHeight", _PlanHeight, Pixels(DiagramHeight, scale));
+    std::string ground;
+    std::vector<MCDrawn> bars;
+    std::vector<MCDrawn> parts;
+    std::vector<MCPayloadRow> payload;
+
+    if (mover != nullptr && _View == PayloadView)
+    {
+        // PAYLOAD: 1998's list, an ammo's rounds on its line.
+        for (const MCTacticalMap::MCPayloadLine& line : MCTacticalMap::PayloadOf(*mover))
+        {
+            payload.push_back(MCPayloadRow{.Cls = PayloadClass(line),
+                                           .Name = line.Name,
+                                           .Amount = line.Kind == MCTacticalMap::MCPayloadLine::MCKind::Ammo
+                                                         ? std::to_string(line.Amount)
+                                                         : std::string()});
+        }
+    }
+    else if (mover != nullptr)
+    {
+        ground = std::string(mover->GetTeam() == HomeTeam() ? OwnGround : OtherGround);
+
+        // The effectiveness bar over it, as 1998's: its black ground, its colour as long as the unit is effective.
+        const float effectiveness = mover->GetTotalEffectiveness();
+        const int length = MCTacticalMap::BarLength(effectiveness);
+        const MCDrawn bar{.X = Pixels(DiagramBarLeft - DiagramLeft, scale),
+                          .Y = Pixels(DiagramBarTop - DiagramTop, scale),
+                          .W = Pixels(DiagramBarRight - DiagramBarLeft + 1, scale),
+                          .H = Pixels(DiagramBarBottom - DiagramBarTop + 1, scale),
+                          .Colour = MCClassicWords::PaletteColour(BarGround)};
+        bars.push_back(bar);
+
+        if (length != 0)
+        {
+            MCDrawn fill = bar;
+            fill.W = Pixels(static_cast<float>(length + 1), scale);
+            fill.Colour = MCClassicWords::PaletteColour(MCTacticalMap::BarColor(effectiveness));
+            bars.push_back(std::move(fill));
+        }
+
+        // The parts' places once their picture is made (asked for once if it isn't: a unit come since the load).
+        const std::string source = DiagramOf(*mover);
+
+        if (_PlacesOf != source)
+        {
+            std::optional<std::vector<MCRmlArt::MCDiagramPart>> places = MCRmlArt::DiagramParts(source);
+            _Places = places.value_or(std::vector<MCRmlArt::MCDiagramPart>{});
+            _PlacesOf = places.has_value() ? source : std::string();
+
+            if (!places.has_value() && _DiagramAsked != source)
+            {
+                _DiagramAsked = source;
+                ReadLaterPictures();
+            }
+        }
+
+        // 1998's order: the silhouette, a rear view's outline, then each location's part in its colour (its armor; a
+        // mech's front its internal structure too).
+        const auto add = [&](int32_t frame, std::optional<uint8_t> color)
+        {
+            const auto found =
+                std::ranges::find_if(_Places, [frame](const MCRmlArt::MCDiagramPart& p) { return p.Frame == frame; });
+
+            if (found != _Places.end())
+            {
+                const uint8_t ink = color.has_value() ? MCTacticalMap::PartInk(*color, found->Ink) : found->Ink;
+                parts.push_back(
+                    MCDrawn{.Source = source,
+                            .Rect = std::format("{} {} {} {}", found->X, found->Y, found->Width, found->Height),
+                            .X = found->Left,
+                            .Y = found->Top,
+                            .W = found->Width,
+                            .H = found->Height,
+                            .Colour = MCClassicWords::PaletteColour(ink)});
+            }
+        };
+
+        const int32_t armor = mover->NumArmorLocations();
+        const int32_t body = mover->NumBodyLocations();
+        add(MCTacticalMap::PartSilhouette(*mover), std::nullopt);
+
+        if (mech && _View == RearView)
+        {
+            add(armor + body, std::nullopt);
+        }
+
+        const int32_t frontArmor = std::min<int32_t>(armor, MCTacticalMap::MechFrontArmor);
+        const int32_t firstArmor = mech && _View == RearView ? frontArmor : 0;
+        const int32_t endArmor = mech && _View == FrontView ? frontArmor : armor;
+
+        for (int32_t location = firstArmor; location < endArmor; ++location)
+        {
+            add(location, MCTacticalMap::ArmorColor(mover->Armor[location]));
+        }
+
+        if (mech && _View == FrontView)
+        {
+            for (int32_t location = 0; location < body; ++location)
+            {
+                add(armor + location, MCTacticalMap::BodyColor(mover->BodyAt(location)));
+            }
+        }
+    }
+
+    Keep(*_Model, "dataGround", _DataGround, std::move(ground));
+    Keep(*_Model, "bars", _Bars, std::move(bars));
+    Keep(*_Model, "parts", _Parts, std::move(parts));
+    Keep(*_Model, "payload", _Payload, std::move(payload));
+}
+
 auto MCBattleDeck::FillPages() -> void
 {
     MCTacticalInterface& iface = *TacticalInterface();
@@ -836,8 +1096,11 @@ auto MCBattleDeck::FillPages() -> void
          mover != nullptr ? std::format("{} t", std::lround(mover->TonnageClass)) : std::string());
     Keep(*_Model, "dataFire", _DataFire, static_cast<int>(std::lround(condition * WholePercent)));
     Keep(*_Model, "dataShade", _DataShade, MCCampaignMenu::ConditionShade(condition));
-    Keep(*_Model, "dataOutline", _DataOutline,
-         mover != nullptr ? OutlineOf(*mover) : std::string(MCCampaignScreen::NoPicture));
+
+    if (battle.Page == MCTacmapPage::Info)
+    {
+        FillSchematic(mover);
+    }
 
     // BRIEFING: the home side's objectives, a timed one's time left in its status's place, as 1998's page writes it.
     std::vector<MCObjective> objectives;
