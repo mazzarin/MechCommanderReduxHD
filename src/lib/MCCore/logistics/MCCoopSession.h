@@ -11,31 +11,59 @@
 // that seat and sends the seat's state (CoopSeatState), which every game takes whole.
 
 #include "lib/MCOptionalRef.h"
+#include "lib/MCRandomId.h"
 #include "logistics/MCCoopCampaign.h"
 #include "network/MCCoopSeatMessages.h"
 
 #include <map>
 #include <memory>
 #include <set>
+#include <span>
 
 /// <summary>
-/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the key the copy of the game whose
-/// MCInternetCopyId() is <paramref name="copyId"/> is seated by in co-op campaign <paramref name="campaignId"/> (the first
-/// 128 bits of the SHA-256 of a label, the copy's id and the campaign's, as MCRandomId's digits). Each campaign's its own,
-/// so a host, who's told it, learns no key to another host's campaign; the internet games' service's id for the copy
-/// never goes to the other players.
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the key the copy of the game whose seat
+/// secret (MCCoopSeatSecret) is <paramref name="secret"/> is seated by in co-op campaign <paramref name="campaignId"/>:
+/// the public half (MCCoopIsKey's spelling) of an Ed25519 key pair made from the SHA-256 of a label, the secret and the
+/// campaign's id. The campaign's seats and saves keep it; the private half never leaves the game, which signs with it
+/// (MCCoopSignedAsk), so a seat's key is no use to another player. Each campaign's its own.
 /// </summary>
-std::string MCCoopSeatKey(std::string_view campaignId, std::string_view copyId);
+std::string MCCoopSeatKey(std::string_view campaignId, std::string_view secret);
 
-/// <summary>This copy's key in co-op campaign <paramref name="campaignId"/> (its own MCInternetCopyId()'s).</summary>
+/// <summary>This copy's key in co-op campaign <paramref name="campaignId"/> (its own MCCoopSeatSecret()'s).</summary>
 std::string MCCoopSeatKey(std::string_view campaignId);
 
 /// <summary>
-/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): what a co-op campaign keeps of seat key
-/// <paramref name="key"/>, in its seats and saves: the first 128 bits of the SHA-256 of a label and the key. Every player
-/// who has sat in a campaign holds its saves, so they keep this alone: it seats no one, as no key can be found from it.
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a host's seat table signed: its room's
+/// nonce <paramref name="nonce"/> and its key in the table's campaign, the copy whose seat secret is
+/// <paramref name="secret"/>, with that key's signature of the two.
 /// </summary>
-std::string MCCoopSeatPrint(std::string_view key);
+void MCCoopSignTable(MCCoopSeatTable& table, std::string_view nonce, std::string_view secret);
+
+/// <summary>Port-only (Redux HD): whether <paramref name="table"/>'s host key signed its campaign and nonce.</summary>
+bool MCCoopTableSigned(const MCCoopSeatTable& table);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): whether a guest asks for a seat in
+/// <paramref name="table"/>'s room: its host's key signed its campaign and nonce (MCCoopTableSigned) and, where this
+/// game keeps a copy of the campaign (<paramref name="kept"/>, its image; empty: none) as new as the room's or newer,
+/// the key is one of the copy's seats'. A room that fails either learns no signature of this game's.
+/// </summary>
+bool MCCoopAsksIn(const MCCoopSeatTable& table, std::span<const uint8_t> kept);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the ask for a seat in
+/// <paramref name="table"/>'s room of the copy whose seat secret is <paramref name="secret"/>, as <paramref name="name"/>:
+/// its key in the table's campaign, signing the campaign, the room's nonce and its host's key, so the ask seats it in
+/// that room alone.
+/// </summary>
+MCCoopSeatAsk MCCoopSignedAsk(const MCCoopSeatTable& table, std::string_view secret, std::string_view name);
+
+/// <summary>
+/// Port-only (Redux HD): whether <paramref name="ask"/>'s key signed campaign <paramref name="campaignId"/>, room nonce
+/// <paramref name="nonce"/> and host key <paramref name="hostKey"/> (MCCoopSignedAsk's).
+/// </summary>
+bool MCCoopAskSigned(const MCCoopSeatAsk& ask, std::string_view campaignId, std::string_view nonce,
+                     std::string_view hostKey);
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a unit a co-op mission fields from a
@@ -369,7 +397,7 @@ private:
     /// <summary>The host's: what it knows of a guest seated or asking.</summary>
     struct MCGuest
     {
-        /// <summary>The print (MCCoopSeatPrint) of the key it asked with.</summary>
+        /// <summary>The key it asked with, which signed its ask (MCCoopAskSigned).</summary>
         std::string Key;
         std::string Name;
         /// <summary>The serial of the campaign's save it holds (its kept copy's, or the last sent it); none: none.</summary>
@@ -395,6 +423,9 @@ private:
 
     /// <summary>The session's (MultiPlayer()'s), made for a host or a guest when there is none.</summary>
     static MCOptionalRef<MCCoopSession> Make(bool hosting);
+
+    /// <summary>The host's: its table's nonce, key and signature for the campaign, signed again when either changes.</summary>
+    const MCCoopSeatTable& Signed();
     /// <summary>The host: chooses the campaign's mission in its room (its mission file's scenario), every player told the seats again.</summary>
     bool ChooseMission();
     /// <summary>
@@ -480,9 +511,16 @@ private:
     std::map<uint32_t, MCGuest> _Guests;
     /// <summary>The host's: the players in the room told the seat table.</summary>
     std::set<uint32_t> _Told;
-    /// <summary>A guest's: the host's last table, and the campaign it asked its seat in.</summary>
+    /// <summary>A guest's: the host's last table, and the room it asked its seat in (its campaign's id, nonce and host's key).</summary>
     MCCoopSeatTable _Table;
     std::string _AskedIn;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): the host's: its room's nonce (each room's own,
+    /// made again when the room is hosted again), and the table's campaign, nonce, key and signature as last signed
+    /// (<see cref="Signed"/>).
+    /// </summary>
+    std::string _Nonce = MCRandomId();
+    MCCoopSeatTable _Signed;
     /// <summary>The logistics this game's seat is in for the planning (<see cref="OwnSeatIn"/>).</summary>
     std::weak_ptr<MCLogistics> _SeatLogistics;
     /// <summary>The saves being put together, by sender, and the seat states (the host's).</summary>

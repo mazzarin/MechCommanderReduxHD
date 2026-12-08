@@ -9,6 +9,7 @@
 #include "TestGame.h"
 #include "gui/MCGuiGlobals.h"
 #include "lib/MCRandomId.h"
+#include "lib/MCSha256.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCoopCampaign.h"
@@ -81,7 +82,7 @@ namespace
     constexpr std::string_view ReturningGuest = "returning";
     constexpr std::string_view NewGuest = "new";
     /// <summary>
-    /// The files the two games signal by: the guest's copy's id (its key's in the campaign: MCCoopSeatKey), the host's
+    /// The files the two games signal by: the guest's seat secret (its key's in the campaign: MCCoopSeatKey), the host's
     /// room open, the guest's view seen, done.
     /// </summary>
     constexpr std::string_view GuestCopyFile = "guest-copy";
@@ -157,9 +158,9 @@ namespace
 
     /// <summary>
     /// A guest who joins this game's co-op room on <paramref name="port"/> as <paramref name="name"/> (its game plays
-    /// co-op and holds the room's data, as this build's does) and asks for a seat by key <paramref name="key"/>.
+    /// co-op and holds the room's data, as this build's does), told the rules; no seat asked yet.
     /// </summary>
-    std::unique_ptr<Guest> JoinAndAsk(std::string_view port, std::string_view name, std::string_view key)
+    std::unique_ptr<Guest> JoinRoom(std::string_view port, std::string_view name)
     {
         MCSessionManager& manager = *MultiPlayer()->SessionManager;
         auto guest = std::make_unique<Guest>(std::string(name), MCMatchRule::Supported);
@@ -168,9 +169,18 @@ namespace
         REQUIRE(guest->Join(*manager.DirectPlay, std::format(HostAddressFormat, port)));
         REQUIRE(SettleUntil([&guest] { return MCTestGuest::RoomShows(guest->Id()) && guest->SessionScreens() > 0; }));
         REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, guest->Id()));
-        const uint32_t hostId = manager.MyPlayerID;
-        guest->SendRules(hostId, MCMatchRule::Supported, MCMatchFeature::Supported);
-        guest->AskSeat(hostId, key);
+        guest->SendRules(manager.MyPlayerID, MCMatchRule::Supported, MCMatchFeature::Supported);
+        return guest;
+    }
+
+    /// <summary>
+    /// A guest who joins this game's co-op room (<see cref="JoinRoom"/>) and asks for a seat as the copy whose
+    /// seat secret (MCCoopSeatSecret) is <paramref name="secret"/>, its key signing the ask for the room.
+    /// </summary>
+    std::unique_ptr<Guest> JoinAndAsk(std::string_view port, std::string_view name, std::string_view secret)
+    {
+        std::unique_ptr<Guest> guest = JoinRoom(port, name);
+        guest->AskSeat(MultiPlayer()->SessionManager->MyPlayerID, secret);
         REQUIRE(SettleUntil([&guest] { return Session().Asked(guest->Id()); }));
         Settle();
         return guest;
@@ -241,7 +251,7 @@ namespace
 
         HostKeptRoom(port, ThreeSeats, copies);
         const std::unique_ptr<Guest> ironside =
-            JoinAndAsk(port, IronsideName, MCTestGuest::CoopSeatKeyFor(IronsideSeat));
+            JoinAndAsk(port, IronsideName, MCTestGuest::CoopSecretFor(IronsideSeat));
         MCTwoGames::Say(folder / HostingSignal, "1");
 
         const std::string_view guestName = returning ? KestrelName : TalonName;
@@ -283,7 +293,7 @@ namespace
 
         if (returning)
         {
-            MCTwoGames::Say(folder.Path() / GuestCopyFile, MCInternetCopyId());
+            MCTwoGames::Say(folder.Path() / GuestCopyFile, MCCoopSeatSecret());
         }
 
         MCTestGuest::OpenLan();
@@ -424,8 +434,8 @@ TEST_CASE_ISOLATED("game: the co-op room shows its seats, mission and difficulty
 
     // Ironside and Kestrel come back: each in their own seat at once, by key.
     const std::unique_ptr<Guest> ironside =
-        JoinAndAsk(SeatsPort, IronsideName, MCTestGuest::CoopSeatKeyFor(IronsideSeat));
-    const std::unique_ptr<Guest> kestrel = JoinAndAsk(SeatsPort, KestrelName, MCTestGuest::CoopSeatKeyFor(KestrelSeat));
+        JoinAndAsk(SeatsPort, IronsideName, MCTestGuest::CoopSecretFor(IronsideSeat));
+    const std::unique_ptr<Guest> kestrel = JoinAndAsk(SeatsPort, KestrelName, MCTestGuest::CoopSecretFor(KestrelSeat));
     CHECK_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
     CHECK_EQ(Session().Campaign.SeatOf(kestrel->Id()), std::optional(KestrelSeat));
     REQUIRE(SettleUntil([&room] { return room.Coop().Seen().CanBegin; }));
@@ -494,9 +504,9 @@ TEST_CASE_ISOLATED("game: a co-op room's newcomer waits until the host seats the
     HostKeptRoom(NewcomerPort, ThreeSeats);
     MCRoomScreen& room = RoomShown();
     const std::unique_ptr<Guest> ironside =
-        JoinAndAsk(NewcomerPort, IronsideName, MCTestGuest::CoopSeatKeyFor(IronsideSeat));
-    const std::string talonKey = MCTestGuest::CoopSeatKeyFor(NewcomerKeySeat);
-    const std::unique_ptr<Guest> talon = JoinAndAsk(NewcomerPort, TalonName, talonKey);
+        JoinAndAsk(NewcomerPort, IronsideName, MCTestGuest::CoopSecretFor(IronsideSeat));
+    const std::string talonSecret = MCTestGuest::CoopSecretFor(NewcomerKeySeat);
+    const std::unique_ptr<Guest> talon = JoinAndAsk(NewcomerPort, TalonName, talonSecret);
 
     // Talon waits: not in a seat, the room's start off; the host's SEAT 3 (Kestrel's, open) on its card alone.
     MCCoopRoomView::MCSeen seen = room.Coop().Seen();
@@ -517,7 +527,7 @@ TEST_CASE_ISOLATED("game: a co-op room's newcomer waits until the host seats the
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Settle();
     CHECK_EQ(Session().Campaign.SeatOf(talon->Id()), std::optional(KestrelSeat));
-    CHECK_EQ(Session().Campaign.Seats[KestrelSeat].Key, MCCoopSeatPrint(talonKey));
+    CHECK_EQ(Session().Campaign.Seats[KestrelSeat].Key, MCCoopSeatKey(Session().Campaign.Id, talonSecret));
     CHECK_EQ(Session().Campaign.Seats[KestrelSeat].Name, std::string(TalonName));
     seen = room.Coop().Seen();
     CHECK(seen.Waiting.empty());
@@ -541,9 +551,9 @@ TEST_CASE_ISOLATED("game: a co-op room's host seats a newcomer in a third seat o
     HostKeptRoom(NewSeatPort, TwoSeats);
     MCRoomScreen& room = RoomShown();
     const std::unique_ptr<Guest> ironside =
-        JoinAndAsk(NewSeatPort, IronsideName, MCTestGuest::CoopSeatKeyFor(IronsideSeat));
+        JoinAndAsk(NewSeatPort, IronsideName, MCTestGuest::CoopSecretFor(IronsideSeat));
     const std::unique_ptr<Guest> talon =
-        JoinAndAsk(NewSeatPort, TalonName, MCTestGuest::CoopSeatKeyFor(NewcomerKeySeat));
+        JoinAndAsk(NewSeatPort, TalonName, MCTestGuest::CoopSecretFor(NewcomerKeySeat));
 
     MCCoopRoomView::MCSeen seen = room.Coop().Seen();
     REQUIRE_EQ(seen.Seats.size(), ThreeSeats.size());
@@ -591,16 +601,16 @@ namespace
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Joining"): the room's campaign as a copy of it at serial
     /// <paramref name="serial"/>, Fox's resource points <see cref="NewerCopyMark"/>; its first seat (Fox's, this game's)
-    /// kept for the key whose print is <paramref name="hostPrint"/>.
+    /// kept for key <paramref name="hostKey"/>.
     /// </summary>
-    std::vector<uint8_t> NewerCopy(uint32_t serial, std::string_view hostPrint)
+    std::vector<uint8_t> NewerCopy(uint32_t serial, std::string_view hostKey)
     {
         const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(Session().Campaign.Id);
         REQUIRE(kept.has_value());
         std::expected<MCCoopCampaign, std::string> copy = MCCoopCampaign::FromImage(*kept);
         REQUIRE(copy.has_value());
         copy->Serial = serial;
-        copy->Seats[0].Key = hostPrint;
+        copy->Seats[0].Key = hostKey;
         copy->Seats[0].Company.ResourcePoints = NewerCopyMark;
         // An image is the logistics' at its mission (the room's is the campaign's).
         const int32_t mission = std::exchange(GlobalLog()->CurrentMission, copy->Mission);
@@ -615,7 +625,7 @@ namespace
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a guest not seated (a newcomer, waiting) can't replace
 /// the room's campaign. The host takes a guest's newer copy only as its ask for a seat announced it (its serial), and only
 /// one that keeps the host's own seat (a copy of the campaign the host played), its keys checked before it's read; the
-/// room keeps its own otherwise. The room's table never carries the seats' keys.
+/// room keeps its own otherwise. The room's table is signed by the host's seat's key, and carries no other seat's.
 /// </summary>
 TEST_CASE_ISOLATED("game: a co-op room takes a guest's newer copy only as announced and keeping the host's seat")
 {
@@ -631,11 +641,10 @@ TEST_CASE_ISOLATED("game: a co-op room takes a guest's newer copy only as announ
     const std::string id = Session().Campaign.Id;
     const uint32_t serial = Session().Campaign.Serial;
     const std::string hostKey = MCCoopSeatKey(id);
-    const std::string hostPrint = MCCoopSeatPrint(hostKey);
-    const std::string talonKey = MCTestGuest::CoopSeatKeyFor(NewcomerKeySeat);
-    const std::vector<uint8_t> forged = NewerCopy(serial + 1, MCCoopSeatPrint(talonKey));
-    const std::vector<uint8_t> skipped = NewerCopy(serial + 2, hostPrint);
-    const std::vector<uint8_t> newer = NewerCopy(serial + 1, hostPrint);
+    const std::string talonSecret = MCTestGuest::CoopSecretFor(NewcomerKeySeat);
+    const std::vector<uint8_t> forged = NewerCopy(serial + 1, MCCoopSeatKey(id, talonSecret));
+    const std::vector<uint8_t> skipped = NewerCopy(serial + 2, hostKey);
+    const std::vector<uint8_t> newer = NewerCopy(serial + 1, hostKey);
 
     // Talon, new to the campaign, announces a newer copy: it waits, unseated.
     MCSessionManager& manager = *MultiPlayer()->SessionManager;
@@ -654,8 +663,10 @@ TEST_CASE_ISOLATED("game: a co-op room takes a guest's newer copy only as announ
     // drop them as repeats).
     const auto tryCopy = [&](uint32_t sent, std::span<const uint8_t> copy)
     {
-        MCCoopSession::TakeSeatAsk(
-            talon.Id(), {.Key = talonKey, .Name = std::string(TalonName), .CopyId = id, .CopySerial = serial + 1});
+        MCCoopSeatAsk ask = MCCoopSignedAsk(Session().TableShown(), talonSecret, TalonName);
+        ask.CopyId = id;
+        ask.CopySerial = serial + 1;
+        MCCoopSession::TakeSeatAsk(talon.Id(), ask);
 
         for (const std::vector<uint8_t>& message :
              MCCoopImageMessages(MCMPMessageType::CoopSave, {.CampaignId = id, .Serial = sent}, copy))
@@ -674,7 +685,7 @@ TEST_CASE_ISOLATED("game: a co-op room takes a guest's newer copy only as announ
     tryCopy(serial + 1, forged);
     CHECK_EQ(MCCoopCompany::ImagesRead(), imagesRead);
     CHECK_EQ(Session().Campaign.Serial, serial);
-    CHECK_EQ(Session().Campaign.Seats[0].Key, hostPrint);
+    CHECK_EQ(Session().Campaign.Seats[0].Key, hostKey);
     CHECK(Session().Campaign.Seats[0].Company.ResourcePoints != NewerCopyMark);
     CHECK(!Session().Campaign.SeatOf(talon.Id()).has_value());
 
@@ -690,42 +701,81 @@ TEST_CASE_ISOLATED("game: a co-op room takes a guest's newer copy only as announ
     CHECK_EQ(Session().Campaign.SeatOf(hostId), std::optional<size_t>(0));
     CHECK(!Session().Campaign.SeatOf(talon.Id()).has_value());
 
-    // Every table Talon was sent named the seats, never their keys.
+    // The table Talon was sent named the seats, signed by Fox's key; no other seat's key in it.
     REQUIRE(SettleUntil([&talon] { return !talon.Watched(MCMPMessageType::CoopSeats).empty(); }));
     const std::vector<std::vector<uint8_t>> tables = talon.Watched(MCMPMessageType::CoopSeats);
     const std::optional<MCCoopSeatTable> last = MCReadCoopSeats(tables.back());
     REQUIRE(last.has_value());
     REQUIRE(!last->Rows.empty());
     CHECK_EQ(last->Rows[0].Name, std::string(HostName));
-    const std::string_view lastBytes(reinterpret_cast<const char*>(tables.back().data()), tables.back().size());
-    CHECK(!lastBytes.contains(hostKey));
-    CHECK(!lastBytes.contains(hostPrint));
+    CHECK_EQ(last->HostKey, hostKey);
+    CHECK(MCCoopTableSigned(*last));
+    const std::optional<MCSha256::MCDigest> otherKey = MCSha256::FromHex(Session().Campaign.Seats[1].Key);
+    REQUIRE(otherKey.has_value());
+    CHECK(std::ranges::search(tables.back(), *otherKey).empty());
 }
 
 /// <summary>
-/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a copy's key is each campaign's own, and
-/// what a campaign keeps of it, its print, is neither it nor another campaign's.
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a copy's key is each campaign's own; a
+/// host's table is signed for its campaign and room, and a guest's ask for that room and host alone, neither signature
+/// passing for the other.
 /// </summary>
-TEST_CASE("co-op seats: a copy's key is each campaign's own, and the print a campaign keeps of it isn't it")
+TEST_CASE("co-op seats: a copy's key is each campaign's own, and signs for one room alone")
 {
     const std::string first = MCRandomId();
     const std::string second = MCRandomId();
-    const std::string key = MCCoopSeatKey(first);
-    CHECK(MCIsRandomId(key));
-    CHECK(MCIsRandomId(MCCoopSeatPrint(key)));
-    CHECK_EQ(key, MCCoopSeatKey(first));
-    CHECK(key != MCCoopSeatKey(second));
-    CHECK(key != MCCoopSeatKey(first, MCRandomId()));
-    CHECK(MCCoopSeatPrint(key) != key);
-    CHECK(MCCoopSeatPrint(key) != MCCoopSeatPrint(MCCoopSeatKey(second)));
+    const std::string hostSecret = MCRandomId();
+    const std::string guestSecret = MCRandomId();
+    const std::string key = MCCoopSeatKey(first, guestSecret);
+    CHECK(MCCoopIsKey(key));
+    CHECK_EQ(key, MCCoopSeatKey(first, guestSecret));
+    CHECK(key != MCCoopSeatKey(second, guestSecret));
+    CHECK(key != MCCoopSeatKey(first, hostSecret));
+
+    // The host's table: signed for its campaign and nonce, by its key.
+    const std::string nonce = MCRandomId();
+    MCCoopSeatTable table{.CampaignId = first};
+    MCCoopSignTable(table, nonce, hostSecret);
+    CHECK_EQ(table.Nonce, nonce);
+    CHECK_EQ(table.HostKey, MCCoopSeatKey(first, hostSecret));
+    CHECK(MCCoopTableSigned(table));
+    const auto tableWith = [&table](auto change)
+    {
+        MCCoopSeatTable changed = table;
+        change(changed);
+        return MCCoopTableSigned(changed);
+    };
+
+    CHECK(!tableWith([](MCCoopSeatTable& changed) { changed.Nonce = MCRandomId(); }));
+    CHECK(!tableWith([&second](MCCoopSeatTable& changed) { changed.CampaignId = second; }));
+    CHECK(!tableWith([&key](MCCoopSeatTable& changed) { changed.HostKey = key; }));
+    CHECK(!tableWith([](MCCoopSeatTable& changed) { changed.HostSignature[0] ^= 1; }));
+    CHECK(!tableWith([](MCCoopSeatTable& changed) { changed.HostKey.clear(); }));
+
+    // The guest's ask: its key, signed for the room's campaign, nonce and host.
+    const MCCoopSeatAsk ask = MCCoopSignedAsk(table, guestSecret, "Ann");
+    CHECK_EQ(ask.Key, key);
+    CHECK_EQ(ask.Name, "Ann");
+    CHECK(MCCoopAskSigned(ask, first, nonce, table.HostKey));
+    CHECK(!MCCoopAskSigned(ask, second, nonce, table.HostKey));
+    CHECK(!MCCoopAskSigned(ask, first, MCRandomId(), table.HostKey));
+    CHECK(!MCCoopAskSigned(ask, first, nonce, key));
+    // Another seat's key with this ask's signature; the host's own table's signature as an ask.
+    MCCoopSeatAsk stolen = ask;
+    stolen.Key = MCCoopSeatKey(first, MCRandomId());
+    CHECK(!MCCoopAskSigned(stolen, first, nonce, table.HostKey));
+    const MCCoopSeatAsk hostsOwn{.Key = table.HostKey, .Signature = table.HostSignature};
+    CHECK(!MCCoopAskSigned(hostsOwn, first, nonce, table.HostKey));
+    CHECK(!MCCoopAskSigned({.Key = key}, first, nonce, table.HostKey));
 }
 
 /// <summary>
-/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a campaign's save keeps its seats' keys'
-/// prints, never the keys; a player who asks with a seat's print (read from a save every player of the campaign holds)
-/// waits as a newcomer, and the seat's player, asking with the key, sits in it.
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a campaign's save keeps its seats' keys,
+/// which every player of the campaign holds and which seat no one alone: an ask with a seat's key and another's
+/// signature, or the seat's player's ask made for another room, is dropped; the seat's player, asking in this room,
+/// sits in it.
 /// </summary>
-TEST_CASE_ISOLATED("game: a co-op room seats a player by its key, never by the print its campaign's saves keep")
+TEST_CASE_ISOLATED("game: a co-op room seats a player only by an ask its key signed for the room")
 {
     if (!MCTestGame::Available())
     {
@@ -736,27 +786,92 @@ TEST_CASE_ISOLATED("game: a co-op room seats a player by its key, never by the p
     StartRoomGame(pinned);
     HostKeptRoom(PrintPort, ThreeSeats);
     const std::string id = Session().Campaign.Id;
-    const std::string ironsideKey = MCTestGuest::CoopSeatKeyFor(IronsideSeat);
-    const std::string ironsidePrint = MCCoopSeatPrint(ironsideKey);
+    const std::string ironsideSecret = MCTestGuest::CoopSecretFor(IronsideSeat);
+    const std::string ironsideKey = MCCoopSeatKey(id, ironsideSecret);
 
-    // The kept save: each seat's print, no key.
+    // The kept save: each seat's key.
     const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(id);
     REQUIRE(kept.has_value());
-    CHECK(MCCoopCampaign::Keeps(*kept, ironsidePrint));
-    CHECK(MCCoopCampaign::Keeps(*kept, MCCoopSeatPrint(MCCoopSeatKey(id))));
-    CHECK(!MCCoopCampaign::Keeps(*kept, ironsideKey));
-    CHECK(!MCCoopCampaign::Keeps(*kept, MCCoopSeatKey(id)));
+    CHECK(MCCoopCampaign::Keeps(*kept, ironsideKey));
+    CHECK(MCCoopCampaign::Keeps(*kept, MCCoopSeatKey(id)));
 
-    // Kestrel asks with Ironside's print: she waits, Ironside's seat open.
-    const std::unique_ptr<Guest> kestrel = JoinAndAsk(PrintPort, KestrelName, ironsidePrint);
+    // Kestrel asks with Ironside's key and her own signature, then with Ironside's ask for another room of the campaign:
+    // both dropped. Her ask as herself, after them, puts her among the newcomers, Ironside's seat open.
+    const std::unique_ptr<Guest> kestrel = JoinRoom(PrintPort, KestrelName);
+    const uint32_t hostId = MultiPlayer()->SessionManager->MyPlayerID;
+    const std::string newcomerSecret = MCTestGuest::CoopSecretFor(NewcomerKeySeat);
+    const MCCoopSeatTable table = Session().TableShown();
+    MCCoopSeatAsk stolen = MCCoopSignedAsk(table, newcomerSecret, KestrelName);
+    stolen.Key = ironsideKey;
+    kestrel->AskSeat(hostId, stolen);
+    MCCoopSeatTable otherRoom = table;
+    otherRoom.Nonce = MCRandomId();
+    kestrel->AskSeat(hostId, MCCoopSignedAsk(otherRoom, ironsideSecret, IronsideName));
+    Settle();
+    CHECK(!Session().Asked(kestrel->Id()));
+    kestrel->AskSeat(hostId, newcomerSecret);
+    REQUIRE(SettleUntil([&kestrel] { return Session().Asked(kestrel->Id()); }));
+    Settle();
     CHECK(!Session().Campaign.SeatOf(kestrel->Id()).has_value());
     CHECK(!Session().Campaign.Seats[IronsideSeat].Present);
     CHECK_EQ(RoomShown().Coop().Seen().Waiting, std::vector<std::string>{std::string(KestrelName)});
 
-    // Ironside asks with his key: he sits in his seat.
-    const std::unique_ptr<Guest> ironside = JoinAndAsk(PrintPort, IronsideName, ironsideKey);
+    // Ironside asks, signed for this room: he sits in his seat.
+    const std::unique_ptr<Guest> ironside = JoinAndAsk(PrintPort, IronsideName, ironsideSecret);
     CHECK_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
     CHECK(!Session().Campaign.SeatOf(kestrel->Id()).has_value());
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a guest asks for a seat only in a room its
+/// host's key signed, and, where it keeps a copy of the campaign as new as the room's or newer, only a host seated in
+/// that copy; an older copy may predate the host's seat.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest asks only in a room its host signed, the host seated in its copy")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    constexpr std::array<std::string_view, 2> names = {HostName, IronsideName};
+    const std::string id = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, names, RoomMission);
+    const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(id);
+    REQUIRE(kept.has_value());
+    const std::expected<MCCoopCopy, std::string> facts = MCCoopCampaign::Facts(*kept);
+    REQUIRE(facts.has_value());
+    REQUIRE(facts->Serial > 0);
+    const auto room = [&id](uint32_t serial, std::string_view hostSecret, std::string_view campaign = {})
+    {
+        MCCoopSeatTable table{.CampaignId = campaign.empty() ? id : std::string(campaign), .Serial = serial};
+        MCCoopSignTable(table, MCRandomId(), hostSecret);
+        return table;
+    };
+
+    const std::string ironsideSecret = MCTestGuest::CoopSecretFor(IronsideSeat);
+    const std::string strangerSecret = MCTestGuest::CoopSecretFor(NewcomerKeySeat);
+
+    // Ironside, seated in the copy, hosts it: asked, with the copy or none.
+    const MCCoopSeatTable ironsides = room(facts->Serial, ironsideSecret);
+    CHECK(MCCoopAsksIn(ironsides, *kept));
+    CHECK(MCCoopAsksIn(ironsides, {}));
+
+    // The table changed after it was signed, or claiming Ironside's key with a stranger's signature: not asked.
+    MCCoopSeatTable changed = ironsides;
+    changed.HostSignature[0] ^= 1;
+    CHECK(!MCCoopAsksIn(changed, *kept));
+    changed = room(facts->Serial, strangerSecret);
+    changed.HostKey = ironsides.HostKey;
+    CHECK(!MCCoopAsksIn(changed, *kept));
+
+    // A stranger hosting the campaign at the copy's serial or an older one: not asked; at a newer one (the copy may
+    // predate its seat), or another campaign, asked.
+    CHECK(!MCCoopAsksIn(room(facts->Serial, strangerSecret), *kept));
+    CHECK(!MCCoopAsksIn(room(facts->Serial - 1, strangerSecret), *kept));
+    CHECK(MCCoopAsksIn(room(facts->Serial + 1, strangerSecret), *kept));
+    CHECK(MCCoopAsksIn(room(facts->Serial, strangerSecret, MCRandomId()), *kept));
 }
 
 /// <summary>
@@ -913,7 +1028,7 @@ namespace
         REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
         HostKeptRoom(port, TwoSeats);
         const std::unique_ptr<Guest> ironside =
-            JoinAndAsk(port, IronsideName, MCTestGuest::CoopSeatKeyFor(IronsideSeat));
+            JoinAndAsk(port, IronsideName, MCTestGuest::CoopSecretFor(IronsideSeat));
         MCTwoGames::Say(folder / HostingSignal, "1");
         MCTwoGames::PlayTo("the guest done", [&folder] { return std::filesystem::exists(folder / DoneSignal); });
     }

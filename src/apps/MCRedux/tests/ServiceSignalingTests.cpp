@@ -1079,6 +1079,26 @@ TEST_CASE("internet copy: the ID is the user folder's alone, never the install's
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the co-op seat secret, the seed of the
+/// copy's seat keys, is kept apart from the copy's ID (which the games service sees), in the user folder's coop.cfg; it
+/// is neither the ID nor in internet.cfg.
+/// </summary>
+TEST_CASE("internet copy: the co-op seat secret is kept apart from the ID, in coop.cfg")
+{
+    constexpr std::string_view SecretFile = "coop.cfg";
+    const MCCopyFolders folders("secret");
+    const std::string id = MCInternetCopyId();
+    const std::string secret = MCCoopSeatSecret();
+    CHECK(MCIsRandomId(secret));
+    CHECK(secret != id);
+    CHECK_EQ(MCCoopSeatSecret(), secret);
+    CHECK_EQ(MCInternetCopyId(), id);
+    CHECK(FileText(folders.User() / SecretFile).contains(secret));
+    CHECK(!FileText(folders.File()).contains(secret));
+    CHECK(!FileText(folders.User() / SecretFile).contains(id));
+}
+
+/// <summary>
 /// Port-only (Redux HD): a run that can't write internet.cfg (a folder in its place here) has one ID for every game it
 /// joins, not a new one at each (a removed player's cooldown went by it), and keeps it there once it can.
 /// </summary>

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCCoopSession.h"
+#include "lib/MCFatal.h"
 #include "lib/MCFile.h"
 #include "lib/MCPacketFile.h"
 #include "lib/MCRandomId.h"
@@ -30,27 +31,94 @@
 #include "object/MCTeam.h"
 #include "platform/MCFileSystem.h"
 
+#include <sodium/core.h>
+#include <sodium/crypto_sign_ed25519.h>
+#include <sodium/utils.h>
+
 static_assert(MCCoopCampaign::MostSeats == MCCoopMostSeats);
+static_assert(sizeof(MCMPCoopKey) == crypto_sign_ed25519_PUBLICKEYBYTES);
+static_assert(sizeof(MCCoopSignature) == crypto_sign_ed25519_BYTES);
+static_assert(sizeof(MCSha256::MCDigest) == crypto_sign_ed25519_SEEDBYTES);
 
 namespace
 {
-    /// <summary>What a copy's seat key is made from, before its MCInternetCopyId() and the campaign's id.</summary>
+    /// <summary>What a copy's seat key pair is made from, before its seat secret (MCCoopSeatSecret) and the campaign's id.</summary>
     constexpr std::string_view SeatKeyLabel = "Redux HD co-op seat ";
-    /// <summary>What a seat key's print is made from, before the key.</summary>
-    constexpr std::string_view SeatPrintLabel = "Redux HD co-op seat print ";
-    /// <summary>How much of a seat key's print the log says: enough to tell two apart, never the key.</summary>
-    constexpr size_t LoggedPrint = 8;
+    /// <summary>
+    /// What a room's host signs before the campaign's id and the room's nonce, and a guest's ask before those and the
+    /// host's key: each its own, so neither signature passes for the other.
+    /// </summary>
+    constexpr std::string_view RoomLabel = "Redux HD co-op room ";
+    constexpr std::string_view AskLabel = "Redux HD co-op seat ask ";
+    /// <summary>How much of a seat's key the log says: enough to tell two apart.</summary>
+    constexpr size_t LoggedKey = 8;
 
-    /// <summary>The first 128 bits of the SHA-256 of <paramref name="text"/>, as MCRandomId's digits.</summary>
-    std::string IdOfHash(std::string_view text)
+    /// <summary>libsodium set up, once, as it asks before its first use.</summary>
+    void SodiumReady()
     {
-        return MCSha256::Hex(MCSha256::Of(text)).substr(0, MCRandomIdDigits);
+        static const bool ready = sodium_init() >= 0;
+        Assert(ready, 0, " MCCoopSession: libsodium couldn't start ");
     }
 
-    /// <summary>The print of this copy's key in co-op campaign <paramref name="campaignId"/>: its seat's, as kept.</summary>
-    std::string OwnPrint(std::string_view campaignId)
+    /// <summary>
+    /// A copy's seat key pair in a campaign (MCCoopSeatKey's), made from the SHA-256 of the label, the copy's seat secret
+    /// and the campaign's id; what it's made from and its private half wiped as they go.
+    /// </summary>
+    class MCSeatPair
     {
-        return MCCoopSeatPrint(MCCoopSeatKey(campaignId));
+    public:
+        MCSeatPair(std::string_view campaignId, std::string_view secret)
+        {
+            SodiumReady();
+            std::string made = std::format("{}{} {}", SeatKeyLabel, secret, campaignId);
+            MCSha256::MCDigest seed = MCSha256::Of(made);
+            crypto_sign_ed25519_seed_keypair(_Public.data(), _Secret.data(), seed.data());
+            sodium_memzero(made.data(), made.size());
+            sodium_memzero(seed.data(), seed.size());
+        }
+
+        ~MCSeatPair() { sodium_memzero(_Secret.data(), _Secret.size()); }
+
+        MCSeatPair(const MCSeatPair&) = delete;
+        MCSeatPair& operator=(const MCSeatPair&) = delete;
+
+        /// <summary>The public half, spelled as MCCoopIsKey's.</summary>
+        std::string Key() const { return MCSha256::Hex(_Public); }
+
+        /// <summary><paramref name="text"/>'s signature by the private half.</summary>
+        MCCoopSignature Sign(std::string_view text) const
+        {
+            MCCoopSignature signature{};
+            crypto_sign_ed25519_detached(signature.data(), nullptr, reinterpret_cast<const unsigned char*>(text.data()),
+                                         text.size(), _Secret.data());
+            return signature;
+        }
+
+    private:
+        MCMPCoopKey _Public{};
+        std::array<unsigned char, crypto_sign_ed25519_SECRETKEYBYTES> _Secret{};
+    };
+
+    /// <summary>Whether <paramref name="signature"/> is key <paramref name="key"/>'s (MCCoopIsKey's) of <paramref name="text"/>.</summary>
+    bool SignedBy(std::string_view key, std::string_view text, const MCCoopSignature& signature)
+    {
+        SodiumReady();
+        const std::optional<MCSha256::MCDigest> wire = MCCoopIsKey(key) ? MCSha256::FromHex(key) : std::nullopt;
+        return wire.has_value() && crypto_sign_ed25519_verify_detached(
+                                       signature.data(), reinterpret_cast<const unsigned char*>(text.data()),
+                                       text.size(), wire->data()) == 0;
+    }
+
+    /// <summary>What a room's host signs: its campaign and nonce.</summary>
+    std::string RoomText(std::string_view campaignId, std::string_view nonce)
+    {
+        return std::format("{}{} {}", RoomLabel, campaignId, nonce);
+    }
+
+    /// <summary>What a guest's ask signs: the room's campaign and nonce, and its host's key.</summary>
+    std::string AskText(std::string_view campaignId, std::string_view nonce, std::string_view hostKey)
+    {
+        return std::format("{}{} {} {}", AskLabel, campaignId, nonce, hostKey);
     }
 
     /// <summary>The host's place on the co-op room's team, as CAMPAIGNS' co-op HOST GAME puts it there: the first.</summary>
@@ -298,19 +366,55 @@ namespace
     }
 }
 
-std::string MCCoopSeatKey(std::string_view campaignId, std::string_view copyId)
+std::string MCCoopSeatKey(std::string_view campaignId, std::string_view secret)
 {
-    return IdOfHash(std::format("{}{} {}", SeatKeyLabel, copyId, campaignId));
+    return MCSeatPair(campaignId, secret).Key();
 }
 
 std::string MCCoopSeatKey(std::string_view campaignId)
 {
-    return MCCoopSeatKey(campaignId, MCInternetCopyId());
+    return MCCoopSeatKey(campaignId, MCCoopSeatSecret());
 }
 
-std::string MCCoopSeatPrint(std::string_view key)
+void MCCoopSignTable(MCCoopSeatTable& table, std::string_view nonce, std::string_view secret)
 {
-    return IdOfHash(std::format("{}{}", SeatPrintLabel, key));
+    const MCSeatPair pair(table.CampaignId, secret);
+    table.Nonce = nonce;
+    table.HostKey = pair.Key();
+    table.HostSignature = pair.Sign(RoomText(table.CampaignId, table.Nonce));
+}
+
+bool MCCoopTableSigned(const MCCoopSeatTable& table)
+{
+    return SignedBy(table.HostKey, RoomText(table.CampaignId, table.Nonce), table.HostSignature);
+}
+
+bool MCCoopAsksIn(const MCCoopSeatTable& table, std::span<const uint8_t> kept)
+{
+    if (!MCCoopTableSigned(table))
+    {
+        return false;
+    }
+
+    // A copy older than the room's may predate the host's seat.
+    const std::expected<MCCoopCopy, std::string> facts =
+        kept.empty() ? std::unexpected(std::string()) : MCCoopCampaign::Facts(kept);
+    return !facts.has_value() || facts->Id != table.CampaignId || facts->Serial < table.Serial ||
+           MCCoopCampaign::Keeps(kept, table.HostKey);
+}
+
+MCCoopSeatAsk MCCoopSignedAsk(const MCCoopSeatTable& table, std::string_view secret, std::string_view name)
+{
+    const MCSeatPair pair(table.CampaignId, secret);
+    return {.Key = pair.Key(),
+            .Signature = pair.Sign(AskText(table.CampaignId, table.Nonce, table.HostKey)),
+            .Name = std::string(name)};
+}
+
+bool MCCoopAskSigned(const MCCoopSeatAsk& ask, std::string_view campaignId, std::string_view nonce,
+                     std::string_view hostKey)
+{
+    return SignedBy(ask.Key, AskText(campaignId, nonce, hostKey), ask.Signature);
 }
 
 MCOptionalRef<MCCoopSession> MCCoopSession::Current()
@@ -357,7 +461,7 @@ bool MCCoopSession::HostNew(std::string_view startFile)
     MCCoopCampaign campaign;
     campaign.Id = MCRandomId();
 
-    if (!campaign.Seat(OwnPrint(campaign.Id), OwnName(), OwnId()).has_value() || !campaign.DealStart(startFile))
+    if (!campaign.Seat(MCCoopSeatKey(campaign.Id), OwnName(), OwnId()).has_value() || !campaign.DealStart(startFile))
     {
         SDL_Log("Co-op: a new campaign's start file %.*s wasn't dealt", Length(startFile), startFile.data());
         return false;
@@ -408,7 +512,7 @@ bool MCCoopSession::HostKept(std::string_view id)
     session._CopyPlayer = OwnId();
     session._CopySaved = MCCoopCampaign::CopySaved(id);
 
-    if (!session.Campaign.Seat(OwnPrint(session.Campaign.Id), OwnName(), OwnId()).has_value())
+    if (!session.Campaign.Seat(MCCoopSeatKey(session.Campaign.Id), OwnName(), OwnId()).has_value())
     {
         SDL_Log("Co-op: campaign %s has no seat for this game", session.Campaign.Id.c_str());
         return false;
@@ -533,6 +637,10 @@ MCCoopSeatTable MCCoopSession::TableNow()
                           .Mission = static_cast<uint16_t>(
                               std::clamp<int32_t>(Campaign.Mission, 0, std::numeric_limits<uint16_t>::max())),
                           .Difficulty = OwnDifficulty()};
+    const MCCoopSeatTable& signedBy = Signed();
+    table.Nonce = signedBy.Nonce;
+    table.HostKey = signedBy.HostKey;
+    table.HostSignature = signedBy.HostSignature;
 
     for (const MCCoopSeat& seat : Campaign.Seats)
     {
@@ -546,6 +654,18 @@ MCCoopSeatTable MCCoopSession::TableNow()
     }
 
     return table;
+}
+
+const MCCoopSeatTable& MCCoopSession::Signed()
+{
+    // Signed again only when the campaign or the room changes: the room's screen asks for the table every frame.
+    if (_Signed.CampaignId != Campaign.Id || _Signed.Nonce != _Nonce)
+    {
+        _Signed = {.CampaignId = Campaign.Id};
+        MCCoopSignTable(_Signed, _Nonce, MCCoopSeatSecret());
+    }
+
+    return _Signed;
 }
 
 MCCoopSeatTable MCCoopSession::TableShown()
@@ -923,9 +1043,20 @@ void MCCoopSession::TakeSeatAsk(uint32_t from, const MCCoopSeatAsk& ask)
     }
 
     MCCoopSession& session = *current;
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the key seats its player only when it
+    // signed this room's campaign, nonce and host: a key another player knows (every seat's is in the saves) seats no
+    // one, nor an ask made for another room.
+    if (!MCCoopAskSigned(ask, session.Campaign.Id, session._Nonce, session.Signed().HostKey))
+    {
+        SDL_Log("Co-op: player %u (%s)'s ask for a seat in campaign %s dropped: its key (%.*s...) didn't sign it for "
+                "this room",
+                from, ask.Name.c_str(), session.Campaign.Id.c_str(), static_cast<int>(LoggedKey), ask.Key.c_str());
+        return;
+    }
+
     MCGuest& guest = session._Guests[from];
-    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the campaign keeps its print alone.
-    guest.Key = MCCoopSeatPrint(ask.Key);
+    guest.Key = ask.Key;
     guest.Name = ask.Name;
     guest.Serial =
         ask.CopyId == session.Campaign.Id ? std::optional(ask.CopySerial) : std::optional<uint32_t>(std::nullopt);
@@ -946,9 +1077,9 @@ void MCCoopSession::TakeSeatAsk(uint32_t from, const MCCoopSeatAsk& ask)
     // until its first planning.
     if (!session._Fresh && !session.Campaign.KeptFor(guest.Key, from))
     {
-        SDL_Log("Co-op: player %u (%s) waits for the host to seat them: campaign %s keeps no seat for its key (print "
-                "%.*s...)",
-                from, ask.Name.c_str(), session.Campaign.Id.c_str(), static_cast<int>(LoggedPrint), guest.Key.c_str());
+        SDL_Log("Co-op: player %u (%s) waits for the host to seat them: campaign %s keeps no seat for its key "
+                "(%.*s...)",
+                from, ask.Name.c_str(), session.Campaign.Id.c_str(), static_cast<int>(LoggedKey), guest.Key.c_str());
         session.SendTable();
         CheckRoom();
         return;
@@ -1136,7 +1267,7 @@ void MCCoopSession::Adopt(std::span<const uint8_t> save, uint32_t from)
 
     // Its keys checked before it's read: reading a copy loads its seats into the logistics (its shop, mission and
     // planet), which the room's campaign needs as it saved them.
-    if (!MCCoopCampaign::Keeps(save, OwnPrint(Campaign.Id)))
+    if (!MCCoopCampaign::Keeps(save, MCCoopSeatKey(Campaign.Id)))
     {
         keepOwn("it keeps no seat for this game");
         return;
@@ -1287,12 +1418,26 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
     const std::optional<MCCoopCopy> keptFacts =
         kept.has_value() ? std::optional(MCCoopCampaign::Facts(*kept).value_or(MCCoopCopy{})) : std::nullopt;
 
-    if (!seated && session._AskedIn != table.CampaignId)
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): asked once a room (its campaign, nonce
+    // and host: an ask answering the last room's table, which its host drops, is made again for the next); a room whose
+    // host this game can't trust is asked nothing.
+    const std::string room = std::format("{} {} {}", table.CampaignId, table.Nonce, table.HostKey);
+
+    if (!seated && session._AskedIn != room &&
+        !MCCoopAsksIn(table, kept.has_value() ? std::span<const uint8_t>(*kept) : std::span<const uint8_t>()))
     {
-        session._AskedIn = table.CampaignId;
-        MCCoopSeatAsk ask{.Key = MCCoopSeatKey(table.CampaignId), .Name = OwnName()};
-        SDL_Log("Co-op: this game asks for a seat in campaign %s (its key's print %.*s...)", table.CampaignId.c_str(),
-                static_cast<int>(LoggedPrint), MCCoopSeatPrint(ask.Key).c_str());
+        session._AskedIn = room;
+        SDL_Log("Co-op: no seat asked in campaign %s: %s", table.CampaignId.c_str(),
+                MCCoopTableSigned(table) ? "its room's host holds no seat in this game's copy"
+                                         : "its room's host didn't sign it");
+    }
+
+    if (!seated && session._AskedIn != room)
+    {
+        session._AskedIn = room;
+        MCCoopSeatAsk ask = MCCoopSignedAsk(table, MCCoopSeatSecret(), OwnName());
+        SDL_Log("Co-op: this game asks for a seat in campaign %s (its key %.*s...)", table.CampaignId.c_str(),
+                static_cast<int>(LoggedKey), ask.Key.c_str());
 
         if (keptFacts.has_value() && keptFacts->Id == table.CampaignId)
         {
@@ -2184,12 +2329,13 @@ void MCCoopSession::RoomReopened()
         seat.Player = 0;
     }
 
-    // (The last mission's units stay recorded until the next start file's.)
+    // (The last mission's units stay recorded until the next start file's.) The room is new: its own nonce.
+    session._Nonce = MCRandomId();
     session._Guests.clear();
     session._Told.clear();
     session.Drops.clear();
 
-    if (!session.Campaign.Seat(OwnPrint(session.Campaign.Id), OwnName(), OwnId()).has_value())
+    if (!session.Campaign.Seat(MCCoopSeatKey(session.Campaign.Id), OwnName(), OwnId()).has_value())
     {
         SDL_Log("Co-op: campaign %s has no seat for this game in the room hosted again", session.Campaign.Id.c_str());
         return;

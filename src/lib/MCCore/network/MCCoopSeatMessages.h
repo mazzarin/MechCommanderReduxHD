@@ -43,11 +43,27 @@ inline constexpr uint32_t MCCoopMostImage = 4u << 20;
 /// </summary>
 bool MCCoopNameHolds(std::string_view name);
 
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a signature by a co-op seat's key
+/// (Ed25519's 64 bytes).
+/// </summary>
+using MCCoopSignature = MCMPCoopSignature;
+
+/// <summary>
+/// Port-only (Redux HD): whether <paramref name="key"/> is a co-op seat's key as the game spells one: an Ed25519 public
+/// key's 32 bytes as 64 lowercase hex digits (MCCoopSeatKey).
+/// </summary>
+bool MCCoopIsKey(std::string_view key);
+
 /// <summary>Port-only (Redux HD): a co-op guest's ask for its seat (MCMPMessageType::CoopSeat).</summary>
 struct MCCoopSeatAsk
 {
-    /// <summary>The guest's key (MCCoopSeatKey: an MCRandomId).</summary>
+    /// <summary>
+    /// The guest's key in the room's campaign (MCCoopSeatKey: a public key), and its signature of the campaign, the
+    /// room's nonce and the host's key (MCCoopSignedAsk), which the host checks before it seats the guest by the key.
+    /// </summary>
     std::string Key;
+    MCCoopSignature Signature{};
     std::string Name;
     /// <summary>The campaign whose copy it keeps (the room's), and that copy's serial; none: no copy.</summary>
     std::string CopyId;
@@ -78,8 +94,8 @@ struct MCCoopStock
 };
 
 /// <summary>
-/// Port-only (Redux HD): a seat as a co-op host's table tells it. Not its key: the table goes to everyone in the room,
-/// a newcomer the host hasn't seated too, who would otherwise sit in an absent player's seat by asking with its key.
+/// Port-only (Redux HD): a seat as a co-op host's table tells it: its name and company, not its key (which seats only
+/// the game that signs with it: MCCoopAskSigned).
 /// </summary>
 struct MCCoopSeatRow
 {
@@ -97,6 +113,13 @@ struct MCCoopSeatRow
 struct MCCoopSeatTable
 {
     std::string CampaignId;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): the room's nonce (an MCRandomId, each room's own),
+    /// the host's key in the campaign, and its signature of the two (MCCoopTableSigned): a guest's ask signs them.
+    /// </summary>
+    std::string Nonce;
+    std::string HostKey;
+    MCCoopSignature HostSignature{};
     uint32_t Serial = 0;
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Joining"): the player whose copy the room plays (0: a new campaign's)

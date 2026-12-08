@@ -769,25 +769,33 @@ struct MCMPCoopUnitsMessage : public MCFIGuaranteedMessageHeader
 
 static_assert(sizeof(MCMPCoopUnitsMessage) == 0xa);
 
-/// <summary>Port-only (Redux HD): an id as co-op's messages carry a key or a campaign's (MCRandomId's 32 digits; none: zeros).</summary>
+/// <summary>Port-only (Redux HD): an id as co-op's messages carry a campaign's or a room's (MCRandomId's 32 digits; none: zeros).</summary>
 using MCMPCoopId = std::array<char, 32>;
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op seat's key as co-op's messages
+/// carry it (an Ed25519 public key's 32 bytes; none: zeros), and a signature by one (Ed25519's 64 bytes).
+/// </summary>
+using MCMPCoopKey = std::array<uint8_t, 32>;
+using MCMPCoopSignature = std::array<uint8_t, 64>;
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op guest's ask for its seat
-/// (MCMPMessageType::CoopSeat): its key, the id and serial of the copy it keeps of the room's campaign (no id: none) and,
-/// port-only (the workspace's SPEC-coop.md, "Joining"), when that copy's file was written (SDL's time, 0 unknown), then
-/// its name's <see cref="NameLength"/> bytes.
+/// (MCMPMessageType::CoopSeat): its key and its signature for the room, the id and serial of the copy it keeps of the
+/// room's campaign (no id: none) and, port-only (the workspace's SPEC-coop.md, "Joining"), when that copy's file was
+/// written (SDL's time, 0 unknown), then its name's <see cref="NameLength"/> bytes.
 /// </summary>
 struct MCMPCoopSeatMessage : public MCFIGuaranteedMessageHeader
 {
-    MCMPCoopId Key{};
+    MCMPCoopKey Key{};
+    MCMPCoopSignature Signature{};
     MCMPCoopId CopyId{};
     uint32_t CopySerial = 0;
     int64_t CopySaved = 0;
     uint8_t NameLength = 0;
 };
 
-static_assert(sizeof(MCMPCoopSeatMessage) == 0x55);
+static_assert(sizeof(MCMPCoopSeatMessage) == 0x95);
 
 /// <summary>
 /// Port-only (Redux HD): a co-op host's seat table (MCMPMessageType::CoopSeats): its campaign's id and serial; port-only
@@ -800,6 +808,10 @@ static_assert(sizeof(MCMPCoopSeatMessage) == 0x55);
 struct MCMPCoopSeatsMessage : public MCFIGuaranteedMessageHeader
 {
     MCMPCoopId CampaignId{};
+    /// <summary>Port-only (SPEC-coop.md, "Seats and the save"): the room's nonce, the host's key and its signature of them.</summary>
+    MCMPCoopId Nonce{};
+    MCMPCoopKey HostKey{};
+    MCMPCoopSignature HostSignature{};
     uint32_t Serial = 0;
     uint32_t CopyPlayer = 0;
     int64_t CopySaved = 0;
@@ -813,7 +825,7 @@ struct MCMPCoopSeatsMessage : public MCFIGuaranteedMessageHeader
     uint8_t Count = 0;
 };
 
-static_assert(sizeof(MCMPCoopSeatsMessage) == 0x46);
+static_assert(sizeof(MCMPCoopSeatsMessage) == 0xc6);
 
 /// <summary>
 /// Port-only (Redux HD): a seat in a co-op host's seat table: its player and whether there, its name's length (not its

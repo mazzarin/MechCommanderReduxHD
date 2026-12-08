@@ -17,6 +17,7 @@
 #include "main/MCLogMechList.h"
 #include "main/MCLogVehicle.h"
 #include "main/MCLogVehicleList.h"
+#include "network/MCCoopSeatMessages.h"
 #include "platform/MCFileSystem.h"
 #include "update/MCUpdateDisk.h"
 
@@ -192,10 +193,11 @@ namespace
     }
 
     /// <summary>
-    /// The co-op save's layout this game writes and reads (MCCoopCampaign's remarks); another's is refused. 2: its seats
-    /// keep their keys' prints (MCCoopSeatPrint), each campaign's keys its own; version 1's kept the keys.
+    /// The co-op save's layout this game writes and reads (MCCoopCampaign's remarks); another's is refused. 3: its seats
+    /// keep their players' public keys (MCCoopSeatKey), each campaign's its own; versions 1 and 2 kept keys and prints
+    /// that seated by being known.
     /// </summary>
-    constexpr int32_t CoopSaveVersion = 2;
+    constexpr int32_t CoopSaveVersion = 3;
 
     /// <summary>The co-op save's packet holding its header (a FIT file); each seat's and opening's image follows it.</summary>
     constexpr int32_t HeaderPacket = 0;
@@ -500,10 +502,10 @@ namespace
         return kept;
     }
 
-    /// <summary>Whether <paramref name="key"/> may be a seat's: none, or a key as games keep them (MCInternetCopyId's, MCRandomId).</summary>
+    /// <summary>Whether <paramref name="key"/> may be a seat's: none, or a public key as games spell them (MCCoopIsKey).</summary>
     bool IsSeatKey(std::string_view key)
     {
-        return key.empty() || MCIsRandomId(key);
+        return key.empty() || MCCoopIsKey(key);
     }
 
     /// <summary>The digest of an image the co-op save's header names it by: its SHA-256, in hex.</summary>

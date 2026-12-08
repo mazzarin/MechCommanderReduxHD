@@ -8,3 +8,10 @@
 
 /// <summary>This copy's ID, made and kept if it has none (a run that can't keep it has one for itself).</summary>
 std::string MCInternetCopyId();
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): this copy's co-op seat secret, the seed of
+/// its seat keys in every campaign (MCCoopSeatKey), made and kept like the ID but apart, in the user folder's coop.cfg:
+/// it is never sent anywhere, where the ID goes to the games service.
+/// </summary>
+std::string MCCoopSeatSecret();

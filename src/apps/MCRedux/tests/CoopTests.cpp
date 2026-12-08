@@ -1558,7 +1558,7 @@ namespace
     constexpr int32_t CoopBesideMissionIndex = 1;
     /// <summary>The unit of 1-2's own its players' first commander has besides its seat's.</summary>
     constexpr size_t CoopBesideHostMissionUnits = 1;
-    constexpr std::string_view CoopBesideAwayKey = "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3";
+    constexpr std::string_view CoopBesideAwayKey = "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3";
     /// <summary>
     /// Each game's own seat in its planning, as piece 1's two-seat deal of START0 gives it: the host's seat 0 and the
     /// guest's seat 1 (CoopSeatText).

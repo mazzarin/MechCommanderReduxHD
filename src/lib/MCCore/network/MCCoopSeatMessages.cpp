@@ -2,6 +2,7 @@
 #include "network/MCCoopSeatMessages.h"
 #include "lib/MCFatal.h"
 #include "lib/MCRandomId.h"
+#include "lib/MCSha256.h"
 #include "network/MCMultiPlayer.h"
 
 #include <algorithm>
@@ -38,6 +39,21 @@ namespace
 
         std::string id(wire.begin(), wire.end());
         return MCIsRandomId(id) ? std::optional(std::move(id)) : std::nullopt;
+    }
+
+    static_assert(std::is_same_v<MCMPCoopKey, MCSha256::MCDigest>, "a seat's key is spelled as a SHA-256 hash is");
+
+    /// <summary><paramref name="key"/> (MCCoopIsKey's, or none) as a message carries it: its bytes, or zeros for none.</summary>
+    MCMPCoopKey WireKey(std::string_view key)
+    {
+        Assert(key.empty() || MCCoopIsKey(key), 0, " MCCoopSeatMessages: a key that isn't one ");
+        return MCCoopIsKey(key) ? MCSha256::FromHex(key).value_or(MCMPCoopKey{}) : MCMPCoopKey{};
+    }
+
+    /// <summary>The key a message carries, spelled as MCCoopIsKey's: empty for zeros.</summary>
+    std::string KeyOf(const MCMPCoopKey& wire)
+    {
+        return std::ranges::all_of(wire, [](uint8_t byte) { return byte == 0; }) ? std::string() : MCSha256::Hex(wire);
     }
 
     /// <summary><paramref name="name"/> cut to MCCoopMostName bytes (at a character's start, UTF-8's).</summary>
@@ -93,6 +109,13 @@ namespace
     constexpr size_t PieceBytes = MCMultiPlayer::MaxWireMessage - sizeof(MCMPCoopImageMessage);
 }
 
+bool MCCoopIsKey(std::string_view key)
+{
+    constexpr size_t keyDigits = 2 * std::tuple_size_v<MCMPCoopKey>;
+    return key.size() == keyDigits &&
+           std::ranges::all_of(key, [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+}
+
 bool MCCoopNameHolds(std::string_view name)
 {
     return name.size() <= MCCoopMostName && std::ranges::all_of(name,
@@ -109,7 +132,8 @@ std::vector<uint8_t> MCCoopSeatMessage(const MCCoopSeatAsk& ask)
     const std::string_view name = CutName(ask.Name);
     MCMPCoopSeatMessage head;
     head.Header = GuaranteedHeader(MCMPMessageType::CoopSeat);
-    head.Key = WireId(ask.Key);
+    head.Key = WireKey(ask.Key);
+    head.Signature = ask.Signature;
     head.CopyId = WireId(ask.CopyId);
     head.CopySerial = ask.CopySerial;
     head.CopySaved = ask.CopySaved;
@@ -128,19 +152,20 @@ std::optional<MCCoopSeatAsk> MCReadCoopSeat(std::span<const uint8_t> message)
     }
 
     const auto head = ReadLinkupMessage<MCMPCoopSeatMessage>(message);
-    std::optional<std::string> key = IdOf(head.Key);
+    std::string key = KeyOf(head.Key);
     std::optional<std::string> copyId = IdOf(head.CopyId);
     size_t at = sizeof(MCMPCoopSeatMessage);
     std::optional<std::string> name = ReadName(message, at, head.NameLength);
 
     // A guest has a key; a copy's serial and time go with its id.
-    if (!key.has_value() || key->empty() || !copyId.has_value() || !name.has_value() || at != message.size() ||
+    if (key.empty() || !copyId.has_value() || !name.has_value() || at != message.size() ||
         (copyId->empty() && (head.CopySerial != 0 || head.CopySaved != 0)))
     {
         return std::nullopt;
     }
 
-    return MCCoopSeatAsk{.Key = std::move(*key),
+    return MCCoopSeatAsk{.Key = std::move(key),
+                         .Signature = head.Signature,
                          .Name = std::move(*name),
                          .CopyId = std::move(*copyId),
                          .CopySerial = head.CopySerial,
@@ -155,6 +180,9 @@ std::vector<uint8_t> MCCoopSeatsMessage(const MCCoopSeatTable& table)
     MCMPCoopSeatsMessage head;
     head.Header = GuaranteedHeader(MCMPMessageType::CoopSeats);
     head.CampaignId = WireId(table.CampaignId);
+    head.Nonce = WireId(table.Nonce);
+    head.HostKey = WireKey(table.HostKey);
+    head.HostSignature = table.HostSignature;
     head.Serial = table.Serial;
     head.CopyPlayer = table.CopyPlayer;
     head.CopySaved = table.CopySaved;
@@ -200,14 +228,21 @@ std::optional<MCCoopSeatTable> MCReadCoopSeats(std::span<const uint8_t> message)
 
     const auto head = ReadLinkupMessage<MCMPCoopSeatsMessage>(message);
     std::optional<std::string> id = IdOf(head.CampaignId);
+    std::optional<std::string> nonce = IdOf(head.Nonce);
+    std::string hostKey = KeyOf(head.HostKey);
 
-    if (!id.has_value() || id->empty() || head.Count > MCCoopMostSeats || head.Difficulty >= MCCoopDifficulties ||
-        head.Planet >= MCCoopPlanets || head.HasOpening > 1)
+    // A table names its campaign, and its room's nonce and host.
+    if (!id.has_value() || id->empty() || !nonce.has_value() || nonce->empty() || hostKey.empty() ||
+        head.Count > MCCoopMostSeats || head.Difficulty >= MCCoopDifficulties || head.Planet >= MCCoopPlanets ||
+        head.HasOpening > 1)
     {
         return std::nullopt;
     }
 
     MCCoopSeatTable table{.CampaignId = std::move(*id),
+                          .Nonce = std::move(*nonce),
+                          .HostKey = std::move(hostKey),
+                          .HostSignature = head.HostSignature,
                           .Serial = head.Serial,
                           .CopyPlayer = head.CopyPlayer,
                           .CopySaved = head.CopySaved,

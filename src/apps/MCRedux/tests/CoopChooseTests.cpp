@@ -214,13 +214,14 @@ namespace
     }
 
     /// <summary>
-    /// <paramref name="guest"/> answers the room's co-op packet (<see cref="AnswerPacket"/>) and asks for a seat by key
-    /// <paramref name="key"/>, as a game's guest does once told the seats; until the host has its ask.
+    /// <paramref name="guest"/> answers the room's co-op packet (<see cref="AnswerPacket"/>) and asks for a seat as the
+    /// copy whose seat secret (MCCoopSeatSecret) is <paramref name="secret"/>, as a game's guest does once told the
+    /// seats; until the host has its ask.
     /// </summary>
-    void AnswerAndAsk(Guest& guest, std::string_view key, std::string_view before = {})
+    void AnswerAndAsk(Guest& guest, std::string_view secret, std::string_view before = {})
     {
         AnswerPacket(guest, before);
-        guest.AskSeat(MultiPlayer()->SessionManager->MyPlayerID, key);
+        guest.AskSeat(MultiPlayer()->SessionManager->MyPlayerID, secret);
         REQUIRE(SettleUntil([&guest] { return Session().Asked(guest.Id()); }));
         Settle();
     }
@@ -530,7 +531,7 @@ TEST_CASE_ISOLATED("game: CHOOSE CAMPAIGN's New campaign makes a LAN room co-op,
     CHECK_EQ(MultiPlayer()->RoomNeeds.Features, MCCoopNeeds);
 
     // Ironside asks for a seat: the new campaign's second, dealt in.
-    AnswerAndAsk(*ironside, MCTestGuest::CoopSeatKeyFor(IronsideSeat));
+    AnswerAndAsk(*ironside, MCTestGuest::CoopSecretFor(IronsideSeat));
     CHECK_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
     REQUIRE(SettleUntil([&room] { return room.Coop().Seen().Shown; }));
     const MCCoopRoomView::MCSeen seen = room.Coop().Seen();
@@ -584,7 +585,7 @@ TEST_CASE_ISOLATED("game: CHOOSE CAMPAIGN on a kept campaign leaves a guest it k
     CHECK_EQ(Session().Campaign.Id, kept);
 
     // Talon, new to it, waits for the host to seat them.
-    AnswerAndAsk(*talon, MCTestGuest::CoopSeatKeyFor(NewcomerKeySeat));
+    AnswerAndAsk(*talon, MCTestGuest::CoopSecretFor(NewcomerKeySeat));
     CHECK(!Session().Campaign.SeatOf(talon->Id()).has_value());
     const MCCoopRoomView::MCSeen seen = room.Coop().Seen();
     CHECK_EQ(seen.Waiting, std::vector<std::string>{std::string(TalonName)});
@@ -626,7 +627,7 @@ TEST_CASE_ISOLATED("game: a co-op room's CHANGE switches it to another kept camp
     Settle();
     REQUIRE(MCCoopSession::Current().has_value());
     REQUIRE_EQ(Session().Campaign.Id, first);
-    AnswerAndAsk(*ironside, MCTestGuest::CoopSeatKeyFor(IronsideSeat));
+    AnswerAndAsk(*ironside, MCTestGuest::CoopSecretFor(IronsideSeat));
     CHECK_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
     CHECK_EQ(room.Coop().Seen().Where, WhereOf(newerMission));
 
@@ -655,7 +656,7 @@ TEST_CASE_ISOLATED("game: a co-op room's CHANGE switches it to another kept camp
     REQUIRE(change.Model().Choice() == KeptChoice(second));
     change.PressChoose();
     REQUIRE(SettleUntil([&second] { return Session().Campaign.Id == second; }));
-    AnswerAndAsk(*ironside, MCTestGuest::CoopSeatKeyFor(IronsideSeat), packet);
+    AnswerAndAsk(*ironside, MCTestGuest::CoopSecretFor(IronsideSeat), packet);
     CHECK_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
     REQUIRE(SettleUntil([&room, olderMission] { return room.Coop().Seen().Where == WhereOf(olderMission); }));
     const MCCoopRoomView::MCSeen seen = room.Coop().Seen();

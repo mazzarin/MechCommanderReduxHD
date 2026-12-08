@@ -597,15 +597,26 @@ namespace MCTestGuest
 
         /// <summary>
         /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): asks the co-op room's host
-        /// <paramref name="to"/> for a seat by key <paramref name="key"/> (a co-op seat's ask, MCCoopSeatMessage), as a
-        /// game's guest does once told the seats. Port-only (SPEC-coop.md, "Hosting"): each ask counted as a game counts
-        /// its guaranteed messages (MCFidpPlayer's OutgoingSendCount), the count at every player number's place, the
-        /// host's among them: the host takes a count once, so an ask again (the room switched to another campaign) is
-        /// the next.
+        /// <paramref name="to"/> (this test's game) for a seat as the copy whose seat secret (MCCoopSeatSecret) is
+        /// <paramref name="secret"/>: its key in the room's campaign, signing the room's campaign, nonce and host key
+        /// (MCCoopSignedAsk) as the host's table says them, as a game's guest does once told the seats.
         /// </summary>
-        void AskSeat(uint32_t to, std::string_view key)
+        void AskSeat(uint32_t to, std::string_view secret)
         {
-            std::vector<uint8_t> ask = MCCoopSeatMessage({.Key = std::string(key), .Name = _Name});
+            const MCOptionalRef<MCCoopSession> host = MCCoopSession::Current();
+            REQUIRE(host.has_value());
+            AskSeat(to, MCCoopSignedAsk(host->get().TableShown(), secret, _Name));
+        }
+
+        /// <summary>
+        /// Asks host <paramref name="to"/> for a seat with <paramref name="seat"/> as it is (a co-op seat's ask,
+        /// MCCoopSeatMessage). Port-only (SPEC-coop.md, "Hosting"): each ask counted as a game counts its guaranteed
+        /// messages (MCFidpPlayer's OutgoingSendCount), the count at every player number's place, the host's among
+        /// them: the host takes a count once, so an ask again (the room switched to another campaign) is the next.
+        /// </summary>
+        void AskSeat(uint32_t to, const MCCoopSeatAsk& seat)
+        {
+            std::vector<uint8_t> ask = MCCoopSeatMessage(seat);
 
             for (int32_t number = 0; number < MaxLinkupPlayers; number++)
             {
@@ -1880,10 +1891,10 @@ namespace MCTestGuest
     }
 
     /// <summary>
-    /// Port-only (the workspace's SPEC-coop.md, "Joining"): the key <see cref="KeepCoopCopy"/> keeps seat
-    /// <paramref name="seat"/> (past the first) for: a game's key's length (MCCoopSeatKey's), each its own.
+    /// Port-only (the workspace's SPEC-coop.md, "Joining"): the seat secret (MCCoopSeatSecret) of the copy whose key
+    /// <see cref="KeepCoopCopy"/> keeps seat <paramref name="seat"/> (past the first) for, and a test guest asks as.
     /// </summary>
-    inline std::string CoopSeatKeyFor(size_t seat)
+    inline std::string CoopSecretFor(size_t seat)
     {
         return std::format("{:0{}}", seat, MCRandomIdDigits);
     }
@@ -1891,13 +1902,13 @@ namespace MCTestGuest
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): a new co-op campaign's seats begun: its id given
     /// first (each campaign's keys are its own), this game seated in the first as <paramref name="name"/>, player
-    /// <paramref name="player"/>, by its key's print, as MCCoopSession::HostNew seats it.
+    /// <paramref name="player"/>, by its key, as MCCoopSession::HostNew seats it.
     /// </summary>
     inline MCCoopCampaign OwnCoopCampaign(std::string_view name, uint32_t player)
     {
         MCCoopCampaign campaign;
         campaign.Id = MCRandomId();
-        REQUIRE(campaign.Seat(MCCoopSeatPrint(MCCoopSeatKey(campaign.Id)), name, player).has_value());
+        REQUIRE(campaign.Seat(MCCoopSeatKey(campaign.Id), name, player).has_value());
         return campaign;
     }
 
@@ -1906,8 +1917,8 @@ namespace MCTestGuest
     /// game keeps one at a mission's end (MCCoopCampaign::KeepCopy), its seats <paramref name="names"/>' (this game's
     /// player first), at mission <paramref name="mission"/> (its index); its id. Its start dealt loads the campaign's
     /// start into the game, which is left as the main menu finds it: no campaign loaded. Port-only ("Joining", "Seats
-    /// and the save"): each seat kept by its key's print: the key in the campaign of the game whose MCInternetCopyId()
-    /// <paramref name="copies"/> gives for the seat, else this game's (the first) or CoopSeatKeyFor's.
+    /// and the save"): each seat kept by its key: the key in the campaign of the game whose seat secret
+    /// <paramref name="copies"/> gives for the seat, else this game's (the first) or CoopSecretFor's.
     /// </summary>
     inline std::string KeepCoopCopy(MCSaves::MCCampaign campaign, std::span<const std::string_view> names,
                                     int32_t mission, std::span<const std::string> copies = {})
@@ -1920,10 +1931,9 @@ namespace MCTestGuest
         for (size_t seat = 0; seat < names.size(); seat++)
         {
             const std::string key = seat < copies.size() && !copies[seat].empty() ? MCCoopSeatKey(kept.Id, copies[seat])
-                                    : seat == 0                                   ? MCCoopSeatKey(kept.Id)
-                                                                                  : CoopSeatKeyFor(seat);
-            REQUIRE_EQ(kept.Seat(MCCoopSeatPrint(key), names[seat], FirstPlayer + static_cast<uint32_t>(seat)),
-                       std::optional(seat));
+                                    : seat == 0 ? MCCoopSeatKey(kept.Id)
+                                                : MCCoopSeatKey(kept.Id, CoopSecretFor(seat));
+            REQUIRE_EQ(kept.Seat(key, names[seat], FirstPlayer + static_cast<uint32_t>(seat)), std::optional(seat));
         }
 
         REQUIRE(kept.DealStart(MCSaves::StartFileOf(campaign)));

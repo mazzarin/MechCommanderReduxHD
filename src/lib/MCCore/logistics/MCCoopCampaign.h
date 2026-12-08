@@ -172,8 +172,9 @@ private:
 struct MCCoopSeat
 {
     /// <summary>
-    /// The print (MCCoopSeatPrint in logistics/MCCoopSession.h) of the key of the player the seat is kept for (each
-    /// game's own in the campaign: MCCoopSeatKey). The key itself is never kept: a save's every player holds it.
+    /// The public key of the player the seat is kept for (each game's own in the campaign: MCCoopSeatKey in
+    /// logistics/MCCoopSession.h). Every player of the campaign holds it in the saves; it seats only the game that signs
+    /// with its private half (MCCoopAskSigned).
     /// </summary>
     std::string Key;
     /// <summary>The player's name, as last seated.</summary>
@@ -316,7 +317,7 @@ struct MCCoopCampaign
 
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): whether co-op save <paramref name="image"/>, every
-    /// part of it checked (<see cref="Facts"/>), keeps a seat for key print <paramref name="key"/> (not empty). Nothing is
+    /// part of it checked (<see cref="Facts"/>), keeps a seat for key <paramref name="key"/> (not empty). Nothing is
     /// loaded: a copy a host refuses never reaches its logistics (<see cref="FromImage"/> leaves the copy's shop there).
     /// </summary>
     static bool Keeps(std::span<const uint8_t> image, std::string_view key);

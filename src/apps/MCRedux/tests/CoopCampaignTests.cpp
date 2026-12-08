@@ -33,11 +33,14 @@
 
 namespace
 {
-    /// <summary>The keys, names and session ids of the players the seating tests seat.</summary>
-    constexpr std::string_view AnnKey = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
-    constexpr std::string_view BobKey = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
-    constexpr std::string_view CyKey = "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3";
-    constexpr std::string_view DeeKey = "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4";
+    /// <summary>The keys (a public key's 64 hex digits), names and session ids of the players the seating tests seat.</summary>
+    constexpr std::string_view AnnKey = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
+    constexpr std::string_view BobKey = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
+    constexpr std::string_view CyKey = "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3";
+    constexpr std::string_view DeeKey = "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4";
+    /// <summary>A campaign's and a room's ids, as the messages tests name them (MCRandomId's 32 digits).</summary>
+    constexpr std::string_view SomeCampaign = "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5";
+    constexpr std::string_view SomeRoom = "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6";
     constexpr std::string_view Ann = "Ann";
     constexpr std::string_view Bob = "Bob";
     constexpr std::string_view Cy = "Cy";
@@ -1018,18 +1021,22 @@ namespace
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): co-op's messages between missions carry
-/// what they say: a guest's ask for its seat (its key, name and kept copy), the host's seat table, a save in pieces under
+/// what they say: a guest's ask for its seat (its key and signature, name and kept copy), the host's seat table (its
+/// room's nonce, the host's key and signature), a save in pieces under
 /// the wire's most put back together, and a logistics operation; one malformed (cut short, padded, an id that isn't one,
 /// a name a save can't hold, a piece outside its image, an operation unknown) is refused.
 /// </summary>
 TEST_CASE("co-op: the seat, seat table, save and order messages carry what they say, and a malformed one is refused")
 {
-    // A guest's ask: its key, name and the copy it keeps (port-only, "Joining": when its file was written); a name too
-    // long is cut at a character's start.
+    // A guest's ask: its key and signature, name and the copy it keeps (port-only, "Joining": when its file was
+    // written); a name too long is cut at a character's start.
     constexpr int64_t CopyWritten = 1'765'000'000'000'000'000;
+    MCCoopSignature signature{};
+    std::iota(signature.begin(), signature.end(), uint8_t{1});
     const MCCoopSeatAsk ask{.Key = std::string(AnnKey),
+                            .Signature = signature,
                             .Name = "Ann",
-                            .CopyId = std::string(BobKey),
+                            .CopyId = std::string(SomeCampaign),
                             .CopySerial = 7,
                             .CopySaved = CopyWritten};
     const std::vector<uint8_t> askMessage = MCCoopSeatMessage(ask);
@@ -1042,9 +1049,10 @@ TEST_CASE("co-op: the seat, seat table, save and order messages carry what they 
     CHECK_EQ(cut->Name, std::string(MCCoopMostName - 1, 'x'));
     CHECK(!MCReadCoopSeat(Padded(askMessage)).has_value());
     CHECK(!MCReadCoopSeat(CutShort(askMessage)).has_value());
-    // No key; a key that isn't one; a serial without its copy; a name a save can't hold.
+    // No key; a copy's id that isn't one; a serial without its copy; a name a save can't hold.
     CHECK(!MCReadCoopSeat(MCCoopSeatMessage({.Name = "Ann"})).has_value());
-    CHECK(!MCReadCoopSeat(WithByte(askMessage, sizeof(MCFIGuaranteedMessageHeader), 'g')).has_value());
+    const size_t copyIdAt = sizeof(MCFIGuaranteedMessageHeader) + sizeof(MCMPCoopKey) + sizeof(MCMPCoopSignature);
+    CHECK(!MCReadCoopSeat(WithByte(askMessage, copyIdAt, 'g')).has_value());
     CHECK(!MCReadCoopSeat(MCCoopSeatMessage({.Key = std::string(AnnKey), .CopySerial = 3})).has_value());
     CHECK(!MCReadCoopSeat(MCCoopSeatMessage({.Key = std::string(AnnKey), .CopySaved = CopyWritten})).has_value());
     CHECK(!MCReadCoopSeat(MCCoopSeatMessage({.Key = std::string(AnnKey), .Name = "A\"nn"})).has_value());
@@ -1054,7 +1062,10 @@ TEST_CASE("co-op: the seat, seat table, save and order messages carry what they 
     // ("Joining"): the copy played, its planet and mission, the host's difficulty, each seat's company and the new one's.
     constexpr uint16_t TableMission = 13;
     constexpr uint8_t HardDifficulty = 2;
-    const MCCoopSeatTable table{.CampaignId = std::string(CyKey),
+    const MCCoopSeatTable table{.CampaignId = std::string(SomeCampaign),
+                                .Nonce = std::string(SomeRoom),
+                                .HostKey = std::string(BobKey),
+                                .HostSignature = signature,
                                 .Serial = 4,
                                 .CopyPlayer = BobPlayer,
                                 .CopySaved = CopyWritten,
@@ -1073,6 +1084,13 @@ TEST_CASE("co-op: the seat, seat table, save and order messages carry what they 
     CHECK(!MCReadCoopSeats(Padded(tableMessage)).has_value());
     CHECK(!MCReadCoopSeats(CutShort(tableMessage)).has_value());
     CHECK(!MCReadCoopSeats(MCCoopSeatsMessage({.Serial = 4})).has_value());
+    // No nonce, or no host's key.
+    MCCoopSeatTable bare = table;
+    bare.Nonce.clear();
+    CHECK(!MCReadCoopSeats(MCCoopSeatsMessage(bare)).has_value());
+    bare = table;
+    bare.HostKey.clear();
+    CHECK(!MCReadCoopSeats(MCCoopSeatsMessage(bare)).has_value());
     // More seats than a campaign has; a seat neither present nor away.
     const size_t countAt = sizeof(MCMPCoopSeatsMessage) - 1;
     CHECK(!MCReadCoopSeats(WithByte(tableMessage, countAt, MCCoopMostSeats + 1)).has_value());
@@ -1099,7 +1117,7 @@ TEST_CASE("co-op: the seat, seat table, save and order messages carry what they 
         image[i] = static_cast<uint8_t>(i * 7);
     }
 
-    const MCCoopImageHead head{.CampaignId = std::string(CyKey), .Serial = 5};
+    const MCCoopImageHead head{.CampaignId = std::string(SomeCampaign), .Serial = 5};
     const std::vector<std::vector<uint8_t>> pieces = MCCoopImageMessages(MCMPMessageType::CoopSave, head, image);
     REQUIRE(pieces.size() >= 3);
     MCCoopAssembly assembly;
@@ -1125,7 +1143,7 @@ TEST_CASE("co-op: the seat, seat table, save and order messages carry what they 
     CHECK_EQ(assembly.Take(*MCReadCoopImage(pieces[1]), whole, wholeHead), MCCoopAssembly::MCTaken::OutOfOrder);
 
     // A seat's state names its seat and the order it answers.
-    const MCCoopImageHead stateHead{.CampaignId = std::string(CyKey),
+    const MCCoopImageHead stateHead{.CampaignId = std::string(SomeCampaign),
                                     .Serial = 6,
                                     .Revision = 2,
                                     .Order = 9,
