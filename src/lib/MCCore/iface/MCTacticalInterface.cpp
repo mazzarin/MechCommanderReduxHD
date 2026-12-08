@@ -209,6 +209,8 @@ auto MCTacticalInterface::MakeModern() -> void
         Assert(false, 0, std::format("the battle's deck could not be made: {}", opened.error()).c_str());
     }
 
+    // Its letters, before its first frame: in the load, play's first frames and its pages' first shows draw in them.
+    _Deck->MakeLetters();
     MakeDeckPictures();
 }
 
@@ -230,6 +232,8 @@ auto MCTacticalInterface::MakeClassicWords() -> void
     {
         Assert(false, 0, std::format("CLASSIC's words could not be made: {}", opened.error()).c_str());
     }
+
+    _Words->MakeLetters();
 }
 
 auto MCTacticalInterface::DropClassicWords() -> void

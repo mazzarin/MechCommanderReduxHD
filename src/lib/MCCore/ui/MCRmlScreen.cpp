@@ -9,12 +9,20 @@
 
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Core.h>
+#include <RmlUi/Core/ComputedValues.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/ElementText.h>
+#include <RmlUi/Core/FontEngineInterface.h>
+#include <RmlUi/Core/Mesh.h>
+#include <RmlUi/Core/TextShapingContext.h>
 #include <RmlUi/Core/Event.h>
 #include <RmlUi/Core/EventListener.h>
 #include <RmlUi/Core/FileInterface.h>
 #include <RmlUi/Core/Input.h>
 #include <RmlUi/Core/StringUtilities.h>
+
+#include <set>
+#include <tuple>
 
 namespace
 {
@@ -327,6 +335,81 @@ std::expected<void, std::string> MCRmlScreen::Open()
 
     Show();
     return {};
+}
+
+void MCRmlScreen::MakeLetters()
+{
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+    Rml::FontEngineInterface* const fonts = Rml::GetFontEngineInterface();
+
+    if (!document.has_value() || fonts == nullptr || document->get().GetRenderManager() == nullptr)
+    {
+        return;
+    }
+
+    // Its faces' families, styles and sizes, the weights it uses, and its text: of every element, shown or not.
+    using MCFace = std::tuple<std::string, Rml::Style::FontStyle, int>;
+    std::set<MCFace> faces;
+    std::set<Rml::Style::FontWeight> weights;
+    std::string text;
+    std::vector<Rml::Element*> left = {&document->get()};
+
+    while (!left.empty())
+    {
+        Rml::Element* const element = left.back();
+        left.pop_back();
+        const Rml::ComputedValues& values = element->GetComputedValues();
+        // As RmlUi asks for a face (ElementStyle): its size in whole pixels.
+        faces.emplace(values.font_family(), values.font_style(), static_cast<int>(values.font_size()));
+        weights.insert(values.font_weight());
+
+        if (const auto* const words = dynamic_cast<const Rml::ElementText*>(element); words != nullptr)
+        {
+            text += words->GetText();
+        }
+
+        for (int child = 0; child < element->GetNumChildren(true); ++child)
+        {
+            left.push_back(element->GetChild(child));
+        }
+    }
+
+    // Each face's letters drawn once into a string's meshes, their textures made: RmlUi keeps a face's letters in one
+    // picture, which every string in it draws from. Its printable ASCII letters are made with the face; others as met.
+    constexpr char FirstPrintable = ' ';
+    constexpr char LastPrintable = '~';
+
+    for (char letter = FirstPrintable; letter <= LastPrintable; ++letter)
+    {
+        text += letter;
+    }
+
+    Rml::RenderManager& render = *document->get().GetRenderManager();
+    const Rml::String language;
+    const Rml::TextShapingContext shaping{.language = language};
+    const Rml::ColourbPremultiplied white(255, 255, 255, 255);
+
+    for (const auto& [family, style, size] : faces)
+    {
+        for (const Rml::Style::FontWeight weight : weights)
+        {
+            const Rml::FontFaceHandle face = fonts->GetFontFaceHandle(family, style, weight, size);
+
+            if (face == 0)
+            {
+                continue;
+            }
+
+            Rml::TexturedMeshList meshes;
+            fonts->GenerateString(render, face, 0, text, {}, white, 1.0f, shaping, meshes);
+
+            for (const Rml::TexturedMesh& mesh : meshes)
+            {
+                // Made by asking its size (RmlUi makes a texture as it's first used).
+                static_cast<void>(mesh.texture.GetDimensions());
+            }
+        }
+    }
 }
 
 bool MCRmlScreen::Ready() const

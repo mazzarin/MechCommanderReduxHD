@@ -4,6 +4,7 @@
 body { width: 100%; height: 100%; font-family: Saira; pointer-events: none; }
 div { display: block; pointer-events: none; }
 .clip { position: absolute; overflow: hidden; }
+.looks { display: none; }
 .word { position: absolute; white-space: nowrap; font-weight: var(--weight-caps); font-size: var(--font-data);
         line-height: var(--h-line); color: var(--c-white); }
 .word.callsign { font-size: var(--font-fine-battle); line-height: 8dp /* place */; letter-spacing: 0; }
