@@ -64,6 +64,7 @@
 #include "object/MCMoverGroup.h"
 #include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
+#include "object/MCObjectType.h"
 #include "object/MCTeam.h"
 #include "object/MCTrain.h"
 #include "object/MCTrainCar.h"
@@ -262,6 +263,80 @@ TEST_CASE_ISOLATED("game: a co-op player's strike spends its kind from every pla
     CallArtillery(host->GetId(), SmallStrike, mech->GetPosition(), NominalTime, 0);
     CHECK_EQ(host->NumSmallStrikes, 0);
     CHECK_EQ(guest->NumSmallStrikes, 1);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's "Same battle" notes): a co-op host's strike of the Clans' kinds (a mission
+/// script's for its enemy) lands as single player's does, while a match keeps 1998's rule that every strike is of the
+/// Inner Sphere's kinds. Mission 1-1's commander 1 calls them.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host's strikes of the Clans' kinds land as single player's, a match's as 1998's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    constexpr int32_t PlayerMechPart = 0x200;
+    constexpr int32_t NominalTime = -1;
+    // CallArtillery's Clan kinds (small, large, sensor), and the Inner Sphere's kind each stands for in 1998's matches.
+    constexpr std::array ClanKinds = {4, 5, 6};
+    constexpr int32_t MatchKindShift = 4;
+    const std::shared_ptr<MCMover> mech = GetMoverFromPartId(PlayerMechPart);
+    REQUIRE(mech != nullptr);
+    const std::shared_ptr<MCCommander> clans = CommanderById(1);
+    REQUIRE(clans != nullptr);
+    // The object type of the strike a call of the kind makes (-1: none).
+    const auto strikeType = [&clans, &mech](int32_t kind)
+    {
+        const auto strikes = []
+        {
+            std::map<const MCBaseObject*, int32_t> types;
+
+            for (const std::shared_ptr<MCBaseObject>& object : ObjectList()->DefaultList())
+            {
+                if (object->ObjectClass == MCObjectClass::Artillery)
+                {
+                    types.emplace(object.get(), static_cast<MCGameObject&>(*object).GetObjectType()->ObjTypeNum);
+                }
+            }
+
+            return types;
+        };
+
+        const std::map<const MCBaseObject*, int32_t> before = strikes();
+        clans->SetNumSmallStrikes(1);
+        clans->SetNumLargeStrikes(1);
+        clans->SetNumSensorStrikes(1);
+        CallArtillery(clans->GetId(), kind, mech->GetPosition(), NominalTime, 0);
+
+        for (const auto& [object, type] : strikes())
+        {
+            if (!before.contains(object))
+            {
+                return type;
+            }
+        }
+
+        return -1;
+    };
+
+    const auto host = std::make_shared<MCMultiPlayer>();
+    host->IsServer = true;
+    MCGameContext::Current().SetMultiPlayer(host);
+
+    for (const int32_t kind : ClanKinds)
+    {
+        MCTest::Scope strike(std::format("strike kind {}", kind));
+        MCSetMatchFeaturesInForce(MCMatchFeature::Coop);
+        CHECK_EQ(strikeType(kind), ArtilleryTypeTable[static_cast<size_t>(kind)]);
+
+        MCSetMatchFeaturesInForce(0);
+        CHECK_EQ(strikeType(kind), ArtilleryTypeTable[static_cast<size_t>(kind - MatchKindShift)]);
+    }
+
+    MCGameContext::Current().SetMultiPlayer(nullptr);
 }
 
 /// <summary>
