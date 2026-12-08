@@ -71,6 +71,8 @@
 #include "object/MCWeaponShotInfo.h"
 #include "platform/MCFileSystem.h"
 #include "sound/MCRadio.h"
+#include "sprite/MCMechActor.h"
+#include "sprite/MCMechStops.h"
 #include "terrain/MCTerrain.h"
 
 #include <charconv>
@@ -2842,6 +2844,17 @@ namespace
     /// second.
     /// </summary>
     constexpr std::string_view SweepDetailOption = "coop-sweep-detail";
+    /// <summary>
+    /// The split play's frames between an order to its second lance (a guest's in co-op) and the frame it's taken in,
+    /// as a co-op host takes a guest's at the end of a frame; none unless given.
+    /// </summary>
+    constexpr std::string_view SweepLagOption = "coop-sweep-lag";
+    /// <summary>
+    /// A file of the orders a co-op host took from its guest, a line each, "&lt;second lance's part&gt; &lt;time taken&gt;
+    /// &lt;order's code&gt; &lt;its target's unit, -1 for none&gt;": the split play takes each of its second lance's
+    /// orders when that co-op host took the same one, stamped then, as a host stamps a guest's (MCTacticalOrder::Unpack).
+    /// </summary>
+    constexpr std::string_view SweepLagFromOption = "coop-sweep-lag-from";
     /// <summary>A guest's role: the folder the games share and its seat (1 or 2).</summary>
     constexpr std::string_view SweepGuestOption = "coop-sweep-guest";
     constexpr std::string_view SweepSeatOption = "coop-sweep-seat";
@@ -2872,6 +2885,128 @@ namespace
     float SweepPace = SweepSpeed;
     /// <summary>Whether this run's orders aim at the train first (<see cref="SweepAimOption"/>).</summary>
     bool SweepAimsAtTrain = false;
+    /// <summary>This run's lag of its second lance's orders (<see cref="SweepLagOption"/>), in frames.</summary>
+    int32_t SweepLagFrames = 0;
+
+    /// <summary>
+    /// An order held for the split's second lance until its frame (SweepLagFrames) or time (<see
+    /// cref="SweepLagFromOption"/>'s).
+    /// </summary>
+    struct MCLaggedOrder
+    {
+        int32_t Due = 0;
+        std::optional<float> DueTime;
+        int32_t PartId = 0;
+        MCTacticalOrder Order;
+    };
+
+    /// <summary>The orders held, in the order given.</summary>
+    std::vector<MCLaggedOrder> SweepLagged;
+
+    /// <summary>An order a co-op host took from its guest (<see cref="SweepLagFromOption"/>'s line).</summary>
+    struct MCTakenOrder
+    {
+        float Time = 0.0f;
+        int32_t Code = 0;
+        int32_t Aim = -1;
+    };
+
+    /// <summary>Each second-lance part's orders taken in co-op, in turn (<see cref="SweepLagFromOption"/>).</summary>
+    std::map<int32_t, std::vector<MCTakenOrder>> SweepTaken;
+    /// <summary>How many of each part's <see cref="SweepTaken"/> are behind it.</summary>
+    std::map<int32_t, size_t> SweepTakenNext;
+
+    /// <summary>Reads <see cref="SweepLagFromOption"/>'s file into <see cref="SweepTaken"/>.</summary>
+    void ReadTakenOrders(const std::filesystem::path& path)
+    {
+        std::ifstream file(path);
+        REQUIRE(file.is_open());
+        int32_t partId = 0;
+        MCTakenOrder taken;
+
+        while (file >> partId >> taken.Time >> taken.Code >> taken.Aim)
+        {
+            SweepTaken[partId].push_back(taken);
+        }
+
+        REQUIRE(!SweepTaken.empty());
+    }
+
+    /// <summary>
+    /// Whether <paramref name="partId"/> is of single player's second lance, its player's second group's (a group's
+    /// parts numbered in a run of MCMoverGroup::MaxMovers): the units co-op deals a guest, in the split play.
+    /// </summary>
+    bool InSecondLance(int32_t partId)
+    {
+        constexpr int32_t First = MCMover::FirstPartId + MCMoverGroup::MaxMovers;
+        return First <= partId && partId < First + MCMoverGroup::MaxMovers;
+    }
+
+    int32_t SweepUnitId(const MCGameObject& object);
+
+    /// <summary>
+    /// Holds <paramref name="order"/> for <paramref name="partId"/> of the second lance: SweepLagFrames' frames, else
+    /// until the co-op host took the same one (the part's next taken with its code and target; never when none).
+    /// </summary>
+    void HoldOrder(int32_t partId, const MCTacticalOrder& order)
+    {
+        if (SweepTaken.empty())
+        {
+            SweepLagged.push_back({.Due = Turn + SweepLagFrames, .PartId = partId, .Order = order});
+            return;
+        }
+
+        const std::shared_ptr<MCGameObject> aim = order.Target.lock();
+        const int32_t aimId = aim != nullptr ? SweepUnitId(*aim) : -1;
+        const std::vector<MCTakenOrder>& taken = SweepTaken[partId];
+        size_t& next = SweepTakenNext[partId];
+        const auto same = std::ranges::find_if(
+            taken.begin() + static_cast<std::ptrdiff_t>(next), taken.end(), [&](const MCTakenOrder& each)
+            { return each.Code == static_cast<int32_t>(order.Code) && each.Aim == aimId; });
+
+        if (same == taken.end())
+        {
+            std::cout << std::format("  {:.4f} s: part {}'s order {} on {} never taken in co-op\n", ScenarioTime,
+                                     partId, static_cast<int32_t>(order.Code), aimId);
+            return;
+        }
+
+        next = static_cast<size_t>(same - taken.begin()) + 1;
+        SweepLagged.push_back({.DueTime = same->Time, .PartId = partId, .Order = order});
+    }
+
+    /// <summary>
+    /// The held orders whose frame or time has come, each to its unit (one disabled since takes none); one held to a
+    /// time stamped then, as a co-op host stamps a guest's.
+    /// </summary>
+    void TakeLaggedOrders()
+    {
+        std::erase_if(SweepLagged,
+                      [](MCLaggedOrder& lagged)
+                      {
+                          // Within half a frame of the time taken.
+                          const float slack = FrameLength / 2.0f;
+
+                          if (lagged.DueTime.has_value() ? ScenarioTime < *lagged.DueTime - slack : Turn < lagged.Due)
+                          {
+                              return false;
+                          }
+
+                          if (lagged.DueTime.has_value())
+                          {
+                              lagged.Order.Time = ScenarioTime;
+                          }
+
+                          if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(lagged.PartId);
+                              mover != nullptr && mover->IsDisabled() == 0)
+                          {
+                              mover->HandleTacticalOrder(lagged.Order, 1, 0);
+                          }
+
+                          return true;
+                      });
+    }
+
     /// <summary>The most units a run fields between its players, and the lightest 'Mech a unit's share counts on.</summary>
     constexpr size_t SweepMostUnits = 4;
     constexpr int32_t SweepLightestMech = 25;
@@ -3088,26 +3223,49 @@ namespace
     }
 
     /// <summary>
-    /// The company's MechWarrior for a 'Mech bought when none is for hire: the first spare fit to fight, else the pilot
-    /// of the first force 'Mech not among <paramref name="fielded"/> (a starting 'Mech left at base).
+    /// The company's MechWarrior for a 'Mech bought when none is for hire, the one named <paramref name="wanted"/> first
+    /// (the reference's, so the split play crews each unit as co-op does): a spare fit to fight, else one taken out of a
+    /// force 'Mech not among <paramref name="fielded"/> (a starting 'Mech left at base).
     /// </summary>
-    std::shared_ptr<MCLogWarrior> SpareWarrior(std::span<const std::shared_ptr<MCLogPart>> fielded)
+    std::shared_ptr<MCLogWarrior> SpareWarrior(std::span<const std::shared_ptr<MCLogPart>> fielded,
+                                               std::string_view wanted)
     {
         MCLogistics& logistics = *GlobalLog();
         const std::vector<std::shared_ptr<MCLogWarrior>>& spares = logistics.WarriorList->Warriors;
+        const auto fits = [wanted](const MCLogWarrior& warrior, bool named)
+        { return !named || warrior.Callsign == wanted; };
 
-        if (const auto fit = std::ranges::find_if(
-                spares, [](const std::shared_ptr<MCLogWarrior>& warrior)
-                { return warrior->WarriorStatus != MCLogWarrior::StatusKilled && warrior->Health > 0; });
-            fit != spares.end())
+        // The named one, then any.
+        for (const bool named : {true, false})
         {
-            return *fit;
-        }
-
-        for (const std::shared_ptr<MCLogMech>& mech : std::vector(logistics.ForceMechList->Mechs))
-        {
-            if (mech->PilotIndex >= 0 && !std::ranges::contains(fielded, std::static_pointer_cast<MCLogPart>(mech)))
+            if (named && wanted.empty())
             {
+                continue;
+            }
+
+            if (const auto spare = std::ranges::find_if(spares,
+                                                        [&](const std::shared_ptr<MCLogWarrior>& warrior)
+                                                        {
+                                                            return warrior->WarriorStatus !=
+                                                                       MCLogWarrior::StatusKilled &&
+                                                                   warrior->Health > 0 && fits(*warrior, named);
+                                                        });
+                spare != spares.end())
+            {
+                return *spare;
+            }
+
+            for (const std::shared_ptr<MCLogMech>& mech : std::vector(logistics.ForceMechList->Mechs))
+            {
+                std::shared_ptr<MCLogWarrior> aboard;
+
+                if (mech->PilotIndex < 0 || std::ranges::contains(fielded, std::static_pointer_cast<MCLogPart>(mech)) ||
+                    logistics.AssignedWarriorList->GetWarriorInfo(mech->PilotIndex, aboard) != 0 || aboard == nullptr ||
+                    !fits(*aboard, named))
+                {
+                    continue;
+                }
+
                 if (std::shared_ptr<MCLogWarrior> pilot = MCMechBay::PilotOut(*mech); pilot != nullptr)
                 {
                     logistics.NumberPilots();
@@ -3199,7 +3357,7 @@ namespace
             else
             {
                 // None for hire (a campaign's first missions): the company's own, as a player would crew it.
-                warrior = SpareWarrior(fielded);
+                warrior = SpareWarrior(fielded, unit.Pilot);
                 std::cout << std::format("  none for hire: the company's {} aboard\n",
                                          warrior != nullptr ? warrior->Callsign : std::string("(none)"));
             }
@@ -3923,6 +4081,10 @@ namespace
                 std::array<int32_t, 1> parts{partId};
                 MultiPlayer()->SendPlayerOrder(order, false, parts, {}, false);
             }
+            else if ((SweepLagFrames > 0 || !SweepTaken.empty()) && InSecondLance(partId))
+            {
+                HoldOrder(partId, order);
+            }
             else
             {
                 MCTacticalOrder own = order;
@@ -4477,8 +4639,9 @@ namespace
     /// player's battle, and where they part): each frame its number, the mission's time, the turn, the dice's state and a
     /// digest of every unit (its number, exact place, status, state as co-op's digest has it, its pilot's status, order
     /// and target), alike from frame to frame only where the battles are; every unit's line once a second, or each
-    /// frame in the detail's seconds: its number, name, place, status, health, pilot's status, order and target; and
-    /// each new order a unit takes, when (its code and target).
+    /// frame in the detail's seconds: its number, name, place, status, health, pilot's status, order and target (in the
+    /// detail's, its pilot's way, a 'Mech's legs' gesture and its state as co-op's digest has it too); and each new order a unit takes, when (its
+    /// code and target).
     /// </summary>
     class MCSweepTrace
     {
@@ -4542,6 +4705,8 @@ namespace
                                              detailed ? 4 : 1, mover.Position.Y, detailed ? 4 : 1, mover.Status,
                                              SweepUnitHealth(mover), pilotStatus, order, target);
                         units += detailed && pilot != nullptr ? PathState(*pilot) : std::string();
+                        units += detailed ? LegsState(mover) : std::string();
+                        units += detailed ? " state " + MCCoopDescribe(MCCoopStateOf(mover, 0)) : std::string();
                         units += "\n";
                     }
                 });
@@ -4563,6 +4728,22 @@ namespace
 
     private:
         /// <summary>
+        /// A 'Mech's legs, for the detail's lines (its steps' lengths follow their gestures' frames): " legs <gesture>
+        /// goal <gesture to move to> frame <frame> time <time into the gesture>"; nothing for another unit.
+        /// </summary>
+        static std::string LegsState(const MCMover& mover)
+        {
+            if (mover.ObjectClass != MCObjectClass::BattleMech || mover.Appearance == nullptr)
+            {
+                return {};
+            }
+
+            const auto& actor = static_cast<const MCMechActor&>(*mover.Appearance);
+            return std::format(" legs {} goal {} frame {} time {:.4f}", actor.CurrentGesture, actor.GestureGoal,
+                               actor.CurrentFrame[MCMechPart::Legs], actor.CurrentTime[MCMechPart::Legs]);
+        }
+
+        /// <summary>
         /// A pilot's way, for the detail's lines: " move <state> global <step>/<steps> path <step>/<steps> goal <x> <y>
         /// asked <whether a path is asked for> run <run> yield <state>".
         /// </summary>
@@ -4579,11 +4760,13 @@ namespace
 
         /// <summary>
         /// The pilots as the battle starts, a line each: "p <unit> <pilot's name> <brain's module> <brain's next run>
-        /// <combat's> <movement's>"; and "n <pilots made so far>" (each pilot's first runs are spread by its number).
+        /// <combat's> <movement's> <skills>" (its four skills, gunnery fourth); and "n <pilots made so far> braking
+        /// <version>" (each pilot's first runs are spread by its number; the mechs' braking, MechBraking's version, 0 for
+        /// none, changes their strides).
         /// </summary>
         static std::string Pilots()
         {
-            std::string lines = std::format("n {}\n", MCMechWarrior::NumWarriors);
+            std::string lines = std::format("n {} braking {}\n", MCMechWarrior::NumWarriors, MCMechBrakingVersion());
             ForEachSweepUnit(
                 [&lines](MCMover& mover)
                 {
@@ -4593,10 +4776,17 @@ namespace
                     {
                         std::string name = pilot->Name;
                         std::ranges::replace(name, ' ', '_');
+                        std::string skills;
+
+                        for (const int8_t skill : pilot->Skills)
+                        {
+                            skills += std::format("{}{}", skills.empty() ? "" : ",", static_cast<int32_t>(skill));
+                        }
+
                         lines +=
-                            std::format("p {} {} {} {:.4f} {:.4f} {:.4f}\n", SweepUnitId(mover), name,
+                            std::format("p {} {} {} {:.4f} {:.4f} {:.4f} {}\n", SweepUnitId(mover), name,
                                         pilot->Brain != nullptr ? pilot->Brain->Handle() : -1, pilot->BrainUpdateTime,
-                                        pilot->CombatUpdateTime, pilot->MovementUpdateTime);
+                                        pilot->CombatUpdateTime, pilot->MovementUpdateTime, skills);
                     }
                 });
             return lines;
@@ -4695,6 +4885,8 @@ namespace
 
         while (ScenarioResult == 0 && ScenarioTime < cap && !stop())
         {
+            TakeLaggedOrders();
+
             if (ScenarioTime >= nextOrders)
             {
                 OrderSweep(commander);
@@ -4890,6 +5082,28 @@ namespace
     }
 
     /// <summary>
+    /// The four drop places of <paramref name="mission"/>'s first zone as co-op reads them (MCLogistics::GetCurrentMission),
+    /// a lance's: single player reads only the slots its player may fill, and co-op's zone beside it (MCCoopBesideZone)
+    /// is placed past all four (on 1-1, with two to fill, 71 world units further than past single player's).
+    /// </summary>
+    std::array<MCLogistics::DeploySlotInfo, MCLogistics::LanceSlots> CoopZonePlaces(std::string_view mission)
+    {
+        MCFitIniFile file;
+        REQUIRE_EQ(file.Open(GamePath(MissionPath, mission, ".fit")), NO_ERR);
+        REQUIRE_EQ(file.SeekBlock("DropZone0"), NO_ERR);
+        std::array<MCLogistics::DeploySlotInfo, MCLogistics::LanceSlots> places{};
+
+        for (size_t slot = 0; slot < places.size(); slot++)
+        {
+            places[slot].OffsetX = file.Read<float>(std::format("OffsetX{}", slot)).value_or(0.0f);
+            places[slot].OffsetY = file.Read<float>(std::format("OffsetY{}", slot)).value_or(0.0f);
+            places[slot].Rotation = file.Read<float>(std::format("Rotation{}", slot)).value_or(0.0f);
+        }
+
+        return places;
+    }
+
+    /// <summary>
     /// The split play's drop (MCSweepPlay::Split): each of the reference's units in the slot co-op's seat dealt it would
     /// fill, as single player's force (the seat's lance, in the order dealt), with the second lance's places where co-op
     /// drops a guest's: the mission's second zone, else beside its first (MCCoopBesideZone; single player has none
@@ -4906,8 +5120,7 @@ namespace
 
         if (logistics.ZoneMarks.Zones < 2)
         {
-            const MCCoopLance beside =
-                MCCoopBesideZone(logistics.DropZonePositions[0], logistics.DeploySlotPlacements[0]);
+            const MCCoopLance beside = MCCoopBesideZone(logistics.DropZonePositions[0], CoopZonePlaces(setup.Mission));
             logistics.DropZonePositions[1] = beside.Zone;
             logistics.DeploySlotPlacements[1] = beside.Places;
         }
@@ -5536,7 +5749,9 @@ namespace
 /// or 3) at the internet's update rates, counting each game's bytes, <c>host</c> co-op clean with every unit the host's
 /// (single player's drop, no order through another game), <c>split</c> single player with the reference's force dropped
 /// as co-op deals it between two seats; its games paced at <c>--coop-sweep-speed</c> (4) times the game's own; with
-/// <c>--coop-sweep-aim train</c> its orders shoot the train off its rails once near it before anything else. A co-op
+/// <c>--coop-sweep-aim train</c> its orders shoot the train off its rails once near it before anything else, with
+/// <c>--coop-sweep-lag frames</c> (split only) its second lance's taken that many frames late, as a co-op host takes a
+/// guest's, or with <c>--coop-sweep-lag-from file</c> when a co-op host took each (SweepLagFromOption). A co-op
 /// run writes <c>&lt;mission&gt;-&lt;play&gt;.txt</c> there and checks that its games end alike and as single player's
 /// did. Every run writes each game's trace and hits there (MCSweepTrace, MCSweepHits: "mission-play[-guestN]-trace.txt"
 /// and "-hits.txt"), each unit in every frame of <c>--coop-sweep-detail from-to</c>'s seconds.
@@ -5588,6 +5803,24 @@ TEST_CASE_ISOLATED(SweepTestName)
     const std::optional<std::string_view> aim = MCTest::Option(SweepAimOption);
     REQUIRE((!aim.has_value() || *aim == SweepAimTrain));
     SweepAimsAtTrain = aim.has_value();
+    SweepLagFrames = 0;
+    SweepLagged.clear();
+    SweepTaken.clear();
+    SweepTakenNext.clear();
+
+    if (const std::optional<std::string_view> lag = MCTest::Option(SweepLagOption); lag.has_value())
+    {
+        std::from_chars(lag->data(), lag->data() + lag->size(), SweepLagFrames);
+        REQUIRE(SweepLagFrames > 0);
+        REQUIRE(setup.Play == MCSweepPlay::Split);
+    }
+
+    if (const std::optional<std::string_view> from = MCTest::Option(SweepLagFromOption); from.has_value())
+    {
+        REQUIRE(SweepLagFrames == 0);
+        REQUIRE(setup.Play == MCSweepPlay::Split);
+        ReadTakenOrders(MCFileSystem::FromUtf8(*from));
+    }
 
     if (setup.Play == MCSweepPlay::Single || setup.Play == MCSweepPlay::Split)
     {
