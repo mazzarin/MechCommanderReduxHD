@@ -5328,6 +5328,8 @@ TEST_CASE("updater: a package's bytes coming in move its row's meter, not the pa
     REQUIRE(FramesUntil([&] { return held->Reached.load(); }));
     MCUpdater::Frame();
     REQUIRE(Row(Dh42).Stage == MCStage::Downloading);
+    // The Astra review's a7-6: its files may be moving until the change is over (SOLO MISSIONS' look leaves them be).
+    CHECK(MCUpdater::PackagesChanging() == std::vector<std::string>{std::string(Dh42)});
     const uint64_t listed = MCUpdater::ListRevision();
     const uint64_t told = MCUpdater::Revision();
     const uint64_t before = Row(Dh42).Received;
@@ -5342,6 +5344,7 @@ TEST_CASE("updater: a package's bytes coming in move its row's meter, not the pa
     REQUIRE(FramesUntil([] { return Row(Dh42).Installed; }));
     REQUIRE(FramesUntilIdle());
     CHECK(MCUpdater::ListRevision() > listed);
+    CHECK(MCUpdater::PackagesChanging().empty());
 }
 
 TEST_CASE("updater: STOP holds a package's download where it is until RESUME; REMOVE while one downloads calls its GET "

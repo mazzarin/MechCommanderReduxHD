@@ -2376,6 +2376,26 @@ auto MCUpdater::Answer(MCAnswer answer) -> void
     Backend->Answer(answer);
 }
 
+auto MCUpdater::PackagesChanging() -> std::vector<std::string>
+{
+    std::vector<std::string> changing;
+
+    if (Step != MCStep::ChangingSets)
+    {
+        return changing;
+    }
+
+    for (const MCContentList::MCPackage& package : Record.Packages)
+    {
+        if (InChange(package.Id))
+        {
+            changing.push_back(package.Id);
+        }
+    }
+
+    return changing;
+}
+
 auto MCUpdater::Revision() -> uint64_t
 {
     return Changes;

@@ -4,6 +4,7 @@
 #include "logistics/MCMissionNames.h"
 #include "main/MCFanCampaign.h"
 #include "main/MCGamePaths.h"
+#include "main/MCUpdater.h"
 #include "platform/MCFileSystem.h"
 
 #include <nlohmann/json.hpp>
@@ -54,6 +55,23 @@ namespace
 
     /// <summary>For the tests (MCSoloMissions::HoldPackagesForTests): looks wait before the packages while set.</summary>
     std::atomic<bool> HeldForTests = false;
+
+    /// <summary>The tests' packages taken as changing, in place of the updater's (MCSoloMissions::SetChangingForTests).</summary>
+    std::optional<std::vector<std::string>> ChangingForTests;
+
+    /// <summary>
+    /// Port-only (the Astra review's a7-6): the packages whose files the updater's change of sets may be moving now
+    /// (MCUpdater::PackagesChanging).
+    /// </summary>
+    std::vector<std::string> Changing()
+    {
+        return ChangingForTests.has_value() ? *ChangingForTests : MCUpdater::PackagesChanging();
+    }
+
+    bool Holds(const std::vector<std::string>& ids, const std::string& id)
+    {
+        return std::ranges::find(ids, id) != ids.end();
+    }
 
     /// <summary>
     /// The files a script's text <paramref name="text"/> includes: each quoted name ending in an included file's
@@ -193,11 +211,25 @@ void MCSoloMissions::Look(const std::vector<std::string>& order)
                              });
     std::vector<MCToRead> toRead;
     auto job = std::make_unique<MCJob>();
+    const std::vector<std::string> changing = Changing();
 
     for (const MCFanCampaign::MCPackage& package : installed)
     {
         job->Looked.Order.push_back(package.Id);
         job->Looked.Over.emplace(package.Id, package.Over);
+
+        // Port-only (the Astra review's a7-6): one the updater may be swapping now isn't read (its files half moved):
+        // what was read of it shows meanwhile, read again by the first look after.
+        if (Holds(changing, package.Id))
+        {
+            if (const auto kept = std::ranges::find(_Kept, package.Id, &MCKept::Package); kept != _Kept.end())
+            {
+                kept->Stamp = Forgotten();
+            }
+
+            continue;
+        }
+
         const std::optional<MCStamp> stamp = ManifestStampOf<MCStamp>(package.Folder);
 
         if (const auto kept = std::ranges::find(_Kept, package.Id, &MCKept::Package);
@@ -231,6 +263,16 @@ void MCSoloMissions::Look(const std::vector<std::string>& order)
 void MCSoloMissions::HoldPackagesForTests(bool hold)
 {
     HeldForTests.store(hold, std::memory_order_release);
+}
+
+void MCSoloMissions::SetChangingForTests(std::optional<std::vector<std::string>> changing)
+{
+    ChangingForTests = std::move(changing);
+}
+
+auto MCSoloMissions::Forgotten() -> MCStamp
+{
+    return MCStamp{.Written = std::filesystem::file_time_type::min()};
 }
 
 void MCSoloMissions::LookIn(MCJob& job, const std::shared_ptr<MCFanCampaign::MCReader>& release,
@@ -463,6 +505,8 @@ void MCSoloMissions::TakeParts(size_t parts)
     }
 
     // The release's own, then the packages read, kept in place of what was.
+    const std::vector<std::string> changing = Changing();
+
     for (; job.Taken < parts; job.Taken++)
     {
         if (job.Taken < ReleaseParts)
@@ -472,6 +516,14 @@ void MCSoloMissions::TakeParts(size_t parts)
         }
 
         MCKept& read = job.Looked.Read[job.Taken - ReleaseParts];
+
+        // Port-only (the Astra review's a7-6): read while the updater may have been swapping it: shown, but read again
+        // by the next look.
+        if (Holds(changing, read.Package))
+        {
+            read.Stamp = Forgotten();
+        }
+
         std::erase_if(_Kept, [&read](const MCKept& kept) { return kept.Package == read.Package; });
         _Kept.push_back(std::move(read));
     }

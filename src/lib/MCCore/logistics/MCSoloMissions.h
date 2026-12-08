@@ -72,7 +72,9 @@ public:
     /// <summary>
     /// The single missions looked at again off the game's thread (the game's thread's): the release's own, and the
     /// packages installed, <paramref name="order"/>'s ids first in its order (CAMPAIGNS'), then any other; a package read
-    /// once a version. Asked while a look runs, looked again once that one is taken in.
+    /// once a version. Asked while a look runs, looked again once that one is taken in. Port-only (the Astra review's
+    /// a7-6): a package the updater may be swapping now (MCUpdater::PackagesChanging) isn't read, what was read of it
+    /// kept meanwhile; it and one read while it was are read again by the next look.
     /// </summary>
     void Look(const std::vector<std::string>& order);
 
@@ -128,6 +130,12 @@ public:
     /// would (let go of before anything settles the look).
     /// </summary>
     static void HoldPackagesForTests(bool hold);
+
+    /// <summary>
+    /// For the tests: <paramref name="changing"/> taken as the packages the updater may be swapping, in place of its own
+    /// (MCUpdater::PackagesChanging); none, its own again.
+    /// </summary>
+    static void SetChangingForTests(std::optional<std::vector<std::string>> changing);
 
     /// <summary>The file in the user folder the wins are kept in.</summary>
     static constexpr std::string_view WinsFile = "solo-wins.json";
@@ -239,6 +247,8 @@ private:
     static uint64_t KeyOf(const MCSaves::MCSolo& solo, MCFanCampaign::MCReader& reader);
     /// <summary>The look's first <paramref name="parts"/> taken in (those not yet), the sources made again.</summary>
     void TakeParts(size_t parts);
+    /// <summary>Port-only (the Astra review's a7-6): a stamp no campaign.json has: its package read again at the next look.</summary>
+    static MCStamp Forgotten();
     /// <summary>
     /// The sources made again from what's kept, the packages in <paramref name="order"/>, each copy once (a package's of
     /// its base's, by <paramref name="over"/>, under that base).
