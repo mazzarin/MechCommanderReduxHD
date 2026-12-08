@@ -1636,13 +1636,13 @@ auto MCMechActor::PartShapes(MCBattleMech& mech, int32_t legsGesture, int32_t up
 {
     // The 90-pixel part PAKs, the full size ones (the small ones were the original's zoomed-out mode's).
     constexpr bool largeSprites = true;
-    const float facing = DrawnFacing(mech);
-    const auto [rotation2, rotation3] = ArmRotations(mech, facing);
+    const float torso = TorsoFacing(mech);
+    const auto [rotation2, rotation3] = ArmRotations(mech, torso);
     MCMechParts<std::shared_ptr<MCShape>> found;
-    found[MCMechPart::Legs] =
-        MechTree->GetGesture(legsGesture, 0, facing, reverse[MCMechPart::Legs], rate[MCMechPart::Legs], largeSprites);
-    found[MCMechPart::Torso] = MechTree->GetGesture(upper, 1, facing + mech.TorsoRotation, reverse[MCMechPart::Torso],
-                                                    rate[MCMechPart::Torso], largeSprites);
+    found[MCMechPart::Legs] = MechTree->GetGesture(legsGesture, 0, LegsFacing(mech), reverse[MCMechPart::Legs],
+                                                   rate[MCMechPart::Legs], largeSprites);
+    found[MCMechPart::Torso] =
+        MechTree->GetGesture(upper, 1, torso, reverse[MCMechPart::Torso], rate[MCMechPart::Torso], largeSprites);
     // A mirrored arm is drawn from the other arm's sprites (ArmSwapped; OB-179 fixed).
     const bool swapRightArm = ArmSwapped(legsGesture, upper, 3, rotation2);
     const bool swapLeftArm = ArmSwapped(legsGesture, upper, 2, rotation3);
@@ -2086,6 +2086,16 @@ auto MCMechActor::DrawnFacing(MCBattleMech& mech) const -> float
     return GHdTurns != 0 && TurnedFacing.has_value() ? *TurnedFacing : static_cast<float>(MCActorFacing(mech));
 }
 
+auto MCMechActor::LegsFacing(MCBattleMech& mech) const -> float
+{
+    return GHdTurns != 0 && LegsRotation.has_value() ? *LegsRotation : DrawnFacing(mech);
+}
+
+auto MCMechActor::TorsoFacing(MCBattleMech& mech) const -> float
+{
+    return GHdTurns != 0 && UpperRotation.has_value() ? *UpperRotation : DrawnFacing(mech) + mech.TorsoRotation;
+}
+
 auto MCMechActor::UpperGesture() const -> int32_t
 {
     return InCombatMode                                ? GestureCombat
@@ -2093,9 +2103,9 @@ auto MCMechActor::UpperGesture() const -> int32_t
                                                        : CurrentGesture;
 }
 
-auto MCMechActor::ArmRotations(const MCBattleMech& mech, float facing) -> std::pair<float, float>
+auto MCMechActor::ArmRotations(const MCBattleMech& mech, float torso) -> std::pair<float, float>
 {
-    return {facing + mech.LeftArmRotation + mech.TorsoRotation, facing + mech.RightArmRotation + mech.TorsoRotation};
+    return {torso + mech.LeftArmRotation, torso + mech.RightArmRotation};
 }
 
 auto MCMechActor::ArmSwapped(int32_t legsGesture, int32_t upper, int32_t otherPart, float rotation) const -> bool
@@ -2115,13 +2125,13 @@ auto MCMechActor::ForEachPartDrawn(MCBattleMech& mech, int32_t legs, int32_t upp
         return;
     }
 
-    const float facing = DrawnFacing(mech);
-    const auto [rotation2, rotation3] = ArmRotations(mech, facing);
-    part(legs, 0, facing);
+    const float torso = TorsoFacing(mech);
+    const auto [rotation2, rotation3] = ArmRotations(mech, torso);
+    part(legs, 0, LegsFacing(mech));
 
     if (!Wrecked)
     {
-        part(upper, 1, facing + mech.TorsoRotation);
+        part(upper, 1, torso);
     }
 
     if (!RightArmGone)
@@ -2401,7 +2411,7 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
             const float legsFrame = paced ? DrawnStride->Frame[MCMechPart::Legs] : 0.0f;
             const bool asPlayed = !paced && drawnShape[part] == shapes[part] && drawnFrame[part] == CurrentFrame[part];
             const MCLegsDrawn legs =
-                LegsInBetween(DrawnGesture(), drawnFrame[part], facing, *drawnShape[part], asPlayed,
+                LegsInBetween(DrawnGesture(), drawnFrame[part], LegsFacing(*mech), *drawnShape[part], asPlayed,
                               paced ? std::optional(legsFrame - std::floor(legsFrame)) : std::nullopt);
             drawnFrame[part] = legs.Frame;
             legsMiddle = legs.InBetween;
@@ -2552,6 +2562,15 @@ auto MCMechActor::Update() -> int32_t
     TurnedFacing = GHdTurns != 0 && TurnedFacing.has_value()
                        ? MCEaseFacing(*TurnedFacing, ownFacing, TurnEaseRate * FrameLength, TurnLagMost)
                        : ownFacing;
+    // The legs and torso show their drawings nearest it (the torso's turned with it), each held a little past halfway to
+    // the next.
+    const bool held = GHdTurns != 0 && tree != nullptr;
+    LegsRotation = held ? std::optional(tree->ShownRotation(CurrentGesture, 0, *TurnedFacing, LegsRotation,
+                                                            MCHdArt::Active(), TurnHoldPast))
+                        : std::nullopt;
+    UpperRotation = held ? std::optional(tree->ShownRotation(UpperGesture(), 1, *TurnedFacing + mech->TorsoRotation,
+                                                             UpperRotation, false, TurnHoldPast))
+                         : std::nullopt;
 
     // Port-only (MechBraking): a move ended without warning brakes through the stopping art, or halts.
     QuickStop(*mech);
@@ -2990,14 +3009,14 @@ auto MCMechActor::Update() -> int32_t
 
     // Each part's mirroring and rate at its facing (port-only, HDTurns: as drawn).
     const float facing = *TurnedFacing;
-    const float torso = mech->TorsoRotation;
-    const float rotation3 = mech->RightArmRotation + facing + torso;
-    const float rotation2 = facing + mech->LeftArmRotation + torso;
-    tree->SetGesture(CurrentGesture, 0, facing, Reverse[MCMechPart::Legs], FrameRate[MCMechPart::Legs]);
+    const float torso = UpperRotation.value_or(facing + mech->TorsoRotation);
+    const auto [rotation2, rotation3] = ArmRotations(*mech, torso);
+    tree->SetGesture(CurrentGesture, 0, LegsRotation.value_or(facing), Reverse[MCMechPart::Legs],
+                     FrameRate[MCMechPart::Legs]);
     const int32_t upperGesture = InCombatMode                                ? GestureCombat
                                  : (CombatModeRaising || CombatModeLowering) ? GestureCombatChange
                                                                              : CurrentGesture;
-    tree->SetGesture(upperGesture, 1, facing + torso, Reverse[MCMechPart::Torso], FrameRate[MCMechPart::Torso]);
+    tree->SetGesture(upperGesture, 1, torso, Reverse[MCMechPart::Torso], FrameRate[MCMechPart::Torso]);
 
     if (!LeftArmGone)
     {

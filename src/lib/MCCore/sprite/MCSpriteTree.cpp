@@ -678,6 +678,57 @@ auto MCSpriteTree::TurnMiddle(int32_t gesture, float rotation) const -> std::opt
     return std::nullopt;
 }
 
+auto MCSpriteTree::ShownRotation(int32_t gesture, int32_t part, float rotation, std::optional<float> held, bool middles,
+                                 float holdPast) const -> float
+{
+    if (gesture < 0 || static_cast<size_t>(gesture) >= Gestures.size() || part < 0 || part >= MechPartCount ||
+        Gestures[gesture].NumFrames == 0 || EveryFourthFacing(gesture))
+    {
+        return rotation;
+    }
+
+    const MCGestureData& data = Gestures[gesture];
+
+    // The way the drawing shown at a rotation points (the legs' turn middle's, else its stored facing's), and how far
+    // that is from the part's.
+    const auto pointsAt = [&](float at) -> float
+    {
+        if (const std::optional<MCTurnMiddle> middle = middles && part == 0 ? TurnMiddle(gesture, at) : std::nullopt;
+            middle.has_value())
+        {
+            return middle->Degrees;
+        }
+
+        const std::optional<MCDrawnFacing> drawn = DrawnFacing(gesture, part, at);
+        return drawn.has_value() ? drawn->Degrees : at;
+    };
+
+    const auto off = [&](float at) { return std::fabs(std::remainder(rotation - pointsAt(at), FullTurn)); };
+
+    // The original shows the drawing at or before the rotation, from straight ahead (mirrored parts' either way); the
+    // nearest is that one or the next on: half a facing's width on, a turn middle, or a whole one, the next stored facing.
+    float away = rotation;
+    const float on = Facing(PartSymmetrical(data, part), away) ? -1.0f : 1.0f;
+    const float step = FullTurn / static_cast<float>(static_cast<int32_t>(data.NumRotations[part]) + 1);
+    float nearest = rotation;
+
+    for (const float ahead : {step * Halfway, step})
+    {
+        const float next = std::remainder(rotation + on * ahead, FullTurn);
+
+        if (off(next) < off(nearest))
+        {
+            nearest = next;
+        }
+    }
+
+    // Past halfway by holdPast, the held drawing is twice that further off than the nearest. Never held further off than
+    // the original could show one, the drawings' width apart (half a facing's with turn middles): where they are further
+    // apart, either side of straight back, so is halfway.
+    const float widest = middles && part == 0 ? step * Halfway : step;
+    return held.has_value() && off(*held) <= std::min(off(nearest) + 2.0f * holdPast, widest) ? *held : nearest;
+}
+
 auto MCSpriteTree::GetGesture(int32_t gesture, int32_t part, float rotation, int32_t& reverse, float& frameRate,
                               bool zoomedOut) -> std::shared_ptr<MCShape>
 {

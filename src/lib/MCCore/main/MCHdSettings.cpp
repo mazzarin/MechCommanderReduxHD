@@ -62,7 +62,8 @@ namespace
                   .Personal = HdWeatherOn},
         // HDFootprints keeps three times as many footprints and craters on the ground (engine/MCCraterManager.h).
         MCSetting{.Key = "HDFootprints", .Value = GHdFootprints},
-        // HDTurns eases a mech's turns as drawn and draws its legs between their facings (sprite/MCMechActor.h).
+        // HDTurns eases a mech's turns as drawn and draws its legs at their nearest facing or between two
+        // (sprite/MCMechActor.h).
         MCSetting{.Key = "HDTurns", .Value = GHdTurns},
         // HDStops has a mech stopped mid-stride with its move held up hold its stride (sprite/MCMechActor.h).
         MCSetting{.Key = "HDStops", .Value = GHdStops},

@@ -173,6 +173,18 @@ public:
     float DrawnFacing(MCBattleMech& mech) const;
 
     /// <summary>
+    /// Port-only (HDTurns): the facing <paramref name="mech"/>'s legs are drawn at: <see cref="LegsRotation"/>, else
+    /// <see cref="DrawnFacing"/>.
+    /// </summary>
+    float LegsFacing(MCBattleMech& mech) const;
+
+    /// <summary>
+    /// Port-only (HDTurns): the way <paramref name="mech"/>'s torso is drawn turned: <see cref="UpperRotation"/>, else
+    /// <see cref="DrawnFacing"/> with the torso's turn.
+    /// </summary>
+    float TorsoFacing(MCBattleMech& mech) const;
+
+    /// <summary>
     /// Port-only: <paramref name="part"/>(gesture, the tree's part, rotation) for each part <paramref name="mech"/> draws
     /// with its legs in gesture <paramref name="legs"/> and its upper parts in <paramref name="upper"/>, as Render takes
     /// them: the legs, the torso (not a wreck's), each arm it has (from the other's sprites when mirrored).
@@ -199,10 +211,11 @@ public:
     int32_t UpperGesture() const;
 
     /// <summary>
-    /// The arms' rotations as drawn, the original's rotation2 and rotation3: the facing <paramref name="facing"/> with the
-    /// torso's and the left arm's, then the right arm's; the right arm is drawn at the first and the left at the second.
+    /// The arms' rotations as drawn, the original's rotation2 and rotation3: the torso's, <paramref name="torso"/> (the
+    /// facing with the torso's turn), with the left arm's, then the right arm's; the right arm is drawn at the first and
+    /// the left at the second.
     /// </summary>
-    static std::pair<float, float> ArmRotations(const MCBattleMech& mech, float facing);
+    static std::pair<float, float> ArmRotations(const MCBattleMech& mech, float torso);
 
     /// <summary>
     /// Whether an arm is drawn from the other arm's sprites (part <paramref name="otherPart"/> of the tree) in the upper
@@ -526,6 +539,17 @@ public:
     /// </summary>
     std::optional<float> TurnedFacing;
     /// <summary>
+    /// Port-only (HDTurns): the facing the legs are drawn at, showing their drawing nearest <see cref="TurnedFacing"/>,
+    /// held until it is <see cref="TurnHoldPast"/> past halfway to the next (MCSpriteTree::ShownRotation). Set by each
+    /// update; none while HDTurns is off.
+    /// </summary>
+    std::optional<float> LegsRotation;
+    /// <summary>
+    /// Port-only (HDTurns): the way the torso is drawn turned, as <see cref="LegsRotation"/>: its drawing nearest
+    /// <see cref="TurnedFacing"/> with the torso's turn, held; the arms are drawn turned from it.
+    /// </summary>
+    std::optional<float> UpperRotation;
+    /// <summary>
     /// Port-only (HDFootprints): how the legs were last drawn, in gesture <see cref="DrawnLegsGesture"/>: the way their
     /// facing (or turn middle) points and whether mirrored (MCSpriteTree::DrawnFacing). Set by each render.
     /// </summary>
@@ -634,9 +658,12 @@ inline constexpr float SettleMostSeconds = 0.4f;
 
 /// <summary>
 /// Port-only: PREFS "HDTurns": 1 eases a mech's turns as drawn (<see cref="TurnEaseRate"/>; it turns as the original
-/// does, and its torso and arms are drawn turned from the eased facing as from its own) and draws its legs halfway
-/// between their stored facings where the HD art pack has those middles (MCSpriteTree::TurnMiddle); 0 as the original.
-/// Off by default.
+/// does, and its torso and arms are drawn turned from the eased facing as from its own), draws its legs halfway
+/// between their stored facings where the HD art pack has those middles (MCSpriteTree::TurnMiddle), and draws each part
+/// (legs, torso, the arms from the torso) at its drawing nearest the way it faces, held a little past halfway to the
+/// next (MCSpriteTree::ShownRotation), where the original shows the one before it: a mech walking a diagonal a degree
+/// or two either side of a stored facing swapped between it and the one before, its stride jumping and its torso
+/// turning back against its sway; 0 as the original. Off by default.
 /// </summary>
 extern int GHdTurns;
 
@@ -656,6 +683,13 @@ inline constexpr float TurnEaseRate = 180.0f;
 
 /// <summary>Port-only (HDTurns): how far a mech's drawn facing may lag its facing, in degrees.</summary>
 inline constexpr float TurnLagMost = 90.0f;
+
+/// <summary>
+/// Port-only (HDTurns): how far past halfway to the next of a part's drawings the way it faces goes before it shows that
+/// one, in degrees (MCSpriteTree::ShownRotation): a mech walking a diagonal wobbles about 3 either side of its way (the
+/// canyon's Mad Cat 41.6 to 46.9).
+/// </summary>
+inline constexpr float TurnHoldPast = 4.0f;
 
 /// <summary>
 /// Port-only (HDTurns): <paramref name="shown"/> turned the short way toward <paramref name="facing"/> by at most

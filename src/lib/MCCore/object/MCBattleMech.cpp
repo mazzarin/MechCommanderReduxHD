@@ -1162,10 +1162,12 @@ auto MCBattleMech::DrawnFeet(bool asDrawn) const -> std::optional<MCDrawnFeet>
     // legs as drawn; and took the legs as mirrored left of straight ahead and straight back, which are drawn
     // unmirrored, printing each foot at the other's place there. A print could land between the feet. With HDFootprints
     // a foot prints at its frame (or up to two after, should frames be skipped), turned and mirrored as its legs are
-    // drawn (with HDTurns, as last drawn in this gesture, eased, maybe as a turn middle; else as drawn at the eased
-    // facing).
+    // drawn (with HDTurns, as last drawn in this gesture, eased, maybe as a turn middle; else as drawn at the legs'
+    // facing, MCMechActor::LegsRotation).
     const bool drawnInGesture = GHdTurns != 0 && actor.DrawnLegs.has_value() && actor.DrawnLegsGesture == gestureNow;
-    const float legsFacing = GHdTurns != 0 && actor.TurnedFacing.has_value() ? *actor.TurnedFacing : stepFacing;
+    const float legsFacing = GHdTurns != 0 && actor.LegsRotation.has_value()   ? *actor.LegsRotation
+                             : GHdTurns != 0 && actor.TurnedFacing.has_value() ? *actor.TurnedFacing
+                                                                               : stepFacing;
     const std::optional<MCDrawnFacing> drawn = !asDrawn ? std::nullopt
                                                : drawnInGesture
                                                    ? actor.DrawnLegs

@@ -9680,8 +9680,9 @@ TEST_CASE_ISOLATED("game: with HDStops a walking mech is drawn at the height of 
 /// <summary>
 /// With HDTurns a mech's drawn facing (MCMechActor::TurnedFacing) follows its own, eased: mission 1's mech, walking a
 /// leg then turned 120 degrees onto another, is drawn turning no faster than TurnEaseRate (or kept within TurnLagMost),
-/// lags its facing by more than a facing's width (~21 degrees) as it turns, and catches up once it walks straight; with
-/// HDTurns off it is drawn at its own facing every frame.
+/// lags its facing by more than a facing's width (~21 degrees) as it turns, and catches up once it walks straight; its
+/// legs and torso show drawings within TurnHoldPast past halfway to the next of the drawn facing (MCMechActor::
+/// LegsRotation, UpperRotation); with HDTurns off it is drawn at its own facing every frame, its parts as the original's.
 /// </summary>
 TEST_CASE_ISOLATED("game: with HDTurns a mech is drawn turning eased, catching up with its facing")
 {
@@ -9747,6 +9748,33 @@ TEST_CASE_ISOLATED("game: with HDTurns a mech is drawn turning eased, catching u
             if (turns == 0)
             {
                 CHECK(lag == 0.0f);
+                CHECK(!player.Actor->LegsRotation.has_value());
+                CHECK(!player.Actor->UpperRotation.has_value());
+            }
+            else
+            {
+                // Halfway to the next drawing: a quarter of a facing's width with the pack's turn middles, else half.
+                REQUIRE(player.Actor->LegsRotation.has_value());
+                const float legs = *player.Actor->LegsRotation;
+                const int32_t gesture = player.Actor->CurrentGesture;
+                const std::optional<MCTurnMiddle> middle =
+                    MCHdArt::Active() ? player.Actor->MechTree->TurnMiddle(gesture, legs) : std::nullopt;
+                const std::optional<MCDrawnFacing> stored = player.Actor->MechTree->DrawnFacing(gesture, 0, legs);
+                REQUIRE(stored.has_value());
+                const float pointsAt = middle.has_value() ? middle->Degrees : stored->Degrees;
+                const float halfway = MCHdArt::Active() ? LegWidth / 4 : LegWidth / 2;
+                CHECK(std::fabs(wrap(pointsAt - drawn)) <= halfway + TurnHoldPast + Slack);
+
+                // The torso, its own facings apart (TorsoRotation is 0 walking without a target).
+                REQUIRE(player.Actor->UpperRotation.has_value());
+                const int32_t upper = player.Actor->UpperGesture();
+                const std::optional<MCDrawnFacing> torso =
+                    player.Actor->MechTree->DrawnFacing(upper, 1, *player.Actor->UpperRotation);
+                REQUIRE(torso.has_value());
+                const float torsoWidth =
+                    360.0f / static_cast<float>(player.Actor->MechTree->Gestures[upper].NumRotations[1] + 1);
+                const float torsoWay = drawn + player.Mech->TorsoRotation;
+                CHECK(std::fabs(wrap(torso->Degrees - torsoWay)) <= torsoWidth / 2 + TurnHoldPast + Slack);
             }
 
             most = std::max(most, lag);

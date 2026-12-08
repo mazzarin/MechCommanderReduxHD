@@ -953,6 +953,66 @@ TEST_CASE("sprites: a mech part's packet follows its gesture and facing, mirrore
     // A fall has every fourth facing only; a gesture without frames, none.
     CHECK(!tree->TurnMiddle(14, 25.0f).has_value());
     CHECK(!tree->TurnMiddle(3, 25.0f).has_value());
+
+    // HDTurns' parts (ShownRotation): the drawing nearest the way the part faces, where the original shows the one before
+    // it; held until it is HoldPast past halfway to the next, so a walk wobbling a few degrees either side of a facing
+    // keeps it. The legs' first, with and without turn middles.
+    constexpr float HoldPast = 4.0f;
+    const auto pointsAt = [&](float rotation, bool middles)
+    {
+        const std::optional<MCTurnMiddle> turn = middles ? tree->TurnMiddle(2, rotation) : std::nullopt;
+        return turn.has_value() ? turn->Degrees : tree->DrawnFacing(2, 0, rotation)->Degrees;
+    };
+
+    for (const bool middles : {false, true})
+    {
+        MCTest::Scope scope(std::format("turn middles {}", middles));
+        const float near40 = tree->ShownRotation(2, 0, 39.0f, std::nullopt, middles, HoldPast);
+        CHECK_EQ(pointsAt(near40, middles), Apart);
+        CHECK_EQ(tree->DrawnFacing(2, 0, 39.0f)->Degrees, 0.0f);
+        CHECK_EQ(pointsAt(tree->ShownRotation(2, 0, -39.0f, std::nullopt, middles, HoldPast), middles), -Apart);
+
+        for (const float wobble : {37.0f, 43.0f, 36.5f, 44.0f, 41.0f})
+        {
+            CHECK_EQ(tree->ShownRotation(2, 0, wobble, near40, middles, HoldPast), near40);
+        }
+
+        // Without middles halfway is 20 degrees (to 0), with them 30 (to the middle at 20).
+        const float halfway = middles ? Apart * 0.75f : Apart / 2;
+        CHECK_EQ(tree->ShownRotation(2, 0, halfway - HoldPast + 1.0f, near40, middles, HoldPast), near40);
+        const float past = tree->ShownRotation(2, 0, halfway - HoldPast - 1.0f, near40, middles, HoldPast);
+        CHECK_EQ(pointsAt(past, middles), middles ? Apart / 2 : 0.0f);
+    }
+
+    // Just short of straight back: straight back, a middle; the stored facing before it without middles. A fall's legs:
+    // the original's.
+    CHECK_EQ(pointsAt(tree->ShownRotation(2, 0, 178.0f, std::nullopt, true, HoldPast), true), 180.0f);
+    CHECK_EQ(pointsAt(tree->ShownRotation(2, 0, 178.0f, std::nullopt, false, HoldPast), false), 4 * Apart);
+    CHECK_EQ(tree->ShownRotation(14, 0, 100.0f, std::nullopt, true, HoldPast), 100.0f);
+
+    // The torso, its 17 facings round (~21.2 degrees apart; mirrored), walking the canyon's Mad Cat's diagonal: its way
+    // wobbles 41.6 to 47.3 degrees about the facing at 42.4, which the original showed the facing before (21.2) below
+    // 42.4, turning the torso back a facing's width against its sway; nearest and held, it keeps 42.4.
+    const float torsoStep = 360.0f / 17;
+    CHECK_EQ(tree->DrawnFacing(2, 1, 41.6f)->Degrees, torsoStep);
+    const float torso = tree->ShownRotation(2, 1, 46.9f, std::nullopt, false, HoldPast);
+    CHECK_EQ(tree->DrawnFacing(2, 1, torso)->Degrees, 2 * torsoStep);
+
+    for (const float way : {41.6f, 46.5f, 40.9f, 47.25f, 42.0f, 45.75f})
+    {
+        CHECK_EQ(tree->ShownRotation(2, 1, way, torso, false, HoldPast), torso);
+    }
+
+    // Turned on past halfway (53 degrees) by HoldPast, the next.
+    const float on = tree->ShownRotation(2, 1, 2.5f * torsoStep + HoldPast + 1.0f, torso, false, HoldPast);
+    CHECK_EQ(tree->DrawnFacing(2, 1, on)->Degrees, 3 * torsoStep);
+
+    // Never held further off than the original could show one (a facing's width): on the mirrored side the legs' next
+    // drawing after -120 is straight back's, 160, 80 degrees round; at -161 the held -120 is 41 off, past 40.
+    const float backSide = tree->ShownRotation(2, 0, -125.0f, std::nullopt, false, HoldPast);
+    CHECK_EQ(pointsAt(backSide, false), -3 * Apart);
+    CHECK_EQ(tree->ShownRotation(2, 0, -159.0f, backSide, false, HoldPast), backSide);
+    CHECK_EQ(pointsAt(tree->ShownRotation(2, 0, -161.0f, backSide, false, HoldPast), false), 4 * Apart);
     CHECK(MCStrideGesture(4));
     CHECK(!MCStrideGesture(2));
 
