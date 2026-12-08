@@ -163,7 +163,7 @@ MCSoloMissions::MCSoloMissions() = default;
 
 MCSoloMissions::~MCSoloMissions()
 {
-    Settle();
+    Stop();
 }
 
 MCSoloMissions& MCSoloMissions::Game()
@@ -238,10 +238,17 @@ void MCSoloMissions::LookIn(MCJob& job, const std::shared_ptr<MCFanCampaign::MCR
 {
     MCLooked& looked = job.Looked;
 
+    const auto stopped = [&job] { return job.Stopped.load(std::memory_order_acquire); };
+
     // The release's own: Gold's three by their names (a copy in the user folder too), any other the player's; each read
-    // again only once a file its read opened changed.
+    // again only once a file its read opened changed. Stopped part way, none of it is counted.
     for (const MCFoundFile& found : release->FindFileSources(GamePath(SavePath, "*", SoloExtension)))
     {
+        if (stopped())
+        {
+            return;
+        }
+
         std::string name = MCFileSystem::ToUtf8(MCFileSystem::FromUtf8(found.Name).stem());
         const bool gold = IsGold(name);
         const auto was = std::ranges::find_if(kept, [&name](const MCKeptMission& mission)
@@ -265,14 +272,22 @@ void MCSoloMissions::LookIn(MCJob& job, const std::shared_ptr<MCFanCampaign::MCR
     // The release's own counted: the game's thread's from here (SOLO MISSIONS shows with them).
     job.Parts.store(ReleaseParts, std::memory_order_release);
 
-    while (HeldForTests.load(std::memory_order_acquire))
+    while (HeldForTests.load(std::memory_order_acquire) && !stopped())
     {
         std::this_thread::sleep_for(HeldWait);
     }
 
+    // Each package counted once read whole: one cut short by a stop is left to the next look.
     for (size_t index = 0; index < packages.size(); index++)
     {
-        looked.Read[index].Missions = ReadPackage(packages[index], looked.Reads);
+        std::optional<std::vector<MCMission>> missions = ReadPackage(job, packages[index], looked.Reads);
+
+        if (!missions.has_value())
+        {
+            return;
+        }
+
+        looked.Read[index].Missions = std::move(*missions);
         job.Parts.store(ReleaseParts + index + 1, std::memory_order_release);
     }
 }
@@ -309,7 +324,8 @@ auto MCSoloMissions::StampOf(MCFanCampaign::MCReader& reader, const std::string&
     return stamp;
 }
 
-auto MCSoloMissions::ReadPackage(const MCToRead& package, uint64_t& reads) -> std::vector<MCMission>
+auto MCSoloMissions::ReadPackage(const MCJob& job, const MCToRead& package, uint64_t& reads)
+    -> std::optional<std::vector<MCMission>>
 {
     std::vector<MCMission> missions;
     MCFanCampaign::MCReader& reader = *package.Reader;
@@ -317,6 +333,11 @@ auto MCSoloMissions::ReadPackage(const MCToRead& package, uint64_t& reads) -> st
     // Its own: the .sol files in its folder (the release's and the player's are listed apart).
     for (const MCFoundFile& found : reader.FindFileSources(GamePath(SavePath, "*", SoloExtension)))
     {
+        if (job.Stopped.load(std::memory_order_acquire))
+        {
+            return std::nullopt;
+        }
+
         std::string name = MCFileSystem::ToUtf8(MCFileSystem::FromUtf8(found.Name).stem());
 
         if (!Within(reader.Resolve(GamePath(SavePath, name, SoloExtension)), package.Folder))
@@ -419,6 +440,17 @@ void MCSoloMissions::Settle()
     TakeParts(_Job->Parts.load(std::memory_order_acquire));
     _Reads += _Job->Looked.Reads;
     _Job.reset();
+}
+
+void MCSoloMissions::Stop()
+{
+    if (_Job == nullptr)
+    {
+        return;
+    }
+
+    _Job->Stopped.store(true, std::memory_order_release);
+    Settle();
 }
 
 void MCSoloMissions::TakeParts(size_t parts)

@@ -701,7 +701,9 @@ bool MCFanCampaign::Change(const std::optional<std::string>& id)
     // Nothing reads the game's files while they change: the readers off the game's thread stopped or waited for.
     MCRmlArt::SettleReaders();
     MCSaves::Game().Settle();
-    MCSoloMissions::Game().Settle();
+    // Port-only (the Astra review's a4-5): SOLO MISSIONS' look stopped where it is, not read to its end (up to a second
+    // or more of packages left; the main menu starts it ahead): the packages it hadn't read are read at its next look.
+    MCSoloMissions::Game().Stop();
     MCFilesAhead::Forget();
     MCMatchMapCatalogue::Game().Finish();
     MCMusicAhead::LetGo();

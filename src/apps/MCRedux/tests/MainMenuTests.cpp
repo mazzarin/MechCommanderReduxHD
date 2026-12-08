@@ -47,10 +47,12 @@
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <thread>
 
 // Port-only (SPEC-menus.md's stage 7): the main menu remade, its submenu MULTIPLAYER in its panel, and CAMPAIGNS (you,
 // 5 Dec) and SOLO MISSIONS (6 Dec), screens of their own, from the keys and the mouse, drawn the same on every machine
@@ -1549,6 +1551,101 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS shows before the packages' missions are 
     CHECK_EQ(MCMissionNames::Lowered(solo.Choices()[1].Missions.front().Solo.Name), MCMissionNames::Lowered(FanSolo));
     CHECK_EQ(solo.Chosen(), 0);
     CHECK_EQ(solo.Picked(), LastGold);
+}
+
+namespace
+{
+    /// <summary>
+    /// Past this a stop that didn't stop a held look lets it go anyway, so the test fails rather than hangs; a stop
+    /// takes a mission's read at most (milliseconds).
+    /// </summary>
+    constexpr std::chrono::seconds HeldLookLetGo{10};
+    /// <summary>How often the letting go asks whether the test is done with it.</summary>
+    constexpr std::chrono::milliseconds LetGoPoll{10};
+}
+
+/// <summary>
+/// Port-only (the Astra review's a4-5): a change of the game's data (PLAY on a package's solo mission, LOAD, CONTINUE)
+/// stops SOLO MISSIONS' look where it is rather than waiting for the packages it hasn't read (the main menu starts it
+/// ahead: 0.1-0.5 s on this Mac with the seven packages, the fade frozen meanwhile): the release's own it read are kept,
+/// the package left unread, and read by the next look.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a change of data stops SOLO MISSIONS' look where it is, the packages left read by its next look")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+    MCSoloMissions& missions = MCSoloMissions::Game();
+    const std::array<MCTestFans::MCFanFile, 1> files{FanSoloFile()};
+    const std::array<MCTestFans::MCFanManifest, 1> packages{{{SoloPackId, SoloPackManifest, files}}};
+    missions.Settle();
+    const MCTestFans::MCFansGot fans(SoloGroup, packages);
+
+    if (!fans.Linked())
+    {
+        return;
+    }
+
+    const auto listsPackage = [&missions]
+    {
+        return std::ranges::any_of(missions.Sources(), [](const MCSoloMissions::MCSource& source)
+                                   { return source.Package == std::string(SoloPackId); });
+    };
+
+    // A look held before the packages, as on a slow disk, the release's own taken in.
+    std::optional<MCPackagesHeld> held;
+    held.emplace();
+    const std::vector<std::string> order{std::string(SoloPackId)};
+    missions.Look(order);
+    const auto looked = std::chrono::steady_clock::now();
+
+    while (!missions.Listed() && std::chrono::steady_clock::now() - looked < MostLookWait)
+    {
+        missions.Update();
+        std::this_thread::sleep_for(LetGoPoll);
+    }
+
+    REQUIRE(missions.Listed());
+    REQUIRE(missions.Looking());
+
+    // The change of data, the look still held: it stops the look, not waiting for the hold's end.
+    std::jthread letGo(
+        [](std::stop_token done)
+        {
+            const auto from = std::chrono::steady_clock::now();
+
+            while (!done.stop_requested() && std::chrono::steady_clock::now() - from < HeldLookLetGo)
+            {
+                std::this_thread::sleep_for(LetGoPoll);
+            }
+
+            MCSoloMissions::HoldPackagesForTests(false);
+        });
+    const auto start = std::chrono::steady_clock::now();
+    REQUIRE(MCFanCampaign::Change(std::string(SoloPackId)));
+    const auto took = std::chrono::steady_clock::now() - start;
+    letGo.request_stop();
+    letGo.join();
+    held.reset();
+    CHECK(took < HeldLookLetGo);
+    CHECK(!missions.Looking());
+    CHECK(!missions.Sources().empty());
+    CHECK(!listsPackage());
+    REQUIRE(MCFanCampaign::Change(std::nullopt));
+
+    // The next look reads the package left: its one mission (the release's own kept).
+    const uint64_t reads = missions.Reads();
+    missions.Look(order);
+    missions.Settle();
+    CHECK(listsPackage());
+    CHECK_EQ(missions.Reads(), reads + 1);
 }
 
 /// <summary>
