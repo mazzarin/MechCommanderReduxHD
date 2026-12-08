@@ -1266,68 +1266,6 @@ TEST_CASE_ISOLATED("game: MODERN's DATA shows 1998's schematic made in the load,
 }
 
 /// <summary>
-/// Port-only (SPEC-first-use.md): MODERN's deck makes none of the menus' letters in play, from its first frame on, as
-/// each page and DATA's views first show: a font's letters at each size its pages use are made in the load.
-/// </summary>
-TEST_CASE_ISOLATED("game: MODERN's deck makes none of its letters in play as its pages first show")
-{
-    if (!MCTestGame::Available())
-    {
-        return;
-    }
-
-    MCTestGame::BootOptions.Started = [] { TacticalInterface()->SetStyle(MCInterfaceStyle::Modern); };
-    REQUIRE(MCTestGame::StartMission(1));
-    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
-    Frames(2);
-    const std::shared_ptr<MCBattleDeck> deck = ShownDeck();
-    REQUIRE(deck != nullptr);
-    std::vector<MCFirstUse> letters;
-    const auto take = [&letters]
-    {
-        for (MCFirstUse& use : MCFirstUses::Take())
-        {
-            if (use.Kind == MCFirstUseKind::Build && use.What.starts_with(MCRmlRecorder::LettersUse))
-            {
-                letters.push_back(std::move(use));
-            }
-        }
-    };
-
-    take();
-
-    // Each page, DATA in its three views.
-    for (const MCTacmapPage page : {MCTacmapPage::Info, MCTacmapPage::Mission, MCTacmapPage::Salvage})
-    {
-        iface->ShowPage(page);
-        Frames(2);
-
-        if (page == MCTacmapPage::Info)
-        {
-            Rml::ElementList views;
-            deck->Document()->get().QuerySelectorAll(views, ".views > div");
-            std::erase_if(views, [](Rml::Element* element) { return !element->IsVisible(); });
-            REQUIRE(!views.empty());
-
-            for (Rml::Element* view : views)
-            {
-                ClickDeck(*view);
-                Frames(2);
-            }
-        }
-
-        take();
-    }
-
-    for (const MCFirstUse& use : letters)
-    {
-        std::cout << std::format("  frame {}: {} ({:.2f} ms)\n", use.Frame, use.What, use.Ms);
-    }
-
-    CHECK(letters.empty());
-}
-
-/// <summary>
 /// Port-only (Redux HD; SPEC-menus.md, MODERN): in a match MODERN's deck has CHAT for SALVAGE. The CHAT key (Enter)
 /// opens it with its line taking the keys; a line typed and sent with Enter goes to all as the player's own, the keys
 /// back with the battle; TEAM sends the next to the team; Escape leaves the line, the battle seeing neither its press
@@ -1539,6 +1477,90 @@ namespace
     /// <summary>Saira's box from 1998's letters' top left at the floor: a pixel left, two up (the Data look).</summary>
     constexpr int32_t DataLeft = -1;
     constexpr int32_t DataUp = -2;
+}
+
+namespace
+{
+    /// <summary>
+    /// Mission 1 played in <paramref name="style"/>, each page shown (MODERN's DATA in its three views): the menus'
+    /// letters made in play from its first frame on (MCRmlRecorder's LettersUse), each listed.
+    /// </summary>
+    std::vector<MCFirstUse> LettersMadeInPlay(MCInterfaceStyle style)
+    {
+        MCTestGame::BootOptions.Started = [style] { TacticalInterface()->SetStyle(style); };
+        REQUIRE(MCTestGame::StartMission(1));
+        const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+        Frames(2);
+        const std::shared_ptr<MCBattleDeck> deck = ShownDeck();
+        REQUIRE((deck != nullptr) == (style == MCInterfaceStyle::Modern));
+        REQUIRE((ShownWords() != nullptr) == (style == MCInterfaceStyle::Classic));
+        std::vector<MCFirstUse> letters;
+        const auto take = [&letters]
+        {
+            for (MCFirstUse& use : MCFirstUses::Take())
+            {
+                if (use.Kind == MCFirstUseKind::Build && use.What.starts_with(MCRmlRecorder::LettersUse))
+                {
+                    letters.push_back(std::move(use));
+                }
+            }
+        };
+
+        take();
+
+        for (const MCTacmapPage page : {MCTacmapPage::Info, MCTacmapPage::Mission, MCTacmapPage::Salvage})
+        {
+            iface->ShowPage(page);
+            Frames(2);
+
+            if (page == MCTacmapPage::Info && deck != nullptr)
+            {
+                Rml::ElementList views;
+                deck->Document()->get().QuerySelectorAll(views, ".views > div");
+                std::erase_if(views, [](Rml::Element* element) { return !element->IsVisible(); });
+                REQUIRE(!views.empty());
+
+                for (Rml::Element* view : views)
+                {
+                    ClickDeck(*view);
+                    Frames(2);
+                }
+            }
+
+            take();
+        }
+
+        for (const MCFirstUse& use : letters)
+        {
+            std::cout << std::format("  frame {}: {} ({:.2f} ms)\n", use.Frame, use.What, use.Ms);
+        }
+
+        return letters;
+    }
+}
+
+/// <summary>
+/// Port-only (SPEC-first-use.md): MODERN's deck makes none of the menus' letters in play, from its first frame on, as
+/// each page and DATA's views first show: a font's letters at each size its pages use are made in the load.
+/// </summary>
+TEST_CASE_ISOLATED("game: MODERN's deck makes none of its letters in play as its pages first show")
+{
+    if (MCTestGame::Available())
+    {
+        CHECK(LettersMadeInPlay(MCInterfaceStyle::Modern).empty());
+    }
+}
+
+/// <summary>
+/// Port-only (SPEC-first-use.md): CLASSIC's words make none of the menus' letters in play, from its first frame on, as
+/// each page first shows: each look's letters (a callsign's, an objective's number's) are made in the load.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's words make none of their letters in play as its pages first show")
+{
+    if (MCTestGame::Available())
+    {
+        CHECK(LettersMadeInPlay(MCInterfaceStyle::Classic).empty());
+    }
 }
 
 /// <summary>
