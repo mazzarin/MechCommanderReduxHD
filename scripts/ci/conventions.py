@@ -37,20 +37,23 @@ REPO = ci_format.REPO
 # MFC's own signatures (CWnd* pParent = nullptr, CDaoDatabase* pDatabase = nullptr).
 EXEMPT = [os.path.join(REPO, "src", "apps", "MCEditor")]
 
-# A parameter of pointer type defaulting to nullptr or NULL, closed by the next parameter or the list's end. Members
-# (`T* x = nullptr;`) and template arguments end otherwise and don't match.
-NULLPTR_DEFAULT = re.compile(r"\b[A-Za-z_][\w:<>]*\s*\*\s*(?:const\s+)?[A-Za-z_]\w*\s*=\s*(?:nullptr|NULL)\s*(?=[,)])")
-LINE_COMMENT = re.compile(r"//[^\n]*")
-BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+# A parameter of pointer type (to any depth) defaulting to nullptr or NULL, closed by the next parameter or the list's
+# end. Members (`T* x = nullptr;`) and template arguments end otherwise and don't match.
+NULLPTR_DEFAULT = re.compile(
+    r"\b[A-Za-z_][\w:<>]*\s*(?:\*\s*)+(?:const\s+)?[A-Za-z_]\w*\s*=\s*(?:nullptr|NULL)\s*(?=[,)])")
+# Raw string literals (R"delim(...)delim", over lines, quotes inside), string and character literals and both kinds of
+# comment, in one left-to-right pass, so whichever starts first wins: a "/*" in a // comment or in a string
+# ("vfx/*.cpp") opens nothing, and a "//" in a string ("http://") comments nothing out.
+LITERAL_OR_COMMENT = re.compile(
+    r'\b(?:u8|u|U|L)?R"([^()\\\s]{0,16})\(.*?\)\1"|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|//[^\n]*|/\*.*?\*/',
+    re.DOTALL)
+NOT_NEWLINE = re.compile(r"[^\n]")
 
 
 def blank_comments(text):
-    """The text with its comments blanked (newlines kept), so a pattern in a comment isn't a break and lines still
-    count."""
-    def blank(match):
-        return re.sub(r"[^\n]", " ", match.group(0))
-
-    return LINE_COMMENT.sub(blank, BLOCK_COMMENT.sub(blank, text))
+    """The text with its comments and literals blanked (newlines kept), so a pattern in a comment or a string isn't a
+    break and lines still count."""
+    return LITERAL_OR_COMMENT.sub(lambda match: NOT_NEWLINE.sub(" ", match.group(0)), text)
 
 
 def breaks(path):
