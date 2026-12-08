@@ -314,6 +314,7 @@ void MCSoloScreen::MakeChoices()
                                         .Name = MCFanCampaign::TitleOf(shown.Name, shown.Version),
                                         .Credit = CreditOf(shown),
                                         .State = MCMainMenuModel::PackageState(shown, false),
+                                        .Got = false,
                                         .Size = MCMainMenuModel::SizeOf(shown.Bytes),
                                         .Solos = shown.Solos,
                                         .Campaigns = shown.Campaigns.size()});
@@ -348,6 +349,7 @@ void MCSoloScreen::SetUp(bool fresh)
     missions.Update();
     _Revision = missions.Revision();
     _UpdaterRevision = MCUpdater::Revision();
+    _ListRevision = MCUpdater::ListRevision();
     MakeChoices();
 
     const auto found =
@@ -637,8 +639,9 @@ void MCSoloScreen::OnFrame()
     MCSoloMissions& missions = MCSoloMissions::Game();
     missions.Update();
 
-    // A package's download moved on, or a package came or went: its missions looked at again, shown once in.
-    if (MCUpdater::Revision() != _UpdaterRevision)
+    // A package came or went, or its stage changed: its missions looked at again, shown once in; port-only (the Astra
+    // review's a7-11): a download's bytes alone move the package's page, no look.
+    if (MCUpdater::ListRevision() != _ListRevision)
     {
         missions.Look(PackageOrder());
         SetUp(false);
@@ -646,6 +649,38 @@ void MCSoloScreen::OnFrame()
     else if (missions.Revision() != _Revision)
     {
         SetUp(false);
+    }
+    else if (MCUpdater::Revision() != _UpdaterRevision)
+    {
+        ShowProgress();
+    }
+}
+
+void MCSoloScreen::ShowProgress()
+{
+    _UpdaterRevision = MCUpdater::Revision();
+    const std::vector<MCUpdater::MCCampaignPackage>& offered = MCMainMenuModel::OfferedPackages();
+
+    for (MCChoice& choice : _Choices)
+    {
+        if (!choice.Package.has_value())
+        {
+            continue;
+        }
+
+        if (const auto shown = std::ranges::find(offered, *choice.Package, &MCUpdater::MCCampaignPackage::Id);
+            shown != offered.end())
+        {
+            choice.State = MCMainMenuModel::PackageState(*shown, choice.Got);
+        }
+    }
+
+    // Only a package's source shows its stage (its line, its page's words and meter).
+    if (const MCOptionalRef<const MCChoice> chosen = ChosenChoice();
+        chosen.has_value() && chosen->get().Package.has_value())
+    {
+        ShowChoice();
+        Changed();
     }
 }
 
