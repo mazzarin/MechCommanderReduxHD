@@ -1,6 +1,7 @@
 #pragma once
 
 class MCMechWarrior;
+class MCMover;
 class MCScenario;
 
 /// <summary>The skills a results line shows, in its order (gunnery, piloting, jumping, sensors).</summary>
@@ -95,6 +96,14 @@ int32_t PilotSortKey(int32_t rank, std::string_view callsign);
 /// </summary>
 /// <returns>The ranks gained.</returns>
 int32_t ApplySkillUps(float& rank, float& points, float maxSkill);
+
+/// <summary>
+/// The experience a scenario's end gives MechWarrior <paramref name="warrior"/> of 'Mech <paramref name="vehicle"/>, as
+/// single player's results give its pilots: its sensors' skill points from its 'Mech's contacts, its piloting's rank
+/// added to its piloting's points, and, when the scenario was won (<paramref name="scenarioResult"/> over 3), each
+/// skill's skill-ups (<see cref="ApplySkillUps"/>); its rank worked out again.
+/// </summary>
+void ApplyMissionExperience(MCMechWarrior& warrior, const MCMover& vehicle, uint32_t scenarioResult);
 
 /// <summary>Sorts pilot lines by their key, ascending, as MCX.EXE's qsort did (equal keys included).</summary>
 void SortPilotResults(std::span<MCMissionPilotResult> pilots);

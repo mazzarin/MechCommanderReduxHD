@@ -10,10 +10,12 @@
 #include "abl/MCAblCompiler.h"
 #include "abl/MCAblCoopLedger.h"
 #include "abl/MCAblEffects.h"
+#include "abl/MCAblModule.h"
 #include "abl/MCAblRuntime.h"
 #include "abl/MCAblSymbolTable.h"
 #include "ai/MCGlobalMap.h"
 #include "ai/MCMoveGeometry.h"
+#include "ai/MCMovePath.h"
 #include "ai/MCMoveSystem.h"
 #include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
@@ -40,12 +42,14 @@
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurPilotList.h"
 #include "logistics/MCRoomScreen.h"
+#include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCStore.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCGameContext.h"
 #include "main/MCGameSession.h"
 #include "main/MCGamePaths.h"
+#include "main/MCForceMessages.h"
 #include "main/MCInventoryList.h"
 #include "main/MCLogMech.h"
 #include "main/MCLogMechList.h"
@@ -83,12 +87,15 @@
 #include "object/MCMoverGroup.h"
 #include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
+#include "object/MCObjectType.h"
 #include "object/MCTeam.h"
 #include "object/MCTrain.h"
 #include "object/MCTrainCar.h"
 #include "object/MCWeaponShotInfo.h"
 #include "platform/MCFileSystem.h"
 #include "sound/MCRadio.h"
+#include "sprite/MCMechActor.h"
+#include "sprite/MCMechStops.h"
 #include "terrain/MCTerrain.h"
 #include "ui/MCRmlDialog.h"
 
@@ -101,9 +108,11 @@
 #include <random>
 #include <ranges>
 #include <regex>
+#include <bit>
 #include <set>
 #include <sstream>
 #include <thread>
+#include <tuple>
 
 #if defined(__APPLE__)
 #include <csignal>
@@ -281,6 +290,235 @@ TEST_CASE_ISOLATED("game: a co-op player's strike spends its kind from every pla
     CallArtillery(host->GetId(), SmallStrike, mech->GetPosition(), NominalTime, 0);
     CHECK_EQ(host->NumSmallStrikes, 0);
     CHECK_EQ(guest->NumSmallStrikes, 1);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's "Same battle" notes): a co-op host's strike of the Clans' kinds (a mission
+/// script's for its enemy) lands as single player's does, while a match keeps 1998's rule that every strike is of the
+/// Inner Sphere's kinds. Mission 1-1's commander 1 calls them.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host's strikes of the Clans' kinds land as single player's, a match's as 1998's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    constexpr int32_t PlayerMechPart = 0x200;
+    constexpr int32_t NominalTime = -1;
+    // CallArtillery's Clan kinds (small, large, sensor), and the Inner Sphere's kind each stands for in 1998's matches.
+    constexpr std::array ClanKinds = {4, 5, 6};
+    constexpr int32_t MatchKindShift = 4;
+    const std::shared_ptr<MCMover> mech = GetMoverFromPartId(PlayerMechPart);
+    REQUIRE(mech != nullptr);
+    const std::shared_ptr<MCCommander> clans = CommanderById(1);
+    REQUIRE(clans != nullptr);
+    // The object type of the strike a call of the kind makes (-1: none).
+    const auto strikeType = [&clans, &mech](int32_t kind)
+    {
+        const auto strikes = []
+        {
+            std::map<const MCBaseObject*, int32_t> types;
+
+            for (const std::shared_ptr<MCBaseObject>& object : ObjectList()->DefaultList())
+            {
+                if (object->ObjectClass == MCObjectClass::Artillery)
+                {
+                    types.emplace(object.get(), static_cast<MCGameObject&>(*object).GetObjectType()->ObjTypeNum);
+                }
+            }
+
+            return types;
+        };
+
+        const std::map<const MCBaseObject*, int32_t> before = strikes();
+        clans->SetNumSmallStrikes(1);
+        clans->SetNumLargeStrikes(1);
+        clans->SetNumSensorStrikes(1);
+        CallArtillery(clans->GetId(), kind, mech->GetPosition(), NominalTime, 0);
+
+        for (const auto& [object, type] : strikes())
+        {
+            if (!before.contains(object))
+            {
+                return type;
+            }
+        }
+
+        return -1;
+    };
+
+    const auto host = std::make_shared<MCMultiPlayer>();
+    host->IsServer = true;
+    MCGameContext::Current().SetMultiPlayer(host);
+
+    for (const int32_t kind : ClanKinds)
+    {
+        MCTest::Scope strike(std::format("strike kind {}", kind));
+        MCSetMatchFeaturesInForce(MCMatchFeature::Coop);
+        CHECK_EQ(strikeType(kind), ArtilleryTypeTable[static_cast<size_t>(kind)]);
+
+        MCSetMatchFeaturesInForce(0);
+        CHECK_EQ(strikeType(kind), ArtilleryTypeTable[static_cast<size_t>(kind - MatchKindShift)]);
+    }
+
+    MCGameContext::Current().SetMultiPlayer(nullptr);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's "Same battle" notes): a co-op host's computer 'Mechs search their paths with
+/// their jumps as single player's do, where 1998's matches gave no mover jumps: with other offsets to try, a search
+/// finds other paths (the same-battle sweep's 3-2 and 2-5 parted from single player's by them). On 3-2, its first
+/// computer 'Mech with jump jets searches from where it stands to a cell off to one side with its jumps' offsets and
+/// comes to single player's path in co-op too; in a match it searches with none.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host's computer 'Mech finds single player's path, its jumps too")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t Mission32 = 14;
+    // A local path (the window around the start), standing 'Mechs in the way and path locks costing (PathFinderParams).
+    constexpr int32_t LocalPath = 1;
+    constexpr uint32_t PathParams = 0xc0;
+    // A search's offsets without jumps: the eight neighbours.
+    constexpr int32_t Neighbours = 8;
+    // The goal's cells off the 'Mech's, each way.
+    constexpr int32_t GoalCells = 12;
+    REQUIRE(MCTestGame::StartMission(Mission32));
+    std::shared_ptr<MCMover> mech;
+
+    for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId && mech == nullptr; partId++)
+    {
+        const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+        int32_t offsets = 0;
+        int32_t cost = 0;
+
+        if (mover != nullptr && mover->ObjectClass == MCObjectClass::BattleMech && mover->GetPilot() != nullptr &&
+            mover->GetPilot()->OnHomeTeam() == 0 && mover->GetJumpRange(offsets, cost) > 0.0f)
+        {
+            mech = mover;
+        }
+    }
+
+    REQUIRE(mech != nullptr);
+    const MCVector3D start = mech->GetPosition();
+    int32_t tileR = 0;
+    int32_t tileC = 0;
+    int32_t cellR = 0;
+    int32_t cellC = 0;
+    MCScenarioMap::WorldToMapPos(start, tileR, tileC, cellR, cellC);
+    const MCVector3D goal =
+        MapCellToWorldPos(tileR * MapCellDim + cellR - GoalCells, tileC * MapCellDim + cellC - GoalCells);
+    struct MCSearched
+    {
+        int32_t Offsets = 0;
+        std::vector<std::tuple<int32_t, int32_t, int32_t, int32_t>> Cells;
+    };
+
+    const auto searched = [&mech, &start, &goal]
+    {
+        MCPathSearch search;
+        search.MovingObject = mech;
+        MCMovePath path;
+        const int32_t steps = mech->CalcMovePath(search, path, LocalPath, start, goal, {}, PathParams);
+        MCSearched found{.Offsets = PathFindMap().NumOffsets};
+
+        for (int32_t i = 0; i < steps; i++)
+        {
+            const MCPathStep& step = path.StepList[static_cast<size_t>(i)];
+            found.Cells.emplace_back(step.TileR, step.TileC, step.CellR, step.CellC);
+        }
+
+        return found;
+    };
+
+    const MCSearched singlePlayer = searched();
+    REQUIRE(singlePlayer.Offsets > Neighbours);
+
+    const auto host = std::make_shared<MCMultiPlayer>();
+    host->IsServer = true;
+    MCGameContext::Current().SetMultiPlayer(host);
+    MCSetMatchFeaturesInForce(MCMatchFeature::Coop);
+    const MCSearched coop = searched();
+    CHECK_EQ(coop.Offsets, singlePlayer.Offsets);
+    CHECK(coop.Cells == singlePlayer.Cells);
+
+    // A match keeps 1998's: no jumps.
+    MCSetMatchFeaturesInForce(0);
+    CHECK_EQ(searched().Offsets, Neighbours);
+    MCGameContext::Current().SetMultiPlayer(nullptr);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's "Same battle" notes): a co-op host's update of its units, which it sends at the
+/// end of each frame, leaves each pilot's last target and its orders as they are (its status chunk's target, which reads
+/// the pilot's), for its own brain to forget a target no longer worth shooting as single player's does; 1998's (a
+/// match's) forgot it there and then, and cleared the pilot's attack on it (on 1-3 the host's Saracen dropped its
+/// attack on the Commando it had just disabled at 10.13 s, a frame before single player's). On 1-1, a player's 'Mech set
+/// on an enemy unit with an attack order on it, the enemy then disabled: after the update its order and target stand in
+/// co-op, its own brain then forgetting both; in a match the update forgets them.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a co-op host's update leaves its pilots' targets and orders to their brains, as single player's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t Mission11 = 1;
+    REQUIRE(MCTestGame::StartMission(Mission11));
+    const std::shared_ptr<MCMover> mech = GetMoverFromPartId(MCMover::FirstPartId);
+    REQUIRE(mech != nullptr);
+    const std::shared_ptr<MCMechWarrior> pilot = mech->GetPilot();
+    REQUIRE(pilot != nullptr);
+    std::shared_ptr<MCMover> enemy;
+
+    for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId && enemy == nullptr; partId++)
+    {
+        if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+            mover != nullptr && mover->GetAlignment() != pilot->Alignment && mover->IsDisabled() == 0)
+        {
+            enemy = mover;
+        }
+    }
+
+    REQUIRE(enemy != nullptr);
+    constexpr std::string_view BadTarget = " the test's status chunk: bad target type ";
+    // Set on the enemy, which is then disabled, as a kill leaves it.
+    const auto aimAtDisabled = [&pilot, &enemy]
+    {
+        enemy->Status = 0;
+        pilot->CurTacOrder.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::AttackObject, 0);
+        pilot->CurTacOrder.Target = enemy;
+        pilot->SetLastTarget(enemy);
+        enemy->Status = 1;
+    };
+
+    const auto host = std::make_shared<MCMultiPlayer>();
+    host->IsServer = true;
+    MCGameContext::Current().SetMultiPlayer(host);
+    MCSetMatchFeaturesInForce(MCMatchFeature::Coop);
+    aimAtDisabled();
+    mech->SetStatusChunkTarget(BadTarget);
+    CHECK(pilot->CurTacOrder.Code == MCTacticalOrderCode::AttackObject);
+    CHECK(LockObject(pilot->LastTarget) == enemy);
+    // Its brain's look forgets both.
+    CHECK(pilot->GetLastTarget() == nullptr);
+    CHECK(!pilot->CurTacOrder.IsCombatOrder());
+
+    // A match's update forgets them.
+    MCSetMatchFeaturesInForce(0);
+    aimAtDisabled();
+    mech->SetStatusChunkTarget(BadTarget);
+    CHECK(!pilot->CurTacOrder.IsCombatOrder());
+    CHECK(LockObject(pilot->LastTarget) == nullptr);
+    enemy->Status = 0;
+    MCGameContext::Current().SetMultiPlayer(nullptr);
 }
 
 /// <summary>
@@ -1470,6 +1708,8 @@ namespace
     constexpr std::string_view CoopScreensPort = "29092";
     constexpr std::string_view CoopBigSavePort = "29133";
     constexpr std::string_view CoopBesidePort = "29134";
+    constexpr std::string_view CoopDigestHitPort = "29075";
+    constexpr std::string_view CoopPilotsPort = "29140";
     constexpr std::string_view CoopHostName = "BOB";
     constexpr std::string_view CoopGuestName = "ANN";
     constexpr std::string_view CoopGameName = "Co-op";
@@ -1480,6 +1720,8 @@ namespace
     constexpr std::string_view CoopHostingSignal = "hosting";
     constexpr std::string_view CoopHostEndedSignal = "host-ended";
     constexpr std::string_view CoopGuestUnitsFile = "guest-units";
+    /// <summary>The file the pilots test's guest says its players' battle pilots in (BattlePilotLines).</summary>
+    constexpr std::string_view CoopGuestPilotsFile = "guest-pilots";
     /// <summary>The file the guest says its scripted run's outcome in (Outcome), after how much it asked for.</summary>
     constexpr std::string_view CoopGuestOutcomeFile = "guest-outcome";
     /// <summary>
@@ -1885,11 +2127,15 @@ namespace
         BigSave,
         /// <summary>The host's kept campaign at 1-2, the guest's lance beside its one zone: where it starts.</summary>
         Beside,
+        /// <summary>The host's digest and a later hit reaching the guest in one frame, two rounds running (DigestHitAct).</summary>
+        DigestHit,
+        /// <summary>The load, every seat's MechWarriors given their campaign's state on the host first (GiveSeatsCampaignPilots).</summary>
+        Pilots,
     };
 
-    constexpr std::array<std::string_view, 16> CoopPlayNames{
-        "load",      "scripted", "lossy",       "seats",  "orders",     "newer",   "fielded",  "campaign",
-        "host-drop", "resend",   "destruction", "revive", "difficulty", "screens", "big-save", "beside"};
+    constexpr std::array<std::string_view, 18> CoopPlayNames{
+        "load",   "scripted",    "lossy",  "seats",      "orders",  "newer",    "fielded", "campaign",   "host-drop",
+        "resend", "destruction", "revive", "difficulty", "screens", "big-save", "beside",  "digest-hit", "pilots"};
 
     std::string_view NameOf(MCCoopPlay play)
     {
@@ -2430,13 +2676,15 @@ namespace
     }
 
     /// <summary>What a co-op seat holds that a mission's results change, as the host's game holds it.</summary>
+    /// <summary>A MechWarrior's skills and skill points.</summary>
+    using MCPilotSkills =
+        std::pair<std::array<char, MCLogWarrior::NumSkills>, std::array<float, MCLogWarrior::NumSkills>>;
+
     struct MCSeatHeld
     {
         int32_t Points = 0;
         /// <summary>Each MechWarrior's skills and skill points, by callsign.</summary>
-        std::map<std::string,
-                 std::pair<std::array<char, MCLogWarrior::NumSkills>, std::array<float, MCLogWarrior::NumSkills>>>
-            Pilots;
+        std::map<std::string, MCPilotSkills> Pilots;
         /// <summary>Its spare components' counts, by master id, and its spare 'Mechs' names.</summary>
         std::map<uint8_t, int32_t> Parts;
         std::multiset<std::string> Bay;
@@ -2613,6 +2861,115 @@ namespace
 
             std::cout << std::format("    {}\n", CoopSeatDetail());
         }
+    }
+
+    /// <summary>The mission's fielded 'Mechs' MechWarriors' skills (their ranks) and skill points, by seat and callsign.</summary>
+    using MCFieldedSkills = std::map<std::pair<size_t, std::string>, MCPilotSkills>;
+
+    MCFieldedSkills FieldedBattleSkills(const MCCoopSession& session)
+    {
+        MCFieldedSkills skills;
+
+        for (const MCCoopFielded& unit : session.Fielded)
+        {
+            if (unit.Kind != MCCoopUnitKind::Mech)
+            {
+                continue;
+            }
+
+            const std::shared_ptr<MCMechWarrior> pilot =
+                MCMissionLogisticsBridge::ScenarioWarrior(static_cast<uint32_t>(unit.Warrior));
+            REQUIRE(pilot != nullptr);
+            MCPilotSkills& held = skills[{unit.Seat, unit.Callsign}];
+
+            for (size_t skill = 0; skill < MCLogWarrior::NumSkills; skill++)
+            {
+                held.first[skill] = static_cast<char>(static_cast<int32_t>(pilot->SkillRank[skill]));
+                held.second[skill] = pilot->SkillPoints[skill];
+            }
+        }
+
+        return skills;
+    }
+
+    /// <summary>
+    /// The campaign test's experience: each fielded 'Mech's MechWarrior given its gunnery's rank in skill points more,
+    /// so a won mission's results raise its gunnery (MCCoopSession::GiveExperience, single player's skill-ups) whatever
+    /// its battle earns.
+    /// </summary>
+    void GiveFieldedExperience(const MCCoopSession& session)
+    {
+        for (const MCCoopFielded& unit : session.Fielded)
+        {
+            if (unit.Kind == MCCoopUnitKind::Mech)
+            {
+                const std::shared_ptr<MCMechWarrior> pilot =
+                    MCMissionLogisticsBridge::ScenarioWarrior(static_cast<uint32_t>(unit.Warrior));
+                REQUIRE(pilot != nullptr);
+                pilot->SkillPoints[GunnerySkill] += pilot->SkillRank[GunnerySkill];
+            }
+        }
+    }
+
+    /// <summary>
+    /// The host's check of a won co-op mission's MechWarriors, the campaign saved after it (MCCoopSession::Gather,
+    /// MCMissionLogisticsBridge::CoopSeatResultsWriter and MissionResultsWarriorProfileWriter, the seat read back):
+    /// each fielded 'Mech's MechWarrior went into the mission with its seat's skills (<paramref name="before"/>, against
+    /// its battle pilot's at the start, <paramref name="started"/>), and its seat holds those skills plus what it earned
+    /// (its battle pilot's at the results, its skill-ups given, <paramref name="ended"/>, less its start) and its skill
+    /// points left at the
+    /// results; each one's gunnery risen (GiveFieldedExperience). One killed in the mission has left its seat.
+    /// </summary>
+    void CheckPilotsEarned(MCCoopSession& session, const std::vector<MCSeatHeld>& before,
+                           const MCFieldedSkills& started, const MCFieldedSkills& ended)
+    {
+        const std::vector<MCSeatHeld> now = SeatsHeld(session);
+        const auto ranks = [](const std::array<char, MCLogWarrior::NumSkills>& skills)
+        {
+            std::array<int32_t, MCLogWarrior::NumSkills> each{};
+            std::ranges::transform(skills, each.begin(), [](char skill) { return static_cast<int32_t>(skill); });
+            return each;
+        };
+
+        size_t checked = 0;
+
+        for (const auto& [key, end] : ended)
+        {
+            const auto& [seat, callsign] = key;
+            MCTest::Scope scope(std::format("seat {}'s {}", seat, callsign));
+            REQUIRE(seat < before.size());
+            REQUIRE(started.contains(key));
+            REQUIRE(before[seat].Pilots.contains(callsign));
+
+            if (!now[seat].Pilots.contains(callsign))
+            {
+                std::cout << std::format("  seat {}'s {} killed in the mission\n", seat, callsign);
+                continue;
+            }
+
+            const MCPilotSkills& pre = before[seat].Pilots.at(callsign);
+            const MCPilotSkills& start = started.at(key);
+            const MCPilotSkills& post = now[seat].Pilots.at(callsign);
+            CHECK_EQ(ranks(start.first), ranks(pre.first));
+            // Its skills before the mission plus what it earned in it.
+            std::array<int32_t, MCLogWarrior::NumSkills> earned = ranks(pre.first);
+
+            for (size_t skill = 0; skill < MCLogWarrior::NumSkills; skill++)
+            {
+                earned[skill] += ranks(end.first)[skill] - ranks(start.first)[skill];
+            }
+
+            CHECK_EQ(ranks(post.first), earned);
+            CHECK_EQ(post.second, end.second);
+            CHECK(post.first[GunnerySkill] > pre.first[GunnerySkill]);
+            checked++;
+            std::cout << std::format(
+                "  seat {}'s {}: gunnery {} -> {}, piloting {} -> {}\n", seat, callsign,
+                static_cast<int32_t>(pre.first[GunnerySkill]), static_cast<int32_t>(post.first[GunnerySkill]),
+                static_cast<int32_t>(pre.first[PilotingSkill]), static_cast<int32_t>(post.first[PilotingSkill]));
+        }
+
+        CHECK(checked > 0);
     }
 
     /// <summary>Packet file image <paramref name="image"/>'s packets, unpacked; none when it doesn't open.</summary>
@@ -2861,6 +3218,8 @@ namespace
 
             const std::vector<MCSeatHeld> before = SeatsHeld(session);
             IntoTheMission(units, {});
+            const MCFieldedSkills started = FieldedBattleSkills(session);
+            GiveFieldedExperience(session);
 
             const MCScriptedRun run = mission == 0
                                           ? PlayScripted(MCTwoGames::PacedFrame, [&ann] { return ann.Ended(); })
@@ -2876,6 +3235,7 @@ namespace
             // NEXT MISSION (REMATCH's place: a co-op room's way on with everyone, REPLAY MISSION after a loss; no
             // player chooses alone) from the results: the guest told, the room hosted again at the campaign's mission.
             MCTwoGames::PlayTo("the results", [] { return Mission()->ResultsUp() && MCRoomEnd::OffersRematch(); });
+            const MCFieldedSkills ended = FieldedBattleSkills(session);
             CHECK(!MCRoomEnd::OffersRematchAll());
             const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
             REQUIRE(results.has_value());
@@ -2900,6 +3260,11 @@ namespace
             CHECK_EQ(session.Campaign.SeatOf(manager.MyPlayerID), std::optional<size_t>(0));
             CHECK_EQ(session.Campaign.SeatOf(MCTestGuest::PlayerNamed(CoopGuestName)->Id), std::optional<size_t>(1));
             CheckAfterMission(session, before, turn, played);
+
+            if (session.AfterMission.has_value() && session.AfterMission->Won)
+            {
+                CheckPilotsEarned(session, before, started, ended);
+            }
 
             // Every game's copy of the save the same, the host's kept.
             const std::filesystem::path guestSave = folder / std::format("{}{}", CoopGuestAfterFile, mission);
@@ -3093,7 +3458,8 @@ namespace
     /// </summary>
     bool IsFocused(MCCoopPlay play)
     {
-        return play == MCCoopPlay::Resend || play == MCCoopPlay::Destruction || play == MCCoopPlay::Revive;
+        return play == MCCoopPlay::Resend || play == MCCoopPlay::Destruction || play == MCCoopPlay::Revive ||
+               play == MCCoopPlay::DigestHit;
     }
 
     /// <summary>
@@ -3160,6 +3526,207 @@ namespace
         REQUIRE(mover != nullptr);
         REQUIRE(mover->ObjectClass == MCObjectClass::BattleMech);
         return static_cast<MCBattleMech&>(*mover);
+    }
+
+    /// <summary>MechWarrior <paramref name="warrior"/>'s campaign state, as a co-op deploy message carries it.</summary>
+    MCDeployPilot PilotStateOf(const MCLogWarrior& warrior)
+    {
+        return {.Skills = warrior.Skills,
+                .OriginalSkills = warrior.OriginalSkills,
+                .StartingSkills = warrior.StartingSkills,
+                .SkillPoints = warrior.SkillPoints,
+                .Wounds = static_cast<uint8_t>(static_cast<int32_t>(warrior.Wounds))};
+    }
+
+    /// <summary>Gives MechWarrior <paramref name="warrior"/> campaign state <paramref name="pilot"/>.</summary>
+    void GivePilotState(MCLogWarrior& warrior, const MCDeployPilot& pilot)
+    {
+        warrior.Skills = pilot.Skills;
+        warrior.OriginalSkills = pilot.OriginalSkills;
+        warrior.StartingSkills = pilot.StartingSkills;
+        warrior.SkillPoints = pilot.SkillPoints;
+        warrior.SetWounds(static_cast<char>(pilot.Wounds));
+        warrior.CalcRank();
+    }
+
+    /// <summary>
+    /// The pilots test's campaign skills: past every store pilot's own (75 at most), each player's and each 'Mech's apart;
+    /// their original skills that much lower; their starting skills (as the mission before began) a little lower; and
+    /// each player's wounds.
+    /// </summary>
+    constexpr int32_t CampaignSkill = 80;
+    constexpr int32_t CampaignPlayerStep = 4;
+    constexpr int32_t CampaignGained = 20;
+    constexpr int32_t CampaignLastGain = 2;
+    constexpr float CampaignPointsStep = 0.25f;
+    constexpr int32_t CampaignFirstWounds = 1;
+
+    /// <summary>
+    /// The campaign state the pilots test gives player <paramref name="player"/>'s MechWarrior of the 'Mech it drops
+    /// <paramref name="unit"/>th: raised skills, experience and a wound, each pilot's own.
+    /// </summary>
+    MCDeployPilot CampaignPilot(int32_t player, size_t unit)
+    {
+        MCDeployPilot pilot;
+        const int32_t first = CampaignSkill + player * CampaignPlayerStep + static_cast<int32_t>(unit);
+
+        for (size_t skill = 0; skill < MCLogWarrior::NumSkills; skill++)
+        {
+            const int32_t raised = first + static_cast<int32_t>(skill);
+            pilot.Skills[skill] = static_cast<char>(raised);
+            pilot.OriginalSkills[skill] = static_cast<char>(raised - CampaignGained);
+            pilot.StartingSkills[skill] = static_cast<char>(raised - CampaignLastGain);
+            pilot.SkillPoints[skill] = CampaignPointsStep * static_cast<float>(skill + 1) + static_cast<float>(player);
+        }
+
+        pilot.Wounds = static_cast<uint8_t>(CampaignFirstWounds + player);
+        return pilot;
+    }
+
+    /// <summary>
+    /// Calls <paramref name="each"/> with each MechWarrior aboard a 'Mech of the seat in GlobalLog()'s force and its
+    /// 'Mech's place among them (the order they drop in).
+    /// </summary>
+    template <typename Each> void ForEachForcePilot(Each each)
+    {
+        const MCLogistics& logistics = *GlobalLog();
+        size_t unit = 0;
+
+        for (const std::shared_ptr<MCLogMech>& mech : logistics.ForceMechList->Mechs)
+        {
+            if (mech->PilotIndex < 0)
+            {
+                continue;
+            }
+
+            std::shared_ptr<MCLogWarrior> warrior;
+            REQUIRE_EQ(logistics.AssignedWarriorList->GetWarriorInfo(mech->PilotIndex, warrior), 0);
+            REQUIRE(warrior != nullptr);
+            each(*warrior, unit++);
+        }
+    }
+
+    /// <summary>
+    /// The pilots test, on the host: every seat's force's MechWarriors given their campaign state (CampaignPilot, by
+    /// seat and the order they drop in), on the seat (this game's own in its planning, another's put in), and each
+    /// seat's state sent, this game's own seat first.
+    /// </summary>
+    void GiveSeatsCampaignPilots(MCCoopSession& session)
+    {
+        const std::optional<size_t> own = session.OwnSeatIn;
+        REQUIRE(own.has_value());
+        std::vector<size_t> seats{*own};
+
+        for (size_t seat = 0; seat < session.Campaign.Seats.size(); seat++)
+        {
+            if (seat != *own)
+            {
+                seats.push_back(seat);
+            }
+        }
+
+        for (const size_t seat : seats)
+        {
+            {
+                std::optional<MCCoopSeatInUse> inUse;
+
+                if (seat != *own)
+                {
+                    inUse.emplace(session.Campaign.Seats[seat].Company);
+                }
+
+                ForEachForcePilot([seat](MCLogWarrior& warrior, size_t unit)
+                                  { GivePilotState(warrior, CampaignPilot(static_cast<int32_t>(seat), unit)); });
+            }
+
+            session.SeatChanged(seat);
+        }
+    }
+
+    /// <summary>
+    /// Whether the MechWarriors of this game's own seat, <paramref name="seat"/>, have the campaign state the pilots
+    /// test gives them (GiveSeatsCampaignPilots).
+    /// </summary>
+    bool SeatPilotsGiven(int32_t seat)
+    {
+        bool given = true;
+        size_t pilots = 0;
+        ForEachForcePilot(
+            [seat, &given, &pilots](const MCLogWarrior& warrior, size_t unit)
+            {
+                given = given && PilotStateOf(warrior) == CampaignPilot(seat, unit);
+                pilots++;
+            });
+        return given && pilots > 0;
+    }
+
+    /// <summary>A line of MechWarrior state: its skills, original and latest skills, skill points and wounds.</summary>
+    template <typename Skill, typename Points>
+    std::string PilotStateLine(std::span<const Skill> skills, std::span<const Skill> original,
+                               std::span<const Skill> latest, std::span<const Points> points, float wounds)
+    {
+        std::string line;
+
+        for (const std::span<const Skill> each : {skills, original, latest})
+        {
+            for (const Skill skill : each)
+            {
+                line += std::format("{} ", static_cast<int32_t>(skill));
+            }
+        }
+
+        for (const Points each : points)
+        {
+            line += std::format("{:.2f} ", static_cast<float>(each));
+        }
+
+        return line + std::format("{:.0f}", wounds);
+    }
+
+    /// <summary>
+    /// The pilots test's lines of this game's players' 'Mechs: a line each, by commander then roster, its pilot's battle
+    /// state (MCMechWarrior's skills, original and latest skills, skill points and wounds).
+    /// </summary>
+    std::string BattlePilotLines()
+    {
+        std::string lines;
+
+        for (int32_t player = 0; player < static_cast<int32_t>(CoopPlayers); player++)
+        {
+            const std::vector<uint16_t> mechs = CommandersMechs(player);
+
+            for (size_t unit = 0; unit < mechs.size(); unit++)
+            {
+                const std::shared_ptr<MCMechWarrior> pilot = RosterMech(mechs[unit]).GetPilot();
+                REQUIRE(pilot != nullptr);
+                lines +=
+                    std::format("{} {} {}\n", player, unit,
+                                PilotStateLine<int8_t, float>(pilot->Skills, pilot->OriginalSkills, pilot->LatestSkills,
+                                                              pilot->SkillPoints, pilot->Wounds));
+            }
+        }
+
+        return lines;
+    }
+
+    /// <summary>The pilots test's lines as they should be on every game: each player's 'Mechs' campaign state.</summary>
+    std::string CampaignPilotLines()
+    {
+        std::string lines;
+
+        for (int32_t player = 0; player < static_cast<int32_t>(CoopPlayers); player++)
+        {
+            for (size_t unit = 0; unit < CoopChassis(player).size(); unit++)
+            {
+                const MCDeployPilot pilot = CampaignPilot(player, unit);
+                lines +=
+                    std::format("{} {} {}\n", player, unit,
+                                PilotStateLine<char, float>(pilot.Skills, pilot.OriginalSkills, pilot.StartingSkills,
+                                                            pilot.SkillPoints, static_cast<float>(pilot.Wounds)));
+            }
+        }
+
+        return lines;
     }
 
     /// <summary>
@@ -3392,6 +3959,114 @@ namespace
                            });
     }
 
+    /// <summary>
+    /// The digest-and-hit test's files (DigestHitAct): the host's digests held; the guest's frames held for round N, no
+    /// look for a digest open (round DigestHitRounds: the act's last look over); the host's digest and hit of round N
+    /// sent. Its rounds: two, as a guest asks for what it missed in two digests running.
+    /// </summary>
+    constexpr std::string_view DigestsHeldFile = "digests-held";
+    constexpr std::string_view FramesHeldFile = "frames-held-{}";
+    constexpr std::string_view DigestSentFile = "digest-sent-{}";
+    constexpr int32_t DigestHitRounds = 2;
+    /// <summary>How long the guest's frames stay held once both are sent, for the loopback to bring them, and its poll.</summary>
+    constexpr std::chrono::milliseconds LoopbackWait{100};
+    constexpr std::chrono::milliseconds HeldPoll{5};
+
+    /// <summary>The digest-and-hit test's file <paramref name="name"/> of round <paramref name="round"/>.</summary>
+    std::filesystem::path RoundFile(const std::filesystem::path& folder, std::string_view name, int32_t round)
+    {
+        return folder / std::vformat(name, std::make_format_args(round));
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): the digest-and-hit test's host (the sweep of 42's
+    /// s42-2). Its own digests held, it sends one of its own each round once the guest's frames are held, then hits the
+    /// guest's 'Mech and sends the hit at once: the guest takes the two in one frame, as a guest running behind the host
+    /// takes a digest and the next update's hits, its 'Mech then past the digest's state. Two rounds running, then its
+    /// digests go on as before.
+    /// </summary>
+    /// <returns>The units watched: the guest's 'Mech.</returns>
+    std::vector<uint16_t> DigestHitAct(const std::filesystem::path& folder)
+    {
+        const std::vector<uint16_t> theirs = CommandersMechs(1);
+        REQUIRE(!theirs.empty());
+        MCBattleMech& mech = RosterMech(theirs.front());
+        REQUIRE(mech.Armor[MechLeftLeg].CurArmor > static_cast<float>(DigestHitRounds) * ScratchDamage);
+        MCMultiPlayer& game = *MultiPlayer();
+        game.CoopCheck.NextDigestTime = std::numeric_limits<float>::max();
+        MCTwoGames::Say(folder / DigestsHeldFile, "1");
+
+        for (int32_t round = 0; round < DigestHitRounds; round++)
+        {
+            const std::filesystem::path held = RoundFile(folder, FramesHeldFile, round);
+            MCTwoGames::PlayTo("the guest's frames held", [&held] { return std::filesystem::exists(held); });
+            game.SendCoopDigest();
+            HitMech(mech, MechLeftLeg, ScratchDamage, true);
+            game.SendHeldUpdates();
+            MCTwoGames::Say(RoundFile(folder, DigestSentFile, round), "1");
+        }
+
+        const std::filesystem::path over = RoundFile(folder, FramesHeldFile, DigestHitRounds);
+        MCTwoGames::PlayTo("the guest's last look over", [&over] { return std::filesystem::exists(over); });
+        game.CoopCheck.NextDigestTime = ScenarioTime;
+        return {theirs.front()};
+    }
+
+    /// <summary>
+    /// Waits, this game's frames held, until <paramref name="path"/> is there: whether it came before
+    /// MCTwoGames::PeerWait and the host's test's end.
+    /// </summary>
+    bool WaitHeld(const std::filesystem::path& path)
+    {
+        const auto deadline = std::chrono::steady_clock::now() + MCTwoGames::PeerWait;
+
+        while (!std::filesystem::exists(path))
+        {
+            if (std::chrono::steady_clock::now() >= deadline || std::filesystem::exists(MCTwoGames::HostEnded))
+            {
+                return false;
+            }
+
+            std::this_thread::sleep_for(HeldPoll);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The digest-and-hit test's guest: each round, with no look for a digest open, holds its frames until the host's
+    /// digest and hit are sent, then takes both in one frame (the digest's look opened, the hit taken).
+    /// </summary>
+    void DigestHitGuest(const std::filesystem::path& folder)
+    {
+        MCTwoGames::PlayTo("the host's digests held",
+                           [&folder] { return std::filesystem::exists(folder / DigestsHeldFile); });
+        const std::vector<uint16_t> theirs = CommandersMechs(1);
+        REQUIRE(!theirs.empty());
+        MCBattleMech& mech = RosterMech(theirs.front());
+        const MCMultiPlayer::MCCoopCheck& check = MultiPlayer()->CoopCheck;
+
+        for (int32_t round = 0; round <= DigestHitRounds; round++)
+        {
+            // A frame first: a digest the host sent before holding them comes in, its look then played out.
+            MCTwoGames::PacedFrame();
+            MCTwoGames::PlayTo("the guest's look over", [&check] { return !check.RoundEnd.has_value(); });
+            MCTwoGames::Say(RoundFile(folder, FramesHeldFile, round), "1");
+
+            if (round == DigestHitRounds)
+            {
+                break;
+            }
+
+            REQUIRE(WaitHeld(RoundFile(folder, DigestSentFile, round)));
+            std::this_thread::sleep_for(LoopbackWait);
+            const float leg = mech.Armor[MechLeftLeg].CurArmor;
+            MCTwoGames::PacedFrame();
+            CHECK(check.RoundEnd.has_value());
+            CHECK_EQ(mech.Armor[MechLeftLeg].CurArmor, leg - ScratchDamage);
+        }
+    }
+
     /// <summary>What a focused test's guest says after its lines, once done: the revive test's 'Mech walked off.</summary>
     constexpr std::string_view WalkedLine = "walked\n";
 
@@ -3406,6 +4081,10 @@ namespace
         if (play == MCCoopPlay::Revive)
         {
             ReviveAct(ReviveUnits());
+        }
+        else if (play == MCCoopPlay::DigestHit)
+        {
+            DigestHitGuest(folder);
         }
 
         std::vector<uint16_t> units;
@@ -3454,6 +4133,7 @@ namespace
         MCTwoGames::PlayTo("the focused test's moment", [] { return ScenarioTime >= FocusActAt; });
         const std::vector<uint16_t> units = play == MCCoopPlay::Resend        ? ResendAct(guest)
                                             : play == MCCoopPlay::Destruction ? DestructionAct()
+                                            : play == MCCoopPlay::DigestHit   ? DigestHitAct(folder)
                                                                               : ReviveUnits();
         const std::filesystem::path report = folder / FocusGuestFile;
         std::string said;
@@ -3996,6 +4676,13 @@ namespace
             MCTwoGames::PlayTo("the host's change of this seat", OwnFirstMechChanged);
         }
 
+        // The pilots test: this seat's MechWarriors as the host gave them their campaign state (the host's own seat's
+        // given first, so ahead of this seat's).
+        if (play == MCCoopPlay::Pilots)
+        {
+            MCTwoGames::PlayTo("the host's campaign pilots of this seat", [] { return SeatPilotsGiven(1); });
+        }
+
         IntoTheCoopMission(1);
 
         if (play == MCCoopPlay::Beside)
@@ -4024,6 +4711,12 @@ namespace
         if (play == MCCoopPlay::Beside)
         {
             MCTwoGames::Say(folder / CoopGuestBesideFile, BesideSeen());
+            return;
+        }
+
+        if (play == MCCoopPlay::Pilots)
+        {
+            MCTwoGames::Say(folder / CoopGuestPilotsFile, BattlePilotLines());
             return;
         }
 
@@ -4372,6 +5065,12 @@ namespace
             changed[1] = ChangeSeatsFirstMech(session, 1);
         }
 
+        // The pilots test: every seat's MechWarriors given their campaign state here, on its seat, this game's own first.
+        if (play == MCCoopPlay::Pilots)
+        {
+            GiveSeatsCampaignPilots(session);
+        }
+
         IntoTheCoopMission(0);
 
         if (play == MCCoopPlay::Beside)
@@ -4421,6 +5120,19 @@ namespace
             return;
         }
 
+        // Every player's MechWarriors fight with their campaign's state on both games: the host's, which rolls the hits,
+        // and the guest's, which shows them.
+        if (play == MCCoopPlay::Pilots)
+        {
+            const std::string campaign = CampaignPilotLines();
+            CHECK_EQ(BattlePilotLines(), campaign);
+            const std::filesystem::path guestPilots = folder.Path() / CoopGuestPilotsFile;
+            MCTwoGames::PlayTo("the guest's pilots",
+                               [&guestPilots, &ann] { return std::filesystem::exists(guestPilots) || ann.Ended(); });
+            std::ifstream pilots(guestPilots);
+            CHECK_EQ(std::string(std::istreambuf_iterator<char>(pilots), {}), campaign);
+        }
+
         // Whether the guest asked for a resend: its process's output is then printed, its drift lines with it.
         bool guestAsked = false;
 
@@ -4428,7 +5140,7 @@ namespace
         {
             guestAsked = PlayFocusAsHost(folder.Path(), play, guest, ann);
         }
-        else if (play != MCCoopPlay::Load)
+        else if (play != MCCoopPlay::Load && play != MCCoopPlay::Pilots)
         {
             if (play == MCCoopPlay::Lossy)
             {
@@ -4513,6 +5225,18 @@ TEST_CASE_ISOLATED(
 TEST_CASE_ISOLATED("game: two games play 1-1 in co-op on the scripted orders, ending as single player does")
 {
     PlayCoop(CoopScriptedPort, MCCoopPlay::Scripted);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file", and its "Same battle" notes): two games
+/// load 1-1 in co-op, each player's MechWarriors given their campaign's state first (skills past any store pilot's,
+/// original and starting skills, experience and a wound): on both games, the host's, which rolls the hits, and the
+/// guest's, which shows them, every player's battle pilots have them, as single player's start file gives its own
+/// (red before: each start file named its pilots' profiles, so every pilot fought with its first skills and no wound).
+/// </summary>
+TEST_CASE_ISOLATED("game: two games load a co-op mission, every player's MechWarriors with their campaign's skills")
+{
+    PlayCoop(CoopPilotsPort, MCCoopPlay::Pilots);
 }
 
 /// <summary>
@@ -5136,6 +5860,19 @@ TEST_CASE_ISOLATED(
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): two games load 1-1 in co-op, and twice running the
+/// guest's game takes the host's digest and a hit the host sent after it in one frame, as a guest running behind the
+/// host does (the sweep of 42's s42-2: X3-3's guest asked for an enemy 'Mech under fire). Its 'Mech is past the
+/// digest's state by its look, a moment later; it looks as the digest comes in, so it finds the 'Mech and asks for
+/// nothing.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: two games in co-op, a guest taking the host's digest and a later hit in one frame asks nothing")
+{
+    PlayCoop(CoopDigestHitPort, MCCoopPlay::DigestHit);
+}
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): the host's state of a shut-down unit, resent to a guest
 /// whose unit is shut down too (as each resend and the mission's end send every unit), leaves it shut down: waking a
 /// unit powers it up (MCMover::SetAwake), so only a change of the awake flag wakes it. The 6 Dec sweep's 5-5 ended with
@@ -5251,6 +5988,184 @@ TEST_CASE_ISOLATED("game: a co-op start file has the mission's inactive player-s
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file", and its "Same battle" notes): a co-op
+/// start file holds 3-5's two Pegasus and Mine Layer (its parts 36 to 38, in that order) as single player's Raven system
+/// does: the last first, at the first's place, so the Mine Layer stands where the mission puts the first Pegasus, its
+/// unit numbered first, and that Pegasus where the Mine Layer is; each with its own crew (red before: the mission's
+/// order and places, the Mine Layer last; single player's battle then parted from the host's at frame 0).
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op start file holds 3-5's vehicles as single player does, the Mine Layer first")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    constexpr int32_t Warriors = 40;
+    constexpr int32_t Parts = 30;
+    constexpr uint32_t HostsControl = 2;
+    const std::string written = GamePath(SaveTempPath, "coopheld35", ".fit");
+
+    struct MCHeldVehicle
+    {
+        std::string_view Profile;
+        float X;
+        float Y;
+    };
+
+    // Single player's, as its trace has them at frame 0: unit 524 the Mine Layer, 525 and 526 the Pegasus.
+    constexpr std::array<MCHeldVehicle, 3> SinglePlayers{
+        {{"PV22900", -187.0f, -2233.0f}, {"PV21800", -187.0f, -2333.0f}, {"PV21800", -187.0f, -2433.0f}}};
+    MCFitIniFile mission;
+    REQUIRE_EQ(mission.Open(GamePath(MissionPath, "mis0305", ".fit")), NO_ERR);
+    MCFitIniFile out;
+    REQUIRE_EQ(out.Create(written), NO_ERR);
+    const MCLogistics::MCHeldParts numbers =
+        MCLogistics::WriteCoopHeldParts(mission, out, Warriors, Parts, HostsControl);
+    out.Close();
+    CHECK_EQ(numbers.Warriors, Warriors + static_cast<int32_t>(SinglePlayers.size()));
+    CHECK_EQ(numbers.Parts, Parts + static_cast<int32_t>(SinglePlayers.size()));
+
+    MCFitIniFile file;
+    REQUIRE_EQ(file.Open(written), NO_ERR);
+
+    for (size_t held = 0; held < SinglePlayers.size(); held++)
+    {
+        MCTest::Scope entry(std::format("held part {}", held));
+        const int32_t number = Parts + 1 + static_cast<int32_t>(held);
+        REQUIRE_EQ(file.SeekBlock(std::format("Part{}", number)), 0);
+        const std::string profile = file.Read<std::string>("ObjectProfile").value_or("");
+        CHECK_EQ(profile, SinglePlayers[held].Profile);
+        CHECK_EQ(file.Read<float>("PositionX").value_or(0.0f), SinglePlayers[held].X);
+        CHECK_EQ(file.Read<float>("PositionY").value_or(0.0f), SinglePlayers[held].Y);
+        CHECK_EQ(file.Read<int32_t>("Active").value_or(-1), 0);
+        const uint32_t pilot = file.Read<uint32_t>("Pilot").value_or(0);
+        CHECK_EQ(pilot, static_cast<uint32_t>(Warriors + 1 + static_cast<int32_t>(held)));
+
+        // Its crew its own profile's.
+        MCFitIniFile vehicle;
+        REQUIRE_EQ(vehicle.Open(GamePath(ProfilePath, profile, ".fit")), NO_ERR);
+        REQUIRE_EQ(vehicle.SeekBlock("General"), 0);
+        const std::string crew = vehicle.Read<std::string>("Crew").value_or("?");
+        REQUIRE_EQ(file.SeekBlock(std::format("Warrior{}", pilot)), 0);
+        CHECK(MCPort::StrICmp(file.Read<std::string>("Profile").value_or(""), crew) == 0);
+    }
+
+    REQUIRE_EQ(file.SeekBlock("Commander0Group:1"), 0);
+    std::array<int32_t, MCMoverGroup::MaxMovers> mates{};
+    REQUIRE(file.ReadArray<int32_t>("Mates", mates).has_value());
+    CHECK_EQ(mates[0], Parts + 1);
+    CHECK_EQ(mates[2], Parts + 3);
+    CHECK_EQ(mates[3], 0);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file", and its "Same battle" notes): a co-op
+/// start file numbers the players' pilots as single player's numbers its force's, by the drop's slots (each lance's in
+/// turn, each of its slots in turn) whatever the roster's order, so the host's units think on the frames single
+/// player's do: each pilot's first runs are spread by its number (MCMechWarrior's). The starting lance's 'Mechs drop in
+/// the roster's reverse order.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op start file numbers the players' pilots by the drop's slots, as single player's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTwoGames::PlayTo("the main menu", [] { return !MCScreenChange::Running(); }, FixedFrame);
+    NewCampaign();
+    // The briefing: the force holds the campaign's starting lance, each 'Mech's MechWarrior aboard.
+    MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); }, FixedFrame);
+    MCLogistics& logistics = *GlobalLog();
+    // Past a start file's own warriors and parts, as the players' are.
+    constexpr int32_t Warriors = 40;
+    constexpr int32_t Parts = 30;
+    const auto host = std::make_shared<MCMultiPlayer>();
+    host->IsServer = true;
+    host->CheckInId = 0;
+    MCGameContext::Current().SetMultiPlayer(host);
+    // A host's list of the other players' pilots, as its match's logistics make it: none sent yet.
+    logistics.MpWarriorList = std::make_unique<MCLogWarriorList>();
+
+    for (auto& lance : logistics.DeploySlots)
+    {
+        lance.fill({.Unit = -1, .Vehicle = -1});
+    }
+
+    for (auto& lance : logistics.DropSlots)
+    {
+        for (MCDropSlot& slot : lance)
+        {
+            slot.Part.reset();
+        }
+    }
+
+    // The first lance's slots take the force's 'Mechs last first; each slot's pilot, and the roster's order of them.
+    const auto dropped =
+        std::min(logistics.ForceMechList->GetMechCount(), static_cast<int32_t>(MCLogistics::LanceSlots));
+    REQUIRE(dropped >= 2);
+    std::vector<std::string> pilots;
+    std::vector<std::string> fileNames;
+    std::vector<int32_t> rosterPlaces;
+
+    for (int32_t slot = 0; slot < dropped; slot++)
+    {
+        const int32_t unit = dropped - 1 - slot;
+        logistics.DeploySlots[0][static_cast<size_t>(slot)] = {.Unit = unit, .Vehicle = -1};
+        const int32_t pilot = logistics.ForceMechList->GetMechPilotIndex(unit);
+        std::shared_ptr<MCLogWarrior> warrior;
+        REQUIRE_EQ(logistics.AssignedWarriorList->GetWarriorInfo(pilot, warrior), 0);
+        pilots.push_back(warrior->Callsign);
+        fileNames.push_back(warrior->FileName);
+        rosterPlaces.push_back(pilot);
+    }
+
+    // The slots' order isn't the roster's, or the check below shows nothing.
+    REQUIRE(!std::ranges::is_sorted(rosterPlaces));
+
+    const MCLogistics::MCCoopForce force = logistics.CoopForceText(Warriors, Parts);
+    CHECK_EQ(force.Warriors, Warriors + dropped);
+    CHECK_EQ(force.Parts, Parts + dropped);
+    const std::string written = GamePath(SaveTempPath, "coopforce", ".fit");
+    MCFitIniFile out;
+    REQUIRE_EQ(out.Create(written), NO_ERR);
+    REQUIRE(out.WriteText(force.Text) > 0);
+    out.Close();
+
+    MCFitIniFile file;
+    REQUIRE_EQ(file.Open(written), NO_ERR);
+
+    for (int32_t slot = 0; slot < dropped; slot++)
+    {
+        MCTest::Scope entry(std::format("slot {}", slot));
+        REQUIRE_EQ(file.SeekBlock(std::format("Part{}", Parts + 1 + slot)), 0);
+        CHECK_EQ(file.Read<uint32_t>("Pilot").value_or(0), static_cast<uint32_t>(Warriors + 1 + slot));
+        REQUIRE_EQ(file.SeekBlock(std::format("Warrior{}", Warriors + 1 + slot)), 0);
+        // The pilot's own profile, written for its part (CoopForceText).
+        const std::string profile = file.Read<std::string>("Profile").value_or("");
+        CHECK_EQ(profile, std::format("warr{:04}", Parts + 1 + slot));
+        MCFitIniFile pilot;
+        REQUIRE_EQ(pilot.Open(GamePath(SaveTempPath, profile, ".fit")), NO_ERR);
+        REQUIRE_EQ(pilot.SeekBlock("General"), 0);
+        CHECK_EQ(pilot.Read<std::string>("Callsign").value_or(""), pilots[static_cast<size_t>(slot)]);
+    }
+
+    // Each MechWarrior keeps its own file's name (the next mission's start writes its profile again).
+    for (int32_t slot = 0; slot < dropped; slot++)
+    {
+        std::shared_ptr<MCLogWarrior> warrior;
+        REQUIRE_EQ(logistics.AssignedWarriorList->GetWarriorInfo(rosterPlaces[static_cast<size_t>(slot)], warrior), 0);
+        CHECK_EQ(warrior->FileName, fileNames[static_cast<size_t>(slot)]);
+    }
+
+    logistics.MpWarriorList.reset();
+    MCGameContext::Current().SetMultiPlayer(nullptr);
+}
+
+/// <summary>
 /// The co-op 1-1 tests' reference: single player's campaign, new, plays its first mission with its starting lance (the
 /// 'Mechs the co-op players field between them) on the scripted orders (the players' 'Mechs all fire at the enemy unit
 /// nearest their lead, then at the objectives' buildings in turn, ordered again every 5 seconds), to its recorded end.
@@ -5306,6 +6221,22 @@ namespace
     /// battle around it does.
     /// </summary>
     constexpr std::string_view SweepAimTrain = "train";
+    /// <summary>
+    /// The mission's seconds a run's trace (MCSweepTrace) notes every unit in every frame, as "from-to"; else once a
+    /// second.
+    /// </summary>
+    constexpr std::string_view SweepDetailOption = "coop-sweep-detail";
+    /// <summary>
+    /// The split play's frames between an order to its second lance (a guest's in co-op) and the frame it's taken in,
+    /// as a co-op host takes a guest's at the end of a frame; none unless given.
+    /// </summary>
+    constexpr std::string_view SweepLagOption = "coop-sweep-lag";
+    /// <summary>
+    /// A file of the orders a co-op host took from its guest, a line each, "&lt;second lance's part&gt; &lt;time taken&gt;
+    /// &lt;order's code&gt; &lt;its target's unit, -1 for none&gt;": the split play takes each of its second lance's
+    /// orders when that co-op host took the same one, stamped then, as a host stamps a guest's (MCTacticalOrder::Unpack).
+    /// </summary>
+    constexpr std::string_view SweepLagFromOption = "coop-sweep-lag-from";
     /// <summary>A guest's role: the folder the games share and its seat (1 or 2).</summary>
     constexpr std::string_view SweepGuestOption = "coop-sweep-guest";
     constexpr std::string_view SweepSeatOption = "coop-sweep-seat";
@@ -5336,6 +6267,128 @@ namespace
     float SweepPace = SweepSpeed;
     /// <summary>Whether this run's orders aim at the train first (<see cref="SweepAimOption"/>).</summary>
     bool SweepAimsAtTrain = false;
+    /// <summary>This run's lag of its second lance's orders (<see cref="SweepLagOption"/>), in frames.</summary>
+    int32_t SweepLagFrames = 0;
+
+    /// <summary>
+    /// An order held for the split's second lance until its frame (SweepLagFrames) or time (<see
+    /// cref="SweepLagFromOption"/>'s).
+    /// </summary>
+    struct MCLaggedOrder
+    {
+        int32_t Due = 0;
+        std::optional<float> DueTime;
+        int32_t PartId = 0;
+        MCTacticalOrder Order;
+    };
+
+    /// <summary>The orders held, in the order given.</summary>
+    std::vector<MCLaggedOrder> SweepLagged;
+
+    /// <summary>An order a co-op host took from its guest (<see cref="SweepLagFromOption"/>'s line).</summary>
+    struct MCTakenOrder
+    {
+        float Time = 0.0f;
+        int32_t Code = 0;
+        int32_t Aim = -1;
+    };
+
+    /// <summary>Each second-lance part's orders taken in co-op, in turn (<see cref="SweepLagFromOption"/>).</summary>
+    std::map<int32_t, std::vector<MCTakenOrder>> SweepTaken;
+    /// <summary>How many of each part's <see cref="SweepTaken"/> are behind it.</summary>
+    std::map<int32_t, size_t> SweepTakenNext;
+
+    /// <summary>Reads <see cref="SweepLagFromOption"/>'s file into <see cref="SweepTaken"/>.</summary>
+    void ReadTakenOrders(const std::filesystem::path& path)
+    {
+        std::ifstream file(path);
+        REQUIRE(file.is_open());
+        int32_t partId = 0;
+        MCTakenOrder taken;
+
+        while (file >> partId >> taken.Time >> taken.Code >> taken.Aim)
+        {
+            SweepTaken[partId].push_back(taken);
+        }
+
+        REQUIRE(!SweepTaken.empty());
+    }
+
+    /// <summary>
+    /// Whether <paramref name="partId"/> is of single player's second lance, its player's second group's (a group's
+    /// parts numbered in a run of MCMoverGroup::MaxMovers): the units co-op deals a guest, in the split play.
+    /// </summary>
+    bool InSecondLance(int32_t partId)
+    {
+        constexpr int32_t First = MCMover::FirstPartId + MCMoverGroup::MaxMovers;
+        return First <= partId && partId < First + MCMoverGroup::MaxMovers;
+    }
+
+    int32_t SweepUnitId(const MCGameObject& object);
+
+    /// <summary>
+    /// Holds <paramref name="order"/> for <paramref name="partId"/> of the second lance: SweepLagFrames' frames, else
+    /// until the co-op host took the same one (the part's next taken with its code and target; never when none).
+    /// </summary>
+    void HoldOrder(int32_t partId, const MCTacticalOrder& order)
+    {
+        if (SweepTaken.empty())
+        {
+            SweepLagged.push_back({.Due = Turn + SweepLagFrames, .PartId = partId, .Order = order});
+            return;
+        }
+
+        const std::shared_ptr<MCGameObject> aim = order.Target.lock();
+        const int32_t aimId = aim != nullptr ? SweepUnitId(*aim) : -1;
+        const std::vector<MCTakenOrder>& taken = SweepTaken[partId];
+        size_t& next = SweepTakenNext[partId];
+        const auto same = std::ranges::find_if(
+            taken.begin() + static_cast<std::ptrdiff_t>(next), taken.end(), [&](const MCTakenOrder& each)
+            { return each.Code == static_cast<int32_t>(order.Code) && each.Aim == aimId; });
+
+        if (same == taken.end())
+        {
+            std::cout << std::format("  {:.4f} s: part {}'s order {} on {} never taken in co-op\n", ScenarioTime,
+                                     partId, static_cast<int32_t>(order.Code), aimId);
+            return;
+        }
+
+        next = static_cast<size_t>(same - taken.begin()) + 1;
+        SweepLagged.push_back({.DueTime = same->Time, .PartId = partId, .Order = order});
+    }
+
+    /// <summary>
+    /// The held orders whose frame or time has come, each to its unit (one disabled since takes none); one held to a
+    /// time stamped then, as a co-op host stamps a guest's.
+    /// </summary>
+    void TakeLaggedOrders()
+    {
+        std::erase_if(SweepLagged,
+                      [](MCLaggedOrder& lagged)
+                      {
+                          // Within half a frame of the time taken.
+                          const float slack = FrameLength / 2.0f;
+
+                          if (lagged.DueTime.has_value() ? ScenarioTime < *lagged.DueTime - slack : Turn < lagged.Due)
+                          {
+                              return false;
+                          }
+
+                          if (lagged.DueTime.has_value())
+                          {
+                              lagged.Order.Time = ScenarioTime;
+                          }
+
+                          if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(lagged.PartId);
+                              mover != nullptr && mover->IsDisabled() == 0)
+                          {
+                              mover->HandleTacticalOrder(lagged.Order, 1, 0);
+                          }
+
+                          return true;
+                      });
+    }
+
     /// <summary>The most units a run fields between its players, and the lightest 'Mech a unit's share counts on.</summary>
     constexpr size_t SweepMostUnits = 4;
     constexpr int32_t SweepLightestMech = 25;
@@ -5378,16 +6431,23 @@ namespace
     constexpr float InternetWorldStateSeconds = 0.75f;
     constexpr float InternetTurretSeconds = 1.0f;
 
-    /// <summary>What a sweep run plays: single player's reference, co-op clean, with lost and late messages, or traffic.</summary>
+    /// <summary>
+    /// What a sweep run plays: single player's reference, co-op clean, with lost and late messages, or traffic; co-op
+    /// clean with every unit the host's (Host: a guest in the game owning none, so the drop is single player's and no
+    /// order goes through another game); or single player with the reference's force dropped as co-op deals it (Split:
+    /// the guest's units in the second lance, at the mission's second zone or beside its first, as co-op drops a guest's).
+    /// </summary>
     enum class MCSweepPlay
     {
         Single,
         Coop,
         Lossy,
         Traffic,
+        Host,
+        Split,
     };
 
-    constexpr std::array<std::string_view, 4> SweepPlayNames{"sp", "coop", "lossy", "traffic"};
+    constexpr std::array<std::string_view, 6> SweepPlayNames{"sp", "coop", "lossy", "traffic", "host", "split"};
 
     MCSweepPlay SweepPlayNamed(std::string_view name)
     {
@@ -5407,6 +6467,13 @@ namespace
         std::string Pilot;
         int32_t Tons = 0;
         bool Required = false;
+        /// <summary>
+        /// A 'Mech's MechWarrior's campaign state as single player's reference fielded it (its skills, experience and
+        /// wounds), which co-op's game gives the MechWarrior it hires by that name: on this branch a co-op room's pilots
+        /// are its store's, at their profiles' first skills, where the campaign's (the expansion's veterans) have more.
+        /// None in a reference made before it was written.
+        /// </summary>
+        std::optional<MCDeployPilot> Campaign;
     };
 
     /// <summary>The chassis the sweep fields, heaviest first: the Inner Sphere's 'Mechs, then two light vehicles.</summary>
@@ -5545,26 +6612,49 @@ namespace
     }
 
     /// <summary>
-    /// The company's MechWarrior for a 'Mech bought when none is for hire: the first spare fit to fight, else the pilot
-    /// of the first force 'Mech not among <paramref name="fielded"/> (a starting 'Mech left at base).
+    /// The company's MechWarrior for a 'Mech bought when none is for hire, the one named <paramref name="wanted"/> first
+    /// (the reference's, so the split play crews each unit as co-op does): a spare fit to fight, else one taken out of a
+    /// force 'Mech not among <paramref name="fielded"/> (a starting 'Mech left at base).
     /// </summary>
-    std::shared_ptr<MCLogWarrior> SpareWarrior(std::span<const std::shared_ptr<MCLogPart>> fielded)
+    std::shared_ptr<MCLogWarrior> SpareWarrior(std::span<const std::shared_ptr<MCLogPart>> fielded,
+                                               std::string_view wanted)
     {
         MCLogistics& logistics = *GlobalLog();
         const std::vector<std::shared_ptr<MCLogWarrior>>& spares = logistics.WarriorList->Warriors;
+        const auto fits = [wanted](const MCLogWarrior& warrior, bool named)
+        { return !named || warrior.Callsign == wanted; };
 
-        if (const auto fit = std::ranges::find_if(
-                spares, [](const std::shared_ptr<MCLogWarrior>& warrior)
-                { return warrior->WarriorStatus != MCLogWarrior::StatusKilled && warrior->Health > 0; });
-            fit != spares.end())
+        // The named one, then any.
+        for (const bool named : {true, false})
         {
-            return *fit;
-        }
-
-        for (const std::shared_ptr<MCLogMech>& mech : std::vector(logistics.ForceMechList->Mechs))
-        {
-            if (mech->PilotIndex >= 0 && !std::ranges::contains(fielded, std::static_pointer_cast<MCLogPart>(mech)))
+            if (named && wanted.empty())
             {
+                continue;
+            }
+
+            if (const auto spare = std::ranges::find_if(spares,
+                                                        [&](const std::shared_ptr<MCLogWarrior>& warrior)
+                                                        {
+                                                            return warrior->WarriorStatus !=
+                                                                       MCLogWarrior::StatusKilled &&
+                                                                   warrior->Health > 0 && fits(*warrior, named);
+                                                        });
+                spare != spares.end())
+            {
+                return *spare;
+            }
+
+            for (const std::shared_ptr<MCLogMech>& mech : std::vector(logistics.ForceMechList->Mechs))
+            {
+                std::shared_ptr<MCLogWarrior> aboard;
+
+                if (mech->PilotIndex < 0 || std::ranges::contains(fielded, std::static_pointer_cast<MCLogPart>(mech)) ||
+                    logistics.AssignedWarriorList->GetWarriorInfo(mech->PilotIndex, aboard) != 0 || aboard == nullptr ||
+                    !fits(*aboard, named))
+                {
+                    continue;
+                }
+
                 if (std::shared_ptr<MCLogWarrior> pilot = MCMechBay::PilotOut(*mech); pilot != nullptr)
                 {
                     logistics.NumberPilots();
@@ -5656,13 +6746,23 @@ namespace
             else
             {
                 // None for hire (a campaign's first missions): the company's own, as a player would crew it.
-                warrior = SpareWarrior(fielded);
+                warrior = SpareWarrior(fielded, unit.Pilot);
                 std::cout << std::format("  none for hire: the company's {} aboard\n",
                                          warrior != nullptr ? warrior->Callsign : std::string("(none)"));
             }
 
             REQUIRE(warrior != nullptr);
             unit.Pilot = warrior->Callsign;
+
+            // The reference's MechWarrior's state, given to co-op's of the same name; else this one's, written for it.
+            if (unit.Campaign.has_value())
+            {
+                GivePilotState(*warrior, *unit.Campaign);
+            }
+            else
+            {
+                unit.Campaign = PilotStateOf(*warrior);
+            }
 
             screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
             MCTestGame::RunFrame(FixedFrameSeconds);
@@ -5741,6 +6841,8 @@ namespace
         return open;
     }
 
+    void BeginDropped(MCCampaignScreen& screen, const std::function<void()>& frame);
+
     /// <summary>
     /// <paramref name="units"/> into the drop in turn, on BRIEFING, then BEGIN MISSION, and the mission's load in
     /// <paramref name="frame"/>s.
@@ -5757,6 +6859,12 @@ namespace
             CHECK(MCDeploy::Send(*unit, std::nullopt) == MCDeploy::MCRefusal::None);
         }
 
+        BeginDropped(screen, frame);
+    }
+
+    /// <summary>BEGIN MISSION on the drop made, and the mission's load in <paramref name="frame"/>s.</summary>
+    void BeginDropped(MCCampaignScreen& screen, const std::function<void()>& frame)
+    {
         frame();
 
         if (!MCDeploy::CanBegin())
@@ -5777,6 +6885,25 @@ namespace
             },
             frame);
         CHECK(MCTestGuest::DialogText().empty());
+    }
+
+    /// <summary>
+    /// <paramref name="drop"/>'s units each into its slot, on BRIEFING, then BEGIN MISSION, and the mission's load in
+    /// <paramref name="frame"/>s.
+    /// </summary>
+    void DropAndBegin(MCCampaignScreen& screen, std::span<const std::pair<std::shared_ptr<MCLogPart>, size_t>> drop,
+                      const std::function<void()>& frame)
+    {
+        screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
+        frame();
+
+        for (const auto& [unit, slot] : drop)
+        {
+            CHECK(MCDeploy::Lift(*unit) == MCDeploy::MCRefusal::None);
+            CHECK(MCDeploy::Place(*unit, slot) == MCDeploy::MCRefusal::None);
+        }
+
+        BeginDropped(screen, frame);
     }
 
     /// <summary>The store's 'Mechs each shown as their first variant (A), as a match's store shows them.</summary>
@@ -6353,6 +7480,10 @@ namespace
                 std::array<int32_t, 1> parts{partId};
                 MultiPlayer()->SendPlayerOrder(order, false, parts, {}, false);
             }
+            else if ((SweepLagFrames > 0 || !SweepTaken.empty()) && InSecondLance(partId))
+            {
+                HoldOrder(partId, order);
+            }
             else
             {
                 MCTacticalOrder own = order;
@@ -6712,6 +7843,392 @@ namespace
                                         mostAt, mostCar, last, lastTime, lastCar);
     }
 
+    /// <summary>
+    /// A unit's number in a run's trace and hits: the mission's (MCCoopIds::ToScript), the same in single player and
+    /// co-op for the mission's own units and the host's lance.
+    /// </summary>
+    int32_t SweepUnitId(const MCGameObject& object)
+    {
+        return MCCoopIds::ToScript(static_cast<int32_t>(object.PartId));
+    }
+
+    /// <summary>A unit's pilot's last target as SweepUnitId has it; -1 for none.</summary>
+    int32_t SweepTargetId(MCMover& mover)
+    {
+        const std::shared_ptr<MCMechWarrior> pilot = mover.GetPilot();
+        const std::shared_ptr<MCGameObject> target = pilot != nullptr ? pilot->LastTarget.lock() : nullptr;
+        return target != nullptr ? SweepUnitId(*target) : -1;
+    }
+
+    /// <summary>A unit's name in a run's lines: its chassis or vehicle's, a word.</summary>
+    std::string SweepUnitName(MCMover& mover)
+    {
+        std::string name(mover.GetIfaceName());
+        std::ranges::replace(name, ' ', '_');
+        return name.empty() ? std::string("-") : name;
+    }
+
+    /// <summary>What a unit has left of its armor, structure and (an Elemental's) health: what a hit takes.</summary>
+    float SweepUnitHealth(MCMover& mover)
+    {
+        float health = 0.0f;
+
+        for (const MCBodyLocation& location : mover.Body)
+        {
+            health += location.CurInternalStructure;
+        }
+
+        for (const MCArmorLocation& location : mover.Armor)
+        {
+            health += location.CurArmor;
+        }
+
+        if (mover.ObjectClass == MCObjectClass::Elemental)
+        {
+            health += static_cast<float>(static_cast<MCElemental&>(mover).CurHealth);
+        }
+
+        return health;
+    }
+
+    /// <summary>The movers of a run, by part, each frame (the mission's own, every player's, held parts).</summary>
+    template <typename F> void ForEachSweepUnit(F&& each)
+    {
+        for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
+        {
+            if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId); mover != nullptr)
+            {
+                each(*mover);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The hits each unit took on this game, when and from whom (its pilot's attacker noted then, as SweepUnitId has it;
+    /// "?" none: a script's strike, or a guest's hit from the host), and when it was disabled and destroyed: so an end
+    /// that differs is traced to the first unit that died otherwise.
+    /// </summary>
+    class MCSweepHits
+    {
+    public:
+        /// <summary>Notes each unit's health, a frame's: a hit when it fell since the last frame.</summary>
+        void Note()
+        {
+            ForEachSweepUnit(
+                [this](MCMover& mover)
+                {
+                    const int32_t id = SweepUnitId(mover);
+                    const float health = SweepUnitHealth(mover);
+                    auto [unit, made] = Units.try_emplace(id, MCUnit{.Name = SweepUnitName(mover), .Health = health});
+                    MCUnit& tracked = unit->second;
+
+                    if (!made && health < tracked.Health)
+                    {
+                        const std::string by = Attacker(mover);
+
+                        if (!tracked.Hits.empty() && tracked.Hits.back().Time == ScenarioTime &&
+                            tracked.Hits.back().By == by)
+                        {
+                            tracked.Hits.back().Count++;
+                        }
+                        else
+                        {
+                            tracked.Hits.push_back({.Time = ScenarioTime, .By = by});
+                        }
+                    }
+
+                    tracked.Health = health;
+
+                    if (mover.IsDisabled() != 0 && !tracked.Disabled.has_value())
+                    {
+                        tracked.Disabled = ScenarioTime;
+                    }
+
+                    if (mover.IsDestroyed() != 0 && !tracked.Destroyed.has_value())
+                    {
+                        tracked.Destroyed = ScenarioTime;
+                    }
+                });
+        }
+
+        /// <summary>
+        /// A line for each unit hit or down: "id name hits N: time/attacker[xK] ...; disabled T; destroyed T", by id.
+        /// </summary>
+        std::string Lines() const
+        {
+            std::string lines;
+
+            for (const auto& [id, unit] : Units)
+            {
+                if (unit.Hits.empty() && !unit.Disabled.has_value() && !unit.Destroyed.has_value())
+                {
+                    continue;
+                }
+
+                int32_t hits = 0;
+                std::string list;
+
+                for (const MCHit& hit : unit.Hits)
+                {
+                    hits += hit.Count;
+                    list += std::format(" {:.1f}/{}{}", hit.Time, hit.By,
+                                        hit.Count > 1 ? std::format("x{}", hit.Count) : std::string());
+                }
+
+                lines += std::format("{} {} hits {}:{}", id, unit.Name, hits, list);
+                lines += unit.Disabled.has_value() ? std::format("; disabled {:.1f}", *unit.Disabled) : "";
+                lines += unit.Destroyed.has_value() ? std::format("; destroyed {:.1f}", *unit.Destroyed) : "";
+                lines += "\n";
+            }
+
+            return lines;
+        }
+
+    private:
+        struct MCHit
+        {
+            float Time = 0.0f;
+            std::string By;
+            int32_t Count = 1;
+        };
+
+        struct MCUnit
+        {
+            std::string Name;
+            float Health = 0.0f;
+            std::vector<MCHit> Hits;
+            std::optional<float> Disabled;
+            std::optional<float> Destroyed;
+        };
+
+        /// <summary>
+        /// The attacker <paramref name="mover"/>'s pilot noted last, if within <see cref="AttackerSeconds"/> (its record
+        /// is made as a shot is fired, so a missile hits frames after it); "?" for none (artillery, a mine, the script).
+        /// </summary>
+        std::string Attacker(MCMover& mover) const
+        {
+            const std::shared_ptr<MCMechWarrior> pilot = mover.GetPilot();
+
+            if (pilot == nullptr)
+            {
+                return "?";
+            }
+
+            const auto latest = std::ranges::max_element(pilot->Attackers, {}, &MCAttackerRec::LastTime);
+
+            if (latest == pilot->Attackers.end() || latest->LastTime < ScenarioTime - AttackerSeconds)
+            {
+                return "?";
+            }
+
+            return std::to_string(MCCoopIds::ToScript(static_cast<int32_t>(latest->AttackerId)));
+        }
+
+        /// <summary>How long, in the mission's seconds, a shot can fly before it hits.</summary>
+        static constexpr float AttackerSeconds = 4.0f;
+
+        std::map<int32_t, MCUnit> Units;
+    };
+
+    /// <summary>How often, in the mission's seconds, a run's trace notes every unit outside its detail's seconds.</summary>
+    constexpr float SweepTraceSeconds = 1.0f;
+
+    /// <summary>
+    /// A run's trace, a file of this game's (the workspace's "Same battle" notes: whether a co-op host plays single
+    /// player's battle, and where they part): each frame its number, the mission's time, the turn, the dice's state and a
+    /// digest of every unit (its number, exact place, status, state as co-op's digest has it, its pilot's status, order
+    /// and target), alike from frame to frame only where the battles are; every unit's line once a second, or each
+    /// frame in the detail's seconds: its number, name, place, status, health, pilot's status, order and target (in the
+    /// detail's, its pilot's way, a 'Mech's legs' gesture and its state as co-op's digest has it too); and each new order a unit takes, when (its
+    /// code and target).
+    /// </summary>
+    class MCSweepTrace
+    {
+    public:
+        MCSweepTrace(const std::filesystem::path& path, std::optional<std::pair<float, float>> detail)
+            : File(path), Detail(detail)
+        {
+        }
+
+        /// <summary>Notes this frame's line, and the units' when they are due.</summary>
+        void Note()
+        {
+            uint64_t digest = 0;
+            const bool detailed = Detail.has_value() && ScenarioTime >= Detail->first && ScenarioTime <= Detail->second;
+            const bool due = detailed || ScenarioTime >= NextUnits;
+            std::string units;
+            std::string orders;
+
+            ForEachSweepUnit(
+                [&](MCMover& mover)
+                {
+                    const std::shared_ptr<MCMechWarrior> pilot = mover.GetPilot();
+                    const int32_t pilotStatus = pilot != nullptr ? pilot->Status : -1;
+                    const int32_t order = pilot != nullptr ? static_cast<int32_t>(pilot->CurTacOrder.Code) : -1;
+                    const int32_t target = SweepTargetId(mover);
+                    const uint32_t state = MCCoopUnitDigest(MCCoopStateOf(mover, 0));
+                    uint64_t unit = Mix(0, static_cast<uint64_t>(SweepUnitId(mover)));
+                    unit = Mix(unit, std::bit_cast<uint32_t>(mover.Position.X));
+                    unit = Mix(unit, std::bit_cast<uint32_t>(mover.Position.Y));
+                    unit = Mix(unit, std::bit_cast<uint32_t>(mover.Position.Z));
+                    unit = Mix(unit, static_cast<uint64_t>(mover.Status));
+                    unit = Mix(unit, state);
+                    unit = Mix(unit, static_cast<uint64_t>(pilotStatus));
+                    unit = Mix(unit, static_cast<uint64_t>(order));
+                    unit = Mix(unit, static_cast<uint64_t>(target));
+                    // A sum: the same whatever order the units come in.
+                    digest += unit;
+
+                    // Each new order a unit takes, when it takes it and when it was given (its time): how late a
+                    // guest's reaches the host. Single player's orders have no number, so a new one is told by its time.
+                    if (pilot != nullptr)
+                    {
+                        const MCTacticalOrder& taken = pilot->CurTacOrder;
+                        const std::shared_ptr<MCGameObject> aim = taken.Target.lock();
+                        const int32_t aimId = aim != nullptr ? SweepUnitId(*aim) : -1;
+                        const SweepOrder now{taken.Id, std::bit_cast<uint32_t>(taken.Time), order, aimId};
+                        const auto [last, made] = Orders.try_emplace(SweepUnitId(mover), now);
+
+                        if (made || last->second != now)
+                        {
+                            last->second = now;
+                            orders += std::format("o {:.4f} {} {} {} {:.4f}\n", ScenarioTime, SweepUnitId(mover), order,
+                                                  aimId, taken.Time);
+                        }
+                    }
+
+                    if (due)
+                    {
+                        units += std::format("u {:.3f} {} {} {:.{}f} {:.{}f} {} {:.1f} {} {} {}", ScenarioTime,
+                                             SweepUnitId(mover), SweepUnitName(mover), mover.Position.X,
+                                             detailed ? 4 : 1, mover.Position.Y, detailed ? 4 : 1, mover.Status,
+                                             SweepUnitHealth(mover), pilotStatus, order, target);
+                        units += detailed && pilot != nullptr ? PathState(*pilot) : std::string();
+                        units += detailed ? LegsState(mover) : std::string();
+                        units += detailed ? " state " + MCCoopDescribe(MCCoopStateOf(mover, 0)) : std::string();
+                        units += "\n";
+                    }
+                });
+
+            if (Frame == 0)
+            {
+                File << Pilots();
+            }
+
+            File << std::format("f {} {:.4f} {} {:08x} {:016x}\n", Frame++, ScenarioTime, Turn, MCPort::RandState(),
+                                digest)
+                 << units << orders;
+
+            if (due && !detailed)
+            {
+                NextUnits = ScenarioTime + SweepTraceSeconds;
+            }
+        }
+
+    private:
+        /// <summary>
+        /// A 'Mech's legs, for the detail's lines (its steps' lengths follow their gestures' frames): " legs <gesture>
+        /// goal <gesture to move to> frame <frame> time <time into the gesture>"; nothing for another unit.
+        /// </summary>
+        static std::string LegsState(const MCMover& mover)
+        {
+            if (mover.ObjectClass != MCObjectClass::BattleMech || mover.Appearance == nullptr)
+            {
+                return {};
+            }
+
+            const auto& actor = static_cast<const MCMechActor&>(*mover.Appearance);
+            return std::format(" legs {} goal {} frame {} time {:.4f}", actor.CurrentGesture, actor.GestureGoal,
+                               actor.CurrentFrame[MCMechPart::Legs], actor.CurrentTime[MCMechPart::Legs]);
+        }
+
+        /// <summary>
+        /// A pilot's way, for the detail's lines: " move <state> global <step>/<steps> path <step>/<steps> goal <x> <y>
+        /// asked <whether a path is asked for> run <run> yield <state>".
+        /// </summary>
+        static std::string PathState(const MCMechWarrior& pilot)
+        {
+            const MCMoveOrders& move = pilot.MoveOrders;
+            const MCMovePath* path = move.Path[0].get();
+            return std::format(" move {} global {}/{} path {}/{} goal {:.1f} {:.1f} asked {} run {} yield {}",
+                               std::to_underlying(move.MoveState), move.CurGlobalStep, move.NumGlobalSteps,
+                               path != nullptr ? path->CurStep : -1, path != nullptr ? path->NumSteps : -1,
+                               move.GoalLocation.X, move.GoalLocation.Y, pilot.MovePathRequest.expired() ? 0 : 1,
+                               move.Run, move.YieldState);
+        }
+
+        /// <summary>
+        /// The pilots as the battle starts, a line each: "p <unit> <pilot's name> <brain's module> <brain's next run>
+        /// <combat's> <movement's> <skills>" (its four skills, gunnery fourth); and "n <pilots made so far> braking
+        /// <version>" (each pilot's first runs are spread by its number; the mechs' braking, MechBraking's version, 0 for
+        /// none, changes their strides).
+        /// </summary>
+        static std::string Pilots()
+        {
+            std::string lines = std::format("n {} braking {}\n", MCMechWarrior::NumWarriors, MCMechBrakingVersion());
+            ForEachSweepUnit(
+                [&lines](MCMover& mover)
+                {
+                    const std::shared_ptr<MCMechWarrior> pilot = mover.GetPilot();
+
+                    if (pilot != nullptr)
+                    {
+                        std::string name = pilot->Name;
+                        std::ranges::replace(name, ' ', '_');
+                        std::string skills;
+
+                        for (const int8_t skill : pilot->Skills)
+                        {
+                            skills += std::format("{}{}", skills.empty() ? "" : ",", static_cast<int32_t>(skill));
+                        }
+
+                        lines +=
+                            std::format("p {} {} {} {:.4f} {:.4f} {:.4f} {}\n", SweepUnitId(mover), name,
+                                        pilot->Brain != nullptr ? pilot->Brain->Handle() : -1, pilot->BrainUpdateTime,
+                                        pilot->CombatUpdateTime, pilot->MovementUpdateTime, skills);
+                    }
+                });
+            return lines;
+        }
+
+        static uint64_t Mix(uint64_t hash, uint64_t value)
+        {
+            // splitmix64's step over the hash and the value.
+            uint64_t z = hash + value + 0x9e3779b97f4a7c15ull;
+            z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+            z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+            return z ^ (z >> 31);
+        }
+
+        std::ofstream File;
+        std::optional<std::pair<float, float>> Detail;
+        int64_t Frame = 0;
+        float NextUnits = 0.0f;
+        /// <summary>An order as the trace tells one from the next: its number, time (exact), code and target.</summary>
+        using SweepOrder = std::tuple<int32_t, uint32_t, int32_t, int32_t>;
+        /// <summary>Each unit's last order, by SweepUnitId.</summary>
+        std::map<int32_t, SweepOrder> Orders;
+    };
+
+    /// <summary>The detail's seconds (SweepDetailOption) of this run, as "from-to"; none without them.</summary>
+    std::optional<std::pair<float, float>> SweepDetail()
+    {
+        const std::optional<std::string_view> detail = MCTest::Option(SweepDetailOption);
+
+        if (!detail.has_value())
+        {
+            return std::nullopt;
+        }
+
+        const size_t dash = detail->find('-');
+        REQUIRE(dash != std::string_view::npos);
+        // strtod: from_chars reads no floats on the macOS the build targets.
+        const std::string from(detail->substr(0, dash));
+        const std::string to(detail->substr(dash + 1));
+        return std::pair(static_cast<float>(std::strtod(from.c_str(), nullptr)),
+                         static_cast<float>(std::strtod(to.c_str(), nullptr)));
+    }
+
     /// <summary>What a sweep run came to: its objectives' steps, when each came, its result, its time and frames.</summary>
     struct MCSweepRun
     {
@@ -6729,13 +8246,16 @@ namespace
         /// <summary>What its train cars did, and where they were (MCSweepTrains::Line, Places).</summary>
         std::string Trains;
         std::string TrainPlaces;
+        /// <summary>Each unit's hits and end (MCSweepHits::Lines).</summary>
+        std::string Hits;
     };
 
     /// <summary>
     /// Plays this game's part of the mission on the sweep's orders, its frames by <paramref name="frame"/>, until the
     /// mission ends, <paramref name="cap"/> seconds into it or <paramref name="stop"/>.
     /// </summary>
-    MCSweepRun PlaySweep(const std::function<void()>& frame, float cap, const std::function<bool()>& stop)
+    MCSweepRun PlaySweep(const std::function<void()>& frame, float cap, const std::function<bool()>& stop,
+                         const std::filesystem::path& trace)
     {
         const int32_t commander = HomeCommander()->GetId();
 
@@ -6753,11 +8273,19 @@ namespace
         MCSweepElementals elementals;
         MCSweepTrains trains;
         MCSweepWithdrawals withdrawals;
+        MCSweepHits hits;
+        MCSweepTrace traced(trace, SweepDetail());
         std::vector<uint32_t> last;
         float nextOrders = 0.0f;
+        std::cout << std::format("  the battle starts at {:.4f} s, turn {}, dice {:08x}\n", ScenarioTime, Turn,
+                                 MCPort::RandState());
+        traced.Note();
+        hits.Note();
 
         while (ScenarioResult == 0 && ScenarioTime < cap && !stop())
         {
+            TakeLaggedOrders();
+
             if (ScenarioTime >= nextOrders)
             {
                 OrderSweep(commander);
@@ -6774,9 +8302,12 @@ namespace
                                          ScenarioTime);
                 run.Result = SweepSessionLost;
                 run.Time = ScenarioTime;
+                run.Hits = hits.Lines();
                 return run;
             }
 
+            traced.Note();
+            hits.Note();
             elementals.Note();
             trains.Note();
             withdrawals.Note();
@@ -6798,6 +8329,7 @@ namespace
         run.Trains = trains.Line();
         run.Withdrawn = withdrawals.Line();
         run.TrainPlaces = trains.Places();
+        run.Hits = hits.Lines();
         std::cout << std::format(
             "  the mission ended {} at {:.0f} s ({} frames), {} objective steps; up {}; elementals {}; trains {}; "
             "withdrawn {}\n",
@@ -6834,15 +8366,79 @@ namespace
         return keyed;
     }
 
-    /// <summary>The force's lines in a run's file: "unit" then its kind (M or V), name, MechWarrior and tons, by tabs.</summary>
+    /// <summary>A force line's fields (ForceLines).</summary>
+    constexpr size_t ForceFields = 7;
+    /// <summary>A MechWarrior's campaign state's values in a force line: three skill sets, the skill points and wounds.</summary>
+    constexpr size_t CampaignValues = 4 * MCLogWarrior::NumSkills + 1;
+
+    /// <summary>
+    /// MechWarrior state <paramref name="pilot"/> in a force line: its skills, original and starting skills, skill points
+    /// (each float as written, exact) and wounds, by commas.
+    /// </summary>
+    std::string CampaignText(const MCDeployPilot& pilot)
+    {
+        std::string text;
+
+        for (const auto* skills : {&pilot.Skills, &pilot.OriginalSkills, &pilot.StartingSkills})
+        {
+            for (const char skill : *skills)
+            {
+                text += std::format("{},", static_cast<int32_t>(skill));
+            }
+        }
+
+        for (const float points : pilot.SkillPoints)
+        {
+            text += std::format("{},", points);
+        }
+
+        return text + std::format("{}", pilot.Wounds);
+    }
+
+    /// <summary>The MechWarrior state in force line field <paramref name="text"/> (CampaignText).</summary>
+    MCDeployPilot ReadCampaignText(std::string_view text)
+    {
+        std::vector<std::string> values;
+
+        for (auto value : std::views::split(text, ','))
+        {
+            values.emplace_back(value.begin(), value.end());
+        }
+
+        REQUIRE_EQ(values.size(), CampaignValues);
+        MCDeployPilot pilot;
+        size_t at = 0;
+
+        for (auto* skills : {&pilot.Skills, &pilot.OriginalSkills, &pilot.StartingSkills})
+        {
+            for (char& skill : *skills)
+            {
+                skill = static_cast<char>(std::stoi(values[at++]));
+            }
+        }
+
+        for (float& points : pilot.SkillPoints)
+        {
+            points = std::stof(values[at++]);
+        }
+
+        pilot.Wounds = static_cast<uint8_t>(std::stoi(values[at]));
+        return pilot;
+    }
+
+    /// <summary>
+    /// The force's lines in a run's file: "unit" then its kind (M or V), name, MechWarrior, tons, whether the mission
+    /// requires it and its MechWarrior's campaign state (CampaignText, "-" for none), by tabs.
+    /// </summary>
     std::string ForceLines(std::span<const MCSweepUnit> units)
     {
         std::string lines;
 
         for (const MCSweepUnit& unit : units)
         {
-            lines += std::format("unit\t{}\t{}\t{}\t{}\t{}\n", unit.Vehicle ? 'V' : 'M', unit.Name,
-                                 unit.Pilot.empty() ? "-" : unit.Pilot, unit.Tons, unit.Required ? "required" : "-");
+            lines += std::format("unit\t{}\t{}\t{}\t{}\t{}\t{}\n", unit.Vehicle ? 'V' : 'M', unit.Name,
+                                 unit.Pilot.empty() ? "-" : unit.Pilot, unit.Tons, unit.Required ? "required" : "-",
+                                 unit.Campaign.has_value() ? CampaignText(*unit.Campaign) : std::string("-"));
         }
 
         return lines;
@@ -6868,12 +8464,16 @@ namespace
                 fields.emplace_back(part.begin(), part.end());
             }
 
-            REQUIRE_EQ(fields.size(), 6u);
+            // A reference made before the MechWarriors' state was written has six fields.
+            REQUIRE((fields.size() == ForceFields - 1 || fields.size() == ForceFields));
             units.push_back(MCSweepUnit{.Vehicle = fields[1] == "V",
                                         .Name = fields[2],
                                         .Pilot = fields[3] == "-" ? std::string() : fields[3],
                                         .Tons = std::stoi(fields[4]),
-                                        .Required = fields[5] == "required"});
+                                        .Required = fields[5] == "required",
+                                        .Campaign = fields.size() == ForceFields && fields[6] != "-"
+                                                        ? std::optional(ReadCampaignText(fields[6]))
+                                                        : std::nullopt});
         }
 
         return units;
@@ -6894,6 +8494,16 @@ namespace
     std::filesystem::path ReferencePath(const MCSweepSetup& setup)
     {
         return setup.Out / std::format("{}-sp.txt", setup.Mission);
+    }
+
+    /// <summary>
+    /// A run's file of <paramref name="kind"/> ("trace": MCSweepTrace's; "hits": MCSweepHits::Lines) from this game, the
+    /// host's or single player's, or a guest's in its <paramref name="seat"/>: "mission-play[-guestN]-kind.txt".
+    /// </summary>
+    std::filesystem::path SweepRunFile(const MCSweepSetup& setup, std::optional<size_t> seat, std::string_view kind)
+    {
+        return setup.Out / std::format("{}-{}{}-{}.txt", setup.Mission, SweepPlayNames[static_cast<size_t>(setup.Play)],
+                                       seat.has_value() ? std::format("-guest{}", *seat) : std::string(), kind);
     }
 
     /// <summary>The campaign master <paramref name="mission"/> is played in and its place there.</summary>
@@ -6922,9 +8532,124 @@ namespace
     }
 
     /// <summary>
+    /// Seat <paramref name="seat"/>'s units of <paramref name="players"/>': the reference's force dealt in turn (unit i to
+    /// seat i mod players), as many as the players at least (a unit each where the drop's weight gives fewer: 4-1).
+    /// </summary>
+    std::vector<MCSweepUnit> SeatUnits(std::span<const MCSweepUnit> force, size_t players, size_t seat)
+    {
+        std::vector<MCSweepUnit> units;
+        const size_t count = std::max(force.size(), players);
+
+        for (size_t unit = seat; unit < count; unit += players)
+        {
+            units.push_back(force[unit % force.size()]);
+        }
+
+        return units;
+    }
+
+    /// <summary>
+    /// The four drop places of <paramref name="mission"/>'s first zone as co-op reads them (MCLogistics::GetCurrentMission),
+    /// a lance's: single player reads only the slots its player may fill, and co-op's zone beside it (MCCoopBesideZone)
+    /// is placed past all four (on 1-1, with two to fill, 71 world units further than past single player's).
+    /// </summary>
+    std::array<MCLogistics::DeploySlotInfo, MCLogistics::LanceSlots> CoopZonePlaces(std::string_view mission)
+    {
+        MCFitIniFile file;
+        REQUIRE_EQ(file.Open(GamePath(MissionPath, mission, ".fit")), NO_ERR);
+        REQUIRE_EQ(file.SeekBlock("DropZone0"), NO_ERR);
+        std::array<MCLogistics::DeploySlotInfo, MCLogistics::LanceSlots> places{};
+
+        for (size_t slot = 0; slot < places.size(); slot++)
+        {
+            places[slot].OffsetX = file.Read<float>(std::format("OffsetX{}", slot)).value_or(0.0f);
+            places[slot].OffsetY = file.Read<float>(std::format("OffsetY{}", slot)).value_or(0.0f);
+            places[slot].Rotation = file.Read<float>(std::format("Rotation{}", slot)).value_or(0.0f);
+        }
+
+        return places;
+    }
+
+    /// <summary>
+    /// The split play's drop (MCSweepPlay::Split): each of the reference's units in the slot co-op's seat dealt it would
+    /// fill, as single player's force (the seat's lance, in the order dealt), with the second lance's places where co-op
+    /// drops a guest's: the mission's second zone, else beside its first (MCCoopBesideZone; single player has none
+    /// there). Its units bought (or the mission's required ones), the drop's weight raised to them where the mission's
+    /// gives less, as co-op's (4-1).
+    /// </summary>
+    /// <returns>The units and their slots, in turn; and the units' lines.</returns>
+    std::pair<std::vector<std::pair<std::shared_ptr<MCLogPart>, size_t>>, std::vector<MCSweepUnit>> SplitDrop(
+        MCCampaignScreen& screen, const MCSweepSetup& setup, std::span<const std::shared_ptr<MCLogPart>> required)
+    {
+        const std::vector<MCSweepUnit> force = ReadForce(ReferencePath(setup));
+        REQUIRE(!force.empty());
+        MCLogistics& logistics = *GlobalLog();
+
+        if (logistics.ZoneMarks.Zones < 2)
+        {
+            // The first lance past the zones: a step beside it (MCCoopLancesBeside's lance 1 of one zone).
+            const MCCoopLance beside =
+                MCCoopBesideZone(logistics.DropZonePositions[0], CoopZonePlaces(setup.Mission), 1);
+            logistics.DropZonePositions[1] = beside.Zone;
+            logistics.DeploySlotPlacements[1] = beside.Places;
+        }
+
+        std::vector<std::pair<MCSweepUnit, size_t>> dealt;
+        int32_t tons = 0;
+
+        for (size_t seat = 0; seat < setup.Players; seat++)
+        {
+            const std::vector<MCSweepUnit> units = SeatUnits(force, setup.Players, seat);
+
+            for (size_t place = 0; place < units.size(); place++)
+            {
+                const size_t slot = seat * MCDeploy::GroupSlots + place;
+                logistics.LocalDropSlot[slot] = true;
+                dealt.emplace_back(units[place], slot);
+                tons += units[place].Tons;
+            }
+        }
+
+        if (MaxDeployTonnage < tons)
+        {
+            std::cout << std::format("  the drop's weight raised from {} to {} tons, as co-op's\n", MaxDeployTonnage,
+                                     tons);
+            MaxDeployTonnage = tons;
+        }
+
+        std::vector<MCSweepUnit> bought;
+
+        for (const auto& [unit, slot] : dealt)
+        {
+            if (!unit.Required)
+            {
+                bought.push_back(unit);
+            }
+        }
+
+        const std::vector<std::shared_ptr<MCLogPart>> fielded = FieldUnits(screen, bought);
+        std::vector<std::pair<std::shared_ptr<MCLogPart>, size_t>> drop;
+        std::vector<MCSweepUnit> lines;
+        size_t nextBought = 0;
+        size_t nextRequired = 0;
+
+        for (const auto& [unit, slot] : dealt)
+        {
+            REQUIRE(unit.Required ? nextRequired < required.size() : nextBought < fielded.size());
+            drop.emplace_back(unit.Required ? required[nextRequired++] : fielded[nextBought], slot);
+            lines.push_back(unit.Required ? unit : bought[nextBought++]);
+            std::cout << std::format("  {} to slot {}\n", lines.back().Name, slot);
+        }
+
+        return {drop, lines};
+    }
+
+    /// <summary>
     /// Single player's reference: a new campaign (the expansion's for its missions) at the mission, saved there and
     /// loaded back as LOAD GAME loads a save; the force chosen and bought, dropped and played on the sweep's orders in the
     /// game's own frames, the dice set at the mission's start; its force, steps and result written for the co-op runs.
+    /// The split play (MCSweepPlay::Split) drops the reference's force as co-op deals it (SplitDrop), its result in a file
+    /// of its own.
     /// </summary>
     void SweepSinglePlayer(const MCSweepSetup& setup)
     {
@@ -6975,22 +8700,37 @@ namespace
         }
 
         REQUIRE(required.size() < slots);
-        std::vector<MCSweepUnit> force = ChooseForce(screen, weight - requiredTons, slots - required.size());
-        std::vector<std::shared_ptr<MCLogPart>> fielded = FieldUnits(screen, force);
-        std::ranges::move(required, std::back_inserter(fielded));
-        std::ranges::move(requiredLines, std::back_inserter(force));
-        DropAndBegin(screen, fielded, FixedFrame);
+        std::vector<MCSweepUnit> force;
+
+        if (setup.Play == MCSweepPlay::Split)
+        {
+            auto [drop, lines] = SplitDrop(screen, setup, required);
+            force = std::move(lines);
+            DropAndBegin(screen, drop, FixedFrame);
+        }
+        else
+        {
+            force = ChooseForce(screen, weight - requiredTons, slots - required.size());
+            std::vector<std::shared_ptr<MCLogPart>> fielded = FieldUnits(screen, force);
+            std::ranges::move(required, std::back_inserter(fielded));
+            std::ranges::move(requiredLines, std::back_inserter(force));
+            DropAndBegin(screen, fielded, FixedFrame);
+        }
+
         MCPort::SeedRand(MissionDice);
         const auto wall = std::chrono::steady_clock::now();
-        const MCSweepRun run = PlaySweep(FixedFrame, setup.Cap, [] { return false; });
-        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall).count();
         std::filesystem::create_directories(setup.Out);
-        MCTwoGames::Say(ReferencePath(setup),
-                        std::format("mission {}\nplay sp\nweight {}\nslots {}\nsteps {}\nresult {}\ntime {:.0f}\n"
+        const MCSweepRun run =
+            PlaySweep(FixedFrame, setup.Cap, [] { return false; }, SweepRunFile(setup, std::nullopt, "trace"));
+        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall).count();
+        MCTwoGames::Say(SweepRunFile(setup, std::nullopt, "hits"), run.Hits);
+        MCTwoGames::Say(setup.Play == MCSweepPlay::Split ? setup.Out / std::format("{}-split.txt", setup.Mission)
+                                                         : ReferencePath(setup),
+                        std::format("mission {}\nplay {}\nweight {}\nslots {}\nsteps {}\nresult {}\ntime {:.0f}\n"
                                     "frames {}\nwall {:.0f}\nup {}\nelementals {}\ntrains {}\nwithdrawn {}\n{}",
-                                    setup.Mission, weight, slots, StepsText(run.Steps), run.Result, run.Time,
-                                    run.Frames, seconds, run.Up, run.Elementals, run.Trains, run.Withdrawn,
-                                    ForceLines(force)));
+                                    setup.Mission, SweepPlayNames[static_cast<size_t>(setup.Play)], weight, slots,
+                                    StepsText(run.Steps), run.Result, run.Time, run.Frames, seconds, run.Up,
+                                    run.Elementals, run.Trains, run.Withdrawn, ForceLines(force)));
     }
 }
 
@@ -7040,30 +8780,27 @@ namespace
     }
 
     /// <summary>
-    /// Seat <paramref name="seat"/>'s units of <paramref name="players"/>': the reference's force dealt in turn (unit i to
-    /// seat i mod players), as many as the players at least (a unit each where the drop's weight gives fewer: 4-1).
+    /// The units seat <paramref name="seat"/> fields in <paramref name="setup"/>'s play: the reference's force dealt
+    /// between the seats (SeatUnits); in the host's play (MCSweepPlay::Host) every one the host's, a guest's none.
     /// </summary>
-    std::vector<MCSweepUnit> SeatUnits(std::span<const MCSweepUnit> force, size_t players, size_t seat)
+    std::vector<MCSweepUnit> PlaySeatUnits(const MCSweepSetup& setup, std::span<const MCSweepUnit> force, size_t seat)
     {
-        std::vector<MCSweepUnit> units;
-        const size_t count = std::max(force.size(), players);
-
-        for (size_t unit = seat; unit < count; unit += players)
+        if (setup.Play == MCSweepPlay::Host)
         {
-            units.push_back(force[unit % force.size()]);
+            return seat == 0 ? std::vector<MCSweepUnit>(force.begin(), force.end()) : std::vector<MCSweepUnit>();
         }
 
-        return units;
+        return SeatUnits(force, setup.Players, seat);
     }
 
-    /// <summary>The co-op force's tons, every seat's units together (SeatUnits).</summary>
-    int32_t CoopForceTons(std::span<const MCSweepUnit> force, size_t players)
+    /// <summary>The co-op force's tons, every seat's units together (PlaySeatUnits).</summary>
+    int32_t CoopForceTons(const MCSweepSetup& setup, std::span<const MCSweepUnit> force)
     {
         int32_t tons = 0;
 
-        for (size_t seat = 0; seat < players; seat++)
+        for (size_t seat = 0; seat < setup.Players; seat++)
         {
-            for (const MCSweepUnit& unit : SeatUnits(force, players, seat))
+            for (const MCSweepUnit& unit : PlaySeatUnits(setup, force, seat))
             {
                 tons += unit.Tons;
             }
@@ -7073,9 +8810,9 @@ namespace
     }
 
     /// <summary>
-    /// The co-op briefing, this seat's <paramref name="units"/> bought and dropped, and the mission's load: the drop's
-    /// weight raised to the co-op force's <paramref name="forceTons"/> where the mission's gives less (SPEC-coop.md: 4-1's
-    /// 15 tons, a unit each; stage 2 makes it the game's own).
+    /// The co-op briefing, this seat's <paramref name="units"/> bought and dropped (or none: ready without), and the
+    /// mission's load: the drop's weight raised to the co-op force's <paramref name="forceTons"/> where the mission's gives
+    /// less (SPEC-coop.md: 4-1's 15 tons, a unit each; stage 2 makes it the game's own).
     /// </summary>
     void IntoSweepCoop(std::vector<MCSweepUnit> units, int32_t forceTons)
     {
@@ -7091,8 +8828,24 @@ namespace
             MaxDeployTonnage = forceTons;
         }
 
-        const std::vector<std::shared_ptr<MCLogPart>> fielded = FieldUnits(screen, units);
-        DropAndBegin(screen, fielded, SweepFrame);
+        if (!units.empty())
+        {
+            const std::vector<std::shared_ptr<MCLogPart>> fielded = FieldUnits(screen, units);
+            DropAndBegin(screen, fielded, SweepFrame);
+            return;
+        }
+
+        // None to field (a guest in the host's play): ready with no drop, as BEGIN MISSION readies one (MCDeploy::Begin),
+        // which a drop of no tons can't.
+        screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
+        SweepFrame();
+        MCDeploy::SetLocked(true);
+        MultiPlayer()->SendCoopDrop(0, 0, true);
+        MultiPlayer()->SendReadyForBattle();
+        MCTwoGames::PlayTo(
+            "the mission", [] { return MultiPlayer()->InMission && Scenario() != nullptr && !Scenario()->StartingUp; },
+            SweepFrame);
+        CHECK(MCTestGuest::DialogText().empty());
     }
 
     /// <summary>
@@ -7100,11 +8853,11 @@ namespace
     /// each where its number finds it; each player's lance (its commander's first group) as many units as its seat
     /// fields (the host's second group has the mission's held parts, WriteCoopHeldParts).
     /// </summary>
-    void CheckSweepLoaded(std::string_view mission, std::span<const MCSweepUnit> force, size_t players)
+    void CheckSweepLoaded(const MCSweepSetup& setup, std::span<const MCSweepUnit> force)
     {
         CHECK(MCCoopIds::InForce());
 
-        for (const auto& [partId, commander] : MissionComputerParts(mission))
+        for (const auto& [partId, commander] : MissionComputerParts(setup.Mission))
         {
             MCTest::Scope part(std::format("the mission's unit {}", partId));
             const std::shared_ptr<MCMover> mover = GetMoverFromPartId(MCCoopIds::FromScript(partId));
@@ -7112,7 +8865,7 @@ namespace
             CHECK_EQ(mover->GetCommanderId(), MCCoopIds::GameCommander(commander));
         }
 
-        for (size_t player = 0; player < players; player++)
+        for (size_t player = 0; player < setup.Players; player++)
         {
             size_t units = 0;
 
@@ -7124,7 +8877,7 @@ namespace
                 units += mover != nullptr && mover->GetCommanderId() == static_cast<int32_t>(player) ? 1 : 0;
             }
 
-            CHECK_EQ(units, SeatUnits(force, players, player).size());
+            CHECK_EQ(units, PlaySeatUnits(setup, force, player).size());
         }
     }
 
@@ -7229,15 +8982,17 @@ namespace
         MCTwoGames::PlayTo(
             "the host's room", [&folder] { return std::filesystem::exists(folder / CoopHostingSignal); }, SweepFrame);
         MCTestGuest::JoinFromLan(setup.Port, SweepNames[seat]);
-        IntoSweepCoop(SeatUnits(force, setup.Players, seat), CoopForceTons(force, setup.Players));
-        CheckSweepLoaded(setup.Mission, force, setup.Players);
+        IntoSweepCoop(PlaySeatUnits(setup, force, seat), CoopForceTons(setup, force));
+        CheckSweepLoaded(setup, force);
         MCTwoGames::Say(folder / std::vformat(SweepGuestUnitsFile, std::make_format_args(seat)), UnitsSeen());
         const std::shared_ptr<MCSweepTraffic> traffic =
             StartSweepPlay(setup.Play, GuestSeed + static_cast<uint32_t>(seat));
         MCPort::SeedRand(MissionDice);
         const float from = ScenarioTime;
-        const MCSweepRun run =
-            PlaySweep(SweepFrame, setup.Cap, [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
+        const MCSweepRun run = PlaySweep(
+            SweepFrame, setup.Cap, [] { return std::filesystem::exists(MCTwoGames::HostEnded); },
+            SweepRunFile(setup, seat, "trace"));
+        MCTwoGames::Say(SweepRunFile(setup, seat, "hits"), run.Hits);
         const MCMultiPlayer::MCCoopCheck check =
             MultiPlayer() != nullptr ? MultiPlayer()->CoopCheck : MCMultiPlayer::MCCoopCheck{};
         MCTwoGames::Say(folder / std::vformat(SweepGuestOutcomeFile, std::make_format_args(seat)),
@@ -7337,26 +9092,31 @@ namespace
         MCTwoGames::PlayTo("BEGIN PLANNING", [&screen] { return screen->Seen().CanBegin; }, SweepFrame);
         screen->PressBegin();
 
-        IntoSweepCoop(SeatUnits(force, setup.Players, 0), CoopForceTons(force, setup.Players));
-        CheckSweepLoaded(setup.Mission, force, setup.Players);
+        IntoSweepCoop(PlaySeatUnits(setup, force, 0), CoopForceTons(setup, force));
+        CheckSweepLoaded(setup, force);
+        // The battle starts at once, as single player's does: the guests' units are compared after it, with the host's at
+        // its start (waiting for them first started it frames later, each run its own number).
+        const std::string seen = UnitsSeen();
+        const std::shared_ptr<MCSweepTraffic> traffic = StartSweepPlay(setup.Play, HostSeed);
+        MCPort::SeedRand(MissionDice);
+        const float from = ScenarioTime;
+        const auto wall = std::chrono::steady_clock::now();
+        const MCSweepRun run = PlaySweep(SweepFrame, setup.Cap, guestEnded, SweepRunFile(setup, std::nullopt, "trace"));
+        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall).count();
+        MCTwoGames::Say(SweepRunFile(setup, std::nullopt, "hits"), run.Hits);
 
         for (size_t seat = 1; seat < setup.Players; seat++)
         {
             const std::filesystem::path units =
                 folder.Path() / std::vformat(SweepGuestUnitsFile, std::make_format_args(seat));
+            const MCTestGuest::PeerProcess& guest = *guests[seat - 1];
             MCTwoGames::PlayTo(
-                std::format("{}'s units", SweepNames[seat]), [&units] { return std::filesystem::exists(units); },
-                SweepFrame);
+                std::format("{}'s units", SweepNames[seat]),
+                [&units, &guest] { return std::filesystem::exists(units) || guest.Ended(); }, SweepFrame);
             std::ifstream theirs(units);
-            CHECK_EQ(std::string(std::istreambuf_iterator<char>(theirs), {}), UnitsSeen());
+            CHECK_EQ(std::string(std::istreambuf_iterator<char>(theirs), {}), seen);
         }
 
-        const std::shared_ptr<MCSweepTraffic> traffic = StartSweepPlay(setup.Play, HostSeed);
-        MCPort::SeedRand(MissionDice);
-        const float from = ScenarioTime;
-        const auto wall = std::chrono::steady_clock::now();
-        const MCSweepRun run = PlaySweep(SweepFrame, setup.Cap, guestEnded);
-        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall).count();
         const std::string ours = Outcome(MCScriptedRun{.Steps = run.Steps, .Result = run.Result});
         const bool asSinglePlayer =
             StepsText(run.Steps) == reference["steps"] && std::to_string(run.Result) == reference["result"];
@@ -7434,7 +9194,7 @@ namespace
             CHECK(asSinglePlayer);
         }
 
-        if (setup.Play == MCSweepPlay::Coop)
+        if (setup.Play == MCSweepPlay::Coop || setup.Play == MCSweepPlay::Host)
         {
             CHECK(!guestsAsked);
         }
@@ -7455,10 +9215,15 @@ namespace
 /// reference (written to <c>--coop-sweep-out</c>'s <c>&lt;mission&gt;-sp.txt</c>: its force, objectives' steps and
 /// result), <c>coop</c> two games on the loopback (<c>--coop-sweep-port</c>, 29063) fielding the reference's force
 /// between them, <c>lossy</c> the same with lost and late messages, <c>traffic</c> with <c>--coop-sweep-players</c> (2
-/// or 3) at the internet's update rates, counting each game's bytes; its games paced at <c>--coop-sweep-speed</c> (4)
-/// times the game's own; with <c>--coop-sweep-aim train</c> its orders shoot the train off its rails once near it
-/// before anything else. A co-op run writes <c>&lt;mission&gt;-&lt;play&gt;.txt</c> there and checks that its games end
-/// alike and as single player's did.
+/// or 3) at the internet's update rates, counting each game's bytes, <c>host</c> co-op clean with every unit the host's
+/// (single player's drop, no order through another game), <c>split</c> single player with the reference's force dropped
+/// as co-op deals it between two seats; its games paced at <c>--coop-sweep-speed</c> (4) times the game's own; with
+/// <c>--coop-sweep-aim train</c> its orders shoot the train off its rails once near it before anything else, with
+/// <c>--coop-sweep-lag frames</c> (split only) its second lance's taken that many frames late, as a co-op host takes a
+/// guest's, or with <c>--coop-sweep-lag-from file</c> when a co-op host took each (SweepLagFromOption). A co-op
+/// run writes <c>&lt;mission&gt;-&lt;play&gt;.txt</c> there and checks that its games end alike and as single player's
+/// did. Every run writes each game's trace and hits there (MCSweepTrace, MCSweepHits: "mission-play[-guestN]-trace.txt"
+/// and "-hits.txt"), each unit in every frame of <c>--coop-sweep-detail from-to</c>'s seconds.
 /// </summary>
 TEST_CASE_ISOLATED(SweepTestName)
 {
@@ -7507,8 +9272,26 @@ TEST_CASE_ISOLATED(SweepTestName)
     const std::optional<std::string_view> aim = MCTest::Option(SweepAimOption);
     REQUIRE((!aim.has_value() || *aim == SweepAimTrain));
     SweepAimsAtTrain = aim.has_value();
+    SweepLagFrames = 0;
+    SweepLagged.clear();
+    SweepTaken.clear();
+    SweepTakenNext.clear();
 
-    if (setup.Play == MCSweepPlay::Single)
+    if (const std::optional<std::string_view> lag = MCTest::Option(SweepLagOption); lag.has_value())
+    {
+        std::from_chars(lag->data(), lag->data() + lag->size(), SweepLagFrames);
+        REQUIRE(SweepLagFrames > 0);
+        REQUIRE(setup.Play == MCSweepPlay::Split);
+    }
+
+    if (const std::optional<std::string_view> from = MCTest::Option(SweepLagFromOption); from.has_value())
+    {
+        REQUIRE(SweepLagFrames == 0);
+        REQUIRE(setup.Play == MCSweepPlay::Split);
+        ReadTakenOrders(MCFileSystem::FromUtf8(*from));
+    }
+
+    if (setup.Play == MCSweepPlay::Single || setup.Play == MCSweepPlay::Split)
     {
         SweepSinglePlayer(setup);
         return;

@@ -113,6 +113,33 @@ namespace
         }
     }
 
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): MechWarrior
+    /// <paramref name="warrior"/> as its player's campaign has it, for a co-op deploy message.
+    /// </summary>
+    MCDeployPilot DeployPilotOf(const MCLogWarrior& warrior)
+    {
+        return {.Skills = warrior.Skills,
+                .OriginalSkills = warrior.OriginalSkills,
+                .StartingSkills = warrior.StartingSkills,
+                .SkillPoints = warrior.SkillPoints,
+                .Wounds = static_cast<uint8_t>(static_cast<int32_t>(warrior.Wounds))};
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): another player's MechWarrior
+    /// <paramref name="warrior"/>, made from its profile, takes its campaign's state from their deploy message.
+    /// </summary>
+    void TakeDeployPilot(MCLogWarrior& warrior, const MCDeployPilot& pilot)
+    {
+        warrior.Skills = pilot.Skills;
+        warrior.OriginalSkills = pilot.OriginalSkills;
+        warrior.StartingSkills = pilot.StartingSkills;
+        warrior.SkillPoints = pilot.SkillPoints;
+        warrior.SetWounds(static_cast<char>(pilot.Wounds));
+        warrior.CalcRank();
+    }
+
     /// <summary>Sends a message's bytes to every player.</summary>
     void SendToAll(std::vector<uint8_t>& bytes)
     {
@@ -408,12 +435,13 @@ namespace
     }
 
     /// <summary>
-    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): writes co-op seat pilot
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): writes co-op player's MechWarrior
     /// <paramref name="pilot"/>'s own profile for the start file's part <paramref name="partNumber"/>, as single
     /// player's start writes its pilots' (MCLogistics::PrepareScenario's "warr" profiles: its skills, wounds and
-    /// experience), the pilot's own file name left as it was; the profile's name, none when it wasn't written (logged).
+    /// experience as its player's campaign has them), the pilot's own file name left as it was; the profile's name, none
+    /// when it wasn't written (logged).
     /// </summary>
-    std::optional<std::string> WriteSeatPilot(MCLogWarrior& pilot, int32_t partNumber, size_t seat)
+    std::optional<std::string> WriteCoopPilotProfile(MCLogWarrior& pilot, int32_t partNumber)
     {
         std::string name = std::format("warr{:04}", partNumber);
         const std::string fileName = pilot.FileName;
@@ -422,8 +450,8 @@ namespace
 
         if (result != 0)
         {
-            SDL_Log("MCLogistics: co-op seat %zu's MechWarrior %s's profile %s wasn't written (%d)", seat,
-                    pilot.Callsign.c_str(), name.c_str(), result);
+            SDL_Log("MCLogistics: co-op MechWarrior %s's profile %s for part %d wasn't written (%d)",
+                    pilot.Callsign.c_str(), name.c_str(), partNumber, result);
             return std::nullopt;
         }
 
@@ -467,6 +495,27 @@ namespace
         const std::shared_ptr<MCFidpPlayer> player =
             held.Present ? MultiPlayer()->SessionManager->GetPlayer(held.Player) : nullptr;
         return player != nullptr ? std::optional(player->PlayerNumber) : std::nullopt;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md): the pilot of a player's 'Mech <paramref name="mech"/>: the
+    /// local player's in <paramref name="assigned"/> by its pilot index, another player's its network pilot.
+    /// </summary>
+    std::shared_ptr<MCLogWarrior> PlayersPilotOf(const MCLogMech& mech, const MCLogWarriorList& assigned)
+    {
+        if (!mech.LocalPart)
+        {
+            return mech.NetworkPilot.lock();
+        }
+
+        std::shared_ptr<MCLogWarrior> warrior;
+
+        if (mech.PilotIndex >= 0)
+        {
+            assigned.GetWarriorInfo(mech.PilotIndex, warrior);
+        }
+
+        return warrior;
     }
 
     /// <summary>
@@ -891,6 +940,14 @@ auto MCLogistics::SendAddMechMessage(const MCLogMech& mech, int lance, int slot)
     force.Items = DeployItems(*mech.Inventory);
     force.SeatUnit =
         CoopSeatUnit(ForceMechList->GetMechIndex(std::static_pointer_cast<const MCLogMech>(mech.shared_from_this())));
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): in co-op, its MechWarrior as this
+    // player's campaign has it, which every game's start file gives the pilot.
+    if (MCCoopIds::Played())
+    {
+        force.Pilot = DeployPilotOf(*pilot);
+    }
+
     std::vector<uint8_t> message = PackDeployForce(force);
     SendToAll(message);
 }
@@ -1307,10 +1364,11 @@ auto MCLogistics::CoopForceText(int32_t warriors, int32_t parts) -> MCCoopForce
     }
 
     MCTextStream out;
-    MCLogWarriorList& networkPilots = *MpWarriorList;
-    const int32_t numAssigned = AssignedWarriorList->GetWarriorCount();
-    // The players' pilots after the mission's, the local player's first; vehicles' crews after them.
-    int32_t numWarriors = WritePlayersWarriors(out, *AssignedWarriorList, networkPilots, warriors + 1) - 1;
+    // The players' pilots after the mission's, numbered as single player numbers its force's: by the drop's slots, each
+    // lance's in turn, a vehicle's crew in its slot's turn (the workspace's "Same battle" notes). Each pilot's first runs
+    // are spread by its number (MCMechWarrior's), so the host's units think on the frames single player's do; a match's
+    // numbering, its local player's pilots first, had them think on others.
+    int32_t numWarriors = warriors;
     TakeLocalDropSlots();
     const int32_t controlType = PlayersControlType();
     const uint32_t weaponBans = MCPlayedWeaponBans();
@@ -1329,6 +1387,23 @@ auto MCLogistics::CoopForceText(int32_t warriors, int32_t parts) -> MCCoopForce
                 continue;
             }
 
+            int32_t mechPilot = 0;
+
+            if (part->PartType == 1)
+            {
+                const std::shared_ptr<MCLogWarrior> pilot =
+                    PlayersPilotOf(static_cast<const MCLogMech&>(*part), *AssignedWarriorList);
+                Assert(pilot != nullptr, static_cast<uint32_t>(lance * LanceSlots + place),
+                       " A co-op drop slot's 'Mech has no pilot ");
+                mechPilot = ++numWarriors;
+                // Its own profile, as single player's start writes its pilots' (the workspace's "Same battle" notes: a
+                // match names its pilots' profiles, so the expansion's veterans fought with their first skills); a
+                // match's when it can't be written (logged).
+                const std::optional<std::string> profile = WriteCoopPilotProfile(*pilot, partNumber);
+                WriteWarriorBlock(out, mechPilot, profile.has_value() ? *profile : MatchProfileOf(*pilot),
+                                  PlayersBrain);
+            }
+
             WriteDropPart(out, *part,
                           {.PartNumber = partNumber,
                            .ControlType = controlType,
@@ -1339,7 +1414,7 @@ auto MCLogistics::CoopForceText(int32_t warriors, int32_t parts) -> MCCoopForce
                            .Zone = DropZonePositions[lance],
                            .Place = DeploySlotPlacements[lance][place],
                            .WeaponBans = weaponBans,
-                           .MechPilot = warriors + PlayersPilot(*part, networkPilots, numAssigned)},
+                           .MechPilot = mechPilot},
                           numWarriors);
             auto [group, made] = groups.try_emplace(part->CommanderID);
 
@@ -1471,10 +1546,13 @@ auto MCLogistics::CoopSeatsForceText(MCCoopSession& session, int32_t warriors, i
             if (mech)
             {
                 // Its MechWarrior's own profile, single player's way; its brain its own.
-                const std::optional<std::string> profile = WriteSeatPilot(*pilot, partNumber, *owner);
+                const std::optional<std::string> profile = WriteCoopPilotProfile(*pilot, partNumber);
 
                 if (!profile.has_value())
                 {
+                    SDL_Log("MCLogistics: co-op seat %zu's 'Mech %d (lance %zu, place %zu) left out: its MechWarrior "
+                            "has no profile",
+                            *owner, index, lance, place);
                     continue;
                 }
 
@@ -1602,6 +1680,14 @@ auto MCLogistics::AddMechFromNetworkMessage(MCLogMechList& list, const MCDeployF
     std::shared_ptr<MCLogWarrior> pilot;
     MpWarriorList->GetWarriorInfo(0, pilot);
     mech->NetworkPilot = pilot;
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op player's MechWarrior as
+    // their campaign has it, not its profile's.
+    if (force.Pilot.has_value() && pilot != nullptr && MCCoopIds::Played())
+    {
+        TakeDeployPilot(*pilot, *force.Pilot);
+    }
+
     ReadDeployItems(*mech, force);
     return mech;
 }

@@ -4,6 +4,7 @@
 #include "gui/MCUpdateDisplay.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCCoopSession.h"
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCCoopIds.h"
@@ -266,8 +267,16 @@ auto MCMissionEnd::Begin() -> void
 auto MCMissionEnd::Gather() -> MCMissionResults
 {
     const MCScenario& scenario = *Scenario();
-    return MultiPlayer() == nullptr ? GatherSinglePlayerResults(scenario, ScenarioResult)
-                                    : GatherMultiplayerResults(scenario);
+
+    if (MultiPlayer() == nullptr)
+    {
+        return GatherSinglePlayerResults(scenario, ScenarioResult);
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op campaign's MechWarriors gain
+    // experience as single player's pilots do; a match's pilots keep none.
+    MCCoopSession::GiveExperience(ScenarioResult);
+    return GatherMultiplayerResults(scenario);
 }
 
 auto MCMissionEnd::CommanderLines(const MCMissionResults& results) -> std::vector<MCCommanderLine>

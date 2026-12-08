@@ -1050,6 +1050,14 @@ public:
     /// </summary>
     void CheckCoopDrift();
 
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op guest's look for the host's last digest in
+    /// its own state, now: each unit and the objectives awaited that match are found. As each digest comes in (the
+    /// sweep of 42's s42-2: a guest behind the host took a digest and the next update's hits in one frame, its unit past
+    /// the digest's state by the frame's look) and each frame after, for MCCoopMatchSeconds.
+    /// </summary>
+    void MatchCoopDigest();
+
     /// <summary>Port-only (Redux HD): the digest of the scenario's objectives (MCCoopObjectivesDigest).</summary>
     static uint64_t CoopObjectivesDigest();
 

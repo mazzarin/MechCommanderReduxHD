@@ -48,6 +48,69 @@ namespace
     /// </summary>
     constexpr uint8_t SeatUnitMark = 0xc5;
     constexpr size_t SeatUnitBytes = 2;
+
+    /// <summary>
+    /// Port-only (Redux HD): a co-op 'Mech's MechWarrior after a deploy message's items (MCDeployForce::Pilot): a mark,
+    /// then its skills, original and starting skills (a byte each), skill points (32-bit floats) and wounds (a byte).
+    /// </summary>
+    constexpr uint8_t PilotMark = 0xa9;
+    constexpr size_t PilotBytes =
+        1 + 3 * MCLogWarrior::NumSkills + MCLogWarrior::NumSkills * sizeof(float) + sizeof(MCDeployPilot::Wounds);
+
+    /// <summary>Writes <paramref name="pilot"/> into <paramref name="bytes"/> (PilotBytes of them), its mark first.</summary>
+    void PackPilot(const MCDeployPilot& pilot, std::span<uint8_t> bytes)
+    {
+        size_t at = 0;
+        bytes[at++] = PilotMark;
+
+        for (const auto* skills : {&pilot.Skills, &pilot.OriginalSkills, &pilot.StartingSkills})
+        {
+            for (const char skill : *skills)
+            {
+                bytes[at++] = static_cast<uint8_t>(skill);
+            }
+        }
+
+        std::memcpy(&bytes[at], pilot.SkillPoints.data(), sizeof(pilot.SkillPoints));
+        at += sizeof(pilot.SkillPoints);
+        bytes[at] = pilot.Wounds;
+    }
+
+    /// <summary>
+    /// The MechWarrior in <paramref name="bytes"/>, as PackPilot writes it (its mark first); none when its state is out of
+    /// range: a skill below 0, skill points below 0 or not numbers, or wounds that would kill.
+    /// </summary>
+    std::optional<MCDeployPilot> UnpackPilot(std::span<const uint8_t> bytes)
+    {
+        MCDeployPilot pilot;
+        size_t at = 1;
+
+        for (auto* skills : {&pilot.Skills, &pilot.OriginalSkills, &pilot.StartingSkills})
+        {
+            for (char& skill : *skills)
+            {
+                skill = static_cast<char>(bytes[at++]);
+
+                if (static_cast<int8_t>(skill) < 0)
+                {
+                    return std::nullopt;
+                }
+            }
+        }
+
+        std::memcpy(pilot.SkillPoints.data(), &bytes[at], sizeof(pilot.SkillPoints));
+        at += sizeof(pilot.SkillPoints);
+        pilot.Wounds = bytes[at];
+
+        if (!std::ranges::all_of(pilot.SkillPoints,
+                                 [](float points) { return std::isfinite(points) && points >= 0.0f; }) ||
+            static_cast<float>(pilot.Wounds) >= MCLogWarrior::FullHealth)
+        {
+            return std::nullopt;
+        }
+
+        return pilot;
+    }
 }
 
 auto PackDeployForce(const MCDeployForce& force) -> std::vector<uint8_t>
@@ -55,7 +118,8 @@ auto PackDeployForce(const MCDeployForce& force) -> std::vector<uint8_t>
     // The original's message size keeps the count's low byte.
     const size_t count = force.Items.size() & 0xff;
     const size_t itemsEnd = sizeof(MCDeployForceMessage) + count * 2;
-    std::vector<uint8_t> bytes(itemsEnd + (force.SeatUnit.has_value() ? SeatUnitBytes : 0));
+    const size_t seatUnitEnd = itemsEnd + (force.SeatUnit.has_value() ? SeatUnitBytes : 0);
+    std::vector<uint8_t> bytes(seatUnitEnd + (force.Pilot.has_value() ? PilotBytes : 0));
     MCDeployForceMessage message;
     message.Header = GuaranteedHeader(MCMPMessageType::DeployForce);
     message.Flags =
@@ -75,6 +139,11 @@ auto PackDeployForce(const MCDeployForce& force) -> std::vector<uint8_t>
     {
         bytes[itemsEnd] = SeatUnitMark;
         bytes[itemsEnd + 1] = *force.SeatUnit;
+    }
+
+    if (force.Pilot.has_value())
+    {
+        PackPilot(*force.Pilot, std::span(bytes).subspan(seatUnitEnd));
     }
 
     return bytes;
@@ -108,12 +177,32 @@ auto UnpackDeployForce(std::span<const uint8_t> message) -> std::optional<MCDepl
         force.Items.push_back(message[sizeof(MCDeployForceMessage) + index * 2]);
     }
 
-    // Port-only (Redux HD): a co-op seat's unit after the items.
+    // Port-only (Redux HD): after the items, a co-op seat's unit, then a co-op 'Mech's MechWarrior, each when it has
+    // one, and nothing after them; anything else there is read as none of them. A message whose MechWarrior is out of
+    // range is none (issue #25: it comes from another machine).
     const std::span<const uint8_t> rest = message.subspan(sizeof(MCDeployForceMessage) + header.NumItems * 2u);
+    const bool seatUnit = rest.size() >= SeatUnitBytes && rest[0] == SeatUnitMark;
+    const std::span<const uint8_t> afterSeatUnit = rest.subspan(seatUnit ? SeatUnitBytes : 0);
+    const bool pilot = afterSeatUnit.size() >= PilotBytes && afterSeatUnit[0] == PilotMark;
 
-    if (rest.size() == SeatUnitBytes && rest[0] == SeatUnitMark)
+    if (afterSeatUnit.size() != (pilot ? PilotBytes : 0))
+    {
+        return force;
+    }
+
+    if (seatUnit)
     {
         force.SeatUnit = rest[1];
+    }
+
+    if (pilot)
+    {
+        force.Pilot = UnpackPilot(afterSeatUnit);
+
+        if (!force.Pilot.has_value())
+        {
+            return std::nullopt;
+        }
     }
 
     return force;

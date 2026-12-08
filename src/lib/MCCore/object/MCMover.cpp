@@ -1274,7 +1274,11 @@ auto MCMover::SetStatusChunkTarget(std::string_view badTarget) -> void
         return;
     }
 
-    std::shared_ptr<MCGameObject> target = Pilot.lock()->GetLastTarget();
+    // Port-only (Redux HD; the workspace's "Same battle" notes): a co-op host's update reads its pilot's last target and
+    // changes nothing, so the host's battle stays single player's; 1998's (a match's) forgets one no longer worth
+    // shooting there and then, and the pilot's attack order on it, a frame or more before the pilot's brain would.
+    std::shared_ptr<MCGameObject> target =
+        MCCoopIds::InForce() ? Pilot.lock()->PeekLastTarget() : Pilot.lock()->GetLastTarget();
 
     if (target == nullptr)
     {
