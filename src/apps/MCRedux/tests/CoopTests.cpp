@@ -3426,11 +3426,12 @@ namespace
     /// <summary>The callsign of the MechWarrior aboard the force's 'Mech of file <paramref name="file"/>; "-" with none.</summary>
     std::string AboardFile(std::string_view file)
     {
+        // (A 'Mech carrying none has PilotIndex -1, which GetWarriorInfo reads as the first, as 1998's did.)
         const MCLogistics& logistics = *GlobalLog();
+        const int32_t index = logistics.ForceMechList->Mechs[ForceRow(file)]->PilotIndex;
         std::shared_ptr<MCLogWarrior> pilot;
-        logistics.AssignedWarriorList->GetWarriorInfo(logistics.ForceMechList->Mechs[ForceRow(file)]->PilotIndex,
-                                                      pilot);
-        return pilot != nullptr ? pilot->Callsign : std::string("-");
+        logistics.AssignedWarriorList->GetWarriorInfo(index, pilot);
+        return index >= 0 && pilot != nullptr ? pilot->Callsign : std::string("-");
     }
 
     /// <summary>Whether <paramref name="callsign"/> is among GlobalLog()'s spare MechWarriors.</summary>
