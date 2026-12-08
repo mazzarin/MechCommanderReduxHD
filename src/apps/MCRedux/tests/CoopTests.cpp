@@ -1533,8 +1533,12 @@ namespace
     /// the planning between them.
     /// </summary>
     constexpr std::chrono::seconds CampaignPeerLife{1800};
-    /// <summary>The guest's further-on copy's serial, and the points that mark the host's seat in it.</summary>
-    constexpr uint32_t CoopNewerSerial = 5;
+    /// <summary>
+    /// The host's copy's serial; the guest's further-on copy's (past the saves the host makes seating the room), and the
+    /// points that mark the host's seat in it.
+    /// </summary>
+    constexpr uint32_t CoopOlderSerial = 4;
+    constexpr uint32_t CoopNewerSerial = 20;
     constexpr int32_t CoopNewerMark = 4321;
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "The room and the door"): the difficulty test's Preferences: the host's
@@ -4170,7 +4174,7 @@ namespace
             MCCoopCampaign campaign = MCTestGuest::OwnCoopCampaign(CoopHostName, 0);
             REQUIRE(campaign.Seat(CoopBesideAwayKey, CoopGuestName, 1).has_value());
             REQUIRE(campaign.DealStart(CoopStartFile));
-            campaign.Serial = CoopNewerSerial - 1;
+            campaign.Serial = CoopOlderSerial;
             const std::expected<std::vector<uint8_t>, std::string> older = campaign.Image();
             REQUIRE(older.has_value());
             REQUIRE_EQ(MCCoopCampaign::KeepCopy(*older), MCCoopKept::Kept);

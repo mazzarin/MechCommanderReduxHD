@@ -1231,13 +1231,37 @@ void MCCoopSession::TakeHostSave(std::span<const uint8_t> save)
 
 void MCCoopSession::KeepHosts(std::span<const uint8_t> save)
 {
+    // The room's first save from the host judges the copy kept: one as far on as it or further, and not it (perhaps a
+    // campaign played on apart: two copies of one serial may differ), is this game's own line.
+    if (!_KeptAhead.has_value())
+    {
+        const std::expected<MCCoopCopy, std::string> hosts = MCCoopCampaign::Facts(save);
+        const std::expected<std::vector<uint8_t>, std::string> kept =
+            hosts.has_value() ? MCCoopCampaign::ReadCopy(hosts->Id) : std::unexpected(hosts.error());
+        const std::expected<MCCoopCopy, std::string> keptFacts =
+            kept.has_value() ? MCCoopCampaign::Facts(*kept) : std::unexpected(kept.error());
+        _KeptAhead = keptFacts.has_value() && keptFacts->Serial >= hosts->Serial && !std::ranges::equal(*kept, save);
+
+        if (*_KeptAhead)
+        {
+            SDL_Log("Co-op: this game's copy of campaign %s (serial %u) is its own, as far on as the host's (%u) or "
+                    "further: the room plays the host's, this copy backed up before the host's takes its place",
+                    hosts->Id.c_str(), keptFacts->Serial, hosts->Serial);
+        }
+    }
+
     // (A refusal or a disk that didn't take it is logged; the session goes on with the save it holds.) Before the
-    // planning, a copy as far on as the room's or further stays as it is: a player who leaves the room keeps theirs.
+    // planning, this game's own line stays as it is: a player who leaves the room keeps theirs. A backup not written
+    // is tried again with the next save.
     if (_Played)
     {
-        MCCoopCampaign::KeepHostsCopy(save, std::exchange(_KeptAhead, false));
+        if (const MCCoopKept kept = MCCoopCampaign::KeepHostsCopy(save, *_KeptAhead);
+            kept == MCCoopKept::Kept || kept == MCCoopKept::NotNewer)
+        {
+            _KeptAhead = false;
+        }
     }
-    else if (!_KeptAhead)
+    else if (!*_KeptAhead)
     {
         MCCoopCampaign::KeepCopy(save);
     }
@@ -1279,8 +1303,6 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
         session.Drops.clear();
         session.Fielded.clear();
         session._AskedIn.clear();
-        session._Played = false;
-        session._KeptAhead = false;
     }
 
     session._Table = table;
@@ -1294,8 +1316,16 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): asked once a room (its campaign, nonce
     // and host: an ask answering the last room's table, which its host drops, is made again for the next); a room whose
-    // host this game can't trust is asked nothing.
+    // host this game can't trust is asked nothing. A new room, outside a planning, keeps the host's saves only as
+    // KeepHosts says, its copy kept judged anew.
     const std::string room = std::format("{} {} {}", table.CampaignId, table.Nonce, table.HostKey);
+
+    if (room != session._KeepingIn && !session.OwnSeatIn.has_value())
+    {
+        session._KeepingIn = room;
+        session._Played = false;
+        session._KeptAhead.reset();
+    }
 
     if (!seated && session._AskedIn != room &&
         !MCCoopAsksIn(table, kept.has_value() ? std::span<const uint8_t>(*kept) : std::span<const uint8_t>()))
@@ -1313,17 +1343,6 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
         SDL_Log("Co-op: this game asks for a seat in campaign %s (its key %.*s...)", table.CampaignId.c_str(),
                 static_cast<int>(LoggedKey), ask.Key.c_str());
         MultiPlayer()->SendCoopSeat(ask);
-
-        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the host's save is the one played,
-        // which the host sends once this game is seated. A copy kept as far on as the room's or further (perhaps played
-        // on apart: two copies of one serial may differ) is backed up before the host's first takes its place.
-        if (keptFacts.has_value() && keptFacts->Id == table.CampaignId && keptFacts->Serial >= table.Serial)
-        {
-            session._KeptAhead = true;
-            SDL_Log("Co-op: this game's copy of campaign %s (serial %u) is as far on as the room's (%u) or further: "
-                    "the room plays the host's, this copy backed up before the host's takes its place",
-                    table.CampaignId.c_str(), keptFacts->Serial, table.Serial);
-        }
     }
 }
 

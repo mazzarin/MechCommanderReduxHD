@@ -457,8 +457,9 @@ private:
     void TakeHostSave(std::span<const uint8_t> save);
     /// <summary>
     /// A guest: the host's save <paramref name="save"/> kept as its copy of the campaign: once the planning has begun
-    /// in this room, whatever the serial of the copy kept (backed up first if it was as far on as the room's or
-    /// further); before, only a newer one (<see cref="MCCoopCampaign::KeepCopy"/>), and none over a copy that was.
+    /// in this room, whatever the serial of the copy kept (backed up first if it's this game's own line: as far on as
+    /// the room's first save from the host or further, and not it); before, only a newer one
+    /// (<see cref="MCCoopCampaign::KeepCopy"/>), and none over this game's own line.
     /// </summary>
     void KeepHosts(std::span<const uint8_t> save);
     /// <summary>A guest: the seats' players as the host's table last told them.</summary>
@@ -528,12 +529,14 @@ private:
     std::string _Nonce = MCRandomId();
     MCCoopSeatTable _Signed;
     /// <summary>
-    /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): a guest's: the planning has begun in the room (so
-    /// the host's saves are kept whatever the serial of the copy kept), and the copy it kept when it asked for its seat
-    /// was as far on as the room's or further (its serial), not yet backed up.
+    /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): a guest's: the room these are of (its campaign,
+    /// nonce and host's key), whether the planning has begun in it (so the host's saves are kept whatever the serial of
+    /// the copy kept), and whether the copy kept is this game's own line, not yet backed up (none: not yet judged, by
+    /// the room's first save from the host: <see cref="KeepHosts"/>).
     /// </summary>
+    std::string _KeepingIn;
     bool _Played = false;
-    bool _KeptAhead = false;
+    std::optional<bool> _KeptAhead;
     /// <summary>The logistics this game's seat is in for the planning (<see cref="OwnSeatIn"/>).</summary>
     std::weak_ptr<MCLogistics> _SeatLogistics;
     /// <summary>The saves being put together, by sender, and the seat states (the host's).</summary>
