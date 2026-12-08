@@ -18,11 +18,13 @@
                     </div>
                     <div class="data grey caps nowrap" id="count">{{count}}</div>
                 </div>
-                <div class="switch small" id="which" data-tabs data-if="!fans"><div class="on">All</div><div>Original campaign</div><div>Expansion campaign</div></div>
+                <!-- LOAD GAME's alone: SAVE GAME lists the campaign played's saves, a name it writes over always its own
+                     (the Astra review's a4-1: another campaign's row lent its name to a save in this one). -->
+                <div class="switch small" id="which" data-tabs data-if="!fans && !saving"><div class="on">All</div><div>Original campaign</div><div>Expansion campaign</div></div>
                 <!-- Port-only (SPEC-campaigns.md): with fan campaigns got, a stepper in its place: ALL, then each campaign
                      by its whole name (MCSavesMenu sets its words). Q and E step it (data-tabs), as SOLO MISSIONS'
                      sources, to its ends. -->
-                <div class="stepper" id="which-fan" data-tabs data-if="fans" data-choices="All">
+                <div class="stepper" id="which-fan" data-tabs data-if="fans && !saving" data-choices="All">
                     <div class="arrow">&lt;</div><div class="step-value"></div><div class="arrow">&gt;</div>
                 </div>
                 <div class="row gap12 grow" id="body">

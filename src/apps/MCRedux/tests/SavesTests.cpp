@@ -32,6 +32,7 @@
 #include "platform/MCUiDraws.h"
 #include "ui/MCRmlChecks.h"
 #include "ui/MCRmlFlow.h"
+#include "ui/MCRmlKit.h"
 #include "ui/MCRmlMenus.h"
 
 #include <RmlUi/Core/Context.h>
@@ -1083,6 +1084,80 @@ TEST_CASE_ISOLATED("game: LOAD GAME's Q and E step its campaigns with fan campai
 }
 
 /// <summary>
+/// SAVE GAME lists the campaign played's saves alone, with no campaign switch nor stepper (SPEC-menus.md: LOAD GAME's
+/// panel "without the campaigns' list"), with fan campaigns got or not: Q and E step nothing. The Astra review's a4-1:
+/// SAVE GAME offered ALL and the other campaigns, and another campaign's save picked lent its name to a save written in
+/// the one played (over its save of that name, the question naming that one).
+/// </summary>
+TEST_CASE_ISOLATED("game: SAVE GAME lists the campaign played's saves alone, with no other campaign to step to")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view OriginalSave = "Checkpoint";
+    constexpr std::string_view ExpansionSave = "Raid checkpoint";
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+
+    // A save in the original campaign, then the expansion's played and saved, then left for the main menu.
+    NewCampaign();
+    RunWhileChanging();
+    REQUIRE_EQ(MCLogistics::SaveCampaign(std::string(OriginalSave)), 0);
+    MCMenuScreens::LeaveCampaign();
+    RunWhileChanging();
+    NewMcxCampaign();
+    RunWhileChanging();
+    REQUIRE_EQ(MCLogistics::SaveCampaign(std::string(ExpansionSave)), 0);
+    MCMenuScreens::LeaveCampaign();
+    RunWhileChanging();
+
+    const auto saveGameShowsItsOwn = [&](std::string_view when)
+    {
+        const MCTest::Scope scope{when};
+        REQUIRE(MCScreenFlow::Open(MCMenuScreens::Save()));
+        RunWhileChanging();
+        REQUIRE(MCSavesMenu::Screen().has_value());
+        MCSavesScreen& screen = MCSavesMenu::Screen()->get();
+        REQUIRE(screen.Shown());
+        REQUIRE(screen.Mode() == MCSavesScreen::MCMode::Save);
+        REQUIRE(MCTestGuest::ElementOf(screen, "which") != nullptr);
+        REQUIRE(MCTestGuest::ElementOf(screen, "which-fan") != nullptr);
+        CHECK(!MCTestGuest::ElementOf(screen, "which")->IsVisible(true));
+        CHECK(!MCTestGuest::ElementOf(screen, "which-fan")->IsVisible(true));
+        const MCOptionalRef<Rml::ElementDocument> document = screen.Document();
+        REQUIRE(document.has_value());
+
+        // As Q and E step a screen's campaigns (the NAME box has the keys here, so asked of the kit as they ask it).
+        const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
+        REQUIRE(menus.has_value());
+
+        for (const int step : {-1, 1, 1})
+        {
+            CHECK(!menus->get().Kit().StepTab(document->get(), step));
+            MCTestGame::RunFrame(FlowFrame);
+            CHECK(screen.Campaign() == MCSaves::MCCampaign::Expansion);
+            CHECK(!screen.Package().has_value());
+            CHECK(screen.Saves() == std::vector<std::string>{std::string(ExpansionSave)});
+        }
+
+        MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+        RunWhileChanging();
+        CHECK(!screen.Shown());
+    };
+
+    saveGameShowsItsOwn("without fan campaigns");
+    const MCTestFans::MCFansGot fans(LoadGroup, FanManifests);
+
+    if (fans.Linked())
+    {
+        saveGameShowsItsOwn("with fan campaigns got");
+    }
+}
+
+/// <summary>
 /// Port-only (Redux HD): the main menu and CAMPAIGNS show the saves as known as they show, and look at them again off
 /// the game's thread: a save put in the save folder meanwhile (copied in, or the game's own as a mission begins) shows
 /// once the look finds it, a frame or so later.
@@ -1327,7 +1402,7 @@ TEST_CASE_ISOLATED("game: LOAD GAME, its DELETE question and SAVE GAME draw the 
     constexpr std::array<MCDrawn, 3> Drawn = {{
         {"load", {0x0ecd4154, 0x9a1ea64d, 0x127ea482}},
         {"delete", {0x071b5f91, 0x61aa6558, 0xa29fdaa9}},
-        {"save", {0x87193fe8, 0x9d88c4cf, 0x94b9fa16}},
+        {"save", {0xb93423f8, 0x8c6ff175, 0x3a8d6371}},
     }};
 
     const auto drawEach = [&display](const MCDrawn& drawn)
