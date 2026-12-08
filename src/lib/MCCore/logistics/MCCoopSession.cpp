@@ -2152,3 +2152,19 @@ void MCCoopSession::RoomReopened()
             session.Campaign.Mission);
     session.ChooseMission();
 }
+
+void MCCoopSession::TellSeatsAgain(uint32_t player)
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || !current->get().Hosting || current->get().Campaign.Id.empty())
+    {
+        return;
+    }
+
+    if (current->get()._Told.erase(player) != 0)
+    {
+        SDL_Log("Co-op: player %u's room opened again: told campaign %s's seats again", player,
+                current->get().Campaign.Id.c_str());
+    }
+}

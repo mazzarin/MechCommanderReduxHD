@@ -19,6 +19,7 @@
 #include "ai/MCTacticalOrder.h"
 #include "engine/MCByteFlag.h"
 #include "gui/MCScreenChange.h"
+#include "gui/MCScreenFlow.h"
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
@@ -35,6 +36,7 @@
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCMechBay.h"
+#include "logistics/MCMenuScreens.h"
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurPilotList.h"
 #include "logistics/MCRoomScreen.h"
@@ -42,6 +44,7 @@
 #include "logistics/MCStore.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCGameContext.h"
+#include "main/MCGameSession.h"
 #include "main/MCGamePaths.h"
 #include "main/MCInventoryList.h"
 #include "main/MCLogMech.h"
@@ -86,6 +89,7 @@
 #include "platform/MCFileSystem.h"
 #include "sound/MCRadio.h"
 #include "terrain/MCTerrain.h"
+#include "ui/MCRmlDialog.h"
 
 #include <charconv>
 #include <cmath>
@@ -2622,11 +2626,27 @@ namespace
     }
 
     /// <summary>
+    /// The mission ended on the host's game (its script runs there alone) as a big win, its objectives met, the result
+    /// sent so every game ends, as the match tests end a match their script doesn't.
+    /// </summary>
+    void EndOnHostAsWin()
+    {
+        MCObjectiveList& objectives = Scenario()->Objectives;
+
+        for (int32_t i = 0; i < objectives.Count(); i++)
+        {
+            objectives.SetStatus(i, MCScenarioObjective::Succeeded);
+        }
+
+        ScenarioResult = MissionWonBig;
+        MultiPlayer()->SendEndScenario(static_cast<int32_t>(ScenarioResult));
+    }
+
+    /// <summary>
     /// The host: plays 1-2 on the scripted orders; when it hasn't ended within the scripted cap, ended on the host's game
-    /// (its script runs there alone) as a big win, its objectives met, the result sent so every game ends, as the match
-    /// tests end a match their script doesn't. 1-2's script decides an objective only while it's undecided, so marking
-    /// them met wouldn't end it, and its time run out ends it as a loss, which keeps nothing to compare. Said which it
-    /// was.
+    /// as a big win (<see cref="EndOnHostAsWin"/>). 1-2's script decides an objective only while it's undecided, so
+    /// marking them met wouldn't end it, and its time run out ends it as a loss, which keeps nothing to compare. Said which
+    /// it was.
     /// </summary>
     MCScriptedRun PlayCampaignMission(MCTestGuest::PeerProcess& ann)
     {
@@ -2639,15 +2659,7 @@ namespace
         }
 
         std::cout << "  the mission didn't end in its cap: ended on the host as a big win, its objectives met\n";
-        MCObjectiveList& objectives = Scenario()->Objectives;
-
-        for (int32_t i = 0; i < objectives.Count(); i++)
-        {
-            objectives.SetStatus(i, MCScenarioObjective::Succeeded);
-        }
-
-        ScenarioResult = MissionWonBig;
-        MultiPlayer()->SendEndScenario(static_cast<int32_t>(ScenarioResult));
+        EndOnHostAsWin();
         run.Result = ScenarioResult;
         return run;
     }
@@ -4370,6 +4382,249 @@ TEST_CASE_ISOLATED(
     "game: co-op campaign: the host's game dropping mid-mission ends it, and the guest hosts its copy again")
 {
     PlayCoop(CoopHostDropPort, MCCoopPlay::HostDrop);
+}
+
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): the launcher co-op test's port (29055 to
+    /// 29119 are the other two-game tests'); its guest's words: its mission up, and its room again after the host's NEXT
+    /// MISSION (<see cref="LauncherRoomLine"/>); and the host's word that its checks of the room are done.
+    /// </summary>
+    constexpr std::string_view CoopLauncherPort = "29120";
+    constexpr std::string_view LauncherGuestMissionSignal = "guest-mission";
+    constexpr std::string_view LauncherGuestRoomFile = "guest-room";
+    constexpr std::string_view LauncherHostCheckedSignal = "host-checked";
+    /// <summary>How long the launcher test's 1-1 plays before its host ends it as a win, in the mission's seconds.</summary>
+    constexpr float LauncherMissionSeconds = 5.0f;
+    /// <summary>The campaign's mission after 1-1 won: 1-2.</summary>
+    constexpr int32_t CoopSecondMission = 1;
+
+    /// <summary>
+    /// The launcher test's guest's word on its room: the campaign's mission, its seat, and whether it's the session and
+    /// the player it played the mission in.
+    /// </summary>
+    std::string LauncherRoomLine(int32_t mission, std::optional<size_t> seat, bool sameSession)
+    {
+        return std::format("mission {}, seat {}, same session {}", mission,
+                           seat.has_value() ? std::to_string(*seat) : std::string("none"), sameSession);
+    }
+
+    /// <summary>
+    /// Waits without frames (no game booted yet) for the host's word <paramref name="file"/>, <see
+    /// cref="MCTwoGames::PeerWait"/> at most: whether it came.
+    /// </summary>
+    bool WordBeforeBoot(const std::filesystem::path& file)
+    {
+        const auto deadline = std::chrono::steady_clock::now() + MCTwoGames::PeerWait;
+
+        while (!std::filesystem::exists(file))
+        {
+            if (std::chrono::steady_clock::now() >= deadline)
+            {
+                return false;
+            }
+
+            std::this_thread::sleep_for(WordPoll);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The launcher test's guest: started by its launcher (-join) into the host's room, seated in the new campaign, into
+    /// 1-1. On its results (the host's end of the mission) it has DONE alone; at the host's NEXT MISSION they close into
+    /// its room in the same session, as the same player, the campaign at 1-2 and its seat kept. Once the host has checked
+    /// the room, its LEAVE asks and ends the game.
+    /// </summary>
+    void PlayLauncherCoopAsGuest(const std::filesystem::path& folder, std::string_view port)
+    {
+        MCTwoGames::HostEnded = folder / CoopHostEndedSignal;
+        REQUIRE(WordBeforeBoot(folder / CoopHostingSignal));
+        REQUIRE(MCTestGame::StartLobby(std::format("-join 127.0.0.1 -port {} -player {}", port, CoopGuestName)));
+        REQUIRE(LaunchedFromLobby);
+        MCTwoGames::PlayTo("the host's room", [] { return MCTestGuest::InSession() && MCTestGuest::InRoom(); });
+        MCSessionManager& manager = *MultiPlayer()->SessionManager;
+        const std::shared_ptr<MCFidpSession> session = manager.CurrentSession();
+        const uint32_t me = manager.MyPlayerID;
+        MCTwoGames::PlayTo("the host's campaign", HoldsHostsCampaign);
+        IntoTheCoopMission(1);
+        MCTwoGames::Say(folder / LauncherGuestMissionSignal, "1");
+
+        // The host's end of the mission: its results, with DONE alone (NEXT MISSION is the host's).
+        MCTwoGames::PlayTo("the results", [] { return Mission()->ResultsUp(); });
+        const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
+        REQUIRE(results.has_value());
+        CHECK(!results->get().RematchShown());
+        CHECK(!MCMissionEnd::TimesOut());
+        const uint32_t serial = CoopSessionHeld().Campaign.Serial;
+
+        // The host's NEXT MISSION: the co-op room again, holding the campaign's save after the mission, seated again.
+        MCTwoGames::PlayTo("the co-op room again",
+                           [serial]
+                           {
+                               return MultiPlayer()->InMission == 0 && GlobalLog() != nullptr &&
+                                      MCTestGuest::InRoom() && HoldsHostsCampaign() &&
+                                      CoopSessionHeld().Campaign.Serial > serial;
+                           });
+        const MCCoopSession& held = CoopSessionHeld();
+        MCTwoGames::Say(folder / LauncherGuestRoomFile,
+                        LauncherRoomLine(held.Campaign.Mission, held.OwnSeat(),
+                                         manager.CurrentSession() == session && manager.MyPlayerID == me));
+
+        // The host's checks done: LEAVE asks, and its LEAVE ends a launcher's game.
+        MCTwoGames::PlayTo("the host's checks",
+                           [&folder] { return std::filesystem::exists(folder / LauncherHostCheckedSignal); });
+        REQUIRE(MCScreenFlow::Back());
+        MCTwoGames::PacedFrame();
+        REQUIRE(MCRmlDialogs::Shown());
+        CHECK_EQ(MCRmlDialogs::Dialog()->Said().Heading, std::string(MCMenuScreens::LeaveGameQuestion));
+        std::optional<int32_t> quit;
+
+        try
+        {
+            MCRmlDialogs::Dialog()->PressMain();
+        }
+        catch (const MCGameQuit& ended)
+        {
+            quit = ended.ExitCode;
+        }
+
+        CHECK(quit == std::optional<int32_t>(0));
+    }
+
+    /// <summary>
+    /// The launcher test's host: started by its launcher (-host) into its room for two, a new co-op campaign hosted and
+    /// the guest seated, 1-1 played a few seconds and ended as a win. Its results offer NEXT MISSION and stay up for it;
+    /// pressed, both games are back in the co-op room in the same session as the same players, the session taking
+    /// joins again, the campaign at 1-2 with each player in their seat by key. The guest's LEAVE then ends its game, its
+    /// player gone from the room.
+    /// </summary>
+    void PlayLauncherCoopAsHost(std::string_view port)
+    {
+        MCScratchFolder folder("mc_tests_coop", port);
+        // Before this game opens its sockets, which the peer would hold too.
+        MCTestGuest::PeerProcess ann(CoopGuestName,
+                                     {{std::string(CoopGuestFolderOption), MCFileSystem::ToUtf8(folder.Path())},
+                                      {std::string(CoopPortOption), std::string(port)}});
+        // Says this game's test is over when it ends, so a test that fails doesn't leave ANN's game waiting for it.
+        struct MCHostEnd
+        {
+            std::filesystem::path Signal;
+            ~MCHostEnd() { std::ofstream(Signal).put('1'); }
+        } const ended{folder.Path() / CoopHostEndedSignal};
+        REQUIRE(MCTestGame::StartLobby(
+            std::format("-host -port {} -player {} -maxplayers {}", port, CoopHostName, CoopPlayers)));
+        REQUIRE(LaunchedFromLobby);
+        std::ofstream(folder.Path() / CoopHostingSignal).put('1');
+
+        MCTwoGames::PlayTo("the guest",
+                           [&ann] { return MCTestGuest::PlayerNamed(CoopGuestName) != nullptr || ann.Ended(); });
+        REQUIRE(MCTestGuest::PlayerNamed(CoopGuestName) != nullptr);
+        const uint32_t guest = MCTestGuest::PlayerNamed(CoopGuestName)->Id;
+        MCSessionManager& manager = *MultiPlayer()->SessionManager;
+        const std::shared_ptr<MCFidpSession> session = manager.CurrentSession();
+        const uint32_t me = manager.MyPlayerID;
+        MCTwoGames::PlayTo("the guest in the room",
+                           [&]
+                           {
+                               const std::shared_ptr<MCFidpGroup> everyone =
+                                   manager.GetGroup(MultiPlayer()->AllPlayerGroupID);
+                               return MCTestGuest::RoomShowsReady(guest) && everyone != nullptr &&
+                                      std::ranges::contains(everyone->Players, guest);
+                           });
+
+        // A new co-op campaign on the room's one side, the guest seated by its key and sent the save.
+        GlobalLog()->Room.Assign(me, 1, 0);
+        GlobalLog()->Room.Assign(guest, 1, 1);
+        REQUIRE(MCCoopSession::HostNew(CoopStartFile));
+        MCTwoGames::PlayTo("the guest seated",
+                           [] { return GlobalLog()->Room.CanStart && MCTestGuest::DialogText().empty(); });
+        const MCGuiHandle<MCRoomScreen> screen = RoomScreen();
+        REQUIRE(screen);
+        MCTwoGames::PlayTo("BEGIN PLANNING", [&screen] { return screen->Seen().CanBegin; });
+        screen->PressBegin();
+        IntoTheCoopMission(0);
+        const std::filesystem::path guestMission = folder.Path() / LauncherGuestMissionSignal;
+        MCTwoGames::PlayTo("the guest's mission",
+                           [&guestMission, &ann] { return std::filesystem::exists(guestMission) || ann.Ended(); });
+        MCTwoGames::PlayTo("the mission's first seconds", [] { return ScenarioTime >= LauncherMissionSeconds; });
+        EndOnHostAsWin();
+
+        // The results: NEXT MISSION, theirs to press, never closing by themselves; the game doesn't end at them.
+        MCTwoGames::PlayTo("the results", [] { return Mission()->ResultsUp() && MCRoomEnd::OffersRematch(); });
+        const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
+        REQUIRE(results.has_value());
+        CHECK(results->get().RematchShown());
+        CHECK_EQ(results->get().RematchWord(), std::string(MCResultsMenu::NextMissionWord));
+        CHECK(!MCMissionEnd::TimesOut());
+        CHECK(MCRoomEnd::TakesOnAfterMatch());
+        const uint32_t serial = CoopSessionHeld().Campaign.Serial;
+        results->get().Rematch();
+
+        // The co-op room again, in the same session, as the same player, the session taking joins again.
+        MCTwoGames::PlayTo(
+            "the co-op room again",
+            [] { return MultiPlayer()->InMission == 0 && GlobalLog() != nullptr && MCTestGuest::InRoom(); });
+        CHECK(manager.CurrentSession() == session);
+        CHECK_EQ(manager.MyPlayerID, me);
+        CHECK(!manager.SessionLocked());
+        CHECK((session->SessionDesc.dwFlags & DPSESSION_NEWPLAYERSDISABLED) == 0);
+
+        // The campaign at 1-2, the room's mission, each player in their seat by key once the guest asked again.
+        MCTwoGames::PlayTo(
+            "the guest seated again",
+            [&ann] { return (GlobalLog()->Room.CanStart && MCTestGuest::DialogText().empty()) || ann.Ended(); });
+        const MCCoopSession& held = CoopSessionHeld();
+        CHECK(held.Campaign.Serial > serial);
+        CHECK_EQ(held.Campaign.Mission, CoopSecondMission);
+        CHECK_EQ(held.Campaign.SeatOf(me), std::optional<size_t>(0));
+        CHECK_EQ(held.Campaign.SeatOf(guest), std::optional<size_t>(1));
+        const std::optional<std::string> roomMission = MCCoopRoom::MissionOf(GlobalLog()->Room.LoadedMission);
+        REQUIRE(roomMission.has_value());
+        CHECK(MCIEquals(*roomMission, Mission()->Scenarios[static_cast<size_t>(CoopSecondMission)]));
+
+        // The guest's word: its room at 1-2 in its seat, in the same session as the same player.
+        const std::filesystem::path guestRoom = folder.Path() / LauncherGuestRoomFile;
+        MCTwoGames::PlayTo("the guest's room",
+                           [&guestRoom, &ann] { return std::filesystem::exists(guestRoom) || ann.Ended(); });
+        std::ifstream said(guestRoom);
+        CHECK_EQ(std::string(std::istreambuf_iterator<char>(said), {}),
+                 LauncherRoomLine(CoopSecondMission, size_t{1}, true));
+
+        // The guest's LEAVE ends its game: its player leaves the session, this room going on.
+        MCTwoGames::Say(folder.Path() / LauncherHostCheckedSignal, "1");
+        MCTwoGames::PlayTo("the guest's leave",
+                           [guest] { return MultiPlayer()->SessionManager->GetPlayer(guest) == nullptr; });
+        CHECK(MCTestGuest::InRoom());
+        CHECK(ann.Passed());
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op campaign played from a launcher (its
+/// session the launcher's, which can't be left and hosted again): 1-1 ended as a win, the host's results offer NEXT
+/// MISSION and neither game's close by themselves; NEXT MISSION takes both back to the co-op room in the same session,
+/// as the same players, the campaign at 1-2 with each in their seat, the session taking joins again. The guest's LEAVE
+/// there ends its game.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a launcher's co-op host's NEXT MISSION takes both games back to the co-op room in the session")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    if (const auto folder = MCTest::Option(CoopGuestFolderOption); folder.has_value())
+    {
+        const auto port = MCTest::Option(CoopPortOption);
+        REQUIRE(port.has_value());
+        PlayLauncherCoopAsGuest(MCFileSystem::FromUtf8(*folder), *port);
+        return;
+    }
+
+    PlayLauncherCoopAsHost(CoopLauncherPort);
 }
 
 /// <summary>

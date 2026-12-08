@@ -2727,6 +2727,9 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
 
             // Port-only (SPEC-rematch.md): a match's player whose room opens chose REMATCH.
             MCRematch::RoomOpenedBy(fromID);
+            // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op guest back in
+            // its room after its host's NEXT MISSION.
+            MCRoomEnd::RoomOpenedBy(fromID);
 
             break;
         }

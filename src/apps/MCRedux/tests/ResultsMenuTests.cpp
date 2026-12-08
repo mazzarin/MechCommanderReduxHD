@@ -18,10 +18,13 @@
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCMission.h"
+#include "mission/MCMissionEnd.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCResultsReads.h"
 #include "mission/MCScenario.h"
+#include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCRoomEnd.h"
 #include "object/MCBattleMech.h"
 #include "object/MCForces.h"
 #include "object/MCMasterComponent.h"
@@ -757,6 +760,9 @@ TEST_CASE_ISOLATED("game: a launcher's match's results end the game after 90 sec
     MCGameContext::Current().SetMultiPlayer(std::make_shared<MCMultiPlayer>());
     MultiPlayer()->InMission = true;
     IsMPlayerGame = true;
+    LaunchedFromLobby = true;
+    // Port-only (the workspace's SPEC-coop.md, "After the mission"): a match, not a co-op mission, ends at its results.
+    CHECK(!MCRoomEnd::TakesOnAfterMatch());
     double now = 0.0;
     Menus().SetClock([&now] { return now; });
     EndMission(Won, false);
@@ -783,6 +789,58 @@ TEST_CASE_ISOLATED("game: a launcher's match's results end the game after 90 sec
     CHECK(Scenario() == nullptr);
     Menus().SetClock({});
     IsMPlayerGame = false;
+    LaunchedFromLobby = false;
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op mission's results stay up
+/// past 1998's 90 seconds, for its host's NEXT MISSION (network/MCRoomEnd.h), its game not ending at them; DONE still
+/// ends the game, as a launcher's match's results do.
+/// </summary>
+TEST_CASE_ISOLATED("game: a launcher's co-op mission's results stay up past 90 seconds, and DONE ends the game")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    MCGameContext::Current().SetMultiPlayer(std::make_shared<MCMultiPlayer>());
+    MultiPlayer()->InMission = true;
+    MultiPlayer()->Played.Features |= MCMatchFeature::Coop;
+    IsMPlayerGame = true;
+    LaunchedFromLobby = true;
+    CHECK(MCRoomEnd::TakesOnAfterMatch());
+    double now = 0.0;
+    Menus().SetClock([&now] { return now; });
+    EndMission(Won, false);
+    REQUIRE(TheResults() != nullptr);
+    CHECK(!MCMissionEnd::TimesOut());
+
+    // Up past the time a launcher's match's results have.
+    now = static_cast<double>(MCMissionEnd::MatchTimeout) / 1000.0 + 1.0;
+    RunFrames(SettleFrames);
+    CHECK(Mission()->ResultsUp());
+
+    // DONE: the results fade out, and the game ends.
+    Menus().SetClock({});
+    std::optional<int32_t> quit;
+    TheResults()->MoveOn();
+
+    try
+    {
+        RunWhileChanging();
+    }
+    catch (const MCGameQuit& thrown)
+    {
+        quit = thrown.ExitCode;
+    }
+
+    CHECK(quit == std::optional<int32_t>(0));
+    IsMPlayerGame = false;
+    LaunchedFromLobby = false;
 }
 
 /// <summary>The results at each INTERFACE SIZE, over a battle played at it (CheckAtInterfaceSize).</summary>
