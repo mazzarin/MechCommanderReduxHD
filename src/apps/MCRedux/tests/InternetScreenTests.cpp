@@ -869,6 +869,13 @@ TEST_CASE_ISOLATED("game: INTERNET lists a co-op room as co-op, its campaign and
     CHECK(!screen.Seen().CanJoin);
     CHECK((screen.Seen().PickLines ==
            Rows{"Public, hosted in Europe", "Co-op: MechCommander", "Operation 2, Mission 3", "In battle for 12 min"}));
+
+    // The private one picked: JOIN GAME asks for its code; its page laid out and read at every players' window.
+    screen.PickRow(0);
+    Settle();
+    CHECK(screen.Seen().CanJoin);
+    CHECK((screen.Seen().PickLines ==
+           Rows{"Private, hosted in Europe", "Co-op: MechCommander", "Operation 2, Mission 3"}));
     CHECK_EQ(MenusProblems(), "");
 }
 
