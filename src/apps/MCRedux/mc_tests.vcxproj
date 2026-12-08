@@ -302,9 +302,6 @@
     <CopyFileToFolders Include="..\..\res\ui\art\hud\hud_strike_big.png">
       <DestinationFolders>$(OutDir)ui\art\hud</DestinationFolders>
     </CopyFileToFolders>
-    <CopyFileToFolders Include="..\..\res\ui\art\hud\hud_together.png">
-      <DestinationFolders>$(OutDir)ui\art\hud</DestinationFolders>
-    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\art\hud\hud_zoom.png">
       <DestinationFolders>$(OutDir)ui\art\hud</DestinationFolders>
     </CopyFileToFolders>
