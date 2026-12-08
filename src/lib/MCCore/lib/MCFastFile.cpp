@@ -1036,6 +1036,24 @@ void MCFastFile::CountTables()
     bytes.CountIn(_Ledger);
 }
 
+MCFastFile::OpenFileShares MCFastFile::OpenFileSharesOf(std::optional<uint64_t> limit)
+{
+    // Of the files the process may hold open: half left to the game's others, the HD art at most a quarter.
+    constexpr uint64_t OthersShare = 2;
+    constexpr uint64_t HdArtShare = 4;
+
+    if (!limit.has_value())
+    {
+        return OpenFileShares{.HdArt = HdArtMostOpen, .Archives = std::numeric_limits<size_t>::max()};
+    }
+
+    const uint64_t ours = *limit / OthersShare;
+    const uint64_t hdArt = std::min<uint64_t>(HdArtMostOpen, *limit / HdArtShare);
+    return OpenFileShares{
+        .HdArt = static_cast<size_t>(hdArt),
+        .Archives = static_cast<size_t>(std::min<uint64_t>(ours - hdArt, std::numeric_limits<size_t>::max()))};
+}
+
 void MCFastFile::CountDirectory(Directory& directory)
 {
     TableBytes bytes;

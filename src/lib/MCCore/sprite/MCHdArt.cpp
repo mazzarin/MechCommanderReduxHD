@@ -116,8 +116,16 @@ namespace
     /// <summary>An archive's extension: <c>X.hda</c> holds what folder <c>X</c> would (MCHdArt.h).</summary>
     constexpr std::string_view ArchiveExtension = ".hda";
     constexpr char ArchiveSeparator = '\\';
-    /// <summary>The most archive files kept open at once (MCFastFile::HdArtMostOpen).</summary>
-    constexpr size_t MaxOpenArchiveFiles = MCFastFile::HdArtMostOpen;
+    /// <summary>
+    /// The most archive files kept open at once: the HD art's share of the files the process may hold open, read at the
+    /// first ask, after the game raised its limit (MCFastFile::OpenFileSharesOf: 128 but at a low limit).
+    /// </summary>
+    size_t MaxOpenArchiveFiles()
+    {
+        static const size_t most = MCFastFile::OpenFileSharesOf(MCFileSystem::OpenFileLimit()).HdArt;
+        return most;
+    }
+
     /// <summary>
     /// Port-only (HD art): once one of a numbered folder's frames is drawn the first time, the reading thread reads the
     /// rest of its steps (its in-betweens, or its turn middle's), then this many frames on with theirs.
@@ -1474,7 +1482,7 @@ namespace
     /// </summary>
     void TrimOpenFiles(State& state)
     {
-        while (!state.OpenFiles.empty() && state.OpenFiles.size() + state.ReaderFiles > MaxOpenArchiveFiles)
+        while (!state.OpenFiles.empty() && state.OpenFiles.size() + state.ReaderFiles > MaxOpenArchiveFiles())
         {
             const std::weak_ptr<MCFastFile> oldest = state.OpenFiles.back();
 

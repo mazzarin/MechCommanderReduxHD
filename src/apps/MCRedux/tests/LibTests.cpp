@@ -1281,11 +1281,33 @@ TEST_CASE("fastfile: an archive made again on its unchanged file shares the firs
     CHECK(!(*third)->Find("data\\old.txt").has_value());
 }
 
+/// <summary>
+/// Port-only: the files a process may hold open are shared half to the game's other files, the HD art a quarter at most
+/// (never past its 128), the archive sets the rest: at a Finder app's 256, 64 and 64; raised to the Mac's 10,240, 128 and
+/// 4,992; with no limit (Windows), 128 and every one.
+/// </summary>
+TEST_CASE("fastfile: the files a process may hold open are shared with the HD art and the game's other files")
+{
+    constexpr uint64_t FinderFiles = 256;
+    constexpr uint64_t RaisedFiles = 10240;
+    constexpr size_t FinderShare = 64;
+    constexpr size_t RaisedArchives = 4992;
+    const MCFastFile::OpenFileShares finder = MCFastFile::OpenFileSharesOf(FinderFiles);
+    CHECK_EQ(finder.HdArt, FinderShare);
+    CHECK_EQ(finder.Archives, FinderShare);
+    const MCFastFile::OpenFileShares raised = MCFastFile::OpenFileSharesOf(RaisedFiles);
+    CHECK_EQ(raised.HdArt, MCFastFile::HdArtMostOpen);
+    CHECK_EQ(raised.Archives, RaisedArchives);
+    const MCFastFile::OpenFileShares none = MCFastFile::OpenFileSharesOf(std::nullopt);
+    CHECK_EQ(none.HdArt, MCFastFile::HdArtMostOpen);
+    CHECK_EQ(none.Archives, std::numeric_limits<size_t>::max());
+}
+
 #if !defined(_WIN32)
 /// <summary>
 /// Port-only: a Mac app the Finder starts may hold 256 files open (launchd's maxfiles), and 0.9's seven fan campaign
 /// packages hold 749 archives, which every package's reader opened at once. At 256, sets as the game's (closing past
-/// what the HD art and the rest leave) and as readers' open and read every archive, two at once too (the saves' look and
+/// their share, MCFastFile::OpenFileSharesOf) and as readers' open and read every archive, two at once too (the saves' look and
 /// SOLO MISSIONS' readers of one package); the limit raised as the game raises it at start, the game's keeps every one
 /// open. Mac only (MCProcessLimit).
 /// </summary>
@@ -1300,7 +1322,7 @@ TEST_CASE_ISOLATED("fastfile: sets of 300 archives read every one at a Finder ap
     const MCProcessLimit limit(RLIMIT_NOFILE, FinderFiles);
     REQUIRE(limit.Set());
     const size_t mostByDefault = MCFastFileSet::MostOpenByDefault();
-    CHECK_EQ(mostByDefault, static_cast<size_t>(FinderFiles - MCFastFile::HdArtMostOpen - MCFastFileSet::OtherFiles));
+    CHECK_EQ(mostByDefault, MCFastFile::OpenFileSharesOf(FinderFiles).Archives);
 
     for (const size_t most : {mostByDefault, size_t{0}})
     {

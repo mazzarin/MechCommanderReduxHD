@@ -304,9 +304,26 @@ public:
     /// Port-only: the most of the HD art pack's archive files MCHdArt keeps open at once, the others keeping their
     /// directories and opening again when read: the pack has over a thousand archives (one for each appearance it draws)
     /// and none closes until the pack changes, while the Mac gives an app started from the Finder 256 open files and
-    /// Windows' C runtime 512. MCFastFileSet leaves them room.
+    /// Windows' C runtime 512. Fewer when the files the process may hold open are few (OpenFileSharesOf).
     /// </summary>
     static constexpr size_t HdArtMostOpen = 128;
+
+    /// <summary>Port-only: the most archive files the HD art and the archive sets keep open (OpenFileSharesOf).</summary>
+    struct OpenFileShares
+    {
+        size_t HdArt = HdArtMostOpen;
+        size_t Archives = 0;
+    };
+
+    /// <summary>
+    /// Port-only: how the files a process may hold open (<paramref name="limit"/>: MCFileSystem::OpenFileLimit) are
+    /// shared: half left to the game's other files (each pilot's radio voice keeps its file open, 33 in Prometheus's
+    /// first mission; sounds, sockets, logs, the GPU's, readers'), the HD art a quarter at most (never past
+    /// HdArtMostOpen), the archive sets what the HD art leaves of the other half. At a Finder app's 256 (the raise at
+    /// start refused): 64 and 64. Raised (10,240 on the Mac): 128 and 4,992, which no set reaches; with no limit
+    /// (Windows), 128 and every one.
+    /// </summary>
+    static OpenFileShares OpenFileSharesOf(std::optional<uint64_t> limit);
     static constexpr size_t KeptStreamsMost = size_t{256} << 20;
 
     /// <summary>

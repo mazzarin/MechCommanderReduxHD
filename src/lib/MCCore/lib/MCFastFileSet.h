@@ -19,17 +19,10 @@ class MCFastFileSet
 {
 public:
     /// <summary>
-    /// What a set leaves of the files this process may hold open, past the HD art's (MCFastFile::HdArtMostOpen), for
-    /// the game's others: sounds, sockets, logs, the GPU's, the readers' (58 at a fan campaign walk's peak, 8 Dec, 33 of
-    /// them one picture file).
-    /// </summary>
-    static constexpr uint64_t OtherFiles = 64;
-
-    /// <summary>
-    /// The most archives' files a set keeps open between reads unless given: what the files this process may hold open
-    /// (MCFileSystem::OpenFileLimit) leave past the HD art's and the game's others (OtherFiles), so that it closes any
-    /// only when the limit is low (a raise at start refused: 64 of a Finder app's 256); with the limit raised (about
-    /// 10,000 on the Mac) or none (Windows), it never does.
+    /// The most archives' files a set keeps open between reads unless given: the archive sets' share of the files this
+    /// process may hold open (MCFastFile::OpenFileSharesOf), so that it closes any only when the limit is low (the raise
+    /// at start refused: 64 of a Finder app's 256); with the limit raised (10,240 on the Mac) or none (Windows), it
+    /// never does.
     /// </summary>
     static size_t MostOpenByDefault();
 

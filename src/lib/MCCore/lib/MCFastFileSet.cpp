@@ -4,16 +4,7 @@
 
 size_t MCFastFileSet::MostOpenByDefault()
 {
-    const std::optional<uint64_t> limit = MCFileSystem::OpenFileLimit();
-
-    if (!limit.has_value())
-    {
-        return std::numeric_limits<size_t>::max();
-    }
-
-    const uint64_t others = MCFastFile::HdArtMostOpen + OtherFiles;
-    return static_cast<size_t>(
-        std::min<uint64_t>(*limit - std::min(*limit, others), std::numeric_limits<size_t>::max()));
+    return MCFastFile::OpenFileSharesOf(MCFileSystem::OpenFileLimit()).Archives;
 }
 
 std::expected<void, std::string> MCFastFileSet::Open(std::string_view fileName)
