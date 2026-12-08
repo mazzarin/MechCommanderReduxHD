@@ -951,6 +951,14 @@ auto MCScenario::LoadScript(MCFitIniFile& file) -> void
 
     ScenarioScriptHandle = AblPreProcess(GamePath(MissionPath, ScenarioScript, ".abl"));
     Assert(-1 < ScenarioScriptHandle, static_cast<uint32_t>(ScenarioScriptHandle), " Bad Scenario Script ");
+
+    // Port-only (the Astra review's a4-3): a script that doesn't read stops the load, naming it, not a crash in
+    // MCAblModule::Create (the Assert above stops only a debug build).
+    if (ScenarioScriptHandle < 0)
+    {
+        Fatal(ScenarioScriptHandle, std::format(" Bad Scenario Script {} ", ScenarioScript));
+    }
+
     ScenarioBrain = MCAblModule::Create(ScenarioScriptHandle);
     ScenarioBrain->SetName("Scenario");
     ScenarioBrain->Step = true;

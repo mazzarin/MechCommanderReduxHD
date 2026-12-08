@@ -1297,6 +1297,19 @@ namespace MCHdArt
     void StopReaders();
 
     /// <summary>
+    /// Port-only (the Astra review's a8-1): waits for the maps' own pictures' reads off the game's thread and drops
+    /// them, their files still noted (read again at their draws): before a clear of the game's archives, which those
+    /// reads walk. The game's thread's.
+    /// </summary>
+    void SettleMapPictures();
+
+    /// <summary>
+    /// Port-only, for the tests: <paramref name="reading"/> runs as each map picture's read off the game's thread
+    /// starts, given the archives it reads; none, nothing runs.
+    /// </summary>
+    void SetMapPictureReadForTests(std::function<void(const MCFastFileSet&)> reading);
+
+    /// <summary>
     /// Port-only, for the tests: with <paramref name="hold"/>, the readers take none of the reads waiting (they still
     /// open archives and make reads of what is asked for ahead), so a test lays out what waits before one is taken; let
     /// go, once what was asked for is made reads, they take them again.

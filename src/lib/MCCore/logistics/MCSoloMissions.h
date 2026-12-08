@@ -72,7 +72,9 @@ public:
     /// <summary>
     /// The single missions looked at again off the game's thread (the game's thread's): the release's own, and the
     /// packages installed, <paramref name="order"/>'s ids first in its order (CAMPAIGNS'), then any other; a package read
-    /// once a version. Asked while a look runs, looked again once that one is taken in.
+    /// once a version. Asked while a look runs, looked again once that one is taken in. Port-only (the Astra review's
+    /// a7-6): a package the updater may be swapping now (MCUpdater::PackagesChanging) isn't read, what was read of it
+    /// kept meanwhile; it and one read while it was are read again by the next look.
     /// </summary>
     void Look(const std::vector<std::string>& order);
 
@@ -92,8 +94,15 @@ public:
     /// </summary>
     bool Listed() const { return _Job == nullptr || _Job->Taken > 0; }
 
-    /// <summary>The look under way waited for and taken in (the data about to change in place: MCFanCampaign::Change).</summary>
+    /// <summary>The look under way waited for and taken in whole.</summary>
     void Settle();
+
+    /// <summary>
+    /// The look under way stopped where it is and taken in (the data about to change in place: MCFanCampaign::Change;
+    /// the game's end): what it read is kept, the packages it hadn't read are read by the next look. Waits only for the
+    /// mission in its hands (a millisecond or two), not the packages left (a second or more cold).
+    /// </summary>
+    void Stop();
 
     /// <summary>Counts every change of the sources, so a view can tell when to show them again.</summary>
     uint64_t Revision() const { return _Revision; }
@@ -121,6 +130,12 @@ public:
     /// would (let go of before anything settles the look).
     /// </summary>
     static void HoldPackagesForTests(bool hold);
+
+    /// <summary>
+    /// For the tests: <paramref name="changing"/> taken as the packages the updater may be swapping, in place of its own
+    /// (MCUpdater::PackagesChanging); none, its own again.
+    /// </summary>
+    static void SetChangingForTests(std::optional<std::vector<std::string>> changing);
 
     /// <summary>The file in the user folder the wins are kept in.</summary>
     static constexpr std::string_view WinsFile = "solo-wins.json";
@@ -193,6 +208,8 @@ private:
     struct MCJob
     {
         std::atomic<bool> Done = false;
+        /// <summary>Set by <see cref="Stop"/>: the look reads no further mission (a part cut short isn't counted).</summary>
+        std::atomic<bool> Stopped = false;
         /// <summary>
         /// The parts the look has read, in order: the release's own, then each of <see cref="MCLooked::Read"/>; one
         /// counted is the look's no more, so the game's thread takes it in while the rest is read.
@@ -218,14 +235,20 @@ private:
                        const std::vector<MCKeptMission>& kept, const std::vector<MCToRead>& packages);
     /// <summary>Game path <paramref name="gamePath"/>'s file's stamp now, as <paramref name="reader"/> finds it.</summary>
     static MCFileStamp StampOf(MCFanCampaign::MCReader& reader, const std::string& gamePath);
-    /// <summary>A package's own missions (its folder's .sol files), read through its reader.</summary>
-    static std::vector<MCMission> ReadPackage(const MCToRead& package, uint64_t& reads);
+    /// <summary>
+    /// A package's own missions (its folder's .sol files), read through its reader; none when <paramref name="job"/> was
+    /// stopped before they were all read.
+    /// </summary>
+    static std::optional<std::vector<MCMission>> ReadPackage(const MCJob& job, const MCToRead& package,
+                                                             uint64_t& reads);
     /// <summary><paramref name="name"/> read through <paramref name="reader"/>, and its content's key.</summary>
     static MCMission ReadMission(std::string name, MCFanCampaign::MCReader& reader);
     /// <summary>The mission's content's key: every file its read opened, its script and the files that includes.</summary>
     static uint64_t KeyOf(const MCSaves::MCSolo& solo, MCFanCampaign::MCReader& reader);
     /// <summary>The look's first <paramref name="parts"/> taken in (those not yet), the sources made again.</summary>
     void TakeParts(size_t parts);
+    /// <summary>Port-only (the Astra review's a7-6): a stamp no campaign.json has: its package read again at the next look.</summary>
+    static MCStamp Forgotten();
     /// <summary>
     /// The sources made again from what's kept, the packages in <paramref name="order"/>, each copy once (a package's of
     /// its base's, by <paramref name="over"/>, under that base).

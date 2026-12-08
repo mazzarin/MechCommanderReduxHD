@@ -119,6 +119,10 @@ namespace
     std::function<void()> Listener;
     /// <summary>Port-only (Redux HD): the changes told so far (<see cref="MCUpdater::Revision"/>).</summary>
     uint64_t Changes = 0;
+    /// <summary>
+    /// Port-only (the Astra review's a7-11): those but a change of sets' progress (<see cref="MCUpdater::ListRevision"/>).
+    /// </summary>
+    uint64_t ListChanges = 0;
     /// <summary>The start's check was made: once a run.</summary>
     bool CheckedAtStart = false;
 
@@ -214,6 +218,21 @@ namespace
 
     /// <summary>Tells the listener <see cref="Current"/> changed.</summary>
     void Changed()
+    {
+        Changes++;
+        ListChanges++;
+
+        if (Listener)
+        {
+            Listener();
+        }
+    }
+
+    /// <summary>
+    /// Port-only (the Astra review's a7-11): tells the listener a change of sets' progress moved (its bytes), the
+    /// packages and their stages as they were: <see cref="MCUpdater::Revision"/> moves on, not ListRevision.
+    /// </summary>
+    void Moved()
     {
         Changes++;
 
@@ -1573,14 +1592,15 @@ auto MCUpdater::Frame() -> void
         Hd.Received = received;
         Hd.Expected = expected;
 
-        // Port-only (Redux HD): CAMPAIGNS' rows move on with the change's progress.
+        // Port-only (Redux HD): CAMPAIGNS' rows move on with the change's progress; port-only (the Astra review's
+        // a7-11): their meters alone, not the lists.
         if (const std::pair progress{received, expected}; progress != SetsToldProgress)
         {
             SetsToldProgress = progress;
 
             if (PackagesInChange())
             {
-                Changed();
+                Moved();
             }
         }
     }
@@ -2398,9 +2418,34 @@ auto MCUpdater::Answer(MCAnswer answer) -> void
     Backend->Answer(answer);
 }
 
+auto MCUpdater::PackagesChanging() -> std::vector<std::string>
+{
+    std::vector<std::string> changing;
+
+    if (Step != MCStep::ChangingSets)
+    {
+        return changing;
+    }
+
+    for (const MCContentList::MCPackage& package : Record.Packages)
+    {
+        if (InChange(package.Id))
+        {
+            changing.push_back(package.Id);
+        }
+    }
+
+    return changing;
+}
+
 auto MCUpdater::Revision() -> uint64_t
 {
     return Changes;
+}
+
+auto MCUpdater::ListRevision() -> uint64_t
+{
+    return ListChanges;
 }
 
 auto MCUpdater::SetListener(std::function<void()> listener) -> void

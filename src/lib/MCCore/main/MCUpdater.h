@@ -415,6 +415,13 @@ namespace MCUpdater
     const std::vector<MCCampaignPackage>& CampaignPackages();
 
     /// <summary>
+    /// Port-only (the Astra review's a7-6): the packages whose files the change of sets under way may be moving now (a
+    /// GET's or REMOVE's swap, run on its thread as its download ends); none while none runs. SOLO MISSIONS' look
+    /// leaves them be until it's over.
+    /// </summary>
+    std::vector<std::string> PackagesChanging();
+
+    /// <summary>
     /// GET on the package <paramref name="id"/>: kept as the copy's choice, then planned against the release installed and
     /// downloaded while the game plays (with an update shown, the update is put aside and offered again once the package
     /// is in). It goes in at once when it changes packages alone and none is in play, else at the next start. GET again
@@ -497,6 +504,13 @@ namespace MCUpdater
     /// it is redone only once this moves (UPDATE's page).
     /// </summary>
     uint64_t Revision();
+
+    /// <summary>
+    /// Port-only (the Astra review's a7-11): as <see cref="Revision"/>, but not moved by a change of sets' progress (its
+    /// bytes): CAMPAIGNS' and SOLO MISSIONS' lists are made again, and SOLO MISSIONS' look started, only once this moves
+    /// (a package's stage changed, one come or gone); their meters move with Revision.
+    /// </summary>
+    uint64_t ListRevision();
 
     /// <summary>The backend's reports: a newer version is out, as shown, with what it brings.</summary>
     void Found(std::string version, std::string notes);
