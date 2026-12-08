@@ -708,6 +708,8 @@ bool MCFanCampaign::Change(const std::optional<std::string>& id)
     MCMatchMapCatalogue::Game().Finish();
     MCMusicAhead::LetGo();
     MCVideoMenu::Unprepare();
+    // Port-only (the Astra review's a8-1): the maps' own HD pictures' reads, which walk the archives, waited for.
+    MCHdArt::SettleMapPictures();
 
     // The archives let go of with what was kept from them, as the game session's end lets go of them.
     MCGameContext& context = MCGameContext::Current();

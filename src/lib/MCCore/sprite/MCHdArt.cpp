@@ -7214,6 +7214,19 @@ namespace
         return UnpackMapPicture(packed, width, height);
     }
 
+    /// <summary>The tests' call as each map picture's read off the game's thread starts (MCHdArt::SetMapPictureReadForTests).</summary>
+    struct MapPictureReadHook
+    {
+        std::mutex Lock;
+        std::function<void(const MCFastFileSet&)> Reading;
+    };
+
+    MapPictureReadHook& TheMapPictureReadHook()
+    {
+        static MapPictureReadHook hook;
+        return hook;
+    }
+
     /// <summary>
     /// The map's own HD picture in <paramref name="file"/>, read on the calling thread (any) as MCFile would read it,
     /// from <paramref name="context"/>'s files (the game's, kept open by the caller): left to the game's thread where
@@ -7224,6 +7237,19 @@ namespace
     {
         try
         {
+            std::function<void(const MCFastFileSet&)> reading;
+
+            {
+                MapPictureReadHook& hook = TheMapPictureReadHook();
+                const std::scoped_lock lock(hook.Lock);
+                reading = hook.Reading;
+            }
+
+            if (reading)
+            {
+                reading(context.FastFiles());
+            }
+
             const std::optional<MCFilesAhead::MCAheadFile> read =
                 MCFilesAhead::ReadOnAnyThread(file, context.FastFiles());
 
@@ -8903,6 +8929,19 @@ void MCHdArt::StopReaders()
     // Each ends once the read or open in its hands is done; port-only, as do the maps' own pictures' reads.
     stopping.clear();
     TheState().MapPicturesReading.clear();
+}
+
+void MCHdArt::SettleMapPictures()
+{
+    // Each waited for as it goes (its future's end); its file stays noted, read again at its draw.
+    TheState().MapPicturesReading.clear();
+}
+
+void MCHdArt::SetMapPictureReadForTests(std::function<void(const MCFastFileSet&)> reading)
+{
+    MapPictureReadHook& hook = TheMapPictureReadHook();
+    const std::scoped_lock lock(hook.Lock);
+    hook.Reading = std::move(reading);
 }
 
 size_t MCHdArt::ReaderReads()
