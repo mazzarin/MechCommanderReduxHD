@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 // The Win32 constants MechCommander's own logic compares against: window-message ids, virtual-key codes and mouse
 // flags. The platform layer (MCPlatform) turns SDL events into messages with these values and feeds them to the
 // game's translateMessage, so the original's input code reads the same as it did. Only values, no Win32 calls.
