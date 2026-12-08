@@ -4219,16 +4219,19 @@ namespace
         // by its key and sent the save, the room's start waiting for it.
         REQUIRE((kept.empty() ? MCCoopSession::HostNew(CoopStartFile) : MCCoopSession::HostKept(kept)));
 
-        // Port-only (the workspace's SPEC-coop.md, "Joining"): the newer copy's guest is new to the campaign (neither copy
-        // keeps a seat for its key): once its copy is the room's it waits, BEGIN PLANNING off, until the host seats it in
-        // the campaign's next new seat.
-        if (play == MCCoopPlay::Newer)
+        // Port-only (the workspace's SPEC-coop.md, "Joining"): a kept campaign's guest is new to it (no copy keeps a seat
+        // for its key: the newer copy's, the big save's, the beside test's): it waits, BEGIN PLANNING off (the newer
+        // copy's once its copy is the room's), until the host seats it in seat 2 (the newer copy's and the big save's
+        // next new seat; the beside test's, its player away).
+        if (!kept.empty())
         {
-            MCTwoGames::PlayTo("the guest's copy played, the guest waiting",
+            MCTwoGames::PlayTo("the guest waiting",
                                [&]
                                {
                                    const MCCoopSession& held = CoopSessionHeld();
-                                   return (held.Campaign.Serial >= CoopNewerSerial && held.Asked(guest)) || ann.Ended();
+                                   return ((play != MCCoopPlay::Newer || held.Campaign.Serial >= CoopNewerSerial) &&
+                                           held.Asked(guest)) ||
+                                          ann.Ended();
                                });
             CHECK(!CoopSessionHeld().Campaign.SeatOf(guest).has_value());
             CHECK(!room.CanStart);
