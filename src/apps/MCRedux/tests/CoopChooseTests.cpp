@@ -60,8 +60,9 @@ namespace
     constexpr std::string_view TalonName = "Talon";
     constexpr std::array<std::string_view, 3> ThreeSeats = {HostName, IronsideName, KestrelName};
     constexpr std::array<std::string_view, 2> TwoSeats = {HostName, IronsideName};
-    /// <summary>The newer copy's mission (Operation 2, Mission 3, its index in 1998's campaign), the older's place.</summary>
-    constexpr int32_t NewerMission = 5;
+    /// <summary>The copies' missions, the frames' (their places in 1998's campaign): the newer's, the older's.</summary>
+    constexpr int32_t NewerOperation = 2;
+    constexpr int32_t NewerOperationMission = 3;
     constexpr int32_t OlderOperation = 4;
     constexpr int32_t OlderOperationMission = 1;
     /// <summary>How long ago the older copy was saved.</summary>
@@ -387,10 +388,11 @@ TEST_CASE_ISOLATED("game: CHOOSE CAMPAIGN lists the campaigns, their co-op campa
 
     std::optional<MCTestGame::PinnedSaves> pinned;
     StartRoomGame(pinned);
+    const int32_t newerMission = MissionAt(NewerOperation, NewerOperationMission);
     const int32_t olderMission = MissionAt(OlderOperation, OlderOperationMission);
     const std::string older = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, TwoSeats, olderMission);
     SavedAgo(older, OlderCopyAgo);
-    const std::string newer = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, ThreeSeats, NewerMission);
+    const std::string newer = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, ThreeSeats, newerMission);
     MCTestGuest::OpenLan();
     MCRoomScreen& room = HostRoom(RowsPort, RoomPlayers);
     REQUIRE(MCRemadeTest::Visible(room, ChooseCampaignId));
@@ -408,7 +410,7 @@ TEST_CASE_ISOLATED("game: CHOOSE CAMPAIGN lists the campaigns, their co-op campa
     CHECK_EQ(seen.Rows, (std::vector<std::string>{SeenRowOf("Fox, Ironside, Kestrel", newer),
                                                   SeenRowOf("Fox, Ironside", older), std::string(NewRow)}));
     CHECK_EQ(seen.PickedRow, 0);
-    CHECK_EQ(seen.Picture, PictureOf(MCSaves::MCCampaign::Original, NewerMission));
+    CHECK_EQ(seen.Picture, PictureOf(MCSaves::MCCampaign::Original, newerMission));
     CHECK(seen.CanChoose);
     CHECK(choose.Model().Choice() == KeptChoice(newer));
     CHECK(FocusOn(choose, CoopRowClass));
@@ -534,7 +536,8 @@ TEST_CASE_ISOLATED("game: CHOOSE CAMPAIGN on a kept campaign leaves a guest it k
 
     std::optional<MCTestGame::PinnedSaves> pinned;
     StartRoomGame(pinned);
-    const std::string kept = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, TwoSeats, NewerMission);
+    const int32_t newerMission = MissionAt(NewerOperation, NewerOperationMission);
+    const std::string kept = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, TwoSeats, newerMission);
     MCTestGuest::OpenLan();
     MCRoomScreen& room = HostRoom(WaitingPort, RoomPlayers);
     const std::unique_ptr<Guest> talon = JoinRoom(WaitingPort, TalonName);
@@ -555,7 +558,7 @@ TEST_CASE_ISOLATED("game: CHOOSE CAMPAIGN on a kept campaign leaves a guest it k
     CHECK(!Session().Campaign.SeatOf(talon->Id()).has_value());
     const MCCoopRoomView::MCSeen seen = room.Coop().Seen();
     CHECK_EQ(seen.Waiting, std::vector<std::string>{std::string(TalonName)});
-    CHECK_EQ(seen.Where, WhereOf(NewerMission));
+    CHECK_EQ(seen.Where, WhereOf(newerMission));
     CHECK(!room.Seen().CanBegin);
 }
 
@@ -573,8 +576,9 @@ TEST_CASE_ISOLATED("game: a co-op room's CHANGE switches it to another kept camp
 
     std::optional<MCTestGame::PinnedSaves> pinned;
     StartRoomGame(pinned);
+    const int32_t newerMission = MissionAt(NewerOperation, NewerOperationMission);
     const int32_t olderMission = MissionAt(OlderOperation, OlderOperationMission);
-    const std::string first = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, ThreeSeats, NewerMission);
+    const std::string first = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, ThreeSeats, newerMission);
     SavedAgo(first, OlderCopyAgo);
     const std::string second = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, TwoSeats, olderMission);
     MCTestGuest::OpenLan();
@@ -594,7 +598,7 @@ TEST_CASE_ISOLATED("game: a co-op room's CHANGE switches it to another kept camp
     REQUIRE_EQ(Session().Campaign.Id, first);
     AnswerAndAsk(*ironside, MCTestGuest::CoopSeatKeyFor(IronsideSeat));
     CHECK_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
-    CHECK_EQ(room.Coop().Seen().Where, WhereOf(NewerMission));
+    CHECK_EQ(room.Coop().Seen().Where, WhereOf(newerMission));
 
     // CHANGE: the room's campaign picked; CHOOSE on it: the room as it was, Ironside's ask and seat kept.
     REQUIRE(MCRemadeTest::Visible(room, ChangeCampaignId));
