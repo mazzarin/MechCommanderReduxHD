@@ -152,6 +152,13 @@ public:
         /// <summary>Its briefing is missing or can't be read.</summary>
         NoBriefing,
         /// <summary>
+        /// Port-only (the Astra review's a4-3): its mission file names no script (its Script block's ScenarioScript),
+        /// which the load starts the mission with.
+        /// </summary>
+        NoScriptName,
+        /// <summary>Port-only (the Astra review's a4-3): its script is missing or can't be read.</summary>
+        NoScript,
+        /// <summary>
         /// Its briefing has no title in 1998's layout (starred lines under the dispatch's head) and ui/missions.json
         /// doesn't name it: it plays, named by the briefing's first heading, else by its file's name.
         /// </summary>

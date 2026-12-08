@@ -565,6 +565,33 @@ namespace
         PutText(MissionFile(UnheadedBriefing, ""), std::string(UnheadedText));
     }
 
+    /// <summary>
+    /// The Astra review's a4-3: single missions whose script stops their load, each with its own unheaded briefing
+    /// (named by its file's name), and the sentence its row and PLAY say: one whose script is missing, one whose mission
+    /// file names none.
+    /// </summary>
+    constexpr std::string_view NoScriptSolo = "NOSCRIPT";
+    constexpr std::string_view NoScriptNameSolo = "NONAME";
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 2> ScriptlessSolos = {{
+        {NoScriptSolo, "Its script noscript.abl is missing."},
+        {NoScriptNameSolo, "Its mission file noname.fit names no script."},
+    }};
+
+    /// <summary>The pinned save folder's single missions and <see cref="ScriptlessSolos"/>, their files in memory.</summary>
+    void AddScriptlessSolos()
+    {
+        CopySolo(NoScriptSolo);
+        PutText(SoloCampaignFile(NoScriptSolo), CampaignOf("noscript"));
+        PutText(MissionFile("noscript"), "FITini\n[Campaign]\nst BriefingFile = \"noscript.txt\"\nl MaxTonnage = 245\n"
+                                         "[Script]\nst ScenarioScript = \"noscript\"\nFITend\n");
+        PutText(MissionFile("noscript.txt", ""), std::string(UnheadedText));
+        CopySolo(NoScriptNameSolo);
+        PutText(SoloCampaignFile(NoScriptNameSolo), CampaignOf("noname"));
+        PutText(MissionFile("noname"),
+                "FITini\n[Campaign]\nst BriefingFile = \"noname.txt\"\nl MaxTonnage = 245\nFITend\n");
+        PutText(MissionFile("noname.txt", ""), std::string(UnheadedText));
+    }
+
     /// <summary>Whether <paramref name="row"/> shows whole in its list's room (the list scrolled to it).</summary>
     bool InView(Rml::Element& row)
     {
@@ -1385,6 +1412,52 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS says why each that can't start can't, an
              MCMissionNames::Lowered(std::format("{}{}", SoloMasterPrefix, NoTitleSolo)));
     REQUIRE(MCCampaignMenu::Screen().has_value());
     CHECK_EQ(MCCampaignMenu::Screen()->get().Title(), std::string(NoTitleHeading));
+}
+
+/// <summary>
+/// The Astra review's a4-3: a single mission whose script is missing, or whose mission file names none, can't start (its
+/// load crashed in 0.8.2): SOLO MISSIONS lists it dim, its page saying why, PLAY off and refused.
+/// </summary>
+TEST_CASE_ISOLATED("game: SOLO MISSIONS says one whose script is missing or unnamed can't start, PLAY refused")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    const PutFiles put;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics(
+        [&pinned]
+        {
+            pinned.emplace();
+            AddScriptlessSolos();
+        }));
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+
+    Click(MCMainPanel::Main, "solo");
+    REQUIRE(MCTestGuest::OnSolo());
+    MCSoloScreen& solo = MCTestGuest::SoloScreen();
+    MCTestGuest::ChooseSolo(MCSoloMenu::YoursName);
+    SettleWindow();
+
+    for (const auto& [name, why] : ScriptlessSolos)
+    {
+        const MCTest::Scope scope{std::string(name)};
+        const int row = SoloRowOf(name);
+        CHECK(solo.Rows()[static_cast<size_t>(row)].Off);
+        solo.Pick(row);
+        SettleWindow();
+        CHECK_EQ(solo.PageSay(), std::string(why));
+        CHECK(solo.MainOff());
+        MCTestGuest::ClickSolo("main");
+        RunWhileChanging();
+        CHECK(!MCRmlDialogs::Shown());
+        CHECK_EQ(GlobalLog()->CurrentMission, -1);
+        CHECK(MCTestGuest::OnSolo());
+    }
 }
 
 /// <summary>
