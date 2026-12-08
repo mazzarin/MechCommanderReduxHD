@@ -347,6 +347,9 @@ void MCRmlScreen::MakeLetters()
         return;
     }
 
+    // Styled at its layer's unit as it is now.
+    document->get().UpdateDocument();
+
     // Its faces' families, styles and sizes, the weights it uses, and its text: of every element, shown or not.
     using MCFace = std::tuple<std::string, Rml::Style::FontStyle, int>;
     std::set<MCFace> faces;

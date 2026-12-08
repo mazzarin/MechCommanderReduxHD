@@ -643,6 +643,19 @@ auto MCTacticalInterface::StartScenario() -> void
     }
 
     MakeDeckPictures();
+
+    // The battle's screens' letters again at the unit play starts at: MODERN's deck is made with the map, before the
+    // load's last change of it.
+    if (const std::shared_ptr<MCBattleDeck> deck = _Deck.Lock(); deck != nullptr)
+    {
+        deck->MakeLetters();
+    }
+
+    if (const std::shared_ptr<MCClassicWords> words = _Words.Lock(); words != nullptr)
+    {
+        words->MakeLetters();
+    }
+
     DragTarget.reset();
     ForcingOrder = false;
     TakePlayerKeys();
