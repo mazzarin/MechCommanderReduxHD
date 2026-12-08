@@ -1719,6 +1719,31 @@ namespace
     /// <summary>A results file's extension (as a mission's "&lt;mission&gt;.pkk").</summary>
     constexpr std::string_view ResultsExtension = ".pkk";
 
+    /// <summary>A co-op 'Mech in the mission and its MechWarrior (its start file's).</summary>
+    using MCFieldedMech = std::pair<std::shared_ptr<MCBattleMech>, std::shared_ptr<MCMechWarrior>>;
+
+    /// <summary>
+    /// Fielded 'Mech <paramref name="unit"/> in the mission <paramref name="when"/>; none when it or its MechWarrior isn't
+    /// there (logged, with <paramref name="consequence"/>).
+    /// </summary>
+    std::optional<MCFieldedMech> FieldedMech(const MCCoopFielded& unit, std::string_view when,
+                                             std::string_view consequence)
+    {
+        const std::shared_ptr<MCMover> mover = GetMoverFromPartId(unit.PartId);
+        std::shared_ptr<MCMechWarrior> pilot =
+            MCMissionLogisticsBridge::ScenarioWarrior(static_cast<uint32_t>(unit.Warrior));
+
+        if (mover == nullptr || mover->ObjectClass != MCObjectClass::BattleMech || pilot == nullptr)
+        {
+            SDL_Log("Co-op: seat %zu's 'Mech %s (unit %d, part id %d) isn't in the mission %.*s: %.*s", unit.Seat,
+                    unit.Name.c_str(), unit.Unit, unit.PartId, static_cast<int>(when.size()), when.data(),
+                    static_cast<int>(consequence.size()), consequence.data());
+            return std::nullopt;
+        }
+
+        return MCFieldedMech{std::static_pointer_cast<MCBattleMech>(mover), std::move(pilot)};
+    }
+
     /// <summary>
     /// The unit whose hit disabled salvaged 'Mech <paramref name="mech"/> (its Disabler), else its MechWarrior's last
     /// attacker (MCMechWarrior::GetAttackers): its part id, MCMover::NoDisabler when neither is known.
@@ -1837,22 +1862,13 @@ void MCCoopSession::GiveExperience(uint32_t scenarioResult)
             continue;
         }
 
-        const std::shared_ptr<MCMover> mover = GetMoverFromPartId(unit.PartId);
-        const std::shared_ptr<MCMechWarrior> pilot =
-            MCMissionLogisticsBridge::ScenarioWarrior(static_cast<uint32_t>(unit.Warrior));
-
-        if (mover == nullptr || mover->ObjectClass != MCObjectClass::BattleMech || pilot == nullptr)
-        {
-            SDL_Log("Co-op: seat %zu's 'Mech %s (unit %d, part id %d) isn't in the mission at its results: its "
-                    "MechWarrior gains nothing",
-                    unit.Seat, unit.Name.c_str(), unit.Unit, unit.PartId);
-            continue;
-        }
+        const std::optional<MCFieldedMech> fielded =
+            FieldedMech(unit, "at its results", "its MechWarrior gains nothing");
 
         // As single player's results: a 'Mech that never woke gives its pilot nothing.
-        if (mover->GetAwake() != 0)
+        if (fielded.has_value() && fielded->first->GetAwake() != 0)
         {
-            ApplyMissionExperience(*pilot, *mover, scenarioResult);
+            ApplyMissionExperience(*fielded->second, *fielded->first, scenarioResult);
         }
     }
 }
@@ -1918,19 +1934,11 @@ void MCCoopSession::Gather(MCCoopAfterMission& after)
             continue;
         }
 
-        const std::shared_ptr<MCMover> mover = GetMoverFromPartId(unit.PartId);
-        std::shared_ptr<MCMechWarrior> pilot =
-            MCMissionLogisticsBridge::ScenarioWarrior(static_cast<uint32_t>(unit.Warrior));
-
-        if (mover == nullptr || mover->ObjectClass != MCObjectClass::BattleMech || pilot == nullptr)
+        if (std::optional<MCFieldedMech> fielded = FieldedMech(unit, "at its end", "no results for it");
+            fielded.has_value())
         {
-            SDL_Log(
-                "Co-op: seat %zu's 'Mech %s (unit %d, part id %d) isn't in the mission at its end: no results for it",
-                unit.Seat, unit.Name.c_str(), unit.Unit, unit.PartId);
-            continue;
+            results[unit.Seat].Units.push_back(std::move(*fielded));
         }
-
-        results[unit.Seat].Units.emplace_back(std::static_pointer_cast<MCBattleMech>(mover), std::move(pilot));
     }
 
     // The salvage: each 'Mech to its disabler's seat; the rest dealt in turn after the parts.
