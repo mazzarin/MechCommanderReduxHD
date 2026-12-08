@@ -7887,11 +7887,6 @@ MCHdArt::MCOpeningViewAsks::~MCOpeningViewAsks()
     TheState().OpeningView = false;
 }
 
-bool MCHdArt::AskingOpeningView()
-{
-    return TheState().OpeningView;
-}
-
 std::vector<std::shared_ptr<const MCHdArt::Frame>> MCHdArt::KeepOpeningView()
 {
     KeepReadAhead();

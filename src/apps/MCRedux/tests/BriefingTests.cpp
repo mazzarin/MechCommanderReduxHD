@@ -2052,8 +2052,8 @@ namespace
 
     /// <summary>
     /// The HD pack <c>--campaign-hd &lt;pack&gt;</c> names, on for the boot as a player's is, when given; else the game's
-    /// own art. With <c>--campaign-move-starts off</c>, the player's mechs' move starts aren't read with the opening
-    /// view (MCHdArt::ReaderSettings::MoveStartsAhead), to measure them.
+    /// own art. With <c>--campaign-next-starts off</c>, the frames a transition's next gesture and the gun up start on
+    /// aren't read at the facings a turn comes to (MCHdArt::ReaderSettings::NextStartsAhead), to measure them.
     /// </summary>
     void BootWithHdOption()
     {
@@ -2069,7 +2069,7 @@ namespace
             GHdArt = 1;
             MCHdArt::ReaderSettings settings = MCHdArt::GetReaderSettings();
             settings.Hold = true;
-            settings.MoveStartsAhead = MCTest::Option("campaign-move-starts") != std::optional<std::string_view>("off");
+            settings.NextStartsAhead = MCTest::Option("campaign-next-starts") != std::optional<std::string_view>("off");
             MCHdArt::SetReaderSettings(settings);
             MCHdArt::SetPackFolder(folder);
         };

@@ -965,9 +965,6 @@ namespace MCHdArt
         MCOpeningViewAsks& operator=(const MCOpeningViewAsks&) = delete;
     };
 
-    /// <summary>Port-only (the opening view): whether an <see cref="MCOpeningViewAsks"/> lives now.</summary>
-    bool AskingOpeningView();
-
     /// <summary>
     /// Port-only (the opening view): keeps what the readers read (<see cref="KeepReadAhead"/>) and gives the frames of
     /// the folders asked for under <see cref="MCOpeningViewAsks"/> that are kept and not yet drawn, for the GPU to take
@@ -1263,9 +1260,9 @@ namespace MCHdArt
     /// <c>-hdreaderpriority level|below</c>); the defaults are to be measured on the M4 Pro and the A10. Port-only: for
     /// the tests and benchmarks, whether a mission's art is held (<see cref="StartHold"/>) whatever the machine's
     /// memory (<c>-hdhold on|off</c>; none: the memory decides); whether the frames a mech's gestures to come start
-    /// on are read as soon reads, at its facings either side too (MCMechActor::ReadAhead); and whether the player's
-    /// mechs' move starts are read at every facing with the opening view (MCMechActor::ReadAhead); each off only to
-    /// measure it. No player sets them.
+    /// on are read as soon reads, at its facings either side too (MCMechActor::ReadAhead); and whether those a
+    /// transition's next gesture and the gun up start on are, at the facings a turn comes to (MCMechActor::ReadAhead);
+    /// each off only to measure it. No player sets them.
     /// </summary>
     struct ReaderSettings
     {
@@ -1274,7 +1271,7 @@ namespace MCHdArt
         bool Below = true;
         std::optional<bool> Hold;
         bool FirstFramesSoon = true;
-        bool MoveStartsAhead = true;
+        bool NextStartsAhead = true;
 
         bool operator==(const ReaderSettings&) const = default;
     };

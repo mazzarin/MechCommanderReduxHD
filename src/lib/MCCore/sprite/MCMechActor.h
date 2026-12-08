@@ -137,7 +137,8 @@ public:
     /// <summary>
     /// Port-only (SPEC-first-use.md: the camera's surroundings): has HD art's readers read whole, ahead of their frames'
     /// first draws, the packets each part draws now (its gesture and facing as Render takes them) and those a turn comes
-    /// to, and the next gesture's a transition plays, all soon (MCHdArt::ReadAs::Soon); and as sets, a move's first
+    /// to, and the next gesture's a transition plays, all soon (MCHdArt::ReadAs::Soon), with the frames that next gesture
+    /// starts on at the facings a turn comes to too, as the gun up's are while it's raised; and as sets, a move's first
     /// gesture from standing, walking or running, and the upper parts raised for combat or lowered from it. The mech is
     /// in or near the view (MCAppearance::ReadAheadNear), which a pan or its walk brings it into. Each packet is asked
     /// for once (MCSpriteTree::PacketsAhead).
@@ -145,14 +146,24 @@ public:
     void ReadAhead() override;
 
     /// <summary>
-    /// Port-only (SPEC-first-use.md: the player's mechs' move starts): adds to <paramref name="packets"/> what a move
-    /// from where <paramref name="mech"/> stands draws first, every part at every facing it stores: the first frames of
-    /// each move's first gesture and of the walk or run it leads to, of the gesture it stands in, and of the gun raised.
-    /// A mech sent off turns to its way as it starts, a facing or two a frame, past the facings either side that
-    /// ReadAhead's reads cover. Asked with the opening view (MCHdArt::MCOpeningViewAsks), so they're unpacked and on the
-    /// GPU before play.
+    /// Step <paramref name="step"/> of the transition from the legs' state toward state <paramref name="goal"/>: the
+    /// table's gesture, or a stop's through the stopping art (MechBraking: MCStopTransition, and a planned stop's extra
+    /// strides); -1 past its end.
     /// </summary>
-    void MoveStartsAhead(MCBattleMech& mech, std::vector<MCHdArt::PacketAhead>& packets);
+    int32_t TransitionGesture(int32_t goal, int32_t step) const;
+
+    /// <summary>
+    /// Port-only (MechBraking): whether a transition toward state <paramref name="goal"/> brakes through the stopping
+    /// art: a planned stop's to standing, else as braking's setting says.
+    /// </summary>
+    bool TransitionBrakes(int32_t goal) const;
+
+    /// <summary>
+    /// Port-only (SPEC-first-use.md: a transition's next gesture): the frames the transition's next gesture
+    /// (NextGesture) starts on when the one now hands over to it, as Update's hand-over chooses them: its first
+    /// NextFirstFrames from its start frame, or its last when it plays backwards.
+    /// </summary>
+    MCGestureStart NextGestureStart() const;
 
     /// <summary>
     /// Port-only (SPEC-first-use.md: a unit's first frames): the packets each part draws now, as Render takes them (the
