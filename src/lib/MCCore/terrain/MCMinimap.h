@@ -85,6 +85,11 @@ public:
     /// <summary>Scrolls the map picture; each axis only moves if the zoomed view stays on the picture.</summary>
     void ScrollMap(int32_t dx, int32_t dy);
     /// <summary>
+    /// Whether <see cref="ScrollMap"/> by (<paramref name="dx"/>, <paramref name="dy"/>) would move the map: there is
+    /// more of it that way while zoomed (none at the whole map).
+    /// </summary>
+    bool CanScroll(int32_t dx, int32_t dy) const;
+    /// <summary>
     /// Jumps the scroll to (<paramref name="x"/>, <paramref name="y"/>), then steps back towards the old position (by
     /// the scroll speed) until the view is on the picture.
     /// </summary>

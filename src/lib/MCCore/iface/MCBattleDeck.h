@@ -6,6 +6,7 @@
 #include "terrain/MCMinimap.h"
 #include "ui/MCRmlScreen.h"
 
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <string>
@@ -185,6 +186,10 @@ private:
     void FillPages();
     /// <summary>The minimap's object placed at the map well's box on the screen (made the first time).</summary>
     void PlaceMinimap();
+    /// <summary>The map's edges' arrows: one on each edge with more map that way while zoomed.</summary>
+    void FillEdges();
+    /// <summary>The map scrolled a step the way of edge <paramref name="edge"/>'s arrow (1998's scroll buttons').</summary>
+    static void StepEdge(size_t edge);
     /// <summary>The card the mouse is over now: its unit's part id; 0: none.</summary>
     int CardUnderMouse() const;
 
@@ -193,6 +198,7 @@ private:
     std::vector<MCButton> _Supports;
     std::vector<MCButton> _Orders;
     std::vector<MCTab> _Tabs;
+    std::vector<MCButton> _Edges;
     std::vector<MCSkill> _Skills;
     std::vector<MCObjective> _Objectives;
     std::vector<MCSalvageRow> _Salvage;
@@ -211,6 +217,9 @@ private:
     MCGuiHandle<MCDeckMinimap> _Minimap;
     /// <summary>The card the mouse was over last frame (its unit's part id; 0: none).</summary>
     int _OverCard = 0;
+    /// <summary>The edge's arrow held down (none: none), and when the map steps again that way.</summary>
+    std::optional<size_t> _HeldEdge;
+    std::chrono::steady_clock::time_point _NextEdgeStep;
     /// <summary>The speaking pilot's callsign (empty: none speaks), and their video while it plays.</summary>
     std::string _Speaker;
     std::unique_ptr<MCOperationVideo> _Radio;

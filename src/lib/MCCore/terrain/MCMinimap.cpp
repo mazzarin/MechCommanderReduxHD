@@ -416,6 +416,12 @@ auto MCMinimap::ScrollMap(int32_t dx, int32_t dy) -> void
     }
 }
 
+auto MCMinimap::CanScroll(int32_t dx, int32_t dy) const -> bool
+{
+    return (dx != 0 && ScrollInPicture(ScrollX + dx, MapWidth, Zoom)) ||
+           (dy != 0 && ScrollInPicture(ScrollY + dy, MapHeight, Zoom));
+}
+
 auto MCMinimap::SetScrollMapPosition(int32_t x, int32_t y) -> void
 {
     const int32_t oldX = ScrollX;

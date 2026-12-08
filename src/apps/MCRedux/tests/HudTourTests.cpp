@@ -1023,8 +1023,9 @@ namespace
 
 /// <summary>
 /// Port-only (Redux HD; SPEC-menus.md, MODERN): mission 1 in MODERN shows the deck, bound to the battle model: a card for
-/// each unit in play, a click on one picks its unit, the small strike armed from the bar and called by a click on the
-/// deck's map, DATA's tab opening its page and closing it again; over the deck the battle is over nothing; CLASSIC
+/// each unit in play, a click on one picks its unit, a card counting as its unit, the small strike armed from the bar
+/// and called by a click on the deck's map, the map's edges' arrows while zoomed, DATA's tab opening its page and
+/// closing it again; over the deck the battle is over nothing; CLASSIC
 /// drops the deck and its map, MODERN makes them again.
 /// </summary>
 TEST_CASE_ISOLATED(
@@ -1106,6 +1107,32 @@ TEST_CASE_ISOLATED(
     Frames(StrikeFrames);
     CHECK(!iface->Battle().IsArmed(small));
     CHECK_EQ(HomeCommander()->NumSmallStrikes, StrikesGiven - 1);
+
+    // The map zoomed in: 1998's arrows on its edges where there is more map that way; one pressed moves the map.
+    while (minimap.ZoomOut())
+    {
+    }
+
+    Frames(1);
+    CHECK(DeckElements(*deck, "edge").empty());
+    REQUIRE(minimap.ZoomIn());
+    Frames(1);
+    const std::vector<Rml::Element*> edges = DeckElements(*deck, "edge");
+    REQUIRE(!edges.empty());
+    const std::array<int32_t, 2> scrolled = {minimap.ScrollX, minimap.ScrollY};
+    const Rml::Vector2f onEdge = PixelMiddle(*edges.front());
+    MCScreenInput::PixelMove(onEdge.x, onEdge.y, DeckFrame);
+    MCScreenInput::PixelButton(SDL_BUTTON_LEFT, true, onEdge.x, onEdge.y, DeckFrame);
+    MCScreenInput::PixelButton(SDL_BUTTON_LEFT, false, onEdge.x, onEdge.y, DeckFrame);
+    Frames(1);
+    CHECK(scrolled != (std::array<int32_t, 2>{minimap.ScrollX, minimap.ScrollY}));
+
+    while (minimap.ZoomOut())
+    {
+    }
+
+    Frames(1);
+    CHECK(DeckElements(*deck, "edge").empty());
 
     // DATA's tab opens its page; again, closes it.
     std::vector<Rml::Element*> tabs = DeckElements(*deck, "tab");

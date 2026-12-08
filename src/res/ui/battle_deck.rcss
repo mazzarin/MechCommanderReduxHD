@@ -107,6 +107,14 @@ img { display: block; }
 .zoom > div { width: 14dp; height: 14dp; margin-left: var(--s-2); background-color: var(--c-deck-cell); border: var(--line) var(--c-deck-edge);
               text-align: center; font-size: var(--font-data); line-height: var(--leading-data); font-weight: var(--weight-title); color: var(--c-grey); }
 .clock { position: absolute; left: 2dp; bottom: 2dp; padding: var(--s-1) var(--s-4); background-color: var(--c-deck); }
+/* The map zoomed in: 1998's arrows on its edges where there is more map that way (its scroll buttons), each pressed or
+   held moving the map that way. One glyph pointing up, turned for the others; each in the middle of its edge. */
+.edge { position: absolute; width: 12dp; height: 8dp; image-color: var(--c-deck-glyph); pointer-events: auto; }
+.edge:hover { image-color: var(--c-white); }
+.edge.up { left: 64.5dp; top: 2dp; }
+.edge.down { left: 64.5dp; bottom: 2dp; transform: rotate(180deg); }
+.edge.right { left: 129dp; top: 66.5dp; transform: rotate(90deg); }
+.edge.left { left: 0dp; top: 66.5dp; transform: rotate(-90deg); }
 
 /* DATA: the picked unit, in two rows of one shape: its pictures in wells down the left (the pilot's portrait with his
    health under it; the 'Mech's outline as on its card, coloured for damage), its words and bars on the right, every

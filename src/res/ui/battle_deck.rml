@@ -10,6 +10,7 @@
 <div id="mapdeck" class="piece"><div class="frame top"></div><div class="frame left"></div><div class="frame right"></div><div class="frame bottom"></div><div id="mapwell" class="map">
     <div class="clock" data-if="clock != ''"><div class="num">{{clock}}</div></div>
     <div class="zoom"><div data-event-click="zoom(-1)">-</div><div data-event-click="zoom(1)">+</div></div>
+    <img data-for="e : edges" data-attr-class="e.cls" src="art/hud/hud_map_arrow.png" data-event-mousedown="edge(e.index)" data-event-mouseup="edgeUp()" data-event-mouseout="edgeUp()"/>
 </div></div>
 <div id="bar" class="piece">
     <div data-for="s : supports" data-attr-class="s.cls" data-event-click="support(s.index)"><img data-attr-src="s.glyph"/><div class="rule"></div><div class="count">{{s.count}}</div></div>

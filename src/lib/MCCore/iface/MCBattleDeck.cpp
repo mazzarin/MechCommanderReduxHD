@@ -27,6 +27,7 @@
 #include "platform/MCInput.h"
 #include "platform/MCSmacker.h"
 #include "sound/MCSoundSystem.h"
+#include "terrain/MCMinimap.h"
 #include "terrain/MCTerrain.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlMenus.h"
@@ -64,7 +65,26 @@ namespace
     constexpr std::string_view ZoomGlyph = "art/hud/hud_zoom.png";
     constexpr std::string_view LightsGlyph = "art/hud/hud_lights.png";
     /// <summary>The marks battle_deck.rml draws in the model's rows: a range's reticle, the speaking pilot's radio.</summary>
-    constexpr std::array<std::string_view, 2> RowMarks = {"art/hud/hud_range_reticle.png", "art/hud/hud_radio.png"};
+    constexpr std::array<std::string_view, 3> RowMarks = {"art/hud/hud_range_reticle.png", "art/hud/hud_radio.png",
+                                                          "art/hud/hud_map_arrow.png"};
+
+    /// <summary>
+    /// The map's edges' arrows (1998's scroll buttons, mfdmb*00-03): each one's class (battle_deck.rcss's) and its step,
+    /// in the scroll speed's steps, the way it points.
+    /// </summary>
+    struct MCEdgeStep
+    {
+        std::string_view Cls;
+        int32_t Dx = 0;
+        int32_t Dy = 0;
+    };
+
+    constexpr std::array<MCEdgeStep, 4> EdgeSteps = {{{.Cls = "edge up", .Dx = 0, .Dy = -1},
+                                                      {.Cls = "edge right", .Dx = 1, .Dy = 0},
+                                                      {.Cls = "edge down", .Dx = 0, .Dy = 1},
+                                                      {.Cls = "edge left", .Dx = -1, .Dy = 0}}};
+    /// <summary>An arrow held steps the map again after the scroll's start delay, then five times as often (1998's).</summary>
+    constexpr int32_t EdgeRepeatDivisor = 5;
     constexpr int ZoomButton = static_cast<int>(OrderModes.size());
     constexpr int LightsButton = ZoomButton + 1;
 
@@ -275,6 +295,7 @@ auto MCBattleDeck::MakeModels(Rml::Context& context) -> void
                std::pair{"letter", &MCButton::Letter});
     model.List("tabs", _Tabs, std::pair{"index", &MCTab::Index}, std::pair{"cls", &MCTab::Cls},
                std::pair{"word", &MCTab::Word});
+    model.List("edges", _Edges, std::pair{"index", &MCButton::Index}, std::pair{"cls", &MCButton::Cls});
     model.List("skills", _Skills, std::pair{"name", &MCSkill::Name}, std::pair{"fill", &MCSkill::Fill});
     model.List("objectives", _Objectives, std::pair{"cls", &MCObjective::Cls}, std::pair{"num", &MCObjective::Num},
                std::pair{"text", &MCObjective::Text}, std::pair{"state", &MCObjective::State});
@@ -413,6 +434,23 @@ auto MCBattleDeck::MakeModels(Rml::Context& context) -> void
                     iface.ShowPage(iface.Battle().Page == page ? MCTacmapPage::Map : page);
                 });
     // The map's zoom.
+    // An edge's arrow pressed: the map steps that way at once, again while it's held; let go or left, it stops.
+    model.Event("edge",
+                [this](const Rml::VariantList& arguments)
+                {
+                    if (arguments.empty() || arguments[0].Get<int>() < 0 ||
+                        std::cmp_greater_equal(arguments[0].Get<int>(), EdgeSteps.size()))
+                    {
+                        return;
+                    }
+
+                    const auto edge = static_cast<size_t>(arguments[0].Get<int>());
+                    StepEdge(edge);
+                    _HeldEdge = edge;
+                    _NextEdgeStep =
+                        std::chrono::steady_clock::now() + std::chrono::milliseconds(TacticalInterface()->ScrollStart);
+                });
+    model.Event("edgeUp", [this](const Rml::VariantList&) { _HeldEdge.reset(); });
     model.Event("zoom",
                 [](const Rml::VariantList& arguments)
                 {
@@ -439,6 +477,13 @@ auto MCBattleDeck::OnFrame() -> void
 
     // A card counts as its unit: the mouse coming onto one sets the cursor as over the unit (SPEC-menus.md, "The order
     // mode"), as 1998's cards do.
+    if (_HeldEdge.has_value() && std::chrono::steady_clock::now() >= _NextEdgeStep)
+    {
+        StepEdge(*_HeldEdge);
+        _NextEdgeStep = std::chrono::steady_clock::now() +
+                        std::chrono::milliseconds(TacticalInterface()->ScrollStart / EdgeRepeatDivisor);
+    }
+
     if (const int over = CardUnderMouse(); over != _OverCard)
     {
         _OverCard = over;
@@ -570,6 +615,47 @@ auto MCBattleDeck::Fill() -> void
     FillCards();
     FillBar();
     FillPages();
+    FillEdges();
+}
+
+auto MCBattleDeck::FillEdges() -> void
+{
+    MCTacticalInterface& iface = *TacticalInterface();
+    std::vector<MCButton> edges;
+
+    if (iface.Battle().HasMinimap())
+    {
+        const MCMinimap& minimap = iface.Battle().Minimap();
+        const int32_t speed = iface.TacScrollSpeed;
+
+        for (size_t e = 0; e < EdgeSteps.size(); ++e)
+        {
+            if (minimap.CanScroll(EdgeSteps[e].Dx * speed, EdgeSteps[e].Dy * speed))
+            {
+                edges.push_back(MCButton{.Index = static_cast<int>(e), .Cls = std::string(EdgeSteps[e].Cls)});
+            }
+        }
+    }
+
+    // An arrow gone (the map's end reached) is let go.
+    if (_HeldEdge.has_value() &&
+        std::ranges::none_of(edges, [this](const MCButton& edge) { return std::cmp_equal(edge.Index, *_HeldEdge); }))
+    {
+        _HeldEdge.reset();
+    }
+
+    Keep(*_Model, "edges", _Edges, std::move(edges));
+}
+
+auto MCBattleDeck::StepEdge(size_t edge) -> void
+{
+    MCTacticalInterface& iface = *TacticalInterface();
+
+    if (iface.Battle().HasMinimap() && edge < EdgeSteps.size())
+    {
+        const int32_t speed = iface.TacScrollSpeed;
+        iface.Battle().Minimap().ScrollMap(EdgeSteps[edge].Dx * speed, EdgeSteps[edge].Dy * speed);
+    }
 }
 
 auto MCBattleDeck::FillCards() -> void
