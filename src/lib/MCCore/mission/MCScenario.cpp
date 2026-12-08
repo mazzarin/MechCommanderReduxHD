@@ -99,7 +99,10 @@ auto MCScenario::Update() -> int32_t
         RunningTime = static_cast<float>(static_cast<double>(MCPort::Milliseconds() - MissionStartTime) * 0.001);
     }
 
-    ActualTime = (MultiPlayer() != nullptr) ? RunningTime : ScenarioTime;
+    // Port-only: a co-op game keeps single player's clock, the battle's time by its frames from the first, so the host's
+    // script and its units' brains time the battle as single player's do. A match keeps 1998's running time, the wall
+    // clock from the start-up turns' end (ten frames behind).
+    ActualTime = (MultiPlayer() != nullptr && !MCCoopIds::InForce()) ? RunningTime : ScenarioTime;
 
     if (0 < TimeLimit)
     {
