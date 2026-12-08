@@ -415,6 +415,13 @@ namespace MCUpdater
     const std::vector<MCCampaignPackage>& CampaignPackages();
 
     /// <summary>
+    /// Port-only (the Astra review's a7-6): the packages whose files the change of sets under way may be moving now (a
+    /// GET's or REMOVE's swap, run on its thread as its download ends); none while none runs. SOLO MISSIONS' look
+    /// leaves them be until it's over.
+    /// </summary>
+    std::vector<std::string> PackagesChanging();
+
+    /// <summary>
     /// GET on the package <paramref name="id"/>: kept as the copy's choice, then planned against the release installed and
     /// downloaded while the game plays (with an update shown, the update is put aside and offered again once the package
     /// is in). It goes in at once when it changes packages alone and none is in play, else at the next start. GET again

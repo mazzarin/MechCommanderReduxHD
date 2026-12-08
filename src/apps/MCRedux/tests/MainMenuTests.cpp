@@ -1483,6 +1483,17 @@ namespace
         MCPackagesHeld(const MCPackagesHeld&) = delete;
         MCPackagesHeld& operator=(const MCPackagesHeld&) = delete;
     };
+
+    /// <summary>For the scope's length, SOLO MISSIONS' looks take the packages it's set to as the updater's changing.</summary>
+    struct MCPackagesChanging
+    {
+        MCPackagesChanging() { Set({}); }
+        ~MCPackagesChanging() { MCSoloMissions::SetChangingForTests(std::nullopt); }
+        MCPackagesChanging(const MCPackagesChanging&) = delete;
+        MCPackagesChanging& operator=(const MCPackagesChanging&) = delete;
+
+        static void Set(std::vector<std::string> changing) { MCSoloMissions::SetChangingForTests(std::move(changing)); }
+    };
 }
 
 /// <summary>
@@ -1646,6 +1657,83 @@ TEST_CASE_ISOLATED(
     missions.Settle();
     CHECK(listsPackage());
     CHECK_EQ(missions.Reads(), reads + 1);
+}
+
+/// <summary>
+/// The Astra review's a7-6: SOLO MISSIONS' look leaves a package the updater may be swapping alone (MCUpdater::
+/// PackagesChanging), what was read of it shown meanwhile; the first look after its change reads it again, its
+/// campaign.json as it was or not, as it does one read while its change began.
+/// </summary>
+TEST_CASE_ISOLATED("game: SOLO MISSIONS' look leaves a package being swapped alone, reading it again once it's in")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+    MCSoloMissions& missions = MCSoloMissions::Game();
+    const std::array<MCTestFans::MCFanFile, 1> files{FanSoloFile()};
+    const std::array<MCTestFans::MCFanManifest, 1> packages{{{SoloPackId, SoloPackManifest, files}}};
+    missions.Settle();
+    const MCTestFans::MCFansGot fans(SoloGroup, packages);
+
+    if (!fans.Linked())
+    {
+        return;
+    }
+
+    const auto listsPackage = [&missions]
+    {
+        return std::ranges::any_of(missions.Sources(), [](const MCSoloMissions::MCSource& source)
+                                   { return source.Package == std::string(SoloPackId); });
+    };
+
+    const MCPackagesChanging changing;
+    const std::vector<std::string> order{std::string(SoloPackId)};
+    const std::vector<std::string> swapping{std::string(SoloPackId)};
+    missions.Look(order);
+    missions.Settle();
+    REQUIRE(listsPackage());
+
+    // Its change under way: not read, what was read shown.
+    uint64_t reads = missions.Reads();
+    MCPackagesChanging::Set(swapping);
+    missions.Look(order);
+    missions.Settle();
+    CHECK(listsPackage());
+    CHECK_EQ(missions.Reads(), reads);
+
+    // Its change over: read again.
+    MCPackagesChanging::Set({});
+    missions.Look(order);
+    missions.Settle();
+    CHECK(listsPackage());
+    CHECK_EQ(missions.Reads(), reads + 1);
+
+    // Read by a look as its change began: read again by the first look after.
+    MCPackagesChanging::Set(swapping);
+    missions.Look(order);
+    missions.Settle();
+    MCPackagesChanging::Set({});
+    reads = missions.Reads();
+
+    {
+        const MCPackagesHeld held;
+        missions.Look(order);
+        MCPackagesChanging::Set(swapping);
+    }
+
+    missions.Settle();
+    CHECK_EQ(missions.Reads(), reads + 1);
+    MCPackagesChanging::Set({});
+    missions.Look(order);
+    missions.Settle();
+    CHECK(listsPackage());
+    CHECK_EQ(missions.Reads(), reads + 2);
 }
 
 /// <summary>
