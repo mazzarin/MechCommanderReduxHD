@@ -31,6 +31,9 @@
 #include "object/MCTeam.h"
 #include "platform/MCFileSystem.h"
 
+#ifndef SODIUM_STATIC
+#define SODIUM_STATIC 1
+#endif
 #include <sodium/core.h>
 #include <sodium/crypto_sign_ed25519.h>
 #include <sodium/utils.h>
