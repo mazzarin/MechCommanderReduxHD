@@ -48,8 +48,15 @@ namespace
     std::optional<MCCoopOrder> TheLift;
     /// <summary>Whether a pick-up is held on any game: the host's own seat isn't sent mid-carry (Tend).</summary>
     bool TheLiftHeld = false;
-    /// <summary>The co-op host's own seat changed by its actions since the last frame's end (Tend).</summary>
+    /// <summary>The co-op host's own seat changed by its actions since it was last sent (Tend).</summary>
     bool TheOwnSeatChanged = false;
+    /// <summary>
+    /// The least time between two sends of the co-op host's own seat while it changes, in milliseconds (SDL_GetTicks):
+    /// a slider dragged would otherwise save the campaign, and keep it on disk, every frame.
+    /// </summary>
+    constexpr uint64_t OwnSeatGap = 250;
+    /// <summary>When the co-op host's own seat was last sent (SDL_GetTicks); none yet.</summary>
+    std::optional<uint64_t> TheOwnSeatSent;
 
     /// <summary>The most a list's row an order names can be (its index is an int16_t).</summary>
     constexpr size_t MostRow = static_cast<size_t>(std::numeric_limits<int16_t>::max());
@@ -68,7 +75,7 @@ namespace
         return session.has_value() && session->get().Hosting;
     }
 
-    /// <summary>The co-op host's own seat changed here: sent at the frame's end (Tend).</summary>
+    /// <summary>The co-op host's own seat changed here: sent at a frame's end (Tend).</summary>
     void Changed()
     {
         if (Hosting())
@@ -370,15 +377,29 @@ void MCPlanningActions::Tend()
         TheLift.reset();
         TheLiftHeld = false;
         TheOwnSeatChanged = false;
+        TheOwnSeatSent.reset();
         return;
     }
 
-    if (!TheOwnSeatChanged || TheLiftHeld || !session->get().Hosting)
+    if (TheOwnSeatSent.has_value() && SDL_GetTicks() - *TheOwnSeatSent < OwnSeatGap)
+    {
+        return;
+    }
+
+    SendOwnSeat();
+}
+
+void MCPlanningActions::SendOwnSeat()
+{
+    const MCOptionalRef<MCCoopSession> session = Planning();
+
+    if (!session.has_value() || !TheOwnSeatChanged || TheLiftHeld || !session->get().Hosting)
     {
         return;
     }
 
     TheOwnSeatChanged = false;
+    TheOwnSeatSent = SDL_GetTicks();
     session->get().OwnSeatChanged();
 }
 

@@ -3,7 +3,7 @@
 // remade PURCHASING and 'MECH BAY (logistics/MCLogisticsTabs) and the CLASSIC ones call, by MCStore's and MCMechBay's own
 // names and arguments. Outside a co-op campaign's planning, and on its host, each is theirs, straight through: single
 // player and matches unchanged, and the host's own actions done at once, its seat's state sent to the guests once the
-// frame's actions are done (Tend). On a co-op guest the seat is the host's to change: an action goes to it as an order
+// frame's actions are done, at most every quarter second while it keeps changing (Tend). On a co-op guest the seat is the host's to change: an action goes to it as an order
 // (logistics/MCCoopOrders), done nowhere here, and its answer comes with the seat's state, which replaces the seat's
 // lists (and the shop's) under the screen; until then the seat takes no other action (Waiting). A pick-up (Assign,
 // TakeOut) is the screen's own, done here and never sent: its put-down (Board, FirePilot, ToSpares) sends the one order
@@ -68,9 +68,16 @@ namespace MCPlanningActions
     /// <summary>
     /// The frame's end of the planning's actions (MCGuiSystem's frame): the co-op host's own seat, changed by the frame's
     /// actions and no pick-up held, saved and sent to the guests (MCCoopSession::OwnSeatChanged), which replaces its lists
-    /// with the seat as its image reads (as every guest holds it).
+    /// with the seat as its image reads (as every guest holds it). While it keeps changing (a slider dragged changes it
+    /// each frame) it is sent at most every <c>OwnSeatGap</c>: each send saves the campaign whole and keeps it on disk.
     /// </summary>
     void Tend();
+
+    /// <summary>
+    /// The co-op host's own seat sent now if a change waits (<see cref="Tend"/>), as its drop readies (MCDeploy::Begin):
+    /// every game holds the seat as the host leaves the planning with it.
+    /// </summary>
+    void SendOwnSeat();
 
     /// <summary>A co-op guest's order answered: what it was, the answer, and the sentence a refusal says.</summary>
     struct MCAnswered

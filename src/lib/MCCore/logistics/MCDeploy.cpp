@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCChatView.h"
+#include "logistics/MCPlanningActions.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCUnitLimits.h"
@@ -759,6 +760,9 @@ auto MCDeploy::Begin() -> MCBegin
     }
 
     SetLocked(true);
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a co-op host's own seat, a change of it
+    // waiting (MCPlanningActions::Tend sends it at most every quarter second), sent before it readies.
+    MCPlanningActions::SendOwnSeat();
     // Port-only (Redux HD): a co-op player's drop, ready, goes before its ready message, so the host weighs the team's
     // drop with its tons when it is the last to be ready (HandleAppReadyForBattle).
     TellCoopDrop();
