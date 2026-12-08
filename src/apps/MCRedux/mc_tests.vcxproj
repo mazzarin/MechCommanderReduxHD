@@ -278,6 +278,12 @@
     <CopyFileToFolders Include="..\..\res\ui\battle_words.rcss">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\coop_banner.rml">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\coop_banner.rcss">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\art\hud\hud_drone.png">
       <DestinationFolders>$(OutDir)ui\art\hud</DestinationFolders>
     </CopyFileToFolders>
@@ -446,6 +452,7 @@
     <ClCompile Include="tests\ControlTests.cpp" />
     <ClCompile Include="tests\CoopCampaignTests.cpp" />
     <ClCompile Include="tests\CoopChooseTests.cpp" />
+    <ClCompile Include="tests\CoopMissionTests.cpp" />
     <ClCompile Include="tests\CoopRoomTests.cpp" />
     <ClCompile Include="tests\CoopTests.cpp" />
     <ClCompile Include="tests\CursorTests.cpp" />

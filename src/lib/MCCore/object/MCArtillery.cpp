@@ -13,6 +13,7 @@
 #include "lib/MCDice.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCCoopIds.h"
+#include "mission/MCCoopMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCArtilleryType.h"
@@ -178,6 +179,9 @@ void CallArtillery(int32_t commanderId, int32_t strikeType, MCVector3D location,
                 strikesOf(*player)--;
             }
         }
+
+        // (SPEC-coop.md, "In the mission"): every game's chat names who called it.
+        MCCoopMission::SayStrike(commanderId, strikeType);
     }
 
     if (MultiPlayer() != nullptr && 4 <= strikeType && strikeType <= 6)

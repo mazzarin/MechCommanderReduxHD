@@ -144,6 +144,7 @@
     <ClCompile Include="iface\MCClassicWords.cpp" />
     <ClCompile Include="iface\MCCommandParser.cpp" />
     <ClCompile Include="iface\MCConsoleCommands.cpp" />
+    <ClCompile Include="iface\MCCoopBanner.cpp" />
     <ClCompile Include="iface\MCFriendlyMechIcon.cpp" />
     <ClCompile Include="iface\MCKeyBindings.cpp" />
     <ClCompile Include="iface\MCLanceIcon.cpp" />
@@ -289,6 +290,7 @@
     <ClCompile Include="main\MCWeaponBans.cpp" />
     <ClCompile Include="MCPort.cpp" />
     <ClCompile Include="mission\MCCoopIds.cpp" />
+    <ClCompile Include="mission\MCCoopMission.cpp" />
     <ClCompile Include="mission\MCDifficultySettings.cpp" />
     <ClCompile Include="mission\MCMission.cpp" />
     <ClCompile Include="mission\MCMissionEnd.cpp" />
@@ -755,6 +757,7 @@
     <ClInclude Include="iface\MCClassicWords.h" />
     <ClInclude Include="iface\MCCommandParser.h" />
     <ClInclude Include="iface\MCConsoleCommands.h" />
+    <ClInclude Include="iface\MCCoopBanner.h" />
     <ClInclude Include="iface\MCFriendlyMechIcon.h" />
     <ClInclude Include="iface\MCInterfaceTypes.h" />
     <ClInclude Include="iface\MCKeyBindings.h" />
@@ -896,6 +899,7 @@
     <ClInclude Include="MCCore.h" />
     <ClInclude Include="MCPort.h" />
     <ClInclude Include="mission\MCCoopIds.h" />
+    <ClInclude Include="mission\MCCoopMission.h" />
     <ClInclude Include="mission\MCDifficultySettings.h" />
     <ClInclude Include="mission\MCMission.h" />
     <ClInclude Include="mission\MCMissionEnd.h" />

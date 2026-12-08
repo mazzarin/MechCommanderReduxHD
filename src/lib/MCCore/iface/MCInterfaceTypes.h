@@ -321,10 +321,15 @@ enum class MCKeyCommand : int32_t
     Lights = 81,
     /// <summary>Port-only (Redux HD), V held: the selection's weapons' ranges as rings (iface/MCRangeRings.h).</summary>
     RangeRings = 82,
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md), X in a co-op mission: a mark where the mouse points, on the
+    /// minimap or the battlefield, on every player's minimap (mission/MCCoopMission.h).
+    /// </summary>
+    Mark = 83,
 };
 
 /// <summary>How many key binding slots there are: the original's 77, then the port's.</summary>
-inline constexpr size_t NumKeyCommands = 83;
+inline constexpr size_t NumKeyCommands = 84;
 
 /// <summary>The modifier bits of a key binding: the key code is in bits 0-15.</summary>
 inline constexpr uint32_t KeyShift = 0x10000;

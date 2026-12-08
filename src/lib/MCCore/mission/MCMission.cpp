@@ -12,6 +12,7 @@
 #include "logistics/MCSoloMissions.h"
 #include "mission/MCMission.h"
 #include "logistics/MCPauseScreen.h"
+#include "mission/MCCoopMission.h"
 #include "lib/MCReleaseData.h"
 #include "ai/MCMoveGeometry.h"
 #include "lib/MCFatal.h"
@@ -38,6 +39,7 @@
 #include "gui/MCScreenChange.h"
 #include "gui/MCUpdateDisplay.h"
 #include "iface/MCBattleModel.h"
+#include "iface/MCCoopBanner.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFile.h"
 #include "lib/MCFilesAhead.h"
@@ -866,8 +868,10 @@ auto MCMission::Run() -> int32_t
         {
             if ((ScenarioResult != 0 || EndScenarioRequested != 0) && !Scenario()->StartingUp)
             {
-                // Port-only (SPEC-menus.md, "A pause menu"): a pause still up as the mission ends goes first.
+                // Port-only (SPEC-menus.md, "A pause menu"): a pause still up as the mission ends goes first. Port-only
+                // (Redux HD): a co-op guest's pause by its host, its banner and the marks with it.
                 MCPauseScreen::MissionEnding();
+                MCCoopMission::MissionEnding();
 
                 // Port-only (Redux HD): a map's preview ends with the game, no results (main/MCPreviewMap.h).
                 if (MCPreviewMap::Running())
@@ -1362,6 +1366,9 @@ auto MCMission::StartInterface() -> void
     // Port-only (SPEC-menus.md: no stutter): the pause read and laid out here, hidden until the pause key, which then
     // reads and lays out nothing (9.0-9.6 ms on the game's thread in a battle on the M4 Pro before, 28 Nov).
     MCPauseScreen::ReadAhead();
+    // Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op guest's pause banner the same, hidden until its host
+    // pauses.
+    MCCoopBanner::ReadAhead();
 
     // Port-only (SPEC-memory.md's fill): the mission's art was held under the loading bar (MCHdArt::StartLoadFill); the
     // hold goes on holding the archives the mission opens in play.

@@ -141,7 +141,9 @@ namespace
         {
             case VK_RETURN:
             {
-                if (Scenario() != nullptr && (GamePaused || GameAsked) && event.CtrlKey == 0 && event.AltKey == 0)
+                // Port-only (Redux HD): a co-op guest's mission paused by its host is no pause of its own to abort.
+                if (Scenario() != nullptr && ((GamePaused && MultiPlayer() == nullptr) || GameAsked) &&
+                    event.CtrlKey == 0 && event.AltKey == 0)
                 {
                     Mission()->EndScenarioRequested = -1;
 

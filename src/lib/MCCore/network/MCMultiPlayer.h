@@ -929,6 +929,13 @@ public:
     /// <paramref name="on"/> or off (MCMPMessageType::Lights): a client's to the server, the server's to everyone.
     /// </summary>
     int32_t SendLights(int32_t checkInId, std::span<const std::shared_ptr<MCMover>> units, bool on);
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and marks"): a co-op host's pause for
+    /// everyone, <paramref name="paused"/>, or its end, to every guest (MCMPMessageType::CoopPause).
+    /// </summary>
+    void SendCoopPause(bool paused);
+    /// <summary>Port-only (Redux HD): this co-op player's mark at <paramref name="spot"/>, to everyone (CoopMark).</summary>
+    void SendCoopMark(const MCVector3D& spot);
     int32_t SendPlayerOrder(MCTacticalOrder& order, bool queued, std::span<const int32_t> moverParts,
                             std::span<const std::weak_ptr<MCMoverGroup>> groups, bool fromGroup);
 

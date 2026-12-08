@@ -375,6 +375,9 @@
     <ClCompile Include="iface\MCConsoleCommands.cpp">
       <Filter>iface</Filter>
     </ClCompile>
+    <ClCompile Include="iface\MCCoopBanner.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
     <ClCompile Include="iface\MCFriendlyMechIcon.cpp">
       <Filter>iface</Filter>
     </ClCompile>
@@ -794,6 +797,9 @@
     </ClCompile>
     <ClCompile Include="MCPort.cpp" />
     <ClCompile Include="mission\MCCoopIds.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
+    <ClCompile Include="mission\MCCoopMission.cpp">
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCDifficultySettings.cpp">
@@ -1999,6 +2005,9 @@
     <ClInclude Include="iface\MCConsoleCommands.h">
       <Filter>iface</Filter>
     </ClInclude>
+    <ClInclude Include="iface\MCCoopBanner.h">
+      <Filter>iface</Filter>
+    </ClInclude>
     <ClInclude Include="iface\MCFriendlyMechIcon.h">
       <Filter>iface</Filter>
     </ClInclude>
@@ -2416,6 +2425,9 @@
     <ClInclude Include="MCCore.h" />
     <ClInclude Include="MCPort.h" />
     <ClInclude Include="mission\MCCoopIds.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCCoopMission.h">
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCDifficultySettings.h">

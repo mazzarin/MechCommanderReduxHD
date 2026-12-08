@@ -883,6 +883,23 @@ int32_t MCMultiPlayer::SendEndScenario(int32_t result)
     return 0;
 }
 
+void MCMultiPlayer::SendCoopPause(bool paused)
+{
+    auto pause = StartGuaranteedMessage<MCMPLongMessage>(MCMPMessageType::CoopPause);
+    pause.Value = paused ? 1 : 0;
+    PutMessage(pause);
+    SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPLongMessage)));
+}
+
+void MCMultiPlayer::SendCoopMark(const MCVector3D& spot)
+{
+    auto mark = StartGuaranteedMessage<MCMPCoopMarkMessage>(MCMPMessageType::CoopMark);
+    mark.X = spot.X;
+    mark.Y = spot.Y;
+    PutMessage(mark);
+    SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPCoopMarkMessage)));
+}
+
 int32_t MCMultiPlayer::SendLights(int32_t checkInId, std::span<const std::shared_ptr<MCMover>> units, bool on)
 {
     static_assert(MaxLightsParts == static_cast<size_t>(MaxLocalMovers));

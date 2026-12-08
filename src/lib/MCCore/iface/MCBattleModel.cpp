@@ -89,6 +89,20 @@ auto MCBattleModel::Clear() -> void
     ChatUnread = false;
     DataObject.reset();
     Speaker.reset();
+    PausedBy.reset();
+    _Marks.clear();
+}
+
+auto MCBattleModel::AddMark(const MCMapMark& mark) -> void
+{
+    std::erase_if(_Marks, [&mark](const MCMapMark& made) { return made.PlayerNumber == mark.PlayerNumber; });
+    _Marks.push_back(mark);
+}
+
+auto MCBattleModel::MarksAt(std::chrono::steady_clock::time_point now) -> const std::vector<MCMapMark>&
+{
+    std::erase_if(_Marks, [now](const MCMapMark& mark) { return now - mark.Made >= MarkLife; });
+    return _Marks;
 }
 
 auto MCBattleModel::StrikesLeft(int32_t commandId) -> std::optional<int32_t>

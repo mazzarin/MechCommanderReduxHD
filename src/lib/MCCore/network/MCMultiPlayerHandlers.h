@@ -122,6 +122,16 @@ void HandleAppCoopSave(uint32_t fromID, std::span<const uint8_t> msg);
 void HandleAppCoopOrder(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Port-only (Redux HD): a co-op guest takes a piece of a seat's state (MCMPMessageType::CoopSeatState).</summary>
 void HandleAppCoopSeatState(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and marks"): a co-op guest takes its host's
+/// pause, or its end (MCMPMessageType::CoopPause); one outside a co-op guest's mission is dropped.
+/// </summary>
+void HandleAppCoopPause(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>
+/// Port-only (Redux HD): a co-op player's mark (MCMPMessageType::CoopMark) on this game's minimap; one off the map, from
+/// a player with no seat, or outside a co-op mission, is dropped.
+/// </summary>
+void HandleAppCoopMark(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Sets each rostered turret's target from the server's turret update (drops out-of-order updates).</summary>
 void HandleAppTurretUpdate(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Hands each mover its weapon-fire chunks from the server's update.</summary>
