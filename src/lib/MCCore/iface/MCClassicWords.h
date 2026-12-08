@@ -9,7 +9,6 @@
 #include <vector>
 
 class MCGuiFont;
-class MCRmlModel;
 
 /// <summary>
 /// Port-only (Redux HD; SPEC-menus.md, CLASSIC's first step): CLASSIC's words in the menus' letters, always on in CLASSIC
@@ -18,7 +17,9 @@ class MCRmlModel;
 /// a page's lines, the chat) is handed here instead (<see cref="Take"/>) with its place on the screen, and this screen
 /// sets it there in Saira at the floor (Data, 9 units; a callsign Fine, unspaced), in 1998's colour, on 1998's ground.
 /// Nothing moves. It lives on the battle's own layer (MCRmlMenus::Deck) at the mission's unit, a game pixel, and takes
-/// no events: the battle's are the game's.
+/// no events: the battle's are the game's. Its elements are its own, a clip and its word for each word, made as more are
+/// needed and set only where a word changed (the words change every frame a marker blinks: a bound list would build its
+/// rows again).
 /// </summary>
 class MCClassicWords : public MCRmlScreen
 {
@@ -97,13 +98,12 @@ public:
     void OnDestroy() override;
 
 protected:
-    void MakeModels(Rml::Context& context) override;
     void OnShow() override;
     void OnHide() override;
     /// <summary>The words the game's draw handed here this frame, set before the layer lays out.</summary>
     void BeforeLayout() override;
 
 private:
-    std::unique_ptr<MCRmlModel> _Model;
+    /// <summary>The words set now, the document's clips' in order (those after them hidden).</summary>
     std::vector<MCWord> _Words;
 };

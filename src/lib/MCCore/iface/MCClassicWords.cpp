@@ -5,8 +5,13 @@
 #include "gui/MCGuiObject.h"
 #include "gui/MCGuiSystem.h"
 #include "logistics/MCChatView.h"
+#include "platform/MCDisplay.h"
 #include "platform/MCFrameLog.h"
-#include "ui/MCRmlModel.h"
+#include "platform/MCInput.h"
+
+#include <RmlUi/Core/Element.h>
+#include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/StringUtilities.h>
 
 #include <array>
 #include <format>
@@ -113,14 +118,78 @@ namespace
         return "white";
     }
 
-    /// <summary>The palette's colour <paramref name="color"/> now, as <c>#rrggbb</c> (its 6-bit parts widened).</summary>
+    /// <summary>The palette's colour <paramref name="color"/> as the display shows it now, as <c>#rrggbb</c>.</summary>
     std::string PaletteColour(uint8_t color)
     {
-        constexpr int SixBits = 6;
-        constexpr int TopBits = 4;
-        const auto wide = [](uint8_t part) { return (part << (8 - SixBits)) | (part >> TopBits); };
-        const MCVfxRgb rgb = GuiSystem().CurrentPalette[color];
-        return std::format("#{:02x}{:02x}{:02x}", wide(rgb.R), wide(rgb.G), wide(rgb.B));
+        std::array<MCVfxRgb, 1> entry{};
+
+        if (const std::shared_ptr<MCDisplay> display = MCInput::Display(); display != nullptr)
+        {
+            display->GetPalette(color, entry);
+        }
+
+        return std::format("#{:02x}{:02x}{:02x}", entry[0].R, entry[0].G, entry[0].B);
+    }
+
+    /// <summary>A length in the layer's units, as a property's value.</summary>
+    std::string Dp(int length)
+    {
+        return std::format("{}dp", length);
+    }
+
+    /// <summary>
+    /// <paramref name="clip"/> and the word in it set to <paramref name="word"/>, where it differs from
+    /// <paramref name="was"/> (none: all of it).
+    /// </summary>
+    void Set(Rml::Element& clip, const MCClassicWords::MCWord& word, const MCClassicWords::MCWord* was)
+    {
+        const auto differs = [was](auto member, const auto& now) { return was == nullptr || (*was).*member != now; };
+        Rml::Element& letters = *clip.GetFirstChild();
+
+        if (was == nullptr)
+        {
+            clip.RemoveProperty(Rml::PropertyId::Display);
+        }
+
+        if (differs(&MCClassicWords::MCWord::ClipX, word.ClipX) ||
+            differs(&MCClassicWords::MCWord::ClipY, word.ClipY) ||
+            differs(&MCClassicWords::MCWord::ClipW, word.ClipW) || differs(&MCClassicWords::MCWord::ClipH, word.ClipH))
+        {
+            clip.SetProperty(Rml::PropertyId::Left, Rml::Property(static_cast<float>(word.ClipX), Rml::Unit::DP));
+            clip.SetProperty(Rml::PropertyId::Top, Rml::Property(static_cast<float>(word.ClipY), Rml::Unit::DP));
+            clip.SetProperty(Rml::PropertyId::Width, Rml::Property(static_cast<float>(word.ClipW), Rml::Unit::DP));
+            clip.SetProperty(Rml::PropertyId::Height, Rml::Property(static_cast<float>(word.ClipH), Rml::Unit::DP));
+        }
+
+        if (differs(&MCClassicWords::MCWord::Cls, word.Cls))
+        {
+            letters.SetAttribute("class", word.Cls);
+        }
+
+        if (differs(&MCClassicWords::MCWord::X, word.X) || differs(&MCClassicWords::MCWord::Y, word.Y) ||
+            differs(&MCClassicWords::MCWord::W, word.W))
+        {
+            letters.SetProperty(Rml::PropertyId::Left, Rml::Property(static_cast<float>(word.X), Rml::Unit::DP));
+            letters.SetProperty(Rml::PropertyId::Top, Rml::Property(static_cast<float>(word.Y), Rml::Unit::DP));
+            letters.SetProperty(Rml::PropertyId::Width, Rml::Property(static_cast<float>(word.W), Rml::Unit::DP));
+        }
+
+        if (differs(&MCClassicWords::MCWord::Colour, word.Colour))
+        {
+            if (word.Colour.empty())
+            {
+                letters.RemoveProperty(Rml::PropertyId::Color);
+            }
+            else
+            {
+                letters.SetProperty("color", word.Colour);
+            }
+        }
+
+        if (differs(&MCClassicWords::MCWord::Text, word.Text))
+        {
+            letters.SetInnerRML(Rml::StringUtilities::EncodeRml(word.Text));
+        }
     }
 
     /// <summary>The screen's box: the clip's, or the whole screen.</summary>
@@ -225,15 +294,6 @@ auto MCClassicWords::BitmapLetters() -> bool
     return Bitmap();
 }
 
-auto MCClassicWords::MakeModels(Rml::Context& context) -> void
-{
-    _Model = std::make_unique<MCRmlModel>(context, "words");
-    _Model->List("words", _Words, std::pair{"cls", &MCWord::Cls}, std::pair{"text", &MCWord::Text},
-                 std::pair{"colour", &MCWord::Colour}, std::pair{"x", &MCWord::X}, std::pair{"y", &MCWord::Y},
-                 std::pair{"w", &MCWord::W}, std::pair{"clipX", &MCWord::ClipX}, std::pair{"clipY", &MCWord::ClipY},
-                 std::pair{"clipW", &MCWord::ClipW}, std::pair{"clipH", &MCWord::ClipH});
-}
-
 auto MCClassicWords::OnShow() -> void
 {
     Live() = weak_from_this();
@@ -250,12 +310,40 @@ auto MCClassicWords::BeforeLayout() -> void
 {
     MCFrameLog::Scope part("logic.words");
     std::vector<MCWord> now = std::exchange(Caught(), {});
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
 
-    if (now != _Words && _Model != nullptr)
+    if (now == _Words || !document.has_value())
     {
-        _Words = std::move(now);
-        _Model->Changed("words");
+        return;
     }
+
+    // A clip with its word for each word, made as more are needed; those past the words hidden, kept for later.
+    Rml::ElementDocument& body = document->get();
+
+    while (static_cast<size_t>(body.GetNumChildren()) < now.size())
+    {
+        Rml::ElementPtr clip = body.CreateElement("div");
+        clip->SetClass("clip", true);
+        clip->AppendChild(body.CreateElement("div"));
+        body.AppendChild(std::move(clip));
+    }
+
+    for (int i = 0; i < body.GetNumChildren(); i++)
+    {
+        Rml::Element& clip = *body.GetChild(i);
+        const auto at = static_cast<size_t>(i);
+
+        if (at < now.size())
+        {
+            Set(clip, now[at], at < _Words.size() ? &_Words[at] : nullptr);
+        }
+        else if (at < _Words.size())
+        {
+            clip.SetProperty(Rml::PropertyId::Display, Rml::Property(Rml::Style::Display::None));
+        }
+    }
+
+    _Words = std::move(now);
 }
 
 auto MCClassicWords::OnDestroy() -> void
@@ -266,6 +354,5 @@ auto MCClassicWords::OnDestroy() -> void
     }
 
     Caught().clear();
-    _Model.reset();
     MCRmlScreen::OnDestroy();
 }

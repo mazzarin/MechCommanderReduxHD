@@ -1274,13 +1274,14 @@ namespace
         return top.has_value() ? std::dynamic_pointer_cast<MCClassicWords>(top->get().shared_from_this()) : nullptr;
     }
 
-    /// <summary>The words the screen sets now, as shown (each word has two elements, one per colour's source).</summary>
+    /// <summary>The words the screen sets now, as shown.</summary>
     std::vector<Rml::Element*> ShownWordElements(const MCClassicWords& words)
     {
         Rml::ElementList found;
         words.Document()->get().GetElementsByClassName(found, "word");
+        // Those past the words now are hidden with their clips, kept for later.
         std::erase_if(found, [](Rml::Element* word)
-                      { return word->GetComputedValues().display() == Rml::Style::Display::None; });
+                      { return word->GetParentNode()->GetComputedValues().display() == Rml::Style::Display::None; });
         return found;
     }
 

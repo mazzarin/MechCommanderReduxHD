@@ -4,8 +4,7 @@
     <link type="text/rcss" href="battle_words.rcss"/>
 </head>
 <!-- Port-only (Redux HD; SPEC-menus.md, CLASSIC's first step): 1998's battle words in the menus' letters at its places
-     (iface/MCClassicWords), each in its clip's box: the screen's, or a scrolled page's. -->
-<body data-model="words">
-<div data-for="w : words" class="clip" data-style-left="w.clipX + 'dp'" data-style-top="w.clipY + 'dp'" data-style-width="w.clipW + 'dp'" data-style-height="w.clipH + 'dp'"><div data-if="w.colour == ''" data-attr-class="w.cls" data-style-left="w.x + 'dp'" data-style-top="w.y + 'dp'" data-style-width="w.w + 'dp'">{{w.text}}</div><div data-if="w.colour != ''" data-attr-class="w.cls" data-style-left="w.x + 'dp'" data-style-top="w.y + 'dp'" data-style-width="w.w + 'dp'" data-style-color="w.colour">{{w.text}}</div></div>
+     (iface/MCClassicWords, which makes a clip and its word for each word: the screen's box, or a scrolled page's). -->
+<body>
 </body>
 </rml>
