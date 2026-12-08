@@ -916,17 +916,25 @@ auto MCLogistics::SendAddVehicleMessage(const MCLogVehicle& vehicle, int lance, 
 
 auto MCLogistics::HandleLostPlayer(uint32_t playerID, int) const -> void
 {
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op campaign's planning goes on without a guest
+    // who left it, on either INTERFACE STYLE's screens and from a launcher too, their seat waiting in the save: the chat
+    // says it (the host's line). Its host leaving ends it as before.
+    const bool coopGoesOn = game != nullptr && !game->HostLeft && MCCoopSession::Playing();
+    const bool endsGame = LaunchedFromLobby != 0 && game != nullptr && !coopGoesOn;
+
     // "<player> has left the game" (or, in a lobby game, the variant that ends it).
-    const std::string text = LoadGameString(LaunchedFromLobby == 0 || MultiPlayer() == nullptr ? 0x35f : 0x365, 0xfe);
-    HoldString = std::format("{} {}", MultiPlayer()->SessionManager->GetPlayer(playerID)->Name, text).substr(0, 0xff);
+    const std::string text = LoadGameString(endsGame ? 0x365 : 0x35f, 0xfe);
+    HoldString = std::format("{} {}", game->SessionManager->GetPlayer(playerID)->Name, text).substr(0, 0xff);
 
     // Port-only (SPEC-menus.md's stage 8): over the remade briefing the chat says it, as in the room: the host's line
     // to every game (MCMultiPlayer::PlayerLeftGame). The dialog's "Returning you to the Main Menu" returned nowhere.
     // A launcher's game ends as 1998's did: its dialog says the words that end it over the remade briefing, and its
     // answer or its five seconds end the game (LostPlayerHandler, CancelBool's KillTheGame).
-    if (MCCampaignMenu::Shown() && LaunchedFromLobby == 0)
+    if (coopGoesOn || (MCCampaignMenu::Shown() && LaunchedFromLobby == 0))
     {
-        SDL_Log("MCLogistics: %s (the chat says so over the remade briefing)", HoldString.c_str());
+        SDL_Log("MCLogistics: %s (the chat says so%s)", HoldString.c_str(),
+                coopGoesOn ? ", the co-op campaign's planning going on" : " over the remade briefing");
         return;
     }
 

@@ -228,7 +228,15 @@ namespace
     {
         std::vector<uint32_t> Told;
         Clock::time_point Until;
+        /// <summary>When it next says it again to the guests still on their results (GoesOnAgain).</summary>
+        Clock::time_point Again;
     };
+
+    /// <summary>
+    /// Port-only (the same): how often a launcher's co-op host says NEXT MISSION again to a guest whose room hasn't opened
+    /// again: the word is plain, and a guest that missed it would stay on its results.
+    /// </summary>
+    constexpr std::chrono::seconds GoesOnAgain{1};
 
     std::optional<MCGoingOn> GoingOn;
     /// <summary>Port-only (the same): a launcher's co-op guest told its host goes on: its results close into its room.</summary>
@@ -1182,7 +1190,8 @@ namespace
             SendRoomEnds(game, MCRoomEnd::MCHow::GoesOn);
         }
 
-        GoingOn = MCGoingOn{.Told = std::move(told), .Until = Now() + MCRoomEnd::ReturnWait};
+        GoingOn =
+            MCGoingOn{.Told = std::move(told), .Until = Now() + MCRoomEnd::ReturnWait, .Again = Now() + GoesOnAgain};
     }
 
     /// <summary>
@@ -1202,6 +1211,17 @@ namespace
 
         if (!GoingOn->Told.empty() && Now() < GoingOn->Until)
         {
+            // Said again to each guest still on its results (a room it opened meanwhile takes the word as nothing).
+            if (game != nullptr && game->SessionManager != nullptr && Now() >= GoingOn->Again)
+            {
+                for (const uint32_t id : GoingOn->Told)
+                {
+                    SendRoomEnds(*game, MCRoomEnd::MCHow::GoesOn, id);
+                }
+
+                GoingOn->Again = Now() + GoesOnAgain;
+            }
+
             return;
         }
 

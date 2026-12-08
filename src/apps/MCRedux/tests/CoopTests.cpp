@@ -4393,9 +4393,17 @@ namespace
     /// </summary>
     constexpr std::string_view CoopLauncherPort = "29120";
     constexpr std::string_view CoopLauncherDonePort = "29121";
+    constexpr std::string_view CoopLauncherPlanningPort = "29122";
     constexpr std::string_view LauncherGuestMissionSignal = "guest-mission";
     constexpr std::string_view LauncherGuestRoomFile = "guest-room";
     constexpr std::string_view LauncherHostCheckedSignal = "host-checked";
+    /// <summary>The host's word in the planning test that its planning is up (the guest leaves it then).</summary>
+    constexpr std::string_view LauncherHostPlanningSignal = "host-planning";
+    /// <summary>
+    /// How long the host's game is watched after its guest left its planning: past the five seconds 1998's "has left"
+    /// dialog took to end a launcher's match.
+    /// </summary>
+    constexpr std::chrono::seconds LostPlayerWatch{8};
     /// <summary>How long the launcher test's 1-1 plays before its host ends it as a win, in the mission's seconds.</summary>
     constexpr float LauncherMissionSeconds = 5.0f;
     /// <summary>The campaign's mission after 1-1 won: 1-2.</summary>
@@ -4411,12 +4419,12 @@ namespace
     };
 
     /// <summary>
-    /// The exit code a launcher's game ends with once <paramref name="act"/> runs, frames played after it for <see
-    /// cref="MCTwoGames::PeerWait"/> at most; none if it went on.
+    /// The exit code a launcher's game ends with once <paramref name="act"/> runs, frames played after it for
+    /// <paramref name="wait"/> at most; none if it went on.
     /// </summary>
-    std::optional<int32_t> GameEndOn(const std::function<void()>& act)
+    std::optional<int32_t> GameEndOn(const std::function<void()>& act, std::chrono::seconds wait = MCTwoGames::PeerWait)
     {
-        const auto deadline = std::chrono::steady_clock::now() + MCTwoGames::PeerWait;
+        const auto deadline = std::chrono::steady_clock::now() + wait;
 
         try
         {
@@ -4467,6 +4475,57 @@ namespace
     }
 
     /// <summary>
+    /// The launcher tests' guest started by its launcher (-join) into the host's room once the host says it's hosting.
+    /// </summary>
+    void JoinLauncherCoop(const std::filesystem::path& folder, std::string_view port)
+    {
+        MCTwoGames::HostEnded = folder / CoopHostEndedSignal;
+        REQUIRE(WordBeforeBoot(folder / CoopHostingSignal));
+        REQUIRE(MCTestGame::StartLobby(std::format("-join 127.0.0.1 -port {} -player {}", port, CoopGuestName)));
+        REQUIRE(LaunchedFromLobby);
+        MCTwoGames::PlayTo("the host's room", [] { return MCTestGuest::InSession() && MCTestGuest::InRoom(); });
+    }
+
+    /// <summary>
+    /// The launcher tests' host started by its launcher (-host) into its room for two, <paramref name="ann"/>'s game in
+    /// it: a new co-op campaign hosted on the room's one side, the guest seated by its key and sent the save, and BEGIN
+    /// PLANNING pressed; the guest's player.
+    /// </summary>
+    uint32_t HostLauncherCoopToPlanning(const std::filesystem::path& folder, std::string_view port,
+                                        MCTestGuest::PeerProcess& ann)
+    {
+        REQUIRE(MCTestGame::StartLobby(
+            std::format("-host -port {} -player {} -maxplayers {}", port, CoopHostName, CoopPlayers)));
+        REQUIRE(LaunchedFromLobby);
+        std::ofstream(folder / CoopHostingSignal).put('1');
+
+        MCTwoGames::PlayTo("the guest",
+                           [&ann] { return MCTestGuest::PlayerNamed(CoopGuestName) != nullptr || ann.Ended(); });
+        REQUIRE(MCTestGuest::PlayerNamed(CoopGuestName) != nullptr);
+        const uint32_t guest = MCTestGuest::PlayerNamed(CoopGuestName)->Id;
+        MCSessionManager& manager = *MultiPlayer()->SessionManager;
+        MCTwoGames::PlayTo("the guest in the room",
+                           [&]
+                           {
+                               const std::shared_ptr<MCFidpGroup> everyone =
+                                   manager.GetGroup(MultiPlayer()->AllPlayerGroupID);
+                               return MCTestGuest::RoomShowsReady(guest) && everyone != nullptr &&
+                                      std::ranges::contains(everyone->Players, guest);
+                           });
+
+        GlobalLog()->Room.Assign(manager.MyPlayerID, 1, 0);
+        GlobalLog()->Room.Assign(guest, 1, 1);
+        REQUIRE(MCCoopSession::HostNew(CoopStartFile));
+        MCTwoGames::PlayTo("the guest seated",
+                           [] { return GlobalLog()->Room.CanStart && MCTestGuest::DialogText().empty(); });
+        const MCGuiHandle<MCRoomScreen> screen = RoomScreen();
+        REQUIRE(screen);
+        MCTwoGames::PlayTo("BEGIN PLANNING", [&screen] { return screen->Seen().CanBegin; });
+        screen->PressBegin();
+        return guest;
+    }
+
+    /// <summary>
     /// The launcher test's guest: started by its launcher (-join) into the host's room, seated in the new campaign, into
     /// 1-1. On its results (the host's end of the mission) it has DONE alone, which ends its game where it chooses it
     /// (<paramref name="leaving"/>); else at the host's NEXT MISSION they close into its room in the same session, as the
@@ -4475,11 +4534,7 @@ namespace
     /// </summary>
     void PlayLauncherCoopAsGuest(const std::filesystem::path& folder, std::string_view port, MCLauncherGuest leaving)
     {
-        MCTwoGames::HostEnded = folder / CoopHostEndedSignal;
-        REQUIRE(WordBeforeBoot(folder / CoopHostingSignal));
-        REQUIRE(MCTestGame::StartLobby(std::format("-join 127.0.0.1 -port {} -player {}", port, CoopGuestName)));
-        REQUIRE(LaunchedFromLobby);
-        MCTwoGames::PlayTo("the host's room", [] { return MCTestGuest::InSession() && MCTestGuest::InRoom(); });
+        JoinLauncherCoop(folder, port);
         MCSessionManager& manager = *MultiPlayer()->SessionManager;
         const std::shared_ptr<MCFidpSession> session = manager.CurrentSession();
         const uint32_t me = manager.MyPlayerID;
@@ -4555,37 +4610,10 @@ namespace
             std::filesystem::path Signal;
             ~MCHostEnd() { std::ofstream(Signal).put('1'); }
         } const ended{folder.Path() / CoopHostEndedSignal};
-        REQUIRE(MCTestGame::StartLobby(
-            std::format("-host -port {} -player {} -maxplayers {}", port, CoopHostName, CoopPlayers)));
-        REQUIRE(LaunchedFromLobby);
-        std::ofstream(folder.Path() / CoopHostingSignal).put('1');
-
-        MCTwoGames::PlayTo("the guest",
-                           [&ann] { return MCTestGuest::PlayerNamed(CoopGuestName) != nullptr || ann.Ended(); });
-        REQUIRE(MCTestGuest::PlayerNamed(CoopGuestName) != nullptr);
-        const uint32_t guest = MCTestGuest::PlayerNamed(CoopGuestName)->Id;
+        const uint32_t guest = HostLauncherCoopToPlanning(folder.Path(), port, ann);
         MCSessionManager& manager = *MultiPlayer()->SessionManager;
         const std::shared_ptr<MCFidpSession> session = manager.CurrentSession();
         const uint32_t me = manager.MyPlayerID;
-        MCTwoGames::PlayTo("the guest in the room",
-                           [&]
-                           {
-                               const std::shared_ptr<MCFidpGroup> everyone =
-                                   manager.GetGroup(MultiPlayer()->AllPlayerGroupID);
-                               return MCTestGuest::RoomShowsReady(guest) && everyone != nullptr &&
-                                      std::ranges::contains(everyone->Players, guest);
-                           });
-
-        // A new co-op campaign on the room's one side, the guest seated by its key and sent the save.
-        GlobalLog()->Room.Assign(me, 1, 0);
-        GlobalLog()->Room.Assign(guest, 1, 1);
-        REQUIRE(MCCoopSession::HostNew(CoopStartFile));
-        MCTwoGames::PlayTo("the guest seated",
-                           [] { return GlobalLog()->Room.CanStart && MCTestGuest::DialogText().empty(); });
-        const MCGuiHandle<MCRoomScreen> screen = RoomScreen();
-        REQUIRE(screen);
-        MCTwoGames::PlayTo("BEGIN PLANNING", [&screen] { return screen->Seen().CanBegin; });
-        screen->PressBegin();
         IntoTheCoopMission(0);
         const std::filesystem::path guestMission = folder.Path() / LauncherGuestMissionSignal;
         MCTwoGames::PlayTo("the guest's mission",
@@ -4611,12 +4639,32 @@ namespace
             CHECK(MCRoomEnd::OffersRematch());
         }
 
+        // Its first word of NEXT MISSION to the guest lost, as a network may lose a plain message: said again, the guest
+        // still follows.
+        const auto lost = std::make_shared<bool>(false);
+
+        if (leaving == MCLauncherGuest::FollowsNextMission)
+        {
+            manager.SendFault = [lost](uint32_t, std::span<const uint8_t> message)
+            {
+                const bool goesOn =
+                    message.size() >= sizeof(MCMPLongMessage) &&
+                    ReadLinkupMessage<MCFIMessageHeader>(message).Type() ==
+                        static_cast<uint16_t>(MCMPMessageType::RoomEnds) &&
+                    ReadLinkupMessage<MCMPLongMessage>(message).Value == std::to_underlying(MCRoomEnd::MCHow::GoesOn);
+                const bool lose = goesOn && !*lost;
+                *lost = *lost || lose;
+                return MCSessionManager::MCSendFault{.Lost = lose};
+            };
+        }
+
         results->get().Rematch();
 
         // The co-op room again, in the same session, as the same player, the session taking joins again.
         MCTwoGames::PlayTo(
             "the co-op room again",
             [] { return MultiPlayer()->InMission == 0 && GlobalLog() != nullptr && MCTestGuest::InRoom(); });
+        manager.SendFault = nullptr;
         CHECK(manager.CurrentSession() == session);
         CHECK_EQ(manager.MyPlayerID, me);
         CHECK(!manager.SessionLocked());
@@ -4632,6 +4680,8 @@ namespace
             CHECK(ann.Passed());
             return;
         }
+
+        CHECK(*lost);
 
         // The campaign at 1-2, the room's mission, each player in their seat by key once the guest asked again.
         MCTwoGames::PlayTo(
@@ -4661,6 +4711,71 @@ namespace
         CHECK(MCTestGuest::InRoom());
         CHECK(ann.Passed());
     }
+
+    /// <summary>
+    /// The planning test's guest: from its launcher into the host's room, seated, and once the host's planning is up,
+    /// out of the game from its own (its launcher's game ends).
+    /// </summary>
+    void PlayLauncherCoopLeavingAsGuest(const std::filesystem::path& folder, std::string_view port)
+    {
+        JoinLauncherCoop(folder, port);
+        MCTwoGames::PlayTo("the host's campaign", HoldsHostsCampaign);
+        MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
+        MCTwoGames::PlayTo("the host's planning",
+                           [&folder] { return std::filesystem::exists(folder / LauncherHostPlanningSignal); });
+        CHECK(GameEndOn([] { KillTheGame(); }) == std::optional<int32_t>(0));
+    }
+
+    /// <summary>
+    /// The planning test's host: from its launcher into its room, the guest seated in a new co-op campaign, BEGIN
+    /// PLANNING; the guest's game ending in the planning leaves this game's planning going on, its game not ended.
+    /// </summary>
+    void PlayLauncherCoopLeavingAsHost(std::string_view port)
+    {
+        MCScratchFolder folder("mc_tests_coop", port);
+        MCTestGuest::PeerProcess ann(CoopGuestName,
+                                     {{std::string(CoopGuestFolderOption), MCFileSystem::ToUtf8(folder.Path())},
+                                      {std::string(CoopPortOption), std::string(port)}});
+        // Says this game's test is over when it ends, so a test that fails doesn't leave ANN's game waiting for it.
+        struct MCHostEnd
+        {
+            std::filesystem::path Signal;
+            ~MCHostEnd() { std::ofstream(Signal).put('1'); }
+        } const ended{folder.Path() / CoopHostEndedSignal};
+        const uint32_t guest = HostLauncherCoopToPlanning(folder.Path(), port, ann);
+        MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
+        MCTwoGames::Say(folder.Path() / LauncherHostPlanningSignal, "1");
+        MCTwoGames::PlayTo("the guest's leaving",
+                           [guest] { return MultiPlayer()->SessionManager->GetPlayer(guest) == nullptr; });
+
+        // The planning goes on: no game end past 1998's five seconds, the briefing still up, the campaign held.
+        CHECK(!GameEndOn([] {}, LostPlayerWatch).has_value());
+        CHECK(MCCampaignMenu::Shown());
+        CHECK(MCCoopSession::Playing());
+        CHECK(ann.Passed());
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op campaign played from a launcher goes on
+/// without a guest who leaves its planning, as a LAN one does (their seat waits in the save).
+/// </summary>
+TEST_CASE_ISOLATED("game: a launcher's co-op planning goes on when its guest's game ends there")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    if (const auto folder = MCTest::Option(CoopGuestFolderOption); folder.has_value())
+    {
+        const auto port = MCTest::Option(CoopPortOption);
+        REQUIRE(port.has_value());
+        PlayLauncherCoopLeavingAsGuest(MCFileSystem::FromUtf8(*folder), *port);
+        return;
+    }
+
+    PlayLauncherCoopLeavingAsHost(CoopLauncherPlanningPort);
 }
 
 /// <summary>
