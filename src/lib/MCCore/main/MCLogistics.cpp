@@ -865,9 +865,9 @@ auto MCLogistics::SetUpBriefingScreen() -> int32_t
     return 0;
 }
 
-auto MCLogistics::SetUpSessionScreen() -> int32_t
+auto MCLogistics::SetUpSessionScreen(bool palette) -> int32_t
 {
-    ShowSessionScreen();
+    ShowSessionScreen(palette);
     ReadySessionScreen();
     return 0;
 }
@@ -893,11 +893,11 @@ auto MCLogistics::ReadySessionScreen() -> void
     }
 }
 
-auto MCLogistics::ShowSessionScreen() -> void
+auto MCLogistics::ShowSessionScreen(bool palette) -> void
 {
     NoteScreen("session");
     NoteTop(MCMenuScreens::Room());
-    ShowLogScreen(true, true);
+    ShowLogScreen(true, palette);
     LogisticsState = 8;
 }
 

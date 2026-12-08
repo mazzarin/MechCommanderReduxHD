@@ -416,7 +416,10 @@ public:
     /// </summary>
     bool ShownWithGameUp(uint32_t playerId) const;
 
-    /// <summary>Port-only (Redux HD): the host's picks as they stand, the players by name (a rematch's, network/MCRoomEnd.h).</summary>
+    /// <summary>
+    /// Port-only (Redux HD): the room's picks as they stand, the players by name (a rematch's, network/MCRoomEnd.h): the
+    /// host's, or a guest's as its host told them (the mission as its host named it).
+    /// </summary>
     MCRoomPicks Picks() const;
 
     /// <summary>
@@ -427,9 +430,24 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD): each player on the screen whose name has a slot in <paramref name="picks"/>, on no team, goes
-    /// back to it if it is free, told to everyone.
+    /// back to it if it is free, told to everyone by the host; port-only (SPEC-rematch.md): only player
+    /// <paramref name="only"/> when it's given.
     /// </summary>
-    void PlaceByName(const MCRoomPicks& picks);
+    void PlaceByName(const MCRoomPicks& picks, uint32_t only = NoPlayer);
+
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): a guest's room opened on its match's next session is drawn from the match's
+    /// <paramref name="picks"/> as it opens, here only: the mission read as its host named it, each player there in its
+    /// slot by name, the tech bases and the points. Its host's room places everyone the same way, and tells it.
+    /// </summary>
+    void ShowPicks(const MCRoomPicks& picks);
+
+    /// <summary>
+    /// Port-only (Redux HD): a guest seats each player who joined after it (<see cref="GuestSeatsNewcomers"/>), on no
+    /// team; port-only (SPEC-rematch.md): in its match's next session, one of the match's players goes in its slot from
+    /// the match, as its host's room places it (network/MCRoomEnd.h's PlaceArrival).
+    /// </summary>
+    void SeatArrivals();
 
     /// <summary>
     /// The session's player ids for the name slots: <paramref name="ids"/> ascending, the empty slots
