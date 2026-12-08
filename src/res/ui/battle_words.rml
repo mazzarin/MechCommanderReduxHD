@@ -8,7 +8,5 @@
      page's; the body holds the kit's focus ring too). -->
 <body>
 <div id="words"></div>
-<!-- Each look's letters, never shown: made in the load with the rest (MCRmlScreen::MakeLetters). -->
-<div class="looks"><div class="word"></div><div class="word callsign"></div><div class="word number"></div></div>
 </body>
 </rml>

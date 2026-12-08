@@ -21,6 +21,7 @@
 #include <RmlUi/Core/Input.h>
 #include <RmlUi/Core/StringUtilities.h>
 
+#include <cstdlib>
 #include <functional>
 #include <set>
 #include <tuple>
@@ -30,6 +31,11 @@ namespace
     /// <summary>A document's head's end, and the body put after it for a document of its head alone.</summary>
     constexpr std::string_view HeadEnd = "</head>";
     constexpr std::string_view EmptyBody = "<body/></rml>";
+
+    /// <summary>The design system's letter sizes' and weights' tokens (tokens.rcss), and a size's unit.</summary>
+    constexpr std::string_view SizeTokens = "--font-";
+    constexpr std::string_view WeightTokens = "--weight-";
+    constexpr std::string_view DpUnit = "dp";
 
     /// <summary>The hint line's part for the screen's keys (ui/look.rcss).</summary>
     constexpr const char* KeysClass = "keys";
@@ -351,9 +357,10 @@ void MCRmlScreen::MakeLetters()
     // Styled at its layer's unit as it is now.
     document->get().UpdateDocument();
 
-    // Its faces' families, styles and sizes, and the weights it uses: of every element, shown or not.
-    using MCFace = std::tuple<std::string, Rml::Style::FontStyle, int>;
+    // Its faces' families and styles, and the sizes and weights it uses: of every element, shown or not.
+    using MCFace = std::tuple<std::string, Rml::Style::FontStyle>;
     std::set<MCFace> faces;
+    std::set<int> sizes;
     std::set<Rml::Style::FontWeight> weights;
     std::set<Rml::Character> letters;
     const auto walk = [&letters](Rml::Element& root, const std::function<void(Rml::Element&)>& each)
@@ -382,13 +389,42 @@ void MCRmlScreen::MakeLetters()
     };
 
     walk(document->get(),
-         [&faces, &weights](Rml::Element& element)
+         [&faces, &sizes, &weights](Rml::Element& element)
          {
              const Rml::ComputedValues& values = element.GetComputedValues();
+             faces.emplace(values.font_family(), values.font_style());
              // As RmlUi asks for a face (ElementStyle): its size in whole pixels.
-             faces.emplace(values.font_family(), values.font_style(), static_cast<int>(values.font_size()));
+             sizes.insert(static_cast<int>(values.font_size()));
              weights.insert(values.font_weight());
          });
+
+    // And every size and weight the design system has (tokens.rcss's --font-* in dp, --weight-*), at the layer's unit:
+    // a list's rows, made only as its model fills them (in play), are styled in them too.
+    if (const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running(); menus.has_value())
+    {
+        const float unit = document->get().GetContext()->GetDensityIndependentPixelRatio();
+
+        for (const auto& [name, value] : menus->get().Files().Tokens())
+        {
+            char* end = nullptr;
+            const float number = std::strtof(value.c_str(), &end);
+            const std::string_view rest(end, value.c_str() + value.size());
+
+            if (end == value.c_str())
+            {
+                continue;
+            }
+
+            if (name.starts_with(SizeTokens) && rest == DpUnit)
+            {
+                sizes.insert(static_cast<int>(number * unit));
+            }
+            else if (name.starts_with(WeightTokens) && rest.empty())
+            {
+                weights.insert(static_cast<Rml::Style::FontWeight>(static_cast<int>(number)));
+            }
+        }
+    }
 
     // The letters: every printable ASCII one (a face starts with them), those the menus write past them, and those of
     // every document on every layer. A face's letters are shared by every screen that draws in it: one laid out later
@@ -430,24 +466,27 @@ void MCRmlScreen::MakeLetters()
     const Rml::TextShapingContext shaping{.language = language};
     const Rml::ColourbPremultiplied white(255, 255, 255, 255);
 
-    for (const auto& [family, style, size] : faces)
+    for (const auto& [family, style] : faces)
     {
-        for (const Rml::Style::FontWeight weight : weights)
+        for (const int size : sizes)
         {
-            const Rml::FontFaceHandle face = fonts->GetFontFaceHandle(family, style, weight, size);
-
-            if (face == 0)
+            for (const Rml::Style::FontWeight weight : weights)
             {
-                continue;
-            }
+                const Rml::FontFaceHandle face = fonts->GetFontFaceHandle(family, style, weight, size);
 
-            Rml::TexturedMeshList meshes;
-            fonts->GenerateString(render, face, 0, text, {}, white, 1.0f, shaping, meshes);
+                if (face == 0)
+                {
+                    continue;
+                }
 
-            for (const Rml::TexturedMesh& mesh : meshes)
-            {
-                // Made by asking its size (RmlUi makes a texture as it's first used).
-                static_cast<void>(mesh.texture.GetDimensions());
+                Rml::TexturedMeshList meshes;
+                fonts->GenerateString(render, face, 0, text, {}, white, 1.0f, shaping, meshes);
+
+                for (const Rml::TexturedMesh& mesh : meshes)
+                {
+                    // Made by asking its size (RmlUi makes a texture as it's first used).
+                    static_cast<void>(mesh.texture.GetDimensions());
+                }
             }
         }
     }
