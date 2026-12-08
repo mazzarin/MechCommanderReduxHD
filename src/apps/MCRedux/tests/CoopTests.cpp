@@ -905,6 +905,9 @@ TEST_CASE("co-op: a mission's messages name it in their header, its type and fla
     CHECK(MCCoopInMission(MCMPMessageType::MoverUpdate));
     CHECK(MCCoopInMission(MCMPMessageType::PlayerOrder));
     CHECK(MCCoopInMission(MCMPMessageType::EndScenario));
+    // Port-only (SPEC-coop.md, "Pause, ending early and marks"): a pause or a mark from a mission before is dropped.
+    CHECK(MCCoopInMission(MCMPMessageType::CoopPause));
+    CHECK(MCCoopInMission(MCMPMessageType::CoopMark));
     CHECK(!MCCoopInMission(MCMPMessageType::StartScenario));
     CHECK(!MCCoopInMission(MCMPMessageType::Chat));
     CHECK(!MCCoopInMission(MCMPMessageType::PlayerCheckIn));
