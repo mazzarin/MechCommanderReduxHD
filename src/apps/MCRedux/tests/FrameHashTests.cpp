@@ -382,8 +382,8 @@ TEST_CASE_ISOLATED("game: the map's objective numbers keep their size after the 
             MCTestGame::RunFrame(1.0f / 15.0f);
         }
 
-        MCTacticalMap::MarkersLit = true;
-        MCTacticalMap::MarkerBlinkTime = 0.0f;
+        MCMinimap::MarkersLit = true;
+        MCMinimap::MarkerBlinkTime = 0.0f;
         LineFont()->Scale = scale;
         LineFont()->Scaled = scaled;
         MCTestGame::RunFrame(0.001f);

@@ -112,6 +112,15 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
 
     if (!mouseEvent.has_value())
     {
+        // Port-only (Redux HD): over MODERN's deck, the battle is over nothing (SPEC-menus.md, "The order mode").
+        if (DeckHasMouse())
+        {
+            HideTags();
+            MouseTarget = MCMouseTarget::Nothing;
+            MouseObject.reset();
+            return;
+        }
+
         // The per-frame call: a mouse event at the cursor, over the window under it (the map, not the mech bar).
         const MCPoint cursor = MCInput::GetCursorPos();
         cursorEvent.Clear();

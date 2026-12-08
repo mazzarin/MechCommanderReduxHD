@@ -108,6 +108,11 @@ public:
     /// ahead again, not waited for, as what it shows changes (PURCHASING's tab shown, its store as it is now).
     /// </summary>
     void ReadLaterPictures();
+    /// <summary>
+    /// Port-only (SPEC-first-use.md): every picture read ahead, shown and hidden, made now on the calling thread where
+    /// the readers haven't yet: a screen made in a mission's load, whose first frame is play's (the battle's deck).
+    /// </summary>
+    void FinishPictures();
     /// <summary>Whether the pictures read ahead are made (none read ahead: so).</summary>
     bool PicturesIn() const;
     /// <summary>Whether those it hid as it was prepared (its other tabs'), read ahead too, are made (tests).</summary>

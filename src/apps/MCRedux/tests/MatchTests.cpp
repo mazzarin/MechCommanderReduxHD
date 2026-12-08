@@ -1106,7 +1106,7 @@ namespace
     }
 
     /// <summary>
-    /// Port-only (Redux HD): the minimap as this game draws it now (MCTacticalMap::DrawObjects onto canvases of the map's
+    /// Port-only (Redux HD): the minimap as this game draws it now (MCMinimap::DrawObjects onto canvases of the map's
     /// pane, as the frame draws it on the MFD), <paramref name="when"/>. The dots, drawn without the sensor rings (a
     /// home sensor's ring may cross a contact's dot, as in 1998): the third side's units' in its ally colour where they
     /// fight alongside this player's team, and otherwise unseen, an unidentified contact's yellow or its enemy colour;
@@ -1117,7 +1117,7 @@ namespace
     /// </summary>
     void CheckThirdSideDots(std::string_view when)
     {
-        // An unidentified contact's yellow (MCTacticalMap::DrawObjects).
+        // An unidentified contact's yellow (MCMinimap::DrawObjects).
         constexpr uint8_t UnidentifiedColor = 10;
         // How near another dot (pixels, either way) a unit's may be covered.
         constexpr int32_t CoveredWithin = 3;
@@ -1131,22 +1131,23 @@ namespace
         }
 
         MCTacticalMap& map = *TacticalMap();
-        const MCPane kept = map.MapPane;
-        const bool ranges = map.ShowRanges;
+        MCMinimap& minimap = map.Minimap();
+        const MCPane kept = minimap.MapPane;
+        const bool ranges = minimap.ShowRanges;
         // The minimap's objects as drawn: with or without the sensors' rings, and with or without the objectives'
         // markers, which the dots are drawn over (an unseen unit leaves its pixel to a marker under it).
-        const auto drawnWith = [&map, &kept](bool rings, bool markers)
+        const auto drawnWith = [&minimap, &kept](bool rings, bool markers)
         {
             const std::shared_ptr<MCWindow> canvas = MCWindow::Make(kept.X1 + 1, kept.Y1 + 1);
-            const bool shown = map.ShowRanges;
-            const bool lit = MCTacticalMap::MarkersLit;
-            map.ShowRanges = rings;
-            MCTacticalMap::MarkersLit = lit && markers;
-            map.MapPane = MCPane{canvas, kept.X0, kept.Y0, kept.X1, kept.Y1};
-            map.DrawObjects();
-            map.MapPane = kept;
-            map.ShowRanges = shown;
-            MCTacticalMap::MarkersLit = lit;
+            const bool shown = minimap.ShowRanges;
+            const bool lit = MCMinimap::MarkersLit;
+            minimap.ShowRanges = rings;
+            MCMinimap::MarkersLit = lit && markers;
+            minimap.MapPane = MCPane{canvas, kept.X0, kept.Y0, kept.X1, kept.Y1};
+            minimap.DrawObjects();
+            minimap.MapPane = kept;
+            minimap.ShowRanges = shown;
+            MCMinimap::MarkersLit = lit;
             return canvas;
         };
 

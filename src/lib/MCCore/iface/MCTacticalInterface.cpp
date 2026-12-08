@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "gui/MCGuiChatWindow.h"
 #include "iface/MCTacticalInterface.h"
+#include "iface/MCBattleDeck.h"
 #include "iface/MCBattleModel.h"
 #include "iface/MCTouchpadNotice.h"
 #include "camera/MCCamera.h"
@@ -14,7 +15,10 @@
 #include "iface/MCOrderSink.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
+#include "linkup/MCFidpPlayer.h"
+#include "linkup/MCSessionManager.h"
 #include "main/MCGamePaths.h"
+#include "mission/MCNightLights.h"
 #include "mission/MCScenario.h"
 #include "main/MCGameContext.h"
 #include "main/MCMissionGlobals.h"
@@ -30,10 +34,13 @@
 #include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
 #include "platform/MCFrameLog.h"
+#include "platform/MCSmacker.h"
 #include "sound/MCRadioMessage.h"
 #include "sound/MCSoundSystem.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
+#include "ui/MCRmlLayer.h"
+#include "ui/MCRmlMenus.h"
 
 namespace
 {
@@ -53,6 +60,9 @@ namespace
 
     /// <summary>The depth of the tactical map over the battlefield's windows (a scenario's start sets it).</summary>
     constexpr int32_t TacticalMapDepth = 0x50;
+    /// <summary>The interface samples of a zoom in and a zoom out (the view's, and the minimap's).</summary>
+    constexpr int32_t ZoomInSample = 0x44;
+    constexpr int32_t ZoomOutSample = 0x45;
 
     /// <summary>
     /// The strike types <see cref="MCTacticalInterface::CallStrike"/> takes (artillery object type numbers), each with
@@ -171,11 +181,107 @@ auto MCTacticalInterface::SetStyle(MCInterfaceStyle style) -> void
 
     if (style == MCInterfaceStyle::Classic)
     {
+        DropModern();
         MakeClassic();
     }
     else
     {
         DropClassic();
+        MakeModern();
+    }
+}
+
+auto MCTacticalInterface::MakeModern() -> void
+{
+    const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
+
+    if (_Style != MCInterfaceStyle::Modern || !BattleOpen() || !menus.has_value() || _Deck != nullptr)
+    {
+        return;
+    }
+
+    _Deck = menus->get().Deck().CreateChild<MCBattleDeck>([](MCBattleDeck&) {});
+
+    if (const std::expected<void, std::string> opened = _Deck->Open(); !opened.has_value())
+    {
+        Assert(false, 0, std::format("the battle's deck could not be made: {}", opened.error()).c_str());
+    }
+
+    MakeDeckPictures();
+}
+
+auto MCTacticalInterface::MakeDeckPictures() const -> void
+{
+    // Port-only (SPEC-first-use.md): the deck's pictures, those its model puts in too (the bar's glyphs, the force's
+    // faces), read and made now, in the load or the switch to MODERN, not in a frame of play.
+    if (const std::shared_ptr<MCBattleDeck> deck = _Deck.Lock(); deck != nullptr)
+    {
+        deck->ReadLaterPictures();
+        deck->FinishPictures();
+    }
+}
+
+auto MCTacticalInterface::DropModern() -> void
+{
+    // A pilot's video plays in MODERN's deck: it ends with it (the pilot's voice goes on).
+    if (const std::shared_ptr<MCBattleDeck> deck = _Deck.Lock(); deck != nullptr)
+    {
+        deck->Close();
+        _Battle->Speaker.reset();
+    }
+
+    _Deck = {};
+}
+
+auto MCTacticalInterface::DeckPlaysRadio() const -> bool
+{
+    return _Deck != nullptr;
+}
+
+auto MCTacticalInterface::PlayRadio(const std::shared_ptr<MCMechWarrior>& pilot, std::unique_ptr<MCSmackTag> movie,
+                                    std::shared_ptr<const MCHdMovieHold> held) -> void
+{
+    const std::shared_ptr<MCBattleDeck> deck = _Deck.Lock();
+
+    if (deck == nullptr || pilot == nullptr)
+    {
+        return;
+    }
+
+    _Battle->Speaker = pilot;
+    deck->PlayRadio(std::move(movie), std::move(held));
+}
+
+auto MCTacticalInterface::EndRadio() -> void
+{
+    if (const std::shared_ptr<MCBattleDeck> deck = _Deck.Lock(); deck != nullptr)
+    {
+        deck->EndRadio();
+        _Battle->Speaker.reset();
+    }
+}
+
+auto MCTacticalInterface::DeckHasMouse() const -> bool
+{
+    const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
+    return _Deck != nullptr && menus.has_value() && menus->get().Deck().MouseOver();
+}
+
+auto MCTacticalInterface::ZoomMinimap(bool in) const -> void
+{
+    MCMinimap& minimap = _Battle->Minimap();
+
+    if (in ? minimap.ZoomIn() : minimap.ZoomOut())
+    {
+        SoundSystem()->PlayInterfaceSample(in ? ZoomInSample : ZoomOutSample);
+    }
+}
+
+auto MCTacticalInterface::ToggleLights() const -> void
+{
+    if (CommandParser != nullptr)
+    {
+        MCNightLights::Toggle(CommandParser->SubjectMovers());
     }
 }
 
@@ -404,7 +510,7 @@ auto MCTacticalInterface::ZoomIn(float factor, bool sound) -> void
     {
         if (sound)
         {
-            SoundSystem()->PlayInterfaceSample(0x44);
+            SoundSystem()->PlayInterfaceSample(ZoomInSample);
         }
 
         Eye()->ForceUpdate = true;
@@ -425,7 +531,7 @@ auto MCTacticalInterface::ZoomOut(float factor, bool sound) -> void
     {
         if (sound)
         {
-            SoundSystem()->PlayInterfaceSample(0x45);
+            SoundSystem()->PlayInterfaceSample(ZoomOutSample);
         }
 
         Eye()->ForceUpdate = true;
@@ -493,6 +599,7 @@ auto MCTacticalInterface::StartScenario() -> void
     _Battle->UnlinkLances();
 
     MakeOwnPartDiagrams();
+    MakeDeckPictures();
     DragTarget.reset();
     ForcingOrder = false;
     TakePlayerKeys();
@@ -689,6 +796,21 @@ auto MCTacticalInterface::AddChatLine(std::string line) -> void
     {
         map->ChatWindow->AddLine(std::move(line));
     }
+}
+
+auto MCTacticalInterface::SayInChat(std::string_view text, bool toTeam) -> void
+{
+    if (MultiPlayer() == nullptr || text.empty())
+    {
+        return;
+    }
+
+    // 1998's colours: a line to all 6, to the team 4.
+    constexpr int32_t AllColour = 6;
+    constexpr int32_t TeamColour = 4;
+    MultiPlayer()->SendChat(toTeam ? MultiPlayer()->HomeTeamGroupID : 0, text);
+    AddChatLine(MCGuiChatWindow::PlayerLine(MultiPlayer()->SessionManager->MyPlayer()->Id, text,
+                                            toTeam ? TeamColour : AllColour));
 }
 
 auto MCTacticalInterface::NoteChatLine() -> void

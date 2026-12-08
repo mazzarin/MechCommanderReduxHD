@@ -354,6 +354,9 @@
     <ClCompile Include="gui\MCUpdateDisplay.cpp">
       <Filter>gui</Filter>
     </ClCompile>
+    <ClCompile Include="iface\MCBattleDeck.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
     <ClCompile Include="iface\MCBattleModel.cpp">
       <Filter>iface</Filter>
     </ClCompile>
@@ -1475,6 +1478,9 @@
     <ClCompile Include="terrain\MCMapPictures.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
+    <ClCompile Include="terrain\MCMinimap.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
     <ClCompile Include="terrain\MCTacticalMap.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
@@ -1908,6 +1914,9 @@
     </ClInclude>
     <ClInclude Include="gui\MCUpdateDisplay.h">
       <Filter>gui</Filter>
+    </ClInclude>
+    <ClInclude Include="iface\MCBattleDeck.h">
+      <Filter>iface</Filter>
     </ClInclude>
     <ClInclude Include="iface\MCBattleModel.h">
       <Filter>iface</Filter>
@@ -3042,6 +3051,9 @@
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCMapPictures.h">
+      <Filter>terrain</Filter>
+    </ClInclude>
+    <ClInclude Include="terrain\MCMinimap.h">
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCTacticalMap.h">

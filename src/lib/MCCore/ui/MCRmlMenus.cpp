@@ -19,6 +19,7 @@ namespace
     /// <summary>The contexts' names (RmlUi keeps them by name).</summary>
     constexpr const char* MenusContext = "menus";
     constexpr const char* MissionContext = "mission";
+    constexpr const char* DeckContext = "deck";
 
     /// <summary>
     /// Whether <paramref name="event"/> is the player pressing something (a key, a character, a button, the wheel), which
@@ -94,6 +95,7 @@ void MCRmlMenus::Shutdown()
         // and font faces, while the interfaces are still here.
         _Menus.reset();
         _Mission.reset();
+        _Deck.reset();
         _NewArt.reset();
         MCRmlArt::Forget();
         Rml::Shutdown();
@@ -153,19 +155,23 @@ std::expected<std::unique_ptr<MCRmlMenus>, std::string> MCRmlMenus::Create(const
     made._Width = std::max(options.Width, 1);
     made._Height = std::max(options.Height, 1);
     const Rml::Vector2i size(made._Width, made._Height);
-    // The mission's first, so the menus' draws go over it.
+    // The deck's first, then the mission's, so the menus' draws go over both and the mission's over the deck.
+    Rml::Context* deck = Rml::CreateContext(DeckContext, size);
     Rml::Context* mission = Rml::CreateContext(MissionContext, size);
     Rml::Context* menusContext = Rml::CreateContext(MenusContext, size);
 
-    if (mission == nullptr || menusContext == nullptr)
+    if (deck == nullptr || mission == nullptr || menusContext == nullptr)
     {
         return std::unexpected("RmlUi made no context");
     }
 
-    made._Mission =
-        MCRmlLayer::Make(*mission, MCRmlLayer::MCKind::Mission,
-                         options.MissionUnit ? options.MissionUnit : MCRmlLayer::MCUnit(MissionUnit), *made._Kit);
+    const MCRmlLayer::MCUnit missionUnit = options.MissionUnit ? options.MissionUnit : MCRmlLayer::MCUnit(MissionUnit);
+    made._Deck = MCRmlLayer::Make(
+        *deck, MCRmlLayer::MCKind::Deck, [missionUnit](int32_t width, int32_t height)
+        { return DeckUnit(missionUnit(width, height), width); }, *made._Kit);
+    made._Mission = MCRmlLayer::Make(*mission, MCRmlLayer::MCKind::Mission, missionUnit, *made._Kit);
     made._Menus = MCRmlLayer::Make(*menusContext, MCRmlLayer::MCKind::Menus, MenusUnit, *made._Kit);
+    made._Deck->SetWindow(made._Width, made._Height);
     made._Mission->SetWindow(made._Width, made._Height);
     made._Menus->SetWindow(made._Width, made._Height);
     return menus;
@@ -293,10 +299,16 @@ float MCRmlMenus::MissionUnit(int32_t width, int32_t height)
     return screen.y > 0 ? static_cast<float>(height) / static_cast<float>(screen.y) : MenusUnit(width, height);
 }
 
+float MCRmlMenus::DeckUnit(float missionUnit, int32_t width)
+{
+    return std::min(missionUnit, static_cast<float>(std::max(width, 1)) / DeckWidth);
+}
+
 void MCRmlMenus::SetWindow(int32_t width, int32_t height)
 {
     _Width = std::max(width, 1);
     _Height = std::max(height, 1);
+    _Deck->SetWindow(_Width, _Height);
     _Mission->SetWindow(_Width, _Height);
     _Menus->SetWindow(_Width, _Height);
 }
@@ -321,7 +333,7 @@ void MCRmlMenus::SetHd(bool hd)
     // the old drawn meanwhile (SwitchArt lets go of them once these are in).
     std::vector<std::string> sources;
 
-    for (MCRmlLayer* const layer : {_Mission.get(), _Menus.get()})
+    for (MCRmlLayer* const layer : {_Deck.get(), _Mission.get(), _Menus.get()})
     {
         Rml::Context& context = layer->Context();
 
@@ -389,6 +401,12 @@ bool MCRmlMenus::HandleEvent(const SDL_Event& event)
         return _Menus->HandleEvent(event);
     }
 
+    // Port-only (Redux HD): with no screen over the battle, the deck under them takes only its own.
+    if (!_Mission->Showing() && _Deck->Showing())
+    {
+        return _Deck->HandleDeckEvent(event);
+    }
+
     return _Mission->HandleEvent(event);
 }
 
@@ -408,15 +426,21 @@ std::shared_ptr<const MCUiDraws> MCRmlMenus::Frame()
     MCRmlArt::AdvanceAhead();
 
     // Nothing shown: nothing drawn over the game's picture.
-    if (!Showing())
+    if (!Showing() && !_Deck->Showing())
     {
         _Last.reset();
         return nullptr;
     }
 
+    _Deck->Update();
     _Mission->Update();
     _Menus->Update();
     _Recorder->Begin(_Width, _Height);
+
+    if (_Deck->Showing())
+    {
+        _Deck->Context().Render();
+    }
 
     if (_Mission->Showing())
     {

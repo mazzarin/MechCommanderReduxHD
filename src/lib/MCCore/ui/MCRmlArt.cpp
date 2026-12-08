@@ -1841,6 +1841,11 @@ namespace MCRmlArt
         return std::format("{}{}/{}/{}", UnitScheme, mech ? MechKind : VehicleKind, nameIndex, marks);
     }
 
+    bool DrawsUnits()
+    {
+        return IconShapes() != nullptr;
+    }
+
     std::string UnitSource(const MCLogPart& part)
     {
         if (part.PartType == 1)

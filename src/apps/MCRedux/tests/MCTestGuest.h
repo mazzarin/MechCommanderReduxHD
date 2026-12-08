@@ -4,6 +4,7 @@
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "linkup/MCFidpPlayer.h"
+#include "main/MCGameContext.h"
 #include "linkup/MCLinkupMessages.h"
 #include "linkup/MCSessionManager.h"
 #include "gui/MCGuiEvent.h"
@@ -1368,6 +1369,23 @@ namespace MCTestGuest
         std::string _Who;
         std::future<MCTest::PeerResult> _End;
     };
+
+    /// <summary>
+    /// Makes the booted mission a match on the loopback, hosted at <paramref name="port"/> by this game, player 0
+    /// named <paramref name="name"/>, in session <paramref name="session"/> of <paramref name="places"/> players: its
+    /// game, the server.
+    /// </summary>
+    inline std::shared_ptr<MCMultiPlayer> HostMatch(std::string_view port, std::string_view name,
+                                                    std::string_view session, int32_t places)
+    {
+        auto game = std::make_shared<MCMultiPlayer>();
+        MCGameContext::Current().SetMultiPlayer(game);
+        game->Start();
+        game->SessionManager->ConnectTcp(std::format(":{}", port));
+        REQUIRE_EQ(game->CreateSession(session, name, places), 0);
+        game->CheckInId = 0;
+        return game;
+    }
 
     /// <summary>Runs one frame of a fifteenth of a second, giving the network a moment first.</summary>
     inline void Step()

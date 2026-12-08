@@ -48,9 +48,6 @@
 
 using namespace MCTacmapLayout;
 
-bool MCTacticalMap::MarkersLit = false;
-float MCTacticalMap::MarkerBlinkTime = 0.0f;
-
 namespace
 {
     /// <summary>The auto-repeat timers of the scroll buttons: the first delay, then the repeat.</summary>
@@ -67,6 +64,9 @@ namespace
     /// <summary>The palette button's action of the jump mode (enabled only when the whole selection can jump).</summary>
     constexpr MCInterfaceMode ActionJump = MCInterfaceMode::Jump;
 
+    /// <summary>The most the minimap zooms in (MCMinimap::ZoomIn).</summary>
+    constexpr int32_t MostZoom = 8;
+
     /// <summary>The number of the command palette's mode buttons (the eighth toggles the zoom).</summary>
     constexpr size_t NumModeButtons = 7;
 
@@ -79,19 +79,6 @@ namespace
                                                               MCInterfaceMode::Jump,
                                                               MCInterfaceMode::Run,
                                                               ActionToggleZoom};
-
-    /// <summary>
-    /// Whether a scroll position keeps the zoomed view's both edges on the map picture (<paramref name="side"/>
-    /// pixels along that axis).
-    /// </summary>
-    bool ScrollInPicture(int32_t scroll, int32_t side, int32_t zoom)
-    {
-        const int32_t half = side >> 1;
-        const int32_t zoomedHalf = half / zoom;
-        const int32_t low = (scroll - zoomedHalf) + half;
-        const int32_t high = (zoomedHalf - half) + side + scroll;
-        return low >= 0 && low <= side - 1 && high >= 0 && high <= side - 1;
-    }
 
     /// <summary>
     /// Places a text page's click areas along the right edge (the scroll-up button from <paramref name="upTop"/>,
@@ -173,66 +160,33 @@ namespace
         map->VideoWindow->SetStar(nullptr);
     }
 
-    /// <summary>After a zoom, recentres the map on the main camera (unless at 1x).</summary>
-    void RecentreAfterZoom(MCTacticalMap& map)
+    /// <summary>
+    /// Sets the zoom and scroll buttons by the minimap's zoom: no zooming in at 8x, and at 1x, where the whole map
+    /// shows, no zooming out or scrolling.
+    /// </summary>
+    void SetZoomButtons(MCTacticalMap& map)
     {
-        map.MetersPerPixel = (map.MapDiagonal * DiagonalToPixels) / static_cast<float>(map.Zoom);
+        const int32_t zoom = map.Minimap().Zoom;
+        map.ScrollButtons[4]->Disabled = zoom == MostZoom;
+        map.ScrollButtons[5]->Disabled = zoom == 1;
 
-        if (Eye() == nullptr)
+        for (size_t i = 0; i < 4; i++)
         {
-            return;
+            map.ScrollButtons[i]->Disabled = zoom == 1;
         }
-
-        MCVector3D center = Eye()->Position;
-        map.ScrollY = 0;
-        map.ScrollX = 0;
-        const auto zoom = static_cast<float>(map.Zoom);
-        const float scaleX = (static_cast<float>(map.MapWidth) * PictureToPixels) / zoom;
-        const float scaleY = (static_cast<float>(map.MapHeight) * PictureToPixels) / zoom;
-
-        if (map.Zoom == 1)
-        {
-            return;
-        }
-
-        map.WorldToTacMap(center, true);
-        center.X = (center.X - MapCenterX) * scaleX;
-        center.Y = (center.Y - MapCenterY) * scaleY;
-        map.SetScrollMapPosition(static_cast<int32_t>(center.X), static_cast<int32_t>(center.Y));
     }
 
     /// <summary>Callback of the zoom-in button (at most 8x).</summary>
     void ZoomIn()
     {
         MCTacticalMap& map = *TacticalMap();
-        const int32_t oldZoom = map.Zoom;
-        map.Zoom = oldZoom * 2;
 
-        if (map.Zoom < 9)
+        if (map.Minimap().ZoomIn())
         {
             SoundSystem()->PlayInterfaceSample(0x44);
-            map.ZoomOffset += (map.MapVertexSide >> 1) / map.Zoom;
-        }
-        else
-        {
-            map.Zoom = 8;
         }
 
-        RecentreAfterZoom(map);
-
-        if (map.Zoom == 8)
-        {
-            map.ScrollButtons[4]->Disabled = true;
-        }
-
-        map.ScrollButtons[5]->Disabled = false;
-
-        // Zoomed in, the map can scroll.
-        for (size_t i = 0; i < 4; i++)
-        {
-            map.ScrollButtons[i]->Disabled = false;
-        }
-
+        SetZoomButtons(map);
         map.RefreshPage();
     }
 
@@ -240,31 +194,13 @@ namespace
     void ZoomOut()
     {
         MCTacticalMap& map = *TacticalMap();
-        map.ZoomOffset = std::max(map.ZoomOffset - (map.MapVertexSide >> 1) / map.Zoom, 0);
-        map.Zoom >>= 1;
 
-        if (map.Zoom == 0)
-        {
-            map.Zoom = 1;
-        }
-        else
+        if (map.Minimap().ZoomOut())
         {
             SoundSystem()->PlayInterfaceSample(0x45);
         }
 
-        if (map.Zoom == 1)
-        {
-            // At 1x the whole map shows: no zooming out or scrolling.
-            map.ScrollButtons[5]->Disabled = true;
-
-            for (size_t i = 0; i < 4; i++)
-            {
-                map.ScrollButtons[i]->Disabled = true;
-            }
-        }
-
-        map.ScrollButtons[4]->Disabled = false;
-        RecentreAfterZoom(map);
+        SetZoomButtons(map);
         map.RefreshPage();
     }
 
@@ -561,28 +497,10 @@ auto MCTacticalMap::ReleaseStatusLine() -> void
 
 auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
 {
-    Zoom = 1;
-    ZoomOffset = 0;
     MCHdArt::SetLineArtFrames({}, MCHdArt::LineArtSet::PartDiagram);
     PartShapes = {};
-    MapVertexSide = MCTerrain::VerticesBlockSide * MCTerrain::BlocksMapSide;
-
-    // The map picture.
-    MapPort = std::make_unique<MCGuiPort>();
-    std::string pictureName = GamePath(TerrainPath, Terrain()->Name, ".tga");
-    int32_t result = MapPort->Init(pictureName.data());
-    Assert(result == 0, static_cast<uint32_t>(result), " could not start tacticalMap ");
-    MapWidth = MapPort->Bitmap().XMax;
-    MapHeight = MapPort->Bitmap().YMax;
-
-    // Port-only: the map's own HD minimap, where the pack has none (MCHdArt::NoteMapPicture).
-    if (const std::shared_ptr<MCTexture> picture = MapPort->Bitmap().Texture.lock(); picture != nullptr)
-    {
-        MCHdArt::NoteMapPicture(pictureName, picture->Pixels, picture->Width, picture->Height);
-    }
-
-    MapDiagonal = MapDiagonalMeters(MapVertexSide, MCTerrain::MetersPerVertex);
-    MetersPerPixel = (MapDiagonal * DiagonalToPixels) / static_cast<float>(Zoom);
+    // The minimap (the battle model's, loaded with the terrain) in 1998's square.
+    Minimap().SetSquare({});
 
     MapBackground = LoadBackground("mfdmwn00.tga", "Error reading tacmap MFD background");
     InfoBackground = LoadBackground("mfddwn00.tga", "Error reading info MFD background");
@@ -603,7 +521,7 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
         }
     }
 
-    result = MCGuiObject::Init(xPos, yPos, 0x8c, 0xef, {});
+    int32_t result = MCGuiObject::Init(xPos, yPos, 0x8c, 0xef, {});
 
     if (result != 0)
     {
@@ -771,7 +689,6 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
         {
             SetUpButton(button, 0x74, 0xca, 0xd, 0xd, "mfdmbh04.tga", "mfdmbg04.tga", "mfdmbn04.tga");
             button.Callback().SetExec(ZoomOut);
-            button.Disabled = true;
         });
     ScrollButtons[4] = CreateChild<MCGuiButton>(
         [](MCGuiButton& button)
@@ -780,10 +697,8 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
             button.Callback().SetExec(ZoomIn);
         });
 
-    for (size_t i = 0; i < 4; i++)
-    {
-        ScrollButtons[i]->Disabled = true;
-    }
+    // As the minimap's zoom stands (a map made again as the style switches keeps it).
+    SetZoomButtons(*this);
 
     // The command palette, hidden until the palette button opens it.
     PaletteFrame = CreateChild<MCGuiObject>(
@@ -892,8 +807,6 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
     SalvageText = CreateChild<MCGuiScrollTextObject>(initText);
     SalvageText->ShowGuiWindow(false);
 
-    ScrollX = 0;
-    ScrollY = 0;
     // The deck as the battle model has it: its page, and out or away (a map made again as the style switches).
     SetDisplayType(TacticalInterface()->Battle().Page);
 
@@ -902,13 +815,8 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
         PlaceHidden();
     }
 
-    // The map area, as rectangles and as a pane on the MFD's window.
-    MapPane.Window = DisplayPort->Frame().Window;
+    // The map area, as a rectangle on the MFD.
     MapRect = {6, 0x22, 0x87, 0xa3};
-    MapPane.X0 = 6;
-    MapPane.Y0 = 0x22;
-    MapPane.X1 = 0x87;
-    MapPane.Y1 = 0xa3;
     ZoomInRect = {0x70, 0xb2, 0x89, 199};
     ZoomOutRect = {0x70, 199, 0xb2, 0xdb};
 
@@ -940,8 +848,6 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
 
 auto MCTacticalMap::OnDestroy() -> void
 {
-    MapPort.reset();
-
     for (std::unique_ptr<MCGuiPort>& port : InfoPorts)
     {
         port.reset();
@@ -1402,14 +1308,7 @@ auto MCTacticalMap::UpdateMapPage() -> void
         MapTimeShown = true;
     }
 
-    // Markers blink five times a second.
-    MarkerBlinkTime = FrameLength + MarkerBlinkTime;
-
-    if (MarkerBlinkTime > 0.2)
-    {
-        MarkerBlinkTime = 0.0f;
-        MarkersLit = !MarkersLit;
-    }
+    MCMinimap::StepBlink();
 }
 
 auto MCTacticalMap::HideMe(bool hide) -> void
@@ -1476,81 +1375,19 @@ auto MCTacticalMap::PlaceHidden() -> void
     MoveTo(X() + (2 - GlobalX()) - Width(), Y(), true);
 }
 
-auto MCTacmapProjection::WorldToMap(MCVector3D& pos, bool scrolled) const -> void
+auto MCTacticalMap::Minimap() const -> MCMinimap&
 {
-    // Rotate 45 degrees (the map is drawn diamond-wise), then scale to pixels about the map's centre.
-    const float worldX = pos.X;
-    const float worldY = pos.Y;
-    pos.X = worldX * MapRotation + worldY * MapRotation;
-    const float rotatedY = worldY * MapRotation - worldX * MapRotation;
-    pos.Y = rotatedY;
-
-    if (scrolled)
-    {
-        pos.X = pos.X / MetersPerPixel;
-        pos.Y = rotatedY / MetersPerPixel;
-        pos.Z = pos.Z / MetersPerPixel;
-        const auto zoom = static_cast<float>(Zoom);
-        pos.X =
-            (pos.X + MapCenterX) - (MapPictureSide / static_cast<float>(MapWidth)) * zoom * static_cast<float>(ScrollX);
-        pos.Y = ((MapHalfSide - pos.Y) + MapTop) -
-                (MapPictureSide / static_cast<float>(MapHeight)) * zoom * static_cast<float>(ScrollY);
-        return;
-    }
-
-    const float scale = static_cast<float>(Zoom) * MetersPerPixel;
-    const float pixelX = pos.X / scale;
-    const float pixelY = rotatedY / scale;
-    pos.Z = pos.Z / scale;
-    pos.X = pixelX + MapHalfSide;
-    pos.Y = MapHalfSide - pixelY;
-}
-
-auto MCTacmapProjection::MapToWorld(MCVector3D& pos, bool scrolled) const -> void
-{
-    pos.Z = 0.0f;
-
-    if (scrolled)
-    {
-        const auto zoom = static_cast<float>(Zoom);
-        pos.X =
-            ((MapPictureSide / static_cast<float>(MapWidth)) * zoom * static_cast<float>(ScrollX) + pos.X) - MapLeft;
-        pos.Y =
-            ((MapPictureSide / static_cast<float>(MapHeight)) * zoom * static_cast<float>(ScrollY) + pos.Y) - MapTop;
-    }
-
-    const float pixelX = pos.X - MapHalfSide;
-    const float pixelY = MapHalfSide - pos.Y;
-
-    if (scrolled)
-    {
-        pos.X = pixelX * MetersPerPixel;
-        pos.Y = pixelY * MetersPerPixel;
-    }
-    else
-    {
-        const float scale = static_cast<float>(Zoom) * MetersPerPixel;
-        pos.X = pixelX * scale;
-        pos.Y = pixelY * scale;
-    }
-
-    // Rotate back.
-    const float rotatedX = pos.X;
-    const float rotatedY = pos.Y;
-    pos.X = rotatedX * MapRotation + rotatedY * -MapRotation;
-    pos.Y = rotatedY * MapRotation - rotatedX * -MapRotation;
+    return TacticalInterface()->Battle().Minimap();
 }
 
 auto MCTacticalMap::WorldToTacMap(MCVector3D& pos, bool scrolled) const -> void
 {
-    Projection().WorldToMap(pos, scrolled);
+    Minimap().WorldToTacMap(pos, scrolled);
 }
 
 auto MCTacticalMap::TacMapToWorld(MCVector3D& pos, bool scrolled) const -> void
 {
-    // Back to the world, and stand the point on the ground.
-    Projection().MapToWorld(pos, scrolled);
-    pos.Z = TerrainElevationAt(pos);
+    Minimap().TacMapToWorld(pos, scrolled);
 }
 
 auto MCTacticalMap::DisplayType() const -> MCTacmapPage
@@ -1699,49 +1536,7 @@ auto MCTacticalMap::SetDisplayType(MCTacmapPage type) -> void
 
 auto MCTacticalMap::ScrollMap(int32_t dx, int32_t dy) -> void
 {
-    if (ScrollInPicture(ScrollX + dx, MapWidth, Zoom))
-    {
-        ScrollX += dx;
-    }
-
-    if (ScrollInPicture(ScrollY + dy, MapHeight, Zoom))
-    {
-        ScrollY += dy;
-    }
-}
-
-auto MCTacticalMap::SetScrollMapPosition(int32_t x, int32_t y) -> void
-{
-    const int32_t oldX = ScrollX;
-    const int32_t oldY = ScrollY;
-    ScrollY = y;
-    ScrollX = x;
-    const int32_t speed = TacticalInterface()->TacScrollSpeed;
-    const int32_t stepX = oldX < x ? -speed : speed;
-    const int32_t stepY = oldY < y ? -speed : speed;
-    bool doneX = false;
-    bool doneY = false;
-
-    while (!doneX || !doneY)
-    {
-        if (!ScrollInPicture(ScrollX, MapWidth, Zoom))
-        {
-            ScrollX += stepX;
-        }
-        else
-        {
-            doneX = true;
-        }
-
-        if (!ScrollInPicture(ScrollY, MapHeight, Zoom))
-        {
-            ScrollY += stepY;
-        }
-        else
-        {
-            doneY = true;
-        }
-    }
+    Minimap().ScrollMap(dx, dy);
 }
 
 auto MCTacticalMap::GetVideoRect() const -> tagRECT

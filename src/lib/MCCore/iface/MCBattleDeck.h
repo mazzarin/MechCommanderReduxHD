@@ -1,0 +1,216 @@
+#pragma once
+
+#include "gui/MCGuiObject.h"
+#include "gui/MCGuiRef.h"
+#include "lib/MCVector3D.h"
+#include "terrain/MCMinimap.h"
+#include "ui/MCRmlScreen.h"
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+class MCOperationVideo;
+class MCRmlModel;
+struct MCHdMovieHold;
+struct MCSmackTag;
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-menus.md, MODERN): the battle model's minimap in the deck's map well, the game's own
+/// drawing on the screen under the deck, whose well is left open over it. A click on it moves the active view there, as
+/// 1998's map page's did; with a support armed, the click is its target (MCTacticalInterface::MapTarget).
+/// </summary>
+class MCDeckMinimap : public MCGuiObject
+{
+public:
+    /// <summary>Draws the minimap over its whole pane, the objectives' markers blinking.</summary>
+    void Draw() override;
+    void HandleEvent(MCGuiEvent& event) override;
+
+    /// <summary>
+    /// Puts the minimap's square at (<paramref name="x"/>, <paramref name="y"/>) on the screen,
+    /// <paramref name="side"/> pixels a side (the deck's well, MCBattleDeck::PlaceMinimap).
+    /// </summary>
+    void Place(int32_t x, int32_t y, int32_t side);
+
+    /// <summary>The world point under the screen point (<paramref name="x"/>, <paramref name="y"/>); none off the map.</summary>
+    std::optional<MCVector3D> Target(int32_t x, int32_t y);
+
+private:
+    /// <summary>The minimap's square on the object's pane: all of it.</summary>
+    MCMinimapSquare Square();
+
+    /// <summary>A press on the map, which its release in the map moves the view for.</summary>
+    bool _Dragging = false;
+};
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-menus.md, MODERN): the battle's deck, the battle's own interface drawn by RmlUi on the
+/// deck's layer (MCRmlMenus::Deck), bound to the battle model: the map's well (<see cref="MCDeckMinimap"/> draws the map
+/// under it), the bar's supports and orders, the cards by lance, the pages' tabs and the open page. It takes only its
+/// own events (MCRmlLayer::HandleDeckEvent): the battlefield's clicks, drags and edge scrolling reach the game.
+/// </summary>
+class MCBattleDeck : public MCRmlScreen
+{
+public:
+    MCBattleDeck();
+    ~MCBattleDeck() override;
+
+    /// <summary>The deck brought up to date with the battle each frame it shows.</summary>
+    void OnFrame() override;
+    /// <summary>The world point on the well's map under screen point (<paramref name="x"/>, <paramref name="y"/>); none off it.</summary>
+    std::optional<MCVector3D> MapTarget(int32_t x, int32_t y) const;
+    void OnDestroy() override;
+
+    /// <summary>
+    /// The pilot on the radio's video, <paramref name="movie"/> with its HD frames read ahead in <paramref name="held"/>
+    /// or none, played in the top right corner (1998's played it in the map's video window) from now until
+    /// <see cref="EndRadio"/>.
+    /// </summary>
+    void PlayRadio(std::unique_ptr<MCSmackTag> movie, std::shared_ptr<const MCHdMovieHold> held);
+    /// <summary>The radio's video over: the corner empty.</summary>
+    void EndRadio();
+    /// <summary>Whether the radio's video plays and has shown a frame.</summary>
+    bool RadioShown() const;
+    /// <summary>The CHAT page's line given the keys, once the page shows (the CHAT key, as 1998's box took them).</summary>
+    void FocusChat();
+
+    /// <summary>A unit's card, as the deck shows it.</summary>
+    struct MCCard
+    {
+        int PartId = 0;
+        std::string Cls;
+        std::string Name;
+        std::string Outline;
+        std::string Face;
+        std::string Shade;
+        std::string State;
+        int Condition = 0;
+        int Health = 0;
+        bool Radio = false;
+
+        bool operator==(const MCCard&) const = default;
+    };
+
+    /// <summary>A lance's cards under its name.</summary>
+    struct MCGroup
+    {
+        std::string Name;
+        bool Picked = false;
+        std::vector<MCCard> Units;
+
+        bool operator==(const MCGroup&) const = default;
+    };
+
+    /// <summary>One of the bar's buttons: a support (its glyph, how many left) or an order (a range's letter, or a glyph).</summary>
+    struct MCButton
+    {
+        int Index = 0;
+        std::string Cls;
+        std::string Glyph;
+        std::string Count;
+        std::string Letter;
+
+        bool operator==(const MCButton&) const = default;
+    };
+
+    /// <summary>A page's tab.</summary>
+    struct MCTab
+    {
+        int Index = 0;
+        std::string Cls;
+        std::string Word;
+
+        bool operator==(const MCTab&) const = default;
+    };
+
+    /// <summary>A pilot's skill as a meter (DATA).</summary>
+    struct MCSkill
+    {
+        std::string Name;
+        int Fill = 0;
+
+        bool operator==(const MCSkill&) const = default;
+    };
+
+    /// <summary>An objective as BRIEFING lists it.</summary>
+    struct MCObjective
+    {
+        std::string Cls;
+        std::string Num;
+        std::string Text;
+        std::string State;
+
+        bool operator==(const MCObjective&) const = default;
+    };
+
+    /// <summary>A unit salvaged, as SALVAGE lists it.</summary>
+    struct MCSalvageRow
+    {
+        std::string Picture;
+        std::string Name;
+        std::string Note;
+
+        bool operator==(const MCSalvageRow&) const = default;
+    };
+
+    /// <summary>A chat line (CHAT), its speaker in their colour.</summary>
+    struct MCChatLine
+    {
+        std::string Name;
+        std::string Colour;
+        std::string Text;
+
+        bool operator==(const MCChatLine&) const = default;
+    };
+
+protected:
+    void MakeModels(Rml::Context& context) override;
+    void OnLoaded(Rml::ElementDocument& document) override;
+    /// <summary>
+    /// The pictures the model puts in (the bar's rows are a template's until its first frame fills them): the bar's
+    /// glyphs, the ranges' reticle, the radio's mark and the force's pilots' faces.
+    /// </summary>
+    std::vector<std::string> LaterPictures() const override;
+
+private:
+    /// <summary>The model's values from the battle now.</summary>
+    void Fill();
+    /// <summary>The cards by lance, picked or not.</summary>
+    void FillCards();
+    /// <summary>The bar's supports and orders.</summary>
+    void FillBar();
+    /// <summary>The tabs and the open page's rows.</summary>
+    void FillPages();
+    /// <summary>The minimap's object placed at the map well's box on the screen (made the first time).</summary>
+    void PlaceMinimap();
+
+    std::unique_ptr<MCRmlModel> _Model;
+    std::vector<MCGroup> _Groups;
+    std::vector<MCButton> _Supports;
+    std::vector<MCButton> _Orders;
+    std::vector<MCTab> _Tabs;
+    std::vector<MCSkill> _Skills;
+    std::vector<MCObjective> _Objectives;
+    std::vector<MCSalvageRow> _Salvage;
+    std::vector<MCChatLine> _Chat;
+    std::string _Clock;
+    std::string _Page;
+    std::string _DataName;
+    std::string _DataFace;
+    std::string _DataMech;
+    std::string _DataKind;
+    std::string _DataShade;
+    std::string _DataOutline;
+    int _DataHealth = 0;
+    int _DataFire = 0;
+    /// <summary>The minimap under the map's well, on the screen window.</summary>
+    MCGuiHandle<MCDeckMinimap> _Minimap;
+    /// <summary>The speaking pilot's callsign (empty: none speaks), and their video while it plays.</summary>
+    std::string _Speaker;
+    std::unique_ptr<MCOperationVideo> _Radio;
+    /// <summary>The chat line to the team (TEAM on) or to all, and whether it takes the keys as the page next shows.</summary>
+    bool _ChatTeam = false;
+    bool _FocusChat = false;
+};

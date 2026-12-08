@@ -8,6 +8,7 @@
 #include "platform/MCRegisteredBlock.h"
 #include "platform/MCWin32Defs.h"
 #include "terrain/MCArtilleryButton.h"
+#include "terrain/MCMinimap.h"
 #include "terrain/MCToolPalButton.h"
 #include "terrain/MCVideoWindow.h"
 
@@ -18,33 +19,6 @@ class MCGuiScrollTextObject;
 class MCGameObject;
 class MCMechWarrior;
 class MCMover;
-
-/// <summary>
-/// The tactical map's projection: how a world position maps to the map's pixels at a zoom and scroll. The map is
-/// drawn turned 45 degrees (north-east up), the whole map's diagonal across the 130-pixel map area at 1x.
-/// </summary>
-struct MCTacmapProjection
-{
-    /// <summary>Meters per map pixel at the current zoom.</summary>
-    float MetersPerPixel = 0.0f;
-    /// <summary>Zoom factor: 1, 2, 4 or 8.</summary>
-    int32_t Zoom = 1;
-    /// <summary>The map picture's size (from its TGA).</summary>
-    int32_t MapWidth = 0;
-    int32_t MapHeight = 0;
-    /// <summary>The map picture's scroll position.</summary>
-    int32_t ScrollX = 0;
-    int32_t ScrollY = 0;
-
-    /// <summary>
-    /// Converts a world position to map pixels: with <paramref name="scrolled"/>, MFD pixels at the zoom and scroll;
-    /// without, pixels of the whole map's 130-pixel square, whatever the zoom. Z is scaled the same way.
-    /// </summary>
-    void WorldToMap(MCVector3D& pos, bool scrolled) const;
-
-    /// <summary>The inverse of <see cref="WorldToMap"/> on the ground plane (Z becomes 0).</summary>
-    void MapToWorld(MCVector3D& pos, bool scrolled) const;
-};
 
 /// <summary>
 /// The tactical map: the MFD in the corner of the mission screen, with the revealed map, the units, the command
@@ -101,23 +75,26 @@ public:
     void PlaceHidden();
 
     /// <summary>
-    /// Builds the MFD at (<paramref name="xPos"/>, <paramref name="yPos"/>): the map picture's port, the backgrounds,
-    /// tabs, buttons, pages and string tables (the battle model's fog is open by then: MCTerrain opens it).
+    /// Builds the MFD at (<paramref name="xPos"/>, <paramref name="yPos"/>): the backgrounds, tabs, buttons, pages and
+    /// string tables (the battle model's fog and minimap are open by then: MCTerrain opens them).
     /// </summary>
     int32_t Init(int32_t xPos, int32_t yPos);
 
     /// <summary>
+    /// Port-only (Redux HD): the minimap the map page draws, the battle model's (MCBattleModel::Minimap), shared with
+    /// MODERN's deck.
+    /// </summary>
+    MCMinimap& Minimap() const;
+
+    /// <summary>
     /// Converts a world position to tactical-map pixels (rotated 45 degrees): with <paramref name="scrolled"/>, MFD
     /// pixels at the current zoom and scroll; without, pixels of the whole map's 130-pixel square
-    /// (<see cref="MCTacmapProjection::WorldToMap"/>).
+    /// (<see cref="MCMinimap::WorldToTacMap"/>).
     /// </summary>
     void WorldToTacMap(MCVector3D& pos, bool scrolled) const;
 
     /// <summary>The inverse of <see cref="WorldToTacMap"/>, standing the point on the ground.</summary>
     void TacMapToWorld(MCVector3D& pos, bool scrolled) const;
-
-    /// <summary>Draws the objectives, units, contacts and sensor ranges on the map.</summary>
-    void DrawObjects();
 
     /// <summary>
     /// Port-only (Redux HD): the colour of a match map's third side's dots and sensor rings on the map (SPEC-editor.md,
@@ -149,14 +126,8 @@ public:
     /// <summary>The page the MFD shows: the battle model's.</summary>
     MCTacmapPage DisplayType() const;
 
-    /// <summary>Scrolls the map picture; each axis only moves if the zoomed view stays on the picture.</summary>
+    /// <summary>Scrolls the minimap's picture (<see cref="MCMinimap::ScrollMap"/>).</summary>
     void ScrollMap(int32_t dx, int32_t dy);
-
-    /// <summary>
-    /// Jumps the scroll to (<paramref name="x"/>, <paramref name="y"/>), then steps back towards the old position (by
-    /// the scroll speed) until the view is on the picture.
-    /// </summary>
-    void SetScrollMapPosition(int32_t x, int32_t y);
 
     /// <summary>The screen area the video window's picture occupies (below its name line).</summary>
     tagRECT GetVideoRect() const;
@@ -198,12 +169,6 @@ public:
     /// <summary>Toggles the zoom palette button.</summary>
     void ToggleZoom();
 
-    /// <summary>The map's projection at its zoom and scroll.</summary>
-    MCTacmapProjection Projection() const
-    {
-        return MCTacmapProjection{MetersPerPixel, Zoom, MapWidth, MapHeight, ScrollX, ScrollY};
-    }
-
     /// <summary>Blinks the chat tab: a line came while the chat page isn't on show (MCTacticalInterface::NoteChatLine).</summary>
     void BlinkChatTab();
 
@@ -240,26 +205,6 @@ public:
     /// <summary>A text page's click areas, placed by SetDisplayType: the scroll-up button, the scroll-down one, the
     /// track between.</summary>
     std::array<tagRECT, 3> PageRects{};
-    /// <summary>Meters per map pixel at the current zoom.</summary>
-    float MetersPerPixel = 0.0f;
-    /// <summary>Vertices along the map's side (verticesBlockSide * blocksMapSide).</summary>
-    int32_t MapVertexSide = 0;
-    /// <summary>The map's diagonal in meters.</summary>
-    float MapDiagonal = 0.0f;
-    /// <summary>Zoom factor: 1, 2, 4 or 8.</summary>
-    int32_t Zoom = 1;
-    /// <summary>The map's scroll position.</summary>
-    int32_t ScrollX = 0;
-    int32_t ScrollY = 0;
-    /// <summary>Accumulated by the zoom buttons (half the map side over the zoom).</summary>
-    int32_t ZoomOffset = 0;
-    /// <summary>The map picture's size (from its TGA).</summary>
-    int32_t MapWidth = 0;
-    int32_t MapHeight = 0;
-    /// <summary>Draw sensor/range circles around the units.</summary>
-    bool ShowRanges = true;
-    /// <summary>The map picture (<c>&lt;terrainName&gt;.tga</c>).</summary>
-    std::unique_ptr<MCGuiPort> MapPort;
     /// <summary>Background of the map page (mfdmwn00.tga).</summary>
     std::unique_ptr<MCGuiPort> MapBackground;
     /// <summary>Background of the info page (mfddwn00.tga).</summary>
@@ -276,8 +221,6 @@ public:
     MCGuiHandle<MCGuiObject> TabBottom;
     /// <summary>The bottom tab shows its highlighted picture.</summary>
     bool TabHighlighted = false;
-    /// <summary>The map area as a pane on the MFD's window.</summary>
-    MCPane MapPane = {};
     /// <summary>The salvage page.</summary>
     MCGuiHandle<MCGuiScrollTextObject> SalvageText;
     /// <summary>The info/mission page text.</summary>
@@ -346,10 +289,6 @@ public:
     std::array<std::string, 4> StatusStrings;
     /// <summary>The unit type strings of the info page (string table 0x7c-0x80).</summary>
     std::array<std::string, 5> TypeStrings;
-    /// <summary>The markers' blink: lit, and the time since the last toggle (kept from mission to mission, as the
-    /// original's globals were).</summary>
-    static bool MarkersLit;
-    static float MarkerBlinkTime;
 
     /// <summary>
     /// Port: the info page's data view backgrounds (mfddwn01.tga home armor, mfddwn02.tga payload, mfddwn03.tga

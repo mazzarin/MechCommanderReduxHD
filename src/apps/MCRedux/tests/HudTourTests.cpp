@@ -1,12 +1,14 @@
 #include "stdafx.h"
 #include "MCTest.h"
 #include "ScreenInput.h"
+#include "MCTestGuest.h"
 #include "TestGame.h"
 #include "ai/MCTacticalOrder.h"
 #include "camera/MCMainWindow.h"
 #include "engine/MCByteFlag.h"
 #include "gui/MCGuiEvent.h"
 #include "gui/MCGuiSystem.h"
+#include "iface/MCBattleDeck.h"
 #include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCMechBar.h"
@@ -14,6 +16,7 @@
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFitIniFile.h"
 #include "logistics/MCSettingsModel.h"
+#include "main/MCGamePaths.h"
 #include "main/MCHdSettings.h"
 #include "mission/MCMission.h"
 #include "object/MCBattleMech.h"
@@ -21,11 +24,18 @@
 #include "object/MCForces.h"
 #include "object/MCGroundVehicle.h"
 #include "object/MCGroundVehicleGameSystem.h"
+#include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
 #include "platform/MCInput.h"
+#include "platform/MCSmacker.h"
+#include "terrain/MCMinimap.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
+#include "ui/MCRmlLayer.h"
+#include "ui/MCRmlMenus.h"
+
+#include <RmlUi/Core/ElementDocument.h>
 
 // The HUD tour: 1998's battle interface (the tactical interface, the mech bar and its cards, the tactical map and its
 // pages, palette and supports) driven through its states on mission 1, and what it leaves recorded as constants. It is
@@ -678,10 +688,10 @@ TEST_CASE_ISOLATED("game: the HUD tour drives 1998's battle interface through it
     // The map zoomed in and out by its keys, then a click on the map at the first mech.
     PressCommandKey(MCKeyCommand::TacticalMapZoomIn);
     Frames(SettleFrames);
-    std::cout << std::format("  the map's zoom in: {}\n", map->Zoom);
+    std::cout << std::format("  the map's zoom in: {}\n", map->Minimap().Zoom);
     PressCommandKey(MCKeyCommand::TacticalMapZoomOut);
     Frames(SettleFrames);
-    std::cout << std::format("  the map's zoom out: {}\n", map->Zoom);
+    std::cout << std::format("  the map's zoom out: {}\n", map->Minimap().Zoom);
     const auto [mechX, mechY] = OnTacticalMap(damaged->GetPosition());
     Click(mechX, mechY);
     SendMouse(MCGuiEventType::MouseMove, viewX, viewY, false);
@@ -757,7 +767,7 @@ TEST_CASE_ISOLATED(
     const size_t bitsAtStart = FogBitsSet();
     PressCommandKey(MCKeyCommand::TacticalMapZoomIn);
     Frames(SettleFrames);
-    REQUIRE(map->Zoom > 1);
+    REQUIRE(map->Minimap().Zoom > 1);
 
     // Each way the map page doesn't draw: the marks made again come from the controller, the same as at the start.
     const auto markAgain = [&](std::string_view how)
@@ -779,7 +789,7 @@ TEST_CASE_ISOLATED(
     Frames(SettleFrames);
     markAgain("the deck on its DATA page");
     std::cout << std::format("  fog {:#010x} ({} bits), marked again the same at zoom {}\n", atStart, bitsAtStart,
-                             map->Zoom);
+                             map->Minimap().Zoom);
 }
 
 /// <summary>
@@ -965,4 +975,285 @@ TEST_CASE_ISOLATED("game: a support armed in one style is called by a click in t
 
     armedThenSwitched("CLASSIC to MODERN", MCInterfaceStyle::Classic, MCInterfaceStyle::Modern, StrikesGiven - 1);
     armedThenSwitched("MODERN to CLASSIC", MCInterfaceStyle::Modern, MCInterfaceStyle::Classic, StrikesGiven - 2);
+}
+
+namespace
+{
+    /// <summary>A frame's length for the deck's clicks (the remade screens' tests').</summary>
+    constexpr float DeckFrame = 1.0f / 60.0f;
+
+    /// <summary>MODERN's deck as the deck's layer shows it; none when none shows.</summary>
+    std::shared_ptr<MCBattleDeck> ShownDeck()
+    {
+        const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
+        const MCOptionalRef<MCRmlScreen> top = menus.has_value() ? menus->get().Deck().Top() : std::nullopt;
+        return top.has_value() ? std::dynamic_pointer_cast<MCBattleDeck>(top->get().shared_from_this()) : nullptr;
+    }
+
+    /// <summary>The deck's elements of class <paramref name="name"/>, in the document's order.</summary>
+    std::vector<Rml::Element*> DeckElements(const MCBattleDeck& deck, const std::string& name)
+    {
+        Rml::ElementList found;
+        deck.Document()->get().GetElementsByClassName(found, name);
+        return found;
+    }
+
+    Rml::Vector2f PixelMiddle(Rml::Element& element)
+    {
+        return element.GetAbsoluteOffset(Rml::BoxArea::Border) + element.GetBox().GetSize(Rml::BoxArea::Border) / 2.0f;
+    }
+
+    /// <summary>A left click in the middle of the deck's <paramref name="element"/>, as the player's mouse sends it.</summary>
+    void ClickDeck(Rml::Element& element)
+    {
+        const Rml::Vector2f at = PixelMiddle(element);
+        MCScreenInput::PixelMove(at.x, at.y, DeckFrame);
+        MCScreenInput::PixelButton(SDL_BUTTON_LEFT, true, at.x, at.y, DeckFrame);
+        MCScreenInput::PixelButton(SDL_BUTTON_LEFT, false, at.x, at.y, DeckFrame);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-menus.md, MODERN): mission 1 in MODERN shows the deck, bound to the battle model: a card for
+/// each unit in play, a click on one picks its unit, the small strike armed from the bar and called by a click on the
+/// deck's map, DATA's tab opening its page and closing it again; over the deck the battle is over nothing; CLASSIC
+/// drops the deck and its map, MODERN makes them again.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: MODERN's deck shows the battle's force, picks, calls a support on its map and opens its pages")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.Started = [] { TacticalInterface()->SetStyle(MCInterfaceStyle::Modern); };
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    REQUIRE(iface->Style() == MCInterfaceStyle::Modern);
+    Frames(2);
+    std::shared_ptr<MCBattleDeck> deck = ShownDeck();
+    REQUIRE(deck != nullptr);
+
+    // A card for each unit in play.
+    const auto inPlay = std::ranges::count_if(iface->Battle().Force, [](const auto& unit) { return unit->Active; });
+    std::vector<Rml::Element*> cards = DeckElements(*deck, "unit");
+    CHECK_EQ(static_cast<std::ptrdiff_t>(cards.size()), inPlay);
+    REQUIRE(!cards.empty());
+
+    // A card's click picks its unit alone.
+    iface->ClearMechSelection();
+    ClickDeck(*cards.front());
+    Frames(1);
+    CHECK_EQ(iface->SelectedMovers.size(), 1u);
+    CHECK(MCRmlMenus::Running()->get().Deck().MouseOver());
+    CHECK(iface->DeckHasMouse());
+
+    // The small strike armed from the bar, then called by a click on the deck's map.
+    constexpr int32_t small = MCBattleModel::SupportCommands[SmallStrikeButton];
+    HomeCommander()->SetNumSmallStrikes(StrikesGiven);
+    Frames(1);
+    std::vector<Rml::Element*> supports = DeckElements(*deck, "support");
+    REQUIRE(supports.size() == MCBattleModel::SupportCommands.size());
+    ClickDeck(*supports[SmallStrikeButton]);
+    CHECK(iface->Battle().IsArmed(small));
+    CHECK(iface->HoldsSupport(small));
+    Frames(1);
+    // Aimed at a unit's own spot on the deck's map: artillery needs a point the team sees (1998's rule).
+    const auto seen = std::ranges::find_if(iface->Battle().Force,
+                                           [](const auto& unit) { return unit->Active && !unit->Mover.expired(); });
+    REQUIRE(seen != iface->Battle().Force.end());
+    const std::shared_ptr<MCMover> seenMover = std::dynamic_pointer_cast<MCMover>((*seen)->Mover.lock());
+    REQUIRE(seenMover != nullptr);
+    MCVector3D spot = seenMover->GetPosition();
+    MCMinimap& minimap = iface->Battle().Minimap();
+    minimap.WorldToTacMap(spot, true);
+    const MCOptionalRef<Rml::Element> well = deck->ElementById("mapwell");
+    REQUIRE(well.has_value());
+    const Rml::Vector2f wellAt = well->get().GetAbsoluteOffset(Rml::BoxArea::Content);
+    const Rml::Vector2f wellSize = well->get().GetBox().GetSize(Rml::BoxArea::Content);
+    const auto side = static_cast<float>(minimap.Square.Side);
+    const Rml::Vector2f onMap =
+        wellAt + Rml::Vector2f(wellSize.x * (spot.X + 0.5f) / side, wellSize.y * (spot.Y + 0.5f) / side);
+    MCScreenInput::PixelMove(onMap.x, onMap.y, DeckFrame);
+    CHECK(!MCRmlMenus::Running()->get().Deck().MouseOver());
+    const MCPoint cursor = MCInput::GetCursorPos();
+    CHECK(iface->MapTarget(cursor.x, cursor.y).has_value());
+    MCScreenInput::PixelButton(SDL_BUTTON_LEFT, true, onMap.x, onMap.y, DeckFrame);
+    MCScreenInput::PixelButton(SDL_BUTTON_LEFT, false, onMap.x, onMap.y, DeckFrame);
+    Frames(StrikeFrames);
+    CHECK(!iface->Battle().IsArmed(small));
+    CHECK_EQ(HomeCommander()->NumSmallStrikes, StrikesGiven - 1);
+
+    // DATA's tab opens its page; again, closes it.
+    std::vector<Rml::Element*> tabs = DeckElements(*deck, "tab");
+    REQUIRE(tabs.size() == 3u);
+    ClickDeck(*tabs.front());
+    Frames(1);
+    CHECK(iface->Battle().Page == MCTacmapPage::Info);
+    CHECK(deck->ElementById("page").has_value());
+    tabs = DeckElements(*deck, "tab");
+    ClickDeck(*tabs.front());
+    Frames(1);
+    CHECK(iface->Battle().Page == MCTacmapPage::Map);
+
+    // CLASSIC drops the deck; MODERN makes it again.
+    iface->SetStyle(MCInterfaceStyle::Classic);
+    Frames(1);
+    CHECK(ShownDeck() == nullptr);
+    CHECK(!iface->DeckHasMouse());
+    iface->SetStyle(MCInterfaceStyle::Modern);
+    Frames(2);
+    deck = ShownDeck();
+    REQUIRE(deck != nullptr);
+    CHECK_EQ(static_cast<std::ptrdiff_t>(DeckElements(*deck, "unit").size()), inPlay);
+    std::cout << std::format("  deck: {} cards, strikes left {}\n", inPlay, HomeCommander()->NumSmallStrikes);
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-menus.md, MODERN): in a match MODERN's deck has CHAT for SALVAGE. The CHAT key (Enter)
+/// opens it with its line taking the keys; a line typed and sent with Enter goes to all as the player's own, the keys
+/// back with the battle; TEAM sends the next to the team; Escape leaves the line, the battle seeing neither its press
+/// nor its release (no LEAVE MATCH asked).
+/// </summary>
+TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match, to all or to the team")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "28999";
+    constexpr int32_t Places = 2;
+    constexpr int32_t TypeFrames = 3;
+    // 1998's colours of a line to all and to the team (MCGuiChatWindow::PlayerLine's).
+    constexpr std::string_view ToAll = "%fc6";
+    constexpr std::string_view ToTeam = "%fc4";
+
+    MCTestGame::BootOptions.Started = [] { TacticalInterface()->SetStyle(MCInterfaceStyle::Modern); };
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCMultiPlayer> game = MCTestGuest::HostMatch(Port, "ANN", "DECKCHAT", Places);
+    REQUIRE(game != nullptr);
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    Frames(2);
+    std::shared_ptr<MCBattleDeck> deck = ShownDeck();
+    REQUIRE(deck != nullptr);
+    MCRmlLayer& layer = MCRmlMenus::Running()->get().Deck();
+    const std::vector<Rml::Element*> tabs = DeckElements(*deck, "tab");
+    REQUIRE(tabs.size() == 3u);
+    CHECK(tabs.back()->GetInnerRML().contains("Chat"));
+
+    // The CHAT key: the page, its line taking the keys.
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    Frames(TypeFrames);
+    CHECK(iface->Battle().Page == MCTacmapPage::Salvage);
+    CHECK(layer.Typing());
+
+    // Typed and sent: to all, the player's own line; the keys the battle's again.
+    MCTestGuest::RealType("Moving up");
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    Frames(1);
+    REQUIRE(!iface->Battle().Chat.empty());
+    CHECK(iface->Battle().Chat.back().contains("ANN"));
+    CHECK(iface->Battle().Chat.back().contains(std::format("{}Moving up", ToAll)));
+    CHECK(!layer.Typing());
+
+    // TEAM on: the next line to the team.
+    const std::vector<Rml::Element*> team = DeckElements(*deck, "team");
+    REQUIRE(team.size() == 1u);
+    ClickDeck(*team.front());
+    Frames(1);
+    CHECK(team.front()->IsClassSet("on"));
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    Frames(TypeFrames);
+    REQUIRE(layer.Typing());
+    MCTestGuest::RealType("Flank left");
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    Frames(1);
+    CHECK(iface->Battle().Chat.back().contains(std::format("{}Flank left", ToTeam)));
+
+    // Escape leaves the line unsent, the battle still in play (its press and release the deck's).
+    const size_t lines = iface->Battle().Chat.size();
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    Frames(TypeFrames);
+    REQUIRE(layer.Typing());
+    MCTestGuest::RealType("Never sent");
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    Frames(1);
+    CHECK(!layer.Typing());
+    CHECK_EQ(iface->Battle().Chat.size(), lines);
+    CHECK(MCTestGuest::DialogText().empty());
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-menus.md, MODERN): a pilot on the radio in MODERN: their video plays in the deck's top
+/// right corner with their callsign under it, its frames the deck's live picture, gone as the message ends; a switch to
+/// CLASSIC mid-message ends it there (the pilot's voice goes on).
+/// </summary>
+TEST_CASE_ISOLATED("game: MODERN's deck plays a pilot's radio video in its corner while they speak")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // A pilot's movie as the radio opens it (MCRadio::PlayMessage), 1998's first pilot's first.
+    constexpr std::string_view PilotMovie = "PILOT00A";
+    constexpr uint32_t RadioMovieFlags = 0xfe000;
+    constexpr int32_t RadioMovieBuffers = -1;
+    constexpr int32_t VideoFrames = 30;
+    const auto openMovie = [&]
+    { return SmackOpen(GamePath(MoviePath, PilotMovie, ".smk"), RadioMovieFlags, RadioMovieBuffers); };
+
+    MCTestGame::BootOptions.Started = [] { TacticalInterface()->SetStyle(MCInterfaceStyle::Modern); };
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    Frames(2);
+    std::shared_ptr<MCBattleDeck> deck = ShownDeck();
+    REQUIRE(deck != nullptr);
+    const auto video = [&]() -> Rml::Element&
+    {
+        const MCOptionalRef<Rml::Element> element = deck->ElementById("video");
+        REQUIRE(element.has_value());
+        return element->get();
+    };
+
+    CHECK(!video().IsVisible());
+
+    const std::shared_ptr<MCMover> mover = GetMoverFromPartId(FirstMech);
+    REQUIRE(mover != nullptr);
+    const std::shared_ptr<MCMechWarrior> pilot = mover->GetPilot();
+    REQUIRE(pilot != nullptr);
+    std::unique_ptr<MCSmackTag> movie = openMovie();
+    REQUIRE(movie != nullptr);
+    iface->PlayRadio(pilot, std::move(movie), nullptr);
+    Frames(VideoFrames);
+    CHECK(iface->Battle().Speaker.lock() == pilot);
+    CHECK(deck->RadioShown());
+    CHECK(video().IsVisible());
+    CHECK(video().GetInnerRML().contains(pilot->Callsign));
+
+    // The message over: the corner empty.
+    iface->EndRadio();
+    Frames(1);
+    CHECK(iface->Battle().Speaker.expired());
+    CHECK(!deck->RadioShown());
+    CHECK(!video().IsVisible());
+
+    // CLASSIC taken mid-message: the deck and its video gone, no one left speaking; MODERN again shows none.
+    movie = openMovie();
+    REQUIRE(movie != nullptr);
+    iface->PlayRadio(pilot, std::move(movie), nullptr);
+    Frames(1);
+    CHECK(iface->Battle().Speaker.lock() == pilot);
+    iface->SetStyle(MCInterfaceStyle::Classic);
+    Frames(1);
+    CHECK(iface->Battle().Speaker.expired());
+    CHECK(ShownDeck() == nullptr);
+    iface->SetStyle(MCInterfaceStyle::Modern);
+    Frames(2);
+    deck = ShownDeck();
+    REQUIRE(deck != nullptr);
+    CHECK(!deck->RadioShown());
+    CHECK(!video().IsVisible());
 }

@@ -11,6 +11,7 @@
 #include "object/MCGameObject.h"
 #include "object/MCObjectSystem.h"
 #include "platform/MCRenderer.h"
+#include "terrain/MCMinimap.h"
 #include "terrain/MCTerrain.h"
 #include "vfx/MCVfx.h"
 #include "vfx/MCVfxFunctions.h"
@@ -73,6 +74,7 @@ MCBattleModel::MCBattleModel() = default;
 
 MCBattleModel::~MCBattleModel()
 {
+    CloseMinimap();
     CloseFog();
 }
 
@@ -162,6 +164,17 @@ auto MCBattleModel::StartDeck() -> void
     DeckHidden = false;
     PaletteShown = false;
     DataObject.reset();
+}
+
+auto MCBattleModel::OpenMinimap() -> void
+{
+    _Minimap = std::make_unique<MCMinimap>();
+    _Minimap->Load();
+}
+
+auto MCBattleModel::CloseMinimap() -> void
+{
+    _Minimap.reset();
 }
 
 auto MCBattleModel::CloseFog() -> void

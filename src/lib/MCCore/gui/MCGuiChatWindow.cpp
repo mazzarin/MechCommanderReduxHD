@@ -187,24 +187,7 @@ auto MCGuiChatInput::HandleEvent(MCGuiEvent& event) -> void
                     break;
                 }
 
-                if (MultiPlayer() != nullptr && !Text.empty())
-                {
-                    int32_t color;
-
-                    if (!TeamButton->Pushed)
-                    {
-                        MultiPlayer()->SendChat(0, Text.data());
-                        color = 6;
-                    }
-                    else
-                    {
-                        MultiPlayer()->SendChat(MultiPlayer()->HomeTeamGroupID, Text.data());
-                        color = 4;
-                    }
-
-                    TacticalInterface()->AddChatLine(
-                        MCGuiChatWindow::PlayerLine(MultiPlayer()->SessionManager->MyPlayer()->Id, Text, color));
-                }
+                TacticalInterface()->SayInChat(Text, TeamButton->Pushed);
 
                 Text.clear();
                 SetCursorPos(0);

@@ -15,6 +15,7 @@
 
 class MCHdMovie;
 class MCRmlModel;
+struct MCHdMovieHold;
 struct MCSmackTag;
 
 /// <summary>The operation's video played: its frames as the menus draw them (a live picture), held or going.</summary>
@@ -34,6 +35,14 @@ public:
     /// is this movie, waited for if it is still opening; else opened here.
     /// </summary>
     static std::expected<std::unique_ptr<MCOperationVideo>, std::string> Open(std::string_view cinema, bool incoming);
+
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-menus.md, MODERN): <paramref name="movie"/>, opened already (a pilot's on the radio,
+    /// MCRadio's), with its HD frames read ahead in <paramref name="held"/> or none, played as the operation's is from its
+    /// first frame, without Betty's line; none when it can't be played.
+    /// </summary>
+    static std::unique_ptr<MCOperationVideo> Over(std::unique_ptr<MCSmackTag> movie,
+                                                  std::shared_ptr<const MCHdMovieHold> held);
 
     explicit MCOperationVideo(Key);
     ~MCOperationVideo();
@@ -67,6 +76,8 @@ public:
     const std::shared_ptr<const MCUiTexture>& Picture() const { return _Picture; }
 
 private:
+    /// <summary>The video of <paramref name="movie"/> (open, with a player) and its HD frames <paramref name="hd"/> or none.</summary>
+    static std::unique_ptr<MCOperationVideo> Made(std::unique_ptr<MCSmackTag> movie, std::unique_ptr<MCHdMovie> hd);
     /// <summary>
     /// The frame just decoded (<paramref name="frame"/>, in <see cref="_Indices"/>) as a picture: an HD frame's planes
     /// for the GPU's menus to make its colours (MCUiTexture::Movie), as release 9 had the game's renderer make them;

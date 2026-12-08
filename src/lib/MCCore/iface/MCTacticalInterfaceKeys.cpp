@@ -6,6 +6,7 @@
 #include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
 #include "gui/MCGuiChatWindow.h"
+#include "iface/MCBattleDeck.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCMechBar.h"
 #include "main/MCPrefs.h"
@@ -306,6 +307,18 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
                     FirstReturn = true;
                 }
             }
+
+            // Port-only (Redux HD; SPEC-menus.md, MODERN): the deck's CHAT page open, its line taking the keys.
+            else if (const std::shared_ptr<MCBattleDeck> deck = _Deck.Lock();
+                     deck != nullptr && Scenario() != nullptr && EventsToMissionResultsScreen == 0 && GameAsked == 0)
+            {
+                if (_Battle->Page != MCTacmapPage::Salvage)
+                {
+                    ShowPage(MCTacmapPage::Salvage);
+                }
+
+                deck->FocusChat();
+            }
         }
         else if (is(MCKeyCommand::MissionPage))
         {
@@ -359,10 +372,7 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
         else if (is(MCKeyCommand::Lights))
         {
             // Port-only (Redux HD): the selection's headlights off, or on again if all are off (mission/MCNightLights.h).
-            if (CommandParser != nullptr)
-            {
-                MCNightLights::Toggle(CommandParser->SubjectMovers());
-            }
+            ToggleLights();
         }
         else if (is(MCKeyCommand::Eject))
         {

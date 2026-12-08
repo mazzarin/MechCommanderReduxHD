@@ -74,9 +74,11 @@ public:
 
     /// <summary>
     /// Port-only: as <see cref="Over"/>, for a movie the remade menus show as a picture of their own (the operation's
-    /// video), whatever the game's screen: their pictures are drawn at the window's pixels, never off a 640x480 screen.
+    /// video, MODERN's pilot on the radio), whatever the game's screen: their pictures are drawn at the window's pixels,
+    /// never off a 640x480 screen.
     /// </summary>
-    static std::unique_ptr<MCHdMovie> ForPicture(const MCSmackTag& movie);
+    static std::unique_ptr<MCHdMovie> ForPicture(const MCSmackTag& movie,
+                                                 std::shared_ptr<const MCHdMovieHold> held = nullptr);
     ~MCHdMovie();
     MCHdMovie(const MCHdMovie&) = delete;
     MCHdMovie& operator=(const MCHdMovie&) = delete;

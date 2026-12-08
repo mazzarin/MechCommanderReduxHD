@@ -7,9 +7,11 @@
 #include "lib/MCVector3D.h"
 
 #include <functional>
+#include <memory>
 #include <optional>
 
 class MCBaseObject;
+class MCBattleDeck;
 class MCBattleModel;
 class MCCommandParser;
 class MCFloatHelp;
@@ -19,11 +21,14 @@ class MCGuiCallback;
 class MCGuiEvent;
 class MCGuiObject;
 class MCMechBar;
+class MCMechWarrior;
 class MCMover;
 class MCMoverGroup;
 class MCOrderSink;
 class MCTacticalOrder;
 class MCViewWindow;
+struct MCHdMovieHold;
+struct MCSmackTag;
 
 /// <summary>
 /// The player's command interface in a mission: the mech bar, the current selection of movers and lances, the mode,
@@ -173,6 +178,12 @@ public:
     void ShowScriptLine(std::string_view text);
     /// <summary>Keeps chat <paramref name="line"/> (formatted) in the battle model and shows it on the chat page.</summary>
     void AddChatLine(std::string line);
+    /// <summary>
+    /// The player's chat line <paramref name="text"/> (the game's chat bytes) sent to all, or to their team
+    /// (<paramref name="toTeam"/>), and kept as their own line, as 1998's chat box sent it (CLASSIC's box, MODERN's
+    /// CHAT page); nothing outside a match or when empty.
+    /// </summary>
+    void SayInChat(std::string_view text, bool toTeam);
 
     /// <summary>
     /// Port-only (Redux HD): marks the objectives' areas in the fog (MCBattleModel::RevealObjectives) unless the
@@ -230,8 +241,50 @@ public:
     /// click on 1998's button did, aimed while the key is held; coming up lets it go.
     /// </summary>
     void SupportKey(size_t index, bool down);
+    /// <summary>
+    /// Port-only (Redux HD): a click on support <paramref name="index"/>'s button in MODERN's bar: armed as a click on
+    /// 1998's button armed it, another armed let go first; let go when it is armed.
+    /// </summary>
+    void ClickSupport(size_t index);
     /// <summary>Port-only (Redux HD): whether support <paramref name="commandId"/> holds the mouse, pressed or armed.</summary>
     bool HoldsSupport(int32_t commandId) const;
+    /// <summary>
+    /// Port-only (Redux HD): the world point on the map shown under screen point (<paramref name="x"/>,
+    /// <paramref name="y"/>), CLASSIC's map page's or MODERN's well's; none off it (a support's target).
+    /// </summary>
+    std::optional<MCVector3D> MapTarget(int32_t x, int32_t y) const;
+    /// <summary>
+    /// Port-only (Redux HD): the minimap zoomed in a step (<paramref name="in"/>) or out, with 1998's sounds (MODERN's
+    /// buttons; CLASSIC's map has its own).
+    /// </summary>
+    void ZoomMinimap(bool in) const;
+    /// <summary>Port-only (Redux HD): the picked units' headlights off, or on again if all are off (the LIGHTS key).</summary>
+    void ToggleLights() const;
+    /// <summary>Port-only (Redux HD): whether MODERN's deck has the mouse (the battle is then over nothing).</summary>
+    bool DeckHasMouse() const;
+    /// <summary>Port-only (Redux HD; SPEC-menus.md, MODERN): whether MODERN's deck is made, to play a pilot's radio video.</summary>
+    bool DeckPlaysRadio() const;
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-menus.md, MODERN): <paramref name="pilot"/> speaks on the radio, their video
+    /// (<paramref name="movie"/>, its HD frames read ahead in <paramref name="held"/> or none) played in MODERN's deck,
+    /// top right, until <see cref="EndRadio"/> (CLASSIC's map plays it in its video window).
+    /// </summary>
+    void PlayRadio(const std::shared_ptr<MCMechWarrior>& pilot, std::unique_ptr<MCSmackTag> movie,
+                   std::shared_ptr<const MCHdMovieHold> held);
+    /// <summary>Port-only (Redux HD): the radio's message over: MODERN's deck's video ends, its speaker with it.</summary>
+    void EndRadio();
+    /// <summary>
+    /// Port-only (Redux HD): makes MODERN's deck over a loaded battle (MCTerrain, once the minimap is open), when the
+    /// style is MODERN and the menus' RmlUi runs.
+    /// </summary>
+    void MakeModern();
+    /// <summary>Port-only (Redux HD): drops MODERN's deck and its minimap.</summary>
+    void DropModern();
+    /// <summary>
+    /// Port-only (SPEC-first-use.md): MODERN's deck's pictures, its model's too, made now (a load, the switch), so
+    /// play's frames read and unpack none.
+    /// </summary>
+    void MakeDeckPictures() const;
     /// <summary>The support whose press or targeting holds the mouse, when one does (<see cref="HoldsSupport"/>).</summary>
     int32_t AimedSupport() const { return _AimedSupport; }
     /// <summary>
@@ -391,6 +444,8 @@ private:
     MCGuiHandle<MCGuiObject> _SupportAim;
     /// <summary>The support whose press or targeting <see cref="_SupportAim"/> holds the mouse for.</summary>
     int32_t _AimedSupport = 0;
+    /// <summary>Port-only (Redux HD): MODERN's deck, while a battle shows in MODERN.</summary>
+    MCGuiHandle<MCBattleDeck> _Deck;
     /// <summary>The interface style (<see cref="Style"/>).</summary>
     MCInterfaceStyle _Style = MCInterfaceStyle::Classic;
     /// <summary>The player's style when <see cref="FollowStyleSetting"/> last looked.</summary>

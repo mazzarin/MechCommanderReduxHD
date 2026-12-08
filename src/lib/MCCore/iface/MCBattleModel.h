@@ -15,6 +15,7 @@ class MCBaseObject;
 class MCGameObject;
 class MCGuiPort;
 class MCMechWarrior;
+class MCMinimap;
 
 /// <summary>
 /// The battle's salvage list: the salvageable objects, in the order they were added. It refers to them
@@ -86,7 +87,7 @@ class MCBattleModel
 {
 public:
     MCBattleModel();
-    /// <summary>Closes the fog (<see cref="CloseFog"/>).</summary>
+    /// <summary>Closes the minimap and the fog (<see cref="CloseMinimap"/>, <see cref="CloseFog"/>).</summary>
     ~MCBattleModel();
     MCBattleModel(const MCBattleModel&) = delete;
     MCBattleModel& operator=(const MCBattleModel&) = delete;
@@ -153,6 +154,18 @@ public:
     void StartDeck();
     /// <summary>Whether the fog is open: a map is loaded (<see cref="OpenFog"/>).</summary>
     bool IsOpen() const { return FogPort != nullptr; }
+
+    /// <summary>
+    /// Opens the minimap over the mission's map picture, at 1x and in 1998's square (MCMinimap::Load). The terrain
+    /// opens it as a map loads, after the fog, whichever style shows it, and closes it as the map goes.
+    /// </summary>
+    void OpenMinimap();
+    /// <summary>Drops the minimap.</summary>
+    void CloseMinimap();
+    /// <summary>The minimap, while a map is loaded (<see cref="OpenMinimap"/>).</summary>
+    MCMinimap& Minimap() const { return *_Minimap; }
+    /// <summary>Whether the minimap is open (<see cref="OpenMinimap"/>).</summary>
+    bool HasMinimap() const { return _Minimap != nullptr; }
 
     /// <summary>Draws <c>&lt;terrainPath&gt;&lt;name&gt;.gif</c>, the mission's pre-revealed parts, into the fog.</summary>
     void DrawRevealedPicture(std::string_view fileName) const;
@@ -248,4 +261,6 @@ private:
     float _RevealMetersPerPixel = 1.0f;
     /// <summary>The supports' targeting, by command id; one not listed is unarmed.</summary>
     std::map<int32_t, MCSupportArming> _Supports;
+    /// <summary>The minimap, while a map is loaded (<see cref="OpenMinimap"/>).</summary>
+    std::unique_ptr<MCMinimap> _Minimap;
 };

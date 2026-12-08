@@ -10719,8 +10719,8 @@ TEST_CASE_ISOLATED("game: the kept view's overlays show as a frame drawing them,
     GuiSystem().PaletteCycle = 0;
     const auto show = []
     {
-        MCTacticalMap::MarkersLit = true;
-        MCTacticalMap::MarkerBlinkTime = 0.0f;
+        MCMinimap::MarkersLit = true;
+        MCMinimap::MarkerBlinkTime = 0.0f;
         MCTestGame::RunFrame(FrameSeconds);
     };
 
@@ -10916,8 +10916,8 @@ TEST_CASE_ISOLATED("game: the kept view's trees show as a frame drawing them, a 
     GuiSystem().PaletteCycle = 0;
     const auto show = []
     {
-        MCTacticalMap::MarkersLit = true;
-        MCTacticalMap::MarkerBlinkTime = 0.0f;
+        MCMinimap::MarkersLit = true;
+        MCMinimap::MarkerBlinkTime = 0.0f;
         MCTestGame::RunFrame(FrameSeconds);
     };
 
@@ -17054,7 +17054,7 @@ namespace
         REQUIRE(map != nullptr);
         map->SetDisplayType(MCTacmapPage::Map);
         MCTestGame::RunFrame(FrameSeconds);
-        const std::shared_ptr<MCTexture> texture = map->MapPort->Bitmap().Texture.lock();
+        const std::shared_ptr<MCTexture> texture = map->Minimap().MapPort->Bitmap().Texture.lock();
         REQUIRE(texture != nullptr);
         DecodedFrame picture;
         picture.Width = texture->Width;
@@ -17190,8 +17190,8 @@ TEST_CASE_ISOLATED("game: HD art outlines the tactical map's objective numbers, 
         // Two frames, the second sharp from the start; the markers lit throughout (they blink five times a second).
         for (int32_t frame = 0; frame < 2; ++frame)
         {
-            MCTacticalMap::MarkersLit = true;
-            MCTacticalMap::MarkerBlinkTime = 0.0f;
+            MCMinimap::MarkersLit = true;
+            MCMinimap::MarkerBlinkTime = 0.0f;
             MCTestGame::RunFrame(FrameSeconds);
         }
 

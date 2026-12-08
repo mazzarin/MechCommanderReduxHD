@@ -344,6 +344,17 @@ namespace
     }
 }
 
+void MCRmlScreen::FinishPictures()
+{
+    for (const std::vector<std::shared_ptr<MCRmlArt::MCPicturesAhead>>* batches : {&_Pictures, &_Hidden})
+    {
+        for (const std::shared_ptr<MCRmlArt::MCPicturesAhead>& pictures : *batches)
+        {
+            pictures->Finish();
+        }
+    }
+}
+
 bool MCRmlScreen::PicturesIn() const
 {
     return AllMade(_Pictures);

@@ -1,0 +1,821 @@
+#include "stdafx.h"
+#include "iface/MCBattleDeck.h"
+#include "camera/MCCamera.h"
+#include "camera/MCMainWindow.h"
+#include "camera/MCViewWindow.h"
+#include "gui/MCGuiSystem.h"
+#include "iface/MCBattleModel.h"
+#include "iface/MCMechIcon.h"
+#include "iface/MCTacticalInterface.h"
+#include "lib/MCFatal.h"
+#include "logistics/MCCampaignMenu.h"
+#include "logistics/MCChatView.h"
+#include "logistics/MCOperationVideo.h"
+#include "mission/MCMission.h"
+#include "mission/MCMissionResults.h"
+#include "mission/MCNightLights.h"
+#include "mission/MCResultsMenu.h"
+#include "mission/MCScenario.h"
+#include "network/MCMultiPlayer.h"
+#include "object/MCBattleMech.h"
+#include "object/MCCommander.h"
+#include "object/MCForces.h"
+#include "object/MCMechWarrior.h"
+#include "object/MCMover.h"
+#include "platform/MCDisplay.h"
+#include "platform/MCFrameLog.h"
+#include "platform/MCInput.h"
+#include "platform/MCSmacker.h"
+#include "sound/MCSoundSystem.h"
+#include "terrain/MCTerrain.h"
+#include "ui/MCRmlArt.h"
+#include "ui/MCRmlMenus.h"
+#include "ui/MCRmlModel.h"
+
+#include <RmlUi/Core/Element.h>
+
+namespace
+{
+    /// <summary>The deck's document.</summary>
+    constexpr const char* DeckDocument = "battle_deck.rml";
+    /// <summary>The map's well's element, whose box the minimap fills.</summary>
+    constexpr const char* MapWellId = "mapwell";
+
+    /// <summary>The supports' glyphs, in MCBattleModel::SupportCommands' order.</summary>
+    constexpr std::array<std::string_view, 4> SupportGlyphs = {"art/hud/hud_strike.png", "art/hud/hud_strike_big.png",
+                                                               "art/hud/hud_probe.png", "art/hud/hud_drone.png"};
+    /// <summary>The orders the bar sets, 1998's palette's order: the four ranges, guard, jump jets and full speed.</summary>
+    constexpr std::array<MCInterfaceMode, 7> OrderModes = {MCInterfaceMode::AttackFromPosition,
+                                                           MCInterfaceMode::AttackShortRange,
+                                                           MCInterfaceMode::AttackMediumRange,
+                                                           MCInterfaceMode::AttackLongRange,
+                                                           MCInterfaceMode::Guard,
+                                                           MCInterfaceMode::Jump,
+                                                           MCInterfaceMode::Run};
+    /// <summary>The ranges' letters and classes (C S M L), the first four orders'.</summary>
+    constexpr std::array<std::string_view, 4> RangeLetters = {"C", "S", "M", "L"};
+    constexpr std::array<std::string_view, 4> RangeClasses = {"c", "s", "m", "l"};
+    /// <summary>The moves' glyphs (guard, jump jets, full speed), the orders after the ranges.</summary>
+    constexpr std::array<std::string_view, 3> MoveGlyphs = {"art/hud/hud_guard.png", "art/hud/hud_jump.png",
+                                                            "art/hud/hud_run.png"};
+    /// <summary>The bar's buttons after the orders: the main view's zoom, then at night the lights.</summary>
+    constexpr std::string_view ZoomGlyph = "art/hud/hud_zoom.png";
+    constexpr std::string_view LightsGlyph = "art/hud/hud_lights.png";
+    /// <summary>The marks battle_deck.rml draws in the model's rows: a range's reticle, the speaking pilot's radio.</summary>
+    constexpr std::array<std::string_view, 2> RowMarks = {"art/hud/hud_range_reticle.png", "art/hud/hud_radio.png"};
+    constexpr int ZoomButton = static_cast<int>(OrderModes.size());
+    constexpr int LightsButton = ZoomButton + 1;
+
+    /// <summary>The pages' tabs, the pages they open (a match's third is CHAT).</summary>
+    constexpr std::array<MCTacmapPage, 3> TabPages = {MCTacmapPage::Info, MCTacmapPage::Mission, MCTacmapPage::Salvage};
+
+    /// <summary>1998's palette's sounds: a mode picked, a mode let go, the zoom toggled.</summary>
+    constexpr int32_t ModePickedSample = 0x35;
+    constexpr int32_t ModeDroppedSample = 0x34;
+    constexpr int32_t ZoomSample = 0x2f;
+
+    /// <summary>RmlUi's right mouse button.</summary>
+    constexpr int RightButton = 1;
+
+    constexpr float WholePercent = 100.0f;
+    /// <summary>A pilot's health as pips: six, one off for each wound.</summary>
+    constexpr float HealthPips = 6.0f;
+    constexpr int SecondsAMinute = 60;
+
+    /// <summary>The model's value <paramref name="now"/> kept in <paramref name="kept"/>, the model told when it changed.</summary>
+    /// <summary>The CHAT page's line (battle_deck.rml).</summary>
+    constexpr std::string_view ChatLineId = "chat-say";
+    /// <summary>The live picture the speaking pilot's video draws (MCRmlRecorder::LiveScheme; battle_deck.rcss's #video).</summary>
+    constexpr std::string_view RadioSource = "live:radio";
+
+    /// <summary>The radio's video picture from now on (none: nothing).</summary>
+    void ShowRadioPicture(std::shared_ptr<const MCUiTexture> picture)
+    {
+        if (const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running(); menus.has_value())
+        {
+            menus->get().ShowLive(std::string(RadioSource), std::move(picture));
+        }
+    }
+
+    template <typename T> void Keep(MCRmlModel& model, const char* name, T& kept, T now)
+    {
+        if (kept != now)
+        {
+            kept = std::move(now);
+            model.Changed(name);
+        }
+    }
+
+    float ConditionOf(MCMover& mover)
+    {
+        const float condition =
+            mover.IsDisabled() != 0 || mover.GetPilot() == nullptr ? 0.0f : mover.GetTotalEffectiveness();
+        return std::clamp(condition, 0.0f, 1.0f);
+    }
+
+    int HealthOf(const MCMechWarrior& warrior)
+    {
+        return static_cast<int>(std::clamp(std::round(HealthPips - warrior.Wounds), 0.0f, HealthPips));
+    }
+
+    /// <summary>
+    /// A unit's outline coloured for its damage, as its card shows it (a vehicle shows none, nor any unit while the
+    /// logistics' art isn't kept).
+    /// </summary>
+    std::string OutlineOf(MCMover& mover)
+    {
+        if (mover.ObjectClass != MCObjectClass::BattleMech || !MCRmlArt::DrawsUnits())
+        {
+            return std::string(MCCampaignScreen::NoPicture);
+        }
+
+        std::array<std::optional<int32_t>, MCMechIcon::MaxParts> states;
+
+        for (size_t location = 0; location < states.size(); ++location)
+        {
+            states[location] = MCMechIcon::LocationState(mover, static_cast<int32_t>(location));
+        }
+
+        const auto& mech = static_cast<const MCBattleMech&>(mover);
+        return MCCampaignMenu::Pictured(MCRmlArt::UnitSource(true, mech.NameIndex, states));
+    }
+
+    /// <summary>A unit as the whole drawing salvage shows (a vehicle shows none, nor any unit without the logistics' art).</summary>
+    std::string WholeOf(MCMover& mover)
+    {
+        if (mover.ObjectClass != MCObjectClass::BattleMech || !MCRmlArt::DrawsUnits())
+        {
+            return std::string(MCCampaignScreen::NoPicture);
+        }
+
+        const auto& mech = static_cast<const MCBattleMech&>(mover);
+        return MCCampaignMenu::Pictured(MCRmlArt::WholeUnitSource(true, mech.NameIndex));
+    }
+
+    std::string FaceOf(const std::shared_ptr<MCMechWarrior>& pilot)
+    {
+        return pilot != nullptr ? MCCampaignMenu::Pictured(MCCampaignMenu::PilotSource(pilot->Picture))
+                                : std::string(MCCampaignScreen::NoPicture);
+    }
+
+    std::shared_ptr<MCMover> MoverOf(const MCForceUnit& unit)
+    {
+        const std::shared_ptr<MCBaseObject> object = unit.Mover.lock();
+        return object != nullptr && IsMoverClass(object->ObjectClass) ? std::static_pointer_cast<MCMover>(object)
+                                                                      : nullptr;
+    }
+}
+
+auto MCDeckMinimap::Draw() -> void
+{
+    if (IsShowing() == 0 || !TacticalInterface()->Battle().HasMinimap())
+    {
+        return;
+    }
+
+    MCMinimap& minimap = TacticalInterface()->Battle().Minimap();
+    minimap.SetSquare(Square());
+    minimap.Draw(DisplayPort->Frame());
+}
+
+auto MCDeckMinimap::HandleEvent(MCGuiEvent& event) -> void
+{
+    if (event.Type == MCGuiEventType::LeftButtonDown)
+    {
+        _Dragging = true;
+        GuiSystem().Grab(weak_from_this());
+        return;
+    }
+
+    if (event.Type != MCGuiEventType::LeftButtonUp)
+    {
+        return;
+    }
+
+    GuiSystem().Release();
+
+    if (!std::exchange(_Dragging, false))
+    {
+        return;
+    }
+
+    // A click on the map moves the active view there.
+    if (const std::optional<MCVector3D> target = Target(event.X, event.Y); target.has_value())
+    {
+        const std::shared_ptr<MCCamera> camera = MainHolder()->GetActivePane()->GetCamera();
+        camera->ChangeTarget(nullptr, false);
+        camera->SetPosition(*target);
+    }
+}
+
+auto MCDeckMinimap::Place(int32_t x, int32_t y, int32_t side) -> void
+{
+    if (X() != x || Y() != y)
+    {
+        MoveTo(x, y, false);
+    }
+
+    if (Width() != side || Height() != side)
+    {
+        Resize(side, side);
+    }
+
+    if (TacticalInterface()->Battle().HasMinimap())
+    {
+        TacticalInterface()->Battle().Minimap().SetSquare(Square());
+    }
+}
+
+auto MCDeckMinimap::Square() -> MCMinimapSquare
+{
+    return MCMinimapSquare{.Left = 0, .Top = 0, .Side = Width()};
+}
+
+auto MCDeckMinimap::Target(int32_t x, int32_t y) -> std::optional<MCVector3D>
+{
+    if (IsShowing() == 0 || !PointInside(x, y) || !TacticalInterface()->Battle().HasMinimap())
+    {
+        return std::nullopt;
+    }
+
+    MCMinimap& minimap = TacticalInterface()->Battle().Minimap();
+    minimap.SetSquare(Square());
+    MCVector3D target(static_cast<float>(x - GlobalX()), static_cast<float>(y - GlobalY()), 0.0f);
+    minimap.TacMapToWorld(target, true);
+    return target;
+}
+
+MCBattleDeck::MCBattleDeck()
+{
+    SetDocument(DeckDocument);
+}
+
+MCBattleDeck::~MCBattleDeck() = default;
+
+auto MCBattleDeck::MakeModels(Rml::Context& context) -> void
+{
+    _Model = std::make_unique<MCRmlModel>(context, "deck");
+    MCRmlModel& model = *_Model;
+    model.Declare<MCCard>(std::pair{"id", &MCCard::PartId}, std::pair{"cls", &MCCard::Cls},
+                          std::pair{"name", &MCCard::Name}, std::pair{"outline", &MCCard::Outline},
+                          std::pair{"face", &MCCard::Face}, std::pair{"shade", &MCCard::Shade},
+                          std::pair{"state", &MCCard::State}, std::pair{"condition", &MCCard::Condition},
+                          std::pair{"health", &MCCard::Health}, std::pair{"radio", &MCCard::Radio});
+    model.List("groups", _Groups, std::pair{"name", &MCGroup::Name}, std::pair{"picked", &MCGroup::Picked},
+               std::pair{"units", &MCGroup::Units});
+    model.List("supports", _Supports, std::pair{"index", &MCButton::Index}, std::pair{"cls", &MCButton::Cls},
+               std::pair{"glyph", &MCButton::Glyph}, std::pair{"count", &MCButton::Count},
+               std::pair{"letter", &MCButton::Letter});
+    model.List("orders", _Orders, std::pair{"index", &MCButton::Index}, std::pair{"cls", &MCButton::Cls},
+               std::pair{"glyph", &MCButton::Glyph}, std::pair{"count", &MCButton::Count},
+               std::pair{"letter", &MCButton::Letter});
+    model.List("tabs", _Tabs, std::pair{"index", &MCTab::Index}, std::pair{"cls", &MCTab::Cls},
+               std::pair{"word", &MCTab::Word});
+    model.List("skills", _Skills, std::pair{"name", &MCSkill::Name}, std::pair{"fill", &MCSkill::Fill});
+    model.List("objectives", _Objectives, std::pair{"cls", &MCObjective::Cls}, std::pair{"num", &MCObjective::Num},
+               std::pair{"text", &MCObjective::Text}, std::pair{"state", &MCObjective::State});
+    model.List("salvage", _Salvage, std::pair{"picture", &MCSalvageRow::Picture},
+               std::pair{"name", &MCSalvageRow::Name}, std::pair{"note", &MCSalvageRow::Note});
+    model.List("chat", _Chat, std::pair{"name", &MCChatLine::Name}, std::pair{"colour", &MCChatLine::Colour},
+               std::pair{"text", &MCChatLine::Text});
+    // The pictures' decorators start as none: an empty one is a syntax error to RmlUi.
+    _DataFace = MCCampaignScreen::NoPicture;
+    _DataOutline = MCCampaignScreen::NoPicture;
+    model.Value("clock", _Clock);
+    model.Value("speaker", _Speaker);
+    model.Value("chatTeam", _ChatTeam);
+    model.Value("page", _Page);
+    model.Value("dataName", _DataName);
+    model.Value("dataFace", _DataFace);
+    model.Value("dataMech", _DataMech);
+    model.Value("dataKind", _DataKind);
+    model.Value("dataShade", _DataShade);
+    model.Value("dataOutline", _DataOutline);
+    model.Value("dataHealth", _DataHealth);
+    model.Value("dataFire", _DataFire);
+
+    // A card: a click picks its unit (or gives it the order the mode holds), the right button puts the view on it.
+    model.Event("card",
+                [](const Rml::VariantList& arguments)
+                {
+                    if (arguments.size() < 2)
+                    {
+                        return;
+                    }
+
+                    MCTacticalInterface& iface = *TacticalInterface();
+                    const int partId = arguments[0].Get<int>();
+                    const std::shared_ptr<MCForceUnit> unit = iface.Battle().FindUnit(partId);
+                    const std::shared_ptr<MCMover> mover = unit != nullptr ? MoverOf(*unit) : nullptr;
+
+                    if (mover != nullptr)
+                    {
+                        iface.ClickUnit(partId, mover, arguments[1].Get<int>() != 0, [] {});
+                    }
+                });
+    model.Event("cardPress",
+                [](const Rml::VariantList& arguments)
+                {
+                    if (arguments.size() < 2 || arguments[1].Get<int>() != RightButton)
+                    {
+                        return;
+                    }
+
+                    MCTacticalInterface& iface = *TacticalInterface();
+
+                    if (const std::shared_ptr<MCForceUnit> unit = iface.Battle().FindUnit(arguments[0].Get<int>());
+                        unit != nullptr)
+                    {
+                        iface.FocusUnit(unit->Mover.lock());
+                    }
+                });
+    // A support armed, or let go when it is.
+    model.Event("support",
+                [](const Rml::VariantList& arguments)
+                {
+                    if (!arguments.empty())
+                    {
+                        TacticalInterface()->ClickSupport(static_cast<size_t>(arguments[0].Get<int>()));
+                    }
+                });
+    // An order: picked for the next order, let go when it is; the zoom toggled; the lights.
+    model.Event("order",
+                [](const Rml::VariantList& arguments)
+                {
+                    if (arguments.empty())
+                    {
+                        return;
+                    }
+
+                    MCTacticalInterface& iface = *TacticalInterface();
+                    const int index = arguments[0].Get<int>();
+
+                    if (index == ZoomButton)
+                    {
+                        SoundSystem()->PlayInterfaceSample(ZoomSample);
+                        ::ToggleZoom();
+                        return;
+                    }
+
+                    if (index == LightsButton)
+                    {
+                        iface.ToggleLights();
+                        return;
+                    }
+
+                    if (index < 0 || std::cmp_greater_equal(index, OrderModes.size()))
+                    {
+                        return;
+                    }
+
+                    const MCInterfaceMode mode = OrderModes[static_cast<size_t>(index)];
+
+                    if (iface.CurrentMode() == mode)
+                    {
+                        SoundSystem()->PlayInterfaceSample(ModeDroppedSample);
+                        iface.SetMode(MCInterfaceMode::None);
+                        return;
+                    }
+
+                    SoundSystem()->PlayInterfaceSample(ModePickedSample);
+                    iface.SetOneShotMode(mode);
+                });
+    // A tab: its page opened, or closed when it is open.
+    // The chat line's TEAM: to the team, or to all.
+    model.Event("chatTeam",
+                [this](const Rml::VariantList& /*args*/)
+                {
+                    _ChatTeam = !_ChatTeam;
+                    _Model->Changed("chatTeam");
+                });
+
+    model.Event("tab",
+                [](const Rml::VariantList& arguments)
+                {
+                    if (arguments.empty())
+                    {
+                        return;
+                    }
+
+                    const int index = arguments[0].Get<int>();
+
+                    if (index < 0 || std::cmp_greater_equal(index, TabPages.size()))
+                    {
+                        return;
+                    }
+
+                    MCTacticalInterface& iface = *TacticalInterface();
+                    const MCTacmapPage page = TabPages[static_cast<size_t>(index)];
+                    iface.ShowPage(iface.Battle().Page == page ? MCTacmapPage::Map : page);
+                });
+    // The map's zoom.
+    model.Event("zoom",
+                [](const Rml::VariantList& arguments)
+                {
+                    if (arguments.empty() || !TacticalInterface()->Battle().HasMinimap())
+                    {
+                        return;
+                    }
+
+                    TacticalInterface()->ZoomMinimap(arguments[0].Get<int>() > 0);
+                });
+}
+
+auto MCBattleDeck::OnFrame() -> void
+{
+    if (_Model == nullptr || TacticalInterface() == nullptr || !TacticalInterface()->Battle().IsOpen())
+    {
+        return;
+    }
+
+    MCFrameLog::Scope part("logic.deck");
+    MCMinimap::StepBlink();
+    Fill();
+    PlaceMinimap();
+
+    if (_Radio != nullptr && _Radio->Step())
+    {
+        ShowRadioPicture(_Radio->Picture());
+    }
+
+    // The chat line focused once its page shows (the page's data-if laid out since the CHAT key).
+    if (const MCOptionalRef<Rml::Element> box = ElementById(std::string(ChatLineId));
+        _FocusChat && box.has_value() && box->get().IsVisible(true))
+    {
+        box->get().Focus();
+        _FocusChat = false;
+    }
+}
+
+auto MCBattleDeck::PlayRadio(std::unique_ptr<MCSmackTag> movie, std::shared_ptr<const MCHdMovieHold> held) -> void
+{
+    _Radio = MCOperationVideo::Over(std::move(movie), std::move(held));
+    ShowRadioPicture(nullptr);
+}
+
+auto MCBattleDeck::EndRadio() -> void
+{
+    _Radio.reset();
+    ShowRadioPicture(nullptr);
+}
+
+auto MCBattleDeck::RadioShown() const -> bool
+{
+    return _Radio != nullptr && _Radio->Picture() != nullptr;
+}
+
+auto MCBattleDeck::FocusChat() -> void
+{
+    _FocusChat = true;
+}
+
+auto MCBattleDeck::OnLoaded(Rml::ElementDocument& /*document*/) -> void
+{
+    // ENTER says the line (to the team with TEAM on), as 1998's box did, and gives the keys back to the battle.
+    OnChatLine(std::string(ChatLineId),
+               [this](const std::string& line)
+               {
+                   TacticalInterface()->SayInChat(MCChatView::AsChatBytes(line), _ChatTeam);
+
+                   if (const MCOptionalRef<Rml::Element> box = ElementById(std::string(ChatLineId)); box.has_value())
+                   {
+                       box->get().Blur();
+                   }
+               });
+}
+
+auto MCBattleDeck::LaterPictures() const -> std::vector<std::string>
+{
+    std::vector<std::string> sources;
+    const auto add = [&sources](std::span<const std::string_view> some)
+    { std::ranges::transform(some, std::back_inserter(sources), [](std::string_view s) { return std::string(s); }); };
+    add(SupportGlyphs);
+    add(MoveGlyphs);
+    add(std::array{ZoomGlyph, LightsGlyph});
+    add(RowMarks);
+
+    for (const std::shared_ptr<MCForceUnit>& unit : TacticalInterface()->Battle().Force)
+    {
+        const std::shared_ptr<MCMover> mover = MoverOf(*unit);
+
+        const std::shared_ptr<MCMechWarrior> pilot = mover != nullptr ? mover->GetPilot() : nullptr;
+
+        if (std::string face = pilot != nullptr ? MCCampaignMenu::PilotSource(pilot->Picture) : std::string();
+            !face.empty())
+        {
+            sources.push_back(std::move(face));
+        }
+    }
+
+    return sources;
+}
+
+auto MCBattleDeck::MapTarget(int32_t x, int32_t y) const -> std::optional<MCVector3D>
+{
+    const std::shared_ptr<MCDeckMinimap> minimap = _Minimap.Lock();
+    return minimap != nullptr ? minimap->Target(x, y) : std::nullopt;
+}
+
+auto MCBattleDeck::OnDestroy() -> void
+{
+    EndRadio();
+    CloseGuiObject(_Minimap);
+    _Model.reset();
+    MCRmlScreen::OnDestroy();
+}
+
+auto MCBattleDeck::Fill() -> void
+{
+    // The pilot on the radio, named under their video while it plays.
+    const std::shared_ptr<MCMechWarrior> speaker = TacticalInterface()->Battle().Speaker.lock();
+    Keep(*_Model, "speaker", _Speaker, speaker != nullptr && _Radio != nullptr ? speaker->Callsign : std::string());
+    FillCards();
+    FillBar();
+    FillPages();
+}
+
+auto MCBattleDeck::FillCards() -> void
+{
+    MCTacticalInterface& iface = *TacticalInterface();
+    const std::vector<int32_t>& picked = iface.SelectedMovers;
+    const std::shared_ptr<MCMechWarrior> speaker = iface.Battle().Speaker.lock();
+    std::vector<MCGroup> groups;
+
+    // By lance, each lance's units in the force's order; a unit in no lance after them.
+    for (int32_t lance = 0; lance <= static_cast<int32_t>(MCBattleModel::NumLances); ++lance)
+    {
+        const bool inNone = lance == static_cast<int32_t>(MCBattleModel::NumLances);
+        MCGroup group{.Name = inNone ? std::string() : std::format("F{}", lance + 1)};
+
+        for (const std::shared_ptr<MCForceUnit>& unit : iface.Battle().Force)
+        {
+            const std::shared_ptr<MCMover> mover = MoverOf(*unit);
+
+            if (!unit->Active || mover == nullptr || (inNone ? unit->Lance != NoLance : unit->Lance != lance))
+            {
+                continue;
+            }
+
+            const std::shared_ptr<MCMechWarrior> pilot = mover->GetPilot();
+            const bool isPicked = std::ranges::contains(picked, unit->PartId);
+            const float condition = ConditionOf(*mover);
+            const bool off = mover->IsDisabled() != 0;
+            group.Picked = group.Picked || isPicked;
+            group.Units.push_back(
+                MCCard{.PartId = unit->PartId,
+                       .Cls = std::string("unit") + (isPicked ? " picked" : "") + (off ? " off" : ""),
+                       .Name = pilot != nullptr ? pilot->Callsign : std::string(mover->GetIfaceName()),
+                       .Outline = OutlineOf(*mover),
+                       .Face = FaceOf(pilot),
+                       .Shade = MCCampaignMenu::ConditionShade(condition),
+                       .State = off ? (pilot != nullptr && pilot->Status == 2 ? "Ejected" : "Destroyed") : "",
+                       .Condition = static_cast<int>(std::lround(condition * WholePercent)),
+                       .Health = pilot != nullptr ? HealthOf(*pilot) : 0,
+                       .Radio = pilot != nullptr && pilot == speaker});
+        }
+
+        if (!group.Units.empty())
+        {
+            groups.push_back(std::move(group));
+        }
+    }
+
+    Keep(*_Model, "groups", _Groups, std::move(groups));
+}
+
+auto MCBattleDeck::FillBar() -> void
+{
+    MCTacticalInterface& iface = *TacticalInterface();
+    std::vector<MCButton> supports;
+
+    for (size_t s = 0; s < MCBattleModel::SupportCommands.size(); ++s)
+    {
+        const int32_t commandId = MCBattleModel::SupportCommands[s];
+        const int32_t left = MCBattleModel::StrikesLeft(commandId).value_or(0);
+        supports.push_back(MCButton{.Index = static_cast<int>(s),
+                                    .Cls = std::string("support") + (iface.Battle().IsArmed(commandId) ? " on" : "") +
+                                           (left <= 0 ? " off" : ""),
+                                    .Glyph = std::string(SupportGlyphs[s]),
+                                    .Count = std::to_string(std::max(left, 0))});
+    }
+
+    Keep(*_Model, "supports", _Supports, std::move(supports));
+
+    // The orders dim while no unit is picked; jump jets while the picked can't jump.
+    const bool anyPicked = !iface.SelectedMovers.empty();
+    const MCInterfaceMode mode = iface.CurrentMode();
+    std::vector<MCButton> orders;
+
+    for (size_t o = 0; o < OrderModes.size(); ++o)
+    {
+        const bool usable = anyPicked && (OrderModes[o] != MCInterfaceMode::Jump || iface.CanSelectionJump());
+        const bool range = o < RangeLetters.size();
+        std::string cls = range ? std::format("order {}", RangeClasses[o]) : std::string("order");
+        cls += o == 0 || o == RangeLetters.size() ? " gap" : "";
+        cls += mode == OrderModes[o] ? " on" : "";
+        cls += usable ? "" : " off";
+        orders.push_back(MCButton{.Index = static_cast<int>(o),
+                                  .Cls = std::move(cls),
+                                  .Glyph = range ? std::string() : std::string(MoveGlyphs[o - RangeLetters.size()]),
+                                  .Letter = range ? std::string(RangeLetters[o]) : std::string()});
+    }
+
+    const std::shared_ptr<MCViewWindow> view = MCMainView();
+    orders.push_back(MCButton{.Index = ZoomButton,
+                              .Cls = std::string("order") + (view != nullptr && view->ZoomedOut() ? " on" : ""),
+                              .Glyph = std::string(ZoomGlyph)});
+
+    // At night, the picked units' headlights: lit while one shines.
+    if (MCNightLights::InForce())
+    {
+        bool lit = false;
+
+        for (const int32_t partId : iface.SelectedMovers)
+        {
+            const std::shared_ptr<MCForceUnit> unit = iface.Battle().FindUnit(partId);
+            const std::shared_ptr<MCMover> mover = unit != nullptr ? MoverOf(*unit) : nullptr;
+            lit = lit || (mover != nullptr && MCNightLights::Shines(*mover));
+        }
+
+        orders.push_back(MCButton{.Index = LightsButton,
+                                  .Cls = std::string("order gap") + (lit ? " on" : "") + (anyPicked ? "" : " off"),
+                                  .Glyph = std::string(LightsGlyph)});
+    }
+
+    Keep(*_Model, "orders", _Orders, std::move(orders));
+}
+
+auto MCBattleDeck::FillPages() -> void
+{
+    MCTacticalInterface& iface = *TacticalInterface();
+    MCBattleModel& battle = iface.Battle();
+    const bool match = MultiPlayer() != nullptr;
+    const std::array<std::string_view, 3> words = {"Data", "Briefing", match ? "Chat" : "Salvage"};
+    std::vector<MCTab> tabs;
+
+    for (size_t t = 0; t < TabPages.size(); ++t)
+    {
+        const bool now = battle.Page == TabPages[t];
+        const bool news = match && TabPages[t] == MCTacmapPage::Salvage && battle.ChatUnread;
+        tabs.push_back(MCTab{.Index = static_cast<int>(t),
+                             .Cls = std::string("tab") + (now ? " now" : "") + (news ? " news" : ""),
+                             .Word = std::string(words[t])});
+    }
+
+    Keep(*_Model, "tabs", _Tabs, std::move(tabs));
+
+    std::string page;
+
+    switch (battle.Page)
+    {
+        case MCTacmapPage::Info:
+            page = "data";
+            break;
+        case MCTacmapPage::Mission:
+            page = "briefing";
+            break;
+        case MCTacmapPage::Salvage:
+            page = match ? "chat" : "salvage";
+            break;
+        default:
+            break;
+    }
+
+    Keep(*_Model, "page", _Page, std::move(page));
+
+    // DATA: the unit the model's DATA shows.
+    const std::shared_ptr<MCGameObject> data = battle.DataObject.lock();
+    const std::shared_ptr<MCMover> mover =
+        data != nullptr && IsMoverClass(data->ObjectClass) ? std::static_pointer_cast<MCMover>(data) : nullptr;
+    const std::shared_ptr<MCMechWarrior> pilot = mover != nullptr ? mover->GetPilot() : nullptr;
+    const float condition = mover != nullptr ? ConditionOf(*mover) : 0.0f;
+    std::vector<MCSkill> skills;
+
+    if (pilot != nullptr)
+    {
+        for (size_t at = 0; at < ResultsSkillOrder.size(); ++at)
+        {
+            const float skill = pilot->SkillRank[ResultsSkillOrder[at]];
+            const float range = MaxPilotSkill - MinPilotSkill;
+            skills.push_back(MCSkill{.Name = std::string(MCResultsMenu::SkillNames[at]),
+                                     .Fill = static_cast<int>(std::clamp((skill - MinPilotSkill) / range * WholePercent,
+                                                                         0.0f, WholePercent))});
+        }
+    }
+
+    Keep(*_Model, "skills", _Skills, std::move(skills));
+    Keep(*_Model, "dataName", _DataName, pilot != nullptr ? pilot->Callsign : std::string());
+    Keep(*_Model, "dataFace", _DataFace, FaceOf(pilot));
+    Keep(*_Model, "dataHealth", _DataHealth, pilot != nullptr ? HealthOf(*pilot) : 0);
+    Keep(*_Model, "dataMech", _DataMech, mover != nullptr ? std::string(mover->GetIfaceName()) : std::string());
+    Keep(*_Model, "dataKind", _DataKind,
+         mover != nullptr ? std::format("{} t", std::lround(mover->TonnageClass)) : std::string());
+    Keep(*_Model, "dataFire", _DataFire, static_cast<int>(std::lround(condition * WholePercent)));
+    Keep(*_Model, "dataShade", _DataShade, MCCampaignMenu::ConditionShade(condition));
+    Keep(*_Model, "dataOutline", _DataOutline,
+         mover != nullptr ? OutlineOf(*mover) : std::string(MCCampaignScreen::NoPicture));
+
+    // BRIEFING: the home side's objectives, a timed one's time left in its status's place, as 1998's page writes it.
+    std::vector<MCObjective> objectives;
+    const int32_t numObjectives =
+        HomeTeam() != nullptr && Scenario() != nullptr ? static_cast<int32_t>(HomeTeam()->NumObjectives) : 0;
+
+    for (int32_t i = 0; i < numObjectives; ++i)
+    {
+        const int32_t number = HomeTeam()->FirstObjective + i;
+        const MCScenarioObjective& objective = Scenario()->Objectives[number];
+        const bool done = objective.Status == MCScenarioObjective::Succeeded;
+        const bool failed = objective.Status == MCScenarioObjective::Failed;
+        const float timeLeft = Scenario()->CheckObjectiveTimer(number);
+        const auto seconds = static_cast<int>(timeLeft);
+        const std::string status =
+            timeLeft > 0.0f ? std::format("{:02}:{:02} left", seconds / SecondsAMinute, seconds % SecondsAMinute)
+            : done          ? "success"
+            : failed        ? "failed"
+                            : "incomplete";
+        objectives.push_back(MCObjective{
+            .Cls = std::string("objective") + (done ? " done" : ""),
+            .Num = std::to_string(i + 1),
+            .Text = objective.Name,
+            .State = std::format("{}, {}", objective.Type == MCScenarioObjective::Primary ? "Primary" : "Secondary",
+                                 status)});
+    }
+
+    Keep(*_Model, "objectives", _Objectives, std::move(objectives));
+
+    // SALVAGE: what is salvaged so far; a unit wrecked since it was listed drops off while the page is open.
+    std::vector<MCSalvageRow> salvage;
+
+    if (!match)
+    {
+        if (battle.Page == MCTacmapPage::Salvage)
+        {
+            battle.DropWreckedSalvage();
+        }
+
+        for (const std::shared_ptr<MCGameObject>& object : battle.Salvage.Pins())
+        {
+            if (object != nullptr && IsMoverClass(object->ObjectClass))
+            {
+                auto& salvaged = static_cast<MCMover&>(*object);
+                salvage.push_back(MCSalvageRow{.Picture = WholeOf(salvaged),
+                                               .Name = std::string(salvaged.GetIfaceName()),
+                                               .Note = std::format("{} t", std::lround(salvaged.TonnageClass))});
+            }
+        }
+    }
+
+    Keep(*_Model, "salvage", _Salvage, std::move(salvage));
+
+    // CHAT: the match's every line, the name in its player's colour.
+    std::vector<MCChatLine> chat;
+
+    for (const std::string& line : battle.Chat)
+    {
+        const MCChatView::MCLine read = MCChatView::ReadLine(line);
+        chat.push_back(MCChatLine{.Name = read.Name, .Colour = read.Colour, .Text = read.Text});
+    }
+
+    if (battle.Page == MCTacmapPage::Salvage)
+    {
+        battle.ChatUnread = false;
+    }
+
+    Keep(*_Model, "chat", _Chat, std::move(chat));
+}
+
+auto MCBattleDeck::PlaceMinimap() -> void
+{
+    const MCOptionalRef<Rml::Element> well = ElementById(MapWellId);
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+
+    if (!well.has_value() || display == nullptr || ScreenWindow() == nullptr)
+    {
+        return;
+    }
+
+    if (_Minimap == nullptr)
+    {
+        _Minimap = ScreenWindow()->CreateChild<MCDeckMinimap>(
+            [](MCDeckMinimap& made)
+            {
+                made.SetDrawsLive();
+                Assert(made.Init(0, 0, 1, 1, {}) == 0, 0, "Error initializing the deck's minimap");
+            });
+    }
+
+    // The well's box in the window's pixels, as the screen's points: its corners mapped through the view.
+    const Rml::Vector2f at = well->get().GetAbsoluteOffset(Rml::BoxArea::Content);
+    const Rml::Vector2f size = well->get().GetBox().GetSize(Rml::BoxArea::Content);
+    const float density = std::max(SDL_GetWindowPixelDensity(&display->Window()), 1.0f);
+    float left = 0.0f;
+    float top = 0.0f;
+    float right = 0.0f;
+    float bottom = 0.0f;
+    display->WindowToLogical(at.x / density, at.y / density, left, top);
+    display->WindowToLogical((at.x + size.x) / density, (at.y + size.y) / density, right, bottom);
+    const auto x = static_cast<int32_t>(std::lround(left));
+    const auto y = static_cast<int32_t>(std::lround(top));
+    const auto side = static_cast<int32_t>(std::lround(std::min(right - left, bottom - top)));
+    _Minimap->Place(x, y, std::max(side, 1));
+}

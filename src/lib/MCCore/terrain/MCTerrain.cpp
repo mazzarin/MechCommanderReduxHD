@@ -168,6 +168,8 @@ auto MCTerrain::Unload() -> void
     // The fog after its view (its pixels were the visible bits').
     if (const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface(); tactical != nullptr)
     {
+        tactical->DropModern();
+        tactical->Battle().CloseMinimap();
         tactical->Battle().CloseFog();
     }
 }
@@ -375,14 +377,20 @@ auto MCTerrain::Load(std::string_view fileName) -> std::expected<void, std::stri
     tactical->Battle().OpenFog(mapVertexSide, MCTacmapLayout::MapDiagonalMeters(mapVertexSide, MetersPerVertex) *
                                                   MCTacmapLayout::DiagonalToPixels);
     tactical->Battle().StartDeck();
+    // The minimap, both styles': the map picture, its zoom and scroll.
+    tactical->Battle().OpenMinimap();
 
-    // 1998's tactical map, CLASSIC's only.
+    // 1998's tactical map, CLASSIC's only; MODERN's deck.
     if (tactical->Style() == MCInterfaceStyle::Classic)
     {
         if (std::expected<void, std::string> made = MakeTacticalMap(); !made.has_value())
         {
             return made;
         }
+    }
+    else
+    {
+        tactical->MakeModern();
     }
 
     terrainFile.Close();

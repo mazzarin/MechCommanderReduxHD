@@ -832,18 +832,19 @@ auto MCHdMovie::Over(const MCSmackTag& movie, std::shared_ptr<const MCHdMovieHol
         return nullptr;
     }
 
-    // Port-only: a movie held ahead (a pilot's video) opens from memory once held; any other, or one not held yet
-    // (none is in play: held under the loading bar), from the pack.
-    if (held == nullptr || !held->Done.load(std::memory_order_acquire))
-    {
-        return ForPicture(movie);
-    }
-
-    return Fitted(Open(std::move(held)), movie);
+    return ForPicture(movie, std::move(held));
 }
 
-auto MCHdMovie::ForPicture(const MCSmackTag& movie) -> std::unique_ptr<MCHdMovie>
+auto MCHdMovie::ForPicture(const MCSmackTag& movie, std::shared_ptr<const MCHdMovieHold> held)
+    -> std::unique_ptr<MCHdMovie>
 {
+    // Port-only: a movie held ahead (a pilot's video) opens from memory once held; any other, or one not held yet
+    // (none is in play: held under the loading bar), from the pack.
+    if (held != nullptr && held->Done.load(std::memory_order_acquire))
+    {
+        return Fitted(Open(std::move(held)), movie);
+    }
+
     const std::optional<std::filesystem::path> path = MCHdArt::FindMovie(movie.FileName);
 
     if (!path.has_value())

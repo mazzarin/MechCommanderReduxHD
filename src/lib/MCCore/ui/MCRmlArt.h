@@ -71,6 +71,11 @@ namespace MCRmlArt
     /// </summary>
     std::string UnitSource(bool mech, int32_t nameIndex, std::span<const std::optional<int32_t>> states);
     /// <summary>
+    /// Port-only (Redux HD; SPEC-menus.md, MODERN): whether a <c>unit:</c> source can be drawn now: the logistics run, or
+    /// the mission they started keeps their art (a mission started straight, as a test's or the benchmark's, has none).
+    /// </summary>
+    bool DrawsUnits();
+    /// <summary>
     /// Port-only (SPEC-menus.md's stage 4): a map's briefing picture by its map file, <c>terrain:&lt;map&gt;</c> (the
     /// room's and CHOOSE MAP's), its <c>&lt;map&gt;.log.tga</c> under the game's TerrainPath, read and drawn as
     /// <c>map:</c>'s.

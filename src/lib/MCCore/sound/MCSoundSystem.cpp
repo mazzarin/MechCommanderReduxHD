@@ -793,6 +793,24 @@ void MCSoundSystem::UpdateRadio()
 
     _Renderer.Play(PILOT_SPEECH_CHANNEL, _ChannelResource[PILOT_SPEECH_CHANNEL].lock());
     WholeMsgDone = false;
+
+    // Port-only (Redux HD; SPEC-menus.md, MODERN): MODERN's deck plays the pilot's video as a picture of its own; a
+    // window made for CLASSIC's map, the style switched since the message was queued, closes unplayed.
+    if (const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+        iface != nullptr && iface->DeckPlaysRadio())
+    {
+        CloseGuiObject(CurrentMessage->MovieWindow);
+        CurrentMessage->MovieWindow.reset();
+
+        if (CurrentMessage->Movie != nullptr)
+        {
+            iface->PlayRadio(CurrentMessage->Pilot.lock(), std::move(CurrentMessage->Movie),
+                             std::move(CurrentMessage->HdMovie));
+        }
+
+        return;
+    }
+
     const std::shared_ptr<MCGuiSmackerWindow> window = CurrentMessage->MovieWindow.Lock();
 
     if (window != nullptr && CurrentMessage->Movie != nullptr && TacticalInterface()->Battle().ShowsMapPage() &&
@@ -1646,6 +1664,13 @@ void MCSoundSystem::RemoveCurrentMessage()
 
             CurrentMessage->MovieWindow.reset();
             CurrentMessage->Movie.reset();
+        }
+
+        // Port-only (Redux HD): MODERN's deck's video ends with its message.
+        if (const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+            iface != nullptr && iface->DeckPlaysRadio())
+        {
+            iface->EndRadio();
         }
 
         CurrentMessage.reset();

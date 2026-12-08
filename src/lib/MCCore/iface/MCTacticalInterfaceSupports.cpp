@@ -15,6 +15,7 @@
 #include "sound/MCSoundSystem.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
+#include "iface/MCBattleDeck.h"
 
 namespace
 {
@@ -166,11 +167,61 @@ auto MCTacticalInterface::SupportEvent(int32_t commandId, MCGuiEvent& event, MCG
     }
 }
 
+auto MCTacticalInterface::MapTarget(int32_t x, int32_t y) const -> std::optional<MCVector3D>
+{
+    if (const std::shared_ptr<MCTacticalMap> map = ::TacticalMap(); map != nullptr)
+    {
+        return map->MapTarget(x, y);
+    }
+
+    const std::shared_ptr<MCBattleDeck> deck = _Deck.Lock();
+    return deck != nullptr ? deck->MapTarget(x, y) : std::nullopt;
+}
+
+auto MCTacticalInterface::ClickSupport(size_t index) -> void
+{
+    if (index >= MCBattleModel::SupportCommands.size())
+    {
+        return;
+    }
+
+    const int32_t commandId = MCBattleModel::SupportCommands[index];
+    const std::shared_ptr<MCGuiObject> aim = _SupportAim.Lock();
+
+    if (aim == nullptr)
+    {
+        return;
+    }
+
+    MCGuiEvent event;
+    event.Clear();
+    // Let go as if Escape came up: this one when armed (and nothing more), another armed first.
+    event.Type = MCGuiEventType::KeyUp;
+    event.Key = EscapeKey;
+
+    for (const int32_t other : MCBattleModel::SupportCommands)
+    {
+        if (_Battle->IsArmed(other))
+        {
+            SupportEvent(other, event, *aim);
+
+            if (other == commandId)
+            {
+                return;
+            }
+        }
+    }
+
+    // Armed as a click on 1998's button armed it: pressed, then released.
+    event.Type = MCGuiEventType::LeftButtonDown;
+    SupportEvent(commandId, event, *aim);
+    event.Type = MCGuiEventType::LeftButtonUp;
+    SupportEvent(commandId, event, *aim);
+}
+
 auto MCTacticalInterface::AimSupport(int32_t commandId, int32_t x, int32_t y) -> void
 {
-    const std::shared_ptr<MCTacticalMap> map = ::TacticalMap();
-
-    if (const std::optional<MCVector3D> onMap = map != nullptr ? map->MapTarget(x, y) : std::nullopt; onMap.has_value())
+    if (const std::optional<MCVector3D> onMap = MapTarget(x, y); onMap.has_value())
     {
         CallStrike(commandId, *onMap, nullptr, true, false, NoDelay);
         ReleaseSupportLine();

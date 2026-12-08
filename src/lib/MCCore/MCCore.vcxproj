@@ -137,6 +137,7 @@
     <ClCompile Include="gui\MCScreenChange.cpp" />
     <ClCompile Include="gui\MCScreenFlow.cpp" />
     <ClCompile Include="gui\MCUpdateDisplay.cpp" />
+    <ClCompile Include="iface\MCBattleDeck.cpp" />
     <ClCompile Include="iface\MCBattleModel.cpp" />
     <ClCompile Include="iface\MCCommandParser.cpp" />
     <ClCompile Include="iface\MCConsoleCommands.cpp" />
@@ -569,6 +570,7 @@
       <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="terrain\MCMinimap.cpp" />
     <ClCompile Include="terrain\MCTacticalMap.cpp" />
     <ClCompile Include="terrain\MCTacticalMapPages.cpp" />
     <ClCompile Include="terrain\MCTerrain.cpp" />
@@ -725,6 +727,7 @@
     <ClInclude Include="gui\MCScreenChange.h" />
     <ClInclude Include="gui\MCScreenFlow.h" />
     <ClInclude Include="gui\MCUpdateDisplay.h" />
+    <ClInclude Include="iface\MCBattleDeck.h" />
     <ClInclude Include="iface\MCBattleModel.h" />
     <ClInclude Include="iface\MCCommandParser.h" />
     <ClInclude Include="iface\MCConsoleCommands.h" />
@@ -1106,6 +1109,7 @@
     <ClInclude Include="terrain\MCMapPictureParts.h" />
     <ClInclude Include="terrain\MCMapPictureRaster.h" />
     <ClInclude Include="terrain\MCMapPictures.h" />
+    <ClInclude Include="terrain\MCMinimap.h" />
     <ClInclude Include="terrain\MCTacticalMap.h" />
     <ClInclude Include="terrain\MCTacticalMapLayout.h" />
     <ClInclude Include="terrain\MCTerrain.h" />
