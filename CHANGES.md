@@ -356,6 +356,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   MechWarriors by callsign, so the gift overwrote yours when yours was in the force, and the force's pilots each moved
   one place, the last past the list (OB-275). 1998's campaigns give no MechWarriors; fan campaigns do (Prometheus
   gives BURNOUT twice).
+- After a mission, a 'Mech in the force without a MechWarrior (one taken out of it on the 'MECH BAY) stays in the
+  force. The original read the first MechWarrior as its pilot: when that MechWarrior ejected or was killed, the
+  pilotless 'Mech went to the 'Mech bay in place of theirs, every other 'Mech's MechWarrior moved up one, and the game
+  could crash (OB-283).
 - A save file far longer than any the game writes (damaged, or made up) is refused before it's read. The original copied
   the whole file into memory to check it, whatever its length (OB-201).
 - The settings are written beside prefs.cfg and replace it only once they are all on the disk, so a power cut or a full
@@ -414,6 +418,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Searching for a host by address lists only that host's game. Before, any machine that answered could show up in its
   place.
 - A message too big for the receive buffer is dropped. In the original it stopped every later message from arriving.
+- Every guaranteed message a player's game sends in one frame is taken in the next. The original took 40 from each
+  player a frame and left the rest to be sent again 1.5 seconds later, so they arrived late, and another burst in that
+  time could drop the player from the game (OB-282).
 - A host can no longer make the other players' games quit by announcing more players than a session holds: the extra
   player is left out.
 - The host turns away floods of connections, drops connections that never join, and answers only so many LAN searches

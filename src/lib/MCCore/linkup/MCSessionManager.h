@@ -14,6 +14,7 @@
 #include "linkup/MCLinkupMessages.h"
 #include "network/MCInternetPlace.h"
 
+#include <chrono>
 #include <functional>
 
 enum class MCServiceRefusal;
@@ -462,6 +463,19 @@ public:
     void SendMessageToPlayerGuaranteed(uint32_t playerID, std::span<uint8_t> message, bool firstSend);
     /// <summary>Sends the guaranteed <paramref name="message"/> to the server.</summary>
     void SendMessageToServerGuaranteed(std::span<uint8_t> message);
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md): receives and resends as a frame does until player
+    /// <paramref name="playerID"/> holds at most <paramref name="most"/> of this machine's guaranteed messages
+    /// unverified, for at most <paramref name="left"/> by the wall clock (the game's may stand still), and takes the
+    /// time it waited off <paramref name="left"/>: a long send passes one budget to every wait for a player, so a player
+    /// that makes room just in time, again and again, holds it no longer than the budget in all. The receive pass only
+    /// queues what arrives, so the players don't change while it waits.
+    /// </summary>
+    /// <returns>
+    /// Whether the player does then (one gone, or not numbered yet, does at once); when not, <paramref name="left"/> is
+    /// spent.
+    /// </returns>
+    bool WaitForRoom(uint32_t playerID, int32_t most, std::chrono::steady_clock::duration& left);
     /// <summary>Sends the plain <paramref name="message"/> to everyone.</summary>
     void BroadcastMessage(std::span<const uint8_t> message);
     /// <summary>
@@ -692,8 +706,13 @@ private:
     void RTHandleNewGuaranteedMessage(std::shared_ptr<MCFidpMessage> msg, MCFidpPlayer& player);
     /// <summary>Receive pass: the DPID of player number <paramref name="playerNumber"/> (0 when none).</summary>
     uint32_t RTGetIDFromPlayerNumber(int playerNumber);
-    /// <summary>Adds an entry for <paramref name="sendCount"/> to player number <paramref name="playerNumber"/>'s verify.</summary>
+    /// <summary>
+    /// Adds an entry for <paramref name="sendCount"/> to player number <paramref name="playerNumber"/>'s verify, sending
+    /// it first when full.
+    /// </summary>
     void AddVerifyEntry(int32_t playerNumber, uint8_t sendCount);
+    /// <summary>Sends player number <paramref name="playerNumber"/>'s verify, when it has entries, and empties it.</summary>
+    void SendVerify(int32_t playerNumber);
     /// <summary>Resends <paramref name="player"/>'s unverified messages whose delay ran out at <paramref name="now"/>.</summary>
     void UpdatePlayerGuaranteedMessages(MCFidpPlayer& player, uint64_t now);
     /// <summary>Stamps each numbered player's next send count into <paramref name="message"/> for a group send.</summary>

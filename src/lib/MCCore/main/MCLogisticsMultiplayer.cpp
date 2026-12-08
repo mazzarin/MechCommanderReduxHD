@@ -1435,7 +1435,9 @@ auto MCLogistics::CoopSeatsForceText(MCCoopSession& session, int32_t warriors, i
                                  .Part = partNumber,
                                  .Warrior = warriorNumber,
                                  .PartId = MCUnitPartId(*commander, 0, static_cast<int32_t>(place)),
-                                 .Commander = *commander};
+                                 .Commander = *commander,
+                                 .Lance = lance,
+                                 .Beside = lance >= ZoneMarks.Zones};
             std::shared_ptr<MCLogMech> fieldedMech;
             std::shared_ptr<MCLogWarrior> pilot;
             std::shared_ptr<MCLogVehicle> vehicle;

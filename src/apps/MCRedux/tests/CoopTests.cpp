@@ -60,6 +60,7 @@
 #include "mission/MCScenario.h"
 #include "network/MCCoopDrift.h"
 #include "network/MCCoopMessages.h"
+#include "network/MCCoopSeatMessages.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerHandlers.h"
@@ -1084,6 +1085,50 @@ TEST_CASE("co-op drop: a place off open ground moves to the nearest spot that fi
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op lance beside a zone moves
+/// whole (MCNearestGroupMove): not at all when each unit fits where it is, else by the nearest move on MCNearestSpot's
+/// rings at which every unit fits, a unit already on open ground moving with its lance; none past the reach.
+/// </summary>
+TEST_CASE(
+    "co-op drop: a lance off open ground moves whole to the nearest spot where every unit fits, none past the reach")
+{
+    constexpr float Within = 0.01f;
+    constexpr float ApartMeters = 20.0f;
+    constexpr float OpenNorthOfMeters = 12.0f;
+    constexpr float OpenEastOfMeters = 35.0f;
+    // The 15 m ring's first spot 12 m north: its fifth, 60 degrees round (13 m north).
+    constexpr float FoundAtMeters = 15.0f;
+    constexpr float FoundTurn = std::numbers::pi_v<float> / 3.0f;
+    constexpr float ReachMeters = 100.0f;
+    constexpr float ShortReachMeters = 10.0f;
+    const float apart = ApartMeters * WorldUnitsPerMeter;
+    const MCVector3D first(100.0f, 200.0f, 0.0f);
+    const std::array<MCVector3D, 3> lance{first, MCVector3D(first.X + apart, first.Y, 0.0f),
+                                          MCVector3D(first.X + 2.0f * apart, first.Y, 0.0f)};
+    // Open ground past a wall 12 m north, and all of it from 35 m east: the lance's last unit is on it.
+    const auto open = [&](const MCVector3D& spot)
+    {
+        return spot.Y - first.Y >= OpenNorthOfMeters * WorldUnitsPerMeter ||
+               spot.X - first.X >= OpenEastOfMeters * WorldUnitsPerMeter;
+    };
+
+    const auto isNone = [](const std::optional<MCVector3D>& move)
+    { return move.has_value() && move->X == 0.0f && move->Y == 0.0f; };
+
+    CHECK(isNone(MCNearestGroupMove(lance, ReachMeters, [](const MCVector3D&) { return true; })));
+    CHECK(isNone(MCNearestGroupMove({}, ReachMeters, open)));
+    CHECK(open(lance[2]));
+
+    const std::optional<MCVector3D> move = MCNearestGroupMove(lance, ReachMeters, open);
+    REQUIRE(move.has_value());
+    CHECK(std::abs(move->X - std::cos(FoundTurn) * FoundAtMeters * WorldUnitsPerMeter) < Within);
+    CHECK(std::abs(move->Y - std::sin(FoundTurn) * FoundAtMeters * WorldUnitsPerMeter) < Within);
+    CHECK(std::ranges::all_of(lance, [&](const MCVector3D& unit)
+                              { return open(MCVector3D(unit.X + move->X, unit.Y + move->Y, unit.Z)); }));
+    CHECK(!MCNearestGroupMove(lance, ShortReachMeters, open).has_value());
+}
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The room and the door"): a co-op room's packet names its campaign
 /// mission and needs co-op of every game; CHOOSE MAP doesn't list it, and a packet's name says which mission it plays. A
 /// guest asked about one writes it again unless it is as this build writes it.
@@ -1419,6 +1464,8 @@ namespace
     constexpr std::string_view CoopDifficultyPort = "29090";
     /// <summary>Port-only (the workspace's SPEC-coop.md, "Between missions"): the planning screens' test's.</summary>
     constexpr std::string_view CoopScreensPort = "29092";
+    constexpr std::string_view CoopBigSavePort = "29133";
+    constexpr std::string_view CoopBesidePort = "29134";
     constexpr std::string_view CoopHostName = "BOB";
     constexpr std::string_view CoopGuestName = "ANN";
     constexpr std::string_view CoopGameName = "Co-op";
@@ -1450,6 +1497,8 @@ namespace
     constexpr std::string_view CoopGuestScreensFile = "guest-screens";
     /// <summary>The fielded test's guest's word: the units the mission fields from the seats, and its start file.</summary>
     constexpr std::string_view CoopGuestFieldedFile = "guest-fielded";
+    /// <summary>The beside test's guest's word: where the guest's lance beside the mission's zone starts (BesideSeen).</summary>
+    constexpr std::string_view CoopGuestBesideFile = "guest-beside";
     constexpr std::string_view CoopGuestStartFile = "guest-start";
     /// <summary>
     /// The campaign test's guest's word after each mission (its number after the name): its save once it holds the host's
@@ -1489,6 +1538,23 @@ namespace
     constexpr int32_t CoopHostDifficulty = 2;
     constexpr int32_t CoopGuestDifficulty = 0;
     constexpr std::string_view CoopGuestDifficultyFile = "guest-difficulty";
+    /// <summary>
+    /// The 'Mechs the big save's test puts in the host's bay (a stock profile's), and the most guaranteed messages a game
+    /// holds unverified for a player (MCFidpPlayer::IsVerifyListFull's window), which its save passes.
+    /// </summary>
+    constexpr int32_t CoopBigSaveMechs = 48;
+    constexpr std::string_view CoopBigSaveProfile = "PM100100";
+    constexpr size_t CoopMostUnverified = 128;
+    /// <summary>
+    /// The beside test's mission, 1-2 (the campaign's second): its one zone is in a forest clearing its briefing has the
+    /// force burn its way out of, and the places beside the zone are outside the clearing but for the last. The key of
+    /// its kept campaign's second seat, which the guest takes as a newcomer.
+    /// </summary>
+    constexpr std::string_view CoopBesideMission = "mis0102";
+    constexpr int32_t CoopBesideMissionIndex = 1;
+    /// <summary>The unit of 1-2's own its players' first commander has besides its seat's.</summary>
+    constexpr size_t CoopBesideHostMissionUnits = 1;
+    constexpr std::string_view CoopBesideAwayKey = "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3";
     /// <summary>
     /// Each game's own seat in its planning, as piece 1's two-seat deal of START0 gives it: the host's seat 0 and the
     /// guest's seat 1 (CoopSeatText).
@@ -1734,12 +1800,12 @@ namespace
     /// <summary>
     /// The mission as co-op loads it: its own units under the computer commanders, each where the mission's number
     /// finds it; each player's units under its commander, at passable places, the guest's lance beside the mission's one
-    /// zone.
+    /// zone. The host's commander has <paramref name="hostMissionUnits"/> of the mission's own besides its seat's.
     /// </summary>
-    void CheckCoopLoaded()
+    void CheckCoopLoaded(std::string_view mission = CoopMission, size_t hostMissionUnits = 0)
     {
         CHECK(MCCoopIds::InForce());
-        const std::map<int32_t, int32_t> missionParts = MissionComputerParts(CoopMission);
+        const std::map<int32_t, int32_t> missionParts = MissionComputerParts(mission);
         REQUIRE(!missionParts.empty());
 
         for (const auto& [partId, commander] : missionParts)
@@ -1771,7 +1837,7 @@ namespace
                                          mover->GetPosition().X, mover->GetPosition().Y);
             }
 
-            CHECK_EQ(units, CoopChassis(player).size());
+            CHECK_EQ(units, CoopChassis(player).size() + (player == 0 ? hostMissionUnits : 0));
         }
     }
 
@@ -1806,11 +1872,15 @@ namespace
         Difficulty,
         /// <summary>Port-only ("Between missions"): the seats, then the guest's moves on its planning screens.</summary>
         Screens,
+        /// <summary>The host's kept campaign, a save of more pieces than a player may hold unverified, the guest seated.</summary>
+        BigSave,
+        /// <summary>The host's kept campaign at 1-2, the guest's lance beside its one zone: where it starts.</summary>
+        Beside,
     };
 
-    constexpr std::array<std::string_view, 14> CoopPlayNames{
-        "load",     "scripted",  "lossy",  "seats",       "orders", "newer",      "fielded",
-        "campaign", "host-drop", "resend", "destruction", "revive", "difficulty", "screens"};
+    constexpr std::array<std::string_view, 16> CoopPlayNames{
+        "load",      "scripted", "lossy",       "seats",  "orders",     "newer",   "fielded",  "campaign",
+        "host-drop", "resend",   "destruction", "revive", "difficulty", "screens", "big-save", "beside"};
 
     std::string_view NameOf(MCCoopPlay play)
     {
@@ -2050,6 +2120,32 @@ namespace
     {
         const MCCoopUnitState state = MCCoopStateOf(mover, 0);
         return std::ranges::fold_left(state.Armor, 0.0f, std::plus{});
+    }
+
+    /// <summary>Where co-op unit <paramref name="unit"/> starts: its part's place as the mission loaded it.</summary>
+    MCVector3D StartOf(const MCCoopFielded& unit)
+    {
+        REQUIRE(Scenario() != nullptr);
+        REQUIRE((unit.Part >= 1 && static_cast<size_t>(unit.Part) < Scenario()->Parts.size()));
+        const std::array<float, 3>& at = Scenario()->Parts[static_cast<size_t>(unit.Part)].Position;
+        return MCVector3D(at[0], at[1], at[2]);
+    }
+
+    /// <summary>Where each unit of a lance beside the mission's zones starts, by its number: "part x y" a line.</summary>
+    std::string BesideSeen()
+    {
+        std::string seen;
+
+        for (const MCCoopFielded& unit : CoopSessionHeld().Fielded)
+        {
+            if (unit.Beside)
+            {
+                const MCVector3D at = StartOf(unit);
+                seen += std::format("{} {:.1f} {:.1f}\n", unit.PartId, at.X, at.Y);
+            }
+        }
+
+        return seen;
     }
 
     /// <summary>
@@ -3808,8 +3904,11 @@ namespace
         MCTwoGames::PlayTo("the host's campaign", HoldsHostsCampaign);
         SayBytes(folder / CoopGuestSaveFile, CoopSaveMade());
 
-        if (play == MCCoopPlay::Newer)
+        // In the room until the host has seen this game seated and compared the saves (leaving at once, its seat could
+        // go before the host looked).
+        if (play == MCCoopPlay::BigSave || play == MCCoopPlay::Newer)
         {
+            MCTwoGames::PlayTo("the host's test's end", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
             return;
         }
 
@@ -3855,7 +3954,15 @@ namespace
         }
 
         IntoTheCoopMission(1);
-        CheckCoopLoaded();
+
+        if (play == MCCoopPlay::Beside)
+        {
+            CheckCoopLoaded(CoopBesideMission, CoopBesideHostMissionUnits);
+        }
+        else
+        {
+            CheckCoopLoaded();
+        }
 
         if (play == MCCoopPlay::Fielded)
         {
@@ -3868,6 +3975,12 @@ namespace
         if (play == MCCoopPlay::Difficulty)
         {
             MCTwoGames::Say(folder / CoopGuestDifficultyFile, DifficultySeen());
+            return;
+        }
+
+        if (play == MCCoopPlay::Beside)
+        {
+            MCTwoGames::Say(folder / CoopGuestBesideFile, BesideSeen());
             return;
         }
 
@@ -3890,6 +4003,45 @@ namespace
         const MCScriptedRun run =
             PlayScripted(MCTwoGames::PacedFrame, [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
         MCTwoGames::Say(folder / CoopGuestOutcomeFile, AskedLine(MultiPlayer()->CoopCheck.Asked) + Outcome(run));
+    }
+
+    /// <summary>
+    /// The host's checks of the beside test, 1-2 loaded on both games: each of the guest's units, its lance beside the
+    /// mission's one zone, starts on open ground that walks to the host's first unit (in the zone's forest clearing,
+    /// not outside it), and the guest's game starts them at the same places (in
+    /// <paramref name="folder"/>, as it said them).
+    /// </summary>
+    void CheckBeside(const std::filesystem::path& folder)
+    {
+        const std::vector<MCCoopFielded>& fielded = CoopSessionHeld().Fielded;
+        const auto host = std::ranges::find_if(fielded, [](const MCCoopFielded& unit) { return unit.Lance == 0; });
+        REQUIRE(host != fielded.end());
+        const MCVector3D hostStart = StartOf(*host);
+        size_t beside = 0;
+
+        for (const MCCoopFielded& unit : fielded)
+        {
+            if (!unit.Beside)
+            {
+                continue;
+            }
+
+            MCTest::Scope scope(std::format("the guest's unit {}", unit.PartId));
+            beside++;
+            CHECK_EQ(unit.Seat, size_t{1});
+            const MCVector3D start = StartOf(unit);
+            const auto [row, col] = MCTestGame::CellAt(start);
+            CHECK(MCTestGame::CellPassable(row, col));
+            CHECK(GlobalMoveMap().Connects(hostStart, start));
+        }
+
+        CHECK_EQ(beside, CoopChassis(1).size());
+        const std::string ours = BesideSeen();
+        std::cout << ours;
+        const std::filesystem::path theirsFile = folder / CoopGuestBesideFile;
+        MCTwoGames::PlayTo("the guest's lance", [&theirsFile] { return std::filesystem::exists(theirsFile); });
+        std::ifstream theirs(theirsFile);
+        CHECK_EQ(std::string(std::istreambuf_iterator<char>(theirs), {}), ours);
     }
 
     /// <summary>
@@ -3990,6 +4142,47 @@ namespace
             kept = campaign.Id;
         }
 
+        // The beside test: the host keeps a campaign at 1-2, START0 dealt between its seat and one the guest takes.
+        if (play == MCCoopPlay::Beside)
+        {
+            MCCoopCampaign campaign;
+            REQUIRE(campaign.Seat(MCCoopSeatKey(), CoopHostName, 0).has_value());
+            REQUIRE(campaign.Seat(CoopBesideAwayKey, CoopGuestName, 1).has_value());
+            REQUIRE(campaign.DealStart(CoopStartFile));
+            // Its image holds the logistics' mission, which the room's planning then loads: 1-2's.
+            campaign.Mission = CoopBesideMissionIndex;
+            const int32_t mission = std::exchange(GlobalLog()->CurrentMission, CoopBesideMissionIndex);
+            const std::expected<std::vector<uint8_t>, std::string> image = campaign.Image();
+            GlobalLog()->CurrentMission = mission;
+            REQUIRE(image.has_value());
+            REQUIRE_EQ(MCCoopCampaign::KeepCopy(*image), MCCoopKept::Kept);
+            kept = campaign.Id;
+        }
+
+        // The big save's test: the host keeps a campaign whose seat has CoopBigSaveMechs stock 'Mechs more in its bay, a
+        // save of more pieces than the guest may hold unverified, which the guest is sent when seated.
+        if (play == MCCoopPlay::BigSave)
+        {
+            MCCoopCampaign campaign;
+            REQUIRE(campaign.Seat(MCCoopSeatKey(), CoopHostName, 0).has_value());
+            REQUIRE(campaign.DealStart(CoopStartFile));
+            {
+                const MCCoopSeatInUse inUse(campaign.Seats[0].Company);
+
+                for (int32_t mech = 0; mech < CoopBigSaveMechs; mech++)
+                {
+                    REQUIRE(GlobalLog()->MechList->AddMech(CoopBigSaveProfile, false, true, true) != nullptr);
+                }
+            }
+
+            const std::expected<std::vector<uint8_t>, std::string> image = campaign.Image();
+            REQUIRE(image.has_value());
+            CHECK(MCCoopImageMessages(MCMPMessageType::CoopSave, MCCoopImageHead{}, *image).size() >
+                  CoopMostUnverified);
+            REQUIRE_EQ(MCCoopCampaign::KeepCopy(*image), MCCoopKept::Kept);
+            kept = campaign.Id;
+        }
+
         MCTestGuest::OpenLan();
         MCTestGuest::HostFromLan(std::format("127.0.0.1:{}", port), CoopHostName, CoopGameName, CoopPlayers);
         MCTwoGames::PlayTo("the room", MCTestGuest::InRoom);
@@ -4051,11 +4244,24 @@ namespace
         const std::expected<std::vector<uint8_t>, std::string> keptSave = MCCoopCampaign::ReadCopy(session.Campaign.Id);
         CHECK((keptSave.has_value() && *keptSave == hostSave));
 
+        // The big save reached the guest whole (its save is the host's, above), the guest still in the game.
+        if (play == MCCoopPlay::BigSave)
+        {
+            const std::shared_ptr<MCFidpPlayer> stayed = manager.GetPlayer(guest);
+            CHECK((stayed != nullptr && stayed->HasPlayerNumber));
+            // The guest stays in the room until this game's checks are done.
+            ended.Say();
+            CHECK(ann.Passed());
+            return;
+        }
+
         // The guest's newer copy is the one the room plays: the host's seat as marked in it.
         if (play == MCCoopPlay::Newer)
         {
             CHECK(session.Campaign.Serial >= CoopNewerSerial);
             CHECK_EQ(session.Campaign.Seats[0].Company.ResourcePoints, CoopNewerMark);
+            // The guest stays in the room until this game's checks are done.
+            ended.Say();
             CHECK(ann.Passed());
             return;
         }
@@ -4133,7 +4339,16 @@ namespace
         }
 
         IntoTheCoopMission(0);
-        CheckCoopLoaded();
+
+        if (play == MCCoopPlay::Beside)
+        {
+            CheckCoopLoaded(CoopBesideMission, CoopBesideHostMissionUnits);
+        }
+        else
+        {
+            CheckCoopLoaded();
+        }
+
         const std::filesystem::path guestUnits = folder.Path() / CoopGuestUnitsFile;
         MCTwoGames::PlayTo("the guest's units", [&guestUnits] { return std::filesystem::exists(guestUnits); });
         std::ifstream theirs(guestUnits);
@@ -4154,6 +4369,13 @@ namespace
                                { return std::filesystem::exists(guestDifficulty) || ann.Ended(); });
             std::ifstream said(guestDifficulty);
             CHECK_EQ(std::string(std::istreambuf_iterator<char>(said), {}), expected);
+            CHECK(ann.Passed());
+            return;
+        }
+
+        if (play == MCCoopPlay::Beside)
+        {
+            CheckBeside(folder.Path());
             CHECK(ann.Passed());
             return;
         }
@@ -4327,6 +4549,30 @@ TEST_CASE_ISOLATED("game: co-op campaign: a guest's newer copy of the host's cam
 TEST_CASE_ISOLATED("game: co-op campaign: every game plays the mission at the host's difficulty, never its own")
 {
     PlayCoop(CoopDifficultyPort, MCCoopPlay::Difficulty);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): two games load 1-2 of a kept co-op
+/// campaign; the guest's lance, beside the mission's one zone, moves whole to open ground that walks to the host's
+/// lance in the zone's forest clearing, the same on both games. Unit by unit, its places outside the clearing stayed
+/// there, cut off from the host's lance by the forest it must burn through, and only its last was in the clearing.
+/// bertbargo1-YES's MechCommanderCoop first found 1-2's lances beside the zone off open ground.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op drop: a lance beside a zone starts whole on open ground the host's lance walks to")
+{
+    PlayCoop(CoopBesidePort, MCCoopPlay::Beside);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the host hosts a kept campaign whose save
+/// is more pieces than the 128 guaranteed messages a game holds unverified for a player (48 'Mechs more in its bay); the
+/// guest joining is seated and sent it, each piece once the guest has room for it: the guest stays in the game and
+/// both games hold the same save. Sent in one frame, 1998's linkup removed the guest at the 129th piece. The fan co-op
+/// fork (bertbargo1-YES's MechCommanderCoop) found such saves.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op campaign: a save of more pieces than a guest may hold unverified reaches it whole")
+{
+    PlayCoop(CoopBigSavePort, MCCoopPlay::BigSave);
 }
 
 /// <summary>

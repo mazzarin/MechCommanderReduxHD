@@ -4,6 +4,7 @@
 
 #include <functional>
 #include <optional>
+#include <span>
 
 class MCFile;
 class MCGameObject;
@@ -226,6 +227,15 @@ public:
 /// </summary>
 std::optional<MCVector3D> MCNearestSpot(const MCVector3D& point, float meters,
                                         const std::function<bool(const MCVector3D&)>& fits);
+
+/// <summary>
+/// The nearest move of <paramref name="group"/>, whole, that puts each of its points where <paramref name="fits"/>: none
+/// (a zero move) when they all fit where they are, else the move of its first point to the first spot of
+/// <see cref="MCNearestSpot"/>'s rings out to <paramref name="meters"/> at which every point fits; none when no such move
+/// is within reach.
+/// </summary>
+std::optional<MCVector3D> MCNearestGroupMove(std::span<const MCVector3D> group, float meters,
+                                             const std::function<bool(const MCVector3D&)>& fits);
 
 /// <summary>The gap between <see cref="MCNearestSpot"/>'s rings, and how many spots each has.</summary>
 inline constexpr float MCSpotRingMeters = 5.0f;

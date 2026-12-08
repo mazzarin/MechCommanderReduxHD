@@ -176,6 +176,8 @@ public:
 
     /// <summary>The area of a tile, -1 for none (or off the map).</summary>
     int32_t CalcArea(int32_t tileR, int32_t tileC) const;
+    /// <summary>The area of the tile <paramref name="at"/> is on (CalcArea), -1 for none.</summary>
+    int32_t AreaAt(MCVector3D at) const;
 
     /// <summary>The doors of an area.</summary>
     std::span<MCDoorInfo> AreaDoors(int32_t area);
@@ -193,6 +195,12 @@ public:
     /// <summary>As <see cref="CalcPath(int32_t, int32_t, std::span{MCGlobalPathStep})"/>, between the areas of two
     /// positions.</summary>
     int32_t CalcPath(MCVector3D start, MCVector3D goal, std::span<MCGlobalPathStep> path);
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): whether a unit at
+    /// <paramref name="start"/> walks to <paramref name="goal"/> as the doors stand: both in one area, or a door path
+    /// between their areas (CalcPath gives none, 0 steps, within one area too). Never from or to no area.
+    /// </summary>
+    bool Connects(MCVector3D start, MCVector3D goal);
     /// <summary>The number of steps between two areas, from the path cost table.</summary>
     int32_t GetPathCost(int32_t startArea, int32_t goalArea) const;
     void CloseDoor(int32_t door);

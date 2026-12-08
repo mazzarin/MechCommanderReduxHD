@@ -25,14 +25,35 @@ namespace
 
     /// <summary>The "removed from the game" message type.</summary>
     constexpr uint16_t PlayerRemovedType = static_cast<uint16_t>(MCLinkupMessageType::PlayerRemoved);
+
+    /// <summary>The most entries one verify holds: 1998's, which every game reads.</summary>
+    constexpr uint8_t MostVerifyEntries = 0x28;
 }
 
 void MCSessionManager::AddVerifyEntry(int32_t playerNumber, uint8_t sendCount)
 {
     MCFIVerifyMessage& verify = _VerifyMessages[playerNumber];
+
+    // OB-282 (fixed): a full verify goes at once and the next entries begin another (RTHandleNewGuaranteedMessage).
+    if (verify.Count >= MostVerifyEntries)
+    {
+        SendVerify(playerNumber);
+    }
+
     verify.Entries[verify.Count].Clear();
     verify.Entries[verify.Count].SendCount[playerNumber] = sendCount;
     verify.Count++;
+}
+
+void MCSessionManager::SendVerify(int32_t playerNumber)
+{
+    MCFIVerifyMessage& verify = _VerifyMessages[playerNumber];
+
+    if (verify.Count != 0)
+    {
+        SendPlainMessage(RTGetIDFromPlayerNumber(playerNumber), LinkupBytes(verify, verify.WireSize()));
+        verify.Count = 0;
+    }
 }
 
 void MCSessionManager::ProcessMessages()
@@ -179,12 +200,7 @@ int MCSessionManager::ReceiveThread()
 
     for (int32_t i = 0; i < MaxLinkupPlayers; i++)
     {
-        MCFIVerifyMessage& verify = _VerifyMessages[i];
-
-        if (verify.Count != 0)
-        {
-            SendPlainMessage(RTGetIDFromPlayerNumber(i), LinkupBytes(verify, verify.WireSize()));
-        }
+        SendVerify(i);
     }
 
     return 0;
@@ -374,15 +390,14 @@ void MCSessionManager::RTHandleNewGuaranteedMessage(std::shared_ptr<MCFidpMessag
         return;
     }
 
-    bool stored = false;
+    // OB-282 (fixed): every guaranteed message from the player is taken, however many arrived in this pass (a full
+    // verify goes at once and another begins: AddVerifyEntry). The original took 0x28, a verify's worth, and refused the
+    // rest, which their sender sent again 1.5 s later; a sender's next burst then found more than the 128 it holds
+    // unverified and removed the receiver from the game. Each verify still holds at most 0x28 entries, read entry by
+    // entry by every game (older builds, MCX.EXE). First found by bertbargo1-YES's MechCommanderCoop.
+    AddVerifyEntry(player.PlayerNumber, sendCount);
 
-    if (_VerifyMessages[player.PlayerNumber].Count < 0x28)
-    {
-        AddVerifyEntry(player.PlayerNumber, sendCount);
-        stored = player.HandleIncomingMessage(msg, sendCount);
-    }
-
-    if (!stored)
+    if (!player.HandleIncomingMessage(msg, sendCount))
     {
         AddMessageToEmptyQueue(std::move(msg));
     }
