@@ -3,6 +3,8 @@
 
 #include "lib/MCFitIniFile.h"
 #include "lib/MCRandomId.h"
+#include "platform/MCFileSystem.h"
+#include <filesystem>
 #include <format>
 #include <optional>
 #include <string>
@@ -21,10 +23,21 @@ namespace
     /// <summary>The log has said this run's ID isn't kept (once a run).</summary>
     bool UnkeptSaid = false;
 
-    /// <summary>The ID internet.cfg holds, if it can be read and holds one.</summary>
-    std::optional<std::string> KeptId()
+    /// <summary>
+    /// Port-only (Redux HD): internet.cfg in the user folder, by its full path. Never the install's: a copy whose user
+    /// folder held none yet read the install's (the user folder's fallback for any file), which every copy sharing the
+    /// install read too, and lost it when it went (8 Dec: test runs made and removed one in the shared test install, and
+    /// the co-op games beside them changed their seat keys mid-campaign).
+    /// </summary>
+    std::string CopyPath()
     {
-        if (MCFitIniFile file; file.Open(CopyFile) == 0 && file.SeekBlock(CopyBlock) == 0)
+        return MCFileSystem::ToUtf8(MCFileSystem::UserRoot() / MCFileSystem::FromUtf8(CopyFile));
+    }
+
+    /// <summary>The ID <paramref name="path"/> (internet.cfg) holds, if it can be read and holds one.</summary>
+    std::optional<std::string> KeptId(const std::string& path)
+    {
+        if (MCFitIniFile file; file.Open(path) == 0 && file.SeekBlock(CopyBlock) == 0)
         {
             if (MCFitResult<std::string> id = file.Read<std::string>(IdEntry); id.has_value() && MCIsRandomId(*id))
             {
@@ -35,12 +48,12 @@ namespace
         return std::nullopt;
     }
 
-    /// <summary>Writes <paramref name="id"/> in internet.cfg: 0, or why the file couldn't be made.</summary>
-    int32_t WriteId(std::string_view id)
+    /// <summary>Writes <paramref name="id"/> in <paramref name="path"/> (internet.cfg): 0, or why it couldn't be made.</summary>
+    int32_t WriteId(const std::string& path, std::string_view id)
     {
         MCFitIniFile file;
 
-        if (const int32_t result = file.Create(CopyFile); result != 0)
+        if (const int32_t result = file.Create(path); result != 0)
         {
             return result;
         }
@@ -54,7 +67,9 @@ namespace
 
 std::string MCInternetCopyId()
 {
-    if (std::optional<std::string> kept = KeptId(); kept.has_value())
+    const std::string path = CopyPath();
+
+    if (std::optional<std::string> kept = KeptId(path); kept.has_value())
     {
         RunsOwn.reset();
         return std::move(*kept);
@@ -65,9 +80,9 @@ std::string MCInternetCopyId()
     // made but not written (a full disk, a quota) holds none.
     std::string id = RunsOwn.value_or(MCRandomId());
     RunsOwn = id;
-    const int32_t written = WriteId(id);
+    const int32_t written = WriteId(path, id);
 
-    if (KeptId() == id)
+    if (KeptId(path) == id)
     {
         RunsOwn.reset();
         return id;

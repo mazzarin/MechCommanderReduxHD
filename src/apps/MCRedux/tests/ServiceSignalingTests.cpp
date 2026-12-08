@@ -1,7 +1,9 @@
 #include "stdafx.h"
 #include "MCFileSizeLimit.h"
+#include "MCScratchFolder.h"
 #include "MCTest.h"
 #include "lib/MCRandomId.h"
+#include "main/MCGameContext.h"
 #include "network/MCInternetCopy.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCServiceSignaling.h"
@@ -56,6 +58,48 @@ namespace
 
     /// <summary>A dropped socket tries to come back at once, and its place waits long past the test.</summary>
     const MCServiceComeback AtOnce{.PlaceKept = std::chrono::hours(1), .Tries = {}};
+
+    /// <summary>The internet copy tests' scratch folders' group (MCScratchFolder), and the file the copy's ID is kept in.</summary>
+    constexpr std::string_view CopyTestsGroup = "mc_tests_internet_copy";
+    constexpr std::string_view CopyFile = "internet.cfg";
+
+    /// <summary>
+    /// An internet copy test's own install and user folders, in a game context of its own, for the scope's length:
+    /// internet.cfg made and removed there. A test process with no user folder of its own made and removed it in the
+    /// shared test install, where a game running beside it, its user folder holding none yet, read it as its own: its
+    /// co-op seat key changed when the file went (8 Dec, the co-op campaign tests' rematch under the whole suite).
+    /// </summary>
+    class MCCopyFolders
+    {
+    public:
+        explicit MCCopyFolders(std::string_view name) : _Folder(CopyTestsGroup, name)
+        {
+            std::filesystem::create_directories(Install());
+            std::filesystem::create_directories(User());
+            _Scope.Context().SetFiles(std::make_unique<MCDiskFileSource>());
+            MCFileSystem::SetGameRoot(Install());
+            MCFileSystem::SetUserRoot(User());
+        }
+
+        MCCopyFolders(const MCCopyFolders&) = delete;
+        MCCopyFolders& operator=(const MCCopyFolders&) = delete;
+
+        /// <summary>The install and user folders, and the user folder's internet.cfg.</summary>
+        std::filesystem::path Install() const { return _Folder.Path() / "install"; }
+        std::filesystem::path User() const { return _Folder.Path() / "user"; }
+        std::filesystem::path File() const { return User() / CopyFile; }
+
+    private:
+        MCScratchFolder _Folder;
+        MCTestContextScope _Scope;
+    };
+
+    /// <summary>The whole of <paramref name="file"/>, or nothing if it can't be read.</summary>
+    std::string FileText(const std::filesystem::path& file)
+    {
+        std::ifstream in(file, std::ios::binary);
+        return {std::istreambuf_iterator<char>(in), {}};
+    }
 
     /// <summary>
     /// The service's end of a scripted socket, which the test plays: what the game sent, what arrives for it, its state.
@@ -995,9 +1039,8 @@ TEST_CASE("service signaling: the host removes its guest, and a removed copy hea
 
 TEST_CASE("internet copy: an ID made once and kept in internet.cfg, and one that isn't an ID made again")
 {
-    const std::filesystem::path file = MCFileSystem::UserRoot() / "internet.cfg";
-    std::error_code error;
-    std::filesystem::remove(file, error);
+    const MCCopyFolders folders("kept");
+    const std::filesystem::path file = folders.File();
 
     const std::string id = MCInternetCopyId();
     CHECK(MCIsRandomId(id));
@@ -1009,7 +1052,30 @@ TEST_CASE("internet copy: an ID made once and kept in internet.cfg, and one that
     CHECK(MCIsRandomId(again));
     CHECK(again != id);
     CHECK_EQ(MCInternetCopyId(), again);
-    std::filesystem::remove(file, error);
+}
+
+/// <summary>
+/// Port-only (Redux HD): the copy's ID is its user folder's internet.cfg alone. An install's, which every copy sharing
+/// the install would read as its own, is neither read nor written (test runs made and removed internet.cfg in the shared
+/// test install, and the co-op games beside them, their user folders holding none yet, read it and changed their seat
+/// keys when it went).
+/// </summary>
+TEST_CASE("internet copy: the ID is the user folder's alone, never the install's")
+{
+    const MCCopyFolders folders("install");
+    // An install's internet.cfg, made as a copy whose user folder is the install would make it.
+    MCFileSystem::SetUserRoot(folders.Install());
+    const std::string installs = MCInternetCopyId();
+    const std::string installed = FileText(folders.Install() / CopyFile);
+    REQUIRE(!installed.empty());
+
+    MCFileSystem::SetUserRoot(folders.User());
+    const std::string id = MCInternetCopyId();
+    CHECK(MCIsRandomId(id));
+    CHECK(id != installs);
+    CHECK(std::filesystem::is_regular_file(folders.File()));
+    CHECK_EQ(MCInternetCopyId(), id);
+    CHECK_EQ(FileText(folders.Install() / CopyFile), installed);
 }
 
 /// <summary>
@@ -1019,9 +1085,9 @@ TEST_CASE("internet copy: an ID made once and kept in internet.cfg, and one that
 TEST_CASE(
     "internet copy: a run that can't keep its ID has the same one at every ask, kept once the file can be written")
 {
-    const std::filesystem::path file = MCFileSystem::UserRoot() / "internet.cfg";
+    const MCCopyFolders folders("unkept");
+    const std::filesystem::path file = folders.File();
     std::error_code error;
-    std::filesystem::remove(file, error);
     REQUIRE(std::filesystem::create_directory(file));
 
     const std::string id = MCInternetCopyId();
@@ -1034,7 +1100,6 @@ TEST_CASE(
     CHECK_EQ(MCInternetCopyId(), id);
     CHECK(std::filesystem::is_regular_file(file));
     CHECK_EQ(MCInternetCopyId(), id);
-    std::filesystem::remove(file, error);
 }
 
 #if !defined(_WIN32)
@@ -1045,9 +1110,8 @@ TEST_CASE(
 /// </summary>
 TEST_CASE_ISOLATED("internet copy: a run whose internet.cfg is made but not written keeps its ID until it's read back")
 {
-    const std::filesystem::path file = MCFileSystem::UserRoot() / "internet.cfg";
-    std::error_code error;
-    std::filesystem::remove(file, error);
+    const MCCopyFolders folders("unwritten");
+    const std::filesystem::path file = folders.File();
     // The file's header fits; its ID doesn't.
     constexpr rlim_t FullAt = 10;
     std::string id;
@@ -1065,6 +1129,5 @@ TEST_CASE_ISOLATED("internet copy: a run whose internet.cfg is made but not writ
     // With room on the disk, the run's ID is kept in the file, and read from it.
     CHECK_EQ(MCInternetCopyId(), id);
     CHECK_EQ(MCInternetCopyId(), id);
-    std::filesystem::remove(file, error);
 }
 #endif
