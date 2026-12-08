@@ -1626,7 +1626,7 @@ void MCPurchaseClassic::PaintStoreRow(MCPainter& painter, const MCStoreRow& row)
     }
 }
 
-void MCPurchaseClassic::PaintPane(MCPainter& painter)
+void MCPurchaseClassic::PaintPane(MCPainter& painter, int emblemShift)
 {
     const std::vector<MCStoreRow> rows = StoreRows();
     _StoreScroll.SetRowHeight(rows.empty() ? 0 : StoreRowHeight);
@@ -1641,7 +1641,7 @@ void MCPurchaseClassic::PaintPane(MCPainter& painter)
     const bool pilots = _StoreTab == MCTab::Pilots;
     const int contentWidth = pilots && _PilotsNarrowed ? NarrowedWidth : StoreContentWidth;
     MCPainter pane = painter.Clipped(StoreLeft, StoreTop, StoreWidth, StoreHeight);
-    pane.Picture(StoreLeft, StoreTop, StoreBackgroundWidth, StoreBackgroundHeight, StoreBackground);
+    pane.Picture(StoreLeft + emblemShift, StoreTop, StoreBackgroundWidth, StoreBackgroundHeight, StoreBackground);
     MCPainter view =
         pane.Clipped(StoreLeft, StoreTop, contentWidth, StoreHeight).At(StoreLeft, StoreTop - _StoreScroll.Offset());
 

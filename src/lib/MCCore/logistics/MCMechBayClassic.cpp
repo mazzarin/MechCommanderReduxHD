@@ -230,6 +230,7 @@ void MCMechBayClassic::SetUp()
 {
     _Carry.reset();
     _Knob.reset();
+    _ButtonHeld.reset();
     _Grabbed = MCGrab::None;
     const std::shared_ptr<MCLogistics> log = GlobalLog();
     const int32_t tab = log != nullptr ? log->CurrentInvTab : 0;
@@ -250,6 +251,7 @@ void MCMechBayClassic::OnHide()
 {
     // A column held is let go: its arrow drawn up again, its slider no longer following when the page comes back.
     _Knob.reset();
+    _ButtonHeld.reset();
     _Grabbed = MCGrab::None;
     _Inventory.Scroll().Release(false);
     _UnitScroll.Release(false);
@@ -349,6 +351,12 @@ bool MCMechBayClassic::ForceFullWithOneMore() const
 void MCMechBayClassic::Mouse(int kind, int x, int y, int button)
 {
     _MouseY = y;
+
+    // A row's button is drawn up again as the mouse button that pressed it comes up (1998's HandleDrop, DrawButtons).
+    if (kind == MouseRelease && _ButtonHeld.has_value() && button == _ButtonHeld->MouseButton)
+    {
+        _ButtonHeld.reset();
+    }
 
     // What holds the mouse first: a carry, a knob, a scroll column held.
     if (_Carry.has_value())
@@ -813,10 +821,14 @@ void MCMechBayClassic::MechRowMouse(int kind, int x, int y, int button, const st
 
     if (Within(localY, RepairRows) && MCMechBay::StructureDamaged(*mech))
     {
+        _ButtonHeld =
+            MCButtonHeld{.Mech = mech, .Button = MCClassicParts::MCRepairButton::Repair, .MouseButton = button};
         RepairAll(mech);
     }
     else if (Within(localY, RefitRows) && MCMechBay::ItemsDamaged(*mech))
     {
+        _ButtonHeld =
+            MCButtonHeld{.Mech = mech, .Button = MCClassicParts::MCRepairButton::Refit, .MouseButton = button};
         RefitAll(mech);
     }
 }
@@ -889,6 +901,8 @@ void MCMechBayClassic::RepairAll(const std::shared_ptr<MCLogMech>& mech)
 
     if (MCMechBay::RepairAll(*mech))
     {
+        // The message takes the button's release.
+        _ButtonHeld.reset();
         _Host.ShowMessage(GameString(ShortOfPointsMessage));
         PlayLogSound(RefusedSound);
     }
@@ -906,7 +920,8 @@ void MCMechBayClassic::RefitAll(const std::shared_ptr<MCLogMech>& mech)
         return;
     }
 
-    // The parts with no spare: the question whether they come off.
+    // The parts with no spare: the question whether they come off (which takes the button's release).
+    _ButtonHeld.reset();
     PlayLogSound(RefusedSound);
     // The page and its host's question live and go together (MCCampaignClassic holds both).
     _Host.ShowRefit(std::move(missing),
@@ -1281,13 +1296,15 @@ void MCMechBayClassic::PaintMechRow(MCPainter& painter, const std::shared_ptr<MC
 
     const MCClassicParts::MCRepairLook look{
         .Selected = SelectedMech() == mech,
+        .Pressed = _ButtonHeld.has_value() && _ButtonHeld->Mech.lock() == mech ? _ButtonHeld->Button
+                                                                               : MCClassicParts::MCRepairButton::None,
         .PilotLifted = _Carry.has_value() && _Carry->Pilot && _Carry->Mech == mech,
     };
 
     MCClassicParts::PaintRepairRow(painter, *mech, look, row.List, lists);
 }
 
-void MCMechBayClassic::PaintPane(MCPainter& painter)
+void MCMechBayClassic::PaintPane(MCPainter& painter, int emblemShift)
 {
     const std::vector<MCUnit> units = Units();
     _UnitScroll.SetRowHeight(units.empty() ? 0 : UnitRowHeight);
@@ -1300,7 +1317,7 @@ void MCMechBayClassic::PaintPane(MCPainter& painter)
 
     // The emblem under the rows, then the rows in the content's view, then the column.
     MCPainter pane = painter.Clipped(UnitsLeft, UnitsTop, UnitsWidth, UnitsHeight);
-    pane.Picture(UnitsLeft, UnitsTop, UnitsBackgroundWidth, UnitsBackgroundHeight, UnitsBackground);
+    pane.Picture(UnitsLeft + emblemShift, UnitsTop, UnitsBackgroundWidth, UnitsBackgroundHeight, UnitsBackground);
     MCPainter view = pane.Clipped(UnitsLeft, UnitsTop, UnitsContentWidth, UnitsHeight)
                          .At(UnitsLeft, UnitsTop - _UnitScroll.Offset());
 

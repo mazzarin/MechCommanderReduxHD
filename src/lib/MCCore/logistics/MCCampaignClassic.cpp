@@ -35,6 +35,7 @@ namespace
 
     /// <summary>Release 12's palette entries for the parts the page painted itself.</summary>
     constexpr uint8_t Black = 0x10;
+    constexpr uint8_t Wiped = 0x00;
     constexpr uint8_t TickerBack = 0xed;
     constexpr uint8_t IconEdge = 0xea;
 
@@ -92,6 +93,19 @@ namespace
     constexpr uint32_t TooHeavyBetty = 0;
     constexpr uint32_t LaunchRefusedBetty = 0x1b;
     constexpr uint32_t IncomingBetty = 0x1a;
+
+    /// <summary>
+    /// Release 12's slide between pages (MCLogistics::Transition): its place over the screen's right part, its time, its
+    /// sound; a pane's picture with its emblem in place or a pixel right (PaneSlide's backX).
+    /// </summary>
+    constexpr int SlideX = 0xd3;
+    constexpr int SlideY = 0x10;
+    constexpr int SlideWidth = 0x1ab;
+    constexpr int SlideHeight = 0x1ce;
+    constexpr uint64_t SlideMs = 250;
+    constexpr uint32_t SlideSound = 0x36;
+    constexpr int EmblemInPlace = 0;
+    constexpr int EmblemShifted = 1;
 
     /// <summary>BRIEFING's pictures and places (release 12's MCBriefingScreen).</summary>
     constexpr std::string_view Background = "art:logart/lsbbk00";
@@ -348,6 +362,7 @@ void MCCampaignClassic::Bind(MCRmlModel& model)
     model.Value("c_movie_shown", _MovieShown);
     model.Value("c_movie_height", _MovieHeight);
     MCPainter::Bind(model, "c_icon", _Icon);
+    MCPainter::Bind(model, "c_slide", _SlideDrawn);
     MCPainter::Bind(model, "c_dialog", _DialogDrawn);
 
     const auto argument = [](const Rml::VariantList& arguments, size_t at)
@@ -385,6 +400,8 @@ void MCCampaignClassic::SetUp(MCTab tab)
         _MissionScroll.Show(_MissionHeight + MissionBottom, false);
     }
 
+    // Set up afresh (release 12's SetUp*Screen(false)): shown at once.
+    _Slide.reset();
     ShowPage(tab);
 }
 
@@ -425,6 +442,7 @@ void MCCampaignClassic::ShowPage(MCTab tab)
 void MCCampaignClassic::OnHide()
 {
     StopMovie();
+    _Slide.reset();
     _Purchase.OnHide();
     _MechBay.OnHide();
     _Message.reset();
@@ -717,8 +735,14 @@ bool MCCampaignClassic::BarClick(int x, int y)
 
         if (!_Locked)
         {
-            // The pages' own presses show the page (the screen's flow keeps its tab).
+            // The pages' own presses show the page (the screen's flow keeps its tab), sliding in over the old one.
+            const MCTab from = _Page;
             _Screen.ChooseTab(static_cast<MCTab>(button - 1));
+
+            if (_Page != from)
+            {
+                StartSlide(from);
+            }
         }
 
         return true;
@@ -1320,11 +1344,9 @@ void MCCampaignClassic::BriefingFrame()
     }
 }
 
-void MCCampaignClassic::PaintBriefing(MCRmlModel& model)
+void MCCampaignClassic::PaintBriefingLook(MCPainter& painter)
 {
     const bool multiplayer = MultiPlayer() != nullptr;
-    std::vector<MCDrawn> look;
-    MCPainter painter(look);
     painter.Picture(0, 0, ScreenWidth, ScreenHeight, Background);
 
     if (!_MapSource.empty())
@@ -1461,10 +1483,16 @@ void MCCampaignClassic::PaintBriefing(MCRmlModel& model)
     {
         painter.Fill(BoxLeft, BoxTop, BoxBlankWidth, BoxBlankHeight, Black);
     }
+}
 
+void MCCampaignClassic::PaintBriefing(MCRmlModel& model)
+{
+    std::vector<MCDrawn> look;
+    MCPainter painter(look);
+    PaintBriefingLook(painter);
     Keep(model, "c_look", _Look, std::move(look));
     Keep(model, "c_box_fade", _BoxFade,
-         shown != nullptr ? MCPainter::FadeOverColour() : std::string(MCPainter::NoColour));
+         _BoxUnit.lock() != nullptr ? MCPainter::FadeOverColour() : std::string(MCPainter::NoColour));
 
     // The mission pane (on the mission's tab): the text scrolled in its view, its column.
     std::vector<MCDrawn> mission;
@@ -1569,6 +1597,100 @@ void MCCampaignClassic::PaintBriefing(MCRmlModel& model)
     }
 
     Keep(model, "c_icon", _Icon, std::move(icon));
+}
+
+void MCCampaignClassic::StartSlide(MCTab from)
+{
+    // Release 12's SetUpPurchaseScreen, SetUpRepairScreen and SetUpBriefingScreen with animate: each change's two
+    // pictures, as each passed them to its Transition, and whether the new one comes in.
+    const auto pane = [](MCTab page, int shift) { return MCSlidePicture{.Page = page, .EmblemShift = shift}; };
+    const MCSlidePicture briefing{};
+    MCSlide slide{.StartMs = NowMs()};
+
+    if (_Page == MCTab::Purchasing)
+    {
+        const bool fromBay = from == MCTab::MechBay;
+        slide.From = fromBay ? pane(MCTab::MechBay, EmblemInPlace) : briefing;
+        slide.To = pane(MCTab::Purchasing, EmblemInPlace);
+        slide.In = !fromBay;
+    }
+    else if (_Page == MCTab::MechBay)
+    {
+        slide.From = from == MCTab::Purchasing ? pane(MCTab::Purchasing, EmblemInPlace) : briefing;
+        slide.To = pane(MCTab::MechBay, EmblemShifted);
+    }
+    else
+    {
+        slide.From = pane(from, EmblemShifted);
+        slide.To = briefing;
+        slide.In = false;
+    }
+
+    _Slide = slide;
+    PlayLogSound(SlideSound);
+}
+
+void MCCampaignClassic::PaintSlide(MCPainter& painter)
+{
+    if (!_Slide.has_value())
+    {
+        return;
+    }
+
+    // Release 12's loop: each frame at the slide's offset as the time stood before it, the slide gone at its end.
+    const uint64_t elapsed = NowMs() - _Slide->StartMs;
+
+    if (elapsed >= SlideMs)
+    {
+        _Slide.reset();
+        return;
+    }
+
+    const auto offset = static_cast<int>(elapsed * SlideWidth / SlideMs);
+    // Whole under it: the old picture while the new comes in, else the new one the old goes off.
+    const MCSlidePicture& under = _Slide->In ? _Slide->From : _Slide->To;
+    const MCSlidePicture& over = _Slide->In ? _Slide->To : _Slide->From;
+    MCPainter whole = painter.Clipped(SlideX, SlideY, SlideWidth, SlideHeight);
+    PaintSlidePicture(whole, under);
+
+    // The new picture's right part at the slide's left, or the old one's from the offset on.
+    const int shown = _Slide->In ? offset : SlideWidth - offset;
+
+    if (shown > 0)
+    {
+        MCPainter part =
+            painter.Clipped(SlideX, SlideY, shown, SlideHeight).At(_Slide->In ? offset - SlideWidth : -offset, 0);
+        PaintSlidePicture(part, over);
+    }
+}
+
+void MCCampaignClassic::PaintSlidePicture(MCPainter& painter, const MCSlidePicture& picture)
+{
+    if (picture.Page == MCTab::Briefing)
+    {
+        // Release 12's BriefingSlide: the page's look over a picture wiped to 0, the box darkened as the page shows it.
+        painter.Fill(SlideX, SlideY, SlideWidth, SlideHeight, Wiped);
+        PaintBriefingLook(painter);
+
+        if (_BoxUnit.lock() != nullptr)
+        {
+            painter.Shade(BoxLeft, BoxTop, BoxWidth, BoxHeight);
+        }
+
+        return;
+    }
+
+    // Release 12's PaneSlide: the pane over a picture wiped to 0x10.
+    painter.Fill(SlideX, SlideY, SlideWidth, SlideHeight, Black);
+
+    if (picture.Page == MCTab::Purchasing)
+    {
+        _Purchase.PaintPane(painter, picture.EmblemShift);
+    }
+    else
+    {
+        _MechBay.PaintPane(painter, picture.EmblemShift);
+    }
 }
 
 void MCCampaignClassic::PaintBar(MCPainter& painter) const
@@ -1699,6 +1821,10 @@ void MCCampaignClassic::Show(MCRmlModel& model)
     MCPainter painter(bar);
     PaintBar(painter);
     Keep(model, "c_bar", _Bar, std::move(bar));
+    std::vector<MCDrawn> slide;
+    MCPainter slidePainter(slide);
+    PaintSlide(slidePainter);
+    Keep(model, "c_slide", _SlideDrawn, std::move(slide));
 
     // The dialogs over it all: PURCHASING's, then the message box (release 12's depth 100).
     std::vector<MCDrawn> dialog;

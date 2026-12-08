@@ -56,6 +56,8 @@ public:
     void ShowInventory(MCClassicInventory::MCTab tab);
     /// <summary>The values as the campaign stands, the model told of those that changed.</summary>
     void Show(MCRmlModel& model);
+    /// <summary>Whether a slide between pages shows (until the first frame drawn after its quarter-second).</summary>
+    bool Sliding() const { return _Slide.has_value(); }
 
 private:
     /// <summary>A unit carried from READY AREA or a slot (release 12's MCDragIcon), and the icon's top left.</summary>
@@ -75,6 +77,29 @@ private:
         Mission,
         Ready,
         Box,
+    };
+
+    /// <summary>
+    /// A page's picture in release 12's slide (MCLogistics::Transition's BriefingSlide, PaneSlide): BRIEFING's look, or
+    /// PURCHASING's or the 'MECH BAY's pane with its emblem <see cref="EmblemShift"/> pixels right.
+    /// </summary>
+    struct MCSlidePicture
+    {
+        MCCampaignScreen::MCTab Page = MCCampaignScreen::MCTab::Briefing;
+        int EmblemShift = 0;
+    };
+
+    /// <summary>
+    /// Release 12's slide between pages pressed on the bar (MCLogistics::Transition): over the screen's right part for a
+    /// quarter of a second, the new page's picture coming in from the left over the old one's (<see cref="In"/>), or the
+    /// old one's going out to the left off the new one's.
+    /// </summary>
+    struct MCSlide
+    {
+        MCSlidePicture From;
+        MCSlidePicture To;
+        bool In = true;
+        uint64_t StartMs = 0;
     };
 
     /// <summary>A line of the message box's text at its place in the box.</summary>
@@ -136,7 +161,14 @@ private:
     std::optional<size_t> ReadyAt(int x, int y) const;
 
     void PaintBar(MCPainter& painter) const;
+    /// <summary>BRIEFING's own (release 12's PaintLook): its picture and what's on it, the unit box.</summary>
+    void PaintBriefingLook(MCPainter& painter);
     void PaintBriefing(MCRmlModel& model);
+    /// <summary>The slide from page <paramref name="from"/> to the one shown now, its sound played.</summary>
+    void StartSlide(MCCampaignScreen::MCTab from);
+    /// <summary>The slide as it stands (none once its quarter-second is up).</summary>
+    void PaintSlide(MCPainter& painter);
+    void PaintSlidePicture(MCPainter& painter, const MCSlidePicture& picture);
 
     MCCampaignScreen& _Screen;
     MCOptionalRef<MCRmlModel> _Model;
@@ -179,6 +211,7 @@ private:
     MCPurchaseClassic _Purchase{*this};
     MCMechBayClassic _MechBay{*this};
     std::optional<MCMessage> _Message;
+    std::optional<MCSlide> _Slide;
 
     // What the document draws (each a part of the page, in release 12's draw order).
     int _PageModel = 0;
@@ -193,6 +226,8 @@ private:
     std::vector<MCDrawn> _InventoryDrawn;
     std::vector<MCDrawn> _StoreDrawn;
     std::vector<MCDrawn> _Icon;
+    /// <summary>The slide between pages (release 12's wipe, depth 100: over the pages, under the dialogs).</summary>
+    std::vector<MCDrawn> _SlideDrawn;
     /// <summary>The dialogs: PURCHASING's purchase dialog, then the message box.</summary>
     std::vector<MCDrawn> _DialogDrawn;
 };

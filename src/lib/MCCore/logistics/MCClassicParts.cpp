@@ -159,8 +159,6 @@ namespace
     constexpr std::string_view StructureOn = "art:logart/lsrupm02";
     constexpr std::string_view ItemsPressed = "art:logart/lsrupm03";
     constexpr std::string_view StructurePressed = "art:logart/lsrupm04";
-    constexpr int PressedItems = 1;
-    constexpr int PressedStructure = 2;
     constexpr std::string_view LiftedPilotArt = "art:logart/lsrupm10";
     constexpr int LiftedPilotLeft = 6;
     constexpr int LiftedPilotTop = 0x21;
@@ -1314,11 +1312,11 @@ void MCClassicParts::PaintRepairRow(MCPainter& painter, const MCLogMech& mech, c
         painter.Picture(LiftedPilotLeft, LiftedPilotTop, LiftedPilotWidth, LiftedPilotHeight, LiftedPilotArt);
     }
 
-    if (look.Pressed == PressedItems)
+    if (look.Pressed == MCRepairButton::Refit)
     {
         painter.Picture(RepairButtonsLeft, ItemsTop, ButtonWidth, ButtonHeight, ItemsPressed);
     }
-    else if (look.Pressed == PressedStructure)
+    else if (look.Pressed == MCRepairButton::Repair)
     {
         painter.Picture(RepairButtonsLeft, StructureTop, ButtonWidth, ButtonHeight, StructurePressed);
     }

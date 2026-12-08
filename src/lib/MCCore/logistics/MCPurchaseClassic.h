@@ -51,8 +51,11 @@ public:
     /// <summary>The page's own picture with the inventory's header and box.</summary>
     void PaintLook(MCPainter& painter) const;
     void PaintInventory(MCPainter& painter) { _Inventory.PaintList(painter); }
-    /// <summary>The store's pane: its emblem, the rows, its column.</summary>
-    void PaintPane(MCPainter& painter);
+    /// <summary>
+    /// The store's pane: its emblem (<paramref name="emblemShift"/> pixels right: the slide's picture of it, release
+    /// 12's PaneSlide), the rows, its column.
+    /// </summary>
+    void PaintPane(MCPainter& painter, int emblemShift = 0);
     void PaintIcon(MCPainter& painter);
     void PaintDialog(MCPainter& painter) const;
 

@@ -262,13 +262,23 @@ namespace MCClassicParts
     /// <summary>The <c>classic-diagram:</c> source of <paramref name="mech"/>'s damage diagram as it stands.</summary>
     std::string DiagramSource(const MCLogMech& mech);
 
+    /// <summary>A 'MECH BAY row's button shown pressed (release 12's _PressedButton).</summary>
+    enum class MCRepairButton : uint8_t
+    {
+        None,
+        /// <summary>REFIT ALL (lsrupm03).</summary>
+        Refit,
+        /// <summary>REPAIR ALL (lsrupm04).</summary>
+        Repair,
+    };
+
     /// <summary>What a 'MECH BAY row shows besides its 'Mech (release 12's MCMechRepairBlock's state).</summary>
     struct MCRepairLook
     {
         /// <summary>The picked unit's row (framed; the others darkened).</summary>
         bool Selected = false;
-        /// <summary>The button held down: 0 none, 1 REFIT ALL, 2 REPAIR ALL.</summary>
-        int Pressed = 0;
+        /// <summary>The button held down.</summary>
+        MCRepairButton Pressed = MCRepairButton::None;
         /// <summary>Its MechWarrior carried off (the panel blank under the icon).</summary>
         bool PilotLifted = false;
     };

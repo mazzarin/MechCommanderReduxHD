@@ -50,6 +50,12 @@ namespace
     constexpr int32_t LogisticsDragFrames = 8;
     /// <summary>The frames release 12's logistics test settled each step for.</summary>
     constexpr int32_t LogisticsSettleFrames = 30;
+    /// <summary>
+    /// Half the slide between pages (release 12's quarter-second Transition), and how long a settle waits at most for
+    /// one to end, in SDL's milliseconds (the pages' clock).
+    /// </summary>
+    constexpr uint64_t HalfSlideMs = 125;
+    constexpr uint64_t MostSlideWaitMs = 2000;
     /// <summary>Release 12's test's points and store stock to buy with.</summary>
     constexpr int32_t EnoughPoints = 100000;
     constexpr int32_t StockEach = 2;
@@ -87,6 +93,31 @@ namespace
         PixelMove(px, py, Frame);
         PixelButton(LeftButton, true, px, py, Frame);
         PixelButton(LeftButton, false, px, py, Frame);
+    }
+
+    /// <summary>Whether CLASSIC's campaign page shows a slide between pages.</summary>
+    bool Sliding()
+    {
+        const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
+
+        if (!screen.has_value())
+        {
+            return false;
+        }
+
+        const MCOptionalRef<MCCampaignClassic> classic = screen->get().Classic();
+        return classic.has_value() && classic->get().Sliding();
+    }
+
+    /// <summary>Frames run until <paramref name="done"/> or <paramref name="most"/> milliseconds have gone.</summary>
+    void RunFramesFor(uint64_t most, const std::function<bool()>& done)
+    {
+        const uint64_t start = SDL_GetTicks();
+
+        while (!done() && SDL_GetTicks() - start < most)
+        {
+            MCTestGame::RunFrame(Frame);
+        }
     }
 
     /// <summary>A drag on the stage in <paramref name="steps"/> moves, each at a stage pixel, as release 12's test's Drag.</summary>
@@ -319,6 +350,10 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages throug
         {
             MCTestGame::RunFrame(Frame);
         }
+
+        // Release 12's slide between pages held the frame until it was over (its Transition's loop).
+        RunFramesFor(MostSlideWaitMs, [] { return !Sliding(); });
+        CHECK(!Sliding());
     };
 
     settle();
@@ -328,6 +363,8 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages throug
         int32_t Index = 0;
         std::string_view Name;
         std::function<void()> Act;
+        /// <summary>Shot halfway through the slide the step starts, not settled (CLASSIC's own: release 12 had none).</summary>
+        bool Midway = false;
     };
 
     // Release 12's steps from its briefing on, at its coordinates on the 640x480 screen, numbered as its shots.
@@ -403,11 +440,28 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages throug
         {56, "repair, first mech out", [] { StageDrag(260, 60, 100, 200, LogisticsDragFrames); }},
         {57, "briefing after repair", [] { ShowPage(MCTab::Briefing); }},
         {58, "briefing, unit out of slot", [] { StageDrag(300, 60, 60, 400, LogisticsDragFrames); }},
+        // The bar's presses, each shot halfway through its slide: PURCHASING's pane in over BRIEFING, the 'MECH BAY's
+        // in over PURCHASING's, the 'MECH BAY's out off BRIEFING.
+        {59, "slide to purchase, midway", [] { StageClick(100, 60); }, true},
+        {60, "slide to repair, midway", [] { StageClick(100, 78); }, true},
+        {61, "slide to briefing, midway", [] { StageClick(100, 42); }, true},
     };
 
     for (const MCStep& step : steps)
     {
         const MCTest::Scope scope{std::string(step.Name)};
+
+        if (step.Midway)
+        {
+            const uint64_t pressed = SDL_GetTicks();
+            step.Act();
+            CHECK(Sliding());
+            RunFramesFor(HalfSlideMs, [pressed] { return SDL_GetTicks() - pressed >= HalfSlideMs; });
+            Shoot(std::format("logistics{:02} {}", step.Index, step.Name));
+            settle();
+            continue;
+        }
+
         step.Act();
         settle();
         Shoot(std::format("logistics{:02} {}", step.Index, step.Name));

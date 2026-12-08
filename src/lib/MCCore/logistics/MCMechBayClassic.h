@@ -45,8 +45,11 @@ public:
     /// <summary>The page's own picture with the inventory's header and box.</summary>
     void PaintLook(MCPainter& painter) const;
     void PaintInventory(MCPainter& painter) { _Inventory.PaintList(painter); }
-    /// <summary>The force's pane: its emblem, the rows, its column.</summary>
-    void PaintPane(MCPainter& painter);
+    /// <summary>
+    /// The force's pane: its emblem (<paramref name="emblemShift"/> pixels right: the slide's picture of it, release
+    /// 12's PaneSlide), the rows, its column.
+    /// </summary>
+    void PaintPane(MCPainter& painter, int emblemShift = 0);
     void PaintIcon(MCPainter& painter);
 
 private:
@@ -173,6 +176,18 @@ private:
     std::map<std::weak_ptr<MCLogMech>, MCRowState, std::owner_less<>> _Rows;
     std::optional<MCCarry> _Carry;
     std::optional<MCKnobHold> _Knob;
+    /// <summary>
+    /// A row's REFIT ALL or REPAIR ALL shown pressed (release 12's _PressedButton, lsrupm03 and 04), until the mouse
+    /// button that pressed it comes up, a message or question takes the mouse, or the page hides.
+    /// </summary>
+    struct MCButtonHeld
+    {
+        std::weak_ptr<MCLogMech> Mech;
+        MCClassicParts::MCRepairButton Button = MCClassicParts::MCRepairButton::None;
+        int MouseButton = 0;
+    };
+
+    std::optional<MCButtonHeld> _ButtonHeld;
     MCGrab _Grabbed = MCGrab::None;
     /// <summary>The 'Mech whose weapon list's column is held, and its row's top.</summary>
     std::weak_ptr<MCLogMech> _GrabbedList;
