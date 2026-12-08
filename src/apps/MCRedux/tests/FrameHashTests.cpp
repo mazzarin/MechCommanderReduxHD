@@ -12,6 +12,7 @@
 #include "gui/MCGuiScrollTextObject.h"
 #include "gui/MCGuiSystem.h"
 #include "iface/MCBattleModel.h"
+#include "iface/MCClassicWords.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCTacticalInterface.h"
 #include "main/MCLogistics.h"
@@ -91,6 +92,9 @@ namespace
     /// </remarks>
     void MissionOneFrames(bool gpu)
     {
+        // 1998's bitmap letters: the frames recorded are the 8-bit screen with its words (CLASSIC sets them in the
+        // menus' letters, over it).
+        MCClassicWords::SetBitmapLetters(true);
         RequestDrawing(gpu);
         REQUIRE(MCTestGame::StartMission(1));
 
@@ -482,6 +486,9 @@ namespace
 {
     void ResultsScreenFrames(bool gpu)
     {
+        // 1998's bitmap letters: the frames recorded are the 8-bit screen with its words (CLASSIC sets them in the
+        // menus' letters, over it).
+        MCClassicWords::SetBitmapLetters(true);
         RequestDrawing(gpu);
         REQUIRE(MCTestGame::StartMission(1));
 
