@@ -317,6 +317,7 @@ namespace
         CHECK(!MCRemadeTest::Visible(room, "begin"));
         CHECK(!MCRemadeTest::Visible(room, "choose-map"));
         CHECK(!MCRemadeTest::Visible(room, "view-options"));
+        CHECK(!MCRemadeTest::Visible(room, "change-campaign"));
         CHECK(MCRemadeTest::Visible(room, "coop-words"));
 
         if (returning)
@@ -443,7 +444,8 @@ TEST_CASE_ISOLATED("game: the co-op room shows its seats, mission and difficulty
     CHECK(!MCRemadeTest::Visible(room, "choose-map"));
     CHECK(!MCRemadeTest::Visible(room, "change-map"));
     CHECK(!MCRemadeTest::Visible(room, "view-options"));
-    CHECK(!MCRemadeTest::Visible(room, "change-campaign"));
+    // Port-only (Redux HD; SPEC-coop.md, "Hosting"): the host's CHANGE under the mission (CHOOSE CAMPAIGN's).
+    CHECK(MCRemadeTest::Visible(room, "change-campaign"));
     CHECK(MCRemadeTest::Visible(room, "coop-words"));
     CHECK(MCRemadeTest::Visible(room, "begin"));
     Shot("coop_room_host");
