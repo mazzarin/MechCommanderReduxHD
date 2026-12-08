@@ -4615,12 +4615,13 @@ namespace
     /// <summary>CheckMouse's event for the mouse moving (MCScreenInput::SendMouse).</summary>
     constexpr int32_t MouseMove = 7;
     /// <summary>
-    /// The together test's words: the host's pause and mark (its mark's spot), the guest's mark, the guest's pool once
-    /// both strikes are named, the host's Uller as its salvage roll left it and the guest's sight of it alike, and the
-    /// guest's end.
+    /// The together test's words: the host's pause and mark (its mark's spot), the guest's mark, its word it was held
+    /// still under the banner (RESUME waits for it), the guest's pool once both strikes are named, the host's Uller as
+    /// its salvage roll left it and the guest's sight of it alike, and the guest's end.
     /// </summary>
     constexpr std::string_view TogetherPausedFile = "together-paused";
     constexpr std::string_view TogetherMarkedFile = "together-marked";
+    constexpr std::string_view TogetherHeldFile = "together-held";
     constexpr std::string_view TogetherStruckFile = "together-struck";
     constexpr std::string_view TogetherSalvageFile = "together-salvage";
     constexpr std::string_view TogetherSalvageSeenFile = "together-salvage-seen";
@@ -4799,8 +4800,11 @@ namespace
             stood = stood && (!GamePaused || ScenarioTime == held);
         }
 
+        CHECK(GamePaused);
         CHECK_EQ(Mission()->EndScenarioRequested, 0);
         CHECK_EQ(ScenarioResult, 0u);
+        // Its word that it was held throughout, which the host's RESUME waits for.
+        MCTwoGames::Say(folder / TogetherHeldFile, "1");
 
         // RESUME on the host's game: the battle again here, the banner gone.
         MCTwoGames::PlayTo("the host's resume", watched([] { return !GamePaused && !MCCoopMission::PausedByHost(); }));
@@ -4866,6 +4870,10 @@ namespace
         CHECK_EQ(SpotWords(guests->X, guests->Y), WordsSaid(marked));
         CHECK_EQ(ScenarioTime, held);
         CHECK_EQ(ActualTime, clock);
+        const std::filesystem::path guestHeld = folder / TogetherHeldFile;
+        MCTwoGames::PlayTo("the guest's banner and Enter",
+                           [&guestHeld, &ann] { return std::filesystem::exists(guestHeld) || ann.Ended(); });
+        CHECK_EQ(ScenarioTime, held);
 
         // RESUME.
         MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
@@ -5334,6 +5342,14 @@ namespace
     void PlayCoopAsGuest(const std::filesystem::path& folder, std::string_view port, MCCoopPlay play)
     {
         MCTwoGames::HostEnded = folder / CoopHostEndedSignal;
+
+        // The together test's games play at the shots' window.
+        if (play == MCCoopPlay::Together)
+        {
+            MCTestGame::BootOptions.WindowWidth = TogetherWindowWidth;
+            MCTestGame::BootOptions.WindowHeight = TogetherWindowHeight;
+        }
+
         REQUIRE(MCTestGame::StartLogistics());
         MCTestGuest::OpenLan();
         MCTwoGames::PlayTo("the host's room",
@@ -5610,6 +5626,13 @@ namespace
             void Say() const { std::ofstream(Signal).put('1'); }
             ~MCHostEnd() { Say(); }
         } const ended{folder.Path() / CoopHostEndedSignal};
+
+        if (play == MCCoopPlay::Together)
+        {
+            MCTestGame::BootOptions.WindowWidth = TogetherWindowWidth;
+            MCTestGame::BootOptions.WindowHeight = TogetherWindowHeight;
+        }
+
         REQUIRE(MCTestGame::StartLogistics());
 
         // The difficulty test: this game's Preferences HARD, the guest's own EASY.

@@ -23,6 +23,7 @@
 
 #include <array>
 #include <charconv>
+#include <set>
 
 namespace
 {
@@ -78,6 +79,20 @@ namespace
             .X = spot.X, .Y = spot.Y, .PlayerNumber = playerNumber, .Made = std::chrono::steady_clock::now()});
     }
 
+    /// <summary>
+    /// Logs <paramref name="what"/> the first time only: a mark's colour is looked up each frame it shows, so a missing
+    /// or misshapen token would otherwise be logged every frame.
+    /// </summary>
+    void TellOnce(const std::string& what)
+    {
+        static std::set<std::string> told;
+
+        if (told.insert(what).second)
+        {
+            SDL_Log("%s", what.c_str());
+        }
+    }
+
     /// <summary>The <c>#rrggbb</c> of look colour class <paramref name="colour"/> (MCChatView::ColourOf's).</summary>
     std::string ColourValue(std::string_view colour)
     {
@@ -91,7 +106,7 @@ namespace
             }
         }
 
-        SDL_Log("Co-op: no colour token for a mark's %.*s; white", static_cast<int>(colour.size()), colour.data());
+        TellOnce(std::format("Co-op: no colour token for a mark's {}; white", colour));
         return std::string(FallbackColour);
     }
 
@@ -111,7 +126,7 @@ namespace
             }
         }
 
-        SDL_Log("Co-op: a mark's colour %.*s isn't #rrggbb; white", static_cast<int>(value.size()), value.data());
+        TellOnce(std::format("Co-op: a mark's colour {} isn't #rrggbb; white", value));
         return {0xfc, 0xfc, 0xfc};
     }
 }
@@ -132,6 +147,12 @@ bool MCCoopMission::CanPause()
 void MCCoopMission::HostPause(bool paused)
 {
     MCMultiPlayer* game = CoopGame();
+
+    // Let go here whatever else has gone (the host's session lost under its pause): a pause never outlives its screen.
+    if (!paused)
+    {
+        GamePaused = false;
+    }
 
     if (game == nullptr || !game->IsServer)
     {
@@ -214,14 +235,15 @@ std::string MCCoopMission::EndEarlyQuestion()
 void MCCoopMission::EndEarly()
 {
     MCMultiPlayer* game = CoopGame();
+    // The pause let go first, whatever follows: an end refused leaves no game held.
+    HostPause(false);
 
     if (game == nullptr || !game->IsServer || !InMission())
     {
-        SDL_Log("Co-op: the early end asked for outside a co-op host's mission; nothing ended");
+        SDL_Log("Co-op: the early end asked for outside a co-op host's mission; nothing ended, the pause let go");
         return;
     }
 
-    HostPause(false);
     ScenarioResult = EarlyEndResult;
     game->SendEndScenario(static_cast<int32_t>(EarlyEndResult));
     SDL_Log("Co-op: the host ended %s early for everyone", MissionName().c_str());
