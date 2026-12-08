@@ -54,6 +54,17 @@ inline constexpr int32_t REGION_INSIDE = 1;
 inline constexpr int32_t REGION_OUTSIDE = 0;
 inline constexpr int32_t REGION_EDGE = -1;
 
+/// <summary>
+/// Port-only (Redux HD): what a save of the mission writes. A full save writes its mission FIT and scripts after its
+/// rows and save game (DreditorDoc::saveAll); a Quick Save only its rows and save game, so a match map's save keeps the
+/// needs the last full save gave it (MultiMap::writeSave), which say what the mission on disk holds.
+/// </summary>
+enum class MissionSave
+{
+    Full,
+    Quick,
+};
+
 /// <summary>A tool's mark: a shape at a view position.</summary>
 struct MapMark
 {
@@ -82,10 +93,13 @@ public:
     EditorMap(const EditorMap&) = delete;
     EditorMap& operator=(const EditorMap&) = delete;
 
-    /// <summary>Writes the mission <paramref name="name"/>: its records in <paramref name="database"/> and its files.</summary>
+    /// <summary>
+    /// Writes the mission <paramref name="name"/>: its records in <paramref name="database"/> and its files, for a
+    /// save of kind <paramref name="save"/>.
+    /// </summary>
     /// <returns>Whether it was written.</returns>
-    /// <remarks>Virtual table slot 1.</remarks>
-    virtual bool saveMission(DaoDatabase& database, CString& name) = 0;
+    /// <remarks>Virtual table slot 1. Port-only (Redux HD): the save's kind.</remarks>
+    virtual bool saveMission(DaoDatabase& database, CString& name, MissionSave save) = 0;
     /// <summary>Checks that the mission can be saved, saying why not in a message.</summary>
     /// <remarks>Virtual table slot 2; the arguments aren't used.</remarks>
     virtual bool checkMission(DaoDatabase& database, const CString& name) = 0;
@@ -725,8 +739,8 @@ public:
     /// save.
     /// </summary>
     /// <returns>What writing the save returned; false when campaign.txt doesn't open.</returns>
-    /// <remarks>0x00470a90.</remarks>
-    bool saveMission(DaoDatabase& database, CString& name) override;
+    /// <remarks>0x00470a90. Port-only (Redux HD): the save's kind, which a solo mission's save doesn't change.</remarks>
+    bool saveMission(DaoDatabase& database, CString& name, MissionSave save) override;
     /// <summary>
     /// Checks the mission has an objective, a drop zone and a unit, isn't too big (objects, units, drop zones and
     /// overlays) and hasn't too many game play objects.

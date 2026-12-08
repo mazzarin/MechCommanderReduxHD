@@ -388,12 +388,15 @@ bool MCRmlLayer::TakeKeyOn(MCRmlScreen& screen, int key, int modifiers)
         case Rml::Input::KI_Q:
         case Rml::Input::KI_E:
         {
-            if (const MCOptionalRef<Rml::ElementDocument> document = screen.Document(); document.has_value())
+            // The screen's tabs, or its switch or stepper marked data-tabs; a screen with none, its own (port-only:
+            // LOAD GAME's campaigns).
+            if (const MCOptionalRef<Rml::ElementDocument> document = screen.Document();
+                document.has_value() && _Kit.StepTab(document->get(), key == Rml::Input::KI_Q ? -1 : 1))
             {
-                return _Kit.StepTab(document->get(), key == Rml::Input::KI_Q ? -1 : 1);
+                return true;
             }
 
-            return false;
+            return screen.OnKey(key, modifiers);
         }
         case Rml::Input::KI_Z:
         case Rml::Input::KI_C:

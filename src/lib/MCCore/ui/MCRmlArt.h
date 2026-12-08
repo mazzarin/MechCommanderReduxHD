@@ -37,9 +37,15 @@ namespace MCRmlArt
     /// Port-only (SPEC-campaigns.md, CAMPAIGNS' pages): the <c>map:</c> source of mission <paramref name="scenario"/>'s
     /// briefing map in package <paramref name="package"/>'s data (none: the release's own): <c>map:mis0101</c> for the
     /// data in play, else <c>map:mis0101@dh42</c> (<c>map:mis0101@</c> the release's), read without playing it
-    /// (MCFanCampaign::MCReader).
+    /// (MCFanCampaign::MCReader). Port-only (the Astra review's a4-9): <paramref name="map"/>, given, the map its
+    /// mission file names as a read of the caller's found it (the saves' look's, SOLO MISSIONS' look's): kept, so its
+    /// picture reads that file no more.
     /// </summary>
-    std::string MapSource(std::string_view scenario, const std::optional<std::string>& package);
+    std::string MapSource(std::string_view scenario, const std::optional<std::string>& package,
+                          std::string_view map = {});
+
+    /// <summary>For the tests: the mission files read for their maps (a <c>map:</c> picture's first ask, its map not given).</summary>
+    uint64_t MapReadsForTests();
     /// <summary>
     /// Port-only (SPEC-campaigns.md, CAMPAIGNS' pages): the picture the release ships for a fan campaign whose package
     /// isn't got, <c>campaign:&lt;id&gt;.&lt;slot&gt;</c> (<c>campaign:dh42.original</c>): MCFanCampaign::PicturePath's
@@ -60,6 +66,9 @@ namespace MCRmlArt
     /// (<see cref="UnitSource"/> makes it).
     /// </summary>
     inline constexpr std::string_view UnitScheme = "unit:";
+    /// <summary>The locations a <c>unit:</c> outline gives a state: a mech's eight, a vehicle's five.</summary>
+    inline constexpr int32_t MechOutlineLocations = 8;
+    inline constexpr int32_t VehicleOutlineLocations = 5;
 
     /// <summary>
     /// Port-only (Redux HD; SPEC-menus.md, MODERN's DATA): a unit's part diagram as 1998's DATA page draws it over its

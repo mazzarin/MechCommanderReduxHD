@@ -766,7 +766,7 @@ bool EditorMap::checkMissionSize()
     return true;
 }
 
-bool SingleMap::saveMission(DaoDatabase& database, CString& name)
+bool SingleMap::saveMission(DaoDatabase& database, CString& name, MissionSave /*save*/)
 {
     const CString path = dataPath();
     missionText.write(path + "\\Data\\Missions\\" + (name + ".txt"), artillerySmall, artilleryLarge, artillerySensor,

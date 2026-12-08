@@ -150,6 +150,14 @@ public:
     int32_t Read(std::span<uint8_t> buffer);
 
     /// <summary>
+    /// Port-only: <see cref="Read"/>, reading from the disk exactly these bytes and none around them
+    /// (MCDiskFile::ReadExactAt): a packet file's table, whose neighbours are its packets (the original's pictures, which
+    /// a version 2 HD pack draws in their place).
+    /// </summary>
+    /// <returns>The number of bytes read.</returns>
+    int32_t ReadExact(std::span<uint8_t> buffer);
+
+    /// <summary>
     /// Reads a line ending in CR (or CR LF, or LF), looking at no more than <paramref name="maxLength"/> bytes, and
     /// moves past its ending.
     /// </summary>
@@ -278,9 +286,13 @@ protected:
 
     /// <summary>
     /// Reads up to <paramref name="buffer"/>'s size at <paramref name="pos"/> from wherever the file lives (its memory
-    /// image, the disk, or its parent's image for a child) without moving the read position.
+    /// image, the disk, or its parent's image for a child) without moving the read position; from the disk, with
+    /// <paramref name="exact"/>, those bytes alone (MCDiskFile::ReadExactAt).
     /// </summary>
-    int32_t ReadRawAt(uint32_t pos, std::span<uint8_t> buffer);
+    int32_t ReadRawAt(uint32_t pos, std::span<uint8_t> buffer, bool exact = false);
+
+    /// <summary><see cref="Read"/>, or with <paramref name="exact"/> <see cref="ReadExact"/>.</summary>
+    int32_t ReadAtPosition(std::span<uint8_t> buffer, bool exact);
 
     /// <summary>Writes at the read/write position, advancing it.</summary>
     int32_t WriteRaw(std::span<const uint8_t> data);

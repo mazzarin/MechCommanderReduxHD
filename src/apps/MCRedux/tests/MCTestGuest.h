@@ -944,6 +944,9 @@ namespace MCTestGuest
         /// <summary>Ends the session once what waits to be sent is out, as the host's game quitting does.</summary>
         void Close() { Disconnect(); }
 
+        /// <summary>Sends <paramref name="message"/> to player <paramref name="to"/> (0: everyone), as the host.</summary>
+        template <typename Message> void SendTo(uint32_t to, Message message) { Send(to, message); }
+
         /// <summary>
         /// Tells player <paramref name="to"/> to start <paramref name="mission"/> (a bare name), as a host's START does,
         /// though not guaranteed (the game takes it either way).

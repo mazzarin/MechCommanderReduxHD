@@ -102,6 +102,13 @@ namespace MCTestGame
     size_t PrintGuardedReads(std::string_view label);
 
     /// <summary>
+    /// Waits, a millisecond at a time for up to ten seconds, until the game's pieces read ahead
+    /// (MCFilesAhead::ReadPiecesAhead) have read <paramref name="bytes"/> past <paramref name="from"/>'s count
+    /// (MCFilesAhead::PiecesReadBytes); whether they did.
+    /// </summary>
+    bool WaitForPiecesRead(uint64_t from, uint64_t bytes);
+
+    /// <summary>
     /// Boots the whole game as a multiplayer lobby starts it, with <paramref name="commandLine"/> (-host or -join and
     /// the lobby's other words): it hosts or joins the room as the game starts, then runs frames until logistics shows
     /// the room (the session screen), or the message saying the join failed. Same rules as

@@ -93,6 +93,15 @@ struct MCPacketsHeld
     }
 };
 
+/// <summary>Port-only: where a packet file's header and table lie in its file (<see cref="MCPacketFile::TablesIn"/>).</summary>
+struct MCPacketTable
+{
+    uint64_t Offset = 0;
+    uint64_t Bytes = 0;
+
+    bool operator==(const MCPacketTable&) const = default;
+};
+
 /// <summary>
 /// Port-only: the frame log's count of the original's packets (a shape's, an object type's) read on the game's thread as
 /// they're first needed, not with a mission's load's (MCSpriteManager's shapes, MCObjectTypeManager's types).
@@ -208,6 +217,16 @@ public:
     /// </summary>
     /// <returns>Each file's batch, in the order given.</returns>
     static std::vector<MCPacketBatch> ReadPackets(std::span<const MCPacketsWanted> files);
+
+    /// <summary>
+    /// Port-only (MCHdArt's guard of test runs): where the tables lie in a packet file of <paramref name="length"/>
+    /// bytes, read through <paramref name="read"/> (the bytes at an offset; false when they can't all be read), a handle
+    /// of the caller's own: its own header and table, then for each packet as its seek or open reads it, a packed one's
+    /// unpacked size and a raw one's table if it's a packet file itself (an appearance's frames, a mech part's). None
+    /// when it isn't a packet file whose first word is <see cref="PacketFileMagic"/>.
+    /// </summary>
+    static std::vector<MCPacketTable> TablesIn(const std::function<bool(uint64_t, std::span<uint8_t>)>& read,
+                                               uint64_t length);
 
     /// <summary>
     /// Port-only: reads <paramref name="packets"/> together (<see cref="ReadPackets(std::span{const int32_t})"/>) and

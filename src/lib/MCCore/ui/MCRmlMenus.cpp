@@ -484,3 +484,8 @@ size_t MCRmlMenus::GeometryKept() const
 {
     return _Recorder->GeometryKept();
 }
+
+size_t MCRmlMenus::PicturesKept() const
+{
+    return _Recorder->PicturesKept();
+}

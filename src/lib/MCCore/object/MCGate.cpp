@@ -252,13 +252,23 @@ auto MCGate::IsVisible() -> bool
     return true;
 }
 
+auto MCGate::VertexPlace() -> MCVector3D
+{
+    return PlaceOnVertex(Position, BlockNumber, VertexNumber, PixelOffsetX, PixelOffsetY);
+}
+
+auto MCGate::PlacedPosition() -> MCVector3D
+{
+    return JustCreated ? VertexPlace() : GetPosition();
+}
+
 auto MCGate::Update() -> int32_t
 {
     if (JustCreated)
     {
         // Set the gate on its vertex.
         JustCreated = false;
-        Position = PlaceOnVertex(Position, BlockNumber, VertexNumber, PixelOffsetX, PixelOffsetY);
+        Position = VertexPlace();
         const MCVertexCell cell = MCVertexCell::Of(BlockNumber, VertexNumber);
         TileCol = cell.Col;
         TileWorldX = cell.WorldX();

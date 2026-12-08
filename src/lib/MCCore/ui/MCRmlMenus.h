@@ -181,6 +181,8 @@ public:
     /// <summary>The pictures and geometry RmlUi keeps now.</summary>
     size_t TexturesKept() const;
     size_t GeometryKept() const;
+    /// <summary>Those of the pictures kept read from a file (a menu's art, a map), not made (a font's letters).</summary>
+    size_t PicturesKept() const;
 
 private:
     /// <summary>Shuts RmlUi down, its contexts with it, before the interfaces go.</summary>

@@ -273,6 +273,37 @@ TEST_CASE("hd art: an HD movie held ahead opens from memory, its first frame the
 }
 
 /// <summary>
+/// Port-only: pilots whose radios name one HD movie (the expansion's 19-55 enemies all PILOT00's) share one hold of it,
+/// read and decoded once, not a copy a pilot (1.56 MB each, 30-86 MB a load); another movie has its own. Let go by all,
+/// it is gone, and held again it is read afresh.
+/// </summary>
+TEST_CASE("hd art: radios naming one HD movie share its hold, held once while any holds it")
+{
+    const MCScratch scratch("mc_tests_hd_movie_shared");
+    const std::filesystem::path path = scratch.Path / "SHARED.ivf";
+    const std::filesystem::path other = scratch.Path / "OTHER.ivf";
+    MCHdMovieFixture::Write(path, MCHdMovieFixture::Bytes());
+    MCHdMovieFixture::Write(other, MCHdMovieFixture::Bytes());
+    std::shared_ptr<const MCHdMovieHold> first = MCHdMovie::HoldAhead(path);
+    std::shared_ptr<const MCHdMovieHold> second = MCHdMovie::HoldAhead(path);
+    const std::shared_ptr<const MCHdMovieHold> another = MCHdMovie::HoldAhead(other);
+    MCHdMovie::FinishHolding();
+    CHECK(first == second);
+    CHECK(first != another);
+    CHECK(MCHdMovie::Open(second).has_value());
+
+    const std::weak_ptr<const MCHdMovieHold> shared = first;
+    first.reset();
+    CHECK(!shared.expired());
+    second.reset();
+    CHECK(shared.expired());
+
+    const std::shared_ptr<const MCHdMovieHold> again = MCHdMovie::HoldAhead(path);
+    MCHdMovie::FinishHolding();
+    CHECK(MCHdMovie::Open(again).has_value());
+}
+
+/// <summary>
 /// The pack check counts a movie's frames to its end; a file that isn't IVF, or holds another codec, isn't opened; one
 /// cut short fails where it ends, after the frames before; and a frame isn't made over an original it doesn't scale to,
 /// or given short. Each says why, naming the file.

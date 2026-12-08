@@ -9,6 +9,8 @@
 #include "network/MCMapUnits.h"
 #include "resource.h"
 
+#include <sstream>
+
 namespace
 {
     /// <summary>The pilot ranks a mech's list offers (Vehicle Crew, Green and on).</summary>
@@ -71,6 +73,18 @@ namespace
         return ALIGNMENT_SIDES[choice];
     }
 
+    /// <summary>
+    /// Port-only (Redux HD): <paramref name="brain"/>'s orders as the mission saves them, after its brain's name (an
+    /// attack's and a sentry's write the same values), to tell whether OK changed them.
+    /// </summary>
+    std::string ordersText(UnitBrain& brain, EditorMap& map)
+    {
+        std::ostringstream text;
+        text << brain.brainName() << '\n';
+        brain.write(text, map, 0);
+        return text.str();
+    }
+
     /// <summary>Port-only (Redux HD): the entry choice of a unit of entry <paramref name="entry"/> (MCUnitEntry).</summary>
     int entryChoiceOf(int32_t entry)
     {
@@ -91,8 +105,8 @@ namespace
     }
 }
 
-UnitSettingsDialog::UnitSettingsDialog(EditorMap& map, MoverObject& mover, CWnd* pParent)
-    : CDialog(IDD, pParent), mover(mover), map(map)
+UnitSettingsDialog::UnitSettingsDialog(EditorMap& map, MoverObject& mover, CDocument& document, CWnd* pParent)
+    : CDialog(IDD, pParent), mover(mover), map(map), document(document)
 {
 }
 
@@ -260,6 +274,8 @@ void UnitSettingsDialog::OnOK()
         entry = MCUnitEntry::OutOfPlay;
     }
 
+    bool changed = false;
+
     if (ordersDialog != nullptr)
     {
         if (!ordersDialog->save(map))
@@ -277,20 +293,35 @@ void UnitSettingsDialog::OnOK()
             return;
         }
 
+        changed = ordersText(*mover.brain, map) != ordersText(*newBrain, map);
         UnitBrain* old = mover.brain;
         mover.brain = newBrain;
         delete old;
         newBrain = nullptr;
     }
 
-    mover.rank = pilotList.GetCurSel();
-    mover.paintScheme = paintSchemeList.GetCurSel();
-    mover.side = sideOfAlignment(alignment);
+    const int32_t rank = pilotList.GetCurSel();
+    const int32_t paintScheme = paintSchemeList.GetCurSel();
+    const int32_t side = sideOfAlignment(alignment);
+    changed = changed || mover.rank != rank || mover.paintScheme != paintScheme || mover.side != side ||
+              mover.entryTime != entry;
+    mover.rank = rank;
+    mover.paintScheme = paintScheme;
+    mover.side = side;
     mover.entryTime = entry;
 
     if (variant != NO_VARIANT && objectIdClass(mover.id) == OBJECT_CLASS_MECH)
     {
-        static_cast<MechObject&>(mover).variant = variant;
+        auto& mech = static_cast<MechObject&>(mover);
+        changed = changed || mech.variant != variant;
+        mech.variant = variant;
+    }
+
+    // EB-136 fixed: the original doesn't mark the mission changed, so a session of only unit settings (orders, pilot,
+    // paint, side, and in Redux HD the entry time) was lost without the question to save it on closing.
+    if (changed)
+    {
+        document.SetModifiedFlag(TRUE);
     }
 
     CDialog::OnOK();

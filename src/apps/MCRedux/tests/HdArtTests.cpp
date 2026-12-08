@@ -9421,7 +9421,8 @@ TEST_CASE_ISOLATED("tool: --hd-footprints pictures where a walking mech's footpr
 /// its frame, turned as the legs are drawn (MCSpriteTree::DrawnFacing, within one of their 17 facings of the mech's
 /// way). A mirrored mech's feet swap offsets: the original took the legs as mirrored by the frame's mirroring
 /// (SetGesture's), which mirrors left of straight ahead and back though they're drawn unmirrored; HDFootprints as
-/// drawn.
+/// drawn. A print's height: the mech's, as the original made it, else (OB-280) the ground's under it, which on a slope
+/// is another (some of the walk's prints on one).
 /// </summary>
 TEST_CASE_ISOLATED("game: with HDFootprints a walking mech's footprints land under its feet as its legs are drawn")
 {
@@ -9457,6 +9458,8 @@ TEST_CASE_ISOLATED("game: with HDFootprints a walking mech's footprints land und
         size_t checked = 0;
         // Prints where the frame's mirroring isn't the drawn one, so the original swapped the feet.
         size_t swapped = 0;
+        // Prints on a slope: the ground under them not at the mech's height.
+        size_t sloped = 0;
 
         WalkPrinting(player, Legs, PerLeg, step,
                      [&](const MadePrint& made)
@@ -9495,11 +9498,16 @@ TEST_CASE_ISOLATED("game: with HDFootprints a walking mech's footprints land und
                          const auto s = static_cast<float>(std::sin(turn));
                          CHECK(std::fabs(made.Print.X - made.Mech.X - (c * x - s * y) * FootScale) < Tolerance);
                          CHECK(std::fabs(made.Print.Y - made.Mech.Y - (s * x + c * y) * FootScale) < Tolerance);
+                         const float ground = MCTerrain::GetTerrainElevation(made.Print);
+                         CHECK(std::fabs(made.Print.Z - (hd != 0 ? ground : made.Mech.Z)) < Tolerance);
+                         sloped += std::fabs(ground - made.Mech.Z) >= Tolerance ? 1 : 0;
                          ++checked;
                      });
 
         CHECK(checked >= static_cast<size_t>(Legs));
         CHECK(swapped > 0);
+        CHECK(sloped > 0);
+        std::cout << std::format("  HDFootprints {}: {} prints, {} on a slope\n", hd, checked, sloped);
     }
 
     GHdFootprints = 0;

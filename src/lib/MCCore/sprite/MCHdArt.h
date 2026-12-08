@@ -580,11 +580,26 @@ namespace MCHdArt
     /// <summary>
     /// Port-only, for test runs alone (the tests; <c>-hdguard</c>, which no player passes): while on, each read of the
     /// original's art that a version 2 pack is drawn in place of (a shape table, a ground tile or overlay) is noted by its
-    /// kind, so the run can fail on it (SPEC-pack-v2.md's done: no original art read). Setting it clears what it noted.
-    /// The game reads the art as without the guard: a mod's art, which the pack lacks, still comes from its files.
-    /// Each kind keeps its first <paramref name="examples"/> examples (a survey of every screen's pictures keeps all).
+    /// kind, so the run can fail on it (SPEC-pack-v2.md's done: no original art read), and so is every byte of an art
+    /// file (GuardArtFile) read from the disk past its packet tables, by the game or a list's read ahead (ArtFileRead,
+    /// ArtFileReadAhead). Setting it clears what it noted. The game reads the art as without the guard: a mod's art,
+    /// which the pack lacks, still comes from its files. Each kind keeps its first <paramref name="examples"/> examples
+    /// (a survey of every screen's pictures keeps all).
     /// </summary>
     void GuardOriginalReads(bool on, size_t examples = GuardExamples);
+
+    /// <summary>
+    /// Port-only: names the packet file <paramref name="gamePath"/> (any folder's: by its name, any case) one of the
+    /// original's art files whose packets a version 2 pack draws in their place (the sprite files, the mech parts', the
+    /// shadows', the craters' and the ground's tiles): their tables aside, the guard notes every byte read from it
+    /// (GuardOriginalReads).
+    /// </summary>
+    void GuardArtFile(std::string_view gamePath);
+
+    /// <summary>Port-only: the guard's kinds of read for an art file's bytes past its tables (GuardArtFile).</summary>
+    inline constexpr std::string_view ArtFileRead = "an art file's pictures read from the disk, past its tables";
+    inline constexpr std::string_view ArtFileReadAhead =
+        "an art file's pictures read ahead from a list, past its tables";
 
     /// <summary>Port-only: whether the guard is on (GuardOriginalReads) with a version 2 pack drawn.</summary>
     bool GuardingOriginalReads();
@@ -1244,9 +1259,10 @@ namespace MCHdArt
     /// (platform/MCThreadPriority.h). The game's command line sets them (<c>-hdreaders</c>, <c>-hdsetreads</c>,
     /// <c>-hdreaderpriority level|below</c>); the defaults are to be measured on the M4 Pro and the A10. Port-only: for
     /// the tests and benchmarks, whether a mission's art is held (<see cref="StartHold"/>) whatever the machine's
-    /// memory (<c>-hdhold on|off</c>; none: the memory decides); and whether the frames a mech's gestures to come start
-    /// on are read as soon reads, at its facings either side too (MCMechActor::ReadAhead), off only to measure it. No
-    /// player sets them.
+    /// memory (<c>-hdhold on|off</c>; none: the memory decides); whether the frames a mech's gestures to come start
+    /// on are read as soon reads, at its facings either side too (MCMechActor::ReadAhead); and whether those a
+    /// transition's next gesture and the gun up start on are, at the facings a turn comes to (MCMechActor::ReadAhead);
+    /// each off only to measure it. No player sets them.
     /// </summary>
     struct ReaderSettings
     {
@@ -1255,6 +1271,7 @@ namespace MCHdArt
         bool Below = true;
         std::optional<bool> Hold;
         bool FirstFramesSoon = true;
+        bool NextStartsAhead = true;
 
         bool operator==(const ReaderSettings&) const = default;
     };
@@ -1280,6 +1297,19 @@ namespace MCHdArt
     void StopReaders();
 
     /// <summary>
+    /// Port-only (the Astra review's a8-1): waits for the maps' own pictures' reads off the game's thread and drops
+    /// them, their files still noted (read again at their draws): before a clear of the game's archives, which those
+    /// reads walk. The game's thread's.
+    /// </summary>
+    void SettleMapPictures();
+
+    /// <summary>
+    /// Port-only, for the tests: <paramref name="reading"/> runs as each map picture's read off the game's thread
+    /// starts, given the archives it reads; none, nothing runs.
+    /// </summary>
+    void SetMapPictureReadForTests(std::function<void(const MCFastFileSet&)> reading);
+
+    /// <summary>
     /// Port-only, for the tests: with <paramref name="hold"/>, the readers take none of the reads waiting (they still
     /// open archives and make reads of what is asked for ahead), so a test lays out what waits before one is taken; let
     /// go, once what was asked for is made reads, they take them again.
@@ -1288,7 +1318,8 @@ namespace MCHdArt
 
     /// <summary>
     /// Port-only, for the tests: with <paramref name="hold"/>, the readers open none of the archives asked for ahead
-    /// (<see cref="OpenArchivesAhead"/>), so a test changes the hold while they wait; let go, they open them.
+    /// (<see cref="OpenArchivesAhead"/>), nor index a fan campaign's HD, so a test changes the hold while they wait;
+    /// let go, they open them.
     /// </summary>
     void HoldOpens(bool hold);
 

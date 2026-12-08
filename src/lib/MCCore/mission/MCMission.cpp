@@ -1378,13 +1378,17 @@ auto MCMission::PrepareOpeningView() -> void
     {
         const MCHdArt::MCOpeningViewAsks asking;
 
-        // Every object looked at (FindIf finds none).
+        // Every object looked at (FindIf finds none), where it stands in play: the map's objects are set on their
+        // vertices by their first updates, which come after this.
         ObjectList()->FindIf(
             [&eye](MCBaseObject& object)
             {
-                if (const std::shared_ptr<MCAppearance> appearance = object.GetAppearance();
-                    appearance != nullptr && !appearance->Owner.expired() &&
-                    MCAppearance::NearView(appearance->GetScreenPos(*eye), *eye))
+                const std::shared_ptr<MCAppearance> appearance = object.GetAppearance();
+
+                if (const std::shared_ptr<MCGameObject> owner =
+                        appearance != nullptr ? appearance->Owner.lock() : nullptr;
+                    owner != nullptr &&
+                    MCAppearance::NearView(MCAppearance::ScreenPosAt(owner->PlacedPosition(), *eye), *eye))
                 {
                     appearance->ReadAhead();
                 }

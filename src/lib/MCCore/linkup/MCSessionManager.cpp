@@ -961,7 +961,8 @@ void MCSessionManager::TendInternet()
         GlobalLog()->Chat->AddLine(std::format(UnlistedFormat, MCServiceListedPerNetwork));
     }
 
-    // The room as the service's list shows it, with the mission the host picked on its room's screen.
+    // The room as the service's list shows it, with the mission the host picked on its room's screen. Port-only (Redux
+    // HD): in battle, once its room's screens are gone (MCMission::StartScenario), the mission it last showed.
     MCServiceRoom room{.Name = session->Name,
                        .Max = static_cast<int32_t>(session->SessionDesc.dwMaxPlayers),
                        .Battle = GameStarted || _SessionLocked};
@@ -969,6 +970,11 @@ void MCSessionManager::TendInternet()
     if (GlobalLog() != nullptr && GlobalLog()->Room.Made())
     {
         room.Mission = GlobalLog()->Room.MissionName;
+        _ListedMission = room.Mission;
+    }
+    else if (room.Battle)
+    {
+        room.Mission = _ListedMission;
     }
 
     for (const std::shared_ptr<MCFidpPlayer>& player : Players)
@@ -1227,8 +1233,9 @@ int32_t MCSessionManager::HostSession(const MCFidpSession& session, std::string_
     EndGoodbye();
     IsHost = true;
     // Port-only (Redux HD): a room hosted again for a rematch (MCRoomEnd) is listed out of battle, as its guests can
-    // join it: the last match's start was that session's.
+    // join it: the last match's start was that session's, and its mission too.
     GameStarted = false;
+    _ListedMission.clear();
 
     if (DirectPlay->Open(session.SessionDesc, DPOPEN_CREATE | DPOPEN_RETURNSTATUS) != DP_OK)
     {
@@ -1268,10 +1275,11 @@ int32_t MCSessionManager::BeginJoin(const _GUID& sessionGUID, std::string_view p
 {
     Assert(DirectPlay != nullptr, 0);
     CallOffJoin();
-    // An earlier join's refusal says nothing of this one, nor an earlier match's start (should the room roll over to
-    // this machine, its listing says whether this one's battle started).
+    // An earlier join's refusal says nothing of this one, nor an earlier match's start or mission (should the room roll
+    // over to this machine, its listing says whether this one's battle started).
     _Refusal.clear();
     GameStarted = false;
+    _ListedMission.clear();
     const std::shared_ptr<MCFidpSession> session = FindMatchingSession(sessionGUID);
 
     if (session == nullptr)

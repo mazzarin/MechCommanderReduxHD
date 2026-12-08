@@ -107,7 +107,7 @@ CString DreditorDoc::workingPath()
     return workingName;
 }
 
-bool DreditorDoc::saveMap(const CString& path, bool withMission)
+bool DreditorDoc::saveMap(const CString& path, bool withMission, MissionSave save)
 {
     const CString base = withoutExtension(path);
     CString name = base.Right(base.GetLength() - base.ReverseFind('\\') - 1);
@@ -183,7 +183,7 @@ bool DreditorDoc::saveMap(const CString& path, bool withMission)
         // Port: the mission's rows in one transaction (DaoTransaction).
         DaoTransaction rows(database);
 
-        if (!map->saveMission(database, name))
+        if (!map->saveMission(database, name, save))
         {
             return false;
         }
@@ -199,7 +199,7 @@ bool DreditorDoc::saveMap(const CString& path, bool withMission)
 void DreditorDoc::buildPathMaps()
 {
     const CString working = workingPath();
-    saveMap(working, false);
+    saveMap(working, false, MissionSave::Full);
     const CString base = withoutExtension(working);
     const CString elvName = base + ELV_EXTENSION;
     const CString gmmName = base + GMM_EXTENSION;
@@ -249,7 +249,7 @@ void DreditorDoc::buildPathMaps()
 
 void DreditorDoc::autoSave()
 {
-    saveMap(workingPath(), false);
+    saveMap(workingPath(), false, MissionSave::Full);
 }
 
 bool DreditorDoc::saveAll(const CString& path, bool withMission)
@@ -264,7 +264,7 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
 
     try
     {
-        if (!saveMap(path, withMission))
+        if (!saveMap(path, withMission, MissionSave::Full))
         {
             return false;
         }
@@ -549,7 +549,9 @@ void DreditorDoc::OnQuickSave()
         nameDocument(path);
     }
 
-    if (saveMap(path, true))
+    // Port-only (Redux HD): a Quick Save, which writes no mission FIT; a match map's save keeps the needs its last full
+    // save wrote, so its match plays the mission saved, not looking there for units it hasn't (MultiMap::writeSave).
+    if (saveMap(path, true, MissionSave::Quick))
     {
         nameDocument(path);
     }

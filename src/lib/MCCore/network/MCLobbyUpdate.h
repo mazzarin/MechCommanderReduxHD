@@ -221,6 +221,9 @@ namespace MCLobbyUpdate
     /// </summary>
     void KeepPlacesFor(std::span<const MCPlace> guests);
 
+    /// <summary>Port-only (SPEC-rematch.md): whether the room keeps a rematch's place for the player named <paramref name="name"/>.</summary>
+    bool KeepsPlaceOf(std::string_view name);
+
     /// <summary>Port-only (Redux HD): the room a guest joins again (<see cref="WaitForRoom"/>).</summary>
     struct MCRoomAgain
     {

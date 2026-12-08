@@ -154,3 +154,14 @@ body.over-battle .hints, body.over-battle .tag { font-size: var(--font-fine-batt
 /* The results' smallest texts (the objectives' groups, the pilots' boxes) the same, over the battlefield at any
    interface size. */
 body.over-battle .obj-head, body.over-battle .strip, body.over-battle .mc-plate, body.over-battle .mb { font-size: var(--font-fine-battle); }
+
+/* Port-only (SPEC-rematch.md): the results' line of the others' choices under the title, each name in its colour with
+   its choice in small caps (REMATCH's in cream), what the line says at its right end. */
+.choices { display: flex; flex-direction: row; align-items: center; gap: var(--s-16); margin-bottom: var(--s-8); }
+.choices > * { flex: 0 0 auto; }
+.choices > .grow { flex: 1 1 0; }
+.choices .who { display: flex; flex-direction: row; align-items: center; gap: var(--s-4); font-size: var(--font-text); line-height: var(--h-list-row); font-weight: var(--weight-caps); white-space: nowrap; }
+.choices .who > * { flex: 0 0 auto; }
+.choices .state { font-size: var(--font-data); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); }
+.choices .state.cream { color: var(--c-cream); }
+.choices .said { font-size: var(--font-data); color: var(--c-white); }

@@ -68,8 +68,13 @@ namespace MCMapPictureParts
             double Dy = 0.0;
         };
 
-        constexpr std::array<std::pair<MCFlip, bool>, 3> PinFlips = {
-            {{{1, 1, 0.0, 0.0}, true}, {{-1, 1, 14.0, 0.0}, true}, {{1, 1, 0.0, 0.0}, false}}};
+        // 1998's pins point down right, down left or nowhere; a fan's also up right and up left (Darkest Hours: 8
+        // maps), as the map editor puts a crowded objective's, listed after (map_marks.PIN_FLIPS).
+        constexpr std::array<std::pair<MCFlip, bool>, 5> PinFlips = {{{{1, 1, 0.0, 0.0}, true},
+                                                                      {{-1, 1, 14.0, 0.0}, true},
+                                                                      {{1, 1, 0.0, 0.0}, false},
+                                                                      {{1, -1, 0.0, 14.0}, true},
+                                                                      {{-1, -1, 14.0, 14.0}, true}}};
         constexpr double StampTagTop = -6.0;
         constexpr double StampTagBottom = 7.0;
         constexpr double StampTagEnd = 1.0;

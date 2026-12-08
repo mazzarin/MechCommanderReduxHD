@@ -11,6 +11,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <map>
 #include <dav1d/dav1d.h>
 
 namespace
@@ -236,6 +237,11 @@ namespace
         /// <summary>The movies held, and their bytes, since the last MCHdMovie::FinishHolding (its frame log note).</summary>
         size_t Held = 0;
         size_t Bytes = 0;
+        /// <summary>
+        /// The holds handed out, by their files, while any holds them: radios naming one movie share its hold (the
+        /// expansion's enemies all name PILOT00's).
+        /// </summary>
+        std::map<std::filesystem::path, std::weak_ptr<const MCHdMovieHold>> Made;
         /// <summary>The holding thread, started with the first job; last, so it stops before the rest goes.</summary>
         std::jthread Thread;
     };
@@ -756,11 +762,23 @@ auto MCHdMovie::Fill(const std::shared_ptr<MCHdMovieHold>& hold) -> std::expecte
 
 auto MCHdMovie::HoldAhead(const std::filesystem::path& path) -> std::shared_ptr<const MCHdMovieHold>
 {
+    MCHolding& holding = Holding();
+    const std::scoped_lock lock(holding.Lock);
+
+    // A movie held already, while any holds it, is shared: read and decoded once however many pilots name it.
+    if (const auto made = holding.Made.find(path); made != holding.Made.end())
+    {
+        if (std::shared_ptr<const MCHdMovieHold> shared = made->second.lock())
+        {
+            return shared;
+        }
+    }
+
+    std::erase_if(holding.Made, [](const auto& made) { return made.second.expired(); });
     auto hold = std::make_shared<MCHdMovieHold>();
     hold->Path = path;
     hold->Name = MCFileSystem::ToUtf8(path.filename());
-    MCHolding& holding = Holding();
-    const std::scoped_lock lock(holding.Lock);
+    holding.Made[path] = hold;
     holding.Jobs.push_back(hold);
 
     if (!holding.Thread.joinable())

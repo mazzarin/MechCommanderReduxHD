@@ -197,7 +197,7 @@ TEST_CASE("map editor: what a match map needs is worked out from what it holds")
                                    .ThirdSideAlly = 0,
                                    .ClearWeather = false,
                                    .Night = true};
-    CHECK_EQ(MCMapNeedsOf(everything), Supported);
+    CHECK_EQ(MCMapNeedsOf(everything), MCMatchFeature::MapNeeds);
 }
 
 /// <summary>
@@ -292,6 +292,43 @@ TEST_CASE("map editor: a match map's room packet carries its needs, time limit a
     CHECK_EQ(anyGame.Needs.Features, 0u);
     CHECK(!anyGame.Seconds.has_value());
     CHECK((anyGame.Options == MCMapOptions{}));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a Quick Save writes a match map's room packet but not its mission, so the packet keeps the needs
+/// its last full save wrote (MCMapNeedsOfPacket), which describe the mission on disk: a map saved without computer units,
+/// given some, then quick-saved still needs nothing of them, and its match plays the mission saved; its new time limit
+/// and starting values go in as ever.
+/// </summary>
+TEST_CASE("map editor: a Quick Save's room packet keeps the needs of the mission its full save wrote")
+{
+    MCTestContextScope scope;
+    MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+    const std::string filled = Filled(PacketTemplate, "zzedit", 900);
+    const std::string units = MCNeedsWords(MCMapNeedsOf(MCMapContents{.Units = 4}));
+
+    // A full save with no computer units, then a Quick Save once it has some.
+    const std::string full = MCRoomPacketWithKeys(filled, MCMapPacketKeys{.MissionTime = TwentyMinutes});
+    CHECK_EQ(MCMapNeedsOfPacket(full), std::string());
+    const std::string quick = MCRoomPacketWithKeys(
+        filled, MCMapPacketKeys{.Needs = MCMapNeedsOfPacket(full), .Options = {{"Sensors", "off"}}});
+    files.AddFile(EditedPacket, PacketFile(quick, ""));
+    const MCReadPacket read = ReadBack(EditedPacket);
+    CHECK_EQ(read.Needs.Features, 0u);
+    CHECK(!read.Seconds.has_value());
+    CHECK((read.Options == MCMapOptions{.Set = MCMatchRule::NoSensors, .Rules = MCMatchRule::NoSensors}));
+
+    // Saved in full with them, then quick-saved: the units' needs stay.
+    const std::string withUnits = MCRoomPacketWithKeys(filled, MCMapPacketKeys{.Needs = units});
+    CHECK_EQ(MCMapNeedsOfPacket(withUnits), units);
+    CHECK_EQ(
+        MCMapNeedsOfPacket(MCRoomPacketWithKeys(withUnits, MCMapPacketKeys{.Needs = MCMapNeedsOfPacket(withUnits)})),
+        units);
+    // Only [Multiplayer]'s Needs: a key of that name in another block isn't the map's.
+    CHECK_EQ(MCMapNeedsOfPacket("[General]\r\nst Needs = \"Renegades\"\r\n[Multiplayer]\r\nst MissionName = \"x\"\r\n"),
+             std::string());
+    CHECK_EQ(MCMapNeedsOfPacket("[MULTIPLAYER]\r\n  st needs = \"ComputerUnits\" \r\nFITend"),
+             std::string("ComputerUnits"));
 }
 
 /// <summary>

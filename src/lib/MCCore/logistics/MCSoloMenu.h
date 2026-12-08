@@ -34,6 +34,11 @@ public:
         std::string Credit;
         /// <summary>Its package's stage and words (the release's own: got).</summary>
         MCMainMenuModel::MCPackageState State;
+        /// <summary>
+        /// Port-only (the Astra review's a7-11): whether its package is in the game folder (the release's own: yes), its
+        /// stage made from that and the updater's.
+        /// </summary>
+        bool Got = true;
         /// <summary>A package got whose missions the look hasn't read yet: listed, its missions to come.</summary>
         bool Reading = false;
         /// <summary>A package not got: its size, its solo missions (none: not known) and its campaigns, on its page.</summary>
@@ -114,6 +119,11 @@ private:
     /// <summary>The list made from the source shown, the picked mission's page, the buttons, the hint line's keys.</summary>
     void ShowChoice();
     void ShowPick();
+    /// <summary>
+    /// Port-only (the Astra review's a7-11): a download's bytes moved on: the packages' stages and words as the updater
+    /// has them now, the source shown again if it's a package's; nothing looked at again.
+    /// </summary>
+    void ShowProgress();
     void Changed();
     /// <summary>The source shown and the mission picked; none without one.</summary>
     MCOptionalRef<const MCChoice> ChosenChoice() const;
@@ -121,9 +131,13 @@ private:
 
     std::unique_ptr<MCRmlModel> _Model;
     std::vector<MCChoice> _Choices;
-    /// <summary>The single missions' and the updater's revisions the screen shows.</summary>
+    /// <summary>
+    /// The single missions' and the updater's revisions the screen shows; port-only (the Astra review's a7-11): the
+    /// updater's its sources were made and looked at at (MCUpdater::ListRevision).
+    /// </summary>
     uint64_t _Revision = 0;
     uint64_t _UpdaterRevision = 0;
+    uint64_t _ListRevision = 0;
     /// <summary>The picked mission's briefing map, read on the menus' readers, drawn once made.</summary>
     MCRmlPictureSlot _Picture;
 

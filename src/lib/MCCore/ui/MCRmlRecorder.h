@@ -4,6 +4,9 @@
 
 #include <RmlUi/Core/RenderInterface.h>
 
+#include <unordered_map>
+#include <unordered_set>
+
 /// <summary>
 /// Port-only (SPEC-menus.md, "How it's built"): RmlUi's render interface, recording a frame's draws
 /// (platform/MCUiDraws.h) for the presenter to draw over the window: the GPU renderer's (MCVulkanPresenter) and the
@@ -60,6 +63,8 @@ public:
     /// <summary>The geometry and pictures kept (tests: none once RmlUi has let go of them).</summary>
     size_t GeometryKept() const { return _Geometry.size(); }
     size_t TexturesKept() const { return _Textures.size(); }
+    /// <summary>Those of the pictures kept read from a file (LoadTexture), not made (a font's letters).</summary>
+    size_t PicturesKept() const { return _Read.size(); }
 
     Rml::CompiledGeometryHandle CompileGeometry(Rml::Span<const Rml::Vertex> vertices,
                                                 Rml::Span<const int> indices) override;
@@ -79,6 +84,8 @@ private:
     MCLoader _Loader;
     std::unordered_map<Rml::CompiledGeometryHandle, std::shared_ptr<const MCUiGeometry>> _Geometry;
     std::unordered_map<Rml::TextureHandle, std::shared_ptr<const MCUiTexture>> _Textures;
+    /// <summary>The handles of those read from a file (PicturesKept).</summary>
+    std::unordered_set<Rml::TextureHandle> _Read;
     /// <summary>The live pictures' handles, by the source each stands for, and what each source shows now.</summary>
     std::unordered_map<Rml::TextureHandle, std::string> _LiveOf;
     std::unordered_map<std::string, std::shared_ptr<const MCUiTexture>> _Live;

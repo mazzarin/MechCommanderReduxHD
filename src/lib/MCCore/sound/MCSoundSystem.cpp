@@ -1350,9 +1350,25 @@ int32_t MCSoundSystem::PlayDigitalMusic(int32_t musicId, bool loop)
 
     const std::string musicName = GamePath(SoundPath, DigitalMusicIds[musicId], ".wav");
     // Port-only (the workspace's SPEC-first-use.md: music): the track opened ahead (HoldMusicAhead), when it is.
-    std::shared_ptr<MCSoundResource> held = MCMusicAhead::Take(musicName);
+    std::shared_ptr<MCSoundResource> music = MCMusicAhead::Take(musicName);
 
-    if (held != nullptr || MCSoundResource::MusicExists(musicName))
+    // Else opened now. Port fix (the Astra review's a3-5): one that won't play is skipped as a missing track is (a
+    // package's FLAC alone, cut short or damaged); opening it stopped the game.
+    if (music == nullptr && MCSoundResource::MusicExists(musicName))
+    {
+        if (std::expected<std::shared_ptr<MCSoundResource>, std::string> opened =
+                MCSoundResource::OpenToPlay(musicName);
+            opened.has_value())
+        {
+            music = std::move(*opened);
+        }
+        else
+        {
+            SDL_Log("Music: %s won't play (%s); skipped", musicName.c_str(), opened.error().c_str());
+        }
+    }
+
+    if (music != nullptr)
     {
         const int32_t channel = MUSIC_CHANNEL_A + stream;
 
@@ -1361,8 +1377,7 @@ int32_t MCSoundSystem::PlayDigitalMusic(int32_t musicId, bool loop)
             _Renderer.DestroyResource(*resource);
         }
 
-        _ChannelResource[channel] = held != nullptr ? _Renderer.Adopt(std::move(held))
-                                                    : _Renderer.CreateResource(MCSoundResourceType::Stream, musicName);
+        _ChannelResource[channel] = _Renderer.Adopt(std::move(music));
 
         if (stream == 0)
         {

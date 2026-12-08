@@ -15,7 +15,10 @@ namespace MCRmlArt
 /// decorator (LOAD GAME's picked save's map, CAMPAIGNS' picked campaign's). The screen's first is set at once, so its
 /// preparation reads it ahead with its other pictures (MCRmlScreen::ReadPictures); a pick's after it is read and decoded
 /// on the menus' readers, its HD copy asked for from what they decode, and drawn once made if it's still wanted
-/// (<see cref="Frame"/>), kept a couple of frames more for its draw to take what it made.
+/// (<see cref="Frame"/>), kept a couple of frames more for its draw to take what it made. Port-only (the Astra review's
+/// a8-10): the picture it drew before let go of once it draws another (RmlUi's copy, read again if drawn again), as
+/// CHOOSE MAP's previews are, unless another slot draws it still (CAMPAIGNS' picked campaign's latest save is LOAD GAME's
+/// picked save's map too): RmlUi kept every picture looked at, about 4 MiB each in HD, until the data changed.
 /// </summary>
 class MCRmlPictureSlot
 {
@@ -23,6 +26,7 @@ public:
     /// <param name="id">The element that draws it.</param>
     /// <param name="fit">How its picture fits the element, as an image decorator says it ("contain left top").</param>
     MCRmlPictureSlot(std::string id, std::string fit);
+    /// <summary>The picture it draws let go of (its screen destroyed).</summary>
     ~MCRmlPictureSlot();
     MCRmlPictureSlot(const MCRmlPictureSlot&) = delete;
     MCRmlPictureSlot& operator=(const MCRmlPictureSlot&) = delete;
@@ -44,7 +48,9 @@ public:
     const std::string& Drawn() const { return _Drawn; }
 
 private:
-    /// <summary>The element drawn from <paramref name="source"/> (nothing for an empty one).</summary>
+    /// <summary>
+    /// The element drawn from <paramref name="source"/> (nothing for an empty one), the picture drawn before let go of.
+    /// </summary>
     void Draw(const MCRmlScreen& screen, const std::string& source);
 
     std::string _Id;

@@ -110,6 +110,20 @@ auto MCBuilding::IsVisible() -> bool
     return true;
 }
 
+auto MCBuilding::VertexPlace() -> MCVector3D
+{
+    // The type's collision offsets, when set, replace the pixel offsets.
+    const auto& type = TypeAs<MCBuildingType>();
+    const int32_t offsetX = type.CollisionOffsetX != 0 ? type.CollisionOffsetX : PixelOffsetX;
+    const int32_t offsetY = type.CollisionOffsetY != 0 ? type.CollisionOffsetY : PixelOffsetY;
+    return PlaceOnVertex(Position, BlockNumber, VertexNumber, offsetX, offsetY);
+}
+
+auto MCBuilding::PlacedPosition() -> MCVector3D
+{
+    return JustCreated ? VertexPlace() : GetPosition();
+}
+
 auto MCBuilding::Update() -> int32_t
 {
     if (!JustCreated)
@@ -117,12 +131,10 @@ auto MCBuilding::Update() -> int32_t
         return 1;
     }
 
-    // Set the building on its vertex. The type's collision offsets, when set, replace the pixel offsets.
+    // Set the building on its vertex.
     auto& type = TypeAs<MCBuildingType>();
     JustCreated = false;
-    const int32_t offsetX = type.CollisionOffsetX != 0 ? type.CollisionOffsetX : PixelOffsetX;
-    const int32_t offsetY = type.CollisionOffsetY != 0 ? type.CollisionOffsetY : PixelOffsetY;
-    Position = PlaceOnVertex(Position, BlockNumber, VertexNumber, offsetX, offsetY);
+    Position = VertexPlace();
     const MCVertexCell cell = MCVertexCell::Of(BlockNumber, VertexNumber);
     CellColumn = cell.Col;
     VertexWorldX = cell.WorldX();

@@ -44,7 +44,16 @@ auto MCTerrainTiles::Create(std::string_view tileFileName)
 
     // The rotated set is optional: the result isn't checked.
     auto tile90File = std::make_unique<MCPacketFile>();
-    tile90File->Open(GamePath(Tile90Path, tileFileName, "90.pak"));
+    const bool rotated = tile90File->Open(GamePath(Tile90Path, tileFileName, "90.pak")) == 0;
+
+    // Port-only (MCHdArt::GuardOriginalReads): their packets are the tiles a version 2 pack draws in their place.
+    MCHdArt::GuardArtFile(tileFile->GetFilename());
+
+    if (rotated)
+    {
+        MCHdArt::GuardArtFile(tile90File->GetFilename());
+    }
+
     return std::make_unique<MCTerrainTiles>(std::move(tileFile), std::move(tile90File),
                                             !MCIEquals("tiles", tileFileName));
 }

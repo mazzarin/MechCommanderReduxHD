@@ -1047,9 +1047,11 @@ namespace
     {
         RotateXY(offsetX, offsetY, -angle);
         MCVector3D printPos;
-        printPos.Z = mech.Position.Z;
         printPos.X = offsetX * 20.0f + mech.Position.X;
         printPos.Y = offsetY * 20.0f + mech.Position.Y;
+        // OB-280 (fixed with HDFootprints): the original made a print at the mech's height, the ground's under its
+        // middle, so on a slope it was drawn off the ground under it, and off the foot (about 5 pixels).
+        printPos.Z = GHdFootprints != 0 ? MCTerrain::GetTerrainElevation(printPos) : mech.Position.Z;
         const int32_t printType = mech.TypeAs<MCBattleMechType>().FootprintType;
         CraterManager().AddCrater(printType, printPos, direction);
         SoundSystem()->PlayDigitalSample(0xd, 1, mech, false, false);
