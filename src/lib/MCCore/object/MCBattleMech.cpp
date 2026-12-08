@@ -1172,8 +1172,8 @@ auto MCBattleMech::DrawnFeet(bool asDrawn) const -> std::optional<MCDrawnFeet>
                                                    : actor.MechTree->DrawnFacing(gestureNow, 0, legsFacing);
     // A mirrored actor swaps the feet's offsets. (The original also checks, dead, for a half turn.) As drawn, each foot
     // keeps its own offset, mirrored as its legs' art is (MCFootStep::Mirrored): a packet whose feet aren't mirror
-    // images of each other put a mirrored foot up to 5 pixels off; and the table's offset where the packet's misses
-    // the art (MCKnownFootSpot).
+    // images of each other put a mirrored foot up to 5 pixels off; and the table's offset and frame where the packet's
+    // miss the art (MCKnownFootSpot).
     const int mirrored = drawn.has_value() ? drawn->Mirrored : actor.Reverse[0] != 0;
     const bool swapped = mirrored != 0 && !drawn.has_value();
     MCDrawnFeet feet;
@@ -1193,6 +1193,7 @@ auto MCBattleMech::DrawnFeet(bool asDrawn) const -> std::optional<MCDrawnFeet>
             if (const MCOptionalRef<const MCKnownFoot> known =
                     MCKnownFootSpot(*actor.MechTree, gestureNow, static_cast<int32_t>(foot), step.Frame))
             {
+                step.Frame = known->get().PrintFrame;
                 step.X = known->get().X;
                 step.Y = known->get().Y;
             }

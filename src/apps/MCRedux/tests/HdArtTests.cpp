@@ -9470,8 +9470,17 @@ TEST_CASE_ISOLATED("game: with HDFootprints a walking mech's footprints land und
                 MCTest::Scope printScope(std::format("leg {}, facing {:.1f}", made.Leg, made.Facing));
                 const std::span<const uint8_t> packet = FootPacket(type, made.Gesture);
                 const int32_t early = hd != 0 ? 0 : EarlyFrames;
-                const bool first = made.LegsFrame == FootValue<int32_t>(packet, FirstFoot) - early;
-                const bool second = made.LegsFrame == FootValue<int32_t>(packet, SecondFoot) - early;
+                // A foot's print's frame: its packet's, or with HDFootprints the feet table's where it has the foot.
+                const auto printFrame = [&](size_t slot, int32_t foot)
+                {
+                    const int32_t frame = FootValue<int32_t>(packet, slot);
+                    const MCOptionalRef<const MCKnownFoot> known =
+                        hd != 0 ? MCKnownFootSpot(*player.Tree, made.Gesture, foot, frame) : std::nullopt;
+                    return known.has_value() ? known->get().PrintFrame : frame;
+                };
+
+                const bool first = made.LegsFrame == printFrame(FirstFoot, 0) - early;
+                const bool second = made.LegsFrame == printFrame(SecondFoot, 1) - early;
                 REQUIRE(first != second);
                 const std::optional<MCDrawnFacing> drawn = player.Tree->DrawnFacing(made.Gesture, 0, made.Facing);
                 REQUIRE(drawn.has_value());
@@ -23573,6 +23582,8 @@ namespace
     struct ArtFoot
     {
         int32_t Frame = 0;
+        /// <summary>The frame its print is made in: the packet's, or its own foot's landing (OwnLanding).</summary>
+        int32_t PrintFrame = 0;
         float PacketX = 0.0f;
         float PacketY = 0.0f;
         /// <summary>The facings the art shows it down in.</summary>
@@ -23595,13 +23606,26 @@ namespace
     /// without the facings far off it), and whether it replaces the packet's: the art's feet lie within
     /// <see cref="FitsArt"/> of it and the packet's <see cref="BetterBy"/> further off (median pixels).
     /// </summary>
+    ArtFoot MeasureArtFootAt(std::span<const FeetFacing> facings, int32_t frame, float packetX, float packetY);
+
     ArtFoot MeasureArtFoot(std::span<const FeetFacing> facings, std::span<const uint8_t> packet, int32_t foot)
     {
-        ArtFoot measured;
         const size_t own = static_cast<size_t>(foot) * SlotsAFoot;
-        measured.Frame = FootValue<int32_t>(packet, own);
-        measured.PacketX = FootValue<float>(packet, own + 1);
-        measured.PacketY = FootValue<float>(packet, own + 2);
+        return MeasureArtFootAt(facings, FootValue<int32_t>(packet, own), FootValue<float>(packet, own + 1),
+                                FootValue<float>(packet, own + 2));
+    }
+
+    /// <summary>
+    /// <see cref="MeasureArtFoot"/> at frame <paramref name="frame"/>, against the offset
+    /// (<paramref name="packetX"/>, <paramref name="packetY"/>).
+    /// </summary>
+    ArtFoot MeasureArtFootAt(std::span<const FeetFacing> facings, int32_t frame, float packetX, float packetY)
+    {
+        ArtFoot measured;
+        measured.Frame = frame;
+        measured.PrintFrame = frame;
+        measured.PacketX = packetX;
+        measured.PacketY = packetY;
         measured.Facings = facings.size();
         std::vector<std::pair<float, MCVector2D>> seen;
 
@@ -23764,6 +23788,90 @@ namespace
     }
 
     /// <summary>
+    /// The frames of a gesture's cycle a foot comes down in, each with where it stands (the foot down then, fitted over
+    /// the facings as <see cref="MeasureArtFootAt"/>): a frame whose foot down fits the art where the frame before's
+    /// didn't, or stood elsewhere (<see cref="OtherFootUnits"/> or more off; a planted foot moves back far less a frame).
+    /// </summary>
+    std::vector<ArtFoot> Landings(std::span<const FeetFacing> facings)
+    {
+        const auto count = static_cast<int32_t>(facings.front().Frames.size());
+        std::vector<ArtFoot> each;
+
+        for (int32_t frame = 0; frame < count; ++frame)
+        {
+            each.push_back(MeasureArtFootAt(facings, frame, 0.0f, 0.0f));
+        }
+
+        const auto fits = [](const ArtFoot& foot) { return foot.Fitted.has_value() && foot.FitOff <= FitsArt; };
+        std::vector<ArtFoot> landings;
+
+        for (int32_t frame = 0; frame < count; ++frame)
+        {
+            const ArtFoot& now = each[static_cast<size_t>(frame)];
+            const ArtFoot& before = each[static_cast<size_t>((frame + count - 1) % count)];
+
+            if (fits(now) &&
+                (!fits(before) || std::hypot(now.Fitted->first - before.Fitted->first,
+                                             now.Fitted->second - before.Fitted->second) >= OtherFootUnits))
+            {
+                landings.push_back(now);
+            }
+        }
+
+        return landings;
+    }
+
+    /// <summary>
+    /// Gives a foot refused as on the other foot's spot (RefuseOtherFoot) its own foot's landing: the frame of the cycle
+    /// (Landings) a foot comes down away from the other foot's spot, the one that fits the art best, its print made
+    /// then and there. Its packet's frame fell in the other foot's stance, so the packet printed that foot twice and
+    /// this one never.
+    /// </summary>
+    void OwnLanding(std::array<ArtFoot, 2>& feet, std::span<const FeetFacing> facings)
+    {
+        std::optional<std::vector<ArtFoot>> landings;
+
+        for (size_t foot = 0; foot < feet.size(); ++foot)
+        {
+            ArtFoot& own = feet[foot];
+            const ArtFoot& other = feet[1 - foot];
+
+            if (!own.OnOtherFoot)
+            {
+                continue;
+            }
+
+            if (!landings.has_value())
+            {
+                landings = Landings(facings);
+            }
+
+            const std::pair<float, float> otherSpot =
+                other.Corrects ? *other.Fitted : std::pair{other.PacketX, other.PacketY};
+            const ArtFoot* best = nullptr;
+
+            for (const ArtFoot& landing : *landings)
+            {
+                const bool away = std::hypot(landing.Fitted->first - otherSpot.first,
+                                             landing.Fitted->second - otherSpot.second) >= OtherFootUnits;
+
+                if (away && (best == nullptr || landing.FitOff < best->FitOff))
+                {
+                    best = &landing;
+                }
+            }
+
+            if (best != nullptr)
+            {
+                own.PrintFrame = best->Frame;
+                own.Fitted = best->Fitted;
+                own.FitOff = best->FitOff;
+                own.Corrects = true;
+            }
+        }
+    }
+
+    /// <summary>
     /// A foot of a mech tree's walk or run measured in its art (MeasureArtFoot) against one of its types' hot spot files'
     /// packets, for the table's tool and test.
     /// </summary>
@@ -23826,6 +23934,7 @@ namespace
                     std::array<ArtFoot, 2> feet = {MeasureArtFoot(facings, footPacket, 0),
                                                    MeasureArtFoot(facings, footPacket, 1)};
                     RefuseOtherFoot(feet);
+                    OwnLanding(feet, facings);
 
                     for (const int32_t foot : {0, 1})
                     {
@@ -23900,18 +24009,19 @@ TEST_CASE_ISOLATED("tool: --mech-feet-table writes the feet whose hot spot packe
             feet.Tree, feet.File, feet.Gesture == MCStopGesture::Walk ? "walk" : "run", feet.Foot, foot.Frame,
             foot.PacketX, foot.PacketY, fitted.first, fitted.second, foot.Seen, foot.Facings, foot.PacketOff,
             foot.FitOff,
-            foot.Corrects      ? "  corrected"
-            : foot.OnOtherFoot ? "  on the other foot"
-                               : "");
+            foot.OnOtherFoot ? std::format("  on the other foot: its own comes down at frame {}{}", foot.PrintFrame,
+                                           foot.Corrects ? ", corrected" : " (not found)")
+            : foot.Corrects  ? std::string("  corrected")
+                             : std::string());
     }
 
     std::string rows;
 
     for (const TreeFeet* feet : TableFeet(every))
     {
-        rows += std::format("        {{\"{}\", 0x{:016x}ull, {}, {}, {}, {}, {}}},\n", feet->Tree, feet->ArtHash,
-                            feet->Gesture, feet->Foot, feet->Measured.Frame, literal(feet->Measured.Fitted->first),
-                            literal(feet->Measured.Fitted->second));
+        rows += std::format("        {{\"{}\", 0x{:016x}ull, {}, {}, {}, {}, {}, {}}},\n", feet->Tree, feet->ArtHash,
+                            feet->Gesture, feet->Foot, feet->Measured.Frame, feet->Measured.PrintFrame,
+                            literal(feet->Measured.Fitted->first), literal(feet->Measured.Fitted->second));
     }
 
     std::ofstream file{std::filesystem::path(*out)};
@@ -23983,6 +24093,7 @@ TEST_CASE_ISOLATED("game: the program's feet table holds every foot whose hot sp
 
         REQUIRE(foot.Fitted.has_value());
         CHECK_EQ(known->Tree, feet.Tree);
+        CHECK_EQ(known->PrintFrame, foot.PrintFrame);
         CHECK(std::fabs(known->X - foot.Fitted->first) <= Tolerance);
         CHECK(std::fabs(known->Y - foot.Fitted->second) <= Tolerance);
         CHECK(foot.FitOff <= FitsArt);

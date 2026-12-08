@@ -417,9 +417,9 @@ struct MCKnownStrides
 /// mech (the Masakari's run, the Turkina's walk and run, the ShadowCat's walk: 30 to 50 pixels off); this is the offset
 /// that puts it on the art's foot. Measured from each tree's legs by mc_tests --mech-feet-table (tests/HdArtTests.cpp),
 /// which writes the table (sprite/MCMechFeetKnown.h): the sole of the foot planted at the packet's frame, in every
-/// unmirrored facing, the offset fitted to them; listed only where it fits the art closely and the packet's doesn't,
-/// and not where the foot planted then is the other one (on its spot: the Vulture's walk, whose packet's frames would
-/// print both feet's prints on its right foot).
+/// unmirrored facing, the offset fitted to them; listed only where it fits the art closely and the packet's doesn't.
+/// Where the foot planted at the packet's frame is the other one (on its spot: the Vulture's walk, whose packet's
+/// frames both fall while its right foot stands), the foot's own: the frame of the cycle it comes down in, and where.
 /// </summary>
 struct MCKnownFoot
 {
@@ -433,6 +433,11 @@ struct MCKnownFoot
     int32_t Foot = 0;
     /// <summary>The packet's frame for the foot, measured there (a packet that differs isn't corrected).</summary>
     int32_t Frame = 0;
+    /// <summary>
+    /// The frame the foot comes down in, its print's: the packet's, but where the packet's frame is in the other foot's
+    /// stance (the Vulture's walk prints both feet while its right foot stands; its left had none).
+    /// </summary>
+    int32_t PrintFrame = 0;
     /// <summary>The foot's offset from the mech, the packet's units, before it's turned.</summary>
     float X = 0.0f;
     float Y = 0.0f;
