@@ -1,15 +1,11 @@
-## Summary
-<!-- What changed and why. The PR title is what goes in the release notes, so write it for players. -->
+<!-- Title: what the player gets, in plain words ("Bugfix: X." for a fix). -->
 
-## Type
-- [ ] Reconstruction (original game code translated from MCX.EXE)
-- [ ] Original-game bug fix (OB-nnn)
-- [ ] Port / platform (SDL, display, input, audio, network, files)
-- [ ] Tooling, tests or docs
+**What the player sees:** <!-- a sentence or two; before/after pictures for anything visual -->
 
-## Original code
-<!-- Functions reconstructed or changed, with MCX.EXE addresses, e.g. `Mech::update` @ 0x0064a1b0. Delete if none. -->
+**Release:** <!-- 0.9 --> · **Notes line:** <!-- its CHANGELOG.md line, or none -->
 
-## Testing
-- [ ] `mc_tests` passes (with `--game <install>` for the `game:` tests)
-- [ ] Played in game: <!-- mission, screen or feature checked -->
+**Option:** <!-- beyond the original: its PREFS key and Preferences row, added to UseHdByDefault; or none -->
+
+**Original bugs:** <!-- OB-nnn (fixed), with CHANGES.md entries; or none -->
+
+**Tested:** Mac <!-- passed/total -->, Windows <!-- passed/total, run link -->; played <!-- mission or screen -->
