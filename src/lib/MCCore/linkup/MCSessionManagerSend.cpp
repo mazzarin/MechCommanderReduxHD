@@ -530,7 +530,7 @@ std::optional<std::string> MCSessionManager::GetStats()
     return stats;
 }
 
-bool MCSessionManager::WaitForRoom(uint32_t playerID, int32_t most, std::chrono::milliseconds patience)
+bool MCSessionManager::WaitForRoom(uint32_t playerID, int32_t most, std::chrono::steady_clock::duration& left)
 {
     const auto full = [this, playerID, most]
     {
@@ -539,13 +539,17 @@ bool MCSessionManager::WaitForRoom(uint32_t playerID, int32_t most, std::chrono:
                player->VerifyCountDifference() > most;
     };
 
-    const std::chrono::steady_clock::time_point end = std::chrono::steady_clock::now() + patience;
+    const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+    const std::chrono::steady_clock::time_point end =
+        start + std::max(left, std::chrono::steady_clock::duration::zero());
+    bool room = true;
 
     while (full())
     {
         if (std::chrono::steady_clock::now() >= end)
         {
-            return false;
+            room = false;
+            break;
         }
 
         {
@@ -560,5 +564,6 @@ bool MCSessionManager::WaitForRoom(uint32_t playerID, int32_t most, std::chrono:
         }
     }
 
-    return true;
+    left = std::max(end - std::chrono::steady_clock::now(), std::chrono::steady_clock::duration::zero());
+    return room;
 }

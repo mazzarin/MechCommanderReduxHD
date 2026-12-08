@@ -591,10 +591,19 @@ namespace
     /// </summary>
     constexpr int32_t CoopImageRoom = 96;
     /// <summary>
-    /// How long a piece waits for a player's room before going without it: the linkup then removes a player that
-    /// stopped answering, as it always has.
+    /// The longest an image waits for one player's room, all its pieces together; the rest then go without waiting for
+    /// it, and the linkup removes a player that stopped answering, as it always has. One budget for the whole image, not
+    /// one a piece, so a player that makes room just in time for each piece (a slow link, or on purpose) can't hold the
+    /// sender's game for the patience times the pieces: minutes for a late campaign's save.
     /// </summary>
     constexpr std::chrono::milliseconds CoopImagePatience{5000};
+
+    /// <summary>A player an image's pieces wait for, and how much of its patience is left.</summary>
+    struct MCImageWait
+    {
+        uint32_t Player = 0;
+        std::chrono::steady_clock::duration Left = CoopImagePatience;
+    };
 
     /// <summary>Where a co-op image's pieces go: one player, the server, or every other player.</summary>
     enum class MCImageTo : uint8_t
@@ -606,22 +615,22 @@ namespace
 
     /// <summary>
     /// Port-only (Redux HD): sends a co-op image's <paramref name="pieces"/> guaranteed (to <paramref name="player"/>
-    /// for <see cref="MCImageTo::Player"/>), each once the players it goes to have room for it (CoopImageRoom). A
-    /// player that made none within the patience isn't waited for again in this send.
+    /// for <see cref="MCImageTo::Player"/>), each once the players it goes to have room for it (CoopImageRoom). Each
+    /// player is waited for at most CoopImagePatience in all; once that's spent, it isn't waited for again in this send.
     /// </summary>
     void SendImagePaced(MCMultiPlayer& game, const std::vector<std::vector<uint8_t>>& pieces, MCImageTo to,
                         uint32_t player = 0)
     {
         MCSessionManager& manager = *game.SessionManager;
-        std::vector<uint32_t> waitFor;
+        std::vector<MCImageWait> waitFor;
 
         switch (to)
         {
             case MCImageTo::Player:
-                waitFor.push_back(player);
+                waitFor.push_back({.Player = player});
                 break;
             case MCImageTo::Server:
-                waitFor.push_back(manager.ServerID);
+                waitFor.push_back({.Player = manager.ServerID});
                 break;
             case MCImageTo::Everyone:
             {
@@ -629,7 +638,7 @@ namespace
                 {
                     if (other != nullptr && other->Id != manager.MyPlayerID)
                     {
-                        waitFor.push_back(other->Id);
+                        waitFor.push_back({.Player = other->Id});
                     }
                 }
 
@@ -641,16 +650,15 @@ namespace
         {
             for (auto waited = waitFor.begin(); waited != waitFor.end();)
             {
-                if (manager.WaitForRoom(*waited, CoopImageRoom, CoopImagePatience))
+                if (manager.WaitForRoom(waited->Player, CoopImageRoom, waited->Left))
                 {
                     ++waited;
                     continue;
                 }
 
-                SDL_Log(
-                    "Co-op: player %u kept more than %d of this game's messages unverified for %lld ms: the rest of "
-                    "the image goes without waiting for it",
-                    *waited, CoopImageRoom, static_cast<long long>(CoopImagePatience.count()));
+                SDL_Log("Co-op: player %u kept more than %d of this game's messages unverified for %lld ms in all: the "
+                        "rest of the image goes without waiting for it",
+                        waited->Player, CoopImageRoom, static_cast<long long>(CoopImagePatience.count()));
                 waited = waitFor.erase(waited);
             }
 

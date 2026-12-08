@@ -466,11 +466,16 @@ public:
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md): receives and resends as a frame does until player
     /// <paramref name="playerID"/> holds at most <paramref name="most"/> of this machine's guaranteed messages
-    /// unverified, for at most <paramref name="patience"/> by the wall clock (the game's may stand still). The receive
-    /// pass only queues what arrives, so the players don't change while it waits.
+    /// unverified, for at most <paramref name="left"/> by the wall clock (the game's may stand still), and takes the
+    /// time it waited off <paramref name="left"/>: a long send passes one budget to every wait for a player, so a player
+    /// that makes room just in time, again and again, holds it no longer than the budget in all. The receive pass only
+    /// queues what arrives, so the players don't change while it waits.
     /// </summary>
-    /// <returns>Whether the player does then (one gone, or not numbered yet, does at once).</returns>
-    bool WaitForRoom(uint32_t playerID, int32_t most, std::chrono::milliseconds patience);
+    /// <returns>
+    /// Whether the player does then (one gone, or not numbered yet, does at once); when not, <paramref name="left"/> is
+    /// spent.
+    /// </returns>
+    bool WaitForRoom(uint32_t playerID, int32_t most, std::chrono::steady_clock::duration& left);
     /// <summary>Sends the plain <paramref name="message"/> to everyone.</summary>
     void BroadcastMessage(std::span<const uint8_t> message);
     /// <summary>
