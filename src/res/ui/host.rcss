@@ -18,7 +18,7 @@
 #hostwin .coop-head { margin-top: var(--s-8); margin-bottom: var(--s-2); }
 #hostwin .coop-list { background-color: var(--c-sunk); padding: var(--s-2) 0; }
 #hostwin .coop-list > .scroller { max-height: 120dp /* four rows */; overflow-y: auto; padding-right: 0; }
-#hostwin .coop-row { box-sizing: border-box; height: 30dp; padding: 3dp var(--pad-row) 0 var(--pad-row); }
+#hostwin .coop-row { box-sizing: border-box; height: 30dp; padding: 3dp var(--pad-row) 0 var(--pad-row) /* place */; }
 #hostwin .coop-row .camp-name { font-size: var(--font-text); line-height: 14dp /* place */; }
 #hostwin .coop-row .camp-line { font-size: var(--font-data); line-height: 12dp /* place */; color: var(--c-grey); }
 #hostwin .coop-row.picked .camp-line { color: var(--c-white); }

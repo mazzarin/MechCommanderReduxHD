@@ -644,8 +644,10 @@ void MCGamesScreen::OnHide()
         CallOff();
     }
 
-    // Port-only (the workspace's SPEC-coop.md, "Hosting"): another screen's host not begun goes with the screen.
+    // Port-only (the workspace's SPEC-coop.md, "Hosting"): another screen's host not begun goes with the screen, and
+    // its work once the room is up with it (a later join's room isn't its).
     _HostAhead.reset();
+    _RoomUp = nullptr;
 
     if (_HostWindow)
     {
@@ -1367,9 +1369,16 @@ void MCGamesScreen::BeginHost(const MCHostWindow::MCHost& host)
 void MCGamesScreen::Begin(MCGameJoin::MCAsk ask)
 {
     _Entered = false;
+    const bool hosting = ask.Hosting;
 
     if (!_Join.Begin(std::move(ask)))
     {
+        // Port-only (the workspace's SPEC-coop.md, "Hosting"): a host refused, its work once the room is up goes too.
+        if (hosting)
+        {
+            _RoomUp = nullptr;
+        }
+
         SayRefusal();
         return;
     }

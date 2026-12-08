@@ -607,8 +607,8 @@ namespace
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a guest not seated (a newcomer, waiting) can't replace
 /// the room's campaign. The host takes a guest's newer copy only as its ask for a seat announced it (its serial), and only
-/// one that keeps the host's own seat (a copy of the campaign the host played); the room keeps its own otherwise. The
-/// room's table never carries the seats' keys.
+/// one that keeps the host's own seat (a copy of the campaign the host played), its keys checked before it's read; the
+/// room keeps its own otherwise. The room's table never carries the seats' keys.
 /// </summary>
 TEST_CASE_ISOLATED("game: a co-op room takes a guest's newer copy only as announced and keeping the host's seat")
 {
@@ -660,8 +660,11 @@ TEST_CASE_ISOLATED("game: a co-op room takes a guest's newer copy only as announ
         Settle();
     };
 
-    // A copy that keeps no seat for the host (Fox's seat Talon's): the room keeps its own, Talon waiting.
+    // A copy that keeps no seat for the host (Fox's seat Talon's): the room keeps its own, Talon waiting, and nothing
+    // of the copy is read into the host's logistics (its shop and mission stay the room's).
+    const uint64_t imagesRead = MCCoopCompany::ImagesRead();
     tryCopy(serial + 1, forged);
+    CHECK_EQ(MCCoopCompany::ImagesRead(), imagesRead);
     CHECK_EQ(Session().Campaign.Serial, serial);
     CHECK_EQ(Session().Campaign.Seats[0].Key, hostKey);
     CHECK(Session().Campaign.Seats[0].Company.ResourcePoints != NewerCopyMark);

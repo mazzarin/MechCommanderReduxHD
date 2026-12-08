@@ -1068,6 +1068,16 @@ void MCCoopSession::Adopt(std::span<const uint8_t> save, uint32_t from)
         return;
     }
 
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a copy is taken in the room alone. In the planning
+    // and the mission the logistics hold what's played, which a copy's loads would replace.
+    if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+        OwnSeatIn.has_value() || (game != nullptr && (game->InLogistics || game->InMission)))
+    {
+        SDL_Log("Co-op: player %u's copy dropped: campaign %s is being played", from, Campaign.Id.c_str());
+        guest->second.Serial.reset();
+        return;
+    }
+
     // The room keeps its own campaign: the guest's copy forgotten, the room's sent again.
     const auto keepOwn = [&](const char* why)
     {
@@ -1095,17 +1105,26 @@ void MCCoopSession::Adopt(std::span<const uint8_t> save, uint32_t from)
         return;
     }
 
+    // Its keys checked before it's read: reading a copy loads its seats into the logistics (its shop, mission and
+    // planet), which the room's campaign needs as it saved them.
+    if (!MCCoopCampaign::Keeps(save, MCCoopSeatKey()))
+    {
+        keepOwn("it keeps no seat for this game");
+        return;
+    }
+
     std::expected<MCCoopCampaign, std::string> read = MCCoopCampaign::FromImage(save);
 
     if (!read.has_value())
     {
-        keepOwn("it doesn't read");
-        return;
-    }
+        // Its loads may have begun: the logistics put back at the room's campaign, as its save holds it.
+        if (const std::expected<MCCoopCampaign, std::string> own = MCCoopCampaign::FromImage(_Save); !own.has_value())
+        {
+            SDL_Log("Co-op: campaign %s's own save wasn't read again after player %u's copy: %s", Campaign.Id.c_str(),
+                    from, own.error().c_str());
+        }
 
-    if (!read->KeptFor(MCCoopSeatKey(), OwnId()))
-    {
-        keepOwn("it keeps no seat for this game");
+        keepOwn("it doesn't read");
         return;
     }
 

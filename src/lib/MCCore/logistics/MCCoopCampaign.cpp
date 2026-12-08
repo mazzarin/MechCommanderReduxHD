@@ -821,6 +821,19 @@ namespace
         return read;
     }
 
+    /// <summary>Co-op save <paramref name="image"/> read and checked (ReadCoopImage), or why not (logged).</summary>
+    std::expected<MCCoopRead, std::string> CheckedRead(std::span<const uint8_t> image)
+    {
+        std::expected<MCCoopRead, std::string> read = ReadCoopImage(image);
+
+        if (!read.has_value())
+        {
+            return Refused(std::format("a co-op save refused: {}", read.error()));
+        }
+
+        return read;
+    }
+
     /// <summary>
     /// The co-op save's header for <paramref name="campaign"/> (MCCoopCampaign's remarks), its images' digests
     /// <paramref name="digests"/> (the seats', then the openings'): a FIT file's bytes, or why it wasn't made.
@@ -1438,11 +1451,11 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopCampaign::Image()
 
 std::expected<MCCoopCampaign, std::string> MCCoopCampaign::FromImage(std::span<const uint8_t> image)
 {
-    std::expected<MCCoopRead, std::string> read = ReadCoopImage(image);
+    std::expected<MCCoopRead, std::string> read = CheckedRead(image);
 
     if (!read.has_value())
     {
-        return Refused(std::format("a co-op save refused: {}", read.error()));
+        return std::unexpected(std::move(read.error()));
     }
 
     MCCoopCampaign campaign;
@@ -1494,26 +1507,20 @@ std::expected<MCCoopCampaign, std::string> MCCoopCampaign::FromImage(std::span<c
 
 std::expected<MCCoopCopy, std::string> MCCoopCampaign::Facts(std::span<const uint8_t> image)
 {
-    std::expected<MCCoopRead, std::string> read = ReadCoopImage(image);
+    return CheckedRead(image).transform([](MCCoopRead&& read) { return std::move(read.Facts); });
+}
 
-    if (!read.has_value())
-    {
-        return Refused(std::format("a co-op save refused: {}", read.error()));
-    }
-
-    return std::move(read->Facts);
+bool MCCoopCampaign::Keeps(std::span<const uint8_t> image, std::string_view key)
+{
+    return !key.empty() &&
+           CheckedRead(image)
+               .transform([key](const MCCoopRead& read) { return std::ranges::contains(read.Keys, key); })
+               .value_or(false);
 }
 
 std::expected<std::vector<std::vector<uint8_t>>, std::string> MCCoopCampaign::SeatImages(std::span<const uint8_t> image)
 {
-    std::expected<MCCoopRead, std::string> read = ReadCoopImage(image);
-
-    if (!read.has_value())
-    {
-        return Refused(std::format("a co-op save refused: {}", read.error()));
-    }
-
-    return std::move(read->Seats);
+    return CheckedRead(image).transform([](MCCoopRead&& read) { return std::move(read.Seats); });
 }
 
 MCCoopKept MCCoopCampaign::KeepCopy(std::span<const uint8_t> image)

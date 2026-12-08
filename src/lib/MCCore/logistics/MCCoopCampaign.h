@@ -315,6 +315,13 @@ struct MCCoopCampaign
     static std::expected<MCCoopCopy, std::string> Facts(std::span<const uint8_t> image);
 
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): whether co-op save <paramref name="image"/>, every
+    /// part of it checked (<see cref="Facts"/>), keeps a seat for key <paramref name="key"/> (not empty). Nothing is
+    /// loaded: a copy a host refuses never reaches its logistics (<see cref="FromImage"/> leaves the copy's shop there).
+    /// </summary>
+    static bool Keeps(std::span<const uint8_t> image, std::string_view key);
+
+    /// <summary>
     /// Each seat's image (MCCoopCompany::Image) co-op save <paramref name="image"/> holds, in seat order, once every part
     /// of it is checked (<see cref="Facts"/>). Nothing is loaded.
     /// </summary>

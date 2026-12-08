@@ -45,6 +45,8 @@ namespace
     constexpr uint32_t CampaignByte = 0;
     constexpr uint32_t OperationByte = 1;
     constexpr uint32_t MissionByte = 2;
+    /// <summary>How many distinct bad co-op words LAN's reader logs (FromLan): a LAN session can say any.</summary>
+    constexpr size_t MostBadWordsSaid = 64;
 
     uint32_t ByteOf(uint32_t word, uint32_t at)
     {
@@ -146,12 +148,13 @@ std::optional<MCCoopListing> MCCoopListings::FromLan(const MCLanWords& words)
 
     if (!IsPlanet(planet) || !MCIsCoopNumber(operation) || !MCIsCoopNumber(mission))
     {
-        // Said once for each such word: LAN's list reads its sessions every two seconds.
+        // Said once for each such word, the first MostBadWordsSaid of them (a LAN session can say any): LAN's list reads
+        // its sessions every two seconds.
         static std::mutex lock;
         static std::set<uint32_t> said;
         const std::scoped_lock held(lock);
 
-        if (said.insert(words.Facts).second)
+        if (said.size() < MostBadWordsSaid && said.insert(words.Facts).second)
         {
             SDL_Log(
                 "Co-op listing: a LAN session's co-op words (0x%08x) name no campaign mission; it's listed as a match",
