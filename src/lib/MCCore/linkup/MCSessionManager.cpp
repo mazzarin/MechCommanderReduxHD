@@ -1442,6 +1442,23 @@ bool MCSessionManager::LockSession()
     return true;
 }
 
+bool MCSessionManager::ReopenSession()
+{
+    const std::shared_ptr<MCFidpSession> session = CurrentSession();
+
+    if (session == nullptr || !IsHost || DirectPlay == nullptr)
+    {
+        return false;
+    }
+
+    session->SessionDesc.dwFlags &= ~DPSESSION_NEWPLAYERSDISABLED;
+    DirectPlay->SetSessionDesc(session->SessionDesc, 0);
+    _SessionLocked = false;
+    GameStarted = false;
+    SDL_Log("MCSessionManager: \"%s\" takes new players again", session->Name.c_str());
+    return true;
+}
+
 bool MCSessionManager::LeaveHandsOn() const
 {
     return HandsOn && DirectPlay != nullptr && DirectPlay->HasSuccessor();

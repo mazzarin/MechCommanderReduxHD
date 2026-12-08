@@ -223,11 +223,19 @@ public:
     static void ApplyResults();
 
     /// <summary>
-    /// The host's room hosted again after a co-op mission (network/MCRoomEnd.h's rematch, the session new): its own seat
-    /// taken again by its key, every other seat away until its player is seated again by theirs, and the room's mission
-    /// the campaign's (the next after a win, the same after a loss).
+    /// The host's room hosted again after a co-op mission (network/MCRoomEnd.h's rematch, the session new), or port-only
+    /// (a launcher's session, which can't be hosted again) opened again in the same session: its own seat taken again by
+    /// its key, every other seat away until its player is seated again by theirs, and the room's mission the campaign's
+    /// (the next after a win, the same after a loss).
     /// </summary>
     static void RoomReopened();
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "After the mission"), the host: guest <paramref name="player"/>'s room
+    /// opened again in a launcher's session after the room's (it was still on its results): told the seats again as a
+    /// newcomer is (<see cref="TendRoom"/>), what it was told meanwhile lost in its mission.
+    /// </summary>
+    static void TellSeatsAgain(uint32_t player);
 
     // ---- The messages (MCMultiPlayerHandlers), each checked as it was read ----
 

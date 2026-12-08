@@ -242,6 +242,12 @@ public:
     /// <returns>Whether it was locked (false when not hosting).</returns>
     bool LockSession();
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): the host opens the session <see
+    /// cref="LockSession"/> closed to new players again, its battle over: a launcher's co-op room going on in it.
+    /// </summary>
+    /// <returns>Whether it was opened (false when not hosting).</returns>
+    bool ReopenSession();
+    /// <summary>
     /// Closes this machine's player and the session, and recreates the DirectPlay object. Port-only (Redux HD): a host's
     /// session goes on under another machine (MCDirectPlay::Leave) while <see cref="HandsOn"/>, else it ends for
     /// everyone (MCDirectPlay::Close); <see cref="HandsOn"/> is set again for the next session.

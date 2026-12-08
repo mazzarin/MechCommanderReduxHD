@@ -1671,7 +1671,11 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
 
     ServerID = SessionManager->ServerID;
 
-    if (!LaunchedFromLobby ? NumPlayers() < 2 : NumPlayers() == 2)
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a launcher's co-op mission goes on without a guest
+    // who left, its units handed to a teammate (below), where a launcher's match down to two players ends.
+    const bool launcherCoop = LaunchedFromLobby && MCCoopIds::InForce();
+
+    if (!launcherCoop && (!LaunchedFromLobby ? NumPlayers() < 2 : NumPlayers() == 2))
     {
         Mission()->EndScenarioRequested = EndFromNetwork;
     }

@@ -387,7 +387,9 @@ auto MCMissionEnd::ShowsTonnageBonus() -> bool
 
 auto MCMissionEnd::TimesOut() -> bool
 {
-    return MultiPlayer() != nullptr && IsMPlayerGame != 0;
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op mission's results stay
+    // up for its host's NEXT MISSION (network/MCRoomEnd.h), or until DONE.
+    return MultiPlayer() != nullptr && IsMPlayerGame != 0 && !MCCoopIds::Played();
 }
 
 auto MCMissionEnd::CountsResourcePoints() -> bool
