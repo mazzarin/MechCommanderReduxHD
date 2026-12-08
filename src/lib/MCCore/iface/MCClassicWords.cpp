@@ -12,6 +12,7 @@
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/StringUtilities.h>
+#include <SDL3/SDL_log.h>
 
 #include <array>
 #include <format>
@@ -22,6 +23,8 @@ namespace
 {
     /// <summary>The words' document (battle_words.rml, under the app's ui folder).</summary>
     constexpr const char* WordsDocument = "battle_words.rml";
+    /// <summary>The document's element holding the words' clips (the body holds the kit's focus ring too).</summary>
+    constexpr const char* WordsHolder = "words";
 
     /// <summary>The screen up now, which 1998's words are handed to; none: 1998 writes them.</summary>
     std::weak_ptr<MCRmlScreen>& Live()
@@ -129,12 +132,6 @@ namespace
         }
 
         return std::format("#{:02x}{:02x}{:02x}", entry[0].R, entry[0].G, entry[0].B);
-    }
-
-    /// <summary>A length in the layer's units, as a property's value.</summary>
-    std::string Dp(int length)
-    {
-        return std::format("{}dp", length);
     }
 
     /// <summary>
@@ -368,20 +365,26 @@ auto MCClassicWords::BeforeLayout() -> void
         return;
     }
 
-    // A clip with its word for each word, made as more are needed; those past the words hidden, kept for later.
-    Rml::ElementDocument& body = document->get();
+    Rml::Element* const holder = document->get().GetElementById(WordsHolder);
 
-    while (static_cast<size_t>(body.GetNumChildren()) < now.size())
+    if (holder == nullptr)
     {
-        Rml::ElementPtr clip = body.CreateElement("div");
-        clip->SetClass("clip", true);
-        clip->AppendChild(body.CreateElement("div"));
-        body.AppendChild(std::move(clip));
+        SDL_Log("CLASSIC's words: %s has no #%s; %zu words not set", WordsDocument, WordsHolder, now.size());
+        return;
     }
 
-    for (int i = 0; i < body.GetNumChildren(); i++)
+    // A clip with its word for each word, made as more are needed; those past the words hidden, kept for later.
+    while (static_cast<size_t>(holder->GetNumChildren()) < now.size())
     {
-        Rml::Element& clip = *body.GetChild(i);
+        Rml::ElementPtr clip = document->get().CreateElement("div");
+        clip->SetClass("clip", true);
+        clip->AppendChild(document->get().CreateElement("div"));
+        holder->AppendChild(std::move(clip));
+    }
+
+    for (int i = 0; i < holder->GetNumChildren(); i++)
+    {
+        Rml::Element& clip = *holder->GetChild(i);
         const auto at = static_cast<size_t>(i);
 
         if (at < now.size())
