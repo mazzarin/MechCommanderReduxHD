@@ -2891,6 +2891,79 @@ TEST_CASE_ISOLATED("game: a co-op start file has the mission's inactive player-s
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file", and its "Same battle" notes): a co-op
+/// start file holds 3-5's two Pegasus and Mine Layer (its parts 36 to 38, in that order) as single player's Raven system
+/// does: the last first, at the first's place, so the Mine Layer stands where the mission puts the first Pegasus, its
+/// unit numbered first, and that Pegasus where the Mine Layer is; each with its own crew (red before: the mission's
+/// order and places, the Mine Layer last; single player's battle then parted from the host's at frame 0).
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op start file holds 3-5's vehicles as single player does, the Mine Layer first")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    constexpr int32_t Warriors = 40;
+    constexpr int32_t Parts = 30;
+    constexpr uint32_t HostsControl = 2;
+    const std::string written = GamePath(SaveTempPath, "coopheld35", ".fit");
+
+    struct MCHeldVehicle
+    {
+        std::string_view Profile;
+        float X;
+        float Y;
+    };
+
+    // Single player's, as its trace has them at frame 0: unit 524 the Mine Layer, 525 and 526 the Pegasus.
+    constexpr std::array<MCHeldVehicle, 3> SinglePlayers{
+        {{"PV22900", -187.0f, -2233.0f}, {"PV21800", -187.0f, -2333.0f}, {"PV21800", -187.0f, -2433.0f}}};
+    MCFitIniFile mission;
+    REQUIRE_EQ(mission.Open(GamePath(MissionPath, "mis0305", ".fit")), NO_ERR);
+    MCFitIniFile out;
+    REQUIRE_EQ(out.Create(written), NO_ERR);
+    const MCLogistics::MCHeldParts numbers =
+        MCLogistics::WriteCoopHeldParts(mission, out, Warriors, Parts, HostsControl);
+    out.Close();
+    CHECK_EQ(numbers.Warriors, Warriors + static_cast<int32_t>(SinglePlayers.size()));
+    CHECK_EQ(numbers.Parts, Parts + static_cast<int32_t>(SinglePlayers.size()));
+
+    MCFitIniFile file;
+    REQUIRE_EQ(file.Open(written), NO_ERR);
+
+    for (size_t held = 0; held < SinglePlayers.size(); held++)
+    {
+        MCTest::Scope entry(std::format("held part {}", held));
+        const int32_t number = Parts + 1 + static_cast<int32_t>(held);
+        REQUIRE_EQ(file.SeekBlock(std::format("Part{}", number)), 0);
+        const std::string profile = file.Read<std::string>("ObjectProfile").value_or("");
+        CHECK_EQ(profile, SinglePlayers[held].Profile);
+        CHECK_EQ(file.Read<float>("PositionX").value_or(0.0f), SinglePlayers[held].X);
+        CHECK_EQ(file.Read<float>("PositionY").value_or(0.0f), SinglePlayers[held].Y);
+        CHECK_EQ(file.Read<int32_t>("Active").value_or(-1), 0);
+        const uint32_t pilot = file.Read<uint32_t>("Pilot").value_or(0);
+        CHECK_EQ(pilot, static_cast<uint32_t>(Warriors + 1 + static_cast<int32_t>(held)));
+
+        // Its crew its own profile's.
+        MCFitIniFile vehicle;
+        REQUIRE_EQ(vehicle.Open(GamePath(ProfilePath, profile, ".fit")), NO_ERR);
+        REQUIRE_EQ(vehicle.SeekBlock("General"), 0);
+        const std::string crew = vehicle.Read<std::string>("Crew").value_or("?");
+        REQUIRE_EQ(file.SeekBlock(std::format("Warrior{}", pilot)), 0);
+        CHECK(MCPort::StrICmp(file.Read<std::string>("Profile").value_or(""), crew) == 0);
+    }
+
+    REQUIRE_EQ(file.SeekBlock("Commander0Group:1"), 0);
+    std::array<int32_t, MCMoverGroup::MaxMovers> mates{};
+    REQUIRE(file.ReadArray<int32_t>("Mates", mates).has_value());
+    CHECK_EQ(mates[0], Parts + 1);
+    CHECK_EQ(mates[2], Parts + 3);
+    CHECK_EQ(mates[3], 0);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file", and its "Same battle" notes): a co-op
 /// start file numbers the players' pilots as single player's numbers its force's, by the drop's slots (each lance's in
 /// turn, each of its slots in turn) whatever the roster's order, so the host's units think on the frames single
 /// player's do: each pilot's first runs are spread by its number (MCMechWarrior's). The starting lance's 'Mechs drop in

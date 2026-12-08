@@ -235,12 +235,23 @@ auto MCLogistics::WriteCoopHeldParts(MCFitIniFile& in, MCFitIniFile& out, int32_
     constexpr int32_t HostCommander = 0;
     constexpr int32_t HeldGroup = 1;
     const auto check = [](bool ok, std::string_view message) { MCScenarioCopier::Check(ok, message); };
-    std::array<int32_t, MCMoverGroup::MaxMovers> mates{};
-    size_t held = 0;
+
+    // A held part as the mission has it: its profile and object, its pilot's profile (a vehicle's crew's), its place.
+    struct MCHeldPart
+    {
+        int32_t Number = 0;
+        std::string Profile;
+        uint32_t ObjectNumber = 0;
+        bool Mech = false;
+        std::string WarriorProfile;
+        MCPartPlace Place;
+    };
+
+    std::vector<MCHeldPart> held;
     uint32_t numParts = 0;
     check(in.SeekBlock("Parts") == 0 && ReadEntry(in, "NumParts", numParts), " Could not read Num Parts ");
 
-    for (int32_t part = 1; part <= static_cast<int32_t>(numParts) && held < MaxRavenParts; part++)
+    for (int32_t part = 1; part <= static_cast<int32_t>(numParts) && held.size() < MaxRavenParts; part++)
     {
         const std::string partBlock = std::format("Part{}", part);
         check(in.SeekBlock(partBlock) == 0, " Could not locate part block");
@@ -254,30 +265,55 @@ auto MCLogistics::WriteCoopHeldParts(MCFitIniFile& in, MCFitIniFile& out, int32_
             continue;
         }
 
-        std::string profile;
-        uint32_t objectNumber = 0;
+        MCHeldPart& one = held.emplace_back(MCHeldPart{.Number = part});
         uint32_t pilot = 0;
-        MCPartPlace place;
-        check(ReadText(in, "ObjectProfile", 9, profile) && ReadEntry(in, "ObjectNumber", objectNumber) &&
-                  ReadEntry(in, "Pilot", pilot) && ReadEntry(in, "PositionX", place.X) &&
-                  ReadEntry(in, "PositionY", place.Y) && ReadEntry(in, "Rotation", place.Rotation),
+        check(ReadText(in, "ObjectProfile", 9, one.Profile) && ReadEntry(in, "ObjectNumber", one.ObjectNumber) &&
+                  ReadEntry(in, "Pilot", pilot) && ReadEntry(in, "PositionX", one.Place.X) &&
+                  ReadEntry(in, "PositionY", one.Place.Y) && ReadEntry(in, "Rotation", one.Place.Rotation),
               std::format(" Could not read the mission's held part {} ", part));
-        const bool mech = !profile.contains('v') && !profile.contains('V');
-        std::string warriorProfile;
+        one.Mech = !one.Profile.contains('v') && !one.Profile.contains('V');
 
-        if (mech)
+        if (one.Mech)
         {
-            check(in.SeekBlock(std::format("Warrior{}", pilot)) == 0 && ReadText(in, "Profile", 0x31, warriorProfile),
+            check(in.SeekBlock(std::format("Warrior{}", pilot)) == 0 &&
+                      ReadText(in, "Profile", 0x31, one.WarriorProfile),
                   std::format(" Could not read the pilot of the mission's held part {} ", part));
         }
         else
         {
-            warriorProfile = VehicleCrew(profile);
+            one.WarriorProfile = VehicleCrew(one.Profile);
         }
+    }
+
+    // Original behaviour (single player's Raven system, WriteStartFile): each kind's held parts join the force's list
+    // at its head, so last first, but take their places, and their numbers, in the mission's order: the first and last
+    // of a kind trade places (3-5's Mine Layer stands where its first Pegasus is, and is numbered first; the
+    // workspace's "Same battle" notes). Port-only (Redux HD): a co-op start file holds them so, each kind's last first
+    // at its first's place, so the host's battle is single player's. A held 'Mech's pilot stays its own (each campaign
+    // mission holds one at most).
+
+    // Each kind's held parts (vehicles, then 'Mechs), in the mission's order; and how many of each are written.
+    std::array<std::vector<size_t>, 2> kinds;
+    std::array<size_t, 2> written{};
+
+    for (size_t at = 0; at < held.size(); at++)
+    {
+        kinds[held[at].Mech ? 1 : 0].push_back(at);
+    }
+
+    std::array<int32_t, MCMoverGroup::MaxMovers> mates{};
+
+    for (size_t at = 0; at < held.size(); at++)
+    {
+        const bool mech = held[at].Mech;
+        const std::vector<size_t>& kind = kinds[mech ? 1 : 0];
+        size_t& rank = written[mech ? 1 : 0];
+        const MCHeldPart& part = held[kind[kind.size() - 1 - rank++]];
+        const MCPartPlace& place = held[at].Place;
 
         check(out.WriteBlock(std::format("Warrior{}", ++warriors)) > 0, " Could not write Warrior Number Block ");
-        check(out.WriteIdString("Profile", warriorProfile) > 0, " Could not write Warrior Profile ");
-        check(out.WriteIdString("Brain", ProfileBrain(warriorProfile)) > 0, " Could not write Warrior Brain ");
+        check(out.WriteIdString("Profile", part.WarriorProfile) > 0, " Could not write Warrior Profile ");
+        check(out.WriteIdString("Brain", ProfileBrain(part.WarriorProfile)) > 0, " Could not write Warrior Brain ");
 
         if (mech)
         {
@@ -285,21 +321,22 @@ auto MCLogistics::WriteCoopHeldParts(MCFitIniFile& in, MCFitIniFile& out, int32_
         }
 
         check(out.WriteBlock(std::format("Part{}", ++parts)) > 0, " Could not write PartNumber Block ");
-        check(
-            out.WriteIdULong("ControlType", controlType) > 0 && out.WriteIdULong("ControlDataType", mech ? 1 : 2) > 0 &&
-                out.WriteIdULong("ObjectNumber", objectNumber) > 0 && out.WriteIdString("ObjectProfile", profile) > 0 &&
-                out.WriteIdChar("TeamId", 0) > 0 && out.WriteIdChar("CommanderId", HostCommander) > 0 &&
-                out.WriteIdULong("Pilot", static_cast<uint32_t>(warriors)) > 0 &&
-                out.WriteIdFloat("PositionX", place.X) > 0 && out.WriteIdFloat("PositionY", place.Y) > 0 &&
-                out.WriteIdFloat("PositionZ", -1.0f) > 0 && out.WriteIdFloat("Rotation", place.Rotation) > 0 &&
-                out.WriteIdULong("Gesture", 2) > 0 && out.WriteIdFloat("Velocity", 0.0f) > 0 &&
-                out.WriteIdLong("Active", 0) > 0 && out.WriteIdLong("Exists", 1) > 0 &&
-                out.WriteIdChar("MyIcon", 0) > 0,
-            std::format(" Could not write the mission's held part {} ", part));
-        mates[held++] = parts;
+        check(out.WriteIdULong("ControlType", controlType) > 0 &&
+                  out.WriteIdULong("ControlDataType", mech ? 1 : 2) > 0 &&
+                  out.WriteIdULong("ObjectNumber", part.ObjectNumber) > 0 &&
+                  out.WriteIdString("ObjectProfile", part.Profile) > 0 && out.WriteIdChar("TeamId", 0) > 0 &&
+                  out.WriteIdChar("CommanderId", HostCommander) > 0 &&
+                  out.WriteIdULong("Pilot", static_cast<uint32_t>(warriors)) > 0 &&
+                  out.WriteIdFloat("PositionX", place.X) > 0 && out.WriteIdFloat("PositionY", place.Y) > 0 &&
+                  out.WriteIdFloat("PositionZ", -1.0f) > 0 && out.WriteIdFloat("Rotation", place.Rotation) > 0 &&
+                  out.WriteIdULong("Gesture", 2) > 0 && out.WriteIdFloat("Velocity", 0.0f) > 0 &&
+                  out.WriteIdLong("Active", 0) > 0 && out.WriteIdLong("Exists", 1) > 0 &&
+                  out.WriteIdChar("MyIcon", 0) > 0,
+              std::format(" Could not write the mission's held part {} ", part.Number));
+        mates[at] = parts;
     }
 
-    if (held > 0)
+    if (!held.empty())
     {
         check(out.WriteBlock(std::format("Commander{}Group:{}", HostCommander, HeldGroup)) > 0 &&
                   out.WriteIdLongArray("Mates", mates) > 0,

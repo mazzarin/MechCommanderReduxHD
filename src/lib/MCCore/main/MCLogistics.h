@@ -536,7 +536,8 @@ public:
     /// inactive (or capturable) player-side parts, the ones single player's Raven system adds to the force (a rescue's
     /// mech, 2-1's Hunchback IIC, 1-2's APC), written as single player writes them, after the players' warriors and
     /// parts (<paramref name="warriors"/>, <paramref name="parts"/>: the highest numbers so far): the host's game's
-    /// (commander 0), each where it stands, inactive until the script switches it on, in the host's second group,
+    /// (commander 0), in single player's order and at its places (1998's Raven system writes each kind's last first, at
+    /// its first's place), inactive until the script switches it on, in the host's second group,
     /// where single player's force of one lance has them (the scripts' PLAYER_LANCE1: 2-1 fails its escort at once
     /// without the Hunchback IIC there). Its pilot's profile is the mission's, a vehicle's crew its profile's.
     /// </summary>
