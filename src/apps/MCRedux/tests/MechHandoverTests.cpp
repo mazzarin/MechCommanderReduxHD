@@ -234,13 +234,7 @@ namespace
     /// </summary>
     std::shared_ptr<MCMultiPlayer> HostMatch(std::string_view port, std::string_view name)
     {
-        auto game = std::make_shared<MCMultiPlayer>();
-        MCGameContext::Current().SetMultiPlayer(game);
-        game->Start();
-        game->SessionManager->ConnectTcp(std::format(":{}", port));
-        REQUIRE_EQ(game->CreateSession(MatchSession, name, MatchPlaces), 0);
-        game->CheckInId = 0;
-        return game;
+        return MCTestGuest::HostMatch(port, name, MatchSession, MatchPlaces);
     }
 
     /// <summary>Has <paramref name="guest"/> join the match at <paramref name="port"/>; its player number (-1: none).</summary>

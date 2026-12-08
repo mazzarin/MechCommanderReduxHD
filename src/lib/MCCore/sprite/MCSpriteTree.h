@@ -258,6 +258,18 @@ public:
     std::optional<MCTurnMiddle> TurnMiddle(int32_t gesture, float rotation) const;
 
     /// <summary>
+    /// Port-only (HDTurns): the rotation to draw part <paramref name="part"/> (the tree's numbering) of gesture
+    /// <paramref name="gesture"/> at, for it turned to <paramref name="rotation"/> degrees: one showing its drawing
+    /// nearest that (a stored facing, or the legs' with <paramref name="middles"/> a <see cref="TurnMiddle"/> too), where
+    /// the original shows the one at or before it, up to a facing's width off; but <paramref name="held"/> (the one last
+    /// drawn at) while the drawing it shows is within <paramref name="holdPast"/> degrees past halfway to the nearest, and
+    /// no further off than the original's could be.
+    /// The original's for a gesture with every fourth facing only (falls and the like) or without frames.
+    /// </summary>
+    float ShownRotation(int32_t gesture, int32_t part, float rotation, std::optional<float> held, bool middles,
+                        float holdPast) const;
+
+    /// <summary>
     /// The shape of part <paramref name="part"/> (the tree's numbering) in gesture <paramref name="gesture"/> at
     /// <paramref name="rotation"/> degrees (from the 90-pixel PAKs when <paramref name="zoomedOut"/>), loading it if
     /// needed; <paramref name="reverse"/> and <paramref name="frameRate"/> as <see cref="SetGesture"/>.

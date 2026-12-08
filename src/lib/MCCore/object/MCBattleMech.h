@@ -8,6 +8,44 @@ class MCFitIniFile;
 class MCMovePath;
 class MCSmoke;
 
+/// <summary>
+/// A foot's step in a walking gesture's hot spot packet: the legs' frame it lands on, its offset there.
+/// </summary>
+struct MCFootStep
+{
+    int32_t Frame = 0;
+    /// <summary>Its offset from the mech, the packet's units, before it's turned.</summary>
+    float X = 0.0f;
+    float Y = 0.0f;
+    /// <summary>
+    /// Port-only (as drawn): the legs are drawn mirrored, so the foot steps at the mirror image of where it steps in
+    /// the unmirrored facing's art (MCBattleMech::FootPoint), not where the other foot's offset turned puts it.
+    /// </summary>
+    bool Mirrored = false;
+};
+
+/// <summary>
+/// A mech's two feet's steps in the gesture its legs are drawn in (MCBattleMech::DrawnFeet), as its footprints take
+/// them.
+/// </summary>
+struct MCDrawnFeet
+{
+    int32_t Gesture = 0;
+    std::array<MCFootStep, 2> Feet;
+    /// <summary>The feet's offsets are turned by minus these degrees (MCBattleMech::FootPoint).</summary>
+    float Degrees = 0.0f;
+    /// <summary>The first foot's print's degrees, which the original took from the exact facing.</summary>
+    float PrintDegrees = 0.0f;
+    /// <summary>Turned and mirrored as the legs are drawn (HDFootprints), not as the original took them.</summary>
+    bool AsDrawn = false;
+};
+
+/// <summary>
+/// Port-only (HDStops): how far above its position <paramref name="object"/> is drawn: a mech's lift to its planted
+/// foot's ground (MCMechActor::DrawnLift); 0 for anything else.
+/// </summary>
+[[nodiscard]] float MCDrawnLift(const MCGameObject& object);
+
 /// <summary>A BattleMech: legs and torso, arms, jump jets, heat, and the mech's movement and combat.</summary>
 /// <remarks>Original source: <c>object\mech.cpp</c>, <c>object\mech.h</c>. Its movement is in
 /// <c>MCBattleMechMovement.cpp</c>, its weapons and damage in <c>MCBattleMechCombat.cpp</c>, its network chunks in
@@ -41,6 +79,17 @@ public:
     /// gesture's that does, at that gesture's first frame; none where no gesture's does.
     /// </summary>
     std::optional<MCVector3D> CockpitPosition();
+    /// <summary>
+    /// The feet's steps in the gesture the legs are drawn in (its hot spot packet's), the offsets turned and the feet
+    /// mirrored as the original took them, or <paramref name="asDrawn"/> (HDFootprints) as the legs are drawn; none
+    /// where the packet isn't there.
+    /// </summary>
+    std::optional<MCDrawnFeet> DrawnFeet(bool asDrawn) const;
+    /// <summary>
+    /// Where <paramref name="foot"/> steps, its offset turned by -<paramref name="degrees"/>: on the ground, at the
+    /// mech's height. A mirrored foot's is turned the other way and mirrored on the screen, as its legs' art is.
+    /// </summary>
+    MCVector3D FootPoint(const MCFootStep& foot, float degrees) const;
     /// <summary>The cockpit's hot spot: this many after the weapons'.</summary>
     static constexpr uint32_t CockpitHotSpot = 1;
     void HandleStaticCollision() override;

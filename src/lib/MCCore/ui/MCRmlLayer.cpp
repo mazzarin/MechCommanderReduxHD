@@ -654,6 +654,161 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
     }
 }
 
+bool MCRmlLayer::HandleDeckEvent(const SDL_Event& event)
+{
+    NoteHeld(event);
+
+    if (!Showing())
+    {
+        _PressHolder = MCPressHolder::None;
+        _ButtonsDown = 0;
+        return false;
+    }
+
+    const int modifiers = ModifiersOf(SDL_GetModState());
+
+    switch (event.type)
+    {
+        case SDL_EVENT_MOUSE_MOTION:
+        {
+            if (event.motion.which == SDL_TOUCH_MOUSEID)
+            {
+                return false;
+            }
+
+            // A press let go where neither saw it (a screen over the battle took the release) holds no more.
+            if (event.motion.state == 0)
+            {
+                _PressHolder = MCPressHolder::None;
+                _ButtonsDown = 0;
+            }
+
+            const float density = PixelsPerPoint(event.motion.windowID);
+            _Kit.MouseMoved(_Context);
+            _Context.ProcessMouseMove(Pixel(event.motion.x, density), Pixel(event.motion.y, density), modifiers);
+            return _PressHolder == MCPressHolder::Deck ||
+                   (_PressHolder == MCPressHolder::None && _Context.IsMouseInteracting());
+        }
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        {
+            if (event.button.which == SDL_TOUCH_MOUSEID)
+            {
+                return false;
+            }
+
+            const float density = PixelsPerPoint(event.button.windowID);
+            _Context.ProcessMouseMove(Pixel(event.button.x, density), Pixel(event.button.y, density), modifiers);
+
+            if (_PressHolder == MCPressHolder::None)
+            {
+                _PressHolder = _Context.IsMouseInteracting() ? MCPressHolder::Deck : MCPressHolder::Game;
+            }
+
+            _ButtonsDown |= SDL_BUTTON_MASK(event.button.button);
+
+            if (_PressHolder == MCPressHolder::Game)
+            {
+                // The battle's press: the deck's chat line lets go of the keys.
+                if (Rml::Element* focus = _Context.GetFocusElement(); focus != nullptr)
+                {
+                    focus->Blur();
+                }
+
+                return false;
+            }
+
+            if (const int button = ButtonOf(event.button.button); button >= 0)
+            {
+                _Context.ProcessMouseButtonDown(button, modifiers);
+            }
+
+            return true;
+        }
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+        {
+            if (event.button.which == SDL_TOUCH_MOUSEID)
+            {
+                return false;
+            }
+
+            const MCPressHolder holder = _PressHolder;
+            _ButtonsDown &= ~SDL_BUTTON_MASK(event.button.button);
+
+            if (_ButtonsDown == 0)
+            {
+                _PressHolder = MCPressHolder::None;
+            }
+
+            if (holder != MCPressHolder::Deck)
+            {
+                return false;
+            }
+
+            const float density = PixelsPerPoint(event.button.windowID);
+            _Context.ProcessMouseMove(Pixel(event.button.x, density), Pixel(event.button.y, density), modifiers);
+
+            if (const int button = ButtonOf(event.button.button); button >= 0)
+            {
+                _Context.ProcessMouseButtonUp(button, modifiers);
+            }
+
+            return true;
+        }
+        case SDL_EVENT_MOUSE_WHEEL:
+        {
+            if (_PressHolder == MCPressHolder::Game || !_Context.IsMouseInteracting())
+            {
+                return false;
+            }
+
+            const float flip = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.0f : 1.0f;
+            _Context.ProcessMouseWheel(Rml::Vector2f(event.wheel.x * flip, -event.wheel.y * flip), modifiers);
+            return true;
+        }
+        case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+        {
+            _Context.ProcessMouseLeave();
+            return false;
+        }
+        case SDL_EVENT_KEY_DOWN:
+        case SDL_EVENT_KEY_UP:
+        case SDL_EVENT_TEXT_INPUT:
+        {
+            // Escape leaves the chat line, its key up with it (the battle never sees either).
+            if (event.type == SDL_EVENT_KEY_UP && event.key.key == SDLK_ESCAPE && std::exchange(_EscapeLeft, false))
+            {
+                return true;
+            }
+
+            // Keys only while the deck's chat line has them; the battle's otherwise.
+            if (!Typing())
+            {
+                return false;
+            }
+
+            if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE)
+            {
+                if (Rml::Element* focus = _Context.GetFocusElement(); focus != nullptr)
+                {
+                    focus->Blur();
+                }
+
+                _EscapeLeft = true;
+                return true;
+            }
+
+            return HandleEvent(event);
+        }
+        default:
+            return false;
+    }
+}
+
+bool MCRmlLayer::MouseOver() const
+{
+    return Showing() && _Context.IsMouseInteracting();
+}
+
 bool MCRmlLayer::Typing() const
 {
     const Rml::Element* focus = _Context.GetFocusElement();
@@ -669,6 +824,17 @@ bool MCRmlLayer::Typing() const
 
 void MCRmlLayer::Update()
 {
+    // A copy: a screen's work may not show or hide screens, but the list stays the layer's.
+    const std::vector<MCGuiHandle<MCRmlScreen>> shown = _ShownOrder;
+
+    for (const MCGuiHandle<MCRmlScreen>& handle : shown)
+    {
+        if (const std::shared_ptr<MCRmlScreen> screen = handle.Lock(); screen != nullptr && screen->Shown())
+        {
+            screen->BeforeLayout();
+        }
+    }
+
     _Kit.Update(_Context);
     _Context.Update();
     _Kit.Fit(_Context);

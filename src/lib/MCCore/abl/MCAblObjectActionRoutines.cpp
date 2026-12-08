@@ -241,15 +241,15 @@ auto ExecHbSetSalvageStatus(MCAblRuntime& abl) -> MCAblTypeId
     {
         std::shared_ptr<MCGameObject> object = FindObject(abl, partId);
 
-        if (object && TacticalMap() && (IsMover(*object) || object->IsBuilding()))
+        if (object && BattleOpen() && (IsMover(*object) || object->IsBuilding()))
         {
             if (status == 1)
             {
-                result = TacticalMap()->AddSalvage(object);
+                result = TacticalInterface()->AddSalvage(object);
             }
             else
             {
-                result = TacticalMap()->RemoveSalvage(*object, 1);
+                result = TacticalInterface()->RemoveSalvage(*object, 1);
             }
         }
     }

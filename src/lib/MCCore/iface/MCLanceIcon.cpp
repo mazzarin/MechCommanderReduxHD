@@ -2,6 +2,7 @@
 #include "iface/MCLanceIcon.h"
 #include "ai/MCTacticalOrder.h"
 #include "gui/MCFloatHelp.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCFriendlyMechIcon.h"
 #include "iface/MCMechBar.h"
@@ -103,58 +104,7 @@ auto MCLanceIcon::HandleEvent(MCGuiEvent& event) -> void
     }
 
     GuiSystem().Release();
-    std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
-
-    // The eject, power down and power up modes go to the whole lance.
-    const MCInterfaceMode mode = iface->CurrentMode;
-
-    if (mode == MCInterfaceMode::Eject || mode == MCInterfaceMode::PowerUp || mode == MCInterfaceMode::PowerDown)
-    {
-        MCTacticalOrderCode code = MCTacticalOrderCode::PowerDown;
-
-        if (mode == MCInterfaceMode::Eject)
-        {
-            code = MCTacticalOrderCode::Eject;
-        }
-        else if (mode == MCInterfaceMode::PowerUp)
-        {
-            code = MCTacticalOrderCode::PowerUp;
-        }
-
-        MCTacticalOrder order;
-        order.Reset();
-        order.Reset(MCOrderOrigin::Player, code, 1);
-        iface->Orders().Give(*Group.lock(), order, {});
-        iface->UpdateInterface();
-        return;
-    }
-
-    // Otherwise the click selects the lance; shift adds it to the selection or takes it out.
-    if (event.ShiftKey == 0)
-    {
-        iface->DeselectEnemy();
-        iface->ClearMechSelection();
-        iface->CommandParser->ClearSubjects();
-        SoundSystem()->PlayInterfaceSample(0x30);
-        iface->SelectLance(Group);
-        iface->CommandParser->AddSubject(Group);
-        iface->UpdateInterface();
-        return;
-    }
-
-    if (const std::shared_ptr<MCMoverGroup> group = Group.lock(); group != nullptr && iface->IsSelected(*group))
-    {
-        iface->DeselectLance(group);
-        iface->CommandParser->RemoveSubject(*group);
-        iface->UpdateInterface();
-        return;
-    }
-
-    iface->DeselectEnemy();
-    SoundSystem()->PlayInterfaceSample(0x30);
-    iface->SelectLance(Group);
-    iface->CommandParser->AddSubject(Group);
-    iface->UpdateInterface();
+    TacticalInterface()->ClickLance(Group, event.ShiftKey != 0);
 }
 
 auto MCLanceIcon::Enter() -> void
@@ -176,7 +126,7 @@ auto MCLanceIcon::Enter() -> void
 
         std::shared_ptr<MCFriendlyMechIcon> button = iface->MechBar->GetButtonFromID(member->PartId);
 
-        if (button == nullptr || !button->Active || member->GetPilot() == nullptr)
+        if (button == nullptr || !button->Unit->Active || member->GetPilot() == nullptr)
         {
             continue;
         }
@@ -201,7 +151,7 @@ auto MCLanceIcon::ShowTest() -> void
 
 auto MCLanceIcon::GetNumActiveMovers() const -> int32_t
 {
-    return static_cast<int32_t>(std::ranges::count_if(TacticalInterface()->MechBar->Buttons(),
-                                                      [this](const std::shared_ptr<MCFriendlyMechIcon>& button)
-                                                      { return button->Lance == LanceId && button->Active; }));
+    return static_cast<int32_t>(std::ranges::count_if(
+        TacticalInterface()->MechBar->Buttons(), [this](const std::shared_ptr<MCFriendlyMechIcon>& button)
+        { return button->Unit->Lance == LanceId && button->Unit->Active; }));
 }

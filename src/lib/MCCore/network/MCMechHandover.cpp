@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "network/MCMechHandover.h"
 #include "iface/MCInterfaceTypes.h"
-#include "iface/MCMechBar.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCTacticalInterface.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
@@ -48,7 +48,7 @@ namespace
         game.NumLocalMovers = std::max(game.NumLocalMovers, slot + 1);
 
         if (const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
-            iface != nullptr && iface->MechBar != nullptr && iface->MechBar->GetButtonFromID(unit->PartId) == nullptr)
+            iface != nullptr && iface->Battle().FindUnit(unit->PartId) == nullptr)
         {
             iface->AddMech(unit->PartId, NoLance, unit->GetAwake() != 0, true);
         }
@@ -250,10 +250,9 @@ namespace MCMechHandover
         }
 
         // The new buttons dance into place after the player's own, and Betty says so.
-        if (const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
-            madeOwn && iface != nullptr && iface->MechBar != nullptr)
+        if (const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface(); madeOwn && iface != nullptr)
         {
-            iface->MechBar->PlaceButtons(true);
+            iface->PlaceCards();
         }
 
         if (const std::shared_ptr<MCSoundSystem> sound = SoundSystem(); madeOwn && sound != nullptr)

@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cmath>
+#include <cstdint>
+
 /// <summary>The tactical map's fixed layout and the event types it handles (shared by its source files).</summary>
 namespace MCTacmapLayout
 {
@@ -19,6 +22,14 @@ namespace MCTacmapLayout
     inline constexpr float MapCenterY = 99.0f;
     /// <summary>1/260: meters per pixel at zoom 1 from the map's diagonal (0x00784274).</summary>
     inline constexpr float DiagonalToPixels = 1.0f / 260.0f;
+
+    /// <summary>A map's diagonal in metres: <paramref name="vertexSide"/> vertices square, <paramref name="metersPerVertex"/> apart.</summary>
+    inline float MapDiagonalMeters(int32_t vertexSide, float metersPerVertex)
+    {
+        const float side = static_cast<float>(vertexSide) * static_cast<float>(vertexSide);
+        return std::sqrt(side + side) * metersPerVertex;
+    }
+
     /// <summary>1/130: the map picture's pixels per MFD pixel at zoom 1 (0x00784270).</summary>
     inline constexpr float PictureToPixels = 1.0f / 130.0f;
     /// <summary>cos 45 degrees (0x0077f0cc; 0x0077f0c4 holds its negative).</summary>
@@ -29,4 +40,24 @@ namespace MCTacmapLayout
     /// <summary>The map area's top-left corner in MFD pixels (0x0077a538, 0x0078427c).</summary>
     inline constexpr float MapLeft = 6.0f;
     inline constexpr float MapTop = 34.0f;
+
+    /// <summary>
+    /// The DATA page's part diagram (MCTacticalMap::DrawInfoPage): its ground's top left in MFD pixels and its size (the
+    /// mfddwn pictures), and the point its shapes' frames are drawn from (each placed by its header from there).
+    /// </summary>
+    inline constexpr int32_t DiagramLeft = 6;
+    inline constexpr int32_t DiagramTop = 0x5d;
+    inline constexpr int32_t DiagramWidth = 130;
+    inline constexpr int32_t DiagramHeight = 108;
+    inline constexpr int32_t DiagramPartsX = 0x22;
+    inline constexpr int32_t DiagramPartsY = 0x65;
+    /// <summary>
+    /// The unit's effectiveness bar over the diagram (MCTacticalMap::DrawBar): its box in MFD pixels, and its length at
+    /// full effectiveness.
+    /// </summary>
+    inline constexpr int32_t DiagramBarLeft = 0x22;
+    inline constexpr int32_t DiagramBarTop = 0x5f;
+    inline constexpr int32_t DiagramBarRight = 0x6d;
+    inline constexpr int32_t DiagramBarBottom = 0x61;
+    inline constexpr float DiagramBarLength = 75.0f;
 }

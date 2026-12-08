@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "ui/MCRmlRecorder.h"
+#include "lib/MCFirstUse.h"
 
 #include <RmlUi/Core/Log.h>
 #include <RmlUi/Core/Vertex.h>
@@ -154,6 +155,12 @@ Rml::TextureHandle MCRmlRecorder::GenerateTexture(Rml::Span<const Rml::byte> sou
                           sourceDimensions.y, source.size());
         return 0;
     }
+
+    // Port-only (SPEC-first-use.md): a font's letters at a size are made as text in it is first drawn (its letters
+    // drawn by FreeType as the size is first styled, a letter past them as it's first laid out): in play, a first use.
+    const MCFirstUseScope use(
+        MCFirstUseKind::Build,
+        [&] { return std::format("{} {}x{}", LettersUse, sourceDimensions.x, sourceDimensions.y); }, bytes);
 
     // RmlUi's pictures are made premultiplied (a font's letters, here): drawn 1:1, so their nearest pixel.
     return Keep(MakeTexture(sourceDimensions.x, sourceDimensions.y,

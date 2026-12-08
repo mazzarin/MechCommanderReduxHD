@@ -260,6 +260,54 @@
     <CopyFileToFolders Include="..\..\res\ui\pause.rml">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\battle_deck.rml">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\battle_deck.rcss">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\battle_words.rml">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\battle_words.rcss">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hud\hud_drone.png">
+      <DestinationFolders>$(OutDir)ui\art\hud</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hud\hud_guard.png">
+      <DestinationFolders>$(OutDir)ui\art\hud</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hud\hud_jump.png">
+      <DestinationFolders>$(OutDir)ui\art\hud</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hud\hud_lights.png">
+      <DestinationFolders>$(OutDir)ui\art\hud</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hud\hud_map_arrow.png">
+      <DestinationFolders>$(OutDir)ui\art\hud</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hud\hud_probe.png">
+      <DestinationFolders>$(OutDir)ui\art\hud</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hud\hud_radio.png">
+      <DestinationFolders>$(OutDir)ui\art\hud</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hud\hud_range_reticle.png">
+      <DestinationFolders>$(OutDir)ui\art\hud</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hud\hud_run.png">
+      <DestinationFolders>$(OutDir)ui\art\hud</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hud\hud_strike.png">
+      <DestinationFolders>$(OutDir)ui\art\hud</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hud\hud_strike_big.png">
+      <DestinationFolders>$(OutDir)ui\art\hud</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hud\hud_zoom.png">
+      <DestinationFolders>$(OutDir)ui\art\hud</DestinationFolders>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\prefs.rcss">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
@@ -423,6 +471,7 @@
     <ClCompile Include="tests\HdMovieTests.cpp" />
     <ClCompile Include="tests\HdOptionsTests.cpp" />
     <ClCompile Include="tests\HdPackTests.cpp" />
+    <ClCompile Include="tests\HudTourTests.cpp" />
     <ClCompile Include="tests\IceChannelTests.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>

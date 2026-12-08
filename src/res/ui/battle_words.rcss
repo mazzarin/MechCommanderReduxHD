@@ -1,0 +1,20 @@
+/* Port-only (Redux HD; SPEC-menus.md, CLASSIC's first step): 1998's battle words in the menus' letters
+   (iface/MCClassicWords): Data at the floor, a callsign Fine over the battle and unspaced, an objective's number a
+   heading's size; in 1998's colours, at its places, over its grounds. It takes no events: the battle's are the game's. */
+body { width: 100%; height: 100%; font-family: Saira; pointer-events: none; }
+div { display: block; pointer-events: none; }
+.clip { position: absolute; overflow: hidden; }
+.word { position: absolute; white-space: nowrap; font-weight: var(--weight-caps); font-size: var(--font-data);
+        line-height: var(--h-line); color: var(--c-white); }
+.word.callsign { font-size: var(--font-fine-battle); line-height: 8dp /* place */; letter-spacing: 0; }
+.word.number { font-size: var(--font-heading); line-height: 14dp /* place */; }
+.word.centre { text-align: center; }
+.word.blue, .word .blue { color: var(--c-cyan); }
+.word.green, .word .green { color: var(--c-green); }
+.word.red, .word .red { color: var(--c-red); }
+.word.grey, .word .grey { color: var(--c-dim); }
+.word.yellow, .word .yellow { color: var(--c-yellow); }
+.word .white { color: var(--c-white); }
+/* The typed line's caret: a line a letter high, a game pixel after the last letter, as 1998's. */
+.caret { display: inline-block; width: 1dp; height: 1em; margin-left: 1dp /* place */; vertical-align: text-bottom;
+         background-color: var(--c-white); }

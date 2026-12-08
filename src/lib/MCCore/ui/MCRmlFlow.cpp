@@ -226,6 +226,8 @@ void MCRmlFlow::Tend()
     {
         running->get().Menus().Tend();
         running->get().Mission().Tend();
+        // Port-only (Redux HD): the battle's deck, MODERN's.
+        running->get().Deck().Tend();
         // Port-only (Redux HD): Preferences' ACCEPT's save, once written off the game's thread, said if it failed.
         MCSettingsModel::Tend();
         // A dialog's say a change of screens hid comes back once the screens have changed.
