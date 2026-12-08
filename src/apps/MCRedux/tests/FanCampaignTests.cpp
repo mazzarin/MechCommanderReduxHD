@@ -502,8 +502,8 @@ TEST_CASE("fan campaign: the data changes in place, to a package's and back")
     {
         ran = false;
         refused = false;
-        const MCScreenChange::MCPiece piece =
-            MCFanCampaign::ChangePiece(std::move(id), {{.Run = [&] { ran = true; }}}, [&] { refused = true; });
+        const MCScreenChange::MCPiece piece = MCFanCampaign::ChangePiece(std::move(id), {{.Run = [&] { ran = true; }}},
+                                                                         [&](const std::string&) { refused = true; });
         MCScreenChange::RunPieces(std::span(&piece, 1));
     };
 

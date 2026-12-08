@@ -1086,7 +1086,8 @@ void MCSavesScreen::Load(const std::string& name, const std::optional<std::strin
     // Refused, the load's result stays "not loaded": LOAD GAME again, saying so.
     std::vector<MCScreenChange::MCPiece> then = MCCampaignMenu::Ahead();
     std::ranges::move(load.Job, std::back_inserter(then));
-    std::vector<MCScreenChange::MCPiece> job{MCFanCampaign::ChangePiece(package, std::move(then), [] {})};
+    std::vector<MCScreenChange::MCPiece> job{
+        MCFanCampaign::ChangePiece(package, std::move(then), [](const std::string&) {})};
     MCScreenFlow::Change(
         "load game",
         [self, name, result = std::move(load.Result)]
