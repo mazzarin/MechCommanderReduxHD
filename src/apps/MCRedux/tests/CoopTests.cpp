@@ -1417,6 +1417,8 @@ namespace
     constexpr std::string_view CoopRevivePort = "29071";
     /// <summary>Port-only (the workspace's SPEC-coop.md, "The room and the door"): the difficulty test's.</summary>
     constexpr std::string_view CoopDifficultyPort = "29090";
+    /// <summary>Port-only (the workspace's SPEC-coop.md, "Between missions"): the planning screens' test's.</summary>
+    constexpr std::string_view CoopScreensPort = "29092";
     constexpr std::string_view CoopHostName = "BOB";
     constexpr std::string_view CoopGuestName = "ANN";
     constexpr std::string_view CoopGameName = "Co-op";
@@ -1437,6 +1439,15 @@ namespace
     constexpr std::string_view CoopGuestPlannedSignal = "guest-planned";
     constexpr std::string_view CoopGuestOrderedFile = "guest-ordered";
     constexpr std::string_view CoopNewerCopyFile = "newer-copy";
+    /// <summary>
+    /// The planning screens' test's words: the guest's 'MECH BAY open, its 'Mech picked; its asks for the damage again
+    /// and for the refusal; the host's seat without points; the guest's save at the end.
+    /// </summary>
+    constexpr std::string_view CoopGuestPickedSignal = "guest-picked";
+    constexpr std::string_view CoopGuestDamageSignal = "guest-damage";
+    constexpr std::string_view CoopGuestRefusalSignal = "guest-refusal";
+    constexpr std::string_view CoopHostLoweredSignal = "host-lowered";
+    constexpr std::string_view CoopGuestScreensFile = "guest-screens";
     /// <summary>The fielded test's guest's word: the units the mission fields from the seats, and its start file.</summary>
     constexpr std::string_view CoopGuestFieldedFile = "guest-fielded";
     constexpr std::string_view CoopGuestStartFile = "guest-start";
@@ -1793,11 +1804,13 @@ namespace
         Revive,
         /// <summary>Port-only ("The room and the door"): the load, the host's Preferences HARD and the guest's EASY.</summary>
         Difficulty,
+        /// <summary>Port-only ("Between missions"): the seats, then the guest's moves on its planning screens.</summary>
+        Screens,
     };
 
-    constexpr std::array<std::string_view, 13> CoopPlayNames{
-        "load",     "scripted",  "lossy",  "seats",       "orders", "newer",     "fielded",
-        "campaign", "host-drop", "resend", "destruction", "revive", "difficulty"};
+    constexpr std::array<std::string_view, 14> CoopPlayNames{
+        "load",     "scripted",  "lossy",  "seats",       "orders", "newer",      "fielded",
+        "campaign", "host-drop", "resend", "destruction", "revive", "difficulty", "screens"};
 
     std::string_view NameOf(MCCoopPlay play)
     {
@@ -3356,6 +3369,418 @@ namespace
     }
 
     /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Between missions"): the planning screens' test. The guest's seat as the
+    /// host changes it: points enough for a 'Mech of 1-1's store, its first 'Mech's armour cut and a weapon copy hit
+    /// (twice); the store stocked with as many of everything (1-1's has no 'Mech left); what a guest's thing says while
+    /// its order is out (MCLogisticsTabs').
+    /// </summary>
+    constexpr int32_t ScreensPoints = 2'000'000;
+    constexpr int32_t ScreensStock = 3;
+    constexpr uint8_t ScreensArmourCut = 3;
+    constexpr uint8_t ScreensWeaponHits = 1;
+    constexpr std::string_view PendingWords = "Waiting for the host";
+    /// <summary>How far a slider's knob placed again from the points it stands for may be from where it was dragged.</summary>
+    constexpr int32_t KnobRounding = 1;
+    /// <summary>How many of a part the guest buys in one deal (fewer when the store has fewer).</summary>
+    constexpr int32_t ScreensPartsBought = 2;
+    /// <summary>The guest's seat in the planning screens' test (the deal's second).</summary>
+    constexpr size_t ScreensGuestSeat = 1;
+    /// <summary>The 'Mech the guest starts with, which its store buy mustn't share a file with.</summary>
+    constexpr std::string_view GuestsCommando = "Commando W";
+
+    /// <summary>The campaign screen this game shows.</summary>
+    MCCampaignScreen& CampaignScreenHeld()
+    {
+        REQUIRE(MCCampaignMenu::Screen().has_value());
+        REQUIRE(MCCampaignMenu::Shown());
+        return MCCampaignMenu::Screen()->get();
+    }
+
+    /// <summary>
+    /// A co-op guest's move on its screen (<paramref name="move"/>): one order sent, nothing done here; then the host's
+    /// answer, <paramref name="expected"/>, taken by the screen (its lists filled again).
+    /// </summary>
+    void Ordered(std::string_view what, const std::function<void()>& move, MCCoopAnswer expected = MCCoopAnswer::Done)
+    {
+        const MCTest::Scope scope(what);
+        MCCoopSession& session = CoopSessionHeld();
+        const uint16_t sent = session.OrdersSent;
+        move();
+        CHECK_EQ(session.OrdersSent, static_cast<uint16_t>(sent + 1));
+        CHECK(MCPlanningActions::Waiting());
+        MCTwoGames::PlayTo(what, [&session] { return session.OrdersAnswered == session.OrdersSent; });
+        CHECK_EQ(session.LastAnswer, expected);
+        MCTwoGames::PacedFrame();
+        MCTwoGames::PacedFrame();
+    }
+
+    /// <summary>The row of the force's 'Mech of file <paramref name="file"/> in GlobalLog().</summary>
+    size_t ForceRow(std::string_view file)
+    {
+        const std::vector<std::shared_ptr<MCLogMech>>& force = GlobalLog()->ForceMechList->Mechs;
+        const auto found = std::ranges::find(force, file, &MCLogMech::FileName);
+        REQUIRE(found != force.end());
+        return static_cast<size_t>(found - force.begin());
+    }
+
+    /// <summary>The callsign of the MechWarrior aboard the force's 'Mech of file <paramref name="file"/>; "-" with none.</summary>
+    std::string AboardFile(std::string_view file)
+    {
+        // (A 'Mech carrying none has PilotIndex -1, which GetWarriorInfo reads as the first, as 1998's did.)
+        const MCLogistics& logistics = *GlobalLog();
+        const int32_t index = logistics.ForceMechList->Mechs[ForceRow(file)]->PilotIndex;
+        std::shared_ptr<MCLogWarrior> pilot;
+        logistics.AssignedWarriorList->GetWarriorInfo(index, pilot);
+        return index >= 0 && pilot != nullptr ? pilot->Callsign : std::string("-");
+    }
+
+    /// <summary>Whether <paramref name="callsign"/> is among GlobalLog()'s spare MechWarriors.</summary>
+    bool SpareWarrior(std::string_view callsign)
+    {
+        return std::ranges::contains(GlobalLog()->WarriorList->Warriors, callsign, &MCLogWarrior::Callsign);
+    }
+
+    /// <summary>The row of the screen's INVENTORY named <paramref name="who"/> (a part's name, a MechWarrior's callsign).</summary>
+    size_t StockRow(const MCLogisticsTabs& tabs, std::string_view who)
+    {
+        const std::vector<MCLogisticsTabs::MCGood>& goods = tabs.StockGoods();
+        const auto found = std::ranges::find(goods, who, &MCLogisticsTabs::MCGood::Who);
+        REQUIRE(found != goods.end());
+        return static_cast<size_t>(found - goods.begin());
+    }
+
+    /// <summary>The store's row of part <paramref name="masterID"/>.</summary>
+    size_t StorePartRow(uint8_t masterID)
+    {
+        const std::vector<std::shared_ptr<MCLogInventoryItem>> store = MCStore::ListedParts();
+        const auto found = std::ranges::find(store, masterID, &MCLogInventoryItem::MasterID);
+        REQUIRE(found != store.end());
+        return static_cast<size_t>(found - store.begin());
+    }
+
+    /// <summary>The spares of part <paramref name="masterID"/> in GlobalLog().</summary>
+    std::shared_ptr<MCLogInventoryItem> SparePart(uint8_t masterID)
+    {
+        MCInventoryList& spares = *GlobalLog()->ComponentInventory;
+        return spares.GetItemInfo(spares.GetIndexFromMasterID(masterID));
+    }
+
+    /// <summary>The 'Mech in the 'MECH BAY's lab.</summary>
+    MCLogMech& LabMech(const MCLogisticsTabs& tabs)
+    {
+        const std::shared_ptr<MCLogPart> unit = tabs.LabUnit();
+        REQUIRE(unit != nullptr);
+        REQUIRE_EQ(unit->PartType, 1);
+        return static_cast<MCLogMech&>(*unit);
+    }
+
+    /// <summary>The PURCHASING deal on <paramref name="place"/>'s row <paramref name="row"/>, <paramref name="count"/> of it, confirmed.</summary>
+    void Deal(MCLogisticsTabs& tabs, MCLogisticsTabs::MCPlace place, size_t row, int count = 1)
+    {
+        tabs.Pick(place, row);
+
+        if (place == MCLogisticsTabs::MCPlace::Store)
+        {
+            tabs.PressDeal();
+        }
+        else
+        {
+            tabs.Sell();
+        }
+
+        REQUIRE(tabs.DealOpen());
+        tabs.DealCount(count);
+        tabs.DealConfirm();
+    }
+
+    /// <summary>
+    /// The planning screens' test's guest: each move on its PURCHASING and 'MECH BAY an order through the host, as a
+    /// player makes it (the screen's own calls), its thing waiting meanwhile; the seat replaced under its open 'MECH BAY
+    /// by the host, the pick kept; a buy the host refuses said in a sentence. Its save said at the end.
+    /// </summary>
+    void PlanOnScreensAsGuest(const std::filesystem::path& folder)
+    {
+        using MCPlace = MCLogisticsTabs::MCPlace;
+        using MCKnob = MCMechBay::MCKnob;
+        MCCoopSession& session = CoopSessionHeld();
+        MCCampaignScreen& screen = CampaignScreenHeld();
+        MCLogisticsTabs& tabs = screen.Logistics();
+        const auto show = [&screen](MCCampaignScreen::MCTab tab)
+        {
+            screen.ChooseTab(tab);
+            MCTwoGames::PacedFrame();
+        };
+
+        // The 'MECH BAY, the Commando picked; the host changes the seat under it (points, damage): the same 'Mech picked.
+        show(MCCampaignScreen::MCTab::MechBay);
+        tabs.Pick(MCPlace::Force, 0);
+        MCTwoGames::PacedFrame();
+        const std::shared_ptr<MCLogPart> picked = tabs.LabUnit();
+        REQUIRE(picked != nullptr);
+        REQUIRE_EQ(picked->FileName, std::string(GuestsCommando));
+        MCTwoGames::Say(folder / CoopGuestPickedSignal, "1");
+        MCTwoGames::PlayTo("the host's change of this seat", [] { return ResourcePoints == ScreensPoints; });
+        MCTwoGames::PacedFrame();
+        CHECK(tabs.LabUnit() != picked);
+        CHECK(tabs.LabUnit() == GlobalLog()->ForceMechList->Mechs.front());
+        REQUIRE(!tabs.Rows().empty());
+        CHECK(tabs.Rows().front().Picked);
+        REQUIRE(MCMechBay::StructureDamaged(LabMech(tabs)));
+        REQUIRE(MCMechBay::ItemsDamaged(LabMech(tabs)));
+
+        // The armour slider dragged: one order, its thing waiting; the drag's last place the next once it's answered.
+        const int32_t pointsBefore = ResourcePoints;
+        const int32_t armourBefore = MCMechBay::Points(LabMech(tabs).Armor, false);
+        const int32_t knob = MCMechBay::KnobAt(LabMech(tabs), MCKnob::Armor);
+        const int32_t halfway = knob + (MCMechBay::KnobRight - knob) / 2;
+        REQUIRE(halfway > knob + 1);
+        const uint16_t sent = session.OrdersSent;
+        tabs.MoveSlider(MCKnob::Armor, halfway - 1);
+        CHECK(MCPlanningActions::Waiting());
+        CHECK_EQ(tabs.Rows().front().What, std::string(PendingWords));
+        CHECK(!tabs.Rows().front().CanRepair);
+        tabs.MoveSlider(MCKnob::Armor, halfway);
+        CHECK_EQ(session.OrdersSent, static_cast<uint16_t>(sent + 1));
+        MCTwoGames::PlayTo("the slider's last place", [&session, sent]
+                           { return session.OrdersSent == sent + 2 && session.OrdersAnswered == session.OrdersSent; });
+        MCTwoGames::PacedFrame();
+        CHECK(std::abs(MCMechBay::KnobAt(LabMech(tabs), MCKnob::Armor) - halfway) <= KnobRounding);
+        CHECK(tabs.Rows().front().What != PendingWords);
+        CHECK(ResourcePoints < pointsBefore);
+        CHECK(MCMechBay::Points(LabMech(tabs).Armor, false) > armourBefore);
+
+        // Taken back to its floor, as in single player: the repair refunded (the damage the 'Mech came with is kept
+        // through the seat's states).
+        Ordered("the armour slider taken back", [&tabs] { tabs.MoveSlider(MCKnob::Armor, MCMechBay::KnobLeft); });
+        CHECK_EQ(ResourcePoints, pointsBefore);
+        CHECK_EQ(MCMechBay::Points(LabMech(tabs).Armor, false), armourBefore);
+
+        // REPAIR ALL; REFIT ALL, its window's REFIT the order.
+        Ordered("REPAIR ALL", [&tabs] { tabs.RepairAll(); });
+        CHECK(!MCMechBay::StructureDamaged(LabMech(tabs)));
+        const auto refit = [](const std::function<void()>& press)
+        {
+            return [press]
+            {
+                press();
+                MCTwoGames::PacedFrame();
+
+                if (MCRmlDialogs::Shown())
+                {
+                    MCRmlDialogs::Dialog()->PressMain();
+                }
+            };
+        };
+
+        Ordered("REFIT ALL", refit([&tabs] { tabs.RefitAll(); }));
+        CHECK(!MCMechBay::ItemsDamaged(LabMech(tabs)));
+
+        // Damaged again by the host: REPAIR FORCE and REFIT FORCE.
+        MCTwoGames::Say(folder / CoopGuestDamageSignal, "1");
+        MCTwoGames::PlayTo("the host's second change",
+                           [] { return MCMechBay::StructureDamaged(*GlobalLog()->ForceMechList->Mechs.front()); });
+        MCTwoGames::PacedFrame();
+        Ordered("REPAIR FORCE", [&tabs] { tabs.RepairForce(); });
+        Ordered("REFIT FORCE", refit([&tabs] { tabs.RefitForce(); }));
+        CHECK(!MCMechBay::StructureDamaged(*GlobalLog()->ForceMechList->Mechs.front()));
+        CHECK(!MCMechBay::ItemsDamaged(*GlobalLog()->ForceMechList->Mechs.front()));
+
+        // PURCHASING: two of a part, the store's most stocked (the host's buy and the refits have taken some), its row
+        // waiting (pressed again meanwhile, no deal and nothing sent); one sold back.
+        show(MCCampaignScreen::MCTab::Purchasing);
+        tabs.ChooseKind(MCLogisticsTabs::MCKind::Components);
+        MCTwoGames::PacedFrame();
+        const std::vector<std::shared_ptr<MCLogInventoryItem>> store = MCStore::ListedParts();
+        const auto part = std::ranges::max_element(store, {}, [](const std::shared_ptr<MCLogInventoryItem>& item)
+                                                   { return MCStore::MostParts(item->Count); });
+        REQUIRE(part != store.end());
+        const int32_t copies = std::min(ScreensPartsBought, MCStore::MostParts((*part)->Count));
+        REQUIRE(copies > 0);
+        const uint8_t masterID = (*part)->MasterID;
+        const std::string partName = MasterComponentList[masterID].Name;
+        const int32_t each = MasterComponentList[masterID].ResourcePoints;
+        const int32_t points = ResourcePoints;
+        Ordered("parts bought",
+                [&]
+                {
+                    Deal(tabs, MCPlace::Store, StorePartRow(masterID), copies);
+                    CHECK_EQ(ResourcePoints, points);
+                    CHECK_EQ(tabs.StoreGoods()[StorePartRow(masterID)].Why, std::string(PendingWords));
+                    tabs.PressDeal();
+                    CHECK(!tabs.DealOpen());
+                });
+        CHECK_EQ(ResourcePoints, points - copies * each);
+        CHECK(tabs.StoreGoods()[StorePartRow(masterID)].Why.empty());
+        const std::shared_ptr<MCLogInventoryItem> spare = SparePart(masterID);
+        REQUIRE(spare != nullptr);
+        const int32_t salePrice = MCStore::SalePrice(*spare);
+        Ordered("a part sold", [&] { Deal(tabs, MCPlace::Stock, StockRow(tabs, partName)); });
+        CHECK_EQ(ResourcePoints, points - copies * each + salePrice);
+
+        // A 'Mech bought; at the 'MECH BAY into the force (the lab's then), the Commando's MechWarrior moved into it,
+        // HAWK aboard the Commando, the new one's MechWarrior out.
+        tabs.ChooseKind(MCLogisticsTabs::MCKind::Mechs);
+        MCTwoGames::PacedFrame();
+        const std::vector<MCLogisticsTabs::MCGood>& mechGoods = tabs.StoreGoods();
+        const auto mechGood = std::ranges::find_if(mechGoods, [](const MCLogisticsTabs::MCGood& good)
+                                                   { return !good.Off && !good.Who.contains("Commando"); });
+        REQUIRE(mechGood != mechGoods.end());
+        const size_t mechRow = static_cast<size_t>(mechGood - mechGoods.begin());
+        REQUIRE(GlobalLog()->MechList->Mechs.empty());
+        Ordered("a 'Mech bought", [&] { Deal(tabs, MCPlace::Store, mechRow); });
+        REQUIRE_EQ(GlobalLog()->MechList->Mechs.size(), 1u);
+        const std::string bought = GlobalLog()->MechList->Mechs.front()->FileName;
+        REQUIRE(bought != GuestsCommando);
+
+        show(MCCampaignScreen::MCTab::MechBay);
+        tabs.ChooseStock(MCLogisticsTabs::MCStock::Mechs);
+        MCTwoGames::PacedFrame();
+        Ordered("the 'Mech into the force", [&tabs] { tabs.Send(MCPlace::Stored, 0); });
+        REQUIRE_EQ(GlobalLog()->ForceMechList->Mechs.size(), 2u);
+        CHECK_EQ(tabs.LabUnit()->FileName, bought);
+        Ordered("HUNTER into the new 'Mech",
+                [&] { tabs.Drop(MCPlace::Aboard, ForceRow(GuestsCommando), MCPlace::Force, ForceRow(bought)); });
+        CHECK_EQ(AboardFile(GuestsCommando), std::string("-"));
+        CHECK_EQ(AboardFile(bought), std::string("HUNTER"));
+        tabs.Pick(MCPlace::Force, ForceRow(GuestsCommando));
+        tabs.ChooseStock(MCLogisticsTabs::MCStock::MechWarriors);
+        MCTwoGames::PacedFrame();
+        Ordered("HAWK aboard the Commando", [&tabs] { tabs.Send(MCPlace::Stock, StockRow(tabs, "HAWK")); });
+        CHECK_EQ(AboardFile(GuestsCommando), std::string("HAWK"));
+        Ordered("HUNTER out", [&] { tabs.Send(MCPlace::Aboard, ForceRow(bought)); });
+        CHECK_EQ(AboardFile(bought), std::string("-"));
+        CHECK(SpareWarrior("HUNTER"));
+
+        // A part out of the Commando to the spares, and fitted again.
+        tabs.Pick(MCPlace::Force, ForceRow(GuestsCommando));
+        tabs.ChooseStock(MCLogisticsTabs::MCStock::Components);
+        MCTwoGames::PacedFrame();
+        const size_t fitted = tabs.FittedRows().size();
+        REQUIRE(fitted > 0);
+        const uint8_t taken = MCMechBay::FittedCopies(LabMech(tabs)).front().Item->MasterID;
+        Ordered("a part taken out", [&tabs] { tabs.Send(MCPlace::Fitted, 0); });
+        CHECK_EQ(tabs.FittedRows().size(), fitted - 1);
+        Ordered("the part fitted again",
+                [&] { tabs.Send(MCPlace::Stock, StockRow(tabs, MasterComponentList[taken].Name)); });
+        CHECK_EQ(tabs.FittedRows().size(), fitted);
+
+        // The new 'Mech out of the force and sold; HUNTER dismissed.
+        Ordered("the 'Mech out of the force", [&] { tabs.Send(MCPlace::Force, ForceRow(bought)); });
+        REQUIRE_EQ(GlobalLog()->MechList->Mechs.size(), 1u);
+        show(MCCampaignScreen::MCTab::Purchasing);
+        tabs.ChooseKind(MCLogisticsTabs::MCKind::Mechs);
+        MCTwoGames::PacedFrame();
+        const int32_t beforeSale = ResourcePoints;
+        Ordered("the 'Mech sold", [&tabs] { Deal(tabs, MCPlace::Stored, 0); });
+        CHECK(GlobalLog()->MechList->Mechs.empty());
+        CHECK(ResourcePoints > beforeSale);
+        tabs.ChooseKind(MCLogisticsTabs::MCKind::MechWarriors);
+        MCTwoGames::PacedFrame();
+        Ordered("HUNTER dismissed", [&tabs] { Deal(tabs, MCPlace::Stock, StockRow(tabs, "HUNTER")); });
+        CHECK(!SpareWarrior("HUNTER"));
+
+        // The host's view of the seat ahead (its points none): a buy refused, said in a sentence naming the part.
+        MCTwoGames::Say(folder / CoopGuestRefusalSignal, "1");
+        MCTwoGames::PlayTo("the host's seat without points",
+                           [&folder] { return std::filesystem::exists(folder / CoopHostLoweredSignal); });
+        tabs.ChooseKind(MCLogisticsTabs::MCKind::Components);
+        MCTwoGames::PacedFrame();
+        Ordered(
+            "a buy the host refuses", [&] { Deal(tabs, MCPlace::Store, StorePartRow(masterID)); },
+            MCCoopAnswer::Refused);
+        CHECK_EQ(MCTestGuest::DialogText(), std::format("{} wasn't bought: not enough RP.", partName));
+        CHECK_EQ(ResourcePoints, 0);
+        MCTestGuest::PressDialogOk();
+        std::cout << std::format("  the guest's screens: {}; {} bought and sold; HUNTER dismissed\n", CoopSeatText(),
+                                 bought);
+        SayBytes(folder / CoopGuestScreensFile, CoopSaveMade());
+    }
+
+    /// <summary>
+    /// The planning screens' test's host: seat <see cref="ScreensGuestSeat"/>'s first 'Mech's armour cut and a weapon
+    /// copy hit (and its points <paramref name="points"/>), and the seat's state sent.
+    /// </summary>
+    void DamageGuestSeat(MCCoopSession& session, std::optional<int32_t> points)
+    {
+        {
+            const MCCoopSeatInUse inUse(session.Campaign.Seats[ScreensGuestSeat].Company);
+            const MCLogistics& logistics = *GlobalLog();
+            REQUIRE(!logistics.ForceMechList->Mechs.empty());
+            MCLogMech& mech = *logistics.ForceMechList->Mechs.front();
+
+            for (MCLogMech::ArmorPoints& location : mech.Armor)
+            {
+                location.CurArmor = location.CurArmor > ScreensArmourCut
+                                        ? static_cast<uint8_t>(location.CurArmor - ScreensArmourCut)
+                                        : 0;
+            }
+
+            const std::vector<MCMechBay::MCFittedCopy> copies = MCMechBay::FittedCopies(mech);
+            REQUIRE(!copies.empty());
+            copies.front().Copy->Hits = ScreensWeaponHits;
+
+            if (points.has_value())
+            {
+                ResourcePoints = *points;
+            }
+        }
+
+        session.SeatChanged(ScreensGuestSeat);
+    }
+
+    /// <summary>
+    /// The planning screens' test's host: its own buy on its PURCHASING done at once (its seat sent once the frame's
+    /// actions are done); the guest's seat changed under the guest's open 'MECH BAY, damaged again, then its points none
+    /// in the host's save alone (the guest's view behind); both games' saves the same at the end.
+    /// </summary>
+    void PlanOnScreensAsHost(const std::filesystem::path& folder, MCCoopSession& session, MCTestGuest::PeerProcess& ann)
+    {
+        MCCampaignScreen& screen = CampaignScreenHeld();
+        MCLogisticsTabs& tabs = screen.Logistics();
+        screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+        tabs.ChooseKind(MCLogisticsTabs::MCKind::Components);
+        MCTwoGames::PacedFrame();
+        const std::vector<std::shared_ptr<MCLogInventoryItem>> store = MCStore::ListedParts();
+        const int32_t points = ResourcePoints;
+        const auto part = std::ranges::find_if(
+            store, [points](const std::shared_ptr<MCLogInventoryItem>& item)
+            { return item->Count != 0 && MasterComponentList[item->MasterID].ResourcePoints <= points; });
+        REQUIRE(part != store.end());
+        const int32_t cost = MasterComponentList[(*part)->MasterID].ResourcePoints;
+        const uint32_t revision = session.Revision;
+        Deal(tabs, MCLogisticsTabs::MCPlace::Store, static_cast<size_t>(part - store.begin()));
+        CHECK_EQ(ResourcePoints, points - cost);
+        CHECK(!MCPlanningActions::Waiting());
+        MCTwoGames::PlayTo("the host's seat sent", [&session, revision] { return session.Revision > revision; });
+
+        const auto word = [&folder, &ann](std::string_view name)
+        {
+            MCTwoGames::PlayTo(name, [&] { return std::filesystem::exists(folder / name) || ann.Ended(); });
+            REQUIRE(std::filesystem::exists(folder / name));
+        };
+
+        word(CoopGuestPickedSignal);
+        MCTestGame::StockStore(ScreensStock);
+        DamageGuestSeat(session, ScreensPoints);
+        word(CoopGuestDamageSignal);
+        DamageGuestSeat(session, std::nullopt);
+
+        // The guest's seat without points in this game's save alone: its answers carry it (MCCoopSession::SeatImages).
+        word(CoopGuestRefusalSignal);
+        session.Campaign.Seats[ScreensGuestSeat].Company.ResourcePoints = 0;
+        const std::expected<std::vector<uint8_t>, std::string> save = session.MakeSave();
+        REQUIRE(save.has_value());
+        std::expected<std::vector<std::vector<uint8_t>>, std::string> images = MCCoopCampaign::SeatImages(*save);
+        REQUIRE(images.has_value());
+        session.SeatImages = std::move(*images);
+        MCTwoGames::Say(folder / CoopHostLoweredSignal, "1");
+
+        word(CoopGuestScreensFile);
+        CHECK(BytesSaid(folder / CoopGuestScreensFile) == CoopSaveMade());
+        CHECK(ann.Passed());
+    }
+
+    /// <summary>
     /// The guest's game: joins the host's co-op room at <paramref name="port"/>, is seated in its campaign and takes its
     /// save, loads the mission, says the units it has, and plays on as <paramref name="play"/> says, saying its outcome.
     /// </summary>
@@ -3401,6 +3826,12 @@ namespace
         {
             GuestOrders();
             SayBytes(folder / CoopGuestOrderedFile, CoopSaveMade());
+            return;
+        }
+
+        if (play == MCCoopPlay::Screens)
+        {
+            PlanOnScreensAsGuest(folder);
             return;
         }
 
@@ -3669,6 +4100,12 @@ namespace
             return;
         }
 
+        if (play == MCCoopPlay::Screens)
+        {
+            PlanOnScreensAsHost(folder.Path(), session, ann);
+            return;
+        }
+
         if (play == MCCoopPlay::Campaign)
         {
             PlayCampaignAsHost(folder.Path(), ann);
@@ -3854,6 +4291,21 @@ TEST_CASE_ISOLATED("game: co-op campaign: the guest is seated by its key, both g
 TEST_CASE_ISOLATED("game: co-op campaign: a guest's purchases and pilots go through the host, both games the same")
 {
     PlayCoop(CoopOrdersPort, MCCoopPlay::Orders);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a co-op guest's planning screens act through
+/// the host, each move one order (the screen's own calls on its seat as single player's), its thing waiting meanwhile:
+/// under its open 'MECH BAY the seat replaced by the host (points, damage) keeps the pick; a repair slider dragged (its
+/// last place sent after the answer), REPAIR ALL, REFIT ALL (its window's REFIT the order), REPAIR FORCE and REFIT FORCE;
+/// two parts bought (pressed again while out, nothing sent) and one sold; a 'Mech bought and into the force, a
+/// MechWarrior moved into it, another boarded, one out, a part taken out and fitted again, the 'Mech out and sold, a
+/// MechWarrior dismissed. A buy the host refuses (the guest's view behind) says so in a sentence naming the part. The
+/// host's own buy is done at once. Both games hold the same save at the end, byte for byte.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest's planning screens act through the host, each move waiting on its answer")
+{
+    PlayCoop(CoopScreensPort, MCCoopPlay::Screens);
 }
 
 /// <summary>

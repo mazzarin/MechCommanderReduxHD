@@ -22,6 +22,15 @@
 
 namespace
 {
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): how many seat images have been read into
+    /// the logistics (MCCoopCompany::ImagesRead).
+    /// </summary>
+    uint64_t TheImagesRead = 0;
+}
+
+namespace
+{
     /// <summary>A drop slot holding no unit.</summary>
     constexpr MCLogistics::DeploySlot EmptyDropSlot = {.Unit = -1, .Vehicle = -1};
 
@@ -1088,6 +1097,11 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopCompany::Image()
     return std::move(*packed);
 }
 
+uint64_t MCCoopCompany::ImagesRead()
+{
+    return TheImagesRead;
+}
+
 std::expected<MCCoopCompany, std::string> MCCoopCompany::FromImage(std::span<const uint8_t> image,
                                                                    std::string_view results)
 {
@@ -1102,6 +1116,9 @@ std::expected<MCCoopCompany, std::string> MCCoopCompany::FromImage(std::span<con
     {
         return Refused("no logistics to read a seat's image with");
     }
+
+    // The shop's lists made again by the load, and the company's own new: counted for the screens' picks.
+    ++TheImagesRead;
 
     // The load reads a save from the disk: its profiles are the save's packets, which a file in memory gives none of.
     const std::string readName = NextSeatReadName();

@@ -87,4 +87,14 @@ namespace MCCoopOrders
     /// taken out of the 'Mech to the spares (MCLogisticsTabs::TakeOutPart).
     /// </summary>
     std::optional<MCCoopAnswer> TakeOutPart(MCCoopBayList place, int16_t mech, uint8_t masterID, uint8_t itemNum);
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Between missions"): the MechWarrior of the force's 'Mech
+    /// <paramref name="from"/> moved aboard the force's 'Mech <paramref name="to"/> (MCLogisticsTabs::MovePilot).
+    /// </summary>
+    std::optional<MCCoopAnswer> MovePilot(int16_t from, int16_t to);
+    /// <summary>1998's REFIT ALL on the 'Mech (the CLASSIC 'MECH BAY's MCMechBay::Refit): from the spares alone.</summary>
+    std::optional<MCCoopAnswer> RefitSpares(MCCoopBayList place, int16_t mech);
+    /// <summary>1998's refit question's OK on the 'Mech (MCMechBay::StripUnrepaired).</summary>
+    std::optional<MCCoopAnswer> StripUnrepaired(MCCoopBayList place, int16_t mech);
 }

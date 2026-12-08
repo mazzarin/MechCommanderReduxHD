@@ -2180,6 +2180,7 @@ void MCCampaignScreen::OnFrame()
 
     ShowWantedTab();
     ShowWantedKind();
+    KeepPick();
 
     // 1998's AutoPlay (the campaign file's, on each operation's first mission): the operation's video plays by itself
     // once BRIEFING shows whole (the change's fade in over, nothing said over it), once: the flag cleared as it starts,
@@ -2247,6 +2248,8 @@ void MCCampaignScreen::OnFrame()
     }
 
     revision = revision * 31 + MCDeploy::ReadyCount();
+    // Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op seat's lists replaced (its units new).
+    revision = revision * 31 + MCPlanningActions::Replaced();
 
     if (revision != _Revision || (_WhyCard.has_value() && now >= _WhyUntil))
     {
@@ -2290,6 +2293,8 @@ void MCCampaignScreen::OnFrame()
     }
 
     changed = StepRamp(now) || changed;
+    // Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op guest's order answered, whichever tab shows.
+    changed = _Logistics->Answers() || changed;
 
     if (Tab() == MCTab::Purchasing || Tab() == MCTab::MechBay)
     {
@@ -2300,6 +2305,24 @@ void MCCampaignScreen::OnFrame()
     {
         _Model->Changed();
     }
+}
+
+void MCCampaignScreen::KeepPick()
+{
+    if (const uint64_t replaced = MCPlanningActions::Replaced(); replaced != _Replaced)
+    {
+        _Replaced = replaced;
+
+        if (const std::shared_ptr<MCLogPart> unit =
+                _PickedKey.has_value() ? MCPlanningActions::Find(*_PickedKey) : nullptr;
+            unit != nullptr)
+        {
+            _PickedUnit = unit;
+        }
+    }
+
+    const std::shared_ptr<MCLogPart> picked = _PickedUnit.lock();
+    _PickedKey = picked != nullptr ? MCPlanningActions::KeyOf(*picked) : std::nullopt;
 }
 
 // MCCampaignMenu

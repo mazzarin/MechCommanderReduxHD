@@ -401,16 +401,28 @@ private:
     /// <summary>A guest: the seat <paramref name="head"/> names replaced by <paramref name="image"/>, the host's.</summary>
     void TakeSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image);
     /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Between missions"): what a seat read again from its image takes of the
+    /// one it replaces: the damage each 'Mech arrived with (MCLogMech::Arrived, the repair sliders' floor), kept through
+    /// the planning's changes (an order, a seat changed) as single player keeps it the whole visit; taken anew from a
+    /// new save (a mission's results).
+    /// </summary>
+    enum class MCArrivals : uint8_t
+    {
+        Kept,
+        Anew,
+    };
+
+    /// <summary>
     /// This game's seat, in GlobalLog() for the planning, replaced by <paramref name="company"/>; its drop (this game's
     /// own, never in a save) kept by unit and put back (MCDeploy::Keep, PutBackKept), which tells the other games each
     /// unit's place in the seat's force again, and each place it no longer fills.
     /// </summary>
-    void ReplaceOwnSeat(MCCoopCompany company);
+    void ReplaceOwnSeat(MCCoopCompany company, MCArrivals arrivals);
     /// <summary>
     /// The host: seat <paramref name="seat"/> (a guest's) held as its image reads (MCCoopCompany::FromImage), as every
     /// guest holds it.
     /// </summary>
-    void ReadSeatBack(size_t seat);
+    void ReadSeatBack(size_t seat, MCArrivals arrivals);
     /// <summary>A guest: the save at the host's serial <paramref name="serial"/> made from the seats it holds, and kept.</summary>
     void FollowSerial(uint32_t serial);
     /// <summary>The host: the seats whose players are in the session now (its own always), in seat order.</summary>

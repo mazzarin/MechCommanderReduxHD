@@ -728,6 +728,7 @@ MCMechBay::MCRefitPlan MCMechBay::PlanRefit(const std::vector<std::shared_ptr<MC
 
         plan.Damaged = true;
         MCRefitDrop drop{.Mech = mech};
+        MCRefitDrop unspared{.Mech = mech};
 
         for (const std::shared_ptr<MCLogInventoryItem>& item : mech->Inventory->Items)
         {
@@ -751,6 +752,7 @@ MCMechBay::MCRefitPlan MCMechBay::PlanRefit(const std::vector<std::shared_ptr<MC
                     continue;
                 }
 
+                unspared.Parts.push_back(item->Name);
                 const auto left = storeLeft.find(item->MasterID);
 
                 if (left == storeLeft.end() || left->second == 0)
@@ -784,6 +786,11 @@ MCMechBay::MCRefitPlan MCMechBay::PlanRefit(const std::vector<std::shared_ptr<MC
         if (!drop.Parts.empty())
         {
             plan.Drops.push_back(std::move(drop));
+        }
+
+        if (!unspared.Parts.empty())
+        {
+            plan.Unspared.push_back(std::move(unspared));
         }
     }
 

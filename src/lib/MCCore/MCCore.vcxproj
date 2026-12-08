@@ -222,6 +222,7 @@
     <ClCompile Include="logistics\MCMissionNames.cpp" />
     <ClCompile Include="logistics\MCOperationVideo.cpp" />
     <ClCompile Include="logistics\MCPauseScreen.cpp" />
+    <ClCompile Include="logistics\MCPlanningActions.cpp" />
     <ClCompile Include="logistics\MCPrefsScreen.cpp" />
     <ClCompile Include="logistics\MCPurMechList.cpp" />
     <ClCompile Include="logistics\MCPurPilotList.cpp" />
@@ -822,6 +823,7 @@
     <ClInclude Include="logistics\MCOperationVideo.h" />
     <ClInclude Include="logistics\MCOptionRow.h" />
     <ClInclude Include="logistics\MCPauseScreen.h" />
+    <ClInclude Include="logistics\MCPlanningActions.h" />
     <ClInclude Include="logistics\MCPrefsScreen.h" />
     <ClInclude Include="logistics\MCPurMechList.h" />
     <ClInclude Include="logistics\MCPurPilotList.h" />

@@ -22,6 +22,7 @@
 #include "main/MCPreviewMap.h"
 #include "main/MCGamePaths.h"
 #include "logistics/MCMissionLogisticsBridge.h"
+#include "logistics/MCPlanningActions.h"
 #include "main/MCGameContext.h"
 #include "main/MCGameSession.h"
 #include "main/MCSystemConfig.h"
@@ -570,6 +571,9 @@ auto MCGuiSystem::RunFrameCallbacks(bool includeAdded) -> void
     // it adds runs from the next frame, as one added by a callback.
     MCScreenChange::Tend();
     MCScreenFlow::Tend();
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a co-op host's own seat, changed by the
+    // last frame's planning actions, sent to the guests (its lists read again) before the screens keep their lists up.
+    MCPlanningActions::Tend();
     // Port-only (SPEC-menus.md, the remade screens): the screens shown, their lists kept up and their jobs moved along.
     MCRmlFlow::Tend();
     // Port-only (SPEC-menus.md, "In the room"): a host's goodbye to its room, which goes on after its game has gone (a

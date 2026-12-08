@@ -189,6 +189,12 @@ namespace MCMechBay
         /// <summary>What the buys cost.</summary>
         int32_t Cost = 0;
         std::vector<MCRefitDrop> Drops;
+        /// <summary>
+        /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): each mech's damaged parts with no
+        /// spare, what a refit from the spares alone leaves (<see cref="RefitEach"/>'s), for a co-op guest's question
+        /// asked before its order.
+        /// </summary>
+        std::vector<MCRefitDrop> Unspared;
     };
 
     MCRefitPlan PlanRefit(const std::vector<std::shared_ptr<MCLogMech>>& mechs);
