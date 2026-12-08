@@ -117,6 +117,46 @@ namespace
 
         return Trimmed(text.substr(type, equals - type));
     }
+
+    /// <summary>The value a FIT line sets, without its quotes (<c>st Sensors = "off"</c>: off); empty for none.</summary>
+    std::string_view ValueOf(std::string_view line)
+    {
+        const size_t equals = line.find('=');
+
+        if (equals == std::string_view::npos)
+        {
+            return {};
+        }
+
+        const std::string_view value = Trimmed(line.substr(equals + 1));
+        return value.size() >= 2 && value.front() == '"' && value.back() == '"' ? value.substr(1, value.size() - 2)
+                                                                                : value;
+    }
+
+    /// <summary>
+    /// Calls <paramref name="visit"/> with each line of <paramref name="packet"/> that isn't a block's heading, and the
+    /// block it is in, until it returns false.
+    /// </summary>
+    template <typename Visit> void ForEachKeyLine(std::string_view packet, Visit&& visit)
+    {
+        std::string_view block;
+
+        for (size_t at = 0; at < packet.size();)
+        {
+            const size_t end = std::min(packet.find('\n', at), packet.size());
+            const std::string_view line = packet.substr(at, end - at);
+            at = end + 1;
+
+            if (const std::optional<std::string_view> heading = HeadingOf(line); heading.has_value())
+            {
+                block = *heading;
+            }
+            else if (!visit(block, line))
+            {
+                return;
+            }
+        }
+    }
 }
 
 std::string MCRoomPacketWithKeys(std::string_view packet, const MCMapPacketKeys& keys)
@@ -197,50 +237,46 @@ std::string MCRoomPacketWithKeys(std::string_view packet, const MCMapPacketKeys&
 std::vector<MCMapOptionValue> MCMapOptionsOfPacket(std::string_view packet)
 {
     std::vector<MCMapOptionValue> options;
-    std::string_view block;
+    ForEachKeyLine(packet,
+                   [&options](std::string_view block, std::string_view line)
+                   {
+                       // st Sensors = "off": the row in the table's spelling, the value one of its own.
+                       const std::optional<MCMapOptionKey> key = MCMapOptionKeyNamed(KeyOf(line));
 
-    for (size_t at = 0; at < packet.size();)
-    {
-        const size_t end = std::min(packet.find('\n', at), packet.size());
-        const std::string_view line = packet.substr(at, end - at);
-        at = end + 1;
+                       if (!SameWord(block, MCMapOptionsBlock) || !key.has_value() ||
+                           std::ranges::contains(options, key->Key, &MCMapOptionValue::Key))
+                       {
+                           return true;
+                       }
 
-        if (const std::optional<std::string_view> heading = HeadingOf(line); heading.has_value())
-        {
-            block = *heading;
-            continue;
-        }
+                       const std::string_view value = ValueOf(line);
+                       const auto known = std::ranges::find_if(key->Values, [value](std::string_view word)
+                                                               { return SameWord(word, value); });
 
-        if (!SameWord(block, MCMapOptionsBlock))
-        {
-            continue;
-        }
+                       if (known != key->Values.end())
+                       {
+                           options.push_back({std::string(key->Key), std::string(*known)});
+                       }
 
-        // st Sensors = "off": the row in the table's spelling, the value one of its own.
-        const std::optional<MCMapOptionKey> key = MCMapOptionKeyNamed(KeyOf(line));
-        const size_t equals = line.find('=');
-
-        if (!key.has_value() || equals == std::string_view::npos ||
-            std::ranges::contains(options, key->Key, &MCMapOptionValue::Key))
-        {
-            continue;
-        }
-
-        std::string_view value = Trimmed(line.substr(equals + 1));
-
-        if (value.size() >= 2 && value.front() == '"' && value.back() == '"')
-        {
-            value = value.substr(1, value.size() - 2);
-        }
-
-        const auto known =
-            std::ranges::find_if(key->Values, [value](std::string_view word) { return SameWord(word, value); });
-
-        if (known != key->Values.end())
-        {
-            options.push_back({std::string(key->Key), std::string(*known)});
-        }
-    }
-
+                       return true;
+                   });
     return options;
+}
+
+std::string MCMapNeedsOfPacket(std::string_view packet)
+{
+    std::string needs;
+    ForEachKeyLine(packet,
+                   [&needs](std::string_view block, std::string_view line)
+                   {
+                       if (!SameWord(block, MultiplayerBlock) || !SameWord(KeyOf(line), MCMatchNeedsKey))
+                       {
+                           return true;
+                       }
+
+                       // st Needs = "ComputerUnits ManyUnits": the words between the quotes.
+                       needs = ValueOf(line);
+                       return false;
+                   });
+    return needs;
 }

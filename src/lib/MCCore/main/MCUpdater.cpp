@@ -119,6 +119,10 @@ namespace
     std::function<void()> Listener;
     /// <summary>Port-only (Redux HD): the changes told so far (<see cref="MCUpdater::Revision"/>).</summary>
     uint64_t Changes = 0;
+    /// <summary>
+    /// Port-only (the Astra review's a7-11): those but a change of sets' progress (<see cref="MCUpdater::ListRevision"/>).
+    /// </summary>
+    uint64_t ListChanges = 0;
     /// <summary>The start's check was made: once a run.</summary>
     bool CheckedAtStart = false;
 
@@ -190,6 +194,11 @@ namespace
     MCOptionalRef<MCUpdateLock> GameLock;
     /// <summary>The change of sets' progress last told: CAMPAIGNS' rows move on as it does (MCUpdater::Revision).</summary>
     std::pair<uint64_t, uint64_t> SetsToldProgress;
+    /// <summary>
+    /// Port-only (Redux HD): the record the check gave its release's packages (MCContentUpdater::RecordPackages: an
+    /// earlier version installed the release), written on the work's thread before the work ends; none, as it was.
+    /// </summary>
+    std::shared_ptr<std::optional<MCInstalled::MCRecord>> PackagesRecorded;
 
     /// <summary>The input's quit: the game ends as if the player had closed it.</summary>
     void InputQuit()
@@ -209,6 +218,21 @@ namespace
 
     /// <summary>Tells the listener <see cref="Current"/> changed.</summary>
     void Changed()
+    {
+        Changes++;
+        ListChanges++;
+
+        if (Listener)
+        {
+            Listener();
+        }
+    }
+
+    /// <summary>
+    /// Port-only (the Astra review's a7-11): tells the listener a change of sets' progress moved (its bytes), the
+    /// packages and their stages as they were: <see cref="MCUpdater::Revision"/> moves on, not ListRevision.
+    /// </summary>
+    void Moved()
     {
         Changes++;
 
@@ -270,6 +294,7 @@ namespace
         SetsFailure.reset();
         LookAfterSets = false;
         SetsToldProgress = {};
+        PackagesRecorded.reset();
     }
 
     /// <summary>Who chose the HD art's size, as the copy keeps it on <paramref name="disk"/> (the machine's without a choice kept).</summary>
@@ -1158,17 +1183,43 @@ namespace
         LookAfterChange();
     }
 
-    /// <summary>The content's check, on the work's thread: release.json read and the content planned.</summary>
+    /// <summary>
+    /// The content's check, on the work's thread: release.json read and the content planned. Port-only (Redux HD): a
+    /// record that doesn't know its release's packages (an earlier version installed it) is given them once the host
+    /// has answered, so CAMPAIGNS shows them and the definitive ones come (<see cref="CheckDone"/>); offline, nothing
+    /// changes.
+    /// </summary>
     void LookForUpdate()
     {
         Step = MCStep::CheckingContent;
+        PackagesRecorded = std::make_shared<std::optional<MCInstalled::MCRecord>>();
         RunWork(
             "the update's check",
-            [setup = *Content, makeSource = MakeSource](MCUpdateWork::MCContext& context)
+            [setup = *Content, makeSource = MakeSource, recordPackages = Record.Release != 0 && !Record.PackagesKnown,
+             recorded = PackagesRecorded](MCUpdateWork::MCContext& context)
             {
                 return MCUpdateWork::WithSource<std::optional<MCOffer>>(
-                    makeSource, context.Stop, [&](MCContentStage::MCSource& source)
-                    { return MCContentUpdater::Check(setup, *MakeDisk(), source, MCUpdateWork::GoOn(context.Stop)); });
+                    makeSource, context.Stop,
+                    [&](MCContentStage::MCSource& source) -> MCWorkResult
+                    {
+                        const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+                        auto found = MCContentUpdater::Check(setup, *disk, source, MCUpdateWork::GoOn(context.Stop));
+
+                        if (found && recordPackages)
+                        {
+                            if (auto written = MCContentUpdater::RecordPackages(setup, *disk, source); written)
+                            {
+                                *recorded = std::move(*written);
+                            }
+                            else
+                            {
+                                SDL_Log("Updater: the release's packages can't be read yet: %s",
+                                        written.error().c_str());
+                            }
+                        }
+
+                        return found;
+                    });
             });
     }
 
@@ -1239,6 +1290,16 @@ namespace
     void CheckDone(const std::string& error, std::optional<MCOffer> offer)
     {
         Step = MCStep::Idle;
+
+        // Port-only (Redux HD): the record knows its release's packages now: CAMPAIGNS shows them, and the definitive
+        // ones the copy lacks come as a change of sets (Settle, or ahead of the update found: ShowFound).
+        if (const auto recorded = std::exchange(PackagesRecorded, nullptr);
+            recorded != nullptr && recorded->has_value())
+        {
+            SDL_Log("Updater: the release's %zu packages are read from its list", (*recorded)->Packages.size());
+            ReadHd(**recorded);
+            Changed();
+        }
 
         if (!error.empty())
         {
@@ -1531,14 +1592,15 @@ auto MCUpdater::Frame() -> void
         Hd.Received = received;
         Hd.Expected = expected;
 
-        // Port-only (Redux HD): CAMPAIGNS' rows move on with the change's progress.
+        // Port-only (Redux HD): CAMPAIGNS' rows move on with the change's progress; port-only (the Astra review's
+        // a7-11): their meters alone, not the lists.
         if (const std::pair progress{received, expected}; progress != SetsToldProgress)
         {
             SetsToldProgress = progress;
 
             if (PackagesInChange())
             {
-                Changed();
+                Moved();
             }
         }
     }
@@ -2356,9 +2418,34 @@ auto MCUpdater::Answer(MCAnswer answer) -> void
     Backend->Answer(answer);
 }
 
+auto MCUpdater::PackagesChanging() -> std::vector<std::string>
+{
+    std::vector<std::string> changing;
+
+    if (Step != MCStep::ChangingSets)
+    {
+        return changing;
+    }
+
+    for (const MCContentList::MCPackage& package : Record.Packages)
+    {
+        if (InChange(package.Id))
+        {
+            changing.push_back(package.Id);
+        }
+    }
+
+    return changing;
+}
+
 auto MCUpdater::Revision() -> uint64_t
 {
     return Changes;
+}
+
+auto MCUpdater::ListRevision() -> uint64_t
+{
+    return ListChanges;
 }
 
 auto MCUpdater::SetListener(std::function<void()> listener) -> void

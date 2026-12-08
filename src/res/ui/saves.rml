@@ -5,8 +5,9 @@
     <link type="text/rcss" href="saves.rcss"/>
 </head>
 <!-- Port-only (SPEC-menus.md, stage 5): LOAD GAME and SAVE GAME (logistics/MCSavesMenu), one panel over the painting
-     viewing the saves list (logistics/MCSaves): the saves newest first, ALL or one campaign's, the picked one's facts and
-     its mission's map beside them. SAVE GAME adds a name and SAVE at the foot. -->
+     viewing the saves list (logistics/MCSaves): one campaign's saves newest first, the picked one's facts and its
+     mission's map beside them. LOAD GAME lists the campaigns with saves at their left (SPEC-menus.md, "LOAD GAME", 7 Dec);
+     SAVE GAME shows the campaign played's, and adds a name and SAVE at the foot. -->
 <body class="stone painting" data-model="saves">
     <div class="stage16">
         <div id="frame" class="content">
@@ -18,20 +19,24 @@
                     </div>
                     <div class="data grey caps nowrap" id="count">{{count}}</div>
                 </div>
-                <!-- LOAD GAME's alone: SAVE GAME lists the campaign played's saves, a name it writes over always its own
-                     (the Astra review's a4-1: another campaign's row lent its name to a save in this one). -->
-                <div class="switch small" id="which" data-tabs data-if="!fans && !saving"><div class="on">All</div><div>Original campaign</div><div>Expansion campaign</div></div>
-                <!-- Port-only (SPEC-campaigns.md): with fan campaigns got, a stepper in its place: ALL, then each campaign
-                     by its whole name (MCSavesMenu sets its words). Q and E step it (data-tabs), as SOLO MISSIONS'
-                     sources, to its ends. -->
-                <div class="stepper" id="which-fan" data-tabs data-if="fans && !saving" data-choices="All">
-                    <div class="arrow">&lt;</div><div class="step-value"></div><div class="arrow">&gt;</div>
-                </div>
-                <div class="row gap12 grow" id="body">
+                <div class="row gap12 grow" id="body" data-class-choosing="choices.size > 0">
+                    <!-- The campaigns with saves, in CAMPAIGNS' order and by its names: one picked (a click, or the keys'
+                         focus) shows its saves. Q and E step them from either list; Left and Right go between the two. -->
+                    <div id="choices" class="column" data-if="choices.size > 0">
+                        <div class="list-head row"><div class="cell grow">Campaign</div></div>
+                        <div class="scroll-box grow" id="choice-box">
+                            <div class="scroller" id="choice-list">
+                                <div class="list-row row" data-for="choice, j : choices" data-class-picked="j == chosen"
+                                     data-event-click="choose(j)" data-event-focus="choose(j)">
+                                    <div class="cell grow">{{choice.name}}</div>
+                                </div>
+                            </div>
+                            <div class="fade"></div>
+                        </div>
+                    </div>
                     <div id="saves" class="column">
                         <div class="list-head row">
                             <div class="cell grow">Mission</div>
-                            <div class="cell c-campaign" data-if="all">Campaign</div>
                             <div class="cell c-when">Saved</div>
                             <div class="cell c-rp">RP</div>
                             <div class="cell c-saved">Date</div>
@@ -41,7 +46,6 @@
                                 <div class="list-row row" data-for="row, i : rows" data-class-picked="i == picked"
                                      data-class-off="row.removed" data-event-click="pick(i)" data-event-focus="pick(i)">
                                     <div class="cell grow">{{row.mission}}</div>
-                                    <div class="cell c-campaign" data-if="all">{{row.campaign}}</div>
                                     <div class="cell c-when" data-if="!row.removed">{{row.when}}</div>
                                     <div class="cell c-rp" data-if="!row.removed">{{row.points}}</div>
                                     <div class="cell c-saved" data-if="!row.removed">{{row.date}}</div>
@@ -56,7 +60,7 @@
                         <div data-if="shown" class="column grow">
                             <div class="eyebrow" data-if="pickEyebrow != ''">{{pickEyebrow}}</div>
                             <div class="heading caps" id="pick-heading">{{pickHeading}}</div>
-                            <div class="data grey caps nowrap" id="pick-campaign">{{pickCampaign}}</div>
+                            <div class="data grey caps" id="pick-campaign">{{pickCampaign}}</div>
                             <div class="fact" data-if="pickOperation != ''"><div class="label">Operation</div><div>{{pickOperation}}</div></div>
                             <div class="fact" data-if="pickMission != ''"><div class="label">Mission</div><div>{{pickMission}}</div></div>
                             <div class="fact" data-if="pickSaved != ''"><div class="label">Saved</div><div>{{pickSaved}}</div></div>

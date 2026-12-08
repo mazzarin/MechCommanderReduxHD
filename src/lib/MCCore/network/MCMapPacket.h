@@ -118,3 +118,10 @@ std::string MCRoomPacketWithKeys(std::string_view packet, const MCMapPacketKeys&
 /// maker again. A key or value MCMapOptionKeys doesn't have is left out, as is a key given again.
 /// </summary>
 std::vector<MCMapOptionValue> MCMapOptionsOfPacket(std::string_view packet);
+
+/// <summary>
+/// What the room packet's text <paramref name="packet"/> says its map needs: [Multiplayer]'s Needs words as written
+/// (<see cref="MCMultiplayerKeysText"/>), empty where it has none. The map editor's Quick Save keeps them: they describe
+/// the mission its last full save wrote, which a Quick Save doesn't write again.
+/// </summary>
+std::string MCMapNeedsOfPacket(std::string_view packet);

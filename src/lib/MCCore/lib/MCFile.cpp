@@ -372,7 +372,7 @@ int32_t MCFile::Seek(int32_t pos, int32_t from)
     return NO_ERR;
 }
 
-int32_t MCFile::ReadRawAt(uint32_t pos, std::span<uint8_t> buffer)
+int32_t MCFile::ReadRawAt(uint32_t pos, std::span<uint8_t> buffer, bool exact)
 {
     if (buffer.empty() || Orphaned())
     {
@@ -402,7 +402,8 @@ int32_t MCFile::ReadRawAt(uint32_t pos, std::span<uint8_t> buffer)
         return 0;
     }
 
-    return static_cast<int32_t>(disk->Disk->ReadAt(_ParentOffset + pos, buffer));
+    return static_cast<int32_t>(exact ? disk->Disk->ReadExactAt(_ParentOffset + pos, buffer)
+                                      : disk->Disk->ReadAt(_ParentOffset + pos, buffer));
 }
 
 uint8_t MCFile::ReadByte()
@@ -459,6 +460,16 @@ float MCFile::ReadFloat()
 
 int32_t MCFile::Read(std::span<uint8_t> buffer)
 {
+    return ReadAtPosition(buffer, false);
+}
+
+int32_t MCFile::ReadExact(std::span<uint8_t> buffer)
+{
+    return ReadAtPosition(buffer, true);
+}
+
+int32_t MCFile::ReadAtPosition(std::span<uint8_t> buffer, bool exact)
+{
     CloseIfOrphaned();
 
     if (!IsOpen())
@@ -466,7 +477,7 @@ int32_t MCFile::Read(std::span<uint8_t> buffer)
         return 0;
     }
 
-    const int32_t got = ReadRawAt(_LogicalPosition, buffer);
+    const int32_t got = ReadRawAt(_LogicalPosition, buffer, exact);
     _LogicalPosition += static_cast<uint32_t>(got);
     return got;
 }

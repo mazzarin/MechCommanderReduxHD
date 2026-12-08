@@ -5,6 +5,7 @@
 
 class EditorMap;
 class MissionRecordSet;
+enum class MissionSave; // EditorMap.h
 
 /// <summary>The mission being edited.</summary>
 class DreditorDoc : public CDocument
@@ -150,11 +151,12 @@ public:
     /// <summary>
     /// Saves the map to <paramref name="path"/> (any 3-letter extension dropped), making its folder: the terrain
     /// (.elv), the objects (.obj) and the terrain's settings from Template.txt (.fit); with
-    /// <paramref name="withMission"/> the mission's data as well. A file that doesn't open is named in a message box.
+    /// <paramref name="withMission"/> the mission's data as well, for a save of kind <paramref name="save"/>. A file
+    /// that doesn't open is named in a message box.
     /// </summary>
     /// <returns>Whether it was saved; the document is then unmodified.</returns>
-    /// <remarks>0x0044c4a0.</remarks>
-    bool saveMap(const CString& path, bool withMission);
+    /// <remarks>0x0044c4a0. Port-only (Redux HD): the save's kind.</remarks>
+    bool saveMap(const CString& path, bool withMission, MissionSave save);
     /// <summary>
     /// Saves the map to the working files and builds its scenario and global (pathfinding) maps from them, writing
     /// them (.dat and .gmm) beside.

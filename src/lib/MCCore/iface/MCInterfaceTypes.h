@@ -298,10 +298,12 @@ enum class MCKeyCommand : int32_t
     InterfaceSizeDownAlternate = 80,
     /// <summary>Port-only (Redux HD), N: the selection's headlights off, or on again (mission/MCNightLights.h).</summary>
     Lights = 81,
+    /// <summary>Port-only (Redux HD), V held: the selection's weapons' ranges as rings (iface/MCRangeRings.h).</summary>
+    RangeRings = 82,
 };
 
 /// <summary>How many key binding slots there are: the original's 77, then the port's.</summary>
-inline constexpr size_t NumKeyCommands = 82;
+inline constexpr size_t NumKeyCommands = 83;
 
 /// <summary>The modifier bits of a key binding: the key code is in bits 0-15.</summary>
 inline constexpr uint32_t KeyShift = 0x10000;

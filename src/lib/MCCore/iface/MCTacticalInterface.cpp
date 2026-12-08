@@ -113,7 +113,7 @@ MCTacticalInterface::~MCTacticalInterface()
 
 auto MCTacticalInterface::Init() -> int32_t
 {
-    ReleaseScrollKeys();
+    ReleaseHeldKeys();
 
     // The mech bar, along the bottom of the screen.
     MechBar = ScreenWindow()->CreateChild<MCMechBar>(

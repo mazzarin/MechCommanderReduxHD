@@ -85,6 +85,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** On a computer where Vulkan doesn't start, the CPU draws the game, the Preferences screen's RENDERER
   says VULKAN (FAILED), and HD OPTIONS shows the options only the GPU draws dimmed, each saying it needs VULKAN.
 - Palette changes appear on the next frame drawn instead of instantly.
+- **Redux HD.** Hold V in a mission to see how far the selected units' weapons reach: a thin ring on the ground for
+  each range the payload screen lists their weapons under (short, medium and long, in the colours of the command
+  palette's S, M and L buttons), as far as the farthest of them shoots. With several units selected, each range is
+  one outline round their reach together. A weapon destroyed or out of ammo no longer counts. The Preferences
+  screen's RANGE RINGS turns it on or off; the key can be changed on the CONTROLS screen.
 
 ### Mouse
 
@@ -243,6 +248,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   Side**, **Time Limit**, **Match Options** and **Preview in Redux HD**; the counts and what the map needs in the status
   bar. Saving draws the map's briefing map and minimap in Redux HD's look, and the distribution file packs them. See
   the [manual](MANUAL.md#match-maps-for-redux-hd).
+  A computer unit's escort or kill order on a match map guards or hunts the unit it names, as on a single-player map.
 - A crash writes a stack trace and `MCEditor.dmp` beside the exe instead of showing a dialog.
 
 ---
@@ -391,6 +397,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Pilot wounds past 6 no longer read past the wound table.
 - An unterminated string, or a character above 127, no longer runs past the script compiler's buffers.
 - The script debug log stops when it is full instead of overrunning memory.
+- In Gold's mission to capture seven Salvage Rigs, an escort whose rig is captured goes on to the next rig and then
+  leaves, as its orders say. The original's script asked after units that don't exist, so the escort stayed by the
+  captured rig.
 
 ### Multiplayer Fixes
 
@@ -497,6 +506,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   breaks the import.
 - Pressing a tool's key while dragging on the map no longer leaves the view using a deleted tool.
 - Changing a control structure's side no longer crashes when one of its linked buildings was erased.
+- Closing the editor after changing only a unit's settings (its orders, pilot, paint scheme, side or variant) or a
+  building's side now asks to save them. The original closed without asking and lost them.
 - Drawing or saving after the libraries failed to load no longer uses the freed map.
 - The Select Mission dialog no longer crashes on a preview picture that isn't 256 colours.
 - Mission names with accented characters no longer read outside the character tables.

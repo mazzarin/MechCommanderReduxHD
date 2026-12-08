@@ -21,6 +21,11 @@ namespace
     /// <summary>Issue #25: the most a byte of LZ data unpacks to (a 12-bit code's string is at most 4096 bytes).</summary>
     constexpr int64_t MostUnpackedPerByte = 4096;
 
+    /// <summary>A packet file's header: its first word (the magic or its checksum), then its first packet's offset.</summary>
+    using Header = std::array<uint32_t, 2>;
+    /// <summary>The fewest bytes a packet file whose header is read holds (its header and one entry).</summary>
+    constexpr uint64_t SmallestPacketFile = sizeof(Header) + sizeof(uint32_t);
+
     /// <summary>The bytes a packet's entry in ReadStoredPackets' table takes.</summary>
     constexpr size_t StoredEntryBytes = 4;
 
@@ -149,16 +154,20 @@ int32_t MCPacketFile::AfterOpen()
         return BadPacketVersion;
     }
 
-    if (_NumPackets == 0 && GetLength() >= 12)
+    if (_NumPackets == 0 && GetLength() >= SmallestPacketFile)
     {
-        const int32_t firstWord = ReadLong();
+        // Port-only: the header and the table below are read alone (ReadExact), never with the packets beside them: a
+        // sprite file's are the original's pictures, which a version 2 HD pack draws in their place.
+        Header header{};
+        ReadExact(std::span(reinterpret_cast<uint8_t*>(header.data()), sizeof(header)));
+        const auto firstWord = static_cast<int32_t>(header[0]);
 
         if ((firstWord != PacketFileMagic || _UsesCheckSum) && CheckSumFile() != firstWord)
         {
             return BadPacketVersion;
         }
 
-        const uint32_t firstPacket = static_cast<uint32_t>(ReadLong());
+        const uint32_t firstPacket = header[1];
 
         // Issue #25: the table must lie in the file (the original allocated whatever the word said).
         if (firstPacket > GetLength())
@@ -174,11 +183,72 @@ int32_t MCPacketFile::AfterOpen()
     if (_FileMode == MCFileMode::Read && _NumPackets > 0 && _SeekTable.empty())
     {
         _SeekTable.assign(static_cast<size_t>(_NumPackets), 0);
-        Seek(8);
-        Read(TableBytes(_SeekTable));
+        Seek(sizeof(Header));
+        ReadExact(TableBytes(_SeekTable));
     }
 
     return NO_ERR;
+}
+
+std::vector<MCPacketTable> MCPacketFile::TablesIn(const std::function<bool(uint64_t, std::span<uint8_t>)>& read,
+                                                  uint64_t length)
+{
+    // The end of the header and table of a packet file at <at>, <bytes> long (its first packet's offset), if it is one.
+    const auto tableEnd = [&read](uint64_t at, uint64_t bytes) -> std::optional<uint32_t>
+    {
+        Header header{};
+
+        if (bytes < SmallestPacketFile ||
+            !read(at, std::span(reinterpret_cast<uint8_t*>(header.data()), sizeof(header))) ||
+            static_cast<int32_t>(header[0]) != PacketFileMagic || header[1] < sizeof(Header) || header[1] > bytes)
+        {
+            return std::nullopt;
+        }
+
+        return header[1];
+    };
+
+    const std::optional<uint32_t> end = tableEnd(0, length);
+
+    if (!end.has_value())
+    {
+        return {};
+    }
+
+    std::vector<MCPacketTable> tables{{.Offset = 0, .Bytes = *end}};
+    std::vector<uint32_t> table((*end - sizeof(Header)) / sizeof(uint32_t));
+
+    if (!read(sizeof(Header), TableBytes(table)))
+    {
+        return tables;
+    }
+
+    for (size_t packet = 0; packet < table.size(); ++packet)
+    {
+        const uint64_t offset = table[packet] & OffsetMask;
+        const uint64_t next = packet + 1 < table.size() ? table[packet + 1] & OffsetMask : length;
+        const auto storage = static_cast<MCPacketStorage>(table[packet] >> TypeShift);
+
+        if (next <= offset || next > length)
+        {
+            continue;
+        }
+
+        // A packed packet's unpacked size, which its seek reads; a raw one's table, if it's a packet file itself.
+        if (constexpr auto sizeBytes = static_cast<uint64_t>(UnpackedSizeBytes);
+            storage == MCPacketStorage::Lzd && next - offset >= sizeBytes)
+        {
+            tables.push_back(MCPacketTable{.Offset = offset, .Bytes = sizeBytes});
+        }
+        else if (const std::optional<uint32_t> nested =
+                     storage == MCPacketStorage::Raw ? tableEnd(offset, next - offset) : std::nullopt;
+                 nested.has_value())
+        {
+            tables.push_back(MCPacketTable{.Offset = offset, .Bytes = *nested});
+        }
+    }
+
+    return tables;
 }
 
 int32_t MCPacketFile::Open(std::string_view fileName, MCFileMode mode)
@@ -373,8 +443,14 @@ int32_t MCPacketFile::SeekPacket(int32_t packet)
             _PacketUnpackedSize = _PacketSize;
             break;
         case MCPacketStorage::Lzd:
-            _PacketUnpackedSize = ReadLong();
+        {
+            // Port-only: its unpacked size alone (ReadExact), not the packed bytes after it: a shape PAK's (the mech
+            // shadows', the footprints') are the original's pictures, which a version 2 HD pack holds whole instead.
+            std::array<uint8_t, static_cast<size_t>(UnpackedSizeBytes)> unpacked{};
+            ReadExact(unpacked);
+            _PacketUnpackedSize = std::bit_cast<int32_t>(unpacked);
             break;
+        }
         case MCPacketStorage::Nul:
             _PacketUnpackedSize = 0;
             break;

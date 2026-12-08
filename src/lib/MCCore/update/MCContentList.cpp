@@ -399,9 +399,9 @@ bool MCContentList::IsPackageId(std::string_view id)
     return MCFanCampaign::IsId(id) && FoldedPath(id) != FoldedPath(HdFolder);
 }
 
-void MCContentList::WritePackages(MCUpdateJson::MCJson& object, const std::vector<MCPackage>& packages)
+void MCContentList::WritePackages(MCUpdateJson::MCJson& object, const std::vector<MCPackage>& packages, bool evenNone)
 {
-    if (packages.empty())
+    if (packages.empty() && !evenNone)
     {
         return;
     }
@@ -462,6 +462,11 @@ void MCContentList::WritePackages(MCUpdateJson::MCJson& object, const std::vecto
     }
 
     object[std::string(PackagesKey)] = std::move(entries);
+}
+
+bool MCContentList::HasPackages(const MCUpdateJson::MCJson& object)
+{
+    return object.contains(PackagesKey);
 }
 
 std::vector<MCPackage> MCContentList::ReadPackages(const MCUpdateJson::MCJson& object)
