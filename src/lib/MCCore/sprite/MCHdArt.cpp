@@ -295,6 +295,11 @@ namespace
         /// </summary>
         std::filesystem::path Root;
         bool Unmade = false;
+        /// <summary>
+        /// Port-only (the Astra review's a8-8): whether it was found in a fan campaign's HD by their index (FolderAt), so
+        /// not looked for again on the disk (AttachTo).
+        /// </summary>
+        bool Indexed = false;
         /// <summary>Whether its frames are objects', whose baked shadows are marked (MCHdArt::MarkBakedShadows).</summary>
         bool BakedShadows = false;
         /// <summary>
@@ -618,6 +623,30 @@ namespace
     };
 
     /// <summary>
+    /// Port-only (the Astra review's a8-8): a fan campaign's HD as a reader indexed it (IndexHd), for FolderAt to look in
+    /// rather than the disk: each folder in it, and each archive in it, opened (or why it couldn't be), by the folder it
+    /// stands for; both relative to it, as UnmadeKey keys them; and why its listing stopped, if it did.
+    /// </summary>
+    struct CampaignHdIndex
+    {
+        std::unordered_set<std::string> Folders;
+        std::unordered_map<std::string, std::expected<std::shared_ptr<MCHdArchive>, std::string>> Archives;
+        std::string Stopped;
+    };
+
+    /// <summary>
+    /// Port-only (the Astra review's a8-8): a fan campaign's HDs for a reader to index (IndexCampaign): each of
+    /// State::CampaignLayers' (none for one without), the pack's dictionaries as the game's thread read them, and the
+    /// pack's generation it was asked in.
+    /// </summary>
+    struct CampaignIndexAsk
+    {
+        std::vector<std::optional<std::filesystem::path>> Hds;
+        std::shared_ptr<const MCZstd::Dictionaries> Dictionaries;
+        uint64_t Generation = 0;
+    };
+
+    /// <summary>
     /// Port-only (AskAhead): a frame asked for ahead, for a reader to look for in its folder's archive with its
     /// in-betweens (Steps) and a legs packet's turn middles: its folder's follow in its batch (AskBatch::Follows), its
     /// name, the shape size a picture is asked for at (0 x 0 with Steps: a numbered frame's, any), and whether its
@@ -848,8 +877,15 @@ namespace
         std::deque<ArchiveOpen> Opens;
         std::map<std::filesystem::path, uint64_t> Opening;
         std::map<std::filesystem::path, OpenedArchive> Opened;
-        /// <summary>Port-only, for the tests: the readers take no opens (MCHdArt::HoldOpens).</summary>
+        /// <summary>Port-only, for the tests: the readers take no opens, nor a fan campaign's HD's index (MCHdArt::HoldOpens).</summary>
         bool OpensHeld = false;
+        /// <summary>
+        /// Port-only (the Astra review's a8-8): the fan campaign's HDs to index, ahead of everything else
+        /// (AskCampaignIndex), and their index once a reader has built it, each layer's, until the game's thread takes it
+        /// (CampaignIndexOf).
+        /// </summary>
+        std::optional<CampaignIndexAsk> IndexAsk;
+        std::optional<std::vector<CampaignHdIndex>> Indexed;
         /// <summary>
         /// Port-only (AskAhead): the frames asked for ahead, not made reads yet, in turn; and how many of those batches,
         /// with one a reader is making reads of, are a load's (MCHdArt::WaitForLoadReads waits for them too).
@@ -960,6 +996,15 @@ namespace
         std::vector<CampaignLayer> CampaignLayers;
         std::optional<std::filesystem::path> SharedHd;
         std::optional<std::filesystem::path> PackCampaignsHd;
+        /// <summary>
+        /// Port-only (the Astra review's a8-8): whether the readers were asked to index the fan campaign's HDs
+        /// (AskCampaignIndex), their index once taken (CampaignIndexOf: CampaignLayers' each), which FolderAt looks in,
+        /// and the pack's folders whose archives were asked ahead before it was in (AskArchiveOpens), asked once it is
+        /// (AskIndexWaiting).
+        /// </summary>
+        bool IndexAsked = false;
+        std::optional<std::vector<CampaignHdIndex>> CampaignIndex;
+        std::vector<std::filesystem::path> IndexWaitingOpens;
         /// <summary>The pack's sharp.hda, once looked for (MCHdArt::SharpArchive).</summary>
         std::optional<std::optional<std::filesystem::path>> Sharp;
         /// <summary>
@@ -1890,6 +1935,18 @@ namespace
     }
 
     /// <summary>
+    /// Port-only: hands the game's thread <paramref name="archive"/>, just opened: while a mission's art is held it's held
+    /// too (MCHdArt::StartHold), and it's the manifest's.
+    /// </summary>
+    void Adopt(const std::shared_ptr<MCHdArchive>& archive)
+    {
+        ++TheState().ManifestGeneration;
+        ReadAhead& ahead = TheState().Ahead;
+        std::scoped_lock lock(ahead.Lock);
+        QueueHold(ahead, archive);
+    }
+
+    /// <summary>
     /// The archive standing for <paramref name="folder"/> (its <c>.hda</c>), opened once (by the readers when asked
     /// ahead: TakeOpened); null when none. Never with ReadAhead::Lock held.
     /// </summary>
@@ -1930,13 +1987,9 @@ namespace
 
         found->second = std::move(*archive);
 
-        // Port-only: one opened while a mission's art is held is held too (MCHdArt::StartHold), and is the manifest's.
         if (found->second != nullptr)
         {
-            ++TheState().ManifestGeneration;
-            ReadAhead& ahead = TheState().Ahead;
-            std::scoped_lock lock(ahead.Lock);
-            QueueHold(ahead, found->second);
+            Adopt(found->second);
         }
 
         return found->second;
@@ -2657,6 +2710,239 @@ namespace
     }
 
     /// <summary>
+    /// Port-only (the Astra review's a8-8): fan campaign HD <paramref name="hd"/>'s index (CampaignHdIndex): each folder
+    /// in it, and each archive in it opened against <paramref name="dictionaries"/>, its file among those kept open (as
+    /// OpenAhead's). A reader's.
+    /// </summary>
+    CampaignHdIndex IndexHd(const std::filesystem::path& hd,
+                            const std::shared_ptr<const MCZstd::Dictionaries>& dictionaries)
+    {
+        CampaignHdIndex index;
+        std::error_code error;
+
+        for (auto at = std::filesystem::recursive_directory_iterator(
+                 hd, std::filesystem::directory_options::skip_permission_denied, error);
+             !error && at != std::filesystem::recursive_directory_iterator(); at.increment(error))
+        {
+            std::error_code kind;
+            std::filesystem::path inside = at->path().lexically_relative(hd);
+
+            if (at->is_directory(kind))
+            {
+                index.Folders.insert(UnmadeKey(inside));
+                continue;
+            }
+
+            if (Upper(MCFileSystem::ToUtf8(inside.extension())) != Upper(ArchiveExtension))
+            {
+                continue;
+            }
+
+            std::expected<std::shared_ptr<MCHdArchive>, std::string> archive =
+                OpenArchive(std::filesystem::path(at->path()).replace_extension(), dictionaries);
+
+            if (archive.has_value() && *archive != nullptr)
+            {
+                std::scoped_lock files(TheState().ArchiveFiles);
+                KeepOpen((*archive)->File);
+            }
+
+            index.Archives.insert_or_assign(UnmadeKey(inside.replace_extension()), std::move(archive));
+        }
+
+        if (error)
+        {
+            index.Stopped = error.message();
+        }
+
+        return index;
+    }
+
+    /// <summary>
+    /// Port-only (the Astra review's a8-8): indexes <paramref name="ask"/>'s HDs (IndexHd), without ReadAhead::Lock
+    /// (<paramref name="lock"/>), and hands the game's thread their index (ReadAhead::Indexed) unless the pack was set
+    /// meanwhile.
+    /// </summary>
+    void IndexCampaign(ReadAhead& ahead, std::unique_lock<std::mutex>& lock, const CampaignIndexAsk& ask)
+    {
+        lock.unlock();
+        std::vector<CampaignHdIndex> layers(ask.Hds.size());
+
+        for (size_t layer = 0; layer < ask.Hds.size(); ++layer)
+        {
+            if (ask.Hds[layer].has_value())
+            {
+                layers[layer] = IndexHd(*ask.Hds[layer], ask.Dictionaries);
+            }
+        }
+
+        lock.lock();
+
+        if (ask.Generation == ahead.Generation)
+        {
+            ahead.Indexed = std::move(layers);
+        }
+    }
+
+    void StartReaders(ReadAhead& ahead);
+
+    /// <summary>
+    /// Port-only (the Astra review's a8-8): whether the fan campaign in play has an HD of its own or a base's
+    /// (State::CampaignLayers'), whose folders FolderAt finds in their index (CampaignIndexOf).
+    /// </summary>
+    bool CampaignHasHd(State& state)
+    {
+        ReadCampaign(state);
+        return std::ranges::any_of(state.CampaignLayers,
+                                   [](const CampaignLayer& layer) { return layer.Hd.has_value(); });
+    }
+
+    /// <summary>
+    /// Port-only (the Astra review's a8-8): asks the readers, once, to index the fan campaign's HDs (IndexCampaign) when
+    /// it has any. Never with ReadAhead::Lock held.
+    /// </summary>
+    void AskCampaignIndex(State& state)
+    {
+        if (state.IndexAsked || !CampaignHasHd(state))
+        {
+            return;
+        }
+
+        state.IndexAsked = true;
+        // Read before the readers' lock: the first time, it reads the file.
+        CampaignIndexAsk ask{.Hds = {}, .Dictionaries = PackDictionaries(), .Generation = 0};
+        std::ranges::transform(state.CampaignLayers, std::back_inserter(ask.Hds), &CampaignLayer::Hd);
+        ReadAhead& ahead = state.Ahead;
+        std::scoped_lock lock(ahead.Lock);
+        ask.Generation = ahead.Generation;
+        ahead.IndexAsk = std::move(ask);
+        StartReaders(ahead);
+        ahead.Changed.notify_all();
+    }
+
+    /// <summary>
+    /// Port-only (the Astra review's a8-8): the fan campaign's HDs' index (State::CampaignIndex), asked of the readers
+    /// (AskCampaignIndex) and taken from them once built; with <paramref name="wait"/>, waited for (a first use's wait),
+    /// else none until it's in. With the readers stopped for good (the quit's), built here. Never with ReadAhead::Lock
+    /// held.
+    /// </summary>
+    const std::vector<CampaignHdIndex>* CampaignIndexOf(State& state, bool wait)
+    {
+        if (state.CampaignIndex.has_value())
+        {
+            return &*state.CampaignIndex;
+        }
+
+        AskCampaignIndex(state);
+        ReadAhead& ahead = state.Ahead;
+        std::unique_lock lock(ahead.Lock);
+
+        if (!ahead.Indexed.has_value() && !wait)
+        {
+            return nullptr;
+        }
+
+        if (!ahead.Indexed.has_value())
+        {
+            const MCFirstUseScope use(
+                MCFirstUseKind::Wait, [] { return std::string("the fan campaign's HD being indexed"); }, 0);
+            ahead.Changed.wait(lock, [&ahead] { return ahead.Indexed.has_value() || ahead.Stopped; });
+
+            if (!ahead.Indexed.has_value() && ahead.IndexAsk.has_value())
+            {
+                const CampaignIndexAsk ask = std::move(*ahead.IndexAsk);
+                ahead.IndexAsk.reset();
+                IndexCampaign(ahead, lock, ask);
+            }
+        }
+
+        std::optional<std::vector<CampaignHdIndex>> indexed = std::exchange(ahead.Indexed, std::nullopt);
+        lock.unlock();
+        std::vector<CampaignHdIndex>& index = state.CampaignIndex.emplace(
+            std::move(indexed).value_or(std::vector<CampaignHdIndex>(state.CampaignLayers.size())));
+
+        for (size_t layer = 0; layer < index.size() && layer < state.CampaignLayers.size(); ++layer)
+        {
+            if (!index[layer].Stopped.empty() && state.CampaignLayers[layer].Hd.has_value())
+            {
+                LogOnce(*state.CampaignLayers[layer].Hd,
+                        std::format("listing the fan campaign's HD stopped: {}", index[layer].Stopped));
+            }
+        }
+
+        return &index;
+    }
+
+    /// <summary>
+    /// Port-only (the Astra review's a8-8): the archive standing for <paramref name="folder"/> that a fan campaign's HD's
+    /// index opened (<paramref name="indexed"/>), handed to State::Archives the first time, as ArchiveFor would have
+    /// opened it: null when it couldn't be (logged once).
+    /// </summary>
+    std::shared_ptr<MCHdArchive> TakeIndexed(State& state, const std::filesystem::path& folder,
+                                             const std::expected<std::shared_ptr<MCHdArchive>, std::string>& indexed)
+    {
+        auto [found, fresh] = state.Archives.try_emplace(KeyOfPath(folder));
+
+        if (!fresh)
+        {
+            return found->second;
+        }
+
+        if (!indexed)
+        {
+            LogOnce(std::filesystem::path(folder).concat(ArchiveExtension), indexed.error());
+            return nullptr;
+        }
+
+        found->second = *indexed;
+
+        if (found->second != nullptr)
+        {
+            ++state.OpenedAhead;
+            Adopt(found->second);
+        }
+
+        return found->second;
+    }
+
+    /// <summary>
+    /// Port-only (the Astra review's a8-8): whether fan campaign HD <paramref name="hd"/> has the pack's folder
+    /// <paramref name="inPack"/>'s frames, as its index (<paramref name="index"/>) has them: the folder, or the nearest
+    /// archive standing for one of its folders, holding the first folder on the way down (HasFolder's look, without the
+    /// disk; the archive looked in taken, TakeIndexed).
+    /// </summary>
+    bool IndexHas(State& state, const CampaignHdIndex& index, const std::filesystem::path& hd,
+                  const std::filesystem::path& inPack)
+    {
+        if (index.Folders.contains(UnmadeKey(inPack)))
+        {
+            return true;
+        }
+
+        for (std::filesystem::path ancestor = inPack.parent_path(); !ancestor.empty();
+             ancestor = ancestor.parent_path())
+        {
+            const auto found = index.Archives.find(UnmadeKey(ancestor));
+
+            if (found == index.Archives.end())
+            {
+                continue;
+            }
+
+            if (const std::shared_ptr<MCHdArchive> archive = TakeIndexed(state, hd / ancestor, found->second);
+                archive != nullptr)
+            {
+                // A version 2 archive keeps no names: its folders are found by their keys.
+                const std::string first = MCFileSystem::ToUtf8(*inPack.lexically_relative(ancestor).begin());
+                return archive->File->IsVersion2() ? archive->File->HasFolder(first)
+                                                   : archive->Folders.contains(Upper(first));
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// The folder whose frames are looked up at <paramref name="path"/>. Port-only (SPEC-campaigns.md's "HD"): while a fan
     /// campaign is in play, a numbered folder of the pack in use (a mech packet's, an appearance's, a crater's, an icon
     /// file's, a shape table's) is its HD's when that has it, else none when it stands for art the package changed (the
@@ -2678,13 +2964,22 @@ namespace
         }
         else if (inPack = InsideOf(path, pack); inPack.has_value() && names == Naming::Number)
         {
+            // Port-only (the Astra review's a8-8): each HD as its index has it, built on a reader (CampaignIndexOf):
+            // looking here read the disk, and opened its archives, on the game's thread.
+            const std::vector<CampaignHdIndex>* const index =
+                CampaignHasHd(state) ? CampaignIndexOf(state, true) : nullptr;
+
             // The package's art over its bases', theirs top down: the first that made it, or changed it unmade.
-            for (const CampaignLayer& layer : state.CampaignLayers)
+            for (size_t at = 0; at < state.CampaignLayers.size(); ++at)
             {
-                if (layer.Hd.has_value() && HasFolder(*layer.Hd / *inPack, *layer.Hd))
+                const CampaignLayer& layer = state.CampaignLayers[at];
+
+                if (layer.Hd.has_value() && index != nullptr && at < index->size() &&
+                    IndexHas(state, (*index)[at], *layer.Hd, *inPack))
                 {
                     folder.Path = *layer.Hd / *inPack;
                     folder.Root = *layer.Hd;
+                    folder.Indexed = true;
                     break;
                 }
 
@@ -4930,13 +5225,21 @@ namespace
                                   [&]
                                   {
                                       return (kind = NextKind(ahead)).has_value() ||
-                                             (!ahead.Opens.empty() && !ahead.OpensHeld) || !ahead.Asks.empty();
+                                             (!ahead.Opens.empty() && !ahead.OpensHeld) || !ahead.Asks.empty() ||
+                                             (ahead.IndexAsk.has_value() && !ahead.OpensHeld);
                                   }) &&
                !stop.stop_requested())
         {
             ++ahead.Working;
 
-            if (!ahead.Opens.empty() && !ahead.OpensHeld)
+            // Port-only (the Astra review's a8-8): the fan campaign's HDs' index, which finding its folders waits on.
+            if (ahead.IndexAsk.has_value() && !ahead.OpensHeld)
+            {
+                const CampaignIndexAsk ask = std::move(*ahead.IndexAsk);
+                ahead.IndexAsk.reset();
+                IndexCampaign(ahead, lock, ask);
+            }
+            else if (!ahead.Opens.empty() && !ahead.OpensHeld)
             {
                 ArchiveOpen open = std::move(ahead.Opens.front());
                 ahead.Opens.pop_front();
@@ -5458,6 +5761,9 @@ namespace
 
         ahead.Opens.clear();
         ahead.Opened.clear();
+        // Port-only (the Astra review's a8-8): an index being built is dropped as its reader relocks (its generation's).
+        ahead.IndexAsk.reset();
+        ahead.Indexed.reset();
 
         // The frames asked for and not made reads yet; a batch a reader makes reads of is dropped as it relocks.
         for (const AskBatch& batch : ahead.Asks)
@@ -6043,6 +6349,9 @@ void MCHdArt::SetPackFolder(const std::filesystem::path& folder)
     state.CampaignLayers.clear();
     state.SharedHd.reset();
     state.PackCampaignsHd.reset();
+    state.IndexAsked = false;
+    state.CampaignIndex.reset();
+    state.IndexWaitingOpens.clear();
     state.Sharp.reset();
     state.PackFileLooked = false;
     state.PackFormatReadable = true;
@@ -6383,7 +6692,8 @@ namespace
         // Port-only: as a fan campaign finds it (FolderAt): its HD's, none for unmade art, or the pack's.
         const uint32_t index = FolderIndex(MCHdArt::PackFolder() / folder, Naming::Number);
 
-        if (const FrameFolder& found = state.Folders.at(index); found.Unmade || !HasFolder(found.Path, found.Root))
+        if (const FrameFolder& found = state.Folders.at(index);
+            found.Unmade || (!found.Indexed && !HasFolder(found.Path, found.Root)))
         {
             return;
         }
@@ -6765,6 +7075,9 @@ namespace
         // archive opened finding it is held, under the lock): a fan campaign's HD's, or none for its unmade art.
         std::vector<std::pair<std::filesystem::path, std::filesystem::path>> walks;
         walks.reserve(folders.size());
+        // Port-only (the Astra review's a8-8): while the fan campaign's HDs are being indexed, its numbered folders wait
+        // for their index (AskIndexWaiting), found then without the disk; the game's thread opened archives finding them.
+        const bool indexing = CampaignHasHd(state) && CampaignIndexOf(state, false) == nullptr;
 
         for (const std::filesystem::path& folder : folders)
         {
@@ -6775,6 +7088,10 @@ namespace
                 {
                     walks.emplace_back(pack / folder, pack);
                 }
+            }
+            else if (indexing)
+            {
+                state.IndexWaitingOpens.push_back(folder);
             }
             else if (const auto [path, root, unmade] = ResolvedFolder(state, folder); !unmade)
             {
@@ -6852,6 +7169,20 @@ namespace
             StopGpuRoomWaits(ahead);
             StartReaders(ahead);
             ahead.Changed.notify_all();
+        }
+    }
+
+    /// <summary>
+    /// Port-only (the Astra review's a8-8): the folders whose archives were asked ahead while the fan campaign's HDs were
+    /// being indexed (AskArchiveOpens) asked now, once their index is in; with <paramref name="wait"/>, waited for (one
+    /// who waits for what was asked). Never with ReadAhead::Lock held.
+    /// </summary>
+    void AskIndexWaiting(State& state, bool wait)
+    {
+        if (!state.IndexWaitingOpens.empty() && CampaignIndexOf(state, wait) != nullptr)
+        {
+            const std::vector<std::filesystem::path> folders = std::exchange(state.IndexWaitingOpens, {});
+            AskArchiveOpens(folders);
         }
     }
 }
@@ -8639,6 +8970,7 @@ size_t MCHdArt::NeighboursReadAhead()
 
 void MCHdArt::WaitForReadAhead()
 {
+    AskIndexWaiting(TheState(), true);
     ReadAhead& ahead = TheState().Ahead;
     std::unique_lock lock(ahead.Lock);
     // Port-only (MCHdArt::FillGpu): but the fill's, which go on as the frames drawn take its pictures up (its readers'
@@ -8688,7 +9020,7 @@ void MCHdArt::SetReaderSettings(const ReaderSettings& settings)
     std::scoped_lock lock(ahead.Lock);
 
     if (!ahead.Follows.empty() || !ahead.Opens.empty() || !ahead.Asks.empty() || !ahead.Waiting.empty() ||
-        HoldPending(ahead))
+        ahead.IndexAsk.has_value() || HoldPending(ahead))
     {
         StartReaders(ahead);
         ahead.Changed.notify_all();
@@ -8697,6 +9029,7 @@ void MCHdArt::SetReaderSettings(const ReaderSettings& settings)
 
 void MCHdArt::WaitForLoadReads()
 {
+    AskIndexWaiting(TheState(), true);
     ReadAhead& ahead = TheState().Ahead;
     std::unique_lock lock(ahead.Lock);
     constexpr auto load = std::to_underlying(AheadKind::Load);
@@ -10437,6 +10770,7 @@ size_t MCHdArt::HeldReads()
 
 void MCHdArt::WaitForHold()
 {
+    AskIndexWaiting(TheState(), true);
     ReadAhead& ahead = TheState().Ahead;
     std::unique_lock lock(ahead.Lock);
     ahead.Changed.wait(lock, [&ahead]
@@ -10741,6 +11075,14 @@ std::optional<uint64_t> MCHdArt::NextFrame(bool memoryShort)
     if (state.CampaignRead.has_value() && *state.CampaignRead != MCFileSystem::CampaignRoot())
     {
         SetPackFolder(state.Folder);
+    }
+
+    // Port-only (the Astra review's a8-8): the fan campaign's HDs indexed by a reader from its first frame, and the
+    // archives asked ahead meanwhile asked once their index is in.
+    if (Active())
+    {
+        AskCampaignIndex(state);
+        AskIndexWaiting(state, false);
     }
 
     ++state.Frame;

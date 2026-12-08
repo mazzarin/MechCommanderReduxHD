@@ -1288,7 +1288,8 @@ namespace MCHdArt
 
     /// <summary>
     /// Port-only, for the tests: with <paramref name="hold"/>, the readers open none of the archives asked for ahead
-    /// (<see cref="OpenArchivesAhead"/>), so a test changes the hold while they wait; let go, they open them.
+    /// (<see cref="OpenArchivesAhead"/>), nor index a fan campaign's HD, so a test changes the hold while they wait;
+    /// let go, they open them.
     /// </summary>
     void HoldOpens(bool hold);
 
