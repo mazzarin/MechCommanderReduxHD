@@ -41,13 +41,77 @@ namespace
 
     constexpr uint8_t FlagMech = 1;
     constexpr uint8_t FlagClan = 2;
+
+    /// <summary>
+    /// Port-only (Redux HD): a co-op 'Mech's MechWarrior after a deploy message's items (MCDeployForce::Pilot): a mark,
+    /// then its skills, original and starting skills (a byte each), skill points (32-bit floats) and wounds (a byte).
+    /// </summary>
+    constexpr uint8_t PilotMark = 0xa9;
+    constexpr size_t PilotBytes =
+        1 + 3 * MCLogWarrior::NumSkills + MCLogWarrior::NumSkills * sizeof(float) + sizeof(MCDeployPilot::Wounds);
+
+    /// <summary>Writes <paramref name="pilot"/> into <paramref name="bytes"/> (PilotBytes of them), its mark first.</summary>
+    void PackPilot(const MCDeployPilot& pilot, std::span<uint8_t> bytes)
+    {
+        size_t at = 0;
+        bytes[at++] = PilotMark;
+
+        for (const auto* skills : {&pilot.Skills, &pilot.OriginalSkills, &pilot.StartingSkills})
+        {
+            for (const char skill : *skills)
+            {
+                bytes[at++] = static_cast<uint8_t>(skill);
+            }
+        }
+
+        std::memcpy(&bytes[at], pilot.SkillPoints.data(), sizeof(pilot.SkillPoints));
+        at += sizeof(pilot.SkillPoints);
+        bytes[at] = pilot.Wounds;
+    }
+
+    /// <summary>
+    /// The MechWarrior in <paramref name="bytes"/>, as PackPilot writes it (its mark first); none when its state is out of
+    /// range: a skill below 0, skill points below 0 or not numbers, or wounds that would kill.
+    /// </summary>
+    std::optional<MCDeployPilot> UnpackPilot(std::span<const uint8_t> bytes)
+    {
+        MCDeployPilot pilot;
+        size_t at = 1;
+
+        for (auto* skills : {&pilot.Skills, &pilot.OriginalSkills, &pilot.StartingSkills})
+        {
+            for (char& skill : *skills)
+            {
+                skill = static_cast<char>(bytes[at++]);
+
+                if (static_cast<int8_t>(skill) < 0)
+                {
+                    return std::nullopt;
+                }
+            }
+        }
+
+        std::memcpy(pilot.SkillPoints.data(), &bytes[at], sizeof(pilot.SkillPoints));
+        at += sizeof(pilot.SkillPoints);
+        pilot.Wounds = bytes[at];
+
+        if (!std::ranges::all_of(pilot.SkillPoints,
+                                 [](float points) { return std::isfinite(points) && points >= 0.0f; }) ||
+            static_cast<float>(pilot.Wounds) >= MCLogWarrior::FullHealth)
+        {
+            return std::nullopt;
+        }
+
+        return pilot;
+    }
 }
 
 auto PackDeployForce(const MCDeployForce& force) -> std::vector<uint8_t>
 {
     // The original's message size keeps the count's low byte.
     const size_t count = force.Items.size() & 0xff;
-    std::vector<uint8_t> bytes(sizeof(MCDeployForceMessage) + count * 2);
+    const size_t itemsEnd = sizeof(MCDeployForceMessage) + count * 2;
+    std::vector<uint8_t> bytes(itemsEnd + (force.Pilot.has_value() ? PilotBytes : 0));
     MCDeployForceMessage message;
     message.Header = GuaranteedHeader(MCMPMessageType::DeployForce);
     message.Flags =
@@ -61,6 +125,11 @@ auto PackDeployForce(const MCDeployForce& force) -> std::vector<uint8_t>
     for (size_t index = 0; index < count; index++)
     {
         bytes[sizeof(MCDeployForceMessage) + index * 2] = force.Items[index];
+    }
+
+    if (force.Pilot.has_value())
+    {
+        PackPilot(*force.Pilot, std::span(bytes).subspan(itemsEnd));
     }
 
     return bytes;
@@ -92,6 +161,20 @@ auto UnpackDeployForce(std::span<const uint8_t> message) -> std::optional<MCDepl
     for (size_t index = 0; index < header.NumItems; index++)
     {
         force.Items.push_back(message[sizeof(MCDeployForceMessage) + index * 2]);
+    }
+
+    // Port-only (Redux HD): a co-op 'Mech's MechWarrior after the items; a message whose MechWarrior is out of range is
+    // none (issue #25: it comes from another machine).
+    const std::span<const uint8_t> rest = message.subspan(sizeof(MCDeployForceMessage) + header.NumItems * 2u);
+
+    if (rest.size() == PilotBytes && rest[0] == PilotMark)
+    {
+        force.Pilot = UnpackPilot(rest);
+
+        if (!force.Pilot.has_value())
+        {
+            return std::nullopt;
+        }
     }
 
     return force;

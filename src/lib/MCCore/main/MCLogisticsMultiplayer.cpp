@@ -110,6 +110,33 @@ namespace
         }
     }
 
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): MechWarrior
+    /// <paramref name="warrior"/> as its player's campaign has it, for a co-op deploy message.
+    /// </summary>
+    MCDeployPilot DeployPilotOf(const MCLogWarrior& warrior)
+    {
+        return {.Skills = warrior.Skills,
+                .OriginalSkills = warrior.OriginalSkills,
+                .StartingSkills = warrior.StartingSkills,
+                .SkillPoints = warrior.SkillPoints,
+                .Wounds = static_cast<uint8_t>(static_cast<int32_t>(warrior.Wounds))};
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): another player's MechWarrior
+    /// <paramref name="warrior"/>, made from its profile, takes its campaign's state from their deploy message.
+    /// </summary>
+    void TakeDeployPilot(MCLogWarrior& warrior, const MCDeployPilot& pilot)
+    {
+        warrior.Skills = pilot.Skills;
+        warrior.OriginalSkills = pilot.OriginalSkills;
+        warrior.StartingSkills = pilot.StartingSkills;
+        warrior.SkillPoints = pilot.SkillPoints;
+        warrior.SetWounds(static_cast<char>(pilot.Wounds));
+        warrior.CalcRank();
+    }
+
     /// <summary>Sends a message's bytes to every player.</summary>
     void SendToAll(std::vector<uint8_t>& bytes)
     {
@@ -296,12 +323,36 @@ namespace
                               : others.GetWarriorIndex(mech.NetworkPilot.lock()) + numAssigned + 1;
     }
 
-    /// <summary>The warrior block of a match's player's pilot <paramref name="warrior"/>, numbered <paramref name="number"/>.</summary>
-    void WritePlayersWarrior(MCTextStream& out, const MCLogWarrior& warrior, int32_t number)
+    /// <summary>The warrior block of a match's player's pilot numbered <paramref name="number"/>, of profile <paramref name="profile"/>.</summary>
+    void WritePlayersWarrior(MCTextStream& out, std::string_view profile, int32_t number)
     {
         out << "[Warrior" << number << "]" << '\n';
-        out << "st Profile = \"" << warrior.FileName << "\"" << '\n';
+        out << "st Profile = \"" << profile << "\"" << '\n';
         out << "st Brain = \"pbrain\"\n\n";
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): co-op player's MechWarrior
+    /// <paramref name="warrior"/>'s profile for start file part <paramref name="partNumber"/>, written as single player's
+    /// start writes its pilots' (MCLogistics::PrepareScenario's "warr" profiles): its skills, experience and wounds as its
+    /// player's campaign has them. The pilot keeps its own file's name. The profile the start file names: the one
+    /// written, or the pilot's own file when it can't be written (logged: the pilot then fights with its file's skills).
+    /// </summary>
+    std::string WriteCoopPilotProfile(MCLogWarrior& warrior, int32_t partNumber)
+    {
+        std::string name = std::format("warr{:04}", partNumber);
+        const std::string fileName = warrior.FileName;
+        const int32_t result = MCMissionLogisticsBridge::LogisticsWarriorProfileWriter(name, warrior);
+        warrior.FileName = fileName;
+
+        if (result != 0)
+        {
+            SDL_Log("MCLogistics: co-op MechWarrior %s's profile %s for part %d wasn't written (%d): it fights from %s",
+                    warrior.Callsign.c_str(), name.c_str(), partNumber, result, fileName.c_str());
+            return fileName;
+        }
+
+        return name;
     }
 
     /// <summary>
@@ -317,7 +368,7 @@ namespace
         {
             for (const std::shared_ptr<MCLogWarrior>& warrior : list->Warriors)
             {
-                WritePlayersWarrior(out, *warrior, warriorNumber++);
+                WritePlayersWarrior(out, warrior->FileName, warriorNumber++);
             }
         }
 
@@ -705,6 +756,14 @@ auto MCLogistics::SendAddMechMessage(const MCLogMech& mech, int lance, int slot)
     force.NameIndex = static_cast<uint8_t>(mech.NameIndex);
     force.PilotNameIndex = static_cast<uint8_t>(pilot->NameIndex);
     force.Items = DeployItems(*mech.Inventory);
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): in co-op, its MechWarrior as this
+    // player's campaign has it, which every game's start file gives the pilot.
+    if (MCCoopIds::Played())
+    {
+        force.Pilot = DeployPilotOf(*pilot);
+    }
+
     std::vector<uint8_t> message = PackDeployForce(force);
     SendToAll(message);
 }
@@ -1123,7 +1182,9 @@ auto MCLogistics::CoopForceText(int32_t warriors, int32_t parts) -> MCCoopForce
                 Assert(pilot != nullptr, static_cast<uint32_t>(lance * LanceSlots + place),
                        " A co-op drop slot's 'Mech has no pilot ");
                 mechPilot = ++numWarriors;
-                WritePlayersWarrior(out, *pilot, mechPilot);
+                // Its own profile, as single player's start writes its pilots' (the workspace's "Same battle" notes: a
+                // match names its pilots' profiles, so the expansion's veterans fought with their first skills).
+                WritePlayersWarrior(out, WriteCoopPilotProfile(*pilot, partNumber), mechPilot);
             }
 
             WriteDropPart(out, *part,
@@ -1248,6 +1309,14 @@ auto MCLogistics::AddMechFromNetworkMessage(MCLogMechList& list, const MCDeployF
     std::shared_ptr<MCLogWarrior> pilot;
     MpWarriorList->GetWarriorInfo(0, pilot);
     mech->NetworkPilot = pilot;
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op player's MechWarrior as
+    // their campaign has it, not its profile's.
+    if (force.Pilot.has_value() && pilot != nullptr && MCCoopIds::Played())
+    {
+        TakeDeployPilot(*pilot, *force.Pilot);
+    }
+
     ReadDeployItems(*mech, force);
     return mech;
 }

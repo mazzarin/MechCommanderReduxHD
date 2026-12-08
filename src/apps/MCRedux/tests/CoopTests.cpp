@@ -38,6 +38,7 @@
 #include "logistics/MCUnitLimits.h"
 #include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
+#include "main/MCForceMessages.h"
 #include "main/MCLogMech.h"
 #include "main/MCLogVehicle.h"
 #include "main/MCLogWarrior.h"
@@ -1537,6 +1538,7 @@ namespace
     constexpr std::string_view CoopDestructionPort = "29070";
     constexpr std::string_view CoopRevivePort = "29071";
     constexpr std::string_view CoopDigestHitPort = "29075";
+    constexpr std::string_view CoopPilotsPort = "29140";
     constexpr std::string_view CoopHostName = "BOB";
     constexpr std::string_view CoopGuestName = "ANN";
     constexpr std::string_view CoopGameName = "Co-op";
@@ -1547,6 +1549,8 @@ namespace
     constexpr std::string_view CoopHostingSignal = "hosting";
     constexpr std::string_view CoopHostEndedSignal = "host-ended";
     constexpr std::string_view CoopGuestUnitsFile = "guest-units";
+    /// <summary>The file the pilots test's guest says its players' battle pilots in (BattlePilotLines).</summary>
+    constexpr std::string_view CoopGuestPilotsFile = "guest-pilots";
     /// <summary>The file the guest says its scripted run's outcome in (Outcome), after how much it asked for.</summary>
     constexpr std::string_view CoopGuestOutcomeFile = "guest-outcome";
     /// <summary>
@@ -1614,13 +1618,17 @@ namespace
         return seen;
     }
 
+    /// <summary>What a test does to the units it's about to drop, in the order they drop.</summary>
+    using MCBeforeDrop = std::function<void(std::span<const std::shared_ptr<MCLogPart>> units)>;
+
     /// <summary>
     /// The briefing, <paramref name="mechs"/> 'Mechs dropped (a co-op player's <paramref name="bought"/> first, by
-    /// chassis: it starts with none; else the first of single player's own), and the mission's load, played in
-    /// <paramref name="frame"/>s.
+    /// chassis: it starts with none; else the first of single player's own; <paramref name="beforeDrop"/> done to them
+    /// first), and the mission's load, played in <paramref name="frame"/>s.
     /// </summary>
     void IntoTheMission(size_t mechs, std::span<const std::string_view> bought,
-                        const std::function<void()>& frame = MCTwoGames::PacedFrame)
+                        const std::function<void()>& frame = MCTwoGames::PacedFrame,
+                        const MCBeforeDrop& beforeDrop = nullptr)
     {
         MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); }, frame);
         MCCampaignScreen& screen = MCRemadeTest::CampaignScreen(MCCampaignScreen::MCTab::Briefing);
@@ -1634,6 +1642,11 @@ namespace
         frame();
         const std::vector<std::shared_ptr<MCLogPart>> ready = MCDeploy::ReadyUnits();
         REQUIRE(ready.size() >= mechs);
+
+        if (beforeDrop != nullptr)
+        {
+            beforeDrop(std::span(ready).first(mechs));
+        }
 
         for (const std::shared_ptr<MCLogPart>& unit : std::span(ready).first(mechs))
         {
@@ -1655,11 +1668,14 @@ namespace
         CHECK(MCTestGuest::DialogText().empty());
     }
 
-    /// <summary>The co-op briefing, player <paramref name="player"/>'s 'Mechs bought and dropped, and the mission's load.</summary>
-    void IntoTheCoopMission(int32_t player)
+    /// <summary>
+    /// The co-op briefing, player <paramref name="player"/>'s 'Mechs bought and dropped (<paramref name="beforeDrop"/>
+    /// done to them first), and the mission's load.
+    /// </summary>
+    void IntoTheCoopMission(int32_t player, const MCBeforeDrop& beforeDrop = nullptr)
     {
         const std::span<const std::string_view> chassis = CoopChassis(player);
-        IntoTheMission(chassis.size(), chassis);
+        IntoTheMission(chassis.size(), chassis, MCTwoGames::PacedFrame, beforeDrop);
     }
 
     /// <summary>
@@ -1723,10 +1739,12 @@ namespace
         Revive,
         /// <summary>The host's digest and a later hit reaching the guest in one frame, two rounds running (DigestHitAct).</summary>
         DigestHit,
+        /// <summary>The load, each player's MechWarriors given their campaign's state first (GiveCampaignPilots).</summary>
+        Pilots,
     };
 
-    constexpr std::array<std::string_view, 7> CoopPlayNames{"load",        "scripted", "lossy",     "resend",
-                                                            "destruction", "revive",   "digest-hit"};
+    constexpr std::array<std::string_view, 8> CoopPlayNames{"load",        "scripted", "lossy",      "resend",
+                                                            "destruction", "revive",   "digest-hit", "pilots"};
 
     std::string_view NameOf(MCCoopPlay play)
     {
@@ -1894,6 +1912,152 @@ namespace
         REQUIRE(mover != nullptr);
         REQUIRE(mover->ObjectClass == MCObjectClass::BattleMech);
         return static_cast<MCBattleMech&>(*mover);
+    }
+
+    /// <summary>MechWarrior <paramref name="warrior"/>'s campaign state, as a co-op deploy message carries it.</summary>
+    MCDeployPilot PilotStateOf(const MCLogWarrior& warrior)
+    {
+        return {.Skills = warrior.Skills,
+                .OriginalSkills = warrior.OriginalSkills,
+                .StartingSkills = warrior.StartingSkills,
+                .SkillPoints = warrior.SkillPoints,
+                .Wounds = static_cast<uint8_t>(static_cast<int32_t>(warrior.Wounds))};
+    }
+
+    /// <summary>Gives MechWarrior <paramref name="warrior"/> campaign state <paramref name="pilot"/>.</summary>
+    void GivePilotState(MCLogWarrior& warrior, const MCDeployPilot& pilot)
+    {
+        warrior.Skills = pilot.Skills;
+        warrior.OriginalSkills = pilot.OriginalSkills;
+        warrior.StartingSkills = pilot.StartingSkills;
+        warrior.SkillPoints = pilot.SkillPoints;
+        warrior.SetWounds(static_cast<char>(pilot.Wounds));
+        warrior.CalcRank();
+    }
+
+    /// <summary>
+    /// The pilots test's campaign skills: past every store pilot's own (75 at most), each player's and each 'Mech's apart;
+    /// their original skills that much lower; their starting skills (as the mission before began) a little lower; and
+    /// each player's wounds.
+    /// </summary>
+    constexpr int32_t CampaignSkill = 80;
+    constexpr int32_t CampaignPlayerStep = 4;
+    constexpr int32_t CampaignGained = 20;
+    constexpr int32_t CampaignLastGain = 2;
+    constexpr float CampaignPointsStep = 0.25f;
+    constexpr int32_t CampaignFirstWounds = 1;
+
+    /// <summary>
+    /// The campaign state the pilots test gives player <paramref name="player"/>'s MechWarrior of the 'Mech it drops
+    /// <paramref name="unit"/>th: raised skills, experience and a wound, each pilot's own.
+    /// </summary>
+    MCDeployPilot CampaignPilot(int32_t player, size_t unit)
+    {
+        MCDeployPilot pilot;
+        const int32_t first = CampaignSkill + player * CampaignPlayerStep + static_cast<int32_t>(unit);
+
+        for (size_t skill = 0; skill < MCLogWarrior::NumSkills; skill++)
+        {
+            const int32_t raised = first + static_cast<int32_t>(skill);
+            pilot.Skills[skill] = static_cast<char>(raised);
+            pilot.OriginalSkills[skill] = static_cast<char>(raised - CampaignGained);
+            pilot.StartingSkills[skill] = static_cast<char>(raised - CampaignLastGain);
+            pilot.SkillPoints[skill] = CampaignPointsStep * static_cast<float>(skill + 1) + static_cast<float>(player);
+        }
+
+        pilot.Wounds = static_cast<uint8_t>(CampaignFirstWounds + player);
+        return pilot;
+    }
+
+    /// <summary>
+    /// What the pilots test does to player <paramref name="player"/>'s 'Mechs before they drop: each MechWarrior aboard
+    /// given its campaign state (CampaignPilot), in the order they drop.
+    /// </summary>
+    MCBeforeDrop GiveCampaignPilots(int32_t player)
+    {
+        return [player](std::span<const std::shared_ptr<MCLogPart>> units)
+        {
+            MCLogistics& logistics = *GlobalLog();
+
+            for (size_t unit = 0; unit < units.size(); unit++)
+            {
+                REQUIRE(units[unit]->PartType == 1);
+                const auto& mech = static_cast<const MCLogMech&>(*units[unit]);
+                std::shared_ptr<MCLogWarrior> warrior;
+                REQUIRE_EQ(logistics.AssignedWarriorList->GetWarriorInfo(mech.PilotIndex, warrior), 0);
+                REQUIRE(warrior != nullptr);
+                GivePilotState(*warrior, CampaignPilot(player, unit));
+            }
+        };
+    }
+
+    /// <summary>A line of MechWarrior state: its skills, original and latest skills, skill points and wounds.</summary>
+    template <typename Skill, typename Points>
+    std::string PilotStateLine(std::span<const Skill> skills, std::span<const Skill> original,
+                               std::span<const Skill> latest, std::span<const Points> points, float wounds)
+    {
+        std::string line;
+
+        for (const std::span<const Skill> each : {skills, original, latest})
+        {
+            for (const Skill skill : each)
+            {
+                line += std::format("{} ", static_cast<int32_t>(skill));
+            }
+        }
+
+        for (const Points each : points)
+        {
+            line += std::format("{:.2f} ", static_cast<float>(each));
+        }
+
+        return line + std::format("{:.0f}", wounds);
+    }
+
+    /// <summary>
+    /// The pilots test's lines of this game's players' 'Mechs: a line each, by commander then roster, its pilot's battle
+    /// state (MCMechWarrior's skills, original and latest skills, skill points and wounds).
+    /// </summary>
+    std::string BattlePilotLines()
+    {
+        std::string lines;
+
+        for (int32_t player = 0; player < static_cast<int32_t>(CoopPlayers); player++)
+        {
+            const std::vector<uint16_t> mechs = CommandersMechs(player);
+
+            for (size_t unit = 0; unit < mechs.size(); unit++)
+            {
+                const std::shared_ptr<MCMechWarrior> pilot = RosterMech(mechs[unit]).GetPilot();
+                REQUIRE(pilot != nullptr);
+                lines +=
+                    std::format("{} {} {}\n", player, unit,
+                                PilotStateLine<int8_t, float>(pilot->Skills, pilot->OriginalSkills, pilot->LatestSkills,
+                                                              pilot->SkillPoints, pilot->Wounds));
+            }
+        }
+
+        return lines;
+    }
+
+    /// <summary>The pilots test's lines as they should be on every game: each player's 'Mechs' campaign state.</summary>
+    std::string CampaignPilotLines()
+    {
+        std::string lines;
+
+        for (int32_t player = 0; player < static_cast<int32_t>(CoopPlayers); player++)
+        {
+            for (size_t unit = 0; unit < CoopChassis(player).size(); unit++)
+            {
+                const MCDeployPilot pilot = CampaignPilot(player, unit);
+                lines +=
+                    std::format("{} {} {}\n", player, unit,
+                                PilotStateLine<char, float>(pilot.Skills, pilot.OriginalSkills, pilot.StartingSkills,
+                                                            pilot.SkillPoints, static_cast<float>(pilot.Wounds)));
+            }
+        }
+
+        return lines;
     }
 
     /// <summary>
@@ -2340,9 +2504,15 @@ namespace
         MCTwoGames::PlayTo("the host's room",
                            [&folder] { return std::filesystem::exists(folder / CoopHostingSignal); });
         MCTestGuest::JoinFromLan(port, CoopGuestName);
-        IntoTheCoopMission(1);
+        IntoTheCoopMission(1, play == MCCoopPlay::Pilots ? GiveCampaignPilots(1) : nullptr);
         CheckCoopLoaded();
         MCTwoGames::Say(folder / CoopGuestUnitsFile, UnitsSeen());
+
+        if (play == MCCoopPlay::Pilots)
+        {
+            MCTwoGames::Say(folder / CoopGuestPilotsFile, BattlePilotLines());
+            return;
+        }
 
         if (play == MCCoopPlay::Load)
         {
@@ -2418,12 +2588,25 @@ namespace
         MCTwoGames::PlayTo("BEGIN PLANNING", [&screen] { return screen->Seen().CanBegin; });
         screen->PressBegin();
 
-        IntoTheCoopMission(0);
+        IntoTheCoopMission(0, play == MCCoopPlay::Pilots ? GiveCampaignPilots(0) : nullptr);
         CheckCoopLoaded();
         const std::filesystem::path guestUnits = folder.Path() / CoopGuestUnitsFile;
         MCTwoGames::PlayTo("the guest's units", [&guestUnits] { return std::filesystem::exists(guestUnits); });
         std::ifstream theirs(guestUnits);
         CHECK_EQ(std::string(std::istreambuf_iterator<char>(theirs), {}), UnitsSeen());
+
+        // Every player's MechWarriors fight with their campaign's state on both games: the host's, which rolls the hits,
+        // and the guest's, which shows them.
+        if (play == MCCoopPlay::Pilots)
+        {
+            const std::string campaign = CampaignPilotLines();
+            CHECK_EQ(BattlePilotLines(), campaign);
+            const std::filesystem::path guestPilots = folder.Path() / CoopGuestPilotsFile;
+            MCTwoGames::PlayTo("the guest's pilots",
+                               [&guestPilots, &ann] { return std::filesystem::exists(guestPilots) || ann.Ended(); });
+            std::ifstream pilots(guestPilots);
+            CHECK_EQ(std::string(std::istreambuf_iterator<char>(pilots), {}), campaign);
+        }
 
         // Whether the guest asked for a resend: its process's output is then printed, its drift lines with it.
         bool guestAsked = false;
@@ -2432,7 +2615,7 @@ namespace
         {
             guestAsked = PlayFocusAsHost(folder.Path(), play, guest, ann);
         }
-        else if (play != MCCoopPlay::Load)
+        else if (play != MCCoopPlay::Load && play != MCCoopPlay::Pilots)
         {
             if (play == MCCoopPlay::Lossy)
             {
@@ -2517,6 +2700,18 @@ TEST_CASE_ISOLATED(
 TEST_CASE_ISOLATED("game: two games play 1-1 in co-op on the scripted orders, ending as single player does")
 {
     PlayCoop(CoopScriptedPort, MCCoopPlay::Scripted);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file", and its "Same battle" notes): two games
+/// load 1-1 in co-op, each player's MechWarriors given their campaign's state first (skills past any store pilot's,
+/// original and starting skills, experience and a wound): on both games, the host's, which rolls the hits, and the
+/// guest's, which shows them, every player's battle pilots have them, as single player's start file gives its own
+/// (red before: each start file named its pilots' profiles, so every pilot fought with its first skills and no wound).
+/// </summary>
+TEST_CASE_ISOLATED("game: two games load a co-op mission, every player's MechWarriors with their campaign's skills")
+{
+    PlayCoop(CoopPilotsPort, MCCoopPlay::Pilots);
 }
 
 /// <summary>
@@ -2742,6 +2937,7 @@ TEST_CASE_ISOLATED("game: a co-op start file numbers the players' pilots by the 
         std::min(logistics.ForceMechList->GetMechCount(), static_cast<int32_t>(MCLogistics::LanceSlots));
     REQUIRE(dropped >= 2);
     std::vector<std::string> pilots;
+    std::vector<std::string> fileNames;
     std::vector<int32_t> rosterPlaces;
 
     for (int32_t slot = 0; slot < dropped; slot++)
@@ -2751,7 +2947,8 @@ TEST_CASE_ISOLATED("game: a co-op start file numbers the players' pilots by the 
         const int32_t pilot = logistics.ForceMechList->GetMechPilotIndex(unit);
         std::shared_ptr<MCLogWarrior> warrior;
         REQUIRE_EQ(logistics.AssignedWarriorList->GetWarriorInfo(pilot, warrior), 0);
-        pilots.push_back(warrior->FileName);
+        pilots.push_back(warrior->Callsign);
+        fileNames.push_back(warrior->FileName);
         rosterPlaces.push_back(pilot);
     }
 
@@ -2776,7 +2973,21 @@ TEST_CASE_ISOLATED("game: a co-op start file numbers the players' pilots by the 
         REQUIRE_EQ(file.SeekBlock(std::format("Part{}", Parts + 1 + slot)), 0);
         CHECK_EQ(file.Read<uint32_t>("Pilot").value_or(0), static_cast<uint32_t>(Warriors + 1 + slot));
         REQUIRE_EQ(file.SeekBlock(std::format("Warrior{}", Warriors + 1 + slot)), 0);
-        CHECK_EQ(file.Read<std::string>("Profile").value_or(""), pilots[static_cast<size_t>(slot)]);
+        // The pilot's own profile, written for its part (CoopForceText).
+        const std::string profile = file.Read<std::string>("Profile").value_or("");
+        CHECK_EQ(profile, std::format("warr{:04}", Parts + 1 + slot));
+        MCFitIniFile pilot;
+        REQUIRE_EQ(pilot.Open(GamePath(SaveTempPath, profile, ".fit")), NO_ERR);
+        REQUIRE_EQ(pilot.SeekBlock("General"), 0);
+        CHECK_EQ(pilot.Read<std::string>("Callsign").value_or(""), pilots[static_cast<size_t>(slot)]);
+    }
+
+    // Each MechWarrior keeps its own file's name (the next mission's start writes its profile again).
+    for (int32_t slot = 0; slot < dropped; slot++)
+    {
+        std::shared_ptr<MCLogWarrior> warrior;
+        REQUIRE_EQ(logistics.AssignedWarriorList->GetWarriorInfo(rosterPlaces[static_cast<size_t>(slot)], warrior), 0);
+        CHECK_EQ(warrior->FileName, fileNames[static_cast<size_t>(slot)]);
     }
 
     logistics.MpWarriorList.reset();
@@ -3085,6 +3296,13 @@ namespace
         std::string Pilot;
         int32_t Tons = 0;
         bool Required = false;
+        /// <summary>
+        /// A 'Mech's MechWarrior's campaign state as single player's reference fielded it (its skills, experience and
+        /// wounds), which co-op's game gives the MechWarrior it hires by that name: on this branch a co-op room's pilots
+        /// are its store's, at their profiles' first skills, where the campaign's (the expansion's veterans) have more.
+        /// None in a reference made before it was written.
+        /// </summary>
+        std::optional<MCDeployPilot> Campaign;
     };
 
     /// <summary>The chassis the sweep fields, heaviest first: the Inner Sphere's 'Mechs, then two light vehicles.</summary>
@@ -3364,6 +3582,16 @@ namespace
 
             REQUIRE(warrior != nullptr);
             unit.Pilot = warrior->Callsign;
+
+            // The reference's MechWarrior's state, given to co-op's of the same name; else this one's, written for it.
+            if (unit.Campaign.has_value())
+            {
+                GivePilotState(*warrior, *unit.Campaign);
+            }
+            else
+            {
+                unit.Campaign = PilotStateOf(*warrior);
+            }
 
             screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
             MCTestGame::RunFrame(FixedFrameSeconds);
@@ -4967,15 +5195,79 @@ namespace
         return keyed;
     }
 
-    /// <summary>The force's lines in a run's file: "unit" then its kind (M or V), name, MechWarrior and tons, by tabs.</summary>
+    /// <summary>A force line's fields (ForceLines).</summary>
+    constexpr size_t ForceFields = 7;
+    /// <summary>A MechWarrior's campaign state's values in a force line: three skill sets, the skill points and wounds.</summary>
+    constexpr size_t CampaignValues = 4 * MCLogWarrior::NumSkills + 1;
+
+    /// <summary>
+    /// MechWarrior state <paramref name="pilot"/> in a force line: its skills, original and starting skills, skill points
+    /// (each float as written, exact) and wounds, by commas.
+    /// </summary>
+    std::string CampaignText(const MCDeployPilot& pilot)
+    {
+        std::string text;
+
+        for (const auto* skills : {&pilot.Skills, &pilot.OriginalSkills, &pilot.StartingSkills})
+        {
+            for (const char skill : *skills)
+            {
+                text += std::format("{},", static_cast<int32_t>(skill));
+            }
+        }
+
+        for (const float points : pilot.SkillPoints)
+        {
+            text += std::format("{},", points);
+        }
+
+        return text + std::format("{}", pilot.Wounds);
+    }
+
+    /// <summary>The MechWarrior state in force line field <paramref name="text"/> (CampaignText).</summary>
+    MCDeployPilot ReadCampaignText(std::string_view text)
+    {
+        std::vector<std::string> values;
+
+        for (auto value : std::views::split(text, ','))
+        {
+            values.emplace_back(value.begin(), value.end());
+        }
+
+        REQUIRE_EQ(values.size(), CampaignValues);
+        MCDeployPilot pilot;
+        size_t at = 0;
+
+        for (auto* skills : {&pilot.Skills, &pilot.OriginalSkills, &pilot.StartingSkills})
+        {
+            for (char& skill : *skills)
+            {
+                skill = static_cast<char>(std::stoi(values[at++]));
+            }
+        }
+
+        for (float& points : pilot.SkillPoints)
+        {
+            points = std::stof(values[at++]);
+        }
+
+        pilot.Wounds = static_cast<uint8_t>(std::stoi(values[at]));
+        return pilot;
+    }
+
+    /// <summary>
+    /// The force's lines in a run's file: "unit" then its kind (M or V), name, MechWarrior, tons, whether the mission
+    /// requires it and its MechWarrior's campaign state (CampaignText, "-" for none), by tabs.
+    /// </summary>
     std::string ForceLines(std::span<const MCSweepUnit> units)
     {
         std::string lines;
 
         for (const MCSweepUnit& unit : units)
         {
-            lines += std::format("unit\t{}\t{}\t{}\t{}\t{}\n", unit.Vehicle ? 'V' : 'M', unit.Name,
-                                 unit.Pilot.empty() ? "-" : unit.Pilot, unit.Tons, unit.Required ? "required" : "-");
+            lines += std::format("unit\t{}\t{}\t{}\t{}\t{}\t{}\n", unit.Vehicle ? 'V' : 'M', unit.Name,
+                                 unit.Pilot.empty() ? "-" : unit.Pilot, unit.Tons, unit.Required ? "required" : "-",
+                                 unit.Campaign.has_value() ? CampaignText(*unit.Campaign) : std::string("-"));
         }
 
         return lines;
@@ -5001,12 +5293,16 @@ namespace
                 fields.emplace_back(part.begin(), part.end());
             }
 
-            REQUIRE_EQ(fields.size(), 6u);
+            // A reference made before the MechWarriors' state was written has six fields.
+            REQUIRE((fields.size() == ForceFields - 1 || fields.size() == ForceFields));
             units.push_back(MCSweepUnit{.Vehicle = fields[1] == "V",
                                         .Name = fields[2],
                                         .Pilot = fields[3] == "-" ? std::string() : fields[3],
                                         .Tons = std::stoi(fields[4]),
-                                        .Required = fields[5] == "required"});
+                                        .Required = fields[5] == "required",
+                                        .Campaign = fields.size() == ForceFields && fields[6] != "-"
+                                                        ? std::optional(ReadCampaignText(fields[6]))
+                                                        : std::nullopt});
         }
 
         return units;

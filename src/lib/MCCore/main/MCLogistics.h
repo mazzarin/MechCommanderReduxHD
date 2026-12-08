@@ -555,9 +555,11 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md): every player's drop as a co-op start file has it, after the
-    /// mission's own <paramref name="warriors"/> warriors and <paramref name="parts"/> parts: their pilots, their units
-    /// as a match's start file writes them (each under its player's commander at its lance's places), and a group a
-    /// player of its lance.
+    /// mission's own <paramref name="warriors"/> warriors and <paramref name="parts"/> parts: their pilots, each with a
+    /// profile of its own as single player's start writes its pilots' (its skills, experience and wounds as its player's
+    /// campaign has them: another player's from their deploy message, MCDeployForce::Pilot), their units as a match's
+    /// start file writes them (each under its player's commander at its lance's places), and a group a player of its
+    /// lance.
     /// </summary>
     MCCoopForce CoopForceText(int32_t warriors, int32_t parts);
 
