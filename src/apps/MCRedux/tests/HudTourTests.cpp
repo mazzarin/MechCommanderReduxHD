@@ -1199,19 +1199,17 @@ TEST_CASE_ISOLATED("game: MODERN's DATA shows 1998's schematic made in the load,
     iface->SetDataUnit((*mech)->PartId);
     iface->ShowPage(MCTacmapPage::Info);
     Frames(2);
-    const auto parts = [&deck]
+    // The elements shown (a list's template, which RmlUi keeps hidden, left out).
+    const auto shown = [&deck](const std::string& selector)
     {
         Rml::ElementList found;
-        deck->Document()->get().QuerySelectorAll(found, ".plan img.drawn");
+        deck->Document()->get().QuerySelectorAll(found, selector);
+        std::erase_if(found, [](Rml::Element* element) { return !element->IsVisible(); });
         return found;
     };
 
-    const auto views = [&deck]
-    {
-        Rml::ElementList found;
-        deck->Document()->get().QuerySelectorAll(found, ".views > div");
-        return found;
-    };
+    const auto parts = [&shown] { return shown(".plan img.drawn"); };
+    const auto views = [&shown] { return shown(".views > div"); };
 
     const int32_t armor = mover->NumArmorLocations();
     const int32_t body = mover->NumBodyLocations();
@@ -1251,8 +1249,7 @@ TEST_CASE_ISOLATED("game: MODERN's DATA shows 1998's schematic made in the load,
     ClickDeck(*views()[2]);
     Frames(1);
     CHECK(parts().empty());
-    Rml::ElementList lines;
-    deck->Document()->get().QuerySelectorAll(lines, ".payload > div");
+    const Rml::ElementList lines = shown(".payload > div");
     REQUIRE(!lines.empty());
     CHECK(lines.front()->IsClassSet("range"));
     std::cout << std::format("  {}\n", MCMenusPictures::WindowNow(*MCInput::Display(), "data-payload"));
