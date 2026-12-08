@@ -182,7 +182,10 @@ void CallArtillery(int32_t commanderId, int32_t strikeType, MCVector3D location,
         }
     }
 
-    if (MultiPlayer() != nullptr && 4 <= strikeType && strikeType <= 6)
+    // A match's strikes are all of the Inner Sphere's kinds (the Clans' 4-6 become 0-2). Port-only (Redux HD; the
+    // workspace's "Same battle" notes): a co-op mission's script calls its enemy's strikes of the Clans' kinds, as single
+    // player's does.
+    if (MultiPlayer() != nullptr && !MCCoopIds::InForce() && 4 <= strikeType && strikeType <= 6)
     {
         strikeType -= 4;
     }

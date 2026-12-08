@@ -64,6 +64,16 @@ namespace
     {
         skill = static_cast<int8_t>(file.Read<char>(name).value_or(static_cast<char>(fallback)));
     }
+
+    /// <summary>
+    /// Whether <paramref name="target"/>, <paramref name="pilot"/>'s last target, is still worth shooting: not destroyed,
+    /// not disabled unless it's to be obliterated, and not of the pilot's side unless meant to be.
+    /// </summary>
+    bool LastTargetHolds(const MCMechWarrior& pilot, MCGameObject& target)
+    {
+        return target.IsDestroyed() == 0 && (target.IsDisabled() == 0 || pilot.LastTargetObliterate != 0) &&
+               (target.GetAlignment() != pilot.Alignment || pilot.LastTargetFriendly != 0);
+    }
 }
 
 auto MCMechWarrior::Load(MCFitIniFile& warriorFile) -> int32_t
@@ -776,8 +786,7 @@ auto MCMechWarrior::GetLastTarget() -> std::shared_ptr<MCGameObject>
         return nullptr;
     }
 
-    if (target->IsDestroyed() == 0 && (target->IsDisabled() == 0 || LastTargetObliterate != 0) &&
-        (target->GetAlignment() != Alignment || LastTargetFriendly != 0))
+    if (LastTargetHolds(*this, *target))
     {
         if (LastTargetConserveAmmo != 0)
         {
@@ -799,6 +808,12 @@ auto MCMechWarrior::GetLastTarget() -> std::shared_ptr<MCGameObject>
     }
 
     return nullptr;
+}
+
+auto MCMechWarrior::PeekLastTarget() const -> std::shared_ptr<MCGameObject>
+{
+    std::shared_ptr<MCGameObject> target = LockObject(LastTarget);
+    return target != nullptr && LastTargetHolds(*this, *target) ? target : nullptr;
 }
 
 auto MCMechWarrior::SetLastTarget(std::shared_ptr<MCGameObject> target, int obliterate, int conserveAmmo) -> void

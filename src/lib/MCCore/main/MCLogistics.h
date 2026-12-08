@@ -580,7 +580,8 @@ public:
     /// inactive (or capturable) player-side parts, the ones single player's Raven system adds to the force (a rescue's
     /// mech, 2-1's Hunchback IIC, 1-2's APC), written as single player writes them, after the players' warriors and
     /// parts (<paramref name="warriors"/>, <paramref name="parts"/>: the highest numbers so far): the host's game's
-    /// (commander 0), each where it stands, inactive until the script switches it on, in the host's second group,
+    /// (commander 0), in single player's order and at its places (1998's Raven system writes each kind's last first, at
+    /// its first's place), inactive until the script switches it on, in the host's second group,
     /// where single player's force of one lance has them (the scripts' PLAYER_LANCE1: 2-1 fails its escort at once
     /// without the Hunchback IIC there). Its pilot's profile is the mission's, a vehicle's crew its profile's.
     /// </summary>
@@ -599,9 +600,11 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md): every player's drop as a co-op start file has it, after the
-    /// mission's own <paramref name="warriors"/> warriors and <paramref name="parts"/> parts: their pilots, their units
-    /// as a match's start file writes them (each under its player's commander at its lance's places), and a group a
-    /// player of its lance.
+    /// mission's own <paramref name="warriors"/> warriors and <paramref name="parts"/> parts: their pilots, each with a
+    /// profile of its own as single player's start writes its pilots' (its skills, experience and wounds as its player's
+    /// campaign has them: another player's from their deploy message, MCDeployForce::Pilot), their units as a match's
+    /// start file writes them (each under its player's commander at its lance's places), and a group a player of its
+    /// lance.
     /// </summary>
     MCCoopForce CoopForceText(int32_t warriors, int32_t parts);
 

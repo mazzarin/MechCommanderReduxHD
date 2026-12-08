@@ -1361,6 +1361,10 @@ void HandleAppCoopDigest(uint32_t fromID, std::span<const uint8_t> msg)
     {
         check.RoundEnd = ScenarioTime + MCCoopMatchSeconds;
     }
+
+    // Looked for now too: the messages handled before it, on a link that loses none, are the host's before its digest,
+    // while a hit handled after it in this frame would put a unit past it by the frame's look.
+    game.MatchCoopDigest();
 }
 
 void HandleAppCoopDrift(uint32_t fromID, std::span<const uint8_t> msg)

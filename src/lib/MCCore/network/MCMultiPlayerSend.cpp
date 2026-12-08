@@ -705,14 +705,9 @@ void MCMultiPlayer::SendCoopDigest()
     SendEach(*this, MCCoopDigestMessages(CoopObjectivesDigest(), CoopUnitDigests()), false);
 }
 
-void MCMultiPlayer::CheckCoopDrift()
+void MCMultiPlayer::MatchCoopDigest()
 {
     MCCoopCheck& check = CoopCheck;
-
-    if (!check.RoundEnd.has_value())
-    {
-        return;
-    }
 
     for (size_t i = 0; i < check.Matches.size(); i++)
     {
@@ -732,6 +727,18 @@ void MCMultiPlayer::CheckCoopDrift()
     {
         check.ObjectivesFound = *check.HostObjectives == CoopObjectivesDigest();
     }
+}
+
+void MCMultiPlayer::CheckCoopDrift()
+{
+    MCCoopCheck& check = CoopCheck;
+
+    if (!check.RoundEnd.has_value())
+    {
+        return;
+    }
+
+    MatchCoopDigest();
 
     if (ScenarioTime < *check.RoundEnd)
     {

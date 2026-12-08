@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "MCPort.h"
 #include "fakes/MCMemoryFileSource.h"
 #include "fakes/MCNullAudioDevice.h"
 #include "lib/MCFitIniFile.h"
@@ -8,6 +9,8 @@
 #include "mission/MCDifficultySettings.h"
 #include "mission/MCMissionResults.h"
 #include "mission/MCScenario.h"
+#include "network/MCMatchFeatures.h"
+#include "network/MCMultiPlayer.h"
 #include "object/MCMechWarrior.h"
 #include "sound/MCSoundSystem.h"
 
@@ -299,6 +302,44 @@ TEST_CASE("scenario: the clock caps a frame and counts the start-up turns down")
     CHECK_EQ(Turn, 10);
     CHECK(!scenario.StartingUp);
     CHECK_EQ(scenario.StartUpCountdown, 0);
+}
+
+/// <summary>
+/// Port-only: a co-op game's clock (the scripts' gettime, the time limit) is single player's, the battle's time from its
+/// first frame, so the host's script and its units' brains time the battle as single player's do; a match keeps 1998's
+/// running time, by the wall clock from the start-up turns' end.
+/// </summary>
+TEST_CASE("scenario: a co-op game keeps single player's clock and a match its running time")
+{
+    MCScenarioFixture fixture;
+    MCScenario& scenario = *fixture.scenario;
+    MCGameContext::Current().SetMultiPlayer(std::make_shared<MCMultiPlayer>());
+    // The battle's started (the start-up turns over): the running time counts from now, by the wall clock.
+    scenario.MissionStartTime = MCPort::Milliseconds();
+    FrameLength = MCScenario::MaxFrameLength;
+
+    // Whatever the checks find, the features are taken off after.
+    struct MCFeaturesTakenOff
+    {
+        ~MCFeaturesTakenOff() { MCSetMatchFeaturesInForce(0); }
+    } takenOff;
+
+    // Seven and a half seconds of battle by its frames, far past the running time the test's own frames take.
+    constexpr int32_t BattleFrames = 30;
+    MCSetMatchFeaturesInForce(MCMatchFeature::Coop);
+
+    for (int32_t frame = 0; frame < BattleFrames; frame++)
+    {
+        scenario.Update();
+    }
+
+    CHECK_EQ(ActualTime, ScenarioTime);
+
+    MCSetMatchFeaturesInForce(0);
+    scenario.Update();
+    CHECK_EQ(ActualTime, scenario.RunningTime);
+    CHECK(ActualTime < ScenarioTime);
+    MCGameContext::Current().SetMultiPlayer(nullptr);
 }
 
 /// <summary>
