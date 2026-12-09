@@ -47,6 +47,13 @@ struct MCInternetSetup
     MCIceTransport::Deadlines Deadlines;
     /// <summary>The links bind to this address alone (the tests' loopback: MCServiceSignaling::BindLinksTo).</summary>
     std::string BindAddress;
+    /// <summary>
+    /// Port-only (Redux HD): every link takes the relays' path only, a private game's too (a test's: co-op's live run
+    /// between two machines, its guest over the internet relay; MCIceLink::Settings::RelayOnly).
+    /// </summary>
+    bool RelayOnly = false;
+    /// <summary>Port-only (Redux HD): where each link's report goes as it ends: none, the game's reports (a test's own).</summary>
+    MCIceTransport::LinkReports Reports;
 };
 
 /// <summary>An internet game on this machine (see the file's comment).</summary>

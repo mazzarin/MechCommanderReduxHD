@@ -84,6 +84,12 @@ namespace MCTest
     std::string_view CurrentTestName();
 
     /// <summary>
+    /// Port-only (Redux HD): the checks failed in this process so far (a test's own word of how it went, to a game on
+    /// another machine: co-op's live run).
+    /// </summary>
+    size_t FailureCount();
+
+    /// <summary>
     /// The folder the game keeps the running test's settings in (MCFileSystem::SetSettingsRoot: PREFS.CFG, the reports'
     /// state, MCO's switch): its process's own, in its temporary folder (an isolated test's worker's, a peer's, the
     /// run's), emptied and set before each test starts. So nothing a test saves lands in the game's folder, which other

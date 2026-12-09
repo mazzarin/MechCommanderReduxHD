@@ -126,8 +126,9 @@ std::string MCInternetGame::CodeOf(std::string_view typed)
 MCInternetGame::MCInternetGame(Key, MCNetSwitch& net, const MCInternetSetup& setup, bool hosting, bool isPublic,
                                std::string code)
     : _Net(net)
-    , _Signaling(std::make_shared<MCServiceSignaling>(
-          setup.Service, setup.Open, MCServiceIdentity{.Copy = setup.Copy, .Version = setup.Version}, isPublic))
+    , _Signaling(std::make_shared<MCServiceSignaling>(setup.Service, setup.Open,
+                                                      MCServiceIdentity{.Copy = setup.Copy, .Version = setup.Version},
+                                                      isPublic || setup.RelayOnly))
     , _Hosting(hosting)
     , _Public(isPublic)
     , _Code(std::move(code))
@@ -140,7 +141,9 @@ MCInternetGame::MCInternetGame(Key, MCNetSwitch& net, const MCInternetSetup& set
         _Signaling->BindLinksTo(setup.BindAddress);
     }
 
-    _Transport = std::make_shared<MCIceTransport>(_Signaling, setup.Deadlines);
+    _Transport = std::make_shared<MCIceTransport>(_Signaling, setup.Deadlines,
+                                                  setup.Reports ? setup.Reports
+                                                                : MCIceTransport::LinkReports(MCTelemetry::LinkEnded));
     _Net.BeginInternet(_Transport);
 }
 

@@ -191,6 +191,11 @@ std::string_view MCTest::CurrentTestName()
     return State().Current;
 }
 
+size_t MCTest::FailureCount()
+{
+    return State().Failures;
+}
+
 namespace
 {
     /// <summary>The runner's own option (not passed on to isolated tests' processes): how many isolated tests run at

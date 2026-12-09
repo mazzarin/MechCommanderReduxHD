@@ -25,6 +25,7 @@
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerMessages.h"
 #include "platform/MCDirectPlay.h"
+#include "platform/MCUtf8Path.h"
 #include "ui/MCRmlDialog.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
@@ -33,7 +34,11 @@
 #include <RmlUi/Core/ElementDocument.h>
 
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <future>
 #include <set>
+#include <thread>
 
 // The tests' side of a multiplayer session the game hosts: a second player joining over the loopback with DirectPlay's
 // stand-in (platform/MCDirectPlay.h), on a thread of its own, answering as a game's build would as far as a test asks.
@@ -1370,18 +1375,36 @@ namespace MCTestGuest
     }
 
     /// <summary>
+    /// Port-only (Redux HD): a game's word that its test has ended, on another machine (co-op's live run): its first line
+    /// <see cref="PeerPassedWord"/> or <see cref="PeerFailedWord"/>, then what it says of its run.
+    /// </summary>
+    inline constexpr std::string_view PeerPassedWord = "passed";
+    inline constexpr std::string_view PeerFailedWord = "failed";
+
+    /// <summary>
     /// Another game of the running test's, in a process of its own (MCTest::StartPeer: the same test, told its role by the
-    /// options), waited for as this goes.
+    /// options), waited for as this goes. Port-only (Redux HD): or one on another machine, started there by hand (co-op's
+    /// live run), whose word that its test has ended comes in as a file (copied from that machine as it's written).
     /// </summary>
     class PeerProcess
     {
     public:
         /// <param name="who">Whose game it is, over what it printed when its test failed.</param>
         /// <param name="options">The options that tell the test its role.</param>
-        /// <param name="life">The most it runs, past the ten minutes a peer has (MCTest::StartPeer).</param>
+        /// <param name="life">
+        /// The most it runs, past the ten minutes a peer has (MCTest::StartPeer); the most its word is waited for.
+        /// </param>
+        /// <param name="ended">
+        /// Port-only (Redux HD): the game is on another machine, its word that its test has ended this file (its first
+        /// line <see cref="PeerPassedWord"/> or <see cref="PeerFailedWord"/>): nothing is started here.
+        /// </param>
         PeerProcess(std::string_view who, std::vector<std::pair<std::string, std::string>> options,
-                    std::optional<std::chrono::seconds> life = std::nullopt)
-            : _Who(who), _End(MCTest::StartPeer(MCTest::CurrentTestName(), std::move(options), std::nullopt, life))
+                    std::optional<std::chrono::seconds> life = std::nullopt,
+                    std::optional<std::filesystem::path> ended = std::nullopt)
+            : _Who(who)
+            , _End(ended.has_value()
+                       ? WordOfEnd(std::move(*ended), life.value_or(RemoteLife))
+                       : MCTest::StartPeer(MCTest::CurrentTestName(), std::move(options), std::nullopt, life))
         {
         }
 
@@ -1416,6 +1439,42 @@ namespace MCTestGuest
         }
 
     private:
+        /// <summary>The most a game on another machine is waited for, when no life is given.</summary>
+        static constexpr std::chrono::seconds RemoteLife{600};
+        /// <summary>How often its word is looked for.</summary>
+        static constexpr std::chrono::milliseconds WordLook{500};
+
+        /// <summary>
+        /// The end of a game on another machine: once its word <paramref name="ended"/> has come (whole: written as
+        /// MCTwoGames::Say writes), or after <paramref name="life"/>, its test failed then.
+        /// </summary>
+        static std::future<MCTest::PeerResult> WordOfEnd(std::filesystem::path ended, std::chrono::seconds life)
+        {
+            return std::async(std::launch::async,
+                              [ended = std::move(ended), life]
+                              {
+                                  const auto deadline = std::chrono::steady_clock::now() + life;
+
+                                  while (!std::filesystem::exists(ended))
+                                  {
+                                      if (std::chrono::steady_clock::now() >= deadline)
+                                      {
+                                          return MCTest::PeerResult{
+                                              false, std::format("    no word that its test ended ({}) in {} s\n",
+                                                                 MCFileSystem::ToUtf8(ended), life.count())};
+                                      }
+
+                                      std::this_thread::sleep_for(WordLook);
+                                  }
+
+                                  std::ifstream file(ended);
+                                  std::string first;
+                                  std::getline(file, first);
+                                  return MCTest::PeerResult{first == PeerPassedWord,
+                                                            std::string(std::istreambuf_iterator<char>(file), {})};
+                              });
+        }
+
         std::string _Who;
         std::future<MCTest::PeerResult> _End;
     };

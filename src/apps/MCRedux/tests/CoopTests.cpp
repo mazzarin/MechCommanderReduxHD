@@ -5,6 +5,8 @@
 #include "MCScratchFolder.h"
 #include "MCTestGuest.h"
 #include "MCTwoGames.h"
+#include "MCVersion.h"
+#include "MCWebSocketOpen.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
@@ -78,6 +80,7 @@
 #include "network/MCCoopDrift.h"
 #include "network/MCCoopMessages.h"
 #include "network/MCCoopSeatMessages.h"
+#include "network/MCInternetGame.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerHandlers.h"
@@ -1850,6 +1853,257 @@ namespace
     constexpr std::array<std::string_view, 1> CoopGuestChassis{"COMMANDO"};
     /// <summary>The 'Mechs of single player's starting lance, the co-op players' between them.</summary>
     constexpr size_t StartingLance = CoopHostChassis.size() + CoopGuestChassis.size();
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Done means": a Mac host and a Windows guest finish 1-1 and a
+    /// large mission over the internet relay): a live run of a co-op two-game test (1-1's on the scripted orders) or of
+    /// the sweep's co-op play, its two games on two machines over the internet games' service. Each game is given
+    /// <c>--coop-live &lt;folder&gt;</c>, a folder whose files are copied to the other machine's as they're written (the
+    /// workspace's coop-engine notes, "Live test (8 Dec)"). The host's game says its words there and starts no guest; the
+    /// guest's, given the guest's options with that folder, joins over the internet in place of the LAN. The host hosts a
+    /// private room on INTERNET (<see cref="LiveRoomName"/>, locked: joined by its code), its code in its hosting word;
+    /// the guest joins by the code, its links through the relay alone (MCInternetSetup::RelayOnly). Both play at the
+    /// game's own pace (or <c>--coop-live-speed</c>'s), wait <see cref="LivePeerWait"/> for each other, and say their
+    /// links' reports as their internet games end (MCTelemetry::LinkJson: the path, the round trip, the bytes).
+    /// </summary>
+    constexpr std::string_view LiveOption = "coop-live";
+    constexpr std::string_view LiveSpeedOption = "coop-live-speed";
+    constexpr float LiveSpeed = 1.0f;
+    /// <summary>How long a live run's game waits for the other: started by hand on another machine, its words copied over.</summary>
+    constexpr std::chrono::seconds LivePeerWait{600};
+    /// <summary>The most the live host waits for its guest's word that its test ended: past a capped mission at 1x.</summary>
+    constexpr std::chrono::seconds LivePeerLife{3600};
+    /// <summary>The live room's name, as INTERNET's list shows it (locked).</summary>
+    constexpr std::string_view LiveRoomName = "Ridge Patrol";
+    /// <summary>
+    /// The live guest's word that its test ended (MCTestGuest::PeerPassedWord or PeerFailedWord first, then its links),
+    /// by its seat ("guest1-ended"); each game's links' reports, a line each ("host-links", "guest1-links").
+    /// </summary>
+    constexpr std::string_view LiveGuestEndedFile = "guest{}-ended";
+    constexpr std::string_view LiveLinksFile = "{}-links";
+    /// <summary>How long a live game's leaving gets to reach the service as its internet game ends (a host's room taken down).</summary>
+    constexpr std::chrono::seconds LiveLeaveWait{3};
+
+    /// <summary>The live run's folder (<see cref="LiveOption"/>); none in a run on one machine.</summary>
+    std::optional<std::filesystem::path> LiveFolder()
+    {
+        const std::optional<std::string_view> folder = MCTest::Option(LiveOption);
+        return folder.has_value() ? std::optional(MCFileSystem::FromUtf8(*folder)) : std::nullopt;
+    }
+
+    /// <summary>The live guest's word that its test ended, in <paramref name="folder"/>, by its <paramref name="seat"/>.</summary>
+    std::filesystem::path LiveGuestEnded(const std::filesystem::path& folder, size_t seat)
+    {
+        return folder / std::vformat(LiveGuestEndedFile, std::make_format_args(seat));
+    }
+
+    /// <summary>The live game's links' reports as each ended (MCTelemetry::LinkJson's), kept from the transport's thread.</summary>
+    struct MCLiveLinks
+    {
+        std::mutex Lock;
+        std::vector<std::string> Ended;
+    };
+
+    MCLiveLinks& LiveLinks()
+    {
+        static MCLiveLinks links;
+        return links;
+    }
+
+    /// <summary>
+    /// The live run's pace (the game's own, or <see cref="LiveSpeedOption"/>'s) and waits, and its internet games:
+    /// through the service, each link's report kept (LiveLinks), a <paramref name="guest"/>'s links through the relay
+    /// alone. After the game's start (its user folder keeps the copy's ID the service is told).
+    /// </summary>
+    void SetUpLive(bool guest)
+    {
+        float speed = LiveSpeed;
+
+        if (const std::optional<std::string_view> given = MCTest::Option(LiveSpeedOption); given.has_value())
+        {
+            int32_t pace = 0;
+            std::from_chars(given->data(), given->data() + given->size(), pace);
+            REQUIRE(pace > 0);
+            speed = static_cast<float>(pace);
+        }
+
+        MCTwoGames::MatchSpeed = speed;
+        MCTwoGames::PeerWait = LivePeerWait;
+        MCInternetGame::Setup({.Open = MCOpenWebSocket,
+                               .Version = MC_VERSION_SHOWN,
+                               .RelayOnly = guest,
+                               .Reports = [](const MCTelemetry::MCLink& link)
+                               {
+                                   MCLiveLinks& links = LiveLinks();
+                                   const std::scoped_lock lock(links.Lock);
+                                   links.Ended.push_back(MCTelemetry::LinkJson(link));
+                               }});
+        std::cout << std::format("  live: {} at {}x the game's pace, {}\n", guest ? "the guest" : "the host", speed,
+                                 guest ? "its links through the relay alone" : "its room private")
+                  << std::flush;
+    }
+
+    /// <summary>INTERNET as a player opens it (MULTIPLAYER, then its INTERNET), the player's name <paramref name="player"/>.</summary>
+    MCGamesScreen& OpenInternet(std::string_view player)
+    {
+        MCMainMenuModel::SetNetworkForTests(true);
+        MCMainMenuScreens::ShowNow(MCMainPanel::Multiplayer);
+        const bool access = MCTestGuest::SettleUntil(MCTestGuest::OnAccess);
+        MCTestGuest::PressInternet();
+        const bool internet = access && MCTestGuest::SettleUntil(MCTestGuest::OnInternet);
+        MCMainMenuModel::SetNetworkForTests(std::nullopt);
+        REQUIRE(access);
+        REQUIRE(internet);
+        const MCGuiHandle<MCGamesScreen> screen = MCTestGuest::Games(MCGamesWhere::Internet);
+        REQUIRE(screen);
+        screen->SetPlayerName(std::string(player));
+        return *screen;
+    }
+
+    /// <summary>
+    /// The live host's room: INTERNET's HOST GAME as <paramref name="player"/>, a private game named
+    /// <see cref="LiveRoomName"/> for <paramref name="players"/>; once it shows, its code printed and said as the hosting
+    /// word in <paramref name="folder"/>.
+    /// </summary>
+    void HostLive(const std::filesystem::path& folder, std::string_view player, int32_t players,
+                  const std::function<void()>& frame)
+    {
+        MCGamesScreen& screen = OpenInternet(player);
+        screen.PressHost();
+        REQUIRE(screen.HostWindow());
+        screen.HostWindow()->SetChoices(
+            {.GameName = std::string(LiveRoomName), .MaxPlayers = players, .Public = false});
+        screen.HostWindow()->PressHost();
+        MCTwoGames::PlayTo("the room on the internet", MCTestGuest::InRoom, frame);
+        const std::optional<std::string> code = MultiPlayer()->SessionManager->HostedInternetCode();
+        REQUIRE(code.has_value());
+        std::cout << std::format("  hosting {} on the internet, code {}\n", LiveRoomName, *code) << std::flush;
+        MCTwoGames::Say(folder / CoopHostingSignal, *code);
+    }
+
+    /// <summary>
+    /// The live guest's join: INTERNET as <paramref name="player"/>, then, once the host's hosting word has come into
+    /// <paramref name="folder"/>, its code in CODE and JOIN GAME: the room.
+    /// </summary>
+    void JoinLive(const std::filesystem::path& folder, std::string_view player, const std::function<void()>& frame)
+    {
+        MCGamesScreen& screen = OpenInternet(player);
+        const std::filesystem::path hosting = folder / CoopHostingSignal;
+        MCTwoGames::PlayTo("the host's room", [&hosting] { return std::filesystem::exists(hosting); }, frame);
+        std::ifstream said(hosting);
+        std::string code;
+        std::getline(said, code);
+        REQUIRE(MCIsGameCode(code));
+        std::cout << std::format("  joining game {} on the internet\n", code) << std::flush;
+        screen.SetCode(code);
+        screen.PressJoin();
+        MCTwoGames::PlayTo(
+            "the room on the internet",
+            [] { return MCTestGuest::OnScreen(MCMenuScreens::Room()) && MCTestGuest::InSession(); }, frame);
+        MCTestGuest::Settle();
+    }
+
+    /// <summary>
+    /// Ends this live game's internet game (its leaving said to the service: a host's room taken down) and says its links'
+    /// reports: printed, and as <paramref name="who"/>'s links file in <paramref name="folder"/>. What it said.
+    /// </summary>
+    std::string EndLive(std::string_view who, const std::filesystem::path& folder)
+    {
+        if (MultiPlayer() != nullptr && MultiPlayer()->SessionManager != nullptr)
+        {
+            MultiPlayer()->SessionManager->EndInternet(LiveLeaveWait);
+        }
+
+        std::string lines;
+
+        {
+            MCLiveLinks& links = LiveLinks();
+            const std::scoped_lock lock(links.Lock);
+
+            for (const std::string& link : links.Ended)
+            {
+                lines += link + "\n";
+            }
+        }
+
+        std::cout << std::format("  {}'s links:\n{}", who, lines) << std::flush;
+        MCTwoGames::Say(folder / std::vformat(LiveLinksFile, std::make_format_args(who)), lines);
+        return lines;
+    }
+
+    /// <summary>
+    /// A live game's end, however its test ends (its checks failed or not, a REQUIRE thrown): the host's internet game
+    /// ended and its links said; a guest's too, then its word that its test ended (with its links) for the host, in the
+    /// folder. Nothing in a run on one machine.
+    /// </summary>
+    class MCLiveEnd
+    {
+    public:
+        /// <param name="seat">The guest's seat (1 or 2); none for the host.</param>
+        MCLiveEnd(std::filesystem::path folder, std::optional<size_t> seat)
+            : _Folder(std::move(folder)), _Seat(seat), _FailuresBefore(MCTest::FailureCount())
+        {
+        }
+
+        MCLiveEnd(const MCLiveEnd&) = delete;
+        MCLiveEnd& operator=(const MCLiveEnd&) = delete;
+
+        ~MCLiveEnd()
+        {
+            try
+            {
+                const std::string who = _Seat.has_value() ? std::format("guest{}", *_Seat) : std::string("host");
+                const std::string links = EndLive(who, _Folder);
+
+                if (_Seat.has_value())
+                {
+                    const bool passed = MCTest::FailureCount() == _FailuresBefore;
+                    MCTwoGames::Say(LiveGuestEnded(_Folder, *_Seat),
+                                    std::format("{}\n{}",
+                                                passed ? MCTestGuest::PeerPassedWord : MCTestGuest::PeerFailedWord,
+                                                links));
+                }
+            }
+            catch (const std::exception& error)
+            {
+                std::cout << std::format("  the live game's end couldn't be said in {}: {}\n",
+                                         MCFileSystem::ToUtf8(_Folder), error.what());
+            }
+        }
+
+    private:
+        std::filesystem::path _Folder;
+        std::optional<size_t> _Seat;
+        size_t _FailuresBefore = 0;
+    };
+
+    /// <summary>
+    /// The folder a co-op two-game test's games say their words in: the live run's (<see cref="LiveOption"/>), or a
+    /// scratch one of the test's own (<paramref name="group"/>, then <paramref name="name"/>).
+    /// </summary>
+    class MCCoopFolder
+    {
+    public:
+        MCCoopFolder(std::string_view group, std::string_view name)
+        {
+            if (std::optional<std::filesystem::path> live = LiveFolder(); live.has_value())
+            {
+                std::filesystem::create_directories(*live);
+                _Path = std::move(*live);
+            }
+            else
+            {
+                _Scratch.emplace(group, name);
+                _Path = _Scratch->Path();
+            }
+        }
+
+        const std::filesystem::path& Path() const { return _Path; }
+
+    private:
+        std::optional<MCScratchFolder> _Scratch;
+        std::filesystem::path _Path;
+    };
 
     /// <summary>The 'Mechs co-op player <paramref name="player"/> (the host 0) fields.</summary>
     std::span<const std::string_view> CoopChassis(int32_t player)
@@ -5392,9 +5646,19 @@ namespace
         }
 
         REQUIRE(MCTestGame::StartLogistics());
-        MCTestGuest::OpenLan();
-        MCTwoGames::PlayTo("the host's room",
-                           [&folder] { return std::filesystem::exists(folder / CoopHostingSignal); });
+        // Port-only (Redux HD): a live run's guest joins over the internet (LiveOption), below.
+        const bool live = LiveFolder().has_value();
+
+        if (live)
+        {
+            SetUpLive(true);
+        }
+        else
+        {
+            MCTestGuest::OpenLan();
+            MCTwoGames::PlayTo("the host's room",
+                               [&folder] { return std::filesystem::exists(folder / CoopHostingSignal); });
+        }
 
         // A further-on copy of the host's campaign, kept before joining.
         if (play == MCCoopPlay::Newer)
@@ -5408,7 +5672,15 @@ namespace
             GameDifficulty = CoopGuestDifficulty;
         }
 
-        MCTestGuest::JoinFromLan(port, CoopGuestName);
+        if (live)
+        {
+            JoinLive(folder, CoopGuestName, MCTwoGames::PacedFrame);
+        }
+        else
+        {
+            MCTestGuest::JoinFromLan(port, CoopGuestName);
+        }
+
         MCTwoGames::PlayTo("the host's campaign", HoldsHostsCampaign);
         SayBytes(folder / CoopGuestSaveFile, CoopSaveMade());
 
@@ -5653,13 +5925,18 @@ namespace
     /// </summary>
     void PlayCoopAsHost(std::string_view port, MCCoopPlay play)
     {
-        MCScratchFolder folder("mc_tests_coop", port);
+        const MCCoopFolder folder("mc_tests_coop", port);
+        // Port-only (Redux HD): a live run's guest is on another machine, started there by hand (LiveOption).
+        const bool live = LiveFolder().has_value();
         // Before this game opens its sockets, which the peer would hold too.
-        MCTestGuest::PeerProcess ann(CoopGuestName,
-                                     {{std::string(CoopGuestFolderOption), MCFileSystem::ToUtf8(folder.Path())},
-                                      {std::string(CoopPortOption), std::string(port)},
-                                      {std::string(CoopPlayOption), std::string(NameOf(play))}},
-                                     play == MCCoopPlay::Campaign ? std::optional(CampaignPeerLife) : std::nullopt);
+        MCTestGuest::PeerProcess ann(
+            CoopGuestName,
+            {{std::string(CoopGuestFolderOption), MCFileSystem::ToUtf8(folder.Path())},
+             {std::string(CoopPortOption), std::string(port)},
+             {std::string(CoopPlayOption), std::string(NameOf(play))}},
+            live ? std::optional(LivePeerLife)
+                 : (play == MCCoopPlay::Campaign ? std::optional(CampaignPeerLife) : std::nullopt),
+            live ? std::optional(LiveGuestEnded(folder.Path(), 1)) : std::nullopt);
         // Says this game's test is over when it ends, so a test that fails doesn't leave ANN's game waiting for it.
         struct MCHostEnd
         {
@@ -5667,6 +5944,13 @@ namespace
             void Say() const { std::ofstream(Signal).put('1'); }
             ~MCHostEnd() { Say(); }
         } const ended{folder.Path() / CoopHostEndedSignal};
+        // A live run's internet game ended as the test does, its room taken down and its links said.
+        std::optional<MCLiveEnd> liveEnd;
+
+        if (live)
+        {
+            liveEnd.emplace(folder.Path(), std::nullopt);
+        }
 
         if (play == MCCoopPlay::Together)
         {
@@ -5742,10 +6026,18 @@ namespace
             kept = campaign.Id;
         }
 
-        MCTestGuest::OpenLan();
-        MCTestGuest::HostFromLan(std::format("127.0.0.1:{}", port), CoopHostName, CoopGameName, CoopPlayers);
-        MCTwoGames::PlayTo("the room", MCTestGuest::InRoom);
-        std::ofstream(folder.Path() / CoopHostingSignal).put('1');
+        if (live)
+        {
+            SetUpLive(false);
+            HostLive(folder.Path(), CoopHostName, CoopPlayers, MCTwoGames::PacedFrame);
+        }
+        else
+        {
+            MCTestGuest::OpenLan();
+            MCTestGuest::HostFromLan(std::format("127.0.0.1:{}", port), CoopHostName, CoopGameName, CoopPlayers);
+            MCTwoGames::PlayTo("the room", MCTestGuest::InRoom);
+            std::ofstream(folder.Path() / CoopHostingSignal).put('1');
+        }
 
         MCTwoGames::PlayTo("the guest",
                            [&ann] { return MCTestGuest::PlayerNamed(CoopGuestName) != nullptr || ann.Ended(); });
@@ -6031,6 +6323,14 @@ namespace
             const auto guestPlay = MCTest::Option(CoopPlayOption);
             REQUIRE(guestPort.has_value());
             REQUIRE(guestPlay.has_value());
+            // A live run's guest's word that its test ended, for the host on its other machine.
+            std::optional<MCLiveEnd> liveEnd;
+
+            if (LiveFolder().has_value())
+            {
+                liveEnd.emplace(MCFileSystem::FromUtf8(*folder), size_t{1});
+            }
+
             PlayCoopAsGuest(MCFileSystem::FromUtf8(*folder), *guestPort, PlayNamed(*guestPlay));
             return;
         }
@@ -9955,10 +10255,22 @@ namespace
         const std::vector<MCSweepUnit> force = ReadForce(ReferencePath(setup));
         REQUIRE(!force.empty());
         REQUIRE(MCTestGame::StartLogistics());
-        MCTestGuest::OpenLan();
-        MCTwoGames::PlayTo(
-            "the host's room", [&folder] { return std::filesystem::exists(folder / CoopHostingSignal); }, SweepFrame);
-        MCTestGuest::JoinFromLan(setup.Port, SweepNames[seat]);
+
+        // Port-only (Redux HD): a live run's guest joins over the internet (LiveOption).
+        if (LiveFolder().has_value())
+        {
+            SetUpLive(true);
+            JoinLive(folder, SweepNames[seat], SweepFrame);
+        }
+        else
+        {
+            MCTestGuest::OpenLan();
+            MCTwoGames::PlayTo(
+                "the host's room", [&folder] { return std::filesystem::exists(folder / CoopHostingSignal); },
+                SweepFrame);
+            MCTestGuest::JoinFromLan(setup.Port, SweepNames[seat]);
+        }
+
         IntoSweepCoop(PlaySeatUnits(setup, force, seat), CoopForceTons(setup, force));
         CheckSweepLoaded(setup, force);
         MCTwoGames::Say(folder / std::vformat(SweepGuestUnitsFile, std::make_format_args(seat)), UnitsSeen());
@@ -9992,7 +10304,9 @@ namespace
         std::map<std::string, std::string> reference = ReadKeyed(ReferencePath(setup));
         const std::vector<MCSweepUnit> force = ReadForce(ReferencePath(setup));
         REQUIRE(!force.empty());
-        MCScratchFolder folder("mc_tests_coop_sweep", setup.Port);
+        const MCCoopFolder folder("mc_tests_coop_sweep", setup.Port);
+        // Port-only (Redux HD): a live run's guests are on other machines, started there by hand (LiveOption).
+        const bool live = LiveFolder().has_value();
         std::vector<std::unique_ptr<MCTestGuest::PeerProcess>> guests;
 
         // Before this game opens its sockets, which the peers would hold too. Each guest's orders aim as the host's.
@@ -10009,8 +10323,9 @@ namespace
                 options.emplace_back(SweepAimOption, SweepAimTrain);
             }
 
-            guests.push_back(
-                std::make_unique<MCTestGuest::PeerProcess>(SweepNames[seat], std::move(options), SweepPeerLife));
+            guests.push_back(std::make_unique<MCTestGuest::PeerProcess>(
+                SweepNames[seat], std::move(options), live ? LivePeerLife : SweepPeerLife,
+                live ? std::optional(LiveGuestEnded(folder.Path(), seat)) : std::nullopt));
         }
 
         struct MCHostEnd
@@ -10018,15 +10333,33 @@ namespace
             std::filesystem::path Signal;
             ~MCHostEnd() { std::ofstream(Signal).put('1'); }
         } const ended{folder.Path() / CoopHostEndedSignal};
+        // A live run's internet game ended as the test does, its room taken down and its links said.
+        std::optional<MCLiveEnd> liveEnd;
+
+        if (live)
+        {
+            liveEnd.emplace(folder.Path(), std::nullopt);
+        }
+
         const auto guestEnded = [&guests]
         { return std::ranges::any_of(guests, [](const auto& guest) { return guest->Ended(); }); };
 
         REQUIRE(MCTestGame::StartLogistics());
-        MCTestGuest::OpenLan();
-        MCTestGuest::HostFromLan(std::format("127.0.0.1:{}", setup.Port), SweepNames[0], CoopGameName,
-                                 static_cast<int32_t>(setup.Players));
-        MCTwoGames::PlayTo("the room", MCTestGuest::InRoom, SweepFrame);
-        std::ofstream(folder.Path() / CoopHostingSignal).put('1');
+
+        if (live)
+        {
+            SetUpLive(false);
+            HostLive(folder.Path(), SweepNames[0], static_cast<int32_t>(setup.Players), SweepFrame);
+        }
+        else
+        {
+            MCTestGuest::OpenLan();
+            MCTestGuest::HostFromLan(std::format("127.0.0.1:{}", setup.Port), SweepNames[0], CoopGameName,
+                                     static_cast<int32_t>(setup.Players));
+            MCTwoGames::PlayTo("the room", MCTestGuest::InRoom, SweepFrame);
+            std::ofstream(folder.Path() / CoopHostingSignal).put('1');
+        }
+
         std::vector<uint32_t> ids;
 
         for (size_t seat = 1; seat < setup.Players; seat++)
@@ -10170,7 +10503,8 @@ namespace
                                                                                    : std::string()),
                         lines);
 
-        if (setup.Play != MCSweepPlay::Traffic && compared)
+        // A live run's games part from single player's battle by the link's own timing: said ("as-sp"), not checked.
+        if (setup.Play != MCSweepPlay::Traffic && compared && !live)
         {
             CHECK(asSinglePlayer);
         }
@@ -10241,7 +10575,8 @@ TEST_CASE_ISOLATED(SweepTestName)
         REQUIRE((setup.Players == 2 || setup.Players == 3));
     }
 
-    SweepPace = SweepSpeed;
+    // A live run plays at the game's own pace unless told (LiveOption).
+    SweepPace = LiveFolder().has_value() ? LiveSpeed : SweepSpeed;
 
     if (const std::optional<std::string_view> speed = MCTest::Option(SweepSpeedOption); speed.has_value())
     {
@@ -10296,6 +10631,14 @@ TEST_CASE_ISOLATED(SweepTestName)
         size_t number = 0;
         std::from_chars(seat->data(), seat->data() + seat->size(), number);
         REQUIRE((number >= 1 && number < setup.Players));
+        // A live run's guest's word that its test ended, for the host on its other machine.
+        std::optional<MCLiveEnd> liveEnd;
+
+        if (LiveFolder().has_value())
+        {
+            liveEnd.emplace(MCFileSystem::FromUtf8(*folder), number);
+        }
+
         SweepGuest(setup, MCFileSystem::FromUtf8(*folder), number);
         return;
     }
