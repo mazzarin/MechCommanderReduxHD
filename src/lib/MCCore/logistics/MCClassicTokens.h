@@ -97,6 +97,8 @@ namespace MCClassicTokens
         /// <summary>A unit's outline (its locations' armour) in its diagram.</summary>
         inline constexpr int OutlineWidth = 0x19;
         inline constexpr int OutlineHeight = 0x1e;
+        /// <summary>A row's square well (a unit's, a MechWarrior's or a component's picture in it): its side.</summary>
+        inline constexpr int SquareSize = 0x1e;
         /// <summary>A MechWarrior's skill bar's width (MCClassicParts::PaintSkillBar).</summary>
         inline constexpr int SkillWidth = 0x36;
     }
@@ -133,6 +135,8 @@ namespace MCClassicTokens
         inline constexpr int RowListTop = 0x11;
         inline constexpr int RowListWidth = 0x62;
         inline constexpr int RowListHeight = 0x58;
+        /// <summary>The weapon list's lines' gap under their font's height (the green font's + 2).</summary>
+        inline constexpr int ListLineGap = 2;
     }
 
     /// <summary>CURRENT INVENTORY LISTING on PURCHASING and the 'MECH BAY (MCClassicInventory).</summary>
@@ -372,10 +376,11 @@ namespace MCClassicTokens
         inline constexpr int BoxHeight = 0x6f;
         inline constexpr int BoxBlankWidth = 0x1aa;
         inline constexpr int BoxBlankHeight = 0x6e;
+        /// <summary>The unit box's weapon list: a 'MECH BAY row's (UnitRow's), further right.</summary>
         inline constexpr int BoxListLeft = 0x143;
-        inline constexpr int BoxListTop = 0x11;
-        inline constexpr int BoxListWidth = 0x62;
-        inline constexpr int BoxListHeight = 0x58;
+        inline constexpr int BoxListTop = UnitRow::RowListTop;
+        inline constexpr int BoxListWidth = UnitRow::RowListWidth;
+        inline constexpr int BoxListHeight = UnitRow::RowListHeight;
         inline constexpr int BoxTonsLeft = 0x16c;
         inline constexpr double BoxTonsPixels = 55.0;
 
@@ -440,7 +445,6 @@ namespace MCClassicTokens
         inline constexpr int MessageOkUp = 0x17;
         inline constexpr int MessageOkWidth = 0x3f;
         inline constexpr int MessageOkHeight = 0xe;
-        inline constexpr uint8_t MessageWipe = 0;
         inline constexpr int LinesPerPiece = 2;
         /// <summary>
         /// The refit question (release 12's MCRefitDialog): its words (six lines with the gaps), its parts' column, its OK
@@ -485,7 +489,6 @@ namespace MCClassicTokens
         inline constexpr int SoldOutWipeTop = 5;
         inline constexpr int SquareLeft = 7;
         inline constexpr int SquareTop = 0x22;
-        inline constexpr int SquareSize = 0x1e;
         inline constexpr int MechOutlineLeft = 3;
         inline constexpr int VehicleOutlineLeft = 9;
         inline constexpr int PilotPortraitTop = 0x26;
@@ -667,11 +670,10 @@ namespace MCClassicTokens
         inline constexpr std::pair<int, int> RefitRows = {3, 0x12};
         inline constexpr std::pair<int, int> RepairRows = {0x17, 0x26};
 
-        /// <summary>A 'Mech row's weapon list on the screen: its pane's left, and its lines' height (the green font's + 2).</summary>
+        /// <summary>A 'Mech row's weapon list on the screen: its pane's left (its lines' gap is UnitRow::ListLineGap).</summary>
         inline constexpr int ListLeft = UnitsLeft + UnitRow::RowListLeft;
         inline constexpr int ListContentRight = ListLeft + UnitRow::RowListWidth - Scroll::SliderWidth;
         inline constexpr int ListRight = ListLeft + UnitRow::RowListWidth;
-        inline constexpr int ListLineGap = 2;
 
         /// <summary>
         /// The icons carried (release 12's MCDragIcon): where a row's pick-up puts one from the mouse, where a move does;
@@ -762,9 +764,8 @@ namespace MCClassicTokens
         inline constexpr int SliderShadowLeft = 2;
         inline constexpr int SliderShadowWidth = 9;
 
-        /// <summary>The weapon list's headings (release 12's weapon list): the sensors' stripe, the line's gap under a font's height, the titles' places.</summary>
+        /// <summary>The weapon list's headings (release 12's weapon list): the sensors' stripe, the titles' places.</summary>
         inline constexpr uint8_t SensorStripe = 0x14;
-        inline constexpr int ListLineGap = 2;
         /// <summary>The list's foot below its last line.</summary>
         inline constexpr int ListFoot = 4;
         inline constexpr int ListTitleLeft = 1;
@@ -923,12 +924,10 @@ namespace MCClassicTokens
         inline constexpr int InfoWidth = 207;
         inline constexpr int InfoHeight = 84;
         /// <summary>
-        /// Port-only: the pages' pictures' size, and their bar's row on a wide stage: its slice under the ticker (the left
-        /// column's), and its metal's between the right part's label and RP (repeated across what the right part's larger
-        /// drawing past 16:9 takes).
+        /// Port-only: the pages' pictures' bar's row on a wide stage (the pictures the screen's size): its slice under the
+        /// ticker (the left column's), and its metal's between the right part's label and RP (repeated across what the
+        /// right part's larger drawing past 16:9 takes).
         /// </summary>
-        inline constexpr int PictureWidth = 640;
-        inline constexpr int PictureHeight = 480;
         inline constexpr MCPainter::MCStretch TickerSlice{.SliceLeft = 100, .SliceWidth = 40};
         inline constexpr MCPainter::MCStretch LabelSlice{.SliceLeft = 400, .SliceWidth = 40};
         /// <summary>
@@ -950,7 +949,6 @@ namespace MCClassicTokens
         inline constexpr int RowSliceWidth = 10;
         inline constexpr int SquareLeft = 3;
         inline constexpr int SquareTop = 2;
-        inline constexpr int SquareSize = 30;
         inline constexpr int NameLeft = 0x26;
         inline constexpr int NameTop = 7;
         inline constexpr int LineTop = 0x15;

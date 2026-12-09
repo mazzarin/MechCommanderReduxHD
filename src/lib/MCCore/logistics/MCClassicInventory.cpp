@@ -529,18 +529,18 @@ void MCClassicInventory::PaintPicture(MCPainter& painter, std::string_view pictu
     const std::array<MCPainter::MCStretch, 2> bar = {
         {{.SliceLeft = TickerSlice.SliceLeft, .SliceWidth = TickerSlice.SliceWidth, .Extra = extra},
          {.SliceLeft = LabelSlice.SliceLeft, .SliceWidth = LabelSlice.SliceWidth, .Extra = _Host.Extra() - extra}}};
-    painter.PictureStretched(0, 0, PictureWidth, PictureHeight, picture, 0, MCClassicTokens::Screen::PaneTop, bar);
+    painter.PictureStretched(0, 0, ScreenWidth, ScreenHeight, picture, 0, MCClassicTokens::Screen::PaneTop, bar);
     // Below the bar's row, the left column alone: the right part is drawn on its own (PaintPanePicture).
     MCPainter left = painter.Clipped(0, MCClassicTokens::Screen::PaneTop, MCClassicTokens::Screen::PaneLeft + extra,
-                                     PictureHeight - MCClassicTokens::Screen::PaneTop);
-    left.PictureInBands(PictureWidth, PictureHeight, picture, extra, MCClassicTokens::InventoryList::PageBands);
+                                     ScreenHeight - MCClassicTokens::Screen::PaneTop);
+    left.PictureInBands(ScreenWidth, ScreenHeight, picture, extra, MCClassicTokens::InventoryList::PageBands);
 }
 
 void MCClassicInventory::PaintPanePicture(MCPainter& pane, std::string_view picture)
 {
     pane.Clipped(MCClassicTokens::Screen::PaneLeft, MCClassicTokens::Screen::PaneTop,
-                 PictureWidth - MCClassicTokens::Screen::PaneLeft, PictureHeight - MCClassicTokens::Screen::PaneTop)
-        .Picture(0, 0, PictureWidth, PictureHeight, picture);
+                 ScreenWidth - MCClassicTokens::Screen::PaneLeft, ScreenHeight - MCClassicTokens::Screen::PaneTop)
+        .Picture(0, 0, ScreenWidth, ScreenHeight, picture);
 }
 
 void MCClassicInventory::PaintInfo(MCPainter& painter) const

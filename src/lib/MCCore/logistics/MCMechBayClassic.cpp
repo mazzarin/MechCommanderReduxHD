@@ -664,7 +664,8 @@ void MCMechBayClassic::MechRowHover(int kind, int x, int y, const std::shared_pt
         if (paneX < ListContentRight && y > listTop && y < listTop + MCClassicTokens::UnitRow::RowListHeight)
         {
             const MCClassicParts::MCWeaponLists lists = MCClassicParts::WeaponLists(*mech);
-            const int line = (y - listTop + RowOf(mech).List.Offset()) / (GreenFont->Height() + ListLineGap);
+            const int line = (y - listTop + RowOf(mech).List.Offset()) /
+                             (GreenFont->Height() + MCClassicTokens::UnitRow::ListLineGap);
 
             if (const std::optional<MCClassicParts::MCListedCopy> copy = MCClassicParts::CopyAtLine(*mech, lists, line);
                 copy.has_value())
@@ -736,7 +737,8 @@ void MCMechBayClassic::MechRowMouse(int kind, int x, int y, int button, const st
     {
         // A copy off the weapon list: taken out of the 'Mech, the inventory on its components.
         const MCClassicParts::MCWeaponLists lists = MCClassicParts::WeaponLists(*mech);
-        const int line = (y - listTop + RowOf(mech).List.Offset()) / (GreenFont->Height() + ListLineGap);
+        const int line =
+            (y - listTop + RowOf(mech).List.Offset()) / (GreenFont->Height() + MCClassicTokens::UnitRow::ListLineGap);
         const std::optional<MCClassicParts::MCListedCopy> copy = MCClassicParts::CopyAtLine(*mech, lists, line);
 
         if (!copy.has_value())

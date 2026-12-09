@@ -2280,7 +2280,7 @@ void MCCampaignClassic::PaintMessage(MCPainter& painter, const MCMessage& messag
     // Release 12's DrawFrame over its port's black, its text, its OK over black (MCLogDialogButton's face).
     const int height = MessageTopHeight + message.Pieces * MessageMiddleHeight + MessageBottomHeight;
     MCPainter box = painter.At(MessageCentreX + _Extra / 2 - MessageWidth / 2, MessageCentreY - height / 2);
-    box.Fill(0, 0, MessageWidth, height, MessageWipe);
+    box.Fill(0, 0, MessageWidth, height, Wiped);
     box.Picture(0, 0, MessageWidth, MessageTopHeight, MessageTopArt);
     int pieceY = MessageTopHeight;
 
