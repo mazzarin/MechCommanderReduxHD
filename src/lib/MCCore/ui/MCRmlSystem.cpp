@@ -7,6 +7,7 @@
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlMenus.h"
 
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <functional>
@@ -287,8 +288,7 @@ namespace
         const std::filesystem::path relative = MCFileSystem::FromUtf8(std::string(path)).lexically_normal();
 
         if (path.empty() || relative.is_absolute() || relative.has_root_name() || relative.has_root_directory() ||
-            std::any_of(relative.begin(), relative.end(),
-                        [](const std::filesystem::path& part) { return part == ".."; }))
+            std::ranges::any_of(relative, [](const std::filesystem::path& part) { return part == ".."; }))
         {
             return std::unexpected(std::format("'{}' isn't a file of the menus' own", path));
         }

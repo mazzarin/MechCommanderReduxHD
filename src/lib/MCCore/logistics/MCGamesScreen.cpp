@@ -325,7 +325,7 @@ std::string MCHostWindow::HostedName(std::string_view typed)
     return std::string(typed.empty() ? NoGameName : typed);
 }
 
-void MCHostWindow::PressHost()
+void MCHostWindow::PressHost() const
 {
     MCHost host = Choices();
     host.GameName = HostedName(host.GameName);
@@ -1527,7 +1527,7 @@ void MCGamesScreen::SayRefusal()
 {
     const std::weak_ptr<MCRmlScreen> self = weak_from_this();
     // A pin on this screen (null once it is gone), held by the caller for the length of its call (gui/MCGuiRef.h).
-    const auto me = [self]() -> std::shared_ptr<MCGamesScreen>
+    const auto me = [self] -> std::shared_ptr<MCGamesScreen>
     { return std::static_pointer_cast<MCGamesScreen>(self.lock()); };
 
     MCRmlDialog::MCSay say{.Eyebrow = Place(), .Text = _Join.Refusal(), .Main = std::string(OkWord)};

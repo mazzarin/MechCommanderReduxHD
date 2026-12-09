@@ -382,7 +382,7 @@ std::string MCContentPlan::HashesText(const MCHashes& hashes)
 std::expected<MCHashes, std::string> MCContentPlan::ReadHashes(std::string_view text)
 {
     return MCUpdateJson::Read(HashesFile,
-                              [&]()
+                              [&]
                               {
                                   const MCUpdateJson::MCJson json = MCUpdateJson::Object(text);
 

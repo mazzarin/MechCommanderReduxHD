@@ -125,8 +125,7 @@ namespace
 
     bool IsCode(std::string_view text)
     {
-        return text.size() == CodeLength &&
-               std::ranges::all_of(text, [](char c) { return CodeAlphabet.find(c) != std::string_view::npos; });
+        return text.size() == CodeLength && std::ranges::all_of(text, [](char c) { return CodeAlphabet.contains(c); });
     }
 
     bool IsToken(std::string_view text)

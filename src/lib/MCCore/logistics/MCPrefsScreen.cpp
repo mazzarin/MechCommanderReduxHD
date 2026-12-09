@@ -130,7 +130,7 @@ namespace
 
             const std::string alternate =
                 row.Alternate != MCKeyCommand::Unused
-                    ? std::format("<div class=\"bind\" id=\"{}\"></div>", KeyBoxId(row.Alternate))
+                    ? std::format(R"(<div class="bind" id="{}"></div>)", KeyBoxId(row.Alternate))
                     : std::string();
             rml += std::format("<div class=\"key-row\"><div class=\"command grow\">{}</div><div class=\"c-key\"><div "
                                "class=\"bind\" id=\"{}\"></div></div><div class=\"c-key\">{}</div></div>",
@@ -256,7 +256,7 @@ void MCPrefsScreen::MakeRows(Rml::ElementDocument& document)
     for (const MCSection section : MCSettingsModel::Sections)
     {
         tabs += std::format("<div class=\"tab side-tab\">{}</div>", MCSettingsModel::SectionName(section));
-        rows += std::format("<div class=\"section\" id=\"{}\">", SectionId(section));
+        rows += std::format(R"(<div class="section" id="{}">)", SectionId(section));
 
         if (section == MCSection::Controls)
         {

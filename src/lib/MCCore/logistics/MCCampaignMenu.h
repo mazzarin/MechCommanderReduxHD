@@ -450,7 +450,7 @@ public:
     /// <summary>PURCHASING and the 'MECH BAY (logistics/MCLogisticsTabs).</summary>
     MCLogisticsTabs& Logistics() const { return *_Logistics; }
     /// <summary>The card of <paramref name="part"/> (in READY AREA, the force's lists, or in slot <paramref name="slot"/>).</summary>
-    MCCard UnitCard(const MCLogPart& part, int slot) const;
+    static MCCard UnitCard(const MCLogPart& part, int slot);
     /// <summary>The keys the hint line names, as the tab and the carry stand.</summary>
     void SetKeys();
 

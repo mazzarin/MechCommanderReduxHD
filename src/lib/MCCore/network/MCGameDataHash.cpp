@@ -31,7 +31,7 @@ struct MCKeptDataHashes
     {
         bool Loose = false;
         std::uintmax_t Size = 0;
-        std::filesystem::file_time_type Time{};
+        std::filesystem::file_time_type Time;
 
         bool operator==(const MCFileStamp&) const = default;
     };

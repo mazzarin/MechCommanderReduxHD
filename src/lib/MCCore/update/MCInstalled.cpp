@@ -141,13 +141,13 @@ std::string MCInstalled::Text(const MCRecord& record)
 
 std::expected<MCInstalled::MCRecord, std::string> MCInstalled::FromText(std::string_view text)
 {
-    return MCUpdateJson::Read(RecordPath, [&]() { return ReadRecord(Object(text)); });
+    return MCUpdateJson::Read(RecordPath, [&] { return ReadRecord(Object(text)); });
 }
 
 std::expected<MCInstalled::MCRecord, std::string> MCInstalled::FromJson(const MCUpdateJson::MCJson& json)
 {
     return MCUpdateJson::Read(RecordPath,
-                              [&]()
+                              [&]
                               {
                                   if (!json.is_object())
                                   {

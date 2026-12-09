@@ -192,6 +192,7 @@ namespace
 
         // No mark: the number due alone, a space before its words.
         size_t number = 0;
+        // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): from_chars is given the end
         std::from_chars(line.data(), line.data() + digits, number);
 
         if (marksAt == digits || number != due || std::isalpha(static_cast<unsigned char>(words.front())) == 0)
@@ -234,7 +235,7 @@ namespace
     bool IsShortHeading(std::string_view line)
     {
         return !line.empty() && static_cast<size_t>(std::ranges::count(line, ' ')) < MostShortHeadingWords &&
-               ClosingMarks.find(line.back()) == std::string_view::npos;
+               !ClosingMarks.contains(line.back());
     }
 
     /// <summary>Whether <paramref name="line"/> opens with a label: a capital, at most a few words, then a colon.</summary>
@@ -541,6 +542,7 @@ auto MCBriefingText::Lines(std::string_view text) -> std::vector<MCLine>
         else if (code == FontCode)
         {
             // A colour's digit follows its code; a size (l, m, s) is the code's own letter.
+            // NOLINTNEXTLINE(bugprone-inc-dec-in-conditions): read only once the bound before it holds
             if (at + 1 < text.size() && std::tolower(static_cast<unsigned char>(text[++at])) == ColorCode &&
                 at + 1 < text.size())
             {
@@ -747,7 +749,7 @@ auto MCBriefingText::Read(std::string_view text) -> MCRead
         {
             open = false;
 
-            if (banner->find(ObjectiveWord) != std::string::npos)
+            if (banner->contains(ObjectiveWord))
             {
                 part = MCPart::Objectives;
                 continue;

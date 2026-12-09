@@ -97,7 +97,7 @@ void MCReleaseData::Open(const std::filesystem::path& gameFolder)
             continue;
         }
 
-        if (held.Path.find('/') == std::string::npos && Key(held.Path).ends_with(ArchiveKind))
+        if (!held.Path.contains('/') && Key(held.Path).ends_with(ArchiveKind))
         {
             if (const auto opened = state.Archives.OpenAt(path); !opened)
             {

@@ -140,7 +140,7 @@ private:
     MCRowState& RowOf(const std::shared_ptr<MCLogMech>& mech);
 
     /// <summary>The force's rows: its 'Mechs, then its vehicles (release 12's ShowForce).</summary>
-    std::vector<MCUnit> Units() const;
+    static std::vector<MCUnit> Units();
     /// <summary>
     /// The row a mouse event goes to and its top (release 12's pane's: a press to the first whose rows hold it, any
     /// other event, left of the column, to the first whose box holds it).
@@ -160,7 +160,7 @@ private:
     /// <summary>A 'Mech row's top on the screen as the force is scrolled.</summary>
     int RowTopOf(const std::shared_ptr<MCLogMech>& mech) const;
     /// <summary>Whether one more unit would be past the force's size (release 12's check with it assigned).</summary>
-    bool ForceFullWithOneMore() const;
+    static bool ForceFullWithOneMore();
 
     /// <summary>A scroll column held: the mouse drags its slider, the release lets go.</summary>
     void GrabbedMouse(int kind, int x, int y);

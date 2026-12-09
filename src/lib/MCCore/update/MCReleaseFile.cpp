@@ -102,7 +102,7 @@ namespace
 
         if (const std::string problem = ProgramFileProblem(file.Name, inFolder); !problem.empty())
         {
-            Fail("the program for \"{}\" names a file \"{}\" that isn't a name in the game folder ({})", platform,
+            Fail(R"(the program for "{}" names a file "{}" that isn't a name in the game folder ({}))", platform,
                  file.Name, problem);
         }
 
@@ -112,8 +112,7 @@ namespace
     /// <summary>Whether the program names a file in its folder (it then lists its files under programFiles).</summary>
     bool HasFolderFiles(const MCProgram& program)
     {
-        return std::ranges::any_of(program.Files,
-                                   [](const MCProgramFile& file) { return file.Name.find('/') != std::string::npos; });
+        return std::ranges::any_of(program.Files, [](const MCProgramFile& file) { return file.Name.contains('/'); });
     }
 
     /// <summary>The hosted file <paramref name="entry"/> (<paramref name="what"/> says whose).</summary>
@@ -136,7 +135,7 @@ namespace
 
         if (inFolder && entry.contains(FilesKey))
         {
-            Fail("the program for \"{}\" gives both \"{}\" and \"{}\"", platform, FilesKey, ProgramFilesKey);
+            Fail(R"(the program for "{}" gives both "{}" and "{}")", platform, FilesKey, ProgramFilesKey);
         }
 
         const size_t most = inFolder ? MaxProgramFolderFiles : MaxProgramFiles;
@@ -154,7 +153,7 @@ namespace
             if (std::ranges::any_of(program.Files,
                                     [&](const MCProgramFile& named) { return SameName(named.Name, read.Name); }))
             {
-                Fail("the program for \"{}\" names \"{}\" twice", platform, read.Name);
+                Fail(R"(the program for "{}" names "{}" twice)", platform, read.Name);
             }
 
             program.Files.push_back(std::move(read));
@@ -339,7 +338,7 @@ namespace
 std::expected<MCKeyList, std::string> MCReleaseFile::ReadKeyList(std::string_view payload)
 {
     return Read("the key list",
-                [&]()
+                [&]
                 {
                     const MCJson json = Object(payload);
                     MCKeyList keys;
@@ -380,7 +379,7 @@ std::expected<MCKeyList, std::string> MCReleaseFile::ReadKeyList(std::string_vie
 std::expected<MCReleases, std::string> MCReleaseFile::ReadReleases(std::string_view payload)
 {
     return Read("release.json",
-                [&]()
+                [&]
                 {
                     const MCJson json = Object(payload);
                     MCReleases releases;

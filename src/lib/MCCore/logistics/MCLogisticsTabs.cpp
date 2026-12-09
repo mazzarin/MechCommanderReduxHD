@@ -1296,7 +1296,7 @@ void MCLogisticsTabs::DeclareUnitRow(MCRmlModel& model)
 MCCampaignScreen::MCUnitRow MCLogisticsTabs::UnitRow(const MCLogPart& unit) const
 {
     const MCLogistics& logistics = *GlobalLog();
-    const MCCampaignScreen::MCCard card = _Screen.UnitCard(unit, -1);
+    const MCCampaignScreen::MCCard card = MCCampaignScreen::UnitCard(unit, -1);
     MCCampaignMenu::MCVariantName name = UnitName(unit);
     MCCampaignScreen::MCUnitRow row;
     // Its chassis with its variant's letter ("Hollander II A"), its tons and class; its damage in its well.
@@ -1433,14 +1433,14 @@ void MCLogisticsTabs::Show(MCTab tab)
     }
 }
 
-std::vector<std::string> MCLogisticsTabs::PicturesAhead() const
+std::vector<std::string> MCLogisticsTabs::PicturesAhead()
 {
     std::vector<std::string> sources = PicturesOf(MCKind::Components);
     std::ranges::move(PicturesOf(MCKind::MechWarriors), std::back_inserter(sources));
     return sources;
 }
 
-std::vector<std::string> MCLogisticsTabs::PicturesOf(MCKind kind) const
+std::vector<std::string> MCLogisticsTabs::PicturesOf(MCKind kind)
 {
     std::vector<std::string> sources;
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
@@ -1664,7 +1664,7 @@ void MCLogisticsTabs::FillUnits()
 
     const auto add = [&](const std::shared_ptr<MCLogPart>& part, MCPlace place)
     {
-        MCCampaignScreen::MCCard card = _Screen.UnitCard(*part, -1);
+        MCCampaignScreen::MCCard card = MCCampaignScreen::UnitCard(*part, -1);
         const MCThing thing{.Unit = part, .Place = place};
         card.Picked = place == MCPlace::Stored ? _InvPicked.has_value() && !_InvPicked->Unit.owner_before(thing.Unit) &&
                                                      !thing.Unit.owner_before(_InvPicked->Unit)
@@ -2201,13 +2201,7 @@ std::optional<MCLogisticsTabs::MCSpot> MCLogisticsTabs::SpotAt(float x, float y)
 
     if (const std::optional<std::pair<MCPlace, size_t>> card = CardOf(MCOptionalOf(under)); card.has_value())
     {
-        switch (card->first)
-        {
-            case MCPlace::Aboard:
-                return MCSpot{.Place = MCPlace::Force, .Card = card->second};
-            default:
-                return MCSpot{.Place = card->first, .Card = card->second};
-        }
+        return MCSpot{.Place = card->first == MCPlace::Aboard ? MCPlace::Force : card->first, .Card = card->second};
     }
 
     // The INVENTORY's column is its MECHS' while they show, else its goods'.
@@ -3132,13 +3126,7 @@ std::shared_ptr<MCLogMech> MCLogisticsTabs::ForceMechAt(size_t index) const
 
 std::shared_ptr<MCLogMech> MCLogisticsTabs::PilotSource(MCPlace from, size_t index) const
 {
-    switch (from)
-    {
-        case MCPlace::Aboard:
-            return ForceMechAt(index);
-        default:
-            return nullptr;
-    }
+    return from == MCPlace::Aboard ? ForceMechAt(index) : nullptr;
 }
 
 std::optional<size_t> MCLogisticsTabs::LandingAt(float x, float y) const
@@ -3294,7 +3282,9 @@ void MCLogisticsTabs::RepairForce()
         {
             static_cast<void>(MCPlanningActions::OutOfDrop(*mech));
 
-            if ((left -= RepairCost(*mech)) < 0)
+            left -= RepairCost(*mech);
+
+            if (left < 0)
             {
                 break;
             }
@@ -3335,9 +3325,9 @@ void MCLogisticsTabs::RefitForce()
     Refit(MCMechBay::ForceToRefit(), std::string(RefitForceHeading), true);
 }
 
-std::string MCLogisticsTabs::MechName(const MCLogMech& mech) const
+std::string MCLogisticsTabs::MechName(const MCLogMech& mech)
 {
-    const MCCampaignScreen::MCCard card = _Screen.UnitCard(mech, -1);
+    const MCCampaignScreen::MCCard card = MCCampaignScreen::UnitCard(mech, -1);
     return card.Who.empty() ? card.What : card.Who;
 }
 
@@ -3398,7 +3388,7 @@ void MCLogisticsTabs::Refit(const std::vector<std::shared_ptr<MCLogMech>>& mechs
                                           }});
 }
 
-std::string MCLogisticsTabs::RefitQuestion(const MCMechBay::MCRefitPlan& plan, bool force) const
+std::string MCLogisticsTabs::RefitQuestion(const MCMechBay::MCRefitPlan& plan, bool force)
 {
     // The price, then what comes off, each 'Mech's on its own line for the force (the user's, 27 Nov: "a price then an
     // itemized list of what mechs would drop components because they aren't available in the store").
@@ -3433,8 +3423,7 @@ std::string MCLogisticsTabs::RefitQuestion(const MCMechBay::MCRefitPlan& plan, b
     return Joined(said, "\n");
 }
 
-std::vector<std::string> MCLogisticsTabs::MissingLines(const std::vector<MCMechBay::MCRefitDrop>& missing,
-                                                       bool force) const
+std::vector<std::string> MCLogisticsTabs::MissingLines(const std::vector<MCMechBay::MCRefitDrop>& missing, bool force)
 {
     std::vector<std::string> lines;
 

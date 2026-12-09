@@ -64,6 +64,7 @@ auto MCTacticalInterface::FocusUnit(std::shared_ptr<MCBaseObject> mover) const -
     FloatingTags[0]->ShowGuiWindow(true);
 }
 
+// NOLINTNEXTLINE(readability-make-member-function-const): declared in upstream's MCTacticalInterface.h
 auto MCTacticalInterface::ShowUnitData(int32_t partId) -> void
 {
     ShowPage(MCTacmapPage::Info);

@@ -404,7 +404,7 @@ private:
     /// <summary>A link's own signal to this transport (the WebSocket path's), not ICE's: true when it was one.</summary>
     bool HearTransportSignal(uint32_t id, Link& link, const MCIceLink::Signal& signal);
     /// <summary>The service's bytes for a link it carries; false when they can't be taken (too many unread).</summary>
-    bool HearBytes(Link& link, std::span<const uint8_t> bytes);
+    static bool HearBytes(Link& link, std::span<const uint8_t> bytes);
     /// <summary>Whether the link carries bytes now (ICE's channel open, or the service carrying it).</summary>
     static bool IsOpen(const Link& link);
     /// <summary>What the link holds unsent: its ICE link's, or for the service's path, the service's.</summary>

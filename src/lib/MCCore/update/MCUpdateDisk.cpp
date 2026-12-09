@@ -640,7 +640,7 @@ bool MCNewFile::WriteAt(uint64_t at, std::span<const char> bytes)
     return true;
 }
 
-bool MCNewFile::ReadAt(uint64_t at, std::span<char> bytes)
+bool MCNewFile::ReadAt(uint64_t at, std::span<char> bytes) const
 {
     while (!bytes.empty())
     {
@@ -777,6 +777,7 @@ void SweepBeside(const std::filesystem::path& path)
         uint32_t process = 0;
 
         if (dash == std::string_view::npos ||
+            // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): from_chars is given the end
             std::from_chars(middle.data(), middle.data() + dash, process).ec != std::errc() ||
             process == MCPort::ProcessId() || ProcessRunning(process))
         {

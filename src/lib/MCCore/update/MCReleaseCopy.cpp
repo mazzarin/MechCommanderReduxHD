@@ -4,7 +4,7 @@
 #include "update/MCUpdateDisk.h"
 #include "update/MCUpdateJson.h"
 
-#if defined(__APPLE__)
+#ifdef __APPLE__
 #include <cstring>
 #include <sys/clonefile.h>
 #endif
@@ -113,7 +113,7 @@ bool MCReleaseCopy::Holds(std::string_view listedPath)
 {
     const std::string folded = MCContentList::FoldedPath(listedPath);
 
-    if (folded.find('/') == std::string::npos)
+    if (!folded.contains('/'))
     {
         return folded.ends_with(ArchiveKind);
     }
@@ -136,13 +136,13 @@ std::expected<std::optional<MCReleaseCopy::MCRecord>, std::string> MCReleaseCopy
     MCUpdateDisk& disk, const std::filesystem::path& gameFolder)
 {
     return ReadFile(disk, RecordIn(gameFolder), [](std::string_view text)
-                    { return MCUpdateJson::Read(RecordName, [&]() { return ReadRecord(Object(text)); }); });
+                    { return MCUpdateJson::Read(RecordName, [&] { return ReadRecord(Object(text)); }); });
 }
 
 std::expected<void, std::string> MCReleaseCopy::CloneOrCopy(const std::filesystem::path& from,
                                                             const std::filesystem::path& to)
 {
-#if defined(__APPLE__)
+#ifdef __APPLE__
     // A clone shares the original's blocks until one side is written; another volume, or a file system without
     // clones, copies instead.
     if (clonefile(from.c_str(), to.c_str(), 0) == 0)

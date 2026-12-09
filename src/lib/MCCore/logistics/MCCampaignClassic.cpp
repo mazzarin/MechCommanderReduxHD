@@ -977,12 +977,9 @@ void MCCampaignClassic::OnMouse(int kind, int x, int y, int button)
         return;
     }
 
-    if (kind == MouseMove || kind == MousePress)
+    if ((kind == MouseMove || kind == MousePress) && !BarHover(stageX, stageY))
     {
-        if (!BarHover(stageX, stageY))
-        {
-            ShowHelp(std::nullopt);
-        }
+        ShowHelp(std::nullopt);
     }
 
     if (kind == MousePress && button == LeftButton)
@@ -1166,7 +1163,7 @@ void MCCampaignClassic::ShowBox(const std::shared_ptr<MCLogPart>& part)
     _BoxScroll = MCClassicParts::MCScroll(BoxListHeight);
 }
 
-std::optional<size_t> MCCampaignClassic::SlotAt(int x, int y) const
+std::optional<size_t> MCCampaignClassic::SlotAt(int x, int y)
 {
     for (size_t slot = 0; slot < MCDeploy::Slots; ++slot)
     {
@@ -1853,7 +1850,7 @@ bool MCCampaignClassic::ChatBlinkLit()
     return MultiPlayer() != nullptr && MCChatView::Unread() && (NowMs() / ChatBlinkMs) % 2 == 0;
 }
 
-void MCCampaignClassic::Said(const std::string& line)
+void MCCampaignClassic::Said(const std::string& line) const
 {
     // TEAM pressed in, a player on a team says it to the team.
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
@@ -1996,7 +1993,7 @@ void MCCampaignClassic::PaintLights(MCPainter& painter) const
     }
 }
 
-void MCCampaignClassic::PaintZoneMarks(MCPainter& right) const
+void MCCampaignClassic::PaintZoneMarks(MCPainter& right)
 {
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
 

@@ -301,7 +301,7 @@ void MCMcoRooms::Run()
     }
 }
 
-std::chrono::milliseconds MCMcoRooms::PollGap()
+std::chrono::milliseconds MCMcoRooms::PollGap() const
 {
     static thread_local std::minstd_rand random{std::random_device{}()};
     const auto least = _Setup.PollLeast.count();
@@ -481,7 +481,7 @@ bool MCMcoRooms::Identified(const std::string& guestName, bool quiet)
 void MCMcoRooms::SignIn(std::string email, std::string password)
 {
     Post(
-        [this, email = std::move(email), password = std::move(password)]() mutable
+        [this, email = std::move(email), password = std::move(password)] mutable
         {
             Show(
                 [](MCMcoSeen& seen)
@@ -595,7 +595,7 @@ void MCMcoRooms::TakeOver(bool here)
 void MCMcoRooms::CreateAccount(std::string name, std::string email, std::string password)
 {
     Post(
-        [this, name = std::move(name), email = std::move(email), password = std::move(password)]() mutable
+        [this, name = std::move(name), email = std::move(email), password = std::move(password)] mutable
         {
             const auto username = MCMcoApi::PlayerName(name);
 
@@ -708,7 +708,7 @@ bool MCMcoRooms::DoGuest(const std::string& name, bool quiet)
 void MCMcoRooms::SecureProfile(std::string email, std::string password)
 {
     Post(
-        [this, email = std::move(email), password = std::move(password)]() mutable
+        [this, email = std::move(email), password = std::move(password)] mutable
         {
             if (_Peer.PeerToken.empty() || !_Peer.AccountToken.empty())
             {
@@ -1066,7 +1066,7 @@ void MCMcoRooms::Join(std::string roomId, std::string password, std::string gues
             seen.Left.clear();
         });
     Post(
-        [this, roomId = std::move(roomId), password = std::move(password), guestName = std::move(guestName)]() mutable
+        [this, roomId = std::move(roomId), password = std::move(password), guestName = std::move(guestName)] mutable
         {
             if (!guestName.empty())
             {
@@ -1172,7 +1172,7 @@ void MCMcoRooms::DoJoin(const std::string& roomId, std::string password)
 
 void MCMcoRooms::Host(std::string name, int32_t maxPlayers, std::string password)
 {
-    Post([this, name = std::move(name), maxPlayers, password = std::move(password)]() mutable
+    Post([this, name = std::move(name), maxPlayers, password = std::move(password)] mutable
          { DoHost(name, maxPlayers, std::move(password)); });
 }
 
@@ -1234,7 +1234,7 @@ void MCMcoRooms::DoHost(const std::string& name, int32_t maxPlayers, std::string
 
 void MCMcoRooms::HostBoth(MCMcoBoth both)
 {
-    Post([this, both = std::move(both)]() mutable { DoHostBoth(std::move(both)); });
+    Post([this, both = std::move(both)] mutable { DoHostBoth(std::move(both)); });
 }
 
 void MCMcoRooms::DoHostBoth(MCMcoBoth both)
@@ -1422,7 +1422,7 @@ void MCMcoRooms::DoHandOnBoth(const std::string& clientId)
 
 void MCMcoRooms::TakeBoth(MCMcoBoth both)
 {
-    Post([this, both = std::move(both)]() mutable { DoTakeBoth(std::move(both)); });
+    Post([this, both = std::move(both)] mutable { DoTakeBoth(std::move(both)); });
 }
 
 void MCMcoRooms::DoTakeBoth(MCMcoBoth both)
@@ -1441,7 +1441,7 @@ void MCMcoRooms::DoTakeBoth(MCMcoBoth both)
 void MCMcoRooms::RetieBoth(uint16_t gamePort, MCMcoBridge::MCCarry carry)
 {
     Post(
-        [this, gamePort, carry = std::move(carry)]() mutable
+        [this, gamePort, carry = std::move(carry)] mutable
         {
             if (!_Both.has_value() || !_Seat)
             {
@@ -1518,7 +1518,7 @@ void MCMcoRooms::Sit(std::string roomId, std::string name, int32_t maxPlayers, s
 {
     Post(
         [this, roomId = std::move(roomId), name = std::move(name), maxPlayers, password = std::move(password),
-         guestName = std::move(guestName)]() mutable
+         guestName = std::move(guestName)] mutable
         {
             // Port-only (Redux HD): the player on MCO as hosting has it (Identified), whether or not INTERNET opened
             // MCO's lobby: the kept sign-in resumed, else a guest under the player's name.

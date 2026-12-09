@@ -69,8 +69,8 @@ private:
     void RefreshSaves();
     /// <summary>The main menu's choices pressed.</summary>
     void Continue();
-    void ReturnToGame();
-    void Cinema();
+    static void ReturnToGame();
+    static void Cinema();
     /// <summary>MULTIPLAYER: the network looked at again, the count asked for.</summary>
     void LookForNetwork();
 

@@ -6,6 +6,7 @@
 #include "platform/MCMemoryLedger.h"
 #include "platform/MCUtf8Path.h"
 #include "sprite/MCHdArt.h"
+#include <algorithm>
 #include <condition_variable>
 #include <unordered_set>
 // xxHash, header-only: its functions inline in this file alone.
@@ -403,8 +404,7 @@ std::optional<std::filesystem::path> MCHdAudio::Music(std::string_view original)
 
     const std::string_view file = original.substr(original.find_last_of("/\\") + 1);
     std::string name(file.substr(0, file.find_last_of('.')));
-    std::transform(name.begin(), name.end(), name.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
 
     // Only the game's MUSICnn names are eligible; never interpret caller paths inside the pack.
     if (name.size() != MusicNameLength || !name.starts_with(MusicPrefix) ||

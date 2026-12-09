@@ -25,6 +25,7 @@ namespace
     /// </summary>
     std::unordered_map<std::string, int32_t>& Drawers()
     {
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): never destroyed, as its summary says
         static auto* const drawers = new std::unordered_map<std::string, int32_t>();
         return *drawers;
     }

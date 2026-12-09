@@ -15,9 +15,9 @@
 #include <utility>
 
 // numpy and Pillow round each step: no fused multiply-adds, so the drawing matches theirs on every compiler.
-#if defined(__clang__)
+#ifdef __clang__
 #pragma clang fp contract(off)
-#elif defined(_MSC_VER)
+#elifdef _MSC_VER
 #pragma fp_contract(off)
 #endif
 
@@ -234,6 +234,7 @@ namespace MCMapPictureRaster
                     int32_t cy = 0;
                     bool more = false;
 
+                    // NOLINTNEXTLINE(bugprone-assignment-in-selection-statement): the edge walked to the row
                     while ((more = Outer.Next(cx, cy)) && cy <= rowY)
                     {
                     }
@@ -248,6 +249,7 @@ namespace MCMapPictureRaster
                         Py = cy;
                     }
 
+                    // NOLINTNEXTLINE(bugprone-assignment-in-selection-statement): the edge walked to the row
                     while ((more = Inner.Next(cx, cy)) && cy <= rowY)
                     {
                         l = cx;
@@ -1643,7 +1645,7 @@ namespace MCMapPictureRaster
             return 0.0;
         }
 
-        std::sort(values.begin(), values.end());
+        std::ranges::sort(values);
         const size_t n = values.size();
         return n % 2 == 1 ? values[n / 2] : (values[n / 2 - 1] + values[n / 2]) / 2.0;
     }
@@ -1657,7 +1659,7 @@ namespace MCMapPictureRaster
 
         constexpr double Hundred = 100.0;
         constexpr double Halfway = 0.5;
-        std::sort(values.begin(), values.end());
+        std::ranges::sort(values);
         const double at = percent / Hundred * static_cast<double>(values.size() - 1);
         const auto lower = static_cast<size_t>(std::floor(at));
         const size_t upper = std::min(lower + 1, values.size() - 1);

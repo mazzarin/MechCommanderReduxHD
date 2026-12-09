@@ -18,9 +18,9 @@
 #include <utility>
 
 // numpy rounds each step: no fused multiply-adds (MCMapPictureRaster.cpp).
-#if defined(__clang__)
+#ifdef __clang__
 #pragma clang fp contract(off)
-#elif defined(_MSC_VER)
+#elifdef _MSC_VER
 #pragma fp_contract(off)
 #endif
 

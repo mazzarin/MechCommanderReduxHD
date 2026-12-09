@@ -417,7 +417,7 @@ private:
     void Run();
     /// <summary>The lobby or the room polled when due, a guest's match started; when to look again.</summary>
     std::chrono::steady_clock::time_point Tend();
-    std::chrono::milliseconds PollGap();
+    std::chrono::milliseconds PollGap() const;
     /// <summary>
     /// The wait before MCO is asked again, <paramref name="failed"/> asks in a row having failed (FailureGap) and MCO
     /// having asked for <paramref name="asked"/> (retry_after, RetryAfterMost at most): the longer.

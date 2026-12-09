@@ -103,7 +103,7 @@ namespace
 
     /// <summary>Whether the build is the Mac's, whose text boxes edit with Command.</summary>
     constexpr bool CommandEdits =
-#if defined(__APPLE__)
+#ifdef __APPLE__
         true;
 #else
         false;
@@ -453,7 +453,7 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
             }
 
             const Rml::Touch touch = TouchOf(event.tfinger, _Context.GetDimensions());
-            _Kit.MouseMoved(_Context);
+            MCRmlKit::MouseMoved(_Context);
 
             switch (event.type)
             {
@@ -481,7 +481,7 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
             }
 
             const float density = PixelsPerPoint(event.motion.windowID);
-            _Kit.MouseMoved(_Context);
+            MCRmlKit::MouseMoved(_Context);
             _Context.ProcessMouseMove(Pixel(event.motion.x, density), Pixel(event.motion.y, density), modifiers);
             return true;
         }
@@ -684,7 +684,7 @@ bool MCRmlLayer::HandleDeckEvent(const SDL_Event& event)
             }
 
             const float density = PixelsPerPoint(event.motion.windowID);
-            _Kit.MouseMoved(_Context);
+            MCRmlKit::MouseMoved(_Context);
             _Context.ProcessMouseMove(Pixel(event.motion.x, density), Pixel(event.motion.y, density), modifiers);
             return _PressHolder == MCPressHolder::Deck ||
                    (_PressHolder == MCPressHolder::None && _Context.IsMouseInteracting());

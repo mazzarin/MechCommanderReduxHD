@@ -187,6 +187,7 @@ namespace MCMapPictures
                 return std::nullopt;
             }
 
+            // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): from_chars is given the end
             const std::from_chars_result read = std::from_chars(text.data(), end, value);
             return read.ec == std::errc{} && read.ptr == end ? std::optional<int32_t>(value) : std::nullopt;
         }
@@ -393,8 +394,8 @@ namespace MCMapPictures
             while (true)
             {
                 const size_t comma = line.find(',', from);
-                fields.emplace_back(
-                    Trimmed(line.substr(from, comma == std::string_view::npos ? line.npos : comma - from)));
+                fields.emplace_back(Trimmed(
+                    line.substr(from, comma == std::string_view::npos ? std::string_view::npos : comma - from)));
 
                 if (comma == std::string_view::npos)
                 {

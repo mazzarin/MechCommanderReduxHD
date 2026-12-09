@@ -343,7 +343,7 @@ namespace
                 const std::string sentence = LoadGameString(game.Id, game.Length);
                 const size_t mark = sentence.find(NameMark);
 
-                if (sentence.empty() || mark == sentence.npos)
+                if (sentence.empty() || mark == std::string::npos)
                 {
                     return !sentence.empty() && text == sentence;
                 }
@@ -503,8 +503,8 @@ MCChatView::MCLine MCChatView::LineOf(std::string_view text, const std::optional
     const std::string nameEnd = std::format("{}{}", NameEnd, ColourCode);
 
     const size_t split = text.find(nameEnd);
-    const bool said = text.starts_with(ColourCode) && text.size() > ColourCode.size() && split != text.npos &&
-                      split + nameEnd.size() < text.size();
+    const bool said = text.starts_with(ColourCode) && text.size() > ColourCode.size() &&
+                      split != std::string_view::npos && split + nameEnd.size() < text.size();
     // Port-only (hotfix 0.8.1): a player's line whose sayer the room hadn't numbered (no player's colour) is still
     // theirs, the name in no player's colour.
     const std::optional<int32_t> number = !said ? std::nullopt

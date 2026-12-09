@@ -471,6 +471,7 @@ std::vector<std::shared_ptr<MCLogMech>> MCMechBay::ForceToRepair()
 
 bool MCMechBay::RepairEach(const std::vector<std::shared_ptr<MCLogMech>>& mechs)
 {
+    // NOLINTNEXTLINE(readability-use-anyofallof): each mech leaves the drop as it's tried
     for (const std::shared_ptr<MCLogMech>& mech : mechs)
     {
         OutOfDrop(*mech);
@@ -842,7 +843,7 @@ std::optional<MCMechBay::MCFitList> MCMechBay::FitListOf(uint8_t masterID)
 std::vector<size_t> MCMechBay::DamageOrder(std::span<const float> damages)
 {
     std::vector<size_t> order(damages.size());
-    std::iota(order.begin(), order.end(), size_t{0});
+    std::ranges::iota(order, size_t{0});
 
     // The original's exchange sort: each place swaps in every later one of lower damage, as it is found.
     for (size_t i = 0; i + 1 < order.size(); ++i)

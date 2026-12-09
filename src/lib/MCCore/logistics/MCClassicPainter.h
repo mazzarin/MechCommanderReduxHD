@@ -111,7 +111,8 @@ public:
     /// <paramref name="y"/>) drawn <paramref name="extra"/> wider, its rows <paramref name="band"/>'s (from the picture's
     /// top): its part left of the slice, the slice repeated across the extra width, then its rest from the slice on.
     /// </summary>
-    void PictureWidened(int x, int y, int width, int height, std::string_view source, int extra, const MCBand& band);
+    void PictureWidened(int x, int y, int width, int height, std::string_view source, int extra,
+                        const MCBand& band) const;
     /// <summary>
     /// Port-only: a slice of a picture (a stretch alike across from <see cref="SliceLeft"/>) repeated across
     /// <see cref="Extra"/> pixels, what's right of it moved right as much.
@@ -129,7 +130,7 @@ public:
     /// <paramref name="stretches"/> (left to right; one with no extra width leaves the picture whole there).
     /// </summary>
     void PictureStretched(int x, int y, int width, int height, std::string_view source, int top, int bottom,
-                          std::span<const MCStretch> stretches);
+                          std::span<const MCStretch> stretches) const;
     /// <summary>
     /// Port-only: a page's picture <paramref name="width"/> x <paramref name="height"/> at (0, 0) drawn
     /// <paramref name="extra"/> wider, band by band (<see cref="PictureWidened"/>); with no extra width, whole as 1998

@@ -150,12 +150,6 @@ namespace
         return player != nullptr ? player->Name : game->PlayerName;
     }
 
-    /// <summary><paramref name="text"/>'s bytes and length, for a log line's %.*s.</summary>
-    int Length(std::string_view text)
-    {
-        return static_cast<int>(text.size());
-    }
-
     /// <summary>The words a log line says <paramref name="answer"/> in.</summary>
     std::string_view AnswerWords(MCCoopAnswer answer)
     {
@@ -458,7 +452,8 @@ bool MCCoopSession::HostNew(std::string_view startFile)
 
     if (game == nullptr || !game->IsHost || GlobalLog() == nullptr)
     {
-        SDL_Log("Co-op: a new campaign (%.*s) is hosted by a room's host alone", Length(startFile), startFile.data());
+        SDL_Log("Co-op: a new campaign (%.*s) is hosted by a room's host alone", static_cast<int>(startFile.size()),
+                startFile.data());
         return false;
     }
 
@@ -468,7 +463,8 @@ bool MCCoopSession::HostNew(std::string_view startFile)
 
     if (!campaign.Seat(MCCoopSeatKey(campaign.Id), OwnName(), OwnId()).has_value() || !campaign.DealStart(startFile))
     {
-        SDL_Log("Co-op: a new campaign's start file %.*s wasn't dealt", Length(startFile), startFile.data());
+        SDL_Log("Co-op: a new campaign's start file %.*s wasn't dealt", static_cast<int>(startFile.size()),
+                startFile.data());
         return false;
     }
 
@@ -479,7 +475,7 @@ bool MCCoopSession::HostNew(std::string_view startFile)
     session._StartFile = startFile;
     session._Fresh = true;
     session.Campaign = std::move(campaign);
-    SDL_Log("Co-op: new campaign %s hosted from %.*s", session.Campaign.Id.c_str(), Length(startFile),
+    SDL_Log("Co-op: new campaign %s hosted from %.*s", session.Campaign.Id.c_str(), static_cast<int>(startFile.size()),
             startFile.data());
     return session.Commit() && session.ChooseMission();
 }
@@ -490,7 +486,8 @@ bool MCCoopSession::HostKept(std::string_view id)
 
     if (game == nullptr || !game->IsHost || GlobalLog() == nullptr)
     {
-        SDL_Log("Co-op: a kept campaign (%.*s) is hosted by a room's host alone", Length(id), id.data());
+        SDL_Log("Co-op: a kept campaign (%.*s) is hosted by a room's host alone", static_cast<int>(id.size()),
+                id.data());
         return false;
     }
 
@@ -498,7 +495,7 @@ bool MCCoopSession::HostKept(std::string_view id)
 
     if (!kept.has_value())
     {
-        SDL_Log("Co-op: campaign %.*s isn't hosted: %s", Length(id), id.data(), kept.error().c_str());
+        SDL_Log("Co-op: campaign %.*s isn't hosted: %s", static_cast<int>(id.size()), id.data(), kept.error().c_str());
         return false;
     }
 
@@ -534,8 +531,8 @@ bool MCCoopSession::HostInRoom(std::string_view startFile, const std::optional<s
     if (game == nullptr || !game->IsHost || logistics == nullptr || !logistics->Room.Made())
     {
         const std::string_view hosted = kept.has_value() ? std::string_view(*kept) : startFile;
-        SDL_Log("Co-op: HOST GAME's co-op campaign (%.*s) waits for a room this game hosts", Length(hosted),
-                hosted.data());
+        SDL_Log("Co-op: HOST GAME's co-op campaign (%.*s) waits for a room this game hosts",
+                static_cast<int>(hosted.size()), hosted.data());
         return false;
     }
 
@@ -996,7 +993,7 @@ bool MCCoopSession::PutOwnSeatIn()
 
     session.Campaign.Seats[*own].Company = std::move(*company);
     session.Campaign.Seats[*own].Company.SwapWith(*logistics);
-    session.OwnSeatIn = *own;
+    session.OwnSeatIn = own;
     session._SeatLogistics = logistics;
     session._Played = true;
     // A planning's drops are its own: the other players' told again as they place their units.
@@ -1403,10 +1400,10 @@ void MCCoopSession::TakeOrder(uint32_t from, const MCCoopOrder& order)
             KeepArrivals(std::move(before), session.Campaign.Seats[*seat].Company);
         }
 
+        const std::string_view words = AnswerWords(answer);
         SDL_Log("Co-op: player %u's order %u (operation %u on %d, %d, x%d, place %u, setting %d) on seat %zu: %.*s",
                 from, order.Number, static_cast<uint32_t>(order.Op), order.Index, order.Other, order.Count,
-                static_cast<uint32_t>(order.Place), order.Value, *seat, Length(AnswerWords(answer)),
-                AnswerWords(answer).data());
+                static_cast<uint32_t>(order.Place), order.Value, *seat, static_cast<int>(words.size()), words.data());
         MCDeploy::Changed();
     }
 
@@ -1479,8 +1476,8 @@ void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const u
     {
         OrdersAnswered = head.Order;
         LastAnswer = head.Answer;
-        SDL_Log("Co-op: order %u answered: %.*s", head.Order, Length(AnswerWords(head.Answer)),
-                AnswerWords(head.Answer).data());
+        const std::string_view words = AnswerWords(head.Answer);
+        SDL_Log("Co-op: order %u answered: %.*s", head.Order, static_cast<int>(words.size()), words.data());
     }
 
     MCDeploy::Changed();
@@ -1977,7 +1974,7 @@ void MCCoopSession::Gather(MCCoopAfterMission& after)
 
     const std::vector<size_t> turns = MCCoopCampaign::DealInTurn(after.Finishers, after.DealTurn, things);
     size_t turn = 0;
-    const auto next = [&turns, &turn]() -> std::optional<size_t>
+    const auto next = [&turns, &turn] -> std::optional<size_t>
     { return turn < turns.size() ? std::optional(turns[turn++]) : std::nullopt; };
 
     for (const auto& [id, count] : salvage.Parts)

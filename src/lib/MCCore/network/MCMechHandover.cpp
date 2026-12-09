@@ -60,7 +60,7 @@ namespace MCMechHandover
     std::vector<MCHanded> Plan(std::span<const int32_t> parts, std::span<const MCTaker> takers)
     {
         std::vector<size_t> order(takers.size());
-        std::iota(order.begin(), order.end(), size_t{0});
+        std::ranges::iota(order, size_t{0});
         std::ranges::sort(order, {},
                           [&takers](size_t taker) { return std::pair(takers[taker].Units, takers[taker].Player); });
 

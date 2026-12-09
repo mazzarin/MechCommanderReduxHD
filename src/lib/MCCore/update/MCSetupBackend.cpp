@@ -184,7 +184,7 @@ namespace
     {
         return [&download, stop](uint64_t bytes)
         {
-            const std::lock_guard lock(download.Mutex);
+            const std::scoped_lock lock(download.Mutex);
             download.Received += bytes;
             return !stop.stop_requested();
         };
@@ -425,7 +425,7 @@ namespace
             std::string error;
 
             {
-                const std::lock_guard lock(_Download->Mutex);
+                const std::scoped_lock lock(_Download->Mutex);
                 received = _Download->Received;
                 finished = _Download->Finished;
                 error = _Download->Error;
@@ -544,7 +544,7 @@ namespace
                 {
                     const auto done = swaps ? FetchFiles(folder, program, sources, *download, stop)
                                             : FetchSetup(folder, program, sources, runnable, *download, stop);
-                    const std::lock_guard lock(download->Mutex);
+                    const std::scoped_lock lock(download->Mutex);
                     download->Finished = true;
 
                     if (!done)

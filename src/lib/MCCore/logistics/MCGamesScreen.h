@@ -43,7 +43,7 @@ public:
     void SetChoices(const MCHost& host);
 
     /// <summary>HOST GAME, as a click would.</summary>
-    void PressHost();
+    void PressHost() const;
 
     /// <summary>
     /// The game's name the window offers player <paramref name="player"/> ("Fox's game"; "Player's game" for none), and
@@ -267,7 +267,7 @@ private:
     /// A listed game's map, sent as its own name (<paramref name="written"/>, its LongMissionName), by the name this
     /// game's menus show it by (MCShownMapName), as the shared catalogue of this game's maps knows them.
     /// </summary>
-    std::string ShownMap(std::string_view written);
+    static std::string ShownMap(std::string_view written);
 
     /// <summary>Hosts as <paramref name="host"/> says: HOST GAME's window hidden, the host begun.</summary>
     void BeginHost(const MCHostWindow::MCHost& host);

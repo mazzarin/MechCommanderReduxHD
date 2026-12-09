@@ -633,7 +633,7 @@ auto MCMinimap::DrawObjects() -> void
 
         if (ShowRanges && mover)
         {
-            DrawSensorRange(*this, *(obj.get()), xPos, yPos, homeAlignment, tagged != 0);
+            DrawSensorRange(*this, *obj, xPos, yPos, homeAlignment, tagged != 0);
         }
     }
 
@@ -653,7 +653,7 @@ auto MCMinimap::DrawObjects() -> void
 
         if (ShowRanges)
         {
-            DrawSensorRange(*this, *(obj.get()), xPos, yPos, homeAlignment, true);
+            DrawSensorRange(*this, *obj, xPos, yPos, homeAlignment, true);
         }
     }
 

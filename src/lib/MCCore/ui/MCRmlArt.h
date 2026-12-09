@@ -225,10 +225,11 @@ namespace MCRmlArt
     };
 
     /// <summary>
-    /// The picture <paramref name="source"/> names, with its HD copy when <paramref name="hd"/> says and the pack has one;
+    /// The picture <paramref name="source"/> names, with its HD copy when <paramref name="look"/> says and the pack has one;
     /// why not, for a source that isn't a picture's or one the game can't read.
     /// </summary>
-    std::expected<MCRmlRecorder::MCLoaded, std::string> Load(std::string_view source, MCHd hd, const MCRmlFiles& files);
+    std::expected<MCRmlRecorder::MCLoaded, std::string> Load(std::string_view source, MCHd look,
+                                                             const MCRmlFiles& files);
 
     /// <summary>The HD copy's path for the app's picture <paramref name="path"/> (<c>art/stone.png</c>: <c>art/hd/stone.png</c>).</summary>
     std::string HdPath(std::string_view path);
@@ -271,18 +272,19 @@ namespace MCRmlArt
     };
 
     /// <summary>
-    /// Reads <paramref name="sources"/> ahead (with their HD copies as <paramref name="hd"/> says), as <see cref="Load"/>
+    /// Reads <paramref name="sources"/> ahead (with their HD copies as <paramref name="look"/> says), as <see cref="Load"/>
     /// would make them: those not drawn yet (since RmlUi last let go of its pictures) nor being read; an outline
     /// (<c>unit:</c>, drawn at its first draw) has its colours read. The game's thread's.
     /// </summary>
-    std::shared_ptr<MCPicturesAhead> ReadAhead(std::span<const std::string> sources, MCHd hd, const MCRmlFiles& files);
+    std::shared_ptr<MCPicturesAhead> ReadAhead(std::span<const std::string> sources, MCHd look,
+                                               const MCRmlFiles& files);
 
     /// <summary>
     /// Port-only (the WIP 14 review): whether <paramref name="sources"/> draw without a read on the game's thread: each
     /// drawn already (RmlUi has it), or read ahead and made (its read moved on a step first); an outline once its
     /// colours are in. One neither drawn nor being read isn't (<see cref="ReadAhead"/> starts it). The game's thread's.
     /// </summary>
-    bool Drawable(std::span<const std::string> sources, MCHd hd);
+    bool Drawable(std::span<const std::string> sources, MCHd look);
 
     /// <summary>
     /// The pictures <paramref name="root"/> and the elements in it draw, as RmlUi names them to <see cref="Load"/>: an

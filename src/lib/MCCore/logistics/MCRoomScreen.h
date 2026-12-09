@@ -102,19 +102,19 @@ public:
     MCCoopRoomView& Coop() { return _Coop; }
 
     /// <summary>What a player's presses do (and the tests'): each the model's action, as a click would.</summary>
-    void PressBegin();
+    void PressBegin() const;
     /// <summary>The host's LET IN (the foot's button while anyone waits on MCO, in BEGIN PLANNING's place).</summary>
-    void PressLetIn();
+    void PressLetIn() const;
     void PressLeave();
-    void PressJoin(uint32_t playerId, int8_t team);
+    static void PressJoin(uint32_t playerId, int8_t team);
     /// <summary>A card dropped on team <paramref name="team"/>'s place <paramref name="slot"/> (no team: the pool).</summary>
     void Drop(uint32_t playerId, int8_t team, int8_t slot);
     /// <summary>The host's typed points for team <paramref name="team"/> (commas allowed), as the box takes them.</summary>
-    void TypePoints(int8_t team, std::string_view typed);
+    static void TypePoints(int8_t team, std::string_view typed);
     /// <summary>The host's tech base switch for team <paramref name="team"/>.</summary>
     void PickTechBase(int8_t team, int8_t techBase);
     /// <summary>A chat line sent, to the player's team or to all, as ENTER in the chat's box sends it.</summary>
-    void Say(std::string_view text, bool toTeam);
+    static void Say(std::string_view text, bool toTeam);
     void PressChooseMap();
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): CHOOSE CAMPAIGN, which a room of two or three
@@ -124,8 +124,8 @@ public:
     /// when it can't be. Nothing otherwise.
     /// </summary>
     void PressChooseCampaign();
-    void PressOptions();
-    void PressUpdate();
+    static void PressOptions();
+    static void PressUpdate();
     /// <summary>
     /// Port-only (Redux HD; SPEC-mco-hosting.md's "REMOVE"): the host's REMOVE on another player's card (a right-click
     /// on it, or Enter with the keys on it), asked first: "Remove Ann from the game? They can't come back for 10
@@ -219,7 +219,7 @@ private:
     /// Port-only (Redux HD): the foot's line while anyone waits on MCO (<paramref name="waiting"/>): who waits, or for
     /// the host whom LET IN waits for to get ready, or that it failed; empty while no one waits.
     /// </summary>
-    std::string McoLine(const std::vector<MCMcoSeats::MCWaiting>& waiting) const;
+    static std::string McoLine(const std::vector<MCMcoSeats::MCWaiting>& waiting);
     /// <summary>The host's switches and points boxes set from the model (not a box being typed in).</summary>
     void ShowControls();
     /// <summary>Port-only (Redux HD): REMOVE's question for <paramref name="name"/>, its REMOVE running <paramref name="remove"/>.</summary>

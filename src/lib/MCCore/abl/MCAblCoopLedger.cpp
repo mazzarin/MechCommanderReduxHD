@@ -213,6 +213,7 @@ namespace
             // A routine sorted twice is a mistake in the lists above (made a compile error by the constexpr).
             if (entry.Sort != MCCoopSort::Unsorted)
             {
+                // NOLINTNEXTLINE(bugprone-std-exception-baseclass): constexpr: a compile error, never thrown
                 throw "a routine sorted twice";
             }
 

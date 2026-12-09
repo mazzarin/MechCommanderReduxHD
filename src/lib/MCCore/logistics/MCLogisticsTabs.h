@@ -199,12 +199,12 @@ public:
     /// 4.9-9.2 ms on the game's thread on the M4 Pro, 28 Nov), as RmlUi names them: read ahead with the screen's hidden
     /// ones (MCRmlScreen::LaterPictures). The units' outlines are drawn at their first draw.
     /// </summary>
-    std::vector<std::string> PicturesAhead() const;
+    static std::vector<std::string> PicturesAhead();
     /// <summary>
     /// Port-only (the WIP 15 review): the pictures the store's and the INVENTORY's lists draw at kind
     /// <paramref name="kind"/> (<see cref="PicturesAhead"/>'s part for it; the units' kinds only their parts' dot).
     /// </summary>
-    std::vector<std::string> PicturesOf(MCKind kind) const;
+    static std::vector<std::string> PicturesOf(MCKind kind);
     /// <summary>The store's kind the INVENTORY's switch at <paramref name="stock"/> chooses (one choice on both).</summary>
     static MCKind KindOf(MCStock stock);
     /// <summary>The tab left (or the screen hidden): a deal or a drag dropped, nothing kept.</summary>
@@ -450,14 +450,15 @@ private:
     /// </summary>
     template <class T> bool Acted(const MCPlanningActions::MCActed<T>& acted, const MCThing& thing);
     /// <summary>A co-op guest's REFIT ALL or REFIT FORCE: its question asked first, the answer its one order.</summary>
-    void GuestRefit(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const std::string& heading, bool force);
+    static void GuestRefit(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const std::string& heading,
+                           bool force);
     /// <summary>The refit window's text: the price of the store's parts, then what comes off (MCMechBay::PlanRefit's).</summary>
-    std::string RefitQuestion(const MCMechBay::MCRefitPlan& plan, bool force) const;
+    static std::string RefitQuestion(const MCMechBay::MCRefitPlan& plan, bool force);
     /// <summary>
     /// 1998's refit question's lines, what the spares didn't mend: a part a line, or the force's a 'Mech a line with its
     /// parts after its name.
     /// </summary>
-    std::vector<std::string> MissingLines(const std::vector<MCMechBay::MCRefitDrop>& missing, bool force) const;
+    static std::vector<std::string> MissingLines(const std::vector<MCMechBay::MCRefitDrop>& missing, bool force);
 
     /// <summary>The thing a card at <paramref name="place"/> <paramref name="index"/> stands for.</summary>
     std::optional<MCThing> ThingAt(MCPlace place, size_t index) const;
@@ -625,7 +626,7 @@ private:
     bool _CanRefitForce = false;
 
     /// <summary>A force 'Mech's or a stored one's first line, as its card's: a callsign, or its chassis.</summary>
-    std::string MechName(const MCLogMech& mech) const;
+    static std::string MechName(const MCLogMech& mech);
     /// <summary>
     /// REFIT ALL and REFIT FORCE (the user's, 27 Nov): <paramref name="mechs"/>' damaged weapons and equipment, in
     /// order, from the spares, else bought from the store, else taken off (MCMechBay::PlanRefit). Nothing to buy or

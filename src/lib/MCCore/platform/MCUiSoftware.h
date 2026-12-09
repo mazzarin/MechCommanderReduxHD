@@ -55,13 +55,13 @@ private:
     /// <summary>The renderer's copy of <paramref name="texture"/>, made the first time it's drawn.</summary>
     std::expected<std::reference_wrapper<SDL_Texture>, std::string> TextureOf(const MCUiTexture& texture);
     /// <summary>
-    /// The renderer's copy of <paramref name="source"/> of <paramref name="texture"/> scaled to <paramref name="width"/>
+    /// The renderer's copy of <paramref name="source"/> of <paramref name="picture"/> scaled to <paramref name="width"/>
     /// x <paramref name="height"/> as SDL scales it (SDL_ScaleSurface, nearest or smooth as the picture asks), made the
     /// first time it's drawn so: copied whole texel for texel after, as SDL draws a scaled copy it cuts (scaled whole,
     /// then cut), so the same pixels, without scaling the whole each time.
     /// </summary>
     std::expected<std::reference_wrapper<SDL_Texture>, std::string> ScaledOf(
-        const std::shared_ptr<const MCUiTexture>& texture, const SDL_Rect& source, int width, int height);
+        const std::shared_ptr<const MCUiTexture>& picture, const SDL_Rect& source, int width, int height);
     /// <summary>A picture of <paramref name="width"/> x <paramref name="height"/> and its renderer, made anew.</summary>
     std::expected<void, std::string> MakePicture(int width, int height);
     /// <summary>

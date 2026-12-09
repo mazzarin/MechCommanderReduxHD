@@ -77,7 +77,7 @@ public:
     void Fit(Rml::Context& context);
 
     /// <summary>The mouse moved: the focus's ring goes until the next key (RmlUi's <c>:focus-visible</c>).</summary>
-    void MouseMoved(Rml::Context& context);
+    static void MouseMoved(Rml::Context& context);
 
     /// <summary>The refusal's sound (a drop that doesn't fit, a part that can't go there).</summary>
     void Refuse();
@@ -119,7 +119,7 @@ private:
     /// Page Up and Page Down scroll its lines a page; Up from the box goes into the lines, Up and Down a line at a time,
     /// Down from the newest back to the box.
     /// </summary>
-    void OnChatKey(Rml::Event& event);
+    static void OnChatKey(Rml::Event& event);
     void OnMouseDown(Rml::Event& event);
     /// <summary>The wheel over a list of whole lines: a line a notch, RmlUi's own scroll skipped.</summary>
     void OnWheel(Rml::Event& event);
@@ -131,7 +131,7 @@ private:
     /// </summary>
     bool StepSlider(Rml::Element& steps, int step);
     /// <summary>Makes <paramref name="choice"/> the choice of <paramref name="control"/>, its look and its change event.</summary>
-    void Choose(Rml::Element& control, int choice, bool tell);
+    static void Choose(Rml::Element& control, int choice, bool tell);
     /// <summary>
     /// Port-only (hotfix 0.8.1): <paramref name="element"/>'s text to copy (its data-copy) on the clipboard, the element
     /// marked copied for a moment, with a button's press; whether it had any.
@@ -141,7 +141,7 @@ private:
     /// Port-only (hotfix 0.8.1): <paramref name="chat"/> kept at its foot as lines come, unless the player scrolled it
     /// up from there (its foot as last laid out).
     /// </summary>
-    void Stick(MCChat& chat);
+    static void Stick(MCChat& chat);
 
     MCSound _Sound;
     /// <summary>Port-only, for the tests (<see cref="KeepPlayed"/>): off in the game, so the list doesn't grow.</summary>

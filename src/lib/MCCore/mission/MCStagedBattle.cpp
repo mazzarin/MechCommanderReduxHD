@@ -280,7 +280,7 @@ volley 2545:5
 
         for (const auto part : std::views::split(names, ','))
         {
-            named = named || name.find(std::string_view(part.begin(), part.end())) != std::string_view::npos;
+            named = named || name.contains(std::string_view(part.begin(), part.end()));
         }
 
         return named;
@@ -1571,7 +1571,7 @@ struct MCStagedBattle::MCState
     }
 
     // Before --showcase-walk's frame the force walks at the target instead: nothing is in sight yet.
-    void WalkAllAt(const std::shared_ptr<MCMover>& at)
+    static void WalkAllAt(const std::shared_ptr<MCMover>& at)
     {
         for (const std::shared_ptr<MCMover>& mover : LiveLance())
         {
@@ -1599,7 +1599,7 @@ struct MCStagedBattle::MCState
     }
 
     // From --showcase-contact's frame until the walk's end the force stands.
-    void HaltAll()
+    static void HaltAll()
     {
         for (const std::shared_ptr<MCMover>& mover : LiveLance())
         {
@@ -1733,7 +1733,7 @@ struct MCStagedBattle::MCState
 
     // The bar a worn mech is to be down to by a frame (see WearShooters): full at the wear's start, WearEndBar at its
     // end (an endless wear's stays full).
-    float WearBar(const MCBattleEvent& wear, int32_t frame)
+    static float WearBar(const MCBattleEvent& wear, int32_t frame)
     {
         const int64_t span = std::max<int64_t>(static_cast<int64_t>(WearUntil(wear)) - wear.Frame, 1);
         const float progress =
@@ -1822,7 +1822,7 @@ struct MCStagedBattle::MCState
 
     // How long before staged damage of a kind is due its fire starts, and its shooters are sent at its mech (FireFor).
     static int32_t LeadFor(char kind) { return kind == 'd' ? DieLeadFrames : FireLeadFrames; }
-    int32_t ApproachFor(char kind) { return LeadFor(kind) + ApproachFrames - FireLeadFrames; }
+    static int32_t ApproachFor(char kind) { return LeadFor(kind) + ApproachFrames - FireLeadFrames; }
 
     // The units held for staged damage still to land (part ids; see FireFor): wearing fire leaves them be, so they have
     // their weapons for it.

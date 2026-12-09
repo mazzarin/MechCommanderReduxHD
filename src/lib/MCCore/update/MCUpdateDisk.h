@@ -137,7 +137,7 @@ public:
     bool WriteAt(uint64_t at, std::span<const char> bytes);
 
     /// <summary>Reads as many bytes as <paramref name="bytes"/> holds from <paramref name="at"/>; false when they can't all be.</summary>
-    bool ReadAt(uint64_t at, std::span<char> bytes);
+    bool ReadAt(uint64_t at, std::span<char> bytes) const;
 
     /// <summary>Closes it; false when that fails (logged: what was written may not all be there).</summary>
     bool Close();

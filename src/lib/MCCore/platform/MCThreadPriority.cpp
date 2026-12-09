@@ -9,7 +9,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-#elif defined(__APPLE__)
+#elifdef __APPLE__
 #include <pthread/qos.h>
 #endif
 
@@ -17,7 +17,7 @@ MCThreadPriority MCCurrentThreadPriority()
 {
 #ifdef _WIN32
     return {GetThreadPriority(GetCurrentThread())};
-#elif defined(__APPLE__)
+#elifdef __APPLE__
     return {static_cast<int32_t>(qos_class_self())};
 #else
     return {};
@@ -39,7 +39,7 @@ bool MCSetCurrentThreadPriority(MCThreadPriority like, bool below)
                              ? THREAD_PRIORITY_HIGHEST
                              : std::max(like.Value - 1, THREAD_PRIORITY_LOWEST);
     return SetThreadPriority(GetCurrentThread(), priority) != 0;
-#elif defined(__APPLE__)
+#elifdef __APPLE__
     const auto likeClass = static_cast<qos_class_t>(like.Value);
 
     // The classes' numbers rise with their priority (user-interactive's above default's, utility's below).

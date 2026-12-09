@@ -225,6 +225,7 @@ void MCRmlScreen::Unreadable()
     _Error = std::format("the menus' document {} can't be read (the log says why)", _Path);
 }
 
+// NOLINTNEXTLINE(readability-make-member-function-const): a step of Prepare, which takes non-const members
 void MCRmlScreen::LayOut()
 {
     if (const MCOptionalRef<Rml::ElementDocument> document = Document(); document.has_value())
@@ -344,7 +345,7 @@ std::expected<void, std::string> MCRmlScreen::Open()
     return {};
 }
 
-void MCRmlScreen::MakeLetters()
+void MCRmlScreen::MakeLetters() const
 {
     const MCOptionalRef<Rml::ElementDocument> document = Document();
     Rml::FontEngineInterface* const fonts = Rml::GetFontEngineInterface();

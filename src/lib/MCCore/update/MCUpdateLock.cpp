@@ -34,6 +34,7 @@ namespace
 #if defined(__clang__) || defined(__GNUC__)
     __attribute__((format(printf, 1, 2)))
 #endif
+    // NOLINTNEXTLINE(modernize-avoid-variadic-functions): printf-style, checked by the format attribute
     void Note(const char* format, ...)
     {
         va_list arguments;

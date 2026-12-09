@@ -105,7 +105,9 @@ namespace
 
     enum class MCEventKind : uint16_t
     {
-        Phase = 1,
+        /// <summary>A slot not written yet (a black box starts zeroed).</summary>
+        None = 0,
+        Phase,
         MessageIn,
         MessageOut,
         PlayerLost,
@@ -514,8 +516,8 @@ namespace
 
         if (const int32_t result = file.Create(MCFileSystem::SettingsToWrite(StateFile)); result != 0)
         {
-            SDL_Log("Reports: cannot create %s (%#x); what was sent isn't kept", StateFile.data(),
-                    static_cast<uint32_t>(result));
+            SDL_Log("Reports: cannot create %.*s (%#x); what was sent isn't kept", static_cast<int>(StateFile.size()),
+                    StateFile.data(), static_cast<uint32_t>(result));
             return;
         }
 
@@ -982,6 +984,8 @@ namespace
                 case MCEventKind::LoadRefused:
                     lines.push_back(std::format("{:.1f}s load refused: {}", seconds,
                                                 RefusalName(static_cast<MCLoadRefusal>(event.Value))));
+                    break;
+                case MCEventKind::None:
                     break;
             }
         }

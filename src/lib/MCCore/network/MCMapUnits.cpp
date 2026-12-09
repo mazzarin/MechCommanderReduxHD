@@ -83,7 +83,7 @@ namespace
     std::vector<size_t> MissionOrder(const std::vector<MCUnitSlot>& units)
     {
         std::vector<size_t> order(units.size());
-        std::iota(order.begin(), order.end(), size_t{0});
+        std::ranges::iota(order, size_t{0});
         std::ranges::stable_sort(order,
                                  [&](size_t left, size_t right)
                                  {

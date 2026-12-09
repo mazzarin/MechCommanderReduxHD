@@ -144,11 +144,11 @@ public:
     void Skip();
 
     /// <summary>The way on (NEXT MISSION, REPLAY MISSION, DONE): out of the mission, unless a rematch is under way.</summary>
-    void MoveOn();
+    void MoveOn() const;
     /// <summary>REMATCH: it goes, and the rematch begins (network/MCRoomEnd.h).</summary>
     void Rematch();
     /// <summary>RETRY (a loss's, beside REPLAY MISSION): the same mission again with the same drop (MCMission::Retry).</summary>
-    void Retry();
+    void Retry() const;
 
     /// <summary>Whether every step of the count is shown (a match's: at once).</summary>
     bool Finished() const;

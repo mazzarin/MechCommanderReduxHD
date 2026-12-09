@@ -61,6 +61,7 @@ namespace
     /// </summary>
     std::unique_ptr<MCRmlMenus>& GameMenus()
     {
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): never destroyed, as its summary says
         static auto* const menus = new std::unique_ptr<MCRmlMenus>();
         return *menus;
     }

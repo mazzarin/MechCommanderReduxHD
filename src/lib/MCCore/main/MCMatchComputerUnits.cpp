@@ -426,7 +426,7 @@ MCThirdSide MCReadThirdSide(MCFitIniFile& mission, bool allied)
 
     if (!side.Ally.has_value())
     {
-        Fatal(0, std::format(" {} is \"{}\" in the Teams Block: \"{}\" or \"{}\" ", MCThirdSideAllyKey, *ally,
+        Fatal(0, std::format(R"( {} is "{}" in the Teams Block: "{}" or "{}" )", MCThirdSideAllyKey, *ally,
                              MCThirdSideAllies[0], MCThirdSideAllies[1]));
     }
 

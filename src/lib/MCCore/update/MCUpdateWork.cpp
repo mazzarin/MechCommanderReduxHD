@@ -269,19 +269,19 @@ void MCUpdateWork::MCProgress::Set(uint64_t received, uint64_t expected)
 
 void MCUpdateWork::MCProgress::Set(const MCProgressReport& report)
 {
-    const std::lock_guard lock(_Mutex);
+    const std::scoped_lock lock(_Mutex);
     _Report = report;
 }
 
 std::pair<uint64_t, uint64_t> MCUpdateWork::MCProgress::Get() const
 {
-    const std::lock_guard lock(_Mutex);
+    const std::scoped_lock lock(_Mutex);
     return {_Report.Received, _Report.Expected};
 }
 
 MCUpdateWork::MCProgressReport MCUpdateWork::MCProgress::Report() const
 {
-    const std::lock_guard lock(_Mutex);
+    const std::scoped_lock lock(_Mutex);
     return _Report;
 }
 
@@ -296,7 +296,7 @@ MCUpdateWork::MCProgressCallback MCUpdateWork::Reporter(MCProgress& progress, st
 
 MCUpdateWork::MCSourceMaker MCUpdateWork::Counted(MCSourceMaker maker, MCProgress& progress)
 {
-    return [maker = std::move(maker), &progress]() -> std::unique_ptr<MCContentStage::MCSource>
+    return [maker = std::move(maker), &progress] -> std::unique_ptr<MCContentStage::MCSource>
     {
         std::unique_ptr<MCContentStage::MCSource> source = maker ? maker() : nullptr;
         return source != nullptr ? std::make_unique<MCCountedSource>(std::move(source), progress) : nullptr;
@@ -335,7 +335,7 @@ MCUpdateWork::MCWorkThread::MCWorkThread(std::string name, std::function<void(MC
               body(context);
 
               {
-                  const std::lock_guard lock(_Mutex);
+                  const std::scoped_lock lock(_Mutex);
                   _Finished = true;
               }
 
@@ -352,7 +352,7 @@ MCUpdateWork::MCWorkThread::~MCWorkThread()
 
 bool MCUpdateWork::MCWorkThread::Finished() const
 {
-    const std::lock_guard lock(_Mutex);
+    const std::scoped_lock lock(_Mutex);
     return _Finished;
 }
 

@@ -32,13 +32,13 @@ std::expected<std::string, std::string> MCSignedFile::Open(std::string_view enve
     static_assert(std::tuple_size_v<MCPublicKey> == crypto_sign_ed25519_PUBLICKEYBYTES);
 
     return Read("signed file",
-                [&]()
+                [&]
                 {
                     const MCJson json = Object(envelope);
 
                     if (const std::string found = Text(json, PayloadTypeKey); found != type)
                     {
-                        Fail("holds a \"{}\", not a \"{}\"", found, type);
+                        Fail(R"(holds a "{}", not a "{}")", found, type);
                     }
 
                     const std::vector<uint8_t> payload = Base64(Text(json, PayloadKey), PayloadKey);
@@ -95,7 +95,7 @@ std::string MCSignedFile::Envelope(std::string_view type, std::string_view paylo
 
 std::optional<MCSignedFile::MCPublicKey> MCSignedFile::KeyFromBase64(std::string_view text)
 {
-    const auto bytes = Read("key", [&]() { return Base64(text, "key"); });
+    const auto bytes = Read("key", [&] { return Base64(text, "key"); });
 
     if (!bytes || bytes->size() != std::tuple_size_v<MCPublicKey>)
     {

@@ -381,7 +381,7 @@ namespace
     /// </summary>
     bool FoldersFor(MCUpdateDisk& disk, std::string_view name, const std::filesystem::path& path)
     {
-        return name.find('/') == std::string_view::npos || disk.MakeFolders(path.parent_path());
+        return !name.contains('/') || disk.MakeFolders(path.parent_path());
     }
 
     /// <summary>
@@ -1270,16 +1270,16 @@ MCProgramSwap::MCResult MCProgramSwap::Recover(MCUpdateDisk& disk, const std::fi
 
     if (gone.empty())
     {
-        if (const auto in = PutIn(disk, noLinks, gameFolder, journal, platform); in)
+        const auto in = PutIn(disk, noLinks, gameFolder, journal, platform);
+
+        if (in)
         {
             SDL_Log("Updater: build %llu's program update, stopped midway, is finished",
                     static_cast<unsigned long long>(journal.Build));
             return {.Outcome = MCOutcome::Finished};
         }
-        else
-        {
-            gone = in.error();
-        }
+
+        gone = in.error();
     }
 
     if (const std::string notBack = PutBack(disk, noLinks, gameFolder, journal); !notBack.empty())

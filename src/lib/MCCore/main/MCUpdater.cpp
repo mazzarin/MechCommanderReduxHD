@@ -290,11 +290,11 @@ namespace
         SharedHdChosen = false;
         ChangeSets.clear();
         HdInChange = false;
-        SetsEnd.reset();
+        SetsEnd = nullptr;
         SetsFailure.reset();
         LookAfterSets = false;
         SetsToldProgress = {};
-        PackagesRecorded.reset();
+        PackagesRecorded = nullptr;
     }
 
     /// <summary>Who chose the HD art's size, as the copy keeps it on <paramref name="disk"/> (the machine's without a choice kept).</summary>

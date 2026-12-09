@@ -102,9 +102,9 @@ public:
     /// <summary>The CLASSIC values and events put in the room's model.</summary>
     void Bind(MCRmlModel& model);
     /// <summary>The RP box of <paramref name="team"/>, the host's, typed in.</summary>
-    void TypedPoints(int8_t team, const std::string& typed);
+    void TypedPoints(int8_t team, const std::string& typed) const;
     /// <summary>A chat line sent from the chat's box: to the team while TEAM is pressed in.</summary>
-    void Said(const std::string& line);
+    void Said(const std::string& line) const;
     /// <summary>The RP boxes' ids (<paramref name="at"/> 0 for team 1).</summary>
     static const char* PointsId(size_t at);
     /// <summary>As the room opens: on its chat, as release 12's did.</summary>
@@ -146,7 +146,7 @@ private:
     void PressOption(int x, int y, int step);
     void PressTab(bool options);
     void PressSpin(int8_t team, int step);
-    void Spin(int8_t team, int step);
+    static void Spin(int8_t team, int step);
     void PressTech(int8_t team, int8_t techBase);
 
     MCRoomScreen& _Screen;

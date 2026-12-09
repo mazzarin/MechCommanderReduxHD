@@ -238,8 +238,7 @@ std::string_view MCRegionName(std::string_view region)
 
 bool MCSocketOffline(std::string_view whyClosed)
 {
-    return std::ranges::any_of(OfflineMarks, [whyClosed](std::string_view mark)
-                               { return whyClosed.find(mark) != std::string_view::npos; });
+    return std::ranges::any_of(OfflineMarks, [whyClosed](std::string_view mark) { return whyClosed.contains(mark); });
 }
 
 // ---- the list ----

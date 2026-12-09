@@ -294,7 +294,7 @@ void MCRoomClassic::Bind(MCRmlModel& model)
 
                     _Screen.PressBegin();
                 });
-    model.Event("c_update", [this](const Rml::VariantList&) { _Screen.PressUpdate(); });
+    model.Event("c_update", [this](const Rml::VariantList&) { MCRoomScreen::PressUpdate(); });
     // MATCH OPTIONS' list: the mouse over it lights the host's setting box under it; a press changes it (or pages the
     // list); the wheel scrolls it a row a notch.
     model.Event("c_opt_move",
@@ -321,19 +321,19 @@ void MCRoomClassic::Bind(MCRmlModel& model)
                 });
 }
 
-void MCRoomClassic::TypedPoints(int8_t team, const std::string& typed)
+void MCRoomClassic::TypedPoints(int8_t team, const std::string& typed) const
 {
     // The host's RP boxes take digits as they're typed, as release 12's did (its MCLogTextObject).
     if (_Hosting && _CanForces)
     {
-        _Screen.TypePoints(team, typed.empty() ? std::string("0") : typed);
+        MCRoomScreen::TypePoints(team, typed.empty() ? std::string("0") : typed);
     }
 }
 
-void MCRoomClassic::Said(const std::string& line)
+void MCRoomClassic::Said(const std::string& line) const
 {
     // TEAM's button pressed in, a player on a team says it to the team (release 12's MCLogChatInput).
-    _Screen.Say(line, _TeamChat && _CanTeamChat);
+    MCRoomScreen::Say(line, _TeamChat && _CanTeamChat);
 }
 
 void MCRoomClassic::OnShow()
@@ -906,7 +906,7 @@ void MCRoomClassic::PressSpin(int8_t team, int step)
 void MCRoomClassic::Spin(int8_t team, int step)
 {
     const int32_t points = std::max(Room().Points(team) + step * SpinStep, 0);
-    _Screen.TypePoints(team, std::to_string(points));
+    MCRoomScreen::TypePoints(team, std::to_string(points));
 }
 
 void MCRoomClassic::PressTech(int8_t team, int8_t techBase)

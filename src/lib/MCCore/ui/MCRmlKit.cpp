@@ -96,7 +96,7 @@ namespace
     constexpr const char* RightHintAttribute = "data-hint-right";
     constexpr const char* GroupHintAttribute = "data-hint-group";
     constexpr std::string_view GroupKeys =
-        "<span class=\"key\">1</span><span class=\"key\">2</span><span class=\"key\">3</span>";
+        R"(<span class="key">1</span><span class="key">2</span><span class="key">3</span>)";
     constexpr std::string_view MouseLeft = "<span class=\"mouse left\"><span class=\"buttons\"></span><span "
                                            "class=\"split\"></span><span class=\"press\"></span></span>";
     constexpr std::string_view MouseRight = "<span class=\"mouse right\"><span class=\"buttons\"></span><span "
@@ -613,7 +613,7 @@ public:
         {
             if (event == Rml::EventId::Keydown)
             {
-                _Kit.OnChatKey(event);
+                MCRmlKit::OnChatKey(event);
             }
 
             return;
@@ -916,6 +916,7 @@ bool MCRmlKit::StepTab(Rml::ElementDocument& document, int step)
     document.QuerySelectorAll(steppers, std::format(".{}[{}]", StepperClass, TabsSwitchAttribute));
     switches.insert(switches.end(), steppers.begin(), steppers.end());
 
+    // NOLINTNEXTLINE(readability-use-anyofallof): the loop steps or chooses the first control
     for (Rml::Element* control : switches)
     {
         if (!control->IsVisible(true) || ChoiceCount(*control) == 0)
@@ -1014,12 +1015,10 @@ void MCRmlKit::OnClick(Rml::Event& event)
                 Play(OffClickSound);
             }
         }
-        else if (Rml::Element* steps = Up(arrow, SliderStepsClass); steps != nullptr)
+        else if (Rml::Element* steps = Up(arrow, SliderStepsClass);
+                 steps != nullptr && !StepSlider(*steps, ArrowStep(*steps, *arrow)))
         {
-            if (!StepSlider(*steps, ArrowStep(*steps, *arrow)))
-            {
-                Play(OffClickSound);
-            }
+            Play(OffClickSound);
         }
 
         return;

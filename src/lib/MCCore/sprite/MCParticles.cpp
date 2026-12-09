@@ -390,6 +390,7 @@ namespace
         int32_t Count(float mean) { return static_cast<int32_t>(std::floor(std::max(mean, 0.0f) + Unit())); }
 
     private:
+        // NOLINTNEXTLINE(bugprone-random-generator-seed): the same dice each mission, on purpose
         std::mt19937 _Engine{DiceSeed};
     };
 
@@ -603,7 +604,7 @@ namespace
         float Y = 0.0f;
         float Z = 0.0f;
         /// <summary>Its frame's outline: its key in State::Outlines.</summary>
-        FrameKey Frame{};
+        FrameKey Frame;
         uint16_t Ramp = 0;
     };
 
@@ -2016,7 +2017,7 @@ auto MCParticles::AddMarks(std::span<const MCMarkPart> parts) -> void
     }
 
     std::vector<uint32_t> order(count);
-    std::iota(order.begin(), order.end(), 0u);
+    std::ranges::iota(order, 0u);
     std::ranges::stable_sort(order, {}, [&depths](uint32_t i) { return depths[i]; });
 
     for (size_t first = 0; first < count;)

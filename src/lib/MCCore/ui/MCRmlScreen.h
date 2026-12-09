@@ -96,7 +96,7 @@ public:
     /// weight they use (a class may set another), and the letters its text has past those a size starts with. For a
     /// screen over the battlefield, made in the load: its first frames are play's, as a page's first show is.
     /// </summary>
-    void MakeLetters();
+    void MakeLetters() const;
 
     /// <summary>Shows the prepared screen, over the layer's others, its focus where the player most likely wants it.</summary>
     void Show();

@@ -19,6 +19,7 @@ namespace
         }
 
         // Without one, its locks fail (as Mbed TLS asks of an init that fails).
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): Mbed TLS holds its mutex as a void*
         mutex->mutex = new (std::nothrow) std::mutex;
 
         if (mutex->mutex == nullptr)
@@ -34,6 +35,7 @@ namespace
             return;
         }
 
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): Mbed TLS holds its mutex as a void*
         delete MutexOf(mutex);
         mutex->mutex = nullptr;
     }

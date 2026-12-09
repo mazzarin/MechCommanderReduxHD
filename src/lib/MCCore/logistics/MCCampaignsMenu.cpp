@@ -53,7 +53,7 @@ namespace
     constexpr std::string_view MeterFormat = "{}%";
     constexpr double WholePercent = 100.0;
 
-    using MCPackageStage = MCMainMenuModel::MCPackageStage;
+    using MCMainMenuModel::MCPackageStage;
 
     /// <summary>
     /// Port-only (SPEC-campaigns.md): the main action's word for a campaign at <paramref name="stage"/>: CONTINUE or NEW

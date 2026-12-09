@@ -144,7 +144,7 @@ private:
         bool InLauncherFolder = false;
         bool InGameFolder = false;
         uintmax_t Bytes = 0;
-        std::filesystem::file_time_type Written{};
+        std::filesystem::file_time_type Written;
         std::optional<MCMatchMap> Read;
 
         /// <summary>Whether it is the same file, unchanged (its packet not compared).</summary>

@@ -335,7 +335,7 @@ namespace
         {
             if (Rml::ElementDocument* document = context.GetDocument(i); document != nullptr && document->IsVisible())
             {
-                shown.push_back(*document);
+                shown.emplace_back(*document);
             }
         }
 

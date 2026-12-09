@@ -84,7 +84,7 @@ namespace
     };
 
     hpatch_BOOL ReadInput(const hpatch_TStreamInput* stream, hpatch_StreamPos_t from, unsigned char* data,
-                          unsigned char* end)
+                          unsigned char* end) // NOLINT(readability-non-const-parameter): HDiffPatch's type
     {
         InputFile& input = *static_cast<InputFile*>(stream->streamImport);
         const auto count = static_cast<std::streamsize>(end - data);
@@ -114,7 +114,7 @@ namespace
     }
 
     hpatch_BOOL ReadWritten(const hpatch_TStreamOutput* stream, hpatch_StreamPos_t from, unsigned char* data,
-                            unsigned char* end)
+                            unsigned char* end) // NOLINT(readability-non-const-parameter): HDiffPatch's type
     {
         OutputFile& output = *static_cast<OutputFile*>(stream->streamImport);
         const auto count = static_cast<size_t>(end - data);

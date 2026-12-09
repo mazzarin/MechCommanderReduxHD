@@ -95,8 +95,7 @@ namespace
     /// </summary>
     std::expected<std::string, std::string> ArtFile(std::string_view name, std::string_view extension = ".tga")
     {
-        if (name.empty() || name.find("..") != std::string_view::npos || name.find(':') != std::string_view::npos ||
-            name.front() == '/' || name.front() == '\\')
+        if (name.empty() || name.contains("..") || name.contains(':') || name.front() == '/' || name.front() == '\\')
         {
             return std::unexpected(std::format("'{}' isn't the name of a picture in the game's art", name));
         }
@@ -230,8 +229,7 @@ namespace
     /// </summary>
     std::expected<std::string, std::string> TerrainFile(std::string_view map)
     {
-        if (map.empty() || map.find("..") != std::string_view::npos ||
-            map.find_first_of(":/\\") != std::string_view::npos)
+        if (map.empty() || map.contains("..") || map.find_first_of(":/\\") != std::string_view::npos)
         {
             return std::unexpected(std::format("'{}' isn't the name of a map", map));
         }
@@ -3681,7 +3679,7 @@ namespace MCRmlArt
         static const std::array<uint8_t, ColorCount> fade = []
         {
             std::array<uint8_t, ColorCount> identity{};
-            std::iota(identity.begin(), identity.end(), uint8_t{0});
+            std::ranges::iota(identity, uint8_t{0});
             const std::expected<std::array<SDL_Color, ColorCount>, std::string> colors = LogisticsOutlineColors();
 
             if (!colors)

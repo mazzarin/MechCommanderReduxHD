@@ -34,6 +34,12 @@ namespace
         return rect.w <= 0 || rect.h <= 0;
     }
 
+    /// <summary>Whether two vertices' colours are one: compared as numbers, not bytes (0 and -0 the same).</summary>
+    bool SameColor(const SDL_FColor& a, const SDL_FColor& b)
+    {
+        return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+    }
+
     int64_t Area(const SDL_Rect& rect)
     {
         return static_cast<int64_t>(rect.w) * static_cast<int64_t>(rect.h);
@@ -362,8 +368,8 @@ namespace
         const auto asA = [vertices, a](int corner)
         {
             const SDL_Vertex& vertex = vertices[static_cast<size_t>(corner)];
-            return std::memcmp(&vertex.color, &vertices[static_cast<size_t>(a)].color, sizeof(SDL_FColor)) == 0 &&
-                   vertex.tex_coord.x >= 0.0f && vertex.tex_coord.x <= 1.0f;
+            return SameColor(vertex.color, vertices[static_cast<size_t>(a)].color) && vertex.tex_coord.x >= 0.0f &&
+                   vertex.tex_coord.x <= 1.0f;
         };
 
         return rightAngle(c) && rightAngle(c2) && asA(a) && asA(b) && asA(c) && asA(c2);
@@ -381,7 +387,7 @@ bool MCUiSdlMakesRectangles(std::span<const SDL_Vertex> vertices)
         const SDL_Vertex& a = vertices[static_cast<size_t>(first)];
         const SDL_Vertex& b = vertices[second];
         return a.position.x == b.position.x && a.position.y == b.position.y && a.tex_coord.x == b.tex_coord.x &&
-               a.tex_coord.y == b.tex_coord.y && std::memcmp(&a.color, &b.color, sizeof(SDL_FColor)) == 0;
+               a.tex_coord.y == b.tex_coord.y && SameColor(a.color, b.color);
     };
 
     MCSdlCorners last = {NoCorner, NoCorner, NoCorner};
@@ -945,7 +951,7 @@ std::expected<void, std::string> MCUiSoftware::DrawOne(const MCUiDraw& draw, con
     // picture drawn only at another size never is (the HD main menu's 4608x1920 painting was copied whole, 33.75 MiB, for
     // its scaled copy alone).
     SDL_Texture* texture = draw.Texture == nullptr ? _White.get() : nullptr;
-    const auto ownSize = [&]() -> std::expected<SDL_Texture*, std::string>
+    const auto ownSize = [&] -> std::expected<SDL_Texture*, std::string>
     {
         if (texture == nullptr)
         {

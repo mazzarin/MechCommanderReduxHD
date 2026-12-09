@@ -47,7 +47,7 @@ inline constexpr int32_t TurnBetweenShift = 4;
 /// Port-only (HD art): the step naming in-between <paramref name="step"/> of a legs frame's turn middle
 /// <paramref name="turnStep"/> (<see cref="TurnStep"/> or <see cref="TurnMirroredStep"/>) toward the next frame's.
 /// </summary>
-inline constexpr int32_t TurnBetweenStep(int32_t turnStep, int32_t step)
+constexpr int32_t TurnBetweenStep(int32_t turnStep, int32_t step)
 {
     return turnStep | step << TurnBetweenShift;
 }
@@ -62,7 +62,7 @@ inline constexpr int32_t TurnBetweenStep(int32_t turnStep, int32_t step)
 inline constexpr int32_t WrapStep = 0x1000;
 
 /// <summary>Port-only (HD art): <paramref name="step"/> (a walk in-between's, or a turn middle's) as its loop's wrap.</summary>
-inline constexpr int32_t WrapBetweenStep(int32_t step)
+constexpr int32_t WrapBetweenStep(int32_t step)
 {
     return step | WrapStep;
 }

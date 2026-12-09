@@ -474,7 +474,7 @@ std::expected<void, std::string> MCUiGpu::Pack(SDL_GPUCommandBuffer& commands, u
         return std::unexpected(SdlError("SDL_BeginGPUCopyPass"));
     }
 
-    const auto upload = [&]() -> std::expected<void, std::string>
+    const auto upload = [&] -> std::expected<void, std::string>
     {
         if (_White == nullptr)
         {

@@ -904,7 +904,7 @@ namespace
 
             if (keep != KeepAlways && keep != KeepNever)
             {
-                Fail("\"{}\" is \"{}\", not \"{}\" or \"{}\"", KeepKey, keep, KeepAlways, KeepNever);
+                Fail(R"("{}" is "{}", not "{}" or "{}")", KeepKey, keep, KeepAlways, KeepNever);
             }
 
             move.Keep = keep == KeepAlways ? MCKeep::Always : MCKeep::Never;
@@ -937,7 +937,7 @@ std::string MCContentSwap::JournalText(const MCJournal& journal)
 std::expected<MCJournal, std::string> MCContentSwap::ReadJournal(std::string_view text)
 {
     return MCUpdateJson::Read("the update's journal",
-                              [&]()
+                              [&]
                               {
                                   const MCJson json = Object(text);
                                   MCJournal journal;

@@ -266,9 +266,9 @@ namespace MCMechBay
 
     /// <summary>
     /// Why the part <paramref name="masterID"/> (<paramref name="tonnage"/> fitted) can't go into
-    /// <paramref name="mech"/> (the original's greyed rows).
+    /// <paramref name="selected"/> (the original's greyed rows).
     /// </summary>
-    MCFit WhyNotFit(uint8_t masterID, float tonnage, MCOptionalRef<const MCLogMech> mech);
+    MCFit WhyNotFit(uint8_t masterID, float tonnage, MCOptionalRef<const MCLogMech> selected);
 
     /// <summary>
     /// Adds a spare component of <paramref name="masterID"/> with no copies counted yet (one copy record) to the

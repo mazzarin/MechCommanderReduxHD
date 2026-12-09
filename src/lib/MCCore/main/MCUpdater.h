@@ -291,7 +291,7 @@ namespace MCUpdater
     void SetBackend(std::unique_ptr<MCBackend> backend);
 
     /// <summary>A transfer to the release's host, made for each piece of the content's work, on that work's thread.</summary>
-    using MCSourceMaker = MCUpdateWork::MCSourceMaker;
+    using MCUpdateWork::MCSourceMaker;
 
     /// <summary>
     /// The game's own updater for the content, for the copy <paramref name="setup"/> describes, reading the release's

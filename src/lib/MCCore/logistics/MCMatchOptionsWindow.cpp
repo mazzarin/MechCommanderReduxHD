@@ -189,7 +189,7 @@ void MCMatchOptionsWindow::OnFrame()
     Refresh();
 }
 
-bool MCMatchOptionsWindow::Hosting() const
+bool MCMatchOptionsWindow::Hosting()
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
     return game != nullptr && game->IsHost != 0;
@@ -210,7 +210,7 @@ std::vector<int32_t> MCMatchOptionsWindow::RowsOf(MCTab tab)
     return rows;
 }
 
-auto MCMatchOptionsWindow::RowNow(int32_t row) const -> MCRowNow
+auto MCMatchOptionsWindow::RowNow(int32_t row) -> MCRowNow
 {
     const std::span<const MCOptionRow> rows = MatchOptionRows();
     const MCOptionRow& option = rows[static_cast<size_t>(row)];
@@ -240,7 +240,7 @@ auto MCMatchOptionsWindow::RowNow(int32_t row) const -> MCRowNow
     return now;
 }
 
-auto MCMatchOptionsWindow::Seen(int32_t row) const -> MCSeenRow
+auto MCMatchOptionsWindow::Seen(int32_t row) -> MCSeenRow
 {
     const std::optional<MCPlace> place = PlaceOf(row);
 

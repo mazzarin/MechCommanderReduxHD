@@ -932,7 +932,7 @@ namespace MCMcoBridge
     MCDial TlsDial(MCTlsLink::MCSettings settings)
     {
         settings.Alpn = std::string(MCMcoRelay::Alpn);
-        return [settings]() -> std::expected<std::unique_ptr<MCStream>, std::string>
+        return [settings] -> std::expected<std::unique_ptr<MCStream>, std::string>
         {
             auto link = MCTlsLink::Connect(settings);
 
@@ -1005,7 +1005,7 @@ namespace MCMcoBridge
         auto pair = std::make_shared<MCPair>(MCPair::Guest(std::move(negotiated->first), ports->Udp, ports->Listener,
                                                            ports->Port, std::move(note), running.Carried));
         state->Thread = std::thread(
-            [&running, pair]()
+            [&running, pair]
             {
                 running.Ending.Set(pair->Run(running.Stopping));
                 running.Running = false;
@@ -1105,7 +1105,7 @@ namespace MCMcoBridge
 
             MCGuestPair& slot = Pairs.emplace_back();
             slot.Thread = std::thread(
-                [this, grant, &slot]()
+                [this, grant, &slot]
                 {
                     Guests++;
                     std::string ended;
@@ -1236,7 +1236,7 @@ namespace MCMcoBridge
         MCState& running = *state;
         std::shared_ptr<MCRelayLink> control = std::move(negotiated->first);
         state->Thread = std::thread(
-            [&running, control]()
+            [&running, control]
             {
                 running.Ending.Set(running.Run(*control));
                 running.Running = false;

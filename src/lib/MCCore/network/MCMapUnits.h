@@ -92,7 +92,7 @@ inline constexpr int32_t MCFirstUnitPartId = 0x200;
 inline constexpr int32_t MCUnitPartIdsPerCommander = 0x180;
 
 /// <summary>The part id of the unit at <paramref name="slot"/> of <paramref name="commander"/>'s group <paramref name="group"/>.</summary>
-inline constexpr int32_t MCUnitPartId(int32_t commander, int32_t group, int32_t slot)
+constexpr int32_t MCUnitPartId(int32_t commander, int32_t group, int32_t slot)
 {
     return MCFirstUnitPartId + commander * MCUnitPartIdsPerCommander + group * MCUnitGroupSize + slot;
 }
@@ -147,7 +147,7 @@ namespace MCUnitEntry
 }
 
 /// <summary>Whether a unit of entry <paramref name="entry"/> (MCUnitEntry) is in play from the start (1998's Exists).</summary>
-inline constexpr bool MCUnitExistsAtStart(int32_t entry)
+constexpr bool MCUnitExistsAtStart(int32_t entry)
 {
     return entry == MCUnitEntry::InPlay;
 }

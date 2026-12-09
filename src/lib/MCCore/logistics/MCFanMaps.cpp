@@ -313,8 +313,8 @@ auto MCFanMaps::FixDescription(std::string_view file, std::vector<std::string>& 
 
     for (const MCFix& fix : map->get().Description)
     {
-        const auto line = std::ranges::find_if(lines, [&fix](const std::string& text)
-                                               { return text.find(fix.Quote) != std::string::npos; });
+        const auto line =
+            std::ranges::find_if(lines, [&fix](const std::string& text) { return text.contains(fix.Quote); });
 
         if (line == lines.end())
         {

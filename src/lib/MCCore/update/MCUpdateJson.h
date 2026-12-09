@@ -26,6 +26,7 @@ namespace MCUpdateJson
     /// <summary>Throws <see cref="MCBadFile"/>, the reason formatted from <paramref name="format"/>.</summary>
     template <typename... Args> [[noreturn]] void Fail(std::format_string<Args...> format, Args&&... args)
     {
+        // NOLINTNEXTLINE(bugprone-std-exception-baseclass): caught by its own type alone, inside the readers
         throw MCBadFile{std::format(format, std::forward<Args>(args)...)};
     }
 

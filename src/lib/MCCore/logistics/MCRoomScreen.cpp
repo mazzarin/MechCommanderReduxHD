@@ -973,7 +973,7 @@ void MCRoomScreen::ShowFoot(const std::vector<MCRoomModel::MCPlayer>& players,
     Keep("start_on", _StartOn, letsIn ? _CanLetIn : _CanBegin);
 }
 
-std::string MCRoomScreen::McoLine(const std::vector<MCMcoSeats::MCWaiting>& waiting) const
+std::string MCRoomScreen::McoLine(const std::vector<MCMcoSeats::MCWaiting>& waiting)
 {
     if (waiting.empty())
     {
@@ -1126,7 +1126,7 @@ MCRoomScreen::MCSeen MCRoomScreen::Seen() const
     return seen;
 }
 
-void MCRoomScreen::PressBegin()
+void MCRoomScreen::PressBegin() const
 {
     if (_CanBegin && GlobalLog() != nullptr)
     {
@@ -1134,7 +1134,7 @@ void MCRoomScreen::PressBegin()
     }
 }
 
-void MCRoomScreen::PressLetIn()
+void MCRoomScreen::PressLetIn() const
 {
     if (_LetsIn && _CanLetIn && GlobalLog() != nullptr)
     {

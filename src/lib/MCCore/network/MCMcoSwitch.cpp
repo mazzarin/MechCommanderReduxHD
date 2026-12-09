@@ -40,8 +40,9 @@ namespace
 
         if (const int32_t result = file.Create(MCFileSystem::SettingsToWrite(SwitchFile)); result != 0)
         {
-            SDL_Log("MCO switch: cannot create %s (%#x); MCO's rooms %s this run only", SwitchFile.data(),
-                    static_cast<uint32_t>(result), rooms ? "show" : "stay hidden");
+            SDL_Log("MCO switch: cannot create %.*s (%#x); MCO's rooms %s this run only",
+                    static_cast<int>(SwitchFile.size()), SwitchFile.data(), static_cast<uint32_t>(result),
+                    rooms ? "show" : "stay hidden");
             return;
         }
 

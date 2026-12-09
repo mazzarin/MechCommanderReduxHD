@@ -517,7 +517,7 @@ struct MCHdMovie::Impl
         if (const std::expected<void, std::string> started = StartDecoder(DecoderThreads, FramesInFlight); !started)
         {
             {
-                const std::lock_guard lock(Lock);
+                const std::scoped_lock lock(Lock);
                 Error = started.error();
                 Ended = true;
             }
@@ -552,7 +552,7 @@ struct MCHdMovie::Impl
             }
 
             {
-                const std::lock_guard lock(Lock);
+                const std::scoped_lock lock(Lock);
 
                 if (more)
                 {

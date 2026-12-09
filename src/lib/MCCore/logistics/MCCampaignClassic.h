@@ -63,7 +63,7 @@ public:
     /// <summary>Whether a match's chat shows (BRIEFING on its operation tab): lines coming then aren't unread.</summary>
     bool ChatOpen() const;
     /// <summary>A line sent from the chat's box: to the team while TEAM is pressed in (release 12's MCLogChatInput).</summary>
-    void Said(const std::string& line);
+    void Said(const std::string& line) const;
     /// <summary>Release 12's SetUp*Inv(true, true) on PURCHASING or the 'MECH BAY alone: its logistics test's steps.</summary>
     void ShowInventory(MCClassicInventory::MCTab tab);
     /// <summary>The values as the campaign stands, the model told of those that changed.</summary>
@@ -238,7 +238,7 @@ private:
     void PickUp(const std::shared_ptr<MCLogPart>& part, std::optional<size_t> slot, int button, int x, int y);
     void Drop(int x, int y);
     void Launch();
-    std::optional<size_t> SlotAt(int x, int y) const;
+    static std::optional<size_t> SlotAt(int x, int y);
     std::optional<size_t> ReadyAt(int x, int y) const;
 
     void PaintBar(MCPainter& painter) const;
@@ -253,7 +253,7 @@ private:
     /// <summary>A match's lights along the bar's top (release 12's MCMPPlayerLightsView), right of the left column.</summary>
     void PaintLights(MCPainter& painter) const;
     /// <summary>A match's lances' lines to their drop zones on the map (release 12's DrawDropZoneMarker).</summary>
-    void PaintZoneMarks(MCPainter& right) const;
+    static void PaintZoneMarks(MCPainter& right);
     /// <summary>Whether a blinking chat button shows lit now (a line unread; release 12's quarter-second timers).</summary>
     static bool ChatBlinkLit();
     /// <summary>READY AREA: <paramref name="units"/>' tiles on the pane's black, its column.</summary>

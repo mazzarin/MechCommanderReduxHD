@@ -1700,7 +1700,7 @@ std::optional<std::string> MCMcoSeats::ChatSaidIn(std::span<const uint8_t> bytes
     std::optional<std::string> line = Got(ReadLinkupMessage<MCMPMcoChatMessage>(bytes).Line);
 
     // A line as the chat holds it: some text, none of the chat's codes.
-    if (!line || line->empty() || line->find(ChatCode) != std::string::npos)
+    if (!line || line->empty() || line->contains(ChatCode))
     {
         return std::nullopt;
     }

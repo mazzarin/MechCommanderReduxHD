@@ -245,6 +245,7 @@ namespace
             break;
         }
 
+        // NOLINTNEXTLINE(bugprone-std-exception-baseclass): caught by its own type alone
         throw MCMissing{std::format("no [{}] block", name)};
     }
 
@@ -431,6 +432,7 @@ namespace
             }
         }
 
+        // NOLINTNEXTLINE(bugprone-std-exception-baseclass): caught by its own type alone
         throw MCMissing{std::format("no {}", key)};
     }
 
@@ -474,6 +476,7 @@ namespace
             }
         }
 
+        // NOLINTNEXTLINE(bugprone-std-exception-baseclass): caught by its own type alone
         throw MCMissing{std::format("no {}", key)};
     }
 
@@ -642,6 +645,7 @@ namespace
 
             if (!old.contains(MechControl))
             {
+                // NOLINTNEXTLINE(bugprone-std-exception-baseclass): caught by its own type alone
                 throw MCMissing{std::format("part {} is no mech", swap.Part)};
             }
 
@@ -716,7 +720,7 @@ std::expected<void, std::string> MCTrailerMission::Put(std::string_view mission)
     const std::string path = FilePath(mission);
     MCFileSystem::PutImage(
         path,
-        [path, name = std::string(mission)]() -> std::optional<std::vector<uint8_t>>
+        [path, name = std::string(mission)] -> std::optional<std::vector<uint8_t>>
         {
             const std::optional<std::vector<uint8_t>> original = MCGameContext::Current().FastFiles().Read(path);
 

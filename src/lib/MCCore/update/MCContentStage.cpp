@@ -439,8 +439,9 @@ namespace
 
             if (files != 0)
             {
-                SDL_Log("Updates: %zu files an earlier update left in %s cleared, %llu bytes freed", files,
-                        MCContentSwap::UpdateFolder.data(), static_cast<unsigned long long>(freed));
+                SDL_Log("Updates: %zu files an earlier update left in %.*s cleared, %llu bytes freed", files,
+                        static_cast<int>(MCContentSwap::UpdateFolder.size()), MCContentSwap::UpdateFolder.data(),
+                        static_cast<unsigned long long>(freed));
             }
 
             return {};
@@ -1273,7 +1274,7 @@ namespace
         bool& gotBytes)
     {
         using MCKind = MCContentStage::MCFetchError::MCKind;
-        using MCFetchError = MCContentStage::MCFetchError;
+        using MCContentStage::MCFetchError;
         MCUpdateDisk::MCStat stat = disk.Stat(to);
 
         // A folder, or longer than the file: not a cut-off download of it, fetched again.

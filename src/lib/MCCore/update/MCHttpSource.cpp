@@ -496,7 +496,7 @@ namespace
             }
 
             std::vector<size_t> hosts(_Hosts.size());
-            std::iota(hosts.begin(), hosts.end(), size_t{0});
+            std::ranges::iota(hosts, size_t{0});
             return hosts;
         }
 

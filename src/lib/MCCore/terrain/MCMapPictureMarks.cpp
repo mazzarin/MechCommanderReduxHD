@@ -15,9 +15,9 @@
 #include <tuple>
 
 // numpy rounds each step: no fused multiply-adds (MCMapPictureRaster.cpp).
-#if defined(__clang__)
+#ifdef __clang__
 #pragma clang fp contract(off)
-#elif defined(_MSC_VER)
+#elifdef _MSC_VER
 #pragma fp_contract(off)
 #endif
 
@@ -427,7 +427,7 @@ namespace MCMapPictureParts
             const double t = std::clamp(along / length, 0.0, 1.0);
             const double w = w1 + (w0 - w1) * std::pow(1.0 - t, power);
             const double slope = (w0 - w1) * power * std::pow(1.0 - t, std::max(power - 1.0, 0.0)) / length;
-            return std::max((across - w) / std::sqrt(1.0 + slope * slope), std::max(along - length, -along));
+            return std::max({(across - w) / std::sqrt(1.0 + slope * slope), along - length, -along});
         }
 
         double RoundedBox(MCPoint p, double x0, double y0, double x1, double y1, double r)

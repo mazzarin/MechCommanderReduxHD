@@ -67,7 +67,7 @@ namespace
     /// <summary>A package's campaigns that make "two".</summary>
     constexpr size_t TwoCampaigns = 2;
 
-    using MCPackageStage = MCMainMenuModel::MCPackageStage;
+    using MCMainMenuModel::MCPackageStage;
     using MCFrom = MCSoloMissions::MCFrom;
 
     /// <summary>Whether the next opening shows the first source (the main menu's SOLO MISSIONS), not the one kept.</summary>

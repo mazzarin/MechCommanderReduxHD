@@ -4989,8 +4989,6 @@ namespace
         GiveBack(ahead, lock, std::move(handle), readWhole && again, generation);
     }
 
-    void StartReaders(ReadAhead& ahead);
-
     void QueueHoldPieces(ReadAhead& ahead, const std::shared_ptr<MCHdArchive>& archive, std::span<const uint64_t> keys);
 
     /// <summary>
@@ -7073,7 +7071,6 @@ namespace
         }
 
         State& state = TheState();
-        const std::filesystem::path pack = MCHdArt::PackFolder();
         // Read before the readers' lock: the first time, it reads the file.
         const std::shared_ptr<const MCZstd::Dictionaries> dictionaries = PackDictionaries();
         // Port-only (SPEC-campaigns.md's "HD"): each folder where its frames are found (FolderAt), before the lock (an
@@ -7695,8 +7692,8 @@ namespace
         }
         catch (const std::system_error& error)
         {
-            SDL_Log("HD art: %s %s isn't read ahead (read at its draw): %s", OwnPicture.data(), file.c_str(),
-                    error.what());
+            SDL_Log("HD art: %.*s %s isn't read ahead (read at its draw): %s", static_cast<int>(OwnPicture.size()),
+                    OwnPicture.data(), file.c_str(), error.what());
         }
     }
 
@@ -10847,6 +10844,7 @@ void MCHdArt::MechTakenOff(std::span<const std::filesystem::path> folders)
 
         // Only a mech placed while a mission was held counts (HoldMechAhead).
         if (const auto placed = state.PlacedFolders.find(key);
+            // NOLINTNEXTLINE(bugprone-inc-dec-in-conditions): counted down only when above 0
             placed != state.PlacedFolders.end() && placed->second.Mechs > 0 && --placed->second.Mechs == 0)
         {
             // Placed again, it goes up after the mission's again (NoteBriefingFillFolders).

@@ -67,7 +67,7 @@ namespace MCBenchmark
     std::string Summary(const MCRunInfo& run, const MCFrameLog::MCTally& battle, const MCFrameLog::MCTally& pan);
 
     /// <summary>The build the summaries name (the app's version and commit; none: "unknown build").</summary>
-    void SetBuild(std::string build);
+    void SetBuild(std::string text);
 
     /// <summary>
     /// Arms the benchmark (ParseCommandLine, after PREFS is read): the variant <paramref name="words"/> names

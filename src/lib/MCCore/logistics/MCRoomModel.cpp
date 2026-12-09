@@ -417,6 +417,8 @@ auto MCRoomModel::Players() const -> std::vector<MCPlayer>
     return players;
 }
 
+// The room's model reads the running game, the one whose room it is: its members are asked of a room, not static.
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
 auto MCRoomModel::Hosting() const -> bool
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
@@ -484,6 +486,8 @@ auto MCRoomModel::Code() const -> std::string
     const MCOptionalRef<MCSessionManager> manager = Manager();
     return manager.has_value() && manager->get().Internet != nullptr ? manager->get().Internet->Code() : std::string();
 }
+
+// NOLINTEND(readability-convert-member-functions-to-static)
 
 auto MCRoomModel::Points(int8_t team) const -> int32_t
 {
@@ -2503,6 +2507,7 @@ auto MCRoomModel::PickTechBase(int8_t team, int8_t techBase) -> void
     }
 }
 
+// NOLINTNEXTLINE(readability-convert-member-functions-to-static): asked of a room, as its other actions are
 auto MCRoomModel::Begin() -> void
 {
     StartMission();

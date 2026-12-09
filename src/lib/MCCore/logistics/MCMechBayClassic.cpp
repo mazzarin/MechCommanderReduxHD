@@ -302,7 +302,7 @@ void MCMechBayClassic::ShowAsOn(MCTab tab)
     _Inventory.ShowTab(tab, true, true);
 }
 
-std::vector<MCMechBayClassic::MCUnit> MCMechBayClassic::Units() const
+std::vector<MCMechBayClassic::MCUnit> MCMechBayClassic::Units()
 {
     std::vector<MCUnit> units;
     const std::shared_ptr<MCLogistics> log = GlobalLog();
@@ -370,7 +370,7 @@ std::shared_ptr<MCLogMech> MCMechBayClassic::PickedMechAt(int y) const
     return mech != nullptr && mech == SelectedMech() ? mech : nullptr;
 }
 
-bool MCMechBayClassic::ForceFullWithOneMore() const
+bool MCMechBayClassic::ForceFullWithOneMore()
 {
     return Units().size() + 1 > static_cast<size_t>(MCMechBay::ForceUnits);
 }

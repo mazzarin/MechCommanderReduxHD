@@ -438,7 +438,7 @@ MCDescriptionRow MCDescriptionRowOf(std::string_view line)
     // Words between asterisks, none among them: the label; anything else a banner's row whole.
     const std::string_view words = row.substr(from, row.find_last_not_of(BannerMarks) - from + 1);
 
-    if (row.front() == Asterisk && row.back() == Asterisk && words.find(Asterisk) == std::string_view::npos)
+    if (row.front() == Asterisk && row.back() == Asterisk && !words.contains(Asterisk))
     {
         return MCDescriptionRow{.Kind = MCDescriptionKind::Label, .Text = std::string(words)};
     }

@@ -73,7 +73,7 @@ namespace
         MCRunNextScope& operator=(const MCRunNextScope&) = delete;
 
         /// <summary>The pieces asked for while this was the innermost entry (empty for none).</summary>
-        std::vector<MCPiece> Take()
+        static std::vector<MCPiece> Take()
         {
             return std::exchange(RunNextLists.back(), std::nullopt).value_or(std::vector<MCPiece>());
         }
@@ -387,7 +387,7 @@ auto MCScreenChange::RunPieces(std::span<const MCPiece> pieces) -> void
                 SDL_Delay(1);
             }
 
-            next = after.Take();
+            next = MCRunNextScope::Take();
         }
 
         RunPieces(next);

@@ -934,7 +934,7 @@ void MCCampaignScreen::EmptySayInNewRoom()
     }
 }
 
-MCCampaignScreen::MCCard MCCampaignScreen::UnitCard(const MCLogPart& part, int slot) const
+MCCampaignScreen::MCCard MCCampaignScreen::UnitCard(const MCLogPart& part, int slot)
 {
     MCCard card{.Kind = static_cast<int>(MCCardKind::Unit), .Slot = slot};
     card.Tons = MCCampaignMenu::TonsText(Tons(part.CurTonnage));
@@ -1444,7 +1444,7 @@ void MCCampaignScreen::ChooseKind(MCKindChoice choice)
 std::vector<std::string> MCCampaignScreen::KindPictures(MCKindChoice choice)
 {
     ++_PictureLists;
-    return _Logistics->PicturesOf(KindOf(choice));
+    return MCLogisticsTabs::PicturesOf(KindOf(choice));
 }
 
 void MCCampaignScreen::ShowWantedKind()
@@ -2453,7 +2453,7 @@ std::vector<MCCampaignMenu::MCMatchPlayer> MCCampaignMenu::MatchPlayers()
 std::vector<std::string> MCCampaignScreen::LaterPictures() const
 {
     // Port-only (CLASSIC): every picture release 12's PURCHASING and 'MECH BAY can draw.
-    return _Classic != nullptr ? _Classic->PagesPictures() : _Logistics->PicturesAhead();
+    return _Classic != nullptr ? _Classic->PagesPictures() : MCLogisticsTabs::PicturesAhead();
 }
 
 namespace
@@ -2672,7 +2672,7 @@ auto MCCampaignMenu::MapPointOf(float worldX, float worldY, float scale) -> SDL_
     const float yR = worldY * r;
     const auto diff = static_cast<float>(yR - static_cast<double>(worldX) * r);
     const double across = (static_cast<double>(worldX) * r + yR) / scale;
-    const auto down = static_cast<float>(diff / scale);
+    const auto down = diff / scale;
     return SDL_FPoint{static_cast<float>(across + AcrossMiddle), static_cast<float>(DownMiddle - down + DownMargin)};
 }
 

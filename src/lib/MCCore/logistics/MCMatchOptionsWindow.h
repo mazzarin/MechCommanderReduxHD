@@ -48,7 +48,7 @@ public:
     /// Row <paramref name="row"/> of MATCH OPTIONS' rows (MatchOptionRows' index), on whichever tab has it, as it shows
     /// now (each frame's values).
     /// </summary>
-    MCSeenRow Seen(int32_t row) const;
+    static MCSeenRow Seen(int32_t row);
 
     /// <summary>The rows of tab <paramref name="tab"/>, MatchOptionRows' indexes, in the window's order.</summary>
     static std::vector<int32_t> RowsOf(MCTab tab);
@@ -62,7 +62,7 @@ public:
     /// 0) among those the room plays, as a click on a switch's choice or a stepper's arrow would: the 1998 list's change.
     /// Nothing for a held row, or a guest's.
     /// </summary>
-    void Step(int32_t row, int32_t steps);
+    static void Step(int32_t row, int32_t steps);
 
     /// <summary>DONE or CLOSE.</summary>
     void PressDone();
@@ -96,14 +96,14 @@ private:
     };
 
     /// <summary>Row <paramref name="row"/> as the match plays it now.</summary>
-    MCRowNow RowNow(int32_t row) const;
+    static MCRowNow RowNow(int32_t row);
     /// <summary>The tab's rows put in the document again (its layout: the host's controls, or a guest's values).</summary>
     void Build();
     /// <summary>The rows' values read again: the document's rows built again when their layout changed, else set.</summary>
     void Refresh();
     /// <summary>A control's change (its row's index among the offered values), the 1998 list's change of its value.</summary>
-    void Changed(int32_t row, int32_t choice);
-    bool Hosting() const;
+    static void Changed(int32_t row, int32_t choice);
+    static bool Hosting();
 
     MCTab _Tab = MCTab::Forces;
     /// <summary>What the document shows: whether as the host's, and each row of the tab.</summary>

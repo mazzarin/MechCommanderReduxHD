@@ -223,7 +223,7 @@ auto MCTacticalInterface::AimSupport(int32_t commandId, int32_t x, int32_t y) ->
 {
     if (const std::optional<MCVector3D> onMap = MapTarget(x, y); onMap.has_value())
     {
-        CallStrike(commandId, *onMap, nullptr, true, false, NoDelay);
+        CallStrike(commandId, onMap, nullptr, true, false, NoDelay);
         ReleaseSupportLine();
         return;
     }
@@ -245,7 +245,7 @@ auto MCTacticalInterface::AimSupport(int32_t commandId, int32_t x, int32_t y) ->
         return;
     }
 
-    CallStrike(commandId, *ground, nullptr, true, false, NoDelay);
+    CallStrike(commandId, ground, nullptr, true, false, NoDelay);
     ReleaseSupportLine();
 }
 

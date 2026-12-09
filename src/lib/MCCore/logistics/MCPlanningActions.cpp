@@ -24,7 +24,7 @@
 
 namespace
 {
-    using MCAway = MCPlanningActions::MCAway;
+    using MCPlanningActions::MCAway;
 
     /// <summary>A co-op guest's order out, as the screen named its things, for the sentence its refusal says.</summary>
     struct MCOut

@@ -1024,7 +1024,7 @@ std::expected<void, MCFailure> MCContentUpdater::Repair(const MCSetup& setup, MC
     // Given up only once the release and its list are in hand: offline, the update stopped partway stays as it is,
     // and TRY AGAIN can still finish it.
     return InstallRelease(setup, disk, source, progress,
-                          [&]() -> std::expected<void, std::string>
+                          [&] -> std::expected<void, std::string>
                           {
                               if (const auto given = MCContentSwap::Abandon(disk, setup.GameFolder); !given)
                               {
@@ -1093,7 +1093,7 @@ std::optional<MCContentUpdater::MCChoice> MCContentUpdater::Choice(MCUpdateDisk&
         [](std::string_view text)
         {
             return MCUpdateJson::Read(ChosenFile,
-                                      [&]()
+                                      [&]
                                       {
                                           const MCUpdateJson::MCJson json = MCUpdateJson::Object(text);
                                           const std::vector<std::string> chosen = MCUpdateJson::Strings(json, SetsKey);
@@ -1104,8 +1104,8 @@ std::optional<MCContentUpdater::MCChoice> MCContentUpdater::Choice(MCUpdateDisk&
 
                                           if (picked != MachinePicked && picked != PlayerPicked)
                                           {
-                                              MCUpdateJson::Fail("\"{}\" is \"{}\" (\"{}\" or \"{}\")", PickedKey,
-                                                                 picked, MachinePicked, PlayerPicked);
+                                              MCUpdateJson::Fail(R"("{}" is "{}" ("{}" or "{}"))", PickedKey, picked,
+                                                                 MachinePicked, PlayerPicked);
                                           }
 
                                           read.Picked = picked == PlayerPicked ? MCPicked::Player : MCPicked::Machine;

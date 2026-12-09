@@ -85,7 +85,7 @@ namespace
             case MCControl::Switch:
             {
                 const std::vector<std::string> choices = ChoicesOf(setting);
-                std::string rml = std::format("<div class=\"switch\" id=\"{}\">", setting.Id);
+                std::string rml = std::format(R"(<div class="switch" id="{}">)", setting.Id);
 
                 for (size_t i = 0; i < choices.size(); ++i)
                 {
@@ -110,7 +110,7 @@ namespace
                                    setting.Step, now, now >= setting.Most ? " off" : "", OnArrow,
                                    PartId(LevelPrefix, setting.Id), LevelWords(setting, now));
             case MCControl::Button:
-                return std::format("<div class=\"button small\" id=\"{}\"></div>", setting.Id);
+                return std::format(R"(<div class="button small" id="{}"></div>)", setting.Id);
         }
 
         return {};
@@ -159,7 +159,7 @@ std::string MCSettingsScreen::RowRml(const MCSetting& setting, bool quick)
     }
 
     const std::string line =
-        quick ? std::string() : std::format("<div class=\"set-line\" id=\"{}\"></div>", PartId(LinePrefix, setting.Id));
+        quick ? std::string() : std::format(R"(<div class="set-line" id="{}"></div>)", PartId(LinePrefix, setting.Id));
     return std::format("<div class=\"set-row{}\" id=\"{}\"><div class=\"set-words\"><div class=\"set-name\">{}</div>{}"
                        "</div><div class=\"set-control\">{}</div></div>",
                        quick ? " quick" : "", PartId(RowPrefix, setting.Id), name, line, ControlRml(setting));

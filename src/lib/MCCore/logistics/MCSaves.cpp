@@ -797,7 +797,7 @@ void MCSaves::Look()
     _Look = std::make_unique<MCLookJob>();
     MCLookJob& look = *_Look;
     look.Thread = std::jthread(
-        [&look, folder = SavePath, known = _Seen, campaigns = CampaignsToLook()]() mutable
+        [&look, folder = SavePath, known = _Seen, campaigns = CampaignsToLook()] mutable
         {
             look.Looked = LookIn(folder, known, std::move(campaigns));
             look.Done.store(true, std::memory_order_release);
@@ -1365,7 +1365,7 @@ std::optional<MCSaves::MCWritten> MCSaves::BeginWrite(std::string_view name)
     look.Writing = std::string(name);
     look.Thread = std::jthread(
         [&look, parts = std::move(*parts), folder = SavePath, known = _Seen, commit = _Commit,
-         campaigns = CampaignsToLook()]() mutable
+         campaigns = CampaignsToLook()] mutable
         {
             look.Committed = commit ? commit(parts) : MCMissionLogisticsBridge::CommitSave(parts);
             look.Looked = LookIn(folder, known, std::move(campaigns));

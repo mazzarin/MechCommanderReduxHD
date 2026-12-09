@@ -460,7 +460,7 @@ void MCUpdateScreen::ShowNotes(const MCStatus& status)
 
     for (const std::string& line : lines)
     {
-        rml += std::format("<div class=\"note\"><div class=\"dot\"></div><div class=\"grow\">{}</div></div>",
+        rml += std::format(R"(<div class="note"><div class="dot"></div><div class="grow">{}</div></div>)",
                            EncodeRml(line));
     }
 

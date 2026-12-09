@@ -149,9 +149,9 @@ private:
     void PaintStoreRow(MCPainter& painter, const MCStoreRow& row);
     /// <summary>A 'Mech's row showing its variant as chosen, or <paramref name="variant"/>.</summary>
     void PaintMechRow(MCPainter& painter, MCPurMech& purMech, std::optional<size_t> variant = std::nullopt);
-    void PaintPilotRow(MCPainter& painter, const MCPurPilotData& pilot);
-    void PaintPartRow(MCPainter& painter, const MCLogInventoryItem& part);
-    void PaintVehicleRow(MCPainter& painter, const MCPurVehicle& purVehicle);
+    static void PaintPilotRow(MCPainter& painter, const MCPurPilotData& pilot);
+    static void PaintPartRow(MCPainter& painter, const MCLogInventoryItem& part);
+    static void PaintVehicleRow(MCPainter& painter, const MCPurVehicle& purVehicle);
     /// <summary>
     /// A 'Mech's small diagram as the store drew it (wiped, the outline at (3, 0)) in its 30x30 box, its <c>unit:</c>
     /// source ended by <paramref name="ending"/> (MCRmlArt::AsReleased on a row, AsReleasedPixels in a dialog).

@@ -130,7 +130,7 @@ namespace
 
         if (!zips.contains(file.Zip))
         {
-            Fail("\"{}\" is in the zip \"{}\", which isn't listed", file.Path, file.Zip);
+            Fail(R"("{}" is in the zip "{}", which isn't listed)", file.Path, file.Zip);
         }
 
         for (const MCJson& patch : Array(json, PatchesKey, false))
@@ -201,21 +201,21 @@ namespace
         {
             if (fileSets.contains(variant.Set))
             {
-                Fail("the variant \"{}\" is of the set \"{}\", which the files have", variant.Path, variant.Set);
+                Fail(R"(the variant "{}" is of the set "{}", which the files have)", variant.Path, variant.Set);
             }
 
             std::string folded = FoldedPath(variant.Path);
 
             if (!seen.emplace(folded, variant.Set).second)
             {
-                Fail("\"{}\" has two variants of the set \"{}\"", variant.Path, variant.Set);
+                Fail(R"("{}" has two variants of the set "{}")", variant.Path, variant.Set);
             }
 
             if (const auto file = listed.find(folded); file != listed.end())
             {
                 if (file->second != variant.Path)
                 {
-                    Fail("the variant \"{}\" is spelled otherwise than the file \"{}\"", variant.Path, file->second);
+                    Fail(R"(the variant "{}" is spelled otherwise than the file "{}")", variant.Path, file->second);
                 }
             }
             else if (ownPaths.insert(folded).second)
@@ -250,7 +250,7 @@ namespace
             {
                 if (!InFolder(file.Path, sharedHd))
                 {
-                    Fail("\"{}\" is of the set \"{}\", whose files are in {}/", file.Path, file.Set, sharedHd);
+                    Fail(R"("{}" is of the set "{}", whose files are in {}/)", file.Path, file.Set, sharedHd);
                 }
 
                 continue;
@@ -264,7 +264,7 @@ namespace
 
                 if (InFolder(folded, campaignsFolded))
                 {
-                    Fail("\"{}\" is in {}/, which holds the fan campaigns' sets alone, but is of the set \"{}\"",
+                    Fail(R"("{}" is in {}/, which holds the fan campaigns' sets alone, but is of the set "{}")",
                          file.Path, MCFanCampaign::Folder, file.Set);
                 }
 
@@ -282,12 +282,12 @@ namespace
 
             if (!InFolder(file.Path, hdSet ? hd : folder))
             {
-                Fail("\"{}\" is of the set \"{}\", whose files are in {}/", file.Path, file.Set, hdSet ? hd : folder);
+                Fail(R"("{}" is of the set "{}", whose files are in {}/)", file.Path, file.Set, hdSet ? hd : folder);
             }
 
             if (!hdSet && InFolder(FoldedPath(file.Path), FoldedPath(hd)))
             {
-                Fail("\"{}\" is in {}/, which holds the set \"{}\" alone", file.Path, hd, CampaignHdSet(*id));
+                Fail(R"("{}" is in {}/, which holds the set "{}" alone)", file.Path, hd, CampaignHdSet(*id));
             }
         }
     }
@@ -333,19 +333,19 @@ namespace
 
             if (!named.insert(base).second)
             {
-                Fail("the package \"{}\" is over \"{}\" twice", package.Id, base);
+                Fail(R"(the package "{}" is over "{}" twice)", package.Id, base);
             }
 
             const auto found = std::ranges::find(before, base, &MCPackage::Id);
 
             if (found == before.end())
             {
-                Fail("the package \"{}\" is over \"{}\", which isn't a package listed before it", package.Id, base);
+                Fail(R"(the package "{}" is over "{}", which isn't a package listed before it)", package.Id, base);
             }
 
             if (!found->Over.empty())
             {
-                Fail("the package \"{}\" is over \"{}\", which is over other packages itself", package.Id, base);
+                Fail(R"(the package "{}" is over "{}", which is over other packages itself)", package.Id, base);
             }
         }
     }
@@ -661,12 +661,12 @@ std::string MCContentList::PathProblem(std::string_view path)
             return "holds a letter outside ASCII";
         }
 
-        if (WindowsRefuses.find(c) != std::string_view::npos)
+        if (WindowsRefuses.contains(c))
         {
             return std::format("holds '{}', which Windows refuses in a name", c);
         }
 
-        if (MeansAnother.find(c) != std::string_view::npos)
+        if (MeansAnother.contains(c))
         {
             return std::format("holds '{}', which can make a name mean another file on Windows", c);
         }
@@ -714,7 +714,7 @@ std::string MCContentList::PathProblem(std::string_view path)
 std::expected<MCList, std::string> MCContentList::Read(std::string_view payload)
 {
     return MCUpdateJson::Read("the content list",
-                              [&]()
+                              [&]
                               {
                                   const MCJson json = Object(payload);
                                   MCList list;

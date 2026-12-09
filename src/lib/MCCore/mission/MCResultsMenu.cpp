@@ -825,17 +825,14 @@ void MCResultsScreen::Skip()
     _Count.Skip();
 }
 
-void MCResultsScreen::MoveOn()
+void MCResultsScreen::MoveOn() const
 {
     // Port-only (Redux HD): a rematch under way closes them itself (network/MCRoomEnd.h).
-    if (!MCRoomEnd::Rematching())
+    // Port-only (SPEC-rematch.md): DONE told to everyone first, where every player chooses; a host's waits for its
+    // step to the room's next session, which then closes the results to hand the room on.
+    if (!MCRoomEnd::Rematching() && (!_Match || MCRoomEnd::Done()))
     {
-        // Port-only (SPEC-rematch.md): DONE told to everyone first, where every player chooses; a host's waits for its
-        // step to the room's next session, which then closes the results to hand the room on.
-        if (!_Match || MCRoomEnd::Done())
-        {
-            Mission()->LeaveResults();
-        }
+        Mission()->LeaveResults();
     }
 }
 
@@ -870,7 +867,7 @@ void MCResultsScreen::Rematch()
     MCRoomEnd::Rematch();
 }
 
-void MCResultsScreen::Retry()
+void MCResultsScreen::Retry() const
 {
     if (_RetryShown)
     {

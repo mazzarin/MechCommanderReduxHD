@@ -312,7 +312,7 @@ std::vector<MCUiPiece> MCUiPieces(const MCUiDraw& draw)
     {
         if (std::optional<MCUiQuad> quad = QuadAt(draw, at); quad.has_value())
         {
-            pieces.push_back(MCUiPiece{.Quad = *quad, .First = at, .Count = PairIndices});
+            pieces.push_back(MCUiPiece{.Quad = quad, .First = at, .Count = PairIndices});
         }
         else
         {

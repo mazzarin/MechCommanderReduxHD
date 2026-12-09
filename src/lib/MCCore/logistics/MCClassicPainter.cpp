@@ -203,14 +203,14 @@ void MCPainter::Picture(int x, int y, int width, int height, std::string_view so
 }
 
 void MCPainter::PictureWidened(int x, int y, int width, int height, std::string_view source, int extra,
-                               const MCBand& band)
+                               const MCBand& band) const
 {
     const MCStretch stretch{.SliceLeft = band.SliceLeft, .SliceWidth = band.SliceWidth, .Extra = extra};
     PictureStretched(x, y, width, height, source, band.Top, band.Bottom, {&stretch, 1});
 }
 
 void MCPainter::PictureStretched(int x, int y, int width, int height, std::string_view source, int top, int bottom,
-                                 std::span<const MCStretch> stretches)
+                                 std::span<const MCStretch> stretches) const
 {
     // Each piece of the picture between the slices where it stands, the pieces right of a slice moved by its width.
     const int rows = bottom - top;

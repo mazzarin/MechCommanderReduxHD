@@ -147,7 +147,7 @@ namespace
 namespace
 {
     /// <summary>A carried link's peer, which no guest on the service is named (the service's names are never empty).</summary>
-    constexpr std::string_view CarriedPeer = "";
+    constexpr std::string_view CarriedPeer;
     /// <summary>The doorbell's ring: one byte.</summary>
     constexpr std::array<uint8_t, 1> RingBytes{1};
 }

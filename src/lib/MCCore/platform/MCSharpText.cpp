@@ -414,7 +414,7 @@ MCSharpText::MCFontLayers MCSharpText::LayersOf(std::span<const uint8_t> font)
     }
 
     std::array<uint8_t, 256> order{};
-    std::iota(order.begin(), order.end(), uint8_t{0});
+    std::ranges::iota(order, uint8_t{0});
     std::ranges::stable_sort(order, [&](uint8_t a, uint8_t b) { return pixels[a] > pixels[b]; });
 
     for (size_t place = 0; place < order.size(); ++place)
