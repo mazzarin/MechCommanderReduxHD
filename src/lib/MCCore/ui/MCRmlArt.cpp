@@ -655,9 +655,100 @@ namespace
     }
 
     /// <summary>
+    /// Port-only: which of <paramref name="picture"/>'s pixels are its key (none when its pixels don't make its size).
+    /// </summary>
+    std::vector<bool> KeyPixels(const MCArtPicture& picture)
+    {
+        const size_t count = static_cast<size_t>(picture.Width) * static_cast<size_t>(picture.Height);
+        std::vector<bool> key(count);
+
+        if (picture.Pixels.size() < count)
+        {
+            return key;
+        }
+
+        for (size_t at = 0; at < count; ++at)
+        {
+            key[at] = IsKey(picture.Colors[picture.Pixels[at]]);
+        }
+
+        return key;
+    }
+
+    /// <summary>
+    /// Port-only: which of <paramref name="key"/>'s pixels (a picture's key) are a hole inside the picture, no run of key
+    /// pixels joining them to its edge: where another picture is laid (a store row's name plate's).
+    /// </summary>
+    std::vector<bool> KeyHoles(std::vector<bool> key, int32_t width, int32_t height)
+    {
+        const auto across = static_cast<size_t>(width);
+        const auto down = static_cast<size_t>(height);
+        // The key reached from the edge, a pixel left, right, up or down at a time, taken out.
+        std::vector<size_t> reached;
+        const auto reach = [&key, &reached](size_t at)
+        {
+            if (key[at])
+            {
+                key[at] = false;
+                reached.push_back(at);
+            }
+        };
+
+        for (size_t x = 0; x < across && down > 0; ++x)
+        {
+            reach(x);
+            reach((down - 1) * across + x);
+        }
+
+        for (size_t y = 0; y < down && across > 0; ++y)
+        {
+            reach(y * across);
+            reach(y * across + across - 1);
+        }
+
+        while (!reached.empty())
+        {
+            const size_t at = reached.back();
+            reached.pop_back();
+            const size_t x = at % across;
+            const size_t y = at / across;
+
+            if (x > 0)
+            {
+                reach(at - 1);
+            }
+
+            if (x + 1 < across)
+            {
+                reach(at + 1);
+            }
+
+            if (y > 0)
+            {
+                reach(at - across);
+            }
+
+            if (y + 1 < down)
+            {
+                reach(at + across);
+            }
+        }
+
+        return key;
+    }
+
+    /// <summary>
     /// The HD copy of <paramref name="picture"/> shaped <paramref name="shape"/> from its <paramref name="colors"/>, in
     /// RGBA8, its key pixels left out; none when they don't make one. Any thread.
     /// </summary>
+    /// <remarks>
+    /// Port-only (the seams past 16:9, 8 Dec): a hole inside the picture another picture is laid in (a store row's name
+    /// plate) has its HD pixels beside the picture's own given their colours, as release 12's renderer drew such a
+    /// hole filled (hd-seam). Drawn smoothly between window pixels, the picture's pixels at the hole's edge would
+    /// otherwise take in the hole's clear ones, and where a window pixel's middle falls just past the laid picture's
+    /// edge, a dark line shows (45% at 2560x1080's scaled pane, under every store row's name). The laid picture covers
+    /// what's given.
+    /// </remarks>
     std::optional<MCRmlRecorder::MCLoaded> MakeHdCopy(const MCArtPicture& picture, const MCHdShape& shape,
                                                       std::span<const uint8_t> colors)
     {
@@ -668,19 +759,67 @@ namespace
             return std::nullopt;
         }
 
+        const std::vector<bool> key = KeyPixels(picture);
+        const std::vector<bool> holes = KeyHoles(key, picture.Width, picture.Height);
+        // The 1998 pixel an HD one is part of.
+        const auto original = [&picture, &shape](int32_t x, int32_t y)
+        {
+            return static_cast<size_t>(y / shape.Scale) * static_cast<size_t>(picture.Width) +
+                   static_cast<size_t>(x / shape.Scale);
+        };
+
+        const auto at = [&shape](int32_t x, int32_t y)
+        { return (static_cast<size_t>(y) * static_cast<size_t>(shape.Width) + static_cast<size_t>(x)) * PixelBytes; };
+
         for (int32_t y = 0; y < shape.Height; ++y)
         {
             for (int32_t x = 0; x < shape.Width; ++x)
             {
-                const size_t original = static_cast<size_t>(y / shape.Scale) * static_cast<size_t>(picture.Width) +
-                                        static_cast<size_t>(x / shape.Scale);
-
-                if (IsKey(picture.Colors[picture.Pixels[original]]))
+                if (key[original(x, y)])
                 {
-                    const size_t at =
-                        (static_cast<size_t>(y) * static_cast<size_t>(shape.Width) + static_cast<size_t>(x)) *
-                        PixelBytes;
-                    std::fill_n(rgba.begin() + static_cast<ptrdiff_t>(at), PixelBytes, uint8_t{0});
+                    std::fill_n(rgba.begin() + static_cast<ptrdiff_t>(at(x, y)), PixelBytes, uint8_t{0});
+                }
+            }
+        }
+
+        // A smooth draw's reach: the HD pixels beside a place (across, down and corner to corner).
+        constexpr int32_t SmoothReach = 1;
+
+        for (int32_t y = 0; y < shape.Height; ++y)
+        {
+            for (int32_t x = 0; x < shape.Width; ++x)
+            {
+                if (!holes[original(x, y)])
+                {
+                    continue;
+                }
+
+                std::array<uint32_t, PixelBytes> sum{};
+                uint32_t beside = 0;
+
+                for (int32_t nearY = std::max(y - SmoothReach, 0); nearY <= std::min(y + SmoothReach, shape.Height - 1);
+                     ++nearY)
+                {
+                    for (int32_t nearX = std::max(x - SmoothReach, 0);
+                         nearX <= std::min(x + SmoothReach, shape.Width - 1); ++nearX)
+                    {
+                        if (key[original(nearX, nearY)])
+                        {
+                            continue;
+                        }
+
+                        for (size_t channel = 0; channel < PixelBytes; ++channel)
+                        {
+                            sum[channel] += rgba[at(nearX, nearY) + channel];
+                        }
+
+                        ++beside;
+                    }
+                }
+
+                for (size_t channel = 0; beside > 0 && channel < PixelBytes; ++channel)
+                {
+                    rgba[at(x, y) + channel] = static_cast<uint8_t>((sum[channel] + beside / 2) / beside);
                 }
             }
         }
