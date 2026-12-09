@@ -30,61 +30,22 @@ namespace
     using namespace MCClassicTokens::Tile;
     using namespace MCClassicTokens::Rating;
     using namespace MCClassicTokens::Blink;
+    using namespace MCClassicTokens::Inventory;
 
     using MCTab = MCClassicInventory::MCTab;
 
     /// <summary>The tabs' header (lscdw*) and INVENTORY INFORMATION's blank box (lscii*), by tab.</summary>
     constexpr std::array<std::string_view, MCClassicInventory::Tabs> HeaderArt = {
         "art:logart/lscdwm", "art:logart/lscdwp", "art:logart/lscdwc", "art:logart/lscdwv"};
-    constexpr int HeaderLeft = 0xc4;
-    constexpr int HeaderTop = 0x65;
-    constexpr int HeaderWidth = 13;
-    constexpr int HeaderHeight = 281;
     constexpr std::array<std::string_view, MCClassicInventory::Tabs> InfoArt = {
         "art:logart/lsciim", "art:logart/lsciip", "art:logart/lsciic", "art:logart/lsciiv"};
-    constexpr int InfoLeft = 2;
-    constexpr int InfoTop = 0x18a;
-    constexpr int InfoWidth = 207;
-    constexpr int InfoHeight = 84;
-    /// <summary>
-    /// Port-only: the pages' pictures' size, and their bar's row on a wide stage: its slice under the ticker (the left
-    /// column's), and its metal's between the right part's label and RP (repeated across what the right part's larger
-    /// drawing past 16:9 takes).
-    /// </summary>
-    constexpr int PictureWidth = 640;
-    constexpr int PictureHeight = 480;
-    constexpr MCPainter::MCStretch TickerSlice{.SliceLeft = 100, .SliceWidth = 40};
-    constexpr MCPainter::MCStretch LabelSlice{.SliceLeft = 400, .SliceWidth = 40};
-    /// <summary>
-    /// Port-only: INVENTORY INFORMATION's box's slice right of its words (the page's well's), repeated across a wide
-    /// stage's extra width.
-    /// </summary>
-    constexpr MCPainter::MCBand InfoBand{.Bottom = InfoHeight,
-                                         .SliceLeft =
-                                             MCClassicTokens::InventoryList::PageBands.back().SliceLeft - InfoLeft,
-                                         .SliceWidth = MCClassicTokens::InventoryList::PageBands.back().SliceWidth};
 
     /// <summary>A row's art (invblock, the components' by range) and its square well's picture.</summary>
     constexpr std::string_view RowArt = "art:logart/invblock";
-    constexpr int RowArtWidth = 171;
-    constexpr int RowArtHeight = 43;
     constexpr std::string_view ShortRowArt = "art:logart/greeninv";
     constexpr std::string_view MediumRowArt = "art:logart/blueinv";
     constexpr std::string_view LongRowArt = "art:logart/redinv";
     constexpr std::string_view ComponentPicture = "art:logart/lscicc{:02}";
-    /// <summary>
-    /// Port-only: a row's art's slice right of its words, alike all the way across (each kind's, green, red and greyed
-    /// too), repeated across a wide stage's extra width.
-    /// </summary>
-    constexpr int RowSliceLeft = 150;
-    constexpr int RowSliceWidth = 10;
-    constexpr int SquareLeft = 3;
-    constexpr int SquareTop = 2;
-    constexpr int SquareSize = 30;
-    constexpr int NameLeft = 0x26;
-    constexpr int NameTop = 7;
-    constexpr int LineTop = 0x15;
-    constexpr int CountLeft = 0x67;
     constexpr uint32_t MechLineString = 0x4e;
     constexpr uint32_t VehicleLineString = 0x53;
     constexpr uint32_t MechWarriorString = 0x287;
@@ -95,49 +56,12 @@ namespace
     constexpr int StringBuffer = 0xfe;
     constexpr int TonsBuffer = 0x1e;
 
-    /// <summary>A row's diagram: its keyed view (0x1c x 0x1e at (5, 2)), the outline's place in it, the rating bar.</summary>
-    constexpr int DiagramLeft = 5;
-    constexpr int DiagramTop = 2;
-    constexpr int DiagramWidth = 0x1c;
-    constexpr int DiagramHeight = 0x1e;
-    constexpr int MechOutlineLeft = 2;
-    constexpr int BarBottom = 0x1b;
-    constexpr double BarPixels = 26.0;
+    // A row's diagram: its keyed view, the outline's place in it, the rating bar (their places: MCClassicTokens::Inventory).
     constexpr int MechLocations = 8;
     constexpr int VehicleLocations = 5;
 
-    /// <summary>A clan component's mark in its range's colour: each column's top row (to row 8).</summary>
-    constexpr std::array<std::pair<int, int>, 5> ClanMark = {{{5, 7}, {6, 5}, {7, 4}, {8, 5}, {9, 7}}};
-    constexpr int ClanMarkBottom = 8;
+    /// <summary>A clan component's mark is in its range's colour (its places: MCClassicTokens::Inventory).</summary>
     constexpr int ClanTech = 1;
-
-    /// <summary>INVENTORY INFORMATION's details (release 12's DrawMechInfo and its kin), on the screen.</summary>
-    constexpr int DetailsSquareLeft = 9;
-    constexpr int DetailsSquareTop = 0x191;
-    constexpr int DetailsLeft = 0x53;
-    constexpr int DetailsRight = 0xa8;
-    constexpr int VehicleArmorLeft = 0xa9;
-    constexpr std::array<int, 3> DetailsRows = {0x193, 0x19c, 0x1a5};
-    constexpr int DescriptionLeft = 8;
-    constexpr int DescriptionTop = 0x1b3;
-    constexpr int DescriptionWidth = 0xc3;
-    constexpr int ComponentDescriptionWidth = 0xc5;
-    constexpr int DescriptionHeight = 0x26;
-    constexpr int PilotSkillLeft = 0x56;
-    constexpr std::array<std::pair<size_t, int>, 4> PilotSkills = {{{3, 0x192}, {0, 0x19b}, {1, 0x1a4}, {2, 0x1ad}}};
-    constexpr int PortraitLeft = 9;
-    constexpr int PortraitTop = 0x196;
-    constexpr int RankLeft = 0x9c;
-    constexpr int RankTop = 0x19a;
-    constexpr int PipLeft = 0xf;
-    constexpr int PipTop = 0x192;
-    constexpr int PilotDescriptionLeft = 7;
-    constexpr int PilotDescriptionTop = 0x1b8;
-    constexpr int PilotDescriptionHeight = 0x22;
-
-    /// <summary>The icon carried (release 12's MCDragIcon from an inventory row): the row's (2, 1) at its corner.</summary>
-    constexpr int IconFromRowX = 2;
-    constexpr int IconFromRowY = 1;
 
     std::string GameString(uint32_t id, int buffer = StringBuffer)
     {
