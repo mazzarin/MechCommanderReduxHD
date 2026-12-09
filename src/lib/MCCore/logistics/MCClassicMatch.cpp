@@ -23,18 +23,7 @@ namespace
     using namespace MCClassicTokens::Tile;
     using namespace MCClassicTokens::Rating;
     using namespace MCClassicTokens::Blink;
-
-    /// <summary>The typed line's place in its box: from 20 in, a row 3 pixels under the last, its caret's first place.</summary>
-    constexpr int32_t TextX = 0x14;
-    constexpr int32_t FirstCaretX = 0x15;
-    constexpr int32_t FirstRowLess = 0x18;
-    constexpr int32_t RowGap = 3;
-    /// <summary>
-    /// Port-only (the user's, 9 Dec): the line's rows 3 under the box's top (release 12's 1 sat on its edge), its caret
-    /// a row above them as release 12's was (its rows from 1, its caret from 0).
-    /// </summary>
-    constexpr int32_t TextTop = 3;
-    constexpr int32_t CaretTop = TextTop - 1;
+    using namespace MCClassicTokens::ChatBox;
 
     /// <summary>A light's status pictures: on a team, and blinking (two, swapped every half second).</summary>
     constexpr std::string_view OnTeamLight = "art:logart/lsc_ph";

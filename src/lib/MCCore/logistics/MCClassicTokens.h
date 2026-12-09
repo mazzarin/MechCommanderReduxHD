@@ -180,6 +180,17 @@ namespace MCClassicTokens
         inline constexpr int32_t KeysTop = 1;
         inline constexpr int32_t KeysWidth = 160;
         inline constexpr int32_t KeysHeight = 25;
+        /// <summary>The typed line's place in its box: from 20 in, a row 3 pixels under the last, its caret's first place.</summary>
+        inline constexpr int32_t TextX = 0x14;
+        inline constexpr int32_t FirstCaretX = 0x15;
+        inline constexpr int32_t FirstRowLess = 0x18;
+        inline constexpr int32_t RowGap = 3;
+        /// <summary>
+        /// Port-only (the user's, 9 Dec): the line's rows 3 under the box's top (release 12's 1 sat on its edge), its caret
+        /// a row above them as release 12's was (its rows from 1, its caret from 0).
+        /// </summary>
+        inline constexpr int32_t TextTop = 3;
+        inline constexpr int32_t CaretTop = TextTop - 1;
     }
 
     // ---- Each page's own places ----
