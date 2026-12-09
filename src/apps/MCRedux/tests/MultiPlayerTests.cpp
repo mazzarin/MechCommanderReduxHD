@@ -2227,11 +2227,13 @@ TEST_CASE("network: a guest's attack and stop orders say no way point after a ch
 }
 
 /// <summary>
-/// The match plays by the server's rules beyond the original (MechBraking) that every player's build plays by: a
-/// player's rules message is kept by its id; the match's is taken only from the server or host, keeping the rules this
-/// build plays by, and a short one is dropped; in a match mechs brake by its rules alone, whatever the player's own
-/// MechBraking. The rules agreed: those wanted that every player said it plays by, none with a player that said none
-/// (a build without them).
+/// The match plays by the server's rules beyond the original (NoArtillery and the like) that every player's build
+/// plays by: a player's rules message is kept by its id; the match's is taken only from the server or host, keeping
+/// the rules this build plays by, and a short one is dropped. Port-only (7 Dec): in a match mechs never brake, whatever
+/// the rules (an earlier server's MechBraking left out) and the player's own MechBraking. This build's game says
+/// braking's old rules too (MCMatchRule::Said, so that an older host that chose BRAKING lets it in), and keeps only
+/// what it plays of what it reads. The rules agreed: those wanted that every player said it plays by, none with a
+/// player that said none (a build without them).
 /// </summary>
 TEST_CASE("network: a match plays by the server's rules that every player's build plays by")
 {
@@ -2247,27 +2249,32 @@ TEST_CASE("network: a match plays by the server's rules that every player's buil
         return message;
     };
 
-    Deliver(9, rulesMessage(MCMPMessageType::PlayerRules, MCMatchRule::MechBraking));
-    CHECK_EQ(game.PlayerRules.at(9), MCMatchRule::MechBraking);
+    Deliver(9, rulesMessage(MCMPMessageType::PlayerRules, MCMatchRule::NoArtillery));
+    CHECK_EQ(game.PlayerRules.at(9), MCMatchRule::NoArtillery);
     CHECK(!MCMechBrakingInForce());
+
+    // What this build's game says, its join card and rules message alike: braking's old rules with what it plays, which
+    // an older host's door asks of a joiner when its host chose BRAKING. A room of this build's games never agrees them.
+    constexpr uint32_t braking = MCMatchRule::MechBraking | MCMatchRule::BrakingV2;
+    CHECK_EQ(MCMatchRule::Said & ~MCMatchRule::Supported, braking);
+    CHECK(MCJoinCardRules(MCOwnJoinCard()) == std::optional(MCMatchRule::Said));
+    Deliver(9, rulesMessage(MCMPMessageType::PlayerRules, MCMatchRule::Said));
+    CHECK_EQ(game.PlayerRules.at(9), MCMatchRule::Said);
+    const std::array<uint32_t, 1> nine = {9};
+    CHECK_EQ(MCAgreedRules(braking, nine, game.PlayerRules), 0u);
 
     const std::vector<uint8_t> every = rulesMessage(MCMPMessageType::MatchRules, 0xffffffff);
     Deliver(9, every);
     CHECK_EQ(game.MatchRules, 0u);
     Deliver(7, every);
     CHECK_EQ(game.MatchRules, MCMatchRule::Supported);
-    CHECK(MCMechBrakingInForce());
-    CHECK_EQ(MCMechBrakingVersion(), BrakingVersion2);
-    GMechBraking = 0;
-    CHECK(MCMechBrakingInForce());
-
-    // Braking at version 1 with a build without version 2 in the match; version 2's rule alone is no braking.
-    Deliver(7, rulesMessage(MCMPMessageType::MatchRules, MCMatchRule::MechBraking));
-    CHECK(MCMechBrakingInForce());
-    CHECK_EQ(MCMechBrakingVersion(), 1);
-    Deliver(7, rulesMessage(MCMPMessageType::MatchRules, MCMatchRule::BrakingV2));
     CHECK(!MCMechBrakingInForce());
-    CHECK_EQ(MCMechBrakingVersion(), 0);
+
+    // An earlier server's braking, at either version: left out.
+    Deliver(7, rulesMessage(MCMPMessageType::MatchRules,
+                            MCMatchRule::MechBraking | MCMatchRule::BrakingV2 | MCMatchRule::NoArtillery));
+    CHECK_EQ(game.MatchRules, MCMatchRule::NoArtillery);
+    CHECK(!MCMechBrakingInForce());
     Deliver(7, every);
 
     std::vector<uint8_t> none = rulesMessage(MCMPMessageType::MatchRules, 0);
@@ -2275,14 +2282,15 @@ TEST_CASE("network: a match plays by the server's rules that every player's buil
     Deliver(8, none);
     CHECK_EQ(game.MatchRules, MCMatchRule::Supported);
     Deliver(8, rulesMessage(MCMPMessageType::MatchRules, 0));
-    CHECK(!MCMechBrakingInForce());
+    CHECK_EQ(game.MatchRules, 0u);
 
-    const std::map<uint32_t, uint32_t> said = {{1, MCMatchRule::MechBraking}, {2, MCMatchRule::MechBraking}};
+    const std::map<uint32_t, uint32_t> said = {{1, MCMatchRule::NoArtillery}, {2, MCMatchRule::NoArtillery}};
     const std::array<uint32_t, 2> both = {1, 2};
     const std::array<uint32_t, 3> withOld = {1, 2, 3};
-    CHECK_EQ(MCAgreedRules(MCMatchRule::MechBraking, both, said), MCMatchRule::MechBraking);
+    CHECK_EQ(MCAgreedRules(MCMatchRule::NoArtillery, both, said), MCMatchRule::NoArtillery);
     CHECK_EQ(MCAgreedRules(0, both, said), 0u);
-    CHECK_EQ(MCAgreedRules(MCMatchRule::MechBraking, withOld, said), 0u);
+    CHECK_EQ(MCAgreedRules(MCMatchRule::NoArtillery, withOld, said), 0u);
+    GMechBraking = 0;
 }
 
 /// <summary>
@@ -2295,17 +2303,18 @@ TEST_CASE("network: the log names a player's rules, a whole group by its name")
     CHECK_EQ(MCRulesText(MCMatchRule::MechBraking | MCMatchRule::DataHash), std::string("MechBraking DataHash"));
     CHECK_EQ(MCRulesText(MCMatchRule::WeaponBans), std::string("WeaponBans"));
     CHECK_EQ(MCRulesText(MCMatchRule::NoLrms | MCMatchRule::NoPpcs), std::string("NoLrms NoPpcs"));
-    CHECK_EQ(MCRulesText(MCMatchRule::MatchWeather | (1u << 31)), std::string("MatchWeather BrakingFromPrefs"));
+    CHECK_EQ(MCRulesText(MCMatchRule::MatchWeather | (1u << 31)), std::string("MatchWeather 0x80000000"));
     CHECK_EQ(MCRulesText(MCMatchRule::Supported),
-             std::string("MechBraking WeatherRules TimeOfDayRules NoArtillery NoSensors NoMines NoProbes PilotRanks "
-                         "WeaponBans DataHashV2 DataHashV3 RejoinsHost NightLights MechHandover Rematch BrakingV2"));
+             std::string("WeatherRules TimeOfDayRules NoArtillery NoSensors NoMines NoProbes PilotRanks WeaponBans "
+                         "DataHashV2 DataHashV3 RejoinsHost NightLights MechHandover Rematch"));
+    CHECK_EQ(MCRulesText(MCMatchRule::BrakingV2), std::string("BrakingV2"));
 }
 
 /// <summary>
 /// Port: what a match plays of its host's match options (the session screen's MATCH OPTIONS) is taken only from the
 /// host or the server, kept as far as this build knows it (a weather or time of day it doesn't is the mission's own;
-/// rules it doesn't play by are left out), and a short message is dropped. The rules the server wants are the host's,
-/// else its own PREFS.
+/// rules it doesn't play by are left out, an earlier host's braking among them), and a short message is dropped. The
+/// rules the server wants are the host's, never braking (7 Dec), whatever it chose or its PREFS say.
 /// </summary>
 TEST_CASE("network: a guest keeps what the match plays of the host's options as far as its build knows them")
 {
@@ -2322,15 +2331,16 @@ TEST_CASE("network: a guest keeps what the match plays of the host's options as 
         return message;
     };
 
-    const std::vector<uint8_t> snowyNight = optionsMessage(
-        static_cast<int8_t>(MCWeatherKind::Snow), static_cast<int8_t>(MCTimeOfDay::Night), MCMatchRule::MechBraking);
+    const std::vector<uint8_t> snowyNight =
+        optionsMessage(static_cast<int8_t>(MCWeatherKind::Snow), static_cast<int8_t>(MCTimeOfDay::Night),
+                       MCMatchRule::MechBraking | MCMatchRule::NoArtillery);
     Deliver(9, snowyNight);
     CHECK(game.Played == MCMatchOptions{});
 
     Deliver(8, snowyNight);
     CHECK(game.Played.Weather == MCWeatherKind::Snow);
     CHECK(game.Played.TimeOfDay == MCTimeOfDay::Night);
-    CHECK(game.Played.Rules == MCMatchRule::MechBraking);
+    CHECK(game.Played.Rules == MCMatchRule::NoArtillery);
     CHECK(game.MatchOptions == MCMatchOptions{});
 
     std::vector<uint8_t> shortMessage = optionsMessage(static_cast<int8_t>(MCWeatherKind::Rain), 0, 0);
@@ -2350,13 +2360,12 @@ TEST_CASE("network: a guest keeps what the match plays of the host's options as 
     CHECK(!game.Played.TimeOfDay.has_value());
     CHECK(game.Played.Rules == 0u);
 
-    // The host's choice, else the server's own PREFS.
-    constexpr uint32_t braking = MCMatchRule::MechBraking | MCMatchRule::BrakingV2;
-    game.MatchOptions.Rules = MCMatchRule::MechBraking;
-    CHECK_EQ(game.WantedRules(), braking);
+    // The host's choice, never braking (an earlier launcher's), nor the server's own PREFS'.
+    game.MatchOptions.Rules = MCMatchRule::MechBraking | MCMatchRule::BrakingV2 | MCMatchRule::NoMines;
+    CHECK_EQ(game.WantedRules(), MCMatchRule::NoMines);
     game.MatchOptions.Rules.reset();
     GMechBraking = 1;
-    CHECK_EQ(game.WantedRules(), braking);
+    CHECK_EQ(game.WantedRules(), 0u);
     GMechBraking = 0;
     CHECK_EQ(game.WantedRules(), 0u);
 }
@@ -2369,7 +2378,7 @@ TEST_CASE("network: a guest keeps what the match plays of the host's options as 
 /// build. A build of the time of day's sight (3 Nov) keeps the mission's own weather,
 /// one of the first match options (the looks alone) the mission's own time of day too, one of the braking's round
 /// (braking alone) both, one that said none (the original's) every option. The players without a rule are those whose
-/// message left it out or who sent none.
+/// message left it out or who sent none; braking's, every player since 7 Dec (this build plays it with no one).
 /// </summary>
 TEST_CASE("network: a match plays the host's options as far as every player's build plays them")
 {
@@ -2380,16 +2389,17 @@ TEST_CASE("network: a match plays the host's options as far as every player's bu
     constexpr uint32_t firstOptions = braking | MCMatchRule::MatchWeather | MCMatchRule::MatchTimeOfDay;
     constexpr uint32_t sightOptions = braking | MCMatchRule::MatchWeather | timeRules;
     const MCMatchOptions chosen{.Weather = MCWeatherKind::Snow, .TimeOfDay = MCTimeOfDay::Night, .Rules = braking};
+    // An earlier build's braking: never played by a room of this build's games (7 Dec).
     CHECK((MCPlayedOptions(chosen, braking, MCMatchRule::Supported) ==
            MCMatchOptions{.Weather = MCWeatherKind::Snow,
                           .TimeOfDay = MCTimeOfDay::Night,
-                          .Rules = braking | timeRules | weatherPlay | nightLights}));
+                          .Rules = timeRules | weatherPlay | nightLights}));
     CHECK((MCPlayedOptions(chosen, 0, MCMatchRule::Supported) ==
            MCMatchOptions{.Weather = MCWeatherKind::Snow,
                           .TimeOfDay = MCTimeOfDay::Night,
                           .Rules = timeRules | weatherPlay | nightLights}));
     CHECK((MCPlayedOptions(MCMatchOptions{}, braking | timeRules, MCMatchRule::Supported) ==
-           MCMatchOptions{.Rules = braking | weatherPlay | nightLights}));
+           MCMatchOptions{.Rules = weatherPlay | nightLights}));
     // The host's night plays at the latest version every player's build plays: 2 (the night's lights with it) with
     // every build at it, 1 (the look and the sight, release 1's) with one that isn't.
     CHECK((MCPlayedOptions(chosen, braking, sightOptions | nightLights) ==
@@ -2420,15 +2430,15 @@ TEST_CASE("network: a match plays the host's options as far as every player's bu
     CHECK((MCPlayersWithout(MCMatchRule::MatchWeather, players, said) == std::vector<uint32_t>{2, 3}));
     CHECK((MCPlayersWithout(MCMatchRule::WeatherRules, players, said) == std::vector<uint32_t>{2, 3, 4, 5}));
     CHECK((MCPlayersWithout(timeRules, players, said) == std::vector<uint32_t>{2, 3, 4}));
-    CHECK(MCPlayersWithout(braking, players, said) == std::vector<uint32_t>{3});
-    CHECK(MCPlayersWithout(braking, std::span(players).first(2), said).empty());
+    CHECK((MCPlayersWithout(braking, players, said) == std::vector<uint32_t>{1, 2, 3, 4, 5}));
+    CHECK((MCPlayersWithout(braking, std::span(players).first(2), said) == std::vector<uint32_t>{1, 2}));
 }
 
 /// <summary>
 /// Port: the door's check (the personal build). A joiner is refused only for a value the host chose (a weather, a time
 /// of day, a rule turned on that a room without choices plays without) that every game in the room plays at some
 /// version, when the joiner's game can't play it at the latest of those (the room's): never over a held option, a rule
-/// turned back off or braking the host's PREFS give anyway. A game that keeps an earlier version's play joins a room at
+/// turned back off or braking (no row since 7 Dec, never wanted). A game that keeps an earlier version's play joins a room at
 /// that version. An older build's join says nothing, so it counts as having no options: release 1's and upstream's
 /// are refused for whatever the host chose. The join card carries a build's rules (a later card may say more after
 /// them).
@@ -2452,15 +2462,13 @@ TEST_CASE("network: a joiner is refused at the door only for a value the host ch
     const MCMatchOptions artilleryOff{.Rules = MCMatchRule::NoArtillery};
     const MCMatchOptions everyBan{.Rules = bans};
     const MCMatchOptions brakingOn{.Rules = MCMatchRule::MechBraking};
-    const MCMatchOptions brakingOff{.Rules = 0u};
-    const auto refusing = [](const MCMatchOptions& chosen, uint32_t room, uint32_t joiner, bool prefsBraking = false)
-    { return MCOptionsRefusing(chosen, prefsBraking, room, joiner); };
+    const auto refusing = [](const MCMatchOptions& chosen, uint32_t room, uint32_t joiner)
+    { return MCOptionsRefusing(chosen, room, joiner); };
 
     // The host has chosen nothing: everyone joins.
     for (const uint32_t joiner : {older, releaseOne, timeBehind, noArtillery, supported})
     {
         CHECK(refusing(none, supported, joiner).empty());
-        CHECK(refusing(none, supported, joiner, true).empty());
     }
 
     // A room of this build's games plays every choice at its latest version: night at 2, which release 1's game can't
@@ -2482,25 +2490,9 @@ TEST_CASE("network: a joiner is refused at the door only for a value the host ch
     CHECK(refusing(snowNight, supported, supported).empty());
     CHECK(refusing(everyBan, supported, supported).empty());
 
-    // Braking: the host's ON when its PREFS have it off; never its OFF (the original's), nor its ON when its PREFS
-    // give braking anyway (a room without choices plays it as far as every game does).
-    CHECK((refusing(brakingOn, supported, older) == Refusing{Braking}));
-    CHECK(refusing(brakingOn, supported, older, true).empty());
-    CHECK(refusing(brakingOff, supported, older, true).empty());
-    CHECK(refusing(brakingOff, supported, older).empty());
-
-    // Braking's version 2 (MCMatchRule::BrakingV2), which release 8's games lack: a room of this build's games plays the
-    // host's ON at it, refusing theirs; with one of their games in the room it plays at version 1, and theirs and this
-    // build's join.
-    constexpr uint32_t brakingBehind = supported & ~MCMatchRule::BrakingV2;
-    CHECK((refusing(brakingOn, supported, brakingBehind) == Refusing{Braking}));
-    CHECK(refusing(brakingOn, supported, brakingBehind, true).empty());
-    CHECK(refusing(brakingOn, brakingBehind, brakingBehind).empty());
-    CHECK(refusing(brakingOn, brakingBehind, supported).empty());
-    const MCOptionCapability& braking = MCCapabilityOf(Braking);
-    CHECK(MCRoomVersion(braking, 1, supported)->Version == 2);
-    CHECK(MCRoomVersion(braking, 1, brakingBehind)->Version == 1);
-    CHECK(!MCRoomVersion(braking, 1, older).has_value());
+    // Braking ON chosen (an earlier launcher's -matchbraking): never wanted, so no one is refused for it.
+    CHECK(refusing(brakingOn, supported, older).empty());
+    CHECK(refusing(brakingOn, supported, supported).empty());
 
     // MOST SKILLED PILOT and the weapon bans, which releases 1 and 2 lack: a pilot cap or a banned family keeps their
     // games out; a room holding one of their games doesn't play either, so refuses no one for them.
@@ -2536,8 +2528,7 @@ TEST_CASE("network: a joiner is refused at the door only for a value the host ch
     // The rules word is full since DataHashV3: the bit of the hash at version 1, which no build says any longer, stands
     // in for the later build's.
     constexpr uint32_t nightThree = MCMatchRule::DataHash;
-    static_assert((nightThree & (MCMatchRule::Supported | MCMatchRule::BrakingFromPrefs)) == 0,
-                  "Version 3's bit is no rule this build has");
+    static_assert((nightThree & MCMatchRule::Supported) == 0, "Version 3's bit is no rule this build has");
     constexpr uint32_t keepsTwo = supported | nightThree;
     constexpr uint32_t dropsTwo = (supported & ~MCMatchRule::NightLights) | nightThree;
     constexpr std::array keptNight = {MCOptionVersions::Night[0], MCOptionVersions::Night[1],
@@ -2553,9 +2544,9 @@ TEST_CASE("network: a joiner is refused at the door only for a value the host ch
         map[static_cast<size_t>(TimeOfDay)].Changed = changed;
         const MCOptionCapability& laterTime = map[static_cast<size_t>(TimeOfDay)];
         const bool kept = versions.size() > 1;
-        CHECK(MCOptionsRefusing(night, false, supported, keepsTwo, map).empty());
-        CHECK(MCOptionsRefusing(night, false, supported, dropsTwo, map).empty() == !kept);
-        CHECK((MCOptionsRefusing(night, false, keepsTwo, supported, map) == Refusing{TimeOfDay}));
+        CHECK(MCOptionsRefusing(night, supported, keepsTwo, map).empty());
+        CHECK(MCOptionsRefusing(night, supported, dropsTwo, map).empty() == !kept);
+        CHECK((MCOptionsRefusing(night, keepsTwo, supported, map) == Refusing{TimeOfDay}));
         CHECK(MCRoomVersion(laterTime, nightValue, keepsTwo)->Version == 3);
         CHECK(MCRoomVersion(laterTime, nightValue, dropsTwo)->Version == 3);
         CHECK(MCRoomVersion(laterTime, nightValue, supported).has_value() == kept);
@@ -2763,12 +2754,12 @@ TEST_CASE("network: a guest keeps the host's word for every player's rules")
         return message;
     };
 
-    const std::vector<uint8_t> heard = playersMessage({{7, 0xffffffff}, {8, MCMatchRule::MechBraking}});
+    const std::vector<uint8_t> heard = playersMessage({{7, 0xffffffff}, {8, MCMatchRule::NoArtillery}});
     Deliver(8, heard);
     CHECK((game.PlayerRules == std::map<uint32_t, uint32_t>{{9, MCMatchRule::Supported}}));
     Deliver(7, heard);
     CHECK(
-        (game.PlayerRules == std::map<uint32_t, uint32_t>{{7, MCMatchRule::Supported}, {8, MCMatchRule::MechBraking}}));
+        (game.PlayerRules == std::map<uint32_t, uint32_t>{{7, MCMatchRule::Supported}, {8, MCMatchRule::NoArtillery}}));
 
     std::vector<uint8_t> shortMessage = playersMessage({});
     shortMessage.pop_back();
@@ -2808,21 +2799,21 @@ TEST_CASE("network: a map's needs and each game's features ride after the rules,
     CHECK(!MCIsFeatureRow("SENSORS"));
     static_assert((MCMatchFeature::Supported & both) == both);
 
-    // The join card: this build's says its rules, the player it was and its features. An earlier build reads its first
-    // two words (release 1 to 0.5's card), or three (since): the same rules and player; an earlier build's card says
-    // no feature. The card fits the player data a joiner may send.
+    // The join card: this build's says its rules (MCMatchRule::Said), the player it was and its features. An earlier
+    // build reads its first two words (release 1 to 0.5's card), or three (since): the same rules and player; an earlier
+    // build's card says no feature. The card fits the player data a joiner may send.
     const std::vector<uint8_t> card = MCOwnJoinCard(7);
     constexpr size_t Word = sizeof(uint32_t);
     CHECK_EQ(card.size(), 4 * Word);
     CHECK(card.size() <= 0x40);
-    CHECK(MCJoinCardRules(card) == std::optional(MCMatchRule::Supported));
+    CHECK(MCJoinCardRules(card) == std::optional(MCMatchRule::Said));
     CHECK(MCJoinCardWas(card) == std::optional(7u));
     CHECK_EQ(MCJoinCardFeatures(card), MCMatchFeature::Supported);
-    CHECK(MCJoinCardRules(std::span(card).first(2 * Word)) == std::optional(MCMatchRule::Supported));
+    CHECK(MCJoinCardRules(std::span(card).first(2 * Word)) == std::optional(MCMatchRule::Said));
     CHECK(MCJoinCardWas(std::span(card).first(3 * Word)) == std::optional(7u));
     CHECK_EQ(MCJoinCardFeatures(std::span(card).first(3 * Word)), 0u);
     CHECK_EQ(MCJoinCardFeatures({}), 0u);
-    const std::vector<uint8_t> earlier = MCJoinCard(MCMatchRule::Supported, 7);
+    const std::vector<uint8_t> earlier = MCJoinCard(MCMatchRule::Said, 7);
     CHECK(std::ranges::equal(std::span(card).first(3 * Word), std::span(earlier).first(3 * Word)));
     std::vector<uint8_t> otherTag = card;
     otherTag[0] ^= 1;
@@ -2891,7 +2882,7 @@ TEST_CASE("network: a map's needs and each game's features ride after the rules,
         std::vector<uint8_t> message = Message(MCMPMessageType::MatchOptions, {0, 0, 0, 0, 0, 0});
         message.push_back(static_cast<uint8_t>(MCMPMatchOptionsMessage::MissionOwn));
         message.push_back(static_cast<uint8_t>(MCMPMatchOptionsMessage::MissionOwn));
-        PutWord(message, MCMatchRule::MechBraking);
+        PutWord(message, MCMatchRule::NoArtillery);
 
         if (features.has_value())
         {
@@ -2903,10 +2894,10 @@ TEST_CASE("network: a map's needs and each game's features ride after the rules,
 
     Deliver(7, optionsMessage(0xffffffff));
     CHECK_EQ(game.Played.Features, MCMatchFeature::Supported);
-    CHECK(game.Played.Rules == MCMatchRule::MechBraking);
+    CHECK(game.Played.Rules == MCMatchRule::NoArtillery);
     Deliver(7, optionsMessage(std::nullopt));
     CHECK_EQ(game.Played.Features, 0u);
-    CHECK(game.Played.Rules == MCMatchRule::MechBraking);
+    CHECK(game.Played.Rules == MCMatchRule::NoArtillery);
 
     // In force for the mission being played, as its match's options say.
     MCSetMatchFeaturesInForce(MCMatchFeature::ManyTurrets);
@@ -2944,63 +2935,58 @@ TEST_CASE("network: a co-op room needs co-op and the units' features it relies o
 }
 
 /// <summary>
-/// Port: a launcher's -matchweather, -matchtime and -matchbraking set the match's options, any of them "mission" (or
-/// braking "prefs") for its choice without, in any case; a value that is none of a flag's changes nothing.
+/// Port: a launcher's -matchweather and -matchtime set the match's options, either "mission" for its choice without,
+/// in any case; a value that is none of a flag's changes nothing. Port-only (7 Dec): -matchbraking (on, off or prefs)
+/// is taken, for launchers that still pass it, and changes nothing: no match brakes.
 /// </summary>
-TEST_CASE("network: the command line's match options set the weather, the time of day and braking")
+TEST_CASE("network: the command line's match options set the weather and the time of day; braking's changes nothing")
 {
     MCMatchOptions options;
     CHECK(MPReadMatchOption(MatchWeatherFlag, "LightSnow", options));
     CHECK(options.Weather == MCWeatherKind::LightSnow);
     CHECK(MPReadMatchOption(MatchTimeFlag, "dusk", options));
     CHECK(options.TimeOfDay == MCTimeOfDay::Dusk);
-    CHECK(MPReadMatchOption(MatchBrakingFlag, "ON", options));
-    CHECK(options.Rules == MCMatchRule::MechBraking);
-    CHECK(MPReadMatchOption(MatchBrakingFlag, "off", options));
-    CHECK(options.Rules == 0u);
 
+    for (const std::string_view braking : {"ON", "off", "prefs"})
+    {
+        CHECK(MPReadMatchOption(MatchBrakingFlag, braking, options));
+        CHECK(!options.Rules.has_value());
+    }
+
+    CHECK(MPIsMatchOptionFlag("-MatchBraking"));
+    CHECK_EQ(MPMatchOptionRules(MatchBrakingFlag), 0u);
+    CHECK(!MPReadMatchOption(MatchBrakingFlag, "mission", options));
     CHECK(!MPReadMatchOption(MatchWeatherFlag, "hail", options));
     CHECK(!MPReadMatchOption(MatchTimeFlag, "noon", options));
 
     // ON is the original's; OFF bans the thing, the other rules kept.
-    MCMatchOptions bans{.Rules = MCMatchRule::MechBraking};
+    MCMatchOptions bans{.Rules = MCMatchRule::NoLrms};
     CHECK(MPReadMatchOption(MatchArtilleryFlag, "OFF", bans));
     CHECK(MPReadMatchOption(MatchMinesFlag, "off", bans));
     CHECK(MPReadMatchOption(MatchProbesFlag, "off", bans));
     CHECK(bans.Rules ==
-          (MCMatchRule::MechBraking | MCMatchRule::NoArtillery | MCMatchRule::NoMines | MCMatchRule::NoProbes));
+          (MCMatchRule::NoLrms | MCMatchRule::NoArtillery | MCMatchRule::NoMines | MCMatchRule::NoProbes));
     CHECK(MPReadMatchOption(MatchProbesFlag, "on", bans));
     CHECK(MPReadMatchOption(MatchArtilleryFlag, "on", bans));
     CHECK(MPReadMatchOption(MatchSensorsFlag, "on", bans));
-    CHECK(bans.Rules == (MCMatchRule::MechBraking | MCMatchRule::NoMines));
+    CHECK(bans.Rules == (MCMatchRule::NoLrms | MCMatchRule::NoMines));
     CHECK(!MPReadMatchOption(MatchSensorsFlag, "mission", bans));
     CHECK(MPIsMatchOptionFlag("-MATCHSENSORS"));
     CHECK(MPIsMatchOptionFlag("-matchprobes"));
 
-    // A ban without a braking flag keeps the PREFS' braking (at its latest version), and the PREFS' braking keeps the
-    // bans.
-    constexpr uint32_t braking = MCMatchRule::MechBraking | MCMatchRule::BrakingV2;
-    MCMatchOptions prefs;
-    CHECK(MPReadMatchOption(MatchMinesFlag, "off", prefs));
-    CHECK_EQ(MCWantedRules(prefs.Rules, true), braking | MCMatchRule::NoMines);
-    CHECK_EQ(MCWantedRules(prefs.Rules, false), MCMatchRule::NoMines);
-    CHECK(MPReadMatchOption(MatchBrakingFlag, "off", prefs));
-    CHECK_EQ(MCWantedRules(prefs.Rules, true), MCMatchRule::NoMines);
-    CHECK(MPReadMatchOption(MatchBrakingFlag, "prefs", prefs));
-    CHECK_EQ(MCWantedRules(prefs.Rules, true), braking | MCMatchRule::NoMines);
-    CHECK(MPReadMatchOption(MatchMinesFlag, "on", prefs));
-    CHECK_EQ(MCWantedRules(prefs.Rules, true), braking);
-    CHECK_EQ(MCWantedRules(std::nullopt, true), braking);
-    CHECK_EQ(MCWantedRules(std::nullopt, false), 0u);
+    // Braking is never wanted: not an earlier launcher's chosen MechBraking, at either version.
+    MCMatchOptions mines;
+    CHECK(MPReadMatchOption(MatchMinesFlag, "off", mines));
+    CHECK_EQ(MCWantedRules(mines.Rules), MCMatchRule::NoMines);
+    CHECK_EQ(MCWantedRules(MCMatchRule::MechBraking | MCMatchRule::BrakingV2 | MCMatchRule::NoMines),
+             MCMatchRule::NoMines);
+    CHECK_EQ(MCWantedRules(std::nullopt), 0u);
     CHECK(!MPIsMatchOptionFlag("-matchpilots"));
-    CHECK(!MPReadMatchOption(MatchBrakingFlag, "mission", options));
     CHECK(options.Weather == MCWeatherKind::LightSnow);
     CHECK(options.TimeOfDay == MCTimeOfDay::Dusk);
-    CHECK(options.Rules == 0u);
 
     CHECK(MPReadMatchOption(MatchWeatherFlag, "Mission", options));
     CHECK(MPReadMatchOption(MatchTimeFlag, "mission", options));
-    CHECK(MPReadMatchOption(MatchBrakingFlag, "prefs", options));
     CHECK(options == MCMatchOptions{});
 }
 
@@ -3010,7 +2996,7 @@ TEST_CASE("network: the command line's match options set the weather, the time o
 /// </summary>
 TEST_CASE("network: the command line's most skilled pilot and weapon bans")
 {
-    constexpr uint32_t kept = MCMatchRule::MechBraking | MCMatchRule::NoMines;
+    constexpr uint32_t kept = MCMatchRule::NoArtillery | MCMatchRule::NoMines;
     MCMatchOptions options{.Rules = kept};
     CHECK(MPIsMatchOptionFlag("-MatchPilot"));
     CHECK(MPReadMatchOption(MatchPilotFlag, "Veteran", options));
@@ -3115,9 +3101,10 @@ TEST_CASE("network: a map's room packet keys read back as the editor writes them
     CHECK_EQ(keys.Needs, std::string("ManyTurrets NightLights"));
     CHECK_EQ(MCMultiplayerKeysText(keys),
              std::string("st Needs = \"ManyTurrets NightLights\"\r\nul MissionTime = 1200\r\n"));
+    // An earlier map's Braking: no row since 7 Dec, left out.
     const std::string block = MCMapOptionsText(keys);
     CHECK_EQ(block, std::string("[MatchOptions]\r\nst Sensors = \"off\"\r\nst Pilot = \"veteran\"\r\n"
-                                "st Lrms = \"off\"\r\nst Braking = \"on\"\r\n"));
+                                "st Lrms = \"off\"\r\n"));
     CHECK(MCMapOptionsText(MCMapPacketKeys{}).empty());
     CHECK(MCMultiplayerKeysText(MCMapPacketKeys{.MissionTime = 0}).empty());
 
@@ -3134,22 +3121,20 @@ TEST_CASE("network: a map's room packet keys read back as the editor writes them
     CHECK_EQ(facts.ReadIdULong(MCMissionTimeKey, seconds), 0);
     CHECK_EQ(seconds, TwentyMinutes);
 
-    // Sensors off, veteran pilots at most, no LRMs, braking on: those rows, the others left to the host.
+    // Sensors off, veteran pilots at most, no LRMs: those rows, the others left to the host.
     const MCMapOptions read = MCReadMapOptions(facts, "zzpacket");
-    CHECK_EQ(read.Set,
-             MCMatchRule::NoSensors | MCMatchRule::PilotRanks | MCMatchRule::NoLrms | MCMatchRule::BrakingChoice);
-    CHECK_EQ(read.Rules,
-             MCMatchRule::NoSensors | MCMatchRule::NoElitePilots | MCMatchRule::NoLrms | MCMatchRule::MechBraking);
+    CHECK_EQ(read.Set, MCMatchRule::NoSensors | MCMatchRule::PilotRanks | MCMatchRule::NoLrms);
+    CHECK_EQ(read.Rules, MCMatchRule::NoSensors | MCMatchRule::NoElitePilots | MCMatchRule::NoLrms);
     facts.Close();
 
-    // A packet's own spelling and a value none of the row's: the row read, the other left to the host.
+    // A packet's own spelling and a value none of the row's: the row read, the other left to the host (an earlier
+    // map's Braking unread).
     HoldFile(scope, SettingsPacket,
              "FITini\r\n[Multiplayer]\r\n[MatchOptions]\r\nst ARTILLERY = \"OFF\"\r\nst Mines = \"maybe\"\r\n"
              "st Braking = \"off\"\r\nFITend\r\n");
     REQUIRE_EQ(facts.Open(SettingsPacket), 0);
-    CHECK((
-        MCReadMapOptions(facts, "zzpacket") ==
-        MCMapOptions{.Set = MCMatchRule::NoArtillery | MCMatchRule::BrakingChoice, .Rules = MCMatchRule::NoArtillery}));
+    CHECK((MCReadMapOptions(facts, "zzpacket") ==
+           MCMapOptions{.Set = MCMatchRule::NoArtillery, .Rules = MCMatchRule::NoArtillery}));
     facts.Close();
 
     // 1998's packets have no such block: no row of the map's own.
@@ -3179,9 +3164,8 @@ TEST_CASE("network: a map's MATCH OPTIONS keys are the launcher flags' words and
         {
             MCMatchOptions options;
             CHECK(MPReadMatchOption(key.Flag, value, options));
-            // Its own rules alone, braking as the PREFS say where it isn't braking's row.
-            CHECK_EQ(options.Rules.value_or(MCMatchRule::BrakingFromPrefs) & ~(rules | MCMatchRule::BrakingFromPrefs),
-                     0u);
+            // Its own rules alone.
+            CHECK_EQ(options.Rules.value_or(0) & ~rules, 0u);
         }
 
         std::string upper(key.Key);
@@ -3194,48 +3178,41 @@ TEST_CASE("network: a map's MATCH OPTIONS keys are the launcher flags' words and
 
     CHECK_EQ(covered & MCMatchRule::WeaponBans, MCMatchRule::WeaponBans);
     CHECK(!MCMapOptionKeyNamed("Weather").has_value());
+    CHECK(!MCMapOptionKeyNamed("Braking").has_value());
     CHECK_EQ(MPMatchOptionRules(MatchWeatherFlag), 0u);
     CHECK_EQ(MPMatchOptionRules(MatchTimeFlag), 0u);
 }
 
 /// <summary>
 /// Port-only (Redux HD): the rows a map starts take its values over the host's own, the others the host's (its weather
-/// and time of day always); a launcher's flag given keeps its row. Braking as the PREFS say, the host's when it chose
-/// none, gives way to a map's braking either way.
+/// and time of day always); a launcher's flag given keeps its row.
 /// </summary>
 TEST_CASE("network: a map's starting values go over the host's own options, a launcher flag's kept")
 {
     const MCMatchOptions own{.Weather = MCWeatherKind::Snow,
                              .TimeOfDay = MCTimeOfDay::Dusk,
-                             .Rules = MCMatchRule::MechBraking | MCMatchRule::NoMines | MCMatchRule::NoArtillery};
+                             .Rules = MCMatchRule::NoLrms | MCMatchRule::NoMines | MCMatchRule::NoArtillery};
     const MCMapOptions map{.Set = MCMatchRule::NoSensors | MCMatchRule::PilotRanks | MCMatchRule::NoMines,
                            .Rules = MCMatchRule::NoSensors | MCMatchRule::NoElitePilots};
     const MCMatchOptions over = MCMapOptionsOver(own, map);
     CHECK(over.Weather == MCWeatherKind::Snow);
     CHECK(over.TimeOfDay == MCTimeOfDay::Dusk);
     CHECK(over.Rules ==
-          (MCMatchRule::MechBraking | MCMatchRule::NoArtillery | MCMatchRule::NoSensors | MCMatchRule::NoElitePilots));
+          (MCMatchRule::NoLrms | MCMatchRule::NoArtillery | MCMatchRule::NoSensors | MCMatchRule::NoElitePilots));
     CHECK_EQ(over.Features, own.Features);
 
     // -matchsensors given: SENSORS as the flag says (on), the map's other rows as the map says.
     const MCMatchOptions flagged = MCMapOptionsOver(own, map, MCMatchRule::NoSensors);
-    CHECK(flagged.Rules == (MCMatchRule::MechBraking | MCMatchRule::NoArtillery | MCMatchRule::NoElitePilots));
+    CHECK(flagged.Rules == (MCMatchRule::NoLrms | MCMatchRule::NoArtillery | MCMatchRule::NoElitePilots));
 
-    // A map starting no row leaves the host's as they are, braking as the PREFS say too.
+    // A map starting no row leaves the host's as they are.
     CHECK(MCMapOptionsOver(MCMatchOptions{}, MCMapOptions{}) == MCMatchOptions{});
     CHECK(MCMapOptionsOver(own, map, map.Set) == own);
 
-    // Braking as the PREFS say keeps that with a map's mines off; a map's braking off or on replaces it.
-    constexpr uint32_t braking = MCMatchRule::MechBraking | MCMatchRule::BrakingV2;
+    // A map's mines off over no choices: only that wanted.
     const MCMatchOptions noMines =
         MCMapOptionsOver(MCMatchOptions{}, MCMapOptions{.Set = MCMatchRule::NoMines, .Rules = MCMatchRule::NoMines});
-    CHECK_EQ(MCWantedRules(noMines.Rules, true), braking | MCMatchRule::NoMines);
-    const MCMatchOptions noBraking =
-        MCMapOptionsOver(MCMatchOptions{}, MCMapOptions{.Set = MCMatchRule::BrakingChoice, .Rules = 0});
-    CHECK_EQ(MCWantedRules(noBraking.Rules, true), 0u);
-    const MCMatchOptions withBraking = MCMapOptionsOver(
-        MCMatchOptions{.Rules = 0}, MCMapOptions{.Set = MCMatchRule::BrakingChoice, .Rules = MCMatchRule::MechBraking});
-    CHECK_EQ(MCWantedRules(withBraking.Rules, false) & MCMatchRule::MechBraking, MCMatchRule::MechBraking);
+    CHECK_EQ(MCWantedRules(noMines.Rules), MCMatchRule::NoMines);
 }
 
 /// <summary>

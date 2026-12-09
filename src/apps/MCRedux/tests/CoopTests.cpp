@@ -9137,12 +9137,15 @@ namespace
         /// <summary>
         /// The pilots as the battle starts, a line each: "p <unit> <pilot's name> <brain's module> <brain's next run>
         /// <combat's> <movement's> <skills>" (its four skills, gunnery fourth); and "n <pilots made so far> braking
-        /// <version>" (each pilot's first runs are spread by its number; the mechs' braking, MechBraking's version, 0 for
-        /// none, changes their strides).
+        /// <version>" (each pilot's first runs are spread by its number; the mechs' braking, its version when in force, 0
+        /// for none (always none in a match since 7 Dec), changes their strides).
         /// </summary>
         static std::string Pilots()
         {
-            std::string lines = std::format("n {} braking {}\n", MCMechWarrior::NumWarriors, MCMechBrakingVersion());
+            // Braking's version when it's in force: 2 (single player's, the only one played since 7 Dec).
+            constexpr int32_t BrakingVersionPlayed = 2;
+            std::string lines = std::format("n {} braking {}\n", MCMechWarrior::NumWarriors,
+                                            MCMechBrakingInForce() ? BrakingVersionPlayed : 0);
             ForEachSweepUnit(
                 [&lines](MCMover& mover)
                 {

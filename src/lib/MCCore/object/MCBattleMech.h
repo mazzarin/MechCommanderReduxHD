@@ -116,7 +116,7 @@ public:
     void PilotingCheck(uint32_t situation, float modifier) override;
     int CrashAvoidanceSystem() override;
     /// <summary>
-    /// The original's (MCMover::UpdatePathLock); port-only (MechBraking, version 2): braking to a
+    /// The original's (MCMover::UpdatePathLock); port-only (MechBraking): braking to a
     /// halt, or nearing where it will, the mech also claims the cell it will come to rest in (<see cref="ClaimedCell"/>).
     /// </summary>
     void UpdatePathLock(int set) override;
@@ -215,8 +215,7 @@ public:
     float StepMargin(int32_t step, int32_t numSteps) const;
     /// <summary>
     /// Port-only (MechBraking): whether the mech's move ends where <paramref name="path"/> (its move path) does: no jump
-    /// left on the way, and it goes on no further. On a multiplayer client, whose path is the server's latest steps,
-    /// when the server's chunks showed the move's end (<see cref="ChunkShowedMoveEnd"/>).
+    /// left on the way, and it goes on no further (never on a multiplayer client: no match brakes).
     /// </summary>
     bool MoveEndsWith(const MCMovePath& path) const;
     /// <summary>
@@ -331,7 +330,7 @@ public:
     /// <summary>"NameVariant".</summary>
     int32_t NameVariant = 0;
     /// <summary>
-    /// Port-only (HDStops, MechBraking): on a multiplayer client, whether the server's latest move chunk with a step to go
+    /// Port-only (HDStops): on a multiplayer client, whether the server's latest move chunk with a step to go
     /// held the move's end. The server says so in a chunk with room left (MCChunkWord): the move ends there, or goes on
     /// (the mech held up, or its next path or leg yet to be planned). An older server's doesn't: a mech closing on its
     /// move's end is sent ever fewer steps, then its own cell; one held up is sent its own cell straight after a full
@@ -340,12 +339,6 @@ public:
     /// the original). True for a mech yet to move.
     /// </summary>
     bool ChunkShowedMoveEnd = true;
-    /// <summary>
-    /// Port-only (MechBraking): on a multiplayer client, where the move ends as the server's chunks showed it (the end
-    /// cell's middle, as its path's steps are): a stop is fitted to end there, as the chunks after it may hold only the
-    /// step being walked into. None while the end isn't shown.
-    /// </summary>
-    std::optional<MCVector3D> ChunkMoveEnd;
     /// <summary>
     /// Port-only (MechBraking): the step of the move path the planned stop ends at (<see cref="PlanStop"/>): short of
     /// the path's end where the original's crash avoidance will end the move (a unit on its end); none for the path's
@@ -372,8 +365,7 @@ public:
     bool Following = false;
     /// <summary>
     /// Port-only (MechBraking): walking where its orders run, following (<see cref="Following"/>) or with its
-    /// move's end too near to stop from a run. The move chunks the server sends say walk (MCMoveChunk::Run), so the
-    /// guests' games walk it too.
+    /// move's end too near to stop from a run (never in a match: no match brakes).
     /// </summary>
     bool HeldToWalk = false;
 

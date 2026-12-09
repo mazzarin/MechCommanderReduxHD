@@ -1210,7 +1210,7 @@ namespace
     /// </summary>
     auto ClaimedTail(const MCMovePath& path, int32_t self) -> std::optional<int32_t>
     {
-        if (MCMechBrakingVersion() < BrakingVersion2 || MultiPlayerClient())
+        if (!MCMechBrakingInForce())
         {
             return std::nullopt;
         }
@@ -1267,7 +1267,7 @@ auto MCBattleMech::UpdatePathLock(int set) -> void
 {
     MCMover::UpdatePathLock(set);
 
-    if (set == 0 || MCMechBrakingVersion() < BrakingVersion2 || MultiPlayerClient())
+    if (set == 0 || !MCMechBrakingInForce())
     {
         return;
     }
@@ -1278,7 +1278,7 @@ auto MCBattleMech::UpdatePathLock(int set) -> void
     const bool stepsLeft = path.NumStepsWhenNotPaused > 0 && path.CurStep < path.NumStepsWhenNotPaused;
     std::optional<MCPathRangeLock> wanted;
 
-    if (IsDestroyed() != 0 || IsDisabled() != 0 || warrior->MoveOrders.YieldTime > -1.0f ||
+    if (IsDestroyed() != 0 || IsDisabled() != 0 || warrior->MoveOrders.YieldTime > -1.0f || warrior->MoveUnbraked() ||
         (stepsLeft && !MoveEndsWith(path)))
     {
         wanted.reset();
@@ -1379,9 +1379,6 @@ auto MCBattleMech::PlanStop(int32_t& newGestureStateGoal) -> void
     auto& actor = static_cast<MCMechActor&>(*Appearance);
     std::shared_ptr<MCMechWarrior> warrior = Pilot.lock();
     const MCMovePath& path = warrior->GetMovePath();
-    // A multiplayer client's path is the server's latest steps, which may end at the step being walked into: its walk
-    // goes on to the move's end the chunks showed.
-    const std::optional<MCVector3D> end = MultiPlayerClient() && ChunkShowedMoveEnd ? ChunkMoveEnd : std::nullopt;
     const bool stepsLeft = path.NumSteps > 0 && path.CurStep < path.NumSteps;
     // Only a stride the mover keeps going is fitted to a stop (not one it limps, jumps or halts).
     const bool keepsGoing = newGestureStateGoal == MCStopState::Walk || newGestureStateGoal == MCStopState::Run;
@@ -1389,15 +1386,24 @@ auto MCBattleMech::PlanStop(int32_t& newGestureStateGoal) -> void
     StopStep.reset();
     EndStopStep.reset();
 
-    if ((stepsLeft || end.has_value()) && (keepsGoing || actor.PlannedStop) && MoveEndsWith(path))
+    // Port-only (MechBraking): a capture plans no stop and keeps the original's pace (no walking behind a
+    // slower unit, no run held back); the capture halts it. A stop planned for an earlier move gives way while its
+    // stride still plays, and plays out once in its stopping art.
+    if (warrior->MoveUnbraked())
+    {
+        HeldToWalk = false;
+        Following = false;
+        static_cast<void>(actor.CancelPlannedStop());
+        static_cast<void>(actor.FitStop(std::nullopt));
+        return;
+    }
+
+    if (stepsLeft && (keepsGoing || actor.PlannedStop) && MoveEndsWith(path))
     {
         // A unit on the move's end: the original's crash avoidance ends the move once the mech reaches the step before
-        // the one it halts at (within that step's margin of error), so the stop ends there. A multiplayer client's
-        // stop ends where the server's chunks show the move ending.
-        // Port-only (MechBraking): version 1 fits the stop to the path's end regardless.
-        const std::optional<int32_t> halt = MultiPlayerClient() || MCMechBrakingVersion() < BrakingVersion2
-                                                ? std::nullopt
-                                                : HaltStep(path, CrashAvoidPath, PartId);
+        // the one it halts at (within that step's margin of error), so the stop ends there.
+        const std::optional<int32_t> halt =
+            MCMechBrakingInForce() ? HaltStep(path, CrashAvoidPath, PartId) : std::nullopt;
 
         if (halt.has_value())
         {
@@ -1411,12 +1417,7 @@ auto MCBattleMech::PlanStop(int32_t& newGestureStateGoal) -> void
         else
         {
             // The move ends where the original would stop it: within its last step's margin of error of the end.
-            const float walkLeft = WalkLeft(path, Position, end) - MoveMarginOfError[1];
-
-            if (stepsLeft || walkLeft > 0.0f)
-            {
-                metresLeft = walkLeft;
-            }
+            metresLeft = WalkLeft(path, Position, std::nullopt) - MoveMarginOfError[1];
         }
     }
 
@@ -1424,9 +1425,8 @@ auto MCBattleMech::PlanStop(int32_t& newGestureStateGoal) -> void
     HeldToWalk = false;
 
     // Port-only (MechBraking): running, it keeps its stopping distance behind a slower unit on its path, and
-    // starts no run whose end is too near to stop from one (WalksBehind). The server's: its move chunks say walk.
-    const bool mayFollow = MCMechBrakingVersion() >= BrakingVersion2 && !MultiPlayerClient() && stepsLeft &&
-                           warrior->MoveOrders.YieldTime <= -1.0f;
+    // starts no run whose end is too near to stop from one (WalksBehind).
+    const bool mayFollow = MCMechBrakingInForce() && stepsLeft && warrior->MoveOrders.YieldTime <= -1.0f;
 
     if (mayFollow && newGestureStateGoal == MCStopState::Run && !actor.PlannedStop)
     {
@@ -1452,12 +1452,6 @@ auto MCBattleMech::MoveEndsWith(const MCMovePath& path) const -> bool
         {
             return false;
         }
-    }
-
-    // A multiplayer client's path is the server's latest steps: the move ends there once they counted down to its end.
-    if (MultiPlayerClient())
-    {
-        return ChunkShowedMoveEnd;
     }
 
     const std::shared_ptr<MCMechWarrior> warrior = Pilot.lock();
@@ -1876,7 +1870,7 @@ auto MCBattleMech::CrashAvoidanceSystem() -> int
 
     // Port-only (MechBraking): the rest of the path other mechs' claims to come to rest in, the move ends here,
     // as the original's ends short of an end another unit holds.
-    if (MCMechBrakingVersion() >= BrakingVersion2)
+    if (MCMechBrakingInForce())
     {
         if (const std::optional<int32_t> tail = ClaimedTail(path, PartId); tail.has_value() && path.CurStep >= *tail)
         {

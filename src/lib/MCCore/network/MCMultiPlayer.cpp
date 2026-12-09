@@ -908,17 +908,9 @@ std::vector<uint32_t> MCPlayersLacking(uint32_t features, std::span<const uint32
     return lacking;
 }
 
-uint32_t MCWantedRules(std::optional<uint32_t> chosen, bool prefsBraking)
+uint32_t MCWantedRules(std::optional<uint32_t> chosen)
 {
-    const uint32_t rules = chosen.value_or(MCMatchRule::BrakingFromPrefs);
-    const uint32_t wanted = (rules & MCMatchRule::BrakingFromPrefs) == 0
-                                ? rules
-                                : (rules & ~(MCMatchRule::BrakingFromPrefs | MCMatchRule::MechBraking)) |
-                                      (prefsBraking ? MCMatchRule::MechBraking : 0);
-    // Braking with its latest version's rules (MCOptionVersions::Braking), which the match keeps as far as every
-    // player's build plays them; none without braking (a host's choices are made from the rules it wanted before).
-    return (wanted & MCMatchRule::MechBraking) != 0 ? wanted | MCMatchRule::BrakingV2
-                                                    : wanted & ~MCMatchRule::BrakingV2;
+    return chosen.value_or(0) & ~(MCMatchRule::MechBraking | MCMatchRule::BrakingV2);
 }
 
 uint32_t MCAgreedRules(uint32_t wanted, std::span<const uint32_t> players, const std::map<uint32_t, uint32_t>& said)
@@ -979,7 +971,6 @@ namespace
         MCRuleName{MCMatchRule::MechHandover, "MechHandover"},
         MCRuleName{MCMatchRule::Rematch, "Rematch"},
         MCRuleName{MCMatchRule::BrakingV2, "BrakingV2"},
-        MCRuleName{MCMatchRule::BrakingFromPrefs, "BrakingFromPrefs"},
     };
 } // namespace
 
@@ -1021,7 +1012,7 @@ std::vector<uint32_t> MCPlayersWithout(uint32_t rule, std::span<const uint32_t> 
     return without;
 }
 
-std::optional<int32_t> MCChosenValue(const MCMatchOptions& chosen, const MCOptionCapability& option, bool prefsBraking)
+std::optional<int32_t> MCChosenValue(const MCMatchOptions& chosen, const MCOptionCapability& option)
 {
     switch (option.Option)
     {
@@ -1033,10 +1024,10 @@ std::optional<int32_t> MCChosenValue(const MCMatchOptions& chosen, const MCOptio
             break;
     }
 
-    // A rule the host turned on that a room with no choices plays without (whose braking is its PREFS'); a rule turned
-    // off is the original's, which every game plays.
-    const bool turnedOn = (MCWantedRules(chosen.Rules, prefsBraking) & option.Rules) != 0 &&
-                          (MCWantedRules(std::nullopt, prefsBraking) & option.Rules) == 0;
+    // A rule the host turned on that a room with no choices plays without; a rule turned off is the original's, which
+    // every game plays.
+    const bool turnedOn =
+        (MCWantedRules(chosen.Rules) & option.Rules) != 0 && (MCWantedRules(std::nullopt) & option.Rules) == 0;
     return turnedOn ? std::optional(1) : std::nullopt;
 }
 
@@ -1069,14 +1060,14 @@ std::optional<MCValueVersion> MCRoomVersion(const MCOptionCapability& option, in
     return played;
 }
 
-std::vector<MCMatchOption> MCOptionsRefusing(const MCMatchOptions& chosen, bool prefsBraking, uint32_t roomRules,
-                                             uint32_t rules, std::span<const MCOptionCapability> map)
+std::vector<MCMatchOption> MCOptionsRefusing(const MCMatchOptions& chosen, uint32_t roomRules, uint32_t rules,
+                                             std::span<const MCOptionCapability> map)
 {
     std::vector<MCMatchOption> refusing;
 
     for (const MCOptionCapability& entry : map)
     {
-        const std::optional<int32_t> value = MCChosenValue(chosen, entry, prefsBraking);
+        const std::optional<int32_t> value = MCChosenValue(chosen, entry);
         const std::optional<MCValueVersion> room =
             value.has_value() ? MCRoomVersion(entry, *value, roomRules) : std::nullopt;
 
@@ -1185,7 +1176,7 @@ std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was, uint32_t features)
 
 std::vector<uint8_t> MCOwnJoinCard(uint32_t was)
 {
-    return MCJoinCard(MCMatchRule::Supported, was, MCMatchFeature::Supported);
+    return MCJoinCard(MCMatchRule::Said, was, MCMatchFeature::Supported);
 }
 
 std::optional<uint32_t> MCJoinCardWas(std::span<const uint8_t> data)
@@ -1295,8 +1286,8 @@ MCMatchOptions MCPlayedOptions(const MCMatchOptions& chosen, uint32_t wantedRule
 
     const auto version = [agreed](const MCOptionCapability& option, std::optional<int32_t> value)
     { return value.has_value() ? MCRoomVersion(option, *value, agreed) : std::nullopt; };
-    const std::optional<MCValueVersion> weatherPlayed = version(weather, MCChosenValue(chosen, weather, false));
-    const std::optional<MCValueVersion> timePlayed = version(time, MCChosenValue(chosen, time, false));
+    const std::optional<MCValueVersion> weatherPlayed = version(weather, MCChosenValue(chosen, weather));
+    const std::optional<MCValueVersion> timePlayed = version(time, MCChosenValue(chosen, time));
     MCMatchOptions played;
     played.Weather = weatherPlayed.has_value() ? chosen.Weather : std::nullopt;
     played.TimeOfDay = timePlayed.has_value() ? chosen.TimeOfDay : std::nullopt;
@@ -1421,8 +1412,7 @@ std::vector<std::string> MCMultiPlayer::RowsRefusing(uint32_t rules, uint32_t fe
     // The joiner isn't in the session yet: the session's players are the room's.
     std::vector<std::string> names;
 
-    for (const MCMatchOption option :
-         MCOptionsRefusing(MatchOptions, GMechBraking != 0, AgreedRules(MCMatchRule::Supported), rules))
+    for (const MCMatchOption option : MCOptionsRefusing(MatchOptions, AgreedRules(MCMatchRule::Supported), rules))
     {
         names.emplace_back(MCCapabilityOf(option).Name);
     }

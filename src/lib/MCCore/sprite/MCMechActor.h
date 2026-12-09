@@ -259,7 +259,8 @@ public:
 
     /// <summary>
     /// Sets the gesture to move to through the transition table (6, the jump, only after
-    /// <see cref="SetJumpParameters"/>); fails while one is pending or in transition.
+    /// <see cref="SetJumpParameters"/>); fails while one is pending or in transition. Port-only (MechBraking):
+    /// a fall (7, 8) first cuts a braked stop (<see cref="CutBrakedStop"/>).
     /// </summary>
     int32_t SetGestureGoal(int32_t goal) override;
 
@@ -328,7 +329,7 @@ public:
 
     /// <summary>
     /// Port-only (MechBraking): a move that ends without warning, not held up. Told to STOP
-    /// (<see cref="QuickStopAsked"/>; outside a match), the mech brakes through its stopping art from where it is: its
+    /// (<see cref="QuickStopAsked"/>), the mech brakes through its stopping art from where it is: its
     /// stride on, at <see cref="MaxStrideRate"/>, to its next frame drawn as one of the stopping art's (MCStopEntries,
     /// from where the art still has <see cref="QuickEntryShare"/> of the stride's speed), round its end if need be, and
     /// into the art there. Without the art, or such a frame, it stops dead as the original. A planned stop whose move
@@ -341,6 +342,14 @@ public:
     /// ended early: the mech stops dead there, as the original.
     /// </summary>
     void EndQuickStop();
+
+    /// <summary>
+    /// Port-only (MechBraking): ends a braked stop under way (<see cref="PlannedStop"/>, a quick stop's too)
+    /// in the gesture it is in, taken as its stride's state: a run, or a run slowing to a walk, runs; else it walks. A
+    /// braked stop plays as one long transition, which a fall would wait out (the original's own are short); cut, the
+    /// mech falls at once, as from its stride.
+    /// </summary>
+    void CutBrakedStop();
 
     /// <summary>
     /// Port-only (HDStops): as the mech stands from a stride (<see cref="CheckStop"/>) with its move held up

@@ -64,27 +64,7 @@ auto MCFrameSpeed(MCGestureVelocities velocities, uint32_t numFrames, int32_t fr
 
 auto MCMechBrakingInForce() -> bool
 {
-    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-    return game != nullptr ? (game->MatchRules & MCMatchRule::MechBraking) != 0 : GMechBraking != 0;
-}
-
-auto MCMechBrakingVersion() -> int32_t
-{
-    if (!MCMechBrakingInForce())
-    {
-        return 0;
-    }
-
-    // Oldest first: the last whose rules the match plays (every one outside a match).
-    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-    int32_t version = 0;
-
-    for (const MCValueVersion& each : MCOptionVersions::BrakingOn)
-    {
-        version = game == nullptr || (game->MatchRules & each.Rules) == each.Rules ? each.Version : version;
-    }
-
-    return version;
+    return MultiPlayer() == nullptr && GMechBraking != 0;
 }
 
 auto MCPlanStride(float framesLeft, int32_t strideFrames, float metresPerFrame, float metres)

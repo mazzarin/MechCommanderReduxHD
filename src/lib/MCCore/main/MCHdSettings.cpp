@@ -8,6 +8,7 @@
 #include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
 #include "logistics/MCUnitLimits.h"
+#include "main/MCSystemConfig.h"
 #include "main/MCTelemetry.h"
 #include "sound/MCHdAudio.h"
 #include "sprite/MCHdArt.h"
@@ -71,8 +72,13 @@ namespace
         MCSetting{.Key = "HDStops", .Value = GHdStops},
         // HDSmoothMotion has walking mechs and the view glide between the original's pixels (camera/MCCamera.h).
         MCSetting{.Key = "HDSmoothMotion", .Value = GHdSmoothMotion},
-        // MechBraking (gameplay) has mechs brake to a halt through their stopping art (sprite/MCMechStops.h).
-        MCSetting{.Key = "MechBraking", .Value = GMechBraking, .Gameplay = true},
+        // MechBraking (gameplay) has mechs brake to a halt through their stopping art (sprite/MCMechStops.h), never in a
+        // match. Off by default (7 Dec: it slowed captures and held up falls), for players who had it on too.
+        MCSetting{.Key = "MechBraking",
+                  .Value = GMechBraking,
+                  .Personal = 0,
+                  .Gameplay = true,
+                  .DefaultBelow = PrefsBrakingOff},
         // MoreUnits (gameplay) lets the player own 100 mechs and vehicles outside a match, not 50
         // (logistics/MCUnitLimits.h).
         MCSetting{.Key = "MoreUnits", .Value = GMoreUnits, .Gameplay = true},
@@ -140,9 +146,16 @@ auto MCHdSettings::Default(const MCSetting& setting) -> int32_t
 
 auto MCHdSettings::Read(MCFitIniFile& file) -> void
 {
+    // Missing: a file from before PrefsVersion (main/MCSystemConfig.h).
+    const int32_t format = file.Read<int32_t>("PrefsVersion").value_or(0);
+
     for (const MCSetting& setting : Settings)
     {
-        if (setting.Boolean)
+        if (format < setting.DefaultBelow)
+        {
+            setting.Value.get() = Default(setting);
+        }
+        else if (setting.Boolean)
         {
             setting.Value.get() = file.Read<bool>(setting.Key).value_or(Default(setting) != 0) ? 1 : 0;
         }

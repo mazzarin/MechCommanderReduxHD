@@ -362,11 +362,11 @@ TEST_CASE("map editor: the install's room packet template takes a map's keys and
 
 /// <summary>
 /// Port-only (Redux HD; SPEC-editor.md's "What the map maker sees", step 5): the editor's Match Options names each row
-/// as the room's MATCH OPTIONS does, in its order: BRAKING to MOST SKILLED PILOT, then each weapon family's.
+/// as the room's MATCH OPTIONS does, in its order: ARTILLERY to MOST SKILLED PILOT, then each weapon family's.
 /// </summary>
 TEST_CASE("map editor: Match Options names each row as the room does")
 {
-    constexpr auto firstRow = static_cast<size_t>(MCMatchOption::Braking);
+    constexpr auto firstRow = static_cast<size_t>(MCMatchOption::Artillery);
     constexpr size_t rowsBeforeWeapons = static_cast<size_t>(MCMatchOption::Weapons) - firstRow;
     REQUIRE_EQ(MCMapOptionKeys.size(), rowsBeforeWeapons + WeaponFamilies.size());
 
