@@ -14,9 +14,11 @@
 #include <RmlUi/Core/StringUtilities.h>
 #include <SDL3/SDL_log.h>
 
+#include <algorithm>
 #include <array>
 #include <format>
 #include <optional>
+#include <tuple>
 #include <utility>
 
 namespace
@@ -79,6 +81,8 @@ namespace
     constexpr MCNudge CallsignNudge{"word callsign", -3, -1, 0};
     constexpr MCNudge CountNudge{"word data centre", -1, -2, 11};
     constexpr MCNudge NumberNudge{"word number centre", 4, -6, 8};
+    /// <summary>A range icon's cell: 1998's glyph's width.</summary>
+    constexpr int IconWidth = 6;
 
     MCNudge NudgeOf(MCClassicWords::MCLook look)
     {
@@ -97,28 +101,96 @@ namespace
         return DataNudge;
     }
 
-    /// <summary>1998's fonts' colours, by class (battle_words.rcss's); another font writes white.</summary>
-    const char* InkOf(const MCGuiFont& font)
-    {
-        const std::array<std::pair<const std::shared_ptr<MCGuiFont>*, const char*>, 7> inks = {{
-            {&WhiteFont, "white"},
-            {&BlueFont, "blue"},
-            {&GreenFont, "green"},
-            {&RedFont, "red"},
-            {&GreyFont, "grey"},
-            {&DimFont, "grey"},
-            {&YellowFont, "yellow"},
-        }};
+    /// <summary>
+    /// 1998's fonts' colours, by class (battle_words.rcss's), a row of the fonts' table (MCGuiSystem::LoadFonts: black,
+    /// red, yellow, green, blue, grey, white, dim, the yellow and blue drop fonts) each, at every size.
+    /// </summary>
+    constexpr std::array<const char*, std::tuple_size_v<decltype(Fonts)>> InkOfRow = {
+        "black", "red", "yellow", "green", "blue", "grey", "white", "grey", "yellow", "blue"};
 
-        for (const auto& [ink, cls] : inks)
+    /// <summary>The fonts' table's row <paramref name="font"/> is in; none for a font not in it.</summary>
+    std::optional<size_t> RowOf(const MCGuiFont& font)
+    {
+        for (size_t row = 0; row < Fonts.size(); row++)
         {
-            if (ink->get() == &font)
+            if (std::ranges::any_of(Fonts[row], [&font](const auto& size) { return size.get() == &font; }))
             {
-                return cls;
+                return row;
             }
         }
 
-        return "white";
+        return std::nullopt;
+    }
+
+    /// <summary>
+    /// The palette colour of each row's letters, as its font files draw them (the dim font's face; the drop fonts' under
+    /// their black shadow): a scrolled page's lines in exactly 1998's colours.
+    /// </summary>
+    constexpr std::array<uint8_t, std::tuple_size_v<decltype(Fonts)>> LetterColourOfRow = {
+        0x10, 0xef, 0xf2, 0xea, 0xe3, 0x15, 0x1f, 0xe6, 0xa1, 0xe3};
+
+    /// <summary>
+    /// A scrolled page's line's nudge from 1998's letters' top left to Saira's line box: 1998's glyphs leave their first
+    /// column blank, so its letters start a pixel in; Saira's start there.
+    /// </summary>
+    constexpr MCNudge LineNudge{"word data", 1, -2, 0};
+
+    /// <summary>1998's fonts' colours, by class (battle_words.rcss's); another font writes white.</summary>
+    const char* InkOf(const MCGuiFont& font)
+    {
+        const std::optional<size_t> row = RowOf(font);
+        return row.has_value() ? InkOfRow[*row] : "white";
+    }
+
+    /// <summary>
+    /// A range icon of 1998's small fonts (their column of the fonts' table): its character, its colour (the palette's,
+    /// the glyph's own), and whether it is the clan's cone (else the inner sphere's dot).
+    /// </summary>
+    struct MCIcon
+    {
+        char Glyph;
+        uint8_t Colour;
+        bool Clan;
+    };
+
+    constexpr std::array<MCIcon, 6> Icons = {{
+        {'{', 0x0e, false},
+        {'|', 0xe5, false},
+        {'}', 0xee, false},
+        {'\x1d', 0x0e, true},
+        {'\x1e', 0xe5, true},
+        {'\x1f', 0xee, true},
+    }};
+
+    /// <summary>The fonts' table's column of the small fonts, which draw the range icons.</summary>
+    constexpr size_t SmallFonts = 0;
+
+    /// <summary>The icon <paramref name="font"/> draws for <paramref name="c"/>; none for a letter.</summary>
+    std::optional<MCIcon> IconOf(const MCGuiFont& font, char c)
+    {
+        const std::optional<size_t> row = RowOf(font);
+
+        if (!row.has_value() || Fonts[*row][SmallFonts].get() != &font)
+        {
+            return std::nullopt;
+        }
+
+        const auto icon = std::ranges::find(Icons, c, &MCIcon::Glyph);
+        return icon != Icons.end() ? std::optional<MCIcon>(*icon) : std::nullopt;
+    }
+
+    /// <summary>
+    /// An icon's shape as RML (battle_words.rcss's), in the palette's colour <paramref name="colour"/>: 1998's 6x8 glyph,
+    /// the inner sphere's dot (three, five, five, five and three pixels wide) or the clan's cone (one, one, three,
+    /// three, five, five), each row a bar.
+    /// </summary>
+    std::string IconRml(const MCIcon& icon, std::string_view colour)
+    {
+        const std::string_view rows = icon.Clan ? "cone" : "dot";
+        return std::format(
+            "<div class=\"icon {}\"><div style=\"background-color: {}\"></div><div style=\"background-color: "
+            "{}\"></div><div style=\"background-color: {}\"></div></div>",
+            rows, colour, colour, colour);
     }
 
     /// <summary>
@@ -283,6 +355,47 @@ auto MCClassicWords::Take(const MCGuiFont& font, std::string_view text, int32_t 
 auto MCClassicWords::Take(uint8_t color, std::string_view text, int32_t x, int32_t y, MCLook look) -> bool
 {
     return Catching() && Add(text, x, y, NudgeOf(look), "palette", PaletteColour(color));
+}
+
+auto MCClassicWords::TakeLine(const MCGuiFont& font, std::string_view text, int32_t x, int32_t y) -> bool
+{
+    if (!Catching())
+    {
+        return false;
+    }
+
+    // The icons and spaces a line starts with, each where 1998's glyphs put it; then its words from the next letter.
+    size_t at = 0;
+
+    for (; at < text.size(); at++)
+    {
+        const std::optional<MCIcon> icon = IconOf(font, text[at]);
+
+        if (icon.has_value())
+        {
+            // The glyph's top left is its cell's, as 1998's letters' are: no nudge onto Saira's line.
+            Push(IconRml(*icon, PaletteColour(icon->Colour)), x + font.Width(text.substr(0, at)), y,
+                 MCNudge{"word", 0, 0, IconWidth}, "", {});
+        }
+        else if (text[at] != ' ')
+        {
+            break;
+        }
+    }
+
+    const std::optional<size_t> row = RowOf(font);
+    const int32_t left = x + font.Width(text.substr(0, at));
+
+    if (row.has_value())
+    {
+        Add(text.substr(at), left, y, LineNudge, "palette", PaletteColour(LetterColourOfRow[*row]));
+    }
+    else
+    {
+        Add(text.substr(at), left, y, LineNudge, InkOf(font), {});
+    }
+
+    return true;
 }
 
 auto MCClassicWords::TakeCentred(const MCGuiFont& font, std::string_view text, int32_t left, int32_t width, int32_t y)
