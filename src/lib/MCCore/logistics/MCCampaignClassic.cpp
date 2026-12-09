@@ -45,6 +45,8 @@ namespace
 
     using namespace MCClassicTokens::Campaign;
 
+    static_assert(LabelTops.size() == MCDeploy::Groups && MarkLines.size() == MCDeploy::Groups);
+
     using MCTab = MCCampaignScreen::MCTab;
 
     /// <summary>The bar's buttons' faces: plain, lit, its page's own.</summary>

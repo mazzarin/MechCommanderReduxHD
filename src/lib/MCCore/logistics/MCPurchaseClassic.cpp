@@ -995,7 +995,7 @@ void MCPurchaseClassic::OfferSale(const MCClassicInventory::MCRow& row)
             states.emplace_back(MCLogistics::MechBodyLocState(mech, location));
         }
 
-        const int bar = static_cast<int32_t>(static_cast<double>(mech.BattleRating) / MostRating * SaleBarPixels);
+        const int bar = static_cast<int32_t>(static_cast<double>(mech.BattleRating) / MostRating * DiagramBarPixels);
         _Inventory.Lift(row);
         Open(MCDeal{
             .Type = 1,
@@ -1010,8 +1010,8 @@ void MCPurchaseClassic::OfferSale(const MCClassicInventory::MCRow& row)
             {
                 painter.Fill(0, 0, SquareSize - SaleBarLeft, SquareSize, Black);
                 painter.Picture(SaleBarLeft + SaleOutlineFromBar, 0, OutlineWidth, OutlineHeight, outline);
-                painter.Line(SaleBarLeft, SaleBarBottom, SaleBarLeft, SaleBarBottom - bar, BarMid);
-                painter.Line(SaleBarLeft + 1, SaleBarBottom, SaleBarLeft + 1, SaleBarBottom - bar, BarMid);
+                painter.Line(SaleBarLeft, DiagramBarBottom, SaleBarLeft, DiagramBarBottom - bar, BarMid);
+                painter.Line(SaleBarLeft + 1, DiagramBarBottom, SaleBarLeft + 1, DiagramBarBottom - bar, BarMid);
             },
             .Answer =
                 [this, relist, weak = std::weak_ptr<MCLogMech>(row.Mech), price](bool accepted, int32_t)

@@ -99,6 +99,9 @@ namespace MCClassicTokens
         inline constexpr int OutlineHeight = 0x1e;
         /// <summary>A row's square well (a unit's, a MechWarrior's or a component's picture in it): its side.</summary>
         inline constexpr int SquareSize = 0x1e;
+        /// <summary>A unit's small diagram's battle rating bar (a row's, the sale dialog's): its bottom row, its height full.</summary>
+        inline constexpr int DiagramBarBottom = 0x1b;
+        inline constexpr double DiagramBarPixels = 26.0;
         /// <summary>A MechWarrior's skill bar's width (MCClassicParts::PaintSkillBar).</summary>
         inline constexpr int SkillWidth = 0x36;
     }
@@ -603,9 +606,7 @@ namespace MCClassicTokens
         /// bottom row, and the pixels at a full battle rating; a vehicle's outline is the 'Mech's 1 right.
         /// </summary>
         inline constexpr int SaleBarLeft = 2;
-        inline constexpr int SaleBarBottom = 0x1b;
         inline constexpr int SaleOutlineFromBar = 2;
-        inline constexpr double SaleBarPixels = 26.0;
         inline constexpr int VehicleDialogOutlineLeft = MechOutlineLeft + 1;
     }
 
@@ -960,8 +961,6 @@ namespace MCClassicTokens
         inline constexpr int DiagramWidth = 0x1c;
         inline constexpr int DiagramHeight = 0x1e;
         inline constexpr int MechOutlineLeft = 2;
-        inline constexpr int BarBottom = 0x1b;
-        inline constexpr double BarPixels = 26.0;
 
         /// <summary>A clan component's mark in its range's colour: each column's top row (to row 8).</summary>
         inline constexpr std::array<std::pair<int, int>, 5> ClanMark = {{{5, 7}, {6, 5}, {7, 4}, {8, 5}, {9, 7}}};

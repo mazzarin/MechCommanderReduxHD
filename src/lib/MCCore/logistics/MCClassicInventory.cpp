@@ -278,7 +278,7 @@ MCClassicInventory::MCMechLook MCClassicInventory::LookNow(const MCLogMech& mech
     }
 
     // Not held to the bar's height (release 12's): the box cuts it.
-    look.Bar = static_cast<int32_t>(static_cast<double>(mech.BattleRating) / MostRating * BarPixels);
+    look.Bar = static_cast<int32_t>(static_cast<double>(mech.BattleRating) / MostRating * DiagramBarPixels);
     return look;
 }
 
@@ -435,9 +435,10 @@ void MCClassicInventory::PaintRow(MCPainter& painter, const MCRow& row)
         diagram.Fill(DiagramLeft, DiagramTop, DiagramWidth, DiagramHeight, Black);
         diagram.Picture(DiagramLeft + MechOutlineLeft, DiagramTop, OutlineWidth, OutlineHeight,
                         OutlineOf(true, mech.NameIndex, look.States, MCRmlArt::AsReleased));
-        diagram.Line(DiagramLeft, DiagramTop + BarBottom, DiagramLeft, DiagramTop + BarBottom - look.Bar, BarMid);
-        diagram.Line(DiagramLeft + 1, DiagramTop + BarBottom, DiagramLeft + 1, DiagramTop + BarBottom - look.Bar,
+        diagram.Line(DiagramLeft, DiagramTop + DiagramBarBottom, DiagramLeft, DiagramTop + DiagramBarBottom - look.Bar,
                      BarMid);
+        diagram.Line(DiagramLeft + 1, DiagramTop + DiagramBarBottom, DiagramLeft + 1,
+                     DiagramTop + DiagramBarBottom - look.Bar, BarMid);
         return;
     }
 
@@ -594,8 +595,9 @@ void MCClassicInventory::PaintInfo(MCPainter& painter) const
             well.Picture(left + MechOutlineLeft, top, OutlineWidth, OutlineHeight,
                          OutlineOf(true, mech->NameIndex, _Details->MechLook->States,
                                    _Details->Well ? MCRmlArt::AsReleased : MCRmlArt::AsReleasedPixels));
-            well.Line(left, top + BarBottom, left, top + BarBottom - _Details->MechLook->Bar, BarMid);
-            well.Line(left + 1, top + BarBottom, left + 1, top + BarBottom - _Details->MechLook->Bar, BarMid);
+            well.Line(left, top + DiagramBarBottom, left, top + DiagramBarBottom - _Details->MechLook->Bar, BarMid);
+            well.Line(left + 1, top + DiagramBarBottom, left + 1, top + DiagramBarBottom - _Details->MechLook->Bar,
+                      BarMid);
         }
 
         write(DetailsLeft, DetailsRows[0],
