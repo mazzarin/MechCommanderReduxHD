@@ -23,6 +23,27 @@ namespace
     constexpr int32_t KillKinds = 7;
 }
 
+auto ApplyMissionExperience(MCMechWarrior& warrior, const MCMover& vehicle, uint32_t scenarioResult) -> void
+{
+    if (vehicle.SensorSystem.lock() != nullptr)
+    {
+        warrior.SkillPoints[SkillSensors] =
+            static_cast<float>(vehicle.SensorSystem.lock()->TotalContacts) * SensorSkill;
+    }
+
+    warrior.SkillPoints[SkillPiloting] += warrior.SkillRank[SkillPiloting];
+
+    if (scenarioResult > 3)
+    {
+        for (int32_t skill = 0; skill < 4; skill++)
+        {
+            ApplySkillUps(warrior.SkillRank[skill], warrior.SkillPoints[skill], MaxPilotSkill);
+        }
+    }
+
+    warrior.CalcRank();
+}
+
 auto PilotSortKey(int32_t rank, std::string_view callsign) -> int32_t
 {
     int32_t key = (3 - rank) * 10000;
@@ -176,27 +197,14 @@ auto GatherSinglePlayerResults(const MCScenario& scenario, uint32_t scenarioResu
 
         MCMissionPilotResult& entry = results.Pilots.emplace_back();
         entry.Warrior = warrior;
-
-        if (vehicle->SensorSystem.lock() != nullptr)
-        {
-            warrior->SkillPoints[SkillSensors] =
-                static_cast<float>(vehicle->SensorSystem.lock()->TotalContacts) * SensorSkill;
-        }
-
-        warrior->SkillPoints[SkillPiloting] += warrior->SkillRank[SkillPiloting];
         entry.OldRank = static_cast<int8_t>(warrior->Rank);
 
-        for (int32_t skill = 0; skill < 4; skill++)
+        for (size_t skill = 0; skill < entry.Skills.size(); skill++)
         {
-            entry.Skills[static_cast<size_t>(skill)] = static_cast<int32_t>(warrior->SkillRank[skill]);
-
-            if (scenarioResult > 3)
-            {
-                ApplySkillUps(warrior->SkillRank[skill], warrior->SkillPoints[skill], MaxPilotSkill);
-            }
+            entry.Skills[skill] = static_cast<int32_t>(warrior->SkillRank[skill]);
         }
 
-        warrior->CalcRank();
+        ApplyMissionExperience(*warrior, *vehicle, scenarioResult);
         Assert(entry.OldRank <= static_cast<int8_t>(warrior->Rank), 0, "Hey, how'd we drop in rank???");
         entry.SortKey = PilotSortKey(static_cast<int8_t>(warrior->Rank), warrior->Callsign);
     }

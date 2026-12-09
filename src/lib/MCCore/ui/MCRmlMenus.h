@@ -2,12 +2,13 @@
 
 #include "lib/MCOptionalRef.h"
 #include "platform/MCUiDraws.h"
+#include "ui/MCRmlArt.h"
 #include "ui/MCRmlKit.h"
 #include "ui/MCRmlLayer.h"
 
-namespace MCRmlArt
+namespace Rml
 {
-    class MCPicturesAhead;
+    class FontEngineInterface;
 }
 
 class MCRmlFiles;
@@ -53,7 +54,7 @@ public:
         int32_t Width = ScreenWidth;
         int32_t Height = ScreenHeight;
         /// <summary>HD art on: the pack's pictures in place of the 1998 ones (and the app's art's HD copies).</summary>
-        bool Hd = false;
+        MCRmlArt::MCHd Hd;
         /// <summary>The documents' folder (empty: the app's own, MCRmlFiles::AppFolder).</summary>
         std::filesystem::path Folder;
         /// <summary>The mission layer's unit for a window (none: the mission's INTERFACE SIZE on the game's display).</summary>
@@ -98,11 +99,33 @@ public:
     /// <summary>The mission's unit for that window: its pixels over the lines of the mission's screen at INTERFACE SIZE.</summary>
     static float MissionUnit(int32_t width, int32_t height);
 
-    /// <summary>The menus' layer, and the mission's.</summary>
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-menus.md, MODERN): the deck's unit for a window <paramref name="width"/> pixels wide
+    /// at the mission's unit <paramref name="missionUnit"/>: the mission's, or, where the deck's widest band doesn't fit
+    /// across, the window's width over it, the whole deck drawn smaller as one.
+    /// </summary>
+    static float DeckUnit(float missionUnit, int32_t width);
+    /// <summary>
+    /// The deck's widest band in its units: the map's 152, the console's 641 with twelve cards in four lances
+    /// (battle_deck.rcss) and the tabs' 55.
+    /// </summary>
+    static constexpr float DeckWidth = 848.0f;
+
+    /// <summary>The menus' layer, the mission's, and (port-only, Redux HD) the deck's, under the mission's.</summary>
     MCRmlLayer& Menus() const { return *_Menus; }
     MCRmlLayer& Mission() const { return *_Mission; }
+    MCRmlLayer& Deck() const { return *_Deck; }
+    /// <summary>
+    /// Port-only (Redux HD): whether the deck's layer narrows its unit to fit the deck's widest band across
+    /// (<see cref="DeckUnit"/>: MODERN's deck) or keeps the mission's, a game pixel (CLASSIC's words at 1998's places):
+    /// at once, so a screen made on it next is laid out and its letters made at its unit, not again in the next frame.
+    /// </summary>
+    void SetDeckFits(bool fits);
 
-    /// <summary>Whether a remade screen shows on either layer (SDL's events go to RmlUi then).</summary>
+    /// <summary>
+    /// Whether a remade screen shows on the menus' layer or the mission's (SDL's events go to RmlUi then; the deck takes
+    /// only its own).
+    /// </summary>
     bool Showing() const { return _Menus->Showing() || _Mission->Showing(); }
 
     /// <summary>Both layers laid out again for a window of <paramref name="width"/> x <paramref name="height"/> pixels.</summary>
@@ -114,9 +137,9 @@ public:
     /// Turns HD art on or off: the pictures read again. Port-only (SPEC-menus.md: no late read): the shown screens'
     /// read ahead first, the old drawn until they're in (<see cref="Frame"/> lets go of them then).
     /// </summary>
-    void SetHd(bool hd);
-    /// <summary>Whether the menus' pictures are read with their HD copies.</summary>
-    bool Hd() const { return _Hd; }
+    void SetHd(MCRmlArt::MCHd hd);
+    /// <summary>Which of the menus' pictures are read with their HD copies.</summary>
+    MCRmlArt::MCHd Hd() const { return _Hd; }
     /// <summary>The menus' files (their documents and the app's art).</summary>
     const MCRmlFiles& Files() const { return *_Files; }
 
@@ -162,6 +185,8 @@ public:
     /// <summary>The pictures and geometry RmlUi keeps now.</summary>
     size_t TexturesKept() const;
     size_t GeometryKept() const;
+    /// <summary>Those of the pictures kept read from a file (a menu's art, a map), not made (a font's letters).</summary>
+    size_t PicturesKept() const;
 
 private:
     /// <summary>Shuts RmlUi down, its contexts with it, before the interfaces go.</summary>
@@ -173,16 +198,21 @@ private:
     std::unique_ptr<MCRmlSystem> _System;
     std::unique_ptr<MCRmlFiles> _Files;
     std::unique_ptr<MCRmlRecorder> _Recorder;
+    /// <summary>Port-only: the game's fonts beside RmlUi's own (ui/MCRmlGameFonts: CLASSIC's words).</summary>
+    std::unique_ptr<Rml::FontEngineInterface> _Fonts;
     std::unique_ptr<MCRmlKit> _Kit;
+    std::unique_ptr<MCRmlLayer> _Deck;
+    /// <summary>Whether the deck's layer fits the deck (MODERN) or keeps the mission's unit (CLASSIC's words).</summary>
+    bool _DeckFits = true;
     std::unique_ptr<MCRmlLayer> _Mission;
     std::unique_ptr<MCRmlLayer> _Menus;
     std::function<bool()> _InputHeld;
     std::function<void()> _PlayerInput;
-    bool _Hd = false;
+    MCRmlArt::MCHd _Hd;
     /// <summary>
     /// Port-only: the art RmlUi's pictures are of (SetHd's until its switch), and the switch's pictures.
     /// </summary>
-    bool _ArtDrawn = false;
+    MCRmlArt::MCHd _ArtDrawn;
     std::shared_ptr<MCRmlArt::MCPicturesAhead> _NewArt;
     bool _Started = false;
     int32_t _Width = 0;

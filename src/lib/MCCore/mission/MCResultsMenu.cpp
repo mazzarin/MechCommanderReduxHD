@@ -7,6 +7,7 @@
 #include "logistics/MCRoomScreen.h"
 #include "main/MCGameStrings.h"
 #include "main/MCLogistics.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
 #include "mission/MCResultsReads.h"
 #include "mission/MCScenario.h"
@@ -291,6 +292,7 @@ void MCResultsScreen::MakeModels(Rml::Context& context)
     model.Value("earned", _Earned);
     model.Value("moveOn", _MoveOn);
     model.Value("rematch", _RematchShown);
+    model.Value("rematchWord", _RematchWord);
     model.Value("rematchChosen", _RematchChosen);
     model.Value("choicesShown", _ChoicesShown);
     model.Value("choicesSaid", _ChoicesSaid);
@@ -372,6 +374,9 @@ void MCResultsScreen::SetUp()
     _MoveOn = _Match ? MCResultsMenu::DoneWord
               : lost ? MCResultsMenu::ReplayMissionWord
                      : MCResultsMenu::NextMissionWord;
+    _RematchWord = !MCCoopIds::Played() ? MCResultsMenu::RematchWord
+                   : lost               ? MCResultsMenu::ReplayMissionWord
+                                        : MCResultsMenu::NextMissionWord;
     Keys = {{"Enter", _MoveOn}};
     _Figures.clear();
 

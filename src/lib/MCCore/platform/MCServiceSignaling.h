@@ -31,6 +31,34 @@ struct MCServiceIdentity
     std::string Version;
 };
 
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): the service's most for a co-op room's campaign's
+/// name, and for its operation's and mission's numbers, each from 1 (its protocol.js: MAX_CAMPAIGN, MOST_COOP_NUMBER).
+/// </summary>
+inline constexpr size_t MCServiceCampaignMost = 32;
+inline constexpr int32_t MCServiceCoopNumberMost = 99;
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op room as LAN and INTERNET list it: its
+/// campaign and the mission it stands before.
+/// </summary>
+struct MCCoopListing
+{
+    /// <summary>The campaign's title as CAMPAIGNS names it ("MechCommander").</summary>
+    std::string Campaign;
+    /// <summary>Its operation's and mission's numbers, each 1 to <see cref="MCServiceCoopNumberMost"/>.</summary>
+    int32_t Operation = 0;
+    int32_t Mission = 0;
+
+    bool operator==(const MCCoopListing&) const = default;
+};
+
+/// <summary>Whether <paramref name="number"/> is a co-op room's operation's or mission's as the lists take them.</summary>
+constexpr bool MCIsCoopNumber(int64_t number)
+{
+    return number >= 1 && number <= MCServiceCoopNumberMost;
+}
+
 /// <summary>The host's room as the service's list shows it (a public one is listed).</summary>
 struct MCServiceRoom
 {
@@ -47,6 +75,11 @@ struct MCServiceRoom
     /// by which INTERNET leaves MCO's copy of it out; empty when it isn't.
     /// </summary>
     std::string Mco;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op room's campaign and mission, which the
+    /// list shows it by; none in a match.
+    /// </summary>
+    std::optional<MCCoopListing> Coop;
 
     bool operator==(const MCServiceRoom&) const = default;
 };

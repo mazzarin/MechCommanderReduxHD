@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "iface/MCTacticalInterface.h"
 #include "object/MCTreeBuilding.h"
 #include "appear/MCAppearanceType.h"
 #include "appear/MCAppearanceTypeList.h"
@@ -556,7 +557,7 @@ auto MCTreeBuilding::HandleWeaponHit(MCWeaponShotInfo& shotInfo, int addMultipla
 
     if (IsCaptured() != 0)
     {
-        TacticalMap()->RemoveSalvage(*this, 1);
+        TacticalInterface()->RemoveSalvage(*this, 1);
     }
 
     if (std::shared_ptr<MCGameObject> attacker = LockObject(shotInfo.Attacker);

@@ -37,6 +37,7 @@
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/Input.h>
 
 #include <condition_variable>
 #include <fstream>
@@ -1099,6 +1100,75 @@ TEST_CASE_ISOLATED("game: LOAD GAME's campaigns with saves at its left: Q, E, Le
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
     RunWhileChanging();
     CHECK(!screen.Shown());
+}
+
+/// <summary>
+/// SAVE GAME lists the campaign played's saves alone, without LOAD GAME's campaigns' list (SPEC-menus.md: LOAD GAME's
+/// panel "without the campaigns' list"), with fan campaigns got or not: Q and E step nothing. The Astra review's a4-1:
+/// SAVE GAME offered ALL and the other campaigns, and another campaign's save picked lent its name to a save written in
+/// the one played (over its save of that name, the question naming that one).
+/// </summary>
+TEST_CASE_ISOLATED("game: SAVE GAME lists the campaign played's saves alone, with no other campaign to step to")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view OriginalSave = "Checkpoint";
+    constexpr std::string_view ExpansionSave = "Raid checkpoint";
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+
+    // A save in the original campaign, then the expansion's played and saved, then left for the main menu.
+    NewCampaign();
+    RunWhileChanging();
+    REQUIRE_EQ(MCLogistics::SaveCampaign(std::string(OriginalSave)), 0);
+    MCMenuScreens::LeaveCampaign();
+    RunWhileChanging();
+    NewMcxCampaign();
+    RunWhileChanging();
+    REQUIRE_EQ(MCLogistics::SaveCampaign(std::string(ExpansionSave)), 0);
+    MCMenuScreens::LeaveCampaign();
+    RunWhileChanging();
+
+    const auto saveGameShowsItsOwn = [&](std::string_view when)
+    {
+        const MCTest::Scope scope{when};
+        REQUIRE(MCScreenFlow::Open(MCMenuScreens::Save()));
+        RunWhileChanging();
+        REQUIRE(MCSavesMenu::Screen().has_value());
+        MCSavesScreen& screen = MCSavesMenu::Screen()->get();
+        REQUIRE(screen.Shown());
+        REQUIRE(screen.Mode() == MCSavesScreen::MCMode::Save);
+        CHECK(screen.Choices().empty());
+        REQUIRE(MCTestGuest::ElementOf(screen, "choices") != nullptr);
+        CHECK(!MCTestGuest::ElementOf(screen, "choices")->IsVisible(true));
+
+        // Q and E, which step LOAD GAME's campaigns (the NAME box has the keys here, so asked of the screen as they
+        // reach it).
+        for (const int key : {Rml::Input::KI_Q, Rml::Input::KI_E, Rml::Input::KI_E})
+        {
+            CHECK(!screen.OnKey(key, 0));
+            MCTestGame::RunFrame(FlowFrame);
+            CHECK(screen.Campaign() == MCSaves::MCCampaign::Expansion);
+            CHECK(!screen.Package().has_value());
+            CHECK(screen.Saves() == std::vector<std::string>{std::string(ExpansionSave)});
+        }
+
+        MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+        RunWhileChanging();
+        CHECK(!screen.Shown());
+    };
+
+    saveGameShowsItsOwn("without fan campaigns");
+    const MCTestFans::MCFansGot fans(LoadGroup, FanManifests);
+
+    if (fans.Linked())
+    {
+        saveGameShowsItsOwn("with fan campaigns got");
+    }
 }
 
 /// <summary>

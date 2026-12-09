@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "mission/MCResultsReads.h"
 #include "gui/MCGuiScrollTextObject.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCFriendlyMechIcon.h"
 #include "iface/MCTacticalInterface.h"
 #include "object/MCMechWarrior.h"
@@ -18,9 +19,9 @@ auto MCResultsReads::Salvage() -> std::vector<std::shared_ptr<MCGameObject>>
 {
     std::vector<std::shared_ptr<MCGameObject>> salvage;
 
-    if (const std::shared_ptr<MCTacticalMap> map = TacticalMap(); map != nullptr)
+    if (const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface(); tactical != nullptr)
     {
-        for (std::shared_ptr<MCGameObject>& object : map->Salvage.Pins())
+        for (std::shared_ptr<MCGameObject>& object : tactical->Battle().Salvage.Pins())
         {
             if (object != nullptr)
             {

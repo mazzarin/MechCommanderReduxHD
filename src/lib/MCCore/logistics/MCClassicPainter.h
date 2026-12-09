@@ -1,0 +1,192 @@
+#pragma once
+
+// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): what release 12 (0.7.3) drew by hand on its logistics screens
+// (a unit's tile, the unit box, the weight bar), kept as a list of things drawn in order for CLASSIC's documents
+// (ui/classic/) to draw where it drew them: a box filled in one of the logistics palette's colours, a picture, words in
+// one of the game's fonts, each cut to the box it was drawn in (a pane's view, a port's edge). Each part of a screen
+// keeps its own list (its element in the document), so a part can be swapped for a modern one on its own.
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+class MCGuiFont;
+class MCRmlModel;
+
+/// <summary>
+/// A thing drawn: its kind, the box on the 1998 screen it shows in (what lies past it isn't drawn), and what it draws
+/// there: a fill fills the box; a picture or words are placed in it from (<see cref="InX"/>, <see cref="InY"/>).
+/// </summary>
+struct MCDrawn
+{
+    /// <summary><see cref="MCPainter::FillKind"/>, <see cref="MCPainter::PictureKind"/> or <see cref="MCPainter::TextKind"/>.</summary>
+    int Kind = 0;
+    int X = 0;
+    int Y = 0;
+    int CutWidth = 0;
+    int CutHeight = 0;
+    /// <summary>A picture's or the words' top left in the box: 0, or less where the box cuts them at its top or left.</summary>
+    int InX = 0;
+    int InY = 0;
+    /// <summary>A picture's size, or the words' height (their font's).</summary>
+    int Width = 0;
+    int Height = 0;
+    /// <summary>A fill's colour ("#rrggbb"); <see cref="MCPainter::NoColour"/> for the rest.</summary>
+    std::string Colour;
+    /// <summary>A picture's source (<c>art:logart/lsbdf07</c>).</summary>
+    std::string Source;
+    /// <summary>Words' font family (<c>mc-green</c>) and the words.</summary>
+    std::string Family;
+    std::string Text;
+    /// <summary>
+    /// Port-only: the inline styles the document gives its box, its picture and its words, made from the rest
+    /// (<see cref="MCPainter::Style"/>), each one bound value: RmlUi keeps a view for each value a list's row names, each
+    /// listed under the list's name, and a list's new rows, each naming a dozen and more, were slow to make in a list of
+    /// hundreds (PURCHASING's first show: 0.2 s).
+    /// </summary>
+    std::string BoxStyle;
+    std::string PictureStyle;
+    std::string TextStyle;
+
+    bool operator==(const MCDrawn&) const = default;
+};
+
+/// <summary>Draws into a list of <see cref="MCDrawn"/> as release 12's paint functions drew into a picture.</summary>
+class MCPainter
+{
+public:
+    static constexpr int FillKind = 0;
+    static constexpr int PictureKind = 1;
+    static constexpr int TextKind = 2;
+    /// <summary>How far right of their left words reach when nothing cuts them (past the 640-pixel screen).</summary>
+    static constexpr int Uncut = 1024;
+    /// <summary>The colour of what isn't a fill (its box shows only what's in it).</summary>
+    static constexpr std::string_view NoColour = "transparent";
+
+    /// <summary>A painter adding to <paramref name="drawn"/>, its (0, 0) at (<paramref name="left"/>, <paramref name="top"/>).</summary>
+    explicit MCPainter(std::vector<MCDrawn>& drawn, int left = 0, int top = 0);
+
+    /// <summary>A painter on the same list with its (0, 0) at (<paramref name="left"/>, <paramref name="top"/>) of this one's (a block).</summary>
+    MCPainter At(int left, int top) const;
+    /// <summary>
+    /// A painter on the same list, at the same (0, 0), that draws nothing outside the box <paramref name="width"/> x
+    /// <paramref name="height"/> at (<paramref name="x"/>, <paramref name="y"/>) (and this one's): a pane's view.
+    /// </summary>
+    MCPainter Clipped(int x, int y, int width, int height) const;
+
+    /// <summary>A box <paramref name="width"/> x <paramref name="height"/> filled in palette entry <paramref name="colour"/>.</summary>
+    void Fill(int x, int y, int width, int height, uint8_t colour);
+    /// <summary>A line from one end to the other, both drawn, as VfxLineDraw drew it (slanted too).</summary>
+    void Line(int x0, int y0, int x1, int y1, uint8_t colour);
+    void Pixel(int x, int y, uint8_t colour);
+    /// <summary>
+    /// Release 12's Darken of a box <paramref name="width"/> x <paramref name="height"/> (its LogisticFadetable over
+    /// what's drawn there), as its GPU drew it: <see cref="FadeOverColour"/> over the box.
+    /// </summary>
+    void Shade(int x, int y, int width, int height);
+    /// <summary>
+    /// A picture at its 1998 size (RmlUi's own would be scaled by the menus' unit), cut to <paramref name="cutWidth"/> x
+    /// <paramref name="cutHeight"/> from its top left (none: its size).
+    /// </summary>
+    void Picture(int x, int y, int width, int height, std::string_view source, int cutWidth = 0, int cutHeight = 0);
+
+    /// <summary>
+    /// Port-only: a band of a picture's rows for a stage wider than 640 (a page's left column taking the extra width): its
+    /// rows <see cref="Top"/> to <see cref="Bottom"/>, and its slice, a stretch alike across (a bar's metal, a header's,
+    /// a pane's black between its edges), repeated across the extra width.
+    /// </summary>
+    struct MCBand
+    {
+        int Top = 0;
+        int Bottom = 0;
+        int SliceLeft = 0;
+        int SliceWidth = 0;
+    };
+
+    /// <summary>
+    /// Port-only: a picture <paramref name="width"/> x <paramref name="height"/> at (<paramref name="x"/>,
+    /// <paramref name="y"/>) drawn <paramref name="extra"/> wider, its rows <paramref name="band"/>'s (from the picture's
+    /// top): its part left of the slice, the slice repeated across the extra width, then its rest from the slice on.
+    /// </summary>
+    void PictureWidened(int x, int y, int width, int height, std::string_view source, int extra, const MCBand& band);
+    /// <summary>
+    /// Port-only: a slice of a picture (a stretch alike across from <see cref="SliceLeft"/>) repeated across
+    /// <see cref="Extra"/> pixels, what's right of it moved right as much.
+    /// </summary>
+    struct MCStretch
+    {
+        int SliceLeft = 0;
+        int SliceWidth = 0;
+        int Extra = 0;
+    };
+
+    /// <summary>
+    /// Port-only: a picture <paramref name="width"/> x <paramref name="height"/> at (<paramref name="x"/>,
+    /// <paramref name="y"/>), its rows <paramref name="top"/> to <paramref name="bottom"/> drawn wider at each of
+    /// <paramref name="stretches"/> (left to right; one with no extra width leaves the picture whole there).
+    /// </summary>
+    void PictureStretched(int x, int y, int width, int height, std::string_view source, int top, int bottom,
+                          std::span<const MCStretch> stretches);
+    /// <summary>
+    /// Port-only: a page's picture <paramref name="width"/> x <paramref name="height"/> at (0, 0) drawn
+    /// <paramref name="extra"/> wider, band by band (<see cref="PictureWidened"/>); with no extra width, whole as 1998
+    /// drew it.
+    /// </summary>
+    void PictureInBands(int width, int height, std::string_view source, int extra, std::span<const MCBand> bands);
+    /// <summary>
+    /// Words in the 1998 chat's bytes, written as <paramref name="font"/>'s WriteString wrote them (its cells' top left),
+    /// cut <paramref name="cutWidth"/> pixels right of their left (none: the screen's edge).
+    /// </summary>
+    void Text(int x, int y, const MCGuiFont& font, std::string_view bytes, int cutWidth = 0);
+    /// <summary>The painter's (0, 0) on the screen.</summary>
+    int Left() const { return _Left; }
+    int Top() const { return _Top; }
+
+    /// <summary>The logistics palette's (lsrupm05) entry <paramref name="index"/> as "#rrggbb" (a reserved one black).</summary>
+    static std::string ColourOf(uint8_t index);
+    /// <summary>
+    /// Release 12's darkening of its unit box (MCRmlArt::LogisticsFade), as its GPU drew it at every size: one
+    /// translucent colour over the box, the table's fit over the palette (FitColorTable's): "#rrggbbaa".
+    /// </summary>
+    static const std::string& FadeOverColour();
+
+    /// <summary>A list of <see cref="MCDrawn"/> bound as <paramref name="name"/> (its fields named for the documents).</summary>
+    static void Bind(MCRmlModel& model, const std::string& name, std::vector<MCDrawn>& drawn);
+    /// <summary>
+    /// <paramref name="drawn"/> made <paramref name="size"/> long with things that draw nothing, where it's shorter: a
+    /// list shown never shrinks (RmlUi reads a removed row's values once more as its list shrinks, and warns of each).
+    /// </summary>
+    static void PadTo(std::vector<MCDrawn>& drawn, size_t size);
+    /// <summary>
+    /// The styles of each thing in <paramref name="drawn"/> made (<see cref="MCDrawn::BoxStyle"/>'s): taken from the
+    /// one at its place in <paramref name="shown"/> (the list as shown) where that one is drawn alike, so a frame makes
+    /// only what moved.
+    /// </summary>
+    static void Style(std::vector<MCDrawn>& drawn, const std::vector<MCDrawn>& shown);
+
+private:
+    /// <summary>A box on the screen: its left, top, and the first column and row past it.</summary>
+    struct MCBox
+    {
+        int Left = 0;
+        int Top = 0;
+        int Right = 0;
+        int Bottom = 0;
+    };
+
+    /// <summary>The box <paramref name="width"/> x <paramref name="height"/> at (<paramref name="x"/>, <paramref name="y"/>) on the screen, cut by the clip.</summary>
+    MCBox Cut(int x, int y, int width, int height) const;
+    /// <summary>
+    /// A thing drawn in the box <paramref name="width"/> x <paramref name="height"/> at (<paramref name="x"/>,
+    /// <paramref name="y"/>), cut by the clip; none when nothing of it shows.
+    /// </summary>
+    void Add(MCDrawn drawn, int x, int y, int width, int height);
+
+    std::vector<MCDrawn>* _Drawn;
+    int _Left = 0;
+    int _Top = 0;
+    std::optional<MCBox> _Clip;
+};

@@ -45,6 +45,18 @@ namespace MCFileSystem
     /// </summary>
     bool NameLess(std::string_view a, std::string_view b);
 
+    /// <summary>
+    /// Port-only: raises this process's soft limit of open files to the most it may have, its hard limit (at most
+    /// OPEN_MAX on the Mac, where setrlimit refuses more): a Mac app the Finder starts gets launchd's 256, and a fan
+    /// campaign has an archive a mission (Prometheus 256). Logs the limit, or why it wasn't raised with both limits.
+    /// Nothing on Windows, which has no such limit for the game's files (MCDiskFile opens with CreateFileW).
+    /// </summary>
+    /// <returns>The limit now; none on Windows, or when it can't be read.</returns>
+    std::optional<uint64_t> RaiseOpenFileLimit();
+
+    /// <summary>Port-only: how many files this process may hold open now (its soft limit); none on Windows.</summary>
+    std::optional<uint64_t> OpenFileLimit();
+
     /// <summary>Sets the folder of the retail install (the one holding MCX.EXE's data: ART.FST, DATA\, ...).</summary>
     void SetGameRoot(const std::filesystem::path& root);
 

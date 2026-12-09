@@ -10,8 +10,12 @@
 #include "logistics/MCBriefingText.h"
 #include "logistics/MCChatView.h"
 #include "logistics/MCDeploy.h"
+#include "logistics/MCPlanningActions.h"
 #include "ui/MCRmlFigures.h"
 #include "ui/MCRmlScreen.h"
+
+#include <functional>
+#include <string>
 
 namespace Rml
 {
@@ -19,6 +23,7 @@ namespace Rml
 }
 
 class MCLogPart;
+class MCCampaignClassic;
 class MCLogisticsTabs;
 class MCRmlModel;
 
@@ -327,6 +332,8 @@ public:
     void ChooseTab(MCTab tab);
     /// <summary>Port-only: the tab pressed whose pictures are being read, shown once they're in; none.</summary>
     std::optional<MCTab> WantedTab() const { return _WantedTab; }
+    /// <summary>Port-only (CLASSIC): release 12's pages when the screen shows them; none for MODERN's.</summary>
+    MCOptionalRef<MCCampaignClassic> Classic() { return MCOptionalOf(_Classic.get()); }
     /// <summary>
     /// A list's kind chosen (PURCHASING's switch, the INVENTORY's). Port-only (the WIP 15 review): one whose pictures
     /// aren't in yet (the store changed since they were read ahead) is checked as a tab pressed is
@@ -374,6 +381,15 @@ public:
     /// <summary>The unit BRIEFING's foot row shows (the card last pressed, or with the keys' focus); its row.</summary>
     std::shared_ptr<MCLogPart> PickedUnit() const { return _PickedUnit.lock(); }
     const std::vector<MCUnitRow>& FootRow() const { return _FootRow; }
+    /// <summary>
+    /// Whether a match's chat shows: always on the remade BRIEFING, on CLASSIC's on its operation tab (release 12's).
+    /// </summary>
+    bool ChatShows() const;
+    /// <summary>
+    /// Port-only (CLASSIC): release 12's two-button message box over its pages, <paramref name="ok"/> done on its OK;
+    /// whether the pages are CLASSIC's (else nothing is shown).
+    /// </summary>
+    bool AskInClassic(std::string text, std::function<void()> ok);
     /// <summary>A match's chat open (Chat B, LESS) or two lines small (MORE).</summary>
     bool ChatOpen() const { return _ChatOpen; }
     void ToggleChat();
@@ -500,6 +516,12 @@ private:
     void ReadBriefing();
     /// <summary>The cards made again from the deploy data (READY AREA's, the drop's).</summary>
     void FillCards();
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): the picked unit found again by what it was
+    /// once a co-op seat's state has replaced the lists (MCPlanningActions::Replaced), gone the nearest of its list; its
+    /// key kept as the lists stand.
+    /// </summary>
+    void KeepPick();
     /// <summary>The weight, the ramp and BEGIN MISSION as the drop and the carry stand.</summary>
     void FillWeight();
     /// <summary>The bar's RP and clock as they are now; whether they changed.</summary>
@@ -557,6 +579,11 @@ private:
     std::unique_ptr<MCRmlModel> _Model;
     std::unique_ptr<MCEvents> _Events;
     std::unique_ptr<MCLogisticsTabs> _Logistics;
+    /// <summary>
+    /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): release 12's pages and their mouse, when the screen shows
+    /// their document (the style INTERFACE STYLE picked as it was made, single player); none for MODERN's.
+    /// </summary>
+    std::unique_ptr<MCCampaignClassic> _Classic;
     int _Tab = 0;
     /// <summary>
     /// Port-only (the WIP 14 and 15 reviews): a choice's wait for the pictures it draws (a tab pressed, a list's kind,
@@ -640,6 +667,9 @@ private:
     std::vector<MCGroup> _Groups;
     std::vector<MCCard> _Carried;
     std::weak_ptr<MCLogPart> _PickedUnit;
+    /// <summary>Port-only: the picked unit's key, and the count of the lists' replacements it was kept at.</summary>
+    std::optional<MCPlanningActions::MCUnitKey> _PickedKey;
+    uint64_t _Replaced = 0;
     /// <summary>The foot row: the picked unit's (none without one).</summary>
     std::vector<MCUnitRow> _FootRow;
     bool _ChatOpen = true;
@@ -771,6 +801,13 @@ namespace MCCampaignMenu
     /// <summary>Whether it shows, and whether its first frame is whole (the flow's "campaign" kind's).</summary>
     bool Shown();
     bool Ready();
+
+    /// <summary>Whether a match's chat shows on BRIEFING (MCCampaignScreen::ChatShows): its lines coming aren't unread.</summary>
+    bool ChatShows();
+    /// <summary>The screen's <see cref="MCCampaignScreen::AskInClassic"/> while it shows; false when it doesn't.</summary>
+    bool AskInClassic(std::string text, std::function<void()> ok);
+    /// <summary>Port-only (CLASSIC): the id of the box a match's chat line is typed in on BRIEFING.</summary>
+    inline constexpr const char* ClassicSayId = "say";
 
     /// <summary>The words: a refusal's under its card, the weight's (each given <see cref="TonsText"/>'s words).</summary>
     inline constexpr std::string_view TooHeavyFormat = "Too heavy: {} over";

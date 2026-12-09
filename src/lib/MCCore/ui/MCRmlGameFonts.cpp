@@ -1,0 +1,648 @@
+#include "stdafx.h"
+#include "ui/MCRmlGameFonts.h"
+
+#include "gui/MCGuiFont.h"
+#include "gui/MCGuiGlobals.h"
+#include "gui/MCGuiSystem.h"
+#include "platform/MCDisplay.h"
+#include "platform/MCSharpPictures.h"
+#include "platform/MCSharpText.h"
+#include "platform/MCUiDraws.h"
+#include "vfx/MCVfxFunctions.h"
+
+#include <RmlUi/Core/FontMetrics.h>
+#include <RmlUi/Core/Log.h>
+#include <RmlUi/Core/Mesh.h>
+#include <RmlUi/Core/RenderManager.h>
+#include <RmlUi/Core/StringUtilities.h>
+
+// RmlUi's own engine (FreeType), exported from its core, which serves every family but the game's.
+#include "../../RmlUi-6.3/Source/Core/FontEngineDefault/FontEngineInterfaceDefault.h"
+
+namespace
+{
+    /// <summary>A game font by its file's name without <c>.fnt</c>, as MCGuiSystem loads them.</summary>
+    struct MCNamedFont
+    {
+        std::string_view Stem;
+        std::reference_wrapper<std::shared_ptr<MCGuiFont>> Font;
+    };
+
+    /// <summary>The fonts MCGuiSystem::Start loads (gui/MCGuiSystem.cpp's files).</summary>
+    const std::array<MCNamedFont, 26>& NamedFonts()
+    {
+        static const std::array<MCNamedFont, 26> fonts = {{
+            {"blkfnt", BlackFont},       {"red", RedFont},           {"yellow", YellowFont},
+            {"green", GreenFont},        {"blue", BlueFont},         {"gryfnt", GreyFont},
+            {"white", WhiteFont},        {"dim", DimFont},           {"yelldrp", YellowDropFont},
+            {"bluedrp", BlueDropFont},   {"blkfnt10", MedBlackFont}, {"red10", MedRedFont},
+            {"yellow10", MedYellowFont}, {"green10", MedGreenFont},  {"blue10", MedBlueFont},
+            {"gryfnt10", MedGreyFont},   {"white10", MedWhiteFont},  {"dim10", MedDimFont},
+            {"blkfnt12", LgBlackFont},   {"red12", LgRedFont},       {"yellow12", LgYellowFont},
+            {"green12", LgGreenFont},    {"blue12", LgBlueFont},     {"gryfnt12", LgGreyFont},
+            {"white12", LgWhiteFont},    {"dim12", LgDimFont},
+        }};
+        return fonts;
+    }
+
+    /// <summary>The characters a VFX font's table can list.</summary>
+    constexpr int32_t Characters = 256;
+    /// <summary>The picture's texels a glyph's are kept apart by (its border's, or none), so a smooth sample at its edge
+    /// reads only its own.</summary>
+    constexpr int32_t Padding = 1;
+    /// <summary>The glyph pictures' width; they grow down.</summary>
+    constexpr int32_t PictureWidth = 1024;
+    constexpr size_t RgbaBytes = 4;
+    constexpr uint8_t Opaque = 255;
+    /// <summary>A redraw's texel: its font byte (red) and coverage (green), MCSharpText::Redraw's.</summary>
+    constexpr size_t ByteChannel = 0;
+    constexpr size_t CoverageChannel = 1;
+    /// <summary>The character drawn for one a font's table can't hold.</summary>
+    constexpr uint8_t Unknown = '?';
+    /// <summary>The fields of a glyph picture's source after the scheme: font, drawing, colours.</summary>
+    constexpr size_t SourceFields = 3;
+    constexpr std::string_view SharpWord = "sharp";
+    constexpr std::string_view PixelsWord = "pixels";
+    constexpr std::string_view InkWord = "ink";
+    constexpr char FieldMark = ':';
+
+    /// <summary>The engine's state: the drawing chosen, the palette and the pictures made.</summary>
+    struct MCState
+    {
+        bool Sharp = false;
+        uint64_t Palette = 0;
+        /// <summary>One more whenever the words are to be made again (RmlUi's GetVersion).</summary>
+        int Version = 1;
+
+        /// <summary>A layer of a glyph in its picture: the texels its cell's top-left lies at.</summary>
+        struct MCLayerPlace
+        {
+            int32_t X = 0;
+            int32_t Y = 0;
+        };
+
+        /// <summary>A character's glyph in a picture: its cell (the font's pixels) and its layers, back to front.</summary>
+        struct MCGlyph
+        {
+            int32_t Columns = 0;
+            int32_t Rows = 0;
+            std::vector<MCLayerPlace> Layers;
+        };
+
+        /// <summary>A font's glyphs in one picture, drawn one way in one set of colours.</summary>
+        struct MCPicture
+        {
+            std::shared_ptr<const MCUiTexture> Texture;
+            int32_t Width = 0;
+            int32_t Height = 0;
+            /// <summary>The picture's texels a font pixel spans (MCSharpText::Scale sharp, else 1).</summary>
+            int32_t Scale = 1;
+            std::array<MCGlyph, Characters> Glyphs;
+        };
+
+        std::map<std::string, MCPicture, std::less<>> Pictures;
+    };
+
+    MCState& State()
+    {
+        static MCState state;
+        return state;
+    }
+
+    /// <summary>
+    /// The palette as set now (8 bits a channel), the game's entries before the player's brightness; black when the
+    /// display isn't up.
+    /// </summary>
+    std::array<MCVfxRgb, Characters> PaletteNow()
+    {
+        std::array<MCVfxRgb, Characters> palette{};
+
+        if (HasGuiSystem() && GuiSystem().Display() != nullptr)
+        {
+            GuiSystem().Display()->GetPalette(0, palette);
+            GuiSystem().BeforeGamma(palette);
+        }
+
+        return palette;
+    }
+
+    uint64_t PaletteKey(const std::array<MCVfxRgb, Characters>& palette)
+    {
+        // FNV-1a over the entries, a number for the picture's source.
+        constexpr uint64_t Offset = 14695981039346656037ull;
+        constexpr uint64_t Prime = 1099511628211ull;
+        uint64_t key = Offset;
+
+        for (const MCVfxRgb& entry : palette)
+        {
+            for (const uint8_t channel : {entry.R, entry.G, entry.B})
+            {
+                key = (key ^ channel) * Prime;
+            }
+        }
+
+        return key;
+    }
+
+    /// <summary>A game font's bytes by its family's stem, if it's loaded.</summary>
+    std::optional<std::span<const uint8_t>> FontBytes(std::string_view stem)
+    {
+        const auto& fonts = NamedFonts();
+        const auto named = std::ranges::find(fonts, stem, &MCNamedFont::Stem);
+
+        if (named == fonts.end() || named->Font.get() == nullptr)
+        {
+            return std::nullopt;
+        }
+
+        const std::span<const uint8_t> bytes = named->Font.get()->FontData.Bytes();
+
+        if (!VfxFontFits(bytes))
+        {
+            return std::nullopt;
+        }
+
+        return bytes;
+    }
+
+    /// <summary>The source of a font's glyph picture: <c>mc-font:&lt;stem&gt;:&lt;drawing&gt;:&lt;colours&gt;</c>.</summary>
+    std::string SourceOf(std::string_view stem, bool sharp, bool ink, uint64_t palette)
+    {
+        return std::format("{}{}{}{}{}{}", MCRmlGameFonts::Scheme, stem, FieldMark, sharp ? SharpWord : PixelsWord,
+                           FieldMark, ink ? std::string(InkWord) : std::format("{:016x}", palette));
+    }
+
+    /// <summary>Places glyph layers left to right in rows of <see cref="PictureWidth"/>, growing down.</summary>
+    class MCShelves
+    {
+    public:
+        /// <summary>Where a box <paramref name="width"/> x <paramref name="height"/> (padding and all) goes.</summary>
+        MCState::MCLayerPlace Place(int32_t width, int32_t height)
+        {
+            if (_X + width > PictureWidth)
+            {
+                _X = 0;
+                _Y += _RowHeight;
+                _RowHeight = 0;
+            }
+
+            const MCState::MCLayerPlace place{_X, _Y};
+            _X += width;
+            _RowHeight = std::max(_RowHeight, height);
+            return place;
+        }
+
+        int32_t Height() const { return _Y + _RowHeight; }
+
+    private:
+        int32_t _X = 0;
+        int32_t _Y = 0;
+        int32_t _RowHeight = 0;
+    };
+
+    /// <summary>A layer's texels to copy in: <paramref name="width"/> x <paramref name="height"/>, premultiplied RGBA.</summary>
+    struct MCLayerTexels
+    {
+        int32_t Width = 0;
+        int32_t Height = 0;
+        std::vector<uint8_t> Rgba;
+        /// <summary>Whether its border runs on into the padding (a sharp layer behind the front one), else none.</summary>
+        bool RunsOn = false;
+    };
+
+    /// <summary>
+    /// A colour times a coverage, premultiplied: <paramref name="ink"/> white (the text's colour multiplies it), else
+    /// the palette entry of font byte <paramref name="value"/>.
+    /// </summary>
+    std::array<uint8_t, RgbaBytes> Covered(bool ink, const std::array<MCVfxRgb, Characters>& palette, uint8_t value,
+                                           uint8_t coverage)
+    {
+        const MCVfxRgb colour = ink ? MCVfxRgb{Opaque, Opaque, Opaque} : palette[value];
+        const auto times = [coverage](uint8_t channel)
+        { return static_cast<uint8_t>((static_cast<uint32_t>(channel) * coverage + Opaque / 2) / Opaque); };
+        return {times(colour.R), times(colour.G), times(colour.B), coverage};
+    }
+
+    /// <summary>A glyph's layers as its picture holds them: its sharp redraws, else its pixels.</summary>
+    std::vector<MCLayerTexels> LayersOf(const MCSharpPictures::MCFontGlyph& glyph,
+                                        const MCSharpText::MCFontLayers& layers, bool sharp, bool ink,
+                                        const std::array<MCVfxRgb, Characters>& palette)
+    {
+        std::vector<MCLayerTexels> made;
+
+        if (!sharp)
+        {
+            MCLayerTexels pixels{glyph.Pitch, glyph.Height, {}, false};
+            pixels.Rgba.resize(static_cast<size_t>(glyph.Pitch) * static_cast<size_t>(glyph.Height) * RgbaBytes);
+
+            for (size_t at = 0; at < static_cast<size_t>(glyph.Pitch) * static_cast<size_t>(glyph.Height); ++at)
+            {
+                const uint8_t value = glyph.Pixels[at];
+
+                if (value != MCSharpText::NoInk)
+                {
+                    std::ranges::copy(Covered(ink, palette, value, Opaque), pixels.Rgba.begin() + at * RgbaBytes);
+                }
+            }
+
+            made.push_back(std::move(pixels));
+            return made;
+        }
+
+        const MCSharpPictures::MCGlyphPictures how =
+            MCSharpPictures::GlyphPictures(glyph.Pixels, glyph.Pitch, glyph.Height, layers);
+        std::vector<std::vector<uint8_t>> redrawn =
+            MCSharpPictures::RedrawGlyph(glyph.Pixels, glyph.Pitch, glyph.Height, how);
+        const int32_t width = glyph.Pitch * MCSharpText::Scale;
+        const int32_t height = glyph.Height * MCSharpText::Scale;
+
+        for (size_t layer = 0; layer < redrawn.size(); ++layer)
+        {
+            std::vector<uint8_t>& texels = redrawn[layer];
+
+            if (texels.size() != static_cast<size_t>(width) * static_cast<size_t>(height) * RgbaBytes)
+            {
+                continue;
+            }
+
+            // Release 12's sharp glyph: the coverage between the texels round a place, coloured as the nearest texel's
+            // font byte; a one-colour layer's premultiplied texels give the same between them.
+            for (size_t at = 0; at < texels.size(); at += RgbaBytes)
+            {
+                const std::array<uint8_t, RgbaBytes> covered =
+                    Covered(ink, palette, texels[at + ByteChannel], texels[at + CoverageChannel]);
+                std::ranges::copy(covered, texels.begin() + static_cast<ptrdiff_t>(at));
+            }
+
+            made.push_back({width, height, std::move(texels), how.Layers.has_value() && how.Layers->RunsOn(layer)});
+        }
+
+        return made;
+    }
+
+    /// <summary>Copies <paramref name="layer"/> into <paramref name="rgba"/> with its padding at <paramref name="place"/>.</summary>
+    void CopyLayer(std::vector<uint8_t>& rgba, const MCLayerTexels& layer, MCState::MCLayerPlace place)
+    {
+        for (int32_t y = -Padding; y < layer.Height + Padding; ++y)
+        {
+            for (int32_t x = -Padding; x < layer.Width + Padding; ++x)
+            {
+                const bool inside = x >= 0 && y >= 0 && x < layer.Width && y < layer.Height;
+
+                if (!inside && !layer.RunsOn)
+                {
+                    continue;
+                }
+
+                const int32_t fromX = std::clamp(x, 0, layer.Width - 1);
+                const int32_t fromY = std::clamp(y, 0, layer.Height - 1);
+                const size_t from =
+                    (static_cast<size_t>(fromY) * static_cast<size_t>(layer.Width) + static_cast<size_t>(fromX)) *
+                    RgbaBytes;
+                const size_t to =
+                    (static_cast<size_t>(place.Y + y) * PictureWidth + static_cast<size_t>(place.X + x)) * RgbaBytes;
+                std::copy_n(layer.Rgba.begin() + static_cast<ptrdiff_t>(from), RgbaBytes,
+                            rgba.begin() + static_cast<ptrdiff_t>(to));
+            }
+        }
+    }
+
+    /// <summary>A font's glyphs in one picture, or why not.</summary>
+    std::expected<MCState::MCPicture, std::string> MakePicture(std::string_view stem, bool sharp, bool ink,
+                                                               const std::array<MCVfxRgb, Characters>& palette)
+    {
+        const std::optional<std::span<const uint8_t>> font = FontBytes(stem);
+
+        if (!font.has_value())
+        {
+            return std::unexpected(std::format("the game's font {}.fnt isn't loaded", stem));
+        }
+
+        const MCSharpText::MCFontLayers layers = sharp ? MCSharpText::LayersOf(*font) : MCSharpText::MCFontLayers{};
+        MCState::MCPicture picture;
+        picture.Scale = sharp ? MCSharpText::Scale : 1;
+        MCShelves shelves;
+        std::vector<std::pair<MCState::MCLayerPlace, MCLayerTexels>> placed;
+        const int32_t count = std::min(MCSharpPictures::FontGlyphCount(*font), Characters);
+
+        for (int32_t character = 0; character < count; ++character)
+        {
+            const std::optional<MCSharpPictures::MCFontGlyph> glyph = MCSharpPictures::FontGlyph(*font, character);
+
+            if (!glyph.has_value() || glyph->Pitch <= 0 || glyph->Height <= 0 ||
+                std::ranges::all_of(glyph->Pixels, [](uint8_t value) { return value == MCSharpText::NoInk; }))
+            {
+                continue;
+            }
+
+            MCState::MCGlyph& kept = picture.Glyphs[static_cast<size_t>(character)];
+            kept.Columns = glyph->Pitch;
+            kept.Rows = glyph->Height;
+
+            for (MCLayerTexels& layer : LayersOf(*glyph, layers, sharp, ink, palette))
+            {
+                const MCState::MCLayerPlace box = shelves.Place(layer.Width + Padding * 2, layer.Height + Padding * 2);
+                const MCState::MCLayerPlace place{box.X + Padding, box.Y + Padding};
+                kept.Layers.push_back(place);
+                placed.emplace_back(place, std::move(layer));
+            }
+        }
+
+        picture.Width = PictureWidth;
+        picture.Height = std::max(shelves.Height(), 1);
+        std::vector<uint8_t> rgba(static_cast<size_t>(picture.Width) * static_cast<size_t>(picture.Height) * RgbaBytes);
+
+        for (const auto& [place, layer] : placed)
+        {
+            CopyLayer(rgba, layer, place);
+        }
+
+        picture.Texture = MCRmlRecorder::MakeTexture(picture.Width, picture.Height, std::move(rgba), sharp);
+        return picture;
+    }
+
+    /// <summary>The picture a source names, made the first time.</summary>
+    std::expected<std::reference_wrapper<const MCState::MCPicture>, std::string> PictureOf(std::string_view source)
+    {
+        MCState& state = State();
+
+        if (const auto found = state.Pictures.find(source); found != state.Pictures.end())
+        {
+            return std::cref(found->second);
+        }
+
+        // mc-font:<stem>:<drawing>:<colours>
+        std::array<std::string_view, SourceFields> fields{};
+        std::string_view rest = source.substr(MCRmlGameFonts::Scheme.size());
+
+        for (size_t field = 0; field < SourceFields; ++field)
+        {
+            const size_t mark = field + 1 < SourceFields ? rest.find(FieldMark) : rest.size();
+
+            if (mark == std::string_view::npos)
+            {
+                return std::unexpected(std::format("'{}' isn't a game font's glyphs", source));
+            }
+
+            fields[field] = rest.substr(0, mark);
+            rest = rest.substr(std::min(mark + 1, rest.size()));
+        }
+
+        const bool sharp = fields[1] == SharpWord;
+        const bool ink = fields[2] == InkWord;
+        // A picture in palette colours is made in the palette now: its source names the one it was asked in, and the
+        // words are made again (Refresh) when the palette changes.
+        std::expected<MCState::MCPicture, std::string> made = MakePicture(fields[0], sharp, ink, PaletteNow());
+
+        if (!made)
+        {
+            return std::unexpected(made.error());
+        }
+
+        return std::cref(state.Pictures.emplace(std::string(source), std::move(*made)).first->second);
+    }
+
+    /// <summary>A string's characters as the font's table holds them (Latin-1; any other '?').</summary>
+    std::vector<uint8_t> FontCharacters(Rml::StringView string)
+    {
+        std::vector<uint8_t> characters;
+
+        for (Rml::StringIteratorU8 it(string.begin(), string.begin(), string.end()); it; ++it)
+        {
+            const auto code = static_cast<uint32_t>(*it);
+            characters.push_back(code < static_cast<uint32_t>(Characters) ? static_cast<uint8_t>(code) : Unknown);
+        }
+
+        return characters;
+    }
+
+    /// <summary>A game font as RmlUi asked for it: its family's font, drawn in its own colours or the text's.</summary>
+    struct MCFace
+    {
+        std::string Stem;
+        bool Ink = false;
+        std::vector<uint8_t> Bytes;
+        Rml::FontMetrics Metrics{};
+    };
+
+    class MCEngine final : public Rml::FontEngineInterfaceDefault
+    {
+    public:
+        Rml::FontFaceHandle GetFontFaceHandle(const Rml::String& family, Rml::Style::FontStyle style,
+                                              Rml::Style::FontWeight weight, int size) override
+        {
+            if (!family.starts_with(MCRmlGameFonts::FamilyPrefix))
+            {
+                return FontEngineInterfaceDefault::GetFontFaceHandle(family, style, weight, size);
+            }
+
+            if (const auto found = _ByFamily.find(family); found != _ByFamily.end())
+            {
+                return Handle(*found->second);
+            }
+
+            std::string_view stem = std::string_view(family).substr(MCRmlGameFonts::FamilyPrefix.size());
+            const bool ink = stem.ends_with(MCRmlGameFonts::InkSuffix);
+            stem.remove_suffix(ink ? MCRmlGameFonts::InkSuffix.size() : 0);
+            const std::optional<std::span<const uint8_t>> bytes = FontBytes(stem);
+
+            if (!bytes.has_value())
+            {
+                Rml::Log::Message(Rml::Log::LT_WARNING, "The game's font %.*s.fnt isn't loaded (family '%s')",
+                                  static_cast<int>(stem.size()), stem.data(), family.c_str());
+                return 0;
+            }
+
+            auto face = std::make_unique<MCFace>();
+            face->Stem = std::string(stem);
+            face->Ink = ink;
+            face->Bytes.assign(bytes->begin(), bytes->end());
+            const auto height = static_cast<float>(VfxFontHeight(face->Bytes));
+            face->Metrics.size = static_cast<int>(height);
+            face->Metrics.ascent = height;
+            face->Metrics.descent = 0.0f;
+            face->Metrics.line_spacing = height;
+            face->Metrics.x_height = height;
+            face->Metrics.underline_position = 1.0f;
+            face->Metrics.underline_thickness = 1.0f;
+            face->Metrics.has_ellipsis = false;
+            const Rml::FontFaceHandle handle = Handle(*face);
+            _Faces.emplace(handle, face.get());
+            _ByFamily.emplace(family, std::move(face));
+            return handle;
+        }
+
+        Rml::FontEffectsHandle PrepareFontEffects(Rml::FontFaceHandle handle,
+                                                  const Rml::FontEffectList& effects) override
+        {
+            return Ours(handle) != nullptr ? 0 : FontEngineInterfaceDefault::PrepareFontEffects(handle, effects);
+        }
+
+        const Rml::FontMetrics& GetFontMetrics(Rml::FontFaceHandle handle) override
+        {
+            const MCFace* face = Ours(handle);
+            return face != nullptr ? face->Metrics : FontEngineInterfaceDefault::GetFontMetrics(handle);
+        }
+
+        int GetStringWidth(Rml::FontFaceHandle handle, Rml::StringView string, const Rml::TextShapingContext& shaping,
+                           Rml::Character prior) override
+        {
+            const MCFace* face = Ours(handle);
+
+            if (face == nullptr)
+            {
+                return FontEngineInterfaceDefault::GetStringWidth(handle, string, shaping, prior);
+            }
+
+            int width = 0;
+
+            for (const uint8_t character : FontCharacters(string))
+            {
+                width += VfxCharacterWidth(face->Bytes, character);
+            }
+
+            return width;
+        }
+
+        int GenerateString(Rml::RenderManager& render, Rml::FontFaceHandle handle, Rml::FontEffectsHandle effects,
+                           Rml::StringView string, Rml::Vector2f position, Rml::ColourbPremultiplied colour,
+                           float opacity, const Rml::TextShapingContext& shaping,
+                           Rml::TexturedMeshList& meshes) override
+        {
+            const MCFace* face = Ours(handle);
+
+            if (face == nullptr)
+            {
+                return FontEngineInterfaceDefault::GenerateString(render, handle, effects, string, position, colour,
+                                                                  opacity, shaping, meshes);
+            }
+
+            const MCState& state = State();
+            const std::string source = SourceOf(face->Stem, state.Sharp, face->Ink, state.Palette);
+            const auto picture = PictureOf(source);
+            const std::vector<uint8_t> characters = FontCharacters(string);
+            int advance = 0;
+
+            if (!picture)
+            {
+                Rml::Log::Message(Rml::Log::LT_WARNING, "No glyphs for '%s': %s", source.c_str(),
+                                  picture.error().c_str());
+
+                for (const uint8_t character : characters)
+                {
+                    advance += VfxCharacterWidth(face->Bytes, character);
+                }
+
+                return advance;
+            }
+
+            const MCState::MCPicture& glyphs = picture->get();
+            Rml::Mesh mesh;
+            const float top = position.y - face->Metrics.ascent;
+            const auto u = [&glyphs](int32_t texel)
+            { return static_cast<float>(texel) / static_cast<float>(glyphs.Width); };
+            const auto v = [&glyphs](int32_t texel)
+            { return static_cast<float>(texel) / static_cast<float>(glyphs.Height); };
+
+            for (const uint8_t character : characters)
+            {
+                const MCState::MCGlyph& glyph = glyphs.Glyphs[character];
+                const float left = position.x + static_cast<float>(advance);
+
+                // Back to front, each over the one before, as release 12 drew a two-tone glyph's layers.
+                for (const MCState::MCLayerPlace& layer : glyph.Layers)
+                {
+                    const auto first = static_cast<int>(mesh.vertices.size());
+                    const float right = left + static_cast<float>(glyph.Columns);
+                    const float bottom = top + static_cast<float>(glyph.Rows);
+                    const int32_t far = layer.X + glyph.Columns * glyphs.Scale;
+                    const int32_t low = layer.Y + glyph.Rows * glyphs.Scale;
+                    mesh.vertices.push_back({{left, top}, colour, {u(layer.X), v(layer.Y)}});
+                    mesh.vertices.push_back({{right, top}, colour, {u(far), v(layer.Y)}});
+                    mesh.vertices.push_back({{right, bottom}, colour, {u(far), v(low)}});
+                    mesh.vertices.push_back({{left, bottom}, colour, {u(layer.X), v(low)}});
+                    mesh.indices.insert(mesh.indices.end(), {first, first + 1, first + 2, first, first + 2, first + 3});
+                }
+
+                advance += VfxCharacterWidth(face->Bytes, character);
+            }
+
+            if (mesh)
+            {
+                meshes.push_back({std::move(mesh), render.LoadTexture(source)});
+            }
+
+            return advance;
+        }
+
+        int GetVersion(Rml::FontFaceHandle handle) override
+        {
+            return Ours(handle) != nullptr ? State().Version : FontEngineInterfaceDefault::GetVersion(handle);
+        }
+
+    private:
+        static Rml::FontFaceHandle Handle(const MCFace& face) { return reinterpret_cast<Rml::FontFaceHandle>(&face); }
+
+        const MCFace* Ours(Rml::FontFaceHandle handle) const
+        {
+            const auto found = _Faces.find(handle);
+            return found != _Faces.end() ? found->second : nullptr;
+        }
+
+        std::map<Rml::String, std::unique_ptr<MCFace>, std::less<>> _ByFamily;
+        std::unordered_map<Rml::FontFaceHandle, const MCFace*> _Faces;
+    };
+}
+
+std::unique_ptr<Rml::FontEngineInterface> MCRmlGameFonts::MakeEngine()
+{
+    return std::make_unique<MCEngine>();
+}
+
+std::string MCRmlGameFonts::FamilyOf(const MCGuiFont& font)
+{
+    const auto& fonts = NamedFonts();
+    const auto named =
+        std::ranges::find_if(fonts, [&font](const MCNamedFont& named) { return named.Font.get().get() == &font; });
+    return named != fonts.end() ? std::format("{}{}", FamilyPrefix, named->Stem) : std::string();
+}
+
+bool MCRmlGameFonts::Names(std::string_view source)
+{
+    return source.starts_with(Scheme);
+}
+
+std::expected<MCRmlRecorder::MCLoaded, std::string> MCRmlGameFonts::Load(std::string_view source)
+{
+    const auto picture = PictureOf(source);
+
+    if (!picture)
+    {
+        return std::unexpected(picture.error());
+    }
+
+    return MCRmlRecorder::MCLoaded{picture->get().Texture, picture->get().Width, picture->get().Height};
+}
+
+void MCRmlGameFonts::Refresh(bool sharp)
+{
+    MCState& state = State();
+    const uint64_t palette = PaletteKey(PaletteNow());
+
+    if (sharp != state.Sharp || palette != state.Palette)
+    {
+        state.Sharp = sharp;
+        state.Palette = palette;
+        ++state.Version;
+    }
+}
+
+bool MCRmlGameFonts::Sharp()
+{
+    return State().Sharp;
+}
+
+void MCRmlGameFonts::Forget()
+{
+    State().Pictures.clear();
+}

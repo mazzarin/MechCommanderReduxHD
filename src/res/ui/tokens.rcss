@@ -18,12 +18,28 @@ body {
     --c-stone: #383b3c;             /* the 1998 stone round a 640x480 screen */
     --c-movie: #000000;             /* behind a movie */
 
+    /* ---- Colour: the battle's deck (iface/MCBattleDeck, battle_deck.rcss) ---- */
+    --c-deck: #0b1116e6;            /* the battle deck's ground: the night at 90% (SPEC-menus.md, MODERN) */
+    --c-deck-edge: #2c5260;         /* its edge, 1998's teal */
+    --c-deck-cell: #15212a;         /* a cell's ground: a card, a button, a row */
+    --c-deck-cell-edge: #1b2a33;    /* a cell's edge, a meter's empty track */
+    --c-deck-hover: #1d2e3a;        /* a cell under the pointer, the tab of the page shown */
+    --c-deck-armed: #1d3442;        /* an armed button: a support being called, a range or move set */
+    --c-deck-rule: #2c3e4a;         /* between a support's glyph and its count */
+    --c-deck-glyph: #6fc2d0;        /* a bar's glyph at rest */
+    --c-deck-letter: #dbe4ec;       /* a range's letter in its reticle */
+    --c-range-close: #e4e44a;       /* close range (C): 1998's yellow bar */
+    --c-range-short: #4cc85a;       /* short range (S): 1998's green bar */
+    --c-range-medium: #4f8af0;      /* medium range (M): 1998's blue bar */
+    --c-range-long: #ef5545;        /* long range (L): 1998's red bar */
+
     /* ---- Colour: the night (the campaign's screens and the room), darkest first ---- */
     --c-deep: #03070b;              /* a well on the night: a row's diagram and payload, a meter's rail, the bar's foot */
     --c-deep-clear: #03070b00;
     --c-night: #0b1116;             /* the ground */
     --c-night-clear: #0b111600;
     --c-sunk: #0f171e;              /* an open place, sunk a step: a slot, an empty card, no map yet; a button off */
+    --c-sunk-clear: #0f171e00;
     --c-rule-row: #141e26;          /* between a list's rows */
     --c-raised: #161f27;            /* a place raised a step: a card, a player */
     --c-raised-top: #19232b;        /* the same, lit from above */
@@ -74,6 +90,7 @@ body {
     --c-chosen-edge: #2fc3b6;       /* a chosen thing's edge */
 
     /* ---- Colour: a part's range (1998's bands) ---- */
+    --c-close: #4a4417;             /* close range's band (the deck's C set): 1998's yellow, dark */
     --c-short: #1f4d2b;
     --c-short-dot: #63cf75;
     --c-medium: #1c3866;

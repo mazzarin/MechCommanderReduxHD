@@ -45,6 +45,14 @@ public:
     /// <summary>HOST GAME, as a click would.</summary>
     void PressHost();
 
+    /// <summary>
+    /// The game's name the window offers player <paramref name="player"/> ("Fox's game"; "Player's game" for none), and
+    /// a name typed as it's hosted ("Game" for none). Port-only (the workspace's SPEC-coop.md, "Hosting"): the co-op
+    /// HOST GAME's too.
+    /// </summary>
+    static std::string OfferedName(std::string_view player);
+    static std::string HostedName(std::string_view typed);
+
     /// <summary>The fewest and the most players a game takes (a game rule).</summary>
     static constexpr int32_t FewestPlayers = 2;
     static constexpr int32_t MostPlayers = 6;
@@ -171,6 +179,14 @@ public:
     /// <summary>Hosts a game as <paramref name="host"/> says (HOST GAME's window's HOST GAME).</summary>
     void Host(const MCHostWindow::MCHost& host);
 
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): hosts a game as <paramref name="host"/> says for
+    /// another screen (CAMPAIGNS' and LOAD GAME's co-op HOST GAME, whose change of screen shows this one), as HOST GAME
+    /// does, then <paramref name="roomUp"/> once its room is set up, before it shows. On LAN at once (its room comes up
+    /// in the same change); an internet game's wait, a change of its own, once the change showing this screen is over.
+    /// </summary>
+    void HostFor(const MCHostWindow::MCHost& host, std::function<void()> roomUp);
+
     void OnFrame() override;
     void OnDestroy() override;
 
@@ -253,6 +269,8 @@ private:
     /// </summary>
     std::string ShownMap(std::string_view written);
 
+    /// <summary>Hosts as <paramref name="host"/> says: HOST GAME's window hidden, the host begun.</summary>
+    void BeginHost(const MCHostWindow::MCHost& host);
     /// <summary>Begins joining or hosting as <paramref name="ask"/> says, its wait shown or its end.</summary>
     void Begin(MCGameJoin::MCAsk ask);
     /// <summary>The join's or the host's wait over the list ("Joining Steel Rain..." with CANCEL), its change started.</summary>
@@ -327,6 +345,12 @@ private:
     uint64_t _MapsRevision = 0;
     MCGuiHandle<MCHostWindow> _HostWindow;
     MCHostWindow::MCHost _LastHost;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting"): another screen's host (<see cref="HostFor"/>) waiting for the
+    /// change that shows this screen to end, and what runs once its room is set up.
+    /// </summary>
+    std::optional<MCHostWindow::MCHost> _HostAhead;
+    std::function<void()> _RoomUp;
     MCGuiHandle<MCPasswordWindow> _PasswordWindow;
     MCGuiHandle<MCPasswordWindow> _CodeWindow;
     /// <summary>The locked game picked for the password's or the code's window's JOIN GAME.</summary>

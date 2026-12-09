@@ -206,6 +206,36 @@ namespace
     constexpr std::string_view EndAfterOption = "--end-after";
     /// <summary>The most a peer's process runs: past every wait of its test together, on a loaded machine.</summary>
     constexpr std::chrono::seconds PeerLife{600};
+    /// <summary>
+    /// Port-only: the option naming the game's folder, kept as a full path: given relative (--game TestInstall), the
+    /// game's own files went unread in a3-2's test (NEW CAMPAIGN refused, then "Error reading
+    /// 'data\art\logart\lsrupm05.tga'"), and every process the run starts takes it as given.
+    /// </summary>
+    constexpr std::string_view GameOption = "game";
+
+    /// <summary>
+    /// The value an option <paramref name="name"/> keeps: the game's folder (GameOption) as a full path, the rest as
+    /// given.
+    /// </summary>
+    std::string OptionValue(std::string_view name, std::string_view value)
+    {
+        if (name != GameOption)
+        {
+            return std::string(value);
+        }
+
+        std::error_code error;
+        const std::filesystem::path full = std::filesystem::absolute(MCFileSystem::FromUtf8(value), error);
+
+        if (error)
+        {
+            std::cerr << "--" << name << " " << value << " kept as given, not made a full path: " << error.message()
+                      << "\n";
+            return std::string(value);
+        }
+
+        return MCFileSystem::ToUtf8(full.lexically_normal());
+    }
 
     /// <summary>What starts the line a test's end prints, by whether it passed, and what ends it after its time.</summary>
     constexpr std::string_view PassedMark = "[   OK ] ";
@@ -605,7 +635,8 @@ std::filesystem::path MCTest::SettingsFolder()
 
 std::future<MCTest::PeerResult> MCTest::StartPeer(std::string_view name,
                                                   std::vector<std::pair<std::string, std::string>> options,
-                                                  std::optional<std::filesystem::path> tempFolder)
+                                                  std::optional<std::filesystem::path> tempFolder,
+                                                  std::optional<std::chrono::seconds> life)
 {
     std::error_code error;
     const std::filesystem::path folder = tempFolder.has_value() ? *std::move(tempFolder)
@@ -625,7 +656,7 @@ std::future<MCTest::PeerResult> MCTest::StartPeer(std::string_view name,
     }
 
     command += std::format(" {} {} {} {}", TempFolderOption, Quoted(MCFileSystem::ToUtf8(folder)), EndAfterOption,
-                           PeerLife.count());
+                           life.value_or(PeerLife).count());
 #ifdef _WIN32
     // cmd.exe drops the first and last quote of a command that starts with one.
     command = "\"" + command + "\"";
@@ -737,7 +768,8 @@ int main(int argc, char** argv)
         }
         else if (arg.starts_with("--") && arg.size() > 2 && i + 1 < argc)
         {
-            Options().emplace_back(std::string(arg.substr(2)), arguments[++i]);
+            const std::string_view name = arg.substr(2);
+            Options().emplace_back(std::string(name), OptionValue(name, arguments[++i]));
         }
         else
         {

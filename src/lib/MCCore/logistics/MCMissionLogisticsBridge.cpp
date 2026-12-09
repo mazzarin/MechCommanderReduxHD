@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCMissionLogisticsBridge.h"
+#include "iface/MCBattleModel.h"
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
@@ -18,7 +19,7 @@
 #include "object/MCObjectSystem.h"
 #include "object/MCObjectType.h"
 #include "platform/MCFileSystem.h"
-#include "terrain/MCTacticalMap.h"
+#include "iface/MCTacticalInterface.h"
 #include "update/MCUpdateDisk.h"
 
 float TotalScenarioTime = 0.0f;
@@ -515,17 +516,6 @@ namespace
                 static_cast<int>(saveName.size()), saveName.data(), result);
     }
 
-    /// <summary>The scenario's warrior <paramref name="index"/> (1-based; null out of range).</summary>
-    std::shared_ptr<MCMechWarrior> ScenarioWarrior(uint32_t index)
-    {
-        if (static_cast<int32_t>(index) < 1 || Scenario()->NumWarriors() < index)
-        {
-            return nullptr;
-        }
-
-        return Scenario()->Warrior(index);
-    }
-
     /// <summary>
     /// Whether a mission unit goes back to logistics: a player mech still under player control, not one that
     /// only joins on a win (NotMineYet) unless the mission was won.
@@ -584,34 +574,11 @@ namespace
     /// </summary>
     MCGiftsHad GiftsWithPilotsHad()
     {
-        std::vector<std::shared_ptr<MCBaseObject>> gifts;
-        std::vector<std::shared_ptr<MCMechWarrior>> pilots;
+        const std::vector<MCMissionLogisticsBridge::MCMissionGift> gifts = MCMissionLogisticsBridge::MissionGifts();
         std::vector<std::string> callsigns;
-        const auto scenarioWarriors = static_cast<int32_t>(Scenario()->NumWarriors());
-
-        for (int32_t i = 1; i <= scenarioWarriors; i++)
-        {
-            std::shared_ptr<MCMechWarrior> pilot = ScenarioWarrior(static_cast<uint32_t>(i));
-            const std::shared_ptr<MCGameObject> vehicle = pilot != nullptr ? LockObject(pilot->Vehicle) : nullptr;
-
-            if (vehicle == nullptr || vehicle->ObjectClass != MCObjectClass::BattleMech)
-            {
-                continue;
-            }
-
-            auto& mech = static_cast<MCBattleMech&>(*vehicle);
-
-            if (mech.NotMineYet == 0 ||
-                !ReturnsFromMission(vehicle->ObjectClass, mech.GetAlignment(), mech.NetPlayerId, mech.NotMineYet))
-            {
-                continue;
-            }
-
-            callsigns.push_back(pilot->Callsign);
-            gifts.push_back(vehicle);
-            pilots.push_back(std::move(pilot));
-        }
-
+        std::ranges::transform(gifts, std::back_inserter(callsigns),
+                               [](const MCMissionLogisticsBridge::MCMissionGift& gift)
+                               { return gift.Pilot->Callsign; });
         const std::vector<bool> had =
             MCMissionLogisticsBridge::GiftsHadAlready(std::exchange(StartFileRoster, {}), callsigns);
         MCGiftsHad found;
@@ -620,8 +587,8 @@ namespace
         {
             if (had[gift])
             {
-                found.Mechs.push_back(gifts[gift]);
-                found.Pilots.push_back(pilots[gift]);
+                found.Mechs.push_back(gifts[gift].Mech);
+                found.Pilots.push_back(gifts[gift].Pilot);
             }
         }
 
@@ -679,6 +646,57 @@ namespace
     }
 }
 
+namespace
+{
+    /// <summary>Writes the component counts of <paramref name="parts"/> (by master id), the others none.</summary>
+    void WriteSalvagedParts(MCFitIniFile& file, const std::map<uint8_t, int32_t>& parts)
+    {
+        WriteComponents(file,
+                        [&parts](uint8_t id)
+                        {
+                            const auto found = parts.find(id);
+                            return found != parts.end() ? found->second : 0;
+                        });
+    }
+
+    /// <summary>
+    /// A mission's results packed into one packet file, <paramref name="fileName"/>.pkk in the save folder: its starting
+    /// fit <paramref name="fitName"/>, then its <paramref name="numProfiles"/> profiles; the temp files deleted. 0 or the
+    /// first file error.
+    /// </summary>
+    int32_t PackResults(std::string_view fileName, const std::string& fitName, int32_t numProfiles)
+    {
+        constexpr int32_t TempProfiles = 12;
+        MCPacketFile packFile;
+        packFile.Create(GamePath(SavePath, fileName, ".pkk"));
+        packFile.Reserve(numProfiles + 1, true);
+        MCFile source;
+
+        if (const int32_t result = PackFileInto(packFile, source, fitName, 0); result != 0)
+        {
+            return result;
+        }
+
+        if (const int32_t result = PackProfiles(packFile, source, numProfiles); result != 0)
+        {
+            return result;
+        }
+
+        packFile.Close();
+        DeleteFile(fitName);
+        DeleteProfiles(numProfiles);
+        DeleteFile(TempFit("bridge"));
+
+        for (int32_t i = 0; i < TempProfiles; i++)
+        {
+            DeleteFile(TempFit(std::format("mech{:04}", i)));
+            DeleteFile(TempFit(std::format("warr{:04}", i)));
+        }
+
+        return 0;
+    }
+}
+
 void DestroyAllFitFiles(std::string_view path)
 {
     for (const std::string& name : MCFileSystem::FindFiles(std::format("{}*.fit", path)))
@@ -689,6 +707,45 @@ void DestroyAllFitFiles(std::string_view path)
 
 namespace MCMissionLogisticsBridge
 {
+    std::shared_ptr<MCMechWarrior> ScenarioWarrior(uint32_t index)
+    {
+        if (static_cast<int32_t>(index) < 1 || Scenario()->NumWarriors() < index)
+        {
+            return nullptr;
+        }
+
+        return Scenario()->Warrior(index);
+    }
+
+    std::vector<MCMissionGift> MissionGifts()
+    {
+        std::vector<MCMissionGift> gifts;
+        const auto scenarioWarriors = static_cast<int32_t>(Scenario()->NumWarriors());
+
+        for (int32_t i = 1; i <= scenarioWarriors; i++)
+        {
+            std::shared_ptr<MCMechWarrior> pilot = ScenarioWarrior(static_cast<uint32_t>(i));
+            const std::shared_ptr<MCGameObject> vehicle = pilot != nullptr ? LockObject(pilot->Vehicle) : nullptr;
+
+            if (vehicle == nullptr || vehicle->ObjectClass != MCObjectClass::BattleMech)
+            {
+                continue;
+            }
+
+            auto mech = std::static_pointer_cast<MCBattleMech>(vehicle);
+
+            if (mech->NotMineYet == 0 ||
+                !ReturnsFromMission(vehicle->ObjectClass, mech->GetAlignment(), mech->NetPlayerId, mech->NotMineYet))
+            {
+                continue;
+            }
+
+            gifts.push_back({.Mech = std::move(mech), .Pilot = std::move(pilot)});
+        }
+
+        return gifts;
+    }
+
     std::vector<bool> GiftsHadAlready(std::span<const std::string> roster, std::span<const std::string> gifts)
     {
         std::vector<std::string> had(roster.begin(), roster.end());
@@ -788,13 +845,9 @@ namespace MCMissionLogisticsBridge
                    std::ranges::find(giftsHad.Mechs, object) == giftsHad.Mechs.end();
         };
 
-        auto salvagedMech = [](const std::shared_ptr<MCGameObject>& salvage)
-        { return salvage != nullptr && salvage->ObjectClass == MCObjectClass::BattleMech; };
-
-        const std::shared_ptr<MCTacticalMap> tacMap = TacticalMap();
+        const MCMissionSalvage salvage = MissionSalvage();
         const auto numMechs = static_cast<uint32_t>(std::ranges::count_if(*InnerSphereMechList(), mechReturns) +
-                                                    std::ssize(giftsHad.Mechs) +
-                                                    std::ranges::count_if(tacMap->Salvage.Pins(), salvagedMech));
+                                                    std::ssize(giftsHad.Mechs) + std::ssize(salvage.Mechs));
         file.WriteIdULong("NumMechs", numMechs);
         uint32_t mechIndex = 0;
         packet = numWarriors;
@@ -843,14 +896,9 @@ namespace MCMissionLogisticsBridge
             }
         }
 
-        for (const std::shared_ptr<MCGameObject>& salvage : tacMap->Salvage.Pins())
+        for (const std::shared_ptr<MCBattleMech>& mech : salvage.Mechs)
         {
-            if (!salvagedMech(salvage))
-            {
-                continue;
-            }
-
-            if (const int32_t result = writeUnassigned(static_cast<MCBattleMech&>(*salvage)); result != 0)
+            if (const int32_t result = writeUnassigned(*mech); result != 0)
             {
                 return result;
             }
@@ -859,60 +907,133 @@ namespace MCMissionLogisticsBridge
         file.WriteIdULong("NumVehicles", 0);
 
         // The components salvaged on the map.
-        WriteComponents(file,
-                        [tacMap](uint8_t id)
-                        {
-                            int32_t count = 0;
+        WriteSalvagedParts(file, salvage.Parts);
+        file.Close();
+        return PackResults(fileName, fitName, static_cast<int32_t>(numMechs + numWarriors));
+    }
 
-                            for (const std::shared_ptr<MCGameObject>& salvage : tacMap->Salvage.Pins())
-                            {
-                                if (salvage == nullptr)
-                                {
-                                    continue;
-                                }
+    MCMissionSalvage MissionSalvage()
+    {
+        MCMissionSalvage salvage;
 
-                                for (const MCSalvageItem& item : salvage->GetSalvage())
-                                {
-                                    if (item.ItemId == id)
-                                    {
-                                        count += item.NumItems;
-                                    }
-                                }
-                            }
+        for (const std::shared_ptr<MCGameObject>& pin : TacticalInterface()->Battle().Salvage.Pins())
+        {
+            if (pin == nullptr)
+            {
+                continue;
+            }
 
-                            return count;
-                        });
+            if (pin->ObjectClass == MCObjectClass::BattleMech)
+            {
+                salvage.Mechs.push_back(std::static_pointer_cast<MCBattleMech>(pin));
+            }
+
+            for (const MCSalvageItem& item : pin->GetSalvage())
+            {
+                salvage.Parts[item.ItemId] += item.NumItems;
+            }
+        }
+
+        return salvage;
+    }
+
+    int32_t CoopSeatResultsWriter(std::string_view fileName, const MCCoopSeatResults& results, int32_t& firstSpare)
+    {
+        // Its starting fit in the temp folder under a name of its own (the file's name may name a folder).
+        constexpr std::string_view CoopResultsFit = "coopresults";
+        const std::string fitName = TempFit(CoopResultsFit);
+        MCFitIniFile file;
+
+        if (const int32_t result = file.Create(fitName); result != 0)
+        {
+            return result;
+        }
+
+        file.WriteBlock("Planet");
+        file.WriteIdLong("Setting", CurPlanet);
+        file.WriteBlock("General");
+        file.WriteIdString("PurchaseFile", CurPlanet == 0 ? "purchase" : "xpur");
+        file.WriteBlock("ResourcePoints");
+        file.WriteIdULong("numPoints", results.Points);
+
+        // The seat's own 'Mechs' MechWarriors, then the 'Mechs (each replacing the one its pilot slot flies), then the
+        // bay's, as single player's results have them.
+        file.WriteBlock("Warriors");
+        const auto numWarriors = static_cast<uint32_t>(results.Units.size());
+        file.WriteIdULong("NumWarriors", numWarriors);
+        uint32_t packet = 0;
+
+        for (const auto& [mech, warrior] : results.Units)
+        {
+            WritePacketBlock(file, "Warrior", packet, packet);
+
+            if (const int32_t result = MissionResultsWarriorProfileWriter(ProfileName(packet), *warrior); result != 0)
+            {
+                return result;
+            }
+
+            ++packet;
+        }
+
+        file.WriteBlock("Mechs");
+        const auto numMechs = static_cast<uint32_t>(results.Units.size() + results.Bay.size());
+        file.WriteIdULong("NumMechs", numMechs);
+        uint32_t mechIndex = 0;
+        const auto writeMech = [&](MCBattleMech& mech, bool notAssigned) -> int32_t
+        {
+            WritePacketBlock(file, "Mech", mechIndex, packet);
+
+            // A 'Mech joining the bay is the player's, as single player's results write one.
+            if (notAssigned)
+            {
+                mech.NotMineYet = false;
+            }
+
+            if (const int32_t result = MissionResultsMechProfileWriter(ProfileName(packet), mech, notAssigned);
+                result != 0)
+            {
+                return result;
+            }
+
+            ++mechIndex;
+            ++packet;
+            return 0;
+        };
+
+        for (const auto& [mech, warrior] : results.Units)
+        {
+            if (const int32_t result = writeMech(*mech, false); result != 0)
+            {
+                return result;
+            }
+        }
+
+        for (const std::shared_ptr<MCBattleMech>& mech : results.Bay)
+        {
+            if (const int32_t result = writeMech(*mech, true); result != 0)
+            {
+                return result;
+            }
+        }
+
+        file.WriteIdULong("NumVehicles", 0);
+        WriteSalvagedParts(file, results.Parts);
         file.Close();
 
-        // Everything goes into one packet file: the starting fit, then the profiles.
-        MCPacketFile packFile;
-        packFile.Create(GamePath(SavePath, fileName, ".pkk"));
-        const auto numProfiles = static_cast<int32_t>(numMechs + numWarriors);
-        packFile.Reserve(numProfiles + 1, true);
-        MCFile source;
+        // The spare MechWarriors' profiles after the results' own (the load reads the [Warriors] it names only).
+        firstSpare = static_cast<int32_t>(packet) + 1;
 
-        if (const int32_t result = PackFileInto(packFile, source, fitName, 0); result != 0)
+        for (const std::shared_ptr<MCMechWarrior>& warrior : results.Spares)
         {
-            return result;
+            if (const int32_t result = MissionResultsWarriorProfileWriter(ProfileName(packet), *warrior); result != 0)
+            {
+                return result;
+            }
+
+            ++packet;
         }
 
-        if (const int32_t result = PackProfiles(packFile, source, numProfiles); result != 0)
-        {
-            return result;
-        }
-
-        packFile.Close();
-        DeleteFile(fitName);
-        DeleteProfiles(numProfiles);
-        DeleteFile(TempFit("bridge"));
-
-        for (int32_t i = 0; i < 12; i++)
-        {
-            DeleteFile(TempFit(std::format("mech{:04}", i)));
-            DeleteFile(TempFit(std::format("warr{:04}", i)));
-        }
-
-        return 0;
+        return PackResults(fileName, fitName, static_cast<int32_t>(packet));
     }
 
     int32_t MissionResultsMechProfileWriter(std::string_view fileName, MCBattleMech& mech, bool notAssigned)
@@ -1619,6 +1740,32 @@ namespace MCMissionLogisticsBridge
         return parts;
     }
 
+    std::expected<std::vector<uint8_t>, int32_t> PackSaveImage(std::string_view name,
+                                                               std::span<const std::vector<uint8_t>> packets)
+    {
+        MCPacketFile packFile;
+        packFile.Open(name, MCFileMode::CreateInMemory);
+        packFile.Reserve(static_cast<int32_t>(packets.size()), true);
+
+        for (size_t packet = 0; packet < packets.size(); packet++)
+        {
+            if (const int32_t result = WriteCheckedPacket(packFile, static_cast<int32_t>(packet), packets[packet]);
+                result != 0)
+            {
+                return std::unexpected(result);
+            }
+        }
+
+        std::vector<uint8_t> packed = packFile.CloseToImage();
+
+        if (packFile.WriteFailed())
+        {
+            return std::unexpected(WRITE_ERR);
+        }
+
+        return packed;
+    }
+
     int32_t CommitSave(const MCSaveParts& parts)
     {
         // OB-200 (fixed): packed in memory, every packet checked, then written beside the save and renamed over it once
@@ -1628,35 +1775,18 @@ namespace MCMissionLogisticsBridge
         // LZ and checksum), SAVE GAME's own thread, and beside it under a name of its own, so two copies of the game
         // saving under one name never write into each other's.
         const std::string saveName = MCFileSystem::ToUtf8(parts.Save);
-        std::vector<uint8_t> packed;
+        const std::expected<std::vector<uint8_t>, int32_t> packed = PackSaveImage(saveName, parts.Packets);
 
+        if (!packed.has_value())
         {
-            MCPacketFile packFile;
-            packFile.Open(saveName, MCFileMode::CreateInMemory);
-            packFile.Reserve(static_cast<int32_t>(parts.Packets.size()), true);
-
-            for (size_t packet = 0; packet < parts.Packets.size(); packet++)
-            {
-                if (WriteCheckedPacket(packFile, static_cast<int32_t>(packet), parts.Packets[packet]) != 0)
-                {
-                    LogNotWritten(saveName, WRITE_ERR);
-                    return WRITE_ERR;
-                }
-            }
-
-            packed = packFile.CloseToImage();
-
-            if (packFile.WriteFailed())
-            {
-                LogNotWritten(saveName, WRITE_ERR);
-                return WRITE_ERR;
-            }
+            LogNotWritten(saveName, packed.error());
+            return packed.error();
         }
 
         const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
 
         if (!PutBytesDurably(*disk, parts.Save,
-                             std::string_view(reinterpret_cast<const char*>(packed.data()), packed.size())))
+                             std::string_view(reinterpret_cast<const char*>(packed->data()), packed->size())))
         {
             LogNotWritten(saveName, WRITE_ERR);
             return WRITE_ERR;

@@ -103,13 +103,15 @@ struct MCGesturePacket
 
 /// <summary>
 /// Port-only (SPEC-first-use.md, <see cref="MCSpriteTree::PacketsAhead"/>): the frames of a gesture's packets it starts
-/// drawing on: its first <see cref="Count"/>, or with <see cref="FromEnd"/> its last (a gesture played backwards from
-/// its end, as the gun lowering plays the change).
+/// drawing on: its first <see cref="Count"/> from frame <see cref="First"/> (a transition's next gesture can start part
+/// way through, as a walk after the stand to walk does), or with <see cref="FromEnd"/> its last (a gesture played
+/// backwards from its end, as the gun lowering plays the change).
 /// </summary>
 struct MCGestureStart
 {
     int32_t Count = 0;
     bool FromEnd = false;
+    int32_t First = 0;
 };
 
 /// <summary>Port-only (HDFootprints): which way a mech part is drawn facing (<see cref="MCSpriteTree::DrawnFacing"/>).</summary>
@@ -254,6 +256,18 @@ public:
     /// facing's first half, or for a gesture with every fourth facing only (falls and the like) or without frames.
     /// </summary>
     std::optional<MCTurnMiddle> TurnMiddle(int32_t gesture, float rotation) const;
+
+    /// <summary>
+    /// Port-only (HDTurns): the rotation to draw part <paramref name="part"/> (the tree's numbering) of gesture
+    /// <paramref name="gesture"/> at, for it turned to <paramref name="rotation"/> degrees: one showing its drawing
+    /// nearest that (a stored facing, or the legs' with <paramref name="middles"/> a <see cref="TurnMiddle"/> too), where
+    /// the original shows the one at or before it, up to a facing's width off; but <paramref name="held"/> (the one last
+    /// drawn at) while the drawing it shows is within <paramref name="holdPast"/> degrees past halfway to the nearest, and
+    /// no further off than the original's could be.
+    /// The original's for a gesture with every fourth facing only (falls and the like) or without frames.
+    /// </summary>
+    float ShownRotation(int32_t gesture, int32_t part, float rotation, std::optional<float> held, bool middles,
+                        float holdPast) const;
 
     /// <summary>
     /// The shape of part <paramref name="part"/> (the tree's numbering) in gesture <paramref name="gesture"/> at

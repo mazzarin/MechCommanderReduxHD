@@ -1259,9 +1259,10 @@ namespace MCHdArt
     /// (platform/MCThreadPriority.h). The game's command line sets them (<c>-hdreaders</c>, <c>-hdsetreads</c>,
     /// <c>-hdreaderpriority level|below</c>); the defaults are to be measured on the M4 Pro and the A10. Port-only: for
     /// the tests and benchmarks, whether a mission's art is held (<see cref="StartHold"/>) whatever the machine's
-    /// memory (<c>-hdhold on|off</c>; none: the memory decides); and whether the frames a mech's gestures to come start
-    /// on are read as soon reads, at its facings either side too (MCMechActor::ReadAhead), off only to measure it. No
-    /// player sets them.
+    /// memory (<c>-hdhold on|off</c>; none: the memory decides); whether the frames a mech's gestures to come start
+    /// on are read as soon reads, at its facings either side too (MCMechActor::ReadAhead); and whether those a
+    /// transition's next gesture and the gun up start on are, at the facings a turn comes to (MCMechActor::ReadAhead);
+    /// each off only to measure it. No player sets them.
     /// </summary>
     struct ReaderSettings
     {
@@ -1270,6 +1271,7 @@ namespace MCHdArt
         bool Below = true;
         std::optional<bool> Hold;
         bool FirstFramesSoon = true;
+        bool NextStartsAhead = true;
 
         bool operator==(const ReaderSettings&) const = default;
     };
@@ -1295,6 +1297,19 @@ namespace MCHdArt
     void StopReaders();
 
     /// <summary>
+    /// Port-only (the Astra review's a8-1): waits for the maps' own pictures' reads off the game's thread and drops
+    /// them, their files still noted (read again at their draws): before a clear of the game's archives, which those
+    /// reads walk. The game's thread's.
+    /// </summary>
+    void SettleMapPictures();
+
+    /// <summary>
+    /// Port-only, for the tests: <paramref name="reading"/> runs as each map picture's read off the game's thread
+    /// starts, given the archives it reads; none, nothing runs.
+    /// </summary>
+    void SetMapPictureReadForTests(std::function<void(const MCFastFileSet&)> reading);
+
+    /// <summary>
     /// Port-only, for the tests: with <paramref name="hold"/>, the readers take none of the reads waiting (they still
     /// open archives and make reads of what is asked for ahead), so a test lays out what waits before one is taken; let
     /// go, once what was asked for is made reads, they take them again.
@@ -1303,7 +1318,8 @@ namespace MCHdArt
 
     /// <summary>
     /// Port-only, for the tests: with <paramref name="hold"/>, the readers open none of the archives asked for ahead
-    /// (<see cref="OpenArchivesAhead"/>), so a test changes the hold while they wait; let go, they open them.
+    /// (<see cref="OpenArchivesAhead"/>), nor index a fan campaign's HD, so a test changes the hold while they wait;
+    /// let go, they open them.
     /// </summary>
     void HoldOpens(bool hold);
 

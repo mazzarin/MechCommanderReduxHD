@@ -1,0 +1,552 @@
+#pragma once
+// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the co-op campaign a game plays in its
+// session, the host's or the copy a guest holds, and its seats on the wire. The host's game holds the campaign (a new one
+// dealt from a start file, or a kept copy); its room plays the campaign's mission (MCRoomModel::ChooseCoopMission). Each
+// guest is told the seat table (CoopSeats) and asks for its seat by its key (CoopSeat); the host seats it by key, never
+// by order or name, and sends its save (CoopSave) to every guest that lacks it or holds an older one; a guest whose kept
+// copy is newer sends that instead, and the room plays it. A new campaign is dealt again among the seats as each player
+// comes, until its first planning begins. Port-only (the workspace's SPEC-coop.md, "Joining"): in a campaign begun, a
+// newcomer (a key it keeps no seat for) waits, not in a seat, until the host seats them (SeatPlayer). For the planning each game puts its own seat's company into GlobalLog() (the
+// campaign's shop with it); a guest's logistics operations go to the host (CoopOrder, MCCoopOrders), which runs them on
+// that seat and sends the seat's state (CoopSeatState), which every game takes whole.
+
+#include "lib/MCOptionalRef.h"
+#include "lib/MCRandomId.h"
+#include "logistics/MCCoopCampaign.h"
+#include "network/MCCoopSeatMessages.h"
+
+#include <map>
+#include <memory>
+#include <set>
+#include <span>
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the key the copy of the game whose seat
+/// secret (MCCoopSeatSecret) is <paramref name="secret"/> is seated by in co-op campaign <paramref name="campaignId"/>:
+/// the public half (MCCoopIsKey's spelling) of an Ed25519 key pair made from the SHA-256 of a label, the secret and the
+/// campaign's id. The campaign's seats and saves keep it; the private half never leaves the game, which signs with it
+/// (MCCoopSignedAsk), so a seat's key is no use to another player. Each campaign's its own.
+/// </summary>
+std::string MCCoopSeatKey(std::string_view campaignId, std::string_view secret);
+
+/// <summary>This copy's key in co-op campaign <paramref name="campaignId"/> (its own MCCoopSeatSecret()'s).</summary>
+std::string MCCoopSeatKey(std::string_view campaignId);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a host's seat table signed: its room's
+/// nonce <paramref name="nonce"/> and its key in the table's campaign, the copy whose seat secret is
+/// <paramref name="secret"/>, with that key's signature of the two.
+/// </summary>
+void MCCoopSignTable(MCCoopSeatTable& table, std::string_view nonce, std::string_view secret);
+
+/// <summary>Port-only (Redux HD): whether <paramref name="table"/>'s host key signed its campaign and nonce.</summary>
+bool MCCoopTableSigned(const MCCoopSeatTable& table);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): whether a guest asks for a seat in
+/// <paramref name="table"/>'s room: its host's key signed its campaign and nonce (MCCoopTableSigned) and, where this
+/// game keeps a copy of the campaign (<paramref name="kept"/>, its image; empty: none) as new as the room's or newer,
+/// the key is one of the copy's seats'. A room that fails either learns no signature of this game's.
+/// </summary>
+bool MCCoopAsksIn(const MCCoopSeatTable& table, std::span<const uint8_t> kept);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the ask for a seat in
+/// <paramref name="table"/>'s room of the copy whose seat secret is <paramref name="secret"/>, as <paramref name="name"/>,
+/// player <paramref name="player"/> there: its key in the table's campaign, signing the campaign, the room's nonce, its
+/// host's key and the player, so the ask seats that player in that room alone.
+/// </summary>
+MCCoopSeatAsk MCCoopSignedAsk(const MCCoopSeatTable& table, std::string_view secret, std::string_view name,
+                              uint32_t player);
+
+/// <summary>
+/// Port-only (Redux HD): whether <paramref name="ask"/>'s key signed campaign <paramref name="campaignId"/>, room nonce
+/// <paramref name="nonce"/>, host key <paramref name="hostKey"/> and player <paramref name="player"/> (MCCoopSignedAsk's).
+/// </summary>
+bool MCCoopAskSigned(const MCCoopSeatAsk& ask, std::string_view campaignId, std::string_view nonce,
+                     std::string_view hostKey, uint32_t player);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a unit a co-op mission fields from a
+/// seat, as its start file wrote it (every game writes the same): whose it is, which of the seat's units, and what the
+/// mission calls it and its MechWarrior. A unit handed over in the mission (network/MCMechHandover.h) stays its seat's:
+/// its part id and commander don't change.
+/// </summary>
+struct MCCoopFielded
+{
+    /// <summary>The seat whose unit it is.</summary>
+    size_t Seat = 0;
+    /// <summary>A 'Mech or a vehicle, and its place in the seat's force then (ForceMechList, ForceVehicleList).</summary>
+    MCCoopUnitKind Kind = MCCoopUnitKind::Mech;
+    int32_t Unit = -1;
+    /// <summary>Its numbers in the start file: its Part&lt;n&gt; (the scenario's Parts[n]) and its pilot's Warrior&lt;n&gt;.</summary>
+    int32_t Part = 0;
+    int32_t Warrior = 0;
+    /// <summary>The mission's unit's part id (GetMoverFromPartId): its commander's group's place (MCScenario::LoadGroups).</summary>
+    int32_t PartId = 0;
+    /// <summary>Its commander: its seat's player's number in the session then.</summary>
+    int32_t Commander = 0;
+    /// <summary>
+    /// The lance whose place it starts at, and whether that lance is past the mission's zones, beside one of them
+    /// (MCCoopLancesBeside).
+    /// </summary>
+    size_t Lance = 0;
+    bool Beside = false;
+    /// <summary>
+    /// What it was: the unit's name (MCLogPart's FileName) and its MechWarrior's callsign (a 'Mech's; empty for a
+    /// vehicle's crew), which single player's results name pilots by.
+    /// </summary>
+    std::string Name;
+    std::string Callsign;
+
+    bool operator==(const MCCoopFielded&) const = default;
+};
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): one thing a co-op mission gave a seat beside
+/// its own units' results.
+/// </summary>
+struct MCCoopDealt
+{
+    enum class MCKind : uint8_t
+    {
+        /// <summary>A salvaged 'Mech, to the seat of the unit that disabled it.</summary>
+        SalvagedMech,
+        /// <summary>A salvaged 'Mech no seat's unit disabled (an ally's, the script's), dealt in turn.</summary>
+        SalvagedInTurn,
+        /// <summary>A copy of a salvaged component, dealt in turn.</summary>
+        Part,
+        /// <summary>A 'Mech the mission hands over, with its MechWarrior unless a seat has them already, dealt in turn.</summary>
+        HandedOver,
+    };
+
+    MCKind Kind = MCKind::Part;
+    /// <summary>The seat given it.</summary>
+    size_t Seat = 0;
+    /// <summary>A 'Mech's name (its profile's), or a component's.</summary>
+    std::string What;
+    /// <summary>A component's master id.</summary>
+    uint8_t MasterId = 0;
+    /// <summary>A salvaged 'Mech's disabler's part id (0: none known: MCMover::NoDisabler).</summary>
+    int32_t Disabler = 0;
+    /// <summary>A handed-over 'Mech's MechWarrior's callsign, empty when it came without one.</summary>
+    std::string Callsign;
+
+    bool operator==(const MCCoopDealt&) const = default;
+};
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): the host's game's results of a co-op
+/// mission, gathered at its end (MCCoopSession::GatherResults) and applied to the campaign on its way back
+/// (MCCoopSession::ApplyResults).
+/// </summary>
+struct MCCoopAfterMission
+{
+    /// <summary>Its result (ScenarioResult), and whether it was won (4 or 5): a loss keeps nothing, as single player's.</summary>
+    uint32_t Result = 0;
+    bool Won = false;
+    /// <summary>The campaign's mission played, and the deal's turn its deal began from.</summary>
+    int32_t Mission = 0;
+    uint32_t DealTurn = 0;
+    /// <summary>The seats whose players finished it (in the session at its end), in seat order.</summary>
+    std::vector<size_t> Finishers;
+    /// <summary>Its earnings (MCScenario::CalcResourcePointsEarned: a win's objectives and the tonnage bonus), and each seat's share.</summary>
+    int32_t Earned = 0;
+    std::vector<int32_t> Shares;
+    /// <summary>What each seat was given beside its own units' results, in the order given.</summary>
+    std::vector<MCCoopDealt> Dealt;
+    /// <summary>
+    /// By seat: its results file (MCMissionLogisticsBridge::CoopSeatResultsWriter, empty when none was written), the
+    /// packet of the first spare MechWarrior in it and how many there are, and the places in its force of the vehicles
+    /// the mission fielded (gone, as single player's are).
+    /// </summary>
+    std::vector<std::string> ResultsFiles;
+    std::vector<int32_t> FirstSpare;
+    std::vector<size_t> Spares;
+    std::vector<std::vector<int32_t>> GoneVehicles;
+    /// <summary>Whether the campaign has taken them (ApplyResults).</summary>
+    bool Applied = false;
+};
+
+/// <summary>Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the co-op campaign of a game's session.</summary>
+class MCCoopSession
+{
+public:
+    /// <summary>The session's co-op campaign (MultiPlayer()'s), once the host has one or a guest has been told of one.</summary>
+    static MCOptionalRef<MCCoopSession> Current();
+
+    /// <summary>Whether this game plays a co-op campaign now: a co-op room's (MCCoopIds::Played) whose campaign it holds.</summary>
+    static bool Playing();
+
+    // ---- The host's ----
+
+    /// <summary>
+    /// Hosts a new co-op campaign in this game's room: start file <paramref name="startFile"/> (NEW CAMPAIGN's,
+    /// "start0") dealt to this game's seat (dealt again among the seats as players come, until the first planning), and
+    /// the room's mission its first. Whether it could be.
+    /// </summary>
+    static bool HostNew(std::string_view startFile);
+
+    /// <summary>Hosts the copy this game keeps of co-op campaign <paramref name="id"/> in its room, at its mission. Whether it could be.</summary>
+    static bool HostKept(std::string_view id);
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting"): CAMPAIGNS' and LOAD GAME's co-op HOST GAME once its room is
+    /// up (logistics/MCCoopHostWindow): this game put on the room's first team's first place, as the co-op room's start
+    /// wants its players (MCRoomModel's: no one on the second team), then the copy it keeps of campaign
+    /// <paramref name="kept"/> hosted (<see cref="HostKept"/>), or with none a new campaign from start file
+    /// <paramref name="startFile"/> (<see cref="HostNew"/>). Whether it could be (logged when not).
+    /// </summary>
+    static bool HostInRoom(std::string_view startFile, const std::optional<std::string>& kept);
+
+    // ---- Every game's ----
+
+    /// <summary>
+    /// The room's tick (MCRoomModel::Tend): the host tells the newcomers the seats, and frees a gone player's seat.
+    /// Port-only (the workspace's SPEC-coop.md, "Joining"): it puts every player on the room's first team, as the co-op
+    /// room's start wants them (MCRoomModel::CheckGoodToGo), and tells everyone the seats again when its Preferences'
+    /// difficulty changed.
+    /// </summary>
+    static void TendRoom();
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Joining": the host's seat button): player <paramref name="player"/>
+    /// seated in seat <paramref name="seat"/>: one not in a seat (by the key it asked with) in an absent player's seat or
+    /// the campaign's next new one (MCCoopCampaign::SeatAt); one seated moved there, whoever had it taking theirs
+    /// (MCCoopCampaign::MoveSeat). The campaign saved, kept and shared. Whether it was done (logged when not).
+    /// </summary>
+    static bool SeatPlayer(uint32_t player, size_t seat);
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "The room and the door"): the difficulty this game plays a co-op mission
+    /// at, every game's: the host's, as its last seat table told it (the host's own, as it last sent it). None when this
+    /// game has no co-op campaign's table.
+    /// </summary>
+    static std::optional<int32_t> PlayedDifficulty();
+
+    /// <summary>
+    /// The host's START waits for this: every player of the room <paramref name="players"/> seated and sent the
+    /// campaign's save. True when this game hosts no co-op campaign.
+    /// </summary>
+    static bool EveryoneSeated(std::span<const uint32_t> players);
+
+    /// <summary>
+    /// The planning begins (MCLogistics::LoadMatchMission, its match's file read): this game's seat's company put into
+    /// GlobalLog() for it, the campaign's shop with it, from the seat's image. False (logged) when there's no seat to.
+    /// </summary>
+    static bool PutOwnSeatIn();
+
+    /// <summary>The logistics goes (a mission's start): this game's seat's company taken back out of it, into the campaign.</summary>
+    static void TakeOwnSeatOut();
+
+    // ---- After the mission (the workspace's SPEC-coop.md, "After the mission") ----
+
+    /// <summary>The host's mission ends (its end sent, MCMultiPlayer::SendEndScenario): the seats whose players finish it noted.</summary>
+    static void MissionEnded();
+
+    /// <summary>
+    /// A co-op campaign's mission's results screen (MCMissionEnd::Gather, every game's): each seat's fielded 'Mechs'
+    /// MechWarriors given the experience <paramref name="scenarioResult"/> brings them, as single player's results give
+    /// its pilots theirs (ApplyMissionExperience: a won mission's skill-ups), before the host gathers its results.
+    /// </summary>
+    static void GiveExperience(uint32_t scenarioResult);
+
+    /// <summary>
+    /// The host's way back from a co-op mission begins, the mission still there (MCMission::EndScenarioLeavingWayBack):
+    /// a win's results gathered as single player's are (<see cref="AfterMission"/>), each seat's file written: its own
+    /// units' 'Mechs and MechWarriors as they ended (a unit handed over mid-mission still its seat's), its share of the
+    /// earnings, each salvaged 'Mech whose disabler is its unit; then dealt in turn among the finishers from the deal's
+    /// turn, the salvaged parts, the salvaged 'Mechs no seat's unit disabled, and the 'Mechs and MechWarriors the mission
+    /// hands over. A loss's nothing.
+    /// </summary>
+    static void GatherResults();
+
+    /// <summary>
+    /// Every game's way back from a co-op mission (MCMission::BackToLogistics, its logistics new): its session ready for
+    /// the next room. The host's game applies its results (<see cref="GatherResults"/>) to the campaign: each seat read
+    /// back from its image with its file, as single player's company after a won mission (MCCoopCompany::FromImage), the
+    /// mission's vehicles gone, the spare MechWarriors handed over joining; the campaign at its next mission, the deal's
+    /// turn a seat on, saved (its serial on), kept and sent. A loss leaves the campaign as it was, as single player's.
+    /// </summary>
+    static void ApplyResults();
+
+    /// <summary>
+    /// The host's room hosted again after a co-op mission (network/MCRoomEnd.h's rematch, the session new), or port-only
+    /// (a launcher's session, which can't be hosted again) opened again in the same session: its own seat taken again by
+    /// its key, every other seat away until its player is seated again by theirs, and the room's mission the campaign's
+    /// (the next after a win, the same after a loss).
+    /// </summary>
+    static void RoomReopened();
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "After the mission"), the host: guest <paramref name="player"/>'s room
+    /// opened again in a launcher's session after the room's (it was still on its results): told the seats again as a
+    /// newcomer is (<see cref="TendRoom"/>), what it was told meanwhile lost in its mission.
+    /// </summary>
+    static void TellSeatsAgain(uint32_t player);
+
+    // ---- The messages (MCMultiPlayerHandlers), each checked as it was read ----
+
+    /// <summary>The host takes guest <paramref name="from"/>'s ask for its seat (MCMPMessageType::CoopSeat).</summary>
+    static void TakeSeatAsk(uint32_t from, const MCCoopSeatAsk& ask);
+    /// <summary>A guest takes the host's seat table (CoopSeats).</summary>
+    static void TakeSeatTable(const MCCoopSeatTable& table);
+    /// <summary>A piece of a save from <paramref name="from"/> (CoopSave): the host's to a guest.</summary>
+    static void TakeSavePiece(uint32_t from, MCCoopImagePiece piece);
+    /// <summary>The host takes guest <paramref name="from"/>'s logistics operation (CoopOrder).</summary>
+    static void TakeOrder(uint32_t from, const MCCoopOrder& order);
+    /// <summary>A guest takes a piece of a seat's state from the host (CoopSeatState).</summary>
+    static void TakeSeatStatePiece(MCCoopImagePiece piece);
+
+    // ---- The orders (MCCoopOrders) ----
+
+    /// <summary>The host's own seat changed here (an operation of its own): its state to every guest.</summary>
+    void OwnSeatChanged();
+
+    /// <summary>A guest's operation sent to the host, numbered (<see cref="OrdersSent"/>).</summary>
+    void SendOrder(MCCoopOrder order);
+
+    /// <summary>
+    /// The host changed seat <paramref name="seat"/> itself (its own order, or what a mission's results did to it): the
+    /// campaign saved again, the seat held as its image reads (as every guest holds it: this game's own put back into
+    /// GlobalLog() so, its drop put back and told again), and its state sent to every guest.
+    /// </summary>
+    void SeatChanged(size_t seat);
+
+    // ---- The drop (MCLogistics' deploy messages) ----
+
+    /// <summary>
+    /// The planning of a mission whose weight is <paramref name="tons"/> (its MaxTonnage) begins (MCLogistics::
+    /// GetCurrentMission): the drop's limit (MaxDeployTonnage) is its own, raised where it can't give each player present
+    /// one unit (<see cref="Reweigh"/>).
+    /// </summary>
+    static void Weigh(int32_t tons);
+
+    /// <summary>
+    /// The drop's limit worked out again from the seats as this game holds them (MCCoopDropWeight of each present seat's
+    /// MCCoopLightestDrop), once a seat changed or a player came or left: the same on every game once each holds the
+    /// host's seats. A drop over a lowered limit is picked again (MCDeploy::TeamChanged). Nothing outside a planning.
+    /// </summary>
+    void Reweigh();
+
+    /// <summary>The weight of the mission being planned (<see cref="Weigh"/>); 0 outside a planning.</summary>
+    int32_t MissionTons = 0;
+
+    /// <summary>
+    /// Player <paramref name="from"/>'s game put unit <paramref name="unit"/> of its seat's force (a 'Mech's place in
+    /// its ForceMechList when <paramref name="mech"/>, else a vehicle's in its ForceVehicleList) in drop place
+    /// <paramref name="place"/> of lance <paramref name="lance"/> (MCMPMessageType::DeployForce): recorded as that
+    /// seat's drop.
+    /// </summary>
+    static void TakeDropPlaced(uint32_t from, size_t lance, size_t place, bool mech, uint8_t unit);
+    /// <summary>Player <paramref name="from"/>'s drop place <paramref name="slot"/> (lance * 4 + place) emptied (RemoveForce).</summary>
+    static void TakeDropEmptied(uint32_t from, int32_t slot);
+
+    /// <summary>
+    /// The drop of seat <paramref name="seat"/> as this game holds it: its own seat's, GlobalLog()'s while it's in for
+    /// the planning; another's, as its player's game told it (<see cref="TakeDropPlaced"/>). Empty when there's none.
+    /// </summary>
+    MCCoopDrop DropOf(size_t seat) const;
+
+    /// <summary>The unit the mission fields from a seat as part id <paramref name="partId"/> (<see cref="Fielded"/>); none for another.</summary>
+    MCOptionalRef<const MCCoopFielded> FieldedPart(int32_t partId) const;
+
+    // ---- What it holds ----
+
+    /// <summary>This game's seat in the campaign (its player's, while there); none before it's seated.</summary>
+    std::optional<size_t> OwnSeat() const;
+
+    /// <summary>A guest's: the host's seat table as last told (its campaign and serial, each seat's player); the host's: as last sent.</summary>
+    const MCCoopSeatTable& Table() const { return _Table; }
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Joining"): the seat table as the room shows it: the host's as it stands
+    /// now, a guest's as last told.
+    /// </summary>
+    MCCoopSeatTable TableShown();
+
+    /// <summary>Port-only (the workspace's SPEC-coop.md, "Joining"): the host's: whether player <paramref name="player"/> asked for a seat (its key known).</summary>
+    bool Asked(uint32_t player) const { return _Guests.contains(player); }
+
+    /// <summary>
+    /// The campaign's save as this game holds it now (MCCoopCampaign::Image, its own seat taken out of GlobalLog() while
+    /// it's made): the same on every game of the session.
+    /// </summary>
+    std::expected<std::vector<uint8_t>, std::string> MakeSave();
+
+    /// <summary>Whether this game hosts the campaign (else it's a guest's copy).</summary>
+    bool Hosting = false;
+    /// <summary>The campaign (a guest's: its copy of the host's; none dealt or taken yet: no Id).</summary>
+    MCCoopCampaign Campaign;
+    /// <summary>Each seat's image (MCCoopCompany::Image), as last made or taken: what a seat is loaded from.</summary>
+    std::vector<std::vector<uint8_t>> SeatImages;
+    /// <summary>The seat put into GlobalLog() for the planning, while it is (<see cref="PutOwnSeatIn"/>).</summary>
+    std::optional<size_t> OwnSeatIn;
+    /// <summary>A guest's: the orders it has sent and those the host has answered (its seat states naming them), and the last answer.</summary>
+    uint16_t OrdersSent = 0;
+    uint16_t OrdersAnswered = 0;
+    MCCoopAnswer LastAnswer = MCCoopAnswer::None;
+    /// <summary>The host's count of seat states sent; a guest's, the last it took.</summary>
+    uint32_t Revision = 0;
+    /// <summary>
+    /// The other seats' drops, by seat, as their players' games told them (<see cref="TakeDropPlaced"/>): each place's
+    /// unit of that seat's force. Begun again with each planning.
+    /// </summary>
+    std::map<size_t, MCCoopDrop> Drops;
+    /// <summary>
+    /// The units the last co-op mission's start file fielded from the seats, in its parts' order (the same on every
+    /// game; MCLogistics::CoopForceText): which seat's each mission unit and MechWarrior is, for its results.
+    /// </summary>
+    std::vector<MCCoopFielded> Fielded;
+    /// <summary>The host's: the last co-op mission's results (<see cref="GatherResults"/>), kept once applied.</summary>
+    std::optional<MCCoopAfterMission> AfterMission;
+
+private:
+    /// <summary>The host's: what it knows of a guest seated or asking.</summary>
+    struct MCGuest
+    {
+        /// <summary>The key it asked with, which signed its ask (MCCoopAskSigned).</summary>
+        std::string Key;
+        std::string Name;
+        /// <summary>
+        /// The serial of the campaign's save last sent it; none: none. Port-only (the workspace's SPEC-coop.md, "Seats
+        /// and the save"): never the serial of a copy it keeps, which the room doesn't play: two copies of one serial
+        /// may differ (a campaign played on apart).
+        /// </summary>
+        std::optional<uint32_t> Serial;
+    };
+
+    /// <summary>While it lives, this game's seat is out of GlobalLog() (if it was in), back in after.</summary>
+    class MCOwnSeatOut
+    {
+    public:
+        explicit MCOwnSeatOut(MCCoopSession& session);
+        ~MCOwnSeatOut();
+        MCOwnSeatOut(const MCOwnSeatOut&) = delete;
+        MCOwnSeatOut& operator=(const MCOwnSeatOut&) = delete;
+
+    private:
+        MCCoopSession& _Session;
+        /// <summary>The logistics the seat was taken out of; none when it wasn't in.</summary>
+        std::shared_ptr<MCLogistics> _Logistics;
+    };
+
+    /// <summary>The session's (MultiPlayer()'s), made for a host or a guest when there is none.</summary>
+    static MCOptionalRef<MCCoopSession> Make(bool hosting);
+
+    /// <summary>The host's: its table's nonce, key and signature for the campaign, signed again when either changes.</summary>
+    const MCCoopSeatTable& Signed();
+    /// <summary>The host: chooses the campaign's mission in its room (its mission file's scenario), every player told the seats again.</summary>
+    bool ChooseMission();
+    /// <summary>
+    /// The host: the campaign saved again (its serial a step on when the save changed), kept, and each seat's image
+    /// taken from it. Whether it was made (logged when not).
+    /// </summary>
+    bool Commit();
+    /// <summary>The host: the seat table to everyone, the save to every guest seated that holds another, the room's start checked.</summary>
+    void Share();
+    /// <summary>The host: a new campaign dealt again among its seats, its id and serial kept. Whether it read.</summary>
+    bool Deal();
+    /// <summary>The host: the seat table to everyone.</summary>
+    void SendTable();
+    /// <summary>Port-only (the workspace's SPEC-coop.md, "Joining"): the host: the seat table as it stands.</summary>
+    MCCoopSeatTable TableNow();
+    /// <summary>The host: the save to guest <paramref name="player"/>, which then holds it.</summary>
+    void SendSave(uint32_t player);
+    /// <summary>The host: seat <paramref name="seat"/>'s state to everyone, answering order <paramref name="order"/> (0: none).</summary>
+    void SendSeatState(size_t seat, uint16_t order, MCCoopAnswer answer);
+    /// <summary>
+    /// The campaign replaced by <paramref name="campaign"/> read from save <paramref name="save"/> (its seats' images
+    /// taken from it), this game's seat put back into GlobalLog() if it was in.
+    /// </summary>
+    bool TakeCampaign(MCCoopCampaign campaign, std::span<const uint8_t> save);
+    /// <summary>A guest: the save the host sent taken.</summary>
+    void TakeHostSave(std::span<const uint8_t> save);
+    /// <summary>
+    /// A guest: the host's save <paramref name="save"/> kept as its copy of the campaign: once the planning has begun
+    /// in this room, whatever the serial of the copy kept (backed up first if it's this game's own line: as far on as
+    /// the room's first save from the host or further, and not it); before, only a newer one
+    /// (<see cref="MCCoopCampaign::KeepCopy"/>), and none over this game's own line.
+    /// </summary>
+    void KeepHosts(std::span<const uint8_t> save);
+    /// <summary>A guest: the seats' players as the host's table last told them.</summary>
+    void SeatAsTold();
+    /// <summary>A guest: the seat <paramref name="head"/> names replaced by <paramref name="image"/>, the host's.</summary>
+    void TakeSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image);
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Between missions"): what a seat read again from its image takes of the
+    /// one it replaces: the damage each 'Mech arrived with (MCLogMech::Arrived, the repair sliders' floor), kept through
+    /// the planning's changes (an order, a seat changed) as single player keeps it the whole visit; taken anew from a
+    /// new save (a mission's results).
+    /// </summary>
+    enum class MCArrivals : uint8_t
+    {
+        Kept,
+        Anew,
+    };
+
+    /// <summary>
+    /// This game's seat, in GlobalLog() for the planning, replaced by <paramref name="company"/>; its drop (this game's
+    /// own, never in a save) kept by unit and put back (MCDeploy::Keep, PutBackKept), which tells the other games each
+    /// unit's place in the seat's force again, and each place it no longer fills.
+    /// </summary>
+    void ReplaceOwnSeat(MCCoopCompany company, MCArrivals arrivals);
+    /// <summary>
+    /// The host: seat <paramref name="seat"/> (a guest's) held as its image reads (MCCoopCompany::FromImage), as every
+    /// guest holds it.
+    /// </summary>
+    void ReadSeatBack(size_t seat, MCArrivals arrivals);
+    /// <summary>A guest: the save at the host's serial <paramref name="serial"/> made from the seats it holds, and kept.</summary>
+    void FollowSerial(uint32_t serial);
+    /// <summary>The host: the seats whose players are in the session now (its own always), in seat order.</summary>
+    std::vector<size_t> SeatsHere() const;
+    /// <summary>
+    /// The host: a won mission's results gathered into <paramref name="after"/>, each seat's file written (<see
+    /// cref="GatherResults"/>).
+    /// </summary>
+    void Gather(MCCoopAfterMission& after);
+    /// <summary>The host: seat <paramref name="seat"/> read back from its image with its results file (<see cref="ApplyResults"/>).</summary>
+    bool ApplySeat(size_t seat, MCCoopAfterMission& after, std::set<int32_t>& killed);
+
+    /// <summary>The host's: the seats whose players finished the mission, noted at its end (<see cref="MissionEnded"/>).</summary>
+    std::optional<std::vector<size_t>> _Finishers;
+
+    /// <summary>A new campaign's start file (the host's), dealt again as players come while <see cref="_Fresh"/>.</summary>
+    std::string _StartFile;
+    /// <summary>The host's: a new campaign whose first planning hasn't begun.</summary>
+    bool _Fresh = false;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Joining"): the host's: when its copy's file, which the room plays, was
+    /// written; a new campaign's none.
+    /// </summary>
+    int64_t _CopySaved = 0;
+    /// <summary>The host's: the campaign's save as last made, and the guests it knows (by session id).</summary>
+    std::vector<uint8_t> _Save;
+    std::map<uint32_t, MCGuest> _Guests;
+    /// <summary>The host's: the players in the room told the seat table.</summary>
+    std::set<uint32_t> _Told;
+    /// <summary>A guest's: the host's last table, and the room it asked its seat in (its campaign's id, nonce and host's key).</summary>
+    MCCoopSeatTable _Table;
+    std::string _AskedIn;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): the host's: its room's nonce (each room's own,
+    /// made again when the room is hosted again), and the table's campaign, nonce, key and signature as last signed
+    /// (<see cref="Signed"/>).
+    /// </summary>
+    std::string _Nonce = MCRandomId();
+    MCCoopSeatTable _Signed;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): a guest's: the room these are of (its campaign,
+    /// nonce and host's key), whether the planning has begun in it (so the host's saves are kept whatever the serial of
+    /// the copy kept), and whether the copy kept is this game's own line, not yet backed up (none: not yet judged, by
+    /// the room's first save from the host: <see cref="KeepHosts"/>).
+    /// </summary>
+    std::string _KeepingIn;
+    bool _Played = false;
+    std::optional<bool> _KeptAhead;
+    /// <summary>The logistics this game's seat is in for the planning (<see cref="OwnSeatIn"/>).</summary>
+    std::weak_ptr<MCLogistics> _SeatLogistics;
+    /// <summary>The saves being put together, by sender, and the seat states (the host's).</summary>
+    std::map<uint32_t, MCCoopAssembly> _SavePieces;
+    MCCoopAssembly _SeatPieces;
+};

@@ -90,6 +90,14 @@ public:
     /// <summary>Runs <see cref="Prepare"/>'s pieces now and shows the screen; why not when its document can't be read.</summary>
     std::expected<void, std::string> Open();
 
+    /// <summary>
+    /// Port-only (SPEC-first-use.md): the letters its text is drawn in made now, as its first frame would make them
+    /// (MCRmlRecorder's LettersUse): the face's letters at each size its elements are styled in, shown or not, in each
+    /// weight they use (a class may set another), and the letters its text has past those a size starts with. For a
+    /// screen over the battlefield, made in the load: its first frames are play's, as a page's first show is.
+    /// </summary>
+    void MakeLetters();
+
     /// <summary>Shows the prepared screen, over the layer's others, its focus where the player most likely wants it.</summary>
     void Show();
     /// <summary>Hides the screen, kept as it is (shown again by <see cref="Show"/>).</summary>
@@ -108,6 +116,11 @@ public:
     /// ahead again, not waited for, as what it shows changes (PURCHASING's tab shown, its store as it is now).
     /// </summary>
     void ReadLaterPictures();
+    /// <summary>
+    /// Port-only (SPEC-first-use.md): every picture read ahead, shown and hidden, made now on the calling thread where
+    /// the readers haven't yet: a screen made in a mission's load, whose first frame is play's (the battle's deck).
+    /// </summary>
+    void FinishPictures();
     /// <summary>Whether the pictures read ahead are made (none read ahead: so).</summary>
     bool PicturesIn() const;
     /// <summary>Whether those it hid as it was prepared (its other tabs'), read ahead too, are made (tests).</summary>
@@ -196,6 +209,11 @@ protected:
     virtual std::vector<std::string> LaterPictures() const { return {}; }
     /// <summary>The screen about to show (its models brought up to date first); nothing here.</summary>
     virtual void OnShow() {}
+    /// <summary>
+    /// Port-only (Redux HD): the shown screen's work before its layer lays out the frame, after the game's draw (CLASSIC's
+    /// words, which that draw handed it, MCClassicWords); nothing here.
+    /// </summary>
+    virtual void BeforeLayout() {}
     /// <summary>The screen just hidden (what it listens to while shown let go); nothing here.</summary>
     virtual void OnHide() {}
     /// <summary>

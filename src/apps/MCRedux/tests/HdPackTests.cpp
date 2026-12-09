@@ -7289,6 +7289,24 @@ namespace
         CHECK(std::ranges::equal(*drawn->RedGreen(), lines));
         CHECK_EQ(MCSharpPictures::Tally().TakenFromPack, fromPack + 1);
 
+        // Read by a reader (MODERN's schematic): the pack's, the size the key's picture is, again and again (nothing
+        // made ahead taken); from an archive the making thread hasn't read, read then.
+        const std::filesystem::path again = scratch.Path() / "again.hda";
+        WriteBytes(again, archive);
+
+        for (const std::filesystem::path& path : {scratch.Path() / "sharp.hda", again, again})
+        {
+            const MCTest::Scope scope(MCFileSystem::ToUtf8(path.filename()));
+            CHECK(!MCSharpPictures::PackPicture(path, cut->Key, cut->Columns + 1, cut->Rows).has_value());
+            const std::optional<MCSharpPictures::MCMadePicture> read =
+                MCSharpPictures::PackPicture(path, cut->Key, cut->Columns, cut->Rows);
+            REQUIRE(read.has_value());
+            REQUIRE(read->RedGreen().has_value());
+            CHECK(std::ranges::equal(*read->RedGreen(), lines));
+        }
+
+        CHECK_EQ(MCSharpPictures::Tally().TakenFromPack, fromPack + 1);
+
         // A pack without one: none.
         const ScratchFolder bare("sharp-pictures-none");
         MCHdArt::SetPackFolder(bare.Path());
@@ -8668,6 +8686,52 @@ TEST_CASE("hd art: a fan campaign's HD is searched first, and the art its packag
     CHECK(!MCHdArt::MissionFilePieces("mis0102").empty());
     CHECK(MCHdArt::BriefingFolders(ShippedMission).empty());
     CHECK(MCHdArt::MissionFilePieces(ShippedMission).empty());
+}
+
+/// <summary>
+/// Port-only (the Astra review's a8-8): a fan campaign's HD is indexed by a reader, once: an archive in it asked ahead (a
+/// mech's at its load) before the index is in waits for it, then is asked and opened by the readers, never by the
+/// game's thread finding where the folder's frames are; its frames draw from it.
+/// </summary>
+TEST_CASE(
+    "hd art: a fan campaign's HD is indexed on a reader, its archives asked ahead never opened on the game's thread")
+{
+    constexpr uint8_t CampaignSeed = 2;
+    const ScratchFolder scratch("campaign-hd-index");
+    const std::filesystem::path pack = scratch.Path() / "HD";
+    const std::filesystem::path package = scratch.Path() / "Campaigns" / "fan";
+    const std::filesystem::path campaignHd = package / "HD";
+    const MCHdArt::MechShapeKey key{.PartFile = "legs90", .MechNum = 5, .Packet = 0};
+    // Its frames in the mech's archive (mechs/legs90/5.hda), as a pack's.
+    const std::filesystem::path folder = MCHdArt::FolderOf(key);
+    const std::filesystem::path archive = campaignHd / folder.parent_path();
+    std::filesystem::create_directories(pack / "movies");
+    std::filesystem::create_directories(archive.parent_path());
+    WriteBytes(std::filesystem::path(archive).concat(".hda"),
+               BuildArchive({Raw("0\\0.hdf", AheadFile({0, 0}, CampaignSeed))}));
+
+    const MCCampaignHdRestore restore;
+    GHdArt = 1;
+    MCFileSystem::SetCampaignRoots(package, scratch.Path() / "user" / "Campaigns" / "fan");
+    MCHdArt::SetPackFolder(pack);
+    const size_t opened = MCHdArt::ArchivesOpenedAhead();
+
+    // Asked while the readers can't index the HD: it waits, nothing opened here.
+    MCHdArt::HoldOpens(true);
+    MCHdArt::Prepare(key);
+    CHECK_EQ(MCHdArt::ArchivesOpen(), 0u);
+
+    // Indexed, then asked: the readers' archive taken open.
+    MCHdArt::HoldOpens(false);
+    MCHdArt::WaitForReadAhead();
+    CHECK_EQ(MCHdArt::ArchivesOpen(), 1u);
+    CHECK_EQ(MCHdArt::ArchivesOpenedAhead(), opened + 1);
+    const std::shared_ptr<const MCHdArt::Frame> found = MCHdArt::FindInFolder(folder, 0, AheadWidth, AheadHeight);
+    REQUIRE(found != nullptr);
+    const auto decoded = MCHdArt::DecodeHdf(AheadFile({0, 0}, CampaignSeed), AheadWidth, AheadHeight);
+    REQUIRE(decoded.has_value());
+    CHECK(SameFrame(*found, *decoded));
+    CHECK_EQ(MCHdArt::ArchivesOpen(), 1u);
 }
 
 /// <summary>

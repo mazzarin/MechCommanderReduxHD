@@ -1,0 +1,12 @@
+/* Port-only (CLASSIC): release 12's campaign pages (its MCBriefingScreen, MCPurchaseScreen, MCRepairScreen); every
+   place and colour is the list drawn's (logistics/MCClassicPainter), but for these. */
+
+/* The unit box's darkening on a scaled screen, over the whole box (release 12's DarkenRect, 427 x 111). */
+#box-fade { left: 211px; top: 367px; width: 427px; height: 111px; }
+
+/* The operation's video in release 12's window, 176 wide, as tall as the movie (an interlaced one's rows and gaps). */
+#video { left: 12px; top: 111px; width: 176px; }
+
+/* Port-only: the right part of a page (from 1998's (210, 14) to its right and bottom), its lists in 1998's places; its
+   transform moves it right on a wide stage and draws it larger past 16:9, from its top left. */
+.pane { left: 210px; top: 14px; width: 430px; transform-origin: 0 0; }

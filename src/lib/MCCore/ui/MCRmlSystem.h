@@ -124,6 +124,7 @@ public:
     /// keep a var() length's old size when the window's unit changes, mikke89/RmlUi#966).
     /// </summary>
     void SetTokens(MCTokens tokens) { _Tokens = std::move(tokens); }
+    const MCTokens& Tokens() const { return _Tokens; }
 
     Rml::FileHandle Open(const Rml::String& path) override;
     void Close(Rml::FileHandle file) override;

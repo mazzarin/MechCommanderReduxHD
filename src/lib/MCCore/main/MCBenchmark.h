@@ -7,10 +7,11 @@
 // benchmark-<variant>.txt in the user folder, and its summary (the frames' p99 and worst, those late by a refresh and
 // those over 1.5 refreshes, the median, the HD frames first used and their read time) ends that log and is added to
 // the user folder's benchmarks.txt. The window's size, full screen and vsync are the player's own settings (and
-// -novsync); the words choose the rest. While it runs the player's mouse and keys are held off the game, so a touch
+// -novsync); the words choose the rest, the battle's interface style too (classic, modern; else the look's own). While it runs the player's mouse and keys are held off the game, so a touch
 // changes nothing (MCInput::HoldInput); Escape stops it, and quitting or closing the window still work.
 
 #include <expected>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -30,14 +31,19 @@ namespace MCBenchmark
         std::string Time = "day";
         /// <summary>HD's look (every HD setting at its default) or the original's (every HD setting off).</summary>
         bool Hd = true;
+        /// <summary>
+        /// The battle's interface style named (classic or modern), or none: the look's own (HD's default, the
+        /// original's CLASSIC).
+        /// </summary>
+        std::optional<std::string> Interface;
 
-        /// <summary>Its name, as the files take it: weather-time-look (clear-day-hd).</summary>
+        /// <summary>Its name, as the files take it: weather-time-look, then the style when named (clear-day-hd-modern).</summary>
         std::string Name() const;
     };
 
     /// <summary>
     /// The variant <paramref name="words"/> names: words split by commas, a weather (clear, rain, downpour, lightsnow,
-    /// snow, blizzard), a time of day (day, dusk, night) and hd or original, each at most once, any case; the rest as
+    /// snow, blizzard), a time of day (day, dusk, night), hd or original, and classic or modern, each at most once, any case; the rest as
     /// <see cref="MCVariant"/> has them. The original's look has neither weather nor dusk or night.
     /// </summary>
     std::expected<MCVariant, std::string> ReadVariant(std::string_view words);

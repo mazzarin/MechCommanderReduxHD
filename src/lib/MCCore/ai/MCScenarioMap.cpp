@@ -59,10 +59,25 @@ auto MCScenarioMap::WorldToMapPos(MCVector3D pos, int32_t& tileR, int32_t& tileC
 
 auto MCScenarioMap::WorldToMapTilePos(MCVector3D pos, int32_t& tileR, int32_t& tileC) -> void
 {
-    tileC = static_cast<int16_t>(static_cast<int32_t>(
-        std::floor(static_cast<double>(MCTerrain::OneOvermetersPerVertex) * pos.X + VerticesMapSideDivTwo())));
-    tileR = static_cast<int16_t>(static_cast<int32_t>(
-        std::floor((static_cast<double>(MetersMapSideDivTwo()) - pos.Y) * MCTerrain::OneOvermetersPerVertex)));
+    tileC = static_cast<int16_t>(static_cast<int32_t>(TileColumnOf(pos)));
+    tileR = static_cast<int16_t>(static_cast<int32_t>(TileRowOf(pos)));
+}
+
+auto MCScenarioMap::TileColumnOf(MCVector3D pos) -> double
+{
+    return std::floor(static_cast<double>(MCTerrain::OneOvermetersPerVertex) * pos.X + VerticesMapSideDivTwo());
+}
+
+auto MCScenarioMap::TileRowOf(MCVector3D pos) -> double
+{
+    return std::floor((static_cast<double>(MetersMapSideDivTwo()) - pos.Y) * MCTerrain::OneOvermetersPerVertex);
+}
+
+auto MCScenarioMap::OnMap(MCVector3D pos, int32_t margin) const -> bool
+{
+    const double row = TileRowOf(pos);
+    const double column = TileColumnOf(pos);
+    return 0.0 <= row && row + margin < Height && 0.0 <= column && column + margin < Width;
 }
 
 auto MCScenarioMap::CellPassable(MCVector3D pos) const -> bool
@@ -519,4 +534,56 @@ auto MCScenarioMap::ClearMines() -> void
     {
         tile.Overlay &= ~MineBits;
     }
+}
+
+auto MCNearestSpot(const MCVector3D& point, float meters, const std::function<bool(const MCVector3D&)>& fits)
+    -> std::optional<MCVector3D>
+{
+    if (fits(point))
+    {
+        return point;
+    }
+
+    for (float ring = MCSpotRingMeters; ring <= meters; ring += MCSpotRingMeters)
+    {
+        for (int32_t i = 0; i < MCSpotRingSpots; ++i)
+        {
+            const float turn = static_cast<float>(i) * 2.0f * std::numbers::pi_v<float> / MCSpotRingSpots;
+            const MCVector3D spot(point.X + std::cos(turn) * ring * WorldUnitsPerMeter,
+                                  point.Y + std::sin(turn) * ring * WorldUnitsPerMeter, point.Z);
+
+            if (fits(spot))
+            {
+                return spot;
+            }
+        }
+    }
+
+    return std::nullopt;
+}
+
+auto MCNearestGroupMove(std::span<const MCVector3D> group, float meters,
+                        const std::function<bool(const MCVector3D&)>& fits) -> std::optional<MCVector3D>
+{
+    if (group.empty())
+    {
+        return MCVector3D(0.0f, 0.0f, 0.0f);
+    }
+
+    const MCVector3D first = group.front();
+    const auto everyFits = [&](const MCVector3D& spot)
+    {
+        return std::ranges::all_of(
+            group, [&](const MCVector3D& point)
+            { return fits(MCVector3D(point.X + spot.X - first.X, point.Y + spot.Y - first.Y, point.Z)); });
+    };
+
+    const std::optional<MCVector3D> spot = MCNearestSpot(first, meters, everyFits);
+
+    if (!spot.has_value())
+    {
+        return std::nullopt;
+    }
+
+    return MCVector3D(spot->X - first.X, spot->Y - first.Y, 0.0f);
 }

@@ -56,6 +56,8 @@
 #include "object/MCObjectType.h"
 #include "network/MCRoomEnd.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCFrameLog.h"
+#include "platform/MCMemoryLedger.h"
 #include "sound/MCSoundSystem.h"
 #include "gui/MCGuiGlobals.h"
 #include "sprite/MCHdArt.h"
@@ -68,6 +70,8 @@
 #include "platform/MCDisplay.h"
 
 #include <nlohmann/json.hpp>
+
+#include <thread>
 
 // The menus, the briefing screen and the mission/logistics bridge (P3-log-3): the registry version, the starting
 // fit's components, a pilot's profile, the temp folder's clean-up, the menus' screens and states, the drop slots'
@@ -1709,6 +1713,56 @@ TEST_CASE("logistics: a mission's gifted pilot the player has already isn't give
 }
 
 /// <summary>
+/// OB-283: a force mech without a MechWarrior (its pilot taken out on the 'MECH BAY, the mech left in the force) stays
+/// in the force when a mission's results release the mechs whose pilots ejected or died. The original read its pilot
+/// (none) as the first pilot, so it left in that pilot's place, the pilot's own mech stayed in the force without one,
+/// and the game could crash (here it did, on a pilot it no longer had). First found by bertbargo1-YES's
+/// MechCommanderCoop.
+/// </summary>
+TEST_CASE_ISOLATED("logistics: a mission's results release the mechs of ejected and dead pilots, never a pilotless "
+                   "one (OB-283)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    Settle();
+    NewCampaign();
+    Settle();
+    MCLogistics& logistics = *GlobalLog();
+    REQUIRE(logistics.ForceMechList->GetMechCount() >= 3);
+    // The first force mech's MechWarrior leaves it for the spares; the mech stays in the force.
+    const std::shared_ptr<MCLogMech> pilotless = logistics.ForceMechList->Mechs.front();
+    REQUIRE(MCMechBay::PilotOut(*pilotless) != nullptr);
+    REQUIRE(pilotless->PilotIndex < 0);
+    const auto flownBy = [&logistics](int32_t pilotIndex)
+    {
+        const auto found = std::ranges::find(logistics.ForceMechList->Mechs, pilotIndex, &MCLogMech::PilotIndex);
+        REQUIRE(found != logistics.ForceMechList->Mechs.end());
+        return *found;
+    };
+
+    // The first pilot ejected and lives; the second died.
+    const std::shared_ptr<MCLogMech> ejectedMech = flownBy(0);
+    const std::shared_ptr<MCLogMech> deadMech = flownBy(1);
+    const std::shared_ptr<MCLogWarrior> ejected = logistics.AssignedWarriorList->Warriors[0];
+    const std::shared_ptr<MCLogWarrior> dead = logistics.AssignedWarriorList->Warriors[1];
+    ejected->Ejected = true;
+    REQUIRE(ejected->Health > 0.0f);
+    dead->Health = 0.0f;
+    logistics.ReleaseFallen();
+    // Both pilots' mechs go to the mech bay, the pilots to the pilots' list; the pilotless mech stays.
+    CHECK(std::ranges::contains(logistics.ForceMechList->Mechs, pilotless));
+    CHECK(pilotless->PilotIndex < 0);
+    CHECK(std::ranges::contains(logistics.MechList->Mechs, ejectedMech));
+    CHECK(std::ranges::contains(logistics.MechList->Mechs, deadMech));
+    CHECK(std::ranges::contains(logistics.WarriorList->Warriors, ejected));
+    CHECK(std::ranges::contains(logistics.WarriorList->Warriors, dead));
+}
+
+/// <summary>
 /// OB-273: a mission's results save takes the campaign's name for the mission, which the next mission's load reads,
 /// not its script's: X-Ray Remastered's PARedux runs the expansion's MCXS0404, and its results went where the campaign
 /// never looked. Outside the campaign's list (none playing), the script's name, as the original's.
@@ -1941,36 +1995,80 @@ namespace
     }
 
     /// <summary>
+    /// With HD on, the mission's fill on the GPU <paramref name="when"/> (MCHdArt::GpuFillNow): whether the whole mission
+    /// fits, its frames asked for and up, those waiting in the slots, the opening's walk, and the HD pictures' bytes on
+    /// the GPU (the memory ledger's).
+    /// </summary>
+    void PrintGpuFill(std::string_view label, std::string_view when)
+    {
+        if (!MCTest::Option("campaign-hd").has_value())
+        {
+            return;
+        }
+
+        const MCHdArt::GpuFill fill = MCHdArt::GpuFillNow();
+        std::cout << std::format(
+            "  {}: the GPU fill {}: {}, {:.0f} MB for the mission, {} frames asked, {} up ({:.0f} MB), "
+            "{} waiting, {}reading; the opening {} asked ({:.0f} MB), {}; the player's mechs' "
+            "part archives {}; the HD pictures on the GPU {:.0f} MB\n",
+            label, when, fill.Fits ? "fits" : "doesn't fit", static_cast<double>(fill.MissionBytes) / ToolBytesPerMb,
+            fill.Asked, fill.Up, static_cast<double>(fill.UpBytes) / ToolBytesPerMb, fill.Waiting,
+            fill.Reading ? "" : "not ", fill.OpeningAsked, static_cast<double>(fill.OpeningBytes) / ToolBytesPerMb,
+            fill.OpeningDone ? "walked" : "not walked", MCHdArt::OpeningLance().size(),
+            static_cast<double>(MCMemoryLedger::Of(MCMemoryLedger::MCHolder::GpuHdPictures).Payload) / ToolBytesPerMb);
+    }
+
+    /// <summary>
     /// The scenario playing played for <paramref name="seconds"/> of game time, the player's units sent at the nearest
     /// enemy every ten seconds, a line each time; it may end itself first (its script's win or loss).
     /// </summary>
     /// <returns>Whether it was still playing at the end.</returns>
     bool PlayFor(int32_t seconds, std::string_view label)
     {
-        for (int32_t frame = 0; frame < seconds * ToolFramesPerSecond; ++frame)
+        // With --campaign-hz <n>, frames of 1/n s, each given 1/n s of the clock as a display of that rate shows them
+        // (the readers' time between frames a player's); without, the tool's frames of 1/15 s, each as soon as the last.
+        const std::optional<std::string_view> hzOption = MCTest::Option("campaign-hz");
+        const int32_t hz = NumberOption("campaign-hz", ToolFramesPerSecond);
+        REQUIRE(hz > 0);
+        const auto period = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            std::chrono::duration<double>(1.0 / static_cast<double>(hz)));
+        auto next = std::chrono::steady_clock::now();
+
+        for (int32_t frame = 0; frame < seconds * hz; ++frame)
         {
             if (Scenario() == nullptr || Mission()->State != MCMissionState::Scenario)
             {
-                std::cout << std::format("  {}: the mission ended itself after {} s, {}\n", label,
-                                         frame / ToolFramesPerSecond, ScenarioResult >= WonResult ? "won" : "lost");
+                std::cout << std::format("  {}: the mission ended itself after {} s, {}\n", label, frame / hz,
+                                         ScenarioResult >= WonResult ? "won" : "lost");
                 return false;
             }
 
-            if (frame % (ProgressSeconds * ToolFramesPerSecond) == 0)
+            if (frame % (ProgressSeconds * hz) == 0)
             {
                 OrderAttackNearest();
             }
 
-            MCTestGame::RunFrame(ToolFrameSeconds);
+            if (hzOption.has_value())
+            {
+                std::this_thread::sleep_until(next);
+                next = std::max(next + period, std::chrono::steady_clock::now());
+            }
 
-            if ((frame + 1) % (ProgressSeconds * ToolFramesPerSecond) == 0 && Scenario() != nullptr)
+            MCTestGame::RunFrame(1.0f / static_cast<float>(hz));
+
+            if (frame + 1 == hz)
+            {
+                PrintGpuFill(label, "after a second of play");
+            }
+
+            if ((frame + 1) % (ProgressSeconds * hz) == 0 && Scenario() != nullptr)
             {
                 std::cout << std::format("  {}: {} s, the player's {} units and the enemy's {} in play\n", label,
-                                         (frame + 1) / ToolFramesPerSecond, UnitsInPlay(HomeTeam()),
-                                         UnitsInPlay(EnemyTeam()));
+                                         (frame + 1) / hz, UnitsInPlay(HomeTeam()), UnitsInPlay(EnemyTeam()));
             }
         }
 
+        PrintGpuFill(label, "at play's end");
         return true;
     }
 
@@ -2004,7 +2102,8 @@ namespace
 
     /// <summary>
     /// The HD pack <c>--campaign-hd &lt;pack&gt;</c> names, on for the boot as a player's is, when given; else the game's
-    /// own art.
+    /// own art. With <c>--campaign-next-starts off</c>, the frames a transition's next gesture and the gun up start on
+    /// aren't read at the facings a turn comes to (MCHdArt::ReaderSettings::NextStartsAhead), to measure them.
     /// </summary>
     void BootWithHdOption()
     {
@@ -2020,10 +2119,52 @@ namespace
             GHdArt = 1;
             MCHdArt::ReaderSettings settings = MCHdArt::GetReaderSettings();
             settings.Hold = true;
+            settings.NextStartsAhead = MCTest::Option("campaign-next-starts") != std::optional<std::string_view>("off");
             MCHdArt::SetReaderSettings(settings);
             MCHdArt::SetPackFolder(folder);
         };
     }
+
+    /// <summary>
+    /// With <c>--campaign-framelog &lt;file&gt;</c> and <c>--campaign-trace &lt;file&gt;</c>, a walk's frame log
+    /// (MCFrameLog: the fill's and the load's notes) and HD trace (MCHdArt::OpenTrace: each read asked, each frame's
+    /// first use), open while it lives.
+    /// </summary>
+    class MCWalkLogs
+    {
+    public:
+        MCWalkLogs()
+        {
+            if (const std::optional<std::string_view> log = MCTest::Option("campaign-framelog"); log.has_value())
+            {
+                REQUIRE(MCFrameLog::Open(MCFileSystem::FromUtf8(*log)));
+            }
+
+            // The frame log closed first when the trace fails, as the destructor doesn't run then.
+            if (const std::optional<std::string_view> trace = MCTest::Option("campaign-trace"); trace.has_value())
+            {
+                const bool traced = MCHdArt::OpenTrace(MCFileSystem::FromUtf8(*trace));
+
+                if (!traced)
+                {
+                    MCFrameLog::Close();
+                }
+
+                REQUIRE(traced);
+            }
+        }
+
+        ~MCWalkLogs()
+        {
+            MCFrameLog::Close();
+            MCHdArt::CloseTrace();
+        }
+
+        MCWalkLogs(const MCWalkLogs&) = delete;
+        MCWalkLogs& operator=(const MCWalkLogs&) = delete;
+        MCWalkLogs(MCWalkLogs&&) = delete;
+        MCWalkLogs& operator=(MCWalkLogs&&) = delete;
+    };
 
     /// <summary>The save holding the walk's campaign as NEW CAMPAIGN starts it: its starting force.</summary>
     constexpr std::string_view WalkStartSave = "campaign-walk-start";
@@ -2343,6 +2484,7 @@ namespace
         REQUIRE(Mission()->State == MCMissionState::Scenario);
         const std::chrono::duration<double> load = std::chrono::steady_clock::now() - launched;
         std::cout << std::format("  {}: loaded in {:.2f} s\n", label, load.count());
+        PrintGpuFill(label, "at play's start");
     }
 }
 
@@ -2363,7 +2505,10 @@ namespace
 /// (SPEC-first-use.md's guard) are appended there and counted, a mission's first play (SPEC-campaigns.md's "Its
 /// read-ahead lists": its package's lists, a fresh user folder) showing whether any read is late. With
 /// <c>--campaign-briefing-hold yes</c>, each briefing waits for the hold before BEGIN MISSION, as a player reading it
-/// does. Each load's time from BEGIN MISSION to play is printed.
+/// does. Each load's time from BEGIN MISSION to play is printed. With <c>--campaign-hz &lt;n&gt;</c>, play's frames are
+/// of 1/n s each and given 1/n s of the clock, as a display of that rate shows them (a player's at 240); without, the
+/// tool's frames of 1/15 s, each as soon as the last (a mech's next frames a frame's time after it asks for them). With
+/// <c>--campaign-framelog &lt;file&gt;</c> and <c>--campaign-trace &lt;file&gt;</c>, the run's frame log and HD trace.
 /// </summary>
 TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn from its briefings, each ended won")
 {
@@ -2376,6 +2521,7 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
 
     REQUIRE((*slot == "original" || *slot == "expansion"));
     const int32_t seconds = NumberOption("campaign-seconds", DefaultPlaySeconds);
+    const MCWalkLogs logs;
     BootWithHdOption();
     REQUIRE(MCTestGame::StartLogistics());
     Settle();
@@ -2568,7 +2714,8 @@ namespace
 /// &lt;pack&gt;</c>, HD art on. One that SOLO MISSIONS refuses prints why and fails. As the campaign walk: with
 /// <c>--campaign-briefing-hold yes</c> the briefing waits for the hold before BEGIN MISSION, with
 /// <c>--campaign-first-uses &lt;file&gt;</c> its first uses in play are appended there (its read-ahead lists' recording
-/// and check, tools/campaigns/hold_lists.py), and the load's time from BEGIN MISSION to play is printed.
+/// and check, tools/campaigns/hold_lists.py), and the load's time from BEGIN MISSION to play is printed; and
+/// <c>--campaign-hz</c>, <c>--campaign-framelog</c> and <c>--campaign-trace</c> as there.
 /// </summary>
 TEST_CASE_ISOLATED("tool: --solo-walk plays a solo mission from SOLO MISSIONS' PLAY, its force in the drop, ended won")
 {
@@ -2580,6 +2727,7 @@ TEST_CASE_ISOLATED("tool: --solo-walk plays a solo mission from SOLO MISSIONS' P
     }
 
     const int32_t seconds = NumberOption("campaign-seconds", DefaultPlaySeconds);
+    const MCWalkLogs logs;
     BootWithHdOption();
     REQUIRE(MCTestGame::StartLogistics());
     RunWhileChanging();

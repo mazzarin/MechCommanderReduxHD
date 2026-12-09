@@ -106,6 +106,12 @@ struct MCUiDraw
     std::shared_ptr<const MCUiTexture> Texture;
     /// <summary>The window pixels it may draw on; none: all.</summary>
     std::optional<SDL_Rect> Scissor;
+    /// <summary>
+    /// Port-only (CLASSIC's screens, ui/MCRmlClassic.h): its vertices drawn where they lie, between window pixels, as
+    /// release 12 drew its pictures and words at a scale that isn't whole (the GPU's menus; the software renderer's
+    /// land on whole pixels, <see cref="MCUiPlace"/>, as every other draw's).
+    /// </summary>
+    bool Exact = false;
 };
 
 /// <summary>

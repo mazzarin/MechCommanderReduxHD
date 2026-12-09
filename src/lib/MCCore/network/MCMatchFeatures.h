@@ -81,6 +81,20 @@ namespace MCMatchFeature
     /// </summary>
     inline constexpr uint32_t NightLights = 256;
     /// <summary>
+    /// A co-op campaign's mission (the workspace's SPEC-coop.md): two or three players on one side against the
+    /// mission's own forces, its script run by the host's game alone and its effects sent to every guest
+    /// (abl/MCAblCoopLedger.h). A co-op room needs it of every game, with the features it relies on
+    /// (<see cref="CoopRelies"/>): a game without it, MCX.EXE and older builds among them, is turned away at the door.
+    /// </summary>
+    inline constexpr uint32_t Coop = 512;
+    /// <summary>
+    /// What co-op relies on: the mission's units, as many as it has (MoreUnits), run by the host under the computer
+    /// commanders (ComputerUnits), its allies alongside the players (AlliedSide), and its turrets, as many as it has
+    /// (ManyTurrets: 5-7 and three of the expansion's missions have more than 1998's 64). A co-op room needs them with
+    /// <see cref="Coop"/>, which names them all to a player (MCFeatureRows).
+    /// </summary>
+    inline constexpr uint32_t CoopRelies = MoreUnits | ComputerUnits | AlliedSide | ManyTurrets;
+    /// <summary>
     /// No map's need: the build takes REMATCH for every player (SPEC-rematch.md; network/MCRematch.h): each player
     /// chooses REMATCH or DONE on their own results (MCMPMessageType::RematchChoice), and its game follows the room's
     /// next session under its results, hosted there by the room's host (network/MCRoomEnd.h). A host offers it only where
@@ -88,11 +102,14 @@ namespace MCMatchFeature
     /// is co-op's.)
     /// </summary>
     inline constexpr uint32_t RematchAll = 1024;
-    /// <summary>Every feature this build has that a map can need (each named in MCMatchFeatureNames).</summary>
+    /// <summary>
+    /// Every feature this build has that a map can need (each named in MCMatchFeatureNames); co-op is a room's, not a
+    /// map's.
+    /// </summary>
     inline constexpr uint32_t MapNeeds = ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades |
                                          MoreUnits | AlliedSide | WeatherPlay | NightLights;
-    /// <summary>Every feature this build has: a map's needs, and REMATCH for every player.</summary>
-    inline constexpr uint32_t Supported = MapNeeds | RematchAll;
+    /// <summary>Every feature this build has: a map's needs, co-op, and REMATCH for every player.</summary>
+    inline constexpr uint32_t Supported = MapNeeds | Coop | RematchAll;
 } // namespace MCMatchFeature
 
 /// <summary>Port-only (Redux HD): a feature a map can need, as its room packet names it and as the menus name it.</summary>
@@ -121,7 +138,11 @@ inline constexpr std::array MCMatchFeatureNames = {
     MCMatchFeatureName{.Bit = MCMatchFeature::AlliedSide, .Word = "AlliedSide", .Shown = "UNITS"},
     MCMatchFeatureName{.Bit = MCMatchFeature::WeatherPlay, .Word = "WeatherPlay", .Shown = "WEATHER", .Plural = false},
     MCMatchFeatureName{.Bit = MCMatchFeature::NightLights, .Word = "NightLights", .Shown = "NIGHT", .Plural = false},
+    MCMatchFeatureName{.Bit = MCMatchFeature::Coop, .Word = "Coop", .Shown = "CO-OP", .Plural = false},
 };
+
+/// <summary>Port-only (Redux HD): what a co-op room needs of every game: co-op and what it relies on.</summary>
+inline constexpr uint32_t MCCoopNeeds = MCMatchFeature::Coop | MCMatchFeature::CoopRelies;
 
 /// <summary>Port-only (Redux HD): what a map needs of every game in its room (its room packet's <c>Needs</c>).</summary>
 struct MCMatchNeeds
@@ -151,7 +172,8 @@ std::string MCNamesJoined(std::span<const std::string> names);
 
 /// <summary>
 /// Port-only (Redux HD): what players see of <paramref name="features"/>, a row each (MCMatchFeatureName::Shown, each
-/// once, in the features' order: "TURRETS", "UNITS"); none for none. Each names a plural ("TURRETS need").
+/// once, in the features' order: "TURRETS", "UNITS"); none for none. Each names a plural ("TURRETS need"). With
+/// MCMatchFeature::Coop among them, its row names what co-op relies on too (MCMatchFeature::CoopRelies): "CO-OP".
 /// </summary>
 std::vector<std::string> MCFeatureRows(uint32_t features);
 

@@ -1,6 +1,9 @@
 #pragma once
 
+#include "iface/MCInterfaceTypes.h"
 #include "main/MCLogistics.h"
+#include "lib/MCVector3D.h"
+#include <utility>
 
 /// <summary>
 /// The retail install the <c>game:</c> tests read: the runner's <c>--game &lt;folder&gt;</c>, else the current folder.
@@ -12,6 +15,12 @@ class MCSpriteTree;
 
 namespace MCTestGame
 {
+    /// <summary>Whether map cell (<paramref name="row"/>, <paramref name="col"/>) is passable (off the map: no).</summary>
+    bool CellPassable(int32_t row, int32_t col);
+
+    /// <summary>The map cell under <paramref name="position"/>, as row and column.</summary>
+    std::pair<int32_t, int32_t> CellAt(MCVector3D position);
+
     /// <summary>Whether --game (or the current folder) is an install; sets it as the game root the first time.</summary>
     bool Available();
 
@@ -45,6 +54,17 @@ namespace MCTestGame
         /// menus' readers, a screen's fade waiting on them).
         /// </summary>
         bool PicturesAtOnce = true;
+        /// <summary>
+        /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the style a menus' boot (StartLogistics, StartLobby)
+        /// shows: MODERN, which the menus' tests were written for, or CLASSIC, the original's (CLASSIC's tests, and those
+        /// that find every setting the original's). A mission's boot keeps the original's.
+        /// </summary>
+        MCInterfaceStyle MenusStyle = MCInterfaceStyle::Modern;
+        /// <summary>
+        /// Port-only (CLASSIC): the style a battle started from a menus' boot plays in, from its load to its results:
+        /// CLASSIC, 1998's, which the battle's tests were written for, or MODERN. The menus take MenusStyle again after.
+        /// </summary>
+        MCInterfaceStyle BattleStyle = MCInterfaceStyle::Classic;
     };
 
     /// <summary>The options the next boot uses (set them before it).</summary>

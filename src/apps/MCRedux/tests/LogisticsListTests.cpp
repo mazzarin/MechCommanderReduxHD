@@ -438,6 +438,23 @@ TEST_CASE("logistics: deploy and remove force messages pack and unpack")
     CHECK(!vehicleBack.ClanSide);
     CHECK_EQ(vehicleBack.PilotNameIndex, 0xff);
     CHECK_EQ(vehicleBack.Items.size(), 44u);
+    CHECK(!vehicleBack.SeatUnit.has_value());
+    CHECK(!back.SeatUnit.has_value());
+
+    // Port-only (Redux HD): a co-op seat's unit follows the items, two bytes (a mark and its place in the seat's force).
+    MCDeployForce seatMech = mech;
+    seatMech.SeatUnit = 2;
+    const std::vector<uint8_t> seatBytes = PackDeployForce(seatMech);
+    REQUIRE_EQ(seatBytes.size(), bytes.size() + 2);
+    CHECK(std::ranges::equal(std::span(seatBytes).first(bytes.size()), bytes));
+    REQUIRE(UnpackDeployForce(seatBytes).has_value());
+    const MCDeployForce seatBack = *UnpackDeployForce(seatBytes);
+    CHECK(seatBack.SeatUnit == std::optional<uint8_t>(2));
+    CHECK(seatBack.Items == mech.Items);
+    // A byte past the items that isn't the mark names no seat's unit.
+    std::vector<uint8_t> unmarked = seatBytes;
+    unmarked[bytes.size()] = 0;
+    CHECK(!UnpackDeployForce(unmarked).value_or(MCDeployForce{}).SeatUnit.has_value());
 
     const std::vector<uint8_t> remove = PackRemoveForce(2, 1);
     REQUIRE_EQ(remove.size(), 10u);
@@ -449,6 +466,118 @@ TEST_CASE("logistics: deploy and remove force messages pack and unpack")
     CHECK(!UnpackDeployForce(std::span(bytes).first(bytes.size() - 1)).has_value());
     CHECK(!UnpackDeployForce(std::span(bytes).first(0xc)).has_value());
     CHECK(!UnpackRemoveForce(std::span(remove).first(9)).has_value());
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op deploy message carries its
+/// 'Mech's MechWarrior as its player's campaign has it after the items (a mark, the skills, original and starting
+/// skills, skill points and wounds), which unpacks as it was sent; one whose MechWarrior is out of range (a skill below
+/// 0, skill points not a number or below 0, wounds that would kill) unpacks to nothing; a match's has none.
+/// </summary>
+TEST_CASE("logistics: a co-op deploy message carries its MechWarrior's campaign state, checked")
+{
+    // The mark and the state after the items: three skill sets, four floats and the wounds.
+    constexpr size_t PilotBytes = 1 + 3 * MCLogWarrior::NumSkills + MCLogWarrior::NumSkills * sizeof(float) + 1;
+    MCDeployForce mech;
+    mech.IsMech = true;
+    mech.NameIndex = 17;
+    mech.PilotNameIndex = 5;
+    mech.Items = {0x90, 0x7b};
+    const size_t matchSize = PackDeployForce(mech).size();
+    mech.Pilot = MCDeployPilot{.Skills = {40, 35, 35, 57},
+                               .OriginalSkills = {40, 35, 35, 50},
+                               .StartingSkills = {40, 35, 35, 55},
+                               .SkillPoints = {0.5f, 0.0f, 12.25f, 3.0f},
+                               .Wounds = 2};
+    const std::vector<uint8_t> bytes = PackDeployForce(mech);
+    REQUIRE_EQ(bytes.size(), matchSize + PilotBytes);
+    const std::optional<MCDeployForce> back = UnpackDeployForce(bytes);
+    REQUIRE(back.has_value());
+    CHECK(back->Items == mech.Items);
+    REQUIRE(back->Pilot.has_value());
+    CHECK(*back->Pilot == *mech.Pilot);
+
+    // A match's message (no state after its items) has none.
+    MCDeployForce match = mech;
+    match.Pilot.reset();
+    REQUIRE(UnpackDeployForce(PackDeployForce(match)).has_value());
+    CHECK(!UnpackDeployForce(PackDeployForce(match))->Pilot.has_value());
+
+    // Out of range: each unpacks to nothing.
+    const auto refused = [&mech](const std::function<void(MCDeployPilot&)>& change)
+    {
+        MCDeployForce bad = mech;
+        change(*bad.Pilot);
+        return !UnpackDeployForce(PackDeployForce(bad)).has_value();
+    };
+
+    CHECK(refused([](MCDeployPilot& pilot) { pilot.Skills[3] = static_cast<char>(-1); }));
+    CHECK(refused([](MCDeployPilot& pilot) { pilot.OriginalSkills[0] = static_cast<char>(-100); }));
+    CHECK(refused([](MCDeployPilot& pilot) { pilot.SkillPoints[1] = -1.0f; }));
+    CHECK(refused([](MCDeployPilot& pilot) { pilot.SkillPoints[2] = std::numeric_limits<float>::quiet_NaN(); }));
+    CHECK(refused([](MCDeployPilot& pilot) { pilot.Wounds = static_cast<uint8_t>(MCLogWarrior::FullHealth); }));
+    CHECK(!refused([](MCDeployPilot& pilot) { pilot.Wounds = static_cast<uint8_t>(MCLogWarrior::FullHealth - 1.0f); }));
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op campaign's deploy message
+/// carries both its seat's unit and its MechWarrior after the items, the seat's unit first, and unpacks to both; its
+/// MechWarrior out of range unpacks to nothing; the two the other way round, or a byte after them, to neither.
+/// </summary>
+TEST_CASE("logistics: a co-op deploy message carries its seat's unit and its MechWarrior together")
+{
+    MCDeployForce mech;
+    mech.IsMech = true;
+    mech.NameIndex = 17;
+    mech.PilotNameIndex = 5;
+    mech.Items = {0x90, 0x7b};
+    const std::vector<uint8_t> match = PackDeployForce(mech);
+    mech.SeatUnit = 3;
+    const std::vector<uint8_t> seatOnly = PackDeployForce(mech);
+    mech.SeatUnit.reset();
+    mech.Pilot = MCDeployPilot{.Skills = {40, 35, 35, 57},
+                               .OriginalSkills = {40, 35, 35, 50},
+                               .StartingSkills = {40, 35, 35, 55},
+                               .SkillPoints = {0.5f, 0.0f, 12.25f, 3.0f},
+                               .Wounds = 2};
+    const std::vector<uint8_t> pilotOnly = PackDeployForce(mech);
+    mech.SeatUnit = 3;
+    const std::vector<uint8_t> bytes = PackDeployForce(mech);
+    const size_t seatUnitBytes = seatOnly.size() - match.size();
+    const size_t pilotBytes = pilotOnly.size() - match.size();
+
+    // The items, the seat's unit, then the MechWarrior.
+    REQUIRE_EQ(bytes.size(), match.size() + seatUnitBytes + pilotBytes);
+    CHECK(std::ranges::equal(std::span(bytes).first(seatOnly.size()), seatOnly));
+    CHECK(std::ranges::equal(std::span(bytes).subspan(seatOnly.size()), std::span(pilotOnly).subspan(match.size())));
+    const std::optional<MCDeployForce> back = UnpackDeployForce(bytes);
+    REQUIRE(back.has_value());
+    CHECK(back->Items == mech.Items);
+    CHECK(back->SeatUnit == std::optional<uint8_t>(3));
+    REQUIRE(back->Pilot.has_value());
+    CHECK(*back->Pilot == *mech.Pilot);
+
+    // Its MechWarrior out of range: nothing.
+    MCDeployForce bad = mech;
+    bad.Pilot->SkillPoints[0] = -1.0f;
+    CHECK(!UnpackDeployForce(PackDeployForce(bad)).has_value());
+
+    // The MechWarrior first, then the seat's unit: neither.
+    std::vector<uint8_t> swapped = pilotOnly;
+    swapped.insert(swapped.end(), seatOnly.begin() + static_cast<std::ptrdiff_t>(match.size()), seatOnly.end());
+    REQUIRE_EQ(swapped.size(), bytes.size());
+    const std::optional<MCDeployForce> swappedBack = UnpackDeployForce(swapped);
+    REQUIRE(swappedBack.has_value());
+    CHECK(!swappedBack->SeatUnit.has_value());
+    CHECK(!swappedBack->Pilot.has_value());
+
+    // A byte after them both: neither.
+    std::vector<uint8_t> longer = bytes;
+    longer.push_back(0);
+    const std::optional<MCDeployForce> longerBack = UnpackDeployForce(longer);
+    REQUIRE(longerBack.has_value());
+    CHECK(!longerBack->SeatUnit.has_value());
+    CHECK(!longerBack->Pilot.has_value());
 }
 
 TEST_CASE("logistics: a cheat code typed in full fires once, a wrong key starts over")

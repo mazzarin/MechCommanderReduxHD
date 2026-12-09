@@ -2,7 +2,12 @@
 #include "MCTest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "camera/MCMainWindow.h"
+#include "engine/MCByteFlag.h"
 #include "gui/MCGuiGlobals.h"
+#include "iface/MCBattleModel.h"
+#include "iface/MCMechBar.h"
+#include "iface/MCTacticalInterface.h"
 #include "gui/MCScreenChange.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCLogisticsTabs.h"
@@ -13,6 +18,14 @@
 #include "main/MCLogMech.h"
 #include "main/MCLogMechList.h"
 #include "main/MCLogistics.h"
+#include "main/MCMissionGlobals.h"
+#include "mission/MCMission.h"
+#include "object/MCMechWarrior.h"
+#include "object/MCMover.h"
+#include "object/MCObjectSystem.h"
+#include "object/MCObjectQueue.h"
+#include "terrain/MCTacticalMap.h"
+#include "terrain/MCTerrain.h"
 
 // Port-only: 1998's cheat codes typed where 1998 took them. Before a mission, the logistics codes on the remade campaign
 // screen's BRIEFING, PURCHASING and 'MECH BAY (1998's three logistics screens), a letter that carries on a code pressing
@@ -411,5 +424,152 @@ TEST_CASE_ISOLATED("game: 1998's codes typed in a mission switch their cheats")
         CHECK_EQ(std::format("{}: {}", cheat.Letters, *cheat.On != was ? "switched" : "not switched"),
                  std::format("{}: switched", cheat.Letters));
         *cheat.On = was;
+    }
+}
+
+namespace
+{
+    /// <summary>The frames a won mission may take to leave its battle (a minute at 15 frames a second).</summary>
+    constexpr int32_t WinFrames = 900;
+    /// <summary>The share of the map, in percent, MINEEYESHAVESEENTHEGLORY leaves seen (its 10 km about the middle).</summary>
+    constexpr size_t RevealedPercent = 99;
+    /// <summary>DEADEYE's gunnery.</summary>
+    constexpr int8_t DeadEyeGunnery = 120;
+    /// <summary>The scenario's result Ctrl+Alt+W gives: won.</summary>
+    constexpr int32_t WonResult = 5;
+
+    /// <summary>The bits set in the home side's fog.</summary>
+    size_t HomeFogBitsSet()
+    {
+        size_t set = 0;
+
+        for (const uint8_t bits : Terrain()->HomeVisibleBits().Data())
+        {
+            set += static_cast<size_t>(std::popcount(bits));
+        }
+
+        return set;
+    }
+
+    /// <summary>The artillery strikes in the world.</summary>
+    int32_t StrikesInWorld()
+    {
+        int32_t strikes = 0;
+
+        for (const std::shared_ptr<MCBaseObject>& object : ObjectList()->DefaultList())
+        {
+            strikes += object->ObjectClass == MCObjectClass::Artillery ? 1 : 0;
+        }
+
+        return strikes;
+    }
+
+    /// <summary><paramref name="key"/> pressed with Ctrl and Alt held, as the player presses it, then a frame.</summary>
+    void CtrlAltKey(SDL_Scancode key)
+    {
+        constexpr auto held = static_cast<SDL_Keymod>(SDL_KMOD_LCTRL | SDL_KMOD_LALT);
+        MCScreenInput::RealKeyEvent(SDL_SCANCODE_LCTRL, true, SDL_KMOD_LCTRL);
+        MCScreenInput::RealKeyEvent(SDL_SCANCODE_LALT, true, held);
+        MCScreenInput::RealKeyEvent(key, true, held);
+        MCScreenInput::RealKeyEvent(key, false, held);
+        MCScreenInput::RealKeyEvent(SDL_SCANCODE_LALT, false, SDL_KMOD_LCTRL);
+        MCScreenInput::RealKeyEvent(SDL_SCANCODE_LCTRL, false, SDL_KMOD_NONE);
+        MCTestGame::RunFrame(FlowFrame);
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the battle's codes that act on the battle, typed in mission 1 in <paramref name="style"/>:
+    /// MINEEYESHAVESEENTHEGLORY sees the whole map, LORRIE repairs and rearms the force, DEADEYE makes its pilots
+    /// dead shots, LORDBUNNY's strike lands where clicked, and Ctrl+Alt+W wins, the battle ending whatever interface
+    /// it had.
+    /// </summary>
+    void BattleCodes(MCInterfaceStyle style)
+    {
+        MCTestGame::BootOptions.Started = [style] { TacticalInterface()->SetStyle(style); };
+        REQUIRE(MCTestGame::StartMission(1));
+        MCCheatsScope cheats(true);
+        const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+        CHECK_EQ(TacticalMap() != nullptr, style == MCInterfaceStyle::Classic);
+        CHECK_EQ(iface->MechBar != nullptr, style == MCInterfaceStyle::Classic);
+
+        // MINEEYESHAVESEENTHEGLORY: the map seen.
+        const size_t allBits = Terrain()->HomeVisibleBits().Data().size() * 8;
+        const size_t seenBefore = HomeFogBitsSet();
+        Type("MINEEYESHAVESEENTHEGLORY");
+        const size_t seenAfter = HomeFogBitsSet();
+        std::cout << std::format("  fog seen: {} of {} bits, then {}\n", seenBefore, allBits, seenAfter);
+        CHECK(seenAfter > seenBefore);
+        CHECK(seenAfter * 100 >= allBits * RevealedPercent);
+
+        // LORRIE: the force's first unit, its armour, structure and a weapon broken, made whole.
+        REQUIRE(!iface->Battle().Force.empty());
+        const auto mover = std::static_pointer_cast<MCMover>(LockObject(iface->Battle().Force.front()->Mover));
+        REQUIRE(mover != nullptr);
+        REQUIRE(mover->NumWeapons > 0);
+        mover->Armor[0].CurArmor = 0.0f;
+        mover->BodyAt(0).CurInternalStructure = static_cast<float>(mover->BodyAt(0).MaxInternalStructure) / 2.0f;
+        mover->Inventory[mover->NumOther].Disabled = 1;
+        Type("LORRIE");
+        CHECK_EQ(mover->Armor[0].CurArmor, static_cast<float>(mover->Armor[0].MaxArmor));
+        CHECK_EQ(mover->BodyAt(0).CurInternalStructure, static_cast<float>(mover->BodyAt(0).MaxInternalStructure));
+        CHECK_EQ(mover->Inventory[mover->NumOther].Disabled, 0);
+
+        // DEADEYE: every pilot of the force a dead shot.
+        Type("DEADEYE");
+
+        for (const std::shared_ptr<MCForceUnit>& unit : iface->Battle().Force)
+        {
+            const auto unitMover = std::static_pointer_cast<MCMover>(LockObject(unit->Mover));
+
+            if (unitMover != nullptr && unitMover->GetPilot() != nullptr && unitMover->IsDisabled() == 0)
+            {
+                CHECK_EQ(unitMover->GetPilot()->Skills[SkillGunnery], DeadEyeGunnery);
+            }
+        }
+
+        // LORDBUNNY, then a click on the battlefield with B held: a large strike where clicked.
+        Type("LORDBUNNY");
+        REQUIRE(BunnyStrikesOn);
+        const std::shared_ptr<MCGuiObject> view = MainHolder()->GetActivePane();
+        REQUIRE(view != nullptr);
+        const int32_t viewX = view->GlobalX() + view->Width() / 2;
+        const int32_t viewY = view->GlobalY() + view->Height() / 2;
+        const int32_t strikesBefore = StrikesInWorld();
+        MCScreenInput::RealMove(viewX, viewY);
+        MCScreenInput::RealKeyEvent(SDL_SCANCODE_B, true, SDL_KMOD_NONE);
+        CHECK(iface->CurrentMode() == MCInterfaceMode::DebugStrike);
+        MCScreenInput::RealClick(viewX, viewY);
+        MCScreenInput::RealKeyEvent(SDL_SCANCODE_B, false, SDL_KMOD_NONE);
+        CHECK_EQ(StrikesInWorld(), strikesBefore + 1);
+        BunnyStrikesOn = false;
+
+        // Ctrl+Alt+W: won, the battle over and the results up (they read the battle model, emptied as they close).
+        CtrlAltKey(SDL_SCANCODE_W);
+        CHECK_EQ(ScenarioResult, WonResult);
+
+        for (int32_t frame = 0; frame < WinFrames && Mission()->State == MCMissionState::Scenario; frame++)
+        {
+            MCTestGame::RunFrame(FlowFrame);
+        }
+
+        CHECK_EQ(std::to_underlying(Mission()->State), std::to_underlying(MCMissionState::Results));
+        CHECK(!iface->Battle().Force.empty());
+    }
+}
+
+TEST_CASE_ISOLATED("game: 1998's codes that act on the battle work with 1998's interface (CLASSIC)")
+{
+    if (MCTestGame::Available())
+    {
+        BattleCodes(MCInterfaceStyle::Classic);
+    }
+}
+
+/// <summary>Port-only (Redux HD): the same codes with none of 1998's interface made (MODERN).</summary>
+TEST_CASE_ISOLATED("game: 1998's codes that act on the battle work with none of 1998's interface made (MODERN)")
+{
+    if (MCTestGame::Available())
+    {
+        BattleCodes(MCInterfaceStyle::Modern);
     }
 }

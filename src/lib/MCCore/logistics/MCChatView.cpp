@@ -473,7 +473,6 @@ bool MCChatView::NewRoom()
 std::vector<MCChatView::MCLine> MCChatView::Read(const MCLogChat& chat)
 {
     std::vector<MCLine> lines;
-    const std::string nameEnd = std::format("{}{}", NameEnd, ColourCode);
 
     // A player's line is "%fc<their colour>name: %fc<text colour>text" (MCLogChat::ProcessChatString); the rest are the
     // game's own (who joined, who left, the code), as are the game's sentences sent as a player's line. Names, text and
@@ -492,50 +491,60 @@ std::vector<MCChatView::MCLine> MCChatView::Read(const MCLogChat& chat)
             continue;
         }
 
-        const size_t split = text.find(nameEnd);
-        const bool said = text.starts_with(ColourCode) && text.size() > ColourCode.size() && split != text.npos &&
-                          split + nameEnd.size() < text.size();
-        // Port-only (hotfix 0.8.1): a player's line whose sayer the room hadn't numbered (no player's colour) is still
-        // theirs, the name in no player's colour.
-        const std::optional<int32_t> number = !said ? std::nullopt
-                                              : history.Sender.has_value()
-                                                  ? std::optional(NumberOfColour(text[ColourCode.size()]).value_or(-1))
-                                                  : NumberOfColour(text[ColourCode.size()]);
-
-        if (!said || !number.has_value())
-        {
-            lines.push_back(MCLine{.Game = true,
-                                   .Colour = std::string(GameColour),
-                                   .Text = MCRmlDialogs::AsSentence(AsUtf8(Uncoded(text)))});
-            continue;
-        }
-
-        const size_t textColourAt = split + nameEnd.size();
-        const std::string saidText = Uncoded(text.substr(textColourAt + 1));
-
-        // The game's own sentence sent as its player's line ("FALCON: Falcon has entered the mission."): the game's.
-        // Port-only (Redux HD): as its sender's game marked it (MCChatKind), so a player who types one is shown saying
-        // it; a line unmarked (an earlier build's, 1998's) by its text.
-        if (history.Kind.has_value() ? *history.Kind == MCChatKind::Notice : IsGameSentence(saidText))
-        {
-            lines.push_back(MCLine{
-                .Game = true, .Colour = std::string(GameColour), .Text = MCRmlDialogs::AsSentence(AsUtf8(saidText))});
-            continue;
-        }
-
-        // The sayer as the session names them when the line kept it (a player's line, MCLogChat::ProcessChatString),
-        // else the name in the line's bytes (one added whole: MCO's room's, a test's).
-        lines.push_back(
-            MCLine{.Game = false,
-                   .Name = history.Sender.has_value()
-                               ? *history.Sender
-                               : AsUtf8(Uncoded(text.substr(ColourCode.size() + 1, split - ColourCode.size() - 1))),
-                   .Colour = ColourOf(*number),
-                   .Text = AsUtf8(saidText),
-                   .Team = text[textColourAt] == TeamTextColour});
+        lines.push_back(LineOf(text, history.Sender, history.Kind));
     }
 
     return lines;
+}
+
+MCChatView::MCLine MCChatView::LineOf(std::string_view text, const std::optional<std::string>& sender,
+                                      std::optional<MCChatKind> kind)
+{
+    const std::string nameEnd = std::format("{}{}", NameEnd, ColourCode);
+
+    const size_t split = text.find(nameEnd);
+    const bool said = text.starts_with(ColourCode) && text.size() > ColourCode.size() && split != text.npos &&
+                      split + nameEnd.size() < text.size();
+    // Port-only (hotfix 0.8.1): a player's line whose sayer the room hadn't numbered (no player's colour) is still
+    // theirs, the name in no player's colour.
+    const std::optional<int32_t> number = !said ? std::nullopt
+                                          : sender.has_value()
+                                              ? std::optional(NumberOfColour(text[ColourCode.size()]).value_or(-1))
+                                              : NumberOfColour(text[ColourCode.size()]);
+
+    if (!said || !number.has_value())
+    {
+        return MCLine{
+            .Game = true, .Colour = std::string(GameColour), .Text = MCRmlDialogs::AsSentence(AsUtf8(Uncoded(text)))};
+    }
+
+    const size_t textColourAt = split + nameEnd.size();
+    const std::string saidText = Uncoded(text.substr(textColourAt + 1));
+
+    // The game's own sentence sent as its player's line ("FALCON: Falcon has entered the mission."): the game's.
+    // Port-only (Redux HD): as its sender's game marked it (MCChatKind), so a player who types one is shown saying
+    // it; a line unmarked (an earlier build's, 1998's) by its text.
+    if (kind.has_value() ? *kind == MCChatKind::Notice : IsGameSentence(saidText))
+    {
+        return MCLine{
+            .Game = true, .Colour = std::string(GameColour), .Text = MCRmlDialogs::AsSentence(AsUtf8(saidText))};
+    }
+
+    // The sayer as the session names them when the line kept it (a player's line, MCLogChat::ProcessChatString),
+    // else the name in the line's bytes (one added whole: MCO's room's, a test's).
+    return MCLine{.Game = false,
+                  .Name = sender.has_value()
+                              ? *sender
+                              : AsUtf8(Uncoded(text.substr(ColourCode.size() + 1, split - ColourCode.size() - 1))),
+                  .Colour = ColourOf(*number),
+                  .Text = AsUtf8(saidText),
+                  .Team = text[textColourAt] == TeamTextColour};
+}
+
+MCChatView::MCLine MCChatView::ReadLine(std::string_view text, const std::optional<std::string>& sender,
+                                        std::optional<MCChatKind> kind)
+{
+    return LineOf(text, sender, kind);
 }
 
 std::string MCChatView::ColourOf(int32_t playerNumber)

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCCampaignsMenu.h"
+#include "logistics/MCCoopHostWindow.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCSaves.h"
@@ -31,6 +32,8 @@ namespace
     /// <summary>LOAD's, not "load": the sheet it shares with LOAD GAME (saves.rcss) places that screen's panel by it.</summary>
     constexpr const char* LoadId = "load-saves";
     constexpr const char* NewId = "new";
+    /// <summary>Port-only (the workspace's SPEC-coop.md, "Hosting"): CO-OP.</summary>
+    constexpr const char* CoopId = "coop";
     constexpr const char* BackId = "back";
     constexpr const char* RemoveId = "remove";
     /// <summary>The page's picture: the map covers its strip, centred.</summary>
@@ -110,6 +113,7 @@ void MCCampaignsScreen::MakeModels(Rml::Context& context)
     model.Value("pageMissions", _PageMissions);
     model.Value("pageSize", _PageSize);
     model.Value("started", _Started);
+    model.Value("coop", _Coop);
     model.Value("mainWord", _MainWord);
     model.Value("mainIsMain", _MainIsMain);
     model.Value("removable", _Removable);
@@ -142,6 +146,7 @@ void MCCampaignsScreen::OnLoaded(Rml::ElementDocument& /*document*/)
     OnClick(MainId, [this] { PressMain(); });
     OnClick(LoadId, [this] { PressLoad(); });
     OnClick(NewId, [this] { PressNew(); });
+    OnClick(CoopId, [this] { PressCoop(); });
     OnClick(RemoveId, [this] { PressRemove(); });
 }
 
@@ -187,6 +192,7 @@ void MCCampaignsScreen::SetUp(bool fresh)
     _Campaigns = std::move(list.Campaigns);
     _Revision = saves.Revision();
     _UpdaterRevision = MCUpdater::Revision();
+    _ListRevision = MCUpdater::ListRevision();
     _Rows.clear();
 
     for (size_t index = 0; index < _Campaigns.size(); index++)
@@ -259,6 +265,8 @@ void MCCampaignsScreen::ShowPick()
     // A campaign with a save continues it (its LOAD and NEW CAMPAIGN before it); one not started starts; a package not
     // got its own action, STOP plain.
     _Started = picked.has_value() && got && !picked->get().Latest.empty();
+    // Port-only (the workspace's SPEC-coop.md, "Hosting"): co-op plays the release's two campaigns alone.
+    _Coop = picked.has_value() && !picked->get().Package.has_value() && got;
     _MainWord = picked.has_value() ? std::string(MainWordOf(stage, _Started)) : std::string();
     _MainIsMain = stage != MCPackageStage::Downloading;
     Keys.clear();
@@ -347,6 +355,15 @@ void MCCampaignsScreen::PressNew()
     }
 }
 
+void MCCampaignsScreen::PressCoop()
+{
+    if (const MCOptionalRef<const MCMainMenuModel::MCCampaignEntry> picked = PickedCampaign();
+        picked.has_value() && _Coop)
+    {
+        MCCoopHostMenu::Open(Layer(), picked->get().Campaign);
+    }
+}
+
 void MCCampaignsScreen::PressRemove()
 {
     const MCOptionalRef<const MCMainMenuModel::MCCampaignEntry> picked = PickedCampaign();
@@ -392,11 +409,30 @@ void MCCampaignsScreen::OnFrame()
     MCSaves& saves = MCSaves::Game();
     saves.Update();
 
-    // Port-only (SPEC-campaigns.md): a package's download moved on, or a package came or went.
-    if (saves.Revision() != _Revision || MCUpdater::Revision() != _UpdaterRevision)
+    // Port-only (SPEC-campaigns.md): a package came or went, or its stage changed; port-only (the Astra review's a7-11):
+    // a download's bytes alone move its rows' lines and the page, not the list (made again from the game folder).
+    if (saves.Revision() != _Revision || MCUpdater::ListRevision() != _ListRevision)
     {
         SetUp(false);
     }
+    else if (MCUpdater::Revision() != _UpdaterRevision)
+    {
+        ShowProgress();
+    }
+}
+
+void MCCampaignsScreen::ShowProgress()
+{
+    _UpdaterRevision = MCUpdater::Revision();
+    MCMainMenuModel::Progressed(_Campaigns);
+
+    for (size_t index = 0; index < _Campaigns.size() && index < _Rows.size(); index++)
+    {
+        _Rows[index].Line = _Campaigns[index].Rest();
+    }
+
+    ShowPick();
+    Changed();
 }
 
 void MCCampaignsScreen::OnHide()

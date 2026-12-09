@@ -22,6 +22,13 @@ enum class MCDrawnMode : uint8_t
     Following,
     /// <summary>Settling where the mech stands: stepped the short way round to where its stop starts, then the stop.</summary>
     Settling,
+    /// <summary>
+    /// Walking or running on: moved on by the ground the mech covers as its art's planted foot moves
+    /// (MCDrawnStrideMetres), so the foot stays put where the 1998 legs, played at the gesture's own rate, slide 14-42%
+    /// of the ground; before a planned stop, so as to reach the frame its stride gives way at with the mech
+    /// (<see cref="MCPacedStop"/>).
+    /// </summary>
+    Paced,
 };
 
 /// <summary>
@@ -100,6 +107,17 @@ struct MCDrawnStride
     std::optional<int32_t> RunLeftAt;
 };
 
+/// <summary>
+/// Port-only (HDStops): a planned stop's stride (MechBraking's: MCMechActor::FitStop) for the stride drawn paced to end
+/// with it: the walk or run, the legs' frame it gives way to the stop at, and the metres the mech covers until then.
+/// </summary>
+struct MCPacedStop
+{
+    int32_t Gesture = 0;
+    int32_t GiveWay = 0;
+    float Metres = 0.0f;
+};
+
 /// <summary>The value of the mech actor's fields the original left uninitialised (0 with the port's fix).</summary>
 inline constexpr int32_t ActorUnset = FixUninitializedMechActor ? 0 : -1;
 /// <summary>The same for float fields.</summary>
@@ -137,12 +155,33 @@ public:
     /// <summary>
     /// Port-only (SPEC-first-use.md: the camera's surroundings): has HD art's readers read whole, ahead of their frames'
     /// first draws, the packets each part draws now (its gesture and facing as Render takes them) and those a turn comes
-    /// to, and the next gesture's a transition plays, all soon (MCHdArt::ReadAs::Soon); and as sets, a move's first
+    /// to, and the next gesture's a transition plays, all soon (MCHdArt::ReadAs::Soon), with the frames that next gesture
+    /// starts on at the facings a turn comes to too, as the gun up's are while it's raised; and as sets, a move's first
     /// gesture from standing, walking or running, and the upper parts raised for combat or lowered from it. The mech is
     /// in or near the view (MCAppearance::ReadAheadNear), which a pan or its walk brings it into. Each packet is asked
     /// for once (MCSpriteTree::PacketsAhead).
     /// </summary>
     void ReadAhead() override;
+
+    /// <summary>
+    /// Step <paramref name="step"/> of the transition from the legs' state toward state <paramref name="goal"/>: the
+    /// table's gesture, or a stop's through the stopping art (MechBraking: MCStopTransition, and a planned stop's extra
+    /// strides); -1 past its end.
+    /// </summary>
+    int32_t TransitionGesture(int32_t goal, int32_t step) const;
+
+    /// <summary>
+    /// Port-only (MechBraking): whether a transition toward state <paramref name="goal"/> brakes through the stopping
+    /// art: a planned stop's to standing, else as braking's setting says.
+    /// </summary>
+    bool TransitionBrakes(int32_t goal) const;
+
+    /// <summary>
+    /// Port-only (SPEC-first-use.md: a transition's next gesture): the frames the transition's next gesture
+    /// (NextGesture) starts on when the one now hands over to it, as Update's hand-over chooses them: its first
+    /// NextFirstFrames from its start frame, or its last when it plays backwards.
+    /// </summary>
+    MCGestureStart NextGestureStart() const;
 
     /// <summary>
     /// Port-only (SPEC-first-use.md: a unit's first frames): the packets each part draws now, as Render takes them (the
@@ -153,6 +192,18 @@ public:
 
     /// <summary>Port-only (HDTurns): the facing <paramref name="mech"/> is drawn at (eased by update).</summary>
     float DrawnFacing(MCBattleMech& mech) const;
+
+    /// <summary>
+    /// Port-only (HDTurns): the facing <paramref name="mech"/>'s legs are drawn at: <see cref="LegsRotation"/>, else
+    /// <see cref="DrawnFacing"/>.
+    /// </summary>
+    float LegsFacing(MCBattleMech& mech) const;
+
+    /// <summary>
+    /// Port-only (HDTurns): the way <paramref name="mech"/>'s torso is drawn turned: <see cref="UpperRotation"/>, else
+    /// <see cref="DrawnFacing"/> with the torso's turn.
+    /// </summary>
+    float TorsoFacing(MCBattleMech& mech) const;
 
     /// <summary>
     /// Port-only: <paramref name="part"/>(gesture, the tree's part, rotation) for each part <paramref name="mech"/> draws
@@ -181,10 +232,17 @@ public:
     int32_t UpperGesture() const;
 
     /// <summary>
-    /// The arms' rotations as drawn, the original's rotation2 and rotation3: the facing <paramref name="facing"/> with the
-    /// torso's and the left arm's, then the right arm's; the right arm is drawn at the first and the left at the second.
+    /// The upper body's gesture over the legs' gesture <paramref name="legs"/>: the combat gestures while the gun is up or
+    /// moving, else <paramref name="legs"/> (UpperGesture's with the legs' gesture now).
     /// </summary>
-    static std::pair<float, float> ArmRotations(const MCBattleMech& mech, float facing);
+    int32_t UpperGestureOver(int32_t legs) const;
+
+    /// <summary>
+    /// The arms' rotations as drawn, the original's rotation2 and rotation3: the torso's, <paramref name="torso"/> (the
+    /// facing with the torso's turn), with the left arm's, then the right arm's; the right arm is drawn at the first and
+    /// the left at the second.
+    /// </summary>
+    static std::pair<float, float> ArmRotations(const MCBattleMech& mech, float torso);
 
     /// <summary>
     /// Whether an arm is drawn from the other arm's sprites (part <paramref name="otherPart"/> of the tree) in the upper
@@ -293,14 +351,40 @@ public:
     void HoldStride(const MCBattleMech& mech);
 
     /// <summary>
-    /// Port-only (HDStops): moves the stride drawn on: held (<see cref="MCDrawnMode::Held"/>) by the ground the mech
-    /// covers while it stands or sets off with its move held up; after its gestures (Following) once it goes on, through
-    /// the tree's art between them, played faster or slower (<see cref="MaxStrideRate"/>, <see cref="MinStrideRate"/>)
-    /// until in step (render hands back to them); settled to standing in place (Settling), briskly, once the mech has
-    /// stood still <see cref="HoldMostSeconds"/> or stands with nowhere to go, if it's near where its art stops (else
-    /// dropped to standing, as the original stops). Dropped on a gesture beyond walking, running and standing.
+    /// Port-only (HDStops): moves the stride drawn on, and draws a walk or run on paced by the ground the mech covers
+    /// (<see cref="MCDrawnMode::Paced"/>) for its art's planted foot to stay put: held
+    /// (<see cref="MCDrawnMode::Held"/>) by the ground the mech covers while it stands or sets off with its move held
+    /// up; after its gestures (Following) once it goes on, through the tree's art between them, played faster or slower
+    /// (<see cref="MaxStrideRate"/>, <see cref="MinStrideRate"/>) until in step (render hands back to them); settled to
+    /// standing in place (Settling), briskly, once the mech has stood still <see cref="HoldMostSeconds"/> or stands
+    /// with nowhere to go, if it's near where its art stops (else dropped to standing, as the original stops). Dropped
+    /// on a gesture beyond walking, running and standing.
     /// </summary>
     void StepDrawnStride(const MCBattleMech& mech);
+
+    /// <summary>
+    /// Port-only (HDStops): lifts the mech as drawn (<see cref="DrawnLift"/>) to the ground its planted foot stands on,
+    /// where the 1998 art draws it at the ground under its middle with its feet for flat ground, so on a slope the
+    /// planted foot sinks into it or floats over it as the mech walks on. Walking or running, at the height of the
+    /// ground under the foot that last stepped (its step put back by the ground covered since:
+    /// <see cref="PlantedLift"/>), eased to the next foot's as that comes down (<see cref="LandingEaseShare"/>), so the
+    /// body steps up and down a hill; eased in and out over <see cref="LiftEaseSeconds"/> as the mech starts and stops.
+    /// </summary>
+    void StepDrawnHeight(const MCBattleMech& mech);
+
+    /// <summary>
+    /// Port-only (HDStops): walking or running as drawn, how far the ground under its planted foot is above the mech's
+    /// height, eased to the next foot's as that comes down; none in another gesture, or with legs the strides table
+    /// doesn't know (MCDrawnStrideMetres). The planted foot's ground is taken as it comes down (<see cref="Planted"/>),
+    /// so a turn of the legs while it's down doesn't move it.
+    /// </summary>
+    std::optional<float> PlantedLift(const MCBattleMech& mech);
+
+    /// <summary>
+    /// Port-only (HDStops): the legs' frame, and how far into it, as the mech plays them: the stride drawn on's, else
+    /// its own by its time in the frame.
+    /// </summary>
+    float LegsAt() const;
 
     /// <summary>
     /// Port-only (HDStops): plays the stride drawn on <paramref name="frames"/> of its gestures' frames toward gesture
@@ -330,9 +414,12 @@ public:
     /// and HD art pack's in-between to draw them as, where the pack has it: with HDTurns, the turn middle
     /// (MCSpriteTree::TurnMiddle); and drawn as they play (<paramref name="asPlayed"/>), the in-between of the way
     /// through their frame toward the next (<see cref="LegsStepNow"/>), of the turn middle too, so the foot they stand
-    /// on stays put while the mech moves between frames. Each with where it lies round its frame.
+    /// on stays put while the mech moves between frames; drawn paced (<paramref name="pacedShare"/>: HDStops' stride
+    /// drawn on, <see cref="MCDrawnMode::Paced"/>), that of the way it is through its frame. Each with where it lies
+    /// round its frame.
     /// </summary>
-    MCLegsDrawn LegsInBetween(int32_t gesture, int32_t frame, float facing, const MCShape& legs, bool asPlayed);
+    MCLegsDrawn LegsInBetween(int32_t gesture, int32_t frame, float facing, const MCShape& legs, bool asPlayed,
+                              std::optional<float> pacedShare);
 
     /// <summary>
     /// Port-only (HD art): playing <paramref name="frames"/> frames, at frame <paramref name="frame"/>, the step of the
@@ -479,6 +566,17 @@ public:
     /// </summary>
     std::optional<float> TurnedFacing;
     /// <summary>
+    /// Port-only (HDTurns): the facing the legs are drawn at, showing their drawing nearest <see cref="TurnedFacing"/>,
+    /// held until it is <see cref="TurnHoldPast"/> past halfway to the next (MCSpriteTree::ShownRotation). Set by each
+    /// update; none while HDTurns is off.
+    /// </summary>
+    std::optional<float> LegsRotation;
+    /// <summary>
+    /// Port-only (HDTurns): the way the torso is drawn turned, as <see cref="LegsRotation"/>: its drawing nearest
+    /// <see cref="TurnedFacing"/> with the torso's turn, held; the arms are drawn turned from it.
+    /// </summary>
+    std::optional<float> UpperRotation;
+    /// <summary>
     /// Port-only (HDFootprints): how the legs were last drawn, in gesture <see cref="DrawnLegsGesture"/>: the way their
     /// facing (or turn middle) points and whether mirrored (MCSpriteTree::DrawnFacing). Set by each render.
     /// </summary>
@@ -525,6 +623,44 @@ public:
     std::optional<MCDrawnStride> DrawnStride;
     /// <summary>Port-only (HDStops): where the mech was at the last update.</summary>
     std::optional<MCVector3D> LastPosition;
+    /// <summary>
+    /// Port-only (HDStops): the planned stop's stride FitStop last fitted, for the next update's stride drawn paced
+    /// (<see cref="StepDrawnStride"/> takes it).
+    /// </summary>
+    std::optional<MCPacedStop> PacedStop;
+    /// <summary>
+    /// Port-only (HDStops): the foot a walking or running mech stands on, and the ground's height under it.
+    /// </summary>
+    struct PlantedFoot
+    {
+        int32_t Gesture = 0;
+        size_t Foot = 0;
+        float Height = 0.0f;
+    };
+
+    /// <summary>Port-only (HDStops): the foot the mech last stood on (<see cref="PlantedLift"/>).</summary>
+    std::optional<PlantedFoot> Planted;
+    /// <summary>Port-only (HDStops): the way the mech last moved, along the ground (a unit long).</summary>
+    std::optional<std::array<float, 2>> MovedWay;
+    /// <summary>
+    /// Port-only (HDStops): how far above the mech's height (the ground's under its middle) it is drawn, world units
+    /// (a window pixel each, up): <see cref="StepDrawnHeight"/>'s.
+    /// </summary>
+    float DrawnLift = 0.0f;
+    /// <summary>Port-only (HDStops): how far the lift is eased in, 0 to 1 (<see cref="LiftEaseSeconds"/>).</summary>
+    float LiftShare = 0.0f;
+    /// <summary>Port-only (HDStops): the lift the mech last walked or ran at, eased out as it stops.</summary>
+    float WalkLift = 0.0f;
+
+    /// <summary>
+    /// Port-only (HDStops): the seconds the lift eases in over as the mech walks off, and out as it stops.
+    /// </summary>
+    static constexpr float LiftEaseSeconds = 0.3f;
+    /// <summary>
+    /// Port-only (HDStops): the share of a walk's or run's frames over which the height eases to the next foot's before
+    /// it comes down.
+    /// </summary>
+    static constexpr float LandingEaseShare = 0.25f;
 };
 
 /// <summary>
@@ -549,9 +685,12 @@ inline constexpr float SettleMostSeconds = 0.4f;
 
 /// <summary>
 /// Port-only: PREFS "HDTurns": 1 eases a mech's turns as drawn (<see cref="TurnEaseRate"/>; it turns as the original
-/// does, and its torso and arms are drawn turned from the eased facing as from its own) and draws its legs halfway
-/// between their stored facings where the HD art pack has those middles (MCSpriteTree::TurnMiddle); 0 as the original.
-/// Off by default.
+/// does, and its torso and arms are drawn turned from the eased facing as from its own), draws its legs halfway
+/// between their stored facings where the HD art pack has those middles (MCSpriteTree::TurnMiddle), and draws each part
+/// (legs, torso, the arms from the torso) at its drawing nearest the way it faces, held a little past halfway to the
+/// next (MCSpriteTree::ShownRotation), where the original shows the one before it: a mech walking a diagonal a degree
+/// or two either side of a stored facing swapped between it and the one before, its stride jumping and its torso
+/// turning back against its sway; 0 as the original. Off by default.
 /// </summary>
 extern int GHdTurns;
 
@@ -571,6 +710,13 @@ inline constexpr float TurnEaseRate = 180.0f;
 
 /// <summary>Port-only (HDTurns): how far a mech's drawn facing may lag its facing, in degrees.</summary>
 inline constexpr float TurnLagMost = 90.0f;
+
+/// <summary>
+/// Port-only (HDTurns): how far past halfway to the next of a part's drawings the way it faces goes before it shows that
+/// one, in degrees (MCSpriteTree::ShownRotation): a mech walking a diagonal wobbles about 3 either side of its way (the
+/// canyon's Mad Cat 41.6 to 46.9).
+/// </summary>
+inline constexpr float TurnHoldPast = 4.0f;
 
 /// <summary>
 /// Port-only (HDTurns): <paramref name="shown"/> turned the short way toward <paramref name="facing"/> by at most

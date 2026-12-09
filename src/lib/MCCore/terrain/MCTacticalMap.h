@@ -3,9 +3,12 @@
 #include "gui/MCGuiButton.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCGuiRef.h"
+#include "iface/MCInterfaceTypes.h"
+#include "lib/MCVector3D.h"
 #include "platform/MCRegisteredBlock.h"
 #include "platform/MCWin32Defs.h"
 #include "terrain/MCArtilleryButton.h"
+#include "terrain/MCMinimap.h"
 #include "terrain/MCToolPalButton.h"
 #include "terrain/MCVideoWindow.h"
 
@@ -16,78 +19,8 @@ class MCGuiScrollTextObject;
 class MCGameObject;
 class MCMechWarrior;
 class MCMover;
-class MCVector3D;
-
-/// <summary>What the tactical map's MFD shows (<see cref="MCTacticalMap::SetDisplayType"/>).</summary>
-enum class MCTacmapPage : int32_t
-{
-    /// <summary>The map.</summary>
-    Map = 0,
-    /// <summary>The selected unit's data.</summary>
-    Info = 1,
-    /// <summary>The mission objectives.</summary>
-    Mission = 2,
-    /// <summary>The salvage list, or the chat window in multiplayer.</summary>
-    Salvage = 3
-};
-
-/// <summary>
-/// The tactical map's projection: how a world position maps to the map's pixels at a zoom and scroll. The map is
-/// drawn turned 45 degrees (north-east up), the whole map's diagonal across the 130-pixel map area at 1x.
-/// </summary>
-struct MCTacmapProjection
-{
-    /// <summary>Meters per map pixel at the current zoom.</summary>
-    float MetersPerPixel = 0.0f;
-    /// <summary>Zoom factor: 1, 2, 4 or 8.</summary>
-    int32_t Zoom = 1;
-    /// <summary>The map picture's size (from its TGA).</summary>
-    int32_t MapWidth = 0;
-    int32_t MapHeight = 0;
-    /// <summary>The map picture's scroll position.</summary>
-    int32_t ScrollX = 0;
-    int32_t ScrollY = 0;
-
-    /// <summary>
-    /// Converts a world position to map pixels: with <paramref name="scrolled"/>, MFD pixels at the zoom and scroll;
-    /// without, pixels of the whole map's 130-pixel square, whatever the zoom. Z is scaled the same way.
-    /// </summary>
-    void WorldToMap(MCVector3D& pos, bool scrolled) const;
-
-    /// <summary>The inverse of <see cref="WorldToMap"/> on the ground plane (Z becomes 0).</summary>
-    void MapToWorld(MCVector3D& pos, bool scrolled) const;
-};
-
-/// <summary>
-/// The tactical map's salvage list: the salvageable objects, in the order they were added. It refers to them
-/// (<c>weak_ptr</c>): one gone from the world reads as none (<see cref="LockObject"/>).
-/// </summary>
-class MCSalvageList
-{
-public:
-    /// <summary>Adds <paramref name="obj"/> unless it is listed.</summary>
-    /// <returns>Whether it was added.</returns>
-    bool Add(std::shared_ptr<MCGameObject> obj);
-
-    /// <summary>Removes <paramref name="obj"/>.</summary>
-    /// <returns>Whether it was listed.</returns>
-    bool Remove(const MCGameObject& obj);
-
-    /// <summary>Whether <paramref name="obj"/> is listed.</summary>
-    bool Contains(const MCGameObject& obj) const;
-
-    /// <summary>Removes the objects <paramref name="drop"/> picks (it is given each one's pin, null when gone).</summary>
-    void RemoveIf(const std::function<bool(const std::shared_ptr<MCGameObject>&)>& drop);
-
-    size_t size() const { return _Objects.size(); }
-    /// <summary>Object <paramref name="index"/> (null once it left the world).</summary>
-    std::shared_ptr<MCGameObject> operator[](size_t index) const;
-    /// <summary>The objects in order, each pinned (null for one gone from the world).</summary>
-    std::vector<std::shared_ptr<MCGameObject>> Pins() const;
-
-private:
-    std::vector<std::weak_ptr<MCGameObject>> _Objects;
-};
+struct MCArmorLocation;
+struct MCBodyLocation;
 
 /// <summary>
 /// The tactical map: the MFD in the corner of the mission screen, with the revealed map, the units, the command
@@ -140,28 +73,30 @@ public:
     void Display() override;
 
     void HideMe(bool hide) override;
-
-    /// <summary>Draws <c>&lt;terrainPath&gt;&lt;name&gt;.gif</c> (the pre-revealed parts) into the fog of war.</summary>
-    void SetRevealedBitmap(std::string_view fileName) const;
+    /// <summary>Port-only (Redux HD): puts the MFD away at once, as HideMe's slide leaves it (no sound, no slide).</summary>
+    void PlaceHidden();
 
     /// <summary>
-    /// Builds the MFD at (<paramref name="xPos"/>, <paramref name="yPos"/>): the map ports (the map picture, and
-    /// the fog-of-war port that aliases the visible bits), the backgrounds, tabs, buttons, pages and string tables.
+    /// Builds the MFD at (<paramref name="xPos"/>, <paramref name="yPos"/>): the backgrounds, tabs, buttons, pages and
+    /// string tables (the battle model's fog and minimap are open by then: MCTerrain opens them).
     /// </summary>
     int32_t Init(int32_t xPos, int32_t yPos);
 
     /// <summary>
+    /// Port-only (Redux HD): the minimap the map page draws, the battle model's (MCBattleModel::Minimap), shared with
+    /// MODERN's deck.
+    /// </summary>
+    MCMinimap& Minimap() const;
+
+    /// <summary>
     /// Converts a world position to tactical-map pixels (rotated 45 degrees): with <paramref name="scrolled"/>, MFD
     /// pixels at the current zoom and scroll; without, pixels of the whole map's 130-pixel square
-    /// (<see cref="MCTacmapProjection::WorldToMap"/>).
+    /// (<see cref="MCMinimap::WorldToTacMap"/>).
     /// </summary>
     void WorldToTacMap(MCVector3D& pos, bool scrolled) const;
 
     /// <summary>The inverse of <see cref="WorldToTacMap"/>, standing the point on the ground.</summary>
     void TacMapToWorld(MCVector3D& pos, bool scrolled) const;
-
-    /// <summary>Draws the objectives, units, contacts and sensor ranges on the map.</summary>
-    void DrawObjects();
 
     /// <summary>
     /// Port-only (Redux HD): the colour of a match map's third side's dots and sensor rings on the map (SPEC-editor.md,
@@ -185,46 +120,33 @@ public:
     /// </summary>
     void UpdateMapPage();
 
-    /// <summary>
-    /// Port: once a pending objective with a position exists, reveals every objective's area in the fog of war (the
-    /// visible bits game logic reads). The original did it as it drew the map's units, after the fog; the MFD runs it
-    /// after drawing the map page, at the same point of the frame.
-    /// </summary>
-    void RevealObjectives();
-
     /// <summary>Port: draws the info page's unit (what the original's draw drew of it).</summary>
     void DrawInfoPage();
 
-    /// <summary>Switches the MFD page.</summary>
+    /// <summary>Switches the MFD page (the battle model's <c>Page</c>).</summary>
     void SetDisplayType(MCTacmapPage type);
+    /// <summary>The page the MFD shows: the battle model's.</summary>
+    MCTacmapPage DisplayType() const;
 
-    /// <summary>Scrolls the map picture; each axis only moves if the zoomed view stays on the picture.</summary>
+    /// <summary>Scrolls the minimap's picture (<see cref="MCMinimap::ScrollMap"/>).</summary>
     void ScrollMap(int32_t dx, int32_t dy);
-
-    /// <summary>
-    /// Jumps the scroll to (<paramref name="x"/>, <paramref name="y"/>), then steps back towards the old position (by
-    /// the scroll speed) until the view is on the picture.
-    /// </summary>
-    void SetScrollMapPosition(int32_t x, int32_t y);
 
     /// <summary>The screen area the video window's picture occupies (below its name line).</summary>
     tagRECT GetVideoRect() const;
 
-    /// <summary>Adds a salvageable object to the salvage page.</summary>
-    /// <returns>Nonzero (-1) when it is (now) listed.</returns>
-    int AddSalvage(std::shared_ptr<MCGameObject> obj);
-
-    /// <summary>Removes an object from the salvage list (and rebuilds the page if <paramref name="refresh"/>).</summary>
-    /// <returns>Nonzero (-1) when it was listed.</returns>
-    int RemoveSalvage(const MCGameObject& obj, int refresh);
-
-    /// <summary>Drops salvage that has been destroyed, then rebuilds the page.</summary>
+    /// <summary>Drops salvage that has been destroyed (MCBattleModel::DropWreckedSalvage), then rebuilds the page.</summary>
     void UpdateSalvage();
+
+    /// <summary>Appends the salvage line of <paramref name="obj"/> to the salvage page (MCTacticalInterface::AddSalvage).</summary>
+    void AddSalvageString(MCGameObject& obj) const;
 
     /// <summary>Rebuilds the salvage page's text from the list, keeping the scroll position.</summary>
     void RefreshSalvageList();
 
-    /// <summary>Shows the unit with part id <paramref name="partId"/> on the info page.</summary>
+    /// <summary>
+    /// Shows the unit with part id <paramref name="partId"/> on the info page: the battle model's DATA unit, which it
+    /// sets (MCTacticalInterface::SetDataUnit).
+    /// </summary>
     void SetID(int32_t partId);
 
     /// <summary>
@@ -232,6 +154,70 @@ public:
     /// its armor, internal structure and rear outline frames; another unit's after its armor frames).
     /// </summary>
     static int32_t PartSilhouette(const MCMover& mover);
+
+    /// <summary>
+    /// The part diagram file (no extension, under the art) the DATA page shows for <paramref name="unit"/>: a mech's
+    /// mechrep##, a vehicle's vr##; none for another unit.
+    /// </summary>
+    static std::optional<std::string> PartDiagramFile(MCGameObject& unit);
+
+    /// <summary>A mech's front armor locations (its first): the front view's; the rest the rear view's.</summary>
+    static constexpr int16_t MechFrontArmor = 8;
+
+    /// <summary>A destroyed location's colour in the part diagram, which draws it through the map's colour remap.</summary>
+    static constexpr uint8_t DestroyedPartColor = 0x19;
+    /// <summary>
+    /// The colour the DATA page's part diagram draws a location in for what is left of it: green, yellow, orange or red
+    /// by its share left, <see cref="DestroyedPartColor"/> when gone.
+    /// </summary>
+    static uint8_t ArmorColor(const MCArmorLocation& location);
+    static uint8_t BodyColor(const MCBodyLocation& location);
+    /// <summary>
+    /// The palette colour a part diagram's pixels of value <paramref name="ink"/> are drawn in for a location coloured
+    /// <paramref name="color"/> (<see cref="ArmorColor"/>'s, <see cref="BodyColor"/>'s): through its fade palette's row,
+    /// or for a destroyed location the map's colour remap (<see cref="DestroyedInk"/>).
+    /// </summary>
+    static uint8_t PartInk(uint8_t color, uint8_t ink);
+    /// <summary>The map's colour remap: a destroyed location's outline dark, any other value 0xff.</summary>
+    static uint8_t DestroyedInk(uint8_t ink);
+    /// <summary>The effectiveness bar over the diagram: its colour (green, yellow below half, red at a fifth), its length.</summary>
+    static uint8_t BarColor(float effectiveness);
+    static int32_t BarLength(float effectiveness);
+
+    /// <summary>The PAYLOAD list's headers' colour.</summary>
+    static constexpr uint8_t PayloadHeaderColor = 0x1f;
+
+    /// <summary>A line of the DATA page's PAYLOAD list (<see cref="PayloadOf"/>).</summary>
+    struct MCPayloadLine
+    {
+        /// <summary>A range's header, a weapon under it, the equipment's header, an item of it, an ammo with its count.</summary>
+        enum class MCKind : uint8_t
+        {
+            Range,
+            Weapon,
+            Equipment,
+            Item,
+            Ammo,
+        };
+
+        MCKind Kind = MCKind::Range;
+        /// <summary>A header's words, or the weapon's, item's or ammo's abbreviation.</summary>
+        std::string Name;
+        /// <summary>Its palette colour: red damaged or out, yellow without ammo or under half, green ready.</summary>
+        uint8_t Color = 0;
+        /// <summary>A range's and its weapons' bracket: short, medium, long.</summary>
+        size_t Bracket = 0;
+        /// <summary>A Clan weapon (1998 marks it with its bracket's Clan icon).</summary>
+        bool Clan = false;
+        /// <summary>An ammo's rounds left.</summary>
+        int32_t Amount = 0;
+    };
+
+    /// <summary>
+    /// The DATA page's PAYLOAD list for <paramref name="mover"/>, as 1998's lists it: the weapons by range bracket and
+    /// damage under the brackets' headers, the equipment, the ammo; each in its state's colour.
+    /// </summary>
+    static std::vector<MCPayloadLine> PayloadOf(MCMover& mover);
 
     /// <summary>
     /// Port-only: with HD art on a sharp screen, the part diagrams of the units with part ids <paramref name="partIds"/>
@@ -249,23 +235,21 @@ public:
     /// <summary>Toggles the zoom palette button.</summary>
     void ToggleZoom();
 
-    /// <summary>The map's projection at its zoom and scroll.</summary>
-    MCTacmapProjection Projection() const
-    {
-        return MCTacmapProjection{MetersPerPixel, Zoom, MapWidth, MapHeight, ScrollX, ScrollY};
-    }
+    /// <summary>Blinks the chat tab: a line came while the chat page isn't on show (MCTacticalInterface::NoteChatLine).</summary>
+    void BlinkChatTab();
 
-    /// <summary>Passes a chat message (the network message's buffer) to the chat window and blinks the chat tab.</summary>
-    void HandleChatMessage(uint32_t fromID, std::span<const uint8_t> message);
     /// <summary>
-    /// Port-only (Redux HD): a mission script's printed <paramref name="text"/> in a match, shown on the chat page as the
-    /// game's own line (the original showed it as from "?") with the chat tab blinking as for a message; no chat page
-    /// (single player), nothing.
+    /// Port-only (Redux HD): "Calling <support>..." held on the status line while support
+    /// <paramref name="commandId"/> waits for its target (MCTacticalInterface::SupportEvent).
     /// </summary>
-    void ShowScriptLine(std::string_view text);
-
-    /// <summary>Arms (or disarms) support button <paramref name="button"/> as if clicked.</summary>
-    void ActivateArtillery(int32_t button, int arm);
+    void ShowCalling(int32_t commandId);
+    /// <summary>
+    /// Port-only (Redux HD): the world point under screen point (<paramref name="x"/>, <paramref name="y"/>) when it
+    /// is on the map's picture with the MAP page up, or none: a support's target there.
+    /// </summary>
+    std::optional<MCVector3D> MapTarget(int32_t x, int32_t y);
+    /// <summary>Port-only (Redux HD): redraws support <paramref name="commandId"/>'s button, or every one's with none.</summary>
+    void DrawSupports(std::optional<int32_t> commandId) const;
 
     /// <summary>Shows or hides the command palette.</summary>
     void TogglePalette();
@@ -275,7 +259,7 @@ public:
     /// </summary>
     void ShowStatus(std::optional<std::string> text);
 
-    /// <summary>Lets a support button give up the status line and the targeting cursor.</summary>
+    /// <summary>Lets a support give up the status line (the controller lets the targeting cursor go).</summary>
     void ReleaseStatusLine();
 
     /// <summary>The zoom-in button's click area, which takes the event whole.</summary>
@@ -287,28 +271,6 @@ public:
     /// <summary>A text page's click areas, placed by SetDisplayType: the scroll-up button, the scroll-down one, the
     /// track between.</summary>
     std::array<tagRECT, 3> PageRects{};
-    /// <summary>Meters per map pixel at the current zoom.</summary>
-    float MetersPerPixel = 0.0f;
-    /// <summary>Vertices along the map's side (verticesBlockSide * blocksMapSide).</summary>
-    int32_t MapVertexSide = 0;
-    /// <summary>The map's diagonal in meters.</summary>
-    float MapDiagonal = 0.0f;
-    /// <summary>Zoom factor: 1, 2, 4 or 8.</summary>
-    int32_t Zoom = 1;
-    /// <summary>The map's scroll position.</summary>
-    int32_t ScrollX = 0;
-    int32_t ScrollY = 0;
-    /// <summary>Accumulated by the zoom buttons (half the map side over the zoom).</summary>
-    int32_t ZoomOffset = 0;
-    /// <summary>The map picture's size (from its TGA).</summary>
-    int32_t MapWidth = 0;
-    int32_t MapHeight = 0;
-    /// <summary>Draw sensor/range circles around the units.</summary>
-    bool ShowRanges = true;
-    /// <summary>The map picture (<c>&lt;terrainName&gt;.tga</c>).</summary>
-    std::unique_ptr<MCGuiPort> MapPort;
-    /// <summary>The fog-of-war port: its bitmap is the visible bits of the home side.</summary>
-    std::unique_ptr<MCGuiPort> VisibilityPort;
     /// <summary>Background of the map page (mfdmwn00.tga).</summary>
     std::unique_ptr<MCGuiPort> MapBackground;
     /// <summary>Background of the info page (mfddwn00.tga).</summary>
@@ -325,18 +287,12 @@ public:
     MCGuiHandle<MCGuiObject> TabBottom;
     /// <summary>The bottom tab shows its highlighted picture.</summary>
     bool TabHighlighted = false;
-    /// <summary>The map area as a pane on the MFD's window.</summary>
-    MCPane MapPane = {};
-    /// <summary>The salvage objects (no limit: the original's list held 100, OB-052).</summary>
-    MCSalvageList Salvage;
     /// <summary>The salvage page.</summary>
     MCGuiHandle<MCGuiScrollTextObject> SalvageText;
     /// <summary>The info/mission page text.</summary>
     MCGuiHandle<MCGuiScrollTextObject> InfoText;
     /// <summary>The pilot video window.</summary>
     MCGuiHandle<MCVideoWindow> VideoWindow;
-    /// <summary>The unit shown on the info page.</summary>
-    std::weak_ptr<MCGameObject> InfoObject;
     /// <summary>The support buttons.</summary>
     std::array<MCGuiHandle<MCArtilleryButton>, 4> ArtilleryButtons;
     /// <summary>The palette toggle button.</summary>
@@ -361,8 +317,6 @@ public:
     MCGuiHandle<MCGuiChatWindow> ChatWindow;
     /// <summary>A chat message is unread (the tab blinks).</summary>
     bool ChatPending = false;
-    /// <summary>The current page.</summary>
-    MCTacmapPage DisplayType = MCTacmapPage::Map;
     /// <summary>
     /// The part diagram shapes of the info page. Port-only: their frames but the silhouette are line art
     /// (MCHdArt::LineArtSet::PartDiagram, SetPartShapes), cleared before the block goes.
@@ -393,8 +347,6 @@ public:
     bool MouseInside = false;
     /// <summary>The map is being dragged.</summary>
     bool MapDragging = false;
-    /// <summary>Set once the objectives' areas have been revealed in the fog of war.</summary>
-    bool ObjectivesRevealed = false;
     /// <summary>Colour remap for the destroyed parts of the diagram (0xff = unchanged; 0xe6 and 0xe8 map to 0x13).</summary>
     MCRegisteredBlock ColorRemap;
     /// <summary>"Calling ..." text of an armed support button.</summary>
@@ -403,10 +355,6 @@ public:
     std::array<std::string, 4> StatusStrings;
     /// <summary>The unit type strings of the info page (string table 0x7c-0x80).</summary>
     std::array<std::string, 5> TypeStrings;
-    /// <summary>The markers' blink: lit, and the time since the last toggle (kept from mission to mission, as the
-    /// original's globals were).</summary>
-    static bool MarkersLit;
-    static float MarkerBlinkTime;
 
     /// <summary>
     /// Port: the info page's data view backgrounds (mfddwn01.tga home armor, mfddwn02.tga payload, mfddwn03.tga
@@ -426,12 +374,6 @@ public:
     }
 
 private:
-    /// <summary>A chat line arrived: the chat tab blinks while the chat page isn't on show, and the chat sound plays.</summary>
-    void NoteChatLine();
-
-    /// <summary>Appends the salvage line of <paramref name="obj"/> to the salvage page.</summary>
-    void AddSalvageString(MCGameObject& obj) const;
-
     /// <summary>Draws the selected unit's effectiveness bar.</summary>
     void DrawBar();
 

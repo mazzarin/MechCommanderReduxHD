@@ -12,6 +12,9 @@
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCMissionNames.h"
 #include "logistics/MCOperationVideo.h"
+#include "logistics/MCCampaignClassic.h"
+#include "logistics/MCCoopSession.h"
+#include "iface/MCInterfaceTypes.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCSmuti.h"
 #include "logistics/MCUnitLimits.h"
@@ -181,7 +184,7 @@ namespace
     /// The log's line for <paramref name="what"/> (a tab pressed, a kind chosen) waiting for <paramref name="pictures"/>:
     /// how many aren't in yet, and the first.
     /// </summary>
-    void LogWait(std::string_view what, std::span<const std::string> pictures, bool hd)
+    void LogWait(std::string_view what, std::span<const std::string> pictures, MCRmlArt::MCHd hd)
     {
         const auto notIn = [hd](const std::string& picture) { return !MCRmlArt::Drawable(std::span(&picture, 1), hd); };
         const auto waiting = std::ranges::count_if(pictures, notIn);
@@ -366,12 +369,38 @@ private:
     MCCampaignScreen& _Screen;
 };
 
+namespace
+{
+    /// <summary>
+    /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the campaign's document in the style INTERFACE STYLE picks:
+    /// release 12's pages (MCCampaignClassic), in single player and in a match, else the remade ones; a co-op
+    /// campaign's always the remade ones (release 12 had no co-op, and its planning is drawn only there).
+    /// </summary>
+    const char* StyleDocument()
+    {
+        return InterfaceStyle() == MCInterfaceStyle::Classic && !MCCoopSession::Current().has_value()
+                   ? MCCampaignClassic::Document
+                   : ScreenDocument;
+    }
+}
+
 MCCampaignScreen::MCCampaignScreen()
 {
-    SetDocument(ScreenDocument);
+    SetDocument(StyleDocument());
     _Logistics = std::make_unique<MCLogisticsTabs>(*this);
     Back = [this]
     {
+        // Port-only (CLASSIC): Escape stops the operation's video while it plays (release 12's), else leaves.
+        if (_Classic != nullptr)
+        {
+            if (!_Classic->Back())
+            {
+                MCScreenFlow::Back();
+            }
+
+            return;
+        }
+
         // Escape puts a carried unit back, or closes PURCHASING's deal window; else the campaign's way back (the main
         // menu, or a match's question).
         if (_Carry.has_value())
@@ -463,10 +492,24 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
     _Chat.BindLast(model, "chat_last", ChatStripLines);
     model.Value("say", _Say);
     _Logistics->Bind(model);
+
+    if (DocumentPath() == MCCampaignClassic::Document)
+    {
+        _Classic = std::make_unique<MCCampaignClassic>(*this);
+        _Classic->Bind(model);
+    }
 }
 
 void MCCampaignScreen::OnLoaded(Rml::ElementDocument& document)
 {
+    // Port-only (CLASSIC): its mouse is its model's event (the page's as a whole), its keys Escape's alone but a
+    // match's chat line, sent on Enter as the room's (OnChatLine).
+    if (_Classic != nullptr)
+    {
+        OnChatLine(MCCampaignMenu::ClassicSayId, [this](const std::string& line) { _Classic->Said(line); });
+        return;
+    }
+
     OnClick("mainmenu", [] { MCMenuScreens::LeaveCampaign(); });
     OnClick("begin", [this] { PressBegin(); });
     OnChange(TabsId, [this](int tab) { ChooseTab(static_cast<MCTab>(tab)); });
@@ -525,6 +568,7 @@ void MCCampaignScreen::OnDestroy()
 
     // The tabs (made with the screen, kept until its memory goes) let go of the model before it goes.
     _Logistics->Unbind();
+    _Classic.reset();
     _Model.reset();
     MCRmlScreen::OnDestroy();
 }
@@ -548,6 +592,17 @@ void MCCampaignScreen::OnHide()
 {
     // However it hides (logistics' screen changing hides the remade ones), the way back comes to this tab.
     LeftOn = Tab();
+
+    // A tab pressed and not shown yet goes with the screen, and the pictures read for it.
+    _WantedTab.reset();
+    _TabWait = {};
+
+    if (_Classic != nullptr)
+    {
+        _Classic->OnHide();
+        return;
+    }
+
     // The operation's video goes with the briefing (a mission begun, the main menu), and the one opened ahead; a deal
     // or a drag with its tab.
     MCVideoMenu::Close();
@@ -561,9 +616,7 @@ void MCCampaignScreen::OnHide()
     }
 
     _ReadyUnits.clear();
-    // A tab pressed or a kind chosen and not shown yet goes with the screen, and the pictures read for it.
-    _WantedTab.reset();
-    _TabWait = {};
+    // A kind chosen and not shown yet goes with the screen, and the pictures read for it.
     _WantedKind.reset();
     _KindWait = {};
     _SetUpWaits = false;
@@ -571,6 +624,12 @@ void MCCampaignScreen::OnHide()
 
 MCOptionalRef<Rml::Element> MCCampaignScreen::FirstFocus(Rml::ElementDocument& document)
 {
+    // Port-only (CLASSIC): release 12's pages gave nothing the keys.
+    if (_Classic != nullptr)
+    {
+        return std::nullopt;
+    }
+
     // BRIEFING: READY AREA's first card, to send or carry.
     if (Tab() == MCTab::Briefing)
     {
@@ -599,6 +658,17 @@ void MCCampaignScreen::SetUp(MCTab tab)
 
     _Tab = static_cast<int>(tab);
     _Multiplayer = MultiPlayer() != nullptr;
+
+    // Port-only (CLASSIC): release 12's pages set up as it set them up, drawn at once (their pictures read ahead with
+    // the rest of the set-up's).
+    if (_Classic != nullptr && _Model != nullptr)
+    {
+        _Classic->SetUp(tab);
+        _Classic->Show(*_Model);
+        Changed();
+        return;
+    }
+
     ReadBriefing();
     FillBar();
     FillPlayers();
@@ -1084,7 +1154,8 @@ void MCCampaignScreen::FillFoot()
 
 MCCampaignScreen::MCWeight MCCampaignScreen::Weighed() const
 {
-    const auto now = static_cast<float>(CurDeployTonnage);
+    // The team's, in co-op: the mission's weight is the players' one pool.
+    const auto now = static_cast<float>(MCDeploy::TeamTons());
     MCWeight weight{.Base = now, .Total = now};
     const std::shared_ptr<MCLogPart> carried = Carried();
 
@@ -1215,8 +1286,9 @@ void MCCampaignScreen::ChooseTab(MCTab tab)
 {
     // A match's player ready (BEGIN MISSION pressed): PURCHASING and the 'MECH BAY are held, as 1998's briefing held its
     // PURCHASE and REPAIR (ButtonsLocked), so nothing there takes a unit out of the drop the others wait on. The
-    // refusal's sound, the tab row put back.
-    if (Held(tab))
+    // refusal's sound, the tab row put back. (CLASSIC's pages are single player's: release 12's own buttons are held
+    // while BEGIN MISSION is.)
+    if (_Classic == nullptr && Held(tab))
     {
         Layer().Kit().Refuse();
         MarkTab();
@@ -1304,7 +1376,7 @@ bool MCCampaignScreen::MCPicturesWait::Begin(std::vector<std::string> pictures, 
         return true;
     }
 
-    const bool hd = menus->get().Hd();
+    const MCRmlArt::MCHd hd = menus->get().Hd();
 
     if (MCRmlArt::Drawable(pictures, hd))
     {
@@ -1414,6 +1486,14 @@ bool MCCampaignScreen::SetUpPicturesIn() const
 
 void MCCampaignScreen::ShowTab(MCTab tab)
 {
+    // Port-only (CLASSIC): release 12's page shown (its own set-up, its slide from a press of the bar).
+    if (_Classic != nullptr)
+    {
+        _Tab = static_cast<int>(tab);
+        _Classic->ShowPage(tab);
+        return;
+    }
+
     if (_Carry.has_value())
     {
         PutBack();
@@ -1459,7 +1539,7 @@ void MCCampaignScreen::Answer(MCDeploy::MCRefusal refusal, const MCLogPart& part
             SoundSystem()->PlayBettySample(TooHeavyBetty);
             Layer().Kit().Refuse();
             const float over =
-                static_cast<float>(CurDeployTonnage) + part.CurTonnage - static_cast<float>(MaxDeployTonnage);
+                static_cast<float>(MCDeploy::TeamTons()) + part.CurTonnage - static_cast<float>(MaxDeployTonnage);
             _WhyText = std::format(MCCampaignMenu::TooHeavyFormat, MCCampaignMenu::TonsText(Tons(over)));
             break;
         }
@@ -2028,6 +2108,11 @@ void MCCampaignScreen::PlayVideo()
 
 bool MCCampaignScreen::OnKey(int key, int modifiers)
 {
+    if (_Classic != nullptr)
+    {
+        return _Classic->OnKey(key);
+    }
+
     if (Tab() == MCTab::Purchasing || Tab() == MCTab::MechBay)
     {
         return _Logistics->OnKey(key, MCOptionalOf(Layer().Context().GetFocusElement()));
@@ -2177,8 +2262,17 @@ void MCCampaignScreen::OnFrame()
         return;
     }
 
+    // A tab pressed while its pictures were read shown once they're in (CLASSIC's page too).
     ShowWantedTab();
+
+    if (_Classic != nullptr && _Model != nullptr)
+    {
+        _Classic->Show(*_Model);
+        return;
+    }
+
     ShowWantedKind();
+    KeepPick();
 
     // 1998's AutoPlay (the campaign file's, on each operation's first mission): the operation's video plays by itself
     // once BRIEFING shows whole (the change's fade in over, nothing said over it), once: the flag cleared as it starts,
@@ -2236,7 +2330,7 @@ void MCCampaignScreen::OnFrame()
 
     const double now = RmlNow();
     // The deploy data as it stands: the moves made here, and a teammate's or a cheat's made elsewhere.
-    uint64_t revision = MCDeploy::Revision() ^ static_cast<uint64_t>(CurDeployTonnage) ^
+    uint64_t revision = MCDeploy::Revision() ^ static_cast<uint64_t>(MCDeploy::TeamTons()) ^
                         (static_cast<uint64_t>(MaxDeployTonnage) << 16);
 
     for (size_t slot = 0; slot < MCDeploy::Slots; ++slot)
@@ -2246,6 +2340,8 @@ void MCCampaignScreen::OnFrame()
     }
 
     revision = revision * 31 + MCDeploy::ReadyCount();
+    // Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op seat's lists replaced (its units new).
+    revision = revision * 31 + MCPlanningActions::Replaced();
 
     if (revision != _Revision || (_WhyCard.has_value() && now >= _WhyUntil))
     {
@@ -2289,6 +2385,8 @@ void MCCampaignScreen::OnFrame()
     }
 
     changed = StepRamp(now) || changed;
+    // Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op guest's order answered, whichever tab shows.
+    changed = _Logistics->Answers() || changed;
 
     if (Tab() == MCTab::Purchasing || Tab() == MCTab::MechBay)
     {
@@ -2299,6 +2397,24 @@ void MCCampaignScreen::OnFrame()
     {
         _Model->Changed();
     }
+}
+
+void MCCampaignScreen::KeepPick()
+{
+    if (const uint64_t replaced = MCPlanningActions::Replaced(); replaced != _Replaced)
+    {
+        _Replaced = replaced;
+
+        if (const std::shared_ptr<MCLogPart> unit =
+                _PickedKey.has_value() ? MCPlanningActions::Find(*_PickedKey) : nullptr;
+            unit != nullptr)
+        {
+            _PickedUnit = unit;
+        }
+    }
+
+    const std::shared_ptr<MCLogPart> picked = _PickedUnit.lock();
+    _PickedKey = picked != nullptr ? MCPlanningActions::KeyOf(*picked) : std::nullopt;
 }
 
 // MCCampaignMenu
@@ -2336,11 +2452,30 @@ std::vector<MCCampaignMenu::MCMatchPlayer> MCCampaignMenu::MatchPlayers()
 
 std::vector<std::string> MCCampaignScreen::LaterPictures() const
 {
-    return _Logistics->PicturesAhead();
+    // Port-only (CLASSIC): every picture release 12's PURCHASING and 'MECH BAY can draw.
+    return _Classic != nullptr ? _Classic->PagesPictures() : _Logistics->PicturesAhead();
+}
+
+namespace
+{
+    /// <summary>
+    /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): a screen made in the style not picked now (INTERFACE STYLE
+    /// changed, or single player and a match apart), and not showing, closed to be made again.
+    /// </summary>
+    void CloseOtherStyle()
+    {
+        if (const std::shared_ptr<MCCampaignScreen> made = TheScreen().Lock();
+            made != nullptr && !made->Shown() && made->DocumentPath() != StyleDocument())
+        {
+            made->Close();
+        }
+    }
 }
 
 std::vector<MCScreenChange::MCPiece> MCCampaignMenu::Ahead()
 {
+    CloseOtherStyle();
+
     // Port-only (SPEC-menus.md: no stutter): live from the press only its files read, on the menus' readers; the
     // document read in the dark (ShowPieces), where its 5.7 ms on the M4 Pro (28 Nov) held the main menu's fade.
     return MCRmlFlow::ReadFilesAhead(TheScreen(), BriefingName);
@@ -2363,6 +2498,7 @@ namespace
         const bool comingBack = ComingBack;
         const MCCampaignScreen::MCTab tab = comingBack ? LeftOn : MCCampaignScreen::MCTab::Briefing;
         ComingBack = false;
+        CloseOtherStyle();
         MCCampaignScreen& made = MCRmlFlow::Needed(TheScreen(), BriefingName);
 
         // A mission's briefing afresh: PURCHASING's and the 'MECH BAY's INVENTORY at MECHS (the user's, 27 Nov: "Every
@@ -2395,6 +2531,7 @@ std::vector<MCScreenChange::MCPiece> MCCampaignMenu::ShowPieces()
     // Port-only (SPEC-menus.md: no stutter): the document read first if it isn't (its files read from the press,
     // Ahead), a piece a dark frame, its pictures asked for with those set-up puts in, waited for together below.
     std::vector<MCScreenChange::MCPiece> pieces;
+    CloseOtherStyle();
 
     if (const std::shared_ptr<MCCampaignScreen> screen = MCRmlFlow::MadeOnLayer(TheScreen(), BriefingName);
         screen != nullptr && !screen->Document().has_value())
@@ -2699,6 +2836,35 @@ MCCampaignMenu::MCVariantName MCCampaignMenu::VariantName(std::string_view name)
     }
 
     return {.Chassis = std::string(name.substr(0, space)), .Letter = std::string(name.substr(space + 1))};
+}
+
+bool MCCampaignScreen::ChatShows() const
+{
+    return _Classic == nullptr || _Classic->ChatOpen();
+}
+
+bool MCCampaignScreen::AskInClassic(std::string text, std::function<void()> ok)
+{
+    if (_Classic == nullptr)
+    {
+        return false;
+    }
+
+    _Classic->Ask(std::move(text), std::move(ok));
+    return true;
+}
+
+bool MCCampaignMenu::ChatShows()
+{
+    const MCOptionalRef<MCCampaignScreen> screen = Screen();
+    return MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing) &&
+           (!screen.has_value() || screen->get().ChatShows());
+}
+
+bool MCCampaignMenu::AskInClassic(std::string text, std::function<void()> ok)
+{
+    const MCOptionalRef<MCCampaignScreen> screen = Screen();
+    return screen.has_value() && screen->get().Shown() && screen->get().AskInClassic(std::move(text), std::move(ok));
 }
 
 bool MCCampaignMenu::Shown()

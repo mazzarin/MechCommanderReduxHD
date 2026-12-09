@@ -120,6 +120,12 @@ namespace
     /// </summary>
     constexpr uint64_t FirstFramesKey = uint64_t{1} << 63;
     constexpr uint64_t LastFramesKey = uint64_t{1} << 62;
+    /// <summary>
+    /// Port-only: where the frame a packet's start is asked from sits in its key (MCGestureStart::First), above the part
+    /// PAK's bits and below the start's own, so starts from different frames are each asked for.
+    /// </summary>
+    constexpr int32_t FirstFrameKeyShift = 40;
+    constexpr int32_t FirstFrameKeyBits = 20;
 
     /// <summary>
     /// The fall a fall from a run looks most like when it has no art, and the other way round: the same fall from
@@ -678,6 +684,57 @@ auto MCSpriteTree::TurnMiddle(int32_t gesture, float rotation) const -> std::opt
     return std::nullopt;
 }
 
+auto MCSpriteTree::ShownRotation(int32_t gesture, int32_t part, float rotation, std::optional<float> held, bool middles,
+                                 float holdPast) const -> float
+{
+    if (gesture < 0 || static_cast<size_t>(gesture) >= Gestures.size() || part < 0 || part >= MechPartCount ||
+        Gestures[gesture].NumFrames == 0 || EveryFourthFacing(gesture))
+    {
+        return rotation;
+    }
+
+    const MCGestureData& data = Gestures[gesture];
+
+    // The way the drawing shown at a rotation points (the legs' turn middle's, else its stored facing's), and how far
+    // that is from the part's.
+    const auto pointsAt = [&](float at) -> float
+    {
+        if (const std::optional<MCTurnMiddle> middle = middles && part == 0 ? TurnMiddle(gesture, at) : std::nullopt;
+            middle.has_value())
+        {
+            return middle->Degrees;
+        }
+
+        const std::optional<MCDrawnFacing> drawn = DrawnFacing(gesture, part, at);
+        return drawn.has_value() ? drawn->Degrees : at;
+    };
+
+    const auto off = [&](float at) { return std::fabs(std::remainder(rotation - pointsAt(at), FullTurn)); };
+
+    // The original shows the drawing at or before the rotation, from straight ahead (mirrored parts' either way); the
+    // nearest is that one or the next on: half a facing's width on, a turn middle, or a whole one, the next stored facing.
+    float away = rotation;
+    const float on = Facing(PartSymmetrical(data, part), away) ? -1.0f : 1.0f;
+    const float step = FullTurn / static_cast<float>(static_cast<int32_t>(data.NumRotations[part]) + 1);
+    float nearest = rotation;
+
+    for (const float ahead : {step * Halfway, step})
+    {
+        const float next = std::remainder(rotation + on * ahead, FullTurn);
+
+        if (off(next) < off(nearest))
+        {
+            nearest = next;
+        }
+    }
+
+    // Past halfway by holdPast, the held drawing is twice that further off than the nearest. Never held further off than
+    // the original could show one, the drawings' width apart (half a facing's with turn middles): where they are further
+    // apart, either side of straight back, so is halfway.
+    const float widest = middles && part == 0 ? step * Halfway : step;
+    return held.has_value() && off(*held) <= std::min(off(nearest) + 2.0f * holdPast, widest) ? *held : nearest;
+}
+
 auto MCSpriteTree::GetGesture(int32_t gesture, int32_t part, float rotation, int32_t& reverse, float& frameRate,
                               bool zoomedOut) -> std::shared_ptr<MCShape>
 {
@@ -776,10 +833,29 @@ auto MCSpriteTree::PacketsAhead(int32_t gesture, int32_t part, float rotation, b
     // Asked for every frame, so nothing is made until a packet is new to this tree: its part's file name (the large
     // art's, as MCMechActor::Render draws) and folder.
     const bool legs = where->FilePart == MCMechPart::Legs;
+    const auto frames = static_cast<int32_t>(Gestures[gesture].NumFrames);
+    // A start's first frame, within the gesture's frames (and the key's bits for it), and the frames asked for: none
+    // asks nothing, so its key stays unspent.
+    const int32_t first = start.has_value() && !start->FromEnd
+                              ? std::clamp(start->First, 0, std::clamp(frames - 1, 0, (1 << FirstFrameKeyBits) - 1))
+                              : 0;
+    const int32_t count = start.has_value() ? std::clamp(start->Count, 0, frames - first) : frames;
+
+    if (count <= 0)
+    {
+        return;
+    }
+
+    uint64_t startKey = 0;
+
+    if (start.has_value())
+    {
+        startKey = start->FromEnd ? LastFramesKey : FirstFramesKey | static_cast<uint64_t>(first) << FirstFrameKeyShift;
+    }
+
     std::optional<std::string> partFile;
     const auto add = [&](uint32_t packet)
     {
-        const uint64_t startKey = !start.has_value() ? 0 : start->FromEnd ? LastFramesKey : FirstFramesKey;
         const uint64_t key = static_cast<uint64_t>(where->FilePart) << PartKeyShift | packet | startKey;
 
         if (!_AskedAhead.Ask(key))
@@ -795,13 +871,11 @@ auto MCSpriteTree::PacketsAhead(int32_t gesture, int32_t part, float rotation, b
 
         if (!partFile->empty())
         {
-            const auto frames = static_cast<int32_t>(Gestures[gesture].NumFrames);
-            const int32_t count = start.has_value() ? std::clamp(start->Count, 0, frames) : frames;
             std::filesystem::path folder =
                 MCHdArt::FolderOf(MCHdArt::MechShapeKey{*partFile, FileNumbers[where->FilePart], packet});
             _AskedAhead.NoteFolder(key, folder);
             packets.push_back(MCHdArt::PacketAhead{std::move(folder), count, legs,
-                                                   start.has_value() && start->FromEnd ? frames - count : 0});
+                                                   start.has_value() && start->FromEnd ? frames - count : first});
         }
     };
 

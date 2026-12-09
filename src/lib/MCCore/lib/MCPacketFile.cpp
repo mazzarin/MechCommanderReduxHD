@@ -275,18 +275,6 @@ int32_t MCPacketFile::Open(MCFile& parent, uint32_t length)
     return result;
 }
 
-int32_t MCPacketFile::OpenImage(std::string_view fileName, std::vector<uint8_t> image)
-{
-    int32_t result = MCFile::OpenImage(fileName, std::move(image));
-
-    if (result == NO_ERR)
-    {
-        result = AfterOpen();
-    }
-
-    return result;
-}
-
 int32_t MCPacketFile::Create(std::string_view fileName)
 {
     int32_t result = MCFile::Create(fileName);
@@ -309,6 +297,16 @@ std::vector<uint8_t> MCPacketFile::CloseToImage()
 {
     AtClose();
     return MCFile::CloseToImage();
+}
+
+int32_t MCPacketFile::OpenImage(std::string_view fileName, std::vector<uint8_t> image)
+{
+    if (const int32_t result = MCFile::OpenImage(fileName, std::move(image)); result != NO_ERR)
+    {
+        return result;
+    }
+
+    return AfterOpen();
 }
 
 int32_t MCPacketFile::ReadPacketOffset(int32_t packet, MCPacketStorage& storage) const

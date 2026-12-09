@@ -62,6 +62,13 @@ namespace MCInstalled
         /// </summary>
         std::vector<MCContentList::MCPackage> Packages;
         /// <summary>
+        /// Port-only (Redux HD): whether it knows the packages its release lists, none or some. A record a version before
+        /// the packages wrote (0.8.2's update to a release with them, or its first start's install of one) doesn't: it
+        /// names none whatever the release lists, and the updater reads them from the release's list once the host
+        /// answers (MCContentUpdater::RecordPackages). Written as an empty <c>packages</c> when it knows there are none.
+        /// </summary>
+        bool PackagesKnown = true;
+        /// <summary>
         /// The swap that wrote it (a random id each update's journal carries; empty none): the swap is committed once
         /// the record on disk is its own, whatever the release (a repair keeps the same one).
         /// </summary>

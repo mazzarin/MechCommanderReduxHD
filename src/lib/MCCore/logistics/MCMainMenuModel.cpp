@@ -28,6 +28,7 @@
 #include "platform/MCSocket.h"
 #include "sound/MCSoundSystem.h"
 #include "ui/MCRmlArt.h"
+#include "ui/MCRmlDialog.h"
 #include "update/MCUpdateWork.h"
 
 namespace
@@ -50,11 +51,13 @@ namespace
     constexpr std::string_view UnreadableFormat = "Its {} {} can't be read.";
     constexpr std::string_view MissionPastFormat = "Its mission isn't in {}.";
     constexpr std::string_view NoBriefingFileFormat = "Its mission file {} names no briefing.";
+    constexpr std::string_view NoScriptNameFormat = "Its mission file {} names no script.";
     /// <summary>The files' kinds in those sentences: the .sol, its campaign file, its mission's and its briefing.</summary>
     constexpr std::string_view SoloFileKind = "file";
     constexpr std::string_view CampaignFileKind = "campaign file";
     constexpr std::string_view MissionFileKind = "mission file";
     constexpr std::string_view BriefingKind = "briefing";
+    constexpr std::string_view ScriptKind = "script";
     /// <summary>The campaigns, and their own names in CAMPAIGNS.</summary>
     constexpr std::array<MCCampaign, 2> CampaignOrder = {MCCampaign::Original, MCCampaign::Expansion};
     constexpr std::array<std::string_view, 2> CampaignTitles = {"MechCommander", "Desperate Measures"};
@@ -128,6 +131,8 @@ namespace
     std::optional<SDL_Time> FillFromSaves(MCMainMenuModel::MCCampaignEntry& entry, MCSaves& saves)
     {
         std::optional<SDL_Time> saved;
+        // Port-only (the Astra review's a4-9): the latest's mission's map as the saves' look read it.
+        std::string map;
 
         if (const MCOptionalRef<const MCSaves::MCSave> latest = saves.Latest(entry.Campaign, entry.Package);
             latest.has_value())
@@ -136,6 +141,7 @@ namespace
             entry.Played = Stands(save.OpensOperation, save.OpensMission);
             entry.Latest = save.Name;
             entry.Scenario = save.OpensScenario;
+            map = save.OpensMap;
             saved = save.Saved;
         }
         else
@@ -143,7 +149,8 @@ namespace
             entry.Scenario = saves.FirstScenarioOf(entry.Campaign, entry.Package);
         }
 
-        entry.Picture = entry.Scenario.empty() ? std::string() : MCRmlArt::MapSource(entry.Scenario, entry.Package);
+        entry.Picture =
+            entry.Scenario.empty() ? std::string() : MCRmlArt::MapSource(entry.Scenario, entry.Package, map);
         return saved;
     }
 
@@ -223,6 +230,7 @@ namespace
         entry.SayFailed = state.SayFailed;
         entry.Meter = state.Meter;
         entry.Removable = state.Removable;
+        entry.Got = got;
     }
 }
 
@@ -544,6 +552,25 @@ auto MCMainMenuModel::Campaigns() -> MCCampaignList
     return list;
 }
 
+void MCMainMenuModel::Progressed(std::vector<MCCampaignEntry>& campaigns)
+{
+    const std::vector<MCUpdater::MCCampaignPackage>& offered = OfferedPackages();
+
+    for (MCCampaignEntry& entry : campaigns)
+    {
+        if (!entry.Package.has_value())
+        {
+            continue;
+        }
+
+        if (const auto shown = std::ranges::find(offered, *entry.Package, &MCUpdater::MCCampaignPackage::Id);
+            shown != offered.end())
+        {
+            FillStage(entry, *shown, entry.Got);
+        }
+    }
+}
+
 auto MCMainMenuModel::NamesOf(MCCampaign campaign, const std::optional<std::string>& package,
                               const std::vector<MCFanCampaign::MCPackage>& known) -> MCCampaignNames
 {
@@ -616,6 +643,11 @@ std::string MCMainMenuModel::Stands(int32_t operation, int32_t mission)
     return ::Stands(operation, mission);
 }
 
+std::string_view MCMainMenuModel::TitleOf(MCSaves::MCCampaign campaign)
+{
+    return CampaignTitles[static_cast<size_t>(campaign)];
+}
+
 auto MCMainMenuModel::SoloRefusal(const MCSaves::MCSoloStop& stop) -> std::string
 {
     using MCSoloFault = MCSaves::MCSoloFault;
@@ -642,6 +674,10 @@ auto MCMainMenuModel::SoloRefusal(const MCSaves::MCSoloStop& stop) -> std::strin
             return std::format(NoBriefingFileFormat, stop.File);
         case MCSoloFault::NoBriefing:
             return absent(BriefingKind);
+        case MCSoloFault::NoScriptName:
+            return std::format(NoScriptNameFormat, stop.File);
+        case MCSoloFault::NoScript:
+            return absent(ScriptKind);
     }
 
     return {};
@@ -805,48 +841,52 @@ namespace
     bool StartRefused = false;
 
     /// <summary>
+    /// Port-only (the Astra review's a3-2): the campaign started's data refused (MCFanCampaign::Change), the sentence
+    /// saying why; empty when it wasn't.
+    /// </summary>
+    std::string DataRefusal;
+
+    /// <summary>
     /// Campaign <paramref name="campaign"/>'s start (BeginCampaign's) as pieces, for a change's job: the campaign read
     /// again, then its load from start file <paramref name="startFile"/>, a step a piece; <paramref name="firstPlanet"/>
-    /// starts it on the first planet (the expansion's keeps the planet it had).
+    /// starts it on the first planet (the expansion's keeps the planet it had). Port-only (the Astra review's a3-2): the
+    /// load made as the first piece runs, so pieces never run (a refused change of data) leave the campaign held as it
+    /// was: a load dropped unfinished lets go of it.
     /// </summary>
     std::vector<MCScreenChange::MCPiece> CampaignStartPieces(std::string campaign, std::string_view startFile,
                                                              bool firstPlanet)
     {
-        std::vector<MCScreenChange::MCPiece> pieces = {{.Part = "campaign.reload",
-                                                        .Run = [campaign = std::move(campaign), firstPlanet]
-                                                        {
-                                                            MissionName = campaign;
-                                                            // The WIP 16 review: read once, checked (a damaged
-                                                            // master lands on the main menu), and handed to the
-                                                            // start file's reload of it.
-                                                            std::expected<MCMissionLists, int32_t> lists =
-                                                                MCMission::ReadCampaignLists(MissionName);
-                                                            StartRefused = !lists.has_value();
-
-                                                            if (StartRefused)
-                                                            {
-                                                                SDL_Log("Main menu: the campaign file %s doesn't "
-                                                                        "read (%d)",
-                                                                        MissionName.c_str(), lists.error());
-                                                                return;
-                                                            }
-
-                                                            Mission()->HandLists(MissionName, *lists);
-                                                            Mission()->ReloadCampaign(MissionName);
-                                                            Mission()->HandLists(MissionName, std::move(*lists));
-
-                                                            if (firstPlanet)
-                                                            {
-                                                                CurPlanet = 0;
-                                                            }
-
-                                                            Solo = false;
-                                                            LastLogisticsMissionState = 0;
-                                                        }}};
         // A start file it refuses leaves the briefing shown over no campaign, as the original's.
-        std::ranges::move(GlobalLog()->LoadCampaignPieces(startFile, ".pkk", false, false, std::make_shared<int32_t>()),
-                          std::back_inserter(pieces));
-        return pieces;
+        return {{.Part = "campaign.reload",
+                 .Run = [campaign = std::move(campaign), startFile = std::string(startFile), firstPlanet]
+                 {
+                     MCScreenChange::RunNext(
+                         GlobalLog()->LoadCampaignPieces(startFile, ".pkk", false, false, std::make_shared<int32_t>()));
+                     MissionName = campaign;
+                     // The WIP 16 review: read once, checked (a damaged master lands on the main menu), and handed to
+                     // the start file's reload of it.
+                     std::expected<MCMissionLists, int32_t> lists = MCMission::ReadCampaignLists(MissionName);
+                     StartRefused = !lists.has_value();
+
+                     if (StartRefused)
+                     {
+                         SDL_Log("Main menu: the campaign file %s doesn't read (%d)", MissionName.c_str(),
+                                 lists.error());
+                         return;
+                     }
+
+                     Mission()->HandLists(MissionName, *lists);
+                     Mission()->ReloadCampaign(MissionName);
+                     Mission()->HandLists(MissionName, std::move(*lists));
+
+                     if (firstPlanet)
+                     {
+                         CurPlanet = 0;
+                     }
+
+                     Solo = false;
+                     LastLogisticsMissionState = 0;
+                 }}};
     }
 
     /// <summary>
@@ -856,6 +896,21 @@ namespace
     /// </summary>
     void ShowCampaignStarted()
     {
+        // Port-only (the Astra review's a3-2): its data refused, CAMPAIGNS stays, saying why, the campaign held kept (in
+        // its data, should a refusal have left the game's own).
+        if (std::string why = std::exchange(DataRefusal, {}); !why.empty())
+        {
+            StartRefused = false;
+
+            if (MCFanCampaign::Change(MCFanCampaign::Held()))
+            {
+                MCFanCampaign::Shown();
+            }
+
+            MCRmlDialogs::Show(MCRmlDialog::MCSay{.Text = std::move(why)});
+            return;
+        }
+
         if (std::exchange(StartRefused, false))
         {
             if (MCFanCampaign::Change(MCFanCampaign::Held()))
@@ -889,11 +944,15 @@ namespace
         // change of screen through the flow, the main menu fading out live, the briefing fading in. Betty's line and the
         // music's stop at the click; from it, live, the remade briefing's document read and the campaign loaded, a step
         // a frame; the briefing set up once the screen is dark.
-        // Refused, the start too (ShowCampaignStarted: the main menu, in the campaign held's data).
+        // Refused, the start too (ShowCampaignStarted: CAMPAIGNS again, saying why, the campaign held kept in its data).
         std::vector<MCScreenChange::MCPiece> then = MCCampaignMenu::Ahead();
         std::ranges::move(CampaignStartPieces(std::string(campaign), startFile, firstPlanet), std::back_inserter(then));
-        std::vector<MCScreenChange::MCPiece> job{
-            MCFanCampaign::ChangePiece(std::move(package), std::move(then), [] { StartRefused = true; })};
+        std::vector<MCScreenChange::MCPiece> job{MCFanCampaign::ChangePiece(std::move(package), std::move(then),
+                                                                            [](const std::string& why)
+                                                                            {
+                                                                                StartRefused = true;
+                                                                                DataRefusal = why;
+                                                                            })};
         MCScreenFlow::Change(
             "new campaign",
             []

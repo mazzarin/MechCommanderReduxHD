@@ -81,6 +81,9 @@
     <ClCompile Include="abl\MCAblCompiler.cpp">
       <Filter>abl</Filter>
     </ClCompile>
+    <ClCompile Include="abl\MCAblCoopLedger.cpp">
+      <Filter>abl</Filter>
+    </ClCompile>
     <ClCompile Include="abl\MCAblDebugger.cpp">
       <Filter>abl</Filter>
     </ClCompile>
@@ -88,6 +91,9 @@
       <Filter>abl</Filter>
     </ClCompile>
     <ClCompile Include="abl\MCAblDeclarations.cpp">
+      <Filter>abl</Filter>
+    </ClCompile>
+    <ClCompile Include="abl\MCAblEffects.cpp">
       <Filter>abl</Filter>
     </ClCompile>
     <ClCompile Include="abl\MCAblErrors.cpp">
@@ -354,10 +360,22 @@
     <ClCompile Include="gui\MCUpdateDisplay.cpp">
       <Filter>gui</Filter>
     </ClCompile>
+    <ClCompile Include="iface\MCBattleDeck.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
+    <ClCompile Include="iface\MCBattleModel.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
+    <ClCompile Include="iface\MCClassicWords.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
     <ClCompile Include="iface\MCCommandParser.cpp">
       <Filter>iface</Filter>
     </ClCompile>
     <ClCompile Include="iface\MCConsoleCommands.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
+    <ClCompile Include="iface\MCCoopBanner.cpp">
       <Filter>iface</Filter>
     </ClCompile>
     <ClCompile Include="iface\MCFriendlyMechIcon.cpp">
@@ -394,6 +412,12 @@
       <Filter>iface</Filter>
     </ClCompile>
     <ClCompile Include="iface\MCTacticalInterfaceSelection.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
+    <ClCompile Include="iface\MCTacticalInterfaceSupports.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
+    <ClCompile Include="iface\MCTacticalInterfaceUnits.cpp">
       <Filter>iface</Filter>
     </ClCompile>
     <ClCompile Include="iface\MCTouchpadNotice.cpp">
@@ -489,6 +513,9 @@
     <ClCompile Include="logistics\MCBriefingText.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCCampaignClassic.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCCampaignMenu.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -498,7 +525,49 @@
     <ClCompile Include="logistics\MCChatView.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCChooseCampaignModel.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCChooseCampaignWindow.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCChooseMapWindow.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCClassicInventory.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCClassicMatch.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCClassicPainter.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCClassicParts.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCCoopCampaign.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCCoopHostWindow.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCCoopOrders.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCCoopRoom.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCCoopRoomModel.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCCoopRoomView.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCCoopRows.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCCoopSession.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCDeploy.cpp">
@@ -552,6 +621,9 @@
     <ClCompile Include="logistics\MCMechBay.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCMechBayClassic.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCMenuDialog.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -570,7 +642,13 @@
     <ClCompile Include="logistics\MCPauseScreen.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCPlanningActions.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCPrefsScreen.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCPurchaseClassic.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCPurMechList.cpp">
@@ -592,6 +670,9 @@
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCReportsNotice.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCRoomClassic.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCRoomModel.cpp">
@@ -739,6 +820,12 @@
       <Filter>main</Filter>
     </ClCompile>
     <ClCompile Include="MCPort.cpp" />
+    <ClCompile Include="mission\MCCoopIds.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
+    <ClCompile Include="mission\MCCoopMission.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
     <ClCompile Include="mission\MCDifficultySettings.cpp">
       <Filter>mission</Filter>
     </ClCompile>
@@ -780,6 +867,18 @@
     </ClCompile>
     <ClCompile Include="mission\MCWeatherPlay.cpp">
       <Filter>mission</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCCoopDrift.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCCoopListing.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCCoopMessages.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCCoopSeatMessages.cpp">
+      <Filter>network</Filter>
     </ClCompile>
     <ClCompile Include="network\MCGameDataHash.cpp">
       <Filter>network</Filter>
@@ -980,6 +1079,9 @@
       <Filter>object</Filter>
     </ClCompile>
     <ClCompile Include="object\MCElementalMovement.cpp">
+      <Filter>object</Filter>
+    </ClCompile>
+    <ClCompile Include="object\MCElementalNetwork.cpp">
       <Filter>object</Filter>
     </ClCompile>
     <ClCompile Include="object\MCElementalType.cpp">
@@ -1469,6 +1571,9 @@
     <ClCompile Include="terrain\MCMapPictures.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
+    <ClCompile Include="terrain\MCMinimap.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
     <ClCompile Include="terrain\MCTacticalMap.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
@@ -1499,10 +1604,16 @@
     <ClCompile Include="ui\MCRmlChecks.cpp">
       <Filter>ui</Filter>
     </ClCompile>
+    <ClCompile Include="ui\MCRmlClassic.cpp">
+      <Filter>ui</Filter>
+    </ClCompile>
     <ClCompile Include="ui\MCRmlDialog.cpp">
       <Filter>ui</Filter>
     </ClCompile>
     <ClCompile Include="ui\MCRmlFlow.cpp">
+      <Filter>ui</Filter>
+    </ClCompile>
+    <ClCompile Include="ui\MCRmlGameFonts.cpp">
       <Filter>ui</Filter>
     </ClCompile>
     <ClCompile Include="ui\MCRmlKit.cpp">
@@ -1648,10 +1759,16 @@
     <ClInclude Include="abl\MCAblCompiler.h">
       <Filter>abl</Filter>
     </ClInclude>
+    <ClInclude Include="abl\MCAblCoopLedger.h">
+      <Filter>abl</Filter>
+    </ClInclude>
     <ClInclude Include="abl\MCAblDebugger.h">
       <Filter>abl</Filter>
     </ClInclude>
     <ClInclude Include="abl\MCAblDebuggerWindow.h">
+      <Filter>abl</Filter>
+    </ClInclude>
+    <ClInclude Include="abl\MCAblEffects.h">
       <Filter>abl</Filter>
     </ClInclude>
     <ClInclude Include="abl\MCAblErrors.h">
@@ -1903,10 +2020,22 @@
     <ClInclude Include="gui\MCUpdateDisplay.h">
       <Filter>gui</Filter>
     </ClInclude>
+    <ClInclude Include="iface\MCBattleDeck.h">
+      <Filter>iface</Filter>
+    </ClInclude>
+    <ClInclude Include="iface\MCBattleModel.h">
+      <Filter>iface</Filter>
+    </ClInclude>
+    <ClInclude Include="iface\MCClassicWords.h">
+      <Filter>iface</Filter>
+    </ClInclude>
     <ClInclude Include="iface\MCCommandParser.h">
       <Filter>iface</Filter>
     </ClInclude>
     <ClInclude Include="iface\MCConsoleCommands.h">
+      <Filter>iface</Filter>
+    </ClInclude>
+    <ClInclude Include="iface\MCCoopBanner.h">
       <Filter>iface</Filter>
     </ClInclude>
     <ClInclude Include="iface\MCFriendlyMechIcon.h">
@@ -2047,6 +2176,9 @@
     <ClInclude Include="logistics\MCBriefingText.h">
       <Filter>logistics</Filter>
     </ClInclude>
+    <ClInclude Include="logistics\MCCampaignClassic.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
     <ClInclude Include="logistics\MCCampaignMenu.h">
       <Filter>logistics</Filter>
     </ClInclude>
@@ -2056,7 +2188,49 @@
     <ClInclude Include="logistics\MCChatView.h">
       <Filter>logistics</Filter>
     </ClInclude>
+    <ClInclude Include="logistics\MCChooseCampaignModel.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCChooseCampaignWindow.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
     <ClInclude Include="logistics\MCChooseMapWindow.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCClassicInventory.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCClassicMatch.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCClassicPainter.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCClassicParts.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCCoopCampaign.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCCoopHostWindow.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCCoopOrders.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCCoopRoom.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCCoopRoomModel.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCCoopRoomView.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCCoopRows.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCCoopSession.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCDeploy.h">
@@ -2110,6 +2284,9 @@
     <ClInclude Include="logistics\MCMechBay.h">
       <Filter>logistics</Filter>
     </ClInclude>
+    <ClInclude Include="logistics\MCMechBayClassic.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
     <ClInclude Include="logistics\MCMenuDialog.h">
       <Filter>logistics</Filter>
     </ClInclude>
@@ -2131,7 +2308,13 @@
     <ClInclude Include="logistics\MCPauseScreen.h">
       <Filter>logistics</Filter>
     </ClInclude>
+    <ClInclude Include="logistics\MCPlanningActions.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
     <ClInclude Include="logistics\MCPrefsScreen.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCPurchaseClassic.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCPurMechList.h">
@@ -2153,6 +2336,9 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCReportsNotice.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCRoomClassic.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCRoomModel.h">
@@ -2292,6 +2478,12 @@
     </ClInclude>
     <ClInclude Include="MCCore.h" />
     <ClInclude Include="MCPort.h" />
+    <ClInclude Include="mission\MCCoopIds.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCCoopMission.h">
+      <Filter>mission</Filter>
+    </ClInclude>
     <ClInclude Include="mission\MCDifficultySettings.h">
       <Filter>mission</Filter>
     </ClInclude>
@@ -2333,6 +2525,18 @@
     </ClInclude>
     <ClInclude Include="mission\MCWeatherPlay.h">
       <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCCoopDrift.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCCoopListing.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCCoopMessages.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCCoopSeatMessages.h">
+      <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCGameDataHash.h">
       <Filter>network</Filter>
@@ -2946,10 +3150,16 @@
     <ClInclude Include="sprite\MCMechActor.h">
       <Filter>sprite</Filter>
     </ClInclude>
+    <ClInclude Include="sprite\MCMechFeetKnown.h">
+      <Filter>sprite</Filter>
+    </ClInclude>
     <ClInclude Include="sprite\MCMechStops.h">
       <Filter>sprite</Filter>
     </ClInclude>
     <ClInclude Include="sprite\MCMechStopsKnown.h">
+      <Filter>sprite</Filter>
+    </ClInclude>
+    <ClInclude Include="sprite\MCMechStridesKnown.h">
       <Filter>sprite</Filter>
     </ClInclude>
     <ClInclude Include="sprite\MCOpeningLists.h">
@@ -3038,6 +3248,9 @@
     <ClInclude Include="terrain\MCMapPictures.h">
       <Filter>terrain</Filter>
     </ClInclude>
+    <ClInclude Include="terrain\MCMinimap.h">
+      <Filter>terrain</Filter>
+    </ClInclude>
     <ClInclude Include="terrain\MCTacticalMap.h">
       <Filter>terrain</Filter>
     </ClInclude>
@@ -3068,6 +3281,9 @@
     <ClInclude Include="ui\MCRmlChecks.h">
       <Filter>ui</Filter>
     </ClInclude>
+    <ClInclude Include="ui\MCRmlClassic.h">
+      <Filter>ui</Filter>
+    </ClInclude>
     <ClInclude Include="ui\MCRmlDialog.h">
       <Filter>ui</Filter>
     </ClInclude>
@@ -3075,6 +3291,9 @@
       <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="ui\MCRmlFlow.h">
+      <Filter>ui</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\MCRmlGameFonts.h">
       <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="ui\MCRmlKit.h">

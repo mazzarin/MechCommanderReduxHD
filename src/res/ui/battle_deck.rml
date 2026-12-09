@@ -1,0 +1,73 @@
+<rml>
+<head>
+    <title>The battle's deck</title>
+    <link type="text/rcss" href="battle_deck.rcss"/>
+</head>
+<!-- Port-only (Redux HD; SPEC-menus.md, MODERN; SPEC-design-system.md, "The battle's deck"): the battle's deck
+     (iface/MCBattleDeck), bound to the battle model: the map's well (the game draws the minimap under it), the console
+     (the bar's supports and orders over the cards by lance), the pages' tabs and the open page. Only its pieces take the mouse. RmlUi lays the whole document out again
+     for any change of size or word in it, so a bar's fill is scaled, never sized, and the radio mark hidden, never
+     taken out. -->
+<body data-model="deck">
+<div id="mapdeck" class="piece"><div class="frame top"></div><div class="frame left"></div><div class="frame right"></div><div class="frame bottom"></div><div id="mapwell" class="map">
+    <div class="clock" data-if="clock != ''"><div class="num">{{clock}}</div></div>
+    <div class="zoom"><div data-event-click="zoom(-1)">-</div><div data-event-click="zoom(1)">+</div></div>
+    <img data-for="e : edges" data-attr-class="e.cls" src="art/hud/hud_map_arrow.png" data-event-mousedown="edge(e.index)" data-event-mouseup="edgeUp()" data-event-mouseout="edgeUp()"/>
+</div></div>
+<div id="console" class="piece">
+<div id="bar">
+    <div data-for="s : supports" data-attr-class="s.cls" data-event-click="support(s.index)"><img data-attr-src="s.glyph"/><div class="rule"></div><div class="count">{{s.count}}</div></div>
+    <div data-for="o : orders" data-attr-class="o.cls" data-event-click="order(o.index)"><img data-if="o.letter != ''" class="reticle" src="art/hud/hud_range_reticle.png"/><div data-if="o.letter != ''" class="letter">{{o.letter}}</div><img data-if="o.letter == ''" data-attr-src="o.glyph"/></div>
+</div>
+<div id="force">
+    <div data-for="g : groups" class="group">
+        <div class="group-head" data-class-picked="g.picked"><div class="label">{{g.name}}</div></div>
+        <div class="group-units">
+            <div data-for="u : g.units" data-attr-class="u.cls" data-attr-unit="u.id" data-event-click="card(u.id, ev.shift_key)" data-event-mousedown="cardPress(u.id, ev.button)">
+                <div class="name">{{u.name}}</div>
+                <img class="radio" src="art/hud/hud_radio.png" data-visible="u.radio"/>
+                <div class="bars">
+                    <div class="condition"><div data-attr-class="u.shade" data-style-transform="'scaleX(' + u.condition / 100 + ')'"></div></div>
+                    <div class="pips"><div class="pip" data-class-lost="u.health &lt; 1"></div><div class="pip" data-class-lost="u.health &lt; 2"></div><div class="pip" data-class-lost="u.health &lt; 3"></div><div class="pip" data-class-lost="u.health &lt; 4"></div><div class="pip" data-class-lost="u.health &lt; 5"></div><div class="pip" data-class-lost="u.health &lt; 6"></div></div>
+                </div>
+                <div class="pics"><div class="mech-pic" data-style-decorator="u.outline"></div><div class="pilot-pic" data-style-decorator="u.face"></div></div><div class="cross"></div>
+            </div>
+        </div>
+    </div>
+</div>
+</div>
+<div id="tabs" class="piece">
+    <div data-for="t : tabs" data-attr-class="t.cls" data-event-click="tab(t.index)"><div class="word">{{t.word}}</div></div>
+</div>
+<div id="page" class="piece" data-if="page != ''" data-class-tall="page == 'data'"><div class="page">
+    <div class="data" data-if="page == 'data'">
+        <div class="who">
+            <div class="side"><div class="face well" data-style-decorator="dataFace"></div><div class="pips"><div class="pip" data-class-lost="dataHealth &lt; 1"></div><div class="pip" data-class-lost="dataHealth &lt; 2"></div><div class="pip" data-class-lost="dataHealth &lt; 3"></div><div class="pip" data-class-lost="dataHealth &lt; 4"></div><div class="pip" data-class-lost="dataHealth &lt; 5"></div><div class="pip" data-class-lost="dataHealth &lt; 6"></div></div></div>
+            <div class="words"><div class="name">{{dataName}}</div>
+                <div data-for="k : skills" class="meter"><div class="say">{{k.name}}</div><div class="bar"><div data-style-transform="'scaleX(' + k.fill / 100 + ')'"></div></div></div></div>
+        </div>
+        <div class="mech schematic">
+            <div class="words"><div class="head"><div class="name">{{dataMech}}</div><div class="say">{{dataKind}}</div></div>
+                <div class="meter"><div class="say">Firepower</div><div class="bar"><div data-attr-class="dataShade" data-style-transform="'scaleX(' + dataFire / 100 + ')'"></div></div></div>
+                <div class="body"><div class="well plan" data-style-width="planWidth + 'px'" data-style-height="planHeight + 'px'">
+                        <img class="ground" data-if="dataGround != ''" data-attr-src="dataGround"/>
+                        <div data-for="b : bars" class="drawn" data-style-left="b.x + 'px'" data-style-top="b.y + 'px'" data-style-width="b.w + 'px'" data-style-height="b.h + 'px'" data-style-background-color="b.colour"></div>
+                        <img data-for="p : parts" class="drawn" data-attr-src="p.source" data-attr-rect="p.rect" data-style-left="p.x + 'px'" data-style-top="p.y + 'px'" data-style-width="p.w + 'px'" data-style-height="p.h + 'px'" data-style-image-color="p.colour"/>
+                        <div class="payload" data-if="dataView == 'payload'"><div data-for="l : payload" data-attr-class="l.cls"><div class="what">{{l.name}}</div><div class="amount">{{l.amount}}</div></div></div></div>
+                    <div class="views"><div data-for="v : views" data-attr-class="v.cls" data-event-click="view(v.index)">{{v.word}}</div></div></div></div>
+        </div>
+    </div>
+    <div data-if="page == 'briefing'">
+        <div data-for="b : objectives" data-attr-class="b.cls"><div class="head"><div class="num">{{b.num}}</div><div class="say">{{b.text}}</div></div><div class="say state">{{b.state}}</div></div>
+    </div>
+    <div class="salvage-rows" data-if="page == 'salvage'">
+        <div data-for="v : salvage" class="row"><div class="pic" data-style-decorator="v.picture"></div><div class="what"><div class="name">{{v.name}}</div><div class="say">{{v.note}}</div></div></div>
+    </div>
+    <div class="chat" data-if="page == 'chat'">
+        <div class="lines"><div data-for="c : chat" class="line"><span class="name" data-attr-class="'name ' + c.colour">{{c.name}}</span> <span class="say">{{c.text}}</span></div></div>
+        <div class="saying"><div class="team" data-class-on="chatTeam" data-event-click="chatTeam()">Team</div><input type="text" id="chat-say" maxlength="255" data-line=""/></div>
+    </div>
+</div></div>
+<div id="video" class="piece" data-if="speaker != ''"><div class="face"></div><div class="caption"><img src="art/hud/hud_radio.png"/><div class="name">{{speaker}}</div></div></div>
+</body>
+</rml>

@@ -1192,7 +1192,7 @@ auto MCTacticalOrder::CaptureStatus(MCMechWarrior& pilot) const -> bool
 
             if (!prize->GetSalvage().empty())
             {
-                TacticalMap()->AddSalvage(prize);
+                TacticalInterface()->AddSalvage(prize);
             }
 
             pilot.RadioMessage(MCRadioMessageType::CapturedVehicle, 1);
@@ -1208,7 +1208,7 @@ auto MCTacticalOrder::CaptureStatus(MCMechWarrior& pilot) const -> bool
 
             if (!prize->GetSalvage().empty())
             {
-                TacticalMap()->AddSalvage(prize);
+                TacticalInterface()->AddSalvage(prize);
             }
 
             if (prize->IsPrison() != 0 && vehicle->ObjectClass == MCObjectClass::GroundVehicle)

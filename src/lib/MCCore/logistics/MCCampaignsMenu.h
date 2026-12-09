@@ -9,6 +9,7 @@
 // menu's CAMPAIGNS; its LOAD opens LOAD GAME on the campaign's saves, which goes back to it; BACK and Escape to the main
 // menu. Port-only (SPEC-campaigns.md): a fan campaign's package got, downloaded or taken out from it: the main action
 // GET, STOP, RESUME, RETRY or RESTART by where its package is, REMOVE beside its size (and on Delete), asking first.
+// Port-only (the workspace's SPEC-coop.md, "Hosting"): a 1998 campaign's CO-OP before LOAD, the co-op HOST GAME over it.
 
 #include "gui/MCScreenFlow.h"
 #include "logistics/MCMainMenuModel.h"
@@ -58,6 +59,11 @@ public:
 
     /// <summary>Port-only: whether REMOVE shows beside the picked campaign's size (its package got, the updater's).</summary>
     bool Removable() const { return _Removable; }
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting"): whether CO-OP shows at the foot: the picked campaign is one
+    /// of the release's two (a fan campaign shows none until it's been checked for co-op).
+    /// </summary>
+    bool Coop() const { return _Coop; }
     /// <summary>Port-only: the page's sentence (a download's, its error, or why it waits); empty for none.</summary>
     const std::string& PageSay() const { return _PageSay; }
 
@@ -75,6 +81,11 @@ public:
     void PressMain();
     void PressLoad();
     void PressNew();
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting"): CO-OP: the co-op HOST GAME over the screen for the picked
+    /// campaign (logistics/MCCoopHostWindow), its newest co-op campaign picked.
+    /// </summary>
+    void PressCoop();
     /// <summary>
     /// Port-only (SPEC-campaigns.md): REMOVE: asks first, naming the package ("Remove Darkest Hours?", "Its campaigns
     /// and solo missions will be removed. Your saves will remain.") and the campaigns of any over it that go with it
@@ -101,6 +112,11 @@ protected:
 private:
     /// <summary>The picked campaign's page, the buttons and the hint line's keys set as it says.</summary>
     void ShowPick();
+    /// <summary>
+    /// Port-only (the Astra review's a7-11): a download's bytes moved on: the packages' rows' lines and the page as the
+    /// updater has them now, the list as it was.
+    /// </summary>
+    void ShowProgress();
     void Changed();
     /// <summary>The picked campaign; none without one.</summary>
     MCOptionalRef<const MCMainMenuModel::MCCampaignEntry> PickedCampaign() const;
@@ -111,6 +127,11 @@ private:
     uint64_t _Revision = 0;
     /// <summary>Port-only: the updater's the list shows (MCUpdater::Revision: a package's download moved on).</summary>
     uint64_t _UpdaterRevision = 0;
+    /// <summary>
+    /// Port-only (the Astra review's a7-11): the updater's the list was made at (MCUpdater::ListRevision: a package came
+    /// or went, or its stage changed).
+    /// </summary>
+    uint64_t _ListRevision = 0;
     /// <summary>Port-only: REMOVE's question (LOAD GAME's window: its sheet is this screen's too).</summary>
     MCGuiHandle<MCSavesDialog> _Dialog;
     /// <summary>
@@ -131,6 +152,8 @@ private:
     /// <summary>Port-only (SPEC-campaigns.md): a fan campaign's package's size on its page ("79 MB"); empty for the release's.</summary>
     std::string _PageSize;
     bool _Started = false;
+    /// <summary>Port-only (the workspace's SPEC-coop.md, "Hosting"): CO-OP shown.</summary>
+    bool _Coop = false;
     std::string _MainWord;
     /// <summary>Port-only: the main action drawn as the main one (STOP is plain), REMOVE shown.</summary>
     bool _MainIsMain = true;

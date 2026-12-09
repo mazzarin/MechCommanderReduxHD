@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "iface/MCInterfaceTypes.h"
 #include "MCTest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
@@ -16,7 +17,9 @@
 #include "lib/MCFastFileSet.h"
 #include "lib/MCFilesAhead.h"
 #include "logistics/MCSoloMissions.h"
+#include "iface/MCClassicWords.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCCoopCampaign.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuDialog.h"
@@ -25,6 +28,8 @@
 #include "logistics/MCPurVehicleList.h"
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCUnitLimits.h"
+#include "ai/MCMoveSystem.h"
+#include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
 #include "appear/MCAppearanceTypeList.h"
 #include "lib/MCPacketFile.h"
@@ -76,6 +81,26 @@ namespace
 
 namespace MCTestGame
 {
+    bool CellPassable(int32_t row, int32_t col)
+    {
+        if (row < 0 || col < 0 || row >= GameMap().Height * 3 || col >= GameMap().Width * 3)
+        {
+            return false;
+        }
+
+        return GameMap().Map[(row / 3) * GameMap().Width + col / 3].GetCellPassable(row % 3, col % 3) != 0;
+    }
+
+    std::pair<int32_t, int32_t> CellAt(MCVector3D position)
+    {
+        int32_t tileR = 0;
+        int32_t tileC = 0;
+        int32_t cellR = 0;
+        int32_t cellC = 0;
+        GameMap().WorldToMapPos(position, tileR, tileC, cellR, cellC);
+        return {tileR * 3 + cellR, tileC * 3 + cellC};
+    }
+
     std::function<void()> OnPresent;
     MCBootOptions BootOptions;
 
@@ -190,10 +215,13 @@ namespace MCTestGame
         const std::string pinned = std::format("data\\{}\\", PinnedSaveFolder);
 
         // The save folder also holds what the game ships there (campaign starts, solo missions, multiplayer maps):
-        // copies of all of it but the saves.
+        // copies of all of it but the saves, and (port-only, Redux HD) the co-op campaigns kept, which the co-op HOST GAME
+        // lists.
         for (const std::string& file : MCFileSystem::FindFiles(GamePath(_Kept, "*")))
         {
-            if (MCPort::StrICmp(std::filesystem::path(file).extension().string(), SaveExtension) != 0)
+            if (const std::string extension = std::filesystem::path(file).extension().string();
+                MCPort::StrICmp(extension, SaveExtension) != 0 &&
+                MCPort::StrICmp(extension, MCCoopCampaign::CopyExtension) != 0)
             {
                 MCTest::Scope scope(std::format("pinning the saves: copying {}", file));
                 REQUIRE(MCFileSystem::CopyFile(_Kept + file, pinned + file));
@@ -539,6 +567,45 @@ namespace MCTestGame
         /// <summary>Set by StartLogistics: the boot's clock moves on with the presents.</summary>
         bool clockFollowsPresents = false;
 
+        /// <summary>
+        /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): set by StartLogistics and StartLobby: the boot shows
+        /// BootOptions.MenusStyle. A mission's boot keeps the original's (CLASSIC).
+        /// </summary>
+        bool menusBoot = false;
+
+        /// <summary>
+        /// Port-only (CLASSIC): whether a menus' boot's last frame was a battle's (its load or play), so the style
+        /// changes only as one starts or ends (FollowBattleStyle), a style a test picks in between kept.
+        /// </summary>
+        bool wasBattle = false;
+
+        /// <summary>
+        /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): a menus' boot's battle in BootOptions.BattleStyle, picked
+        /// as its load is about to start (MCMission::StartScenario follows the style before the terrain makes 1998's
+        /// map); BootOptions.MenusStyle again once it is ending, before its results are made (MCMission::Run's end of a
+        /// scenario, which a test sets between frames). A battle the game ends within a frame has its results made in
+        /// BattleStyle.
+        /// </summary>
+        void FollowBattleStyle()
+        {
+            if (!menusBoot || Mission() == nullptr)
+            {
+                return;
+            }
+
+            const MCMissionState state = Mission()->State;
+            const bool ending = (ScenarioResult != 0 || Mission()->EndScenarioRequested != 0) &&
+                                Scenario() != nullptr && !Scenario()->StartingUp;
+            const bool battle =
+                state == MCMissionState::StartScenario || (state == MCMissionState::Scenario && !ending);
+
+            if (battle != wasBattle)
+            {
+                wasBattle = battle;
+                GInterfaceStyle = std::to_underlying(battle ? BootOptions.BattleStyle : BootOptions.MenusStyle);
+            }
+        }
+
         /// <summary>RunGame up to MCGuiSystem::Run, with <paramref name="commandLine"/>, in a hidden window.</summary>
         bool Boot(std::string commandLine);
 
@@ -698,6 +765,7 @@ namespace MCTestGame
         booted = -1;
         // The screen wipes draw frames until a quarter of a second has passed.
         clockFollowsPresents = true;
+        menusBoot = true;
 
         if (!Boot(""))
         {
@@ -734,6 +802,7 @@ namespace MCTestGame
 
         booted = -1;
         clockFollowsPresents = true;
+        menusBoot = true;
 
         if (!Boot(std::string(commandLine)))
         {
@@ -928,10 +997,19 @@ namespace MCTestGame
             // BootOptions.Started, sets another).
             GScrollSpeed = AutoScrollSpeed;
             GInterfaceSize = OriginalInterfaceSize;
+            // Port-only (Redux HD): --bitmap-letters keeps 1998's bitmap letters in CLASSIC's battle (its 8-bit screen
+            // whole, as builds before CLASSIC's first step drew it: a proof's runs against them).
+            MCClassicWords::SetBitmapLetters(MCClassicWords::BitmapLetters() ||
+                                             MCTest::Option("bitmap-letters").has_value());
 
             if (const std::shared_ptr<MCDisplay> display = MCInput::Display(); display != nullptr)
             {
                 display->OnPresent = Presented;
+
+                if (menusBoot)
+                {
+                    GInterfaceStyle = std::to_underlying(BootOptions.MenusStyle);
+                }
 
                 if (BootOptions.Started)
                 {
@@ -977,6 +1055,7 @@ namespace MCTestGame
 
     void RunFrame(float seconds)
     {
+        FollowBattleStyle();
         BootClock().Advance(static_cast<uint64_t>(static_cast<double>(seconds) * 1e9));
         FrameLength = seconds;
         FrameRate = 1.0f / seconds;

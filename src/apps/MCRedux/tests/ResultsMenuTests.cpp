@@ -8,6 +8,7 @@
 #include "gui/MCScreenFlow.h"
 #include "gui/MCUpdateDisplay.h"
 #include "iface/MCMechIcon.h"
+#include "iface/MCTacticalInterface.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignMenu.h"
@@ -19,10 +20,12 @@
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCMission.h"
+#include "mission/MCMissionEnd.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCResultsReads.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCRoomEnd.h"
 #include "object/MCBattleMech.h"
 #include "object/MCForces.h"
 #include "object/MCMasterComponent.h"
@@ -31,7 +34,6 @@
 #include "object/MCObjectSystem.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
-#include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlChecks.h"
@@ -573,15 +575,14 @@ TEST_CASE_ISOLATED("game: a long salvage scrolls inside the results' panel, ever
     const MCTestGame::SaveGameCleanup saves;
     REQUIRE(MCTestGame::StartLogistics());
     REQUIRE(MCTestGame::StartCampaignMission());
-    const std::shared_ptr<MCTacticalMap> map = TacticalMap();
-    REQUIRE(map != nullptr);
+    REQUIRE(TacticalInterface() != nullptr);
 
     for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
     {
         if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
             mover != nullptr && mover->ObjectClass == MCObjectClass::BattleMech)
         {
-            map->AddSalvage(mover);
+            TacticalInterface()->AddSalvage(mover);
         }
     }
 
@@ -837,6 +838,9 @@ TEST_CASE_ISOLATED("game: a launcher's match's results end the game after 90 sec
     MCGameContext::Current().SetMultiPlayer(std::make_shared<MCMultiPlayer>());
     MultiPlayer()->InMission = true;
     IsMPlayerGame = true;
+    LaunchedFromLobby = true;
+    // Port-only (the workspace's SPEC-coop.md, "After the mission"): a match, not a co-op mission, ends at its results.
+    CHECK(!MCRoomEnd::TakesOnAfterMatch());
     double now = 0.0;
     Menus().SetClock([&now] { return now; });
     EndMission(Won, false);
@@ -863,6 +867,7 @@ TEST_CASE_ISOLATED("game: a launcher's match's results end the game after 90 sec
     CHECK(Scenario() == nullptr);
     Menus().SetClock({});
     IsMPlayerGame = false;
+    LaunchedFromLobby = false;
 }
 
 /// <summary>The results at each INTERFACE SIZE, over a battle played at it (CheckAtInterfaceSize).</summary>

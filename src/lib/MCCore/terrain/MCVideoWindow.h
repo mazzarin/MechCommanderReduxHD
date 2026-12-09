@@ -41,11 +41,8 @@ public:
     /// </summary>
     void Display() override;
 
-    /// <summary>Starts (or with null ends) showing <paramref name="star"/>.</summary>
+    /// <summary>Starts (or with null ends) showing <paramref name="star"/>: the battle model's speaker.</summary>
     void SetStar(std::shared_ptr<MCMechWarrior> star);
-
-    /// <summary>The pilot shown (the scenario owns the pilots).</summary>
-    std::weak_ptr<MCMechWarrior> Star;
     /// <summary>The unit's position on the tactical map.</summary>
     float StarMapX = 0.0f;
     float StarMapY = 0.0f;

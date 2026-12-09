@@ -76,6 +76,12 @@ namespace
     /// <summary>The archives' pattern (the game's FastFiles, MCSystemConfig's OpenGameFastFiles).</summary>
     constexpr std::string_view ArchivePattern = "*.fst";
 
+    /// <summary>
+    /// The archives' files a reader keeps open between reads: none. The saves' look makes a reader for every package at
+    /// once (0.9's seven hold 749 archives), so each reads its archive's file only while it reads.
+    /// </summary>
+    constexpr size_t ReaderOpenFiles = 0;
+
     /// <summary>Whether <paramref name="c"/> may be in an id: an ASCII lower-case letter, digit or '-'.</summary>
     bool IsIdCharacter(char c)
     {
@@ -95,15 +101,41 @@ namespace
         return state;
     }
 
+    /// <summary>What the updater is doing to a package's files, as the end of a sentence naming it.</summary>
+    constexpr std::string_view Downloading = "is downloading";
+    constexpr std::string_view BeingRemoved = "is being removed";
+
+    /// <summary>The updater changing a package's files: its name as the menus give it, and what it does to them.</summary>
+    struct MCUpdaterChange
+    {
+        std::string Title;
+        std::string_view Doing;
+    };
+
     /// <summary>
-    /// Whether the updater is changing package <paramref name="id"/>'s files (step 2's MCUpdater: a GET or REMOVE under
-    /// way, or a REMOVE chosen and waiting): its campaign isn't started meanwhile.
+    /// What the updater is doing to package <paramref name="id"/>'s files (step 2's MCUpdater: a GET or REMOVE under
+    /// way, or a REMOVE chosen and waiting); none while it leaves them be. Its campaign isn't started meanwhile.
     /// </summary>
-    bool UpdaterChanging(std::string_view id)
+    std::optional<MCUpdaterChange> UpdaterChange(std::string_view id)
     {
         const std::vector<MCUpdater::MCCampaignPackage>& packages = MCUpdater::CampaignPackages();
         const auto row = std::ranges::find(packages, id, &MCUpdater::MCCampaignPackage::Id);
-        return row != packages.end() && (row->Stage == MCUpdater::MCStage::Downloading || !row->Chosen);
+
+        if (row == packages.end() || (row->Stage != MCUpdater::MCStage::Downloading && row->Chosen))
+        {
+            return std::nullopt;
+        }
+
+        return MCUpdaterChange{.Title = MCFanCampaign::TitleOf(row->Name, row->Version),
+                               .Doing = row->Chosen ? Downloading : BeingRemoved};
+    }
+
+    /// <summary>Package <paramref name="id"/>'s name as the menus give it: the updater's for it, else its id.</summary>
+    std::string PlayersTitle(std::string_view id)
+    {
+        const std::vector<MCUpdater::MCCampaignPackage>& packages = MCUpdater::CampaignPackages();
+        const auto row = std::ranges::find(packages, id, &MCUpdater::MCCampaignPackage::Id);
+        return row != packages.end() ? MCFanCampaign::TitleOf(row->Name, row->Version) : std::string(id);
     }
 
     /// <summary>A string member <paramref name="name"/> of <paramref name="object"/>; none when it isn't one.</summary>
@@ -660,20 +692,30 @@ std::optional<std::string> MCFanCampaign::InPlayId()
     return played.has_value() ? std::optional(played->Id) : std::nullopt;
 }
 
-bool MCFanCampaign::Change(const std::optional<std::string>& id)
+bool MCFanCampaign::Change(const std::optional<std::string>& id, MCOptionalRef<std::string> why)
 {
     if (InPlayId() == id)
     {
         return true;
     }
 
+    // Port-only (the Astra review's a3-2): a refusal's sentence for the player, when asked for.
+    const auto say = [&why](std::string sentence)
+    {
+        if (why.has_value())
+        {
+            why->get() = std::move(sentence);
+        }
+    };
+
     std::optional<MCPlayed> played;
 
     if (id.has_value())
     {
-        if (UpdaterChanging(*id))
+        if (const std::optional<MCUpdaterChange> change = UpdaterChange(*id); change.has_value())
         {
             SDL_Log("Campaign: the data stays as it is: the updater is changing %s's files", id->c_str());
+            say(std::format("{} {}.", change->Title, change->Doing));
             return false;
         }
 
@@ -682,30 +724,41 @@ bool MCFanCampaign::Change(const std::optional<std::string>& id)
         if (!found)
         {
             SDL_Log("Campaign: the data stays as it is: %s", found.error().c_str());
+            say(std::format("{} can't be read.", PlayersTitle(*id)));
             return false;
         }
 
         // Its bases' files are read as its own are: none the updater is changing.
-        if (const auto changing = std::ranges::find_if(found->Over, UpdaterChanging); changing != found->Over.end())
+        for (const std::string& base : found->Over)
         {
-            SDL_Log("Campaign: the data stays as it is: the updater is changing %s's files, which %s sits on",
-                    changing->c_str(), id->c_str());
-            return false;
+            if (const std::optional<MCUpdaterChange> change = UpdaterChange(base); change.has_value())
+            {
+                SDL_Log("Campaign: the data stays as it is: the updater is changing %s's files, which %s sits on",
+                        base.c_str(), id->c_str());
+                say(std::format("{} needs {}, which {}.", found->Title, change->Title, change->Doing));
+                return false;
+            }
         }
 
         played = std::move(*found);
     }
+
+    const std::string title = played.has_value() ? played->Title : std::string();
 
     const auto start = std::chrono::steady_clock::now();
 
     // Nothing reads the game's files while they change: the readers off the game's thread stopped or waited for.
     MCRmlArt::SettleReaders();
     MCSaves::Game().Settle();
-    MCSoloMissions::Game().Settle();
+    // Port-only (the Astra review's a4-5): SOLO MISSIONS' look stopped where it is, not read to its end (up to a second
+    // or more of packages left; the main menu starts it ahead): the packages it hadn't read are read at its next look.
+    MCSoloMissions::Game().Stop();
     MCFilesAhead::Forget();
     MCMatchMapCatalogue::Game().Finish();
     MCMusicAhead::LetGo();
     MCVideoMenu::Unprepare();
+    // Port-only (the Astra review's a8-1): the maps' own HD pictures' reads, which walk the archives, waited for.
+    MCHdArt::SettleMapPictures();
 
     // The archives let go of with what was kept from them, as the game session's end lets go of them.
     MCGameContext& context = MCGameContext::Current();
@@ -729,25 +782,50 @@ bool MCFanCampaign::Change(const std::optional<std::string>& id)
     SDL_Log("Campaign: the game's data changed to %s in %.1f ms",
             InPlay().has_value() ? InPlay()->Name.c_str() : "the game's own",
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+
+    // Its saves' folder couldn't be made (Play's log says why): the game's own data plays.
+    if (!changed)
+    {
+        say(std::format("{} can't keep its saves.", title));
+    }
+
     return changed;
 }
 
 MCScreenChange::MCPiece MCFanCampaign::ChangePiece(std::optional<std::string> id,
                                                    std::vector<MCScreenChange::MCPiece> then,
-                                                   std::function<void()> refused)
+                                                   std::function<void(const std::string&)> refused)
 {
+    const auto change = [id, then, refused]
+    {
+        std::string why;
+
+        if (Change(id, why))
+        {
+            MCScreenChange::RunNext(then);
+            return;
+        }
+
+        SDL_Log("Campaign: the change to %s refused; its load or start left undone",
+                id.has_value() ? id->c_str() : "the game's own data");
+        refused(why);
+    };
+
     return {.Part = ChangePart,
-            .Run = [id = std::move(id), then = std::move(then), refused = std::move(refused)]
+            .Run = [id = std::move(id), then = std::move(then), change]
             {
-                if (Change(id))
+                // Its data in play already: the rest at once, the screen shown still fading out live.
+                if (InPlayId() == id)
                 {
                     MCScreenChange::RunNext(then);
                     return;
                 }
 
-                SDL_Log("Campaign: the change to %s refused; its load or start left undone",
-                        id.has_value() ? id->c_str() : "the game's own data");
-                refused();
+                // Port-only (the Astra review's a3-6): the change once the screen is dark (or at once with no fade:
+                // none running, or a job that runs before its fade-out), the fade-out drawn live meanwhile.
+                MCScreenChange::RunNext(
+                    {{.Until = [] { return MCScreenChange::Phase() != MCScreenChange::MCPhase::Out; }},
+                     {.Part = ChangePart, .Run = change}});
             }};
 }
 
@@ -862,7 +940,7 @@ struct MCFanCampaign::MCReader::MCParts
             return;
         }
 
-        Archives = std::make_unique<MCFastFileSet>();
+        Archives = std::make_unique<MCFastFileSet>(ReaderOpenFiles);
 
         for (const std::string& name : Files.FindFiles(ArchivePattern))
         {

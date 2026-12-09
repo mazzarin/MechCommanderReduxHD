@@ -807,13 +807,14 @@ auto MCMover::CalcAttackChance(std::shared_ptr<MCGameObject> target, int32_t aim
 
     float gunnery = static_cast<float>(Pilot.lock()->Skills[SkillGunnery]);
 
-    if (MultiPlayer() == nullptr)
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The room and the door"): a co-op mission's too, at its host's.
+    if (MissionHasDifficulty())
     {
         if (GetAlignment() == HomeTeam()->Alignment)
         {
             gunnery = ApplyDifficultySkill(gunnery, 1);
         }
-        else if (MultiPlayer() == nullptr && GetAlignment() != HomeTeam()->Alignment)
+        else
         {
             gunnery = ApplyDifficultySkill(gunnery, 0);
         }

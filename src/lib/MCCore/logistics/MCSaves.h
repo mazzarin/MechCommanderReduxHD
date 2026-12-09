@@ -97,6 +97,13 @@ public:
         std::string OperationName;
         std::string MissionName;
         std::string Scenario;
+        /// <summary>
+        /// Port-only (the Astra review's a4-9): the maps <see cref="Scenario"/>'s and <see cref="OpensScenario"/>'s
+        /// mission files name (their Campaign blocks' MapFile), as the look read them, so a picture of either reads
+        /// neither file again; empty when not read.
+        /// </summary>
+        std::string Map;
+        std::string OpensMap;
         uint32_t ResourcePoints = 0;
         /// <summary>When its file was last written; 0 if that can't be told.</summary>
         SDL_Time Saved = 0;
@@ -145,6 +152,13 @@ public:
         /// <summary>Its briefing is missing or can't be read.</summary>
         NoBriefing,
         /// <summary>
+        /// Port-only (the Astra review's a4-3): its mission file names no script (its Script block's ScenarioScript),
+        /// which the load starts the mission with.
+        /// </summary>
+        NoScriptName,
+        /// <summary>Port-only (the Astra review's a4-3): its script is missing or can't be read.</summary>
+        NoScript,
+        /// <summary>
         /// Its briefing has no title in 1998's layout (starred lines under the dispatch's head) and ui/missions.json
         /// doesn't name it: it plays, named by the briefing's first heading, else by its file's name.
         /// </summary>
@@ -186,6 +200,11 @@ public:
         /// </summary>
         std::string Scenario;
         std::string Script;
+        /// <summary>
+        /// Port-only (the Astra review's a4-9): the map its mission file names (its Campaign block's MapFile), so its
+        /// page's picture reads the file no more; empty when its read stopped before it.
+        /// </summary>
+        std::string Map;
         uint32_t ResourcePoints = 0;
         /// <summary>The tons that drop (its mission's MaxTonnage).</summary>
         int32_t Tons = 0;
@@ -369,6 +388,18 @@ public:
     static MCSave Unsaved(MCCampaign campaign, int32_t mission, uint32_t points);
 
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): a co-op campaign's mission as HOST GAME and LOAD
+    /// GAME name it: the release's own <paramref name="campaign"/>'s scenario <paramref name="mission"/> (a co-op copy's
+    /// MCCoopCampaign::Mission), or with none the one its start file opens on (a new co-op campaign's first), named
+    /// from the game's own data whichever plays (the main menu holds a fan campaign's). Unread (its Read false) when its
+    /// data names no such mission.
+    /// </summary>
+    static MCSave ReleaseMission(MCCampaign campaign, std::optional<int32_t> mission);
+
+    /// <summary>Port-only (Redux HD): a file's time <paramref name="written"/> (its last write), as SDL tells time.</summary>
+    static SDL_Time TimeOf(std::filesystem::file_time_type written);
+
+    /// <summary>
     /// Whether <paramref name="name"/> can name a save's file on every system the game runs on: not empty or blank, no
     /// folder, drive or control character in it, not ending in a dot or a space, and not a name Windows keeps for a
     /// device (CON, PRN, AUX, NUL, COM0-9, LPT0-9, with or without an extension).
@@ -478,6 +509,8 @@ private:
     /// none when it has none.
     /// </summary>
     static std::string FirstOf(const std::vector<MCScenario>& scenarios);
+    /// <summary>Its place in <paramref name="scenarios"/> (<see cref="FirstOf"/>'s); none when there are none.</summary>
+    static std::optional<size_t> FirstAt(const std::vector<MCScenario>& scenarios);
 
     /// <summary>
     /// Port-only (CAMPAIGNS' page): marks the one of <paramref name="scenarios"/> that <paramref name="campaign"/>'s start
@@ -492,6 +525,8 @@ private:
     {
         std::string Operation;
         std::string Mission;
+        /// <summary>Port-only (the Astra review's a4-9): the map its mission file names; empty when it names none.</summary>
+        std::string Map;
     };
 
     /// <summary>
@@ -625,6 +660,13 @@ private:
     /// </summary>
     void NameMission(MCSave& save, const MCScenario& scenario);
     void NameMission(MCSave& save, const MCScenario& scenario, const MCLookedCampaign& data);
+    /// <summary>What mission file <paramref name="scenario"/> of <paramref name="data"/>'s campaign names, read once.</summary>
+    const MCNamed& NamedOf(const std::string& scenario, const MCLookedCampaign& data);
+    /// <summary>
+    /// <paramref name="campaign"/>'s scenario <paramref name="mission"/> of <paramref name="data"/>'s campaign as a save
+    /// unwritten would show it, with <paramref name="points"/> RP (<see cref="Unsaved"/>, <see cref="ReleaseMission"/>).
+    /// </summary>
+    MCSave Named(MCCampaign campaign, int32_t mission, uint32_t points, const MCLookedCampaign& data);
     /// <summary>
     /// <paramref name="save"/> told from its <paramref name="settings"/>: its campaign, mission and points, from
     /// <paramref name="data"/>'s campaign; a removed package's by its name's numbers alone.

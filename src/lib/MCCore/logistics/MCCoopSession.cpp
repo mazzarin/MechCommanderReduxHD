@@ -1,0 +1,2286 @@
+#include "stdafx.h"
+#include "logistics/MCCoopSession.h"
+#include "lib/MCFatal.h"
+#include "lib/MCFile.h"
+#include "lib/MCPacketFile.h"
+#include "lib/MCRandomId.h"
+#include "lib/MCSha256.h"
+#include "linkup/MCFidpPlayer.h"
+#include "linkup/MCSessionManager.h"
+#include "logistics/MCCoopOrders.h"
+#include "logistics/MCDeploy.h"
+#include "logistics/MCMechBay.h"
+#include "logistics/MCMissionLogisticsBridge.h"
+#include "logistics/MCPurPilotList.h"
+#include "main/MCGamePaths.h"
+#include "main/MCInventoryList.h"
+#include "main/MCLogMech.h"
+#include "main/MCLogMechList.h"
+#include "main/MCLogWarriorList.h"
+#include "main/MCPrefs.h"
+#include "main/MCSystemConfig.h"
+#include "mission/MCCoopIds.h"
+#include "mission/MCMission.h"
+#include "mission/MCMissionResults.h"
+#include "mission/MCScenario.h"
+#include "network/MCInternetCopy.h"
+#include "network/MCMultiPlayer.h"
+#include "object/MCBattleMech.h"
+#include "object/MCForces.h"
+#include "object/MCMasterComponent.h"
+#include "object/MCMechWarrior.h"
+#include "object/MCTeam.h"
+#include "platform/MCFileSystem.h"
+
+#ifndef SODIUM_STATIC
+#define SODIUM_STATIC 1
+#endif
+#include <sodium/core.h>
+#include <sodium/crypto_sign_ed25519.h>
+#include <sodium/utils.h>
+
+static_assert(MCCoopCampaign::MostSeats == MCCoopMostSeats);
+static_assert(sizeof(MCMPCoopKey) == crypto_sign_ed25519_PUBLICKEYBYTES);
+static_assert(sizeof(MCCoopSignature) == crypto_sign_ed25519_BYTES);
+static_assert(sizeof(MCSha256::MCDigest) == crypto_sign_ed25519_SEEDBYTES);
+
+namespace
+{
+    /// <summary>What a copy's seat key pair is made from, before its seat secret (MCCoopSeatSecret) and the campaign's id.</summary>
+    constexpr std::string_view SeatKeyLabel = "Redux HD co-op seat ";
+    /// <summary>
+    /// What a room's host signs before the campaign's id and the room's nonce, and a guest's ask before those and the
+    /// host's key: each its own, so neither signature passes for the other.
+    /// </summary>
+    constexpr std::string_view RoomLabel = "Redux HD co-op room ";
+    constexpr std::string_view AskLabel = "Redux HD co-op seat ask ";
+    /// <summary>How much of a seat's key the log says: enough to tell two apart.</summary>
+    constexpr size_t LoggedKey = 8;
+
+    /// <summary>libsodium set up, once, as it asks before its first use.</summary>
+    void SodiumReady()
+    {
+        static const bool ready = sodium_init() >= 0;
+        Assert(ready, 0, " MCCoopSession: libsodium couldn't start ");
+    }
+
+    /// <summary>
+    /// A copy's seat key pair in a campaign (MCCoopSeatKey's), made from the SHA-256 of the label, the copy's seat secret
+    /// and the campaign's id; what it's made from and its private half wiped as they go.
+    /// </summary>
+    class MCSeatPair
+    {
+    public:
+        MCSeatPair(std::string_view campaignId, std::string_view secret)
+        {
+            SodiumReady();
+            std::string made = std::format("{}{} {}", SeatKeyLabel, secret, campaignId);
+            MCSha256::MCDigest seed = MCSha256::Of(made);
+            crypto_sign_ed25519_seed_keypair(_Public.data(), _Secret.data(), seed.data());
+            sodium_memzero(made.data(), made.size());
+            sodium_memzero(seed.data(), seed.size());
+        }
+
+        ~MCSeatPair() { sodium_memzero(_Secret.data(), _Secret.size()); }
+
+        MCSeatPair(const MCSeatPair&) = delete;
+        MCSeatPair& operator=(const MCSeatPair&) = delete;
+
+        /// <summary>The public half, spelled as MCCoopIsKey's.</summary>
+        std::string Key() const { return MCSha256::Hex(_Public); }
+
+        /// <summary><paramref name="text"/>'s signature by the private half.</summary>
+        MCCoopSignature Sign(std::string_view text) const
+        {
+            MCCoopSignature signature{};
+            crypto_sign_ed25519_detached(signature.data(), nullptr, reinterpret_cast<const unsigned char*>(text.data()),
+                                         text.size(), _Secret.data());
+            return signature;
+        }
+
+    private:
+        MCMPCoopKey _Public{};
+        std::array<unsigned char, crypto_sign_ed25519_SECRETKEYBYTES> _Secret{};
+    };
+
+    /// <summary>Whether <paramref name="signature"/> is key <paramref name="key"/>'s (MCCoopIsKey's) of <paramref name="text"/>.</summary>
+    bool SignedBy(std::string_view key, std::string_view text, const MCCoopSignature& signature)
+    {
+        SodiumReady();
+        const std::optional<MCSha256::MCDigest> wire = MCCoopIsKey(key) ? MCSha256::FromHex(key) : std::nullopt;
+        return wire.has_value() && crypto_sign_ed25519_verify_detached(
+                                       signature.data(), reinterpret_cast<const unsigned char*>(text.data()),
+                                       text.size(), wire->data()) == 0;
+    }
+
+    /// <summary>What a room's host signs: its campaign and nonce.</summary>
+    std::string RoomText(std::string_view campaignId, std::string_view nonce)
+    {
+        return std::format("{}{} {}", RoomLabel, campaignId, nonce);
+    }
+
+    /// <summary>What a guest's ask signs: the room's campaign and nonce, its host's key, and the guest's player there.</summary>
+    std::string AskText(std::string_view campaignId, std::string_view nonce, std::string_view hostKey, uint32_t player)
+    {
+        return std::format("{}{} {} {} {}", AskLabel, campaignId, nonce, hostKey, player);
+    }
+
+    /// <summary>The host's place on the co-op room's team, as CAMPAIGNS' co-op HOST GAME puts it there: the first.</summary>
+    constexpr int8_t HostPlace = 0;
+
+    /// <summary>This game's player's id in the session.</summary>
+    uint32_t OwnId()
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+        return game != nullptr && game->SessionManager != nullptr ? game->SessionManager->MyPlayerID : 0;
+    }
+
+    /// <summary>This game's player's name in the session (what the others see), else the one it asked to play under.</summary>
+    std::string OwnName()
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+        if (game == nullptr)
+        {
+            return {};
+        }
+
+        const std::shared_ptr<MCFidpPlayer> player =
+            game->SessionManager != nullptr ? game->SessionManager->MyPlayer() : nullptr;
+        return player != nullptr ? player->Name : game->PlayerName;
+    }
+
+    /// <summary><paramref name="text"/>'s bytes and length, for a log line's %.*s.</summary>
+    int Length(std::string_view text)
+    {
+        return static_cast<int>(text.size());
+    }
+
+    /// <summary>The words a log line says <paramref name="answer"/> in.</summary>
+    std::string_view AnswerWords(MCCoopAnswer answer)
+    {
+        switch (answer)
+        {
+            case MCCoopAnswer::Done:
+                return "done";
+            case MCCoopAnswer::NotThere:
+                return "not there (its view behind)";
+            case MCCoopAnswer::Refused:
+                return "refused";
+            case MCCoopAnswer::None:
+                break;
+        }
+
+        return "no order";
+    }
+
+    /// <summary>A drop place holding no unit.</summary>
+    constexpr MCLogistics::DeploySlot NoUnit = {.Unit = -1, .Vehicle = -1};
+
+    /// <summary>Whether drop place <paramref name="place"/> holds a unit.</summary>
+    bool Filled(const MCLogistics::DeploySlot& place)
+    {
+        return place.Unit >= 0 || place.Vehicle >= 0;
+    }
+
+    /// <summary>
+    /// The places <paramref name="before"/> filled that <paramref name="logistics"/>'s drop no longer does, told to the
+    /// other games as emptied (each held this game's unit there).
+    /// </summary>
+    void TellEmptied(const MCLogistics& logistics, const MCCoopDrop& before)
+    {
+        for (size_t lance = 0; lance < MCLogistics::NumLances; lance++)
+        {
+            for (size_t place = 0; place < MCLogistics::LanceSlots; place++)
+            {
+                if (Filled(before[lance][place]) && !Filled(logistics.DeploySlots[lance][place]))
+                {
+                    logistics.SendRemoveForceMessage(static_cast<int>(lance), static_cast<int>(place));
+                }
+            }
+        }
+    }
+
+    /// <summary>Port-only (the workspace's SPEC-coop.md, "Joining"): <paramref name="company"/> as the room shows it.</summary>
+    MCCoopStock StockOf(const MCCoopCompany& company)
+    {
+        const auto mechs = [](const std::unique_ptr<MCLogMechList>& list)
+        { return list != nullptr ? list->GetMechCount() : 0; };
+        const auto pilots = [](const std::unique_ptr<MCLogWarriorList>& list)
+        { return list != nullptr ? list->GetWarriorCount() : 0; };
+        return {.Mechs = static_cast<uint16_t>(mechs(company.ForceMechList) + mechs(company.MechList)),
+                .Pilots = static_cast<uint16_t>(pilots(company.AssignedWarriorList) + pilots(company.WarriorList)),
+                .Points = company.ResourcePoints};
+    }
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "The room and the door"): this game's Preferences' difficulty as a co-op
+    /// table carries it: a PREFS value past them plays as the default (MCSettingsModel's DIFFICULTY).
+    /// </summary>
+    uint8_t OwnDifficulty()
+    {
+        return static_cast<uint8_t>(
+            GameDifficulty >= 0 && GameDifficulty < MCCoopDifficulties ? GameDifficulty : MCPrefsDefaults::Difficulty);
+    }
+
+    /// <summary>The room's start checked again (a player seated, or sent the save), when the room is up.</summary>
+    void CheckRoom()
+    {
+        if (const std::shared_ptr<MCLogistics> logistics = GlobalLog(); logistics != nullptr && logistics->Room.Made())
+        {
+            logistics->Room.CheckGoodToGo();
+        }
+    }
+
+    /// <summary><paramref name="mech"/>'s engine damage (0 with no engine), as MCLogMech::TakeArrivalState reads it.</summary>
+    uint8_t EngineHits(const MCLogMech& mech)
+    {
+        if (mech.Inventory == nullptr)
+        {
+            return 0;
+        }
+
+        const std::shared_ptr<MCLogInventoryStat> engine = MCMechBay::EngineOf(mech);
+        return engine != nullptr ? engine->Hits : 0;
+    }
+
+    /// <summary>
+    /// A 'Mech of a seat as it stood: where (the force's list or the spares', its row), its file and damage, and the
+    /// damage it arrived with (MCLogMech::Arrived).
+    /// </summary>
+    struct MCMechWas
+    {
+        bool Force = true;
+        size_t Row = 0;
+        std::string File;
+        std::array<int32_t, MCLogMech::NumArmorLocations> Armor{};
+        std::array<int32_t, MCLogMech::NumBodyLocations> Internals{};
+        uint8_t EngineHits = 0;
+        MCLogMech::ArrivalState Arrived;
+        bool Taken = false;
+
+        MCMechWas(const MCLogMech& mech, bool force, size_t row)
+            : Force(force), Row(row), File(mech.FileName), EngineHits(::EngineHits(mech)), Arrived(mech.Arrived)
+        {
+            std::ranges::transform(mech.Armor, Armor.begin(), &MCLogMech::ArmorPoints::CurArmor);
+            std::ranges::transform(mech.Internals, Internals.begin(), &MCLogMech::ArmorPoints::CurArmor);
+        }
+
+        /// <summary>Whether <paramref name="mech"/> is of its file, its armour and engine as this was.</summary>
+        bool Alike(const MCLogMech& mech) const
+        {
+            const MCMechWas now(mech, Force, Row);
+            return File == now.File && Armor == now.Armor && Internals == now.Internals && EngineHits == now.EngineHits;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="mech"/> could be this one mended or refitted: of its file, nothing it arrived with past
+        /// what it has (the planning only mends, and the sliders take back no further than it).
+        /// </summary>
+        bool CouldBe(const MCLogMech& mech) const
+        {
+            const auto under = [](const auto& was, const auto& now)
+            {
+                return std::ranges::equal(was, now, [](int32_t arrived, const MCLogMech::ArmorPoints& points)
+                                          { return arrived <= points.CurArmor; });
+            };
+
+            return File == mech.FileName && under(Arrived.Armor, mech.Armor) &&
+                   under(Arrived.Internals, mech.Internals) && Arrived.EngineHits >= ::EngineHits(mech);
+        }
+    };
+
+    /// <summary>The 'Mechs of <paramref name="company"/> as they stand, the force's first.</summary>
+    std::vector<MCMechWas> MechsOf(const MCCoopCompany& company)
+    {
+        std::vector<MCMechWas> mechs;
+
+        for (const auto& [list, force] :
+             {std::pair{company.ForceMechList.get(), true}, std::pair{company.MechList.get(), false}})
+        {
+            for (size_t row = 0; list != nullptr && row < list->Mechs.size(); row++)
+            {
+                mechs.emplace_back(*list->Mechs[row], force, row);
+            }
+        }
+
+        return mechs;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): the damage each 'Mech of <paramref
+    /// name="before"/> arrived with (MCLogMech::Arrived: where its repair sliders take back to) given to the same 'Mech in
+    /// <paramref name="after"/>, the seat read again from its image during the planning, whose 'Mechs took the damage
+    /// they were read with: single player's keep theirs the whole visit, so a repair is taken back, refunded, until the
+    /// mission. The same 'Mech is the nearest alike in its list (MCMechWas::Alike), else (mended or refitted) the nearest
+    /// it could be (MCMechWas::CouldBe), never one its arrival would mend; one found in neither (bought) keeps what it was
+    /// read with. The host's copy of a guest's seat and the guest's own seat find them from the same seat before and
+    /// after an order, so alike.
+    /// </summary>
+    void KeepArrivals(std::vector<MCMechWas> before, const MCCoopCompany& after)
+    {
+        struct MCMechNow
+        {
+            MCLogMech& Mech;
+            bool Force = true;
+            size_t Row = 0;
+            bool Found = false;
+        };
+
+        std::vector<MCMechNow> now;
+
+        for (const auto& [list, force] :
+             {std::pair{after.ForceMechList.get(), true}, std::pair{after.MechList.get(), false}})
+        {
+            for (size_t row = 0; list != nullptr && row < list->Mechs.size(); row++)
+            {
+                now.push_back({.Mech = *list->Mechs[row], .Force = force, .Row = row});
+            }
+        }
+
+        const auto give = [&](const auto& same)
+        {
+            for (MCMechNow& mech : now)
+            {
+                MCMechWas* found = nullptr;
+                std::pair<bool, size_t> nearest;
+
+                for (MCMechWas& was : before)
+                {
+                    const std::pair<bool, size_t> apart{was.Force != mech.Force,
+                                                        was.Row > mech.Row ? was.Row - mech.Row : mech.Row - was.Row};
+
+                    if (!mech.Found && !was.Taken && same(was, mech.Mech) && (found == nullptr || apart < nearest))
+                    {
+                        found = &was;
+                        nearest = apart;
+                    }
+                }
+
+                if (found != nullptr)
+                {
+                    mech.Mech.Arrived = found->Arrived;
+                    mech.Found = found->Taken = true;
+                }
+            }
+        };
+
+        give([](const MCMechWas& was, const MCLogMech& mech) { return was.Alike(mech) && was.CouldBe(mech); });
+        give([](const MCMechWas& was, const MCLogMech& mech) { return was.CouldBe(mech); });
+    }
+}
+
+std::string MCCoopSeatKey(std::string_view campaignId, std::string_view secret)
+{
+    return MCSeatPair(campaignId, secret).Key();
+}
+
+std::string MCCoopSeatKey(std::string_view campaignId)
+{
+    return MCCoopSeatKey(campaignId, MCCoopSeatSecret());
+}
+
+void MCCoopSignTable(MCCoopSeatTable& table, std::string_view nonce, std::string_view secret)
+{
+    const MCSeatPair pair(table.CampaignId, secret);
+    table.Nonce = nonce;
+    table.HostKey = pair.Key();
+    table.HostSignature = pair.Sign(RoomText(table.CampaignId, table.Nonce));
+}
+
+bool MCCoopTableSigned(const MCCoopSeatTable& table)
+{
+    return SignedBy(table.HostKey, RoomText(table.CampaignId, table.Nonce), table.HostSignature);
+}
+
+bool MCCoopAsksIn(const MCCoopSeatTable& table, std::span<const uint8_t> kept)
+{
+    if (!MCCoopTableSigned(table))
+    {
+        return false;
+    }
+
+    // A copy older than the room's may predate the host's seat.
+    const std::expected<MCCoopCopy, std::string> facts =
+        kept.empty() ? std::unexpected(std::string()) : MCCoopCampaign::Facts(kept);
+    return !facts.has_value() || facts->Id != table.CampaignId || facts->Serial < table.Serial ||
+           MCCoopCampaign::Keeps(kept, table.HostKey);
+}
+
+MCCoopSeatAsk MCCoopSignedAsk(const MCCoopSeatTable& table, std::string_view secret, std::string_view name,
+                              uint32_t player)
+{
+    const MCSeatPair pair(table.CampaignId, secret);
+    return {.Key = pair.Key(),
+            .Signature = pair.Sign(AskText(table.CampaignId, table.Nonce, table.HostKey, player)),
+            .Name = std::string(name)};
+}
+
+bool MCCoopAskSigned(const MCCoopSeatAsk& ask, std::string_view campaignId, std::string_view nonce,
+                     std::string_view hostKey, uint32_t player)
+{
+    return SignedBy(ask.Key, AskText(campaignId, nonce, hostKey, player), ask.Signature);
+}
+
+MCOptionalRef<MCCoopSession> MCCoopSession::Current()
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    return game != nullptr ? MCOptionalOf(game->CoopSession) : std::nullopt;
+}
+
+bool MCCoopSession::Playing()
+{
+    const MCOptionalRef<MCCoopSession> session = Current();
+    return session.has_value() && !session->get().Campaign.Id.empty() && MCCoopIds::Played();
+}
+
+MCOptionalRef<MCCoopSession> MCCoopSession::Make(bool hosting)
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game == nullptr)
+    {
+        return std::nullopt;
+    }
+
+    if (game->CoopSession == nullptr)
+    {
+        game->CoopSession = std::make_shared<MCCoopSession>();
+        game->CoopSession->Hosting = hosting;
+    }
+
+    return MCOptionalOf(game->CoopSession);
+}
+
+bool MCCoopSession::HostNew(std::string_view startFile)
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game == nullptr || !game->IsHost || GlobalLog() == nullptr)
+    {
+        SDL_Log("Co-op: a new campaign (%.*s) is hosted by a room's host alone", Length(startFile), startFile.data());
+        return false;
+    }
+
+    // Its id first: this game's seat is kept by its key in it.
+    MCCoopCampaign campaign;
+    campaign.Id = MCRandomId();
+
+    if (!campaign.Seat(MCCoopSeatKey(campaign.Id), OwnName(), OwnId()).has_value() || !campaign.DealStart(startFile))
+    {
+        SDL_Log("Co-op: a new campaign's start file %.*s wasn't dealt", Length(startFile), startFile.data());
+        return false;
+    }
+
+    // A new campaign: whatever the room hosted before goes.
+    game->CoopSession = std::make_shared<MCCoopSession>();
+    MCCoopSession& session = *game->CoopSession;
+    session.Hosting = true;
+    session._StartFile = startFile;
+    session._Fresh = true;
+    session.Campaign = std::move(campaign);
+    SDL_Log("Co-op: new campaign %s hosted from %.*s", session.Campaign.Id.c_str(), Length(startFile),
+            startFile.data());
+    return session.Commit() && session.ChooseMission();
+}
+
+bool MCCoopSession::HostKept(std::string_view id)
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game == nullptr || !game->IsHost || GlobalLog() == nullptr)
+    {
+        SDL_Log("Co-op: a kept campaign (%.*s) is hosted by a room's host alone", Length(id), id.data());
+        return false;
+    }
+
+    const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(id);
+
+    if (!kept.has_value())
+    {
+        SDL_Log("Co-op: campaign %.*s isn't hosted: %s", Length(id), id.data(), kept.error().c_str());
+        return false;
+    }
+
+    std::expected<MCCoopCampaign, std::string> campaign = MCCoopCampaign::FromImage(*kept);
+
+    if (!campaign.has_value())
+    {
+        return false;
+    }
+
+    game->CoopSession = std::make_shared<MCCoopSession>();
+    MCCoopSession& session = *game->CoopSession;
+    session.Hosting = true;
+    session._Save = *kept;
+    session.Campaign = std::move(*campaign);
+    session._CopySaved = MCCoopCampaign::CopySaved(id);
+
+    if (!session.Campaign.Seat(MCCoopSeatKey(session.Campaign.Id), OwnName(), OwnId()).has_value())
+    {
+        SDL_Log("Co-op: campaign %s has no seat for this game", session.Campaign.Id.c_str());
+        return false;
+    }
+
+    SDL_Log("Co-op: kept campaign %s hosted at serial %u", session.Campaign.Id.c_str(), session.Campaign.Serial);
+    return session.Commit() && session.ChooseMission();
+}
+
+bool MCCoopSession::HostInRoom(std::string_view startFile, const std::optional<std::string>& kept)
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    if (game == nullptr || !game->IsHost || logistics == nullptr || !logistics->Room.Made())
+    {
+        const std::string_view hosted = kept.has_value() ? std::string_view(*kept) : startFile;
+        SDL_Log("Co-op: HOST GAME's co-op campaign (%.*s) waits for a room this game hosts", Length(hosted),
+                hosted.data());
+        return false;
+    }
+
+    // The co-op room's players on one side, this game's in the first place.
+    logistics->Room.Assign(OwnId(), MCRoomModel::Team1, HostPlace);
+    return kept.has_value() ? HostKept(*kept) : HostNew(startFile);
+}
+
+bool MCCoopSession::ChooseMission()
+{
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    const std::shared_ptr<MCMission> mission = Mission();
+
+    if (logistics == nullptr || mission == nullptr || Campaign.Mission < 0 ||
+        static_cast<size_t>(Campaign.Mission) >= mission->Scenarios.size())
+    {
+        SDL_Log("Co-op: campaign %s's mission %d isn't one its campaign plays", Campaign.Id.c_str(), Campaign.Mission);
+        return false;
+    }
+
+    const std::string& name = mission->Scenarios[static_cast<size_t>(Campaign.Mission)];
+
+    if (!logistics->Room.ChooseCoopMission(name))
+    {
+        SDL_Log("Co-op: campaign %s's mission %s couldn't be chosen in the room", Campaign.Id.c_str(), name.c_str());
+        return false;
+    }
+
+    // Every player in the room told the seats again.
+    _Told.clear();
+    return true;
+}
+
+bool MCCoopSession::Commit()
+{
+    std::expected<std::vector<uint8_t>, std::string> save = MakeSave();
+
+    // A save that changed (a seat's player, a new deal) is a newer one.
+    if (save.has_value() && !_Save.empty() && *save != _Save)
+    {
+        Campaign.Serial++;
+        save = MakeSave();
+    }
+
+    if (!save.has_value())
+    {
+        SDL_Log("Co-op: campaign %s's save wasn't made: %s", Campaign.Id.c_str(), save.error().c_str());
+        return false;
+    }
+
+    std::expected<std::vector<std::vector<uint8_t>>, std::string> images = MCCoopCampaign::SeatImages(*save);
+
+    if (!images.has_value())
+    {
+        return false;
+    }
+
+    _Save = std::move(*save);
+    SeatImages = std::move(*images);
+    // (A refusal or a disk that didn't take it is logged; the session goes on with the save it holds.)
+    MCCoopCampaign::KeepCopy(_Save);
+    return true;
+}
+
+void MCCoopSession::Share()
+{
+    SendTable();
+
+    for (const auto& [player, guest] : _Guests)
+    {
+        if (Campaign.SeatOf(player).has_value() && guest.Serial != Campaign.Serial)
+        {
+            SendSave(player);
+        }
+    }
+
+    CheckRoom();
+}
+
+void MCCoopSession::SendTable()
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game == nullptr || game->SessionManager == nullptr)
+    {
+        return;
+    }
+
+    _Table = TableNow();
+    game->SendCoopSeats(_Table);
+    Reweigh();
+}
+
+MCCoopSeatTable MCCoopSession::TableNow()
+{
+    // Each seat's company as the campaign holds it (this game's out of GlobalLog() while it's in).
+    const MCOwnSeatOut out(*this);
+    MCCoopSeatTable table{.CampaignId = Campaign.Id,
+                          .Serial = Campaign.Serial,
+                          .CopyPlayer = _Fresh ? 0 : OwnId(),
+                          .CopySaved = _Fresh ? 0 : _CopySaved,
+                          .Planet = static_cast<uint8_t>(std::clamp<int32_t>(Campaign.Planet, 0, MCCoopPlanets - 1)),
+                          .Mission = static_cast<uint16_t>(
+                              std::clamp<int32_t>(Campaign.Mission, 0, std::numeric_limits<uint16_t>::max())),
+                          .Difficulty = OwnDifficulty()};
+    const MCCoopSeatTable& signedBy = Signed();
+    table.Nonce = signedBy.Nonce;
+    table.HostKey = signedBy.HostKey;
+    table.HostSignature = signedBy.HostSignature;
+
+    for (const MCCoopSeat& seat : Campaign.Seats)
+    {
+        table.Rows.push_back(
+            {.Name = seat.Name, .Player = seat.Player, .Present = seat.Present, .Stock = StockOf(seat.Company)});
+    }
+
+    if (Campaign.Seats.size() < MCCoopCampaign::MostSeats)
+    {
+        table.Opening = Campaign.Openings.empty() ? MCCoopStock{} : StockOf(Campaign.Openings.front());
+    }
+
+    return table;
+}
+
+const MCCoopSeatTable& MCCoopSession::Signed()
+{
+    // Signed again only when the campaign or the room changes: the room's screen asks for the table every frame.
+    if (_Signed.CampaignId != Campaign.Id || _Signed.Nonce != _Nonce)
+    {
+        _Signed = {.CampaignId = Campaign.Id};
+        MCCoopSignTable(_Signed, _Nonce, MCCoopSeatSecret());
+    }
+
+    return _Signed;
+}
+
+MCCoopSeatTable MCCoopSession::TableShown()
+{
+    return Hosting && !Campaign.Id.empty() ? TableNow() : _Table;
+}
+
+std::optional<int32_t> MCCoopSession::PlayedDifficulty()
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || current->get()._Table.CampaignId.empty())
+    {
+        return std::nullopt;
+    }
+
+    return current->get()._Table.Difficulty;
+}
+
+bool MCCoopSession::SeatPlayer(uint32_t player, size_t seat)
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || !current->get().Hosting || current->get().Campaign.Id.empty())
+    {
+        SDL_Log("Co-op: player %u isn't seated in seat %zu: this game hosts no co-op campaign", player, seat);
+        return false;
+    }
+
+    MCCoopSession& session = *current;
+    const size_t seats = session.Campaign.Seats.size();
+    const auto guest = session._Guests.find(player);
+    const bool sitting = session.Campaign.SeatOf(player).has_value();
+
+    // One seated moves (whoever had the seat taking theirs); one waiting sits by the key it asked with.
+    const bool seated = sitting ? session.Campaign.MoveSeat(player, seat)
+                        : guest != session._Guests.end()
+                            ? session.Campaign.SeatAt(guest->second.Key, guest->second.Name, player, seat)
+                            : false;
+
+    if (!seated)
+    {
+        SDL_Log("Co-op: player %u isn't seated in seat %zu of campaign %s (%zu seats): %s", player, seat,
+                session.Campaign.Id.c_str(), seats,
+                sitting || guest != session._Guests.end() ? "that seat isn't one it can take"
+                                                          : "it hasn't asked for a seat");
+        return false;
+    }
+
+    SDL_Log("Co-op: the host seated player %u in seat %zu of campaign %s", player, seat, session.Campaign.Id.c_str());
+
+    // A new campaign before its first planning: dealt again among its seats.
+    if (session._Fresh && session.Campaign.Seats.size() > seats && !session.Deal())
+    {
+        return false;
+    }
+
+    if (session.Commit())
+    {
+        session.Share();
+    }
+
+    return true;
+}
+
+void MCCoopSession::SendSave(uint32_t player)
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game == nullptr || game->SessionManager == nullptr || _Save.empty())
+    {
+        return;
+    }
+
+    SDL_Log("Co-op: campaign %s's save (serial %u, %zu bytes) sent to player %u", Campaign.Id.c_str(), Campaign.Serial,
+            _Save.size(), player);
+    game->SendCoopSave(player, {.CampaignId = Campaign.Id, .Serial = Campaign.Serial}, _Save);
+    _Guests[player].Serial = Campaign.Serial;
+}
+
+void MCCoopSession::SendSeatState(size_t seat, uint16_t order, MCCoopAnswer answer)
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game == nullptr || game->SessionManager == nullptr || seat >= SeatImages.size())
+    {
+        return;
+    }
+
+    Revision++;
+    game->SendCoopSeatState({.CampaignId = Campaign.Id,
+                             .Serial = Campaign.Serial,
+                             .Revision = Revision,
+                             .Order = order,
+                             .Seat = static_cast<uint8_t>(seat),
+                             .Answer = answer},
+                            SeatImages[seat]);
+    Reweigh();
+}
+
+void MCCoopSession::Weigh(int32_t tons)
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value())
+    {
+        return;
+    }
+
+    current->get().MissionTons = tons;
+    current->get().Reweigh();
+}
+
+void MCCoopSession::Reweigh()
+{
+    if (MissionTons <= 0 || GlobalLog() == nullptr)
+    {
+        return;
+    }
+
+    const std::shared_ptr<MCLogistics> logistics = _SeatLogistics.lock();
+    std::vector<std::optional<float>> lightest;
+
+    for (size_t seat = 0; seat < Campaign.Seats.size(); seat++)
+    {
+        const MCCoopSeat& held = Campaign.Seats[seat];
+
+        if (!held.Present)
+        {
+            continue;
+        }
+
+        // This game's own seat is in the planning's logistics while it's in (PutOwnSeatIn).
+        if (OwnSeatIn == seat && logistics != nullptr)
+        {
+            lightest.push_back(MCCoopLightestDrop(*logistics->ForceMechList, *logistics->MechList,
+                                                  *logistics->ForceVehicleList, *logistics->VehicleList));
+        }
+        else
+        {
+            lightest.push_back(MCCoopLightestDrop(*held.Company.ForceMechList, *held.Company.MechList,
+                                                  *held.Company.ForceVehicleList, *held.Company.VehicleList));
+        }
+    }
+
+    const int32_t limit = MCCoopDropWeight(MissionTons, lightest);
+
+    if (limit == MaxDeployTonnage)
+    {
+        return;
+    }
+
+    SDL_Log("Co-op drop: the mission's %d tons with %zu players present: the drop's limit %d (was %d)", MissionTons,
+            lightest.size(), limit, MaxDeployTonnage);
+    MaxDeployTonnage = limit;
+    MCDeploy::TeamChanged();
+}
+
+void MCCoopSession::TendRoom()
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    if (!current.has_value() || !current->get().Hosting || current->get().Campaign.Id.empty() || logistics == nullptr)
+    {
+        return;
+    }
+
+    MCCoopSession& session = *current;
+    const uint32_t me = OwnId();
+    std::set<uint32_t> there;
+
+    for (const MCRoomModel::MCSeat& seat : logistics->Room.Seats)
+    {
+        if (seat.Id != MCRoomModel::NoPlayer && seat.Id != me)
+        {
+            there.insert(seat.Id);
+        }
+    }
+
+    bool tell = false;
+    std::vector<uint32_t> gone;
+
+    for (const MCCoopSeat& seat : session.Campaign.Seats)
+    {
+        if (seat.Present && seat.Player != me && !there.contains(seat.Player))
+        {
+            gone.push_back(seat.Player);
+        }
+    }
+
+    // A player gone from the room: its seat kept for its key, away.
+    for (const uint32_t player : gone)
+    {
+        SDL_Log("Co-op: player %u left the room; seat %zu of campaign %s is kept for its key", player,
+                session.Campaign.SeatOf(player).value_or(0), session.Campaign.Id.c_str());
+
+        if (const std::optional<size_t> seat = session.Campaign.SeatOf(player); seat.has_value())
+        {
+            session.Drops.erase(*seat);
+        }
+
+        session.Campaign.Leave(player);
+        tell = true;
+    }
+
+    std::erase_if(session._Guests, [&there](const auto& guest) { return !there.contains(guest.first); });
+    std::erase_if(session._Told, [&there](uint32_t player) { return !there.contains(player); });
+
+    // A newcomer is told the seats; its game asks for its seat.
+    for (const uint32_t player : there)
+    {
+        tell = session._Told.insert(player).second || tell;
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): every player on the room's first team, as the co-op
+    // room's start wants them (one side, no one on the second team): a seat's place there means nothing.
+    for (const uint32_t player : there)
+    {
+        if (!std::ranges::contains(logistics->Room.Team1Players, player))
+        {
+            logistics->Room.JoinTeam(player, MCRoomModel::Team1);
+        }
+    }
+
+    // The host's difficulty changed in Preferences: told again, every game's in the mission.
+    tell = tell || (!session._Table.CampaignId.empty() && session._Table.Difficulty != OwnDifficulty());
+
+    if (tell)
+    {
+        session.SendTable();
+        CheckRoom();
+    }
+}
+
+bool MCCoopSession::EveryoneSeated(std::span<const uint32_t> players)
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || !current->get().Hosting)
+    {
+        return true;
+    }
+
+    const MCCoopSession& session = *current;
+    const uint32_t me = OwnId();
+    return std::ranges::all_of(players,
+                               [&](uint32_t player)
+                               {
+                                   if (player == MCRoomModel::NoPlayer || player == me)
+                                   {
+                                       return true;
+                                   }
+
+                                   const auto guest = session._Guests.find(player);
+                                   return session.Campaign.SeatOf(player).has_value() &&
+                                          guest != session._Guests.end() &&
+                                          guest->second.Serial == session.Campaign.Serial;
+                               });
+}
+
+std::optional<size_t> MCCoopSession::OwnSeat() const
+{
+    return Campaign.SeatOf(OwnId());
+}
+
+MCCoopSession::MCOwnSeatOut::MCOwnSeatOut(MCCoopSession& session) : _Session(session)
+{
+    if (_Session.OwnSeatIn.has_value() && *_Session.OwnSeatIn < _Session.Campaign.Seats.size())
+    {
+        _Logistics = _Session._SeatLogistics.lock();
+    }
+
+    if (_Logistics != nullptr)
+    {
+        _Session.Campaign.Seats[*_Session.OwnSeatIn].Company.SwapWith(*_Logistics);
+    }
+}
+
+MCCoopSession::MCOwnSeatOut::~MCOwnSeatOut()
+{
+    if (_Logistics != nullptr)
+    {
+        _Session.Campaign.Seats[*_Session.OwnSeatIn].Company.SwapWith(*_Logistics);
+    }
+}
+
+std::expected<std::vector<uint8_t>, std::string> MCCoopSession::MakeSave()
+{
+    const MCOwnSeatOut out(*this);
+    return Campaign.Image();
+}
+
+bool MCCoopSession::PutOwnSeatIn()
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    if (!current.has_value() || logistics == nullptr)
+    {
+        return false;
+    }
+
+    MCCoopSession& session = *current;
+    TakeOwnSeatOut();
+    const std::optional<size_t> own = session.OwnSeat();
+
+    if (!own.has_value() || *own >= session.SeatImages.size())
+    {
+        SDL_Log("Co-op: this game's player %u has no seat in campaign %s to plan with", OwnId(),
+                session.Campaign.Id.c_str());
+        return false;
+    }
+
+    // Its image read into a new company, which leaves the campaign's shop in the logistics (every seat's holds it).
+    std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(session.SeatImages[*own]);
+
+    if (!company.has_value())
+    {
+        SDL_Log("Co-op: seat %zu of campaign %s wasn't read to plan with: %s", *own, session.Campaign.Id.c_str(),
+                company.error().c_str());
+        return false;
+    }
+
+    session.Campaign.Seats[*own].Company = std::move(*company);
+    session.Campaign.Seats[*own].Company.SwapWith(*logistics);
+    session.OwnSeatIn = *own;
+    session._SeatLogistics = logistics;
+    session._Played = true;
+    // A planning's drops are its own: the other players' told again as they place their units.
+    session.Drops.clear();
+    // Its first planning begun, a new campaign is dealt no more.
+    session._Fresh = false;
+    MCDeploy::CountTons();
+    MCDeploy::Changed();
+    SDL_Log("Co-op: seat %zu of campaign %s (serial %u) is this game's to plan with", *own, session.Campaign.Id.c_str(),
+            session.Campaign.Serial);
+    return true;
+}
+
+void MCCoopSession::TakeOwnSeatOut()
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || !current->get().OwnSeatIn.has_value())
+    {
+        return;
+    }
+
+    MCCoopSession& session = *current;
+
+    // Taken out of the logistics it was put in (one gone took the seat's lists with it: the seat's image stays).
+    if (const std::shared_ptr<MCLogistics> logistics = session._SeatLogistics.lock(); logistics != nullptr)
+    {
+        session.Campaign.Seats[*session.OwnSeatIn].Company.SwapWith(*logistics);
+    }
+    else
+    {
+        SDL_Log("Co-op: seat %zu of campaign %s went with its logistics; its image is kept", *session.OwnSeatIn,
+                session.Campaign.Id.c_str());
+    }
+
+    session.OwnSeatIn.reset();
+    session._SeatLogistics.reset();
+    session.MissionTons = 0;
+}
+
+void MCCoopSession::TakeSeatAsk(uint32_t from, const MCCoopSeatAsk& ask)
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || !current->get().Hosting || current->get().Campaign.Id.empty() || from == OwnId())
+    {
+        SDL_Log("Co-op: player %u's ask for a seat dropped: this game hosts no co-op campaign", from);
+        return;
+    }
+
+    MCCoopSession& session = *current;
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the key seats its player only when it
+    // signed this room's campaign, nonce and host and the player that sent it: a key another player knows (every seat's
+    // is in the saves) seats no one, nor an ask made for another room or sent again by another player.
+    if (!MCCoopAskSigned(ask, session.Campaign.Id, session._Nonce, session.Signed().HostKey, from))
+    {
+        SDL_Log("Co-op: player %u (%s)'s ask for a seat in campaign %s dropped: its key (%.*s...) didn't sign it for "
+                "this room",
+                from, ask.Name.c_str(), session.Campaign.Id.c_str(), static_cast<int>(LoggedKey), ask.Key.c_str());
+        return;
+    }
+
+    MCGuest& guest = session._Guests[from];
+    guest.Key = ask.Key;
+    guest.Name = ask.Name;
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a newcomer to a campaign begun (its key holds no
+    // seat) waits, not in a seat, until the host seats them (SeatPlayer); a new campaign deals everyone in as they come,
+    // until its first planning.
+    if (!session._Fresh && !session.Campaign.KeptFor(guest.Key, from))
+    {
+        SDL_Log("Co-op: player %u (%s) waits for the host to seat them: campaign %s keeps no seat for its key "
+                "(%.*s...)",
+                from, ask.Name.c_str(), session.Campaign.Id.c_str(), static_cast<int>(LoggedKey), guest.Key.c_str());
+        session.SendTable();
+        CheckRoom();
+        return;
+    }
+
+    const size_t seats = session.Campaign.Seats.size();
+    const std::optional<size_t> seat = session.Campaign.Seat(guest.Key, ask.Name, from);
+
+    if (!seat.has_value())
+    {
+        SDL_Log("Co-op: player %u (%s) has no seat in campaign %s: its %zu seats are taken", from, ask.Name.c_str(),
+                session.Campaign.Id.c_str(), seats);
+        session.SendTable();
+        return;
+    }
+
+    SDL_Log("Co-op: player %u (%s) seated in seat %zu of campaign %s", from, ask.Name.c_str(), *seat,
+            session.Campaign.Id.c_str());
+
+    // A new campaign before its first planning: dealt again among its seats.
+    if (session._Fresh && session.Campaign.Seats.size() > seats && !session.Deal())
+    {
+        return;
+    }
+
+    if (session.Commit())
+    {
+        session.Share();
+    }
+}
+
+bool MCCoopSession::Deal()
+{
+    const std::string id = Campaign.Id;
+    const uint32_t serial = Campaign.Serial;
+
+    if (!Campaign.DealStart(_StartFile))
+    {
+        SDL_Log("Co-op: campaign %s's start file %s wasn't dealt again among %zu seats", id.c_str(), _StartFile.c_str(),
+                Campaign.Seats.size());
+        return false;
+    }
+
+    // The same campaign, dealt anew: its save newer (Commit).
+    Campaign.Id = id;
+    Campaign.Serial = serial;
+    SDL_Log("Co-op: campaign %s dealt again among %zu seats", id.c_str(), Campaign.Seats.size());
+    return true;
+}
+
+void MCCoopSession::TakeSavePiece(uint32_t from, MCCoopImagePiece piece)
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value())
+    {
+        SDL_Log("Co-op: player %u's save dropped: this game holds no co-op campaign", from);
+        return;
+    }
+
+    MCCoopSession& session = *current;
+    std::vector<uint8_t> whole;
+    MCCoopImageHead head;
+
+    switch (session._SavePieces[from].Take(std::move(piece), whole, head))
+    {
+        case MCCoopAssembly::MCTaken::More:
+            return;
+        case MCCoopAssembly::MCTaken::OutOfOrder:
+        {
+            SDL_Log("Co-op: a piece of player %u's save out of order; the save is dropped", from);
+            return;
+        }
+        case MCCoopAssembly::MCTaken::Whole:
+            break;
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the host's save is the one played.
+    if (session.Hosting)
+    {
+        SDL_Log("Co-op: player %u's save dropped: campaign %s's room plays this game's", from,
+                session.Campaign.Id.c_str());
+    }
+    else
+    {
+        session.TakeHostSave(whole);
+    }
+}
+
+bool MCCoopSession::TakeCampaign(MCCoopCampaign campaign, std::span<const uint8_t> save)
+{
+    std::expected<std::vector<std::vector<uint8_t>>, std::string> images = MCCoopCampaign::SeatImages(save);
+
+    if (!images.has_value())
+    {
+        return false;
+    }
+
+    if (!OwnSeatIn.has_value())
+    {
+        Campaign = std::move(campaign);
+        SeatImages = std::move(*images);
+        return true;
+    }
+
+    // A save taken while this game plans (the host's after a mission reaching a guest whose planning began first): its
+    // seat in the planning replaced by the save's, as a seat state's (ReplaceOwnSeat), if the save keeps it in its place.
+    const size_t own = *OwnSeatIn;
+
+    if (own >= campaign.Seats.size() || own >= images->size() || campaign.Seats[own].Key != Campaign.Seats[own].Key)
+    {
+        SDL_Log("Co-op: campaign %s's save (serial %u) isn't taken while its planning goes on: seat %zu isn't this "
+                "game's in it",
+                campaign.Id.c_str(), campaign.Serial, own);
+        return false;
+    }
+
+    std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage((*images)[own]);
+
+    if (!company.has_value())
+    {
+        SDL_Log(
+            "Co-op: campaign %s's save (serial %u) isn't taken while its planning goes on: seat %zu wasn't read: %s",
+            campaign.Id.c_str(), campaign.Serial, own, company.error().c_str());
+        return false;
+    }
+
+    // While the seat is in, its place in the campaign holds the logistics' own holdings, which the new campaign keeps.
+    MCCoopCompany held = std::move(Campaign.Seats[own].Company);
+    Campaign = std::move(campaign);
+    SeatImages = std::move(*images);
+    Campaign.Seats[own].Company = std::move(held);
+    ReplaceOwnSeat(std::move(*company), MCArrivals::Anew);
+    MCDeploy::Changed();
+    SDL_Log("Co-op: campaign %s's save (serial %u) taken during the planning: seat %zu's put in again",
+            Campaign.Id.c_str(), Campaign.Serial, own);
+    return true;
+}
+
+void MCCoopSession::TakeHostSave(std::span<const uint8_t> save)
+{
+    const std::expected<MCCoopCopy, std::string> facts = MCCoopCampaign::Facts(save);
+
+    if (!facts.has_value() || facts->Id != _Table.CampaignId)
+    {
+        SDL_Log("Co-op: the host's save dropped: it isn't the room's campaign %s's", _Table.CampaignId.c_str());
+        return;
+    }
+
+    std::expected<MCCoopCampaign, std::string> read = MCCoopCampaign::FromImage(save);
+
+    if (!read.has_value() || !TakeCampaign(std::move(*read), save))
+    {
+        return;
+    }
+
+    KeepHosts(save);
+    SeatAsTold();
+    SDL_Log("Co-op: the host's save of campaign %s taken, serial %u", Campaign.Id.c_str(), Campaign.Serial);
+}
+
+void MCCoopSession::KeepHosts(std::span<const uint8_t> save)
+{
+    // The room's first save from the host judges the copy kept: one as far on as it or further, and not it (perhaps a
+    // campaign played on apart: two copies of one serial may differ), is this game's own line.
+    if (!_KeptAhead.has_value())
+    {
+        const std::expected<MCCoopCopy, std::string> hosts = MCCoopCampaign::Facts(save);
+        const std::expected<std::vector<uint8_t>, std::string> kept =
+            hosts.has_value() ? MCCoopCampaign::ReadCopy(hosts->Id) : std::unexpected(hosts.error());
+        const std::expected<MCCoopCopy, std::string> keptFacts =
+            kept.has_value() ? MCCoopCampaign::Facts(*kept) : std::unexpected(kept.error());
+        _KeptAhead = keptFacts.has_value() && keptFacts->Serial >= hosts->Serial && !std::ranges::equal(*kept, save);
+
+        if (*_KeptAhead)
+        {
+            SDL_Log("Co-op: this game's copy of campaign %s (serial %u) is its own, as far on as the host's (%u) or "
+                    "further: the room plays the host's, this copy backed up before the host's takes its place",
+                    hosts->Id.c_str(), keptFacts->Serial, hosts->Serial);
+        }
+    }
+
+    // (A refusal or a disk that didn't take it is logged; the session goes on with the save it holds.) Before the
+    // planning, this game's own line stays as it is: a player who leaves the room keeps theirs. A backup not written
+    // is tried again with the next save.
+    if (_Played)
+    {
+        if (const MCCoopKept kept = MCCoopCampaign::KeepHostsCopy(save, *_KeptAhead);
+            kept == MCCoopKept::Kept || kept == MCCoopKept::NotNewer)
+        {
+            _KeptAhead = false;
+        }
+    }
+    else if (!*_KeptAhead)
+    {
+        MCCoopCampaign::KeepCopy(save);
+    }
+}
+
+void MCCoopSession::SeatAsTold()
+{
+    if (Campaign.Id != _Table.CampaignId)
+    {
+        return;
+    }
+
+    for (size_t seat = 0; seat < std::min(Campaign.Seats.size(), _Table.Rows.size()); seat++)
+    {
+        Campaign.Seats[seat].Present = _Table.Rows[seat].Present;
+        Campaign.Seats[seat].Player = _Table.Rows[seat].Player;
+    }
+
+    Reweigh();
+}
+
+void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
+{
+    const MCOptionalRef<MCCoopSession> current = Make(false);
+
+    if (!current.has_value() || current->get().Hosting)
+    {
+        SDL_Log("Co-op: a seat table dropped: this game hosts its own campaign");
+        return;
+    }
+
+    MCCoopSession& session = *current;
+
+    // Another campaign hosted: what was held of the last one goes.
+    if (table.CampaignId != session._Table.CampaignId && !session.OwnSeatIn.has_value())
+    {
+        session.Campaign = {};
+        session.SeatImages.clear();
+        session.Drops.clear();
+        session.Fielded.clear();
+        session._AskedIn.clear();
+    }
+
+    session._Table = table;
+    session.SeatAsTold();
+    const uint32_t me = OwnId();
+    const bool seated =
+        std::ranges::any_of(table.Rows, [me](const MCCoopSeatRow& row) { return row.Present && row.Player == me; });
+    const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(table.CampaignId);
+    const std::optional<MCCoopCopy> keptFacts =
+        kept.has_value() ? std::optional(MCCoopCampaign::Facts(*kept).value_or(MCCoopCopy{})) : std::nullopt;
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): asked once a room (its campaign, nonce
+    // and host: an ask answering the last room's table, which its host drops, is made again for the next); a room whose
+    // host this game can't trust is asked nothing. A new room, outside a planning, keeps the host's saves only as
+    // KeepHosts says, its copy kept judged anew.
+    const std::string room = std::format("{} {} {}", table.CampaignId, table.Nonce, table.HostKey);
+
+    if (room != session._KeepingIn && !session.OwnSeatIn.has_value())
+    {
+        session._KeepingIn = room;
+        session._Played = false;
+        session._KeptAhead.reset();
+    }
+
+    if (!seated && session._AskedIn != room &&
+        !MCCoopAsksIn(table, kept.has_value() ? std::span<const uint8_t>(*kept) : std::span<const uint8_t>()))
+    {
+        session._AskedIn = room;
+        SDL_Log("Co-op: no seat asked in campaign %s: %s", table.CampaignId.c_str(),
+                MCCoopTableSigned(table) ? "its room's host holds no seat in this game's copy"
+                                         : "its room's host didn't sign it");
+    }
+
+    if (!seated && session._AskedIn != room)
+    {
+        session._AskedIn = room;
+        const MCCoopSeatAsk ask = MCCoopSignedAsk(table, MCCoopSeatSecret(), OwnName(), me);
+        SDL_Log("Co-op: this game asks for a seat in campaign %s (its key %.*s...)", table.CampaignId.c_str(),
+                static_cast<int>(LoggedKey), ask.Key.c_str());
+        MultiPlayer()->SendCoopSeat(ask);
+    }
+}
+
+void MCCoopSession::TakeOrder(uint32_t from, const MCCoopOrder& order)
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || !current->get().Hosting)
+    {
+        SDL_Log("Co-op: player %u's order %u dropped: this game hosts no co-op campaign", from, order.Number);
+        return;
+    }
+
+    MCCoopSession& session = *current;
+    const std::optional<size_t> seat = session.Campaign.SeatOf(from);
+
+    if (!seat.has_value() || *seat >= session.SeatImages.size())
+    {
+        SDL_Log("Co-op: player %u's order %u dropped: it has no seat in campaign %s", from, order.Number,
+                session.Campaign.Id.c_str());
+        return;
+    }
+
+    MCCoopAnswer answer = MCCoopAnswer::Refused;
+
+    // Between missions alone (the campaign's shop in the logistics): the seat put in, single player's logistics on it.
+    if (!session.OwnSeatIn.has_value())
+    {
+        SDL_Log("Co-op: player %u's order %u (seat %zu) refused: the planning hasn't begun", from, order.Number, *seat);
+    }
+    else
+    {
+        // Port-only (the workspace's SPEC-coop.md, "Between missions"): the seat's 'Mechs as the guest holds them while
+        // its order is out, from which the seat read back keeps what each arrived with, as the guest's does.
+        std::vector<MCMechWas> before = MechsOf(session.Campaign.Seats[*seat].Company);
+
+        {
+            MCCoopCompany& company = session.Campaign.Seats[*seat].Company;
+            const MCCoopSeatInUse inUse(company);
+            answer = MCCoopOrders::Apply(order);
+        }
+
+        // The campaign saved again (a newer serial, kept), the seat's image taken from it, and the seat held as its
+        // image reads, as the guest takes it: what a save doesn't keep (a 'Mech's base price, read back as the price it
+        // was saved at) is then the same on both games.
+        if (answer == MCCoopAnswer::Done && !session.Commit())
+        {
+            SDL_Log("Co-op: campaign %s wasn't saved after player %u's order %u (seat %zu)",
+                    session.Campaign.Id.c_str(), from, order.Number, *seat);
+        }
+        else if (answer == MCCoopAnswer::Done)
+        {
+            session.ReadSeatBack(*seat, MCArrivals::Anew);
+            KeepArrivals(std::move(before), session.Campaign.Seats[*seat].Company);
+        }
+
+        SDL_Log("Co-op: player %u's order %u (operation %u on %d, %d, x%d, place %u, setting %d) on seat %zu: %.*s",
+                from, order.Number, static_cast<uint32_t>(order.Op), order.Index, order.Other, order.Count,
+                static_cast<uint32_t>(order.Place), order.Value, *seat, Length(AnswerWords(answer)),
+                AnswerWords(answer).data());
+        MCDeploy::Changed();
+    }
+
+    session.SendSeatState(*seat, order.Number, answer);
+}
+
+void MCCoopSession::TakeSeatStatePiece(MCCoopImagePiece piece)
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || current->get().Hosting)
+    {
+        SDL_Log("Co-op: a seat's state dropped: this game holds no copy of the host's campaign");
+        return;
+    }
+
+    MCCoopSession& session = *current;
+    std::vector<uint8_t> whole;
+    MCCoopImageHead head;
+
+    switch (session._SeatPieces.Take(std::move(piece), whole, head))
+    {
+        case MCCoopAssembly::MCTaken::More:
+            return;
+        case MCCoopAssembly::MCTaken::OutOfOrder:
+        {
+            SDL_Log("Co-op: a piece of a seat's state out of order; the state is dropped");
+            return;
+        }
+        case MCCoopAssembly::MCTaken::Whole:
+            break;
+    }
+
+    session.TakeSeatState(head, whole);
+}
+
+void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image)
+{
+    if (head.CampaignId != Campaign.Id || head.Seat >= Campaign.Seats.size() || head.Seat >= SeatImages.size())
+    {
+        SDL_Log("Co-op: seat %u's state dropped: not of campaign %s as this game holds it", head.Seat,
+                Campaign.Id.c_str());
+        return;
+    }
+
+    const bool own = OwnSeatIn == head.Seat;
+    std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(image);
+
+    if (!company.has_value())
+    {
+        SDL_Log("Co-op: seat %u's state from the host refused: %s", head.Seat, company.error().c_str());
+        return;
+    }
+
+    SeatImages[head.Seat].assign(image.begin(), image.end());
+    Revision = head.Revision;
+
+    if (own)
+    {
+        ReplaceOwnSeat(std::move(*company), MCArrivals::Kept);
+    }
+    else
+    {
+        Campaign.Seats[head.Seat].Company = std::move(*company);
+    }
+
+    FollowSerial(head.Serial);
+
+    if (head.Order != 0 && OwnSeat() == head.Seat)
+    {
+        OrdersAnswered = head.Order;
+        LastAnswer = head.Answer;
+        SDL_Log("Co-op: order %u answered: %.*s", head.Order, Length(AnswerWords(head.Answer)),
+                AnswerWords(head.Answer).data());
+    }
+
+    MCDeploy::Changed();
+    Reweigh();
+}
+
+void MCCoopSession::ReplaceOwnSeat(MCCoopCompany company, MCArrivals arrivals)
+{
+    const std::shared_ptr<MCLogistics> logistics = _SeatLogistics.lock();
+    const size_t seat = *OwnSeatIn;
+
+    if (logistics == nullptr)
+    {
+        Campaign.Seats[seat].Company = std::move(company);
+        OwnSeatIn.reset();
+        return;
+    }
+
+    // The drop is this game's own (not the campaign's save): its units kept by name and pilot, and put back in their
+    // slots once the seat is the host's (MCDeploy's RETRY's, which co-op has none of). Each unit put back is told to
+    // the other games again at its place in the new force (MCLogistics::SendAddMechMessage), and each place left empty.
+    const MCCoopDrop before = logistics->DeploySlots;
+    MCDeploy::Keep(logistics->CurrentMission);
+    Campaign.Seats[seat].Company.SwapWith(*logistics);
+
+    if (arrivals == MCArrivals::Kept)
+    {
+        KeepArrivals(MechsOf(Campaign.Seats[seat].Company), company);
+    }
+
+    Campaign.Seats[seat].Company = std::move(company);
+    Campaign.Seats[seat].Company.SwapWith(*logistics);
+    MCDeploy::PutBackKept();
+    TellEmptied(*logistics, before);
+}
+
+void MCCoopSession::ReadSeatBack(size_t seat, MCArrivals arrivals)
+{
+    if (seat >= Campaign.Seats.size() || seat >= SeatImages.size())
+    {
+        return;
+    }
+
+    if (std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(SeatImages[seat]);
+        company.has_value())
+    {
+        if (arrivals == MCArrivals::Kept)
+        {
+            KeepArrivals(MechsOf(Campaign.Seats[seat].Company), *company);
+        }
+
+        Campaign.Seats[seat].Company = std::move(*company);
+    }
+    else
+    {
+        SDL_Log("Co-op: seat %zu of campaign %s wasn't read back from its image: %s", seat, Campaign.Id.c_str(),
+                company.error().c_str());
+    }
+}
+
+void MCCoopSession::OwnSeatChanged()
+{
+    if (const std::optional<size_t> own = OwnSeat(); Hosting && own.has_value())
+    {
+        SeatChanged(*own);
+    }
+}
+
+void MCCoopSession::SeatChanged(size_t seat)
+{
+    if (!Hosting || seat >= Campaign.Seats.size())
+    {
+        SDL_Log("Co-op: seat %zu of campaign %s changed on a game that doesn't host it (or no such seat)", seat,
+                Campaign.Id.c_str());
+        return;
+    }
+
+    // The campaign saved again (a newer serial, kept), the seat's image taken from it, and sent.
+    if (!Commit() || seat >= SeatImages.size())
+    {
+        SDL_Log("Co-op: campaign %s wasn't saved after a change of seat %zu", Campaign.Id.c_str(), seat);
+        return;
+    }
+
+    SendSeatState(seat, 0, MCCoopAnswer::None);
+
+    // The seat held as its image reads, as the guests take it: what a save doesn't keep (a 'Mech's base price, read
+    // back as the price it was saved at; the order of the force's lists, which the drop names its units by) is then
+    // the same on every game. This game's own seat put back into its planning so, its drop put back and told again.
+    if (OwnSeatIn != seat)
+    {
+        ReadSeatBack(seat, MCArrivals::Kept);
+        return;
+    }
+
+    if (std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(SeatImages[seat]);
+        company.has_value())
+    {
+        ReplaceOwnSeat(std::move(*company), MCArrivals::Kept);
+    }
+    else
+    {
+        SDL_Log("Co-op: this game's seat %zu of campaign %s wasn't read back from its image: %s", seat,
+                Campaign.Id.c_str(), company.error().c_str());
+    }
+
+    MCDeploy::Changed();
+}
+
+void MCCoopSession::TakeDropPlaced(uint32_t from, size_t lance, size_t place, bool mech, uint8_t unit)
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || current->get().Campaign.Id.empty())
+    {
+        SDL_Log("Co-op: player %u's drop (lance %zu, place %zu) dropped: this game holds no co-op campaign", from,
+                lance, place);
+        return;
+    }
+
+    MCCoopSession& session = *current;
+    const std::optional<size_t> seat = session.Campaign.SeatOf(from);
+
+    if (!seat.has_value() || seat == session.OwnSeatIn || lance >= MCLogistics::NumLances ||
+        place >= MCLogistics::LanceSlots)
+    {
+        SDL_Log("Co-op: player %u's drop (lance %zu, place %zu) dropped: no seat of another player in campaign %s, or "
+                "no such place",
+                from, lance, place, session.Campaign.Id.c_str());
+        return;
+    }
+
+    auto [drop, made] = session.Drops.try_emplace(*seat);
+
+    if (made)
+    {
+        MCCoopEmptyDrop(drop->second);
+    }
+
+    drop->second[lance][place] = mech ? MCLogistics::DeploySlot{.Unit = unit, .Vehicle = -1}
+                                      : MCLogistics::DeploySlot{.Unit = -1, .Vehicle = unit};
+    SDL_Log("Co-op: seat %zu's drop: lance %zu, place %zu holds its force's %s %u", *seat, lance, place,
+            mech ? "'Mech" : "vehicle", unit);
+}
+
+void MCCoopSession::TakeDropEmptied(uint32_t from, int32_t slot)
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || slot < 0 || std::cmp_greater_equal(slot, MCLogistics::NumDropSlots))
+    {
+        return;
+    }
+
+    MCCoopSession& session = *current;
+    const std::optional<size_t> seat = session.Campaign.SeatOf(from);
+
+    if (!seat.has_value())
+    {
+        SDL_Log("Co-op: player %u's emptied drop place %d dropped: it has no seat in campaign %s", from, slot,
+                session.Campaign.Id.c_str());
+        return;
+    }
+
+    if (const auto drop = session.Drops.find(*seat); drop != session.Drops.end())
+    {
+        const auto place = static_cast<size_t>(slot);
+        drop->second[place / MCLogistics::LanceSlots][place % MCLogistics::LanceSlots] = NoUnit;
+    }
+}
+
+MCCoopDrop MCCoopSession::DropOf(size_t seat) const
+{
+    if (OwnSeatIn == seat)
+    {
+        if (const std::shared_ptr<MCLogistics> logistics = _SeatLogistics.lock(); logistics != nullptr)
+        {
+            return logistics->DeploySlots;
+        }
+    }
+    else if (const auto drop = Drops.find(seat); drop != Drops.end())
+    {
+        return drop->second;
+    }
+
+    MCCoopDrop none;
+    MCCoopEmptyDrop(none);
+    return none;
+}
+
+MCOptionalRef<const MCCoopFielded> MCCoopSession::FieldedPart(int32_t partId) const
+{
+    const auto found = std::ranges::find(Fielded, partId, &MCCoopFielded::PartId);
+    return found != Fielded.end() ? MCOptionalRef<const MCCoopFielded>(*found) : std::nullopt;
+}
+
+void MCCoopSession::FollowSerial(uint32_t serial)
+{
+    if (serial == Campaign.Serial)
+    {
+        return;
+    }
+
+    Campaign.Serial = serial;
+
+    // The same seats make the host's bytes (MCCoopCampaign::Image): this game keeps the copy the host keeps.
+    if (const std::expected<std::vector<uint8_t>, std::string> save = MakeSave(); save.has_value())
+    {
+        KeepHosts(*save);
+    }
+    else
+    {
+        SDL_Log("Co-op: campaign %s's save at the host's serial %u wasn't made: %s", Campaign.Id.c_str(), serial,
+                save.error().c_str());
+    }
+}
+
+void MCCoopSession::SendOrder(MCCoopOrder order)
+{
+    // (Numbered from 1: a seat state answering none says 0.)
+    if (++OrdersSent == 0)
+    {
+        ++OrdersSent;
+    }
+
+    order.Number = OrdersSent;
+    MultiPlayer()->SendCoopOrder(order);
+}
+
+namespace
+{
+    /// <summary>A result below which a mission is lost (single player's: 4 and 5 won, 1 to 3 not).</summary>
+    constexpr uint32_t WonFrom = 4;
+    /// <summary>A seat's results file's name in this game's temp folder (MCCoopTempName), before its seat's number.</summary>
+    constexpr std::string_view ResultsName = "coopresults";
+    /// <summary>A results file's extension (as a mission's "&lt;mission&gt;.pkk").</summary>
+    constexpr std::string_view ResultsExtension = ".pkk";
+
+    /// <summary>A co-op 'Mech in the mission and its MechWarrior (its start file's).</summary>
+    using MCFieldedMech = std::pair<std::shared_ptr<MCBattleMech>, std::shared_ptr<MCMechWarrior>>;
+
+    /// <summary>
+    /// Fielded 'Mech <paramref name="unit"/> in the mission <paramref name="when"/>; none when it or its MechWarrior isn't
+    /// there (logged, with <paramref name="consequence"/>).
+    /// </summary>
+    std::optional<MCFieldedMech> FieldedMech(const MCCoopFielded& unit, std::string_view when,
+                                             std::string_view consequence)
+    {
+        const std::shared_ptr<MCMover> mover = GetMoverFromPartId(unit.PartId);
+        std::shared_ptr<MCMechWarrior> pilot =
+            MCMissionLogisticsBridge::ScenarioWarrior(static_cast<uint32_t>(unit.Warrior));
+
+        if (mover == nullptr || mover->ObjectClass != MCObjectClass::BattleMech || pilot == nullptr)
+        {
+            SDL_Log("Co-op: seat %zu's 'Mech %s (unit %d, part id %d) isn't in the mission %.*s: %.*s", unit.Seat,
+                    unit.Name.c_str(), unit.Unit, unit.PartId, static_cast<int>(when.size()), when.data(),
+                    static_cast<int>(consequence.size()), consequence.data());
+            return std::nullopt;
+        }
+
+        return MCFieldedMech{std::static_pointer_cast<MCBattleMech>(mover), std::move(pilot)};
+    }
+
+    /// <summary>
+    /// The unit whose hit disabled salvaged 'Mech <paramref name="mech"/> (its Disabler), else its MechWarrior's last
+    /// attacker (MCMechWarrior::GetAttackers): its part id, MCMover::NoDisabler when neither is known.
+    /// </summary>
+    int32_t DisablerOf(MCBattleMech& mech)
+    {
+        if (mech.Disabler != MCMover::NoDisabler)
+        {
+            return mech.Disabler;
+        }
+
+        const std::shared_ptr<MCMechWarrior> pilot = mech.GetPilot();
+
+        if (pilot == nullptr)
+        {
+            return MCMover::NoDisabler;
+        }
+
+        // Every attacker it remembers (since the mission began), the last to hit it.
+        std::optional<MCAttackerRec> last;
+
+        for (const uint32_t attacker : pilot->GetAttackers(ScenarioTime + 1.0f))
+        {
+            const std::optional<MCAttackerRec> record = pilot->GetAttackerInfo(attacker);
+
+            if (record.has_value() && (!last.has_value() || record->LastTime >= last->LastTime))
+            {
+                last = record;
+            }
+        }
+
+        return last.has_value() ? static_cast<int32_t>(last->AttackerId) : MCMover::NoDisabler;
+    }
+
+    /// <summary>The callsigns of every seat's MechWarriors, spare and in its force.</summary>
+    std::set<std::string> CallsignsHeld(const MCCoopCampaign& campaign)
+    {
+        std::set<std::string> held;
+
+        for (const MCCoopSeat& seat : campaign.Seats)
+        {
+            for (const MCLogWarriorList* list :
+                 {seat.Company.WarriorList.get(), seat.Company.AssignedWarriorList.get()})
+            {
+                if (list == nullptr)
+                {
+                    continue;
+                }
+
+                for (const std::shared_ptr<MCLogWarrior>& warrior : list->Warriors)
+                {
+                    held.insert(warrior->Callsign);
+                }
+            }
+        }
+
+        return held;
+    }
+
+    /// <summary>A part's name as its log line and the dealt list say it: its component's.</summary>
+    std::string PartName(uint8_t masterId)
+    {
+        return MasterComponentList[masterId].Name;
+    }
+}
+
+std::vector<size_t> MCCoopSession::SeatsHere() const
+{
+    std::vector<size_t> here;
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    const uint32_t me = OwnId();
+
+    for (size_t seat = 0; seat < Campaign.Seats.size(); seat++)
+    {
+        const MCCoopSeat& held = Campaign.Seats[seat];
+
+        if (held.Present && (held.Player == me || (game != nullptr && game->SessionManager != nullptr &&
+                                                   game->SessionManager->GetPlayer(held.Player) != nullptr)))
+        {
+            here.push_back(seat);
+        }
+    }
+
+    return here;
+}
+
+void MCCoopSession::MissionEnded()
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || !current->get().Hosting || current->get().Campaign.Id.empty())
+    {
+        return;
+    }
+
+    MCCoopSession& session = *current;
+    session._Finishers = session.SeatsHere();
+    SDL_Log("Co-op: campaign %s's mission %d ended (result %u) with %zu of its %zu seats' players",
+            session.Campaign.Id.c_str(), session.Campaign.Mission, ScenarioResult, session._Finishers->size(),
+            session.Campaign.Seats.size());
+}
+
+void MCCoopSession::GiveExperience(uint32_t scenarioResult)
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || !Playing() || Scenario() == nullptr)
+    {
+        return;
+    }
+
+    for (const MCCoopFielded& unit : current->get().Fielded)
+    {
+        if (unit.Kind != MCCoopUnitKind::Mech)
+        {
+            continue;
+        }
+
+        const std::optional<MCFieldedMech> fielded =
+            FieldedMech(unit, "at its results", "its MechWarrior gains nothing");
+
+        // As single player's results: a 'Mech that never woke gives its pilot nothing.
+        if (fielded.has_value() && fielded->first->GetAwake() != 0)
+        {
+            ApplyMissionExperience(*fielded->second, *fielded->first, scenarioResult);
+        }
+    }
+}
+
+void MCCoopSession::GatherResults()
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || !current->get().Hosting || current->get().Campaign.Id.empty() ||
+        !MCCoopIds::InForce() || Scenario() == nullptr)
+    {
+        return;
+    }
+
+    MCCoopSession& session = *current;
+    MCCoopAfterMission after{.Result = ScenarioResult,
+                             .Won = ScenarioResult >= WonFrom,
+                             .Mission = session.Campaign.Mission,
+                             .DealTurn = session.Campaign.DealTurn,
+                             .Finishers =
+                                 std::exchange(session._Finishers, std::nullopt).value_or(session.SeatsHere())};
+
+    // Single player's loss keeps nothing: its campaign goes back to the mission's start (MCMission::BackToLogistics).
+    if (!after.Won)
+    {
+        SDL_Log("Co-op: campaign %s's mission %d lost (result %u): the campaign stays at its start",
+                session.Campaign.Id.c_str(), after.Mission, after.Result);
+        session.AfterMission = std::move(after);
+        return;
+    }
+
+    session.Gather(after);
+    session.AfterMission = std::move(after);
+}
+
+void MCCoopSession::Gather(MCCoopAfterMission& after)
+{
+    const size_t seats = Campaign.Seats.size();
+    after.Earned = Scenario()->CalcResourcePointsEarned();
+    after.Shares = MCCoopCampaign::SplitEarnings(after.Earned, after.Finishers, seats, after.DealTurn);
+    after.ResultsFiles.assign(seats, {});
+    after.FirstSpare.assign(seats, 0);
+    after.Spares.assign(seats, 0);
+    after.GoneVehicles.assign(seats, {});
+    std::vector<MCMissionLogisticsBridge::MCCoopSeatResults> results(seats);
+
+    for (size_t seat = 0; seat < seats; seat++)
+    {
+        results[seat].Points = static_cast<uint32_t>(std::max(after.Shares[seat], 0));
+    }
+
+    // Each seat's own units as they ended: its 'Mechs with their MechWarriors; its vehicles gone.
+    for (const MCCoopFielded& unit : Fielded)
+    {
+        if (unit.Seat >= seats)
+        {
+            continue;
+        }
+
+        if (unit.Kind == MCCoopUnitKind::Vehicle)
+        {
+            after.GoneVehicles[unit.Seat].push_back(unit.Unit);
+            continue;
+        }
+
+        if (std::optional<MCFieldedMech> fielded = FieldedMech(unit, "at its end", "no results for it");
+            fielded.has_value())
+        {
+            results[unit.Seat].Units.push_back(std::move(*fielded));
+        }
+    }
+
+    // The salvage: each 'Mech to its disabler's seat; the rest dealt in turn after the parts.
+    const MCMissionLogisticsBridge::MCMissionSalvage salvage = MCMissionLogisticsBridge::MissionSalvage();
+    std::vector<std::pair<std::shared_ptr<MCBattleMech>, int32_t>> unowned;
+
+    for (const std::shared_ptr<MCBattleMech>& mech : salvage.Mechs)
+    {
+        const int32_t disabler = DisablerOf(*mech);
+        const MCOptionalRef<const MCCoopFielded> unit = FieldedPart(disabler);
+
+        if (!unit.has_value() || unit->get().Seat >= seats)
+        {
+            unowned.emplace_back(mech, disabler);
+            continue;
+        }
+
+        const size_t seat = unit->get().Seat;
+        results[seat].Bay.push_back(mech);
+        after.Dealt.push_back(
+            {.Kind = MCCoopDealt::MCKind::SalvagedMech, .Seat = seat, .What = mech->DebugStatus, .Disabler = disabler});
+    }
+
+    // What the mission hands over, as single player's results give it (its held player-side 'Mechs, NotMineYet, the
+    // host's to fly): a won mission's, each with its MechWarrior unless a seat has them already (OB-275).
+    const std::vector<MCMissionLogisticsBridge::MCMissionGift> handed = MCMissionLogisticsBridge::MissionGifts();
+
+    // Dealt in turn among the finishers from the deal's turn: the parts a copy at a time, the 'Mechs no seat's unit
+    // disabled, then what the mission hands over.
+    size_t things = unowned.size() + handed.size();
+
+    for (const auto& [id, count] : salvage.Parts)
+    {
+        things += static_cast<size_t>(std::max(count, 0));
+    }
+
+    const std::vector<size_t> turns = MCCoopCampaign::DealInTurn(after.Finishers, after.DealTurn, things);
+    size_t turn = 0;
+    const auto next = [&turns, &turn]() -> std::optional<size_t>
+    { return turn < turns.size() ? std::optional(turns[turn++]) : std::nullopt; };
+
+    for (const auto& [id, count] : salvage.Parts)
+    {
+        for (int32_t copy = 0; copy < count; copy++)
+        {
+            if (const std::optional<size_t> seat = next(); seat.has_value())
+            {
+                results[*seat].Parts[id]++;
+                after.Dealt.push_back(
+                    {.Kind = MCCoopDealt::MCKind::Part, .Seat = *seat, .What = PartName(id), .MasterId = id});
+            }
+        }
+    }
+
+    for (const auto& [mech, disabler] : unowned)
+    {
+        if (const std::optional<size_t> seat = next(); seat.has_value())
+        {
+            results[*seat].Bay.push_back(mech);
+            after.Dealt.push_back({.Kind = MCCoopDealt::MCKind::SalvagedInTurn,
+                                   .Seat = *seat,
+                                   .What = mech->DebugStatus,
+                                   .Disabler = disabler});
+        }
+    }
+
+    std::set<std::string> held = CallsignsHeld(Campaign);
+
+    for (const auto& [mech, pilot] : handed)
+    {
+        const std::optional<size_t> seat = next();
+
+        if (!seat.has_value())
+        {
+            continue;
+        }
+
+        results[*seat].Bay.push_back(mech);
+        MCCoopDealt dealt{.Kind = MCCoopDealt::MCKind::HandedOver, .Seat = *seat, .What = mech->DebugStatus};
+
+        if (pilot != nullptr && held.insert(pilot->Callsign).second)
+        {
+            results[*seat].Spares.push_back(pilot);
+            dealt.Callsign = pilot->Callsign;
+        }
+
+        after.Dealt.push_back(std::move(dealt));
+    }
+
+    // Each seat's file, as single player's results file.
+    for (size_t seat = 0; seat < seats; seat++)
+    {
+        const std::string name = MCCoopTempName(std::format("{}{}", ResultsName, seat));
+
+        if (const int32_t result =
+                MCMissionLogisticsBridge::CoopSeatResultsWriter(name, results[seat], after.FirstSpare[seat]);
+            result != 0)
+        {
+            SDL_Log("Co-op: seat %zu's results of campaign %s's mission %d weren't written (%#x): it keeps its start",
+                    seat, Campaign.Id.c_str(), after.Mission, static_cast<uint32_t>(result));
+            continue;
+        }
+
+        after.ResultsFiles[seat] = name;
+        after.Spares[seat] = results[seat].Spares.size();
+        SDL_Log("Co-op: seat %zu's results of mission %d: %u points, %zu own 'Mechs, %zu to its bay, %zu MechWarriors "
+                "handed "
+                "over",
+                seat, after.Mission, results[seat].Points, results[seat].Units.size(), results[seat].Bay.size(),
+                results[seat].Spares.size());
+    }
+
+    SDL_Log("Co-op: campaign %s's mission %d won (result %u): %d points among %zu finishers, %zu things given from the "
+            "deal's turn %u",
+            Campaign.Id.c_str(), after.Mission, after.Result, after.Earned, after.Finishers.size(), after.Dealt.size(),
+            after.DealTurn);
+}
+
+bool MCCoopSession::ApplySeat(size_t seat, MCCoopAfterMission& after, std::set<int32_t>& killed)
+{
+    const std::string& name = after.ResultsFiles[seat];
+    const std::string path = GamePath(SavePath, name, ResultsExtension);
+    std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(SeatImages[seat], name);
+
+    if (!company.has_value())
+    {
+        SDL_Log("Co-op: seat %zu of campaign %s didn't take its results of mission %d: %s; it keeps its start", seat,
+                Campaign.Id.c_str(), after.Mission, company.error().c_str());
+        MCFileSystem::RemoveFile(path);
+        return false;
+    }
+
+    {
+        const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+        const MCCoopSeatInUse inUse(*company, *logistics);
+
+        // Its vehicles the mission fielded are gone, as single player's (no vehicle comes back from a mission).
+        std::vector<int32_t> gone = after.GoneVehicles[seat];
+        std::ranges::sort(gone, std::greater{});
+
+        for (const int32_t vehicle : gone)
+        {
+            if (logistics->ForceVehicleList->RemoveVehicle(vehicle) != 0)
+            {
+                SDL_Log("Co-op: seat %zu's force has no vehicle %d to lose after mission %d", seat, vehicle,
+                        after.Mission);
+            }
+        }
+
+        // The MechWarriors the mission handed over join its spare pilots.
+        if (after.Spares[seat] != 0)
+        {
+            MCPacketFile results;
+
+            if (results.Open(path) != NO_ERR)
+            {
+                SDL_Log("Co-op: seat %zu's results %s don't open again for its %zu MechWarriors handed over", seat,
+                        path.c_str(), after.Spares[seat]);
+            }
+            else
+            {
+                for (size_t spare = 0; spare < after.Spares[seat]; spare++)
+                {
+                    logistics->WarriorList->AddWarrior(results, after.FirstSpare[seat] + static_cast<int32_t>(spare),
+                                                       true);
+                }
+
+                results.Close();
+            }
+        }
+
+        // The shop's MechWarriors killed here, marked so in the campaign's shop after the last seat's load.
+        for (const std::shared_ptr<MCPurPilotData>& pilot : logistics->PurPilotList->Pilots)
+        {
+            if (pilot->Status == MCPurPilotData::Killed)
+            {
+                killed.insert(pilot->DescIndex);
+            }
+        }
+
+        logistics->NumberHoldings();
+    }
+
+    if (!MCFileSystem::RemoveFile(path))
+    {
+        SDL_Log("Co-op: seat %zu's results %s can't be deleted", seat, path.c_str());
+    }
+
+    Campaign.Seats[seat].Company = std::move(*company);
+    return true;
+}
+
+void MCCoopSession::ApplyResults()
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value())
+    {
+        return;
+    }
+
+    // Every game: the next room's seats asked for again (its players' ids are new), its drops its own.
+    MCCoopSession& session = *current;
+    session._AskedIn.clear();
+    session.Drops.clear();
+    session._Finishers.reset();
+
+    if (!session.Hosting || !session.AfterMission.has_value() || session.AfterMission->Applied)
+    {
+        return;
+    }
+
+    MCCoopAfterMission& after = *session.AfterMission;
+    after.Applied = true;
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    if (!after.Won || logistics == nullptr)
+    {
+        if (after.Won)
+        {
+            SDL_Log("Co-op: campaign %s's mission %d results not applied: no logistics", session.Campaign.Id.c_str(),
+                    after.Mission);
+        }
+
+        return;
+    }
+
+    // Each seat read as single player's way back from a won mission reads its start: the shop moves on from the
+    // mission played (MCLogistics::ReadCampaignShopEnd), as it does after single player's mission start set it.
+    const int32_t lastState = std::exchange(LastLogisticsMissionState, after.Mission);
+    std::set<int32_t> killed;
+    size_t applied = 0;
+
+    for (size_t seat = 0; seat < session.Campaign.Seats.size() && seat < session.SeatImages.size(); seat++)
+    {
+        if (seat < after.ResultsFiles.size() && !after.ResultsFiles[seat].empty() &&
+            session.ApplySeat(seat, after, killed))
+        {
+            applied++;
+        }
+    }
+
+    LastLogisticsMissionState = lastState;
+
+    for (const int32_t pilot : killed)
+    {
+        logistics->PurPilotList->SetPilotStatus(pilot, MCPurPilotData::Killed);
+    }
+
+    // No seat's results read: the campaign stays where it was on every game, as after a lost mission (only a seat's
+    // read moves the logistics to the next mission: a new one's is none).
+    if (applied == 0)
+    {
+        SDL_Log("Co-op: campaign %s took mission %d's results on no seat: it stays at mission %d",
+                session.Campaign.Id.c_str(), after.Mission, session.Campaign.Mission);
+        return;
+    }
+
+    // The campaign at its next mission, the deal's turn a seat on; saved (its serial on), kept, each seat held as its
+    // image reads (as every guest holds it), and sent.
+    const int32_t missionBefore = session.Campaign.Mission;
+    const uint32_t dealTurnBefore = session.Campaign.DealTurn;
+    session.Campaign.Mission = logistics->CurrentMission;
+    session.Campaign.RotateDeal();
+
+    if (!session.Commit())
+    {
+        // Not saved, so not sent: the host holds again what its guests do, the seats as their images (unchanged) read.
+        SDL_Log("Co-op: campaign %s wasn't saved after mission %d: its results are dropped, the campaign kept at "
+                "mission %d",
+                session.Campaign.Id.c_str(), after.Mission, missionBefore);
+        session.Campaign.Mission = missionBefore;
+        session.Campaign.DealTurn = dealTurnBefore;
+
+        for (size_t seat = 0; seat < session.Campaign.Seats.size(); seat++)
+        {
+            session.ReadSeatBack(seat, MCArrivals::Anew);
+        }
+
+        return;
+    }
+
+    for (size_t seat = 0; seat < session.Campaign.Seats.size(); seat++)
+    {
+        session.ReadSeatBack(seat, MCArrivals::Anew);
+    }
+
+    SDL_Log("Co-op: campaign %s took mission %d's results on %zu seats: at mission %d, serial %u, the deal's turn %u",
+            session.Campaign.Id.c_str(), after.Mission, applied, session.Campaign.Mission, session.Campaign.Serial,
+            session.Campaign.DealTurn);
+    session.Share();
+}
+
+void MCCoopSession::RoomReopened()
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || !current->get().Hosting || current->get().Campaign.Id.empty())
+    {
+        return;
+    }
+
+    MCCoopSession& session = *current;
+
+    // The session is new: everyone's seat kept for their key, away, until seated again by it.
+    for (MCCoopSeat& seat : session.Campaign.Seats)
+    {
+        seat.Present = false;
+        seat.Player = 0;
+    }
+
+    // (The last mission's units stay recorded until the next start file's.) The room is new: its own nonce.
+    session._Nonce = MCRandomId();
+    session._Guests.clear();
+    session._Told.clear();
+    session.Drops.clear();
+
+    if (!session.Campaign.Seat(MCCoopSeatKey(session.Campaign.Id), OwnName(), OwnId()).has_value())
+    {
+        SDL_Log("Co-op: campaign %s has no seat for this game in the room hosted again", session.Campaign.Id.c_str());
+        return;
+    }
+
+    // Port-only (the workspace's SPEC-coop.md, "Joining"): the room plays this game's copy, as saved after the mission.
+    session._CopySaved = MCCoopCampaign::CopySaved(session.Campaign.Id);
+    SDL_Log("Co-op: campaign %s's room hosted again at its mission %d", session.Campaign.Id.c_str(),
+            session.Campaign.Mission);
+    session.ChooseMission();
+}
+
+void MCCoopSession::TellSeatsAgain(uint32_t player)
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || !current->get().Hosting || current->get().Campaign.Id.empty())
+    {
+        return;
+    }
+
+    if (current->get()._Told.erase(player) != 0)
+    {
+        SDL_Log("Co-op: player %u's room opened again: told campaign %s's seats again", player,
+                current->get().Campaign.Id.c_str());
+    }
+}

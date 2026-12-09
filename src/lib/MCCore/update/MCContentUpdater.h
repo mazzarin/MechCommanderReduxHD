@@ -223,6 +223,23 @@ namespace MCContentUpdater
                                                                  const MCGoOn& goOn = {});
 
     /// <summary>
+    /// Port-only (Redux HD): a record that doesn't know its release's packages (MCInstalled::MCRecord::PackagesKnown:
+    /// 0.8.2 updating to a release with them, or installing one at its first start) given those the release's list
+    /// names, the list kept or fetched from <paramref name="source"/> as a change of sets reads it, and written. The
+    /// copy's files stay as they are: the definitive packages then come by a change of sets (<see cref="Wanted"/>), but
+    /// for those the player took out. Under the staging lock, and not while an update waits for the next start (its swap
+    /// writes a record of its own).
+    /// </summary>
+    /// <returns>
+    /// The record, knowing its packages (written now, or by another copy before); none when it can't yet without
+    /// failing (no release installed, another copy staging, an update waiting); or why not (the list neither kept nor
+    /// hosted, the host out of reach, the record not written).
+    /// </returns>
+    std::expected<std::optional<MCInstalled::MCRecord>, std::string> RecordPackages(const MCSetup& setup,
+                                                                                    MCUpdateDisk& disk,
+                                                                                    MCContentStage::MCSource& source);
+
+    /// <summary>
     /// The first start's install (<see cref="AwaitsInstall"/>): the release the copy takes, planned for the sets chosen,
     /// for the program running (the content must not need a newer one); <paramref name="goOn"/> asked as it hashes.
     /// </summary>

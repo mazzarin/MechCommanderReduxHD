@@ -79,6 +79,25 @@ public:
     void SetSelected(int32_t newSelected) override;
     /// <summary>Whether the pilot's current order is a withdraw.</summary>
     int IsWithdrawing() override;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script": a withdrawal counts by the mission's exits,
+    /// whatever any player's view shows): whether this withdrawing unit leaves the mission now. Single player and
+    /// matches keep 1998's rule, once off this game's screen (<paramref name="visibleNow"/> 0). A co-op host's leaves at
+    /// its way out (MCMechWarrior::AtWithdrawExit): clear of the fight, or cornered once no player sees it
+    /// (<see cref="SeenByPlayers"/>), never in front of one. A guest's never decides, and leaves with the host's
+    /// (<see cref="WithdrawAsHost"/>).
+    /// </summary>
+    bool WithdrawalEnds(int visibleNow);
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-coop.md, "The script"): whether the players see this unit on this game, as their fog
+    /// of war shows it: one of their own side's, or in their side's sight (its visual contact, which the game draws).
+    /// </summary>
+    bool SeenByPlayers();
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-coop.md, "The script"): a co-op guest's unit withdrawn as the host's has (its pilot's
+    /// status in the host's resend, MCCoopSetState): gone from the mission as a withdrawal, not a loss.
+    /// </summary>
+    virtual void WithdrawAsHost();
     std::shared_ptr<MCMechWarrior> GetPilot() override { return Pilot.lock(); }
     int IsRevealed() override;
     /// <summary>Joins <paramref name="newTeam"/>: sensors, jammer and ECM follow.</summary>
@@ -219,6 +238,12 @@ public:
     virtual void Disable(uint32_t cause);
     virtual void ShutDown();
     virtual void StartUp();
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Who decides what"): whether this game follows the host's for
+    /// its movers (a co-op guest's), deciding nothing that the moment its hits land would decide otherwise: an Elemental's
+    /// collisions' damage and its marine taken off off the screen, whether a 'Mech's lost center torso blows it apart.
+    /// </summary>
+    static bool FollowsHost();
     virtual void DestroyBodyLocation(int32_t location) {}
     virtual void CalcCriticalHit(int32_t hitLocation) {}
     virtual int InjureBodyLocation(int32_t bodyLocation, float damage) { return 0; }
@@ -275,12 +300,20 @@ public:
     std::shared_ptr<MCMover> GetPoint() const;
     /// <summary>Packs and queues a weapon fire chunk (Fatal past <see cref="MaxWeaponFireChunks"/>).</summary>
     int32_t AddWeaponFireChunk(int32_t which, MCWeaponFireChunk& chunk);
+    /// <summary>
+    /// Packs one of its shots' chunks, checks that it unpacks the same (fatal, <paramref name="badChunk"/>, when not) and
+    /// queues it to send.
+    /// </summary>
+    void QueueWeaponFireChunk(MCWeaponFireChunk& chunk, std::string_view badChunk);
     int32_t AddWeaponFireChunks(int32_t which, std::span<const uint64_t> packedChunks);
     /// <summary>Takes up to <paramref name="packedChunks"/>'s size queued chunks into it, the first queued first; the
     /// rest stay queued in order (OB-277).</summary>
     /// <returns>How many.</returns>
     int32_t GrabWeaponFireChunks(int32_t which, std::span<uint64_t> packedChunks);
     int32_t ClearCriticalHitChunks(int32_t which);
+    /// <summary>A packed critical hit's byte: its body location times this, plus its critical space.</summary>
+    static constexpr int32_t CriticalSpacesPerLocation = 16;
+
     int32_t AddCriticalHitChunk(int32_t which, int32_t bodyLocation, int32_t criticalSpace);
     int32_t AddCriticalHitChunks(int32_t which, std::span<const uint8_t> packedChunks);
     /// <summary>Copies the queued chunks into <paramref name="packedChunks"/> (room for
@@ -292,6 +325,41 @@ public:
     /// <summary>Copies the queued chunks into <paramref name="packedChunks"/> (room for
     /// <see cref="MaxRadioChunks"/>), leaving them queued.</summary>
     int32_t GrabRadioChunks(int32_t which, std::span<uint8_t> packedChunks);
+    /// <summary>
+    /// Its move chunk from its pilot's paths (MCMoveChunk::Build), as <see cref="PackMoveChunk"/> packs it; its cell
+    /// alone without a pilot.
+    /// </summary>
+    void BuildPathMoveChunk(std::string_view badChunk);
+    /// <summary>
+    /// Packs its move chunk as built and checks that it unpacks to what was packed (fatal, <paramref name="badChunk"/>,
+    /// when it unpacks to something else); one that doesn't unpack is replaced by its cell alone.
+    /// </summary>
+    void PackMoveChunk(std::string_view badChunk);
+    /// <summary>
+    /// The server's move chunk <paramref name="chunk"/> as its pilot's path, from the step nearest it; a chunk with steps
+    /// off the map is ignored.
+    /// </summary>
+    void FollowMoveChunk(uint32_t chunk);
+    /// <summary>
+    /// Its status chunk's target: its pilot's last target, by kind (a terrain object, a mover by roster index, a camera
+    /// drone, a train car); fatal (<paramref name="badTarget"/>) for any other kind.
+    /// </summary>
+    void SetStatusChunkTarget(std::string_view badTarget);
+    /// <summary>Its status chunk's jump order, to the cell <paramref name="landing"/> is in.</summary>
+    void SetStatusChunkJump(MCVector3D landing);
+    /// <summary>The server's status chunk's target (none while it jumps) as its pilot's last target.</summary>
+    void TakeStatusChunkTarget();
+    /// <summary>
+    /// Packs its status chunk as built and checks that it unpacks to what was packed (fatal, <paramref name="badChunk"/>,
+    /// when it doesn't).
+    /// </summary>
+    void PackStatusChunk(std::string_view badChunk);
+    /// <summary>
+    /// Unpacks the server's status chunk <paramref name="chunk"/> into its own and takes its target
+    /// (<see cref="TakeStatusChunkTarget"/>).
+    /// </summary>
+    /// <returns>Whether the chunk unpacked.</returns>
+    bool TakeStatusChunk(uint32_t chunk);
     void PlayMessage(MCRadioMessageType messageId, int propogateIfMultiplayer) const;
     int32_t GetInventoryDamage(int32_t itemIndex);
     float GetProbeEffect();
@@ -509,7 +577,10 @@ public:
     float DeathTimer = 1.0f;
     /// <summary>Set once the death explosion has gone off.</summary>
     bool DeathExplosionDone = false;
-    /// <summary>Set by the withdraw order: the mover leaves the scenario once off the map or off screen.</summary>
+    /// <summary>
+    /// Set by the withdraw order: the mover leaves the scenario once off the map or off screen (in co-op, at its way
+    /// out: <see cref="WithdrawalEnds"/>).
+    /// </summary>
     bool Withdrawing = false;
     /// <summary>The last position the mover could stand on.</summary>
     MCVector3D LastValidPosition;
@@ -556,6 +627,13 @@ public:
     std::weak_ptr<MCGameObject> StationaryTarget;
     /// <summary>The salvage roll (MechSalvageChance), -999 until rolled.</summary>
     int32_t SalvageRoll = -999;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Artillery and salvage"): the part id of the unit whose hit
+    /// disabled it (MCBattleMech::HandleWeaponHit's KilledTarget alarm), <see cref="NoDisabler"/> when no hit did: a
+    /// co-op mission's salvaged 'Mech goes to that unit's seat.
+    /// </summary>
+    int32_t Disabler = NoDisabler;
+    static constexpr int32_t NoDisabler = 0;
     /// <summary>
     /// Set by the interface while the player holds a forced-order key (ctrl, F9-F12) with this mover selected;
     /// cleared on release. The mover's queued waypoints are then joined by lines.

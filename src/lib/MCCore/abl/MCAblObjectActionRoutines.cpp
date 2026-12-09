@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "abl/MCAblRoutineList.h"
+#include "abl/MCAblEffects.h"
 #include "abl/MCAblDebugger.h"
 #include "ai/MCMoveSystem.h"
 #include "gui/MCGuiSystem.h"
@@ -10,6 +11,7 @@
 #include "lib/MCFrameOfRef.h"
 #include "lib/MCVector2D.h"
 #include "main/MCGameStrings.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCArtillery.h"
@@ -68,7 +70,8 @@ auto ExecHbSetObjectivePos(MCAblRuntime& abl) -> void
     float x = abl.NextReal();
     float y = abl.NextReal();
     float z = abl.NextReal();
-    Scenario()->Objectives.SetPosition(objectiveNumber, x, y, z);
+    MCAblEffects::Make(
+        {.Routine = MCAblRoutineKey::SetObjectivePos, .Integers = {objectiveNumber}, .Reals = {x, y, z}});
     abl.GetCodeToken();
 }
 
@@ -200,27 +203,13 @@ auto ExecHbSetSalvage(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    int32_t partId = abl.Top().Integer;
+    int32_t partId = ScriptPartId(abl, abl.Top().Integer);
     abl.Pop();
     int32_t itemId = abl.NextInteger();
     abl.GetCodeToken();
     abl.ExecExpression();
-    int32_t numItems = abl.Top().Integer;
-    int added = 0;
-
-    if (!IsGroupId(partId))
-    {
-        std::shared_ptr<MCGameObject> object = FindObject(abl, partId);
-
-        // An object without a salvage list (not a big object) takes nothing, yet the call still succeeds.
-        if (object)
-        {
-            object->AddSalvage(static_cast<uint8_t>(itemId), static_cast<uint8_t>(numItems));
-            added = 1;
-        }
-    }
-
-    abl.Top().Integer = added;
+    abl.Top().Integer =
+        MCAblEffects::Make({.Routine = MCAblRoutineKey::SetSalvage, .Integers = {partId, itemId, abl.Top().Integer}});
     abl.GetCodeToken();
     return MCAblTypeId::Boolean;
 }
@@ -230,31 +219,12 @@ auto ExecHbSetSalvageStatus(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    int32_t partId = abl.Top().Integer;
+    int32_t partId = ScriptPartId(abl, abl.Top().Integer);
     abl.Pop();
     abl.GetCodeToken();
     abl.ExecExpression();
-    int32_t status = abl.Top().Integer;
-    int result = 0;
-
-    if (!IsGroupId(partId))
-    {
-        std::shared_ptr<MCGameObject> object = FindObject(abl, partId);
-
-        if (object && TacticalMap() && (IsMover(*object) || object->IsBuilding()))
-        {
-            if (status == 1)
-            {
-                result = TacticalMap()->AddSalvage(object);
-            }
-            else
-            {
-                result = TacticalMap()->RemoveSalvage(*object, 1);
-            }
-        }
-    }
-
-    abl.Top().Integer = result;
+    abl.Top().Integer =
+        MCAblEffects::Make({.Routine = MCAblRoutineKey::SetSalvageStatus, .Integers = {partId, abl.Top().Integer}});
     abl.GetCodeToken();
     return MCAblTypeId::Boolean;
 }
@@ -264,40 +234,11 @@ auto ExecHbSetAnimation(MCAblRuntime& abl) -> void
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    int32_t partId = abl.Top().Integer;
+    int32_t partId = ScriptPartId(abl, abl.Top().Integer);
     abl.Pop();
-    uint32_t state = static_cast<uint32_t>(abl.NextInteger());
+    int32_t state = abl.NextInteger();
     int32_t subState = abl.NextInteger();
-
-    if (!IsGroupId(partId))
-    {
-        std::shared_ptr<MCGameObject> object = FindObject(abl, partId);
-
-        if (object)
-        {
-            if (object->ObjectClass == MCObjectClass::Building)
-            {
-                MCVfxBuildingAppearance& buildingAppearance = *static_cast<MCBuilding&>(*object).Appearance;
-
-                if (state >= buildingAppearance.BuildType->AnimStates.size())
-                {
-                    buildingAppearance.AnimState = -1;
-                }
-                else
-                {
-                    buildingAppearance.AnimState = static_cast<int32_t>(state);
-                }
-
-                buildingAppearance.CurrentFrame = 0;
-            }
-            else if (object->ObjectClass == MCObjectClass::TreeBuilding)
-            {
-                static_cast<MCTreeBuilding&>(*object).Appearance->SetTypeId(static_cast<MCActorState>(state),
-                                                                            static_cast<uint8_t>(subState));
-            }
-        }
-    }
-
+    MCAblEffects::Make({.Routine = MCAblRoutineKey::SetAnimation, .Integers = {partId, state, subState}});
     abl.GetCodeToken();
 }
 
@@ -324,30 +265,8 @@ auto ExecHbSetRevealed(MCAblRuntime& abl) -> void
     abl.GetCodeToken();
     std::span<float> position = abl.NextReference<float>();
     abl.Pop();
-    MCVector3D looker;
-    looker.X = position[0];
-    looker.Y = position[1];
-    looker.Z = 0.0f;
-    MCVector3D lookVector;
-    lookVector.X = 0.0f;
-    lookVector.Y = 0.0f;
-    lookVector.Z = 0.0f;
-    Terrain()->MarkRadiusSeen(looker, lookVector, 360.0f, radius, static_cast<uint8_t>(teamId));
-
-    if (teamId == 1)
-    {
-        InnerSphereTeam()->ScanBattlefield();
-    }
-    else
-    {
-        ClanTeam()->ScanBattlefield();
-    }
-
-    if (AlliedTeam())
-    {
-        AlliedTeam()->ScanBattlefield();
-    }
-
+    MCAblEffects::Make(
+        {.Routine = MCAblRoutineKey::SetRevealed, .Integers = {teamId}, .Reals = {radius, position[0], position[1]}});
     abl.GetCodeToken();
 }
 
@@ -375,7 +294,7 @@ auto ExecHbGetSalvage(MCAblRuntime& abl) -> void
         itemCounts[i] = -1;
     }
 
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(partId);
 
     if (object)
     {
@@ -406,7 +325,7 @@ auto ExecHbRefit(MCAblRuntime& abl) -> void
 
         if (pilot)
         {
-            std::shared_ptr<MCBaseObject> target = ObjectList()->FindObjectFromPart(targetId);
+            std::shared_ptr<MCBaseObject> target = ScriptObject(targetId);
 
             if (target && target->ObjectClass == MCObjectClass::BattleMech)
             {
@@ -425,13 +344,7 @@ auto ExecHbSetCaptured(MCAblRuntime& abl) -> void
     abl.ExecExpression();
     int32_t partId = abl.Top().Integer;
     abl.Pop();
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
-
-    if (object)
-    {
-        static_cast<MCGameObject&>(*object).SetCaptured();
-    }
-
+    MCAblEffects::Make({.Routine = MCAblRoutineKey::SetCaptured, .Integers = {partId}});
     abl.GetCodeToken();
 }
 
@@ -449,7 +362,7 @@ auto ExecHbCaptureObject(MCAblRuntime& abl) -> void
 
     if (abl.Brain.Object() && IsMover(*abl.Brain.Object()))
     {
-        target = ObjectList()->FindObjectFromPart(targetId);
+        target = ScriptObject(targetId);
     }
 
     if (target)
@@ -468,37 +381,8 @@ auto ExecHbSetCaptureable(MCAblRuntime& abl) -> void
     abl.ExecExpression();
     int32_t partId = abl.Top().Integer;
     abl.Pop();
-    int32_t captureable = abl.NextInteger() == 1 ? 1 : 0;
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
-
-    if (object)
-    {
-        if (MultiPlayer())
-        {
-            static_cast<MCGameObject&>(*object).ClearCaptured();
-        }
-
-        switch (object->ObjectClass)
-        {
-            case MCObjectClass::GroundVehicle:
-                static_cast<MCGroundVehicle&>(*object).Captureable = captureable;
-                break;
-            case MCObjectClass::Building:
-                static_cast<MCBuilding&>(*object).Captureable = captureable;
-                break;
-            case MCObjectClass::TreeBuilding:
-                static_cast<MCTreeBuilding&>(*object).Captureable = captureable;
-                break;
-            case MCObjectClass::Turret:
-                // Original behaviour (OB-044): a turret's flag goes where tree buildings keep theirs, +0x110,
-                // which is the turret's lastFireTime.
-                static_cast<MCTurret&>(*object).LastFireTime = std::bit_cast<float>(captureable);
-                break;
-            default:
-                break;
-        }
-    }
-
+    int32_t captureable = abl.NextInteger();
+    MCAblEffects::Make({.Routine = MCAblRoutineKey::SetCaptureable, .Integers = {partId, captureable}});
     abl.GetCodeToken();
 }
 
@@ -525,7 +409,7 @@ auto ExecHbIsCaptured(MCAblRuntime& abl) -> MCAblTypeId
     }
     else
     {
-        std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
+        std::shared_ptr<MCBaseObject> object = ScriptObject(partId);
 
         if (object && static_cast<MCGameObject&>(*object).IsCaptured())
         {
@@ -544,7 +428,7 @@ auto ExecHbIsCapturable(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.ExecExpression();
     int captureable = 0;
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(abl.Top().Integer);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(abl.Top().Integer);
 
     if (object)
     {
@@ -562,7 +446,7 @@ auto ExecHbWasEverCapturable(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.ExecExpression();
     int32_t captureable = 0;
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(abl.Top().Integer);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(abl.Top().Integer);
 
     if (object)
     {
@@ -593,12 +477,6 @@ auto ExecHbWasEverCapturable(MCAblRuntime& abl) -> MCAblTypeId
 
 namespace
 {
-    /// <summary>Replaces <paramref name="name"/> with string resource <paramref name="stringId"/>.</summary>
-    auto SetNameFromResource(std::string& name, uint32_t stringId) -> void
-    {
-        name = LoadGameString(stringId, 0xfe);
-    }
-
     /// <summary>What <c>__ftol</c> gives: the value truncated, or 0x80000000 for NaN or out of range.</summary>
     auto X87Ftol(double value) -> int32_t
     {
@@ -618,27 +496,8 @@ auto ExecHbSetBuildingName(MCAblRuntime& abl) -> void
     abl.ExecExpression();
     int32_t partId = abl.Top().Integer;
     abl.Pop();
-    uint32_t stringId = static_cast<uint32_t>(abl.NextInteger());
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
-
-    if (object && static_cast<MCGameObject&>(*object).IsBuilding())
-    {
-        if (object->ObjectClass == MCObjectClass::Building)
-        {
-            SetNameFromResource(static_cast<MCBuilding&>(*object).Name, stringId);
-        }
-
-        if (object->ObjectClass == MCObjectClass::TreeBuilding)
-        {
-            SetNameFromResource(static_cast<MCTreeBuilding&>(*object).Name, stringId);
-        }
-
-        if (object->ObjectClass == MCObjectClass::Turret)
-        {
-            SetNameFromResource(static_cast<MCTurret&>(*object).Name, stringId);
-        }
-    }
-
+    int32_t stringId = abl.NextInteger();
+    MCAblEffects::Make({.Routine = MCAblRoutineKey::SetBuildingName, .Integers = {partId, stringId}});
     abl.GetCodeToken();
 }
 
@@ -648,7 +507,7 @@ namespace
     auto CallStrike(int32_t strikeType, int32_t targetId, MCVector3D& position, int forClansOnPoint,
                     int forClansOnTarget, float delay) -> void
     {
-        const auto target = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(targetId));
+        const auto target = std::static_pointer_cast<MCGameObject>(ScriptObject(targetId));
 
         if (!target)
         {
@@ -666,7 +525,9 @@ auto ExecHbCallStrike(MCAblRuntime& abl) -> void
 {
     abl.GetCodeToken();
 
-    if (MultiPlayer())
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): a co-op mission's script calls its strikes on
+    // the host's game, which runs it alone and sends each strike.
+    if (MultiPlayer() && !MCCoopIds::InForce())
     {
         Fatal(0, " ABL: Calling ArtilleryStrike in Multiplayer game ");
     }
@@ -690,7 +551,9 @@ auto ExecHbCallStrikeEx(MCAblRuntime& abl) -> void
 {
     abl.GetCodeToken();
 
-    if (MultiPlayer())
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): a co-op mission's script calls its strikes on
+    // the host's game, which runs it alone and sends each strike.
+    if (MultiPlayer() && !MCCoopIds::InForce())
     {
         Fatal(0, " ABL: Calling ArtilleryStrike in Multiplayer game ");
     }
@@ -726,7 +589,7 @@ auto ExecHbLoadElementals(MCAblRuntime& abl) -> void
 
     if (abl.Brain.Object() && abl.Brain.Object()->ObjectClass == MCObjectClass::Elemental)
     {
-        std::shared_ptr<MCBaseObject> carrier = ObjectList()->FindObjectFromPart(carrierId);
+        std::shared_ptr<MCBaseObject> carrier = ScriptObject(carrierId);
 
         if (carrier && carrier->ObjectClass == MCObjectClass::GroundVehicle &&
             static_cast<MCGroundVehicle&>(*carrier).ElementalCarrier != 0)
@@ -767,7 +630,7 @@ auto ExecHbAddPrisoner(MCAblRuntime& abl) -> MCAblTypeId
     abl.ExecExpression();
     int32_t pilotIndex = abl.Top().Integer;
     int32_t result = -1;
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(buildingId);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(buildingId);
 
     if (object && static_cast<MCGameObject&>(*object).IsBuilding() && Scenario())
     {
@@ -823,58 +686,38 @@ auto ExecHbSetTrainSpeed(MCAblRuntime& abl) -> void
     int32_t partId = abl.Top().Integer;
     abl.Pop();
     float speed = abl.NextReal();
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
-
-    if (object && object->ObjectClass == MCObjectClass::TrainCar)
-    {
-        std::shared_ptr<MCTrain> train = static_cast<MCTrainCar&>(*object).Train.lock();
-
-        if (std::fabs(speed) > train->MaxSpeed)
-        {
-            speed = speed > 0.0f ? train->MaxSpeed : -train->MaxSpeed;
-        }
-
-        train->DesiredSpeed = speed;
-    }
-
+    MCAblEffects::Make({.Routine = MCAblRoutineKey::SetTrainSpeed, .Integers = {partId}, .Reals = {speed}});
     abl.GetCodeToken();
 }
 
 namespace
 {
-    /// <summary>lockgateopen / lockgateclosed / releasegatelock: sets a gate's two lock flags.</summary>
-    auto SetGateLocks(MCAblRuntime& abl, int32_t blownOpen, int32_t lockedClosed) -> void
+    /// <summary>lockgateopen / lockgateclosed / releasegatelock: sets a gate's two lock flags (MCAblEffects).</summary>
+    auto SetGateLocks(MCAblRuntime& abl, MCAblRoutineKey routine) -> void
     {
         abl.GetCodeToken();
         abl.GetCodeToken();
         abl.ExecExpression();
         int32_t partId = abl.Top().Integer;
         abl.Pop();
-        std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
-
-        if (object && object->ObjectClass == MCObjectClass::Gate)
-        {
-            static_cast<MCGate&>(*object).BlownOpen = blownOpen;
-            static_cast<MCGate&>(*object).LockedClosed = lockedClosed;
-        }
-
+        MCAblEffects::Make({.Routine = routine, .Integers = {partId}});
         abl.GetCodeToken();
     }
 }
 
 auto ExecHbLockGateOpen(MCAblRuntime& abl) -> void
 {
-    SetGateLocks(abl, 1, 0);
+    SetGateLocks(abl, MCAblRoutineKey::LockGateOpen);
 }
 
 auto ExecHbLockGateClosed(MCAblRuntime& abl) -> void
 {
-    SetGateLocks(abl, 0, 1);
+    SetGateLocks(abl, MCAblRoutineKey::LockGateClosed);
 }
 
 auto ExecHbReleaseGateLock(MCAblRuntime& abl) -> void
 {
-    SetGateLocks(abl, 0, 0);
+    SetGateLocks(abl, MCAblRoutineKey::ReleaseGateLock);
 }
 
 auto ExecHbIsGateOpen(MCAblRuntime& abl) -> MCAblTypeId
@@ -887,7 +730,7 @@ auto ExecHbIsGateOpen(MCAblRuntime& abl) -> MCAblTypeId
 
     if (!IsGroupId(partId))
     {
-        std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
+        std::shared_ptr<MCBaseObject> object = ScriptObject(partId);
 
         if (object && object->ObjectClass == MCObjectClass::Gate)
         {
@@ -986,7 +829,7 @@ auto ExecHbGetUnitStatus(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    std::shared_ptr<MCBaseObject> baseObject = ObjectList()->FindObjectFromPart(abl.Top().Integer);
+    std::shared_ptr<MCBaseObject> baseObject = ScriptObject(abl.Top().Integer);
     abl.Top().Integer = 0;
 
     if (baseObject)
@@ -1138,7 +981,7 @@ auto ExecHbRepair(MCAblRuntime& abl) -> void
     int32_t partId = abl.Top().Integer;
     abl.Pop();
     float points = abl.NextReal();
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(partId);
 
     if (object && object->ObjectClass == MCObjectClass::BattleMech)
     {
@@ -1196,7 +1039,7 @@ auto ExecHbGetRepairState(MCAblRuntime& abl) -> MCAblTypeId
     // The percentage of internal structure and armor left, over the locations that aren't destroyed.
     double sum = 0.0;
     int32_t maximum = 0;
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(partId);
 
     if (object && IsMover(*object))
     {
@@ -1285,7 +1128,7 @@ auto ExecHbGetFixed(MCAblRuntime& abl) -> MCAblTypeId
     // -1 ordered, 0 order refused, 1 bay out of points, 2 wrong kind of bay, 3 already this bay's, 4 bay busy,
     // 5 already being fixed, 6 needs nothing, 7 not a mech or vehicle, 8 not a repair bay, 9 other side.
     int32_t result = -1;
-    std::shared_ptr<MCBaseObject> bayObject = ObjectList()->FindObjectFromPart(bayId);
+    std::shared_ptr<MCBaseObject> bayObject = ScriptObject(bayId);
 
     if (!bayObject || bayObject->ObjectClass != MCObjectClass::TreeBuilding ||
         static_cast<MCTreeBuilding&>(*bayObject).CanRefit == 0)
@@ -1298,7 +1141,7 @@ auto ExecHbGetFixed(MCAblRuntime& abl) -> MCAblTypeId
 
         if (bay->GetRefitPoints() > 0.0f)
         {
-            std::shared_ptr<MCBaseObject> moverObject = ObjectList()->FindObjectFromPart(moverId);
+            std::shared_ptr<MCBaseObject> moverObject = ScriptObject(moverId);
 
             if (!moverObject || (moverObject->ObjectClass != MCObjectClass::BattleMech &&
                                  moverObject->ObjectClass != MCObjectClass::GroundVehicle))

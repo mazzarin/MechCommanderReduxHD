@@ -1,0 +1,1507 @@
+#include "stdafx.h"
+#include "logistics/MCMechBayClassic.h"
+#include "MCPort.h"
+#include "gui/MCGuiFont.h"
+#include "gui/MCGuiGlobals.h"
+#include "main/MCGameStrings.h"
+#include "main/MCInventoryList.h"
+#include "main/MCLogMech.h"
+#include "main/MCLogMechList.h"
+#include "main/MCLogVehicle.h"
+#include "main/MCLogVehicleList.h"
+#include "main/MCLogWarrior.h"
+#include "main/MCLogistics.h"
+#include "main/MCLogisticsShared.h"
+#include "network/MCMultiPlayer.h"
+#include "ui/MCRmlArt.h"
+
+#include <algorithm>
+#include <array>
+#include <format>
+#include <tuple>
+#include <utility>
+
+namespace
+{
+    using MCTab = MCClassicInventory::MCTab;
+    using MCClassicParts::LeftButton;
+    using MCClassicParts::MCZone;
+    using MCClassicParts::MouseMove;
+    using MCClassicParts::MousePress;
+    using MCClassicParts::MouseRelease;
+    using MCClassicParts::MouseWheel;
+    using MCClassicParts::NowMs;
+    using MCClassicParts::PickedUpSound;
+    using MCClassicParts::PilotPickedSpeech;
+    using MCClassicParts::PilotSpeech;
+    using MCClassicParts::PlacedSound;
+    using MCClassicParts::PlayPilotSpeech;
+    using MCClassicParts::RefusedSound;
+    using MCClassicParts::RepeatMs;
+    using MCClassicParts::RightButton;
+    using MCClassicParts::TabSound;
+
+    /// <summary>Release 12's palette entries for what the 'MECH BAY painted itself.</summary>
+    constexpr uint8_t Black = 0x10;
+    constexpr uint8_t Wiped = 0x00;
+
+    /// <summary>
+    /// The page's picture (lsrbk00), drawn as it is (on a wide stage its left column in bands, its right part on its own:
+    /// MCClassicInventory::PaintPicture).
+    /// </summary>
+    constexpr std::string_view Background = "art:logart/lsrbk00";
+
+    /// <summary>The force's pane (its MCListView, Init(0x1aa, 0x1cc, 0xd3, 0x11) over lsrbk01), its rows (0x19a x 0x70).</summary>
+    constexpr int UnitsLeft = 0xd3;
+    constexpr int UnitsTop = 0x11;
+    constexpr int UnitsWidth = 0x1aa;
+    constexpr int UnitsHeight = 0x1cc;
+    constexpr int UnitsContentWidth = UnitsWidth - MCClassicParts::MCScroll::SliderWidth;
+    constexpr int UnitRowWidth = 0x19a;
+    constexpr int UnitRowHeight = MCClassicParts::RepairRowHeight;
+    constexpr std::string_view UnitsBackground = "art:logart/lsrbk01";
+    constexpr int UnitsBackgroundWidth = 412;
+    constexpr int UnitsBackgroundHeight = 462;
+    constexpr MCClassicParts::MCListPlace UnitsPlace{.Left = UnitsLeft,
+                                                     .Top = UnitsTop,
+                                                     .ContentWidth = UnitsContentWidth,
+                                                     .RowWidth = UnitRowWidth,
+                                                     .RowHeight = UnitRowHeight};
+
+    /// <summary>
+    /// The page's zones (release 12's MCRepairScreen::HandleEvent; right and bottom edges left out). Its bar's reach one
+    /// pixel further right than PURCHASING's, and its briefing button's press stops two rows higher.
+    /// </summary>
+    constexpr int BarRight = 0xd0;
+    constexpr MCZone BarReach{2, 2, BarRight + 1, 0x57};
+    constexpr MCZone BriefingGap{2, 0x32, BarRight + 1, 0x34};
+    constexpr MCZone PointsReach{0x19b, 4, 0x24a, 0xf};
+    constexpr uint32_t PointsHelp = 0x1f;
+    constexpr std::array<MCZone, MCClassicInventory::Tabs> TabHover = {
+        {{0xc6, 0x66, 0xd1, 0x95}, {0xc6, 0x97, 0xd1, 0xef}, {0xc6, 0xf1, 0xd1, 0x140}, {0xc6, 0x141, 0xcf, 0x17c}}};
+    constexpr std::array<uint32_t, MCClassicInventory::Tabs> TabHelp = {0x29, 0x2a, 0x2b, 0x2c};
+    constexpr std::array<MCZone, MCClassicInventory::Tabs> TabClick = {
+        {{0xc2, 0x67, 0xd1, 0x95}, {0xc2, 0x96, 0xd1, 0xf1}, {0xc2, 0xf2, 0xd1, 0x140}, {0xc2, 0x141, 0xd1, 0x17c}}};
+    constexpr MCZone InventoryHover{7, 0x6a, 0xb3, 0x178};
+    /// <summary>The inventory's help by tab, on its rows and its pane alike.</summary>
+    constexpr std::array<uint32_t, MCClassicInventory::Tabs> InventoryHelp = {0x31, 0x33, 0x32, 0x47};
+    constexpr MCZone UnitsColumnHover{0x270, 0x10, 0x27d, 0x1dd};
+    constexpr uint32_t UnitsColumnHelp = 0x2f;
+    constexpr MCZone UnitsHover{0xd3, 0x10, 0x270, 0x1dd};
+    constexpr uint32_t UnitsHelp = 0x43;
+
+    /// <summary>A 'Mech row's help zones (local, right and bottom edges left out): the pilot's, then the rest in order.</summary>
+    constexpr MCZone PilotHover{1, 0x1c, 0x6a, 0x6c};
+    constexpr uint32_t NoPilotHelp = 0x35;
+    constexpr uint32_t PilotHelp = 0x36;
+    constexpr std::array<std::pair<MCZone, uint32_t>, 10> RowHelp = {{{{0x72, 5, 0x7a, 0x6a}, 0x37},
+                                                                      {{0x88, 2, 0xd2, 5}, 0x38},
+                                                                      {{0xea, 3, 299, 0x12}, 0x39},
+                                                                      {{0xea, 0x17, 299, 0x26}, 0x3a},
+                                                                      {{0xea, 0x37, 299, 0x3f}, 0x3b},
+                                                                      {{0xea, 0x4c, 299, 0x54}, 0x3c},
+                                                                      {{0xea, 0x61, 299, 0x69}, 0x3d},
+                                                                      {{0x134, 6, 0x195, 0xf}, 0x3e},
+                                                                      {{0x134, 0x11, 0x195, 0x69}, 0x3f},
+                                                                      {{0x81, 6, 0xe6, 0x6c}, 0x40}}};
+    constexpr uint32_t VehicleHelp = 0x34;
+
+    /// <summary>
+    /// A 'Mech row's presses (local, edges in): its MechWarrior's panel (inside these), the 'Mech left of
+    /// <see cref="WholeMechRight"/>, the knobs' rows, the buttons.
+    /// </summary>
+    constexpr int PilotPressRight = 100;
+    constexpr int PilotPressTop = 0x1c;
+    constexpr int PilotPressBottom = 0x6d;
+    constexpr int WholeMechRight = 0xe7;
+    constexpr int KnobReachLeft = 2;
+    constexpr int KnobReachRight = 6;
+    constexpr std::array<std::pair<int, int>, 3> KnobRows = {{{0x36, 0x3d}, {0x4b, 0x52}, {0x60, 0x67}}};
+    constexpr std::array<MCMechBay::MCKnob, 3> Knobs = {MCMechBay::MCKnob::Armor, MCMechBay::MCKnob::Internal,
+                                                        MCMechBay::MCKnob::Engine};
+    constexpr int ButtonsLeft = MCMechBay::KnobLeft;
+    constexpr int ButtonsRight = 299;
+    constexpr std::pair<int, int> RefitRows = {3, 0x12};
+    constexpr std::pair<int, int> RepairRows = {0x17, 0x26};
+
+    /// <summary>A 'Mech row's weapon list on the screen: its pane's left, and its lines' height (the green font's + 2).</summary>
+    constexpr int ListLeft = UnitsLeft + MCClassicParts::RowListLeft;
+    constexpr int ListContentRight = ListLeft + MCClassicParts::RowListWidth - MCClassicParts::MCScroll::SliderWidth;
+    constexpr int ListRight = ListLeft + MCClassicParts::RowListWidth;
+    constexpr int ListLineGap = 2;
+
+    /// <summary>
+    /// The icons carried (release 12's MCDragIcon): where a row's pick-up puts one from the mouse, where a move does;
+    /// a part's picture, a 'Mech's and a vehicle's outlines, a MechWarrior's panel's corner in their row.
+    /// </summary>
+    constexpr int RowPickupFromMouse = 0x10;
+    constexpr int IconFromMouse = 0xf;
+    constexpr int VehicleIconSize = 0x1e;
+    constexpr std::string_view PartPicture = "art:logart/lscicc{:02}";
+    constexpr int PartPictureAt = 1;
+    constexpr int PartPictureSize = 30;
+    constexpr int MechOutlineLeft = 2;
+    constexpr int MechOutlineTop = 1;
+    constexpr int VehicleOutlineLeft = 2;
+    constexpr int OutlineWidth = 0x19;
+    constexpr int OutlineHeight = 0x1e;
+    constexpr int MechLocations = 8;
+    constexpr int VehicleLocations = 5;
+    constexpr int PilotIconFromRowX = 5;
+    constexpr int PilotIconFromRowY = 0x25;
+
+    /// <summary>The messages: a part too heavy, the force full, REPAIR ALL short of points.</summary>
+    constexpr uint32_t TooHeavyMessage = 99;
+    constexpr uint32_t ForceFullMessage = 0x285;
+    constexpr uint32_t ShortOfPointsMessage = 0x57;
+    constexpr int StringBuffer = 0xfe;
+
+    std::string GameString(uint32_t id)
+    {
+        return LoadGameString(id, StringBuffer);
+    }
+
+    bool Within(int value, std::pair<int, int> span)
+    {
+        return value >= span.first && value <= span.second;
+    }
+
+    MCOptionalRef<const MCLogMech> Picked(const std::shared_ptr<MCLogMech>& mech)
+    {
+        return mech != nullptr ? MCOptionalRef<const MCLogMech>(std::cref(*mech)) : std::nullopt;
+    }
+}
+
+MCMechBayClassic::MCMechBayClassic(MCClassicHost& host) : _Host(host), _Inventory(host), _UnitScroll(UnitsHeight)
+{
+    _Inventory.SetGreyed([this](const MCClassicInventory::MCRow& row) { return Greyed(row); });
+}
+
+bool MCMechBayClassic::Greyed(const MCClassicInventory::MCRow& row) const
+{
+    // Release 12's 'MECH BAY greyed a part the picked 'Mech can't take, and a MechWarrior with no seat in it.
+    const std::shared_ptr<MCLogMech> picked = SelectedMech();
+
+    if (row.Part != nullptr)
+    {
+        const uint8_t masterID = row.Part->MasterID;
+        return MCMechBay::WhyNotFit(masterID, MCMechBay::FittedTons(masterID), Picked(picked)) !=
+               MCMechBay::MCFit::None;
+    }
+
+    return row.Warrior != nullptr && (picked == nullptr || picked->PilotIndex >= 0);
+}
+
+std::shared_ptr<MCLogMech> MCMechBayClassic::SelectedMech() const
+{
+    return _SelectedMech.lock();
+}
+
+std::shared_ptr<MCLogVehicle> MCMechBayClassic::SelectedVehicle() const
+{
+    return _SelectedVehicle.lock();
+}
+
+void MCMechBayClassic::Select(const std::shared_ptr<MCLogMech>& mech)
+{
+    _SelectedMech = mech;
+    _SelectedVehicle.reset();
+    RefreshForPick();
+}
+
+void MCMechBayClassic::Select(const std::shared_ptr<MCLogVehicle>& vehicle)
+{
+    _SelectedVehicle = vehicle;
+    _SelectedMech.reset();
+    RefreshForPick();
+}
+
+void MCMechBayClassic::RefreshForPick()
+{
+    if (_Inventory.Tab() == MCTab::Pilots || _Inventory.Tab() == MCTab::Components)
+    {
+        _Inventory.SetUp(_Inventory.Tab(), false, true);
+    }
+}
+
+MCMechBayClassic::MCRowState& MCMechBayClassic::RowOf(const std::shared_ptr<MCLogMech>& mech)
+{
+    return _Rows[mech];
+}
+
+void MCMechBayClassic::SetUp()
+{
+    _Carry.reset();
+    _Knob.reset();
+    _ButtonHeld.reset();
+    _Grabbed = MCGrab::None;
+    const std::shared_ptr<MCLogistics> log = GlobalLog();
+    const int32_t tab = log != nullptr ? log->CurrentInvTab : 0;
+    _Inventory.SetUp(tab >= 0 && tab < static_cast<int32_t>(MCClassicInventory::Tabs) ? static_cast<MCTab>(tab)
+                                                                                      : MCTab::Mechs,
+                     true, true);
+    std::erase_if(_Rows, [](const auto& row) { return row.first.expired(); });
+
+    // Nothing picked yet: the force's first 'Mech (none when the force has none).
+    if (SelectedMech() == nullptr && SelectedVehicle() == nullptr)
+    {
+        const std::vector<MCUnit> units = Units();
+        Select(!units.empty() ? units.front().Mech : std::shared_ptr<MCLogMech>());
+    }
+}
+
+void MCMechBayClassic::OnHide()
+{
+    // A column held is let go: its arrow drawn up again, its slider no longer following when the page comes back.
+    _Knob.reset();
+    _ButtonHeld.reset();
+    _Grabbed = MCGrab::None;
+    _Inventory.Scroll().Release(false);
+    _UnitScroll.Release(false);
+
+    for (auto& [mech, row] : _Rows)
+    {
+        row.List.Release(false);
+    }
+
+    if (!_Carry.has_value())
+    {
+        return;
+    }
+
+    // What was carried goes back where it came from.
+    const MCCarry carry = std::move(*_Carry);
+    _Carry.reset();
+    _Inventory.Unlift();
+
+    if (carry.Taken.has_value() && carry.Mech != nullptr)
+    {
+        MCMechBay::PutBack(*carry.Mech, *carry.Taken);
+    }
+    else if (carry.Inventory.has_value() && carry.Inventory->Part != nullptr)
+    {
+        ++carry.Inventory->Part->Count;
+        GlobalLog()->ReIndexInventory();
+    }
+    else if (carry.Inventory.has_value() && carry.Inventory->Warrior != nullptr && !carry.Right)
+    {
+        MCMechBay::Unassign(*carry.Inventory->Warrior);
+    }
+}
+
+void MCMechBayClassic::ShowInventory(MCTab tab)
+{
+    _Inventory.SetUp(tab, true, true);
+}
+
+void MCMechBayClassic::ShowAsOn(MCTab tab)
+{
+    _Carry.reset();
+    _Knob.reset();
+    _ButtonHeld.reset();
+    _Inventory.ShowTab(tab, true, true);
+}
+
+std::vector<MCMechBayClassic::MCUnit> MCMechBayClassic::Units() const
+{
+    std::vector<MCUnit> units;
+    const std::shared_ptr<MCLogistics> log = GlobalLog();
+
+    if (log == nullptr)
+    {
+        return units;
+    }
+
+    for (const std::shared_ptr<MCLogMech>& mech : log->ForceMechList->Mechs)
+    {
+        units.push_back(MCUnit{.Mech = mech});
+    }
+
+    for (const std::shared_ptr<MCLogVehicle>& vehicle : log->ForceVehicleList->Vehicles)
+    {
+        units.push_back(MCUnit{.Vehicle = vehicle});
+    }
+
+    return units;
+}
+
+std::optional<MCMechBayClassic::MCUnit> MCMechBayClassic::UnitAt(int x, int y, bool press, int& top) const
+{
+    const std::vector<MCUnit> units = Units();
+    const std::optional<size_t> at =
+        MCClassicParts::ListRowAt(UnitsPlace, _UnitScroll, units.size(), PaneX(x), y, press, top);
+    return at.has_value() ? std::optional<MCUnit>(units[*at]) : std::nullopt;
+}
+
+bool MCMechBayClassic::OverUnits(int x, int y) const
+{
+    const int paneX = PaneX(x);
+    return UnitsLeft < paneX && paneX < UnitsLeft + UnitsContentWidth && UnitsTop < y &&
+           y < UnitsTop + UnitsPaneHeight();
+}
+
+int MCMechBayClassic::PaneX(int x) const
+{
+    return x - _Host.LeftExtra();
+}
+
+int MCMechBayClassic::UnitsPaneHeight() const
+{
+    return UnitsHeight - _Host.PaneCut();
+}
+
+bool MCMechBayClassic::HoldsPane() const
+{
+    return _Knob.has_value() || _Grabbed == MCGrab::Units || _Grabbed == MCGrab::List;
+}
+
+std::shared_ptr<MCLogMech> MCMechBayClassic::PickedMechAt(int y) const
+{
+    // Release 12's drops counted the row from the pane's top: it had to be a 'Mech's, and the picked one.
+    const std::vector<MCUnit> units = Units();
+    const int index = (y - UnitsTop + _UnitScroll.Offset()) / UnitRowHeight;
+
+    if (index < 0 || static_cast<size_t>(index) >= units.size())
+    {
+        return nullptr;
+    }
+
+    const std::shared_ptr<MCLogMech>& mech = units[static_cast<size_t>(index)].Mech;
+    return mech != nullptr && mech == SelectedMech() ? mech : nullptr;
+}
+
+bool MCMechBayClassic::ForceFullWithOneMore() const
+{
+    return Units().size() + 1 > static_cast<size_t>(MCMechBay::ForceUnits);
+}
+
+// The mouse
+
+void MCMechBayClassic::Mouse(int kind, int x, int y, int button)
+{
+    _MouseY = y;
+
+    // A row's button is drawn up again as the mouse button that pressed it comes up (1998's HandleDrop, DrawButtons).
+    if (kind == MouseRelease && _ButtonHeld.has_value() && button == _ButtonHeld->MouseButton)
+    {
+        _ButtonHeld.reset();
+    }
+
+    // What holds the mouse first: a carry, a knob, a scroll column held.
+    if (_Carry.has_value())
+    {
+        CarryMouse(kind, x, y, button);
+        return;
+    }
+
+    if (_Knob.has_value())
+    {
+        KnobMouse(kind, x, y, button);
+        return;
+    }
+
+    if (_Grabbed != MCGrab::None)
+    {
+        GrabbedMouse(kind, x, y);
+        return;
+    }
+
+    const int paneX = PaneX(x);
+    const bool inUnits =
+        paneX >= UnitsLeft && paneX < UnitsLeft + UnitsWidth && y >= UnitsTop && y < UnitsTop + UnitsPaneHeight();
+
+    if (kind == MouseWheel)
+    {
+        Wheel(x, y, button, inUnits);
+        return;
+    }
+
+    if (_Inventory.InPane(x, y))
+    {
+        InventoryMouse(kind, x, y, button);
+        return;
+    }
+
+    const bool leftPress = kind == MousePress && button == LeftButton;
+
+    // Release 12's list (MCScrollPane) passed the mouse only to the row under it, its slider column to none: over
+    // the list, the help stays but for a row's own.
+    if (inUnits && paneX >= UnitsLeft + UnitsContentWidth)
+    {
+        if (leftPress && _UnitScroll.ContentHeight() > 0)
+        {
+            _Grabbed = MCGrab::Units;
+            _UnitScroll.Press(y - UnitsTop);
+            _RepeatAt = NowMs() + RepeatMs;
+        }
+
+        return;
+    }
+
+    if (int top = 0; inUnits)
+    {
+        if (const std::optional<MCUnit> unit = UnitAt(x, y, leftPress, top); unit.has_value())
+        {
+            if (unit->Mech != nullptr)
+            {
+                MechRowMouse(kind, x, y, button, unit->Mech, top);
+            }
+            else
+            {
+                VehicleRowMouse(kind, x, y, button, unit->Vehicle);
+            }
+        }
+
+        return;
+    }
+
+    ScreenHover(x, y);
+
+    if (leftPress)
+    {
+        ScreenClick(x, y);
+    }
+}
+
+void MCMechBayClassic::GrabbedMouse(int kind, int x, int y)
+{
+    const std::shared_ptr<MCLogMech> listed = _GrabbedList.lock();
+
+    if (_Grabbed == MCGrab::List && listed == nullptr)
+    {
+        _Grabbed = MCGrab::None;
+        return;
+    }
+
+    MCClassicParts::MCScroll& scroll = _Grabbed == MCGrab::Inventory ? _Inventory.Scroll()
+                                       : _Grabbed == MCGrab::Units   ? _UnitScroll
+                                                                     : RowOf(listed).List;
+    const int top = GrabbedTop();
+    const int right = _Grabbed == MCGrab::Inventory ? _Inventory.PaneRight()
+                      : _Grabbed == MCGrab::Units   ? UnitsLeft + UnitsWidth + _Host.LeftExtra()
+                                                    : ListRight + _Host.LeftExtra();
+
+    if (kind == MouseMove)
+    {
+        scroll.Drag(y - top);
+    }
+    else if (kind == MouseRelease)
+    {
+        // Release 12's column took a release from a pixel left of it.
+        scroll.Release(x >= right - MCClassicParts::MCScroll::SliderWidth - 1);
+        _Grabbed = MCGrab::None;
+    }
+}
+
+int MCMechBayClassic::GrabbedTop() const
+{
+    return _Grabbed == MCGrab::Inventory ? MCClassicInventory::Top
+           : _Grabbed == MCGrab::Units   ? UnitsTop
+                                         : _GrabbedTop + MCClassicParts::RowListTop;
+}
+
+void MCMechBayClassic::Wheel(int x, int y, int steps, bool inUnits)
+{
+    if (_Inventory.InPane(x, y))
+    {
+        _Inventory.Scroll().Wheel(steps);
+        return;
+    }
+
+    if (!inUnits)
+    {
+        return;
+    }
+
+    // Over a 'Mech row's weapon list its list turns (release 12's MCMechRepairBlock::MouseWheel), else the force's.
+    int top = 0;
+    const std::optional<MCUnit> unit = UnitAt(x, y, false, top);
+    const int listTop = top + MCClassicParts::RowListTop;
+
+    const int paneX = PaneX(x);
+
+    if (unit.has_value() && unit->Mech != nullptr && paneX >= ListLeft && paneX < ListRight && y >= listTop &&
+        y < listTop + MCClassicParts::RowListHeight && RowOf(unit->Mech).List.Wheel(steps))
+    {
+        return;
+    }
+
+    _UnitScroll.Wheel(steps);
+}
+
+void MCMechBayClassic::ScreenHover(int x, int y)
+{
+    // Release 12's screen: INVENTORY INFORMATION blank, the bar's lights off, then the help of what's pointed at.
+    _Inventory.Blank();
+
+    // The bar's zones reach one pixel further than the shared bar's (PURCHASING's). On a wide stage the left column's
+    // zones are wider, the rest 1998's moved right (RP's in the bar's row to the stage's right end).
+    const int extra = _Host.LeftExtra();
+    const int paneX = PaneX(x);
+    const int pointsX = y < MCClassicParts::PaneTop ? x - _Host.Extra() : paneX;
+
+    if (_Host.BarHover(BarReach.Widened(extra).Holds(x, y) ? std::min(x, BarRight - 1 + extra) : x, y))
+    {
+        return;
+    }
+
+    if (PointsReach.Holds(pointsX, y))
+    {
+        _Host.ShowHelp(PointsHelp);
+        return;
+    }
+
+    for (size_t tab = 0; tab < TabHover.size(); ++tab)
+    {
+        if (TabHover[tab].Holds(paneX, y))
+        {
+            _Host.ShowHelp(TabHelp[tab]);
+            return;
+        }
+    }
+
+    if (InventoryHover.Widened(extra).Holds(x, y))
+    {
+        _Host.ShowHelp(InventoryHelp[static_cast<size_t>(_Inventory.Tab())]);
+    }
+    else if (UnitsColumnHover.Holds(paneX, y))
+    {
+        _Host.ShowHelp(UnitsColumnHelp);
+    }
+    else if (UnitsHover.Holds(paneX, y))
+    {
+        _Host.ShowHelp(UnitsHelp);
+    }
+    else
+    {
+        _Host.ShowHelp(std::nullopt);
+    }
+}
+
+void MCMechBayClassic::ScreenClick(int x, int y)
+{
+    if (!BriefingGap.Widened(_Host.LeftExtra()).Holds(x, y) && _Host.BarClick(x, y))
+    {
+        return;
+    }
+
+    for (size_t tab = 0; tab < TabClick.size(); ++tab)
+    {
+        if (TabClick[tab].Holds(PaneX(x), y))
+        {
+            PlayLogSound(TabSound);
+            _Inventory.SetUp(static_cast<MCTab>(tab), true, true);
+        }
+    }
+}
+
+void MCMechBayClassic::InventoryMouse(int kind, int x, int y, int button)
+{
+    if (kind == MousePress && button == LeftButton && _Inventory.OnColumn(x))
+    {
+        if (_Inventory.Scroll().ContentHeight() > 0)
+        {
+            _Grabbed = MCGrab::Inventory;
+            _Inventory.Scroll().Press(y - MCClassicInventory::Top);
+            _RepeatAt = NowMs() + RepeatMs;
+        }
+
+        return;
+    }
+
+    const std::optional<MCClassicInventory::MCRow> row =
+        _Inventory.RowAt(x, y, kind == MousePress && button == LeftButton);
+
+    // Release 12's list (MCScrollPane) passed the mouse only to the row under it: elsewhere the help stays.
+    if (!row.has_value())
+    {
+        return;
+    }
+
+    // The row pointed at: its details, its help; a press picks it up (the left button drags, the right carries).
+    _Inventory.ShowDetails(*row);
+
+    if (kind == MouseMove)
+    {
+        _Host.ShowHelp(InventoryHelp[static_cast<size_t>(_Inventory.Tab())]);
+        return;
+    }
+
+    if (kind != MousePress || (button != LeftButton && button != RightButton) || Greyed(*row))
+    {
+        return;
+    }
+
+    const bool right = button == RightButton;
+    const auto [iconX, iconY] = _Host.IconAt(IconFromMouse);
+    _Carry = MCCarry{.Inventory = row, .Right = right, .IconX = iconX, .IconY = iconY};
+
+    if (row->Part != nullptr)
+    {
+        // A copy comes off the row: dragged, a row of none goes; carried, it shows none till the drop.
+        PlayLogSound(PickedUpSound);
+
+        if (--row->Part->Count == 0 && !right)
+        {
+            GlobalLog()->ReIndexInventory();
+            _Inventory.SetUp(MCTab::Components, false, false);
+        }
+
+        return;
+    }
+
+    if (row->Warrior != nullptr)
+    {
+        PlayPilotSpeech(row->Warrior->PilotAudio, PilotPickedSpeech);
+
+        // Dragged, the MechWarrior is assigned (release 12's): it leaves the list.
+        if (!right)
+        {
+            MCMechBay::Assign(*row->Warrior);
+            _Inventory.SetUp(MCTab::Pilots, false, false);
+        }
+
+        return;
+    }
+
+    // Dragged, a unit leaves the list (release 12 took it into the force while it was dragged).
+    PlayLogSound(PickedUpSound);
+
+    if (!right)
+    {
+        _Inventory.Lift(*row);
+    }
+}
+
+void MCMechBayClassic::MechRowHover(int kind, int x, int y, const std::shared_ptr<MCLogMech>& mech, int top, bool help)
+{
+    // The row's own point: 1998's, the pane moved right on a wide stage.
+    const int paneX = PaneX(x);
+    const int localX = paneX - UnitsLeft;
+    const int localY = y - top;
+
+    if (help)
+    {
+        std::optional<uint32_t> line;
+
+        if (PilotHover.Holds(localX, localY))
+        {
+            line = mech->PilotIndex < 0 ? NoPilotHelp : PilotHelp;
+        }
+        else
+        {
+            for (const auto& [zone, id] : RowHelp)
+            {
+                if (zone.Holds(localX, localY))
+                {
+                    line = id;
+                    break;
+                }
+            }
+        }
+
+        _Host.ShowHelp(line);
+    }
+
+    if (kind != MouseMove)
+    {
+        return;
+    }
+
+    const int listTop = top + MCClassicParts::RowListTop;
+
+    if (paneX > ListLeft)
+    {
+        // Over the weapon list: the copy's details.
+        if (paneX < ListContentRight && y > listTop && y < listTop + MCClassicParts::RowListHeight)
+        {
+            const MCClassicParts::MCWeaponLists lists = MCClassicParts::WeaponLists(*mech);
+            const int line = (y - listTop + RowOf(mech).List.Offset()) / (GreenFont->Height() + ListLineGap);
+
+            if (const std::optional<MCClassicParts::MCListedCopy> copy = MCClassicParts::CopyAtLine(*mech, lists, line);
+                copy.has_value())
+            {
+                mech->Inventory->LoadDescription(0, *copy->Item);
+                _Inventory.ShowRepairItem(copy->Item);
+            }
+        }
+
+        return;
+    }
+
+    if (paneX < ListLeft)
+    {
+        // Over the 'Mech: its details, its picture as its first showing worked it out.
+        MCRowState& row = RowOf(mech);
+
+        if (!row.Look.has_value())
+        {
+            row.Look = MCClassicInventory::LookNow(*mech);
+        }
+
+        _Inventory.ShowRepairMech(mech, *row.Look);
+    }
+}
+
+void MCMechBayClassic::MechRowMouse(int kind, int x, int y, int button, const std::shared_ptr<MCLogMech>& mech, int top)
+{
+    MechRowHover(kind, x, y, mech, top, true);
+
+    if (kind != MousePress || (button != LeftButton && button != RightButton))
+    {
+        return;
+    }
+
+    if (SelectedMech() != mech)
+    {
+        Select(mech);
+        return;
+    }
+
+    // The row's own point (1998's, the pane moved right on a wide stage); the icons keep the stage's.
+    const int paneX = PaneX(x);
+    const int localX = paneX - UnitsLeft;
+    const int localY = y - top;
+    const int listTop = top + MCClassicParts::RowListTop;
+    const bool right = button == RightButton;
+
+    if (paneX >= ListRight - MCClassicParts::MCScroll::SliderWidth && paneX <= ListRight && y >= listTop &&
+        y <= listTop + MCClassicParts::RowListHeight)
+    {
+        // The weapon list's column.
+        MCRowState& row = RowOf(mech);
+
+        if (!right && row.List.ContentHeight() > 0)
+        {
+            _Grabbed = MCGrab::List;
+            _GrabbedList = mech;
+            _GrabbedTop = top;
+            row.List.Press(y - listTop);
+            _RepeatAt = NowMs() + RepeatMs;
+        }
+
+        return;
+    }
+
+    if (paneX > ListLeft && paneX < ListContentRight && y > listTop && y < listTop + MCClassicParts::RowListHeight)
+    {
+        // A copy off the weapon list: taken out of the 'Mech, the inventory on its components.
+        const MCClassicParts::MCWeaponLists lists = MCClassicParts::WeaponLists(*mech);
+        const int line = (y - listTop + RowOf(mech).List.Offset()) / (GreenFont->Height() + ListLineGap);
+        const std::optional<MCClassicParts::MCListedCopy> copy = MCClassicParts::CopyAtLine(*mech, lists, line);
+
+        if (!copy.has_value())
+        {
+            PlayLogSound(RefusedSound);
+            return;
+        }
+
+        PlayLogSound(PickedUpSound);
+        mech->Inventory->LoadDescription(0, *copy->Item);
+        _Inventory.ShowRepairItem(copy->Item);
+        const std::optional<MCMechBay::MCTaken> taken = MCMechBay::TakeOut(*mech, *copy->Item, copy->ItemNum);
+
+        if (!taken.has_value())
+        {
+            return;
+        }
+
+        const auto [iconX, iconY] = _Host.IconAt(RowPickupFromMouse);
+        _Carry =
+            MCCarry{.Mech = mech, .Taken = taken, .Part = copy->Item, .Right = right, .IconX = iconX, .IconY = iconY};
+        _Inventory.SetUp(MCTab::Components, false, false);
+        return;
+    }
+
+    if (localX > 0 && localX < PilotPressRight && localY > PilotPressTop && localY < PilotPressBottom &&
+        mech->PilotIndex >= 0)
+    {
+        // The MechWarrior off the 'Mech: their panel left blank under the icon.
+        if (const std::shared_ptr<MCLogWarrior> pilot = MCClassicParts::PilotOf(*mech); pilot != nullptr)
+        {
+            PlayPilotSpeech(pilot->PilotAudio, PilotPickedSpeech);
+        }
+
+        const auto [iconX, iconY] = _Host.IconAt(IconFromMouse);
+        _Carry = MCCarry{.Mech = mech, .Pilot = true, .Right = right, .IconX = iconX, .IconY = iconY};
+        return;
+    }
+
+    if (localX < WholeMechRight)
+    {
+        PlayLogSound(PickedUpSound);
+        const auto [iconX, iconY] = _Host.IconAt(RowPickupFromMouse);
+        _Carry = MCCarry{.Mech = mech, .Right = right, .IconX = iconX, .IconY = iconY};
+        return;
+    }
+
+    // A match's force is outfitted as it was bought.
+    if (MultiPlayer() != nullptr)
+    {
+        return;
+    }
+
+    for (size_t knob = 0; knob < Knobs.size(); ++knob)
+    {
+        const int at = MCMechBay::KnobAt(*mech, Knobs[knob]);
+
+        if (localX >= at - KnobReachLeft && localX <= at + KnobReachRight && Within(localY, KnobRows[knob]))
+        {
+            PlayLogSound(PickedUpSound);
+            _Knob = MCKnobHold{
+                .Mech = mech, .Knob = Knobs[knob], .Knobs = MCMechBay::KnobsOf(*mech), .Right = right, .Top = top};
+            return;
+        }
+    }
+
+    if (localX < ButtonsLeft || localX > ButtonsRight)
+    {
+        return;
+    }
+
+    if (Within(localY, RepairRows) && MCMechBay::StructureDamaged(*mech))
+    {
+        _ButtonHeld =
+            MCButtonHeld{.Mech = mech, .Button = MCClassicParts::MCRepairButton::Repair, .MouseButton = button};
+        RepairAll(mech);
+    }
+    else if (Within(localY, RefitRows) && MCMechBay::ItemsDamaged(*mech))
+    {
+        _ButtonHeld =
+            MCButtonHeld{.Mech = mech, .Button = MCClassicParts::MCRepairButton::Refit, .MouseButton = button};
+        RefitAll(mech);
+    }
+}
+
+void MCMechBayClassic::VehicleRowMouse(int kind, int x, int y, int button, const std::shared_ptr<MCLogVehicle>& vehicle)
+{
+    if (kind == MouseMove)
+    {
+        _Host.ShowHelp(VehicleHelp);
+        return;
+    }
+
+    if (kind != MousePress || (button != LeftButton && button != RightButton))
+    {
+        return;
+    }
+
+    if (SelectedVehicle() != vehicle)
+    {
+        Select(vehicle);
+        return;
+    }
+
+    // Release 12's OnRow: the block's box, its right and bottom edges in.
+    int top = 0;
+
+    if (!UnitAt(x, y, false, top).has_value())
+    {
+        PlayLogSound(RefusedSound);
+        return;
+    }
+
+    PlayLogSound(PickedUpSound);
+    const auto [iconX, iconY] = _Host.IconAt(IconFromMouse);
+    _Carry = MCCarry{.Vehicle = vehicle, .Right = button == RightButton, .IconX = iconX, .IconY = iconY};
+}
+
+void MCMechBayClassic::KnobMouse(int kind, int x, int y, int button)
+{
+    const std::shared_ptr<MCLogMech> mech = _Knob->Mech.lock();
+
+    if (mech == nullptr)
+    {
+        _Knob.reset();
+        return;
+    }
+
+    if (kind == MouseRelease && button == (_Knob->Right ? RightButton : LeftButton))
+    {
+        _Knob.reset();
+        return;
+    }
+
+    if (kind != MouseMove)
+    {
+        return;
+    }
+
+    // Release 12's row took every move while the knob was held: its help and box first, then the knob's repair (the
+    // box's picture worked out again at the next move).
+    MechRowHover(kind, x, y, mech, _Knob->Top, true);
+    MCMechBay::MoveKnob(*mech, _Knob->Knobs, _Knob->Knob, PaneX(x) - UnitsLeft);
+    RowOf(mech).Look.reset();
+}
+
+void MCMechBayClassic::RepairAll(const std::shared_ptr<MCLogMech>& mech)
+{
+    PlayLogSound(PickedUpSound);
+    RowOf(mech).Look.reset();
+
+    if (MCMechBay::RepairAll(*mech))
+    {
+        // The message takes the button's release.
+        _ButtonHeld.reset();
+        _Host.ShowMessage(GameString(ShortOfPointsMessage));
+        PlayLogSound(RefusedSound);
+    }
+}
+
+void MCMechBayClassic::RefitAll(const std::shared_ptr<MCLogMech>& mech)
+{
+    PlayLogSound(PickedUpSound);
+    std::vector<std::shared_ptr<MCLogInventoryItem>> used;
+    std::string missing = MCMechBay::Refit(*mech, used);
+
+    if (missing.empty())
+    {
+        _Inventory.SetUp(MCTab::Components, false, true);
+        return;
+    }
+
+    // The parts with no spare: the question whether they come off (which takes the button's release).
+    _ButtonHeld.reset();
+    PlayLogSound(RefusedSound);
+    // The page and its host's question live and go together (MCCampaignClassic holds both).
+    _Host.ShowRefit(std::move(missing),
+                    [this, weak = std::weak_ptr<MCLogMech>(mech)]
+                    {
+                        if (const std::shared_ptr<MCLogMech> stripped = weak.lock(); stripped != nullptr)
+                        {
+                            // Release 12's StripUnrepaired, then its SetUpCompInv(false, true). Its picture for the
+                            // box stays as it was (release 12's DragPort wasn't made again).
+                            MCMechBay::StripUnrepaired(*stripped);
+                            _Inventory.SetUp(MCTab::Components, false, true);
+                        }
+                    });
+}
+
+// What's carried
+
+void MCMechBayClassic::CarryMouse(int kind, int x, int y, int button)
+{
+    MCCarry& carry = *_Carry;
+
+    if (kind == MouseMove)
+    {
+        // A left drag's icon follows the mouse; a force row carrying shows its help and box as the mouse moves over it.
+        if (!carry.Right)
+        {
+            std::tie(carry.IconX, carry.IconY) = _Host.IconAt(IconFromMouse);
+        }
+
+        if (carry.Vehicle != nullptr)
+        {
+            _Host.ShowHelp(VehicleHelp);
+        }
+        else if (carry.Mech != nullptr)
+        {
+            MechRowHover(kind, x, y, carry.Mech, RowTopOf(carry.Mech), carry.Right);
+        }
+
+        return;
+    }
+
+    // The button that picked it up puts it down.
+    if (kind != MouseRelease || button != (carry.Right ? RightButton : LeftButton))
+    {
+        return;
+    }
+
+    const MCCarry dropped = std::move(carry);
+    _Carry.reset();
+    _Inventory.Unlift();
+
+    if (dropped.Inventory.has_value())
+    {
+        DropSpare(dropped, x, y);
+    }
+    else
+    {
+        DropFromRow(dropped, x, y);
+    }
+}
+
+int MCMechBayClassic::RowTopOf(const std::shared_ptr<MCLogMech>& mech) const
+{
+    const std::vector<MCUnit> units = Units();
+    const auto found = std::ranges::find(units, mech, &MCUnit::Mech);
+    const auto row = static_cast<int>(found - units.begin());
+    return UnitsTop + row * UnitRowHeight - _UnitScroll.Offset();
+}
+
+void MCMechBayClassic::DropFromRow(const MCCarry& carry, int x, int y)
+{
+    // Release 12's HandleDrop: a carry's put-down lands on the inventory wherever it is.
+    const bool onInventory = carry.Right || _Inventory.OverInside(x, y);
+
+    if (carry.Vehicle != nullptr)
+    {
+        PlayLogSound(PlacedSound);
+
+        if (onInventory)
+        {
+            MCMechBay::LeaveForce(*carry.Vehicle);
+
+            if (SelectedVehicle() == carry.Vehicle)
+            {
+                _SelectedVehicle.reset();
+            }
+
+            _Inventory.SetUp(MCTab::Vehicles, true, true);
+        }
+
+        return;
+    }
+
+    const std::shared_ptr<MCLogMech>& mech = carry.Mech;
+
+    if (carry.Taken.has_value())
+    {
+        // A copy off the weapon list: to the spares (a damaged one thrown away), else back into the picked 'Mech.
+        _Inventory.Blank();
+        PlayLogSound(PlacedSound);
+
+        if (onInventory)
+        {
+            MCMechBay::OutOfDrop(*mech);
+            std::shared_ptr<MCLogInventoryItem> spare;
+
+            if (MCMechBay::ToSpares(*carry.Taken, spare) == MCMechBay::MCSpareRow::Listed)
+            {
+                GlobalLog()->ReIndexInventory();
+                _Inventory.SetUp(MCTab::Components, false, true);
+            }
+
+            return;
+        }
+
+        const std::shared_ptr<MCLogMech> picked = SelectedMech();
+        MCMechBay::PutBack(picked != nullptr ? *picked : *mech, *carry.Taken);
+        _Inventory.SetUp(MCTab::Components, false, true);
+        return;
+    }
+
+    if (carry.Pilot)
+    {
+        // The MechWarrior onto the inventory leaves the 'Mech; anywhere else they stay.
+        if (onInventory)
+        {
+            if (const std::shared_ptr<MCLogWarrior> pilot = MCMechBay::PilotOut(*mech); pilot != nullptr)
+            {
+                _Inventory.SetUp(MCTab::Pilots, true, true);
+                PlayPilotSpeech(pilot->PilotAudio, PilotSpeech);
+                return;
+            }
+        }
+
+        PlayLogSound(RefusedSound);
+        return;
+    }
+
+    // The whole 'Mech onto the inventory leaves the force (nothing picked then).
+    if (!onInventory)
+    {
+        PlayLogSound(RefusedSound);
+        return;
+    }
+
+    Select(std::shared_ptr<MCLogMech>());
+    PlayLogSound(PlacedSound);
+
+    if (MCMechBay::LeaveForce(*mech))
+    {
+        _Inventory.SetUp(MCTab::Pilots, true, true);
+    }
+
+    _Inventory.SetUp(MCTab::Mechs, true, true);
+}
+
+void MCMechBayClassic::DropSpare(const MCCarry& carry, int x, int y)
+{
+    const MCClassicInventory::MCRow& row = *carry.Inventory;
+    const bool overInventory = _Inventory.OverInside(x, y);
+    const std::shared_ptr<MCLogMech> picked = SelectedMech();
+
+    if (row.Part != nullptr)
+    {
+        DropPart(*row.Part, carry.Right, x, y, overInventory);
+        return;
+    }
+
+    if (row.Warrior != nullptr)
+    {
+        MCLogWarrior& warrior = *row.Warrior;
+        std::shared_ptr<MCLogMech> target = picked;
+
+        if (!carry.Right)
+        {
+            _Inventory.Blank(MCTab::Pilots);
+            target = OverUnits(x, y) ? PickedMechAt(y) : nullptr;
+        }
+        else
+        {
+            MCMechBay::Assign(warrior);
+            _Inventory.SetUp(MCTab::Pilots, false, true);
+        }
+
+        if (target != nullptr)
+        {
+            // Aboard the picked 'Mech.
+            MCMechBay::Board(warrior, *target, target->SlotIndex);
+            _Inventory.SetUp(MCTab::Pilots, false, true);
+            PlayPilotSpeech(warrior.PilotAudio, PilotSpeech);
+            return;
+        }
+
+        MCMechBay::Unassign(warrior);
+        _Inventory.SetUp(MCTab::Pilots, false, true);
+        PlayLogSound(overInventory ? PlacedSound : RefusedSound);
+        return;
+    }
+
+    // A spare unit: into the force at its head, picked.
+    const MCTab tab = row.Mech != nullptr ? MCTab::Mechs : MCTab::Vehicles;
+
+    if (carry.Right)
+    {
+        if (row.Mech != nullptr)
+        {
+            PlayLogSound(PlacedSound);
+        }
+
+        _Inventory.SetUp(tab, false, true);
+        JoinForce(row, row.Vehicle != nullptr);
+        return;
+    }
+
+    // Release 12's vehicle drag met a full force wherever it was dropped.
+    if (row.Vehicle != nullptr && ForceFullWithOneMore())
+    {
+        RefuseJoin(tab);
+        return;
+    }
+
+    _Inventory.Blank(tab);
+
+    if (OverUnits(x, y))
+    {
+        if (JoinForce(row, true) && row.Mech != nullptr)
+        {
+            PlayLogSound(PlacedSound);
+        }
+
+        return;
+    }
+
+    PlayLogSound(overInventory ? PlacedSound : RefusedSound);
+    _Inventory.SetUp(tab, false, true);
+}
+
+void MCMechBayClassic::DropPart(MCLogInventoryItem& part, bool right, int x, int y, bool overInventory)
+{
+    // A copy that didn't go in: the sound, then back on its row. (Release 12 lost a carried one: OB-079, not kept.)
+    const auto giveBack = [this, &part](uint32_t sound)
+    {
+        PlayLogSound(sound);
+
+        if (++part.Count <= 1)
+        {
+            GlobalLog()->ReIndexInventory();
+            _Inventory.SetUp(MCTab::Components, false, true);
+        }
+    };
+
+    std::shared_ptr<MCLogMech> target = SelectedMech();
+
+    if (!right)
+    {
+        _Inventory.Blank(MCTab::Components);
+
+        if (!OverUnits(x, y))
+        {
+            giveBack(overInventory ? PlacedSound : RefusedSound);
+            return;
+        }
+
+        target = PickedMechAt(y);
+    }
+    else
+    {
+        GlobalLog()->ReIndexInventory();
+        _Inventory.SetUp(MCTab::Components, false, true);
+    }
+
+    if (target == nullptr)
+    {
+        giveBack(RefusedSound);
+        return;
+    }
+
+    if (!MCMechBay::Fit(*target, part.MasterID))
+    {
+        _Host.ShowMessage(GameString(TooHeavyMessage));
+        giveBack(RefusedSound);
+        return;
+    }
+
+    PlayLogSound(PlacedSound);
+    Select(target);
+}
+
+bool MCMechBayClassic::JoinForce(const MCClassicInventory::MCRow& row, bool placedSound)
+{
+    const MCTab tab = row.Mech != nullptr ? MCTab::Mechs : MCTab::Vehicles;
+    const bool joined = row.Mech != nullptr ? MCMechBay::JoinForce(*row.Mech) : MCMechBay::JoinForce(*row.Vehicle);
+
+    if (!joined)
+    {
+        RefuseJoin(tab);
+        return false;
+    }
+
+    if (row.Vehicle != nullptr)
+    {
+        if (placedSound)
+        {
+            PlayLogSound(PlacedSound);
+        }
+
+        _Inventory.SetUp(tab, false, true);
+        Select(row.Vehicle);
+        return true;
+    }
+
+    // Release 12's SetUpMechInv(false, true): the list made again (its rows' diagrams worked out afresh), the box blank.
+    _Inventory.SetUp(tab, false, true);
+    Select(row.Mech);
+    return true;
+}
+
+void MCMechBayClassic::RefuseJoin(MCTab tab)
+{
+    PlayLogSound(RefusedSound);
+    _Inventory.SetUp(tab, false, true);
+    _Host.ShowMessage(GameString(ForceFullMessage));
+}
+
+void MCMechBayClassic::Frame()
+{
+    const uint64_t now = NowMs();
+
+    if (_Grabbed == MCGrab::None || now < _RepeatAt)
+    {
+        return;
+    }
+
+    _RepeatAt = now + RepeatMs;
+    const std::shared_ptr<MCLogMech> listed = _GrabbedList.lock();
+
+    if (_Grabbed == MCGrab::List && listed == nullptr)
+    {
+        return;
+    }
+
+    MCClassicParts::MCScroll& scroll = _Grabbed == MCGrab::Inventory ? _Inventory.Scroll()
+                                       : _Grabbed == MCGrab::Units   ? _UnitScroll
+                                                                     : RowOf(listed).List;
+
+    if (scroll.HeldArrow() != 0)
+    {
+        scroll.Repeat(_MouseY - GrabbedTop());
+    }
+}
+
+// Painting
+
+void MCMechBayClassic::PaintLook(MCPainter& painter) const
+{
+    _Inventory.PaintPicture(painter, Background);
+    _Inventory.PaintInfo(painter);
+}
+
+void MCMechBayClassic::PaintPaneLook(MCPainter& pane)
+{
+    MCClassicInventory::PaintPanePicture(pane, Background);
+}
+
+void MCMechBayClassic::PaintMechRow(MCPainter& painter, const std::shared_ptr<MCLogMech>& mech)
+{
+    // The weapon list's height follows the 'Mech's parts, where it was scrolled to (release 12's SetInventory).
+    MCRowState& row = RowOf(mech);
+    const MCClassicParts::MCWeaponLists lists = MCClassicParts::WeaponLists(*mech);
+
+    if (const int height = MCClassicParts::WeaponListHeight(lists, MCClassicParts::RowListHeight);
+        height != row.List.ContentHeight())
+    {
+        row.List.Show(height, true);
+    }
+
+    const MCClassicParts::MCRepairLook look{
+        .Selected = SelectedMech() == mech,
+        .Pressed = _ButtonHeld.has_value() && _ButtonHeld->Mech.lock() == mech ? _ButtonHeld->Button
+                                                                               : MCClassicParts::MCRepairButton::None,
+        .PilotLifted = _Carry.has_value() && _Carry->Pilot && _Carry->Mech == mech,
+    };
+
+    MCClassicParts::PaintRepairRow(painter, *mech, look, row.List, lists);
+}
+
+void MCMechBayClassic::PaintPane(MCPainter& painter, int emblemShift)
+{
+    // As tall as a wide stage leaves it: fewer rows shown, scrolled further.
+    const int height = UnitsPaneHeight();
+    _UnitScroll.SetPaneHeight(height);
+    const std::vector<MCUnit> units = Units();
+    _UnitScroll.SetRowHeight(units.empty() ? 0 : UnitRowHeight);
+
+    if (const int content = std::max(static_cast<int>(units.size()) * UnitRowHeight, height);
+        content != _UnitScroll.ContentHeight())
+    {
+        _UnitScroll.Show(content, true);
+    }
+
+    // The emblem under the rows, then the rows in the content's view, then the column.
+    MCPainter pane = painter.Clipped(UnitsLeft, UnitsTop, UnitsWidth, height);
+    pane.Picture(UnitsLeft + emblemShift, UnitsTop, UnitsBackgroundWidth, UnitsBackgroundHeight, UnitsBackground);
+    MCPainter view =
+        pane.Clipped(UnitsLeft, UnitsTop, UnitsContentWidth, height).At(UnitsLeft, UnitsTop - _UnitScroll.Offset());
+
+    for (size_t at = 0; at < units.size(); ++at)
+    {
+        const int top = static_cast<int>(at) * UnitRowHeight;
+
+        if (top + UnitRowHeight <= _UnitScroll.Offset() || top >= _UnitScroll.Offset() + height)
+        {
+            continue;
+        }
+
+        MCPainter row = view.At(0, top);
+
+        if (units[at].Mech != nullptr)
+        {
+            PaintMechRow(row, units[at].Mech);
+        }
+        else
+        {
+            MCClassicParts::PaintVehicleRow(row, *units[at].Vehicle, false, SelectedVehicle() == units[at].Vehicle);
+        }
+    }
+
+    MCClassicParts::PaintColumn(painter, UnitsLeft + UnitsContentWidth, UnitsTop, height, _UnitScroll);
+}
+
+void MCMechBayClassic::PaintAll(MCPainter& painter) const
+{
+    PaintLook(painter);
+    PaintPaneLook(painter);
+    _Inventory.PaintAll(painter);
+    // A copy, for its rows' scrolls.
+    MCMechBayClassic scratch = *this;
+    scratch._Carry.reset();
+    scratch._ButtonHeld.reset();
+    scratch.PaintPane(painter);
+    using MCClassicParts::MCRepairButton;
+    using MCClassicParts::MCRepairLook;
+    const std::array<MCRepairLook, 5> looks = {{
+        {},
+        {.Selected = true},
+        {.Selected = true, .Pressed = MCRepairButton::Refit},
+        {.Selected = true, .Pressed = MCRepairButton::Repair},
+        {.Selected = true, .PilotLifted = true},
+    }};
+
+    for (const MCUnit& unit : Units())
+    {
+        if (unit.Vehicle != nullptr)
+        {
+            MCClassicParts::PaintVehicleRow(painter, *unit.Vehicle, false, false);
+            MCClassicParts::PaintVehicleRow(painter, *unit.Vehicle, false, true);
+            continue;
+        }
+
+        const MCClassicParts::MCWeaponLists lists = MCClassicParts::WeaponLists(*unit.Mech);
+
+        for (const MCRepairLook& look : looks)
+        {
+            MCClassicParts::PaintRepairRow(painter, *unit.Mech, look, scratch.RowOf(unit.Mech).List, lists);
+        }
+
+        for (const std::shared_ptr<MCLogInventoryItem>& item : unit.Mech->Inventory->Items)
+        {
+            painter.Picture(PartPictureAt, PartPictureAt, PartPictureSize, PartPictureSize,
+                            std::vformat(PartPicture, std::make_format_args(item->RangeIndex)));
+        }
+    }
+}
+
+void MCMechBayClassic::PaintIcon(MCPainter& painter)
+{
+    if (!_Carry.has_value())
+    {
+        return;
+    }
+
+    const MCCarry& carry = *_Carry;
+    const int size = carry.Vehicle != nullptr ? VehicleIconSize : MCClassicParts::IconSize;
+    MCPainter icon = painter.Clipped(carry.IconX, carry.IconY, size, size).At(carry.IconX, carry.IconY);
+
+    if (carry.Inventory.has_value())
+    {
+        _Inventory.PaintIcon(icon, *carry.Inventory);
+        MCClassicParts::PaintIconEdge(icon, size, size);
+        return;
+    }
+
+    if (carry.Vehicle != nullptr)
+    {
+        std::vector<std::optional<int32_t>> states;
+
+        for (int32_t location = 0; location < VehicleLocations; ++location)
+        {
+            states.push_back(MCLogistics::VehicleBodyLocState(*carry.Vehicle, location));
+        }
+
+        icon.Fill(0, 0, size, size, Black);
+        icon.Picture(VehicleOutlineLeft, 0, OutlineWidth, OutlineHeight,
+                     MCRmlArt::UnitSource(false, carry.Vehicle->NameIndex, states) +
+                         std::string(MCRmlArt::AsReleasedPixels));
+        MCClassicParts::PaintIconEdge(icon, size, size);
+        return;
+    }
+
+    if (carry.Taken.has_value())
+    {
+        // The part's picture, darkened when that copy was damaged.
+        icon.Fill(0, 0, size, size, Wiped);
+        icon.Picture(PartPictureAt, PartPictureAt, PartPictureSize, PartPictureSize,
+                     std::vformat(PartPicture, std::make_format_args(carry.Part->RangeIndex)));
+        MCClassicParts::PaintIconEdge(icon, size, size);
+
+        if (carry.Taken->Hits != 0)
+        {
+            icon.Shade(0, 0, size, size);
+        }
+
+        return;
+    }
+
+    if (carry.Pilot)
+    {
+        // The row drawn so the MechWarrior's panel's corner is the icon's.
+        MCPainter drawn = icon.At(-PilotIconFromRowX, -PilotIconFromRowY);
+        MCRowState& row = RowOf(carry.Mech);
+        const MCClassicParts::MCWeaponLists lists = MCClassicParts::WeaponLists(*carry.Mech);
+        MCClassicParts::PaintRepairRow(drawn, *carry.Mech, MCClassicParts::MCRepairLook{.Selected = true}, row.List,
+                                       lists);
+        MCClassicParts::PaintIconEdge(icon, size, size);
+        return;
+    }
+
+    icon.Fill(0, 0, size, size, Black);
+    icon.Picture(MechOutlineLeft, MechOutlineTop, OutlineWidth, OutlineHeight,
+                 MCRmlArt::UnitSource(true, carry.Mech->NameIndex, MCClassicInventory::LookNow(*carry.Mech).States) +
+                     std::string(MCRmlArt::AsReleasedPixels));
+    MCClassicParts::PaintIconEdge(icon, size, size);
+}

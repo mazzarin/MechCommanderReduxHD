@@ -33,6 +33,13 @@
 // The port's types hold their strings and data (DirectPlay's pointers are strings, spans and std::function callbacks),
 // and a received system message gives offsets into itself where DirectPlay's held pointers into the receive buffer.
 
+// Port: its GUIDs (_GUID) are the port's (platform/MCWin32Defs.h), included here for the files that build without the
+// precompiled header (the tests' MCTest.cpp, which reaches this through the campaign menu's headers).
+#include "platform/MCWin32Defs.h"
+
+#include <optional>
+#include <string>
+
 /// <summary>DirectPlay's <c>DPNAME</c>: a player's or group's short and long name.</summary>
 struct DPNAME
 {

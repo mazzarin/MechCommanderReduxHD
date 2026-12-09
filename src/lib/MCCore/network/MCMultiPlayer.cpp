@@ -25,11 +25,14 @@
 #include "main/MCTelemetry.h"
 #include "main/MCLogistics.h"
 #include "main/MCSystemConfig.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
 #include "object/MCGameObject.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
+#include "object/MCTrainCar.h"
 #include "object/MCTurret.h"
+#include "platform/MCDirectPlay.h"
 #include "platform/MCFileSystem.h"
 #include "sprite/MCMechStops.h"
 
@@ -44,6 +47,17 @@ float WarpFactor = 1.0f;
 
 namespace
 {
+    /// <summary>MCMission::EndScenarioRequested's value for an end the network asks for (a quit's is -1).</summary>
+    constexpr int32_t EndFromNetwork = 1;
+
+    /// <summary>The game's string "%s has left the game.", and the longest it's read.</summary>
+    constexpr uint32_t PlayerLeftString = 0x382;
+    constexpr int PlayerLeftStringLength = 0xfe;
+
+    /// <summary>What a co-op mission's leaver was to it, as the log names it (MCMultiPlayer::EndCoopMissionHostGone).</summary>
+    constexpr std::string_view HostRole = "host";
+    constexpr std::string_view ServerRole = "server";
+
     /// <summary>The names of the three groups the server makes.</summary>
     constexpr std::string_view AllPlayerGroupName = "AllPlayerGroup";
     constexpr std::string_view InnerSphereGroupName = "InnerSphereGroup";
@@ -448,6 +462,77 @@ std::shared_ptr<MCTurret> MCMultiPlayer::RosterTurret(int32_t index) const
     return index >= 0 && index < NumTurrets ? LockObject(TurretRoster[static_cast<size_t>(index)]) : nullptr;
 }
 
+void MCMultiPlayer::AddToCoopCars(std::shared_ptr<MCTrainCar> car)
+{
+    CoopCars.push_back(std::move(car));
+}
+
+size_t MCMultiPlayer::CoopUnitCount() const
+{
+    return static_cast<size_t>(std::max(NumMovers, 0)) + CoopCars.size();
+}
+
+std::optional<MCCoopUnitState> MCMultiPlayer::CoopUnitState(size_t index)
+{
+    const auto movers = static_cast<size_t>(std::max(NumMovers, 0));
+
+    if (index >= CoopUnitCount())
+    {
+        return std::nullopt;
+    }
+
+    if (index < movers)
+    {
+        const std::shared_ptr<MCMover> mover = LockObject(MoverRoster[index]);
+        return mover != nullptr ? std::optional(MCCoopStateOf(*mover, static_cast<uint16_t>(index))) : std::nullopt;
+    }
+
+    const std::shared_ptr<MCTrainCar> car = LockObject(CoopCars[index - movers]);
+    return car != nullptr ? std::optional(MCCoopStateOf(*car, static_cast<uint16_t>(index))) : std::nullopt;
+}
+
+std::expected<void, std::string> MCMultiPlayer::SetCoopUnitState(const MCCoopUnitState& state)
+{
+    const auto movers = static_cast<size_t>(std::max(NumMovers, 0));
+    const size_t index = state.Index;
+    // A unit that couldn't take it: its kind and part, and the state.
+    const auto taken = [&state](bool set, std::string_view kind, int32_t part) -> std::expected<void, std::string>
+    {
+        if (set)
+        {
+            return {};
+        }
+
+        return std::unexpected(std::format("{} {}, which can't take it ({})", kind, part, MCCoopDescribe(state)));
+    };
+
+    if (index >= CoopUnitCount())
+    {
+        return std::unexpected(std::format("unit {}, not this game's", index));
+    }
+
+    if (index < movers)
+    {
+        const std::shared_ptr<MCMover> mover = LockObject(MoverRoster[index]);
+
+        if (mover == nullptr)
+        {
+            return std::unexpected(std::format("unit {}, gone", index));
+        }
+
+        return taken(MCCoopSetState(*mover, state), "part", static_cast<int32_t>(mover->PartId));
+    }
+
+    const std::shared_ptr<MCTrainCar> car = LockObject(CoopCars[index - movers]);
+
+    if (car == nullptr)
+    {
+        return std::unexpected(std::format("unit {}, gone", index));
+    }
+
+    return taken(MCCoopSetState(*car, state), "train car", static_cast<int32_t>(car->PartId));
+}
+
 // ---- chunk queues --------------------------------------------------------------------------------------------------
 
 int32_t MCMultiPlayer::AddWorldStateChunk(MCWorldStateChunk& chunk)
@@ -545,6 +630,20 @@ int32_t MCMultiPlayer::AddWeaponHitChunk(MCGameObject& target, MCWeaponShotInfo&
 {
     MCWeaponHitChunk chunk = EmptyWeaponHitChunk();
     chunk.Build(target, shotInfo, hitFlag);
+    return AddWeaponHitChunk(chunk);
+}
+
+int32_t MCMultiPlayer::AddCriticalHitChunk(MCMover& mover, int32_t bodyLocation, int32_t criticalSpace)
+{
+    MCWeaponHitChunk chunk = EmptyWeaponHitChunk();
+    chunk.BuildCriticalHit(mover.NetRosterIndex, bodyLocation, criticalSpace);
+    return AddWeaponHitChunk(chunk);
+}
+
+int32_t MCMultiPlayer::AddEjectionChunk(MCMover& mover)
+{
+    MCWeaponHitChunk chunk = EmptyWeaponHitChunk();
+    chunk.BuildEjection(mover.NetRosterIndex);
     return AddWeaponHitChunk(chunk);
 }
 
@@ -1425,6 +1524,44 @@ bool MCMultiPlayer::AllPlayersCheckedIn()
                                });
 }
 
+int32_t MCMultiPlayer::CoopOthersTons() const
+{
+    // Out of the room: BRIEFING's EXIT leaves the session while the briefing is still drawn on its way out, and no one
+    // else's drop is the team's then.
+    const std::shared_ptr<MCFidpPlayer> self = SessionManager->MyPlayer();
+
+    if (self == nullptr)
+    {
+        return 0;
+    }
+
+    const uint32_t me = self->Id;
+    const std::optional<std::vector<uint32_t>> team = PlayersOnHomeTeam();
+    int32_t tons = 0;
+
+    // A player who left the team is no longer in it, nor its drop in the pool.
+    for (const auto& [player, dropped] : CoopDropTons)
+    {
+        if (player != me && team.has_value() && std::ranges::contains(*team, player))
+        {
+            tons += dropped;
+        }
+    }
+
+    return tons;
+}
+
+void MCMultiPlayer::ClearCheckIn(uint32_t playerID)
+{
+    for (int32_t& checkedIn : PlayerCheckedIn)
+    {
+        if (checkedIn == static_cast<int32_t>(playerID))
+        {
+            checkedIn = 0;
+        }
+    }
+}
+
 void MCMultiPlayer::SwitchServers()
 {
     if (IsServer)
@@ -1458,8 +1595,44 @@ void MCMultiPlayer::SetServer(uint32_t newServerID)
     }
 }
 
+void MCMultiPlayer::EndCoopMissionHostGone(uint32_t playerID, const std::shared_ptr<MCFidpPlayer>& leaving,
+                                           std::string_view role)
+{
+    SDL_Log("Co-op: %s (player %u), the mission's %.*s, has left: the mission ends here, its progress lost",
+            leaving != nullptr ? leaving->Name.c_str() : "a player gone", playerID, static_cast<int>(role.size()),
+            role.data());
+    Mission()->EndScenarioRequested = EndFromNetwork;
+    CoopHostGone = true;
+
+    // Each game says it for itself (the original's "... has left the game."), no server being left to say it.
+    if (leaving != nullptr)
+    {
+        ShowChat(MCFormatPrintf(LoadGameString(PlayerLeftString, PlayerLeftStringLength).c_str(),
+                                MCChatView::AsNameBytes(leaving->Name).c_str()),
+                 MCChatKind::Notice);
+    }
+}
+
+void MCMultiPlayer::CheckCoopHostLink()
+{
+    if (!InMission || IsServer || CoopHostGone || EventsToMissionResultsScreen != 0 || !MCCoopIds::InForce() ||
+        SessionManager == nullptr || SessionManager->DirectPlay == nullptr ||
+        !SessionManager->DirectPlay->RollingOver())
+    {
+        return;
+    }
+
+    // The session's host is the mission's (a co-op room's host hosts its missions); still in the session's list, its
+    // leave not yet heard.
+    EndCoopMissionHostGone(HostID, SessionManager->GetPlayer(HostID), HostRole);
+}
+
 void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
 {
+    // Port-only (Redux HD): the session's host and server before this leave moves them (a co-op mission's end, below).
+    const uint32_t hostId = HostID;
+    const uint32_t serverId = ServerID;
+
     // Port (personal): the match's report counts the players lost (main/MCTelemetry.h).
     MCTelemetry::PlayerLost();
 
@@ -1480,6 +1653,21 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
     const std::shared_ptr<MCFidpPlayer> leaving = SessionManager->GetPlayer(playerID);
     const int32_t leaverNumber = leaving != nullptr ? leaving->PlayerNumber : -1;
 
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op mission's host's game (or the server's)
+    // gone mid-mission ends the mission on every game, nothing but its progress lost: no game takes it over (its units,
+    // its script from the start), as a match's new server does below. Any player hosts it again from its briefing with
+    // the copy kept before it (MCCoopSession::HostKept).
+    if (InMission && MCCoopIds::InForce() && (playerID == hostId || playerID == serverId))
+    {
+        // Already ended here when this game's link to the host closed (CheckCoopHostLink).
+        if (!CoopHostGone)
+        {
+            EndCoopMissionHostGone(playerID, leaving, playerID == hostId ? HostRole : ServerRole);
+        }
+
+        return;
+    }
+
     if (playerID == HostID)
     {
         HostID = SessionManager->ServerID;
@@ -1499,7 +1687,8 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
             // Port-only (Redux HD): marked the game's notice, as is the new server's line (MCChatKind); the name in the
             // chat's 1998 bytes (the WIP 15 review), as a said line's sender's.
             SendChat(0,
-                     MCFormatPrintf(LoadGameString(0x382, 0xfe).c_str(), MCChatView::AsNameBytes(player->Name).c_str()),
+                     MCFormatPrintf(LoadGameString(PlayerLeftString, PlayerLeftStringLength).c_str(),
+                                    MCChatView::AsNameBytes(player->Name).c_str()),
                      MCChatKind::Notice);
 
             // Port-only (Redux HD): the new server says so on a line of its own, the original's for a new server
@@ -1520,9 +1709,13 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
 
     ServerID = SessionManager->ServerID;
 
-    if (!LaunchedFromLobby ? NumPlayers() < 2 : NumPlayers() == 2)
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a launcher's co-op mission goes on without a guest
+    // who left, its units handed to a teammate (below), where a launcher's match down to two players ends.
+    const bool launcherCoop = LaunchedFromLobby && MCCoopIds::InForce();
+
+    if (!launcherCoop && (!LaunchedFromLobby ? NumPlayers() < 2 : NumPlayers() == 2))
     {
-        Mission()->EndScenarioRequested = 1;
+        Mission()->EndScenarioRequested = EndFromNetwork;
     }
 
     if (InMission)
@@ -1621,12 +1814,16 @@ void MCMultiPlayer::ResetForNewGame()
     SessionLostHeld = false;
     ScenarioResult = 0;
     MoverRoster.fill({});
+    CoopCars.clear();
     PlayerTeams = {};
     NextMoverUpdateTime = 0.0f;
     MoverUpdateSequence = 0;
     NextTurretUpdateTime = 0.0f;
     TurretUpdateSequence = 0;
     NextWorldStateUpdateTime = 0.0f;
+    CoopCheck = {};
+    CoopDropTons.clear();
+    CoopDropSent.reset();
     WeaponHitChunks.clear();
     WorldStateChunks.clear();
 }
@@ -1664,12 +1861,16 @@ void MCMultiPlayer::InitStartupParameters()
     SessionLostHeld = false;
     ScenarioResult = 0;
     MoverRoster.fill({});
+    CoopCars.clear();
     PlayerTeams = {};
     NextMoverUpdateTime = 0.0f;
     MoverUpdateSequence = 0;
     NextTurretUpdateTime = 0.0f;
     TurretUpdateSequence = 0;
     NextWorldStateUpdateTime = 0.0f;
+    CoopCheck = {};
+    CoopDropTons.clear();
+    CoopDropSent.reset();
     WeaponHitChunks.clear();
     WorldStateChunks.clear();
 }
