@@ -100,19 +100,22 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD; SPEC-menus.md, MODERN): the deck's unit for a window <paramref name="width"/> pixels wide
-    /// at the mission's unit <paramref name="missionUnit"/>: the mission's, or, where the deck's 827 units don't fit
-    /// across, the window's width over them, the whole deck drawn smaller as one.
+    /// at the mission's unit <paramref name="missionUnit"/>: the mission's, or, where the deck's widest band doesn't fit
+    /// across, the window's width over it, the whole deck drawn smaller as one.
     /// </summary>
     static float DeckUnit(float missionUnit, int32_t width);
-    /// <summary>The deck's width in its units: the map's 152, the cards' 621 and the tabs' 54.</summary>
-    static constexpr float DeckWidth = 827.0f;
+    /// <summary>
+    /// The deck's widest band in its units: the map's 152, the console's 641 with twelve cards in four lances
+    /// (battle_deck.rcss) and the tabs' 55.
+    /// </summary>
+    static constexpr float DeckWidth = 848.0f;
 
     /// <summary>The menus' layer, the mission's, and (port-only, Redux HD) the deck's, under the mission's.</summary>
     MCRmlLayer& Menus() const { return *_Menus; }
     MCRmlLayer& Mission() const { return *_Mission; }
     MCRmlLayer& Deck() const { return *_Deck; }
     /// <summary>
-    /// Port-only (Redux HD): whether the deck's layer narrows its unit to fit the deck's 827 units across
+    /// Port-only (Redux HD): whether the deck's layer narrows its unit to fit the deck's widest band across
     /// (<see cref="DeckUnit"/>: MODERN's deck) or keeps the mission's, a game pixel (CLASSIC's words at 1998's places):
     /// at once, so a screen made on it next is laid out and its letters made at its unit, not again in the next frame.
     /// </summary>

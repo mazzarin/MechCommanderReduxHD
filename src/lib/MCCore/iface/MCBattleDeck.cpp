@@ -75,6 +75,16 @@ namespace
     /// <summary>The marks battle_deck.rml draws in the model's rows: a range's reticle, the speaking pilot's radio.</summary>
     constexpr std::array<std::string_view, 3> RowMarks = {"art/hud/hud_range_reticle.png", "art/hud/hud_radio.png",
                                                           "art/hud/hud_map_arrow.png"};
+    /// <summary>
+    /// 1998's marks on a card out of the fight (the results' own drawings of them): the cross over a 'Mech destroyed or
+    /// disabled (battle_deck.rcss), the skull for a killed pilot's portrait.
+    /// </summary>
+    constexpr std::string_view LostMark = "art/lost.png";
+    constexpr std::string_view KilledMark = "art/killed.png";
+    /// <summary>A killed pilot's portrait: the skull, whole, at the portrait's foot.</summary>
+    constexpr std::string_view KilledFace = "image(art/killed.png contain center bottom)";
+    /// <summary>A pilot's status once killed (MCMechWarrior::Status).</summary>
+    constexpr int32_t PilotDead = 4;
 
     /// <summary>
     /// The map's edges' arrows (1998's scroll buttons, mfdmb*00-03): each one's class (battle_deck.rcss's) and its step,
@@ -223,10 +233,16 @@ namespace
         return MCCampaignMenu::Pictured(MCRmlArt::WholeUnitSource(true, mech.NameIndex));
     }
 
+    /// <summary>A pilot's portrait as a decorator: 1998's skull once they are killed, none without a pilot.</summary>
     std::string FaceOf(const std::shared_ptr<MCMechWarrior>& pilot)
     {
-        return pilot != nullptr ? MCCampaignMenu::Pictured(MCCampaignMenu::PilotSource(pilot->Picture))
-                                : std::string(MCCampaignScreen::NoPicture);
+        if (pilot == nullptr)
+        {
+            return std::string(MCCampaignScreen::NoPicture);
+        }
+
+        return pilot->Status == PilotDead ? std::string(KilledFace)
+                                          : MCCampaignMenu::Pictured(MCCampaignMenu::PilotSource(pilot->Picture));
     }
 
     std::shared_ptr<MCMover> MoverOf(const MCForceUnit& unit)
@@ -330,8 +346,8 @@ auto MCBattleDeck::MakeModels(Rml::Context& context) -> void
     model.Declare<MCCard>(std::pair{"id", &MCCard::PartId}, std::pair{"cls", &MCCard::Cls},
                           std::pair{"name", &MCCard::Name}, std::pair{"outline", &MCCard::Outline},
                           std::pair{"face", &MCCard::Face}, std::pair{"shade", &MCCard::Shade},
-                          std::pair{"state", &MCCard::State}, std::pair{"condition", &MCCard::Condition},
-                          std::pair{"health", &MCCard::Health}, std::pair{"radio", &MCCard::Radio});
+                          std::pair{"condition", &MCCard::Condition}, std::pair{"health", &MCCard::Health},
+                          std::pair{"radio", &MCCard::Radio});
     model.List("groups", _Groups, std::pair{"name", &MCGroup::Name}, std::pair{"picked", &MCGroup::Picked},
                std::pair{"units", &MCGroup::Units});
     model.List("supports", _Supports, std::pair{"index", &MCButton::Index}, std::pair{"cls", &MCButton::Cls},
@@ -650,6 +666,7 @@ auto MCBattleDeck::LaterPictures() const -> std::vector<std::string>
     add(MoveGlyphs);
     add(std::array{ZoomGlyph, LightsGlyph});
     add(RowMarks);
+    add(std::array{LostMark, KilledMark});
     add(std::array{OwnGround, OtherGround});
 
     // Port-only (SPEC-first-use.md): DATA's schematics, every unit's on the map, made in the load or the switch to
@@ -795,7 +812,6 @@ auto MCBattleDeck::FillCards() -> void
                        .Outline = OutlineOf(*mover),
                        .Face = FaceOf(pilot),
                        .Shade = MCCampaignMenu::ConditionShade(condition),
-                       .State = off ? (pilot != nullptr && pilot->Status == 2 ? "Ejected" : "Destroyed") : "",
                        .Condition = static_cast<int>(std::lround(condition * WholePercent)),
                        .Health = pilot != nullptr ? HealthOf(*pilot) : 0,
                        .Radio = pilot != nullptr && pilot == speaker});
@@ -1078,6 +1094,7 @@ auto MCBattleDeck::FillPages() -> void
             FillObjectives();
             break;
         case MCTacmapPage::Salvage:
+        {
             if (match)
             {
                 FillChat(battle);
@@ -1087,6 +1104,7 @@ auto MCBattleDeck::FillPages() -> void
                 FillSalvage(battle);
             }
             break;
+        }
         default:
             break;
     }

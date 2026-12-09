@@ -1,269 +1,201 @@
-/* Port-only (Redux HD; SPEC-menus.md, MODERN): the deck, the approved frame's sheet (tools/menus-frames/frames/
-   hud_deck.rcss, 22 Nov) on the deck's layer, its unit the mission's INTERFACE SIZE or the window's width over 827 when
-   narrower (MCRmlMenus::DeckUnit). The deck takes only its own (SPEC-menus.md, "The deck takes only its own"): the
+/* Port-only (Redux HD; SPEC-menus.md, MODERN): the battle's deck in the menus' materials (SPEC-design-system.md, "The
+   battle's deck"), on the deck's layer, its unit the mission's INTERFACE SIZE or the window's width over the band's
+   when narrower (MCRmlMenus::DeckUnit). The deck takes only its own (SPEC-menus.md, "The deck takes only its own"): the
    body lets the mouse through to the battle, its pieces take it, and the map's well lets it through to the minimap the
    game draws under it. */
 
+@spritesheet deck-raised { src: art/loadout/raised.png; resolution: 2.25x; raised: 0px 0px 32px 32px; raised-in: 8px 8px 16px 16px; }
+@spritesheet deck-sunk { src: art/loadout/sunk.png; resolution: 2.25x; sunk: 0px 0px 32px 32px; sunk-in: 8px 8px 16px 16px; }
 
 body { width: 100%; height: 100%; font-family: Saira; font-weight: var(--weight-text); font-size: var(--font-data); line-height: var(--leading-data);
        color: var(--c-white); pointer-events: none; }
 div, p, span { display: block; }
 img { display: block; }
 
-
+/* A piece: the night at 90% (the deck's ground), one teal hairline along its edges facing the battle. */
 .piece { position: absolute; background-color: var(--c-deck); border-color: var(--c-deck-edge); pointer-events: auto; }
-.label { font-size: var(--font-data); line-height: var(--leading-data); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase;
-         color: var(--c-cyan); }
+.label { font-size: var(--font-data); line-height: var(--leading-data); font-weight: var(--weight-caps); letter-spacing: var(--track-06);
+         text-transform: uppercase; color: var(--c-label); }
 .name { font-size: var(--font-data); line-height: var(--leading-data); font-weight: var(--weight-caps); letter-spacing: var(--track-04); text-transform: uppercase; }
 .num { font-size: var(--font-data); line-height: var(--leading-data); font-weight: var(--weight-caps); color: var(--c-cream); }
 .say { font-size: var(--font-data); line-height: var(--leading-data); color: var(--c-grey); }
 .off, .off .num, .off .name { color: var(--c-dim); }
 
-/* A unit in the force: its callsign, the 'Mech's outline coloured for damage (1998's), the pilot's portrait, the
-   'Mech's firepower left as a bar (1998's weapon effectiveness: green at half or more, yellow down to a fifth, red at a
-   fifth or less) and the pilot's health as six pips. Picked: edged cyan. Shut down, out of the fight or ejected: dim,
-   with the word. */
-.unit { position: relative; box-sizing: border-box; width: 48dp; padding: var(--s-2); background-color: var(--c-deck-cell);
-        border: var(--line) var(--c-deck-cell-edge); }
-.unit.picked { border-color: var(--c-cyan); }
-/* The callsign: 8.5 units (8.99 dp), its letters unspaced, a unit wider than the card's padding allows on each side,
-   so the game's longest, FIRESTORM, fits whole (44 of 46 units). Nothing cuts a callsign. */
-.unit .name { white-space: nowrap; height: 12dp; margin: 0 -1dp /* place */; font-size: var(--font-fine-battle); letter-spacing: 0;
-              color: var(--c-white); }
-.unit .pics { display: flex; flex-direction: row; height: 28dp; margin-top: var(--s-1); }
-.unit .pics img { height: 28dp; }
-.unit .pics img.mech { width: 20dp; }
-.unit .pics img.pilot { width: 21dp; margin-left: var(--s-1); }
-.unit .bars { display: flex; flex-direction: row; align-items: center; margin-top: var(--s-2); height: 3dp; }
-.unit .condition { flex: 1 1 0; height: 3dp; background-color: var(--c-deck-cell-edge); position: relative; }
+
+/* ---- The console: the bar over the force, one piece from the map ---- */
+
+/* The bar: three switches, the supports, the ranges and the moves (zoom last; at night LIGHTS after them, apart), each
+   a row of 24-unit segments framed in --c-switch-edge, sharing their borders, --gap between switches. A segment set (a
+   support being called, a move set) is card teal, its glyph white; one unusable dims its glyph. No keys on them. */
+#bar { display: flex; flex-direction: row; padding: var(--pad-card); border-bottom: var(--line) var(--c-rule); }
+.support, .order { position: relative; box-sizing: border-box; height: 24dp; border: var(--line) var(--c-switch-edge); margin-left: -1dp /* place */; }
+.support.gap, .order.gap, #bar > div:first-child { margin-left: var(--gap); }
+#bar > div:first-child { margin-left: 0; }
+.support { width: 40dp; }
+.order { width: 28dp; }
+.support > img { position: absolute; left: 4dp; top: 3dp; width: 16dp; height: 16dp; image-color: var(--c-grey); }
+.support .rule { display: none; }
+.support .count { position: absolute; left: 22dp; right: 2dp; top: 5dp; text-align: center; font-size: var(--font-data); line-height: var(--leading-data);
+                  font-weight: var(--weight-caps); color: var(--c-cream); }
+.order > img { position: absolute; left: 4dp; top: 3dp; width: 20dp; height: 16dp; image-color: var(--c-grey); }
+/* A range: its letter inside 1998's reticle (CLASSIC's C S M L), one tone at rest; set, the segment the range's band
+   (the payload's) and the reticle its colour. */
+.order > img.reticle { left: 2dp; top: 2dp; width: 23dp; height: 19dp; image-color: var(--c-grey-off); }
+.order .letter { position: absolute; left: 0; right: 0; top: 5dp; text-align: center; font-size: var(--font-data); line-height: var(--leading-data);
+                 font-weight: var(--weight-title); color: var(--c-grey); }
+.support.on, .order.on { background-color: var(--c-chosen); }
+.support.on > img, .order.on > img { image-color: var(--c-white); }
+.order.c.on { background-color: var(--c-close); }
+.order.s.on { background-color: var(--c-short); }
+.order.m.on { background-color: var(--c-medium); }
+.order.l.on { background-color: var(--c-long); }
+.order.c.on img.reticle { image-color: var(--c-range-close); }
+.order.s.on img.reticle { image-color: var(--c-short-dot); }
+.order.m.on img.reticle { image-color: var(--c-medium-dot); }
+.order.l.on img.reticle { image-color: var(--c-long-dot); }
+.order.on .letter { color: var(--c-white); }
+.order.hover { background-color: var(--c-hover); }
+.support.off > img, .order.off > img, .order.off img.reticle { image-color: var(--c-switch-edge); }
+.support.off .count, .order.off .letter { color: var(--c-dim); }
+
+/* The force: the cards by lance, each lance's name over its cards. */
+#force { display: flex; flex-direction: row; padding: var(--pad-card); }
+.group { display: flex; flex-direction: column; }
+.group + .group { margin-left: var(--gap); }
+.group-head { height: 12dp; margin-bottom: var(--stack-gap); }
+.group-head.picked .label { color: var(--c-white); }
+.group-units { display: flex; flex-direction: row; }
+.group-units .unit + .unit { margin-left: var(--inline-gap); }
+
+/* A card (the menus' card): raised, card teal when picked; the callsign, then the 'Mech's firepower left as a bar
+   (1998's weapon effectiveness: green at half or more, yellow down to a fifth, red under) and the pilot's health as six
+   pips, then the 'Mech's outline coloured for damage and the pilot's portrait. Out of the fight (shut down, destroyed,
+   its pilot ejected): an open place, sunk, its pictures faint and 1998's mark, the red cross, over the 'Mech; a pilot
+   killed or missing shows 1998's skull for a portrait. */
+.unit { position: relative; box-sizing: border-box; width: 48dp; height: 52dp; padding: var(--s-2); background-color: var(--c-raised);
+        decorator: ninepatch(raised, raised-in), vertical-gradient(var(--c-raised-top) var(--c-raised-bottom)); }
+.unit.picked { background-color: var(--c-chosen); decorator: vertical-gradient(var(--c-chosen-top) var(--c-chosen-bottom)); }
+.unit.off { background-color: var(--c-sunk); decorator: ninepatch(sunk, sunk-in); }
+/* The callsign: 8.5 units (8.99 dp), its letters unspaced, so the game's longest, FIRESTORM, fits whole (44 of 44).
+   Nothing cuts a callsign. */
+.unit .name { height: 12dp; white-space: nowrap; text-align: center; font-size: var(--font-fine-battle); letter-spacing: 0; color: var(--c-white); }
+.unit.off .name { color: var(--c-dim); }
+.unit .bars { display: flex; flex-direction: row; align-items: center; height: 3dp; margin-top: var(--stack-gap); }
+.unit .condition { position: relative; width: 20dp; height: 3dp; background-color: var(--c-rule); }
 .unit .condition > div { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform-origin: left center; }
 .unit .ok { background-color: var(--c-green); }
 .unit .worn { background-color: var(--c-yellow); }
 .unit .bad { background-color: var(--c-red); }
-.unit .pips { display: flex; flex-direction: row; margin-left: var(--s-2); }
-.unit .pip { width: 2dp; height: 3dp; margin-left: var(--s-1); background-color: var(--c-red); }
-.unit .pip.lost { background-color: var(--c-rule); }
-.unit .state { position: absolute; left: 2dp; right: 2dp; top: 18dp; height: 12dp; text-align: center;
-               background-color: var(--c-deck); font-size: var(--font-data); line-height: var(--leading-data); font-weight: var(--weight-caps);
-               letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-red); }
-.unit.off .pics img { opacity: 0.35; }
-.unit.off .name { color: var(--c-dim); }
-.unit.off .state { color: var(--c-red); }
-
-/* A group's number over its units. */
-.group { display: flex; flex-direction: column; }
-.group-head { height: 12dp; display: flex; flex-direction: row; }
-.group-head .label { color: var(--c-grey); }
-.group-head.picked .label { color: var(--c-cyan); }
-.group-units { display: flex; flex-direction: row; }
-.group-units .unit + .unit { margin-left: var(--s-2); }
-
-/* The bar's buttons: 1998's motifs in the deck's own drawing (make_hud_icons.py: flat solid glyphs, one tone). Usable:
-   the glyph #6fc2d0. Armed (a support being called, a range or move set): the glyph white, the cell edged cyan and
-   lifted. Unusable (none left, no unit picked): #3a4652, the words dim. Under the pointer: the cell lighter. A support:
-   its glyph, a rule, how many are left in cream. A range (C S M L): its letter inside four corner brackets in the
-   range's colour (1998's coloured bars and corner triangles, as a reticle: C yellow, S green, M blue, L red). A move:
-   its glyph. LIGHTS (the port's own, N) only at night: armed while the picked units' headlights shine. No keys on
-   them, as 1998. */
-.support, .order { position: relative; box-sizing: border-box; height: 26dp; background-color: var(--c-deck-cell);
-                   border: var(--line) var(--c-deck-cell-edge); }
-.support { width: 40dp; }
-.order { width: 32dp; }
-.support > img { position: absolute; left: 2dp; top: 2dp; width: 20dp; height: 20dp; image-color: var(--c-deck-glyph); }
-.support .rule { position: absolute; left: 23dp; top: 5dp; width: 1dp; height: 14dp; background-color: var(--c-deck-rule); }
-.support .count { position: absolute; left: 25dp; width: 12dp; top: 6dp; text-align: center; font-size: var(--font-text);
-                  line-height: var(--leading-data); font-weight: var(--weight-title); color: var(--c-cream); }
-.order > img { position: absolute; left: 2dp; top: 2dp; width: 26dp; height: 20dp; image-color: var(--c-deck-glyph); }
-.order > img.reticle { left: 0; top: 0; width: 30dp; height: 24dp; }
-.order .letter { position: absolute; left: 0; right: 0; top: 6dp; text-align: center; font-size: var(--font-text);
-                 line-height: var(--leading-data); font-weight: var(--weight-title); color: var(--c-deck-letter); }
-.order.c img.reticle { image-color: var(--c-range-close); }
-.order.s img.reticle { image-color: var(--c-range-short); }
-.order.m img.reticle { image-color: var(--c-range-medium); }
-.order.l img.reticle { image-color: var(--c-range-long); }
-.support.on, .order.on { border-color: var(--c-cyan); background-color: var(--c-deck-armed); }
-.support.on > img, .order.on > img { image-color: var(--c-white); }
-.order.on .letter { color: var(--c-white); }
-.order.hover { background-color: var(--c-deck-hover); }
-.support.off > img, .order.off > img, .order.off img.reticle { image-color: var(--c-switch-edge); }
-.support.off .count, .order.off .letter { color: var(--c-dim); }
-
-/* The speaking pilot's video, in the top right corner while they speak: 100 by 75 for the HD pack's pilot movies
-   (1998 plays it in a 48-unit square in the column, where the map's arrows were). */
-#video { right: 0; top: 0; width: 100dp; padding: var(--s-4); border-width: 0 0 var(--line) var(--line); pointer-events: none; }
-#video img.face { width: 100dp; height: 75dp; }
-#video .caption { display: flex; flex-direction: row; margin-top: var(--s-2); height: 12dp; }
-#video .caption img { width: 9dp; height: 9dp; margin: var(--s-1) var(--s-4) 0 0; image-color: var(--c-white); }
-
-/* The speaking pilot (1998 blinks the card's frame red): the radio mark on the card, as on the video, in the portrait's
-   top right corner on a slate chip, so a long callsign never runs under it. */
-.unit .radio { position: absolute; right: 2dp; top: 15dp; width: 9dp; height: 9dp; padding: var(--s-1);
-               background-color: var(--c-deck); image-color: var(--c-white); }
-
-/* The MAP page: the map (fogged black where unseen), the camera's view, the units' dots, the objectives' numbered dots
-   (1998's: white, the number yellow), zoom. */
-.map { position: relative; }
-.zoom { position: absolute; right: 2dp; bottom: 2dp; display: flex; flex-direction: row; }
-.zoom > div { width: 14dp; height: 14dp; margin-left: var(--s-2); background-color: var(--c-deck-cell); border: var(--line) var(--c-deck-edge);
-              text-align: center; font-size: var(--font-data); line-height: var(--leading-data); font-weight: var(--weight-title); color: var(--c-grey); }
-.clock { position: absolute; left: 2dp; bottom: 2dp; padding: var(--s-1) var(--s-4); background-color: var(--c-deck); }
-/* The map zoomed in: 1998's arrows on its edges where there is more map that way (its scroll buttons), each pressed or
-   held moving the map that way. One glyph pointing up, turned for the others; each in the middle of its edge. */
-.edge { position: absolute; width: 12dp; height: 8dp; image-color: var(--c-deck-glyph); pointer-events: auto; }
-.edge:hover { image-color: var(--c-white); }
-.edge.up { left: 64.5dp; top: 2dp; }
-.edge.down { left: 64.5dp; bottom: 2dp; transform: rotate(180deg); }
-.edge.right { left: 129dp; top: 66.5dp; transform: rotate(90deg); }
-.edge.left { left: 0dp; top: 66.5dp; transform: rotate(-90deg); }
-
-/* DATA: the picked unit, in two rows: the pilot's portrait in a well with his health under it, his words and skills'
-   bars beside it; then the unit's name and firepower, and under them 1998's schematic beside FRONT REAR PAYLOAD. */
-.data .who, .data .mech { display: flex; flex-direction: row; }
-.data .side { width: 36dp; margin-right: 6dp /* place */; }
-.data .words { flex: 1 1 0; }
-.data .well { background-color: var(--c-night); border: var(--line) var(--c-deck-cell-edge); }
-.data .face { width: 34dp; height: 45dp; }
-.data .pips { display: flex; flex-direction: row; margin-top: 3dp /* place */; }
-.data .pip { flex: 1 1 0; height: 4dp; margin-left: var(--s-1); background-color: var(--c-red); }
-.data .pip:first-child { margin-left: 0; }
-.data .pip.lost { background-color: var(--c-rule); }
-.data .words .name { height: 12dp; line-height: var(--leading-data); color: var(--c-white); font-weight: var(--weight-caps); }
-.data .meter { display: flex; flex-direction: row; align-items: center; height: 11dp; }
-.data .who .meter { height: 10.5dp; }
-.data .meter .say { width: 54dp; font-size: var(--font-data); line-height: var(--leading-fine); font-weight: var(--weight-caps); text-transform: uppercase;
-                    letter-spacing: var(--track-04); }
-.data .bar { flex: 1 1 0; height: 4dp; background-color: var(--c-deck-cell-edge); position: relative; }
-.data .bar > div { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform-origin: left center; background-color: var(--c-cyan); }
-.data .meter .bar > div.bad { background-color: var(--c-red); }
-.data .meter .bar > div.worn { background-color: var(--c-yellow); }
-.data .meter .bar > div.ok { background-color: var(--c-green); }
-.data .mech { margin-top: 3dp /* place */; padding-top: 3dp /* place */; border-top: var(--line) var(--c-deck-cell-edge); }
-.data .mech .head { display: flex; flex-direction: row; height: 12dp; }
-.data .mech .head .name { margin-right: 5dp /* place */; }
-.data .mech .head .say { line-height: var(--leading-data); }
-.data .views { margin-top: 3dp /* place */; }
-.data .views > div:last-child { margin-bottom: 0; }
-.data .views > div { height: 11dp; margin-bottom: var(--s-2); text-align: center; background-color: var(--c-deck-cell); border: var(--line) var(--c-deck-cell-edge);
-                     font-size: var(--font-data); line-height: var(--leading-fine); font-weight: var(--weight-caps); letter-spacing: var(--track-04);
-                     text-transform: uppercase; color: var(--c-grey); }
-.data .views > div.now { border-color: var(--c-cyan); color: var(--c-cyan); }
-
-/* BRIEFING: the mission's objectives, as the game words them; done ones green. */
-.objective { margin-bottom: 6dp /* place */; }
-.objective .head { display: flex; flex-direction: row; }
-.objective .head .num { width: 10dp; }
-.objective .head .say { flex: 1 1 0; color: var(--c-white); }
-.objective .state { margin-left: 10dp /* place */; }
-.objective.done .state { color: var(--c-green); }
-
-/* CHAT (a match's): the last lines, each name in its player's colour; Enter opens the line to type. */
-.chat .line { margin-bottom: 3dp /* place */; }
-.chat .line .name { display: inline; margin-right: var(--s-4); }
-.chat .line .say { display: inline; color: var(--c-white); }
-/* A sayer's name in their player's colour (MCChatView::ColourOf), the game's own lines grey. */
-.chat .name.orange { color: var(--c-orange); }
-.chat .name.red { color: var(--c-red); }
-.chat .name.cream { color: var(--c-cream); }
-.chat .name.cyan { color: var(--c-cyan); }
-.chat .name.green { color: var(--c-green); }
-.chat .name.white { color: var(--c-white); }
-.chat .name.grey { color: var(--c-grey); }
-/* The chat line: TEAM (lit while on: the line goes to the team) and the box, a sunken well; the caret cyan. */
-.chat .saying { display: flex; flex-direction: row; margin-top: var(--s-4); height: 16dp; }
-.chat .saying .team { width: 34dp; height: 14dp; margin-right: var(--s-4); text-align: center; font-weight: var(--weight-caps);
-                      letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-dim); background-color: var(--c-deck-cell);
-                      border: var(--line) var(--c-deck-edge); }
-.chat .saying .team.on { color: var(--c-white); border-color: var(--c-cyan); }
-.chat .saying input { flex: 1 1 0; height: 14dp; padding: 0 3dp /* place */; color: var(--c-white); background-color: var(--c-night);
-                      border: var(--line) var(--c-deck-cell-edge); }
-.chat .saying input:focus { border-color: var(--c-cyan); }
-.chat .input { position: absolute; left: 0; right: 0; bottom: 0; height: 16dp; padding: 0 var(--s-4);
-               background-color: var(--c-deck-cell);
-               border: var(--line) var(--c-deck-cell-edge); display: flex; flex-direction: row; }
-.chat .input .say { flex: 1 1 0; line-height: 14dp /* place */; }
-.chat .input .label { line-height: 14dp /* place */; }
+.unit .pips { display: flex; flex-direction: row; margin-left: auto; }
+.unit .pip { box-sizing: border-box; width: 3dp; height: 3dp; margin-left: var(--s-1); background-color: var(--c-red); }
+.unit .pip.lost { background-color: transparent; border: var(--line) var(--c-dim); }
+.unit .pics { display: flex; flex-direction: row; height: 29dp; margin-top: var(--stack-gap); }
+.mech-pic { width: 20dp; height: 29dp; }
+.pilot-pic { width: 22dp; height: 29dp; margin-left: var(--s-2); }
+.unit.off .pics { opacity: 0.45; }
+/* The cross over the 'Mech's outline, at full strength over the faint pictures. */
+.unit .cross { display: none; }
+.unit.off .cross { display: block; position: absolute; left: 2dp; top: 21dp; width: 20dp; height: 29dp; decorator: image(art/lost.png contain center center); }
+/* The speaking pilot (1998 blinks the card's frame red): the radio mark in the portrait's top right corner on a night
+   chip, as on the video, so a long callsign never runs under it. */
+.unit .radio { position: absolute; right: 3dp; top: 20dp; width: 9dp; height: 9dp; padding: var(--s-1); background-color: var(--c-night);
+               image-color: var(--c-white); }
 
 
-/* ---- The deck's places ---- */
+/* ---- The map's corner ---- */
 
-/* The map's corner: a slate frame of four strips round an open well, the game's minimap drawn under it (MCDeckMinimap),
-   the clock and zoom over the map's corners. The corner and its well let the mouse through to the map; the strips, the
-   clock and the zoom take it. */
-#mapdeck { left: 0; bottom: 0; width: 151dp; height: 151dp; border-width: var(--line) var(--line) 0 0; background-color: transparent;
-           border-color: var(--c-deck-edge); padding: 0; pointer-events: none; }
+/* A frame of the deck's ground round a sunk well, the game's minimap drawn under it (MCDeckMinimap), the clock and zoom
+   over the map's corners. The corner and its well let the mouse through to the map; the frame, the clock and the zoom
+   take it. */
+#mapdeck { left: 0; bottom: 0; width: 152dp; height: 152dp; border-width: var(--line) var(--line) 0 0; background-color: transparent; padding: 0;
+           pointer-events: none; }
 #mapdeck .frame { position: absolute; background-color: var(--c-deck); pointer-events: auto; }
-#mapdeck .frame.top { left: 0; top: 0; width: 151dp; height: 5dp; }
-#mapdeck .frame.bottom { left: 0; top: 146dp; width: 151dp; height: 5dp; }
-#mapdeck .frame.left { left: 0; top: 5dp; width: 5dp; height: 141dp; }
-#mapdeck .frame.right { left: 146dp; top: 5dp; width: 5dp; height: 141dp; }
-#mapdeck .map { position: absolute; left: 5dp; top: 5dp; width: 141dp; height: 141dp; }
-.zoom, .clock { pointer-events: auto; }
+#mapdeck .frame.top { left: 0; top: 0; width: 151dp; height: 4dp; }
+#mapdeck .frame.bottom { left: 0; top: 147dp; width: 151dp; height: 4dp; }
+#mapdeck .frame.left { left: 0; top: 4dp; width: 4dp; height: 143dp; }
+#mapdeck .frame.right { left: 147dp; top: 4dp; width: 4dp; height: 143dp; }
+#mapdeck .map { position: absolute; left: 4dp; top: 4dp; width: 143dp; height: 143dp; decorator: ninepatch(sunk, sunk-in); }
+.map { position: relative; }
+.zoom { position: absolute; right: var(--pad-card); bottom: var(--pad-card); display: flex; flex-direction: row; pointer-events: auto; }
+.zoom > div { box-sizing: border-box; width: 16dp; height: 16dp; margin-left: -1dp /* place */; background-color: var(--c-night);
+              border: var(--line) var(--c-switch-edge); text-align: center; font-size: var(--font-data); line-height: var(--h-row-in);
+              font-weight: var(--weight-caps); color: var(--c-grey); }
+.clock { position: absolute; left: var(--pad-card); bottom: var(--pad-card); padding: 0 var(--pad-control); background-color: var(--c-night); pointer-events: auto; }
+/* The map zoomed in: 1998's arrows on its edges where there is more map that way, each pressed or held moving it. */
+.edge { position: absolute; width: 12dp; height: 8dp; image-color: var(--c-grey); pointer-events: auto; }
+.edge:hover { image-color: var(--c-white); }
+.edge.up { left: 65.5dp; top: 2dp; }
+.edge.down { left: 65.5dp; bottom: 2dp; transform: rotate(180deg); }
+.edge.right { left: 131dp; top: 67.5dp; transform: rotate(90deg); }
+.edge.left { left: 0dp; top: 67.5dp; transform: rotate(-90deg); }
 
-#force { left: 152dp; bottom: 0; padding: var(--s-4) 5dp 5dp 5dp /* place */; border-width: var(--line) var(--line) 0 0; display: flex;
-         flex-direction: row; }
-#force .group + .group { margin-left: 6dp /* place */; }
 
-/* The largest force (MCMechBar::MaxButtons, MCLogistics' three lances of four) in the most groups (F1 to F4): twelve
-   cards, eight gaps inside the groups and three between them, 610 dp. The force and the bar run on to the tabs, so
-   the two make one rectangle with a rule between, the band spanning the window, whatever is picked. */
-#force, #bar { right: 54dp; }
+/* ---- The tabs and the pages ---- */
 
-/* The bar: one row over the force, always there (its bottom edge on the force's top edge): the four supports, the four
-   ranges, then guard, jump jets, full speed and zoom (1998's order), then at night LIGHTS. MOVE TOGETHER (the port's
-   own, make_hud_icons.py's three arrows) is separate work (you, 22 Nov: not now); built, it goes after full speed. */
-#bar { left: 152dp; bottom: 73dp; padding: var(--s-4) 5dp /* place */; border-width: var(--line) var(--line) var(--line) 0; display: flex; flex-direction: row; }
-#bar > div + div { margin-left: var(--s-2); }
-#bar > div.gap { margin-left: 6dp /* place */; }
-
-/* The pages' tabs, lying flat and stacked after the force in the bottom right corner, as tall as the bar and the force
-   together, so each is as tall as the bar's row: the open page's tab white on the raised slate with a cyan rule; a tab
-   with news (a chat line) cream. */
-#tabs { right: 0; bottom: 0; width: 54dp; height: 108dp; border-width: var(--line) 0 0 0; display: flex;
-        flex-direction: column; }
-.tab { position: relative; flex: 1 1 0; border-bottom: var(--line) var(--c-deck-cell-edge); }
+/* The pages' tabs: a switch on end in the bottom right corner, as tall as the console, each a third of it; the open
+   page's card teal; a tab with news (a chat line) cream. */
+#tabs { right: 0; bottom: 0; width: 54dp; height: 108dp; border-width: var(--line) 0 0 var(--line); display: flex; flex-direction: column; }
+.tab { position: relative; flex: 1 1 0; border-bottom: var(--line) var(--c-rule); }
 .tab:last-child { border-bottom-width: 0; }
-.tab .word { position: absolute; left: 50%; top: 50%; width: 48dp; height: 12dp; margin: -6dp 0 0 -24dp /* place */;
-             text-align: center; font-size: var(--font-data); line-height: var(--leading-data); font-weight: var(--weight-caps); letter-spacing: var(--track-06);
+.tab .word { position: absolute; left: 0; right: 0; top: 50%; height: 12dp; margin-top: -6dp /* place */; text-align: center;
+             font-size: var(--font-data); line-height: var(--leading-data); font-weight: var(--weight-caps); letter-spacing: var(--track-06);
              text-transform: uppercase; color: var(--c-grey); }
-.tab.now { background-color: var(--c-deck-hover); border-left: var(--line-2) var(--c-cyan); }
+.tab.now { background-color: var(--c-chosen); }
 .tab.now .word { color: var(--c-white); }
 .tab.news .word { color: var(--c-cream); }
 
-/* An open page pops up above the tabs: it stands on the band's top edge (the bar's, 109), its right edge on the
-   window's. As tall as the map. */
-#page { right: 0; bottom: 109dp; width: 152dp; height: 141dp; padding: 5dp /* place */; border-width: var(--line) 0 0 var(--line); }
-#page .page { position: relative; height: 141dp; }
-/* DATA taller, upward, for 1998's schematic at three quarters of its size. */
-#page.tall { height: 170dp; }
-#page.tall .page { height: 170dp; }
-/* A list longer than the page scrolls, on the menus' rail (look.rcss's, its tokens' colours). */
-.salvage-rows, .chat { height: 141dp; overflow-y: auto; }
+/* An open page pops up above the tabs, on the band's top edge, its right edge on the window's; --gap inside. */
+#page { right: 0; bottom: 108dp; width: 168dp; height: 156dp; box-sizing: border-box; padding: var(--gap); border-width: var(--line) 0 0 var(--line); }
+#page .page { position: relative; height: 100%; }
+/* DATA as tall as it is, upward: 1998's schematic at three quarters of its size, whole. */
+#page.tall { height: auto; }
+#page.tall .page { height: auto; }
+/* A list longer than the page scrolls, on the menus' rail. */
+.salvage-rows { height: 100%; overflow-y: auto; }
 #page scrollbarvertical { width: 6dp; margin-left: var(--s-2); }
 #page scrollbarvertical slidertrack { margin-left: var(--s-2); width: 2dp; background-color: var(--c-edge); }
 #page scrollbarvertical sliderbar { margin-left: var(--s-2); width: 2dp; min-height: 12dp; background-color: var(--c-grey-off); }
 #page scrollbarvertical sliderarrowdec, #page scrollbarvertical sliderarrowinc { width: 0; height: 0; }
 #page scrollbarhorizontal { height: 0; }
+.page .head { margin-bottom: var(--inline-gap); }
 
-
-/* SALVAGE's rows, the pages' own pictures' sizes. */
-.salvage-rows .row { display: flex; flex-direction: row; height: 22dp; margin-bottom: var(--s-2); background-color: var(--c-deck-cell); }
-.salvage-rows .row .pic { width: 30dp; height: 22dp; }
-.salvage-rows .row .what { flex: 1 1 0; padding: var(--s-1) var(--s-4); }
-.salvage-rows .row .what .say { font-size: var(--font-data); line-height: 10dp /* place */; }
-.page .head { margin-bottom: var(--s-4); }
-.mech-pic, .pilot-pic { height: 28dp; }
-.mech-pic { width: 20dp; }
-.pilot-pic { width: 21dp; margin-left: var(--s-1); }
-/* FRONT and REAR on 1998's schematic (its part diagram whole, 130 x 108, at three quarters of its size: its box and its
-   parts placed in the screen's pixels, each part a picture made ahead and tinted its colour), beside the views;
-   firepower's bar where the skills' start. PAYLOAD its list in the same well, scrolled when long. */
+/* DATA: the picked unit, in two rows: the pilot's portrait in a sunk well with his health under it, his callsign and
+   skills' meters beside it; then the unit's name and firepower, and under them 1998's schematic beside FRONT REAR
+   PAYLOAD. */
+.data .who, .data .mech { display: flex; flex-direction: row; }
+.data .side { width: 36dp; margin-right: var(--gap); }
+.data .words { flex: 1 1 0; }
+.data .well { background-color: var(--c-deep); decorator: ninepatch(sunk, sunk-in); }
+.data .face { width: 34dp; height: 45dp; }
+.data .pips { display: flex; flex-direction: row; margin-top: var(--inline-gap); }
+.data .pip { flex: 1 1 0; height: 4dp; margin-left: var(--s-1); background-color: var(--c-red); }
+.data .pip:first-child { margin-left: 0; }
+.data .pip.lost { background-color: var(--c-rule); }
+.data .words .name { height: 12dp; color: var(--c-white); }
+.data .meter { display: flex; flex-direction: row; align-items: center; height: 11dp; }
+.data .meter .say { width: 54dp; font-size: var(--font-data); line-height: var(--leading-fine); font-weight: var(--weight-caps); text-transform: uppercase;
+                    letter-spacing: var(--track-04); }
+.data .bar { flex: 1 1 0; height: 4dp; background-color: var(--c-deep); position: relative; }
+.data .bar > div { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform-origin: left center; background-color: var(--c-grey); }
+.data .meter .bar > div.bad { background-color: var(--c-red); }
+.data .meter .bar > div.worn { background-color: var(--c-yellow); }
+.data .meter .bar > div.ok { background-color: var(--c-green); }
+.data .mech { margin-top: var(--inline-gap); padding-top: var(--inline-gap); border-top: var(--line) var(--c-rule); }
+.data .mech .head { display: flex; flex-direction: row; height: 12dp; }
+.data .mech .head .name { margin-right: var(--inline-gap); }
+/* FRONT REAR PAYLOAD: a switch on end beside the schematic. */
+.data .views > div { box-sizing: border-box; height: 16dp; margin-top: -1dp /* place */; text-align: center; border: var(--line) var(--c-switch-edge);
+                     font-size: var(--font-data); line-height: var(--h-row-in); font-weight: var(--weight-caps); letter-spacing: var(--track-04);
+                     text-transform: uppercase; color: var(--c-grey); }
+.data .views > div:first-child { margin-top: 0; }
+.data .views > div.now { background-color: var(--c-chosen); color: var(--c-white); }
 .data .schematic .meter .say { width: 96dp; }
-.data .schematic .body { display: flex; flex-direction: row; margin-top: 3dp /* place */; }
-.data .schematic .plan { position: relative; margin-right: 6dp /* place */; }
-.data .schematic .views { flex: 1 1 0; margin-top: 0; }
+.data .schematic .body { display: flex; flex-direction: row; margin-top: var(--inline-gap); }
+.data .schematic .plan { position: relative; margin-right: var(--gap); }
+.data .schematic .views { flex: 1 1 0; }
 .data .plan .ground { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
 .data .plan .drawn { position: absolute; }
-.data .plan .payload { position: absolute; left: 0; top: 0; right: 0; bottom: 0; overflow-y: auto; padding: var(--s-2) var(--s-4); }
+.data .plan .payload { position: absolute; left: 0; top: 0; right: 0; bottom: 0; overflow-y: auto; padding: var(--s-2) var(--pad-control); }
 .data .payload > div { display: flex; flex-direction: row; line-height: var(--leading-data); }
 .data .payload .amount { margin-left: auto; }
 .data .payload .range, .data .payload .equipment { color: var(--c-grey); font-weight: var(--weight-caps); text-transform: uppercase;
@@ -271,4 +203,59 @@ img { display: block; }
 .data .payload .ok { color: var(--c-green); }
 .data .payload .worn { color: var(--c-yellow); }
 .data .payload .bad { color: var(--c-red); }
+
+/* BRIEFING: the mission's objectives, as the game words them; done ones green. */
+.objective { margin-bottom: var(--gap); }
+.objective .head { display: flex; flex-direction: row; }
+.objective .head .num { width: 10dp; }
+.objective .head .say { flex: 1 1 0; color: var(--c-white); }
+.objective .state { margin-left: 10dp /* place */; }
+.objective.done .state { color: var(--c-green); }
+
+/* SALVAGE: rows raised as the cards, the unit's picture, its name and weight. */
+.salvage-rows .row { display: flex; flex-direction: row; height: 24dp; margin-bottom: var(--s-2); background-color: var(--c-raised);
+                     decorator: ninepatch(raised, raised-in), vertical-gradient(var(--c-raised-top) var(--c-raised-bottom)); }
+.salvage-rows .row .pic { width: 30dp; height: 24dp; }
+.salvage-rows .row .what { flex: 1 1 0; padding: var(--s-1) var(--pad-control); }
+.salvage-rows .row .what .say { line-height: 10dp /* place */; }
+
+/* CHAT (a match's): the lines over the chat line, which keeps its place at the page's foot; each name in its player's
+   colour (MCChatView::ColourOf), the game's own lines grey. The line: TEAM (a one-sided switch, card teal while on: the
+   line goes to the team) and the box, a sunk well, both a row tall. */
+.chat { position: relative; height: 100%; }
+.chat .lines { position: absolute; left: 0; right: 0; top: 0; bottom: 20dp; overflow-y: auto; }
+.chat .line { margin-bottom: var(--s-2); }
+.chat .line .name { display: inline; margin-right: var(--inline-gap); }
+.chat .line .say { display: inline; color: var(--c-white); }
+.chat .name.orange { color: var(--c-orange); }
+.chat .name.red { color: var(--c-red); }
+.chat .name.cream { color: var(--c-cream); }
+.chat .name.cyan { color: var(--c-cyan); }
+.chat .name.green { color: var(--c-green); }
+.chat .name.white { color: var(--c-white); }
+.chat .name.grey { color: var(--c-grey); }
+.chat .saying { position: absolute; left: 0; right: 0; bottom: 0; height: 16dp; display: flex; flex-direction: row; }
+.chat .saying .team { box-sizing: border-box; width: 36dp; height: 16dp; margin-right: var(--inline-gap); text-align: center;
+                      border: var(--line) var(--c-switch-edge); font-size: var(--font-data); line-height: var(--h-row-in); font-weight: var(--weight-caps);
+                      letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); }
+.chat .saying .team.on { background-color: var(--c-chosen); color: var(--c-white); }
+.chat .saying input { flex: 1 1 0; box-sizing: border-box; height: 16dp; padding: 0 var(--pad-control); line-height: var(--h-row-in); color: var(--c-white);
+                      background-color: var(--c-deep); decorator: ninepatch(sunk, sunk-in); }
+.chat .saying input:focus { decorator: none; border: var(--line) var(--c-cyan); }
+
+
+/* ---- The speaking pilot ---- */
+
+/* In the top right corner while they speak: 100 by 75 for the HD pack's pilot movies, its callsign under it beside
+   the radio mark. */
+#video { right: 0; top: 0; width: 100dp; padding: var(--inline-gap); border-width: 0 0 var(--line) var(--line); pointer-events: none; }
 #video .face { width: 100dp; height: 75dp; decorator: image(live:radio fill); }
+#video .caption { display: flex; flex-direction: row; margin-top: var(--s-2); height: 12dp; }
+#video .caption img { width: 9dp; height: 9dp; margin: var(--s-1) var(--inline-gap) 0 0; image-color: var(--c-white); }
+
+
+/* ---- The deck's places ---- */
+
+/* The console stands on the map's side, as wide as its wider row (the cards, or the bar at night with few cards): the
+   battlefield shows between it and the tabs. */
+#console { left: 152dp; bottom: 0; height: 107dp; border-width: var(--line) var(--line) 0 0; }

@@ -89,7 +89,6 @@ public:
         std::string Outline;
         std::string Face;
         std::string Shade;
-        std::string State;
         int Condition = 0;
         int Health = 0;
         bool Radio = false;
