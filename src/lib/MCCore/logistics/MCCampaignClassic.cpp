@@ -138,10 +138,6 @@ namespace
     constexpr uint32_t RefitQuestionString = 0x54;
     constexpr uint32_t RefitLastString = 0x62;
 
-    /// <summary>The right part's size: the screen's, less the left column and the bar's row.</summary>
-    constexpr int PaneWidth = MCRmlClassic::ScreenWidth - MCClassicTokens::Screen::PaneLeft;
-    constexpr int PaneHeight = MCRmlClassic::ScreenHeight - MCClassicTokens::Screen::PaneTop;
-
     /// <summary>A zone <paramref name="by"/> wider to the right.</summary>
     MCZone Widened(MCZone zone, int by)
     {

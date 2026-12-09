@@ -68,6 +68,9 @@ namespace MCClassicTokens
         /// </summary>
         inline constexpr int PaneLeft = 0xd2;
         inline constexpr int PaneTop = 0xe;
+        /// <summary>The right part's size: the screen's, less the left column and the bar's row.</summary>
+        inline constexpr int PaneWidth = ScreenWidth - PaneLeft;
+        inline constexpr int PaneHeight = ScreenHeight - PaneTop;
     }
 
     /// <summary>Release 12's MCScrollPane: its arrows' height, its slider's column's width, a held arrow's repeat.</summary>
@@ -1078,8 +1081,57 @@ namespace MCClassicTokens
         }
     }
 
-    /// <summary>A match's chat box and lights (MCClassicMatch).</summary>
-    namespace Match
+    // ---- The documents' tokens ----
+
+    /// <summary>
+    /// The game's bitmap fonts' heights, a line each (ui/classic's t8, t10 and t12 letters: mc-white, mc-white10,
+    /// mc-white12 and their kin).
+    /// </summary>
+    namespace Letters
     {
+        inline constexpr int LettersHeight8 = 8;
+        inline constexpr int LettersHeight10 = 10;
+        inline constexpr int LettersHeight12 = 12;
     }
+
+    /// <summary>
+    /// A value CLASSIC's sheets and documents (ui/classic/) name as var(--k-...): a number of 1998 pixels, written in bare
+    /// (the document puts px after it, var(--k-x)px, so a data expression can count with it too), or a colour as
+    /// "#rrggbb" (<see cref="Colour"/> set). The game writes each in as it reads a sheet or a document
+    /// (MCRmlClassic::AddTokens), as it does tokens.rcss's.
+    /// </summary>
+    struct MCCssToken
+    {
+        std::string_view Name;
+        int Number = 0;
+        std::string_view Colour;
+        /// <summary>A colour's logistics palette entry, which it is (a test reads the palette to check).</summary>
+        uint8_t Entry = 0;
+    };
+
+    inline constexpr std::array CssTokens = {
+        // The stage and the letters (classic.rcss).
+        MCCssToken{"--k-black", 0, "#000000", Colour::Black},
+        MCCssToken{"--k-screen-width", Screen::ScreenWidth},
+        MCCssToken{"--k-screen-height", Screen::ScreenHeight},
+        MCCssToken{"--k-letters-8", Letters::LettersHeight8},
+        MCCssToken{"--k-letters-10", Letters::LettersHeight10},
+        MCCssToken{"--k-letters-12", Letters::LettersHeight12},
+        // The campaign pages (campaign.rcss): the unit box's darkening, the operation's video, the right part.
+        MCCssToken{"--k-campaign-box-left", Campaign::BoxLeft},
+        MCCssToken{"--k-campaign-box-top", Campaign::BoxTop},
+        MCCssToken{"--k-campaign-box-width", Campaign::BoxWidth},
+        MCCssToken{"--k-campaign-box-height", Campaign::BoxHeight},
+        MCCssToken{"--k-campaign-operation-left", Campaign::OperationLeft},
+        MCCssToken{"--k-campaign-operation-top", Campaign::OperationTop},
+        MCCssToken{"--k-campaign-operation-width", Campaign::OperationWidth},
+        MCCssToken{"--k-pane-left", Screen::PaneLeft},
+        MCCssToken{"--k-pane-top", Screen::PaneTop},
+        MCCssToken{"--k-pane-width", Screen::PaneWidth},
+        // A match's chat box: the box that takes the keys (its words drawn apart).
+        MCCssToken{"--k-campaign-keys-left", Campaign::ChatBoxLeft + ChatBox::KeysLeft},
+        MCCssToken{"--k-campaign-keys-top", Campaign::ChatBoxTop + ChatBox::KeysTop},
+        MCCssToken{"--k-chat-keys-height", ChatBox::KeysHeight},
+        // The room (room.rml, room.rcss).
+    };
 }

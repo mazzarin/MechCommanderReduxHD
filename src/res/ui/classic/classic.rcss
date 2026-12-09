@@ -4,8 +4,8 @@
    view is drawn sharp), its words the game's bitmap fonts (mc-*, ui/MCRmlGameFonts), each placed where 1998 wrote it:
    a text's left and top are its glyph cells' top left, its line its font's height. */
 
-body { width: 100%; height: 100%; margin: 0; background-color: #000000; }
-classic-stage { display: block; position: absolute; left: 0; top: 0; width: 640px; height: 480px; transform-origin: 0 0; }
+body { width: 100%; height: 100%; margin: 0; background-color: var(--k-black); }
+classic-stage { display: block; position: absolute; left: 0; top: 0; width: var(--k-screen-width)px; height: var(--k-screen-height)px; transform-origin: 0 0; }
 
 /* Anything placed: by its left and top on the stage, or in what holds it. */
 .at { position: absolute; display: block; }
@@ -14,10 +14,9 @@ classic-stage { display: block; position: absolute; left: 0; top: 0; width: 640p
 .clip { overflow: hidden; clip: always; }
 /* Words where 1998 wrote them, in a font one line tall. */
 .text { position: absolute; display: block; white-space: pre; }
-.t7 { font-size: 7px; line-height: 7px; }
-.t8 { font-size: 8px; line-height: 8px; }
-.t10 { font-size: 10px; line-height: 10px; }
-.t12 { font-size: 12px; line-height: 12px; }
+.t8 { font-size: var(--k-letters-8)px; line-height: var(--k-letters-8)px; }
+.t10 { font-size: var(--k-letters-10)px; line-height: var(--k-letters-10)px; }
+.t12 { font-size: var(--k-letters-12)px; line-height: var(--k-letters-12)px; }
 .white { font-family: mc-white; }
 .white10 { font-family: mc-white10; }
 .white12 { font-family: mc-white12; }

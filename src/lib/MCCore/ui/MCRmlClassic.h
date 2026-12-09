@@ -3,6 +3,8 @@
 #include "logistics/MCClassicTokens.h"
 
 #include <functional>
+#include <string>
+#include <unordered_map>
 #include <utility>
 
 /// <summary>
@@ -60,4 +62,10 @@ namespace MCRmlClassic
     /// on.
     /// </summary>
     void Register(std::function<bool()> hd);
+
+    /// <summary>
+    /// Adds CLASSIC's tokens (MCClassicTokens::CssTokens) to <paramref name="tokens"/>, the menus' (MCRmlFiles's), so
+    /// ui/classic's sheets and documents get them written in as they're read: a number bare, a colour as "#rrggbb".
+    /// </summary>
+    void AddTokens(std::unordered_map<std::string, std::string>& tokens);
 }

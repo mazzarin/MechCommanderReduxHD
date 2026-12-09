@@ -121,3 +121,18 @@ void MCRmlClassic::Register(std::function<bool()> hd)
     HdOn() = std::move(hd);
     Rml::Factory::RegisterElementInstancer(StageTag, &StageInstancer());
 }
+
+void MCRmlClassic::AddTokens(std::unordered_map<std::string, std::string>& tokens)
+{
+    for (const MCClassicTokens::MCCssToken& token : MCClassicTokens::CssTokens)
+    {
+        const auto [at, added] = tokens.try_emplace(
+            std::string(token.Name), token.Colour.empty() ? std::to_string(token.Number) : std::string(token.Colour));
+
+        if (!added)
+        {
+            SDL_Log("Menus: CLASSIC's token %.*s is set twice (kept %s)", static_cast<int>(token.Name.size()),
+                    token.Name.data(), at->second.c_str());
+        }
+    }
+}

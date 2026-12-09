@@ -37,7 +37,7 @@
         </div>
 
         <!-- A match's chat line, typed here (its words and caret drawn in c_mission, as release 12 drew them). -->
-        <input type="text" class="box keys t8 white" id="say" data-if="c_chat_on" style="left: 28px; top: 300px; height: 25px;" data-style-width="c_say_width + 'px'" maxlength="255" data-line=""/>
+        <input type="text" class="box keys t8 white" id="say" data-if="c_chat_on" style="left: var(--k-campaign-keys-left)px; top: var(--k-campaign-keys-top)px; height: var(--k-chat-keys-height)px;" data-style-width="c_say_width + 'px'" maxlength="255" data-line=""/>
 
         <div class="at clip" data-for="d : c_ready" data-attr-style="d.box">
             <img class="at" data-attr-src="d.source" data-attr-style="d.picture"/>

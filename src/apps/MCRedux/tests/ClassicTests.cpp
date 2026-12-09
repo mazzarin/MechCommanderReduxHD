@@ -10,6 +10,8 @@
 #include "logistics/MCCampaignClassic.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCChatView.h"
+#include "logistics/MCClassicPainter.h"
+#include "logistics/MCClassicTokens.h"
 #include "logistics/MCLogChat.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCRoomClassic.h"
@@ -21,17 +23,20 @@
 #include "network/MCMultiPlayer.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
+#include "platform/MCUtf8Path.h"
 #include "platform/MCRenderer.h"
 #include "sprite/MCHdArt.h"
 #include "ui/MCRmlClassic.h"
 #include "ui/MCRmlFlow.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlMenus.h"
+#include "ui/MCRmlSystem.h"
 
 #include <RmlUi/Core/Context.h>
 
 #include <charconv>
 #include <fstream>
+#include <regex>
 
 // Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the CLASSIC screens drawn as release 12 (0.7.3) drew them,
 // driven through release 12's own test steps (its SessionScreenTests' and FrameHashTests'), at any window.
@@ -743,4 +748,80 @@ TEST_CASE_ISOLATED("game: a match's CLASSIC BRIEFING shows its chat on the opera
     Settle();
     Shoot("match07 the exit's question");
     CHECK(MCCampaignMenu::Shown());
+}
+
+/// <summary>
+/// Port-only (CLASSIC; you, 9 Dec: "every classic value" in tokens): CLASSIC's sheets and documents (ui/classic/) take
+/// every place, size and colour from CLASSIC's tokens (MCClassicTokens::CssTokens, var(--k-...)), each one the game
+/// knows: no length but 0 written out, no colour.
+/// </summary>
+TEST_CASE("menus: CLASSIC's sheets and documents take their places and colours from CLASSIC's tokens")
+{
+    static const std::regex comment(R"(/\*[\s\S]*?\*/|<!--[\s\S]*?-->)");
+    // A length not 0 written out (12px), not a token's (var(--k-x)px).
+    static const std::regex length(R"((^|[^\w)-])-?(\d*\.\d+|\d*[1-9]\d*(\.\d+)?)px\b)");
+    static const std::regex colour(R"(#[0-9a-fA-F]{3,8}\b)");
+    const std::filesystem::path folder = MCRmlFiles::AppFolder();
+    const MCRmlFiles files(folder);
+    const auto tokensSheet = files.ReadFile(MCRmlMenus::TokensFile);
+    REQUIRE(tokensSheet.has_value());
+    MCRmlFiles::MCTokens tokens = MCRmlFiles::ParseTokens(std::string_view(tokensSheet->data(), tokensSheet->size()));
+    MCRmlClassic::AddTokens(tokens);
+    std::string problems;
+    int read = 0;
+
+    for (const auto& entry : std::filesystem::directory_iterator(folder / "classic"))
+    {
+        const std::string name = MCFileSystem::ToUtf8(entry.path().filename());
+
+        if (entry.path().extension() != ".rcss" && entry.path().extension() != ".rml")
+        {
+            continue;
+        }
+
+        const auto bytes = files.ReadFile("classic/" + name);
+        REQUIRE(bytes.has_value());
+        const std::string text = std::regex_replace(std::string(bytes->data(), bytes->size()), comment, " ");
+        ++read;
+
+        for (const std::string& unknown : MCRmlFiles::ResolveTokens(text, tokens).Unknown)
+        {
+            problems += std::format("{}: {} isn't a token\n", name, unknown);
+        }
+
+        for (const std::regex* literal : {&length, &colour})
+        {
+            for (auto at = std::sregex_iterator(text.begin(), text.end(), *literal); at != std::sregex_iterator(); ++at)
+            {
+                problems += std::format("{}: {} written out\n", name, at->str());
+            }
+        }
+    }
+
+    CHECK(read > 0);
+    CHECK_EQ(problems, "");
+}
+
+/// <summary>Port-only (CLASSIC): each of CLASSIC's colour tokens is its logistics palette entry's colour.</summary>
+TEST_CASE_ISOLATED("game: CLASSIC's colour tokens are their palette entries' colours")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    int checked = 0;
+
+    for (const MCClassicTokens::MCCssToken& token : MCClassicTokens::CssTokens)
+    {
+        if (!token.Colour.empty())
+        {
+            CHECK_EQ(std::format("{} {}", token.Name, MCPainter::ColourOf(token.Entry)),
+                     std::format("{} {}", token.Name, token.Colour));
+            ++checked;
+        }
+    }
+
+    CHECK(checked > 0);
 }

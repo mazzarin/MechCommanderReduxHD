@@ -2,7 +2,7 @@
    place and colour is the list drawn's (logistics/MCClassicPainter), but for these. */
 
 /* The unit box's darkening on a scaled screen, over the whole box (release 12's DarkenRect, 427 x 111). */
-#box-fade { left: 211px; top: 367px; width: 427px; height: 111px; }
+#box-fade { left: var(--k-campaign-box-left)px; top: var(--k-campaign-box-top)px; width: var(--k-campaign-box-width)px; height: var(--k-campaign-box-height)px; }
 
 /* A match's chat box takes no mouse: a click on it (RmlUi's point in the scaled stage's own units) would reach the page
    as if in the window's, and land on the bar (PURCHASING) on a large window. The page reads its click and gives it the
@@ -10,8 +10,8 @@
 #say { pointer-events: none; }
 
 /* The operation's video in release 12's window, 176 wide, as tall as the movie (an interlaced one's rows and gaps). */
-#video { left: 12px; top: 111px; width: 176px; }
+#video { left: var(--k-campaign-operation-left)px; top: var(--k-campaign-operation-top)px; width: var(--k-campaign-operation-width)px; }
 
 /* Port-only: the right part of a page (from 1998's (210, 14) to its right and bottom), its lists in 1998's places; its
    transform moves it right on a wide stage and draws it larger past 16:9, from its top left. */
-.pane { left: 210px; top: 14px; width: 430px; transform-origin: 0 0; }
+.pane { left: var(--k-pane-left)px; top: var(--k-pane-top)px; width: var(--k-pane-width)px; transform-origin: 0 0; }
