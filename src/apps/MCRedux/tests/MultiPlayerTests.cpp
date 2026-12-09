@@ -3692,12 +3692,13 @@ TEST_CASE("network: a sliced hash works a quarter of the frame, from a milliseco
 TEST_CASE("network: the host checks a file report's hash only from a build that hashes its data")
 {
     constexpr uint32_t OursV2 = 0x12345678;
+    constexpr uint32_t OursV2Stock = 0x2468ace0;
     constexpr uint32_t OursV3 = 0x9abcdef0;
     constexpr uint32_t V2Only = MCMatchRule::Supported & ~MCMatchRule::DataHashV3;
     constexpr uint32_t NoHash = MCMatchRule::Supported & ~(MCMatchRule::DataHashV2 | MCMatchRule::DataHashV3);
     ClientGame client;
     MCMultiPlayer& game = *client.Game;
-    game.AskedFileHash = {.V2 = OursV2, .V3 = OursV3};
+    game.AskedFileHash = {.V2 = OursV2, .V2Stock = OursV2Stock, .V3 = OursV3};
     const auto rulesMessage = [](uint32_t rules)
     {
         std::vector<uint8_t> message = Message(MCMPMessageType::PlayerRules, {0, 0, 0, 0, 0, 0});
@@ -3713,7 +3714,9 @@ TEST_CASE("network: the host checks a file report's hash only from a build that 
     CHECK(game.CheckFileReport(9, OursV2) == MCFileCheck::Differs);
     CHECK(game.CheckFileReport(9, 0) == MCFileCheck::Missing);
     CHECK(game.CheckFileReport(10, OursV2) == MCFileCheck::Same);
+    CHECK(game.CheckFileReport(10, OursV2Stock) == MCFileCheck::Same);
     CHECK(game.CheckFileReport(10, OursV3) == MCFileCheck::Differs);
+    CHECK(game.CheckFileReport(9, OursV2Stock) == MCFileCheck::Differs);
     CHECK(game.CheckFileReport(10, 0) == MCFileCheck::Missing);
     CHECK(game.CheckFileReport(8, OursV3 + 1) == MCFileCheck::Unchecked);
     CHECK(game.CheckFileReport(8, 0) == MCFileCheck::Missing);
@@ -3729,6 +3732,13 @@ TEST_CASE("network: the host checks a file report's hash only from a build that 
     CHECK(game.DataHashVersionOf(10) == std::optional(MCDataHashVersion::V2));
     CHECK(!game.DataHashVersionOf(8).has_value());
     CHECK(!game.DataHashVersionOf(7).has_value());
+    // Version 2 as the host's release works it out: 0.8.2 says features and counts its Starbase's archive; 0.8.0 and
+    // 0.8.1 say none.
+    CHECK(game.ReportVersionFor(9) == MCDataHashVersion::V3);
+    CHECK(game.ReportVersionFor(10) == MCDataHashVersion::V2Stock);
+    CHECK(game.ReportVersionFor(8) == MCDataHashVersion::V2Stock);
+    game.PlayerFeatures[10] = MCMatchFeature::ManyTurrets | MCMatchFeature::Renegades;
+    CHECK(game.ReportVersionFor(10) == MCDataHashVersion::V2);
 
     // A player's rules message says it.
     game.PlayerRules.clear();
@@ -4508,6 +4518,7 @@ TEST_CASE("network: a match map's pilots' orders count in its room's data check"
     const auto released = static_cast<uint32_t>(whole ^ (whole >> std::numeric_limits<uint32_t>::digits));
     const MCDataHashes reports = MCDataHashJob("data\\savegame\\ORDERS.MPK").Finish();
     CHECK_EQ(reports.V2, released);
+    CHECK_EQ(reports.V2Stock, released);
     CHECK_EQ(MCMissionDataHash("data\\savegame\\ORDERS.MPK", MCDataHashVersion::V2), released);
     CHECK(reports.V3 != reports.V2);
     CHECK_EQ(MCMissionDataHash("data\\savegame\\ORDERS.MPK"), reports.V3);
@@ -4515,6 +4526,18 @@ TEST_CASE("network: a match map's pilots' orders count in its room's data check"
     // Without orders the versions' sets are the same, so their reports are.
     const MCDataHashes plainReports = MCDataHashJob("data\\savegame\\PLAIN.MPK").Finish();
     CHECK_EQ(plainReports.V2, plainReports.V3);
+
+    // From version 3, its pilots' profiles and brains are its own (a map's archive may bring them).
+    files.AddFile("data\\missions\\pilots.fit",
+                  "FITini\n[Warriors]\nul NumWarriors = 1\n[Warrior1]\nst Profile = \"pmw00031\"\n"
+                  "st Brain = \"sbgate\"\nFITend\n");
+    files.AddFile("data\\missions\\warriors\\sbgate.abl", "module sbgate;\n");
+    writeRoom("data\\savegame\\PILOTS.MPK", "pilots");
+    const std::vector<std::string> pilotsV3 = MCMissionDataFiles("data\\savegame\\PILOTS.MPK");
+    CHECK(std::ranges::contains(pilotsV3, std::string("data\\missions\\warriors\\sbgate.abl")));
+    CHECK(std::ranges::contains(pilotsV3, std::string("data\\missions\\warriors\\pmw00031.fit")));
+    CHECK((MCMissionDataFiles("data\\savegame\\PILOTS.MPK", MCDataHashVersion::V2) ==
+           std::vector<std::string>{"data\\missions\\pilots.fit", "data\\savegame\\PILOTS.MPK"}));
 }
 
 /// <summary>

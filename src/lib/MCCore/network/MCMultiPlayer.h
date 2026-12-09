@@ -1111,6 +1111,14 @@ public:
     [[nodiscard]] std::optional<MCDataHashVersion> DataHashVersionOf(uint32_t playerId) const;
 
     /// <summary>
+    /// Port-only (Redux HD): the hash a report to host <paramref name="hostId"/> carries: its rules' version
+    /// (<see cref="DataHashVersionOf"/>; none, version 2); at version 2, as the host's release works it out
+    /// (MCDataHashVersion::V2 for one that says its features, 0.8.2, which counts the Starbase's archive among every
+    /// match's files; V2Stock for 0.8.0 and 0.8.1).
+    /// </summary>
+    [[nodiscard]] MCDataHashVersion ReportVersionFor(uint32_t hostId) const;
+
+    /// <summary>
     /// Port, the host: what player <paramref name="playerId"/>'s file report (<paramref name="value"/>) says of the file
     /// last asked about: 0 none; from a build that hashes its data (its rules message has MCMatchRule::DataHashV2 or
     /// DataHashV3) the same data only as <see cref="AskedFileHash"/> at its version (<see cref="DataHashVersionOf"/>);

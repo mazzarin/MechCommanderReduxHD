@@ -57,8 +57,8 @@ struct MCKeptDataHashes
         std::optional<std::pair<uint64_t, uint64_t>> Digest;
     };
 
-    /// <summary>The hash versions a part is laid out at (MCDataHashVersion::V2, V3).</summary>
-    static constexpr size_t Versions = 2;
+    /// <summary>The hash versions a part is laid out at (MCDataHashVersion::V2, V2Stock, V3).</summary>
+    static constexpr size_t Versions = 3;
 
     /// <summary>A part's files as they were hashed.</summary>
     struct MCPart
@@ -92,13 +92,13 @@ namespace
     using MCFileLine = MCKeptDataHashes::MCFileLine;
 
     /// <summary>Port-only (Redux HD): the versions a part is laid out at, in order (VersionIndex).</summary>
-    constexpr std::array<MCDataHashVersion, MCKeptDataHashes::Versions> HashVersions = {MCDataHashVersion::V2,
-                                                                                        MCDataHashVersion::V3};
+    constexpr std::array<MCDataHashVersion, MCKeptDataHashes::Versions> HashVersions = {
+        MCDataHashVersion::V2, MCDataHashVersion::V2Stock, MCDataHashVersion::V3};
 
     /// <summary>Port-only (Redux HD): <paramref name="version"/>'s place in HashVersions.</summary>
     constexpr size_t VersionIndex(MCDataHashVersion version)
     {
-        return version == MCDataHashVersion::V2 ? 0 : 1;
+        return static_cast<size_t>(std::ranges::find(HashVersions, version) - HashVersions.begin());
     }
 
     /// <summary>Port-only (Redux HD): <paramref name="version"/> as a bit of a file's versions (MCNamed::Versions).</summary>
@@ -108,9 +108,32 @@ namespace
     }
 
     /// <summary>Port-only (Redux HD): a file every version counts.</summary>
-    constexpr uint8_t AllVersions = VersionBit(MCDataHashVersion::V2) | VersionBit(MCDataHashVersion::V3);
+    constexpr uint8_t AllVersions =
+        VersionBit(MCDataHashVersion::V2) | VersionBit(MCDataHashVersion::V2Stock) | VersionBit(MCDataHashVersion::V3);
     /// <summary>Port-only (Redux HD): a file counted from version 3 on (MCDataHashVersion::V3).</summary>
     constexpr uint8_t FromV3 = VersionBit(MCDataHashVersion::V3);
+    /// <summary>Port-only (Redux HD): a file version 2 counts, either way it's worked out.</summary>
+    constexpr uint8_t InV2 = VersionBit(MCDataHashVersion::V2) | VersionBit(MCDataHashVersion::V2Stock);
+    /// <summary>
+    /// Port-only (Redux HD): a file of every match's that only a map's or a mod's archive holds: version 2 as released
+    /// alone (MCDataHashVersion::V2).
+    /// </summary>
+    constexpr uint8_t InV2AsReleased = VersionBit(MCDataHashVersion::V2);
+
+    /// <summary>
+    /// Port-only (Redux HD): the game's own archives (the stock install's, which the release's copy holds too), by file
+    /// name upper-cased: every other (a fan map's, a mod's) is a map's or a mod's own.
+    /// </summary>
+    constexpr std::array<std::string_view, 5> StockArchives = {"ART.FST", "MISC.FST", "MISSION.FST", "SHAPES.FST",
+                                                               "TERRAIN.FST"};
+
+    /// <summary>Port-only (Redux HD): whether <paramref name="archive"/> is one of the game's own (StockArchives).</summary>
+    bool IsStockArchive(const MCFastFile& archive)
+    {
+        std::string name = MCFileSystem::ToUtf8(archive.DiskPath().filename());
+        std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        return std::ranges::contains(StockArchives, name);
+    }
 
     /// <summary>
     /// Port-only (Redux HD): a sliced hash's share of a frame (MCDataHashSlice), a quarter, and its least and most: a
@@ -145,8 +168,17 @@ namespace
     constexpr std::array<std::string_view, 2> ShopFiles = {"ispur", "clanpur"};
     /// <summary>The extension of the scenarios and purchase lists, under MissionPath.</summary>
     constexpr std::string_view FitExtension = ".fit";
-    /// <summary>The extension of a scenario's script, under MissionPath.</summary>
+    /// <summary>The extension of a scenario's script, under MissionPath, and of a pilot's brain, under WarriorPath.</summary>
     constexpr std::string_view ScriptExtension = ".abl";
+    /// <summary>
+    /// Port-only (Redux HD): a scenario's warriors' block, their count, a warrior's block and its profile's and brain's
+    /// keys (MCScenario::LoadWarriors').
+    /// </summary>
+    constexpr std::string_view WarriorsBlock = "Warriors";
+    constexpr std::string_view NumWarriorsKey = "NumWarriors";
+    constexpr std::string_view WarriorBlockFormat = "Warrior{}";
+    constexpr std::string_view ProfileKey = "Profile";
+    constexpr std::string_view BrainKey = "Brain";
     /// <summary>The length hashed for a file the game hasn't (no file is that long).</summary>
     constexpr uint64_t MissingLength = std::numeric_limits<uint64_t>::max();
     /// <summary>What a report says of a file the game hasn't (the original's report too).</summary>
@@ -216,8 +248,10 @@ namespace
     /// <paramref name="wanted"/> takes, as the game finds them: the loose ones (the user folder's and the install's)
     /// and every open archive's. By key, each once.
     /// </summary>
+    /// Port-only (Redux HD): of the archives, those <paramref name="archives"/> takes (none given: every one).
     std::vector<std::string> FolderFiles(std::string_view folder, const std::function<bool(std::string_view)>& wanted,
-                                         MCListed listed = MCListed::Shared)
+                                         MCListed listed = MCListed::Shared,
+                                         const std::function<bool(const MCFastFile&)>& archives = nullptr)
     {
         const std::string folderKey = Key(folder);
         std::map<std::string, std::string> files;
@@ -234,7 +268,7 @@ namespace
         // holds beside it.
         if (listed == MCListed::Shared && MCReleaseData::Playing())
         {
-            for (const std::string& name : MCReleaseData::NamesIn(folder))
+            for (const std::string& name : MCReleaseData::NamesIn(folder, archives))
             {
                 add(name);
             }
@@ -249,6 +283,11 @@ namespace
 
         for (const std::unique_ptr<MCFastFile>& fastFile : MCGameContext::Current().FastFiles().Files())
         {
+            if (archives != nullptr && !archives(*fastFile))
+            {
+                continue;
+            }
+
             for (const MCFileEntry& entry : fastFile->GetEntries())
             {
                 if (const std::string key = Key(entry.GetName()); key.size() > folderKey.size() &&
@@ -261,12 +300,6 @@ namespace
         }
 
         return PathsOf(std::move(files));
-    }
-
-    /// <summary>The files in game folder <paramref name="folder"/> of <paramref name="kinds"/>.</summary>
-    std::vector<std::string> FolderFiles(std::string_view folder, std::span<const std::string_view> kinds)
-    {
-        return FolderFiles(folder, [kinds](std::string_view name) { return OfKind(name, kinds); });
     }
 
     /// <summary>The folder of <paramref name="gamePath"/> with its <c>\</c> (none: empty), as ABL takes a module's.</summary>
@@ -641,28 +674,37 @@ namespace
     MCDataFiles SharedFiles()
     {
         MCDataFiles files;
+
+        // Port-only (Redux HD): those only a map's or a mod's archive holds (not the game's own, StockArchives, nor a
+        // loose file) in version 2 as released alone (0.8.2's Starbase brings pilots' brains): a map's archive changed
+        // every match's data, so games with different maps differed on every map.
+        const auto add = [&files](std::string_view folder, const std::function<bool(std::string_view)>& wanted)
+        {
+            std::set<std::string> stock;
+
+            for (const std::string& path : FolderFiles(folder, wanted, MCListed::Shared, IsStockArchive))
+            {
+                stock.insert(Key(path));
+            }
+
+            for (const std::string& path : FolderFiles(folder, wanted))
+            {
+                files.Add(path, stock.contains(Key(path)) ? AllVersions : InV2AsReleased);
+            }
+        };
+
         const auto all = [](std::string_view) { return true; };
+        const auto ofKinds = [](std::span<const std::string_view> kinds)
+        { return [kinds](std::string_view name) { return OfKind(name, kinds); }; };
 
         for (const std::string& folder : {std::cref(ObjectPath), std::cref(WarriorPath), std::cref(ProfilePath)})
         {
-            for (const std::string& path : FolderFiles(folder, all))
-            {
-                files.Add(path);
-            }
+            add(folder, all);
         }
 
         files.Add(GamePath(MissionPath, GameSystemFile, FitExtension));
-
-        for (const std::string& path : FolderFiles(MissionPath, LibraryKinds))
-        {
-            files.Add(path);
-        }
-
-        for (const std::string& path : FolderFiles(ShapesPath, ShapeDataKinds))
-        {
-            files.Add(path);
-        }
-
+        add(MissionPath, ofKinds(LibraryKinds));
+        add(ShapesPath, ofKinds(ShapeDataKinds));
         return files;
     }
 
@@ -680,7 +722,7 @@ namespace
 
         for (const std::string& path : paths)
         {
-            files.Add(path, OfKind(Key(path), HdPictureKinds) ? VersionBit(MCDataHashVersion::V2) : AllVersions);
+            files.Add(path, OfKind(Key(path), HdPictureKinds) ? InV2 : AllVersions);
         }
     }
 
@@ -747,11 +789,35 @@ namespace
         // Port-only (Redux HD): its pilots' orders (the map editor's <mission>Params), which a match map's computer
         // units play (MCReadComputerUnits): a map's own file, which the release's copy doesn't hold. From version 3 on
         // (MCDataHashVersion::V3): a match played without them before.
-        if (scenario.SeekBlock("Warriors") == 0)
+        std::optional<uint32_t> numWarriors;
+
+        if (scenario.SeekBlock(WarriorsBlock) == 0)
         {
             if (const MCFitResult<std::string> orders = scenario.Read<std::string>("BrainParameterFile"))
             {
                 files.Add(GamePath(WarriorPath, *orders, FitExtension), FromV3);
+            }
+
+            numWarriors = scenario.Read<uint32_t>(NumWarriorsKey).value_or(0);
+        }
+
+        // Port-only (Redux HD): from version 3, its pilots' profiles and brains (MCScenario::LoadWarriors), which a
+        // map's own archive may bring (the Starbase's): its own, every match's part holding the game's own alone.
+        for (uint32_t warrior = 1; warrior <= numWarriors.value_or(0); warrior++)
+        {
+            if (scenario.SeekBlock(std::format(WarriorBlockFormat, warrior)) != 0)
+            {
+                continue;
+            }
+
+            if (const MCFitResult<std::string> profile = scenario.Read<std::string>(ProfileKey))
+            {
+                files.Add(GamePath(WarriorPath, *profile, FitExtension), FromV3);
+            }
+
+            if (const MCFitResult<std::string> brain = scenario.Read<std::string>(BrainKey))
+            {
+                files.Add(GamePath(WarriorPath, *brain, ScriptExtension), FromV3);
             }
         }
 
@@ -965,7 +1031,10 @@ namespace
 
         for (const MCFileLine& file : part.Files)
         {
-            const std::string_view only = file.Versions == AllVersions ? "" : file.Versions == FromV3 ? " v3" : " v2";
+            const std::string_view only = file.Versions == AllVersions      ? ""
+                                          : file.Versions == FromV3         ? " v3"
+                                          : file.Versions == InV2AsReleased ? " v2 as released"
+                                                                            : " v2";
             block += file.Digest.has_value()
                          ? std::format("\n  {} {} {:016x}{}", file.Path, file.Digest->first, file.Digest->second, only)
                          : std::format("\n  {} {} 0{}", file.Path, MissingText, only);
@@ -1039,7 +1108,7 @@ std::optional<MCDataHashes> MCDataHashJob::Run(std::optional<std::chrono::steady
 
         if (!*work.Found)
         {
-            work.Report = MCDataHashes{.V2 = NoFile, .V3 = NoFile};
+            work.Report = MCDataHashes{.V2 = NoFile, .V2Stock = NoFile, .V3 = NoFile};
             SDL_Log("Game data: %s: the game hasn't it", work.MissionFile.c_str());
             return work.Report;
         }
@@ -1061,12 +1130,16 @@ std::optional<MCDataHashes> MCDataHashJob::Run(std::optional<std::chrono::steady
     }
 
     work.Report = MCDataHashes{.V2 = ReportOf(*shared, *mission, MCDataHashVersion::V2),
+                               .V2Stock = ReportOf(*shared, *mission, MCDataHashVersion::V2Stock),
                                .V3 = ReportOf(*shared, *mission, MCDataHashVersion::V3)};
     // Port-only (Redux HD): each part's hash and the report's at each version, and once a session each part's files.
-    SDL_Log("Game data: %s: shared %016llx, mission v2 %016llx v3 %016llx; report v2 %08x v3 %08x",
+    SDL_Log("Game data: %s: shared %016llx (v2 as released %016llx), mission v2 %016llx v3 %016llx; report v2 %08x "
+            "(as released %08x) v3 %08x",
             work.MissionFile.c_str(), static_cast<unsigned long long>(HashOf(*shared, MCDataHashVersion::V3)),
+            static_cast<unsigned long long>(HashOf(*shared, MCDataHashVersion::V2)),
             static_cast<unsigned long long>(HashOf(*mission, MCDataHashVersion::V2)),
-            static_cast<unsigned long long>(HashOf(*mission, MCDataHashVersion::V3)), work.Report->V2, work.Report->V3);
+            static_cast<unsigned long long>(HashOf(*mission, MCDataHashVersion::V3)), work.Report->V2Stock,
+            work.Report->V2, work.Report->V3);
     ListFiles(*work.Kept, work.Shared.What(), *shared);
     ListFiles(*work.Kept, work.Mission.What(), *mission);
     return work.Report;

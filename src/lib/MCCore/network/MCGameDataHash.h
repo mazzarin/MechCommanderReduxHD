@@ -6,7 +6,8 @@
 //
 // The files are those play reads, found as the game finds them (MCFile::Open: a loose file, the user folder's before
 // the install's, else the first archive holding it), chosen by rule so that a file added later is in:
-// - Every match's: every file in the objects folder
+// - Every match's (port-only, Redux HD: from version 3, those of the game's own archives and loose files alone; a map's
+//   or a mod's archive's are its own): every file in the objects folder
 //   (data\objects\: the objects' definitions, the components), the pilots' (data\missions\warriors\: pilots and their
 //   brains) and the units' profiles (data\missions\profiles\); the game system (data\missions\gamesys.fit) and the ABL
 //   libraries (data\missions\*.abx); the mechs' shape data their types read (data\sprites\*.hsp, *.inf, *.out, *.jmp:
@@ -38,24 +39,63 @@ enum class MCDataHashVersion : uint8_t
 {
     /// <summary>
     /// Releases 9-13 (0.8.0-0.8.2, MCMatchRule::DataHashV2): the mission's files without its brain parameter file, and
-    /// its map's Redux HD pictures (.hd) counted as its files.
+    /// its map's Redux HD pictures (.hd) counted as its files; every match's files from every archive, a map's own
+    /// among them (0.8.2's Starbase brings 11 pilots' brains).
     /// </summary>
     V2 = 2,
     /// <summary>
+    /// <see cref="V2"/>'s files without those only a map's or a mod's archive holds in every match's folders: version 2
+    /// as a release without such a map works it out (0.8.0 and 0.8.1, which have no map that brings any). Never said
+    /// in the rules: a version 2 report matches either.
+    /// </summary>
+    V2Stock = 20,
+    /// <summary>
     /// MCMatchRule::DataHashV3: the brain parameter file in (its computer units' orders, which a match plays), the
-    /// map's Redux HD pictures out (they only show it).
+    /// map's Redux HD pictures out (they only show it); every match's files only those the game's own archives
+    /// (StockArchives) or loose files hold, and the pilots' profiles and brains the mission's scenario names among its
+    /// own, so a map's archive changes its own data alone.
     /// </summary>
     V3 = 3,
 };
+
+/// <summary>Port-only (Redux HD): <paramref name="version"/> as the log names it.</summary>
+constexpr std::string_view MCDataHashVersionName(MCDataHashVersion version)
+{
+    switch (version)
+    {
+        case MCDataHashVersion::V2:
+            return "2 (as released)";
+        case MCDataHashVersion::V2Stock:
+            return "2 (the game's own archives)";
+        case MCDataHashVersion::V3:
+            break;
+    }
+
+    return "3";
+}
 
 /// <summary>Port-only (Redux HD): what a file report says at each version (<see cref="MCMissionDataHash"/>).</summary>
 struct MCDataHashes
 {
     uint32_t V2 = 0;
+    uint32_t V2Stock = 0;
     uint32_t V3 = 0;
 
     /// <summary>The report at <paramref name="version"/>.</summary>
-    [[nodiscard]] uint32_t Of(MCDataHashVersion version) const { return version == MCDataHashVersion::V2 ? V2 : V3; }
+    [[nodiscard]] uint32_t Of(MCDataHashVersion version) const
+    {
+        switch (version)
+        {
+            case MCDataHashVersion::V2:
+                return V2;
+            case MCDataHashVersion::V2Stock:
+                return V2Stock;
+            case MCDataHashVersion::V3:
+                break;
+        }
+
+        return V3;
+    }
 
     bool operator==(const MCDataHashes&) const = default;
 };

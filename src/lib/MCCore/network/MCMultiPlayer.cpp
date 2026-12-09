@@ -792,9 +792,9 @@ int32_t MCMultiPlayer::ProcessReceiveList()
             OwedReport.reset();
             // Port-only (Redux HD): at the version the host compares with, as its rules say once the report is worked
             // out (an earlier Redux HD host's is version 2; a host that says neither reads none, and gets version 2).
-            const MCDataHashVersion version = DataHashVersionOf(owed.To).value_or(MCDataHashVersion::V2);
-            SDL_Log("Multiplayer: the report on %s to player %u is the data's hash at version %d: %08x",
-                    owed.Job.MissionFile().c_str(), owed.To, static_cast<int>(version), value->Of(version));
+            const MCDataHashVersion version = ReportVersionFor(owed.To);
+            SDL_Log("Multiplayer: the report on %s to player %u is the data's hash at version %s: %08x",
+                    owed.Job.MissionFile().c_str(), owed.To, MCDataHashVersionName(version).data(), value->Of(version));
             SendFileReport(owed.To, owed.Job.MissionFile(), value->Of(version));
         }
     }
@@ -1497,6 +1497,23 @@ MCMatchOptions MCMultiPlayer::PlayedOptions() const
     return played;
 }
 
+MCDataHashVersion MCMultiPlayer::ReportVersionFor(uint32_t hostId) const
+{
+    const MCDataHashVersion version = DataHashVersionOf(hostId).value_or(MCDataHashVersion::V2);
+
+    if (version != MCDataHashVersion::V2)
+    {
+        return version;
+    }
+
+    // Version 2 as the host's release works it out: 0.8.2, the first to say features (its rules message's second
+    // word), has the Starbase, whose archive's pilots' brains it counts among every match's files; 0.8.0 and 0.8.1 say
+    // none and have no such map.
+    const auto features = PlayerFeatures.find(hostId);
+    return features != PlayerFeatures.end() && features->second != 0 ? MCDataHashVersion::V2
+                                                                     : MCDataHashVersion::V2Stock;
+}
+
 std::optional<MCDataHashVersion> MCMultiPlayer::DataHashVersionOf(uint32_t playerId) const
 {
     const auto said = PlayerRules.find(playerId);
@@ -1545,10 +1562,15 @@ MCFileCheck MCMultiPlayer::CheckFileReport(uint32_t playerId, uint32_t value) co
         return MCFileCheck::Unchecked;
     }
 
-    const uint32_t ours = AskedFileHash.Of(*version);
+    // Port-only (Redux HD): version 2 as a release works it out, with a map's archive's files among every match's
+    // (0.8.2's, which has the Starbase), or without (0.8.0's and 0.8.1's): either is the same data.
+    const bool asReleased = *version == MCDataHashVersion::V2 && value == AskedFileHash.V2;
+    const MCDataHashVersion compared =
+        *version == MCDataHashVersion::V2 && !asReleased ? MCDataHashVersion::V2Stock : *version;
+    const uint32_t ours = AskedFileHash.Of(compared);
     const MCFileCheck check = value == ours ? MCFileCheck::Same : MCFileCheck::Differs;
-    SDL_Log("Multiplayer: %s (player %u)'s data for %s at version %d: theirs %08x, ours %08x: %s", name, playerId,
-            AskedFile.c_str(), static_cast<int>(*version), value, ours,
+    SDL_Log("Multiplayer: %s (player %u)'s data for %s at version %s: theirs %08x, ours %08x: %s", name, playerId,
+            AskedFile.c_str(), MCDataHashVersionName(compared).data(), value, ours,
             check == MCFileCheck::Same ? "the same" : "different");
     return check;
 }

@@ -102,6 +102,9 @@ public:
     /// </summary>
     std::expected<std::vector<std::string>, std::string> Names() const;
 
+    /// <summary>Port-only (Redux HD): the archive's file on disk.</summary>
+    [[nodiscard]] const std::filesystem::path& DiskPath() const { return _Path; }
+
     /// <summary>The number of entries in the archive.</summary>
     int32_t GetNumFiles() const { return static_cast<int32_t>(_Version2 ? _Placed.size() : GetEntries().size()); }
 
