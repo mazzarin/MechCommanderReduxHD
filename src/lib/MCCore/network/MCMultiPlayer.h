@@ -1051,6 +1051,14 @@ public:
     void CheckCoopDrift();
 
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op guest's game, each frame of the mission,
+    /// ends it as soon as its link to the host's game has closed (its session rolling over to another guest's game), as
+    /// on hearing the host has left (<see cref="PlayerLeftGame"/>): nothing takes a co-op mission over, and a third game
+    /// would otherwise wait on the game taking the session over, which ends its own mission and leaves.
+    /// </summary>
+    void CheckCoopHostLink();
+
+    /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op guest's look for the host's last digest in
     /// its own state, now: each unit and the objectives awaited that match are found. As each digest comes in (the
     /// sweep of 42's s42-2: a guest behind the host took a digest and the next update's hits in one frame, its unit past
@@ -1124,6 +1132,13 @@ public:
     /// mission's host or server leaving ends the mission on this game, nothing taken over (<see cref="CoopHostGone"/>).
     /// </summary>
     void PlayerLeftGame(uint32_t playerID);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): the co-op mission ends on this game, its host's
+    /// (or its server's) game gone: player <paramref name="playerID"/>, <paramref name="leaving"/> while the session still
+    /// has it; the progress lost, the copy from before kept.
+    /// </summary>
+    void EndCoopMissionHostGone(uint32_t playerID, const std::shared_ptr<MCFidpPlayer>& leaving, std::string_view role);
 
     void LeaveSession();
 

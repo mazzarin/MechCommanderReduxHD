@@ -32,6 +32,7 @@
 #include "object/MCMover.h"
 #include "object/MCTrainCar.h"
 #include "object/MCTurret.h"
+#include "platform/MCDirectPlay.h"
 #include "platform/MCFileSystem.h"
 #include "sprite/MCMechStops.h"
 
@@ -52,6 +53,10 @@ namespace
     /// <summary>The game's string "%s has left the game.", and the longest it's read.</summary>
     constexpr uint32_t PlayerLeftString = 0x382;
     constexpr int PlayerLeftStringLength = 0xfe;
+
+    /// <summary>What a co-op mission's leaver was to it, as the log names it (MCMultiPlayer::EndCoopMissionHostGone).</summary>
+    constexpr std::string_view HostRole = "host";
+    constexpr std::string_view ServerRole = "server";
 
     /// <summary>The names of the three groups the server makes.</summary>
     constexpr std::string_view AllPlayerGroupName = "AllPlayerGroup";
@@ -1581,6 +1586,38 @@ void MCMultiPlayer::SetServer(uint32_t newServerID)
     }
 }
 
+void MCMultiPlayer::EndCoopMissionHostGone(uint32_t playerID, const std::shared_ptr<MCFidpPlayer>& leaving,
+                                           std::string_view role)
+{
+    SDL_Log("Co-op: %s (player %u), the mission's %.*s, has left: the mission ends here, its progress lost",
+            leaving != nullptr ? leaving->Name.c_str() : "a player gone", playerID, static_cast<int>(role.size()),
+            role.data());
+    Mission()->EndScenarioRequested = EndFromNetwork;
+    CoopHostGone = true;
+
+    // Each game says it for itself (the original's "... has left the game."), no server being left to say it.
+    if (leaving != nullptr)
+    {
+        ShowChat(MCFormatPrintf(LoadGameString(PlayerLeftString, PlayerLeftStringLength).c_str(),
+                                MCChatView::AsNameBytes(leaving->Name).c_str()),
+                 MCChatKind::Notice);
+    }
+}
+
+void MCMultiPlayer::CheckCoopHostLink()
+{
+    if (!InMission || IsServer || CoopHostGone || EventsToMissionResultsScreen != 0 || !MCCoopIds::InForce() ||
+        SessionManager == nullptr || SessionManager->DirectPlay == nullptr ||
+        !SessionManager->DirectPlay->RollingOver())
+    {
+        return;
+    }
+
+    // The session's host is the mission's (a co-op room's host hosts its missions); still in the session's list, its
+    // leave not yet heard.
+    EndCoopMissionHostGone(HostID, SessionManager->GetPlayer(HostID), HostRole);
+}
+
 void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
 {
     // Port-only (Redux HD): the session's host and server before this leave moves them (a co-op mission's end, below).
@@ -1613,18 +1650,10 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
     // the copy kept before it (MCCoopSession::HostKept).
     if (InMission && MCCoopIds::InForce() && (playerID == hostId || playerID == serverId))
     {
-        SDL_Log("Co-op: %s (player %u), the mission's %s, has left: the mission ends here, its progress lost",
-                leaving != nullptr ? leaving->Name.c_str() : "a player gone", playerID,
-                playerID == hostId ? "host" : "server");
-        Mission()->EndScenarioRequested = EndFromNetwork;
-        CoopHostGone = true;
-
-        // Each game says it for itself (the original's "... has left the game."), no server being left to say it.
-        if (leaving != nullptr)
+        // Already ended here when this game's link to the host closed (CheckCoopHostLink).
+        if (!CoopHostGone)
         {
-            ShowChat(MCFormatPrintf(LoadGameString(PlayerLeftString, PlayerLeftStringLength).c_str(),
-                                    MCChatView::AsNameBytes(leaving->Name).c_str()),
-                     MCChatKind::Notice);
+            EndCoopMissionHostGone(playerID, leaving, playerID == hostId ? HostRole : ServerRole);
         }
 
         return;

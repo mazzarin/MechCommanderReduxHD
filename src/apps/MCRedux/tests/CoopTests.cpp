@@ -5054,6 +5054,8 @@ namespace
         MCTestGuest::JoinFromLan(CoopThreePort, name);
         MCTwoGames::PlayTo("the host's campaign", HoldsHostsCampaign);
         CHECK_EQ(CoopSessionHeld().OwnSeat(), std::optional<size_t>(seat));
+        // The save once the room's three are seated (ANN's is dealt again as CAT takes seat 2).
+        MCTwoGames::PlayTo("every seat taken", [] { return CoopSessionHeld().Campaign.Seats.size() == ThreePlayers; });
         SayBytes(ThreeWord(folder, ThreeSaveFile, name), CoopSaveMade());
 
         MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });

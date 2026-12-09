@@ -180,6 +180,7 @@ auto MCScenario::Run() -> int32_t
         if (MultiPlayer() != nullptr && MCCoopIds::InForce())
         {
             MultiPlayer()->ProcessReceiveList();
+            MultiPlayer()->CheckCoopHostLink();
             TakeHeldSessionLoss();
         }
 
@@ -299,6 +300,8 @@ auto MCScenario::Run() -> int32_t
             if (MultiPlayer()->IsServer == 0 && MCCoopIds::InForce())
             {
                 MultiPlayer()->CheckCoopDrift();
+                // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): the host's game gone, its end at once.
+                MultiPlayer()->CheckCoopHostLink();
             }
 
             // Port-only (Redux HD): a session lost in the start-up turns, taken once they've ended.
