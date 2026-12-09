@@ -1546,20 +1546,16 @@ void MCCampaignClassic::PaintBackground(MCPainter& painter) const
 
 MCRmlClassic::MCView MCCampaignClassic::OperationView() const
 {
-    if (_Extra <= 0)
-    {
-        return {.X = OperationLeft, .Y = OperationTop, .Width = OperationWidth, .Height = OperationHeight};
-    }
-
-    // As large as the wider pane holds, its shape kept, with 1998's margins round it, centred.
+    // As large as the wider pane holds, its shape kept, 1998's margins round it: at 1998's top, centred across (at
+    // 1998's place until the pane holds more than 1998's art, so it doesn't jump as the window widens past 4:3).
     const int paneWidth = MissionWidth + _Extra - MCClassicParts::MCScroll::SliderWidth;
     const double across = static_cast<double>(paneWidth - 2 * (OperationLeft - MissionLeft)) / OperationWidth;
     const double down = static_cast<double>(MissionHeight - 2 * (OperationTop - MissionTop)) / OperationHeight;
     const double scale = std::max(1.0, std::min(across, down));
-    MCRmlClassic::MCView view{.Width = static_cast<int>(OperationWidth * scale),
+    MCRmlClassic::MCView view{.Y = OperationTop,
+                              .Width = static_cast<int>(OperationWidth * scale),
                               .Height = static_cast<int>(OperationHeight * scale)};
-    view.X = MissionLeft + (paneWidth - view.Width) / 2;
-    view.Y = MissionTop + (MissionHeight - view.Height) / 2;
+    view.X = std::max(OperationLeft, MissionLeft + (paneWidth - view.Width) / 2);
     return view;
 }
 
