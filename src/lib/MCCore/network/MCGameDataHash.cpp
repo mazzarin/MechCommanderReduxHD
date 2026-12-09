@@ -802,12 +802,14 @@ namespace
         }
 
         // Port-only (Redux HD): from version 3, its pilots' profiles and brains (MCScenario::LoadWarriors), which a
-        // map's own archive may bring (the Starbase's): its own, every match's part holding the game's own alone.
+        // map's own archive may bring (the Starbase's): its own, every match's part holding the game's own alone. Up to
+        // the first pilot the mission lacks, where its load stops (fatal there), so a NumWarriors past its blocks (a
+        // damaged map's 4294967295) never holds the hash.
         for (uint32_t warrior = 1; warrior <= numWarriors.value_or(0); warrior++)
         {
             if (scenario.SeekBlock(std::format(WarriorBlockFormat, warrior)) != 0)
             {
-                continue;
+                break;
             }
 
             if (const MCFitResult<std::string> profile = scenario.Read<std::string>(ProfileKey))
