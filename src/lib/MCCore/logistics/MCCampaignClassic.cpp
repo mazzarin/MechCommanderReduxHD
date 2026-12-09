@@ -410,6 +410,7 @@ void MCCampaignClassic::Bind(MCRmlModel& model)
     model.Value("c_movie_shown", _MovieShown);
     model.Value("c_movie_height", _MovieHeight);
     MCPainter::Bind(model, "c_icon", _Icon);
+    MCPainter::Bind(model, "c_slide_stage", _SlideStageDrawn);
     MCPainter::Bind(model, "c_slide", _SlideDrawn);
     MCPainter::Bind(model, "c_dialog", _DialogDrawn);
 
@@ -1641,6 +1642,52 @@ int MCCampaignClassic::ReadyColumnCount() const
     return std::max(ReadyColumns, room / ReadyColumnWidth + 1);
 }
 
+void MCCampaignClassic::PaintMission(MCPainter& painter) const
+{
+    // The mission pane (on the mission's tab): the text scrolled in its view, its column.
+    if (_OperationTab)
+    {
+        return;
+    }
+
+    MCPainter scrolled = painter
+                             .Clipped(MissionLeft, MissionTop,
+                                      MissionWidth + _Extra - MCClassicParts::MCScroll::SliderWidth, MissionHeight)
+                             .At(MissionLeft, MissionTop - _MissionScroll.Offset());
+    scrolled.Fill(0, 0, MissionPortWidth + _Extra, _MissionHeight + MissionBottom, Black);
+
+    for (const MCSmuti::MCRun& run : _MissionRuns)
+    {
+        if (run.Font != nullptr)
+        {
+            scrolled.Text(MissionMargin + run.X, MissionMargin + run.Y, *run.Font, run.Text);
+        }
+    }
+
+    MCClassicParts::PaintColumn(painter, MissionLeft + MissionWidth + _Extra - MCClassicParts::MCScroll::SliderWidth,
+                                MissionTop, MissionHeight, _MissionScroll);
+}
+
+void MCCampaignClassic::PaintReady(MCPainter& painter, const std::vector<std::shared_ptr<MCLogPart>>& units) const
+{
+    // READY AREA: its tiles on the pane's black, its column.
+    const int columns = ReadyColumnCount();
+    MCPainter tiles =
+        painter.Clipped(ReadyLeft, ReadyTop, ReadyWidth + _Extra - MCClassicParts::MCScroll::SliderWidth, ReadyHeight)
+            .At(ReadyLeft, ReadyTop - _ReadyScroll.Offset());
+    tiles.Fill(0, 0, ReadyWidth + _Extra - MCClassicParts::MCScroll::SliderWidth, _ReadyScroll.ContentHeight(), Black);
+
+    for (size_t at = 0; at < units.size(); ++at)
+    {
+        MCPainter tile = tiles.At(ReadyInLeft + ReadyColumnWidth * static_cast<int>(at % static_cast<size_t>(columns)),
+                                  ReadyInTop + ReadyRowHeight * static_cast<int>(at / static_cast<size_t>(columns)));
+        MCClassicParts::PaintTile(tile, *units[at], false);
+    }
+
+    MCClassicParts::PaintColumn(painter, ReadyLeft + ReadyWidth + _Extra - MCClassicParts::MCScroll::SliderWidth,
+                                ReadyTop, ReadyHeight, _ReadyScroll);
+}
+
 void MCCampaignClassic::PaintBriefing(MCRmlModel& model)
 {
     std::vector<MCDrawn> look;
@@ -1650,32 +1697,12 @@ void MCCampaignClassic::PaintBriefing(MCRmlModel& model)
     Keep(model, "c_box_fade", _BoxFade,
          _BoxUnit.lock() != nullptr ? MCPainter::FadeOverColour() : std::string(MCPainter::NoColour));
 
-    // The mission pane (on the mission's tab): the text scrolled in its view, its column.
     std::vector<MCDrawn> mission;
-
-    if (!_OperationTab)
-    {
-        MCPainter pane(mission);
-        MCPainter scrolled = pane.Clipped(MissionLeft, MissionTop,
-                                          MissionWidth + _Extra - MCClassicParts::MCScroll::SliderWidth, MissionHeight)
-                                 .At(MissionLeft, MissionTop - _MissionScroll.Offset());
-        scrolled.Fill(0, 0, MissionPortWidth + _Extra, _MissionHeight + MissionBottom, Black);
-
-        for (const MCSmuti::MCRun& run : _MissionRuns)
-        {
-            if (run.Font != nullptr)
-            {
-                scrolled.Text(MissionMargin + run.X, MissionMargin + run.Y, *run.Font, run.Text);
-            }
-        }
-
-        MCClassicParts::PaintColumn(pane, MissionLeft + MissionWidth + _Extra - MCClassicParts::MCScroll::SliderWidth,
-                                    MissionTop, MissionHeight, _MissionScroll);
-    }
-
+    MCPainter missionPainter(mission);
+    PaintMission(missionPainter);
     Keep(model, "c_mission", _MissionDrawn, std::move(mission));
 
-    // READY AREA: its tiles on the pane's black, its column. (Release 12 counted the vehicles in the drop too.)
+    // READY AREA's rows as its units stand. (Release 12 counted the vehicles in the drop too.)
     const std::vector<std::shared_ptr<MCLogPart>> units = MCDeploy::ReadyUnits();
     _Ready.assign(units.begin(), units.end());
     size_t blocks = units.size();
@@ -1696,20 +1723,7 @@ void MCCampaignClassic::PaintBriefing(MCRmlModel& model)
 
     std::vector<MCDrawn> readyDrawn;
     MCPainter readyPane(readyDrawn);
-    MCPainter tiles =
-        readyPane.Clipped(ReadyLeft, ReadyTop, ReadyWidth + _Extra - MCClassicParts::MCScroll::SliderWidth, ReadyHeight)
-            .At(ReadyLeft, ReadyTop - _ReadyScroll.Offset());
-    tiles.Fill(0, 0, ReadyWidth + _Extra - MCClassicParts::MCScroll::SliderWidth, _ReadyScroll.ContentHeight(), Black);
-
-    for (size_t at = 0; at < units.size(); ++at)
-    {
-        MCPainter tile = tiles.At(ReadyInLeft + ReadyColumnWidth * static_cast<int>(at % static_cast<size_t>(columns)),
-                                  ReadyInTop + ReadyRowHeight * static_cast<int>(at / static_cast<size_t>(columns)));
-        MCClassicParts::PaintTile(tile, *units[at], false);
-    }
-
-    MCClassicParts::PaintColumn(readyPane, ReadyLeft + ReadyWidth + _Extra - MCClassicParts::MCScroll::SliderWidth,
-                                ReadyTop, ReadyHeight, _ReadyScroll);
+    PaintReady(readyPane, units);
     Keep(model, "c_ready", _ReadyDrawn, std::move(readyDrawn));
 
     // The video, in release 12's window over the operation's art.
@@ -1762,14 +1776,6 @@ void MCCampaignClassic::StartSlide(MCTab from)
 {
     // Release 12's SetUpPurchaseScreen, SetUpRepairScreen and SetUpBriefingScreen with animate: each change's two
     // pictures, as each passed them to its Transition, and whether the new one comes in.
-    // Port-only: past 16:9 PURCHASING's and the 'MECH BAY's right part is drawn larger than BRIEFING's, which takes
-    // another share of the stage: a page change to or from BRIEFING shows the new page at once.
-    if (_PaneScale > 1.0 && (_Page == MCTab::Briefing || from == MCTab::Briefing))
-    {
-        PlayLogSound(SlideSound);
-        return;
-    }
-
     const auto pane = [](MCTab page, int shift) { return MCSlidePicture{.Page = page, .EmblemShift = shift}; };
     const MCSlidePicture briefing{};
     MCSlide slide{.StartMs = NowMs()};
@@ -1797,7 +1803,7 @@ void MCCampaignClassic::StartSlide(MCTab from)
     PlayLogSound(SlideSound);
 }
 
-void MCCampaignClassic::PaintSlide(MCPainter& painter)
+void MCCampaignClassic::PaintSlide(MCPainter& painter, MCPainter& stage)
 {
     if (!_Slide.has_value())
     {
@@ -1813,10 +1819,46 @@ void MCCampaignClassic::PaintSlide(MCPainter& painter)
         return;
     }
 
-    const auto offset = static_cast<int>(elapsed * SlideWidth / SlideMs);
     // Whole under it: the old picture while the new comes in, else the new one the old goes off.
     const MCSlidePicture& under = _Slide->In ? _Slide->From : _Slide->To;
     const MCSlidePicture& over = _Slide->In ? _Slide->To : _Slide->From;
+
+    // Port-only: past 16:9, to or from BRIEFING, across the larger of the two pages' right parts, PURCHASING's or the
+    // 'MECH BAY's drawn larger (from its left to the stage's right edge, under the bar's row), each picture as its page
+    // shows it: BRIEFING's (always the one under) on the stage, unscaled, where it is, its left column's own drawing
+    // where its right part doesn't reach; the pane's in the right part's element, drawn larger.
+    if (_PaneScale > 1.0 && under.Page == MCTab::Briefing)
+    {
+        const int stageWidth = ScreenWidth + _Extra;
+        MCPainter box = stage.Clipped(_PaneLeft, MCClassicParts::PaneTop, stageWidth - _PaneLeft, PaneHeight);
+        PaintBriefingPicture(box, _PaneLeft, MCClassicParts::PaneTop, stageWidth - _PaneLeft, PaneHeight);
+        PaintMission(box);
+        PaintReady(box, MCDeploy::ReadyUnits());
+        const auto offset = static_cast<int>(elapsed * PaneWidth / SlideMs);
+        const int shown = _Slide->In ? offset : PaneWidth - offset;
+
+        if (shown > 0)
+        {
+            MCPainter part = painter.Clipped(MCClassicParts::PaneLeft, MCClassicParts::PaneTop, shown, PaneHeight)
+                                 .At(_Slide->In ? offset - PaneWidth : -offset, 0);
+
+            // The page's own right part round the slide's box, as the page shows it.
+            if (over.Page == MCTab::Purchasing)
+            {
+                MCPurchaseClassic::PaintPaneLook(part);
+            }
+            else
+            {
+                MCMechBayClassic::PaintPaneLook(part);
+            }
+
+            PaintSlidePicture(part, over);
+        }
+
+        return;
+    }
+
+    const auto offset = static_cast<int>(elapsed * SlideWidth / SlideMs);
     MCPainter whole = painter.Clipped(SlideX, SlideY, SlideWidth, SlideHeight);
     PaintSlidePicture(whole, under);
 
@@ -1835,17 +1877,9 @@ void MCCampaignClassic::PaintSlidePicture(MCPainter& painter, const MCSlidePictu
 {
     if (picture.Page == MCTab::Briefing)
     {
-        // Release 12's BriefingSlide: the page's look over a picture wiped to 0, the box darkened as the page shows it
-        // (on the stage: BRIEFING's right part is 1998's moved right, as the panes' up to 16:9).
+        // On the stage: BRIEFING's right part is 1998's moved right, as the panes' up to 16:9.
         MCPainter stage = painter.At(-_Extra, 0);
-        stage.Fill(SlideX + _Extra, SlideY, SlideWidth, SlideHeight, Wiped);
-        PaintBriefingLook(stage);
-
-        if (_BoxUnit.lock() != nullptr)
-        {
-            stage.Shade(BoxLeft + _Extra, BoxTop, BoxWidth, BoxHeight);
-        }
-
+        PaintBriefingPicture(stage, SlideX + _Extra, SlideY, SlideWidth, SlideHeight);
         return;
     }
 
@@ -1859,6 +1893,18 @@ void MCCampaignClassic::PaintSlidePicture(MCPainter& painter, const MCSlidePictu
     else
     {
         _MechBay.PaintPane(painter, picture.EmblemShift);
+    }
+}
+
+void MCCampaignClassic::PaintBriefingPicture(MCPainter& stage, int x, int y, int width, int height)
+{
+    // Release 12's BriefingSlide: the page's look over a picture wiped to 0, the box darkened as the page shows it.
+    stage.Fill(x, y, width, height, Wiped);
+    PaintBriefingLook(stage);
+
+    if (_BoxUnit.lock() != nullptr)
+    {
+        stage.Shade(BoxLeft + _Extra, BoxTop, BoxWidth, BoxHeight);
     }
 }
 
@@ -2039,7 +2085,10 @@ void MCCampaignClassic::Show(MCRmlModel& model)
     Keep(model, "c_bar", _Bar, std::move(bar));
     std::vector<MCDrawn> slide;
     MCPainter slidePainter = PanePainter(slide);
-    PaintSlide(slidePainter);
+    std::vector<MCDrawn> slideStage;
+    MCPainter slideStagePainter(slideStage);
+    PaintSlide(slidePainter, slideStagePainter);
+    Keep(model, "c_slide_stage", _SlideStageDrawn, std::move(slideStage));
     Keep(model, "c_slide", _SlideDrawn, std::move(slide));
 
     // The dialogs over it all: PURCHASING's, then the message box (release 12's depth 100).

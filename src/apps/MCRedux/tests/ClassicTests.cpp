@@ -123,20 +123,6 @@ namespace
                                    : MCPanePlace{};
     }
 
-    /// <summary>Whether PURCHASING's and the 'MECH BAY's right part is drawn larger now (a stage wider than 16:9).</summary>
-    bool PanesScaled()
-    {
-        const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
-
-        if (!screen.has_value())
-        {
-            return false;
-        }
-
-        const MCOptionalRef<MCCampaignClassic> classic = screen->get().Classic();
-        return classic.has_value() && classic->get().PanesScaled();
-    }
-
     /// <summary>
     /// Where a wide campaign page moves a point of release 12's 640x480 screen: its left column's own (left of its panes'
     /// columns) stays, the rest moves right by the left column's extra width; its right part's (right of
@@ -501,8 +487,6 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages throug
         std::function<void()> Act;
         /// <summary>Shot halfway through the slide the step starts, not settled (CLASSIC's own: release 12 had none).</summary>
         bool Midway = false;
-        /// <summary>Its slide is to or from BRIEFING (none past 16:9, where the page shows at once).</summary>
-        bool WithBriefing = false;
     };
 
     // Release 12's steps from its briefing on, at its coordinates on the 640x480 screen, numbered as its shots.
@@ -581,9 +565,9 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages throug
         {58, "briefing, unit out of slot", [] { StageDrag(300, 60, 60, 400, LogisticsDragFrames); }},
         // The bar's presses, each shot halfway through its slide: PURCHASING's pane in over BRIEFING, the 'MECH BAY's
         // in over PURCHASING's, the 'MECH BAY's out off BRIEFING.
-        {59, "slide to purchase, midway", [] { StageClick(100, 60); }, true, true},
+        {59, "slide to purchase, midway", [] { StageClick(100, 60); }, true},
         {60, "slide to repair, midway", [] { StageClick(100, 78); }, true},
-        {61, "slide to briefing, midway", [] { StageClick(100, 42); }, true, true},
+        {61, "slide to briefing, midway", [] { StageClick(100, 42); }, true},
     };
 
     for (const MCStep& step : steps)
@@ -593,10 +577,8 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages throug
         if (step.Midway)
         {
             const uint64_t pressed = SDL_GetTicks();
-            // Past 16:9 a page change to or from BRIEFING shows the new page at once.
-            const bool slides = !step.WithBriefing || !PanesScaled();
             step.Act();
-            CHECK(Sliding() == slides);
+            CHECK(Sliding());
             RunFramesFor(HalfSlideMs, [pressed] { return SDL_GetTicks() - pressed >= HalfSlideMs; });
             Shoot(std::format("logistics{:02} {}", step.Index, step.Name));
             settle();

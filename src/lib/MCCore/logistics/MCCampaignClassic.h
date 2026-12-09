@@ -71,8 +71,6 @@ public:
     /// </summary>
     int PaneLeft() const;
     double PaneScale() const;
-    /// <summary>Port-only: whether PURCHASING's and the 'MECH BAY's right part is drawn larger (past 16:9).</summary>
-    bool PanesScaled() const { return _PaneScale > 1.0; }
 
 private:
     /// <summary>A unit carried from READY AREA or a slot (release 12's MCDragIcon), and the icon's top left.</summary>
@@ -205,12 +203,24 @@ private:
     void PaintBar(MCPainter& painter) const;
     /// <summary>BRIEFING's own (release 12's PaintLook): its picture and what's on it, the unit box.</summary>
     void PaintBriefingLook(MCPainter& painter);
+    /// <summary>The mission's pane (on the mission's tab): its text scrolled in its view, its column.</summary>
+    void PaintMission(MCPainter& painter) const;
+    /// <summary>READY AREA: <paramref name="units"/>' tiles on the pane's black, its column.</summary>
+    void PaintReady(MCPainter& painter, const std::vector<std::shared_ptr<MCLogPart>>& units) const;
     void PaintBriefing(MCRmlModel& model);
     /// <summary>The slide from page <paramref name="from"/> to the one shown now, its sound played.</summary>
     void StartSlide(MCCampaignScreen::MCTab from);
-    /// <summary>The slide as it stands (none once its quarter-second is up).</summary>
-    void PaintSlide(MCPainter& painter);
+    /// <summary>
+    /// The slide as it stands (none once its quarter-second is up): onto <paramref name="painter"/> in the right part's
+    /// element; past 16:9, BRIEFING's picture onto <paramref name="stage"/>, on the stage under it.
+    /// </summary>
+    void PaintSlide(MCPainter& painter, MCPainter& stage);
     void PaintSlidePicture(MCPainter& painter, const MCSlidePicture& picture);
+    /// <summary>
+    /// BRIEFING's picture in a slide (release 12's BriefingSlide) on the stage, over the box <paramref name="width"/> x
+    /// <paramref name="height"/> at (<paramref name="x"/>, <paramref name="y"/>) wiped first.
+    /// </summary>
+    void PaintBriefingPicture(MCPainter& stage, int x, int y, int width, int height);
 
     MCCampaignScreen& _Screen;
     MCOptionalRef<MCRmlModel> _Model;
@@ -291,6 +301,11 @@ private:
     std::vector<MCDrawn> _PaneDrawn;
     std::vector<MCDrawn> _StoreDrawn;
     std::vector<MCDrawn> _Icon;
+    /// <summary>
+    /// Port-only: past 16:9, BRIEFING's picture in a slide to or from it, on the stage (unscaled) under the slide's
+    /// element.
+    /// </summary>
+    std::vector<MCDrawn> _SlideStageDrawn;
     /// <summary>The slide between pages (release 12's wipe, depth 100: over the pages, under the dialogs).</summary>
     std::vector<MCDrawn> _SlideDrawn;
     /// <summary>The dialogs: PURCHASING's purchase dialog, then the message box.</summary>
