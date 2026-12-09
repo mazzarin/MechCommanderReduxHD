@@ -36,7 +36,7 @@ img { display: block; }
 .unit .pics img.pilot { width: 21dp; margin-left: var(--s-1); }
 .unit .bars { display: flex; flex-direction: row; align-items: center; margin-top: var(--s-2); height: 3dp; }
 .unit .condition { flex: 1 1 0; height: 3dp; background-color: var(--c-deck-cell-edge); position: relative; }
-.unit .condition > div { position: absolute; left: 0; top: 0; bottom: 0; }
+.unit .condition > div { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform-origin: left center; }
 .unit .ok { background-color: var(--c-green); }
 .unit .worn { background-color: var(--c-yellow); }
 .unit .bad { background-color: var(--c-red); }
@@ -133,7 +133,7 @@ img { display: block; }
 .data .meter .say { width: 54dp; font-size: var(--font-data); line-height: var(--leading-fine); font-weight: var(--weight-caps); text-transform: uppercase;
                     letter-spacing: var(--track-04); }
 .data .bar { flex: 1 1 0; height: 4dp; background-color: var(--c-deck-cell-edge); position: relative; }
-.data .bar > div { position: absolute; left: 0; top: 0; bottom: 0; background-color: var(--c-cyan); }
+.data .bar > div { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform-origin: left center; background-color: var(--c-cyan); }
 .data .meter .bar > div.bad { background-color: var(--c-red); }
 .data .meter .bar > div.worn { background-color: var(--c-yellow); }
 .data .meter .bar > div.ok { background-color: var(--c-green); }

@@ -1067,7 +1067,33 @@ auto MCBattleDeck::FillPages() -> void
 
     Keep(*_Model, "page", _Page, std::move(page));
 
-    // DATA: the unit the model's DATA shows.
+    // Only the open page's rows are made: RmlUi lays a document out whole for any word changed in it, a hidden page's
+    // too (a timed objective's time left, each second, laid the whole deck out again).
+    switch (battle.Page)
+    {
+        case MCTacmapPage::Info:
+            FillData(battle);
+            break;
+        case MCTacmapPage::Mission:
+            FillObjectives();
+            break;
+        case MCTacmapPage::Salvage:
+            if (match)
+            {
+                FillChat(battle);
+            }
+            else
+            {
+                FillSalvage(battle);
+            }
+            break;
+        default:
+            break;
+    }
+}
+
+auto MCBattleDeck::FillData(MCBattleModel& battle) -> void
+{
     const std::shared_ptr<MCGameObject> data = battle.DataObject.lock();
     const std::shared_ptr<MCMover> mover =
         data != nullptr && IsMoverClass(data->ObjectClass) ? std::static_pointer_cast<MCMover>(data) : nullptr;
@@ -1097,12 +1123,11 @@ auto MCBattleDeck::FillPages() -> void
     Keep(*_Model, "dataFire", _DataFire, static_cast<int>(std::lround(condition * WholePercent)));
     Keep(*_Model, "dataShade", _DataShade, MCCampaignMenu::ConditionShade(condition));
 
-    if (battle.Page == MCTacmapPage::Info)
-    {
-        FillSchematic(mover);
-    }
+    FillSchematic(mover);
+}
 
-    // BRIEFING: the home side's objectives, a timed one's time left in its status's place, as 1998's page writes it.
+auto MCBattleDeck::FillObjectives() -> void
+{
     std::vector<MCObjective> objectives;
     const int32_t numObjectives =
         HomeTeam() != nullptr && Scenario() != nullptr ? static_cast<int32_t>(HomeTeam()->NumObjectives) : 0;
@@ -1129,32 +1154,29 @@ auto MCBattleDeck::FillPages() -> void
     }
 
     Keep(*_Model, "objectives", _Objectives, std::move(objectives));
+}
 
-    // SALVAGE: what is salvaged so far; a unit wrecked since it was listed drops off while the page is open.
+auto MCBattleDeck::FillSalvage(MCBattleModel& battle) -> void
+{
     std::vector<MCSalvageRow> salvage;
+    battle.DropWreckedSalvage();
 
-    if (!match)
+    for (const std::shared_ptr<MCGameObject>& object : battle.Salvage.Pins())
     {
-        if (battle.Page == MCTacmapPage::Salvage)
+        if (object != nullptr && IsMoverClass(object->ObjectClass))
         {
-            battle.DropWreckedSalvage();
-        }
-
-        for (const std::shared_ptr<MCGameObject>& object : battle.Salvage.Pins())
-        {
-            if (object != nullptr && IsMoverClass(object->ObjectClass))
-            {
-                auto& salvaged = static_cast<MCMover&>(*object);
-                salvage.push_back(MCSalvageRow{.Picture = WholeOf(salvaged),
-                                               .Name = std::string(salvaged.GetIfaceName()),
-                                               .Note = std::format("{} t", std::lround(salvaged.TonnageClass))});
-            }
+            auto& salvaged = static_cast<MCMover&>(*object);
+            salvage.push_back(MCSalvageRow{.Picture = WholeOf(salvaged),
+                                           .Name = std::string(salvaged.GetIfaceName()),
+                                           .Note = std::format("{} t", std::lround(salvaged.TonnageClass))});
         }
     }
 
     Keep(*_Model, "salvage", _Salvage, std::move(salvage));
+}
 
-    // CHAT: the match's every line, the name in its player's colour.
+auto MCBattleDeck::FillChat(MCBattleModel& battle) -> void
+{
     std::vector<MCChatLine> chat;
 
     for (const MCBattleChatLine& line : battle.Chat)
@@ -1163,10 +1185,7 @@ auto MCBattleDeck::FillPages() -> void
         chat.push_back(MCChatLine{.Name = read.Name, .Colour = read.Colour, .Text = read.Text});
     }
 
-    if (battle.Page == MCTacmapPage::Salvage)
-    {
-        battle.ChatUnread = false;
-    }
+    battle.ChatUnread = false;
 
     Keep(*_Model, "chat", _Chat, std::move(chat));
 }

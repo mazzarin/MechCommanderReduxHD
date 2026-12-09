@@ -5,7 +5,9 @@
 </head>
 <!-- Port-only (Redux HD; SPEC-menus.md, MODERN): the battle's deck (iface/MCBattleDeck), the approved frame's layout, bound
      to the battle model: the map's well (the game draws the minimap under it), the bar's supports and orders, the cards
-     by lance, the pages' tabs and the open page. Only its pieces take the mouse. -->
+     by lance, the pages' tabs and the open page. Only its pieces take the mouse. RmlUi lays the whole document out again
+     for any change of size or word in it, so a bar's fill is scaled, never sized, and the radio mark hidden, never
+     taken out. -->
 <body data-model="deck">
 <div id="mapdeck" class="piece"><div class="frame top"></div><div class="frame left"></div><div class="frame right"></div><div class="frame bottom"></div><div id="mapwell" class="map">
     <div class="clock" data-if="clock != ''"><div class="num">{{clock}}</div></div>
@@ -22,10 +24,10 @@
         <div class="group-units">
             <div data-for="u : g.units" data-attr-class="u.cls" data-attr-unit="u.id" data-event-click="card(u.id, ev.shift_key)" data-event-mousedown="cardPress(u.id, ev.button)">
                 <div class="name">{{u.name}}</div>
-                <img class="radio" src="art/hud/hud_radio.png" data-if="u.radio"/>
+                <img class="radio" src="art/hud/hud_radio.png" data-visible="u.radio"/>
                 <div class="pics"><div class="mech-pic" data-style-decorator="u.outline"></div><div class="pilot-pic" data-style-decorator="u.face"></div></div>
                 <div class="bars">
-                    <div class="condition"><div data-attr-class="u.shade" data-style-width="u.condition + '%'"></div></div>
+                    <div class="condition"><div data-attr-class="u.shade" data-style-transform="'scaleX(' + u.condition / 100 + ')'"></div></div>
                     <div class="pips"><div class="pip" data-class-lost="u.health &lt; 1"></div><div class="pip" data-class-lost="u.health &lt; 2"></div><div class="pip" data-class-lost="u.health &lt; 3"></div><div class="pip" data-class-lost="u.health &lt; 4"></div><div class="pip" data-class-lost="u.health &lt; 5"></div><div class="pip" data-class-lost="u.health &lt; 6"></div></div>
                 </div>
                 <div class="state" data-if="u.state != ''">{{u.state}}</div>
@@ -41,11 +43,11 @@
         <div class="who">
             <div class="side"><div class="face well" data-style-decorator="dataFace"></div><div class="pips"><div class="pip" data-class-lost="dataHealth &lt; 1"></div><div class="pip" data-class-lost="dataHealth &lt; 2"></div><div class="pip" data-class-lost="dataHealth &lt; 3"></div><div class="pip" data-class-lost="dataHealth &lt; 4"></div><div class="pip" data-class-lost="dataHealth &lt; 5"></div><div class="pip" data-class-lost="dataHealth &lt; 6"></div></div></div>
             <div class="words"><div class="name">{{dataName}}</div>
-                <div data-for="k : skills" class="meter"><div class="say">{{k.name}}</div><div class="bar"><div data-style-width="k.fill + '%'"></div></div></div></div>
+                <div data-for="k : skills" class="meter"><div class="say">{{k.name}}</div><div class="bar"><div data-style-transform="'scaleX(' + k.fill / 100 + ')'"></div></div></div></div>
         </div>
         <div class="mech schematic">
             <div class="words"><div class="head"><div class="name">{{dataMech}}</div><div class="say">{{dataKind}}</div></div>
-                <div class="meter"><div class="say">Firepower</div><div class="bar"><div data-attr-class="dataShade" data-style-width="dataFire + '%'"></div></div></div>
+                <div class="meter"><div class="say">Firepower</div><div class="bar"><div data-attr-class="dataShade" data-style-transform="'scaleX(' + dataFire / 100 + ')'"></div></div></div>
                 <div class="body"><div class="well plan" data-style-width="planWidth + 'px'" data-style-height="planHeight + 'px'">
                         <img class="ground" data-if="dataGround != ''" data-attr-src="dataGround"/>
                         <div data-for="b : bars" class="drawn" data-style-left="b.x + 'px'" data-style-top="b.y + 'px'" data-style-width="b.w + 'px'" data-style-height="b.h + 'px'" data-style-background-color="b.colour"></div>

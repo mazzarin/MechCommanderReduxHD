@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+class MCBattleModel;
 class MCMover;
 class MCOperationVideo;
 class MCRmlModel;
@@ -213,6 +214,14 @@ private:
     void FillBar();
     /// <summary>The tabs and the open page's rows.</summary>
     void FillPages();
+    /// <summary>DATA: the unit the battle model's DATA shows, its pilot and its schematic.</summary>
+    void FillData(MCBattleModel& battle);
+    /// <summary>BRIEFING: the home side's objectives, a timed one's time left in its status's place, as 1998's page writes it.</summary>
+    void FillObjectives();
+    /// <summary>SALVAGE: what is salvaged so far; a unit wrecked since it was listed drops off while the page is open.</summary>
+    void FillSalvage(MCBattleModel& battle);
+    /// <summary>CHAT: the match's every line, the name in its player's colour; the chat seen.</summary>
+    void FillChat(MCBattleModel& battle);
     /// <summary>DATA's schematic and PAYLOAD for <paramref name="mover"/> (none: empty), as the view picked shows it.</summary>
     void FillSchematic(const std::shared_ptr<MCMover>& mover);
     /// <summary>
