@@ -730,7 +730,10 @@ TEST_CASE_ISOLATED("game: a lone co-op host's EXIT from its briefing leaves the 
     MCRmlDialogs::Dialog()->PressMain();
     REQUIRE(SettleUntil([] { return MCTestGuest::OnLan() && !MCScreenChange::Running(); }));
     CHECK(!MCCampaignMenu::Shown());
-    CHECK(!MCCoopSession::Current().has_value());
+    // Out of the room: no player of its own, and no one else's drop the team's.
+    REQUIRE(MultiPlayer() != nullptr);
+    CHECK(MultiPlayer()->SessionManager->MyPlayer() == nullptr);
+    CHECK_EQ(MultiPlayer()->CoopOthersTons(), 0);
 }
 
 /// <summary>
