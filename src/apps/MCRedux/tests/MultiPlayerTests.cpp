@@ -4579,6 +4579,48 @@ TEST_CASE("network: a match map whose computer units have orders needs UnitOrder
 }
 
 /// <summary>
+/// Port-only (Redux HD): a match map's unit orders are looked for up to the first part its mission lacks, where the
+/// game's read of its computer units stops (MCReadComputerUnits), so a damaged map whose NumParts runs past its blocks
+/// (4294967295, where the count wrapped and never ended) is read at once, and a part past a gap counts for nothing.
+/// </summary>
+TEST_CASE("network: a match map's unit orders are read up to its first missing part, however many NumParts says")
+{
+    const RetailPaths paths;
+    MCTestContextScope scope;
+    MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+    constexpr int32_t OrderedPilot = 2;
+    const auto part = [](int32_t number, bool player, int32_t pilot)
+    {
+        return std::format("[Part{}]\r\nul ObjectNumber = 15\r\nul ControlType = 2\r\nb PlayerPart = {}\r\n"
+                           "c TeamID = 1\r\nc CommanderID = 1\r\nul Pilot = {}\r\n",
+                           number, player ? "True" : "False", pilot);
+    };
+
+    const auto mission = [&](std::string_view name, uint32_t numParts, std::string_view parts)
+    {
+        files.AddFile(GamePath(MissionPath, name, ".fit"),
+                      std::format("FITini\r\n[Warriors]\r\nul NumWarriors = 2\r\n"
+                                  "st BrainParameterFile = \"unitsParams\"\r\n[Parts]\r\nul NumParts = {}\r\n{}"
+                                  "FITend\r\n",
+                                  numParts, parts));
+    };
+
+    files.AddFile("data\\missions\\warriors\\unitsParams.fit",
+                  "FITini\n" + EditorPathOrders(OrderedPilot) + "FITend\n");
+    mission("huge", std::numeric_limits<uint32_t>::max(), part(1, true, 1) + part(2, false, OrderedPilot));
+    // Part 2 missing: the ordered pilot's part 3 is past the gap.
+    mission("gap", 3, part(1, true, 1) + part(3, false, OrderedPilot));
+
+    const std::optional<MCMissionSettings> huge = MCReadMissionSettings("huge");
+    REQUIRE(huge.has_value());
+    CHECK(huge->UnitOrders);
+
+    const std::optional<MCMissionSettings> gap = MCReadMissionSettings("gap");
+    REQUIRE(gap.has_value());
+    CHECK(!gap->UnitOrders);
+}
+
+/// <summary>
 /// Port-only (Redux HD): a match map's units on the Renegades (MCMatchFeature::Renegades) are its mission's parts of
 /// TeamId 3, a value 1998's files never use. They go into the start file on their team under their own commander, past
 /// the two sides' computer commanders, their part ids under 4096; the map says so with its word, which an older game
