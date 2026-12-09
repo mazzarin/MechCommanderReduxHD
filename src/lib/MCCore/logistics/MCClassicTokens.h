@@ -18,6 +18,7 @@
 #include <array>
 #include <cstdint>
 #include <string_view>
+#include <utility>
 
 namespace MCClassicTokens
 {
@@ -209,6 +210,82 @@ namespace MCClassicTokens
     /// <summary>The 'MECH BAY (MCMechBayClassic).</summary>
     namespace MechBay
     {
+        /// <summary>The force's pane (its MCListView, Init(0x1aa, 0x1cc, 0xd3, 0x11) over lsrbk01), its rows (0x19a x 0x70).</summary>
+        inline constexpr int UnitsLeft = 0xd3;
+        inline constexpr int UnitsTop = 0x11;
+        inline constexpr int UnitsWidth = 0x1aa;
+        inline constexpr int UnitsHeight = 0x1cc;
+        inline constexpr int UnitsContentWidth = UnitsWidth - Scroll::SliderWidth;
+        inline constexpr int UnitRowWidth = 0x19a;
+        inline constexpr int UnitRowHeight = UnitRow::RepairRowHeight;
+        inline constexpr int UnitsBackgroundWidth = 412;
+        inline constexpr int UnitsBackgroundHeight = 462;
+
+        /// <summary>
+        /// The page's zones (release 12's MCRepairScreen::HandleEvent; right and bottom edges left out). Its bar's reach one
+        /// pixel further right than PURCHASING's, and its briefing button's press stops two rows higher.
+        /// </summary>
+        inline constexpr int BarRight = 0xd0;
+        inline constexpr MCZone BarReach{2, 2, BarRight + 1, 0x57};
+        inline constexpr MCZone BriefingGap{2, 0x32, BarRight + 1, 0x34};
+        inline constexpr MCZone PointsReach{0x19b, 4, 0x24a, 0xf};
+        inline constexpr std::array<MCZone, 4> TabHover = {{{0xc6, 0x66, 0xd1, 0x95},
+                                                            {0xc6, 0x97, 0xd1, 0xef},
+                                                            {0xc6, 0xf1, 0xd1, 0x140},
+                                                            {0xc6, 0x141, 0xcf, 0x17c}}};
+        inline constexpr std::array<MCZone, 4> TabClick = {{{0xc2, 0x67, 0xd1, 0x95},
+                                                            {0xc2, 0x96, 0xd1, 0xf1},
+                                                            {0xc2, 0xf2, 0xd1, 0x140},
+                                                            {0xc2, 0x141, 0xd1, 0x17c}}};
+        inline constexpr MCZone UnitsColumnHover{0x270, 0x10, 0x27d, 0x1dd};
+        inline constexpr MCZone UnitsHover{0xd3, 0x10, 0x270, 0x1dd};
+
+        /// <summary>A 'Mech row's help zones (local, right and bottom edges left out): the pilot's, then the rest in order.</summary>
+        inline constexpr MCZone PilotHover{1, 0x1c, 0x6a, 0x6c};
+        inline constexpr std::array<MCZone, 10> RowHelpZones = {{{0x72, 5, 0x7a, 0x6a},
+                                                                 {0x88, 2, 0xd2, 5},
+                                                                 {0xea, 3, 299, 0x12},
+                                                                 {0xea, 0x17, 299, 0x26},
+                                                                 {0xea, 0x37, 299, 0x3f},
+                                                                 {0xea, 0x4c, 299, 0x54},
+                                                                 {0xea, 0x61, 299, 0x69},
+                                                                 {0x134, 6, 0x195, 0xf},
+                                                                 {0x134, 0x11, 0x195, 0x69},
+                                                                 {0x81, 6, 0xe6, 0x6c}}};
+
+        /// <summary>
+        /// A 'Mech row's presses (local, edges in): its MechWarrior's panel (inside these), the 'Mech left of
+        /// <see cref="WholeMechRight"/>, the knobs' rows, the buttons.
+        /// </summary>
+        inline constexpr int PilotPressRight = 100;
+        inline constexpr int PilotPressTop = 0x1c;
+        inline constexpr int PilotPressBottom = 0x6d;
+        inline constexpr int WholeMechRight = 0xe7;
+        inline constexpr int KnobReachLeft = 2;
+        inline constexpr int KnobReachRight = 6;
+        inline constexpr std::array<std::pair<int, int>, 3> KnobRows = {{{0x36, 0x3d}, {0x4b, 0x52}, {0x60, 0x67}}};
+        inline constexpr int ButtonsRight = 299;
+        inline constexpr std::pair<int, int> RefitRows = {3, 0x12};
+        inline constexpr std::pair<int, int> RepairRows = {0x17, 0x26};
+
+        /// <summary>A 'Mech row's weapon list on the screen: its pane's left, and its lines' height (the green font's + 2).</summary>
+        inline constexpr int ListLeft = UnitsLeft + UnitRow::RowListLeft;
+        inline constexpr int ListContentRight = ListLeft + UnitRow::RowListWidth - Scroll::SliderWidth;
+        inline constexpr int ListRight = ListLeft + UnitRow::RowListWidth;
+        inline constexpr int ListLineGap = 2;
+
+        /// <summary>
+        /// The icons carried (release 12's MCDragIcon): where a row's pick-up puts one from the mouse, where a move does;
+        /// a part's picture, a 'Mech's and a vehicle's outlines, a MechWarrior's panel's corner in their row.
+        /// </summary>
+        inline constexpr int RowPickupFromMouse = 0x10;
+        inline constexpr int VehicleIconSize = 0x1e;
+        inline constexpr int PartPictureAt = 1;
+        inline constexpr int PartPictureSize = 30;
+        inline constexpr int MechOutlineLeft = 2;
+        inline constexpr int MechOutlineTop = 1;
+        inline constexpr int VehicleOutlineLeft = 2;
+        inline constexpr int PilotIconFromRowX = 5;
     }
 
     /// <summary>The parts the pages share: a unit's tile, a 'MECH BAY row, the weapon list, the sliders (MCClassicParts).</summary>
