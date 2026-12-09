@@ -1758,27 +1758,32 @@ namespace
         return static_cast<MCCoopPlay>(found - CoopPlayNames.begin());
     }
 
+    /// <summary>The lossy run's lost messages, in percent of each game's, unless a run says another (MakeLossy).</summary>
+    constexpr int32_t LossyLostPercent = 10;
+
     /// <summary>
-    /// The lossy run's network, from here on: of this game's messages (guaranteed ones, verifies and resends too), one in
-    /// ten lost and one in five held 50 to 300 ms, later ones passing it; the dice seeded by <paramref name="seed"/>.
+    /// The lossy run's network, from here on: of this game's messages (guaranteed ones, verifies and resends too),
+    /// <paramref name="lostPercent"/> in a hundred lost (one in ten unless given) and one in five held 50 to 300 ms,
+    /// later ones passing it; the dice seeded by <paramref name="seed"/>.
     /// </summary>
-    void MakeLossy(uint32_t seed)
+    void MakeLossy(uint32_t seed, int32_t lostPercent = LossyLostPercent)
     {
-        constexpr double LostShare = 0.1;
+        constexpr double Percent = 100.0;
         constexpr double LateShare = 0.2;
         constexpr uint32_t LeastLateMs = 50;
         constexpr uint32_t MostLateMs = 300;
+        const double lostShare = lostPercent / Percent;
         const auto dice = std::make_shared<std::mt19937>(seed);
-        MultiPlayer()->SessionManager->SendFault = [dice](uint32_t, std::span<const uint8_t>)
+        MultiPlayer()->SessionManager->SendFault = [dice, lostShare](uint32_t, std::span<const uint8_t>)
         {
             const double roll = std::uniform_real_distribution<double>(0.0, 1.0)(*dice);
 
-            if (roll < LostShare)
+            if (roll < lostShare)
             {
                 return MCSessionManager::MCSendFault{.Lost = true};
             }
 
-            if (roll < LostShare + LateShare)
+            if (roll < lostShare + LateShare)
             {
                 return MCSessionManager::MCSendFault{
                     .LateMs = std::uniform_int_distribution<uint32_t>(LeastLateMs, MostLateMs)(*dice)};
@@ -3113,6 +3118,11 @@ namespace
     /// <summary>The co-op games' pace (SweepSpeed unless given): the mission's whole seconds in one of the clock's.</summary>
     constexpr std::string_view SweepSpeedOption = "coop-sweep-speed";
     /// <summary>
+    /// The lossy play's lost messages, in percent of each game's (MakeLossy's one in ten unless given): the sweep's
+    /// finding 11 against a real link's few percent.
+    /// </summary>
+    constexpr std::string_view SweepLossOption = "coop-sweep-loss";
+    /// <summary>
     /// What the orders aim at before anything else (SweepAimTrain), on every game; without it, the orders' own aims
     /// (OrderSweep).
     /// </summary>
@@ -3167,6 +3177,8 @@ namespace
     constexpr float SweepSpeed = 4.0f;
     /// <summary>This run's pace (<see cref="SweepSpeedOption"/>).</summary>
     float SweepPace = SweepSpeed;
+    /// <summary>This run's lost messages in the lossy play, in percent (<see cref="SweepLossOption"/>).</summary>
+    int32_t SweepLostPercent = LossyLostPercent;
     /// <summary>Whether this run's orders aim at the train first (<see cref="SweepAimOption"/>).</summary>
     bool SweepAimsAtTrain = false;
     /// <summary>This run's lag of its second lance's orders (<see cref="SweepLagOption"/>), in frames.</summary>
@@ -5818,7 +5830,7 @@ namespace
     {
         if (play == MCSweepPlay::Lossy)
         {
-            MakeLossy(seed);
+            MakeLossy(seed, SweepLostPercent);
         }
 
         if (play != MCSweepPlay::Traffic)
@@ -5924,7 +5936,8 @@ namespace
             std::vector<std::pair<std::string, std::string>> options{
                 {std::string(SweepGuestOption), MCFileSystem::ToUtf8(folder.Path())},
                 {std::string(SweepSeatOption), std::to_string(seat)},
-                {std::string(SweepSpeedOption), std::to_string(static_cast<int32_t>(SweepPace))}};
+                {std::string(SweepSpeedOption), std::to_string(static_cast<int32_t>(SweepPace))},
+                {std::string(SweepLossOption), std::to_string(SweepLostPercent)}};
 
             if (SweepAimsAtTrain)
             {
@@ -6114,8 +6127,9 @@ namespace
 /// <c>--coop-sweep-seconds</c> of the mission (1500), as <c>--coop-sweep-play</c> says: <c>sp</c> single player's
 /// reference (written to <c>--coop-sweep-out</c>'s <c>&lt;mission&gt;-sp.txt</c>: its force, objectives' steps and
 /// result), <c>coop</c> two games on the loopback (<c>--coop-sweep-port</c>, 29063) fielding the reference's force
-/// between them, <c>lossy</c> the same with lost and late messages, <c>traffic</c> with <c>--coop-sweep-players</c> (2
-/// or 3) at the internet's update rates, counting each game's bytes, <c>host</c> co-op clean with every unit the host's
+/// between them, <c>lossy</c> the same with lost and late messages (<c>--coop-sweep-loss</c> percent lost, 10),
+/// <c>traffic</c> with <c>--coop-sweep-players</c> (2 or 3) at the internet's update rates, counting each game's bytes,
+/// <c>host</c> co-op clean with every unit the host's
 /// (single player's drop, no order through another game), <c>split</c> single player with the reference's force dropped
 /// as co-op deals it between two seats; its games paced at <c>--coop-sweep-speed</c> (4) times the game's own; with
 /// <c>--coop-sweep-aim train</c> its orders shoot the train off its rails once near it before anything else, with
@@ -6167,6 +6181,16 @@ TEST_CASE_ISOLATED(SweepTestName)
         std::from_chars(speed->data(), speed->data() + speed->size(), pace);
         REQUIRE(pace > 0);
         SweepPace = static_cast<float>(pace);
+    }
+
+    SweepLostPercent = LossyLostPercent;
+
+    if (const std::optional<std::string_view> loss = MCTest::Option(SweepLossOption); loss.has_value())
+    {
+        constexpr int32_t AllLost = 100;
+        SweepLostPercent = -1;
+        std::from_chars(loss->data(), loss->data() + loss->size(), SweepLostPercent);
+        REQUIRE((SweepLostPercent >= 0 && SweepLostPercent <= AllLost));
     }
 
     const std::optional<std::string_view> aim = MCTest::Option(SweepAimOption);
