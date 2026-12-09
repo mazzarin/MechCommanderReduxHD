@@ -1691,3 +1691,92 @@ TEST_CASE_ISOLATED("game: CLASSIC sets 1998's battle words in the menus' letters
     std::cout << std::format("  {}\n", MCMenusPictures::WindowNow(*MCInput::Display(), "classic-bitmap"));
     MCClassicWords::SetBitmapLetters(false);
 }
+
+/// <summary>
+/// Port-only (Redux HD; CLASSIC's words): DATA's PAYLOAD list in CLASSIC as 1998 wrote it (you, 9 Dec, a LAN match:
+/// "the data payload for a mech has issues"): each weapon's range icon its shape in its range's colour, no "{" letter;
+/// its name in the blue font's colour (0xe3), where 1998's letters stood; the lines past the list's box cut off, not
+/// over the FRONT and REAR buttons. A match's chat line, clicked, shows its caret at once ("slow to show the cursor").
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's PAYLOAD list draws 1998's range icons and colours, cut at its box; a chat line's "
+                   "caret shows at once")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.Started = [] { TacticalInterface()->SetStyle(MCInterfaceStyle::Classic); };
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    Frames(2);
+    const auto mech = std::ranges::find_if(iface->Battle().Force,
+                                           [](const auto& unit)
+                                           {
+                                               const std::shared_ptr<MCBaseObject> mover = unit->Mover.lock();
+                                               return unit->Active && mover != nullptr &&
+                                                      mover->ObjectClass == MCObjectClass::BattleMech;
+                                           });
+    REQUIRE(mech != iface->Battle().Force.end());
+    const auto mover = std::dynamic_pointer_cast<MCMover>((*mech)->Mover.lock());
+    REQUIRE(mover != nullptr);
+    iface->SetDataUnit((*mech)->PartId);
+    iface->ShowPage(MCTacmapPage::Info);
+    Frames(1);
+    const std::shared_ptr<MCTacticalMap> map = TacticalMap();
+    REQUIRE(map != nullptr);
+    map->SetDataDisplayMode(2, 0);
+    Frames(2);
+    const std::shared_ptr<MCClassicWords> words = ShownWords();
+    REQUIRE(words != nullptr);
+    std::cout << std::format("  {}\n", MCMenusPictures::WindowNow(*MCInput::Display(), "classic-payload"));
+
+    // The weapons: an icon each, its name beside it in 1998's blue, no brace.
+    int weapons = 0;
+    std::string firstWeapon;
+
+    for (const MCTacticalMap::MCPayloadLine& line : MCTacticalMap::PayloadOf(*mover))
+    {
+        if (line.Kind == MCTacticalMap::MCPayloadLine::MCKind::Weapon)
+        {
+            firstWeapon = weapons == 0 ? line.Name : firstWeapon;
+            weapons++;
+        }
+    }
+
+    REQUIRE(weapons > 0);
+    Rml::ElementList icons;
+    words->Document()->get().GetElementsByClassName(icons, "icon");
+    std::erase_if(icons, [](Rml::Element* icon) { return !icon->IsVisible(); });
+    CHECK_EQ(static_cast<int>(icons.size()), weapons);
+    const std::vector<Rml::Element*> shown = ShownWordElements(*words);
+    CHECK(std::ranges::none_of(shown, [](Rml::Element* word) { return word->GetInnerRML().contains('{'); }));
+    Rml::Element* const name = WordElement(*words, firstWeapon);
+    REQUIRE(name != nullptr);
+    CHECK(name->IsClassSet("palette"));
+    // The blue font's letters are the palette's 0xe3.
+    const Rml::Colourb blue = name->GetComputedValues().color();
+    CHECK_EQ(std::format("#{:02x}{:02x}{:02x}", blue.red, blue.green, blue.blue), MCClassicWords::PaletteColour(0xe3));
+
+    // Every word cut at its clip, the list's box (RmlUi cuts overflow only where it counts some).
+    for (Rml::Element* word : shown)
+    {
+        CHECK(word->GetParentNode()->GetComputedValues().clip() == Rml::Style::Clip::Type::Always);
+    }
+
+    // A match's chat line given the keys: its caret at once, not half a second on.
+    const MCGuiHandle<MCGuiChatWindow> chat =
+        MCGuiTree::MakeChild<MCGuiChatWindow>(*ScreenWindow(), ChatLeft, ChatTop, ChatWidth, ChatHeight);
+    REQUIRE(MCGuiTree::Alive(chat));
+    chat->ShowGuiWindow(true);
+    MCGuiChatInput& input = *chat->ChatInput;
+    GuiSystem().SetText(std::weak_ptr<MCGuiObject>(chat->ChatInput.Lock()));
+    CHECK(!input.CursorVisible);
+    Frames(1);
+    Rml::ElementList carets;
+    words->Document()->get().GetElementsByClassName(carets, "caret");
+    std::erase_if(carets, [](Rml::Element* caret) { return !caret->IsVisible(); });
+    CHECK(!carets.empty());
+    GuiSystem().ReleaseText();
+    MCGuiTree::Close(*chat);
+}

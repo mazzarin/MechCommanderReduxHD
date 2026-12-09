@@ -88,6 +88,14 @@ auto MCGuiChatInput::Init(int32_t xPos, int32_t yPos, int32_t width, int32_t hei
     return 0;
 }
 
+auto MCGuiChatInput::ShowCaret() -> void
+{
+    // Clear draws the caret (see Draw).
+    CursorVisible = false;
+    GuiSystem().RemoveTimer(*this, BlinkTimer);
+    GuiSystem().AddTimer(weak_from_this(), BlinkTimer, static_cast<int32_t>(MCPort::CaretBlinkTime()), 0, 0, false);
+}
+
 auto MCGuiChatInput::Draw() -> void
 {
     {
@@ -208,8 +216,7 @@ auto MCGuiChatInput::HandleEvent(MCGuiEvent& event) -> void
                 {
                     Text.pop_back();
                     SetCursorPos(static_cast<int32_t>(Text.size()));
-                    // The original redrew the line here, which restarted the caret's blink.
-                    CursorVisible = true;
+                    ShowCaret();
                 }
             }
             else if (key == '\r')
@@ -234,7 +241,7 @@ auto MCGuiChatInput::HandleEvent(MCGuiEvent& event) -> void
                 if (DrawAndCheck(2))
                 {
                     SetCursorPos(static_cast<int32_t>(Text.size()));
-                    CursorVisible = true;
+                    ShowCaret();
                 }
                 else
                 {
@@ -257,8 +264,7 @@ auto MCGuiChatInput::HandleEvent(MCGuiEvent& event) -> void
         {
             if (event.Data == FocusGained)
             {
-                GuiSystem().AddTimer(weak_from_this(), BlinkTimer, static_cast<int32_t>(MCPort::CaretBlinkTime()), 0, 0,
-                                     false);
+                ShowCaret();
             }
             else if (event.Data == FocusLost)
             {

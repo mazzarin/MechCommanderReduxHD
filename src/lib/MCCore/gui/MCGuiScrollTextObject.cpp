@@ -373,8 +373,8 @@ auto MCGuiScrollTextObject::Draw() -> void
         {
             const std::string_view rest = std::string_view(TextBuffer).substr(line, end - line);
 
-            if (!MCClassicWords::Take(color, rest.substr(0, rest.find('\n')), GlobalX() + lineX,
-                                      GlobalY() + lineY - FirstPixel))
+            if (!MCClassicWords::TakeLine(*font, rest.substr(0, rest.find('\n')), GlobalX() + lineX,
+                                          GlobalY() + lineY - FirstPixel))
             {
                 font->WriteStringToNewline(Port().Frame(), lineX, lineY, rest);
             }
