@@ -14,6 +14,9 @@
 #include "linkup/MCLinkupMessages.h"
 #include "network/MCInternetPlace.h"
 
+#include <chrono>
+#include <functional>
+
 enum class MCServiceRefusal;
 class MCDirectPlay;
 class MCInternetGame;
@@ -239,6 +242,12 @@ public:
     /// <returns>Whether it was locked (false when not hosting).</returns>
     bool LockSession();
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): the host opens the session <see
+    /// cref="LockSession"/> closed to new players again, its battle over: a launcher's co-op room going on in it.
+    /// </summary>
+    /// <returns>Whether it was opened (false when not hosting).</returns>
+    bool ReopenSession();
+    /// <summary>
     /// Closes this machine's player and the session, and recreates the DirectPlay object. Port-only (Redux HD): a host's
     /// session goes on under another machine (MCDirectPlay::Leave) while <see cref="HandsOn"/>, else it ends for
     /// everyone (MCDirectPlay::Close); <see cref="HandsOn"/> is set again for the next session.
@@ -460,6 +469,19 @@ public:
     void SendMessageToPlayerGuaranteed(uint32_t playerID, std::span<uint8_t> message, bool firstSend);
     /// <summary>Sends the guaranteed <paramref name="message"/> to the server.</summary>
     void SendMessageToServerGuaranteed(std::span<uint8_t> message);
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md): receives and resends as a frame does until player
+    /// <paramref name="playerID"/> holds at most <paramref name="most"/> of this machine's guaranteed messages
+    /// unverified, for at most <paramref name="left"/> by the wall clock (the game's may stand still), and takes the
+    /// time it waited off <paramref name="left"/>: a long send passes one budget to every wait for a player, so a player
+    /// that makes room just in time, again and again, holds it no longer than the budget in all. The receive pass only
+    /// queues what arrives, so the players don't change while it waits.
+    /// </summary>
+    /// <returns>
+    /// Whether the player does then (one gone, or not numbered yet, does at once); when not, <paramref name="left"/> is
+    /// spent.
+    /// </returns>
+    bool WaitForRoom(uint32_t playerID, int32_t most, std::chrono::steady_clock::duration& left);
     /// <summary>Sends the plain <paramref name="message"/> to everyone.</summary>
     void BroadcastMessage(std::span<const uint8_t> message);
     /// <summary>
@@ -467,9 +489,27 @@ public:
     /// a player number).
     /// </summary>
     void SendMessageToServer(std::span<uint8_t> message);
-    /// <summary>Sends <paramref name="message"/> to <paramref name="toID"/> through DirectPlay (at most 0x200 bytes).</summary>
+    /// <summary>
+    /// Sends <paramref name="message"/> to <paramref name="toID"/> through DirectPlay (at most 0x200 bytes). Port-only
+    /// (tests): unless SendFault loses or holds it.
+    /// </summary>
     /// <remarks>The original's <c>SendMessage</c> (renamed <c>SendMessageA</c> by windows.h).</remarks>
     int32_t SendPlainMessage(uint32_t toID, std::span<const uint8_t> message);
+
+    /// <summary>Port-only (tests): what becomes of a message this game sends through DirectPlay.</summary>
+    struct MCSendFault
+    {
+        bool Lost = false;
+        /// <summary>How long it's held before it goes, in milliseconds (later messages may pass it).</summary>
+        uint32_t LateMs = 0;
+    };
+
+    /// <summary>
+    /// Port-only (tests: co-op's drift under loss and lateness, the workspace's SPEC-coop.md): each message's fault as
+    /// this game sends it through DirectPlay, every one (guaranteed messages, their verifies and resends too); none
+    /// sends each at once, as a game always does.
+    /// </summary>
+    std::function<MCSendFault(uint32_t toID, std::span<const uint8_t> message)> SendFault;
     /// <summary>Sends <paramref name="msg"/> the way its header says (group, guaranteed or plain).</summary>
     void SendMessageFromInfo(MCFidpMessage& msg);
     /// <summary>The latency statistics line (null outside a session).</summary>
@@ -542,6 +582,19 @@ public:
     bool HasPlayerNumber = false;
     /// <summary>Guards the player list and the outgoing queues.</summary>
     std::recursive_mutex CriticalSection;
+
+    /// <summary>Port-only (tests): a message SendFault held, and when it goes (the performance counter's).</summary>
+    struct MCHeldSend
+    {
+        uint64_t Due = 0;
+        uint32_t ToID = 0;
+        std::vector<uint8_t> Bytes;
+    };
+
+    /// <summary>Port-only (tests): the messages SendFault held, in the order sent.</summary>
+    std::vector<MCHeldSend> _HeldSends;
+    /// <summary>Port-only (tests): sends the held messages that are due.</summary>
+    void SendHeldMessages();
     /// <summary>The game's handler of application messages (MultiPlayerApplicationCallback).</summary>
     std::function<void(MCFidpMessage& msg)> ApplicationCallback;
     /// <summary>The game's handler of system messages (player created/destroyed, added to group, session lost).</summary>
@@ -659,8 +712,13 @@ private:
     void RTHandleNewGuaranteedMessage(std::shared_ptr<MCFidpMessage> msg, MCFidpPlayer& player);
     /// <summary>Receive pass: the DPID of player number <paramref name="playerNumber"/> (0 when none).</summary>
     uint32_t RTGetIDFromPlayerNumber(int playerNumber);
-    /// <summary>Adds an entry for <paramref name="sendCount"/> to player number <paramref name="playerNumber"/>'s verify.</summary>
+    /// <summary>
+    /// Adds an entry for <paramref name="sendCount"/> to player number <paramref name="playerNumber"/>'s verify, sending
+    /// it first when full.
+    /// </summary>
     void AddVerifyEntry(int32_t playerNumber, uint8_t sendCount);
+    /// <summary>Sends player number <paramref name="playerNumber"/>'s verify, when it has entries, and empties it.</summary>
+    void SendVerify(int32_t playerNumber);
     /// <summary>Resends <paramref name="player"/>'s unverified messages whose delay ran out at <paramref name="now"/>.</summary>
     void UpdatePlayerGuaranteedMessages(MCFidpPlayer& player, uint64_t now);
     /// <summary>Stamps each numbered player's next send count into <paramref name="message"/> for a group send.</summary>

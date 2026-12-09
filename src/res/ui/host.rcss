@@ -12,3 +12,13 @@
 .set-name { font-size: var(--font-data); line-height: 13dp /* place */; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; white-space: nowrap; }
 .set-control { width: 196dp; display: flex; flex-direction: row; justify-content: flex-end; align-items: center; }
 .set-control > * { flex: 0 0 auto; }
+/* Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): the co-op HOST GAME's co-op campaigns (coop_host.rml),
+   a list on the sunk ground under its name, each row on two lines (its players, then where it stands and when it was
+   saved), four rows at most, the rest scrolled to. */
+#hostwin .coop-head { margin-top: var(--s-8); margin-bottom: var(--s-2); }
+#hostwin .coop-list { background-color: var(--c-sunk); padding: var(--s-2) 0; }
+#hostwin .coop-list > .scroller { max-height: 120dp /* four rows */; overflow-y: auto; padding-right: 0; }
+#hostwin .coop-row { box-sizing: border-box; height: 30dp; padding: 3dp var(--pad-row) 0 var(--pad-row) /* place */; }
+#hostwin .coop-row .camp-name { font-size: var(--font-text); line-height: 14dp /* place */; }
+#hostwin .coop-row .camp-line { font-size: var(--font-data); line-height: 12dp /* place */; color: var(--c-grey); }
+#hostwin .coop-row.picked .camp-line { color: var(--c-white); }

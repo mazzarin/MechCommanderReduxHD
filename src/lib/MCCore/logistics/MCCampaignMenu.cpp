@@ -1148,7 +1148,8 @@ void MCCampaignScreen::FillFoot()
 
 MCCampaignScreen::MCWeight MCCampaignScreen::Weighed() const
 {
-    const auto now = static_cast<float>(CurDeployTonnage);
+    // The team's, in co-op: the mission's weight is the players' one pool.
+    const auto now = static_cast<float>(MCDeploy::TeamTons());
     MCWeight weight{.Base = now, .Total = now};
     const std::shared_ptr<MCLogPart> carried = Carried();
 
@@ -1531,7 +1532,7 @@ void MCCampaignScreen::Answer(MCDeploy::MCRefusal refusal, const MCLogPart& part
             SoundSystem()->PlayBettySample(TooHeavyBetty);
             Layer().Kit().Refuse();
             const float over =
-                static_cast<float>(CurDeployTonnage) + part.CurTonnage - static_cast<float>(MaxDeployTonnage);
+                static_cast<float>(MCDeploy::TeamTons()) + part.CurTonnage - static_cast<float>(MaxDeployTonnage);
             _WhyText = std::format(MCCampaignMenu::TooHeavyFormat, MCCampaignMenu::TonsText(Tons(over)));
             break;
         }
@@ -2262,6 +2263,7 @@ void MCCampaignScreen::OnFrame()
 
     ShowWantedTab();
     ShowWantedKind();
+    KeepPick();
 
     // 1998's AutoPlay (the campaign file's, on each operation's first mission): the operation's video plays by itself
     // once BRIEFING shows whole (the change's fade in over, nothing said over it), once: the flag cleared as it starts,
@@ -2319,7 +2321,7 @@ void MCCampaignScreen::OnFrame()
 
     const double now = RmlNow();
     // The deploy data as it stands: the moves made here, and a teammate's or a cheat's made elsewhere.
-    uint64_t revision = MCDeploy::Revision() ^ static_cast<uint64_t>(CurDeployTonnage) ^
+    uint64_t revision = MCDeploy::Revision() ^ static_cast<uint64_t>(MCDeploy::TeamTons()) ^
                         (static_cast<uint64_t>(MaxDeployTonnage) << 16);
 
     for (size_t slot = 0; slot < MCDeploy::Slots; ++slot)
@@ -2329,6 +2331,8 @@ void MCCampaignScreen::OnFrame()
     }
 
     revision = revision * 31 + MCDeploy::ReadyCount();
+    // Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op seat's lists replaced (its units new).
+    revision = revision * 31 + MCPlanningActions::Replaced();
 
     if (revision != _Revision || (_WhyCard.has_value() && now >= _WhyUntil))
     {
@@ -2372,6 +2376,8 @@ void MCCampaignScreen::OnFrame()
     }
 
     changed = StepRamp(now) || changed;
+    // Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op guest's order answered, whichever tab shows.
+    changed = _Logistics->Answers() || changed;
 
     if (Tab() == MCTab::Purchasing || Tab() == MCTab::MechBay)
     {
@@ -2382,6 +2388,24 @@ void MCCampaignScreen::OnFrame()
     {
         _Model->Changed();
     }
+}
+
+void MCCampaignScreen::KeepPick()
+{
+    if (const uint64_t replaced = MCPlanningActions::Replaced(); replaced != _Replaced)
+    {
+        _Replaced = replaced;
+
+        if (const std::shared_ptr<MCLogPart> unit =
+                _PickedKey.has_value() ? MCPlanningActions::Find(*_PickedKey) : nullptr;
+            unit != nullptr)
+        {
+            _PickedUnit = unit;
+        }
+    }
+
+    const std::shared_ptr<MCLogPart> picked = _PickedUnit.lock();
+    _PickedKey = picked != nullptr ? MCPlanningActions::KeyOf(*picked) : std::nullopt;
 }
 
 // MCCampaignMenu

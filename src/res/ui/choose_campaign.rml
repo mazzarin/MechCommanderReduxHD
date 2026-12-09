@@ -1,0 +1,53 @@
+<rml>
+<head>
+    <title>Choose campaign</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <link type="text/rcss" href="room.rcss"/>
+</head>
+<!-- Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): CHOOSE CAMPAIGN, a window over the room, the host's, in
+     CHOOSE MAP's look: 1998's campaigns at the left under their group's name, each its name over its authors and
+     missions; the picked one's side at the right: the briefing map of the mission its picked co-op campaign plays next,
+     its name and authors, then CO-OP CAMPAIGN, its co-op campaigns this game holds (its players over where it stands and
+     when it was saved), newest first, then a new one. CANCEL, and CHOOSE (or a double click on a co-op campaign) hosts
+     the one picked in the room. logistics/MCChooseCampaignWindow. -->
+<body class="window-body" data-model="choose_campaign">
+    <div class="veil"></div>
+    <div class="window-place">
+        <div id="choose" class="panel glass">
+            <div class="panel-name">Choose campaign</div>
+            <div class="choose-body">
+                <div id="campaigns" class="column">
+                    <div class="list-group eyebrow">{{group}}</div>
+                    <div class="list-row camp-row" data-for="camp, i : campaigns" data-class-picked="i == picked_campaign"
+                         data-event-click="pick_campaign(i)" data-event-focus="pick_campaign(i)" data-hint="Pick">
+                        <div class="camp-name">{{camp.name}}</div>
+                        <div class="camp-line">{{camp.line}}</div>
+                    </div>
+                </div>
+                <div id="campaign-pick" class="column">
+                    <div class="map-pic" id="pick-picture"></div>
+                    <div class="map-title">{{title}}</div>
+                    <div class="data grey">{{authors}}</div>
+                    <div class="eyebrow coop-head">Co-op campaign</div>
+                    <div class="coop-list">
+                        <div class="scroller" id="coop-rows">
+                            <div class="list-row coop-row" data-for="row, i : rows" data-class-picked="i == picked_row"
+                                 data-event-click="pick_row(i)" data-event-dblclick="choose_row(i)" data-event-focus="pick_row(i)" data-hint="Pick">
+                                <div class="camp-name">{{row.name}}</div>
+                                <div class="camp-line">{{row.line}}</div>
+                            </div>
+                        </div>
+                        <div class="fade"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="options-foot">
+                <div class="button" id="cancel" data-hint="Cancel">Cancel</div>
+                <div class="grow"></div>
+                <div class="button main" id="pick-campaign" data-class-off="!can_choose" data-hint="Choose">Choose</div>
+            </div>
+            <div class="hints row"><div class="mouse-hints grow"></div><div class="keys"></div></div>
+        </div>
+    </div>
+</body>
+</rml>

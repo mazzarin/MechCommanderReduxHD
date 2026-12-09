@@ -2,6 +2,9 @@
 
 #include "object/MCBigGameObject.h"
 
+#include <optional>
+#include <utility>
+
 class MCGVAppearance;
 class MCTrain;
 
@@ -45,6 +48,34 @@ public:
     void SetPartId(int32_t trainNumber, int32_t carNumber);
     /// <summary>Knocks the car off the rails, turning it by <paramref name="angle"/>; it may fall in or be wrecked.</summary>
     void Derail(float angle);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Who decides what"): whether this game leaves its cars'
+    /// derailing, destruction and wrecks to the host's game: a co-op guest's, which has the host's in its resends
+    /// (MCCoopSetState). Each game's own would turn on its own dice and its own train's speed (the host's alone stops
+    /// for a collision).
+    /// </summary>
+    static bool HostDecides();
+    /// <summary>
+    /// Port-only (Redux HD): a co-op guest's car put at the host's <paramref name="position"/>. The host's car on its
+    /// rails (<paramref name="speeds"/>, its train's speed and desired speed, given): with its train, whose cars on the
+    /// rails here all move alike and take those speeds. The host's off them (no speeds), or this car off them here:
+    /// alone, the others of its train where this game has them.
+    /// </summary>
+    /// <returns>
+    /// Whether it was: not when a car it moves would land off the map, or its locked cells reach past it (TrackLockReach),
+    /// so nothing moves.
+    /// </returns>
+    [[nodiscard]] bool TakeHostPlace(MCVector3D position, std::optional<std::pair<float, float>> speeds);
+    /// <summary>
+    /// Port-only (Redux HD): off the rails as the host's car went, splitting its train; alone, as the cars the host's
+    /// took with it come in their own states.
+    /// </summary>
+    void DerailAsHost();
+    /// <summary>Port-only (Redux HD): destroyed as the host's car was: off the rails, in its blast.</summary>
+    void DestroyAsHost();
+    /// <summary>Port-only (Redux HD): wrecked as the host's car was: off the rails, no longer drawn nor hit.</summary>
+    void WreckAsHost();
     /// <summary>Sets off a mine on the car's cell, damaging the car.</summary>
     void MineCheck();
     float GetMaxAccel();
@@ -79,4 +110,11 @@ public:
     float LastHitAngle = 0;
     /// <summary>The train the car belongs to.</summary>
     std::weak_ptr<MCTrain> Train;
+
+private:
+    /// <summary>
+    /// Derail's steps once the car is marked off the rails (and its neighbours taken with it): out of
+    /// <paramref name="oldTrain"/>, slewed round by <paramref name="angle"/>'s rule, into the water or onto a bridge.
+    /// </summary>
+    void LeaveRails(MCTrain& oldTrain, float angle);
 };

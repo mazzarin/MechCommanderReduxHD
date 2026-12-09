@@ -147,7 +147,10 @@ namespace MCMissionEnd
     /// <summary>Whether the tonnage bonus is listed after the secondary objectives (single player, won, not solo).</summary>
     bool ShowsTonnageBonus();
 
-    /// <summary>Whether a match's results close by themselves after <see cref="MatchTimeout"/> (a launcher's match).</summary>
+    /// <summary>
+    /// Whether a match's results close by themselves after <see cref="MatchTimeout"/> (a launcher's match; port-only:
+    /// not a launcher's co-op mission's, which go on at its host's NEXT MISSION).
+    /// </summary>
     bool TimesOut();
     /// <summary>How long a launcher's match's results stay up, in milliseconds (1998's: 90 seconds).</summary>
     inline constexpr uint32_t MatchTimeout = 90000;

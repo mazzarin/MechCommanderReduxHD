@@ -22,6 +22,9 @@ namespace
     {
         SetLinkupHeader(message, static_cast<uint16_t>((LinkupHeaderOf(message) | set) & ~clear));
     }
+
+    /// <summary>The pause between WaitForRoom's receive passes, in milliseconds.</summary>
+    constexpr uint32_t RoomWaitStepMs = 1;
 }
 
 void MCSessionManager::SendSystemInformation()
@@ -48,9 +51,18 @@ int MCSessionManager::RemovePlayerFromGame(MCFidpPlayer& player)
     }
 
     _RemovingPlayer = true;
-    // Port-only: said, as the original removed a player in silence.
+    // Port-only: said, as the original removed a player in silence, with the oldest message it hasn't acknowledged.
     SDL_Log("MCSessionManager: player %u removed from the game: %d of its guaranteed messages unacknowledged",
             player.Id, player.VerifyCountDifference());
+
+    if (std::scoped_lock lock(player.CriticalSection); !player.VerifyList.empty())
+    {
+        const MCFidpMessage& oldest = *player.VerifyList.front();
+        const auto now = static_cast<uint64_t>(MCPort::PerformanceCounter());
+        SDL_Log("MCSessionManager: its oldest, of type %u, sent %d times, first %llu ms ago", oldest.Type(),
+                oldest.TimesSent, static_cast<unsigned long long>((now - oldest.FirstSendTime) / TicksPerMs()));
+    }
+
     MCFIValueMessage msg;
     msg.Header = LinkupHeader(MCLinkupMessageType::PlayerRemoved, FIMSG_GUARANTEED);
     msg.Value = player.Id;
@@ -418,9 +430,49 @@ void MCSessionManager::SendMessageToServer(std::span<uint8_t> message)
 
 int32_t MCSessionManager::SendPlainMessage(uint32_t toID, std::span<const uint8_t> message)
 {
+    constexpr size_t MaxDirectPlayMessage = 0x200;
     std::scoped_lock lock(CriticalSection);
-    return static_cast<int32_t>(
-        DirectPlay->Send(MyPlayerID, toID, 0, message.first(std::min<size_t>(message.size(), 0x200))));
+    const std::span<const uint8_t> wire = message.first(std::min(message.size(), MaxDirectPlayMessage));
+
+    // Port-only (tests): lost or held, as a network may; to its sender, sent.
+    if (SendFault)
+    {
+        const MCSendFault fault = SendFault(toID, wire);
+
+        if (fault.Lost)
+        {
+            return DP_OK;
+        }
+
+        if (fault.LateMs > 0)
+        {
+            const auto now = static_cast<uint64_t>(MCPort::PerformanceCounter());
+            _HeldSends.push_back({.Due = now + static_cast<uint64_t>(fault.LateMs) * TicksPerMs(),
+                                  .ToID = toID,
+                                  .Bytes = {wire.begin(), wire.end()}});
+            return DP_OK;
+        }
+    }
+
+    return static_cast<int32_t>(DirectPlay->Send(MyPlayerID, toID, 0, wire));
+}
+
+void MCSessionManager::SendHeldMessages()
+{
+    std::scoped_lock lock(CriticalSection);
+    const auto now = static_cast<uint64_t>(MCPort::PerformanceCounter());
+    const auto due =
+        std::ranges::stable_partition(_HeldSends, [now](const MCHeldSend& held) { return held.Due > now; });
+
+    for (const MCHeldSend& held : due)
+    {
+        if (const uint32_t result = DirectPlay->Send(MyPlayerID, held.ToID, 0, held.Bytes); result != DP_OK)
+        {
+            SDL_Log("MCSessionManager: a held message to player %u didn't go (%u)", held.ToID, result);
+        }
+    }
+
+    _HeldSends.erase(due.begin(), due.end());
 }
 
 void MCSessionManager::SendMessageFromInfo(MCFidpMessage& msg)
@@ -476,4 +528,42 @@ std::optional<std::string> MCSessionManager::GetStats()
     }
 
     return stats;
+}
+
+bool MCSessionManager::WaitForRoom(uint32_t playerID, int32_t most, std::chrono::steady_clock::duration& left)
+{
+    const auto full = [this, playerID, most]
+    {
+        const std::shared_ptr<MCFidpPlayer> player = GetPlayer(playerID);
+        return player != nullptr && player->HasPlayerNumber && !IsMyPlayer(*player) &&
+               player->VerifyCountDifference() > most;
+    };
+
+    const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+    const std::chrono::steady_clock::time_point end =
+        start + std::max(left, std::chrono::steady_clock::duration::zero());
+    bool room = true;
+
+    while (full())
+    {
+        if (std::chrono::steady_clock::now() >= end)
+        {
+            room = false;
+            break;
+        }
+
+        {
+            std::scoped_lock lock(CriticalSection);
+            ReceiveThread();
+            UpdateGuaranteedMessages();
+        }
+
+        if (full())
+        {
+            SDL_Delay(RoomWaitStepMs);
+        }
+    }
+
+    left = std::max(end - std::chrono::steady_clock::now(), std::chrono::steady_clock::duration::zero());
+    return room;
 }

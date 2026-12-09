@@ -101,7 +101,13 @@
     <CopyFileToFolders Include="..\..\res\ui\campaigns.rml">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\choose_campaign.rml">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\choose_map.rml">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\coop_host.rml">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\dialog.rcss">
@@ -270,6 +276,12 @@
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\battle_words.rcss">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\coop_banner.rml">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\coop_banner.rcss">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\art\hud\hud_drone.png">
@@ -454,6 +466,11 @@
     <ClCompile Include="tests\ContentUpdateTests.cpp" />
     <ClCompile Include="tests\ControlsTests.cpp" />
     <ClCompile Include="tests\ControlTests.cpp" />
+    <ClCompile Include="tests\CoopCampaignTests.cpp" />
+    <ClCompile Include="tests\CoopChooseTests.cpp" />
+    <ClCompile Include="tests\CoopMissionTests.cpp" />
+    <ClCompile Include="tests\CoopRoomTests.cpp" />
+    <ClCompile Include="tests\CoopTests.cpp" />
     <ClCompile Include="tests\CursorTests.cpp" />
     <ClCompile Include="tests\DirectPlayTests.cpp" />
     <ClCompile Include="tests\EffectTests.cpp" />
@@ -621,6 +638,7 @@
     <ClInclude Include="tests\MCHdMovieFixture.h" />
     <ClInclude Include="tests\MCInternetSpots.h" />
     <ClInclude Include="tests\MCMenusPictures.h" />
+    <ClInclude Include="tests\MCMissionModules.h" />
     <ClInclude Include="tests\MCMock.h" />
     <ClInclude Include="tests\MCProcessLimit.h" />
     <ClInclude Include="tests\MCScratchFolder.h" />
@@ -629,6 +647,7 @@
     <ClInclude Include="tests\MCTestFans.h" />
     <ClInclude Include="tests\MCTestGuest.h" />
     <ClInclude Include="tests\MCTestShapes.h" />
+    <ClInclude Include="tests\MCTwoGames.h" />
     <ClInclude Include="tests\RemadeScreens.h" />
     <ClInclude Include="tests\ScreenInput.h" />
     <ClInclude Include="tests\TestGame.h" />

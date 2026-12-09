@@ -83,6 +83,33 @@ public:
     /// <summary>Whether a jump is under way; copies its goal to <paramref name="jumpGoal"/> when given.</summary>
     using MCMover::IsJumping;
     int IsJumping(MCVector3D& jumpGoal) override;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Who decides what"): a co-op guest's Elemental replays the
+    /// host's shot: its effect from the Elemental (a hit at <paramref name="target"/>, a miss at
+    /// <paramref name="targetPoint"/>), its ammunition and recycle, and the target's anti-missile shots. The damage comes
+    /// in the host's hits.
+    /// </summary>
+    int32_t HandleWeaponFire(int32_t weaponIndex, std::shared_ptr<MCGameObject> target,
+                             std::optional<MCVector3D> targetPoint, int hit, float entryAngle, int32_t numMissiles,
+                             int32_t missilesPastAMS, int32_t antiMissileShots, int32_t hitLocation) override;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md): in co-op, its target, or the cell its jump lands on while it
+    /// jumps (<see cref="MCStatusChunk::JumpOrder"/>), and whether it rides in its carrier (body state
+    /// <see cref="InCarrierBodyState"/>); nothing outside co-op, as 1998's.
+    /// </summary>
+    int32_t BuildStatusChunk() override;
+    /// <summary>
+    /// Port-only (Redux HD): a co-op guest's: the host's target, its jump (<see cref="NetUpdateMovement"/> makes it), and
+    /// out of its carrier when the host's is.
+    /// </summary>
+    int32_t HandleStatusChunk(int32_t updateAge, uint32_t chunk) override;
+    /// <summary>
+    /// Port-only (Redux HD): in co-op, its path's next steps up to a jump (MCMoveChunk::Build), or the jump's landing
+    /// while it jumps; nothing outside co-op, as 1998's.
+    /// </summary>
+    int32_t BuildMoveChunk() override;
+    /// <summary>Port-only (Redux HD): a co-op guest's: the host's steps, as a vehicle's (MCMover::FollowMoveChunk).</summary>
+    int32_t HandleMoveChunk(uint32_t chunk) override;
 
     /// <summary>
     /// Drives a jump under way: sets it up, turns toward the landing, and on landing goes back on the path.
@@ -105,6 +132,36 @@ public:
     /// <summary>A marine's death: it is taken off the interface at once, leaving no wreck.</summary>
     /// <param name="deathTime">The death timer to set (0.8 when it goes quietly, 0 when shot).</param>
     void RemoveMarine(float deathTime);
+    /// <summary>
+    /// Its health run out: its pilot told, a marine taken off the interface, an Elemental destroyed (its type's
+    /// destruction).
+    /// </summary>
+    void Incapacitate();
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op guest's Elemental's movement: the host's jump from where
+    /// it is (its status chunk's), then the move chunks' steps, standing at their end till the next.
+    /// </summary>
+    void NetUpdateMovement();
+    /// <summary>
+    /// The frame's movement, <see cref="UpdateMovement"/>'s on its own paths or, with <paramref name="hostsChunks"/>,
+    /// <see cref="NetUpdateMovement"/>'s on the host's.
+    /// </summary>
+    void MoveAlong(bool hostsChunks);
+    /// <summary>Port-only (Redux HD): a co-op guest's: starts the host's jump (its status chunk's) from where it is.</summary>
+    void StartHostsJump();
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md): out of its carrier, set down at <paramref name="place"/>, as
+    /// the carrier's deploy order sets it down on the host's game.
+    /// </summary>
+    void LeaveCarrier(MCVector3D place);
+    /// <summary>Port-only (Redux HD): withdrawn as the host's has, taken off as its own withdrawal takes it.</summary>
+    void WithdrawAsHost() override;
+
+    /// <summary>
+    /// Port-only (Redux HD): the body state a co-op host's status chunk gives an Elemental riding in its carrier
+    /// (Elementals have none of their own: 0).
+    /// </summary>
+    static constexpr uint32_t InCarrierBodyState = 1;
 
     /// <summary>Profile "JumpRange"; 0 for marines.</summary>
     float JumpRange = 0.0f;

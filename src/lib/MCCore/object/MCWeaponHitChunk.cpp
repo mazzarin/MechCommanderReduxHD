@@ -24,6 +24,21 @@ namespace
 
     static_assert(MCMultiPlayer::ManyMoverIndexBits >> MoverIndexLowCount == 1);
     static_assert((MCMultiPlayer::MaxMovers - 1) >> MoverIndexLowCount <= static_cast<int32_t>(MoverIndexHighBits));
+
+    /// <summary>
+    /// Port-only (Redux HD): a critical hit's word (MCWeaponHitChunk::CriticalHit): its target type in bits 0-1, its
+    /// critical space in 2-5, its body location in 6-9, the mover's roster index in 10-19, and in bit 20 whether it is
+    /// the mover's pilot ejecting instead.
+    /// </summary>
+    constexpr uint32_t TargetTypeBits = 3;
+    constexpr uint32_t CriticalSpaceShift = 2;
+    constexpr uint32_t CriticalLocationShift = 6;
+    constexpr uint32_t CriticalIndexShift = 10;
+    constexpr uint32_t CriticalNibble = 0xf;
+    constexpr uint32_t CriticalIndexBits = 0x3ff;
+    constexpr uint32_t EjectionBit = 1u << 20;
+
+    static_assert(MCMultiPlayer::MaxMovers - 1 <= static_cast<int32_t>(CriticalIndexBits));
 }
 
 auto MCWeaponHitChunk::BuildMoverTarget(MCBigGameObject& target, int32_t hitCause, float hitDamage, int32_t location,
@@ -72,6 +87,21 @@ auto MCWeaponHitChunk::BuildCameraDroneTarget(MCBigGameObject& target, float hit
     Damage = hitDamage;
     EntryAngle = AngleQuadrant(angle);
     Data = 0;
+}
+
+auto MCWeaponHitChunk::BuildCriticalHit(int32_t rosterIndex, int32_t bodyLocation, int32_t criticalSpace) -> void
+{
+    TargetType = CriticalHit;
+    TargetId = rosterIndex;
+    HitLocation = static_cast<int8_t>(bodyLocation);
+    CriticalSpace = static_cast<int8_t>(criticalSpace);
+    Data = 0;
+}
+
+auto MCWeaponHitChunk::BuildEjection(int32_t rosterIndex) -> void
+{
+    BuildCriticalHit(rosterIndex, 0, 0);
+    Ejection = 1;
 }
 
 auto MCWeaponHitChunk::Build(MCGameObject& target, MCWeaponShotInfo& shotInfo, int isRefit) -> void
@@ -125,6 +155,15 @@ auto MCWeaponHitChunk::Pack() -> void
     const uint32_t type = static_cast<uint32_t>(static_cast<int32_t>(TargetType));
     Data = 0;
 
+    if (TargetType == CriticalHit)
+    {
+        Data = type | (static_cast<uint32_t>(CriticalSpace) & CriticalNibble) << CriticalSpaceShift |
+               (static_cast<uint32_t>(HitLocation) & CriticalNibble) << CriticalLocationShift |
+               (static_cast<uint32_t>(TargetId) & CriticalIndexBits) << CriticalIndexShift |
+               (Ejection != 0 ? EjectionBit : 0);
+        return;
+    }
+
     if (type == 0)
     {
         if (Refit != 0)
@@ -167,7 +206,18 @@ auto MCWeaponHitChunk::Pack() -> void
 auto MCWeaponHitChunk::Unpack() -> void
 {
     const uint32_t packed = Data;
-    TargetType = static_cast<int8_t>(packed & 3);
+    TargetType = static_cast<int8_t>(packed & TargetTypeBits);
+
+    // A critical hit carries no damage: its word is read before the hits' damage is.
+    if (TargetType == CriticalHit)
+    {
+        CriticalSpace = static_cast<int8_t>((packed >> CriticalSpaceShift) & CriticalNibble);
+        HitLocation = static_cast<int8_t>((packed >> CriticalLocationShift) & CriticalNibble);
+        TargetId = static_cast<int32_t>((packed >> CriticalIndexShift) & CriticalIndexBits);
+        Ejection = (packed & EjectionBit) != 0 ? 1 : 0;
+        return;
+    }
+
     const uint32_t rest = packed >> 12;
     Damage = static_cast<float>(((packed >> 2) & 0x3ff) * 0.25);
     Assert(Damage >= 0.0 && Damage <= 255.0, 0, " WeaponHitChunk.unpack: bad damage ");
@@ -216,16 +266,13 @@ auto MCWeaponHitChunk::Unpack() -> void
         EntryAngle = static_cast<int8_t>(angleBits & 3);
         return;
     }
-
-    // Target type 3 comes only from another machine; the caller drops it (the original wrote a debug file and was
-    // fatal).
 }
 
 auto MCWeaponHitChunk::EqualTo(MCWeaponHitChunk& chunk) -> int
 {
     if (TargetType != chunk.TargetType || TargetId != chunk.TargetId || Cause != chunk.Cause ||
         Damage != chunk.Damage || EntryAngle != chunk.EntryAngle || Refit != chunk.Refit ||
-        HitLocation != chunk.HitLocation)
+        HitLocation != chunk.HitLocation || CriticalSpace != chunk.CriticalSpace || Ejection != chunk.Ejection)
     {
         DebugWeaponHitChunk(*this, chunk);
         return 0;

@@ -1,12 +1,14 @@
 #include "stdafx.h"
 #include "iface/MCTacticalInterface.h"
 #include "object/MCMover.h"
+#include "ai/MCMoveGeometry.h"
 #include "engine/MCByteFlag.h"
 #include "lib/MCFatal.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCGameStrings.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
+#include "mission/MCCoopIds.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCContactSystem.h"
 #include "object/MCForces.h"
@@ -947,6 +949,22 @@ auto MCMover::AddWeaponFireChunk(int32_t which, MCWeaponFireChunk& chunk) -> int
     return NumWeaponFireChunks[which];
 }
 
+auto MCMover::QueueWeaponFireChunk(MCWeaponFireChunk& chunk, std::string_view badChunk) -> void
+{
+    chunk.Pack();
+    MCWeaponFireChunk check;
+    check.Init();
+    check.Data = chunk.Data;
+    check.Unpack(*this);
+
+    if (chunk.EqualTo(check) == 0)
+    {
+        Fatal(0, badChunk);
+    }
+
+    AddWeaponFireChunk(0, chunk);
+}
+
 auto MCMover::AddWeaponFireChunks(int32_t which, std::span<const uint64_t> packedChunks) -> int32_t
 {
     // The chunks come from the server; those that don't fit are dropped (the original was fatal).
@@ -1093,12 +1111,22 @@ auto MCMover::ClearCriticalHitChunks(int32_t which) -> int32_t
 
 auto MCMover::AddCriticalHitChunk(int32_t which, int32_t bodyLocation, int32_t criticalSpace) -> int32_t
 {
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op host's critical hit goes among its weapon
+    // hits, where it falls, so a guest's game makes it in the host's order. In its own queue it went after every hit of
+    // the update, and a guest's game made it after hits the host's made after it (a location destroyed first there).
+    if (which == 0 && MultiPlayer() != nullptr && MCCoopIds::InForce())
+    {
+        MultiPlayer()->AddCriticalHitChunk(*this, bodyLocation, criticalSpace);
+        return NumCriticalHitChunks[which];
+    }
+
     if (NumCriticalHitChunks[which] == MaxWeaponFireChunks)
     {
         Fatal(0, " Mover::addCriticalHitChunk--Too many criticalhit chunks ");
     }
 
-    CriticalHitChunks[which][NumCriticalHitChunks[which]] = static_cast<uint8_t>(bodyLocation * 16 + criticalSpace);
+    CriticalHitChunks[which][NumCriticalHitChunks[which]] =
+        static_cast<uint8_t>(bodyLocation * CriticalSpacesPerLocation + criticalSpace);
     NumCriticalHitChunks[which]++;
     return NumCriticalHitChunks[which];
 }
@@ -1164,6 +1192,240 @@ auto MCMover::GrabRadioChunks(int32_t which, std::span<uint8_t> packedChunks) ->
     const int32_t numChunks = NumRadioChunks[which];
     std::copy_n(RadioChunks[which].begin(), numChunks, packedChunks.begin());
     return numChunks;
+}
+
+auto MCMover::BuildPathMoveChunk(std::string_view badChunk) -> void
+{
+    MoveChunk.Reset();
+
+    if (Pilot.lock() != nullptr)
+    {
+        Pilot.lock()->GetMovePath();
+        MoveChunk.Build(*this, *Pilot.lock()->MoveOrders.Path[0], *Pilot.lock()->MoveOrders.Path[1]);
+    }
+
+    PackMoveChunk(badChunk);
+}
+
+auto MCMover::PackMoveChunk(std::string_view badChunk) -> void
+{
+    MoveChunk.Pack(*this);
+
+    // Checks the chunk unpacks to what was packed; a chunk that can't is replaced by an empty one.
+    MCMoveChunk check;
+    check.StepPos[0][0] = -1;
+    check.StepPos[0][1] = -1;
+    check.Run = 0;
+    check.NumSteps = 0;
+    check.Data = MoveChunk.Data;
+
+    if (check.Unpack(*this))
+    {
+        if (MoveChunk.EqualTo(*this, check) == 0)
+        {
+            Fatal(0, badChunk);
+        }
+    }
+    else
+    {
+        MoveChunk.Reset();
+        MoveChunk.Build(*this);
+        MoveChunk.Pack(*this);
+    }
+}
+
+auto MCMover::FollowMoveChunk(uint32_t chunk) -> void
+{
+    MoveChunk.Reset();
+    MoveChunk.Data = chunk;
+
+    // Steps off the map, from the server's message, are ignored.
+    if (MoveChunk.Unpack(*this) && MoveChunk.OnMap())
+    {
+        MCMovePath& path = GetPilot()->GetMovePath();
+        path.SetMoveChunk(MoveChunk);
+
+        // Skip ahead to the step nearest the mover.
+        if (path.NumStepsWhenNotPaused > 1)
+        {
+            int32_t step = path.NumStepsWhenNotPaused;
+
+            do
+            {
+                step--;
+
+                if (step < 1)
+                {
+                    break;
+                }
+            } while (MapCellDiagonal() < DistanceFrom(path.StepList[step].Destination));
+
+            path.CurStep = step;
+        }
+
+        NewMoveChunk = true;
+    }
+}
+
+auto MCMover::SetStatusChunkTarget(std::string_view badTarget) -> void
+{
+    if (Pilot.lock() == nullptr)
+    {
+        return;
+    }
+
+    // Port-only (Redux HD; the workspace's "Same battle" notes): a co-op host's update reads its pilot's last target and
+    // changes nothing, so the host's battle stays single player's; 1998's (a match's) forgets one no longer worth
+    // shooting there and then, and the pilot's attack order on it, a frame or more before the pilot's brain would.
+    std::shared_ptr<MCGameObject> target =
+        MCCoopIds::InForce() ? Pilot.lock()->PeekLastTarget() : Pilot.lock()->GetLastTarget();
+
+    if (target == nullptr)
+    {
+        return;
+    }
+
+    const MCObjectClass targetClass = target->ObjectClass;
+
+    switch (targetClass)
+    {
+        case MCObjectClass::Unused1:
+        case MCObjectClass::Building:
+        case MCObjectClass::Debris:
+        case MCObjectClass::Tree:
+        case MCObjectClass::TerrainObject:
+        case MCObjectClass::Unused17:
+        case MCObjectClass::MiscTerrainObject:
+        case MCObjectClass::Jet:
+        case MCObjectClass::TreeBuilding:
+        case MCObjectClass::Turret:
+        case MCObjectClass::Gate:
+        case MCObjectClass::Light:
+        {
+            // A terrain object: its block, vertex and item from the part id.
+            StatusChunk.TargetType = 2;
+            StatusChunk.TargetId = target->PartId;
+            const int32_t terrainPart = target->PartId - 0x1000;
+            StatusChunk.TargetBlockOrTrainNumber = terrainPart / 0xc80;
+            const int32_t inBlock = terrainPart % 0xc80;
+            StatusChunk.TargetVertexOrCarNumber = inBlock / 8;
+            StatusChunk.TargetItemNumber = static_cast<uint8_t>(inBlock % 8);
+            break;
+        }
+
+        case MCObjectClass::BattleMech:
+        case MCObjectClass::GroundVehicle:
+        case MCObjectClass::Elemental:
+        {
+            StatusChunk.TargetType = 1;
+            StatusChunk.TargetId = std::static_pointer_cast<MCMover>(target)->NetRosterIndex;
+            break;
+        }
+        case MCObjectClass::CameraDrone:
+        {
+            StatusChunk.TargetType = 3;
+            StatusChunk.TargetId = target->PartId;
+            StatusChunk.TargetBlockOrTrainNumber = 0x80;
+            StatusChunk.TargetVertexOrCarNumber = target->PartId - 0x802c8;
+            break;
+        }
+        case MCObjectClass::TrainCar:
+        {
+            StatusChunk.TargetType = 3;
+            StatusChunk.TargetId = target->PartId;
+            const int32_t trainPart = target->PartId - 0x7d000;
+            StatusChunk.TargetBlockOrTrainNumber = trainPart / 100;
+            StatusChunk.TargetVertexOrCarNumber = trainPart % 100;
+            break;
+        }
+
+        default:
+            Fatal(static_cast<int32_t>(targetClass), badTarget);
+    }
+}
+
+auto MCMover::SetStatusChunkJump(MCVector3D landing) -> void
+{
+    StatusChunk.JumpOrder = 1;
+    int32_t cellR = 0;
+    int32_t cellC = 0;
+    WorldCoordToMapCell(landing, cellR, cellC);
+    StatusChunk.TargetCellRC[0] = static_cast<int16_t>(cellR);
+    StatusChunk.TargetCellRC[1] = static_cast<int16_t>(cellC);
+}
+
+auto MCMover::TakeStatusChunkTarget() -> void
+{
+    int32_t targetPartId = 0;
+
+    if (StatusChunk.JumpOrder == 0 && static_cast<int8_t>(StatusChunk.TargetType) > 0)
+    {
+        if (StatusChunk.TargetType == 1)
+        {
+            targetPartId = LockObject(MultiPlayer()->MoverRoster[StatusChunk.TargetId])->PartId;
+        }
+        else if (StatusChunk.TargetType < 4)
+        {
+            targetPartId = StatusChunk.TargetId;
+        }
+    }
+
+    if (Pilot.lock() == nullptr)
+    {
+        return;
+    }
+
+    std::shared_ptr<MCGameObject> target;
+    int keepTarget = 0;
+
+    if (targetPartId != 0)
+    {
+        std::shared_ptr<MCGameObject> lastTarget = Pilot.lock()->GetLastTarget();
+
+        if (lastTarget != nullptr && lastTarget->PartId == targetPartId)
+        {
+            keepTarget = 1;
+        }
+        else
+        {
+            target = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(targetPartId));
+        }
+    }
+
+    if (keepTarget == 0)
+    {
+        Pilot.lock()->SetLastTarget(target, 0, 0);
+    }
+}
+
+auto MCMover::PackStatusChunk(std::string_view badChunk) -> void
+{
+    StatusChunk.Pack();
+
+    // Checks the chunk unpacks to what was packed.
+    MCStatusChunk check;
+    check.Data = StatusChunk.Data;
+    check.Unpack();
+
+    if (!StatusChunk.EqualTo(check))
+    {
+        Fatal(0, badChunk);
+    }
+}
+
+auto MCMover::TakeStatusChunk(uint32_t chunk) -> bool
+{
+    StatusChunk.Reset();
+    StatusChunk.Data = chunk;
+    StatusChunk.Unpack();
+
+    if (StatusChunkUnpackErr != 0)
+    {
+        return false;
+    }
+
+    TakeStatusChunkTarget();
+    return true;
 }
 
 auto MCMover::UpdateRadioChunks(int32_t which) -> int32_t
@@ -1290,6 +1552,46 @@ auto MCMover::GetChallenger() -> std::shared_ptr<MCGameObject>
     return current;
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Artillery and salvage"): whether this game rolls a disabled
+    /// enemy 'Mech's salvage: single player's, and a co-op mission's host's (a match's never).
+    /// </summary>
+    bool RollsSalvage()
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+        return game == nullptr || (MCCoopIds::InForce() && game->IsServer != 0);
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op host's 'Mech blown apart by its salvage roll,
+    /// which only the host's game rolls, sent to every guest as it now is.
+    /// </summary>
+    void TellBlownApart(const MCMover& mover)
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+        if (game == nullptr)
+        {
+            return;
+        }
+
+        for (int32_t index = 0; index < game->NumMovers; index++)
+        {
+            if (LockObject(game->MoverRoster[static_cast<size_t>(index)]).get() == &mover)
+            {
+                const std::array<uint16_t, 1> unit{static_cast<uint16_t>(index)};
+                game->SendCoopUnits(std::nullopt, unit);
+                return;
+            }
+        }
+
+        SDL_Log("MCMover: co-op salvage %d blown apart isn't in the roster; the guests learn it from the digest",
+                static_cast<int32_t>(mover.PartId));
+    }
+}
+
 auto MCMover::Disable(uint32_t cause) -> void
 {
     if (IsDisabled() != 0)
@@ -1312,7 +1614,9 @@ auto MCMover::Disable(uint32_t cause) -> void
     else
     {
         // An enemy mech is salvage, unless the roll (or the cause) blows it apart.
-        if (MultiPlayer() == nullptr && ObjectClass == MCObjectClass::BattleMech)
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Artillery and salvage"): a co-op mission's host rolls it
+        // as single player does.
+        if (RollsSalvage() && ObjectClass == MCObjectClass::BattleMech)
         {
             if (SalvageRoll == -999)
             {
@@ -1329,6 +1633,7 @@ auto MCMover::Disable(uint32_t cause) -> void
                     }
 
                     Status = 2;
+                    TellBlownApart(*this);
                 }
                 else
                 {
@@ -1344,6 +1649,7 @@ auto MCMover::Disable(uint32_t cause) -> void
 
                 Status = 2;
                 TacticalInterface()->RemoveSalvage(*this, 1);
+                TellBlownApart(*this);
             }
         }
 
@@ -1374,9 +1680,62 @@ auto MCMover::StartUp() -> void
     }
 }
 
+auto MCMover::FollowsHost() -> bool
+{
+    return MultiPlayer() != nullptr && MultiPlayer()->IsServer == 0 && MCCoopIds::InForce();
+}
+
 auto MCMover::IsWithdrawing() -> int
 {
     return Pilot.lock()->CurTacOrder.Code == MCTacticalOrderCode::Withdraw ? 1 : 0;
+}
+
+auto MCMover::WithdrawalEnds(int visibleNow) -> bool
+{
+    if (!MCCoopIds::InForce())
+    {
+        return visibleNow == 0;
+    }
+
+    const std::shared_ptr<MCMechWarrior> pilot = Pilot.lock();
+
+    if (!MCScenario::RunsScript() || pilot == nullptr)
+    {
+        return false;
+    }
+
+    // Cornered, it stays while any player sees it, as single player's stays on the player's screen.
+    const MCWithdrawExit exit = pilot->AtWithdrawExit();
+
+    if (exit == MCWithdrawExit::None || (exit == MCWithdrawExit::Cornered && SeenByPlayers()))
+    {
+        return false;
+    }
+
+    SDL_Log("MCMover: part %d withdraws at its way out at %.1f s, %s", static_cast<int32_t>(PartId), ScenarioTime,
+            exit == MCWithdrawExit::Clear ? "no enemy within its route's range" : "cornered, unseen");
+    return true;
+}
+
+auto MCMover::SeenByPlayers() -> bool
+{
+    // The co-op host's team: every player's, on one side.
+    const std::shared_ptr<MCTeam> players = HomeTeam();
+
+    if (players == nullptr)
+    {
+        return false;
+    }
+
+    // Their own side's units are drawn on their screens wherever they are; another side's only in their sight.
+    return GetAlignment() == players->Alignment ||
+           static_cast<MCContactStatus>(GetContactType(players->Id)) == MCContactStatus::Visual;
+}
+
+auto MCMover::WithdrawAsHost() -> void
+{
+    Withdrawing = true;
+    ObjType->HandleDestruction(*this, 0);
 }
 
 auto MCMover::GetGroupId() -> int32_t

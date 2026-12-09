@@ -77,6 +77,21 @@
     <ClCompile Include="tests\ControlTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\CoopCampaignTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\CoopChooseTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\CoopMissionTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\CoopRoomTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\CoopTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\CursorTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -544,6 +559,9 @@
     <ClInclude Include="tests\MCMenusPictures.h">
       <Filter>tests</Filter>
     </ClInclude>
+    <ClInclude Include="tests\MCMissionModules.h">
+      <Filter>tests</Filter>
+    </ClInclude>
     <ClInclude Include="tests\MCMock.h">
       <Filter>tests</Filter>
     </ClInclude>
@@ -566,6 +584,9 @@
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCTestShapes.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\MCTwoGames.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\RemadeScreens.h">

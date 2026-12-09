@@ -4,7 +4,9 @@
 #include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCDeploy.h"
+#include "mission/MCCoopIds.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "ai/MCMoveGeometry.h"
 #include "logistics/MCPurMechList.h"
@@ -391,7 +393,7 @@ namespace
 struct MCLogistics::MCCampaignReading
 {
     MCCampaignReading(MCLogistics& logistics, std::string_view saveName, std::string_view extension, bool newCampaign,
-                      bool loadForce);
+                      bool loadForce, MCCampaignLoad kind = MCCampaignLoad::Played, std::string_view results = {});
     MCCampaignReading(const MCCampaignReading&) = delete;
     MCCampaignReading& operator=(const MCCampaignReading&) = delete;
     ~MCCampaignReading();
@@ -401,6 +403,13 @@ struct MCLogistics::MCCampaignReading
     std::string Extension;
     bool NewCampaign = false;
     bool LoadForce = false;
+    /// <summary>Port-only (Redux HD): what the load reads (a co-op seat's company is single player's save, in a session too).</summary>
+    MCCampaignLoad Kind = MCCampaignLoad::Played;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op seat's results to come back
+    /// with (LoadCampaign's), the save's mission played; none for any other load.
+    /// </summary>
+    std::string Results;
     MCTelemetry::MCRefusedLoad Read;
     MCPacketFile PacketFile;
     MCFitIniFile File;
@@ -421,21 +430,33 @@ struct MCLogistics::MCCampaignReading
     bool Again = false;
     /// <summary>Every step run, or one refused (<see cref="EndCampaignRead"/>).</summary>
     bool Finished = false;
+
+    /// <summary>Whether a match's file is read (in a session, the campaign it plays); a co-op seat's is single player's save.</summary>
+    bool Match() const { return MultiPlayer() != nullptr && Kind == MCCampaignLoad::Played; }
+
+    /// <summary>
+    /// Port-only (Redux HD): whether the load leaves the session's planning as it is (a co-op seat's company read in a
+    /// session: MCCampaignLoad::CoopSeat).
+    /// </summary>
+    bool LeavesPlanning() const { return MultiPlayer() != nullptr && Kind == MCCampaignLoad::CoopSeat; }
 };
 
 MCLogistics::MCCampaignReading::MCCampaignReading(MCLogistics& logistics, std::string_view saveName,
-                                                  std::string_view extension, bool newCampaign, bool loadForce)
+                                                  std::string_view extension, bool newCampaign, bool loadForce,
+                                                  MCCampaignLoad kind, std::string_view results)
     : Logistics(logistics.weak_from_this())
     , SaveName(saveName)
     , Extension(extension)
     , NewCampaign(newCampaign)
     , LoadForce(loadForce)
+    , Kind(kind)
+    , Results(results)
 {
     // The file's kind, for the reports: its extension, without the dot, in lower case.
-    std::string kind(extension.substr(extension.starts_with('.') ? 1 : 0));
-    std::ranges::transform(kind, kind.begin(),
+    std::string fileKind(extension.substr(extension.starts_with('.') ? 1 : 0));
+    std::ranges::transform(fileKind, fileKind.begin(),
                            [](char c) { return static_cast<char>(std::tolower(static_cast<uint8_t>(c))); });
-    Read = {.Kind = std::move(kind), .Player = loadForce};
+    Read = {.Kind = std::move(fileKind), .Player = loadForce};
 }
 
 MCLogistics::MCCampaignReading::~MCCampaignReading()
@@ -447,10 +468,10 @@ MCLogistics::MCCampaignReading::~MCCampaignReading()
     }
 }
 
-auto MCLogistics::LoadCampaign(std::string_view saveName, std::string_view extension, bool newCampaign, bool loadForce)
-    -> int32_t
+auto MCLogistics::LoadCampaign(std::string_view saveName, std::string_view extension, bool newCampaign, bool loadForce,
+                               MCCampaignLoad kind, std::string_view results) -> int32_t
 {
-    MCCampaignReading reading(*this, saveName, extension, newCampaign, loadForce);
+    MCCampaignReading reading(*this, saveName, extension, newCampaign, loadForce, kind, results);
 
     for (const MCCampaignStep& step : CampaignSteps())
     {
@@ -640,12 +661,18 @@ auto MCLogistics::EndCampaignRead(MCCampaignReading& reading) -> int32_t
     return reading.Result;
 }
 
-auto MCLogistics::ReadCampaignPalette(MCCampaignReading&) -> int32_t
+auto MCLogistics::ReadCampaignPalette(MCCampaignReading& reading) -> int32_t
 {
     // Port-only (Redux HD): what's kept across missions, from the files this game reads now (a match or not).
     LoadComponentListIfSwitched();
     ReadKeptTablesIfSwitched();
-    MCDeploy::SetLocked(false);
+
+    // Port-only (Redux HD): a co-op seat's company read in a session leaves the player's drop (its lock) as it is.
+    if (!reading.LeavesPlanning())
+    {
+        MCDeploy::SetLocked(false);
+    }
+
     GuiSystem().ActivatePaletteFromTga(ArtPath + "logart\\lsrupm05.tga");
 
     return 0;
@@ -741,7 +768,7 @@ auto MCLogistics::ReadCampaignStart(MCCampaignReading& reading) -> int32_t
         // player's load.
         // The WIP 16 review: a match reloads the single-player master as 1998 did, but plays none of it: a damaged one
         // there refuses nothing (every match ended at load, "COULDN'T LOAD THE HOST'S MISSION").
-        if (result = Mission()->ReloadCampaign(MissionName); result != 0 && MultiPlayer() == nullptr)
+        if (result = Mission()->ReloadCampaign(MissionName); result != 0 && !reading.Match())
         {
             return Refused(read, MCLoadRefusal::Other, result);
         }
@@ -750,10 +777,15 @@ auto MCLogistics::ReadCampaignStart(MCCampaignReading& reading) -> int32_t
     result = file.SeekBlock("General");
     Assert(result == 0, 0, " could not find General Block in campaign file ");
 
-    if (MultiPlayer() == nullptr)
+    if (!reading.Match())
     {
         PurchaseFile = ReadRequiredText(file, "purchaseFile", 0x7f, " cound not read purchasing file in campain file ");
-        ResetPlayerLights();
+
+        // Port-only (Redux HD): a co-op seat's company read in a session leaves the players' lights as they are.
+        if (!reading.LeavesPlanning())
+        {
+            ResetPlayerLights();
+        }
     }
     else
     {
@@ -771,7 +803,7 @@ auto MCLogistics::ReadCampaignStart(MCCampaignReading& reading) -> int32_t
 
     savedMission = 0;
 
-    if (MultiPlayer() == nullptr)
+    if (!reading.Match())
     {
         if (const MCFitResult<int32_t> number = file.Read<int32_t>("MissionNumber"); number.has_value())
         {
@@ -789,6 +821,13 @@ auto MCLogistics::ReadCampaignStart(MCCampaignReading& reading) -> int32_t
 
             savedMission = *number;
             CurrentMission = savedMission;
+
+            // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op seat coming back from
+            // its save's mission, won, goes on to the next, as single player's way back sets it before its load.
+            if (!reading.Results.empty() && reading.Kind == MCCampaignLoad::CoopSeat)
+            {
+                CurrentMission = savedMission + 1;
+            }
         }
         else
         {
@@ -830,7 +869,7 @@ auto MCLogistics::ReadCampaignForce(MCCampaignReading& reading) -> int32_t
     MCPacketFile& packetFile = reading.PacketFile;
     MCFitIniFile& file = reading.File;
 
-    if (MultiPlayer() == nullptr && !reading.QuickStart)
+    if (!reading.Match() && !reading.QuickStart)
     {
         // The force: unassigned then assigned entries of each kind, numbered on from the unassigned ones. An entry
         // names a profile or a packet of this save.
@@ -860,7 +899,7 @@ auto MCLogistics::ReadCampaignMechs(MCCampaignReading& reading) -> int32_t
     MCFitIniFile& file = reading.File;
     bool& tooManyCopies = reading.TooManyCopies;
 
-    if (MultiPlayer() == nullptr && !reading.QuickStart)
+    if (!reading.Match() && !reading.QuickStart)
     {
         // Port fix: a unit entry asking for more copies than MostCopies refuses the save (none of them made, once its
         // vehicles are read).
@@ -906,7 +945,7 @@ auto MCLogistics::ReadCampaignVehicles(MCCampaignReading& reading) -> int32_t
     bool& tooManyCopies = reading.TooManyCopies;
     int32_t result = 0;
 
-    if (MultiPlayer() == nullptr && !reading.QuickStart)
+    if (!reading.Match() && !reading.QuickStart)
     {
         const uint32_t numVehicles =
             ReadForceCount(file, SpareVehicles.Block, SpareVehicles.Count, " could not read vehicle count ");
@@ -1023,6 +1062,68 @@ auto MCLogistics::ReadCampaignComponents(MCCampaignReading& reading) -> int32_t
     return 0;
 }
 
+auto MCLogistics::ReleaseFallen() -> void
+{
+    // Mechs whose pilot ejected (and lives), then those whose pilot died, leave the force with their pilot; the
+    // scan restarts after each.
+    auto releaseMechs = [&](auto leaves, bool modifierFirst)
+    {
+        for (int32_t index = 0; index < ForceMechList->GetMechCount();)
+        {
+            std::shared_ptr<MCLogMech> mech;
+            ForceMechList->GetMechInfo(index, mech);
+
+            // OB-283 (fixed): a force mech without a MechWarrior (its pilot taken out on the MECH BAY) stays. The
+            // original read its pilot (none) as the first pilot, so when that pilot ejected or died it left in their
+            // place, their own mech stayed in the force without one, and the game could crash. First found by
+            // bertbargo1-YES's MechCommanderCoop.
+            if (mech->PilotIndex < 0)
+            {
+                index++;
+                continue;
+            }
+
+            std::shared_ptr<MCLogWarrior> pilot;
+            AssignedWarriorList->GetWarriorInfo(mech->PilotIndex, pilot);
+            Assert(pilot != nullptr, 0, " Warrior in an assigned mech is NULL ");
+
+            if (!leaves(*pilot))
+            {
+                index++;
+                continue;
+            }
+
+            std::shared_ptr<MCLogMech> released = ForceMechList->ExtractMech(index);
+            std::shared_ptr<MCLogWarrior> releasedPilot = AssignedWarriorList->ExtractWarrior(released->PilotIndex);
+            ShiftPilots(released->PilotIndex, -1);
+            released->PilotIndex = -1;
+            released->Deployed = false;
+            released->Assigned = false;
+            releasedPilot->Ejected = false;
+            releasedPilot->Assigned = false;
+            MCLogMech& moved = *released;
+            MechList->AddMech(std::move(released), true);
+
+            if (modifierFirst)
+            {
+                moved.CalcPilotModifier();
+            }
+
+            WarriorList->AddWarrior(std::move(releasedPilot), true);
+
+            if (!modifierFirst)
+            {
+                moved.CalcPilotModifier();
+            }
+
+            index = 0;
+        }
+    };
+
+    releaseMechs([](const MCLogWarrior& pilot) { return pilot.Ejected && pilot.Health > 0.0f; }, true);
+    releaseMechs([](const MCLogWarrior& pilot) { return pilot.Health == 0.0f; }, false);
+}
+
 auto MCLogistics::ReadCampaignMission(MCCampaignReading& reading) -> int32_t
 {
     using MCTelemetry::MCLoadRefusal;
@@ -1040,10 +1141,10 @@ auto MCLogistics::ReadCampaignMission(MCCampaignReading& reading) -> int32_t
         WarriorList->Heal(2);
     }
 
-    if (CurrentMission == savedMission || newCampaign || MultiPlayer() != nullptr)
+    if (CurrentMission == savedMission || newCampaign || reading.Match())
     {
         // The current scenario names a scenario of the campaign, which the briefing and the mission start read.
-        if (MultiPlayer() == nullptr &&
+        if (!reading.Match() &&
             (CurrentMission < 0 || static_cast<size_t>(CurrentMission) >= Mission()->Scenarios.size()))
         {
             SDL_Log("MCLogistics: mission %d is past the campaign's %zu", CurrentMission, Mission()->Scenarios.size());
@@ -1052,13 +1153,20 @@ auto MCLogistics::ReadCampaignMission(MCCampaignReading& reading) -> int32_t
 
         Mission()->CurrentScenario = CurrentMission;
         Mission()->CurrentMovie = CurrentMission + 1;
-        GetCurrentMission();
+
+        // Port-only (Redux HD): a co-op seat's company read in a session leaves the planning's briefing as it is.
+        if (!reading.LeavesPlanning())
+        {
+            GetCurrentMission();
+        }
     }
     else
     {
         // Coming back from a mission: apply its results (the "<mission>.pkk" save the mission wrote).
-        const std::string& resultName = CurrentMission - 1 == -1 ? Mission()->Scenarios[Mission()->CurrentScenario]
-                                                                 : Mission()->Scenarios[CurrentMission - 1];
+        // Port-only (Redux HD): a co-op seat's results are its own file (LoadCampaign's).
+        const std::string& resultName = !reading.Results.empty()   ? reading.Results
+                                        : CurrentMission - 1 == -1 ? Mission()->Scenarios[Mission()->CurrentScenario]
+                                                                   : Mission()->Scenarios[CurrentMission - 1];
         MCPacketFile resultFile;
         result = OpenSave(resultFile, GamePath(SavePath, resultName, ".pkk"));
 
@@ -1138,53 +1246,7 @@ auto MCLogistics::ReadCampaignMission(MCCampaignReading& reading) -> int32_t
             }
         }
 
-        // Mechs whose pilot ejected (and lives), then those whose pilot died, leave the force with their pilot; the
-        // scan restarts after each.
-        auto releaseMechs = [&](auto leaves, bool modifierFirst)
-        {
-            for (int32_t index = 0; index < ForceMechList->GetMechCount();)
-            {
-                std::shared_ptr<MCLogMech> mech;
-                ForceMechList->GetMechInfo(index, mech);
-                std::shared_ptr<MCLogWarrior> pilot;
-                AssignedWarriorList->GetWarriorInfo(mech->PilotIndex, pilot);
-                Assert(pilot != nullptr, 0, " Warrior in an assigned mech is NULL ");
-
-                if (!leaves(*pilot))
-                {
-                    index++;
-                    continue;
-                }
-
-                std::shared_ptr<MCLogMech> released = ForceMechList->ExtractMech(index);
-                std::shared_ptr<MCLogWarrior> releasedPilot = AssignedWarriorList->ExtractWarrior(released->PilotIndex);
-                ShiftPilots(released->PilotIndex, -1);
-                released->PilotIndex = -1;
-                released->Deployed = false;
-                released->Assigned = false;
-                releasedPilot->Ejected = false;
-                releasedPilot->Assigned = false;
-                MCLogMech& moved = *released;
-                MechList->AddMech(std::move(released), true);
-
-                if (modifierFirst)
-                {
-                    moved.CalcPilotModifier();
-                }
-
-                WarriorList->AddWarrior(std::move(releasedPilot), true);
-
-                if (!modifierFirst)
-                {
-                    moved.CalcPilotModifier();
-                }
-
-                index = 0;
-            }
-        };
-
-        releaseMechs([](const MCLogWarrior& pilot) { return pilot.Ejected && pilot.Health > 0.0f; }, true);
-        releaseMechs([](const MCLogWarrior& pilot) { return pilot.Health == 0.0f; }, false);
+        ReleaseFallen();
 
         if (file.SeekBlock("Components") == 0)
         {
@@ -1217,7 +1279,7 @@ auto MCLogistics::ReadCampaignShop(MCCampaignReading& reading) -> int32_t
     MCPacketFile& packetFile = reading.PacketFile;
     int32_t result = 0;
 
-    if (MultiPlayer() == nullptr)
+    if (!reading.Match())
     {
         // The purchase options of this point in the campaign, and an automatic save when a new mission starts.
         MCFitIniFile masterFile;
@@ -1276,9 +1338,14 @@ auto MCLogistics::ReadCampaignShopEnd(MCCampaignReading& reading) -> int32_t
     if (LastLogisticsMissionState < CurrentMission && !loadForce)
     {
         SetUpOldPurchasing(oldPurchaseFile);
-        // "Operation %d Mission %d" (a printf format from the string table).
-        const std::string format = LoadGameString(CurPlanet == 0 ? 0x37a : 0x386, 199);
-        SaveCampaign(MCFormatPrintf(format.c_str(), reading.OperationNumber, reading.MissionNumber));
+
+        // Port-only (Redux HD): a co-op seat's company isn't this game's campaign, whose mission start it would save.
+        if (reading.Kind != MCCampaignLoad::CoopSeat)
+        {
+            // "Operation %d Mission %d" (a printf format from the string table).
+            const std::string format = LoadGameString(CurPlanet == 0 ? 0x37a : 0x386, 199);
+            SaveCampaign(MCFormatPrintf(format.c_str(), reading.OperationNumber, reading.MissionNumber));
+        }
     }
 
     // Killed pilots leave the roster and can't be hired again.
@@ -1316,6 +1383,12 @@ auto MCLogistics::ReadCampaignBlocks(MCCampaignReading& reading) -> int32_t
     MCPacketFile& packetFile = reading.PacketFile;
 
     packetFile.Close();
+    NumberHoldings();
+    return 0;
+}
+
+auto MCLogistics::NumberHoldings() const -> void
+{
     // The spares' rows numbered; then the force's, and each mech's battle rating worked out, as the 1998 'MECH BAY's rows
     // of the force did as its lists were shown on them (its mech tab). Its condition is worked out as a card shows it.
     NumberMechs();
@@ -1328,8 +1401,6 @@ auto MCLogistics::ReadCampaignBlocks(MCCampaignReading& reading) -> int32_t
     {
         mech->CalcBR();
     }
-
-    return 0;
 }
 
 auto MCLogistics::NumberForce() const -> void
@@ -1411,9 +1482,24 @@ auto MCLogistics::GetCurrentMission() -> void
     }
     else
     {
-        // Each player on the team gets an equal share of the tonnage.
-        MaxDeployTonnage /= static_cast<int32_t>(MultiPlayer()->PlayersOnHomeTeam()->size());
-        briefingFile = ReadRequiredText(file, MultiPlayer()->HomeTeam == 0 ? "ISBriefingFile" : "ClanBriefingFile",
+        // Each player on the team gets an equal share of the tonnage. Port-only (Redux HD; the workspace's SPEC-coop.md,
+        // "Between missions"): a co-op mission's weight is the players' one pool, each player's drop weighed with its
+        // teammates' (MCDeploy::TeamTons).
+        if (!MCCoopIds::Played())
+        {
+            MaxDeployTonnage /= static_cast<int32_t>(MultiPlayer()->PlayersOnHomeTeam()->size());
+        }
+        else
+        {
+            // Raised where it can't give each player one unit, as every game works it out (MCCoopSession::Weigh).
+            MCCoopSession::Weigh(MaxDeployTonnage);
+        }
+
+        // Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op match's, a campaign mission's, is its own.
+        briefingFile = ReadRequiredText(file,
+                                        MCCoopIds::Played()            ? "BriefingFile"
+                                        : MultiPlayer()->HomeTeam == 0 ? "ISBriefingFile"
+                                                                       : "ClanBriefingFile",
                                         0x7f, " Could not find BriefingFile variable in mission file ");
     }
 
@@ -1475,6 +1561,13 @@ auto MCLogistics::GetCurrentMission() -> void
             info.Rotation = ReadRequired<float>(file, std::format("Rotation{}", slot),
                                                 " Could not read Rotation block in mission file ");
         }
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op player's lance past the
+    // mission's zones drops beside one of them (MCCoopLancesBeside).
+    if (MCCoopIds::Played() && numDropZones > 0)
+    {
+        MCCoopLancesBeside(DropZonePositions, DeploySlotPlacements, static_cast<size_t>(numDropZones));
     }
 
     file.Close();

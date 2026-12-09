@@ -419,6 +419,19 @@ span, em, strong { display: inline; }
     decorator: vertical-gradient(var(--c-well-clear) var(--c-well));
     pointer-events: none;
 }
+/* Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): a co-op campaign list (HOST GAME's, CHOOSE CAMPAIGN's),
+   a sunk well as tall as its rows up to four, the rest scrolled to: a fade at its foot while more lies below, as a
+   list's room has. */
+.coop-list { position: relative; }
+.coop-list > .fade {
+    position: absolute;
+    left: 0;
+    right: 6dp;
+    bottom: var(--s-2);
+    height: 20dp;
+    decorator: vertical-gradient(var(--c-sunk-clear) var(--c-sunk));
+    pointer-events: none;
+}
 scrollbarvertical { width: 6dp; margin-left: var(--s-2); }
 /* A list's head over a list whose rail shows keeps the rail's room at its right, so its columns stay over the rows'
    (the kit sets .rail-room). */

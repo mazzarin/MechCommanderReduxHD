@@ -41,8 +41,8 @@
 
 /* A team, a group on the night as every screen's, no box: its name, tech base and points along its top (the host's a
    switch and a box), its three places under them (an open one sunk a step and marked OPEN, a player's their card). */
-.team { margin-bottom: var(--s-12); }
-.team > * { flex: 0 0 auto; }
+.team, .seats { margin-bottom: var(--s-12); }
+.team > *, .seats > * { flex: 0 0 auto; }
 .team-head { display: flex; flex-direction: row; align-items: center; height: 16dp; gap: var(--inline-gap); margin-bottom: var(--s-4); }
 .team-head > * { flex: 0 0 auto; }
 .team-head > .grow { flex: 1 1 0; }
@@ -216,3 +216,47 @@ input.text.field.small.rp-box { width: 48dp; color: var(--c-cream); }
 .person.away { background-color: var(--c-sunk); border-left-color: var(--c-sunk); }
 .person.away .name { opacity: 0.55; }
 .person .away-note { font-size: var(--font-fine); line-height: var(--h-list-row); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); }
+
+/* Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op campaign's room's seats, a row each: its
+   number, then its player's card (two lines: the name with HOST, then the seat's mechs, pilots and RP; the host's SEAT
+   buttons at its right under the pointer or with the keys) or, open, a sunk well naming whose seat it is (an absent
+   player's, or the new one) and OPEN. The mission in the map's place keeps the map's look; its orders a paragraph each. */
+.seat { display: flex; flex-direction: row; align-items: center; margin-top: var(--s-2); }
+.seat > * { flex: 0 0 auto; }
+.seat > .seat-n { width: 12dp; font-size: var(--font-data); line-height: 30dp /* place */; font-weight: var(--weight-caps); color: var(--c-grey); }
+.seat > .person, .seat > .slot { flex: 1 1 0; margin-top: 0dp; }
+.person.seat-card, .slot.seat-card { box-sizing: border-box; height: 30dp; display: flex; flex-direction: row; align-items: center; }
+.slot.seat-card { padding-right: var(--s-8); padding-left: 10dp /* place */; }
+.seat-card > * { flex: 0 0 auto; }
+.seat-card > .grow { flex: 1 1 0; }
+.seat-words { display: flex; flex-direction: column; }
+.seat-words > * { flex: 0 0 auto; }
+.seat-top { display: flex; flex-direction: row; align-items: center; gap: var(--inline-gap); height: 15dp; }
+.seat-top > * { flex: 0 0 auto; }
+.seat-card .seat-top .name, .seat-card .seat-top .host { line-height: var(--leading-text); }
+.seat-top .away { font-size: var(--font-text); line-height: var(--leading-text); font-weight: var(--weight-caps); text-transform: none; letter-spacing: 0; color: var(--c-grey); }
+.seat-facts { font-size: var(--font-fine); line-height: var(--leading-fine); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); white-space: nowrap; }
+#coop-words .para { margin-bottom: var(--s-2); }
+
+/* Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): CHOOSE CAMPAIGN, CHOOSE MAP's window for a co-op
+   campaign: 1998's campaigns at the left under their group's name, a row each on two lines as CAMPAIGNS has them; the
+   picked one's side at the right: the briefing map of the mission its picked co-op campaign plays next, its name and
+   authors, then CO-OP CAMPAIGN, its co-op campaigns a row each on the sunk ground (its players, then where it stands and
+   when it was saved), a new one last, four rows at most, the rest scrolled to. */
+#campaigns { flex: 1 1 0; }
+#campaigns > * { flex: 0 0 auto; }
+#campaigns > .list-group { box-sizing: border-box; height: 20dp; padding: 7dp var(--pad-row) 0 var(--pad-row) /* place */; }
+#choose .camp-row, #choose .coop-row { box-sizing: border-box; height: 32dp; padding: 3dp var(--pad-row) 0 var(--pad-row) /* place */; }
+#choose .camp-name { font-size: var(--font-text); line-height: var(--leading-text); white-space: nowrap; }
+#choose .camp-line { font-size: var(--font-data); line-height: var(--leading-data); color: var(--c-grey); white-space: nowrap; }
+#choose .picked .camp-line { color: var(--c-white); }
+#campaign-pick { width: 208dp; padding-left: var(--s-16); border-left: var(--line) var(--c-rule); }
+#campaign-pick > * { flex: 0 0 auto; }
+#campaign-pick > .map-pic { width: 208dp; height: 104dp; margin-bottom: var(--s-8); }
+#campaign-pick > .coop-head { margin-top: var(--s-8); margin-bottom: var(--s-2); }
+#campaign-pick > .coop-list { background-color: var(--c-sunk); padding: var(--s-2) 0dp; }
+#campaign-pick .coop-list > .scroller { max-height: 128dp /* four rows */; overflow-y: auto; padding-right: 0dp; }
+
+/* Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): a room of two or three with nothing chosen: its host's
+   CHOOSE MAP and CHOOSE CAMPAIGN one over the other in the well, one width (CHOOSE CAMPAIGN's), plain. */
+.map-empty > .button.pair { width: 128dp /* CHOOSE CAMPAIGN's word, padding and frame */; }

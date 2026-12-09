@@ -6,10 +6,12 @@
 #include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
 #include "gui/MCGuiChatWindow.h"
+#include "gui/MCUpdateDisplay.h"
 #include "iface/MCBattleDeck.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCMechBar.h"
 #include "main/MCPrefs.h"
+#include "mission/MCCoopMission.h"
 #include "mission/MCNightLights.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
@@ -318,6 +320,14 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
                 }
 
                 deck->FocusChat();
+            }
+        }
+        else if (is(MCKeyCommand::Mark) && MCCoopMission::CanMark())
+        {
+            // Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op mark where the mouse points.
+            if (const std::optional<MCVector3D> spot = SpotUnder(MouseScreenX, MouseScreenY); spot.has_value())
+            {
+                MCCoopMission::Mark(*spot);
             }
         }
         else if (is(MCKeyCommand::MissionPage))

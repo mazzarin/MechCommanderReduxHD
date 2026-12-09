@@ -4,8 +4,10 @@
 #include "gui/MCUpdateDisplay.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCCoopSession.h"
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
@@ -265,8 +267,16 @@ auto MCMissionEnd::Begin() -> void
 auto MCMissionEnd::Gather() -> MCMissionResults
 {
     const MCScenario& scenario = *Scenario();
-    return MultiPlayer() == nullptr ? GatherSinglePlayerResults(scenario, ScenarioResult)
-                                    : GatherMultiplayerResults(scenario);
+
+    if (MultiPlayer() == nullptr)
+    {
+        return GatherSinglePlayerResults(scenario, ScenarioResult);
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op campaign's MechWarriors gain
+    // experience as single player's pilots do; a match's pilots keep none.
+    MCCoopSession::GiveExperience(ScenarioResult);
+    return GatherMultiplayerResults(scenario);
 }
 
 auto MCMissionEnd::CommanderLines(const MCMissionResults& results) -> std::vector<MCCommanderLine>
@@ -339,15 +349,16 @@ auto MCMissionEnd::MatchTime() -> std::string
 
 auto MCMissionEnd::Lost() -> bool
 {
-    return MultiPlayer() != nullptr ? HomeSideLost(ScenarioResult, HomeTeam()->Alignment) : ScenarioResult <= WonAbove;
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): a co-op mission's result reads as single
+    // player's, 4 and 5 won.
+    return MultiPlayer() != nullptr && !MCCoopIds::InForce() ? HomeSideLost(ScenarioResult, HomeTeam()->Alignment)
+                                                             : ScenarioResult <= WonAbove;
 }
 
 auto MCMissionEnd::SayResult() -> void
 {
     // Single player's Betty counts a result of 3 lost, as its way back does (1998's label alone took it for a win).
-    const bool lost =
-        MultiPlayer() != nullptr ? HomeSideLost(ScenarioResult, HomeTeam()->Alignment) : ScenarioResult <= WonAbove;
-    SoundSystem()->PlayBettySample(lost ? LostLine : WonLine);
+    SoundSystem()->PlayBettySample(Lost() ? LostLine : WonLine);
 }
 
 auto MCMissionEnd::LeaveBattle() -> void
@@ -385,7 +396,9 @@ auto MCMissionEnd::ShowsTonnageBonus() -> bool
 
 auto MCMissionEnd::TimesOut() -> bool
 {
-    return MultiPlayer() != nullptr && IsMPlayerGame != 0;
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op mission's results stay
+    // up for its host's NEXT MISSION (network/MCRoomEnd.h), or until DONE.
+    return MultiPlayer() != nullptr && IsMPlayerGame != 0 && !MCCoopIds::Played();
 }
 
 auto MCMissionEnd::CountsResourcePoints() -> bool

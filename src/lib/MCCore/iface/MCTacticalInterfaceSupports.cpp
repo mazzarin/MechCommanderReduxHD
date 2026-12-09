@@ -229,10 +229,7 @@ auto MCTacticalInterface::AimSupport(int32_t commandId, int32_t x, int32_t y) ->
     }
 
     // Off the map: the click must land where the battlefield shows (the active view, or CLASSIC's mech bar over it).
-    const std::shared_ptr<MCGuiObject> active = MainHolder()->GetActivePane();
-    const std::shared_ptr<MCGuiObject> target = ScreenWindow()->FindObject(x, y);
-
-    if (target == nullptr || (target != active && target != MechBar.Lock()))
+    if (!OverBattlefield(x, y))
     {
         _Battle->Support(commandId).Armed = false;
         GuiSystem().Release();
@@ -241,26 +238,55 @@ auto MCTacticalInterface::AimSupport(int32_t commandId, int32_t x, int32_t y) ->
         return;
     }
 
+    const std::optional<MCVector3D> ground = GroundUnder(x, y);
+
+    if (!ground.has_value())
+    {
+        return;
+    }
+
+    CallStrike(commandId, *ground, nullptr, true, false, NoDelay);
+    ReleaseSupportLine();
+}
+
+auto MCTacticalInterface::OverBattlefield(int32_t x, int32_t y) const -> bool
+{
+    const std::shared_ptr<MCGuiObject> target = ScreenWindow()->FindObject(x, y);
+    return target != nullptr && (target == MainHolder()->GetActivePane() || target == MechBar.Lock());
+}
+
+auto MCTacticalInterface::GroundUnder(int32_t x, int32_t y) -> std::optional<MCVector3D>
+{
+    const std::shared_ptr<MCGuiObject> active = MainHolder()->GetActivePane();
     const std::shared_ptr<MCGuiObject> pane = !active->PointInside(x, y) ? MainHolder()->GetInactivePane() : active;
 
     if (pane == nullptr)
     {
-        return;
+        return std::nullopt;
     }
 
     const std::shared_ptr<MCCamera> camera = pane->GetCamera();
 
     if (camera == nullptr)
     {
-        return;
+        return std::nullopt;
     }
 
     // Port: on the view's world surface, through the zoom.
     const MCVector2D screenPos = MCWindowPoint(*pane, x, y);
-    MCVector3D target3d;
-    camera->InverseProject(screenPos, target3d);
-    CallStrike(commandId, target3d, nullptr, true, false, NoDelay);
-    ReleaseSupportLine();
+    MCVector3D ground;
+    camera->InverseProject(screenPos, ground);
+    return ground;
+}
+
+auto MCTacticalInterface::SpotUnder(int32_t x, int32_t y) const -> std::optional<MCVector3D>
+{
+    if (const std::optional<MCVector3D> onMap = MapTarget(x, y); onMap.has_value())
+    {
+        return onMap;
+    }
+
+    return OverBattlefield(x, y) ? GroundUnder(x, y) : std::nullopt;
 }
 
 auto MCTacticalInterface::SupportKey(size_t index, bool down) -> void

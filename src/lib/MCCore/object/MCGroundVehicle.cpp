@@ -1008,7 +1008,7 @@ auto MCGroundVehicle::Update() -> int32_t
         }
     }
 
-    if (Withdrawing != 0 && visibleNow == 0 && Pilot.lock()->Status != 2)
+    if (Withdrawing != 0 && Pilot.lock()->Status != 2 && WithdrawalEnds(visibleNow))
     {
         ObjType->HandleDestruction(*this, 0);
     }

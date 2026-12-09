@@ -388,6 +388,18 @@ public:
     static MCSave Unsaved(MCCampaign campaign, int32_t mission, uint32_t points);
 
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): a co-op campaign's mission as HOST GAME and LOAD
+    /// GAME name it: the release's own <paramref name="campaign"/>'s scenario <paramref name="mission"/> (a co-op copy's
+    /// MCCoopCampaign::Mission), or with none the one its start file opens on (a new co-op campaign's first), named
+    /// from the game's own data whichever plays (the main menu holds a fan campaign's). Unread (its Read false) when its
+    /// data names no such mission.
+    /// </summary>
+    static MCSave ReleaseMission(MCCampaign campaign, std::optional<int32_t> mission);
+
+    /// <summary>Port-only (Redux HD): a file's time <paramref name="written"/> (its last write), as SDL tells time.</summary>
+    static SDL_Time TimeOf(std::filesystem::file_time_type written);
+
+    /// <summary>
     /// Whether <paramref name="name"/> can name a save's file on every system the game runs on: not empty or blank, no
     /// folder, drive or control character in it, not ending in a dot or a space, and not a name Windows keeps for a
     /// device (CON, PRN, AUX, NUL, COM0-9, LPT0-9, with or without an extension).
@@ -497,6 +509,8 @@ private:
     /// none when it has none.
     /// </summary>
     static std::string FirstOf(const std::vector<MCScenario>& scenarios);
+    /// <summary>Its place in <paramref name="scenarios"/> (<see cref="FirstOf"/>'s); none when there are none.</summary>
+    static std::optional<size_t> FirstAt(const std::vector<MCScenario>& scenarios);
 
     /// <summary>
     /// Port-only (CAMPAIGNS' page): marks the one of <paramref name="scenarios"/> that <paramref name="campaign"/>'s start
@@ -648,6 +662,11 @@ private:
     void NameMission(MCSave& save, const MCScenario& scenario, const MCLookedCampaign& data);
     /// <summary>What mission file <paramref name="scenario"/> of <paramref name="data"/>'s campaign names, read once.</summary>
     const MCNamed& NamedOf(const std::string& scenario, const MCLookedCampaign& data);
+    /// <summary>
+    /// <paramref name="campaign"/>'s scenario <paramref name="mission"/> of <paramref name="data"/>'s campaign as a save
+    /// unwritten would show it, with <paramref name="points"/> RP (<see cref="Unsaved"/>, <see cref="ReleaseMission"/>).
+    /// </summary>
+    MCSave Named(MCCampaign campaign, int32_t mission, uint32_t points, const MCLookedCampaign& data);
     /// <summary>
     /// <paramref name="save"/> told from its <paramref name="settings"/>: its campaign, mission and points, from
     /// <paramref name="data"/>'s campaign; a removed package's by its name's numbers alone.

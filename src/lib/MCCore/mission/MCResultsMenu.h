@@ -159,6 +159,12 @@ public:
     const std::string& Earned() const { return _Earned; }
     const std::string& MoveOnWord() const { return _MoveOn; }
     bool RematchShown() const { return _RematchShown; }
+    /// <summary>
+    /// REMATCH's word: a match's; Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"), a co-op
+    /// mission's host's way on with everyone, to the campaign's next mission (NEXT MISSION) or the same again after a
+    /// loss (REPLAY MISSION).
+    /// </summary>
+    const std::string& RematchWord() const { return _RematchWord; }
     /// <summary>Port-only (SPEC-rematch.md): this game's REMATCH pressed, its button left off.</summary>
     bool RematchChosen() const { return _RematchChosen; }
     /// <summary>
@@ -212,6 +218,7 @@ private:
     std::string _Title;
     std::string _Earned;
     std::string _MoveOn;
+    std::string _RematchWord;
     bool _RematchShown = false;
     /// <summary>Port-only (SPEC-rematch.md): this game chose REMATCH, its room not open yet: REMATCH shown off.</summary>
     bool _RematchChosen = false;
@@ -304,6 +311,7 @@ namespace MCResultsMenu
     inline constexpr std::string_view ReplayMissionWord = "Replay mission";
     inline constexpr std::string_view RetryWord = "Retry";
     inline constexpr std::string_view DoneWord = "Done";
+    inline constexpr std::string_view RematchWord = "Rematch";
     /// <summary>A campaign mission's eyebrow (the won frame's: it names the mission), a solo mission's, a match's.</summary>
     inline constexpr std::string_view EyebrowFormat = "Operation {} · Mission {} · {}";
     inline constexpr std::string_view NamedFormat = "{} · {}";

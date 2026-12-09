@@ -3,6 +3,7 @@
 #include "iface/MCInterfaceTypes.h"
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -81,6 +82,35 @@ struct MCSupportArming
 };
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and marks"): the player who paused a co-op
+/// mission for everyone, as a guest's banner names them.
+/// </summary>
+struct MCPausedBy
+{
+    /// <summary>Their name as the session has it (UTF-8).</summary>
+    std::string Name;
+    /// <summary>Their player number: the chat's colour for them (MCChatView::ColourOf).</summary>
+    int32_t PlayerNumber = -1;
+
+    bool operator==(const MCPausedBy&) const = default;
+};
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and marks"): a co-op player's mark, a spot
+/// on every minimap in their colour for <see cref="MCBattleModel::MarkLife"/>.
+/// </summary>
+struct MCMapMark
+{
+    /// <summary>The spot, in world units (its height the ground's).</summary>
+    float X = 0.0f;
+    float Y = 0.0f;
+    /// <summary>The player's number: their colour (MCChatView::ColourOf's, the minimap's nearest).</summary>
+    int32_t PlayerNumber = 0;
+    /// <summary>When it was made, on this game's steady clock.</summary>
+    std::chrono::steady_clock::time_point Made;
+};
+
+/// <summary>
 /// Port-only (Redux HD): the battle's model, what the battle's interface keeps for the player whichever style draws
 /// it (SPEC-menus.md, "The same play in both styles"). The controller owns it (<see cref="MCTacticalInterface::Battle"/>)
 /// and clears it as each scenario starts and ends; the views read it.
@@ -116,9 +146,13 @@ public:
     /// <summary>The most units the force holds (1998's mech bar's buttons); a unit past them gets none.</summary>
     static constexpr size_t MaxForce = 12;
 
+    /// <summary>How long a co-op player's mark shows.</summary>
+    static constexpr std::chrono::milliseconds MarkLife{5000};
+
     /// <summary>
-    /// Empties the salvage, the force, the lances' links, the supports' targeting, the chat, the DATA page's unit and
-    /// the speaker (a scenario's start and end); the fog starts and ends with <see cref="OpenFog"/>.
+    /// Empties the salvage, the force, the lances' links, the supports' targeting, the chat, the DATA page's unit, the
+    /// speaker, who paused and the marks (a scenario's start and end); the fog starts and ends with
+    /// <see cref="OpenFog"/>.
     /// </summary>
     void Clear();
 
@@ -273,6 +307,19 @@ public:
     /// </summary>
     std::weak_ptr<MCMechWarrior> Speaker;
 
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and marks"): on a co-op guest's game, the
+    /// host who paused the mission for everyone, while it is paused (MCCoopMission::TakePause); its banner names them.
+    /// </summary>
+    std::optional<MCPausedBy> PausedBy;
+
+    /// <summary>Port-only: <paramref name="mark"/> on the minimap, in place of its player's last.</summary>
+    void AddMark(const MCMapMark& mark);
+    /// <summary>Port-only: the marks that still show at <paramref name="now"/>, oldest first; those past go.</summary>
+    const std::vector<MCMapMark>& MarksAt(std::chrono::steady_clock::time_point now);
+    /// <summary>Port-only: every mark gone (the mission's end).</summary>
+    void ClearMarks() { _Marks.clear(); }
+
 private:
     /// <summary>Each lance's link: set by MCTacticalInterface::SetUnit, cleared when its point dies.</summary>
     std::array<bool, NumLances> _LanceLinked = {};
@@ -282,4 +329,6 @@ private:
     std::map<int32_t, MCSupportArming> _Supports;
     /// <summary>The minimap, while a map is loaded (<see cref="OpenMinimap"/>).</summary>
     std::unique_ptr<MCMinimap> _Minimap;
+    /// <summary>The co-op players' marks, oldest first, at most one a player (<see cref="AddMark"/>).</summary>
+    std::vector<MCMapMark> _Marks;
 };

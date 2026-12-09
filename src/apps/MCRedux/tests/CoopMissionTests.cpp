@@ -1,0 +1,253 @@
+#include "stdafx.h"
+#include "MCTest.h"
+#include "MCTestGuest.h"
+#include "ScreenInput.h"
+#include "TestGame.h"
+#include "iface/MCBattleModel.h"
+#include "iface/MCInterfaceTypes.h"
+#include "iface/MCTacticalInterface.h"
+#include "linkup/MCFidpPlayer.h"
+#include "linkup/MCSessionManager.h"
+#include "logistics/MCCoopSession.h"
+#include "main/MCMissionGlobals.h"
+#include "mission/MCCoopMission.h"
+#include "mission/MCScenario.h"
+#include "network/MCMatchFeatures.h"
+#include "network/MCMultiPlayer.h"
+#include "object/MCMover.h"
+#include "platform/MCInput.h"
+#include "terrain/MCMinimap.h"
+#include "vfx/MCVfx.h"
+
+// Port-only (Redux HD; the workspace's SPEC-coop.md, "In the mission" and "Pause, ending early and marks"): a co-op
+// mission's own controls where one game shows them: the strikes' chat lines, a mark's life and its look on the
+// minimap, and the gate on the host's pause. Two and three games playing them together, over a co-op load, are
+// CoopTests.cpp's ("pause, mark, strike and abort", "three co-op games").
+
+namespace
+{
+    /// <summary>A frame of the game's pace.</summary>
+    constexpr float FrameSeconds = 1.0f / 15.0f;
+    /// <summary>Frames for the battle's layers to settle (a style made, laid out, drawn).</summary>
+    constexpr int32_t SettleFrames = 3;
+    /// <summary>The most frames the battle's start-up takes.</summary>
+    constexpr int32_t MostStartFrames = 200;
+    /// <summary>The player's first 'Mech in mission 1 (part 0x200).</summary>
+    constexpr int32_t PlayerMechPart = 0x200;
+    /// <summary>The co-op players' numbers whose marks the minimap test shows: three players'.</summary>
+    constexpr int32_t MarkedPlayers = 3;
+    /// <summary>How far apart, in the world's units, the minimap test's marks are made (a few of its pixels), the middle one's at the player's first 'Mech.</summary>
+    constexpr float MarkSpacing = 400.0f;
+
+    /// <summary>Runs <paramref name="frames"/> frames of the game's pace.</summary>
+    void Frames(int32_t frames)
+    {
+        for (int32_t frame = 0; frame < frames; frame++)
+        {
+            MCTestGame::RunFrame(FrameSeconds);
+        }
+    }
+
+    /// <summary>Mission 1 booted in <paramref name="style"/>, its start-up over (single player's).</summary>
+    void StartMissionOne(MCInterfaceStyle style)
+    {
+        MCTestGame::BootOptions.Started = [style] { GInterfaceStyle = std::to_underlying(style); };
+        REQUIRE(MCTestGame::StartMission(1));
+        MCTestGame::ParkCursor();
+
+        for (int32_t frame = 0; frame < MostStartFrames && (Scenario()->StartingUp || Turn <= Scenario()->StartUpTurns);
+             frame++)
+        {
+            MCTestGame::RunFrame(FrameSeconds);
+        }
+
+        REQUIRE(!Scenario()->StartingUp);
+        REQUIRE(Turn > Scenario()->StartUpTurns);
+    }
+
+    /// <summary>The minimap's objects as drawn now onto a canvas of its pane: the canvas.</summary>
+    std::shared_ptr<MCWindow> DrawnMinimap()
+    {
+        MCMinimap& minimap = TacticalInterface()->Battle().Minimap();
+        const MCPane kept = minimap.MapPane;
+        const std::shared_ptr<MCWindow> canvas = MCWindow::Make(kept.X1 + 1, kept.Y1 + 1);
+        const bool lit = MCMinimap::MarkersLit;
+        MCMinimap::MarkersLit = false;
+        minimap.MapPane = MCPane{canvas, kept.X0, kept.Y0, kept.X1, kept.Y1};
+        minimap.DrawObjects();
+        minimap.MapPane = kept;
+        MCMinimap::MarkersLit = lit;
+        return canvas;
+    }
+
+    /// <summary>How many of the minimap's pixels, drawn now, are each marked player's colour.</summary>
+    std::array<size_t, MarkedPlayers> MarkPixels()
+    {
+        const std::shared_ptr<MCWindow> canvas = DrawnMinimap();
+        std::array<size_t, MarkedPlayers> pixels{};
+
+        for (int32_t player = 0; player < MarkedPlayers; player++)
+        {
+            pixels[static_cast<size_t>(player)] =
+                static_cast<size_t>(std::ranges::count(canvas->Bytes(), MCCoopMission::MarkColor(player)));
+        }
+
+        return pixels;
+    }
+}
+
+/// <summary>
+/// The chat's line for a strike from the players' pool names its caller and the strike, each of CallArtillery's types
+/// (a match's 4-7 the same kinds); none for another type.
+/// </summary>
+TEST_CASE("co-op: a strike's chat line names its caller and the strike")
+{
+    CHECK_EQ(MCCoopMission::StrikeLine("TALON", 0), "TALON called a small artillery strike.");
+    CHECK_EQ(MCCoopMission::StrikeLine("TALON", 1), "TALON called a large artillery strike.");
+    CHECK_EQ(MCCoopMission::StrikeLine("TALON", 2), "TALON called a sensor probe.");
+    CHECK_EQ(MCCoopMission::StrikeLine("TALON", 3), "TALON called a camera drone.");
+    CHECK_EQ(MCCoopMission::StrikeLine("ACE%%", 6), "ACE%% called a sensor probe.");
+    CHECK_EQ(MCCoopMission::StrikeLine("TALON", 8), "");
+    CHECK_EQ(MCCoopMission::StrikeLine("TALON", -1), "");
+}
+
+/// <summary>
+/// A mark shows for a few seconds: its ring closes in on its spot over its first moments, then holds, and is gone at
+/// its life's end. The battle model keeps a player's last mark only, and drops those past their life.
+/// </summary>
+TEST_CASE("co-op: a mark's ring closes in, then holds until its few seconds end")
+{
+    using namespace std::chrono_literals;
+    const int32_t first = MCCoopMission::MarkRing(0ms);
+    const int32_t closing = MCCoopMission::MarkRing(250ms);
+    const int32_t held = MCCoopMission::MarkRing(1s);
+    CHECK(first > closing);
+    CHECK(closing > held);
+    CHECK(held > 0);
+    CHECK_EQ(MCCoopMission::MarkRing(MCBattleModel::MarkLife - 1ms), held);
+    CHECK_EQ(MCCoopMission::MarkRing(MCBattleModel::MarkLife), 0);
+
+    MCBattleModel battle;
+    const auto now = std::chrono::steady_clock::now();
+    battle.AddMark({.X = 1.0f, .Y = 2.0f, .PlayerNumber = 0, .Made = now - 4s});
+    battle.AddMark({.X = 3.0f, .Y = 4.0f, .PlayerNumber = 1, .Made = now - 1s});
+    battle.AddMark({.X = 5.0f, .Y = 6.0f, .PlayerNumber = 0, .Made = now});
+    REQUIRE_EQ(battle.MarksAt(now).size(), size_t{2});
+    CHECK_EQ(battle.MarksAt(now)[0].PlayerNumber, 1);
+    CHECK_EQ(battle.MarksAt(now)[1].X, 5.0f);
+    CHECK_EQ(battle.MarksAt(now + MCBattleModel::MarkLife - 1s).size(), size_t{1});
+    CHECK(battle.MarksAt(now + MCBattleModel::MarkLife).empty());
+}
+
+/// <summary>
+/// The co-op host's pause waits until every game has loaded the mission (its start sent to every game, the start-up
+/// over), and is the host's alone: a guest's game can't pause it. Marks are a seated player's, in a co-op mission every
+/// game has loaded.
+/// No frame runs with the session up: mission 1 is single player's load, which a co-op host's updates can't carry.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host's pause is refused until every game has loaded the mission")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view HostName = "BOB";
+    constexpr std::string_view HostKey = "bob-seat-key";
+    constexpr int32_t Places = 3;
+    StartMissionOne(MCInterfaceStyle::Classic);
+    CHECK(!MCCoopMission::CanPause());
+    CHECK(!MCCoopMission::CanMark());
+
+    const std::shared_ptr<MCMultiPlayer> game = MCTestGuest::HostMatch("29171", HostName, "COOPMISSION", Places);
+    REQUIRE(game != nullptr);
+    MCSetMatchFeaturesInForce(MCMatchFeature::Coop);
+    game->CoopSession = std::make_shared<MCCoopSession>();
+    REQUIRE(game->CoopSession->Campaign.Seat(HostKey, HostName, game->SessionManager->MyPlayer()->Id).has_value());
+
+    // Not every game has loaded it: refused, and no mark yet.
+    game->InMission = false;
+    CHECK(!MCCoopMission::CanPause());
+    CHECK(!MCCoopMission::CanMark());
+
+    // Every game has: the host's, and a seated player's mark.
+    game->InMission = true;
+    CHECK(MCCoopMission::CanPause());
+    CHECK(MCCoopMission::CanMark());
+
+    // Never a guest's.
+    game->IsServer = 0;
+    CHECK(!MCCoopMission::CanPause());
+    game->IsServer = 1;
+
+    // Outside co-op: neither.
+    MCSetMatchFeaturesInForce(0);
+    CHECK(!MCCoopMission::CanPause());
+    CHECK(!MCCoopMission::CanMark());
+}
+
+/// <summary>
+/// Each player's mark shows on the minimap in their colour, a ring and a dot, in both styles, three players' at once
+/// in three colours, until its few seconds end; outside a co-op mission X marks nothing.
+/// </summary>
+TEST_CASE_ISOLATED("game: each co-op player's mark shows on the minimap in their colour for a few seconds")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartMissionOne(MCInterfaceStyle::Modern);
+    const std::shared_ptr<MCMover> mech = GetMoverFromPartId(PlayerMechPart);
+    REQUIRE(mech != nullptr);
+    std::set<uint8_t> colours;
+
+    for (int32_t player = 0; player < MarkedPlayers; player++)
+    {
+        colours.insert(MCCoopMission::MarkColor(player));
+    }
+
+    CHECK_EQ(colours.size(), static_cast<size_t>(MarkedPlayers));
+    MCBattleModel& battle = TacticalInterface()->Battle();
+
+    for (const MCInterfaceStyle style : {MCInterfaceStyle::Modern, MCInterfaceStyle::Classic})
+    {
+        MCTest::Scope scope(style == MCInterfaceStyle::Modern ? "MODERN" : "CLASSIC");
+        TacticalInterface()->SetStyle(style);
+        Frames(SettleFrames);
+        battle.ClearMarks();
+        const std::array<size_t, MarkedPlayers> before = MarkPixels();
+        const auto now = std::chrono::steady_clock::now();
+
+        for (int32_t player = 0; player < MarkedPlayers; player++)
+        {
+            battle.AddMark({.X = mech->GetPosition().X + static_cast<float>(player - 1) * MarkSpacing,
+                            .Y = mech->GetPosition().Y,
+                            .PlayerNumber = player,
+                            .Made = now});
+        }
+
+        const std::array<size_t, MarkedPlayers> marked = MarkPixels();
+
+        for (size_t player = 0; player < before.size(); player++)
+        {
+            CHECK(marked[player] > before[player]);
+        }
+
+        // Their few seconds over: gone.
+        for (int32_t player = 0; player < MarkedPlayers; player++)
+        {
+            battle.AddMark({.X = mech->GetPosition().X,
+                            .Y = mech->GetPosition().Y,
+                            .PlayerNumber = player,
+                            .Made = now - MCBattleModel::MarkLife});
+        }
+
+        CHECK(MarkPixels() == before);
+    }
+
+    // Single player's: X marks nothing.
+    MCScreenInput::RealKey(SDL_SCANCODE_X);
+    Frames(1);
+    CHECK(battle.MarksAt(std::chrono::steady_clock::now()).empty());
+}

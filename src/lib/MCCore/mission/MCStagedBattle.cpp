@@ -578,35 +578,13 @@ volley 2545:5
     }
 
     /// <summary>
-    /// The spot nearest <paramref name="point"/> (itself first, then rings RingMeters apart out to
-    /// <paramref name="meters"/>) that is open ground level with <paramref name="level"/>; the point itself if none.
+    /// The spot nearest <paramref name="point"/> out to <paramref name="meters"/> (MCNearestSpot) that is open ground
+    /// level with <paramref name="level"/>; the point itself if none.
     /// </summary>
     MCVector3D NearestOpenAndLevel(const MCVector3D& point, float level, float meters)
     {
-        constexpr float RingMeters = 5.0f;
-        constexpr int32_t RingSpots = 24;
-
-        if (OpenAndLevel(point, level))
-        {
-            return point;
-        }
-
-        for (float ring = RingMeters; ring <= meters; ring += RingMeters)
-        {
-            for (int32_t i = 0; i < RingSpots; ++i)
-            {
-                const float turn = static_cast<float>(i) * 2.0f * std::numbers::pi_v<float> / RingSpots;
-                const MCVector3D spot(point.X + std::cos(turn) * ring * WorldUnitsPerMeter,
-                                      point.Y + std::sin(turn) * ring * WorldUnitsPerMeter, point.Z);
-
-                if (OpenAndLevel(spot, level))
-                {
-                    return spot;
-                }
-            }
-        }
-
-        return point;
+        return MCNearestSpot(point, meters, [level](const MCVector3D& spot) { return OpenAndLevel(spot, level); })
+            .value_or(point);
     }
 
     /// <summary>

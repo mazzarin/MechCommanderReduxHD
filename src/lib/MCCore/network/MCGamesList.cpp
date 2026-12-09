@@ -4,6 +4,7 @@
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
 #include "main/MCUpdater.h"
+#include "network/MCCoopListing.h"
 #include "network/MCInternetGame.h"
 #include "network/MCMcoRooms.h"
 #include "network/MCMcoSwitch.h"
@@ -67,6 +68,10 @@ namespace
     constexpr std::string_view OpenText = "Open";
     constexpr std::string_view FullText = "Full";
     constexpr std::string_view LockedText = "Locked";
+    /// <summary>Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op room's, open, locked or full.</summary>
+    constexpr std::string_view CoopOpenText = "Co-op, open";
+    constexpr std::string_view CoopLockedText = "Co-op, locked";
+    constexpr std::string_view CoopFullText = "Co-op, full";
     /// <summary>MCO's rooms' keys, kept apart from the service's codes.</summary>
     constexpr std::string_view McoKeyPrefix = "mco:";
     /// <summary>A private game's key in the list, never a code (which joins it): its key on the service's list.</summary>
@@ -199,7 +204,12 @@ std::string MCListedGame::NowText() const
 
     if (Full())
     {
-        return std::string(FullText);
+        return std::string(Coop.has_value() ? CoopFullText : FullText);
+    }
+
+    if (Coop.has_value())
+    {
+        return std::string(Locked ? CoopLockedText : CoopOpenText);
     }
 
     return std::string(Locked ? LockedText : OpenText);
@@ -417,7 +427,11 @@ bool MCGamesList::ReadLanGames()
                               .Name = session->Name,
                               .Max = static_cast<int32_t>(session->SessionDesc.dwMaxPlayers),
                               .InBattle = (session->SessionDesc.dwFlags &
-                                           (DPSESSION_NEWPLAYERSDISABLED | DPSESSION_JOINDISABLED)) != 0};
+                                           (DPSESSION_NEWPLAYERSDISABLED | DPSESSION_JOINDISABLED)) != 0,
+                              // Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op room's, from
+                              // the words its host's session says it in.
+                              .Coop = MCCoopListings::FromLan(
+                                  {.Mark = session->SessionDesc.dwUser1, .Facts = session->SessionDesc.dwUser2})};
 
             for (const std::shared_ptr<MCFidpPlayer>& player : players)
             {
@@ -463,7 +477,8 @@ bool MCGamesList::ReadInternetGames()
                              .BattleSeconds = listed.BattleSeconds,
                              .NeedsNewer = NewerThan(listed.Version, ours),
                              .Locked = listed.Private,
-                             .Private = listed.Private});
+                             .Private = listed.Private,
+                             .Coop = listed.Coop});
         }
     }
 

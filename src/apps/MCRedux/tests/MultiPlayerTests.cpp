@@ -37,6 +37,7 @@
 #include "object/MCCommander.h"
 #include "object/MCForces.h"
 #include "object/MCBattleMech.h"
+#include "object/MCMechGameSystem.h"
 #include "object/MCEffectSystem.h"
 #include "object/MCFire.h"
 #include "object/MCMasterComponent.h"
@@ -184,6 +185,20 @@ TEST_CASE("network: each world-state chunk packs into its word and unpacks to th
     strike.Param2 = -1;
     CHECK_EQ(RoundTrip(strike).Param2, -1);
 
+    // Port-only (Redux HD; co-op): a computer commander's strike, a co-op mission's script's, has a type of its own:
+    // the Clans' 11, the Inner Sphere's 10. Older builds, which never play co-op, drop both.
+    CHECK_EQ(MCWorldStateChunk::ArtilleryCommander(MCWorldStateChunk::Artillery + 3), 3);
+    CHECK_EQ(MCWorldStateChunk::ArtilleryCommander(MCWorldStateChunk::LastComputerArtillery),
+             MCForces::ComputerCommander(MCForces::ClanId));
+    CHECK_EQ(MCWorldStateChunk::ArtilleryCommander(MCWorldStateChunk::ComputerArtillery),
+             MCForces::ComputerCommander(MCForces::InnerSphereId));
+    CHECK_EQ(MCWorldStateChunk::ArtilleryCommander(MCWorldStateChunk::MissionScriptMessage), -1);
+    strike.Type = MCWorldStateChunk::LastComputerArtillery;
+    strike.Param2 = 30;
+    received = RoundTrip(strike);
+    CHECK_EQ(strike.Data, 11u | (200u << 4) | (100u << 14) | (31u << 24) | (6u << 29));
+    CHECK(received.EqualTo(strike));
+
     MCWorldStateChunk script;
     script.BuildMissionScriptMessage(200, -1234);
     received = RoundTrip(script);
@@ -224,6 +239,50 @@ TEST_CASE("network: a weapon hit on a mover packs its damage in quarter points a
     received.Unpack();
     CHECK(received.EqualTo(hit) != 0);
     CHECK_EQ(received.Damage, 12.25f);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op host's critical hit travels among its weapon hits
+/// as target type 3: its critical space at bits 2-5, its body location at 6-9, the mover's roster index at 10-19, the
+/// roster's last index included; it carries no damage.
+/// </summary>
+TEST_CASE("network: a co-op critical hit packs its space, location and roster index among the weapon hits, an ejection "
+          "its flag")
+{
+    MCTestContextScope scope;
+    MCMultiPlayer& game = InstallGame(scope);
+    constexpr int32_t lastMover = MCMultiPlayer::MaxMovers - 1;
+    constexpr int32_t location = MechLeftTorso;
+
+    MCWeaponHitChunk hit = EmptyWeaponHitChunk();
+    hit.BuildCriticalHit(lastMover, location, MCBattleMech::DestroyedSpace);
+    CHECK_EQ(game.AddWeaponHitChunk(hit), 1);
+    CHECK_EQ(hit.Data, 3u | (15u << 2) | (2u << 6) | (255u << 10));
+
+    MCWeaponHitChunk received = EmptyWeaponHitChunk();
+    received.Data = hit.Data;
+    received.Unpack();
+    CHECK(received.EqualTo(hit) != 0);
+    CHECK_EQ(received.TargetType, MCWeaponHitChunk::CriticalHit);
+    CHECK_EQ(received.TargetId, lastMover);
+    CHECK_EQ(static_cast<int32_t>(received.HitLocation), location);
+    CHECK_EQ(static_cast<int32_t>(received.CriticalSpace), MCBattleMech::DestroyedSpace);
+    CHECK_EQ(received.Damage, 0.0f);
+    CHECK_EQ(received.Ejection, 0);
+
+    MCWeaponHitChunk ejection = EmptyWeaponHitChunk();
+    ejection.BuildEjection(lastMover);
+    CHECK_EQ(game.AddWeaponHitChunk(ejection), 2);
+    CHECK_EQ(ejection.Data, 3u | (255u << 10) | (1u << 20));
+
+    MCWeaponHitChunk ejected = EmptyWeaponHitChunk();
+    ejected.Data = ejection.Data;
+    ejected.Unpack();
+    CHECK(ejected.EqualTo(ejection) != 0);
+    CHECK(ejected.EqualTo(hit) == 0);
+    CHECK_EQ(ejected.TargetType, MCWeaponHitChunk::CriticalHit);
+    CHECK_EQ(ejected.TargetId, lastMover);
+    CHECK_EQ(ejected.Ejection, 1);
 }
 
 /// <summary>
@@ -543,6 +602,57 @@ TEST_CASE("network: chunks queue in order, world events tallied by type, hits ta
     game.ResetForNewGame();
     CHECK(game.WorldStateChunks.empty());
     CHECK(game.WeaponHitChunks.empty());
+}
+
+/// <summary>
+/// A world update of more chunks than one message holds goes in pages of 125, in order, each a world-state update as
+/// every game reads one: its count at byte 8 and its chunks from byte 10, within the 0x200 bytes a message carries. The
+/// original sent the whole queue in one update, whose chunks past the 125th were lost (and at 256, every one).
+/// </summary>
+TEST_CASE("network: a world update of more chunks than a message holds goes in pages of 125, each read as before")
+{
+    constexpr size_t ChunkOffset = 10;
+    constexpr int32_t Mines = 300;
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    scope.Context().SetScenario(std::make_unique<MCScenario>());
+    MCMultiPlayer& game = InstallGame(scope);
+    REQUIRE_EQ(game.Start(), 0);
+
+    for (int32_t i = 0; i < Mines; i++)
+    {
+        game.AddMineChunk(i % 100, i / 100, 0, 1, 0);
+    }
+
+    game.AddMissionScriptMessageChunk(3, 9);
+    const std::vector<uint32_t> queued = game.WorldStateChunks;
+    REQUIRE_EQ(game.SendWorldStateUpdate(), 0);
+    std::vector<size_t> counts;
+    std::vector<uint32_t> received;
+
+    // Unnumbered in no session yet, the game's session manager keeps what it sends to everyone.
+    for (const std::shared_ptr<MCFidpMessage>& message : game.SessionManager->PreIDGroupMessages)
+    {
+        const std::span<const uint8_t> bytes = message->Bytes();
+        CHECK_EQ(message->Type(), std::to_underlying(MCMPMessageType::WorldStateUpdate));
+        REQUIRE(bytes.size() > ChunkOffset);
+        CHECK(bytes.size() <= MCMultiPlayer::MaxWireMessage);
+        const size_t count = bytes[8];
+        REQUIRE_EQ(bytes.size(), ChunkOffset + count * sizeof(uint32_t));
+        counts.push_back(count);
+
+        for (size_t i = 0; i < count; i++)
+        {
+            uint32_t chunk = 0;
+            std::memcpy(&chunk, bytes.data() + ChunkOffset + i * sizeof(uint32_t), sizeof(chunk));
+            received.push_back(chunk);
+        }
+    }
+
+    CHECK(counts == std::vector<size_t>({125, 125, 51}));
+    CHECK(received == queued);
+    CHECK(game.WorldStateChunks.empty());
+    CHECK_EQ(game.WorldStateChunkTally[MCWorldStateChunk::Mine], 0);
 }
 
 /// <summary>The multiplayer game is a context system: absent in a single-player game, a scope's own while it lasts.</summary>
@@ -1906,6 +2016,55 @@ TEST_CASE("network: a critical hit on an empty critical space hits no item")
     CHECK_EQ(mech->Body[0].DamageState, 0);
 }
 
+namespace
+{
+    /// <summary>A mech that notes the items its hits reach.</summary>
+    class ItemHitMech : public FakeMover
+    {
+    public:
+        int HitInventoryItem(int32_t itemIndex, int) override
+        {
+            ItemsHit(itemIndex);
+            return 0;
+        }
+
+        MCMock::Calls<int32_t> ItemsHit;
+    };
+}
+
+/// <summary>
+/// OB-279: a critical hit the server sends marks its space hit on a guest's game, as the server's marks it, so the
+/// location's destruction after hits the item there once on both (the original hit it again on the guest's alone).
+/// </summary>
+TEST_CASE("network: a critical hit from the server marks its space, and the location's destruction skips its item")
+{
+    ClientGame client;
+    constexpr int32_t item = 3;
+    constexpr int32_t space = 1;
+    const auto mech = std::make_shared<ItemHitMech>();
+    mech->Inventory.resize(item + 1);
+    mech->Body.resize(NumMechBodyLocations);
+    std::vector<MCCriticalSpace>& head = mech->Body[MechHead].CriticalSpaces;
+    head.resize(static_cast<size_t>(NumLocationCriticalSpaces[MechHead]));
+
+    for (MCCriticalSpace& empty : head)
+    {
+        empty.InventoryID = 0xff;
+    }
+
+    head[space].InventoryID = item;
+    const std::array<uint8_t, 1> chunk{static_cast<uint8_t>(MechHead * MCMover::CriticalSpacesPerLocation + space)};
+    mech->AddCriticalHitChunks(1, chunk);
+    mech->UpdateCriticalHitChunks(1);
+    CHECK(head[space].Hit != 0);
+    REQUIRE_EQ(mech->ItemsHit.Count(), 1u);
+    CHECK_EQ(std::get<0>(mech->ItemsHit.At(0)), item);
+
+    mech->DestroyBodyLocation(MechHead);
+    CHECK_EQ(mech->Body[MechHead].DamageState, 2);
+    CHECK_EQ(mech->ItemsHit.Count(), 1u);
+}
+
 /// <summary>
 /// A player checks in only for itself: a check-in naming a check-in id the sender doesn't have is dropped (issue #25:
 /// the original wrote any id 0-5, or past the table, into the server's check-in list).
@@ -2760,6 +2919,26 @@ TEST_CASE("network: a map's needs and each game's features ride after the rules,
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The room and the door"): a co-op room needs co-op and the units'
+/// features it relies on (more units, the computer's units, an allied side, more turrets) of every game, said in its
+/// room packet's Needs as any map's; a game lacking any of them is told the match's CO-OP alone, which stands for them
+/// all.
+/// </summary>
+TEST_CASE("network: a co-op room needs co-op and the units' features it relies on, told as CO-OP alone")
+{
+    CHECK_EQ(MCCoopNeeds, MCMatchFeature::Coop | MCMatchFeature::MoreUnits | MCMatchFeature::ComputerUnits |
+                              MCMatchFeature::AlliedSide | MCMatchFeature::ManyTurrets);
+    CHECK_EQ(MCMatchNeedsOf(MCNeedsWords(MCCoopNeeds)).Features, MCCoopNeeds);
+    CHECK_EQ(MCNeedsWords(MCMatchFeature::Coop), std::string("Coop"));
+    CHECK((MCFeatureRows(MCCoopNeeds) == std::vector<std::string>{"CO-OP"}));
+    CHECK((MCFeatureRows(MCMatchFeature::Coop) == std::vector<std::string>{"CO-OP"}));
+    CHECK((MCFeatureRows(MCMatchFeature::CoopRelies) == std::vector<std::string>{"TURRETS", "UNITS"}));
+    CHECK((MCFeatureRows(MCCoopNeeds | MCMatchFeature::WeatherPlay) == std::vector<std::string>{"WEATHER", "CO-OP"}));
+    CHECK_EQ(MCRefusedText("CO-OP"),
+             std::string("YOUR GAME DOESN'T HAVE THIS MATCH'S CO-OP. UPDATE YOUR GAME TO JOIN."));
+}
+
+/// <summary>
 /// Port: a launcher's -matchweather, -matchtime and -matchbraking set the match's options, any of them "mission" (or
 /// braking "prefs") for its choice without, in any case; a value that is none of a flag's changes nothing.
 /// </summary>
@@ -3118,7 +3297,8 @@ TEST_CASE("network: the weather's play and the night lights are needs a game has
     CHECK(MCIsPluralRow("UNITS"));
     CHECK(!MCIsPluralRow("SENSORS"));
 
-    CHECK_EQ(MCMatchNeedsOf(MCNeedsWords(MCMatchFeature::Supported)).Features, MCMatchFeature::MapNeeds);
+    CHECK_EQ(MCMatchNeedsOf(MCNeedsWords(MCMatchFeature::Supported)).Features,
+             MCMatchFeature::Supported & ~MCMatchFeature::RematchAll);
     CHECK_EQ(MCNeedsWords(MCMatchFeature::WeatherPlay | (1u << 30)), std::string("WeatherPlay"));
     CHECK(MCNeedsWords(0).empty());
     CHECK((MCMatchNeedsOf("weatherplay NIGHTLIGHTS").Features == environment));

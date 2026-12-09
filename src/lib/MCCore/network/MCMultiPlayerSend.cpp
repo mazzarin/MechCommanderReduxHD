@@ -8,9 +8,15 @@
 #include "linkup/MCFidpMessage.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCCoopSession.h"
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCTelemetry.h"
+#include "mission/MCCoopIds.h"
+#include "mission/MCScenario.h"
+#include "network/MCCoopDrift.h"
+#include "network/MCCoopMessages.h"
+#include "network/MCCoopSeatMessages.h"
 #include "network/MCGameDataHash.h"
 #include "network/MCMoreUnitsMessages.h"
 #include "network/MCWideMoverMessages.h"
@@ -23,12 +29,39 @@
 #include "object/MCTurret.h"
 #include "sprite/MCMechStops.h"
 
+#include <bit>
+#include <numeric>
+#include <utility>
+
 // The multiplayer game's sends: the session messages (chat, check-in, setup, the scenario's start and end), the
 // players' orders, and the server's updates of movers, turrets, weapons and the world, each packed into the message
 // buffer.
 
 namespace
 {
+    /// <summary>Where CoopChangeOf puts whether a train car's train stands, and the speed it drives toward.</summary>
+    constexpr uint64_t CarStandsBit = 1u << 8;
+    constexpr uint32_t CarDesiredSpeedShift = 32;
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): what of a unit's state beside its status a co-op host
+    /// resends as it changes (MCMultiPlayer::SendCoopChanges): a mover's pilot's status; a train car's (the units with a
+    /// place) flags, whether its train stands and the speed the train drives toward, the host's game alone deciding the
+    /// first two and its stops for a collision, and a guest's having the third from the script's effect a moment apart.
+    /// </summary>
+    uint64_t CoopChangeOf(const MCCoopUnitState& state)
+    {
+        if (state.Place.size() != MCCoopMaxPlace)
+        {
+            return static_cast<uint32_t>(state.PilotStatus);
+        }
+
+        const float speed = state.Place[static_cast<size_t>(MCCoopPlace::Speed)];
+        const float desired = state.Place[static_cast<size_t>(MCCoopPlace::DesiredSpeed)];
+        return state.DamageStates.front() | (speed == 0.0f ? CarStandsBit : 0) |
+               static_cast<uint64_t>(std::bit_cast<uint32_t>(desired)) << CarDesiredSpeedShift;
+    }
+
     /// <summary>scenarioTime of a client's next player update to the server.</summary>
     /// <remarks>Original behaviour: a file static, so it carries over from one game to the next.</remarks>
     float NextPlayerUpdateTime = 0.0f;
@@ -37,6 +70,13 @@ namespace
     constexpr int32_t MoverFireChunksPerMessage = 0x77;
     /// <summary>The most weapon-hit chunks one update message holds.</summary>
     constexpr size_t HitChunksPerMessage = 0x7d;
+    /// <summary>Where a world-state update's chunks start: past the header, their count and a byte none reads.</summary>
+    constexpr size_t WorldStateChunkOffset = 10;
+    /// <summary>The most world-state chunks one update message holds.</summary>
+    constexpr size_t WorldStateChunksPerMessage = 0x7d;
+    static_assert(WorldStateChunkOffset + WorldStateChunksPerMessage * sizeof(uint32_t) <=
+                      MCMultiPlayer::MaxWireMessage,
+                  "a world-state update's page fits in a message");
 
     /// <summary>Writes <paramref name="value"/> at <paramref name="offset"/> of <paramref name="buffer"/>.</summary>
     template <class T> void Put(std::span<uint8_t> buffer, size_t offset, const T& value)
@@ -104,6 +144,8 @@ namespace
     {
         for (const std::vector<uint8_t>& message : messages)
         {
+            Assert(message.size() <= game.MsgBuffer.size(), static_cast<int32_t>(message.size()),
+                   " SendEach: a message longer than the buffer ");
             std::ranges::copy(message, game.MsgBuffer.begin());
 
             if (guaranteed)
@@ -115,6 +157,17 @@ namespace
                 game.SessionManager->BroadcastMessage(game.Outgoing(message.size()));
             }
         }
+    }
+
+    /// <summary>
+    /// Whether a thing not found this round (<paramref name="differs"/>) is asked for: on its second round running, the
+    /// first perhaps a change still on its way. <paramref name="last"/> keeps whether it differed and isn't asked yet.
+    /// </summary>
+    template <class Flag> bool AskOnSecond(Flag& last, bool differs)
+    {
+        const bool ask = differs && last;
+        last = differs && !ask;
+        return ask;
     }
 
     /// <summary>A mover's byte in the start-scenario message: 1 when its pilot escapes by ejecting.</summary>
@@ -143,17 +196,21 @@ std::span<uint8_t> MCMultiPlayer::Outgoing(size_t size)
 {
     uint16_t header = 0;
     std::memcpy(&header, MsgBuffer.data(), sizeof(header));
+    const auto type = static_cast<MCMPMessageType>(header & FIMSG_TYPE_MASK);
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op mission's messages, and its start, name it.
+    if ((MCCoopInMission(type) || type == MCMPMessageType::StartScenario) && MCCoopIds::InForce())
+    {
+        header = MCCoopTagged(header, CoopMission);
+        std::memcpy(MsgBuffer.data(), &header, sizeof(header));
+    }
+
     MCTelemetry::MessageOut(header & FIMSG_TYPE_MASK, size);
     return std::span(MsgBuffer).first(size);
 }
 
-int32_t MCMultiPlayer::SendChat(uint32_t toID, std::string_view text, MCChatKind kind)
+uint32_t MCMultiPlayer::BuildChat(uint32_t toID, std::string_view text, MCChatKind kind)
 {
-    if (SessionManager == nullptr)
-    {
-        return -1;
-    }
-
     constexpr size_t textOffset = sizeof(MCMPChatMessage);
     text = text.substr(0, MsgBufferSize - textOffset - 1 - MCChatTrailerSize);
     StartGuaranteedMessage(MCMPMessageType::Chat);
@@ -164,19 +221,45 @@ int32_t MCMultiPlayer::SendChat(uint32_t toID, std::string_view text, MCChatKind
     // Port-only (Redux HD): the line's kind after its NUL (MCChatKind), which every receiver's text ends before.
     MsgBuffer[end + 1] = MCChatTrailerMark;
     MsgBuffer[end + 2] = static_cast<uint8_t>(kind);
-    const auto size = static_cast<uint32_t>(end + 1 + MCChatTrailerSize);
+    return static_cast<uint32_t>(end + 1 + MCChatTrailerSize);
+}
+
+void MCMultiPlayer::ShowBuiltChat(uint32_t size)
+{
+    const uint32_t myID = SessionManager->MyPlayer()->Id;
+    MCFidpMessage message(myID, 0x200);
+    message.FromID = myID;
+    message.SetMessageBuffer(Built(size));
+    ChatCallback(message);
+}
+
+int32_t MCMultiPlayer::SendChat(uint32_t toID, std::string_view text, MCChatKind kind)
+{
+    if (SessionManager == nullptr)
+    {
+        return -1;
+    }
+
+    const uint32_t size = BuildChat(toID, text, kind);
     SessionManager->SendMessageToGroup(toID, Outgoing(size));
 
     if (HandleOwnMessages)
     {
-        const uint32_t myID = SessionManager->MyPlayer()->Id;
-        MCFidpMessage message(myID, 0x200);
-        message.FromID = myID;
-        message.SetMessageBuffer(Built(size));
-        ChatCallback(message);
+        ShowBuiltChat(size);
     }
 
     return 0;
+}
+
+void MCMultiPlayer::ShowChat(std::string_view text, MCChatKind kind)
+{
+    if (SessionManager == nullptr || SessionManager->MyPlayer() == nullptr)
+    {
+        SDL_Log("MCMultiPlayer: chat line not shown, no session: %.*s", static_cast<int>(text.size()), text.data());
+        return;
+    }
+
+    ShowBuiltChat(BuildChat(0, text, kind));
 }
 
 int32_t MCMultiPlayer::SendPlayerRules()
@@ -378,6 +461,15 @@ int32_t MCMultiPlayer::SendStartScenario(std::span<const int32_t> playerValues, 
 {
     // Port: the rules first, so that every player plays the scenario by them from its start.
     SendMatchRules();
+
+    // Port-only (Redux HD): a co-op mission is the next one, its check from its start.
+    if (MCCoopIds::InForce())
+    {
+        CoopMission = (CoopMission + 1) & MCCoopMissionBits;
+        CoopCheck = {};
+        CoopDropSent.reset();
+    }
+
     constexpr size_t nameOffset = sizeof(MCMPStartScenarioMessage);
     auto start = StartGuaranteedMessage<MCMPStartScenarioMessage>(MCMPMessageType::StartScenario);
     const size_t numValues =
@@ -420,8 +512,371 @@ int32_t MCMultiPlayer::SendStartScenario(std::span<const int32_t> playerValues, 
     return 0;
 }
 
+void MCMultiPlayer::SendCoopEffects()
+{
+    const std::vector<MCAblEffect> effects = MCAblEffects::TakeKept();
+
+    if (!effects.empty())
+    {
+        SendEach(*this, MCCoopEffectsMessages(effects), true);
+    }
+}
+
+std::vector<uint32_t> MCMultiPlayer::CoopUnitDigests()
+{
+    std::vector<uint32_t> digests;
+
+    for (size_t i = 0; i < CoopUnitCount(); i++)
+    {
+        const std::optional<MCCoopUnitState> state = CoopUnitState(i);
+        digests.push_back(state.has_value() ? MCCoopUnitDigest(*state) : 0);
+    }
+
+    return digests;
+}
+
+uint64_t MCMultiPlayer::CoopObjectivesDigest()
+{
+    std::vector<uint32_t> statuses;
+    std::vector<uint32_t> types;
+
+    if (Scenario() != nullptr)
+    {
+        const MCObjectiveList& objectives = Scenario()->Objectives;
+
+        for (int32_t i = 0; i < objectives.Count(); i++)
+        {
+            statuses.push_back(objectives.Status(i));
+            types.push_back(objectives.Type(i));
+        }
+    }
+
+    return MCCoopObjectivesDigest(statuses, types);
+}
+
+void MCMultiPlayer::SendCoopDrop(int32_t tons, int32_t units, bool ready)
+{
+    if (CoopDropSent == std::tuple(tons, units, ready))
+    {
+        return;
+    }
+
+    CoopDropSent = std::tuple(tons, units, ready);
+    auto drop = StartGuaranteedMessage<MCMPCoopDropMessage>(MCMPMessageType::CoopDrop);
+    drop.Tons = tons;
+    drop.Units = static_cast<uint8_t>(units);
+    drop.Ready = ready ? 1 : 0;
+    PutMessage(drop);
+    SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPCoopDropMessage)));
+}
+
+namespace
+{
+    /// <summary>Port-only (Redux HD): sends each of <paramref name="messages"/>, built apart, to the server (the room's host).</summary>
+    void SendEachToServer(MCMultiPlayer& game, const std::vector<std::vector<uint8_t>>& messages)
+    {
+        for (const std::vector<uint8_t>& message : messages)
+        {
+            std::ranges::copy(message, game.MsgBuffer.begin());
+            game.SessionManager->SendMessageToServerGuaranteed(game.Outgoing(message.size()));
+        }
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the most of this game's guaranteed
+    /// messages a player may hold unverified when the next piece of a co-op image (a save, a seat's state) goes to it.
+    /// 1998's linkup removes a player holding more than 127, and a late campaign's save passed that in one frame: 450
+    /// bytes a piece, a three-seat save passes 128 pieces at about nine 'Mechs a seat more than START0 deals. A quarter
+    /// of the window is left for the game's own messages. The fan co-op fork (bertbargo1-YES's MechCommanderCoop) found it and waits the same way.
+    /// </summary>
+    constexpr int32_t CoopImageRoom = 96;
+    /// <summary>
+    /// The longest an image waits for one player's room, all its pieces together; the rest then go without waiting for
+    /// it, and the linkup removes a player that stopped answering, as it always has. One budget for the whole image, not
+    /// one a piece, so a player that makes room just in time for each piece (a slow link, or on purpose) can't hold the
+    /// sender's game for the patience times the pieces: minutes for a late campaign's save.
+    /// </summary>
+    constexpr std::chrono::milliseconds CoopImagePatience{5000};
+
+    /// <summary>A player an image's pieces wait for, and how much of its patience is left.</summary>
+    struct MCImageWait
+    {
+        uint32_t Player = 0;
+        std::chrono::steady_clock::duration Left = CoopImagePatience;
+    };
+
+    /// <summary>Where a co-op image's pieces go: one player, or every other player.</summary>
+    enum class MCImageTo : uint8_t
+    {
+        Player,
+        Everyone,
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): sends a co-op image's <paramref name="pieces"/> guaranteed (to <paramref name="player"/>
+    /// for <see cref="MCImageTo::Player"/>), each once the players it goes to have room for it (CoopImageRoom). Each
+    /// player is waited for at most CoopImagePatience in all; once that's spent, it isn't waited for again in this send.
+    /// </summary>
+    void SendImagePaced(MCMultiPlayer& game, const std::vector<std::vector<uint8_t>>& pieces, MCImageTo to,
+                        uint32_t player = 0)
+    {
+        MCSessionManager& manager = *game.SessionManager;
+        std::vector<MCImageWait> waitFor;
+
+        switch (to)
+        {
+            case MCImageTo::Player:
+                waitFor.push_back({.Player = player});
+                break;
+            case MCImageTo::Everyone:
+            {
+                for (const std::shared_ptr<MCFidpPlayer>& other : manager.Players)
+                {
+                    if (other != nullptr && other->Id != manager.MyPlayerID)
+                    {
+                        waitFor.push_back({.Player = other->Id});
+                    }
+                }
+
+                break;
+            }
+        }
+
+        for (const std::vector<uint8_t>& piece : pieces)
+        {
+            for (auto waited = waitFor.begin(); waited != waitFor.end();)
+            {
+                if (manager.WaitForRoom(waited->Player, CoopImageRoom, waited->Left))
+                {
+                    ++waited;
+                    continue;
+                }
+
+                SDL_Log("Co-op: player %u kept more than %d of this game's messages unverified for %lld ms in all: the "
+                        "rest of the image goes without waiting for it",
+                        waited->Player, CoopImageRoom, static_cast<long long>(CoopImagePatience.count()));
+                waited = waitFor.erase(waited);
+            }
+
+            Assert(piece.size() <= game.MsgBuffer.size(), static_cast<int32_t>(piece.size()),
+                   " SendImagePaced: a piece longer than the buffer ");
+            std::ranges::copy(piece, game.MsgBuffer.begin());
+
+            switch (to)
+            {
+                case MCImageTo::Player:
+                    manager.SendMessageToPlayerGuaranteed(player, game.Outgoing(piece.size()), true);
+                    break;
+                case MCImageTo::Everyone:
+                    manager.SendMessageToGroup(0, game.Outgoing(piece.size()));
+                    break;
+            }
+        }
+    }
+}
+
+void MCMultiPlayer::SendCoopSeat(const MCCoopSeatAsk& ask)
+{
+    SendEachToServer(*this, {MCCoopSeatMessage(ask)});
+}
+
+void MCMultiPlayer::SendCoopSeats(const MCCoopSeatTable& table)
+{
+    SendEach(*this, {MCCoopSeatsMessage(table)}, true);
+}
+
+void MCMultiPlayer::SendCoopSave(uint32_t to, const MCCoopImageHead& head, std::span<const uint8_t> save)
+{
+    SendImagePaced(*this, MCCoopImageMessages(MCMPMessageType::CoopSave, head, save), MCImageTo::Player, to);
+}
+
+void MCMultiPlayer::SendCoopSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image)
+{
+    SendImagePaced(*this, MCCoopImageMessages(MCMPMessageType::CoopSeatState, head, image), MCImageTo::Everyone);
+}
+
+void MCMultiPlayer::SendCoopOrder(const MCCoopOrder& order)
+{
+    SendEachToServer(*this, {MCCoopOrderMessage(order)});
+}
+
+void MCMultiPlayer::SendCoopDigest()
+{
+    SendEach(*this, MCCoopDigestMessages(CoopObjectivesDigest(), CoopUnitDigests()), false);
+}
+
+void MCMultiPlayer::MatchCoopDigest()
+{
+    MCCoopCheck& check = CoopCheck;
+
+    for (size_t i = 0; i < check.Matches.size(); i++)
+    {
+        if (check.Matches[i] == MCCoopMatch::Awaited)
+        {
+            const std::optional<MCCoopUnitState> state = CoopUnitState(i);
+            const uint32_t own = state.has_value() ? MCCoopUnitDigest(*state) : 0;
+
+            if (own == check.HostUnits[i])
+            {
+                check.Matches[i] = MCCoopMatch::Found;
+            }
+        }
+    }
+
+    if (check.HostObjectives.has_value() && !check.ObjectivesFound)
+    {
+        check.ObjectivesFound = *check.HostObjectives == CoopObjectivesDigest();
+    }
+}
+
+void MCMultiPlayer::CheckCoopDrift()
+{
+    MCCoopCheck& check = CoopCheck;
+
+    if (!check.RoundEnd.has_value())
+    {
+        return;
+    }
+
+    MatchCoopDigest();
+
+    if (ScenarioTime < *check.RoundEnd)
+    {
+        return;
+    }
+
+    // The round's end: what wasn't found, in two rounds running, is asked for.
+    MCCoopDriftReport report;
+    check.DifferedLast.resize(check.Matches.size());
+
+    for (size_t i = 0; i < check.Matches.size(); i++)
+    {
+        // A unit this round's digest didn't cover (its page lost) starts its two rounds again.
+        if (check.Matches[i] == MCCoopMatch::None)
+        {
+            check.DifferedLast[i] = 0;
+        }
+        else if (AskOnSecond(check.DifferedLast[i], check.Matches[i] == MCCoopMatch::Awaited))
+        {
+            report.Units.push_back(static_cast<uint16_t>(i));
+
+            if (const std::optional<MCCoopUnitState> state = CoopUnitState(i); state.has_value())
+            {
+                SDL_Log("MCMultiPlayer: co-op drift at %.1f s, here %s", ScenarioTime, MCCoopDescribe(*state).c_str());
+            }
+        }
+
+        check.Matches[i] = MCCoopMatch::None;
+    }
+
+    if (check.HostObjectives.has_value())
+    {
+        report.Objectives = AskOnSecond(check.ObjectivesDifferedLast, !check.ObjectivesFound);
+    }
+
+    check.HostObjectives.reset();
+    check.RoundEnd.reset();
+
+    if (!report.Objectives && report.Units.empty())
+    {
+        return;
+    }
+
+    if (!check.Reported)
+    {
+        MCTelemetry::CoopDrift();
+        check.Reported = true;
+    }
+
+    check.Asked += static_cast<uint32_t>(report.Units.size()) + (report.Objectives ? 1 : 0);
+    SendCoopDrift(report);
+}
+
+void MCMultiPlayer::SendCoopDrift(const MCCoopDriftReport& report)
+{
+    for (const std::vector<uint8_t>& message : MCCoopDriftMessages(report))
+    {
+        std::ranges::copy(message, MsgBuffer.begin());
+        SessionManager->SendMessageToServerGuaranteed(Outgoing(message.size()));
+    }
+}
+
+void MCMultiPlayer::SendCoopUnits(std::optional<uint32_t> to, std::span<const uint16_t> indexes)
+{
+    // The hits it holds go first: the states carry them, so a guest that had them after would count them twice (6 Dec's
+    // sweep: 3-5's end, a mech's last hits on a guest after the end's resend).
+    SendHeldUpdates();
+    std::vector<MCCoopUnitState> states;
+
+    for (const uint16_t index : indexes)
+    {
+        if (std::optional<MCCoopUnitState> state = CoopUnitState(index); state.has_value())
+        {
+            states.push_back(std::move(*state));
+        }
+    }
+
+    if (states.empty())
+    {
+        return;
+    }
+
+    if (!to.has_value())
+    {
+        SendEach(*this, MCCoopUnitMessages(states), true);
+        return;
+    }
+
+    for (const std::vector<uint8_t>& message : MCCoopUnitMessages(states))
+    {
+        std::ranges::copy(message, MsgBuffer.begin());
+        SessionManager->SendMessageToPlayerGuaranteed(*to, Outgoing(message.size()), true);
+    }
+}
+
+void MCMultiPlayer::SendCoopChanges()
+{
+    std::vector<uint16_t> changed;
+    CoopCheck.SentStatuses.resize(CoopUnitCount());
+
+    for (size_t i = 0; i < CoopUnitCount(); i++)
+    {
+        const std::optional<MCCoopUnitState> state = CoopUnitState(i);
+
+        if (!state.has_value())
+        {
+            continue;
+        }
+
+        const std::pair now(state->Status, CoopChangeOf(*state));
+
+        if (std::exchange(CoopCheck.SentStatuses[i], now) != now)
+        {
+            changed.push_back(static_cast<uint16_t>(i));
+        }
+    }
+
+    if (!changed.empty())
+    {
+        SendCoopUnits(std::nullopt, changed);
+    }
+}
+
 int32_t MCMultiPlayer::SendEndScenario(int32_t result)
 {
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op host's script effects of the end's frame
+    // first (with the hits it holds, SendCoopUnits), so a guest ends on the same objectives, and every unit as it ends,
+    // so its results (the pilots' fates, which each game works out from the hits it has, the last a moment before the
+    // end) are the host's.
+    if (MCCoopIds::InForce())
+    {
+        std::vector<uint16_t> everyUnit(CoopUnitCount());
+        std::iota(everyUnit.begin(), everyUnit.end(), uint16_t{0});
+        SendCoopUnits(std::nullopt, everyUnit);
+        // (SPEC-coop.md, "After the mission"): the players who finish it, for its earnings and deal.
+        MCCoopSession::MissionEnded();
+    }
+
     auto end = StartGuaranteedMessage<MCMPLongMessage>(MCMPMessageType::EndScenario);
     end.Value = result;
     PutMessage(end);
@@ -433,6 +888,23 @@ int32_t MCMultiPlayer::SendEndScenario(int32_t result)
     }
 
     return 0;
+}
+
+void MCMultiPlayer::SendCoopPause(bool paused)
+{
+    auto pause = StartGuaranteedMessage<MCMPLongMessage>(MCMPMessageType::CoopPause);
+    pause.Value = paused ? 1 : 0;
+    PutMessage(pause);
+    SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPLongMessage)));
+}
+
+void MCMultiPlayer::SendCoopMark(const MCVector3D& spot)
+{
+    auto mark = StartGuaranteedMessage<MCMPCoopMarkMessage>(MCMPMessageType::CoopMark);
+    mark.X = spot.X;
+    mark.Y = spot.Y;
+    PutMessage(mark);
+    SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPCoopMarkMessage)));
 }
 
 int32_t MCMultiPlayer::SendLights(int32_t checkInId, std::span<const std::shared_ptr<MCMover>> units, bool on)
@@ -1004,33 +1476,29 @@ int32_t MCMultiPlayer::SendWeaponHitUpdate()
 
 int32_t MCMultiPlayer::SendWorldStateUpdate()
 {
-    // The header, the number of chunks (a byte), a byte the receivers skip, the chunks: all the queued ones.
-    constexpr size_t chunkOffset = 10;
-
+    // The header, the number of chunks (a byte), a byte the receivers skip, the chunks: all the queued ones, in order.
+    // Port fix: in pages of WorldStateChunksPerMessage, each a world-state update of its own, which every game (an older
+    // build's, MCX.EXE's) reads as it always did. The original sent the whole queue in one update with its count in a
+    // byte: past 125 chunks it outgrew the 0x200 bytes a message carries and lost its last chunks, and at 256 the count
+    // wrapped and lost them all (only an assertion stood guard), so a busy battle's mines and script messages went
+    // missing on the other games.
     if (WorldStateChunks.empty())
     {
         return 0;
     }
 
-    StartGuaranteedMessage(MCMPMessageType::WorldStateUpdate);
-    MsgBuffer[8] = static_cast<uint8_t>(WorldStateChunks.size());
-    const size_t numChunks = std::min(WorldStateChunks.size(), (MsgBufferSize - chunkOffset) / 4);
-    std::memcpy(MsgBuffer.data() + chunkOffset, WorldStateChunks.data(), numChunks * 4);
-    WorldStateChunks.clear();
-    const auto size = static_cast<uint32_t>(MsgBuffer[8] * 4 + chunkOffset);
-
-    if (size > 0x1ff)
+    for (size_t first = 0; first < WorldStateChunks.size(); first += WorldStateChunksPerMessage)
     {
-        const std::string text = std::format(" sendWorldStateUpdate: msgSz too large! [{},{},{},{},{},{},{},{},{},{}] ",
-                                             WorldStateChunkTally[0], WorldStateChunkTally[1], WorldStateChunkTally[2],
-                                             WorldStateChunkTally[3], WorldStateChunkTally[4], WorldStateChunkTally[5],
-                                             WorldStateChunkTally[6], WorldStateChunkTally[7], WorldStateChunkTally[8],
-                                             WorldStateChunkTally[9]);
-        DebugMissionScriptMessages();
-        Assert(false, size, text);
+        const size_t numChunks = std::min(WorldStateChunks.size() - first, WorldStateChunksPerMessage);
+        StartGuaranteedMessage(MCMPMessageType::WorldStateUpdate);
+        MsgBuffer[8] = static_cast<uint8_t>(numChunks);
+        std::memcpy(MsgBuffer.data() + WorldStateChunkOffset, WorldStateChunks.data() + first,
+                    numChunks * sizeof(uint32_t));
+        SessionManager->SendMessageToGroup(
+            0, Outgoing(static_cast<uint32_t>(WorldStateChunkOffset + numChunks * sizeof(uint32_t))));
     }
 
-    SessionManager->SendMessageToGroup(0, Outgoing(size));
+    WorldStateChunks.clear();
     WorldStateChunkTally.fill(0);
 
     if (const std::shared_ptr<MCAblRuntime> abl = AblRuntime())
@@ -1129,6 +1597,17 @@ void MCMultiPlayer::SendFileReport(uint32_t to, std::string_view fileName, uint3
     SessionManager->SendMessageToPlayerGuaranteed(to, Outgoing(static_cast<uint32_t>(length + nameOffset + 1)), true);
 }
 
+void MCMultiPlayer::SendHeldUpdates()
+{
+    // Port-only (Redux HD): first, so a unit the script made is on the guests' maps before a strike or hit names it.
+    SendCoopEffects();
+    SendWorldStateUpdate();
+    SendMoverWeaponFireUpdate();
+    SendTurretWeaponFireUpdate();
+    SendWeaponHitUpdate();
+    SendMoverCriticalHitUpdate();
+}
+
 int32_t MCMultiPlayer::UpdateClients()
 {
     if (!InMission)
@@ -1138,12 +1617,21 @@ int32_t MCMultiPlayer::UpdateClients()
 
     if (NextWorldStateUpdateTime < ScenarioTime)
     {
-        SendWorldStateUpdate();
-        SendMoverWeaponFireUpdate();
-        SendTurretWeaponFireUpdate();
-        SendWeaponHitUpdate();
-        SendMoverCriticalHitUpdate();
+        SendHeldUpdates();
         NextWorldStateUpdateTime += WorldStateUpdateFrequency;
+
+        if (MCCoopIds::InForce())
+        {
+            SendCoopChanges();
+        }
+
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): the co-op host's digest every few seconds, after
+        // the hits it holds have gone, so that a guest's state comes to it.
+        if (CoopCheck.NextDigestTime < ScenarioTime && MCCoopIds::InForce())
+        {
+            SendCoopDigest();
+            CoopCheck.NextDigestTime = ScenarioTime + MCCoopDigestSeconds;
+        }
     }
 
     if (NextMoverUpdateTime < ScenarioTime)

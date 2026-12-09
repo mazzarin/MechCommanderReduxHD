@@ -192,6 +192,13 @@ auto MCLogVehicleList::AddVehicle(MCFitIniFile& file, bool required, bool sorted
         // (The original also made the vehicle's briefing box here; the briefing screen makes the box it shows.)
     }
 
+    std::shared_ptr<MCLogVehicle> added = vehicle;
+    AddVehicle(std::move(vehicle), sorted);
+    return added;
+}
+
+auto MCLogVehicleList::AddVehicle(std::shared_ptr<MCLogVehicle> vehicle, bool sorted) -> void
+{
     // In by tonnage when sorted, else at the front.
     auto position = Vehicles.begin();
 
@@ -201,7 +208,21 @@ auto MCLogVehicleList::AddVehicle(MCFitIniFile& file, bool required, bool sorted
                                         { return vehicle->CurTonnage <= other->CurTonnage; });
     }
 
-    return *Vehicles.insert(position, std::move(vehicle));
+    Vehicles.insert(position, std::move(vehicle));
+}
+
+auto MCLogVehicleList::ExtractVehicle(int32_t index) -> std::shared_ptr<MCLogVehicle>
+{
+    const size_t position = Position(index);
+
+    if (index >= GetVehicleCount() || position >= Vehicles.size())
+    {
+        return nullptr;
+    }
+
+    std::shared_ptr<MCLogVehicle> vehicle = std::move(Vehicles[position]);
+    Vehicles.erase(Vehicles.begin() + static_cast<ptrdiff_t>(position));
+    return vehicle;
 }
 
 auto MCLogVehicleList::RemoveVehicle(int32_t index) -> int32_t
