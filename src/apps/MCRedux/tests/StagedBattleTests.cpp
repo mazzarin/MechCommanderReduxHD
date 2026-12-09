@@ -137,7 +137,7 @@ TEST_CASE("game: the game reads a trailer's mission put in place of its own")
     CHECK_EQ(Read(path), std::string(original->begin(), original->end()));
 }
 
-TEST_CASE("benchmark: -benchmark's words name the weather, the time of day and the look")
+TEST_CASE("benchmark: -benchmark's words name the weather, the time of day, the look and the interface")
 {
     const auto name = [](std::string_view words) -> std::string
     {
@@ -158,6 +158,9 @@ TEST_CASE("benchmark: -benchmark's words name the weather, the time of day and t
     CHECK_EQ(name("dusk,,lightsnow"), "lightsnow-dusk-hd");
     CHECK_EQ(name("original"), "clear-day-original");
     CHECK_EQ(name("day,original,clear"), "clear-day-original");
+    CHECK_EQ(name("Modern"), "clear-day-hd-modern");
+    CHECK_EQ(name("classic,night"), "clear-night-hd-classic");
+    CHECK_EQ(name("original,modern"), "clear-day-original-modern");
 
     const auto refused = [](std::string_view words) -> std::string
     {
@@ -171,6 +174,8 @@ TEST_CASE("benchmark: -benchmark's words name the weather, the time of day and t
     CHECK(refused("rain,snow").contains("\"snow\" names a second weather"));
     CHECK(refused("night,dusk").contains("\"dusk\" names a second time of day"));
     CHECK(refused("hd,original").contains("\"original\" names a second look"));
+    CHECK(refused("modern,classic").contains("\"classic\" names a second interface"));
+    CHECK(refused("deck").contains("or an interface (classic, modern)"));
     CHECK(refused("original,rain").contains("the original's look has no weather"));
     CHECK(refused("night,original").contains("the original's look has no weather, dusk or night"));
 }

@@ -210,3 +210,9 @@ input.text.field.small.rp-box { width: 48dp; color: var(--c-cream); }
 /* The guest's line, and the update's, in the foot. */
 #foot .status { flex: 0 1 auto; overflow: hidden; }
 #foot .update-line { color: var(--c-orange); }
+
+/* Port-only (SPEC-rematch.md): a match's player not in the room yet (still on the results, or rejoining): its card
+   dimmed, its state said at its right. */
+.person.away { background-color: var(--c-sunk); border-left-color: var(--c-sunk); }
+.person.away .name { opacity: 0.55; }
+.person .away-note { font-size: var(--font-fine); line-height: var(--h-list-row); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); }

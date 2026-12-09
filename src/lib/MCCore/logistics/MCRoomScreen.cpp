@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "logistics/MCRoomScreen.h"
 #include "gui/MCScreenFlow.h"
-#include "logistics/MCClassicStyle.h"
+#include "iface/MCInterfaceTypes.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCChatView.h"
@@ -208,7 +208,8 @@ void MCRoomScreen::MakeModels(Rml::Context& context)
     {
         model.List(name, slots, std::pair{"open", &MCSlot::Open}, std::pair{"id", &MCSlot::Id},
                    std::pair{"name", &MCSlot::Name}, std::pair{"colour", &MCSlot::Colour},
-                   std::pair{"host", &MCSlot::Host}, std::pair{"me", &MCSlot::Me});
+                   std::pair{"host", &MCSlot::Host}, std::pair{"me", &MCSlot::Me}, std::pair{"away", &MCSlot::Away},
+                   std::pair{"note", &MCSlot::Note});
     };
 
     slotFields("slots1", _Slots1);
@@ -216,7 +217,7 @@ void MCRoomScreen::MakeModels(Rml::Context& context)
     model.List("pool", _Pool, std::pair{"id", &MCCard::Id}, std::pair{"name", &MCCard::Name},
                std::pair{"colour", &MCCard::Colour}, std::pair{"host", &MCCard::Host}, std::pair{"me", &MCCard::Me});
     model.List("waiting", _Waiting, std::pair{"name", &MCWaitingCard::Name}, std::pair{"mark", &MCWaitingCard::Mark},
-               std::pair{"seat", &MCWaitingCard::Seat});
+               std::pair{"seat", &MCWaitingCard::Seat}, std::pair{"away", &MCWaitingCard::Away});
     model.Value("has_map", _HasMap);
     model.Value("map_title", _MapTitle);
     model.Value("map_picture", _MapPicture);
@@ -695,13 +696,17 @@ void MCRoomScreen::ShowTeams(const std::vector<MCRoomModel::MCPlayer>& players,
         }
     }
 
-    // Port-only (Redux HD): the places and cards built again only when the players or MCO's waiting ones change.
-    if (_TeamsFrom.has_value() && _TeamsFrom->first == players && _TeamsFrom->second == waiting)
+    // Port-only (Redux HD): the places and cards built again only when the players or MCO's waiting ones change; port-only
+    // (SPEC-rematch.md): or the match's players not in the room yet.
+    std::vector<MCRoomEnd::MCAway> away = MCRoomEnd::AwayPlaces();
+
+    if (_TeamsFrom.has_value() && std::get<0>(*_TeamsFrom) == players && std::get<1>(*_TeamsFrom) == waiting &&
+        std::get<2>(*_TeamsFrom) == away)
     {
         return;
     }
 
-    _TeamsFrom.emplace(players, waiting);
+    _TeamsFrom.emplace(players, waiting, away);
     _Built.Teams++;
     std::array<std::vector<MCSlot>, 2> slots;
     std::vector<MCCard> pool;
@@ -739,6 +744,31 @@ void MCRoomScreen::ShowTeams(const std::vector<MCRoomModel::MCPlayer>& players,
                               .Me = player.Me});
     }
 
+    // Port-only (SPEC-rematch.md): the match's players not in the room yet, each in its place from the match while it's
+    // open, else among the cards after the players on no team.
+    std::vector<MCWaitingCard> cards;
+
+    for (MCRoomEnd::MCAway& player : away)
+    {
+        if (player.Team == MCRoomModel::Team1 || player.Team == MCRoomModel::Team2)
+        {
+            std::vector<MCSlot>& team = slots[static_cast<size_t>(player.Team - MCRoomModel::Team1)];
+
+            if (player.Slot >= 0 && static_cast<size_t>(player.Slot) < team.size() &&
+                team[static_cast<size_t>(player.Slot)].Open)
+            {
+                team[static_cast<size_t>(player.Slot)] = MCSlot{.Open = false,
+                                                                .Name = std::move(player.Name),
+                                                                .Colour = std::move(player.Colour),
+                                                                .Away = true,
+                                                                .Note = std::move(player.Note)};
+                continue;
+            }
+        }
+
+        cards.push_back(MCWaitingCard{.Name = std::move(player.Name), .Mark = std::move(player.Note), .Away = true});
+    }
+
     const auto full = [](const std::vector<MCSlot>& team) { return std::ranges::none_of(team, &MCSlot::Open); };
     Keep("full1", _Full1, full(slots[0]));
     Keep("full2", _Full2, full(slots[1]));
@@ -747,8 +777,6 @@ void MCRoomScreen::ShowTeams(const std::vector<MCRoomModel::MCPlayer>& players,
     Keep("pool", _Pool, std::move(pool));
 
     // MCO's waiting players after them: not players yet, so never placed.
-    std::vector<MCWaitingCard> cards;
-
     for (const MCMcoSeats::MCWaiting& player : waiting)
     {
         cards.push_back(MCWaitingCard{.Name = player.Name,
@@ -1034,8 +1062,9 @@ MCRoomScreen::MCSeen MCRoomScreen::Seen() const
 
         for (const MCSlot& slot : slots)
         {
-            shown.push_back(slot.Open ? std::string(OpenPlace)
-                                      : slot.Name + std::string(slot.Host ? HostMark : std::string_view()));
+            shown.push_back(slot.Open   ? std::string(OpenPlace)
+                            : slot.Away ? std::format(WaitingSeenFormat, slot.Name, slot.Note)
+                                        : slot.Name + std::string(slot.Host ? HostMark : std::string_view()));
         }
 
         return shown;
@@ -1118,8 +1147,12 @@ void MCRoomScreen::Drop(uint32_t playerId, int8_t team, int8_t slot)
     const std::array<uint32_t, MCRoomModel::TeamSlots>& placed =
         team == MCRoomModel::Team1 ? room.Team1Players : room.Team2Players;
 
+    // Port-only (SPEC-rematch.md): a place a match's player not in the room yet is shown in counts as taken.
+    const std::vector<MCSlot>& shown = team == MCRoomModel::Team1 ? _Slots1 : _Slots2;
+    const bool held = slot >= 0 && static_cast<size_t>(slot) < shown.size() && shown[static_cast<size_t>(slot)].Away;
+
     if (slot >= 0 && static_cast<size_t>(slot) < placed.size() &&
-        placed[static_cast<size_t>(slot)] == MCRoomModel::NoPlayer)
+        placed[static_cast<size_t>(slot)] == MCRoomModel::NoPlayer && !held)
     {
         room.Assign(playerId, team, slot);
         return;

@@ -197,7 +197,7 @@ TEST_CASE("map editor: what a match map needs is worked out from what it holds")
                                    .ThirdSideAlly = 0,
                                    .ClearWeather = false,
                                    .Night = true};
-    CHECK_EQ(MCMapNeedsOf(everything), Supported);
+    CHECK_EQ(MCMapNeedsOf(everything), MCMatchFeature::MapNeeds);
 }
 
 /// <summary>

@@ -85,6 +85,7 @@ namespace
         }
 
         MCPacketFile& pak = **file;
+        MCHdArt::GuardArtFile(pak.GetFilename());
 
         for (int32_t i = 0; i < pak.GetNumPackets(); i++)
         {
@@ -191,6 +192,24 @@ auto MCSpriteManager::Create(std::string_view spriteFileName, bool use90PixelPar
     }
 
     MCHdArt::SetSpriteFiles(files);
+
+    // Port-only (MCHdArt::GuardOriginalReads): their packets are the pictures a version 2 pack draws in their place.
+    for (const std::unique_ptr<MCPacketFile>& file : manager->_SpriteFiles)
+    {
+        MCHdArt::GuardArtFile(file->GetFilename());
+    }
+
+    for (const auto& parts : {std::cref(manager->_PartFiles), std::cref(manager->_PartFiles90)})
+    {
+        for (const std::unique_ptr<MCPacketFile>& file : parts.get())
+        {
+            if (file != nullptr)
+            {
+                MCHdArt::GuardArtFile(file->GetFilename());
+            }
+        }
+    }
+
     return manager;
 }
 

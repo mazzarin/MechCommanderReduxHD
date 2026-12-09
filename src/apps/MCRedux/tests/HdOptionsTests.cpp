@@ -108,7 +108,8 @@ TEST_CASE("hd settings: each HD setting has its own key and global, off in the o
         CHECK_EQ(setting.Original, setting.Least);
         CHECK(setting.Personal >= setting.Least);
         CHECK(setting.Personal <= setting.Most);
-        CHECK_EQ(setting.Boolean, setting.Most == 1 && setting.Key != "HDFlecks");
+        // A choice of two is written as a boolean, but the fleck style's and the interface style's, numbers.
+        CHECK_EQ(setting.Boolean, setting.Most == 1 && setting.Key != "HDFlecks" && setting.Key != "InterfaceStyle");
         CHECK((setting.Personal != setting.Original) == (setting.Key != "HDFlecks" && !setting.Player));
         // The tests keep the original's defaults (only the app calls UseHdByDefault and UsePersonalGameplay).
         CHECK_EQ(MCHdSettings::Default(setting), setting.Original);
@@ -116,7 +117,7 @@ TEST_CASE("hd settings: each HD setting has its own key and global, off in the o
                  setting.Key == "MechBraking" || setting.Key == "MoreUnits" || setting.Key == "RepairWalkOut");
     }
 
-    CHECK_EQ(keys.size(), size_t{20});
+    CHECK_EQ(keys.size(), size_t{21});
 }
 
 /// <summary>
@@ -344,6 +345,8 @@ TEST_CASE_ISOLATED("game: PREFS is written byte for byte as the 1998 preferences
         return;
     }
 
+    // The original's INTERFACE STYLE (CLASSIC), every setting the original's.
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
     REQUIRE(MCTestGame::StartLogistics());
     const std::filesystem::path prefsPath = MCTestGame::PrefsPath();
     constexpr int32_t Gamma = 3;
@@ -490,6 +493,8 @@ TEST_CASE_ISOLATED("game: the HD OPTIONS page sets the HD settings with a player
     }
 
     const MCTestGame::KeepPrefs keptPrefs;
+    // The original's INTERFACE STYLE (CLASSIC), every setting the original's.
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
     REQUIRE(MCTestGame::StartLogistics());
 
     // The rows as the GPU shows them: on a machine whose GPU couldn't start, the next case's.
@@ -628,6 +633,8 @@ TEST_CASE_ISOLATED("game: after the GPU fails to start, HD OPTIONS dims what onl
     // The display opens on the CPU, as it does when the GPU can't start; then the run is one that asked for the GPU.
     const MCTestGame::KeepPrefs keptPrefs;
     GRenderer = static_cast<int>(MCRendererKind::Software);
+    // The original's INTERFACE STYLE (CLASSIC), every setting the original's.
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
     REQUIRE(MCTestGame::StartLogistics());
     REQUIRE(GuiSystem().Display() != nullptr);
     REQUIRE(GuiSystem().Display()->RendererKind() == MCRendererKind::Software);
@@ -650,8 +657,8 @@ TEST_CASE_ISOLATED("game: after the GPU fails to start, HD OPTIONS dims what onl
     constexpr std::array<std::string_view, 11> gpuOnly = {"hd-art",        "hd-lighting",   "sun-shadows",  "relief",
                                                           "cloud-shadows", "swaying-trees", "particles",    "flecks",
                                                           "screen-shake",  "weather",       "smooth-motion"};
-    constexpr std::array<std::string_view, 7> cpuKeeps = {"hd-audio", "footprints", "smooth-turns", "held-strides",
-                                                          "braking",  "reports",    "range-rings"};
+    constexpr std::array<std::string_view, 8> cpuKeeps = {"hd-audio", "footprints", "smooth-turns", "held-strides",
+                                                          "braking",  "reports",    "range-rings",  "interface-style"};
     CHECK_EQ(gpuOnly.size() + cpuKeeps.size() + Unlisted.size(), MCHdSettings::All().size());
 
     // The settings held as they shouldn't be, or not held as they should, named.

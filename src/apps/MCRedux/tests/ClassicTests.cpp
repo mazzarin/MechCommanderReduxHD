@@ -3,7 +3,7 @@
 #include "MCTestGuest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
-#include "logistics/MCClassicStyle.h"
+#include "iface/MCInterfaceTypes.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignClassic.h"
 #include "logistics/MCCampaignMenu.h"
@@ -193,7 +193,7 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's room through release 
     }
 
     MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
-    MCTestGame::BootOptions.Started = [] { GInterfaceStyle = std::to_underlying(MCInterfaceStyle::Classic); };
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
     REQUIRE(MCTestGame::StartLogistics());
     MCTestGuest::OpenLan();
     REQUIRE(MultiPlayer() != nullptr);
@@ -337,7 +337,7 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages throug
     }
 
     MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
-    MCTestGame::BootOptions.Started = [] { GInterfaceStyle = std::to_underlying(MCInterfaceStyle::Classic); };
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
     // Release 12's briefing played the operation's video by itself.
     MCCampaignMenu::AutoPlaysVideo = true;
     const MCReleasedPrefs prefs;

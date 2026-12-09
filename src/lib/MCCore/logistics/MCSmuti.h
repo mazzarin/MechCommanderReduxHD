@@ -2,6 +2,8 @@
 
 #include "lib/MCOptionalRef.h"
 
+#include <optional>
+
 class MCGuiFont;
 class MCGuiPort;
 
@@ -91,7 +93,28 @@ public:
     /// <summary>Set while a <c>%c</c> centred line was written directly (the buffer must not be flushed).</summary>
     bool Centered = false;
 
+    /// <summary>A point on the screen.</summary>
+    struct MCScreenPoint
+    {
+        int32_t X = 0;
+        int32_t Y = 0;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): where the port's top left shows on the screen while CLASSIC's battle sets 1998's words in
+    /// the menus' letters (MCClassicWords, the chat's lines): <see cref="Process"/> hands its letters there and writes
+    /// none into the port. None: it writes them. The caller sets it around its calls.
+    /// </summary>
+    std::optional<MCScreenPoint> TakeAt;
+
 private:
+    /// <summary>
+    /// Whether <paramref name="text"/>, at (<paramref name="x"/>, <see cref="CurY"/>) in the port, was handed to
+    /// CLASSIC's words (<see cref="TakeAt"/>); a piece further along the line handed last runs on from it.
+    /// </summary>
+    bool Taken(int32_t x, std::string_view text);
+    /// <summary>The line a piece was last handed on in this <see cref="Process"/>; none yet.</summary>
+    std::optional<int32_t> TakenY;
     /// <summary>The buffer's character <paramref name="index"/> (0 past its end).</summary>
     char At(int32_t index) const;
     /// <summary>Sets the buffer's character <paramref name="index"/>, growing it as needed.</summary>
@@ -102,6 +125,6 @@ private:
     void WriteLine(int32_t xPos);
     /// <summary>Whether what is laid out is written: into a port, or as <see cref="Runs"/>.</summary>
     bool Writes() const;
-    /// <summary>Writes <paramref name="text"/> at (<paramref name="x"/>, <paramref name="y"/>) in the font, into the port and runs there are.</summary>
+    /// <summary>Writes <paramref name="text"/> at (<paramref name="x"/>, <paramref name="y"/>) in the font, into the port (unless the battle's words take it: <see cref="Taken"/>) and the runs, where there are.</summary>
     void Write(int32_t x, int32_t y, std::string_view text);
 };

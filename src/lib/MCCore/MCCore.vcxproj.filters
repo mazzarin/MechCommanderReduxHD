@@ -354,6 +354,15 @@
     <ClCompile Include="gui\MCUpdateDisplay.cpp">
       <Filter>gui</Filter>
     </ClCompile>
+    <ClCompile Include="iface\MCBattleDeck.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
+    <ClCompile Include="iface\MCBattleModel.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
+    <ClCompile Include="iface\MCClassicWords.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
     <ClCompile Include="iface\MCCommandParser.cpp">
       <Filter>iface</Filter>
     </ClCompile>
@@ -394,6 +403,12 @@
       <Filter>iface</Filter>
     </ClCompile>
     <ClCompile Include="iface\MCTacticalInterfaceSelection.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
+    <ClCompile Include="iface\MCTacticalInterfaceSupports.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
+    <ClCompile Include="iface\MCTacticalInterfaceUnits.cpp">
       <Filter>iface</Filter>
     </ClCompile>
     <ClCompile Include="iface\MCTouchpadNotice.cpp">
@@ -881,6 +896,9 @@
       <Filter>network</Filter>
     </ClCompile>
     <ClCompile Include="network\MCRejoinNote.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCRematch.cpp">
       <Filter>network</Filter>
     </ClCompile>
     <ClCompile Include="network\MCRemove.cpp">
@@ -1487,6 +1505,9 @@
     <ClCompile Include="terrain\MCMapPictures.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
+    <ClCompile Include="terrain\MCMinimap.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
     <ClCompile Include="terrain\MCTacticalMap.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
@@ -1927,6 +1948,15 @@
     <ClInclude Include="gui\MCUpdateDisplay.h">
       <Filter>gui</Filter>
     </ClInclude>
+    <ClInclude Include="iface\MCBattleDeck.h">
+      <Filter>iface</Filter>
+    </ClInclude>
+    <ClInclude Include="iface\MCBattleModel.h">
+      <Filter>iface</Filter>
+    </ClInclude>
+    <ClInclude Include="iface\MCClassicWords.h">
+      <Filter>iface</Filter>
+    </ClInclude>
     <ClInclude Include="iface\MCCommandParser.h">
       <Filter>iface</Filter>
     </ClInclude>
@@ -2093,9 +2123,6 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCClassicParts.h">
-      <Filter>logistics</Filter>
-    </ClInclude>
-    <ClInclude Include="logistics\MCClassicStyle.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCDeploy.h">
@@ -2464,6 +2491,9 @@
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCRejoinNote.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCRematch.h">
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCRemove.h">
@@ -3081,6 +3111,9 @@
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCMapPictures.h">
+      <Filter>terrain</Filter>
+    </ClInclude>
+    <ClInclude Include="terrain\MCMinimap.h">
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCTacticalMap.h">

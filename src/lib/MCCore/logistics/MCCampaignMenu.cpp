@@ -13,7 +13,7 @@
 #include "logistics/MCMissionNames.h"
 #include "logistics/MCOperationVideo.h"
 #include "logistics/MCCampaignClassic.h"
-#include "logistics/MCClassicStyle.h"
+#include "iface/MCInterfaceTypes.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCSmuti.h"
 #include "logistics/MCUnitLimits.h"

@@ -11,6 +11,8 @@
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiScrollTextObject.h"
 #include "gui/MCGuiSystem.h"
+#include "iface/MCBattleModel.h"
+#include "iface/MCClassicWords.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCTacticalInterface.h"
 #include "main/MCLogistics.h"
@@ -90,6 +92,9 @@ namespace
     /// </remarks>
     void MissionOneFrames(bool gpu)
     {
+        // 1998's bitmap letters: the frames recorded are the 8-bit screen with its words (CLASSIC sets them in the
+        // menus' letters, over it).
+        MCClassicWords::SetBitmapLetters(true);
         RequestDrawing(gpu);
         REQUIRE(MCTestGame::StartMission(1));
 
@@ -310,7 +315,7 @@ TEST_CASE_ISOLATED("game: the tactical map draws every page")
     const uint32_t infoEmpty = show("info empty",
                                     [map]
                                     {
-                                        map->InfoObject.reset();
+                                        TacticalInterface()->Battle().DataObject.reset();
                                         map->SetDisplayType(MCTacmapPage::Info);
                                     });
     const uint32_t infoMech = show("info mech", [map, icon] { map->SetID(icon->PartId); });
@@ -349,7 +354,7 @@ TEST_CASE_ISOLATED("game: the map's objective numbers keep their size after the 
     REQUIRE(MCTestGame::StartMission(1));
     const std::shared_ptr<MCTacticalMap> map = TacticalMap();
     REQUIRE(map != nullptr);
-    REQUIRE(map->DisplayType == MCTacmapPage::Map);
+    REQUIRE(TacticalInterface()->Battle().Page == MCTacmapPage::Map);
 
     // Mission 1 has a pending objective with a position, so the map shows a number.
     int32_t numbered = 0;
@@ -381,8 +386,8 @@ TEST_CASE_ISOLATED("game: the map's objective numbers keep their size after the 
             MCTestGame::RunFrame(1.0f / 15.0f);
         }
 
-        MCTacticalMap::MarkersLit = true;
-        MCTacticalMap::MarkerBlinkTime = 0.0f;
+        MCMinimap::MarkersLit = true;
+        MCMinimap::MarkerBlinkTime = 0.0f;
         LineFont()->Scale = scale;
         LineFont()->Scaled = scaled;
         MCTestGame::RunFrame(0.001f);
@@ -481,6 +486,9 @@ namespace
 {
     void ResultsScreenFrames(bool gpu)
     {
+        // 1998's bitmap letters: the frames recorded are the 8-bit screen with its words (CLASSIC sets them in the
+        // menus' letters, over it).
+        MCClassicWords::SetBitmapLetters(true);
         RequestDrawing(gpu);
         REQUIRE(MCTestGame::StartMission(1));
 

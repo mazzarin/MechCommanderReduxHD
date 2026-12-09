@@ -135,7 +135,7 @@ void MCDiskFile::Close()
 #endif
 }
 
-size_t MCDiskFile::ReadDirect(uint32_t offset, std::span<uint8_t> buffer) const
+size_t MCDiskFile::ReadDirect(uint32_t offset, std::span<uint8_t> buffer, MCPieceJoin join) const
 {
     // Port-only (lib/MCFirstUse.h): a read of the disk the game's thread makes in play.
     const MCFirstUseScope use(MCFirstUseKind::Read, [this] { return MCFirstUses::FileName(_Path); }, buffer.size());
@@ -183,7 +183,7 @@ size_t MCDiskFile::ReadDirect(uint32_t offset, std::span<uint8_t> buffer) const
     }
 
     // Port-only (SPEC-memory.md's "From the briefing"): a mission's load's reads, its next briefing's to read ahead.
-    MCFilesAhead::ReadFromDisk(_Path, offset, done);
+    MCFilesAhead::ReadFromDisk(_Path, offset, done, join);
     return done;
 }
 
@@ -284,6 +284,30 @@ size_t MCDiskFile::Read(std::span<uint8_t> buffer)
 size_t MCDiskFile::ReadAt(uint32_t offset, std::span<uint8_t> buffer)
 {
     const size_t read = _Reads == MCDiskFileReads::Buffered ? ReadBuffered(offset, buffer) : ReadDirect(offset, buffer);
+    _Position = static_cast<uint32_t>(offset + read);
+    return read;
+}
+
+size_t MCDiskFile::ReadExactAt(uint32_t offset, std::span<uint8_t> buffer)
+{
+    size_t read = 0;
+
+    if (const uint64_t end = uint64_t{offset} + buffer.size(); _Reads == MCDiskFileReads::Buffered && _BufferHeld > 0 &&
+                                                               offset >= _BufferAt &&
+                                                               end <= uint64_t{_BufferAt} + _BufferHeld)
+    {
+        if (!buffer.empty())
+        {
+            std::memcpy(buffer.data(), _Buffer.data() + (offset - _BufferAt), buffer.size());
+        }
+
+        read = buffer.size();
+    }
+    else
+    {
+        read = ReadDirect(offset, buffer, MCPieceJoin::Meeting);
+    }
+
     _Position = static_cast<uint32_t>(offset + read);
     return read;
 }

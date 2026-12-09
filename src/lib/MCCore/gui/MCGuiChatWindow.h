@@ -60,17 +60,23 @@ public:
     int32_t Init(int32_t xPos, int32_t yPos, int32_t width, int32_t height, std::string_view name) override;
 
     /// <summary>
-    /// A network chat message arrived from player <paramref name="fromID"/>: byte 8 is the "to all" flag, the text
-    /// follows.
+    /// The line of a network chat message from player <paramref name="fromID"/>: byte 8 is the "to all" flag, the text
+    /// follows (the original's HandleNetworkMessage).
     /// </summary>
-    void HandleNetworkMessage(uint32_t fromID, std::span<const uint8_t> data);
-    /// <summary>Shows <paramref name="text"/> from player <paramref name="playerId"/> (0: the game) in <paramref name="color"/> (-1: 6).</summary>
-    void ProcessChatString(uint32_t playerId, std::string_view text, int32_t color);
+    static std::string NetworkLine(uint32_t fromID, std::span<const uint8_t> data);
     /// <summary>
-    /// Port-only (Redux HD): shows <paramref name="text"/> as the game's own line, without a sender, in a message to
+    /// The line of <paramref name="text"/> from player <paramref name="playerId"/> (0: the game) in
+    /// <paramref name="color"/> (-1: 6), as the original's ProcessChatString formatted it.
+    /// </summary>
+    static std::string PlayerLine(uint32_t playerId, std::string_view text, int32_t color);
+    /// <summary>
+    /// Port-only (Redux HD): the line of <paramref name="text"/> as the game's own, without a sender, in a message to
     /// all's colour (a mission script's print, which the original showed as from "?").
     /// </summary>
-    void ProcessNotice(std::string_view text);
+    static std::string NoticeLine(std::string_view text);
+
+    /// <summary>Port: adds <paramref name="line"/> (formatted) at the bottom, dropping lines scrolled off the top.</summary>
+    void AddLine(std::string line);
 
     /// <summary>
     /// Port: draws the lines from the bottom up, each above the next. (The original scrolled its picture up by a
@@ -94,10 +100,6 @@ public:
 
     /// <summary>Port: the lines still (partly) on show, oldest first.</summary>
     std::vector<ChatLine> ChatLines;
-
-private:
-    /// <summary>Port: adds <paramref name="line"/> (formatted) at the bottom, dropping lines scrolled off the top.</summary>
-    void AddLine(std::string line);
 };
 
 /// <summary>The network callback for chat messages during a scenario.</summary>

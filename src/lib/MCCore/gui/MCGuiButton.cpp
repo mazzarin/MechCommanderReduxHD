@@ -151,10 +151,15 @@ auto MCGuiButton::HandleEvent(MCGuiEvent& event) -> void
     }
 }
 
+auto MCGuiButton::IsHeld() const -> bool
+{
+    return GuiSystem().Grabs(*this);
+}
+
 auto MCGuiButton::Draw() -> void
 {
     std::shared_ptr<MCGuiPort> picture;
-    const bool held = GuiSystem().Grabs(*this);
+    const bool held = IsHeld();
 
     // The frame is drawn first, so an opaque picture covers it.
     if (Framed)

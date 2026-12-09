@@ -176,6 +176,9 @@
     <ClCompile Include="tests\HdPackTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\HudTourTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\IceChannelTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>

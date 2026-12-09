@@ -10,10 +10,12 @@ namespace Rml
 class MCRmlKit;
 
 /// <summary>
-/// Port-only (SPEC-menus.md, "Where the menus sit"): one of the menus' two RmlUi contexts over the window, with the
+/// Port-only (SPEC-menus.md, "Where the menus sit"): one of the menus' RmlUi contexts over the window, with the
 /// screens made on it. The menus' layer lays out in the menus' unit (one 1998 pixel, the window over
 /// <c>min(width / 640, height / 480)</c>); the mission's, over a running mission (its results, its pause), in the
-/// mission's INTERFACE SIZE. Its dp ratio is its unit: a style sheet's <c>dp</c> is one unit at any window size.
+/// mission's INTERFACE SIZE; the deck's, under the mission's, the battle's own interface in MODERN, drawn smaller to
+/// fit a narrow window (MCRmlMenus::DeckUnit). Its dp ratio is its unit: a style sheet's <c>dp</c> is one unit at any
+/// window size.
 /// </summary>
 /// <remarks>
 /// The keys (SPEC-menus.md, "Without a mouse"): RmlUi moves the focus (Tab, the arrows by <c>nav</c>) and presses what
@@ -29,13 +31,18 @@ class MCRmlLayer
     };
 
 public:
-    /// <summary>Which of the two it is.</summary>
+    /// <summary>Which of the three it is.</summary>
     enum class MCKind
     {
         /// <summary>The menus' own, out of a mission.</summary>
         Menus,
         /// <summary>Over a running mission, at INTERFACE SIZE.</summary>
-        Mission
+        Mission,
+        /// <summary>
+        /// Port-only (Redux HD): the battle's own interface in MODERN (the deck), under the mission's; it takes only
+        /// its own events (<see cref="HandleDeckEvent"/>).
+        /// </summary>
+        Deck
     };
 
     /// <summary>The layer's unit in window pixels for a window of a size (its dp ratio).</summary>
@@ -94,6 +101,21 @@ public:
     /// </summary>
     bool HandleEvent(const SDL_Event& event);
 
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-menus.md, "The deck takes only its own"): the window's event <paramref name="event"/>
+    /// for the deck's screens, whether it was theirs. RmlUi follows every move of the mouse; the deck takes the mouse
+    /// only where one of its elements is under it (an element whose <c>pointer-events</c> are <c>none</c> isn't), and
+    /// keys only while a text box of its has the focus. A press keeps its release and the moves between with whichever
+    /// took it, the deck or the game, wherever it ends; a press the game takes takes the focus from the deck.
+    /// </summary>
+    bool HandleDeckEvent(const SDL_Event& event);
+
+    /// <summary>
+    /// Port-only (Redux HD): whether the mouse is over one of the layer's elements as RmlUi last saw it (or presses
+    /// one): the deck's, where the battle is over nothing.
+    /// </summary>
+    bool MouseOver() const;
+
     /// <summary>A screen shows (<see cref="MCRmlScreen::Show"/>): on top from now on.</summary>
     void Shown(MCRmlScreen& screen);
     /// <summary>A screen hides.</summary>
@@ -138,6 +160,17 @@ private:
     /// <summary>TakeKey's for one screen.</summary>
     bool TakeKeyOn(MCRmlScreen& screen, int key, int modifiers);
 
+    /// <summary>Port-only (Redux HD): which took the mouse's press held now (<see cref="HandleDeckEvent"/>).</summary>
+    enum class MCPressHolder
+    {
+        /// <summary>No button is down.</summary>
+        None,
+        /// <summary>The deck took the press.</summary>
+        Deck,
+        /// <summary>The game took it.</summary>
+        Game
+    };
+
     Rml::Context& _Context;
     MCKind _Kind;
     MCUnit _Unit;
@@ -147,4 +180,9 @@ private:
     std::vector<MCGuiRef<MCRmlScreen>> _Screens;
     /// <summary>The screens shown, the top last.</summary>
     std::vector<MCGuiHandle<MCRmlScreen>> _ShownOrder;
+    /// <summary>Port-only (Redux HD): the deck's press held now, and the buttons down in it (SDL's button mask).</summary>
+    MCPressHolder _PressHolder = MCPressHolder::None;
+    uint32_t _ButtonsDown = 0;
+    /// <summary>Escape left the deck's chat line: its key up is the deck's too.</summary>
+    bool _EscapeLeft = false;
 };

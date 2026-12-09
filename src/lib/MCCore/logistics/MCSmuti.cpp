@@ -3,6 +3,7 @@
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiPort.h"
+#include "iface/MCClassicWords.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFile.h"
 
@@ -46,6 +47,29 @@ auto MCSmuti::Line() const -> std::string_view
     return buffer.substr(0, buffer.find('\0'));
 }
 
+auto MCSmuti::Taken(int32_t x, std::string_view text) -> bool
+{
+    if (!TakeAt.has_value() || !MCClassicWords::Catching())
+    {
+        return false;
+    }
+
+    if (text.empty())
+    {
+        return true;
+    }
+
+    // A piece along the line from the one handed last (the text after a colour code) runs on from it: Saira's letters
+    // end where 1998's didn't.
+    if (!(x > 0 && TakenY == CurY && MCClassicWords::TakeAfter(*Font, text)))
+    {
+        MCClassicWords::Take(*Font, text, TakeAt->X + x, TakeAt->Y + CurY);
+    }
+
+    TakenY = CurY;
+    return true;
+}
+
 auto MCSmuti::WriteLine(int32_t xPos) -> void
 {
     Write(xPos, CurY, Line());
@@ -58,7 +82,7 @@ auto MCSmuti::Writes() const -> bool
 
 auto MCSmuti::Write(int32_t x, int32_t y, std::string_view text) -> void
 {
-    if (Port.has_value())
+    if (Port.has_value() && !Taken(x, text))
     {
         Font->WriteString(Port->get().Frame(), x, y, text);
     }
@@ -87,6 +111,7 @@ auto MCSmuti::Process(std::string_view text, MCOptionalRef<MCGuiPort> port, int3
     FontColor = 3;
     LineLength = 0;
     LineStartX = 0;
+    TakenY.reset();
 
     // The text's characters as the original walked them: 0 at and past the end.
     const auto size = static_cast<ptrdiff_t>(text.size());

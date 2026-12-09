@@ -248,6 +248,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   Side**, **Time Limit**, **Match Options** and **Preview in Redux HD**; the counts and what the map needs in the status
   bar. Saving draws the map's briefing map and minimap in Redux HD's look, and the distribution file packs them. See
   the [manual](MANUAL.md#match-maps-for-redux-hd).
+  A computer unit's escort or kill order on a match map guards or hunts the unit it names, as on a single-player map.
 - A crash writes a stack trace and `MCEditor.dmp` beside the exe instead of showing a dialog.
 
 ---
@@ -396,6 +397,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Pilot wounds past 6 no longer read past the wound table.
 - An unterminated string, or a character above 127, no longer runs past the script compiler's buffers.
 - The script debug log stops when it is full instead of overrunning memory.
+- In Gold's mission to capture seven Salvage Rigs, an escort whose rig is captured goes on to the next rig and then
+  leaves, as its orders say. The original's script asked after units that don't exist, so the escort stayed by the
+  captured rig.
 
 ### Multiplayer Fixes
 

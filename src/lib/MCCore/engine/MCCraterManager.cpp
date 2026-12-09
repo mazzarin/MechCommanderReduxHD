@@ -87,6 +87,8 @@ auto MCCraterManager::Create(int32_t numCraters, std::string_view craterFileName
         }
     }
 
+    // Port-only (MCHdArt::GuardOriginalReads): its packets are the pictures a version 2 pack draws in their place.
+    MCHdArt::GuardArtFile(packetFile.GetFilename());
     std::vector<std::vector<uint8_t>> shapes(static_cast<size_t>(packetFile.GetNumPackets()));
 
     for (int32_t i = 0; i < packetFile.GetNumPackets(); i++)

@@ -174,6 +174,32 @@ std::expected<std::unique_ptr<MCOperationVideo>, std::string> MCOperationVideo::
         return std::unexpected(std::format("the operation's video {} can't be read", path));
     }
 
+    std::unique_ptr<MCOperationVideo> video = Made(std::move(movie), std::move(opened->Hd));
+
+    if (incoming && SoundSystem() != nullptr)
+    {
+        SoundSystem()->PlayBettySample(IncomingBetty);
+        video->_Incoming = true;
+    }
+
+    return video;
+}
+
+std::unique_ptr<MCOperationVideo> MCOperationVideo::Over(std::unique_ptr<MCSmackTag> movie,
+                                                         std::shared_ptr<const MCHdMovieHold> held)
+{
+    if (movie == nullptr || movie->Player == nullptr)
+    {
+        return nullptr;
+    }
+
+    std::unique_ptr<MCHdMovie> hd = MCHdMovie::ForPicture(*movie, std::move(held));
+    return Made(std::move(movie), std::move(hd));
+}
+
+std::unique_ptr<MCOperationVideo> MCOperationVideo::Made(std::unique_ptr<MCSmackTag> movie,
+                                                         std::unique_ptr<MCHdMovie> hd)
+{
     auto video = std::make_unique<MCOperationVideo>(Key{});
     const MCSmackerPlayer& player = *movie->Player;
     video->_Indices.resize(static_cast<size_t>(player.Width()) * static_cast<size_t>(player.Height()));
@@ -187,14 +213,7 @@ std::expected<std::unique_ptr<MCOperationVideo>, std::string> MCOperationVideo::
 
     video->_Movie = std::move(movie);
     video->_Live = MCUiNewLive();
-    video->_Hd = std::move(opened->Hd);
-
-    if (incoming && SoundSystem() != nullptr)
-    {
-        SoundSystem()->PlayBettySample(IncomingBetty);
-        video->_Incoming = true;
-    }
-
+    video->_Hd = std::move(hd);
     return video;
 }
 
