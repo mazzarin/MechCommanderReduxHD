@@ -805,44 +805,29 @@ TEST_CASE_ISOLATED(
 }
 
 /// <summary>
-/// Port-only (Redux HD): PREFS "InterfaceStyle" is CLASSIC in the original's game and MODERN in the personal build, a
-/// look; DISPLAY's INTERFACE STYLE row (the pause's too) sets it, and ORIGINAL puts CLASSIC back.
+/// Port-only (Redux HD): PREFS "InterfaceStyle" is CLASSIC in every build while MODERN is rethought: no row sets it (on
+/// DISPLAY or the pause's), and a PREFS MODERN reads as CLASSIC.
 /// </summary>
-TEST_CASE("interface style: CLASSIC in the original's game, MODERN in the personal build, set by DISPLAY's row")
+TEST_CASE("interface style: CLASSIC in every build, no row sets it, a PREFS MODERN read as CLASSIC")
 {
     const MCHdSettings::MCSetting& setting = MCHdSettings::Find("InterfaceStyle");
     CHECK(&setting.Value.get() == &GInterfaceStyle);
     CHECK_EQ(setting.Original, std::to_underlying(MCInterfaceStyle::Classic));
-    CHECK_EQ(setting.Personal, std::to_underlying(MCInterfaceStyle::Modern));
+    CHECK_EQ(setting.Personal, std::to_underlying(MCInterfaceStyle::Classic));
+    CHECK_EQ(setting.Most, std::to_underlying(MCInterfaceStyle::Classic));
     CHECK(!setting.Boolean);
     CHECK(!setting.Gameplay);
     CHECK(!setting.Player);
     CHECK_EQ(MCHdSettings::Default(setting), std::to_underlying(MCInterfaceStyle::Classic));
-
-    const MCOptionalRef<const MCSettingsModel::MCSetting> found = MCSettingsModel::Find("interface-style");
-    REQUIRE(found.has_value());
-    const MCSettingsModel::MCSetting& row = found->get();
-    CHECK(row.Section == MCSettingsModel::MCSection::Display);
-    CHECK_EQ(row.Name, "Interface style");
-    CHECK(row.Quick == MCSettingsModel::MCQuick::View);
-    CHECK((row.Choices() == std::vector<std::string>{"Classic", "Modern"}));
-    REQUIRE(row.UseOriginal);
-
-    const int kept = GInterfaceStyle;
-    row.Set(1);
-    CHECK(InterfaceStyle() == MCInterfaceStyle::Modern);
-    CHECK_EQ(row.Get(), 1);
-    row.UseOriginal();
-    CHECK(InterfaceStyle() == MCInterfaceStyle::Classic);
-    GInterfaceStyle = kept;
+    CHECK(!MCSettingsModel::Find("interface-style").has_value());
 }
 
 /// <summary>
-/// Port-only (Redux HD): the battle takes the INTERFACE STYLE the player picked: MODERN picked in the menus, mission 1
-/// loads with none of 1998's interface; CLASSIC picked mid-battle (DISPLAY's or the pause's row), the map and the mech
-/// bar are there by the next frame, and MODERN again drops them.
+/// Port-only (Redux HD): the battle takes the INTERFACE STYLE set: MODERN set before, mission 1 loads with none of
+/// 1998's interface; CLASSIC set mid-battle, the map and the mech bar are there by the next frame, and MODERN again drops
+/// them.
 /// </summary>
-TEST_CASE_ISOLATED("game: the battle takes the INTERFACE STYLE picked, as a mission loads and at once mid-battle")
+TEST_CASE_ISOLATED("game: the battle takes the INTERFACE STYLE set, as a mission loads and at once mid-battle")
 {
     if (!MCTestGame::Available())
     {
@@ -856,15 +841,13 @@ TEST_CASE_ISOLATED("game: the battle takes the INTERFACE STYLE picked, as a miss
     CHECK(TacticalMap() == nullptr);
     CHECK(iface->MechBar == nullptr);
 
-    const MCOptionalRef<const MCSettingsModel::MCSetting> row = MCSettingsModel::Find("interface-style");
-    REQUIRE(row.has_value());
-    row->get().Set(std::to_underlying(MCInterfaceStyle::Classic));
+    GInterfaceStyle = std::to_underlying(MCInterfaceStyle::Classic);
     Frames(1);
     CHECK(iface->Style() == MCInterfaceStyle::Classic);
     CHECK(TacticalMap() != nullptr);
     CHECK(iface->MechBar != nullptr);
 
-    row->get().Set(std::to_underlying(MCInterfaceStyle::Modern));
+    GInterfaceStyle = std::to_underlying(MCInterfaceStyle::Modern);
     Frames(1);
     CHECK(iface->Style() == MCInterfaceStyle::Modern);
     CHECK(TacticalMap() == nullptr);
@@ -958,20 +941,18 @@ TEST_CASE_ISOLATED("game: a support armed in one style is called by a click in t
 
     REQUIRE(MCTestGame::StartMission(1));
     const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
-    const MCOptionalRef<const MCSettingsModel::MCSetting> row = MCSettingsModel::Find("interface-style");
-    REQUIRE(row.has_value());
     constexpr int32_t small = MCBattleModel::SupportCommands[SmallStrikeButton];
     HomeCommander()->SetNumSmallStrikes(StrikesGiven);
 
     const auto armedThenSwitched = [&](std::string_view how, MCInterfaceStyle from, MCInterfaceStyle to, int32_t left)
     {
         MCTest::Scope scope{std::string(how)};
-        row->get().Set(std::to_underlying(from));
+        GInterfaceStyle = std::to_underlying(from);
         Frames(1);
         REQUIRE(iface->Style() == from);
         SendCommandKey(MCKeyCommand::Artillery1, true);
         CHECK(iface->Battle().IsArmed(small));
-        row->get().Set(std::to_underlying(to));
+        GInterfaceStyle = std::to_underlying(to);
         Frames(1);
         REQUIRE(iface->Style() == to);
         CHECK(iface->HoldsSupport(small));

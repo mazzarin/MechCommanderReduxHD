@@ -79,14 +79,15 @@ namespace
         MCSetting{.Key = "RepairWalkOut", .Value = GRepairWalkOut, .Gameplay = true},
         // RangeRings lets RANGE RINGS show the selected units' weapons' ranges on the ground (iface/MCRangeRings.h).
         MCSetting{.Key = "RangeRings", .Value = GRangeRings},
-        // InterfaceStyle picks 1998's interface (CLASSIC) or the remade one (MODERN) for the battle and the room,
-        // briefing, PURCHASING and MECH BAY (iface/MCInterfaceTypes.h).
+        // InterfaceStyle picks 1998's interface (CLASSIC) or the remade one (MODERN) for the battle, briefing, PURCHASING
+        // and MECH BAY (iface/MCInterfaceTypes.h). CLASSIC alone is offered while MODERN is rethought: no row sets it,
+        // and a PREFS MODERN reads as CLASSIC; the tests and the recorder set GInterfaceStyle themselves.
         MCSetting{.Key = "InterfaceStyle",
                   .Value = GInterfaceStyle,
-                  .Most = std::to_underlying(MCInterfaceStyle::Modern),
+                  .Most = std::to_underlying(MCInterfaceStyle::Classic),
                   .Boolean = false,
                   .Original = std::to_underlying(MCInterfaceStyle::Classic),
-                  .Personal = std::to_underlying(MCInterfaceStyle::Modern)},
+                  .Personal = std::to_underlying(MCInterfaceStyle::Classic)},
         // Reports sends reports of the computer, how the game runs, its settings and its crashes, under a random ID, once
         // the player has seen what they hold (main/MCTelemetry.h): off until then, whatever the build.
         MCSetting{.Key = "Reports", .Value = GReports, .Personal = 0, .Player = true},

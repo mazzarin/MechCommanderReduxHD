@@ -58,7 +58,6 @@ namespace
     constexpr std::string_view HdAudioKey = "HDAudio";
     constexpr std::string_view ReportsKey = "Reports";
     constexpr std::string_view RangeRingsKey = "RangeRings";
-    constexpr std::string_view InterfaceStyleKey = "InterfaceStyle";
 
     /// <summary>Whether REPORTS changed on the screen open now: the player's answer, given as it's kept.</summary>
     bool ReportsChanged = false;
@@ -470,14 +469,6 @@ namespace
                                 .Quick = MCQuick::View,
                                 .Most = BrightnessMost,
                                 .Step = 1});
-        // Port-only (Redux HD): 1998's interface or the remade one, switched at once, mid-battle too.
-        all.push_back(HdSetting({.Id = "interface-style",
-                                 .Section = MCSection::Display,
-                                 .Group = PictureGroup,
-                                 .Name = "Interface style",
-                                 .Key = InterfaceStyleKey,
-                                 .Choices = {"Classic", "Modern"}}));
-        all.back().Quick = MCQuick::View;
         all.push_back(MCSetting{
             .Id = "interface-size",
             .Section = MCSection::Display,

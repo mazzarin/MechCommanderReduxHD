@@ -32,7 +32,7 @@
 namespace
 {
     /// <summary>The HD settings with no row on the HD OPTIONS page yet (PREFS alone sets them).</summary>
-    constexpr std::array<std::string_view, 2> Unlisted = {"MoreUnits", "RepairWalkOut"};
+    constexpr std::array<std::string_view, 3> Unlisted = {"MoreUnits", "RepairWalkOut", "InterfaceStyle"};
 
     /// <summary>Whether <paramref name="setting"/> has a row on the HD OPTIONS page.</summary>
     bool Listed(const MCHdSettings::MCSetting& setting)
@@ -108,9 +108,11 @@ TEST_CASE("hd settings: each HD setting has its own key and global, off in the o
         CHECK_EQ(setting.Original, setting.Least);
         CHECK(setting.Personal >= setting.Least);
         CHECK(setting.Personal <= setting.Most);
-        // A choice of two is written as a boolean, but the fleck style's and the interface style's, numbers.
-        CHECK_EQ(setting.Boolean, setting.Most == 1 && setting.Key != "HDFlecks" && setting.Key != "InterfaceStyle");
-        CHECK((setting.Personal != setting.Original) == (setting.Key != "HDFlecks" && !setting.Player));
+        // A choice of two is written as a boolean, but the fleck style's, a number; the interface style is one (CLASSIC
+        // alone offered).
+        CHECK_EQ(setting.Boolean, setting.Most == 1 && setting.Key != "HDFlecks");
+        CHECK((setting.Personal != setting.Original) ==
+              (setting.Key != "HDFlecks" && setting.Key != "InterfaceStyle" && !setting.Player));
         // The tests keep the original's defaults (only the app calls UseHdByDefault and UsePersonalGameplay).
         CHECK_EQ(MCHdSettings::Default(setting), setting.Original);
         CHECK_EQ(setting.Gameplay,
@@ -651,8 +653,8 @@ TEST_CASE_ISOLATED("game: after the GPU fails to start, HD OPTIONS dims what onl
     constexpr std::array<std::string_view, 11> gpuOnly = {"hd-art",        "hd-lighting",   "sun-shadows",  "relief",
                                                           "cloud-shadows", "swaying-trees", "particles",    "flecks",
                                                           "screen-shake",  "weather",       "smooth-motion"};
-    constexpr std::array<std::string_view, 8> cpuKeeps = {"hd-audio", "footprints", "smooth-turns", "held-strides",
-                                                          "braking",  "reports",    "range-rings",  "interface-style"};
+    constexpr std::array<std::string_view, 7> cpuKeeps = {"hd-audio", "footprints", "smooth-turns", "held-strides",
+                                                          "braking",  "reports",    "range-rings"};
     CHECK_EQ(gpuOnly.size() + cpuKeeps.size() + Unlisted.size(), MCHdSettings::All().size());
 
     // The settings held as they shouldn't be, or not held as they should, named.
