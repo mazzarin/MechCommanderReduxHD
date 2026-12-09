@@ -1,4 +1,4 @@
-# clang-tidy for MCCore (modernization step P4). Run it with `python tools/ci/tidy.py [filters]`.
+# clang-tidy for MCCore (modernization step P4). Run it with `python scripts/ci/tidy.py -p <compile database folder>`.
 #
 # The groups are modernize-*, bugprone-*, readability-* and cppcoreguidelines-owning-memory. Each check turned off
 # below has its reason. Most are style checks that the port's conventions overrule, or checks whose fixes would change
@@ -18,6 +18,7 @@ Checks: >
   -modernize-avoid-c-arrays,
   -modernize-use-integer-sign-comparison,
   -modernize-use-std-numbers,
+  -modernize-use-string-view,
 
   -bugprone-easily-swappable-parameters,
   -bugprone-reserved-identifier,
@@ -36,8 +37,11 @@ Checks: >
   -bugprone-exception-escape,
   -bugprone-throwing-static-initialization,
   -bugprone-derived-method-shadowing-base-method,
+  -bugprone-signed-bitwise,
+  -bugprone-unchecked-optional-access,
   -modernize-loop-convert,
   -readability-redundant-string-cstr,
+  -readability-qualified-auto,
 
   -readability-magic-numbers,
   -readability-identifier-length,
@@ -49,7 +53,8 @@ Checks: >
   -readability-avoid-nested-conditional-operator,
   -readability-use-std-min-max,
   -readability-enum-initial-value,
-  -readability-suspicious-call-argument
+  -readability-suspicious-call-argument,
+  -readability-trailing-comma
 
 # Why each one is off:
 #
@@ -59,11 +64,15 @@ Checks: >
 #                                        a dropped result is a bug (the std::expected loaders).
 #   modernize-use-auto                   explicit types on purpose: the integer widths are the data's.
 #   modernize-use-designated-initializers, modernize-return-braced-init-list   style only.
+#   modernize-use-string-view            its fix returns a string_view where callers take a std::string (the
+#                                        benchmark's table of steps, std::function<std::string()> rows).
 #   bugprone-reserved-identifier         `_PascalCase` is the port's private-field convention (user decision).
 #   bugprone-easily-swappable-parameters the original interfaces take runs of ints (x, y, width, height).
 #   readability-identifier-length        `i`, `x`, `y`, `dx` are the clearest names in loops and geometry.
 #   readability-uppercase-literal-suffix, readability-math-missing-parentheses,
 #   readability-avoid-nested-conditional-operator, readability-named-parameter   style only.
+#   readability-trailing-comma           style only, and its fix makes clang-format put every braced list one
+#                                        item a line.
 #   readability-function-cognitive-complexity   the game's functions keep MCX.EXE's control flow; splitting them
 #                                        further risks the order the state hash checks.
 #
@@ -84,6 +93,8 @@ Checks: >
 #   bugprone-signed-char-misuse, bugprone-float-loop-counter   MCX.EXE's arithmetic: its truncations, int products
 #                                        (bounded by map and bitmap sizes), (x + 0.5) rounding, signed bytes and
 #                                        float timers. Changing them changes the state hash.
+#   bugprone-signed-bitwise              MCX.EXE's arithmetic: shifts and masks of signed ints, its flags and
+#                                        packed fields as the data and packets hold them.
 #   bugprone-unchecked-string-to-number-conversion   atoi/atof on game text: bad text reads as 0, as it did.
 #   bugprone-switch-missing-default-case, bugprone-branch-clone   the switches and chains are MCX.EXE's.
 #   bugprone-parent-virtual-call         a skipped base level is the call MCX.EXE made.
@@ -93,6 +104,8 @@ Checks: >
 #                                        lances, players); a range-for would be invalidated.
 #   readability-redundant-string-cstr    `.data()` into a string_view parameter stops at the first NUL, as the C
 #                                        string did; some strings are buffers padded with NULs to a fixed size.
+#   readability-qualified-auto           its auto* holds only where an iterator is a pointer: std::array's and
+#                                        string_view's are in libc++, classes in MSVC's library.
 #   readability-suspicious-call-argument the swapped-looking calls are deliberate and commented (the combo box's
 #                                        drop button is sized height by width).
 #
@@ -101,6 +114,8 @@ Checks: >
 #                                        continue. (Its fix-its also strip the macro name: don't --fix this check.)
 #
 # Error handling:
+#   bugprone-unchecked-optional-access   the optionals read unchecked are members a state machine reads only in the
+#                                        steps that run once they're set (the updater's offer), which it can't see.
 #   bugprone-unused-return-value         the results left are discarded on purpose with static_cast<void>.
 #   bugprone-exception-escape, bugprone-throwing-static-initialization   only std::bad_alloc can escape; ending the
 #                                        program there is the intended response (no memory budget, R2).
@@ -113,4 +128,5 @@ CheckOptions:
   # A negated float comparison is MCX.EXE's test; the De Morgan form gives another answer for NaN.
   readability-simplify-boolean-expr.SimplifyDeMorgan: false
 HeaderFilterRegex: '.*[\\/]MCCore[\\/].*'
-ExcludeHeaderFilterRegex: '.*[Ss][Dd][Ll]-release.*'
+# SDL's headers, and the shaders' (.hlsli), which are HLSL as well as C++: HLSL has no static_cast, nor the rest.
+ExcludeHeaderFilterRegex: '.*([Ss][Dd][Ll]-release.*|\.hlsli)$'
