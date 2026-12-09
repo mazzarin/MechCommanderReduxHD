@@ -5,6 +5,7 @@
 #include "gui/MCGuiGlobals.h"
 #include "logistics/MCCampaignMenu.h"
 #include "gui/MCGuiSystem.h"
+#include "logistics/MCClassicTokens.h"
 #include "logistics/MCMechBay.h"
 #include "logistics/MCSmuti.h"
 #include "main/MCGamePaths.h"
@@ -28,40 +29,14 @@
 
 namespace
 {
-    /// <summary>Release 12's palette entries (the logistics palette, lsrupm05) its parts were painted in.</summary>
-    constexpr uint8_t Black = 0x10;
-    constexpr uint8_t Wiped = 0x00;
-    constexpr uint8_t TileTrack = 0x12;
-    constexpr uint8_t BoxTrack = 0x13;
-    constexpr uint8_t Good = 0x0b;
-    constexpr uint8_t Fair = 0xf2;
-    constexpr uint8_t Poor = 0xef;
-    constexpr uint8_t FrameDark = 0x32;
-    constexpr uint8_t FrameLight = 0x15;
-    constexpr uint8_t SkillWell = 0x32;
-    constexpr uint8_t SkillWellLow = 0x14;
-    constexpr uint8_t SkillWellMid = 0x33;
-    constexpr uint8_t BarLight = 0xe3;
-    constexpr uint8_t BarMid = 0xe4;
-    constexpr uint8_t BarDark = 0xe5;
-    constexpr uint8_t TonsTop = 0xed;
-    constexpr uint8_t TonsMid = 0xce;
-    constexpr uint8_t TonsLow = 0xae;
-    constexpr uint8_t PipLight = 0xcf;
-    constexpr uint8_t PipDark = 0xee;
-    constexpr uint8_t ExtensionEdge = 0xec;
-    constexpr uint8_t ExtensionMid = 0x0c;
-    constexpr uint8_t ExtensionDark = 0x54;
-    constexpr uint8_t DragDark = 0x87;
-    constexpr uint8_t SliderEdge = 0x35;
-    constexpr uint8_t SliderLight = 0x1c;
-    constexpr uint8_t SliderFill = 0x1a;
-    constexpr uint8_t SliderShadow = 0x17;
-    constexpr uint8_t IconEdge = 0xea;
-
-    /// <summary>A status at or over this is good (green), over the next fair (yellow), else poor (red).</summary>
-    constexpr float GoodStatus = 0.5f;
-    constexpr double FairStatus = 0.2;
+    using namespace MCClassicTokens::Colour;
+    using namespace MCClassicTokens::Screen;
+    using namespace MCClassicTokens::Scroll;
+    using namespace MCClassicTokens::Tile;
+    using namespace MCClassicTokens::Rating;
+    using namespace MCClassicTokens::Blink;
+    using namespace MCClassicTokens::UnitRow;
+    using namespace MCClassicTokens::Parts;
 
     constexpr std::string_view ArtScheme = "art:logart/";
     constexpr std::string_view MechTileArt = "art:logart/lscupm00";
@@ -69,52 +44,19 @@ namespace
     constexpr std::string_view NoPilotPicture = "art:pilot{:02}";
     constexpr std::string_view NoPilotPortrait = "art:logart/pilot{:02}";
 
-    /// <summary>The tile's places (release 12's PaintBlock).</summary>
-    constexpr int NameTop = 3;
-    constexpr int BodyLeft = 2;
-    constexpr int BodyTop = 0xe;
-    constexpr int BodyWidth = 0x19;
-    constexpr int BodyHeight = 0x1e;
-    constexpr int VehicleLeft = 0xd;
-    constexpr int PilotLeft = 0x1c;
-    constexpr int PilotWidth = 22;
-    constexpr int PilotHeight = 30;
-    constexpr int StatusLeft = 3;
-    constexpr int StatusRight = 0x19;
-    constexpr int StatusRows = 0xb;
-    constexpr float StatusSpan = 23.0f;
-    constexpr int HealthRight = 0x2f;
-    constexpr float HealthPixels = 3.0f;
-    constexpr float HealthLeft = 31.0f;
-
-    /// <summary>The scroll column's art and its arrows' heights (release 12's MCScrollPane).</summary>
+    /// <summary>The scroll column's art (release 12's MCScrollPane).</summary>
     constexpr std::string_view TrackArt = "art:logart/scroll";
     constexpr std::string_view UpArt = "art:logart/supbup";
     constexpr std::string_view DownArt = "art:logart/sdnbup";
     constexpr std::string_view UpHeldArt = "art:logart/lscsb03";
     constexpr std::string_view DownHeldArt = "art:logart/lscsb04";
-    constexpr int TrackHeight = 5;
-    constexpr int UpHeight = 16;
-    constexpr int DownHeight = 15;
-    constexpr int UpHeldHeight = 13;
-    constexpr int DownHeldHeight = 12;
-    /// <summary>Release 12's percents: a hundredth as a double and as the float it multiplied the slider by.</summary>
-    constexpr double Hundredth = 0.01;
-    constexpr double SliderScale = 0.01f;
-    constexpr double Percent = 100.0;
 
     /// <summary>The weapon list's ranges (by long range) and its headings' strings.</summary>
-    constexpr float ShortRange = 76.0f;
-    constexpr float MediumRange = 151.0f;
     constexpr int ListCount = 4;
     constexpr uint32_t ShortTitle = 0x55;
     constexpr uint32_t MediumTitle = 0x50;
     constexpr uint32_t LongTitle = 0x6d;
     constexpr uint32_t SensorTitle = 0x6f;
-    constexpr uint8_t ShortStripe = 0x0e;
-    constexpr uint8_t MediumStripe = 0xe5;
-    constexpr uint8_t LongStripe = 0xee;
-    constexpr uint8_t SensorStripe = 0x14;
     constexpr char ShortGlyph = 0x1d;
     constexpr char MediumGlyph = 0x1e;
     constexpr char LongGlyph = 0x1f;
@@ -122,74 +64,28 @@ namespace
     constexpr int ClanTech = 1;
     constexpr int StringBuffer = 0xfe;
 
-    /// <summary>The briefing box's block (release 12's MCMechRepairBlock in its briefing layout).</summary>
+    /// <summary>The briefing box's block's art and its tonnage's string.</summary>
     constexpr std::string_view BriefingBase = "art:logart/lsbbkm00";
-    constexpr int BaseWidth = 427;
-    constexpr int BaseHeight = 111;
     constexpr std::array<std::string_view, 3> ChassisNames = {"lscflma", "lscflmw", "lscflmj"};
-    constexpr int ChassisLeft = 5;
-    constexpr int ChassisTop = 4;
-    constexpr int ChassisWidth = 100;
-    constexpr int ChassisHeight = 12;
-    constexpr int SideLeft = 0xdc;
-    constexpr int SideTop = 8;
-    constexpr int SideWidth = 14;
-    constexpr int SideHeight = 100;
-    constexpr int TonnageLeft = 6;
-    constexpr int TonnageTop = 0x12;
     constexpr uint32_t TonnageString = 0x4e;
-    constexpr int ButtonsLeft = 0xf8;
-    constexpr int ItemsTop = 3;
-    constexpr int StructureTop = 0x17;
-    constexpr int ButtonWidth = 66;
-    constexpr int ButtonHeight = 16;
     constexpr std::string_view ItemsOff = "art:logart/lsrupm06";
     constexpr std::string_view StructureOff = "art:logart/lsrupm07";
-    constexpr int DiagramLeft = 0x8e;
-    constexpr int DiagramTop = 8;
-    constexpr int DiagramWidth = 0x4b;
-    constexpr int DiagramHeight = 100;
 
-    /// <summary>The 'MECH BAY's 'Mech row (release 12's MCMechRepairBlock::DrawRow): what moves from the briefing layout.</summary>
+    /// <summary>The 'MECH BAY's 'Mech row's art (release 12's MCMechRepairBlock::DrawRow).</summary>
     constexpr std::string_view RepairBase = "art:logart/lsrupm00";
-    constexpr int RepairSideLeft = 0xd6;
-    constexpr int RepairDiagramLeft = 0x88;
     constexpr int RepairButtonsLeft = MCMechBay::KnobLeft;
     constexpr std::string_view ItemsOn = "art:logart/lsrupm01";
     constexpr std::string_view StructureOn = "art:logart/lsrupm02";
     constexpr std::string_view ItemsPressed = "art:logart/lsrupm03";
     constexpr std::string_view StructurePressed = "art:logart/lsrupm04";
     constexpr std::string_view LiftedPilotArt = "art:logart/lsrupm10";
-    constexpr int LiftedPilotLeft = 6;
-    constexpr int LiftedPilotTop = 0x21;
-    constexpr int LiftedPilotWidth = 96;
-    constexpr int LiftedPilotHeight = 73;
-    /// <summary>The picked row's frame (its right and bottom lines at the block's width + 1 and height - 2).</summary>
-    constexpr int FrameRight = 0x19b;
-    constexpr int FrameBottom = 0x6e;
-    constexpr int RowTonsLeft = 0x15e;
-    constexpr double RowTonsPixels = 53.0;
 
-    /// <summary>A vehicle's row (release 12's MCVehicleRepairBlock::PaintRow) in the 'MECH BAY and the briefing box.</summary>
+    /// <summary>A vehicle's row's art (release 12's MCVehicleRepairBlock::PaintRow) in the 'MECH BAY and the briefing box.</summary>
     constexpr std::string_view VehicleRepairBase = "art:logart/lsrupv00";
     constexpr std::string_view VehicleBriefingBase = "art:logart/lsbbkv00";
-    constexpr int VehicleBriefingWidth = 427;
-    constexpr int VehicleBriefingHeight = 111;
     constexpr std::string_view VehicleNameArt = "art:logart/lscflv{:02}";
-    constexpr int VehicleNameWidth = 120;
     constexpr std::string_view VehicleMaskArt = "art:logart/vmask{:02}";
-    constexpr int VehicleRepairDiagramLeft = 0x11d;
-    constexpr int VehicleBriefingDiagramLeft = 0x124;
-    constexpr int VehicleItemsLeft = 0x8e;
-    constexpr int VehicleItemsTop = 0x16;
-    constexpr int VehicleTextLeft = 6;
-    constexpr int VehicleTonnageTop = 0x11;
-    constexpr int VehicleSpeedTop = 0x29;
-    constexpr int VehicleClassTop = 0x3b;
     constexpr uint32_t VehicleTonnageString = 0x53;
-    /// <summary>The picked vehicle's frame (1 pixel inside the 'Mech row's on the right and the bottom).</summary>
-    constexpr int VehicleFrameRight = 0x19a;
-    constexpr int VehicleFrameBottom = 0x6d;
     constexpr int VehicleLocations = 5;
     /// <summary>A vehicle's status (release 12's SetBar): each location's armour counts 60%, at least 40% each.</summary>
     constexpr double ArmourShare = 0.6;
@@ -269,53 +165,22 @@ namespace
                            MCRmlArt::ClassicArmourDrawn);
     }
 
-    /// <summary>The pilot's places in the block (release 12's PaintPilot), and the status bar's.</summary>
-    constexpr int PortraitLeft = 6;
-    constexpr int PortraitTop = 0x26;
-    constexpr int PortraitSize = 30;
-    constexpr int CallsignLeft = 0x2d;
-    constexpr int CallsignTop = 0x2a;
-    constexpr int RankTop = 0x3c;
+    /// <summary>The pilot's ranks, skills and description in the block (release 12's PaintPilot).</summary>
     constexpr uint32_t FirstRank = 0x70;
     constexpr int Ranks = 4;
-    constexpr int SkillLeft = 0x2e;
-    constexpr int SkillWidth = 0x36;
-    constexpr std::array<std::pair<size_t, int>, 4> SkillBars = {{{3, 0x4a}, {0, 0x53}, {1, 0x5c}, {2, 0x65}}};
-    constexpr int PipLeft = 0xc;
-    constexpr int PipTop = 0x22;
-    constexpr int PipStep = 3;
+    constexpr std::array<std::pair<size_t, int>, 4> SkillBars = {
+        {{3, SkillBarTops[0]}, {0, SkillBarTops[1]}, {1, SkillBarTops[2]}, {2, SkillBarTops[3]}}};
     /// <summary>A description's first font, %fc4, made %fc9 (the blue drop font: release 12's PrepareInfoDescription).</summary>
     constexpr size_t DescriptionFontAt = 3;
     constexpr char DescriptionFont = '9';
-    constexpr int StatusBarTop = 2;
-    constexpr int StatusBarBottom = 5;
-    constexpr int BriefingStatusLeft = 0x8e;
-    constexpr int BriefingStatusRight = 0xd8;
-    constexpr int RepairStatusLeft = 0x88;
-    constexpr int RepairStatusRight = 0xd2;
-    constexpr double StatusBarSpan = 74.0;
-    constexpr double BriefingStatusFrom = 142.0;
-    constexpr double RepairStatusFrom = 136.0;
 
-    /// <summary>The battle rating's gauge (release 12's PaintBR).</summary>
+    /// <summary>The battle rating's gauge's art (release 12's PaintBR).</summary>
     constexpr std::string_view RatingArt = "art:logart/lsrupm09";
-    constexpr int RatingLeft = 0x72;
-    constexpr int RatingTop = 5;
-    constexpr int RatingWidth = 9;
-    constexpr int RatingHeight = 85;
-    constexpr double MostRating = 18010.0;
-    constexpr double RatingPixels = 80.0;
 
-    /// <summary>The three sliders' tracks and knob (release 12's PaintSlider).</summary>
-    constexpr std::array<int, 3> SliderTops = {0x37, 0x4c, 0x61};
+    /// <summary>The three sliders' tracks and knob's art (release 12's PaintSlider).</summary>
     constexpr std::string_view SliderTrackFormat = "art:logart/lsrupm{}";
     constexpr int FirstSliderArt = 0xb;
-    constexpr int SliderTrackWidth = 66;
-    constexpr int SliderTrackHeight = 9;
     constexpr std::string_view KnobArt = "art:logart/lsrupm05";
-    constexpr int KnobWidth = 5;
-    constexpr int KnobHeight = 8;
-    constexpr int BriefingShift = 0xe;
 
     std::string Without(std::string_view picture, std::string_view ending)
     {
@@ -397,21 +262,21 @@ namespace
         const auto clamped = static_cast<int32_t>(rating > MostRating ? MostRating : static_cast<double>(rating));
         const auto bar = static_cast<int32_t>(static_cast<double>(clamped) * (1.0 / MostRating) * RatingPixels);
         painter.Picture(RatingLeft, RatingTop, RatingWidth, RatingHeight, RatingArt);
-        const int barTop = 0x57 - bar;
-        painter.Line(0x74, 0x58, 0x78, 0x58, BarDark);
-        painter.Line(0x74, barTop, 0x78, barTop, BarLight);
-        const int top0 = 0x58 - bar;
-        painter.Line(0x73, 0x57, 0x73, top0, BarLight);
-        painter.Line(0x79, 0x57, 0x79, top0, BarDark);
+        const int barTop = RatingBodyBottom - bar;
+        painter.Line(RatingBarLeft, RatingBottomLine, RatingBarRight, RatingBottomLine, BarDark);
+        painter.Line(RatingBarLeft, barTop, RatingBarRight, barTop, BarLight);
+        const int top0 = RatingBottomLine - bar;
+        painter.Line(RatingEdgeLeft, RatingBodyBottom, RatingEdgeLeft, top0, BarLight);
+        painter.Line(RatingEdgeRight, RatingBodyBottom, RatingEdgeRight, top0, BarDark);
 
-        for (int x = 0x74; x <= 0x78; ++x)
+        for (int x = RatingBarLeft; x <= RatingBarRight; ++x)
         {
-            painter.Line(x, 0x57, x, top0, BarMid);
+            painter.Line(x, RatingBodyBottom, x, top0, BarMid);
         }
 
-        painter.Line(0x74, 0x56 - bar, 0x78, 0x56 - bar, Black);
-        painter.Pixel(0x73, barTop, Black);
-        painter.Pixel(0x79, barTop, Black);
+        painter.Line(RatingBarLeft, RatingCapLine - bar, RatingBarRight, RatingCapLine - bar, Black);
+        painter.Pixel(RatingEdgeLeft, barTop, Black);
+        painter.Pixel(RatingEdgeRight, barTop, Black);
         const int32_t modifier = mech.PilotModifier;
 
         if (modifier > 0)
@@ -421,24 +286,24 @@ namespace
                 clamped + modifier <= MostRating ? static_cast<double>(modifier) : MostRating - clamped;
             const auto added = static_cast<int32_t>(static_cast<double>(static_cast<int32_t>(extra)) *
                                                     (1.0 / MostRating) * RatingPixels);
-            int extensionTop = 0x58 - added - bar;
+            int extensionTop = RatingBottomLine - added - bar;
 
-            if (extensionTop < 7)
+            if (extensionTop < ExtensionMinTop)
             {
-                extensionTop = 0x52 - bar;
+                extensionTop = ExtensionShortTop - bar;
             }
 
             if (extensionTop != 0)
             {
-                painter.Line(0x73, barTop, 0x73, extensionTop, ExtensionEdge);
+                painter.Line(RatingEdgeLeft, barTop, RatingEdgeLeft, extensionTop, ExtensionEdge);
 
-                for (int x = 0x74; x <= 0x78; ++x)
+                for (int x = RatingBarLeft; x <= RatingBarRight; ++x)
                 {
                     painter.Line(x, barTop, x, extensionTop, ExtensionMid);
                 }
 
-                painter.Line(0x79, barTop, 0x79, extensionTop, ExtensionDark);
-                painter.Line(0x74, extensionTop - 1, 0x78, extensionTop - 1, ExtensionEdge);
+                painter.Line(RatingEdgeRight, barTop, RatingEdgeRight, extensionTop, ExtensionDark);
+                painter.Line(RatingBarLeft, extensionTop - 1, RatingBarRight, extensionTop - 1, ExtensionEdge);
             }
         }
         else if (modifier < 0)
@@ -449,16 +314,16 @@ namespace
 
             if (taken != 0)
             {
-                painter.Line(0x74, barTop, 0x78, barTop, TonsLow);
-                const int bottom = taken - bar + 0x58;
-                painter.Line(0x73, top0, 0x73, bottom, TonsLow);
+                painter.Line(RatingBarLeft, barTop, RatingBarRight, barTop, TonsLow);
+                const int bottom = taken - bar + RatingBottomLine;
+                painter.Line(RatingEdgeLeft, top0, RatingEdgeLeft, bottom, TonsLow);
 
-                for (int x = 0x74; x <= 0x78; ++x)
+                for (int x = RatingBarLeft; x <= RatingBarRight; ++x)
                 {
                     painter.Line(x, top0, x, bottom, TonsMid);
                 }
 
-                painter.Line(0x79, top0, 0x79, bottom, TonsTop);
+                painter.Line(RatingEdgeRight, top0, RatingEdgeRight, bottom, TonsTop);
             }
         }
     }
@@ -478,37 +343,38 @@ namespace
         // The track left of the knob: the part repaired before (grey), then the part repaired by this drag (red).
         const int shift = briefing ? BriefingShift : 0;
 
-        if (0xec < position)
+        if (SliderReachStart < position)
         {
-            const int left = shift + 0xec;
+            const int left = shift + SliderReachStart;
             const int startX = start + shift;
 
             if (left < startX - 1)
             {
-                painter.Line(left, y + 1, startX - 1, y + 1, BarLight);
+                painter.Line(left, y + SliderTopRow, startX - 1, y + SliderTopRow, BarLight);
 
-                for (int row = y + 2; row <= y + 6; ++row)
+                for (int row = y + SliderBodyFirstRow; row <= y + SliderBodyLastRow; ++row)
                 {
                     painter.Line(left, row, startX - 1, row, BarMid);
                 }
 
-                painter.Line(left, y + 7, startX - 1, y + 7, BarDark);
-                painter.Line(shift + 0xeb, y + 2, shift + 0xeb, y + 6, BarLight);
+                painter.Line(left, y + SliderBottomRow, startX - 1, y + SliderBottomRow, BarDark);
+                painter.Line(shift + SliderReachEdge, y + SliderBodyFirstRow, shift + SliderReachEdge,
+                             y + SliderBodyLastRow, BarLight);
             }
 
             if (start < position)
             {
                 const int right = shift - 1 + position;
-                const int from = startX < 0xec ? 0xec : startX;
-                painter.Line(from, y + 1, right, y + 1, ExtensionEdge);
+                const int from = startX < SliderReachStart ? SliderReachStart : startX;
+                painter.Line(from, y + SliderTopRow, right, y + SliderTopRow, ExtensionEdge);
 
-                for (int row = y + 2; row <= y + 6; ++row)
+                for (int row = y + SliderBodyFirstRow; row <= y + SliderBodyLastRow; ++row)
                 {
                     painter.Line(from, row, right, row, ExtensionMid);
                 }
 
-                painter.Line(from, y + 7, right, y + 7, DragDark);
-                painter.Line(from - 1, y + 2, from - 1, y + 6, ExtensionEdge);
+                painter.Line(from, y + SliderBottomRow, right, y + SliderBottomRow, DragDark);
+                painter.Line(from - 1, y + SliderBodyFirstRow, from - 1, y + SliderBodyLastRow, ExtensionEdge);
             }
         }
 
@@ -541,11 +407,11 @@ void MCClassicParts::PaintSkillBar(MCPainter& painter, int32_t value, int x, int
 {
     const int right = x + width;
     painter.Line(x, y, right - 1, y, SkillWell);
-    painter.Line(x, y + 1, x, y + 2, SkillWell);
-    painter.Line(x + 1, y + 3, right - 1, y + 3, SkillWellLow);
-    painter.Line(right, y + 1, right, y + 2, SkillWellLow);
-    painter.Line(x + 1, y + 1, right - 1, y + 1, SkillWellMid);
-    painter.Line(x + 1, y + 2, right - 1, y + 2, SkillWellMid);
+    painter.Line(x, y + SkillBodyTop, x, y + SkillBodyBottom, SkillWell);
+    painter.Line(x + 1, y + SkillBottomRow, right - 1, y + SkillBottomRow, SkillWellLow);
+    painter.Line(right, y + SkillBodyTop, right, y + SkillBodyBottom, SkillWellLow);
+    painter.Line(x + 1, y + SkillBodyTop, right - 1, y + SkillBodyTop, SkillWellMid);
+    painter.Line(x + 1, y + SkillBodyBottom, right - 1, y + SkillBodyBottom, SkillWellMid);
 
     if (value == 0)
     {
@@ -556,14 +422,14 @@ void MCClassicParts::PaintSkillBar(MCPainter& painter, int32_t value, int x, int
         static_cast<double>(width) / (static_cast<double>(MaxPilotSkill) - static_cast<double>(MinPilotSkill));
     const int end = static_cast<int32_t>((static_cast<double>(value) - static_cast<double>(MinPilotSkill)) * scale) + x;
     painter.Line(x + 1, y, end - 1, y, BarLight);
-    painter.Line(x, y + 1, x, y + 2, BarLight);
-    painter.Line(x + 1, y + 3, end - 1, y + 3, BarDark);
-    painter.Line(end, y + 1, end, y + 2, BarDark);
-    painter.Line(x + 1, y + 1, end - 1, y + 1, BarMid);
-    painter.Line(x + 1, y + 2, end - 1, y + 2, BarMid);
-    painter.Line(end + 1, y + 1, end + 1, y + 2, Black);
+    painter.Line(x, y + SkillBodyTop, x, y + SkillBodyBottom, BarLight);
+    painter.Line(x + 1, y + SkillBottomRow, end - 1, y + SkillBottomRow, BarDark);
+    painter.Line(end, y + SkillBodyTop, end, y + SkillBodyBottom, BarDark);
+    painter.Line(x + 1, y + SkillBodyTop, end - 1, y + SkillBodyTop, BarMid);
+    painter.Line(x + 1, y + SkillBodyBottom, end - 1, y + SkillBodyBottom, BarMid);
+    painter.Line(end + 1, y + SkillBodyTop, end + 1, y + SkillBodyBottom, Black);
     painter.Pixel(end, y, Black);
-    painter.Pixel(end, y + 3, Black);
+    painter.Pixel(end, y + SkillBottomRow, Black);
 }
 
 uint64_t MCClassicParts::NowMs()
@@ -734,7 +600,8 @@ void MCClassicParts::MCScroll::SetUpSlider()
     // The slider's share of the track (the column less its two arrows) is the pane's share of the content.
     const auto paneHeight = static_cast<float>(_PaneHeight);
     _SliderHeight = std::max(
-        static_cast<int32_t>(static_cast<double>(paneHeight) / _ContentHeight * (_PaneHeight - 2 * ArrowHeight)), 3);
+        static_cast<int32_t>(static_cast<double>(paneHeight) / _ContentHeight * (_PaneHeight - 2 * ArrowHeight)),
+        SliderMinHeight);
     _SliderPos = ArrowHeight;
 }
 
@@ -914,23 +781,23 @@ std::optional<size_t> MCClassicParts::ListRowAt(const MCListPlace& list, const M
 void MCClassicParts::PaintColumn(MCPainter& painter, int x, int y, int height, const MCScroll& scroll)
 {
     // The column, drawn in place: wiped, its track tiles, its arrows.
-    painter.Fill(x, y, MCScroll::SliderWidth, height, Wiped);
+    painter.Fill(x, y, SliderWidth, height, Wiped);
 
     for (int tile = 0; tile < height / TrackHeight - 1; ++tile)
     {
-        painter.Picture(x, y + TrackHeight * tile + 1, MCScroll::SliderWidth, TrackHeight, TrackArt);
+        painter.Picture(x, y + TrackHeight * tile + 1, SliderWidth, TrackHeight, TrackArt);
     }
 
-    painter.Picture(x, y, MCScroll::SliderWidth, UpHeight, UpArt);
-    painter.Picture(x, y + height - DownHeight, MCScroll::SliderWidth, DownHeight, DownArt);
+    painter.Picture(x, y, SliderWidth, UpHeight, UpArt);
+    painter.Picture(x, y + height - DownHeight, SliderWidth, DownHeight, DownArt);
 
     if (scroll.HeldArrow() < 0)
     {
-        painter.Picture(x, y, MCScroll::SliderWidth, UpHeldHeight, UpHeldArt);
+        painter.Picture(x, y, SliderWidth, UpHeldHeight, UpHeldArt);
     }
     else if (scroll.HeldArrow() > 0)
     {
-        painter.Picture(x, y + height - DownHeldHeight, MCScroll::SliderWidth, DownHeldHeight, DownHeldArt);
+        painter.Picture(x, y + height - DownHeldHeight, SliderWidth, DownHeldHeight, DownHeldArt);
     }
 
     const int rows = scroll.SliderHeight();
@@ -943,23 +810,16 @@ void MCClassicParts::PaintColumn(MCPainter& painter, int x, int y, int height, c
     // Every row: dark edges, a light left bevel, a mid fill and a shadowed right bevel; the top row has a highlight
     // and the bottom row a shadow.
     const int top = y + scroll.SliderPos();
-    constexpr std::array<std::pair<int, uint8_t>, 7> columns = {{{1, SliderEdge},
-                                                                 {1, Black},
-                                                                 {1, SliderLight},
-                                                                 {7, SliderFill},
-                                                                 {1, SliderShadow},
-                                                                 {1, Black},
-                                                                 {1, SliderEdge}}};
     int at = x;
 
-    for (const auto& [width, colour] : columns)
+    for (const auto& [width, colour] : SliderColumns)
     {
         painter.Fill(at, top, width, rows, colour);
         at += width;
     }
 
-    painter.Fill(x + 3, top, 8, 1, SliderLight);
-    painter.Fill(x + 2, top + rows - 1, 9, 1, SliderShadow);
+    painter.Fill(x + SliderHighlightLeft, top, SliderHighlightWidth, 1, SliderLight);
+    painter.Fill(x + SliderShadowLeft, top + rows - 1, SliderShadowWidth, 1, SliderShadow);
 }
 
 MCClassicParts::MCWeaponLists MCClassicParts::WeaponLists(const MCLogMech& mech)
@@ -1080,14 +940,14 @@ std::optional<MCClassicParts::MCListedCopy> MCClassicParts::CopyAtLine(const MCL
 
 int MCClassicParts::WeaponListHeight(const MCWeaponLists& lists, int paneHeight)
 {
-    const int lineHeight = GreenFont->Height() + 2;
-    return std::max(lineHeight * (lists.Lines + 4) + 4, paneHeight);
+    const int lineHeight = GreenFont->Height() + ListLineGap;
+    return std::max(lineHeight * (lists.Lines + 4) + ListFoot, paneHeight);
 }
 
 void MCClassicParts::PaintWeaponList(MCPainter& painter, const MCLogMech& mech, const MCWeaponLists& lists, int width,
                                      int height)
 {
-    const int lineHeight = GreenFont->Height() + 2;
+    const int lineHeight = GreenFont->Height() + ListLineGap;
     painter.Fill(0, 0, width, height, Black);
 
     // The four headings: a coloured stripe (the first three with a black line under it) and the title.
@@ -1097,21 +957,24 @@ void MCClassicParts::PaintWeaponList(MCPainter& painter, const MCLogMech& mech, 
 
         if (underline)
         {
-            painter.Fill(0, top + lineHeight, width - 1, 1, Black);
+            painter.Fill(0, top + lineHeight, width - 1, ListUnderlineHeight, Black);
         }
 
-        painter.Text(1, titleY, *WhiteFont, LoadGameString(title, StringBuffer));
+        painter.Text(ListTitleLeft, titleY, *WhiteFont, LoadGameString(title, StringBuffer));
     };
 
     const auto numShort = static_cast<int>(lists.Short.size());
     const auto numMedium = static_cast<int>(lists.Medium.size());
     const auto numLong = static_cast<int>(lists.Long.size());
-    heading(0, ShortStripe, true, ShortTitle, 2);
-    heading(lineHeight * (numShort + 1) + 1, MediumStripe, true, MediumTitle, lineHeight * (numShort + 1) + 3);
+    heading(0, ShortStripe, true, ShortTitle, ListTitleTop);
+    heading(lineHeight * (numShort + 1) + MediumStripeGap, MediumStripe, true, MediumTitle,
+            lineHeight * (numShort + 1) + MediumTitleGap);
     const int shortAndMedium = numShort + numMedium;
-    heading(lineHeight * (shortAndMedium + 2) + 2, LongStripe, true, LongTitle, lineHeight * (shortAndMedium + 2) + 4);
+    heading(lineHeight * (shortAndMedium + 2) + LongStripeGap, LongStripe, true, LongTitle,
+            lineHeight * (shortAndMedium + 2) + LongTitleGap);
     const int weapons = shortAndMedium + numLong;
-    heading(lineHeight * (weapons + 3) + 3, SensorStripe, false, SensorTitle, lineHeight * (weapons + 3) + 5);
+    heading(lineHeight * (weapons + 3) + SensorStripeGap, SensorStripe, false, SensorTitle,
+            lineHeight * (weapons + 3) + SensorTitleGap);
 
     // The entries: a range glyph (clan technology has its own) and the name, grey when damaged.
     const MCInventoryList& inventory = *mech.Inventory;
@@ -1124,28 +987,28 @@ void MCClassicParts::PaintWeaponList(MCPainter& painter, const MCLogMech& mech, 
         const char shown = component.TechBase != ClanTech ? static_cast<char>(glyph + InnerSphereGlyphs) : glyph;
         const std::string name = std::format("{} {}", shown, component.Name);
         const MCGuiFont& font = hitAt(hitsIndex++) == 0 ? *BlueFont : *GreyFont;
-        painter.Text(2, (font.Height() + 2) * line + gap, font, name);
+        painter.Text(EntryLeft, (font.Height() + ListLineGap) * line + gap, font, name);
     };
 
     int line = 1;
 
     for (const int32_t entry : lists.Short)
     {
-        weaponLine(entry, ShortGlyph, line++, 2);
+        weaponLine(entry, ShortGlyph, line++, ShortEntryGap);
     }
 
     ++line;
 
     for (const int32_t entry : lists.Medium)
     {
-        weaponLine(entry, MediumGlyph, line++, 3);
+        weaponLine(entry, MediumGlyph, line++, MediumEntryGap);
     }
 
     ++line;
 
     for (const int32_t entry : lists.Long)
     {
-        weaponLine(entry, LongGlyph, line++, 4);
+        weaponLine(entry, LongGlyph, line++, LongEntryGap);
     }
 
     for (const int32_t entry : lists.Equipment)
@@ -1154,17 +1017,17 @@ void MCClassicParts::PaintWeaponList(MCPainter& painter, const MCLogMech& mech, 
         const MCMasterComponent& component =
             MasterComponentList[static_cast<size_t>(inventory.GetMasterIDFromIndex(entry))];
         const MCGuiFont& font = hitAt(hitsIndex++) == 0 ? *BlueFont : *GreyFont;
-        painter.Text(2, lineHeight * line + 5, font, component.Name);
+        painter.Text(EntryLeft, lineHeight * line + EquipmentEntryGap, font, component.Name);
     }
 }
 
 void MCClassicParts::PaintTonnageBar(MCPainter& painter, int x, int fill)
 {
-    painter.Line(x + 1, 9, x + 0x35, 9, TonsTop);
-    painter.Line(x, 10, x + 0x35, 10, TonsMid);
-    painter.Line(x, 11, x + 0x35, 11, TonsMid);
-    painter.Line(x + 1, 12, x + 0x35, 12, TonsLow);
-    painter.Line(x + 0x36, 10, x + 0x36, 11, TonsLow);
+    painter.Line(x + 1, TonsTopRow, x + TonsBarRight, TonsTopRow, TonsTop);
+    painter.Line(x, TonsMidFirstRow, x + TonsBarRight, TonsMidFirstRow, TonsMid);
+    painter.Line(x, TonsMidLastRow, x + TonsBarRight, TonsMidLastRow, TonsMid);
+    painter.Line(x + 1, TonsBottomRow, x + TonsBarRight, TonsBottomRow, TonsLow);
+    painter.Line(x + TonsCapRight, TonsMidFirstRow, x + TonsCapRight, TonsMidLastRow, TonsLow);
 
     if (fill == 0)
     {
@@ -1172,15 +1035,15 @@ void MCClassicParts::PaintTonnageBar(MCPainter& painter, int x, int fill)
     }
 
     const int end = fill + x;
-    painter.Line(x + 1, 9, end, 9, BarLight);
-    painter.Line(x, 10, x, 11, BarLight);
-    painter.Line(x + 1, 12, end, 12, BarDark);
-    painter.Line(end + 1, 10, end + 1, 11, BarDark);
-    painter.Line(x + 1, 10, end, 10, BarMid);
-    painter.Line(x + 1, 11, end, 11, BarMid);
-    painter.Line(end + 2, 10, end + 2, 11, Black);
-    painter.Pixel(end + 1, 9, Black);
-    painter.Pixel(end + 1, 12, Black);
+    painter.Line(x + 1, TonsTopRow, end, TonsTopRow, BarLight);
+    painter.Line(x, TonsMidFirstRow, x, TonsMidLastRow, BarLight);
+    painter.Line(x + 1, TonsBottomRow, end, TonsBottomRow, BarDark);
+    painter.Line(end + 1, TonsMidFirstRow, end + 1, TonsMidLastRow, BarDark);
+    painter.Line(x + 1, TonsMidFirstRow, end, TonsMidFirstRow, BarMid);
+    painter.Line(x + 1, TonsMidLastRow, end, TonsMidLastRow, BarMid);
+    painter.Line(end + 2, TonsMidFirstRow, end + 2, TonsMidLastRow, Black);
+    painter.Pixel(end + 1, TonsTopRow, Black);
+    painter.Pixel(end + 1, TonsBottomRow, Black);
 }
 
 void MCClassicParts::PaintBriefingBlock(MCPainter& painter, const MCLogMech& mech)
@@ -1262,9 +1125,9 @@ void MCClassicParts::PaintRepairRow(MCPainter& painter, const MCLogMech& mech, c
 
     if (look.Selected)
     {
-        painter.Line(1, 0, FrameRight, 0, Fair);
-        painter.Line(1, 0, 1, FrameBottom, Fair);
-        painter.Line(1, FrameBottom, FrameRight, FrameBottom, Fair);
+        painter.Line(FrameLeft, 0, FrameRight, 0, Fair);
+        painter.Line(FrameLeft, 0, FrameLeft, FrameBottom, Fair);
+        painter.Line(FrameLeft, FrameBottom, FrameRight, FrameBottom, Fair);
         painter.Line(FrameRight, 0, FrameRight, FrameBottom, Fair);
     }
 
@@ -1299,7 +1162,7 @@ void MCClassicParts::PaintRepairRow(MCPainter& painter, const MCLogMech& mech, c
     // The weapon list in its pane, scrolled, its column beside it.
     if (mech.Assigned)
     {
-        constexpr int listWidth = RowListWidth - MCScroll::SliderWidth;
+        constexpr int listWidth = RowListWidth - SliderWidth;
         MCPainter view = painter.Clipped(RowListLeft, RowListTop, listWidth, RowListHeight)
                              .At(RowListLeft, RowListTop - list.Offset());
         PaintWeaponList(view, mech, lists, listWidth, WeaponListHeight(lists, RowListHeight));
@@ -1356,7 +1219,7 @@ void MCClassicParts::PaintVehicleRow(MCPainter& painter, const MCLogVehicle& veh
 
         if (IsEquipment(form) || IsWeapon(form) || form == MCComponentForm::Weapon)
         {
-            back.Text(VehicleItemsLeft, (GreenFont->Height() + 1) * line + VehicleItemsTop, *GreenFont,
+            back.Text(VehicleItemsLeft, (GreenFont->Height() + VehicleItemsGap) * line + VehicleItemsTop, *GreenFont,
                       std::format("{} {}", item->Count, std::string_view(item->Name)));
             ++line;
         }
@@ -1375,9 +1238,9 @@ void MCClassicParts::PaintVehicleRow(MCPainter& painter, const MCLogVehicle& veh
 
     if (selected)
     {
-        back.Line(1, 0, VehicleFrameRight, 0, Fair);
-        back.Line(1, 0, 1, VehicleFrameBottom, Fair);
-        back.Line(1, VehicleFrameBottom, VehicleFrameRight, VehicleFrameBottom, Fair);
+        back.Line(FrameLeft, 0, VehicleFrameRight, 0, Fair);
+        back.Line(FrameLeft, 0, FrameLeft, VehicleFrameBottom, Fair);
+        back.Line(FrameLeft, VehicleFrameBottom, VehicleFrameRight, VehicleFrameBottom, Fair);
         back.Line(VehicleFrameRight, 0, VehicleFrameRight, VehicleFrameBottom, Fair);
     }
     else

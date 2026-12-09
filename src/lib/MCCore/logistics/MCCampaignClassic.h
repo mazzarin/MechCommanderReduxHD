@@ -289,7 +289,7 @@ private:
     /// Port-only: PURCHASING's and the 'MECH BAY's right part: its left on the stage, its scale, the rows of 1998's it
     /// cuts off at the stage's bottom, its element's transform and height (in 1998's rows) as shown.
     /// </summary>
-    int _PaneLeft = MCClassicParts::PaneLeft;
+    int _PaneLeft = MCClassicTokens::Screen::PaneLeft;
     double _PaneScale = 1.0;
     int _PaneCut = 0;
     std::string _PaneTransform;

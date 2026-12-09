@@ -3,30 +3,33 @@
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
+#include "logistics/MCClassicTokens.h"
 #include "logistics/MCLogChat.h"
 #include "main/MCLogistics.h"
 #include "main/MCMPPlayerLights.h"
 #include "MCPort.h"
+
+#include <RmlUi/Core/Elements/ElementFormControlInput.h>
+#include <RmlUi/Core/StringUtilities.h>
 
 #include <algorithm>
 #include <utility>
 
 namespace
 {
-    /// <summary>The typed line's place in its box: from 20 in, a row 3 pixels under the last, its caret's first place.</summary>
-    constexpr int32_t TextX = 0x14;
-    constexpr int32_t FirstCaretX = 0x15;
-    constexpr int32_t FirstRowLess = 0x18;
-    constexpr int32_t RowGap = 3;
-    constexpr int32_t TextTop = 1;
-    constexpr uint32_t CaretBlinkMs = 530;
+    using namespace MCClassicTokens::Colour;
+    using namespace MCClassicTokens::Screen;
+    using namespace MCClassicTokens::Scroll;
+    using namespace MCClassicTokens::Tile;
+    using namespace MCClassicTokens::Rating;
+    using namespace MCClassicTokens::Blink;
+    using namespace MCClassicTokens::ChatBox;
 
     /// <summary>A light's status pictures: on a team, and blinking (two, swapped every half second).</summary>
     constexpr std::string_view OnTeamLight = "art:logart/lsc_ph";
     constexpr std::array<std::string_view, 2> BlinkLights = {"art:logart/lsc_pg", "art:logart/lsc_pg1"};
     constexpr int32_t OnTeamStatus = 1;
     constexpr int32_t BlinkStatus = 2;
-    constexpr uint32_t BlinkMs = 500;
 }
 
 std::vector<MCClassicMatch::MCHistoryRun> MCClassicMatch::HistoryRuns(const MCLogChat& chat, int32_t width,
@@ -96,7 +99,7 @@ std::vector<MCClassicMatch::MCLight> MCClassicMatch::Lights(const std::vector<MC
                        : 0;
         }();
         const std::string_view picture =
-            status == BlinkStatus ? BlinkLights[(MCPort::Milliseconds() / BlinkMs) % BlinkLights.size()]
+            status == BlinkStatus ? BlinkLights[(MCPort::Milliseconds() / LightBlinkMs) % BlinkLights.size()]
             : player.Team != MCRoomModel::NoTeam || status == OnTeamStatus ? OnTeamLight
                                                                            : std::string_view();
         shown.push_back(MCLight{.Number = static_cast<int>(shown.size()) + 1, .Status = std::string(picture)});
@@ -112,8 +115,28 @@ int MCClassicMatch::LightAt(int x, size_t count)
         return 0;
     }
 
-    const int light = x / LightWidth;
+    const int light = x / MCClassicTokens::Lights::LightWidth;
     return static_cast<size_t>(light) < count ? light + 1 : 0;
+}
+
+void MCClassicMatch::TypeAtEnd(Rml::Element& box)
+{
+    auto* input = dynamic_cast<Rml::ElementFormControlInput*>(&box);
+
+    if (input == nullptr)
+    {
+        return;
+    }
+
+    const int end = static_cast<int>(Rml::StringUtilities::LengthUTF8(input->GetValue()));
+    int start = 0;
+    int last = 0;
+    input->GetSelection(&start, &last, nullptr);
+
+    if (start != end || last != end)
+    {
+        input->SetSelectionRange(end, end);
+    }
 }
 
 void MCClassicMatch::MCChatBox::Place(int32_t left, int32_t top, int32_t extra)
@@ -171,8 +194,8 @@ bool MCClassicMatch::MCChatBox::Update(bool focused, const std::string& typed, u
 void MCClassicMatch::MCChatBox::Layout()
 {
     const MCGuiFont& font = *WhiteFont;
-    const int32_t firstRow = Width + _Extra - FirstRowLess;
-    const int32_t row = Width + _Extra - TextX;
+    const int32_t firstRow = MCClassicTokens::ChatBox::Width + _Extra - FirstRowLess;
+    const int32_t row = MCClassicTokens::ChatBox::Width + _Extra - TextX;
     const int32_t rowStep = RowGap + font.Height();
 
     // The line's rows: the first as far as fits beside TEAM, the rest as far as fit (at spaces when asked).
@@ -211,5 +234,5 @@ void MCClassicMatch::MCChatBox::Layout()
     // The caret after the last row as release 12 measured its rows, without breaking at spaces.
     const std::vector<std::string_view> measured = rows(_Typed, false);
     _CaretX = _Left + (measured.empty() ? (_TypedIn ? TextX : FirstCaretX) : font.Width(measured.back()) + TextX + 1);
-    _CaretY = _Top + (measured.empty() ? 0 : static_cast<int32_t>(measured.size() - 1) * rowStep);
+    _CaretY = _Top + CaretTop + (measured.empty() ? 0 : static_cast<int32_t>(measured.size() - 1) * rowStep);
 }

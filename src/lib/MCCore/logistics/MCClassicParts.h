@@ -7,6 +7,7 @@
 // (logistics/MCCampaignClassic) put them together; each is a part that can be swapped for a modern one on its own.
 
 #include "logistics/MCClassicPainter.h"
+#include "logistics/MCClassicTokens.h"
 
 #include <cstdint>
 #include <functional>
@@ -73,33 +74,9 @@ public:
 
 namespace MCClassicParts
 {
-    /// <summary>
-    /// Port-only: where 1998's campaign pages' right part begins (right of the left column, below the bar's row): on a
-    /// stage wider than 16:9, PURCHASING's and the 'MECH BAY's is drawn larger from there (MCCampaignClassic).
-    /// </summary>
-    inline constexpr int PaneLeft = 0xd2;
-    inline constexpr int PaneTop = 0xe;
-
     /// <summary>A unit's part type when it's a 'Mech (MCLogPart::PartType).</summary>
     inline constexpr int32_t MechPartType = 1;
-    /// <summary>A unit's tile (release 12's MCMechBriefBlock): its size.</summary>
-    inline constexpr int TileWidth = 0x34;
-    inline constexpr int TileHeight = 0x2e;
-    /// <summary>The icon release 12's PURCHASING and 'MECH BAY carried (their MCDragIcon): its side.</summary>
-    inline constexpr int IconSize = 0x20;
-
-    /// <summary>A zone of release 12's pages, as its PtInRect took it (the right and bottom edges left out).</summary>
-    struct MCZone
-    {
-        int Left = 0;
-        int Top = 0;
-        int Right = 0;
-        int Bottom = 0;
-
-        constexpr bool Holds(int x, int y) const { return Left <= x && x < Right && Top <= y && y < Bottom; }
-        /// <summary>Port-only: the zone <paramref name="by"/> wider to the right (the left column on a wide stage).</summary>
-        constexpr MCZone Widened(int by) const { return {Left, Top, Right + by, Bottom}; }
-    };
+    using MCClassicTokens::MCZone;
 
     /// <summary>The mouse's events as the campaign page passes them on (MCCampaignClassic::OnMouse), and its buttons.</summary>
     inline constexpr int MouseMove = 0;
@@ -113,9 +90,6 @@ namespace MCClassicParts
     inline constexpr int WheelParts = 16;
     inline constexpr int LeftButton = 0;
     inline constexpr int RightButton = 1;
-    /// <summary>A held arrow's repeat (release 12's 200 ms timer).</summary>
-    inline constexpr uint64_t RepeatMs = 200;
-
     /// <summary>Release 12's logistics sounds: a pick-up, a put-down, a refusal, a tab or button.</summary>
     inline constexpr uint32_t PickedUpSound = 0x35;
     inline constexpr uint32_t PlacedSound = 0x34;
@@ -170,9 +144,6 @@ namespace MCClassicParts
     class MCScroll
     {
     public:
-        static constexpr int ArrowHeight = 16;
-        static constexpr int SliderWidth = 13;
-
         /// <summary>The pane <paramref name="paneHeight"/> rows high.</summary>
         explicit MCScroll(int paneHeight = 0) : _PaneHeight(paneHeight) {}
 
@@ -228,7 +199,7 @@ namespace MCClassicParts
         float _ScrollPos = 0.0f;
         float _ScrollUnit = 0.0f;
         float _MaxScroll = 0.0f;
-        int _SliderPos = ArrowHeight;
+        int _SliderPos = MCClassicTokens::Scroll::ArrowHeight;
         int _SliderHeight = 0;
         int _SliderMax = 0;
         int _LastOffset = 0;
@@ -329,15 +300,6 @@ namespace MCClassicParts
         /// <summary>Its MechWarrior carried off (the panel blank under the icon).</summary>
         bool PilotLifted = false;
     };
-
-    /// <summary>A 'MECH BAY row (release 12's repair blocks' InitWithoutPort, painted 0x19d wide).</summary>
-    inline constexpr int RepairRowWidth = 0x19d;
-    inline constexpr int RepairRowHeight = 0x70;
-    /// <summary>A 'Mech row's weapon list's pane (its Init(0x62, 0x58, 0x135, 0x11)).</summary>
-    inline constexpr int RowListLeft = 0x135;
-    inline constexpr int RowListTop = 0x11;
-    inline constexpr int RowListWidth = 0x62;
-    inline constexpr int RowListHeight = 0x58;
 
     /// <summary>
     /// <paramref name="mech"/>'s 'MECH BAY row at the painter's (0, 0) (release 12's MCMechRepairBlock::DrawRow): its

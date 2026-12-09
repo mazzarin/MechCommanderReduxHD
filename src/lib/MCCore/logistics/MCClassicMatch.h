@@ -15,8 +15,20 @@
 
 class MCLogChat;
 
+namespace Rml
+{
+    class Element;
+}
+
 namespace MCClassicMatch
 {
+    /// <summary>
+    /// A chat box's line typed at its end, as release 12's (MCLogChatInput: letters added at the end, Backspace the last
+    /// one off, no keys or clicks to move in it): RmlUi's place in <paramref name="box"/> (a click's, an arrow's, a
+    /// selection) put back at the end, where the caret is drawn.
+    /// </summary>
+    void TypeAtEnd(Rml::Element& box);
+
     /// <summary>Release 12's chat history picture: as many rows of its width as its 100000 bytes hold.</summary>
     inline constexpr int32_t HistoryBytes = 100000;
 
@@ -54,12 +66,6 @@ namespace MCClassicMatch
         bool operator==(const MCLight&) const = default;
     };
 
-    /// <summary>A light's left from the lights' left, and its size.</summary>
-    inline constexpr int LightsLeft = 216;
-    inline constexpr int LightWidth = 38;
-    inline constexpr int LightHeight = 16;
-    inline constexpr int StatusTop = 2;
-    inline constexpr int StatusSize = 11;
     /// <summary>A light's picture by its number (<c>art:logart/lsc_p3</c>).</summary>
     inline constexpr std::string_view LightFormat = "art:logart/lsc_p{}";
 
@@ -87,19 +93,8 @@ namespace MCClassicMatch
             bool operator==(const MCRow&) const = default;
         };
 
-        static constexpr int32_t Width = 184;
-        static constexpr int32_t Height = 26;
-        /// <summary>The TEAM button's place in the box, and its pictures (up, lit, pressed in).</summary>
-        static constexpr int32_t TeamLeft = 1;
-        static constexpr int32_t TeamTop = 1;
-        static constexpr int32_t TeamWidth = 12;
-        static constexpr int32_t TeamHeight = 26;
+        /// <summary>The TEAM button's pictures (up, lit, pressed in).</summary>
         static constexpr std::array<std::string_view, 3> TeamArt = {"art:lsbdw05", "art:lsbdw06", "art:lsbdw07"};
-        /// <summary>The box that takes the keys: right of TEAM to the box's end less 4, as tall as the box less a row.</summary>
-        static constexpr int32_t KeysLeft = 20;
-        static constexpr int32_t KeysTop = 1;
-        static constexpr int32_t KeysWidth = 160;
-        static constexpr int32_t KeysHeight = 25;
 
         /// <summary>The box at (<paramref name="left"/>, <paramref name="top"/>) on the screen, <paramref name="extra"/> wider.</summary>
         void Place(int32_t left, int32_t top, int32_t extra);

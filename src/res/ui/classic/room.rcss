@@ -3,29 +3,29 @@
    0x12 #202020, 0x18 #848484, 0x1a #a8a8a8, 0x1c #c8c8c8, 0x17 #747474, 0x35 #3c3838; the update's amber 0xac #fca03c. */
 
 /* SESSION CONTROL, always pressed in; EXIT MULTIPLAYER lit under the mouse, pressed in while held. */
-#exit { left: 2px; top: 34px; width: 207px; height: 18px; decorator: image(art:bn_exit); }
+#exit { left: var(--k-room-bar-left)px; top: var(--k-room-exit-top)px; width: var(--k-room-bar-width)px; height: var(--k-room-bar-height)px; decorator: image(art:bn_exit); }
 #exit:hover { decorator: image(art:bh_exit); }
 #exit:active { decorator: image(art:bg_exit); }
 
 /* LOAD MAP: the host's (the same picture under the mouse), a guest's off. */
-#load-map { left: 263px; top: 209px; width: 94px; height: 19px; decorator: image(art:ses_bh_map); }
+#load-map { left: var(--k-room-load-map-left)px; top: var(--k-room-load-map-top)px; width: var(--k-room-load-map-width)px; height: var(--k-room-load-map-height)px; decorator: image(art:ses_bh_map); }
 #load-map:active { decorator: image(art:ses_bg_map); }
 #load-map.off { decorator: image(art:ses_bn_map); }
 
 /* BEGIN PLANNING: on once the host can start, else off (a guest's always). */
-#begin { left: 478px; top: 436px; width: 122px; height: 19px; decorator: image(art:ses_bh_begin); }
+#begin { left: var(--k-room-begin-left)px; top: var(--k-room-begin-top)px; width: var(--k-room-begin-width)px; height: var(--k-room-begin-height)px; decorator: image(art:ses_bh_begin); }
 #begin:active { decorator: image(art:ses_bg_begin); }
 #begin.off { decorator: image(art:ses_bn_begin); }
 
 /* The RP spinners, 9x7, pressed in while held (a guest's look the same: OB-130). */
-.spin { width: 9px; height: 7px; }
+.spin { width: var(--k-room-spin-width)px; height: var(--k-room-spin-height)px; }
 .spin.up { decorator: image(art:ses_bh_rpup); }
 .spin.up:active { decorator: image(art:ses_bg_rpup); }
 .spin.down { decorator: image(art:ses_bh_rpdn); }
 .spin.down:active { decorator: image(art:ses_bg_rpdn); }
 
 /* A team's tech base toggles, 39x14 in one column: the one picked pressed in; the one clicked last in front. */
-.tech { top: 268px; width: 39px; height: 14px; z-index: 1; }
+.tech { top: var(--k-room-tech-top)px; width: var(--k-room-tech-width)px; height: var(--k-room-tech-height)px; z-index: 1; }
 .tech.front { z-index: 2; }
 .tech.is { decorator: image(art:ses_bh_is); }
 .tech.is.picked { decorator: image(art:ses_bg_is); }
@@ -33,36 +33,36 @@
 .tech.clan.picked { decorator: image(art:ses_bg_clan); }
 
 /* A player's name: its number's picture, then the name, cut at the place's edge. */
-.name { width: 160px; height: 16px; }
+.name { width: var(--k-room-name-width)px; height: var(--k-room-name-height)px; }
 .name.drags { drag: clone; }
-.name img { position: absolute; left: 1px; top: 1px; width: 19px; height: 14px; }
-.name .text { left: 27px; top: 2px; }
+.name img { position: absolute; left: var(--k-room-name-number-left)px; top: var(--k-room-name-number-top)px; width: var(--k-room-name-number-width)px; height: var(--k-room-name-number-height)px; }
+.name .text { left: var(--k-room-name-text-left)px; top: var(--k-room-name-text-top)px; }
 
 /* A team's place a name dropped on takes it (release 12's drop targets). */
-.drop { height: 18px; width: 162px; }
+.drop { height: var(--k-room-place-height)px; width: var(--k-room-place-width)px; }
 
 /* The update's line: amber in a grey-edged well, opening UPDATE. */
-#update { left: 237px; top: 436px; width: 214px; height: 17px; border: 1px #848484; background-color: #000000; }
-#update .text { font-family: mc-white-ink; color: #fca03c; top: 4px; }
-#waits { left: 237px; top: 436px; width: 214px; height: 17px; border: 1px #848484; background-color: #000000; }
+#update { left: var(--k-room-foot-left)px; top: var(--k-room-foot-top)px; width: var(--k-room-foot-width)px; height: var(--k-room-foot-height)px; border: var(--k-room-foot-border)px var(--k-room-foot-edge); background-color: var(--k-black); }
+#update .text { font-family: mc-white-ink; color: var(--k-room-update-text); top: var(--k-room-update-text-top)px; }
+#waits { left: var(--k-room-foot-left)px; top: var(--k-room-foot-top)px; width: var(--k-room-foot-width)px; height: var(--k-room-foot-height)px; border: var(--k-room-foot-border)px var(--k-room-foot-edge); background-color: var(--k-black); }
 
 /* The chat's TEAM button: lit under the mouse, pressed in while the chat goes to the team. */
-#team { left: 7px; top: 234px; width: 12px; height: 26px; decorator: image(art:lsbdw05); }
+#team { left: var(--k-room-team-left)px; top: var(--k-room-team-top)px; width: var(--k-room-team-width)px; height: var(--k-room-team-height)px; decorator: image(art:lsbdw05); }
 #team:hover { decorator: image(art:lsbdw06); }
 #team.on { decorator: image(art:lsbdw07); }
 
 /* The chat's scroll bar, at the history's end: its rail, ends and slider as 1998's MCScrollPane built them. */
-#chat-window { left: 2px; top: 66px; width: 191px; height: 266px; }
-.rail { left: 177px; width: 13px; height: 5px; }
-.rail-tile { left: 0px; top: 0px; width: 13px; height: 5px; }
-.slider-column { top: 139px; width: 1px; height: 72px; }
+#chat-window { left: var(--k-room-window-left)px; top: var(--k-room-window-top)px; width: var(--k-room-window-width)px; height: var(--k-room-window-height)px; }
+.rail { left: var(--k-room-scroll-left)px; width: var(--k-room-scroll-width)px; height: var(--k-room-rail-tile)px; }
+.rail-tile { left: 0px; top: 0px; width: var(--k-room-scroll-width)px; height: var(--k-room-rail-tile)px; }
+.slider-column { top: var(--k-room-slider-top)px; width: var(--k-room-slider-line)px; height: var(--k-room-slider-height)px; }
 
 /* The chat box's and RP boxes' words are drawn as plain text, the chat's as release 12 broke them over its rows (the
    boxes themselves only take the keys); the box with the keys shows release 12's caret, a pixel after the text. */
-.caret { width: 1px; background-color: #fcfcfc; }
+.caret { width: var(--k-room-caret-width)px; background-color: var(--k-room-caret); }
 
 /* MATCH OPTIONS: release 12's list in the chat's place, its lines in the game's white font in each one's colour; the
    mouse read by the list, not its lines. */
-#options { left: 2px; top: 66px; width: 191px; height: 266px; }
+#options { left: var(--k-room-window-left)px; top: var(--k-room-window-top)px; width: var(--k-room-window-width)px; height: var(--k-room-window-height)px; }
 #options .fill, #options .text { pointer-events: none; }
 #options .text { font-family: mc-white-ink; }

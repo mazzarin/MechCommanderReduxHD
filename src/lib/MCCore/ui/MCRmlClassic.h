@@ -1,6 +1,10 @@
 #pragma once
 
+#include "logistics/MCClassicTokens.h"
+
 #include <functional>
+#include <string>
+#include <unordered_map>
 #include <utility>
 
 /// <summary>
@@ -10,9 +14,9 @@
 /// </summary>
 namespace MCRmlClassic
 {
-    /// <summary>The 1998 screens' size, in their own pixels.</summary>
-    inline constexpr int ScreenWidth = 640;
-    inline constexpr int ScreenHeight = 480;
+    /// <summary>The 1998 screens' size, in their own pixels (MCClassicTokens::Screen's).</summary>
+    using MCClassicTokens::Screen::ScreenHeight;
+    using MCClassicTokens::Screen::ScreenWidth;
 
     /// <summary>
     /// Where 0.7.3 showed its 640x480 screen in a window of <paramref name="width"/> x <paramref name="height"/>: the
@@ -58,4 +62,10 @@ namespace MCRmlClassic
     /// on.
     /// </summary>
     void Register(std::function<bool()> hd);
+
+    /// <summary>
+    /// Adds CLASSIC's tokens (MCClassicTokens::CssTokens) to <paramref name="tokens"/>, the menus' (MCRmlFiles's), so
+    /// ui/classic's sheets and documents get them written in as they're read: a number bare, a colour as "#rrggbb".
+    /// </summary>
+    void AddTokens(std::unordered_map<std::string, std::string>& tokens);
 }

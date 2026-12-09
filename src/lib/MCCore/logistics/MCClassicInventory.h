@@ -61,23 +61,6 @@ public:
     /// <summary><paramref name="mech"/>'s small diagram as it stands.</summary>
     static MCMechLook LookNow(const MCLogMech& mech);
 
-    /// <summary>The list's pane (its MCListView, Init(0xb8, 0x10d, 8, 0x6b)) and its rows (InitRow's 0xad x 0x2b).</summary>
-    static constexpr int Left = 8;
-    static constexpr int Top = 0x6b;
-    static constexpr int Width = 0xb8;
-    static constexpr int Height = 0x10d;
-    static constexpr int RowHeight = 0x2b;
-    static constexpr int RowWidth = 0xad;
-    static constexpr int ContentWidth = Width - MCClassicParts::MCScroll::SliderWidth;
-
-    /// <summary>
-    /// Port-only: PURCHASING's and the 'MECH BAY's pictures' bands below the bar's row (their left columns alike), top
-    /// to bottom, for a stage wider than 640 (MCPainter::PictureInBands): the buttons' and CURRENT INVENTORY LISTING's
-    /// metal, the list's black, INVENTORY INFORMATION's metal, its well's grey right of its words.
-    /// </summary>
-    static constexpr std::array<MCPainter::MCBand, 5> PageBands = {
-        {{14, 88, 150, 40}, {88, 102, 150, 40}, {102, 381, 100, 60}, {381, 394, 150, 40}, {394, 480, 182, 20}}};
-
     /// <summary>The inventory on <paramref name="host"/>'s page, as wide as its stage makes it.</summary>
     explicit MCClassicInventory(const MCClassicHost& host);
 
@@ -124,9 +107,13 @@ public:
     /// <summary>Whether a drop at a point is inside the pane (release 12's OverPaneInside: past its edges and column).</summary>
     bool OverInside(int x, int y) const;
     /// <summary>The pane's right edge on the stage (the first column past it).</summary>
-    int PaneRight() const { return Left + Width + _Host.LeftExtra(); }
+    int PaneRight() const
+    {
+        return MCClassicTokens::InventoryList::Left + MCClassicTokens::InventoryList::Width + _Host.LeftExtra();
+    }
+
     /// <summary>The list's view's width, left of its column.</summary>
-    int ViewWidth() const { return ContentWidth + _Host.LeftExtra(); }
+    int ViewWidth() const { return MCClassicTokens::InventoryList::ContentWidth + _Host.LeftExtra(); }
     MCClassicParts::MCScroll& Scroll() { return _Scroll; }
 
     /// <summary>

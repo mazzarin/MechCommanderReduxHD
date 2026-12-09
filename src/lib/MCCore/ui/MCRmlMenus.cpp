@@ -165,7 +165,10 @@ std::expected<std::unique_ptr<MCRmlMenus>, std::string> MCRmlMenus::Create(const
                                            MCFileSystem::ToUtf8(made._Files->Folder()), tokens.error()));
     }
 
-    made._Files->SetTokens(MCRmlFiles::ParseTokens(std::string_view(tokens->data(), tokens->size())));
+    MCRmlFiles::MCTokens parsed = MCRmlFiles::ParseTokens(std::string_view(tokens->data(), tokens->size()));
+    // And CLASSIC's (MCClassicTokens), for ui/classic's sheets and documents.
+    MCRmlClassic::AddTokens(parsed);
+    made._Files->SetTokens(std::move(parsed));
     made._Width = std::max(options.Width, 1);
     made._Height = std::max(options.Height, 1);
     const Rml::Vector2i size(made._Width, made._Height);

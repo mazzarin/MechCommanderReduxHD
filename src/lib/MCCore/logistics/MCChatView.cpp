@@ -354,6 +354,21 @@ namespace
             });
     }
 
+    /// <summary>
+    /// Whether <paramref name="text"/> is one of <see cref="GameSentences"/> that takes no name ("is now the server."):
+    /// 1998 showed it after its sayer's name, the sentence's subject.
+    /// </summary>
+    bool IsSayersSentence(std::string_view text)
+    {
+        return std::ranges::any_of(GameSentences,
+                                   [text](const MCGameSentence& game)
+                                   {
+                                       const std::string sentence = LoadGameString(game.Id, game.Length);
+                                       return !sentence.empty() && sentence.find(NameMark) == sentence.npos &&
+                                              text == sentence;
+                                   });
+    }
+
     /// <summary>The chat's unseen mark (MCChatView::Unread).</summary>
     bool UnreadLines = false;
 
@@ -520,22 +535,25 @@ MCChatView::MCLine MCChatView::LineOf(std::string_view text, const std::optional
 
     const size_t textColourAt = split + nameEnd.size();
     const std::string saidText = Uncoded(text.substr(textColourAt + 1));
+    // The sayer as the session names them when the line kept it (a player's line, MCLogChat::ProcessChatString),
+    // else the name in the line's bytes (one added whole: MCO's room's, a test's).
+    const std::string name = sender.has_value()
+                                 ? *sender
+                                 : AsUtf8(Uncoded(text.substr(ColourCode.size() + 1, split - ColourCode.size() - 1)));
 
     // The game's own sentence sent as its player's line ("FALCON: Falcon has entered the mission."): the game's.
     // Port-only (Redux HD): as its sender's game marked it (MCChatKind), so a player who types one is shown saying
-    // it; a line unmarked (an earlier build's, 1998's) by its text.
+    // it; a line unmarked (an earlier build's, 1998's) by its text. One that takes no name keeps its sayer's in front
+    // ("FALCON is now the server."), its subject, as 1998's "FALCON: is now the server." did.
     if (kind.has_value() ? *kind == MCChatKind::Notice : IsGameSentence(saidText))
     {
-        return MCLine{
-            .Game = true, .Colour = std::string(GameColour), .Text = MCRmlDialogs::AsSentence(AsUtf8(saidText))};
+        const std::string sentence =
+            IsSayersSentence(saidText) ? std::format("{} {}", name, AsUtf8(saidText)) : AsUtf8(saidText);
+        return MCLine{.Game = true, .Colour = std::string(GameColour), .Text = MCRmlDialogs::AsSentence(sentence)};
     }
 
-    // The sayer as the session names them when the line kept it (a player's line, MCLogChat::ProcessChatString),
-    // else the name in the line's bytes (one added whole: MCO's room's, a test's).
     return MCLine{.Game = false,
-                  .Name = sender.has_value()
-                              ? *sender
-                              : AsUtf8(Uncoded(text.substr(ColourCode.size() + 1, split - ColourCode.size() - 1))),
+                  .Name = name,
                   .Colour = ColourOf(*number),
                   .Text = AsUtf8(saidText),
                   .Team = text[textColourAt] == TeamTextColour};

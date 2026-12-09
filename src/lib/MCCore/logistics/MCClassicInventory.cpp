@@ -3,6 +3,7 @@
 #include "MCPort.h"
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiGlobals.h"
+#include "logistics/MCClassicTokens.h"
 #include "logistics/MCStore.h"
 #include "main/MCGameStrings.h"
 #include "main/MCInventoryList.h"
@@ -23,63 +24,28 @@
 
 namespace
 {
-    using MCTab = MCClassicInventory::MCTab;
+    using namespace MCClassicTokens::Colour;
+    using namespace MCClassicTokens::Screen;
+    using namespace MCClassicTokens::Scroll;
+    using namespace MCClassicTokens::Tile;
+    using namespace MCClassicTokens::Rating;
+    using namespace MCClassicTokens::Blink;
+    using namespace MCClassicTokens::Inventory;
 
-    /// <summary>Release 12's palette entries for what the inventory painted itself.</summary>
-    constexpr uint8_t Black = 0x10;
-    constexpr uint8_t RatingBar = 0xe4;
+    using MCTab = MCClassicInventory::MCTab;
 
     /// <summary>The tabs' header (lscdw*) and INVENTORY INFORMATION's blank box (lscii*), by tab.</summary>
     constexpr std::array<std::string_view, MCClassicInventory::Tabs> HeaderArt = {
         "art:logart/lscdwm", "art:logart/lscdwp", "art:logart/lscdwc", "art:logart/lscdwv"};
-    constexpr int HeaderLeft = 0xc4;
-    constexpr int HeaderTop = 0x65;
-    constexpr int HeaderWidth = 13;
-    constexpr int HeaderHeight = 281;
     constexpr std::array<std::string_view, MCClassicInventory::Tabs> InfoArt = {
         "art:logart/lsciim", "art:logart/lsciip", "art:logart/lsciic", "art:logart/lsciiv"};
-    constexpr int InfoLeft = 2;
-    constexpr int InfoTop = 0x18a;
-    constexpr int InfoWidth = 207;
-    constexpr int InfoHeight = 84;
-    /// <summary>
-    /// Port-only: the pages' pictures' size, and their bar's row on a wide stage: its slice under the ticker (the left
-    /// column's), and its metal's between the right part's label and RP (repeated across what the right part's larger
-    /// drawing past 16:9 takes).
-    /// </summary>
-    constexpr int PictureWidth = 640;
-    constexpr int PictureHeight = 480;
-    constexpr MCPainter::MCStretch TickerSlice{.SliceLeft = 100, .SliceWidth = 40};
-    constexpr MCPainter::MCStretch LabelSlice{.SliceLeft = 400, .SliceWidth = 40};
-    /// <summary>
-    /// Port-only: INVENTORY INFORMATION's box's slice right of its words (the page's well's), repeated across a wide
-    /// stage's extra width.
-    /// </summary>
-    constexpr MCPainter::MCBand InfoBand{.Bottom = InfoHeight,
-                                         .SliceLeft = MCClassicInventory::PageBands.back().SliceLeft - InfoLeft,
-                                         .SliceWidth = MCClassicInventory::PageBands.back().SliceWidth};
 
     /// <summary>A row's art (invblock, the components' by range) and its square well's picture.</summary>
     constexpr std::string_view RowArt = "art:logart/invblock";
-    constexpr int RowArtWidth = 171;
-    constexpr int RowArtHeight = 43;
     constexpr std::string_view ShortRowArt = "art:logart/greeninv";
     constexpr std::string_view MediumRowArt = "art:logart/blueinv";
     constexpr std::string_view LongRowArt = "art:logart/redinv";
     constexpr std::string_view ComponentPicture = "art:logart/lscicc{:02}";
-    /// <summary>
-    /// Port-only: a row's art's slice right of its words, alike all the way across (each kind's, green, red and greyed
-    /// too), repeated across a wide stage's extra width.
-    /// </summary>
-    constexpr int RowSliceLeft = 150;
-    constexpr int RowSliceWidth = 10;
-    constexpr int SquareLeft = 3;
-    constexpr int SquareTop = 2;
-    constexpr int SquareSize = 30;
-    constexpr int NameLeft = 0x26;
-    constexpr int NameTop = 7;
-    constexpr int LineTop = 0x15;
-    constexpr int CountLeft = 0x67;
     constexpr uint32_t MechLineString = 0x4e;
     constexpr uint32_t VehicleLineString = 0x53;
     constexpr uint32_t MechWarriorString = 0x287;
@@ -90,58 +56,12 @@ namespace
     constexpr int StringBuffer = 0xfe;
     constexpr int TonsBuffer = 0x1e;
 
-    /// <summary>A row's diagram: its keyed view (0x1c x 0x1e at (5, 2)), the outline's place in it, the rating bar.</summary>
-    constexpr int DiagramLeft = 5;
-    constexpr int DiagramTop = 2;
-    constexpr int DiagramWidth = 0x1c;
-    constexpr int DiagramHeight = 0x1e;
-    constexpr int MechOutlineLeft = 2;
-    constexpr int OutlineWidth = 0x19;
-    constexpr int OutlineHeight = 0x1e;
-    constexpr int BarBottom = 0x1b;
-    constexpr double MostRating = 18010.0;
-    constexpr double BarPixels = 26.0;
+    // A row's diagram: its keyed view, the outline's place in it, the rating bar (their places: MCClassicTokens::Inventory).
     constexpr int MechLocations = 8;
     constexpr int VehicleLocations = 5;
 
-    /// <summary>A clan component's mark in its range's colour: each column's top row (to row 8).</summary>
-    constexpr std::array<std::pair<int, int>, 5> ClanMark = {{{5, 7}, {6, 5}, {7, 4}, {8, 5}, {9, 7}}};
-    constexpr int ClanMarkBottom = 8;
-    constexpr uint8_t ShortMark = 0x0e;
-    constexpr uint8_t MediumMark = 0xe5;
-    constexpr uint8_t LongMark = 0xee;
+    /// <summary>A clan component's mark is in its range's colour (its places: MCClassicTokens::Inventory).</summary>
     constexpr int ClanTech = 1;
-    constexpr float ShortRange = 76.0f;
-    constexpr float MediumRange = 151.0f;
-
-    /// <summary>INVENTORY INFORMATION's details (release 12's DrawMechInfo and its kin), on the screen.</summary>
-    constexpr int DetailsSquareLeft = 9;
-    constexpr int DetailsSquareTop = 0x191;
-    constexpr int DetailsLeft = 0x53;
-    constexpr int DetailsRight = 0xa8;
-    constexpr int VehicleArmorLeft = 0xa9;
-    constexpr std::array<int, 3> DetailsRows = {0x193, 0x19c, 0x1a5};
-    constexpr int DescriptionLeft = 8;
-    constexpr int DescriptionTop = 0x1b3;
-    constexpr int DescriptionWidth = 0xc3;
-    constexpr int ComponentDescriptionWidth = 0xc5;
-    constexpr int DescriptionHeight = 0x26;
-    constexpr int PilotSkillLeft = 0x56;
-    constexpr int SkillWidth = 0x36;
-    constexpr std::array<std::pair<size_t, int>, 4> PilotSkills = {{{3, 0x192}, {0, 0x19b}, {1, 0x1a4}, {2, 0x1ad}}};
-    constexpr int PortraitLeft = 9;
-    constexpr int PortraitTop = 0x196;
-    constexpr int RankLeft = 0x9c;
-    constexpr int RankTop = 0x19a;
-    constexpr int PipLeft = 0xf;
-    constexpr int PipTop = 0x192;
-    constexpr int PilotDescriptionLeft = 7;
-    constexpr int PilotDescriptionTop = 0x1b8;
-    constexpr int PilotDescriptionHeight = 0x22;
-
-    /// <summary>The icon carried (release 12's MCDragIcon from an inventory row): the row's (2, 1) at its corner.</summary>
-    constexpr int IconFromRowX = 2;
-    constexpr int IconFromRowY = 1;
 
     std::string GameString(uint32_t id, int buffer = StringBuffer)
     {
@@ -182,13 +102,15 @@ const void* MCClassicInventory::MCRow::Key() const
                                 : static_cast<const void*>(Vehicle.get());
 }
 
-MCClassicInventory::MCClassicInventory(const MCClassicHost& host) : _Host(host), _Scroll(Height)
+MCClassicInventory::MCClassicInventory(const MCClassicHost& host)
+    : _Host(host), _Scroll(MCClassicTokens::InventoryList::Height)
 {
 }
 
 int MCClassicInventory::ContentHeightOf(size_t rows)
 {
-    return std::max(static_cast<int>(rows) * RowHeight, Height);
+    return std::max(static_cast<int>(rows) * MCClassicTokens::InventoryList::RowHeight,
+                    MCClassicTokens::InventoryList::Height);
 }
 
 void MCClassicInventory::SetUp(MCTab tab, bool resetScroll, bool blank)
@@ -315,7 +237,7 @@ void MCClassicInventory::Refresh(bool resetScroll)
 {
     const std::vector<MCRow> rows = Rows();
     _Scroll.Show(ContentHeightOf(rows.size()), !resetScroll);
-    _Scroll.SetRowHeight(rows.empty() ? 0 : RowHeight);
+    _Scroll.SetRowHeight(rows.empty() ? 0 : MCClassicTokens::InventoryList::RowHeight);
 
     // A row's diagram is worked out at its first showing and kept while the row lives (release 12's rows).
     const auto listed = [&rows, this](const void* key)
@@ -356,7 +278,7 @@ MCClassicInventory::MCMechLook MCClassicInventory::LookNow(const MCLogMech& mech
     }
 
     // Not held to the bar's height (release 12's): the box cuts it.
-    look.Bar = static_cast<int32_t>(static_cast<double>(mech.BattleRating) / MostRating * BarPixels);
+    look.Bar = static_cast<int32_t>(static_cast<double>(mech.BattleRating) / MostRating * DiagramBarPixels);
     return look;
 }
 
@@ -418,27 +340,30 @@ void MCClassicInventory::ShowRepairItem(const std::shared_ptr<MCLogInventoryItem
 
 bool MCClassicInventory::InPane(int x, int y) const
 {
-    return x >= Left && x < PaneRight() && y >= Top && y < Top + Height;
+    return x >= MCClassicTokens::InventoryList::Left && x < PaneRight() && y >= MCClassicTokens::InventoryList::Top &&
+           y < MCClassicTokens::InventoryList::Top + MCClassicTokens::InventoryList::Height;
 }
 
 bool MCClassicInventory::OnColumn(int x) const
 {
-    return x > PaneRight() - MCClassicParts::MCScroll::SliderWidth;
+    return x > PaneRight() - MCClassicTokens::Scroll::SliderWidth;
 }
 
 bool MCClassicInventory::OverInside(int x, int y) const
 {
-    return Left < x && x < Left + ViewWidth() && Top < y && y < Top + Height;
+    return MCClassicTokens::InventoryList::Left < x && x < MCClassicTokens::InventoryList::Left + ViewWidth() &&
+           MCClassicTokens::InventoryList::Top < y &&
+           y < MCClassicTokens::InventoryList::Top + MCClassicTokens::InventoryList::Height;
 }
 
 std::optional<MCClassicInventory::MCRow> MCClassicInventory::RowAt(int x, int y, bool press) const
 {
     // On a wide stage each row is as much wider as the list.
-    const MCClassicParts::MCListPlace place{.Left = Left,
-                                            .Top = Top,
+    const MCClassicParts::MCListPlace place{.Left = MCClassicTokens::InventoryList::Left,
+                                            .Top = MCClassicTokens::InventoryList::Top,
                                             .ContentWidth = ViewWidth(),
-                                            .RowWidth = RowWidth + _Host.LeftExtra(),
-                                            .RowHeight = RowHeight};
+                                            .RowWidth = MCClassicTokens::InventoryList::RowWidth + _Host.LeftExtra(),
+                                            .RowHeight = MCClassicTokens::InventoryList::RowHeight};
     const std::vector<MCRow> rows = Rows();
     int top = 0;
     const std::optional<size_t> at = MCClassicParts::ListRowAt(place, _Scroll, rows.size(), x, y, press, top);
@@ -473,7 +398,7 @@ void MCClassicInventory::PaintRow(MCPainter& painter, const MCRow& row)
         if (component.TechBase == ClanTech)
         {
             const float range = component.WeaponRange[3];
-            const uint8_t colour = range < ShortRange ? ShortMark : range < MediumRange ? MediumMark : LongMark;
+            const uint8_t colour = range < ShortRange ? ShortStripe : range < MediumRange ? MediumStripe : LongStripe;
 
             for (const auto& [x, top] : ClanMark)
             {
@@ -510,9 +435,10 @@ void MCClassicInventory::PaintRow(MCPainter& painter, const MCRow& row)
         diagram.Fill(DiagramLeft, DiagramTop, DiagramWidth, DiagramHeight, Black);
         diagram.Picture(DiagramLeft + MechOutlineLeft, DiagramTop, OutlineWidth, OutlineHeight,
                         OutlineOf(true, mech.NameIndex, look.States, MCRmlArt::AsReleased));
-        diagram.Line(DiagramLeft, DiagramTop + BarBottom, DiagramLeft, DiagramTop + BarBottom - look.Bar, RatingBar);
-        diagram.Line(DiagramLeft + 1, DiagramTop + BarBottom, DiagramLeft + 1, DiagramTop + BarBottom - look.Bar,
-                     RatingBar);
+        diagram.Line(DiagramLeft, DiagramTop + DiagramBarBottom, DiagramLeft, DiagramTop + DiagramBarBottom - look.Bar,
+                     BarMid);
+        diagram.Line(DiagramLeft + 1, DiagramTop + DiagramBarBottom, DiagramLeft + 1,
+                     DiagramTop + DiagramBarBottom - look.Bar, BarMid);
         return;
     }
 
@@ -533,7 +459,7 @@ void MCClassicInventory::PaintList(MCPainter& painter)
 {
     // The content's height follows the rows (a sale, a purchase), where it was scrolled to.
     const std::vector<MCRow> rows = Rows();
-    _Scroll.SetRowHeight(rows.empty() ? 0 : RowHeight);
+    _Scroll.SetRowHeight(rows.empty() ? 0 : MCClassicTokens::InventoryList::RowHeight);
 
     if (const int content = ContentHeightOf(rows.size()); content != _Scroll.ContentHeight())
     {
@@ -541,31 +467,38 @@ void MCClassicInventory::PaintList(MCPainter& painter)
     }
 
     const int viewWidth = ViewWidth();
-    MCPainter view = painter.Clipped(Left, Top, viewWidth, Height).At(Left, Top - _Scroll.Offset());
-    view.Fill(0, _Scroll.Offset(), viewWidth, Height, Black);
+    MCPainter view =
+        painter
+            .Clipped(MCClassicTokens::InventoryList::Left, MCClassicTokens::InventoryList::Top, viewWidth,
+                     MCClassicTokens::InventoryList::Height)
+            .At(MCClassicTokens::InventoryList::Left, MCClassicTokens::InventoryList::Top - _Scroll.Offset());
+    view.Fill(0, _Scroll.Offset(), viewWidth, MCClassicTokens::InventoryList::Height, Black);
 
     for (size_t at = 0; at < rows.size(); ++at)
     {
-        const int top = static_cast<int>(at) * RowHeight;
+        const int top = static_cast<int>(at) * MCClassicTokens::InventoryList::RowHeight;
 
-        if (top + RowHeight > _Scroll.Offset() && top < _Scroll.Offset() + Height)
+        if (top + MCClassicTokens::InventoryList::RowHeight > _Scroll.Offset() &&
+            top < _Scroll.Offset() + MCClassicTokens::InventoryList::Height)
         {
             MCPainter row = view.At(0, top);
             PaintRow(row, rows[at]);
 
             if (_Greyed && _Greyed(rows[at]))
             {
-                row.Shade(0, 0, RowWidth + _Host.LeftExtra(), RowHeight);
+                row.Shade(0, 0, MCClassicTokens::InventoryList::RowWidth + _Host.LeftExtra(),
+                          MCClassicTokens::InventoryList::RowHeight);
             }
         }
     }
 
-    MCClassicParts::PaintColumn(painter, Left + viewWidth, Top, Height, _Scroll);
+    MCClassicParts::PaintColumn(painter, MCClassicTokens::InventoryList::Left + viewWidth,
+                                MCClassicTokens::InventoryList::Top, MCClassicTokens::InventoryList::Height, _Scroll);
 }
 
 void MCClassicInventory::PaintIcon(MCPainter& painter, const MCRow& row)
 {
-    painter.Fill(0, 0, MCClassicParts::IconSize, MCClassicParts::IconSize, Black);
+    painter.Fill(0, 0, MCClassicTokens::Tile::IconSize, MCClassicTokens::Tile::IconSize, Black);
     MCPainter drawn = painter.At(-IconFromRowX, -IconFromRowY);
     PaintRow(drawn, row);
 }
@@ -597,18 +530,18 @@ void MCClassicInventory::PaintPicture(MCPainter& painter, std::string_view pictu
     const std::array<MCPainter::MCStretch, 2> bar = {
         {{.SliceLeft = TickerSlice.SliceLeft, .SliceWidth = TickerSlice.SliceWidth, .Extra = extra},
          {.SliceLeft = LabelSlice.SliceLeft, .SliceWidth = LabelSlice.SliceWidth, .Extra = _Host.Extra() - extra}}};
-    painter.PictureStretched(0, 0, PictureWidth, PictureHeight, picture, 0, MCClassicParts::PaneTop, bar);
+    painter.PictureStretched(0, 0, ScreenWidth, ScreenHeight, picture, 0, MCClassicTokens::Screen::PaneTop, bar);
     // Below the bar's row, the left column alone: the right part is drawn on its own (PaintPanePicture).
-    MCPainter left = painter.Clipped(0, MCClassicParts::PaneTop, MCClassicParts::PaneLeft + extra,
-                                     PictureHeight - MCClassicParts::PaneTop);
-    left.PictureInBands(PictureWidth, PictureHeight, picture, extra, PageBands);
+    MCPainter left = painter.Clipped(0, MCClassicTokens::Screen::PaneTop, MCClassicTokens::Screen::PaneLeft + extra,
+                                     ScreenHeight - MCClassicTokens::Screen::PaneTop);
+    left.PictureInBands(ScreenWidth, ScreenHeight, picture, extra, MCClassicTokens::InventoryList::PageBands);
 }
 
 void MCClassicInventory::PaintPanePicture(MCPainter& pane, std::string_view picture)
 {
-    pane.Clipped(MCClassicParts::PaneLeft, MCClassicParts::PaneTop, PictureWidth - MCClassicParts::PaneLeft,
-                 PictureHeight - MCClassicParts::PaneTop)
-        .Picture(0, 0, PictureWidth, PictureHeight, picture);
+    pane.Clipped(MCClassicTokens::Screen::PaneLeft, MCClassicTokens::Screen::PaneTop,
+                 ScreenWidth - MCClassicTokens::Screen::PaneLeft, ScreenHeight - MCClassicTokens::Screen::PaneTop)
+        .Picture(0, 0, ScreenWidth, ScreenHeight, picture);
 }
 
 void MCClassicInventory::PaintInfo(MCPainter& painter) const
@@ -662,8 +595,9 @@ void MCClassicInventory::PaintInfo(MCPainter& painter) const
             well.Picture(left + MechOutlineLeft, top, OutlineWidth, OutlineHeight,
                          OutlineOf(true, mech->NameIndex, _Details->MechLook->States,
                                    _Details->Well ? MCRmlArt::AsReleased : MCRmlArt::AsReleasedPixels));
-            well.Line(left, top + BarBottom, left, top + BarBottom - _Details->MechLook->Bar, RatingBar);
-            well.Line(left + 1, top + BarBottom, left + 1, top + BarBottom - _Details->MechLook->Bar, RatingBar);
+            well.Line(left, top + DiagramBarBottom, left, top + DiagramBarBottom - _Details->MechLook->Bar, BarMid);
+            well.Line(left + 1, top + DiagramBarBottom, left + 1, top + DiagramBarBottom - _Details->MechLook->Bar,
+                      BarMid);
         }
 
         write(DetailsLeft, DetailsRows[0],

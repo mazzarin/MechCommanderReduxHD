@@ -825,6 +825,7 @@
     <ClInclude Include="logistics\MCClassicMatch.h" />
     <ClInclude Include="logistics\MCClassicPainter.h" />
     <ClInclude Include="logistics\MCClassicParts.h" />
+    <ClInclude Include="logistics\MCClassicTokens.h" />
     <ClInclude Include="logistics\MCCoopCampaign.h" />
     <ClInclude Include="logistics\MCCoopHostWindow.h" />
     <ClInclude Include="logistics\MCCoopOrders.h" />
