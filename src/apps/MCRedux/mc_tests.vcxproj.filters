@@ -547,6 +547,9 @@
     <ClInclude Include="tests\MCMock.h">
       <Filter>tests</Filter>
     </ClInclude>
+    <ClInclude Include="tests\MCProcessLimit.h">
+      <Filter>tests</Filter>
+    </ClInclude>
     <ClInclude Include="tests\MCScratchFolder.h">
       <Filter>tests</Filter>
     </ClInclude>

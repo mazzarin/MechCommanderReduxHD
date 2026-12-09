@@ -103,13 +103,17 @@ public:
     std::expected<std::vector<std::string>, std::string> Names() const;
 
     /// <summary>The number of entries in the archive.</summary>
-    int32_t GetNumFiles() const { return static_cast<int32_t>(_Version2 ? _Placed.size() : _Entries.size()); }
+    int32_t GetNumFiles() const { return static_cast<int32_t>(_Version2 ? _Placed.size() : GetEntries().size()); }
 
     /// <summary>
     /// The directory records, in the archive's order (for the tools; the game goes by name); none for a version 2
     /// archive, which keeps its table's rows (<see cref="EntryAt"/>).
     /// </summary>
-    std::span<const MCFileEntry> GetEntries() const { return _Entries; }
+    std::span<const MCFileEntry> GetEntries() const
+    {
+        return _Directory != nullptr ? std::span<const MCFileEntry>(_Directory->Entries)
+                                     : std::span<const MCFileEntry>();
+    }
 
     /// <summary>
     /// Entry <paramref name="index"/>'s record: a version 1 archive's as stored; port-only, a version 2 entry's made from
@@ -295,6 +299,31 @@ public:
     /// percentile, 4.75 at the 99th, 244 of 62,550 past 8 MB and the largest 83.7; 128 KB blocks once pack v2 has them.
     /// </summary>
     static constexpr size_t KeptStreamsLeast = size_t{64} << 20;
+
+    /// <summary>
+    /// Port-only: the most of the HD art pack's archive files MCHdArt keeps open at once, the others keeping their
+    /// directories and opening again when read: the pack has over a thousand archives (one for each appearance it draws)
+    /// and none closes until the pack changes, while the Mac gives an app started from the Finder 256 open files and
+    /// Windows' C runtime 512. Fewer when the files the process may hold open are few (OpenFileSharesOf).
+    /// </summary>
+    static constexpr size_t HdArtMostOpen = 128;
+
+    /// <summary>Port-only: the most archive files the HD art and the archive sets keep open (OpenFileSharesOf).</summary>
+    struct OpenFileShares
+    {
+        size_t HdArt = HdArtMostOpen;
+        size_t Archives = 0;
+    };
+
+    /// <summary>
+    /// Port-only: how the files a process may hold open (<paramref name="limit"/>: MCFileSystem::OpenFileLimit) are
+    /// shared: half left to the game's other files (each pilot's radio voice keeps its file open, 33 in Prometheus's
+    /// first mission; sounds, sockets, logs, the GPU's, readers'), the HD art a quarter at most (never past
+    /// HdArtMostOpen), the archive sets what the HD art leaves of the other half. At a Finder app's 256 (the raise at
+    /// start refused): 64 and 64. Raised (10,240 on the Mac): 128 and 4,992, which no set reaches; with no limit
+    /// (Windows), 128 and every one.
+    /// </summary>
+    static OpenFileShares OpenFileSharesOf(std::optional<uint64_t> limit);
     static constexpr size_t KeptStreamsMost = size_t{256} << 20;
 
     /// <summary>
@@ -327,10 +356,47 @@ private:
     std::filesystem::path _Path;
     uint32_t _Length = 0;
     std::filesystem::file_time_type _Written{};
-    /// <summary>The directory (version 1's; a version 2 archive's is its rows: _EntryKeys, _Placed).</summary>
-    std::vector<MCFileEntry> _Entries;
-    /// <summary>Entry index by upper-cased name (the first entry of a name wins, as the original's search).</summary>
-    std::unordered_map<std::string, int32_t> _Index;
+    /// <summary>
+    /// A version 1 archive's directory as read. Port-only: shared by every archive made on the same file unchanged
+    /// (its length and time), read once (SharedDirectoryOf): the game's set and each fan campaign reader open the
+    /// game's archives, and each look of the saves makes a reader for every package.
+    /// </summary>
+    struct Directory
+    {
+        /// <summary>The records, in the archive's order.</summary>
+        std::vector<MCFileEntry> Entries;
+        /// <summary>Entry index by upper-cased name (the first entry of a name wins, as the original's search).</summary>
+        std::unordered_map<std::string, int32_t> Index;
+        /// <summary>Port-only (the hold): the entries' indices in the order their stored bytes lie.</summary>
+        std::vector<int32_t> ByOffset;
+        /// <summary>Port-only (SPEC-memory.md's ledger): counts the tables above, once however many share them.</summary>
+        MCMemoryLedger::MCShare Ledger{MCMemoryLedger::MCHolder::ArchiveTables};
+    };
+
+    /// <summary>Port-only: the directories read, by their files' paths (SharedDirectoryOf; MCFastFile.cpp).</summary>
+    struct SharedDirectories;
+
+    /// <summary>
+    /// Port-only: the directory read before from <paramref name="path"/> while some archive still has it, if the file
+    /// is unchanged since: then <paramref name="length"/> and <paramref name="written"/> are set to the file's. None
+    /// when there is none, or the file changed.
+    /// </summary>
+    static std::shared_ptr<const Directory> SharedDirectoryOf(const std::filesystem::path& path, uint32_t& length,
+                                                              std::filesystem::file_time_type& written);
+
+    /// <summary>
+    /// Port-only: <paramref name="directory"/> as read from <paramref name="path"/> at <paramref name="length"/> and
+    /// <paramref name="written"/>, for SharedDirectoryOf.
+    /// </summary>
+    static void ShareDirectory(const std::filesystem::path& path, uint32_t length,
+                               std::filesystem::file_time_type written,
+                               const std::shared_ptr<const Directory>& directory);
+
+    /// <summary>Port-only (SPEC-memory.md's ledger): counts <paramref name="directory"/>'s tables as read.</summary>
+    static void CountDirectory(Directory& directory);
+
+    /// <summary>The directory (version 1's; none in a version 2 archive, whose are its rows: _EntryKeys, _Placed).</summary>
+    std::shared_ptr<const Directory> _Directory;
     /// <summary>The open archive.</summary>
     std::optional<MCDiskFile> _Handle;
 
@@ -369,8 +435,6 @@ private:
     /// Port-only: this archive's own number, keying its unpacked streams kept a while (version 2) and what is held of it.
     /// </summary>
     uint64_t _Serial = 0;
-    /// <summary>Port-only (version 1, the hold): the entries' indices in the order their stored bytes lie.</summary>
-    std::vector<int32_t> _ByOffset;
     std::vector<Stream> _Streams;
     /// <summary>Port-only (version 2): the entries' keys, sorted, and each one's place (by the same index).</summary>
     std::vector<uint64_t> _EntryKeys;
@@ -380,7 +444,10 @@ private:
     std::vector<std::pair<uint32_t, uint32_t>> _FolderFacts;
     std::vector<uint8_t> _Facts;
 
-    /// <summary>Port-only (SPEC-memory.md's ledger): counts the tables above as read, until the archive goes.</summary>
+    /// <summary>
+    /// Port-only (SPEC-memory.md's ledger): counts the version 2 tables above as read, until the archive goes (a version
+    /// 1 directory counts itself, Directory::Ledger).
+    /// </summary>
     void CountTables();
     MCMemoryLedger::MCShare _Ledger{MCMemoryLedger::MCHolder::ArchiveTables};
 };

@@ -429,6 +429,11 @@ auto TerrainNormalAt(const MCVector3D& pos) -> MCVector3D
 
 auto TerrainElevationAt(const MCVector3D& pos) -> float
 {
+    return TerrainElevationOnMap(pos).value_or(0.0f);
+}
+
+auto TerrainElevationOnMap(const MCVector3D& pos) -> std::optional<float>
+{
     using Ext = double;
     const float mpv = MCTerrain::MetersPerVertex;
     const float oneOver = MCTerrain::OneOvermetersPerVertex;
@@ -444,12 +449,12 @@ auto TerrainElevationAt(const MCVector3D& pos) -> float
 
     if (row < 0 || row >= map.Height || col < 0 || col >= map.Width)
     {
-        return 0.0f;
+        return std::nullopt;
     }
 
     if (row + 1 < 0 || row + 1 >= map.Height || col + 1 < 0 || col + 1 >= map.Width)
     {
-        return 0.0f;
+        return std::nullopt;
     }
 
     const MCMapTile& tileA = MapTileAt(map, row, col);

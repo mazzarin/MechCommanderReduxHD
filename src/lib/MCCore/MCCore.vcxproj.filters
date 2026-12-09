@@ -3021,10 +3021,16 @@
     <ClInclude Include="sprite\MCMechActor.h">
       <Filter>sprite</Filter>
     </ClInclude>
+    <ClInclude Include="sprite\MCMechFeetKnown.h">
+      <Filter>sprite</Filter>
+    </ClInclude>
     <ClInclude Include="sprite\MCMechStops.h">
       <Filter>sprite</Filter>
     </ClInclude>
     <ClInclude Include="sprite\MCMechStopsKnown.h">
+      <Filter>sprite</Filter>
+    </ClInclude>
+    <ClInclude Include="sprite\MCMechStridesKnown.h">
       <Filter>sprite</Filter>
     </ClInclude>
     <ClInclude Include="sprite\MCOpeningLists.h">

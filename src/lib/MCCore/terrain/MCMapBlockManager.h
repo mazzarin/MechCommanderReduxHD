@@ -2,6 +2,8 @@
 
 #include "terrain/MCVertex.h"
 
+#include <optional>
+
 class MCTerrainWindow;
 class MCVector3D;
 
@@ -108,6 +110,9 @@ private:
 /// from the <c>GameMap</c> cell elevations; 0 off the map.
 /// </summary>
 float TerrainElevationAt(const MCVector3D& pos);
+
+/// <summary>Port-only: <see cref="TerrainElevationAt"/>, none off the map.</summary>
+std::optional<float> TerrainElevationOnMap(const MCVector3D& pos);
 
 /// <summary>The upward normal of the terrain face under <paramref name="pos"/>.</summary>
 MCVector3D TerrainNormalAt(const MCVector3D& pos);

@@ -32,6 +32,7 @@
 #include "sprite/MCShape.h"
 #include "sprite/MCSpriteMath.h"
 #include "sprite/MCWeather.h"
+#include "terrain/MCMapBlockManager.h"
 #include "terrain/MCTerrain.h"
 #include "vfx/MCVfxFunctions.h"
 
@@ -291,6 +292,34 @@ namespace
     constexpr float StillMetres = 0.001f;
     /// <summary>Port-only (HDStops): the frames within which a stride drawn on is put on the stride played.</summary>
     constexpr float InStepFrames = 0.5f;
+
+    /// <summary>
+    /// Port-only (HDStops): the frames a stride drawn paced (MCDrawnMode::Paced) at legs frame <paramref name="legs"/>
+    /// of a gesture of <paramref name="count"/> moves on by as the mech covers <paramref name="moved"/> metres: as its
+    /// art's planted foot moves, <paramref name="metres"/> a frame; before a planned stop (<paramref name="stop"/>),
+    /// the frames to the one its stride gives way at, plus the whole strides nearest its pace, over the metres the mech
+    /// covers until then. Just past that frame, it's there: it waits for the mech.
+    /// </summary>
+    auto PacedFrames(float legs, float count, float metres, const std::optional<MCPacedStop>& stop, float moved)
+        -> float
+    {
+        if (!stop.has_value() || !(stop->Metres > 0.0f))
+        {
+            return moved / metres;
+        }
+
+        const float toGiveWay = std::fmod(std::fmod(static_cast<float>(stop->GiveWay) - legs, count) + count, count);
+        const float frames = toGiveWay > count - InStepFrames ? 0.0f : toGiveWay;
+        const float strides = std::max(0.0f, std::round((stop->Metres / metres - frames) / count));
+        return std::min(moved, stop->Metres) * (frames + strides * count) / stop->Metres;
+    }
+
+    /// <summary>Port-only (HDStops): Hermite's smooth step of <paramref name="share"/> (0 to 1, clamped).</summary>
+    auto SmoothStep(float share) -> float
+    {
+        const float t = std::clamp(share, 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
+    }
 
     /// <summary>Port-only (HDStops): whether gesture <paramref name="gesture"/> is walking or running.</summary>
     auto WalkOrRun(int32_t gesture) -> bool
@@ -903,6 +932,14 @@ auto MCMechActor::FitStop(std::optional<float> metresLeft) -> bool
         }
 
         StrideRate = room > 0.0f ? std::clamp(own / room, MinStrideRate, MaxStrideRate) : MaxStrideRate;
+
+        // Port-only (HDStops): the stride drawn paced reaches the frame it gives way at as the mech does.
+        if (TransitionStep == 0 && WalkOrRun(CurrentGesture))
+        {
+            PacedStop = MCPacedStop{CurrentGesture,
+                                    QuickGiveWay.value_or(StopStepFrame(tree, CurrentGesture, NextGesture)), room};
+        }
+
         return false;
     }
 
@@ -957,6 +994,9 @@ auto MCMechActor::FitStop(std::optional<float> metresLeft) -> bool
     }
 
     StrideRate = plan->Rate;
+    // Port-only (HDStops): the stride drawn paced reaches the frame the stop starts at as the mech does.
+    PacedStop = MCPacedStop{CurrentGesture, until,
+                            *metresLeft - StopMetresFrom(tree, CurrentStateGesture, 0, extraWalks, walkRate)};
 
     // The stride that ends in the stop, before the frame it gives way at (a transition doesn't go round past its end).
     if (plan->Strides != 0 || frame > static_cast<float>(until))
@@ -1167,11 +1207,44 @@ auto MCMechActor::StepDrawnStride(const MCBattleMech& mech) -> void
             ? static_cast<float>(std::hypot(position.X - LastPosition->X, position.Y - LastPosition->Y) *
                                  MetersPerWorldUnit)
             : 0.0f;
+
+    if (moved > 0.0f)
+    {
+        const float dx = position.X - LastPosition->X;
+        const float dy = position.Y - LastPosition->Y;
+        const float length = std::hypot(dx, dy);
+        MovedWay = std::array<float, 2>{dx / length, dy / length};
+    }
+
     LastPosition = position;
+
+    // Walking or running on (to a planned stop's stride's end, as FitStop gave it), the stride drawn paced.
+    const std::optional<MCPacedStop> pacedStop = std::exchange(PacedStop, std::nullopt);
+    const bool striding = GHdStops != 0 && WalkOrRun(CurrentGesture) && !PlayBackwards && SingleStepMode == 0 &&
+                          CurrentFrame[MCMechPart::Legs] >= 0 &&
+                          (!InTransition || (pacedStop.has_value() && pacedStop->Gesture == CurrentGesture));
+    const std::optional<float> strideMetres = striding ? MCDrawnStrideMetres(*MechTree, CurrentGesture) : std::nullopt;
 
     if (!DrawnStride.has_value())
     {
-        return;
+        if (!strideMetres.has_value())
+        {
+            return;
+        }
+
+        // From the frames as played, and as far into them.
+        const float legsAt = LegsAt();
+        const float share = legsAt - std::floor(legsAt);
+        MCDrawnStride paced{CurrentGesture, {}, InCombatMode || CombatModeRaising || CombatModeLowering};
+        paced.Mode = MCDrawnMode::Paced;
+        paced.MechGesture = CurrentGesture;
+
+        for (int32_t part = 0; part < MechPartCount; ++part)
+        {
+            paced.Frame[part] = static_cast<float>(std::max(CurrentFrame[part], 0)) + share;
+        }
+
+        DrawnStride = paced;
     }
 
     MCDrawnStride& drawn = *DrawnStride;
@@ -1182,6 +1255,29 @@ auto MCMechActor::StepDrawnStride(const MCBattleMech& mech) -> void
     {
         DrawnStride.reset();
         return;
+    }
+
+    // Drawn paced, dropped to standing with the mech at its move's end, as the original stops (braking, it hands back
+    // to the stop before then); held up, held.
+    if (drawn.Mode == MCDrawnMode::Paced && CurrentGesture == MCStopGesture::Stand && !mech.MoveHeldUp())
+    {
+        DrawnStride.reset();
+        return;
+    }
+
+    // Drawn paced in step with the frame the mech has just left its walk or run at (a planned stop's stride's end,
+    // reached with it): handed back to its own gestures as it goes on.
+    if (drawn.Mode == MCDrawnMode::Paced && CurrentGesture != drawn.MechGesture && drawn.MechGesture == drawn.Gesture)
+    {
+        const auto strideFrames = static_cast<float>(MechTree->Gestures[static_cast<size_t>(drawn.Gesture)].NumFrames);
+        const float off =
+            std::remainder(drawn.Frame[MCMechPart::Legs] - static_cast<float>(drawn.MechFrame), strideFrames);
+
+        if (std::fabs(off) < InStepFrames)
+        {
+            DrawnStride.reset();
+            return;
+        }
     }
 
     // Where the mech left its walk or run for the gesture after (the frame it was last on), for the drawn to leave them
@@ -1203,7 +1299,8 @@ auto MCMechActor::StepDrawnStride(const MCBattleMech& mech) -> void
     const bool drawnStride = WalkOrRun(drawn.Gesture);
     drawn.StillSeconds = restart && moved < StillMetres ? drawn.StillSeconds + FrameLength : 0.0f;
     const bool still = CurrentGesture == MCStopGesture::Stand && moved < StillMetres;
-    MCDrawnMode mode = MCDrawnMode::Following;
+    MCDrawnMode mode = strideMetres.has_value() && !restart && drawn.Gesture == CurrentGesture ? MCDrawnMode::Paced
+                                                                                               : MCDrawnMode::Following;
 
     if (restart && drawn.Gesture != MCStopGesture::Stand)
     {
@@ -1221,7 +1318,8 @@ auto MCMechActor::StepDrawnStride(const MCBattleMech& mech) -> void
         return;
     }
 
-    if (mode == MCDrawnMode::Held && drawn.Mode != MCDrawnMode::Held)
+    // Where the mech leaves its walk or run is noted afresh once held, or paced again.
+    if ((mode == MCDrawnMode::Held || mode == MCDrawnMode::Paced) && drawn.Mode != mode)
     {
         drawn.WalkLeftAt.reset();
         drawn.RunLeftAt.reset();
@@ -1248,6 +1346,12 @@ auto MCMechActor::StepDrawnStride(const MCBattleMech& mech) -> void
     if (!(frames > 0.0f))
     {
         DrawnStride.reset();
+        return;
+    }
+
+    if (mode == MCDrawnMode::Paced)
+    {
+        PlayDrawnStride(PacedFrames(legs, frames, *strideMetres, pacedStop, moved), drawn.Gesture, false);
         return;
     }
 
@@ -1383,6 +1487,89 @@ auto MCMechActor::DrawnLegsFrame() const -> int32_t
 {
     return DrawnStride.has_value() ? static_cast<int32_t>(std::floor(DrawnStride->Frame[MCMechPart::Legs]))
                                    : CurrentFrame[MCMechPart::Legs];
+}
+
+auto MCMechActor::LegsAt() const -> float
+{
+    if (DrawnStride.has_value())
+    {
+        return DrawnStride->Frame[MCMechPart::Legs];
+    }
+
+    const float legsRate = FrameRate[MCMechPart::Legs] * StrideRate;
+    const float share = std::clamp(CurrentTime[MCMechPart::Legs] * legsRate, 0.0f, std::nextafter(1.0f, 0.0f));
+    return static_cast<float>(std::max(CurrentFrame[MCMechPart::Legs], 0)) + share;
+}
+
+auto MCMechActor::PlantedLift(const MCBattleMech& mech) -> std::optional<float>
+{
+    const int32_t gesture = DrawnGesture();
+    const std::optional<float> metres =
+        WalkOrRun(gesture) && MovedWay.has_value() && CurrentGesture != GestureJump && !PlayBackwards
+            ? MCDrawnStrideMetres(*MechTree, gesture)
+            : std::nullopt;
+    const std::optional<MCDrawnFeet> feet = metres.has_value() ? mech.DrawnFeet(true) : std::nullopt;
+
+    const auto count = static_cast<float>(MechTree->Gestures[static_cast<size_t>(gesture)].NumFrames);
+
+    if (!feet.has_value() || feet->Gesture != gesture || !(count > 0.0f))
+    {
+        Planted.reset();
+        return std::nullopt;
+    }
+
+    // The frames since each foot came down, round the gesture; the planted foot is the one down last.
+    const float legs = LegsAt();
+    const auto since = [&](const MCFootStep& foot)
+    { return std::fmod(std::fmod(legs - static_cast<float>(foot.Frame), count) + count, count); };
+    const size_t planted = since(feet->Feet[0]) <= since(feet->Feet[1]) ? 0 : 1;
+    const MCFootStep& plantedFoot = feet->Feet[planted];
+    const MCFootStep& nextFoot = feet->Feet[1 - planted];
+    const float until = count - since(nextFoot);
+
+    // Each foot's step put where it was or will be: the ground the legs cover a frame (paced, the mech's), back or on.
+    const float frameUnits = *metres * WorldUnitsPerMeter;
+    const auto stepAt = [&](const MCFootStep& foot, float frames)
+    {
+        MCVector3D at = mech.FootPoint(foot, feet->Degrees);
+        at.X += (*MovedWay)[0] * frames * frameUnits;
+        at.Y += (*MovedWay)[1] * frames * frameUnits;
+        // Off the map, the mech's own height: no ground to stand on there.
+        return TerrainElevationOnMap(at).value_or(mech.Position.Z);
+    };
+
+    // A foot just down: the ground under it, where it came down (put back by the ground covered since).
+    if (!Planted.has_value() || Planted->Gesture != gesture || Planted->Foot != planted)
+    {
+        Planted = PlantedFoot{gesture, planted, stepAt(plantedFoot, -since(plantedFoot))};
+    }
+
+    const float plantedHeight = Planted->Height;
+    const float landing = SmoothStep(1.0f - until / (LandingEaseShare * count));
+    const float height = landing > 0.0f ? std::lerp(plantedHeight, stepAt(nextFoot, until), landing) : plantedHeight;
+    return height - mech.Position.Z;
+}
+
+auto MCMechActor::StepDrawnHeight(const MCBattleMech& mech) -> void
+{
+    if (GHdStops == 0)
+    {
+        DrawnLift = 0.0f;
+        LiftShare = 0.0f;
+        Planted.reset();
+        return;
+    }
+
+    const std::optional<float> lift = PlantedLift(mech);
+
+    if (lift.has_value())
+    {
+        WalkLift = *lift;
+    }
+
+    const float eased = FrameLength / LiftEaseSeconds;
+    LiftShare = std::clamp(LiftShare + (lift.has_value() ? eased : -eased), 0.0f, 1.0f);
+    DrawnLift = SmoothStep(LiftShare) * WalkLift;
 }
 
 auto MCMechActor::RecalcBounds(MCOptionalRef<MCCamera> view) -> int
@@ -1525,13 +1712,13 @@ auto MCMechActor::PartShapes(MCBattleMech& mech, int32_t legsGesture, int32_t up
 {
     // The 90-pixel part PAKs, the full size ones (the small ones were the original's zoomed-out mode's).
     constexpr bool largeSprites = true;
-    const float facing = DrawnFacing(mech);
-    const auto [rotation2, rotation3] = ArmRotations(mech, facing);
+    const float torso = TorsoFacing(mech);
+    const auto [rotation2, rotation3] = ArmRotations(mech, torso);
     MCMechParts<std::shared_ptr<MCShape>> found;
-    found[MCMechPart::Legs] =
-        MechTree->GetGesture(legsGesture, 0, facing, reverse[MCMechPart::Legs], rate[MCMechPart::Legs], largeSprites);
-    found[MCMechPart::Torso] = MechTree->GetGesture(upper, 1, facing + mech.TorsoRotation, reverse[MCMechPart::Torso],
-                                                    rate[MCMechPart::Torso], largeSprites);
+    found[MCMechPart::Legs] = MechTree->GetGesture(legsGesture, 0, LegsFacing(mech), reverse[MCMechPart::Legs],
+                                                   rate[MCMechPart::Legs], largeSprites);
+    found[MCMechPart::Torso] =
+        MechTree->GetGesture(upper, 1, torso, reverse[MCMechPart::Torso], rate[MCMechPart::Torso], largeSprites);
     // A mirrored arm is drawn from the other arm's sprites (ArmSwapped; OB-179 fixed).
     const bool swapRightArm = ArmSwapped(legsGesture, upper, 3, rotation2);
     const bool swapLeftArm = ArmSwapped(legsGesture, upper, 2, rotation3);
@@ -1845,8 +2032,8 @@ auto MCMechActor::LegsStepNow(int32_t frame, int32_t frames, int32_t drawn) cons
     return MCLegsStepOf(frame, frames, drawn, CurrentTime[MCMechPart::Legs] * rate, PlayBackwards, !InTransition);
 }
 
-auto MCMechActor::LegsInBetween(int32_t gesture, int32_t frameNow, float facing, const MCShape& legs, bool asPlayed)
-    -> MCLegsDrawn
+auto MCMechActor::LegsInBetween(int32_t gesture, int32_t frameNow, float facing, const MCShape& legs, bool asPlayed,
+                                std::optional<float> pacedShare) -> MCLegsDrawn
 {
     DrawnLegs = MechTree->DrawnFacing(gesture, 0, facing);
     DrawnLegsGesture = gesture;
@@ -1925,12 +2112,25 @@ auto MCMechActor::LegsInBetween(int32_t gesture, int32_t frameNow, float facing,
     // On the way to the next frame: the in-between over both frames' boxes (or their turn middles'). Only where the GPU
     // draws the pack's frames: drawn by the CPU, the frame itself (played backwards, not the one before it). Stepped by
     // the frame as played, between the frames the art draws (never past its last: the frame there would be read from
-    // beyond the table).
+    // beyond the table). Port-only (HDStops): paced, by the way through its frame the stride drawn on is, round its
+    // loop.
     const bool gpuDraws = MCRenderer::GpuDrawing() == MCGpuDrawing::On;
+    const auto stepNow = [&]() -> std::optional<MCLegsStep>
+    {
+        if (!gpuDraws)
+        {
+            return std::nullopt;
+        }
 
-    if (const std::optional<MCLegsStep> step =
-            asPlayed && gpuDraws ? LegsStepNow(frameNow, frames, VfxShapeCount(table)) : std::nullopt;
-        step.has_value())
+        if (pacedShare.has_value())
+        {
+            return MCLegsStepOf(frameNow, frames, VfxShapeCount(table), *pacedShare, false, true);
+        }
+
+        return asPlayed ? LegsStepNow(frameNow, frames, VfxShapeCount(table)) : std::nullopt;
+    };
+
+    if (const std::optional<MCLegsStep> step = stepNow(); step.has_value())
     {
         const std::optional<FrameBox> from = boxOf(step->From);
         const std::optional<FrameBox> to = boxOf(step->To);
@@ -1962,6 +2162,16 @@ auto MCMechActor::DrawnFacing(MCBattleMech& mech) const -> float
     return GHdTurns != 0 && TurnedFacing.has_value() ? *TurnedFacing : static_cast<float>(MCActorFacing(mech));
 }
 
+auto MCMechActor::LegsFacing(MCBattleMech& mech) const -> float
+{
+    return GHdTurns != 0 && LegsRotation.has_value() ? *LegsRotation : DrawnFacing(mech);
+}
+
+auto MCMechActor::TorsoFacing(MCBattleMech& mech) const -> float
+{
+    return GHdTurns != 0 && UpperRotation.has_value() ? *UpperRotation : DrawnFacing(mech) + mech.TorsoRotation;
+}
+
 auto MCMechActor::UpperGesture() const -> int32_t
 {
     return UpperGestureOver(CurrentGesture);
@@ -1972,9 +2182,9 @@ auto MCMechActor::UpperGestureOver(int32_t legs) const -> int32_t
     return InCombatMode ? GestureCombat : (CombatModeRaising || CombatModeLowering) ? GestureCombatChange : legs;
 }
 
-auto MCMechActor::ArmRotations(const MCBattleMech& mech, float facing) -> std::pair<float, float>
+auto MCMechActor::ArmRotations(const MCBattleMech& mech, float torso) -> std::pair<float, float>
 {
-    return {facing + mech.LeftArmRotation + mech.TorsoRotation, facing + mech.RightArmRotation + mech.TorsoRotation};
+    return {torso + mech.LeftArmRotation, torso + mech.RightArmRotation};
 }
 
 auto MCMechActor::ArmSwapped(int32_t legsGesture, int32_t upper, int32_t otherPart, float rotation) const -> bool
@@ -1994,13 +2204,13 @@ auto MCMechActor::ForEachPartDrawn(MCBattleMech& mech, int32_t legs, int32_t upp
         return;
     }
 
-    const float facing = DrawnFacing(mech);
-    const auto [rotation2, rotation3] = ArmRotations(mech, facing);
-    part(legs, 0, facing);
+    const float torso = TorsoFacing(mech);
+    const auto [rotation2, rotation3] = ArmRotations(mech, torso);
+    part(legs, 0, LegsFacing(mech));
 
     if (!Wrecked)
     {
-        part(upper, 1, facing + mech.TorsoRotation);
+        part(upper, 1, torso);
     }
 
     if (!RightArmGone)
@@ -2252,6 +2462,9 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
         placed.Y += exact.Y - rounded.Y;
     }
 
+    // Port-only (HDStops): drawn at the height of the ground its planted foot stands on (StepDrawnHeight).
+    const float lift = DrawnLift;
+    placed.Y -= lift;
     DrawnShift = MCVector2D(placed.X - ScreenPos.X, placed.Y - ScreenPos.Y);
 
     const float facing = DrawnFacing(*mech);
@@ -2316,7 +2529,8 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
         static_cast<int32_t>(std::floor(static_cast<double>(static_cast<float>(depthFixup) - ScreenPos.Y))));
     ElementList().OpenGroup(partsDepth, true);
     // Port-only (HD lighting's headlights): the parts stand on the mech's feet.
-    const std::optional<float> feet = MCSceneLights::FeetRow(*this, mech->Position);
+    const std::optional<float> feet =
+        MCSceneLights::FeetRow(*this, mech->Position).transform([&](float row) { return row - lift; });
     // Port-only (HD art): the legs' in-between as drawn (a turn middle, or on the way to the next frame), which their sun
     // shadow casts too.
     std::optional<MCInBetween> legsMiddle;
@@ -2364,9 +2578,9 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
             DrawnStride->Frame[part] += static_cast<float>(heldFrame[part]) - std::floor(DrawnStride->Frame[part]);
             drawnFrame[part] = heldFrame[part];
 
-            // Its stride plays again, in step with it: hand back to it.
+            // Its stride plays again, in step with it: hand back to it (never while paced: it plays at its own pace).
             if (part == MCMechPart::Legs && CurrentGesture == DrawnStride->Gesture &&
-                drawnFrame[part] == CurrentFrame[part])
+                drawnFrame[part] == CurrentFrame[part] && DrawnStride->Mode != MCDrawnMode::Paced)
             {
                 DrawnStride.reset();
             }
@@ -2386,9 +2600,12 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
         // they play, the frame before when played backwards).
         if (part == MCMechPart::Legs)
         {
-            const bool asPlayed = drawnShape[part] == shapes[part] && drawnFrame[part] == CurrentFrame[part];
+            const bool paced = held(part) && DrawnStride->Mode == MCDrawnMode::Paced;
+            const float legsFrame = paced ? DrawnStride->Frame[MCMechPart::Legs] : 0.0f;
+            const bool asPlayed = !paced && drawnShape[part] == shapes[part] && drawnFrame[part] == CurrentFrame[part];
             const MCLegsDrawn legs =
-                LegsInBetween(DrawnGesture(), drawnFrame[part], facing, *drawnShape[part], asPlayed);
+                LegsInBetween(DrawnGesture(), drawnFrame[part], LegsFacing(*mech), *drawnShape[part], asPlayed,
+                              paced ? std::optional(legsFrame - std::floor(legsFrame)) : std::nullopt);
             drawnFrame[part] = legs.Frame;
             legsMiddle = legs.InBetween;
         }
@@ -2538,6 +2755,15 @@ auto MCMechActor::Update() -> int32_t
     TurnedFacing = GHdTurns != 0 && TurnedFacing.has_value()
                        ? MCEaseFacing(*TurnedFacing, ownFacing, TurnEaseRate * FrameLength, TurnLagMost)
                        : ownFacing;
+    // The legs and torso show their drawings nearest it (the torso's turned with it), each held a little past halfway to
+    // the next.
+    const bool held = GHdTurns != 0 && tree != nullptr;
+    LegsRotation = held ? std::optional(tree->ShownRotation(CurrentGesture, 0, *TurnedFacing, LegsRotation,
+                                                            MCHdArt::Active(), TurnHoldPast))
+                        : std::nullopt;
+    UpperRotation = held ? std::optional(tree->ShownRotation(UpperGesture(), 1, *TurnedFacing + mech->TorsoRotation,
+                                                             UpperRotation, false, TurnHoldPast))
+                         : std::nullopt;
 
     // Port-only (MechBraking): a move ended without warning brakes through the stopping art, or halts.
     QuickStop(*mech);
@@ -2914,14 +3140,14 @@ auto MCMechActor::Update() -> int32_t
 
     // Each part's mirroring and rate at its facing (port-only, HDTurns: as drawn).
     const float facing = *TurnedFacing;
-    const float torso = mech->TorsoRotation;
-    const float rotation3 = mech->RightArmRotation + facing + torso;
-    const float rotation2 = facing + mech->LeftArmRotation + torso;
-    tree->SetGesture(CurrentGesture, 0, facing, Reverse[MCMechPart::Legs], FrameRate[MCMechPart::Legs]);
+    const float torso = UpperRotation.value_or(facing + mech->TorsoRotation);
+    const auto [rotation2, rotation3] = ArmRotations(*mech, torso);
+    tree->SetGesture(CurrentGesture, 0, LegsRotation.value_or(facing), Reverse[MCMechPart::Legs],
+                     FrameRate[MCMechPart::Legs]);
     const int32_t upperGesture = InCombatMode                                ? GestureCombat
                                  : (CombatModeRaising || CombatModeLowering) ? GestureCombatChange
                                                                              : CurrentGesture;
-    tree->SetGesture(upperGesture, 1, facing + torso, Reverse[MCMechPart::Torso], FrameRate[MCMechPart::Torso]);
+    tree->SetGesture(upperGesture, 1, torso, Reverse[MCMechPart::Torso], FrameRate[MCMechPart::Torso]);
 
     if (!LeftArmGone)
     {
@@ -3237,6 +3463,7 @@ auto MCMechActor::Update() -> int32_t
     }
 
     StepDrawnStride(*mech);
+    StepDrawnHeight(*mech);
     return 1;
 }
 
