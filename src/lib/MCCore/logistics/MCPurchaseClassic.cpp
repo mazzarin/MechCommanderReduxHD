@@ -35,10 +35,9 @@ namespace
     using namespace MCClassicTokens::Tile;
     using namespace MCClassicTokens::Rating;
     using namespace MCClassicTokens::Blink;
+    using namespace MCClassicTokens::Purchase;
 
     using MCTab = MCClassicInventory::MCTab;
-
-    /// <summary>Release 12's palette entries for what PURCHASING painted itself.</summary>
 
     /// <summary>
     /// The page's picture (lspbk00), drawn as it is (on a wide stage its left column in bands, its right part on its own:
@@ -46,77 +45,10 @@ namespace
     /// </summary>
     constexpr std::string_view Background = "art:logart/lspbk00";
 
-    /// <summary>The store (its MCListView, Init(0x1aa, 0x1cc, 0xd3, 0x11) over lsrbk01), its rows (0x19a x 0x70).</summary>
-    constexpr int StoreLeft = 0xd3;
-    constexpr int StoreTop = 0x11;
-    constexpr int StoreWidth = 0x1aa;
-    constexpr int StoreHeight = 0x1cc;
-    constexpr int StoreRowHeight = 0x70;
-    constexpr int StoreRowWidth = 0x19a;
-    constexpr int StoreContentWidth = StoreWidth - MCClassicTokens::Scroll::SliderWidth;
-    /// <summary>The pilots' rows' width after a hire (release 12's RemovePilot).</summary>
-    constexpr int NarrowedWidth = StoreWidth - 0x10;
     constexpr std::string_view StoreBackground = "art:logart/lsrbk01";
-    constexpr int StoreBackgroundWidth = 412;
-    constexpr int StoreBackgroundHeight = 462;
     /// <summary>The store's sort orders that get a row (MCStore::Lists).</summary>
     constexpr std::array<std::string_view, MCClassicInventory::Tabs> RowArt = {
         "art:logart/lspbim00", "art:logart/lspbip00", "art:logart/lspbic00", "art:logart/lspbiv00"};
-    constexpr int RowArtWidth = 413;
-
-    /// <summary>A store row's parts (release 12's purchase blocks' DrawRow).</summary>
-    constexpr int NameArtLeft = 5;
-    constexpr int NameArtTop = 4;
-    constexpr int MechNameWidth = 100;
-    constexpr int NameArtWidth = 200;
-    constexpr int NameArtHeight = 12;
-    constexpr int ScaleLeft = 0x13a;
-    constexpr int ScaleTop = 6;
-    constexpr int ScaleWidth = 14;
-    constexpr int ScaleHeight = 100;
-    constexpr int PictureLeft = 0xed;
-    constexpr int PictureTop = 6;
-    constexpr int PictureWidth = 0x4b;
-    constexpr int PictureHeight = 100;
-    constexpr int SoldOutWipeTop = 5;
-    constexpr int SquareLeft = 7;
-    constexpr int SquareTop = 0x22;
-    constexpr int SquareSize = 0x1e;
-    constexpr int MechOutlineLeft = 3;
-    constexpr int VehicleOutlineLeft = 9;
-    constexpr int PilotPortraitTop = 0x26;
-    constexpr int PartPictureWidth = 175;
-    constexpr int WeaponsLeft = 0x14a;
-    constexpr int WeaponsTop = 4;
-    constexpr int StockTop = 0x12;
-    constexpr int MechStockLeft = 0x29;
-    constexpr int PartStockLeft = 0x26;
-    constexpr int VehicleStockLeft = 0x25;
-    constexpr int PilotCostLeft = 0x1f;
-    constexpr int CostLeft = 0x52;
-    constexpr int MechTextLeft = 0x51;
-    constexpr int TextRight = 0xa7;
-    constexpr std::array<int, 3> MechTextRows = {0x23, 0x2c, 0x35};
-    constexpr std::array<int, 3> VehicleTextRows = {0x24, 0x2d, 0x36};
-    constexpr int DescriptionLeft = 6;
-    constexpr int DescriptionTop = 0x44;
-    constexpr int VehicleDescriptionTop = 0x43;
-    constexpr int PilotDescriptionLeft = 8;
-    constexpr int PilotDescriptionTop = 0x48;
-    constexpr int DescriptionWidth = 0xc6;
-    constexpr int DescriptionHeight = 0x25;
-    constexpr int VehicleDescriptionHeight = 0x26;
-    constexpr int RankLeft = 0x9a;
-    constexpr int RankTop = 0x2a;
-    constexpr int SkillLeft = 0x54;
-    constexpr std::array<int, 4> SkillTops = {0x22, 0x2b, 0x34, 0x3d};
-    constexpr int PipLeft = 0xe;
-    constexpr int PipTop = 0x22;
-
-    /// <summary>A 'Mech row's battle rating bar (80 pixels at 18010, its bottom at y 0x58).</summary>
-    constexpr int BarLeft = 0xda;
-    constexpr int BarRight = 0xe0;
-    constexpr int BarBottom = 0x58;
 
     /// <summary>A 'Mech row's variant buttons: their x, and their pictures shown, in stock and sold out.</summary>
     struct MCVariantButton
@@ -127,11 +59,9 @@ namespace
         int SoldOut = 0;
     };
 
-    constexpr std::array<MCVariantButton, 3> VariantButtons = {{{0x9a, 4, 1, 7}, {0xac, 5, 2, 8}, {0xbe, 6, 3, 9}}};
+    constexpr std::array<MCVariantButton, 3> VariantButtons = {
+        {{VariantLefts[0], 4, 1, 7}, {VariantLefts[1], 5, 2, 8}, {VariantLefts[2], 6, 3, 9}}};
     constexpr std::array<size_t, 3> VariantDrawOrder = {0, 2, 1};
-    constexpr int VariantTop = 5;
-    constexpr int VariantSize = 19;
-    constexpr int VariantHeight = 18;
     constexpr std::array<std::string_view, 3> VariantNameArt = {"lspflma", "lspflmw", "lspflmj"};
     constexpr std::array<std::string_view, 3> SoldOutNameArt = {"lspfdma", "lspfdmw", "lspfdmj"};
     /// <summary>The picture's shades: every location whole (release 12's store drew its tables 5 and 0 alone).</summary>
@@ -172,32 +102,17 @@ namespace
     constexpr int32_t TripledWeapon = 4;
     constexpr double Tripled = 3.0;
 
-    /// <summary>The page's zones (release 12's ShowHelpFor and Click; right and bottom edges left out).</summary>
     using MCClassicParts::MCZone;
 
-    constexpr std::array<MCZone, MCClassicInventory::Tabs> TabHover = {
-        {{0xc6, 0x66, 0xcf, 0x95}, {0xc6, 0x97, 0xcf, 0xef}, {0xc6, 0xf1, 0xcf, 0x140}, {0xc6, 0x141, 0xcf, 0x17c}}};
+    static_assert(MCClassicTokens::Purchase::TabHover.size() == MCClassicInventory::Tabs);
+    static_assert(MCClassicTokens::Purchase::TabClick.size() == MCClassicInventory::Tabs);
     constexpr std::array<uint32_t, MCClassicInventory::Tabs> TabHelp = {0x29, 0x2a, 0x2b, 0x2c};
-    constexpr std::array<MCZone, MCClassicInventory::Tabs> TabClick = {
-        {{0xc2, 0x67, 0xd1, 0x95}, {0xc2, 0x96, 0xd1, 0xf1}, {0xc2, 0xf2, 0xd1, 0x140}, {0xc2, 0x141, 0xd1, 0x17c}}};
-    constexpr MCZone StoreColumnHover{0x270, 0x10, 0x27d, 0x1dd};
-    constexpr MCZone StoreHover{0xd3, 0x10, 0x270, 0x1dd};
     constexpr uint32_t InventoryHelp = 0x2d;
     constexpr uint32_t PilotsHelp = 0x2e;
     constexpr uint32_t StoreColumnHelp = 0x2f;
     constexpr uint32_t StoreHelp = 0x30;
-    /// <summary>A 'Mech row's help zones (local, right and bottom left out): its A W J and its battle rating bar.</summary>
-    constexpr std::array<MCZone, 3> VariantHover = {
-        {{0x9a, 5, 0xab, 0x15}, {0xac, 5, 0xbd, 0x15}, {0xbe, 5, 0xd0, 0x15}}};
     constexpr std::array<uint32_t, 3> VariantHelp = {0x44, 0x45, 0x46};
-    constexpr MCZone RatingHover{0xd9, 5, 0xe1, 0x6a};
     constexpr uint32_t RatingHelp = 0x37;
-    /// <summary>A 'Mech row's A W J take a press strictly inside these; a vehicle row's art there isn't picked up.</summary>
-    constexpr int VariantClickLeft = 0x9a;
-    constexpr int VariantClickRight = 0xd0;
-    constexpr int VariantClickTop = 5;
-    constexpr int VariantClickBottom = 0x16;
-    constexpr MCZone VehicleNoPickup{0x94, 5, 0xca, 0x16};
 
     /// <summary>The sounds: the A W J's click, and the pages' own.</summary>
     constexpr uint32_t ClickSound = 0xf;
@@ -212,64 +127,20 @@ namespace
     constexpr uint32_t NearLimitMessage = 0x372;
     constexpr uint32_t PilotSaleSubtitle = 0x5f;
 
-    /// <summary>The icon carried: where it's put from the mouse when picked up from the store, and as the mouse moves.</summary>
-    constexpr int StorePickupFromMouse = 0x10;
-    constexpr int StoreIconFromRowX = 6;
-    constexpr int StoreIconFromRowY = 0x21;
-
-    /// <summary>The purchase dialog (release 12's MCPurchaseDlg, Init(0xe5, 0xa2, 0xb5, 0x9c)) and its parts.</summary>
-    constexpr int DialogLeft = 0xe5;
-    constexpr int DialogTop = 0xa2;
     constexpr std::string_view DialogFrame = "art:logart/lspcb00";
-    constexpr int DialogFrameWidth = 178;
-    constexpr int DialogFrameHeight = 153;
     constexpr std::string_view SpinUpArt = "art:logart/lspcb05";
     constexpr std::string_view SpinDownArt = "art:logart/lspcb06";
     constexpr std::string_view SpinUpHeldArt = "art:logart/lspcb07";
     constexpr std::string_view SpinDownHeldArt = "art:logart/lspcb09";
-    constexpr int SpinLeft = 0x92;
-    constexpr int SpinUpTop = 0x53;
-    constexpr int SpinDownTop = 0x5b;
-    constexpr int SpinWidth = 9;
-    constexpr int SpinHeight = 7;
     constexpr std::string_view AcceptArt = "art:logart/lspcb01";
     constexpr std::string_view CancelArt = "art:logart/lspcb02";
-    constexpr int AcceptLeft = 0x3f;
-    constexpr int CancelLeft = 0x76;
-    constexpr int ButtonsTop = 0x82;
-    constexpr int ButtonWidth = 49;
-    constexpr int ButtonHeight = 14;
-    constexpr int DialogPictureLeft = 10;
-    constexpr int DialogPictureTop = 0x1b;
-    constexpr int DialogPictureSize = 30;
     constexpr std::array<std::string_view, 8> KindTitles = {
         "art:logart/lspcbm00", "art:logart/lspcbm01", "art:logart/lspcbp00", "art:logart/lspcbp01",
         "art:logart/lspcbc00", "art:logart/lspcbc01", "art:logart/lspcbv00", "art:logart/lspcbv01"};
-    constexpr int KindTitleLeft = 3;
-    constexpr int KindTitleTop = 3;
-    constexpr int KindTitleWidth = 172;
-    constexpr int KindTitleHeight = 17;
-    constexpr int LabelLeft = 0x15;
-    constexpr int RemainingLeft = 0x16;
-    constexpr int UnitsLeft = 0x91;
-    constexpr int CostTop = 0x47;
-    constexpr int QuantityLabelTop = 0x57;
-    constexpr int RemainingTop = 0x6c;
-    constexpr int FiguresRight = 0x8e;
-    constexpr int QuantityLeft = 0x7e;
-    constexpr int QuantityWidth = 0x11;
-    constexpr int QuantityTop = 0x55;
-    constexpr int TitleLeft = 0x2a;
-    constexpr int TitleTop = 0x20;
-    constexpr int SubtitleTop = 0x2e;
     constexpr uint32_t CostString = 0x48;
     constexpr uint32_t QuantityString = 0x49;
     constexpr uint32_t RemainingString = 0x4a;
     constexpr uint32_t PointsString = 0x4b;
-    constexpr MCZone AcceptZone{0x40, 0x83, 0x6f, 0x8f};
-    constexpr MCZone CancelZone{0x77, 0x83, 0xa6, 0x8f};
-    constexpr MCZone SpinUpZone{0x92, 0x53, 0x9b, 0x5a};
-    constexpr MCZone SpinDownZone{0x92, 0x5b, 0x9b, 0x62};
     constexpr int32_t MostOnSpinner = 199;
     constexpr int32_t MostByRepeat = 200;
     constexpr int32_t SellPartType = 5;
@@ -1067,7 +938,7 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
                         [index = data.NameIndex](MCPainter& painter)
                     {
                         painter.Fill(0, 0, SquareSize, SquareSize, Black);
-                        painter.Picture(MechOutlineLeft + 1, 0, OutlineWidth, OutlineHeight,
+                        painter.Picture(VehicleDialogOutlineLeft, 0, OutlineWidth, OutlineHeight,
                                         WholeOutline(false, index, MCRmlArt::AsReleasedPixels));
                     },
                     .Answer =
@@ -1124,7 +995,7 @@ void MCPurchaseClassic::OfferSale(const MCClassicInventory::MCRow& row)
             states.emplace_back(MCLogistics::MechBodyLocState(mech, location));
         }
 
-        const int bar = static_cast<int32_t>(static_cast<double>(mech.BattleRating) / MostRating * 26.0);
+        const int bar = static_cast<int32_t>(static_cast<double>(mech.BattleRating) / MostRating * SaleBarPixels);
         _Inventory.Lift(row);
         Open(MCDeal{
             .Type = 1,
@@ -1137,12 +1008,10 @@ void MCPurchaseClassic::OfferSale(const MCClassicInventory::MCRow& row)
                 [outline = MCRmlArt::UnitSource(true, mech.NameIndex, states) + std::string(MCRmlArt::AsReleasedPixels),
                  bar](MCPainter& painter)
             {
-                constexpr int left = 2;
-                constexpr int bottom = 0x1b;
-                painter.Fill(0, 0, SquareSize - left, SquareSize, Black);
-                painter.Picture(left + 2, 0, OutlineWidth, OutlineHeight, outline);
-                painter.Line(left, bottom, left, bottom - bar, BarMid);
-                painter.Line(left + 1, bottom, left + 1, bottom - bar, BarMid);
+                painter.Fill(0, 0, SquareSize - SaleBarLeft, SquareSize, Black);
+                painter.Picture(SaleBarLeft + SaleOutlineFromBar, 0, OutlineWidth, OutlineHeight, outline);
+                painter.Line(SaleBarLeft, SaleBarBottom, SaleBarLeft, SaleBarBottom - bar, BarMid);
+                painter.Line(SaleBarLeft + 1, SaleBarBottom, SaleBarLeft + 1, SaleBarBottom - bar, BarMid);
             },
             .Answer =
                 [this, relist, weak = std::weak_ptr<MCLogMech>(row.Mech), price](bool accepted, int32_t)

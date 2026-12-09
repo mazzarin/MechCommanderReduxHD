@@ -205,6 +205,156 @@ namespace MCClassicTokens
     /// <summary>PURCHASING (MCPurchaseClassic).</summary>
     namespace Purchase
     {
+        /// <summary>The store (its MCListView, Init(0x1aa, 0x1cc, 0xd3, 0x11) over lsrbk01), its rows (0x19a x 0x70).</summary>
+        inline constexpr int StoreLeft = 0xd3;
+        inline constexpr int StoreTop = 0x11;
+        inline constexpr int StoreWidth = 0x1aa;
+        inline constexpr int StoreHeight = 0x1cc;
+        inline constexpr int StoreRowHeight = 0x70;
+        inline constexpr int StoreRowWidth = 0x19a;
+        inline constexpr int StoreContentWidth = StoreWidth - Scroll::SliderWidth;
+        /// <summary>The pilots' rows' width after a hire (release 12's RemovePilot).</summary>
+        inline constexpr int NarrowedWidth = StoreWidth - 0x10;
+        inline constexpr int StoreBackgroundWidth = 412;
+        inline constexpr int StoreBackgroundHeight = 462;
+        inline constexpr int RowArtWidth = 413;
+
+        /// <summary>A store row's parts (release 12's purchase blocks' DrawRow).</summary>
+        inline constexpr int NameArtLeft = 5;
+        inline constexpr int NameArtTop = 4;
+        inline constexpr int MechNameWidth = 100;
+        inline constexpr int NameArtWidth = 200;
+        inline constexpr int NameArtHeight = 12;
+        inline constexpr int ScaleLeft = 0x13a;
+        inline constexpr int ScaleTop = 6;
+        inline constexpr int ScaleWidth = 14;
+        inline constexpr int ScaleHeight = 100;
+        inline constexpr int PictureLeft = 0xed;
+        inline constexpr int PictureTop = 6;
+        inline constexpr int PictureWidth = 0x4b;
+        inline constexpr int PictureHeight = 100;
+        inline constexpr int SoldOutWipeTop = 5;
+        inline constexpr int SquareLeft = 7;
+        inline constexpr int SquareTop = 0x22;
+        inline constexpr int SquareSize = 0x1e;
+        inline constexpr int MechOutlineLeft = 3;
+        inline constexpr int VehicleOutlineLeft = 9;
+        inline constexpr int PilotPortraitTop = 0x26;
+        inline constexpr int PartPictureWidth = 175;
+        inline constexpr int WeaponsLeft = 0x14a;
+        inline constexpr int WeaponsTop = 4;
+        inline constexpr int StockTop = 0x12;
+        inline constexpr int MechStockLeft = 0x29;
+        inline constexpr int PartStockLeft = 0x26;
+        inline constexpr int VehicleStockLeft = 0x25;
+        inline constexpr int PilotCostLeft = 0x1f;
+        inline constexpr int CostLeft = 0x52;
+        inline constexpr int MechTextLeft = 0x51;
+        inline constexpr int TextRight = 0xa7;
+        inline constexpr std::array<int, 3> MechTextRows = {0x23, 0x2c, 0x35};
+        inline constexpr std::array<int, 3> VehicleTextRows = {0x24, 0x2d, 0x36};
+        inline constexpr int DescriptionLeft = 6;
+        inline constexpr int DescriptionTop = 0x44;
+        inline constexpr int VehicleDescriptionTop = 0x43;
+        inline constexpr int PilotDescriptionLeft = 8;
+        inline constexpr int PilotDescriptionTop = 0x48;
+        inline constexpr int DescriptionWidth = 0xc6;
+        inline constexpr int DescriptionHeight = 0x25;
+        inline constexpr int VehicleDescriptionHeight = 0x26;
+        inline constexpr int RankLeft = 0x9a;
+        inline constexpr int RankTop = 0x2a;
+        inline constexpr int SkillLeft = 0x54;
+        inline constexpr std::array<int, 4> SkillTops = {0x22, 0x2b, 0x34, 0x3d};
+        inline constexpr int PipLeft = 0xe;
+        inline constexpr int PipTop = 0x22;
+
+        /// <summary>A 'Mech row's battle rating bar (80 pixels at 18010, its bottom at y 0x58).</summary>
+        inline constexpr int BarLeft = 0xda;
+        inline constexpr int BarRight = 0xe0;
+        inline constexpr int BarBottom = 0x58;
+
+        /// <summary>A 'Mech row's variant buttons: their x (A, W, J), their top, size and height.</summary>
+        inline constexpr std::array<int, 3> VariantLefts = {0x9a, 0xac, 0xbe};
+        inline constexpr int VariantTop = 5;
+        inline constexpr int VariantSize = 19;
+        inline constexpr int VariantHeight = 18;
+
+        /// <summary>The page's zones (release 12's ShowHelpFor and Click; right and bottom edges left out).</summary>
+        inline constexpr std::array<MCZone, 4> TabHover = {{{0xc6, 0x66, 0xcf, 0x95},
+                                                            {0xc6, 0x97, 0xcf, 0xef},
+                                                            {0xc6, 0xf1, 0xcf, 0x140},
+                                                            {0xc6, 0x141, 0xcf, 0x17c}}};
+        inline constexpr std::array<MCZone, 4> TabClick = {{{0xc2, 0x67, 0xd1, 0x95},
+                                                            {0xc2, 0x96, 0xd1, 0xf1},
+                                                            {0xc2, 0xf2, 0xd1, 0x140},
+                                                            {0xc2, 0x141, 0xd1, 0x17c}}};
+        inline constexpr MCZone StoreColumnHover{0x270, 0x10, 0x27d, 0x1dd};
+        inline constexpr MCZone StoreHover{0xd3, 0x10, 0x270, 0x1dd};
+        /// <summary>A 'Mech row's help zones (local, right and bottom left out): its A W J and its battle rating bar.</summary>
+        inline constexpr std::array<MCZone, 3> VariantHover = {
+            {{0x9a, 5, 0xab, 0x15}, {0xac, 5, 0xbd, 0x15}, {0xbe, 5, 0xd0, 0x15}}};
+        inline constexpr MCZone RatingHover{0xd9, 5, 0xe1, 0x6a};
+        /// <summary>A 'Mech row's A W J take a press strictly inside these; a vehicle row's art there isn't picked up.</summary>
+        inline constexpr int VariantClickLeft = 0x9a;
+        inline constexpr int VariantClickRight = 0xd0;
+        inline constexpr int VariantClickTop = 5;
+        inline constexpr int VariantClickBottom = 0x16;
+        inline constexpr MCZone VehicleNoPickup{0x94, 5, 0xca, 0x16};
+
+        /// <summary>The icon carried: where it's put from the mouse when picked up from the store, and as the mouse moves.</summary>
+        inline constexpr int StorePickupFromMouse = 0x10;
+        inline constexpr int StoreIconFromRowX = 6;
+        inline constexpr int StoreIconFromRowY = 0x21;
+
+        /// <summary>The purchase dialog (release 12's MCPurchaseDlg, Init(0xe5, 0xa2, 0xb5, 0x9c)) and its parts.</summary>
+        inline constexpr int DialogLeft = 0xe5;
+        inline constexpr int DialogTop = 0xa2;
+        inline constexpr int DialogFrameWidth = 178;
+        inline constexpr int DialogFrameHeight = 153;
+        inline constexpr int SpinLeft = 0x92;
+        inline constexpr int SpinUpTop = 0x53;
+        inline constexpr int SpinDownTop = 0x5b;
+        inline constexpr int SpinWidth = 9;
+        inline constexpr int SpinHeight = 7;
+        inline constexpr int AcceptLeft = 0x3f;
+        inline constexpr int CancelLeft = 0x76;
+        inline constexpr int ButtonsTop = 0x82;
+        inline constexpr int ButtonWidth = 49;
+        inline constexpr int ButtonHeight = 14;
+        inline constexpr int DialogPictureLeft = 10;
+        inline constexpr int DialogPictureTop = 0x1b;
+        inline constexpr int DialogPictureSize = 30;
+        inline constexpr int KindTitleLeft = 3;
+        inline constexpr int KindTitleTop = 3;
+        inline constexpr int KindTitleWidth = 172;
+        inline constexpr int KindTitleHeight = 17;
+        inline constexpr int LabelLeft = 0x15;
+        inline constexpr int RemainingLeft = 0x16;
+        inline constexpr int UnitsLeft = 0x91;
+        inline constexpr int CostTop = 0x47;
+        inline constexpr int QuantityLabelTop = 0x57;
+        inline constexpr int RemainingTop = 0x6c;
+        inline constexpr int FiguresRight = 0x8e;
+        inline constexpr int QuantityLeft = 0x7e;
+        inline constexpr int QuantityWidth = 0x11;
+        inline constexpr int QuantityTop = 0x55;
+        inline constexpr int TitleLeft = 0x2a;
+        inline constexpr int TitleTop = 0x20;
+        inline constexpr int SubtitleTop = 0x2e;
+        inline constexpr MCZone AcceptZone{0x40, 0x83, 0x6f, 0x8f};
+        inline constexpr MCZone CancelZone{0x77, 0x83, 0xa6, 0x8f};
+        inline constexpr MCZone SpinUpZone{0x92, 0x53, 0x9b, 0x5a};
+        inline constexpr MCZone SpinDownZone{0x92, 0x5b, 0x9b, 0x62};
+
+        /// <summary>
+        /// The picture a 'Mech's sale shows in the dialog: its bar's left (two pixels wide, the outline 2 right of it), its
+        /// bottom row, and the pixels at a full battle rating; a vehicle's outline is the 'Mech's 1 right.
+        /// </summary>
+        inline constexpr int SaleBarLeft = 2;
+        inline constexpr int SaleBarBottom = 0x1b;
+        inline constexpr int SaleOutlineFromBar = 2;
+        inline constexpr double SaleBarPixels = 26.0;
+        inline constexpr int VehicleDialogOutlineLeft = MechOutlineLeft + 1;
     }
 
     /// <summary>The 'MECH BAY (MCMechBayClassic).</summary>
