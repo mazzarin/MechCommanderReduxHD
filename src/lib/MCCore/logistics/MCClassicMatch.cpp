@@ -21,7 +21,12 @@ namespace
     constexpr int32_t FirstCaretX = 0x15;
     constexpr int32_t FirstRowLess = 0x18;
     constexpr int32_t RowGap = 3;
-    constexpr int32_t TextTop = 1;
+    /// <summary>
+    /// Port-only (the user's, 9 Dec): the line's rows 3 under the box's top (release 12's 1 sat on its edge), its caret
+    /// a row above them as release 12's was (its rows from 1, its caret from 0).
+    /// </summary>
+    constexpr int32_t TextTop = 3;
+    constexpr int32_t CaretTop = TextTop - 1;
     constexpr uint32_t CaretBlinkMs = 530;
 
     /// <summary>A light's status pictures: on a team, and blinking (two, swapped every half second).</summary>
@@ -234,5 +239,5 @@ void MCClassicMatch::MCChatBox::Layout()
     // The caret after the last row as release 12 measured its rows, without breaking at spaces.
     const std::vector<std::string_view> measured = rows(_Typed, false);
     _CaretX = _Left + (measured.empty() ? (_TypedIn ? TextX : FirstCaretX) : font.Width(measured.back()) + TextX + 1);
-    _CaretY = _Top + (measured.empty() ? 0 : static_cast<int32_t>(measured.size() - 1) * rowStep);
+    _CaretY = _Top + CaretTop + (measured.empty() ? 0 : static_cast<int32_t>(measured.size() - 1) * rowStep);
 }
