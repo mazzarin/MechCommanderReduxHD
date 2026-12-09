@@ -687,6 +687,223 @@ namespace MCClassicTokens
     /// <summary>The parts the pages share: a unit's tile, a 'MECH BAY row, the weapon list, the sliders (MCClassicParts).</summary>
     namespace Parts
     {
+        /// <summary>Release 12's palette entries (the logistics palette, lsrupm05) its parts were painted in.</summary>
+        inline constexpr uint8_t TileTrack = 0x12;
+        inline constexpr uint8_t BoxTrack = 0x13;
+        inline constexpr uint8_t Good = 0x0b;
+        inline constexpr uint8_t Fair = 0xf2;
+        inline constexpr uint8_t Poor = 0xef;
+        inline constexpr uint8_t FrameDark = 0x32;
+        inline constexpr uint8_t FrameLight = 0x15;
+        inline constexpr uint8_t SkillWell = 0x32;
+        inline constexpr uint8_t SkillWellLow = 0x14;
+        inline constexpr uint8_t SkillWellMid = 0x33;
+        inline constexpr uint8_t TonsTop = 0xed;
+        inline constexpr uint8_t TonsMid = 0xce;
+        inline constexpr uint8_t TonsLow = 0xae;
+        inline constexpr uint8_t PipLight = 0xcf;
+        inline constexpr uint8_t PipDark = 0xee;
+        inline constexpr uint8_t ExtensionEdge = 0xec;
+        inline constexpr uint8_t ExtensionMid = 0x0c;
+        inline constexpr uint8_t ExtensionDark = 0x54;
+        inline constexpr uint8_t DragDark = 0x87;
+        inline constexpr uint8_t SliderEdge = 0x35;
+        inline constexpr uint8_t SliderLight = 0x1c;
+        inline constexpr uint8_t SliderFill = 0x1a;
+        inline constexpr uint8_t SliderShadow = 0x17;
+
+        /// <summary>A status at or over this is good (green), over the next fair (yellow), else poor (red).</summary>
+        inline constexpr float GoodStatus = 0.5f;
+        inline constexpr double FairStatus = 0.2;
+
+        /// <summary>The tile's places (release 12's PaintBlock).</summary>
+        inline constexpr int NameTop = 3;
+        inline constexpr int BodyLeft = 2;
+        inline constexpr int BodyTop = 0xe;
+        inline constexpr int BodyWidth = 0x19;
+        inline constexpr int BodyHeight = 0x1e;
+        inline constexpr int VehicleLeft = 0xd;
+        inline constexpr int PilotLeft = 0x1c;
+        inline constexpr int PilotWidth = 22;
+        inline constexpr int PilotHeight = 30;
+        inline constexpr int StatusLeft = 3;
+        inline constexpr int StatusRight = 0x19;
+        inline constexpr int StatusRows = 0xb;
+        inline constexpr float StatusSpan = 23.0f;
+        inline constexpr int HealthRight = 0x2f;
+        inline constexpr float HealthPixels = 3.0f;
+        inline constexpr float HealthLeft = 31.0f;
+
+        /// <summary>The scroll column's arrows' heights (release 12's MCScrollPane).</summary>
+        inline constexpr int TrackHeight = 5;
+        inline constexpr int UpHeight = 16;
+        inline constexpr int DownHeight = 15;
+        inline constexpr int UpHeldHeight = 13;
+        inline constexpr int DownHeldHeight = 12;
+        /// <summary>Release 12's percents: a hundredth as a double and as the float it multiplied the slider by.</summary>
+        inline constexpr double Hundredth = 0.01;
+        inline constexpr double SliderScale = 0.01f;
+        inline constexpr double Percent = 100.0;
+        /// <summary>The slider's least height, in a column where the content is longer than the pane.</summary>
+        inline constexpr int SliderMinHeight = 3;
+        /// <summary>The slider's body: its columns' widths and colours from the left (an edge, black, a light bevel, the fill, a shadowed bevel, black, an edge), its top row's highlight and its bottom row's shadow.</summary>
+        inline constexpr std::array<std::pair<int, uint8_t>, 7> SliderColumns = {{{1, SliderEdge},
+                                                                                  {1, Colour::Black},
+                                                                                  {1, SliderLight},
+                                                                                  {7, SliderFill},
+                                                                                  {1, SliderShadow},
+                                                                                  {1, Colour::Black},
+                                                                                  {1, SliderEdge}}};
+        inline constexpr int SliderHighlightLeft = 3;
+        inline constexpr int SliderHighlightWidth = 8;
+        inline constexpr int SliderShadowLeft = 2;
+        inline constexpr int SliderShadowWidth = 9;
+
+        /// <summary>The weapon list's headings (release 12's weapon list): the sensors' stripe, the line's gap under a font's height, the titles' places.</summary>
+        inline constexpr uint8_t SensorStripe = 0x14;
+        inline constexpr int ListLineGap = 2;
+        /// <summary>The list's foot below its last line.</summary>
+        inline constexpr int ListFoot = 4;
+        inline constexpr int ListTitleLeft = 1;
+        inline constexpr int ListTitleTop = 2;
+        /// <summary>A heading's black underline (the first three).</summary>
+        inline constexpr int ListUnderlineHeight = 1;
+        /// <summary>The medium, long and sensor headings' stripes and titles, down from their lines' tops by the lines' underlines before them.</summary>
+        inline constexpr int MediumStripeGap = 1;
+        inline constexpr int MediumTitleGap = 3;
+        inline constexpr int LongStripeGap = 2;
+        inline constexpr int LongTitleGap = 4;
+        inline constexpr int SensorStripeGap = 3;
+        inline constexpr int SensorTitleGap = 5;
+        /// <summary>An entry's left, and its top's gap under its line by its list (short, medium, long); a piece of equipment's gap.</summary>
+        inline constexpr int EntryLeft = 2;
+        inline constexpr int ShortEntryGap = 2;
+        inline constexpr int MediumEntryGap = 3;
+        inline constexpr int LongEntryGap = 4;
+        inline constexpr int EquipmentEntryGap = 5;
+
+        /// <summary>The briefing box's block (release 12's MCMechRepairBlock in its briefing layout).</summary>
+        inline constexpr int BaseWidth = 427;
+        inline constexpr int BaseHeight = 111;
+        inline constexpr int ChassisLeft = 5;
+        inline constexpr int ChassisTop = 4;
+        inline constexpr int ChassisWidth = 100;
+        inline constexpr int ChassisHeight = 12;
+        inline constexpr int SideLeft = 0xdc;
+        inline constexpr int SideTop = 8;
+        inline constexpr int SideWidth = 14;
+        inline constexpr int SideHeight = 100;
+        inline constexpr int TonnageLeft = 6;
+        inline constexpr int TonnageTop = 0x12;
+        inline constexpr int ButtonsLeft = 0xf8;
+        inline constexpr int ItemsTop = 3;
+        inline constexpr int StructureTop = 0x17;
+        inline constexpr int ButtonWidth = 66;
+        inline constexpr int ButtonHeight = 16;
+        inline constexpr int DiagramLeft = 0x8e;
+        inline constexpr int DiagramTop = 8;
+        inline constexpr int DiagramWidth = 0x4b;
+        inline constexpr int DiagramHeight = 100;
+
+        /// <summary>The 'MECH BAY's 'Mech row (release 12's MCMechRepairBlock::DrawRow): what moves from the briefing layout.</summary>
+        inline constexpr int RepairSideLeft = 0xd6;
+        inline constexpr int RepairDiagramLeft = 0x88;
+        inline constexpr int LiftedPilotLeft = 6;
+        inline constexpr int LiftedPilotTop = 0x21;
+        inline constexpr int LiftedPilotWidth = 96;
+        inline constexpr int LiftedPilotHeight = 73;
+        /// <summary>The picked row's frame (its right and bottom lines at the block's width + 1 and height - 2).</summary>
+        inline constexpr int FrameRight = 0x19b;
+        inline constexpr int FrameBottom = 0x6e;
+        inline constexpr int RowTonsLeft = 0x15e;
+        inline constexpr double RowTonsPixels = 53.0;
+        /// <summary>The picked row's frame's left line (and a vehicle's).</summary>
+        inline constexpr int FrameLeft = 1;
+
+        /// <summary>A vehicle's row (release 12's MCVehicleRepairBlock::PaintRow) in the 'MECH BAY and the briefing box.</summary>
+        inline constexpr int VehicleBriefingWidth = 427;
+        inline constexpr int VehicleBriefingHeight = 111;
+        inline constexpr int VehicleNameWidth = 120;
+        inline constexpr int VehicleRepairDiagramLeft = 0x11d;
+        inline constexpr int VehicleBriefingDiagramLeft = 0x124;
+        inline constexpr int VehicleItemsLeft = 0x8e;
+        inline constexpr int VehicleItemsTop = 0x16;
+        inline constexpr int VehicleTextLeft = 6;
+        inline constexpr int VehicleTonnageTop = 0x11;
+        inline constexpr int VehicleSpeedTop = 0x29;
+        inline constexpr int VehicleClassTop = 0x3b;
+        /// <summary>The picked vehicle's frame (1 pixel inside the 'Mech row's on the right and the bottom).</summary>
+        inline constexpr int VehicleFrameRight = 0x19a;
+        inline constexpr int VehicleFrameBottom = 0x6d;
+        /// <summary>A line of its weapons and equipment: the gap under a font's height.</summary>
+        inline constexpr int VehicleItemsGap = 1;
+
+        /// <summary>The pilot's places in the block (release 12's PaintPilot), and the status bar's.</summary>
+        inline constexpr int PortraitLeft = 6;
+        inline constexpr int PortraitTop = 0x26;
+        inline constexpr int PortraitSize = 30;
+        inline constexpr int CallsignLeft = 0x2d;
+        inline constexpr int CallsignTop = 0x2a;
+        inline constexpr int RankTop = 0x3c;
+        inline constexpr int SkillLeft = 0x2e;
+        /// <summary>The skill bars' tops, in the order of the skills drawn.</summary>
+        inline constexpr std::array<int, 4> SkillBarTops = {0x4a, 0x53, 0x5c, 0x65};
+        inline constexpr int PipLeft = 0xc;
+        inline constexpr int PipTop = 0x22;
+        inline constexpr int PipStep = 3;
+        inline constexpr int StatusBarTop = 2;
+        inline constexpr int StatusBarBottom = 5;
+        inline constexpr int BriefingStatusLeft = 0x8e;
+        inline constexpr int BriefingStatusRight = 0xd8;
+        inline constexpr int RepairStatusLeft = 0x88;
+        inline constexpr int RepairStatusRight = 0xd2;
+        inline constexpr double StatusBarSpan = 74.0;
+        inline constexpr double BriefingStatusFrom = 142.0;
+        inline constexpr double RepairStatusFrom = 136.0;
+        /// <summary>A skill bar's rows from its top: its body's first and last, its bottom.</summary>
+        inline constexpr int SkillBodyTop = 1;
+        inline constexpr int SkillBodyBottom = 2;
+        inline constexpr int SkillBottomRow = 3;
+
+        /// <summary>The battle rating's gauge (release 12's PaintBR).</summary>
+        inline constexpr int RatingLeft = 0x72;
+        inline constexpr int RatingTop = 5;
+        inline constexpr int RatingWidth = 9;
+        inline constexpr int RatingHeight = 85;
+        /// <summary>The gauge's bar: its bottom line, the last row of its body, the black line over its top; its edges' columns and its body's.</summary>
+        inline constexpr int RatingBottomLine = 0x58;
+        inline constexpr int RatingBodyBottom = 0x57;
+        inline constexpr int RatingCapLine = 0x56;
+        inline constexpr int RatingEdgeLeft = 0x73;
+        inline constexpr int RatingBarLeft = 0x74;
+        inline constexpr int RatingBarRight = 0x78;
+        inline constexpr int RatingEdgeRight = 0x79;
+        /// <summary>A good pilot's red extension: its top at least this far down, else this far above the bar's bottom line.</summary>
+        inline constexpr int ExtensionMinTop = 7;
+        inline constexpr int ExtensionShortTop = 0x52;
+
+        /// <summary>The three sliders' tracks and knob (release 12's PaintSlider).</summary>
+        inline constexpr std::array<int, 3> SliderTops = {0x37, 0x4c, 0x61};
+        inline constexpr int SliderTrackWidth = 66;
+        inline constexpr int SliderTrackHeight = 9;
+        inline constexpr int KnobWidth = 5;
+        inline constexpr int KnobHeight = 8;
+        inline constexpr int BriefingShift = 0xe;
+        /// <summary>A slider's repaired parts' bar: where it begins on the track, the column before it, and its rows from the track's top (the light edge, the body's first and last, the dark edge).</summary>
+        inline constexpr int SliderReachStart = 0xec;
+        inline constexpr int SliderReachEdge = 0xeb;
+        inline constexpr int SliderTopRow = 1;
+        inline constexpr int SliderBodyFirstRow = 2;
+        inline constexpr int SliderBodyLastRow = 6;
+        inline constexpr int SliderBottomRow = 7;
+
+        /// <summary>The tonnage bar (release 12's PaintTonnageBar): its rows, its fill's right from its left, and its cap's.</summary>
+        inline constexpr int TonsTopRow = 9;
+        inline constexpr int TonsMidFirstRow = 10;
+        inline constexpr int TonsMidLastRow = 11;
+        inline constexpr int TonsBottomRow = 12;
+        inline constexpr int TonsBarRight = 0x35;
+        inline constexpr int TonsCapRight = 0x36;
     }
 
     /// <summary>The inventory's rows and INVENTORY INFORMATION (MCClassicInventory).</summary>
