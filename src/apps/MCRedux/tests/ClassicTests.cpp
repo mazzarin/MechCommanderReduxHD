@@ -78,13 +78,39 @@ namespace
         return {size.x, size.y};
     }
 
+    /// <summary>
+    /// How much wider than 640 CLASSIC's campaign stage is now (BRIEFING in a window wider than 4:3), 0 on any other
+    /// screen.
+    /// </summary>
+    int32_t StageExtra()
+    {
+        const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
+
+        if (!screen.has_value())
+        {
+            return 0;
+        }
+
+        const MCOptionalRef<MCCampaignClassic> classic = screen->get().Classic();
+        return classic.has_value() ? classic->get().Extra() : 0;
+    }
+
+    /// <summary>
+    /// Where a wide BRIEFING moves a point of release 12's 640x480 screen: its left column's own (left of its panes'
+    /// columns) stays, the rest moves right by the extra width.
+    /// </summary>
+    constexpr int32_t WideSplit = 176;
+
     /// <summary>A point of CLASSIC's 640x480 stage, the middle of its pixel, in the window's pixels.</summary>
     std::pair<float, float> OnStage(int32_t x, int32_t y)
     {
         const auto [width, height] = WindowPixels();
-        const MCRmlClassic::MCView view = MCRmlClassic::ViewOf(width, height);
+        const int32_t extra = StageExtra();
+        const int32_t stageWidth = MCRmlClassic::ScreenWidth + extra;
+        x += x >= WideSplit ? extra : 0;
+        const MCRmlClassic::MCView view = MCRmlClassic::ViewOf(width, height, stageWidth);
         return {static_cast<float>(view.X) + (static_cast<float>(x) + 0.5f) * static_cast<float>(view.Width) /
-                                                 static_cast<float>(MCRmlClassic::ScreenWidth),
+                                                 static_cast<float>(stageWidth),
                 static_cast<float>(view.Y) + (static_cast<float>(y) + 0.5f) * static_cast<float>(view.Height) /
                                                  static_cast<float>(MCRmlClassic::ScreenHeight)};
     }

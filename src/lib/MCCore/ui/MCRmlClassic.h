@@ -27,13 +27,21 @@ namespace MCRmlClassic
         int Height = ScreenHeight;
     };
 
-    MCView ViewOf(int width, int height);
+    /// <remarks>A stage <paramref name="stageWidth"/> wide (a page that fills a wide window) is shown the same way.</remarks>
+    MCView ViewOf(int width, int height, int stageWidth = ScreenWidth);
+
+    /// <summary>
+    /// The width of a stage 480 tall that fills a window of <paramref name="width"/> x <paramref name="height"/> (rounded
+    /// down): wider than 640 in a window wider than 4:3, else 640.
+    /// </summary>
+    int FillingWidth(int width, int height);
 
     /// <summary>
     /// The 1998 screen's pixel under (<paramref name="x"/>, <paramref name="y"/>) of a window of <paramref name="width"/>
-    /// x <paramref name="height"/> (its pixels, as RmlUi's mouse reads them): where 0.7.3 took the mouse to be.
+    /// x <paramref name="height"/> (its pixels, as RmlUi's mouse reads them): where 0.7.3 took the mouse to be; on a
+    /// stage <paramref name="stageWidth"/> wide, its pixel.
     /// </summary>
-    std::pair<int, int> StagePoint(int width, int height, int x, int y);
+    std::pair<int, int> StagePoint(int width, int height, int x, int y, int stageWidth = ScreenWidth);
 
     /// <summary>
     /// Whether 0.7.3 drew its screen at the size it showed it (its sharp screen: HD art on, <paramref name="hd"/>, and
@@ -44,7 +52,8 @@ namespace MCRmlClassic
     /// <summary>
     /// Registers CLASSIC's elements with RmlUi (after its start): <c>&lt;classic-stage&gt;</c>, the 1998 screen, laid out in
     /// its own 640x480 pixels and drawn over <see cref="ViewOf"/>'s view of the window by one transform, so its pictures
-    /// and words land at 0.7.3's places, between the window's pixels where its scale isn't whole. Each frame it tells
+    /// and words land at 0.7.3's places, between the window's pixels where its scale isn't whole. A stage wider than 640
+    /// (its <c>stage-width</c> attribute; BRIEFING in a wide window) is shown the same way, the window's whole height. Each frame it tells
     /// the game's fonts (ui/MCRmlGameFonts) whether its words are sharp, <paramref name="hd"/> saying whether HD art is
     /// on.
     /// </summary>

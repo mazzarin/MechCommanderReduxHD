@@ -15,6 +15,7 @@
 #include "logistics/MCMechBayClassic.h"
 #include "logistics/MCPurchaseClassic.h"
 #include "logistics/MCSmuti.h"
+#include "ui/MCRmlClassic.h"
 
 #include <cstdint>
 #include <functional>
@@ -58,6 +59,8 @@ public:
     void Show(MCRmlModel& model);
     /// <summary>Whether a slide between pages shows (until the first frame drawn after its quarter-second).</summary>
     bool Sliding() const { return _Slide.has_value(); }
+    /// <summary>How much wider than 640 the stage is as last shown (BRIEFING in a window wider than 4:3).</summary>
+    int Extra() const { return _Extra; }
 
 private:
     /// <summary>A unit carried from READY AREA or a slot (release 12's MCDragIcon), and the icon's top left.</summary>
@@ -141,6 +144,15 @@ private:
     /// <summary>PURCHASING's or the 'MECH BAY's parts painted: the page's look, the inventory, the pane, the icon.</summary>
     template <typename T> void PaintInventoryPage(MCRmlModel& model, T& page);
 
+    /// <summary>The mission's text formatted for its pane as wide as the page now makes it (release 12's MissionTextPort).</summary>
+    void WrapMission();
+    /// <summary>
+    /// BRIEFING's picture (lsbbk00) on a stage <see cref="_Extra"/> wider than 640: each band across it drawn to a
+    /// column of the left part, that column's slice repeated across the extra width, the rest of the band after it.
+    /// </summary>
+    void PaintBackground(MCPainter& painter) const;
+    /// <summary>READY AREA's tiles across: release 12's three, more as the pane is wider.</summary>
+    int ReadyColumnCount() const;
     void BriefingSetUp();
     /// <summary>A unit carried in BRIEFING put back where it was lifted from (MCDeploy::Unlift), the carry ended.</summary>
     void PutCarryBack();
@@ -174,6 +186,16 @@ private:
     MCOptionalRef<MCRmlModel> _Model;
     MCCampaignScreen::MCTab _Page = MCCampaignScreen::MCTab::Briefing;
     int _PageShown = 0;
+    /// <summary>
+    /// Port-only: how much wider than 640 the stage is (BRIEFING fills a window wider than 4:3, its left column taking
+    /// the width, the rest moved right; 0 on the other pages).
+    /// </summary>
+    int _Extra = 0;
+    int _StageWidth = MCRmlClassic::ScreenWidth;
+    int _BoxFadeLeft = 0;
+    int _VideoLeft = 0;
+    /// <summary>The extra width the mission's text was last formatted for.</summary>
+    int _WrappedExtra = -1;
 
     // The bar.
     std::optional<int> _Lit;
