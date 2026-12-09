@@ -4234,7 +4234,9 @@ TEST_CASE_ISOLATED(
     CHECK(!GlobalLog()->Room.MissionFile.empty());
     CHECK_EQ(GlobalLog()->Room.MissionName, missionName);
     CHECK(ChatSays("BOB has left the game."));
-    CHECK(ChatSays("is now the server."));
+    // The new server's line shown under its name, its subject ("is now the server." alone read as no one's).
+    CHECK(std::ranges::any_of(MCChatView::Read(*GlobalLog()->Chat),
+                              [](const MCChatView::MCLine& line) { return line.Text == "ANN is now the server."; }));
 
     // ANN's controls are the host's: CAT to team 1, and START plays, closing the room at the session's new hub.
     GlobalLog()->Room.AssignPlayer(cat.Id(), 1, 0, false);
