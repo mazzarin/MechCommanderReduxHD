@@ -1773,6 +1773,16 @@ auto MCMechActor::PartShapes(MCBattleMech& mech, int32_t legsGesture, int32_t up
     return found;
 }
 
+auto MCLeftArmDrawnFar(float rotation) -> bool
+{
+    // OB-284 (fixed): the original took the side from the facing as it was, which the torso's twist and the arm's turn
+    // carry past half a turn (a Mad Cat facing the camera, aiming to its right: -180 - 21 - 30 = -231 degrees). Its art
+    // is the facing taken round (129, the other side's), so the arm on the near side was drawn behind the torso and the
+    // far one over it.
+    constexpr float FullTurn = 360.0f;
+    return std::remainder(rotation, FullTurn) < 0.0f;
+}
+
 auto MCFindJumpFrames(std::span<const float> heights) -> MCJumpFrames
 {
     // From the bottom of the crouch to the top of the climb.
@@ -3465,7 +3475,7 @@ auto MCMechActor::Update() -> int32_t
     PartOrder[2] = MCMechPart::Torso;
     PartOrder[3] = MCMechPart::LeftArm;
 
-    if (rotation3 < 0.0)
+    if (MCLeftArmDrawnFar(rotation3))
     {
         PartOrder[1] = MCMechPart::LeftArm;
         PartOrder[3] = MCMechPart::RightArm;

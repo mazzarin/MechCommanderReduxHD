@@ -479,6 +479,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   reaches the screen, instead of appearing once much of them is already on it (OB-192). The original measured an
   object it hadn't drawn yet as a small box at its foot, and drew a stretch of map's trees and buildings only once a
   corner of that stretch was on the screen.
+- A mech facing the camera with its torso or arms turned to one side, as when it aims, draws its near arm in front of
+  its torso and its far arm behind it, as at any other facing (OB-284). The original took a turn carried past half a
+  circle as the other side's, so a Mad Cat aiming to one side had its far arm's gun drawn over its near missile pod.
 - **Redux HD.** A tree a mech knocks over no longer vanishes for a moment as it starts to fall. The expansion's trees
   fall and crumble from an empty first frame, which the original's frame lock (15 a second) steps past; the fall now
   starts as it does there at any frame rate.
