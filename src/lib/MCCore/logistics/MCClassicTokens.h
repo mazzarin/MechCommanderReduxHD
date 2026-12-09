@@ -1077,6 +1077,156 @@ namespace MCClassicTokens
             inline constexpr std::string_view Heading = "#fca03c";     // 0xac
             inline constexpr std::string_view Hint = "#7cd4ec";        // 0xe3
         }
+
+        // ---- The room's document (room.rml, room.rcss): the places and colours only it has ----
+
+        /// <summary>LOAD MAP and BEGIN PLANNING's buttons.</summary>
+        inline constexpr int32_t LoadMapLeft = 263;
+        inline constexpr int32_t LoadMapTop = 209;
+        inline constexpr int32_t LoadMapWidth = 94;
+        inline constexpr int32_t LoadMapHeight = 19;
+        inline constexpr int32_t BeginLeft = 478;
+        inline constexpr int32_t BeginTop = 436;
+        inline constexpr int32_t BeginWidth = 122;
+        inline constexpr int32_t BeginHeight = 19;
+
+        /// <summary>The PLAYER LIST's well, a bar of its height under each name on no team, and the names' place.</summary>
+        inline constexpr int32_t PoolWellLeft = 31;
+        inline constexpr int32_t PoolWellTop = 354;
+        inline constexpr int32_t PoolWellWidth = 168;
+        inline constexpr int32_t PoolWellHeight = 114;
+        inline constexpr int32_t PoolBarTop = PoolWellTop + 1;
+        inline constexpr int32_t PoolBarHeight = 14;
+        inline constexpr int32_t PoolStep = 20;
+        inline constexpr uint8_t PoolBarColour = 0x12;
+        inline constexpr int32_t PoolNameLeft = 11;
+        inline constexpr int32_t PoolNameTop = 354;
+
+        /// <summary>The map's box, its picture stretched over it.</summary>
+        inline constexpr int32_t MapLeft = 244;
+        inline constexpr int32_t MapTop = 51;
+        inline constexpr int32_t MapWidth = 132;
+        inline constexpr int32_t MapHeight = 132;
+
+        /// <summary>
+        /// The chat's and MATCH OPTIONS' tabs: the front one's top (the blink's too), the one behind's top and height, and
+        /// the mouse zones over both, a few pixels wider than the art.
+        /// </summary>
+        inline constexpr int32_t TabsTop = 65;
+        inline constexpr int32_t TabBehindTop = 187;
+        inline constexpr int32_t TabBehindHeight = 109;
+        inline constexpr int32_t TabZoneLeft = 194;
+        inline constexpr int32_t TabZoneWidth = 16;
+        inline constexpr int32_t TabZoneTop = 67;
+        inline constexpr int32_t TabZoneHeight = 120;
+
+        /// <summary>The mission's name, the map's name and the time limit.</summary>
+        inline constexpr int32_t InfoLeft = 384;
+        inline constexpr int32_t InfoTop = 199;
+        inline constexpr int32_t InfoMapTop = 227;
+        inline constexpr int32_t InfoTimeLeft = 526;
+
+        /// <summary>The update and start-waits line: its top, height, border, edge colour, and where the text sits in it.</summary>
+        inline constexpr int32_t FootLineTop = 436;
+        inline constexpr int32_t FootLineHeight = 17;
+        inline constexpr int32_t FootLineBorder = 1;
+        inline constexpr uint8_t FootLineEdge = 0x18;
+        inline constexpr int32_t UpdateTextTop = 4;
+        inline constexpr uint8_t UpdateTextColour = 0xac;
+        inline constexpr int32_t WaitsTextTop = 441;
+
+        /// <summary>Each team's points per player: the figure's lefts and top.</summary>
+        inline constexpr std::array<int32_t, 2> EachLeft = {343, 537};
+        inline constexpr int32_t EachTop = 389;
+
+        /// <summary>The lights' backing picture, in the bar's row.</summary>
+        inline constexpr int32_t LightsBackLeft = 211;
+        inline constexpr int32_t LightsBackWidth = 228;
+
+        /// <summary>The map's description's box, and its lines' inset and pitch.</summary>
+        inline constexpr int32_t DescriptionLeft = 383;
+        inline constexpr int32_t DescriptionTop = 53;
+        inline constexpr int32_t DescriptionWidth = 220;
+        inline constexpr int32_t DescriptionHeight = 130;
+        inline constexpr int32_t DescriptionInset = 2;
+        inline constexpr int32_t DescriptionPitch = 12;
+
+        /// <summary>
+        /// The RP boxes (their lefts are PointsLeft): the black ground's top and size, its figure a pixel in, the box that
+        /// takes the keys a pixel less each way, and the RP spinners (9 x 7) left of each box, the up arrow over the down.
+        /// </summary>
+        inline constexpr int32_t PointsFillTop = 388;
+        inline constexpr int32_t PointsFillWidth = 66;
+        inline constexpr int32_t PointsFillHeight = 14;
+        inline constexpr int32_t PointsInset = 1;
+        inline constexpr int32_t PointsTextTop = PointsFillTop + PointsInset;
+        inline constexpr int32_t PointsKeysWidth = PointsFillWidth - PointsInset;
+        inline constexpr int32_t PointsKeysHeight = PointsFillHeight - PointsInset;
+        inline constexpr int32_t SpinWidth = 9;
+        inline constexpr int32_t SpinHeight = 7;
+        inline constexpr std::array<int32_t, 2> SpinLeft = {258, 452};
+        inline constexpr int32_t SpinUpTop = 387;
+        inline constexpr int32_t SpinDownTop = 395;
+
+        /// <summary>
+        /// The tech base toggles (39 x 14 in one row of the teams' columns): their top, size and lefts, IS then CLAN of each
+        /// team.
+        /// </summary>
+        inline constexpr int32_t TechTop = 268;
+        inline constexpr int32_t TechWidth = 39;
+        inline constexpr int32_t TechHeight = 14;
+        inline constexpr std::array<int32_t, 2> TechIsLeft = {339, 533};
+        inline constexpr std::array<int32_t, 2> TechClanLeft = {377, 571};
+
+        /// <summary>
+        /// A team's three places (a name dropped on one takes it): each team's left, the first row's top, the rows' step,
+        /// the places' size (the last row's a pixel less each way) and the names' inset in them.
+        /// </summary>
+        inline constexpr std::array<int32_t, 2> TeamPlaceLeft = {247, 441};
+        inline constexpr int32_t TeamPlaceTop = 306;
+        inline constexpr int32_t TeamPlaceStep = 22;
+        inline constexpr int32_t TeamPlaceWidth = 162;
+        inline constexpr int32_t TeamPlaceHeight = 18;
+        inline constexpr int32_t TeamLastLess = 1;
+        inline constexpr int32_t TeamNameInset = 1;
+
+        /// <summary>A player's name: its size, its number's picture's place and size, and the text's place in it.</summary>
+        inline constexpr int32_t PlayerNameWidth = 160;
+        inline constexpr int32_t PlayerNameHeight = 16;
+        inline constexpr int32_t PlayerNumberLeft = 1;
+        inline constexpr int32_t PlayerNumberTop = 1;
+        inline constexpr int32_t PlayerNumberWidth = 19;
+        inline constexpr int32_t PlayerNumberHeight = 14;
+        inline constexpr int32_t PlayerTextLeft = 27;
+        inline constexpr int32_t PlayerTextTop = 2;
+
+        /// <summary>
+        /// The chat window's parts (it stands at OptionList's place): its history 6 in, the scroll bar at the history's right
+        /// (its column Scroll::SliderWidth wide, as high as the history), the slider's top and height in the column, and the
+        /// caret's height (a row, its gap and a pixel).
+        /// </summary>
+        inline constexpr int32_t HistoryLeft = Campaign::ChatInset;
+        inline constexpr int32_t HistoryTop = Campaign::ChatInset;
+        inline constexpr int32_t ScrollLeft = HistoryLeft + HistoryWidth;
+        inline constexpr int32_t SliderTop = 139;
+        inline constexpr int32_t SliderHeight = 72;
+        inline constexpr int32_t SliderLine = 1;
+        inline constexpr int32_t ChatCaretHeight = 12;
+
+        /// <summary>The slider's columns' lefts, by Parts::SliderColumns: each right of the one before.</summary>
+        inline constexpr std::array<int32_t, Parts::SliderColumns.size()> SliderColumnLeft = []
+        {
+            std::array<int32_t, Parts::SliderColumns.size()> lefts{};
+            int32_t left = ScrollLeft;
+
+            for (size_t column = 0; column < lefts.size(); ++column)
+            {
+                lefts[column] = left;
+                left += Parts::SliderColumns[column].first;
+            }
+
+            return lefts;
+        }();
     }
 
     // ---- The documents' tokens ----
@@ -1131,5 +1281,194 @@ namespace MCClassicTokens
         MCCssToken{"--k-campaign-keys-top", Campaign::ChatBoxTop + ChatBox::KeysTop},
         MCCssToken{"--k-chat-keys-height", ChatBox::KeysHeight},
         // The room (room.rml, room.rcss).
+        // The bar's row: SESSION CONTROL's place (the bar's first button's) and EXIT MULTIPLAYER's (its second's).
+        MCCssToken{"--k-room-bar-left", Campaign::ButtonLeft},
+        MCCssToken{"--k-room-bar-top", Campaign::ButtonTop},
+        MCCssToken{"--k-room-bar-width", Campaign::ButtonWidth},
+        MCCssToken{"--k-room-bar-height", Campaign::ButtonHeight},
+        MCCssToken{"--k-room-exit-top", Campaign::ButtonTop + Campaign::ButtonStep},
+        // LOAD MAP, BEGIN PLANNING.
+        MCCssToken{"--k-room-load-map-left", Room::LoadMapLeft},
+        MCCssToken{"--k-room-load-map-top", Room::LoadMapTop},
+        MCCssToken{"--k-room-load-map-width", Room::LoadMapWidth},
+        MCCssToken{"--k-room-load-map-height", Room::LoadMapHeight},
+        MCCssToken{"--k-room-begin-left", Room::BeginLeft},
+        MCCssToken{"--k-room-begin-top", Room::BeginTop},
+        MCCssToken{"--k-room-begin-width", Room::BeginWidth},
+        MCCssToken{"--k-room-begin-height", Room::BeginHeight},
+        // The RP spinners.
+        MCCssToken{"--k-room-spin-width", Room::SpinWidth},
+        MCCssToken{"--k-room-spin-height", Room::SpinHeight},
+        MCCssToken{"--k-room-spin1-left", Room::SpinLeft[0]},
+        MCCssToken{"--k-room-spin2-left", Room::SpinLeft[1]},
+        MCCssToken{"--k-room-spin-up-top", Room::SpinUpTop},
+        MCCssToken{"--k-room-spin-down-top", Room::SpinDownTop},
+        // The tech bases.
+        MCCssToken{"--k-room-tech-top", Room::TechTop},
+        MCCssToken{"--k-room-tech-width", Room::TechWidth},
+        MCCssToken{"--k-room-tech-height", Room::TechHeight},
+        MCCssToken{"--k-room-tech1-is-left", Room::TechIsLeft[0]},
+        MCCssToken{"--k-room-tech1-clan-left", Room::TechClanLeft[0]},
+        MCCssToken{"--k-room-tech2-is-left", Room::TechIsLeft[1]},
+        MCCssToken{"--k-room-tech2-clan-left", Room::TechClanLeft[1]},
+        // A player's name and the teams' places.
+        MCCssToken{"--k-room-name-width", Room::PlayerNameWidth},
+        MCCssToken{"--k-room-name-height", Room::PlayerNameHeight},
+        MCCssToken{"--k-room-name-number-left", Room::PlayerNumberLeft},
+        MCCssToken{"--k-room-name-number-top", Room::PlayerNumberTop},
+        MCCssToken{"--k-room-name-number-width", Room::PlayerNumberWidth},
+        MCCssToken{"--k-room-name-number-height", Room::PlayerNumberHeight},
+        MCCssToken{"--k-room-name-text-left", Room::PlayerTextLeft},
+        MCCssToken{"--k-room-name-text-top", Room::PlayerTextTop},
+        MCCssToken{"--k-room-place-width", Room::TeamPlaceWidth},
+        MCCssToken{"--k-room-place-last-width", Room::TeamPlaceWidth - Room::TeamLastLess},
+        MCCssToken{"--k-room-place-height", Room::TeamPlaceHeight},
+        MCCssToken{"--k-room-place-top", Room::TeamPlaceTop},
+        MCCssToken{"--k-room-place-step", Room::TeamPlaceStep},
+        MCCssToken{"--k-room-place-last-less", Room::TeamLastLess},
+        MCCssToken{"--k-room-place1-left", Room::TeamPlaceLeft[0]},
+        MCCssToken{"--k-room-place2-left", Room::TeamPlaceLeft[1]},
+        MCCssToken{"--k-room-place1-name-left", Room::TeamPlaceLeft[0] + Room::TeamNameInset},
+        MCCssToken{"--k-room-place2-name-left", Room::TeamPlaceLeft[1] + Room::TeamNameInset},
+        MCCssToken{"--k-room-place-name-top", Room::TeamPlaceTop + Room::TeamNameInset},
+        // The update's line and the start's waits: the grey-edged well, the amber text.
+        MCCssToken{"--k-room-foot-left", Room::FootLineLeft},
+        MCCssToken{"--k-room-foot-top", Room::FootLineTop},
+        MCCssToken{"--k-room-foot-width", Room::FootLineInside},
+        MCCssToken{"--k-room-foot-height", Room::FootLineHeight},
+        MCCssToken{"--k-room-foot-border", Room::FootLineBorder},
+        MCCssToken{"--k-room-foot-inset", Room::FootLineLeft + Room::FootLineBorder},
+        MCCssToken{"--k-room-foot-edge", 0, "#848484", Room::FootLineEdge},
+        MCCssToken{"--k-room-update-text-top", Room::UpdateTextTop},
+        MCCssToken{"--k-room-update-text", 0, "#fca03c", Room::UpdateTextColour},
+        MCCssToken{"--k-room-waits-text-top", Room::WaitsTextTop},
+        // The chat's TEAM button, the box that takes the keys and the black ground under both, in the chat window.
+        MCCssToken{"--k-room-chat-box-left", Room::BoxLeft - Room::OptionList::Left},
+        MCCssToken{"--k-room-chat-box-top", Room::BoxTop - Room::OptionList::Top},
+        MCCssToken{"--k-room-chat-box-width", ChatBox::Width},
+        MCCssToken{"--k-room-chat-box-height", ChatBox::Height},
+        MCCssToken{"--k-room-team-left", Room::BoxLeft + ChatBox::TeamLeft - Room::OptionList::Left},
+        MCCssToken{"--k-room-team-top", Room::BoxTop + ChatBox::TeamTop - Room::OptionList::Top},
+        MCCssToken{"--k-room-team-width", ChatBox::TeamWidth},
+        MCCssToken{"--k-room-team-height", ChatBox::TeamHeight},
+        MCCssToken{"--k-room-keys-left", Room::BoxLeft + ChatBox::KeysLeft - Room::OptionList::Left},
+        MCCssToken{"--k-room-keys-top", Room::BoxTop + ChatBox::KeysTop - Room::OptionList::Top},
+        MCCssToken{"--k-room-keys-width", ChatBox::KeysWidth},
+        // The chat window (which MATCH OPTIONS takes the place of): its place, frame, history, scroll bar.
+        MCCssToken{"--k-room-window-left", Room::OptionList::Left},
+        MCCssToken{"--k-room-window-top", Room::OptionList::Top},
+        MCCssToken{"--k-room-window-width", Room::OptionList::Width},
+        MCCssToken{"--k-room-window-height", Room::OptionList::Height},
+        MCCssToken{"--k-room-frame-top", Room::OptionList::Height - Campaign::ChatFrameHeight},
+        MCCssToken{"--k-room-frame-width", Campaign::ChatFrameWidth},
+        MCCssToken{"--k-room-frame-height", Campaign::ChatFrameHeight},
+        MCCssToken{"--k-room-history-left", Room::HistoryLeft},
+        MCCssToken{"--k-room-history-top", Room::HistoryTop},
+        MCCssToken{"--k-room-history-width", Room::HistoryWidth},
+        MCCssToken{"--k-room-history-height", Room::HistoryShown},
+        MCCssToken{"--k-room-scroll-left", Room::ScrollLeft},
+        MCCssToken{"--k-room-scroll-width", Scroll::SliderWidth},
+        MCCssToken{"--k-room-rail-tile", Room::RailTile},
+        MCCssToken{"--k-room-arrow-up-height", Scroll::ArrowHeight},
+        MCCssToken{"--k-room-arrow-down-top", Room::HistoryTop + Room::HistoryShown - Parts::DownHeight},
+        MCCssToken{"--k-room-arrow-down-height", Parts::DownHeight},
+        MCCssToken{"--k-room-slider-top", Room::SliderTop},
+        MCCssToken{"--k-room-slider-height", Room::SliderHeight},
+        MCCssToken{"--k-room-slider-line", Room::SliderLine},
+        MCCssToken{"--k-room-slider-fill-width", Parts::SliderColumns[3].first},
+        MCCssToken{"--k-room-slider-edge-left", Room::SliderColumnLeft[0]},
+        MCCssToken{"--k-room-slider-dark-left", Room::SliderColumnLeft[1]},
+        MCCssToken{"--k-room-slider-light-left", Room::SliderColumnLeft[2]},
+        MCCssToken{"--k-room-slider-fill-left", Room::SliderColumnLeft[3]},
+        MCCssToken{"--k-room-slider-shadow-left", Room::SliderColumnLeft[4]},
+        MCCssToken{"--k-room-slider-dark2-left", Room::SliderColumnLeft[5]},
+        MCCssToken{"--k-room-slider-edge2-left", Room::SliderColumnLeft[6]},
+        MCCssToken{"--k-room-slider-edge", 0, "#3c3838", Parts::SliderEdge},
+        MCCssToken{"--k-room-slider-light", 0, "#c8c8c8", Parts::SliderLight},
+        MCCssToken{"--k-room-slider-fill", 0, "#a8a8a8", Parts::SliderFill},
+        MCCssToken{"--k-room-slider-shadow", 0, "#747474", Parts::SliderShadow},
+        MCCssToken{"--k-room-slider-highlight-left", Room::ScrollLeft + Parts::SliderHighlightLeft},
+        MCCssToken{"--k-room-slider-highlight-width", Parts::SliderHighlightWidth},
+        MCCssToken{"--k-room-slider-shadow-row-left", Room::ScrollLeft + Parts::SliderShadowLeft},
+        MCCssToken{"--k-room-slider-shadow-row-top", Room::SliderTop + Room::SliderHeight - Room::SliderLine},
+        MCCssToken{"--k-room-slider-shadow-row-width", Parts::SliderShadowWidth},
+        // The carets: the chat's height, the width both share and their colour.
+        MCCssToken{"--k-room-caret-width", Campaign::CaretWidth},
+        MCCssToken{"--k-room-caret", 0, "#fcfcfc", Campaign::CaretColour},
+        MCCssToken{"--k-room-chat-caret-height", Room::ChatCaretHeight},
+        // The player list, the map's box and the chat's tabs.
+        MCCssToken{"--k-room-pool-left", Room::PoolWellLeft},
+        MCCssToken{"--k-room-pool-well-top", Room::PoolWellTop},
+        MCCssToken{"--k-room-pool-width", Room::PoolWellWidth},
+        MCCssToken{"--k-room-pool-well-height", Room::PoolWellHeight},
+        MCCssToken{"--k-room-pool-top", Room::PoolBarTop},
+        MCCssToken{"--k-room-pool-height", Room::PoolBarHeight},
+        MCCssToken{"--k-room-pool-step", Room::PoolStep},
+        MCCssToken{"--k-room-pool-bar", 0, "#202020", Room::PoolBarColour},
+        MCCssToken{"--k-room-pool-name-left", Room::PoolNameLeft},
+        MCCssToken{"--k-room-pool-name-top", Room::PoolNameTop},
+        MCCssToken{"--k-room-map-left", Room::MapLeft},
+        MCCssToken{"--k-room-map-top", Room::MapTop},
+        MCCssToken{"--k-room-map-width", Room::MapWidth},
+        MCCssToken{"--k-room-map-height", Room::MapHeight},
+        MCCssToken{"--k-room-tab-left", Campaign::TabLeft},
+        MCCssToken{"--k-room-tab-top", Room::TabsTop},
+        MCCssToken{"--k-room-tab-width", Campaign::TabWidth},
+        MCCssToken{"--k-room-tab-height", Campaign::TabHeight},
+        MCCssToken{"--k-room-tab-behind-top", Room::TabBehindTop},
+        MCCssToken{"--k-room-tab-behind-height", Room::TabBehindHeight},
+        MCCssToken{"--k-room-tab-blink-left", Campaign::ChatBlinkLeft},
+        MCCssToken{"--k-room-tab-blink-width", Campaign::ChatBlinkWidth},
+        MCCssToken{"--k-room-tab-blink-height", Campaign::ChatBlinkHeight},
+        MCCssToken{"--k-room-tab-zone-left", Room::TabZoneLeft},
+        MCCssToken{"--k-room-tab-zone-width", Room::TabZoneWidth},
+        MCCssToken{"--k-room-tab-zone-top", Room::TabZoneTop},
+        MCCssToken{"--k-room-tab-zone-height", Room::TabZoneHeight},
+        // The mission's, map's and time's texts, and each team's points per player.
+        MCCssToken{"--k-room-info-left", Room::InfoLeft},
+        MCCssToken{"--k-room-info-top", Room::InfoTop},
+        MCCssToken{"--k-room-info-map-top", Room::InfoMapTop},
+        MCCssToken{"--k-room-info-time-left", Room::InfoTimeLeft},
+        MCCssToken{"--k-room-each1-left", Room::EachLeft[0]},
+        MCCssToken{"--k-room-each2-left", Room::EachLeft[1]},
+        MCCssToken{"--k-room-each-top", Room::EachTop},
+        // The bar's row: the lights (their backing, each light and its status), the ticker, the clock.
+        MCCssToken{"--k-room-lights-back-left", Room::LightsBackLeft},
+        MCCssToken{"--k-room-lights-back-width", Room::LightsBackWidth},
+        MCCssToken{"--k-room-lights-back-height", Lights::LightHeight},
+        MCCssToken{"--k-room-lights-left", Lights::LightsLeft},
+        MCCssToken{"--k-room-light-width", Lights::LightWidth},
+        MCCssToken{"--k-room-light-height", Lights::LightHeight},
+        MCCssToken{"--k-room-light-status-top", Lights::StatusTop},
+        MCCssToken{"--k-room-light-status-size", Lights::StatusSize},
+        MCCssToken{"--k-room-ticker-left", Campaign::TickerLeft},
+        MCCssToken{"--k-room-ticker-top", Campaign::TickerTop},
+        MCCssToken{"--k-room-ticker-width", Campaign::TickerWidth},
+        MCCssToken{"--k-room-ticker-height", Campaign::TickerHeight},
+        MCCssToken{"--k-room-ticker-back", 0, "#680000", Campaign::TickerBack},
+        MCCssToken{"--k-room-clock-left", Campaign::ClockLeft},
+        MCCssToken{"--k-room-clock-top", Campaign::PointsTop},
+        MCCssToken{"--k-room-clock-width", Campaign::ClockWidth},
+        MCCssToken{"--k-room-clock-height", Campaign::BackHeight},
+        MCCssToken{"--k-room-clock-text-left", Campaign::ClockTextLeft},
+        MCCssToken{"--k-room-clock-text-top", Campaign::FiguresTop},
+        // The map's description.
+        MCCssToken{"--k-room-description-left", Room::DescriptionLeft},
+        MCCssToken{"--k-room-description-top", Room::DescriptionTop},
+        MCCssToken{"--k-room-description-width", Room::DescriptionWidth},
+        MCCssToken{"--k-room-description-height", Room::DescriptionHeight},
+        MCCssToken{"--k-room-description-inset", Room::DescriptionInset},
+        MCCssToken{"--k-room-description-pitch", Room::DescriptionPitch},
+        // The RP boxes: the black ground, the figure, the box that takes the keys.
+        MCCssToken{"--k-room-points-top", Room::PointsFillTop},
+        MCCssToken{"--k-room-points-width", Room::PointsFillWidth},
+        MCCssToken{"--k-room-points-height", Room::PointsFillHeight},
+        MCCssToken{"--k-room-points-text-top", Room::PointsTextTop},
+        MCCssToken{"--k-room-points-keys-width", Room::PointsKeysWidth},
+        MCCssToken{"--k-room-points-keys-height", Room::PointsKeysHeight},
+        MCCssToken{"--k-room-points1-left", Room::PointsLeft[0]},
+        MCCssToken{"--k-room-points2-left", Room::PointsLeft[1]},
+        MCCssToken{"--k-room-points1-text-left", Room::PointsLeft[0] + Room::PointsInset},
+        MCCssToken{"--k-room-points2-text-left", Room::PointsLeft[1] + Room::PointsInset},
     };
 }

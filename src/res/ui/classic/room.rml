@@ -12,127 +12,127 @@
      then its children, the lights, chat window and ticker in front. The room's model (logistics/MCRoomClassic). -->
 <body data-model="room">
     <classic-stage data-event-dragdrop="drop(0, 0)">
-        <img class="at" style="left: 0px; top: 0px; width: 640px; height: 480px;" src="art:ses_bk00"/>
+        <img class="at" style="left: 0px; top: 0px; width: var(--k-screen-width)px; height: var(--k-screen-height)px;" src="art:ses_bk00"/>
 
         <!-- The PLAYER LIST's well, a bar under each name on no team. -->
-        <div class="fill" style="left: 31px; top: 354px; width: 168px; height: 114px; background-color: #000000;"></div>
-        <div class="fill" data-for="card, n : c_pool" style="left: 31px; width: 168px; height: 14px; background-color: #202020;" data-style-top="(355 + 20 * n) + 'px'"></div>
+        <div class="fill" style="left: var(--k-room-pool-left)px; top: var(--k-room-pool-well-top)px; width: var(--k-room-pool-width)px; height: var(--k-room-pool-well-height)px; background-color: var(--k-black);"></div>
+        <div class="fill" data-for="card, n : c_pool" style="left: var(--k-room-pool-left)px; width: var(--k-room-pool-width)px; height: var(--k-room-pool-height)px; background-color: var(--k-room-pool-bar);" data-style-top="(var(--k-room-pool-top) + var(--k-room-pool-step) * n) + 'px'"></div>
 
         <!-- The map's box, its picture stretched over it. -->
-        <div class="fill" style="left: 244px; top: 51px; width: 132px; height: 132px; background-color: #000000;"></div>
-        <img class="at" data-if="c_map_picture != ''" data-attr-src="c_map_picture" style="left: 244px; top: 51px; width: 132px; height: 132px;"/>
+        <div class="fill" style="left: var(--k-room-map-left)px; top: var(--k-room-map-top)px; width: var(--k-room-map-width)px; height: var(--k-room-map-height)px; background-color: var(--k-black);"></div>
+        <img class="at" data-if="c_map_picture != ''" data-attr-src="c_map_picture" style="left: var(--k-room-map-left)px; top: var(--k-room-map-top)px; width: var(--k-room-map-width)px; height: var(--k-room-map-height)px;"/>
 
         <!-- MULTIPLAYER CHAT and MATCH OPTIONS: the chat's tab in front (the art's own, MATCH OPTIONS behind it), or MATCH
              OPTIONS', the chat's blinking behind it while a line waits. -->
-        <img class="at" data-if="!c_options_front" style="left: 196px; top: 187px; width: 13px; height: 109px;" src="classic-tabs:behind"/>
-        <img class="at" data-if="c_options_front" style="left: 196px; top: 65px; width: 13px; height: 231px;" src="classic-tabs:front"/>
-        <img class="at" data-if="c_chat_blink" style="left: 197px; top: 65px; width: 12px; height: 121px;" src="art:logart/lsbdw08"/>
-        <div class="at" style="left: 194px; top: 67px; width: 16px; height: 120px;" data-event-click="c_tab(0)"></div>
-        <div class="at" style="left: 194px; top: 187px; width: 16px; height: 109px;" data-event-click="c_tab(1)"></div>
+        <img class="at" data-if="!c_options_front" style="left: var(--k-room-tab-left)px; top: var(--k-room-tab-behind-top)px; width: var(--k-room-tab-width)px; height: var(--k-room-tab-behind-height)px;" src="classic-tabs:behind"/>
+        <img class="at" data-if="c_options_front" style="left: var(--k-room-tab-left)px; top: var(--k-room-tab-top)px; width: var(--k-room-tab-width)px; height: var(--k-room-tab-height)px;" src="classic-tabs:front"/>
+        <img class="at" data-if="c_chat_blink" style="left: var(--k-room-tab-blink-left)px; top: var(--k-room-tab-top)px; width: var(--k-room-tab-blink-width)px; height: var(--k-room-tab-blink-height)px;" src="art:logart/lsbdw08"/>
+        <div class="at" style="left: var(--k-room-tab-zone-left)px; top: var(--k-room-tab-zone-top)px; width: var(--k-room-tab-zone-width)px; height: var(--k-room-tab-zone-height)px;" data-event-click="c_tab(0)"></div>
+        <div class="at" style="left: var(--k-room-tab-zone-left)px; top: var(--k-room-tab-behind-top)px; width: var(--k-room-tab-zone-width)px; height: var(--k-room-tab-behind-height)px;" data-event-click="c_tab(1)"></div>
 
-        <div class="text t10 white10" style="left: 384px; top: 199px;">{{c_mission}}</div>
-        <div class="text t10 white10" style="left: 384px; top: 227px;">{{c_map}}</div>
-        <div class="text t10 white10" style="left: 526px; top: 199px;">{{c_time}}</div>
+        <div class="text t10 white10" style="left: var(--k-room-info-left)px; top: var(--k-room-info-top)px;">{{c_mission}}</div>
+        <div class="text t10 white10" style="left: var(--k-room-info-left)px; top: var(--k-room-info-map-top)px;">{{c_map}}</div>
+        <div class="text t10 white10" style="left: var(--k-room-info-time-left)px; top: var(--k-room-info-top)px;">{{c_time}}</div>
 
         <!-- Whom the start waits for. -->
         <div class="at" id="waits" data-if="c_waits != ''"></div>
-        <div class="text t8 white" data-if="c_waits != ''" style="top: 441px;" data-style-left="c_waits_left + 'px'">{{c_waits}}</div>
+        <div class="text t8 white" data-if="c_waits != ''" style="top: var(--k-room-waits-text-top)px;" data-style-left="c_waits_left + 'px'">{{c_waits}}</div>
 
         <!-- Each team's points per player. -->
-        <div class="text t12 white12" style="left: 343px; top: 389px;">{{c_each1}}</div>
-        <div class="text t12 white12" style="left: 537px; top: 389px;">{{c_each2}}</div>
+        <div class="text t12 white12" style="left: var(--k-room-each1-left)px; top: var(--k-room-each-top)px;">{{c_each1}}</div>
+        <div class="text t12 white12" style="left: var(--k-room-each2-left)px; top: var(--k-room-each-top)px;">{{c_each2}}</div>
 
         <!-- The lights' backing; the ticker's player on its dark red ground (release 12's back pane, palette 0xed); the clock. -->
-        <img class="at" style="left: 211px; top: 0px; width: 228px; height: 16px;" src="art:logart/lsc_p0"/>
-        <div class="fill" style="left: 3px; top: 3px; width: 205px; height: 10px; background-color: #680000;"></div>
-        <div class="at clip" style="left: 3px; top: 3px; width: 205px; height: 10px;"><div class="text t10 white10" style="left: 0px; top: 0px;">{{c_ticker}}</div></div>
-        <div class="fill" style="left: 588px; top: 2px; width: 50px; height: 12px; background-color: #000000;"></div>
-        <div class="text t10 white10" style="left: 596px; top: 4px;">{{c_clock}}</div>
+        <img class="at" style="left: var(--k-room-lights-back-left)px; top: 0px; width: var(--k-room-lights-back-width)px; height: var(--k-room-lights-back-height)px;" src="art:logart/lsc_p0"/>
+        <div class="fill" style="left: var(--k-room-ticker-left)px; top: var(--k-room-ticker-top)px; width: var(--k-room-ticker-width)px; height: var(--k-room-ticker-height)px; background-color: var(--k-room-ticker-back);"></div>
+        <div class="at clip" style="left: var(--k-room-ticker-left)px; top: var(--k-room-ticker-top)px; width: var(--k-room-ticker-width)px; height: var(--k-room-ticker-height)px;"><div class="text t10 white10" style="left: 0px; top: 0px;">{{c_ticker}}</div></div>
+        <div class="fill" style="left: var(--k-room-clock-left)px; top: var(--k-room-clock-top)px; width: var(--k-room-clock-width)px; height: var(--k-room-clock-height)px; background-color: var(--k-black);"></div>
+        <div class="text t10 white10" style="left: var(--k-room-clock-text-left)px; top: var(--k-room-clock-text-top)px;">{{c_clock}}</div>
 
         <!-- SESSION CONTROL and EXIT MULTIPLAYER. -->
-        <img class="at" style="left: 2px; top: 16px; width: 207px; height: 18px;" src="art:bg_session"/>
+        <img class="at" style="left: var(--k-room-bar-left)px; top: var(--k-room-bar-top)px; width: var(--k-room-bar-width)px; height: var(--k-room-bar-height)px;" src="art:bg_session"/>
         <div class="at button" id="exit" data-event-click="c_leave"></div>
 
         <div class="at button" id="load-map" data-class-off="!c_load_map_on" data-event-click="c_load_map"></div>
         <div class="at button" id="begin" data-class-off="!c_begin_on" data-event-click="c_begin"></div>
 
         <!-- The map's description, a line of the packet a row, none wrapped. -->
-        <div class="at clip" style="left: 383px; top: 53px; width: 220px; height: 130px; background-color: #000000;">
-            <div class="text t8 white" data-for="line, k : c_description" style="left: 2px;" data-style-top="(2 + 12 * k) + 'px'">{{line}}</div>
+        <div class="at clip" style="left: var(--k-room-description-left)px; top: var(--k-room-description-top)px; width: var(--k-room-description-width)px; height: var(--k-room-description-height)px; background-color: var(--k-black);">
+            <div class="text t8 white" data-for="line, k : c_description" style="left: var(--k-room-description-inset)px;" data-style-top="(var(--k-room-description-inset) + var(--k-room-description-pitch) * k) + 'px'">{{line}}</div>
         </div>
 
         <!-- Each team's RP, typed by the host. -->
-        <div class="fill" style="left: 271px; top: 388px; width: 66px; height: 14px; background-color: #000000;"></div>
-        <div class="text t12 white12" style="left: 272px; top: 389px;">{{c_points1}}</div>
-        <input type="text" class="box keys t12 white12" id="c-points1" style="left: 272px; top: 389px; width: 65px; height: 13px;" maxlength="7" data-value="c_points1" data-attrif-disabled="!hosting || !can_forces"/>
-        <div class="fill" style="left: 465px; top: 388px; width: 66px; height: 14px; background-color: #000000;"></div>
-        <div class="text t12 white12" style="left: 466px; top: 389px;">{{c_points2}}</div>
-        <input type="text" class="box keys t12 white12" id="c-points2" style="left: 466px; top: 389px; width: 65px; height: 13px;" maxlength="7" data-value="c_points2" data-attrif-disabled="!hosting || !can_forces"/>
-        <div class="fill caret" data-if="c_points_caret_on" style="top: 388px; height: 14px;" data-style-left="c_points_caret_x + 'px'"></div>
-        <div class="at spin up" style="left: 258px; top: 387px;" data-event-mousedown="c_spin(1, 1)" data-event-mouseup="c_spin_stop()" data-event-mouseout="c_spin_stop()"></div>
-        <div class="at spin down" style="left: 258px; top: 395px;" data-event-mousedown="c_spin(1, -1)" data-event-mouseup="c_spin_stop()" data-event-mouseout="c_spin_stop()"></div>
-        <div class="at spin up" style="left: 452px; top: 387px;" data-event-mousedown="c_spin(2, 1)" data-event-mouseup="c_spin_stop()" data-event-mouseout="c_spin_stop()"></div>
-        <div class="at spin down" style="left: 452px; top: 395px;" data-event-mousedown="c_spin(2, -1)" data-event-mouseup="c_spin_stop()" data-event-mouseout="c_spin_stop()"></div>
+        <div class="fill" style="left: var(--k-room-points1-left)px; top: var(--k-room-points-top)px; width: var(--k-room-points-width)px; height: var(--k-room-points-height)px; background-color: var(--k-black);"></div>
+        <div class="text t12 white12" style="left: var(--k-room-points1-text-left)px; top: var(--k-room-points-text-top)px;">{{c_points1}}</div>
+        <input type="text" class="box keys t12 white12" id="c-points1" style="left: var(--k-room-points1-text-left)px; top: var(--k-room-points-text-top)px; width: var(--k-room-points-keys-width)px; height: var(--k-room-points-keys-height)px;" maxlength="7" data-value="c_points1" data-attrif-disabled="!hosting || !can_forces"/>
+        <div class="fill" style="left: var(--k-room-points2-left)px; top: var(--k-room-points-top)px; width: var(--k-room-points-width)px; height: var(--k-room-points-height)px; background-color: var(--k-black);"></div>
+        <div class="text t12 white12" style="left: var(--k-room-points2-text-left)px; top: var(--k-room-points-text-top)px;">{{c_points2}}</div>
+        <input type="text" class="box keys t12 white12" id="c-points2" style="left: var(--k-room-points2-text-left)px; top: var(--k-room-points-text-top)px; width: var(--k-room-points-keys-width)px; height: var(--k-room-points-keys-height)px;" maxlength="7" data-value="c_points2" data-attrif-disabled="!hosting || !can_forces"/>
+        <div class="fill caret" data-if="c_points_caret_on" style="top: var(--k-room-points-top)px; height: var(--k-room-points-height)px;" data-style-left="c_points_caret_x + 'px'"></div>
+        <div class="at spin up" style="left: var(--k-room-spin1-left)px; top: var(--k-room-spin-up-top)px;" data-event-mousedown="c_spin(1, 1)" data-event-mouseup="c_spin_stop()" data-event-mouseout="c_spin_stop()"></div>
+        <div class="at spin down" style="left: var(--k-room-spin1-left)px; top: var(--k-room-spin-down-top)px;" data-event-mousedown="c_spin(1, -1)" data-event-mouseup="c_spin_stop()" data-event-mouseout="c_spin_stop()"></div>
+        <div class="at spin up" style="left: var(--k-room-spin2-left)px; top: var(--k-room-spin-up-top)px;" data-event-mousedown="c_spin(2, 1)" data-event-mouseup="c_spin_stop()" data-event-mouseout="c_spin_stop()"></div>
+        <div class="at spin down" style="left: var(--k-room-spin2-left)px; top: var(--k-room-spin-down-top)px;" data-event-mousedown="c_spin(2, -1)" data-event-mouseup="c_spin_stop()" data-event-mouseout="c_spin_stop()"></div>
 
         <!-- The tech bases. -->
-        <div class="at button tech is" style="left: 339px;" data-class-picked="c_tech1 == 0" data-class-front="c_is_top1" data-event-click="c_tech(1, 0)"></div>
-        <div class="at button tech clan" style="left: 377px;" data-class-picked="c_tech1 == 1" data-class-front="!c_is_top1" data-event-click="c_tech(1, 1)"></div>
-        <div class="at button tech is" style="left: 533px;" data-class-picked="c_tech2 == 0" data-class-front="c_is_top2" data-event-click="c_tech(2, 0)"></div>
-        <div class="at button tech clan" style="left: 571px;" data-class-picked="c_tech2 == 1" data-class-front="!c_is_top2" data-event-click="c_tech(2, 1)"></div>
+        <div class="at button tech is" style="left: var(--k-room-tech1-is-left)px;" data-class-picked="c_tech1 == 0" data-class-front="c_is_top1" data-event-click="c_tech(1, 0)"></div>
+        <div class="at button tech clan" style="left: var(--k-room-tech1-clan-left)px;" data-class-picked="c_tech1 == 1" data-class-front="!c_is_top1" data-event-click="c_tech(1, 1)"></div>
+        <div class="at button tech is" style="left: var(--k-room-tech2-is-left)px;" data-class-picked="c_tech2 == 0" data-class-front="c_is_top2" data-event-click="c_tech(2, 0)"></div>
+        <div class="at button tech clan" style="left: var(--k-room-tech2-clan-left)px;" data-class-picked="c_tech2 == 1" data-class-front="!c_is_top2" data-event-click="c_tech(2, 1)"></div>
 
         <!-- Where a dragged name goes: a team's place, or back to the list from anywhere else (the stage's). -->
-        <div class="at drop" data-for="slot, s : c_slots1" style="left: 247px;" data-style-top="(306 + 22 * s - (s == 2 ? 1 : 0)) + 'px'" data-event-dragdrop="drop(1, s)"></div>
-        <div class="at drop" data-for="slot, s : c_slots2" style="left: 441px;" data-style-width="(s == 2 ? 161 : 162) + 'px'" data-style-top="(306 + 22 * s - (s == 2 ? 1 : 0)) + 'px'" data-event-dragdrop="drop(2, s)"></div>
+        <div class="at drop" data-for="slot, s : c_slots1" style="left: var(--k-room-place1-left)px;" data-style-top="(var(--k-room-place-top) + var(--k-room-place-step) * s - (s == 2 ? var(--k-room-place-last-less) : 0)) + 'px'" data-event-dragdrop="drop(1, s)"></div>
+        <div class="at drop" data-for="slot, s : c_slots2" style="left: var(--k-room-place2-left)px;" data-style-width="(s == 2 ? var(--k-room-place-last-width) : var(--k-room-place-width)) + 'px'" data-style-top="(var(--k-room-place-top) + var(--k-room-place-step) * s - (s == 2 ? var(--k-room-place-last-less) : 0)) + 'px'" data-event-dragdrop="drop(2, s)"></div>
 
         <!-- The players' names: on no team down the list, then each team's places. -->
-        <div class="at clip name" data-for="card, n : c_pool" style="left: 11px;" data-style-top="(354 + 20 * n) + 'px'" data-class-drags="can_teams" data-event-dragstart="drag(card.id)" data-event-dragdrop="drop(0, 0)">
+        <div class="at clip name" data-for="card, n : c_pool" style="left: var(--k-room-pool-name-left)px;" data-style-top="(var(--k-room-pool-name-top) + var(--k-room-pool-step) * n) + 'px'" data-class-drags="can_teams" data-event-dragstart="drag(card.id)" data-event-dragdrop="drop(0, 0)">
             <img data-attr-src="'art:ses_p' + card.number"/><div class="text t12 white12">{{card.name}}</div>
         </div>
-        <div class="at clip name" data-for="slot, s : c_slots1" data-if="!slot.open" style="left: 248px;" data-style-top="(307 + 22 * s) + 'px'" data-class-drags="can_teams" data-event-dragstart="drag(slot.id)" data-event-dragdrop="drop(1, s)">
+        <div class="at clip name" data-for="slot, s : c_slots1" data-if="!slot.open" style="left: var(--k-room-place1-name-left)px;" data-style-top="(var(--k-room-place-name-top) + var(--k-room-place-step) * s) + 'px'" data-class-drags="can_teams" data-event-dragstart="drag(slot.id)" data-event-dragdrop="drop(1, s)">
             <img data-attr-src="'art:ses_p' + slot.number"/><div class="text t12 white12">{{slot.name}}</div>
         </div>
-        <div class="at clip name" data-for="slot, s : c_slots2" data-if="!slot.open" style="left: 442px;" data-style-top="(307 + 22 * s) + 'px'" data-class-drags="can_teams" data-event-dragstart="drag(slot.id)" data-event-dragdrop="drop(2, s)">
+        <div class="at clip name" data-for="slot, s : c_slots2" data-if="!slot.open" style="left: var(--k-room-place2-name-left)px;" data-style-top="(var(--k-room-place-name-top) + var(--k-room-place-step) * s) + 'px'" data-class-drags="can_teams" data-event-dragstart="drag(slot.id)" data-event-dragdrop="drop(2, s)">
             <img data-attr-src="'art:ses_p' + slot.number"/><div class="text t12 white12">{{slot.name}}</div>
         </div>
 
         <!-- The update's line. -->
         <div class="at button" id="update" data-if="c_update != ''" data-event-click="c_update">
-            <div class="text t8" data-style-left="(c_update_left - 238) + 'px'">{{c_update}}</div>
+            <div class="text t8" data-style-left="(c_update_left - var(--k-room-foot-inset)) + 'px'">{{c_update}}</div>
         </div>
 
         <!-- The players' lights: each its number's, its status over it; pointing at one names its player on the ticker. -->
-        <div class="at" data-for="light, i : c_lights" style="top: 0px; width: 38px; height: 16px;" data-style-left="(216 + 38 * i) + 'px'" data-event-mouseover="c_light(light.number)">
-            <img class="at" style="left: 0px; top: 0px; width: 38px; height: 16px;" data-attr-src="'art:logart/lsc_p' + light.number"/>
-            <img class="at" data-if="light.status != ''" style="left: 0px; top: 2px; width: 11px; height: 11px;" data-attr-src="light.status"/>
+        <div class="at" data-for="light, i : c_lights" style="top: 0px; width: var(--k-room-light-width)px; height: var(--k-room-light-height)px;" data-style-left="(var(--k-room-lights-left) + var(--k-room-light-width) * i) + 'px'" data-event-mouseover="c_light(light.number)">
+            <img class="at" style="left: 0px; top: 0px; width: var(--k-room-light-width)px; height: var(--k-room-light-height)px;" data-attr-src="'art:logart/lsc_p' + light.number"/>
+            <img class="at" data-if="light.status != ''" style="left: 0px; top: var(--k-room-light-status-top)px; width: var(--k-room-light-status-size)px; height: var(--k-room-light-status-size)px;" data-attr-src="light.status"/>
         </div>
 
         <!-- The chat window (2, 66 on the stage): its frame, the history, the scroll bar at its end, and the box typed in
              with TEAM. -->
         <div class="at" id="chat-window" data-if="!c_options_front">
-            <div class="at clip" style="left: 0px; top: 229px; width: 191px; height: 37px;"><img class="at" style="left: 0px; top: 0px; width: 194px; height: 37px;" src="art:logart/lsbdw04"/></div>
-            <div class="at clip" style="left: 6px; top: 6px; width: 171px; height: 222px; background-color: #000000;">
+            <div class="at clip" style="left: 0px; top: var(--k-room-frame-top)px; width: var(--k-room-window-width)px; height: var(--k-room-frame-height)px;"><img class="at" style="left: 0px; top: 0px; width: var(--k-room-frame-width)px; height: var(--k-room-frame-height)px;" src="art:logart/lsbdw04"/></div>
+            <div class="at clip" style="left: var(--k-room-history-left)px; top: var(--k-room-history-top)px; width: var(--k-room-history-width)px; height: var(--k-room-history-height)px; background-color: var(--k-black);">
                 <div class="at clip" data-for="run : c_chat" data-style-left="run.x + 'px'" data-style-top="run.y + 'px'" data-style-height="run.shown + 'px'">
                     <div class="text" style="position: relative;" data-style-font-family="run.family" data-style-font-size="run.height + 'px'" data-style-line-height="run.height + 'px'">{{run.text}}</div>
                 </div>
             </div>
-            <div class="fill" style="left: 177px; top: 6px; width: 13px; height: 222px; background-color: #000000;"></div>
+            <div class="fill" style="left: var(--k-room-scroll-left)px; top: var(--k-room-history-top)px; width: var(--k-room-scroll-width)px; height: var(--k-room-history-height)px; background-color: var(--k-black);"></div>
             <div class="at rail" data-for="tile : c_rail" data-style-top="tile.y + 'px'"><img class="at rail-tile" src="art:logart/scroll"/></div>
-            <img class="at" style="left: 177px; top: 6px; width: 13px; height: 16px;" src="art:logart/supbup"/>
-            <img class="at" style="left: 177px; top: 213px; width: 13px; height: 15px;" src="art:logart/sdnbup"/>
-            <div class="fill slider-column" style="left: 177px; background-color: #3c3838;"></div>
-            <div class="fill slider-column" style="left: 178px; background-color: #000000;"></div>
-            <div class="fill slider-column" style="left: 179px; background-color: #c8c8c8;"></div>
-            <div class="fill slider-column" style="left: 180px; width: 7px; background-color: #a8a8a8;"></div>
-            <div class="fill slider-column" style="left: 187px; background-color: #747474;"></div>
-            <div class="fill slider-column" style="left: 188px; background-color: #000000;"></div>
-            <div class="fill slider-column" style="left: 189px; background-color: #3c3838;"></div>
-            <div class="fill" style="left: 180px; top: 139px; width: 8px; height: 1px; background-color: #c8c8c8;"></div>
-            <div class="fill" style="left: 179px; top: 210px; width: 9px; height: 1px; background-color: #747474;"></div>
-            <div class="fill" style="left: 6px; top: 233px; width: 184px; height: 26px; background-color: #000000;"></div>
+            <img class="at" style="left: var(--k-room-scroll-left)px; top: var(--k-room-history-top)px; width: var(--k-room-scroll-width)px; height: var(--k-room-arrow-up-height)px;" src="art:logart/supbup"/>
+            <img class="at" style="left: var(--k-room-scroll-left)px; top: var(--k-room-arrow-down-top)px; width: var(--k-room-scroll-width)px; height: var(--k-room-arrow-down-height)px;" src="art:logart/sdnbup"/>
+            <div class="fill slider-column" style="left: var(--k-room-slider-edge-left)px; background-color: var(--k-room-slider-edge);"></div>
+            <div class="fill slider-column" style="left: var(--k-room-slider-dark-left)px; background-color: var(--k-black);"></div>
+            <div class="fill slider-column" style="left: var(--k-room-slider-light-left)px; background-color: var(--k-room-slider-light);"></div>
+            <div class="fill slider-column" style="left: var(--k-room-slider-fill-left)px; width: var(--k-room-slider-fill-width)px; background-color: var(--k-room-slider-fill);"></div>
+            <div class="fill slider-column" style="left: var(--k-room-slider-shadow-left)px; background-color: var(--k-room-slider-shadow);"></div>
+            <div class="fill slider-column" style="left: var(--k-room-slider-dark2-left)px; background-color: var(--k-black);"></div>
+            <div class="fill slider-column" style="left: var(--k-room-slider-edge2-left)px; background-color: var(--k-room-slider-edge);"></div>
+            <div class="fill" style="left: var(--k-room-slider-highlight-left)px; top: var(--k-room-slider-top)px; width: var(--k-room-slider-highlight-width)px; height: var(--k-room-slider-line)px; background-color: var(--k-room-slider-light);"></div>
+            <div class="fill" style="left: var(--k-room-slider-shadow-row-left)px; top: var(--k-room-slider-shadow-row-top)px; width: var(--k-room-slider-shadow-row-width)px; height: var(--k-room-slider-line)px; background-color: var(--k-room-slider-shadow);"></div>
+            <div class="fill" style="left: var(--k-room-chat-box-left)px; top: var(--k-room-chat-box-top)px; width: var(--k-room-chat-box-width)px; height: var(--k-room-chat-box-height)px; background-color: var(--k-black);"></div>
             <div class="at" id="team" data-class-on="c_team_chat" data-event-click="c_team_chat"></div>
-            <div class="text t8 white" data-for="run : c_say_runs" data-style-left="(run.x - 2) + 'px'" data-style-top="(run.y - 66) + 'px'">{{run.text}}</div>
-            <input type="text" class="box keys t8 white" id="say" style="left: 26px; top: 234px; width: 160px; height: 25px;" maxlength="255" data-line=""/>
-            <div class="fill caret" data-if="c_chat_caret_on" style="height: 12px;" data-style-left="(c_chat_caret_x - 2) + 'px'" data-style-top="(c_chat_caret_y - 66) + 'px'"></div>
+            <div class="text t8 white" data-for="run : c_say_runs" data-style-left="(run.x - var(--k-room-window-left)) + 'px'" data-style-top="(run.y - var(--k-room-window-top)) + 'px'">{{run.text}}</div>
+            <input type="text" class="box keys t8 white" id="say" style="left: var(--k-room-keys-left)px; top: var(--k-room-keys-top)px; width: var(--k-room-keys-width)px; height: var(--k-chat-keys-height)px;" maxlength="255" data-line=""/>
+            <div class="fill caret" data-if="c_chat_caret_on" style="height: var(--k-room-chat-caret-height)px;" data-style-left="(c_chat_caret_x - var(--k-room-window-left)) + 'px'" data-style-top="(c_chat_caret_y - var(--k-room-window-top)) + 'px'"></div>
         </div>
 
         <!-- MATCH OPTIONS in the chat's place (2, 66 on the stage), drawn as release 12's list drew it: its frame, titles,
