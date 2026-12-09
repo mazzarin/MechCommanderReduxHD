@@ -151,6 +151,11 @@ private:
     /// column of the left part, that column's slice repeated across the extra width, the rest of the band after it.
     /// </summary>
     void PaintBackground(MCPainter& painter) const;
+    /// <summary>
+    /// The operation's art and video: release 12's 176 x 132 at 640, as large as a wider mission pane holds (its shape
+    /// and margins kept), centred in it.
+    /// </summary>
+    MCRmlClassic::MCView OperationView() const;
     /// <summary>READY AREA's tiles across: release 12's three, more as the pane is wider.</summary>
     int ReadyColumnCount() const;
     void BriefingSetUp();
@@ -194,6 +199,8 @@ private:
     int _StageWidth = MCRmlClassic::ScreenWidth;
     int _BoxFadeLeft = 0;
     int _VideoLeft = 0;
+    int _VideoTop = 0;
+    int _VideoWidth = 0;
     /// <summary>The extra width the mission's text was last formatted for.</summary>
     int _WrappedExtra = -1;
 

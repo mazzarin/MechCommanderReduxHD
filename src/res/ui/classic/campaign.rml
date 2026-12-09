@@ -46,7 +46,7 @@
             <div class="text" data-if="d.kind == 2" data-style-left="d.ix + 'px'" data-style-top="d.iy + 'px'" data-style-font-family="d.kind == 2 ? d.family : 'mc-white'" data-style-font-size="d.height + 'px'" data-style-line-height="d.height + 'px'">{{d.text}}</div>
         </div>
 
-        <img class="at" id="video" data-if="c_movie_shown" src="live:classic-video" data-style-left="c_video_left + 'px'" data-style-height="c_movie_height + 'px'"/>
+        <img class="at" id="video" data-if="c_movie_shown" src="live:classic-video" data-style-left="c_video_left + 'px'" data-style-top="c_video_top + 'px'" data-style-width="c_video_width + 'px'" data-style-height="c_movie_height + 'px'"/>
         <div class="at clip" data-for="d : c_icon" data-style-left="d.x + 'px'" data-style-top="d.y + 'px'" data-style-width="d.cw + 'px'" data-style-height="d.ch + 'px'" data-style-background-color="d.colour">
             <img class="at" data-if="d.kind == 1" data-attr-src="d.source" data-style-left="d.ix + 'px'" data-style-top="d.iy + 'px'" data-style-width="d.width + 'px'" data-style-height="d.height + 'px'"/>
             <div class="text" data-if="d.kind == 2" data-style-left="d.ix + 'px'" data-style-top="d.iy + 'px'" data-style-font-family="d.kind == 2 ? d.family : 'mc-white'" data-style-font-size="d.height + 'px'" data-style-line-height="d.height + 'px'">{{d.text}}</div>

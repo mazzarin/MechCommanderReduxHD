@@ -414,6 +414,8 @@ void MCCampaignClassic::Bind(MCRmlModel& model)
     model.Value("c_stage_width", _StageWidth);
     model.Value("c_box_fade_left", _BoxFadeLeft);
     model.Value("c_video_left", _VideoLeft);
+    model.Value("c_video_top", _VideoTop);
+    model.Value("c_video_width", _VideoWidth);
     MCPainter::Bind(model, "c_look", _Look);
     model.Value("c_box_fade", _BoxFade);
     MCPainter::Bind(model, "c_bar", _Bar);
@@ -1485,19 +1487,21 @@ void MCCampaignClassic::PaintBriefingLook(MCPainter& painter)
     right.Picture(TabLeft, TabTop, TabWidth, TabHeight, _OperationTab ? OperationTabArt : MissionTabArt);
 
     // The operation area: its art, the operation picture over it before the video, the closing art after it.
+    const MCRmlClassic::MCView operation = OperationView();
+
     if (_OperationShown)
     {
-        painter.Picture(OperationLeft + _Extra / 2, OperationTop, OperationWidth, OperationHeight, OperationArt);
+        painter.Picture(operation.X, operation.Y, operation.Width, operation.Height, OperationArt);
     }
 
     if (_OperationPictureShown)
     {
-        painter.Picture(OperationLeft + _Extra / 2, OperationTop, OperationWidth, OperationHeight, _OperationPicture);
+        painter.Picture(operation.X, operation.Y, operation.Width, operation.Height, _OperationPicture);
     }
 
     if (_MovieOver != 0)
     {
-        painter.Picture(OperationLeft + _Extra / 2, OperationTop, OperationWidth, OperationHeight, OperationEndArt);
+        painter.Picture(operation.X, operation.Y, operation.Width, operation.Height, OperationEndArt);
     }
 
     // The drop slots: covered when the player can't fill them, else blank, and the unit placed in it.
@@ -1577,6 +1581,25 @@ void MCCampaignClassic::PaintBackground(MCPainter& painter) const
         PaintWidened(painter, 0, 0, ScreenWidth, ScreenHeight, Background, _Extra, band.SliceLeft, band.SliceWidth,
                      band.Top, band.Bottom - band.Top);
     }
+}
+
+MCRmlClassic::MCView MCCampaignClassic::OperationView() const
+{
+    if (_Extra <= 0)
+    {
+        return {.X = OperationLeft, .Y = OperationTop, .Width = OperationWidth, .Height = OperationHeight};
+    }
+
+    // As large as the wider pane holds, its shape kept, with 1998's margins round it, centred.
+    const int paneWidth = MissionWidth + _Extra - MCClassicParts::MCScroll::SliderWidth;
+    const double across = static_cast<double>(paneWidth - 2 * (OperationLeft - MissionLeft)) / OperationWidth;
+    const double down = static_cast<double>(MissionHeight - 2 * (OperationTop - MissionTop)) / OperationHeight;
+    const double scale = std::max(1.0, std::min(across, down));
+    MCRmlClassic::MCView view{.Width = static_cast<int>(OperationWidth * scale),
+                              .Height = static_cast<int>(OperationHeight * scale)};
+    view.X = MissionLeft + (paneWidth - view.Width) / 2;
+    view.Y = MissionTop + (MissionHeight - view.Height) / 2;
+    return view;
 }
 
 int MCCampaignClassic::ReadyColumnCount() const
@@ -1667,7 +1690,9 @@ void MCCampaignClassic::PaintBriefing(MCRmlModel& model)
     }
 
     Keep(model, "c_movie_shown", _MovieShown, movie);
-    Keep(model, "c_movie_height", _MovieHeight, movie ? _Video->Height() : 0);
+    // On a wide stage, as much larger as the operation's art.
+    const MCRmlClassic::MCView operation = OperationView();
+    Keep(model, "c_movie_height", _MovieHeight, movie ? _Video->Height() * operation.Width / OperationWidth : 0);
 
     // The carried unit's icon (release 12's MCDragIcon), in its own box: from a slot, its tile framed over the first
     // slot's piece of the screen; from READY AREA, on black; a green edge round it.
@@ -1922,7 +1947,10 @@ void MCCampaignClassic::Show(MCRmlModel& model)
     _Extra = _Page == MCTab::Briefing ? MCRmlClassic::FillingWidth(window.x, window.y) - ScreenWidth : 0;
     Keep(model, "c_stage_width", _StageWidth, ScreenWidth + _Extra);
     Keep(model, "c_box_fade_left", _BoxFadeLeft, BoxLeft + _Extra);
-    Keep(model, "c_video_left", _VideoLeft, OperationLeft + _Extra / 2);
+    const MCRmlClassic::MCView operation = OperationView();
+    Keep(model, "c_video_left", _VideoLeft, operation.X);
+    Keep(model, "c_video_top", _VideoTop, operation.Y);
+    Keep(model, "c_video_width", _VideoWidth, operation.Width);
 
     if (_Page == MCTab::Briefing && _WrappedExtra != _Extra)
     {
