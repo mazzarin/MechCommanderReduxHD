@@ -36,11 +36,12 @@
 
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <fstream>
 
 // The reports (main/MCTelemetry.h), with a stand-in for the app's backend: nothing sent before the player has seen
 // what the reports hold, the question where the law wants consent first (the system's own region, or the server's),
-// the notice elsewhere; a match's report at its end, the missions' at the first and then a week apart; the last run's
-// crash with its black box; a file the campaign's load refused, at once, saying why; the card the game draws on, as
+// the notice elsewhere; reports at the end of each qualifying match or mission; the last run's crash with its
+// black box; a file the campaign's load refused, at once, saying why; the card the game draws on, as
 // the system says it (a stand-in's, and this platform's own); the copy's content release, and the release due while it
 // plays the art it has; and the main menu's notice and question (logistics/MCReportsNotice.h).
 
@@ -339,6 +340,36 @@ TEST_CASE("reports: the player's answer is kept; a no is never asked again, and 
     MCHdSettings::UseDefaults();
     CHECK_EQ(GReports, 1);
     MCHdSettings::Restore(settings);
+}
+
+TEST_CASE("reports: one minimal open per run after both consent and the opening screen")
+{
+    MCFakeReports reports;
+    reports.Log->Countries = {"DE"};
+    MCTelemetry::Start();
+    MCTelemetry::OpeningScreenShown();
+    CHECK(reports.Log->Requests.empty());
+    MCTelemetry::Answered(true);
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    const std::string& opened = reports.Log->Requests.front().second;
+    CHECK(Holds(opened, R"("kind":"open")"));
+    CHECK(!IdOf(opened).empty());
+    CHECK(!Holds(opened, "machine"));
+    CHECK(!Holds(opened, "settings"));
+    CHECK(!Holds(opened, "play"));
+    MCTelemetry::OpeningScreenShown();
+    CHECK_EQ(reports.Log->Requests.size(), size_t{1});
+    reports.Restart();
+    MCTelemetry::Start();
+    CHECK(reports.Log->Requests.empty());
+    MCTelemetry::OpeningScreenShown();
+    CHECK_EQ(reports.Log->Requests.size(), size_t{1});
+    GReports = 0;
+    MCTelemetry::Chosen();
+    reports.Restart();
+    MCTelemetry::Start();
+    MCTelemetry::OpeningScreenShown();
+    CHECK(reports.Log->Requests.empty());
 }
 
 TEST_CASE("reports: a region reply after REPORTS was chosen in HD OPTIONS shows nothing, and changes nothing")
@@ -800,7 +831,7 @@ TEST_CASE_ISOLATED("reports: a report says the card SDL's GPU device runs on, as
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
 }
 
-TEST_CASE("reports: missions are reported at the first, then a week or more after, each report holding all since")
+TEST_CASE("reports: each qualifying mission is reported, with unsent play recovered after a restart")
 {
     MCFakeReports reports;
     StartReporting(reports);
@@ -823,25 +854,64 @@ TEST_CASE("reports: missions are reported at the first, then a week or more afte
     CHECK(Holds(reports.Log->Requests[0].second, R"("weatherThinnedMinutes":0.00,"weatherLeast":1.00)"));
     reports.Reply(0, HttpOk);
 
-    // Six days on: kept for the next report, through a restart, the weather thinned to keep up with it.
     constexpr float thinned = 0.6f;
-    reports.Log->Now += SecondsPerDay * 6;
     mission(thinned);
-    CHECK_EQ(reports.Log->Requests.size(), size_t{1});
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{2});
+    CHECK(Holds(reports.Log->Requests[1].second, R"("play":{"count":1,)"));
+    CHECK(Holds(reports.Log->Requests[1].second, R"("weatherThinnedMinutes":0.50,"weatherLeast":0.60)"));
+    reports.Reply(1, ServerError);
+
     reports.Restart();
     MCTelemetry::Start();
-    reports.Log->Now += SecondsPerDay;
     mission();
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
     CHECK(Holds(reports.Log->Requests[0].second, R"("play":{"count":2,)"));
     CHECK(Holds(reports.Log->Requests[0].second, R"("weatherThinnedMinutes":0.50,"weatherLeast":0.60)"));
 
-    // Not taken: kept for the next.
+    // The newer mission is acknowledged first. Quit before the earlier two get a reply.
+    mission();
+    reports.Reply(1, HttpOk);
+    MCTelemetry::Quit();
+    reports.Restart();
+    MCTelemetry::Start();
+    mission();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, R"("play":{"count":3,)"));
+    GReports = 0;
+    MCTelemetry::Chosen();
+    GReports = 1;
+    MCTelemetry::Chosen();
     reports.Reply(0, ServerError);
-    reports.Log->Now += SecondsPerDay * 7;
     mission();
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{2});
-    CHECK(Holds(reports.Log->Requests[1].second, R"("play":{"count":3,)"));
+    CHECK(Holds(reports.Log->Requests[1].second, R"("play":{"count":1,)"));
+}
+
+TEST_CASE("reports: re-enabling a disabled legacy install starts with a fresh identity and no old missions")
+{
+    // Older builds could keep a weekly tally, or just a movie stutter from before the first mission.
+    for (const std::string_view pending : {"b FirstSent=True\r\nl Missions=1\r\nf Seconds=140", "l MoviesBehind=1"})
+    {
+        MCFakeReports reports;
+        {
+            std::ofstream file(MCTest::SettingsFolder() / StateFile);
+            REQUIRE(file << "FITini\r\n[Reports]\r\nl Seen=1\r\n" << pending << "\r\nFITend\r\n");
+        }
+
+        MCTelemetry::Start();
+        REQUIRE(!MCTelemetry::Reporting());
+        GReports = 1;
+        MCTelemetry::Chosen();
+        MCTelemetry::PlayLoading("mis0101", false);
+        MCTelemetry::PlayStarted(1, false);
+        Play(130.0);
+        MCTelemetry::PlayEnded();
+        REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+        const std::string& report = reports.Log->Requests.front().second;
+        CHECK(Holds(report, R"("first":true)"));
+        CHECK(Holds(report, R"("play":{"count":1,)"));
+        CHECK(Holds(report, R"("moviesBehind":0)"));
+    }
 }
 
 TEST_CASE("reports: the first mission after an update sends the play before it under its version, then its own")
@@ -867,13 +937,14 @@ TEST_CASE("reports: the first mission after an update sends the play before it u
     constexpr std::string_view before = "0.2.1 (468)";
     constexpr std::string_view after = "0.2.2 (470)";
 
-    // The first, sent; the next, a day on, kept for the week.
+    // The second mission fails to send and is still pending at the update.
     mission();
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
     reports.Reply(0, HttpOk);
     reports.Log->Now += SecondsPerDay;
     mission();
-    CHECK_EQ(reports.Log->Requests.size(), size_t{1});
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{2});
+    reports.Reply(1, ServerError);
 
     // Updated: the game starts again as a later version, and its first mission, a day on, sends the kept one under the
     // version it was played on, then its own.
@@ -886,16 +957,12 @@ TEST_CASE("reports: the first mission after an update sends the play before it u
     sent(0, before, 1);
     sent(1, after, 1);
 
-    // The old version's not taken: not kept, so it never counts as the new one's. The next mission waits for the week.
+    // A failed old-version report never contributes minutes to the new version.
     reports.Reply(0, ServerError);
     reports.Reply(1, HttpOk);
-    reports.Log->Now += SecondsPerDay;
-    mission();
-    CHECK_EQ(reports.Log->Requests.size(), size_t{2});
-    reports.Log->Now += SecondsPerDay * 7;
     mission();
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{3});
-    sent(2, after, 2);
+    sent(2, after, 1);
 }
 
 TEST_CASE("reports: each holds the copy's random ID, the same after a restart; REPORTS off drops it, on makes another")

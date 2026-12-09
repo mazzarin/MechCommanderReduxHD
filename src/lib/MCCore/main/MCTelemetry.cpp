@@ -41,8 +41,6 @@ namespace
     constexpr double StallMilliseconds = 100.0;
     /// <summary>Play shorter than this counts for nothing (a match left in its first minutes, a mission restarted).</summary>
     constexpr double MinimumPlaySeconds = 120.0;
-    /// <summary>The missions' reports come this many days apart at least.</summary>
-    constexpr int64_t ReportDays = 7;
     /// <summary>The machine's heat and power are read this often in play.</summary>
     constexpr double PowerSeconds = 5.0;
     constexpr int64_t SecondsPerDay = 86400;
@@ -220,8 +218,6 @@ namespace
         /// dropped when it goes off (on again, another is made). Empty none.
         /// </summary>
         std::string Id;
-        /// <summary>The day the missions were last reported (days since 1970); 0 never.</summary>
-        int32_t MissionDay = 0;
         /// <summary>The missions (and HD movies) since.</summary>
         MCTally Missions;
         /// <summary>
@@ -263,10 +259,20 @@ namespace
     uint32_t NextRequest = 0;
     std::map<uint32_t, std::function<void(int32_t, const std::string&)>> Handlers;
     bool Started = false;
+    enum class MCOpening
+    {
+        WaitingForScreen,
+        ScreenShown,
+        ReportSent
+    };
+
+    MCOpening Opening = MCOpening::WaitingForScreen;
     MCMachine Machine;
     /// <summary>The copy's content, as each report says it (MCTelemetry::SetContent); none says nothing of it.</summary>
     std::optional<MCTelemetry::MCContent> Content;
     MCState State;
+    // Current-version play waiting for its HTTP reply. The on-disk tally includes it until acknowledged.
+    std::vector<std::shared_ptr<const MCTally>> SendingMissions;
     MCPlay Play;
     MCPrompt Pending = MCPrompt::None;
     Clock::time_point RunStart = Clock::now();
@@ -441,18 +447,29 @@ namespace
     {
         const bool wanted = GReports != 0 && Decided();
 
-        if (wanted == !State.Id.empty())
+        if (wanted)
+        {
+            if (!State.Id.empty())
+            {
+                return false;
+            }
+
+            State.Id = MCRandomId();
+            return true;
+        }
+
+        // Older builds could drop the ID while keeping its unreported missions and first-report flag.
+        if (State.Id.empty() && !State.FirstSent && State.Missions.Count == 0 && State.Missions.MoviesBehind == 0 &&
+            State.MissionsApp.empty())
         {
             return false;
         }
 
         State.Id.clear();
-
-        if (wanted)
-        {
-            State.Id = MCRandomId();
-        }
-
+        State.FirstSent = false;
+        State.Missions = {};
+        State.MissionsApp.clear();
+        SendingMissions.clear();
         return true;
     }
 
@@ -498,7 +515,6 @@ namespace
             State.Id = std::move(*id);
         }
 
-        State.MissionDay = file.Read<int32_t>("MissionDay").value_or(0);
         State.Missions = ReadTally(file);
 
         if (MCFitResult<std::string> app = file.Read<std::string>("MissionsApp");
@@ -519,7 +535,13 @@ namespace
             return;
         }
 
-        const MCTally& tally = State.Missions;
+        MCTally tally = State.Missions;
+
+        for (const auto& sending : SendingMissions)
+        {
+            tally.Add(*sending);
+        }
+
         std::vector<int32_t> histogram(Buckets);
         std::ranges::transform(
             tally.Histogram, histogram.begin(), [](uint32_t count)
@@ -532,8 +554,6 @@ namespace
         {
             file.WriteIdString("Id", State.Id);
         }
-
-        file.WriteIdLong("MissionDay", State.MissionDay);
 
         if (!State.MissionsApp.empty())
         {
@@ -698,11 +718,8 @@ namespace
         return json.Close();
     }
 
-    /// <summary>
-    /// A report's start: its kind, whether it's this player's first, the game, the computer and the copy's content
-    /// (none said where it's not known).
-    /// </summary>
-    MCJsonObject ReportStart(std::string_view kind, std::string_view app)
+    /// <summary>The fields shared by every report, including a minimal opening check-in.</summary>
+    MCJsonObject ReportHeader(std::string_view kind, std::string_view app)
     {
         MCJsonObject report;
         report.Integer("v", MCTelemetry::ReportVersion)
@@ -710,8 +727,15 @@ namespace
             .Flag("first", !State.FirstSent)
             .Text("platform", Machine.Platform)
             .Text("app", app)
-            .Text("id", State.Id)
-            .Raw("machine", MachineJson());
+            .Text("id", State.Id);
+        return report;
+    }
+
+    /// <summary>A full report also includes the computer and any known installed content.</summary>
+    MCJsonObject ReportStart(std::string_view kind, std::string_view app)
+    {
+        MCJsonObject report = ReportHeader(kind, app);
+        report.Raw("machine", MachineJson());
 
         if (Content.has_value())
         {
@@ -750,8 +774,14 @@ namespace
     void SendReport(std::string report, std::function<void(bool)> done = nullptr)
     {
         Request(ReportPath, std::move(report),
-                [done = std::move(done)](int32_t status, const std::string&)
+                [id = State.Id, done = std::move(done)](int32_t status, const std::string&)
                 {
+                    // A reply to an ID cleared in Preferences cannot restore its play under a new ID.
+                    if (State.Id != id)
+                    {
+                        return;
+                    }
+
                     const bool sent = status == HttpOk;
 
                     if (sent && !State.FirstSent)
@@ -772,6 +802,15 @@ namespace
                 });
     }
 
+    void SendOpenIfReady()
+    {
+        if (Opening == MCOpening::ScreenShown && MCTelemetry::Reporting())
+        {
+            Opening = MCOpening::ReportSent;
+            SendReport(ReportHeader("open", Machine.AppVersion).Close());
+        }
+    }
+
     /// <summary>
     /// The missions since the last report, sent as played on <paramref name="app"/>. On failure they're kept for the
     /// next, unless that's a later version's (the game updated meanwhile): one version's play never counts as
@@ -779,31 +818,36 @@ namespace
     /// </summary>
     void SendMissions(std::string app)
     {
-        MCTally missions = std::move(State.Missions);
-        State.Missions = {};
-        State.MissionDay = static_cast<int32_t>(Today());
+        auto missions = std::make_shared<const MCTally>(std::exchange(State.Missions, MCTally{}));
+
+        if (app == Machine.AppVersion)
+        {
+            SendingMissions.push_back(missions);
+        }
+
         WriteState();
         const std::string report = ReportStart("missions", app)
                                        .Raw("display", DisplayJson())
                                        .Raw("settings", SettingsJson())
-                                       .Raw("play", PlayJson(missions).Close())
+                                       .Raw("play", PlayJson(*missions).Close())
                                        .Close();
         SendReport(report,
                    [missions = std::move(missions), app = std::move(app)](bool sent)
                    {
-                       if (sent)
-                       {
-                           return;
-                       }
+                       std::erase(SendingMissions, missions);
 
-                       if (State.MissionsApp != app)
+                       if (!sent && State.MissionsApp != app)
                        {
                            SDL_Log("Reports: %d missions on %s weren't taken, and the game is %s now: not sent",
-                                   missions.Count, app.c_str(), State.MissionsApp.c_str());
+                                   missions->Count, app.c_str(), State.MissionsApp.c_str());
                            return;
                        }
 
-                       State.Missions.Add(missions);
+                       if (!sent)
+                       {
+                           State.Missions.Add(*missions);
+                       }
+
                        WriteState();
                    });
     }
@@ -1128,7 +1172,9 @@ auto MCTelemetry::SetBackend(std::unique_ptr<MCBackend> backend) -> void
     Backend = std::move(backend);
     Generation++;
     Handlers.clear();
+    SendingMissions.clear();
     Started = false;
+    Opening = MCOpening::WaitingForScreen;
     Machine = {};
     State = {};
     Play = {};
@@ -1201,10 +1247,22 @@ auto MCTelemetry::Start() -> void
     {
         AskRegion();
     }
+
+    SendOpenIfReady();
+}
+
+auto MCTelemetry::OpeningScreenShown() -> void
+{
+    if (Opening == MCOpening::WaitingForScreen)
+    {
+        Opening = MCOpening::ScreenShown;
+        SendOpenIfReady();
+    }
 }
 
 auto MCTelemetry::Quit() -> void
 {
+    Pump();
     Box.get().Running = 0;
 }
 
@@ -1223,10 +1281,7 @@ auto MCTelemetry::Answered(bool send) -> void
 
     SDL_Log("Reports: %s", send ? "on" : "off (the player's answer)");
     GReports = send ? 1 : 0;
-    State.Seen = ReportVersion;
-    KeepId();
-    WriteState();
-    SetPrompt(MCPrompt::None);
+    Chosen();
 }
 
 auto MCTelemetry::Chosen() -> void
@@ -1240,6 +1295,7 @@ auto MCTelemetry::Chosen() -> void
     KeepId();
     WriteState();
     SetPrompt(MCPrompt::None);
+    SendOpenIfReady();
 }
 
 auto MCTelemetry::Reporting() -> bool
@@ -1401,16 +1457,7 @@ auto MCTelemetry::PlayEnded() -> void
 
             State.Missions.Add(Play.Tally);
             State.MissionsApp = Machine.AppVersion;
-            const int64_t day = Today();
-
-            if (updated || State.MissionDay == 0 || day - State.MissionDay >= ReportDays)
-            {
-                SendMissions(Machine.AppVersion);
-            }
-            else
-            {
-                WriteState();
-            }
+            SendMissions(Machine.AppVersion);
         }
     }
 

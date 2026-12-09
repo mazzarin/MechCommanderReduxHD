@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "main/MCTelemetry.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCCampaignsMenu.h"
@@ -246,7 +247,11 @@ void MCMainMenuScreen::OnShow()
         MCFanCampaign::Shown();
     }
 
-    if (_Panel == MCMainPanel::Multiplayer)
+    if (_Panel == MCMainPanel::Main)
+    {
+        MCTelemetry::OpeningScreenShown();
+    }
+    else if (_Panel == MCMainPanel::Multiplayer)
     {
         MCMainMenuModel::EnterMultiplayer();
     }
