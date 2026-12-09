@@ -96,41 +96,6 @@ jobs:
         if: success() || failure()
         run: python scripts/ci/conventions.py
 
-  tidy:
-    # Port-only: clang-tidy on MCCore (src/lib/MCCore/.clang-tidy) over Redux HD's own files, those upstream's main
-    # doesn't have (scripts/ci/tidy.py). On macOS, whose CMake build writes the compile database clang-tidy needs (MSBuild
-    # writes none): configured only, nothing built. clang-tidy pinned from PyPI (Homebrew's LLVM has bottles only for
-    # the newest macOS), the version the Mac's Homebrew LLVM had when the config was last cleaned. Not on a release's run.
-    if: ${{ !inputs.commit }}
-    runs-on: macos-15
-    permissions:
-      contents: read
-    env:
-      CLANG_TIDY_VERSION: 23.1.4
-    steps:
-      - name: Check out
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ env.BUILT_COMMIT }}
-          # The history, for the files changed against HD, and upstream's main, for which files are ours.
-          fetch-depth: 0
-
-      - name: Install clang-tidy and the shader tools
-        run: |
-          brew install glslang spirv-cross
-          python3 -m pip install --user --break-system-packages "clang-tidy==$CLANG_TIDY_VERSION"
-          echo "CLANG_TIDY=$(python3 -c 'import clang_tidy, os; print(os.path.join(os.path.dirname(clang_tidy.__file__), "data", "bin", "clang-tidy"))')" >> "$GITHUB_ENV"
-
-      - name: Compile database
-        run: cmake -S src/mac -B build-tidy -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
-
-      - name: clang-tidy, files changed against HD
-        run: python3 -I scripts/ci/tidy.py -p build-tidy --base origin/HD -j "$(sysctl -n hw.ncpu)"
-
-      - name: clang-tidy, every file (timing)
-        if: success() || failure()
-        run: python3 -I scripts/ci/tidy.py -p build-tidy --all -j "$(sysctl -n hw.ncpu)"
-
   build:
     # The release build's image and configuration (release.yml, checks.yml).
     runs-on: windows-2025-vs2026

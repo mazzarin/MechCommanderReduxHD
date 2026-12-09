@@ -11,7 +11,8 @@ Usage:
                                                                           # the repo)
     python scripts/ci/tidy.py -p <build dir> --all --export-fixes <dir>   # clang-tidy's fixes, one YAML per file
 
-<build dir> holds compile_commands.json: `cmake -S src/mac -B <dir> -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+Not run by CI (the fork's macOS runners seldom start): run it before a landing. <build dir> holds
+compile_commands.json: `cmake -S src/mac -B <dir> -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON` (configuring is enough; nothing need be built). Uses the clang-tidy named by
 $CLANG_TIDY, or Homebrew's LLVM, or the one on PATH. On macOS it passes the SDK's sysroot, which Homebrew's clang
 doesn't find itself.
