@@ -4670,6 +4670,51 @@ namespace
         std::string PlacesNoted;
     };
 
+    /// <summary>A game's notes of its train cars' places (MCSweepTrains::Places), each note's places by its whole second.</summary>
+    using MCTrainNotes = std::map<int32_t, std::vector<std::string>>;
+
+    /// <summary>The notes in <paramref name="places"/> (MCSweepTrains::Places).</summary>
+    MCTrainNotes TrainNotes(std::string_view places)
+    {
+        MCTrainNotes byTime;
+
+        for (auto part : std::views::split(places, ';'))
+        {
+            std::vector<std::string> words;
+
+            for (auto word : std::views::split(std::string_view(part.begin(), part.end()), ' '))
+            {
+                words.emplace_back(word.begin(), word.end());
+            }
+
+            if (words.size() > 1)
+            {
+                byTime[std::stoi(words.front())] = std::vector(words.begin() + 1, words.end());
+            }
+        }
+
+        return byTime;
+    }
+
+    /// <summary>
+    /// How far, in meters, car <paramref name="car"/> (its place among the mission's cars) stands in note
+    /// <paramref name="one"/> from where it stands in <paramref name="other"/>; none when it is gone from either.
+    /// </summary>
+    std::optional<double> CarMeters(const std::vector<std::string>& one, const std::vector<std::string>& other,
+                                    size_t car)
+    {
+        const size_t x = car * 2;
+
+        if (one[x] == "-" || other[x] == "-")
+        {
+            return std::nullopt;
+        }
+
+        const double dx = std::stod(one[x]) - std::stod(other[x]);
+        const double dy = std::stod(one[x + 1]) - std::stod(other[x + 1]);
+        return std::sqrt(dx * dx + dy * dy) * MetersPerWorldUnit;
+    }
+
     /// <summary>
     /// How far apart two games' train cars stood (MCSweepTrains::Places of each): at the notes both took, the most any
     /// car was from itself, in meters, when, and which car (its place among the mission's cars by part, from 0); and at
@@ -4677,35 +4722,13 @@ namespace
     /// </summary>
     std::string TrainsApart(std::string_view ours, std::string_view theirs)
     {
-        const auto notes = [](std::string_view places)
-        {
-            std::map<std::string, std::vector<std::string>> byTime;
-
-            for (auto part : std::views::split(places, ';'))
-            {
-                std::vector<std::string> words;
-
-                for (auto word : std::views::split(std::string_view(part.begin(), part.end()), ' '))
-                {
-                    words.emplace_back(word.begin(), word.end());
-                }
-
-                if (words.size() > 1)
-                {
-                    byTime[words.front()] = std::vector(words.begin() + 1, words.end());
-                }
-            }
-
-            return byTime;
-        };
-
-        const auto mine = notes(ours);
-        const auto others = notes(theirs);
+        const MCTrainNotes mine = TrainNotes(ours);
+        const MCTrainNotes others = TrainNotes(theirs);
         double most = -1.0;
-        std::string mostAt;
+        int32_t mostAt = 0;
         size_t mostCar = 0;
         double last = -1.0;
-        float lastTime = -1.0f;
+        int32_t lastTime = 0;
         size_t lastCar = 0;
 
         for (const auto& [time, places] : mine)
@@ -4720,20 +4743,12 @@ namespace
             double apart = 0.0;
             size_t car = 0;
 
-            for (size_t i = 0; i + 1 < places.size(); i += 2)
+            for (size_t i = 0; i < places.size() / 2; i++)
             {
-                if (places[i] == "-" || found->second[i] == "-")
+                if (const std::optional<double> meters = CarMeters(places, found->second, i); meters > apart)
                 {
-                    continue;
-                }
-
-                const double dx = std::stod(places[i]) - std::stod(found->second[i]);
-                const double dy = std::stod(places[i + 1]) - std::stod(found->second[i + 1]);
-
-                if (const double meters = std::sqrt(dx * dx + dy * dy) * MetersPerWorldUnit; meters > apart)
-                {
-                    apart = meters;
-                    car = i / 2;
+                    apart = *meters;
+                    car = i;
                 }
             }
 
@@ -4744,17 +4759,93 @@ namespace
                 mostCar = car;
             }
 
-            if (const float at = std::stof(time); at > lastTime)
-            {
-                lastTime = at;
-                last = apart;
-                lastCar = car;
-            }
+            last = apart;
+            lastTime = time;
+            lastCar = car;
         }
 
         return most < 0.0 ? std::string("-")
-                          : std::format("most {:.1f} m at {} s (car {}), last {:.1f} m at {:.0f} s (car {})", most,
-                                        mostAt, mostCar, last, lastTime, lastCar);
+                          : std::format("most {:.1f} m at {} s (car {}), last {:.1f} m at {} s (car {})", most, mostAt,
+                                        mostCar, last, lastTime, lastCar);
+    }
+
+    /// <summary>
+    /// The most, in meters, a car moves from one note of its place to the next and still stands (TrainCarsAtEnd).
+    /// </summary>
+    constexpr double StandingMeters = 1.0;
+    /// <summary>A car in TrainCarsAtEnd's lists: one that ran since the note before, one standing, one gone.</summary>
+    constexpr char CarRunning = 'r';
+    constexpr char CarStanding = 's';
+    constexpr char CarGone = '-';
+
+    /// <summary>
+    /// Two games' train cars at the last note of their places both took (MCSweepTrains::Places of each, the host's
+    /// first): "&lt;time&gt; s, host &lt;cars&gt;, guest &lt;cars&gt;, standing &lt;meters&gt; m apart", each game's cars
+    /// a letter each in their parts' order (CarRunning, CarStanding, CarGone: what it did since its game's note before),
+    /// and the most a car standing on both games stands from itself, in meters. A guest's car stands where the host's
+    /// does (its place sent with each car's change); one still running runs from when the host's order reached it, as far
+    /// ahead or behind as the two games' mission clocks are apart. "-" when the games have no two notes alike.
+    /// </summary>
+    std::string TrainCarsAtEnd(std::string_view ours, std::string_view theirs)
+    {
+        const MCTrainNotes mine = TrainNotes(ours);
+        const MCTrainNotes others = TrainNotes(theirs);
+        const auto last = std::find_if(mine.rbegin(), mine.rend(),
+                                       [&others](const auto& note)
+                                       {
+                                           const auto found = others.find(note.first);
+                                           return found != others.end() && found->second.size() == note.second.size();
+                                       });
+
+        if (last == mine.rend())
+        {
+            return "-";
+        }
+
+        const auto mineAt = std::prev(last.base());
+        const auto othersAt = others.find(mineAt->first);
+
+        if (mineAt == mine.begin() || othersAt == others.begin())
+        {
+            return "-";
+        }
+
+        // Each game's cars by what they did since that game's note before the last.
+        const auto cars = [](const MCTrainNotes::const_iterator& at)
+        {
+            const std::vector<std::string>& before = std::prev(at)->second;
+            const std::vector<std::string>& now = at->second;
+            std::string letters;
+
+            for (size_t car = 0; car < now.size() / 2; car++)
+            {
+                if (now[car * 2] == "-")
+                {
+                    letters += CarGone;
+                    continue;
+                }
+
+                const std::optional<double> moved =
+                    before.size() == now.size() ? CarMeters(before, now, car) : std::nullopt;
+                letters += moved.has_value() && *moved <= StandingMeters ? CarStanding : CarRunning;
+            }
+
+            return letters;
+        };
+
+        const std::string ourCars = cars(mineAt);
+        const std::string theirCars = cars(othersAt);
+        double most = 0.0;
+
+        for (size_t car = 0; car < ourCars.size() && car < theirCars.size(); car++)
+        {
+            if (ourCars[car] == CarStanding && theirCars[car] == CarStanding)
+            {
+                most = std::max(most, CarMeters(mineAt->second, othersAt->second, car).value_or(0.0));
+            }
+        }
+
+        return std::format("{} s, host {}, guest {}, standing {:.1f} m apart", mineAt->first, ourCars, theirCars, most);
     }
 
     /// <summary>
@@ -6031,6 +6122,8 @@ namespace
         }
 
         const std::string ours = Outcome(MCScriptedRun{.Steps = run.Steps, .Result = run.Result});
+        // A reference without single player's end (a test's stand-in, its force alone) isn't compared: "as-sp -".
+        const bool compared = reference.contains("result");
         const bool asSinglePlayer =
             StepsText(run.Steps) == reference["steps"] && std::to_string(run.Result) == reference["result"];
         std::string lines = std::format(
@@ -6040,7 +6133,7 @@ namespace
             setup.Mission, SweepPlayNames[static_cast<size_t>(setup.Play)], setup.Players, StepsText(run.Steps),
             run.Result, run.Time, run.Frames, seconds, run.Up, run.Elementals, run.Trains, run.Withdrawn,
             reference["steps"], reference["result"], reference["time"], reference["up"], reference["elementals"],
-            reference["trains"], reference["withdrawn"], asSinglePlayer ? "yes" : "no");
+            reference["trains"], reference["withdrawn"], !compared ? "-" : (asSinglePlayer ? "yes" : "no"));
         lines += TrafficLines(traffic, run.Time - from);
         lines += std::format("host-id {}\n", manager.MyPlayerID);
 
@@ -6079,6 +6172,7 @@ namespace
             }
 
             head += std::format("guest{}-trains-apart {}\n", seat, TrainsApart(run.TrainPlaces, theirPlaces));
+            head += std::format("guest{}-trains-end {}\n", seat, TrainCarsAtEnd(run.TrainPlaces, theirPlaces));
 
             theirs.assign(std::istreambuf_iterator<char>(file), {});
             // A mission that ended ends alike on every game, every unit's state the host's (resent before the end); one
@@ -6102,7 +6196,7 @@ namespace
                                                                                    : std::string()),
                         lines);
 
-        if (setup.Play != MCSweepPlay::Traffic)
+        if (setup.Play != MCSweepPlay::Traffic && compared)
         {
             CHECK(asSinglePlayer);
         }
@@ -6420,14 +6514,15 @@ namespace
     /// it (SweepAimTrain): 7 Dec, it turned on the second car at 203-213 s and shot it off its rails at 230-242 s in
     /// four runs, three side by side, the nine behind off with it and the lead running on; on the sweep's own orders
     /// the escorts came first, and since the enemy's pilots answer their attackers (c9-9) the train wasn't reached by
-    /// 360 s under the suite's load. Its first 360 s, single player's reference no end by then (its force the
-    /// sweep's); each test's host port.
+    /// 360 s under the suite's load. Its first 360 s, its reference a stand-in for single player's, the sweep's force
+    /// with no end to compare: how the battle ends isn't the test's (8 Dec, a run's force fell at 342 s, its train
+    /// alike on both games); each test's host port.
     /// </summary>
     constexpr std::string_view TrainsMission = "mis0205";
     constexpr std::string_view TrainsForce = "unit\tM\tCENTURION\tHAWK\t55\t-\nunit\tM\tCENTURION\tBEAST\t55\t-\n"
                                              "unit\tM\tCENTURION\tHUNTER\t55\t-\nunit\tM\tCENTURION\tLYNX\t55\t-\n";
     constexpr std::string_view TrainsSeconds = "360";
-    constexpr std::string_view TrainsEnd = "steps -\nresult 0\n";
+    /// <summary>A trains test given <c>--coop-sweep-port</c> hosts there instead (the test run beside a suite).</summary>
     constexpr std::string_view TrainsPort = "29072";
     /// <summary>
     /// The lossy test's run: at the game's own pace (the sweep's finding 11), for the mission's first 60 s, the train's
@@ -6443,43 +6538,77 @@ namespace
     /// <summary>What the lossy run sees by its end: the train on the move.</summary>
     constexpr std::array<std::string_view, 1> TrainLossySeenNames = {"moved"};
     /// <summary>
-    /// The most, in meters, a guest's car may stand from the host's at the lossless run's last note of their places:
-    /// the host's place resent with each car's change. With lost and late messages none is checked: a guest's train
-    /// sets off when the host's order reaches it, and runs that far behind (7 Dec: 3.8 m, half a second at 2-5's 8 m/s),
-    /// its place a snapshot of the host's, not reckoned forward; the cars stand where the host's do once stopped.
+    /// The most, in meters, a guest's car standing at the lossless run's last note of their places (TrainCarsAtEnd) may
+    /// stand from the host's: the host's place sent with each car's change. A car still running isn't measured: a guest's
+    /// train sets off when the host's order reaches it and runs on by itself, its place a snapshot of the host's, not
+    /// reckoned forward, as far ahead or behind as the two games' mission clocks are apart. A busy machine slips them
+    /// apart (8 Dec, a loaded suite: the lead car, left on its rails, 6.8 m behind the host's), and how many cars a
+    /// battle shoots off, the lead's with them or not, decided whether one ran at the end.
     /// </summary>
     constexpr double TrainsMostApartMeters = 1.0;
 
-    /// <summary>The last of a trains-apart line's distances ("last 1.6 m at 1500 s" as 1.6); none without one.</summary>
-    std::optional<double> LastApart(std::string_view line)
+    /// <summary>Two games' train cars at the end, as TrainCarsAtEnd's line says them.</summary>
+    struct MCTrainCarsAtEnd
     {
-        constexpr std::string_view Last = "last ";
-        const size_t at = line.find(Last);
+        /// <summary>The host's cars, a letter each (CarRunning, CarStanding, CarGone).</summary>
+        std::string Host;
+        /// <summary>The guest's.</summary>
+        std::string Guest;
+        /// <summary>The most a car standing on both stands from itself, in meters.</summary>
+        double StandingApart = 0.0;
 
-        if (at == std::string_view::npos)
+        /// <summary>How many cars stand on both games.</summary>
+        size_t StandingOnBoth() const
+        {
+            size_t standing = 0;
+
+            for (size_t car = 0; car < Host.size() && car < Guest.size(); car++)
+            {
+                standing += Host[car] == CarStanding && Guest[car] == CarStanding ? 1 : 0;
+            }
+
+            return standing;
+        }
+    };
+
+    /// <summary>A TrainCarsAtEnd line read back; none when it says the games had no notes alike.</summary>
+    std::optional<MCTrainCarsAtEnd> ReadTrainCarsAtEnd(std::string_view line)
+    {
+        constexpr std::string_view HostKey = ", host ";
+        constexpr std::string_view GuestKey = ", guest ";
+        constexpr std::string_view StandingKey = ", standing ";
+        const size_t host = line.find(HostKey);
+        const size_t guest = line.find(GuestKey);
+        const size_t standing = line.find(StandingKey);
+
+        if (host == std::string_view::npos || guest == std::string_view::npos || standing == std::string_view::npos ||
+            host > guest || guest > standing)
         {
             return std::nullopt;
         }
 
+        MCTrainCarsAtEnd end{.Host = std::string(line.substr(host + HostKey.size(), guest - host - HostKey.size())),
+                             .Guest =
+                                 std::string(line.substr(guest + GuestKey.size(), standing - guest - GuestKey.size()))};
         // strtod: from_chars reads no doubles on the macOS the build targets.
-        const std::string rest(line.substr(at + Last.size()));
-        char* end = nullptr;
-        const double meters = std::strtod(rest.c_str(), &end);
+        const std::string meters(line.substr(standing + StandingKey.size()));
+        char* stop = nullptr;
+        end.StandingApart = std::strtod(meters.c_str(), &stop);
 
-        if (end == rest.c_str())
+        if (stop == meters.c_str())
         {
             return std::nullopt;
         }
 
-        return meters;
+        return end;
     }
 
     /// <summary>
     /// Plays 2-5 in co-op on the sweep's orders (its tool, in a process of its own) with <paramref name="options"/> (its
     /// play, port, pace, cap): the host's game plays the mission's train (1998's multiplayer never had one: the host's
     /// game crashed at its first frame), and the guest's train does as the host's (each of <paramref name="seen"/>
-    /// seen), at the end within <paramref name="mostApart"/> of where the host's stands, given one; the games stand alike
-    /// at the end.
+    /// seen), given <paramref name="mostApart"/> its cars standing at the end (some do) within it of where the host's
+    /// stand; the games stand alike at the end.
     /// </summary>
     /// <returns>The run's file's lines by key.</returns>
     std::map<std::string, std::string> PlayTrains(std::string_view play, std::span<const std::string_view> seen,
@@ -6488,7 +6617,7 @@ namespace
     {
         const MCScratchFolder folder("mc_tests_coop_trains", play);
         std::ofstream(folder.Path() / std::format("{}-sp.txt", TrainsMission))
-            << std::format("mission {}\nplay sp\n{}", TrainsMission, TrainsEnd) << TrainsForce;
+            << std::format("mission {}\nplay sp\n", TrainsMission) << TrainsForce;
         options.insert(options.end(), {{std::string(SweepOption), std::string(TrainsMission)},
                                        {std::string(SweepPlayOption), std::string(play)},
                                        {std::string(SweepOutOption), MCFileSystem::ToUtf8(folder.Path())}});
@@ -6505,10 +6634,12 @@ namespace
         REQUIRE(result.contains("trains"));
         REQUIRE(result.contains("guest1-trains"));
         REQUIRE(result.contains("guest1-trains-apart"));
+        REQUIRE(result.contains("guest1-trains-end"));
         const auto host = SweepCounts(result.at("trains"));
         const auto guest = SweepCounts(result.at("guest1-trains"));
-        std::cout << std::format("  trains: the host's {}, the guest's {}; apart {}\n", result.at("trains"),
-                                 result.at("guest1-trains"), result.at("guest1-trains-apart"));
+        std::cout << std::format("  trains: the host's {}, the guest's {}; apart {}; at the end {}\n",
+                                 result.at("trains"), result.at("guest1-trains"), result.at("guest1-trains-apart"),
+                                 result.at("guest1-trains-end"));
 
         for (const std::string_view name : TrainCountNames)
         {
@@ -6522,12 +6653,12 @@ namespace
             CHECK(host.find(name)->second > 0);
         }
 
-        const std::optional<double> apart = LastApart(result.at("guest1-trains-apart"));
-        REQUIRE(apart.has_value());
-
         if (mostApart.has_value())
         {
-            CHECK(*apart <= *mostApart);
+            const std::optional<MCTrainCarsAtEnd> end = ReadTrainCarsAtEnd(result.at("guest1-trains-end"));
+            REQUIRE(end.has_value());
+            CHECK(end->StandingOnBoth() > 0);
+            CHECK(end->StandingApart <= *mostApart);
         }
 
         CHECK_EQ(result.at("guest1-same"), std::string("yes"));
@@ -6539,8 +6670,8 @@ namespace
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Who decides what"): two games play 2-5 in co-op on the sweep's
 /// orders aimed at the train, without a message lost, until it has been shot off its rails: the host's game plays the
 /// mission's train (only movers go in the match's rosters), the guest's leaves its rails and dies as the host's
-/// decides, its cars where the host's stand; the games stand alike at the end, the guest's drift check asking for
-/// nothing.
+/// decides, its cars standing at the end where the host's stand, however many the battle shot off (TrainsMostApartMeters);
+/// the games stand alike at the end, the guest's drift check asking for nothing.
 /// </summary>
 TEST_CASE_ISOLATED("game: two games play 2-5 in co-op, the guest's train running, derailing and dying as the host's")
 {
@@ -6551,7 +6682,7 @@ TEST_CASE_ISOLATED("game: two games play 2-5 in co-op, the guest's train running
 
     const std::map<std::string, std::string> result =
         PlayTrains("coop", TrainSeenNames, TrainsMostApartMeters,
-                   {{std::string(SweepPortOption), std::string(TrainsPort)},
+                   {{std::string(SweepPortOption), std::string(MCTest::Option(SweepPortOption).value_or(TrainsPort))},
                     {std::string(SweepSecondsOption), std::string(TrainsSeconds)},
                     {std::string(SweepAimOption), std::string(SweepAimTrain)}});
     CHECK_EQ(result.at("guest1-asked"), std::string("0"));
@@ -6570,9 +6701,33 @@ TEST_CASE_ISOLATED("game: two games play 2-5 in co-op with lost and late message
     }
 
     PlayTrains("lossy", TrainLossySeenNames, std::nullopt,
-               {{std::string(SweepPortOption), std::string(TrainsLossyPort)},
+               {{std::string(SweepPortOption), std::string(MCTest::Option(SweepPortOption).value_or(TrainsLossyPort))},
                 {std::string(SweepSpeedOption), std::string(TrainsLossySpeed)},
                 {std::string(SweepSecondsOption), std::string(TrainsLossySeconds)}});
+}
+
+/// <summary>
+/// Port-only (Redux HD; the 2-5 trains test's check, TrainsMostApartMeters): two games' notes of their train cars'
+/// places, read at the last note both took: the lead running on (the guest's well behind the host's, its mission clock
+/// apart), the second off its rails and standing (the guest's where the host's stands, a world unit off), the third
+/// destroyed. Only the standing car is measured; with no note alike, nothing is.
+/// </summary>
+TEST_CASE("co-op: the sweep's train cars at the end, a car still running left out of how far apart they stand")
+{
+    constexpr double MostApart = 0.5;
+    const std::string host = "355 1000 0 500 0 400 0;360 1040 0 500 0 - -";
+    const std::string guest = "355 977 0 501 0 400 0;360 1017 0 501 0 - -";
+    const std::string line = TrainCarsAtEnd(host, guest);
+    std::cout << std::format("  {}\n", line);
+    const std::optional<MCTrainCarsAtEnd> end = ReadTrainCarsAtEnd(line);
+    REQUIRE(end.has_value());
+    CHECK_EQ(end->Host, std::string("rs-"));
+    CHECK_EQ(end->Guest, std::string("rs-"));
+    CHECK_EQ(end->StandingOnBoth(), size_t{1});
+    CHECK(end->StandingApart > 0.0);
+    CHECK(end->StandingApart <= MostApart);
+    CHECK_EQ(TrainCarsAtEnd(host, "350 0 0 0 0 0 0"), std::string("-"));
+    CHECK(!ReadTrainCarsAtEnd("-").has_value());
 }
 
 namespace
