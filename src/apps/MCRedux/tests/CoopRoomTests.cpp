@@ -8,21 +8,25 @@
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "gui/MCGuiGlobals.h"
+#include "gui/MCScreenChange.h"
 #include "lib/MCRandomId.h"
 #include "lib/MCSha256.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCCampaignMenu.h"
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopRoomModel.h"
 #include "logistics/MCCoopRoomView.h"
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCGamesScreen.h"
 #include "logistics/MCMainMenuModel.h"
+#include "logistics/MCMenuScreens.h"
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCSaves.h"
 #include "main/MCLogistics.h"
 #include "main/MCPrefs.h"
 #include "main/MCSystemConfig.h"
+#include "mission/MCCoopIds.h"
 #include "network/MCGameDataHash.h"
 #include "network/MCInternetCopy.h"
 #include "network/MCCoopListing.h"
@@ -32,6 +36,7 @@
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
 #include "platform/MCPresenter.h"
+#include "ui/MCRmlDialog.h"
 
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
@@ -71,6 +76,7 @@ namespace
     constexpr std::string_view WaitingGuestPort = "29089";
     constexpr std::string_view NewerCopyPort = "29091";
     constexpr std::string_view PrintPort = "29093";
+    constexpr std::string_view LoneExitPort = "29094";
     /// <summary>A newer copy's mark: Fox's resource points in it.</summary>
     constexpr int32_t NewerCopyMark = 123'456;
     /// <summary>The shots' option (the frames' window: MCTestGuest::CoopFramesWindow).</summary>
@@ -691,6 +697,40 @@ TEST_CASE_ISOLATED("game: a co-op room plays the host's save, never a guest's co
     const std::optional<MCSha256::MCDigest> otherKey = MCSha256::FromHex(Session().Campaign.Seats[1].Key);
     REQUIRE(otherKey.has_value());
     CHECK(std::ranges::search(tables.back(), *otherKey).empty());
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): a co-op host alone in its room begins planning, then
+/// leaves from BRIEFING (EXIT, as its MAIN MENU asks): the room left, the campaign screen drawn through the change out,
+/// the LAN games shown. The screen weighs the team's drop each frame; the room's players are gone by then (8 Dec, the
+/// Desktop build: the others' tons read the session's own player, null once left, and the game crashed).
+/// </summary>
+TEST_CASE_ISOLATED("game: a lone co-op host's EXIT from its briefing leaves the room for the LAN games")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(LoneExitPort, TwoSeats);
+    MCRoomScreen& room = RoomShown();
+
+    // Fox alone, Ironside's seat open: BEGIN PLANNING opens the briefing, co-op's.
+    REQUIRE(SettleUntil([&room] { return room.Coop().Seen().CanBegin; }));
+    room.PressBegin();
+    REQUIRE(SettleUntil([] { return MCCampaignMenu::Shown() && !MCScreenChange::Running(); }));
+    REQUIRE(MCCoopIds::Played());
+
+    // EXIT: the room left, the briefing drawn as it goes, the LAN games where it lands.
+    MCMenuScreens::LeaveCampaign();
+    REQUIRE(MCRmlDialogs::Shown());
+    MCRmlDialogs::Dialog()->PressMain();
+    REQUIRE(SettleUntil([] { return MCTestGuest::OnLan() && !MCScreenChange::Running(); }));
+    CHECK(!MCCampaignMenu::Shown());
+    CHECK(!MCCoopSession::Current().has_value());
 }
 
 /// <summary>

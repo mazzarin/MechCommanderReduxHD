@@ -1526,7 +1526,16 @@ bool MCMultiPlayer::AllPlayersCheckedIn()
 
 int32_t MCMultiPlayer::CoopOthersTons() const
 {
-    const uint32_t me = SessionManager->MyPlayer()->Id;
+    // Out of the room: BRIEFING's EXIT leaves the session while the briefing is still drawn on its way out, and no one
+    // else's drop is the team's then.
+    const std::shared_ptr<MCFidpPlayer> self = SessionManager->MyPlayer();
+
+    if (self == nullptr)
+    {
+        return 0;
+    }
+
+    const uint32_t me = self->Id;
     const std::optional<std::vector<uint32_t>> team = PlayersOnHomeTeam();
     int32_t tons = 0;
 
