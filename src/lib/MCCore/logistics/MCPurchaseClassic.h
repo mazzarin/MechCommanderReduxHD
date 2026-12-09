@@ -39,6 +39,12 @@ public:
     void OnHide();
     /// <summary>Release 12's SetUp*Inv(true, true) alone (the store as it is): a test's step.</summary>
     void ShowInventory(MCTab tab);
+    /// <summary>
+    /// Port-only: the page on tab <paramref name="tab"/> as a press of it shows it, its lists from the top, the game's
+    /// state left as it is (each 'Mech's variant, the logistics' tab): a copy's (what the page would show, its lists'
+    /// sizes made ahead).
+    /// </summary>
+    void ShowAsOn(MCTab tab);
     /// <summary>A mouse event at a point of the 640x480 screen (MCCampaignClassic's kinds); whether the page took it.</summary>
     void Mouse(int kind, int x, int y, int button);
     /// <summary>Return or Escape for the dialog: whether it took it.</summary>
@@ -47,17 +53,28 @@ public:
     void Frame();
     /// <summary>Whether the purchase dialog is up (it takes every event).</summary>
     bool DialogShown() const { return _Deal.has_value(); }
+    /// <summary>Port-only: whether the store's column holds the mouse's press (the mouse kept in the store's terms).</summary>
+    bool HoldsPane() const;
 
-    /// <summary>The page's own picture with the inventory's header and box.</summary>
+    /// <summary>The page's own picture with the inventory's header and box, on the stage.</summary>
     void PaintLook(MCPainter& painter) const;
+    /// <summary>Port-only: the page's picture's right part, under the store (in 1998's places).</summary>
+    static void PaintPaneLook(MCPainter& pane);
     void PaintInventory(MCPainter& painter) { _Inventory.PaintList(painter); }
     /// <summary>
-    /// The store's pane: its emblem (<paramref name="emblemShift"/> pixels right: the slide's picture of it, release
-    /// 12's PaneSlide), the rows, its column.
+    /// The store's pane in 1998's places: its emblem (<paramref name="emblemShift"/> pixels right: the slide's picture of
+    /// it, release 12's PaneSlide), the rows, its column (as tall as a wide stage leaves it).
     /// </summary>
     void PaintPane(MCPainter& painter, int emblemShift = 0);
     void PaintIcon(MCPainter& painter);
     void PaintDialog(MCPainter& painter) const;
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no late read): what the page can draw: its pictures, the inventory's
+    /// (MCClassicInventory::PaintAll), the store on each tab with every row (none cut by the view), each 'Mech in each
+    /// variant, the purchase dialog of each kind with its spinner's arrows held, painted on <paramref name="painter"/>
+    /// (scratch: what the pages read ahead).
+    /// </summary>
+    void PaintAll(MCPainter& painter) const;
 
 private:
     /// <summary>A store row's thing: one of a 'Mech for sale, a MechWarrior for hire, a component, a vehicle.</summary>
@@ -99,6 +116,8 @@ private:
 
     /// <summary>The store's tab's layout: its rows' width and whether its black hides lsrbk01 (all but the pilots').</summary>
     void ShowStore(MCTab tab, bool keepScroll);
+    /// <summary>The store on tab <paramref name="tab"/> (<see cref="ShowStore"/>'s, each 'Mech's variant as it is).</summary>
+    void ListStore(MCTab tab, bool keepScroll);
     std::vector<MCStoreRow> StoreRows() const;
     /// <summary>
     /// The row a mouse event goes to and its top (release 12's pane's: a press to the first whose rows hold it, any
@@ -113,6 +132,10 @@ private:
     void StoreMouse(int kind, int x, int y, int button);
     void CarryMouse(int kind, int x, int y, int button);
     void DialogMouse(int kind, int x, int y, int button);
+    /// <summary>Whether a drop at a point is inside the store's pane (release 12's OverPaneInside).</summary>
+    bool OverStore(int x, int y) const;
+    /// <summary>Port-only: the store's height as shown (1998's, less what a stage wider than 16:9 cuts off).</summary>
+    int StorePaneHeight() const;
     void DropFromStore(const MCCarry& carry, int x, int y);
     void DropFromInventory(const MCCarry& carry, int x, int y);
     void OfferSale(const MCClassicInventory::MCRow& row);
@@ -124,7 +147,8 @@ private:
     void WarnNearLimit();
 
     void PaintStoreRow(MCPainter& painter, const MCStoreRow& row);
-    void PaintMechRow(MCPainter& painter, MCPurMech& purMech);
+    /// <summary>A 'Mech's row showing its variant as chosen, or <paramref name="variant"/>.</summary>
+    void PaintMechRow(MCPainter& painter, MCPurMech& purMech, std::optional<size_t> variant = std::nullopt);
     void PaintPilotRow(MCPainter& painter, const MCPurPilotData& pilot);
     void PaintPartRow(MCPainter& painter, const MCLogInventoryItem& part);
     void PaintVehicleRow(MCPainter& painter, const MCPurVehicle& purVehicle);

@@ -6,3 +6,7 @@
 
 /* The operation's video in release 12's window, 176 wide, as tall as the movie (an interlaced one's rows and gaps). */
 #video { left: 12px; top: 111px; width: 176px; }
+
+/* Port-only: the right part of a page (from 1998's (210, 14) to its right and bottom), its lists in 1998's places; its
+   transform moves it right on a wide stage and draws it larger past 16:9, from its top left. */
+.pane { left: 210px; top: 14px; width: 430px; transform-origin: 0 0; }

@@ -4,7 +4,8 @@
 // (0.7.3) drew it, pixel for pixel: its four tabs' header, its list of the player's spare 'Mechs, MechWarriors,
 // components and vehicles (its MCLogInvScreen's InventoryPane: each row an MCInventoryBlock's, its scroll column) and
 // INVENTORY INFORMATION below it, which shows the row pointed at. The page it's on routes the mouse to it and decides
-// what a row carried does (logistics/MCPurchaseClassic, the 'MECH BAY's).
+// what a row carried does (logistics/MCPurchaseClassic, the 'MECH BAY's). On a stage wider than 640 (MCClassicHost's
+// LeftExtra) the list and its rows are as much wider, its column and tabs moved right.
 
 #include "logistics/MCClassicPainter.h"
 #include "logistics/MCClassicParts.h"
@@ -16,6 +17,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class MCLogMech;
@@ -68,7 +70,16 @@ public:
     static constexpr int RowWidth = 0xad;
     static constexpr int ContentWidth = Width - MCClassicParts::MCScroll::SliderWidth;
 
-    MCClassicInventory();
+    /// <summary>
+    /// Port-only: PURCHASING's and the 'MECH BAY's pictures' bands below the bar's row (their left columns alike), top
+    /// to bottom, for a stage wider than 640 (MCPainter::PictureInBands): the buttons' and CURRENT INVENTORY LISTING's
+    /// metal, the list's black, INVENTORY INFORMATION's metal, its well's grey right of its words.
+    /// </summary>
+    static constexpr std::array<MCPainter::MCBand, 5> PageBands = {
+        {{14, 88, 150, 40}, {88, 102, 150, 40}, {102, 381, 100, 60}, {381, 394, 150, 40}, {394, 480, 182, 20}}};
+
+    /// <summary>The inventory on <paramref name="host"/>'s page, as wide as its stage makes it.</summary>
+    explicit MCClassicInventory(const MCClassicHost& host);
 
     MCTab Tab() const { return _Tab; }
     /// <summary>
@@ -76,6 +87,11 @@ public:
     /// <paramref name="resetScroll"/>, INVENTORY INFORMATION blank with <paramref name="blank"/>.
     /// </summary>
     void SetUp(MCTab tab, bool resetScroll, bool blank);
+    /// <summary>
+    /// Port-only: <see cref="SetUp"/>'s showing of tab <paramref name="tab"/> alone, the logistics' tab left as it is:
+    /// a copy's (what a page would show, its lists' sizes made ahead).
+    /// </summary>
+    void ShowTab(MCTab tab, bool resetScroll, bool blank);
     /// <summary>INVENTORY INFORMATION blank (release 12's DrawBlankInvInfoBlock), the tab's box.</summary>
     void Blank();
     /// <summary>INVENTORY INFORMATION blank in tab <paramref name="art"/>'s box (release 12's DrawBlankInvInfoBlock(n)).</summary>
@@ -103,18 +119,39 @@ public:
     /// </summary>
     std::optional<MCRow> RowAt(int x, int y, bool press) const;
     /// <summary>Whether a point is in the pane, and on its scroll column.</summary>
-    static bool InPane(int x, int y);
-    static bool OnColumn(int x);
+    bool InPane(int x, int y) const;
+    bool OnColumn(int x) const;
     /// <summary>Whether a drop at a point is inside the pane (release 12's OverPaneInside: past its edges and column).</summary>
-    static bool OverInside(int x, int y);
+    bool OverInside(int x, int y) const;
+    /// <summary>The pane's right edge on the stage (the first column past it).</summary>
+    int PaneRight() const { return Left + Width + _Host.LeftExtra(); }
+    /// <summary>The list's view's width, left of its column.</summary>
+    int ViewWidth() const { return ContentWidth + _Host.LeftExtra(); }
     MCClassicParts::MCScroll& Scroll() { return _Scroll; }
 
+    /// <summary>
+    /// The page's picture <paramref name="picture"/> (lspbk00, lsrbk00) on the stage: as it is, or on a wide stage its
+    /// left column as wide as the host makes it, and the bar's row: its header's label at the right part's left, RP
+    /// and the clock's backs at the stage's right end (the metal between them as much wider).
+    /// </summary>
+    void PaintPicture(MCPainter& painter, std::string_view picture) const;
+    /// <summary>
+    /// Port-only: the page's picture's right part (1998's, right of x 0xd2 and below the bar's row), on its own in
+    /// 1998's places (a wide stage draws it larger past 16:9).
+    /// </summary>
+    static void PaintPanePicture(MCPainter& pane, std::string_view picture);
     /// <summary>The tab's header and INVENTORY INFORMATION, on the page's picture.</summary>
     void PaintInfo(MCPainter& painter) const;
     /// <summary>The list: its rows on the pane's black, cut to its view, and its column.</summary>
     void PaintList(MCPainter& painter);
     /// <summary>The icon of <paramref name="row"/> carried (release 12's OnBeginDrag): its square, at the painter's (0, 0).</summary>
     void PaintIcon(MCPainter& painter, const MCRow& row);
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no late read): what the inventory can draw on each of its tabs: its header,
+    /// INVENTORY INFORMATION's box blank and showing each row, every row of its list (none cut by the view), painted
+    /// on <paramref name="painter"/> (scratch: what the pages read ahead).
+    /// </summary>
+    void PaintAll(MCPainter& painter) const;
 
 private:
     /// <summary>A vehicle row's diagram as its first showing worked it out.</summary>
@@ -138,10 +175,15 @@ private:
 
     /// <summary>Release 12's list refreshed: the content's height, from the top with <paramref name="resetScroll"/>.</summary>
     void Refresh(bool resetScroll);
+    /// <summary>The content's height for <paramref name="rows"/> rows: theirs, at least the pane's.</summary>
+    static int ContentHeightOf(size_t rows);
     const MCMechLook& LookOf(const MCLogMech& mech);
     const MCVehicleLook& LookOf(const MCLogVehicle& vehicle);
     void PaintRow(MCPainter& painter, const MCRow& row);
+    /// <summary>A row's art <paramref name="art"/> at the painter's (0, 0), as wide as the list makes it.</summary>
+    void PaintRowArt(MCPainter& painter, std::string_view art) const;
 
+    const MCClassicHost& _Host;
     MCTab _Tab = MCTab::Mechs;
     std::optional<MCTab> _InfoArt;
     std::optional<MCDetails> _Details;

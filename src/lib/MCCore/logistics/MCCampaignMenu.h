@@ -14,6 +14,9 @@
 #include "ui/MCRmlFigures.h"
 #include "ui/MCRmlScreen.h"
 
+#include <functional>
+#include <string>
+
 namespace Rml
 {
     class Event;
@@ -378,6 +381,15 @@ public:
     /// <summary>The unit BRIEFING's foot row shows (the card last pressed, or with the keys' focus); its row.</summary>
     std::shared_ptr<MCLogPart> PickedUnit() const { return _PickedUnit.lock(); }
     const std::vector<MCUnitRow>& FootRow() const { return _FootRow; }
+    /// <summary>
+    /// Whether a match's chat shows: always on the remade BRIEFING, on CLASSIC's on its operation tab (release 12's).
+    /// </summary>
+    bool ChatShows() const;
+    /// <summary>
+    /// Port-only (CLASSIC): release 12's two-button message box over its pages, <paramref name="ok"/> done on its OK;
+    /// whether the pages are CLASSIC's (else nothing is shown).
+    /// </summary>
+    bool AskInClassic(std::string text, std::function<void()> ok);
     /// <summary>A match's chat open (Chat B, LESS) or two lines small (MORE).</summary>
     bool ChatOpen() const { return _ChatOpen; }
     void ToggleChat();
@@ -789,6 +801,13 @@ namespace MCCampaignMenu
     /// <summary>Whether it shows, and whether its first frame is whole (the flow's "campaign" kind's).</summary>
     bool Shown();
     bool Ready();
+
+    /// <summary>Whether a match's chat shows on BRIEFING (MCCampaignScreen::ChatShows): its lines coming aren't unread.</summary>
+    bool ChatShows();
+    /// <summary>The screen's <see cref="MCCampaignScreen::AskInClassic"/> while it shows; false when it doesn't.</summary>
+    bool AskInClassic(std::string text, std::function<void()> ok);
+    /// <summary>Port-only (CLASSIC): the id of the box a match's chat line is typed in on BRIEFING.</summary>
+    inline constexpr const char* ClassicSayId = "say";
 
     /// <summary>The words: a refusal's under its card, the weight's (each given <see cref="TonsText"/>'s words).</summary>
     inline constexpr std::string_view TooHeavyFormat = "Too heavy: {} over";

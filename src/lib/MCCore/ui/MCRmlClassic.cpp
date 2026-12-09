@@ -12,6 +12,8 @@ namespace
 {
     /// <summary>The tag of CLASSIC's stage.</summary>
     constexpr const char* StageTag = "classic-stage";
+    /// <summary>The stage's width in its own pixels, where it isn't 640 (a page filling a wide window).</summary>
+    constexpr const char* StageWidthAttribute = "stage-width";
 
     /// <summary>
     /// CLASSIC's stage: a 640x480 box in the 1998 screens' pixels (its sheet places it at the window's corner), whose
@@ -40,16 +42,18 @@ namespace
             }
 
             const Rml::Vector2i window = context->GetDimensions();
-            const MCRmlClassic::MCView view = MCRmlClassic::ViewOf(window.x, window.y);
+            const int stageWidth = std::max(GetAttribute<int>(StageWidthAttribute, MCRmlClassic::ScreenWidth), 1);
+            const MCRmlClassic::MCView view = MCRmlClassic::ViewOf(window.x, window.y, stageWidth);
             MCRmlGameFonts::Refresh(MCRmlClassic::DrawnSharp(view, HdOn() && HdOn()()));
 
-            if (window == _Fitted)
+            if (window == _Fitted && stageWidth == _FittedWidth)
             {
                 return;
             }
 
             _Fitted = window;
-            const float scaleX = static_cast<float>(view.Width) / static_cast<float>(MCRmlClassic::ScreenWidth);
+            _FittedWidth = stageWidth;
+            const float scaleX = static_cast<float>(view.Width) / static_cast<float>(stageWidth);
             const float scaleY = static_cast<float>(view.Height) / static_cast<float>(MCRmlClassic::ScreenHeight);
             SetProperty("transform",
                         std::format("translate({}px, {}px) scale({}, {})", view.X, view.Y, scaleX, scaleY));
@@ -57,6 +61,7 @@ namespace
 
     private:
         Rml::Vector2i _Fitted{-1, -1};
+        int _FittedWidth = 0;
     };
 
     /// <summary>The stage's instancer, alive while RmlUi is (its Factory keeps a pointer to it).</summary>
@@ -67,22 +72,23 @@ namespace
     }
 }
 
-MCRmlClassic::MCView MCRmlClassic::ViewOf(int width, int height)
+MCRmlClassic::MCView MCRmlClassic::ViewOf(int width, int height, int stageWidth)
 {
     width = std::max(width, 1);
     height = std::max(height, 1);
+    stageWidth = std::max(stageWidth, 1);
     MCView view;
 
     // As wide as the window's height allows (0.7.3's output: the shown view's whole pixels, the far side rounded down).
-    if (static_cast<int64_t>(width) * ScreenHeight >= static_cast<int64_t>(height) * ScreenWidth)
+    if (static_cast<int64_t>(width) * ScreenHeight >= static_cast<int64_t>(height) * stageWidth)
     {
         view.Height = height;
-        view.Width = static_cast<int>(static_cast<int64_t>(height) * ScreenWidth / ScreenHeight);
+        view.Width = static_cast<int>(static_cast<int64_t>(height) * stageWidth / ScreenHeight);
     }
     else
     {
         view.Width = width;
-        view.Height = static_cast<int>(static_cast<int64_t>(width) * ScreenHeight / ScreenWidth);
+        view.Height = static_cast<int>(static_cast<int64_t>(width) * ScreenHeight / stageWidth);
     }
 
     view.X = (width - view.Width) / 2;
@@ -90,12 +96,19 @@ MCRmlClassic::MCView MCRmlClassic::ViewOf(int width, int height)
     return view;
 }
 
-std::pair<int, int> MCRmlClassic::StagePoint(int width, int height, int x, int y)
+int MCRmlClassic::FillingWidth(int width, int height)
 {
-    const MCView view = ViewOf(width, height);
+    return height > 0 ? std::max(ScreenWidth,
+                                 static_cast<int>(static_cast<int64_t>(std::max(width, 1)) * ScreenHeight / height))
+                      : ScreenWidth;
+}
+
+std::pair<int, int> MCRmlClassic::StagePoint(int width, int height, int x, int y, int stageWidth)
+{
+    const MCView view = ViewOf(width, height, stageWidth);
     const auto stage = [](int at, int from, int size, int screen)
     { return size > 0 ? static_cast<int>(std::floor(static_cast<double>(at - from) * screen / size)) : 0; };
-    return {stage(x, view.X, view.Width, ScreenWidth), stage(y, view.Y, view.Height, ScreenHeight)};
+    return {stage(x, view.X, view.Width, std::max(stageWidth, 1)), stage(y, view.Y, view.Height, ScreenHeight)};
 }
 
 bool MCRmlClassic::DrawnSharp(const MCView& view, bool hd)

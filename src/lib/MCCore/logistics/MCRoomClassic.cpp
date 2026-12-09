@@ -29,19 +29,14 @@ namespace
 {
     /// <summary>Release 12's chat history: its picture 171 wide and 100000 / 171 rows, its bottom 222 rows shown.</summary>
     constexpr int32_t HistoryWidth = 171;
-    constexpr int32_t HistoryHeight = 100000 / HistoryWidth;
     constexpr int32_t HistoryShown = 222;
-    constexpr int32_t HistoryShownTop = HistoryHeight - HistoryShown;
+    constexpr int32_t HistoryShownTop = MCClassicMatch::HistoryHeight(HistoryWidth) - HistoryShown;
 
     /// <summary>The time limit's word with none (the game's string 0x37f, NONE) and the string's buffer.</summary>
     constexpr uint32_t NoTimeString = 0x37f;
     constexpr int NoTimeBuffer = 0xfe;
 
-    /// <summary>A light's status pictures: on a team, and blinking (two, swapped every half second).</summary>
-    constexpr std::string_view OnTeamLight = "art:logart/lsc_ph";
-    constexpr std::array<std::string_view, 2> BlinkLights = {"art:logart/lsc_pg", "art:logart/lsc_pg1"};
-    constexpr int32_t OnTeamStatus = 1;
-    constexpr int32_t BlinkStatus = 2;
+    /// <summary>MULTIPLAYER CHAT's tab's blink behind MATCH OPTIONS: a half second each way.</summary>
     constexpr uint32_t BlinkMs = 500;
 
     /// <summary>Release 12's RP spinners: a step, the first repeat's wait and the repeats' (MCLogSpinnerButton).</summary>
@@ -58,22 +53,13 @@ namespace
     constexpr size_t DescriptionLines = 11;
 
     /// <summary>
-    /// Release 12's chat box (MCLogChatInput) at (8, 299), 184 x 26: its line from 20 in, the first row 160 wide (the
-    /// TEAM button beside it), the rest 164 at a 11-pixel pitch; its caret a pixel after the text, three rows taller than
-    /// a line. The RP boxes' (MCLogTextObject) a pixel after their figure. Each flips every 530 ms from when its box
-    /// took the keys, hidden again by each key: release 12 drew its "on" in the box's black.
+    /// Release 12's chat box (MCLogChatInput) at (8, 299) (MCClassicMatch::MCChatBox). The RP boxes' (MCLogTextObject)
+    /// caret a pixel after their figure, flipped every 530 ms from when its box took the keys, hidden by each key.
     /// </summary>
     namespace MCTyping
     {
         constexpr int32_t BoxLeft = 8;
         constexpr int32_t BoxTop = 299;
-        constexpr int32_t BoxWidth = 184;
-        constexpr int32_t TextX = 0x14;
-        constexpr int32_t FirstCaretX = 0x15;
-        constexpr int32_t FirstRowWidth = BoxWidth - 0x18;
-        constexpr int32_t RowWidth = BoxWidth - TextX;
-        constexpr int32_t RowGap = 3;
-        constexpr int32_t TextTop = 1;
         constexpr uint32_t CaretBlinkMs = 530;
         constexpr std::array<int32_t, 2> PointsLeft = {271, 465};
     }
@@ -413,10 +399,34 @@ void MCRoomClassic::ShowTyping(MCRmlModel& model)
     const auto pointsAt = std::ranges::find(PointsIds, focusedId);
     const bool onPoints = pointsAt != PointsIds.end();
     const std::string pointsTyped = onPoints ? focused->GetAttribute<Rml::String>(ValueAttribute, "") : std::string();
-    const MCGuiFont& font = *WhiteFont;
     const uint32_t now = MCPort::Milliseconds();
 
-    // The keys moved: the new box's blink starts from now; an RP box let go hides its caret, the chat's stays.
+    // The chat's box: its rows and caret (the caret stays as it was when the keys move away, as release 12's did).
+    _Box.Place(BoxLeft, BoxTop, 0);
+
+    if (_Box.Update(focusedId == SayId, typed, now))
+    {
+        const MCGuiFont& font = *WhiteFont;
+        std::vector<MCRun> runs;
+
+        for (const MCClassicMatch::MCChatBox::MCRow& row : _Box.Rows())
+        {
+            runs.push_back(MCRun{.X = row.X,
+                                 .Y = row.Y,
+                                 .Family = MCRmlGameFonts::FamilyOf(font),
+                                 .Height = font.Height(),
+                                 .Shown = font.Height(),
+                                 .Text = MCChatView::AsUtf8(row.Text)});
+        }
+
+        Keep(model, "c_say_runs", _SayRuns, std::move(runs));
+    }
+
+    Keep(model, "c_chat_caret_on", _ChatCaretOn, _Box.CaretOn());
+    Keep(model, "c_chat_caret_x", _ChatCaretX, _Box.CaretX());
+    Keep(model, "c_chat_caret_y", _ChatCaretY, _Box.CaretY());
+
+    // An RP box's caret: the keys moved to it, its blink starts from now; let go, it hides.
     if (focusedId != _FocusedId)
     {
         _FocusedId = focusedId;
@@ -426,83 +436,21 @@ void MCRoomClassic::ShowTyping(MCRmlModel& model)
         _PointsTyped = pointsTyped;
     }
 
-    // A key typed hides the box's caret, its blink's ticks running on (release 12's RestartBlink).
+    // A key typed hides it, its blink's ticks running on (release 12's RestartBlink); each tick flips it.
     if (onPoints && pointsTyped != _PointsTyped)
     {
         _PointsTyped = pointsTyped;
         _PointsCaret = false;
     }
 
-    if (typed != _Typed)
-    {
-        _TypedIn = true;
-        _Typed = typed;
-        _ChatCaret = false;
-
-        // The line's rows: the first as far as fits beside TEAM, the rest broken at spaces.
-        std::vector<MCRun> runs;
-        std::string_view line = _Typed;
-        int32_t rowTop = BoxTop + TextTop;
-        const auto write = [&runs, &font](int32_t y, std::string_view text)
-        {
-            runs.push_back(MCRun{.X = BoxLeft + TextX,
-                                 .Y = y,
-                                 .Family = MCRmlGameFonts::FamilyOf(font),
-                                 .Height = font.Height(),
-                                 .Shown = font.Height(),
-                                 .Text = MCChatView::AsUtf8(text)});
-        };
-
-        if (!line.empty())
-        {
-            int32_t fits = font.CharactersToWidth(line, FirstRowWidth, false);
-
-            while (fits > 0 && std::cmp_less(fits, line.size()))
-            {
-                write(rowTop, line.substr(0, static_cast<size_t>(fits)));
-                line.remove_prefix(static_cast<size_t>(fits));
-                fits = font.CharactersToWidth(line, RowWidth, true);
-                rowTop += RowGap + font.Height();
-            }
-
-            write(rowTop, line);
-        }
-
-        Keep(model, "c_say_runs", _SayRuns, std::move(runs));
-    }
-
-    // The box with the keys blinks: each tick flips its caret.
-    if (focusedId == SayId || onPoints)
+    if (onPoints)
     {
         const uint32_t ticks = (now - _FocusFrom) / CaretBlinkMs;
-        bool& caret = onPoints ? _PointsCaret : _ChatCaret;
-        caret = (ticks - _Ticks) % 2 == 1 ? !caret : caret;
+        _PointsCaret = (ticks - _Ticks) % 2 == 1 ? !_PointsCaret : _PointsCaret;
         _Ticks = ticks;
     }
 
-    // The chat's caret after the line's last row (release 12 measured its rows without breaking at spaces).
-    std::string_view line = _Typed;
-    int32_t x = _TypedIn ? TextX : FirstCaretX;
-    int32_t y = 0;
-
-    if (!line.empty())
-    {
-        int32_t fits = font.CharactersToWidth(line, FirstRowWidth, false);
-
-        while (fits > 0 && std::cmp_less(fits, line.size()))
-        {
-            line.remove_prefix(static_cast<size_t>(fits));
-            fits = font.CharactersToWidth(line, RowWidth, false);
-            y += font.Height() + RowGap;
-        }
-
-        x = font.Width(line) + TextX + 1;
-    }
-
-    Keep(model, "c_chat_caret_on", _ChatCaretOn, _ChatCaret);
-    Keep(model, "c_chat_caret_x", _ChatCaretX, BoxLeft + x);
-    Keep(model, "c_chat_caret_y", _ChatCaretY, BoxTop + y);
-    // An RP box's after its figure.
+    // A pixel after its figure.
     const size_t pointsBox = onPoints ? static_cast<size_t>(pointsAt - PointsIds.begin()) : 0;
     Keep(model, "c_points_caret_on", _PointsCaretOn, onPoints && _PointsCaret);
     Keep(model, "c_points_caret_x", _PointsCaretX, PointsLeft[pointsBox] + LgWhiteFont->Width(_PointsTyped) + 1);
@@ -512,33 +460,8 @@ void MCRoomClassic::ShowTop(MCRmlModel& model, const std::vector<MCRoomModel::MC
 {
     Keep(model, "c_clock", _Clock, MCPort::StrTime());
 
-    // A light a player, by id: lit while on a team; blinking once the player checked in (release 12's MCSessionScreen
-    // and MCMPPlayerLights).
-    const std::shared_ptr<MCMPPlayerLights> lights = GlobalLog()->PlayerLights;
-    std::vector<MCLight> shown;
-
-    for (const MCRoomModel::MCPlayer& player : players)
-    {
-        const auto status = [&lights, &player]
-        {
-            if (lights == nullptr)
-            {
-                return 0;
-            }
-
-            const auto light = std::ranges::find(lights->PlayerIDs, player.Id);
-            return light != lights->PlayerIDs.end()
-                       ? lights->PlayerStatus[static_cast<size_t>(light - lights->PlayerIDs.begin())]
-                       : 0;
-        }();
-        const std::string_view picture =
-            status == BlinkStatus ? BlinkLights[(MCPort::Milliseconds() / BlinkMs) % BlinkLights.size()]
-            : player.Team != MCRoomModel::NoTeam || status == OnTeamStatus ? OnTeamLight
-                                                                           : std::string_view();
-        shown.push_back(MCLight{.Number = static_cast<int>(shown.size()) + 1, .Status = std::string(picture)});
-    }
-
-    Keep(model, "c_lights", _Lights, std::move(shown));
+    // Release 12's MCSessionScreen and MCMPPlayerLights.
+    Keep(model, "c_lights", _Lights, MCClassicMatch::Lights(players));
 }
 
 void MCRoomClassic::ShowNames(MCRmlModel& model, const std::vector<MCRoomModel::MCPlayer>& players)
@@ -684,47 +607,17 @@ void MCRoomClassic::ShowFoot(MCRmlModel& model, const MCFoot& foot)
 
 std::vector<MCRoomClassic::MCRun> MCRoomClassic::ChatRuns(const MCLogChat& chat)
 {
-    MCSmuti& formatter = GuiSystem().TextFormatter;
     std::vector<MCRun> runs;
-    // Each line's strip as release 12 measured it when the line came (MCLogChat::AddLine: no port), stacked up from the
-    // history's bottom; its text written into its strip, nothing of it below the strip's end.
-    int32_t moved = 0;
 
-    for (size_t at = chat.Lines.size(); at-- > 0;)
+    for (const MCClassicMatch::MCHistoryRun& piece : MCClassicMatch::HistoryRuns(chat, HistoryWidth, HistoryShownTop))
     {
-        const std::string& text = chat.Lines[at].Text;
-        const int32_t used = formatter.Process(text, std::nullopt, HistoryWidth, 0);
-        const int32_t bottom = HistoryHeight - 1 - moved;
-        const int32_t top = bottom - used;
-        moved += used;
-
-        if (bottom < HistoryShownTop)
-        {
-            break;
-        }
-
-        std::vector<MCSmuti::MCRun> written;
-        formatter.Runs = written;
-        formatter.Process(text, std::nullopt, HistoryWidth, top);
-        formatter.Runs.reset();
-
-        for (const MCSmuti::MCRun& run : written)
-        {
-            const int32_t height = run.Font != nullptr ? run.Font->Height() : 0;
-            const int32_t shown = std::min(height, bottom - run.Y + 1);
-
-            if (run.Font == nullptr || shown <= 0 || run.Y + height <= HistoryShownTop)
-            {
-                continue;
-            }
-
-            runs.push_back(MCRun{.X = run.X,
-                                 .Y = run.Y - HistoryShownTop,
-                                 .Family = MCRmlGameFonts::FamilyOf(*run.Font),
-                                 .Height = height,
-                                 .Shown = shown,
-                                 .Text = MCChatView::AsUtf8(run.Text)});
-        }
+        const MCSmuti::MCRun& run = piece.Run;
+        runs.push_back(MCRun{.X = run.X,
+                             .Y = run.Y - HistoryShownTop,
+                             .Family = MCRmlGameFonts::FamilyOf(*run.Font),
+                             .Height = run.Font->Height(),
+                             .Shown = piece.Shown,
+                             .Text = MCChatView::AsUtf8(run.Text)});
     }
 
     return runs;

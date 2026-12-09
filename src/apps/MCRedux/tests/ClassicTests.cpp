@@ -3,15 +3,21 @@
 #include "MCTestGuest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "gui/MCScreenChange.h"
 #include "iface/MCInterfaceTypes.h"
+#include "lib/MCFile.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignClassic.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCChatView.h"
+#include "logistics/MCLogChat.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCRoomClassic.h"
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCUnitLimits.h"
+#include "main/MCGamePaths.h"
 #include "main/MCLogistics.h"
+#include "network/MCGameDataHash.h"
 #include "network/MCMultiPlayer.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
@@ -41,6 +47,11 @@ namespace
     constexpr std::string_view ClassicRoomAddress = "127.0.0.1:29121";
     /// <summary>The remade room's test's host address under CLASSIC (its own port too).</summary>
     constexpr std::string_view RemadeRoomAddress = "127.0.0.1:29123";
+    /// <summary>The CLASSIC match's test's host address, its mission, and the teams its players are put on.</summary>
+    constexpr std::string_view ClassicMatchAddress = "127.0.0.1:29127";
+    constexpr std::string_view ClassicMatchMission = "ARENA";
+    constexpr int8_t HostTeam = 1;
+    constexpr int8_t GuestTeam = 2;
     /// <summary>The remade room's document, and a picture of the remade screens', of a map and of 1998's.</summary>
     constexpr std::string_view RemadeRoomDocument = "room.rml";
     constexpr std::string_view RemadePicture = "art/main_menu.png";
@@ -78,15 +89,96 @@ namespace
         return {size.x, size.y};
     }
 
-    /// <summary>A point of CLASSIC's 640x480 stage, the middle of its pixel, in the window's pixels.</summary>
-    std::pair<float, float> OnStage(int32_t x, int32_t y)
+    /// <summary>
+    /// How much wider than 640 CLASSIC's campaign stage is now (a page in a window wider than 4:3), 0 on any other
+    /// screen.
+    /// </summary>
+    int32_t StageExtra()
+    {
+        const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
+
+        if (!screen.has_value())
+        {
+            return 0;
+        }
+
+        const MCOptionalRef<MCCampaignClassic> classic = screen->get().Classic();
+        return classic.has_value() ? classic->get().Extra() : 0;
+    }
+
+    /// <summary>
+    /// Where CLASSIC's campaign page puts its right part (1998's right of x 0xd2, below the bar's row) now: its left on
+    /// the stage and its scale (more than 1 on PURCHASING and the 'MECH BAY past 16:9), and the rows of 1998's it cuts
+    /// off at the stage's bottom; 1998's on any other screen.
+    /// </summary>
+    struct MCPanePlace
+    {
+        int32_t Left = MCClassicParts::PaneLeft;
+        double Scale = 1.0;
+        int32_t Cut = 0;
+    };
+
+    MCPanePlace PanePlace()
+    {
+        const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
+
+        if (!screen.has_value())
+        {
+            return {};
+        }
+
+        const MCOptionalRef<MCCampaignClassic> classic = screen->get().Classic();
+        return classic.has_value() ? MCPanePlace{.Left = classic->get().PaneLeft(),
+                                                 .Scale = classic->get().PaneScale(),
+                                                 .Cut = classic->get().PaneCut()}
+                                   : MCPanePlace{};
+    }
+
+    /// <summary>
+    /// Where a wide campaign page moves a point of release 12's 640x480 screen: its left column's own (left of its panes'
+    /// columns) stays, the rest moves right by the left column's extra width; its right part's (right of
+    /// MCClassicParts::PaneLeft, below the bar's row) is drawn larger past 16:9 on PURCHASING and the 'MECH BAY.
+    /// </summary>
+    constexpr int32_t WideSplit = 176;
+
+    /// <summary>A point <paramref name="y"/> of release 12's right part kept above where a wide stage cuts it off.</summary>
+    int32_t AbovePaneCut(int32_t y)
+    {
+        constexpr int32_t Margin = 8;
+        return std::min(y, MCRmlClassic::ScreenHeight - PanePlace().Cut - Margin);
+    }
+
+    /// <summary>
+    /// A point of CLASSIC's 640x480 stage, the middle of its pixel, in the window's pixels; with
+    /// <paramref name="centred"/>, a point of a box a wide stage centres (the purchase dialog, the message box).
+    /// </summary>
+    std::pair<float, float> OnStage(int32_t x, int32_t y, bool centred = false)
     {
         const auto [width, height] = WindowPixels();
-        const MCRmlClassic::MCView view = MCRmlClassic::ViewOf(width, height);
-        return {static_cast<float>(view.X) + (static_cast<float>(x) + 0.5f) * static_cast<float>(view.Width) /
-                                                 static_cast<float>(MCRmlClassic::ScreenWidth),
-                static_cast<float>(view.Y) + (static_cast<float>(y) + 0.5f) * static_cast<float>(view.Height) /
-                                                 static_cast<float>(MCRmlClassic::ScreenHeight)};
+        const int32_t extra = StageExtra();
+        const int32_t stageWidth = MCRmlClassic::ScreenWidth + extra;
+        const MCPanePlace pane = PanePlace();
+        // The pixel's middle on the stage.
+        double stageX = static_cast<double>(x) + 0.5;
+        double stageY = static_cast<double>(y) + 0.5;
+
+        if (centred)
+        {
+            stageX += extra / 2;
+        }
+        else if (x >= MCClassicParts::PaneLeft && y >= MCClassicParts::PaneTop)
+        {
+            stageX = pane.Left + (stageX - MCClassicParts::PaneLeft) * pane.Scale;
+            stageY = MCClassicParts::PaneTop + (stageY - MCClassicParts::PaneTop) * pane.Scale;
+        }
+        else if (x >= WideSplit)
+        {
+            stageX += pane.Left - MCClassicParts::PaneLeft;
+        }
+
+        const MCRmlClassic::MCView view = MCRmlClassic::ViewOf(width, height, stageWidth);
+        return {static_cast<float>(view.X + stageX * view.Width / stageWidth),
+                static_cast<float>(view.Y + stageY * view.Height / MCRmlClassic::ScreenHeight)};
     }
 
     void StageMove(int32_t x, int32_t y)
@@ -95,9 +187,9 @@ namespace
         PixelMove(px, py, Frame);
     }
 
-    void StageClick(int32_t x, int32_t y)
+    void StageClick(int32_t x, int32_t y, bool centred = false)
     {
-        const auto [px, py] = OnStage(x, y);
+        const auto [px, py] = OnStage(x, y, centred);
         PixelMove(px, py, Frame);
         PixelButton(LeftButton, true, px, py, Frame);
         PixelButton(LeftButton, false, px, py, Frame);
@@ -435,18 +527,19 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages throug
              StageClick(100, 60);
          }},
         {22, "purchase, buy drag", [] { DragToInventory(); }},
-        {23, "purchase, quantity up", [] { StageClick(378, 249); }},
-        {24, "purchase, accept", [] { StageClick(316, 299); }},
+        {23, "purchase, quantity up", [] { StageClick(378, 249, true); }},
+        {24, "purchase, accept", [] { StageClick(316, 299, true); }},
         {25, "purchase, inventory row", [] { StageClick(100, 120); }},
         {26, "purchase, variant", [] { StageClick(393, 32); }},
-        {27, "purchase, scroll", [] { StageClick(631, 474); }},
+        // The store's column's down arrow, its bottom where a wide stage cuts the pane off past 16:9.
+        {27, "purchase, scroll", [] { StageClick(631, 474 - PanePlace().Cut); }},
         {28, "purchase, too poor",
          []
          {
              ResourcePoints = 0;
              DragToInventory();
          }},
-        {29, "purchase, message ok", [] { StageClick(366, 283); }},
+        {29, "purchase, message ok", [] { StageClick(366, 283, true); }},
         {30, "purchase, inventory info", [] { StageClick(60, 165); }},
         {31, "purchase, pilots tab", [] { StageClick(202, 180); }},
         {32, "purchase, components tab",
@@ -456,10 +549,10 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages throug
              StageClick(202, 265);
          }},
         {33, "purchase, component drag", [] { DragToInventory(); }},
-        {34, "purchase, component accept", [] { StageClick(316, 299); }},
+        {34, "purchase, component accept", [] { StageClick(316, 299, true); }},
         {35, "purchase, vehicles tab", [] { StageClick(202, 335); }},
         {36, "purchase, vehicle drag", [] { DragToInventory(); }},
-        {37, "purchase, vehicle accept", [] { StageClick(316, 299); }},
+        {37, "purchase, vehicle accept", [] { StageClick(316, 299, true); }},
         {38, "purchase, mechs tab", [] { StageClick(202, 125); }},
         {39, "repair again", [] { StageClick(100, 78); }},
         {40, "repair, payload", [] { StageClick(560, 60); }},
@@ -474,7 +567,7 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages throug
         {49, "repair, vehicles tab", [] { StageClick(202, 335); }},
         {50, "repair, mechs tab", [] { StageClick(202, 125); }},
         {51, "repair, mech row info", [] { StageMove(100, 140); }},
-        {52, "repair, mech into force", [] { StageDrag(100, 140, 300, 300, LogisticsDragFrames); }},
+        {52, "repair, mech into force", [] { StageDrag(100, 140, 300, AbovePaneCut(300), LogisticsDragFrames); }},
         {53, "repair, select first", [] { StageClick(300, 60); }},
         {54, "repair, mech out", [] { StageDrag(260, 170, 100, 200, LogisticsDragFrames); }},
         {55, "repair, weapon list scroll", [] { StageClick(560, 125); }},
@@ -509,4 +602,123 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages throug
     }
 
     MCCampaignMenu::AutoPlaysVideo = false;
+}
+
+namespace
+{
+    /// <summary>Whether the chat's last line holds <paramref name="words"/>.</summary>
+    bool ChatEndsWith(std::string_view words)
+    {
+        const std::vector<MCChatView::MCLine> lines = MCChatView::Read(*GlobalLog()->Chat);
+        return !lines.empty() && lines.back().Text.find(words) != std::string::npos;
+    }
+
+    /// <summary>CLASSIC's pages on the campaign screen shown.</summary>
+    MCCampaignClassic& ClassicPages()
+    {
+        REQUIRE(MCCampaignMenu::Screen().has_value());
+        const MCOptionalRef<MCCampaignClassic> classic = MCCampaignMenu::Screen()->get().Classic();
+        REQUIRE(classic.has_value());
+        return classic->get();
+    }
+}
+
+/// <summary>
+/// Port-only (CLASSIC; you, 9 Dec: "Map out what you need to do then do it"): a match's campaign pages are release
+/// 12's too: BRIEFING opens on its chat (its operation tab), a line typed in its box sent on Enter, TEAM pressed in; a
+/// line coming while the mission's tab or another page shows is unread (the chat's tab, or BRIEFING's button, blinks)
+/// until the chat shows again; the bar's exit asks release 12's question in its message box. With --classic-shots
+/// &lt;folder&gt;, each step shot at --window with --hd-pack's HD art.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match's CLASSIC BRIEFING shows its chat on the operation tab, and lines unread blink")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    MCTestGuest::HostFromLan(std::string(ClassicMatchAddress), "COMMANDER", "COMMANDER'S GAME", 4);
+    Settle();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    const uint32_t sameData = MCMissionDataHash(GamePath(SavePath, ClassicMatchMission, ".mpk"));
+    REQUIRE(sameData != 0);
+    Guest ann("ANN", MCMatchRule::Supported);
+    REQUIRE(ann.Join(*manager.DirectPlay, ClassicMatchAddress));
+    REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(ann.Id()) && ann.SessionScreens() == 1; }));
+    REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, ann.Id()));
+    ann.AnswerFiles(sameData);
+    MCRoomModel& room = GlobalLog()->Room;
+    room.AssignPlayer(manager.MyPlayerID, HostTeam, 0, false);
+    room.AssignPlayer(ann.Id(), GuestTeam, 0, false);
+    room.LoadMission(std::string(ClassicMatchMission));
+    REQUIRE(SettleUntil([&] { return ann.MissionsLoaded() == 1 && MCTestGuest::DialogText().empty(); }));
+    Settle();
+    const MCGuiHandle<MCRoomScreen> roomScreen = RoomScreen();
+    REQUIRE(roomScreen);
+    REQUIRE(roomScreen->Seen().CanBegin);
+    roomScreen->PressBegin();
+    REQUIRE(SettleUntil([] { return MCCampaignMenu::Shown() && !MCScreenChange::Running(); }));
+    Settle();
+
+    // BRIEFING's CLASSIC page, on its chat.
+    MCCampaignScreen& screen = MCCampaignMenu::Screen()->get();
+    CHECK_EQ(screen.DocumentPath(), std::string(MCCampaignClassic::Document));
+    CHECK(ClassicPages().ChatOpen());
+    SetWindowAndArt();
+    Settle();
+    Shoot("match00 briefing, its chat");
+
+    // ANN's line comes while the chat shows: read.
+    ann.SendChat(manager.MyPlayerID, "Hold the ridge", std::nullopt);
+    REQUIRE(SettleUntil([] { return ChatEndsWith("Hold the ridge"); }));
+    CHECK(!MCChatView::Unread());
+    Shoot("match01 a line comes");
+
+    // A line typed in the box and sent on Enter; TEAM pressed in.
+    constexpr int32_t SayX = 60;
+    constexpr int32_t SayY = 310;
+    StageClick(SayX, SayY);
+    MCTestGuest::RealType("On my way");
+    Settle();
+    Shoot("match02 a line typed");
+    RealKey(SDL_SCANCODE_RETURN);
+    REQUIRE(SettleUntil([] { return ChatEndsWith("On my way"); }));
+    Shoot("match03 the line sent");
+    constexpr int32_t TeamX = 13;
+    StageClick(TeamX, SayY);
+    Settle();
+    Shoot("match04 TEAM pressed in");
+
+    // The mission's tab: a line coming is unread, the chat's tab blinking.
+    constexpr int32_t MissionTabX = 0xc8;
+    constexpr int32_t MissionTabY = 0x110;
+    StageClick(MissionTabX, MissionTabY);
+    Settle();
+    CHECK(!ClassicPages().ChatOpen());
+    ann.SendChat(manager.MyPlayerID, "Contact north", std::nullopt);
+    REQUIRE(SettleUntil([] { return ChatEndsWith("Contact north"); }));
+    CHECK(MCChatView::Unread());
+    Shoot("match05 the mission's tab, a line unread");
+
+    // PURCHASING: still unread, BRIEFING's button blinking; back on BRIEFING, the chat shows and it's read.
+    screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    Settle();
+    CHECK(MCChatView::Unread());
+    Shoot("match06 purchasing, a line unread");
+    screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
+    Settle();
+    CHECK(ClassicPages().ChatOpen());
+    CHECK(!MCChatView::Unread());
+
+    // The bar's exit: release 12's question.
+    constexpr int32_t ExitX = 100;
+    constexpr int32_t ExitY = 24;
+    StageClick(ExitX, ExitY);
+    Settle();
+    Shoot("match07 the exit's question");
+    CHECK(MCCampaignMenu::Shown());
 }

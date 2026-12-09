@@ -15,6 +15,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 class MCLogMech;
@@ -37,20 +38,40 @@ public:
     void OnHide();
     /// <summary>Release 12's SetUp*Inv(true, true) alone: a test's step.</summary>
     void ShowInventory(MCTab tab);
+    /// <summary>
+    /// Port-only: the page on tab <paramref name="tab"/> as a press of it shows it, its lists from the top, the
+    /// logistics' tab left as it is: a copy's (what the page would show, its lists' sizes made ahead).
+    /// </summary>
+    void ShowAsOn(MCTab tab);
     /// <summary>A mouse event at a point of the 640x480 screen (MCCampaignClassic's kinds).</summary>
     void Mouse(int kind, int x, int y, int button);
     /// <summary>The held arrows' 200 ms repeats.</summary>
     void Frame();
 
-    /// <summary>The page's own picture with the inventory's header and box.</summary>
+    /// <summary>
+    /// Port-only: whether a knob, the force's column or a weapon list's holds the mouse's press (the mouse kept in the
+    /// force's terms).
+    /// </summary>
+    bool HoldsPane() const;
+
+    /// <summary>The page's own picture with the inventory's header and box, on the stage.</summary>
     void PaintLook(MCPainter& painter) const;
+    /// <summary>Port-only: the page's picture's right part, under the force (in 1998's places).</summary>
+    static void PaintPaneLook(MCPainter& pane);
     void PaintInventory(MCPainter& painter) { _Inventory.PaintList(painter); }
     /// <summary>
-    /// The force's pane: its emblem (<paramref name="emblemShift"/> pixels right: the slide's picture of it, release
-    /// 12's PaneSlide), the rows, its column.
+    /// The force's pane in 1998's places: its emblem (<paramref name="emblemShift"/> pixels right: the slide's picture of
+    /// it, release 12's PaneSlide), the rows, its column (as tall as a wide stage leaves it).
     /// </summary>
     void PaintPane(MCPainter& painter, int emblemShift = 0);
     void PaintIcon(MCPainter& painter);
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no late read): what the page can draw: its pictures, the inventory's
+    /// (MCClassicInventory::PaintAll), the force's pane with every row (none cut by the view), each picked and not, its
+    /// buttons held and its MechWarrior carried off, each fitted part's carried icon, painted on
+    /// <paramref name="painter"/> (scratch: what the pages read ahead).
+    /// </summary>
+    void PaintAll(MCPainter& painter) const;
 
 private:
     /// <summary>A force row's unit: a 'Mech, or a vehicle.</summary>
@@ -126,7 +147,14 @@ private:
     /// </summary>
     std::optional<MCUnit> UnitAt(int x, int y, bool press, int& top) const;
     /// <summary>Whether a drop at a point is inside the force's pane (release 12's OverPaneInside).</summary>
-    static bool OverUnits(int x, int y);
+    bool OverUnits(int x, int y) const;
+    /// <summary>
+    /// Port-only: a stage point's x as 1998's page right of its left column has it (that part moved right on a wide
+    /// stage).
+    /// </summary>
+    int PaneX(int x) const;
+    /// <summary>Port-only: the force's pane's height as shown (1998's, less what a stage wider than 16:9 cuts off).</summary>
+    int UnitsPaneHeight() const;
     /// <summary>The force's 'Mech whose row a drop at <paramref name="y"/> lands on, if it's the picked one.</summary>
     std::shared_ptr<MCLogMech> PickedMechAt(int y) const;
     /// <summary>A 'Mech row's top on the screen as the force is scrolled.</summary>

@@ -7,20 +7,26 @@
 // page is a list of things drawn (logistics/MCClassicPainter, logistics/MCClassicParts) as release 12 painted it, made
 // from the game's state each frame; the mouse is read on the stage and routed as release 12's screens routed it (by
 // their own rectangles, to the part under it or to the page). The drop's rules are MCDeploy's, the screen's flow
-// MCCampaignScreen's.
+// MCCampaignScreen's. In a match, release 12's too: the chat on BRIEFING's operation tab (with TEAM, its line typed in
+// the document's box), the chat's tab or BRIEFING's button blinking while a line waits unread, the players' lights,
+// each lance's line to its drop zone, and its question before the match is left.
 
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCClassicMatch.h"
 #include "logistics/MCClassicPainter.h"
 #include "logistics/MCClassicParts.h"
 #include "logistics/MCMechBayClassic.h"
 #include "logistics/MCPurchaseClassic.h"
 #include "logistics/MCSmuti.h"
+#include "ui/MCRmlClassic.h"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class MCLogPart;
@@ -52,12 +58,36 @@ public:
     bool Back();
     /// <summary>A key on the page: Return is the message box's OK and PURCHASING's dialog's ACCEPT; whether it took it.</summary>
     bool OnKey(int key);
+    /// <summary>Release 12's two-button message box (its CheckExit's): <paramref name="ok"/> done on its OK.</summary>
+    void Ask(std::string text, std::function<void()> ok);
+    /// <summary>Whether a match's chat shows (BRIEFING on its operation tab): lines coming then aren't unread.</summary>
+    bool ChatOpen() const;
+    /// <summary>A line sent from the chat's box: to the team while TEAM is pressed in (release 12's MCLogChatInput).</summary>
+    void Said(const std::string& line);
     /// <summary>Release 12's SetUp*Inv(true, true) on PURCHASING or the 'MECH BAY alone: its logistics test's steps.</summary>
     void ShowInventory(MCClassicInventory::MCTab tab);
     /// <summary>The values as the campaign stands, the model told of those that changed.</summary>
     void Show(MCRmlModel& model);
     /// <summary>Whether a slide between pages shows (until the first frame drawn after its quarter-second).</summary>
     bool Sliding() const { return _Slide.has_value(); }
+    /// <summary>How much wider than 640 the stage is as last shown (a window wider than 4:3).</summary>
+    int Extra() const override { return _Extra; }
+    int LeftExtra() const override;
+    int PaneCut() const override;
+    std::pair<int, int> StageMouse() const override { return {_MouseX, _MouseY}; }
+    /// <summary>
+    /// Port-only: where the page's right part (1998's right of x 0xd2, below the bar's row) begins on the stage, and the
+    /// scale it's drawn at (more than 1 on PURCHASING and the 'MECH BAY past 16:9).
+    /// </summary>
+    int PaneLeft() const;
+    double PaneScale() const;
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no late read): every picture PURCHASING and the 'MECH BAY can draw, as the pages stood
+    /// when one last showed (each page's PaintAll: every tab's rows, the store's variants, the force's rows each way,
+    /// the dialogs, the message box), which the screen reads ahead (MCCampaignScreen::LaterPictures) and a press of
+    /// the bar waits for.
+    /// </summary>
+    const std::vector<std::string>& PagesPictures() const { return _PagesPictures; }
 
 private:
     /// <summary>A unit carried from READY AREA or a slot (release 12's MCDragIcon), and the icon's top left.</summary>
@@ -77,6 +107,7 @@ private:
         Mission,
         Ready,
         Box,
+        Chat,
     };
 
     /// <summary>
@@ -137,10 +168,60 @@ private:
     /// <summary>The box closed by its OK (the refit question's stripping what it lists), or its CANCEL.</summary>
     void CloseMessage(bool ok);
     void MessageMouse(int kind, int x, int y, int button);
-    void PaintMessage(MCPainter& painter) const;
+    void PaintMessage(MCPainter& painter, const MCMessage& message) const;
+    /// <summary>PURCHASING's or the 'MECH BAY's parts as painted: the page's look, the inventory, the pane, the icon.</summary>
+    struct MCPagePainted
+    {
+        std::vector<MCDrawn> Look;
+        std::vector<MCDrawn> PaneLook;
+        std::vector<MCDrawn> Inventory;
+        std::vector<MCDrawn> Pane;
+        std::vector<MCDrawn> Icon;
+    };
+
+    template <typename T> static MCPagePainted PaintPage(T& page);
     /// <summary>PURCHASING's or the 'MECH BAY's parts painted: the page's look, the inventory, the pane, the icon.</summary>
     template <typename T> void PaintInventoryPage(MCRmlModel& model, T& page);
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no late read): <see cref="PagesPictures"/> listed afresh, those new read ahead.
+    /// </summary>
+    void ListPagesPictures();
+    /// <summary>
+    /// Port-only: the lists PURCHASING and the 'MECH BAY show (their inventory, their pane, a slide between pages) made
+    /// as long as their pages show them on any tab (copies painted), at the campaign's set-up in the change's dark, so a
+    /// page's first show, or a slide's, makes none of their rows (RmlUi's making of a list's rows: PURCHASING's first
+    /// show 12 to 23 ms more on the M4 Pro at 1920x1080; all at the set-up, 80 ms; a few a frame, a list's whole update
+    /// each frame).
+    /// </summary>
+    void GrowLists();
+    /// <summary>
+    /// Port-only: a painter in 1998's places onto <paramref name="drawn"/>, a list in the right part's own element
+    /// (campaign.rml's pane, its top left 1998's (0xd2, 0xe), drawn larger past 16:9).
+    /// </summary>
+    static MCPainter PanePainter(std::vector<MCDrawn>& drawn);
+    /// <summary>Port-only: PURCHASING's and the 'MECH BAY's right part's place and scale for the stage as it is now.</summary>
+    void PlacePane();
+    /// <summary>
+    /// Port-only: a stage point as PURCHASING and the 'MECH BAY take it: in their right part drawn larger past 16:9 (or
+    /// anywhere while <paramref name="held"/> holds a column or knob there), its 1998 point moved right by the left
+    /// column's extra width, as at 16:9; elsewhere the stage's.
+    /// </summary>
+    std::pair<int, int> PagePoint(int x, int y, bool held) const;
 
+    /// <summary>The mission's text formatted for its pane as wide as the page now makes it (release 12's MissionTextPort).</summary>
+    void WrapMission();
+    /// <summary>
+    /// BRIEFING's picture (lsbbk00) on a stage <see cref="_Extra"/> wider than 640: each band across it drawn to a
+    /// column of the left part, that column's slice repeated across the extra width, the rest of the band after it.
+    /// </summary>
+    void PaintBackground(MCPainter& painter) const;
+    /// <summary>
+    /// The operation's art and video: release 12's 176 x 132 at 640, as large as a wider mission pane holds (its shape
+    /// and margins kept), centred in it.
+    /// </summary>
+    MCRmlClassic::MCView OperationView() const;
+    /// <summary>READY AREA's tiles across: release 12's three, more as the pane is wider.</summary>
+    int ReadyColumnCount() const;
     void BriefingSetUp();
     /// <summary>A unit carried in BRIEFING put back where it was lifted from (MCDeploy::Unlift), the carry ended.</summary>
     void PutCarryBack();
@@ -163,17 +244,60 @@ private:
     void PaintBar(MCPainter& painter) const;
     /// <summary>BRIEFING's own (release 12's PaintLook): its picture and what's on it, the unit box.</summary>
     void PaintBriefingLook(MCPainter& painter);
+    /// <summary>The mission's pane (on the mission's tab): its text scrolled in its view, its column.</summary>
+    void PaintMission(MCPainter& painter) const;
+    /// <summary>A match's chat window (release 12's MCLogChatWindow): its frame, history, column and box.</summary>
+    void PaintChat(MCPainter& painter) const;
+    /// <summary>The chat's history laid out again for new lines or a new width, its box's line and caret.</summary>
+    void FollowChat(MCRmlModel& model);
+    /// <summary>A match's lights along the bar's top (release 12's MCMPPlayerLightsView), right of the left column.</summary>
+    void PaintLights(MCPainter& painter) const;
+    /// <summary>A match's lances' lines to their drop zones on the map (release 12's DrawDropZoneMarker).</summary>
+    void PaintZoneMarks(MCPainter& right) const;
+    /// <summary>Whether a blinking chat button shows lit now (a line unread; release 12's quarter-second timers).</summary>
+    static bool ChatBlinkLit();
+    /// <summary>READY AREA: <paramref name="units"/>' tiles on the pane's black, its column.</summary>
+    void PaintReady(MCPainter& painter, const std::vector<std::shared_ptr<MCLogPart>>& units) const;
     void PaintBriefing(MCRmlModel& model);
     /// <summary>The slide from page <paramref name="from"/> to the one shown now, its sound played.</summary>
     void StartSlide(MCCampaignScreen::MCTab from);
-    /// <summary>The slide as it stands (none once its quarter-second is up).</summary>
-    void PaintSlide(MCPainter& painter);
+    /// <summary>
+    /// The slide as it stands (none once its quarter-second is up): onto <paramref name="painter"/> in the right part's
+    /// element; past 16:9, BRIEFING's picture onto <paramref name="stage"/>, on the stage under it.
+    /// </summary>
+    void PaintSlide(MCPainter& painter, MCPainter& stage);
     void PaintSlidePicture(MCPainter& painter, const MCSlidePicture& picture);
+    /// <summary>
+    /// BRIEFING's picture in a slide (release 12's BriefingSlide) on the stage, over the box <paramref name="width"/> x
+    /// <paramref name="height"/> at (<paramref name="x"/>, <paramref name="y"/>) wiped first.
+    /// </summary>
+    void PaintBriefingPicture(MCPainter& stage, int x, int y, int width, int height);
 
     MCCampaignScreen& _Screen;
     MCOptionalRef<MCRmlModel> _Model;
     MCCampaignScreen::MCTab _Page = MCCampaignScreen::MCTab::Briefing;
     int _PageShown = 0;
+    /// <summary>
+    /// Port-only: how much wider than 640 the stage is (each page fills a window wider than 4:3, its left column taking
+    /// the width, the rest moved right).
+    /// </summary>
+    int _Extra = 0;
+    int _StageWidth = MCRmlClassic::ScreenWidth;
+    /// <summary>
+    /// Port-only: PURCHASING's and the 'MECH BAY's right part: its left on the stage, its scale, the rows of 1998's it
+    /// cuts off at the stage's bottom, its element's transform and height (in 1998's rows) as shown.
+    /// </summary>
+    int _PaneLeft = MCClassicParts::PaneLeft;
+    double _PaneScale = 1.0;
+    int _PaneCut = 0;
+    std::string _PaneTransform;
+    std::string _PaneHeightShown;
+    int _BoxFadeLeft = 0;
+    int _VideoLeft = 0;
+    int _VideoTop = 0;
+    int _VideoWidth = 0;
+    /// <summary>The extra width the mission's text was last formatted for.</summary>
+    int _WrappedExtra = -1;
 
     // The bar.
     std::optional<int> _Lit;
@@ -205,6 +329,22 @@ private:
     uint64_t _RepeatAt = 0;
     int _MouseX = 0;
     int _MouseY = 0;
+    /// <summary>Port-only: the wheel's turn not yet a whole part of a notch (MCClassicParts::WheelParts).</summary>
+    float _WheelTurn = 0.0f;
+    /// <summary>
+    /// A match's chat on BRIEFING: its history's column, its lines laid out (and the chat's lines, clears and the
+    /// history's width they were laid out for), its box's line and caret, TEAM pressed in and under the mouse; whether
+    /// the document's box shows, and its width. The lights as last shown (pointing at one names its player).
+    /// </summary>
+    MCClassicParts::MCScroll _ChatScroll;
+    std::vector<MCClassicMatch::MCHistoryRun> _ChatRuns;
+    std::optional<std::array<size_t, 3>> _ChatFrom;
+    MCClassicMatch::MCChatBox _Box;
+    bool _TeamChat = false;
+    bool _TeamLit = false;
+    bool _ChatOn = false;
+    int _SayWidth = 0;
+    std::vector<MCClassicMatch::MCLight> _Lights;
     bool _LaunchPressed = false;
 
     // PURCHASING, the 'MECH BAY, and the message box over every page.
@@ -212,6 +352,9 @@ private:
     MCMechBayClassic _MechBay{*this};
     std::optional<MCMessage> _Message;
     std::optional<MCSlide> _Slide;
+    /// <summary>The page a press of the bar left, until the page it pressed shows (the screen may wait for its pictures).</summary>
+    std::optional<MCCampaignScreen::MCTab> _SlideFrom;
+    std::vector<std::string> _PagesPictures;
 
     // What the document draws (each a part of the page, in release 12's draw order).
     int _PageModel = 0;
@@ -224,8 +367,15 @@ private:
     bool _MovieShown = false;
     int _MovieHeight = 0;
     std::vector<MCDrawn> _InventoryDrawn;
+    /// <summary>The page's picture's right part, in the right part's element under its pane.</summary>
+    std::vector<MCDrawn> _PaneDrawn;
     std::vector<MCDrawn> _StoreDrawn;
     std::vector<MCDrawn> _Icon;
+    /// <summary>
+    /// Port-only: past 16:9, BRIEFING's picture in a slide to or from it, on the stage (unscaled) under the slide's
+    /// element.
+    /// </summary>
+    std::vector<MCDrawn> _SlideStageDrawn;
     /// <summary>The slide between pages (release 12's wipe, depth 100: over the pages, under the dialogs).</summary>
     std::vector<MCDrawn> _SlideDrawn;
     /// <summary>The dialogs: PURCHASING's purchase dialog, then the message box.</summary>

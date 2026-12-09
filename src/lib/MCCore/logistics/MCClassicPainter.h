@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,6 +41,15 @@ struct MCDrawn
     /// <summary>Words' font family (<c>mc-green</c>) and the words.</summary>
     std::string Family;
     std::string Text;
+    /// <summary>
+    /// Port-only: the inline styles the document gives its box, its picture and its words, made from the rest
+    /// (<see cref="MCPainter::Style"/>), each one bound value: RmlUi keeps a view for each value a list's row names, each
+    /// listed under the list's name, and a list's new rows, each naming a dozen and more, were slow to make in a list of
+    /// hundreds (PURCHASING's first show: 0.2 s).
+    /// </summary>
+    std::string BoxStyle;
+    std::string PictureStyle;
+    std::string TextStyle;
 
     bool operator==(const MCDrawn&) const = default;
 };
@@ -69,7 +79,7 @@ public:
 
     /// <summary>A box <paramref name="width"/> x <paramref name="height"/> filled in palette entry <paramref name="colour"/>.</summary>
     void Fill(int x, int y, int width, int height, uint8_t colour);
-    /// <summary>A line across or down from one end to the other, both drawn (VfxLineDraw's).</summary>
+    /// <summary>A line from one end to the other, both drawn, as VfxLineDraw drew it (slanted too).</summary>
     void Line(int x0, int y0, int x1, int y1, uint8_t colour);
     void Pixel(int x, int y, uint8_t colour);
     /// <summary>
@@ -82,6 +92,50 @@ public:
     /// <paramref name="cutHeight"/> from its top left (none: its size).
     /// </summary>
     void Picture(int x, int y, int width, int height, std::string_view source, int cutWidth = 0, int cutHeight = 0);
+
+    /// <summary>
+    /// Port-only: a band of a picture's rows for a stage wider than 640 (a page's left column taking the extra width): its
+    /// rows <see cref="Top"/> to <see cref="Bottom"/>, and its slice, a stretch alike across (a bar's metal, a header's,
+    /// a pane's black between its edges), repeated across the extra width.
+    /// </summary>
+    struct MCBand
+    {
+        int Top = 0;
+        int Bottom = 0;
+        int SliceLeft = 0;
+        int SliceWidth = 0;
+    };
+
+    /// <summary>
+    /// Port-only: a picture <paramref name="width"/> x <paramref name="height"/> at (<paramref name="x"/>,
+    /// <paramref name="y"/>) drawn <paramref name="extra"/> wider, its rows <paramref name="band"/>'s (from the picture's
+    /// top): its part left of the slice, the slice repeated across the extra width, then its rest from the slice on.
+    /// </summary>
+    void PictureWidened(int x, int y, int width, int height, std::string_view source, int extra, const MCBand& band);
+    /// <summary>
+    /// Port-only: a slice of a picture (a stretch alike across from <see cref="SliceLeft"/>) repeated across
+    /// <see cref="Extra"/> pixels, what's right of it moved right as much.
+    /// </summary>
+    struct MCStretch
+    {
+        int SliceLeft = 0;
+        int SliceWidth = 0;
+        int Extra = 0;
+    };
+
+    /// <summary>
+    /// Port-only: a picture <paramref name="width"/> x <paramref name="height"/> at (<paramref name="x"/>,
+    /// <paramref name="y"/>), its rows <paramref name="top"/> to <paramref name="bottom"/> drawn wider at each of
+    /// <paramref name="stretches"/> (left to right; one with no extra width leaves the picture whole there).
+    /// </summary>
+    void PictureStretched(int x, int y, int width, int height, std::string_view source, int top, int bottom,
+                          std::span<const MCStretch> stretches);
+    /// <summary>
+    /// Port-only: a page's picture <paramref name="width"/> x <paramref name="height"/> at (0, 0) drawn
+    /// <paramref name="extra"/> wider, band by band (<see cref="PictureWidened"/>); with no extra width, whole as 1998
+    /// drew it.
+    /// </summary>
+    void PictureInBands(int width, int height, std::string_view source, int extra, std::span<const MCBand> bands);
     /// <summary>
     /// Words in the 1998 chat's bytes, written as <paramref name="font"/>'s WriteString wrote them (its cells' top left),
     /// cut <paramref name="cutWidth"/> pixels right of their left (none: the screen's edge).
@@ -106,6 +160,12 @@ public:
     /// list shown never shrinks (RmlUi reads a removed row's values once more as its list shrinks, and warns of each).
     /// </summary>
     static void PadTo(std::vector<MCDrawn>& drawn, size_t size);
+    /// <summary>
+    /// The styles of each thing in <paramref name="drawn"/> made (<see cref="MCDrawn::BoxStyle"/>'s): taken from the
+    /// one at its place in <paramref name="shown"/> (the list as shown) where that one is drawn alike, so a frame makes
+    /// only what moved.
+    /// </summary>
+    static void Style(std::vector<MCDrawn>& drawn, const std::vector<MCDrawn>& shown);
 
 private:
     /// <summary>A box on the screen: its left, top, and the first column and row past it.</summary>

@@ -3,10 +3,13 @@
 #include "color/MCPalette.h"
 #include "gui/MCGuiFont.h"
 #include "logistics/MCChatView.h"
+#include "platform/MCRenderer.h"
+#include "platform/MCSoftwareRenderer.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlGameFonts.h"
 #include "ui/MCRmlModel.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace
@@ -15,6 +18,11 @@ namespace
     constexpr std::string_view LogisticsPalette = "logart/lsrupm05";
     constexpr size_t PaletteSize = 256;
     constexpr double ByteMax = 255.0;
+    /// <summary>The documents' display of a thing's picture or words drawn, and not (their classes' own when shown).</summary>
+    constexpr std::string_view ShownDisplay = "block";
+    constexpr std::string_view HiddenDisplay = "none";
+    /// <summary>The font family of words not drawn (one always there).</summary>
+    constexpr std::string_view UnusedFamily = "mc-white";
 
     /// <summary>The palette's entries as read (black for every entry if it can't be read, and for the reserved ones).</summary>
     const std::array<SDL_Color, PaletteSize>& PaletteColours()
@@ -132,7 +140,46 @@ void MCPainter::Shade(int x, int y, int width, int height)
 
 void MCPainter::Line(int x0, int y0, int x1, int y1, uint8_t colour)
 {
-    Fill(std::min(x0, x1), std::min(y0, y1), std::abs(x1 - x0) + 1, std::abs(y1 - y0) + 1, colour);
+    if (x0 == x1 || y0 == y1)
+    {
+        Fill(std::min(x0, x1), std::min(y0, y1), std::abs(x1 - x0) + 1, std::abs(y1 - y0) + 1, colour);
+        return;
+    }
+
+    // A slanted line's pixels as VfxLineDraw steps them (unclipped): a pixel each along its longer way, the other way
+    // stepped as the 0.32 fraction carries, from a half.
+    constexpr uint32_t Half = 0x80000000u;
+    constexpr int FractionBits = 32;
+    const int across = std::abs(x1 - x0);
+    const int down = std::abs(y1 - y0);
+    const int stepX = x1 < x0 ? -1 : 1;
+    const int stepY = y1 < y0 ? -1 : 1;
+    MCLineCommand command{.X = x0, .Y = y0, .Color = colour};
+
+    if (across == down)
+    {
+        command.Count = across + 1;
+        command.MajorX = stepX;
+        command.MajorY = stepY;
+    }
+    else if (across > down)
+    {
+        command.Count = across + 1;
+        command.MajorX = stepX;
+        command.MinorY = stepY;
+        command.Slope = static_cast<uint32_t>((static_cast<uint64_t>(down) << FractionBits) / across);
+        command.Fraction = Half;
+    }
+    else
+    {
+        command.Count = down + 1;
+        command.MajorY = stepY;
+        command.MinorX = stepX;
+        command.Slope = static_cast<uint32_t>((static_cast<uint64_t>(across) << FractionBits) / down);
+        command.Fraction = Half;
+    }
+
+    MCLinePixels(command, [this, colour](int32_t x, int32_t y) { Pixel(x, y, colour); });
 }
 
 void MCPainter::Pixel(int x, int y, uint8_t colour)
@@ -153,6 +200,57 @@ void MCPainter::Picture(int x, int y, int width, int height, std::string_view so
                 .Colour = std::string(NoColour),
                 .Source = std::string(source)},
         x, y, cutWidth > 0 ? cutWidth : width, cutHeight > 0 ? cutHeight : height);
+}
+
+void MCPainter::PictureWidened(int x, int y, int width, int height, std::string_view source, int extra,
+                               const MCBand& band)
+{
+    const MCStretch stretch{.SliceLeft = band.SliceLeft, .SliceWidth = band.SliceWidth, .Extra = extra};
+    PictureStretched(x, y, width, height, source, band.Top, band.Bottom, {&stretch, 1});
+}
+
+void MCPainter::PictureStretched(int x, int y, int width, int height, std::string_view source, int top, int bottom,
+                                 std::span<const MCStretch> stretches)
+{
+    // Each piece of the picture between the slices where it stands, the pieces right of a slice moved by its width.
+    const int rows = bottom - top;
+    int from = 0;
+    int shift = 0;
+
+    for (const MCStretch& stretch : stretches)
+    {
+        if (stretch.Extra <= 0 || stretch.SliceWidth <= 0)
+        {
+            continue;
+        }
+
+        Clipped(x + from + shift, y + top, stretch.SliceLeft - from, rows).Picture(x + shift, y, width, height, source);
+
+        for (int at = 0; at < stretch.Extra; at += stretch.SliceWidth)
+        {
+            Clipped(x + stretch.SliceLeft + shift + at, y + top, std::min(stretch.SliceWidth, stretch.Extra - at), rows)
+                .Picture(x + shift + at, y, width, height, source);
+        }
+
+        from = stretch.SliceLeft;
+        shift += stretch.Extra;
+    }
+
+    Clipped(x + from + shift, y + top, width - from, rows).Picture(x + shift, y, width, height, source);
+}
+
+void MCPainter::PictureInBands(int width, int height, std::string_view source, int extra, std::span<const MCBand> bands)
+{
+    if (extra <= 0)
+    {
+        Picture(0, 0, width, height, source);
+        return;
+    }
+
+    for (const MCBand& band : bands)
+    {
+        PictureWidened(0, 0, width, height, source, extra, band);
+    }
 }
 
 void MCPainter::Text(int x, int y, const MCGuiFont& font, std::string_view bytes, int cutWidth)
@@ -210,12 +308,45 @@ void MCPainter::PadTo(std::vector<MCDrawn>& drawn, size_t size)
     }
 }
 
+void MCPainter::Style(std::vector<MCDrawn>& drawn, const std::vector<MCDrawn>& shown)
+{
+    // Drawn alike: every value the styles are made from the same.
+    const auto alike = [](const MCDrawn& a, const MCDrawn& b)
+    {
+        return a.Kind == b.Kind && a.X == b.X && a.Y == b.Y && a.CutWidth == b.CutWidth && a.CutHeight == b.CutHeight &&
+               a.InX == b.InX && a.InY == b.InY && a.Width == b.Width && a.Height == b.Height && a.Colour == b.Colour &&
+               a.Family == b.Family;
+    };
+
+    for (size_t at = 0; at < drawn.size(); ++at)
+    {
+        MCDrawn& thing = drawn[at];
+
+        if (at < shown.size() && alike(thing, shown[at]))
+        {
+            thing.BoxStyle = shown[at].BoxStyle;
+            thing.PictureStyle = shown[at].PictureStyle;
+            thing.TextStyle = shown[at].TextStyle;
+            continue;
+        }
+
+        // Each style names every property it sets, so a row's next style replaces the last whole. A picture or words
+        // not drawn are hidden (and the words in a family that is always there).
+        thing.BoxStyle = std::format("left:{}px;top:{}px;width:{}px;height:{}px;background-color:{}", thing.X, thing.Y,
+                                     thing.CutWidth, thing.CutHeight, thing.Colour);
+        thing.PictureStyle = std::format("display:{};left:{}px;top:{}px;width:{}px;height:{}px",
+                                         thing.Kind == PictureKind ? ShownDisplay : HiddenDisplay, thing.InX, thing.InY,
+                                         thing.Width, thing.Height);
+        thing.TextStyle = std::format("display:{};font-family:{};left:{}px;top:{}px;font-size:{}px;line-height:{}px",
+                                      thing.Kind == TextKind ? ShownDisplay : HiddenDisplay,
+                                      thing.Kind == TextKind ? std::string_view(thing.Family) : UnusedFamily, thing.InX,
+                                      thing.InY, thing.Height, thing.Height);
+    }
+}
+
 void MCPainter::Bind(MCRmlModel& model, const std::string& name, std::vector<MCDrawn>& drawn)
 {
-    model.List(name, drawn, std::pair{"kind", &MCDrawn::Kind}, std::pair{"x", &MCDrawn::X}, std::pair{"y", &MCDrawn::Y},
-               std::pair{"cw", &MCDrawn::CutWidth}, std::pair{"ch", &MCDrawn::CutHeight},
-               std::pair{"ix", &MCDrawn::InX}, std::pair{"iy", &MCDrawn::InY}, std::pair{"width", &MCDrawn::Width},
-               std::pair{"height", &MCDrawn::Height}, std::pair{"colour", &MCDrawn::Colour},
-               std::pair{"source", &MCDrawn::Source}, std::pair{"family", &MCDrawn::Family},
+    model.List(name, drawn, std::pair{"box", &MCDrawn::BoxStyle}, std::pair{"picture", &MCDrawn::PictureStyle},
+               std::pair{"words", &MCDrawn::TextStyle}, std::pair{"source", &MCDrawn::Source},
                std::pair{"text", &MCDrawn::Text});
 }
