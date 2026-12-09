@@ -1303,10 +1303,10 @@ TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Frames(2);
     // The last line shown (RmlUi's data-for keeps its template, hidden, after the lines it made).
-    const std::vector<Rml::Element*> lines = DeckElements(*deck, "line");
+    const std::vector<Rml::Element*> shown = DeckElements(*deck, "line");
     const auto said =
-        std::ranges::find_if(lines.rbegin(), lines.rend(), [](const Rml::Element* line) { return line->IsVisible(); });
-    REQUIRE(said != lines.rend());
+        std::ranges::find_if(shown.rbegin(), shown.rend(), [](const Rml::Element* line) { return line->IsVisible(); });
+    REQUIRE(said != shown.rend());
     REQUIRE((*said)->GetNumChildren() > 0);
     CHECK_EQ((*said)->GetChild(0)->GetInnerRML(), "ANN");
     CHECK((*said)->GetInnerRML().contains("Cal has left the game."));
