@@ -635,7 +635,8 @@ std::filesystem::path MCTest::SettingsFolder()
 
 std::future<MCTest::PeerResult> MCTest::StartPeer(std::string_view name,
                                                   std::vector<std::pair<std::string, std::string>> options,
-                                                  std::optional<std::filesystem::path> tempFolder)
+                                                  std::optional<std::filesystem::path> tempFolder,
+                                                  std::optional<std::chrono::seconds> life)
 {
     std::error_code error;
     const std::filesystem::path folder = tempFolder.has_value() ? *std::move(tempFolder)
@@ -655,7 +656,7 @@ std::future<MCTest::PeerResult> MCTest::StartPeer(std::string_view name,
     }
 
     command += std::format(" {} {} {} {}", TempFolderOption, Quoted(MCFileSystem::ToUtf8(folder)), EndAfterOption,
-                           PeerLife.count());
+                           life.value_or(PeerLife).count());
 #ifdef _WIN32
     // cmd.exe drops the first and last quote of a command that starts with one.
     command = "\"" + command + "\"";

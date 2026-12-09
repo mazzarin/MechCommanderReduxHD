@@ -117,6 +117,19 @@ namespace MCMechBay
     bool RepairAll(MCLogMech& mech);
 
     /// <summary>
+    /// Port-only (the remade 'MECH BAY's REPAIR FORCE): the force mechs of the player's own whose engine, internal
+    /// structure or armour is damaged (<see cref="StructureDamaged"/>), in the force's order.
+    /// </summary>
+    std::vector<std::shared_ptr<MCLogMech>> ForceToRepair();
+
+    /// <summary>
+    /// Port-only (the remade 'MECH BAY's REPAIR FORCE): each of <paramref name="mechs"/> in turn out of the drop and
+    /// repaired (<see cref="RepairAll"/>) until the resource points run short, the rest left as they are.
+    /// </summary>
+    /// <returns>Whether the points ran short (REPAIR ALL's message, said once).</returns>
+    bool RepairEach(const std::vector<std::shared_ptr<MCLogMech>>& mechs);
+
+    /// <summary>
     /// Whether any of <paramref name="mech"/>'s weapons, equipment or jammers is damaged: REFIT ALL works only then
     /// (1998's MCMechRepairBlock::ItemsDamaged, its button's CanRepairItems).
     /// </summary>
@@ -131,6 +144,20 @@ namespace MCMechBay
 
     /// <summary>The refit question's OK: every damaged weapon or piece of equipment with no spare leaves the mech.</summary>
     void StripUnrepaired(MCLogMech& mech);
+
+    /// <summary>
+    /// Port-only (the remade 'MECH BAY's REFIT FORCE): the force mechs of the player's own with a weapon, piece of
+    /// equipment or jammer damaged (<see cref="ItemsDamaged"/>), in the force's order.
+    /// </summary>
+    std::vector<std::shared_ptr<MCLogMech>> ForceToRefit();
+
+    /// <summary>
+    /// Each of <paramref name="mechs"/> out of the drop and refitted from the spares (<see cref="Refit"/>, 1998's REFIT
+    /// ALL); with <paramref name="strip"/>, what is still damaged then comes off (1998's question's OK). The component
+    /// inventory listed again after.
+    /// </summary>
+    /// <returns>Each mech's parts that had no spare, by name, in its order.</returns>
+    std::vector<std::vector<std::string>> RefitEach(const std::vector<std::shared_ptr<MCLogMech>>& mechs, bool strip);
 
     /// <summary>One of the store's parts a refit buys: how many, at its price.</summary>
     struct MCRefitBuy
@@ -162,6 +189,12 @@ namespace MCMechBay
         /// <summary>What the buys cost.</summary>
         int32_t Cost = 0;
         std::vector<MCRefitDrop> Drops;
+        /// <summary>
+        /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): each mech's damaged parts with no
+        /// spare, what a refit from the spares alone leaves (<see cref="RefitEach"/>'s), for a co-op guest's question
+        /// asked before its order.
+        /// </summary>
+        std::vector<MCRefitDrop> Unspared;
     };
 
     MCRefitPlan PlanRefit(const std::vector<std::shared_ptr<MCLogMech>>& mechs);

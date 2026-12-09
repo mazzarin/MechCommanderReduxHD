@@ -261,6 +261,11 @@ public:
     /// </summary>
     std::optional<MCVector3D> MapTarget(int32_t x, int32_t y) const;
     /// <summary>
+    /// Port-only (Redux HD): the world point under screen point (<paramref name="x"/>, <paramref name="y"/>): on the map
+    /// shown (<see cref="MapTarget"/>), else on the battlefield where it shows; none elsewhere (a co-op mark's spot).
+    /// </summary>
+    std::optional<MCVector3D> SpotUnder(int32_t x, int32_t y) const;
+    /// <summary>
     /// Port-only (Redux HD): the minimap zoomed in a step (<paramref name="in"/>) or out, with 1998's sounds (MODERN's
     /// buttons; CLASSIC's map has its own).
     /// </summary>
@@ -449,6 +454,16 @@ private:
     void AimSupport(int32_t commandId, int32_t x, int32_t y);
     /// <summary>A support's targeting over: CLASSIC's status line and the cursor let go.</summary>
     static void ReleaseSupportLine();
+    /// <summary>
+    /// Port-only (Redux HD): whether screen point (<paramref name="x"/>, <paramref name="y"/>) is where the battlefield
+    /// shows: the active view, or CLASSIC's mech bar over it.
+    /// </summary>
+    bool OverBattlefield(int32_t x, int32_t y) const;
+    /// <summary>
+    /// Port-only: the ground under screen point (<paramref name="x"/>, <paramref name="y"/>) of the battlefield, on the
+    /// view's world surface through its zoom; none without a view or camera there.
+    /// </summary>
+    static std::optional<MCVector3D> GroundUnder(int32_t x, int32_t y);
 
     /// <summary>The battle's model (<see cref="Battle"/>), kept from start-up to shutdown.</summary>
     std::unique_ptr<MCBattleModel> _Battle;

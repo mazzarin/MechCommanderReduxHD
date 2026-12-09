@@ -1,0 +1,327 @@
+#pragma once
+
+// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): co-op's messages between missions, built and
+// read here apart from the game, so the tests take them apart: a guest's ask for its seat (CoopSeat), the host's seat
+// table (CoopSeats), a campaign's save and one seat's company sent in pieces (CoopSave, CoopSeatState) and put back
+// together (MCCoopAssembly), and a guest's logistics operation (CoopOrder). A read refuses what isn't as built: cut
+// short or padded, an id or key that isn't one, a name too long or holding what a save can't, a piece outside its
+// image, an operation, kind or place unknown, a setting below zero, a difficulty or planet unknown.
+
+#include "network/MCMultiPlayerMessages.h"
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+/// <summary>Port-only (Redux HD): the most bytes of a player's name, or an order's thing's, co-op's messages carry.</summary>
+inline constexpr size_t MCCoopMostName = 63;
+
+/// <summary>Port-only (Redux HD): the most seats a co-op campaign has (MCCoopCampaign::MostSeats).</summary>
+inline constexpr size_t MCCoopMostSeats = 3;
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The room and the door"): the difficulties a co-op host's table
+/// carries, Preferences' (GameDifficulty: 0 Easy, 1 Regular, 2 Hard).
+/// </summary>
+inline constexpr uint8_t MCCoopDifficulties = 3;
+
+/// <summary>Port-only (Redux HD): the planets a co-op campaign is on (MCCoopCampaign::Planet: 1998's campaign, the expansion's).</summary>
+inline constexpr uint8_t MCCoopPlanets = 2;
+
+/// <summary>
+/// Port-only (Redux HD): the longest image co-op's messages carry: a co-op save of three seats is some 45 KB, a seat's
+/// some 15 KB; a piece naming a longer one is refused before anything is kept for it.
+/// </summary>
+inline constexpr uint32_t MCCoopMostImage = 4u << 20;
+
+/// <summary>
+/// Port-only (Redux HD): whether a co-op save holds <paramref name="name"/> as it is (a FIT text: no quote, no control
+/// character, at most <see cref="MCCoopMostName"/> bytes).
+/// </summary>
+bool MCCoopNameHolds(std::string_view name);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a signature by a co-op seat's key
+/// (Ed25519's 64 bytes).
+/// </summary>
+using MCCoopSignature = MCMPCoopSignature;
+
+/// <summary>
+/// Port-only (Redux HD): whether <paramref name="key"/> is a co-op seat's key as the game spells one: an Ed25519 public
+/// key's 32 bytes as 64 lowercase hex digits (MCCoopSeatKey).
+/// </summary>
+bool MCCoopIsKey(std::string_view key);
+
+/// <summary>Port-only (Redux HD): a co-op guest's ask for its seat (MCMPMessageType::CoopSeat).</summary>
+struct MCCoopSeatAsk
+{
+    /// <summary>
+    /// The guest's key in the room's campaign (MCCoopSeatKey: a public key), and its signature of the campaign, the
+    /// room's nonce and the host's key (MCCoopSignedAsk), which the host checks before it seats the guest by the key.
+    /// </summary>
+    std::string Key;
+    MCCoopSignature Signature{};
+    std::string Name;
+
+    bool operator==(const MCCoopSeatAsk&) const = default;
+};
+
+/// <summary>Port-only (Redux HD): the CoopSeat message for <paramref name="ask"/> (its name cut to MCCoopMostName bytes).</summary>
+std::vector<uint8_t> MCCoopSeatMessage(const MCCoopSeatAsk& ask);
+
+/// <summary>Port-only (Redux HD): what a CoopSeat message asks; none when malformed.</summary>
+std::optional<MCCoopSeatAsk> MCReadCoopSeat(std::span<const uint8_t> message);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a seat's company as the room shows it: its 'Mechs (in
+/// the force and spare), MechWarriors (assigned and spare) and resource points.
+/// </summary>
+struct MCCoopStock
+{
+    uint16_t Mechs = 0;
+    uint16_t Pilots = 0;
+    int32_t Points = 0;
+
+    bool operator==(const MCCoopStock&) const = default;
+};
+
+/// <summary>
+/// Port-only (Redux HD): a seat as a co-op host's table tells it: its name and company, not its key (which seats only
+/// the game that signs with it: MCCoopAskSigned).
+/// </summary>
+struct MCCoopSeatRow
+{
+    std::string Name;
+    /// <summary>The session's player sitting there, while <see cref="Present"/>.</summary>
+    uint32_t Player = 0;
+    bool Present = false;
+    /// <summary>Port-only (the workspace's SPEC-coop.md, "Joining"): its company.</summary>
+    MCCoopStock Stock;
+
+    bool operator==(const MCCoopSeatRow&) const = default;
+};
+
+/// <summary>Port-only (Redux HD): a co-op host's seat table (MCMPMessageType::CoopSeats): its campaign and the seats.</summary>
+struct MCCoopSeatTable
+{
+    std::string CampaignId;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): the room's nonce (an MCRandomId, each room's own),
+    /// the host's key in the campaign, and its signature of the two (MCCoopTableSigned): a guest's ask signs them.
+    /// </summary>
+    std::string Nonce;
+    std::string HostKey;
+    MCCoopSignature HostSignature{};
+    uint32_t Serial = 0;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Joining"): the player whose copy the room plays (0: a new campaign's)
+    /// and when that copy's file was written (SDL's time; 0 unknown).
+    /// </summary>
+    uint32_t CopyPlayer = 0;
+    int64_t CopySaved = 0;
+    /// <summary>The campaign's planet (MCCoopCampaign::Planet) and mission (its Mission), which the room plays.</summary>
+    uint8_t Planet = 0;
+    uint16_t Mission = 0;
+    /// <summary>
+    /// The host's difficulty (MCCoopDifficulties' one), which every game plays the campaign's mission at (the
+    /// workspace's SPEC-coop.md, "The room and the door").
+    /// </summary>
+    uint8_t Difficulty = 0;
+    /// <summary>The company of the seat the campaign would open next; none at its most seats.</summary>
+    std::optional<MCCoopStock> Opening;
+    std::vector<MCCoopSeatRow> Rows;
+
+    bool operator==(const MCCoopSeatTable&) const = default;
+};
+
+/// <summary>Port-only (Redux HD): the CoopSeats message for <paramref name="table"/> (at most MCCoopMostSeats rows).</summary>
+std::vector<uint8_t> MCCoopSeatsMessage(const MCCoopSeatTable& table);
+
+/// <summary>Port-only (Redux HD): the table a CoopSeats message tells; none when malformed.</summary>
+std::optional<MCCoopSeatTable> MCReadCoopSeats(std::span<const uint8_t> message);
+
+/// <summary>
+/// Port-only (Redux HD): how the host answered a guest's order, in the seat state it sends after it
+/// (MCMPCoopImageMessage::Answer).
+/// </summary>
+enum class MCCoopAnswer : uint8_t
+{
+    /// <summary>The seat state answers no order (a change of the host's own, or a seat sent again).</summary>
+    None,
+    /// <summary>Done, as single player's logistics does it.</summary>
+    Done,
+    /// <summary>No such thing, or not the one the order names (the guest's view was behind): nothing done.</summary>
+    NotThere,
+    /// <summary>Single player's rules refuse it (the points don't pay, sold out, the force full...): nothing done.</summary>
+    Refused,
+};
+
+/// <summary>Port-only (Redux HD): what a co-op image's pieces say of it besides its bytes.</summary>
+struct MCCoopImageHead
+{
+    /// <summary>The campaign's id and the serial of its save (a seat state's: the save it changes).</summary>
+    std::string CampaignId;
+    uint32_t Serial = 0;
+    /// <summary>A seat state's: the host's count of seat states sent, this one's.</summary>
+    uint32_t Revision = 0;
+    /// <summary>A seat state's: the guest's order it answers (0: none), and how.</summary>
+    uint16_t Order = 0;
+    uint8_t Seat = 0;
+    MCCoopAnswer Answer = MCCoopAnswer::None;
+
+    bool operator==(const MCCoopImageHead&) const = default;
+};
+
+/// <summary>Port-only (Redux HD): a piece of a co-op image, as a CoopSave or CoopSeatState message carries it.</summary>
+struct MCCoopImagePiece
+{
+    MCCoopImageHead Head;
+    /// <summary>Where the piece goes in the image, and the image's length.</summary>
+    uint32_t Offset = 0;
+    uint32_t Total = 0;
+    std::vector<uint8_t> Bytes;
+
+    bool operator==(const MCCoopImagePiece&) const = default;
+};
+
+/// <summary>
+/// Port-only (Redux HD): <paramref name="image"/> (one byte at least, at most MCCoopMostImage) as messages of
+/// <paramref name="type"/> (CoopSave, CoopSeatState), each under MCMultiPlayer::MaxWireMessage, in order.
+/// </summary>
+std::vector<std::vector<uint8_t>> MCCoopImageMessages(MCMPMessageType type, const MCCoopImageHead& head,
+                                                      std::span<const uint8_t> image);
+
+/// <summary>Port-only (Redux HD): the piece a CoopSave or CoopSeatState message carries; none when malformed.</summary>
+std::optional<MCCoopImagePiece> MCReadCoopImage(std::span<const uint8_t> message);
+
+/// <summary>
+/// Port-only (Redux HD): one sender's image of one kind put back together from its pieces, which come in order
+/// (guaranteed messages): the first starts it, each next must follow on where the last ended, of the same image.
+/// </summary>
+class MCCoopAssembly
+{
+public:
+    /// <summary>What a piece did.</summary>
+    enum class MCTaken : uint8_t
+    {
+        /// <summary>Kept: more to come.</summary>
+        More,
+        /// <summary>The image's last: it's whole (<see cref="Take"/>'s out).</summary>
+        Whole,
+        /// <summary>Not the next of the image being put together (a piece lost, or another image's): it's dropped.</summary>
+        OutOfOrder,
+    };
+
+    /// <summary>Takes <paramref name="piece"/>; once it makes the image whole, the image and its head go to <paramref name="whole"/>.</summary>
+    MCTaken Take(MCCoopImagePiece piece, std::vector<uint8_t>& whole, MCCoopImageHead& head);
+
+private:
+    /// <summary>The image being put together, its head and length; none open.</summary>
+    std::optional<MCCoopImageHead> _Head;
+    uint32_t _Total = 0;
+    std::vector<uint8_t> _Bytes;
+};
+
+/// <summary>Port-only (Redux HD): a co-op guest's logistics operation, as single player's screens make them.</summary>
+enum class MCCoopOp : uint8_t
+{
+    /// <summary>Buys Count of the store's mech Index, its variant Other.</summary>
+    BuyMechs,
+    /// <summary>Buys Count of the store's vehicle Index.</summary>
+    BuyVehicles,
+    /// <summary>Buys Count of the store's part of master component Index.</summary>
+    BuyParts,
+    /// <summary>Hires the store's pilot Index.</summary>
+    HirePilot,
+    /// <summary>Sells the spare mech Index.</summary>
+    SellMech,
+    /// <summary>Sells the spare vehicle Index.</summary>
+    SellVehicle,
+    /// <summary>Sells Count of the spare part of master component Index.</summary>
+    SellParts,
+    /// <summary>Dismisses the spare pilot Index.</summary>
+    FirePilot,
+    /// <summary>Puts the spare unit Index (a mech or vehicle, its Kind) in the force.</summary>
+    JoinForce,
+    /// <summary>Takes the force's unit Index (its Kind) out of the force.</summary>
+    LeaveForce,
+    /// <summary>Puts the spare pilot Index aboard the force's mech Other (its pilot, if any, out first).</summary>
+    BoardPilot,
+    /// <summary>Takes the force's mech Index's pilot out.</summary>
+    PilotOut,
+    /// <summary>REPAIR ALL on the mech Index of Place: its engine, then structure, then armor, as far as the points go.</summary>
+    RepairMech,
+    /// <summary>REPAIR FORCE: REPAIR ALL on each damaged force mech in turn, until the points run short.</summary>
+    RepairForce,
+    /// <summary>Moves repair knob Other (MCMechBay::MCKnob) of the mech Index of Place to the track's place Value.</summary>
+    MoveKnob,
+    /// <summary>REFIT ALL on the mech Index of Place; Value 1: the player's OK to the refit's question, else 0.</summary>
+    RefitMech,
+    /// <summary>REFIT FORCE; Value 1: the player's OK to the refit's question, else 0.</summary>
+    RefitForce,
+    /// <summary>Fits a spare part of master component Other into the mech Index of Place.</summary>
+    FitPart,
+    /// <summary>Takes copy Value (its item number) of the part of master component Other out of the mech Index of Place.</summary>
+    TakeOutPart,
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Between missions"): the pilot of the force's mech Index moved aboard the
+    /// force's mech Other (its pilot, if any, out first), in one step: the 'MECH BAY's drag of a FORCE card's photo onto
+    /// another (MCLogisticsTabs::MovePilot), whose spare place between the two only the host knows.
+    /// </summary>
+    MovePilot,
+    /// <summary>1998's REFIT ALL on the mech Index of Place: its damaged parts swapped for spares alone (MCMechBay::Refit).</summary>
+    RefitSpares,
+    /// <summary>1998's refit question's OK on the mech Index of Place: its damaged parts with no spare taken off.</summary>
+    StripUnrepaired,
+};
+
+/// <summary>Port-only (Redux HD): how many operations there are (one past the last's value).</summary>
+inline constexpr uint8_t MCCoopOps = static_cast<uint8_t>(MCCoopOp::StripUnrepaired) + 1;
+
+/// <summary>Port-only (Redux HD): the kind of unit an order names.</summary>
+enum class MCCoopUnitKind : uint8_t
+{
+    Mech,
+    Vehicle,
+};
+
+/// <summary>Port-only (Redux HD): the list the mech a 'Mech bay order names is in.</summary>
+enum class MCCoopBayList : uint8_t
+{
+    Force,
+    Spare,
+};
+
+/// <summary>Port-only (Redux HD): a co-op guest's logistics operation (MCMPMessageType::CoopOrder).</summary>
+struct MCCoopOrder
+{
+    /// <summary>The guest's count of its orders, this one's (from 1): the seat state answering it names it.</summary>
+    uint16_t Number = 0;
+    MCCoopOp Op = MCCoopOp::BuyMechs;
+    MCCoopUnitKind Kind = MCCoopUnitKind::Mech;
+    int16_t Index = 0;
+    int16_t Other = 0;
+    int16_t Count = 1;
+    /// <summary>The name of the thing as the guest sees it (a unit's or variant's file, a pilot's callsign), checked.</summary>
+    std::string Name;
+    /// <summary>
+    /// The name of the other thing (Other) as the guest sees it, checked: a MechWarrior's 'Mech's file (BoardPilot,
+    /// MovePilot).
+    /// </summary>
+    std::string OtherName;
+    /// <summary>A 'Mech bay order's: the list its mech (Index) is in.</summary>
+    MCCoopBayList Place = MCCoopBayList::Force;
+    /// <summary>A 'Mech bay order's setting: a knob's place, a fitted copy's item number, the refit question's answer.</summary>
+    int16_t Value = 0;
+
+    bool operator==(const MCCoopOrder&) const = default;
+};
+
+/// <summary>Port-only (Redux HD): the CoopOrder message for <paramref name="order"/>.</summary>
+std::vector<uint8_t> MCCoopOrderMessage(const MCCoopOrder& order);
+
+/// <summary>Port-only (Redux HD): the order a CoopOrder message makes; none when malformed.</summary>
+std::optional<MCCoopOrder> MCReadCoopOrder(std::span<const uint8_t> message);

@@ -2,6 +2,10 @@
 
 #include "ai/MCMoveGeometry.h"
 
+#include <functional>
+#include <optional>
+#include <span>
+
 class MCFile;
 class MCGameObject;
 class MCMover;
@@ -112,6 +116,10 @@ public:
     static void WorldToMapPos(MCVector3D pos, int32_t& tileR, int32_t& tileC, int32_t& cellR, int32_t& cellC);
     /// <summary>The tile of a world position (floored).</summary>
     static void WorldToMapTilePos(MCVector3D pos, int32_t& tileR, int32_t& tileC);
+    /// <summary>The tile column of a world position, floored, before it's cut to a whole tile's 16 bits.</summary>
+    static double TileColumnOf(MCVector3D pos);
+    /// <summary>The tile row of a world position, floored, before it's cut to a whole tile's 16 bits.</summary>
+    static double TileRowOf(MCVector3D pos);
 
     /// <summary>
     /// Whether tile (tileR, tileC) is on the map (port helper). The original indexes <see cref="Map"/> with the tile of
@@ -122,6 +130,13 @@ public:
     {
         return tileR >= 0 && tileR < Height && tileC >= 0 && tileC < Width;
     }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): whether world position <paramref name="pos"/>'s
+    /// tile, and the <paramref name="margin"/> tiles past it down and right, are on the map. Worked in doubles, as a
+    /// place another game sent (any finite number) may lie past what WorldToMapTilePos's 16-bit tiles hold.
+    /// </summary>
+    bool OnMap(MCVector3D pos, int32_t margin) const;
 
     /// <summary>The tile at (tileR, tileC) (on the map).</summary>
     MCMapTile& TileAt(int32_t tileR, int32_t tileC) { return Map[static_cast<size_t>(Width * tileR + tileC)]; }
@@ -204,3 +219,24 @@ public:
     /// <summary>Per tile, how many marked paths cross it (<see cref="MCMovePath::Mark"/>).</summary>
     std::vector<uint8_t> PathMap;
 };
+
+/// <summary>
+/// The spot nearest <paramref name="point"/> that <paramref name="fits"/>: the point itself, else the first of rings
+/// <see cref="MCSpotRingMeters"/> apart out to <paramref name="meters"/>, <see cref="MCSpotRingSpots"/> evenly round each
+/// from east; none when none fits.
+/// </summary>
+std::optional<MCVector3D> MCNearestSpot(const MCVector3D& point, float meters,
+                                        const std::function<bool(const MCVector3D&)>& fits);
+
+/// <summary>
+/// The nearest move of <paramref name="group"/>, whole, that puts each of its points where <paramref name="fits"/>: none
+/// (a zero move) when they all fit where they are, else the move of its first point to the first spot of
+/// <see cref="MCNearestSpot"/>'s rings out to <paramref name="meters"/> at which every point fits; none when no such move
+/// is within reach.
+/// </summary>
+std::optional<MCVector3D> MCNearestGroupMove(std::span<const MCVector3D> group, float meters,
+                                             const std::function<bool(const MCVector3D&)>& fits);
+
+/// <summary>The gap between <see cref="MCNearestSpot"/>'s rings, and how many spots each has.</summary>
+inline constexpr float MCSpotRingMeters = 5.0f;
+inline constexpr int32_t MCSpotRingSpots = 24;

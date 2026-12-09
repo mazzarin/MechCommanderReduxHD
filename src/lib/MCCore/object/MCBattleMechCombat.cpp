@@ -418,8 +418,13 @@ auto MCBattleMech::DestroyBodyLocation(int32_t location) -> void
     {
         case MechCenterTorso:
         {
-            // The center torso gone destroys the mech, unless it was already ruled dead.
-            if (CenterTorsoInjuredTime < ScenarioTime && (EngineBlowTime <= -1.0f || EngineBlowTime < ScenarioTime))
+            // The center torso gone destroys the mech, unless it was already ruled dead. Port-only (Redux HD; the
+            // workspace's SPEC-coop.md, "Who decides what"): a co-op guest's game only disables it. Which it is turns on
+            // when its hits land (its first center-torso injury in this frame), and a guest's game can take in one frame
+            // hits the host's took over several (the co-op sweep's X3-3: a 'Mech blown apart on a guest, only disabled on
+            // the host); the host's resend blows it apart where the host's was (MCCoopSetState).
+            if (FollowsHost() ||
+                (CenterTorsoInjuredTime < ScenarioTime && (EngineBlowTime <= -1.0f || EngineBlowTime < ScenarioTime)))
             {
                 Disable(0);
                 return;
@@ -493,13 +498,14 @@ auto MCBattleMech::CalcCriticalHit(int32_t hitLocation) -> void
         // The worst roll blows a head, arm or leg clean off; a torso takes three hits.
         if (location < MechCenterTorso || MechRightTorso < location)
         {
-            DestroyBodyLocation(location);
-
+            // Port-only (Redux HD): queued before it is made, so that in co-op the hits it leads to (an ammo explosion's)
+            // follow it among the host's hits (MCMover::AddCriticalHitChunk).
             if (MultiPlayer() != nullptr)
             {
-                AddCriticalHitChunk(0, location, 15);
+                AddCriticalHitChunk(0, location, DestroyedSpace);
             }
 
+            DestroyBodyLocation(location);
             return;
         }
 
@@ -534,25 +540,33 @@ auto MCBattleMech::CalcCriticalHit(int32_t hitLocation) -> void
         Assert(space >= 0 && space < NumLocationCriticalSpaces[location], static_cast<uint32_t>(space),
                " Bad Critical Hit Space ");
         MCCriticalSpace& criticalSpace = bodyLocation.CriticalSpaces[space];
-        criticalSpace.Hit = 1;
-        HitInventoryItem(static_cast<int8_t>(criticalSpace.InventoryID), 0);
 
+        // Port-only (Redux HD): queued before it is made, as the worst roll's is.
         if (MultiPlayer() != nullptr)
         {
             AddCriticalHitChunk(0, location, space);
         }
+
+        criticalSpace.Hit = 1;
+        HitInventoryItem(static_cast<int8_t>(criticalSpace.InventoryID), 0);
     } while (--numCriticalHits != 0);
 }
 
 auto MCBattleMech::HandleCriticalHit(int32_t bodyLocation, int32_t criticalSpace) -> void
 {
-    if (criticalSpace == 15)
+    if (criticalSpace == DestroyedSpace)
     {
         DestroyBodyLocation(bodyLocation);
         return;
     }
 
-    HitInventoryItem(static_cast<int8_t>(BodyAt(bodyLocation).CriticalSpaces[criticalSpace].InventoryID), 0);
+    // OB-279 (fixed): a guest's game made the host's critical hit without marking its space hit, as the host's game
+    // marks it (CalcCriticalHit). When the location was destroyed after, DestroyBodyLocation hit the item there again on
+    // the guest's game alone: a second ammo explosion there wounded the pilot twice more, and the ejection it forced
+    // killed him (a 'Mech the host's game had still fighting, its pilot unhurt).
+    MCCriticalSpace& space = BodyAt(bodyLocation).CriticalSpaces[criticalSpace];
+    space.Hit = 1;
+    HitInventoryItem(static_cast<int8_t>(space.InventoryID), 0);
 }
 
 auto MCBattleMech::InjureBodyLocation(int32_t bodyLocation, float damage) -> int
@@ -842,6 +856,9 @@ auto MCBattleMech::HandleWeaponHit(MCWeaponShotInfo& shotInfo, int addMultiplayC
          attacker->ObjectClass == MCObjectClass::Elemental || attacker->ObjectClass == MCObjectClass::Mover))
     {
         attacker->GetPilot()->TriggerAlarm(MCPilotAlarmType::KilledTarget, static_cast<uint32_t>(PartId));
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Artillery and salvage"): who disabled it, for co-op's
+        // salvage.
+        Disabler = attacker->PartId;
     }
 
     shotInfo.Init(LockObject(originalShot.Attacker), originalShot.MasterId, originalShot.Damage,
@@ -857,18 +874,7 @@ namespace
     /// <summary>Packs a weapon fire chunk, checks that it unpacks the same, queues it and logs it.</summary>
     void SendWeaponFireChunk(MCBattleMech& mech, MCWeaponFireChunk& chunk)
     {
-        chunk.Pack();
-        MCWeaponFireChunk check;
-        check.Init();
-        check.Data = chunk.Data;
-        check.Unpack(mech);
-
-        if (chunk.EqualTo(check) == 0)
-        {
-            Fatal(0, " Mech.fireWeapon: Bad WeaponFireChunk (save wfchunk.dbg file now) ");
-        }
-
-        mech.AddWeaponFireChunk(0, chunk);
+        mech.QueueWeaponFireChunk(chunk, " Mech.fireWeapon: Bad WeaponFireChunk (save wfchunk.dbg file now) ");
     }
 
     /// <summary>
@@ -881,31 +887,8 @@ namespace
     {
         MCWeaponFireChunk chunk;
         chunk.Init();
-
-        if (target == nullptr)
-        {
-            chunk.BuildLocationTarget(*point, weapon, hit, missiles);
-        }
-        else if (target->ObjectClass == MCObjectClass::BattleMech ||
-                 target->ObjectClass == MCObjectClass::GroundVehicle ||
-                 target->ObjectClass == MCObjectClass::Elemental || target->ObjectClass == MCObjectClass::Mover)
-        {
-            chunk.BuildMoverTarget(static_cast<MCBigGameObject&>(*target), weapon, hit, entryAngle, missiles,
-                                   missilesPastAMS, antiMissileShots, hitLocation);
-        }
-        else if (target->ObjectClass == MCObjectClass::TrainCar)
-        {
-            chunk.BuildTrainTarget(static_cast<MCBigGameObject&>(*target), weapon, hit, entryAngle, missiles);
-        }
-        else if (target->ObjectClass == MCObjectClass::CameraDrone)
-        {
-            chunk.BuildCameraDroneTarget(static_cast<MCBigGameObject&>(*target), weapon, hit, entryAngle, missiles);
-        }
-        else
-        {
-            chunk.BuildTerrainTarget(static_cast<MCBigGameObject&>(*target), weapon, hit, missiles);
-        }
-
+        chunk.BuildTarget(target, point, weapon, hit, entryAngle, missiles, missilesPastAMS, antiMissileShots,
+                          hitLocation);
         SendWeaponFireChunk(mech, chunk);
     }
 

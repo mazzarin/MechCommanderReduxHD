@@ -375,41 +375,9 @@ namespace
     {
         MCWeaponFireChunk chunk;
         chunk.Init();
-
-        if (target == nullptr)
-        {
-            chunk.BuildLocationTarget(*point, weapon, hit, missiles);
-        }
-        else if (IsMoverClass(target->ObjectClass))
-        {
-            chunk.BuildMoverTarget(static_cast<MCBigGameObject&>(*target), weapon, hit, entryAngle, missiles,
-                                   missilesPastAMS, antiMissileShots, hitLocation);
-        }
-        else if (target->ObjectClass == MCObjectClass::TrainCar)
-        {
-            chunk.BuildTrainTarget(static_cast<MCBigGameObject&>(*target), weapon, hit, entryAngle, missiles);
-        }
-        else if (target->ObjectClass == MCObjectClass::CameraDrone)
-        {
-            chunk.BuildCameraDroneTarget(static_cast<MCBigGameObject&>(*target), weapon, hit, entryAngle, missiles);
-        }
-        else
-        {
-            chunk.BuildTerrainTarget(static_cast<MCBigGameObject&>(*target), weapon, hit, missiles);
-        }
-
-        chunk.Pack();
-        MCWeaponFireChunk check;
-        check.Init();
-        check.Data = chunk.Data;
-        check.Unpack(vehicle);
-
-        if (chunk.EqualTo(check) == 0)
-        {
-            Fatal(0, badChunkMessage);
-        }
-
-        vehicle.AddWeaponFireChunk(0, chunk);
+        chunk.BuildTarget(target, point, weapon, hit, entryAngle, missiles, missilesPastAMS, antiMissileShots,
+                          hitLocation);
+        vehicle.QueueWeaponFireChunk(chunk, badChunkMessage);
     }
 
     /// <summary>

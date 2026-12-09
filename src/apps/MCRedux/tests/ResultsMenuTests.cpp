@@ -20,10 +20,12 @@
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCMission.h"
+#include "mission/MCMissionEnd.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCResultsReads.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCRoomEnd.h"
 #include "object/MCBattleMech.h"
 #include "object/MCForces.h"
 #include "object/MCMasterComponent.h"
@@ -836,6 +838,9 @@ TEST_CASE_ISOLATED("game: a launcher's match's results end the game after 90 sec
     MCGameContext::Current().SetMultiPlayer(std::make_shared<MCMultiPlayer>());
     MultiPlayer()->InMission = true;
     IsMPlayerGame = true;
+    LaunchedFromLobby = true;
+    // Port-only (the workspace's SPEC-coop.md, "After the mission"): a match, not a co-op mission, ends at its results.
+    CHECK(!MCRoomEnd::TakesOnAfterMatch());
     double now = 0.0;
     Menus().SetClock([&now] { return now; });
     EndMission(Won, false);
@@ -862,6 +867,7 @@ TEST_CASE_ISOLATED("game: a launcher's match's results end the game after 90 sec
     CHECK(Scenario() == nullptr);
     Menus().SetClock({});
     IsMPlayerGame = false;
+    LaunchedFromLobby = false;
 }
 
 /// <summary>The results at each INTERFACE SIZE, over a battle played at it (CheckAtInterfaceSize).</summary>

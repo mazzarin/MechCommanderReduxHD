@@ -10,6 +10,7 @@
 #include "logistics/MCBriefingText.h"
 #include "logistics/MCChatView.h"
 #include "logistics/MCDeploy.h"
+#include "logistics/MCPlanningActions.h"
 #include "ui/MCRmlFigures.h"
 #include "ui/MCRmlScreen.h"
 
@@ -503,6 +504,12 @@ private:
     void ReadBriefing();
     /// <summary>The cards made again from the deploy data (READY AREA's, the drop's).</summary>
     void FillCards();
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): the picked unit found again by what it was
+    /// once a co-op seat's state has replaced the lists (MCPlanningActions::Replaced), gone the nearest of its list; its
+    /// key kept as the lists stand.
+    /// </summary>
+    void KeepPick();
     /// <summary>The weight, the ramp and BEGIN MISSION as the drop and the carry stand.</summary>
     void FillWeight();
     /// <summary>The bar's RP and clock as they are now; whether they changed.</summary>
@@ -648,6 +655,9 @@ private:
     std::vector<MCGroup> _Groups;
     std::vector<MCCard> _Carried;
     std::weak_ptr<MCLogPart> _PickedUnit;
+    /// <summary>Port-only: the picked unit's key, and the count of the lists' replacements it was kept at.</summary>
+    std::optional<MCPlanningActions::MCUnitKey> _PickedKey;
+    uint64_t _Replaced = 0;
     /// <summary>The foot row: the picked unit's (none without one).</summary>
     std::vector<MCUnitRow> _FootRow;
     bool _ChatOpen = true;

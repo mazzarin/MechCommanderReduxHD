@@ -64,6 +64,16 @@ namespace
     {
         skill = static_cast<int8_t>(file.Read<char>(name).value_or(static_cast<char>(fallback)));
     }
+
+    /// <summary>
+    /// Whether <paramref name="target"/>, <paramref name="pilot"/>'s last target, is still worth shooting: not destroyed,
+    /// not disabled unless it's to be obliterated, and not of the pilot's side unless meant to be.
+    /// </summary>
+    bool LastTargetHolds(const MCMechWarrior& pilot, MCGameObject& target)
+    {
+        return target.IsDestroyed() == 0 && (target.IsDisabled() == 0 || pilot.LastTargetObliterate != 0) &&
+               (target.GetAlignment() != pilot.Alignment || pilot.LastTargetFriendly != 0);
+    }
 }
 
 auto MCMechWarrior::Load(MCFitIniFile& warriorFile) -> int32_t
@@ -225,10 +235,15 @@ auto MCMechWarrior::Load(MCFitIniFile& warriorFile) -> int32_t
     return 0;
 }
 
-auto MCMechWarrior::RadioMessage(int32_t messageId, int propogateIfMultiplayer) -> void
+auto MCMechWarrior::MaySpeak(int32_t messageId) const -> bool
 {
     // Issue #25: any id below 0 is none (a script's playspeech can give one; the original let -2 and below through).
-    if (messageId >= RadioMessageTypeCount || Radio.lock() == nullptr || Status != 0 || messageId < 0 || Turn <= 0)
+    return messageId < RadioMessageTypeCount && Radio.lock() != nullptr && Status == 0 && messageId >= 0 && Turn > 0;
+}
+
+auto MCMechWarrior::RadioMessage(int32_t messageId, int propogateIfMultiplayer) -> void
+{
+    if (!MaySpeak(messageId))
     {
         return;
     }
@@ -243,6 +258,19 @@ auto MCMechWarrior::RadioMessage(int32_t messageId, int propogateIfMultiplayer) 
         return;
     }
 
+    PlayRadioLine(messageId);
+}
+
+auto MCMechWarrior::ScriptedRadioMessage(int32_t messageId) -> void
+{
+    if (MaySpeak(messageId))
+    {
+        PlayRadioLine(messageId);
+    }
+}
+
+auto MCMechWarrior::PlayRadioLine(int32_t messageId) -> void
+{
     switch (static_cast<MCRadioMessageType>(messageId))
     {
         case MCRadioMessageType::SensorContact:
@@ -758,8 +786,7 @@ auto MCMechWarrior::GetLastTarget() -> std::shared_ptr<MCGameObject>
         return nullptr;
     }
 
-    if (target->IsDestroyed() == 0 && (target->IsDisabled() == 0 || LastTargetObliterate != 0) &&
-        (target->GetAlignment() != Alignment || LastTargetFriendly != 0))
+    if (LastTargetHolds(*this, *target))
     {
         if (LastTargetConserveAmmo != 0)
         {
@@ -781,6 +808,12 @@ auto MCMechWarrior::GetLastTarget() -> std::shared_ptr<MCGameObject>
     }
 
     return nullptr;
+}
+
+auto MCMechWarrior::PeekLastTarget() const -> std::shared_ptr<MCGameObject>
+{
+    std::shared_ptr<MCGameObject> target = LockObject(LastTarget);
+    return target != nullptr && LastTargetHolds(*this, *target) ? target : nullptr;
 }
 
 auto MCMechWarrior::SetLastTarget(std::shared_ptr<MCGameObject> target, int obliterate, int conserveAmmo) -> void

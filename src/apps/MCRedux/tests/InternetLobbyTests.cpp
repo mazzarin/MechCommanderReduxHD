@@ -162,6 +162,61 @@ TEST_CASE("internet lobby: a private game in the list by its key alone, one that
     CHECK(games[2].Key.empty());
 }
 
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op room in the list with its campaign, operation
+/// and mission as its host said them; a match's (none, or null) without; and a co-op field that isn't the service's
+/// (a number past 99, none at 0, a campaign's name not text or empty, not an object) listed as a match.
+/// </summary>
+TEST_CASE("internet lobby: a co-op room in the list with its campaign and mission, one not the service's as a match")
+{
+    ListScript script;
+    LobbySetupScope scope(script, nullptr);
+    std::unique_ptr<MCInternetList> list = MCInternetList::Open();
+    REQUIRE(list != nullptr);
+
+    const Json coop{{"campaign", "Desperate Measures"}, {"operation", 2}, {"mission", 3}};
+    Json saturday = ListedGame("K7QF", "SATURDAY", nullptr);
+    saturday["coop"] = coop;
+    Json nullCoop = ListedGame("PXYL", "NULL", nullptr);
+    nullCoop["coop"] = nullptr;
+    const Json match = ListedGame("Q4RT", "MATCH", nullptr);
+    std::vector<Json> wrong;
+
+    for (const auto& [field, value] : std::initializer_list<std::pair<const char*, Json>>{
+             {"operation", 100}, {"mission", 0}, {"mission", "3"}, {"campaign", 7}, {"campaign", ""}})
+    {
+        Json game = ListedGame("W8ZE", "WRONG", nullptr);
+        game["coop"] = coop;
+        game["coop"][field] = value;
+        wrong.push_back(std::move(game));
+    }
+
+    Json notObject = ListedGame("W8ZE", "WRONG", nullptr);
+    notObject["coop"] = "Desperate Measures";
+    wrong.push_back(std::move(notObject));
+    Json games = Json::array({saturday, nullCoop, match});
+
+    for (Json& game : wrong)
+    {
+        games.push_back(std::move(game));
+    }
+
+    script.Send(Json{{"t", "list"}, {"online", 9}, {"inGames", 5}, {"games", games}});
+    CHECK(list->Update());
+    REQUIRE(list->Listing().has_value());
+    const std::vector<MCInternetListing::Game>& listed = list->Listing()->Games;
+    REQUIRE_EQ(listed.size(), games.size());
+    CHECK(listed[0].Coop ==
+          std::optional(MCCoopListing{.Campaign = "Desperate Measures", .Operation = 2, .Mission = 3}));
+
+    for (size_t at = 1; at < listed.size(); at++)
+    {
+        CHECK(!listed[at].Coop.has_value());
+    }
+
+    CHECK_EQ(listed.back().Name, "WRONG");
+}
+
 TEST_CASE("internet lobby: the list as the service sends it, a game that isn't one left out, and back after a drop")
 {
     ListScript script;

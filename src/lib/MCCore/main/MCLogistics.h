@@ -20,6 +20,7 @@
 #include "platform/MCRegisteredBlock.h"
 #include "platform/MCSharpLines.h"
 
+class MCCoopSession;
 class MCFidpMessage;
 class MCFitIniFile;
 class MCLogChat;
@@ -385,14 +386,35 @@ public:
     /// <summary>Saves the campaign as <paramref name="fileName"/>.</summary>
     static int32_t SaveCampaign(std::string_view fileName);
 
+    /// <summary>What a campaign's load reads (<see cref="LoadCampaign"/>).</summary>
+    enum class MCCampaignLoad : uint8_t
+    {
+        /// <summary>The campaign this game plays: single player's save, or in a session a match's file.</summary>
+        Played,
+        /// <summary>
+        /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op seat's company
+        /// (MCCoopCompany's loads): single player's save, its force, points and the campaign's shop, in a session too. In
+        /// one, what the session's planning holds is left as it is: the briefing's mission, drop zones and weight, the
+        /// players' lights, the drop's lock; and no load saves the campaign (a mission start's save).
+        /// </summary>
+        CoopSeat,
+    };
+
     /// <summary>
     /// Loads a campaign (or a saved game) and its force: save <paramref name="saveName"/> with extension
     /// <paramref name="extension"/>; <paramref name="newCampaign"/> starts one, <paramref name="loadForce"/> reloads
-    /// the force without the time passing. A save it refuses (non-zero) leaves no campaign: the lists it had emptied stay
-    /// empty and <see cref="CurrentMission"/> is -1, so nothing returns to them until a campaign loads. The reports say
-    /// why it was refused (MCTelemetry::LoadRefused).
+    /// the force without the time passing; <paramref name="kind"/> what it is. A save it refuses (non-zero) leaves no
+    /// campaign: the lists it had emptied stay empty and <see cref="CurrentMission"/> is -1, so nothing returns to them
+    /// until a campaign loads. The reports say why it was refused (MCTelemetry::LoadRefused).
     /// </summary>
-    int32_t LoadCampaign(std::string_view saveName, std::string_view extension, bool newCampaign, bool loadForce);
+    /// <remarks>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op seat's company (CoopSeat) read
+    /// with <paramref name="results"/> (a results file in the save folder, as a mission's "&lt;mission&gt;.pkk") comes back
+    /// from its save's mission with them, as single player's after a won mission: the time passing, the results
+    /// applied, the next mission's shop.
+    /// </remarks>
+    int32_t LoadCampaign(std::string_view saveName, std::string_view extension, bool newCampaign, bool loadForce,
+                         MCCampaignLoad kind = MCCampaignLoad::Played, std::string_view results = {});
 
     /// <summary>
     /// Port-only (SPEC-menus.md's changes of screen): <see cref="LoadCampaign"/> as a change's pieces, one a step of its
@@ -449,6 +471,13 @@ public:
     /// <summary>Shifts the force mechs' pilot indexes from <paramref name="from"/> on by <paramref name="amount"/>.</summary>
     void ShiftPilots(int32_t from, int32_t amount) const;
 
+    /// <summary>
+    /// After a mission's results are read: the force's mechs whose pilot ejected (and lives), then those whose pilot
+    /// died, leave the force for the mech bay, each with its pilot for the pilots' list; the scan starts again after
+    /// each.
+    /// </summary>
+    void ReleaseFallen();
+
     /// <summary>Whether every required mech and vehicle is in the drop.</summary>
     bool RequiredAssigned() const;
 
@@ -472,6 +501,13 @@ public:
     /// force list did as it showed them, after every unit in or out (<see cref="ReorderMechs"/>).
     /// </summary>
     void NumberForce() const;
+
+    /// <summary>
+    /// Numbers every list's rows as a campaign's load ends (the spares', the inventory's, then the force's, and each force
+    /// mech's battle rating worked out). Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a
+    /// function of its own, so a co-op seat's lists, dealt from a start file, are numbered as the load numbers them.
+    /// </summary>
+    void NumberHoldings() const;
 
     /// <summary>
     /// Readies the store's descriptions (each mech's variant shown, the vehicles', the components', the pilots' for
@@ -519,6 +555,78 @@ public:
 
     /// <summary>Writes the multiplayer start file <paramref name="startFile"/> (every player's drop slots) and the profiles.</summary>
     int32_t PrepareMultiplayerScenario(std::string_view scenarioName, std::string_view startFile);
+
+    /// <summary>
+    /// Writes mission <paramref name="scenarioName"/>'s start file <paramref name="startFile"/>: the mission's own units,
+    /// objectives and groups, then the force. Single player's force is the player's drop (and the mission's salvage,
+    /// 1998's "Raven system"), with the logistics state the next mission reads. Port-only (Redux HD; the workspace's
+    /// SPEC-coop.md, "The mission's start file"): with <paramref name="coop"/>, a co-op match's: the mission's units
+    /// numbered as single player numbers them, its enemy under the Clans' computer commander and its allies under the
+    /// Inner Sphere's (MCCoopIds), every objective the players'; the force every player's drop
+    /// (<see cref="CoopForceText"/>), their artillery and the mission's briefing.
+    /// </summary>
+    int32_t WriteStartFile(std::string_view scenarioName, std::string_view startFile, bool coop);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op start file's blocks a match's load reads where single
+    /// player's reads the mission's own (<paramref name="mission"/>): its briefing ([Campaign]), and each commander's
+    /// artillery: every player's the mission's whole pool, the mission's enemy's as single player gives it.
+    /// </summary>
+    void WriteCoopBlocks(MCFitIniFile& mission, MCFitIniFile& out) const;
+
+    /// <summary>Port-only (Redux HD): a co-op start file's warriors and parts after the mission's held parts.</summary>
+    struct MCHeldParts
+    {
+        /// <summary>The highest warrior and part numbers.</summary>
+        int32_t Warriors = 0;
+        int32_t Parts = 0;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op start file's mission's
+    /// inactive (or capturable) player-side parts, the ones single player's Raven system adds to the force (a rescue's
+    /// mech, 2-1's Hunchback IIC, 1-2's APC), written as single player writes them, after the players' warriors and
+    /// parts (<paramref name="warriors"/>, <paramref name="parts"/>: the highest numbers so far): the host's game's
+    /// (commander 0), in single player's order and at its places (1998's Raven system writes each kind's last first, at
+    /// its first's place), inactive until the script switches it on, in the host's second group,
+    /// where single player's force of one lance has them (the scripts' PLAYER_LANCE1: 2-1 fails its escort at once
+    /// without the Hunchback IIC there). Its pilot's profile is the mission's, a vehicle's crew its profile's.
+    /// </summary>
+    static MCHeldParts WriteCoopHeldParts(MCFitIniFile& in, MCFitIniFile& out, int32_t warriors, int32_t parts,
+                                          uint32_t controlType);
+
+    /// <summary>Port-only (Redux HD): a co-op start file's players' units (<see cref="CoopForceText"/>).</summary>
+    struct MCCoopForce
+    {
+        /// <summary>Their pilots', parts' and groups' blocks.</summary>
+        std::string Text;
+        /// <summary>The start file's warriors and parts with them (their highest numbers).</summary>
+        int32_t Warriors = 0;
+        int32_t Parts = 0;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md): every player's drop as a co-op start file has it, after the
+    /// mission's own <paramref name="warriors"/> warriors and <paramref name="parts"/> parts: their pilots, each with a
+    /// profile of its own as single player's start writes its pilots' (its skills, experience and wounds as its player's
+    /// campaign has them: another player's from their deploy message, MCDeployForce::Pilot), their units as a match's
+    /// start file writes them (each under its player's commander at its lance's places), and a group a player of its
+    /// lance.
+    /// </summary>
+    MCCoopForce CoopForceText(int32_t warriors, int32_t parts);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): <see cref="CoopForceText"/> in a
+    /// co-op campaign (<paramref name="session"/>'s): each lance's places in turn, the unit the seat's drop holds there
+    /// written with that seat put in (MCCoopSeatInUse) as single player's start file writes its force (the 'Mech's own
+    /// profile with its damage and loadout, its MechWarrior's with its skills, wounds and experience, a vehicle with its
+    /// crew), under its player's commander at its lance's places. Every game writes the same (but each unit's
+    /// ControlType, the host's or a guest's), and records which seat's unit each is (MCCoopSession::Fielded).
+    /// </summary>
+    MCCoopForce CoopSeatsForceText(MCCoopSession& session, int32_t warriors, int32_t parts);
+
+    /// <summary>The local player's deployed units into the match's drop slots, under its commander (its check-in id).</summary>
+    void TakeLocalDropSlots();
 
     /// <summary>
     /// Whether the 1998 logistics codes can be typed: the cheats on (the cheats' file), in single player, outside the
@@ -840,6 +948,34 @@ extern std::string HoldString;
 extern std::array<bool, 7> LogCheatActive;
 /// <summary>The multiplayer players' colors (gamesys.fit's mPlayerColors).</summary>
 extern std::array<int32_t, 6> MultiPlayerColors;
+
+/// <summary>Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op player's lance of drop places.</summary>
+struct MCCoopLance
+{
+    MCLogistics::DropZonePosition Zone;
+    std::array<MCLogistics::DeploySlotInfo, MCLogistics::LanceSlots> Places;
+};
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "What the player sees"): the lance of places beside a mission's
+/// drop zone at <paramref name="zone"/> with <paramref name="places"/>, for a co-op player past the mission's zones: the
+/// same places, the zone moved across toward the map's middle <paramref name="step"/> times by their width and a place's
+/// spacing (the first lance past the zones one step, a lance past them again two).
+/// </summary>
+MCCoopLance MCCoopBesideZone(const MCLogistics::DropZonePosition& zone,
+                             const std::array<MCLogistics::DeploySlotInfo, MCLogistics::LanceSlots>& places,
+                             size_t step);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): each co-op lance past a mission's
+/// <paramref name="zones"/> drop zones placed in <paramref name="positions"/> and <paramref name="placements"/> beside one
+/// of them (MCCoopBesideZone): lance n beside zone n % <paramref name="zones"/>, a step further out each time the lances
+/// go round the zones again (on a one-zone mission a third player's past the second's). A place off open ground is moved
+/// to the nearest when the mission loads (MCScenario::LoadParts).
+/// </summary>
+void MCCoopLancesBeside(std::span<MCLogistics::DropZonePosition> positions,
+                        std::span<std::array<MCLogistics::DeploySlotInfo, MCLogistics::LanceSlots>> placements,
+                        size_t zones);
 
 /// <summary>How many characters of a cheat code have been typed.</summary>
 extern int32_t LogCurCheatChar;

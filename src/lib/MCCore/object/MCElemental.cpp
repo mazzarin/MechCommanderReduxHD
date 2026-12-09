@@ -48,6 +48,7 @@
 #include "object/MCForces.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMoverGameSystem.h"
+#include "object/MCNetControl.h"
 #include "sound/MCSoundSystem.h"
 #include "sprite/MCElementalActor.h"
 #include "terrain/MCTerrain.h"
@@ -120,7 +121,10 @@ auto MCElemental::SetControl(uint32_t controlType, uint32_t controlData, int32_t
             Control = std::make_unique<MCElementalAIControl>(*this);
             break;
         case 3:
-            // Keeps the control it has.
+            // Port fix (the workspace's SPEC-coop.md): the original kept the control it had, none on a new unit, and
+            // crashed below; a co-op guest's start file gives the mission's units this control, the host's game
+            // running them.
+            Control = std::make_unique<MCElementalNetControl>(*this);
             break;
         default:
             return -0x5fffb;
@@ -631,17 +635,15 @@ auto MCElemental::Update() -> int32_t
         const int visibleNow = OnScreen();
         const int offScreen = visibleNow == 0 ? 1 : 0;
 
-        if (Withdrawing != 0)
+        if (Withdrawing != 0 && WithdrawalEnds(visibleNow))
         {
-            if (visibleNow == 0)
-            {
-                ObjType->HandleDestruction(*this, 0);
-                Removed = true;
-            }
+            ObjType->HandleDestruction(*this, 0);
+            Removed = true;
         }
 
-        // Original behaviour (OB-002): a marine off the screen is removed.
-        if (offScreen && ElementalCanJump == 0)
+        // Original behaviour (OB-002): a marine off the screen is removed. Port-only (Redux HD): a co-op guest's goes when
+        // the host's does, off the host's screen (its state's resend).
+        if (offScreen && ElementalCanJump == 0 && !FollowsHost())
         {
             RemoveMarine(0.8f);
             Removed = true;
@@ -702,7 +704,7 @@ auto MCElemental::Render() -> void
                         Appearance->Render(0);
                     }
                 }
-                else
+                else if (!FollowsHost())
                 {
                     RemoveMarine(0.8f);
                     Removed = true;
@@ -768,6 +770,26 @@ auto MCElemental::GetVitalInfo(std::span<uint8_t> vitalInfo) -> int32_t
     }
 
     return size + 0x10;
+}
+
+auto MCElemental::Incapacitate() -> void
+{
+    Pilot.lock()->HandleOwnVehicleIncapacitation(0);
+
+    if (ElementalCanJump == 0)
+    {
+        RemoveMarine(0.0f);
+    }
+    else
+    {
+        ObjType->HandleDestruction(*this, 0);
+    }
+}
+
+auto MCElemental::WithdrawAsHost() -> void
+{
+    MCMover::WithdrawAsHost();
+    Removed = true;
 }
 
 auto MCElemental::RemoveMarine(float deathTime) -> void

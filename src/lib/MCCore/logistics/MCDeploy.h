@@ -62,6 +62,25 @@ namespace MCDeploy
     /// </summary>
     void CountTons();
 
+    /// <summary>
+    /// The tons the drop's limit weighs: this player's (CurDeployTonnage), and in co-op its teammates' too (Port-only,
+    /// Redux HD; the workspace's SPEC-coop.md, "Between missions": the mission's weight is the players' one pool).
+    /// </summary>
+    int32_t TeamTons();
+
+    /// <summary>
+    /// Port-only (Redux HD): a co-op teammate's drop changed (MCMPMessageType::CoopDrop). A ready player whose team's drop
+    /// is then over the pool is made unready: two ready at once, each before the other's drop reached it, both see it.
+    /// </summary>
+    void TeamChanged();
+
+    /// <summary>A player's ready light: on a team, not ready (MCMPPlayerLights' 1); ready for battle (2).</summary>
+    inline constexpr int32_t OnTeamLight = 1;
+    inline constexpr int32_t ReadyLight = 2;
+
+    /// <summary>Whether the team's drop is within the mission's weight, or no limit holds.</summary>
+    bool DropFits();
+
     /// <summary>Whether <paramref name="part"/> fits under the drop's limit (the original's FitsTonnage).</summary>
     bool Fits(const MCLogPart& part);
 
@@ -91,6 +110,12 @@ namespace MCDeploy
     /// engine or a destroyed location, another player's unit; <see cref="MCRefusal::None"/> when it can.
     /// </summary>
     MCRefusal CantDrop(const MCLogPart& part);
+
+    /// <summary>
+    /// Why <paramref name="mech"/>'s damage keeps it out of a drop (<see cref="CantDrop"/>'s: its engine damaged, a
+    /// location destroyed); <see cref="MCRefusal::None"/> when none does.
+    /// </summary>
+    MCRefusal DamageRefusal(const MCLogMech& mech);
 
     /// <summary>
     /// The original's pick-up from READY AREA (MCMechBriefBlock::PickUp): why <paramref name="part"/> can't be carried

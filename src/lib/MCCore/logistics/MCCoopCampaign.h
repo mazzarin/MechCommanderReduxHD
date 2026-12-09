@@ -1,0 +1,427 @@
+#pragma once
+// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op campaign's seats. Each seat holds
+// one player's own campaign holdings (a company: pilots, mechs, vehicles, spare components and resource points); the
+// host's game seats the players by the key each game keeps (never by order or typed name), and a new campaign deals its
+// start file's units, pilots and spares in turn among the seats. Single player's logistics works on a seat as on its own
+// campaign: the seat is put into GlobalLog() while it does (MCCoopSeatInUse).
+
+#include "lib/MCOptionalRef.h"
+#include "main/MCLogistics.h"
+
+#include <SDL3/SDL_time.h>
+
+#include <expected>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a drop as a co-op seat holds it, per lance
+/// and place the unit of its force there (MCLogistics::DeploySlots).
+/// </summary>
+using MCCoopDrop = decltype(MCLogistics::DeploySlots);
+
+/// <summary>Port-only (Redux HD): empties every place of drop <paramref name="drop"/> (no unit: -1).</summary>
+void MCCoopEmptyDrop(MCCoopDrop& drop);
+
+/// <summary>
+/// Port-only (Redux HD): the name file <paramref name="name"/> has in this game's temp folder in the save folder
+/// (temp\<i>process</i>\, where the game keeps SaveTempPath), as MCLogistics::LoadCampaign opens a save by its name in
+/// SavePath.
+/// </summary>
+std::string MCCoopTempName(std::string_view name);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): the tons of the lightest unit a player with
+/// 'Mechs <paramref name="mechs"/> and <paramref name="storedMechs"/> and vehicles <paramref name="vehicles"/> and
+/// <paramref name="storedVehicles"/> (a force's and its store's) could drop: a vehicle, or a 'Mech whose damage doesn't
+/// keep it out (MCDeploy::DamageRefusal); none when there's none.
+/// </summary>
+std::optional<float> MCCoopLightestDrop(const MCLogMechList& mechs, const MCLogMechList& storedMechs,
+                                        const MCLogVehicleList& vehicles, const MCLogVehicleList& storedVehicles);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): the drop's limit of a co-op mission whose
+/// weight is <paramref name="missionTons"/>, for players whose lightest units that could drop weigh
+/// <paramref name="lightest"/> (MCCoopLightestDrop; none for one with none): the mission's own, or where it can't give
+/// each one unit (4-1's 15 tons, X3-2's 70), just enough to: their sum, in whole tons.
+/// </summary>
+int32_t MCCoopDropWeight(int32_t missionTons, std::span<const std::optional<float>> lightest);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): one co-op player's own campaign holdings,
+/// the parts of <see cref="MCLogistics"/> single player keeps of its one player (its lists, drop and resource points).
+/// The campaign's shop, mission and planet stay the logistics'.
+/// </summary>
+struct MCCoopCompany
+{
+    /// <summary>An empty company, its lists made as MCLogistics's constructor makes them and its drop empty.</summary>
+    MCCoopCompany();
+    ~MCCoopCompany();
+    MCCoopCompany(MCCoopCompany&&) noexcept;
+    MCCoopCompany& operator=(MCCoopCompany&&) noexcept;
+    MCCoopCompany(const MCCoopCompany&) = delete;
+    MCCoopCompany& operator=(const MCCoopCompany&) = delete;
+
+    /// <summary>
+    /// Trades the company's holdings with <paramref name="logistics"/>'s (and the global ResourcePoints): done twice,
+    /// both are as they were.
+    /// </summary>
+    void SwapWith(MCLogistics& logistics);
+
+    /// <summary>
+    /// Start file <paramref name="startFile"/> (a new campaign's, in the save folder: "start0") read into a new company
+    /// by single player's load (MCLogistics::LoadCampaign), the company put in while it reads. The campaign's own parts
+    /// (its master, mission, shop and planet) are read into GlobalLog() as single player's start reads them. None when
+    /// the load refuses the file.
+    /// </summary>
+    static std::optional<MCCoopCompany> ReadStart(std::string_view startFile);
+
+    /// <summary>
+    /// Deals <paramref name="start"/> among <paramref name="seats"/> new companies (one at least) in one running turn,
+    /// from the first seat: each force mech with its pilot, then the spare mechs, the spare vehicles, the force
+    /// vehicles, the spare pilots (an assigned one flying no mech among them, unassigned), then each spare component's
+    /// copies one at a time; the resource points split evenly, the rest a point each to the first seats. Everything
+    /// moves through the lists' own functions, each kind in the start's order, and each share is numbered as a load
+    /// numbers its lists (MCLogistics::ReadCampaignBlocks), put in GlobalLog() while it is. The start is left empty.
+    /// </summary>
+    static std::vector<MCCoopCompany> Deal(MCCoopCompany& start, size_t seats);
+
+    /// <summary>
+    /// The company's image: single player's save of it (MCMissionLogisticsBridge::PackSaveGame, packed as a save file
+    /// is), made in memory with the company put in GlobalLog(): its holdings, and the campaign's parts as GlobalLog()
+    /// holds them (its mission, planet and shop). The same holdings and campaign give the same bytes: what a save writes
+    /// that is neither is written as none, the clocks of time played (TotalScenarioTime, TotalLogisticsTime: 0) and the
+    /// drop (no vehicle Deployed: the drop isn't saved, and the load takes a force vehicle out of it).
+    /// </summary>
+    /// <returns>The bytes, or why they weren't made (logged).</returns>
+    std::expected<std::vector<uint8_t>, std::string> Image();
+
+    /// <summary>
+    /// A company read from its image (<see cref="Image"/>) by single player's load of a save (MCLogistics::LoadCampaign,
+    /// as LOAD GAME loads one) into a new company put in GlobalLog(), the image written for it to a file of its own in
+    /// this game's temp folder in the save folder (where the game keeps SaveTempPath) and deleted after. The campaign's parts (its mission, planet, master file
+    /// and shop) are read into GlobalLog() as the load reads them: every seat's image holds the same, so seats read one
+    /// after another leave the campaign's. An image that isn't a save (damaged, cut short) is refused before the load
+    /// begins; one the load refuses leaves GlobalLog() with no campaign, as a refused save does.
+    /// </summary>
+    /// <remarks>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): with <paramref name="results"/> (a co-op
+    /// seat's results file in the save folder: MCMissionLogisticsBridge::CoopSeatResultsWriter) the image comes back
+    /// from its mission with them, as single player's company after a won mission: the pilots healing, the results
+    /// applied (MCLogistics::ReadCampaignMission), at the next mission with its shop.
+    /// </remarks>
+    /// <returns>The company, or why it wasn't read (logged).</returns>
+    static std::expected<MCCoopCompany, std::string> FromImage(std::span<const uint8_t> image,
+                                                               std::string_view results = {});
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Between missions"): how many images <see cref="FromImage"/> has read,
+    /// each making the shop's lists in GlobalLog() again and a company's new: a planning screen's picks are found again
+    /// by what they were once it changes (MCPlanningActions::Replaced).
+    /// </summary>
+    static uint64_t ImagesRead();
+
+    /// <summary>The pilots not in the force.</summary>
+    std::unique_ptr<MCLogWarriorList> WarriorList;
+    /// <summary>The pilots in the force, each flying the force mech whose MCLogMech::PilotIndex is its place here.</summary>
+    std::unique_ptr<MCLogWarriorList> AssignedWarriorList;
+    /// <summary>The mechs not in the force.</summary>
+    std::unique_ptr<MCLogMechList> MechList;
+    /// <summary>The vehicles not in the force.</summary>
+    std::unique_ptr<MCLogVehicleList> VehicleList;
+    /// <summary>The mechs in the force.</summary>
+    std::unique_ptr<MCLogMechList> ForceMechList;
+    /// <summary>The vehicles in the force.</summary>
+    std::unique_ptr<MCLogVehicleList> ForceVehicleList;
+    /// <summary>The spare components.</summary>
+    std::unique_ptr<MCInventoryList> ComponentInventory;
+    /// <summary>The drop: per lance and slot, the force unit placed there (none: -1).</summary>
+    MCCoopDrop DeploySlots{};
+    /// <summary>The resource points (single player's are the global ResourcePoints).</summary>
+    int32_t ResourcePoints = 0;
+};
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): while it lives, a co-op seat's company is
+/// GlobalLog()'s (or the logistics given), so every logistics function (the store, the mech bay, the drop, the save)
+/// works on that seat unchanged; the logistics' own holdings are back once it goes. Scopes nest: an inner one gives back
+/// the outer one's seat.
+/// </summary>
+class MCCoopSeatInUse
+{
+public:
+    /// <summary>Puts <paramref name="company"/> into <paramref name="logistics"/> (GlobalLog() when none is given).</summary>
+    explicit MCCoopSeatInUse(MCCoopCompany& company, MCOptionalRef<MCLogistics> logistics = std::nullopt);
+    ~MCCoopSeatInUse();
+    MCCoopSeatInUse(const MCCoopSeatInUse&) = delete;
+    MCCoopSeatInUse& operator=(const MCCoopSeatInUse&) = delete;
+
+private:
+    /// <summary>The company put in.</summary>
+    MCCoopCompany& _Company;
+    /// <summary>GlobalLog() when it was taken from there, kept until the company is taken back out.</summary>
+    std::shared_ptr<MCLogistics> _Held;
+    /// <summary>The logistics the company is in (none when there was none to put it in).</summary>
+    MCOptionalRef<MCLogistics> _Logistics;
+};
+
+/// <summary>Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): one player's place in a co-op campaign.</summary>
+struct MCCoopSeat
+{
+    /// <summary>
+    /// The public key of the player the seat is kept for (each game's own in the campaign: MCCoopSeatKey in
+    /// logistics/MCCoopSession.h). Every player of the campaign holds it in the saves; it seats only the game that signs
+    /// with its private half (MCCoopAskSigned).
+    /// </summary>
+    std::string Key;
+    /// <summary>The player's name, as last seated.</summary>
+    std::string Name;
+    /// <summary>The seat's holdings.</summary>
+    MCCoopCompany Company;
+    /// <summary>Whether its player is in the session now.</summary>
+    bool Present = false;
+    /// <summary>The session's id of the player sitting there, while <see cref="Present"/> (not saved).</summary>
+    uint32_t Player = 0;
+};
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): what a co-op save says of its campaign
+/// (<see cref="MCCoopCampaign::Facts"/>): which it is, how far it has got and who plays it.
+/// </summary>
+struct MCCoopCopy
+{
+    /// <summary>The campaign's id (<see cref="MCCoopCampaign::Id"/>).</summary>
+    std::string Id;
+    /// <summary>Its save's serial (<see cref="MCCoopCampaign::Serial"/>): the higher, the newer.</summary>
+    uint32_t Serial = 0;
+    /// <summary>Its planet (<see cref="MCCoopCampaign::Planet"/>).</summary>
+    int32_t Planet = 0;
+    /// <summary>Its current mission (<see cref="MCCoopCampaign::Mission"/>).</summary>
+    int32_t Mission = 0;
+    /// <summary>Its seats' players' names, in seat order.</summary>
+    std::vector<std::string> Names;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting"): when its kept copy's file was last written, as SDL tells time
+    /// (<see cref="MCCoopCampaign::Copies"/>'s; 0 when it can't be told, and for a save not kept).
+    /// </summary>
+    SDL_Time Saved = 0;
+};
+
+/// <summary>Port-only (Redux HD): what became of a co-op save offered to be kept (<see cref="MCCoopCampaign::KeepCopy"/>).</summary>
+enum class MCCoopKept : uint8_t
+{
+    /// <summary>Written: newer than the copy kept of its campaign, the first, or the host's (KeepHostsCopy).</summary>
+    Kept,
+    /// <summary>Not newer than the copy kept (its serial the same or lower): that one stays.</summary>
+    NotNewer,
+    /// <summary>Not a co-op save this game reads (damaged, cut short, another kind of file, a newer game's).</summary>
+    Refused,
+    /// <summary>The disk didn't take it: the copy kept, if any, stays.</summary>
+    NotWritten,
+};
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op campaign, as the host's game keeps
+/// it: its seats and how far it has got.
+/// </summary>
+/// <remarks>
+/// Its save (<see cref="Image"/>) is one packet file (lib/MCPacketFile.h, checksummed): packet 0 a FIT file, [Coop]
+/// Version, Id, Serial, Planet, Mission, DealTurn, Seats, Openings, then for each seat [Seat<i>n</i>] Key, Name and the
+/// SHA-256 of its image (Digest), and for each opening [Opening<i>n</i>] Digest; then each seat's image
+/// (MCCoopCompany::Image), then each opening's, raw. A game keeps the newest copy of each campaign in its save folder,
+/// as <i>Id</i>.coop (LOAD GAME lists .sav files only; the co-op HOST GAME lists the copies).
+/// </remarks>
+struct MCCoopCampaign
+{
+    /// <summary>The most players a co-op campaign seats.</summary>
+    static constexpr size_t MostSeats = 3;
+
+    /// <summary>A kept copy's extension in the save folder (<i>Id</i>.coop; the saves' is .sav).</summary>
+    static constexpr std::string_view CopyExtension = ".coop";
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): a kept copy's backup's, beside it
+    /// (<i>Id</i>-<i>serial</i>-<i>time</i>.coopbackup, <see cref="KeepHostsCopy"/>); CO-OP lists none.
+    /// </summary>
+    static constexpr std::string_view BackupExtension = ".coopbackup";
+
+    /// <summary>
+    /// Seats the player with key <paramref name="key"/>, named <paramref name="name"/>, the session's player
+    /// <paramref name="player"/>: in the seat kept for that key (unless another player sits there now); else, as a
+    /// newcomer, in the first seat whose player is away (its key and name become theirs); else, while there are fewer
+    /// than <see cref="MostSeats"/>, in a new seat holding the next of <see cref="Openings"/> (an empty company when
+    /// there is none). Never by order or name; an empty key is never a seat's. None when every seat is taken.
+    /// </summary>
+    std::optional<size_t> Seat(std::string_view key, std::string_view name, uint32_t player);
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Joining"): whether a seat is kept for key <paramref name="key"/> that
+    /// the session's player <paramref name="player"/> would sit in (<see cref="Seat"/>'s first choice): its key that,
+    /// no other player sitting there now.
+    /// </summary>
+    bool KeptFor(std::string_view key, uint32_t player) const;
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Joining": the host's seat button for a player not in a seat): seats the
+    /// player with key <paramref name="key"/>, named <paramref name="name"/>, the session's player
+    /// <paramref name="player"/>, in seat <paramref name="seat"/>: an absent player's (its key and name become theirs,
+    /// its company stays), or the next new one (<paramref name="seat"/> the seats' count, while fewer than
+    /// <see cref="MostSeats"/>: it holds the next of <see cref="Openings"/>). Whether they were seated (a seat taken,
+    /// or past the next new one, isn't).
+    /// </summary>
+    bool SeatAt(std::string_view key, std::string_view name, uint32_t player, size_t seat);
+
+    /// <summary>The seat of the session's player <paramref name="player"/>, while they sit there; none otherwise.</summary>
+    std::optional<size_t> SeatOf(uint32_t player) const;
+
+    /// <summary>The session's player <paramref name="player"/> left: their seat is kept for them, away; whether they had one.</summary>
+    bool Leave(uint32_t player);
+
+    /// <summary>
+    /// The host moves the session's player <paramref name="player"/> to seat <paramref name="seat"/>: whoever had it
+    /// (away or not) takes the player's old seat. The players move (keys, names, who sits there), the companies stay.
+    /// Whether it was done (the player seated and the seat there).
+    /// </summary>
+    bool MoveSeat(uint32_t player, size_t seat);
+
+    /// <summary>
+    /// Starts the campaign from start file <paramref name="startFile"/> (<see cref="MCCoopCompany::ReadStart"/>): a new
+    /// <see cref="Id"/> unless it has one (its seats' keys are the campaign's), its planet and first mission; the seats taken (one at least) dealt the file among them
+    /// (<see cref="MCCoopCompany::Deal"/>), and each seat that may open later, index n, the share it would have had in an
+    /// n+1 seat deal (<see cref="Openings"/>). The file is read once a deal. Whether it read; refused, nothing changes.
+    /// </summary>
+    bool DealStart(std::string_view startFile);
+
+    /// <summary>
+    /// The campaign's save (the layout in the remarks above): each seat's and opening's company's image
+    /// (MCCoopCompany::Image), GlobalLog() holding the campaign's mission and planet. The same campaign gives the same
+    /// bytes on any game: what isn't the campaign (who sits where now, the time played, the drop) isn't written, and a
+    /// name is written as a FIT text holds it (no quote or control character, at most 63 bytes).
+    /// </summary>
+    /// <returns>The bytes, or why they weren't made (logged): no <see cref="Id"/> (never dealt), no company, more than
+    /// <see cref="MostSeats"/>, a seat's key not a key, GlobalLog() at another mission or planet.</returns>
+    std::expected<std::vector<uint8_t>, std::string> Image();
+
+    /// <summary>
+    /// The campaign a save made by <see cref="Image"/> holds, every part checked first (<see cref="Facts"/>): its seats
+    /// (each away, its company read by MCCoopCompany::FromImage) and openings, read one after another into GlobalLog(),
+    /// which is left at the campaign's mission, planet and shop, its master file read; Solo off.
+    /// </summary>
+    /// <returns>The campaign, or why it wasn't read (logged).</returns>
+    static std::expected<MCCoopCampaign, std::string> FromImage(std::span<const uint8_t> image);
+
+    /// <summary>
+    /// What co-op save <paramref name="image"/> says of its campaign, once every part of it is checked: the file and its
+    /// checksum, its header's version, id, planet, counts, keys and names, each image's digest, and that each is a save
+    /// of the header's mission and planet. Nothing is loaded.
+    /// </summary>
+    /// <returns>The facts, or why it isn't a co-op save this game reads.</returns>
+    static std::expected<MCCoopCopy, std::string> Facts(std::span<const uint8_t> image);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): whether co-op save <paramref name="image"/>, every
+    /// part of it checked (<see cref="Facts"/>), keeps a seat for key <paramref name="key"/> (not empty). Nothing is
+    /// loaded: a copy a host refuses never reaches its logistics (<see cref="FromImage"/> leaves the copy's shop there).
+    /// </summary>
+    static bool Keeps(std::span<const uint8_t> image, std::string_view key);
+
+    /// <summary>
+    /// Each seat's image (MCCoopCompany::Image) co-op save <paramref name="image"/> holds, in seat order, once every part
+    /// of it is checked (<see cref="Facts"/>). Nothing is loaded.
+    /// </summary>
+    /// <returns>The images, or why it isn't a co-op save this game reads.</returns>
+    static std::expected<std::vector<std::vector<uint8_t>>, std::string> SeatImages(std::span<const uint8_t> image);
+
+    /// <summary>
+    /// Keeps co-op save <paramref name="image"/> (checked, <see cref="Facts"/>) as its campaign's copy in the save folder
+    /// (<i>Id</i>.coop) when its serial is newer than the copy kept's (or none is, or that one doesn't read): written
+    /// durably, beside it and renamed over it, as a save is (MCMissionLogisticsBridge::CommitSave).
+    /// </summary>
+    /// <returns>What became of it (logged unless kept or not newer).</returns>
+    static MCCoopKept KeepCopy(std::span<const uint8_t> image);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): keeps the host's save
+    /// <paramref name="image"/> as its campaign's copy (as <see cref="KeepCopy"/> does) whatever the serial of the copy
+    /// kept: a guest's copy follows the host's, which the room plays. With <paramref name="backUp"/>, a copy kept that
+    /// differs is first written beside it as a backup (<see cref="BackupExtension"/>); if that isn't written, the copy
+    /// kept stays.
+    /// </summary>
+    /// <returns>What became of it (logged unless kept or not newer: the same bytes as the copy kept).</returns>
+    static MCCoopKept KeepHostsCopy(std::span<const uint8_t> image, bool backUp);
+
+    /// <summary>
+    /// The copy kept of campaign <paramref name="id"/>'s save (<see cref="KeepCopy"/>), checked (<see cref="Facts"/>)
+    /// and its campaign <paramref name="id"/>'s.
+    /// </summary>
+    /// <returns>The bytes, or why there are none (logged, naming the file, unless none is kept).</returns>
+    static std::expected<std::vector<uint8_t>, std::string> ReadCopy(std::string_view id);
+
+    /// <summary>
+    /// The copies kept in the save folder that read (<see cref="ReadCopy"/>), by their files' names, each with its file's
+    /// time; each that doesn't, logged.
+    /// </summary>
+    static std::vector<MCCoopCopy> Copies();
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting" and "Joining"): when the copy kept of campaign
+    /// <paramref name="id"/> was last written, as SDL tells time; 0 when it can't be told (logged).
+    /// </summary>
+    static SDL_Time CopySaved(std::string_view id);
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting": the co-op HOST GAME's DELETE): this game's kept copy of campaign
+    /// <paramref name="id"/> deleted (MCFileSystem::RemoveSave), the other players' copies untouched. Whether none is left
+    /// (logged when one is).
+    /// </summary>
+    static bool DeleteCopy(std::string_view id);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): the order a deal after a mission goes
+    /// round <paramref name="finishers"/> (seat indexes, the players who finished it): from the first of them at or
+    /// after seat <paramref name="dealTurn"/>, on in seat order and round. Each finisher once; none when none finished.
+    /// </summary>
+    static std::vector<size_t> DealRound(std::span<const size_t> finishers, uint32_t dealTurn);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a mission's earnings
+    /// <paramref name="points"/> split evenly among <paramref name="finishers"/>, the rest a point each to the first of
+    /// them in the deal's order (<see cref="DealRound"/> from <paramref name="dealTurn"/>): each of the
+    /// <paramref name="seats"/> seats' share, a seat whose player didn't finish none. All of it to nobody when none did.
+    /// </summary>
+    static std::vector<int32_t> SplitEarnings(int32_t points, std::span<const size_t> finishers, size_t seats,
+                                              uint32_t dealTurn);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): the seat each of <paramref name="things"/>
+    /// things dealt in turn goes to, one each round <paramref name="finishers"/> in the deal's order
+    /// (<see cref="DealRound"/> from <paramref name="dealTurn"/>). Empty when none finished.
+    /// </summary>
+    static std::vector<size_t> DealInTurn(std::span<const size_t> finishers, uint32_t dealTurn, size_t things);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): the deal's turn moves on a seat (round
+    /// the seats), as it does after each mission whether or not anything was dealt.
+    /// </summary>
+    void RotateDeal();
+
+    /// <summary>The campaign's id (MCRandomId), kept from its start.</summary>
+    std::string Id;
+    /// <summary>How many times the campaign has been saved (a game keeps the copy of the highest).</summary>
+    uint32_t Serial = 0;
+    /// <summary>The campaign's planet (CurPlanet: 0 1998's campaign, 1 the expansion's).</summary>
+    int32_t Planet = 0;
+    /// <summary>The campaign's current mission (MCLogistics::CurrentMission).</summary>
+    int32_t Mission = 0;
+    /// <summary>The seats, in the order they were opened.</summary>
+    std::vector<MCCoopSeat> Seats;
+    /// <summary>The seat the next deal after a mission starts at (it moves on a seat each deal).</summary>
+    uint32_t DealTurn = 0;
+    /// <summary>
+    /// The companies of the seats not opened yet, in seat order: the next seat opened takes the first. Each is what its
+    /// seat would have been dealt at the campaign's start (<see cref="DealStart"/>).
+    /// </summary>
+    std::vector<MCCoopCompany> Openings;
+};

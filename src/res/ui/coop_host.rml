@@ -1,0 +1,51 @@
+<rml>
+<head>
+    <title>Host co-op game</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <link type="text/rcss" href="dialog.rcss"/>
+    <link type="text/rcss" href="host.rcss"/>
+</head>
+<!-- Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): the co-op HOST GAME, a window over CAMPAIGNS (a 1998
+     campaign's CO-OP), in HOST GAME's shape: its campaign over the title; CO-OP CAMPAIGN, the co-op campaigns of that
+     campaign this game holds, its players over where it stands and when it was saved, then a new one; WHERE (INTERNET or
+     LAN), the game's name, who can join (an internet game: PUBLIC or PRIVATE); CANCEL, DELETE (this game's copy of the
+     co-op campaign picked, asked first; off on a new one) and HOST GAME. logistics/MCCoopHostWindow. -->
+<body class="window-body" data-model="coop_host">
+    <div class="veil"></div>
+    <div class="window-place">
+        <div id="hostwin" class="dialog panel glass">
+            <div class="titlebar row bottom"><div class="grow"><div class="eyebrow" id="eyebrow">{{eyebrow}}</div><div class="title caps">Host game</div></div></div>
+            <div class="eyebrow coop-head">Co-op campaign</div>
+            <div class="coop-list">
+                <div class="scroller" id="coop-rows">
+                    <div class="list-row coop-row" data-for="row, i : rows" data-class-picked="i == picked"
+                         data-event-click="pick(i)" data-event-focus="pick(i)" data-hint="Pick">
+                        <div class="camp-name">{{row.name}}</div>
+                        <div class="camp-line">{{row.line}}</div>
+                    </div>
+                </div>
+                <div class="fade"></div>
+            </div>
+            <div class="set-row">
+                <div class="set-words"><div class="set-name">Where</div></div>
+                <div class="set-control"><div class="switch" id="where"><div class="on">Internet</div><div>LAN</div></div></div>
+            </div>
+            <div class="set-row">
+                <div class="set-words"><div class="set-name">Game name</div></div>
+                <div class="set-control"><input type="text" class="field" id="game-name" maxlength="24"/></div>
+            </div>
+            <div class="set-row" id="who-row" data-if="internet">
+                <div class="set-words"><div class="set-name">Who can join</div></div>
+                <div class="set-control"><div class="switch" id="who"><div class="on">Public</div><div>Private</div></div></div>
+            </div>
+            <div class="foot row">
+                <div class="button" id="cancel" data-hint="Cancel">Cancel</div>
+                <div class="grow"></div>
+                <div class="button" id="delete" data-class-off="!can_delete" data-hint="Delete">Delete</div>
+                <div class="button main" id="host" data-hint="Host">Host game</div>
+            </div>
+            <div class="hints row"><div class="mouse-hints grow"></div><div class="keys"></div></div>
+        </div>
+    </div>
+</body>
+</rml>

@@ -7,7 +7,9 @@
 /// <summary>
 /// Port-only (SPEC-menus.md, "A pause menu"; stage 6): Escape in a mission opens it over the battlefield
 /// (<c>ui/pause.rml</c>, the mission's layer, at its interface size): single player PAUSED, the mission paused behind
-/// it, ABORT MISSION; multiplayer MENU, the battle playing on, LEAVE MATCH (asking "Exit multiplayer?" first). RESUME
+/// it, ABORT MISSION; multiplayer MENU, the battle playing on, LEAVE MATCH (asking "Exit multiplayer?" first); a co-op
+/// mission's host, once every game has loaded it, PAUSED for everyone, ABORT MISSION asking whether to end it for
+/// everyone (mission/MCCoopMission.h). RESUME
 /// and Escape go back to the battle; ALL PREFERENCES opens Preferences over the battlefield, which comes back to it.
 /// Beside them the settings players change mid-battle (the settings model's quick rows), each taking effect as it
 /// moves and kept (PREFS.CFG) as the pause closes.
@@ -80,8 +82,10 @@ private:
     /// it is kept), and LEAVE MATCH's question (it lives on the layer, and would hold the keys over the results).
     /// </summary>
     void CloseOver();
-    /// <summary>The mission let go, if this pause is what paused it.</summary>
+    /// <summary>The mission let go, if this pause is what paused it (a co-op host's: on every game).</summary>
     void Unpause();
+    /// <summary>The window's name and its way out, as it pauses or not (PAUSED and ABORT MISSION, or MENU and LEAVE MATCH).</summary>
+    void ShowWords();
 
     bool _Multiplayer;
     /// <summary>Opened over the mission (OpenOverMission) and not resumed: it shows, or Preferences from it.</summary>
@@ -92,6 +96,8 @@ private:
     /// pause as it was, for 1998's (the Pause key's) to take.
     /// </summary>
     bool _Paused = false;
+    /// <summary>Port-only (Redux HD): opened by a co-op mission's host who may pause it (MCCoopMission::CanPause): it pauses every game.</summary>
+    bool _CoopPause = false;
     MCGuiHandle<MCPrefsScreen> _Prefs;
     MCGuiHandle<MCQuestionWindow> _Question;
 };

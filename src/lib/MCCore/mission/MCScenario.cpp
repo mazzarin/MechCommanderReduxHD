@@ -13,6 +13,7 @@
 #include "gui/MCGuiSystem.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCGameStrings.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerHandlers.h"
@@ -47,6 +48,8 @@ namespace
     constexpr int16_t ObjectiveTimerId = 0x49f1;
     /// <summary>The event the objective timers send (the ABL scripts see it expire).</summary>
     constexpr int32_t ObjectiveTimerEvent = 0x1405;
+    /// <summary>The objective timers' milliseconds in a second of scenario time.</summary>
+    constexpr double TimerMillisecondsASecond = 1000.0;
     /// <summary>Betty's two-minute warning.</summary>
     constexpr int32_t TwoMinuteWarningSample = 8;
     /// <summary>Betty's thirty-second warning.</summary>
@@ -96,7 +99,10 @@ auto MCScenario::Update() -> int32_t
         RunningTime = static_cast<float>(static_cast<double>(MCPort::Milliseconds() - MissionStartTime) * 0.001);
     }
 
-    ActualTime = (MultiPlayer() != nullptr) ? RunningTime : ScenarioTime;
+    // Port-only: a co-op game keeps single player's clock, the battle's time by its frames from the first, so the host's
+    // script and its units' brains time the battle as single player's do. A match keeps 1998's running time, the wall
+    // clock from the start-up turns' end (ten frames behind).
+    ActualTime = (MultiPlayer() != nullptr && !MCCoopIds::InForce()) ? RunningTime : ScenarioTime;
 
     if (0 < TimeLimit)
     {
@@ -167,6 +173,17 @@ auto MCScenario::Run() -> int32_t
     if (GamePaused != 0)
     {
         CameraList()->Update();
+
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and marks"): a co-op mission paused by
+        // its host still hears its players (the pause's end, a mark, a player gone), as the wait for the host's start
+        // does; nothing else runs.
+        if (MultiPlayer() != nullptr && MCCoopIds::InForce())
+        {
+            MultiPlayer()->ProcessReceiveList();
+            MultiPlayer()->CheckCoopHostLink();
+            TakeHeldSessionLoss();
+        }
+
         return static_cast<int32_t>(ScenarioResult);
     }
 
@@ -241,12 +258,15 @@ auto MCScenario::Run() -> int32_t
         }
         else
         {
-            MCAblRuntime& abl = *AblRuntime();
-            abl.MissionMessageCode = 0;
-            abl.MissionMessageParam = 0;
-            ScenarioBrain->Execute(std::span(&ScenarioBrainParams, 1));
-            abl.MissionMessageCode = 0;
-            abl.MissionMessageParam = 0;
+            if (RunsScript())
+            {
+                MCAblRuntime& abl = *AblRuntime();
+                abl.MissionMessageCode = 0;
+                abl.MissionMessageParam = 0;
+                ScenarioBrain->Execute(std::span(&ScenarioBrainParams, 1));
+                abl.MissionMessageCode = 0;
+                abl.MissionMessageParam = 0;
+            }
 
             if (MultiPlayer()->IsServer == 0)
             {
@@ -275,6 +295,15 @@ auto MCScenario::Run() -> int32_t
             }
 
             MultiPlayer()->ProcessReceiveList();
+
+            // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op guest looks for the host's digest.
+            if (MultiPlayer()->IsServer == 0 && MCCoopIds::InForce())
+            {
+                MultiPlayer()->CheckCoopDrift();
+                // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): the host's game gone, its end at once.
+                MultiPlayer()->CheckCoopHostLink();
+            }
+
             // Port-only (Redux HD): a session lost in the start-up turns, taken once they've ended.
             TakeHeldSessionLoss();
         }
@@ -425,7 +454,7 @@ auto MCScenario::StartObjectiveTimers() -> void
     }
 }
 
-auto MCScenario::SetObjectiveTimer(int32_t objectiveNumber, float time) const -> int32_t
+auto MCScenario::SetObjectiveTimer(int32_t objectiveNumber, float time, std::optional<float> startedAt) const -> int32_t
 {
     if (!Objectives.IsValid(objectiveNumber))
     {
@@ -435,6 +464,15 @@ auto MCScenario::SetObjectiveTimer(int32_t objectiveNumber, float time) const ->
     const auto id = static_cast<int16_t>(objectiveNumber + ObjectiveTimerId);
     GuiSystem().RemoveTimer(GuiSystem(), id);
     GuiSystem().AddTimer(GuiSystem().weak_from_this(), id, static_cast<int32_t>(time), ObjectiveTimerEvent, 0, true);
+
+    // The timer counts in scenario milliseconds (MCGuiTimerManager::AddTimer).
+    if (const std::shared_ptr<MCGuiTimer> timer = GuiSystem().TimerManager->GetTimer(GuiSystem(), id);
+        timer != nullptr && startedAt.has_value())
+    {
+        timer->LastTime =
+            static_cast<uint32_t>(static_cast<int32_t>(static_cast<double>(*startedAt) * TimerMillisecondsASecond));
+    }
+
     return 0;
 }
 
@@ -466,13 +504,28 @@ auto MCScenario::CalcResourcePointsEarned() const -> int32_t
 
 auto MCScenario::SetupBonus() -> void
 {
-    Objectives.AddTonnageBonus(MaxDeployTonnage - CurDeployTonnage, BonusTonnageDivisor, BonusPointsPerTon,
+    // Port-only (Redux HD): a co-op mission's weight left is the team's (MCDeploy::TeamTons).
+    Objectives.AddTonnageBonus(MaxDeployTonnage - MCDeploy::TeamTons(), BonusTonnageDivisor, BonusPointsPerTon,
                                LoadGameString(TonnageBonusNameString, 0xfe));
+}
+
+auto MCScenario::RunsScript() -> bool
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game == nullptr || !MCCoopIds::InForce())
+    {
+        return true;
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op mission whose host's game has gone ends on
+    // every game; none runs its script anew from its start, a server or not.
+    return game->IsServer != 0 && !game->CoopHostGone;
 }
 
 auto MCScenario::HandleMultiplayMessage(int32_t code, int32_t param) const -> void
 {
-    if (ScenarioBrainHandleMessage == MCAblSymbolId::None)
+    if (ScenarioBrainHandleMessage == MCAblSymbolId::None || !RunsScript())
     {
         return;
     }

@@ -922,7 +922,7 @@ auto MCMechWarrior::OrderWithdraw(int unitOrder, MCOrderOrigin origin, MCVector3
     order.Reset();
     order.Reset(origin, MCTacticalOrderCode::Withdraw, unitOrder);
     SetFirstWayPoint(order, location);
-    const MCVector3D goal = CalcWithdrawGoal(1000.0f);
+    const MCVector3D goal = CalcWithdrawGoal(WithdrawRange);
     const int32_t result = OrderMoveToPoint(unitOrder, 1, origin, goal, -1, 1);
     const auto mover = std::static_pointer_cast<MCMover>(LockObject(Vehicle));
     Assert(mover != nullptr, 0, " orderWithdraw:Warrior has no Vehicle ");

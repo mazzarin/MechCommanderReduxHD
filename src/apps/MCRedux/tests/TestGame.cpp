@@ -19,6 +19,7 @@
 #include "logistics/MCSoloMissions.h"
 #include "iface/MCClassicWords.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCCoopCampaign.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuDialog.h"
@@ -27,6 +28,8 @@
 #include "logistics/MCPurVehicleList.h"
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCUnitLimits.h"
+#include "ai/MCMoveSystem.h"
+#include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
 #include "appear/MCAppearanceTypeList.h"
 #include "lib/MCPacketFile.h"
@@ -78,6 +81,26 @@ namespace
 
 namespace MCTestGame
 {
+    bool CellPassable(int32_t row, int32_t col)
+    {
+        if (row < 0 || col < 0 || row >= GameMap().Height * 3 || col >= GameMap().Width * 3)
+        {
+            return false;
+        }
+
+        return GameMap().Map[(row / 3) * GameMap().Width + col / 3].GetCellPassable(row % 3, col % 3) != 0;
+    }
+
+    std::pair<int32_t, int32_t> CellAt(MCVector3D position)
+    {
+        int32_t tileR = 0;
+        int32_t tileC = 0;
+        int32_t cellR = 0;
+        int32_t cellC = 0;
+        GameMap().WorldToMapPos(position, tileR, tileC, cellR, cellC);
+        return {tileR * 3 + cellR, tileC * 3 + cellC};
+    }
+
     std::function<void()> OnPresent;
     MCBootOptions BootOptions;
 
@@ -192,10 +215,13 @@ namespace MCTestGame
         const std::string pinned = std::format("data\\{}\\", PinnedSaveFolder);
 
         // The save folder also holds what the game ships there (campaign starts, solo missions, multiplayer maps):
-        // copies of all of it but the saves.
+        // copies of all of it but the saves, and (port-only, Redux HD) the co-op campaigns kept, which the co-op HOST GAME
+        // lists.
         for (const std::string& file : MCFileSystem::FindFiles(GamePath(_Kept, "*")))
         {
-            if (MCPort::StrICmp(std::filesystem::path(file).extension().string(), SaveExtension) != 0)
+            if (const std::string extension = std::filesystem::path(file).extension().string();
+                MCPort::StrICmp(extension, SaveExtension) != 0 &&
+                MCPort::StrICmp(extension, MCCoopCampaign::CopyExtension) != 0)
             {
                 MCTest::Scope scope(std::format("pinning the saves: copying {}", file));
                 REQUIRE(MCFileSystem::CopyFile(_Kept + file, pinned + file));

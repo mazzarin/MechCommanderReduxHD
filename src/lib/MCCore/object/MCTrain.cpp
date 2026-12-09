@@ -24,7 +24,14 @@ void LockTrackCells(MCTrainCar& car, int32_t trackDirection, uint32_t locked)
     // The cell index is not wrapped at the tile's edge (a car in the last column locks index row * 3 + 3).
     const auto lock = [&]
     {
-        MCMapTile& tile = GameMap().Map[GameMap().Width * tileR + tileC];
+        // Port fix: the original locks the cells of a car off the map (a train coming onto it), or reaching past its
+        // edge, outside the map's tiles.
+        if (!GameMap().OnMap(tileR, tileC))
+        {
+            return;
+        }
+
+        MCMapTile& tile = GameMap().TileAt(tileR, tileC);
         const auto shift = static_cast<uint32_t>(cellC + cellR * 3);
         tile.Overlay = (locked << ((shift + 0xf) & 0x1f)) | (~(0x8000u << (shift & 0x1f)) & tile.Overlay);
     };

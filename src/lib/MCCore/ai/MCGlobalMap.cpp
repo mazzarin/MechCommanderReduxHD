@@ -1420,17 +1420,31 @@ auto MCGlobalMap::PropogateCost(int32_t door, int32_t cost, int32_t fromSide, in
     }
 }
 
+auto MCGlobalMap::AreaAt(MCVector3D at) const -> int32_t
+{
+    int32_t row = 0;
+    int32_t col = 0;
+    MCScenarioMap::WorldToMapTilePos(at, row, col);
+    return CalcArea(row, col);
+}
+
 auto MCGlobalMap::CalcPath(MCVector3D start, MCVector3D goal, std::span<MCGlobalPathStep> path) -> int32_t
 {
-    int32_t startR = 0;
-    int32_t startC = 0;
-    MCScenarioMap::WorldToMapTilePos(start, startR, startC);
-    int32_t goalR = 0;
-    int32_t goalC = 0;
-    MCScenarioMap::WorldToMapTilePos(goal, goalR, goalC);
-    const int32_t goalArea = CalcArea(goalR, goalC);
-    const int32_t startArea = CalcArea(startR, startC);
-    return CalcPath(startArea, goalArea, path);
+    return CalcPath(AreaAt(start), AreaAt(goal), path);
+}
+
+auto MCGlobalMap::Connects(MCVector3D start, MCVector3D goal) -> bool
+{
+    const int32_t startArea = AreaAt(start);
+    const int32_t goalArea = AreaAt(goal);
+
+    if (startArea < 0 || goalArea < 0)
+    {
+        return false;
+    }
+
+    std::array<MCGlobalPathStep, MaxPathSteps> path{};
+    return startArea == goalArea || CalcPath(startArea, goalArea, path) > 0;
 }
 
 auto MCGlobalMap::GetPathCost(int32_t startArea, int32_t goalArea) const -> int32_t

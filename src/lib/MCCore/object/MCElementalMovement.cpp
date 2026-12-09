@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "object/MCElemental.h"
 #include "object/MCElementalType.h"
+#include "ai/MCMoveGeometry.h"
 #include "ai/MCTacticalOrder.h"
 #include "appear/MCAppearanceType.h"
 #include "iface/MCTacticalInterface.h"
@@ -546,6 +547,40 @@ auto MCElemental::SetControlSettings(char& newRotate, char& newThrottleSetting, 
 
 auto MCElemental::UpdateMovement() -> void
 {
+    MoveAlong(false);
+}
+
+auto MCElemental::NetUpdateMovement() -> void
+{
+    MoveAlong(true);
+}
+
+auto MCElemental::StartHostsJump() -> void
+{
+    if (StatusChunk.JumpOrder == 0 || InJump || CanJump() == 0)
+    {
+        return;
+    }
+
+    const MCVector3D landing = MapCellToWorldPos(StatusChunk.TargetCellRC[0], StatusChunk.TargetCellRC[1]);
+    MCVector3D goal = landing;
+
+    // Landed there already (before the host's game, whose updates still say it jumps).
+    if (DistanceFrom(goal) <= MapCellDiagonal())
+    {
+        return;
+    }
+
+    // As a jump step does (SetControlSettings): the path paused, the actor set up for the distance.
+    Pilot.lock()->GetMovePath().NumSteps = 0;
+    JumpGoal = landing;
+    static_cast<MCElementalActor&>(*Appearance).SetJumpParameters(static_cast<float>(DistanceFrom(goal)));
+    InJump = true;
+    static_cast<MCElementalControlData&>(*Control->ControlData).Throttle = 0;
+}
+
+auto MCElemental::MoveAlong(bool hostsChunks) -> void
+{
     auto& controlData = static_cast<MCElementalControlData&>(*Control->ControlData);
 
     if (DisableThisFrame != 0 || ShutDownThisFrame != 0 || StartUpThisFrame != 0)
@@ -567,6 +602,11 @@ auto MCElemental::UpdateMovement() -> void
         return;
     }
 
+    if (hostsChunks)
+    {
+        StartHostsJump();
+    }
+
     if (UpdateJump() != 0)
     {
         return;
@@ -585,7 +625,8 @@ auto MCElemental::UpdateMovement() -> void
     int32_t newGestureStateGoal = -1;
     char newThrottleSetting = controlData.Throttle;
 
-    if (ElementalCanJump == 0)
+    // A guest's marine walks where the host's wanders (its move chunks).
+    if (ElementalCanJump == 0 && !hostsChunks)
     {
         std::shared_ptr<MCMechWarrior> warrior = Pilot.lock();
 
@@ -621,7 +662,15 @@ auto MCElemental::UpdateMovement() -> void
     if (UpdateMovePath(newRotate, newThrottleSetting, newRotatePerSec, newGestureStateGoal, newMoveState, minThrottle,
                        maxThrottle) != 0)
     {
-        SetNextMovePath(newThrottleSetting, newGestureStateGoal);
+        if (hostsChunks)
+        {
+            // The chunks' end: it stands there till the host's next update says more (no paths of its own).
+            newGestureStateGoal = 0;
+        }
+        else
+        {
+            SetNextMovePath(newThrottleSetting, newGestureStateGoal);
+        }
     }
 
     if (newMoveState != MCMoveState::NoChange)

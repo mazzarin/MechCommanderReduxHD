@@ -1713,6 +1713,56 @@ TEST_CASE("logistics: a mission's gifted pilot the player has already isn't give
 }
 
 /// <summary>
+/// OB-283: a force mech without a MechWarrior (its pilot taken out on the 'MECH BAY, the mech left in the force) stays
+/// in the force when a mission's results release the mechs whose pilots ejected or died. The original read its pilot
+/// (none) as the first pilot, so it left in that pilot's place, the pilot's own mech stayed in the force without one,
+/// and the game could crash (here it did, on a pilot it no longer had). First found by bertbargo1-YES's
+/// MechCommanderCoop.
+/// </summary>
+TEST_CASE_ISOLATED("logistics: a mission's results release the mechs of ejected and dead pilots, never a pilotless "
+                   "one (OB-283)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    Settle();
+    NewCampaign();
+    Settle();
+    MCLogistics& logistics = *GlobalLog();
+    REQUIRE(logistics.ForceMechList->GetMechCount() >= 3);
+    // The first force mech's MechWarrior leaves it for the spares; the mech stays in the force.
+    const std::shared_ptr<MCLogMech> pilotless = logistics.ForceMechList->Mechs.front();
+    REQUIRE(MCMechBay::PilotOut(*pilotless) != nullptr);
+    REQUIRE(pilotless->PilotIndex < 0);
+    const auto flownBy = [&logistics](int32_t pilotIndex)
+    {
+        const auto found = std::ranges::find(logistics.ForceMechList->Mechs, pilotIndex, &MCLogMech::PilotIndex);
+        REQUIRE(found != logistics.ForceMechList->Mechs.end());
+        return *found;
+    };
+
+    // The first pilot ejected and lives; the second died.
+    const std::shared_ptr<MCLogMech> ejectedMech = flownBy(0);
+    const std::shared_ptr<MCLogMech> deadMech = flownBy(1);
+    const std::shared_ptr<MCLogWarrior> ejected = logistics.AssignedWarriorList->Warriors[0];
+    const std::shared_ptr<MCLogWarrior> dead = logistics.AssignedWarriorList->Warriors[1];
+    ejected->Ejected = true;
+    REQUIRE(ejected->Health > 0.0f);
+    dead->Health = 0.0f;
+    logistics.ReleaseFallen();
+    // Both pilots' mechs go to the mech bay, the pilots to the pilots' list; the pilotless mech stays.
+    CHECK(std::ranges::contains(logistics.ForceMechList->Mechs, pilotless));
+    CHECK(pilotless->PilotIndex < 0);
+    CHECK(std::ranges::contains(logistics.MechList->Mechs, ejectedMech));
+    CHECK(std::ranges::contains(logistics.MechList->Mechs, deadMech));
+    CHECK(std::ranges::contains(logistics.WarriorList->Warriors, ejected));
+    CHECK(std::ranges::contains(logistics.WarriorList->Warriors, dead));
+}
+
+/// <summary>
 /// OB-273: a mission's results save takes the campaign's name for the mission, which the next mission's load reads,
 /// not its script's: X-Ray Remastered's PARedux runs the expansion's MCXS0404, and its results went where the campaign
 /// never looked. Outside the campaign's list (none playing), the script's name, as the original's.

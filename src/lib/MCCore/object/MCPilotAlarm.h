@@ -29,6 +29,28 @@ enum class MCPilotAlarmType : int32_t
 /// <summary>How many pilot alarms there are.</summary>
 inline constexpr int32_t NumPilotAlarms = std::to_underlying(MCPilotAlarmType::Count);
 
+/// <summary>
+/// Port-only (Redux HD): whether <paramref name="alarm"/>'s triggers name objects by their part numbers: the shooter
+/// (targeted, hit), the collider, the mate that died or fired, the kill. The others carry a damage rate, a cause, an
+/// order's code or a path's error.
+/// </summary>
+constexpr bool AlarmTriggersNameParts(MCPilotAlarmType alarm)
+{
+    switch (alarm)
+    {
+        case MCPilotAlarmType::TargetOfWeaponFire:
+        case MCPilotAlarmType::HitByWeaponFire:
+        case MCPilotAlarmType::DeathOfMate:
+        case MCPilotAlarmType::VehicleDestroyed:
+        case MCPilotAlarmType::Collision:
+        case MCPilotAlarmType::KilledTarget:
+        case MCPilotAlarmType::MateFiredWeapon:
+            return true;
+        default:
+            return false;
+    }
+}
+
 /// <summary>An alarm raised on a pilot: its triggers since it was last handled.</summary>
 /// <remarks>The original name isn't known (MC2: PilotAlarm).</remarks>
 struct MCPilotAlarm

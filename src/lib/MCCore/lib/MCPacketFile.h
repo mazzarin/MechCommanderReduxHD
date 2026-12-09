@@ -128,8 +128,6 @@ public:
 
     int32_t Open(std::string_view fileName, MCFileMode mode = MCFileMode::Read) override;
     int32_t Open(MCFile& parent, uint32_t length) override;
-    /// <summary>Port-only (Redux HD's SOLO MISSIONS): opens bytes read already (a package's, MCFanCampaign::MCReader's).</summary>
-    int32_t OpenImage(std::string_view fileName, std::vector<uint8_t> image) override;
     int32_t Create(std::string_view fileName) override;
 
     /// <summary>Finishes the packet table (when writing) and closes.</summary>
@@ -140,6 +138,14 @@ public:
     /// handing over its bytes; <see cref="WriteFailed"/> tells whether all of it is there.
     /// </summary>
     std::vector<uint8_t> CloseToImage() override;
+
+    /// <summary>
+    /// Port-only (Redux HD): bytes in memory opened as a packet file to read, checked as <see cref="Open"/> checks a
+    /// file (its length, checksum and table): a co-op save's (logistics/MCCoopCampaign.h), SOLO MISSIONS' package's
+    /// (MCFanCampaign::MCReader's). Read whole, it takes no children: its packets are read with <see cref="ReadPacket"/>.
+    /// </summary>
+    /// <returns>0, or the error <see cref="Open"/> gives such a file.</returns>
+    int32_t OpenImage(std::string_view fileName, std::vector<uint8_t> image) override;
 
     /// <summary>
     /// Port-only (Redux HD): finishes a file written (its table and checksum, as <see cref="Close"/> does) and closes

@@ -41,6 +41,24 @@ namespace
         }
     }
 
+    /// <summary>
+    /// How many of <paramref name="path"/>'s <paramref name="count"/> steps from <paramref name="first"/> come before a
+    /// jump step. Port-only (Redux HD; the workspace's SPEC-coop.md): a match's path finders give no jumps but to a co-op
+    /// host's Elementals (MCMoverMovement.cpp, SetUpPathJumps); a chunk can't carry a jump's step (its direction is a
+    /// neighbour's, 0-7), so it ends before one, and the jump goes in the status chunk (MCStatusChunk::JumpOrder).
+    /// </summary>
+    int32_t StepsBeforeJump(const MCMovePath& path, int32_t first, int32_t count)
+    {
+        int32_t steps = 0;
+
+        while (steps < count && !path.StepList[static_cast<size_t>(first + steps)].IsJump())
+        {
+            steps++;
+        }
+
+        return steps;
+    }
+
     /// <summary>Makes the chunk a single step at the mover's cell.</summary>
     void SetChunkAtMover(MCMoveChunk& chunk, MCMover& mover)
     {
@@ -132,6 +150,7 @@ auto MCMoveChunk::Build(MCMover& mover, const MCMovePath& path1, const MCMovePat
     SetChunkAtMover(*this, mover);
     Word = MCChunkWord::None;
     bool nextShown = false;
+    bool jumpAhead = false;
 
     if (path1.NumSteps > 0)
     {
@@ -170,6 +189,13 @@ auto MCMoveChunk::Build(MCMover& mover, const MCMovePath& path1, const MCMovePat
             roomLeft = stepsLeft < MaxSteps - 1;
             NumSteps = roomLeft ? stepsLeft : MaxSteps - 1;
 
+            if (const int32_t walked = StepsBeforeJump(path1, firstStep, NumSteps); walked < NumSteps)
+            {
+                NumSteps = walked;
+                roomLeft = false;
+                jumpAhead = true;
+            }
+
             for (int32_t i = 0; i < NumSteps; i++)
             {
                 CopyChunkStep(*this, index++, path1.StepList[static_cast<size_t>(firstStep + i)]);
@@ -182,7 +208,13 @@ auto MCMoveChunk::Build(MCMover& mover, const MCMovePath& path1, const MCMovePat
 
         if (roomLeft && nextLeg && path2.NumStepsWhenNotPaused > 0 && NumSteps < MaxSteps)
         {
-            const int32_t extraSteps = std::min(MaxSteps - NumSteps, path2.NumSteps);
+            int32_t extraSteps = std::min(MaxSteps - NumSteps, path2.NumSteps);
+
+            if (const int32_t walked = StepsBeforeJump(path2, 0, extraSteps); walked < extraSteps)
+            {
+                extraSteps = walked;
+                jumpAhead = true;
+            }
 
             for (int32_t i = 0; i < extraSteps; i++)
             {
@@ -215,7 +247,7 @@ auto MCMoveChunk::Build(MCMover& mover, const MCMovePath& path1, const MCMovePat
     if (NumSteps < MaxSteps)
     {
         const bool heldUp = path1.NumSteps < path1.NumStepsWhenNotPaused && path1.CurStep < path1.NumStepsWhenNotPaused;
-        const bool goesOn = heldUp || Paths->Asked || pilot.MoveGoesOnPast(nextShown ? path2 : path1);
+        const bool goesOn = jumpAhead || heldUp || Paths->Asked || pilot.MoveGoesOnPast(nextShown ? path2 : path1);
         Word = goesOn ? MCChunkWord::GoesOn : MCChunkWord::EndsHere;
     }
 }

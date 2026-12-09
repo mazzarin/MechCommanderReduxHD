@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCStore.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCMechBay.h"
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurPilotList.h"
@@ -143,7 +144,9 @@ MCStore::MCComponentTexts MCStore::ComponentTexts(uint8_t masterID)
 
 int32_t MCStore::SalePrice(int32_t value)
 {
-    if (MultiPlayer() == nullptr && !Solo)
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op campaign's store is single
+    // player's campaign's, at its prices.
+    if ((MultiPlayer() == nullptr || MCCoopSession::Playing()) && !Solo)
     {
         value /= 2;
     }

@@ -11,7 +11,9 @@
 // screen, hidden, while its logic moves into the model: the flow's "room" kind is the same, what is sent is unchanged.
 
 #include "logistics/MCChatView.h"
+#include "logistics/MCChooseCampaignModel.h"
 #include "logistics/MCChooseMapWindow.h"
+#include "logistics/MCCoopRoomView.h"
 #include "logistics/MCQuestionWindow.h"
 #include "logistics/MCRoomClassic.h"
 #include "logistics/MCRoomModel.h"
@@ -93,6 +95,12 @@ public:
 
     MCBuilt Built() const { return _Built; }
 
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): the room's co-op parts (logistics/MCCoopRoomView),
+    /// shown in a co-op campaign's room in the teams', the map's and the match options' places.
+    /// </summary>
+    MCCoopRoomView& Coop() { return _Coop; }
+
     /// <summary>What a player's presses do (and the tests'): each the model's action, as a click would.</summary>
     void PressBegin();
     /// <summary>The host's LET IN (the foot's button while anyone waits on MCO, in BEGIN PLANNING's place).</summary>
@@ -108,6 +116,14 @@ public:
     /// <summary>A chat line sent, to the player's team or to all, as ENTER in the chat's box sends it.</summary>
     void Say(std::string_view text, bool toTeam);
     void PressChooseMap();
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): CHOOSE CAMPAIGN, which a room of two or three
+    /// with nothing chosen offers its host beside CHOOSE MAP (MCChooseCampaignModel::Offered), and a co-op room's host's
+    /// CHANGE under the mission (MCCoopRoomModel::CanChange), the room's campaign picked: its window over the room, whose
+    /// CHOOSE makes the room co-op on the one picked or switches it (MCChooseCampaignModel::Host), the room saying so
+    /// when it can't be. Nothing otherwise.
+    /// </summary>
+    void PressChooseCampaign();
     void PressOptions();
     void PressUpdate();
     /// <summary>
@@ -251,6 +267,8 @@ private:
     std::vector<MCCard> _Pool;
     std::vector<MCWaitingCard> _Waiting;
     bool _HasMap = false;
+    /// <summary>Port-only (Redux HD): the room offers its host CHOOSE CAMPAIGN beside CHOOSE MAP.</summary>
+    bool _CanCampaign = false;
     std::string _MapTitle;
     /// <summary>The decorator that draws the map's picture.</summary>
     std::string _MapPicture;
@@ -276,6 +294,8 @@ private:
     bool _StartOn = false;
     /// <summary>Port-only (Redux HD): REMOVE's question while it shows (closed with the room).</summary>
     MCGuiHandle<MCQuestionWindow> _Question;
+    /// <summary>Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): the co-op room's parts.</summary>
+    MCCoopRoomView _Coop;
     /// <summary>
     /// Port-only (Redux HD): what the teams' places, the map's description and the match options were last built from
     /// (the players and MCO's waiting ones; the description; what the match plays and who can play it, as numbers):

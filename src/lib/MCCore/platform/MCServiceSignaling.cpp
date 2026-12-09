@@ -618,6 +618,15 @@ void MCServiceSignaling::SendRoom()
         room["mco"] = _Room->Mco;
     }
 
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op room's campaign and mission, as the
+    // service takes them (it drops one it can't read, and lists the room as a match's); none for a match.
+    if (_Room->Coop.has_value())
+    {
+        room["coop"] = {{"campaign", MCServiceName(_Room->Coop->Campaign, MCServiceCampaignMost, {})},
+                        {"operation", _Room->Coop->Operation},
+                        {"mission", _Room->Coop->Mission}};
+    }
+
     _Host->Ws->SendText(Dumped(room));
 }
 

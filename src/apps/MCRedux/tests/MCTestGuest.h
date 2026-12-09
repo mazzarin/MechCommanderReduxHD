@@ -1,5 +1,6 @@
 #pragma once
 
+#include "MCMenusPictures.h"
 #include "MCTest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
@@ -9,6 +10,9 @@
 #include "linkup/MCSessionManager.h"
 #include "gui/MCGuiEvent.h"
 #include "gui/MCScreenChange.h"
+#include "lib/MCRandomId.h"
+#include "logistics/MCCoopCampaign.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCGamesScreen.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMainMenuScreen.h"
@@ -16,6 +20,7 @@
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCSoloMenu.h"
 #include "logistics/MCRoomScreen.h"
+#include "logistics/MCSaves.h"
 #include "main/MCLogistics.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerMessages.h"
@@ -27,6 +32,7 @@
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
 
+#include <cmath>
 #include <set>
 
 // The tests' side of a multiplayer session the game hosts: a second player joining over the loopback with DirectPlay's
@@ -220,9 +226,14 @@ namespace MCTestGuest
         }
 
         /// <summary>Leaves <paramref name="message"/> for the listener, which owns the connection, to send to <paramref name="to"/>.</summary>
-        template <typename Message> void Send(uint32_t to, Message message)
+        template <typename Message> void Send(uint32_t to, Message message) { SendBytes(to, LinkupBytes(message)); }
+
+        /// <summary>
+        /// Leaves the whole message <paramref name="bytes"/> (its header first, then what follows it) for the listener to
+        /// send to <paramref name="to"/>.
+        /// </summary>
+        void SendBytes(uint32_t to, std::span<const uint8_t> bytes)
         {
-            const std::span<uint8_t> bytes = LinkupBytes(message);
             const std::lock_guard lock(_Mutex);
             _ToSend.emplace_back(to, std::vector<uint8_t>(bytes.begin(), bytes.end()));
         }
@@ -585,6 +596,38 @@ namespace MCTestGuest
         /// </summary>
         template <typename Message> void SendTo(uint32_t to, Message message) { Send(to, message); }
 
+        /// <summary>
+        /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): asks the co-op room's host
+        /// <paramref name="to"/> (this test's game) for a seat as the copy whose seat secret (MCCoopSeatSecret) is
+        /// <paramref name="secret"/>: its key in the room's campaign, signing the room's campaign, nonce and host key
+        /// (MCCoopSignedAsk) as the host's table says them, as a game's guest does once told the seats.
+        /// </summary>
+        void AskSeat(uint32_t to, std::string_view secret)
+        {
+            const MCOptionalRef<MCCoopSession> host = MCCoopSession::Current();
+            REQUIRE(host.has_value());
+            AskSeat(to, MCCoopSignedAsk(host->get().TableShown(), secret, _Name, Id()));
+        }
+
+        /// <summary>
+        /// Asks host <paramref name="to"/> for a seat with <paramref name="seat"/> as it is (a co-op seat's ask,
+        /// MCCoopSeatMessage). Port-only (SPEC-coop.md, "Hosting"): each ask counted as a game counts its guaranteed
+        /// messages (MCFidpPlayer's OutgoingSendCount), the count at every player number's place, the host's among
+        /// them: the host takes a count once, so an ask again (the room switched to another campaign) is the next.
+        /// </summary>
+        void AskSeat(uint32_t to, const MCCoopSeatAsk& seat)
+        {
+            std::vector<uint8_t> ask = MCCoopSeatMessage(seat);
+
+            for (int32_t number = 0; number < MaxLinkupPlayers; number++)
+            {
+                SetLinkupSendCount(ask, number, _SeatAsks);
+            }
+
+            _SeatAsks++;
+            SendBytes(to, ask);
+        }
+
     private:
         /// <summary>
         /// How long a guest pings (<see cref="Ping"/>), and how often: as long as a test waits for an answer. A host
@@ -805,6 +848,8 @@ namespace MCTestGuest
         std::atomic<int32_t> _SessionScreens = 0;
         /// <summary>What the guest's file reports say (<see cref="AnswerFiles"/>).</summary>
         std::atomic<uint32_t> _FileAnswer = 0;
+        /// <summary>Port-only (Redux HD): the seats asked for so far (<see cref="AskSeat"/>), its next ask's count.</summary>
+        uint8_t _SeatAsks = 0;
         /// <summary>The load missions the host sent.</summary>
         std::atomic<int32_t> _MissionsLoaded = 0;
         /// <summary>
@@ -1333,8 +1378,10 @@ namespace MCTestGuest
     public:
         /// <param name="who">Whose game it is, over what it printed when its test failed.</param>
         /// <param name="options">The options that tell the test its role.</param>
-        PeerProcess(std::string_view who, std::vector<std::pair<std::string, std::string>> options)
-            : _Who(who), _End(MCTest::StartPeer(MCTest::CurrentTestName(), std::move(options)))
+        /// <param name="life">The most it runs, past the ten minutes a peer has (MCTest::StartPeer).</param>
+        PeerProcess(std::string_view who, std::vector<std::pair<std::string, std::string>> options,
+                    std::optional<std::chrono::seconds> life = std::nullopt)
+            : _Who(who), _End(MCTest::StartPeer(MCTest::CurrentTestName(), std::move(options), std::nullopt, life))
         {
         }
 
@@ -1761,24 +1808,37 @@ namespace MCTestGuest
     }
 
     /// <summary>
-    /// From the LAN games, joins the room the test's host holds on <paramref name="port"/> as <paramref name="name"/>,
-    /// as a player picking it from the list does: the room (the session screen) opens.
+    /// The LAN games, searching where the test's host holds its room on <paramref name="port"/>, as
+    /// <paramref name="name"/>, once the list's reads (every two seconds) list it: the LAN games' screen.
     /// </summary>
-    inline void JoinFromLan(std::string_view port, std::string_view name)
+    inline MCGamesScreen& ListOnLan(std::string_view port, std::string_view name)
     {
         REQUIRE(OnLan());
         MCSessionManager& manager = *MultiPlayer()->SessionManager;
         manager.ConnectTcp(std::format("127.0.0.1:{}", port));
         MCGamesScreen& lan = *Games(MCGamesWhere::Lan);
         lan.SetPlayerName(std::string(name));
-
-        // The list's reads (every two seconds), until the room is listed.
         REQUIRE(SettleUntil([&] { return !lan.Seen().Rows.empty(); }));
-        lan.PickRow(0);
+        return lan;
+    }
+
+    /// <summary>The LAN games' row <paramref name="row"/> picked and joined: the room (the session screen) opens.</summary>
+    inline void JoinLanRow(MCGamesScreen& lan, int32_t row)
+    {
+        lan.PickRow(row);
         REQUIRE(lan.Seen().CanJoin);
         lan.PressJoin();
         REQUIRE(SettleUntil([] { return OnScreen(MCMenuScreens::Room()) && InSession(); }));
         Settle();
+    }
+
+    /// <summary>
+    /// From the LAN games, joins the room the test's host holds on <paramref name="port"/> as <paramref name="name"/>,
+    /// as a player picking it from the list does: the room (the session screen) opens.
+    /// </summary>
+    inline void JoinFromLan(std::string_view port, std::string_view name)
+    {
+        JoinLanRow(ListOnLan(port, name), 0);
     }
 
     /// <summary>
@@ -1846,5 +1906,184 @@ namespace MCTestGuest
         const bool shown = SettleUntil([&] { return RoomShows(guest.Id()); });
         Settle();
         return shown;
+    }
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Joining"): the seat secret (MCCoopSeatSecret) of the copy whose key
+    /// <see cref="KeepCoopCopy"/> keeps seat <paramref name="seat"/> (past the first) for, and a test guest asks as.
+    /// </summary>
+    inline std::string CoopSecretFor(size_t seat)
+    {
+        return std::format("{:0{}}", seat, MCRandomIdDigits);
+    }
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): a new co-op campaign's seats begun: its id given
+    /// first (each campaign's keys are its own), this game seated in the first as <paramref name="name"/>, player
+    /// <paramref name="player"/>, by its key, as MCCoopSession::HostNew seats it.
+    /// </summary>
+    inline MCCoopCampaign OwnCoopCampaign(std::string_view name, uint32_t player)
+    {
+        MCCoopCampaign campaign;
+        campaign.Id = MCRandomId();
+        REQUIRE(campaign.Seat(MCCoopSeatKey(campaign.Id), name, player).has_value());
+        return campaign;
+    }
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting"): a co-op campaign of <paramref name="campaign"/>'s kept as a
+    /// game keeps one at a mission's end (MCCoopCampaign::KeepCopy), its seats <paramref name="names"/>' (this game's
+    /// player first), at mission <paramref name="mission"/> (its index); its id. Its start dealt loads the campaign's
+    /// start into the game, which is left as the main menu finds it: no campaign loaded. Port-only ("Joining", "Seats
+    /// and the save"): each seat kept by its key: the key in the campaign of the game whose seat secret
+    /// <paramref name="copies"/> gives for the seat, else this game's (the first) or CoopSecretFor's.
+    /// </summary>
+    inline std::string KeepCoopCopy(MCSaves::MCCampaign campaign, std::span<const std::string_view> names,
+                                    int32_t mission, std::span<const std::string> copies = {})
+    {
+        // The other seats' players.
+        constexpr uint32_t FirstPlayer = 11;
+        MCCoopCampaign kept;
+        kept.Id = MCRandomId();
+
+        for (size_t seat = 0; seat < names.size(); seat++)
+        {
+            const std::string key = seat < copies.size() && !copies[seat].empty() ? MCCoopSeatKey(kept.Id, copies[seat])
+                                    : seat == 0 ? MCCoopSeatKey(kept.Id)
+                                                : MCCoopSeatKey(kept.Id, CoopSecretFor(seat));
+            REQUIRE_EQ(kept.Seat(key, names[seat], FirstPlayer + static_cast<uint32_t>(seat)), std::optional(seat));
+        }
+
+        REQUIRE(kept.DealStart(MCSaves::StartFileOf(campaign)));
+        // Its image is the game's at the copy's mission.
+        kept.Mission = mission;
+        GlobalLog()->CurrentMission = mission;
+        const std::expected<std::vector<uint8_t>, std::string> image = kept.Image();
+        REQUIRE(image.has_value());
+        REQUIRE_EQ(MCCoopCampaign::KeepCopy(*image), MCCoopKept::Kept);
+        GlobalLog()->CurrentMission = -1;
+        return kept.Id;
+    }
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Joining"): the co-op lists' shots' option (--coop-list-shots 1 with
+    /// --shots <folder>): INTERNET's and LAN's co-op rooms at the frames' window.
+    /// </summary>
+    inline constexpr std::string_view CoopListShotsOption = "coop-list-shots";
+
+    /// <summary>Port-only (the workspace's SPEC-coop.md): the window the co-op screens' frames are drawn at.</summary>
+    inline constexpr MCMenusPictures::MCWindowSize CoopFramesWindow{1920, 1080};
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md): the game window at <see cref="CoopFramesWindow"/>, saved as
+    /// <paramref name="name"/> (--shots), its hash printed; sized only now, as the menus' clicks before it land where
+    /// the window's first size puts them.
+    /// </summary>
+    inline void CoopFramesShot(std::string_view name)
+    {
+        const std::shared_ptr<MCDisplay> display = MCInput::Display();
+        REQUIRE(display != nullptr);
+        REQUIRE(MCMenusPictures::SetWindowPixels(*display, CoopFramesWindow.Width, CoopFramesWindow.Height));
+        Settle();
+        std::cout << std::format("  {}: {}\n", name, MCMenusPictures::WindowNow(*display, name));
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): the most rows a co-op campaign list shows (HOST
+    /// GAME's and CHOOSE CAMPAIGN's, coop_host.rml's and choose_campaign.rml's), the rest scrolled to; the co-op
+    /// campaigns the long list's tests keep, more than it shows (New campaign under them).
+    /// </summary>
+    inline constexpr size_t CoopListRows = 4;
+    inline constexpr size_t CoopListLongCopies = 7;
+    inline constexpr const char* CoopListId = "coop-rows";
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): <paramref name="count"/> co-op campaigns of 1998's
+    /// first campaign kept (<see cref="KeepCoopCopy"/>), their seats <paramref name="names"/>', the n-th at the campaign's
+    /// n-th mission.
+    /// </summary>
+    inline void KeepCoopCopies(size_t count, std::span<const std::string_view> names)
+    {
+        for (size_t copy = 0; copy < count; copy++)
+        {
+            KeepCoopCopy(MCSaves::MCCampaign::Original, names, static_cast<int32_t>(copy + 1));
+        }
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): <paramref name="screen"/>'s co-op campaign list of
+    /// <paramref name="rows"/> rows, more than it shows, its first picked with the keys on it: <see cref="CoopListRows"/>
+    /// rows show, the rail beside them, the well inside its column and over what follows it, the fade at its foot; Down
+    /// to the last, each row picked whole in view, the fade gone at the end; the wheel over the list scrolls it back up,
+    /// the fade again. <paramref name="settle"/> runs the game after each press.
+    /// </summary>
+    inline void CheckLongCoopList(const MCRmlScreen& screen, size_t rows, const std::function<void()>& settle)
+    {
+        // How far a row may lie past the list's room and still show whole (RmlUi's layout is floats).
+        constexpr float Slack = 0.5f;
+        // The wheel turned a notch up, at a frame of the game's 15 a second.
+        constexpr int32_t NotchUp = 1;
+        constexpr float Frame = 1.0f / 15.0f;
+        Rml::Element* list = ElementOf(screen, CoopListId);
+        REQUIRE(list != nullptr);
+        Rml::Element* fade = list->GetNextSibling();
+        REQUIRE((fade != nullptr && fade->IsClassSet("fade")));
+        Rml::Element* well = list->GetParentNode();
+        REQUIRE(well != nullptr);
+        Rml::Element* column = well->GetParentNode();
+        REQUIRE(column != nullptr);
+        const auto top = [](Rml::Element& element) { return element.GetAbsoluteOffset(Rml::BoxArea::Border).y; };
+        const auto foot = [&top](Rml::Element& element)
+        { return top(element) + element.GetBox().GetSize(Rml::BoxArea::Border).y; };
+        const auto picked = [list] { return list->QuerySelector(".coop-row.picked"); };
+        const auto pickedInView = [&]
+        {
+            Rml::Element* row = picked();
+            const float roomTop = top(*list) + list->GetClientTop();
+            return row != nullptr && top(*row) >= roomTop - Slack &&
+                   foot(*row) <= roomTop + list->GetClientHeight() + Slack;
+        };
+
+        Rml::ElementList shown;
+        list->GetElementsByClassName(shown, "coop-row");
+        std::erase_if(shown, [](Rml::Element* row) { return !row->IsVisible(); });
+        REQUIRE(rows > CoopListRows);
+        REQUIRE_EQ(shown.size(), rows);
+        const float row = shown.front()->GetBox().GetSize(Rml::BoxArea::Margin).y;
+        CHECK(std::abs(list->GetClientHeight() - row * static_cast<float>(CoopListRows)) <= Slack);
+        CHECK(list->GetScrollHeight() > list->GetClientHeight() + Slack);
+        // The rail takes its room at the list's right.
+        CHECK(list->GetClientWidth() < list->GetBox().GetSize(Rml::BoxArea::Padding).x);
+        CHECK(foot(*well) <= foot(*column) + Slack);
+
+        if (Rml::Element* next = well->GetNextSibling(); next != nullptr)
+        {
+            CHECK(foot(*well) <= top(*next) + Slack);
+        }
+
+        CHECK_EQ(list->GetScrollTop(), 0.0f);
+        CHECK(fade->IsVisible());
+        REQUIRE(picked() == shown.front());
+
+        for (size_t at = 1; at < rows; at++)
+        {
+            MCScreenInput::RealKey(SDL_SCANCODE_DOWN);
+            settle();
+            const MCTest::Scope scope{std::format("row {}", at)};
+            CHECK(picked() == shown[at]);
+            CHECK(pickedInView());
+        }
+
+        CHECK(list->GetScrollTop() + list->GetClientHeight() >= list->GetScrollHeight() - Slack);
+        CHECK(!fade->IsVisible());
+
+        const float scrolled = list->GetScrollTop();
+        const Rml::Vector2f middle =
+            list->GetAbsoluteOffset(Rml::BoxArea::Border) + list->GetBox().GetSize(Rml::BoxArea::Border) / 2.0f;
+        MCScreenInput::PixelMove(middle.x, middle.y, Frame);
+        MCScreenInput::RealWheel(NotchUp);
+        settle();
+        CHECK(list->GetScrollTop() < scrolled);
+        CHECK(fade->IsVisible());
     }
 }
