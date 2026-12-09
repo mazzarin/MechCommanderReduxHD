@@ -3,6 +3,7 @@
 #include "MCPort.h"
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiGlobals.h"
+#include "logistics/MCClassicTokens.h"
 #include "logistics/MCMechBay.h"
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurPilotList.h"
@@ -28,13 +29,16 @@
 
 namespace
 {
+    using namespace MCClassicTokens::Colour;
+    using namespace MCClassicTokens::Screen;
+    using namespace MCClassicTokens::Scroll;
+    using namespace MCClassicTokens::Tile;
+    using namespace MCClassicTokens::Rating;
+    using namespace MCClassicTokens::Blink;
+
     using MCTab = MCClassicInventory::MCTab;
 
     /// <summary>Release 12's palette entries for what PURCHASING painted itself.</summary>
-    constexpr uint8_t Black = 0x10;
-    constexpr uint8_t BarLight = 0xe3;
-    constexpr uint8_t BarMid = 0xe4;
-    constexpr uint8_t BarDark = 0xe5;
 
     /// <summary>
     /// The page's picture (lspbk00), drawn as it is (on a wide stage its left column in bands, its right part on its own:
@@ -49,7 +53,7 @@ namespace
     constexpr int StoreHeight = 0x1cc;
     constexpr int StoreRowHeight = 0x70;
     constexpr int StoreRowWidth = 0x19a;
-    constexpr int StoreContentWidth = StoreWidth - MCClassicParts::MCScroll::SliderWidth;
+    constexpr int StoreContentWidth = StoreWidth - MCClassicTokens::Scroll::SliderWidth;
     /// <summary>The pilots' rows' width after a hire (release 12's RemovePilot).</summary>
     constexpr int NarrowedWidth = StoreWidth - 0x10;
     constexpr std::string_view StoreBackground = "art:logart/lsrbk01";
@@ -80,8 +84,6 @@ namespace
     constexpr int SquareSize = 0x1e;
     constexpr int MechOutlineLeft = 3;
     constexpr int VehicleOutlineLeft = 9;
-    constexpr int OutlineWidth = 0x19;
-    constexpr int OutlineHeight = 0x1e;
     constexpr int PilotPortraitTop = 0x26;
     constexpr int PartPictureWidth = 175;
     constexpr int WeaponsLeft = 0x14a;
@@ -107,14 +109,11 @@ namespace
     constexpr int RankLeft = 0x9a;
     constexpr int RankTop = 0x2a;
     constexpr int SkillLeft = 0x54;
-    constexpr int SkillWidth = 0x36;
     constexpr std::array<int, 4> SkillTops = {0x22, 0x2b, 0x34, 0x3d};
     constexpr int PipLeft = 0xe;
     constexpr int PipTop = 0x22;
 
     /// <summary>A 'Mech row's battle rating bar (80 pixels at 18010, its bottom at y 0x58).</summary>
-    constexpr double MostRating = 18010.0;
-    constexpr double RatingPixels = 80.0;
     constexpr int BarLeft = 0xda;
     constexpr int BarRight = 0xe0;
     constexpr int BarBottom = 0x58;
@@ -170,8 +169,6 @@ namespace
     constexpr uint32_t ShortWord = 0x55;
     constexpr uint32_t MediumWord = 0x50;
     constexpr uint32_t LongWord = 0x6d;
-    constexpr float ShortRange = 76.0f;
-    constexpr float MediumRange = 151.0f;
     constexpr int32_t TripledWeapon = 4;
     constexpr double Tripled = 3.0;
 
@@ -183,7 +180,6 @@ namespace
     constexpr std::array<uint32_t, MCClassicInventory::Tabs> TabHelp = {0x29, 0x2a, 0x2b, 0x2c};
     constexpr std::array<MCZone, MCClassicInventory::Tabs> TabClick = {
         {{0xc2, 0x67, 0xd1, 0x95}, {0xc2, 0x96, 0xd1, 0xf1}, {0xc2, 0xf2, 0xd1, 0x140}, {0xc2, 0x141, 0xd1, 0x17c}}};
-    constexpr MCZone InventoryHover{7, 0x6a, 0xb3, 0x178};
     constexpr MCZone StoreColumnHover{0x270, 0x10, 0x27d, 0x1dd};
     constexpr MCZone StoreHover{0xd3, 0x10, 0x270, 0x1dd};
     constexpr uint32_t InventoryHelp = 0x2d;
@@ -218,10 +214,8 @@ namespace
 
     /// <summary>The icon carried: where it's put from the mouse when picked up from the store, and as the mouse moves.</summary>
     constexpr int StorePickupFromMouse = 0x10;
-    constexpr int IconFromMouse = 0xf;
     constexpr int StoreIconFromRowX = 6;
     constexpr int StoreIconFromRowY = 0x21;
-    constexpr int PilotIconFromRowY = 0x25;
 
     /// <summary>The purchase dialog (release 12's MCPurchaseDlg, Init(0xe5, 0xa2, 0xb5, 0x9c)) and its parts.</summary>
     constexpr int DialogLeft = 0xe5;
@@ -289,8 +283,8 @@ namespace
     using MCClassicParts::MouseWheel;
     using MCClassicParts::NowMs;
     using MCClassicParts::PlayPilotSpeech;
-    using MCClassicParts::RepeatMs;
     using MCClassicParts::RightButton;
+    using MCClassicTokens::Scroll::RepeatMs;
     constexpr int GrabbedInventory = 1;
     constexpr int GrabbedStore = 2;
 
@@ -592,7 +586,7 @@ void MCPurchaseClassic::Mouse(int kind, int x, int y, int button)
     if (_Grabbed != 0)
     {
         MCClassicParts::MCScroll& scroll = _Grabbed == GrabbedInventory ? _Inventory.Scroll() : _StoreScroll;
-        const int top = _Grabbed == GrabbedInventory ? MCClassicInventory::Top : StoreTop;
+        const int top = _Grabbed == GrabbedInventory ? MCClassicTokens::InventoryList::Top : StoreTop;
         const int right = _Grabbed == GrabbedInventory ? _Inventory.PaneRight() : StoreLeft + StoreWidth + extra;
 
         if (kind == MouseMove)
@@ -602,7 +596,7 @@ void MCPurchaseClassic::Mouse(int kind, int x, int y, int button)
         else if (kind == MouseRelease)
         {
             // Release 12's column took a release from a pixel left of it.
-            scroll.Release(x >= right - MCClassicParts::MCScroll::SliderWidth - 1);
+            scroll.Release(x >= right - MCClassicTokens::Scroll::SliderWidth - 1);
             _Grabbed = 0;
         }
 
@@ -668,7 +662,7 @@ void MCPurchaseClassic::ScreenHover(int x, int y)
         }
     }
 
-    if (InventoryHover.Widened(extra).Holds(x, y))
+    if (MCClassicTokens::InventoryList::Hover.Widened(extra).Holds(x, y))
     {
         _Host.ShowHelp(_Inventory.Tab() == MCTab::Pilots ? PilotsHelp : InventoryHelp);
     }
@@ -711,7 +705,7 @@ void MCPurchaseClassic::InventoryMouse(int kind, int x, int y, int button)
         if (_Inventory.Scroll().ContentHeight() > 0)
         {
             _Grabbed = GrabbedInventory;
-            _Inventory.Scroll().Press(y - MCClassicInventory::Top);
+            _Inventory.Scroll().Press(y - MCClassicTokens::InventoryList::Top);
             _RepeatAt = NowMs() + RepeatMs;
         }
 
@@ -1372,7 +1366,7 @@ void MCPurchaseClassic::Frame()
 
         if (scroll.HeldArrow() != 0)
         {
-            scroll.Repeat(_MouseY - (_Grabbed == GrabbedInventory ? MCClassicInventory::Top : StoreTop));
+            scroll.Repeat(_MouseY - (_Grabbed == GrabbedInventory ? MCClassicTokens::InventoryList::Top : StoreTop));
         }
     }
 }
@@ -1767,7 +1761,7 @@ void MCPurchaseClassic::PaintIcon(MCPainter& painter)
         return;
     }
 
-    constexpr int size = MCClassicParts::IconSize;
+    constexpr int size = MCClassicTokens::Tile::IconSize;
     MCPainter icon = painter.Clipped(_Carry->IconX, _Carry->IconY, size, size).At(_Carry->IconX, _Carry->IconY);
 
     if (_Carry->Inventory.has_value())

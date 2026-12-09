@@ -5,6 +5,7 @@
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
 #include "logistics/MCChatView.h"
+#include "logistics/MCClassicTokens.h"
 #include "logistics/MCLogChat.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCMenuScreens.h"
@@ -35,13 +36,17 @@
 
 namespace
 {
+    using namespace MCClassicTokens::Colour;
+    using namespace MCClassicTokens::Screen;
+    using namespace MCClassicTokens::Scroll;
+    using namespace MCClassicTokens::Tile;
+    using namespace MCClassicTokens::Rating;
+    using namespace MCClassicTokens::Blink;
+
     using MCTab = MCCampaignScreen::MCTab;
 
     /// <summary>Release 12's palette entries for the parts the page painted itself.</summary>
-    constexpr uint8_t Black = 0x10;
-    constexpr uint8_t Wiped = 0x00;
     constexpr uint8_t TickerBack = 0xed;
-    constexpr uint8_t IconEdge = 0xea;
 
     /// <summary>The bar (release 12's DrawScreenChrome): its buttons, the ticker, RP and the clock.</summary>
     constexpr int Buttons = 4;
@@ -129,13 +134,11 @@ namespace
     /// </summary>
     constexpr int WidestPlainWidth = 1920;
     constexpr int WidestPlainHeight = 1080;
-    constexpr int PaneWidth = MCRmlClassic::ScreenWidth - MCClassicParts::PaneLeft;
-    constexpr int PaneHeight = MCRmlClassic::ScreenHeight - MCClassicParts::PaneTop;
+    constexpr int PaneWidth = MCRmlClassic::ScreenWidth - MCClassicTokens::Screen::PaneLeft;
+    constexpr int PaneHeight = MCRmlClassic::ScreenHeight - MCClassicTokens::Screen::PaneTop;
 
     /// <summary>BRIEFING's pictures and places (release 12's MCBriefingScreen).</summary>
     constexpr std::string_view Background = "art:logart/lsbbk00";
-    constexpr int ScreenWidth = 640;
-    constexpr int ScreenHeight = 480;
 
     /// <summary>
     /// Port-only: BRIEFING's picture's bands, top to bottom, for a stage wider than 640 (its left column taking the extra
@@ -231,12 +234,11 @@ namespace
     constexpr int ChatInset = 6;
     constexpr int ChatPaneWidth = 0xb8;
     constexpr int ChatPaneHeight = ChatHeight - ChatFrameHeight - 7;
-    constexpr int ChatHistoryWidth = ChatPaneWidth - MCClassicParts::MCScroll::SliderWidth;
+    constexpr int ChatHistoryWidth = ChatPaneWidth - MCClassicTokens::Scroll::SliderWidth;
     constexpr int ChatBoxUp = 0x21;
     constexpr int ChatBoxLeft = ChatLeft + ChatInset;
     constexpr int ChatBoxTop = ChatTop + ChatHeight - ChatBoxUp;
-    /// <summary>The colours of the history's and the box's black and the caret (release 12's 0x10 and 0x1f).</summary>
-    constexpr uint8_t ChatBlack = 0x10;
+    /// <summary>The caret's colour (release 12's 0x1f; the history's and the box's ground are Colour::Black).</summary>
     constexpr uint8_t CaretColour = 0x1f;
 
     /// <summary>Release 12's DrawDropZoneMarker: from x 0x157 at each lance's line, bent halfway to its zone's cross.</summary>
@@ -324,7 +326,7 @@ namespace
     using MCClassicParts::MouseWheel;
     using MCClassicParts::NowMs;
     using MCClassicParts::RightButton;
-    constexpr uint64_t ArrowRepeatMs = MCClassicParts::RepeatMs;
+    constexpr uint64_t ArrowRepeatMs = MCClassicTokens::Scroll::RepeatMs;
 
     /// <summary>
     /// Release 12's message box (MCReusableDialog): its pieces (a top, two lines a middle piece, a bottom) centred on the
@@ -387,22 +389,23 @@ namespace
 
     /// <summary>The chat box's TEAM button on the stage.</summary>
     constexpr MCZone TeamZone{
-        ChatBoxLeft + MCClassicMatch::MCChatBox::TeamLeft, ChatBoxTop + MCClassicMatch::MCChatBox::TeamTop,
-        ChatBoxLeft + MCClassicMatch::MCChatBox::TeamLeft + MCClassicMatch::MCChatBox::TeamWidth - 1,
-        ChatBoxTop + MCClassicMatch::MCChatBox::TeamTop + MCClassicMatch::MCChatBox::TeamHeight - 1};
+        ChatBoxLeft + MCClassicTokens::ChatBox::TeamLeft, ChatBoxTop + MCClassicTokens::ChatBox::TeamTop,
+        ChatBoxLeft + MCClassicTokens::ChatBox::TeamLeft + MCClassicTokens::ChatBox::TeamWidth - 1,
+        ChatBoxTop + MCClassicTokens::ChatBox::TeamTop + MCClassicTokens::ChatBox::TeamHeight - 1};
 
     /// <summary>A match's chat box on the stage (TEAM included), on a stage <paramref name="extra"/> wider.</summary>
     MCZone ChatBoxZone(int extra)
     {
-        return MCZone{ChatBoxLeft, ChatBoxTop, ChatBoxLeft + MCClassicMatch::MCChatBox::Width + extra - 1,
-                      ChatBoxTop + MCClassicMatch::MCChatBox::Height - 1};
+        return MCZone{ChatBoxLeft, ChatBoxTop, ChatBoxLeft + MCClassicTokens::ChatBox::Width + extra - 1,
+                      ChatBoxTop + MCClassicTokens::ChatBox::Height - 1};
     }
 
     MCZone SlotRect(size_t slot)
     {
         const int left = slot % 2 != 0 ? OddSlotLeft : EvenSlotLeft;
         const int top = SlotTops[slot / 2];
-        return MCZone{left, top, left + MCClassicParts::TileWidth - 1, top + MCClassicParts::TileHeight - 1};
+        return MCZone{left, top, left + MCClassicTokens::Tile::TileWidth - 1,
+                      top + MCClassicTokens::Tile::TileHeight - 1};
     }
 
     std::string GameString(uint32_t id)
@@ -860,8 +863,9 @@ bool MCCampaignClassic::BarHover(int x, int y)
     _Lit.reset();
 
     // A match's light names its player on the ticker, which keeps it (release 12's MCMPPlayerLightsView).
-    if (const int light = MCClassicMatch::LightAt(x - MCClassicMatch::LightsLeft - LeftExtra(), _Lights.size());
-        light > 0 && y >= 0 && y < MCClassicMatch::LightHeight && GlobalLog() != nullptr)
+    if (const int light =
+            MCClassicMatch::LightAt(x - MCClassicTokens::Lights::LightsLeft - LeftExtra(), _Lights.size());
+        light > 0 && y >= 0 && y < MCClassicTokens::Lights::LightHeight && GlobalLog() != nullptr)
     {
         const std::vector<MCRoomModel::MCPlayer> players = GlobalLog()->Room.Players();
 
@@ -1000,12 +1004,12 @@ void MCCampaignClassic::OnMouse(int kind, int x, int y, int button)
 
 int MCCampaignClassic::LeftExtra() const
 {
-    return _Page == MCTab::Briefing ? _Extra : _PaneLeft - MCClassicParts::PaneLeft;
+    return _Page == MCTab::Briefing ? _Extra : _PaneLeft - MCClassicTokens::Screen::PaneLeft;
 }
 
 int MCCampaignClassic::PaneLeft() const
 {
-    return MCClassicParts::PaneLeft + LeftExtra();
+    return MCClassicTokens::Screen::PaneLeft + LeftExtra();
 }
 
 double MCCampaignClassic::PaneScale() const
@@ -1022,13 +1026,14 @@ std::pair<int, int> MCCampaignClassic::PagePoint(int x, int y, bool held) const
 {
     // The right part's own point (1998's moved right by the left column's extra width), as at 16:9 and narrower; a
     // column or knob held there keeps the mouse in its terms wherever it goes.
-    if (_PaneScale <= 1.0 || (!held && (x < _PaneLeft || y < MCClassicParts::PaneTop)))
+    if (_PaneScale <= 1.0 || (!held && (x < _PaneLeft || y < MCClassicTokens::Screen::PaneTop)))
     {
         return {x, y};
     }
 
     return {_PaneLeft + static_cast<int>(std::floor((x - _PaneLeft) / _PaneScale)),
-            MCClassicParts::PaneTop + static_cast<int>(std::floor((y - MCClassicParts::PaneTop) / _PaneScale))};
+            MCClassicTokens::Screen::PaneTop +
+                static_cast<int>(std::floor((y - MCClassicTokens::Screen::PaneTop) / _PaneScale))};
 }
 
 void MCCampaignClassic::PlacePane()
@@ -1046,7 +1051,7 @@ void MCCampaignClassic::PlacePane()
     else
     {
         _PaneScale = 1.0;
-        _PaneLeft = MCClassicParts::PaneLeft + _Extra;
+        _PaneLeft = MCClassicTokens::Screen::PaneLeft + _Extra;
     }
 
     _PaneCut = PaneHeight - static_cast<int>(std::floor(PaneHeight / _PaneScale));
@@ -1191,7 +1196,7 @@ std::optional<size_t> MCCampaignClassic::ReadyAt(int x, int y) const
     const int inX = x - ReadyLeft - ReadyInLeft;
     const int inY = y - ReadyTop - ReadyInTop + _ReadyScroll.Offset();
 
-    if (inX < 0 || inY < 0 || x >= ReadyLeft + ReadyWidth + _Extra - MCClassicParts::MCScroll::SliderWidth)
+    if (inX < 0 || inY < 0 || x >= ReadyLeft + ReadyWidth + _Extra - MCClassicTokens::Scroll::SliderWidth)
     {
         return std::nullopt;
     }
@@ -1200,8 +1205,8 @@ std::optional<size_t> MCCampaignClassic::ReadyAt(int x, int y) const
     const int row = inY / ReadyRowHeight;
     const int columns = ReadyColumnCount();
 
-    if (column >= columns || inX % ReadyColumnWidth >= MCClassicParts::TileWidth ||
-        inY % ReadyRowHeight >= MCClassicParts::TileHeight)
+    if (column >= columns || inX % ReadyColumnWidth >= MCClassicTokens::Tile::TileWidth ||
+        inY % ReadyRowHeight >= MCClassicTokens::Tile::TileHeight)
     {
         return std::nullopt;
     }
@@ -1505,7 +1510,7 @@ void MCCampaignClassic::BriefingMouse(int kind, int x, int y, int button)
         else if (kind == MouseRelease)
         {
             // Release 12's column took a release from a pixel left of it.
-            scroll->Release(x >= zone.Right + 1 - MCClassicParts::MCScroll::SliderWidth - 1);
+            scroll->Release(x >= zone.Right + 1 - MCClassicTokens::Scroll::SliderWidth - 1);
             _Grabbed = MCPane::None;
         }
 
@@ -1533,7 +1538,7 @@ void MCCampaignClassic::BriefingMouse(int kind, int x, int y, int button)
             continue;
         }
 
-        const bool onColumn = zone.Holds(x, y) && x > zone.Right - MCClassicParts::MCScroll::SliderWidth;
+        const bool onColumn = zone.Holds(x, y) && x > zone.Right - MCClassicTokens::Scroll::SliderWidth;
 
         if (kind == MouseWheel)
         {
@@ -1788,12 +1793,12 @@ void MCCampaignClassic::PaintBriefingLook(MCPainter& painter)
         }
 
         MCPainter list =
-            box.Clipped(BoxListLeft, BoxListTop, BoxListWidth - MCClassicParts::MCScroll::SliderWidth, BoxListHeight)
+            box.Clipped(BoxListLeft, BoxListTop, BoxListWidth - MCClassicTokens::Scroll::SliderWidth, BoxListHeight)
                 .At(BoxListLeft, BoxListTop - _BoxScroll.Offset());
-        MCClassicParts::PaintWeaponList(list, *mech, lists, BoxListWidth - MCClassicParts::MCScroll::SliderWidth,
+        MCClassicParts::PaintWeaponList(list, *mech, lists, BoxListWidth - MCClassicTokens::Scroll::SliderWidth,
                                         height);
         MCPainter top = box;
-        MCClassicParts::PaintColumn(top, BoxListLeft + BoxListWidth - MCClassicParts::MCScroll::SliderWidth, BoxListTop,
+        MCClassicParts::PaintColumn(top, BoxListLeft + BoxListWidth - MCClassicTokens::Scroll::SliderWidth, BoxListTop,
                                     BoxListHeight, _BoxScroll);
         MCClassicParts::PaintTonnageBar(
             top, BoxTonsLeft,
@@ -1820,7 +1825,7 @@ MCRmlClassic::MCView MCCampaignClassic::OperationView() const
 {
     // As large as the wider pane holds, its shape kept, 1998's margins round it: at 1998's top, centred across (at
     // 1998's place until the pane holds more than 1998's art, so it doesn't jump as the window widens past 4:3).
-    const int paneWidth = MissionWidth + _Extra - MCClassicParts::MCScroll::SliderWidth;
+    const int paneWidth = MissionWidth + _Extra - MCClassicTokens::Scroll::SliderWidth;
     const double across = static_cast<double>(paneWidth - 2 * (OperationLeft - MissionLeft)) / OperationWidth;
     const double down = static_cast<double>(MissionHeight - 2 * (OperationTop - MissionTop)) / OperationHeight;
     const double scale = std::max(1.0, std::min(across, down));
@@ -1835,7 +1840,7 @@ int MCCampaignClassic::ReadyColumnCount() const
 {
     // As many tiles across as fit left of its column (release 12's three at 640).
     const int room =
-        ReadyWidth + _Extra - MCClassicParts::MCScroll::SliderWidth - ReadyInLeft - MCClassicParts::TileWidth;
+        ReadyWidth + _Extra - MCClassicTokens::Scroll::SliderWidth - ReadyInLeft - MCClassicTokens::Tile::TileWidth;
     return std::max(ReadyColumns, room / ReadyColumnWidth + 1);
 }
 
@@ -1855,7 +1860,7 @@ void MCCampaignClassic::PaintMission(MCPainter& painter) const
 
     MCPainter scrolled = painter
                              .Clipped(MissionLeft, MissionTop,
-                                      MissionWidth + _Extra - MCClassicParts::MCScroll::SliderWidth, MissionHeight)
+                                      MissionWidth + _Extra - MCClassicTokens::Scroll::SliderWidth, MissionHeight)
                              .At(MissionLeft, MissionTop - _MissionScroll.Offset());
     scrolled.Fill(0, 0, MissionPortWidth + _Extra, _MissionHeight + MissionBottom, Black);
 
@@ -1867,7 +1872,7 @@ void MCCampaignClassic::PaintMission(MCPainter& painter) const
         }
     }
 
-    MCClassicParts::PaintColumn(painter, MissionLeft + MissionWidth + _Extra - MCClassicParts::MCScroll::SliderWidth,
+    MCClassicParts::PaintColumn(painter, MissionLeft + MissionWidth + _Extra - MCClassicTokens::Scroll::SliderWidth,
                                 MissionTop, MissionHeight, _MissionScroll);
 }
 
@@ -1902,7 +1907,7 @@ void MCCampaignClassic::FollowChat(MCRmlModel& model)
 {
     const bool open = ChatOpen();
     Keep(model, "c_chat_on", _ChatOn, open);
-    Keep(model, "c_say_width", _SayWidth, MCClassicMatch::MCChatBox::KeysWidth + _Extra);
+    Keep(model, "c_say_width", _SayWidth, MCClassicTokens::ChatBox::KeysWidth + _Extra);
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
 
     if (!open || logistics == nullptr || logistics->Chat == nullptr)
@@ -1968,7 +1973,7 @@ void MCCampaignClassic::PaintChat(MCPainter& painter) const
 
     // The history in its pane, scrolled; each run cut at its line's strip.
     const int historyWidth = ChatHistoryWidth + _Extra;
-    window.Fill(ChatInset, ChatInset, historyWidth, ChatPaneHeight, ChatBlack);
+    window.Fill(ChatInset, ChatInset, historyWidth, ChatPaneHeight, Black);
     const int offset = _ChatScroll.Offset();
     MCPainter view =
         window.Clipped(ChatInset, ChatInset, historyWidth, ChatPaneHeight).At(ChatInset, ChatInset - offset);
@@ -1988,11 +1993,12 @@ void MCCampaignClassic::PaintChat(MCPainter& painter) const
     MCClassicParts::PaintColumn(window, ChatInset + historyWidth, ChatInset, ChatPaneHeight, _ChatScroll);
 
     // The box: its black, TEAM (pressed in, lit under the mouse), the line's rows and the caret.
-    window.Fill(ChatInset, ChatHeight - ChatBoxUp, ChatPaneWidth + _Extra, MCBox::Height, ChatBlack);
+    window.Fill(ChatInset, ChatHeight - ChatBoxUp, ChatPaneWidth + _Extra, MCClassicTokens::ChatBox::Height, Black);
     constexpr size_t Up = 0;
     constexpr size_t Lit = 1;
     constexpr size_t Pressed = 2;
-    painter.Picture(TeamZone.Left, TeamZone.Top, MCBox::TeamWidth, MCBox::TeamHeight,
+    painter.Picture(TeamZone.Left, TeamZone.Top, MCClassicTokens::ChatBox::TeamWidth,
+                    MCClassicTokens::ChatBox::TeamHeight,
                     MCBox::TeamArt[_TeamChat  ? Pressed
                                    : _TeamLit ? Lit
                                               : Up]);
@@ -2011,21 +2017,21 @@ void MCCampaignClassic::PaintChat(MCPainter& painter) const
 void MCCampaignClassic::PaintLights(MCPainter& painter) const
 {
     // Right of the left column, over the bar's top.
-    MCPainter lights = painter.At(MCClassicMatch::LightsLeft + LeftExtra(), 0);
+    MCPainter lights = painter.At(MCClassicTokens::Lights::LightsLeft + LeftExtra(), 0);
     int left = 0;
 
     for (const MCClassicMatch::MCLight& light : _Lights)
     {
-        lights.Picture(left, 0, MCClassicMatch::LightWidth, MCClassicMatch::LightHeight,
+        lights.Picture(left, 0, MCClassicTokens::Lights::LightWidth, MCClassicTokens::Lights::LightHeight,
                        std::format(MCClassicMatch::LightFormat, light.Number));
 
         if (!light.Status.empty())
         {
-            lights.Picture(left, MCClassicMatch::StatusTop, MCClassicMatch::StatusSize, MCClassicMatch::StatusSize,
-                           light.Status);
+            lights.Picture(left, MCClassicTokens::Lights::StatusTop, MCClassicTokens::Lights::StatusSize,
+                           MCClassicTokens::Lights::StatusSize, light.Status);
         }
 
-        left += MCClassicMatch::LightWidth;
+        left += MCClassicTokens::Lights::LightWidth;
     }
 }
 
@@ -2082,9 +2088,9 @@ void MCCampaignClassic::PaintReady(MCPainter& painter, const std::vector<std::sh
     // READY AREA: its tiles on the pane's black, its column.
     const int columns = ReadyColumnCount();
     MCPainter tiles =
-        painter.Clipped(ReadyLeft, ReadyTop, ReadyWidth + _Extra - MCClassicParts::MCScroll::SliderWidth, ReadyHeight)
+        painter.Clipped(ReadyLeft, ReadyTop, ReadyWidth + _Extra - MCClassicTokens::Scroll::SliderWidth, ReadyHeight)
             .At(ReadyLeft, ReadyTop - _ReadyScroll.Offset());
-    tiles.Fill(0, 0, ReadyWidth + _Extra - MCClassicParts::MCScroll::SliderWidth, _ReadyScroll.ContentHeight(), Black);
+    tiles.Fill(0, 0, ReadyWidth + _Extra - MCClassicTokens::Scroll::SliderWidth, _ReadyScroll.ContentHeight(), Black);
 
     for (size_t at = 0; at < units.size(); ++at)
     {
@@ -2093,7 +2099,7 @@ void MCCampaignClassic::PaintReady(MCPainter& painter, const std::vector<std::sh
         MCClassicParts::PaintTile(tile, *units[at], false);
     }
 
-    MCClassicParts::PaintColumn(painter, ReadyLeft + ReadyWidth + _Extra - MCClassicParts::MCScroll::SliderWidth,
+    MCClassicParts::PaintColumn(painter, ReadyLeft + ReadyWidth + _Extra - MCClassicTokens::Scroll::SliderWidth,
                                 ReadyTop, ReadyHeight, _ReadyScroll);
 }
 
@@ -2156,11 +2162,11 @@ void MCCampaignClassic::PaintBriefing(MCRmlModel& model)
     {
         if (const std::shared_ptr<MCLogPart> part = _Carry->Part.lock(); part != nullptr)
         {
-            MCPainter drawn =
-                MCPainter(icon)
-                    .Clipped(_Carry->IconX, _Carry->IconY, MCClassicParts::TileWidth, MCClassicParts::TileHeight)
-                    .At(_Carry->IconX, _Carry->IconY);
-            drawn.Fill(0, 0, MCClassicParts::TileWidth, MCClassicParts::TileHeight, Black);
+            MCPainter drawn = MCPainter(icon)
+                                  .Clipped(_Carry->IconX, _Carry->IconY, MCClassicTokens::Tile::TileWidth,
+                                           MCClassicTokens::Tile::TileHeight)
+                                  .At(_Carry->IconX, _Carry->IconY);
+            drawn.Fill(0, 0, MCClassicTokens::Tile::TileWidth, MCClassicTokens::Tile::TileHeight, Black);
 
             if (_Carry->FromSlot.has_value())
             {
@@ -2169,12 +2175,12 @@ void MCCampaignClassic::PaintBriefing(MCRmlModel& model)
             }
 
             MCClassicParts::PaintTile(drawn, *part, _Carry->FromSlot.has_value());
-            drawn.Line(0, 0, MCClassicParts::TileWidth - 1, 0, IconEdge);
-            drawn.Line(0, MCClassicParts::TileHeight - 1, MCClassicParts::TileWidth - 1, MCClassicParts::TileHeight - 1,
-                       IconEdge);
-            drawn.Line(0, 0, 0, MCClassicParts::TileHeight - 1, IconEdge);
-            drawn.Line(MCClassicParts::TileWidth - 1, 0, MCClassicParts::TileWidth - 1, MCClassicParts::TileHeight - 1,
-                       IconEdge);
+            drawn.Line(0, 0, MCClassicTokens::Tile::TileWidth - 1, 0, IconEdge);
+            drawn.Line(0, MCClassicTokens::Tile::TileHeight - 1, MCClassicTokens::Tile::TileWidth - 1,
+                       MCClassicTokens::Tile::TileHeight - 1, IconEdge);
+            drawn.Line(0, 0, 0, MCClassicTokens::Tile::TileHeight - 1, IconEdge);
+            drawn.Line(MCClassicTokens::Tile::TileWidth - 1, 0, MCClassicTokens::Tile::TileWidth - 1,
+                       MCClassicTokens::Tile::TileHeight - 1, IconEdge);
         }
     }
 
@@ -2239,8 +2245,8 @@ void MCCampaignClassic::PaintSlide(MCPainter& painter, MCPainter& stage)
     if (_PaneScale > 1.0 && under.Page == MCTab::Briefing)
     {
         const int stageWidth = ScreenWidth + _Extra;
-        MCPainter box = stage.Clipped(_PaneLeft, MCClassicParts::PaneTop, stageWidth - _PaneLeft, PaneHeight);
-        PaintBriefingPicture(box, _PaneLeft, MCClassicParts::PaneTop, stageWidth - _PaneLeft, PaneHeight);
+        MCPainter box = stage.Clipped(_PaneLeft, MCClassicTokens::Screen::PaneTop, stageWidth - _PaneLeft, PaneHeight);
+        PaintBriefingPicture(box, _PaneLeft, MCClassicTokens::Screen::PaneTop, stageWidth - _PaneLeft, PaneHeight);
         PaintMission(box);
         PaintReady(box, MCDeploy::ReadyUnits());
         const auto offset = static_cast<int>(elapsed * PaneWidth / SlideMs);
@@ -2248,8 +2254,9 @@ void MCCampaignClassic::PaintSlide(MCPainter& painter, MCPainter& stage)
 
         if (shown > 0)
         {
-            MCPainter part = painter.Clipped(MCClassicParts::PaneLeft, MCClassicParts::PaneTop, shown, PaneHeight)
-                                 .At(_Slide->In ? offset - PaneWidth : -offset, 0);
+            MCPainter part =
+                painter.Clipped(MCClassicTokens::Screen::PaneLeft, MCClassicTokens::Screen::PaneTop, shown, PaneHeight)
+                    .At(_Slide->In ? offset - PaneWidth : -offset, 0);
 
             // The page's own right part round the slide's box, as the page shows it.
             if (over.Page == MCTab::Purchasing)
@@ -2371,7 +2378,7 @@ void MCCampaignClassic::PaintBar(MCPainter& painter) const
 
 MCPainter MCCampaignClassic::PanePainter(std::vector<MCDrawn>& drawn)
 {
-    return MCPainter(drawn, -MCClassicParts::PaneLeft, -MCClassicParts::PaneTop);
+    return MCPainter(drawn, -MCClassicTokens::Screen::PaneLeft, -MCClassicTokens::Screen::PaneTop);
 }
 
 template <typename T> MCCampaignClassic::MCPagePainted MCCampaignClassic::PaintPage(T& page)
@@ -2543,7 +2550,7 @@ void MCCampaignClassic::Show(MCRmlModel& model)
     Keep(model, "c_stage_width", _StageWidth, ScreenWidth + _Extra);
     PlacePane();
     Keep(model, "c_pane_transform", _PaneTransform,
-         std::format("translate({}px, 0px) scale({})", _PaneLeft - MCClassicParts::PaneLeft, _PaneScale));
+         std::format("translate({}px, 0px) scale({})", _PaneLeft - MCClassicTokens::Screen::PaneLeft, _PaneScale));
     Keep(model, "c_pane_height", _PaneHeightShown, std::format("{}px", PaneHeight / _PaneScale));
     Keep(model, "c_box_fade_left", _BoxFadeLeft, BoxLeft + _Extra);
     const MCRmlClassic::MCView operation = OperationView();

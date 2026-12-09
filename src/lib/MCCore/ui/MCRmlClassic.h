@@ -1,5 +1,7 @@
 #pragma once
 
+#include "logistics/MCClassicTokens.h"
+
 #include <functional>
 #include <utility>
 
@@ -10,9 +12,9 @@
 /// </summary>
 namespace MCRmlClassic
 {
-    /// <summary>The 1998 screens' size, in their own pixels.</summary>
-    inline constexpr int ScreenWidth = 640;
-    inline constexpr int ScreenHeight = 480;
+    /// <summary>The 1998 screens' size, in their own pixels (MCClassicTokens::Screen's).</summary>
+    using MCClassicTokens::Screen::ScreenHeight;
+    using MCClassicTokens::Screen::ScreenWidth;
 
     /// <summary>
     /// Where 0.7.3 showed its 640x480 screen in a window of <paramref name="width"/> x <paramref name="height"/>: the

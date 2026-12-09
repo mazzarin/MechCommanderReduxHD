@@ -4,6 +4,7 @@
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
 #include "logistics/MCChatView.h"
+#include "logistics/MCClassicTokens.h"
 #include "logistics/MCLogChat.h"
 #include "logistics/MCMatchOptionRows.h"
 #include "logistics/MCRoomScreen.h"
@@ -27,6 +28,13 @@
 
 namespace
 {
+    using namespace MCClassicTokens::Colour;
+    using namespace MCClassicTokens::Screen;
+    using namespace MCClassicTokens::Scroll;
+    using namespace MCClassicTokens::Tile;
+    using namespace MCClassicTokens::Rating;
+    using namespace MCClassicTokens::Blink;
+
     /// <summary>Release 12's chat history: its picture 171 wide and 100000 / 171 rows, its bottom 222 rows shown.</summary>
     constexpr int32_t HistoryWidth = 171;
     constexpr int32_t HistoryShown = 222;
@@ -60,7 +68,6 @@ namespace
     {
         constexpr int32_t BoxLeft = 8;
         constexpr int32_t BoxTop = 299;
-        constexpr uint32_t CaretBlinkMs = 530;
         constexpr std::array<int32_t, 2> PointsLeft = {271, 465};
     }
 

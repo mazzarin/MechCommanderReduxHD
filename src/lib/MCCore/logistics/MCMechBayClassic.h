@@ -84,7 +84,7 @@ private:
     /// <summary>What a 'Mech row keeps (release 12's MCMechRepairBlock's): its weapon list's place, its picture for the box.</summary>
     struct MCRowState
     {
-        MCClassicParts::MCScroll List{MCClassicParts::RowListHeight};
+        MCClassicParts::MCScroll List{MCClassicTokens::UnitRow::RowListHeight};
         /// <summary>RepairMech's picture as its first showing worked it out (release 12's DragPort).</summary>
         std::optional<MCClassicInventory::MCMechLook> Look;
     };

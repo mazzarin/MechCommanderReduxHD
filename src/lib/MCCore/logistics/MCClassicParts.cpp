@@ -5,6 +5,7 @@
 #include "gui/MCGuiGlobals.h"
 #include "logistics/MCCampaignMenu.h"
 #include "gui/MCGuiSystem.h"
+#include "logistics/MCClassicTokens.h"
 #include "logistics/MCMechBay.h"
 #include "logistics/MCSmuti.h"
 #include "main/MCGamePaths.h"
@@ -28,9 +29,15 @@
 
 namespace
 {
+    using namespace MCClassicTokens::Colour;
+    using namespace MCClassicTokens::Screen;
+    using namespace MCClassicTokens::Scroll;
+    using namespace MCClassicTokens::Tile;
+    using namespace MCClassicTokens::Rating;
+    using namespace MCClassicTokens::Blink;
+    using namespace MCClassicTokens::UnitRow;
+
     /// <summary>Release 12's palette entries (the logistics palette, lsrupm05) its parts were painted in.</summary>
-    constexpr uint8_t Black = 0x10;
-    constexpr uint8_t Wiped = 0x00;
     constexpr uint8_t TileTrack = 0x12;
     constexpr uint8_t BoxTrack = 0x13;
     constexpr uint8_t Good = 0x0b;
@@ -41,9 +48,6 @@ namespace
     constexpr uint8_t SkillWell = 0x32;
     constexpr uint8_t SkillWellLow = 0x14;
     constexpr uint8_t SkillWellMid = 0x33;
-    constexpr uint8_t BarLight = 0xe3;
-    constexpr uint8_t BarMid = 0xe4;
-    constexpr uint8_t BarDark = 0xe5;
     constexpr uint8_t TonsTop = 0xed;
     constexpr uint8_t TonsMid = 0xce;
     constexpr uint8_t TonsLow = 0xae;
@@ -57,7 +61,6 @@ namespace
     constexpr uint8_t SliderLight = 0x1c;
     constexpr uint8_t SliderFill = 0x1a;
     constexpr uint8_t SliderShadow = 0x17;
-    constexpr uint8_t IconEdge = 0xea;
 
     /// <summary>A status at or over this is good (green), over the next fair (yellow), else poor (red).</summary>
     constexpr float GoodStatus = 0.5f;
@@ -104,16 +107,11 @@ namespace
     constexpr double Percent = 100.0;
 
     /// <summary>The weapon list's ranges (by long range) and its headings' strings.</summary>
-    constexpr float ShortRange = 76.0f;
-    constexpr float MediumRange = 151.0f;
     constexpr int ListCount = 4;
     constexpr uint32_t ShortTitle = 0x55;
     constexpr uint32_t MediumTitle = 0x50;
     constexpr uint32_t LongTitle = 0x6d;
     constexpr uint32_t SensorTitle = 0x6f;
-    constexpr uint8_t ShortStripe = 0x0e;
-    constexpr uint8_t MediumStripe = 0xe5;
-    constexpr uint8_t LongStripe = 0xee;
     constexpr uint8_t SensorStripe = 0x14;
     constexpr char ShortGlyph = 0x1d;
     constexpr char MediumGlyph = 0x1e;
@@ -279,7 +277,6 @@ namespace
     constexpr uint32_t FirstRank = 0x70;
     constexpr int Ranks = 4;
     constexpr int SkillLeft = 0x2e;
-    constexpr int SkillWidth = 0x36;
     constexpr std::array<std::pair<size_t, int>, 4> SkillBars = {{{3, 0x4a}, {0, 0x53}, {1, 0x5c}, {2, 0x65}}};
     constexpr int PipLeft = 0xc;
     constexpr int PipTop = 0x22;
@@ -303,8 +300,6 @@ namespace
     constexpr int RatingTop = 5;
     constexpr int RatingWidth = 9;
     constexpr int RatingHeight = 85;
-    constexpr double MostRating = 18010.0;
-    constexpr double RatingPixels = 80.0;
 
     /// <summary>The three sliders' tracks and knob (release 12's PaintSlider).</summary>
     constexpr std::array<int, 3> SliderTops = {0x37, 0x4c, 0x61};
@@ -914,23 +909,23 @@ std::optional<size_t> MCClassicParts::ListRowAt(const MCListPlace& list, const M
 void MCClassicParts::PaintColumn(MCPainter& painter, int x, int y, int height, const MCScroll& scroll)
 {
     // The column, drawn in place: wiped, its track tiles, its arrows.
-    painter.Fill(x, y, MCScroll::SliderWidth, height, Wiped);
+    painter.Fill(x, y, SliderWidth, height, Wiped);
 
     for (int tile = 0; tile < height / TrackHeight - 1; ++tile)
     {
-        painter.Picture(x, y + TrackHeight * tile + 1, MCScroll::SliderWidth, TrackHeight, TrackArt);
+        painter.Picture(x, y + TrackHeight * tile + 1, SliderWidth, TrackHeight, TrackArt);
     }
 
-    painter.Picture(x, y, MCScroll::SliderWidth, UpHeight, UpArt);
-    painter.Picture(x, y + height - DownHeight, MCScroll::SliderWidth, DownHeight, DownArt);
+    painter.Picture(x, y, SliderWidth, UpHeight, UpArt);
+    painter.Picture(x, y + height - DownHeight, SliderWidth, DownHeight, DownArt);
 
     if (scroll.HeldArrow() < 0)
     {
-        painter.Picture(x, y, MCScroll::SliderWidth, UpHeldHeight, UpHeldArt);
+        painter.Picture(x, y, SliderWidth, UpHeldHeight, UpHeldArt);
     }
     else if (scroll.HeldArrow() > 0)
     {
-        painter.Picture(x, y + height - DownHeldHeight, MCScroll::SliderWidth, DownHeldHeight, DownHeldArt);
+        painter.Picture(x, y + height - DownHeldHeight, SliderWidth, DownHeldHeight, DownHeldArt);
     }
 
     const int rows = scroll.SliderHeight();
@@ -1299,7 +1294,7 @@ void MCClassicParts::PaintRepairRow(MCPainter& painter, const MCLogMech& mech, c
     // The weapon list in its pane, scrolled, its column beside it.
     if (mech.Assigned)
     {
-        constexpr int listWidth = RowListWidth - MCScroll::SliderWidth;
+        constexpr int listWidth = RowListWidth - SliderWidth;
         MCPainter view = painter.Clipped(RowListLeft, RowListTop, listWidth, RowListHeight)
                              .At(RowListLeft, RowListTop - list.Offset());
         PaintWeaponList(view, mech, lists, listWidth, WeaponListHeight(lists, RowListHeight));

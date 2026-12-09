@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCMechBayClassic.h"
+#include "logistics/MCClassicTokens.h"
 #include "MCPort.h"
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiGlobals.h"
@@ -23,6 +24,13 @@
 
 namespace
 {
+    using namespace MCClassicTokens::Colour;
+    using namespace MCClassicTokens::Screen;
+    using namespace MCClassicTokens::Scroll;
+    using namespace MCClassicTokens::Tile;
+    using namespace MCClassicTokens::Rating;
+    using namespace MCClassicTokens::Blink;
+
     using MCTab = MCClassicInventory::MCTab;
     using MCClassicParts::LeftButton;
     using MCClassicParts::MCZone;
@@ -37,13 +45,11 @@ namespace
     using MCClassicParts::PlacedSound;
     using MCClassicParts::PlayPilotSpeech;
     using MCClassicParts::RefusedSound;
-    using MCClassicParts::RepeatMs;
     using MCClassicParts::RightButton;
     using MCClassicParts::TabSound;
+    using MCClassicTokens::Scroll::RepeatMs;
 
     /// <summary>Release 12's palette entries for what the 'MECH BAY painted itself.</summary>
-    constexpr uint8_t Black = 0x10;
-    constexpr uint8_t Wiped = 0x00;
 
     /// <summary>
     /// The page's picture (lsrbk00), drawn as it is (on a wide stage its left column in bands, its right part on its own:
@@ -56,9 +62,9 @@ namespace
     constexpr int UnitsTop = 0x11;
     constexpr int UnitsWidth = 0x1aa;
     constexpr int UnitsHeight = 0x1cc;
-    constexpr int UnitsContentWidth = UnitsWidth - MCClassicParts::MCScroll::SliderWidth;
+    constexpr int UnitsContentWidth = UnitsWidth - MCClassicTokens::Scroll::SliderWidth;
     constexpr int UnitRowWidth = 0x19a;
-    constexpr int UnitRowHeight = MCClassicParts::RepairRowHeight;
+    constexpr int UnitRowHeight = MCClassicTokens::UnitRow::RepairRowHeight;
     constexpr std::string_view UnitsBackground = "art:logart/lsrbk01";
     constexpr int UnitsBackgroundWidth = 412;
     constexpr int UnitsBackgroundHeight = 462;
@@ -82,7 +88,6 @@ namespace
     constexpr std::array<uint32_t, MCClassicInventory::Tabs> TabHelp = {0x29, 0x2a, 0x2b, 0x2c};
     constexpr std::array<MCZone, MCClassicInventory::Tabs> TabClick = {
         {{0xc2, 0x67, 0xd1, 0x95}, {0xc2, 0x96, 0xd1, 0xf1}, {0xc2, 0xf2, 0xd1, 0x140}, {0xc2, 0x141, 0xd1, 0x17c}}};
-    constexpr MCZone InventoryHover{7, 0x6a, 0xb3, 0x178};
     /// <summary>The inventory's help by tab, on its rows and its pane alike.</summary>
     constexpr std::array<uint32_t, MCClassicInventory::Tabs> InventoryHelp = {0x31, 0x33, 0x32, 0x47};
     constexpr MCZone UnitsColumnHover{0x270, 0x10, 0x27d, 0x1dd};
@@ -125,9 +130,10 @@ namespace
     constexpr std::pair<int, int> RepairRows = {0x17, 0x26};
 
     /// <summary>A 'Mech row's weapon list on the screen: its pane's left, and its lines' height (the green font's + 2).</summary>
-    constexpr int ListLeft = UnitsLeft + MCClassicParts::RowListLeft;
-    constexpr int ListContentRight = ListLeft + MCClassicParts::RowListWidth - MCClassicParts::MCScroll::SliderWidth;
-    constexpr int ListRight = ListLeft + MCClassicParts::RowListWidth;
+    constexpr int ListLeft = UnitsLeft + MCClassicTokens::UnitRow::RowListLeft;
+    constexpr int ListContentRight =
+        ListLeft + MCClassicTokens::UnitRow::RowListWidth - MCClassicTokens::Scroll::SliderWidth;
+    constexpr int ListRight = ListLeft + MCClassicTokens::UnitRow::RowListWidth;
     constexpr int ListLineGap = 2;
 
     /// <summary>
@@ -135,7 +141,6 @@ namespace
     /// a part's picture, a 'Mech's and a vehicle's outlines, a MechWarrior's panel's corner in their row.
     /// </summary>
     constexpr int RowPickupFromMouse = 0x10;
-    constexpr int IconFromMouse = 0xf;
     constexpr int VehicleIconSize = 0x1e;
     constexpr std::string_view PartPicture = "art:logart/lscicc{:02}";
     constexpr int PartPictureAt = 1;
@@ -143,12 +148,9 @@ namespace
     constexpr int MechOutlineLeft = 2;
     constexpr int MechOutlineTop = 1;
     constexpr int VehicleOutlineLeft = 2;
-    constexpr int OutlineWidth = 0x19;
-    constexpr int OutlineHeight = 0x1e;
     constexpr int MechLocations = 8;
     constexpr int VehicleLocations = 5;
     constexpr int PilotIconFromRowX = 5;
-    constexpr int PilotIconFromRowY = 0x25;
 
     /// <summary>The messages: a part too heavy, the force full, REPAIR ALL short of points.</summary>
     constexpr uint32_t TooHeavyMessage = 99;
@@ -488,16 +490,16 @@ void MCMechBayClassic::GrabbedMouse(int kind, int x, int y)
     else if (kind == MouseRelease)
     {
         // Release 12's column took a release from a pixel left of it.
-        scroll.Release(x >= right - MCClassicParts::MCScroll::SliderWidth - 1);
+        scroll.Release(x >= right - MCClassicTokens::Scroll::SliderWidth - 1);
         _Grabbed = MCGrab::None;
     }
 }
 
 int MCMechBayClassic::GrabbedTop() const
 {
-    return _Grabbed == MCGrab::Inventory ? MCClassicInventory::Top
+    return _Grabbed == MCGrab::Inventory ? MCClassicTokens::InventoryList::Top
            : _Grabbed == MCGrab::Units   ? UnitsTop
-                                         : _GrabbedTop + MCClassicParts::RowListTop;
+                                         : _GrabbedTop + MCClassicTokens::UnitRow::RowListTop;
 }
 
 void MCMechBayClassic::Wheel(int x, int y, int steps, bool inUnits)
@@ -516,12 +518,12 @@ void MCMechBayClassic::Wheel(int x, int y, int steps, bool inUnits)
     // Over a 'Mech row's weapon list its list turns (release 12's MCMechRepairBlock::MouseWheel), else the force's.
     int top = 0;
     const std::optional<MCUnit> unit = UnitAt(x, y, false, top);
-    const int listTop = top + MCClassicParts::RowListTop;
+    const int listTop = top + MCClassicTokens::UnitRow::RowListTop;
 
     const int paneX = PaneX(x);
 
     if (unit.has_value() && unit->Mech != nullptr && paneX >= ListLeft && paneX < ListRight && y >= listTop &&
-        y < listTop + MCClassicParts::RowListHeight && RowOf(unit->Mech).List.Wheel(steps))
+        y < listTop + MCClassicTokens::UnitRow::RowListHeight && RowOf(unit->Mech).List.Wheel(steps))
     {
         return;
     }
@@ -538,7 +540,7 @@ void MCMechBayClassic::ScreenHover(int x, int y)
     // zones are wider, the rest 1998's moved right (RP's in the bar's row to the stage's right end).
     const int extra = _Host.LeftExtra();
     const int paneX = PaneX(x);
-    const int pointsX = y < MCClassicParts::PaneTop ? x - _Host.Extra() : paneX;
+    const int pointsX = y < MCClassicTokens::Screen::PaneTop ? x - _Host.Extra() : paneX;
 
     if (_Host.BarHover(BarReach.Widened(extra).Holds(x, y) ? std::min(x, BarRight - 1 + extra) : x, y))
     {
@@ -560,7 +562,7 @@ void MCMechBayClassic::ScreenHover(int x, int y)
         }
     }
 
-    if (InventoryHover.Widened(extra).Holds(x, y))
+    if (MCClassicTokens::InventoryList::Hover.Widened(extra).Holds(x, y))
     {
         _Host.ShowHelp(InventoryHelp[static_cast<size_t>(_Inventory.Tab())]);
     }
@@ -602,7 +604,7 @@ void MCMechBayClassic::InventoryMouse(int kind, int x, int y, int button)
         if (_Inventory.Scroll().ContentHeight() > 0)
         {
             _Grabbed = MCGrab::Inventory;
-            _Inventory.Scroll().Press(y - MCClassicInventory::Top);
+            _Inventory.Scroll().Press(y - MCClassicTokens::InventoryList::Top);
             _RepeatAt = NowMs() + RepeatMs;
         }
 
@@ -708,12 +710,12 @@ void MCMechBayClassic::MechRowHover(int kind, int x, int y, const std::shared_pt
         return;
     }
 
-    const int listTop = top + MCClassicParts::RowListTop;
+    const int listTop = top + MCClassicTokens::UnitRow::RowListTop;
 
     if (paneX > ListLeft)
     {
         // Over the weapon list: the copy's details.
-        if (paneX < ListContentRight && y > listTop && y < listTop + MCClassicParts::RowListHeight)
+        if (paneX < ListContentRight && y > listTop && y < listTop + MCClassicTokens::UnitRow::RowListHeight)
         {
             const MCClassicParts::MCWeaponLists lists = MCClassicParts::WeaponLists(*mech);
             const int line = (y - listTop + RowOf(mech).List.Offset()) / (GreenFont->Height() + ListLineGap);
@@ -762,11 +764,11 @@ void MCMechBayClassic::MechRowMouse(int kind, int x, int y, int button, const st
     const int paneX = PaneX(x);
     const int localX = paneX - UnitsLeft;
     const int localY = y - top;
-    const int listTop = top + MCClassicParts::RowListTop;
+    const int listTop = top + MCClassicTokens::UnitRow::RowListTop;
     const bool right = button == RightButton;
 
-    if (paneX >= ListRight - MCClassicParts::MCScroll::SliderWidth && paneX <= ListRight && y >= listTop &&
-        y <= listTop + MCClassicParts::RowListHeight)
+    if (paneX >= ListRight - MCClassicTokens::Scroll::SliderWidth && paneX <= ListRight && y >= listTop &&
+        y <= listTop + MCClassicTokens::UnitRow::RowListHeight)
     {
         // The weapon list's column.
         MCRowState& row = RowOf(mech);
@@ -783,7 +785,8 @@ void MCMechBayClassic::MechRowMouse(int kind, int x, int y, int button, const st
         return;
     }
 
-    if (paneX > ListLeft && paneX < ListContentRight && y > listTop && y < listTop + MCClassicParts::RowListHeight)
+    if (paneX > ListLeft && paneX < ListContentRight && y > listTop &&
+        y < listTop + MCClassicTokens::UnitRow::RowListHeight)
     {
         // A copy off the weapon list: taken out of the 'Mech, the inventory on its components.
         const MCClassicParts::MCWeaponLists lists = MCClassicParts::WeaponLists(*mech);
@@ -1332,7 +1335,7 @@ void MCMechBayClassic::PaintMechRow(MCPainter& painter, const std::shared_ptr<MC
     MCRowState& row = RowOf(mech);
     const MCClassicParts::MCWeaponLists lists = MCClassicParts::WeaponLists(*mech);
 
-    if (const int height = MCClassicParts::WeaponListHeight(lists, MCClassicParts::RowListHeight);
+    if (const int height = MCClassicParts::WeaponListHeight(lists, MCClassicTokens::UnitRow::RowListHeight);
         height != row.List.ContentHeight())
     {
         row.List.Show(height, true);
@@ -1444,7 +1447,7 @@ void MCMechBayClassic::PaintIcon(MCPainter& painter)
     }
 
     const MCCarry& carry = *_Carry;
-    const int size = carry.Vehicle != nullptr ? VehicleIconSize : MCClassicParts::IconSize;
+    const int size = carry.Vehicle != nullptr ? VehicleIconSize : MCClassicTokens::Tile::IconSize;
     MCPainter icon = painter.Clipped(carry.IconX, carry.IconY, size, size).At(carry.IconX, carry.IconY);
 
     if (carry.Inventory.has_value())

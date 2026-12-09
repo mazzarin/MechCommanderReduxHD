@@ -113,7 +113,7 @@ namespace
     /// </summary>
     struct MCPanePlace
     {
-        int32_t Left = MCClassicParts::PaneLeft;
+        int32_t Left = MCClassicTokens::Screen::PaneLeft;
         double Scale = 1.0;
         int32_t Cut = 0;
     };
@@ -137,7 +137,7 @@ namespace
     /// <summary>
     /// Where a wide campaign page moves a point of release 12's 640x480 screen: its left column's own (left of its panes'
     /// columns) stays, the rest moves right by the left column's extra width; its right part's (right of
-    /// MCClassicParts::PaneLeft, below the bar's row) is drawn larger past 16:9 on PURCHASING and the 'MECH BAY.
+    /// MCClassicTokens::Screen::PaneLeft, below the bar's row) is drawn larger past 16:9 on PURCHASING and the 'MECH BAY.
     /// </summary>
     constexpr int32_t WideSplit = 176;
 
@@ -166,14 +166,14 @@ namespace
         {
             stageX += extra / 2;
         }
-        else if (x >= MCClassicParts::PaneLeft && y >= MCClassicParts::PaneTop)
+        else if (x >= MCClassicTokens::Screen::PaneLeft && y >= MCClassicTokens::Screen::PaneTop)
         {
-            stageX = pane.Left + (stageX - MCClassicParts::PaneLeft) * pane.Scale;
-            stageY = MCClassicParts::PaneTop + (stageY - MCClassicParts::PaneTop) * pane.Scale;
+            stageX = pane.Left + (stageX - MCClassicTokens::Screen::PaneLeft) * pane.Scale;
+            stageY = MCClassicTokens::Screen::PaneTop + (stageY - MCClassicTokens::Screen::PaneTop) * pane.Scale;
         }
         else if (x >= WideSplit)
         {
-            stageX += pane.Left - MCClassicParts::PaneLeft;
+            stageX += pane.Left - MCClassicTokens::Screen::PaneLeft;
         }
 
         const MCRmlClassic::MCView view = MCRmlClassic::ViewOf(width, height, stageWidth);

@@ -3,6 +3,7 @@
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
+#include "logistics/MCClassicTokens.h"
 #include "logistics/MCLogChat.h"
 #include "main/MCLogistics.h"
 #include "main/MCMPPlayerLights.h"
@@ -16,6 +17,13 @@
 
 namespace
 {
+    using namespace MCClassicTokens::Colour;
+    using namespace MCClassicTokens::Screen;
+    using namespace MCClassicTokens::Scroll;
+    using namespace MCClassicTokens::Tile;
+    using namespace MCClassicTokens::Rating;
+    using namespace MCClassicTokens::Blink;
+
     /// <summary>The typed line's place in its box: from 20 in, a row 3 pixels under the last, its caret's first place.</summary>
     constexpr int32_t TextX = 0x14;
     constexpr int32_t FirstCaretX = 0x15;
@@ -27,14 +35,12 @@ namespace
     /// </summary>
     constexpr int32_t TextTop = 3;
     constexpr int32_t CaretTop = TextTop - 1;
-    constexpr uint32_t CaretBlinkMs = 530;
 
     /// <summary>A light's status pictures: on a team, and blinking (two, swapped every half second).</summary>
     constexpr std::string_view OnTeamLight = "art:logart/lsc_ph";
     constexpr std::array<std::string_view, 2> BlinkLights = {"art:logart/lsc_pg", "art:logart/lsc_pg1"};
     constexpr int32_t OnTeamStatus = 1;
     constexpr int32_t BlinkStatus = 2;
-    constexpr uint32_t BlinkMs = 500;
 }
 
 std::vector<MCClassicMatch::MCHistoryRun> MCClassicMatch::HistoryRuns(const MCLogChat& chat, int32_t width,
@@ -104,7 +110,7 @@ std::vector<MCClassicMatch::MCLight> MCClassicMatch::Lights(const std::vector<MC
                        : 0;
         }();
         const std::string_view picture =
-            status == BlinkStatus ? BlinkLights[(MCPort::Milliseconds() / BlinkMs) % BlinkLights.size()]
+            status == BlinkStatus ? BlinkLights[(MCPort::Milliseconds() / LightBlinkMs) % BlinkLights.size()]
             : player.Team != MCRoomModel::NoTeam || status == OnTeamStatus ? OnTeamLight
                                                                            : std::string_view();
         shown.push_back(MCLight{.Number = static_cast<int>(shown.size()) + 1, .Status = std::string(picture)});
@@ -120,7 +126,7 @@ int MCClassicMatch::LightAt(int x, size_t count)
         return 0;
     }
 
-    const int light = x / LightWidth;
+    const int light = x / MCClassicTokens::Lights::LightWidth;
     return static_cast<size_t>(light) < count ? light + 1 : 0;
 }
 
@@ -199,8 +205,8 @@ bool MCClassicMatch::MCChatBox::Update(bool focused, const std::string& typed, u
 void MCClassicMatch::MCChatBox::Layout()
 {
     const MCGuiFont& font = *WhiteFont;
-    const int32_t firstRow = Width + _Extra - FirstRowLess;
-    const int32_t row = Width + _Extra - TextX;
+    const int32_t firstRow = MCClassicTokens::ChatBox::Width + _Extra - FirstRowLess;
+    const int32_t row = MCClassicTokens::ChatBox::Width + _Extra - TextX;
     const int32_t rowStep = RowGap + font.Height();
 
     // The line's rows: the first as far as fits beside TEAM, the rest as far as fit (at spaces when asked).
