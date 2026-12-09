@@ -26,6 +26,7 @@
 #include <RmlUi/Core/Context.h>
 
 #include <array>
+#include <cmath>
 #include <format>
 #include <type_traits>
 
@@ -106,6 +107,15 @@ namespace
     constexpr uint32_t SlideSound = 0x36;
     constexpr int EmblemInPlace = 0;
     constexpr int EmblemShifted = 1;
+
+    /// <summary>
+    /// Port-only: the widest window PURCHASING and the 'MECH BAY keep 1998's scale in (16:9): past its stage's width their
+    /// right part (right of the left column, below the bar's row) is drawn larger, in 16:9's shares of the stage.
+    /// </summary>
+    constexpr int WidestPlainWidth = 1920;
+    constexpr int WidestPlainHeight = 1080;
+    constexpr int PaneWidth = MCRmlClassic::ScreenWidth - MCClassicParts::PaneLeft;
+    constexpr int PaneHeight = MCRmlClassic::ScreenHeight - MCClassicParts::PaneTop;
 
     /// <summary>BRIEFING's pictures and places (release 12's MCBriefingScreen).</summary>
     constexpr std::string_view Background = "art:logart/lsbbk00";
@@ -389,6 +399,9 @@ void MCCampaignClassic::Bind(MCRmlModel& model)
     model.Value("c_video_width", _VideoWidth);
     MCPainter::Bind(model, "c_look", _Look);
     model.Value("c_box_fade", _BoxFade);
+    model.Value("c_pane_transform", _PaneTransform);
+    model.Value("c_pane_height", _PaneHeightShown);
+    MCPainter::Bind(model, "c_pane", _PaneDrawn);
     MCPainter::Bind(model, "c_bar", _Bar);
     MCPainter::Bind(model, "c_mission", _MissionDrawn);
     MCPainter::Bind(model, "c_ready", _ReadyDrawn);
@@ -722,7 +735,10 @@ bool MCCampaignClassic::BarHover(int x, int y)
     // Release 12's screens put every button's light off first (DrawScreenButtons), then lit the one under the mouse.
     _Lit.reset();
 
-    if (Widened(TickerZone, _Extra).Holds(x, y))
+    // On a wide stage the ticker and the buttons are as wide as the page's left column, RP moved to the stage's end.
+    const int leftExtra = LeftExtra();
+
+    if (Widened(TickerZone, leftExtra).Holds(x, y))
     {
         ShowHelp(TickerHelp);
         return true;
@@ -732,7 +748,7 @@ bool MCCampaignClassic::BarHover(int x, int y)
 
     for (int button = 0; button < Buttons; ++button)
     {
-        if (!Widened(ButtonHover[static_cast<size_t>(button)], _Extra).Holds(x, y))
+        if (!Widened(ButtonHover[static_cast<size_t>(button)], leftExtra).Holds(x, y))
         {
             continue;
         }
@@ -762,7 +778,7 @@ bool MCCampaignClassic::BarClick(int x, int y)
 
     for (int button = 0; button < Buttons; ++button)
     {
-        if (button == own || !Widened(ButtonClick[static_cast<size_t>(button)], _Extra).Holds(x, y))
+        if (button == own || !Widened(ButtonClick[static_cast<size_t>(button)], LeftExtra()).Holds(x, y))
         {
             continue;
         }
@@ -814,7 +830,8 @@ void MCCampaignClassic::OnMouse(int kind, int x, int y, int button)
 
     if (_Page == MCTab::MechBay)
     {
-        _MechBay.Mouse(kind, stageX, stageY, button);
+        const auto [x, y] = PagePoint(stageX, stageY, _MechBay.HoldsPane());
+        _MechBay.Mouse(kind, x, y, button);
         return;
     }
 
@@ -826,7 +843,10 @@ void MCCampaignClassic::OnMouse(int kind, int x, int y, int button)
 
     if (_Page == MCTab::Purchasing)
     {
-        _Purchase.Mouse(kind, stageX, stageY, button);
+        // Its purchase dialog is on the stage, unscaled.
+        const auto [x, y] =
+            _Purchase.DialogShown() ? std::pair{stageX, stageY} : PagePoint(stageX, stageY, _Purchase.HoldsPane());
+        _Purchase.Mouse(kind, x, y, button);
         return;
     }
 
@@ -842,6 +862,60 @@ void MCCampaignClassic::OnMouse(int kind, int x, int y, int button)
     {
         BarClick(stageX, stageY);
     }
+}
+
+int MCCampaignClassic::LeftExtra() const
+{
+    return _Page == MCTab::Briefing ? _Extra : _PaneLeft - MCClassicParts::PaneLeft;
+}
+
+int MCCampaignClassic::PaneLeft() const
+{
+    return MCClassicParts::PaneLeft + LeftExtra();
+}
+
+double MCCampaignClassic::PaneScale() const
+{
+    return _Page == MCTab::Briefing ? 1.0 : _PaneScale;
+}
+
+int MCCampaignClassic::PaneCut() const
+{
+    return _Page == MCTab::Briefing ? 0 : _PaneCut;
+}
+
+std::pair<int, int> MCCampaignClassic::PagePoint(int x, int y, bool held) const
+{
+    // The right part's own point (1998's moved right by the left column's extra width), as at 16:9 and narrower; a
+    // column or knob held there keeps the mouse in its terms wherever it goes.
+    if (_PaneScale <= 1.0 || (!held && (x < _PaneLeft || y < MCClassicParts::PaneTop)))
+    {
+        return {x, y};
+    }
+
+    return {_PaneLeft + static_cast<int>(std::floor((x - _PaneLeft) / _PaneScale)),
+            MCClassicParts::PaneTop + static_cast<int>(std::floor((y - MCClassicParts::PaneTop) / _PaneScale))};
+}
+
+void MCCampaignClassic::PlacePane()
+{
+    // Up to 16:9 the right part is 1998's moved right; past it, drawn larger by the stage's width over 16:9's, as wide
+    // as it was there, the left column taking the rest.
+    const int stageWidth = ScreenWidth + _Extra;
+
+    if (stageWidth > MCRmlClassic::FillingWidth(WidestPlainWidth, WidestPlainHeight))
+    {
+        _PaneScale = static_cast<double>(stageWidth) * WidestPlainHeight /
+                     (static_cast<double>(WidestPlainWidth) * ScreenHeight);
+        _PaneLeft = stageWidth - static_cast<int>(std::floor(PaneWidth * _PaneScale));
+    }
+    else
+    {
+        _PaneScale = 1.0;
+        _PaneLeft = MCClassicParts::PaneLeft + _Extra;
+    }
+
+    _PaneCut = PaneHeight - static_cast<int>(std::floor(PaneHeight / _PaneScale));
 }
 
 // BRIEFING
@@ -1688,6 +1762,14 @@ void MCCampaignClassic::StartSlide(MCTab from)
 {
     // Release 12's SetUpPurchaseScreen, SetUpRepairScreen and SetUpBriefingScreen with animate: each change's two
     // pictures, as each passed them to its Transition, and whether the new one comes in.
+    // Port-only: past 16:9 PURCHASING's and the 'MECH BAY's right part is drawn larger than BRIEFING's, which takes
+    // another share of the stage: a page change to or from BRIEFING shows the new page at once.
+    if (_PaneScale > 1.0 && (_Page == MCTab::Briefing || from == MCTab::Briefing))
+    {
+        PlayLogSound(SlideSound);
+        return;
+    }
+
     const auto pane = [](MCTab page, int shift) { return MCSlidePicture{.Page = page, .EmblemShift = shift}; };
     const MCSlidePicture briefing{};
     MCSlide slide{.StartMs = NowMs()};
@@ -1735,7 +1817,7 @@ void MCCampaignClassic::PaintSlide(MCPainter& painter)
     // Whole under it: the old picture while the new comes in, else the new one the old goes off.
     const MCSlidePicture& under = _Slide->In ? _Slide->From : _Slide->To;
     const MCSlidePicture& over = _Slide->In ? _Slide->To : _Slide->From;
-    MCPainter whole = painter.Clipped(SlideX + _Extra, SlideY, SlideWidth, SlideHeight);
+    MCPainter whole = painter.Clipped(SlideX, SlideY, SlideWidth, SlideHeight);
     PaintSlidePicture(whole, under);
 
     // The new picture's right part at the slide's left, or the old one's from the offset on.
@@ -1743,8 +1825,8 @@ void MCCampaignClassic::PaintSlide(MCPainter& painter)
 
     if (shown > 0)
     {
-        MCPainter part = painter.Clipped(SlideX + _Extra, SlideY, shown, SlideHeight)
-                             .At(_Slide->In ? offset - SlideWidth : -offset, 0);
+        MCPainter part =
+            painter.Clipped(SlideX, SlideY, shown, SlideHeight).At(_Slide->In ? offset - SlideWidth : -offset, 0);
         PaintSlidePicture(part, over);
     }
 }
@@ -1753,20 +1835,22 @@ void MCCampaignClassic::PaintSlidePicture(MCPainter& painter, const MCSlidePictu
 {
     if (picture.Page == MCTab::Briefing)
     {
-        // Release 12's BriefingSlide: the page's look over a picture wiped to 0, the box darkened as the page shows it.
-        painter.Fill(SlideX + _Extra, SlideY, SlideWidth, SlideHeight, Wiped);
-        PaintBriefingLook(painter);
+        // Release 12's BriefingSlide: the page's look over a picture wiped to 0, the box darkened as the page shows it
+        // (on the stage: BRIEFING's right part is 1998's moved right, as the panes' up to 16:9).
+        MCPainter stage = painter.At(-_Extra, 0);
+        stage.Fill(SlideX + _Extra, SlideY, SlideWidth, SlideHeight, Wiped);
+        PaintBriefingLook(stage);
 
         if (_BoxUnit.lock() != nullptr)
         {
-            painter.Shade(BoxLeft + _Extra, BoxTop, BoxWidth, BoxHeight);
+            stage.Shade(BoxLeft + _Extra, BoxTop, BoxWidth, BoxHeight);
         }
 
         return;
     }
 
-    // Release 12's PaneSlide: the pane over a picture wiped to 0x10 (the pane moved right on a wide stage).
-    painter.Fill(SlideX + _Extra, SlideY, SlideWidth, SlideHeight, Black);
+    // Release 12's PaneSlide: the pane over a picture wiped to 0x10.
+    painter.Fill(SlideX, SlideY, SlideWidth, SlideHeight, Black);
 
     if (picture.Page == MCTab::Purchasing)
     {
@@ -1797,10 +1881,10 @@ void MCCampaignClassic::PaintBar(MCPainter& painter) const
         // On a wide stage, each as much wider as the left column.
         const auto draw = [&painter, top, this](const std::string& source)
         {
-            if (_Extra > 0)
+            if (const int extra = LeftExtra(); extra > 0)
             {
                 painter.PictureWidened(
-                    ButtonLeft, top, ButtonWidth, ButtonHeight, source, _Extra,
+                    ButtonLeft, top, ButtonWidth, ButtonHeight, source, extra,
                     {.Bottom = ButtonHeight, .SliceLeft = ButtonSliceLeft, .SliceWidth = ButtonSliceWidth});
                 return;
             }
@@ -1818,7 +1902,7 @@ void MCCampaignClassic::PaintBar(MCPainter& painter) const
 
     // The ticker: wider than its line, release 12 drew none of it (OB-072). On a wide stage, as much wider as the left
     // column.
-    const int tickerWidth = TickerWidth + _Extra;
+    const int tickerWidth = TickerWidth + LeftExtra();
     painter.Fill(TickerLeft, TickerTop, tickerWidth, TickerHeight, TickerBack);
 
     if (MedWhiteFont->Width(_Ticker) <= tickerWidth)
@@ -1834,6 +1918,11 @@ void MCCampaignClassic::PaintBar(MCPainter& painter) const
     right.Text(ClockTextLeft, FiguresTop, *MedWhiteFont, MCPort::StrTime());
 }
 
+MCPainter MCCampaignClassic::PanePainter(std::vector<MCDrawn>& drawn)
+{
+    return MCPainter(drawn, -MCClassicParts::PaneLeft, -MCClassicParts::PaneTop);
+}
+
 template <typename T> void MCCampaignClassic::PaintInventoryPage(MCRmlModel& model, T& page)
 {
     page.Frame();
@@ -1841,6 +1930,10 @@ template <typename T> void MCCampaignClassic::PaintInventoryPage(MCRmlModel& mod
     MCPainter lookPainter(look);
     page.PaintLook(lookPainter);
     Keep(model, "c_look", _Look, std::move(look));
+    std::vector<MCDrawn> paneLook;
+    MCPainter paneLookPainter = PanePainter(paneLook);
+    page.PaintPaneLook(paneLookPainter);
+    Keep(model, "c_pane", _PaneDrawn, std::move(paneLook));
     Keep(model, "c_box_fade", _BoxFade, std::string(MCPainter::NoColour));
     Keep(model, "c_mission", _MissionDrawn, {});
     Keep(model, "c_ready", _ReadyDrawn, {});
@@ -1850,7 +1943,7 @@ template <typename T> void MCCampaignClassic::PaintInventoryPage(MCRmlModel& mod
     page.PaintInventory(inventoryPainter);
     Keep(model, "c_inventory", _InventoryDrawn, std::move(inventory));
     std::vector<MCDrawn> pane;
-    MCPainter panePainter(pane);
+    MCPainter panePainter = PanePainter(pane);
     page.PaintPane(panePainter);
     Keep(model, "c_store", _StoreDrawn, std::move(pane));
     std::vector<MCDrawn> icon;
@@ -1906,6 +1999,10 @@ void MCCampaignClassic::Show(MCRmlModel& model)
     const Rml::Vector2i window = _Screen.Layer().Context().GetDimensions();
     _Extra = MCRmlClassic::FillingWidth(window.x, window.y) - ScreenWidth;
     Keep(model, "c_stage_width", _StageWidth, ScreenWidth + _Extra);
+    PlacePane();
+    Keep(model, "c_pane_transform", _PaneTransform,
+         std::format("translate({}px, 0px) scale({})", _PaneLeft - MCClassicParts::PaneLeft, _PaneScale));
+    Keep(model, "c_pane_height", _PaneHeightShown, std::format("{}px", PaneHeight / _PaneScale));
     Keep(model, "c_box_fade_left", _BoxFadeLeft, BoxLeft + _Extra);
     const MCRmlClassic::MCView operation = OperationView();
     Keep(model, "c_video_left", _VideoLeft, operation.X);
@@ -1930,6 +2027,7 @@ void MCCampaignClassic::Show(MCRmlModel& model)
     else
     {
         Keep(model, "c_inventory", _InventoryDrawn, {});
+        Keep(model, "c_pane", _PaneDrawn, {});
         Keep(model, "c_store", _StoreDrawn, {});
         BriefingFrame();
         PaintBriefing(model);
@@ -1940,7 +2038,7 @@ void MCCampaignClassic::Show(MCRmlModel& model)
     PaintBar(painter);
     Keep(model, "c_bar", _Bar, std::move(bar));
     std::vector<MCDrawn> slide;
-    MCPainter slidePainter(slide);
+    MCPainter slidePainter = PanePainter(slide);
     PaintSlide(slidePainter);
     Keep(model, "c_slide", _SlideDrawn, std::move(slide));
 

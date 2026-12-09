@@ -18,6 +18,8 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <tuple>
+#include <utility>
 
 namespace
 {
@@ -43,10 +45,11 @@ namespace
     constexpr uint8_t Black = 0x10;
     constexpr uint8_t Wiped = 0x00;
 
-    /// <summary>The page's picture (lsrbk00), drawn as it is (in bands on a wide stage: MCClassicInventory::PageBands).</summary>
+    /// <summary>
+    /// The page's picture (lsrbk00), drawn as it is (on a wide stage its left column in bands, its right part on its own:
+    /// MCClassicInventory::PaintPicture).
+    /// </summary>
     constexpr std::string_view Background = "art:logart/lsrbk00";
-    constexpr int ScreenWidth = 640;
-    constexpr int ScreenHeight = 480;
 
     /// <summary>The force's pane (its MCListView, Init(0x1aa, 0x1cc, 0xd3, 0x11) over lsrbk01), its rows (0x19a x 0x70).</summary>
     constexpr int UnitsLeft = 0xd3;
@@ -325,12 +328,23 @@ std::optional<MCMechBayClassic::MCUnit> MCMechBayClassic::UnitAt(int x, int y, b
 bool MCMechBayClassic::OverUnits(int x, int y) const
 {
     const int paneX = PaneX(x);
-    return UnitsLeft < paneX && paneX < UnitsLeft + UnitsContentWidth && UnitsTop < y && y < UnitsTop + UnitsHeight;
+    return UnitsLeft < paneX && paneX < UnitsLeft + UnitsContentWidth && UnitsTop < y &&
+           y < UnitsTop + UnitsPaneHeight();
 }
 
 int MCMechBayClassic::PaneX(int x) const
 {
-    return x - _Host.Extra();
+    return x - _Host.LeftExtra();
+}
+
+int MCMechBayClassic::UnitsPaneHeight() const
+{
+    return UnitsHeight - _Host.PaneCut();
+}
+
+bool MCMechBayClassic::HoldsPane() const
+{
+    return _Knob.has_value() || _Grabbed == MCGrab::Units || _Grabbed == MCGrab::List;
 }
 
 std::shared_ptr<MCLogMech> MCMechBayClassic::PickedMechAt(int y) const
@@ -386,7 +400,7 @@ void MCMechBayClassic::Mouse(int kind, int x, int y, int button)
 
     const int paneX = PaneX(x);
     const bool inUnits =
-        paneX >= UnitsLeft && paneX < UnitsLeft + UnitsWidth && y >= UnitsTop && y < UnitsTop + UnitsHeight;
+        paneX >= UnitsLeft && paneX < UnitsLeft + UnitsWidth && y >= UnitsTop && y < UnitsTop + UnitsPaneHeight();
 
     if (kind == MouseWheel)
     {
@@ -456,8 +470,8 @@ void MCMechBayClassic::GrabbedMouse(int kind, int x, int y)
                                                                      : RowOf(listed).List;
     const int top = GrabbedTop();
     const int right = _Grabbed == MCGrab::Inventory ? _Inventory.PaneRight()
-                      : _Grabbed == MCGrab::Units   ? UnitsLeft + UnitsWidth + _Host.Extra()
-                                                    : ListRight + _Host.Extra();
+                      : _Grabbed == MCGrab::Units   ? UnitsLeft + UnitsWidth + _Host.LeftExtra()
+                                                    : ListRight + _Host.LeftExtra();
 
     if (kind == MouseMove)
     {
@@ -513,16 +527,17 @@ void MCMechBayClassic::ScreenHover(int x, int y)
     _Inventory.Blank();
 
     // The bar's zones reach one pixel further than the shared bar's (PURCHASING's). On a wide stage the left column's
-    // zones are wider, the rest 1998's moved right.
-    const int extra = _Host.Extra();
+    // zones are wider, the rest 1998's moved right (RP's in the bar's row to the stage's right end).
+    const int extra = _Host.LeftExtra();
     const int paneX = PaneX(x);
+    const int pointsX = y < MCClassicParts::PaneTop ? x - _Host.Extra() : paneX;
 
     if (_Host.BarHover(BarReach.Widened(extra).Holds(x, y) ? std::min(x, BarRight - 1 + extra) : x, y))
     {
         return;
     }
 
-    if (PointsReach.Holds(paneX, y))
+    if (PointsReach.Holds(pointsX, y))
     {
         _Host.ShowHelp(PointsHelp);
         return;
@@ -557,7 +572,7 @@ void MCMechBayClassic::ScreenHover(int x, int y)
 
 void MCMechBayClassic::ScreenClick(int x, int y)
 {
-    if (!BriefingGap.Widened(_Host.Extra()).Holds(x, y) && _Host.BarClick(x, y))
+    if (!BriefingGap.Widened(_Host.LeftExtra()).Holds(x, y) && _Host.BarClick(x, y))
     {
         return;
     }
@@ -610,7 +625,8 @@ void MCMechBayClassic::InventoryMouse(int kind, int x, int y, int button)
     }
 
     const bool right = button == RightButton;
-    _Carry = MCCarry{.Inventory = row, .Right = right, .IconX = x - IconFromMouse, .IconY = y - IconFromMouse};
+    const auto [iconX, iconY] = _Host.IconAt(IconFromMouse);
+    _Carry = MCCarry{.Inventory = row, .Right = right, .IconX = iconX, .IconY = iconY};
 
     if (row->Part != nullptr)
     {
@@ -782,12 +798,9 @@ void MCMechBayClassic::MechRowMouse(int kind, int x, int y, int button, const st
             return;
         }
 
-        _Carry = MCCarry{.Mech = mech,
-                         .Taken = taken,
-                         .Part = copy->Item,
-                         .Right = right,
-                         .IconX = x - RowPickupFromMouse,
-                         .IconY = y - RowPickupFromMouse};
+        const auto [iconX, iconY] = _Host.IconAt(RowPickupFromMouse);
+        _Carry =
+            MCCarry{.Mech = mech, .Taken = taken, .Part = copy->Item, .Right = right, .IconX = iconX, .IconY = iconY};
         _Inventory.SetUp(MCTab::Components, false, false);
         return;
     }
@@ -801,16 +814,16 @@ void MCMechBayClassic::MechRowMouse(int kind, int x, int y, int button, const st
             PlayPilotSpeech(pilot->PilotAudio, PilotPickedSpeech);
         }
 
-        _Carry = MCCarry{
-            .Mech = mech, .Pilot = true, .Right = right, .IconX = x - IconFromMouse, .IconY = y - IconFromMouse};
+        const auto [iconX, iconY] = _Host.IconAt(IconFromMouse);
+        _Carry = MCCarry{.Mech = mech, .Pilot = true, .Right = right, .IconX = iconX, .IconY = iconY};
         return;
     }
 
     if (localX < WholeMechRight)
     {
         PlayLogSound(PickedUpSound);
-        _Carry =
-            MCCarry{.Mech = mech, .Right = right, .IconX = x - RowPickupFromMouse, .IconY = y - RowPickupFromMouse};
+        const auto [iconX, iconY] = _Host.IconAt(RowPickupFromMouse);
+        _Carry = MCCarry{.Mech = mech, .Right = right, .IconX = iconX, .IconY = iconY};
         return;
     }
 
@@ -881,8 +894,8 @@ void MCMechBayClassic::VehicleRowMouse(int kind, int x, int y, int button, const
     }
 
     PlayLogSound(PickedUpSound);
-    _Carry = MCCarry{
-        .Vehicle = vehicle, .Right = button == RightButton, .IconX = x - IconFromMouse, .IconY = y - IconFromMouse};
+    const auto [iconX, iconY] = _Host.IconAt(IconFromMouse);
+    _Carry = MCCarry{.Vehicle = vehicle, .Right = button == RightButton, .IconX = iconX, .IconY = iconY};
 }
 
 void MCMechBayClassic::KnobMouse(int kind, int x, int y, int button)
@@ -967,8 +980,7 @@ void MCMechBayClassic::CarryMouse(int kind, int x, int y, int button)
         // A left drag's icon follows the mouse; a force row carrying shows its help and box as the mouse moves over it.
         if (!carry.Right)
         {
-            carry.IconX = x - IconFromMouse;
-            carry.IconY = y - IconFromMouse;
+            std::tie(carry.IconX, carry.IconY) = _Host.IconAt(IconFromMouse);
         }
 
         if (carry.Vehicle != nullptr)
@@ -1297,8 +1309,13 @@ void MCMechBayClassic::Frame()
 
 void MCMechBayClassic::PaintLook(MCPainter& painter) const
 {
-    painter.PictureInBands(ScreenWidth, ScreenHeight, Background, _Host.Extra(), MCClassicInventory::PageBands);
+    _Inventory.PaintPicture(painter, Background);
     _Inventory.PaintInfo(painter);
+}
+
+void MCMechBayClassic::PaintPaneLook(MCPainter& pane)
+{
+    MCClassicInventory::PaintPanePicture(pane, Background);
 }
 
 void MCMechBayClassic::PaintMechRow(MCPainter& painter, const std::shared_ptr<MCLogMech>& mech)
@@ -1323,30 +1340,31 @@ void MCMechBayClassic::PaintMechRow(MCPainter& painter, const std::shared_ptr<MC
     MCClassicParts::PaintRepairRow(painter, *mech, look, row.List, lists);
 }
 
-void MCMechBayClassic::PaintPane(MCPainter& stage, int emblemShift)
+void MCMechBayClassic::PaintPane(MCPainter& painter, int emblemShift)
 {
-    // Right of the left column: 1998's pane moved right on a wide stage.
-    MCPainter painter = stage.At(_Host.Extra(), 0);
+    // As tall as a wide stage leaves it: fewer rows shown, scrolled further.
+    const int height = UnitsPaneHeight();
+    _UnitScroll.SetPaneHeight(height);
     const std::vector<MCUnit> units = Units();
     _UnitScroll.SetRowHeight(units.empty() ? 0 : UnitRowHeight);
 
-    if (const int content = std::max(static_cast<int>(units.size()) * UnitRowHeight, UnitsHeight);
+    if (const int content = std::max(static_cast<int>(units.size()) * UnitRowHeight, height);
         content != _UnitScroll.ContentHeight())
     {
         _UnitScroll.Show(content, true);
     }
 
     // The emblem under the rows, then the rows in the content's view, then the column.
-    MCPainter pane = painter.Clipped(UnitsLeft, UnitsTop, UnitsWidth, UnitsHeight);
+    MCPainter pane = painter.Clipped(UnitsLeft, UnitsTop, UnitsWidth, height);
     pane.Picture(UnitsLeft + emblemShift, UnitsTop, UnitsBackgroundWidth, UnitsBackgroundHeight, UnitsBackground);
-    MCPainter view = pane.Clipped(UnitsLeft, UnitsTop, UnitsContentWidth, UnitsHeight)
-                         .At(UnitsLeft, UnitsTop - _UnitScroll.Offset());
+    MCPainter view =
+        pane.Clipped(UnitsLeft, UnitsTop, UnitsContentWidth, height).At(UnitsLeft, UnitsTop - _UnitScroll.Offset());
 
     for (size_t at = 0; at < units.size(); ++at)
     {
         const int top = static_cast<int>(at) * UnitRowHeight;
 
-        if (top + UnitRowHeight <= _UnitScroll.Offset() || top >= _UnitScroll.Offset() + UnitsHeight)
+        if (top + UnitRowHeight <= _UnitScroll.Offset() || top >= _UnitScroll.Offset() + height)
         {
             continue;
         }
@@ -1363,7 +1381,7 @@ void MCMechBayClassic::PaintPane(MCPainter& stage, int emblemShift)
         }
     }
 
-    MCClassicParts::PaintColumn(painter, UnitsLeft + UnitsContentWidth, UnitsTop, UnitsHeight, _UnitScroll);
+    MCClassicParts::PaintColumn(painter, UnitsLeft + UnitsContentWidth, UnitsTop, height, _UnitScroll);
 }
 
 void MCMechBayClassic::PaintIcon(MCPainter& painter)

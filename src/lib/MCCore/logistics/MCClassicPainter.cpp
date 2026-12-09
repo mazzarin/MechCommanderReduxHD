@@ -159,17 +159,38 @@ void MCPainter::Picture(int x, int y, int width, int height, std::string_view so
 void MCPainter::PictureWidened(int x, int y, int width, int height, std::string_view source, int extra,
                                const MCBand& band)
 {
-    const int rows = band.Bottom - band.Top;
-    Clipped(x, y + band.Top, band.SliceLeft, rows).Picture(x, y, width, height, source);
+    const MCStretch stretch{.SliceLeft = band.SliceLeft, .SliceWidth = band.SliceWidth, .Extra = extra};
+    PictureStretched(x, y, width, height, source, band.Top, band.Bottom, {&stretch, 1});
+}
 
-    for (int at = 0; at < extra; at += band.SliceWidth)
+void MCPainter::PictureStretched(int x, int y, int width, int height, std::string_view source, int top, int bottom,
+                                 std::span<const MCStretch> stretches)
+{
+    // Each piece of the picture between the slices where it stands, the pieces right of a slice moved by its width.
+    const int rows = bottom - top;
+    int from = 0;
+    int shift = 0;
+
+    for (const MCStretch& stretch : stretches)
     {
-        Clipped(x + band.SliceLeft + at, y + band.Top, std::min(band.SliceWidth, extra - at), rows)
-            .Picture(x + at, y, width, height, source);
+        if (stretch.Extra <= 0 || stretch.SliceWidth <= 0)
+        {
+            continue;
+        }
+
+        Clipped(x + from + shift, y + top, stretch.SliceLeft - from, rows).Picture(x + shift, y, width, height, source);
+
+        for (int at = 0; at < stretch.Extra; at += stretch.SliceWidth)
+        {
+            Clipped(x + stretch.SliceLeft + shift + at, y + top, std::min(stretch.SliceWidth, stretch.Extra - at), rows)
+                .Picture(x + shift + at, y, width, height, source);
+        }
+
+        from = stretch.SliceLeft;
+        shift += stretch.Extra;
     }
 
-    Clipped(x + band.SliceLeft + extra, y + band.Top, width - band.SliceLeft, rows)
-        .Picture(x + extra, y, width, height, source);
+    Clipped(x + from + shift, y + top, width - from, rows).Picture(x + shift, y, width, height, source);
 }
 
 void MCPainter::PictureInBands(int width, int height, std::string_view source, int extra, std::span<const MCBand> bands)

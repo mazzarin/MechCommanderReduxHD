@@ -43,6 +43,15 @@ namespace
     constexpr int InfoWidth = 207;
     constexpr int InfoHeight = 84;
     /// <summary>
+    /// Port-only: the pages' pictures' size, and their bar's row on a wide stage: its slice under the ticker (the left
+    /// column's), and its metal's between the right part's label and RP (repeated across what the right part's larger
+    /// drawing past 16:9 takes).
+    /// </summary>
+    constexpr int PictureWidth = 640;
+    constexpr int PictureHeight = 480;
+    constexpr MCPainter::MCStretch TickerSlice{.SliceLeft = 100, .SliceWidth = 40};
+    constexpr MCPainter::MCStretch LabelSlice{.SliceLeft = 400, .SliceWidth = 40};
+    /// <summary>
     /// Port-only: INVENTORY INFORMATION's box's slice right of its words (the page's well's), repeated across a wide
     /// stage's extra width.
     /// </summary>
@@ -58,6 +67,12 @@ namespace
     constexpr std::string_view MediumRowArt = "art:logart/blueinv";
     constexpr std::string_view LongRowArt = "art:logart/redinv";
     constexpr std::string_view ComponentPicture = "art:logart/lscicc{:02}";
+    /// <summary>
+    /// Port-only: a row's art's slice right of its words, alike all the way across (each kind's, green, red and greyed
+    /// too), repeated across a wide stage's extra width.
+    /// </summary>
+    constexpr int RowSliceLeft = 150;
+    constexpr int RowSliceWidth = 10;
     constexpr int SquareLeft = 3;
     constexpr int SquareTop = 2;
     constexpr int SquareSize = 30;
@@ -171,16 +186,9 @@ MCClassicInventory::MCClassicInventory(const MCClassicHost& host) : _Host(host),
 {
 }
 
-int MCClassicInventory::Columns() const
+int MCClassicInventory::ContentHeightOf(size_t rows)
 {
-    // As many rows across as fit left of the column, each 1998's width (release 12's one at 640).
-    return std::max(1, (ViewWidth() - RowWidth) / ColumnStep + 1);
-}
-
-int MCClassicInventory::ContentHeightOf(size_t rows) const
-{
-    const auto columns = static_cast<size_t>(Columns());
-    return std::max(static_cast<int>((rows + columns - 1) / columns) * RowHeight, Height);
+    return std::max(static_cast<int>(rows) * RowHeight, Height);
 }
 
 void MCClassicInventory::SetUp(MCTab tab, bool resetScroll, bool blank)
@@ -420,17 +428,29 @@ bool MCClassicInventory::OverInside(int x, int y) const
 
 std::optional<MCClassicInventory::MCRow> MCClassicInventory::RowAt(int x, int y, bool press) const
 {
+    // On a wide stage each row is as much wider as the list.
     const MCClassicParts::MCListPlace place{.Left = Left,
                                             .Top = Top,
                                             .ContentWidth = ViewWidth(),
-                                            .RowWidth = RowWidth,
-                                            .RowHeight = RowHeight,
-                                            .Columns = Columns(),
-                                            .ColumnStep = ColumnStep};
+                                            .RowWidth = RowWidth + _Host.LeftExtra(),
+                                            .RowHeight = RowHeight};
     const std::vector<MCRow> rows = Rows();
     int top = 0;
     const std::optional<size_t> at = MCClassicParts::ListRowAt(place, _Scroll, rows.size(), x, y, press, top);
     return at.has_value() ? std::optional<MCRow>(rows[*at]) : std::nullopt;
+}
+
+void MCClassicInventory::PaintRowArt(MCPainter& painter, std::string_view art) const
+{
+    // On a wide stage as much wider as the list, its words and icon at 1998's places.
+    if (const int extra = _Host.LeftExtra(); extra > 0)
+    {
+        painter.PictureWidened(0, 0, RowArtWidth, RowArtHeight, art, extra,
+                               {.Bottom = RowArtHeight, .SliceLeft = RowSliceLeft, .SliceWidth = RowSliceWidth});
+        return;
+    }
+
+    painter.Picture(0, 0, RowArtWidth, RowArtHeight, art);
 }
 
 void MCClassicInventory::PaintRow(MCPainter& painter, const MCRow& row)
@@ -440,7 +460,7 @@ void MCClassicInventory::PaintRow(MCPainter& painter, const MCRow& row)
     {
         const MCLogInventoryItem& part = *row.Part;
         const MCMasterComponent& component = MasterComponentList[part.MasterID];
-        painter.Picture(0, 0, RowArtWidth, RowArtHeight, RowArtOf(part));
+        PaintRowArt(painter, RowArtOf(part));
         painter.Text(NameLeft, NameTop, *YellowDropFont, component.Name);
         painter.Text(NameLeft, LineTop, *BlueDropFont, GameString(InventoryString));
         painter.Picture(SquareLeft, SquareTop, SquareSize, SquareSize, std::format(ComponentPicture, part.RangeIndex));
@@ -460,7 +480,7 @@ void MCClassicInventory::PaintRow(MCPainter& painter, const MCRow& row)
         return;
     }
 
-    painter.Picture(0, 0, RowArtWidth, RowArtHeight, RowArt);
+    PaintRowArt(painter, RowArt);
 
     if (row.Warrior != nullptr)
     {
@@ -516,22 +536,21 @@ void MCClassicInventory::PaintList(MCPainter& painter)
     }
 
     const int viewWidth = ViewWidth();
-    const auto columns = static_cast<size_t>(Columns());
     MCPainter view = painter.Clipped(Left, Top, viewWidth, Height).At(Left, Top - _Scroll.Offset());
     view.Fill(0, _Scroll.Offset(), viewWidth, Height, Black);
 
     for (size_t at = 0; at < rows.size(); ++at)
     {
-        const int top = static_cast<int>(at / columns) * RowHeight;
+        const int top = static_cast<int>(at) * RowHeight;
 
         if (top + RowHeight > _Scroll.Offset() && top < _Scroll.Offset() + Height)
         {
-            MCPainter row = view.At(static_cast<int>(at % columns) * ColumnStep, top);
+            MCPainter row = view.At(0, top);
             PaintRow(row, rows[at]);
 
             if (_Greyed && _Greyed(rows[at]))
             {
-                row.Shade(0, 0, RowWidth, RowHeight);
+                row.Shade(0, 0, RowWidth + _Host.LeftExtra(), RowHeight);
             }
         }
     }
@@ -546,11 +565,31 @@ void MCClassicInventory::PaintIcon(MCPainter& painter, const MCRow& row)
     PaintRow(drawn, row);
 }
 
+void MCClassicInventory::PaintPicture(MCPainter& painter, std::string_view picture) const
+{
+    const int extra = _Host.LeftExtra();
+    const std::array<MCPainter::MCStretch, 2> bar = {
+        {{.SliceLeft = TickerSlice.SliceLeft, .SliceWidth = TickerSlice.SliceWidth, .Extra = extra},
+         {.SliceLeft = LabelSlice.SliceLeft, .SliceWidth = LabelSlice.SliceWidth, .Extra = _Host.Extra() - extra}}};
+    painter.PictureStretched(0, 0, PictureWidth, PictureHeight, picture, 0, MCClassicParts::PaneTop, bar);
+    // Below the bar's row, the left column alone: the right part is drawn on its own (PaintPanePicture).
+    MCPainter left = painter.Clipped(0, MCClassicParts::PaneTop, MCClassicParts::PaneLeft + extra,
+                                     PictureHeight - MCClassicParts::PaneTop);
+    left.PictureInBands(PictureWidth, PictureHeight, picture, extra, PageBands);
+}
+
+void MCClassicInventory::PaintPanePicture(MCPainter& pane, std::string_view picture)
+{
+    pane.Clipped(MCClassicParts::PaneLeft, MCClassicParts::PaneTop, PictureWidth - MCClassicParts::PaneLeft,
+                 PictureHeight - MCClassicParts::PaneTop)
+        .Picture(0, 0, PictureWidth, PictureHeight, picture);
+}
+
 void MCClassicInventory::PaintInfo(MCPainter& painter) const
 {
     // On a wide stage the tabs move right with the column, and INVENTORY INFORMATION's box is as much wider (what it
     // shows stays at its 1998 place).
-    const int extra = _Host.Extra();
+    const int extra = _Host.LeftExtra();
     painter.Picture(HeaderLeft + extra, HeaderTop, HeaderWidth, HeaderHeight, HeaderArt[static_cast<size_t>(_Tab)]);
 
     if (!_InfoArt.has_value())

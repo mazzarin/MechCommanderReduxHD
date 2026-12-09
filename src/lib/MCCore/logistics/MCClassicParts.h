@@ -14,6 +14,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 class MCLogMech;
@@ -45,14 +46,40 @@ public:
     /// </summary>
     virtual void ShowRefit(std::string missing, std::function<void()> strip) = 0;
     /// <summary>
-    /// Port-only: how much wider than 640 the stage is (a window wider than 4:3): the page's left column (left of x
-    /// 0xd3) is as much wider, the rest of the page moved right by it.
+    /// Port-only: how much wider than 640 the stage is (a window wider than 4:3): the bar's RP and clock move right by it,
+    /// the dialogs centred on the stage.
     /// </summary>
     virtual int Extra() const = 0;
+    /// <summary>
+    /// Port-only: how much wider than 1998's the page's left column (left of x 0xd2) is on a wide stage: the stage's
+    /// extra width up to 16:9; past it, what PURCHASING's and the 'MECH BAY's right part, drawn larger, leaves. The rest
+    /// of the page is 1998's moved right by it, as the pages see the mouse (MCCampaignClassic::OnMouse).
+    /// </summary>
+    virtual int LeftExtra() const = 0;
+    /// <summary>
+    /// Port-only: the rows of 1998's right part that a stage wider than 16:9 cuts off at its bottom (PURCHASING's and the
+    /// 'MECH BAY's right part drawn larger, its panes shorter); 0 up to 16:9.
+    /// </summary>
+    virtual int PaneCut() const = 0;
+    /// <summary>The mouse's point on the stage (where a carried icon follows it, unscaled).</summary>
+    virtual std::pair<int, int> StageMouse() const = 0;
+    /// <summary>A carried icon's top left: <paramref name="from"/> up and left of the mouse on the stage.</summary>
+    std::pair<int, int> IconAt(int from) const
+    {
+        const auto [x, y] = StageMouse();
+        return {x - from, y - from};
+    }
 };
 
 namespace MCClassicParts
 {
+    /// <summary>
+    /// Port-only: where 1998's campaign pages' right part begins (right of the left column, below the bar's row): on a
+    /// stage wider than 16:9, PURCHASING's and the 'MECH BAY's is drawn larger from there (MCCampaignClassic).
+    /// </summary>
+    inline constexpr int PaneLeft = 0xd2;
+    inline constexpr int PaneTop = 0xe;
+
     /// <summary>A unit's part type when it's a 'Mech (MCLogPart::PartType).</summary>
     inline constexpr int32_t MechPartType = 1;
     /// <summary>A unit's tile (release 12's MCMechBriefBlock): its size.</summary>
@@ -154,6 +181,11 @@ namespace MCClassicParts
         /// <summary>How far the content is scrolled, in rows.</summary>
         int Offset() const;
         int PaneHeight() const { return _PaneHeight; }
+        /// <summary>
+        /// Port-only: the pane made <paramref name="height"/> rows high (a wide stage's shorter right part), its content
+        /// kept where it was scrolled to.
+        /// </summary>
+        void SetPaneHeight(int height);
         int ContentHeight() const { return _ContentHeight; }
         int SliderPos() const { return _SliderPos; }
         int SliderHeight() const { return _SliderHeight; }
@@ -207,19 +239,12 @@ namespace MCClassicParts
         int ContentWidth = 0;
         int RowWidth = 0;
         int RowHeight = 0;
-        /// <summary>
-        /// Port-only: its rows across (the inventory on a wide stage, left to right, then down), each column
-        /// <see cref="ColumnStep"/> right of the last; release 12's one.
-        /// </summary>
-        int Columns = 1;
-        int ColumnStep = 0;
     };
 
     /// <summary>
     /// The row of <paramref name="rows"/> a mouse event at (<paramref name="x"/>, <paramref name="y"/>) goes to, and its
     /// <paramref name="top"/> (release 12's MCListView's: a press to the first whose rows hold it; any other event, left of
-    /// the column, to the first whose box, its right and bottom edges too, holds it). In columns, the column under the
-    /// mouse's (a press's nearest).
+    /// the column, to the first whose box, its right and bottom edges too, holds it).
     /// </summary>
     std::optional<size_t> ListRowAt(const MCListPlace& list, const MCScroll& scroll, size_t rows, int x, int y,
                                     bool press, int& top);

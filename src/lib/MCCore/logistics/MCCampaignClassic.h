@@ -22,6 +22,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class MCLogPart;
@@ -61,6 +62,17 @@ public:
     bool Sliding() const { return _Slide.has_value(); }
     /// <summary>How much wider than 640 the stage is as last shown (a window wider than 4:3).</summary>
     int Extra() const override { return _Extra; }
+    int LeftExtra() const override;
+    int PaneCut() const override;
+    std::pair<int, int> StageMouse() const override { return {_MouseX, _MouseY}; }
+    /// <summary>
+    /// Port-only: where the page's right part (1998's right of x 0xd2, below the bar's row) begins on the stage, and the
+    /// scale it's drawn at (more than 1 on PURCHASING and the 'MECH BAY past 16:9).
+    /// </summary>
+    int PaneLeft() const;
+    double PaneScale() const;
+    /// <summary>Port-only: whether PURCHASING's and the 'MECH BAY's right part is drawn larger (past 16:9).</summary>
+    bool PanesScaled() const { return _PaneScale > 1.0; }
 
 private:
     /// <summary>A unit carried from READY AREA or a slot (release 12's MCDragIcon), and the icon's top left.</summary>
@@ -143,6 +155,19 @@ private:
     void PaintMessage(MCPainter& painter) const;
     /// <summary>PURCHASING's or the 'MECH BAY's parts painted: the page's look, the inventory, the pane, the icon.</summary>
     template <typename T> void PaintInventoryPage(MCRmlModel& model, T& page);
+    /// <summary>
+    /// Port-only: a painter in 1998's places onto <paramref name="drawn"/>, a list in the right part's own element
+    /// (campaign.rml's pane, its top left 1998's (0xd2, 0xe), drawn larger past 16:9).
+    /// </summary>
+    static MCPainter PanePainter(std::vector<MCDrawn>& drawn);
+    /// <summary>Port-only: PURCHASING's and the 'MECH BAY's right part's place and scale for the stage as it is now.</summary>
+    void PlacePane();
+    /// <summary>
+    /// Port-only: a stage point as PURCHASING and the 'MECH BAY take it: in their right part drawn larger past 16:9 (or
+    /// anywhere while <paramref name="held"/> holds a column or knob there), its 1998 point moved right by the left
+    /// column's extra width, as at 16:9; elsewhere the stage's.
+    /// </summary>
+    std::pair<int, int> PagePoint(int x, int y, bool held) const;
 
     /// <summary>The mission's text formatted for its pane as wide as the page now makes it (release 12's MissionTextPort).</summary>
     void WrapMission();
@@ -197,6 +222,15 @@ private:
     /// </summary>
     int _Extra = 0;
     int _StageWidth = MCRmlClassic::ScreenWidth;
+    /// <summary>
+    /// Port-only: PURCHASING's and the 'MECH BAY's right part: its left on the stage, its scale, the rows of 1998's it
+    /// cuts off at the stage's bottom, its element's transform and height (in 1998's rows) as shown.
+    /// </summary>
+    int _PaneLeft = MCClassicParts::PaneLeft;
+    double _PaneScale = 1.0;
+    int _PaneCut = 0;
+    std::string _PaneTransform;
+    std::string _PaneHeightShown;
     int _BoxFadeLeft = 0;
     int _VideoLeft = 0;
     int _VideoTop = 0;
@@ -253,6 +287,8 @@ private:
     bool _MovieShown = false;
     int _MovieHeight = 0;
     std::vector<MCDrawn> _InventoryDrawn;
+    /// <summary>The page's picture's right part, in the right part's element under its pane.</summary>
+    std::vector<MCDrawn> _PaneDrawn;
     std::vector<MCDrawn> _StoreDrawn;
     std::vector<MCDrawn> _Icon;
     /// <summary>The slide between pages (release 12's wipe, depth 100: over the pages, under the dialogs).</summary>

@@ -47,15 +47,19 @@ public:
     void Frame();
     /// <summary>Whether the purchase dialog is up (it takes every event).</summary>
     bool DialogShown() const { return _Deal.has_value(); }
+    /// <summary>Port-only: whether the store's column holds the mouse's press (the mouse kept in the store's terms).</summary>
+    bool HoldsPane() const;
 
-    /// <summary>The page's own picture with the inventory's header and box.</summary>
+    /// <summary>The page's own picture with the inventory's header and box, on the stage.</summary>
     void PaintLook(MCPainter& painter) const;
+    /// <summary>Port-only: the page's picture's right part, under the store (in 1998's places).</summary>
+    static void PaintPaneLook(MCPainter& pane);
     void PaintInventory(MCPainter& painter) { _Inventory.PaintList(painter); }
     /// <summary>
-    /// The store's pane: its emblem (<paramref name="emblemShift"/> pixels right: the slide's picture of it, release
-    /// 12's PaneSlide), the rows, its column.
+    /// The store's pane in 1998's places: its emblem (<paramref name="emblemShift"/> pixels right: the slide's picture of
+    /// it, release 12's PaneSlide), the rows, its column (as tall as a wide stage leaves it).
     /// </summary>
-    void PaintPane(MCPainter& stage, int emblemShift = 0);
+    void PaintPane(MCPainter& painter, int emblemShift = 0);
     void PaintIcon(MCPainter& painter);
     void PaintDialog(MCPainter& painter) const;
 
@@ -115,6 +119,8 @@ private:
     void DialogMouse(int kind, int x, int y, int button);
     /// <summary>Whether a drop at a point is inside the store's pane (release 12's OverPaneInside).</summary>
     bool OverStore(int x, int y) const;
+    /// <summary>Port-only: the store's height as shown (1998's, less what a stage wider than 16:9 cuts off).</summary>
+    int StorePaneHeight() const;
     void DropFromStore(const MCCarry& carry, int x, int y);
     void DropFromInventory(const MCCarry& carry, int x, int y);
     void OfferSale(const MCClassicInventory::MCRow& row);

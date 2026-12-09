@@ -96,10 +96,60 @@ namespace
     }
 
     /// <summary>
+    /// Where CLASSIC's campaign page puts its right part (1998's right of x 0xd2, below the bar's row) now: its left on
+    /// the stage and its scale (more than 1 on PURCHASING and the 'MECH BAY past 16:9), and the rows of 1998's it cuts
+    /// off at the stage's bottom; 1998's on any other screen.
+    /// </summary>
+    struct MCPanePlace
+    {
+        int32_t Left = MCClassicParts::PaneLeft;
+        double Scale = 1.0;
+        int32_t Cut = 0;
+    };
+
+    MCPanePlace PanePlace()
+    {
+        const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
+
+        if (!screen.has_value())
+        {
+            return {};
+        }
+
+        const MCOptionalRef<MCCampaignClassic> classic = screen->get().Classic();
+        return classic.has_value() ? MCPanePlace{.Left = classic->get().PaneLeft(),
+                                                 .Scale = classic->get().PaneScale(),
+                                                 .Cut = classic->get().PaneCut()}
+                                   : MCPanePlace{};
+    }
+
+    /// <summary>Whether PURCHASING's and the 'MECH BAY's right part is drawn larger now (a stage wider than 16:9).</summary>
+    bool PanesScaled()
+    {
+        const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
+
+        if (!screen.has_value())
+        {
+            return false;
+        }
+
+        const MCOptionalRef<MCCampaignClassic> classic = screen->get().Classic();
+        return classic.has_value() && classic->get().PanesScaled();
+    }
+
+    /// <summary>
     /// Where a wide campaign page moves a point of release 12's 640x480 screen: its left column's own (left of its panes'
-    /// columns) stays, the rest moves right by the extra width.
+    /// columns) stays, the rest moves right by the left column's extra width; its right part's (right of
+    /// MCClassicParts::PaneLeft, below the bar's row) is drawn larger past 16:9 on PURCHASING and the 'MECH BAY.
     /// </summary>
     constexpr int32_t WideSplit = 176;
+
+    /// <summary>A point <paramref name="y"/> of release 12's right part kept above where a wide stage cuts it off.</summary>
+    int32_t AbovePaneCut(int32_t y)
+    {
+        constexpr int32_t Margin = 8;
+        return std::min(y, MCRmlClassic::ScreenHeight - PanePlace().Cut - Margin);
+    }
 
     /// <summary>
     /// A point of CLASSIC's 640x480 stage, the middle of its pixel, in the window's pixels; with
@@ -110,12 +160,28 @@ namespace
         const auto [width, height] = WindowPixels();
         const int32_t extra = StageExtra();
         const int32_t stageWidth = MCRmlClassic::ScreenWidth + extra;
-        x += centred ? extra / 2 : x >= WideSplit ? extra : 0;
+        const MCPanePlace pane = PanePlace();
+        // The pixel's middle on the stage.
+        double stageX = static_cast<double>(x) + 0.5;
+        double stageY = static_cast<double>(y) + 0.5;
+
+        if (centred)
+        {
+            stageX += extra / 2;
+        }
+        else if (x >= MCClassicParts::PaneLeft && y >= MCClassicParts::PaneTop)
+        {
+            stageX = pane.Left + (stageX - MCClassicParts::PaneLeft) * pane.Scale;
+            stageY = MCClassicParts::PaneTop + (stageY - MCClassicParts::PaneTop) * pane.Scale;
+        }
+        else if (x >= WideSplit)
+        {
+            stageX += pane.Left - MCClassicParts::PaneLeft;
+        }
+
         const MCRmlClassic::MCView view = MCRmlClassic::ViewOf(width, height, stageWidth);
-        return {static_cast<float>(view.X) +
-                    (static_cast<float>(x) + 0.5f) * static_cast<float>(view.Width) / static_cast<float>(stageWidth),
-                static_cast<float>(view.Y) + (static_cast<float>(y) + 0.5f) * static_cast<float>(view.Height) /
-                                                 static_cast<float>(MCRmlClassic::ScreenHeight)};
+        return {static_cast<float>(view.X + stageX * view.Width / stageWidth),
+                static_cast<float>(view.Y + stageY * view.Height / MCRmlClassic::ScreenHeight)};
     }
 
     void StageMove(int32_t x, int32_t y)
@@ -435,6 +501,8 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages throug
         std::function<void()> Act;
         /// <summary>Shot halfway through the slide the step starts, not settled (CLASSIC's own: release 12 had none).</summary>
         bool Midway = false;
+        /// <summary>Its slide is to or from BRIEFING (none past 16:9, where the page shows at once).</summary>
+        bool WithBriefing = false;
     };
 
     // Release 12's steps from its briefing on, at its coordinates on the 640x480 screen, numbered as its shots.
@@ -468,7 +536,8 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages throug
         {24, "purchase, accept", [] { StageClick(316, 299, true); }},
         {25, "purchase, inventory row", [] { StageClick(100, 120); }},
         {26, "purchase, variant", [] { StageClick(393, 32); }},
-        {27, "purchase, scroll", [] { StageClick(631, 474); }},
+        // The store's column's down arrow, its bottom where a wide stage cuts the pane off past 16:9.
+        {27, "purchase, scroll", [] { StageClick(631, 474 - PanePlace().Cut); }},
         {28, "purchase, too poor",
          []
          {
@@ -503,7 +572,7 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages throug
         {49, "repair, vehicles tab", [] { StageClick(202, 335); }},
         {50, "repair, mechs tab", [] { StageClick(202, 125); }},
         {51, "repair, mech row info", [] { StageMove(100, 140); }},
-        {52, "repair, mech into force", [] { StageDrag(100, 140, 300, 300, LogisticsDragFrames); }},
+        {52, "repair, mech into force", [] { StageDrag(100, 140, 300, AbovePaneCut(300), LogisticsDragFrames); }},
         {53, "repair, select first", [] { StageClick(300, 60); }},
         {54, "repair, mech out", [] { StageDrag(260, 170, 100, 200, LogisticsDragFrames); }},
         {55, "repair, weapon list scroll", [] { StageClick(560, 125); }},
@@ -512,9 +581,9 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages throug
         {58, "briefing, unit out of slot", [] { StageDrag(300, 60, 60, 400, LogisticsDragFrames); }},
         // The bar's presses, each shot halfway through its slide: PURCHASING's pane in over BRIEFING, the 'MECH BAY's
         // in over PURCHASING's, the 'MECH BAY's out off BRIEFING.
-        {59, "slide to purchase, midway", [] { StageClick(100, 60); }, true},
+        {59, "slide to purchase, midway", [] { StageClick(100, 60); }, true, true},
         {60, "slide to repair, midway", [] { StageClick(100, 78); }, true},
-        {61, "slide to briefing, midway", [] { StageClick(100, 42); }, true},
+        {61, "slide to briefing, midway", [] { StageClick(100, 42); }, true, true},
     };
 
     for (const MCStep& step : steps)
@@ -524,8 +593,10 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages throug
         if (step.Midway)
         {
             const uint64_t pressed = SDL_GetTicks();
+            // Past 16:9 a page change to or from BRIEFING shows the new page at once.
+            const bool slides = !step.WithBriefing || !PanesScaled();
             step.Act();
-            CHECK(Sliding());
+            CHECK(Sliding() == slides);
             RunFramesFor(HalfSlideMs, [pressed] { return SDL_GetTicks() - pressed >= HalfSlideMs; });
             Shoot(std::format("logistics{:02} {}", step.Index, step.Name));
             settle();
