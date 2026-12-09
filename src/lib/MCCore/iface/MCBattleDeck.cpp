@@ -1078,6 +1078,7 @@ auto MCBattleDeck::FillPages() -> void
             FillObjectives();
             break;
         case MCTacmapPage::Salvage:
+        {
             if (match)
             {
                 FillChat(battle);
@@ -1087,6 +1088,7 @@ auto MCBattleDeck::FillPages() -> void
                 FillSalvage(battle);
             }
             break;
+        }
         default:
             break;
     }
