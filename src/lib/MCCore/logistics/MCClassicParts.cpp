@@ -875,25 +875,18 @@ int MCClassicParts::MCScroll::RowAbove() const
     return offset % _RowHeight == 0 ? offset / _RowHeight - 1 : offset / _RowHeight;
 }
 
-bool MCClassicParts::MCScroll::Wheel(int steps)
+bool MCClassicParts::MCScroll::Wheel(int parts)
 {
     if (_SliderHeight == 0)
     {
         return false;
     }
 
-    for (; steps != 0; steps += steps < 0 ? 1 : -1)
-    {
-        if (_RowHeight <= 0)
-        {
-            SetSliderPos(_SliderPos + (steps < 0 ? -BlackFont->Height() : BlackFont->Height()));
-            continue;
-        }
-
-        // Down counts a pixel short of a row's top as the top (the percent can leave the offset there).
-        ScrollToRow(steps < 0 ? RowAbove() : (Offset() + 1) / _RowHeight + 1);
-    }
-
+    // A notch a row (a line of text where there are no rows), a part of a notch the same part of it: a trackpad's
+    // small turns scroll as they come, none lost and none a whole row.
+    const int step = _RowHeight > 0 ? _RowHeight : BlackFont->Height();
+    const float pixels = static_cast<float>(parts) * static_cast<float>(step) / static_cast<float>(WheelParts);
+    SetScrollPos(_ScrollPos + pixels / _ScrollUnit);
     return true;
 }
 

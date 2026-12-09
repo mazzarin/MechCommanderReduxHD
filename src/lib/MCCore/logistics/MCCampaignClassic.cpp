@@ -416,9 +416,30 @@ void MCCampaignClassic::Bind(MCRmlModel& model)
 
     const auto argument = [](const Rml::VariantList& arguments, size_t at)
     { return arguments.size() > at ? arguments[at].Get<int>() : 0; };
-    model.Event(
-        "c_mouse", [this, argument](const Rml::VariantList& arguments)
-        { OnMouse(argument(arguments, 0), argument(arguments, 1), argument(arguments, 2), argument(arguments, 3)); });
+    model.Event("c_mouse",
+                [this, argument](const Rml::VariantList& arguments)
+                {
+                    const int kind = argument(arguments, 0);
+
+                    if (kind != MCClassicParts::MouseWheel)
+                    {
+                        OnMouse(kind, argument(arguments, 1), argument(arguments, 2), argument(arguments, 3));
+                        return;
+                    }
+
+                    // Port-only: the wheel's turn is a float (a trackpad's a small part of a notch), passed on in parts of a
+                    // notch, what's left of a part kept for the next turn.
+                    constexpr size_t TurnAt = 3;
+                    _WheelTurn += (arguments.size() > TurnAt ? arguments[TurnAt].Get<float>() : 0.0f) *
+                                  static_cast<float>(MCClassicParts::WheelParts);
+                    const float parts = std::trunc(_WheelTurn);
+                    _WheelTurn -= parts;
+
+                    if (parts != 0.0f)
+                    {
+                        OnMouse(kind, 0, 0, static_cast<int>(parts));
+                    }
+                });
 }
 
 void MCCampaignClassic::SetUp(MCTab tab)

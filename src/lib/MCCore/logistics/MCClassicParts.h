@@ -106,6 +106,11 @@ namespace MCClassicParts
     inline constexpr int MousePress = 1;
     inline constexpr int MouseRelease = 2;
     inline constexpr int MouseWheel = 3;
+    /// <summary>
+    /// Port-only: a wheel notch's parts, the wheel event's steps (the 1998 game's whole notches, a row each, cut a
+    /// trackpad's small turns to nothing or a whole row): a pane scrolls by a part of its step for each.
+    /// </summary>
+    inline constexpr int WheelParts = 16;
     inline constexpr int LeftButton = 0;
     inline constexpr int RightButton = 1;
     /// <summary>A held arrow's repeat (release 12's 200 ms timer).</summary>
@@ -201,8 +206,11 @@ namespace MCClassicParts
         void Drag(int y);
         /// <summary>The arrow's 200 ms repeat while held, the mouse <paramref name="y"/> rows from the pane's top.</summary>
         void Repeat(int y);
-        /// <summary>The wheel turned <paramref name="steps"/> (up negative); whether it scrolled.</summary>
-        bool Wheel(int steps);
+        /// <summary>
+        /// The wheel turned <paramref name="parts"/> parts of a notch (<see cref="WheelParts"/>, up negative): a notch a
+        /// row (release 12's), a part of one for a part of a notch, not caught to a row's top; whether it scrolled.
+        /// </summary>
+        bool Wheel(int parts);
         /// <summary>A list's rows <paramref name="height"/> rows high (0: no rows), which its arrows and wheel step by.</summary>
         void SetRowHeight(int height) { _RowHeight = height; }
 

@@ -278,6 +278,8 @@ private:
     uint64_t _RepeatAt = 0;
     int _MouseX = 0;
     int _MouseY = 0;
+    /// <summary>Port-only: the wheel's turn not yet a whole part of a notch (MCClassicParts::WheelParts).</summary>
+    float _WheelTurn = 0.0f;
     bool _LaunchPressed = false;
 
     // PURCHASING, the 'MECH BAY, and the message box over every page.
