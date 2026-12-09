@@ -227,6 +227,16 @@ enum class MCMPMessageType : uint16_t
     /// </summary>
     CoopSeatState = 78,
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and marks"): a co-op host's pause for
+    /// everyone (<c>MCMPLongMessage</c>, its value 1) or its end (0), from the host to every guest, in the mission.
+    /// </summary>
+    CoopPause = 79,
+    /// <summary>
+    /// Port-only (Redux HD): a co-op player's mark on the map (<c>MCMPCoopMarkMessage</c>), from any seated player to
+    /// everyone, in the mission.
+    /// </summary>
+    CoopMark = 80,
+    /// <summary>
     /// Port-only (Redux HD; SPEC-rematch.md): a player's choice on its match's results (<c>MCMPLongMessage</c>, its value
     /// an <c>MCRematch::MCChoice</c>), sent to everyone as it's made, and again by each game as it joins the room's next
     /// session (network/MCRematch.h). Only between builds with MCMatchFeature::RematchAll; 69-89 are co-op's.
@@ -708,6 +718,18 @@ struct MCMPMoreUnitsCriticalHitsEntry
 };
 
 static_assert(sizeof(MCMPMoreUnitsCriticalHitsEntry) == 4);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and marks"): a co-op player's mark
+/// (MCMPMessageType::CoopMark): the spot on the map, in world units.
+/// </summary>
+struct MCMPCoopMarkMessage : public MCFIGuaranteedMessageHeader
+{
+    float X = 0.0f;
+    float Y = 0.0f;
+};
+
+static_assert(sizeof(MCMPCoopMarkMessage) == 0x10);
 
 /// <summary>
 /// Port-only (Redux HD): co-op's effects message's head (MCMPMessageType::CoopEffects): then <see cref="Count"/> effects,

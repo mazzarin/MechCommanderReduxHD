@@ -192,6 +192,7 @@ void MCCampaignsScreen::SetUp(bool fresh)
     _Campaigns = std::move(list.Campaigns);
     _Revision = saves.Revision();
     _UpdaterRevision = MCUpdater::Revision();
+    _ListRevision = MCUpdater::ListRevision();
     _Rows.clear();
 
     for (size_t index = 0; index < _Campaigns.size(); index++)
@@ -408,11 +409,30 @@ void MCCampaignsScreen::OnFrame()
     MCSaves& saves = MCSaves::Game();
     saves.Update();
 
-    // Port-only (SPEC-campaigns.md): a package's download moved on, or a package came or went.
-    if (saves.Revision() != _Revision || MCUpdater::Revision() != _UpdaterRevision)
+    // Port-only (SPEC-campaigns.md): a package came or went, or its stage changed; port-only (the Astra review's a7-11):
+    // a download's bytes alone move its rows' lines and the page, not the list (made again from the game folder).
+    if (saves.Revision() != _Revision || MCUpdater::ListRevision() != _ListRevision)
     {
         SetUp(false);
     }
+    else if (MCUpdater::Revision() != _UpdaterRevision)
+    {
+        ShowProgress();
+    }
+}
+
+void MCCampaignsScreen::ShowProgress()
+{
+    _UpdaterRevision = MCUpdater::Revision();
+    MCMainMenuModel::Progressed(_Campaigns);
+
+    for (size_t index = 0; index < _Campaigns.size() && index < _Rows.size(); index++)
+    {
+        _Rows[index].Line = _Campaigns[index].Rest();
+    }
+
+    ShowPick();
+    Changed();
 }
 
 void MCCampaignsScreen::OnHide()

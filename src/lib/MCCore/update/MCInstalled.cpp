@@ -59,8 +59,9 @@ namespace
             }
         }
 
-        // Recorded since the fan campaigns' packages: an earlier record has none.
+        // Recorded since the fan campaigns' packages: an earlier record has none, and doesn't know the release's.
         record.Packages = MCContentList::ReadPackages(json);
+        record.PackagesKnown = MCContentList::HasPackages(json);
 
         for (const MCJson& entry : Array(json, FilesKey))
         {
@@ -129,7 +130,7 @@ MCUpdateJson::MCJson MCInstalled::ToJson(const MCRecord& record)
                 {EpochKey, record.Epoch},  {SetsKey, record.Sets},       {SetBytesKey, std::move(setBytes)},
                 {SwapKey, record.Swap},    {FilesKey, std::move(files)}};
 
-    MCContentList::WritePackages(json, record.Packages);
+    MCContentList::WritePackages(json, record.Packages, record.PackagesKnown);
     return json;
 }
 

@@ -1,5 +1,9 @@
 #include "stdafx.h"
+#include "gui/MCGuiChatWindow.h"
 #include "iface/MCTacticalInterface.h"
+#include "iface/MCBattleDeck.h"
+#include "iface/MCClassicWords.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCTouchpadNotice.h"
 #include "camera/MCCamera.h"
 #include "camera/MCViewWindow.h"
@@ -12,8 +16,11 @@
 #include "iface/MCOrderSink.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
+#include "linkup/MCFidpPlayer.h"
+#include "linkup/MCSessionManager.h"
 #include "main/MCGamePaths.h"
 #include "mission/MCCoopIds.h"
+#include "mission/MCNightLights.h"
 #include "mission/MCScenario.h"
 #include "main/MCGameContext.h"
 #include "main/MCMissionGlobals.h"
@@ -29,9 +36,13 @@
 #include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
 #include "platform/MCFrameLog.h"
+#include "platform/MCSmacker.h"
+#include "sound/MCRadioMessage.h"
 #include "sound/MCSoundSystem.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
+#include "ui/MCRmlLayer.h"
+#include "ui/MCRmlMenus.h"
 
 namespace
 {
@@ -40,6 +51,20 @@ namespace
     /// <c>iface.fit</c> has none: Windows' default.
     /// </summary>
     constexpr int16_t SystemDragWidth = 4;
+
+    /// <summary>Port-only (Redux HD): starts 1998's card <paramref name="icon"/> for <paramref name="unit"/>.</summary>
+    void StartCard(MCFriendlyMechIcon& icon, const std::shared_ptr<MCForceUnit>& unit)
+    {
+        icon.Unit = unit;
+        icon.Init(0, 0, 0x34, 0x2e, {});
+        icon.SetID(unit->PartId);
+    }
+
+    /// <summary>The depth of the tactical map over the battlefield's windows (a scenario's start sets it).</summary>
+    constexpr int32_t TacticalMapDepth = 0x50;
+    /// <summary>The interface samples of a zoom in and a zoom out (the view's, and the minimap's).</summary>
+    constexpr int32_t ZoomInSample = 0x44;
+    constexpr int32_t ZoomOutSample = 0x45;
 
     /// <summary>
     /// The strike types <see cref="MCTacticalInterface::CallStrike"/> takes (artillery object type numbers), each with
@@ -61,12 +86,12 @@ namespace
         {0x204, {3, 7}},
     });
 
-    /// <summary>Each live mech bar mover, in the bar's order.</summary>
-    template <typename Visit> void ForEachLiveBarMover(const MCMechBar& bar, Visit visit)
+    /// <summary>Each live unit of the force, in its order (the bar's).</summary>
+    template <typename Visit> void ForEachLiveBarMover(const MCBattleModel& battle, Visit visit)
     {
-        for (const std::shared_ptr<MCFriendlyMechIcon>& button : bar.Buttons())
+        for (const std::shared_ptr<MCForceUnit>& unit : battle.Force)
         {
-            const auto mover = std::static_pointer_cast<MCMover>(LockObject(button->Mover));
+            const auto mover = std::static_pointer_cast<MCMover>(LockObject(unit->Mover));
 
             if (mover != nullptr && mover->IsDisabled() == 0)
             {
@@ -81,8 +106,25 @@ auto TacticalInterface() -> std::shared_ptr<MCTacticalInterface>
     return MCGameContext::Current().TacticalInterface();
 }
 
+int GInterfaceStyle = std::to_underlying(MCInterfaceStyle::Classic);
+
+auto InterfaceStyle() -> MCInterfaceStyle
+{
+    return GInterfaceStyle == std::to_underlying(MCInterfaceStyle::Modern) ? MCInterfaceStyle::Modern
+                                                                           : MCInterfaceStyle::Classic;
+}
+
+auto BattleOpen() -> bool
+{
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    return iface != nullptr && iface->Battle().IsOpen();
+}
+
 auto UpdateMouseStateCallback() -> void
 {
+    TacticalInterface()->FollowStyleSetting();
+    TacticalInterface()->RevealObjectivesOffMap();
+
     if (Turn > 1)
     {
         MCFrameLog::Scope part("logic.mouseState");
@@ -93,7 +135,9 @@ auto UpdateMouseStateCallback() -> void
     MCTouchpadNotice::Tend();
 }
 
-MCTacticalInterface::MCTacticalInterface() = default;
+MCTacticalInterface::MCTacticalInterface() : _Battle(std::make_unique<MCBattleModel>())
+{
+}
 
 MCTacticalInterface::~MCTacticalInterface()
 {
@@ -106,17 +150,16 @@ MCTacticalInterface::~MCTacticalInterface()
         CloseGuiObject(tag);
     }
 
+    CloseGuiObject(_SupportAim);
+
     if (_ScrollCallback != nullptr && HasGuiSystem())
     {
         GuiSystem().RemoveCallback(*_ScrollCallback);
     }
 }
 
-auto MCTacticalInterface::Init() -> int32_t
+auto MCTacticalInterface::MakeMechBar() -> void
 {
-    ReleaseScrollKeys();
-
-    // The mech bar, along the bottom of the screen.
     MechBar = ScreenWindow()->CreateChild<MCMechBar>(
         [this](MCMechBar& bar)
         {
@@ -127,6 +170,272 @@ auto MCTacticalInterface::Init() -> int32_t
         });
     MechBar->MoveTo(0, GuiSystem().Height() - MechBar->Height() - 1, false);
     MechBar->SetDepth(0x4b);
+}
+
+auto MCTacticalInterface::SetStyle(MCInterfaceStyle style) -> void
+{
+    if (style == _Style)
+    {
+        return;
+    }
+
+    _Style = style;
+
+    if (style == MCInterfaceStyle::Classic)
+    {
+        DropModern();
+        MakeClassic();
+    }
+    else
+    {
+        DropClassic();
+        MakeModern();
+    }
+}
+
+auto MCTacticalInterface::MakeModern() -> void
+{
+    const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
+
+    if (_Style != MCInterfaceStyle::Modern || !BattleOpen() || !menus.has_value() || _Deck != nullptr)
+    {
+        return;
+    }
+
+    menus->get().SetDeckFits(true);
+    _Deck = menus->get().Deck().CreateChild<MCBattleDeck>([](MCBattleDeck&) {});
+
+    if (const std::expected<void, std::string> opened = _Deck->Open(); !opened.has_value())
+    {
+        Assert(false, 0, std::format("the battle's deck could not be made: {}", opened.error()).c_str());
+    }
+
+    // Its letters, before its first frame: in the load, play's first frames and its pages' first shows draw in them.
+    _Deck->MakeLetters();
+    MakeDeckPictures();
+}
+
+auto MCTacticalInterface::MakeClassicWords() -> void
+{
+    const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
+
+    if (_Style != MCInterfaceStyle::Classic || !BattleOpen() || !menus.has_value() || _Words != nullptr ||
+        MCClassicWords::BitmapLetters())
+    {
+        return;
+    }
+
+    // At the mission's unit: 1998's places are its screen's pixels.
+    menus->get().SetDeckFits(false);
+    _Words = menus->get().Deck().CreateChild<MCClassicWords>([](MCClassicWords&) {});
+
+    if (const std::expected<void, std::string> opened = _Words->Open(); !opened.has_value())
+    {
+        Assert(false, 0, std::format("CLASSIC's words could not be made: {}", opened.error()).c_str());
+    }
+
+    _Words->MakeLetters();
+}
+
+auto MCTacticalInterface::DropClassicWords() -> void
+{
+    if (const std::shared_ptr<MCClassicWords> words = _Words.Lock(); words != nullptr)
+    {
+        words->Close();
+    }
+
+    _Words = {};
+}
+
+auto MCTacticalInterface::MakeDeckPictures() const -> void
+{
+    // Port-only (SPEC-first-use.md): the deck's pictures, those its model puts in too (the bar's glyphs, the force's
+    // faces), read and made now, in the load or the switch to MODERN, not in a frame of play.
+    if (const std::shared_ptr<MCBattleDeck> deck = _Deck.Lock(); deck != nullptr)
+    {
+        deck->ReadLaterPictures();
+        deck->FinishPictures();
+    }
+}
+
+auto MCTacticalInterface::DropModern() -> void
+{
+    // A pilot's video plays in MODERN's deck: it ends with it (the pilot's voice goes on).
+    if (const std::shared_ptr<MCBattleDeck> deck = _Deck.Lock(); deck != nullptr)
+    {
+        deck->Close();
+        _Battle->Speaker.reset();
+    }
+
+    _Deck = {};
+}
+
+auto MCTacticalInterface::DeckPlaysRadio() const -> bool
+{
+    return _Deck != nullptr;
+}
+
+auto MCTacticalInterface::PlayRadio(const std::shared_ptr<MCMechWarrior>& pilot, std::unique_ptr<MCSmackTag> movie,
+                                    std::shared_ptr<const MCHdMovieHold> held) -> void
+{
+    const std::shared_ptr<MCBattleDeck> deck = _Deck.Lock();
+
+    if (deck == nullptr || pilot == nullptr)
+    {
+        return;
+    }
+
+    _Battle->Speaker = pilot;
+    deck->PlayRadio(std::move(movie), std::move(held));
+}
+
+auto MCTacticalInterface::EndRadio() -> void
+{
+    if (const std::shared_ptr<MCBattleDeck> deck = _Deck.Lock(); deck != nullptr)
+    {
+        deck->EndRadio();
+        _Battle->Speaker.reset();
+    }
+}
+
+auto MCTacticalInterface::DeckHasMouse() const -> bool
+{
+    const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
+    return _Deck != nullptr && menus.has_value() && menus->get().Deck().MouseOver();
+}
+
+auto MCTacticalInterface::ZoomMinimap(bool in) const -> void
+{
+    MCMinimap& minimap = _Battle->Minimap();
+
+    if (in ? minimap.ZoomIn() : minimap.ZoomOut())
+    {
+        SoundSystem()->PlayInterfaceSample(in ? ZoomInSample : ZoomOutSample);
+    }
+}
+
+auto MCTacticalInterface::ToggleLights() const -> void
+{
+    if (CommandParser != nullptr)
+    {
+        MCNightLights::Toggle(CommandParser->SubjectMovers());
+    }
+}
+
+auto MCTacticalInterface::FollowStyleSetting() -> void
+{
+    if (const MCInterfaceStyle picked = InterfaceStyle(); picked != _StylePicked)
+    {
+        _StylePicked = picked;
+        SetStyle(picked);
+    }
+}
+
+auto MCTacticalInterface::MakeClassic() -> void
+{
+    MakeMechBar();
+
+    if (!BattleOpen())
+    {
+        return;
+    }
+
+    // The cards in the force's order, then the reserve's, as the scenario's start made them, then the lance icons.
+    const std::shared_ptr<MCMechBar> bar = MechBar.Lock();
+
+    for (const std::shared_ptr<MCForceUnit>& unit : _Battle->Force)
+    {
+        if (const MCGuiHandle<MCFriendlyMechIcon> button = bar->AddButton(
+                [&unit](MCFriendlyMechIcon& icon)
+                {
+                    StartCard(icon, unit);
+                    icon.ShowGuiWindow(unit->Active);
+                });
+            button != nullptr)
+        {
+            button->SetEventRoutine(MechIconHandleEvent);
+        }
+    }
+
+    for (const std::shared_ptr<MCForceUnit>& unit : _Battle->Reserve)
+    {
+        bar->AddReserveIcon(
+            [&unit](MCFriendlyMechIcon& icon)
+            {
+                StartCard(icon, unit);
+                icon.ShowGuiWindow(unit->Active);
+            });
+    }
+
+    bar->ShowGuiWindow(true);
+    bar->InitLances();
+
+    // The map, then what it shows from the model: the chat's lines (the window keeps the last that fit), the salvage,
+    // the DATA unit.
+    const std::expected<void, std::string> made = Terrain()->MakeTacticalMap();
+    Assert(made.has_value(), 0, "the interface style's switch could not make the tactical map");
+    const std::shared_ptr<MCTacticalMap> map = ::TacticalMap();
+    map->SetDepth(TacticalMapDepth);
+    map->ShowGuiWindow(true);
+    // The map's own making let go of them.
+    MakeOwnPartDiagrams();
+
+    if (map->ChatWindow != nullptr)
+    {
+        for (const std::string& line : _Battle->Chat)
+        {
+            map->ChatWindow->AddLine(line);
+        }
+    }
+
+    if (_Battle->ChatUnread)
+    {
+        map->BlinkChatTab();
+    }
+
+    map->RefreshSalvageList();
+
+    if (const std::shared_ptr<MCGameObject> data = _Battle->DataObject.lock(); data != nullptr)
+    {
+        map->SetID(data->PartId);
+    }
+
+    map->RefreshPage();
+    MakeClassicWords();
+}
+
+auto MCTacticalInterface::DropClassic() -> void
+{
+    // A pilot's movie plays in CLASSIC's map: it ends with it (the pilot's voice goes on).
+    if (const std::shared_ptr<MCSoundSystem> sound = SoundSystem();
+        sound != nullptr && sound->CurrentMessage != nullptr && !_Battle->Speaker.expired())
+    {
+        sound->CurrentMessage->CloseMovie();
+    }
+
+    _Battle->Speaker.reset();
+    CloseGuiObject(MechBar);
+    DropClassicWords();
+
+    if (const std::shared_ptr<MCTerrain> terrain = Terrain(); terrain != nullptr)
+    {
+        terrain->DropTacticalMap();
+    }
+}
+
+auto MCTacticalInterface::Init() -> int32_t
+{
+    ReleaseHeldKeys();
+
+    // Port-only (Redux HD): the player's style, PREFS being read by now.
+    _Style = InterfaceStyle();
+    _StylePicked = _Style;
+
+    // The mech bar, along the bottom of the screen: 1998's, CLASSIC's only.
+    if (_Style == MCInterfaceStyle::Classic)
+    {
+        MakeMechBar();
+    }
 
     // iface.fit's parameters.
     MCFitIniFile ifaceFile;
@@ -161,6 +470,8 @@ auto MCTacticalInterface::Init() -> int32_t
         tag->SetDepth(0x28);
         tag->ShowGuiWindow(false);
     }
+
+    MakeSupportAim();
 
     // The default key bindings. Port: the player's (MCKeyBindings), which are the defaults unless the CONTROLS screen
     // changed them.
@@ -238,7 +549,7 @@ auto MCTacticalInterface::ZoomIn(float factor, bool sound) -> void
     {
         if (sound)
         {
-            SoundSystem()->PlayInterfaceSample(0x44);
+            SoundSystem()->PlayInterfaceSample(ZoomInSample);
         }
 
         Eye()->ForceUpdate = true;
@@ -259,12 +570,29 @@ auto MCTacticalInterface::ZoomOut(float factor, bool sound) -> void
     {
         if (sound)
         {
-            SoundSystem()->PlayInterfaceSample(0x45);
+            SoundSystem()->PlayInterfaceSample(ZoomOutSample);
         }
 
         Eye()->ForceUpdate = true;
         MCTerrain::ForceRedraw = true;
     }
+}
+
+auto MCTacticalInterface::SetMode(MCInterfaceMode mode) -> void
+{
+    _Battle->Mode = mode;
+    _Battle->OneShot = false;
+}
+
+auto MCTacticalInterface::SetOneShotMode(MCInterfaceMode mode) -> void
+{
+    _Battle->Mode = mode;
+    _Battle->OneShot = true;
+}
+
+auto MCTacticalInterface::CurrentMode() const -> MCInterfaceMode
+{
+    return _Battle->Mode;
 }
 
 auto MCTacticalInterface::StartScenario() -> void
@@ -288,28 +616,63 @@ auto MCTacticalInterface::StartScenario() -> void
     }
 
     SelectedEnemy.reset();
-    ::TacticalMap()->SetDepth(0x50);
 
-    if (std::shared_ptr<MCFriendlyMechIcon> first = MechBar->GetButton(0); first != nullptr)
+    if (const std::shared_ptr<MCTacticalMap> map = ::TacticalMap(); map != nullptr)
     {
-        ::TacticalMap()->SetID(first->PartId);
+        map->SetDepth(TacticalMapDepth);
     }
 
-    MechBar->ShowGuiWindow(true);
-    MechBar->InitLances();
-
-    // Port-only: the player's units' part diagrams made ahead as line art, for the DATA page.
-    std::vector<int32_t> ownUnits;
-
-    for (const std::shared_ptr<MCFriendlyMechIcon>& icon : MechBar->Buttons())
+    // DATA on the force's first unit (the bar's first card).
+    if (!_Battle->Force.empty())
     {
-        ownUnits.push_back(icon->PartId);
+        SetDataUnit(_Battle->Force.front()->PartId);
     }
 
-    MCTacticalMap::MakePartDiagramsAhead(ownUnits);
+    if (const std::shared_ptr<MCMechBar> bar = MechBar.Lock(); bar != nullptr)
+    {
+        bar->ShowGuiWindow(true);
+        bar->InitLances();
+    }
+
+    // The new lance icons start unlinked, whatever the mission file's groups (the battle model keeps their links).
+    _Battle->UnlinkLances();
+
+    // CLASSIC's DATA page's diagrams (MODERN's schematic is MakeDeckPictures'; a switch to CLASSIC makes them then).
+    if (_Style == MCInterfaceStyle::Classic)
+    {
+        MakeOwnPartDiagrams();
+    }
+
+    MakeDeckPictures();
+
+    // The battle's screens' letters again at the unit play starts at: MODERN's deck is made with the map, before the
+    // load's last change of it.
+    if (const std::shared_ptr<MCBattleDeck> deck = _Deck.Lock(); deck != nullptr)
+    {
+        deck->MakeLetters();
+    }
+
+    if (const std::shared_ptr<MCClassicWords> words = _Words.Lock(); words != nullptr)
+    {
+        words->MakeLetters();
+    }
+
     DragTarget.reset();
     ForcingOrder = false;
     TakePlayerKeys();
+}
+
+auto MCTacticalInterface::MakeOwnPartDiagrams() const -> void
+{
+    // Port-only: the player's units' part diagrams made ahead as line art, for the DATA page.
+    std::vector<int32_t> ownUnits;
+
+    for (const std::shared_ptr<MCForceUnit>& unit : _Battle->Force)
+    {
+        ownUnits.push_back(unit->PartId);
+    }
+
+    MCTacticalMap::MakePartDiagramsAhead(ownUnits);
 }
 
 auto MCTacticalInterface::TakePlayerKeys() -> void
@@ -332,9 +695,20 @@ auto MCTacticalInterface::EndScenario() -> void
     ClearMechSelection();
     _HighlightedObject.reset();
     CommandParser.reset();
-    MechBar->CleanUp();
-    MechBar->ShowGuiWindow(false);
+
+    if (const std::shared_ptr<MCMechBar> bar = MechBar.Lock(); bar != nullptr)
+    {
+        bar->CleanUp();
+        bar->ShowGuiWindow(false);
+    }
+
     HideTags();
+
+    // Port-only (Redux HD): a support holding the mouse lets it go with the battle (1998's button did as it went).
+    if (HoldsSupport(_AimedSupport))
+    {
+        GuiSystem().Release();
+    }
 
     if (MainHolder() != nullptr)
     {
@@ -343,42 +717,224 @@ auto MCTacticalInterface::EndScenario() -> void
 
     GuiSystem().RemoveCallback(*_ScrollCallback);
     _ScrollCallback.reset();
+    _Battle->Clear();
 }
 
 auto MCTacticalInterface::AddMech(int32_t partId, int32_t lance, bool active, bool onBar) -> void
 {
+    // Port-only (Redux HD): the card's unit, the battle model's, set as the card's own fields were.
+    const std::shared_ptr<MCForceUnit> unit = MCBattleModel::MakeUnit(partId);
     const auto setUp = [&](MCFriendlyMechIcon& icon)
     {
-        icon.Init(0, 0, 0x34, 0x2e, {});
-        icon.SetID(partId);
-        icon.Active = active;
+        StartCard(icon, unit);
+        unit->Active = active;
         icon.ShowGuiWindow(active);
-        icon.Lance = onBar ? lance : NoLance;
+        unit->Lance = onBar ? lance : NoLance;
+    };
+
+    const std::shared_ptr<MCMechBar> bar = MechBar.Lock();
+
+    // With no mech bar (a style with no cards of 1998's), the unit as its card would have set it.
+    const auto noCard = [&]
+    {
+        MCBattleModel::FindMover(*unit);
+        unit->Active = active;
+        unit->Lance = onBar ? lance : NoLance;
     };
 
     if (!onBar)
     {
-        MechBar->AddReserveIcon(setUp);
+        if (bar != nullptr)
+        {
+            bar->AddReserveIcon(setUp);
+        }
+        else
+        {
+            noCard();
+        }
+
+        _Battle->Reserve.push_back(unit);
         return;
     }
 
-    // Port: a full bar makes no icon (the original made one and deleted it).
-    if (const MCGuiHandle<MCFriendlyMechIcon> button = MechBar->AddButton(setUp); button != nullptr)
+    // Port: a full force takes no unit (the original's bar made an icon and deleted it).
+    static_assert(MCBattleModel::MaxForce == MCMechBar::MaxButtons);
+
+    if (bar == nullptr)
     {
-        MechBar->Draw();
+        if (_Battle->Force.size() < MCBattleModel::MaxForce)
+        {
+            noCard();
+            _Battle->Force.push_back(unit);
+        }
+
+        return;
+    }
+
+    if (const MCGuiHandle<MCFriendlyMechIcon> button = bar->AddButton(setUp); button != nullptr)
+    {
+        _Battle->Force.push_back(unit);
+        bar->Draw();
         button->SetEventRoutine(MechIconHandleEvent);
     }
 }
 
 auto MCTacticalInterface::ActivateMech(int32_t partId) const -> void
 {
-    if (std::shared_ptr<MCFriendlyMechIcon> icon = MechBar->GetButtonFromID(partId); icon != nullptr)
+    const std::shared_ptr<MCForceUnit> unit = _Battle->FindUnit(partId);
+
+    if (unit == nullptr)
     {
-        icon->Active = true;
-        icon->ShowGuiWindow(true);
-        icon->SetID(icon->PartId);
-        MechBar->PlaceButtons(true);
+        return;
     }
+
+    unit->Active = true;
+    const std::shared_ptr<MCMechBar> bar = MechBar.Lock();
+    const std::shared_ptr<MCFriendlyMechIcon> icon = bar != nullptr ? bar->GetButtonFromID(partId) : nullptr;
+
+    if (icon == nullptr)
+    {
+        MCBattleModel::FindMover(*unit);
+        return;
+    }
+
+    icon->ShowGuiWindow(true);
+    icon->SetID(icon->PartId);
+    bar->PlaceButtons(true);
+}
+
+auto MCTacticalInterface::ReceiveChat(uint32_t fromID, std::span<const uint8_t> message) -> void
+{
+    AddChatLine(MCGuiChatWindow::NetworkLine(fromID, message));
+    NoteChatLine();
+}
+
+auto MCTacticalInterface::ShowScriptLine(std::string_view text) -> void
+{
+    // The chat is a match's.
+    if (MultiPlayer() == nullptr)
+    {
+        return;
+    }
+
+    AddChatLine(MCGuiChatWindow::NoticeLine(text));
+    NoteChatLine();
+}
+
+auto MCTacticalInterface::ShowPage(MCTacmapPage page) const -> void
+{
+    if (const std::shared_ptr<MCTacticalMap> map = TacticalMap(); map != nullptr)
+    {
+        map->HideMe(false);
+        map->SetDisplayType(page);
+        return;
+    }
+
+    _Battle->DeckHidden = false;
+    _Battle->Page = page;
+}
+
+auto MCTacticalInterface::RevealObjectivesOffMap() const -> void
+{
+    if (const std::shared_ptr<MCTacticalMap> map = TacticalMap();
+        map != nullptr && map->IsShowing() != 0 && _Battle->ShowsMapPage())
+    {
+        return;
+    }
+
+    _Battle->RevealObjectives();
+}
+
+auto MCTacticalInterface::AddChatLine(std::string line) -> void
+{
+    _Battle->Chat.push_back(line);
+
+    if (const std::shared_ptr<MCTacticalMap> map = TacticalMap(); map != nullptr && map->ChatWindow != nullptr)
+    {
+        map->ChatWindow->AddLine(std::move(line));
+    }
+}
+
+auto MCTacticalInterface::SayInChat(std::string_view text, bool toTeam) -> void
+{
+    if (MultiPlayer() == nullptr || text.empty())
+    {
+        return;
+    }
+
+    // 1998's colours: a line to all 6, to the team 4.
+    constexpr int32_t AllColour = 6;
+    constexpr int32_t TeamColour = 4;
+    MultiPlayer()->SendChat(toTeam ? MultiPlayer()->HomeTeamGroupID : 0, text);
+    AddChatLine(MCGuiChatWindow::PlayerLine(MultiPlayer()->SessionManager->MyPlayer()->Id, text,
+                                            toTeam ? TeamColour : AllColour));
+}
+
+auto MCTacticalInterface::NoteChatLine() -> void
+{
+    if (_Battle->DeckHidden || _Battle->Page != MCTacmapPage::Salvage)
+    {
+        _Battle->ChatUnread = true;
+
+        if (const std::shared_ptr<MCTacticalMap> map = TacticalMap(); map != nullptr)
+        {
+            map->BlinkChatTab();
+        }
+    }
+
+    if (SoundSystem() != nullptr)
+    {
+        SoundSystem()->PlayInterfaceSample(0x11);
+    }
+}
+
+auto MCTacticalInterface::AddSalvage(std::shared_ptr<MCGameObject> obj) -> int
+{
+    if (obj->ObjectClass != MCObjectClass::BattleMech && obj->ObjectClass != MCObjectClass::GroundVehicle &&
+        obj->IsBuilding() == 0)
+    {
+        return 0;
+    }
+
+    // A mech whose status byte is 2 isn't salvage.
+    if (static_cast<uint8_t>(obj->Status) == 2 && obj->ObjectClass == MCObjectClass::BattleMech)
+    {
+        return 0;
+    }
+
+    if (_Battle->Salvage.Contains(*obj))
+    {
+        return -1;
+    }
+
+    if (MultiPlayer() == nullptr && obj->IsBuilding() != 0)
+    {
+        SoundSystem()->PlayBettySample(2);
+    }
+
+    _Battle->Salvage.Add(obj);
+
+    if (const std::shared_ptr<MCTacticalMap> map = TacticalMap(); map != nullptr)
+    {
+        map->AddSalvageString(*obj);
+    }
+
+    return -1;
+}
+
+auto MCTacticalInterface::RemoveSalvage(const MCGameObject& obj, int refresh) -> int
+{
+    if (!_Battle->Salvage.Remove(obj))
+    {
+        return 0;
+    }
+
+    if (const std::shared_ptr<MCTacticalMap> map = TacticalMap(); refresh != 0 && map != nullptr)
+    {
+        map->RefreshSalvageList();
+    }
+
+    return -1;
 }
 
 auto MCTacticalInterface::RemoveMech(int32_t partId) -> void
@@ -386,11 +942,11 @@ auto MCTacticalInterface::RemoveMech(int32_t partId) -> void
     // The original narrowed the part id to 16 bits for this check.
     if (IsOurs(static_cast<int16_t>(partId)))
     {
-        std::shared_ptr<MCFriendlyMechIcon> icon = MechBar->GetButtonFromID(partId);
+        const std::shared_ptr<MCForceUnit> unit = _Battle->FindUnit(partId);
 
-        if (icon != nullptr)
+        if (unit != nullptr)
         {
-            if (!icon->IsPoint)
+            if (!unit->IsPoint)
             {
                 // Drop it from the selection (OB-156 fixed) and tell the mover.
                 std::erase(SelectedMovers, partId);
@@ -409,10 +965,10 @@ auto MCTacticalInterface::RemoveMech(int32_t partId) -> void
             else
             {
                 // The lance's point died: once no member is left standing, the lance goes from the selection.
-                std::shared_ptr<MCLanceIcon> lanceIcon = MechBar->GetLanceIconFromID(icon->Lance);
-                Assert(lanceIcon != nullptr, partId, " InterfaceObject.RemoveMech: NULL lanceIcon ");
-                lanceIcon->Linked = false;
-                const std::shared_ptr<MCMoverGroup> group = lanceIcon->Group.lock();
+                Assert(unit->Lance >= 0 && unit->Lance < static_cast<int32_t>(MCBattleModel::NumLances), partId,
+                       " InterfaceObject.RemoveMech: NULL lanceIcon ");
+                _Battle->SetLinked(unit->Lance, false);
+                const std::shared_ptr<MCMoverGroup> group = HomeCommander()->GetGroup(unit->Lance);
                 const bool anyStanding =
                     std::ranges::any_of(group->GetMovers(), [](const std::shared_ptr<MCMover>& member)
                                         { return member->IsDisabled() == 0; });
@@ -438,9 +994,20 @@ auto MCTacticalInterface::RemoveMech(int32_t partId) -> void
     }
 }
 
+auto MCTacticalInterface::PlaceCards() const -> void
+{
+    if (const std::shared_ptr<MCMechBar> bar = MechBar.Lock(); bar != nullptr)
+    {
+        bar->PlaceButtons(true);
+    }
+}
+
 auto MCTacticalInterface::UpdateInterface() const -> void
 {
-    MechBar->Draw();
+    if (const std::shared_ptr<MCMechBar> bar = MechBar.Lock(); bar != nullptr)
+    {
+        bar->Draw();
+    }
 }
 
 auto MCTacticalInterface::CallStrike(int32_t strikeType, std::optional<MCVector3D> position,
@@ -531,9 +1098,9 @@ auto MCTacticalInterface::SetUnit(int32_t groupId, std::span<const std::shared_p
     }
 
     // Relink every icon to its lance and mark the points.
-    for (const std::shared_ptr<MCFriendlyMechIcon>& button : MechBar->Buttons())
+    for (const std::shared_ptr<MCForceUnit>& unit : _Battle->Force)
     {
-        button->Lance = NoLance;
+        unit->Lance = NoLance;
     }
 
     for (int32_t lance = 0; lance < static_cast<int32_t>(MCMechBar::NumLances); lance++)
@@ -544,36 +1111,43 @@ auto MCTacticalInterface::SetUnit(int32_t groupId, std::span<const std::shared_p
         {
             if (member != nullptr)
             {
-                MechBar->GetButtonFromID(member->PartId)->Lance = lance;
+                _Battle->FindUnit(member->PartId)->Lance = lance;
             }
         }
 
         if (std::shared_ptr<MCMover> point = group->GetPoint(); point != nullptr)
         {
-            MechBar->GetButtonFromID(point->PartId)->IsPoint = true;
+            _Battle->FindUnit(point->PartId)->IsPoint = true;
         }
 
-        // Original behaviour: marks the lance icon of groupId each time, not that of the lance just relinked.
-        MechBar->GetLanceIconFromID(groupId)->Linked = true;
+        // Original behaviour: marks lance groupId each time, not the lance just relinked.
+        _Battle->SetLinked(groupId, true);
     }
 }
 
 auto MCTacticalInterface::SetPoint(int32_t partId, bool isPoint) const -> void
 {
-    if (std::shared_ptr<MCFriendlyMechIcon> button = MechBar->GetButtonFromID(partId); button != nullptr)
+    if (const std::shared_ptr<MCForceUnit> unit = _Battle->FindUnit(partId); unit != nullptr)
     {
-        button->IsPoint = isPoint;
+        unit->IsPoint = isPoint;
     }
 }
 
 auto MCTacticalInterface::GetMechIconFromID(int32_t partId) const -> std::shared_ptr<MCFriendlyMechIcon>
 {
-    if (std::shared_ptr<MCFriendlyMechIcon> icon = MechBar->GetButtonFromID(partId); icon != nullptr)
+    const std::shared_ptr<MCMechBar> bar = MechBar.Lock();
+
+    if (bar == nullptr)
+    {
+        return nullptr;
+    }
+
+    if (std::shared_ptr<MCFriendlyMechIcon> icon = bar->GetButtonFromID(partId); icon != nullptr)
     {
         return icon;
     }
 
-    return MechBar->GetReserveIcon(partId);
+    return bar->GetReserveIcon(partId);
 }
 
 auto MCTacticalInterface::Orders() const -> MCOrderSink&
@@ -593,7 +1167,7 @@ auto MCTacticalInterface::TagMover(MCFloatHelp& tag, MCGameObject& mover) -> voi
 
 auto MCTacticalInterface::CheatHealAll() const -> void
 {
-    ForEachLiveBarMover(*MechBar,
+    ForEachLiveBarMover(*_Battle,
                         [](MCMover& mover)
                         {
                             for (int32_t j = 0; j < mover.NumArmorLocations(); j++)
@@ -632,7 +1206,7 @@ auto MCTacticalInterface::CheatHealAll() const -> void
 
 auto MCTacticalInterface::CheatDeadEye() const -> void
 {
-    ForEachLiveBarMover(*MechBar,
+    ForEachLiveBarMover(*_Battle,
                         [](MCMover& mover)
                         {
                             if (mover.GetPilot() != nullptr)

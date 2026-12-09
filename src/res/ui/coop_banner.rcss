@@ -1,0 +1,10 @@
+/* Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and marks"): the co-op pause's banner
+   (iface/MCCoopBanner), centred at the top of the battlefield on the deck's ground and edge, in the menus' running text:
+   the host's name in their chat colour, the rest white. It lets the mouse through to the battle. */
+body { pointer-events: none; }
+div, span { pointer-events: none; }
+.place { position: absolute; top: var(--s-8); left: 0; right: 0; text-align: center; }
+.plate { display: none; padding: var(--s-4) var(--s-12); background-color: var(--c-deck);
+         border: var(--line) var(--c-deck-edge); white-space: nowrap; }
+.plate.shown { display: inline-block; }
+.who { font-weight: var(--weight-caps); }

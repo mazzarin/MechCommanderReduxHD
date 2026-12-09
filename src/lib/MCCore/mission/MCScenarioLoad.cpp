@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "mission/MCScenario.h"
 #include "gui/MCGuiChatWindow.h"
+#include "iface/MCBattleModel.h"
+#include "iface/MCTacticalInterface.h"
 #include "object/MCBuildingMarines.h"
 #include "object/MCCameraDrone.h"
 #include "platform/MCInput.h"
@@ -1108,7 +1110,7 @@ auto MCScenario::LoadTerrain(MCFitIniFile& file, std::string_view terrainName) -
     // Read from whichever block is current (the TerrainSystem block's, on the game's path).
     if (const MCFitResult<std::string> tacMapGifName = file.Read<std::string>("TacMapGifName"); tacMapGifName)
     {
-        TacticalMap()->SetRevealedBitmap(tacMapGifName->c_str());
+        TacticalInterface()->Battle().DrawRevealedPicture(tacMapGifName->c_str());
     }
 }
 
@@ -1150,6 +1152,14 @@ auto MCScenario::LoadScript(MCFitIniFile& file) -> void
 
     ScenarioScriptHandle = AblPreProcess(GamePath(MissionPath, ScenarioScript, ".abl"));
     Assert(-1 < ScenarioScriptHandle, static_cast<uint32_t>(ScenarioScriptHandle), " Bad Scenario Script ");
+
+    // Port-only (the Astra review's a4-3): a script that doesn't read stops the load, naming it, not a crash in
+    // MCAblModule::Create (the Assert above stops only a debug build).
+    if (ScenarioScriptHandle < 0)
+    {
+        Fatal(ScenarioScriptHandle, std::format(" Bad Scenario Script {} ", ScenarioScript));
+    }
+
     ScenarioBrain = MCAblModule::Create(ScenarioScriptHandle);
     // Port-only (Redux HD): a co-op host's effects kept and not sent are the last mission's.
     MCAblEffects::ForgetKept();

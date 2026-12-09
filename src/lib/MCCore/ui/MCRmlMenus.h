@@ -98,11 +98,30 @@ public:
     /// <summary>The mission's unit for that window: its pixels over the lines of the mission's screen at INTERFACE SIZE.</summary>
     static float MissionUnit(int32_t width, int32_t height);
 
-    /// <summary>The menus' layer, and the mission's.</summary>
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-menus.md, MODERN): the deck's unit for a window <paramref name="width"/> pixels wide
+    /// at the mission's unit <paramref name="missionUnit"/>: the mission's, or, where the deck's 827 units don't fit
+    /// across, the window's width over them, the whole deck drawn smaller as one.
+    /// </summary>
+    static float DeckUnit(float missionUnit, int32_t width);
+    /// <summary>The deck's width in its units: the map's 152, the cards' 621 and the tabs' 54.</summary>
+    static constexpr float DeckWidth = 827.0f;
+
+    /// <summary>The menus' layer, the mission's, and (port-only, Redux HD) the deck's, under the mission's.</summary>
     MCRmlLayer& Menus() const { return *_Menus; }
     MCRmlLayer& Mission() const { return *_Mission; }
+    MCRmlLayer& Deck() const { return *_Deck; }
+    /// <summary>
+    /// Port-only (Redux HD): whether the deck's layer narrows its unit to fit the deck's 827 units across
+    /// (<see cref="DeckUnit"/>: MODERN's deck) or keeps the mission's, a game pixel (CLASSIC's words at 1998's places):
+    /// at once, so a screen made on it next is laid out and its letters made at its unit, not again in the next frame.
+    /// </summary>
+    void SetDeckFits(bool fits);
 
-    /// <summary>Whether a remade screen shows on either layer (SDL's events go to RmlUi then).</summary>
+    /// <summary>
+    /// Whether a remade screen shows on the menus' layer or the mission's (SDL's events go to RmlUi then; the deck takes
+    /// only its own).
+    /// </summary>
     bool Showing() const { return _Menus->Showing() || _Mission->Showing(); }
 
     /// <summary>Both layers laid out again for a window of <paramref name="width"/> x <paramref name="height"/> pixels.</summary>
@@ -162,6 +181,8 @@ public:
     /// <summary>The pictures and geometry RmlUi keeps now.</summary>
     size_t TexturesKept() const;
     size_t GeometryKept() const;
+    /// <summary>Those of the pictures kept read from a file (a menu's art, a map), not made (a font's letters).</summary>
+    size_t PicturesKept() const;
 
 private:
     /// <summary>Shuts RmlUi down, its contexts with it, before the interfaces go.</summary>
@@ -174,6 +195,9 @@ private:
     std::unique_ptr<MCRmlFiles> _Files;
     std::unique_ptr<MCRmlRecorder> _Recorder;
     std::unique_ptr<MCRmlKit> _Kit;
+    std::unique_ptr<MCRmlLayer> _Deck;
+    /// <summary>Whether the deck's layer fits the deck (MODERN) or keeps the mission's unit (CLASSIC's words).</summary>
+    bool _DeckFits = true;
     std::unique_ptr<MCRmlLayer> _Mission;
     std::unique_ptr<MCRmlLayer> _Menus;
     std::function<bool()> _InputHeld;

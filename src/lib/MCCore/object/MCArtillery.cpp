@@ -13,6 +13,7 @@
 #include "lib/MCDice.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCCoopIds.h"
+#include "mission/MCCoopMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCArtilleryType.h"
@@ -29,8 +30,6 @@
 #include "object/MCSensorSystem.h"
 #include "object/MCTeam.h"
 #include "sound/MCSoundSystem.h"
-#include "terrain/MCArtilleryButton.h"
-#include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
 #include "vfx/MCVfxFunctions.h"
 
@@ -180,6 +179,9 @@ void CallArtillery(int32_t commanderId, int32_t strikeType, MCVector3D location,
                 strikesOf(*player)--;
             }
         }
+
+        // (SPEC-coop.md, "In the mission"): every game's chat names who called it.
+        MCCoopMission::SayStrike(commanderId, strikeType);
     }
 
     // A match's strikes are all of the Inner Sphere's kinds (the Clans' 4-6 become 0-2). Port-only (Redux HD; the
@@ -201,10 +203,7 @@ void CallArtillery(int32_t commanderId, int32_t strikeType, MCVector3D location,
 
     if (commander == HomeCommander() || pooled)
     {
-        for (const MCGuiHandle<MCArtilleryButton>& button : TacticalMap()->ArtilleryButtons)
-        {
-            button->Draw();
-        }
+        MCTacticalInterface::DrawSupports();
     }
 
     if (seconds != -1)

@@ -1,13 +1,17 @@
 #include "stdafx.h"
 #include "main/MCMissionGlobals.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCTacticalInterface.h"
 #include "ai/MCTacticalOrder.h"
 #include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
 #include "gui/MCGuiChatWindow.h"
+#include "gui/MCUpdateDisplay.h"
+#include "iface/MCBattleDeck.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCMechBar.h"
 #include "main/MCPrefs.h"
+#include "mission/MCCoopMission.h"
 #include "mission/MCNightLights.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
@@ -63,9 +67,9 @@ namespace
     /// <summary>Marks whether the mech bar movers draw their order lines (while a forced order is being given).</summary>
     void DrawOrderLines(MCTacticalInterface& iface, bool selectedOnly, int32_t draw)
     {
-        auto mark = [draw](std::shared_ptr<MCFriendlyMechIcon> button)
+        auto mark = [draw](const std::shared_ptr<MCForceUnit>& unit)
         {
-            const std::shared_ptr<MCBaseObject> mover = button != nullptr ? LockObject(button->Mover) : nullptr;
+            const std::shared_ptr<MCBaseObject> mover = unit != nullptr ? LockObject(unit->Mover) : nullptr;
 
             if (mover != nullptr && IsMoverClass(mover->ObjectClass))
             {
@@ -77,23 +81,16 @@ namespace
         {
             for (int32_t partId : iface.SelectedMovers)
             {
-                mark(iface.MechBar->GetButtonFromID(partId));
+                mark(iface.Battle().FindUnit(partId));
             }
 
             return;
         }
 
-        for (const std::shared_ptr<MCFriendlyMechIcon>& button : iface.MechBar->Buttons())
+        for (const std::shared_ptr<MCForceUnit>& unit : iface.Battle().Force)
         {
-            mark(button);
+            mark(unit);
         }
-    }
-
-    /// <summary>Brings up the tactical map (out of its hidden slide) on <paramref name="page"/>.</summary>
-    void ShowTacticalMapPage(MCTacmapPage page)
-    {
-        TacticalMap()->HideMe(false);
-        TacticalMap()->SetDisplayType(page);
     }
 
     /// <summary>The lance (0-3) <paramref name="key"/> names among the four bindings from <paramref name="first"/>, or -1.</summary>
@@ -203,6 +200,12 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
         TacMapShown = false;
     }
 
+    // Port-only (Redux HD): the range rings show while their key is held (iface/MCRangeRings.h).
+    if (is(MCKeyCommand::RangeRings))
+    {
+        RangeRingsHeld = true;
+    }
+
     if (Scenario() != nullptr)
     {
         if ((event.CtrlKey != 0 && (scanCode == 0x1d || scanCode == 0x11d)) || is(MCKeyCommand::ForcedOrder) ||
@@ -247,7 +250,7 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
         {
             if (tacMap != nullptr)
             {
-                ShowTacticalMapPage(MCTacmapPage::Map);
+                ShowPage(MCTacmapPage::Map);
                 TacScrollKeysHeld[static_cast<size_t>(tacScrollKey)] = true;
                 TacScrollDirection = HeldScrollDirection(TacScrollKeysHeld);
             }
@@ -260,7 +263,7 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
         {
             if (tacMap != nullptr)
             {
-                ShowTacticalMapPage(MCTacmapPage::Map);
+                ShowPage(MCTacmapPage::Map);
                 APostMessage(*tacMap, 0x1a);
             }
         }
@@ -268,7 +271,7 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
         {
             if (tacMap != nullptr)
             {
-                ShowTacticalMapPage(MCTacmapPage::Map);
+                ShowPage(MCTacmapPage::Map);
                 APostMessage(*tacMap, 0x1b);
             }
         }
@@ -276,18 +279,18 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
         {
             TacMapShown = false;
 
-            if (tacMap != nullptr)
+            if (BattleOpen())
             {
-                ShowTacticalMapPage(MCTacmapPage::Map);
+                ShowPage(MCTacmapPage::Map);
             }
         }
         else if (is(MCKeyCommand::SalvagePage))
         {
             TacMapShown = false;
 
-            if (tacMap != nullptr)
+            if (BattleOpen())
             {
-                ShowTacticalMapPage(MCTacmapPage::Salvage);
+                ShowPage(MCTacmapPage::Salvage);
             }
         }
         else if (MultiPlayer() != nullptr && is(MCKeyCommand::Chat))
@@ -297,7 +300,7 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
 
             if (tacMap != nullptr && Scenario() != nullptr && EventsToMissionResultsScreen == 0 && GameAsked == 0)
             {
-                ShowTacticalMapPage(MCTacmapPage::Salvage);
+                ShowPage(MCTacmapPage::Salvage);
                 const std::shared_ptr<MCGuiObject> chatInput = tacMap->ChatWindow->ChatInput.Lock();
 
                 if (GuiSystem().TextObject() != chatInput)
@@ -306,23 +309,43 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
                     FirstReturn = true;
                 }
             }
+
+            // Port-only (Redux HD; SPEC-menus.md, MODERN): the deck's CHAT page open, its line taking the keys.
+            else if (const std::shared_ptr<MCBattleDeck> deck = _Deck.Lock();
+                     deck != nullptr && Scenario() != nullptr && EventsToMissionResultsScreen == 0 && GameAsked == 0)
+            {
+                if (_Battle->Page != MCTacmapPage::Salvage)
+                {
+                    ShowPage(MCTacmapPage::Salvage);
+                }
+
+                deck->FocusChat();
+            }
+        }
+        else if (is(MCKeyCommand::Mark) && MCCoopMission::CanMark())
+        {
+            // Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op mark where the mouse points.
+            if (const std::optional<MCVector3D> spot = SpotUnder(MouseScreenX, MouseScreenY); spot.has_value())
+            {
+                MCCoopMission::Mark(*spot);
+            }
         }
         else if (is(MCKeyCommand::MissionPage))
         {
             TacMapShown = false;
 
-            if (tacMap != nullptr)
+            if (BattleOpen())
             {
-                ShowTacticalMapPage(MCTacmapPage::Mission);
+                ShowPage(MCTacmapPage::Mission);
             }
         }
         else if (is(MCKeyCommand::InfoPage))
         {
             TacMapShown = false;
 
-            if (tacMap != nullptr)
+            if (BattleOpen())
             {
-                ShowTacticalMapPage(MCTacmapPage::Info);
+                ShowPage(MCTacmapPage::Info);
             }
         }
         else if (is(MCKeyCommand::InterfaceSizeUp) || is(MCKeyCommand::InterfaceSizeUpAlternate) ||
@@ -359,10 +382,7 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
         else if (is(MCKeyCommand::Lights))
         {
             // Port-only (Redux HD): the selection's headlights off, or on again if all are off (mission/MCNightLights.h).
-            if (CommandParser != nullptr)
-            {
-                MCNightLights::Toggle(CommandParser->SubjectMovers());
-            }
+            ToggleLights();
         }
         else if (is(MCKeyCommand::Eject))
         {
@@ -411,28 +431,28 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
                 // Break up the selected movers' lances; a point takes its whole lance with it.
                 for (int32_t partId : SelectedMovers)
                 {
-                    std::shared_ptr<MCFriendlyMechIcon> button = MechBar->GetButtonFromID(partId);
+                    const std::shared_ptr<MCForceUnit> unit = _Battle->FindUnit(partId);
 
-                    if (button == nullptr)
+                    if (unit == nullptr)
                     {
                         continue;
                     }
 
-                    if (button->IsPoint)
+                    if (unit->IsPoint)
                     {
-                        for (const std::shared_ptr<MCFriendlyMechIcon>& other : MechBar->Buttons())
+                        for (const std::shared_ptr<MCForceUnit>& other : _Battle->Force)
                         {
-                            if (other != button && other->Lance == button->Lance)
+                            if (other != unit && other->Lance == unit->Lance)
                             {
                                 other->Lance = NoLance;
                             }
                         }
                     }
 
-                    button->Lance = NoLance;
+                    unit->Lance = NoLance;
 
                     // Port fix: the original read the group of a null mover when the button was missing.
-                    if (const auto member = std::static_pointer_cast<MCMover>(LockObject(button->Mover));
+                    if (const auto member = std::static_pointer_cast<MCMover>(LockObject(unit->Mover));
                         member != nullptr && member->Group.lock() != nullptr)
                     {
                         member->Group.lock()->Remove(*member);
@@ -445,7 +465,7 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
                     DeselectLance(SelectedLances[i].lock());
                 }
 
-                MechBar->PlaceButtons(true);
+                PlaceCards();
             }
             else if (lanceToSelect >= 0)
             {
@@ -474,9 +494,10 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
             {
                 SetMode(MCInterfaceMode::CameraFollow);
             }
-            else if (tacMap != nullptr && artillery >= 0)
+            else if (artillery >= 0)
             {
-                tacMap->ActivateArtillery(artillery, 1);
+                // Port-only (Redux HD): the controller's support, with 1998's map or none.
+                SupportKey(static_cast<size_t>(artillery), true);
             }
             else if (BunnyStrikesOn != 0 && is(MCKeyCommand::DebugStrike))
             {
@@ -509,7 +530,7 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
 
     // A key other than a lance-link key ends the hidden-cursor state of a lance link.
     if (GuiSystem().CursorHidden != 0 &&
-        GuiSystem().CursorShape == static_cast<int32_t>(MCInterfaceCursor::LinkLance) && !IsLanceLink(CurrentMode))
+        GuiSystem().CursorShape == static_cast<int32_t>(MCInterfaceCursor::LinkLance) && !IsLanceLink(_Battle->Mode))
     {
         GuiSystem().CursorHidden = false;
     }
@@ -535,6 +556,12 @@ auto MCTacticalInterface::HandleKeyUp(MCGuiEvent& event) -> void
         DrawOrderLines(*this, false, 0);
     }
 
+    // Port-only (Redux HD): the range rings go as their key comes up, whatever modifiers are held by then.
+    if (static_cast<int16_t>(key) == static_cast<int16_t>(Key(MCKeyCommand::RangeRings)))
+    {
+        RangeRingsHeld = false;
+    }
+
     // Port fix (OB-174): any key-up stopped the arrow scrolling (unless it went to a main window
     // pane); now a released scroll key drops out and the ones still held go on.
     ReleaseScrollKey(*this, key, MCKeyCommand::ScrollUp, ScrollKeysHeld);
@@ -548,7 +575,7 @@ auto MCTacticalInterface::HandleKeyUp(MCGuiEvent& event) -> void
         return;
     }
 
-    if (!IsLanceLink(CurrentMode))
+    if (!IsLanceLink(_Battle->Mode))
     {
         SetMode(MCInterfaceMode::None);
     }
@@ -566,11 +593,11 @@ auto MCTacticalInterface::HandleKeyUp(MCGuiEvent& event) -> void
             // Port-only (hotfix 0.8.1): once a press.
             TacMapShown = false;
         }
+    }
 
-        if (const int32_t artillery = ArtilleryKey(*this, key); artillery >= 0)
-        {
-            tacMap->ActivateArtillery(artillery, 0);
-        }
+    if (const int32_t artillery = ArtilleryKey(*this, key); artillery >= 0)
+    {
+        SupportKey(static_cast<size_t>(artillery), false);
     }
 
     // The lance-link keys (ctrl+F1-F4) wait for a click on the lance's point.
@@ -587,8 +614,9 @@ auto MCTacticalInterface::HandleKeyUp(MCGuiEvent& event) -> void
     }
 }
 
-auto MCTacticalInterface::ReleaseScrollKeys() -> void
+auto MCTacticalInterface::ReleaseHeldKeys() -> void
 {
+    RangeRingsHeld = false;
     ScrollKeysHeld = {};
     TacScrollKeysHeld = {};
     ScrollDirection = -1;

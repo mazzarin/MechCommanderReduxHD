@@ -204,6 +204,20 @@ namespace
     /// <summary>A piece's place in its file: where it starts, and its bytes.</summary>
     using Span = std::pair<uint64_t, uint64_t>;
 
+    /// <summary>A piece a load read: its place, and how it joins its neighbours.</summary>
+    struct NotedPiece
+    {
+        uint64_t Offset = 0;
+        uint64_t Bytes = 0;
+        MCPieceJoin Join = MCPieceJoin::AcrossGaps;
+    };
+
+    /// <summary>The watch told of every read from the disk (MCFilesAhead::WatchDiskReads; null: none).</summary>
+    std::atomic<MCFilesAhead::MCDiskReadWatch> DiskReadWatch = nullptr;
+
+    /// <summary>Whether this thread reads a list's pieces ahead (MCFilesAhead::ReadPiecesAhead's).</summary>
+    thread_local bool ReadingPiecesAhead = false;
+
     /// <summary>
     /// What the noting of the load's pieces and their reads ahead share, under Lock (see MCFilesAhead::MCFilePiece).
     /// </summary>
@@ -214,7 +228,7 @@ namespace
         std::atomic<bool> Noting = false;
         std::optional<std::thread::id> NotingThread;
         /// <summary>The pieces the noting thread read, by the path it read them through, as read.</summary>
-        std::map<std::filesystem::path, std::vector<Span>> Read;
+        std::map<std::filesystem::path, std::vector<NotedPiece>> Read;
         /// <summary>The bytes the reads ahead have read (PiecesReadBytes).</summary>
         std::atomic<uint64_t> ReadAheadBytes = 0;
         /// <summary>The thread reading pieces ahead; last, so it stops before the rest goes.</summary>
@@ -228,29 +242,39 @@ namespace
     }
 
     /// <summary>
-    /// <paramref name="spans"/> in order, those that overlap, meet or lie within MCDiskFile::RunGapBytes of each other
-    /// joined (one read takes both across the gap: SPEC-first-use.md's rule), those of no bytes left out.
+    /// <paramref name="pieces"/> in order, those that overlap or meet joined, and those within MCDiskFile::RunGapBytes of
+    /// each other too (one read takes both across the gap: SPEC-first-use.md's rule) unless either side of the gap is a
+    /// table's (MCPieceJoin::Meeting: the gap is its packets, the original's pictures); those of no bytes left out.
     /// </summary>
-    std::vector<Span> Joined(std::vector<Span> spans)
+    std::vector<Span> Joined(std::vector<NotedPiece> pieces)
     {
-        std::ranges::sort(spans);
+        std::ranges::sort(pieces, {}, [](const NotedPiece& piece) { return Span(piece.Offset, piece.Bytes); });
         std::vector<Span> joined;
+        // Whether the last joined piece ends with a table's bytes.
+        bool endsWithTable = false;
 
-        for (const auto& [offset, bytes] : spans)
+        for (const NotedPiece& piece : pieces)
         {
-            if (bytes == 0)
+            if (piece.Bytes == 0)
             {
                 continue;
             }
 
-            if (!joined.empty() && offset <= joined.back().first + joined.back().second + MCDiskFile::RunGapBytes)
+            const bool table = piece.Join == MCPieceJoin::Meeting;
+            const uint64_t end = piece.Offset + piece.Bytes;
+            const uint64_t gap = endsWithTable || table ? 0 : MCDiskFile::RunGapBytes;
+
+            if (!joined.empty() && piece.Offset <= joined.back().first + joined.back().second + gap)
             {
                 Span& last = joined.back();
-                last.second = std::max(last.first + last.second, offset + bytes) - last.first;
+                const uint64_t lastEnd = last.first + last.second;
+                endsWithTable = end > lastEnd ? table : endsWithTable || (end == lastEnd && table);
+                last.second = std::max(lastEnd, end) - last.first;
             }
             else
             {
-                joined.emplace_back(offset, bytes);
+                joined.emplace_back(piece.Offset, piece.Bytes);
+                endsWithTable = table;
             }
         }
 
@@ -563,11 +587,21 @@ void MCFilesAhead::StopNotingPieces()
     pieces.Noting = false;
 }
 
-void MCFilesAhead::ReadFromDisk(const std::filesystem::path& path, uint64_t offset, uint64_t bytes)
+void MCFilesAhead::ReadFromDisk(const std::filesystem::path& path, uint64_t offset, uint64_t bytes, MCPieceJoin join)
 {
+    if (bytes == 0)
+    {
+        return;
+    }
+
+    if (const MCDiskReadWatch watch = DiskReadWatch.load(std::memory_order_acquire); watch != nullptr)
+    {
+        watch(path, offset, bytes, ReadingPiecesAhead);
+    }
+
     PieceState& pieces = ThePieces();
 
-    if (!pieces.Noting.load(std::memory_order_relaxed) || bytes == 0)
+    if (!pieces.Noting.load(std::memory_order_relaxed))
     {
         return;
     }
@@ -576,13 +610,18 @@ void MCFilesAhead::ReadFromDisk(const std::filesystem::path& path, uint64_t offs
 
     if (pieces.NotingThread == std::this_thread::get_id())
     {
-        pieces.Read[path].emplace_back(offset, bytes);
+        pieces.Read[path].push_back(NotedPiece{.Offset = offset, .Bytes = bytes, .Join = join});
     }
+}
+
+void MCFilesAhead::WatchDiskReads(MCDiskReadWatch watch)
+{
+    DiskReadWatch.store(watch, std::memory_order_release);
 }
 
 std::vector<MCFilesAhead::MCFilePiece> MCFilesAhead::NotedPieces()
 {
-    std::map<std::filesystem::path, std::vector<Span>> read;
+    std::map<std::filesystem::path, std::vector<NotedPiece>> read;
 
     {
         PieceState& pieces = ThePieces();
@@ -592,13 +631,13 @@ std::vector<MCFilesAhead::MCFilePiece> MCFilesAhead::NotedPieces()
 
     // By name: two spellings of one file's path (a slash's way, a folder's case) are one file's pieces.
     const std::filesystem::path& root = MCFileSystem::GameRoot();
-    std::map<std::string, std::vector<Span>> named;
+    std::map<std::string, std::vector<NotedPiece>> named;
 
     for (auto& [path, spans] : read)
     {
         if (const std::optional<std::string> file = InGameFolder(path, root); file.has_value())
         {
-            std::vector<Span>& into = named[*file];
+            std::vector<NotedPiece>& into = named[*file];
             into.insert(into.end(), spans.begin(), spans.end());
         }
     }
@@ -628,6 +667,8 @@ void MCFilesAhead::ReadPiecesAhead(std::vector<MCFilePiece> pieces)
     ThePieces().Reader = std::jthread(
         [root = MCFileSystem::GameRoot(), pieces = std::move(pieces)](const std::stop_token& stop)
         {
+            ReadingPiecesAhead = true;
+
             try
             {
                 std::vector<uint8_t> buffer(MCDiskFile::RunMostBytes);

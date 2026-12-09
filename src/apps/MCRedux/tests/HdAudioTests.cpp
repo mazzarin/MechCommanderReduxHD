@@ -476,6 +476,32 @@ TEST_CASE("music: a track's loose FLAC plays in place of its WAV, as a fan campa
     CHECK_EQ(first(hd), uint8_t{0});
 }
 
+/// <summary>
+/// Port fix (the Astra review's a3-5): a track's FLAC alone (no WAV of its name) opens to play as its stream does when
+/// whole; cut short, the opening says why instead of stopping the game, so its play skips it (MCSoundSystem).
+/// </summary>
+TEST_CASE("music: a track's FLAC alone opens to play when whole, and says why not when cut short")
+{
+    Fixture fixture;
+    const std::string wave = (fixture.Root / "MUSIC48.WAV").string();
+    const std::filesystem::path flac = fixture.Root / "MUSIC48.flac";
+    constexpr uint32_t FlacRate = 48000;
+    Write(flac, Flac());
+    {
+        const std::expected<std::shared_ptr<MCSoundResource>, std::string> whole = MCSoundResource::OpenToPlay(wave);
+        REQUIRE(whole.has_value());
+        CHECK_EQ((*whole)->Format.nSamplesPerSec, FlacRate);
+        CHECK_EQ((*whole)->DurationMs, uint32_t{20});
+    }
+
+    auto cut = Flac();
+    cut.resize(cut.size() - 3);
+    Write(flac, cut);
+    const std::expected<std::shared_ptr<MCSoundResource>, std::string> refused = MCSoundResource::OpenToPlay(wave);
+    REQUIRE(!refused.has_value());
+    CHECK_EQ(refused.error(), std::format("Could not open Music File {}", wave));
+}
+
 TEST_CASE("HD audio: a music track's end is checked once a file, ahead as the sounds are prepared")
 {
     Fixture fixture;

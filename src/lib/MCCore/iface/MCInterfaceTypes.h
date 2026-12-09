@@ -1,6 +1,27 @@
 #pragma once
 
 /// <summary>
+/// Port-only (Redux HD): the battle's interface style (SPEC-menus.md). CLASSIC makes 1998's: the tactical map, the mech
+/// bar and its cards; MODERN makes none of them. Both read the battle model (MCBattleModel), and the controller
+/// (MCTacticalInterface) applies the rules for both.
+/// </summary>
+enum class MCInterfaceStyle : uint8_t
+{
+    Classic,
+    Modern,
+};
+
+/// <summary>
+/// Port-only (Redux HD): PREFS "InterfaceStyle", INTERFACE STYLE on DISPLAY: the battle's interface and the room's,
+/// briefing's, PURCHASING's and MECH BAY's, 0 CLASSIC (1998's, the original's game) or 1 MODERN (the personal build's).
+/// main/MCHdSettings.cpp's table reads and writes it; the battle follows it at once (MCTacticalInterface).
+/// </summary>
+extern int GInterfaceStyle;
+
+/// <summary>Port-only (Redux HD): the interface style the player picked (<see cref="GInterfaceStyle"/>).</summary>
+MCInterfaceStyle InterfaceStyle();
+
+/// <summary>
 /// The command the player's next click gives: the tactical interface's mode, which the keys and the command palette's
 /// buttons choose. The original's <c>IntMode</c>; its enumerator names were lost, so these come from what each mode
 /// does (and the palette's help strings 0x8a..0x90).
@@ -298,10 +319,17 @@ enum class MCKeyCommand : int32_t
     InterfaceSizeDownAlternate = 80,
     /// <summary>Port-only (Redux HD), N: the selection's headlights off, or on again (mission/MCNightLights.h).</summary>
     Lights = 81,
+    /// <summary>Port-only (Redux HD), V held: the selection's weapons' ranges as rings (iface/MCRangeRings.h).</summary>
+    RangeRings = 82,
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md), X in a co-op mission: a mark where the mouse points, on the
+    /// minimap or the battlefield, on every player's minimap (mission/MCCoopMission.h).
+    /// </summary>
+    Mark = 83,
 };
 
 /// <summary>How many key binding slots there are: the original's 77, then the port's.</summary>
-inline constexpr size_t NumKeyCommands = 82;
+inline constexpr size_t NumKeyCommands = 84;
 
 /// <summary>The modifier bits of a key binding: the key code is in bits 0-15.</summary>
 inline constexpr uint32_t KeyShift = 0x10000;
@@ -313,3 +341,18 @@ inline constexpr int32_t NoLance = 5;
 
 /// <summary>Each lance's colour (0-3), then no lance's (index <see cref="NoLance"/>).</summary>
 inline constexpr std::array<uint8_t, 8> LanceColors = {0xee, 0xe5, 0x0e, 0xb5, 0x12, 0x00, 0x00, 0x00};
+
+/// <summary>
+/// The deck's page: what CLASSIC's MFD (the tactical map) shows, and MODERN's band (MCBattleModel::Page).
+/// </summary>
+enum class MCTacmapPage : int32_t
+{
+    /// <summary>The map.</summary>
+    Map = 0,
+    /// <summary>The selected unit's data.</summary>
+    Info = 1,
+    /// <summary>The mission objectives.</summary>
+    Mission = 2,
+    /// <summary>The salvage list, or the chat window in multiplayer.</summary>
+    Salvage = 3
+};

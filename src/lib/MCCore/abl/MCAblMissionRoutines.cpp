@@ -10,6 +10,7 @@
 #include "lib/MCFile.h"
 #include "lib/MCFrameOfRef.h"
 #include "lib/MCVector2D.h"
+#include "main/MCPreviewMap.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCArtillery.h"
@@ -498,7 +499,10 @@ auto ExecHbAddStrikes(MCAblRuntime& abl) -> void
 
 auto ExecHbIsServer(MCAblRuntime& abl) -> MCAblTypeId
 {
-    abl.PushInteger(MultiPlayer() && MultiPlayer()->IsServer ? 1 : 0);
+    // Port-only (Redux HD): a match map's preview is its match's one game, so its server: the script's server part (its
+    // structures, lookouts and units coming in at a time) runs there as in the match, its events handled at once.
+    const bool server = (MultiPlayer() && MultiPlayer()->IsServer) || MCPreviewMap::Running();
+    abl.PushInteger(server ? 1 : 0);
     abl.GetCodeToken();
     return MCAblTypeId::Boolean;
 }

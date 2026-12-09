@@ -5,6 +5,7 @@
 #include "camera/MCCamera.h"
 #include "engine/MCByteFlag.h"
 #include "gui/MCGuiSystem.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
@@ -23,6 +24,7 @@
 #include "terrain/MCGroundMesh.h"
 #include "terrain/MCMapBlockManager.h"
 #include "terrain/MCTacticalMap.h"
+#include "terrain/MCTacticalMapLayout.h"
 #include "terrain/MCTerrainTiles.h"
 #include "camera/MCViewWindow.h"
 
@@ -162,6 +164,41 @@ auto MCTerrain::Unload() -> void
     ClanVisibleBits.reset();
     RenegadesVisibleBits.reset();
     CloseGuiObject(TacticalMap);
+
+    // The fog after its view (its pixels were the visible bits').
+    if (const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface(); tactical != nullptr)
+    {
+        tactical->DropModern();
+        tactical->DropClassicWords();
+        tactical->Battle().CloseMinimap();
+        tactical->Battle().CloseFog();
+    }
+}
+
+auto MCTerrain::MakeTacticalMap() -> std::expected<void, std::string>
+{
+    const std::expected<MCGuiHandle<MCTacticalMap>, int32_t> map = ScreenWindow()->TryCreateChild<MCTacticalMap>(
+        [this](MCTacticalMap& made)
+        {
+            // Stored first: the map's Init reaches itself through TacticalMap().
+            TacticalMap = made.WeakAs<MCTacticalMap>();
+            return made.Init(0, 0);
+        });
+
+    if (!map.has_value())
+    {
+        return std::unexpected(std::format("could not build the tactical map ({})", map.error()));
+    }
+
+    TacticalMap = *map;
+    TacticalMap->RefreshPage();
+    return {};
+}
+
+auto MCTerrain::DropTacticalMap() -> void
+{
+    CloseGuiObject(TacticalMap);
+    TacticalMap = {};
 }
 
 auto MCTerrain::SetGeometry(int32_t verticesBlockSide, int32_t blocksMapSide, float metersPerVertex,
@@ -334,21 +371,31 @@ auto MCTerrain::Load(std::string_view fileName) -> std::expected<void, std::stri
 
     ObjectBlocks = std::move(*objectBlocks);
 
-    const std::expected<MCGuiHandle<MCTacticalMap>, int32_t> map = ScreenWindow()->TryCreateChild<MCTacticalMap>(
-        [this](MCTacticalMap& made)
-        {
-            // Stored first: the map's Init reaches itself through TacticalMap().
-            TacticalMap = made.WeakAs<MCTacticalMap>();
-            return made.Init(0, 0);
-        });
+    // The fog of war, the battle model's: a port whose pixels are the home side's visible bits, the objectives' areas
+    // drawn as big as the tactical map's first zoom draws them, whichever style shows it.
+    const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface();
+    const int32_t mapVertexSide = VerticesBlockSide * BlocksMapSide;
+    tactical->Battle().OpenFog(mapVertexSide, MCTacmapLayout::MapDiagonalMeters(mapVertexSide, MetersPerVertex) *
+                                                  MCTacmapLayout::DiagonalToPixels);
+    tactical->Battle().StartDeck();
+    // The minimap, both styles': the map picture, its zoom and scroll.
+    tactical->Battle().OpenMinimap();
 
-    if (!map.has_value())
+    // 1998's tactical map, CLASSIC's only; MODERN's deck.
+    if (tactical->Style() == MCInterfaceStyle::Classic)
     {
-        return std::unexpected("could not build the tactical map");
+        if (std::expected<void, std::string> made = MakeTacticalMap(); !made.has_value())
+        {
+            return made;
+        }
+
+        tactical->MakeClassicWords();
+    }
+    else
+    {
+        tactical->MakeModern();
     }
 
-    TacticalMap = *map;
-    TacticalMap->RefreshPage();
     terrainFile.Close();
     SetTopLeftElevation(MapTopLeft3d100.Z);
     return {};

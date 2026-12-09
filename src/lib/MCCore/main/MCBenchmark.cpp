@@ -7,6 +7,7 @@
 #include "gui/MCGuiSmackerWindow.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCUpdateDisplay.h"
+#include "iface/MCInterfaceTypes.h"
 #include "lib/MCVector3D.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCDeploy.h"
@@ -58,6 +59,8 @@ namespace
     constexpr std::array<std::string_view, 3> Times{"day", "dusk", "night"};
     constexpr std::string_view HdWord = "hd";
     constexpr std::string_view OriginalWord = "original";
+    constexpr std::string_view ClassicWord = "classic";
+    constexpr std::string_view ModernWord = "modern";
 
     /// <summary>Where a run is.</summary>
     enum class MCPhase : uint8_t
@@ -876,7 +879,8 @@ namespace MCBenchmark
 {
     std::string MCVariant::Name() const
     {
-        return std::format("{}-{}-{}", Weather, Time, Hd ? HdWord : OriginalWord);
+        const std::string look = std::format("{}-{}-{}", Weather, Time, Hd ? HdWord : OriginalWord);
+        return Interface.has_value() ? std::format("{}-{}", look, *Interface) : look;
     }
 
     std::expected<MCVariant, std::string> ReadVariant(std::string_view words)
@@ -885,6 +889,7 @@ namespace MCBenchmark
         bool weatherGiven = false;
         bool timeGiven = false;
         bool lookGiven = false;
+        bool interfaceGiven = false;
 
         for (const auto part : std::views::split(words, ','))
         {
@@ -917,11 +922,17 @@ namespace MCBenchmark
                 kind = "look";
                 variant.Hd = word == HdWord;
             }
+            else if (word == ClassicWord || word == ModernWord)
+            {
+                given = interfaceGiven;
+                kind = "interface";
+                variant.Interface = word;
+            }
             else
             {
                 return std::unexpected(std::format(
                     "-benchmark: \"{}\" isn't a weather (clear, rain, downpour, lightsnow, snow, blizzard), a time of "
-                    "day (day, dusk, night) or a look (hd, original)",
+                    "day (day, dusk, night), a look (hd, original) or an interface (classic, modern)",
                     word));
             }
 
@@ -997,6 +1008,12 @@ namespace MCBenchmark
 
         braking.Value.get() = MCHdSettings::Default(braking);
         GHdWeather = MCWeather::SettingOf(*MCWeather::Named(variant->Weather));
+
+        if (variant->Interface.has_value())
+        {
+            GInterfaceStyle = std::to_underlying(*variant->Interface == ModernWord ? MCInterfaceStyle::Modern
+                                                                                   : MCInterfaceStyle::Classic);
+        }
 
         if (const MCTimeOfDay time = *MCSceneLights::TimeOfDayNamed(variant->Time); time != MCTimeOfDay::Day)
         {

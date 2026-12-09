@@ -1,5 +1,7 @@
 #pragma once
 
+#include "lib/MCDiskFile.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -114,15 +116,27 @@ namespace MCFilesAhead
 
     /// <summary>
     /// MCDiskFile's word that it read <paramref name="bytes"/> at <paramref name="offset"/> of <paramref name="path"/>
-    /// from the disk: noted while the calling thread notes pieces.
+    /// from the disk, its piece joining its neighbours as <paramref name="join"/> says: noted while the calling thread
+    /// notes pieces, and told to the watch (<see cref="WatchDiskReads"/>) from any thread.
     /// </summary>
-    void ReadFromDisk(const std::filesystem::path& path, uint64_t offset, uint64_t bytes);
+    void ReadFromDisk(const std::filesystem::path& path, uint64_t offset, uint64_t bytes, MCPieceJoin join);
 
     /// <summary>
     /// The pieces noted (see <see cref="StartNotingPieces"/>) of the game folder's files, each file's in order, those
-    /// that meet or lie within MCDiskFile::RunGapBytes of each other joined; the files by name.
+    /// that meet or overlap joined, and those within MCDiskFile::RunGapBytes of each other too unless either is a
+    /// table's (MCPieceJoin::Meeting: a read ahead never reads its neighbours, the original's pictures); the files by
+    /// name.
     /// </summary>
     std::vector<MCFilePiece> NotedPieces();
+
+    /// <summary>
+    /// Port-only, for test runs alone (MCHdArt::GuardOriginalReads): told of each read from the disk, on the thread that
+    /// read it: the file, where its bytes lie, and whether a list's read ahead read them (<see cref="ReadPiecesAhead"/>).
+    /// </summary>
+    using MCDiskReadWatch = void (*)(const std::filesystem::path& path, uint64_t offset, uint64_t bytes, bool ahead);
+
+    /// <summary>Sets the watch every read from the disk is told to from now on (null: none).</summary>
+    void WatchDiskReads(MCDiskReadWatch watch);
 
     /// <summary>
     /// Starts reading <paramref name="pieces"/> of the game folder's files on a thread of its own, one read at a time of

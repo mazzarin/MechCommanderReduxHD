@@ -37,6 +37,7 @@
 #include "main/MCTelemetry.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCCoopIds.h"
+#include "mission/MCCoopMission.h"
 #include "mission/MCMission.h"
 #include "mission/MCNightLights.h"
 #include "mission/MCScenario.h"
@@ -1577,6 +1578,54 @@ void HandleAppCoopSeatState(uint32_t fromID, std::span<const uint8_t> msg)
     }
 }
 
+void HandleAppCoopPause(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    if (msg.size() < sizeof(MCMPLongMessage))
+    {
+        Dropped("a co-op pause shorter than its value", fromID);
+        return;
+    }
+
+    const int32_t value = ReadLinkupMessage<MCMPLongMessage>(msg).Value;
+
+    if (value != 0 && value != 1)
+    {
+        Dropped(std::format("a co-op pause of value {}", value), fromID);
+        return;
+    }
+
+    if (!InMultiplayerMission() || Game().IsServer || !MCCoopIds::InForce())
+    {
+        Dropped("a co-op pause outside a co-op guest's mission", fromID);
+        return;
+    }
+
+    MCCoopMission::TakePause(fromID, value == 1);
+}
+
+void HandleAppCoopMark(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    if (msg.size() < sizeof(MCMPCoopMarkMessage))
+    {
+        Dropped("a co-op mark shorter than its spot", fromID);
+        return;
+    }
+
+    const auto mark = ReadLinkupMessage<MCMPCoopMarkMessage>(msg);
+    const MCVector3D spot(mark.X, mark.Y, 0.0f);
+
+    if (!InMultiplayerMission() || !MCCoopIds::InForce() || !OnMap(spot))
+    {
+        Dropped("a co-op mark off the map or outside a co-op mission", fromID);
+        return;
+    }
+
+    if (!MCCoopMission::TakeMark(fromID, spot))
+    {
+        Dropped("a co-op mark from a player with no seat", fromID);
+    }
+}
+
 void HandleAppCoopUnits(uint32_t fromID, std::span<const uint8_t> msg)
 {
     const std::optional<std::vector<MCCoopUnitState>> units = MCReadCoopUnits(msg);
@@ -2206,6 +2255,7 @@ namespace
             case MCMPMessageType::CoopUnits:
             case MCMPMessageType::CoopSeats:
             case MCMPMessageType::CoopSeatState:
+            case MCMPMessageType::CoopPause:
             case MCMPMessageType::MoverCriticalHitUpdate:
             case MCMPMessageType::WeaponHitUpdate:
             case MCMPMessageType::WorldStateUpdate:
@@ -2485,6 +2535,18 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
             break;
         }
 
+        case MCMPMessageType::CoopPause:
+        {
+            HandleAppCoopPause(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopMark:
+        {
+            HandleAppCoopMark(fromID, bytes);
+            break;
+        }
+
         case MCMPMessageType::MoverCriticalHitUpdate:
         {
             HandleAppMoverCriticalHitUpdate(fromID, bytes);
@@ -2684,10 +2746,12 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
 
         case MCMPMessageType::RematchChoice:
         {
-            // Port-only (Redux HD; SPEC-rematch.md): a player's choice on its results (network/MCRematch.h).
+            // Port-only (Redux HD; SPEC-rematch.md): a player's choice on its results (network/MCRematch.h); a REMATCH
+            // seated at once in a guest's room on the next session.
             if (bytes.size() >= sizeof(MCMPLongMessage))
             {
                 MCRematch::Heard(fromID, ReadLinkupMessage<MCMPLongMessage>(bytes).Value);
+                MCRoomEnd::SeatArrivals();
             }
 
             break;
@@ -2730,11 +2794,12 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
                 GlobalLog()->Room.GuestSeatsInPlace(fromID);
             }
 
-            // Port-only (SPEC-rematch.md): a match's player whose room opens chose REMATCH.
+            // Port-only (SPEC-rematch.md): a match's player whose room opens chose REMATCH, and a guest's room seats it.
             MCRematch::RoomOpenedBy(fromID);
             // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op guest back in
             // its room after its host's NEXT MISSION.
             MCRoomEnd::RoomOpenedBy(fromID);
+            MCRoomEnd::SeatArrivals();
 
             break;
         }

@@ -9,6 +9,21 @@
 #include <span>
 #include <vector>
 
+/// <summary>
+/// Port-only (SPEC-memory.md's "From the briefing"): how a piece of a file a load read joins its neighbours in the
+/// load's list (MCFilesAhead::NotedPieces), which its next briefing reads ahead.
+/// </summary>
+enum class MCPieceJoin : uint8_t
+{
+    /// <summary>Across a gap of up to MCDiskFile::RunGapBytes too: one read takes both (SPEC-first-use.md's rule).</summary>
+    AcrossGaps,
+    /// <summary>
+    /// Only a neighbour it meets or overlaps: a packet file's table (MCDiskFile::ReadExactAt), whose neighbours are its
+    /// packets, which the load may never read: the original's pictures, which a version 2 HD pack draws in their place.
+    /// </summary>
+    Meeting
+};
+
 /// <summary>How an <see cref="MCDiskFile"/> is opened.</summary>
 enum class MCDiskFileMode : uint8_t
 {
@@ -85,6 +100,15 @@ public:
     /// <returns>The number of bytes read (fewer at the file's end).</returns>
     size_t ReadAt(uint32_t offset, std::span<uint8_t> buffer);
 
+    /// <summary>
+    /// Port-only: reads <paramref name="buffer"/>'s size at <paramref name="offset"/> and no byte around it: from a
+    /// buffered file's buffer when it holds them all, else one read of exactly those bytes, the buffer left as it was
+    /// (never a fill around them). A load's list keeps the piece apart from its neighbours (MCPieceJoin::Meeting): a
+    /// packet file's table, whose neighbours are its packets. The position follows it.
+    /// </summary>
+    /// <returns>The number of bytes read (fewer at the file's end).</returns>
+    size_t ReadExactAt(uint32_t offset, std::span<uint8_t> buffer);
+
     /// <summary>Writes <paramref name="data"/> at the current position, advancing it.</summary>
     /// <returns>The number of bytes written.</returns>
     size_t Write(std::span<const uint8_t> data);
@@ -106,8 +130,11 @@ public:
 private:
     MCDiskFile() = default;
 
-    /// <summary>One call (more only past a call's most) reading <paramref name="buffer"/>'s size at <paramref name="offset"/>.</summary>
-    size_t ReadDirect(uint32_t offset, std::span<uint8_t> buffer) const;
+    /// <summary>
+    /// One call (more only past a call's most) reading <paramref name="buffer"/>'s size at <paramref name="offset"/>,
+    /// noted for a load's list as <paramref name="join"/> says.
+    /// </summary>
+    size_t ReadDirect(uint32_t offset, std::span<uint8_t> buffer, MCPieceJoin join = MCPieceJoin::AcrossGaps) const;
 
     /// <summary>A buffered file's read: from the buffer, filled as the remarks say when it lacks the bytes.</summary>
     size_t ReadBuffered(uint32_t offset, std::span<uint8_t> buffer);

@@ -89,6 +89,51 @@ namespace
         wave.resize(wave.size() + dataBytes, 0);
         return wave;
     }
+
+    /// <summary>FILETIME's tick: 100 ns.</summary>
+    using FileTimeTicks = std::chrono::duration<int64_t, std::ratio<1, 10000000>>;
+
+    /// <summary>The real clock's local time less its UTC time, to the nearest minute.</summary>
+    std::chrono::minutes ClockOffset()
+    {
+        MCSystemClock clock;
+        const auto utc = static_cast<int64_t>(clock.UtcFileTime());
+        const auto local = static_cast<int64_t>(clock.LocalFileTime());
+        return std::chrono::round<std::chrono::minutes>(FileTimeTicks(local - utc));
+    }
+
+    /// <summary>
+    /// The C library's UTC offset now, found another way than the clock finds it: now's UTC wall time, read back by
+    /// mktime as a local time (with now's daylight saving), falls the offset before now.
+    /// </summary>
+    std::chrono::minutes LibraryOffset()
+    {
+        const std::time_t now = std::time(nullptr);
+        std::tm utc{};
+        std::tm local{};
+#ifdef _WIN32
+        REQUIRE(gmtime_s(&utc, &now) == 0 && localtime_s(&local, &now) == 0);
+#else
+        REQUIRE(gmtime_r(&now, &utc) != nullptr && localtime_r(&now, &local) != nullptr);
+#endif
+        utc.tm_isdst = local.tm_isdst;
+        const std::time_t utcReadAsLocal = std::mktime(&utc);
+        REQUIRE(utcReadAsLocal != static_cast<std::time_t>(-1));
+        return std::chrono::round<std::chrono::minutes>(std::chrono::seconds(now - utcReadAsLocal));
+    }
+
+    /// <summary>Sets this process's time zone to <paramref name="tz"/> (a TZ value); whether it was set.</summary>
+    bool SetTimeZone(const char* tz)
+    {
+#ifdef _WIN32
+        const bool set = _putenv_s("TZ", tz) == 0;
+        _tzset();
+#else
+        const bool set = setenv("TZ", tz, 1) == 0;
+        tzset();
+#endif
+        return set;
+    }
 }
 
 /// <summary>A test context's services replace the current ones, the rest come from below, and the scope restores.</summary>
@@ -193,6 +238,40 @@ TEST_CASE("services: the manual clock moves only when the test moves it")
     clock.Presented();
     clock.Presented();
     CHECK_EQ(clock.Nanoseconds(), 1500000000ull + 1000000000ull / 60);
+}
+
+/// <summary>
+/// The real clock's local time is the C library's, in the machine's own zone. What crashed the campaign screen on
+/// Windows, std::chrono::current_zone() throwing on a zone ICU has no name for, can't be made in a test: it needs the
+/// machine's zone changed. The clock no longer asks it.
+/// </summary>
+TEST_CASE("services: the real clock's local time is the C library's")
+{
+    CHECK_EQ(ClockOffset().count(), LibraryOffset().count());
+}
+
+/// <summary>
+/// The real clock keeps a zone's half hour, east and west of Greenwich (India, Newfoundland without its summer time),
+/// set in TZ as POSIX and the Windows CRT both read it. Its own process: the zone is the process's.
+/// </summary>
+TEST_CASE_ISOLATED("services: the real clock's local time keeps a zone's half hour, east and west")
+{
+    using namespace std::chrono_literals;
+
+    struct Zone
+    {
+        const char* Tz;
+        std::chrono::minutes Offset;
+    };
+
+    const std::array zones{Zone{"IST-5:30", 5h + 30min}, Zone{"NST3:30", -(3h + 30min)}};
+
+    for (const Zone& zone : zones)
+    {
+        REQUIRE(SetTimeZone(zone.Tz));
+        CHECK_EQ(LibraryOffset().count(), zone.Offset.count());
+        CHECK_EQ(ClockOffset().count(), zone.Offset.count());
+    }
 }
 
 /// <summary>The memory source finds files as the game spells them, with user files over the install's.</summary>

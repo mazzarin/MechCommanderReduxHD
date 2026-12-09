@@ -5,6 +5,7 @@
 #include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
 #include "camera/MCViewWindow.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCOrderSink.h"
@@ -16,18 +17,9 @@
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
 #include "sound/MCSoundSystem.h"
-#include "terrain/MCArtilleryButton.h"
-#include "terrain/MCTacticalMap.h"
 
 namespace
 {
-    /// <summary>Brings up the tactical map (out of its hidden slide) on <paramref name="page"/>.</summary>
-    void ShowTacticalMapPage(MCTacmapPage page)
-    {
-        TacticalMap()->HideMe(false);
-        TacticalMap()->SetDisplayType(page);
-    }
-
     /// <summary>Whether the tactical map may show <paramref name="object"/>'s data: a revealed non-elemental mover.</summary>
     bool CanShowInfo(MCGameObject& object)
     {
@@ -122,10 +114,9 @@ auto MCTacticalInterface::QueueForcedOrder(MCTacticalOrder& order) -> void
 
         for (size_t i = 0; i < SelectedMovers.size(); i++)
         {
-            if (std::shared_ptr<MCFriendlyMechIcon> button = MechBar->GetButtonFromID(SelectedMovers[i]);
-                button != nullptr)
+            if (const std::shared_ptr<MCForceUnit> unit = _Battle->FindUnit(SelectedMovers[i]); unit != nullptr)
             {
-                moverParts[i] = button->PartId;
+                moverParts[i] = unit->PartId;
             }
         }
 
@@ -134,14 +125,14 @@ auto MCTacticalInterface::QueueForcedOrder(MCTacticalOrder& order) -> void
 
     for (int32_t partId : SelectedMovers)
     {
-        std::shared_ptr<MCFriendlyMechIcon> button = MechBar->GetButtonFromID(partId);
+        const std::shared_ptr<MCForceUnit> unit = _Battle->FindUnit(partId);
 
-        if (button == nullptr)
+        if (unit == nullptr)
         {
             continue;
         }
 
-        const std::shared_ptr<MCBaseObject> object = LockObject(button->Mover);
+        const std::shared_ptr<MCBaseObject> object = LockObject(unit->Mover);
 
         if (object == nullptr || !IsMoverClass(object->ObjectClass))
         {
@@ -219,7 +210,7 @@ auto MCTacticalInterface::HandleMouse(MCGuiEvent& event) -> void
                 forcedOrder.MoveParams.WayPath.Mode[0] = static_cast<uint8_t>(ForcedOrder);
                 forcedOrder.MoveParams.Wait = 0;
 
-                if (CurrentMode == MCInterfaceMode::LayMines)
+                if (_Battle->Mode == MCInterfaceMode::LayMines)
                 {
                     forcedOrder.MoveParams.Mode = 1;
                 }
@@ -268,9 +259,9 @@ auto MCTacticalInterface::HandleMouse(MCGuiEvent& event) -> void
                 const auto top = static_cast<int32_t>(std::min(box[1], box[3]));
                 const auto bottom = static_cast<int32_t>(box[3] < box[1] ? box[1] : box[3]);
 
-                for (const std::shared_ptr<MCFriendlyMechIcon>& button : MechBar->Buttons())
+                for (const std::shared_ptr<MCForceUnit>& unit : _Battle->Force)
                 {
-                    const std::shared_ptr<MCBaseObject> member = LockObject(button->Mover);
+                    const std::shared_ptr<MCBaseObject> member = LockObject(unit->Mover);
 
                     if (member == nullptr || member->GetAppearance() == nullptr)
                     {
@@ -288,8 +279,8 @@ auto MCTacticalInterface::HandleMouse(MCGuiEvent& event) -> void
 
                     if (x >= left && x < right && y >= top && y < bottom)
                     {
-                        SelectMech(button->PartId);
-                        CommandParser->AddSubject(button->PartId);
+                        SelectMech(unit->PartId);
+                        CommandParser->AddSubject(unit->PartId);
                     }
                 }
 
@@ -299,7 +290,7 @@ auto MCTacticalInterface::HandleMouse(MCGuiEvent& event) -> void
                 dragWindow->SelectionBox[2] = 0.0f;
                 DragTarget.reset();
 
-                if (IsLanceLink(CurrentMode))
+                if (IsLanceLink(_Battle->Mode))
                 {
                     SetMode(MCInterfaceMode::None);
                     GuiSystem().CursorHidden = false;
@@ -311,7 +302,7 @@ auto MCTacticalInterface::HandleMouse(MCGuiEvent& event) -> void
 
             const std::shared_ptr<MCCamera> camera = target != nullptr ? target->GetCamera() : nullptr;
 
-            if (CurrentMode == MCInterfaceMode::DebugStrike && camera != nullptr)
+            if (_Battle->Mode == MCInterfaceMode::DebugStrike && camera != nullptr)
             {
                 // The debug "bunny" strike: a large strike where the player clicked.
                 const MCVector2D screenPos = MCWindowPoint(*target, event.X, event.Y);
@@ -320,10 +311,7 @@ auto MCTacticalInterface::HandleMouse(MCGuiEvent& event) -> void
                 HomeCommander()->SetNumLargeStrikes(HomeCommander()->NumLargeStrikes + 1);
                 CallArtillery(HomeCommander()->Id, 1, strikePos, 3, 0);
 
-                for (const MCGuiHandle<MCArtilleryButton>& button : TacticalMap()->ArtilleryButtons)
-                {
-                    button->Draw();
-                }
+                DrawSupports();
 
                 return;
             }
@@ -439,7 +427,7 @@ auto MCTacticalInterface::HandleClick(MCGuiEvent& event) -> void
     // anything else they are plain attacks (from the optimal range).
     const std::shared_ptr<MCGuiObject> target = event.Target.lock();
     const std::shared_ptr<MCCamera> camera = target != nullptr ? target->GetCamera() : nullptr;
-    const MCInterfaceMode mode = CurrentMode;
+    const MCInterfaceMode mode = _Battle->Mode;
     MCInterfaceMode command = mode;
     const auto clicked = std::static_pointer_cast<MCGameObject>(LockObject(MouseObject));
     int32_t clickedPartId = 0;
@@ -541,8 +529,7 @@ auto MCTacticalInterface::HandleClick(MCGuiEvent& event) -> void
 
     auto showInfo = [&]()
     {
-        ShowTacticalMapPage(MCTacmapPage::Info);
-        ::TacticalMap()->SetID(clickedPartId);
+        ShowUnitData(clickedPartId);
         finish();
     };
 
@@ -570,7 +557,7 @@ auto MCTacticalInterface::HandleClick(MCGuiEvent& event) -> void
             enemy->SetSelected(1);
         }
 
-        ::TacticalMap()->SetID(enemy->PartId);
+        SetDataUnit(enemy->PartId);
     };
 
     switch (MouseTarget)
@@ -689,34 +676,37 @@ auto MCTacticalInterface::HandleClick(MCGuiEvent& event) -> void
 
                     for (size_t i = 0; i < SelectedMovers.size(); i++)
                     {
-                        std::shared_ptr<MCFriendlyMechIcon> button = MechBar->GetButtonFromID(SelectedMovers[i]);
+                        const std::shared_ptr<MCForceUnit> unit = _Battle->FindUnit(SelectedMovers[i]);
 
-                        if (button == nullptr)
+                        if (unit == nullptr)
                         {
                             continue;
                         }
 
-                        movers[i] = std::static_pointer_cast<MCMover>(LockObject(button->Mover));
-                        button->IsPoint = movers[i] == LockObject(MouseObject);
+                        movers[i] = std::static_pointer_cast<MCMover>(LockObject(unit->Mover));
+                        unit->IsPoint = movers[i] == LockObject(MouseObject);
 
-                        if (button->IsPoint)
+                        if (unit->IsPoint)
                         {
                             pointIndex = static_cast<int32_t>(i);
                         }
                     }
 
-                    for (const std::shared_ptr<MCLanceIcon>& lanceIcon : MechBar->LanceIcons())
+                    if (const std::shared_ptr<MCMechBar> bar = MechBar.Lock(); bar != nullptr)
                     {
-                        if (const std::shared_ptr<MCMoverGroup> group =
-                                lanceIcon != nullptr ? lanceIcon->Group.lock() : nullptr;
-                            group != nullptr)
+                        for (const std::shared_ptr<MCLanceIcon>& lanceIcon : bar->LanceIcons())
                         {
-                            lanceIcon->NumActiveMovers = group->NumMovers();
+                            if (const std::shared_ptr<MCMoverGroup> group =
+                                    lanceIcon != nullptr ? lanceIcon->Group.lock() : nullptr;
+                                group != nullptr)
+                            {
+                                lanceIcon->NumActiveMovers = group->NumMovers();
+                            }
                         }
                     }
 
                     SetUnit(lance, movers, pointIndex);
-                    MechBar->PlaceButtons(true);
+                    PlaceCards();
                     SetMode(MCInterfaceMode::None);
                     GuiSystem().CursorHidden = false;
                     ClearMechSelection();
@@ -749,7 +739,7 @@ auto MCTacticalInterface::HandleClick(MCGuiEvent& event) -> void
 
                 if (!AnySelected())
                 {
-                    ::TacticalMap()->SetID(clickedPartId);
+                    SetDataUnit(clickedPartId);
                 }
 
                 SelectMech(clickedPartId);
@@ -790,7 +780,7 @@ auto MCTacticalInterface::HandleClick(MCGuiEvent& event) -> void
 
                 if (mode == MCInterfaceMode::Info)
                 {
-                    ShowTacticalMapPage(MCTacmapPage::Info);
+                    ShowPage(MCTacmapPage::Info);
                 }
 
                 if (mode == MCInterfaceMode::CameraFollow && camera != nullptr)
@@ -983,7 +973,7 @@ auto MCTacticalInterface::HandleClick(MCGuiEvent& event) -> void
             {
                 if (command == MCInterfaceMode::Info)
                 {
-                    ShowTacticalMapPage(MCTacmapPage::Info);
+                    ShowPage(MCTacmapPage::Info);
                 }
                 else if (command == MCInterfaceMode::CameraFollow)
                 {
@@ -991,7 +981,7 @@ auto MCTacticalInterface::HandleClick(MCGuiEvent& event) -> void
                     return;
                 }
 
-                ::TacticalMap()->SetID(clicked->PartId);
+                SetDataUnit(clicked->PartId);
                 finish();
                 return;
             }

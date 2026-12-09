@@ -69,6 +69,16 @@ auto MCTree::IsVisible() -> bool
     return true;
 }
 
+auto MCTree::VertexPlace() -> MCVector3D
+{
+    return PlaceOnVertex(Position, BlockNumber, VertexNumber, PixelOffsetX, PixelOffsetY);
+}
+
+auto MCTree::PlacedPosition() -> MCVector3D
+{
+    return JustCreated ? VertexPlace() : GetPosition();
+}
+
 auto MCTree::Update() -> int32_t
 {
     if (!JustCreated)
@@ -78,7 +88,7 @@ auto MCTree::Update() -> int32_t
 
     // Set the tree on its vertex.
     JustCreated = false;
-    Position = PlaceOnVertex(Position, BlockNumber, VertexNumber, PixelOffsetX, PixelOffsetY);
+    Position = VertexPlace();
     const MCVertexCell cell = MCVertexCell::Of(BlockNumber, VertexNumber);
     TileCol = cell.Col;
     TileWorldX = cell.WorldX();

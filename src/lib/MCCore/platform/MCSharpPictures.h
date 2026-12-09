@@ -3,6 +3,8 @@
 #include "platform/MCSharpLines.h"
 #include "platform/MCSharpText.h"
 
+#include <filesystem>
+
 /// <summary>
 /// Port-only: the pictures a sharp screen (<see cref="MCFrame::SharpScreen"/>) draws the HD menus' text and line art
 /// with: a font's glyphs redrawn by <see cref="MCSharpText"/> and line art by <see cref="MCSharpLines"/>. Here: what
@@ -153,6 +155,16 @@ namespace MCSharpPictures
     /// <paramref name="rows"/> pixels. None when neither: then it's never made here (the caller makes it).
     /// </summary>
     std::optional<MCMadePicture> Take(uint64_t key, int32_t columns, int32_t rows);
+
+    /// <summary>
+    /// The picture under <paramref name="key"/> in the pack's sharp.hda <paramref name="archive"/>
+    /// (MCHdArt::SharpArchive, asked on the game's thread), redrawn from <paramref name="columns"/> x
+    /// <paramref name="rows"/> pixels, as <see cref="Take"/> reads one but leaving what's made ahead: the archive read
+    /// whole here the first time, unless the making thread has. None when it has none of that size or can't be read
+    /// (then it's made). Any thread.
+    /// </summary>
+    std::optional<MCMadePicture> PackPicture(const std::filesystem::path& archive, uint64_t key, int32_t columns,
+                                             int32_t rows);
 
     /// <summary>
     /// Drops the line art asked for and made, not taken (a logistics' lists go with it; what's being made is dropped

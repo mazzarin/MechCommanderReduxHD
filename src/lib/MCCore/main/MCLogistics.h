@@ -360,8 +360,12 @@ public:
     /// <summary>Switches to the briefing's screens (the remade BRIEFING and DEPLOY).</summary>
     int32_t SetUpBriefingScreen();
 
-    /// <summary>Switches to the multiplayer session screen.</summary>
-    int32_t SetUpSessionScreen();
+    /// <summary>
+    /// Switches to the multiplayer session screen. Port-only (SPEC-rematch.md): without <paramref name="palette"/> for a
+    /// room on the screen already (its host's word to show it again): its palette is up, and put in again it would fade
+    /// the screen down first (UpdateDisplay).
+    /// </summary>
+    int32_t SetUpSessionScreen(bool palette = true);
 
     /// <summary>
     /// Port-only (SPEC-menus.md's stage 2): <see cref="SetUpSessionScreen"/>'s set-up of the room (the last session's
@@ -370,8 +374,11 @@ public:
     /// </summary>
     void ReadySessionScreen();
 
-    /// <summary>Port-only: <see cref="SetUpSessionScreen"/>'s showing of the room, readied (<see cref="ReadySessionScreen"/>).</summary>
-    void ShowSessionScreen();
+    /// <summary>
+    /// Port-only: <see cref="SetUpSessionScreen"/>'s showing of the room, readied (<see cref="ReadySessionScreen"/>), the
+    /// logistics palette put in with <paramref name="palette"/>.
+    /// </summary>
+    void ShowSessionScreen(bool palette = true);
 
     /// <summary>Loads a multiplayer quick-start force (mechs, pilots, vehicles) from <paramref name="file"/>.</summary>
     void LoadQuickStart(MCFitIniFile& file);

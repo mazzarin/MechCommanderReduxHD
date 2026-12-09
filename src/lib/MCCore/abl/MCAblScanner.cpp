@@ -234,6 +234,52 @@ namespace
             }
         }
     }
+
+    /// <summary>
+    /// A slip in a 1998 script, put right as its file is read: in a file whose name starts with <see cref="File"/>, each
+    /// <see cref="Text"/> becomes <see cref="Fixed"/>. A copy whose text was changed is read as it is.
+    /// </summary>
+    struct MCAblSlip
+    {
+        std::string_view File;
+        std::string_view Text;
+        std::string_view Fixed;
+    };
+
+    /// <summary>
+    /// OB-281 (fixed): Gold's salvage rig convoy (MCX0202): its escorts' test "is my rig captured?" named the rig's
+    /// group by its unit list number (CLAN_STAR1, 166) where getVehicleID takes the group's (1), so asked after units
+    /// that no mission has and never passed: an escort whose rig was taken stayed by it, never going on to the next rig
+    /// and off the map as its orders say.
+    /// </summary>
+    constexpr auto Slips = std::to_array<MCAblSlip>({
+        {"mx0202escort", "getVehicleID(CLAN_FORCE,CLAN_STAR1,", "getVehicleID(CLAN_FORCE,1,"},
+    });
+
+    /// <summary><paramref name="text"/>, the source of <paramref name="fileName"/>, with its slips put right (Slips).</summary>
+    auto WithoutSlips(std::string_view fileName, std::string text) -> std::string
+    {
+        const size_t folder = fileName.find_last_of("\\/");
+        std::string name(fileName.substr(folder == std::string_view::npos ? 0 : folder + 1));
+        std::ranges::transform(name, name.begin(),
+                               [](char ch) { return static_cast<char>(std::tolower(static_cast<unsigned char>(ch))); });
+
+        for (const MCAblSlip& slip : Slips)
+        {
+            if (!name.starts_with(slip.File))
+            {
+                continue;
+            }
+
+            for (size_t at = text.find(slip.Text); at != std::string::npos;
+                 at = text.find(slip.Text, at + slip.Fixed.size()))
+            {
+                text.replace(at, slip.Text.size(), slip.Fixed);
+            }
+        }
+
+        return text;
+    }
 }
 
 auto MCAblTokenText(MCAblToken token) -> std::string_view
@@ -279,6 +325,7 @@ auto MCAblScanner::OpenFile(std::string_view fileName) -> bool
     }
 
     file.Close();
+    text = WithoutSlips(fileName, std::move(text));
 
     _FileNumber = static_cast<int32_t>(_SourceFiles.size());
     _SourceFiles.emplace_back(fileName);

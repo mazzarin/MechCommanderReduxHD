@@ -1438,7 +1438,8 @@ TEST_CASE_ISOLATED("game: a load reads no frame's colours again to count its ope
 /// <summary>
 /// Port-only (the opening view): the same for the canyon's battle, its staged force as the benchmark plays it, at the
 /// zoom play opens at: the battle's own zoom from its first frame (540 lines, eased) is the zoom's read-ahead's, as a
-/// player's is.
+/// player's is. Its turrets near the force stand on their vertices only from their first updates, after the load: the
+/// opening view reads them where those updates will set them (MCGameObject::PlacedPosition).
 /// </summary>
 TEST_CASE_ISOLATED("game: play's first frames in the canyon read and unpack nothing on the game's thread")
 {

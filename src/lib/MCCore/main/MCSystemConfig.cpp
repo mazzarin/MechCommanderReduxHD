@@ -198,7 +198,7 @@ void ReadPreferences(MCFitIniFile& file)
     GShowFpsPreference = showFps ? 1 : 0;
     GShowFps = showFps ? 1 : GShowFps;
     TouchpadNoticeSeen = file.Read<bool>("TouchpadNoticeSeen").value_or(MCPrefsDefaults::TouchpadNoticeSeen);
-    // Port-only: the HD settings, from HDArt to RepairWalkOut (main/MCHdSettings.h).
+    // Port-only: the HD settings, from HDArt to RangeRings (main/MCHdSettings.h).
     MCHdSettings::Read(file);
 
     // Port-only: "vulkan" (the default) or "software". The command line's -renderer wins.

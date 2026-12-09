@@ -3,6 +3,7 @@
 #include "TestGame.h"
 #include "camera/MCCamera.h"
 #include "camera/MCViewWindow.h"
+#include "iface/MCBattleModel.h"
 #include "object/MCGameObject.h"
 #include "engine/MCByteFlag.h"
 #include "fakes/MCMemoryFileSource.h"

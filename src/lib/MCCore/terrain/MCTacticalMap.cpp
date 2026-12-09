@@ -8,6 +8,7 @@
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiScrollTextObject.h"
 #include "gui/MCGuiChatWindow.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFile.h"
@@ -47,9 +48,6 @@
 
 using namespace MCTacmapLayout;
 
-bool MCTacticalMap::MarkersLit = false;
-float MCTacticalMap::MarkerBlinkTime = 0.0f;
-
 namespace
 {
     /// <summary>The auto-repeat timers of the scroll buttons: the first delay, then the repeat.</summary>
@@ -58,16 +56,16 @@ namespace
     /// <summary>The timer that blinks the chat tab.</summary>
     constexpr int16_t ChatBlinkTimer = 1;
 
-    /// <summary>The support command ids (and the button's strike count).</summary>
-    constexpr int32_t StrikeSmall = 0xf9;
-    constexpr int32_t StrikeLarge = 0xf8;
-    constexpr int32_t StrikeSensor = 0xfa;
-    constexpr int32_t StrikeCameraDrone = 0x204;
+    /// <summary>The string table's "Calling %s..." (a support waiting for its target).</summary>
+    constexpr uint32_t CallingTextId = 0x98;
 
     /// <summary>The palette button's action that toggles the zoom instead of choosing a mode.</summary>
     constexpr MCInterfaceMode ActionToggleZoom = MCInterfaceMode::ToggleZoom;
     /// <summary>The palette button's action of the jump mode (enabled only when the whole selection can jump).</summary>
     constexpr MCInterfaceMode ActionJump = MCInterfaceMode::Jump;
+
+    /// <summary>The most the minimap zooms in (MCMinimap::ZoomIn).</summary>
+    constexpr int32_t MostZoom = 8;
 
     /// <summary>The number of the command palette's mode buttons (the eighth toggles the zoom).</summary>
     constexpr size_t NumModeButtons = 7;
@@ -81,19 +79,6 @@ namespace
                                                               MCInterfaceMode::Jump,
                                                               MCInterfaceMode::Run,
                                                               ActionToggleZoom};
-
-    /// <summary>
-    /// Whether a scroll position keeps the zoomed view's both edges on the map picture (<paramref name="side"/>
-    /// pixels along that axis).
-    /// </summary>
-    bool ScrollInPicture(int32_t scroll, int32_t side, int32_t zoom)
-    {
-        const int32_t half = side >> 1;
-        const int32_t zoomedHalf = half / zoom;
-        const int32_t low = (scroll - zoomedHalf) + half;
-        const int32_t high = (zoomedHalf - half) + side + scroll;
-        return low >= 0 && low <= side - 1 && high >= 0 && high <= side - 1;
-    }
 
     /// <summary>
     /// Places a text page's click areas along the right edge (the scroll-up button from <paramref name="upTop"/>,
@@ -166,7 +151,7 @@ namespace
     {
         const std::shared_ptr<MCTacticalMap> map = TacticalMap();
 
-        if (map->VideoWindow->Star.expired())
+        if (TacticalInterface()->Battle().Speaker.expired())
         {
             return;
         }
@@ -175,66 +160,33 @@ namespace
         map->VideoWindow->SetStar(nullptr);
     }
 
-    /// <summary>After a zoom, recentres the map on the main camera (unless at 1x).</summary>
-    void RecentreAfterZoom(MCTacticalMap& map)
+    /// <summary>
+    /// Sets the zoom and scroll buttons by the minimap's zoom: no zooming in at 8x, and at 1x, where the whole map
+    /// shows, no zooming out or scrolling.
+    /// </summary>
+    void SetZoomButtons(MCTacticalMap& map)
     {
-        map.MetersPerPixel = (map.MapDiagonal * DiagonalToPixels) / static_cast<float>(map.Zoom);
+        const int32_t zoom = map.Minimap().Zoom;
+        map.ScrollButtons[4]->Disabled = zoom == MostZoom;
+        map.ScrollButtons[5]->Disabled = zoom == 1;
 
-        if (Eye() == nullptr)
+        for (size_t i = 0; i < 4; i++)
         {
-            return;
+            map.ScrollButtons[i]->Disabled = zoom == 1;
         }
-
-        MCVector3D center = Eye()->Position;
-        map.ScrollY = 0;
-        map.ScrollX = 0;
-        const auto zoom = static_cast<float>(map.Zoom);
-        const float scaleX = (static_cast<float>(map.MapWidth) * PictureToPixels) / zoom;
-        const float scaleY = (static_cast<float>(map.MapHeight) * PictureToPixels) / zoom;
-
-        if (map.Zoom == 1)
-        {
-            return;
-        }
-
-        map.WorldToTacMap(center, true);
-        center.X = (center.X - MapCenterX) * scaleX;
-        center.Y = (center.Y - MapCenterY) * scaleY;
-        map.SetScrollMapPosition(static_cast<int32_t>(center.X), static_cast<int32_t>(center.Y));
     }
 
     /// <summary>Callback of the zoom-in button (at most 8x).</summary>
     void ZoomIn()
     {
         MCTacticalMap& map = *TacticalMap();
-        const int32_t oldZoom = map.Zoom;
-        map.Zoom = oldZoom * 2;
 
-        if (map.Zoom < 9)
+        if (map.Minimap().ZoomIn())
         {
             SoundSystem()->PlayInterfaceSample(0x44);
-            map.ZoomOffset += (map.MapVertexSide >> 1) / map.Zoom;
-        }
-        else
-        {
-            map.Zoom = 8;
         }
 
-        RecentreAfterZoom(map);
-
-        if (map.Zoom == 8)
-        {
-            map.ScrollButtons[4]->Disabled = true;
-        }
-
-        map.ScrollButtons[5]->Disabled = false;
-
-        // Zoomed in, the map can scroll.
-        for (size_t i = 0; i < 4; i++)
-        {
-            map.ScrollButtons[i]->Disabled = false;
-        }
-
+        SetZoomButtons(map);
         map.RefreshPage();
     }
 
@@ -242,31 +194,13 @@ namespace
     void ZoomOut()
     {
         MCTacticalMap& map = *TacticalMap();
-        map.ZoomOffset = std::max(map.ZoomOffset - (map.MapVertexSide >> 1) / map.Zoom, 0);
-        map.Zoom >>= 1;
 
-        if (map.Zoom == 0)
-        {
-            map.Zoom = 1;
-        }
-        else
+        if (map.Minimap().ZoomOut())
         {
             SoundSystem()->PlayInterfaceSample(0x45);
         }
 
-        if (map.Zoom == 1)
-        {
-            // At 1x the whole map shows: no zooming out or scrolling.
-            map.ScrollButtons[5]->Disabled = true;
-
-            for (size_t i = 0; i < 4; i++)
-            {
-                map.ScrollButtons[i]->Disabled = true;
-            }
-        }
-
-        map.ScrollButtons[4]->Disabled = false;
-        RecentreAfterZoom(map);
+        SetZoomButtons(map);
         map.RefreshPage();
     }
 
@@ -342,7 +276,7 @@ namespace
         const std::shared_ptr<MCTacticalMap> map = TacticalMap();
         map->HideMe(false);
 
-        if (map->DisplayType != page)
+        if (map->DisplayType() != page)
         {
             map->SetDisplayType(page);
 
@@ -403,8 +337,7 @@ namespace
                 }
             }
 
-            TacticalInterface()->CurrentMode = action;
-            TacticalInterface()->OneShotMode = true;
+            TacticalInterface()->SetOneShotMode(action);
             return;
         }
 
@@ -443,7 +376,7 @@ namespace
                     return;
                 }
 
-                if (map->DisplayType == page && map->IsHidden() == 0)
+                if (map->DisplayType() == page && map->IsHidden() == 0)
                 {
                     return;
                 }
@@ -484,7 +417,7 @@ namespace
     {
         if (event.Type == EventLeftDown)
         {
-            if (TacticalMap()->DisplayType != MCTacmapPage::Salvage)
+            if (TacticalMap()->DisplayType() != MCTacmapPage::Salvage)
             {
                 SoundSystem()->PlayInterfaceSample(0x36);
                 SwitchPage(MCTacmapPage::Salvage);
@@ -497,58 +430,13 @@ namespace
     }
 }
 
-auto MCSalvageList::Add(std::shared_ptr<MCGameObject> obj) -> bool
+namespace
 {
-    if (Contains(*obj))
+    /// <summary>The battle model's salvage list (no limit: the original's list held 100, OB-052).</summary>
+    MCSalvageList& BattleSalvage()
     {
-        return false;
+        return TacticalInterface()->Battle().Salvage;
     }
-
-    _Objects.push_back(obj);
-    return true;
-}
-
-auto MCSalvageList::Remove(const MCGameObject& obj) -> bool
-{
-    const auto found = std::ranges::find_if(_Objects, [&obj](const std::weak_ptr<MCGameObject>& listed)
-                                            { return listed.lock().get() == &obj; });
-
-    if (found == _Objects.end())
-    {
-        return false;
-    }
-
-    _Objects.erase(found);
-    return true;
-}
-
-auto MCSalvageList::RemoveIf(const std::function<bool(const std::shared_ptr<MCGameObject>&)>& drop) -> void
-{
-    std::erase_if(_Objects, [&drop](const std::weak_ptr<MCGameObject>& listed) { return drop(LockObject(listed)); });
-}
-
-auto MCSalvageList::operator[](size_t index) const -> std::shared_ptr<MCGameObject>
-{
-    return LockObject(_Objects[index]);
-}
-
-auto MCSalvageList::Pins() const -> std::vector<std::shared_ptr<MCGameObject>>
-{
-    std::vector<std::shared_ptr<MCGameObject>> pins;
-    pins.reserve(_Objects.size());
-
-    for (const std::weak_ptr<MCGameObject>& listed : _Objects)
-    {
-        pins.push_back(LockObject(listed));
-    }
-
-    return pins;
-}
-
-auto MCSalvageList::Contains(const MCGameObject& obj) const -> bool
-{
-    return std::ranges::any_of(_Objects, [&obj](const std::weak_ptr<MCGameObject>& listed)
-                               { return listed.lock().get() == &obj; });
 }
 
 auto TogglePalette() -> void
@@ -567,9 +455,11 @@ auto MCTacticalMap::TogglePalette() -> void
         return;
     }
 
-    PaletteFrame->ShowGuiWindow(PaletteFrame->IsShowing() == 0);
+    MCBattleModel& battle = TacticalInterface()->Battle();
+    battle.PaletteShown = !battle.PaletteShown;
+    PaletteFrame->ShowGuiWindow(battle.PaletteShown);
 
-    if (PaletteFrame->IsShowing() == 0)
+    if (!battle.PaletteShown)
     {
         SoundSystem()->PlayInterfaceSample(0x41);
     }
@@ -588,7 +478,7 @@ auto MCTacticalMap::TogglePalette() -> void
         SoundSystem()->PlayInterfaceSample(0x40);
     }
 
-    PaletteButton->Pushed = PaletteFrame->IsShowing();
+    PaletteButton->Pushed = battle.PaletteShown;
 }
 
 auto MCTacticalMap::ShowStatus(std::optional<std::string> text) -> void
@@ -603,75 +493,14 @@ auto MCTacticalMap::ReleaseStatusLine() -> void
 {
     StatusLocked = false;
     StatusText.reset();
-    GuiSystem().CursorHidden = false;
-    GuiSystem().SetCurrentCursor(static_cast<MCCursorType>(0));
-}
-
-auto MCTacticalMap::SetRevealedBitmap(std::string_view fileName) const -> void
-{
-    const std::string gifName = GamePath(TerrainPath, fileName, ".gif");
-
-    if (!FileExists(gifName))
-    {
-        return;
-    }
-
-    MCFile gifFile;
-    gifFile.Open(gifName);
-    const uint32_t size = gifFile.FileSize();
-
-    if (size == 0)
-    {
-        return;
-    }
-
-    std::vector<uint8_t> gif(size);
-    gifFile.Read(gif);
-    gifFile.Close();
-
-    // The mission's picture of the revealed area: one the game can't draw leaves the map unrevealed.
-    if (const std::expected<int32_t, std::string> drawn = VfxGifDraw(VisibilityPort->Frame(), gif); !drawn.has_value())
-    {
-        SDL_Log("MCTacticalMap: %s not drawn: %s", gifName.c_str(), drawn.error().c_str());
-    }
 }
 
 auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
 {
-    Zoom = 1;
-    InfoObject.reset();
-    ZoomOffset = 0;
-    ObjectivesRevealed = false;
     MCHdArt::SetLineArtFrames({}, MCHdArt::LineArtSet::PartDiagram);
     PartShapes = {};
-    MapVertexSide = MCTerrain::VerticesBlockSide * MCTerrain::BlocksMapSide;
-
-    // The map picture.
-    MapPort = std::make_unique<MCGuiPort>();
-    std::string pictureName = GamePath(TerrainPath, Terrain()->Name, ".tga");
-    int32_t result = MapPort->Init(pictureName.data());
-    Assert(result == 0, static_cast<uint32_t>(result), " could not start tacticalMap ");
-    MapWidth = MapPort->Bitmap().XMax;
-    MapHeight = MapPort->Bitmap().YMax;
-
-    // Port-only: the map's own HD minimap, where the pack has none (MCHdArt::NoteMapPicture).
-    if (const std::shared_ptr<MCTexture> picture = MapPort->Bitmap().Texture.lock(); picture != nullptr)
-    {
-        MCHdArt::NoteMapPicture(pictureName, picture->Pixels, picture->Width, picture->Height);
-    }
-
-    // The fog of war: a port whose pixels are the home side's visible bits.
-    VisibilityPort = std::make_unique<MCGuiPort>();
-    VisibilityPort->Init(MapVertexSide, MapVertexSide);
-    MCRenderer::DestroyTexture(VisibilityPort->Bitmap());
-    VisibilityPort->Bitmap().Pixels = Terrain()->HomeVisibleBits().Window().Pixels;
-    // Port: the fog of war is a kept frame surface: the reveals draw it on the GPU as well as in the flags the game
-    // reads, and the map page samples the GPU's copy instead of uploading the flags whenever they change.
-    MCRenderer::AddFrameSurface(VisibilityPort->SharedBitmap(), true);
-
-    const float side = static_cast<float>(MapVertexSide) * static_cast<float>(MapVertexSide);
-    MapDiagonal = std::sqrt(side + side) * MCTerrain::MetersPerVertex;
-    MetersPerPixel = (MapDiagonal * DiagonalToPixels) / static_cast<float>(Zoom);
+    // The minimap (the battle model's, loaded with the terrain) in 1998's square.
+    Minimap().SetSquare({});
 
     MapBackground = LoadBackground("mfdmwn00.tga", "Error reading tacmap MFD background");
     InfoBackground = LoadBackground("mfddwn00.tga", "Error reading info MFD background");
@@ -692,7 +521,7 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
         }
     }
 
-    result = MCGuiObject::Init(xPos, yPos, 0x8c, 0xef, {});
+    int32_t result = MCGuiObject::Init(xPos, yPos, 0x8c, 0xef, {});
 
     if (result != 0)
     {
@@ -775,29 +604,29 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
     SetHideDirection(static_cast<MCDirection>(0));
 
     // The support buttons.
+    // Their supports are the battle model's, in their keys' order (MCBattleModel::SupportCommands).
     struct SupportButton
     {
         int32_t X;
-        int32_t CommandId;
         uint32_t HelpId;
         std::array<std::string_view, 3> Pictures;
     };
 
-    static constexpr std::array<SupportButton, 4> supportButtons = {{
-        {6, StrikeSmall, 0x93, {"mfdtbh00.tga", "mfdtbg00.tga", "mfdtbn00.tga"}},
-        {0x26, StrikeLarge, 0x94, {"mfdtbh01.tga", "mfdtbg01.tga", "mfdtbn01.tga"}},
-        {0x47, StrikeSensor, 0x95, {"mfdtbh02.tga", "mfdtbg02.tga", "mfdtbn02.tga"}},
-        {0x68, StrikeCameraDrone, 0x96, {"mfdtbh03.tga", "mfdtbg03.tga", "mfdtbn03.tga"}},
+    static constexpr std::array<SupportButton, MCBattleModel::SupportCommands.size()> supportButtons = {{
+        {6, 0x93, {"mfdtbh00.tga", "mfdtbg00.tga", "mfdtbn00.tga"}},
+        {0x26, 0x94, {"mfdtbh01.tga", "mfdtbg01.tga", "mfdtbn01.tga"}},
+        {0x47, 0x95, {"mfdtbh02.tga", "mfdtbg02.tga", "mfdtbn02.tga"}},
+        {0x68, 0x96, {"mfdtbh03.tga", "mfdtbg03.tga", "mfdtbn03.tga"}},
     }};
 
     for (size_t i = 0; i < supportButtons.size(); i++)
     {
         const SupportButton& spec = supportButtons[i];
         ArtilleryButtons[i] = CreateChild<MCArtilleryButton>(
-            [&spec](MCArtilleryButton& button)
+            [&spec, i](MCArtilleryButton& button)
             {
                 SetUpButton(button, spec.X, 6, 0x1f, 0x16, spec.Pictures[0], spec.Pictures[1], spec.Pictures[2]);
-                button.CommandId = spec.CommandId;
+                button.CommandId = MCBattleModel::SupportCommands[i];
                 button.HelpText = LoadHelpText(spec.HelpId);
             });
     }
@@ -860,7 +689,6 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
         {
             SetUpButton(button, 0x74, 0xca, 0xd, 0xd, "mfdmbh04.tga", "mfdmbg04.tga", "mfdmbn04.tga");
             button.Callback().SetExec(ZoomOut);
-            button.Disabled = true;
         });
     ScrollButtons[4] = CreateChild<MCGuiButton>(
         [](MCGuiButton& button)
@@ -869,10 +697,8 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
             button.Callback().SetExec(ZoomIn);
         });
 
-    for (size_t i = 0; i < 4; i++)
-    {
-        ScrollButtons[i]->Disabled = true;
-    }
+    // As the minimap's zoom stands (a map made again as the style switches keeps it).
+    SetZoomButtons(*this);
 
     // The command palette, hidden until the palette button opens it.
     PaletteFrame = CreateChild<MCGuiObject>(
@@ -883,7 +709,7 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
             frame.SetDepth(10);
             frame.SetBackground("mfdcwn00.tga");
         });
-    PaletteFrame->ShowGuiWindow(false);
+    PaletteFrame->ShowGuiWindow(TacticalInterface()->Battle().PaletteShown);
     PaletteBottom = PaletteFrame->CreateChild<MCGuiObject>(
         [width = PaletteFrame->Width()](MCGuiObject& bottom)
         {
@@ -981,18 +807,16 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
     SalvageText = CreateChild<MCGuiScrollTextObject>(initText);
     SalvageText->ShowGuiWindow(false);
 
-    Salvage = {};
-    ScrollX = 0;
-    ScrollY = 0;
-    SetDisplayType(MCTacmapPage::Map);
+    // The deck as the battle model has it: its page, and out or away (a map made again as the style switches).
+    SetDisplayType(TacticalInterface()->Battle().Page);
 
-    // The map area, as rectangles and as a pane on the MFD's window.
-    MapPane.Window = DisplayPort->Frame().Window;
+    if (TacticalInterface()->Battle().DeckHidden)
+    {
+        PlaceHidden();
+    }
+
+    // The map area, as a rectangle on the MFD.
     MapRect = {6, 0x22, 0x87, 0xa3};
-    MapPane.X0 = 6;
-    MapPane.Y0 = 0x22;
-    MapPane.X1 = 0x87;
-    MapPane.Y1 = 0xa3;
     ZoomInRect = {0x70, 0xb2, 0x89, 199};
     ZoomOutRect = {0x70, 199, 0xb2, 0xdb};
 
@@ -1016,24 +840,17 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
     }
 
     ColorRemap = MCRegisteredBlock(256, MCDataKind::Tables);
-    std::ranges::fill(ColorRemap.Bytes(), 0xff);
-    ColorRemap.Bytes()[0xe6] = 0x13;
-    ColorRemap.Bytes()[0xe8] = 0x13;
+
+    for (size_t ink = 0; ink < ColorRemap.Bytes().size(); ++ink)
+    {
+        ColorRemap.Bytes()[ink] = DestroyedInk(static_cast<uint8_t>(ink));
+    }
+
     return result;
 }
 
 auto MCTacticalMap::OnDestroy() -> void
 {
-    MapPort.reset();
-
-    if (VisibilityPort != nullptr)
-    {
-        // The bitmap's pixels are the visible bits'; the original clears the pane's window first.
-        MCRenderer::RemoveFrameSurface(VisibilityPort->Bitmap());
-        VisibilityPort->Frame().Window.reset();
-        VisibilityPort.reset();
-    }
-
     for (std::unique_ptr<MCGuiPort>& port : InfoPorts)
     {
         port.reset();
@@ -1074,9 +891,9 @@ auto MCTacticalMap::RefreshPage() -> void
         return;
     }
 
-    if (DisplayType == MCTacmapPage::Info)
+    if (DisplayType() == MCTacmapPage::Info)
     {
-        const std::shared_ptr<MCGameObject> obj = LockObject(InfoObject);
+        const std::shared_ptr<MCGameObject> obj = LockObject(TacticalInterface()->Battle().DataObject);
         const int32_t firstPixel = InfoText->FirstPixel;
 
         if (obj == nullptr || !IsMoverClass(obj->ObjectClass))
@@ -1117,7 +934,7 @@ auto MCTacticalMap::RefreshPage() -> void
         return;
     }
 
-    if (DisplayType == MCTacmapPage::Mission)
+    if (DisplayType() == MCTacmapPage::Mission)
     {
         // The home side's objectives, each with its type and its timer or status.
         MCGuiScrollTextObject& text = *InfoText;
@@ -1185,7 +1002,7 @@ auto MCTacticalMap::HandleEvent(MCGuiEvent& event) -> void
     const POINT local{screenX - GlobalX(), screenY - GlobalY()};
 
     // The zoom buttons' areas take the event whole.
-    if (DisplayType == MCTacmapPage::Map)
+    if (DisplayType() == MCTacmapPage::Map)
     {
         if (PtInRect(ZoomInRect, local) != 0)
         {
@@ -1200,15 +1017,15 @@ auto MCTacticalMap::HandleEvent(MCGuiEvent& event) -> void
         }
     }
 
-    const bool textPage = DisplayType != MCTacmapPage::Map;
+    const bool textPage = DisplayType() != MCTacmapPage::Map;
     // The info and mission pages scroll InfoText, the salvage page SalvageText.
-    MCGuiScrollTextObject& text = DisplayType == MCTacmapPage::Salvage ? *SalvageText : *InfoText;
+    MCGuiScrollTextObject& text = DisplayType() == MCTacmapPage::Salvage ? *SalvageText : *InfoText;
 
     switch (event.Type)
     {
         case EventLeftDown:
         {
-            if (DisplayType == MCTacmapPage::Map && PtInRect(MapRect, local) != 0)
+            if (DisplayType() == MCTacmapPage::Map && PtInRect(MapRect, local) != 0)
             {
                 MapDragging = true;
             }
@@ -1243,7 +1060,7 @@ auto MCTacticalMap::HandleEvent(MCGuiEvent& event) -> void
                 {
                     // The info pages measure the click from InfoText's screen top, the salvage page from the track.
                     const int32_t yPos =
-                        DisplayType == MCTacmapPage::Salvage ? local.y - PageRects[2].top : local.y - text.GlobalY();
+                        DisplayType() == MCTacmapPage::Salvage ? local.y - PageRects[2].top : local.y - text.GlobalY();
                     text.ReceiveClick(0, yPos);
                 }
             }
@@ -1252,7 +1069,7 @@ auto MCTacticalMap::HandleEvent(MCGuiEvent& event) -> void
 
         case EventLeftUp:
         {
-            if (DisplayType == MCTacmapPage::Map && MapDragging)
+            if (DisplayType() == MCTacmapPage::Map && MapDragging)
             {
                 // A click on the map moves the active camera there.
                 MapDragging = false;
@@ -1293,7 +1110,7 @@ auto MCTacticalMap::HandleEvent(MCGuiEvent& event) -> void
                 if (!ChatPending)
                 {
                     const std::shared_ptr<MCGuiObject> blinker =
-                        (DisplayType == MCTacmapPage::Salvage ? ChatBlinkerOn : ChatBlinkerOff).Lock();
+                        (DisplayType() == MCTacmapPage::Salvage ? ChatBlinkerOn : ChatBlinkerOff).Lock();
 
                     if (blinker != nullptr)
                     {
@@ -1360,9 +1177,9 @@ auto MCTacticalMap::HandleEvent(MCGuiEvent& event) -> void
 
 auto MCTacticalMap::MouseWheel(int32_t steps, int32_t xPos, int32_t yPos) -> bool
 {
-    if (DisplayType != MCTacmapPage::Map)
+    if (DisplayType() != MCTacmapPage::Map)
     {
-        MCGuiScrollTextObject& text = DisplayType == MCTacmapPage::Salvage ? *SalvageText : *InfoText;
+        MCGuiScrollTextObject& text = DisplayType() == MCTacmapPage::Salvage ? *SalvageText : *InfoText;
         return text.MouseWheel(steps, xPos, yPos);
     }
 
@@ -1429,7 +1246,7 @@ auto MCTacticalMap::Display() -> void
 
     if (updating)
     {
-        switch (DisplayType)
+        switch (DisplayType())
         {
             case MCTacmapPage::Map:
             {
@@ -1464,9 +1281,9 @@ auto MCTacticalMap::Display() -> void
     DrawInFramePass(*DisplayPort);
 
     // The original revealed the objectives' areas as it drew the map's units, after the fog of war.
-    if (updating && DisplayType == MCTacmapPage::Map)
+    if (updating && DisplayType() == MCTacmapPage::Map)
     {
-        RevealObjectives();
+        TacticalInterface()->Battle().RevealObjectives();
     }
 }
 
@@ -1494,58 +1311,7 @@ auto MCTacticalMap::UpdateMapPage() -> void
         MapTimeShown = true;
     }
 
-    // Markers blink five times a second.
-    MarkerBlinkTime = FrameLength + MarkerBlinkTime;
-
-    if (MarkerBlinkTime > 0.2)
-    {
-        MarkerBlinkTime = 0.0f;
-        MarkersLit = !MarkersLit;
-    }
-}
-
-auto MCTacticalMap::RevealObjectives() -> void
-{
-    if (ObjectivesRevealed)
-    {
-        return;
-    }
-
-    // Once a pending objective with a position is found, every objective's area is revealed in the fog of war.
-    const auto numObjectives = static_cast<int32_t>(HomeTeam()->NumObjectives);
-
-    for (int32_t i = 0; i < numObjectives; i++)
-    {
-        const MCScenarioObjective& objective = Scenario()->Objectives[HomeTeam()->FirstObjective + i];
-
-        if (objective.Position[0] == -99.0f || objective.Position[1] == -99.0f || objective.Position[2] == -99.0f ||
-            objective.Status != 0)
-        {
-            continue;
-        }
-
-        for (int32_t j = 0; j < numObjectives; j++)
-        {
-            const MCScenarioObjective& area = Scenario()->Objectives[HomeTeam()->FirstObjective + j];
-
-            if (area.Radius <= 0.0)
-            {
-                continue;
-            }
-
-            const auto column = static_cast<float>(std::floor(static_cast<double>(
-                MCTerrain::OneOvermetersPerVertex * (area.Position[0] - MCTerrain::MapTopLeft3d100.X))));
-            const auto row = static_cast<float>(std::floor(static_cast<double>(
-                MCTerrain::OneOvermetersPerVertex * (MCTerrain::MapTopLeft3d100.Y - area.Position[1]))));
-            const auto xc = static_cast<int32_t>(std::floor(static_cast<double>(column)));
-            const auto yc = static_cast<int32_t>(std::floor(static_cast<double>(row)));
-            const auto radius = static_cast<int32_t>(area.Radius / MetersPerPixel * WorldUnitsPerMeter);
-            VfxEllipseFill(VisibilityPort->Frame(), xc, yc, radius, radius, 0x14);
-        }
-
-        ObjectivesRevealed = true;
-        return;
-    }
+    MCMinimap::StepBlink();
 }
 
 auto MCTacticalMap::HideMe(bool hide) -> void
@@ -1559,6 +1325,7 @@ auto MCTacticalMap::HideMe(bool hide) -> void
     {
         // Shown: the chat tab stops blinking.
         GuiSystem().RemoveTimer(*this, ChatBlinkTimer);
+        TacticalInterface()->Battle().ChatUnread = false;
 
         for (const std::shared_ptr<MCGuiObject>& blinker : {ChatBlinkerOn.Lock(), ChatBlinkerOff.Lock()})
         {
@@ -1591,94 +1358,49 @@ auto MCTacticalMap::HideMe(bool hide) -> void
         HomeY = GlobalY();
         HideOffset = (2 - GlobalX()) - Width();
         Hidden = hide;
+        TacticalInterface()->Battle().DeckHidden = Hidden;
         return;
     }
 
     // Slide back home.
     Hidden = false;
+    TacticalInterface()->Battle().DeckHidden = false;
     HideOffset = HomeX != GlobalX() ? HomeX - GlobalX() : HomeY - GlobalY();
 }
 
-auto MCTacmapProjection::WorldToMap(MCVector3D& pos, bool scrolled) const -> void
+auto MCTacticalMap::PlaceHidden() -> void
 {
-    // Rotate 45 degrees (the map is drawn diamond-wise), then scale to pixels about the map's centre.
-    const float worldX = pos.X;
-    const float worldY = pos.Y;
-    pos.X = worldX * MapRotation + worldY * MapRotation;
-    const float rotatedY = worldY * MapRotation - worldX * MapRotation;
-    pos.Y = rotatedY;
-
-    if (scrolled)
-    {
-        pos.X = pos.X / MetersPerPixel;
-        pos.Y = rotatedY / MetersPerPixel;
-        pos.Z = pos.Z / MetersPerPixel;
-        const auto zoom = static_cast<float>(Zoom);
-        pos.X =
-            (pos.X + MapCenterX) - (MapPictureSide / static_cast<float>(MapWidth)) * zoom * static_cast<float>(ScrollX);
-        pos.Y = ((MapHalfSide - pos.Y) + MapTop) -
-                (MapPictureSide / static_cast<float>(MapHeight)) * zoom * static_cast<float>(ScrollY);
-        return;
-    }
-
-    const float scale = static_cast<float>(Zoom) * MetersPerPixel;
-    const float pixelX = pos.X / scale;
-    const float pixelY = rotatedY / scale;
-    pos.Z = pos.Z / scale;
-    pos.X = pixelX + MapHalfSide;
-    pos.Y = MapHalfSide - pixelY;
+    // Where HideMe's slide comes to rest, at once and without its sound.
+    HomeX = GlobalX();
+    HomeY = GlobalY();
+    Hidden = true;
+    HideOffset = 0;
+    MoveTo(X() + (2 - GlobalX()) - Width(), Y(), true);
 }
 
-auto MCTacmapProjection::MapToWorld(MCVector3D& pos, bool scrolled) const -> void
+auto MCTacticalMap::Minimap() const -> MCMinimap&
 {
-    pos.Z = 0.0f;
-
-    if (scrolled)
-    {
-        const auto zoom = static_cast<float>(Zoom);
-        pos.X =
-            ((MapPictureSide / static_cast<float>(MapWidth)) * zoom * static_cast<float>(ScrollX) + pos.X) - MapLeft;
-        pos.Y =
-            ((MapPictureSide / static_cast<float>(MapHeight)) * zoom * static_cast<float>(ScrollY) + pos.Y) - MapTop;
-    }
-
-    const float pixelX = pos.X - MapHalfSide;
-    const float pixelY = MapHalfSide - pos.Y;
-
-    if (scrolled)
-    {
-        pos.X = pixelX * MetersPerPixel;
-        pos.Y = pixelY * MetersPerPixel;
-    }
-    else
-    {
-        const float scale = static_cast<float>(Zoom) * MetersPerPixel;
-        pos.X = pixelX * scale;
-        pos.Y = pixelY * scale;
-    }
-
-    // Rotate back.
-    const float rotatedX = pos.X;
-    const float rotatedY = pos.Y;
-    pos.X = rotatedX * MapRotation + rotatedY * -MapRotation;
-    pos.Y = rotatedY * MapRotation - rotatedX * -MapRotation;
+    return TacticalInterface()->Battle().Minimap();
 }
 
 auto MCTacticalMap::WorldToTacMap(MCVector3D& pos, bool scrolled) const -> void
 {
-    Projection().WorldToMap(pos, scrolled);
+    Minimap().WorldToTacMap(pos, scrolled);
 }
 
 auto MCTacticalMap::TacMapToWorld(MCVector3D& pos, bool scrolled) const -> void
 {
-    // Back to the world, and stand the point on the ground.
-    Projection().MapToWorld(pos, scrolled);
-    pos.Z = TerrainElevationAt(pos);
+    Minimap().TacMapToWorld(pos, scrolled);
+}
+
+auto MCTacticalMap::DisplayType() const -> MCTacmapPage
+{
+    return TacticalInterface()->Battle().Page;
 }
 
 auto MCTacticalMap::SetDisplayType(MCTacmapPage type) -> void
 {
-    DisplayType = type;
+    TacticalInterface()->Battle().Page = type;
 
     // Hide every page's parts, then show the new page's.
     SalvageText->ShowGuiWindow(false);
@@ -1747,7 +1469,7 @@ auto MCTacticalMap::SetDisplayType(MCTacmapPage type) -> void
             TabHighlighted = false;
 
             // (The original wiped the picture without a unit, and copied the page's background; draw does both.)
-            if (const std::shared_ptr<MCGameObject> info = LockObject(InfoObject))
+            if (const std::shared_ptr<MCGameObject> info = LockObject(TacticalInterface()->Battle().DataObject))
             {
                 SetID(info->PartId);
             }
@@ -1797,6 +1519,7 @@ auto MCTacticalMap::SetDisplayType(MCTacmapPage type) -> void
 
             // Multiplayer: the chat window, and the tab stops blinking.
             GuiSystem().RemoveTimer(*this, ChatBlinkTimer);
+            TacticalInterface()->Battle().ChatUnread = false;
 
             for (const std::shared_ptr<MCGuiObject>& blinker : {ChatBlinkerOn.Lock(), ChatBlinkerOff.Lock()})
             {
@@ -1816,49 +1539,7 @@ auto MCTacticalMap::SetDisplayType(MCTacmapPage type) -> void
 
 auto MCTacticalMap::ScrollMap(int32_t dx, int32_t dy) -> void
 {
-    if (ScrollInPicture(ScrollX + dx, MapWidth, Zoom))
-    {
-        ScrollX += dx;
-    }
-
-    if (ScrollInPicture(ScrollY + dy, MapHeight, Zoom))
-    {
-        ScrollY += dy;
-    }
-}
-
-auto MCTacticalMap::SetScrollMapPosition(int32_t x, int32_t y) -> void
-{
-    const int32_t oldX = ScrollX;
-    const int32_t oldY = ScrollY;
-    ScrollY = y;
-    ScrollX = x;
-    const int32_t speed = TacticalInterface()->TacScrollSpeed;
-    const int32_t stepX = oldX < x ? -speed : speed;
-    const int32_t stepY = oldY < y ? -speed : speed;
-    bool doneX = false;
-    bool doneY = false;
-
-    while (!doneX || !doneY)
-    {
-        if (!ScrollInPicture(ScrollX, MapWidth, Zoom))
-        {
-            ScrollX += stepX;
-        }
-        else
-        {
-            doneX = true;
-        }
-
-        if (!ScrollInPicture(ScrollY, MapHeight, Zoom))
-        {
-            ScrollY += stepY;
-        }
-        else
-        {
-            doneY = true;
-        }
-    }
+    Minimap().ScrollMap(dx, dy);
 }
 
 auto MCTacticalMap::GetVideoRect() const -> tagRECT
@@ -1877,55 +1558,9 @@ auto MCTacticalMap::GetVideoRect() const -> tagRECT
     return rect;
 }
 
-auto MCTacticalMap::AddSalvage(std::shared_ptr<MCGameObject> obj) -> int
-{
-    if (obj->ObjectClass != MCObjectClass::BattleMech && obj->ObjectClass != MCObjectClass::GroundVehicle &&
-        obj->IsBuilding() == 0)
-    {
-        return 0;
-    }
-
-    // A mech whose status byte is 2 isn't salvage.
-    if (static_cast<uint8_t>(obj->Status) == 2 && obj->ObjectClass == MCObjectClass::BattleMech)
-    {
-        return 0;
-    }
-
-    if (Salvage.Contains(*obj))
-    {
-        return -1;
-    }
-
-    if (MultiPlayer() == nullptr && obj->IsBuilding() != 0)
-    {
-        SoundSystem()->PlayBettySample(2);
-    }
-
-    Salvage.Add(obj);
-    AddSalvageString(*obj);
-    return -1;
-}
-
-auto MCTacticalMap::RemoveSalvage(const MCGameObject& obj, int refresh) -> int
-{
-    if (!Salvage.Remove(obj))
-    {
-        return 0;
-    }
-
-    if (refresh != 0)
-    {
-        RefreshSalvageList();
-    }
-
-    return -1;
-}
-
 auto MCTacticalMap::UpdateSalvage() -> void
 {
-    // Drop destroyed units.
-    Salvage.RemoveIf([](const std::shared_ptr<MCGameObject>& obj)
-                     { return obj != nullptr && IsMoverClass(obj->ObjectClass) && obj->IsDestroyed() != 0; });
+    TacticalInterface()->Battle().DropWreckedSalvage();
     RefreshSalvageList();
 }
 
@@ -1935,7 +1570,7 @@ auto MCTacticalMap::RefreshSalvageList() -> void
     SalvageText->Clear();
 
     // Port: an object gone from the world (OB-170) has no line; the original read the freed object.
-    for (const std::shared_ptr<MCGameObject>& obj : Salvage.Pins())
+    for (const std::shared_ptr<MCGameObject>& obj : BattleSalvage().Pins())
     {
         if (obj != nullptr)
         {
@@ -2019,9 +1654,9 @@ auto MCTacticalMap::SetID(int32_t partId) -> void
 {
     auto obj = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(partId));
 
-    if (DisplayType != MCTacmapPage::Info)
+    if (DisplayType() != MCTacmapPage::Info)
     {
-        InfoObject = obj;
+        TacticalInterface()->Battle().DataObject = obj;
         return;
     }
 
@@ -2100,8 +1735,13 @@ auto MCTacticalMap::SetID(int32_t partId) -> void
     shapeFile.Read(shapes.Bytes());
     shapeFile.Close();
     SetPartShapes(std::move(shapes), *std::static_pointer_cast<MCMover>(obj));
-    InfoObject = obj;
+    TacticalInterface()->Battle().DataObject = obj;
     RefreshPage();
+}
+
+auto MCTacticalMap::PartDiagramFile(MCGameObject& unit) -> std::optional<std::string>
+{
+    return PartShapesName(unit);
 }
 
 auto MCTacticalMap::PartSilhouette(const MCMover& mover) -> int32_t
@@ -2174,7 +1814,7 @@ auto MCTacticalMap::MakePartDiagramsAhead(std::span<const int32_t> partIds) -> v
 auto MCTacticalMap::UpdateOrderPalette() -> void
 {
     // A mode chosen: only its button pushed.
-    const MCInterfaceMode mode = TacticalInterface()->CurrentMode;
+    const MCInterfaceMode mode = TacticalInterface()->CurrentMode();
 
     if (mode != MCInterfaceMode::None)
     {
@@ -2261,77 +1901,50 @@ auto MCTacticalMap::ToggleZoom() -> void
     button.Pushed = button.Pushed == 0;
 }
 
-auto MCTacticalMap::HandleChatMessage(uint32_t fromID, std::span<const uint8_t> message) -> void
+auto MCTacticalMap::BlinkChatTab() -> void
 {
-    ChatWindow->HandleNetworkMessage(fromID, message);
-    NoteChatLine();
+    ChatPending = true;
+    GuiSystem().AddTimer(weak_from_this(), ChatBlinkTimer, 500, 0, 0, false);
+    const std::shared_ptr<MCGuiObject> blinker =
+        (DisplayType() == MCTacmapPage::Salvage ? ChatBlinkerOn : ChatBlinkerOff).Lock();
+
+    if (blinker != nullptr)
+    {
+        blinker->ShowGuiWindow(true);
+    }
 }
 
-auto MCTacticalMap::ShowScriptLine(std::string_view text) -> void
+auto MCTacticalMap::ShowCalling(int32_t commandId) -> void
 {
-    if (ChatWindow == nullptr)
+    const auto button = std::ranges::find(ArtilleryButtons, commandId,
+                                          [](const MCGuiHandle<MCArtilleryButton>& made) { return made->CommandId; });
+    const std::string help = button != ArtilleryButtons.end() ? (*button)->HelpText : std::string();
+    CallingText = MCFormatPrintf(TableString(CallingTextId), help.c_str());
+    ShowStatus(CallingText);
+    StatusLocked = true;
+}
+
+auto MCTacticalMap::MapTarget(int32_t x, int32_t y) -> std::optional<MCVector3D>
+{
+    const POINT inMap{x - GlobalX(), y - GlobalY()};
+
+    if (PtInRect(MapRect, inMap) == 0 || TacticalInterface()->Battle().Page != MCTacmapPage::Map)
     {
-        return;
+        return std::nullopt;
     }
 
-    ChatWindow->ProcessNotice(text);
-    NoteChatLine();
+    MCVector3D target(static_cast<float>(inMap.x), static_cast<float>(inMap.y), 0.0f);
+    TacMapToWorld(target, true);
+    return target;
 }
 
-auto MCTacticalMap::NoteChatLine() -> void
+auto MCTacticalMap::DrawSupports(std::optional<int32_t> commandId) const -> void
 {
-    if (IsHidden() != 0 || DisplayType != MCTacmapPage::Salvage)
+    for (const MCGuiHandle<MCArtilleryButton>& button : ArtilleryButtons)
     {
-        // Not on show: blink the chat tab.
-        ChatPending = true;
-        GuiSystem().AddTimer(weak_from_this(), ChatBlinkTimer, 500, 0, 0, false);
-        const std::shared_ptr<MCGuiObject> blinker =
-            (DisplayType == MCTacmapPage::Salvage ? ChatBlinkerOn : ChatBlinkerOff).Lock();
-
-        if (blinker != nullptr)
+        if (!commandId.has_value() || button->CommandId == *commandId)
         {
-            blinker->ShowGuiWindow(true);
+            button->Draw();
         }
     }
-
-    if (SoundSystem() != nullptr)
-    {
-        SoundSystem()->PlayInterfaceSample(0x11);
-    }
-}
-
-auto MCTacticalMap::ActivateArtillery(int32_t button, int arm) -> void
-{
-    if (button < 0 || button >= 4)
-    {
-        return;
-    }
-
-    MCArtilleryButton& strike = *ArtilleryButtons[static_cast<size_t>(button)];
-    MCGuiEvent event;
-
-    if (arm == 0)
-    {
-        // Disarm as if Escape were pressed.
-        strike.KeyArmed = false;
-        event.Clear();
-        event.Type = EventKeyUp;
-        event.Key = 0x1b;
-    }
-    else
-    {
-        // Arm as if clicked (pressed, then released).
-        if (strike.KeyArmed)
-        {
-            return;
-        }
-
-        strike.KeyArmed = true;
-        event.Clear();
-        event.Type = EventLeftDown;
-        strike.HandleEvent(event);
-        event.Type = EventLeftUp;
-    }
-
-    strike.HandleEvent(event);
 }

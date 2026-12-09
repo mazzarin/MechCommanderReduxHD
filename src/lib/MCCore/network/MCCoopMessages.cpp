@@ -86,6 +86,8 @@ bool MCCoopInMission(MCMPMessageType type)
         case MCMPMessageType::CoopDigest:
         case MCMPMessageType::CoopDrift:
         case MCMPMessageType::CoopUnits:
+        case MCMPMessageType::CoopPause:
+        case MCMPMessageType::CoopMark:
             return true;
         default:
             return false;

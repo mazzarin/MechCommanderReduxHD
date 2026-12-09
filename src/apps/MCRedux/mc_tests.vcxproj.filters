@@ -80,6 +80,9 @@
     <ClCompile Include="tests\CoopChooseTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\CoopMissionTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\CoopRoomTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -183,6 +186,9 @@
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\HdPackTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\HudTourTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\IceChannelTests.cpp">
@@ -327,6 +333,9 @@
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\PurchaseTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\RangeRingsTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\ReleaseCopyTests.cpp">

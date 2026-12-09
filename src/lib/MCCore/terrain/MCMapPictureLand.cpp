@@ -568,10 +568,24 @@ namespace MCMapPictureParts
             MCLayer _Layer;
         };
 
+        /// <summary>
+        /// Port-only: the cover of a layer the map has nothing of (no road, rail, wall or bridge of its kind), made
+        /// without the supersampled planes the drawing would fill.
+        /// </summary>
+        MCPlane NoCover(const MCFrame& frame)
+        {
+            return MCPlane(frame.Width, frame.Height);
+        }
+
         /// <summary>How much of each pixel the strokes (round-ended) and areas cover at a width in tiles
         /// (render.road_cover).</summary>
         MCPlane RoadCover(const MCFrame& frame, const MCPieces& pieces, double width)
         {
+            if (pieces.Strokes.empty() && pieces.Areas.empty())
+            {
+                return NoCover(frame);
+            }
+
             MCCoverLayer layer(frame);
             const double radius = width * frame.TilePixels * Supersample / 2.0;
             const auto lineWidth = std::max<int32_t>(1, static_cast<int32_t>(RoundHalfEven(2.0 * radius)));
@@ -604,6 +618,11 @@ namespace MCMapPictureParts
         /// <summary>How much of each pixel the polygons (tile points) cover (render.polygons_cover).</summary>
         MCPlane PolygonsCover(const MCFrame& frame, const std::vector<std::vector<MCPoint>>& polygons)
         {
+            if (polygons.empty())
+            {
+                return NoCover(frame);
+            }
+
             MCCoverLayer layer(frame);
 
             for (const std::vector<MCPoint>& polygon : polygons)
@@ -618,6 +637,11 @@ namespace MCMapPictureParts
         /// (render.lines_cover).</summary>
         MCPlane LinesCover(const MCFrame& frame, const std::vector<std::vector<MCPoint>>& segments, double widthPixels)
         {
+            if (segments.empty())
+            {
+                return NoCover(frame);
+            }
+
             MCCoverLayer layer(frame);
             const auto lineWidth = std::max<int32_t>(1, static_cast<int32_t>(RoundHalfEven(widthPixels * Supersample)));
 

@@ -173,6 +173,17 @@ auto MCScenario::Run() -> int32_t
     if (GamePaused != 0)
     {
         CameraList()->Update();
+
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and marks"): a co-op mission paused by
+        // its host still hears its players (the pause's end, a mark, a player gone), as the wait for the host's start
+        // does; nothing else runs.
+        if (MultiPlayer() != nullptr && MCCoopIds::InForce())
+        {
+            MultiPlayer()->ProcessReceiveList();
+            MultiPlayer()->CheckCoopHostLink();
+            TakeHeldSessionLoss();
+        }
+
         return static_cast<int32_t>(ScenarioResult);
     }
 
@@ -289,6 +300,8 @@ auto MCScenario::Run() -> int32_t
             if (MultiPlayer()->IsServer == 0 && MCCoopIds::InForce())
             {
                 MultiPlayer()->CheckCoopDrift();
+                // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): the host's game gone, its end at once.
+                MultiPlayer()->CheckCoopHostLink();
             }
 
             // Port-only (Redux HD): a session lost in the start-up turns, taken once they've ended.

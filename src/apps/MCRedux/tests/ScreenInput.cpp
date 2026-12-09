@@ -89,7 +89,7 @@ namespace MCScreenInput
         SaveWith(name, &MCDisplay::SaveWindowScreenshot);
     }
 
-    void SendMouse(int32_t type, int32_t x, int32_t y, bool leftHeld)
+    void SendMouse(int32_t type, int32_t x, int32_t y, bool leftHeld, bool shift)
     {
         // A motion event moves the game's cursor without warping the real mouse (SetCursorPos would).
         if (const std::shared_ptr<MCDisplay> display = MCInput::Display(); display != nullptr)
@@ -112,16 +112,17 @@ namespace MCScreenInput
         event.X = x;
         event.Y = y;
         event.LeftButton = type == 1 ? 0xff : (leftHeld ? 1 : 0);
+        event.ShiftKey = shift ? 1 : 0;
         // CheckMouse, run each frame, sees no button held and no move, so it adds no events of its own.
         DispatchGuiEvent(event);
     }
 
-    void Click(int32_t x, int32_t y)
+    void Click(int32_t x, int32_t y, bool shift)
     {
-        SendMouse(7, x, y, false);
-        SendMouse(1, x, y, true);
+        SendMouse(7, x, y, false, shift);
+        SendMouse(1, x, y, true, shift);
         MCTestGame::RunFrame(1.0f / 15.0f);
-        SendMouse(4, x, y, false);
+        SendMouse(4, x, y, false, shift);
     }
 
     void Drag(int32_t x0, int32_t y0, int32_t x1, int32_t y1)

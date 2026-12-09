@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "ui/MCRmlRecorder.h"
+#include "lib/MCFirstUse.h"
 
 #include <RmlUi/Core/Log.h>
 #include <RmlUi/Core/Vertex.h>
@@ -138,7 +139,9 @@ Rml::TextureHandle MCRmlRecorder::LoadTexture(Rml::Vector2i& textureDimensions, 
     }
 
     textureDimensions = Rml::Vector2i(loaded->Width, loaded->Height);
-    return Keep(std::move(loaded->Texture));
+    const Rml::TextureHandle handle = Keep(std::move(loaded->Texture));
+    _Read.insert(handle);
+    return handle;
 }
 
 Rml::TextureHandle MCRmlRecorder::GenerateTexture(Rml::Span<const Rml::byte> source, Rml::Vector2i sourceDimensions)
@@ -153,6 +156,12 @@ Rml::TextureHandle MCRmlRecorder::GenerateTexture(Rml::Span<const Rml::byte> sou
         return 0;
     }
 
+    // Port-only (SPEC-first-use.md): a font's letters at a size are made as text in it is first drawn (its letters
+    // drawn by FreeType as the size is first styled, a letter past them as it's first laid out): in play, a first use.
+    const MCFirstUseScope use(
+        MCFirstUseKind::Build,
+        [&] { return std::format("{} {}x{}", LettersUse, sourceDimensions.x, sourceDimensions.y); }, bytes);
+
     // RmlUi's pictures are made premultiplied (a font's letters, here): drawn 1:1, so their nearest pixel.
     return Keep(MakeTexture(sourceDimensions.x, sourceDimensions.y,
                             std::vector<uint8_t>(source.begin(), source.begin() + bytes), false));
@@ -161,6 +170,7 @@ Rml::TextureHandle MCRmlRecorder::GenerateTexture(Rml::Span<const Rml::byte> sou
 void MCRmlRecorder::ReleaseTexture(Rml::TextureHandle texture)
 {
     _Textures.erase(texture);
+    _Read.erase(texture);
     _LiveOf.erase(texture);
 }
 

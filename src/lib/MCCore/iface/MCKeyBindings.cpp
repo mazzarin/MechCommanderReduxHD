@@ -104,6 +104,10 @@ namespace
         {MCKeyCommand::InterfaceSizeDownAlternate, 0x4a, KeyAlt},
         // Port-only (Redux HD): the headlights, N (free on both layouts).
         {MCKeyCommand::Lights, 0x31, 0},
+        // Port-only (Redux HD): the range rings, V held (free in the original's keys and the LAPTOP set).
+        {MCKeyCommand::RangeRings, 0x2f, 0},
+        // Port-only (Redux HD): a co-op mark, X (free in the original's keys and the LAPTOP set).
+        {MCKeyCommand::Mark, 0x2d, 0},
     };
 
     /// <summary>
@@ -187,6 +191,7 @@ namespace
         {"LONG RANGE", MCKeyCommand::AttackLongRange},
         {"FROM POSITION", MCKeyCommand::AttackFromPosition},
         {"CONSERVE AMMO", MCKeyCommand::AttackConservingAmmo},
+        {"RANGE RINGS (HOLD)", MCKeyCommand::RangeRings},
         {"AIMED SHOTS"},
         {"HEAD", MCKeyCommand::AimHead},
         {"CENTER TORSO", MCKeyCommand::AimCenterTorso},
@@ -241,6 +246,7 @@ namespace
         {"SMALLER INTERFACE", MCKeyCommand::InterfaceSizeDown, MCKeyCommand::InterfaceSizeDownAlternate},
         {"MULTIPLAYER"},
         {"CHAT", MCKeyCommand::Chat},
+        {"MARK ON MAP", MCKeyCommand::Mark},
     };
 
     /// <summary>The name PREFS keeps each command a player can bind under (the command's own).</summary>
@@ -328,6 +334,8 @@ namespace
         {MCKeyCommand::InterfaceSizeUpAlternate, "InterfaceSizeUpAlternate"},
         {MCKeyCommand::InterfaceSizeDownAlternate, "InterfaceSizeDownAlternate"},
         {MCKeyCommand::Lights, "Lights"},
+        {MCKeyCommand::RangeRings, "RangeRings"},
+        {MCKeyCommand::Mark, "Mark"},
     };
 
     /// <summary>A key's name (as PREFS keeps it), and the Mac keyboard's label for it when that differs.</summary>

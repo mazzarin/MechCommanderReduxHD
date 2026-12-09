@@ -35,6 +35,7 @@
 #include "network/MCRoomEnd.h"
 #include "main/MCGameContext.h"
 #include "main/MCLogistics.h"
+#include "mission/MCMission.h"
 #include "network/MCInternetGame.h"
 #include "network/MCMultiPlayer.h"
 #include "platform/MCNetSwitch.h"
@@ -202,50 +203,8 @@ namespace
         Settle();
     }
 
-    /// <summary>How long a link on the loopback gets to open: one that can't (relays only, and none) fails soon.</summary>
-    constexpr auto LoopbackOpen = std::chrono::milliseconds(1500);
     /// <summary>A link's open long enough for a test to call its join off first.</summary>
     constexpr auto SlowOpen = std::chrono::milliseconds(20000);
-    constexpr auto HostStep = std::chrono::milliseconds(5);
-
-    /// <summary>
-    /// The internet games' links on the loopback, the service never carrying one (the stand-in has no relays); one that
-    /// can't open fails after <paramref name="open"/>.
-    /// </summary>
-    void LinksOnLoopback(std::chrono::milliseconds open = LoopbackOpen)
-    {
-        MCInternetSetup setup = MCInternetGame::SetupNow();
-        setup.BindAddress = "127.0.0.1";
-        setup.Deadlines = {.Open = open, .Service = std::nullopt};
-        MCInternetGame::Setup(std::move(setup));
-    }
-
-    /// <summary>The game's port on its host (MCDirectPlay's), where a host's game listens.</summary>
-    constexpr uint16_t GamePort = 28800;
-
-    /// <summary>
-    /// Bob's game, on another machine (its own network, here in the process), hosted on the stand-in service, private:
-    /// none of its links relayed. It listens on the game's port, as its DirectPlay does (a host answers links then).
-    /// </summary>
-    struct MCBobsGame
-    {
-        MCNetSwitch Net{std::make_unique<MCLoopbackTransport>()};
-        std::unique_ptr<MCInternetGame> Game = MCInternetGame::Host(Net, false);
-
-        MCBobsGame()
-        {
-            REQUIRE(Game != nullptr);
-            REQUIRE(Net.ListenTcp(GamePort) != MCSocket::InvalidHandle);
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-
-            while (Game->Update() != MCInternetGame::Stage::Ready && std::chrono::steady_clock::now() < deadline)
-            {
-                std::this_thread::sleep_for(HostStep);
-            }
-
-            REQUIRE(Game->Update() == MCInternetGame::Stage::Ready);
-        }
-    };
 
     /// <summary>
     /// JOIN GAME, run on until the join fails with <paramref name="failure"/> (its RETRY's dialog, called off): whether
@@ -1738,6 +1697,63 @@ TEST_CASE_ISOLATED("game: an internet host's REMATCH hosts its room again on the
     CHECK(!GlobalLog()->Room.MissionFile.empty());
     CHECK(DialogText().empty());
     SaveShot("internet 14 rematch", ScreenHash());
+}
+
+/// <summary>
+/// Port-only (Redux HD; the REMATCH live check, 7 Dec: the list lost Arena's name 167 and 91 s into two battles, as the
+/// laptop's loads ended): an internet host's room keeps its mission on the service's list all its battle, though its
+/// room's screens go as its mission starts (MCMission::StartScenario).
+/// </summary>
+TEST_CASE_ISOLATED("game: an internet host's room keeps its mission on the service's list once its battle has started")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t BattleFrames = 30;
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCServicesScope scope(list, service);
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCGamesScreen& screen = OpenInternetScreen(list);
+    HostFrom(screen);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    GlobalLog()->Room.LoadMission("ARENA");
+    REQUIRE(SettleUntil([] { return DialogText().empty(); }));
+    const auto listedMission = [&service]
+    {
+        const std::optional<Json> room = service.Room();
+        return room.has_value() ? room->value("mission", std::string()) : std::string();
+    };
+
+    REQUIRE(SettleUntil([&] { return !listedMission().empty(); }));
+    const std::string mission = listedMission();
+
+    // The match starts (its lock and its hook), in battle on the list; then its mission, the room's screens let go. The
+    // campaign's first mission stands in for it, started as a campaign's (the multiplayer game set aside meanwhile), then
+    // played as the match's.
+    REQUIRE(manager.LockSession());
+    MCRoomEnd::MatchStarts();
+    REQUIRE(SettleUntil([&] { return service.Room()->at("battle") == true; }));
+    const std::shared_ptr<MCMultiPlayer> host = MultiPlayer();
+    MCGameContext::Current().SetMultiPlayer(nullptr);
+    const bool started = MCTestGame::StartCampaignMission();
+    MCGameContext::Current().SetMultiPlayer(host);
+    REQUIRE(started);
+    REQUIRE(GlobalLog() == nullptr);
+    host->InMission = true;
+    IsMPlayerGame = true;
+
+    for (int32_t frame = 0; frame < BattleFrames; frame++)
+    {
+        Step();
+    }
+
+    CHECK(service.Room()->at("battle") == true);
+    CHECK_EQ(listedMission(), mission);
+    IsMPlayerGame = false;
 }
 
 /// <summary>

@@ -3,6 +3,7 @@
 #include "gui/MCGuiGlobals.h"
 #include "iface/MCTacticalInterface.h"
 #include "ui/MCRmlFlow.h"
+#include "mission/MCCoopMission.h"
 #include "mission/MCMission.h"
 #include "network/MCMultiPlayer.h"
 #include "platform/MCInput.h"
@@ -38,6 +39,8 @@ namespace
     /// <summary>LEAVE MATCH's question (1998's "EXIT MULTIPLAYER?" box) and its act.</summary>
     constexpr std::string_view ExitQuestion = "Exit multiplayer?";
     constexpr std::string_view ExitWord = "Exit";
+    /// <summary>Port-only (Redux HD): a co-op host's ABORT MISSION's act (its question MCCoopMission's).</summary>
+    constexpr std::string_view AbortAct = "Abort";
 
     /// <summary>The result a player who leaves a match gets (1998's: gui/MCGuiInput.cpp's Enter while asked).</summary>
     constexpr uint32_t LeftMatchResult = 3;
@@ -226,17 +229,27 @@ void MCPauseScreen::OpenOverMission()
     }
 
     pause->_Open = true;
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and marks"): a co-op mission's host pauses
+    // it for everyone, once every game has loaded it; till then its MENU, the battle playing on.
+    pause->_CoopPause = multiplayer && MCCoopMission::CanPause();
+    pause->ShowWords();
 
     // The pause takes the keys and the mouse: what the battle had held down is let go, or it would act on after.
     MCInput::LetGoOfKeys();
 
     if (const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface(); tactical != nullptr)
     {
-        tactical->ReleaseScrollKeys();
+        tactical->ReleaseHeldKeys();
     }
 
-    // Single player: the mission waits behind it (1998's pause); a match plays on.
-    if (!multiplayer)
+    // Single player: the mission waits behind it (1998's pause); a match plays on; a co-op host's mission waits on
+    // every game.
+    if (pause->_CoopPause)
+    {
+        MCCoopMission::HostPause(true);
+        pause->_Paused = true;
+    }
+    else if (!multiplayer)
     {
         GamePaused = true;
         pause->_Paused = true;
@@ -260,10 +273,23 @@ void MCPauseScreen::MissionEnding()
     ThePause.reset();
 }
 
+void MCPauseScreen::ShowWords()
+{
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+
+    if (!document.has_value())
+    {
+        return;
+    }
+
+    const bool paused = !_Multiplayer || _CoopPause;
+    SetWords(document->get(), NameId, paused ? PausedName : MenuName);
+    SetWords(document->get(), LeaveId, paused ? AbortWord : LeaveWord);
+}
+
 void MCPauseScreen::OnLoaded(Rml::ElementDocument& document)
 {
-    SetWords(document, NameId, _Multiplayer ? MenuName : PausedName);
-    SetWords(document, LeaveId, _Multiplayer ? LeaveWord : AbortWord);
+    ShowWords();
 
     std::string rows;
     MCQuick group = MCQuick::None;
@@ -317,17 +343,19 @@ void MCPauseScreen::OnLoaded(Rml::ElementDocument& document)
                     return;
                 }
 
+                // Port-only (Redux HD): a co-op host's ABORT MISSION asks whether to end the mission for everyone.
                 const std::weak_ptr<MCPauseScreen> self = std::static_pointer_cast<MCPauseScreen>(shared_from_this());
-                _Question = MCQuestionWindow::Ask(*this, std::string(ExitQuestion), std::string(ExitWord),
-                                                  [self]
-                                                  {
-                                                      if (const std::shared_ptr<MCPauseScreen> pause = self.lock();
-                                                          pause != nullptr)
-                                                      {
-                                                          pause->LeaveMission();
-                                                      }
-                                                  },
-                                                  {});
+                _Question = MCQuestionWindow::Ask(
+                    *this, _CoopPause ? MCCoopMission::EndEarlyQuestion() : std::string(ExitQuestion),
+                    std::string(_CoopPause ? AbortAct : ExitWord),
+                    [self]
+                    {
+                        if (const std::shared_ptr<MCPauseScreen> pause = self.lock(); pause != nullptr)
+                        {
+                            pause->LeaveMission();
+                        }
+                    },
+                    {});
             });
     Refresh();
 }
@@ -335,6 +363,7 @@ void MCPauseScreen::OnLoaded(Rml::ElementDocument& document)
 void MCPauseScreen::OnShow()
 {
     // Kept between opens: each show (and its return from Preferences) on the settings as they are now.
+    ShowWords();
     Refresh();
 }
 
@@ -358,7 +387,16 @@ void MCPauseScreen::Keep()
 
 void MCPauseScreen::Unpause()
 {
-    if (std::exchange(_Paused, false))
+    if (!std::exchange(_Paused, false))
+    {
+        return;
+    }
+
+    if (_CoopPause)
+    {
+        MCCoopMission::HostPause(false);
+    }
+    else
     {
         GamePaused = false;
     }
@@ -426,6 +464,17 @@ void MCPauseScreen::PreferencesClosed()
 void MCPauseScreen::LeaveMission()
 {
     Keep();
+
+    // Port-only (Redux HD): a co-op host's abort ends the mission for everyone, its pause let go on every game; the host
+    // stays in the session for the results, as every guest does.
+    if (_CoopPause)
+    {
+        _Paused = false;
+        MCCoopMission::EndEarly();
+        Close();
+        return;
+    }
+
     const std::shared_ptr<MCMission> mission = Mission();
 
     if (mission != nullptr)

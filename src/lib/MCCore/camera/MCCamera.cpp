@@ -8,6 +8,7 @@
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCGuiTitleWindow.h"
+#include "iface/MCRangeRings.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
@@ -16,6 +17,7 @@
 #include "main/MCGamePaths.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCPreviewMap.h"
+#include "mission/MCCoopMission.h"
 #include "mission/MCScenario.h"
 #include "object/MCBattleMech.h"
 #include "platform/MCFrameLog.h"
@@ -798,6 +800,8 @@ auto MCCamera::Render() -> void
         MCFrameLog::Scope part("draw.objects");
         CraterManager().Render();
         ObjectList()->Render();
+        // Port-only (Redux HD): the selection's range rings while their key is held, on the ground under every object.
+        MCRangeRings::Draw(*this);
     }
 
     {
@@ -835,8 +839,10 @@ auto MCCamera::Render() -> void
 
     // Port-only: the pause menu's own veil and name stand for them while it shows (logistics/MCPauseScreen.h), and the
     // touchpad notice says why the battle waits (iface/MCTouchpadNotice.h). Port-only (Redux HD): a map's preview is
-    // paused to be looked at (main/MCPreviewMap.h).
-    if (GamePaused != 0 && !MCPauseScreen::Shows() && !MCTouchpadNotice::Shows() && !MCPreviewMap::Running())
+    // paused to be looked at (main/MCPreviewMap.h); a co-op guest's mission paused by its host shows its banner
+    // (mission/MCCoopMission.h).
+    if (GamePaused != 0 && !MCPauseScreen::Shows() && !MCTouchpadNotice::Shows() && !MCPreviewMap::Running() &&
+        !MCCoopMission::PausedByHost())
     {
         DarkenScreen();
 

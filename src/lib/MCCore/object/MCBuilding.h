@@ -37,6 +37,15 @@ public:
     /// <summary>On the first update, places the building in the world from its block, vertex and pixel offsets.</summary>
     int32_t Update() override;
     /// <summary>
+    /// Port-only (SPEC-memory.md's opening view): where its first update will set it, until it has; then its position.
+    /// </summary>
+    MCVector3D PlacedPosition() override;
+    /// <summary>
+    /// Port-only: the place on its vertex its first update sets it at (its type's collision offsets, when set, in place
+    /// of its pixel offsets).
+    /// </summary>
+    MCVector3D VertexPlace();
+    /// <summary>
     /// Draws the building (hazed by how much of it is revealed), burns it, plays its looping sound and draws the
     /// enemy blip.
     /// </summary>

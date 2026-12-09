@@ -270,12 +270,12 @@ namespace
 
         const std::shared_ptr<MCGameObject> object = GameObject(partId);
 
-        if (object == nullptr || !TacticalMap() || !(IsMover(*object) || object->IsBuilding()))
+        if (object == nullptr || !BattleOpen() || !(IsMover(*object) || object->IsBuilding()))
         {
             return 0;
         }
 
-        return status == 1 ? TacticalMap()->AddSalvage(object) : TacticalMap()->RemoveSalvage(*object, 1);
+        return status == 1 ? TacticalInterface()->AddSalvage(object) : TacticalInterface()->RemoveSalvage(*object, 1);
     }
 
     int32_t SetGateLocks(int32_t partId, int32_t blownOpen, int32_t lockedClosed)
