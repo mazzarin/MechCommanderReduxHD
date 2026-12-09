@@ -3551,19 +3551,19 @@ namespace
 
     /// <summary>
     /// The pilots test's campaign skills: past every store pilot's own (75 at most), each player's and each 'Mech's apart;
-    /// their original skills that much lower; their starting skills (as the mission before began) a little lower; and
-    /// each player's wounds.
+    /// their original skills that much lower; and each player's wounds.
     /// </summary>
     constexpr int32_t CampaignSkill = 80;
     constexpr int32_t CampaignPlayerStep = 4;
     constexpr int32_t CampaignGained = 20;
-    constexpr int32_t CampaignLastGain = 2;
     constexpr float CampaignPointsStep = 0.25f;
     constexpr int32_t CampaignFirstWounds = 1;
 
     /// <summary>
     /// The campaign state the pilots test gives player <paramref name="player"/>'s MechWarrior of the 'Mech it drops
-    /// <paramref name="unit"/>th: raised skills, experience and a wound, each pilot's own.
+    /// <paramref name="unit"/>th: raised skills, experience and a wound, each pilot's own. Its starting skills are its
+    /// skills, as every seat a save sends holds them: a save writes them as a profile's LatestSkills, which the
+    /// logistics read back as no block of theirs (MCLogWarriorList reads a StartingSkills block, which nothing writes).
     /// </summary>
     MCDeployPilot CampaignPilot(int32_t player, size_t unit)
     {
@@ -3575,7 +3575,7 @@ namespace
             const int32_t raised = first + static_cast<int32_t>(skill);
             pilot.Skills[skill] = static_cast<char>(raised);
             pilot.OriginalSkills[skill] = static_cast<char>(raised - CampaignGained);
-            pilot.StartingSkills[skill] = static_cast<char>(raised - CampaignLastGain);
+            pilot.StartingSkills[skill] = pilot.Skills[skill];
             pilot.SkillPoints[skill] = CampaignPointsStep * static_cast<float>(skill + 1) + static_cast<float>(player);
         }
 
