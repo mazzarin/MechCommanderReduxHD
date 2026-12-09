@@ -49,7 +49,7 @@ public:
     /// The force's pane: its emblem (<paramref name="emblemShift"/> pixels right: the slide's picture of it, release
     /// 12's PaneSlide), the rows, its column.
     /// </summary>
-    void PaintPane(MCPainter& painter, int emblemShift = 0);
+    void PaintPane(MCPainter& stage, int emblemShift = 0);
     void PaintIcon(MCPainter& painter);
 
 private:
@@ -126,7 +126,12 @@ private:
     /// </summary>
     std::optional<MCUnit> UnitAt(int x, int y, bool press, int& top) const;
     /// <summary>Whether a drop at a point is inside the force's pane (release 12's OverPaneInside).</summary>
-    static bool OverUnits(int x, int y);
+    bool OverUnits(int x, int y) const;
+    /// <summary>
+    /// Port-only: a stage point's x as 1998's page right of its left column has it (that part moved right on a wide
+    /// stage).
+    /// </summary>
+    int PaneX(int x) const;
     /// <summary>The force's 'Mech whose row a drop at <paramref name="y"/> lands on, if it's the picked one.</summary>
     std::shared_ptr<MCLogMech> PickedMechAt(int y) const;
     /// <summary>A 'Mech row's top on the screen as the force is scrolled.</summary>

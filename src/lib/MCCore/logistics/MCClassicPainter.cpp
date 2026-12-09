@@ -7,6 +7,7 @@
 #include "ui/MCRmlGameFonts.h"
 #include "ui/MCRmlModel.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace
@@ -153,6 +154,36 @@ void MCPainter::Picture(int x, int y, int width, int height, std::string_view so
                 .Colour = std::string(NoColour),
                 .Source = std::string(source)},
         x, y, cutWidth > 0 ? cutWidth : width, cutHeight > 0 ? cutHeight : height);
+}
+
+void MCPainter::PictureWidened(int x, int y, int width, int height, std::string_view source, int extra,
+                               const MCBand& band)
+{
+    const int rows = band.Bottom - band.Top;
+    Clipped(x, y + band.Top, band.SliceLeft, rows).Picture(x, y, width, height, source);
+
+    for (int at = 0; at < extra; at += band.SliceWidth)
+    {
+        Clipped(x + band.SliceLeft + at, y + band.Top, std::min(band.SliceWidth, extra - at), rows)
+            .Picture(x + at, y, width, height, source);
+    }
+
+    Clipped(x + band.SliceLeft + extra, y + band.Top, width - band.SliceLeft, rows)
+        .Picture(x + extra, y, width, height, source);
+}
+
+void MCPainter::PictureInBands(int width, int height, std::string_view source, int extra, std::span<const MCBand> bands)
+{
+    if (extra <= 0)
+    {
+        Picture(0, 0, width, height, source);
+        return;
+    }
+
+    for (const MCBand& band : bands)
+    {
+        PictureWidened(0, 0, width, height, source, extra, band);
+    }
 }
 
 void MCPainter::Text(int x, int y, const MCGuiFont& font, std::string_view bytes, int cutWidth)

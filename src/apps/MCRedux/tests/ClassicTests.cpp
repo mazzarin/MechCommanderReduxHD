@@ -79,7 +79,7 @@ namespace
     }
 
     /// <summary>
-    /// How much wider than 640 CLASSIC's campaign stage is now (BRIEFING in a window wider than 4:3), 0 on any other
+    /// How much wider than 640 CLASSIC's campaign stage is now (a page in a window wider than 4:3), 0 on any other
     /// screen.
     /// </summary>
     int32_t StageExtra()
@@ -96,18 +96,21 @@ namespace
     }
 
     /// <summary>
-    /// Where a wide BRIEFING moves a point of release 12's 640x480 screen: its left column's own (left of its panes'
+    /// Where a wide campaign page moves a point of release 12's 640x480 screen: its left column's own (left of its panes'
     /// columns) stays, the rest moves right by the extra width.
     /// </summary>
     constexpr int32_t WideSplit = 176;
 
-    /// <summary>A point of CLASSIC's 640x480 stage, the middle of its pixel, in the window's pixels.</summary>
-    std::pair<float, float> OnStage(int32_t x, int32_t y)
+    /// <summary>
+    /// A point of CLASSIC's 640x480 stage, the middle of its pixel, in the window's pixels; with
+    /// <paramref name="centred"/>, a point of a box a wide stage centres (the purchase dialog, the message box).
+    /// </summary>
+    std::pair<float, float> OnStage(int32_t x, int32_t y, bool centred = false)
     {
         const auto [width, height] = WindowPixels();
         const int32_t extra = StageExtra();
         const int32_t stageWidth = MCRmlClassic::ScreenWidth + extra;
-        x += x >= WideSplit ? extra : 0;
+        x += centred ? extra / 2 : x >= WideSplit ? extra : 0;
         const MCRmlClassic::MCView view = MCRmlClassic::ViewOf(width, height, stageWidth);
         return {static_cast<float>(view.X) +
                     (static_cast<float>(x) + 0.5f) * static_cast<float>(view.Width) / static_cast<float>(stageWidth),
@@ -121,9 +124,9 @@ namespace
         PixelMove(px, py, Frame);
     }
 
-    void StageClick(int32_t x, int32_t y)
+    void StageClick(int32_t x, int32_t y, bool centred = false)
     {
-        const auto [px, py] = OnStage(x, y);
+        const auto [px, py] = OnStage(x, y, centred);
         PixelMove(px, py, Frame);
         PixelButton(LeftButton, true, px, py, Frame);
         PixelButton(LeftButton, false, px, py, Frame);
@@ -461,8 +464,8 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages throug
              StageClick(100, 60);
          }},
         {22, "purchase, buy drag", [] { DragToInventory(); }},
-        {23, "purchase, quantity up", [] { StageClick(378, 249); }},
-        {24, "purchase, accept", [] { StageClick(316, 299); }},
+        {23, "purchase, quantity up", [] { StageClick(378, 249, true); }},
+        {24, "purchase, accept", [] { StageClick(316, 299, true); }},
         {25, "purchase, inventory row", [] { StageClick(100, 120); }},
         {26, "purchase, variant", [] { StageClick(393, 32); }},
         {27, "purchase, scroll", [] { StageClick(631, 474); }},
@@ -472,7 +475,7 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages throug
              ResourcePoints = 0;
              DragToInventory();
          }},
-        {29, "purchase, message ok", [] { StageClick(366, 283); }},
+        {29, "purchase, message ok", [] { StageClick(366, 283, true); }},
         {30, "purchase, inventory info", [] { StageClick(60, 165); }},
         {31, "purchase, pilots tab", [] { StageClick(202, 180); }},
         {32, "purchase, components tab",
@@ -482,10 +485,10 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages throug
              StageClick(202, 265);
          }},
         {33, "purchase, component drag", [] { DragToInventory(); }},
-        {34, "purchase, component accept", [] { StageClick(316, 299); }},
+        {34, "purchase, component accept", [] { StageClick(316, 299, true); }},
         {35, "purchase, vehicles tab", [] { StageClick(202, 335); }},
         {36, "purchase, vehicle drag", [] { DragToInventory(); }},
-        {37, "purchase, vehicle accept", [] { StageClick(316, 299); }},
+        {37, "purchase, vehicle accept", [] { StageClick(316, 299, true); }},
         {38, "purchase, mechs tab", [] { StageClick(202, 125); }},
         {39, "repair again", [] { StageClick(100, 78); }},
         {40, "repair, payload", [] { StageClick(560, 60); }},

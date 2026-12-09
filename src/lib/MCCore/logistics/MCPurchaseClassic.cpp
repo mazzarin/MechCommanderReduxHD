@@ -34,7 +34,7 @@ namespace
     constexpr uint8_t BarMid = 0xe4;
     constexpr uint8_t BarDark = 0xe5;
 
-    /// <summary>The page's picture (lspbk00), drawn as it is.</summary>
+    /// <summary>The page's picture (lspbk00), drawn as it is (in bands on a wide stage: MCClassicInventory::PageBands).</summary>
     constexpr std::string_view Background = "art:logart/lspbk00";
     constexpr int ScreenWidth = 640;
     constexpr int ScreenHeight = 480;
@@ -374,7 +374,7 @@ namespace
     }
 }
 
-MCPurchaseClassic::MCPurchaseClassic(MCClassicHost& host) : _Host(host), _StoreScroll(StoreHeight)
+MCPurchaseClassic::MCPurchaseClassic(MCClassicHost& host) : _Host(host), _Inventory(host), _StoreScroll(StoreHeight)
 {
 }
 
@@ -553,6 +553,9 @@ void MCPurchaseClassic::WarnNearLimit()
 void MCPurchaseClassic::Mouse(int kind, int x, int y, int button)
 {
     _MouseY = y;
+    // Port-only: on a wide stage the store is 1998's moved right; the inventory takes the width itself.
+    const int extra = _Host.Extra();
+    const int storeX = x - extra;
 
     // What holds the mouse first: the dialog, a carry, a scroll column held.
     if (_Deal.has_value())
@@ -571,8 +574,7 @@ void MCPurchaseClassic::Mouse(int kind, int x, int y, int button)
     {
         MCClassicParts::MCScroll& scroll = _Grabbed == GrabbedInventory ? _Inventory.Scroll() : _StoreScroll;
         const int top = _Grabbed == GrabbedInventory ? MCClassicInventory::Top : StoreTop;
-        const int right = _Grabbed == GrabbedInventory ? MCClassicInventory::Left + MCClassicInventory::Width
-                                                       : StoreLeft + StoreWidth;
+        const int right = _Grabbed == GrabbedInventory ? _Inventory.PaneRight() : StoreLeft + StoreWidth + extra;
 
         if (kind == MouseMove)
         {
@@ -588,11 +590,12 @@ void MCPurchaseClassic::Mouse(int kind, int x, int y, int button)
         return;
     }
 
-    const bool inStore = x >= StoreLeft && x < StoreLeft + StoreWidth && y >= StoreTop && y < StoreTop + StoreHeight;
+    const bool inStore =
+        storeX >= StoreLeft && storeX < StoreLeft + StoreWidth && y >= StoreTop && y < StoreTop + StoreHeight;
 
     if (kind == MouseWheel)
     {
-        if (MCClassicInventory::InPane(x, y))
+        if (_Inventory.InPane(x, y))
         {
             _Inventory.Scroll().Wheel(button);
         }
@@ -604,7 +607,7 @@ void MCPurchaseClassic::Mouse(int kind, int x, int y, int button)
         return;
     }
 
-    if (MCClassicInventory::InPane(x, y))
+    if (_Inventory.InPane(x, y))
     {
         InventoryMouse(kind, x, y, button);
     }
@@ -633,24 +636,28 @@ void MCPurchaseClassic::ScreenHover(int x, int y)
         return;
     }
 
+    // On a wide stage the inventory's zone is wider, the rest 1998's moved right.
+    const int extra = _Host.Extra();
+    const int movedX = x - extra;
+
     for (size_t tab = 0; tab < TabHover.size(); ++tab)
     {
-        if (TabHover[tab].Holds(x, y))
+        if (TabHover[tab].Holds(movedX, y))
         {
             _Host.ShowHelp(TabHelp[tab]);
             return;
         }
     }
 
-    if (InventoryHover.Holds(x, y))
+    if (InventoryHover.Widened(extra).Holds(x, y))
     {
         _Host.ShowHelp(_Inventory.Tab() == MCTab::Pilots ? PilotsHelp : InventoryHelp);
     }
-    else if (StoreColumnHover.Holds(x, y))
+    else if (StoreColumnHover.Holds(movedX, y))
     {
         _Host.ShowHelp(StoreColumnHelp);
     }
-    else if (StoreHover.Holds(x, y))
+    else if (StoreHover.Holds(movedX, y))
     {
         _Host.ShowHelp(StoreHelp);
     }
@@ -669,7 +676,7 @@ void MCPurchaseClassic::ScreenClick(int x, int y)
 
     for (size_t tab = 0; tab < TabClick.size(); ++tab)
     {
-        if (TabClick[tab].Holds(x, y))
+        if (TabClick[tab].Holds(x - _Host.Extra(), y))
         {
             PlayLogSound(TabSound);
             _Inventory.SetUp(static_cast<MCTab>(tab), true, true);
@@ -680,7 +687,7 @@ void MCPurchaseClassic::ScreenClick(int x, int y)
 
 void MCPurchaseClassic::InventoryMouse(int kind, int x, int y, int button)
 {
-    if (kind == MousePress && button == LeftButton && MCClassicInventory::OnColumn(x))
+    if (kind == MousePress && button == LeftButton && _Inventory.OnColumn(x))
     {
         if (_Inventory.Scroll().ContentHeight() > 0)
         {
@@ -736,8 +743,10 @@ void MCPurchaseClassic::InventoryMouse(int kind, int x, int y, int button)
 void MCPurchaseClassic::StoreMouse(int kind, int x, int y, int button)
 {
     const bool press = kind == MousePress && button == LeftButton;
+    // The store's own point (1998's, moved right on a wide stage); the icon keeps the stage's.
+    const int storeX = x - _Host.Extra();
 
-    if (press && x > StoreLeft + StoreContentWidth)
+    if (press && storeX > StoreLeft + StoreContentWidth)
     {
         if (_StoreScroll.ContentHeight() > 0)
         {
@@ -750,14 +759,14 @@ void MCPurchaseClassic::StoreMouse(int kind, int x, int y, int button)
     }
 
     int top = 0;
-    const std::optional<MCStoreRow> row = StoreRowAt(x, y, press, top);
+    const std::optional<MCStoreRow> row = StoreRowAt(storeX, y, press, top);
 
     if (!row.has_value())
     {
         return;
     }
 
-    const int localX = x - StoreLeft;
+    const int localX = storeX - StoreLeft;
     const int localY = y - top;
     uint32_t help = StoreHelp;
 
@@ -876,13 +885,18 @@ void MCPurchaseClassic::CarryMouse(int kind, int x, int y, int button)
     }
 }
 
+bool MCPurchaseClassic::OverStore(int x, int y) const
+{
+    const int storeX = x - _Host.Extra();
+    return StoreLeft < storeX && storeX < StoreLeft + StoreContentWidth && StoreTop < y && y < StoreTop + StoreHeight;
+}
+
 void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
 {
     // Dropped back on the store, or anywhere but the inventory, nothing happens; a carry's put-down buys anywhere.
-    const bool overStore =
-        StoreLeft < x && x < StoreLeft + StoreContentWidth && StoreTop < y && y < StoreTop + StoreHeight;
+    const bool overStore = OverStore(x, y);
 
-    if (!carry.Right && !MCClassicInventory::OverInside(x, y))
+    if (!carry.Right && !_Inventory.OverInside(x, y))
     {
         PlayLogSound(overStore ? PlacedSound : RefusedSound);
         return;
@@ -1052,17 +1066,14 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
 void MCPurchaseClassic::DropFromInventory(const MCCarry& carry, int x, int y)
 {
     // Dropped on the store, or put down after a carry: offered for sale; else back in the list.
-    const bool overStore =
-        StoreLeft < x && x < StoreLeft + StoreContentWidth && StoreTop < y && y < StoreTop + StoreHeight;
-
-    if (carry.Right || overStore)
+    if (carry.Right || OverStore(x, y))
     {
         PlayLogSound(PlacedSound);
         OfferSale(*carry.Inventory);
         return;
     }
 
-    PlayLogSound(MCClassicInventory::OverInside(x, y) ? PlacedSound : RefusedSound);
+    PlayLogSound(_Inventory.OverInside(x, y) ? PlacedSound : RefusedSound);
     _Inventory.SetUp(_Inventory.Tab(), false, true);
 }
 
@@ -1267,7 +1278,8 @@ void MCPurchaseClassic::DialogMouse(int kind, int x, int y, int button)
         return;
     }
 
-    const int localX = x - DialogLeft;
+    // Centred on a wide stage.
+    const int localX = x - DialogLeft - _Host.Extra() / 2;
     const int localY = y - DialogTop;
     // The arrows work for purchases (even types) and a component's sale.
     const bool arrowsLocked = (deal.Type & 1) != 0 && deal.Type != SellPartType;
@@ -1338,7 +1350,7 @@ void MCPurchaseClassic::Frame()
 
 void MCPurchaseClassic::PaintLook(MCPainter& painter) const
 {
-    painter.Picture(0, 0, ScreenWidth, ScreenHeight, Background);
+    painter.PictureInBands(ScreenWidth, ScreenHeight, Background, _Host.Extra(), MCClassicInventory::PageBands);
     _Inventory.PaintInfo(painter);
 }
 
@@ -1626,8 +1638,10 @@ void MCPurchaseClassic::PaintStoreRow(MCPainter& painter, const MCStoreRow& row)
     }
 }
 
-void MCPurchaseClassic::PaintPane(MCPainter& painter, int emblemShift)
+void MCPurchaseClassic::PaintPane(MCPainter& stage, int emblemShift)
 {
+    // Right of the left column: 1998's pane moved right on a wide stage.
+    MCPainter painter = stage.At(_Host.Extra(), 0);
     const std::vector<MCStoreRow> rows = StoreRows();
     _StoreScroll.SetRowHeight(rows.empty() ? 0 : StoreRowHeight);
 
@@ -1698,7 +1712,7 @@ void MCPurchaseClassic::PaintDialog(MCPainter& painter) const
     }
 
     const MCDeal& deal = *_Deal;
-    MCPainter box = painter.At(DialogLeft, DialogTop);
+    MCPainter box = painter.At(DialogLeft + _Host.Extra() / 2, DialogTop);
     box.Fill(0, 0, DialogFrameWidth, DialogFrameHeight, Black);
     box.Picture(0, 0, DialogFrameWidth, DialogFrameHeight, DialogFrame);
     const bool spinner = deal.Most != 1;

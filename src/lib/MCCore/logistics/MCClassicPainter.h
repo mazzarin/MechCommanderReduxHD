@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -82,6 +83,32 @@ public:
     /// <paramref name="cutHeight"/> from its top left (none: its size).
     /// </summary>
     void Picture(int x, int y, int width, int height, std::string_view source, int cutWidth = 0, int cutHeight = 0);
+
+    /// <summary>
+    /// Port-only: a band of a picture's rows for a stage wider than 640 (a page's left column taking the extra width): its
+    /// rows <see cref="Top"/> to <see cref="Bottom"/>, and its slice, a stretch alike across (a bar's metal, a header's,
+    /// a pane's black between its edges), repeated across the extra width.
+    /// </summary>
+    struct MCBand
+    {
+        int Top = 0;
+        int Bottom = 0;
+        int SliceLeft = 0;
+        int SliceWidth = 0;
+    };
+
+    /// <summary>
+    /// Port-only: a picture <paramref name="width"/> x <paramref name="height"/> at (<paramref name="x"/>,
+    /// <paramref name="y"/>) drawn <paramref name="extra"/> wider, its rows <paramref name="band"/>'s (from the picture's
+    /// top): its part left of the slice, the slice repeated across the extra width, then its rest from the slice on.
+    /// </summary>
+    void PictureWidened(int x, int y, int width, int height, std::string_view source, int extra, const MCBand& band);
+    /// <summary>
+    /// Port-only: a page's picture <paramref name="width"/> x <paramref name="height"/> at (0, 0) drawn
+    /// <paramref name="extra"/> wider, band by band (<see cref="PictureWidened"/>); with no extra width, whole as 1998
+    /// drew it.
+    /// </summary>
+    void PictureInBands(int width, int height, std::string_view source, int extra, std::span<const MCBand> bands);
     /// <summary>
     /// Words in the 1998 chat's bytes, written as <paramref name="font"/>'s WriteString wrote them (its cells' top left),
     /// cut <paramref name="cutWidth"/> pixels right of their left (none: the screen's edge).

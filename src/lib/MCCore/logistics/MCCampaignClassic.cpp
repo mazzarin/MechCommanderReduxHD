@@ -114,23 +114,15 @@ namespace
 
     /// <summary>
     /// Port-only: BRIEFING's picture's bands, top to bottom, for a stage wider than 640 (its left column taking the extra
-    /// width): each band's slice, a stretch of the left column alike across (the bar's metal, a header's, a pane's black
-    /// between its edges), repeated across the extra width.
+    /// width): each band's slice, a stretch of the left column alike across (the bar's under the ticker, a header's metal,
+    /// a pane's black between its edges), repeated across the extra width.
     /// </summary>
-    struct MCBand
-    {
-        int Top = 0;
-        int Bottom = 0;
-        int SliceLeft = 0;
-        int SliceWidth = 0;
-    };
-
-    constexpr std::array<MCBand, 6> Bands = {{{0, 14, 300, 40},
-                                              {14, 88, 150, 40},
-                                              {88, 102, 150, 40},
-                                              {102, 330, 100, 60},
-                                              {330, 345, 150, 40},
-                                              {345, 480, 100, 60}}};
+    constexpr std::array<MCPainter::MCBand, 6> Bands = {{{0, 14, 100, 40},
+                                                         {14, 88, 150, 40},
+                                                         {88, 102, 150, 40},
+                                                         {102, 330, 100, 60},
+                                                         {330, 345, 150, 40},
+                                                         {345, 480, 100, 60}}};
     /// <summary>The page buttons' slice past their words, repeated across the extra width.</summary>
     constexpr int ButtonSliceLeft = 170;
     constexpr int ButtonSliceWidth = 30;
@@ -311,27 +303,6 @@ namespace
         zone.Left += by;
         zone.Right += by;
         return zone;
-    }
-
-    /// <summary>
-    /// Port-only: a picture <paramref name="width"/> x <paramref name="height"/> at (<paramref name="x"/>,
-    /// <paramref name="y"/>) drawn <paramref name="extra"/> wider, its rows <paramref name="top"/> to <paramref name="top"/>
-    /// + <paramref name="rows"/>: its part left of <paramref name="sliceLeft"/>, its slice <paramref name="sliceWidth"/>
-    /// wide repeated across the extra width, then its rest from the slice on.
-    /// </summary>
-    void PaintWidened(MCPainter& painter, int x, int y, int width, int height, std::string_view source, int extra,
-                      int sliceLeft, int sliceWidth, int top, int rows)
-    {
-        painter.Clipped(x, y + top, sliceLeft, rows).Picture(x, y, width, height, source);
-
-        for (int at = 0; at < extra; at += sliceWidth)
-        {
-            painter.Clipped(x + sliceLeft + at, y + top, std::min(sliceWidth, extra - at), rows)
-                .Picture(x + at, y, width, height, source);
-        }
-
-        painter.Clipped(x + sliceLeft + extra, y + top, width - sliceLeft, rows)
-            .Picture(x + extra, y, width, height, source);
     }
 
     MCZone SlotRect(size_t slot)
@@ -751,7 +722,7 @@ bool MCCampaignClassic::BarHover(int x, int y)
     // Release 12's screens put every button's light off first (DrawScreenButtons), then lit the one under the mouse.
     _Lit.reset();
 
-    if (TickerZone.Holds(x, y))
+    if (Widened(TickerZone, _Extra).Holds(x, y))
     {
         ShowHelp(TickerHelp);
         return true;
@@ -1570,17 +1541,7 @@ void MCCampaignClassic::PaintBriefingLook(MCPainter& painter)
 
 void MCCampaignClassic::PaintBackground(MCPainter& painter) const
 {
-    if (_Extra <= 0)
-    {
-        painter.Picture(0, 0, ScreenWidth, ScreenHeight, Background);
-        return;
-    }
-
-    for (const MCBand& band : Bands)
-    {
-        PaintWidened(painter, 0, 0, ScreenWidth, ScreenHeight, Background, _Extra, band.SliceLeft, band.SliceWidth,
-                     band.Top, band.Bottom - band.Top);
-    }
+    painter.PictureInBands(ScreenWidth, ScreenHeight, Background, _Extra, Bands);
 }
 
 MCRmlClassic::MCView MCCampaignClassic::OperationView() const
@@ -1808,8 +1769,8 @@ void MCCampaignClassic::PaintSlidePicture(MCPainter& painter, const MCSlidePictu
         return;
     }
 
-    // Release 12's PaneSlide: the pane over a picture wiped to 0x10.
-    painter.Fill(SlideX, SlideY, SlideWidth, SlideHeight, Black);
+    // Release 12's PaneSlide: the pane over a picture wiped to 0x10 (the pane moved right on a wide stage).
+    painter.Fill(SlideX + _Extra, SlideY, SlideWidth, SlideHeight, Black);
 
     if (picture.Page == MCTab::Purchasing)
     {
@@ -1842,8 +1803,9 @@ void MCCampaignClassic::PaintBar(MCPainter& painter) const
         {
             if (_Extra > 0)
             {
-                PaintWidened(painter, ButtonLeft, top, ButtonWidth, ButtonHeight, source, _Extra, ButtonSliceLeft,
-                             ButtonSliceWidth, 0, ButtonHeight);
+                painter.PictureWidened(
+                    ButtonLeft, top, ButtonWidth, ButtonHeight, source, _Extra,
+                    {.Bottom = ButtonHeight, .SliceLeft = ButtonSliceLeft, .SliceWidth = ButtonSliceWidth});
                 return;
             }
 
@@ -1858,12 +1820,14 @@ void MCCampaignClassic::PaintBar(MCPainter& painter) const
         }
     }
 
-    // The ticker: wider than its line, release 12 drew none of it (OB-072).
-    painter.Fill(TickerLeft, TickerTop, TickerWidth, TickerHeight, TickerBack);
+    // The ticker: wider than its line, release 12 drew none of it (OB-072). On a wide stage, as much wider as the left
+    // column.
+    const int tickerWidth = TickerWidth + _Extra;
+    painter.Fill(TickerLeft, TickerTop, tickerWidth, TickerHeight, TickerBack);
 
-    if (MedWhiteFont->Width(_Ticker) <= TickerWidth)
+    if (MedWhiteFont->Width(_Ticker) <= tickerWidth)
     {
-        painter.Text(TickerLeft, TickerTop, *MedWhiteFont, _Ticker, TickerWidth);
+        painter.Text(TickerLeft, TickerTop, *MedWhiteFont, _Ticker, tickerWidth);
     }
 
     const std::string points = std::to_string(ResourcePoints);
@@ -1942,9 +1906,9 @@ void MCCampaignClassic::Show(MCRmlModel& model)
 {
     _Locked = MCDeploy::Locked();
 
-    // Port-only: BRIEFING fills a window wider than 4:3, its left column as much wider; the other pages are 640 wide.
+    // Port-only: every page fills a window wider than 4:3, its left column as much wider, the rest moved right.
     const Rml::Vector2i window = _Screen.Layer().Context().GetDimensions();
-    _Extra = _Page == MCTab::Briefing ? MCRmlClassic::FillingWidth(window.x, window.y) - ScreenWidth : 0;
+    _Extra = MCRmlClassic::FillingWidth(window.x, window.y) - ScreenWidth;
     Keep(model, "c_stage_width", _StageWidth, ScreenWidth + _Extra);
     Keep(model, "c_box_fade_left", _BoxFadeLeft, BoxLeft + _Extra);
     const MCRmlClassic::MCView operation = OperationView();

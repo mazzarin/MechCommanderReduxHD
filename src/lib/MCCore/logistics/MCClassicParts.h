@@ -44,6 +44,11 @@ public:
     /// comma-separated, and its OK (Return, Escape too), which runs <paramref name="strip"/>; CANCEL leaves them.
     /// </summary>
     virtual void ShowRefit(std::string missing, std::function<void()> strip) = 0;
+    /// <summary>
+    /// Port-only: how much wider than 640 the stage is (a window wider than 4:3): the page's left column (left of x
+    /// 0xd3) is as much wider, the rest of the page moved right by it.
+    /// </summary>
+    virtual int Extra() const = 0;
 };
 
 namespace MCClassicParts
@@ -65,6 +70,8 @@ namespace MCClassicParts
         int Bottom = 0;
 
         constexpr bool Holds(int x, int y) const { return Left <= x && x < Right && Top <= y && y < Bottom; }
+        /// <summary>Port-only: the zone <paramref name="by"/> wider to the right (the left column on a wide stage).</summary>
+        constexpr MCZone Widened(int by) const { return {Left, Top, Right + by, Bottom}; }
     };
 
     /// <summary>The mouse's events as the campaign page passes them on (MCCampaignClassic::OnMouse), and its buttons.</summary>
@@ -200,12 +207,19 @@ namespace MCClassicParts
         int ContentWidth = 0;
         int RowWidth = 0;
         int RowHeight = 0;
+        /// <summary>
+        /// Port-only: its rows across (the inventory on a wide stage, left to right, then down), each column
+        /// <see cref="ColumnStep"/> right of the last; release 12's one.
+        /// </summary>
+        int Columns = 1;
+        int ColumnStep = 0;
     };
 
     /// <summary>
     /// The row of <paramref name="rows"/> a mouse event at (<paramref name="x"/>, <paramref name="y"/>) goes to, and its
     /// <paramref name="top"/> (release 12's MCListView's: a press to the first whose rows hold it; any other event, left of
-    /// the column, to the first whose box, its right and bottom edges too, holds it).
+    /// the column, to the first whose box, its right and bottom edges too, holds it). In columns, the column under the
+    /// mouse's (a press's nearest).
     /// </summary>
     std::optional<size_t> ListRowAt(const MCListPlace& list, const MCScroll& scroll, size_t rows, int x, int y,
                                     bool press, int& top);

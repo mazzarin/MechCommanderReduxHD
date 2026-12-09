@@ -4,7 +4,8 @@
 // (0.7.3) drew it, pixel for pixel: its four tabs' header, its list of the player's spare 'Mechs, MechWarriors,
 // components and vehicles (its MCLogInvScreen's InventoryPane: each row an MCInventoryBlock's, its scroll column) and
 // INVENTORY INFORMATION below it, which shows the row pointed at. The page it's on routes the mouse to it and decides
-// what a row carried does (logistics/MCPurchaseClassic, the 'MECH BAY's).
+// what a row carried does (logistics/MCPurchaseClassic, the 'MECH BAY's). On a stage wider than 640 (MCClassicHost's
+// Extra) the list is as much wider, its rows in as many columns as fit, its column and tabs moved right.
 
 #include "logistics/MCClassicPainter.h"
 #include "logistics/MCClassicParts.h"
@@ -67,8 +68,24 @@ public:
     static constexpr int RowHeight = 0x2b;
     static constexpr int RowWidth = 0xad;
     static constexpr int ContentWidth = Width - MCClassicParts::MCScroll::SliderWidth;
+    /// <summary>Port-only: the gap between the list's columns on a wide stage, each row keeping 1998's width.</summary>
+    static constexpr int ColumnGap = 4;
+    static constexpr int ColumnStep = RowWidth + ColumnGap;
 
-    MCClassicInventory();
+    /// <summary>
+    /// Port-only: PURCHASING's and the 'MECH BAY's pictures' bands (their left columns alike), top to bottom, for a stage
+    /// wider than 640 (MCPainter::PictureInBands): the bar under the ticker, the buttons' and CURRENT INVENTORY
+    /// LISTING's metal, the list's black, INVENTORY INFORMATION's metal, its well's grey right of its words.
+    /// </summary>
+    static constexpr std::array<MCPainter::MCBand, 6> PageBands = {{{0, 14, 100, 40},
+                                                                    {14, 88, 150, 40},
+                                                                    {88, 102, 150, 40},
+                                                                    {102, 381, 100, 60},
+                                                                    {381, 394, 150, 40},
+                                                                    {394, 480, 182, 20}}};
+
+    /// <summary>The inventory on <paramref name="host"/>'s page, as wide as its stage makes it.</summary>
+    explicit MCClassicInventory(const MCClassicHost& host);
 
     MCTab Tab() const { return _Tab; }
     /// <summary>
@@ -103,10 +120,14 @@ public:
     /// </summary>
     std::optional<MCRow> RowAt(int x, int y, bool press) const;
     /// <summary>Whether a point is in the pane, and on its scroll column.</summary>
-    static bool InPane(int x, int y);
-    static bool OnColumn(int x);
+    bool InPane(int x, int y) const;
+    bool OnColumn(int x) const;
     /// <summary>Whether a drop at a point is inside the pane (release 12's OverPaneInside: past its edges and column).</summary>
-    static bool OverInside(int x, int y);
+    bool OverInside(int x, int y) const;
+    /// <summary>The pane's right edge on the stage (the first column past it).</summary>
+    int PaneRight() const { return Left + Width + _Host.Extra(); }
+    /// <summary>The list's view's width, left of its column.</summary>
+    int ViewWidth() const { return ContentWidth + _Host.Extra(); }
     MCClassicParts::MCScroll& Scroll() { return _Scroll; }
 
     /// <summary>The tab's header and INVENTORY INFORMATION, on the page's picture.</summary>
@@ -138,10 +159,15 @@ private:
 
     /// <summary>Release 12's list refreshed: the content's height, from the top with <paramref name="resetScroll"/>.</summary>
     void Refresh(bool resetScroll);
+    /// <summary>Port-only: the rows across (release 12's one; as many as fit on a wide stage).</summary>
+    int Columns() const;
+    /// <summary>The content's height for <paramref name="rows"/> rows: their lines', at least the pane's.</summary>
+    int ContentHeightOf(size_t rows) const;
     const MCMechLook& LookOf(const MCLogMech& mech);
     const MCVehicleLook& LookOf(const MCLogVehicle& vehicle);
     void PaintRow(MCPainter& painter, const MCRow& row);
 
+    const MCClassicHost& _Host;
     MCTab _Tab = MCTab::Mechs;
     std::optional<MCTab> _InfoArt;
     std::optional<MCDetails> _Details;

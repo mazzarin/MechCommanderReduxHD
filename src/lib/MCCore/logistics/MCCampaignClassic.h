@@ -59,8 +59,8 @@ public:
     void Show(MCRmlModel& model);
     /// <summary>Whether a slide between pages shows (until the first frame drawn after its quarter-second).</summary>
     bool Sliding() const { return _Slide.has_value(); }
-    /// <summary>How much wider than 640 the stage is as last shown (BRIEFING in a window wider than 4:3).</summary>
-    int Extra() const { return _Extra; }
+    /// <summary>How much wider than 640 the stage is as last shown (a window wider than 4:3).</summary>
+    int Extra() const override { return _Extra; }
 
 private:
     /// <summary>A unit carried from READY AREA or a slot (release 12's MCDragIcon), and the icon's top left.</summary>
@@ -192,8 +192,8 @@ private:
     MCCampaignScreen::MCTab _Page = MCCampaignScreen::MCTab::Briefing;
     int _PageShown = 0;
     /// <summary>
-    /// Port-only: how much wider than 640 the stage is (BRIEFING fills a window wider than 4:3, its left column taking
-    /// the width, the rest moved right; 0 on the other pages).
+    /// Port-only: how much wider than 640 the stage is (each page fills a window wider than 4:3, its left column taking
+    /// the width, the rest moved right).
     /// </summary>
     int _Extra = 0;
     int _StageWidth = MCRmlClassic::ScreenWidth;

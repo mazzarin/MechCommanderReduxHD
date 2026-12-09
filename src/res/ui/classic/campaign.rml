@@ -12,7 +12,7 @@
      screen, the bar along the top (the four buttons, the ticker, RP, the clock), the mission's pane, READY AREA, the
      inventory's list, the store's, the operation's video, what's carried, the slide between pages, the dialogs
      (PURCHASING's purchase dialog, the message box). The mouse is read on the page as a whole and routed as release 12 routed it (logistics/MCCampaignClassic).
-     In a window wider than 4:3 BRIEFING's stage is as wide as the window (c_stage_width), its left column taking the width. -->
+     In a window wider than 4:3 each page's stage is as wide as the window (c_stage_width), its left column taking the width. -->
 <body data-model="campaign" data-event-mousemove="c_mouse(0, ev.mouse_x, ev.mouse_y, 0)" data-event-mousedown="c_mouse(1, ev.mouse_x, ev.mouse_y, ev.button)" data-event-mouseup="c_mouse(2, ev.mouse_x, ev.mouse_y, ev.button)" data-event-mousescroll="c_mouse(3, 0, 0, ev.wheel_delta_y)">
     <classic-stage data-attr-stage-width="c_stage_width" data-style-width="c_stage_width + 'px'">
         <div class="at clip" data-for="d : c_look" data-style-left="d.x + 'px'" data-style-top="d.y + 'px'" data-style-width="d.cw + 'px'" data-style-height="d.ch + 'px'" data-style-background-color="d.colour">

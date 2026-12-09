@@ -55,7 +55,7 @@ public:
     /// The store's pane: its emblem (<paramref name="emblemShift"/> pixels right: the slide's picture of it, release
     /// 12's PaneSlide), the rows, its column.
     /// </summary>
-    void PaintPane(MCPainter& painter, int emblemShift = 0);
+    void PaintPane(MCPainter& stage, int emblemShift = 0);
     void PaintIcon(MCPainter& painter);
     void PaintDialog(MCPainter& painter) const;
 
@@ -113,6 +113,8 @@ private:
     void StoreMouse(int kind, int x, int y, int button);
     void CarryMouse(int kind, int x, int y, int button);
     void DialogMouse(int kind, int x, int y, int button);
+    /// <summary>Whether a drop at a point is inside the store's pane (release 12's OverPaneInside).</summary>
+    bool OverStore(int x, int y) const;
     void DropFromStore(const MCCarry& carry, int x, int y);
     void DropFromInventory(const MCCarry& carry, int x, int y);
     void OfferSale(const MCClassicInventory::MCRow& row);

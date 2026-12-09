@@ -894,11 +894,19 @@ std::optional<size_t> MCClassicParts::ListRowAt(const MCListPlace& list, const M
         return std::nullopt;
     }
 
-    for (size_t at = 0; at < rows; ++at)
-    {
-        top = list.Top + static_cast<int>(at) * list.RowHeight - scroll.Offset();
+    // Port-only: rows in columns (release 12's one): the column under the mouse, its rows' lines down it.
+    const int columns = std::max(list.Columns, 1);
+    const int column = columns > 1 ? std::clamp((x - list.Left) / list.ColumnStep, 0, columns - 1) : 0;
+    const int left = list.Left + column * list.ColumnStep;
+    const size_t across = static_cast<size_t>(columns);
+    const size_t lines = (rows + across - 1) / across;
 
-        if (y >= top && y <= top + list.RowHeight && (press || (x >= list.Left && x <= list.Left + list.RowWidth)))
+    for (size_t line = 0; line < lines; ++line)
+    {
+        const size_t at = line * across + static_cast<size_t>(column);
+        top = list.Top + static_cast<int>(line) * list.RowHeight - scroll.Offset();
+
+        if (at < rows && y >= top && y <= top + list.RowHeight && (press || (x >= left && x <= left + list.RowWidth)))
         {
             return at;
         }
