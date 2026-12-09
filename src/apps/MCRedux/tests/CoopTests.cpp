@@ -4622,6 +4622,7 @@ namespace
     constexpr std::string_view TogetherPausedFile = "together-paused";
     constexpr std::string_view TogetherMarkedFile = "together-marked";
     constexpr std::string_view TogetherHeldFile = "together-held";
+    constexpr std::string_view TogetherMarkedAgainFile = "together-marked-again";
     constexpr std::string_view TogetherStruckFile = "together-struck";
     constexpr std::string_view TogetherSalvageFile = "together-salvage";
     constexpr std::string_view TogetherSalvageSeenFile = "together-salvage-seen";
@@ -4811,6 +4812,12 @@ namespace
         CHECK(stood);
         CHECK(!banner->PlateShown());
 
+        // Its mark again, at the map's middle, away from both lances, for the host's shot of both marks (the first's
+        // few seconds are over by now).
+        const MCVector3D middle;
+        MCCoopMission::Mark(middle);
+        MCTwoGames::Say(folder / TogetherMarkedAgainFile, SpotWords(middle.X, middle.Y));
+
         // A sensor probe from the pool: its strike and the host's named in the chat, the pool alike on both games.
         MCTacticalInterface::CallStrike(TogetherGuestSupport, spot, nullptr, true, false, 0.0f);
         MCTwoGames::PlayTo("both strikes in the chat",
@@ -4878,6 +4885,18 @@ namespace
         // RESUME.
         MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
         MCTwoGames::PlayTo("the battle again", [] { return !GamePaused && MissionPause() == nullptr; });
+
+        // The guest's mark again, at the map's middle, as the shots' second.
+        const std::filesystem::path markedAgain = folder / TogetherMarkedAgainFile;
+        MCTwoGames::PlayTo("the guest's mark again",
+                           [&markedAgain, &ann]
+                           {
+                               const std::optional<MCMapMark> mark = MarkOf(1);
+                               return (std::filesystem::exists(markedAgain) && mark.has_value() &&
+                                       SpotWords(mark->X, mark->Y) == WordsSaid(markedAgain)) ||
+                                      ann.Ended();
+                           });
+        CHECK(std::filesystem::exists(markedAgain));
 
         // X over the battlefield's middle: this player's mark there, on the minimap in either style.
         const std::shared_ptr<MCGuiObject> view = MainHolder()->GetActivePane();
