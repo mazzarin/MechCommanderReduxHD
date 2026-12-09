@@ -6,7 +6,7 @@
 #include "MCTestGuest.h"
 #include "MCTwoGames.h"
 #include "MCVersion.h"
-#include "MCWebSocketOpen.h"
+#include "../MCWebSocketOpen.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
