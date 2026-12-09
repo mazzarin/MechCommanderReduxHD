@@ -4707,7 +4707,7 @@ namespace
     bool ChatHas(std::string_view words)
     {
         return std::ranges::any_of(TacticalInterface()->Battle().Chat,
-                                   [words](const std::string& line) { return line.contains(words); });
+                                   [words](const MCBattleChatLine& line) { return line.Text.contains(words); });
     }
 
     /// <summary>This game's pool as its own commander shows it: its small strikes and sensor probes left.</summary>
