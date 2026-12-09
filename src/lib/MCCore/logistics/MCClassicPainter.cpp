@@ -16,6 +16,11 @@ namespace
     constexpr std::string_view LogisticsPalette = "logart/lsrupm05";
     constexpr size_t PaletteSize = 256;
     constexpr double ByteMax = 255.0;
+    /// <summary>The documents' display of a thing's picture or words drawn, and not (their classes' own when shown).</summary>
+    constexpr std::string_view ShownDisplay = "block";
+    constexpr std::string_view HiddenDisplay = "none";
+    /// <summary>The font family of words not drawn (one always there).</summary>
+    constexpr std::string_view UnusedFamily = "mc-white";
 
     /// <summary>The palette's entries as read (black for every entry if it can't be read, and for the reserved ones).</summary>
     const std::array<SDL_Color, PaletteSize>& PaletteColours()
@@ -262,12 +267,45 @@ void MCPainter::PadTo(std::vector<MCDrawn>& drawn, size_t size)
     }
 }
 
+void MCPainter::Style(std::vector<MCDrawn>& drawn, const std::vector<MCDrawn>& shown)
+{
+    // Drawn alike: every value the styles are made from the same.
+    const auto alike = [](const MCDrawn& a, const MCDrawn& b)
+    {
+        return a.Kind == b.Kind && a.X == b.X && a.Y == b.Y && a.CutWidth == b.CutWidth && a.CutHeight == b.CutHeight &&
+               a.InX == b.InX && a.InY == b.InY && a.Width == b.Width && a.Height == b.Height && a.Colour == b.Colour &&
+               a.Family == b.Family;
+    };
+
+    for (size_t at = 0; at < drawn.size(); ++at)
+    {
+        MCDrawn& thing = drawn[at];
+
+        if (at < shown.size() && alike(thing, shown[at]))
+        {
+            thing.BoxStyle = shown[at].BoxStyle;
+            thing.PictureStyle = shown[at].PictureStyle;
+            thing.TextStyle = shown[at].TextStyle;
+            continue;
+        }
+
+        // Each style names every property it sets, so a row's next style replaces the last whole. A picture or words
+        // not drawn are hidden (and the words in a family that is always there).
+        thing.BoxStyle = std::format("left:{}px;top:{}px;width:{}px;height:{}px;background-color:{}", thing.X, thing.Y,
+                                     thing.CutWidth, thing.CutHeight, thing.Colour);
+        thing.PictureStyle = std::format("display:{};left:{}px;top:{}px;width:{}px;height:{}px",
+                                         thing.Kind == PictureKind ? ShownDisplay : HiddenDisplay, thing.InX, thing.InY,
+                                         thing.Width, thing.Height);
+        thing.TextStyle = std::format("display:{};font-family:{};left:{}px;top:{}px;font-size:{}px;line-height:{}px",
+                                      thing.Kind == TextKind ? ShownDisplay : HiddenDisplay,
+                                      thing.Kind == TextKind ? std::string_view(thing.Family) : UnusedFamily, thing.InX,
+                                      thing.InY, thing.Height, thing.Height);
+    }
+}
+
 void MCPainter::Bind(MCRmlModel& model, const std::string& name, std::vector<MCDrawn>& drawn)
 {
-    model.List(name, drawn, std::pair{"kind", &MCDrawn::Kind}, std::pair{"x", &MCDrawn::X}, std::pair{"y", &MCDrawn::Y},
-               std::pair{"cw", &MCDrawn::CutWidth}, std::pair{"ch", &MCDrawn::CutHeight},
-               std::pair{"ix", &MCDrawn::InX}, std::pair{"iy", &MCDrawn::InY}, std::pair{"width", &MCDrawn::Width},
-               std::pair{"height", &MCDrawn::Height}, std::pair{"colour", &MCDrawn::Colour},
-               std::pair{"source", &MCDrawn::Source}, std::pair{"family", &MCDrawn::Family},
+    model.List(name, drawn, std::pair{"box", &MCDrawn::BoxStyle}, std::pair{"picture", &MCDrawn::PictureStyle},
+               std::pair{"words", &MCDrawn::TextStyle}, std::pair{"source", &MCDrawn::Source},
                std::pair{"text", &MCDrawn::Text});
 }

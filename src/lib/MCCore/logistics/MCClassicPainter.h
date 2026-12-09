@@ -41,6 +41,15 @@ struct MCDrawn
     /// <summary>Words' font family (<c>mc-green</c>) and the words.</summary>
     std::string Family;
     std::string Text;
+    /// <summary>
+    /// Port-only: the inline styles the document gives its box, its picture and its words, made from the rest
+    /// (<see cref="MCPainter::Style"/>), each one bound value: RmlUi keeps a view for each value a list's row names, each
+    /// listed under the list's name, and a list's new rows, each naming a dozen and more, were slow to make in a list of
+    /// hundreds (PURCHASING's first show: 0.2 s).
+    /// </summary>
+    std::string BoxStyle;
+    std::string PictureStyle;
+    std::string TextStyle;
 
     bool operator==(const MCDrawn&) const = default;
 };
@@ -151,6 +160,12 @@ public:
     /// list shown never shrinks (RmlUi reads a removed row's values once more as its list shrinks, and warns of each).
     /// </summary>
     static void PadTo(std::vector<MCDrawn>& drawn, size_t size);
+    /// <summary>
+    /// The styles of each thing in <paramref name="drawn"/> made (<see cref="MCDrawn::BoxStyle"/>'s): taken from the
+    /// one at its place in <paramref name="shown"/> (the list as shown) where that one is drawn alike, so a frame makes
+    /// only what moved.
+    /// </summary>
+    static void Style(std::vector<MCDrawn>& drawn, const std::vector<MCDrawn>& shown);
 
 private:
     /// <summary>A box on the screen: its left, top, and the first column and row past it.</summary>

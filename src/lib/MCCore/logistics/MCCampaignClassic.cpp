@@ -383,6 +383,7 @@ template <typename T> void MCCampaignClassic::Keep(MCRmlModel& model, const char
     if constexpr (std::is_same_v<T, std::vector<MCDrawn>>)
     {
         MCPainter::PadTo(now, value.size());
+        MCPainter::Style(now, value);
     }
 
     model.Keep(name, value, std::move(now));
