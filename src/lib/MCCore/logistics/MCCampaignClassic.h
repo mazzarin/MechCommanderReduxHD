@@ -7,9 +7,12 @@
 // page is a list of things drawn (logistics/MCClassicPainter, logistics/MCClassicParts) as release 12 painted it, made
 // from the game's state each frame; the mouse is read on the stage and routed as release 12's screens routed it (by
 // their own rectangles, to the part under it or to the page). The drop's rules are MCDeploy's, the screen's flow
-// MCCampaignScreen's.
+// MCCampaignScreen's. In a match, release 12's too: the chat on BRIEFING's operation tab (with TEAM, its line typed in
+// the document's box), the chat's tab or BRIEFING's button blinking while a line waits unread, the players' lights,
+// each lance's line to its drop zone, and its question before the match is left.
 
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCClassicMatch.h"
 #include "logistics/MCClassicPainter.h"
 #include "logistics/MCClassicParts.h"
 #include "logistics/MCMechBayClassic.h"
@@ -17,6 +20,7 @@
 #include "logistics/MCSmuti.h"
 #include "ui/MCRmlClassic.h"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -54,6 +58,12 @@ public:
     bool Back();
     /// <summary>A key on the page: Return is the message box's OK and PURCHASING's dialog's ACCEPT; whether it took it.</summary>
     bool OnKey(int key);
+    /// <summary>Release 12's two-button message box (its CheckExit's): <paramref name="ok"/> done on its OK.</summary>
+    void Ask(std::string text, std::function<void()> ok);
+    /// <summary>Whether a match's chat shows (BRIEFING on its operation tab): lines coming then aren't unread.</summary>
+    bool ChatOpen() const;
+    /// <summary>A line sent from the chat's box: to the team while TEAM is pressed in (release 12's MCLogChatInput).</summary>
+    void Said(const std::string& line);
     /// <summary>Release 12's SetUp*Inv(true, true) on PURCHASING or the 'MECH BAY alone: its logistics test's steps.</summary>
     void ShowInventory(MCClassicInventory::MCTab tab);
     /// <summary>The values as the campaign stands, the model told of those that changed.</summary>
@@ -97,6 +107,7 @@ private:
         Mission,
         Ready,
         Box,
+        Chat,
     };
 
     /// <summary>
@@ -235,6 +246,16 @@ private:
     void PaintBriefingLook(MCPainter& painter);
     /// <summary>The mission's pane (on the mission's tab): its text scrolled in its view, its column.</summary>
     void PaintMission(MCPainter& painter) const;
+    /// <summary>A match's chat window (release 12's MCLogChatWindow): its frame, history, column and box.</summary>
+    void PaintChat(MCPainter& painter) const;
+    /// <summary>The chat's history laid out again for new lines or a new width, its box's line and caret.</summary>
+    void FollowChat(MCRmlModel& model);
+    /// <summary>A match's lights along the bar's top (release 12's MCMPPlayerLightsView), right of the left column.</summary>
+    void PaintLights(MCPainter& painter) const;
+    /// <summary>A match's lances' lines to their drop zones on the map (release 12's DrawDropZoneMarker).</summary>
+    void PaintZoneMarks(MCPainter& right) const;
+    /// <summary>Whether a blinking chat button shows lit now (a line unread; release 12's quarter-second timers).</summary>
+    static bool ChatBlinkLit();
     /// <summary>READY AREA: <paramref name="units"/>' tiles on the pane's black, its column.</summary>
     void PaintReady(MCPainter& painter, const std::vector<std::shared_ptr<MCLogPart>>& units) const;
     void PaintBriefing(MCRmlModel& model);
@@ -310,6 +331,20 @@ private:
     int _MouseY = 0;
     /// <summary>Port-only: the wheel's turn not yet a whole part of a notch (MCClassicParts::WheelParts).</summary>
     float _WheelTurn = 0.0f;
+    /// <summary>
+    /// A match's chat on BRIEFING: its history's column, its lines laid out (and the chat's lines, clears and the
+    /// history's width they were laid out for), its box's line and caret, TEAM pressed in and under the mouse; whether
+    /// the document's box shows, and its width. The lights as last shown (pointing at one names its player).
+    /// </summary>
+    MCClassicParts::MCScroll _ChatScroll;
+    std::vector<MCClassicMatch::MCHistoryRun> _ChatRuns;
+    std::optional<std::array<size_t, 3>> _ChatFrom;
+    MCClassicMatch::MCChatBox _Box;
+    bool _TeamChat = false;
+    bool _TeamLit = false;
+    bool _ChatOn = false;
+    int _SayWidth = 0;
+    std::vector<MCClassicMatch::MCLight> _Lights;
     bool _LaunchPressed = false;
 
     // PURCHASING, the 'MECH BAY, and the message box over every page.

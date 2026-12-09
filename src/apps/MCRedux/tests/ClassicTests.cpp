@@ -3,15 +3,21 @@
 #include "MCTestGuest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "gui/MCScreenChange.h"
 #include "iface/MCInterfaceTypes.h"
+#include "lib/MCFile.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignClassic.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCChatView.h"
+#include "logistics/MCLogChat.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCRoomClassic.h"
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCUnitLimits.h"
+#include "main/MCGamePaths.h"
 #include "main/MCLogistics.h"
+#include "network/MCGameDataHash.h"
 #include "network/MCMultiPlayer.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
@@ -41,6 +47,11 @@ namespace
     constexpr std::string_view ClassicRoomAddress = "127.0.0.1:29121";
     /// <summary>The remade room's test's host address under CLASSIC (its own port too).</summary>
     constexpr std::string_view RemadeRoomAddress = "127.0.0.1:29123";
+    /// <summary>The CLASSIC match's test's host address, its mission, and the teams its players are put on.</summary>
+    constexpr std::string_view ClassicMatchAddress = "127.0.0.1:29127";
+    constexpr std::string_view ClassicMatchMission = "ARENA";
+    constexpr int8_t HostTeam = 1;
+    constexpr int8_t GuestTeam = 2;
     /// <summary>The remade room's document, and a picture of the remade screens', of a map and of 1998's.</summary>
     constexpr std::string_view RemadeRoomDocument = "room.rml";
     constexpr std::string_view RemadePicture = "art/main_menu.png";
@@ -591,4 +602,123 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages throug
     }
 
     MCCampaignMenu::AutoPlaysVideo = false;
+}
+
+namespace
+{
+    /// <summary>Whether the chat's last line holds <paramref name="words"/>.</summary>
+    bool ChatEndsWith(std::string_view words)
+    {
+        const std::vector<MCChatView::MCLine> lines = MCChatView::Read(*GlobalLog()->Chat);
+        return !lines.empty() && lines.back().Text.find(words) != std::string::npos;
+    }
+
+    /// <summary>CLASSIC's pages on the campaign screen shown.</summary>
+    MCCampaignClassic& ClassicPages()
+    {
+        REQUIRE(MCCampaignMenu::Screen().has_value());
+        const MCOptionalRef<MCCampaignClassic> classic = MCCampaignMenu::Screen()->get().Classic();
+        REQUIRE(classic.has_value());
+        return classic->get();
+    }
+}
+
+/// <summary>
+/// Port-only (CLASSIC; you, 9 Dec: "Map out what you need to do then do it"): a match's campaign pages are release
+/// 12's too: BRIEFING opens on its chat (its operation tab), a line typed in its box sent on Enter, TEAM pressed in; a
+/// line coming while the mission's tab or another page shows is unread (the chat's tab, or BRIEFING's button, blinks)
+/// until the chat shows again; the bar's exit asks release 12's question in its message box. With --classic-shots
+/// &lt;folder&gt;, each step shot at --window with --hd-pack's HD art.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match's CLASSIC BRIEFING shows its chat on the operation tab, and lines unread blink")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    MCTestGuest::HostFromLan(std::string(ClassicMatchAddress), "COMMANDER", "COMMANDER'S GAME", 4);
+    Settle();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    const uint32_t sameData = MCMissionDataHash(GamePath(SavePath, ClassicMatchMission, ".mpk"));
+    REQUIRE(sameData != 0);
+    Guest ann("ANN", MCMatchRule::Supported);
+    REQUIRE(ann.Join(*manager.DirectPlay, ClassicMatchAddress));
+    REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(ann.Id()) && ann.SessionScreens() == 1; }));
+    REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, ann.Id()));
+    ann.AnswerFiles(sameData);
+    MCRoomModel& room = GlobalLog()->Room;
+    room.AssignPlayer(manager.MyPlayerID, HostTeam, 0, false);
+    room.AssignPlayer(ann.Id(), GuestTeam, 0, false);
+    room.LoadMission(std::string(ClassicMatchMission));
+    REQUIRE(SettleUntil([&] { return ann.MissionsLoaded() == 1 && MCTestGuest::DialogText().empty(); }));
+    Settle();
+    const MCGuiHandle<MCRoomScreen> roomScreen = RoomScreen();
+    REQUIRE(roomScreen);
+    REQUIRE(roomScreen->Seen().CanBegin);
+    roomScreen->PressBegin();
+    REQUIRE(SettleUntil([] { return MCCampaignMenu::Shown() && !MCScreenChange::Running(); }));
+    Settle();
+
+    // BRIEFING's CLASSIC page, on its chat.
+    MCCampaignScreen& screen = MCCampaignMenu::Screen()->get();
+    CHECK_EQ(screen.DocumentPath(), std::string(MCCampaignClassic::Document));
+    CHECK(ClassicPages().ChatOpen());
+    SetWindowAndArt();
+    Settle();
+    Shoot("match00 briefing, its chat");
+
+    // ANN's line comes while the chat shows: read.
+    ann.SendChat(manager.MyPlayerID, "Hold the ridge", std::nullopt);
+    REQUIRE(SettleUntil([] { return ChatEndsWith("Hold the ridge"); }));
+    CHECK(!MCChatView::Unread());
+    Shoot("match01 a line comes");
+
+    // A line typed in the box and sent on Enter; TEAM pressed in.
+    constexpr int32_t SayX = 60;
+    constexpr int32_t SayY = 310;
+    StageClick(SayX, SayY);
+    MCTestGuest::RealType("On my way");
+    Settle();
+    Shoot("match02 a line typed");
+    RealKey(SDL_SCANCODE_RETURN);
+    REQUIRE(SettleUntil([] { return ChatEndsWith("On my way"); }));
+    Shoot("match03 the line sent");
+    constexpr int32_t TeamX = 13;
+    StageClick(TeamX, SayY);
+    Settle();
+    Shoot("match04 TEAM pressed in");
+
+    // The mission's tab: a line coming is unread, the chat's tab blinking.
+    constexpr int32_t MissionTabX = 0xc8;
+    constexpr int32_t MissionTabY = 0x110;
+    StageClick(MissionTabX, MissionTabY);
+    Settle();
+    CHECK(!ClassicPages().ChatOpen());
+    ann.SendChat(manager.MyPlayerID, "Contact north", std::nullopt);
+    REQUIRE(SettleUntil([] { return ChatEndsWith("Contact north"); }));
+    CHECK(MCChatView::Unread());
+    Shoot("match05 the mission's tab, a line unread");
+
+    // PURCHASING: still unread, BRIEFING's button blinking; back on BRIEFING, the chat shows and it's read.
+    screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    Settle();
+    CHECK(MCChatView::Unread());
+    Shoot("match06 purchasing, a line unread");
+    screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
+    Settle();
+    CHECK(ClassicPages().ChatOpen());
+    CHECK(!MCChatView::Unread());
+
+    // The bar's exit: release 12's question.
+    constexpr int32_t ExitX = 100;
+    constexpr int32_t ExitY = 24;
+    StageClick(ExitX, ExitY);
+    Settle();
+    Shoot("match07 the exit's question");
+    CHECK(MCCampaignMenu::Shown());
 }

@@ -5,6 +5,7 @@
 // handed to the room's screen (MCRoomScreen), which does the same work for both styles.
 
 #include "lib/MCOptionalRef.h"
+#include "logistics/MCClassicMatch.h"
 #include "logistics/MCRoomModel.h"
 
 #include <array>
@@ -47,13 +48,7 @@ public:
     };
 
     /// <summary>A player's light along the top: its number's picture and its status's (none, on a team, blinking).</summary>
-    struct MCLight
-    {
-        int Number = 0;
-        std::string Status;
-
-        bool operator==(const MCLight&) const = default;
-    };
+    using MCLight = MCClassicMatch::MCLight;
 
     /// <summary>A player's name in the list or a team's place (an open place has no player).</summary>
     struct MCName
@@ -188,18 +183,15 @@ private:
     std::optional<std::pair<size_t, size_t>> _ChatFrom;
     bool _TeamChat = false;
     /// <summary>
-    /// The chat box's line (in the chat's bytes) and its rows; whether it was ever typed in (its caret starts a pixel
-    /// right of where it stands once emptied). The box with the keys, since when, and its blink's ticks so far; the RP
-    /// box's figure; whether each caret shows (the chat's stays as it was when the keys move away, as release 12's did).
+    /// The chat box (its line's rows and caret), its rows as the model shows them. The box with the keys, since when,
+    /// and the RP box's blink's ticks so far; the RP box's figure; whether its caret shows.
     /// </summary>
-    std::string _Typed;
-    bool _TypedIn = false;
+    MCClassicMatch::MCChatBox _Box;
     std::vector<MCRun> _SayRuns;
     std::string _FocusedId;
     std::string _PointsTyped;
     uint32_t _FocusFrom = 0;
     uint32_t _Ticks = 0;
-    bool _ChatCaret = false;
     bool _PointsCaret = false;
     bool _ChatCaretOn = false;
     int _ChatCaretX = 0;

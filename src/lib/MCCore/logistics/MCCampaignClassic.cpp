@@ -5,6 +5,7 @@
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
 #include "logistics/MCChatView.h"
+#include "logistics/MCLogChat.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCOperationVideo.h"
@@ -24,6 +25,7 @@
 #include "ui/MCRmlModel.h"
 
 #include <RmlUi/Core/Context.h>
+#include <RmlUi/Core/ElementDocument.h>
 
 #include <algorithm>
 #include <array>
@@ -198,6 +200,53 @@ namespace
     constexpr std::string_view OperationEndArt = "art:logart/lsb_op6";
     constexpr uint64_t MovieDelayMs = 500;
     constexpr std::string_view MovieSource = "live:classic-video";
+
+    /// <summary>A match's tab art: the chat's (its upper tab) in front, or the mission's (release 12's).</summary>
+    constexpr std::string_view ChatTabArt = "art:logart/lsbdw02";
+    constexpr std::string_view ChatMissionTabArt = "art:logart/lsbdw03";
+    /// <summary>The chat's tab lit while a line waits unread, over the mission's tab art (release 12's ChatBlinkPort).</summary>
+    constexpr std::string_view ChatBlinkArt = "art:logart/lsbdw08";
+    constexpr int ChatBlinkLeft = 0xc5;
+    constexpr int ChatBlinkWidth = 12;
+    constexpr int ChatBlinkHeight = 121;
+    /// <summary>Release 12's chat buttons' timers: a quarter second each way.</summary>
+    constexpr uint64_t ChatBlinkMs = 250;
+    /// <summary>The bar's BRIEFING button, lit while the chat's tab blinks (on PURCHASING and the 'MECH BAY).</summary>
+    constexpr int BriefingButton = 1;
+
+    /// <summary>
+    /// Release 12's chat window on a match's BRIEFING (its MCLogChatWindow, made at (7, 68) 191 x 257 and moved to (2,
+    /// 101), 231 rows high, by SetUpBriefingScreen): its frame along its bottom (194 wide, cut at the window's edge),
+    /// its history pane 6 in (184 wide with its column, as high as the window less the frame and 7), its box 33 rows up
+    /// from its bottom; on a wide stage as much wider as the left column.
+    /// </summary>
+    constexpr int ChatLeft = 2;
+    constexpr int ChatTop = 0x65;
+    constexpr int ChatWidth = 0xbf;
+    constexpr int ChatHeight = 0xe7;
+    constexpr std::string_view ChatFrameArt = "art:logart/lsbdw04";
+    constexpr int ChatFrameWidth = 194;
+    constexpr int ChatFrameHeight = 37;
+    constexpr MCPainter::MCBand ChatFrameBand{.Bottom = ChatFrameHeight, .SliceLeft = 100, .SliceWidth = 40};
+    constexpr int ChatInset = 6;
+    constexpr int ChatPaneWidth = 0xb8;
+    constexpr int ChatPaneHeight = ChatHeight - ChatFrameHeight - 7;
+    constexpr int ChatHistoryWidth = ChatPaneWidth - MCClassicParts::MCScroll::SliderWidth;
+    constexpr int ChatBoxUp = 0x21;
+    constexpr int ChatBoxLeft = ChatLeft + ChatInset;
+    constexpr int ChatBoxTop = ChatTop + ChatHeight - ChatBoxUp;
+    /// <summary>The colours of the history's and the box's black and the caret (release 12's 0x10 and 0x1f).</summary>
+    constexpr uint8_t ChatBlack = 0x10;
+    constexpr uint8_t CaretColour = 0x1f;
+
+    /// <summary>Release 12's DrawDropZoneMarker: from x 0x157 at each lance's line, bent halfway to its zone's cross.</summary>
+    constexpr int MarkFromX = 0x157;
+    constexpr float MarkBendFrom = 351.0f;
+    constexpr float MarkBendShare = 0.5f;
+    constexpr std::array<int, MCDeploy::Groups> MarkLines = {0x24, 0x94, 0x104};
+    constexpr float MarkArm = 2.0f;
+    constexpr float MarkCorner = 1.0f;
+    constexpr uint8_t MarkColour = 0x1f;
     constexpr std::string_view CoveredArt = "art:logart/lsbdf06";
     constexpr int CoveredWidth = 50;
     constexpr int CoveredHeight = 43;
@@ -328,6 +377,20 @@ namespace
         return zone;
     }
 
+    /// <summary>A match's chat history pane on the stage (its column included), on a stage <paramref name="extra"/> wider.</summary>
+    MCZone ChatPaneZone(int extra)
+    {
+        constexpr int left = ChatLeft + ChatInset;
+        constexpr int top = ChatTop + ChatInset;
+        return MCZone{left, top, left + ChatPaneWidth + extra - 1, top + ChatPaneHeight - 1};
+    }
+
+    /// <summary>The chat box's TEAM button on the stage.</summary>
+    constexpr MCZone TeamZone{
+        ChatBoxLeft + MCClassicMatch::MCChatBox::TeamLeft, ChatBoxTop + MCClassicMatch::MCChatBox::TeamTop,
+        ChatBoxLeft + MCClassicMatch::MCChatBox::TeamLeft + MCClassicMatch::MCChatBox::TeamWidth - 1,
+        ChatBoxTop + MCClassicMatch::MCChatBox::TeamTop + MCClassicMatch::MCChatBox::TeamHeight - 1};
+
     MCZone SlotRect(size_t slot)
     {
         const int left = slot % 2 != 0 ? OddSlotLeft : EvenSlotLeft;
@@ -376,7 +439,11 @@ namespace
 }
 
 MCCampaignClassic::MCCampaignClassic(MCCampaignScreen& screen)
-    : _Screen(screen), _MissionScroll(MissionHeight), _ReadyScroll(ReadyHeight), _BoxScroll(BoxListHeight)
+    : _Screen(screen)
+    , _MissionScroll(MissionHeight)
+    , _ReadyScroll(ReadyHeight)
+    , _BoxScroll(BoxListHeight)
+    , _ChatScroll(ChatPaneHeight)
 {
 }
 
@@ -427,6 +494,8 @@ void MCCampaignClassic::Bind(MCRmlModel& model)
     MCPainter::Bind(model, "c_slide_stage", _SlideStageDrawn);
     MCPainter::Bind(model, "c_slide", _SlideDrawn);
     MCPainter::Bind(model, "c_dialog", _DialogDrawn);
+    model.Value("c_chat_on", _ChatOn);
+    model.Value("c_say_width", _SayWidth);
 
     const auto argument = [](const Rml::VariantList& arguments, size_t at)
     { return arguments.size() > at ? arguments[at].Get<int>() : 0; };
@@ -558,6 +627,7 @@ void MCCampaignClassic::LetGoColumns()
     _MissionScroll.Release(false);
     _ReadyScroll.Release(false);
     _BoxScroll.Release(false);
+    _ChatScroll.Release(false);
 }
 
 void MCCampaignClassic::PutCarryBack()
@@ -782,6 +852,20 @@ bool MCCampaignClassic::BarHover(int x, int y)
     // Release 12's screens put every button's light off first (DrawScreenButtons), then lit the one under the mouse.
     _Lit.reset();
 
+    // A match's light names its player on the ticker, which keeps it (release 12's MCMPPlayerLightsView).
+    if (const int light = MCClassicMatch::LightAt(x - MCClassicMatch::LightsLeft - LeftExtra(), _Lights.size());
+        light > 0 && y >= 0 && y < MCClassicMatch::LightHeight && GlobalLog() != nullptr)
+    {
+        const std::vector<MCRoomModel::MCPlayer> players = GlobalLog()->Room.Players();
+
+        if (static_cast<size_t>(light) <= players.size())
+        {
+            _Ticker = players[static_cast<size_t>(light) - 1].Name;
+        }
+
+        return true;
+    }
+
     // On a wide stage the ticker and the buttons are as wide as the page's left column, RP moved to the stage's end.
     const int leftExtra = LeftExtra();
 
@@ -972,6 +1056,14 @@ void MCCampaignClassic::BriefingSetUp()
     LetGoColumns();
     _LaunchPressed = false;
     SetUpMission();
+
+    // A match's opens on its chat, its history at its end (release 12's chat window resized there).
+    if (MultiPlayer() != nullptr)
+    {
+        SetUpOperation();
+        _ChatFrom.reset();
+    }
+
     _MissionScroll.SetScrollPos(0.0f);
     _ReadyScroll.SetScrollPos(0.0f);
     MCDeploy::CountTons();
@@ -987,6 +1079,17 @@ void MCCampaignClassic::BriefingSetUp()
 
 void MCCampaignClassic::SetUpOperation()
 {
+    // A match's tab is the chat, its lines read: no operation, no video (release 12's).
+    if (MultiPlayer() != nullptr)
+    {
+        SetUpMission();
+        _OperationTab = true;
+        _OperationShown = false;
+        _OperationPictureShown = false;
+        MCChatView::SetUnread(false);
+        return;
+    }
+
     if (GlobalLog() != nullptr)
     {
         GlobalLog()->AutoPlayMovie = false;
@@ -1217,6 +1320,8 @@ void MCCampaignClassic::Launch()
 
 void MCCampaignClassic::BriefingHover(int x, int y)
 {
+    _TeamLit = ChatOpen() && TeamZone.Holds(x, y);
+
     if (BarHover(x, y))
     {
         return;
@@ -1285,6 +1390,13 @@ void MCCampaignClassic::BriefingClick(int x, int y)
         return;
     }
 
+    // A match's TEAM, pressed in or out (release 12's MCLogToolButton, a toggle).
+    if (ChatOpen() && TeamZone.Holds(x, y))
+    {
+        _TeamChat = !_TeamChat;
+        return;
+    }
+
     x -= _Extra;
 
     if (UpperTabClick.Holds(x, y))
@@ -1340,6 +1452,8 @@ void MCCampaignClassic::BriefingMouse(int kind, int x, int y, int button)
             case MCPane::Ready:
                 return {&_ReadyScroll,
                         MCZone{ReadyLeft, ReadyTop, ReadyLeft + ReadyWidth + _Extra - 1, ReadyTop + ReadyHeight - 1}};
+            case MCPane::Chat:
+                return {&_ChatScroll, ChatPaneZone(_Extra)};
             case MCPane::Box:
                 return {&_BoxScroll,
                         Moved(MCZone{BoxLeft + BoxListLeft, BoxTop + BoxListTop,
@@ -1374,9 +1488,10 @@ void MCCampaignClassic::BriefingMouse(int kind, int x, int y, int button)
     const bool missionShown = !_OperationTab;
     const std::shared_ptr<MCLogPart> boxUnit = _BoxUnit.lock();
 
-    for (const MCPane pane : {MCPane::Ready, MCPane::Mission, MCPane::Box})
+    for (const MCPane pane : {MCPane::Ready, MCPane::Mission, MCPane::Chat, MCPane::Box})
     {
-        if ((pane == MCPane::Mission && !missionShown) || (pane == MCPane::Box && boxUnit == nullptr))
+        if ((pane == MCPane::Mission && !missionShown) || (pane == MCPane::Chat && !ChatOpen()) ||
+            (pane == MCPane::Box && boxUnit == nullptr))
         {
             continue;
         }
@@ -1465,7 +1580,8 @@ void MCCampaignClassic::BriefingMouse(int kind, int x, int y, int button)
 void MCCampaignClassic::BriefingFrame()
 {
     // Release 12's Display: the video played once by itself, the frame after the first; a video over closes.
-    if (_MovieOver == 0 && GlobalLog() != nullptr && GlobalLog()->AutoPlayMovie && MCCampaignMenu::AutoPlaysVideo)
+    if (_MovieOver == 0 && MultiPlayer() == nullptr && GlobalLog() != nullptr && GlobalLog()->AutoPlayMovie &&
+        MCCampaignMenu::AutoPlaysVideo)
     {
         if (_MovieStarted)
         {
@@ -1500,9 +1616,11 @@ void MCCampaignClassic::BriefingFrame()
         _RepeatAt = NowMs() + ArrowRepeatMs;
         MCClassicParts::MCScroll& scroll = _Grabbed == MCPane::Mission ? _MissionScroll
                                            : _Grabbed == MCPane::Ready ? _ReadyScroll
+                                           : _Grabbed == MCPane::Chat  ? _ChatScroll
                                                                        : _BoxScroll;
         const int top = _Grabbed == MCPane::Mission ? MissionTop
                         : _Grabbed == MCPane::Ready ? ReadyTop
+                        : _Grabbed == MCPane::Chat  ? ChatPaneZone(_Extra).Top
                                                     : BoxTop + BoxListTop;
 
         if (scroll.HeldArrow() != 0)
@@ -1540,6 +1658,8 @@ void MCCampaignClassic::PaintBriefingLook(MCPainter& painter)
         right.Text(LabelTonsRight - width, top + LabelTonsDown, *BlackFont, tons);
     }
 
+    PaintZoneMarks(right);
+
     // The tonnage panel: its figures and the weight's rising bars.
     right.Picture(PanelLeft, PanelTop, PanelWidth, PanelHeight, PanelArt);
     const bool hammer = GlobalLog() != nullptr && GlobalLog()->HammerDown;
@@ -1572,7 +1692,14 @@ void MCCampaignClassic::PaintBriefingLook(MCPainter& painter)
                   _LaunchPressed || MCDeploy::Locked() ? LaunchPressedArt
                   : ready                              ? LaunchReadyArt
                                                        : LaunchOffArt);
-    right.Picture(TabLeft, TabTop, TabWidth, TabHeight, _OperationTab ? OperationTabArt : MissionTabArt);
+    right.Picture(TabLeft, TabTop, TabWidth, TabHeight,
+                  _OperationTab ? (multiplayer ? ChatTabArt : OperationTabArt)
+                                : (multiplayer ? ChatMissionTabArt : MissionTabArt));
+
+    if (multiplayer && ChatBlinkLit())
+    {
+        right.Picture(ChatBlinkLeft, TabTop, ChatBlinkWidth, ChatBlinkHeight, ChatBlinkArt);
+    }
 
     // The operation area: its art, the operation picture over it before the video, the closing art after it.
     const MCRmlClassic::MCView operation = OperationView();
@@ -1686,9 +1813,15 @@ int MCCampaignClassic::ReadyColumnCount() const
 
 void MCCampaignClassic::PaintMission(MCPainter& painter) const
 {
-    // The mission pane (on the mission's tab): the text scrolled in its view, its column.
+    // The mission pane (on the mission's tab): the text scrolled in its view, its column. A match's operation tab is
+    // its chat.
     if (_OperationTab)
     {
+        if (MultiPlayer() != nullptr)
+        {
+            PaintChat(painter);
+        }
+
         return;
     }
 
@@ -1708,6 +1841,207 @@ void MCCampaignClassic::PaintMission(MCPainter& painter) const
 
     MCClassicParts::PaintColumn(painter, MissionLeft + MissionWidth + _Extra - MCClassicParts::MCScroll::SliderWidth,
                                 MissionTop, MissionHeight, _MissionScroll);
+}
+
+bool MCCampaignClassic::ChatOpen() const
+{
+    return MultiPlayer() != nullptr && _Page == MCTab::Briefing && _OperationTab;
+}
+
+bool MCCampaignClassic::ChatBlinkLit()
+{
+    return MultiPlayer() != nullptr && MCChatView::Unread() && (NowMs() / ChatBlinkMs) % 2 == 0;
+}
+
+void MCCampaignClassic::Said(const std::string& line)
+{
+    // TEAM pressed in, a player on a team says it to the team.
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    const std::vector<MCRoomModel::MCPlayer> players =
+        logistics != nullptr ? logistics->Room.Players() : std::vector<MCRoomModel::MCPlayer>();
+    const auto me = std::ranges::find(players, true, &MCRoomModel::MCPlayer::Me);
+    MCChatView::Say(line, _TeamChat && me != players.end() && me->Team != MCRoomModel::NoTeam);
+}
+
+void MCCampaignClassic::Ask(std::string text, std::function<void()> ok)
+{
+    ShowMessage(std::move(text));
+    _Message->TwoButton = true;
+    _Message->Strip = std::move(ok);
+}
+
+void MCCampaignClassic::FollowChat(MCRmlModel& model)
+{
+    const bool open = ChatOpen();
+    Keep(model, "c_chat_on", _ChatOn, open);
+    Keep(model, "c_say_width", _SayWidth, MCClassicMatch::MCChatBox::KeysWidth + _Extra);
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    if (!open || logistics == nullptr || logistics->Chat == nullptr)
+    {
+        return;
+    }
+
+    // The history laid out again for new lines (or a clear) or a new width: a new width's from its end, as release 12's
+    // set up anew.
+    const MCLogChat& chat = *logistics->Chat;
+    const int width = ChatHistoryWidth + _Extra;
+    const std::array<size_t, 3> from = {chat.LinesAdded, chat.Clears, static_cast<size_t>(width)};
+
+    if (_ChatFrom != from)
+    {
+        const bool fresh = !_ChatFrom.has_value() || (*_ChatFrom)[2] != from[2];
+        _ChatFrom = from;
+        _ChatRuns = MCClassicMatch::HistoryRuns(chat, width, 0);
+
+        if (fresh)
+        {
+            constexpr float End = 100.0f;
+            _ChatScroll.Show(MCClassicMatch::HistoryHeight(width), false);
+            _ChatScroll.SetScrollPos(End);
+        }
+    }
+
+    // The box: the line in the document's box and whether it has the keys.
+    const MCOptionalRef<Rml::ElementDocument> document = _Screen.Document();
+    Rml::Context* context = document.has_value() ? document->get().GetContext() : nullptr;
+    const Rml::Element* focused = context != nullptr ? context->GetFocusElement() : nullptr;
+    const Rml::Element* say =
+        document.has_value() ? document->get().GetElementById(MCCampaignMenu::ClassicSayId) : nullptr;
+    const std::string typed =
+        say != nullptr ? MCChatView::AsChatBytes(say->GetAttribute<Rml::String>("value", "")) : std::string();
+    _Box.Place(ChatBoxLeft, ChatBoxTop, _Extra);
+    _Box.Update(focused != nullptr && focused == say, typed, MCPort::Milliseconds());
+}
+
+void MCCampaignClassic::PaintChat(MCPainter& painter) const
+{
+    using MCBox = MCClassicMatch::MCChatBox;
+    MCPainter window = painter.At(ChatLeft, ChatTop);
+    const int width = ChatWidth + _Extra;
+    const int frameTop = ChatHeight - ChatFrameHeight;
+
+    // Its frame along its bottom, cut at its edge.
+    MCPainter frame = window.Clipped(0, frameTop, width, ChatFrameHeight);
+
+    if (_Extra > 0)
+    {
+        frame.PictureWidened(0, frameTop, ChatFrameWidth, ChatFrameHeight, ChatFrameArt, _Extra, ChatFrameBand);
+    }
+    else
+    {
+        frame.Picture(0, frameTop, ChatFrameWidth, ChatFrameHeight, ChatFrameArt);
+    }
+
+    // The history in its pane, scrolled; each run cut at its line's strip.
+    const int historyWidth = ChatHistoryWidth + _Extra;
+    window.Fill(ChatInset, ChatInset, historyWidth, ChatPaneHeight, ChatBlack);
+    const int offset = _ChatScroll.Offset();
+    MCPainter view =
+        window.Clipped(ChatInset, ChatInset, historyWidth, ChatPaneHeight).At(ChatInset, ChatInset - offset);
+
+    for (const MCClassicMatch::MCHistoryRun& piece : _ChatRuns)
+    {
+        const MCSmuti::MCRun& run = piece.Run;
+
+        if (run.Y + piece.Shown <= offset || run.Y >= offset + ChatPaneHeight)
+        {
+            continue;
+        }
+
+        view.Clipped(run.X, run.Y, MCPainter::Uncut, piece.Shown).Text(run.X, run.Y, *run.Font, run.Text);
+    }
+
+    MCClassicParts::PaintColumn(window, ChatInset + historyWidth, ChatInset, ChatPaneHeight, _ChatScroll);
+
+    // The box: its black, TEAM (pressed in, lit under the mouse), the line's rows and the caret.
+    window.Fill(ChatInset, ChatHeight - ChatBoxUp, ChatPaneWidth + _Extra, MCBox::Height, ChatBlack);
+    constexpr size_t Up = 0;
+    constexpr size_t Lit = 1;
+    constexpr size_t Pressed = 2;
+    painter.Picture(TeamZone.Left, TeamZone.Top, MCBox::TeamWidth, MCBox::TeamHeight,
+                    MCBox::TeamArt[_TeamChat  ? Pressed
+                                   : _TeamLit ? Lit
+                                              : Up]);
+
+    for (const MCBox::MCRow& row : _Box.Rows())
+    {
+        painter.Text(row.X, row.Y, *WhiteFont, row.Text);
+    }
+
+    if (_Box.CaretOn())
+    {
+        painter.Fill(_Box.CaretX(), _Box.CaretY(), 1, MCBox::CaretHeight(), CaretColour);
+    }
+}
+
+void MCCampaignClassic::PaintLights(MCPainter& painter) const
+{
+    // Right of the left column, over the bar's top.
+    MCPainter lights = painter.At(MCClassicMatch::LightsLeft + LeftExtra(), 0);
+    int left = 0;
+
+    for (const MCClassicMatch::MCLight& light : _Lights)
+    {
+        lights.Picture(left, 0, MCClassicMatch::LightWidth, MCClassicMatch::LightHeight,
+                       std::format(MCClassicMatch::LightFormat, light.Number));
+
+        if (!light.Status.empty())
+        {
+            lights.Picture(left, MCClassicMatch::StatusTop, MCClassicMatch::StatusSize, MCClassicMatch::StatusSize,
+                           light.Status);
+        }
+
+        left += MCClassicMatch::LightWidth;
+    }
+}
+
+void MCCampaignClassic::PaintZoneMarks(MCPainter& right) const
+{
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    if (MultiPlayer() == nullptr || logistics == nullptr)
+    {
+        return;
+    }
+
+    // The team's three zones (the Clans' the last three), each from its lance's line to a cross at the zone.
+    const MCLogistics::MCZoneMarks& marks = logistics->ZoneMarks;
+
+    if (marks.Zone < 0 || !(marks.Scale > 0.0f))
+    {
+        return;
+    }
+
+    for (size_t group = 0; group < MarkLines.size(); ++group)
+    {
+        const size_t zone = static_cast<size_t>(marks.Zone) + group;
+
+        // Port fix: only the zones the mission has (release 12 drew past them, to another mission's or none).
+        if (zone >= logistics->DropZonePositions.size() || zone >= marks.Zones)
+        {
+            break;
+        }
+
+        const MCLogistics::DropZonePosition& at = logistics->DropZonePositions[zone];
+        const SDL_FPoint point = MCCampaignMenu::MapPointOf(at.X, at.Y, marks.Scale);
+        const int line = MarkLines[group];
+        const auto bend = static_cast<int>((point.x - MarkBendFrom) * MarkBendShare + MarkBendFrom);
+        const auto x = static_cast<int>(point.x);
+        const auto y = static_cast<int>(point.y);
+        right.Line(MarkFromX, line, bend, line, MarkColour);
+        right.Line(bend, line, x, y, MarkColour);
+        right.Line(static_cast<int>(point.x - MarkArm), y, static_cast<int>(point.x + MarkArm), y, MarkColour);
+        right.Line(x, static_cast<int>(point.y - MarkArm), x, static_cast<int>(point.y + MarkArm), MarkColour);
+        const auto left = static_cast<int>(point.x - MarkCorner);
+        const auto rightX = static_cast<int>(point.x + MarkCorner);
+        const auto top = static_cast<int>(point.y - MarkCorner);
+        const auto bottom = static_cast<int>(point.y + MarkCorner);
+        right.Pixel(left, top, MarkColour);
+        right.Pixel(rightX, top, MarkColour);
+        right.Pixel(rightX, bottom, MarkColour);
+        right.Pixel(left, bottom, MarkColour);
+    }
 }
 
 void MCCampaignClassic::PaintReady(MCPainter& painter, const std::vector<std::shared_ptr<MCLogPart>>& units) const
@@ -1976,7 +2310,8 @@ void MCCampaignClassic::PaintBar(MCPainter& painter) const
 
         draw(face(button == own ? OwnFace : PlainFace));
 
-        if (button != own && _Lit == button)
+        // Release 12's BRIEFING button blinks while a match's chat has a line unread.
+        if (button != own && (_Lit == button || (button == BriefingButton && ChatBlinkLit())))
         {
             draw(face(LitFace));
         }
@@ -1998,6 +2333,7 @@ void MCCampaignClassic::PaintBar(MCPainter& painter) const
     right.Text(PointsRight - MedWhiteFont->Width(points), FiguresTop, *MedWhiteFont, points);
     right.Fill(ClockLeft, PointsTop, ClockWidth, BackHeight, Black);
     right.Text(ClockTextLeft, FiguresTop, *MedWhiteFont, MCPort::StrTime());
+    PaintLights(painter);
 }
 
 MCPainter MCCampaignClassic::PanePainter(std::vector<MCDrawn>& drawn)
@@ -2188,6 +2524,9 @@ void MCCampaignClassic::Show(MCRmlModel& model)
     }
 
     Keep(model, "c_page", _PageModel, static_cast<int>(_Page));
+    _Lights = MultiPlayer() != nullptr && GlobalLog() != nullptr ? MCClassicMatch::Lights(GlobalLog()->Room.Players())
+                                                                 : std::vector<MCClassicMatch::MCLight>();
+    FollowChat(model);
 
     if (_Page == MCTab::Purchasing)
     {

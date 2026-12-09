@@ -393,16 +393,21 @@ auto MCMenuScreens::LeaveCampaign() -> void
         // from; a launcher's game, "Leave the game?", which ends it (the room's way back's end).
         if (MCCampaignMenu::Shown())
         {
+            // Port-only (CLASSIC): over release 12's pages, its question in its message box (CheckExit's).
+            if (MCCampaignMenu::AskInClassic(LoadGameString(ExitMultiplayerString, GameStringBuffer), ExitMatch))
+            {
+                return;
+            }
+
             const bool launcher = LaunchedFromLobby != 0;
-            MCRmlDialog::MCSay say{
-                .Eyebrow = game->SessionName,
-                .Heading = launcher
-                               ? std::string(LeaveGameQuestion)
-                               : MCRmlDialogs::SentenceCase(LoadGameString(ExitMultiplayerString, GameStringBuffer)),
-                .Main = std::string(launcher ? LeaveWord : ExitWord),
-                .Other = std::string(CancelWord),
-                .OnMain = launcher ? std::function<void()>([] { KillTheGame(); }) : std::function<void()>(ExitToGames),
-                .Leaves = true};
+            MCRmlDialog::MCSay say{.Eyebrow = game->SessionName,
+                                   .Heading = launcher ? std::string(LeaveGameQuestion)
+                                                       : MCRmlDialogs::SentenceCase(
+                                                             LoadGameString(ExitMultiplayerString, GameStringBuffer)),
+                                   .Main = std::string(launcher ? LeaveWord : ExitWord),
+                                   .Other = std::string(CancelWord),
+                                   .OnMain = ExitMatch,
+                                   .Leaves = true};
 
             MCRmlDialogs::Show(std::move(say));
             return;
@@ -415,6 +420,17 @@ auto MCMenuScreens::LeaveCampaign() -> void
     // The original's at the press: the sound (the operation's video goes as the briefing hides).
     PlayLogSound(MainMenuSample);
     MCScreenFlow::Change("campaign back", [] { GlobalLog()->SetUpMainScreen(); });
+}
+
+auto MCMenuScreens::ExitMatch() -> void
+{
+    if (LaunchedFromLobby != 0)
+    {
+        KillTheGame();
+        return;
+    }
+
+    ExitToGames();
 }
 
 auto MCMenuScreens::ExitToGames() -> void

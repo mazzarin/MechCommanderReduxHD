@@ -59,7 +59,6 @@
 
 /* The chat box's and RP boxes' words are drawn as plain text, the chat's as release 12 broke them over its rows (the
    boxes themselves only take the keys); the box with the keys shows release 12's caret, a pixel after the text. */
-input.keys { color: rgba(0, 0, 0, 0); }
 .caret { width: 1px; background-color: #fcfcfc; }
 
 /* MATCH OPTIONS: release 12's list in the chat's place, its lines in the game's white font in each one's colour; the

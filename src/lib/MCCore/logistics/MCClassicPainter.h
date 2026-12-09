@@ -79,7 +79,7 @@ public:
 
     /// <summary>A box <paramref name="width"/> x <paramref name="height"/> filled in palette entry <paramref name="colour"/>.</summary>
     void Fill(int x, int y, int width, int height, uint8_t colour);
-    /// <summary>A line across or down from one end to the other, both drawn (VfxLineDraw's).</summary>
+    /// <summary>A line from one end to the other, both drawn, as VfxLineDraw drew it (slanted too).</summary>
     void Line(int x0, int y0, int x1, int y1, uint8_t colour);
     void Pixel(int x, int y, uint8_t colour);
     /// <summary>

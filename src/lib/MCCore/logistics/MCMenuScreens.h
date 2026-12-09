@@ -113,6 +113,9 @@ namespace MCMenuScreens
     /// </summary>
     void ExitToGames();
 
+    /// <summary>A match left at its question's OK: a launcher's game ended, else <see cref="ExitToGames"/>.</summary>
+    void ExitMatch();
+
     /// <summary>
     /// The room opened at a network's word (a join, the host's word to show it, a lobby's room, a rematch): its set-up at
     /// once, as the original's, so what the host says next lands in it; shown through the flow's change named

@@ -865,9 +865,9 @@ auto MCLogistics::HandleRemoveForceMessage(uint32_t playerID, std::span<const ui
 
 auto MCLogistics::HandleChatMessage(uint32_t playerID, std::span<const uint8_t> message) -> void
 {
-    // The chat's unseen mark and its sound, unless a match's briefing shows, its chat open (1998's operation tab, a
-    // match's briefing's chat, the one shown there; the original also blinked the chat button of the screen shown).
-    if (!MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing))
+    // The chat's unseen mark and its sound, unless a match's briefing shows its chat (1998's operation tab: the remade
+    // briefing's chat always, CLASSIC's on that tab), which blinks the chat's tab or BRIEFING's button under CLASSIC.
+    if (!MCCampaignMenu::ChatShows())
     {
         MCChatView::SetUnread(true);
         SoundSystem()->PlayInterfaceSample(0x14);

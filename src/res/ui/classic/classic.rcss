@@ -28,3 +28,5 @@ classic-stage { display: block; position: absolute; left: 0; top: 0; width: 640p
 /* A text box: its words where 1998's box wrote them, no edge or ground of its own (the screen's art or a fill under it),
    no caret of its own (each screen draws release 12's). */
 input.box { position: absolute; display: block; background-color: transparent; border-width: 0; padding: 0; margin: 0; white-space: pre; caret-color: rgba(0, 0, 0, 0); }
+/* A box that only takes the keys: its words drawn as release 12 broke them, apart from it. */
+input.keys { color: rgba(0, 0, 0, 0); }

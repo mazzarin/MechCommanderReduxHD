@@ -13,6 +13,7 @@
 #include "logistics/MCMissionNames.h"
 #include "logistics/MCOperationVideo.h"
 #include "logistics/MCCampaignClassic.h"
+#include "logistics/MCCoopSession.h"
 #include "iface/MCInterfaceTypes.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCSmuti.h"
@@ -372,13 +373,14 @@ namespace
 {
     /// <summary>
     /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the campaign's document in the style INTERFACE STYLE picks:
-    /// release 12's pages (MCCampaignClassic) in single player, else the remade ones (a match's CLASSIC pages, with
-    /// release 12's chat, aren't made yet).
+    /// release 12's pages (MCCampaignClassic), in single player and in a match, else the remade ones; a co-op
+    /// campaign's always the remade ones (release 12 had no co-op, and its planning is drawn only there).
     /// </summary>
     const char* StyleDocument()
     {
-        return InterfaceStyle() == MCInterfaceStyle::Classic && MultiPlayer() == nullptr ? MCCampaignClassic::Document
-                                                                                         : ScreenDocument;
+        return InterfaceStyle() == MCInterfaceStyle::Classic && !MCCoopSession::Current().has_value()
+                   ? MCCampaignClassic::Document
+                   : ScreenDocument;
     }
 }
 
@@ -500,9 +502,11 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
 
 void MCCampaignScreen::OnLoaded(Rml::ElementDocument& document)
 {
-    // Port-only (CLASSIC): its mouse is its model's event (the page's as a whole), its keys Escape's alone.
+    // Port-only (CLASSIC): its mouse is its model's event (the page's as a whole), its keys Escape's alone but a
+    // match's chat line, sent on Enter as the room's (OnChatLine).
     if (_Classic != nullptr)
     {
+        OnChatLine(MCCampaignMenu::ClassicSayId, [this](const std::string& line) { _Classic->Said(line); });
         return;
     }
 
@@ -2832,6 +2836,35 @@ MCCampaignMenu::MCVariantName MCCampaignMenu::VariantName(std::string_view name)
     }
 
     return {.Chassis = std::string(name.substr(0, space)), .Letter = std::string(name.substr(space + 1))};
+}
+
+bool MCCampaignScreen::ChatShows() const
+{
+    return _Classic == nullptr || _Classic->ChatOpen();
+}
+
+bool MCCampaignScreen::AskInClassic(std::string text, std::function<void()> ok)
+{
+    if (_Classic == nullptr)
+    {
+        return false;
+    }
+
+    _Classic->Ask(std::move(text), std::move(ok));
+    return true;
+}
+
+bool MCCampaignMenu::ChatShows()
+{
+    const MCOptionalRef<MCCampaignScreen> screen = Screen();
+    return MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing) &&
+           (!screen.has_value() || screen->get().ChatShows());
+}
+
+bool MCCampaignMenu::AskInClassic(std::string text, std::function<void()> ok)
+{
+    const MCOptionalRef<MCCampaignScreen> screen = Screen();
+    return screen.has_value() && screen->get().Shown() && screen->get().AskInClassic(std::move(text), std::move(ok));
 }
 
 bool MCCampaignMenu::Shown()

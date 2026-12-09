@@ -202,6 +202,7 @@
     <ClCompile Include="logistics\MCChooseCampaignWindow.cpp" />
     <ClCompile Include="logistics\MCChooseMapWindow.cpp" />
     <ClCompile Include="logistics\MCClassicInventory.cpp" />
+    <ClCompile Include="logistics\MCClassicMatch.cpp" />
     <ClCompile Include="logistics\MCClassicPainter.cpp" />
     <ClCompile Include="logistics\MCClassicParts.cpp" />
     <ClCompile Include="logistics\MCCoopCampaign.cpp" />
@@ -821,6 +822,7 @@
     <ClInclude Include="logistics\MCChooseCampaignWindow.h" />
     <ClInclude Include="logistics\MCChooseMapWindow.h" />
     <ClInclude Include="logistics\MCClassicInventory.h" />
+    <ClInclude Include="logistics\MCClassicMatch.h" />
     <ClInclude Include="logistics\MCClassicPainter.h" />
     <ClInclude Include="logistics\MCClassicParts.h" />
     <ClInclude Include="logistics\MCCoopCampaign.h" />

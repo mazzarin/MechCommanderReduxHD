@@ -3,6 +3,8 @@
 #include "color/MCPalette.h"
 #include "gui/MCGuiFont.h"
 #include "logistics/MCChatView.h"
+#include "platform/MCRenderer.h"
+#include "platform/MCSoftwareRenderer.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlGameFonts.h"
 #include "ui/MCRmlModel.h"
@@ -138,7 +140,46 @@ void MCPainter::Shade(int x, int y, int width, int height)
 
 void MCPainter::Line(int x0, int y0, int x1, int y1, uint8_t colour)
 {
-    Fill(std::min(x0, x1), std::min(y0, y1), std::abs(x1 - x0) + 1, std::abs(y1 - y0) + 1, colour);
+    if (x0 == x1 || y0 == y1)
+    {
+        Fill(std::min(x0, x1), std::min(y0, y1), std::abs(x1 - x0) + 1, std::abs(y1 - y0) + 1, colour);
+        return;
+    }
+
+    // A slanted line's pixels as VfxLineDraw steps them (unclipped): a pixel each along its longer way, the other way
+    // stepped as the 0.32 fraction carries, from a half.
+    constexpr uint32_t Half = 0x80000000u;
+    constexpr int FractionBits = 32;
+    const int across = std::abs(x1 - x0);
+    const int down = std::abs(y1 - y0);
+    const int stepX = x1 < x0 ? -1 : 1;
+    const int stepY = y1 < y0 ? -1 : 1;
+    MCLineCommand command{.X = x0, .Y = y0, .Color = colour};
+
+    if (across == down)
+    {
+        command.Count = across + 1;
+        command.MajorX = stepX;
+        command.MajorY = stepY;
+    }
+    else if (across > down)
+    {
+        command.Count = across + 1;
+        command.MajorX = stepX;
+        command.MinorY = stepY;
+        command.Slope = static_cast<uint32_t>((static_cast<uint64_t>(down) << FractionBits) / across);
+        command.Fraction = Half;
+    }
+    else
+    {
+        command.Count = down + 1;
+        command.MajorY = stepY;
+        command.MinorX = stepX;
+        command.Slope = static_cast<uint32_t>((static_cast<uint64_t>(across) << FractionBits) / down);
+        command.Fraction = Half;
+    }
+
+    MCLinePixels(command, [this, colour](int32_t x, int32_t y) { Pixel(x, y, colour); });
 }
 
 void MCPainter::Pixel(int x, int y, uint8_t colour)
