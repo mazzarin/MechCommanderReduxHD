@@ -109,8 +109,8 @@ namespace
         const int32_t stageWidth = MCRmlClassic::ScreenWidth + extra;
         x += x >= WideSplit ? extra : 0;
         const MCRmlClassic::MCView view = MCRmlClassic::ViewOf(width, height, stageWidth);
-        return {static_cast<float>(view.X) + (static_cast<float>(x) + 0.5f) * static_cast<float>(view.Width) /
-                                                 static_cast<float>(stageWidth),
+        return {static_cast<float>(view.X) +
+                    (static_cast<float>(x) + 0.5f) * static_cast<float>(view.Width) / static_cast<float>(stageWidth),
                 static_cast<float>(view.Y) + (static_cast<float>(y) + 0.5f) * static_cast<float>(view.Height) /
                                                  static_cast<float>(MCRmlClassic::ScreenHeight)};
     }
