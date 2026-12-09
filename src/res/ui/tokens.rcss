@@ -90,6 +90,7 @@ body {
     --c-chosen-edge: #2fc3b6;       /* a chosen thing's edge */
 
     /* ---- Colour: a part's range (1998's bands) ---- */
+    --c-close: #4a4417;             /* close range's band (the deck's C set): 1998's yellow, dark */
     --c-short: #1f4d2b;
     --c-short-dot: #63cf75;
     --c-medium: #1c3866;

@@ -1,6 +1,7 @@
 # Port-only (the personal build): builds the game, the editor and the tests on Windows and runs the tests, as
 # checks.yml's build job does for pull requests, on a push of the fork's HD or its windows-* branches (or by hand from
-# the Actions tab).
+# the Actions tab). Beside the build, the checks job checks what checks.yml's does, the C++ formatted and the project
+# files complete, and the port's conventions.
 # The exes (the tests' mc_tests.exe too, for the test laptop's content installs), the menus' ui folder beside them, the
 # README and licences, which the setup installs (a release's program zip holds them as built), the setup, the version
 # header and MSBuild's log are kept as the run's artifact.
@@ -52,7 +53,49 @@ concurrency:
   group: windows-${{ github.ref }}-${{ inputs.commit }}${{ inputs.cache_commit && '-cache' || '' }}
   cancel-in-progress: true
 
+env:
+  # The commit this run builds and checks: a release's, a cache's or the one pushed.
+  BUILT_COMMIT: ${{ inputs.commit || inputs.cache_commit || github.sha }}
+
 jobs:
+  checks:
+    # checks.yml's checks job, on every run here: the C++ formatted (scripts/ci/format.py) and the .vcxproj/.filters
+    # files listing every source file (scripts/ci/sync_projects.py), so a miss shows on the push that made it rather
+    # than on an upstream pull request; then the port's conventions (scripts/ci/conventions.py). A job of its own beside
+    # the build: a miss turns the run red, and the build and its artifact still come. Not on a release's run, which runs
+    # no tests either: the commit's push run checked it, and the release script fails on a red run.
+    if: ${{ !inputs.commit }}
+    runs-on: windows-2025-vs2026
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.BUILT_COMMIT }}
+
+      # Visual Studio's bundled clang-format, found as checks.yml finds it, so both check with the same one.
+      - name: Find Visual Studio's clang-format
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $clangFormat = Join-Path $vs "VC\Tools\Llvm\x64\bin\clang-format.exe"
+          if (-not (Test-Path $clangFormat)) { throw "clang-format not found at $clangFormat" }
+          & $clangFormat --version
+          "CLANG_FORMAT=$clangFormat" >> $env:GITHUB_ENV
+
+      - name: Formatting
+        run: python scripts/ci/format.py --check
+
+      - name: Project files
+        if: success() || failure()
+        run: python scripts/ci/sync_projects.py --check
+
+      # Port-only: the conventions a formatter can't check (no pointer parameter defaulting to nullptr).
+      - name: Conventions
+        if: success() || failure()
+        run: python scripts/ci/conventions.py
+
   build:
     # The release build's image and configuration (release.yml, checks.yml).
     runs-on: windows-2025-vs2026
@@ -66,8 +109,6 @@ jobs:
       GAME_BYTES: ${{ inputs.game_bytes }}
       HD_BYTES: ${{ inputs.hd_bytes }}
       HD2X_BYTES: ${{ inputs.hd2x_bytes }}
-      # The commit this run builds: a release's, a cache's or the one pushed.
-      BUILT_COMMIT: ${{ inputs.commit || inputs.cache_commit || github.sha }}
       # The builds' cache keys all start with this (then the compiler, then the commit built).
       CACHE_FAMILY: windows-build-
       # The game's downloads host (ContentHost in src/apps/MCRedux/Main.cpp), whose live release a work build's setup
@@ -106,7 +147,7 @@ jobs:
       - name: Check out
         uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.commit || inputs.cache_commit || github.sha }}
+          ref: ${{ env.BUILT_COMMIT }}
           # The build number is the count of commits (src/MechCommander.props), so it needs the whole history.
           fetch-depth: 0
 
