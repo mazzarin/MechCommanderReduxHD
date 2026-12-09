@@ -745,6 +745,12 @@ struct MCJumpFrames
 /// <summary>Where a jump leaves the ground and comes down, from the height of each of its frames.</summary>
 MCJumpFrames MCFindJumpFrames(std::span<const float> heights);
 
+/// <summary>
+/// Whether a mech's left arm is drawn before its torso, as the far arm, when it faces <paramref name="rotation"/> degrees:
+/// at a facing to the mech's left side, taken round to -180..180 as its art is (OB-284).
+/// </summary>
+bool MCLeftArmDrawnFar(float rotation);
+
 /// <summary>The index of <paramref name="rotation"/> degrees among <paramref name="numRotations"/> + 1 facings (at most 31).</summary>
 int32_t CalcRotation(float rotation, int32_t numRotations);
 

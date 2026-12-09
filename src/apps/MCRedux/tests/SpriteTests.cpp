@@ -1529,6 +1529,81 @@ TEST_CASE_ISOLATED("game: a mech draws both arms at every facing, standing and w
     CHECK_EQ(oneArm, 0);
 }
 
+TEST_CASE("sprites: the left arm is the far one at a facing to the mech's left, taken round past half a turn (OB-284)")
+{
+    CHECK(MCLeftArmDrawnFar(-90.0f));
+    CHECK(!MCLeftArmDrawnFar(90.0f));
+    CHECK(!MCLeftArmDrawnFar(0.0f));
+    // Past half a turn: the other side's art, and its side's order.
+    CHECK(!MCLeftArmDrawnFar(-231.0f));
+    CHECK(MCLeftArmDrawnFar(219.75f));
+    CHECK(MCLeftArmDrawnFar(-180.0f));
+    CHECK(!MCLeftArmDrawnFar(180.0f));
+}
+
+/// <summary>
+/// OB-284: a Mad Cat facing the camera with its torso and arms turned to one side draws its near arm in front of its
+/// torso and its far arm behind (the fork's issue 6: the far arm's gun was drawn over the near missile pod).
+/// </summary>
+TEST_CASE_ISOLATED("game: a mech turned past facing the camera draws its near arm in front of its torso (OB-284)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCMover> mover = GetMoverFromPartId(0x200);
+    REQUIRE(mover != nullptr);
+    const auto mech = std::static_pointer_cast<MCBattleMech>(mover);
+    const auto actor = std::static_pointer_cast<MCMechActor>(mech->Appearance);
+    REQUIRE(actor != nullptr);
+    const std::shared_ptr<MCSpriteTree> tree = MCTestGame::FindMechTree("madcat");
+    REQUIRE(tree != nullptr);
+    tree->PreloadGestures();
+    REQUIRE_EQ(actor->Init(tree, mech), 0);
+
+    // The mech's facing, its torso's twist (the Mad Cat's most, which the game turns back toward the middle) and its
+    // arms' turn, the arm drawn first, and whether the turns carry the arms' facing past half a turn.
+    struct Pose
+    {
+        float Facing;
+        float Twist;
+        float Arms;
+        MCMechPart Far;
+        bool PastHalfTurn;
+    };
+
+    constexpr float MostTwist = 21.0f;
+    constexpr float ArmTurn = 30.0f;
+    constexpr float NearlyHalfTurn = 168.75f;
+    constexpr int32_t FramesHeld = 3;
+
+    for (const Pose& pose :
+         {Pose{-180.0f, -MostTwist, -ArmTurn, MCMechPart::RightArm, true},
+          Pose{NearlyHalfTurn, MostTwist, ArmTurn, MCMechPart::LeftArm, true},
+          Pose{-90.0f, 0.0f, 0.0f, MCMechPart::LeftArm, false}, Pose{90.0f, 0.0f, 0.0f, MCMechPart::RightArm, false}})
+    {
+        MCTest::Scope scope(std::format("facing {}, torso {}, arms {}", pose.Facing, pose.Twist, pose.Arms));
+
+        for (int32_t frame = 0; frame < FramesHeld; ++frame)
+        {
+            MCTestGame::FaceMech(*mech, pose.Facing);
+            mech->TorsoRotation = pose.Twist;
+            mech->LeftArmRotation = pose.Arms;
+            mech->RightArmRotation = pose.Arms;
+            actor->InCombatMode = true;
+            MCTestGame::RunFrame(1.0f / 15.0f);
+        }
+
+        constexpr float HalfTurn = 180.0f;
+        const float armFacing = static_cast<float>(MCActorFacing(*mech)) + mech->TorsoRotation + mech->RightArmRotation;
+        CHECK_EQ(std::fabs(armFacing) > HalfTurn, pose.PastHalfTurn);
+        CHECK_EQ(actor->PartOrder[1], pose.Far);
+        CHECK_EQ(actor->PartOrder[2], MCMechPart::Torso);
+    }
+}
+
 namespace
 {
     /// <summary>Points <c>SpritePath</c> at <paramref name="path"/> for its lifetime.</summary>
