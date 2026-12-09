@@ -391,6 +391,13 @@ namespace
         ChatBoxLeft + MCClassicMatch::MCChatBox::TeamLeft + MCClassicMatch::MCChatBox::TeamWidth - 1,
         ChatBoxTop + MCClassicMatch::MCChatBox::TeamTop + MCClassicMatch::MCChatBox::TeamHeight - 1};
 
+    /// <summary>A match's chat box on the stage (TEAM included), on a stage <paramref name="extra"/> wider.</summary>
+    MCZone ChatBoxZone(int extra)
+    {
+        return MCZone{ChatBoxLeft, ChatBoxTop, ChatBoxLeft + MCClassicMatch::MCChatBox::Width + extra - 1,
+                      ChatBoxTop + MCClassicMatch::MCChatBox::Height - 1};
+    }
+
     MCZone SlotRect(size_t slot)
     {
         const int left = slot % 2 != 0 ? OddSlotLeft : EvenSlotLeft;
@@ -1397,6 +1404,12 @@ void MCCampaignClassic::BriefingClick(int x, int y)
         return;
     }
 
+    if (ChatOpen() && ChatBoxZone(_Extra).Holds(x, y))
+    {
+        FocusChatBox();
+        return;
+    }
+
     x -= _Extra;
 
     if (UpperTabClick.Holds(x, y))
@@ -1415,6 +1428,21 @@ void MCCampaignClassic::BriefingClick(int x, int y)
     else if (LaunchClick.Holds(x, y))
     {
         Launch();
+    }
+}
+
+void MCCampaignClassic::FocusChatBox()
+{
+    const MCOptionalRef<Rml::ElementDocument> document = _Screen.Document();
+
+    if (!document.has_value())
+    {
+        return;
+    }
+
+    if (Rml::Element* say = document->get().GetElementById(MCCampaignMenu::ClassicSayId); say != nullptr)
+    {
+        say->Focus();
     }
 }
 

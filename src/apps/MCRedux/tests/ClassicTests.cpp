@@ -682,6 +682,14 @@ TEST_CASE_ISOLATED("game: a match's CLASSIC BRIEFING shows its chat on the opera
     constexpr int32_t SayX = 60;
     constexpr int32_t SayY = 310;
     StageClick(SayX, SayY);
+    Settle();
+    // The click read where it was on any window (RmlUi's point in the box's own units read as the window's landed on
+    // the bar's PURCHASING full screen), the box given the keys.
+    CHECK((ClassicPages().StageMouse() == std::pair{SayX, SayY}));
+    CHECK_EQ(screen.Tab(), MCCampaignScreen::MCTab::Briefing);
+    const Rml::Element* focus = screen.Layer().Context().GetFocusElement();
+    REQUIRE(focus != nullptr);
+    CHECK_EQ(focus->GetId(), std::string(MCCampaignMenu::ClassicSayId));
     MCTestGuest::RealType("On my way");
     Settle();
     Shoot("match02 a line typed");
