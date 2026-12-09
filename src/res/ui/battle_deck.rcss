@@ -134,7 +134,7 @@ img { display: block; }
 
 /* The pages' tabs: a switch on end in the bottom right corner, as tall as the console, each a third of it; the open
    page's card teal; a tab with news (a chat line) cream. */
-#tabs { right: 0; bottom: 0; width: 54dp; height: 108dp; border-width: var(--line) 0 0 var(--line); display: flex; flex-direction: column; }
+#tabs { right: 0; bottom: 0; width: 54dp; height: 107dp; border-width: var(--line) 0 0 var(--line); display: flex; flex-direction: column; }
 .tab { position: relative; flex: 1 1 0; border-bottom: var(--line) var(--c-rule); }
 .tab:last-child { border-bottom-width: 0; }
 .tab .word { position: absolute; left: 0; right: 0; top: 50%; height: 12dp; margin-top: -6dp /* place */; text-align: center;
