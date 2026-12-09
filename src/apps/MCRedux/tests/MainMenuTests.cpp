@@ -14,8 +14,11 @@
 #include "gui/MCScreenFlow.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFile.h"
+#include "linkup/MCFidpSession.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCCampaignsMenu.h"
+#include "logistics/MCCoopHostWindow.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuScreens.h"
@@ -720,8 +723,8 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     SettleWindow();
 
     // CAMPAIGNS, a screen of its own: MechCommander Gold's two, the original (its save) picked, its page the briefing map
-    // of the mission its CONTINUE plays, LOAD and NEW CAMPAIGN before it; the expansion, not started, NEW CAMPAIGN alone,
-    // its first mission's map.
+    // of the mission its CONTINUE plays, CO-OP, LOAD and NEW CAMPAIGN before it; the expansion, not started, CO-OP and
+    // NEW CAMPAIGN, its first mission's map.
     Click(MCMainPanel::Main, "campaigns");
     REQUIRE(OnCampaigns());
     MCCampaignsScreen& screen = CampaignsScreen();
@@ -743,7 +746,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK(MCRemadeTest::Visible(screen, "load-saves"));
     CHECK(MCRemadeTest::Visible(screen, "new"));
     CHECK_EQ(screen.PictureSource(), "map:mis0101");
-    CheckFrames(*display, "campaigns", {0x4be70b83, 0xe2dc188c, 0x2c11b5a0});
+    CheckFrames(*display, "campaigns", {0x0525bd88, 0x22589a34, 0x99473712});
     screen.Pick(1);
     SettleWindow();
     CHECK_EQ(MCRemadeTest::Words(screen, "page-name"), "Desperate Measures");
@@ -751,7 +754,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK(!MCRemadeTest::Visible(screen, "load-saves"));
     CHECK(!MCRemadeTest::Visible(screen, "new"));
     CHECK_EQ(screen.PictureSource(), "map:MCX0101");
-    CheckFrames(*display, "campaigns_new", {0x91227747, 0x397bdeb3, 0x3e49403c});
+    CheckFrames(*display, "campaigns_new", {0xba4ce064, 0x6dc62c3f, 0xe48be153});
 
     // Port-only (SPEC-campaigns.md): a fan campaign's package as the updater has it, after the release's two: not got (its
     // size and GET), downloading (its sentence and meter, STOP plain, as UPDATE's), failed for want of space (RETRY).
@@ -2621,4 +2624,401 @@ TEST_CASE_ISOLATED("game: a fatal error with the menus up ends the game with its
     {
         std::cout << "  the game's process:\n" << output;
     }
+}
+
+namespace
+{
+    /// <summary>Port-only (the workspace's SPEC-coop.md, "Hosting"): the co-op tests' players and the copy's mission.</summary>
+    constexpr std::array<std::string_view, 2> CoopNames = {"Fox", "Kestrel"};
+    constexpr std::string_view CoopPlayers = "Fox, Kestrel";
+    /// <summary>The copy's next mission (its index): the original campaign's Operation 1, Mission 2.</summary>
+    constexpr int32_t CoopMission = 1;
+    /// <summary>The scratch folders' group of the co-op tests' fan campaigns, and the package.</summary>
+    constexpr std::string_view CoopFansGroup = "mc_coop_host_tests";
+    constexpr std::array<MCTestFans::MCFanManifest, 1> CoopFans{{
+        {"coop-fan", R"j({"id": "coop-fan", "name": "Coop Fan 1", "version": "1", "campaigns": [
+            {"slot": "original", "name": "Fan Front", "credit": "A fan", "missions": 2}]})j"},
+    }};
+    /// <summary>The LAN room's port in the hosting test (the two-game tests' ports run to 29081).</summary>
+    constexpr std::string_view CoopLanAddress = "127.0.0.1:29082";
+    constexpr std::string_view CoopGameName = "Co-op night";
+
+    /// <summary>The co-op HOST GAME, made and shown with nothing over it.</summary>
+    MCCoopHostWindow& CoopWindowShown()
+    {
+        const MCGuiHandle<MCCoopHostWindow> window = MCCoopHostMenu::Window();
+        REQUIRE(window);
+        REQUIRE(window->Shown());
+        REQUIRE(MCRemadeTest::OnTop<MCCoopHostWindow>() != nullptr);
+        return *window;
+    }
+
+    /// <summary>
+    /// Shift+Tab pressed until <paramref name="id"/> of <paramref name="screen"/> has the focus, at most a press a
+    /// choice: from a list's picked row back to the foot's buttons, the pick kept (Tab steps the rows, picking each).
+    /// </summary>
+    void TabBackTo(const MCRmlScreen& screen, const char* id)
+    {
+        constexpr int32_t MostTabs = 12;
+        const Rml::Element* element = MCTestGuest::ElementOf(screen, id);
+        REQUIRE(element != nullptr);
+
+        for (int32_t tab = 0; tab < MostTabs && Focused() != element; tab++)
+        {
+            MCScreenInput::RealKey(SDL_SCANCODE_TAB, SDL_KMOD_SHIFT);
+            RunWhileChanging();
+        }
+
+        REQUIRE(Focused() == element);
+    }
+}
+
+/// <summary>
+/// Port-only (the workspace's SPEC-coop.md, "What the player sees" and "Hosting"): CAMPAIGNS' CO-OP on MechCommander
+/// Gold's two campaigns' pages, none on a fan campaign's; from the keys it opens the co-op HOST GAME over CAMPAIGNS, its
+/// title the campaign's, its rows the co-op campaign this game keeps (its players over where it stands and when it was
+/// saved), picked, then a new one; Up and Down pick, WHO CAN JOIN only for an internet game, Escape back to CAMPAIGNS.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: CAMPAIGNS' CO-OP opens the co-op HOST GAME on the release's two, a kept campaign then a new one")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    const std::string kept = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, CoopNames, CoopMission);
+    const std::vector<MCCoopCopy> copies = MCCoopCampaign::Copies();
+    REQUIRE_EQ(copies.size(), size_t{1});
+    REQUIRE(OnMainMenu());
+
+    // CAMPAIGNS: CO-OP on both of MechCommander Gold's.
+    Press(SDL_SCANCODE_RETURN);
+    REQUIRE(OnCampaigns());
+    MCCampaignsScreen& screen = CampaignsScreen();
+    CHECK(screen.Coop());
+    CHECK(MCRemadeTest::Visible(screen, "coop"));
+    CHECK_EQ(MCRemadeTest::Words(screen, "coop"), "Co-op");
+    Press(SDL_SCANCODE_DOWN);
+    REQUIRE_EQ(screen.Picked(), 1);
+    CHECK(screen.Coop());
+    CHECK(MCRemadeTest::Visible(screen, "coop"));
+    Press(SDL_SCANCODE_UP);
+    REQUIRE_EQ(screen.Picked(), 0);
+
+    // Shift+Tab back to CO-OP, Enter: the window over CAMPAIGNS, the original's.
+    TabBackTo(screen, "coop");
+    CHECK_EQ(screen.Picked(), 0);
+    Press(SDL_SCANCODE_RETURN);
+    MCCoopHostWindow& window = CoopWindowShown();
+    CHECK(window.Campaign() == MCSaves::MCCampaign::Original);
+    CHECK_EQ(window.Eyebrow(), "MechCommander · Co-op");
+    CHECK_EQ(MCRemadeTest::Words(window, "eyebrow"), "MechCommander · Co-op");
+    const std::vector<MCCoopRow>& rows = window.Rows();
+    REQUIRE_EQ(rows.size(), size_t{2});
+    CHECK_EQ(rows[0].Name, CoopPlayers);
+    CHECK_EQ(rows[0].Line, std::format("Operation 1, Mission 2 · {}", MCSaves::Game().DateText(copies[0].Saved)));
+    CHECK(rows[0].Id == kept);
+    CHECK_EQ(rows[1].Name, "New campaign");
+    CHECK_EQ(rows[1].Line, "Operation 1, Mission 1");
+    CHECK(!rows[1].Id.has_value());
+    CHECK_EQ(window.Picked(), 0);
+    CHECK(Focused() != nullptr && Focused()->IsClassSet("list-row"));
+    Press(SDL_SCANCODE_DOWN);
+    CHECK_EQ(window.Picked(), 1);
+    Press(SDL_SCANCODE_UP);
+    CHECK_EQ(window.Picked(), 0);
+
+    // WHERE: WHO CAN JOIN for an internet game alone.
+    MCCoopHostWindow::MCChoices choices = window.Choices();
+    choices.Where = MCGamesWhere::Internet;
+    window.SetChoices(choices);
+    SettleWindow();
+    CHECK(MCRemadeTest::Visible(window, "who-row"));
+    choices.Where = MCGamesWhere::Lan;
+    window.SetChoices(choices);
+    SettleWindow();
+    CHECK(!MCRemadeTest::Visible(window, "who-row"));
+    TabBackTo(window, "host");
+    CHECK_EQ(window.Picked(), 0);
+
+    // Escape: back to CAMPAIGNS, on the original still.
+    Press(SDL_SCANCODE_ESCAPE);
+    CHECK(!window.Shown());
+    REQUIRE(OnCampaigns());
+    CHECK_EQ(screen.Picked(), 0);
+
+    // The expansion's CO-OP: its own title, a new campaign alone (the copy kept is the original's).
+    screen.Pick(1);
+    SettleWindow();
+    screen.PressCoop();
+    SettleWindow();
+    MCCoopHostWindow& expansion = CoopWindowShown();
+    CHECK(expansion.Campaign() == MCSaves::MCCampaign::Expansion);
+    CHECK_EQ(expansion.Eyebrow(), "Desperate Measures · Co-op");
+    REQUIRE_EQ(expansion.Rows().size(), size_t{1});
+    CHECK_EQ(expansion.Rows()[0].Name, "New campaign");
+    CHECK(!expansion.Rows()[0].Id.has_value());
+    expansion.PressCancel();
+    SettleWindow();
+    REQUIRE(OnCampaigns());
+    Press(SDL_SCANCODE_ESCAPE);
+    REQUIRE(OnMainMenu());
+
+    // A fan campaign: no CO-OP.
+    const MCTestFans::MCFansGot fans(CoopFansGroup, CoopFans);
+
+    if (!fans.Linked())
+    {
+        return;
+    }
+
+    Press(SDL_SCANCODE_RETURN);
+    REQUIRE(OnCampaigns());
+    const std::vector<MCMainMenuModel::MCCampaignEntry>& campaigns = screen.Campaigns();
+    const auto fan = std::ranges::find(campaigns, std::optional<std::string>(CoopFans[0].Id),
+                                       &MCMainMenuModel::MCCampaignEntry::Package);
+    REQUIRE(fan != campaigns.end());
+    screen.Pick(static_cast<int>(fan - campaigns.begin()));
+    SettleWindow();
+    CHECK(!screen.Coop());
+    CHECK(!MCRemadeTest::Visible(screen, "coop"));
+}
+
+/// <summary>
+/// Port-only (the workspace's SPEC-coop.md, "Hosting"): more co-op campaigns kept than the co-op HOST GAME's list
+/// shows: four rows inside the window, a fade at its foot while more lies below; the keys reach the last, the wheel
+/// scrolls it back (MCTestGuest::CheckLongCoopList). With --coop-shots 1 and --shots <folder>, the window then, at
+/// 1920x1080 (coop_host_long).
+/// </summary>
+TEST_CASE_ISOLATED("game: the co-op HOST GAME's co-op campaigns past four scroll inside the window")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const bool shots = MCTest::Option("coop-shots").has_value();
+
+    if (shots)
+    {
+        GRenderer = static_cast<int>(MCRendererKind::Software);
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    MCTestGuest::KeepCoopCopies(MCTestGuest::CoopListLongCopies, CoopNames);
+    REQUIRE(OnMainMenu());
+    Press(SDL_SCANCODE_RETURN);
+    REQUIRE(OnCampaigns());
+    MCCampaignsScreen& screen = CampaignsScreen();
+    REQUIRE_EQ(screen.Picked(), 0);
+    screen.PressCoop();
+    SettleWindow();
+    MCCoopHostWindow& window = CoopWindowShown();
+    REQUIRE((Focused() != nullptr && Focused()->IsClassSet("coop-row")));
+    MCTestGuest::CheckLongCoopList(window, MCTestGuest::CoopListLongCopies + 1, [] { RunWhileChanging(); });
+
+    if (shots)
+    {
+        MCTestGuest::CoopFramesShot("coop_host_long");
+    }
+
+    window.PressCancel();
+    SettleWindow();
+    CHECK(!window.Shown());
+}
+
+/// <summary>
+/// Port-only (the workspace's SPEC-coop.md, "Hosting"): the co-op HOST GAME's HOST GAME on LAN, a new campaign picked,
+/// hosts the room as LAN's HOST GAME does, for a co-op campaign's three players, in one change from CAMPAIGNS, landing
+/// on the LAN games; once it's up, the co-op campaign is hosted in it: this game's player in the first seat, the room on
+/// the campaign's first mission.
+/// </summary>
+TEST_CASE_ISOLATED("game: the co-op HOST GAME hosts a new co-op campaign on LAN from CAMPAIGNS, the room up with it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    // The room hosted on the test's own port, the LAN games' own again after.
+    struct MCLanAddress
+    {
+        MCLanAddress() { MCCoopHostMenu::SetLanAddressForTests(std::string(CoopLanAddress)); }
+        ~MCLanAddress() { MCCoopHostMenu::SetLanAddressForTests(std::nullopt); }
+        MCLanAddress(const MCLanAddress&) = delete;
+        MCLanAddress& operator=(const MCLanAddress&) = delete;
+    } const lanAddress;
+    REQUIRE(OnMainMenu());
+
+    Click(MCMainPanel::Main, "campaigns");
+    REQUIRE(OnCampaigns());
+    ClickCampaigns("coop");
+    MCCoopHostWindow& window = CoopWindowShown();
+    REQUIRE_EQ(window.Rows().size(), size_t{1});
+    CHECK_EQ(window.Rows()[0].Name, "New campaign");
+    window.SetChoices({.Where = MCGamesWhere::Lan, .GameName = std::string(CoopGameName), .Public = true});
+    Rml::Element* host = MCTestGuest::ElementOf(window, "host");
+    REQUIRE(host != nullptr);
+    MCTestGuest::RealClickOn(*host);
+    RunWhileChanging();
+    REQUIRE(MCTestGuest::SettleUntil(MCTestGuest::InRoom));
+
+    // The room: hosted on LAN for three, under the LAN games, MULTIPLAYER and the main menu.
+    CHECK(!window.Shown());
+    CHECK_EQ(MCScreenFlow::StackText(), std::string("main > multiplayer > lan > room"));
+    REQUIRE(MultiPlayer() != nullptr);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    REQUIRE(manager.CurrentSession() != nullptr);
+    CHECK_EQ(static_cast<size_t>(manager.CurrentSession()->SessionDesc.dwMaxPlayers), MCCoopCampaign::MostSeats);
+    CHECK(manager.IsHost);
+
+    // The co-op campaign hosted in it: a new one, this game's player in its first seat, the room on its first mission.
+    const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
+    REQUIRE(session.has_value());
+    CHECK_EQ(session->get().Campaign.Mission, 0);
+    CHECK_EQ(session->get().Campaign.SeatOf(manager.MyPlayerID), std::optional<size_t>(0));
+    CHECK(MCTestGuest::DialogText().empty());
+}
+
+/// <summary>
+/// Tool (port-only, the workspace's SPEC-coop.md, "Hosting"): <c>--coop-shots 1</c> with <c>--shots &lt;folder&gt;</c> saves,
+/// at 1920x1080, CAMPAIGNS with CO-OP on the original campaign's page and the co-op HOST GAME over it with a kept co-op
+/// campaign and a new one (internet, then LAN); each picture's hash printed.
+/// </summary>
+TEST_CASE_ISOLATED("tool: --coop-shots saves CAMPAIGNS' CO-OP and the co-op HOST GAME")
+{
+    if (!MCTest::Option("coop-shots").has_value() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int ShotWidth = 1920;
+    constexpr int ShotHeight = 1080;
+    constexpr std::array<std::string_view, 3> ShotNames = {"Fox", "Ironside", "Kestrel"};
+    constexpr int32_t ShotMission = 5;
+    const MCTestGame::KeepPrefs keptPrefs;
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+    REQUIRE(display != nullptr);
+    REQUIRE(MCMenusPictures::SetWindowPixels(*display, ShotWidth, ShotHeight));
+    RunWhileChanging();
+    SaveFirstMission();
+    MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, ShotNames, ShotMission);
+    Panel(MCMainPanel::Main).Refresh();
+    SettleWindow();
+    REQUIRE(OnMainMenu());
+    MCScreenInput::RealMove(0, 0);
+
+    Click(MCMainPanel::Main, "campaigns");
+    REQUIRE(OnCampaigns());
+    SettleWindow();
+    std::cout << std::format("  CAMPAIGNS: {}\n", MCMenusPictures::WindowNow(*display, "coop_campaigns"));
+
+    ClickCampaigns("coop");
+    MCCoopHostWindow& window = CoopWindowShown();
+    MCScreenInput::RealMove(0, 0);
+
+    for (const MCGamesWhere where : {MCGamesWhere::Internet, MCGamesWhere::Lan})
+    {
+        MCCoopHostWindow::MCChoices choices = window.Choices();
+        choices.Where = where;
+        window.SetChoices(choices);
+        SettleWindow();
+        const std::string name = where == MCGamesWhere::Internet ? "coop_host_internet" : "coop_host_lan";
+        std::cout << std::format("  {}: {}\n", name, MCMenusPictures::WindowNow(*display, name));
+    }
+
+    window.PressCancel();
+    SettleWindow();
+}
+
+/// <summary>
+/// Port-only (the workspace's SPEC-coop.md, "Hosting": a co-op campaign is hosted, or deleted, from its campaign's
+/// CO-OP; LOAD GAME is single player's): the co-op HOST GAME's DELETE, on for a kept co-op campaign and off on a new
+/// one, asks as LOAD GAME asks of a save (the mission it stands before, its players and when it was saved, CANCEL
+/// first); Escape keeps the copy, DELETE from the keys deletes this game's copy, the new campaign's row picked after it.
+/// LOAD GAME lists no co-op campaign.
+/// </summary>
+TEST_CASE_ISOLATED("game: the co-op HOST GAME's DELETE asks, then deletes this game's copy of the co-op campaign")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    const std::string kept = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, CoopNames, CoopMission);
+    REQUIRE(OnMainMenu());
+
+    // LOAD GAME: single player's saves alone (none here), the co-op campaign kept not among them.
+    Click(MCMainPanel::Main, "load");
+    REQUIRE(MCSavesMenu::Screen().has_value());
+    CHECK(MCSavesMenu::Screen()->get().Saves().empty());
+    Press(SDL_SCANCODE_ESCAPE);
+    REQUIRE(OnMainMenu());
+
+    Click(MCMainPanel::Main, "campaigns");
+    REQUIRE(OnCampaigns());
+    ClickCampaigns("coop");
+    MCCoopHostWindow& window = CoopWindowShown();
+    REQUIRE_EQ(window.Rows().size(), size_t{2});
+    REQUIRE_EQ(window.Picked(), 0);
+    const auto deleteOff = [&window]
+    {
+        const Rml::Element* button = MCRemadeTest::Find(window, "delete");
+        REQUIRE(button != nullptr);
+        return button->IsClassSet("off");
+    };
+
+    CHECK(!deleteOff());
+
+    // The new campaign's row: DELETE off, the Delete key nothing.
+    Press(SDL_SCANCODE_DOWN);
+    REQUIRE_EQ(window.Picked(), 1);
+    CHECK(deleteOff());
+    Press(SDL_SCANCODE_DELETE);
+    CHECK((!window.Dialog() || !window.Dialog()->Shown()));
+    Press(SDL_SCANCODE_UP);
+    REQUIRE_EQ(window.Picked(), 0);
+
+    // The copy's row: the Delete key asks, naming its mission and its players; Escape keeps it.
+    const MCSaves::MCSave mission = MCSaves::ReleaseMission(MCSaves::MCCampaign::Original, CoopMission);
+    REQUIRE(mission.Read);
+    Press(SDL_SCANCODE_DELETE);
+    REQUIRE(window.Dialog());
+    REQUIRE(window.Dialog()->Shown());
+    CHECK_EQ(window.Dialog()->Saying().Question, std::string(MCCoopHostMenu::DeleteQuestion));
+    CHECK_EQ(window.Dialog()->Saying().First, std::format("Operation 1, Mission 2: {}.", mission.MissionName));
+    CHECK(window.Dialog()->Saying().Second.starts_with(std::format("Co-op with {}, saved ", CoopPlayers)));
+    Press(SDL_SCANCODE_ESCAPE);
+    CHECK(!window.Dialog()->Shown());
+    CHECK(window.Shown());
+    CHECK(MCCoopCampaign::ReadCopy(kept).has_value());
+
+    // Asked again, right to DELETE, Enter: this game's copy gone, the new campaign's row left and picked.
+    Press(SDL_SCANCODE_DELETE);
+    REQUIRE(window.Dialog()->Shown());
+    Press(SDL_SCANCODE_RIGHT);
+    Press(SDL_SCANCODE_RETURN);
+    CHECK(!window.Dialog()->Shown());
+    CHECK(!MCCoopCampaign::ReadCopy(kept).has_value());
+    CHECK(MCCoopCampaign::Copies().empty());
+    REQUIRE_EQ(window.Rows().size(), size_t{1});
+    CHECK_EQ(window.Rows()[0].Name, "New campaign");
+    CHECK_EQ(window.Picked(), 0);
+    SettleWindow();
+    CHECK(deleteOff());
 }

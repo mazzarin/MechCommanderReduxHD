@@ -12,9 +12,10 @@ enum class MCInterfaceStyle : uint8_t
 };
 
 /// <summary>
-/// Port-only (Redux HD): PREFS "InterfaceStyle", INTERFACE STYLE on DISPLAY: the battle's interface and the room's,
-/// briefing's, PURCHASING's and MECH BAY's, 0 CLASSIC (1998's, the original's game) or 1 MODERN (the personal build's).
-/// main/MCHdSettings.cpp's table reads and writes it; the battle follows it at once (MCTacticalInterface).
+/// Port-only (Redux HD): PREFS "InterfaceStyle": the battle's interface and briefing's, PURCHASING's and MECH BAY's, 0
+/// CLASSIC (1998's) or 1 MODERN. Every build offers CLASSIC alone while MODERN is rethought: main/MCHdSettings.cpp's table
+/// reads a PREFS MODERN as CLASSIC and no row sets it; the tests and the recorder set it here. The battle follows it at
+/// once (MCTacticalInterface).
 /// </summary>
 extern int GInterfaceStyle;
 
@@ -321,10 +322,15 @@ enum class MCKeyCommand : int32_t
     Lights = 81,
     /// <summary>Port-only (Redux HD), V held: the selection's weapons' ranges as rings (iface/MCRangeRings.h).</summary>
     RangeRings = 82,
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md), X in a co-op mission: a mark where the mouse points, on the
+    /// minimap or the battlefield, on every player's minimap (mission/MCCoopMission.h).
+    /// </summary>
+    Mark = 83,
 };
 
 /// <summary>How many key binding slots there are: the original's 77, then the port's.</summary>
-inline constexpr size_t NumKeyCommands = 83;
+inline constexpr size_t NumKeyCommands = 84;
 
 /// <summary>The modifier bits of a key binding: the key code is in bits 0-15.</summary>
 inline constexpr uint32_t KeyShift = 0x10000;

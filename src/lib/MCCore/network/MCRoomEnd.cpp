@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "gui/MCScreenFlow.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCMenuScreens.h"
 #include "network/MCRoomEnd.h"
 #include "ui/MCRmlFlow.h"
@@ -18,6 +19,7 @@
 #include "main/MCGameContext.h"
 #include "main/MCGameSession.h"
 #include "main/MCLogistics.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
 #include "network/MCInternetGame.h"
 #include "network/MCLobbyUpdate.h"
@@ -225,6 +227,32 @@ namespace
     bool RejoinHeard = false;
     /// <summary>A guest's results closing for its host's rematch: then it joins the room again.</summary>
     bool JoinAfterResults = false;
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op host's NEXT MISSION:
+    /// the guests it told whose rooms haven't opened again in the session, and how long it waits for them.
+    /// </summary>
+    struct MCGoingOn
+    {
+        std::vector<uint32_t> Told;
+        Clock::time_point Until;
+        /// <summary>When it next says it again to the guests still on their results (GoesOnAgain).</summary>
+        Clock::time_point Again;
+    };
+
+    /// <summary>
+    /// Port-only (the same): how often a launcher's co-op host says NEXT MISSION again to a guest whose room hasn't opened
+    /// again: the word is plain, and a guest that missed it would stay on its results.
+    /// </summary>
+    constexpr std::chrono::seconds GoesOnAgain{1};
+
+    std::optional<MCGoingOn> GoingOn;
+    /// <summary>Port-only (the same): a launcher's co-op guest told its host goes on: its results close into its room.</summary>
+    bool GoOnHeard = false;
+    /// <summary>Port-only (the same): a launcher's co-op game chose DONE: its game ends, whatever its host says after.</summary>
+    bool DoneChosen = false;
+    /// <summary>Port-only (the same): the results closing into the co-op room in the same session (AfterMatch opens it).</summary>
+    bool OnAfterResults = false;
     std::function<Clock::time_point()> TestClock;
 
     Clock::time_point Now()
@@ -476,6 +504,9 @@ namespace
         // with the picks, it leaves them as the host changed them (MCMultiPlayer::TakeMapOptions).
         game.MapOptionsFrom = room.Picks.Mission;
         GlobalLog()->Room.TakePicks(room.Picks);
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op campaign's room goes on to its
+        // mission (the next after a win), every player seated by their key again.
+        MCCoopSession::RoomReopened();
         MCLobbyUpdate::KeepPlacesFor(room.Guests);
     }
 
@@ -1143,6 +1174,137 @@ namespace
             }
         }
     }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): whether this game plays a co-op campaign in
+    /// a launcher's session (-host, -join), which it can't leave and host again: its host's NEXT MISSION goes on in it.
+    /// </summary>
+    bool LauncherCoop()
+    {
+        return LaunchedFromLobby && MCCoopIds::Played();
+    }
+
+    /// <summary>Port-only (the same): whether this game's results offer its host NEXT MISSION in the launcher's session.</summary>
+    bool OffersGoingOn()
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+        return game != nullptr && game->IsHost && LauncherCoop() && !GoingOn.has_value() && !OnAfterResults &&
+               !DoneChosen && game->SessionManager != nullptr && game->SessionManager->CurrentSession() != nullptr;
+    }
+
+    /// <summary>
+    /// Port-only (the same): the host's NEXT MISSION in its launcher's session: its guests told (RoomEnds, GoesOn), each
+    /// closing its results into its room there; this game's close once every one has opened it again or left
+    /// (TendGoingOn).
+    /// </summary>
+    void GoOn(MCMultiPlayer& game)
+    {
+        std::vector<uint32_t> told;
+        std::ranges::transform(TakingGuests(game), std::back_inserter(told), &MCLobbyUpdate::MCPlace::Id);
+        SDL_Log("Room end: NEXT MISSION in the launcher's session: telling %zu guests, then the co-op room again",
+                told.size());
+
+        if (!told.empty())
+        {
+            SendRoomEnds(game, MCRoomEnd::MCHow::GoesOn);
+        }
+
+        GoingOn =
+            MCGoingOn{.Told = std::move(told), .Until = Now() + MCRoomEnd::ReturnWait, .Again = Now() + GoesOnAgain};
+    }
+
+    /// <summary>
+    /// Port-only (the same): the host's wait on its results for its guests' rooms: once every guest told has its room
+    /// open again (MCRoomEnd::RoomOpenedBy) or has left, or MCRoomEnd::ReturnWait is up, its results close into the room
+    /// (MCRoomEnd::AfterMatch).
+    /// </summary>
+    void TendGoingOn()
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+        if (game != nullptr && game->SessionManager != nullptr)
+        {
+            std::erase_if(GoingOn->Told,
+                          [&game](uint32_t id) { return game->SessionManager->GetPlayer(id) == nullptr; });
+        }
+
+        if (!GoingOn->Told.empty() && Now() < GoingOn->Until)
+        {
+            // Said again to each guest still on its results (a room it opened meanwhile takes the word as nothing).
+            if (game != nullptr && game->SessionManager != nullptr && Now() >= GoingOn->Again)
+            {
+                for (const uint32_t id : GoingOn->Told)
+                {
+                    SendRoomEnds(*game, MCRoomEnd::MCHow::GoesOn, id);
+                }
+
+                GoingOn->Again = Now() + GoesOnAgain;
+            }
+
+            return;
+        }
+
+        if (!GoingOn->Told.empty())
+        {
+            SDL_Log("Room end: not waiting longer for %zu guests' rooms to open again", GoingOn->Told.size());
+        }
+
+        GoingOn.reset();
+        OnAfterResults = true;
+
+        if (AtResults())
+        {
+            Mission()->LeaveResults();
+        }
+        else if (GlobalLog() != nullptr)
+        {
+            MCRoomEnd::AfterMatch();
+        }
+
+        // Else the results are already closing: the mission's way back opens the room (TakesOnAfterMatch).
+    }
+
+    /// <summary>
+    /// Port-only (the same): a launcher's co-op game's results closed on its host's NEXT MISSION (its way back's new
+    /// logistics up, the campaign's results applied): its room again in the same session, the last mission's state gone
+    /// (MCMultiPlayer::ResetForNewGame). The host's session takes joins again (a guest who dropped mid-mission comes back
+    /// through its launcher) and its co-op room goes on to the campaign's mission, every player seated again by key
+    /// (MCCoopSession::RoomReopened, as a room hosted again). Whether it opened: not with the session gone.
+    /// </summary>
+    bool OpenRoomInSession()
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+        if (game == nullptr || game->SessionManager == nullptr || game->SessionManager->CurrentSession() == nullptr ||
+            GlobalLog() == nullptr)
+        {
+            SDL_Log("Room end: the launcher's session went before the co-op room opened again in it");
+            return false;
+        }
+
+        const bool hosting = game->IsHost;
+        SDL_Log("Room end: the co-op room again in the launcher's session, as its %s", hosting ? "host" : "guest");
+        game->ResetForNewGame();
+
+        if (hosting && !game->SessionManager->ReopenSession())
+        {
+            SDL_Log("Room end: the launcher's session couldn't take joins again");
+        }
+
+        DropMessage(*GlobalLog());
+        MCScreenFlow::Land(MCMenuScreens::RoomStack());
+        MCMenuScreens::OpenRoom(hosting ? "room again" : "room");
+
+        // The co-op room's players on one side, the host's first (its guests put there by the room's tick), as hosting it
+        // did (MCCoopSession::HostInRoom).
+        if (hosting)
+        {
+            GlobalLog()->Room.JoinTeam(game->SessionManager->MyPlayerID, MCRoomModel::Team1);
+            MCCoopSession::RoomReopened();
+        }
+
+        return true;
+    }
 }
 
 auto MCRoomEnd::WaitsForGuests() -> bool
@@ -1347,8 +1509,10 @@ auto MCRoomEnd::HostSaid(uint32_t fromId, int32_t how) -> bool
         }
 
         // Port-only (Redux HD; SPEC-rematch.md): both builds take REMATCH for every player: this game follows the room's
-        // next session under its results, leaving the battle's once they're up (MCRoomEnd::Frame).
-        if (HostTakesRematchAll(*game) && MatchRoom.has_value() && MCRematch::Kept() && !Next.has_value())
+        // next session under its results, leaving the battle's once they're up (MCRoomEnd::Frame). Not a co-op room's,
+        // whose host's NEXT MISSION hosts the room again for everyone (OffersRematchAll): this game rejoins it, below.
+        if (HostTakesRematchAll(*game) && !MCCoopIds::Played() && MatchRoom.has_value() && MCRematch::Kept() &&
+            !Next.has_value())
         {
             SDL_Log("Room end: the host hosts the room's next session; following it under the results");
             const Clock::time_point now = Now();
@@ -1374,6 +1538,22 @@ auto MCRoomEnd::HostSaid(uint32_t fromId, int32_t how) -> bool
                                    .PlayerName = room->PlayerName,
                                    .Text = std::format(RejoiningFormat, HostName(*game, false))}};
         RejoinHeard = true;
+        return false;
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op host's NEXT MISSION:
+    // this game's results close into its room in the same session once they're up (MCRoomEnd::Frame).
+    if (how == std::to_underlying(MCHow::GoesOn))
+    {
+        if (!LauncherCoop() || DoneChosen)
+        {
+            SDL_Log("Room end: the host's NEXT MISSION in its session, ignored: %s",
+                    DoneChosen ? "this game chose DONE" : "not a launcher's co-op game");
+            return false;
+        }
+
+        SDL_Log("Room end: the host goes on to the campaign's next mission in this session");
+        GoOnHeard = true;
         return false;
     }
 
@@ -1543,8 +1723,13 @@ auto MCRoomEnd::MatchStarts() -> void
 {
     MatchRoom = RoomNow();
     Returning.reset();
-    // A rematch's hosting is the last match's way back, never this one's.
+    // A rematch's hosting is the last match's way back, never this one's; port-only (the workspace's SPEC-coop.md, "After
+    // the mission"): nor a launcher's co-op NEXT MISSION or DONE.
     HostAfterResults = false;
+    GoingOn.reset();
+    GoOnHeard = false;
+    DoneChosen = false;
+    OnAfterResults = false;
     // Port-only (Redux HD; SPEC-rematch.md): the match's players, none chosen; no next session yet.
     ForgetNext();
     std::vector<MCRematch::MCPlayer> players;
@@ -1587,6 +1772,14 @@ auto MCRoomEnd::OffersRematchAll() -> bool
         return false;
     }
 
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op room goes on with everyone at its
+    // host's NEXT MISSION (OffersRematch, HostAgain: MCCoopSession::RoomReopened), the campaign's next mission; no player
+    // chooses alone.
+    if (MCCoopIds::Played())
+    {
+        return false;
+    }
+
     // Hosting or following the next session already: its host took it.
     if (Next.has_value())
     {
@@ -1601,6 +1794,14 @@ auto MCRoomEnd::Done() -> bool
     if (DoneWanted)
     {
         return false;
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op game's DONE ends it, as
+    // a launcher's match's results do, whatever its host's NEXT MISSION says after.
+    if (LauncherCoop())
+    {
+        DoneChosen = true;
+        GoOnHeard = false;
     }
 
     if (OffersRematchAll())
@@ -1791,6 +1992,13 @@ auto MCRoomEnd::StartWithout() -> void
 
 auto MCRoomEnd::OffersRematch() -> bool
 {
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op host's NEXT MISSION
+    // goes on in its session, with its guests or none (one who dropped mid-mission comes back to the room there).
+    if (OffersGoingOn())
+    {
+        return true;
+    }
+
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
     // MCO's matches have none: MCO's own games quit after theirs. Port-only (Redux HD): an internet game's MCO players
     // come back to it through LET IN, its MCO room kept for the rematch (MCMcoSeats::KeepForRematch), so a host whose
@@ -1808,6 +2016,14 @@ auto MCRoomEnd::Rematch() -> void
     if (DoneWanted)
     {
         SDL_Log("Room end: REMATCH, ignored: this game chose DONE");
+        return;
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op host's NEXT MISSION, in
+    // the same session.
+    if (OffersGoingOn())
+    {
+        GoOn(*game);
         return;
     }
 
@@ -1886,7 +2102,21 @@ auto MCRoomEnd::Rematching() -> bool
     // Port-only (SPEC-rematch.md): the step to the room's next session under the results leaves DONE to the player (a
     // host's waits for it in MCRoomEnd::Done, to hand the room on), but the host's own REMATCH waits on it as before.
     return (Ending.has_value() && (!Ending->UnderResults || MCRematch::Own() == MCRematch::MCChoice::Rematch)) ||
-           HostAfterResults || NextAfterResults;
+           HostAfterResults || NextAfterResults || GoingOn.has_value() || OnAfterResults;
+}
+
+auto MCRoomEnd::RoomOpenedBy(uint32_t playerId) -> void
+{
+    if (GoingOn.has_value() && std::erase(GoingOn->Told, playerId) != 0)
+    {
+        SDL_Log("Room end: player %u's room is open again in the launcher's session", playerId);
+    }
+
+    // A guest whose room opened after its host's (it was still on its results) lost the seats it was told meanwhile.
+    if (LauncherCoop())
+    {
+        MCCoopSession::TellSeatsAgain(playerId);
+    }
 }
 
 auto MCRoomEnd::LeaveToGames() -> void
@@ -1987,19 +2217,22 @@ auto MCRoomEnd::PlaceReturning(MCRoomModel& room) -> void
 
 auto MCRoomEnd::TakesOnAfterMatch() -> bool
 {
-    if (AfterScenario.has_value() || HostAfterResults || JoinAfterResults || NextAfterResults)
+    if (AfterScenario.has_value() || HostAfterResults || JoinAfterResults || NextAfterResults || OnAfterResults)
     {
         return true;
     }
 
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op mission's results go on
+    // to the room at the host's NEXT MISSION; its DONE ends the game at them, as a launcher's match's results do.
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-    return game != nullptr && game->InMission && !LaunchedFromLobby && MatchRoom.has_value() &&
-           MatchRoom->From != MCGames::None;
+    return game != nullptr && game->InMission &&
+           ((!LaunchedFromLobby && MatchRoom.has_value() && MatchRoom->From != MCGames::None) ||
+            (LauncherCoop() && !DoneChosen));
 }
 
 auto MCRoomEnd::RematchAfterMatch() -> bool
 {
-    return HostAfterResults || JoinAfterResults || NextAfterResults;
+    return HostAfterResults || JoinAfterResults || NextAfterResults || OnAfterResults;
 }
 
 auto MCRoomEnd::AfterMatch() -> bool
@@ -2010,6 +2243,14 @@ auto MCRoomEnd::AfterMatch() -> bool
         MCRematch::Forget();
         ShowGames(back->Games, back->Line);
         return true;
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op NEXT MISSION: the room
+    // again in the same session.
+    if (std::exchange(OnAfterResults, false))
+    {
+        MatchRoom.reset();
+        return OpenRoomInSession();
     }
 
     // Port-only (Redux HD; SPEC-rematch.md): REMATCH: the room opens on the next session this game is in.
@@ -2067,6 +2308,22 @@ auto MCRoomEnd::Frame() -> void
 
     // Port-only (Redux HD): a REMOVE waiting for its player's game to come back after a takeover.
     MCRemove::Frame();
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op guest told its host
+    // goes on: its results close into its room in the same session once they're up; the host's close once its guests'
+    // rooms are open again.
+    if (GoOnHeard && AtResults())
+    {
+        SDL_Log("Room end: the results close into the co-op room in the launcher's session");
+        GoOnHeard = false;
+        OnAfterResults = true;
+        Mission()->LeaveResults();
+    }
+
+    if (GoingOn.has_value())
+    {
+        TendGoingOn();
+    }
 
     // A guest's host's REMATCH: its results close, leaving the session first, then it joins the room again
     // (AfterMatch); told in the room, it joins straight away; in battle, its results come first.

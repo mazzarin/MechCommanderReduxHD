@@ -11,6 +11,8 @@
 // WeaponHitChunk (object/MCWeaponFireChunk.h, object/MCWeaponHitChunk.h), ArtilleryChunk (object/MCArtilleryChunk.h).
 
 #include "linkup/MCFidpNetworkProtocol.h"
+#include "linkup/MCSessionManager.h"
+#include "network/MCCoopDrift.h"
 #include "network/MCGameDataHash.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMPGameConfiguration.h"
@@ -21,6 +23,12 @@
 #include "object/MCWeaponShotInfo.h"
 #include "sprite/MCSceneLights.h"
 
+#include <expected>
+#include <map>
+#include <string>
+#include <tuple>
+#include <utility>
+
 class MCFidpMessage;
 class MCFitIniFile;
 class MCGameObject;
@@ -28,7 +36,13 @@ class MCSessionManager;
 class MCMover;
 class MCMoverGroup;
 class MCMenuDialog;
+class MCCoopSession;
+struct MCCoopImageHead;
+struct MCCoopOrder;
+struct MCCoopSeatAsk;
+struct MCCoopSeatTable;
 class MCTacticalOrder;
+class MCTrainCar;
 class MCTurret;
 class MCVector3D;
 
@@ -634,6 +648,30 @@ public:
     /// <summary>Adds a mover to player <paramref name="playerNumber"/>'s roster (first free of 12 slots).</summary>
     void AddToPlayerMoverRoster(int32_t playerNumber, std::shared_ptr<MCMover> mover);
 
+    /// <summary>Port-only (Redux HD): adds one of the mission's train cars to <see cref="CoopCars"/>.</summary>
+    void AddToCoopCars(std::shared_ptr<MCTrainCar> car);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): how many units co-op's digest, asks and resends
+    /// number: the roster's movers, then <see cref="CoopCars"/>.
+    /// </summary>
+    size_t CoopUnitCount() const;
+
+    /// <summary>
+    /// Port-only (Redux HD): co-op's unit <paramref name="index"/>'s state (MCCoopStateOf: a mover's or a train car's);
+    /// none for one gone or past <see cref="CoopUnitCount"/>.
+    /// </summary>
+    std::optional<MCCoopUnitState> CoopUnitState(size_t index);
+
+    /// <summary>
+    /// Port-only (Redux HD): gives co-op's unit <c>state.Index</c> the host's <paramref name="state"/> (MCCoopSetState).
+    /// </summary>
+    /// <returns>
+    /// Nothing, or why not, in a log line's words: no such unit, or one that couldn't take it (its part and the state;
+    /// a train car's place off the map).
+    /// </returns>
+    std::expected<void, std::string> SetCoopUnitState(const MCCoopUnitState& state);
+
     /// <summary>
     /// Adds a turret to the synchronised roster (at most <see cref="MaxTurrets1998"/>; port-only (Redux HD): at most
     /// <see cref="MaxWideTurrets"/> in a match with MCMatchFeature::ManyTurrets); stores its index in the turret.
@@ -672,6 +710,18 @@ public:
     /// </summary>
     int32_t AddWeaponHitChunk(MCGameObject& target, MCWeaponShotInfo& shotInfo, int hitFlag);
 
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): queues a co-op host's critical hit on
+    /// <paramref name="mover"/> among the weapon hits, where it falls (MCWeaponHitChunk::CriticalHit).
+    /// </summary>
+    int32_t AddCriticalHitChunk(MCMover& mover, int32_t bodyLocation, int32_t criticalSpace);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): queues a co-op host's <paramref name="mover"/>'s
+    /// pilot ejecting among the weapon hits, where it falls (MCWeaponHitChunk::BuildEjection).
+    /// </summary>
+    int32_t AddEjectionChunk(MCMover& mover);
+
     /// <summary>Moves up to <paramref name="chunks"/>' size of the queued weapon-hit words into it.</summary>
     /// <returns>How many.</returns>
     size_t GrabWeaponHitChunks(std::span<uint32_t> chunks);
@@ -702,6 +752,21 @@ public:
     /// <paramref name="kind"/> (a player's line, or the game's notice), after its NUL (MCChatKind).
     /// </summary>
     int32_t SendChat(uint32_t toID, std::string_view text, MCChatKind kind = MCChatKind::Said);
+
+    /// <summary>
+    /// Port-only (Redux HD): shows chat <paramref name="text"/> on this game alone, as <paramref name="kind"/>: what each
+    /// game says for itself when no game can say it for everyone (a co-op mission's host gone, PlayerLeftGame).
+    /// </summary>
+    void ShowChat(std::string_view text, MCChatKind kind);
+
+    /// <summary>
+    /// Port-only (Redux HD): chat <paramref name="text"/> to <paramref name="toID"/> as <paramref name="kind"/> built in
+    /// the message buffer (<see cref="SendChat"/>'s); its size.
+    /// </summary>
+    uint32_t BuildChat(uint32_t toID, std::string_view text, MCChatKind kind);
+
+    /// <summary>Port-only (Redux HD): the chat line built (<see cref="BuildChat"/>, <paramref name="size"/> bytes) shown here.</summary>
+    void ShowBuiltChat(uint32_t size);
 
     /// <summary>Port: first sends the server this build's rules (<see cref="SendPlayerRules"/>).</summary>
     int32_t SendPlayerCheckIn();
@@ -864,6 +929,13 @@ public:
     /// <paramref name="on"/> or off (MCMPMessageType::Lights): a client's to the server, the server's to everyone.
     /// </summary>
     int32_t SendLights(int32_t checkInId, std::span<const std::shared_ptr<MCMover>> units, bool on);
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and marks"): a co-op host's pause for
+    /// everyone, <paramref name="paused"/>, or its end, to every guest (MCMPMessageType::CoopPause).
+    /// </summary>
+    void SendCoopPause(bool paused);
+    /// <summary>Port-only (Redux HD): this co-op player's mark at <paramref name="spot"/>, to everyone (CoopMark).</summary>
+    void SendCoopMark(const MCVector3D& spot);
     int32_t SendPlayerOrder(MCTacticalOrder& order, bool queued, std::span<const int32_t> moverParts,
                             std::span<const std::weak_ptr<MCMoverGroup>> groups, bool fromGroup);
 
@@ -902,6 +974,102 @@ public:
     int32_t SendWorldStateUpdate();
 
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): a co-op host's script effects made since the last
+    /// (MCAblEffects::TakeKept), to every guest (MCMPMessageType::CoopEffects).
+    /// </summary>
+    void SendCoopEffects();
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op host's digest of its units and objectives,
+    /// to every guest (MCMPMessageType::CoopDigest).
+    /// </summary>
+    void SendCoopDigest();
+
+    /// <summary>Port-only (Redux HD): a co-op guest's ask for what drifted, to the host (MCMPMessageType::CoopDrift).</summary>
+    void SendCoopDrift(const MCCoopDriftReport& report);
+
+    /// <summary>
+    /// Port-only (Redux HD): a co-op host's resend of its units <paramref name="indexes"/> (those it has: CoopUnitCount),
+    /// to player <paramref name="to"/>, or every guest (MCMPMessageType::CoopUnits).
+    /// </summary>
+    void SendCoopUnits(std::optional<uint32_t> to, std::span<const uint16_t> indexes);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op host's resend, to every guest, of the units
+    /// whose status or pilot's status changed since the guests last had it. 1998's updates carry neither as a brain
+    /// changes them (a shutdown or start-up its orders make, which a mech's body state only shows; a pilot withdrawn),
+    /// so a guest would have them only on asking, two digests later. So too each train car that went off the rails, was
+    /// destroyed or wrecked, whose train stopped or started, or drives toward another speed: the host's game alone
+    /// decides those (MCTrainCar::HostDecides), and its train stops for a collision only there.
+    /// </summary>
+    void SendCoopChanges();
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): tells every player this game's drop,
+    /// <paramref name="tons"/> in <paramref name="units"/> units, and whether its player is <paramref name="ready"/>, when
+    /// either changed since last told (MCMPMessageType::CoopDrop).
+    /// </summary>
+    void SendCoopDrop(int32_t tons, int32_t units, bool ready);
+
+    /// <summary>Port-only (Redux HD): the tons the other players of a co-op room have dropped (CoopDropTons).</summary>
+    int32_t CoopOthersTons() const;
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op guest's ask for its seat in the
+    /// room's campaign, to the host (MCMPMessageType::CoopSeat).
+    /// </summary>
+    void SendCoopSeat(const MCCoopSeatAsk& ask);
+
+    /// <summary>Port-only (Redux HD): a co-op host's seat table, to every player (MCMPMessageType::CoopSeats).</summary>
+    void SendCoopSeats(const MCCoopSeatTable& table);
+
+    /// <summary>
+    /// Port-only (Redux HD): co-op save <paramref name="save"/> in pieces (MCMPMessageType::CoopSave): the host's to player
+    /// <paramref name="to"/> (the host's save is the one played: a guest sends none).
+    /// </summary>
+    void SendCoopSave(uint32_t to, const MCCoopImageHead& head, std::span<const uint8_t> save);
+
+    /// <summary>
+    /// Port-only (Redux HD): a co-op host's seat state <paramref name="image"/> (one seat's company) in pieces, to every
+    /// player (MCMPMessageType::CoopSeatState).
+    /// </summary>
+    void SendCoopSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image);
+
+    /// <summary>Port-only (Redux HD): a co-op guest's logistics operation, to the host (MCMPMessageType::CoopOrder).</summary>
+    void SendCoopOrder(const MCCoopOrder& order);
+
+    /// <summary>Port-only (Redux HD): the player <paramref name="playerID"/> no longer ready for battle (its check-in cleared).</summary>
+    void ClearCheckIn(uint32_t playerID);
+
+    /// <summary>Port-only (Redux HD): the digest of each unit's state (MCCoopUnitDigest; CoopUnitCount), 0 for one gone.</summary>
+    std::vector<uint32_t> CoopUnitDigests();
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op guest's game, each frame, looks for the
+    /// host's last digest in its own state; at the round's end it asks for what it didn't find in two rounds running.
+    /// </summary>
+    void CheckCoopDrift();
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op guest's game, each frame of the mission,
+    /// ends it as soon as its link to the host's game has closed (its session rolling over to another guest's game), as
+    /// on hearing the host has left (<see cref="PlayerLeftGame"/>): nothing takes a co-op mission over, and a third game
+    /// would otherwise wait on the game taking the session over, which ends its own mission and leaves.
+    /// </summary>
+    void CheckCoopHostLink();
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op guest's look for the host's last digest in
+    /// its own state, now: each unit and the objectives awaited that match are found. As each digest comes in (the
+    /// sweep of 42's s42-2: a guest behind the host took a digest and the next update's hits in one frame, its unit past
+    /// the digest's state by the frame's look) and each frame after, for MCCoopMatchSeconds.
+    /// </summary>
+    void MatchCoopDigest();
+
+    /// <summary>Port-only (Redux HD): the digest of the scenario's objectives (MCCoopObjectivesDigest).</summary>
+    static uint64_t CoopObjectivesDigest();
+
+    /// <summary>
     /// Asks every player (port-only, Redux HD: or player <paramref name="to"/> alone, a newcomer given the room) whether it
     /// has mission file <paramref name="fileName"/>. Port: first works out this game's own hash of it
     /// (<see cref="AskedFileHash"/>), for the answers to be checked against. Port-only (Redux HD): the inquiry is held
@@ -937,6 +1105,12 @@ public:
     /// <summary>The server's per-frame sends: world state and weapons, movers and turrets, each on its timer.</summary>
     int32_t UpdateClients();
 
+    /// <summary>
+    /// The server's world-state update, on its timer or before a co-op resend: the co-op script's effects, the world
+    /// state, and the fire, hits and critical hits it holds.
+    /// </summary>
+    void SendHeldUpdates();
+
     int PlayersInSession() const;
 
     /// <summary>The ids of the players in this machine's team group, or none without the group.</summary>
@@ -954,9 +1128,17 @@ public:
 
     /// <summary>
     /// Handles player <paramref name="playerID"/> leaving: host and server hand-over, messages, ending a lone game. Port-only
-    /// (Redux HD): in a mission the server hands its units on to a teammate (network/MCMechHandover.h).
+    /// (Redux HD): in a mission the server hands its units on to a teammate (network/MCMechHandover.h); a co-op
+    /// mission's host or server leaving ends the mission on this game, nothing taken over (<see cref="CoopHostGone"/>).
     /// </summary>
     void PlayerLeftGame(uint32_t playerID);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): the co-op mission ends on this game, its host's
+    /// (or its server's) game gone: player <paramref name="playerID"/>, <paramref name="leaving"/> while the session still
+    /// has it; the progress lost, the copy from before kept.
+    /// </summary>
+    void EndCoopMissionHostGone(uint32_t playerID, const std::shared_ptr<MCFidpPlayer>& leaving, std::string_view role);
 
     void LeaveSession();
 
@@ -1022,6 +1204,12 @@ public:
     std::array<std::weak_ptr<MCMover>, MaxLocalMovers> LocalMovers{};
     /// <summary>Every synchronised mover, by roster index.</summary>
     std::array<std::weak_ptr<MCMover>, MaxMovers> MoverRoster{};
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): the mission's train cars, in its parts' order. A car
+    /// is no mover, so in no roster (MCScenario::CreatePartObject), and no 1998 message names it but a hit's: co-op's
+    /// digest, asks and resends number the cars after the roster's movers.
+    /// </summary>
+    std::vector<std::weak_ptr<MCTrainCar>> CoopCars;
     /// <summary>
     /// Per player number: its movers, by slot (an order names them so). Port-only (Redux HD): a dropped player's go into
     /// a teammate's free slots (network/MCMechHandover.h), its own left empty.
@@ -1172,6 +1360,64 @@ public:
     uint16_t TurretUpdateSequence = 0;
     float NextWorldStateUpdateTime = 0;
     float WorldStateUpdateFrequency = 0;
+
+    /// <summary>Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op mission's check, from its start.</summary>
+    struct MCCoopCheck
+    {
+        /// <summary>The host's: when, in the mission's seconds, it sends its next digest.</summary>
+        float NextDigestTime = MCCoopDigestSeconds;
+        /// <summary>
+        /// The host's: each unit's status and its pilot's as the guests last had them (SendCoopChanges); a train car's
+        /// flags, whether its train stands and the speed it drives toward in place of a pilot's (CoopChangeOf).
+        /// </summary>
+        std::vector<std::pair<MCCoopStatus, uint64_t>> SentStatuses;
+        /// <summary>A guest's: the host's last digest of each unit (CoopUnitCount), and whether it's been found here.</summary>
+        std::vector<uint32_t> HostUnits;
+        std::vector<MCCoopMatch> Matches;
+        /// <summary>A guest's: the host's last digest of the objectives, and whether it's been found here.</summary>
+        std::optional<uint64_t> HostObjectives;
+        bool ObjectivesFound = false;
+        /// <summary>A guest's: when, in the mission's seconds, its look for the host's last digest ends; none open.</summary>
+        std::optional<float> RoundEnd;
+        /// <summary>A guest's: the units not found in the last digest (asked for on the second).</summary>
+        std::vector<uint8_t> DifferedLast;
+        /// <summary>A guest's: whether the objectives weren't found in the last digest.</summary>
+        bool ObjectivesDifferedLast = false;
+        /// <summary>A guest's: whether this mission's drift went in its report (once a mission).</summary>
+        bool Reported = false;
+        /// <summary>A guest's: how many units, and the objectives, it asked the host for this mission.</summary>
+        uint32_t Asked = 0;
+    };
+
+    MCCoopCheck CoopCheck;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): each other player's drop in tons, as its
+    /// game last told (MCMPMessageType::CoopDrop): the mission's weight is the players' one pool. Kept through the
+    /// mission (its tonnage bonus); each game tells its drop again at the next mission's planning.
+    /// </summary>
+    std::map<uint32_t, int32_t> CoopDropTons;
+    /// <summary>
+    /// Port-only (Redux HD): this game's drop as it last told the others, its tons, units and whether ready; none until
+    /// it has since the start.
+    /// </summary>
+    std::optional<std::tuple<int32_t, int32_t, bool>> CoopDropSent;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the co-op campaign this session's room
+    /// plays (logistics/MCCoopSession.h): the host's, or a guest's copy of it; none in a match.
+    /// </summary>
+    std::shared_ptr<MCCoopSession> CoopSession;
+    /// <summary>
+    /// Port-only (Redux HD): the co-op mission's instance number (MCCoopMissionBits wide), counted by the host at each
+    /// start and taken by its guests from the start's message: its in-mission messages carry it (network/MCCoopMessages.h).
+    /// </summary>
+    uint16_t CoopMission = 0;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): this game's co-op mission ended because its
+    /// host's game (or the server's) left mid-mission (<see cref="PlayerLeftGame"/>): nobody took it over, and no game
+    /// runs its script anew (MCScenario::RunsScript). Kept through the session's leave at its results
+    /// (MCMissionEnd::LeaveBattle); cleared as the next mission starts (HandleAppStartScenario).
+    /// </summary>
+    bool CoopHostGone = false;
     /// <summary>
     /// The update periods in seconds, as InitUpdateFrequencies settled them: mover updates, turret updates, world-state
     /// (and weapon) updates.

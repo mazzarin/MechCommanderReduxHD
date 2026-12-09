@@ -242,17 +242,19 @@ namespace MCRemadeTest
     }
 
     /// <summary>
-    /// A match's force of <paramref name="mechs"/> 'Mechs, as a player makes it (a match starts with none): each the
-    /// store's first, and the store's first MechWarrior, bought at PURCHASING, then at the 'MECH BAY the 'Mech sent
-    /// into the force from the INVENTORY (its right button) and given the MechWarrior. They wait in BRIEFING's READY AREA.
+    /// A match's force, as a player makes it (a match starts with none): a 'Mech of each of <paramref name="chassis"/>
+    /// (the store's first for an empty name) and the store's first MechWarrior, bought at PURCHASING, then at the 'MECH
+    /// BAY the 'Mech sent into the force from the INVENTORY (its right button) and given the MechWarrior. They wait in
+    /// BRIEFING's READY AREA.
     /// </summary>
-    inline void FieldMechs(MCCampaignScreen& screen, size_t mechs)
+    inline void FieldChassis(MCCampaignScreen& screen, std::span<const std::string_view> chassis)
     {
         // A player's frame: the cards and windows fade by it.
         constexpr float FlowFrame = 1.0f / 60.0f;
         MCLogisticsTabs& tabs = screen.Logistics();
+        const size_t mechs = chassis.size();
 
-        for (size_t bought = 0; bought < mechs; ++bought)
+        for (const std::string_view wanted : chassis)
         {
             screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
 
@@ -261,8 +263,37 @@ namespace MCRemadeTest
             {
                 tabs.ChooseKind(kind);
                 MCTestGame::RunFrame(FlowFrame);
-                REQUIRE(!tabs.StoreGoods().empty());
-                tabs.Pick(MCLogisticsTabs::MCPlace::Store, 0);
+                const std::vector<MCLogisticsTabs::MCGood>& goods = tabs.StoreGoods();
+                REQUIRE(!goods.empty());
+                size_t pick = 0;
+
+                if (kind == MCLogisticsTabs::MCKind::Mechs && !wanted.empty())
+                {
+                    const auto found = std::ranges::find_if(
+                        goods,
+                        [wanted](const MCLogisticsTabs::MCGood& good)
+                        {
+                            return std::ranges::equal(good.Who, wanted,
+                                                      [](char a, char b)
+                                                      {
+                                                          return std::toupper(static_cast<unsigned char>(a)) ==
+                                                                 std::toupper(static_cast<unsigned char>(b));
+                                                      });
+                        });
+
+                    if (found == goods.end())
+                    {
+                        for (const MCLogisticsTabs::MCGood& good : goods)
+                        {
+                            std::cout << std::format("  the store has {}\n", good.Who);
+                        }
+                    }
+
+                    REQUIRE(found != goods.end());
+                    pick = static_cast<size_t>(found - goods.begin());
+                }
+
+                tabs.Pick(MCLogisticsTabs::MCPlace::Store, pick);
                 tabs.PressDeal();
                 REQUIRE(tabs.DealOpen());
                 tabs.DealConfirm();
@@ -283,6 +314,13 @@ namespace MCRemadeTest
         }
 
         REQUIRE_EQ(MCDeploy::ReadyUnits().size(), mechs);
+    }
+
+    /// <summary>Buys and readies <paramref name="mechs"/> of the store's first 'Mech, each with its first MechWarrior.</summary>
+    inline void FieldMechs(MCCampaignScreen& screen, size_t mechs)
+    {
+        const std::vector<std::string_view> first(mechs);
+        FieldChassis(screen, first);
     }
 
     /// <summary>READY AREA's card of <paramref name="part"/>; none when it's in the drop.</summary>

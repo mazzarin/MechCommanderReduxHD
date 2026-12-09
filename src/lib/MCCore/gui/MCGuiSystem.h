@@ -150,6 +150,11 @@ public:
     void GammaCorrectCurrentPalette();
     void GammaCorrectCurrentPalette(int32_t level);
     /// <summary>
+    /// Port-only: <paramref name="palette"/> (the display's) with the game's entries, 10..245, as set before the gamma
+    /// table: the CLASSIC menus' letters ignore the player's brightness, as every menu picture does.
+    /// </summary>
+    void BeforeGamma(std::span<MCVfxRgb> palette) const;
+    /// <summary>
     /// Port-only: on a sharp screen (HD art, the GPU drawing), every font's glyphs made ahead off the game's thread
     /// (platform/MCSharpPictures), each font once; nothing otherwise. Start does it as the display opens, so the boot is
     /// its time (a launcher's game shows its room soon after), and logistics when HD art comes on.

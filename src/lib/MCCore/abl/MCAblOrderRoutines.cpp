@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "abl/MCAblRoutineList.h"
+#include "abl/MCAblEffects.h"
 #include "abl/MCAblDebugger.h"
 #include "ai/MCMoveSystem.h"
 #include "gui/MCGuiSystem.h"
@@ -317,7 +318,7 @@ auto ExecHbOrderAttackObject(MCAblRuntime& abl) -> MCAblTypeId
 
     if (partId != 0)
     {
-        target = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(static_cast<int32_t>(partId)));
+        target = std::static_pointer_cast<MCGameObject>(ScriptObject(static_cast<int32_t>(partId)));
     }
 
     if (abl.Brain.IsUnitOrder != 0)
@@ -412,12 +413,6 @@ auto ExecHbObjectChangeSides(MCAblRuntime& abl) -> void
         alignment = ThirdSideAlignment();
     }
 
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
-
-    if (object && object->GetObjectType())
-    {
-        static_cast<MCGameObject&>(*object).SetAlignment(alignment);
-    }
-
+    MCAblEffects::Make({.Routine = MCAblRoutineKey::ObjectChangeSides, .Integers = {partId, alignment}});
     abl.GetCodeToken();
 }

@@ -39,6 +39,7 @@ body {
     --c-night: #0b1116;             /* the ground */
     --c-night-clear: #0b111600;
     --c-sunk: #0f171e;              /* an open place, sunk a step: a slot, an empty card, no map yet; a button off */
+    --c-sunk-clear: #0f171e00;
     --c-rule-row: #141e26;          /* between a list's rows */
     --c-raised: #161f27;            /* a place raised a step: a card, a player */
     --c-raised-top: #19232b;        /* the same, lit from above */

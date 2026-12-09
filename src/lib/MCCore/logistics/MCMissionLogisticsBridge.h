@@ -26,6 +26,64 @@ namespace MCMissionLogisticsBridge
     /// <summary>After a mission: writes <paramref name="warrior"/>'s profile.</summary>
     int32_t MissionResultsWarriorProfileWriter(std::string_view fileName, MCMechWarrior& warrior);
 
+    /// <summary>What a mission salvaged, as its results count it (<see cref="MissionSalvage"/>).</summary>
+    struct MCMissionSalvage
+    {
+        /// <summary>The salvaged 'Mechs, in the salvage's order.</summary>
+        std::vector<std::shared_ptr<MCBattleMech>> Mechs;
+        /// <summary>The salvaged components' copies, by master id: every salvage's items (a 'Mech's too) summed.</summary>
+        std::map<uint8_t, int32_t> Parts;
+    };
+
+    /// <summary>
+    /// The mission's salvage as single player's results write it (<see cref="MissionResultsStartingFitWriter"/>): the
+    /// salvaged 'Mechs and the components the salvage holds (captures and the script's stocks).
+    /// </summary>
+    MCMissionSalvage MissionSalvage();
+
+    /// <summary>The scenario's MechWarrior <paramref name="index"/> (its start file's Warrior&lt;n&gt;, 1-based); null out of range.</summary>
+    std::shared_ptr<MCMechWarrior> ScenarioWarrior(uint32_t index);
+
+    /// <summary>A 'Mech a won mission hands over (single player's NotMineYet) and the MechWarrior aboard it.</summary>
+    struct MCMissionGift
+    {
+        std::shared_ptr<MCBattleMech> Mech;
+        std::shared_ptr<MCMechWarrior> Pilot;
+    };
+
+    /// <summary>
+    /// What the mission hands over as single player's results give it, in the scenario's MechWarriors' order: each 'Mech
+    /// still NotMineYet on the player's side, its MechWarrior aboard; none unless the mission was won.
+    /// </summary>
+    std::vector<MCMissionGift> MissionGifts();
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): what a co-op mission gives one seat, as
+    /// single player's results give the player (<see cref="CoopSeatResultsWriter"/>).
+    /// </summary>
+    struct MCCoopSeatResults
+    {
+        /// <summary>The seat's share of the earnings.</summary>
+        uint32_t Points = 0;
+        /// <summary>The seat's own 'Mechs in the mission, each with its MechWarrior (its pilot slot's).</summary>
+        std::vector<std::pair<std::shared_ptr<MCBattleMech>, std::shared_ptr<MCMechWarrior>>> Units;
+        /// <summary>'Mechs joining the seat's 'Mech bay with no pilot slot: its salvage, a handed-over 'Mech.</summary>
+        std::vector<std::shared_ptr<MCBattleMech>> Bay;
+        /// <summary>MechWarriors the mission hands over joining its spare pilots, after the results' own (not read by the load).</summary>
+        std::vector<std::shared_ptr<MCMechWarrior>> Spares;
+        /// <summary>The components dealt it, by master id.</summary>
+        std::map<uint8_t, int32_t> Parts;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): writes a co-op seat's results to
+    /// <paramref name="fileName"/> (a .pkk in the save folder, the name may name a folder in it) as single player's results file is written, for
+    /// MCLogistics::ReadCampaignMission: its points, its own 'Mechs' MechWarriors then its 'Mechs, the bay's 'Mechs with no
+    /// pilot slot, no vehicle, its components; then each spare MechWarrior's profile, packet <paramref name="firstSpare"/>
+    /// on (set). 0 or the first file error.
+    /// </summary>
+    int32_t CoopSeatResultsWriter(std::string_view fileName, const MCCoopSeatResults& results, int32_t& firstSpare);
+
     /// <summary>
     /// Which of a won mission's gifted pilots (its NotMineYet mechs' pilots, by callsign, in the mission's order) the
     /// player has already: one of <paramref name="roster"/> (the pilots the mission's start file holds, which its
@@ -71,6 +129,15 @@ namespace MCMissionLogisticsBridge
     /// to the disk here); the first error when one fails.
     /// </summary>
     std::expected<MCSaveParts, int32_t> PackSaveGame(std::string_view fileName);
+
+    /// <summary>
+    /// Port-only (Redux HD): <paramref name="packets"/> (a save's parts, <see cref="PackSaveGame"/>'s) packed in memory
+    /// as save <paramref name="name"/>'s file is (LZ, its checksum), every packet checked: <see cref="CommitSave"/>'s
+    /// packing, and a co-op seat's image (logistics/MCCoopCampaign.h). The file's bytes, or WRITE_ERR when a packet came
+    /// up short (logged, naming <paramref name="name"/>).
+    /// </summary>
+    std::expected<std::vector<uint8_t>, int32_t> PackSaveImage(std::string_view name,
+                                                               std::span<const std::vector<uint8_t>> packets);
 
     /// <summary>
     /// Port-only (Redux HD): <see cref="LogisticsSaveGame"/>'s second half, from any thread (SAVE GAME's own): the parts

@@ -3,6 +3,7 @@
 #include "MCFastFileFixture.h"
 #include "MCFileSizeLimit.h"
 #include "MCFilePatchFixture.h"
+#include "MCProcessLimit.h"
 #include "MCScratchFolder.h"
 #include "TestGame.h"
 #include "fakes/MCMemoryFileSource.h"
@@ -1155,6 +1156,192 @@ TEST_CASE("fastfile: archives are searched in name order, whatever order they're
     file.Read(read);
     CHECK(read == Bytes("loose"));
 }
+
+namespace
+{
+    /// <summary>The game path of archive <paramref name="archive"/>'s own file (<see cref="WriteArchives"/>).</summary>
+    std::string ArchiveFileName(size_t archive)
+    {
+        return std::format("data\\file{:03}.txt", archive);
+    }
+
+    /// <summary>
+    /// <paramref name="count"/> archives in <paramref name="folder"/>, a000.fst on, each holding one file of its own
+    /// (<see cref="ArchiveFileName"/>) whose bytes are its archive's name; their names.
+    /// </summary>
+    std::vector<std::string> WriteArchives(const std::filesystem::path& folder, size_t count)
+    {
+        std::vector<std::string> names;
+
+        for (size_t archive = 0; archive < count; ++archive)
+        {
+            const std::string name = std::format("a{:03}.fst", archive);
+            WriteFile(folder / name, BuildFastFile({{ArchiveFileName(archive), Bytes(name), false}}));
+            names.push_back(name);
+        }
+
+        return names;
+    }
+
+    /// <summary>How many of <paramref name="set"/>'s archives have their files open.</summary>
+    size_t ArchivesOpen(const MCFastFileSet& set)
+    {
+        return static_cast<size_t>(
+            std::ranges::count_if(set.Files(), [](const auto& archive) { return archive->IsOpen(); }));
+    }
+
+    /// <summary>
+    /// Opens <paramref name="names"/> in <paramref name="folder"/> into <paramref name="set"/> and reads every archive's
+    /// own file twice over, each its archive's name, no more than <paramref name="mostOpen"/> archives' files open
+    /// between.
+    /// </summary>
+    void OpenAndReadAll(MCFastFileSet& set, const std::filesystem::path& folder, const std::vector<std::string>& names,
+                        size_t mostOpen)
+    {
+        for (const std::string& name : names)
+        {
+            REQUIRE(set.OpenAt(folder / name).has_value());
+            CHECK(ArchivesOpen(set) <= mostOpen);
+        }
+
+        for (int32_t pass = 0; pass < 2; ++pass)
+        {
+            for (size_t archive = 0; archive < names.size(); ++archive)
+            {
+                CHECK(set.Read(ArchiveFileName(archive)) == std::optional(Bytes(names[archive])));
+                CHECK(ArchivesOpen(set) <= mostOpen);
+            }
+        }
+    }
+}
+
+/// <summary>
+/// Port-only: a set keeps every archive's directory, and the files of the archives last opened or read open, at most
+/// its most (a fan campaign has an archive a mission, Prometheus 256), reading every archive, those it closed opening
+/// again; a fan campaign's reader keeps none open. By default, with the files this process may hold (a terminal's, or
+/// Windows' none), it keeps every one open.
+/// </summary>
+TEST_CASE("fastfile: a set keeps at most its most archives' files open, and reads from every archive")
+{
+    ScratchFolder folder("fastfile-open");
+    constexpr size_t Archives = 40;
+    constexpr size_t FewOpen = 4;
+    const std::vector<std::string> names = WriteArchives(folder.Path(), Archives);
+
+    for (const size_t most : {FewOpen, size_t{0}})
+    {
+        MCTest::Scope scope(std::format("at most {} open", most));
+        MCFastFileSet set(most);
+        OpenAndReadAll(set, folder.Path(), names, most);
+        CHECK(!set.Read("data\\missing.txt").has_value());
+    }
+
+    MCTest::Scope scope("by default");
+    REQUIRE(MCFastFileSet::MostOpenByDefault() >= Archives);
+    MCFastFileSet set;
+    OpenAndReadAll(set, folder.Path(), names, Archives);
+    CHECK_EQ(ArchivesOpen(set), Archives);
+}
+
+/// <summary>
+/// Port-only: an archive made again on a file another archive read, unchanged since, shares that one's directory and
+/// opens its file only at its first read; the file written again, its directory is read again.
+/// </summary>
+TEST_CASE("fastfile: an archive made again on its unchanged file shares the first's directory, a changed one's is read")
+{
+    ScratchFolder folder("fastfile-shared");
+    const std::filesystem::path path = folder.Path() / "shared.fst";
+    const std::vector<uint8_t> old = Bytes("old");
+    WriteFile(path, BuildFastFile({{"data\\old.txt", old, false}}));
+
+    auto first = MCFastFile::CreateAt(path, "shared.fst");
+    auto second = MCFastFile::CreateAt(path, "shared.fst");
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+    CHECK_EQ((*first)->GetEntries().data(), (*second)->GetEntries().data());
+    CHECK(!(*second)->IsOpen());
+    std::vector<uint8_t> data(old.size());
+    CHECK_EQ((*second)->ReadEntry(0, data), static_cast<int32_t>(old.size()));
+    CHECK(data == old);
+
+    // Written again (another size), and a second later, as an update would leave it (the files closed first: Windows
+    // writes no file open).
+    (*first)->Release();
+    (*second)->Release();
+    const std::filesystem::file_time_type written = std::filesystem::last_write_time(path);
+    WriteFile(path,
+              BuildFastFile({{"data\\new.txt", Bytes("newer"), false}, {"data\\more.txt", Bytes("more"), false}}));
+    std::filesystem::last_write_time(path, written + std::chrono::seconds(1));
+
+    auto third = MCFastFile::CreateAt(path, "shared.fst");
+    REQUIRE(third.has_value());
+    CHECK((*third)->GetEntries().data() != (*first)->GetEntries().data());
+    CHECK_EQ((*third)->GetNumFiles(), 2);
+    CHECK((*third)->Find("data\\new.txt").has_value());
+    CHECK(!(*third)->Find("data\\old.txt").has_value());
+}
+
+/// <summary>
+/// Port-only: the files a process may hold open are shared half to the game's other files, the HD art a quarter at most
+/// (never past its 128), the archive sets the rest: at a Finder app's 256, 64 and 64; raised to the Mac's 10,240, 128 and
+/// 4,992; with no limit (Windows), 128 and every one.
+/// </summary>
+TEST_CASE("fastfile: the files a process may hold open are shared with the HD art and the game's other files")
+{
+    constexpr uint64_t FinderFiles = 256;
+    constexpr uint64_t RaisedFiles = 10240;
+    constexpr size_t FinderShare = 64;
+    constexpr size_t RaisedArchives = 4992;
+    const MCFastFile::OpenFileShares finder = MCFastFile::OpenFileSharesOf(FinderFiles);
+    CHECK_EQ(finder.HdArt, FinderShare);
+    CHECK_EQ(finder.Archives, FinderShare);
+    const MCFastFile::OpenFileShares raised = MCFastFile::OpenFileSharesOf(RaisedFiles);
+    CHECK_EQ(raised.HdArt, MCFastFile::HdArtMostOpen);
+    CHECK_EQ(raised.Archives, RaisedArchives);
+    const MCFastFile::OpenFileShares none = MCFastFile::OpenFileSharesOf(std::nullopt);
+    CHECK_EQ(none.HdArt, MCFastFile::HdArtMostOpen);
+    CHECK_EQ(none.Archives, std::numeric_limits<size_t>::max());
+}
+
+#if !defined(_WIN32)
+/// <summary>
+/// Port-only: a Mac app the Finder starts may hold 256 files open (launchd's maxfiles), and 0.9's seven fan campaign
+/// packages hold 749 archives, which every package's reader opened at once. At 256, sets as the game's (closing past
+/// their share, MCFastFile::OpenFileSharesOf) and as readers' open and read every archive, two at once too (the saves' look and
+/// SOLO MISSIONS' readers of one package); the limit raised as the game raises it at start, the game's keeps every one
+/// open. Mac only (MCProcessLimit).
+/// </summary>
+TEST_CASE_ISOLATED("fastfile: sets of 300 archives read every one at a Finder app's 256 open files, and keep them open "
+                   "once the limit is raised")
+{
+    ScratchFolder folder("fastfile-limit");
+    constexpr size_t Archives = 300;
+    constexpr rlim_t FinderFiles = 256;
+    const std::vector<std::string> names = WriteArchives(folder.Path(), Archives);
+
+    const MCProcessLimit limit(RLIMIT_NOFILE, FinderFiles);
+    REQUIRE(limit.Set());
+    const size_t mostByDefault = MCFastFileSet::MostOpenByDefault();
+    CHECK_EQ(mostByDefault, MCFastFile::OpenFileSharesOf(FinderFiles).Archives);
+
+    for (const size_t most : {mostByDefault, size_t{0}})
+    {
+        MCTest::Scope scope(std::format("at most {} open", most));
+        MCFastFileSet set(most);
+        MCFastFileSet another(most);
+        OpenAndReadAll(set, folder.Path(), names, most);
+        OpenAndReadAll(another, folder.Path(), names, most);
+    }
+
+    const std::optional<uint64_t> raised = MCFileSystem::RaiseOpenFileLimit();
+    REQUIRE(raised.has_value());
+    CHECK(*raised > FinderFiles);
+    CHECK(MCFileSystem::OpenFileLimit() == raised);
+    MCFastFileSet set;
+    OpenAndReadAll(set, folder.Path(), names, Archives);
+    CHECK_EQ(ArchivesOpen(set), Archives);
+}
+#endif
 
 /// <summary>
 /// Game paths are UTF-8, so names outside the ANSI code page (Windows') resolve, list and open, in an install whose

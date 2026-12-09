@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "abl/MCAblRoutineList.h"
+#include "abl/MCAblEffects.h"
 #include "abl/MCAblDebugger.h"
 #include "ai/MCMoveSystem.h"
 #include "gui/MCGuiSystem.h"
@@ -56,6 +57,7 @@
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
 #include "object/MCWeaponChunkDebug.h"
+#include "mission/MCCoopIds.h"
 
 // The mission: timers, objectives, music, sound, video, radio, global values, multiplayer messages, strikes.
 
@@ -141,7 +143,9 @@ auto ExecHbSetObjectiveTimer(MCAblRuntime& abl) -> MCAblTypeId
     abl.Pop();
     abl.GetCodeToken();
     abl.ExecExpression();
-    abl.Top().Integer = Scenario()->SetObjectiveTimer(objectiveNumber, abl.Top().Real * 1000.0f);
+    abl.Top().Integer = MCAblEffects::Make({.Routine = MCAblRoutineKey::SetObjectiveTimer,
+                                            .Integers = {objectiveNumber},
+                                            .Reals = {abl.Top().Real, ScenarioTime}});
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
@@ -165,7 +169,8 @@ auto ExecHbSetObjectiveStatus(MCAblRuntime& abl) -> MCAblTypeId
     abl.Pop();
     abl.GetCodeToken();
     abl.ExecExpression();
-    abl.Top().Integer = Scenario()->Objectives.SetStatus(objectiveNumber, static_cast<uint32_t>(abl.Top().Integer));
+    abl.Top().Integer = MCAblEffects::Make(
+        {.Routine = MCAblRoutineKey::SetObjectiveStatus, .Integers = {objectiveNumber, abl.Top().Integer}});
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
@@ -189,7 +194,8 @@ auto ExecHbSetObjectiveType(MCAblRuntime& abl) -> MCAblTypeId
     abl.Pop();
     abl.GetCodeToken();
     abl.ExecExpression();
-    abl.Top().Integer = Scenario()->Objectives.SetType(objectiveNumber, static_cast<uint32_t>(abl.Top().Integer));
+    abl.Top().Integer = MCAblEffects::Make(
+        {.Routine = MCAblRoutineKey::SetObjectiveType, .Integers = {objectiveNumber, abl.Top().Integer}});
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
@@ -209,13 +215,8 @@ auto ExecHbPlayDigitalMusic(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-
-    if (SoundSystem())
-    {
-        SoundSystem()->PlayAblDigitalMusic(abl.Top().Integer);
-    }
-
-    abl.Top().Integer = 0;
+    abl.Top().Integer =
+        MCAblEffects::Make({.Routine = MCAblRoutineKey::PlayDigitalMusic, .Integers = {abl.Top().Integer}});
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
@@ -223,14 +224,8 @@ auto ExecHbPlayDigitalMusic(MCAblRuntime& abl) -> MCAblTypeId
 auto ExecHbStopMusic(MCAblRuntime& abl) -> MCAblTypeId
 {
     abl.GetCodeToken();
-
-    if (SoundSystem())
-    {
-        SoundSystem()->StopAblMusic();
-    }
-
     // Original behaviour: nothing was pushed, so this overwrites whatever is on top of the stack.
-    abl.Top().Integer = 0;
+    abl.Top().Integer = MCAblEffects::Make({.Routine = MCAblRoutineKey::StopMusic});
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
@@ -240,13 +235,8 @@ auto ExecHbPlaySoundEffect(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-
-    if (SoundSystem())
-    {
-        SoundSystem()->PlayAblsfx(abl.Top().Integer);
-    }
-
-    abl.Top().Integer = 0;
+    abl.Top().Integer =
+        MCAblEffects::Make({.Routine = MCAblRoutineKey::PlaySoundEffect, .Integers = {abl.Top().Integer}});
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
@@ -256,13 +246,7 @@ auto ExecHbPlayVideo(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-
-    if (SoundSystem())
-    {
-        SoundSystem()->PlayAblVideo(abl.Top().Integer);
-    }
-
-    abl.Top().Integer = 0;
+    abl.Top().Integer = MCAblEffects::Make({.Routine = MCAblRoutineKey::PlayVideo, .Integers = {abl.Top().Integer}});
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
@@ -295,8 +279,21 @@ auto ExecHbPlaySpeech(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.ExecExpression();
     std::shared_ptr<MCMechWarrior> warrior = FindWarrior(abl, warriorIndex);
+    const std::shared_ptr<MCGameObject> speaker = warrior != nullptr ? warrior->GetVehicle() : nullptr;
 
-    if (warrior)
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "In the mission": voice lines are the same on every screen): in
+    // co-op the line is an effect naming its speaker's unit, which every game's pilot says whoever commands it. 1998's
+    // way played it only on the game whose player commands the pilot. A pilot whose radio the script switched off on the
+    // host's game is silent on every game.
+    if (MCCoopIds::InForce() && speaker != nullptr)
+    {
+        if (const std::shared_ptr<MCRadio> radio = warrior->Radio.lock(); radio != nullptr && radio->Enabled)
+        {
+            MCAblEffects::Make({.Routine = MCAblRoutineKey::PlaySpeech,
+                                .Integers = {MCCoopIds::ToScript(speaker->PartId), abl.Top().Integer}});
+        }
+    }
+    else if (warrior)
     {
         warrior->RadioMessage(abl.Top().Integer, 1);
     }
@@ -311,9 +308,9 @@ auto ExecHbPlayBetty(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    uint32_t bettyId = static_cast<uint32_t>(abl.Top().Integer);
+    const int32_t bettyId = abl.Top().Integer;
     abl.Pop();
-    abl.PushInteger(SoundSystem()->PlayBettySample(bettyId));
+    abl.PushInteger(MCAblEffects::Make({.Routine = MCAblRoutineKey::PlayBetty, .Integers = {bettyId}}));
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
@@ -415,7 +412,7 @@ auto ExecHbGetStrikes(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    int32_t commanderId = abl.Top().Integer;
+    int32_t commanderId = MCCoopIds::CommanderFromScript(abl.Top().Integer);
     abl.Pop();
     abl.GetCodeToken();
     abl.ExecExpression();
@@ -458,7 +455,7 @@ namespace
         abl.GetCodeToken();
         abl.GetCodeToken();
         abl.ExecExpression();
-        int32_t commanderId = abl.Top().Integer;
+        int32_t commanderId = MCCoopIds::CommanderFromScript(abl.Top().Integer);
         abl.Pop();
         int32_t strikeType = abl.NextInteger();
         int32_t count = abl.NextInteger();

@@ -1,0 +1,8 @@
+/* Port-only (CLASSIC): release 12's campaign pages (its MCBriefingScreen, MCPurchaseScreen, MCRepairScreen); every
+   place and colour is the list drawn's (logistics/MCClassicPainter), but for these. */
+
+/* The unit box's darkening on a scaled screen, over the whole box (release 12's DarkenRect, 427 x 111). */
+#box-fade { left: 211px; top: 367px; width: 427px; height: 111px; }
+
+/* The operation's video in release 12's window, 176 wide, as tall as the movie (an interlaced one's rows and gaps). */
+#video { left: 12px; top: 111px; width: 176px; }

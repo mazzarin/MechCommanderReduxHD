@@ -41,6 +41,19 @@ public:
     /// </summary>
     std::shared_ptr<MCLogVehicle> AddVehicle(MCFitIniFile& file, bool required, bool sorted, bool widgets);
 
+    /// <summary>
+    /// Puts <paramref name="vehicle"/> in (by tonnage when <paramref name="sorted"/>, else first). Port-only (Redux HD;
+    /// the workspace's SPEC-coop.md, "Seats and the save"), as <see cref="MCLogMechList::AddMech"/> puts a mech in: a
+    /// co-op campaign's starting deal moves a vehicle into a seat's list.
+    /// </summary>
+    void AddVehicle(std::shared_ptr<MCLogVehicle> vehicle, bool sorted);
+
+    /// <summary>
+    /// Takes the vehicle at <paramref name="index"/> out of the list (null past the end). Port-only (Redux HD; the
+    /// workspace's SPEC-coop.md, "Seats and the save"), as <see cref="MCLogMechList::ExtractMech"/> takes a mech out.
+    /// </summary>
+    std::shared_ptr<MCLogVehicle> ExtractVehicle(int32_t index);
+
     /// <summary>Deletes the vehicle at <paramref name="index"/>.</summary>
     /// <returns>0, or -1 past the end.</returns>
     int32_t RemoveVehicle(int32_t index);

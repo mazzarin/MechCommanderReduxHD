@@ -217,6 +217,17 @@ std::expected<std::unique_ptr<MCFastFile>, std::string> MCFastFile::CreateAt(
     auto fastFile = std::make_unique<MCFastFile>(Key());
     fastFile->_Dictionaries = std::move(dictionaries);
     fastFile->_Path = path;
+
+    // Port-only: a file another archive read, unchanged since, has that one's directory, and opens at its first read.
+    if (std::shared_ptr<const Directory> shared = SharedDirectoryOf(path, fastFile->_Length, fastFile->_Written);
+        shared != nullptr)
+    {
+        fastFile->_Directory = std::move(shared);
+        fastFile->_Serial = NextSerial.fetch_add(1);
+        fastFile->CountTables();
+        return fastFile;
+    }
+
     fastFile->_Handle = MCDiskFile::Open(fastFile->_Path, MCDiskFileMode::Read, MCDiskFileReads::Direct);
 
     if (!fastFile->_Handle.has_value())
@@ -257,10 +268,11 @@ std::expected<std::unique_ptr<MCFastFile>, std::string> MCFastFile::CreateAt(
 
     // The directory in one read (an HD archive has thousands of entries). The original ignores the byte count; a
     // short directory leaves the rest zeroed.
-    std::vector<MCFileEntry>& entries = fastFile->_Entries;
+    auto directory = std::make_shared<Directory>();
+    std::vector<MCFileEntry>& entries = directory->Entries;
     entries.assign(static_cast<size_t>(count), MCFileEntry{});
     file.Read(std::span(reinterpret_cast<uint8_t*>(entries.data()), entries.size() * sizeof(MCFileEntry)));
-    fastFile->_Index.reserve(entries.size());
+    directory->Index.reserve(entries.size());
 
     for (size_t i = 0; i < entries.size(); ++i)
     {
@@ -279,12 +291,12 @@ std::expected<std::unique_ptr<MCFastFile>, std::string> MCFastFile::CreateAt(
                 std::format("{}: entry {} ({}) lies outside the archive", fileName, i, entry.GetName()));
         }
 
-        fastFile->_Index.try_emplace(IndexKey(entry.GetName()), static_cast<int32_t>(i));
+        directory->Index.try_emplace(IndexKey(entry.GetName()), static_cast<int32_t>(i));
     }
 
     // Port-only (the hold): its entries in the order their bytes lie, the longest first where two start together (an
     // entry stored once for two names), and a number of its own for what is held of it.
-    std::vector<int32_t>& byOffset = fastFile->_ByOffset;
+    std::vector<int32_t>& byOffset = directory->ByOffset;
     byOffset.resize(entries.size());
     std::iota(byOffset.begin(), byOffset.end(), 0);
     std::ranges::sort(byOffset,
@@ -295,9 +307,103 @@ std::expected<std::unique_ptr<MCFastFile>, std::string> MCFastFile::CreateAt(
                           return first.Offset != second.Offset ? first.Offset < second.Offset
                                                                : first.Size > second.Size;
                       });
+    CountDirectory(*directory);
+    fastFile->_Directory = directory;
+
+    if (!timeError)
+    {
+        ShareDirectory(path, length, fastFile->_Written, fastFile->_Directory);
+    }
+
     fastFile->_Serial = NextSerial.fetch_add(1);
     fastFile->CountTables();
     return fastFile;
+}
+
+struct MCFastFile::SharedDirectories
+{
+    /// <summary>A directory read, while some archive has it, and its file's length and time then.</summary>
+    struct Known
+    {
+        std::weak_ptr<const Directory> Read;
+        uint32_t Length = 0;
+        std::filesystem::file_time_type Written{};
+    };
+
+    /// <summary>Those gone are swept out as the map reaches this many, then twice those left (at least SweepLeast).</summary>
+    static constexpr size_t SweepLeast = 1024;
+
+    std::mutex Lock;
+    std::map<std::filesystem::path, Known> Kept;
+    size_t SweepAt = SweepLeast;
+
+    static SharedDirectories& The()
+    {
+        // Never destroyed, as the held runs: a reader's thread may still make an archive while the process ends.
+        static MCNeverDestroyed<SharedDirectories> shared;
+        return *shared;
+    }
+};
+
+std::shared_ptr<const MCFastFile::Directory> MCFastFile::SharedDirectoryOf(const std::filesystem::path& path,
+                                                                           uint32_t& length,
+                                                                           std::filesystem::file_time_type& written)
+{
+    SharedDirectories& shared = SharedDirectories::The();
+
+    {
+        // No look at the disk for a file no archive has read.
+        std::scoped_lock lock(shared.Lock);
+
+        if (!shared.Kept.contains(path))
+        {
+            return nullptr;
+        }
+    }
+
+    std::error_code sizeError;
+    std::error_code timeError;
+    const uintmax_t size = std::filesystem::file_size(path, sizeError);
+    const std::filesystem::file_time_type time = std::filesystem::last_write_time(path, timeError);
+
+    if (sizeError || timeError)
+    {
+        return nullptr;
+    }
+
+    std::scoped_lock lock(shared.Lock);
+    const auto found = shared.Kept.find(path);
+
+    if (found == shared.Kept.end() || found->second.Length != size || found->second.Written != time)
+    {
+        return nullptr;
+    }
+
+    std::shared_ptr<const Directory> directory = found->second.Read.lock();
+
+    if (directory != nullptr)
+    {
+        length = found->second.Length;
+        written = time;
+    }
+
+    return directory;
+}
+
+void MCFastFile::ShareDirectory(const std::filesystem::path& path, uint32_t length,
+                                std::filesystem::file_time_type written,
+                                const std::shared_ptr<const Directory>& directory)
+{
+    SharedDirectories& shared = SharedDirectories::The();
+    std::scoped_lock lock(shared.Lock);
+    shared.Kept.insert_or_assign(path,
+                                 SharedDirectories::Known{.Read = directory, .Length = length, .Written = written});
+
+    if (shared.Kept.size() >= shared.SweepAt)
+    {
+        std::erase_if(shared.Kept, [](const auto& kept) { return kept.second.Read.expired(); });
+        shared.SweepAt = std::max(SharedDirectories::SweepLeast, shared.Kept.size() * 2);
+    }
 }
 
 std::expected<void, std::string> MCFastFile::ReadVersion2(std::string_view fileName)
@@ -457,9 +563,10 @@ std::expected<std::vector<std::string>, std::string> MCFastFile::Names() const
 
     if (!_Version2)
     {
-        names.reserve(_Entries.size());
+        const std::span<const MCFileEntry> entries = GetEntries();
+        names.reserve(entries.size());
 
-        for (const MCFileEntry& entry : _Entries)
+        for (const MCFileEntry& entry : entries)
         {
             names.emplace_back(entry.GetName());
         }
@@ -669,7 +776,7 @@ MCFileEntry MCFastFile::EntryAt(int32_t index) const
 {
     if (!_Version2)
     {
-        return _Entries.at(static_cast<size_t>(index));
+        return _Directory->Entries.at(static_cast<size_t>(index));
     }
 
     // Its stream's place, so a read of neighbouring entries reads the stream once, and its own bytes.
@@ -683,7 +790,7 @@ MCFileEntry MCFastFile::EntryAt(int32_t index) const
 
 uint32_t MCFastFile::HoldPieceCount() const
 {
-    return _Version2 ? static_cast<uint32_t>(_Streams.size()) : static_cast<uint32_t>(_ByOffset.size());
+    return _Version2 ? static_cast<uint32_t>(_Streams.size()) : static_cast<uint32_t>(_Directory->ByOffset.size());
 }
 
 MCFastFile::HoldPiece MCFastFile::HoldPieceAt(uint32_t piece) const
@@ -697,7 +804,7 @@ MCFastFile::HoldPiece MCFastFile::HoldPieceAt(uint32_t piece) const
                          .Unpacked = stream.Unpacked};
     }
 
-    const MCFileEntry& entry = _Entries.at(static_cast<size_t>(_ByOffset.at(piece)));
+    const MCFileEntry& entry = _Directory->Entries.at(static_cast<size_t>(_Directory->ByOffset.at(piece)));
     return HoldPiece{.At = static_cast<uint64_t>(entry.Offset),
                      .Stored = static_cast<uint32_t>(std::max(entry.Size, 0)),
                      .Kept = true,
@@ -717,16 +824,19 @@ std::optional<uint32_t> MCFastFile::PieceOf(int32_t index) const
                                                            : std::nullopt;
     }
 
-    if (static_cast<size_t>(index) >= _Entries.size())
+    const std::vector<MCFileEntry>& entries = _Directory->Entries;
+    const std::vector<int32_t>& byOffset = _Directory->ByOffset;
+
+    if (static_cast<size_t>(index) >= entries.size())
     {
         return std::nullopt;
     }
 
-    // The first piece at its offset: the longest of those starting there (_ByOffset's order), which covers its bytes.
-    const int32_t offset = _Entries[static_cast<size_t>(index)].Offset;
-    const auto at = std::ranges::lower_bound(_ByOffset, offset, {}, [this](int32_t entry)
-                                             { return _Entries[static_cast<size_t>(entry)].Offset; });
-    return static_cast<uint32_t>(at - _ByOffset.begin());
+    // The first piece at its offset: the longest of those starting there (ByOffset's order), which covers its bytes.
+    const int32_t offset = entries[static_cast<size_t>(index)].Offset;
+    const auto at = std::ranges::lower_bound(byOffset, offset, {}, [&entries](int32_t entry)
+                                             { return entries[static_cast<size_t>(entry)].Offset; });
+    return static_cast<uint32_t>(at - byOffset.begin());
 }
 
 bool MCFastFile::HoldPieces(uint32_t first, uint32_t end, uint64_t start, std::vector<uint8_t>&& run) const
@@ -873,44 +983,84 @@ size_t MCFastFile::HeldBytes()
     return held.Bytes;
 }
 
+namespace
+{
+    /// <summary>Port-only (SPEC-memory.md's ledger): an archive's tables' bytes as read and as allocated.</summary>
+    struct TableBytes
+    {
+        size_t Payload = 0;
+        size_t Allocated = 0;
+
+        template <typename Vector> void Add(const Vector& vector)
+        {
+            using Value = typename Vector::value_type;
+            Payload += vector.size() * sizeof(Value);
+            Allocated += vector.capacity() * sizeof(Value);
+        }
+
+        /// <summary>
+        /// The index by name (version 1's): a node a name (its key, its number, the link and the hash) and the buckets;
+        /// a name longer than the string's own room is allocated apart. The allocator's rounding isn't known.
+        /// </summary>
+        void Add(const std::unordered_map<std::string, int32_t>& index)
+        {
+            constexpr size_t NodeBytes = sizeof(std::pair<const std::string, int32_t>) + sizeof(void*) + sizeof(size_t);
+            const size_t inlineRoom = std::string().capacity();
+            size_t bytes = index.size() * NodeBytes + index.bucket_count() * sizeof(void*);
+
+            for (const auto& [name, entry] : index)
+            {
+                bytes += name.capacity() > inlineRoom ? name.capacity() + 1 : 0;
+            }
+
+            Payload += bytes;
+            Allocated += bytes;
+        }
+
+        void CountIn(MCMemoryLedger::MCShare& ledger) const
+        {
+            ledger.Set({.Payload = static_cast<int64_t>(Payload), .Allocated = static_cast<int64_t>(Allocated)});
+        }
+    };
+}
+
 void MCFastFile::CountTables()
 {
-    const auto bytesOf = [](const auto& vector)
+    TableBytes bytes;
+    bytes.Add(_Streams);
+    bytes.Add(_EntryKeys);
+    bytes.Add(_Placed);
+    bytes.Add(_FolderKeys);
+    bytes.Add(_FolderFacts);
+    bytes.Add(_Facts);
+    bytes.CountIn(_Ledger);
+}
+
+MCFastFile::OpenFileShares MCFastFile::OpenFileSharesOf(std::optional<uint64_t> limit)
+{
+    // Of the files the process may hold open: half left to the game's others, the HD art at most a quarter.
+    constexpr uint64_t OthersShare = 2;
+    constexpr uint64_t HdArtShare = 4;
+
+    if (!limit.has_value())
     {
-        using Value = typename std::remove_cvref_t<decltype(vector)>::value_type;
-        return std::pair{vector.size() * sizeof(Value), vector.capacity() * sizeof(Value)};
-    };
-
-    size_t payload = 0;
-    size_t allocated = 0;
-    const auto add = [&](std::pair<size_t, size_t> bytes)
-    {
-        payload += bytes.first;
-        allocated += bytes.second;
-    };
-
-    add(bytesOf(_Entries));
-    add(bytesOf(_Streams));
-    add(bytesOf(_EntryKeys));
-    add(bytesOf(_Placed));
-    add(bytesOf(_FolderKeys));
-    add(bytesOf(_FolderFacts));
-    add(bytesOf(_Facts));
-    add(bytesOf(_ByOffset));
-
-    // The index by name (version 1's): a node a name (its key, its number, the link and the hash) and the buckets; a
-    // name longer than the string's own room is allocated apart. The allocator's rounding isn't known.
-    constexpr size_t NodeBytes = sizeof(std::pair<const std::string, int32_t>) + sizeof(void*) + sizeof(size_t);
-    const size_t inlineRoom = std::string().capacity();
-    size_t index = _Index.size() * NodeBytes + _Index.bucket_count() * sizeof(void*);
-
-    for (const auto& [name, entry] : _Index)
-    {
-        index += name.capacity() > inlineRoom ? name.capacity() + 1 : 0;
+        return OpenFileShares{.HdArt = HdArtMostOpen, .Archives = std::numeric_limits<size_t>::max()};
     }
 
-    _Ledger.Set(
-        {.Payload = static_cast<int64_t>(payload + index), .Allocated = static_cast<int64_t>(allocated + index)});
+    const uint64_t ours = *limit / OthersShare;
+    const uint64_t hdArt = std::min<uint64_t>(HdArtMostOpen, *limit / HdArtShare);
+    return OpenFileShares{
+        .HdArt = static_cast<size_t>(hdArt),
+        .Archives = static_cast<size_t>(std::min<uint64_t>(ours - hdArt, std::numeric_limits<size_t>::max()))};
+}
+
+void MCFastFile::CountDirectory(Directory& directory)
+{
+    TableBytes bytes;
+    bytes.Add(directory.Entries);
+    bytes.Add(directory.ByOffset);
+    bytes.Add(directory.Index);
+    bytes.CountIn(directory.Ledger);
 }
 
 std::span<const uint8_t> MCFastFile::EntryIn(int32_t index, const std::vector<uint8_t>& stream) const
@@ -932,7 +1082,7 @@ std::optional<int32_t> MCFastFile::Find(std::string_view gamePath) const
         return found.has_value() ? std::optional<int32_t>(static_cast<int32_t>(*found)) : std::nullopt;
     }
 
-    if (const auto found = _Index.find(IndexKey(gamePath)); found != _Index.end())
+    if (const auto found = _Directory->Index.find(IndexKey(gamePath)); found != _Directory->Index.end())
     {
         return found->second;
     }

@@ -44,6 +44,18 @@ struct MCDifficultySettings
 /// <summary>The settings the last scenario read (they stay until the next one).</summary>
 extern MCDifficultySettings DifficultySettings;
 
+/// <summary>
+/// The difficulty the mission plays at: Preferences' (GameDifficulty). Port-only (Redux HD; the workspace's SPEC-coop.md,
+/// "The room and the door"): a co-op mission's is its host's, as the co-op seat table told it, on every game.
+/// </summary>
+int32_t MissionDifficulty();
+
+/// <summary>
+/// Whether the mission scales pilots' skills and weapons by its difficulty: single player's; port-only (Redux HD; the
+/// workspace's SPEC-coop.md, "The room and the door"): and co-op's, a match's never.
+/// </summary>
+bool MissionHasDifficulty();
+
 /// <summary>Scales <paramref name="skill"/> by the current difficulty (for the player when <paramref name="player"/>).</summary>
 float ApplyDifficultySkill(float skill, int player);
 

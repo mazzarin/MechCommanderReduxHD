@@ -7,6 +7,7 @@
 #include "fakes/MCNullAudioDevice.h"
 #include "MCScratchFolder.h"
 #include "camera/MCCamera.h"
+#include "iface/MCInterfaceTypes.h"
 #include "lib/MCFirstUse.h"
 #include "main/MCGameContext.h"
 #include "main/MCHdSettings.h"
@@ -81,6 +82,16 @@ namespace
         }
 
         MCHdArt::SetPackFolder(pack);
+    }
+
+    /// <summary>
+    /// <see cref="UsePlayersHd"/> with the remade briefing, PURCHASING and MECH BAY (MODERN, which players don't get
+    /// while it's rethought), for those screens' tests.
+    /// </summary>
+    void UsePlayersHdRemade(const std::filesystem::path& pack)
+    {
+        UsePlayersHd(pack);
+        GInterfaceStyle = std::to_underlying(MCInterfaceStyle::Modern);
     }
 
     /// <summary>
@@ -735,7 +746,7 @@ TEST_CASE_ISOLATED("menus: each remade screen's press reads and decodes no pictu
     }
 
     const std::filesystem::path pack = GuardPack();
-    MCTestGame::BootOptions.Started = [pack] { UsePlayersHd(pack); };
+    MCTestGame::BootOptions.Started = [pack] { UsePlayersHdRemade(pack); };
     MCTestGame::BootOptions.PicturesAtOnce = false;
     MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
     REQUIRE(MCTestGame::StartLogistics());
@@ -869,7 +880,7 @@ TEST_CASE_ISOLATED("menus: a campaign tab pressed before its pictures are in kee
 
     using MCTab = MCCampaignScreen::MCTab;
     const std::filesystem::path pack = GuardPack();
-    MCTestGame::BootOptions.Started = [pack] { UsePlayersHd(pack); };
+    MCTestGame::BootOptions.Started = [pack] { UsePlayersHdRemade(pack); };
     MCTestGame::BootOptions.PicturesAtOnce = false;
     MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
     REQUIRE(MCTestGame::StartLogistics());
@@ -927,7 +938,7 @@ namespace
     MCCampaignScreen& StartOnPurchasing()
     {
         const std::filesystem::path pack = GuardPack();
-        MCTestGame::BootOptions.Started = [pack] { UsePlayersHd(pack); };
+        MCTestGame::BootOptions.Started = [pack] { UsePlayersHdRemade(pack); };
         MCTestGame::BootOptions.PicturesAtOnce = false;
         MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
         REQUIRE(MCTestGame::StartLogistics());

@@ -424,7 +424,7 @@ void MCChooseMapWindow::ShowPreviewIn()
     if (Shown() && menus.has_value() && !_Preview.empty())
     {
         const std::span<const std::string> wanted(&_Preview, 1);
-        const bool hd = menus->get().Hd();
+        const MCRmlArt::MCHd hd = menus->get().Hd();
 
         if (!MCRmlArt::Drawable(wanted, hd))
         {

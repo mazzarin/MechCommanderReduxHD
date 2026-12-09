@@ -561,6 +561,17 @@ auto MCLogMechList::GetMechPilotIndex(int32_t index) const -> int32_t
     return GetMechInfo(index, mech) == 0 ? mech->PilotIndex : -1;
 }
 
+auto MCLogMechList::ShiftPilots(int32_t from, int32_t amount) const -> void
+{
+    for (const std::shared_ptr<MCLogMech>& mech : Mechs)
+    {
+        if (from <= mech->PilotIndex)
+        {
+            mech->PilotIndex += amount;
+        }
+    }
+}
+
 auto MCLogMechList::GetMechInfo(int32_t index, std::shared_ptr<MCLogMech>& mech) const -> int32_t
 {
     const size_t position = Position(index);

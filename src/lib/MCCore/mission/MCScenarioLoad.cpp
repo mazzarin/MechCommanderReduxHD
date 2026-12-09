@@ -9,8 +9,11 @@
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCFrameLog.h"
+#include "abl/MCAblEffects.h"
 #include "abl/MCAblRuntime.h"
+#include "ai/MCGlobalMap.h"
 #include "ai/MCMoveSystem.h"
+#include "ai/MCScenarioMap.h"
 #include "appear/MCAppearanceTypeList.h"
 #include "camera/MCCamera.h"
 #include "camera/MCCameraList.h"
@@ -21,12 +24,14 @@
 #include "gui/MCUpdateDisplay.h"
 #include "lib/MCFile.h"
 #include "lib/MCPacketFile.h"
+#include "logistics/MCCoopSession.h"
 #include "main/MCGamePaths.h"
 #include "main/MCLogistics.h"
 #include "main/MCMatchComputerUnits.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCPrefs.h"
 #include "main/MCPreviewMap.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCDifficultySettings.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenarioReading.h"
@@ -180,6 +185,197 @@ namespace
     bool LoadsAsMatch()
     {
         return MultiPlayer() != nullptr || MCPreviewMap::Running();
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): how far from a co-op player's
+    /// unit placed off open ground open ground is looked for, and how far apart the players' units are kept there.
+    /// </summary>
+    constexpr float CoopOpenGroundMeters = 100.0f;
+    constexpr float CoopUnitsApartMeters = 10.0f;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): how far a co-op lance beside a
+    /// mission's zone is moved, whole, to start on open ground its host's lance reaches.
+    /// </summary>
+    constexpr float CoopLanceMoveMeters = 150.0f;
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op player's unit, part
+    /// <paramref name="part"/> of <paramref name="parts"/>, placed off open ground (a place of a mission's zone on a
+    /// cliff or a building, or of a lance beside one that no move put on open ground: CoopLancesOnOpenGround) starts at
+    /// the nearest open spot clear of the players' units placed before it: the same on every game, each loading the
+    /// same map and start file. Where none is near, it stays.
+    /// </summary>
+    void CoopUnitOnOpenGround(std::vector<MCPart>& parts, int32_t part)
+    {
+        const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
+
+        if (!MCCoopIds::Played() || !session.has_value())
+        {
+            return;
+        }
+
+        const std::vector<MCCoopFielded>& fielded = session->get().Fielded;
+        const auto players = [&](int32_t number)
+        { return std::ranges::any_of(fielded, [number](const MCCoopFielded& unit) { return unit.Part == number; }); };
+        std::array<float, 3>& position = parts[static_cast<size_t>(part)].Position;
+        const MCVector3D at(position[0], position[1], position[2]);
+
+        if (!players(part) || GameMap().CellPassable(at))
+        {
+            return;
+        }
+
+        const float apart = CoopUnitsApartMeters * WorldUnitsPerMeter;
+        const auto clear = [&](const MCVector3D& spot)
+        {
+            if (!GameMap().CellPassable(spot))
+            {
+                return false;
+            }
+
+            for (int32_t other = 1; other < part; other++)
+            {
+                const std::array<float, 3>& placed = parts[static_cast<size_t>(other)].Position;
+
+                if (players(other) && std::hypot(placed[0] - spot.X, placed[1] - spot.Y) < apart)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        };
+
+        if (const std::optional<MCVector3D> open = MCNearestSpot(at, CoopOpenGroundMeters, clear); open.has_value())
+        {
+            SDL_Log("Co-op: part %d placed off open ground at (%.0f, %.0f) starts at (%.0f, %.0f)", part, at.X, at.Y,
+                    open->X, open->Y);
+            position[0] = open->X;
+            position[1] = open->Y;
+        }
+        else
+        {
+            SDL_Log("Co-op: part %d placed off open ground at (%.0f, %.0f) has none within %.0f m: it starts there",
+                    part, at.X, at.Y, CoopOpenGroundMeters);
+        }
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): the co-op players' units of
+    /// <paramref name="parts"/> where they start. Those at the mission's own zones each as 1998 placed it, or at the
+    /// nearest open spot (CoopUnitOnOpenGround). A lance beside a zone (MCCoopBesideZone, from the map's data alone)
+    /// moved whole, by the least it takes, to where each of its units stands on open ground clear of the units placed
+    /// before it and walks to the host's lance: not split across the forest from it (1-2's clearing), nor strung along a
+    /// lake's shore (4-1). Where no move within reach does, its units each go to the nearest open spot. The same on every
+    /// game, each loading the same map and start file. bertbargo1-YES's MechCommanderCoop first found such lances off
+    /// open ground (and set their places by hand per mission).
+    /// </summary>
+    void CoopLancesOnOpenGround(std::vector<MCPart>& parts)
+    {
+        const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
+
+        if (!MCCoopIds::Played() || !session.has_value())
+        {
+            return;
+        }
+
+        const std::vector<MCCoopFielded>& fielded = session->get().Fielded;
+        const auto inParts = [&parts](int32_t part) { return part >= 1 && static_cast<size_t>(part) < parts.size(); };
+
+        const auto at = [&parts](int32_t part)
+        {
+            const std::array<float, 3>& position = parts[static_cast<size_t>(part)].Position;
+            return MCVector3D(position[0], position[1], position[2]);
+        };
+
+        for (const MCCoopFielded& unit : fielded)
+        {
+            if (!unit.Beside && inParts(unit.Part))
+            {
+                CoopUnitOnOpenGround(parts, unit.Part);
+            }
+        }
+
+        // The host's lance is the first, at the mission's first zone. Where its first unit is in no area of the map's,
+        // open ground is enough.
+        const auto host = std::ranges::find_if(fielded, [&](const MCCoopFielded& unit)
+                                               { return unit.Lance == 0 && !unit.Beside && inParts(unit.Part); });
+        const bool hostWalks = host != fielded.end() && GlobalMoveMap().Connects(at(host->Part), at(host->Part));
+        const auto reachesHost = [&](const MCVector3D& spot)
+        { return !hostWalks || GlobalMoveMap().Connects(at(host->Part), spot); };
+        const float apart = CoopUnitsApartMeters * WorldUnitsPerMeter;
+
+        for (size_t lance = 0; lance < MCLogistics::NumLances; lance++)
+        {
+            std::vector<int32_t> members;
+
+            for (const MCCoopFielded& unit : fielded)
+            {
+                if (unit.Beside && unit.Lance == lance && inParts(unit.Part))
+                {
+                    members.push_back(unit.Part);
+                }
+            }
+
+            if (members.empty())
+            {
+                continue;
+            }
+
+            // The players' units placed before this lance's (each lance's parts follow the one before's).
+            std::vector<MCVector3D> before;
+
+            for (const MCCoopFielded& unit : fielded)
+            {
+                if (inParts(unit.Part) && unit.Part < members.front())
+                {
+                    before.push_back(at(unit.Part));
+                }
+            }
+
+            const auto fits = [&](const MCVector3D& spot)
+            {
+                return GameMap().CellPassable(spot) &&
+                       std::ranges::none_of(before, [&](const MCVector3D& other)
+                                            { return std::hypot(other.X - spot.X, other.Y - spot.Y) < apart; }) &&
+                       reachesHost(spot);
+            };
+
+            std::vector<MCVector3D> units;
+            std::ranges::transform(members, std::back_inserter(units), at);
+            const std::optional<MCVector3D> move = MCNearestGroupMove(units, CoopLanceMoveMeters, fits);
+
+            if (!move.has_value())
+            {
+                SDL_Log("Co-op: lance %zu beside a zone (part %d at (%.0f, %.0f)) has no open ground its host's lance "
+                        "reaches within %.0f m: each unit starts at the nearest open spot",
+                        lance, members.front(), units.front().X, units.front().Y, CoopLanceMoveMeters);
+
+                for (const int32_t part : members)
+                {
+                    CoopUnitOnOpenGround(parts, part);
+                }
+
+                continue;
+            }
+
+            if (move->X == 0.0f && move->Y == 0.0f)
+            {
+                continue;
+            }
+
+            SDL_Log("Co-op: lance %zu beside a zone (part %d at (%.0f, %.0f)) moved by (%.0f, %.0f) to open ground its "
+                    "host's lance reaches",
+                    lance, members.front(), units.front().X, units.front().Y, move->X, move->Y);
+
+            for (const int32_t part : members)
+            {
+                std::array<float, 3>& position = parts[static_cast<size_t>(part)].Position;
+                position[0] += move->X;
+                position[1] += move->Y;
+            }
+        }
     }
 }
 
@@ -363,7 +559,9 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
     {
         for (int32_t i = 0; i < NumCommanders(); i++)
         {
-            if (CommanderById(i) != HomeCommander())
+            // Port-only (Redux HD): a map's computer units (MCForces::ComputerCommander) are no player's to take over;
+            // a campaign mission's in co-op include vehicles with no bar icon to draw.
+            if (CommanderById(i) != HomeCommander() && MCForces::IsPlayerCommander(i))
             {
                 CommanderById(i)->AddToGui(0);
             }
@@ -567,7 +765,8 @@ auto MCScenario::LoadGameSystem() -> std::pair<int32_t, float>
     Assert(LoadMoverGameSystem(file) == 0, 0, " could not load Mover System in GameSys ");
     Assert(LoadMultiplayerGameSystem(file) == 0, 0, " could not load Multiplayer System in GameSys ");
     Assert(LoadMechGameSystem(file) == 0, 0, " could not load Mech System in GameSys ");
-    MechSalvageChance = DifficultySettings.Salvage(MechSalvageChance, GameDifficulty);
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The room and the door"): a co-op mission's, its host's.
+    MechSalvageChance = DifficultySettings.Salvage(MechSalvageChance, MissionDifficulty());
     Assert(LoadGroundVehicleGameSystem(file) == 0, 0, " could not load Ground Vehicle System in GameSys ");
     Assert(LoadElementalGameSystem(file) == 0, 0, " could not load Elemental System in GameSys ");
 
@@ -962,6 +1161,8 @@ auto MCScenario::LoadScript(MCFitIniFile& file) -> void
     }
 
     ScenarioBrain = MCAblModule::Create(ScenarioScriptHandle);
+    // Port-only (Redux HD): a co-op host's effects kept and not sent are the last mission's.
+    MCAblEffects::ForgetKept();
     ScenarioBrain->SetName("Scenario");
     ScenarioBrain->Step = true;
     ScenarioBrainParams = MCAblParam{};
@@ -1051,8 +1252,6 @@ auto MCScenario::LoadParts(MCFitIniFile& file) -> void
 
     for (int32_t i = 1; i <= static_cast<int32_t>(numParts); i++)
     {
-        UpdateDisplay(false, true, 30, true,
-                      static_cast<int32_t>(static_cast<double>(i) / static_cast<int32_t>(numParts) * 10.0 + 80.0));
         MCPart& part = Parts[static_cast<size_t>(i)];
         part = ReadScenarioPart(file, i);
 
@@ -1062,7 +1261,15 @@ auto MCScenario::LoadParts(MCFitIniFile& file) -> void
         {
             part.Alignment = static_cast<int8_t>(ThirdSideAlignment());
         }
+    }
 
+    // Port-only (Redux HD): every part read first, so a co-op lance beside a zone moves whole.
+    CoopLancesOnOpenGround(Parts);
+
+    for (int32_t i = 1; i <= static_cast<int32_t>(numParts); i++)
+    {
+        UpdateDisplay(false, true, 30, true,
+                      static_cast<int32_t>(static_cast<double>(i) / static_cast<int32_t>(numParts) * 10.0 + 80.0));
         CreatePartObject(i);
     }
 
@@ -1579,20 +1786,29 @@ auto MCScenario::CreatePartObject(int32_t partNumber) -> void
     // The part number is kept in the object's id.
     object->IdNumber = static_cast<uint32_t>(partNumber);
 
-    if (MultiPlayer() != nullptr)
+    // Port fix: only movers go in the match's rosters. The original put every part there as a mover; a train car (an
+    // MCTrainCar, which 1998's match maps never had and co-op's campaign missions do) was then read as one by every
+    // roster pass, and its roster index written past it.
+    if (MultiPlayer() != nullptr && IsMoverClass(objectClass))
     {
-        MultiPlayer()->AddToMoverRoster(std::static_pointer_cast<MCMover>(object));
+        const auto mover = std::static_pointer_cast<MCMover>(object);
+        MultiPlayer()->AddToMoverRoster(mover);
 
         // Port-only (Redux HD): a map's computer units (MCForces::ComputerCommander) are no player's to order.
         if (MCForces::IsPlayerCommander(part.CommanderId))
         {
-            MultiPlayer()->AddToPlayerMoverRoster(part.CommanderId, std::static_pointer_cast<MCMover>(object));
+            MultiPlayer()->AddToPlayerMoverRoster(part.CommanderId, mover);
         }
 
         if (part.CommanderId == MultiPlayer()->CheckInId)
         {
-            MultiPlayer()->AddToLocalMovers(std::static_pointer_cast<MCMover>(object));
+            MultiPlayer()->AddToLocalMovers(mover);
         }
+    }
+    else if (MultiPlayer() != nullptr && objectClass == MCObjectClass::TrainCar)
+    {
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): co-op's digest numbers the cars after the movers.
+        MultiPlayer()->AddToCoopCars(std::static_pointer_cast<MCTrainCar>(object));
     }
 
     if (part.Exists == 0)

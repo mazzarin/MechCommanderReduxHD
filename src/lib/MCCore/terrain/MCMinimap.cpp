@@ -10,6 +10,7 @@
 #include "lib/MCFatal.h"
 #include "main/MCGamePaths.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCCoopMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCArtillery.h"
@@ -134,6 +135,32 @@ namespace
             // The pending objective's colour (the status is 0 here).
             font.Print(numberX, yPos, number, ObjectiveNumberColor, map.MapPane);
             font.StrokeWidth = strokeWidth;
+        }
+    }
+
+    /// <summary>The dot at a co-op mark's spot, in the minimap's pixels (a unit's size).</summary>
+    constexpr int32_t MarkDot = 2;
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and marks"): the co-op players' marks
+    /// that still show, each in its player's colour: a ring closing in on its spot, and a dot there.
+    /// </summary>
+    void DrawMarks(MCMinimap& map)
+    {
+        if (!BattleOpen())
+        {
+            return;
+        }
+
+        const auto now = std::chrono::steady_clock::now();
+
+        for (const MCMapMark& mark : TacticalInterface()->Battle().MarksAt(now))
+        {
+            const auto [xPos, yPos] = MapPixel(map, MCVector3D(mark.X, mark.Y, 0.0f));
+            const uint8_t color = MCCoopMission::MarkColor(mark.PlayerNumber);
+            const int32_t ring = MCCoopMission::MarkRing(now - mark.Made);
+            AGEllipseDraw(map.MapPane, xPos, yPos, ring, ring, color);
+            AGEllipseFill(map.MapPane, xPos, yPos, MarkDot, MarkDot, color);
         }
     }
 
@@ -714,6 +741,9 @@ auto MCMinimap::DrawObjects() -> void
     {
         AGEllipseFill(MapPane, xPos, yPos, 2, 2, 0xb);
     }
+
+    // Port-only (Redux HD): the co-op players' marks, over their units.
+    DrawMarks(*this);
 
     // Artillery strikes: the home side's, and the enemy's in their last 4 seconds, blinking.
     std::shared_ptr<MCObjectList> defaultList = ObjectList()->FindList(MCObjectQueue::DefaultListName);

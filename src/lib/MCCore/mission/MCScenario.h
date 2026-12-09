@@ -107,9 +107,13 @@ public:
     /// <summary>Starts the timers of the objectives that have a time limit.</summary>
     void StartObjectiveTimers();
 
-    /// <summary>(Re)starts objective <paramref name="objectiveNumber"/>'s timer at <paramref name="time"/> milliseconds.</summary>
+    /// <summary>
+    /// (Re)starts objective <paramref name="objectiveNumber"/>'s timer at <paramref name="time"/> milliseconds, counted
+    /// from now or (port-only, Redux HD: a co-op host's, which a guest's game has a moment after) from
+    /// <paramref name="startedAt"/>, a scenario time in seconds.
+    /// </summary>
     /// <returns>0, or <see cref="MCObjectiveList::BadObjective"/>.</returns>
-    int32_t SetObjectiveTimer(int32_t objectiveNumber, float time) const;
+    int32_t SetObjectiveTimer(int32_t objectiveNumber, float time, std::optional<float> startedAt = std::nullopt) const;
 
     /// <summary>Seconds left on objective <paramref name="objectiveNumber"/>'s timer (0 when none).</summary>
     float CheckObjectiveTimer(int32_t objectiveNumber) const;
@@ -128,6 +132,13 @@ public:
     /// <c>MissionMessageCode</c> and <c>MissionMessageParam</c>).
     /// </summary>
     void HandleMultiplayMessage(int32_t code, int32_t param) const;
+
+    /// <summary>
+    /// Whether this game runs the mission's script: every game in single player and a match; port-only (Redux HD; the
+    /// workspace's SPEC-coop.md, "The script"), in co-op the host's alone, whose effects reach its guests
+    /// (MCAblEffects); none once the host's game has gone ("Leaving": MCMultiPlayer::CoopHostGone), the mission ending.
+    /// </summary>
+    static bool RunsScript();
 
     /// <summary>Checks whether any of the warriors is fighting an enemy (for the music).</summary>
     void CheckAnyoneInCombat() const;

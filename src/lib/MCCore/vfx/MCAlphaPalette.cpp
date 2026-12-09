@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "color/MCPalette.h"
 #include "vfx/MCVfxClip.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFile.h"
@@ -132,36 +133,9 @@ void InitAlphaLookup(std::span<const MCVfxRgb, 256> palette)
             {
                 *out = static_cast<uint8_t>(color);
             }
-            else if (background < 10 || background > 0xf5)
-            {
-                *out = 0xff;
-            }
             else
             {
-                const MCVfxRgb& bg = palette[static_cast<size_t>(background)];
-                const double r8 = static_cast<double>(bg.R << 2);
-                const double g8 = static_cast<double>(bg.G << 2);
-                const double b8 = static_cast<double>(bg.B << 2);
-                int r;
-                int g;
-                int b;
-
-                if (entry.Alpha == 0.0f && entry.BackgroundWeight == 0.0f)
-                {
-                    r = ClampComponent(r8 * 255.0 / (255.0 - static_cast<double>(entry.R)));
-                    g = ClampComponent(g8 * 255.0 / (255.0 - static_cast<double>(entry.G)));
-                    b = ClampComponent(b8 * 255.0 / (255.0 - static_cast<double>(entry.B)));
-                }
-                else
-                {
-                    const double a = entry.Alpha;
-                    const double w = entry.BackgroundWeight;
-                    r = ClampComponent(r8 * w + static_cast<double>(entry.R) * a);
-                    g = ClampComponent(g8 * w + static_cast<double>(entry.G) * a);
-                    b = ClampComponent(b8 * w + static_cast<double>(entry.B) * a);
-                }
-
-                *out = FindClosest(palette, r >> 2, g >> 2, b >> 2);
+                *out = BlendedIndex(palette, entry, background);
             }
         }
     }
@@ -169,6 +143,52 @@ void InitAlphaLookup(std::span<const MCVfxRgb, 256> palette)
     // Its rows are tables too (the logistics darken table is one).
     MCRenderer::RegisterData(AlphaTable, MCDataKind::Tables);
     MCRenderer::AlphaTableChanged();
+}
+
+uint8_t BlendedIndex(std::span<const MCVfxRgb, 256> palette, const MCAlphaColor& entry, int32_t background)
+{
+    if (background < FirstFreeColor || background > LastFreeColor)
+    {
+        return 0xff;
+    }
+
+    const MCVfxRgb& bg = palette[static_cast<size_t>(background)];
+    const double r8 = static_cast<double>(bg.R << 2);
+    const double g8 = static_cast<double>(bg.G << 2);
+    const double b8 = static_cast<double>(bg.B << 2);
+    int r;
+    int g;
+    int b;
+
+    if (entry.Alpha == 0.0f && entry.BackgroundWeight == 0.0f)
+    {
+        r = ClampComponent(r8 * 255.0 / (255.0 - static_cast<double>(entry.R)));
+        g = ClampComponent(g8 * 255.0 / (255.0 - static_cast<double>(entry.G)));
+        b = ClampComponent(b8 * 255.0 / (255.0 - static_cast<double>(entry.B)));
+    }
+    else
+    {
+        const double a = entry.Alpha;
+        const double w = entry.BackgroundWeight;
+        r = ClampComponent(r8 * w + static_cast<double>(entry.R) * a);
+        g = ClampComponent(g8 * w + static_cast<double>(entry.G) * a);
+        b = ClampComponent(b8 * w + static_cast<double>(entry.B) * a);
+    }
+
+    return FindClosest(palette, r >> 2, g >> 2, b >> 2);
+}
+
+std::array<uint8_t, 256> AlphaRow(std::span<const MCVfxRgb, 256> palette, int32_t color)
+{
+    const std::array<MCAlphaColor, AlphaColorCount> colors = ReadAlphaPal();
+    std::array<uint8_t, 256> row{};
+
+    for (int32_t background = 0; background < 256; ++background)
+    {
+        row[static_cast<size_t>(background)] = BlendedIndex(palette, colors[static_cast<size_t>(color)], background);
+    }
+
+    return row;
 }
 
 MCAlphaBlend AlphaColorBlend(const MCAlphaColor& entry)

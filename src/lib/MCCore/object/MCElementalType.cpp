@@ -162,6 +162,16 @@ auto MCElementalType::HandleCollision(MCGameObject& collidee, MCGameObject& coll
 {
     auto& elemental = static_cast<MCElemental&>(collidee);
 
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Who decides what"): a co-op guest's Elemental takes its
+    // collisions' turns and damage from the host's game (its moves and hits), as a guest's mechs and vehicles do.
+    if (MCElemental::FollowsHost())
+    {
+        return 0;
+    }
+
+    // In a match its hits go to the other games (in co-op: MCElemental::HandleWeaponHit).
+    const int sendHit = MultiPlayer() != nullptr ? 1 : 0;
+
     switch (collider.ObjectClass)
     {
         case MCObjectClass::BattleMech:
@@ -195,7 +205,7 @@ auto MCElementalType::HandleCollision(MCGameObject& collidee, MCGameObject& coll
             const float entryAngle = collidee.RelFacingTo(collider.GetPosition(), -1);
             MCWeaponShotInfo shotInfo;
             shotInfo.Init(collider.SharedAs<MCGameObject>(), -1, 5.0f, 0, entryAngle);
-            collidee.HandleWeaponHit(shotInfo, 0);
+            collidee.HandleWeaponHit(shotInfo, sendHit);
             return 0;
         }
 
@@ -216,7 +226,7 @@ auto MCElementalType::HandleCollision(MCGameObject& collidee, MCGameObject& coll
             const auto damage = static_cast<int32_t>(collider.GetTonnage() * 0.1 + 0.5);
             MCWeaponShotInfo shotInfo;
             shotInfo.Init(collider.SharedAs<MCGameObject>(), -1, static_cast<float>(damage), hitLocation, entryAngle);
-            collidee.HandleWeaponHit(shotInfo, 0);
+            collidee.HandleWeaponHit(shotInfo, sendHit);
             break;
         }
 

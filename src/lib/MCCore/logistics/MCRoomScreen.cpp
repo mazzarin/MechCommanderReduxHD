@@ -1,10 +1,14 @@
 #include "stdafx.h"
 #include "logistics/MCRoomScreen.h"
 #include "gui/MCScreenFlow.h"
+#include "iface/MCInterfaceTypes.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCChatView.h"
+#include "logistics/MCChooseCampaignWindow.h"
 #include "logistics/MCChooseMapWindow.h"
+#include "logistics/MCCoopHostWindow.h"
+#include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCMatchOptionRows.h"
 #include "logistics/MCMatchOptionsWindow.h"
@@ -86,6 +90,8 @@ namespace
     constexpr std::string_view EscapeKey = "ESC";
     constexpr std::string_view SayWord = "Say";
     constexpr std::string_view LeaveWord = "Leave";
+    /// <summary>Port-only (Redux HD): the answer to the room's sentence when a co-op campaign chosen can't be hosted.</summary>
+    constexpr std::string_view OkWord = "OK";
 
     /// <summary>The kit's choices of the tech base switch: Inner Sphere, then Clan.</summary>
     constexpr int InnerSphereChoice = 0;
@@ -163,9 +169,21 @@ namespace
     }
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the room's document: the remade one in every style;
+    /// release 12's (MCRoomClassic) under CLASSIC only where GClassicRoom asks for it.
+    /// </summary>
+    const char* StyleDocument()
+    {
+        return GClassicRoom && InterfaceStyle() == MCInterfaceStyle::Classic ? MCRoomClassic::Document : RoomDocument;
+    }
+}
+
 MCRoomScreen::MCRoomScreen()
 {
-    SetDocument(RoomDocument);
+    SetDocument(StyleDocument());
     Keys = {{std::string(EnterKey), std::string(SayWord)}, {std::string(EscapeKey), std::string(LeaveWord)}};
     Back = [] { MCScreenFlow::Back(); };
 }
@@ -206,6 +224,7 @@ void MCRoomScreen::MakeModels(Rml::Context& context)
     model.List("waiting", _Waiting, std::pair{"name", &MCWaitingCard::Name}, std::pair{"mark", &MCWaitingCard::Mark},
                std::pair{"seat", &MCWaitingCard::Seat}, std::pair{"away", &MCWaitingCard::Away});
     model.Value("has_map", _HasMap);
+    model.Value("can_campaign", _CanCampaign);
     model.Value("map_title", _MapTitle);
     model.Value("map_picture", _MapPicture);
     model.Value("map_time", _MapTime);
@@ -223,6 +242,14 @@ void MCRoomScreen::MakeModels(Rml::Context& context)
     model.Value("mco_line", _McoLine);
     model.Value("start_word", _StartWord);
     model.Value("start_on", _StartOn);
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op campaign's room's parts.
+    _Coop.Bind(model);
+
+    if (DocumentPath() == MCRoomClassic::Document)
+    {
+        _Classic = std::make_unique<MCRoomClassic>(*this);
+        _Classic->Bind(model);
+    }
 
     // A card's TEAM 1 and TEAM 2, and its drag onto a team's place or back to the players on no team.
     const auto argument = [](const Rml::VariantList& arguments, size_t at)
@@ -245,6 +272,21 @@ void MCRoomScreen::MakeModels(Rml::Context& context)
 
 void MCRoomScreen::OnLoaded(Rml::ElementDocument& document)
 {
+    // Port-only (CLASSIC): its RP boxes and chat box; the rest are its model's events.
+    if (_Classic != nullptr)
+    {
+        for (const int8_t team : {MCRoomModel::Team1, MCRoomModel::Team2})
+        {
+            OnText(MCRoomClassic::PointsId(static_cast<size_t>(team - MCRoomModel::Team1)),
+                   [this, team](const std::string& typed, bool /*enter*/) { _Classic->TypedPoints(team, typed); });
+        }
+
+        _SayBox = document.GetElementById(SayId) != nullptr ? document.GetElementById(SayId)->GetObserverPtr()
+                                                            : Rml::ObserverPtr<Rml::Element>();
+        OnChatLine(SayId, [this](const std::string& line) { _Classic->Said(line); });
+        return;
+    }
+
     const auto kept = [&document](const char* id)
     {
         Rml::Element* element = document.GetElementById(id);
@@ -307,6 +349,9 @@ void MCRoomScreen::OnLoaded(Rml::ElementDocument& document)
             });
     OnClick("choose-map", [this] { PressChooseMap(); });
     OnClick("change-map", [this] { PressChooseMap(); });
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): CHOOSE CAMPAIGN, and a co-op room's CHANGE.
+    OnClick("choose-campaign", [this] { PressChooseCampaign(); });
+    OnClick("change-campaign", [this] { PressChooseCampaign(); });
     OnClick("view-options", [this] { PressOptions(); });
     OnClick("update", [this] { PressUpdate(); });
     // Port-only (Redux HD): the host's REMOVE on another player's card, by its right-click (Enter: OnKey).
@@ -347,6 +392,12 @@ void MCRoomScreen::OnLoaded(Rml::ElementDocument& document)
 
 MCOptionalRef<Rml::Element> MCRoomScreen::FirstFocus(Rml::ElementDocument& document)
 {
+    // Port-only (CLASSIC): release 12's room gave no box the keys until one was clicked (so no caret blinks).
+    if (DocumentPath() == MCRoomClassic::Document)
+    {
+        return std::nullopt;
+    }
+
     // The chat's box: what a player in a room does most (the host's BEGIN PLANNING is a click or a Tab away).
     Rml::Element* say = document.GetElementById(SayId);
     return say != nullptr ? MCOptionalRef<Rml::Element>(*say) : std::nullopt;
@@ -376,6 +427,12 @@ void MCRoomScreen::OnShow()
     ShowRoom();
     ShowControls();
 
+    if (_Classic != nullptr && _Model != nullptr)
+    {
+        _Classic->OnShow();
+        _Classic->Show(*_Model, ClassicFoot());
+    }
+
     if (_Model != nullptr)
     {
         _Model->Changed();
@@ -400,6 +457,7 @@ void MCRoomScreen::OnDestroy()
         question->Close();
     }
 
+    _Classic.reset();
     _Model.reset();
     MCRmlScreen::OnDestroy();
 }
@@ -416,6 +474,23 @@ void MCRoomScreen::OnFrame()
     ShowRoom();
     ShowControls();
     ShowCardKeys();
+
+    if (_Classic != nullptr && _Model != nullptr)
+    {
+        _Classic->Show(*_Model, ClassicFoot());
+    }
+}
+
+MCRoomClassic::MCFoot MCRoomScreen::ClassicFoot() const
+{
+    // The update's line as release 12's room said it, in 1998's capitals, while nobody is waited for.
+    const bool updateShows = GlobalLog() != nullptr && Room().StartWaits.empty() && MCLobbyUpdate::InRoom();
+    return MCRoomClassic::MCFoot{.Hosting = _Hosting,
+                                 .CanTeams = _CanTeams,
+                                 .CanForces = _CanForces,
+                                 .CanBegin = _LetsIn ? _CanLetIn : _CanBegin,
+                                 .CanTeamChat = _CanTeamChat,
+                                 .Update = updateShows ? UpdateLineText() : std::string()};
 }
 
 bool MCRoomScreen::OnKey(int key, int /*modifiers*/)
@@ -585,12 +660,21 @@ void MCRoomScreen::ShowRoom()
     const MCRoomModel::MCWhere where = room.Where();
     const std::vector<MCRoomModel::MCPlayer> players = room.Players();
     const std::vector<MCMcoSeats::MCWaiting> waiting = room.Waiting();
-    Keep("eyebrow", _Eyebrow, RoomPlace());
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op campaign's room says so after where it is,
+    // and on this network says nothing more.
+    if (_Model != nullptr)
+    {
+        _Coop.Show(*_Model, Document());
+    }
+
+    const bool coop = _Coop.Shown();
+    Keep("eyebrow", _Eyebrow, coop ? MCCoopRoomView::Eyebrow(RoomPlace()) : RoomPlace());
     Keep("name", _Name, room.Name());
     Keep("access", _Access,
-         std::string(where == MCRoomModel::MCWhere::Internet ? (room.Public() ? PublicAccess : PrivateAccess)
-                     : where == MCRoomModel::MCWhere::Lan    ? LanAccess
-                                                             : std::string_view()));
+         std::string(where == MCRoomModel::MCWhere::Internet       ? (room.Public() ? PublicAccess : PrivateAccess)
+                     : where == MCRoomModel::MCWhere::Lan && !coop ? LanAccess
+                                                                   : std::string_view()));
     Keep("code", _Code, where == MCRoomModel::MCWhere::Internet ? room.Code() : std::string());
     // MCO's waiting players are counted, as the host's door holds their places and INTERNET's list counts them.
     Keep("count", _Count, static_cast<int>(players.size() + waiting.size()));
@@ -729,6 +813,9 @@ void MCRoomScreen::ShowMatch()
     const MCRoomModel& room = Room();
     const bool hasMap = room.HasMission();
     Keep("has_map", _HasMap, hasMap);
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): CHOOSE CAMPAIGN beside CHOOSE MAP for a room of two
+    // or three, the host's.
+    Keep("can_campaign", _CanCampaign, MCChooseCampaignModel::Offered(room));
     // Its name as the menus show it (the packet's own, which the room sends, for a map not in the app's names).
     Keep("map_title", _MapTitle, hasMap ? MCMissionNames::Map(room.LoadedMission, room.MissionName) : std::string());
     const std::string_view mapFile = hasMap ? std::string_view(room.MapFile) : std::string_view();
@@ -1119,7 +1206,9 @@ void MCRoomScreen::Say(std::string_view text, bool toTeam)
 
 void MCRoomScreen::PressChooseMap()
 {
-    if (!Room().CanChangeTeams())
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): never in a co-op room, whose CHANGE picks another
+    // co-op campaign: back to a match is leaving and hosting again.
+    if (!Room().CanChangeTeams() || _Coop.Shown())
     {
         return;
     }
@@ -1133,6 +1222,37 @@ void MCRoomScreen::PressChooseMap()
                                 GlobalLog()->Room.ChooseMission(file);
                             }
                         });
+}
+
+void MCRoomScreen::PressChooseCampaign()
+{
+    const MCRoomModel& room = Room();
+    const bool changing = _Coop.Shown() && _Coop.Model().CanChange();
+
+    if (!changing && !MCChooseCampaignModel::Offered(room))
+    {
+        SDL_Log("Room: CHOOSE CAMPAIGN isn't offered here (%d players, %s)", room.Most(),
+                room.HasMission() ? "a map or campaign chosen" : "not the host's");
+        return;
+    }
+
+    // Its window, the co-op room's campaign picked (CHANGE's); its CHOOSE hosts the one picked in the room, or the room
+    // says why not, naming it.
+    ShowChooseCampaignWindow(
+        changing ? MCChooseCampaignModel::RoomsChoice() : std::nullopt,
+        [](const MCCoopChoice& choice)
+        {
+            if (GlobalLog() == nullptr || MCChooseCampaignModel::Host(choice))
+            {
+                return;
+            }
+
+            MCRmlDialogs::Show(MCRmlDialog::MCSay{
+                .Eyebrow = GlobalLog()->Room.Name(),
+                .Text = std::format(MCCoopHostMenu::NotHostedFormat, MCMainMenuModel::TitleOf(choice.Campaign)),
+                .Main = std::string(OkWord),
+                .UntilAnswered = true});
+        });
 }
 
 void MCRoomScreen::PressOptions()
@@ -1159,6 +1279,14 @@ namespace
 
 void ShowRoomScreen()
 {
+    // Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the room in the style INTERFACE STYLE picks as it opens; one
+    // made in the other style is made again.
+    if (const std::shared_ptr<MCRoomScreen> made = Made().Lock();
+        made != nullptr && !made->Shown() && made->DocumentPath() != StyleDocument())
+    {
+        made->Close();
+    }
+
     MCRmlFlow::Needed(Made(), "the room").Show();
 }
 
@@ -1173,6 +1301,12 @@ void HideRoomScreen()
     if (ChooseMapWindowShown())
     {
         ChooseMapWindow()->Hide();
+    }
+
+    // Port-only (Redux HD): and CHOOSE CAMPAIGN's.
+    if (ChooseCampaignWindowShown())
+    {
+        ChooseCampaignWindow()->Hide();
     }
 
     if (Made() && Made()->Shown())

@@ -1,6 +1,10 @@
 #include "stdafx.h"
 #include "gui/MCScreenFlow.h"
+#include "logistics/MCCoopRoom.h"
+#include "logistics/MCCoopSession.h"
+#include "logistics/MCDeploy.h"
 #include "logistics/MCMenuScreens.h"
+#include "main/MCMPPlayerLights.h"
 #include "network/MCMultiPlayerHandlers.h"
 #include "network/MCMultiPlayer.h"
 #include "linkup/MCSessionManager.h"
@@ -8,6 +12,9 @@
 #include "network/MCMcoSeats.h"
 #include "network/MCRematch.h"
 #include "network/MCRoomEnd.h"
+#include "network/MCCoopDrift.h"
+#include "network/MCCoopMessages.h"
+#include "network/MCCoopSeatMessages.h"
 #include "network/MCMoreUnitsMessages.h"
 #include "network/MCWideMoverMessages.h"
 #include "network/MCWideTurretMessages.h"
@@ -29,6 +36,8 @@
 #include "main/MCLogistics.h"
 #include "main/MCTelemetry.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCCoopIds.h"
+#include "mission/MCCoopMission.h"
 #include "mission/MCMission.h"
 #include "mission/MCNightLights.h"
 #include "mission/MCScenario.h"
@@ -464,9 +473,16 @@ void HandleAppReadyForBattle(uint32_t fromID, std::span<const uint8_t> msg)
     {
         game.PlayerCheckedIn[static_cast<size_t>(ready.CheckInId)] = static_cast<int32_t>(fromID);
 
-        if (game.AllPlayersCheckedIn())
+        // Port-only (Redux HD): a co-op room's drop is the players' one pool; while it is over (two ready at once, each
+        // before the other's drop reached it), their games unready them and the next ready starts it.
+        if (game.AllPlayersCheckedIn() && (!MCCoopIds::Played() || MCDeploy::DropFits()))
         {
             game.SendPrepareScenario();
+        }
+        else if (game.AllPlayersCheckedIn())
+        {
+            SDL_Log("Co-op drop: every player is ready, the team's %d tons over the mission's %d", MCDeploy::TeamTons(),
+                    MaxDeployTonnage);
         }
     }
 }
@@ -609,8 +625,18 @@ void HandleAppStartScenario(uint32_t fromID, std::span<const uint8_t> msg)
         SetEscapeFlag(game, MCMultiPlayer::MaxMovers1998 + static_cast<int32_t>(i), pastFlags[i]);
     }
 
+    // Port-only (Redux HD): a co-op guest plays the mission the host's start names, its check from its start.
+    if (MCCoopIds::InForce())
+    {
+        game.CoopMission = MCCoopMissionOf(LinkupHeaderOf(msg));
+        game.CoopCheck = {};
+        game.CoopDropSent.reset();
+    }
+
     game.InMission = true;
     game.PrepareScenarioReceived = false;
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a new mission, whatever host the last one lost.
+    game.CoopHostGone = false;
 
     if (AblGetDebugger() != nullptr)
     {
@@ -1266,6 +1292,367 @@ void HandleAppMoreUnitsCriticalHits(uint32_t fromID, std::span<const uint8_t> ms
     }
 }
 
+void HandleAppCoopEffects(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    const std::optional<std::vector<MCAblEffect>> effects = MCReadCoopEffects(msg);
+
+    if (!effects.has_value())
+    {
+        Dropped("a malformed co-op effects message", fromID);
+        return;
+    }
+
+    if (!InMultiplayerMission() || Game().IsServer || !MCCoopIds::InForce())
+    {
+        Dropped("co-op effects outside a co-op guest's mission", fromID);
+        return;
+    }
+
+    for (const MCAblEffect& effect : *effects)
+    {
+        MCAblEffects::Apply(effect);
+    }
+}
+
+void HandleAppCoopDigest(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    const std::optional<MCCoopDigest> digest = MCReadCoopDigest(msg);
+
+    if (!digest.has_value())
+    {
+        Dropped("a malformed co-op digest", fromID);
+        return;
+    }
+
+    MCMultiPlayer& game = Game();
+
+    if (!InMultiplayerMission() || game.IsServer || !MCCoopIds::InForce())
+    {
+        Dropped("a co-op digest outside a co-op guest's mission", fromID);
+        return;
+    }
+
+    const size_t roster = game.CoopUnitCount();
+
+    if (digest->First + digest->Units.size() > roster)
+    {
+        Dropped("a co-op digest of units past this game's", fromID);
+        return;
+    }
+
+    // Looked for over the frames to come (MCMultiPlayer::CheckCoopDrift).
+    MCMultiPlayer::MCCoopCheck& check = game.CoopCheck;
+    check.HostUnits.resize(roster);
+    check.Matches.resize(roster);
+
+    for (size_t i = 0; i < digest->Units.size(); i++)
+    {
+        check.HostUnits[digest->First + i] = digest->Units[i];
+        check.Matches[digest->First + i] = MCCoopMatch::Awaited;
+    }
+
+    // The objectives' digest rides every page of a digest: taken from its first alone.
+    if (digest->First == 0)
+    {
+        check.HostObjectives = digest->Objectives;
+        check.ObjectivesFound = false;
+    }
+
+    if (!check.RoundEnd.has_value())
+    {
+        check.RoundEnd = ScenarioTime + MCCoopMatchSeconds;
+    }
+
+    // Looked for now too: the messages handled before it, on a link that loses none, are the host's before its digest,
+    // while a hit handled after it in this frame would put a unit past it by the frame's look.
+    game.MatchCoopDigest();
+}
+
+void HandleAppCoopDrift(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    const std::optional<MCCoopDriftReport> report = MCReadCoopDrift(msg);
+
+    if (!report.has_value())
+    {
+        Dropped("a malformed co-op drift", fromID);
+        return;
+    }
+
+    MCMultiPlayer& game = Game();
+
+    if (!InMultiplayerMission() || !game.IsServer || !MCCoopIds::InForce())
+    {
+        Dropped("a co-op drift outside a co-op host's mission", fromID);
+        return;
+    }
+
+    for (const uint16_t index : report->Units)
+    {
+        if (const std::optional<MCCoopUnitState> state = game.CoopUnitState(index); state.has_value())
+        {
+            SDL_Log("MCMultiPlayer: co-op drift at %.1f s, player %u asks for %s", ScenarioTime, fromID,
+                    MCCoopDescribe(*state).c_str());
+        }
+    }
+
+    game.SendCoopUnits(fromID, report->Units);
+
+    // The objectives go as the script's own effects, to every guest with the next (idempotent where they agree).
+    if (report->Objectives && Scenario() != nullptr)
+    {
+        const MCObjectiveList& objectives = Scenario()->Objectives;
+
+        for (int32_t i = 0; i < objectives.Count(); i++)
+        {
+            MCAblEffects::Keep({.Routine = MCAblRoutineKey::SetObjectiveType,
+                                .Integers = {i, static_cast<int32_t>(objectives.Type(i))}});
+            MCAblEffects::Keep({.Routine = MCAblRoutineKey::SetObjectiveStatus,
+                                .Integers = {i, static_cast<int32_t>(objectives.Status(i))}});
+        }
+    }
+}
+
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD): the most tons a co-op player's drop can hold: every place of its zones holding a 100-ton
+    /// 'Mech.
+    /// </summary>
+    constexpr int32_t MostDropTons = static_cast<int32_t>(MCDeploy::Slots) * 100;
+}
+
+void HandleAppCoopDrop(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    MCMultiPlayer& game = Game();
+
+    if (!MCCoopIds::Played() || GlobalLog() == nullptr || msg.size() < sizeof(MCMPCoopDropMessage))
+    {
+        Dropped("a co-op drop outside a co-op room's planning", fromID);
+        return;
+    }
+
+    const auto drop = ReadLinkupMessage<MCMPCoopDropMessage>(msg);
+
+    if (drop.Tons < 0 || drop.Tons > MostDropTons || drop.Units > MCDeploy::Slots)
+    {
+        Dropped("a co-op drop past a drop's places", fromID);
+        return;
+    }
+
+    SDL_Log("Co-op drop: player %u has %d tons in %u units%s", fromID, drop.Tons, drop.Units,
+            drop.Ready != 0 ? ", ready" : "");
+    // Kept from any player: one not on the team yet counts once it is (MCMultiPlayer::CoopOthersTons), its game not
+    // telling an unchanged drop again.
+    game.CoopDropTons[fromID] = drop.Tons;
+
+    // A player no longer ready (its game unlocked its drop, the team's over the pool) is so on the host's checks and
+    // every light.
+    if (drop.Ready == 0)
+    {
+        game.ClearCheckIn(fromID);
+
+        if (const std::shared_ptr<MCMPPlayerLights>& lights = GlobalLog()->PlayerLights; lights != nullptr)
+        {
+            for (int32_t light = 0; light < lights->NumPlayers; light++)
+            {
+                if (lights->PlayerIDs[static_cast<size_t>(light)] == fromID &&
+                    lights->PlayerStatus[static_cast<size_t>(light)] == MCDeploy::ReadyLight)
+                {
+                    lights->SetPlayerStatus(fromID, MCDeploy::OnTeamLight);
+                }
+            }
+        }
+    }
+
+    MCDeploy::TeamChanged();
+}
+
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): whether a co-op campaign's message
+    /// between missions from <paramref name="fromID"/> is taken: from another player, in the room or its planning (not a
+    /// mission), by the host when <paramref name="toHost"/> (a guest's ask, copy or order), else by a guest from the host.
+    /// </summary>
+    bool CoopSeatsMessageTaken(uint32_t fromID, bool toHost, std::string_view what)
+    {
+        const MCMultiPlayer& game = Game();
+        const bool mine = game.SessionManager != nullptr && fromID == game.SessionManager->MyPlayerID;
+
+        if (mine || game.InMission)
+        {
+            Dropped(std::format("{} outside a co-op room or its planning", what), fromID);
+            return false;
+        }
+
+        if (toHost != game.IsHost || (!toHost && fromID != game.ServerID && fromID != game.HostID))
+        {
+            Dropped(std::format("{}, {}", what, toHost ? "the host's to take" : "the host's to send"), fromID);
+            return false;
+        }
+
+        return true;
+    }
+}
+
+void HandleAppCoopSeat(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    const std::optional<MCCoopSeatAsk> ask = MCReadCoopSeat(msg);
+
+    if (!ask.has_value())
+    {
+        Dropped("a malformed co-op seat ask", fromID);
+        return;
+    }
+
+    if (CoopSeatsMessageTaken(fromID, true, "a co-op seat ask"))
+    {
+        MCCoopSession::TakeSeatAsk(fromID, *ask);
+    }
+}
+
+void HandleAppCoopSeats(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    const std::optional<MCCoopSeatTable> table = MCReadCoopSeats(msg);
+
+    if (!table.has_value())
+    {
+        Dropped("a malformed co-op seat table", fromID);
+        return;
+    }
+
+    if (CoopSeatsMessageTaken(fromID, false, "a co-op seat table"))
+    {
+        MCCoopSession::TakeSeatTable(*table);
+    }
+}
+
+void HandleAppCoopSave(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    std::optional<MCCoopImagePiece> piece = MCReadCoopImage(msg);
+
+    if (!piece.has_value() || piece->Head.Revision != 0 || piece->Head.Order != 0 || piece->Head.Seat != 0 ||
+        piece->Head.Answer != MCCoopAnswer::None)
+    {
+        Dropped("a malformed piece of a co-op save", fromID);
+        return;
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the host's to its guests alone, the
+    // host's save being the one played.
+    if (CoopSeatsMessageTaken(fromID, false, "a piece of a co-op save"))
+    {
+        MCCoopSession::TakeSavePiece(fromID, std::move(*piece));
+    }
+}
+
+void HandleAppCoopOrder(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    const std::optional<MCCoopOrder> order = MCReadCoopOrder(msg);
+
+    if (!order.has_value())
+    {
+        Dropped("a malformed co-op order", fromID);
+        return;
+    }
+
+    if (CoopSeatsMessageTaken(fromID, true, "a co-op order"))
+    {
+        MCCoopSession::TakeOrder(fromID, *order);
+    }
+}
+
+void HandleAppCoopSeatState(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    std::optional<MCCoopImagePiece> piece = MCReadCoopImage(msg);
+
+    if (!piece.has_value())
+    {
+        Dropped("a malformed piece of a co-op seat's state", fromID);
+        return;
+    }
+
+    if (CoopSeatsMessageTaken(fromID, false, "a piece of a co-op seat's state"))
+    {
+        MCCoopSession::TakeSeatStatePiece(std::move(*piece));
+    }
+}
+
+void HandleAppCoopPause(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    if (msg.size() < sizeof(MCMPLongMessage))
+    {
+        Dropped("a co-op pause shorter than its value", fromID);
+        return;
+    }
+
+    const int32_t value = ReadLinkupMessage<MCMPLongMessage>(msg).Value;
+
+    if (value != 0 && value != 1)
+    {
+        Dropped(std::format("a co-op pause of value {}", value), fromID);
+        return;
+    }
+
+    if (!InMultiplayerMission() || Game().IsServer || !MCCoopIds::InForce())
+    {
+        Dropped("a co-op pause outside a co-op guest's mission", fromID);
+        return;
+    }
+
+    MCCoopMission::TakePause(fromID, value == 1);
+}
+
+void HandleAppCoopMark(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    if (msg.size() < sizeof(MCMPCoopMarkMessage))
+    {
+        Dropped("a co-op mark shorter than its spot", fromID);
+        return;
+    }
+
+    const auto mark = ReadLinkupMessage<MCMPCoopMarkMessage>(msg);
+    const MCVector3D spot(mark.X, mark.Y, 0.0f);
+
+    if (!InMultiplayerMission() || !MCCoopIds::InForce() || !OnMap(spot))
+    {
+        Dropped("a co-op mark off the map or outside a co-op mission", fromID);
+        return;
+    }
+
+    if (!MCCoopMission::TakeMark(fromID, spot))
+    {
+        Dropped("a co-op mark from a player with no seat", fromID);
+    }
+}
+
+void HandleAppCoopUnits(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    const std::optional<std::vector<MCCoopUnitState>> units = MCReadCoopUnits(msg);
+
+    if (!units.has_value())
+    {
+        Dropped("a malformed co-op resend", fromID);
+        return;
+    }
+
+    MCMultiPlayer& game = Game();
+
+    if (!InMultiplayerMission() || game.IsServer || !MCCoopIds::InForce())
+    {
+        Dropped("a co-op resend outside a co-op guest's mission", fromID);
+        return;
+    }
+
+    for (const MCCoopUnitState& state : *units)
+    {
+        if (const std::expected<void, std::string> set = game.SetCoopUnitState(state); !set.has_value())
+        {
+            Dropped(std::format("a co-op resend of {}", set.error()), fromID);
+        }
+    }
+}
+
 void HandleAppMoreUnitsTurretUpdate(uint32_t fromID, std::span<const uint8_t> msg)
 {
     MCMultiPlayer& game = Game();
@@ -1294,6 +1681,39 @@ void HandleAppMoreUnitsTurretUpdate(uint32_t fromID, std::span<const uint8_t> ms
     game.TurretUpdateSequence = static_cast<uint16_t>(update->Sequence + 1);
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): makes a co-op host's critical hit
+    /// <paramref name="chunk"/> on this guest's game where it falls among the host's hits, as its mover makes the ones
+    /// it queues (UpdateCriticalHitChunks, which skips a location or space the mover doesn't have). One outside co-op,
+    /// or naming no mover of the roster, is dropped.
+    /// </summary>
+    void MakeCoopCriticalHit(MCMultiPlayer& game, const MCWeaponHitChunk& chunk, uint32_t fromID)
+    {
+        const std::shared_ptr<MCMover> mover = MCCoopIds::InForce() ? game.RosterMover(chunk.TargetId) : nullptr;
+
+        if (mover == nullptr)
+        {
+            Dropped("a critical hit outside co-op or on no mover", fromID);
+            return;
+        }
+
+        // Its pilot ejecting, where the host's did: none when its own hits here ejected it already (HandleEjection).
+        if (chunk.Ejection != 0)
+        {
+            mover->EjectOrderGiven = 1;
+            mover->HandleEjection();
+            return;
+        }
+
+        const std::array<uint8_t, 1> packed{
+            static_cast<uint8_t>(chunk.HitLocation * MCMover::CriticalSpacesPerLocation + chunk.CriticalSpace)};
+        mover->AddCriticalHitChunks(1, packed);
+        mover->UpdateCriticalHitChunks(1);
+    }
+}
+
 void HandleAppWeaponHitUpdate(uint32_t fromID, std::span<const uint8_t> msg)
 {
     MCMultiPlayer& game = Game();
@@ -1311,9 +1731,15 @@ void HandleAppWeaponHitUpdate(uint32_t fromID, std::span<const uint8_t> msg)
         chunk.Data = Get<uint32_t>(msg, 9 + i * 4);
         chunk.Unpack();
 
+        if (chunk.TargetType == MCWeaponHitChunk::CriticalHit)
+        {
+            MakeCoopCriticalHit(game, chunk, fromID);
+            continue;
+        }
+
         // The target is a mover of the roster (type 0) or the object a part id names (1 and 2); one that isn't there,
         // or isn't the kind the chunk needs, or an armor location the target doesn't have, is skipped. The original
-        // read past the roster, cast whatever it found, and was fatal on type 3.
+        // read past the roster, cast whatever it found, and was fatal on type 3 (now co-op's critical hit).
         std::shared_ptr<MCGameObject> target;
 
         if (chunk.TargetType == 0)
@@ -1510,8 +1936,9 @@ void HandleAppWorldStateUpdate(uint32_t fromID, std::span<const uint8_t> msg)
             default:
             {
                 // A strike off the map, or by a commander not in the game or with no side here, is dropped.
-                if (!CellOnMap(chunk.TileRow, chunk.TileCol) ||
-                    !HasArtillerySide(chunk.Type - MCWorldStateChunk::Artillery))
+                const int32_t commanderId = MCWorldStateChunk::ArtilleryCommander(chunk.Type);
+
+                if (!CellOnMap(chunk.TileRow, chunk.TileCol) || !HasArtillerySide(commanderId))
                 {
                     Dropped("an artillery strike off the map or with no side here", fromID);
                     break;
@@ -1519,7 +1946,7 @@ void HandleAppWorldStateUpdate(uint32_t fromID, std::span<const uint8_t> msg)
 
                 MCVector3D location = MapCellToWorldPos(chunk.TileRow, chunk.TileCol);
                 location.Z = MCTerrain::GetTerrainElevation(location);
-                CallArtillery(chunk.Type - MCWorldStateChunk::Artillery, chunk.Param1, location, chunk.Param2, 0);
+                CallArtillery(commanderId, chunk.Param1, location, chunk.Param2, 0);
                 break;
             }
         }
@@ -1548,6 +1975,8 @@ void HandleAppFileInquiry(uint32_t fromID, std::span<const uint8_t> msg)
         return;
     }
 
+    // Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op room's packet, written here when this game lacks it.
+    MCCoopRoom::Provide(fileName);
     // Port: the hash of the mission's and the shared gameplay data (MCMatchRule::DataHashV2; 0 still none), where the
     // original sent the file's first four bytes, which told little more than that it was there. Port-only (Redux HD):
     // worked out over the frames that follow, the latest inquiry's alone (MCMultiPlayer::OweFileReport).
@@ -1592,6 +2021,8 @@ void HandleAppLoadMission(uint32_t fromID, std::span<const uint8_t> msg)
 
     if (GlobalLog() != nullptr && GlobalLog()->Room.Made())
     {
+        // Port-only (Redux HD): a co-op room's packet, written here when this game lacks it (MCCoopRoom).
+        MCCoopRoom::Provide(fileName);
         GlobalLog()->Room.LoadMission(fileName);
     }
 }
@@ -1819,6 +2250,12 @@ namespace
             case MCMPMessageType::MoreUnitsTurretFire:
             case MCMPMessageType::MoreUnitsCriticalHits:
             case MCMPMessageType::MoreUnitsTurretUpdate:
+            case MCMPMessageType::CoopEffects:
+            case MCMPMessageType::CoopDigest:
+            case MCMPMessageType::CoopUnits:
+            case MCMPMessageType::CoopSeats:
+            case MCMPMessageType::CoopSeatState:
+            case MCMPMessageType::CoopPause:
             case MCMPMessageType::MoverCriticalHitUpdate:
             case MCMPMessageType::WeaponHitUpdate:
             case MCMPMessageType::WorldStateUpdate:
@@ -1861,6 +2298,14 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
     if (!MaySend(type, fromID))
     {
         Dropped(std::format("message {} (the server's or host's)", static_cast<uint32_t>(type)), fromID);
+        return;
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op mission's message from one before, late.
+    if (MCCoopInMission(type) && MCCoopIds::InForce() && bytes.size() >= sizeof(MCFIMessageHeader) &&
+        MCCoopMissionOf(LinkupHeaderOf(bytes)) != game.CoopMission)
+    {
+        Dropped(std::format("message {} of another co-op mission", static_cast<uint32_t>(type)), fromID);
         return;
     }
 
@@ -2027,6 +2472,78 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
         case MCMPMessageType::MoreUnitsTurretUpdate:
         {
             HandleAppMoreUnitsTurretUpdate(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopEffects:
+        {
+            HandleAppCoopEffects(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopDigest:
+        {
+            HandleAppCoopDigest(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopDrift:
+        {
+            HandleAppCoopDrift(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopUnits:
+        {
+            HandleAppCoopUnits(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopDrop:
+        {
+            HandleAppCoopDrop(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopSeat:
+        {
+            HandleAppCoopSeat(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopSeats:
+        {
+            HandleAppCoopSeats(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopSave:
+        {
+            HandleAppCoopSave(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopOrder:
+        {
+            HandleAppCoopOrder(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopSeatState:
+        {
+            HandleAppCoopSeatState(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopPause:
+        {
+            HandleAppCoopPause(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopMark:
+        {
+            HandleAppCoopMark(fromID, bytes);
             break;
         }
 
@@ -2279,6 +2796,9 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
 
             // Port-only (SPEC-rematch.md): a match's player whose room opens chose REMATCH, and a guest's room seats it.
             MCRematch::RoomOpenedBy(fromID);
+            // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op guest back in
+            // its room after its host's NEXT MISSION.
+            MCRoomEnd::RoomOpenedBy(fromID);
             MCRoomEnd::SeatArrivals();
 
             break;

@@ -1,6 +1,6 @@
 // Port-only (SPEC-menus.md): the remade menus' triangles (platform/MCUiGpu), drawn over the window: each vertex two
 // float4s in a storage buffer (no vertex buffer), its place and texture place, then its premultiplied colour. Its
-// place is already on a whole window pixel. A fade scales the colour here, its coverage kept (the WIP 14 review: the
+// place is already on a whole window pixel (CLASSIC's, MCUiDraw::Exact: where it lies). A fade scales the colour here, its coverage kept (the WIP 14 review: the
 // vertices stay as they are through a fade).
 //
 // Bindings (SDL GPU, SPIR-V): vertex storage buffers in space0, vertex uniforms in space1.

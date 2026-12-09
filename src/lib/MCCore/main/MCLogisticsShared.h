@@ -114,3 +114,9 @@ bool IsEquipment(MCComponentForm form);
 
 /// <summary>A weapon with its own ammo (ballistic and missile): moving it moves an ammo item too.</summary>
 bool UsesAmmo(uint8_t masterID);
+
+/// <summary>
+/// A weapon's worth in the condition figures (a 'Mech's and a vehicle's status): its damage per 10 seconds, as a short,
+/// times its long range over 24, as a short.
+/// </summary>
+int16_t WeaponWorth(const MCMasterComponent& component);

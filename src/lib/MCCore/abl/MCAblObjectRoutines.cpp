@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "abl/MCAblRoutineList.h"
+#include "abl/MCAblEffects.h"
 #include "abl/MCAblDebugger.h"
 #include "ai/MCMoveSystem.h"
 #include "gui/MCGuiSystem.h"
@@ -56,6 +57,7 @@
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
 #include "object/MCWeaponShotInfo.h"
+#include "mission/MCCoopIds.h"
 
 // Object queries: distances, existence, status, sides, areas, activity, type ids, armor, pilots and damage.
 
@@ -178,7 +180,7 @@ auto ExecHbObjectSuicide(MCAblRuntime& abl) -> void
     }
     else
     {
-        std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
+        std::shared_ptr<MCBaseObject> object = ScriptObject(partId);
 
         if (object)
         {
@@ -194,25 +196,7 @@ auto ExecHbObjectCreate(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    int32_t partId = abl.Top().Integer;
-    abl.Top().Integer = 0;
-
-    const std::vector<MCCreatedPart>& createdParts = Scenario()->CreatedParts;
-
-    if (const auto created = std::ranges::find(createdParts, partId, &MCCreatedPart::PartId);
-        created != createdParts.end() && !created->Created)
-    {
-        Scenario()->CreateScenarioObject(partId);
-        InnerSphereTeam()->ScanBattlefield();
-
-        if (AlliedTeam())
-        {
-            AlliedTeam()->ScanBattlefield();
-        }
-
-        abl.Top().Integer = partId;
-    }
-
+    abl.Top().Integer = MCAblEffects::Make({.Routine = MCAblRoutineKey::ObjectCreate, .Integers = {abl.Top().Integer}});
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
@@ -309,17 +293,12 @@ auto ExecHbObjectStatusCount(MCAblRuntime& abl) -> MCAblTypeId
             counts[static_cast<uint8_t>(object->Status)]++;
         }
     }
-    else if (partId < 0x21)
+    else if (const std::vector<std::shared_ptr<MCMoverGroup>> groups = ScriptGroups(partId); !groups.empty())
     {
-        CommanderById(0)->GetGroup(partId - 1)->StatusCount(ArrayArgument(counts, 9));
-    }
-    else if (partId >= 0x149 && partId < 0x169)
-    {
-        CommanderById(2)->GetGroup(partId - 0x149)->StatusCount(ArrayArgument(counts, 9));
-    }
-    else if (partId >= 0xa5 && partId < 0xc5)
-    {
-        CommanderById(1)->GetGroup(partId - 0xa5)->StatusCount(ArrayArgument(counts, 9));
+        for (const std::shared_ptr<MCMoverGroup>& group : groups)
+        {
+            group->StatusCount(ArrayArgument(counts, 9));
+        }
     }
     else if (partId == 500)
     {
@@ -350,14 +329,14 @@ auto ExecHbObjectVisible(MCAblRuntime& abl) -> MCAblTypeId
     abl.Pop();
     abl.GetCodeToken();
     abl.ExecExpression();
-    const auto target = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(abl.Top().Integer));
+    const auto target = std::static_pointer_cast<MCGameObject>(ScriptObject(abl.Top().Integer));
     abl.Top().Integer = 0;
 
     if (target)
     {
         if (!IsGroupId(lookerId))
         {
-            const auto looker = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(lookerId));
+            const auto looker = std::static_pointer_cast<MCGameObject>(ScriptObject(lookerId));
 
             if (looker)
             {
@@ -387,7 +366,7 @@ auto ExecHbObjectSide(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(abl.Top().Integer);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(abl.Top().Integer);
 
     if (object && object->GetObjectType())
     {
@@ -416,7 +395,7 @@ auto ExecHbObjectCommander(MCAblRuntime& abl) -> MCAblTypeId
 
         if (object)
         {
-            abl.Top().Integer = object->GetCommanderId();
+            abl.Top().Integer = MCCoopIds::CommanderToScript(object->GetCommanderId());
         }
     }
 
@@ -429,7 +408,7 @@ auto ExecHbObjectClass(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(abl.Top().Integer);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(abl.Top().Integer);
     abl.Top().Integer = object ? static_cast<int32_t>(object->ObjectClass) : -1;
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
@@ -537,39 +516,12 @@ auto ExecHbSetObjActive(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    int32_t partId = abl.Top().Integer;
+    int32_t partId = ScriptPartId(abl, abl.Top().Integer);
     abl.Pop();
     abl.GetCodeToken();
     abl.ExecExpression();
-    int active = abl.Top().Integer == 1 ? 1 : 0;
-    int32_t numChanged = 0;
-
-    if (!IsGroupId(partId))
-    {
-        std::shared_ptr<MCGameObject> object = FindObject(abl, partId);
-
-        if (object && object->GetAwake() != active)
-        {
-            object->SetAwake(active);
-            TacticalInterface()->ActivateMech(object->PartId);
-            numChanged = 1;
-        }
-    }
-    else
-    {
-        // Original behaviour: the walk stops at the first member already in the wanted state.
-        std::shared_ptr<MCBaseObject> object = MCObjectQueue::FindObjectInGroup(nullptr, partId);
-
-        while (object && static_cast<MCGameObject&>(*object).GetAwake() != active)
-        {
-            object->SetAwake(active);
-            TacticalInterface()->ActivateMech(object->PartId);
-            numChanged++;
-            object = MCObjectQueue::FindObjectInGroup(object, partId);
-        }
-    }
-
-    abl.Top().Integer = numChanged;
+    abl.Top().Integer =
+        MCAblEffects::Make({.Routine = MCAblRoutineKey::SetObjectActive, .Integers = {partId, abl.Top().Integer}});
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
@@ -618,7 +570,7 @@ auto ExecHbObjInWithdraw(MCAblRuntime& abl) -> MCAblTypeId
 
     if (!IsGroupId(partId))
     {
-        std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
+        std::shared_ptr<MCBaseObject> object = ScriptObject(partId);
 
         if (object && object->GetObjectType() && !static_cast<MCGameObject&>(*object).IsWithdrawing())
         {
@@ -648,7 +600,7 @@ auto ExecHbObjTypeId(MCAblRuntime& abl) -> MCAblTypeId
     abl.ExecExpression();
     int32_t partId = abl.Top().Integer;
     abl.Top().Integer = -1;
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(partId);
 
     if (object && object->GetObjectType())
     {
@@ -697,7 +649,7 @@ auto ExecHbGetWeaponAmmo(MCAblRuntime& abl) -> MCAblTypeId
     abl.ExecExpression();
     // The weapon index goes through a float on its way to the call.
     float weaponIndex = static_cast<float>(abl.Top().Integer);
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(partId);
 
     if (object && IsMover(*object))
     {
@@ -717,7 +669,7 @@ auto ExecHbGetSensors(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(abl.Top().Integer);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(abl.Top().Integer);
 
     if (object && IsMover(*object) && static_cast<MCMover&>(*object).SensorSystem.lock())
     {
@@ -748,7 +700,7 @@ auto ExecHbGetArmorPts(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(abl.Top().Integer);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(abl.Top().Integer);
 
     if (object && IsMover(*object))
     {
@@ -776,7 +728,7 @@ auto ExecHbGetPilotId(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(abl.Top().Integer);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(abl.Top().Integer);
 
     if (object && IsMover(*object))
     {
@@ -796,7 +748,7 @@ auto ExecHbGetPilotWounds(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(abl.Top().Integer);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(abl.Top().Integer);
 
     if (object && IsMover(*object))
     {
@@ -825,7 +777,7 @@ auto ExecHbSetPilotWounds(MCAblRuntime& abl) -> MCAblTypeId
         wounds = 6;
     }
 
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(partId);
 
     if (object && IsMover(*object))
     {
@@ -916,7 +868,7 @@ auto ExecHbGetObjDamage(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    std::shared_ptr<MCBaseObject> baseObject = ObjectList()->FindObjectFromPart(abl.Top().Integer);
+    std::shared_ptr<MCBaseObject> baseObject = ScriptObject(abl.Top().Integer);
 
     if (!IsDamageableScenery(baseObject))
     {
@@ -945,7 +897,7 @@ auto ExecHbGetObjDmgPts(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(abl.Top().Integer);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(abl.Top().Integer);
 
     if (IsDamageableScenery(object))
     {
@@ -974,7 +926,7 @@ auto ExecHbSetObjDamage(MCAblRuntime& abl) -> void
         percent = 100;
     }
 
-    std::shared_ptr<MCBaseObject> baseObject = ObjectList()->FindObjectFromPart(partId);
+    std::shared_ptr<MCBaseObject> baseObject = ScriptObject(partId);
 
     if (baseObject && baseObject->GetObjectType() && percent > 0)
     {

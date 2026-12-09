@@ -745,6 +745,8 @@ int main(int argc, char** argv)
 
     MCCrashTrace::Install();
     MCCrashTrace::SetReporter(ReportAblState);
+    // Port-only: as many files open as the system lets the game have, before any opens (MCFastFileSet).
+    MCFileSystem::RaiseOpenFileLimit();
     std::vector<std::string> utf8Arguments;
 
     for (int i = 0; i < argc; i++)

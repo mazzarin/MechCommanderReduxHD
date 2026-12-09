@@ -151,6 +151,48 @@ namespace
     }
 
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op room's whole number (an operation's or a
+    /// mission's) in <paramref name="coop"/>; none when it isn't one.
+    /// </summary>
+    std::optional<int32_t> CoopNumberIn(const Json& coop, const char* name)
+    {
+        const std::optional<int64_t> number = CountField(coop, name);
+        return number.has_value() && MCIsCoopNumber(*number) ? std::optional(static_cast<int32_t>(*number))
+                                                             : std::nullopt;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a listed game's co-op room (<c>"coop"</c>: its
+    /// campaign's name, its operation and mission), none in a match's (absent or null). One that isn't the service's
+    /// is said in the log and left out, the game listed as a match.
+    /// </summary>
+    std::optional<MCCoopListing> CoopIn(const Json& entry, std::string_view game)
+    {
+        const auto found = entry.find("coop");
+
+        if (found == entry.end() || found->is_null())
+        {
+            return std::nullopt;
+        }
+
+        const bool object = found->is_object();
+        const std::optional<std::string> campaign =
+            object ? ShownField(*found, "campaign", MCServiceCampaignMost) : std::nullopt;
+        const std::optional<int32_t> operation = object ? CoopNumberIn(*found, "operation") : std::nullopt;
+        const std::optional<int32_t> mission = object ? CoopNumberIn(*found, "mission") : std::nullopt;
+
+        if (!campaign || campaign->empty() || !operation || !mission)
+        {
+            SDL_Log(
+                "MCInternetList: game \"%.*s\"'s co-op campaign isn't one the service sends; it's listed as a match",
+                static_cast<int>(game.size()), game.data());
+            return std::nullopt;
+        }
+
+        return MCCoopListing{.Campaign = *campaign, .Operation = *operation, .Mission = *mission};
+    }
+
+    /// <summary>
     /// A listed game as the service sends it: a public one by its code, a private one by its key (any code it carried
     /// left unread); none when it isn't one.
     /// </summary>
@@ -225,6 +267,7 @@ namespace
         game.Max = static_cast<int32_t>(*max);
         game.Region = *region;
         game.Version = *version;
+        game.Coop = CoopIn(entry, game.Name);
         return game;
     }
 

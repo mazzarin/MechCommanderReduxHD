@@ -1,0 +1,30 @@
+/* Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): what release 12's (0.7.3's) screens share, redrawn in RmlUi.
+   A screen is laid out on its 640x480 stage in 1998's pixels (ui/MCRmlClassic's classic-stage scales it to the view
+   release 12 showed: the window's height, 4:3, centred); its pictures are the game's art (art:, its HD copy where the
+   view is drawn sharp), its words the game's bitmap fonts (mc-*, ui/MCRmlGameFonts), each placed where 1998 wrote it:
+   a text's left and top are its glyph cells' top left, its line its font's height. */
+
+body { width: 100%; height: 100%; margin: 0; background-color: #000000; }
+classic-stage { display: block; position: absolute; left: 0; top: 0; width: 640px; height: 480px; transform-origin: 0 0; }
+
+/* Anything placed: by its left and top on the stage, or in what holds it. */
+.at { position: absolute; display: block; }
+/* A clip: what lies past its box isn't drawn (1998's views cut their glyphs at their edges). Always: RmlUi clips only
+   what it counts as overflowing, which leaves out the placed (absolute) pictures and words inside. */
+.clip { overflow: hidden; clip: always; }
+/* Words where 1998 wrote them, in a font one line tall. */
+.text { position: absolute; display: block; white-space: pre; }
+.t7 { font-size: 7px; line-height: 7px; }
+.t8 { font-size: 8px; line-height: 8px; }
+.t10 { font-size: 10px; line-height: 10px; }
+.t12 { font-size: 12px; line-height: 12px; }
+.white { font-family: mc-white; }
+.white10 { font-family: mc-white10; }
+.white12 { font-family: mc-white12; }
+
+/* A box filled in one of the palette's colours. */
+.fill { position: absolute; display: block; }
+
+/* A text box: its words where 1998's box wrote them, no edge or ground of its own (the screen's art or a fill under it),
+   no caret of its own (each screen draws release 12's). */
+input.box { position: absolute; display: block; background-color: transparent; border-width: 0; padding: 0; margin: 0; white-space: pre; caret-color: rgba(0, 0, 0, 0); }

@@ -1,0 +1,1760 @@
+#include "stdafx.h"
+#include "logistics/MCCoopCampaign.h"
+#include "ai/MCMoveGeometry.h"
+#include "lib/MCFatal.h"
+#include "lib/MCFile.h"
+#include "lib/MCFitIniFile.h"
+#include "lib/MCPacketFile.h"
+#include "lib/MCRandomId.h"
+#include "lib/MCSha256.h"
+#include "logistics/MCDeploy.h"
+#include "logistics/MCMissionLogisticsBridge.h"
+#include "logistics/MCSaves.h"
+#include "logistics/MCUnitLimits.h"
+#include "main/MCGamePaths.h"
+#include "main/MCInventoryList.h"
+#include "main/MCLogMech.h"
+#include "main/MCLogMechList.h"
+#include "main/MCLogVehicle.h"
+#include "main/MCLogVehicleList.h"
+#include "network/MCCoopSeatMessages.h"
+#include "platform/MCFileSystem.h"
+#include "update/MCUpdateDisk.h"
+
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): how many seat images have been read into
+    /// the logistics (MCCoopCompany::ImagesRead).
+    /// </summary>
+    uint64_t TheImagesRead = 0;
+}
+
+namespace
+{
+    /// <summary>A drop slot holding no unit.</summary>
+    constexpr MCLogistics::DeploySlot EmptyDropSlot = {.Unit = -1, .Vehicle = -1};
+
+    /// <summary>A mech's MCLogMech::PilotIndex when no pilot flies it.</summary>
+    constexpr int32_t NoPilot = -1;
+
+    /// <summary>The first place of a list: where the deal puts each unit and pilot, the start's last first.</summary>
+    constexpr int32_t FirstPlace = 0;
+
+    /// <summary>A spare component copy's location (none: not mounted) and its damage, as a load makes them.</summary>
+    constexpr uint8_t NoLocation = 0xff;
+    constexpr uint8_t NoHits = 0;
+    constexpr uint8_t NoFacing = 0;
+    constexpr int16_t NoAmount = 0;
+
+    /// <summary>A start file's extension, as NEW CAMPAIGN reads it (MCMainMenuModel's CampaignStartPieces).</summary>
+    constexpr std::string_view StartExtension = ".pkk";
+
+    /// <summary>The seat the deal's running turn gives its item at place <paramref name="turn"/> (from 0) among <paramref name="seats"/>.</summary>
+    size_t SeatAt(size_t turn, size_t seats)
+    {
+        return turn % seats;
+    }
+
+    /// <summary>
+    /// Gives <paramref name="share"/> each component <paramref name="start"/> lists, with no copies, as a load lists every
+    /// component before its save's counts (MCLogistics::ReadCampaignComponents): each its one record, numbered as the
+    /// start's first.
+    /// </summary>
+    void ListComponents(const MCInventoryList& start, MCInventoryList& share)
+    {
+        for (const std::shared_ptr<MCLogInventoryItem>& item : start.Items)
+        {
+            const auto itemNum = static_cast<uint8_t>(item->Stats.empty() ? 0 : item->Stats.front()->ItemNum);
+            share.AddItem(item->MasterID, share.CreateStat(itemNum, NoHits, NoFacing, NoAmount, NoLocation), true);
+        }
+    }
+
+    /// <summary>
+    /// Deals <paramref name="start"/>'s force mechs, each with the pilot flying it, from turn 0: the start's last first,
+    /// each at the head of its seat's force and its pilot at the head of the seat's assigned pilots (the other pilots'
+    /// places a step on), so each seat's lists keep the start's order. The pilot leaves the start's list by its place,
+    /// the start's other mechs' pilot indexes a step back (as a mission's ejected pilot leaves the force).
+    /// </summary>
+    void DealForce(MCCoopCompany& start, std::vector<MCCoopCompany>& shares)
+    {
+        for (int32_t index = start.ForceMechList->GetMechCount() - 1; index >= 0; index--)
+        {
+            std::shared_ptr<MCLogMech> mech = start.ForceMechList->ExtractMech(index);
+            std::shared_ptr<MCLogWarrior> pilot;
+
+            // (A negative place would take the list's first: none is no pilot.)
+            if (mech->PilotIndex >= FirstPlace)
+            {
+                pilot = start.AssignedWarriorList->ExtractWarrior(mech->PilotIndex);
+            }
+
+            if (pilot != nullptr)
+            {
+                start.ForceMechList->ShiftPilots(mech->PilotIndex, -1);
+            }
+
+            MCCoopCompany& share = shares[SeatAt(static_cast<size_t>(index), shares.size())];
+            mech->PilotIndex = NoPilot;
+
+            if (pilot != nullptr)
+            {
+                share.ForceMechList->ShiftPilots(FirstPlace, 1);
+                share.AssignedWarriorList->AddWarrior(std::move(pilot), false);
+                mech->PilotIndex = FirstPlace;
+            }
+
+            share.ForceMechList->AddMech(std::move(mech), false);
+        }
+    }
+
+    /// <summary>
+    /// Deals the units or pilots of one kind: list <paramref name="of"/> of the start and of each share, its first from
+    /// turn <paramref name="firstTurn"/>, the start's last first, each at the head of its seat's list (so each keeps the
+    /// start's order), moved by the list's own <paramref name="extract"/> and <paramref name="add"/>.
+    /// </summary>
+    /// <returns>The turn after the kind's last.</returns>
+    template <typename List, typename Count, typename Extract, typename Add>
+    size_t DealKind(MCCoopCompany& start, std::vector<MCCoopCompany>& shares, std::unique_ptr<List> MCCoopCompany::* of,
+                    size_t firstTurn, Count count, Extract extract, Add add)
+    {
+        const int32_t units = count(*(start.*of));
+
+        for (int32_t index = units - 1; index >= 0; index--)
+        {
+            const size_t seat = SeatAt(firstTurn + static_cast<size_t>(index), shares.size());
+            add(*(shares[seat].*of), extract(*(start.*of), index));
+        }
+
+        return firstTurn + static_cast<size_t>(units);
+    }
+
+    /// <summary>
+    /// Deals the start's assigned pilots flying no mech (left once its force is dealt) from turn
+    /// <paramref name="firstTurn"/>, unassigned, each into its seat's pilots by rank as a load puts a spare pilot.
+    /// </summary>
+    /// <returns>The turn after the last.</returns>
+    size_t DealPilotsWithoutMechs(MCCoopCompany& start, std::vector<MCCoopCompany>& shares, size_t firstTurn)
+    {
+        size_t turn = firstTurn;
+
+        while (std::shared_ptr<MCLogWarrior> pilot = start.AssignedWarriorList->ExtractWarrior(FirstPlace))
+        {
+            pilot->Assigned = false;
+            shares[SeatAt(turn++, shares.size())].WarriorList->AddWarrior(std::move(pilot), true);
+        }
+
+        return turn;
+    }
+
+    /// <summary>
+    /// Deals the start's spare components, each component's copies one at a time from turn <paramref name="firstTurn"/>,
+    /// in the start's order: each share lists every component the start does first (<see cref="ListComponents"/>), and a
+    /// copy dealt adds to its count as a load adds its save's counts. A component counts as many copies as it has past
+    /// what it counts with none (ammunition counts one).
+    /// </summary>
+    void DealComponents(MCCoopCompany& start, std::vector<MCCoopCompany>& shares, size_t firstTurn)
+    {
+        for (MCCoopCompany& share : shares)
+        {
+            ListComponents(*start.ComponentInventory, *share.ComponentInventory);
+        }
+
+        size_t turn = firstTurn;
+
+        for (const std::shared_ptr<MCLogInventoryItem>& item : start.ComponentInventory->Items)
+        {
+            const int32_t copies = item->Count - shares.front().ComponentInventory->GetItemCount(item->MasterID);
+
+            for (int32_t copy = 0; copy < copies; copy++)
+            {
+                shares[SeatAt(turn++, shares.size())].ComponentInventory->AddCountToItem(1, item->MasterID);
+            }
+
+            start.ComponentInventory->AddCountToItem(-std::max(copies, 0), item->MasterID);
+        }
+    }
+
+    /// <summary>
+    /// Splits the start's resource points evenly among the shares, the rest a point each to the first seats.
+    /// </summary>
+    void SplitPoints(MCCoopCompany& start, std::vector<MCCoopCompany>& shares)
+    {
+        const auto seats = static_cast<int32_t>(shares.size());
+        const int32_t each = start.ResourcePoints / seats;
+        const int32_t rest = start.ResourcePoints % seats;
+
+        for (int32_t seat = 0; seat < seats; seat++)
+        {
+            shares[static_cast<size_t>(seat)].ResourcePoints = each + (seat < rest ? 1 : 0);
+        }
+
+        start.ResourcePoints = 0;
+    }
+
+    /// <summary>
+    /// The co-op save's layout this game writes and reads (MCCoopCampaign's remarks); another's is refused. 3: its seats
+    /// keep their players' public keys (MCCoopSeatKey), each campaign's its own; versions 1 and 2 kept keys and prints
+    /// that seated by being known.
+    /// </summary>
+    constexpr int32_t CoopSaveVersion = 3;
+
+    /// <summary>The co-op save's packet holding its header (a FIT file); each seat's and opening's image follows it.</summary>
+    constexpr int32_t HeaderPacket = 0;
+
+    /// <summary>The co-op save's header's blocks (a seat's and an opening's followed by its index) and entries.</summary>
+    constexpr std::string_view CoopBlock = "Coop";
+    constexpr std::string_view SeatBlock = "Seat";
+    constexpr std::string_view OpeningBlock = "Opening";
+    constexpr std::string_view VersionEntry = "Version";
+    constexpr std::string_view IdEntry = "Id";
+    constexpr std::string_view SerialEntry = "Serial";
+    constexpr std::string_view PlanetEntry = "Planet";
+    constexpr std::string_view MissionEntry = "Mission";
+    constexpr std::string_view DealTurnEntry = "DealTurn";
+    constexpr std::string_view SeatsEntry = "Seats";
+    constexpr std::string_view OpeningsEntry = "Openings";
+    constexpr std::string_view KeyEntry = "Key";
+    constexpr std::string_view NameEntry = "Name";
+    constexpr std::string_view DigestEntry = "Digest";
+
+    /// <summary>
+    /// A save's packet holding its campaign file, and that file's entries naming its mission and planet
+    /// (MCMissionLogisticsBridge::PackSaveGame's).
+    /// </summary>
+    constexpr int32_t SaveCampaignPacket = 0;
+    constexpr std::string_view SaveGeneralBlock = "General";
+    constexpr std::string_view SaveMissionEntry = "MissionNumber";
+    constexpr std::string_view SavePlanetBlock = "Planet";
+    constexpr std::string_view SavePlanetEntry = "Setting";
+
+    /// <summary>The fewest packets a save holds: its campaign file and its shop (PackSaveGame's first and last).</summary>
+    constexpr int32_t LeastSavePackets = 2;
+
+    /// <summary>The planets a campaign plays (CurPlanet): 1998's campaign's (0) and the expansion's (1).</summary>
+    constexpr int32_t Planets = 2;
+
+    /// <summary>
+    /// The longest seat's image read, and the most its campaign file unpacks to: a save file's and packet's
+    /// (MCLogisticsCampaign.cpp's MostSaveFile and MostSavePacket, over a thousand times a real save's), which the
+    /// load refuses past anyway.
+    /// </summary>
+    constexpr uint32_t MostSeatImage = 16 << 20;
+    constexpr int32_t MostSeatPacket = 16 << 20;
+
+    /// <summary>The longest co-op save read: its images at their longest, and room for its header.</summary>
+    constexpr uint32_t MostHeader = 1 << 16;
+    constexpr uint32_t MostImage = static_cast<uint32_t>(MCCoopCampaign::MostSeats) * MostSeatImage + MostHeader;
+
+    /// <summary>The most bytes of a player's name a co-op save keeps: the multiplayer screens' name boxes hold 63.</summary>
+    constexpr size_t MostNameBytes = 63;
+
+    /// <summary>The control character after the printable ASCII ones (DEL); those before it are below the space.</summary>
+    constexpr unsigned char DeleteCharacter = 0x7f;
+
+    /// <summary>A UTF-8 byte that continues a character: its top two bits 10.</summary>
+    constexpr unsigned char ContinuationMask = 0xc0;
+    constexpr unsigned char ContinuationBits = 0x80;
+
+    /// <summary>The name a seat's image is made and read under in memory (for the log's lines: it's never on the disk).</summary>
+    constexpr std::string_view SeatImageName = "coopseat";
+
+    /// <summary>A seat's image's file's extension while the load reads it, in this game's temp folder.</summary>
+    constexpr std::string_view SeatExtension = ".seat";
+
+    /// <summary>The name a co-op save is made and read under in memory (for the log's lines).</summary>
+    constexpr std::string_view CoopImageName = "co-op save";
+
+    /// <summary><paramref name="reason"/> logged, as the error returned.</summary>
+    std::unexpected<std::string> Refused(std::string reason)
+    {
+        SDL_Log("Co-op: %s", reason.c_str());
+        return std::unexpected(std::move(reason));
+    }
+
+    /// <summary>An error code of the file layer or the load, as the log shows them (0xBADF000A).</summary>
+    std::string CodeText(int32_t code)
+    {
+        return std::format("{:#x}", static_cast<uint32_t>(code));
+    }
+
+    /// <summary>
+    /// Puts each of <paramref name="company"/>'s 'Mechs' copies of a component back in the order its file numbers them.
+    /// Single player's load, as the original's, puts a copy numbered above the first in front of it, so a seat read and
+    /// made again swapped which copy carried a hit: the image a guest's game made of a seat it read wasn't the host's,
+    /// and its mission's start file put a damaged weapon in the other arm.
+    /// </summary>
+    void CopiesInFileOrder(const MCCoopCompany& company)
+    {
+        for (const MCLogMechList* list : {company.MechList.get(), company.ForceMechList.get()})
+        {
+            for (const std::shared_ptr<MCLogMech>& mech : list->Mechs)
+            {
+                for (const std::shared_ptr<MCLogInventoryItem>& item : mech->Inventory->Items)
+                {
+                    std::ranges::stable_sort(item->Stats, {}, &MCLogInventoryStat::ItemNum);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Single player's load (MCLogistics::LoadCampaign) of save <paramref name="name"/><paramref name="extension"/> in the
+    /// save folder into <paramref name="company"/>, put in <paramref name="logistics"/> while it reads; a co-op
+    /// campaign's file, never a single mission's (Solo off: the load names a single mission's master file after its
+    /// save), read as a seat's (MCCampaignLoad::CoopSeat: single player's in a session too, its planning left as it is).
+    /// The load's result.
+    /// </summary>
+    int32_t LoadCompany(MCCoopCompany& company, MCLogistics& logistics, std::string_view name,
+                        std::string_view extension, bool loadForce, std::string_view results = {})
+    {
+        const MCCoopSeatInUse inUse(company, logistics);
+        Solo = false;
+        return logistics.LoadCampaign(name, extension, false, loadForce, MCLogistics::MCCampaignLoad::CoopSeat,
+                                      results);
+    }
+
+    /// <summary>
+    /// While it lives, what a save writes that isn't a co-op campaign's is held as none, so the same campaign gives the
+    /// same image (MCCoopCompany::Image): the clocks of time played (TotalScenarioTime, TotalLogisticsTime, which no load
+    /// reads) 0, and no vehicle of the logistics' in the drop (Deployed: the drop isn't saved, and the load takes a force
+    /// vehicle out of it).
+    /// </summary>
+    class MCHeldForImage
+    {
+    public:
+        explicit MCHeldForImage(MCLogistics& logistics)
+            : _ScenarioTime(TotalScenarioTime), _LogisticsTime(TotalLogisticsTime)
+        {
+            TotalScenarioTime = 0.0f;
+            TotalLogisticsTime = 0.0f;
+
+            const auto hold = [this](const MCLogVehicleList& list)
+            {
+                for (const std::shared_ptr<MCLogVehicle>& vehicle : list.Vehicles)
+                {
+                    if (vehicle->Deployed)
+                    {
+                        vehicle->Deployed = false;
+                        _Deployed.push_back(vehicle);
+                    }
+                }
+            };
+
+            hold(*logistics.VehicleList);
+            hold(*logistics.ForceVehicleList);
+        }
+
+        ~MCHeldForImage()
+        {
+            TotalScenarioTime = _ScenarioTime;
+            TotalLogisticsTime = _LogisticsTime;
+
+            for (const std::shared_ptr<MCLogVehicle>& vehicle : _Deployed)
+            {
+                vehicle->Deployed = true;
+            }
+        }
+
+        MCHeldForImage(const MCHeldForImage&) = delete;
+        MCHeldForImage& operator=(const MCHeldForImage&) = delete;
+
+    private:
+        float _ScenarioTime;
+        float _LogisticsTime;
+        /// <summary>The vehicles in the drop, taken out while it lives.</summary>
+        std::vector<std::shared_ptr<MCLogVehicle>> _Deployed;
+    };
+
+    /// <summary>The save folder's folder of the games' temp folders, each a game's process's (SaveTempPath's).</summary>
+    constexpr std::string_view TempFolder = "temp";
+
+    /// <summary>A new seat opened in <paramref name="campaign"/>, holding the next of its openings (an empty company with none).</summary>
+    MCCoopSeat& OpenSeat(MCCoopCampaign& campaign)
+    {
+        MCCoopSeat& opened = campaign.Seats.emplace_back();
+
+        if (!campaign.Openings.empty())
+        {
+            opened.Company = std::move(campaign.Openings.front());
+            campaign.Openings.erase(campaign.Openings.begin());
+        }
+
+        return opened;
+    }
+}
+
+std::string MCCoopTempName(std::string_view name)
+{
+    return std::format("{}\\{}\\{}", TempFolder, MCPort::ProcessId(), name);
+}
+
+std::optional<float> MCCoopLightestDrop(const MCLogMechList& mechs, const MCLogMechList& storedMechs,
+                                        const MCLogVehicleList& vehicles, const MCLogVehicleList& storedVehicles)
+{
+    std::optional<float> lightest;
+    const auto weigh = [&](const MCLogPart& part)
+    {
+        if (!lightest.has_value() || part.CurTonnage < *lightest)
+        {
+            lightest = part.CurTonnage;
+        }
+    };
+
+    for (const MCLogMechList* list : {&mechs, &storedMechs})
+    {
+        for (const std::shared_ptr<MCLogMech>& mech : list->Mechs)
+        {
+            if (MCDeploy::DamageRefusal(*mech) == MCDeploy::MCRefusal::None)
+            {
+                weigh(*mech);
+            }
+        }
+    }
+
+    for (const MCLogVehicleList* list : {&vehicles, &storedVehicles})
+    {
+        for (const std::shared_ptr<MCLogVehicle>& vehicle : list->Vehicles)
+        {
+            weigh(*vehicle);
+        }
+    }
+
+    return lightest;
+}
+
+int32_t MCCoopDropWeight(int32_t missionTons, std::span<const std::optional<float>> lightest)
+{
+    float least = 0.0f;
+
+    for (const std::optional<float>& tons : lightest)
+    {
+        least += tons.value_or(0.0f);
+    }
+
+    return std::max(missionTons, static_cast<int32_t>(std::ceil(least)));
+}
+
+namespace
+{
+    /// <summary>The seats' images read this run (the game's thread's): each one's file a name of its own.</summary>
+    uint32_t SeatReads = 0;
+
+    /// <summary>
+    /// The name the load opens a seat's image's file by, for its next read (MCLogistics::LoadCampaign opens a save by its
+    /// name in SavePath): a file of its own in this game's temp folder in the save folder (temp\<i>process</i>\, where
+    /// the game keeps SaveTempPath; the tests' pinned save folder its own).
+    /// </summary>
+    std::string NextSeatReadName()
+    {
+        return MCCoopTempName(std::format("{}{}", SeatImageName, ++SeatReads));
+    }
+
+    /// <summary>A file of the game's (a seat's image written for the load) deleted as this goes; the log says when it can't be.</summary>
+    class MCDeletedAfter
+    {
+    public:
+        explicit MCDeletedAfter(std::string gamePath) : _GamePath(std::move(gamePath)) {}
+
+        ~MCDeletedAfter()
+        {
+            if (!MCFileSystem::RemoveFile(_GamePath))
+            {
+                SDL_Log("Co-op: %s, written to read a seat's image, can't be deleted", _GamePath.c_str());
+            }
+        }
+
+        MCDeletedAfter(const MCDeletedAfter&) = delete;
+        MCDeletedAfter& operator=(const MCDeletedAfter&) = delete;
+
+    private:
+        std::string _GamePath;
+    };
+
+    /// <summary>Whether a FIT text (an st entry, between quotes) holds <paramref name="c"/>: not a quote, nor a control character.</summary>
+    bool FitTextHolds(char c)
+    {
+        const auto byte = static_cast<unsigned char>(c);
+        return c != '"' && byte >= ' ' && byte != DeleteCharacter;
+    }
+
+    /// <summary>
+    /// Player name <paramref name="name"/> as a co-op save writes it: what a FIT text can't hold left out, and cut to
+    /// <see cref="MostNameBytes"/> at a character's start (UTF-8's).
+    /// </summary>
+    std::string FitName(std::string_view name)
+    {
+        std::string kept;
+        std::ranges::copy_if(name, std::back_inserter(kept), FitTextHolds);
+
+        if (kept.size() > MostNameBytes)
+        {
+            size_t cut = MostNameBytes;
+
+            while (cut > 0 && (static_cast<unsigned char>(kept[cut]) & ContinuationMask) == ContinuationBits)
+            {
+                cut--;
+            }
+
+            kept.resize(cut);
+        }
+
+        return kept;
+    }
+
+    /// <summary>Whether <paramref name="key"/> may be a seat's: none, or a public key as games spell them (MCCoopIsKey).</summary>
+    bool IsSeatKey(std::string_view key)
+    {
+        return key.empty() || MCCoopIsKey(key);
+    }
+
+    /// <summary>The digest of an image the co-op save's header names it by: its SHA-256, in hex.</summary>
+    std::string DigestOf(std::span<const uint8_t> image)
+    {
+        return MCSha256::Hex(MCSha256::Of(image));
+    }
+
+    /// <summary>A co-op save's header block <paramref name="block"/>'s <paramref name="index"/>th: "Seat0".</summary>
+    std::string IndexedBlock(std::string_view block, size_t index)
+    {
+        return std::format("{}{}", block, index);
+    }
+
+    /// <summary>Packet <paramref name="packet"/> of <paramref name="file"/>, unpacked; none when it doesn't read whole, or is empty.</summary>
+    std::optional<std::vector<uint8_t>> PacketBytes(MCPacketFile& file, int32_t packet)
+    {
+        if (file.SeekPacket(packet) != NO_ERR || file.GetPacketSize() <= 0)
+        {
+            return std::nullopt;
+        }
+
+        const int32_t size = file.GetPacketSize();
+        std::vector<uint8_t> bytes(static_cast<size_t>(size));
+
+        if (file.ReadPacket(packet, bytes) != size)
+        {
+            return std::nullopt;
+        }
+
+        return bytes;
+    }
+
+    /// <summary>Entry <paramref name="entry"/> of block <paramref name="block"/> of <paramref name="file"/>, or why it isn't there.</summary>
+    template <MCFitValue T>
+    std::expected<T, std::string> ReadEntry(MCFitIniFile& file, std::string_view block, std::string_view entry)
+    {
+        if (file.SeekBlock(block) != 0)
+        {
+            return std::unexpected(std::format("it has no [{}]", block));
+        }
+
+        MCFitResult<T> value = file.Read<T>(entry);
+
+        if (!value.has_value())
+        {
+            return std::unexpected(std::format("its [{}] has no {}", block, entry));
+        }
+
+        return std::move(*value);
+    }
+
+    /// <summary>The first of <paramref name="reads"/>' errors (ReadEntry's), in their order; none when each read.</summary>
+    template <typename... Reads> std::optional<std::string> FirstMissing(const Reads&... reads)
+    {
+        std::optional<std::string> missing;
+        const auto note = [&missing](const auto& read)
+        {
+            if (!missing.has_value() && !read.has_value())
+            {
+                missing = read.error();
+            }
+        };
+
+        (note(reads), ...);
+        return missing;
+    }
+
+    /// <summary>The mission and planet a seat's image is a save of.</summary>
+    struct MCSeatFacts
+    {
+        int32_t Mission = 0;
+        int32_t Planet = 0;
+    };
+
+    /// <summary>
+    /// The mission and planet seat's image <paramref name="image"/> is a save of (its campaign file's [General]
+    /// MissionNumber and [Planet] Setting), checked as the load opens a save (its length, checksum and table) and its
+    /// campaign file read; or why it isn't a save.
+    /// </summary>
+    std::expected<MCSeatFacts, std::string> SeatFacts(std::span<const uint8_t> image)
+    {
+        if (image.size() > MostSeatImage)
+        {
+            return std::unexpected(std::format("it's {} bytes, past a save's {}", image.size(), MostSeatImage));
+        }
+
+        MCPacketFile file;
+        file.SetMostLength(MostSeatImage);
+
+        if (const int32_t opened = file.OpenImage(SeatImageName, std::vector<uint8_t>(image.begin(), image.end()));
+            opened != NO_ERR)
+        {
+            return std::unexpected(std::format("it isn't a save (its checksum or table: {})", CodeText(opened)));
+        }
+
+        file.SetMostUnpacked(MostSeatPacket);
+
+        if (file.GetNumPackets() < LeastSavePackets)
+        {
+            return std::unexpected(
+                std::format("it holds {} packets, a save {} at least", file.GetNumPackets(), LeastSavePackets));
+        }
+
+        std::optional<std::vector<uint8_t>> settings = PacketBytes(file, SaveCampaignPacket);
+
+        if (!settings.has_value())
+        {
+            return std::unexpected("its campaign file doesn't read");
+        }
+
+        MCFitIniFile campaign;
+
+        if (const int32_t opened = campaign.OpenImage(SeatImageName, std::move(*settings)); opened != 0)
+        {
+            return std::unexpected(std::format("its campaign file isn't a FIT file ({})", CodeText(opened)));
+        }
+
+        const std::expected<int32_t, std::string> mission =
+            ReadEntry<int32_t>(campaign, SaveGeneralBlock, SaveMissionEntry);
+        const std::expected<int32_t, std::string> planet =
+            ReadEntry<int32_t>(campaign, SavePlanetBlock, SavePlanetEntry);
+
+        if (const std::optional<std::string> missing = FirstMissing(mission, planet); missing.has_value())
+        {
+            return std::unexpected(std::format("its campaign file: {}", *missing));
+        }
+
+        return MCSeatFacts{.Mission = *mission, .Planet = *planet};
+    }
+
+    /// <summary>A co-op save read and checked: its facts, its header's other parts, and each seat's and opening's image.</summary>
+    struct MCCoopRead
+    {
+        MCCoopCopy Facts;
+        uint32_t DealTurn = 0;
+        /// <summary>Each seat's key, in seat order (its name is the facts').</summary>
+        std::vector<std::string> Keys;
+        std::vector<std::vector<uint8_t>> Seats;
+        std::vector<std::vector<uint8_t>> Openings;
+    };
+
+    /// <summary>
+    /// The image of a co-op save's company named <paramref name="what"/> in a refusal ("seat 1"): packet
+    /// <paramref name="packet"/> of <paramref name="file"/>, read, its digest the header's <paramref name="digest"/>, and
+    /// a save of <paramref name="facts"/>' mission and planet.
+    /// </summary>
+    std::expected<std::vector<uint8_t>, std::string> ReadCompanyImage(MCPacketFile& file, int32_t packet,
+                                                                      std::string_view digest, const MCCoopCopy& facts,
+                                                                      std::string_view what)
+    {
+        std::optional<std::vector<uint8_t>> image = PacketBytes(file, packet);
+
+        if (!image.has_value())
+        {
+            return std::unexpected(std::format("{}'s image doesn't read", what));
+        }
+
+        if (DigestOf(*image) != digest)
+        {
+            return std::unexpected(std::format("{}'s image isn't the one its header names (its digest)", what));
+        }
+
+        const std::expected<MCSeatFacts, std::string> seat = SeatFacts(*image);
+
+        if (!seat.has_value())
+        {
+            return std::unexpected(std::format("{}'s image: {}", what, seat.error()));
+        }
+
+        if (seat->Mission != facts.Mission || seat->Planet != facts.Planet)
+        {
+            return std::unexpected(std::format("{}'s image is a save of planet {}'s mission {}, the header's {}'s {}",
+                                               what, seat->Planet, seat->Mission, facts.Planet, facts.Mission));
+        }
+
+        return std::move(*image);
+    }
+
+    /// <summary>
+    /// Co-op save <paramref name="image"/> read, every part checked (MCCoopCampaign::Facts); or why it isn't one this
+    /// game reads. Nothing is logged: the caller says what it was.
+    /// </summary>
+    std::expected<MCCoopRead, std::string> ReadCoopImage(std::span<const uint8_t> image)
+    {
+        if (image.size() > MostImage)
+        {
+            return std::unexpected(std::format("it's {} bytes, past a co-op save's {}", image.size(), MostImage));
+        }
+
+        MCPacketFile file;
+        file.SetMostLength(MostImage);
+
+        if (const int32_t opened = file.OpenImage(CoopImageName, std::vector<uint8_t>(image.begin(), image.end()));
+            opened != NO_ERR || file.GetNumPackets() <= HeaderPacket)
+        {
+            return std::unexpected(
+                std::format("it isn't a packet file, or its checksum is wrong ({})", CodeText(opened)));
+        }
+
+        // Each packet (its header, a seat's image) unpacks to a seat's image at most: a packet claiming more is refused
+        // before its size is allocated (PacketBytes), as a seat's save's are.
+        file.SetMostUnpacked(MostSeatPacket);
+        std::optional<std::vector<uint8_t>> headerBytes = PacketBytes(file, HeaderPacket);
+        MCFitIniFile header;
+
+        if (!headerBytes.has_value() || header.OpenImage(CoopImageName, std::move(*headerBytes)) != 0)
+        {
+            return std::unexpected("its header isn't a FIT file");
+        }
+
+        const std::expected<int32_t, std::string> version = ReadEntry<int32_t>(header, CoopBlock, VersionEntry);
+
+        if (!version.has_value())
+        {
+            return std::unexpected(version.error());
+        }
+
+        if (*version != CoopSaveVersion)
+        {
+            return std::unexpected(
+                std::format("it's a co-op save of version {}; this game reads version {}", *version, CoopSaveVersion));
+        }
+
+        std::expected<std::string, std::string> id = ReadEntry<std::string>(header, CoopBlock, IdEntry);
+        const std::expected<uint32_t, std::string> serial = ReadEntry<uint32_t>(header, CoopBlock, SerialEntry);
+        const std::expected<int32_t, std::string> planet = ReadEntry<int32_t>(header, CoopBlock, PlanetEntry);
+        const std::expected<int32_t, std::string> mission = ReadEntry<int32_t>(header, CoopBlock, MissionEntry);
+        const std::expected<uint32_t, std::string> dealTurn = ReadEntry<uint32_t>(header, CoopBlock, DealTurnEntry);
+        const std::expected<uint32_t, std::string> seats = ReadEntry<uint32_t>(header, CoopBlock, SeatsEntry);
+        const std::expected<uint32_t, std::string> openings = ReadEntry<uint32_t>(header, CoopBlock, OpeningsEntry);
+
+        if (std::optional<std::string> missing = FirstMissing(id, serial, planet, mission, dealTurn, seats, openings);
+            missing.has_value())
+        {
+            return std::unexpected(std::move(*missing));
+        }
+
+        if (!MCIsRandomId(*id))
+        {
+            return std::unexpected("its id isn't a co-op campaign's");
+        }
+
+        if (*planet < 0 || *planet >= Planets || *mission < 0)
+        {
+            return std::unexpected(std::format("it names planet {}'s mission {}", *planet, *mission));
+        }
+
+        if (*seats > MCCoopCampaign::MostSeats || *openings > MCCoopCampaign::MostSeats ||
+            *seats + *openings > MCCoopCampaign::MostSeats || *seats + *openings == 0)
+        {
+            return std::unexpected(std::format("it holds {} seats and {} openings: none, or past {} in all", *seats,
+                                               *openings, MCCoopCampaign::MostSeats));
+        }
+
+        const auto packets = static_cast<int32_t>(1 + *seats + *openings);
+
+        if (file.GetNumPackets() != packets)
+        {
+            return std::unexpected(std::format("it holds {} packets, its header {}", file.GetNumPackets(), packets));
+        }
+
+        MCCoopRead read{.Facts = {.Id = std::move(*id), .Serial = *serial, .Planet = *planet, .Mission = *mission},
+                        .DealTurn = *dealTurn};
+        int32_t packet = HeaderPacket + 1;
+
+        for (size_t seat = 0; seat < *seats; seat++, packet++)
+        {
+            const std::string block = IndexedBlock(SeatBlock, seat);
+            std::expected<std::string, std::string> key = ReadEntry<std::string>(header, block, KeyEntry);
+            std::expected<std::string, std::string> name = ReadEntry<std::string>(header, block, NameEntry);
+            const std::expected<std::string, std::string> digest = ReadEntry<std::string>(header, block, DigestEntry);
+
+            if (std::optional<std::string> missing = FirstMissing(key, name, digest); missing.has_value())
+            {
+                return std::unexpected(std::move(*missing));
+            }
+
+            if (!IsSeatKey(*key) || FitName(*name) != *name)
+            {
+                return std::unexpected(std::format("its seat {}'s key or name isn't one a co-op save writes", seat));
+            }
+
+            std::expected<std::vector<uint8_t>, std::string> company =
+                ReadCompanyImage(file, packet, *digest, read.Facts, std::format("seat {}", seat));
+
+            if (!company.has_value())
+            {
+                return std::unexpected(company.error());
+            }
+
+            read.Keys.push_back(std::move(*key));
+            read.Facts.Names.push_back(std::move(*name));
+            read.Seats.push_back(std::move(*company));
+        }
+
+        for (size_t opening = 0; opening < *openings; opening++, packet++)
+        {
+            const std::expected<std::string, std::string> digest =
+                ReadEntry<std::string>(header, IndexedBlock(OpeningBlock, opening), DigestEntry);
+
+            if (!digest.has_value())
+            {
+                return std::unexpected(digest.error());
+            }
+
+            std::expected<std::vector<uint8_t>, std::string> company =
+                ReadCompanyImage(file, packet, *digest, read.Facts, std::format("opening {}", opening));
+
+            if (!company.has_value())
+            {
+                return std::unexpected(company.error());
+            }
+
+            read.Openings.push_back(std::move(*company));
+        }
+
+        return read;
+    }
+
+    /// <summary>Co-op save <paramref name="image"/> read and checked (ReadCoopImage), or why not (logged).</summary>
+    std::expected<MCCoopRead, std::string> CheckedRead(std::span<const uint8_t> image)
+    {
+        std::expected<MCCoopRead, std::string> read = ReadCoopImage(image);
+
+        if (!read.has_value())
+        {
+            return Refused(std::format("a co-op save refused: {}", read.error()));
+        }
+
+        return read;
+    }
+
+    /// <summary>
+    /// The co-op save's header for <paramref name="campaign"/> (MCCoopCampaign's remarks), its images' digests
+    /// <paramref name="digests"/> (the seats', then the openings'): a FIT file's bytes, or why it wasn't made.
+    /// </summary>
+    std::expected<std::vector<uint8_t>, std::string> HeaderImage(const MCCoopCampaign& campaign,
+                                                                 std::span<const std::string> digests)
+    {
+        MCFitIniFile file;
+
+        if (const int32_t opened = file.Open(CoopImageName, MCFileMode::CreateInMemory); opened != 0)
+        {
+            return std::unexpected(std::format("its header wasn't made ({})", CodeText(opened)));
+        }
+
+        file.WriteBlock(CoopBlock);
+        file.WriteIdLong(VersionEntry, CoopSaveVersion);
+        file.WriteIdString(IdEntry, campaign.Id);
+        file.WriteIdULong(SerialEntry, campaign.Serial);
+        file.WriteIdLong(PlanetEntry, campaign.Planet);
+        file.WriteIdLong(MissionEntry, campaign.Mission);
+        file.WriteIdULong(DealTurnEntry, campaign.DealTurn);
+        file.WriteIdULong(SeatsEntry, static_cast<uint32_t>(campaign.Seats.size()));
+        file.WriteIdULong(OpeningsEntry, static_cast<uint32_t>(campaign.Openings.size()));
+        size_t image = 0;
+
+        for (size_t seat = 0; seat < campaign.Seats.size(); seat++)
+        {
+            file.WriteBlock(IndexedBlock(SeatBlock, seat));
+            file.WriteIdString(KeyEntry, campaign.Seats[seat].Key);
+            file.WriteIdString(NameEntry, FitName(campaign.Seats[seat].Name));
+            file.WriteIdString(DigestEntry, digests[image++]);
+        }
+
+        for (size_t opening = 0; opening < campaign.Openings.size(); opening++)
+        {
+            file.WriteBlock(IndexedBlock(OpeningBlock, opening));
+            file.WriteIdString(DigestEntry, digests[image++]);
+        }
+
+        std::vector<uint8_t> bytes = file.CloseToImage();
+
+        if (file.WriteFailed())
+        {
+            return std::unexpected("its header came up short");
+        }
+
+        return bytes;
+    }
+
+    /// <summary>
+    /// <paramref name="packets"/> as a co-op save's file: checksummed, each raw (the images are packed already); or why
+    /// it wasn't made.
+    /// </summary>
+    std::expected<std::vector<uint8_t>, std::string> PackCoopFile(std::span<const std::vector<uint8_t>> packets)
+    {
+        MCPacketFile file;
+
+        if (const int32_t opened = file.Open(CoopImageName, MCFileMode::CreateInMemory); opened != NO_ERR)
+        {
+            return std::unexpected(std::format("its file wasn't made ({})", CodeText(opened)));
+        }
+
+        file.Reserve(static_cast<int32_t>(packets.size()), true);
+
+        for (size_t packet = 0; packet < packets.size(); packet++)
+        {
+            file.WritePacket(static_cast<int32_t>(packet), packets[packet], MCPacketStorage::Raw);
+        }
+
+        std::vector<uint8_t> bytes = file.CloseToImage();
+
+        if (file.WriteFailed())
+        {
+            return std::unexpected("its file came up short");
+        }
+
+        return bytes;
+    }
+
+    /// <summary>The game path of campaign <paramref name="id"/>'s kept copy, in the save folder.</summary>
+    std::string CopyPath(std::string_view id)
+    {
+        return GamePath(SavePath, id, MCCoopCampaign::CopyExtension);
+    }
+
+    /// <summary>A kept copy read (<see cref="ReadKept"/>): its bytes and its facts.</summary>
+    struct MCKeptCopy
+    {
+        std::vector<uint8_t> Bytes;
+        MCCoopCopy Facts;
+    };
+
+    /// <summary>Why a kept copy wasn't read: none is kept, or what's wrong with the one that is.</summary>
+    struct MCCopyUnread
+    {
+        bool None = false;
+        std::string Reason;
+    };
+
+    /// <summary>
+    /// Campaign <paramref name="id"/>'s kept copy (an id checked: MCIsRandomId), read and checked (ReadCoopImage), and
+    /// its campaign <paramref name="id"/>'s; or why not. Nothing is logged: the caller says what it was.
+    /// </summary>
+    std::expected<MCKeptCopy, MCCopyUnread> ReadKept(std::string_view id)
+    {
+        MCFile file;
+
+        if (const int32_t opened = file.Open(CopyPath(id)); opened != NO_ERR)
+        {
+            return std::unexpected(MCCopyUnread{.None = opened == FILE_NOT_FOUND,
+                                                .Reason = std::format("it doesn't open ({})", CodeText(opened))});
+        }
+
+        const uint32_t size = file.FileSize();
+
+        if (size > MostImage)
+        {
+            return std::unexpected(
+                MCCopyUnread{.Reason = std::format("it's {} bytes, past a co-op save's {}", size, MostImage)});
+        }
+
+        std::vector<uint8_t> bytes(size);
+
+        if (const int32_t read = file.Read(bytes); !std::cmp_equal(read, size))
+        {
+            return std::unexpected(MCCopyUnread{.Reason = std::format("it read short ({} of {} bytes)", read, size)});
+        }
+
+        file.Close();
+        std::expected<MCCoopRead, std::string> read = ReadCoopImage(bytes);
+
+        if (!read.has_value())
+        {
+            return std::unexpected(MCCopyUnread{.Reason = std::move(read.error())});
+        }
+
+        if (read->Facts.Id != id)
+        {
+            return std::unexpected(MCCopyUnread{.Reason = std::format("it holds campaign {}'s save", read->Facts.Id)});
+        }
+
+        return MCKeptCopy{.Bytes = std::move(bytes), .Facts = std::move(read->Facts)};
+    }
+}
+
+void MCCoopEmptyDrop(MCCoopDrop& drop)
+{
+    for (auto& lance : drop)
+    {
+        lance.fill(EmptyDropSlot);
+    }
+}
+
+MCCoopCompany::MCCoopCompany()
+    : WarriorList(std::make_unique<MCLogWarriorList>())
+    , AssignedWarriorList(std::make_unique<MCLogWarriorList>())
+    , MechList(std::make_unique<MCLogMechList>())
+    , VehicleList(std::make_unique<MCLogVehicleList>())
+    , ForceMechList(std::make_unique<MCLogMechList>())
+    , ForceVehicleList(std::make_unique<MCLogVehicleList>())
+    , ComponentInventory(std::make_unique<MCInventoryList>())
+{
+    MCCoopEmptyDrop(DeploySlots);
+}
+
+MCCoopCompany::~MCCoopCompany() = default;
+MCCoopCompany::MCCoopCompany(MCCoopCompany&&) noexcept = default;
+MCCoopCompany& MCCoopCompany::operator=(MCCoopCompany&&) noexcept = default;
+
+void MCCoopCompany::SwapWith(MCLogistics& logistics)
+{
+    std::swap(WarriorList, logistics.WarriorList);
+    std::swap(AssignedWarriorList, logistics.AssignedWarriorList);
+    std::swap(MechList, logistics.MechList);
+    std::swap(VehicleList, logistics.VehicleList);
+    std::swap(ForceMechList, logistics.ForceMechList);
+    std::swap(ForceVehicleList, logistics.ForceVehicleList);
+    std::swap(ComponentInventory, logistics.ComponentInventory);
+    std::swap(DeploySlots, logistics.DeploySlots);
+    std::swap(ResourcePoints, ::ResourcePoints);
+}
+
+std::optional<MCCoopCompany> MCCoopCompany::ReadStart(std::string_view startFile)
+{
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    if (logistics == nullptr)
+    {
+        SDL_Log("Co-op: no logistics to read the start file %.*s with", static_cast<int>(startFile.size()),
+                startFile.data());
+        return std::nullopt;
+    }
+
+    MCCoopCompany start;
+    // As NEW CAMPAIGN reads it (MCMainMenuModel's CampaignStartPieces): not a new campaign's flag, nor a save's force.
+    const int32_t result = LoadCompany(start, *logistics, startFile, StartExtension, false);
+
+    if (result != 0)
+    {
+        SDL_Log("Co-op: the start file %.*s was refused (%d)", static_cast<int>(startFile.size()), startFile.data(),
+                result);
+        return std::nullopt;
+    }
+
+    return start;
+}
+
+std::vector<MCCoopCompany> MCCoopCompany::Deal(MCCoopCompany& start, size_t seats)
+{
+    std::vector<MCCoopCompany> shares(std::max<size_t>(seats, 1));
+    // The running turn: the force mechs with their pilots from turn 0, then each kind after the last.
+    const auto forceMechs = static_cast<size_t>(start.ForceMechList->GetMechCount());
+    DealForce(start, shares);
+    const auto mechCount = [](const MCLogMechList& list) { return list.GetMechCount(); };
+    const auto extractMech = [](MCLogMechList& list, int32_t index) { return list.ExtractMech(index); };
+    const auto addMech = [](MCLogMechList& list, std::shared_ptr<MCLogMech> mech)
+    { list.AddMech(std::move(mech), false); };
+    const auto vehicleCount = [](const MCLogVehicleList& list) { return list.GetVehicleCount(); };
+    const auto extractVehicle = [](MCLogVehicleList& list, int32_t index) { return list.ExtractVehicle(index); };
+    const auto addVehicle = [](MCLogVehicleList& list, std::shared_ptr<MCLogVehicle> vehicle)
+    { list.AddVehicle(std::move(vehicle), false); };
+    size_t turn = DealKind(start, shares, &MCCoopCompany::MechList, forceMechs, mechCount, extractMech, addMech);
+    turn = DealKind(start, shares, &MCCoopCompany::VehicleList, turn, vehicleCount, extractVehicle, addVehicle);
+    turn = DealKind(start, shares, &MCCoopCompany::ForceVehicleList, turn, vehicleCount, extractVehicle, addVehicle);
+    turn = DealKind(
+        start, shares, &MCCoopCompany::WarriorList, turn,
+        [](const MCLogWarriorList& list) { return list.GetWarriorCount(); },
+        [](MCLogWarriorList& list, int32_t index) { return list.ExtractWarrior(index); },
+        [](MCLogWarriorList& list, std::shared_ptr<MCLogWarrior> pilot) { list.AddWarrior(std::move(pilot), false); });
+    turn = DealPilotsWithoutMechs(start, shares, turn);
+    DealComponents(start, shares, turn);
+    SplitPoints(start, shares);
+
+    for (MCCoopCompany& share : shares)
+    {
+        const MCCoopSeatInUse inUse(share);
+
+        if (const std::shared_ptr<MCLogistics> logistics = GlobalLog())
+        {
+            logistics->NumberHoldings();
+        }
+    }
+
+    return shares;
+}
+
+std::expected<std::vector<uint8_t>, std::string> MCCoopCompany::Image()
+{
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    if (logistics == nullptr)
+    {
+        return Refused("no logistics to make a seat's image with");
+    }
+
+    const MCCoopSeatInUse inUse(*this, *logistics);
+    const MCHeldForImage held(*logistics);
+    const std::expected<MCMissionLogisticsBridge::MCSaveParts, int32_t> parts =
+        MCMissionLogisticsBridge::PackSaveGame(SeatImageName);
+
+    if (!parts.has_value())
+    {
+        return Refused(std::format("a seat's save wasn't made ({})", CodeText(parts.error())));
+    }
+
+    std::expected<std::vector<uint8_t>, int32_t> packed =
+        MCMissionLogisticsBridge::PackSaveImage(SeatImageName, parts->Packets);
+
+    if (!packed.has_value())
+    {
+        return Refused(std::format("a seat's save wasn't packed ({})", CodeText(packed.error())));
+    }
+
+    return std::move(*packed);
+}
+
+uint64_t MCCoopCompany::ImagesRead()
+{
+    return TheImagesRead;
+}
+
+std::expected<MCCoopCompany, std::string> MCCoopCompany::FromImage(std::span<const uint8_t> image,
+                                                                   std::string_view results)
+{
+    if (const std::expected<MCSeatFacts, std::string> facts = SeatFacts(image); !facts.has_value())
+    {
+        return Refused(std::format("a seat's image refused: {}", facts.error()));
+    }
+
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    if (logistics == nullptr)
+    {
+        return Refused("no logistics to read a seat's image with");
+    }
+
+    // The shop's lists made again by the load, and the company's own new: counted for the screens' picks.
+    ++TheImagesRead;
+
+    // The load reads a save from the disk: its profiles are the save's packets, which a file in memory gives none of.
+    const std::string readName = NextSeatReadName();
+    const std::string gamePath = GamePath(SavePath, readName, SeatExtension);
+    MCFile file;
+
+    if (const int32_t created = file.Create(gamePath); created != NO_ERR)
+    {
+        return Refused(std::format("{} can't be made to read a seat's image ({})", gamePath, CodeText(created)));
+    }
+
+    const MCDeletedAfter deleted(gamePath);
+    const int32_t written = file.Write(image);
+    file.Close();
+
+    if (!std::cmp_equal(written, image.size()) || file.WriteFailed())
+    {
+        return Refused(
+            std::format("{} came up short ({} of {} bytes of a seat's image)", gamePath, written, image.size()));
+    }
+
+    MCCoopCompany company;
+
+    // As LOAD GAME loads a save: no new campaign, the save's force. With results, as single player's way back from a
+    // won mission loads its start: the time passing, the results applied, the next mission's shop.
+    if (const int32_t result = LoadCompany(company, *logistics, readName, SeatExtension, results.empty(), results);
+        result != 0)
+    {
+        return Refused(std::format("a seat's image ({}) was refused by the load ({})", gamePath, CodeText(result)));
+    }
+
+    CopiesInFileOrder(company);
+    return company;
+}
+
+MCCoopSeatInUse::MCCoopSeatInUse(MCCoopCompany& company, MCOptionalRef<MCLogistics> logistics)
+    : _Company(company)
+    , _Held(logistics.has_value() ? nullptr : GlobalLog())
+    , _Logistics(logistics.has_value() ? logistics : MCOptionalOf(_Held))
+{
+    Assert(_Logistics.has_value(), 0, "Co-op: no logistics to put a seat in");
+
+    if (_Logistics.has_value())
+    {
+        _Company.SwapWith(*_Logistics);
+    }
+}
+
+MCCoopSeatInUse::~MCCoopSeatInUse()
+{
+    if (_Logistics.has_value())
+    {
+        _Company.SwapWith(*_Logistics);
+    }
+}
+
+std::optional<size_t> MCCoopCampaign::Seat(std::string_view key, std::string_view name, uint32_t player)
+{
+    const auto sitDown = [&](size_t seat)
+    {
+        MCCoopSeat& taken = Seats[seat];
+        taken.Key = key;
+        taken.Name = name;
+        taken.Present = true;
+        taken.Player = player;
+        return seat;
+    };
+
+    // One player sits in one seat: seated under this key (none included), the player keeps it; under another, leaves it
+    // first.
+    if (const std::optional<size_t> sitting = SeatOf(player); sitting.has_value())
+    {
+        if (Seats[*sitting].Key == key)
+        {
+            return sitDown(*sitting);
+        }
+
+        Leave(player);
+    }
+
+    // The seat kept for the key, unless another player sits there now.
+    if (!key.empty())
+    {
+        const auto kept = std::ranges::find_if(Seats, [&](const MCCoopSeat& seat)
+                                               { return seat.Key == key && (!seat.Present || seat.Player == player); });
+
+        if (kept != Seats.end())
+        {
+            return sitDown(static_cast<size_t>(kept - Seats.begin()));
+        }
+    }
+
+    // A newcomer: the first seat whose player is away.
+    if (const auto away = std::ranges::find_if(Seats, [](const MCCoopSeat& seat) { return !seat.Present; });
+        away != Seats.end())
+    {
+        return sitDown(static_cast<size_t>(away - Seats.begin()));
+    }
+
+    if (Seats.size() >= MostSeats)
+    {
+        return std::nullopt;
+    }
+
+    OpenSeat(*this);
+    return sitDown(Seats.size() - 1);
+}
+
+bool MCCoopCampaign::KeptFor(std::string_view key, uint32_t player) const
+{
+    return !key.empty() && std::ranges::any_of(Seats, [&](const MCCoopSeat& seat)
+                                               { return seat.Key == key && (!seat.Present || seat.Player == player); });
+}
+
+bool MCCoopCampaign::SeatAt(std::string_view key, std::string_view name, uint32_t player, size_t seat)
+{
+    const bool opens = seat == Seats.size() && Seats.size() < MostSeats;
+
+    if (!opens && (seat >= Seats.size() || Seats[seat].Present))
+    {
+        return false;
+    }
+
+    // One player sits in one seat.
+    Leave(player);
+
+    if (opens)
+    {
+        OpenSeat(*this);
+    }
+
+    MCCoopSeat& taken = Seats[seat];
+    taken.Key = key;
+    taken.Name = name;
+    taken.Present = true;
+    taken.Player = player;
+    return true;
+}
+
+std::optional<size_t> MCCoopCampaign::SeatOf(uint32_t player) const
+{
+    const auto found =
+        std::ranges::find_if(Seats, [&](const MCCoopSeat& seat) { return seat.Present && seat.Player == player; });
+    return found != Seats.end() ? std::optional(static_cast<size_t>(found - Seats.begin())) : std::nullopt;
+}
+
+bool MCCoopCampaign::Leave(uint32_t player)
+{
+    const std::optional<size_t> seat = SeatOf(player);
+
+    if (!seat.has_value())
+    {
+        return false;
+    }
+
+    Seats[*seat].Present = false;
+    return true;
+}
+
+bool MCCoopCampaign::MoveSeat(uint32_t player, size_t seat)
+{
+    const std::optional<size_t> from = SeatOf(player);
+
+    if (!from.has_value() || seat >= Seats.size())
+    {
+        return false;
+    }
+
+    if (*from == seat)
+    {
+        return true;
+    }
+
+    MCCoopSeat& left = Seats[*from];
+    MCCoopSeat& taken = Seats[seat];
+    std::swap(left.Key, taken.Key);
+    std::swap(left.Name, taken.Name);
+    std::swap(left.Present, taken.Present);
+    std::swap(left.Player, taken.Player);
+    return true;
+}
+
+bool MCCoopCampaign::DealStart(std::string_view startFile)
+{
+    const size_t seated = std::min(Seats.size(), MostSeats);
+    // Seat index n's company: the seats taken share one deal; each later seat its share of an n+1 seat deal.
+    std::vector<MCCoopCompany> dealt;
+
+    if (seated > 0)
+    {
+        std::optional<MCCoopCompany> start = MCCoopCompany::ReadStart(startFile);
+
+        if (!start.has_value())
+        {
+            return false;
+        }
+
+        dealt = MCCoopCompany::Deal(*start, seated);
+    }
+
+    for (size_t seat = seated; seat < MostSeats; seat++)
+    {
+        std::optional<MCCoopCompany> start = MCCoopCompany::ReadStart(startFile);
+
+        if (!start.has_value())
+        {
+            return false;
+        }
+
+        dealt.push_back(std::move(MCCoopCompany::Deal(*start, seat + 1)[seat]));
+    }
+
+    if (Id.empty())
+    {
+        Id = MCRandomId();
+    }
+
+    Serial = 0;
+    DealTurn = 0;
+    Planet = CurPlanet;
+    Mission = GlobalLog()->CurrentMission;
+
+    for (size_t seat = 0; seat < seated; seat++)
+    {
+        Seats[seat].Company = std::move(dealt[seat]);
+    }
+
+    Openings.clear();
+    std::ranges::move(dealt | std::views::drop(seated), std::back_inserter(Openings));
+    return true;
+}
+
+std::expected<std::vector<uint8_t>, std::string> MCCoopCampaign::Image()
+{
+    if (!MCIsRandomId(Id))
+    {
+        return Refused("a co-op campaign with no id (never dealt) isn't saved");
+    }
+
+    const size_t companies = Seats.size() + Openings.size();
+
+    if (companies == 0 || companies > MostSeats)
+    {
+        return Refused(std::format("co-op campaign {} holds {} companies: none, or past {}", Id, companies, MostSeats));
+    }
+
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    if (logistics == nullptr)
+    {
+        return Refused(std::format("no logistics to save co-op campaign {} with", Id));
+    }
+
+    // Each image holds the logistics' mission, planet and shop: the campaign's.
+    if (logistics->CurrentMission != Mission || CurPlanet != Planet)
+    {
+        return Refused(std::format("co-op campaign {} is at planet {}'s mission {}, the logistics at {}'s {}", Id,
+                                   Planet, Mission, CurPlanet, logistics->CurrentMission));
+    }
+
+    for (size_t seat = 0; seat < Seats.size(); seat++)
+    {
+        if (!IsSeatKey(Seats[seat].Key))
+        {
+            return Refused(std::format("co-op campaign {}'s seat {} has a key that isn't one", Id, seat));
+        }
+    }
+
+    // The header's packet first, made once the images' digests are known.
+    std::vector<std::vector<uint8_t>> packets(1);
+    std::vector<std::string> digests;
+    std::string refusal;
+    const auto add = [&](MCCoopCompany& company, std::string_view what)
+    {
+        std::expected<std::vector<uint8_t>, std::string> image = company.Image();
+
+        if (!image.has_value())
+        {
+            refusal = std::format("co-op campaign {}'s {}'s image wasn't made: {}", Id, what, image.error());
+            return false;
+        }
+
+        digests.push_back(DigestOf(*image));
+        packets.push_back(std::move(*image));
+        return true;
+    };
+
+    for (size_t seat = 0; seat < Seats.size(); seat++)
+    {
+        if (!add(Seats[seat].Company, std::format("seat {}", seat)))
+        {
+            return Refused(std::move(refusal));
+        }
+    }
+
+    for (size_t opening = 0; opening < Openings.size(); opening++)
+    {
+        if (!add(Openings[opening], std::format("opening {}", opening)))
+        {
+            return Refused(std::move(refusal));
+        }
+    }
+
+    std::expected<std::vector<uint8_t>, std::string> header = HeaderImage(*this, digests);
+
+    if (!header.has_value())
+    {
+        return Refused(std::format("co-op campaign {}'s save: {}", Id, header.error()));
+    }
+
+    packets.front() = std::move(*header);
+    std::expected<std::vector<uint8_t>, std::string> packed = PackCoopFile(packets);
+
+    if (!packed.has_value())
+    {
+        return Refused(std::format("co-op campaign {}'s save: {}", Id, packed.error()));
+    }
+
+    return std::move(*packed);
+}
+
+std::expected<MCCoopCampaign, std::string> MCCoopCampaign::FromImage(std::span<const uint8_t> image)
+{
+    std::expected<MCCoopRead, std::string> read = CheckedRead(image);
+
+    if (!read.has_value())
+    {
+        return std::unexpected(std::move(read.error()));
+    }
+
+    MCCoopCampaign campaign;
+    campaign.Id = read->Facts.Id;
+    campaign.Serial = read->Facts.Serial;
+    campaign.Planet = read->Facts.Planet;
+    campaign.Mission = read->Facts.Mission;
+    campaign.DealTurn = read->DealTurn;
+
+    for (size_t seat = 0; seat < read->Seats.size(); seat++)
+    {
+        std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(read->Seats[seat]);
+
+        if (!company.has_value())
+        {
+            return Refused(
+                std::format("co-op campaign {}'s seat {} didn't read: {}", campaign.Id, seat, company.error()));
+        }
+
+        MCCoopSeat& taken = campaign.Seats.emplace_back();
+        taken.Key = std::move(read->Keys[seat]);
+        taken.Name = std::move(read->Facts.Names[seat]);
+        taken.Company = std::move(*company);
+    }
+
+    for (size_t opening = 0; opening < read->Openings.size(); opening++)
+    {
+        std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(read->Openings[opening]);
+
+        if (!company.has_value())
+        {
+            return Refused(
+                std::format("co-op campaign {}'s opening {} didn't read: {}", campaign.Id, opening, company.error()));
+        }
+
+        campaign.Openings.push_back(std::move(*company));
+    }
+
+    // Every image a save of the campaign's mission and planet (ReadCoopImage), the loads leave the logistics there.
+    if (const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+        logistics == nullptr || logistics->CurrentMission != campaign.Mission || CurPlanet != campaign.Planet)
+    {
+        return Refused(std::format("co-op campaign {} read, the logistics isn't at its planet {}'s mission {}",
+                                   campaign.Id, campaign.Planet, campaign.Mission));
+    }
+
+    return campaign;
+}
+
+std::expected<MCCoopCopy, std::string> MCCoopCampaign::Facts(std::span<const uint8_t> image)
+{
+    return CheckedRead(image).transform([](MCCoopRead&& read) { return std::move(read.Facts); });
+}
+
+bool MCCoopCampaign::Keeps(std::span<const uint8_t> image, std::string_view key)
+{
+    return !key.empty() &&
+           CheckedRead(image)
+               .transform([key](const MCCoopRead& read) { return std::ranges::contains(read.Keys, key); })
+               .value_or(false);
+}
+
+std::expected<std::vector<std::vector<uint8_t>>, std::string> MCCoopCampaign::SeatImages(std::span<const uint8_t> image)
+{
+    return CheckedRead(image).transform([](MCCoopRead&& read) { return std::move(read.Seats); });
+}
+
+namespace
+{
+    /// <summary>
+    /// MCCoopCampaign::KeepCopy's and KeepHostsCopy's: <paramref name="image"/> kept as its campaign's copy, when newer
+    /// than the copy kept unless it's the host's (<paramref name="hosts"/>); with <paramref name="backUp"/>, a copy kept
+    /// that differs written beside it first, as its backup.
+    /// </summary>
+    MCCoopKept KeepImage(std::span<const uint8_t> image, bool hosts, bool backUp)
+    {
+        const std::expected<MCCoopRead, std::string> read = ReadCoopImage(image);
+
+        if (!read.has_value())
+        {
+            SDL_Log("Co-op: a co-op save offered to keep refused: %s", read.error().c_str());
+            return MCCoopKept::Refused;
+        }
+
+        const MCCoopCopy& facts = read->Facts;
+        const std::string gamePath = CopyPath(facts.Id);
+        const auto bytesOf = [](std::span<const uint8_t> bytes)
+        { return std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()); };
+
+        if (const std::expected<MCKeptCopy, MCCopyUnread> kept = ReadKept(facts.Id); kept.has_value())
+        {
+            if ((!hosts && kept->Facts.Serial >= facts.Serial) || std::ranges::equal(kept->Bytes, image))
+            {
+                return MCCoopKept::NotNewer;
+            }
+
+            // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): named by its serial and when it
+            // was written, so two copies at one serial (a campaign played on apart) each keep their own.
+            if (backUp)
+            {
+                const std::string backup =
+                    GamePath(SavePath,
+                             std::format("{}-{}-{}", facts.Id, kept->Facts.Serial, MCCoopCampaign::CopySaved(facts.Id)),
+                             MCCoopCampaign::BackupExtension);
+
+                if (!PutBytesDurably(*MakeDisk(), MCFileSystem::ResolveWrite(backup), bytesOf(kept->Bytes)))
+                {
+                    SDL_Log("Co-op: %s wasn't written: %s, serial %u, stays, the host's save (serial %u) not kept",
+                            backup.c_str(), gamePath.c_str(), kept->Facts.Serial, facts.Serial);
+                    return MCCoopKept::NotWritten;
+                }
+
+                SDL_Log("Co-op: %s, serial %u, backed up as %s: the host's save, serial %u, takes its place",
+                        gamePath.c_str(), kept->Facts.Serial, backup.c_str(), facts.Serial);
+            }
+        }
+        else if (!kept.error().None)
+        {
+            SDL_Log("Co-op: %s refused (%s): the save offered, serial %u, takes its place", gamePath.c_str(),
+                    kept.error().Reason.c_str(), facts.Serial);
+        }
+
+        if (!PutBytesDurably(*MakeDisk(), MCFileSystem::ResolveWrite(gamePath), bytesOf(image)))
+        {
+            SDL_Log("Co-op: %s, serial %u, wasn't written; the copy kept, if any, stays", gamePath.c_str(),
+                    facts.Serial);
+            return MCCoopKept::NotWritten;
+        }
+
+        return MCCoopKept::Kept;
+    }
+}
+
+MCCoopKept MCCoopCampaign::KeepCopy(std::span<const uint8_t> image)
+{
+    return KeepImage(image, false, false);
+}
+
+MCCoopKept MCCoopCampaign::KeepHostsCopy(std::span<const uint8_t> image, bool backUp)
+{
+    return KeepImage(image, true, backUp);
+}
+
+std::expected<std::vector<uint8_t>, std::string> MCCoopCampaign::ReadCopy(std::string_view id)
+{
+    if (!MCIsRandomId(id))
+    {
+        return Refused(
+            std::format("no copy is read for an id that isn't a co-op campaign's ({} characters)", id.size()));
+    }
+
+    std::expected<MCKeptCopy, MCCopyUnread> kept = ReadKept(id);
+
+    if (!kept.has_value())
+    {
+        if (kept.error().None)
+        {
+            return std::unexpected(std::format("no copy of co-op campaign {} is kept", id));
+        }
+
+        return Refused(std::format("{} refused: {}", CopyPath(id), kept.error().Reason));
+    }
+
+    return std::move(kept->Bytes);
+}
+
+std::vector<MCCoopCopy> MCCoopCampaign::Copies()
+{
+    std::vector<MCCoopCopy> copies;
+
+    // (Each name ends with the extension, the pattern's, case ignored.)
+    for (const std::string& name : MCFileSystem::FindFiles(GamePath(SavePath, "*", MCCoopCampaign::CopyExtension)))
+    {
+        const std::string_view id =
+            std::string_view(name).substr(0, name.size() - std::min(name.size(), CopyExtension.size()));
+
+        if (!MCIsRandomId(id))
+        {
+            SDL_Log("Co-op: %s%s isn't named as a co-op campaign's copy (its id): left out", SavePath.c_str(),
+                    name.c_str());
+            continue;
+        }
+
+        std::expected<MCKeptCopy, MCCopyUnread> kept = ReadKept(id);
+
+        if (!kept.has_value())
+        {
+            SDL_Log("Co-op: %s refused: %s", CopyPath(id).c_str(), kept.error().Reason.c_str());
+            continue;
+        }
+
+        // Port-only (the workspace's SPEC-coop.md, "Hosting"): its file's time, the copy's date in HOST GAME.
+        kept->Facts.Saved = CopySaved(id);
+        copies.push_back(std::move(kept->Facts));
+    }
+
+    return copies;
+}
+
+SDL_Time MCCoopCampaign::CopySaved(std::string_view id)
+{
+    std::error_code error;
+    const std::filesystem::path file = MCFileSystem::Resolve(CopyPath(id));
+    const std::filesystem::file_time_type written = std::filesystem::last_write_time(file, error);
+
+    if (error)
+    {
+        SDL_Log("Co-op: %s's time can't be told (%s)", MCFileSystem::ToUtf8(file).c_str(), error.message().c_str());
+        return 0;
+    }
+
+    return MCSaves::TimeOf(written);
+}
+
+bool MCCoopCampaign::DeleteCopy(std::string_view id)
+{
+    if (!MCIsRandomId(id))
+    {
+        SDL_Log("Co-op: no copy is deleted for an id that isn't a co-op campaign's (%zu characters)", id.size());
+        return false;
+    }
+
+    if (!MCFileSystem::RemoveSave(CopyPath(id)))
+    {
+        SDL_Log("Co-op: %s couldn't be deleted", CopyPath(id).c_str());
+        return false;
+    }
+
+    SDL_Log("Co-op: this game's copy of campaign %.*s deleted", static_cast<int>(id.size()), id.data());
+    return true;
+}
+
+std::vector<size_t> MCCoopCampaign::DealRound(std::span<const size_t> finishers, uint32_t dealTurn)
+{
+    std::vector<size_t> round(finishers.begin(), finishers.end());
+    std::ranges::sort(round);
+    const auto [first, last] = std::ranges::unique(round);
+    round.erase(first, last);
+
+    // From the first finisher at or after the turn's seat, on round.
+    const auto from = std::ranges::lower_bound(round, static_cast<size_t>(dealTurn));
+    std::ranges::rotate(round, from);
+    return round;
+}
+
+std::vector<int32_t> MCCoopCampaign::SplitEarnings(int32_t points, std::span<const size_t> finishers, size_t seats,
+                                                   uint32_t dealTurn)
+{
+    std::vector<int32_t> shares(seats, 0);
+    std::vector<size_t> round = DealRound(finishers, dealTurn);
+    std::erase_if(round, [seats](size_t seat) { return seat >= seats; });
+
+    if (round.empty() || points <= 0)
+    {
+        return shares;
+    }
+
+    const auto paid = static_cast<int32_t>(round.size());
+    const int32_t each = points / paid;
+    const int32_t rest = points % paid;
+
+    for (size_t place = 0; place < round.size(); place++)
+    {
+        shares[round[place]] = each + (std::cmp_less(place, rest) ? 1 : 0);
+    }
+
+    return shares;
+}
+
+std::vector<size_t> MCCoopCampaign::DealInTurn(std::span<const size_t> finishers, uint32_t dealTurn, size_t things)
+{
+    const std::vector<size_t> round = DealRound(finishers, dealTurn);
+    std::vector<size_t> dealt;
+
+    if (round.empty())
+    {
+        return dealt;
+    }
+
+    dealt.reserve(things);
+
+    for (size_t thing = 0; thing < things; thing++)
+    {
+        dealt.push_back(round[thing % round.size()]);
+    }
+
+    return dealt;
+}
+
+void MCCoopCampaign::RotateDeal()
+{
+    DealTurn = Seats.empty() ? 0 : static_cast<uint32_t>((DealTurn + 1) % Seats.size());
+}

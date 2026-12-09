@@ -15,6 +15,7 @@
 
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCMechBay.h"
+#include "logistics/MCPlanningActions.h"
 
 #include <RmlUi/Core/Input.h>
 
@@ -210,6 +211,12 @@ public:
     void Leave();
     /// <summary>A frame: the lists read again when the data changed; whether anything shown changed.</summary>
     bool OnFrame();
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a co-op guest's order answered (every
+    /// frame, whichever tab shows): its thing no longer pending; done, what follows it (a 'Mech that joined the force
+    /// into the lab); refused, the refusal's sound and its sentence. Whether anything shown changed.
+    /// </summary>
+    bool Answers();
     /// <summary>A press, release or move of the mouse over the document.</summary>
     void OnMouse(Rml::Event& event);
     /// <summary>A key before RmlUi's: whether it was taken (<paramref name="focus"/> the keys' focus).</summary>
@@ -329,6 +336,36 @@ private:
         bool Gone() const;
     };
 
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): what a pick is, to find it again once a
+    /// co-op seat's state has replaced the lists (MCPlanningActions::Replaced): a unit's key; else its kind of thing, its
+    /// row in its list, its name (a store row's file, a MechWarrior's callsign) or part (and copy).
+    /// </summary>
+    struct MCThingKey
+    {
+        /// <summary>Which of an MCThing's things it was (none: nothing, or a whole force's order).</summary>
+        enum class MCKind : uint8_t
+        {
+            None,
+            Unit,
+            StoreMech,
+            StorePilot,
+            StoreVehicle,
+            Part,
+            Warrior,
+        };
+
+        MCPlace Place = MCPlace::Force;
+        MCKind Kind = MCKind::None;
+        std::optional<MCPlanningActions::MCUnitKey> Unit;
+        /// <summary>Its row in the list its place shows it from (a store's, the spares', the payload's).</summary>
+        size_t Row = 0;
+        /// <summary>A store 'Mech's or vehicle's file, a MechWarrior's callsign.</summary>
+        std::string Name;
+        uint8_t MasterID = 0;
+        uint8_t ItemNum = 0;
+    };
+
     /// <summary>The deal window's: what, its price each (positive), how many at most, and 1998's dialog type.</summary>
     struct MCDeal
     {
@@ -386,6 +423,42 @@ private:
     static MCSeen Seen();
     /// <summary>The lists filled now, from what <see cref="Seen"/> says (the tabs' own changes: once).</summary>
     void Refill();
+    /// <summary>Port-only (the workspace's SPEC-coop.md, "Between missions"): <paramref name="thing"/>'s key.</summary>
+    MCThingKey KeyOf(const MCThing& thing) const;
+    /// <summary>
+    /// Port-only: the thing <paramref name="key"/> was, as the logistics are now: the same unit, MechWarrior or part (by
+    /// its name, nearest its row); one gone, with <paramref name="nearest"/>, the nearest row of its list; else none.
+    /// </summary>
+    std::optional<MCThing> Again(const MCThingKey& key, bool nearest) const;
+    /// <summary>Port-only: whether <paramref name="thing"/> waits on a co-op guest's order out (its card says so).</summary>
+    bool Pending(const MCThing& thing) const;
+    /// <summary>Port-only: <paramref name="thing"/> waits on the order just sent (none: the whole force's).</summary>
+    void Waits(const MCThing& thing);
+    /// <summary>
+    /// Port-only: the picks found again by their keys once a co-op seat's state has replaced the lists under the screen
+    /// (MCPlanningActions::Replaced changed), and their keys kept as the lists stand (Fill's end).
+    /// </summary>
+    void CatchUp();
+    void KeepKeys();
+    /// <summary>
+    /// Port-only: a co-op guest's order out (MCPlanningActions::Waiting): the move refused with its sound, nothing done.
+    /// </summary>
+    static bool Held();
+    /// <summary>
+    /// Port-only: what a planning action did: done here (true); sent to the co-op host (<paramref name="thing"/> shown
+    /// pending until its answer); refused while one is out (its sound). Whether it was done here.
+    /// </summary>
+    template <class T> bool Acted(const MCPlanningActions::MCActed<T>& acted, const MCThing& thing);
+    /// <summary>A co-op guest's REFIT ALL or REFIT FORCE: its question asked first, the answer its one order.</summary>
+    void GuestRefit(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const std::string& heading, bool force);
+    /// <summary>The refit window's text: the price of the store's parts, then what comes off (MCMechBay::PlanRefit's).</summary>
+    std::string RefitQuestion(const MCMechBay::MCRefitPlan& plan, bool force) const;
+    /// <summary>
+    /// 1998's refit question's lines, what the spares didn't mend: a part a line, or the force's a 'Mech a line with its
+    /// parts after its name.
+    /// </summary>
+    std::vector<std::string> MissingLines(const std::vector<MCMechBay::MCRefitDrop>& missing, bool force) const;
+
     /// <summary>The thing a card at <paramref name="place"/> <paramref name="index"/> stands for.</summary>
     std::optional<MCThing> ThingAt(MCPlace place, size_t index) const;
     /// <summary>
@@ -433,13 +506,13 @@ private:
     bool IntoForce(MCLogPart& unit);
     void OutOfForce(MCLogPart& unit);
     /// <summary>A part fitted into the lab's mech, a part taken out to the spares, a MechWarrior boarding or leaving.</summary>
-    void FitPart(MCLogInventoryItem& part);
+    void FitPart(const std::shared_ptr<MCLogInventoryItem>& spare);
     void TakeOutPart(size_t fitted);
     /// <summary>
     /// <paramref name="warrior"/> (a spare) boards <paramref name="mech"/>, the MechWarrior aboard it to the INVENTORY
     /// first; a MechWarrior leaves <paramref name="mech"/> for the INVENTORY; one moves from a 'Mech into another.
     /// </summary>
-    void BoardPilot(MCLogWarrior& warrior, MCLogMech& mech);
+    void BoardPilot(const std::shared_ptr<MCLogWarrior>& warrior, MCLogMech& mech);
     void PilotLeaves(MCLogMech& mech);
     void MovePilot(MCLogMech& from, MCLogMech& to);
     /// <summary>The 'Mech of FORCE card <paramref name="index"/> (none for a vehicle's).</summary>
@@ -480,6 +553,21 @@ private:
     std::vector<MCThing> _StoreThings;
     std::vector<MCThing> _StockThings;
     std::vector<MCThing> _FitThings;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Between missions"): the picks' keys as the lists last stood, the count of
+    /// the lists' replacements they were kept at, and a co-op guest's thing its order out is on (shown pending).
+    /// </summary>
+    std::optional<MCThingKey> _PickedKey;
+    std::optional<MCThingKey> _InvPickedKey;
+    std::optional<MCThingKey> _LabKey;
+    std::optional<MCThingKey> _DealKey;
+    std::optional<MCThingKey> _PendingKey;
+    uint64_t _Replaced = 0;
+    std::optional<MCThing> _Pending;
+    /// <summary>Port-only: the order out is a whole force's (REPAIR FORCE, REFIT FORCE): every force row waits on it.</summary>
+    bool _PendingForce = false;
+    /// <summary>Port-only: a slider of the 'Mech an order is out on, dragged on meanwhile: its last place (Answers sends it).</summary>
+    std::optional<std::pair<MCMechBay::MCKnob, int>> _KnobWanted;
     /// <summary>A refused move's reason under its card, and when it goes.</summary>
     std::optional<MCThing> _WhyThing;
     std::string _WhyText;

@@ -1,0 +1,13 @@
+<rml>
+<head>
+    <title>The co-op pause's banner</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <link type="text/rcss" href="coop_banner.rcss"/>
+</head>
+<!-- Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and marks"): on a co-op guest's game, while
+     the host has paused the mission for everyone, a plate at the top of the battlefield naming the host in their chat
+     colour (iface/MCCoopBanner). Both styles show it, on the battle's own layer; it takes no events. -->
+<body>
+<div class="place"><div id="plate" class="plate"><span id="who" class="who"></span> paused the mission.</div></div>
+</body>
+</rml>

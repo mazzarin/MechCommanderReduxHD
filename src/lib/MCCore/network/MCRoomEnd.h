@@ -31,6 +31,13 @@
 // - A launcher's game (-host, -join) keeps the original's way: its room is the launcher's (the original's message,
 //   whose OK ends the game; the game ends after the results), and it has no REMATCH. Its host's LEAVE tells its guests
 //   as the menus' does, and the game ends once they have left (RunGame waits for it, the window gone).
+// - Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op campaign goes on in the
+//   launcher's session, which can't be left and hosted again. Its host's results offer NEXT MISSION (REPLAY MISSION
+//   after a loss), and neither the host's nor a guest's close by themselves. NEXT MISSION tells the guests (RoomEnds,
+//   GoesOn); each closes its results into its room in the session, and the host's close once every guest's room is
+//   open again (or it left), ReturnWait at most: its room opens again in the session, which takes joins again (a guest
+//   who dropped mid-mission comes back by its launcher), at the campaign's mission, every player seated again by key.
+//   DONE, and LEAVE in the room, end a launcher's game as before.
 
 class MCRoomModel;
 struct MCRoomPicks;
@@ -68,6 +75,12 @@ namespace MCRoomEnd
         /// START: the rematch has started without it. It leaves the session, its REMATCH gone.
         /// </summary>
         Started = 3,
+        /// <summary>
+        /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op host's NEXT
+        /// MISSION: the room goes on in the same session; each guest's results close into its room there. An earlier
+        /// build ignores it.
+        /// </summary>
+        GoesOn = 4,
     };
 
     /// <summary>
@@ -76,6 +89,13 @@ namespace MCRoomEnd
     /// goodbye, kept apart from the screens (MCSessionManager::LeaveAfterGoodbye).
     /// </summary>
     inline constexpr std::chrono::milliseconds LeaveWait{2000};
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): how long a launcher's co-op host, its
+    /// NEXT MISSION told, waits at most on its results for its guests' rooms to open again in the session (each guest's
+    /// results closing and its way back), so that its room's mission and seats reach every game in its room.
+    /// </summary>
+    inline constexpr std::chrono::seconds ReturnWait{15};
 
     /// <summary>The games screen this game's room was reached from, as the room stands now.</summary>
     MCGames GamesOf();
@@ -157,7 +177,8 @@ namespace MCRoomEnd
     /// <summary>
     /// Whether the host's results offer REMATCH: a game the menus took to its room, the room's host, with a guest still in
     /// the session whose build takes it, or (Port-only, Redux HD) an internet game's MCO players to let in again
-    /// (MCMcoSeats::HoldsMcoPlayers).
+    /// (MCMcoSeats::HoldsMcoPlayers). Port-only (the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op
+    /// host's, its NEXT MISSION in the same session, with its guests or none.
     /// </summary>
     bool OffersRematch();
 
@@ -172,9 +193,19 @@ namespace MCRoomEnd
     /// The results' REMATCH. Port-only (Redux HD; SPEC-rematch.md), for every player (<see cref="OffersRematchAll"/>):
     /// the choice told to everyone, and the results close into the room once this game is in the room's next session.
     /// Otherwise, the host's: the room is told, and once its guests have left (<see cref="LeaveWait"/> at most) the
-    /// results close and the room is hosted again (<see cref="AfterMatch"/>).
+    /// results close and the room is hosted again (<see cref="AfterMatch"/>). Port-only (the workspace's SPEC-coop.md,
+    /// "After the mission"): a launcher's co-op host's NEXT MISSION: its guests told (<see cref="MCHow::GoesOn"/>), and
+    /// once each has its room open again (<see cref="RoomOpenedBy"/>) or has left, <see cref="ReturnWait"/> at most, the
+    /// results close into the room in the same session.
     /// </summary>
     void Rematch();
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"), the host: guest
+    /// <paramref name="playerId"/>'s room has opened (its MCMPMessageType::SeatsInPlace): a launcher's co-op host's NEXT
+    /// MISSION waits for it no longer, and its game is told the campaign's seats again.
+    /// </summary>
+    void RoomOpenedBy(uint32_t playerId);
 
     /// <summary>
     /// Port-only (Redux HD; SPEC-rematch.md): the results' DONE in a match: in one offering REMATCH for every player, the
@@ -295,7 +326,10 @@ namespace MCRoomEnd
     /// The match's scenario has ended (MCMission::EndScenario, logistics' main menu up): a game the menus took to its
     /// room goes back to its games screen, or its rematch's room (the host hosting it again, a guest joining it).
     /// </summary>
-    /// <returns>Whether it took it; false: the original's way (a launcher's game ends).</returns>
+    /// <returns>
+    /// Whether it took it; false: the original's way (a launcher's game ends). Port-only (the workspace's SPEC-coop.md,
+    /// "After the mission"): a launcher's co-op game on its host's NEXT MISSION is taken to its room in the same session.
+    /// </returns>
     bool AfterMatch();
 
     /// <summary>Whether <see cref="AfterMatch"/> would take the game on now (doing nothing).</summary>

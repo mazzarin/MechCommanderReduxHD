@@ -116,6 +116,21 @@ public:
         }
     }
 
+    /// <summary>
+    /// Bound value <paramref name="value"/> (bound as <paramref name="name"/>) set to <paramref name="now"/>, its views
+    /// told only when it differs.
+    /// </summary>
+    template <typename T> void Keep(const std::string& name, T& value, T now)
+    {
+        if (value == now)
+        {
+            return;
+        }
+
+        value = std::move(now);
+        Changed(name);
+    }
+
     /// <summary>Everything bound changed.</summary>
     void Changed()
     {

@@ -313,13 +313,7 @@ auto MCLogistics::NumberPilots() const -> void
 
 auto MCLogistics::ShiftPilots(int32_t from, int32_t amount) const -> void
 {
-    for (const std::shared_ptr<MCLogMech>& mech : ForceMechList->Mechs)
-    {
-        if (from <= mech->PilotIndex)
-        {
-            mech->PilotIndex += amount;
-        }
-    }
+    ForceMechList->ShiftPilots(from, amount);
 }
 
 auto MCLogistics::RequiredAssigned() const -> bool

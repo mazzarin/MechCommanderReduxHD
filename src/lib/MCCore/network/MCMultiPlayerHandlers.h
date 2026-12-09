@@ -81,6 +81,57 @@ void HandleAppMoreUnitsCriticalHits(uint32_t fromID, std::span<const uint8_t> ms
 /// (MCMPMessageType::MoreUnitsTurretUpdate) at the mover it names; older updates are dropped.
 /// </summary>
 void HandleAppMoreUnitsTurretUpdate(uint32_t fromID, std::span<const uint8_t> msg);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): a co-op guest makes the host's script effects
+/// (MCMPMessageType::CoopEffects) in their order; a malformed message, or one outside a co-op guest's mission, is
+/// dropped.
+/// </summary>
+void HandleAppCoopEffects(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op guest compares the host's digest with its own
+/// game and asks for the units, or objectives, that differed in two digests running (MCMPMessageType::CoopDigest).
+/// </summary>
+void HandleAppCoopDigest(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>
+/// Port-only (Redux HD): a co-op host resends a guest the units it asks for, and the objectives to every guest
+/// (MCMPMessageType::CoopDrift).
+/// </summary>
+void HandleAppCoopDrift(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>Port-only (Redux HD): a co-op guest takes the host's units' states (MCMPMessageType::CoopUnits).</summary>
+void HandleAppCoopUnits(uint32_t fromID, std::span<const uint8_t> msg);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a co-op player's drop, its tons in the
+/// players' one pool (MCMPMessageType::CoopDrop). A player whose drop changed is no longer ready for battle.
+/// </summary>
+void HandleAppCoopDrop(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op host takes a guest's ask for its
+/// seat (MCMPMessageType::CoopSeat).
+/// </summary>
+void HandleAppCoopSeat(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>Port-only (Redux HD): a co-op guest takes the host's seat table (MCMPMessageType::CoopSeats).</summary>
+void HandleAppCoopSeats(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>
+/// Port-only (Redux HD): a piece of a co-op save (MCMPMessageType::CoopSave): the host's to a guest, or a guest's newer
+/// copy to the host.
+/// </summary>
+void HandleAppCoopSave(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>Port-only (Redux HD): a co-op host takes a guest's logistics operation (MCMPMessageType::CoopOrder).</summary>
+void HandleAppCoopOrder(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>Port-only (Redux HD): a co-op guest takes a piece of a seat's state (MCMPMessageType::CoopSeatState).</summary>
+void HandleAppCoopSeatState(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and marks"): a co-op guest takes its host's
+/// pause, or its end (MCMPMessageType::CoopPause); one outside a co-op guest's mission is dropped.
+/// </summary>
+void HandleAppCoopPause(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>
+/// Port-only (Redux HD): a co-op player's mark (MCMPMessageType::CoopMark) on this game's minimap; one off the map, from
+/// a player with no seat, or outside a co-op mission, is dropped.
+/// </summary>
+void HandleAppCoopMark(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Sets each rostered turret's target from the server's turret update (drops out-of-order updates).</summary>
 void HandleAppTurretUpdate(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Hands each mover its weapon-fire chunks from the server's update.</summary>

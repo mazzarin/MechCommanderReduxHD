@@ -69,6 +69,8 @@ namespace
     constexpr std::string_view SomeHost = "the host";
     constexpr std::string_view LanLine = "On this network";
     constexpr std::string_view OnMissionFormat = "{}, on {}";
+    /// <summary>Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op room's campaign's line.</summary>
+    constexpr std::string_view CoopCampaignFormat = "Co-op: {}";
     constexpr std::string_view NeedsFormat = "Needs version {}";
     constexpr std::string_view YouHaveFormat = "You have {}.";
     constexpr std::string_view GameNameFormat = "{}'s game";
@@ -313,14 +315,20 @@ void MCHostWindow::SetChoices(const MCHost& host)
     }
 }
 
+std::string MCHostWindow::OfferedName(std::string_view player)
+{
+    return std::format(GameNameFormat, player.empty() ? NoPlayerName : player);
+}
+
+std::string MCHostWindow::HostedName(std::string_view typed)
+{
+    return std::string(typed.empty() ? NoGameName : typed);
+}
+
 void MCHostWindow::PressHost()
 {
     MCHost host = Choices();
-
-    if (host.GameName.empty())
-    {
-        host.GameName = NoGameName;
-    }
+    host.GameName = HostedName(host.GameName);
 
     if (Hosting)
     {
@@ -636,6 +644,11 @@ void MCGamesScreen::OnHide()
         CallOff();
     }
 
+    // Port-only (the workspace's SPEC-coop.md, "Hosting"): another screen's host not begun goes with the screen, and
+    // its work once the room is up with it (a later join's room isn't its).
+    _HostAhead.reset();
+    _RoomUp = nullptr;
+
     if (_HostWindow)
     {
         _HostWindow->Hide();
@@ -690,6 +703,13 @@ void MCGamesScreen::OnFrame()
     {
         _MapsRevision = maps.Revision();
         ShowPick();
+    }
+
+    // Port-only (the workspace's SPEC-coop.md, "Hosting"): another screen's internet host, its wait's change once the
+    // one that showed this screen is over.
+    if (_HostAhead.has_value() && !MCScreenChange::Running())
+    {
+        BeginHost(*std::exchange(_HostAhead, std::nullopt));
     }
 
     if (_Join.Pending())
@@ -992,9 +1012,17 @@ void MCGamesScreen::ShowPick()
             }
         }
 
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op room's campaign and the mission it
+        // stands before, where a match's battle names its map.
+        if (game->Coop.has_value())
+        {
+            lines.push_back({std::format(CoopCampaignFormat, game->Coop->Campaign)});
+            lines.push_back({MCMainMenuModel::Stands(game->Coop->Operation, game->Coop->Mission)});
+        }
+
         if (game->InBattle)
         {
-            lines.push_back({game->Mission.empty()
+            lines.push_back({game->Mission.empty() || game->Coop.has_value()
                                  ? game->NowText()
                                  : std::format(OnMissionFormat, game->NowText(), ShownMap(game->Mission))});
         }
@@ -1297,10 +1325,31 @@ void MCGamesScreen::PressHost()
             _Where);
     }
 
-    _HostWindow->OpenWith(std::format(GameNameFormat, _PlayerName.empty() ? NoPlayerName : _PlayerName));
+    _HostWindow->OpenWith(MCHostWindow::OfferedName(_PlayerName));
 }
 
 void MCGamesScreen::Host(const MCHostWindow::MCHost& host)
+{
+    _HostAhead.reset();
+    _RoomUp = nullptr;
+    BeginHost(host);
+}
+
+void MCGamesScreen::HostFor(const MCHostWindow::MCHost& host, std::function<void()> roomUp)
+{
+    _RoomUp = std::move(roomUp);
+
+    if (_Where == MCGamesWhere::Internet && MCScreenChange::Running())
+    {
+        _HostAhead = host;
+        return;
+    }
+
+    _HostAhead.reset();
+    BeginHost(host);
+}
+
+void MCGamesScreen::BeginHost(const MCHostWindow::MCHost& host)
 {
     if (_HostWindow)
     {
@@ -1320,9 +1369,16 @@ void MCGamesScreen::Host(const MCHostWindow::MCHost& host)
 void MCGamesScreen::Begin(MCGameJoin::MCAsk ask)
 {
     _Entered = false;
+    const bool hosting = ask.Hosting;
 
     if (!_Join.Begin(std::move(ask)))
     {
+        // Port-only (the workspace's SPEC-coop.md, "Hosting"): a host refused, its work once the room is up goes too.
+        if (hosting)
+        {
+            _RoomUp = nullptr;
+        }
+
         SayRefusal();
         return;
     }
@@ -1421,19 +1477,32 @@ void MCGamesScreen::Ended(MCGameJoin::MCEnd end)
 
             // The room set up at once (what the host says next lands in it); shown once the list is dark, by the join's
             // change, or with none (no display, a LAN game) through a change of its own.
+            // Port-only (the workspace's SPEC-coop.md, "Hosting"): another screen's host's work once the room is set
+            // up (taken first: the room's set-up hides this screen).
+            const std::function<void()> roomUp = std::exchange(_RoomUp, nullptr);
+
             if (MCScreenChange::Name() == JoiningChange && MCScreenChange::Running())
             {
                 MCMenuScreens::PrepareRoom();
                 _Entered = true;
-                return;
+            }
+            else
+            {
+                MCRmlDialogs::Close();
+                MCMenuScreens::OpenRoom("room");
             }
 
-            MCRmlDialogs::Close();
-            MCMenuScreens::OpenRoom("room");
+            if (roomUp != nullptr)
+            {
+                roomUp();
+            }
+
             return;
         }
         case MCGameJoin::MCEnd::Refused:
         {
+            _RoomUp = nullptr;
+
             // The change the join ran in called off, the list staying up, then why said over it.
             if (MCScreenChange::Name() == JoiningChange && MCScreenChange::Running())
             {
@@ -1542,6 +1611,10 @@ void MCGamesScreen::CallOff()
     {
         return;
     }
+
+    // Port-only (the workspace's SPEC-coop.md, "Hosting"): another screen's host called off with it.
+    _HostAhead.reset();
+    _RoomUp = nullptr;
 
     if (_Join.Pending())
     {

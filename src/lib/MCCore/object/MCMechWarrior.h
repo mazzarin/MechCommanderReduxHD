@@ -37,6 +37,22 @@ enum class MCOrderState : int8_t
     Count
 };
 
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): where a withdrawing unit stands to its way out
+/// (<see cref="MCMechWarrior::AtWithdrawExit"/>).
+/// </summary>
+enum class MCWithdrawExit : uint8_t
+{
+    /// <summary>Its route runs on: not there yet.</summary>
+    None,
+    /// <summary>No enemy within its route's range to flee: out of the fight.</summary>
+    Clear,
+    /// <summary>
+    /// Its route ends just ahead, at the map's edge or ground it can't cross, an enemy within its range.
+    /// </summary>
+    Cornered,
+};
+
 /// <summary>An attacker a pilot remembers: who, and when it last attacked.</summary>
 struct MCAttackerRec
 {
@@ -97,6 +113,20 @@ public:
         RadioMessage(std::to_underlying(type), propogateIfMultiplayer);
     }
 
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "In the mission": voice lines are the same on every screen):
+    /// plays a co-op script's line <paramref name="messageId"/> on this game, whoever's command the pilot is under
+    /// (skipping repeats too soon after the last, as <see cref="RadioMessage(int32_t, int)"/> does).
+    /// </summary>
+    void ScriptedRadioMessage(int32_t messageId);
+    /// <summary>
+    /// Whether the pilot may say radio message <paramref name="messageId"/> at all: a message there is, a radio, in the
+    /// fight, the mission running.
+    /// </summary>
+    bool MaySpeak(int32_t messageId) const;
+    /// <summary>Plays radio message <paramref name="messageId"/> on this game, skipping repeats too soon after the last.</summary>
+    void PlayRadioLine(int32_t messageId);
+
     /// <summary>The aggressiveness; halfway to 100 while on a combat order when <paramref name="current"/>.</summary>
     int32_t GetAggressiveness(int current) const;
     /// <summary>Queues a player order (0; 2 when full); starts it when it is the only one.</summary>
@@ -149,6 +179,11 @@ public:
     int32_t SetAttackTarget(std::shared_ptr<MCGameObject> object);
     /// <summary>The last target while it stays worth shooting; else clears it (and a combat order).</summary>
     std::shared_ptr<MCGameObject> GetLastTarget();
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's "Same battle" notes): the last target as <see cref="GetLastTarget"/> gives
+    /// it, changing nothing: one no longer worth shooting is null here and stays the pilot's for its brain to forget.
+    /// </summary>
+    std::shared_ptr<MCGameObject> PeekLastTarget() const;
     /// <summary>
     /// Sets the last target (moving the vehicle's attacker count to it when the vehicle belongs to a player), and
     /// whether a disabled target still counts (<paramref name="obliterate"/>) and to conserve ammo.
@@ -220,6 +255,28 @@ public:
     int32_t CombatDecisionTree();
     /// <summary>A point away from the enemy, walking the escape vector until off the map or blocked.</summary>
     MCVector3D CalcWithdrawGoal(float withdrawRange) const;
+    /// <summary>
+    /// The way away from the enemy's units within <paramref name="withdrawRange"/> (m) of this pilot's unit
+    /// (MCTeam::CalcEscapeVector, the other side's), normalized; none (all 0) with no enemy that near.
+    /// </summary>
+    MCVector3D CalcEscapeVector(float withdrawRange) const;
+    /// <summary>How far from the enemy a withdrawal's route runs (m): its order's and its moves'.</summary>
+    static constexpr float WithdrawRange = 1000.0f;
+    /// <summary>A pilot's <see cref="Status"/> once its unit has withdrawn (<see cref="HandleOwnVehicleWithdrawn"/>).</summary>
+    static constexpr int32_t WithdrawnStatus = 2;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script": a withdrawal counts by the mission's exits,
+    /// whatever any player's view shows): how near the end of its route a withdrawing unit has reached its way out, in
+    /// world units (about three tiles), as bertbargo1-YES's MechCommanderCoop's extraction point.
+    /// </summary>
+    static constexpr float WithdrawExitRadius = 400.0f;
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-coop.md, "The script"): whether this pilot's unit stands at its way out, a
+    /// withdrawal's route from here (<see cref="CalcWithdrawGoal"/>) ending within <see cref="WithdrawExitRadius"/>:
+    /// clear of the fight, no enemy within <see cref="WithdrawRange"/> to flee; or cornered, the map's edge or ground
+    /// it can't cross just ahead. Past the map's edge it has left already (MCMover::SetPosition).
+    /// </summary>
+    MCWithdrawExit AtWithdrawExit() const;
     /// <summary>Whether the vehicle is on, or its path crosses, a blown bridge.</summary>
     int MovingOverBlownBridge();
     /// <summary>Times out moves, reroutes around gates and blown bridges, and keeps attack moves in range.</summary>

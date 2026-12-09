@@ -62,6 +62,11 @@ struct MCInternetListing
         std::string Version;
         /// <summary>How long it has been in battle; none while it's open.</summary>
         std::optional<int64_t> BattleSeconds;
+        /// <summary>
+        /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op room's campaign and mission as its
+        /// host said them; none in a match (and from a host whose build has no co-op).
+        /// </summary>
+        std::optional<MCCoopListing> Coop;
 
         bool operator==(const Game&) const = default;
     };

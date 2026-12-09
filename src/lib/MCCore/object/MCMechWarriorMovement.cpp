@@ -917,20 +917,22 @@ auto MCMechWarrior::MoveGoesOnPast(const MCMovePath& path) const -> bool
     return GetNextWayPoint(nextPoint, 0) != 0;
 }
 
-auto MCMechWarrior::CalcWithdrawGoal(float withdrawRange) const -> MCVector3D
+auto MCMechWarrior::CalcEscapeVector(float withdrawRange) const -> MCVector3D
 {
     const auto mover = std::static_pointer_cast<MCMover>(LockObject(Vehicle));
-    MCVector3D escapeVector;
 
     if (Team.lock() == InnerSphereTeam() || Team.lock() == AlliedTeam())
     {
-        escapeVector = ClanTeam()->CalcEscapeVector(*mover, withdrawRange);
-    }
-    else
-    {
-        escapeVector = InnerSphereTeam()->CalcEscapeVector(*mover, withdrawRange);
+        return ClanTeam()->CalcEscapeVector(*mover, withdrawRange);
     }
 
+    return InnerSphereTeam()->CalcEscapeVector(*mover, withdrawRange);
+}
+
+auto MCMechWarrior::CalcWithdrawGoal(float withdrawRange) const -> MCVector3D
+{
+    const auto mover = std::static_pointer_cast<MCMover>(LockObject(Vehicle));
+    MCVector3D escapeVector = CalcEscapeVector(withdrawRange);
     Assert(mover != nullptr, 0, " Warrior has NULL Vehicle ");
 
     if (std::sqrt(escapeVector.Z * escapeVector.Z + escapeVector.Y * escapeVector.Y +
@@ -991,6 +993,25 @@ auto MCMechWarrior::CalcWithdrawGoal(float withdrawRange) const -> MCVector3D
     }
 
     return goal;
+}
+
+auto MCMechWarrior::AtWithdrawExit() const -> MCWithdrawExit
+{
+    const auto mover = std::static_pointer_cast<MCMover>(LockObject(Vehicle));
+
+    if (mover == nullptr)
+    {
+        return MCWithdrawExit::None;
+    }
+
+    // No enemy near to flee: its route ends where it stands (CalcWithdrawGoal).
+    if (const MCVector3D away = CalcEscapeVector(WithdrawRange); away.X == 0.0f && away.Y == 0.0f && away.Z == 0.0f)
+    {
+        return MCWithdrawExit::Clear;
+    }
+
+    const MCVector3D offset = CalcWithdrawGoal(WithdrawRange) - mover->GetPosition();
+    return std::hypot(offset.X, offset.Y) <= WithdrawExitRadius ? MCWithdrawExit::Cornered : MCWithdrawExit::None;
 }
 
 auto MCMechWarrior::MovingOverBlownBridge() -> int
@@ -1330,7 +1351,7 @@ auto MCMechWarrior::MovementDecisionTree() -> int
 
         if (code == MCTacticalOrderCode::Withdraw)
         {
-            MCVector3D goal = CalcWithdrawGoal(1000.0f);
+            MCVector3D goal = CalcWithdrawGoal(WithdrawRange);
             SetMoveGoal(0, goal, nullptr);
             RequestMovePath(CurTacOrder.SelectionIndex, 0x101, 5);
             return 1;
