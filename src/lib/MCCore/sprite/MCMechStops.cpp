@@ -5,6 +5,8 @@
 #include "platform/MCFrameLog.h"
 #include "sprite/MCHdArt.h"
 #include "sprite/MCMechStopsKnown.h"
+#include "sprite/MCMechFeetKnown.h"
+#include "sprite/MCMechStridesKnown.h"
 #include "sprite/MCPackRecords.h"
 #include "sprite/MCShape.h"
 #include "sprite/MCSpriteManager.h"
@@ -1098,6 +1100,68 @@ auto MCPrepareStops(std::span<const std::shared_ptr<MCSpriteTree>> trees, std::s
 auto MCKnownStopsTable() -> std::span<const MCKnownStops>
 {
     return MCMechStopsKnown();
+}
+
+auto MCKnownStridesTable() -> std::span<const MCKnownStrides>
+{
+    return MCMechStridesKnown();
+}
+
+auto MCDrawnStrideMetres(MCSpriteTree& tree, int32_t gesture) -> std::optional<float>
+{
+    if (gesture != MCStopGesture::Walk && gesture != MCStopGesture::Run)
+    {
+        return std::nullopt;
+    }
+
+    MCPrepareStops(tree);
+
+    if (!tree.StopsLookedUpBy.has_value())
+    {
+        return std::nullopt;
+    }
+
+    const auto known = std::ranges::find(MCKnownStridesTable(), *tree.StopsLookedUpBy, &MCKnownStrides::ArtHash);
+
+    if (known == MCKnownStridesTable().end())
+    {
+        return std::nullopt;
+    }
+
+    const float metres = gesture == MCStopGesture::Walk ? known->WalkMetres : known->RunMetres;
+    return metres > 0.0f ? std::optional(metres) : std::nullopt;
+}
+
+auto MCKnownFeetTable() -> std::span<const MCKnownFoot>
+{
+    return MCMechFeetKnown();
+}
+
+auto MCKnownFootSpot(MCSpriteTree& tree, int32_t gesture, int32_t foot, int32_t frame)
+    -> MCOptionalRef<const MCKnownFoot>
+{
+    if (gesture != MCStopGesture::Walk && gesture != MCStopGesture::Run)
+    {
+        return std::nullopt;
+    }
+
+    MCPrepareStops(tree);
+
+    if (!tree.StopsLookedUpBy.has_value())
+    {
+        return std::nullopt;
+    }
+
+    for (const MCKnownFoot& known : MCKnownFeetTable())
+    {
+        if (known.ArtHash == *tree.StopsLookedUpBy && known.Gesture == gesture && known.Foot == foot &&
+            known.Frame == frame)
+        {
+            return known;
+        }
+    }
+
+    return std::nullopt;
 }
 
 auto MCFindKnownStops(uint64_t artHash) -> MCOptionalRef<const MCKnownStops>

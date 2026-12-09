@@ -1,0 +1,512 @@
+#include "stdafx.h"
+#include "MCTest.h"
+#include "MCTestGuest.h"
+#include "ScreenInput.h"
+#include "TestGame.h"
+#include "iface/MCInterfaceTypes.h"
+#include "linkup/MCSessionManager.h"
+#include "logistics/MCCampaignClassic.h"
+#include "logistics/MCCampaignMenu.h"
+#include "logistics/MCMainMenuModel.h"
+#include "logistics/MCRoomClassic.h"
+#include "logistics/MCRoomScreen.h"
+#include "logistics/MCUnitLimits.h"
+#include "main/MCLogistics.h"
+#include "network/MCMultiPlayer.h"
+#include "platform/MCDisplay.h"
+#include "platform/MCInput.h"
+#include "platform/MCRenderer.h"
+#include "sprite/MCHdArt.h"
+#include "ui/MCRmlClassic.h"
+#include "ui/MCRmlFlow.h"
+#include "ui/MCRmlLayer.h"
+#include "ui/MCRmlMenus.h"
+
+#include <RmlUi/Core/Context.h>
+
+#include <charconv>
+#include <fstream>
+
+// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the CLASSIC screens drawn as release 12 (0.7.3) drew them,
+// driven through release 12's own test steps (its SessionScreenTests' and FrameHashTests'), at any window.
+
+using namespace MCScreenInput;
+using MCTestGuest::Guest;
+using MCTestGuest::Settle;
+using MCTestGuest::SettleUntil;
+
+namespace
+{
+    /// <summary>The CLASSIC room's test's host address (its own port, so it runs beside the others).</summary>
+    constexpr std::string_view ClassicRoomAddress = "127.0.0.1:29121";
+    /// <summary>The remade room's test's host address under CLASSIC (its own port too).</summary>
+    constexpr std::string_view RemadeRoomAddress = "127.0.0.1:29123";
+    /// <summary>The remade room's document, and a picture of the remade screens', of a map and of 1998's.</summary>
+    constexpr std::string_view RemadeRoomDocument = "room.rml";
+    constexpr std::string_view RemadePicture = "art/main_menu.png";
+    constexpr std::string_view MapPicture = "map:mis0101";
+    constexpr std::string_view Picture1998 = "art:logart/lsrupm00";
+    /// <summary>The window a shot is taken at when --window doesn't say.</summary>
+    constexpr int32_t DefaultWidth = 1920;
+    constexpr int32_t DefaultHeight = 1080;
+    /// <summary>
+    /// A frame's time, and the frames a drag takes to move (RmlUi's drag starts once the mouse moves): the room's, and
+    /// release 12's logistics test's (its Drag's eight steps).
+    /// </summary>
+    constexpr float Frame = 1.0f / 15.0f;
+    constexpr int32_t DragFrames = 4;
+    constexpr int32_t LogisticsDragFrames = 8;
+    /// <summary>The frames release 12's logistics test settled each step for.</summary>
+    constexpr int32_t LogisticsSettleFrames = 30;
+    /// <summary>
+    /// Half the slide between pages (release 12's quarter-second Transition), and how long a settle waits at most for
+    /// one to end, in SDL's milliseconds (the pages' clock).
+    /// </summary>
+    constexpr uint64_t HalfSlideMs = 125;
+    constexpr uint64_t MostSlideWaitMs = 2000;
+    /// <summary>Release 12's test's points and store stock to buy with.</summary>
+    constexpr int32_t EnoughPoints = 100000;
+    constexpr int32_t StockEach = 2;
+    constexpr uint8_t LeftButton = 1;
+    /// <summary>SDL's ticks in a second, as the menus' clock reads them.</summary>
+    constexpr double NanosecondsPerSecond = 1e9;
+
+    /// <summary>The menus' window in pixels.</summary>
+    std::pair<int32_t, int32_t> WindowPixels()
+    {
+        const Rml::Vector2i size = MCRmlFlow::Menus().Menus().Context().GetDimensions();
+        return {size.x, size.y};
+    }
+
+    /// <summary>A point of CLASSIC's 640x480 stage, the middle of its pixel, in the window's pixels.</summary>
+    std::pair<float, float> OnStage(int32_t x, int32_t y)
+    {
+        const auto [width, height] = WindowPixels();
+        const MCRmlClassic::MCView view = MCRmlClassic::ViewOf(width, height);
+        return {static_cast<float>(view.X) + (static_cast<float>(x) + 0.5f) * static_cast<float>(view.Width) /
+                                                 static_cast<float>(MCRmlClassic::ScreenWidth),
+                static_cast<float>(view.Y) + (static_cast<float>(y) + 0.5f) * static_cast<float>(view.Height) /
+                                                 static_cast<float>(MCRmlClassic::ScreenHeight)};
+    }
+
+    void StageMove(int32_t x, int32_t y)
+    {
+        const auto [px, py] = OnStage(x, y);
+        PixelMove(px, py, Frame);
+    }
+
+    void StageClick(int32_t x, int32_t y)
+    {
+        const auto [px, py] = OnStage(x, y);
+        PixelMove(px, py, Frame);
+        PixelButton(LeftButton, true, px, py, Frame);
+        PixelButton(LeftButton, false, px, py, Frame);
+    }
+
+    /// <summary>Whether CLASSIC's campaign page shows a slide between pages.</summary>
+    bool Sliding()
+    {
+        const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
+
+        if (!screen.has_value())
+        {
+            return false;
+        }
+
+        const MCOptionalRef<MCCampaignClassic> classic = screen->get().Classic();
+        return classic.has_value() && classic->get().Sliding();
+    }
+
+    /// <summary>Frames run until <paramref name="done"/> or <paramref name="most"/> milliseconds have gone.</summary>
+    void RunFramesFor(uint64_t most, const std::function<bool()>& done)
+    {
+        const uint64_t start = SDL_GetTicks();
+
+        while (!done() && SDL_GetTicks() - start < most)
+        {
+            MCTestGame::RunFrame(Frame);
+        }
+    }
+
+    /// <summary>A drag on the stage in <paramref name="steps"/> moves, each at a stage pixel, as release 12's test's Drag.</summary>
+    void StageDrag(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t steps = DragFrames)
+    {
+        const auto [ax, ay] = OnStage(x0, y0);
+        PixelMove(ax, ay, Frame);
+        PixelButton(LeftButton, true, ax, ay, Frame);
+
+        for (int32_t step = 1; step <= steps; ++step)
+        {
+            StageMove(x0 + (x1 - x0) * step / steps, y0 + (y1 - y0) * step / steps);
+        }
+
+        const auto [bx, by] = OnStage(x1, y1);
+        PixelButton(LeftButton, false, bx, by, Frame);
+    }
+
+    /// <summary>
+    /// The window set to --window WxH (1920x1080 without), HD art from --hd-pack (none without), as release 12's
+    /// reference shots were taken.
+    /// </summary>
+    void SetWindowAndArt()
+    {
+        int32_t width = DefaultWidth;
+        int32_t height = DefaultHeight;
+
+        if (const std::optional<std::string_view> window = MCTest::Option("window"); window.has_value())
+        {
+            const size_t x = window->find('x');
+            std::from_chars(window->data(), window->data() + x, width);
+            std::from_chars(window->data() + x + 1, window->data() + window->size(), height);
+        }
+
+        REQUIRE(SDL_SetWindowSize(&MCInput::Display()->Window(), width, height));
+        SDL_SyncWindow(&MCInput::Display()->Window());
+        const std::optional<std::string_view> pack = MCTest::Option("hd-pack");
+        GHdArt = pack.has_value() ? 1 : 0;
+        MCHdArt::SetPackFolder(pack.has_value() ? std::filesystem::absolute(std::filesystem::path(*pack))
+                                                : std::filesystem::path());
+        GlobalLog()->AttachHdArt();
+        // The menus' art as HD ART and the window choose it (MCRmlFlow::Menus reads both).
+        MCRmlFlow::Menus();
+    }
+
+    /// <summary>--classic-shots &lt;folder&gt;: the window as shown saved there as <paramref name="name"/>.png.</summary>
+    void Shoot(const std::string& name)
+    {
+        const std::optional<std::string_view> folder = MCTest::Option("classic-shots");
+
+        if (!folder.has_value())
+        {
+            return;
+        }
+
+        const std::filesystem::path path(*folder);
+        std::filesystem::create_directories(path);
+        CHECK(MCTestGame::SaveWholeWindow(path / (name + ".png")));
+    }
+}
+
+/// <summary>
+/// Port-only (CLASSIC; you, 8 Dec: "I could see the session lobby staying modern no matter what"): under INTERFACE STYLE
+/// CLASSIC the room is the remade one. At the tests' 640x480 window, where release 12 drew its 1998 pictures, the menus
+/// draw 1998's pictures as it did, and the remade screens' own pictures and the maps HD with HD ART on.
+/// </summary>
+TEST_CASE_ISOLATED("game: under CLASSIC the room is the remade one, its own pictures HD at a 640x480 window")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    REQUIRE(MCTestGame::StartLogistics());
+    GHdArt = 1;
+    // The menus' art as HD ART and the window choose it (MCRmlFlow::Menus reads both).
+    MCRmlFlow::Menus();
+    const MCRmlArt::MCHd hd = MCRmlMenus::Running()->get().Hd();
+    CHECK(hd.For(RemadePicture));
+    CHECK(hd.For(MapPicture));
+    CHECK(!hd.For(Picture1998));
+
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MultiPlayer()->SessionManager->ConnectTcp(RemadeRoomAddress);
+    MCTestGuest::HostOnLan("Commander", "Test game", 6);
+    REQUIRE(SettleUntil([] { return RoomScreenShown(); }));
+    const MCGuiHandle<MCRoomScreen> room = RoomScreen();
+    REQUIRE(room);
+    CHECK_EQ(room->DocumentPath(), std::string(RemadeRoomDocument));
+}
+
+/// <summary>
+/// Scratch (classic-menus): --classic-shots &lt;folder&gt; shoots CLASSIC's room through release 12's room test's steps
+/// (host Commander's "Test game" for six, Guest joining; names dragged onto the teams, points, tech base, a light
+/// pointed at, a chat line typed and sent, a name dragged back; MATCH OPTIONS brought in front, a row pointed at, a
+/// setting stepped), at --window, with --hd-pack's HD art.
+/// </summary>
+TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's room through release 12's steps")
+{
+    if (!MCTest::Option("classic-shots").has_value() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    GClassicRoom = true;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    manager.ConnectTcp(ClassicRoomAddress);
+    MCTestGuest::HostOnLan("Commander", "Test game", 6);
+    Settle();
+    REQUIRE(manager.DirectPlay != nullptr);
+    Guest guest("Guest");
+    REQUIRE(guest.Join(*manager.DirectPlay, ClassicRoomAddress));
+    REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(guest.Id()); }));
+    Settle();
+    REQUIRE(RoomScreenShown());
+    // The window and art as release 12's shots were taken, once its room showed (the main menu's presses are the
+    // tests' 640x480 window's).
+    SetWindowAndArt();
+    Settle();
+    // The chat box's caret held still (it blinks by the menus' clock).
+    MCRmlMenus& menus = MCRmlMenus::Running()->get();
+    const double stillAt = static_cast<double>(SDL_GetTicksNS()) / NanosecondsPerSecond;
+    menus.SetClock([stillAt] { return stillAt; });
+
+    struct MCStep
+    {
+        std::string_view Name;
+        std::function<void()> Act;
+    };
+
+    // Release 12's steps, at its coordinates on the 640x480 screen (its cursor at the screen's corner before the first).
+    const MCStep steps[] = {
+        {"session", [] { StageMove(0, 0); }},
+        {"first name to team 1", [] { StageDrag(0x15, 0x16a, 0x100, 0x13a); }},
+        {"next name to team 2", [] { StageDrag(0x15, 0x16a, 0x1c4, 0x13a); }},
+        {"team 1 points up", [] { StageClick(0x106, 0x186); }},
+        {"team 2 Inner Sphere", [] { StageClick(0x225, 0x112); }},
+        {"hover a light", [] { StageMove(0xdc, 5); }},
+        {"chat typed",
+         []
+         {
+             StageClick(0x40, 0x130);
+             MCTestGuest::RealType("hello there");
+         }},
+        {"chat sent", [] { RealKey(SDL_SCANCODE_RETURN); }},
+        {"name back off the team", [] { StageDrag(0x105, 0x13a, 0x40, 0x1c0); }},
+        {"match options", [] { StageClick(0xca, 0xf0); }},
+        {"options hover", [] { StageMove(0x8c, 0x83); }},
+        {"options stepped", [] { StageClick(0x8c, 0x73); }},
+    };
+
+    int32_t index = 0;
+
+    for (const MCStep& step : steps)
+    {
+        const MCTest::Scope scope{std::string(step.Name)};
+        step.Act();
+        Settle();
+        Shoot(std::format("session{:02} {}", index, step.Name));
+        index++;
+    }
+
+    menus.SetClock({});
+}
+
+namespace
+{
+    /// <summary>
+    /// Release 12's logistics test's PREFS.CFG (its MCRecordedPrefs: brightness 1, which its shots show), written in the
+    /// test's user folder while it lives.
+    /// </summary>
+    class MCReleasedPrefs
+    {
+    public:
+        MCReleasedPrefs() : _Path(MCTestGame::UserFolder() / "prefs.cfg")
+        {
+            std::filesystem::create_directories(_Path.parent_path());
+            std::ofstream file(_Path, std::ios::binary);
+            file << "FITini \r\n\r\n[MechCommander]\r\nb PaletteCycle=TRUE\r\nb DirectDraw=TRUE\r\n"
+                    "b Use90Pixel=TRUE\r\nb Force45Pixel=FALSE\r\nb Force16Mb=FALSE\r\nb Force32Mb=FALSE\r\n"
+                    "l Difficulty=1\r\nl Brightness=1\r\nl MusicVolume=0\r\nl RadioVolume=27\r\nl SFXVolume=27\r\n"
+                    "FITend \r\n";
+        }
+
+        ~MCReleasedPrefs()
+        {
+            std::error_code error;
+            std::filesystem::remove(_Path, error);
+
+            if (error)
+            {
+                SDL_Log("the test's PREFS.CFG (%s) can't be removed: %s", _Path.string().c_str(),
+                        error.message().c_str());
+            }
+        }
+
+        MCReleasedPrefs(const MCReleasedPrefs&) = delete;
+        MCReleasedPrefs& operator=(const MCReleasedPrefs&) = delete;
+
+    private:
+        std::filesystem::path _Path;
+    };
+
+    /// <summary>The campaign screen's page changed as release 12's test changed its screen (SetUp*Screen).</summary>
+    void ShowPage(MCCampaignScreen::MCTab tab)
+    {
+        const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
+        REQUIRE(screen.has_value());
+        screen->get().ChooseTab(tab);
+    }
+
+    /// <summary>The page's inventory on another tab as release 12's test set it up (SetUp*Inv(true, true)).</summary>
+    void ShowInventory(MCClassicInventory::MCTab tab)
+    {
+        const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
+        REQUIRE(screen.has_value());
+        const MCOptionalRef<MCCampaignClassic> classic = screen->get().Classic();
+        REQUIRE(classic.has_value());
+        classic->get().ShowInventory(tab);
+    }
+
+    /// <summary>Release 12's test's drag from a store row onto the inventory.</summary>
+    void DragToInventory()
+    {
+        StageDrag(300, 80, 100, 200, LogisticsDragFrames);
+    }
+}
+
+/// <summary>
+/// Scratch (classic-menus): --classic-shots &lt;folder&gt; shoots CLASSIC's campaign pages through release 12's logistics
+/// test's steps (FrameHashTests' "game: the GPU alone draws the logistics screens' recorded frames"; a new campaign's
+/// briefing with its video, the pages, the mission's tab, units dragged into the drop, between slots and back, the box's
+/// list scrolled; PURCHASING's buys and sales; the 'MECH BAY's parts, MechWarriors and 'Mechs moved, its rows picked),
+/// each settled as it settled them, its shot named as its, at --window, with --hd-pack's HD art.
+/// </summary>
+TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages through release 12's steps")
+{
+    using MCTab = MCCampaignScreen::MCTab;
+
+    if (!MCTest::Option("classic-shots").has_value() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    // Release 12's briefing played the operation's video by itself.
+    MCCampaignMenu::AutoPlaysVideo = true;
+    const MCReleasedPrefs prefs;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    REQUIRE(MCTestGame::StartLogistics([&saves] { saves.emplace(); }));
+    SetWindowAndArt();
+    const auto settle = []
+    {
+        for (int32_t frame = 0; frame < LogisticsSettleFrames; frame++)
+        {
+            MCTestGame::RunFrame(Frame);
+        }
+
+        // Release 12's slide between pages held the frame until it was over (its Transition's loop).
+        RunFramesFor(MostSlideWaitMs, [] { return !Sliding(); });
+        CHECK(!Sliding());
+    };
+
+    settle();
+
+    struct MCStep
+    {
+        int32_t Index = 0;
+        std::string_view Name;
+        std::function<void()> Act;
+        /// <summary>Shot halfway through the slide the step starts, not settled (CLASSIC's own: release 12 had none).</summary>
+        bool Midway = false;
+    };
+
+    // Release 12's steps from its briefing on, at its coordinates on the 640x480 screen, numbered as its shots.
+    const MCStep steps[] = {
+        {5, "briefing", [] { NewCampaign(); }},
+        {6, "purchase", [] { ShowPage(MCTab::Purchasing); }},
+        {7, "purchase, pilots", [] { ShowInventory(MCClassicInventory::MCTab::Pilots); }},
+        {8, "purchase, components", [] { ShowInventory(MCClassicInventory::MCTab::Components); }},
+        {9, "purchase, mechs", [] { ShowInventory(MCClassicInventory::MCTab::Mechs); }},
+        {10, "repair", [] { ShowPage(MCTab::MechBay); }},
+        {11, "briefing again", [] { ShowPage(MCTab::Briefing); }},
+        {12, "briefing, mission tab", [] { StageClick(202, 265); }},
+        {13, "briefing, deploy", [] { StageDrag(40, 385, 245, 60, LogisticsDragFrames); }},
+        {14, "briefing, deploy second", [] { StageDrag(90, 385, 300, 60, LogisticsDragFrames); }},
+        {15, "briefing, hover", [] { StageMove(100, 60); }},
+        {16, "briefing, slot to slot", [] { StageDrag(250, 60, 250, 110, LogisticsDragFrames); }},
+        {17, "briefing, onto a unit", [] { StageDrag(250, 110, 300, 60, LogisticsDragFrames); }},
+        {18, "briefing, box list scroll", [] { StageClick(626, 467); }},
+        {19, "briefing, back to pane", [] { StageDrag(300, 60, 60, 400, LogisticsDragFrames); }},
+        {20, "briefing, deploy again", [] { StageDrag(40, 385, 245, 60, LogisticsDragFrames); }},
+        {21, "purchase again",
+         []
+         {
+             // Enough points and stock to buy with.
+             ResourcePoints = EnoughPoints;
+             MCTestGame::StockStore(StockEach);
+             StageClick(100, 60);
+         }},
+        {22, "purchase, buy drag", [] { DragToInventory(); }},
+        {23, "purchase, quantity up", [] { StageClick(378, 249); }},
+        {24, "purchase, accept", [] { StageClick(316, 299); }},
+        {25, "purchase, inventory row", [] { StageClick(100, 120); }},
+        {26, "purchase, variant", [] { StageClick(393, 32); }},
+        {27, "purchase, scroll", [] { StageClick(631, 474); }},
+        {28, "purchase, too poor",
+         []
+         {
+             ResourcePoints = 0;
+             DragToInventory();
+         }},
+        {29, "purchase, message ok", [] { StageClick(366, 283); }},
+        {30, "purchase, inventory info", [] { StageClick(60, 165); }},
+        {31, "purchase, pilots tab", [] { StageClick(202, 180); }},
+        {32, "purchase, components tab",
+         []
+         {
+             ResourcePoints = EnoughPoints;
+             StageClick(202, 265);
+         }},
+        {33, "purchase, component drag", [] { DragToInventory(); }},
+        {34, "purchase, component accept", [] { StageClick(316, 299); }},
+        {35, "purchase, vehicles tab", [] { StageClick(202, 335); }},
+        {36, "purchase, vehicle drag", [] { DragToInventory(); }},
+        {37, "purchase, vehicle accept", [] { StageClick(316, 299); }},
+        {38, "purchase, mechs tab", [] { StageClick(202, 125); }},
+        {39, "repair again", [] { StageClick(100, 78); }},
+        {40, "repair, payload", [] { StageClick(560, 60); }},
+        {41, "repair, second mech", [] { StageClick(300, 170); }},
+        {42, "repair, component info", [] { StageMove(100, 160); }},
+        {43, "repair, weapon info", [] { StageMove(560, 175); }},
+        {44, "repair, mech info", [] { StageMove(300, 200); }},
+        {45, "repair, weapon off", [] { StageDrag(560, 175, 100, 200, LogisticsDragFrames); }},
+        {46, "repair, mount laser", [] { StageDrag(100, 160, 300, 190, LogisticsDragFrames); }},
+        {47, "repair, pilots tab", [] { StageClick(202, 180); }},
+        {48, "repair, pilot info", [] { StageMove(100, 140); }},
+        {49, "repair, vehicles tab", [] { StageClick(202, 335); }},
+        {50, "repair, mechs tab", [] { StageClick(202, 125); }},
+        {51, "repair, mech row info", [] { StageMove(100, 140); }},
+        {52, "repair, mech into force", [] { StageDrag(100, 140, 300, 300, LogisticsDragFrames); }},
+        {53, "repair, select first", [] { StageClick(300, 60); }},
+        {54, "repair, mech out", [] { StageDrag(260, 170, 100, 200, LogisticsDragFrames); }},
+        {55, "repair, weapon list scroll", [] { StageClick(560, 125); }},
+        {56, "repair, first mech out", [] { StageDrag(260, 60, 100, 200, LogisticsDragFrames); }},
+        {57, "briefing after repair", [] { ShowPage(MCTab::Briefing); }},
+        {58, "briefing, unit out of slot", [] { StageDrag(300, 60, 60, 400, LogisticsDragFrames); }},
+        // The bar's presses, each shot halfway through its slide: PURCHASING's pane in over BRIEFING, the 'MECH BAY's
+        // in over PURCHASING's, the 'MECH BAY's out off BRIEFING.
+        {59, "slide to purchase, midway", [] { StageClick(100, 60); }, true},
+        {60, "slide to repair, midway", [] { StageClick(100, 78); }, true},
+        {61, "slide to briefing, midway", [] { StageClick(100, 42); }, true},
+    };
+
+    for (const MCStep& step : steps)
+    {
+        const MCTest::Scope scope{std::string(step.Name)};
+
+        if (step.Midway)
+        {
+            const uint64_t pressed = SDL_GetTicks();
+            step.Act();
+            CHECK(Sliding());
+            RunFramesFor(HalfSlideMs, [pressed] { return SDL_GetTicks() - pressed >= HalfSlideMs; });
+            Shoot(std::format("logistics{:02} {}", step.Index, step.Name));
+            settle();
+            continue;
+        }
+
+        step.Act();
+        settle();
+        Shoot(std::format("logistics{:02} {}", step.Index, step.Name));
+    }
+
+    MCCampaignMenu::AutoPlaysVideo = false;
+}

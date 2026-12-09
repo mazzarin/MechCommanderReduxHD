@@ -362,6 +362,21 @@
     <CopyFileToFolders Include="..\..\res\ui\room.rml">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\classic\campaign.rcss">
+      <DestinationFolders>$(OutDir)ui\classic</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\classic\campaign.rml">
+      <DestinationFolders>$(OutDir)ui\classic</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\classic\classic.rcss">
+      <DestinationFolders>$(OutDir)ui\classic</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\classic\room.rcss">
+      <DestinationFolders>$(OutDir)ui\classic</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\classic\room.rml">
+      <DestinationFolders>$(OutDir)ui\classic</DestinationFolders>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\probe.rcss">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
@@ -429,6 +444,7 @@
     <ClCompile Include="tests\BriefingTests.cpp" />
     <ClCompile Include="tests\CameraTests.cpp" />
     <ClCompile Include="tests\CampaignMenuTests.cpp" />
+    <ClCompile Include="tests\ClassicTests.cpp" />
     <ClCompile Include="tests\ColorTests.cpp" />
     <ClCompile Include="tests\ConsoleTests.cpp" />
     <ClCompile Include="tests\ContentSourceTests.cpp" />
@@ -606,6 +622,7 @@
     <ClInclude Include="tests\MCInternetSpots.h" />
     <ClInclude Include="tests\MCMenusPictures.h" />
     <ClInclude Include="tests\MCMock.h" />
+    <ClInclude Include="tests\MCProcessLimit.h" />
     <ClInclude Include="tests\MCScratchFolder.h" />
     <ClInclude Include="tests\MCTest.h" />
     <ClInclude Include="tests\MCTestArchive.h" />

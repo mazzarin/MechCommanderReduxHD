@@ -2,6 +2,9 @@
 
 #include "ui/MCRmlRecorder.h"
 
+#include <array>
+#include <cstdint>
+
 class MCLogPart;
 class MCRmlFiles;
 
@@ -139,10 +142,93 @@ namespace MCRmlArt
     std::string TerrainPicture(std::string_view map);
 
     /// <summary>
-    /// The picture <paramref name="source"/> names, with its HD copy when <paramref name="hd"/> and the pack has one;
+    /// Port-only (CLASSIC's room, ui/MCRmlClassic.h): the two tabs at the room's chat with the bottom one's word MATCH
+    /// OPTIONS, as release 12 lettered them from the briefing's tabs' letters (lsbdw00 to lsbdw03):
+    /// <c>classic-tabs:front</c> (MATCH OPTIONS in front, MULTIPLAYER CHAT behind, the whole picture) or
+    /// <c>classic-tabs:behind</c> (MATCH OPTIONS behind: its tab's rows, the background having the one in front). With
+    /// HD art, the pack's copy found by their pixels, as any picture's.
+    /// </summary>
+    inline constexpr std::string_view ClassicTabsScheme = "classic-tabs:";
+
+    /// <summary>
+    /// Port-only (CLASSIC's campaign pages, ui/MCRmlClassic.h): a 'Mech's damage diagram as release 12's 'MECH BAY and
+    /// briefing box drew it, <c>classic-diagram:&lt;name index&gt;/&lt;shades&gt;</c>: its repair shapes
+    /// (<c>mechrep##.shp</c>), 75x100, each location's internal structure then its armour in its shade (0 to 4, release
+    /// 12's RepairShade: eight digits for the structure, eight for the armour) as its shade tables drew them; with HD art
+    /// on (a view drawn sharp), as smooth strokes (platform/MCSharpLines), as release 12 redrew its line art.
+    /// </summary>
+    inline constexpr std::string_view ClassicDiagramScheme = "classic-diagram:";
+    /// <summary>The locations a <c>classic-diagram:</c> source gives a shade, for its structure and for its armour.</summary>
+    inline constexpr size_t ClassicDiagramLocations = 8;
+    /// <summary>
+    /// Release 12's armour shade tables (its ArmorShadeTable): the repair shapes' armour colour, drawn in each shade's
+    /// colour (0 destroyed, then 1 whole to 4 nearly gone); a 'Mech's diagram and a vehicle's.
+    /// </summary>
+    inline constexpr uint8_t ClassicArmourDrawn = 0xe8;
+    inline constexpr std::array<uint8_t, 5> ClassicArmourShades = {0x13, 0xe8, 0xf2, 0xeb, 0xef};
+    /// <summary>
+    /// Port-only (CLASSIC's PURCHASING and 'MECH BAY): frames of a 'Mech's or a vehicle's repair shapes as release 12's
+    /// store and repair rows drew them, <c>classic-shapes:&lt;file&gt;/&lt;frames&gt;/&lt;drawn&gt;</c>
+    /// (<c>classic-shapes:vr103/0,1,2,3,4/e8</c>): the frames of <c>&lt;file&gt;.shp</c> (<c>mechrep##</c> or
+    /// <c>vr1##</c>) in order, their hot spot at the 75x100 picture's top left, every pixel of each (<c>all</c>,
+    /// AGShapeDraw's) or only one palette entry's (two hex digits: the shade table that drew one colour), at 1998's
+    /// pixels, or with HD art on (a view drawn sharp) as smooth strokes (platform/MCSharpLines), as release 12 redrew
+    /// every repair shape's frames. A frame written <c>&lt;frame&gt;:&lt;hex&gt;</c> (<c>2:f2</c>) shows its pixels in
+    /// that palette entry instead (a vehicle's damage diagram: its armour shade's table).
+    /// </summary>
+    inline constexpr std::string_view ClassicShapesScheme = "classic-shapes:";
+    /// <summary>
+    /// Port-only (CLASSIC): what ends a <c>unit:</c> source drawn where release 12's tile drew it, not centred in its
+    /// block (MCRmlArt.cpp's CentringShift came after it).
+    /// </summary>
+    inline constexpr std::string_view AsReleased = "/r12";
+    /// <summary>
+    /// Port-only (CLASSIC): what ends a <c>unit:</c> source drawn as <see cref="AsReleased"/>'s, in 1998's pixels: what
+    /// release 12 drew in a picture of its own first (a dialog's, a carried icon's), which its HD outlines never reached.
+    /// </summary>
+    inline constexpr std::string_view AsReleasedPixels = "/r12px";
+    /// <summary>The AlphaPal.ini colour release 12's logistics darkening is (its LogisticFadetable: AlphaTable's row).</summary>
+    inline constexpr int32_t LogisticsFadeColor = 0x100;
+
+    /// <summary>
+    /// Port-only (CLASSIC): release 12's logistics darkening (LogisticFadetable) for the logistics palette: what each
+    /// palette entry becomes (255, the reserved black, for the reserved entries). Made once; the game's thread's first.
+    /// </summary>
+    const std::array<uint8_t, 256>& LogisticsFade();
+    /// <summary>
+    /// Whether palette entry <paramref name="index"/> is one the system reserves (0..9, 246..255), which the 1998 screen
+    /// showed black.
+    /// </summary>
+    bool Reserved(uint8_t index);
+
+    /// <summary>
+    /// Which pictures are read with their HD copies: every one with HD ART on, or none. Port-only (CLASSIC;
+    /// SPEC-menus.md's INTERFACE STYLE): where release 12 didn't draw its 640x480 screen sharp, 1998's pictures
+    /// (<c>art:</c>'s, and CLASSIC's made from them) without: it drew a map's HD copy at every size (VfxMapPolygon's HD
+    /// map), the rest's only on a sharp screen. The remade screens' own pictures follow HD ART alone.
+    /// </summary>
+    struct MCHd
+    {
+        /// <summary>HD ART on: the HD copies of the maps and of the remade screens' own pictures.</summary>
+        bool On = false;
+        /// <summary>1998's pictures' HD copies too.</summary>
+        bool Pictures = false;
+
+        MCHd() = default;
+        /// <summary>Every picture's HD copy (<paramref name="hd"/>), or none.</summary>
+        MCHd(bool hd) : On(hd), Pictures(hd) {}
+        MCHd(bool on, bool pictures) : On(on), Pictures(on && pictures) {}
+
+        /// <summary>Whether <paramref name="source"/> is read with its HD copy.</summary>
+        bool For(std::string_view source) const;
+        bool operator==(const MCHd&) const = default;
+    };
+
+    /// <summary>
+    /// The picture <paramref name="source"/> names, with its HD copy when <paramref name="hd"/> says and the pack has one;
     /// why not, for a source that isn't a picture's or one the game can't read.
     /// </summary>
-    std::expected<MCRmlRecorder::MCLoaded, std::string> Load(std::string_view source, bool hd, const MCRmlFiles& files);
+    std::expected<MCRmlRecorder::MCLoaded, std::string> Load(std::string_view source, MCHd hd, const MCRmlFiles& files);
 
     /// <summary>The HD copy's path for the app's picture <paramref name="path"/> (<c>art/stone.png</c>: <c>art/hd/stone.png</c>).</summary>
     std::string HdPath(std::string_view path);
@@ -185,18 +271,18 @@ namespace MCRmlArt
     };
 
     /// <summary>
-    /// Reads <paramref name="sources"/> ahead (with their HD copies when <paramref name="hd"/>), as <see cref="Load"/>
+    /// Reads <paramref name="sources"/> ahead (with their HD copies as <paramref name="hd"/> says), as <see cref="Load"/>
     /// would make them: those not drawn yet (since RmlUi last let go of its pictures) nor being read; an outline
     /// (<c>unit:</c>, drawn at its first draw) has its colours read. The game's thread's.
     /// </summary>
-    std::shared_ptr<MCPicturesAhead> ReadAhead(std::span<const std::string> sources, bool hd, const MCRmlFiles& files);
+    std::shared_ptr<MCPicturesAhead> ReadAhead(std::span<const std::string> sources, MCHd hd, const MCRmlFiles& files);
 
     /// <summary>
     /// Port-only (the WIP 14 review): whether <paramref name="sources"/> draw without a read on the game's thread: each
     /// drawn already (RmlUi has it), or read ahead and made (its read moved on a step first); an outline once its
     /// colours are in. One neither drawn nor being read isn't (<see cref="ReadAhead"/> starts it). The game's thread's.
     /// </summary>
-    bool Drawable(std::span<const std::string> sources, bool hd);
+    bool Drawable(std::span<const std::string> sources, MCHd hd);
 
     /// <summary>
     /// The pictures <paramref name="root"/> and the elements in it draw, as RmlUi names them to <see cref="Load"/>: an

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "iface/MCInterfaceTypes.h"
 #include "main/MCLogistics.h"
 
 /// <summary>
@@ -45,6 +46,17 @@ namespace MCTestGame
         /// menus' readers, a screen's fade waiting on them).
         /// </summary>
         bool PicturesAtOnce = true;
+        /// <summary>
+        /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the style a menus' boot (StartLogistics, StartLobby)
+        /// shows: MODERN, which the menus' tests were written for, or CLASSIC, the original's (CLASSIC's tests, and those
+        /// that find every setting the original's). A mission's boot keeps the original's.
+        /// </summary>
+        MCInterfaceStyle MenusStyle = MCInterfaceStyle::Modern;
+        /// <summary>
+        /// Port-only (CLASSIC): the style a battle started from a menus' boot plays in, from its load to its results:
+        /// CLASSIC, 1998's, which the battle's tests were written for, or MODERN. The menus take MenusStyle again after.
+        /// </summary>
+        MCInterfaceStyle BattleStyle = MCInterfaceStyle::Classic;
     };
 
     /// <summary>The options the next boot uses (set them before it).</summary>

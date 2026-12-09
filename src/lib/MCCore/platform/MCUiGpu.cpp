@@ -581,9 +581,11 @@ std::expected<void, std::string> MCUiGpu::Pack(SDL_GPUCommandBuffer& commands, u
                 }
 
                 const MCUiVertex& vertex = geometry.Vertices[static_cast<size_t>(index)];
+                // Port-only: CLASSIC's draws where they lie (MCUiDraw::Exact), every other on a whole window pixel.
+                const float x = draw.Exact ? vertex.X + draw.X : static_cast<float>(MCUiPlace(vertex.X, draw.X));
+                const float y = draw.Exact ? vertex.Y + draw.Y : static_cast<float>(MCUiPlace(vertex.Y, draw.Y));
                 packed.Vertices.push_back(MCGpuVertex{
-                    .Place = {static_cast<float>(MCUiPlace(vertex.X, draw.X)),
-                              static_cast<float>(MCUiPlace(vertex.Y, draw.Y)), vertex.U, vertex.V},
+                    .Place = {x, y, vertex.U, vertex.V},
                     .Color = {vertex.Color[0] / ByteMax, vertex.Color[1] / ByteMax, vertex.Color[2] / ByteMax,
                               vertex.Color[3] / ByteMax},
                 });

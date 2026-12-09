@@ -19,6 +19,7 @@ namespace Rml
 }
 
 class MCLogPart;
+class MCCampaignClassic;
 class MCLogisticsTabs;
 class MCRmlModel;
 
@@ -327,6 +328,8 @@ public:
     void ChooseTab(MCTab tab);
     /// <summary>Port-only: the tab pressed whose pictures are being read, shown once they're in; none.</summary>
     std::optional<MCTab> WantedTab() const { return _WantedTab; }
+    /// <summary>Port-only (CLASSIC): release 12's pages when the screen shows them; none for MODERN's.</summary>
+    MCOptionalRef<MCCampaignClassic> Classic() { return MCOptionalOf(_Classic.get()); }
     /// <summary>
     /// A list's kind chosen (PURCHASING's switch, the INVENTORY's). Port-only (the WIP 15 review): one whose pictures
     /// aren't in yet (the store changed since they were read ahead) is checked as a tab pressed is
@@ -557,6 +560,11 @@ private:
     std::unique_ptr<MCRmlModel> _Model;
     std::unique_ptr<MCEvents> _Events;
     std::unique_ptr<MCLogisticsTabs> _Logistics;
+    /// <summary>
+    /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): release 12's pages and their mouse, when the screen shows
+    /// their document (the style INTERFACE STYLE picked as it was made, single player); none for MODERN's.
+    /// </summary>
+    std::unique_ptr<MCCampaignClassic> _Classic;
     int _Tab = 0;
     /// <summary>
     /// Port-only (the WIP 14 and 15 reviews): a choice's wait for the pictures it draws (a tab pressed, a list's kind,

@@ -6,6 +6,7 @@
 #include "engine/MCPolygonElement.h"
 #include "main/MCMissionGlobals.h"
 #include "network/MCMultiPlayer.h"
+#include "object/MCBattleMech.h"
 #include "object/MCLaserType.h"
 #include "object/MCObjectSystem.h"
 #include "platform/MCRenderer.h"
@@ -343,13 +344,17 @@ auto MCLaser::Render() -> void
         return;
     }
 
-    const MCVector3D end = *TargetPosition;
+    // Port-only (HDStops): from and to the mechs as drawn, at their planted feet's ground (MCDrawnLift).
+    MCVector3D drawnStart = start;
+    drawnStart.Z += MCDrawnLift(*shooter);
+    MCVector3D end = *TargetPosition;
+    end.Z += victim != nullptr ? MCDrawnLift(*victim) : 0.0f;
     MCVector2D start100;
     MCVector2D end100;
 
     if (Terrain() != nullptr)
     {
-        start100 = MCTerrain::ProjectTerrain(start);
+        start100 = MCTerrain::ProjectTerrain(drawnStart);
         end100 = MCTerrain::ProjectTerrain(end);
     }
 

@@ -347,6 +347,8 @@ TEST_CASE_ISOLATED("game: PREFS is written byte for byte as the 1998 preferences
         return;
     }
 
+    // The original's INTERFACE STYLE (CLASSIC), every setting the original's.
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
     REQUIRE(MCTestGame::StartLogistics());
     const std::filesystem::path prefsPath = MCTestGame::PrefsPath();
     constexpr int32_t Gamma = 3;
@@ -493,6 +495,8 @@ TEST_CASE_ISOLATED("game: the HD OPTIONS page sets the HD settings with a player
     }
 
     const MCTestGame::KeepPrefs keptPrefs;
+    // The original's INTERFACE STYLE (CLASSIC), every setting the original's.
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
     REQUIRE(MCTestGame::StartLogistics());
 
     // The rows as the GPU shows them: on a machine whose GPU couldn't start, the next case's.
@@ -631,6 +635,8 @@ TEST_CASE_ISOLATED("game: after the GPU fails to start, HD OPTIONS dims what onl
     // The display opens on the CPU, as it does when the GPU can't start; then the run is one that asked for the GPU.
     const MCTestGame::KeepPrefs keptPrefs;
     GRenderer = static_cast<int>(MCRendererKind::Software);
+    // The original's INTERFACE STYLE (CLASSIC), every setting the original's.
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
     REQUIRE(MCTestGame::StartLogistics());
     REQUIRE(GuiSystem().Display() != nullptr);
     REQUIRE(GuiSystem().Display()->RendererKind() == MCRendererKind::Software);

@@ -47,6 +47,9 @@
     <ClCompile Include="tests\CampaignMenuTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\ClassicTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\ColorTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -542,6 +545,9 @@
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCMock.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\MCProcessLimit.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCScratchFolder.h">

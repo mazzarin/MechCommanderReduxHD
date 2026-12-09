@@ -504,6 +504,9 @@
     <ClCompile Include="logistics\MCBriefingText.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCCampaignClassic.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCCampaignMenu.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -514,6 +517,15 @@
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCChooseMapWindow.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCClassicInventory.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCClassicPainter.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCClassicParts.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCDeploy.cpp">
@@ -567,6 +579,9 @@
     <ClCompile Include="logistics\MCMechBay.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCMechBayClassic.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCMenuDialog.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -588,6 +603,9 @@
     <ClCompile Include="logistics\MCPrefsScreen.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCPurchaseClassic.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCPurMechList.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -607,6 +625,9 @@
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCReportsNotice.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCRoomClassic.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCRoomModel.cpp">
@@ -1517,10 +1538,16 @@
     <ClCompile Include="ui\MCRmlChecks.cpp">
       <Filter>ui</Filter>
     </ClCompile>
+    <ClCompile Include="ui\MCRmlClassic.cpp">
+      <Filter>ui</Filter>
+    </ClCompile>
     <ClCompile Include="ui\MCRmlDialog.cpp">
       <Filter>ui</Filter>
     </ClCompile>
     <ClCompile Include="ui\MCRmlFlow.cpp">
+      <Filter>ui</Filter>
+    </ClCompile>
+    <ClCompile Include="ui\MCRmlGameFonts.cpp">
       <Filter>ui</Filter>
     </ClCompile>
     <ClCompile Include="ui\MCRmlKit.cpp">
@@ -2074,6 +2101,9 @@
     <ClInclude Include="logistics\MCBriefingText.h">
       <Filter>logistics</Filter>
     </ClInclude>
+    <ClInclude Include="logistics\MCCampaignClassic.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
     <ClInclude Include="logistics\MCCampaignMenu.h">
       <Filter>logistics</Filter>
     </ClInclude>
@@ -2084,6 +2114,15 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCChooseMapWindow.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCClassicInventory.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCClassicPainter.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCClassicParts.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCDeploy.h">
@@ -2137,6 +2176,9 @@
     <ClInclude Include="logistics\MCMechBay.h">
       <Filter>logistics</Filter>
     </ClInclude>
+    <ClInclude Include="logistics\MCMechBayClassic.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
     <ClInclude Include="logistics\MCMenuDialog.h">
       <Filter>logistics</Filter>
     </ClInclude>
@@ -2161,6 +2203,9 @@
     <ClInclude Include="logistics\MCPrefsScreen.h">
       <Filter>logistics</Filter>
     </ClInclude>
+    <ClInclude Include="logistics\MCPurchaseClassic.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
     <ClInclude Include="logistics\MCPurMechList.h">
       <Filter>logistics</Filter>
     </ClInclude>
@@ -2180,6 +2225,9 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCReportsNotice.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCRoomClassic.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCRoomModel.h">
@@ -2973,10 +3021,16 @@
     <ClInclude Include="sprite\MCMechActor.h">
       <Filter>sprite</Filter>
     </ClInclude>
+    <ClInclude Include="sprite\MCMechFeetKnown.h">
+      <Filter>sprite</Filter>
+    </ClInclude>
     <ClInclude Include="sprite\MCMechStops.h">
       <Filter>sprite</Filter>
     </ClInclude>
     <ClInclude Include="sprite\MCMechStopsKnown.h">
+      <Filter>sprite</Filter>
+    </ClInclude>
+    <ClInclude Include="sprite\MCMechStridesKnown.h">
       <Filter>sprite</Filter>
     </ClInclude>
     <ClInclude Include="sprite\MCOpeningLists.h">
@@ -3098,6 +3152,9 @@
     <ClInclude Include="ui\MCRmlChecks.h">
       <Filter>ui</Filter>
     </ClInclude>
+    <ClInclude Include="ui\MCRmlClassic.h">
+      <Filter>ui</Filter>
+    </ClInclude>
     <ClInclude Include="ui\MCRmlDialog.h">
       <Filter>ui</Filter>
     </ClInclude>
@@ -3105,6 +3162,9 @@
       <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="ui\MCRmlFlow.h">
+      <Filter>ui</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\MCRmlGameFonts.h">
       <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="ui\MCRmlKit.h">

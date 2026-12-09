@@ -1,5 +1,7 @@
 #include "stdafx.h"
 #include "ui/MCRmlMenus.h"
+#include "ui/MCRmlClassic.h"
+#include "ui/MCRmlGameFonts.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
 #include "platform/MCUtf8Path.h"
@@ -12,6 +14,7 @@
 #include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/Factory.h>
+#include <RmlUi/Core/FontEngineInterface.h>
 #include <RmlUi/Core/StyleSheetContainer.h>
 
 namespace
@@ -98,6 +101,7 @@ void MCRmlMenus::Shutdown()
         _Deck.reset();
         _NewArt.reset();
         MCRmlArt::Forget();
+        MCRmlGameFonts::Forget();
         Rml::Shutdown();
         _Started = false;
         RmlStarted = false;
@@ -117,12 +121,19 @@ std::expected<std::unique_ptr<MCRmlMenus>, std::string> MCRmlMenus::Create(const
     made._ArtDrawn = options.Hd;
     made._System = std::make_unique<MCRmlSystem>(options.Window);
     made._Files = std::make_unique<MCRmlFiles>(options.Folder.empty() ? MCRmlFiles::AppFolder() : options.Folder);
-    made._Recorder = std::make_unique<MCRmlRecorder>([&made](std::string_view source)
-                                                     { return MCRmlArt::Load(source, made._Hd, *made._Files); });
+    made._Recorder = std::make_unique<MCRmlRecorder>(
+        [&made](std::string_view source)
+        {
+            // Port-only: CLASSIC's words, the game's fonts' glyphs (ui/MCRmlGameFonts).
+            return MCRmlGameFonts::Names(source) ? MCRmlGameFonts::Load(source)
+                                                 : MCRmlArt::Load(source, made._Hd, *made._Files);
+        });
+    made._Fonts = MCRmlGameFonts::MakeEngine();
     made._Kit = std::make_unique<MCRmlKit>(options.Sound ? options.Sound : MCRmlKit::MCSound(PlayLogSound));
     Rml::SetSystemInterface(made._System.get());
     Rml::SetFileInterface(made._Files.get());
     Rml::SetRenderInterface(made._Recorder.get());
+    Rml::SetFontEngineInterface(made._Fonts.get());
 
     if (!Rml::Initialise())
     {
@@ -131,6 +142,8 @@ std::expected<std::unique_ptr<MCRmlMenus>, std::string> MCRmlMenus::Create(const
 
     made._Started = true;
     RmlStarted = true;
+    // Port-only: CLASSIC's elements (ui/MCRmlClassic.h).
+    MCRmlClassic::Register([&made] { return made._Hd.On; });
 
     for (const MCFaceFile& face : FaceFiles)
     {
@@ -324,7 +337,7 @@ void MCRmlMenus::SetWindow(int32_t width, int32_t height)
     _Menus->SetWindow(_Width, _Height);
 }
 
-void MCRmlMenus::SetHd(bool hd)
+void MCRmlMenus::SetHd(MCRmlArt::MCHd hd)
 {
     if (hd == _Hd)
     {

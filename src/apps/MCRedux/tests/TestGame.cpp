@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "iface/MCInterfaceTypes.h"
 #include "MCTest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
@@ -540,6 +541,45 @@ namespace MCTestGame
         /// <summary>Set by StartLogistics: the boot's clock moves on with the presents.</summary>
         bool clockFollowsPresents = false;
 
+        /// <summary>
+        /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): set by StartLogistics and StartLobby: the boot shows
+        /// BootOptions.MenusStyle. A mission's boot keeps the original's (CLASSIC).
+        /// </summary>
+        bool menusBoot = false;
+
+        /// <summary>
+        /// Port-only (CLASSIC): whether a menus' boot's last frame was a battle's (its load or play), so the style
+        /// changes only as one starts or ends (FollowBattleStyle), a style a test picks in between kept.
+        /// </summary>
+        bool wasBattle = false;
+
+        /// <summary>
+        /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): a menus' boot's battle in BootOptions.BattleStyle, picked
+        /// as its load is about to start (MCMission::StartScenario follows the style before the terrain makes 1998's
+        /// map); BootOptions.MenusStyle again once it is ending, before its results are made (MCMission::Run's end of a
+        /// scenario, which a test sets between frames). A battle the game ends within a frame has its results made in
+        /// BattleStyle.
+        /// </summary>
+        void FollowBattleStyle()
+        {
+            if (!menusBoot || Mission() == nullptr)
+            {
+                return;
+            }
+
+            const MCMissionState state = Mission()->State;
+            const bool ending = (ScenarioResult != 0 || Mission()->EndScenarioRequested != 0) &&
+                                Scenario() != nullptr && !Scenario()->StartingUp;
+            const bool battle =
+                state == MCMissionState::StartScenario || (state == MCMissionState::Scenario && !ending);
+
+            if (battle != wasBattle)
+            {
+                wasBattle = battle;
+                GInterfaceStyle = std::to_underlying(battle ? BootOptions.BattleStyle : BootOptions.MenusStyle);
+            }
+        }
+
         /// <summary>RunGame up to MCGuiSystem::Run, with <paramref name="commandLine"/>, in a hidden window.</summary>
         bool Boot(std::string commandLine);
 
@@ -699,6 +739,7 @@ namespace MCTestGame
         booted = -1;
         // The screen wipes draw frames until a quarter of a second has passed.
         clockFollowsPresents = true;
+        menusBoot = true;
 
         if (!Boot(""))
         {
@@ -735,6 +776,7 @@ namespace MCTestGame
 
         booted = -1;
         clockFollowsPresents = true;
+        menusBoot = true;
 
         if (!Boot(std::string(commandLine)))
         {
@@ -938,6 +980,11 @@ namespace MCTestGame
             {
                 display->OnPresent = Presented;
 
+                if (menusBoot)
+                {
+                    GInterfaceStyle = std::to_underlying(BootOptions.MenusStyle);
+                }
+
                 if (BootOptions.Started)
                 {
                     BootOptions.Started();
@@ -982,6 +1029,7 @@ namespace MCTestGame
 
     void RunFrame(float seconds)
     {
+        FollowBattleStyle();
         BootClock().Advance(static_cast<uint64_t>(static_cast<double>(seconds) * 1e9));
         FrameLength = seconds;
         FrameRate = 1.0f / seconds;

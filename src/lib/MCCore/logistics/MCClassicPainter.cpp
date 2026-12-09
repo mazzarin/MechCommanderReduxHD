@@ -1,0 +1,221 @@
+#include "stdafx.h"
+#include "logistics/MCClassicPainter.h"
+#include "color/MCPalette.h"
+#include "gui/MCGuiFont.h"
+#include "logistics/MCChatView.h"
+#include "ui/MCRmlArt.h"
+#include "ui/MCRmlGameFonts.h"
+#include "ui/MCRmlModel.h"
+
+#include <cmath>
+
+namespace
+{
+    /// <summary>The logistics screens' palette, whose entries release 12's lines and fills name.</summary>
+    constexpr std::string_view LogisticsPalette = "logart/lsrupm05";
+    constexpr size_t PaletteSize = 256;
+    constexpr double ByteMax = 255.0;
+
+    /// <summary>The palette's entries as read (black for every entry if it can't be read, and for the reserved ones).</summary>
+    const std::array<SDL_Color, PaletteSize>& PaletteColours()
+    {
+        static const std::array<SDL_Color, PaletteSize> colours = []
+        {
+            std::array<SDL_Color, PaletteSize> read{};
+            read.fill(SDL_Color{0, 0, 0, SDL_ALPHA_OPAQUE});
+            const std::expected<std::array<SDL_Color, PaletteSize>, std::string> palette =
+                MCRmlArt::Colors(LogisticsPalette);
+
+            if (!palette.has_value())
+            {
+                SDL_Log("CLASSIC: the logistics palette (%.*s) can't be read: %s",
+                        static_cast<int>(LogisticsPalette.size()), LogisticsPalette.data(), palette.error().c_str());
+                return read;
+            }
+
+            for (size_t at = 0; at < PaletteSize; ++at)
+            {
+                if (!MCRmlArt::Reserved(static_cast<uint8_t>(at)))
+                {
+                    read[at] = (*palette)[at];
+                }
+            }
+
+            return read;
+        }();
+        return colours;
+    }
+
+    /// <summary>The palette's entries as "#rrggbb".</summary>
+    const std::array<std::string, PaletteSize>& Colours()
+    {
+        static const std::array<std::string, PaletteSize> colours = []
+        {
+            std::array<std::string, PaletteSize> named;
+
+            for (size_t at = 0; at < PaletteSize; ++at)
+            {
+                const SDL_Color& colour = PaletteColours()[at];
+                named[at] = std::format("#{:02x}{:02x}{:02x}", colour.r, colour.g, colour.b);
+            }
+
+            return named;
+        }();
+        return colours;
+    }
+}
+
+MCPainter::MCPainter(std::vector<MCDrawn>& drawn, int left, int top) : _Drawn(&drawn), _Left(left), _Top(top)
+{
+}
+
+MCPainter MCPainter::At(int left, int top) const
+{
+    MCPainter at = *this;
+    at._Left += left;
+    at._Top += top;
+    return at;
+}
+
+MCPainter MCPainter::Clipped(int x, int y, int width, int height) const
+{
+    MCPainter clipped = *this;
+    clipped._Clip = Cut(x, y, width, height);
+    return clipped;
+}
+
+MCPainter::MCBox MCPainter::Cut(int x, int y, int width, int height) const
+{
+    const MCBox box{_Left + x, _Top + y, _Left + x + width, _Top + y + height};
+    return _Clip.has_value() ? MCBox{std::max(box.Left, _Clip->Left), std::max(box.Top, _Clip->Top),
+                                     std::min(box.Right, _Clip->Right), std::min(box.Bottom, _Clip->Bottom)}
+                             : box;
+}
+
+void MCPainter::Add(MCDrawn drawn, int x, int y, int width, int height)
+{
+    const MCBox box = Cut(x, y, width, height);
+
+    if (box.Right <= box.Left || box.Bottom <= box.Top)
+    {
+        return;
+    }
+
+    drawn.InX = _Left + x - box.Left;
+    drawn.InY = _Top + y - box.Top;
+    drawn.X = box.Left;
+    drawn.Y = box.Top;
+    drawn.CutWidth = box.Right - box.Left;
+    drawn.CutHeight = box.Bottom - box.Top;
+    _Drawn->push_back(std::move(drawn));
+}
+
+void MCPainter::Fill(int x, int y, int width, int height, uint8_t colour)
+{
+    if (width <= 0 || height <= 0)
+    {
+        return;
+    }
+
+    Add(MCDrawn{.Kind = FillKind, .Width = width, .Height = height, .Colour = ColourOf(colour)}, x, y, width, height);
+}
+
+void MCPainter::Shade(int x, int y, int width, int height)
+{
+    if (width <= 0 || height <= 0)
+    {
+        return;
+    }
+
+    Add(MCDrawn{.Kind = FillKind, .Width = width, .Height = height, .Colour = FadeOverColour()}, x, y, width, height);
+}
+
+void MCPainter::Line(int x0, int y0, int x1, int y1, uint8_t colour)
+{
+    Fill(std::min(x0, x1), std::min(y0, y1), std::abs(x1 - x0) + 1, std::abs(y1 - y0) + 1, colour);
+}
+
+void MCPainter::Pixel(int x, int y, uint8_t colour)
+{
+    Fill(x, y, 1, 1, colour);
+}
+
+void MCPainter::Picture(int x, int y, int width, int height, std::string_view source, int cutWidth, int cutHeight)
+{
+    if (source.empty())
+    {
+        return;
+    }
+
+    Add(MCDrawn{.Kind = PictureKind,
+                .Width = width,
+                .Height = height,
+                .Colour = std::string(NoColour),
+                .Source = std::string(source)},
+        x, y, cutWidth > 0 ? cutWidth : width, cutHeight > 0 ? cutHeight : height);
+}
+
+void MCPainter::Text(int x, int y, const MCGuiFont& font, std::string_view bytes, int cutWidth)
+{
+    if (bytes.empty())
+    {
+        return;
+    }
+
+    Add(MCDrawn{.Kind = TextKind,
+                .Height = font.Height(),
+                .Colour = std::string(NoColour),
+                .Family = MCRmlGameFonts::FamilyOf(font),
+                .Text = MCChatView::AsUtf8(bytes)},
+        x, y, cutWidth > 0 ? cutWidth : Uncut, font.Height());
+}
+
+std::string MCPainter::ColourOf(uint8_t index)
+{
+    return Colours()[index];
+}
+
+const std::string& MCPainter::FadeOverColour()
+{
+    static const std::string colour = []
+    {
+        const std::array<uint8_t, PaletteSize>& fade = MCRmlArt::LogisticsFade();
+        const MCTableFit fit = FitColorTable(
+            [](int32_t index)
+            {
+                const SDL_Color& colour = PaletteColours()[static_cast<size_t>(index)];
+                return std::array<uint8_t, 3>{colour.r, colour.g, colour.b};
+            },
+            fade);
+        // Drawn as C over the pixel with coverage 1 - k: its colour C / (1 - k) at that alpha, both in bytes (RmlUi's
+        // colours: an rgba()'s alpha is a byte too).
+        const int alpha = static_cast<int>(std::lround(std::clamp(1.0 - fit.Slope, 0.0, 1.0) * ByteMax));
+        const auto channel = [alpha](double offset)
+        {
+            return alpha > 0 ? static_cast<int>(std::lround(std::clamp(offset * ByteMax / alpha, 0.0, 1.0) * ByteMax))
+                             : 0;
+        };
+
+        return std::format("#{:02x}{:02x}{:02x}{:02x}", channel(fit.Offset[0]), channel(fit.Offset[1]),
+                           channel(fit.Offset[2]), alpha);
+    }();
+    return colour;
+}
+
+void MCPainter::PadTo(std::vector<MCDrawn>& drawn, size_t size)
+{
+    if (drawn.size() < size)
+    {
+        drawn.resize(size, MCDrawn{.Kind = FillKind, .Colour = std::string(NoColour)});
+    }
+}
+
+void MCPainter::Bind(MCRmlModel& model, const std::string& name, std::vector<MCDrawn>& drawn)
+{
+    model.List(name, drawn, std::pair{"kind", &MCDrawn::Kind}, std::pair{"x", &MCDrawn::X}, std::pair{"y", &MCDrawn::Y},
+               std::pair{"cw", &MCDrawn::CutWidth}, std::pair{"ch", &MCDrawn::CutHeight},
+               std::pair{"ix", &MCDrawn::InX}, std::pair{"iy", &MCDrawn::InY}, std::pair{"width", &MCDrawn::Width},
+               std::pair{"height", &MCDrawn::Height}, std::pair{"colour", &MCDrawn::Colour},
+               std::pair{"source", &MCDrawn::Source}, std::pair{"family", &MCDrawn::Family},
+               std::pair{"text", &MCDrawn::Text});
+}

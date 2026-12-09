@@ -361,6 +361,16 @@ auto MCGuiSystem::GammaCorrectCurrentPalette(int32_t level) -> void
     ShowPalette(FirstGameColor, EndGameColor - FirstGameColor);
 }
 
+auto MCGuiSystem::BeforeGamma(std::span<MCVfxRgb> palette) const -> void
+{
+    const size_t end = std::min(static_cast<size_t>(EndGameColor), palette.size());
+
+    for (size_t at = FirstGameColor; at < end; ++at)
+    {
+        palette[at] = CurrentPalette[at];
+    }
+}
+
 auto MCGuiSystem::CanFade() const -> bool
 {
     return _DisplayReady && !_Stopping && CurrentPalette[FirstGameColor].R != 0;

@@ -32,7 +32,6 @@
 #include "object/MCObjectSystem.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
-#include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlChecks.h"
@@ -574,8 +573,7 @@ TEST_CASE_ISOLATED("game: a long salvage scrolls inside the results' panel, ever
     const MCTestGame::SaveGameCleanup saves;
     REQUIRE(MCTestGame::StartLogistics());
     REQUIRE(MCTestGame::StartCampaignMission());
-    const std::shared_ptr<MCTacticalMap> map = TacticalMap();
-    REQUIRE(map != nullptr);
+    REQUIRE(TacticalInterface() != nullptr);
 
     for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
     {

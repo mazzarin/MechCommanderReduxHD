@@ -191,10 +191,14 @@
     <ClCompile Include="linkup\MCSessionManagerReceive.cpp" />
     <ClCompile Include="linkup\MCSessionManagerSend.cpp" />
     <ClCompile Include="logistics\MCBriefingText.cpp" />
+    <ClCompile Include="logistics\MCCampaignClassic.cpp" />
     <ClCompile Include="logistics\MCCampaignMenu.cpp" />
     <ClCompile Include="logistics\MCCampaignsMenu.cpp" />
     <ClCompile Include="logistics\MCChatView.cpp" />
     <ClCompile Include="logistics\MCChooseMapWindow.cpp" />
+    <ClCompile Include="logistics\MCClassicInventory.cpp" />
+    <ClCompile Include="logistics\MCClassicPainter.cpp" />
+    <ClCompile Include="logistics\MCClassicParts.cpp" />
     <ClCompile Include="logistics\MCDeploy.cpp" />
     <ClCompile Include="logistics\MCDueArtNotice.cpp" />
     <ClCompile Include="logistics\MCFanMaps.cpp" />
@@ -212,6 +216,7 @@
     <ClCompile Include="logistics\MCMatchOptionRows.cpp" />
     <ClCompile Include="logistics\MCMatchOptionsWindow.cpp" />
     <ClCompile Include="logistics\MCMechBay.cpp" />
+    <ClCompile Include="logistics\MCMechBayClassic.cpp" />
     <ClCompile Include="logistics\MCMenuDialog.cpp" />
     <ClCompile Include="logistics\MCMenuScreens.cpp" />
     <ClCompile Include="logistics\MCMissionLogisticsBridge.cpp" />
@@ -219,6 +224,7 @@
     <ClCompile Include="logistics\MCOperationVideo.cpp" />
     <ClCompile Include="logistics\MCPauseScreen.cpp" />
     <ClCompile Include="logistics\MCPrefsScreen.cpp" />
+    <ClCompile Include="logistics\MCPurchaseClassic.cpp" />
     <ClCompile Include="logistics\MCPurMechList.cpp" />
     <ClCompile Include="logistics\MCPurPilotList.cpp" />
     <ClCompile Include="logistics\MCPurProfile.cpp" />
@@ -226,6 +232,7 @@
     <ClCompile Include="logistics\MCQuestionWindow.cpp" />
     <ClCompile Include="logistics\MCRegistrySettings.cpp" />
     <ClCompile Include="logistics\MCReportsNotice.cpp" />
+    <ClCompile Include="logistics\MCRoomClassic.cpp" />
     <ClCompile Include="logistics\MCRoomModel.cpp" />
     <ClCompile Include="logistics\MCRoomScreen.cpp" />
     <ClCompile Include="logistics\MCSaves.cpp" />
@@ -583,8 +590,10 @@
     <ClCompile Include="terrain\MCVideoWindow.cpp" />
     <ClCompile Include="ui\MCRmlArt.cpp" />
     <ClCompile Include="ui\MCRmlChecks.cpp" />
+    <ClCompile Include="ui\MCRmlClassic.cpp" />
     <ClCompile Include="ui\MCRmlDialog.cpp" />
     <ClCompile Include="ui\MCRmlFlow.cpp" />
+    <ClCompile Include="ui\MCRmlGameFonts.cpp" />
     <ClCompile Include="ui\MCRmlKit.cpp" />
     <ClCompile Include="ui\MCRmlLayer.cpp" />
     <ClCompile Include="ui\MCRmlMenus.cpp" />
@@ -780,10 +789,14 @@
     <ClInclude Include="linkup\MCLinkupMessages.h" />
     <ClInclude Include="linkup\MCSessionManager.h" />
     <ClInclude Include="logistics\MCBriefingText.h" />
+    <ClInclude Include="logistics\MCCampaignClassic.h" />
     <ClInclude Include="logistics\MCCampaignMenu.h" />
     <ClInclude Include="logistics\MCCampaignsMenu.h" />
     <ClInclude Include="logistics\MCChatView.h" />
     <ClInclude Include="logistics\MCChooseMapWindow.h" />
+    <ClInclude Include="logistics\MCClassicInventory.h" />
+    <ClInclude Include="logistics\MCClassicPainter.h" />
+    <ClInclude Include="logistics\MCClassicParts.h" />
     <ClInclude Include="logistics\MCDeploy.h" />
     <ClInclude Include="logistics\MCDueArtNotice.h" />
     <ClInclude Include="logistics\MCFanMaps.h" />
@@ -801,6 +814,7 @@
     <ClInclude Include="logistics\MCMatchOptionRows.h" />
     <ClInclude Include="logistics\MCMatchOptionsWindow.h" />
     <ClInclude Include="logistics\MCMechBay.h" />
+    <ClInclude Include="logistics\MCMechBayClassic.h" />
     <ClInclude Include="logistics\MCMenuDialog.h" />
     <ClInclude Include="logistics\MCMenuScreens.h" />
     <ClInclude Include="logistics\MCMissionLogisticsBridge.h" />
@@ -809,6 +823,7 @@
     <ClInclude Include="logistics\MCOptionRow.h" />
     <ClInclude Include="logistics\MCPauseScreen.h" />
     <ClInclude Include="logistics\MCPrefsScreen.h" />
+    <ClInclude Include="logistics\MCPurchaseClassic.h" />
     <ClInclude Include="logistics\MCPurMechList.h" />
     <ClInclude Include="logistics\MCPurPilotList.h" />
     <ClInclude Include="logistics\MCPurProfile.h" />
@@ -816,6 +831,7 @@
     <ClInclude Include="logistics\MCQuestionWindow.h" />
     <ClInclude Include="logistics\MCRegistrySettings.h" />
     <ClInclude Include="logistics\MCReportsNotice.h" />
+    <ClInclude Include="logistics\MCRoomClassic.h" />
     <ClInclude Include="logistics\MCRoomModel.h" />
     <ClInclude Include="logistics\MCRoomScreen.h" />
     <ClInclude Include="logistics\MCSaves.h" />
@@ -1081,8 +1097,10 @@
     <ClInclude Include="sprite\MCHoldLists.h" />
     <ClInclude Include="sprite\MCInBetween.h" />
     <ClInclude Include="sprite\MCMechActor.h" />
+    <ClInclude Include="sprite\MCMechFeetKnown.h" />
     <ClInclude Include="sprite\MCMechStops.h" />
     <ClInclude Include="sprite\MCMechStopsKnown.h" />
+    <ClInclude Include="sprite\MCMechStridesKnown.h" />
     <ClInclude Include="sprite\MCOpeningLists.h" />
     <ClInclude Include="sprite\MCPackRecords.h" />
     <ClInclude Include="sprite\MCPaletteNight.h" />
@@ -1124,9 +1142,11 @@
     <ClInclude Include="terrain\MCVideoWindow.h" />
     <ClInclude Include="ui\MCRmlArt.h" />
     <ClInclude Include="ui\MCRmlChecks.h" />
+    <ClInclude Include="ui\MCRmlClassic.h" />
     <ClInclude Include="ui\MCRmlDialog.h" />
     <ClInclude Include="ui\MCRmlFigures.h" />
     <ClInclude Include="ui\MCRmlFlow.h" />
+    <ClInclude Include="ui\MCRmlGameFonts.h" />
     <ClInclude Include="ui\MCRmlKit.h" />
     <ClInclude Include="ui\MCRmlLayer.h" />
     <ClInclude Include="ui\MCRmlMenus.h" />

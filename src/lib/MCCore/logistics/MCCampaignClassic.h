@@ -1,0 +1,233 @@
+#pragma once
+
+// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the campaign's pages as release 12 (0.7.3) drew them, pixel for
+// pixel, as one RmlUi document (ui/classic/campaign.rml) on the campaign screen's model: BRIEFING/DEPLOYMENT,
+// PURCHASING (logistics/MCPurchaseClassic) and the 'MECH BAY (logistics/MCMechBayClassic) under the bar they share (the
+// four buttons, the ticker, RP and the clock), and release 12's message box and refit question over them. Each part of a
+// page is a list of things drawn (logistics/MCClassicPainter, logistics/MCClassicParts) as release 12 painted it, made
+// from the game's state each frame; the mouse is read on the stage and routed as release 12's screens routed it (by
+// their own rectangles, to the part under it or to the page). The drop's rules are MCDeploy's, the screen's flow
+// MCCampaignScreen's.
+
+#include "logistics/MCCampaignMenu.h"
+#include "logistics/MCClassicPainter.h"
+#include "logistics/MCClassicParts.h"
+#include "logistics/MCMechBayClassic.h"
+#include "logistics/MCPurchaseClassic.h"
+#include "logistics/MCSmuti.h"
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+class MCLogPart;
+class MCOperationVideo;
+class MCRmlModel;
+
+class MCCampaignClassic : public MCClassicHost
+{
+public:
+    /// <summary>The CLASSIC campaign's document.</summary>
+    static constexpr const char* Document = "classic/campaign.rml";
+
+    explicit MCCampaignClassic(MCCampaignScreen& screen);
+    ~MCCampaignClassic() override;
+    MCCampaignClassic(const MCCampaignClassic&) = delete;
+    MCCampaignClassic& operator=(const MCCampaignClassic&) = delete;
+
+    /// <summary>The CLASSIC values and events put in the campaign's model.</summary>
+    void Bind(MCRmlModel& model);
+    /// <summary>The screen set up for the mission logistics has now, on <paramref name="tab"/>.</summary>
+    void SetUp(MCCampaignScreen::MCTab tab);
+    /// <summary>A page shown: release 12's SetUpBriefingScreen, SetUpPurchaseScreen or SetUpRepairScreen.</summary>
+    void ShowPage(MCCampaignScreen::MCTab tab);
+    void OnHide();
+    /// <summary>
+    /// Escape: the message box's OK (OB-074; the refit question's too), PURCHASING's dialog's CANCEL, the operation's
+    /// video stopped while it plays (release 12's); whether it did anything.
+    /// </summary>
+    bool Back();
+    /// <summary>A key on the page: Return is the message box's OK and PURCHASING's dialog's ACCEPT; whether it took it.</summary>
+    bool OnKey(int key);
+    /// <summary>Release 12's SetUp*Inv(true, true) on PURCHASING or the 'MECH BAY alone: its logistics test's steps.</summary>
+    void ShowInventory(MCClassicInventory::MCTab tab);
+    /// <summary>The values as the campaign stands, the model told of those that changed.</summary>
+    void Show(MCRmlModel& model);
+    /// <summary>Whether a slide between pages shows (until the first frame drawn after its quarter-second).</summary>
+    bool Sliding() const { return _Slide.has_value(); }
+
+private:
+    /// <summary>A unit carried from READY AREA or a slot (release 12's MCDragIcon), and the icon's top left.</summary>
+    struct MCCarry
+    {
+        std::weak_ptr<MCLogPart> Part;
+        std::optional<size_t> FromSlot;
+        bool Right = false;
+        int IconX = 0;
+        int IconY = 0;
+    };
+
+    /// <summary>The pane whose scroll column holds the mouse's press.</summary>
+    enum class MCPane : uint8_t
+    {
+        None,
+        Mission,
+        Ready,
+        Box,
+    };
+
+    /// <summary>
+    /// A page's picture in release 12's slide (MCLogistics::Transition's BriefingSlide, PaneSlide): BRIEFING's look, or
+    /// PURCHASING's or the 'MECH BAY's pane with its emblem <see cref="EmblemShift"/> pixels right.
+    /// </summary>
+    struct MCSlidePicture
+    {
+        MCCampaignScreen::MCTab Page = MCCampaignScreen::MCTab::Briefing;
+        int EmblemShift = 0;
+    };
+
+    /// <summary>
+    /// Release 12's slide between pages pressed on the bar (MCLogistics::Transition): over the screen's right part for a
+    /// quarter of a second, the new page's picture coming in from the left over the old one's (<see cref="In"/>), or the
+    /// old one's going out to the left off the new one's.
+    /// </summary>
+    struct MCSlide
+    {
+        MCSlidePicture From;
+        MCSlidePicture To;
+        bool In = true;
+        uint64_t StartMs = 0;
+    };
+
+    /// <summary>A line of the message box's text at its place in the box.</summary>
+    struct MCMessageLine
+    {
+        int X = 0;
+        int Y = 0;
+        std::string Text;
+    };
+
+    /// <summary>
+    /// Release 12's message box (its MCReusableDialog with one button, or its MCRefitDialog with OK and CANCEL): the
+    /// text's lines as it wrote them, the middle pieces its frame takes (two lines each), the refit question's OK.
+    /// </summary>
+    struct MCMessage
+    {
+        std::vector<MCMessageLine> Lines;
+        int Pieces = 0;
+        bool TwoButton = false;
+        std::function<void()> Strip;
+    };
+
+    template <typename T> void Keep(MCRmlModel& model, const char* name, T& value, T now);
+    /// <summary>A mouse event at a point of the window: 0 a move, 1 a press, 2 a release, 3 the wheel.</summary>
+    void OnMouse(int kind, int x, int y, int button);
+    /// <summary>The ticker's help line: release 12's string <paramref name="id"/>, or none (cleared).</summary>
+    void ShowHelp(std::optional<uint32_t> id) override;
+    /// <summary>The bar's zones the page's own hover help shares (release 12's ShowHoverHelp's first five); handled.</summary>
+    bool BarHover(int x, int y) override;
+    /// <summary>The bar's buttons pressed (release 12's HandleClick's): handled.</summary>
+    bool BarClick(int x, int y) override;
+    /// <summary>Release 12's ShowMenuMessage: the message box up over the page, taking every event until its OK.</summary>
+    void ShowMessage(std::string text) override;
+    void ShowRefit(std::string missing, std::function<void()> strip) override;
+    /// <summary>The box closed by its OK (the refit question's stripping what it lists), or its CANCEL.</summary>
+    void CloseMessage(bool ok);
+    void MessageMouse(int kind, int x, int y, int button);
+    void PaintMessage(MCPainter& painter) const;
+    /// <summary>PURCHASING's or the 'MECH BAY's parts painted: the page's look, the inventory, the pane, the icon.</summary>
+    template <typename T> void PaintInventoryPage(MCRmlModel& model, T& page);
+
+    void BriefingSetUp();
+    /// <summary>A unit carried in BRIEFING put back where it was lifted from (MCDeploy::Unlift), the carry ended.</summary>
+    void PutCarryBack();
+    /// <summary>BRIEFING's columns let go (one held when the page is left draws its arrow up again on its return).</summary>
+    void LetGoColumns();
+    void BriefingFrame();
+    void BriefingMouse(int kind, int x, int y, int button);
+    void BriefingHover(int x, int y);
+    void BriefingClick(int x, int y);
+    void SetUpOperation();
+    void SetUpMission();
+    void StopMovie();
+    void ShowBox(const std::shared_ptr<MCLogPart>& part);
+    void PickUp(const std::shared_ptr<MCLogPart>& part, std::optional<size_t> slot, int button, int x, int y);
+    void Drop(int x, int y);
+    void Launch();
+    std::optional<size_t> SlotAt(int x, int y) const;
+    std::optional<size_t> ReadyAt(int x, int y) const;
+
+    void PaintBar(MCPainter& painter) const;
+    /// <summary>BRIEFING's own (release 12's PaintLook): its picture and what's on it, the unit box.</summary>
+    void PaintBriefingLook(MCPainter& painter);
+    void PaintBriefing(MCRmlModel& model);
+    /// <summary>The slide from page <paramref name="from"/> to the one shown now, its sound played.</summary>
+    void StartSlide(MCCampaignScreen::MCTab from);
+    /// <summary>The slide as it stands (none once its quarter-second is up).</summary>
+    void PaintSlide(MCPainter& painter);
+    void PaintSlidePicture(MCPainter& painter, const MCSlidePicture& picture);
+
+    MCCampaignScreen& _Screen;
+    MCOptionalRef<MCRmlModel> _Model;
+    MCCampaignScreen::MCTab _Page = MCCampaignScreen::MCTab::Briefing;
+    int _PageShown = 0;
+
+    // The bar.
+    std::optional<int> _Lit;
+    std::string _Ticker;
+    bool _Locked = false;
+
+    // BRIEFING: the tab in front, the operation's art and video, the mission's text, READY AREA, the box, a carry.
+    std::string _Mission;
+    bool _OperationTab = false;
+    bool _MovieStarted = false;
+    int _MovieOver = 0;
+    bool _PlayMovie = false;
+    bool _OperationShown = false;
+    bool _OperationPictureShown = false;
+    std::optional<uint64_t> _MovieDelayFrom;
+    std::unique_ptr<MCOperationVideo> _Video;
+    std::string _OperationPicture;
+    std::string _MapSource;
+    std::vector<MCSmuti::MCRun> _MissionRuns;
+    int _MissionHeight = 0;
+    MCClassicParts::MCScroll _MissionScroll;
+    std::vector<std::weak_ptr<MCLogPart>> _Ready;
+    MCClassicParts::MCScroll _ReadyScroll;
+    std::weak_ptr<MCLogPart> _BoxUnit;
+    MCClassicParts::MCScroll _BoxScroll;
+    int _BoxLines = -1;
+    std::optional<MCCarry> _Carry;
+    MCPane _Grabbed = MCPane::None;
+    uint64_t _RepeatAt = 0;
+    int _MouseX = 0;
+    int _MouseY = 0;
+    bool _LaunchPressed = false;
+
+    // PURCHASING, the 'MECH BAY, and the message box over every page.
+    MCPurchaseClassic _Purchase{*this};
+    MCMechBayClassic _MechBay{*this};
+    std::optional<MCMessage> _Message;
+    std::optional<MCSlide> _Slide;
+
+    // What the document draws (each a part of the page, in release 12's draw order).
+    int _PageModel = 0;
+    /// <summary>The page's own (its picture and what's on it, the unit box), and the box's darkening over it when scaled.</summary>
+    std::vector<MCDrawn> _Look;
+    std::string _BoxFade{MCPainter::NoColour};
+    std::vector<MCDrawn> _Bar;
+    std::vector<MCDrawn> _MissionDrawn;
+    std::vector<MCDrawn> _ReadyDrawn;
+    bool _MovieShown = false;
+    int _MovieHeight = 0;
+    std::vector<MCDrawn> _InventoryDrawn;
+    std::vector<MCDrawn> _StoreDrawn;
+    std::vector<MCDrawn> _Icon;
+    /// <summary>The slide between pages (release 12's wipe, depth 100: over the pages, under the dialogs).</summary>
+    std::vector<MCDrawn> _SlideDrawn;
+    /// <summary>The dialogs: PURCHASING's purchase dialog, then the message box.</summary>
+    std::vector<MCDrawn> _DialogDrawn;
+};

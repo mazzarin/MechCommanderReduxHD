@@ -13,6 +13,7 @@
 #include "logistics/MCChatView.h"
 #include "logistics/MCChooseMapWindow.h"
 #include "logistics/MCQuestionWindow.h"
+#include "logistics/MCRoomClassic.h"
 #include "logistics/MCRoomModel.h"
 #include "network/MCRoomEnd.h"
 #include "ui/MCRmlScreen.h"
@@ -218,7 +219,14 @@ private:
     /// <summary>The model's value <paramref name="name"/> set to <paramref name="now"/>, said when it changed.</summary>
     template <typename T> void Keep(const char* name, T& value, T now);
 
+    /// <summary>
+    /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): CLASSIC's values and controls, when the room shows its
+    /// document (the style INTERFACE STYLE picked as the room was made); none for MODERN's.
+    /// </summary>
+    MCRoomClassic::MCFoot ClassicFoot() const;
+
     std::unique_ptr<MCRmlModel> _Model;
+    std::unique_ptr<MCRoomClassic> _Classic;
     /// <summary>The card being dragged (its player's id).</summary>
     std::optional<uint32_t> _Dragged;
 

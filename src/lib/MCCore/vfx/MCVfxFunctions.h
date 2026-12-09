@@ -437,6 +437,19 @@ MCAlphaBlend AlphaColorBlend(const MCAlphaColor& entry);
 void InitAlphaLookup(std::span<const MCVfxRgb, 256> palette);
 
 /// <summary>
+/// What special colour <paramref name="entry"/> blended over palette entry <paramref name="background"/> gives, as
+/// <see cref="InitAlphaLookup"/> makes each of its rows' entries (255 for a background outside 10..245).
+/// </summary>
+uint8_t BlendedIndex(std::span<const MCVfxRgb, 256> palette, const MCAlphaColor& entry, int32_t background);
+
+/// <summary>
+/// Port-only (CLASSIC's logistics darkening): row <paramref name="color"/> (a special colour's) of the
+/// <see cref="AlphaTable"/> <see cref="InitAlphaLookup"/> would make for <paramref name="palette"/>, made apart from it
+/// (AlphaPal.ini read again).
+/// </summary>
+std::array<uint8_t, 256> AlphaRow(std::span<const MCVfxRgb, 256> palette, int32_t color);
+
+/// <summary>
 /// The palette index 10..245 nearest to (r, g, b) (6-bit components), by distance weighted 39:51:10 (R:G:B); the first
 /// exact match wins.
 /// </summary>

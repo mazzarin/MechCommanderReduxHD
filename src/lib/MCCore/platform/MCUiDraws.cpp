@@ -337,7 +337,7 @@ bool MCUiSameDraw(const MCUiDraw& first, const MCUiDraw& second)
     };
 
     return first.Geometry == second.Geometry && first.Texture == second.Texture && first.X == second.X &&
-           first.Y == second.Y && sameScissor(first.Scissor, second.Scissor);
+           first.Y == second.Y && sameScissor(first.Scissor, second.Scissor) && first.Exact == second.Exact;
 }
 
 bool MCUiSameDraws(const MCUiDraws& first, const MCUiDraws& second)
