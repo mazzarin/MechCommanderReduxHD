@@ -774,22 +774,28 @@ int32_t MCMultiPlayer::ProcessReceiveList()
 
     if (HeldInquiry.has_value())
     {
-        if (const std::optional<uint32_t> hash = HeldInquiry->Job.Step(left()); hash.has_value())
+        if (const std::optional<MCDataHashes> hash = HeldInquiry->Job.Step(left()); hash.has_value())
         {
             const MCHeldInquiry held = std::move(*HeldInquiry);
             HeldInquiry.reset();
             AskedFileHash = *hash;
+            AskedFile = held.Job.MissionFile();
             SendHeldInquiry(held.Job.MissionFile(), held.To);
         }
     }
 
     if (OwedReport.has_value())
     {
-        if (const std::optional<uint32_t> value = OwedReport->Job.Step(left()); value.has_value())
+        if (const std::optional<MCDataHashes> value = OwedReport->Job.Step(left()); value.has_value())
         {
             const MCOwedReport owed = std::move(*OwedReport);
             OwedReport.reset();
-            SendFileReport(owed.To, owed.Job.MissionFile(), *value);
+            // Port-only (Redux HD): at the version the host compares with, as its rules say once the report is worked
+            // out (an earlier Redux HD host's is version 2; a host that says neither reads none, and gets version 2).
+            const MCDataHashVersion version = DataHashVersionOf(owed.To).value_or(MCDataHashVersion::V2);
+            SDL_Log("Multiplayer: the report on %s to player %u is the data's hash at version %d: %08x",
+                    owed.Job.MissionFile().c_str(), owed.To, static_cast<int>(version), value->Of(version));
+            SendFileReport(owed.To, owed.Job.MissionFile(), value->Of(version));
         }
     }
 
@@ -967,6 +973,7 @@ namespace
         MCRuleName{MCMatchRule::NoLongToms, "NoLongToms"},
         MCRuleName{MCMatchRule::DataHash, "DataHash"},
         MCRuleName{MCMatchRule::DataHashV2, "DataHashV2"},
+        MCRuleName{MCMatchRule::DataHashV3, "DataHashV3"},
         MCRuleName{MCMatchRule::RejoinsHost, "RejoinsHost"},
         MCRuleName{MCMatchRule::NightLights, "NightLights"},
         MCRuleName{MCMatchRule::MechHandover, "MechHandover"},
@@ -1490,22 +1497,60 @@ MCMatchOptions MCMultiPlayer::PlayedOptions() const
     return played;
 }
 
+std::optional<MCDataHashVersion> MCMultiPlayer::DataHashVersionOf(uint32_t playerId) const
+{
+    const auto said = PlayerRules.find(playerId);
+
+    if (said == PlayerRules.end())
+    {
+        return std::nullopt;
+    }
+
+    if ((said->second & MCMatchRule::DataHashV3) != 0)
+    {
+        return MCDataHashVersion::V3;
+    }
+
+    if ((said->second & MCMatchRule::DataHashV2) != 0)
+    {
+        return MCDataHashVersion::V2;
+    }
+
+    return std::nullopt;
+}
+
 MCFileCheck MCMultiPlayer::CheckFileReport(uint32_t playerId, uint32_t value) const
 {
+    // Port-only (Redux HD): logged with the player's name and number, the file, the version and both hashes.
+    const std::shared_ptr<MCFidpPlayer> player =
+        SessionManager != nullptr ? SessionManager->GetPlayer(playerId) : nullptr;
+    const char* name = player != nullptr ? player->Name.c_str() : "a player";
+
     if (value == 0)
     {
+        SDL_Log("Multiplayer: %s (player %u) hasn't %s", name, playerId, AskedFile.c_str());
         return MCFileCheck::Missing;
     }
 
     // A build without the hash sends the original's "checksum" (the file's first four bytes): the file is there. One
-    // with the hash at version 1 alone (Redux HD's releases 2-8) hashes other files: unchecked too.
-    if (const auto said = PlayerRules.find(playerId);
-        said == PlayerRules.end() || (said->second & MCMatchRule::DataHashV2) == 0)
+    // with the hash at version 1 alone (Redux HD's releases 2-8) hashes other files: unchecked too. Port-only (Redux
+    // HD): a build with version 3 is compared at it, one with version 2 alone (releases 9-13) at version 2.
+    const std::optional<MCDataHashVersion> version = DataHashVersionOf(playerId);
+
+    if (!version.has_value())
     {
+        SDL_Log("Multiplayer: %s (player %u)'s report on %s (%08x) is unchecked: its build hashes no version this game "
+                "does",
+                name, playerId, AskedFile.c_str(), value);
         return MCFileCheck::Unchecked;
     }
 
-    return value == AskedFileHash ? MCFileCheck::Same : MCFileCheck::Differs;
+    const uint32_t ours = AskedFileHash.Of(*version);
+    const MCFileCheck check = value == ours ? MCFileCheck::Same : MCFileCheck::Differs;
+    SDL_Log("Multiplayer: %s (player %u)'s data for %s at version %d: theirs %08x, ours %08x: %s", name, playerId,
+            AskedFile.c_str(), static_cast<int>(*version), value, ours,
+            check == MCFileCheck::Same ? "the same" : "different");
+    return check;
 }
 
 bool MCMultiPlayer::AllPlayersCheckedIn()

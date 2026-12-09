@@ -74,7 +74,7 @@ namespace
         {
             if (const std::optional<MCMissionSettings> own = MCReadMissionSettings(*mission); own.has_value())
             {
-                info.Needs.Features |= MCNeedsOf(*own);
+                info.Needs.Features |= MCNeedsOf(*own, info.Needs.Features);
             }
         }
 

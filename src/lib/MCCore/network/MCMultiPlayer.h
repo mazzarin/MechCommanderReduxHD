@@ -153,6 +153,13 @@ namespace MCMatchRule
     /// </summary>
     inline constexpr uint32_t DataHashV2 = 1u << 29;
     /// <summary>
+    /// Not a rule the match plays by: Port-only (Redux HD): the file report's hash at version 3 (MCDataHashVersion::V3:
+    /// the mission's brain parameter file in, its map's Redux HD pictures out). A guest reports it to a host whose rules
+    /// say so, else version 2 (<see cref="DataHashV2"/>, which this build still reports); a host compares each player's
+    /// report at the newest version both have (MCMultiPlayer::CheckFileReport).
+    /// </summary>
+    inline constexpr uint32_t DataHashV3 = 1u << 30;
+    /// <summary>
     /// Not a rule the match plays by: the build takes a host's MCMPMessageType::Updating (network/MCLobbyUpdate.h),
     /// waits for the host's game to come back and joins it again. The host tells only the guests whose builds say so;
     /// the others drop as the host leaves.
@@ -181,12 +188,13 @@ namespace MCMatchRule
     /// </summary>
     inline constexpr uint32_t BrakingChoice = MechBraking | BrakingFromPrefs | BrakingV2;
     /// <summary>
-    /// Every rule this build plays by, and what its file report carries (<see cref="DataHashV2"/>; no longer
-    /// <see cref="DataHash"/>, whose hash an earlier build compares with its own).
+    /// Every rule this build plays by, and what its file report carries (<see cref="DataHashV3"/>, or
+    /// <see cref="DataHashV2"/> to a host without it; no longer <see cref="DataHash"/>, whose hash an earlier build
+    /// compares with its own).
     /// </summary>
     inline constexpr uint32_t Supported = MechBraking | WeatherRules | TimeOfDayRules | NoArtillery | NoSensors |
-                                          NoMines | NoProbes | PilotRanks | WeaponBans | DataHashV2 | RejoinsHost |
-                                          NightLights | MechHandover | Rematch | BrakingV2;
+                                          NoMines | NoProbes | PilotRanks | WeaponBans | DataHashV2 | DataHashV3 |
+                                          RejoinsHost | NightLights | MechHandover | Rematch | BrakingV2;
 } // namespace MCMatchRule
 
 /// <summary>A pilot's rank (MCPurPilotData::Rank, MCLogWarrior's): the purchase files' PilotCosts order.</summary>
@@ -1096,9 +1104,18 @@ public:
     void SendFileReport(uint32_t to, std::string_view fileName, uint32_t value);
 
     /// <summary>
+    /// Port-only (Redux HD): the hash version a report to player <paramref name="playerId"/> (a host that asked) carries,
+    /// or the version its own report is compared at: the newest its rules say (MCMatchRule::DataHashV3, else V2); none
+    /// for a build that says neither (its report goes unchecked).
+    /// </summary>
+    [[nodiscard]] std::optional<MCDataHashVersion> DataHashVersionOf(uint32_t playerId) const;
+
+    /// <summary>
     /// Port, the host: what player <paramref name="playerId"/>'s file report (<paramref name="value"/>) says of the file
-    /// last asked about: 0 none; from a build that hashes its data (its rules message has MCMatchRule::DataHashV2) the
-    /// same data only as <see cref="AskedFileHash"/>; from any other, the file is there, unchecked.
+    /// last asked about: 0 none; from a build that hashes its data (its rules message has MCMatchRule::DataHashV2 or
+    /// DataHashV3) the same data only as <see cref="AskedFileHash"/> at its version (<see cref="DataHashVersionOf"/>);
+    /// from any other, the file is there, unchecked. Port-only (Redux HD): logged, with the player, the file, the
+    /// version and both hashes.
     /// </summary>
     [[nodiscard]] MCFileCheck CheckFileReport(uint32_t playerId, uint32_t value) const;
 
@@ -1270,9 +1287,11 @@ public:
     std::string MapOptionsFrom;
     /// <summary>
     /// Port: this game's MCMissionDataHash of the mission file it last asked the players about (SendFileInquiry), as the
-    /// inquiry went out; 0 before.
+    /// inquiry went out, at each version (port-only, Redux HD: a player's report is checked at its own); 0 before.
     /// </summary>
-    uint32_t AskedFileHash = 0;
+    MCDataHashes AskedFileHash;
+    /// <summary>Port-only (Redux HD): the mission file <see cref="AskedFileHash"/> is of, for the log.</summary>
+    std::string AskedFile;
 
     /// <summary>
     /// Port-only (Redux HD): an inquiry held while this game works out its own hash of the mission file

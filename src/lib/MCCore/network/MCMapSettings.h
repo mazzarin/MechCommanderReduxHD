@@ -36,6 +36,11 @@ struct MCMissionSettings
     MCTimeOfDay TimeOfDay{};
     /// <summary>Its time limit in seconds (MCScenario::TimeLimit, [Objectives] TimeLeft); none for none.</summary>
     std::optional<uint32_t> Seconds;
+    /// <summary>
+    /// Port-only (Redux HD): whether a computer unit's pilot (a part not marked PlayerPart) has orders: a section in the
+    /// brain parameter file its [Warriors] block names, which the game has (MCMissionHasUnitOrders).
+    /// </summary>
+    bool UnitOrders = false;
 
     bool operator==(const MCMissionSettings&) const = default;
 };
@@ -58,8 +63,19 @@ struct MCRoomMap
 /// </summary>
 MCMapOptions MCReadMapOptions(MCFitIniFile& facts, std::string_view map);
 
-/// <summary>What mission file <paramref name="mission"/> sets for itself (its [Environment] and [Objectives] TimeLeft).</summary>
+/// <summary>
+/// What mission file <paramref name="mission"/> sets for itself (its [Environment] and [Objectives] TimeLeft, and
+/// whether its computer units have orders).
+/// </summary>
 MCMissionSettings MCMissionSettingsOf(MCFitIniFile& mission);
+
+/// <summary>
+/// Port-only (Redux HD): whether mission file <paramref name="mission"/>'s computer units have orders: a pilot of one of
+/// its parts not marked PlayerPart has a section (Warrior&lt;n&gt;) in the brain parameter file its [Warriors] block
+/// names (in WarriorPath), which the game has. Never fatal, unlike MCReadComputerUnits: a part or key the mission lacks
+/// is passed over.
+/// </summary>
+bool MCMissionHasUnitOrders(MCFitIniFile& mission);
 
 /// <summary>
 /// What mission <paramref name="mission"/> (its name, as a room packet's MissionName gives it: data/missions/NAME.fit)
@@ -67,8 +83,13 @@ MCMissionSettings MCMissionSettingsOf(MCFitIniFile& mission);
 /// </summary>
 std::optional<MCMissionSettings> MCReadMissionSettings(std::string_view mission);
 
-/// <summary>What a map set as <paramref name="own"/> needs of every game (MCEnvironmentNeeds: rain or snow, night).</summary>
-uint32_t MCNeedsOf(const MCMissionSettings& own);
+/// <summary>
+/// What a map set as <paramref name="own"/> needs of every game (MCEnvironmentNeeds: rain or snow, night), beside its
+/// room packet's <paramref name="packetNeeds"/> (MCMatchFeature bits); port-only (Redux HD): with its computer units
+/// (MCMatchFeature::ComputerUnits; not a co-op room's, whose mission plays as single player's) having orders,
+/// MCMatchFeature::UnitOrders.
+/// </summary>
+uint32_t MCNeedsOf(const MCMissionSettings& own, uint32_t packetNeeds);
 
 /// <summary>
 /// <paramref name="own"/> (the host's own match options) with the rows <paramref name="map"/> starts in its values, but

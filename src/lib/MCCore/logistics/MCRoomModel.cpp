@@ -99,8 +99,14 @@ namespace
     /// <summary>How long the file check's wait stays once every player has the file (the original's second).</summary>
     constexpr int32_t FilesCheckedCloseMs = 1000;
 
-    /// <summary>Port: names the players whose game data differ from the host's (as good as without the mission).</summary>
-    constexpr std::string_view DiffersText = "These players' game data differs from yours: {}";
+    /// <summary>
+    /// Port: names the players whose game data differ from the host's (as good as without the mission), as a sentence
+    /// names them, and what to do (port-only, Redux HD; your wording, 9 Dec): both games updated, or every game where
+    /// several differ.
+    /// </summary>
+    constexpr std::string_view DiffersFormat = "{}'s game data differs from yours. {}";
+    constexpr std::string_view OneDiffersDo = "Update both games to the latest Redux HD.";
+    constexpr std::string_view ManyDifferDo = "Update every game to the latest Redux HD.";
     /// <summary>
     /// Port-only (Redux HD): names the files this game's copy of the release's data lacks (lib/MCReleaseData.h): the
     /// game folder's were changed, so its data may be what differs.
@@ -1909,14 +1915,6 @@ auto MCRoomModel::FilesAnswered() -> void
 {
     using Status = MCFileStatus;
 
-    // Port: the names of the players whose file is so.
-    const auto named = [this](Status status)
-    {
-        return MCNamedPlayers(
-            Seats, [status](const MCSeat& seat) { return seat.Files == status; },
-            [](const MCSeat& seat) -> const std::string& { return seat.Name; });
-    };
-
     bool allHave = true;
 
     for (const MCSeat& seat : Seats)
@@ -2003,7 +2001,10 @@ auto MCRoomModel::FilesAnswered() -> void
     // Name the players missing the file (the original's text, the names run together). Port: and, on a line of their
     // own, those whose game data differ from this game's.
     std::string text;
-    const std::string differing = named(Status::Differs);
+    const auto differs = [](const MCSeat& seat) { return seat.Files == Status::Differs; };
+    const auto differingCount = std::ranges::count_if(Seats, differs);
+    const std::string differing =
+        MCNamedInSentence(Seats, differs, [](const MCSeat& seat) -> const std::string& { return seat.Name; });
 
     for (MCSeat& seat : Seats)
     {
@@ -2017,7 +2018,8 @@ auto MCRoomModel::FilesAnswered() -> void
 
     if (!differing.empty())
     {
-        text += (text.empty() ? "" : "\n") + std::format(DiffersText, differing);
+        text += (text.empty() ? "" : "\n") +
+                std::format(DiffersFormat, differing, differingCount == 1 ? OneDiffersDo : ManyDifferDo);
 
         if (!MCReleaseData::Whole())
         {
@@ -2156,7 +2158,8 @@ auto MCRoomModel::LoadMission(std::string_view fileName) -> void
         // host's door and start check it, and a guest that takes the room over has it. With what its mission's own
         // weather and time of day need (MCNeedsOf: rain or snow, night), which a packet needn't say.
         MultiPlayer()->RoomNeeds = MCMatchNeedsOf(iniFile.Read<std::string>(MCMatchNeedsKey).value_or(""));
-        MultiPlayer()->RoomNeeds.Features |= map.Own.has_value() ? MCNeedsOf(*map.Own) : 0;
+        MultiPlayer()->RoomNeeds.Features |=
+            map.Own.has_value() ? MCNeedsOf(*map.Own, MultiPlayer()->RoomNeeds.Features) : 0;
 
         if (MultiPlayer()->RoomNeeds != MCMatchNeeds{})
         {

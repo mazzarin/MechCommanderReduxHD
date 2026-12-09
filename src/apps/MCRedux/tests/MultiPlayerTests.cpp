@@ -58,6 +58,9 @@
 #include "sprite/MCWeather.h"
 // The editor's dusk and night sight (header-only), for the game's own to be held to.
 #include "../../MCEditor/MissionTimeOfDay.h"
+// xxHash, header-only: the tests' own working of the data check's version 2, as releases 9-13 worked it.
+#define XXH_INLINE_ALL
+#include "xxhash.h"
 
 // The game's side of multiplayer: the packed world-state and weapon-hit chunks the server sends, the queues they wait
 // in, and the handlers that apply the server's updates on a client.
@@ -2292,10 +2295,10 @@ TEST_CASE("network: the log names a player's rules, a whole group by its name")
     CHECK_EQ(MCRulesText(MCMatchRule::MechBraking | MCMatchRule::DataHash), std::string("MechBraking DataHash"));
     CHECK_EQ(MCRulesText(MCMatchRule::WeaponBans), std::string("WeaponBans"));
     CHECK_EQ(MCRulesText(MCMatchRule::NoLrms | MCMatchRule::NoPpcs), std::string("NoLrms NoPpcs"));
-    CHECK_EQ(MCRulesText(MCMatchRule::MatchWeather | (1u << 30)), std::string("MatchWeather 0x40000000"));
+    CHECK_EQ(MCRulesText(MCMatchRule::MatchWeather | (1u << 31)), std::string("MatchWeather BrakingFromPrefs"));
     CHECK_EQ(MCRulesText(MCMatchRule::Supported),
              std::string("MechBraking WeatherRules TimeOfDayRules NoArtillery NoSensors NoMines NoProbes PilotRanks "
-                         "WeaponBans DataHashV2 RejoinsHost NightLights MechHandover Rematch BrakingV2"));
+                         "WeaponBans DataHashV2 DataHashV3 RejoinsHost NightLights MechHandover Rematch BrakingV2"));
 }
 
 /// <summary>
@@ -2530,7 +2533,9 @@ TEST_CASE("network: a joiner is refused at the door only for a value the host ch
     // too) or not. With version 2's games in the room, a kept version 2 plays: a version 3 joiner that keeps it joins,
     // one that doesn't is refused; a dropped one leaves the room no night (the host's click skips NIGHT, while DAY and
     // DUSK play), so no one is refused for it. A room of version 3's games plays night at 3, refusing version 2's.
-    constexpr uint32_t nightThree = 1u << 30;
+    // The rules word is full since DataHashV3: the bit of the hash at version 1, which no build says any longer, stands
+    // in for the later build's.
+    constexpr uint32_t nightThree = MCMatchRule::DataHash;
     static_assert((nightThree & (MCMatchRule::Supported | MCMatchRule::BrakingFromPrefs)) == 0,
                   "Version 3's bit is no rule this build has");
     constexpr uint32_t keepsTwo = supported | nightThree;
@@ -3255,18 +3260,18 @@ TEST_CASE("network: a map's mission's weather and night are what it needs, and i
     REQUIRE(night.has_value());
     CHECK((*night == MCMissionSettings{
                          .Weather = MCWeatherKind::Rain, .TimeOfDay = MCTimeOfDay::Night, .Seconds = TwentyMinutes}));
-    CHECK_EQ(MCNeedsOf(*night), MCMatchFeature::WeatherPlay | MCMatchFeature::NightLights);
+    CHECK_EQ(MCNeedsOf(*night, 0), MCMatchFeature::WeatherPlay | MCMatchFeature::NightLights);
     CHECK_EQ(MCTimeLimitText(night->Seconds), std::string("20:00"));
 
     const std::optional<MCMissionSettings> dusk = MCReadMissionSettings(DuskMission);
     REQUIRE(dusk.has_value());
     CHECK((*dusk == MCMissionSettings{.Weather = MCWeatherKind::LightSnow, .TimeOfDay = MCTimeOfDay::Dusk}));
-    CHECK_EQ(MCNeedsOf(*dusk), MCMatchFeature::WeatherPlay);
+    CHECK_EQ(MCNeedsOf(*dusk, 0), MCMatchFeature::WeatherPlay);
 
     const std::optional<MCMissionSettings> day = MCReadMissionSettings(DayMission);
     REQUIRE(day.has_value());
     CHECK(*day == MCMissionSettings{});
-    CHECK_EQ(MCNeedsOf(*day), 0u);
+    CHECK_EQ(MCNeedsOf(*day, 0), 0u);
 
     CHECK(!MCReadMissionSettings("zzgone").has_value());
     CHECK(!MCReadMissionSettings("").has_value());
@@ -3472,7 +3477,8 @@ namespace
     /// The small game's (DataGame) mission's hash, in a context of its own (nothing kept from another, no archives),
     /// with <paramref name="loose"/> (path, contents) in the user folder over the install's.
     /// </summary>
-    uint32_t DataGameHash(std::initializer_list<std::pair<std::string_view, std::string_view>> loose = {})
+    uint32_t DataGameHash(std::initializer_list<std::pair<std::string_view, std::string_view>> loose = {},
+                          MCDataHashVersion version = MCDataHashVersion::V3)
     {
         MCTestContextScope scope;
         MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
@@ -3484,7 +3490,7 @@ namespace
             files.AddUserFile(path, Bytes(contents));
         }
 
-        return MCMissionDataHash(DataMission);
+        return MCMissionDataHash(DataMission, version);
     }
 }
 
@@ -3550,6 +3556,11 @@ TEST_CASE("network: the game data's hash changes with a gameplay file's loose ov
         CHECK_EQ(DataGameHash({{looks, "the player's own"}}), original);
     }
 
+    // Port-only (Redux HD): version 2 (releases 9-13) counts a map's Redux HD pictures as its files, as those builds
+    // do; without them, it is version 3's (the sets differ in nothing else here).
+    CHECK_EQ(DataGameHash({}, MCDataHashVersion::V2), original);
+    CHECK(DataGameHash({{"data\\terrain\\mp0703.tga.hd", "the player's own"}}, MCDataHashVersion::V2) != original);
+
     // A file the mission names but the game hasn't counts, as missing (here an include of its script's).
     constexpr std::string_view Script = "data\\missions\\mp0703.abl";
     constexpr std::string_view NewInclude = "data\\missions\\MP7_3NEW.ABI";
@@ -3601,7 +3612,7 @@ TEST_CASE("network: the game data's hash is kept while its files' sizes and time
 
     // A slice at a time: one file a step, given no time.
     MCDataHashJob sliced(DataMission);
-    std::optional<uint32_t> report;
+    std::optional<MCDataHashes> report;
     int32_t steps = 0;
 
     while (!(report = sliced.Step(std::chrono::steady_clock::duration::zero())).has_value())
@@ -3611,7 +3622,8 @@ TEST_CASE("network: the game data's hash is kept while its files' sizes and time
 
     CHECK(steps > 1);
     CHECK(sliced.FilesRead() > 0u);
-    REQUIRE(*report != 0u);
+    REQUIRE(report->V3 != 0u);
+    REQUIRE(report->V2 != 0u);
 
     // Kept: the same report, nothing read.
     MCDataHashJob again(DataMission);
@@ -3625,7 +3637,7 @@ TEST_CASE("network: the game data's hash is kept while its files' sizes and time
     WriteUnder(game.Path(), Heights, "HEIGHTS");
     std::filesystem::last_write_time(heights, written + std::chrono::seconds(1));
     MCDataHashJob changed(DataMission);
-    const uint32_t changedReport = changed.Finish();
+    const MCDataHashes changedReport = changed.Finish();
     CHECK(changedReport != *report);
     CHECK(changed.FilesRead() > 0u);
 
@@ -3674,12 +3686,18 @@ TEST_CASE("network: a sliced hash works a quarter of the frame, from a milliseco
 /// says it hashes its data (MCMatchRule::DataHashV2), the same hash has the same data, another differs; from a build that
 /// doesn't (an older one, or one that said nothing), any report but 0 has the file, unchecked; 0 is no file from any. A
 /// build hashing at version 1 alone (Redux HD's releases 2-8: other files) is unchecked too, never "differs".
+/// Port-only (Redux HD): a build with version 3 (MCMatchRule::DataHashV3) is checked against the host's version 3, one
+/// with version 2 alone (releases 9-13) against its version 2; a guest reports at the newest version its host says.
 /// </summary>
 TEST_CASE("network: the host checks a file report's hash only from a build that hashes its data")
 {
+    constexpr uint32_t OursV2 = 0x12345678;
+    constexpr uint32_t OursV3 = 0x9abcdef0;
+    constexpr uint32_t V2Only = MCMatchRule::Supported & ~MCMatchRule::DataHashV3;
+    constexpr uint32_t NoHash = MCMatchRule::Supported & ~(MCMatchRule::DataHashV2 | MCMatchRule::DataHashV3);
     ClientGame client;
     MCMultiPlayer& game = *client.Game;
-    game.AskedFileHash = 0x12345678;
+    game.AskedFileHash = {.V2 = OursV2, .V3 = OursV3};
     const auto rulesMessage = [](uint32_t rules)
     {
         std::vector<uint8_t> message = Message(MCMPMessageType::PlayerRules, {0, 0, 0, 0, 0, 0});
@@ -3688,22 +3706,37 @@ TEST_CASE("network: the host checks a file report's hash only from a build that 
     };
 
     game.PlayerRules[9] = MCMatchRule::Supported;
-    game.PlayerRules[8] = MCMatchRule::Supported & ~MCMatchRule::DataHashV2;
-    game.PlayerRules[6] = (MCMatchRule::Supported & ~MCMatchRule::DataHashV2) | MCMatchRule::DataHash;
-    CHECK(game.CheckFileReport(9, 0x12345678) == MCFileCheck::Same);
-    CHECK(game.CheckFileReport(9, 0x12345679) == MCFileCheck::Differs);
+    game.PlayerRules[10] = V2Only;
+    game.PlayerRules[8] = NoHash;
+    game.PlayerRules[6] = NoHash | MCMatchRule::DataHash;
+    CHECK(game.CheckFileReport(9, OursV3) == MCFileCheck::Same);
+    CHECK(game.CheckFileReport(9, OursV2) == MCFileCheck::Differs);
     CHECK(game.CheckFileReport(9, 0) == MCFileCheck::Missing);
-    CHECK(game.CheckFileReport(8, 0x12345679) == MCFileCheck::Unchecked);
+    CHECK(game.CheckFileReport(10, OursV2) == MCFileCheck::Same);
+    CHECK(game.CheckFileReport(10, OursV3) == MCFileCheck::Differs);
+    CHECK(game.CheckFileReport(10, 0) == MCFileCheck::Missing);
+    CHECK(game.CheckFileReport(8, OursV3 + 1) == MCFileCheck::Unchecked);
     CHECK(game.CheckFileReport(8, 0) == MCFileCheck::Missing);
-    CHECK(game.CheckFileReport(7, 0x12345678) == MCFileCheck::Unchecked);
-    CHECK(game.CheckFileReport(6, 0x12345679) == MCFileCheck::Unchecked);
+    CHECK(game.CheckFileReport(7, OursV3) == MCFileCheck::Unchecked);
+    CHECK(game.CheckFileReport(6, OursV3 + 1) == MCFileCheck::Unchecked);
     CHECK(game.CheckFileReport(6, 0) == MCFileCheck::Missing);
     CHECK((MCMatchRule::Supported & MCMatchRule::DataHash) == 0u);
+    CHECK((MCMatchRule::Supported & MCMatchRule::DataHashV2) != 0u);
+    CHECK((MCMatchRule::Supported & MCMatchRule::DataHashV3) != 0u);
+
+    // What a guest reports to each as its host: the newest version its rules say; none for a build without the hash.
+    CHECK(game.DataHashVersionOf(9) == std::optional(MCDataHashVersion::V3));
+    CHECK(game.DataHashVersionOf(10) == std::optional(MCDataHashVersion::V2));
+    CHECK(!game.DataHashVersionOf(8).has_value());
+    CHECK(!game.DataHashVersionOf(7).has_value());
 
     // A player's rules message says it.
     game.PlayerRules.clear();
     Deliver(7, rulesMessage(MCMatchRule::DataHashV2));
-    CHECK(game.CheckFileReport(7, 0x12345678) == MCFileCheck::Same);
+    CHECK(game.CheckFileReport(7, OursV2) == MCFileCheck::Same);
+    Deliver(7, rulesMessage(MCMatchRule::DataHashV2 | MCMatchRule::DataHashV3));
+    CHECK(game.CheckFileReport(7, OursV3) == MCFileCheck::Same);
+    CHECK(game.CheckFileReport(7, OursV2) == MCFileCheck::Differs);
 }
 
 /// <summary>
@@ -4437,6 +4470,112 @@ TEST_CASE("network: a match map's pilots' orders count in its room's data check"
     const std::vector<std::string> plain = MCMissionDataFiles("data\\savegame\\PLAIN.MPK");
     CHECK((plain == std::vector<std::string>{"data\\missions\\orders.abl", "data\\missions\\plain.fit",
                                              "data\\savegame\\PLAIN.MPK"}));
+
+    // Port-only (Redux HD): version 2 (releases 9-13, MCMatchRule::DataHashV2) is the mission's files as those builds
+    // name them, without the orders' file; its report is theirs, worked here as they worked it: the shared part's hash,
+    // then each file by key (its key, a 0, its length and XXH3-64, little-endian), hashed and folded to 32 bits.
+    const std::vector<std::string> ordersV2 = MCMissionDataFiles("data\\savegame\\ORDERS.MPK", MCDataHashVersion::V2);
+    CHECK((ordersV2 == std::vector<std::string>{"data\\missions\\orders.abl", "data\\missions\\orders.fit",
+                                                "data\\savegame\\ORDERS.MPK"}));
+    const auto putWord = [](std::vector<uint8_t>& bytes, uint64_t word)
+    {
+        for (size_t i = 0; i < sizeof(word); i++)
+        {
+            bytes.push_back(static_cast<uint8_t>(word >> (CHAR_BIT * i)));
+        }
+    };
+
+    std::vector<uint8_t> hashed;
+    putWord(hashed, MCSharedDataHash());
+
+    for (const auto& [key, path] : std::to_array<std::pair<std::string_view, std::string_view>>({
+             {"DATA\\MISSIONS\\ORDERS.ABL", "data\\missions\\orders.abl"},
+             {"DATA\\MISSIONS\\ORDERS.FIT", "data\\missions\\orders.fit"},
+             {"DATA\\SAVEGAME\\ORDERS.MPK", "data\\savegame\\ORDERS.MPK"},
+         }))
+    {
+        MCFile file;
+        REQUIRE_EQ(file.Open(path), 0);
+        std::vector<uint8_t> contents(file.GetLength());
+        contents.resize(static_cast<size_t>(std::max(file.Read(contents), 0)));
+        hashed.insert(hashed.end(), key.begin(), key.end());
+        hashed.push_back(0);
+        putWord(hashed, contents.size());
+        putWord(hashed, XXH3_64bits(contents.data(), contents.size()));
+    }
+
+    const uint64_t whole = XXH3_64bits(hashed.data(), hashed.size());
+    const auto released = static_cast<uint32_t>(whole ^ (whole >> std::numeric_limits<uint32_t>::digits));
+    const MCDataHashes reports = MCDataHashJob("data\\savegame\\ORDERS.MPK").Finish();
+    CHECK_EQ(reports.V2, released);
+    CHECK_EQ(MCMissionDataHash("data\\savegame\\ORDERS.MPK", MCDataHashVersion::V2), released);
+    CHECK(reports.V3 != reports.V2);
+    CHECK_EQ(MCMissionDataHash("data\\savegame\\ORDERS.MPK"), reports.V3);
+
+    // Without orders the versions' sets are the same, so their reports are.
+    const MCDataHashes plainReports = MCDataHashJob("data\\savegame\\PLAIN.MPK").Finish();
+    CHECK_EQ(plainReports.V2, plainReports.V3);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a match map whose computer units have orders (a pilot of a part not marked PlayerPart with a
+/// section in the brain parameter file its mission names, which the game has) needs MCMatchFeature::UnitOrders, which
+/// an earlier build doesn't list, so a room on it holds its start for that build; only where the match carries its
+/// units (ComputerUnits), not in a co-op room. Orders only a stand-in's pilot has, a mission naming no file, or a file
+/// the game hasn't need nothing.
+/// </summary>
+TEST_CASE("network: a match map whose computer units have orders needs UnitOrders")
+{
+    const RetailPaths paths;
+    MCTestContextScope scope;
+    MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+    const auto part = [](int number, bool player, int pilot)
+    {
+        return std::format("[Part{}]\r\nul ObjectNumber = 15\r\nul ControlType = 2\r\nb PlayerPart = {}\r\n"
+                           "c TeamID = 1\r\nc CommanderID = 1\r\nul Pilot = {}\r\n",
+                           number, player ? "True" : "False", pilot);
+    };
+
+    const auto mission = [&](std::string_view name, std::string_view brainLine)
+    {
+        files.AddFile(GamePath(MissionPath, name, ".fit"),
+                      std::format("FITini\r\n[Warriors]\r\nul NumWarriors = 2\r\n{}[Parts]\r\nul NumParts = 2\r\n{}{}"
+                                  "FITend\r\n",
+                                  brainLine, part(1, true, 1), part(2, false, 2)));
+    };
+
+    constexpr std::string_view Named = "st BrainParameterFile = \"unitsParams\"\r\n";
+    constexpr std::string_view NamedOther = "st BrainParameterFile = \"standinParams\"\r\n";
+    constexpr std::string_view NamedGone = "st BrainParameterFile = \"goneParams\"\r\n";
+    files.AddFile("data\\missions\\warriors\\unitsParams.fit", "FITini\n" + EditorPathOrders(2) + "FITend\n");
+    files.AddFile("data\\missions\\warriors\\standinParams.fit", "FITini\n" + EditorPathOrders(1) + "FITend\n");
+    mission("ordered", Named);
+    mission("standin", NamedOther);
+    mission("nofile", "");
+    mission("gone", NamedGone);
+    using namespace MCMatchFeature;
+
+    const std::optional<MCMissionSettings> ordered = MCReadMissionSettings("ordered");
+    REQUIRE(ordered.has_value());
+    CHECK(ordered->UnitOrders);
+    CHECK_EQ(MCNeedsOf(*ordered, ComputerUnits), UnitOrders);
+    CHECK_EQ(MCNeedsOf(*ordered, 0), 0u);
+    CHECK_EQ(MCNeedsOf(*ordered, MCCoopNeeds), 0u);
+
+    for (const std::string_view none : {"standin", "nofile", "gone"})
+    {
+        MCTest::Scope named(none);
+        const std::optional<MCMissionSettings> own = MCReadMissionSettings(none);
+        REQUIRE(own.has_value());
+        CHECK(!own->UnitOrders);
+        CHECK_EQ(MCNeedsOf(*own, ComputerUnits), 0u);
+    }
+
+    // Its word, which an earlier build doesn't know, and what a room's held line names of it.
+    CHECK_EQ(MCMatchNeedsOf("UnitOrders").Features, UnitOrders);
+    CHECK_EQ(MCNeedsWords(UnitOrders), std::string("UnitOrders"));
+    CHECK_EQ(MCFeaturesShown(UnitOrders), std::string("UNITS"));
+    CHECK((MapNeeds & UnitOrders) != 0u);
 }
 
 /// <summary>

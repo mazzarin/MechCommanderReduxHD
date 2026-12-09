@@ -491,7 +491,7 @@ TEST_CASE("release copy: the data's hash is kept from one match to the next, and
     const auto report = [&]
     {
         MCDataHashJob job(FanMission);
-        const uint32_t value = job.Finish();
+        const uint32_t value = job.Finish().V3;
         return std::pair(value, job.FilesRead());
     };
 

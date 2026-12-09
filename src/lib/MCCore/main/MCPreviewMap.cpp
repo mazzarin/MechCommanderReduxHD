@@ -379,9 +379,6 @@ namespace MCPreviewMap
             Stop(name, std::format("its mission {} isn't a FIT file", missionPath));
         }
 
-        // What its weather and time of day need too, as a room works it out (MCMPGameConfiguration's).
-        const uint32_t features = facts.Needs.Features | MCNeedsOf(MCMissionSettingsOf(mission));
-
         if (mission.SeekBlock(TerrainBlock) == 0)
         {
             if (const std::string terrain = mission.Read<std::string>(TerrainKey).value_or(""); IsPlainName(terrain))
@@ -398,6 +395,10 @@ namespace MCPreviewMap
                 PreferGameFolder(WarriorPath, orders + std::string(FitExtension), passedOver);
             }
         }
+
+        // What its weather and time of day need too, and its units' orders (the file preferred above), as a room works
+        // it out (MCMPGameConfiguration's).
+        const uint32_t features = facts.Needs.Features | MCNeedsOf(MCMissionSettingsOf(mission), facts.Needs.Features);
 
         if (!passedOver.empty())
         {

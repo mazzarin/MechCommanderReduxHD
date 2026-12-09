@@ -1228,8 +1228,20 @@ auto MCLogistics::PrepareMultiplayerScenario(std::string_view scenarioName, std:
         const MCComputerUnits units = MCReadComputerUnits(file);
         computerUnits = MCWriteComputerUnits(units, partNumber, numWarriors + 1, static_cast<uint32_t>(controlType));
         out << computerUnits.Warriors << computerUnits.Parts;
-        // Their orders, under their pilots' numbers here, in a file of the start file's own.
-        ordersFile = WriteStartOrders(startFile, computerUnits.Orders);
+
+        // Their orders, under their pilots' numbers here, in a file of the start file's own; only where every game plays
+        // them (MCMatchFeature::UnitOrders: a room with an earlier build's host, which starts them without, plays them
+        // without on every machine).
+        if ((MultiPlayer()->Played.Features & MCMatchFeature::UnitOrders) != 0)
+        {
+            ordersFile = WriteStartOrders(startFile, computerUnits.Orders);
+        }
+        else if (!computerUnits.Orders.empty())
+        {
+            SDL_Log("MCLogistics: the match doesn't play its computer units' orders (a game in it predates them): they "
+                    "play without them");
+        }
+
         partNumber += static_cast<int32_t>(units.Units.size());
         numWarriors += static_cast<int32_t>(units.Units.size());
         SDL_Log("MCLogistics: the match's start file carries its map's %zu computer units, parts %d to %d, %zu with "

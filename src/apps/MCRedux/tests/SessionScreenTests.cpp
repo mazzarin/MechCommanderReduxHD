@@ -2353,20 +2353,32 @@ TEST_CASE_ISOLATED("game: the session screen names a guest whose game data diffe
     CHECK(SettleUntil([&] { return guest.MissionsLoaded() == 1; }));
     CHECK(!dialog.IsShowing());
 
+    // Port-only (Redux HD): a build of releases 9-13 (DataHashV2 alone) with the same data: checked at version 2, the
+    // same, and the mission loads.
+    guest.SendRules(hostId, MCMatchRule::Supported & ~MCMatchRule::DataHashV3);
+    guest.AnswerFiles(MCMissionDataHash(missionFile, MCDataHashVersion::V2));
+    Settle();
+    GlobalLog()->Room.LoadMission(Mission);
+    CHECK(SettleUntil([&] { return guest.MissionsLoaded() == 2; }));
+    CHECK(!dialog.IsShowing());
+    guest.SendRules(hostId, MCMatchRule::Supported);
+    Settle();
+
     // Its own gamesys.fit: named, as good as without the mission, which is called off.
     guest.AnswerFiles(ownGameSystem);
     GlobalLog()->Room.LoadMission(Mission);
     CHECK(SettleUntil([&] { return dialog.Text != LoadGameString(0xac, 0xfe); }));
     CHECK(dialog.IsShowing());
-    CHECK_EQ(dialog.Text, std::string("These players' game data differs from yours: Guest"));
+    CHECK_EQ(dialog.Text,
+             std::string("Guest's game data differs from yours. Update both games to the latest Redux HD."));
     SaveShot("data check 0 differs", ScreenHash());
     ClickOk();
     Settle();
     CHECK(!dialog.IsShowing());
-    CHECK_EQ(guest.MissionsLoaded(), 1);
+    CHECK_EQ(guest.MissionsLoaded(), 2);
 
     // An older build (no hash, the original's first four bytes): named, and the mission loads on the host's OK.
-    guest.SendRules(hostId, MCMatchRule::Supported & ~MCMatchRule::DataHashV2);
+    guest.SendRules(hostId, MCMatchRule::Supported & ~(MCMatchRule::DataHashV2 | MCMatchRule::DataHashV3));
     guest.AnswerFiles(FirstFourBytes(missionFile));
     Settle();
     GlobalLog()->Room.LoadMission(Mission);
@@ -2376,14 +2388,14 @@ TEST_CASE_ISOLATED("game: the session screen names a guest whose game data diffe
                                       "difference in their game data won't be caught."));
     SaveShot("data check 1 unchecked", ScreenHash());
     SaveWindowShot("unchecked 1 named");
-    CHECK_EQ(guest.MissionsLoaded(), 1);
+    CHECK_EQ(guest.MissionsLoaded(), 2);
     ClickOk();
-    CHECK(SettleUntil([&] { return guest.MissionsLoaded() == 2; }));
+    CHECK(SettleUntil([&] { return guest.MissionsLoaded() == 3; }));
     CHECK(!dialog.IsShowing());
 
     // The map picked again: the guest was named in this room, so the mission loads without asking.
     GlobalLog()->Room.LoadMission(Mission);
-    CHECK(SettleUntil([&] { return guest.MissionsLoaded() == 3; }));
+    CHECK(SettleUntil([&] { return guest.MissionsLoaded() == 4; }));
     CHECK(!dialog.IsShowing());
     CHECK(!MCRmlDialogs::Shown());
     SaveWindowShot("unchecked 2 picked again");
@@ -2397,7 +2409,7 @@ TEST_CASE_ISOLATED("game: the session screen names a guest whose game data diffe
     CHECK_EQ(dialog.Text, LoadGameString(0xab, 0xfe) + "Guest");
     ClickOk();
     Settle();
-    CHECK_EQ(guest.MissionsLoaded(), 3);
+    CHECK_EQ(guest.MissionsLoaded(), 4);
 }
 
 /// <summary>
@@ -2445,14 +2457,14 @@ TEST_CASE_ISOLATED("game: the host's map check is worked out over frames, and a 
     MCTestGuest::Step();
     CHECK(MultiPlayer()->HeldInquiry.has_value());
     CHECK(SettleUntil([&] { return guest.MissionsLoaded() == 1; }));
-    CHECK_EQ(MultiPlayer()->AskedFileHash, same);
+    CHECK_EQ(MultiPlayer()->AskedFileHash.V3, same);
 
     // The host's own gamesys.fit put in since: the same map asked about again with its data's new hash.
     const std::filesystem::path own = WriteOwnGameSystem(MCFileSystem::UserRoot());
     guest.AnswerFiles(ownGameSystem);
     GlobalLog()->Room.LoadMission(Mission);
     CHECK(SettleUntil([&] { return guest.MissionsLoaded() == 2; }));
-    CHECK_EQ(MultiPlayer()->AskedFileHash, ownGameSystem);
+    CHECK_EQ(MultiPlayer()->AskedFileHash.V3, ownGameSystem);
 
     std::error_code error;
     std::filesystem::remove(own, error);
@@ -5498,7 +5510,7 @@ TEST_CASE_ISOLATED("game: the room names who plays base Redux and who an older R
     }
 
     // Ann and Bob on base Redux (no rules said); Cal on an older Redux HD.
-    cal.SendRules(hostId, MCMatchRule::Supported & ~MCMatchRule::DataHashV2);
+    cal.SendRules(hostId, MCMatchRule::Supported & ~(MCMatchRule::DataHashV2 | MCMatchRule::DataHashV3));
     Settle();
     MCMenuDialog& dialog = *GlobalLog()->Message;
     GlobalLog()->Room.LoadMission(Mission);
