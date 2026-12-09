@@ -613,6 +613,19 @@ namespace
         return !lines.empty() && lines.back().Text.find(words) != std::string::npos;
     }
 
+    /// <summary>
+    /// <paramref name="text"/> typed in the chat box with the keys after Left, Home and Left again, which move nothing
+    /// in a CLASSIC chat box (release 12's took letters at the line's end alone).
+    /// </summary>
+    void TypeAfterArrows(std::string_view text)
+    {
+        RealKey(SDL_SCANCODE_LEFT);
+        RealKey(SDL_SCANCODE_HOME);
+        RealKey(SDL_SCANCODE_LEFT);
+        MCTestGuest::RealType(text);
+        Settle();
+    }
+
     /// <summary>CLASSIC's pages on the campaign screen shown.</summary>
     MCCampaignClassic& ClassicPages()
     {
@@ -692,9 +705,10 @@ TEST_CASE_ISOLATED("game: a match's CLASSIC BRIEFING shows its chat on the opera
     CHECK_EQ(focus->GetId(), std::string(MCCampaignMenu::ClassicSayId));
     MCTestGuest::RealType("On my way");
     Settle();
+    TypeAfterArrows("!");
     Shoot("match02 a line typed");
     RealKey(SDL_SCANCODE_RETURN);
-    REQUIRE(SettleUntil([] { return ChatEndsWith("On my way"); }));
+    REQUIRE(SettleUntil([] { return ChatEndsWith("On my way!"); }));
     Shoot("match03 the line sent");
     constexpr int32_t TeamX = 13;
     StageClick(TeamX, SayY);

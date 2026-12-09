@@ -1934,8 +1934,13 @@ void MCCampaignClassic::FollowChat(MCRmlModel& model)
     const MCOptionalRef<Rml::ElementDocument> document = _Screen.Document();
     Rml::Context* context = document.has_value() ? document->get().GetContext() : nullptr;
     const Rml::Element* focused = context != nullptr ? context->GetFocusElement() : nullptr;
-    const Rml::Element* say =
-        document.has_value() ? document->get().GetElementById(MCCampaignMenu::ClassicSayId) : nullptr;
+    Rml::Element* say = document.has_value() ? document->get().GetElementById(MCCampaignMenu::ClassicSayId) : nullptr;
+
+    if (say != nullptr)
+    {
+        MCClassicMatch::TypeAtEnd(*say);
+    }
+
     const std::string typed =
         say != nullptr ? MCChatView::AsChatBytes(say->GetAttribute<Rml::String>("value", "")) : std::string();
     _Box.Place(ChatBoxLeft, ChatBoxTop, _Extra);

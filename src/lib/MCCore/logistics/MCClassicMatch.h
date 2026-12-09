@@ -15,8 +15,20 @@
 
 class MCLogChat;
 
+namespace Rml
+{
+    class Element;
+}
+
 namespace MCClassicMatch
 {
+    /// <summary>
+    /// A chat box's line typed at its end, as release 12's (MCLogChatInput: letters added at the end, Backspace the last
+    /// one off, no keys or clicks to move in it): RmlUi's place in <paramref name="box"/> (a click's, an arrow's, a
+    /// selection) put back at the end, where the caret is drawn.
+    /// </summary>
+    void TypeAtEnd(Rml::Element& box);
+
     /// <summary>Release 12's chat history picture: as many rows of its width as its 100000 bytes hold.</summary>
     inline constexpr int32_t HistoryBytes = 100000;
 

@@ -8,6 +8,9 @@
 #include "main/MCMPPlayerLights.h"
 #include "MCPort.h"
 
+#include <RmlUi/Core/Elements/ElementFormControlInput.h>
+#include <RmlUi/Core/StringUtilities.h>
+
 #include <algorithm>
 #include <utility>
 
@@ -114,6 +117,26 @@ int MCClassicMatch::LightAt(int x, size_t count)
 
     const int light = x / LightWidth;
     return static_cast<size_t>(light) < count ? light + 1 : 0;
+}
+
+void MCClassicMatch::TypeAtEnd(Rml::Element& box)
+{
+    auto* input = dynamic_cast<Rml::ElementFormControlInput*>(&box);
+
+    if (input == nullptr)
+    {
+        return;
+    }
+
+    const int end = static_cast<int>(Rml::StringUtilities::LengthUTF8(input->GetValue()));
+    int start = 0;
+    int last = 0;
+    input->GetSelection(&start, &last, nullptr);
+
+    if (start != end || last != end)
+    {
+        input->SetSelectionRange(end, end);
+    }
 }
 
 void MCClassicMatch::MCChatBox::Place(int32_t left, int32_t top, int32_t extra)
