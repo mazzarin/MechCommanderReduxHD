@@ -97,13 +97,19 @@ bool MCMissionHasUnitOrders(MCFitIniFile& mission)
         return false;
     }
 
-    // The computer units' pilots: every part's but the player's stand-ins (MCReadComputerUnits').
+    // The computer units' pilots: every part's but the player's stand-ins (MCReadComputerUnits'). Up to the first part
+    // the mission lacks, where that read stops (fatal there), so a NumParts past its blocks (a damaged map's 4294967295)
+    // never holds the room.
     std::set<uint32_t> pilots;
 
     for (uint32_t number = 1; number <= *numParts; number++)
     {
-        if (mission.SeekBlock(std::format(PartBlockFormat, number)) != 0 ||
-            mission.Read<bool>(PlayerPartKey).value_or(false))
+        if (mission.SeekBlock(std::format(PartBlockFormat, number)) != 0)
+        {
+            break;
+        }
+
+        if (mission.Read<bool>(PlayerPartKey).value_or(false))
         {
             continue;
         }
