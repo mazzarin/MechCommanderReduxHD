@@ -386,6 +386,65 @@ TEST_CASE("release copy: a match's data hash is the release's whatever mods the 
     }
 }
 
+/// <summary>
+/// Port-only (Redux HD): a map's own archive (the Starbase's) that brings files into every match's folders (pilots'
+/// brains, a profile) leaves every match's data as without it, in a match and outside one: version 3 and version 2 as
+/// 0.8.0 and 0.8.1 work it out (MCDataHashVersion::V2Stock) are the same, so games with different maps agree on the
+/// others; version 2 as released (0.8.2's) counts them.
+/// </summary>
+TEST_CASE("release copy: a map's own archive bringing pilots' files leaves every match's data as without it")
+{
+    static constexpr std::string_view Mission = "data\\savegame\\STOCK.MPK";
+    static constexpr std::string_view Brain = "data\\missions\\warriors\\sbgate.abl";
+    const auto setUp = [](const std::filesystem::path& folder, bool mapArchive)
+    {
+        WriteRelease(folder);
+        WriteMission(folder / "data" / "savegame" / "STOCK.MPK", "stock");
+        Write(folder / "data" / "missions" / "stock.fit",
+              "FITini\n[TerrainSystem]\nst TerrainFileName = \"stock\"\nFITend\n");
+
+        if (mapArchive)
+        {
+            WriteArchive(folder / "STARBASE.FST",
+                         {{Brain, "module sbgate;\n"}, {"data\\missions\\profiles\\pm999999.fit", "FITini\nFITend\n"}});
+        }
+
+        InstallRelease(folder);
+    };
+
+    const auto hashes = [](const std::filesystem::path& game, const std::filesystem::path& user, bool match)
+    {
+        const MCGameFiles files(game, user);
+        MCGameContext::Current().SetMultiPlayer(match ? std::make_shared<MCMultiPlayer>() : nullptr);
+        const MCDataHashes reports = MCDataHashJob(Mission).Finish();
+        auto taken = std::tuple(MCSharedDataHash(), MCSharedDataFiles(), reports);
+        MCGameContext::Current().SetMultiPlayer(nullptr);
+        return taken;
+    };
+
+    const MCScratchFolder stock(Group, "map-archive-stock");
+    const MCScratchFolder stockUser(Group, "map-archive-stock-user");
+    const MCScratchFolder maps(Group, "map-archive-maps");
+    const MCScratchFolder mapsUser(Group, "map-archive-maps-user");
+    setUp(stock.Path(), false);
+    setUp(maps.Path(), true);
+
+    for (const bool match : {false, true})
+    {
+        MCTest::Scope scope(match ? "in a match" : "outside a match");
+        const auto [stockHash, stockFiles, stockReports] = hashes(stock.Path(), stockUser.Path(), match);
+        const auto [mapsHash, mapsFiles, mapsReports] = hashes(maps.Path(), mapsUser.Path(), match);
+        CHECK(stockReports.V3 != 0u);
+        CHECK_EQ(mapsHash, stockHash);
+        CHECK(mapsFiles == stockFiles);
+        CHECK(!std::ranges::contains(mapsFiles, std::string(Brain)));
+        CHECK_EQ(mapsReports.V3, stockReports.V3);
+        CHECK_EQ(mapsReports.V2Stock, stockReports.V2Stock);
+        CHECK_EQ(stockReports.V2, stockReports.V2Stock);
+        CHECK(mapsReports.V2 != stockReports.V2);
+    }
+}
+
 TEST_CASE("release copy: the component list kept across missions is read again when a match begins and ends")
 {
     // The release's game system and components (MISSION.FST, MISC.FST), and a mod renaming a weapon.
@@ -491,7 +550,7 @@ TEST_CASE("release copy: the data's hash is kept from one match to the next, and
     const auto report = [&]
     {
         MCDataHashJob job(FanMission);
-        const uint32_t value = job.Finish();
+        const uint32_t value = job.Finish().V3;
         return std::pair(value, job.FilesRead());
     };
 

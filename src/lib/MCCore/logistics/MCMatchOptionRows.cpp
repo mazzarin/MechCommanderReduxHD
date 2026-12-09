@@ -15,11 +15,10 @@ namespace
     using Choice = MCOptionChoice;
     using Row = MCOptionRow;
 
-    /// <summary>The rows' values: a weather or time of day (<see cref="MissionOwn"/>: the mission's own), braking on.</summary>
+    /// <summary>The rows' values: a weather or time of day (<see cref="MissionOwn"/>: the mission's own), a rule's on.</summary>
     constexpr int32_t MissionOwn = MCMPMatchOptionsMessage::MissionOwn;
     int WeatherValue = MissionOwn;
     int TimeValue = MissionOwn;
-    int BrakingValue = 0;
     int ArtilleryValue = 1;
     int ProbesValue = 1;
     int SensorsValue = 1;
@@ -124,8 +123,7 @@ namespace
         }
 
         change(game->MatchOptions, *game);
-        const MCMapOptions chosen{.Set = rules,
-                                  .Rules = game->MatchOptions.Rules.value_or(MCMatchRule::BrakingFromPrefs) & rules};
+        const MCMapOptions chosen{.Set = rules, .Rules = game->MatchOptions.Rules.value_or(0) & rules};
         game->OwnOptions = MCMapOptionsOver(game->OwnOptions, chosen);
         game->OwnOptions.Weather = game->MatchOptions.Weather;
         game->OwnOptions.TimeOfDay = game->MatchOptions.TimeOfDay;
@@ -152,12 +150,11 @@ namespace
 
     /// <summary>
     /// The host's change of an option played by <typeparamref name="Rule"/>: the rule wanted when the option is ON
-    /// (<typeparamref name="OnPlays"/>, as BRAKING) or when it is OFF (as ARTILLERY: the rule bans it).
+    /// (<typeparamref name="OnPlays"/>) or when it is OFF (as ARTILLERY: the rule bans it).
     /// </summary>
     template <uint32_t Rule, bool OnPlays> void RuleChanged(int32_t value)
     {
-        constexpr uint32_t covered = Rule == MCMatchRule::MechBraking ? MCMatchRule::BrakingChoice : Rule;
-        HostChanges(covered,
+        HostChanges(Rule,
                     [value](MCMatchOptions& options, const MCMultiPlayer& game)
                     {
                         const bool plays = (value != 0) == OnPlays;
@@ -236,11 +233,6 @@ namespace
             .Value = TimeValue,
             .Choices = TimeChoices,
             .Changed = TimeChanged},
-        Row{.Label = MCCapabilityOf(MCMatchOption::Braking).Name,
-            .Description = "MECHS BRAKE TO A HALT.",
-            .Value = BrakingValue,
-            .Choices = OffOn,
-            .Changed = RuleChanged<MCMatchRule::MechBraking, true>},
         Row{.Label = MCCapabilityOf(MCMatchOption::Artillery).Name,
             .Description = "COMMANDERS CALL IN STRIKES.",
             .Value = ArtilleryValue,
@@ -290,13 +282,12 @@ namespace
     };
 
     /// <summary>The WEAPONS heading's row, its families' rows after it: a heading held holds them all.</summary>
-    constexpr int32_t WeaponsRow = 9;
+    constexpr int32_t WeaponsRow = 8;
     constexpr std::array RuleRows = {
-        RuleRow{1, MCMatchOption::Weather},         RuleRow{2, MCMatchOption::TimeOfDay},
-        RuleRow{3, MCMatchOption::Braking},         RuleRow{4, MCMatchOption::Artillery},
-        RuleRow{5, MCMatchOption::Probes},          RuleRow{6, MCMatchOption::Sensors},
-        RuleRow{7, MCMatchOption::Mines},           RuleRow{8, MCMatchOption::MostSkilledPilot},
-        RuleRow{WeaponsRow, MCMatchOption::Weapons}};
+        RuleRow{1, MCMatchOption::Weather},          RuleRow{2, MCMatchOption::TimeOfDay},
+        RuleRow{3, MCMatchOption::Artillery},        RuleRow{4, MCMatchOption::Probes},
+        RuleRow{5, MCMatchOption::Sensors},          RuleRow{6, MCMatchOption::Mines},
+        RuleRow{7, MCMatchOption::MostSkilledPilot}, RuleRow{WeaponsRow, MCMatchOption::Weapons}};
 
     static_assert(RuleRows.size() == MCOptionCapabilities.size(), "Every option of the capability map has its row");
 
@@ -307,10 +298,10 @@ namespace
     }
 
     static_assert(Edits(Rows[RuleRows[0].Row], WeatherValue) && Edits(Rows[RuleRows[1].Row], TimeValue) &&
-                  Edits(Rows[RuleRows[2].Row], BrakingValue) && Edits(Rows[RuleRows[3].Row], ArtilleryValue) &&
-                  Edits(Rows[RuleRows[4].Row], ProbesValue) && Edits(Rows[RuleRows[5].Row], SensorsValue) &&
-                  Edits(Rows[RuleRows[6].Row], MinesValue) && Edits(Rows[RuleRows[7].Row], PilotValue) &&
-                  Rows[WeaponsRow].IsHeading() && Edits(Rows[WeaponsRow + 1], WeaponValues[0]));
+                  Edits(Rows[RuleRows[2].Row], ArtilleryValue) && Edits(Rows[RuleRows[3].Row], ProbesValue) &&
+                  Edits(Rows[RuleRows[4].Row], SensorsValue) && Edits(Rows[RuleRows[5].Row], MinesValue) &&
+                  Edits(Rows[RuleRows[6].Row], PilotValue) && Rows[WeaponsRow].IsHeading() &&
+                  Edits(Rows[WeaponsRow + 1], WeaponValues[0]));
 }
 
 auto MatchOptionsKey() -> std::vector<uint32_t>
@@ -374,7 +365,6 @@ auto ReadMatchOptions() -> void
     WeatherValue = ValueOf(played.Weather);
     TimeValue = ValueOf(played.TimeOfDay);
     const uint32_t rules = played.Rules.value_or(0);
-    BrakingValue = OnOf(rules, MCMatchRule::MechBraking, true);
     ArtilleryValue = OnOf(rules, MCMatchRule::NoArtillery, false);
     ProbesValue = OnOf(rules, MCMatchRule::NoProbes, false);
     SensorsValue = OnOf(rules, MCMatchRule::NoSensors, false);

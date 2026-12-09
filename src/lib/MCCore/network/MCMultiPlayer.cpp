@@ -774,22 +774,28 @@ int32_t MCMultiPlayer::ProcessReceiveList()
 
     if (HeldInquiry.has_value())
     {
-        if (const std::optional<uint32_t> hash = HeldInquiry->Job.Step(left()); hash.has_value())
+        if (const std::optional<MCDataHashes> hash = HeldInquiry->Job.Step(left()); hash.has_value())
         {
             const MCHeldInquiry held = std::move(*HeldInquiry);
             HeldInquiry.reset();
             AskedFileHash = *hash;
+            AskedFile = held.Job.MissionFile();
             SendHeldInquiry(held.Job.MissionFile(), held.To);
         }
     }
 
     if (OwedReport.has_value())
     {
-        if (const std::optional<uint32_t> value = OwedReport->Job.Step(left()); value.has_value())
+        if (const std::optional<MCDataHashes> value = OwedReport->Job.Step(left()); value.has_value())
         {
             const MCOwedReport owed = std::move(*OwedReport);
             OwedReport.reset();
-            SendFileReport(owed.To, owed.Job.MissionFile(), *value);
+            // Port-only (Redux HD): at the version the host compares with, as its rules say once the report is worked
+            // out (an earlier Redux HD host's is version 2; a host that says neither reads none, and gets version 2).
+            const MCDataHashVersion version = ReportVersionFor(owed.To);
+            SDL_Log("Multiplayer: the report on %s to player %u is the data's hash at version %s: %08x",
+                    owed.Job.MissionFile().c_str(), owed.To, MCDataHashVersionName(version).data(), value->Of(version));
+            SendFileReport(owed.To, owed.Job.MissionFile(), value->Of(version));
         }
     }
 
@@ -902,17 +908,9 @@ std::vector<uint32_t> MCPlayersLacking(uint32_t features, std::span<const uint32
     return lacking;
 }
 
-uint32_t MCWantedRules(std::optional<uint32_t> chosen, bool prefsBraking)
+uint32_t MCWantedRules(std::optional<uint32_t> chosen)
 {
-    const uint32_t rules = chosen.value_or(MCMatchRule::BrakingFromPrefs);
-    const uint32_t wanted = (rules & MCMatchRule::BrakingFromPrefs) == 0
-                                ? rules
-                                : (rules & ~(MCMatchRule::BrakingFromPrefs | MCMatchRule::MechBraking)) |
-                                      (prefsBraking ? MCMatchRule::MechBraking : 0);
-    // Braking with its latest version's rules (MCOptionVersions::Braking), which the match keeps as far as every
-    // player's build plays them; none without braking (a host's choices are made from the rules it wanted before).
-    return (wanted & MCMatchRule::MechBraking) != 0 ? wanted | MCMatchRule::BrakingV2
-                                                    : wanted & ~MCMatchRule::BrakingV2;
+    return chosen.value_or(0) & ~(MCMatchRule::MechBraking | MCMatchRule::BrakingV2);
 }
 
 uint32_t MCAgreedRules(uint32_t wanted, std::span<const uint32_t> players, const std::map<uint32_t, uint32_t>& said)
@@ -967,12 +965,12 @@ namespace
         MCRuleName{MCMatchRule::NoLongToms, "NoLongToms"},
         MCRuleName{MCMatchRule::DataHash, "DataHash"},
         MCRuleName{MCMatchRule::DataHashV2, "DataHashV2"},
+        MCRuleName{MCMatchRule::DataHashV3, "DataHashV3"},
         MCRuleName{MCMatchRule::RejoinsHost, "RejoinsHost"},
         MCRuleName{MCMatchRule::NightLights, "NightLights"},
         MCRuleName{MCMatchRule::MechHandover, "MechHandover"},
         MCRuleName{MCMatchRule::Rematch, "Rematch"},
         MCRuleName{MCMatchRule::BrakingV2, "BrakingV2"},
-        MCRuleName{MCMatchRule::BrakingFromPrefs, "BrakingFromPrefs"},
     };
 } // namespace
 
@@ -1014,7 +1012,7 @@ std::vector<uint32_t> MCPlayersWithout(uint32_t rule, std::span<const uint32_t> 
     return without;
 }
 
-std::optional<int32_t> MCChosenValue(const MCMatchOptions& chosen, const MCOptionCapability& option, bool prefsBraking)
+std::optional<int32_t> MCChosenValue(const MCMatchOptions& chosen, const MCOptionCapability& option)
 {
     switch (option.Option)
     {
@@ -1026,10 +1024,10 @@ std::optional<int32_t> MCChosenValue(const MCMatchOptions& chosen, const MCOptio
             break;
     }
 
-    // A rule the host turned on that a room with no choices plays without (whose braking is its PREFS'); a rule turned
-    // off is the original's, which every game plays.
-    const bool turnedOn = (MCWantedRules(chosen.Rules, prefsBraking) & option.Rules) != 0 &&
-                          (MCWantedRules(std::nullopt, prefsBraking) & option.Rules) == 0;
+    // A rule the host turned on that a room with no choices plays without; a rule turned off is the original's, which
+    // every game plays.
+    const bool turnedOn =
+        (MCWantedRules(chosen.Rules) & option.Rules) != 0 && (MCWantedRules(std::nullopt) & option.Rules) == 0;
     return turnedOn ? std::optional(1) : std::nullopt;
 }
 
@@ -1062,14 +1060,14 @@ std::optional<MCValueVersion> MCRoomVersion(const MCOptionCapability& option, in
     return played;
 }
 
-std::vector<MCMatchOption> MCOptionsRefusing(const MCMatchOptions& chosen, bool prefsBraking, uint32_t roomRules,
-                                             uint32_t rules, std::span<const MCOptionCapability> map)
+std::vector<MCMatchOption> MCOptionsRefusing(const MCMatchOptions& chosen, uint32_t roomRules, uint32_t rules,
+                                             std::span<const MCOptionCapability> map)
 {
     std::vector<MCMatchOption> refusing;
 
     for (const MCOptionCapability& entry : map)
     {
-        const std::optional<int32_t> value = MCChosenValue(chosen, entry, prefsBraking);
+        const std::optional<int32_t> value = MCChosenValue(chosen, entry);
         const std::optional<MCValueVersion> room =
             value.has_value() ? MCRoomVersion(entry, *value, roomRules) : std::nullopt;
 
@@ -1178,7 +1176,7 @@ std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was, uint32_t features)
 
 std::vector<uint8_t> MCOwnJoinCard(uint32_t was)
 {
-    return MCJoinCard(MCMatchRule::Supported, was, MCMatchFeature::Supported);
+    return MCJoinCard(MCMatchRule::Said, was, MCMatchFeature::Supported);
 }
 
 std::optional<uint32_t> MCJoinCardWas(std::span<const uint8_t> data)
@@ -1288,8 +1286,8 @@ MCMatchOptions MCPlayedOptions(const MCMatchOptions& chosen, uint32_t wantedRule
 
     const auto version = [agreed](const MCOptionCapability& option, std::optional<int32_t> value)
     { return value.has_value() ? MCRoomVersion(option, *value, agreed) : std::nullopt; };
-    const std::optional<MCValueVersion> weatherPlayed = version(weather, MCChosenValue(chosen, weather, false));
-    const std::optional<MCValueVersion> timePlayed = version(time, MCChosenValue(chosen, time, false));
+    const std::optional<MCValueVersion> weatherPlayed = version(weather, MCChosenValue(chosen, weather));
+    const std::optional<MCValueVersion> timePlayed = version(time, MCChosenValue(chosen, time));
     MCMatchOptions played;
     played.Weather = weatherPlayed.has_value() ? chosen.Weather : std::nullopt;
     played.TimeOfDay = timePlayed.has_value() ? chosen.TimeOfDay : std::nullopt;
@@ -1414,8 +1412,7 @@ std::vector<std::string> MCMultiPlayer::RowsRefusing(uint32_t rules, uint32_t fe
     // The joiner isn't in the session yet: the session's players are the room's.
     std::vector<std::string> names;
 
-    for (const MCMatchOption option :
-         MCOptionsRefusing(MatchOptions, GMechBraking != 0, AgreedRules(MCMatchRule::Supported), rules))
+    for (const MCMatchOption option : MCOptionsRefusing(MatchOptions, AgreedRules(MCMatchRule::Supported), rules))
     {
         names.emplace_back(MCCapabilityOf(option).Name);
     }
@@ -1490,22 +1487,82 @@ MCMatchOptions MCMultiPlayer::PlayedOptions() const
     return played;
 }
 
+MCDataHashVersion MCMultiPlayer::ReportVersionFor(uint32_t hostId) const
+{
+    const MCDataHashVersion version = DataHashVersionOf(hostId).value_or(MCDataHashVersion::V2);
+
+    if (version != MCDataHashVersion::V2)
+    {
+        return version;
+    }
+
+    // Version 2 as the host's release works it out: 0.8.2, the first to say features (its rules message's second
+    // word), has the Starbase, whose archive's pilots' brains it counts among every match's files; 0.8.0 and 0.8.1 say
+    // none and have no such map.
+    const auto features = PlayerFeatures.find(hostId);
+    return features != PlayerFeatures.end() && features->second != 0 ? MCDataHashVersion::V2
+                                                                     : MCDataHashVersion::V2Stock;
+}
+
+std::optional<MCDataHashVersion> MCMultiPlayer::DataHashVersionOf(uint32_t playerId) const
+{
+    const auto said = PlayerRules.find(playerId);
+
+    if (said == PlayerRules.end())
+    {
+        return std::nullopt;
+    }
+
+    if ((said->second & MCMatchRule::DataHashV3) != 0)
+    {
+        return MCDataHashVersion::V3;
+    }
+
+    if ((said->second & MCMatchRule::DataHashV2) != 0)
+    {
+        return MCDataHashVersion::V2;
+    }
+
+    return std::nullopt;
+}
+
 MCFileCheck MCMultiPlayer::CheckFileReport(uint32_t playerId, uint32_t value) const
 {
+    // Port-only (Redux HD): logged with the player's name and number, the file, the version and both hashes.
+    const std::shared_ptr<MCFidpPlayer> player =
+        SessionManager != nullptr ? SessionManager->GetPlayer(playerId) : nullptr;
+    const char* name = player != nullptr ? player->Name.c_str() : "a player";
+
     if (value == 0)
     {
+        SDL_Log("Multiplayer: %s (player %u) hasn't %s", name, playerId, AskedFile.c_str());
         return MCFileCheck::Missing;
     }
 
     // A build without the hash sends the original's "checksum" (the file's first four bytes): the file is there. One
-    // with the hash at version 1 alone (Redux HD's releases 2-8) hashes other files: unchecked too.
-    if (const auto said = PlayerRules.find(playerId);
-        said == PlayerRules.end() || (said->second & MCMatchRule::DataHashV2) == 0)
+    // with the hash at version 1 alone (Redux HD's releases 2-8) hashes other files: unchecked too. Port-only (Redux
+    // HD): a build with version 3 is compared at it, one with version 2 alone (releases 9-13) at version 2.
+    const std::optional<MCDataHashVersion> version = DataHashVersionOf(playerId);
+
+    if (!version.has_value())
     {
+        SDL_Log("Multiplayer: %s (player %u)'s report on %s (%08x) is unchecked: its build hashes no version this game "
+                "does",
+                name, playerId, AskedFile.c_str(), value);
         return MCFileCheck::Unchecked;
     }
 
-    return value == AskedFileHash ? MCFileCheck::Same : MCFileCheck::Differs;
+    // Port-only (Redux HD): version 2 as a release works it out, with a map's archive's files among every match's
+    // (0.8.2's, which has the Starbase), or without (0.8.0's and 0.8.1's): either is the same data.
+    const bool asReleased = *version == MCDataHashVersion::V2 && value == AskedFileHash.V2;
+    const MCDataHashVersion compared =
+        *version == MCDataHashVersion::V2 && !asReleased ? MCDataHashVersion::V2Stock : *version;
+    const uint32_t ours = AskedFileHash.Of(compared);
+    const MCFileCheck check = value == ours ? MCFileCheck::Same : MCFileCheck::Differs;
+    SDL_Log("Multiplayer: %s (player %u)'s data for %s at version %s: theirs %08x, ours %08x: %s", name, playerId,
+            AskedFile.c_str(), MCDataHashVersionName(compared).data(), value, ours,
+            check == MCFileCheck::Same ? "the same" : "different");
+    return check;
 }
 
 bool MCMultiPlayer::AllPlayersCheckedIn()

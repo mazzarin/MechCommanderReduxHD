@@ -683,15 +683,18 @@ TEST_CASE_ISOLATED("game: a LAN host's REMATCH hosts its room again with the mat
     // 0x01df8e011f831ce9; with 0x19f, WeatherPlay and NightLights alone, 0x80738711ae059b0a and 0xb8b7c2d2672df943;
     // with 0x1ff, before Coop and RematchAll, 0x2b168199adc0d87b and 0x56c03abe17620789; with 0x3ff, Coop alone,
     // 0x8a07a9d249093979 and 0x01dc63d915283b01; with 0x5ff, RematchAll alone, 0xd9a403709a5f3b5f and
-    // 0x33a1b01eb24567d9).
+    // 0x33a1b01eb24567d9; with 0x7ff, before UnitOrders and the rules' DataHashV3, 0xfc2e3507e2c6f74d and
+    // 0x82e56eb0527b4651; with UnitOrders and DataHashV3, before 9 Dec, 0x44ebb713b4bb680e and 0x663481153c61819b). Since
+    // 9 Dec no braking in the match's rules, and the host's game says braking's old rules (MCMatchRule::Said) among its
+    // own.
     const std::array firstIds = {MCTestGuest::MCNamedId{firstHost, "HOST"}, MCTestGuest::MCNamedId{ann.Id(), "ANN"}};
     const std::array againIds = {MCTestGuest::MCNamedId{manager.MyPlayerID, "HOST"},
                                  MCTestGuest::MCNamedId{annAgain.Id(), "ANN"}};
     constexpr std::array<uint16_t, 24> FirstTypes = {2,  3, 3,  3,  50, 16, 42, 49, 44, 44, 7,  7,
                                                      41, 7, 41, 43, 43, 37, 39, 43, 43, 43, 43, 55};
-    constexpr uint64_t FirstDigest = 0xfc2e3507e2c6f74dull;
+    constexpr uint64_t FirstDigest = 0xab1dd4213d4c24a0ull;
     constexpr std::array<uint16_t, 17> AgainTypes = {2, 3, 3, 3, 50, 16, 50, 7, 41, 41, 44, 44, 49, 37, 39, 43, 43};
-    constexpr uint64_t AgainDigest = 0x82e56eb0527b4651ull;
+    constexpr uint64_t AgainDigest = 0x99e341bc4ad5ac57ull;
     MCTestGuest::CheckRecorded(ann, firstIds, firstHost, ann.Instance(), FirstTypes, FirstDigest);
     MCTestGuest::CheckRecorded(annAgain, againIds, manager.MyPlayerID, annAgain.Instance(), AgainTypes, AgainDigest);
 }

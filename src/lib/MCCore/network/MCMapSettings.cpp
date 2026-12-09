@@ -18,6 +18,19 @@ namespace
     /// <summary>A time limit as the room and CHOOSE MAP write it ("15:00").</summary>
     constexpr std::string_view TimeFormat = "{}:{:02}";
     constexpr uint32_t SecondsAMinute = 60;
+    /// <summary>
+    /// The mission's parts' block and keys, its warriors' block and its brain parameter file's key there
+    /// (MCReadComputerUnits'), and a pilot's section in that file (MCReadBrainParameters').
+    /// </summary>
+    constexpr std::string_view PartsBlock = "Parts";
+    constexpr std::string_view NumPartsKey = "NumParts";
+    constexpr std::string_view PartBlockFormat = "Part{}";
+    constexpr std::string_view PlayerPartKey = "PlayerPart";
+    constexpr std::string_view PilotKey = "Pilot";
+    constexpr std::string_view WarriorsBlock = "Warriors";
+    constexpr std::string_view BrainParameterFileKey = "BrainParameterFile";
+    constexpr std::string_view WarriorSectionFormat = "Warrior{}";
+    constexpr std::string_view FitExtension = ".fit";
 }
 
 MCMapOptions MCReadMapOptions(MCFitIniFile& facts, std::string_view map)
@@ -52,7 +65,7 @@ MCMapOptions MCReadMapOptions(MCFitIniFile& facts, std::string_view map)
         options.Set |= MPMatchOptionRules(key.Flag);
     }
 
-    options.Rules = read.Rules.value_or(MCMatchRule::BrakingFromPrefs) & options.Set;
+    options.Rules = read.Rules.value_or(0) & options.Set;
 
     if (options.Set != 0)
     {
@@ -63,9 +76,68 @@ MCMapOptions MCReadMapOptions(MCFitIniFile& facts, std::string_view map)
     return options;
 }
 
+bool MCMissionHasUnitOrders(MCFitIniFile& mission)
+{
+    if (mission.SeekBlock(WarriorsBlock) != 0)
+    {
+        return false;
+    }
+
+    const MCFitResult<std::string> fileName = mission.Read<std::string>(BrainParameterFileKey);
+
+    if (!fileName.has_value() || fileName->empty() || mission.SeekBlock(PartsBlock) != 0)
+    {
+        return false;
+    }
+
+    const MCFitResult<uint32_t> numParts = mission.Read<uint32_t>(NumPartsKey);
+
+    if (!numParts.has_value())
+    {
+        return false;
+    }
+
+    // The computer units' pilots: every part's but the player's stand-ins (MCReadComputerUnits').
+    std::set<uint32_t> pilots;
+
+    for (uint32_t number = 1; number <= *numParts; number++)
+    {
+        if (mission.SeekBlock(std::format(PartBlockFormat, number)) != 0 ||
+            mission.Read<bool>(PlayerPartKey).value_or(false))
+        {
+            continue;
+        }
+
+        if (const MCFitResult<uint32_t> pilot = mission.Read<uint32_t>(PilotKey); pilot.has_value())
+        {
+            pilots.insert(*pilot);
+        }
+    }
+
+    if (pilots.empty())
+    {
+        return false;
+    }
+
+    MCFitIniFile parameters;
+
+    if (parameters.Open(GamePath(WarriorPath, *fileName, FitExtension)) != 0)
+    {
+        return false;
+    }
+
+    const bool any =
+        std::ranges::any_of(pilots, [&parameters](uint32_t pilot)
+                            { return parameters.SeekBlock(std::format(WarriorSectionFormat, pilot)) == 0; });
+    parameters.Close();
+    return any;
+}
+
 MCMissionSettings MCMissionSettingsOf(MCFitIniFile& mission)
 {
-    MCMissionSettings own{.Weather = MCWeather::Read(mission), .TimeOfDay = MCSceneLights::ReadTimeOfDay(mission)};
+    MCMissionSettings own{.Weather = MCWeather::Read(mission),
+                          .TimeOfDay = MCSceneLights::ReadTimeOfDay(mission),
+                          .UnitOrders = MCMissionHasUnitOrders(mission)};
 
     // As the battle reads it: a limit only above none (MCScenario's warnings and HbGetTimeLeft).
     if (mission.SeekBlock(ObjectivesBlock) == 0)
@@ -96,9 +168,14 @@ std::optional<MCMissionSettings> MCReadMissionSettings(std::string_view mission)
     return own;
 }
 
-uint32_t MCNeedsOf(const MCMissionSettings& own)
+uint32_t MCNeedsOf(const MCMissionSettings& own, uint32_t packetNeeds)
 {
-    return MCEnvironmentNeeds(own.Weather == MCWeatherKind::Clear, own.TimeOfDay == MCTimeOfDay::Night);
+    // Port-only (Redux HD): orders matter only where the match carries the map's units; a co-op room's mission plays as
+    // single player's, with its orders, on every build that has co-op.
+    const bool ordered = own.UnitOrders && (packetNeeds & MCMatchFeature::ComputerUnits) != 0 &&
+                         (packetNeeds & MCMatchFeature::Coop) == 0;
+    return MCEnvironmentNeeds(own.Weather == MCWeatherKind::Clear, own.TimeOfDay == MCTimeOfDay::Night) |
+           (ordered ? MCMatchFeature::UnitOrders : 0);
 }
 
 MCMatchOptions MCMapOptionsOver(const MCMatchOptions& own, const MCMapOptions& map, uint32_t keep)
@@ -110,9 +187,8 @@ MCMatchOptions MCMapOptionsOver(const MCMatchOptions& own, const MCMapOptions& m
         return own;
     }
 
-    // As chosen rules have them: none is braking as the PREFS say (MCWantedRules), which a map's braking replaces.
     MCMatchOptions over = own;
-    over.Rules = (own.Rules.value_or(MCMatchRule::BrakingFromPrefs) & ~set) | (map.Rules & set);
+    over.Rules = (own.Rules.value_or(0) & ~set) | (map.Rules & set);
     return over;
 }
 

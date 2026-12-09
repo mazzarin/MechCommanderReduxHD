@@ -1492,6 +1492,8 @@ TEST_CASE_ISOLATED("game: a lobby's guest answers only the host's latest map che
     CHECK(whole != 0u);
     CHECK_EQ(reports.size(), 1u);
     CHECK(reports.contains({second, whole}));
+    // Port-only (Redux HD): at version 2, as to a host that says no version 3 (this one says no rules).
+    CHECK(reports.contains({second, MCMissionDataHash(second, MCDataHashVersion::V2)}));
 }
 
 /// <summary>
@@ -1707,7 +1709,7 @@ TEST_CASE_ISOLATED("game: a lobby's guest refused at the door says what its game
     REQUIRE(MCTestGame::StartLobby(std::format("-join 127.0.0.1:28927 -player ANN -session \"{}\"", RoomName)));
     CHECK(!InSession());
     CHECK_EQ(DialogText(), std::string(RefusedForTime));
-    CHECK((bob.Cards() == std::vector<std::optional<uint32_t>>{MCMatchRule::Supported}));
+    CHECK((bob.Cards() == std::vector<std::optional<uint32_t>>{MCMatchRule::Said}));
     CHECK(bob.Joined().empty());
     CHECK_EQ(MultiPlayer()->SessionManager->RefusalReason(), std::string("time of day"));
 

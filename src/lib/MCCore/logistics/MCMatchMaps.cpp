@@ -90,7 +90,7 @@ namespace
 
         // Port-only (Redux HD): what its map needs of every game in its room.
         map.Needs = MCMatchNeedsOf(facts.Read<std::string>(MCMatchNeedsKey).value_or(""));
-        map.Needs.Features |= own.has_value() ? MCNeedsOf(*own) : 0;
+        map.Needs.Features |= own.has_value() ? MCNeedsOf(*own, map.Needs.Features) : 0;
 
         // Each team's points; an older file has one figure for both (as the room reads it).
         if (facts.SeekBlock("ResourcePoints") == 0)

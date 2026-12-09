@@ -15,6 +15,7 @@
 #include "object/MCBattleMechType.h"
 #include "object/MCMechGameSystem.h"
 #include "sound/MCRadio.h"
+#include "sprite/MCMechStops.h"
 #include "terrain/MCTerrain.h"
 
 // The pilot's movement: its move goal and paths, and the movement decision tree.
@@ -915,6 +916,11 @@ auto MCMechWarrior::MoveGoesOnPast(const MCMovePath& path) const -> bool
 
     MCVector3D nextPoint;
     return GetNextWayPoint(nextPoint, 0) != 0;
+}
+
+auto MCMechWarrior::MoveUnbraked() const -> bool
+{
+    return CurTacOrder.Code == MCTacticalOrderCode::Capture && MCMechBrakingInForce();
 }
 
 auto MCMechWarrior::CalcEscapeVector(float withdrawRange) const -> MCVector3D

@@ -31,7 +31,7 @@ namespace
     /// <summary>A match option's value for the choice it has without the flag (the mission's own; the PREFS).</summary>
     constexpr std::string_view MissionOwnValue = "mission";
     constexpr std::string_view PrefsValue = "prefs";
-    /// <summary>-matchbraking's choices.</summary>
+    /// <summary>The on/off flags' choices.</summary>
     constexpr std::string_view OnValue = "on";
     constexpr std::string_view OffValue = "off";
 
@@ -74,7 +74,7 @@ namespace
         {
             if (const std::optional<MCMissionSettings> own = MCReadMissionSettings(*mission); own.has_value())
             {
-                info.Needs.Features |= MCNeedsOf(*own);
+                info.Needs.Features |= MCNeedsOf(*own, info.Needs.Features);
             }
         }
 
@@ -309,8 +309,7 @@ namespace
     /// <summary>The chosen rules with <paramref name="rules"/>' bits of <paramref name="mask"/> in their place.</summary>
     uint32_t WithRules(const MCMatchOptions& options, uint32_t mask, uint32_t rules)
     {
-        // Without a braking flag before it, braking stays the PREFS' (PREFS may not be read yet).
-        return (options.Rules.value_or(MCMatchRule::BrakingFromPrefs) & ~mask) | rules;
+        return (options.Rules.value_or(0) & ~mask) | rules;
     }
 }
 
@@ -321,12 +320,7 @@ uint32_t MPMatchOptionRules(std::string_view flag)
         return *ban;
     }
 
-    if (MCIEquals(flag, MatchPilotFlag))
-    {
-        return MCMatchRule::PilotRanks;
-    }
-
-    return MCIEquals(flag, MatchBrakingFlag) ? MCMatchRule::BrakingChoice : 0;
+    return MCIEquals(flag, MatchPilotFlag) ? MCMatchRule::PilotRanks : 0;
 }
 
 bool MPIsMatchOptionFlag(std::string_view word)
@@ -387,18 +381,10 @@ bool MPReadMatchOption(std::string_view flag, std::string_view value, MCMatchOpt
     }
     else if (MCIEquals(flag, MatchBrakingFlag))
     {
-        const uint32_t others = options.Rules.value_or(0) & ~(MCMatchRule::MechBraking | MCMatchRule::BrakingFromPrefs);
-
-        // The PREFS' braking, the bans chosen kept (none: nothing chosen).
-        if (MCIEquals(value, PrefsValue))
+        // Port-only (7 Dec): a launcher may still pass it, but no match brakes (MCMatchRule::MechBraking): taken,
+        // changing nothing.
+        if (MCIEquals(value, PrefsValue) || MCIEquals(value, OnValue) || MCIEquals(value, OffValue))
         {
-            options.Rules = others != 0 ? std::optional(others | MCMatchRule::BrakingFromPrefs) : std::nullopt;
-            return true;
-        }
-
-        if (MCIEquals(value, OnValue) || MCIEquals(value, OffValue))
-        {
-            options.Rules = others | (MCIEquals(value, OnValue) ? MCMatchRule::MechBraking : 0);
             return true;
         }
     }

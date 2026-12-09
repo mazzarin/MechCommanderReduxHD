@@ -203,7 +203,8 @@ std::optional<std::vector<uint8_t>> MCReleaseData::ReadArchived(std::string_view
     return TheState().Archives.Read(Key(gamePath));
 }
 
-std::vector<std::string> MCReleaseData::NamesIn(std::string_view folder)
+std::vector<std::string> MCReleaseData::NamesIn(std::string_view folder,
+                                                const std::function<bool(const MCFastFile&)>& archives)
 {
     State& state = TheState();
     std::string prefix = Key(folder);
@@ -237,6 +238,11 @@ std::vector<std::string> MCReleaseData::NamesIn(std::string_view folder)
 
     for (const std::unique_ptr<MCFastFile>& archive : state.Archives.Files())
     {
+        if (archives != nullptr && !archives(*archive))
+        {
+            continue;
+        }
+
         for (const MCFileEntry& entry : archive->GetEntries())
         {
             add(entry.GetName());

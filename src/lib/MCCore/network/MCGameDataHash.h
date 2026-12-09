@@ -6,7 +6,8 @@
 //
 // The files are those play reads, found as the game finds them (MCFile::Open: a loose file, the user folder's before
 // the install's, else the first archive holding it), chosen by rule so that a file added later is in:
-// - Every match's: every file in the objects folder
+// - Every match's (port-only, Redux HD: from version 3, those of the game's own archives and loose files alone; a map's
+//   or a mod's archive's are its own): every file in the objects folder
 //   (data\objects\: the objects' definitions, the components), the pilots' (data\missions\warriors\: pilots and their
 //   brains) and the units' profiles (data\missions\profiles\); the game system (data\missions\gamesys.fit) and the ABL
 //   libraries (data\missions\*.abx); the mechs' shape data their types read (data\sprites\*.hsp, *.inf, *.out, *.jmp:
@@ -14,35 +15,111 @@
 // - The mission's: its file (data\savegame\<name>.mpk), the purchase list it names (the pilots' prices), the shop's
 //   lists (data\missions\ispur.fit, clanpur.fit: a team's by its tech base), its scenario
 //   (data\missions\<scenario>.fit), the scenario's script, its brain parameter file (its computer units' orders, in
-//   data\missions\warriors\), and every file named after its map in data\terrain\ but the map's pictures (.tga, .gif).
+//   data\missions\warriors\), and every file named after its map in data\terrain\ but the map's pictures (.tga, .gif,
+//   and the map editor's Redux HD copies, .hd).
 // - With every script among them (.abl, .abx, .abi), the files it includes (#include, #include_), as ABL opens them.
 // In a match with the release's own copy of the data (lib/MCReleaseData.h), every match's files are those the copy
 // holds, read from it; a file the game folder adds beside them (a mod's new pilot) counts only as a mission's own.
 // Editors' backups (.bak) are left out. The art, sounds, movies, fonts, palettes, the HD pack and the player's own
 // settings never count: they change what a player sees and hears, not what the game does.
 //
+// Port-only (Redux HD): the hash has versions (MCDataHashVersion), each a file set; a report carries the version the host
+// compares with (network/MCMultiPlayer.h's MCMatchRule::DataHashV2, DataHashV3), and a game works out every version in
+// one reading of the files.
+//
 // Port-only (Redux HD): each part's hash is kept (MCGameContext::KeptDataHashes), for a match and outside one, while
 // its files are the same: each loose file's size and time (the game's archives and the release's copy are read as
 // they were opened). A part with a file held in memory (one the game put, a test's) is hashed again each time.
+
+/// <summary>
+/// Port-only (Redux HD): a version of the hash, as a file report carries it. The shared part is the same in each; a
+/// mission's own files differ.
+/// </summary>
+enum class MCDataHashVersion : uint8_t
+{
+    /// <summary>
+    /// Releases 9-13 (0.8.0-0.8.2, MCMatchRule::DataHashV2): the mission's files without its brain parameter file, and
+    /// its map's Redux HD pictures (.hd) counted as its files; every match's files from every archive, a map's own
+    /// among them (0.8.2's Starbase brings 11 pilots' brains).
+    /// </summary>
+    V2 = 2,
+    /// <summary>
+    /// <see cref="V2"/>'s files without those only a map's or a mod's archive holds in every match's folders: version 2
+    /// as a release without such a map works it out (0.8.0 and 0.8.1, which have no map that brings any). Never said
+    /// in the rules: a version 2 report matches either.
+    /// </summary>
+    V2Stock = 20,
+    /// <summary>
+    /// MCMatchRule::DataHashV3: the brain parameter file in (its computer units' orders, which a match plays), the
+    /// map's Redux HD pictures out (they only show it); every match's files only those the game's own archives
+    /// (StockArchives) or loose files hold, and the pilots' profiles and brains the mission's scenario names among its
+    /// own, so a map's archive changes its own data alone.
+    /// </summary>
+    V3 = 3,
+};
+
+/// <summary>Port-only (Redux HD): <paramref name="version"/> as the log names it.</summary>
+constexpr std::string_view MCDataHashVersionName(MCDataHashVersion version)
+{
+    switch (version)
+    {
+        case MCDataHashVersion::V2:
+            return "2 (as released)";
+        case MCDataHashVersion::V2Stock:
+            return "2 (the game's own archives)";
+        case MCDataHashVersion::V3:
+            break;
+    }
+
+    return "3";
+}
+
+/// <summary>Port-only (Redux HD): what a file report says at each version (<see cref="MCMissionDataHash"/>).</summary>
+struct MCDataHashes
+{
+    uint32_t V2 = 0;
+    uint32_t V2Stock = 0;
+    uint32_t V3 = 0;
+
+    /// <summary>The report at <paramref name="version"/>.</summary>
+    [[nodiscard]] uint32_t Of(MCDataHashVersion version) const
+    {
+        switch (version)
+        {
+            case MCDataHashVersion::V2:
+                return V2;
+            case MCDataHashVersion::V2Stock:
+                return V2Stock;
+            case MCDataHashVersion::V3:
+                break;
+        }
+
+        return V3;
+    }
+
+    bool operator==(const MCDataHashes&) const = default;
+};
 
 /// <summary>The game paths of every match's gameplay files, as the game finds them now, by name (case ignored).</summary>
 std::vector<std::string> MCSharedDataFiles();
 
 /// <summary>
 /// The game paths of mission file <paramref name="missionFile"/>'s own gameplay files (itself first among them), by
-/// name (case ignored); those its files name that the game hasn't are in too, as they count missing.
+/// name (case ignored), at <paramref name="version"/>; those its files name that the game hasn't are in too, as they
+/// count missing.
 /// </summary>
-std::vector<std::string> MCMissionDataFiles(std::string_view missionFile);
+std::vector<std::string> MCMissionDataFiles(std::string_view missionFile,
+                                            MCDataHashVersion version = MCDataHashVersion::V3);
 
 /// <summary>The hash of every match's gameplay data (XXH3-64), kept while its files are the same.</summary>
 uint64_t MCSharedDataHash();
 
 /// <summary>
-/// What a file report says of mission file <paramref name="missionFile"/> (a game path to a .mpk): 0 when the game
-/// hasn't it, as the original's report; else the hash of its own and every match's gameplay data, folded to 32 bits,
-/// never 0.
+/// What a file report says of mission file <paramref name="missionFile"/> (a game path to a .mpk) at
+/// <paramref name="version"/>: 0 when the game hasn't it, as the original's report; else the hash of its own and every
+/// match's gameplay data, folded to 32 bits, never 0.
 /// </summary>
-uint32_t MCMissionDataHash(std::string_view missionFile);
+uint32_t MCMissionDataHash(std::string_view missionFile, MCDataHashVersion version = MCDataHashVersion::V3);
 
 /// <summary>
 /// Port-only (Redux HD): <see cref="MCMissionDataHash"/> worked out a slice at a time on the game's thread, so a
@@ -65,20 +142,20 @@ public:
     [[nodiscard]] const std::string& MissionFile() const;
 
     /// <summary>
-    /// Works on the report for about <paramref name="budget"/> (a file at least); the report once it's worked out, as
-    /// MCMissionDataHash says it.
+    /// Works on the report for about <paramref name="budget"/> (a file at least); the report at every version once it's
+    /// worked out, as MCMissionDataHash says it.
     /// </summary>
-    std::optional<uint32_t> Step(std::chrono::steady_clock::duration budget);
+    std::optional<MCDataHashes> Step(std::chrono::steady_clock::duration budget);
 
     /// <summary>Works the report out to the end.</summary>
-    uint32_t Finish();
+    MCDataHashes Finish();
 
     /// <summary>How many files were read for it so far (none when every part kept was still its files').</summary>
     [[nodiscard]] size_t FilesRead() const;
 
 private:
     /// <summary>Works on the report until <paramref name="until"/> (none: to the end); the report once worked out.</summary>
-    std::optional<uint32_t> Run(std::optional<std::chrono::steady_clock::time_point> until);
+    std::optional<MCDataHashes> Run(std::optional<std::chrono::steady_clock::time_point> until);
 
     struct MCWork;
     std::unique_ptr<MCWork> _Work;

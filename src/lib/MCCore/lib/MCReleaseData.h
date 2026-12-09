@@ -3,6 +3,7 @@
 #include "lib/MCFastFileSet.h"
 
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -82,7 +83,9 @@ namespace MCReleaseData
 
     /// <summary>
     /// The names of the files the copy holds in the game folder <paramref name="folder"/> (as the game spells it,
-    /// "data\\missions\\warriors"), not in its folders below: loose and in its archives, each once.
+    /// "data\\missions\\warriors"), not in its folders below: loose and in its archives (port-only, Redux HD: those
+    /// <paramref name="archives"/> takes; none given, every one), each once.
     /// </summary>
-    std::vector<std::string> NamesIn(std::string_view folder);
+    std::vector<std::string> NamesIn(std::string_view folder,
+                                     const std::function<bool(const MCFastFile&)>& archives = nullptr);
 }

@@ -103,11 +103,18 @@ namespace MCMatchFeature
     /// </summary>
     inline constexpr uint32_t RematchAll = 1024;
     /// <summary>
+    /// The map's computer units (<see cref="ComputerUnits"/>) play their orders: each pilot's section of its mission's
+    /// brain parameter file, carried into the match's start file (main/MCMatchComputerUnits.h). A game without it starts
+    /// them without orders, a different battle, so a map whose units have orders needs it (MCNeedsOf, from the mission
+    /// itself), and a match without it in force plays them without (MCLogistics::PrepareMultiplayerScenario).
+    /// </summary>
+    inline constexpr uint32_t UnitOrders = 2048;
+    /// <summary>
     /// Every feature this build has that a map can need (each named in MCMatchFeatureNames); co-op is a room's, not a
     /// map's.
     /// </summary>
     inline constexpr uint32_t MapNeeds = ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades |
-                                         MoreUnits | AlliedSide | WeatherPlay | NightLights;
+                                         MoreUnits | AlliedSide | WeatherPlay | NightLights | UnitOrders;
     /// <summary>Every feature this build has: a map's needs, co-op, and REMATCH for every player.</summary>
     inline constexpr uint32_t Supported = MapNeeds | Coop | RematchAll;
 } // namespace MCMatchFeature
@@ -139,6 +146,7 @@ inline constexpr std::array MCMatchFeatureNames = {
     MCMatchFeatureName{.Bit = MCMatchFeature::WeatherPlay, .Word = "WeatherPlay", .Shown = "WEATHER", .Plural = false},
     MCMatchFeatureName{.Bit = MCMatchFeature::NightLights, .Word = "NightLights", .Shown = "NIGHT", .Plural = false},
     MCMatchFeatureName{.Bit = MCMatchFeature::Coop, .Word = "Coop", .Shown = "CO-OP", .Plural = false},
+    MCMatchFeatureName{.Bit = MCMatchFeature::UnitOrders, .Word = "UnitOrders", .Shown = "UNITS"},
 };
 
 /// <summary>Port-only (Redux HD): what a co-op room needs of every game: co-op and what it relies on.</summary>

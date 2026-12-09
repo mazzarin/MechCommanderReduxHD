@@ -22,30 +22,21 @@ class MCSpriteTree;
 /// <summary>
 /// Port-only: PREFS "MechBraking" (gameplay): 1 has a mech whose move ends brake to a halt through its stopping art,
 /// its last strides fitted (<see cref="MCPlanStride"/>) to end the stop where the original stops it; 0 as the original,
-/// which stops it dead. Off by default. In multiplayer the match's rules apply (<see cref="MCMechBrakingInForce"/>).
+/// which stops it dead. Off by default, and never in a match (<see cref="MCMechBrakingInForce"/>).
 /// </summary>
 extern int GMechBraking;
 
 /// <summary>
-/// Port-only: whether mechs brake in this mission: the player's MechBraking, or in multiplayer the match's rules (the
-/// server's MechBraking when every player's build brakes too; MCMultiPlayer::MatchRules).
+/// Port-only: whether mechs brake in this mission (BRAKING): the player's MechBraking outside a match; never in one
+/// (7 Dec: MATCH OPTIONS has no BRAKING, and this build's game brakes nothing in a match, as server or guest). Braking
+/// keeps a group move's mechs to where the original halts them: a stop fitted to where crash avoidance ends the move
+/// short of a unit on its end, the cell a mech will come to rest in claimed so that a mech headed there too ends short
+/// of it, a run's stop playing walk strides where its run's strides can't reach, a running mech walking behind a
+/// slower unit on its path, a planned stop whose move ends early halting where the original halts it, and a STOP
+/// braked through the stopping art. It brakes no capture (MCMechWarrior::MoveUnbraked: the capture halts the mech where
+/// it fires, as the original), and a fall cuts a braked stop (MCMechActor::CutBrakedStop: the mech falls at once).
 /// </summary>
 [[nodiscard]] bool MCMechBrakingInForce();
-
-/// <summary>
-/// Port-only: the version of braking in force, 0 for none. To the player it is BRAKING whatever its version; a version
-/// is how a match whose builds brake differently plays the same. Version 2 keeps a group move's mechs to where the
-/// original halts them: a stop fitted to where crash avoidance ends the move short of a unit on its end, the cell a mech
-/// will come to rest in claimed so that a mech headed there too ends short of it, a run's stop playing walk strides
-/// where its run's strides can't reach, a running mech walking behind a slower unit on its path, a planned stop whose
-/// move ends early halting where the original halts it, and outside a match a STOP braked through the stopping art.
-/// The latest outside a match; in one, the latest every player's build plays (MCOptionVersions::Braking, by the
-/// match's rules, MCMultiPlayer::MatchRules).
-/// </summary>
-[[nodiscard]] int32_t MCMechBrakingVersion();
-
-/// <summary>Port-only: braking's version 2 (<see cref="MCMechBrakingVersion"/>).</summary>
-inline constexpr int32_t BrakingVersion2 = 2;
 
 /// <summary>Port-only (MechBraking, HDStops): the tree's gestures standing, walking, running and between them.</summary>
 namespace MCStopGesture

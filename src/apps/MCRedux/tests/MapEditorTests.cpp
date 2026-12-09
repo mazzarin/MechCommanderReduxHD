@@ -190,7 +190,7 @@ TEST_CASE("map editor: what a match map needs is worked out from what it holds")
     CHECK_EQ(MCMapNeedsOf(MCMapContents{.ClearWeather = false, .Night = true}), WeatherPlay | NightLights);
 
     // Every word the editor works out is one this build has: all but co-op, a room's kind (a campaign mission's), not a
-    // map's contents.
+    // map's contents, and its units' orders, which every game works out from the mission it has (MCNeedsOf).
     const MCMapContents everything{.Turrets = 400,
                                    .ThirdSideBuildings = 2,
                                    .Units = 232,
@@ -198,7 +198,7 @@ TEST_CASE("map editor: what a match map needs is worked out from what it holds")
                                    .ThirdSideAlly = 0,
                                    .ClearWeather = false,
                                    .Night = true};
-    CHECK_EQ(MCMapNeedsOf(everything), MCMatchFeature::MapNeeds);
+    CHECK_EQ(MCMapNeedsOf(everything), MCMatchFeature::MapNeeds & ~MCMatchFeature::UnitOrders);
 }
 
 /// <summary>
@@ -362,11 +362,11 @@ TEST_CASE("map editor: the install's room packet template takes a map's keys and
 
 /// <summary>
 /// Port-only (Redux HD; SPEC-editor.md's "What the map maker sees", step 5): the editor's Match Options names each row
-/// as the room's MATCH OPTIONS does, in its order: BRAKING to MOST SKILLED PILOT, then each weapon family's.
+/// as the room's MATCH OPTIONS does, in its order: ARTILLERY to MOST SKILLED PILOT, then each weapon family's.
 /// </summary>
 TEST_CASE("map editor: Match Options names each row as the room does")
 {
-    constexpr auto firstRow = static_cast<size_t>(MCMatchOption::Braking);
+    constexpr auto firstRow = static_cast<size_t>(MCMatchOption::Artillery);
     constexpr size_t rowsBeforeWeapons = static_cast<size_t>(MCMatchOption::Weapons) - firstRow;
     REQUIRE_EQ(MCMapOptionKeys.size(), rowsBeforeWeapons + WeaponFamilies.size());
 

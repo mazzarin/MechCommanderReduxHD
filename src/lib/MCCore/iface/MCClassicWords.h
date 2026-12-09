@@ -82,6 +82,14 @@ public:
     /// <summary>The same for letters 1998 draws in the palette's colour <paramref name="color"/>.</summary>
     static bool Take(uint8_t color, std::string_view text, int32_t x, int32_t y, MCLook look = MCLook::Data);
     /// <summary>
+    /// A scrolled page's line <paramref name="text"/>, which 1998 writes in <paramref name="font"/> from screen point
+    /// (<paramref name="x"/>, <paramref name="y"/>), set here: the range icons a small font draws for its <c>{</c>,
+    /// <c>|</c>, <c>}</c> and 0x1d to 0x1f (the PAYLOAD list's inner sphere and clan weapons) as 1998's shapes in their
+    /// own colours, and its words in the palette colour of the font's letters, each where 1998's letters put it (a
+    /// line's indent is 1998's); whether it was taken.
+    /// </summary>
+    static bool TakeLine(const MCGuiFont& font, std::string_view text, int32_t x, int32_t y);
+    /// <summary>
     /// <paramref name="text"/> centred across the screen's columns <paramref name="left"/> to <paramref name="left"/> +
     /// <paramref name="width"/> (1998 centred it by its bitmap letters' width), its top at <paramref name="y"/>.
     /// </summary>

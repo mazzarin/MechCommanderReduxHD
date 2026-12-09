@@ -78,11 +78,18 @@ namespace MCPrefsDefaults
 }
 
 /// <summary>
+/// Port: PREFS.CFG's "PrefsVersion" from which BRAKING is off by default (7 Dec): an older file's MechBraking reads as
+/// its default, off, the player's TRUE too (MCHdSettings::MCSetting::DefaultBelow), until the player sets it again.
+/// </summary>
+inline constexpr int32_t PrefsBrakingOff = 2;
+
+/// <summary>
 /// Port: PREFS.CFG's "PrefsVersion", the format <see cref="SavePrefs"/> writes. Missing: written by a build that wrote
 /// every setting, defaults too. 1: only the settings that differ from their defaults. A release that must change a
-/// setting even where the player chose it does so once, for files older than its own version, and writes its version.
+/// setting even where the player chose it does so once, for files older than its own version, and writes its version:
+/// 2 (<see cref="PrefsBrakingOff"/>) turned BRAKING off.
 /// </summary>
-inline constexpr int32_t PrefsVersion = 1;
+inline constexpr int32_t PrefsVersion = PrefsBrakingOff;
 
 /// <summary>
 /// Reads SYSTEM.CFG and opens every FastFile, then reads PREFS.CFG. A SYSTEM.CFG that can't be opened ends the game.

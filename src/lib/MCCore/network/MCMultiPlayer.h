@@ -64,7 +64,11 @@ template <std::unsigned_integral T> constexpr bool MCSerialBefore(T first, T sec
 /// </summary>
 namespace MCMatchRule
 {
-    /// <summary>Mechs brake to a halt (PREFS MechBraking, sprite/MCMechStops.h).</summary>
+    /// <summary>
+    /// Mechs brake to a halt (PREFS MechBraking, sprite/MCMechStops.h): earlier builds' rule. Port-only (7 Dec): this
+    /// build never wants or plays it, and drops it from the rules it reads; it says it plays it (<see cref="Said"/>)
+    /// only so that an older host that chose BRAKING lets it in.
+    /// </summary>
     inline constexpr uint32_t MechBraking = 1;
     /// <summary>The weather the host chose (MCMatchOptions::Weather, MCWeather::SetMatchWeather).</summary>
     inline constexpr uint32_t MatchWeather = 2;
@@ -153,6 +157,13 @@ namespace MCMatchRule
     /// </summary>
     inline constexpr uint32_t DataHashV2 = 1u << 29;
     /// <summary>
+    /// Not a rule the match plays by: Port-only (Redux HD): the file report's hash at version 3 (MCDataHashVersion::V3:
+    /// the mission's brain parameter file in, its map's Redux HD pictures out). A guest reports it to a host whose rules
+    /// say so, else version 2 (<see cref="DataHashV2"/>, which this build still reports); a host compares each player's
+    /// report at the newest version both have (MCMultiPlayer::CheckFileReport).
+    /// </summary>
+    inline constexpr uint32_t DataHashV3 = 1u << 30;
+    /// <summary>
     /// Not a rule the match plays by: the build takes a host's MCMPMessageType::Updating (network/MCLobbyUpdate.h),
     /// waits for the host's game to come back and joins it again. The host tells only the guests whose builds say so;
     /// the others drop as the host leaves.
@@ -165,28 +176,25 @@ namespace MCMatchRule
     /// </summary>
     inline constexpr uint32_t Rematch = 1u << 27;
     /// <summary>
-    /// Port-only (Redux HD): braking at version 2 (MCOptionVersions::Braking; sprite/MCMechStops.h's
-    /// MCMechBrakingVersion), BRAKING to the player as ever. In the match's rules with MechBraking whenever every
-    /// player's build plays it; with a build that doesn't in the match, braking plays at version 1.
+    /// Port-only (Redux HD): earlier builds' braking at version 2, with MechBraking. No longer played in a match, as
+    /// MechBraking.
     /// </summary>
     inline constexpr uint32_t BrakingV2 = 1u << 28;
     /// <summary>
-    /// Not a rule, never sent: in the host's chosen rules (MCMatchOptions::Rules, from the command line), braking as the
-    /// host's PREFS say (MCWantedRules), with the other rules chosen.
+    /// Every rule this build plays by, and what its file report carries (<see cref="DataHashV3"/>, or
+    /// <see cref="DataHashV2"/> to a host without it; no longer <see cref="DataHash"/>, whose hash an earlier build
+    /// compares with its own).
     /// </summary>
-    inline constexpr uint32_t BrakingFromPrefs = 1u << 31;
+    inline constexpr uint32_t Supported = WeatherRules | TimeOfDayRules | NoArtillery | NoSensors | NoMines | NoProbes |
+                                          PilotRanks | WeaponBans | DataHashV2 | DataHashV3 | RejoinsHost |
+                                          NightLights | MechHandover | Rematch;
     /// <summary>
-    /// Port-only (Redux HD): what a choice of braking covers in the host's chosen rules: braking, its version's rules
-    /// (MCWantedRules) and the PREFS' (-matchbraking's, BRAKING's, a map's Braking).
+    /// Port-only (7 Dec): the rules this build's game says it plays by: <see cref="Supported"/>, and braking's
+    /// (<see cref="MechBraking"/>, <see cref="BrakingV2"/>), which it never plays, so that an older Redux HD host that
+    /// chose BRAKING lets it in rather than turning it away. That host's game brakes the mechs it runs, and this one
+    /// shows their moves unbraked, until the host updates. Rules this build reads are kept to Supported.
     /// </summary>
-    inline constexpr uint32_t BrakingChoice = MechBraking | BrakingFromPrefs | BrakingV2;
-    /// <summary>
-    /// Every rule this build plays by, and what its file report carries (<see cref="DataHashV2"/>; no longer
-    /// <see cref="DataHash"/>, whose hash an earlier build compares with its own).
-    /// </summary>
-    inline constexpr uint32_t Supported = MechBraking | WeatherRules | TimeOfDayRules | NoArtillery | NoSensors |
-                                          NoMines | NoProbes | PilotRanks | WeaponBans | DataHashV2 | RejoinsHost |
-                                          NightLights | MechHandover | Rematch | BrakingV2;
+    inline constexpr uint32_t Said = Supported | MechBraking | BrakingV2;
 } // namespace MCMatchRule
 
 /// <summary>A pilot's rank (MCPurPilotData::Rank, MCLogWarrior's): the purchase files' PilotCosts order.</summary>
@@ -224,7 +232,6 @@ enum class MCMatchOption : uint8_t
 {
     Weather,
     TimeOfDay,
-    Braking,
     Artillery,
     Probes,
     Sensors,
@@ -254,8 +261,8 @@ struct MCValueVersions
 /// <summary>
 /// Port: an option of the capability map (<see cref="MCOptionCapabilities"/>): its name, as its row and the lines that
 /// name it say it; what every value of it needs at its first version; and the values a later version changed. A value
-/// is a weather or time of day (MCWeatherKind, MCTimeOfDay), or 1 for a rule row's rule played (braking on, ARTILLERY
-/// and the like off).
+/// is a weather or time of day (MCWeatherKind, MCTimeOfDay), or 1 for a rule row's rule played (ARTILLERY and the like
+/// off).
 /// </summary>
 struct MCOptionCapability
 {
@@ -276,15 +283,6 @@ namespace MCOptionVersions
         MCValueVersion{.Version = 2, .Rules = MCMatchRule::TimeOfDayRules | MCMatchRule::NightLights}};
     inline constexpr std::array TimeOfDay = {
         MCValueVersions{.Value = static_cast<int32_t>(MCTimeOfDay::Night), .Versions = Night}};
-    /// <summary>
-    /// BRAKING on: version 1 braking to a halt (Redux HD release 1); version 2 a group move's mechs braked to where the
-    /// original halts them too (MCMatchRule::BrakingV2; MCMechBrakingVersion), whose games play version 1 with a game
-    /// of version 1 in the room.
-    /// </summary>
-    inline constexpr std::array BrakingOn = {
-        MCValueVersion{.Version = 1, .Rules = MCMatchRule::MechBraking},
-        MCValueVersion{.Version = 2, .Rules = MCMatchRule::MechBraking | MCMatchRule::BrakingV2}};
-    inline constexpr std::array Braking = {MCValueVersions{.Value = 1, .Versions = BrakingOn}};
 }
 
 /// <summary>
@@ -302,10 +300,6 @@ inline constexpr std::array MCOptionCapabilities = {
                        .Name = "TIME OF DAY",
                        .Rules = MCMatchRule::TimeOfDayRules,
                        .Changed = MCOptionVersions::TimeOfDay},
-    MCOptionCapability{.Option = MCMatchOption::Braking,
-                       .Name = "BRAKING",
-                       .Rules = MCMatchRule::MechBraking,
-                       .Changed = MCOptionVersions::Braking},
     MCOptionCapability{.Option = MCMatchOption::Artillery, .Name = "ARTILLERY", .Rules = MCMatchRule::NoArtillery},
     MCOptionCapability{.Option = MCMatchOption::Probes, .Name = "PROBES", .Rules = MCMatchRule::NoProbes},
     MCOptionCapability{.Option = MCMatchOption::Sensors, .Name = "SENSORS", .Rules = MCMatchRule::NoSensors},
@@ -328,11 +322,10 @@ static_assert(std::ranges::all_of(MCOptionCapabilities, [](const MCOptionCapabil
 
 /// <summary>
 /// Port: the value of <paramref name="option"/> the host's <paramref name="chosen"/> options need of every game: one it
-/// set away from a room with no choices (a weather or time of day of its own, braking on when its PREFS,
-/// <paramref name="prefsBraking"/>, have it off, ARTILLERY and the like off); none when it chose nothing of it, or what
-/// every game plays (the rule off).
+/// set away from a room with no choices (a weather or time of day of its own, ARTILLERY and the like off); none when it
+/// chose nothing of it, or what every game plays (the rule off).
 /// </summary>
-std::optional<int32_t> MCChosenValue(const MCMatchOptions& chosen, const MCOptionCapability& option, bool prefsBraking);
+std::optional<int32_t> MCChosenValue(const MCMatchOptions& chosen, const MCOptionCapability& option);
 
 /// <summary>
 /// Port: the versions a game may play <paramref name="option"/>'s <paramref name="value"/> at, oldest first: its own
@@ -352,8 +345,7 @@ std::optional<MCValueVersion> MCRoomVersion(const MCOptionCapability& option, in
 /// <paramref name="rules"/> can't play at the room's version: why it is refused (none: it may come in). The map is
 /// <paramref name="map"/> (the game's, or a test's).
 /// </summary>
-std::vector<MCMatchOption> MCOptionsRefusing(const MCMatchOptions& chosen, bool prefsBraking, uint32_t roomRules,
-                                             uint32_t rules,
+std::vector<MCMatchOption> MCOptionsRefusing(const MCMatchOptions& chosen, uint32_t roomRules, uint32_t rules,
                                              std::span<const MCOptionCapability> map = MCOptionCapabilities);
 
 /// <summary>
@@ -478,11 +470,10 @@ std::vector<uint32_t> MCPlayersLacking(uint32_t features, std::span<const uint32
 uint32_t MCFeaturesHad(uint32_t features, uint32_t rules);
 
 /// <summary>
-/// Port: the rules a host wants of its <paramref name="chosen"/> ones (none: braking as its PREFS,
-/// <paramref name="prefsBraking"/>; MCMatchRule::BrakingFromPrefs the same, with the others chosen). Braking is wanted
-/// with its latest version's rules (MCMatchRule::BrakingV2), so the match plays the latest every build plays.
+/// Port: the rules a host wants of its <paramref name="chosen"/> ones (none: none). Port-only (7 Dec): never braking
+/// (MCMatchRule::MechBraking, BrakingV2), which no match plays.
 /// </summary>
-uint32_t MCWantedRules(std::optional<uint32_t> chosen, bool prefsBraking);
+uint32_t MCWantedRules(std::optional<uint32_t> chosen);
 
 /// <summary>
 /// Port: of the rules <paramref name="wanted"/>, those every one of <paramref name="players"/> plays by, as its rules
@@ -772,7 +763,7 @@ public:
     int32_t SendPlayerCheckIn();
 
     /// <summary>
-    /// Port: sends the server the rules this build plays by (MCMatchRule::Supported): as the session screen opens, with
+    /// Port: sends the server the rules this build says it plays by (MCMatchRule::Said): as the session screen opens, with
     /// its answer to a file inquiry and at check-in. Port-only (Redux HD): and after them, the features it has
     /// (MCMatchFeature::Supported).
     /// </summary>
@@ -1096,9 +1087,26 @@ public:
     void SendFileReport(uint32_t to, std::string_view fileName, uint32_t value);
 
     /// <summary>
+    /// Port-only (Redux HD): the hash version a report to player <paramref name="playerId"/> (a host that asked) carries,
+    /// or the version its own report is compared at: the newest its rules say (MCMatchRule::DataHashV3, else V2); none
+    /// for a build that says neither (its report goes unchecked).
+    /// </summary>
+    [[nodiscard]] std::optional<MCDataHashVersion> DataHashVersionOf(uint32_t playerId) const;
+
+    /// <summary>
+    /// Port-only (Redux HD): the hash a report to host <paramref name="hostId"/> carries: its rules' version
+    /// (<see cref="DataHashVersionOf"/>; none, version 2); at version 2, as the host's release works it out
+    /// (MCDataHashVersion::V2 for one that says its features, 0.8.2, which counts the Starbase's archive among every
+    /// match's files; V2Stock for 0.8.0 and 0.8.1).
+    /// </summary>
+    [[nodiscard]] MCDataHashVersion ReportVersionFor(uint32_t hostId) const;
+
+    /// <summary>
     /// Port, the host: what player <paramref name="playerId"/>'s file report (<paramref name="value"/>) says of the file
-    /// last asked about: 0 none; from a build that hashes its data (its rules message has MCMatchRule::DataHashV2) the
-    /// same data only as <see cref="AskedFileHash"/>; from any other, the file is there, unchecked.
+    /// last asked about: 0 none; from a build that hashes its data (its rules message has MCMatchRule::DataHashV2 or
+    /// DataHashV3) the same data only as <see cref="AskedFileHash"/> at its version (<see cref="DataHashVersionOf"/>);
+    /// from any other, the file is there, unchecked. Port-only (Redux HD): logged, with the player, the file, the
+    /// version and both hashes.
     /// </summary>
     [[nodiscard]] MCFileCheck CheckFileReport(uint32_t playerId, uint32_t value) const;
 
@@ -1270,9 +1278,11 @@ public:
     std::string MapOptionsFrom;
     /// <summary>
     /// Port: this game's MCMissionDataHash of the mission file it last asked the players about (SendFileInquiry), as the
-    /// inquiry went out; 0 before.
+    /// inquiry went out, at each version (port-only, Redux HD: a player's report is checked at its own); 0 before.
     /// </summary>
-    uint32_t AskedFileHash = 0;
+    MCDataHashes AskedFileHash;
+    /// <summary>Port-only (Redux HD): the mission file <see cref="AskedFileHash"/> is of, for the log.</summary>
+    std::string AskedFile;
 
     /// <summary>
     /// Port-only (Redux HD): an inquiry held while this game works out its own hash of the mission file

@@ -37,6 +37,12 @@ public:
     bool DrawAndCheck(int32_t maxLines);
     /// <summary>Places the caret after the first <paramref name="pos"/> characters.</summary>
     void SetCursorPos(int32_t pos);
+    /// <summary>
+    /// Port fix: the caret shown now and its blink started again from there, on a click into the line and a letter
+    /// typed or taken back (the original hid it, so a click showed no caret until the blink's first turn, half a second
+    /// on).
+    /// </summary>
+    void ShowCaret();
 
     /// <summary>The "to team only" toggle.</summary>
     MCGuiHandle<MCGuiToolButton> TeamButton;

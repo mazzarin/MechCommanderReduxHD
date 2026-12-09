@@ -93,7 +93,8 @@ namespace
 
 /// <summary>
 /// The table of HD settings: each PREFS key once, each value its own global, the original's defaults off (fleck style
-/// at the edge) and the personal build's on (but the fleck style, and REPORTS, the player's own answer, off in both).
+/// at the edge) and the personal build's on (but the fleck style, BRAKING since 7 Dec, and REPORTS, the player's own
+/// answer, off in both).
 /// </summary>
 TEST_CASE("hd settings: each HD setting has its own key and global, off in the original, on in the personal build")
 {
@@ -111,8 +112,8 @@ TEST_CASE("hd settings: each HD setting has its own key and global, off in the o
         // A choice of two is written as a boolean, but the fleck style's, a number; the interface style is one (CLASSIC
         // alone offered).
         CHECK_EQ(setting.Boolean, setting.Most == 1 && setting.Key != "HDFlecks");
-        CHECK((setting.Personal != setting.Original) ==
-              (setting.Key != "HDFlecks" && setting.Key != "InterfaceStyle" && !setting.Player));
+        CHECK((setting.Personal != setting.Original) == (setting.Key != "HDFlecks" && setting.Key != "InterfaceStyle" &&
+                                                         setting.Key != "MechBraking" && !setting.Player));
         // The tests keep the original's defaults (only the app calls UseHdByDefault and UsePersonalGameplay).
         CHECK_EQ(MCHdSettings::Default(setting), setting.Original);
         CHECK_EQ(setting.Gameplay,
@@ -123,11 +124,13 @@ TEST_CASE("hd settings: each HD setting has its own key and global, off in the o
 }
 
 /// <summary>
-/// A copy without HD, its looks the original's: BRAKING and MoreUnits, which play rather than look and need nothing of
-/// the pack, still read as on when PREFS lacks them; the HD answer then turns the looks on too.
+/// A copy without HD, its looks the original's: MoreUnits and RepairWalkOut, which play rather than look and need
+/// nothing of the pack, still read as on when PREFS lacks them (BRAKING, off by default since 7 Dec, as off); the HD
+/// answer then turns the looks on too.
 /// </summary>
 TEST_CASE_ISOLATED(
-    "hd settings: the gameplay settings are on by default in a copy without HD, whose looks are the original's")
+    "hd settings: the gameplay settings take their personal defaults in a copy without HD, whose looks are the "
+    "original's")
 {
     UsePersonalGameplay();
 
@@ -136,7 +139,7 @@ TEST_CASE_ISOLATED(
         CHECK_EQ(MCHdSettings::Default(setting), setting.Gameplay ? setting.Personal : setting.Original);
     }
 
-    CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("MechBraking")), 1);
+    CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("MechBraking")), 0);
     CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("MoreUnits")), 1);
     CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("RepairWalkOut")), 1);
 
@@ -176,7 +179,13 @@ TEST_CASE("hd settings: PREFS keeps every HD setting and reads it back")
     }
 
     const std::vector<int32_t> most = MCHdSettings::Now();
-    write([](MCFitIniFile& prefs) { MCHdSettings::Write(prefs); });
+    // As SavePrefs writes them: the format first (an older one's BRAKING reads off: MCSetting::DefaultBelow).
+    write(
+        [](MCFitIniFile& prefs)
+        {
+            prefs.WriteIdLong("PrefsVersion", PrefsVersion);
+            MCHdSettings::Write(prefs);
+        });
 
     // ORIGINAL sets every look back, and leaves the player's own answers (REPORTS).
     std::vector<int32_t> original = OriginalSettings();
@@ -203,6 +212,51 @@ TEST_CASE("hd settings: PREFS keeps every HD setting and reads it back")
 
     std::filesystem::remove(path);
     MCHdSettings::Restore(was);
+}
+
+/// <summary>
+/// BRAKING is off by default (7 Dec: it slowed captures and held up falls), for players who had it on too: a PREFS
+/// older than PrefsBrakingOff (one from before 4 Nov wrote every setting, MechBraking TRUE among them) reads it as off,
+/// once; the player's ON, written with this build's format, is kept.
+/// </summary>
+TEST_CASE_ISOLATED("hd settings: BRAKING is off by default, and an older PREFS turns a player's BRAKING off once")
+{
+    UseHdByDefault();
+    CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("MechBraking")), 0);
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / "mc_braking_off_prefs.cfg";
+
+    for (const std::optional<int32_t> format :
+         {std::optional<int32_t>(), std::optional<int32_t>(1), std::optional<int32_t>(PrefsBrakingOff)})
+    {
+        MCTest::Scope scope(std::format("PrefsVersion {}", format.has_value() ? std::to_string(*format) : "missing"));
+        WriteHdPrefs(path,
+                     [&format](MCFitIniFile& prefs)
+                     {
+                         if (format.has_value())
+                         {
+                             prefs.WriteIdLong("PrefsVersion", *format);
+                         }
+
+                         prefs.WriteIdBoolean("MechBraking", true);
+                     });
+        ReadHdPrefs(path);
+        CHECK_EQ(GMechBraking, format == PrefsBrakingOff ? 1 : 0);
+    }
+
+    // The player's ON, saved as SavePrefs saves it, is written and read back.
+    GMechBraking = 1;
+    WriteHdPrefs(path,
+                 [](MCFitIniFile& prefs)
+                 {
+                     prefs.WriteIdLong("PrefsVersion", PrefsVersion);
+                     MCHdSettings::Write(prefs);
+                 });
+    CHECK_EQ(SavedSetting(path, "MechBraking"), std::optional<int32_t>(1));
+    GMechBraking = 0;
+    ReadHdPrefs(path);
+    CHECK_EQ(GMechBraking, 1);
+    GMechBraking = 0;
+    std::filesystem::remove(path);
 }
 
 /// <summary>
@@ -338,7 +392,8 @@ TEST_CASE_ISOLATED("game: PREFS keeps only what differs from the defaults, so a 
 
 /// <summary>
 /// PREFS is written as it always was (its writing left the 1998 preferences screen for main/MCPrefs): every setting it
-/// writes away from its default, HD LIGHTING at NIGHT and two keys changed, the file holds these bytes exactly.
+/// writes away from its default, HD LIGHTING at NIGHT and two keys changed, the file holds these bytes exactly (its
+/// format version the port's latest: PrefsVersion).
 /// </summary>
 TEST_CASE_ISOLATED("game: PREFS is written byte for byte as the 1998 preferences screen wrote it")
 {
@@ -395,11 +450,13 @@ TEST_CASE_ISOLATED("game: PREFS is written byte for byte as the 1998 preferences
         written.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
     }
 
-    // As the 1998 preferences screen's SavePrefs wrote them (captured from it before the move).
+    // As the 1998 preferences screen's SavePrefs wrote them (captured from it before the move), in the port's latest
+    // format (2 since 7 Dec: PrefsBrakingOff).
+    static_assert(PrefsVersion == 2, "the bytes below name the format");
     constexpr std::string_view Written = "FITini \r\n"
                                          "\r\n"
                                          "[MechCommander]\r\n"
-                                         "l PrefsVersion=1\r\n"
+                                         "l PrefsVersion=2\r\n"
                                          "b PaletteCycle=TRUE\r\n"
                                          "b DirectDraw=TRUE\r\n"
                                          "b Force16Mb=TRUE\r\n"

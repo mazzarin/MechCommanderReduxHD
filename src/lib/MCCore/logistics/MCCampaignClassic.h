@@ -231,6 +231,8 @@ private:
     void BriefingMouse(int kind, int x, int y, int button);
     void BriefingHover(int x, int y);
     void BriefingClick(int x, int y);
+    /// <summary>A match's chat box given the keys (a click on it: the box itself takes no mouse).</summary>
+    void FocusChatBox();
     void SetUpOperation();
     void SetUpMission();
     void StopMovie();

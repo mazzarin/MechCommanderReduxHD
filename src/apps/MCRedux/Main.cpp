@@ -994,7 +994,8 @@ int main(int argc, char** argv)
     // that names the reports' server sends them once the player has seen what they hold (main/MCTelemetry.h). The snow
     // thins itself on a machine whose frames can't keep up with it (sprite/MCWeatherPace.h). In a build that updates
     // its content, the HD options' looks follow the HD answer: Redux HD's for a copy with HD (the installer's answer,
-    // or HD OPTIONS'), the original's without; BRAKING, which plays rather than looks, is on in either.
+    // or HD OPTIONS'), the original's without; the gameplay settings, which play rather than look, are the personal
+    // build's in either.
     const MCInstalled::MCRecord noRecord;
     const MCInstalled::MCRecord& record = installed ? *installed : noRecord;
 
