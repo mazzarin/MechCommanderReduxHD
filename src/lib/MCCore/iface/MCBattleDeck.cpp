@@ -77,13 +77,17 @@ namespace
                                                           "art/hud/hud_map_arrow.png"};
     /// <summary>
     /// 1998's marks on a card out of the fight (the results' own drawings of them): the cross over a 'Mech destroyed or
-    /// disabled (battle_deck.rcss), the skull for a killed pilot's portrait.
+    /// disabled (battle_deck.rcss); for the pilot's portrait, the parachute once they eject and the skull once they are
+    /// killed (1998's card: art.pak's packets 4 and 3, MCFriendlyMechIcon).
     /// </summary>
     constexpr std::string_view LostMark = "art/lost.png";
+    constexpr std::string_view EjectedMark = "art/ejected.png";
     constexpr std::string_view KilledMark = "art/killed.png";
-    /// <summary>A killed pilot's portrait: the skull, whole, at the portrait's foot.</summary>
+    /// <summary>An ejected or killed pilot's portrait: the mark, whole, at the portrait's foot.</summary>
+    constexpr std::string_view EjectedFace = "image(art/ejected.png contain center bottom)";
     constexpr std::string_view KilledFace = "image(art/killed.png contain center bottom)";
-    /// <summary>A pilot's status once killed (MCMechWarrior::Status).</summary>
+    /// <summary>A pilot's status once ejected and once killed (MCMechWarrior::Status).</summary>
+    constexpr int32_t PilotEjected = 3;
     constexpr int32_t PilotDead = 4;
 
     /// <summary>
@@ -233,7 +237,10 @@ namespace
         return MCCampaignMenu::Pictured(MCRmlArt::WholeUnitSource(true, mech.NameIndex));
     }
 
-    /// <summary>A pilot's portrait as a decorator: 1998's skull once they are killed, none without a pilot.</summary>
+    /// <summary>
+    /// A pilot's portrait as a decorator: 1998's parachute once they eject, its skull once they are killed, none without a
+    /// pilot.
+    /// </summary>
     std::string FaceOf(const std::shared_ptr<MCMechWarrior>& pilot)
     {
         if (pilot == nullptr)
@@ -241,8 +248,15 @@ namespace
             return std::string(MCCampaignScreen::NoPicture);
         }
 
-        return pilot->Status == PilotDead ? std::string(KilledFace)
-                                          : MCCampaignMenu::Pictured(MCCampaignMenu::PilotSource(pilot->Picture));
+        switch (pilot->Status)
+        {
+            case PilotEjected:
+                return std::string(EjectedFace);
+            case PilotDead:
+                return std::string(KilledFace);
+            default:
+                return MCCampaignMenu::Pictured(MCCampaignMenu::PilotSource(pilot->Picture));
+        }
     }
 
     std::shared_ptr<MCMover> MoverOf(const MCForceUnit& unit)
@@ -666,7 +680,7 @@ auto MCBattleDeck::LaterPictures() const -> std::vector<std::string>
     add(MoveGlyphs);
     add(std::array{ZoomGlyph, LightsGlyph});
     add(RowMarks);
-    add(std::array{LostMark, KilledMark});
+    add(std::array{LostMark, EjectedMark, KilledMark});
     add(std::array{OwnGround, OtherGround});
 
     // Port-only (SPEC-first-use.md): DATA's schematics, every unit's on the map, made in the load or the switch to

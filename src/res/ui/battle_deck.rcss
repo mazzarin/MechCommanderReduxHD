@@ -70,8 +70,8 @@ img { display: block; }
 /* A card (the menus' card): raised, card teal when picked; the callsign, then the 'Mech's firepower left as a bar
    (1998's weapon effectiveness: green at half or more, yellow down to a fifth, red under) and the pilot's health as six
    pips, then the 'Mech's outline coloured for damage and the pilot's portrait. Out of the fight (shut down, destroyed,
-   its pilot ejected): an open place, sunk, its pictures faint and 1998's mark, the red cross, over the 'Mech; a pilot
-   killed or missing shows 1998's skull for a portrait. */
+   its pilot ejected): an open place, sunk, its pictures faint and 1998's mark, the red cross, over the 'Mech; an
+   ejected pilot shows 1998's parachute for a portrait, a killed one its skull. */
 .unit { position: relative; box-sizing: border-box; width: 48dp; height: 52dp; padding: var(--s-2); background-color: var(--c-raised);
         decorator: ninepatch(raised, raised-in), vertical-gradient(var(--c-raised-top) var(--c-raised-bottom)); }
 .unit.picked { background-color: var(--c-chosen); decorator: vertical-gradient(var(--c-chosen-top) var(--c-chosen-bottom)); }
