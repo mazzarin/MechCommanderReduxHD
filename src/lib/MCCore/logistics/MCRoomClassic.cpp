@@ -34,51 +34,20 @@ namespace
     using namespace MCClassicTokens::Tile;
     using namespace MCClassicTokens::Rating;
     using namespace MCClassicTokens::Blink;
+    using namespace MCClassicTokens::Room;
 
-    /// <summary>Release 12's chat history: its picture 171 wide and 100000 / 171 rows, its bottom 222 rows shown.</summary>
-    constexpr int32_t HistoryWidth = 171;
-    constexpr int32_t HistoryShown = 222;
     constexpr int32_t HistoryShownTop = MCClassicMatch::HistoryHeight(HistoryWidth) - HistoryShown;
 
     /// <summary>The time limit's word with none (the game's string 0x37f, NONE) and the string's buffer.</summary>
     constexpr uint32_t NoTimeString = 0x37f;
     constexpr int NoTimeBuffer = 0xfe;
 
-    /// <summary>MULTIPLAYER CHAT's tab's blink behind MATCH OPTIONS: a half second each way.</summary>
-    constexpr uint32_t BlinkMs = 500;
-
-    /// <summary>Release 12's RP spinners: a step, the first repeat's wait and the repeats' (MCLogSpinnerButton).</summary>
+    /// <summary>Release 12's RP spinners' step (MCLogSpinnerButton).</summary>
     constexpr int32_t SpinStep = 1000;
-    constexpr uint32_t SpinFirstMs = 500;
-    constexpr uint32_t SpinRepeatMs = 100;
-
-    /// <summary>The update and start-waits line: its box's left and width, and the room left at the box's edges.</summary>
-    constexpr int32_t FootLineLeft = 237;
-    constexpr int32_t FootLineWidth = 216;
-    constexpr int32_t FootLineInside = FootLineWidth - 2;
-
-    /// <summary>The most lines of the map's description its box shows (11 at a 12-pixel pitch).</summary>
-    constexpr size_t DescriptionLines = 11;
-
-    /// <summary>
-    /// Release 12's chat box (MCLogChatInput) at (8, 299) (MCClassicMatch::MCChatBox). The RP boxes' (MCLogTextObject)
-    /// caret a pixel after their figure, flipped every 530 ms from when its box took the keys, hidden by each key.
-    /// </summary>
-    namespace MCTyping
-    {
-        constexpr int32_t BoxLeft = 8;
-        constexpr int32_t BoxTop = 299;
-        constexpr std::array<int32_t, 2> PointsLeft = {271, 465};
-    }
 
     /// <summary>The CLASSIC document's RP boxes.</summary>
     constexpr std::array<const char*, 2> PointsIds = {"c-points1", "c-points2"};
     constexpr const char* SayId = "say";
-    /// <summary>The chat scroll bar's rail in the chat window: its 13 x 5 tile from under the up arrow to the down's
-    /// foot (release 12's MCScrollPane).</summary>
-    constexpr int32_t RailTop = 7;
-    constexpr int32_t RailBottom = 222;
-    constexpr int32_t RailTile = 5;
     constexpr const char* ValueAttribute = "value";
 
     /// <summary>
@@ -88,32 +57,8 @@ namespace
     /// </summary>
     namespace MCOptionList
     {
-        constexpr int32_t Left = 2;
-        constexpr int32_t Top = 0x42;
-        constexpr int32_t Width = 0xbf;
-        constexpr int32_t Height = 0x10a;
-        constexpr int32_t RowHeight = 22;
-        constexpr int32_t LinesPerRow = 2;
-        constexpr int32_t LineHeight = RowHeight / LinesPerRow;
-        constexpr int32_t TitleTop = 4;
-        constexpr int32_t TitleLineY = 14;
-        constexpr int32_t RowsTop = 16;
-        constexpr int32_t StatusHeight = 16;
-        constexpr int32_t StatusTextOffset = 5;
-        constexpr int32_t ScrollBarWidth = 9;
-        constexpr int32_t TextOffset = 2;
-        constexpr int32_t HeadingLeft = 6;
-        constexpr int32_t NameLeft = 14;
-        constexpr int32_t BoxTextLeft = 4;
-        constexpr int32_t MinThumbHeight = 8;
-        constexpr int32_t SettingWidth = 64;
-        constexpr int32_t SettingGap = 8;
-        constexpr int32_t ScrollBarLeft = Width - 1 - ScrollBarWidth;
-        constexpr int32_t SettingLeft = ScrollBarLeft - SettingGap - SettingWidth;
-        constexpr int32_t NameWidth = SettingLeft - SettingGap - NameLeft;
-        constexpr int32_t LineWidth = ScrollBarLeft - SettingGap / 2 - NameLeft;
-        constexpr int32_t VisibleRows = (Height - RowsTop - StatusHeight) / RowHeight;
-        constexpr int32_t TrackHeight = VisibleRows * RowHeight;
+        using namespace MCClassicTokens::Room::OptionList;
+
         constexpr std::string_view OptionTitle = "OPTION";
         constexpr std::string_view SettingTitle = "SETTING";
         constexpr std::string_view LockedHint = "THE HOST SETS THESE.";
@@ -121,21 +66,6 @@ namespace
         constexpr uint32_t ChangedSound = 15;
         /// <summary>RmlUi's right mouse button.</summary>
         constexpr int RightButton = 1;
-
-        /// <summary>Its colours, the logistics palette's entries (lsrupm05).</summary>
-        constexpr std::string_view Fill = "#000000";        // 0x10
-        constexpr std::string_view Outline = "#303030";     // 0x13
-        constexpr std::string_view Track = "#202020";       // 0x12
-        constexpr std::string_view Thumb = "#747474";       // 0x17
-        constexpr std::string_view Line = "#404040";        // 0x14
-        constexpr std::string_view HoverLine = "#7cd4ec";   // 0xe3
-        constexpr std::string_view Title = "#949494";       // 0x19
-        constexpr std::string_view Name = "#7cd4ec";        // 0xe3
-        constexpr std::string_view Dim = "#646464";         // 0x16
-        constexpr std::string_view Description = "#949494"; // 0x19
-        constexpr std::string_view BoxText = "#dcdcdc";     // 0x1d
-        constexpr std::string_view Heading = "#fca03c";     // 0xac
-        constexpr std::string_view Hint = "#7cd4ec";        // 0xe3
 
         /// <summary>
         /// The lines <paramref name="text"/> wraps over at <paramref name="width"/> pixels in the white font: broken at
@@ -389,7 +319,6 @@ void MCRoomClassic::Show(MCRmlModel& model, const MCFoot& foot)
 
 void MCRoomClassic::ShowTyping(MCRmlModel& model)
 {
-    using namespace MCTyping;
     const MCOptionalRef<Rml::ElementDocument> document = _Screen.Document();
 
     if (!document.has_value())

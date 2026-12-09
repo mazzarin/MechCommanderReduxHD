@@ -17,6 +17,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string_view>
 
 namespace MCClassicTokens
 {
@@ -223,6 +224,83 @@ namespace MCClassicTokens
     /// <summary>The room (MCRoomClassic).</summary>
     namespace Room
     {
+        /// <summary>Release 12's chat history: its picture 171 wide and 100000 / 171 rows, its bottom 222 rows shown.</summary>
+        inline constexpr int32_t HistoryWidth = 171;
+        inline constexpr int32_t HistoryShown = 222;
+
+        /// <summary>MULTIPLAYER CHAT's tab's blink behind MATCH OPTIONS: a half second each way.</summary>
+        inline constexpr uint32_t BlinkMs = 500;
+
+        /// <summary>Release 12's RP spinners: the first repeat's wait and the repeats' (MCLogSpinnerButton).</summary>
+        inline constexpr uint32_t SpinFirstMs = 500;
+        inline constexpr uint32_t SpinRepeatMs = 100;
+
+        /// <summary>The update and start-waits line: its box's left and width, and the room left at the box's edges.</summary>
+        inline constexpr int32_t FootLineLeft = 237;
+        inline constexpr int32_t FootLineWidth = 216;
+        inline constexpr int32_t FootLineInside = FootLineWidth - 2;
+
+        /// <summary>The most lines of the map's description its box shows (11 at a 12-pixel pitch).</summary>
+        inline constexpr size_t DescriptionLines = 11;
+
+        /// <summary>
+        /// Release 12's chat box (MCLogChatInput) at (8, 299) (MCClassicMatch::MCChatBox). The RP boxes' (MCLogTextObject)
+        /// caret a pixel after their figure, flipped every 530 ms from when its box took the keys, hidden by each key.
+        /// </summary>
+        inline constexpr int32_t BoxLeft = 8;
+        inline constexpr int32_t BoxTop = 299;
+        inline constexpr std::array<int32_t, 2> PointsLeft = {271, 465};
+
+        /// <summary>The chat scroll bar's rail in the chat window: its 13 x 5 tile from under the up arrow to the down's
+        /// foot (release 12's MCScrollPane).</summary>
+        inline constexpr int32_t RailTop = 7;
+        inline constexpr int32_t RailBottom = 222;
+        inline constexpr int32_t RailTile = 5;
+
+        /// <summary>Release 12's MATCH OPTIONS list (MCRoomClassic's MCOptionList): its places, sizes and colours.</summary>
+        namespace OptionList
+        {
+            inline constexpr int32_t Left = 2;
+            inline constexpr int32_t Top = 0x42;
+            inline constexpr int32_t Width = 0xbf;
+            inline constexpr int32_t Height = 0x10a;
+            inline constexpr int32_t RowHeight = 22;
+            inline constexpr int32_t LinesPerRow = 2;
+            inline constexpr int32_t LineHeight = RowHeight / LinesPerRow;
+            inline constexpr int32_t TitleTop = 4;
+            inline constexpr int32_t TitleLineY = 14;
+            inline constexpr int32_t RowsTop = 16;
+            inline constexpr int32_t StatusHeight = 16;
+            inline constexpr int32_t StatusTextOffset = 5;
+            inline constexpr int32_t ScrollBarWidth = 9;
+            inline constexpr int32_t TextOffset = 2;
+            inline constexpr int32_t HeadingLeft = 6;
+            inline constexpr int32_t NameLeft = 14;
+            inline constexpr int32_t BoxTextLeft = 4;
+            inline constexpr int32_t MinThumbHeight = 8;
+            inline constexpr int32_t SettingWidth = 64;
+            inline constexpr int32_t SettingGap = 8;
+            inline constexpr int32_t ScrollBarLeft = Width - 1 - ScrollBarWidth;
+            inline constexpr int32_t SettingLeft = ScrollBarLeft - SettingGap - SettingWidth;
+            inline constexpr int32_t NameWidth = SettingLeft - SettingGap - NameLeft;
+            inline constexpr int32_t LineWidth = ScrollBarLeft - SettingGap / 2 - NameLeft;
+            inline constexpr int32_t VisibleRows = (Height - RowsTop - StatusHeight) / RowHeight;
+            inline constexpr int32_t TrackHeight = VisibleRows * RowHeight;
+            /// <summary>Its colours, the logistics palette's entries (lsrupm05).</summary>
+            inline constexpr std::string_view Fill = "#000000";        // 0x10
+            inline constexpr std::string_view Outline = "#303030";     // 0x13
+            inline constexpr std::string_view Track = "#202020";       // 0x12
+            inline constexpr std::string_view Thumb = "#747474";       // 0x17
+            inline constexpr std::string_view Line = "#404040";        // 0x14
+            inline constexpr std::string_view HoverLine = "#7cd4ec";   // 0xe3
+            inline constexpr std::string_view Title = "#949494";       // 0x19
+            inline constexpr std::string_view Name = "#7cd4ec";        // 0xe3
+            inline constexpr std::string_view Dim = "#646464";         // 0x16
+            inline constexpr std::string_view Description = "#949494"; // 0x19
+            inline constexpr std::string_view BoxText = "#dcdcdc";     // 0x1d
+            inline constexpr std::string_view Heading = "#fca03c";     // 0xac
+            inline constexpr std::string_view Hint = "#7cd4ec";        // 0xe3
+        }
     }
 
     /// <summary>A match's chat box and lights (MCClassicMatch).</summary>
