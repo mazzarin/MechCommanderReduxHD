@@ -2005,7 +2005,8 @@ namespace
     /// A <c>classic-diagram:</c> source's diagram (MCRmlArt::ClassicDiagramScheme): release 12's PaintDiagram's frames in
     /// its order, each in its shade, at 1998's pixels, or <paramref name="sharp"/> as its line art's smooth strokes.
     /// </summary>
-    std::expected<MCRmlRecorder::MCLoaded, std::string> LoadClassicDiagram(std::string_view source, bool sharp)
+    std::expected<MCRmlRecorder::MCLoaded, std::string> LoadClassicDiagram(
+        std::string_view source, bool sharp, std::optional<std::span<const uint8_t>> given = std::nullopt)
     {
         std::string_view rest = source.substr(MCRmlArt::ClassicDiagramScheme.size());
         const size_t slash = rest.find('/');
@@ -2021,7 +2022,7 @@ namespace
             return std::unexpected(std::format("'{}' isn't a diagram release 12 drew", source));
         }
 
-        const std::span<const uint8_t> table = RepairShapes(mech);
+        const std::span<const uint8_t> table = given.has_value() ? *given : RepairShapes(mech);
         const std::expected<std::array<SDL_Color, ColorCount>, std::string> colors = LogisticsOutlineColors();
 
         if (table.empty() || !colors)
@@ -2124,7 +2125,8 @@ namespace
     /// the picture's top left, every pixel or one palette entry's, at 1998's pixels, or <paramref name="sharp"/> as their
     /// line art's smooth strokes (release 12 redrew every frame of the repair shapes so on a sharp screen).
     /// </summary>
-    std::expected<MCRmlRecorder::MCLoaded, std::string> LoadClassicShapes(std::string_view source, bool sharp)
+    std::expected<MCRmlRecorder::MCLoaded, std::string> LoadClassicShapes(
+        std::string_view source, bool sharp, std::optional<std::span<const uint8_t>> given = std::nullopt)
     {
         const std::string_view rest = source.substr(MCRmlArt::ClassicShapesScheme.size());
         const size_t fileEnd = rest.find('/');
@@ -2203,7 +2205,7 @@ namespace
             list = comma == std::string_view::npos ? std::string_view() : list.substr(comma + 1);
         }
 
-        const std::span<const uint8_t> table = NamedShapes(std::string(file));
+        const std::span<const uint8_t> table = given.has_value() ? *given : NamedShapes(std::string(file));
         const std::expected<std::array<SDL_Color, ColorCount>, std::string> colors = LogisticsOutlineColors();
 
         if (table.empty() || !colors)
@@ -2269,6 +2271,47 @@ namespace
     }
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (CLASSIC): the repair shapes' file a <c>classic-diagram:</c> or <c>classic-shapes:</c> source draws
+    /// from, which the menus' readers read ahead (LoadClassicDiagram's and LoadClassicShapes's when it's read).
+    /// </summary>
+    std::expected<std::string, std::string> ClassicDrawingFile(std::string_view source)
+    {
+        const bool diagram = source.starts_with(MCRmlArt::ClassicDiagramScheme);
+        const std::string_view rest =
+            source.substr(diagram ? MCRmlArt::ClassicDiagramScheme.size() : MCRmlArt::ClassicShapesScheme.size());
+        const std::string_view name = rest.substr(0, rest.find('/'));
+
+        if (!diagram)
+        {
+            return ArtFile(name, ShapesExtension);
+        }
+
+        int32_t mech = -1;
+
+        if (const auto [end, error] = std::from_chars(name.data(), name.data() + name.size(), mech);
+            error != std::errc() || end != name.data() + name.size() || mech < 0 || mech >= RepairShapeFiles)
+        {
+            return std::unexpected(std::format("'{}' isn't a diagram release 12 drew", source));
+        }
+
+        return ArtFile(std::format(RepairShapesFormat, mech), ShapesExtension);
+    }
+
+    /// <summary>
+    /// A <c>classic-diagram:</c> or <c>classic-shapes:</c> source's picture drawn from its file's bytes
+    /// <paramref name="table"/> (read ahead), as <paramref name="sharp"/> says; any thread, the outlines' colours kept.
+    /// </summary>
+    std::expected<MCRmlRecorder::MCLoaded, std::string> DrawClassic(std::string_view source, bool sharp,
+                                                                    std::span<const uint8_t> table)
+    {
+        return source.starts_with(MCRmlArt::ClassicDiagramScheme) ? LoadClassicDiagram(source, sharp, table)
+                                                                  : LoadClassicShapes(source, sharp, table);
+    }
+}
+
 /// <summary>
 /// A picture read ahead: its source and how it's read, and where its read has got to, which the readers and the game's
 /// thread take in turn (<see cref="MCStep"/>), under its lock.
@@ -2286,6 +2329,11 @@ struct MCRmlArt::MCPicturesAhead::MCPart
         OutlineColors,
         /// <summary>A <c>diagram:</c> picture: its shapes' file read, then made (MakeDiagram).</summary>
         Diagram,
+        /// <summary>
+        /// Port-only (CLASSIC): a <c>classic-diagram:</c> or <c>classic-shapes:</c> picture: its shapes' file read, then
+        /// drawn on a reader once the outlines' colours are in (DrawClassic).
+        /// </summary>
+        ClassicDrawing,
     };
 
     /// <summary>
@@ -2343,6 +2391,8 @@ struct MCRmlArt::MCPicturesAhead::MCPart
     /// <summary>The game's art read: the picture, and its pixels' hash (the pack's name for its HD copy).</summary>
     MCArtPicture Picture;
     uint64_t Hash = 0;
+    /// <summary>A CLASSIC drawing's shapes file, read (until it's drawn).</summary>
+    std::vector<uint8_t> Shapes;
     /// <summary>The game's thread's: the HD copy asked for, when, and its colours found.</summary>
     bool Asked = false;
     std::chrono::steady_clock::time_point AskedAt;
@@ -2510,12 +2560,23 @@ namespace
 
     /// <summary>
     /// Whether <paramref name="source"/>'s picture is drawn from the logistics outlines' colours when it's first drawn,
-    /// never read ahead: a unit's, release 12's diagram.
+    /// never read ahead (its colours are): a unit's.
     /// </summary>
-    bool MadeFromOutlineColors(std::string_view source)
+    bool DrawnAtFirstDraw(std::string_view source)
     {
-        return source.starts_with(MCRmlArt::UnitScheme) || source.starts_with(MCRmlArt::ClassicDiagramScheme) ||
-               source.starts_with(MCRmlArt::ClassicShapesScheme);
+        return source.starts_with(MCRmlArt::UnitScheme);
+    }
+
+    /// <summary>Port-only (CLASSIC): whether <paramref name="source"/> is release 12's drawing of repair shapes.</summary>
+    bool IsClassicDrawing(std::string_view source)
+    {
+        return source.starts_with(MCRmlArt::ClassicDiagramScheme) || source.starts_with(MCRmlArt::ClassicShapesScheme);
+    }
+
+    /// <summary>Whether <paramref name="source"/>'s picture is drawn in the logistics outlines' colours.</summary>
+    bool NeedsOutlineColors(std::string_view source)
+    {
+        return DrawnAtFirstDraw(source) || IsClassicDrawing(source);
     }
 
     /// <summary>The part's step reached (with what it made), and whoever waits on it woken.</summary>
@@ -2572,6 +2633,21 @@ namespace
             const std::scoped_lock lock(part.Lock);
             part.Picture = std::move(*picture);
             part.Hash = hash;
+            part.Step = MCPart::MCStep::Read;
+        }
+
+        part.Changed.notify_all();
+    }
+
+    /// <summary>
+    /// Port-only (CLASSIC): a CLASSIC drawing's shapes file read for <paramref name="part"/>, kept for its drawing, which
+    /// waits on the game's thread for the outlines' colours. Any thread.
+    /// </summary>
+    void ShapesRead(MCPart& part, std::vector<uint8_t> bytes)
+    {
+        {
+            const std::scoped_lock lock(part.Lock);
+            part.Shapes = std::move(bytes);
             part.Step = MCPart::MCStep::Read;
         }
 
@@ -2639,6 +2715,12 @@ namespace
             return;
         }
 
+        if (part.Kind == MCPart::MCKind::ClassicDrawing)
+        {
+            ShapesRead(part, std::move(bytes));
+            return;
+        }
+
         Parsed(part, ParseArt(bytes, part.GamePath));
     }
 
@@ -2647,6 +2729,14 @@ namespace
     /// </summary>
     void MakePart(MCPart& part)
     {
+        if (part.Kind == MCPart::MCKind::ClassicDrawing)
+        {
+            std::expected<MCRmlRecorder::MCLoaded, std::string> drawn = DrawClassic(part.Source, part.Hd, part.Shapes);
+            part.Shapes = {};
+            Reached(part, MCPart::MCStep::Made, std::move(drawn));
+            return;
+        }
+
         std::optional<MCRmlRecorder::MCLoaded> made =
             part.Shape.has_value() ? MakeHdCopy(part.Picture, *part.Shape, part.HdColors) : std::nullopt;
 
@@ -2812,6 +2902,17 @@ namespace
                 Reached(*part, MCPart::MCStep::Made,
                         bytes ? MakeDiagram(part->Source, *bytes) : std::unexpected(bytes.error()));
             }
+            else if (part->Kind == MCPart::MCKind::ClassicDrawing)
+            {
+                if (bytes)
+                {
+                    ShapesRead(*part, *bytes);
+                }
+                else
+                {
+                    Reached(*part, MCPart::MCStep::Made, std::unexpected(bytes.error()));
+                }
+            }
             else
             {
                 Parsed(*part, bytes ? ParseArt(*bytes, part->GamePath) : std::unexpected(bytes.error()));
@@ -2821,6 +2922,28 @@ namespace
         }
 
         GuardRead(*part);
+
+        // Port-only (CLASSIC): a drawing drawn on a reader in the outlines' colours, once they're in (now, finishing).
+        if (part->Kind == MCPart::MCKind::ClassicDrawing)
+        {
+            if (!HasOutlineColors())
+            {
+                if (!finishing)
+                {
+                    return false;
+                }
+
+                if (const auto colors = LogisticsOutlineColors(); !colors)
+                {
+                    SDL_Log("Menus: the outlines' colours for %s can't be read: %s", part->Source.c_str(),
+                            colors.error().c_str());
+                }
+            }
+
+            Reached(*part, MCPart::MCStep::Making);
+            Start(part);
+            return false;
+        }
 
         if (MCHdArt::Active())
         {
@@ -3155,9 +3278,10 @@ namespace MCRmlArt
 
         for (const std::string& source : sources)
         {
-            if (MadeFromOutlineColors(source))
+            outlines = outlines || NeedsOutlineColors(source);
+
+            if (DrawnAtFirstDraw(source))
             {
-                outlines = true;
                 continue;
             }
 
@@ -3198,6 +3322,11 @@ namespace MCRmlArt
             {
                 part->Kind = MCPart::MCKind::Game;
                 Gather(*part, GameFile(source), context);
+            }
+            else if (IsClassicDrawing(source))
+            {
+                part->Kind = MCPart::MCKind::ClassicDrawing;
+                Gather(*part, ClassicDrawingFile(source), context);
             }
             else
             {
@@ -3245,7 +3374,7 @@ namespace MCRmlArt
         return std::ranges::all_of(sources,
                                    [&state, look](const std::string& source)
                                    {
-                                       if (MadeFromOutlineColors(source))
+                                       if (DrawnAtFirstDraw(source))
                                        {
                                            return HasOutlineColors();
                                        }
@@ -3454,7 +3583,7 @@ namespace MCRmlArt
             const std::string_view source = key.substr(key.starts_with(HdKey)         ? HdKey.size()
                                                        : key.starts_with(OriginalKey) ? OriginalKey.size()
                                                                                       : 0);
-            return std::pair{IsGameArt(source) || MadeFromOutlineColors(source), source};
+            return std::pair{IsGameArt(source) || NeedsOutlineColors(source), source};
         };
 
         for (auto given = state.Given.begin(); given != state.Given.end();)

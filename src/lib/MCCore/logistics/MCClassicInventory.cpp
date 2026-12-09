@@ -193,12 +193,17 @@ int MCClassicInventory::ContentHeightOf(size_t rows)
 
 void MCClassicInventory::SetUp(MCTab tab, bool resetScroll, bool blank)
 {
-    _Tab = tab;
-
     if (GlobalLog() != nullptr)
     {
         GlobalLog()->CurrentInvTab = static_cast<int32_t>(tab);
     }
+
+    ShowTab(tab, resetScroll, blank);
+}
+
+void MCClassicInventory::ShowTab(MCTab tab, bool resetScroll, bool blank)
+{
+    _Tab = tab;
 
     if (blank)
     {
@@ -563,6 +568,27 @@ void MCClassicInventory::PaintIcon(MCPainter& painter, const MCRow& row)
     painter.Fill(0, 0, MCClassicParts::IconSize, MCClassicParts::IconSize, Black);
     MCPainter drawn = painter.At(-IconFromRowX, -IconFromRowY);
     PaintRow(drawn, row);
+}
+
+void MCClassicInventory::PaintAll(MCPainter& painter) const
+{
+    // A copy, its tab and box changed as the player's presses and pointing would change them.
+    MCClassicInventory scratch = *this;
+    scratch._Lifted.reset();
+
+    for (size_t tab = 0; tab < Tabs; ++tab)
+    {
+        scratch._Tab = static_cast<MCTab>(tab);
+        scratch.Blank(scratch._Tab);
+        scratch.PaintInfo(painter);
+
+        for (const MCRow& row : scratch.Rows())
+        {
+            scratch.PaintRow(painter, row);
+            scratch.ShowDetails(row);
+            scratch.PaintInfo(painter);
+        }
+    }
 }
 
 void MCClassicInventory::PaintPicture(MCPainter& painter, std::string_view picture) const

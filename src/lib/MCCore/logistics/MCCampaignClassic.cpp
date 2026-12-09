@@ -25,6 +25,7 @@
 
 #include <RmlUi/Core/Context.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <format>
@@ -82,6 +83,18 @@ namespace
     constexpr std::array<MCZone, Buttons> ButtonClick = {
         {{2, 16, 208, 32}, {2, 34, 208, 51}, {2, 52, 208, 68}, {2, 70, 208, 86}}};
     constexpr MCZone PointsZone{524, 2, 588, 12};
+
+    /// <summary>
+    /// The bar's button <paramref name="button"/>'s face <paramref name="which"/> (plain, lit, its page's own): button 0
+    /// the main menu's, or in a match the exit's.
+    /// </summary>
+    std::string BarFace(int button, int which)
+    {
+        const std::string_view letter = FaceLetters[static_cast<size_t>(which)];
+        return button == 0 && MultiPlayer() != nullptr ? std::format("art:b{}_exit", letter)
+                                                       : std::format("art:logart/lscb{}{:02}", letter, button);
+    }
+
     constexpr uint32_t TickerHelp = 0x1d;
     constexpr std::array<uint32_t, Buttons> ButtonHelp = {0x286, 0x1e, 0x41, 0x42};
     constexpr uint32_t PointsHelp = 0x1f;
@@ -464,7 +477,9 @@ void MCCampaignClassic::SetUp(MCTab tab)
 
     // Set up afresh (release 12's SetUp*Screen(false)): shown at once.
     _Slide.reset();
+    _SlideFrom.reset();
     ShowPage(tab);
+    GrowLists();
 }
 
 void MCCampaignClassic::WrapMission()
@@ -515,6 +530,15 @@ void MCCampaignClassic::ShowPage(MCTab tab)
     {
         _MechBay.SetUp();
     }
+
+    // A press of the bar: the slide from the page it left (release 12's SetUp*Screen with animate).
+    if (_SlideFrom.has_value() && *_SlideFrom != tab)
+    {
+        StartSlide(*_SlideFrom);
+    }
+
+    _SlideFrom.reset();
+    ListPagesPictures();
 }
 
 void MCCampaignClassic::OnHide()
@@ -816,14 +840,10 @@ bool MCCampaignClassic::BarClick(int x, int y)
 
         if (!_Locked)
         {
-            // The pages' own presses show the page (the screen's flow keeps its tab), sliding in over the old one.
-            const MCTab from = _Page;
+            // The pages' own presses show the page (the screen's flow keeps its tab, and waits for its pictures), sliding
+            // in over the old one as it shows (ShowPage).
+            _SlideFrom = _Page;
             _Screen.ChooseTab(static_cast<MCTab>(button - 1));
-
-            if (_Page != from)
-            {
-                StartSlide(from);
-            }
         }
 
         return true;
@@ -1933,18 +1953,12 @@ void MCCampaignClassic::PaintBriefingPicture(MCPainter& stage, int x, int y, int
 void MCCampaignClassic::PaintBar(MCPainter& painter) const
 {
     // Button 0 is the main menu (exit in a match); the page's own button is pressed in, the one under the mouse lit.
-    const bool multiplayer = MultiPlayer() != nullptr;
     const int own = static_cast<int>(_Page) + 1;
 
     for (int button = 0; button < Buttons; ++button)
     {
         const int top = ButtonTop + button * ButtonStep;
-        const auto face = [button, multiplayer](int which)
-        {
-            const std::string_view letter = FaceLetters[static_cast<size_t>(which)];
-            return button == 0 && multiplayer ? std::format("art:b{}_exit", letter)
-                                              : std::format("art:logart/lscb{}{:02}", letter, button);
-        };
+        const auto face = [button](int which) { return BarFace(button, which); };
 
         // On a wide stage, each as much wider as the left column.
         const auto draw = [&painter, top, this](const std::string& source)
@@ -1991,45 +2005,136 @@ MCPainter MCCampaignClassic::PanePainter(std::vector<MCDrawn>& drawn)
     return MCPainter(drawn, -MCClassicParts::PaneLeft, -MCClassicParts::PaneTop);
 }
 
+template <typename T> MCCampaignClassic::MCPagePainted MCCampaignClassic::PaintPage(T& page)
+{
+    MCPagePainted painted;
+    MCPainter lookPainter(painted.Look);
+    page.PaintLook(lookPainter);
+    MCPainter paneLookPainter = PanePainter(painted.PaneLook);
+    page.PaintPaneLook(paneLookPainter);
+    MCPainter inventoryPainter(painted.Inventory);
+    page.PaintInventory(inventoryPainter);
+    MCPainter panePainter = PanePainter(painted.Pane);
+    page.PaintPane(panePainter);
+    MCPainter iconPainter(painted.Icon);
+    page.PaintIcon(iconPainter);
+    return painted;
+}
+
 template <typename T> void MCCampaignClassic::PaintInventoryPage(MCRmlModel& model, T& page)
 {
     page.Frame();
-    std::vector<MCDrawn> look;
-    MCPainter lookPainter(look);
-    page.PaintLook(lookPainter);
-    Keep(model, "c_look", _Look, std::move(look));
-    std::vector<MCDrawn> paneLook;
-    MCPainter paneLookPainter = PanePainter(paneLook);
-    page.PaintPaneLook(paneLookPainter);
-    Keep(model, "c_pane", _PaneDrawn, std::move(paneLook));
+    MCPagePainted painted = PaintPage(page);
+    Keep(model, "c_look", _Look, std::move(painted.Look));
+    Keep(model, "c_pane", _PaneDrawn, std::move(painted.PaneLook));
     Keep(model, "c_box_fade", _BoxFade, std::string(MCPainter::NoColour));
     Keep(model, "c_mission", _MissionDrawn, {});
     Keep(model, "c_ready", _ReadyDrawn, {});
     Keep(model, "c_movie_shown", _MovieShown, false);
-    std::vector<MCDrawn> inventory;
-    MCPainter inventoryPainter(inventory);
-    page.PaintInventory(inventoryPainter);
-    Keep(model, "c_inventory", _InventoryDrawn, std::move(inventory));
-    std::vector<MCDrawn> pane;
-    MCPainter panePainter = PanePainter(pane);
-    page.PaintPane(panePainter);
-    Keep(model, "c_store", _StoreDrawn, std::move(pane));
-    std::vector<MCDrawn> icon;
-    MCPainter iconPainter(icon);
-    page.PaintIcon(iconPainter);
-    Keep(model, "c_icon", _Icon, std::move(icon));
+    Keep(model, "c_inventory", _InventoryDrawn, std::move(painted.Inventory));
+    Keep(model, "c_store", _StoreDrawn, std::move(painted.Pane));
+    Keep(model, "c_icon", _Icon, std::move(painted.Icon));
 }
 
-void MCCampaignClassic::PaintMessage(MCPainter& painter) const
+void MCCampaignClassic::ListPagesPictures()
+{
+    // Each page painted every way it can show (copies), the message box with one button and two, the bar's faces.
+    std::vector<MCDrawn> drawn;
+    MCPainter painter(drawn);
+    _Purchase.PaintAll(painter);
+    _MechBay.PaintAll(painter);
+
+    for (const bool twoButton : {false, true})
+    {
+        PaintMessage(painter, MCMessage{.Pieces = 1, .TwoButton = twoButton});
+    }
+
+    // The bar's buttons' faces, each as the mouse lights it or its page presses it in.
+    std::vector<std::string> pictures;
+
+    for (int button = 0; button < Buttons; ++button)
+    {
+        for (size_t face = 0; face < FaceLetters.size(); ++face)
+        {
+            pictures.push_back(BarFace(button, static_cast<int>(face)));
+        }
+    }
+
+    for (MCDrawn& thing : drawn)
+    {
+        if (thing.Kind == MCPainter::PictureKind)
+        {
+            pictures.push_back(std::move(thing.Source));
+        }
+    }
+
+    std::ranges::sort(pictures);
+    const auto [end, last] = std::ranges::unique(pictures);
+    pictures.erase(end, last);
+
+    if (pictures != _PagesPictures)
+    {
+        _PagesPictures = std::move(pictures);
+        _Screen.ReadLaterPictures();
+    }
+}
+
+void MCCampaignClassic::GrowLists()
+{
+    if (!_Model.has_value())
+    {
+        return;
+    }
+
+    // Each page (a copy) on each tab, its lists' lengths; a slide's, the two pictures it shows at once at most.
+    size_t inventory = 0;
+    size_t pane = 0;
+    size_t store = 0;
+    std::array<size_t, 3> slides{};
+    const auto measure = [&](auto page, size_t slide)
+    {
+        for (size_t tab = 0; tab < MCClassicInventory::Tabs; ++tab)
+        {
+            page.ShowAsOn(static_cast<MCClassicInventory::MCTab>(tab));
+            const MCPagePainted painted = PaintPage(page);
+            inventory = std::max(inventory, painted.Inventory.size());
+            pane = std::max(pane, painted.PaneLook.size());
+            store = std::max(store, painted.Pane.size());
+            slides[slide] = std::max(slides[slide], painted.PaneLook.size() + painted.Pane.size());
+        }
+    };
+
+    measure(_Purchase, 0);
+    measure(_MechBay, 1);
+    std::vector<MCDrawn> briefing;
+    MCPainter briefingPainter = PanePainter(briefing);
+    PaintSlidePicture(briefingPainter, MCSlidePicture{});
+    slides[2] = briefing.size();
+    std::ranges::sort(slides);
+
+    const auto grow = [this](const char* name, std::vector<MCDrawn>& list, size_t length)
+    {
+        std::vector<MCDrawn> now = list;
+        MCPainter::PadTo(now, length);
+        Keep(_Model->get(), name, list, std::move(now));
+    };
+
+    grow("c_inventory", _InventoryDrawn, inventory);
+    grow("c_pane", _PaneDrawn, pane);
+    grow("c_store", _StoreDrawn, store);
+    grow("c_slide", _SlideDrawn, slides[1] + slides[2]);
+}
+
+void MCCampaignClassic::PaintMessage(MCPainter& painter, const MCMessage& message) const
 {
     // Release 12's DrawFrame over its port's black, its text, its OK over black (MCLogDialogButton's face).
-    const int height = MessageTopHeight + _Message->Pieces * MessageMiddleHeight + MessageBottomHeight;
+    const int height = MessageTopHeight + message.Pieces * MessageMiddleHeight + MessageBottomHeight;
     MCPainter box = painter.At(MessageCentreX + _Extra / 2 - MessageWidth / 2, MessageCentreY - height / 2);
     box.Fill(0, 0, MessageWidth, height, MessageWipe);
     box.Picture(0, 0, MessageWidth, MessageTopHeight, MessageTopArt);
     int pieceY = MessageTopHeight;
 
-    for (int piece = 0; piece < _Message->Pieces; ++piece)
+    for (int piece = 0; piece < message.Pieces; ++piece)
     {
         box.Picture(0, pieceY, MessageWidth, MessageMiddleHeight, MessageMiddleArt);
         pieceY += MessageMiddleHeight;
@@ -2037,7 +2142,7 @@ void MCCampaignClassic::PaintMessage(MCPainter& painter) const
 
     box.Picture(0, pieceY, MessageWidth, MessageBottomHeight, MessageBottomArt);
 
-    for (const MCMessageLine& line : _Message->Lines)
+    for (const MCMessageLine& line : message.Lines)
     {
         box.Text(line.X, line.Y, *MedBlueFont, line.Text);
     }
@@ -2049,7 +2154,7 @@ void MCCampaignClassic::PaintMessage(MCPainter& painter) const
         box.Picture(left, height - MessageOkUp, MessageOkWidth, MessageOkHeight, art);
     };
 
-    if (_Message->TwoButton)
+    if (message.TwoButton)
     {
         button(RefitOkLeft, MessageOkArt);
         button(MessageOkLeft, MessageCancelArt);
@@ -2124,7 +2229,7 @@ void MCCampaignClassic::Show(MCRmlModel& model)
 
     if (_Message.has_value())
     {
-        PaintMessage(dialogPainter);
+        PaintMessage(dialogPainter, *_Message);
     }
 
     Keep(model, "c_dialog", _DialogDrawn, std::move(dialog));

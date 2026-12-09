@@ -71,6 +71,13 @@ public:
     /// </summary>
     int PaneLeft() const;
     double PaneScale() const;
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no late read): every picture PURCHASING and the 'MECH BAY can draw, as the pages stood
+    /// when one last showed (each page's PaintAll: every tab's rows, the store's variants, the force's rows each way,
+    /// the dialogs, the message box), which the screen reads ahead (MCCampaignScreen::LaterPictures) and a press of
+    /// the bar waits for.
+    /// </summary>
+    const std::vector<std::string>& PagesPictures() const { return _PagesPictures; }
 
 private:
     /// <summary>A unit carried from READY AREA or a slot (release 12's MCDragIcon), and the icon's top left.</summary>
@@ -150,9 +157,32 @@ private:
     /// <summary>The box closed by its OK (the refit question's stripping what it lists), or its CANCEL.</summary>
     void CloseMessage(bool ok);
     void MessageMouse(int kind, int x, int y, int button);
-    void PaintMessage(MCPainter& painter) const;
+    void PaintMessage(MCPainter& painter, const MCMessage& message) const;
+    /// <summary>PURCHASING's or the 'MECH BAY's parts as painted: the page's look, the inventory, the pane, the icon.</summary>
+    struct MCPagePainted
+    {
+        std::vector<MCDrawn> Look;
+        std::vector<MCDrawn> PaneLook;
+        std::vector<MCDrawn> Inventory;
+        std::vector<MCDrawn> Pane;
+        std::vector<MCDrawn> Icon;
+    };
+
+    template <typename T> static MCPagePainted PaintPage(T& page);
     /// <summary>PURCHASING's or the 'MECH BAY's parts painted: the page's look, the inventory, the pane, the icon.</summary>
     template <typename T> void PaintInventoryPage(MCRmlModel& model, T& page);
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no late read): <see cref="PagesPictures"/> listed afresh, those new read ahead.
+    /// </summary>
+    void ListPagesPictures();
+    /// <summary>
+    /// Port-only: the lists PURCHASING and the 'MECH BAY show (their inventory, their pane, a slide between pages) made
+    /// as long as their pages show them on any tab (copies painted), at the campaign's set-up in the change's dark, so a
+    /// page's first show, or a slide's, makes none of their rows (RmlUi's making of a list's rows: PURCHASING's first
+    /// show 12 to 23 ms more on the M4 Pro at 1920x1080; all at the set-up, 80 ms; a few a frame, a list's whole update
+    /// each frame).
+    /// </summary>
+    void GrowLists();
     /// <summary>
     /// Port-only: a painter in 1998's places onto <paramref name="drawn"/>, a list in the right part's own element
     /// (campaign.rml's pane, its top left 1998's (0xd2, 0xe), drawn larger past 16:9).
@@ -287,6 +317,9 @@ private:
     MCMechBayClassic _MechBay{*this};
     std::optional<MCMessage> _Message;
     std::optional<MCSlide> _Slide;
+    /// <summary>The page a press of the bar left, until the page it pressed shows (the screen may wait for its pictures).</summary>
+    std::optional<MCCampaignScreen::MCTab> _SlideFrom;
+    std::vector<std::string> _PagesPictures;
 
     // What the document draws (each a part of the page, in release 12's draw order).
     int _PageModel = 0;

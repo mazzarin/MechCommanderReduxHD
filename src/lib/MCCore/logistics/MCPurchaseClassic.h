@@ -39,6 +39,12 @@ public:
     void OnHide();
     /// <summary>Release 12's SetUp*Inv(true, true) alone (the store as it is): a test's step.</summary>
     void ShowInventory(MCTab tab);
+    /// <summary>
+    /// Port-only: the page on tab <paramref name="tab"/> as a press of it shows it, its lists from the top, the game's
+    /// state left as it is (each 'Mech's variant, the logistics' tab): a copy's (what the page would show, its lists'
+    /// sizes made ahead).
+    /// </summary>
+    void ShowAsOn(MCTab tab);
     /// <summary>A mouse event at a point of the 640x480 screen (MCCampaignClassic's kinds); whether the page took it.</summary>
     void Mouse(int kind, int x, int y, int button);
     /// <summary>Return or Escape for the dialog: whether it took it.</summary>
@@ -62,6 +68,13 @@ public:
     void PaintPane(MCPainter& painter, int emblemShift = 0);
     void PaintIcon(MCPainter& painter);
     void PaintDialog(MCPainter& painter) const;
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no late read): what the page can draw: its pictures, the inventory's
+    /// (MCClassicInventory::PaintAll), the store on each tab with every row (none cut by the view), each 'Mech in each
+    /// variant, the purchase dialog of each kind with its spinner's arrows held, painted on <paramref name="painter"/>
+    /// (scratch: what the pages read ahead).
+    /// </summary>
+    void PaintAll(MCPainter& painter) const;
 
 private:
     /// <summary>A store row's thing: one of a 'Mech for sale, a MechWarrior for hire, a component, a vehicle.</summary>
@@ -103,6 +116,8 @@ private:
 
     /// <summary>The store's tab's layout: its rows' width and whether its black hides lsrbk01 (all but the pilots').</summary>
     void ShowStore(MCTab tab, bool keepScroll);
+    /// <summary>The store on tab <paramref name="tab"/> (<see cref="ShowStore"/>'s, each 'Mech's variant as it is).</summary>
+    void ListStore(MCTab tab, bool keepScroll);
     std::vector<MCStoreRow> StoreRows() const;
     /// <summary>
     /// The row a mouse event goes to and its top (release 12's pane's: a press to the first whose rows hold it, any
@@ -132,7 +147,8 @@ private:
     void WarnNearLimit();
 
     void PaintStoreRow(MCPainter& painter, const MCStoreRow& row);
-    void PaintMechRow(MCPainter& painter, MCPurMech& purMech);
+    /// <summary>A 'Mech's row showing its variant as chosen, or <paramref name="variant"/>.</summary>
+    void PaintMechRow(MCPainter& painter, MCPurMech& purMech, std::optional<size_t> variant = std::nullopt);
     void PaintPilotRow(MCPainter& painter, const MCPurPilotData& pilot);
     void PaintPartRow(MCPainter& painter, const MCLogInventoryItem& part);
     void PaintVehicleRow(MCPainter& painter, const MCPurVehicle& purVehicle);

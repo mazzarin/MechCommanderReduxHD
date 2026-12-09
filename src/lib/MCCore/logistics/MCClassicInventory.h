@@ -87,6 +87,11 @@ public:
     /// <paramref name="resetScroll"/>, INVENTORY INFORMATION blank with <paramref name="blank"/>.
     /// </summary>
     void SetUp(MCTab tab, bool resetScroll, bool blank);
+    /// <summary>
+    /// Port-only: <see cref="SetUp"/>'s showing of tab <paramref name="tab"/> alone, the logistics' tab left as it is:
+    /// a copy's (what a page would show, its lists' sizes made ahead).
+    /// </summary>
+    void ShowTab(MCTab tab, bool resetScroll, bool blank);
     /// <summary>INVENTORY INFORMATION blank (release 12's DrawBlankInvInfoBlock), the tab's box.</summary>
     void Blank();
     /// <summary>INVENTORY INFORMATION blank in tab <paramref name="art"/>'s box (release 12's DrawBlankInvInfoBlock(n)).</summary>
@@ -141,6 +146,12 @@ public:
     void PaintList(MCPainter& painter);
     /// <summary>The icon of <paramref name="row"/> carried (release 12's OnBeginDrag): its square, at the painter's (0, 0).</summary>
     void PaintIcon(MCPainter& painter, const MCRow& row);
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no late read): what the inventory can draw on each of its tabs: its header,
+    /// INVENTORY INFORMATION's box blank and showing each row, every row of its list (none cut by the view), painted
+    /// on <paramref name="painter"/> (scratch: what the pages read ahead).
+    /// </summary>
+    void PaintAll(MCPainter& painter) const;
 
 private:
     /// <summary>A vehicle row's diagram as its first showing worked it out.</summary>

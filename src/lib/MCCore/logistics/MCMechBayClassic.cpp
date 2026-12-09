@@ -294,6 +294,14 @@ void MCMechBayClassic::ShowInventory(MCTab tab)
     _Inventory.SetUp(tab, true, true);
 }
 
+void MCMechBayClassic::ShowAsOn(MCTab tab)
+{
+    _Carry.reset();
+    _Knob.reset();
+    _ButtonHeld.reset();
+    _Inventory.ShowTab(tab, true, true);
+}
+
 std::vector<MCMechBayClassic::MCUnit> MCMechBayClassic::Units() const
 {
     std::vector<MCUnit> units;
@@ -1382,6 +1390,50 @@ void MCMechBayClassic::PaintPane(MCPainter& painter, int emblemShift)
     }
 
     MCClassicParts::PaintColumn(painter, UnitsLeft + UnitsContentWidth, UnitsTop, height, _UnitScroll);
+}
+
+void MCMechBayClassic::PaintAll(MCPainter& painter) const
+{
+    PaintLook(painter);
+    PaintPaneLook(painter);
+    _Inventory.PaintAll(painter);
+    // A copy, for its rows' scrolls.
+    MCMechBayClassic scratch = *this;
+    scratch._Carry.reset();
+    scratch._ButtonHeld.reset();
+    scratch.PaintPane(painter);
+    using MCClassicParts::MCRepairButton;
+    using MCClassicParts::MCRepairLook;
+    const std::array<MCRepairLook, 5> looks = {{
+        {},
+        {.Selected = true},
+        {.Selected = true, .Pressed = MCRepairButton::Refit},
+        {.Selected = true, .Pressed = MCRepairButton::Repair},
+        {.Selected = true, .PilotLifted = true},
+    }};
+
+    for (const MCUnit& unit : Units())
+    {
+        if (unit.Vehicle != nullptr)
+        {
+            MCClassicParts::PaintVehicleRow(painter, *unit.Vehicle, false, false);
+            MCClassicParts::PaintVehicleRow(painter, *unit.Vehicle, false, true);
+            continue;
+        }
+
+        const MCClassicParts::MCWeaponLists lists = MCClassicParts::WeaponLists(*unit.Mech);
+
+        for (const MCRepairLook& look : looks)
+        {
+            MCClassicParts::PaintRepairRow(painter, *unit.Mech, look, scratch.RowOf(unit.Mech).List, lists);
+        }
+
+        for (const std::shared_ptr<MCLogInventoryItem>& item : unit.Mech->Inventory->Items)
+        {
+            painter.Picture(PartPictureAt, PartPictureAt, PartPictureSize, PartPictureSize,
+                            std::vformat(PartPicture, std::make_format_args(item->RangeIndex)));
+        }
+    }
 }
 
 void MCMechBayClassic::PaintIcon(MCPainter& painter)

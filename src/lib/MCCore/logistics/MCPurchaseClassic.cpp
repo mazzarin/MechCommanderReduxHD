@@ -418,6 +418,14 @@ void MCPurchaseClassic::ShowInventory(MCTab tab)
     _Inventory.SetUp(tab, true, true);
 }
 
+void MCPurchaseClassic::ShowAsOn(MCTab tab)
+{
+    _Carry.reset();
+    _Deal.reset();
+    _Inventory.ShowTab(tab, true, true);
+    ListStore(tab, false);
+}
+
 void MCPurchaseClassic::ShowStore(MCTab tab, bool keepScroll)
 {
     if (tab == MCTab::Mechs && GlobalLog() != nullptr)
@@ -436,6 +444,11 @@ void MCPurchaseClassic::ShowStore(MCTab tab, bool keepScroll)
         }
     }
 
+    ListStore(tab, keepScroll);
+}
+
+void MCPurchaseClassic::ListStore(MCTab tab, bool keepScroll)
+{
     // The rows of another tab are new rows: a 'Mech's picture is taken again at its first showing.
     if (tab != _StoreTab)
     {
@@ -1384,9 +1397,9 @@ void MCPurchaseClassic::PaintStoreDiagram(MCPainter& painter, int x, int y, int3
     box.Picture(x + MechOutlineLeft, y, OutlineWidth, OutlineHeight, WholeOutline(true, nameIndex, ending));
 }
 
-void MCPurchaseClassic::PaintMechRow(MCPainter& painter, MCPurMech& purMech)
+void MCPurchaseClassic::PaintMechRow(MCPainter& painter, MCPurMech& purMech, std::optional<size_t> variant)
 {
-    const size_t shownVariant = static_cast<size_t>(std::max(purMech.CurVariant, 0));
+    const size_t shownVariant = variant.value_or(static_cast<size_t>(std::max(purMech.CurVariant, 0)));
     MCPurMechData& data = *purMech.Variants[shownVariant];
     const int32_t picture = PictureIndexOf(purMech);
     MCPainter row = painter.Clipped(0, 0, RowArtWidth, StoreRowHeight);
@@ -1700,6 +1713,51 @@ void MCPurchaseClassic::PaintPane(MCPainter& painter, int emblemShift)
     }
 
     MCClassicParts::PaintColumn(painter, StoreLeft + StoreContentWidth, StoreTop, height, _StoreScroll);
+}
+
+void MCPurchaseClassic::PaintAll(MCPainter& painter) const
+{
+    PaintLook(painter);
+    PaintPaneLook(painter);
+    _Inventory.PaintAll(painter);
+    // A copy, its store's tab and dialog changed as the player's presses would change them.
+    MCPurchaseClassic scratch = *this;
+    scratch._Carry.reset();
+
+    for (size_t tab = 0; tab < MCClassicInventory::Tabs; ++tab)
+    {
+        scratch._StoreTab = static_cast<MCTab>(tab);
+        scratch.PaintPane(painter);
+
+        for (const MCStoreRow& row : scratch.StoreRows())
+        {
+            if (row.Mech == nullptr)
+            {
+                scratch.PaintStoreRow(painter, row);
+                continue;
+            }
+
+            // Each variant shown, its picture taken from it (as a row first showing it would).
+            for (size_t variant = 0; variant < row.Mech->Variants.size(); ++variant)
+            {
+                scratch._PictureIndex[row.Mech.get()] = row.Mech->Variants[variant]->NameIndex;
+                scratch.PaintMechRow(painter, *row.Mech, variant);
+            }
+        }
+    }
+
+    // Each kind's dialog with the spinner, its arrows up and each held.
+    constexpr int32_t Spun = 2;
+    constexpr std::array<int, 3> HeldArrows = {0, 1, -1};
+
+    for (size_t type = 0; type < KindTitles.size(); ++type)
+    {
+        for (const int held : HeldArrows)
+        {
+            scratch._Deal = MCDeal{.Type = static_cast<int32_t>(type), .Most = Spun, .Held = held};
+            scratch.PaintDialog(painter);
+        }
+    }
 }
 
 void MCPurchaseClassic::PaintIcon(MCPainter& painter)

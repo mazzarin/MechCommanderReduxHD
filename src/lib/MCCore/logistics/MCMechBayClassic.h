@@ -38,6 +38,11 @@ public:
     void OnHide();
     /// <summary>Release 12's SetUp*Inv(true, true) alone: a test's step.</summary>
     void ShowInventory(MCTab tab);
+    /// <summary>
+    /// Port-only: the page on tab <paramref name="tab"/> as a press of it shows it, its lists from the top, the
+    /// logistics' tab left as it is: a copy's (what the page would show, its lists' sizes made ahead).
+    /// </summary>
+    void ShowAsOn(MCTab tab);
     /// <summary>A mouse event at a point of the 640x480 screen (MCCampaignClassic's kinds).</summary>
     void Mouse(int kind, int x, int y, int button);
     /// <summary>The held arrows' 200 ms repeats.</summary>
@@ -60,6 +65,13 @@ public:
     /// </summary>
     void PaintPane(MCPainter& painter, int emblemShift = 0);
     void PaintIcon(MCPainter& painter);
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no late read): what the page can draw: its pictures, the inventory's
+    /// (MCClassicInventory::PaintAll), the force's pane with every row (none cut by the view), each picked and not, its
+    /// buttons held and its MechWarrior carried off, each fitted part's carried icon, painted on
+    /// <paramref name="painter"/> (scratch: what the pages read ahead).
+    /// </summary>
+    void PaintAll(MCPainter& painter) const;
 
 private:
     /// <summary>A force row's unit: a 'Mech, or a vehicle.</summary>
