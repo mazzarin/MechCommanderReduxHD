@@ -1302,11 +1302,14 @@ TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match
     MCTestGuest::RealType("Cal has left the game.");
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Frames(2);
-    const std::vector<Rml::Element*> said = DeckElements(*deck, "line");
-    REQUIRE(!said.empty());
-    REQUIRE(said.back()->GetNumChildren() > 0);
-    CHECK_EQ(said.back()->GetChild(0)->GetInnerRML(), "ANN");
-    CHECK(said.back()->GetInnerRML().contains("Cal has left the game."));
+    // The last line shown (RmlUi's data-for keeps its template, hidden, after the lines it made).
+    const std::vector<Rml::Element*> lines = DeckElements(*deck, "line");
+    const auto said =
+        std::ranges::find_if(lines.rbegin(), lines.rend(), [](const Rml::Element* line) { return line->IsVisible(); });
+    REQUIRE(said != lines.rend());
+    REQUIRE((*said)->GetNumChildren() > 0);
+    CHECK_EQ((*said)->GetChild(0)->GetInnerRML(), "ANN");
+    CHECK((*said)->GetInnerRML().contains("Cal has left the game."));
 
     // TEAM on: the next line to the team.
     const std::vector<Rml::Element*> team = DeckElements(*deck, "team");
