@@ -203,15 +203,15 @@ namespace MCRmlArt
 
     /// <summary>
     /// Which pictures are read with their HD copies: every one with HD ART on, or none. Port-only (CLASSIC;
-    /// SPEC-menus.md's INTERFACE STYLE): where release 12 didn't draw its 640x480 screen sharp, only the maps
-    /// (<c>map:</c>'s, <c>terrain:</c>'s): it drew a map's HD copy at every size (VfxMapPolygon's HD map), the rest's
-    /// only on a sharp screen.
+    /// SPEC-menus.md's INTERFACE STYLE): where release 12 didn't draw its 640x480 screen sharp, 1998's pictures
+    /// (<c>art:</c>'s, and CLASSIC's made from them) without: it drew a map's HD copy at every size (VfxMapPolygon's HD
+    /// map), the rest's only on a sharp screen. The remade screens' own pictures follow HD ART alone.
     /// </summary>
     struct MCHd
     {
-        /// <summary>HD ART on: the maps' HD copies.</summary>
+        /// <summary>HD ART on: the HD copies of the maps and of the remade screens' own pictures.</summary>
         bool On = false;
-        /// <summary>The other pictures' HD copies too.</summary>
+        /// <summary>1998's pictures' HD copies too.</summary>
         bool Pictures = false;
 
         MCHd() = default;

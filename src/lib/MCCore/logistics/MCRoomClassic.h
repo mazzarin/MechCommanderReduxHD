@@ -18,6 +18,13 @@ class MCLogChat;
 class MCRmlModel;
 class MCRoomScreen;
 
+/// <summary>
+/// Port-only (CLASSIC): whether the room is release 12's (MCRoomClassic) under INTERFACE STYLE CLASSIC; off, the room
+/// is the remade one in every style (you, 8 Dec: "I could see the session lobby staying modern no matter what"). Its
+/// tool test (--classic-shots) turns it on.
+/// </summary>
+inline bool GClassicRoom = false;
+
 /// <summary>The CLASSIC room's values in the room's model, and its controls.</summary>
 class MCRoomClassic
 {

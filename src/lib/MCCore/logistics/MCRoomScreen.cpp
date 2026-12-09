@@ -167,12 +167,12 @@ namespace
 namespace
 {
     /// <summary>
-    /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the room's document in the style INTERFACE STYLE picks:
-    /// release 12's room (MCRoomClassic) or the remade one.
+    /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the room's document: the remade one in every style;
+    /// release 12's (MCRoomClassic) under CLASSIC only where GClassicRoom asks for it.
     /// </summary>
     const char* StyleDocument()
     {
-        return InterfaceStyle() == MCInterfaceStyle::Classic ? MCRoomClassic::Document : RoomDocument;
+        return GClassicRoom && InterfaceStyle() == MCInterfaceStyle::Classic ? MCRoomClassic::Document : RoomDocument;
     }
 }
 

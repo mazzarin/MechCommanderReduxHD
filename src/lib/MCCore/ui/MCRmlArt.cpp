@@ -345,6 +345,16 @@ namespace
     }
 
     /// <summary>
+    /// Port-only (CLASSIC): whether <paramref name="source"/> is one of 1998's pictures or CLASSIC's made from them (its
+    /// tabs, diagrams and shapes), which CLASSIC draws as release 12 did (MCRmlArt::MCHd::Pictures).
+    /// </summary>
+    bool Is1998Picture(std::string_view source)
+    {
+        return source.starts_with(MCRmlArt::Scheme) || source.starts_with(MCRmlArt::ClassicTabsScheme) ||
+               source.starts_with(MCRmlArt::ClassicDiagramScheme) || source.starts_with(MCRmlArt::ClassicShapesScheme);
+    }
+
+    /// <summary>
     /// Port-only: a map's picture just read, noted for the map's own HD copy (which the pack's lack of one leaves to
     /// show), which is read from now off the game's thread. The game's thread.
     /// </summary>
@@ -2796,7 +2806,7 @@ namespace
 
 bool MCRmlArt::MCHd::For(std::string_view source) const
 {
-    return IsMapPicture(source) ? On : Pictures;
+    return Is1998Picture(source) ? Pictures : On;
 }
 
 MCRmlArt::MCPicturesAhead::MCPicturesAhead(std::vector<std::shared_ptr<MCPart>> parts) : _Parts(std::move(parts))

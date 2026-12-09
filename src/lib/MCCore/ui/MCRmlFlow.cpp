@@ -30,9 +30,10 @@ namespace
     }
 
     /// <summary>
-    /// Whether the menus' pictures are HD, as PREFS' HD ART says; in CLASSIC (SPEC-menus.md's INTERFACE STYLE) the maps
-    /// alone where release 12 didn't draw its 640x480 screen sharp at a window of <paramref name="width"/> x
-    /// <paramref name="height"/> pixels (no larger both ways): it drew its 1998 pictures there, but a map's HD copy.
+    /// Whether the menus' pictures are HD, as PREFS' HD ART says; in CLASSIC (SPEC-menus.md's INTERFACE STYLE) 1998's
+    /// pictures not where release 12 didn't draw its 640x480 screen sharp at a window of <paramref name="width"/> x
+    /// <paramref name="height"/> pixels (no larger both ways): it drew its 1998 pictures there, but a map's HD copy. The
+    /// remade screens' own pictures (the room's, the main menu's) follow HD ART alone (MCRmlArt::MCHd::For).
     /// </summary>
     MCRmlArt::MCHd HdArt(int width, int height)
     {

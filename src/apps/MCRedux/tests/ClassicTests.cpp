@@ -8,6 +8,7 @@
 #include "logistics/MCCampaignClassic.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCMainMenuModel.h"
+#include "logistics/MCRoomClassic.h"
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCLogistics.h"
@@ -38,6 +39,13 @@ namespace
 {
     /// <summary>The CLASSIC room's test's host address (its own port, so it runs beside the others).</summary>
     constexpr std::string_view ClassicRoomAddress = "127.0.0.1:29121";
+    /// <summary>The remade room's test's host address under CLASSIC (its own port too).</summary>
+    constexpr std::string_view RemadeRoomAddress = "127.0.0.1:29123";
+    /// <summary>The remade room's document, and a picture of the remade screens', of a map and of 1998's.</summary>
+    constexpr std::string_view RemadeRoomDocument = "room.rml";
+    constexpr std::string_view RemadePicture = "art/main_menu.png";
+    constexpr std::string_view MapPicture = "map:mis0101";
+    constexpr std::string_view Picture1998 = "art:logart/lsrupm00";
     /// <summary>The window a shot is taken at when --window doesn't say.</summary>
     constexpr int32_t DefaultWidth = 1920;
     constexpr int32_t DefaultHeight = 1080;
@@ -180,6 +188,38 @@ namespace
 }
 
 /// <summary>
+/// Port-only (CLASSIC; you, 8 Dec: "I could see the session lobby staying modern no matter what"): under INTERFACE STYLE
+/// CLASSIC the room is the remade one. At the tests' 640x480 window, where release 12 drew its 1998 pictures, the menus
+/// draw 1998's pictures as it did, and the remade screens' own pictures and the maps HD with HD ART on.
+/// </summary>
+TEST_CASE_ISOLATED("game: under CLASSIC the room is the remade one, its own pictures HD at a 640x480 window")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    REQUIRE(MCTestGame::StartLogistics());
+    GHdArt = 1;
+    // The menus' art as HD ART and the window choose it (MCRmlFlow::Menus reads both).
+    MCRmlFlow::Menus();
+    const MCRmlArt::MCHd hd = MCRmlMenus::Running()->get().Hd();
+    CHECK(hd.For(RemadePicture));
+    CHECK(hd.For(MapPicture));
+    CHECK(!hd.For(Picture1998));
+
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MultiPlayer()->SessionManager->ConnectTcp(RemadeRoomAddress);
+    MCTestGuest::HostOnLan("Commander", "Test game", 6);
+    REQUIRE(SettleUntil([] { return RoomScreenShown(); }));
+    const MCGuiHandle<MCRoomScreen> room = RoomScreen();
+    REQUIRE(room);
+    CHECK_EQ(room->DocumentPath(), std::string(RemadeRoomDocument));
+}
+
+/// <summary>
 /// Scratch (classic-menus): --classic-shots &lt;folder&gt; shoots CLASSIC's room through release 12's room test's steps
 /// (host Commander's "Test game" for six, Guest joining; names dragged onto the teams, points, tech base, a light
 /// pointed at, a chat line typed and sent, a name dragged back; MATCH OPTIONS brought in front, a row pointed at, a
@@ -194,6 +234,7 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's room through release 
 
     MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
     MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    GClassicRoom = true;
     REQUIRE(MCTestGame::StartLogistics());
     MCTestGuest::OpenLan();
     REQUIRE(MultiPlayer() != nullptr);
