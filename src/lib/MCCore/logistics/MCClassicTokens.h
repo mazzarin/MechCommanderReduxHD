@@ -236,6 +236,8 @@ namespace MCClassicTokens
         inline constexpr int32_t FirstCaretX = 0x15;
         inline constexpr int32_t FirstRowLess = 0x18;
         inline constexpr int32_t RowGap = 3;
+        /// <summary>The rows the box holds (the battle's chat refuses a third, as its DrawAndCheck(2)).</summary>
+        inline constexpr size_t MostRows = 2;
         /// <summary>
         /// Port-only (the user's, 9 Dec): the line's rows 3 under the box's top (release 12's 1 sat on its edge), its caret
         /// a row above them as release 12's was (its rows from 1, its caret from 0).

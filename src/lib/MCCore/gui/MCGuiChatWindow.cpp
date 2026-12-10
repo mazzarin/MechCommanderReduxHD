@@ -172,6 +172,14 @@ auto MCGuiChatInput::DrawAndCheck(int32_t maxLines) -> bool
 
             line.remove_prefix(static_cast<size_t>(fits));
             fits = InputFont->CharactersToWidth(line, Width() - TextX, true);
+
+            // Port-only (the user's, 9 Dec): a word longer than a row broken where the row ends (the original's ran on
+            // past the box, so a third row was never refused).
+            if (fits <= 0)
+            {
+                fits = InputFont->CharactersToWidth(line, Width() - TextX, false);
+            }
+
             lineY += 3 + InputFont->Height();
             extraLines++;
         }

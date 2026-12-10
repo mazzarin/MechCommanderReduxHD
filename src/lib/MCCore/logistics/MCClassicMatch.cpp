@@ -3,6 +3,7 @@
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
+#include "logistics/MCChatView.h"
 #include "logistics/MCClassicTokens.h"
 #include "logistics/MCLogChat.h"
 #include "main/MCLogistics.h"
@@ -24,6 +25,9 @@ namespace
     using namespace MCClassicTokens::Rating;
     using namespace MCClassicTokens::Blink;
     using namespace MCClassicTokens::ChatBox;
+
+    /// <summary>An input's line (RmlUi's attribute).</summary>
+    constexpr const char* ValueAttribute = "value";
 
     /// <summary>A light's status pictures: on a team, and blinking (two, swapped every half second).</summary>
     constexpr std::string_view OnTeamLight = "art:logart/lsc_ph";
@@ -191,48 +195,84 @@ bool MCClassicMatch::MCChatBox::Update(bool focused, const std::string& typed, u
     return changed;
 }
 
-void MCClassicMatch::MCChatBox::Layout()
+std::vector<std::string_view> MCClassicMatch::MCChatBox::Broken(std::string_view line, bool atSpaces) const
 {
     const MCGuiFont& font = *WhiteFont;
     const int32_t firstRow = MCClassicTokens::ChatBox::Width + _Extra - FirstRowLess;
     const int32_t row = MCClassicTokens::ChatBox::Width + _Extra - TextX;
-    const int32_t rowStep = RowGap + font.Height();
+    std::vector<std::string_view> broken;
 
-    // The line's rows: the first as far as fits beside TEAM, the rest as far as fit (at spaces when asked).
-    const auto rows = [&font, firstRow, row](std::string_view line, bool atSpaces)
+    if (line.empty())
     {
-        std::vector<std::string_view> broken;
-
-        if (line.empty())
-        {
-            return broken;
-        }
-
-        int32_t fits = font.CharactersToWidth(line, firstRow, false);
-
-        while (fits > 0 && std::cmp_less(fits, line.size()))
-        {
-            broken.push_back(line.substr(0, static_cast<size_t>(fits)));
-            line.remove_prefix(static_cast<size_t>(fits));
-            fits = font.CharactersToWidth(line, row, atSpaces);
-        }
-
-        broken.push_back(line);
         return broken;
-    };
+    }
+
+    int32_t fits = font.CharactersToWidth(line, firstRow, false);
+
+    while (fits > 0 && std::cmp_less(fits, line.size()))
+    {
+        broken.push_back(line.substr(0, static_cast<size_t>(fits)));
+        line.remove_prefix(static_cast<size_t>(fits));
+        fits = font.CharactersToWidth(line, row, atSpaces);
+
+        // Port-only (the user's, 9 Dec): a word longer than a row broken where the row ends (release 12's ran on past
+        // the box).
+        if (fits <= 0)
+        {
+            fits = font.CharactersToWidth(line, row, false);
+        }
+    }
+
+    broken.push_back(line);
+    return broken;
+}
+
+std::string MCClassicMatch::MCChatBox::Typed(Rml::Element& say) const
+{
+    Rml::String value = say.GetAttribute<Rml::String>(ValueAttribute, "");
+    std::string typed = MCChatView::AsChatBytes(value);
+    bool cut = false;
+
+    // A letter at a time off the end (a whole UTF-8 character) until the rows fit.
+    while (!value.empty() && Broken(typed, true).size() > MostRows)
+    {
+        size_t end = value.size() - 1;
+
+        while (end > 0 && (static_cast<unsigned char>(value[end]) & 0xc0) == 0x80)
+        {
+            end--;
+        }
+
+        value.resize(end);
+        typed = MCChatView::AsChatBytes(value);
+        cut = true;
+    }
+
+    if (cut)
+    {
+        say.SetAttribute(ValueAttribute, value);
+    }
+
+    return typed;
+}
+
+void MCClassicMatch::MCChatBox::Layout()
+{
+    const MCGuiFont& font = *WhiteFont;
+    const int32_t rowStep = RowGap + font.Height();
 
     // Drawn broken at spaces.
     _Rows.clear();
     int32_t rowTop = _Top + TextTop;
 
-    for (const std::string_view text : rows(_Typed, true))
+    for (const std::string_view text : Broken(_Typed, true))
     {
         _Rows.push_back(MCRow{.X = _Left + TextX, .Y = rowTop, .Text = std::string(text)});
         rowTop += rowStep;
     }
 
     // The caret after the last row as release 12 measured its rows, without breaking at spaces.
-    const std::vector<std::string_view> measured = rows(_Typed, false);
+    const std::vector<std::string_view> measured = Broken(_Typed, false);
     _CaretX = _Left + (measured.empty() ? (_TypedIn ? TextX : FirstCaretX) : font.Width(measured.back()) + TextX + 1);
     _CaretY = _Top + CaretTop + (measured.empty() ? 0 : static_cast<int32_t>(measured.size() - 1) * rowStep);
 }

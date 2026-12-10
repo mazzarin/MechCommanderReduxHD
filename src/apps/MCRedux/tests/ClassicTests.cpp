@@ -715,6 +715,21 @@ TEST_CASE_ISOLATED("game: a match's CLASSIC BRIEFING shows its chat on the opera
     RealKey(SDL_SCANCODE_RETURN);
     REQUIRE(SettleUntil([] { return ChatEndsWith("On my way!"); }));
     Shoot("match03 the line sent");
+
+    // A word longer than a row breaks where the row ends, and the box takes no third row (the user's, 9 Dec: it ran on
+    // past the box).
+    constexpr size_t LongWord = 200;
+    const std::string word(LongWord, 'w');
+    MCTestGuest::RealType(word);
+    Settle();
+    const Rml::Element* say = screen.Layer().Context().GetFocusElement();
+    REQUIRE(say != nullptr);
+    const Rml::String kept = say->GetAttribute<Rml::String>("value", "");
+    CHECK(!kept.empty());
+    CHECK(kept.size() < word.size());
+    Shoot("match03a a long word, two rows");
+    RealKey(SDL_SCANCODE_RETURN);
+    REQUIRE(SettleUntil([&kept] { return ChatEndsWith(kept); }));
     constexpr int32_t TeamX = 13;
     StageClick(TeamX, SayY);
     Settle();

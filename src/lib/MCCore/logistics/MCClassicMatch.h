@@ -103,6 +103,11 @@ namespace MCClassicMatch
         /// changed.
         /// </summary>
         bool Update(bool focused, const std::string& typed, uint32_t now);
+        /// <summary>
+        /// Port-only (the user's, 9 Dec): the line in <paramref name="say"/> (the chat's bytes), its value cut back a
+        /// letter at a time to the rows the box holds, as the battle's chat refuses a third row. Placed first.
+        /// </summary>
+        std::string Typed(Rml::Element& say) const;
 
         const std::vector<MCRow>& Rows() const { return _Rows; }
         bool CaretOn() const { return _Caret; }
@@ -113,6 +118,8 @@ namespace MCClassicMatch
 
     private:
         void Layout();
+        /// <summary>The line's rows: the first as far as fits beside TEAM, the rest as far as fit (at spaces when asked).</summary>
+        std::vector<std::string_view> Broken(std::string_view line, bool atSpaces) const;
 
         /// <summary>None until placed (the first place lays the box out).</summary>
         int32_t _Left = -1;

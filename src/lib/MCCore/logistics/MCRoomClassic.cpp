@@ -329,16 +329,16 @@ void MCRoomClassic::ShowTyping(MCRmlModel& model)
     Rml::Context* context = document->get().GetContext();
     const Rml::Element* focused = context != nullptr ? context->GetFocusElement() : nullptr;
     const std::string focusedId = focused != nullptr ? focused->GetId() : std::string();
-    const Rml::Element* say = document->get().GetElementById(SayId);
-    const std::string typed =
-        say != nullptr ? MCChatView::AsChatBytes(say->GetAttribute<Rml::String>(ValueAttribute, "")) : std::string();
+    Rml::Element* say = document->get().GetElementById(SayId);
+    // The chat's box placed first: the line cut to the rows it holds.
+    _Box.Place(BoxLeft, BoxTop, 0);
+    const std::string typed = say != nullptr ? _Box.Typed(*say) : std::string();
     const auto pointsAt = std::ranges::find(PointsIds, focusedId);
     const bool onPoints = pointsAt != PointsIds.end();
     const std::string pointsTyped = onPoints ? focused->GetAttribute<Rml::String>(ValueAttribute, "") : std::string();
     const uint32_t now = MCPort::Milliseconds();
 
     // The chat's box: its rows and caret (the caret stays as it was when the keys move away, as release 12's did).
-    _Box.Place(BoxLeft, BoxTop, 0);
 
     if (_Box.Update(focusedId == SayId, typed, now))
     {

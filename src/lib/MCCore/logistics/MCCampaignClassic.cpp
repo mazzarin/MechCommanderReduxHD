@@ -1720,9 +1720,8 @@ void MCCampaignClassic::FollowChat(MCRmlModel& model)
         MCClassicMatch::TypeAtEnd(*say);
     }
 
-    const std::string typed =
-        say != nullptr ? MCChatView::AsChatBytes(say->GetAttribute<Rml::String>("value", "")) : std::string();
     _Box.Place(ChatBoxLeft, ChatBoxTop, _Extra);
+    const std::string typed = say != nullptr ? _Box.Typed(*say) : std::string();
     _Box.Update(focused != nullptr && focused == say, typed, MCPort::Milliseconds());
 }
 
