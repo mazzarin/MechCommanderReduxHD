@@ -84,6 +84,9 @@ public:
     /// <summary>Port: adds <paramref name="line"/> (formatted) at the bottom, dropping lines scrolled off the top.</summary>
     void AddLine(std::string line);
 
+    /// <summary>Port-only: the width the lines wrap at, the box's less CLASSIC's left inset.</summary>
+    int32_t HistoryWidth();
+
     /// <summary>
     /// Port: draws the lines from the bottom up, each above the next. (The original scrolled its picture up by a
     /// new line's height and drew the line at the bottom; the lines are kept instead.)

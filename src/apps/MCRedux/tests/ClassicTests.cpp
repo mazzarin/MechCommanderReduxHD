@@ -736,6 +736,33 @@ TEST_CASE_ISOLATED("game: a match's CLASSIC BRIEFING shows its chat on the opera
     Settle();
     CHECK(MCChatView::Unread());
     Shoot("match06 purchasing, a line unread");
+    // The lights on their backing, BRIEFING's bar, as release 12 drew them on every screen: it covers PURCHASING's
+    // INVENTORY title.
+    const auto backingShown = [&screen]
+    {
+        Rml::Context& context = screen.Layer().Context();
+
+        for (int document = 0; document < context.GetNumDocuments(); ++document)
+        {
+            Rml::ElementList pictures;
+            context.GetDocument(document)->GetElementsByTagName(pictures, "img");
+
+            if (std::ranges::any_of(pictures,
+                                    [](Rml::Element* picture)
+                                    {
+                                        return picture->IsVisible(true) &&
+                                               picture->GetAttribute<Rml::String>("src", "") ==
+                                                   MCClassicTokens::Lights::BackArt;
+                                    }))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    };
+
+    CHECK(backingShown());
     screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
     Settle();
     CHECK(ClassicPages().ChatOpen());

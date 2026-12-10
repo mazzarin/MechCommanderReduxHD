@@ -8,6 +8,7 @@
 #include "platform/MCDisplay.h"
 #include "platform/MCFrameLog.h"
 #include "platform/MCInput.h"
+#include "ui/MCRmlGameFonts.h"
 
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
@@ -134,6 +135,20 @@ namespace
     /// column blank, so its letters start a pixel in; Saira's start there.
     /// </summary>
     constexpr MCNudge LineNudge{"word data", 1, -2, 0};
+    /// <summary>1998's letters at 1998's places (MCOldLetters): no nudge, the font's own line.</summary>
+    constexpr MCNudge OldNudge{"word old", 0, 0, 0};
+
+    /// <summary>Whether an MCOldLetters lives.</summary>
+    int& OldLettersLiving()
+    {
+        static int living = 0;
+        return living;
+    }
+
+    bool OldLetters()
+    {
+        return OldLettersLiving() > 0;
+    }
 
     /// <summary>1998's fonts' colours, by class (battle_words.rcss's); another font writes white.</summary>
     const char* InkOf(const MCGuiFont& font)
@@ -242,6 +257,18 @@ namespace
             }
         }
 
+        if (differs(&MCClassicWords::MCWord::Family, word.Family))
+        {
+            if (word.Family.empty())
+            {
+                letters.RemoveProperty(Rml::PropertyId::FontFamily);
+            }
+            else
+            {
+                letters.SetProperty("font-family", word.Family);
+            }
+        }
+
         if (differs(&MCClassicWords::MCWord::Text, word.Text))
         {
             letters.SetInnerRML(word.Text);
@@ -260,8 +287,11 @@ namespace
         return MCBox{.W = screen != nullptr ? screen->Width() : 0, .H = screen != nullptr ? screen->Height() : 0};
     }
 
-    /// <summary>The typed line's caret (battle_words.rcss's), a line a letter high.</summary>
-    constexpr const char* CaretRml = "<span class=\"caret\"></span>";
+    /// <summary>The typed line's caret (battle_words.rcss's): a line its height high, in its word's box.</summary>
+    std::string CaretRml(int32_t height)
+    {
+        return std::format("<div class=\"caret\" style=\"height: {}dp\"></div>", height);
+    }
 
     /// <summary>1998's letters <paramref name="text"/> (its font's bytes) as RML.</summary>
     std::string RmlOf(std::string_view text)
@@ -273,7 +303,8 @@ namespace
     /// A word of RML <paramref name="rml"/> set at screen point (<paramref name="x"/>, <paramref name="y"/>) by
     /// <paramref name="nudge"/>, in its class <paramref name="ink"/> or the colour <paramref name="colour"/>.
     /// </summary>
-    void Push(std::string rml, int32_t x, int32_t y, const MCNudge& nudge, std::string_view ink, std::string colour)
+    void Push(std::string rml, int32_t x, int32_t y, const MCNudge& nudge, std::string_view ink, std::string colour,
+              std::string family = {})
     {
         const MCBox clip = ClipNow();
         const int32_t left = x + nudge.X - clip.X;
@@ -281,6 +312,7 @@ namespace
             .Cls = std::format("{} {}", nudge.Cls, ink),
             .Text = std::move(rml),
             .Colour = std::move(colour),
+            .Family = std::move(family),
             .X = left,
             .Y = y + nudge.Y - clip.Y,
             .W = nudge.W > 0 ? nudge.W : std::max(clip.W - left, 0),
@@ -323,6 +355,16 @@ MCClassicWords::MCClip::~MCClip()
     Clip().reset();
 }
 
+MCClassicWords::MCOldLetters::MCOldLetters()
+{
+    OldLettersLiving()++;
+}
+
+MCClassicWords::MCOldLetters::~MCOldLetters()
+{
+    OldLettersLiving()--;
+}
+
 MCClassicWords::MCClassicWords()
 {
     SetDocument(WordsDocument);
@@ -349,6 +391,16 @@ auto MCClassicWords::PaletteColour(uint8_t color) -> std::string
 
 auto MCClassicWords::Take(const MCGuiFont& font, std::string_view text, int32_t x, int32_t y, MCLook look) -> bool
 {
+    if (OldLetters())
+    {
+        if (Catching() && !text.empty())
+        {
+            Push(RmlOf(text), x, y, OldNudge, InkOf(font), {}, MCRmlGameFonts::FamilyOf(font));
+        }
+
+        return Catching();
+    }
+
     return Add(text, x, y, NudgeOf(look), InkOf(font), {});
 }
 
@@ -419,28 +471,22 @@ auto MCClassicWords::TakeAfter(const MCGuiFont& font, std::string_view text) -> 
 
     if (!text.empty())
     {
-        Caught().back().Text += std::format("<span class=\"{}\">{}</span>", InkOf(font), RmlOf(text));
+        Caught().back().Text += OldLetters() ? std::format("<span style=\"font-family: {}\">{}</span>",
+                                                           MCRmlGameFonts::FamilyOf(font), RmlOf(text))
+                                             : std::format("<span class=\"{}\">{}</span>", InkOf(font), RmlOf(text));
     }
 
     return true;
 }
 
-auto MCClassicWords::TakeCaret(int32_t x, int32_t y, bool after) -> bool
+auto MCClassicWords::TakeCaret(int32_t x, int32_t y, int32_t height) -> bool
 {
     if (!Catching())
     {
         return false;
     }
 
-    if (after && !Caught().empty())
-    {
-        Caught().back().Text += CaretRml;
-    }
-    else
-    {
-        Push(CaretRml, x, y, DataNudge, "white", {});
-    }
-
+    Push(CaretRml(height), x, y, MCNudge{"word", 0, 0, 1}, "white", {});
     return true;
 }
 

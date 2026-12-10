@@ -11,6 +11,7 @@
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCChatView.h"
+#include "logistics/MCClassicTokens.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
@@ -99,13 +100,16 @@ auto MCGuiChatInput::ShowCaret() -> void
 auto MCGuiChatInput::Draw() -> void
 {
     {
-        // Port-only (Redux HD): in CLASSIC's battle, the typed line and its caret in the menus' letters
-        // (MCClassicWords), cut at the line's box; the caret after Saira's last letter, shown as 1998's was.
+        // Port-only (Redux HD): in CLASSIC's battle, the typed line and its caret drawn by MCClassicWords in 1998's
+        // letters (the briefing chat's, the user's, 9 Dec), cut at the line's box, the briefing box's 3 pixels under its
+        // top (MCClassicTokens::ChatBox); the caret a line where 1998 drew it, as low.
         std::optional<MCClassicWords::MCClip> clip;
+        std::optional<MCClassicWords::MCOldLetters> letters;
 
         if (MCClassicWords::Catching())
         {
             clip.emplace(GlobalX(), GlobalY(), Width(), Height());
+            letters.emplace();
         }
 
         DrawAndCheck(0);
@@ -114,7 +118,8 @@ auto MCGuiChatInput::Draw() -> void
         {
             if (!CursorVisible)
             {
-                MCClassicWords::TakeCaret(GlobalX() + CursorX, GlobalY() + CursorY, !Text.empty());
+                MCClassicWords::TakeCaret(GlobalX() + CursorX, GlobalY() + CursorY + MCClassicTokens::ChatBox::CaretTop,
+                                          InputFont->Height() + MCClassicTokens::ChatBox::RowGap + 1);
             }
         }
         else
@@ -154,7 +159,8 @@ auto MCGuiChatInput::DrawAndCheck(int32_t maxLines) -> bool
     {
         // The first line leaves room for the team button; the next ones break at spaces.
         std::string_view line = Text;
-        int32_t lineY = 1;
+        // Port-only: CLASSIC's rows the briefing box's 3 under its top (1998's 1 sat on its edge).
+        int32_t lineY = MCClassicWords::Catching() ? MCClassicTokens::ChatBox::TextTop : 1;
         int32_t fits = InputFont->CharactersToWidth(line, Width() - 0x18, false);
 
         while (fits > 0 && std::cmp_less(fits, line.size()) && (draw || extraLines < maxLines))
@@ -365,12 +371,18 @@ auto MCGuiChatWindow::NoticeLine(std::string_view text) -> std::string
     return std::format("%fc{}{}", ToAllColor, text.substr(0, text.find('\0')));
 }
 
+auto MCGuiChatWindow::HistoryWidth() -> int32_t
+{
+    // Port-only: the lines wrap short of the box's left inset (CLASSIC's, where Draw puts them in by it).
+    return Port().Width() - MCClassicTokens::Campaign::ChatInset;
+}
+
 auto MCGuiChatWindow::AddLine(std::string line) -> void
 {
     // The original scrolled its picture up by the new text's height, wiped the bottom and wrote the text there; the
     // line is kept and Draw shows the lines that way. Lines scrolled wholly off the top are dropped.
     MCSmuti& formatter = GuiSystem().TextFormatter;
-    const int32_t textHeight = formatter.Process(line, std::nullopt, Port().Width(), 0);
+    const int32_t textHeight = formatter.Process(line, std::nullopt, HistoryWidth(), 0);
     ChatLines.push_back(ChatLine{std::move(line), textHeight});
     int32_t below = 0;
 
@@ -400,19 +412,23 @@ auto MCGuiChatWindow::Draw() -> void
     }
 
     {
-        // Port-only (Redux HD): in CLASSIC's battle, the lines in the menus' letters (MCClassicWords), cut at the box
-        // as the lines scrolled off its top were.
+        // Port-only (Redux HD): in CLASSIC's battle, the lines drawn by MCClassicWords in 1998's letters, the briefing
+        // history's inset in from the box's left (MCClassicTokens::Campaign::ChatInset), cut at the box as the lines
+        // scrolled off its top were.
         std::optional<MCClassicWords::MCClip> clip;
+        std::optional<MCClassicWords::MCOldLetters> letters;
 
         if (MCClassicWords::Catching())
         {
             clip.emplace(GlobalX(), GlobalY(), Width(), Height());
-            formatter.TakeAt = MCSmuti::MCScreenPoint{.X = GlobalX(), .Y = GlobalY()};
+            letters.emplace();
+            formatter.TakeAt =
+                MCSmuti::MCScreenPoint{.X = GlobalX() + MCClassicTokens::Campaign::ChatInset, .Y = GlobalY()};
         }
 
         for (const ChatLine& chatLine : ChatLines)
         {
-            formatter.Process(chatLine.Text, Port(), 0, lineY);
+            formatter.Process(chatLine.Text, Port(), HistoryWidth(), lineY);
             lineY += chatLine.Height;
         }
 

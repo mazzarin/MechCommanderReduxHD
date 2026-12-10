@@ -97,7 +97,7 @@ auto MCSmuti::Process(std::string_view text, MCOptionalRef<MCGuiPort> port, int3
 {
     text = text.substr(0, text.find('\0'));
 
-    if (port.has_value())
+    if (port.has_value() && width <= 0)
     {
         width = port->get().Width();
     }

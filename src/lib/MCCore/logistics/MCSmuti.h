@@ -48,8 +48,7 @@ public:
 
     /// <summary>
     /// Formats <paramref name="text"/> (up to a NUL) into <paramref name="port"/> starting at line
-    /// <paramref name="startY"/>; <paramref name="width"/> is the wrap width when there is no port (otherwise the
-    /// port's width).
+    /// <paramref name="startY"/>; <paramref name="width"/> is the wrap width (0 with a port: the port's width).
     /// </summary>
     /// <returns>The y just below the last line written.</returns>
     int32_t Process(std::string_view text, MCOptionalRef<MCGuiPort> port, int32_t width, int32_t startY);

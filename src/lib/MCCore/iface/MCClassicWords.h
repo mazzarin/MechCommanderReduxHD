@@ -45,6 +45,8 @@ public:
         std::string Text;
         /// <summary>A palette colour (<c>#rrggbb</c>), or none: its class's.</summary>
         std::string Colour;
+        /// <summary>1998's letters' family (<c>mc-white10</c>, MCRmlGameFonts), or none: Saira.</summary>
+        std::string Family;
         int X = 0;
         int Y = 0;
         int W = 0;
@@ -67,6 +69,20 @@ public:
         ~MCClip();
         MCClip(const MCClip&) = delete;
         MCClip& operator=(const MCClip&) = delete;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD; the user's, 9 Dec): while one lives, the words taken are drawn in 1998's letters
+    /// (MCRmlGameFonts' families, sharp with HD art on) at 1998's places, not Saira's: the battle's chat, as the
+    /// briefing's.
+    /// </summary>
+    class MCOldLetters
+    {
+    public:
+        MCOldLetters();
+        ~MCOldLetters();
+        MCOldLetters(const MCOldLetters&) = delete;
+        MCOldLetters& operator=(const MCOldLetters&) = delete;
     };
 
     MCClassicWords();
@@ -103,11 +119,11 @@ public:
     /// </summary>
     static bool TakeAfter(const MCGuiFont& font, std::string_view text);
     /// <summary>
-    /// The typed line's caret, which 1998 draws a line high after the last letter: right after the word taken last when
-    /// <paramref name="after"/> (the line's last), otherwise at screen point (<paramref name="x"/>, <paramref name="y"/>)
-    /// (the line is empty); whether it was taken.
+    /// The typed line's caret, which 1998 draws as a line: <paramref name="height"/> high from screen point
+    /// (<paramref name="x"/>, <paramref name="y"/>), placed there whether or not anything is typed; whether it was
+    /// taken.
     /// </summary>
-    static bool TakeCaret(int32_t x, int32_t y, bool after);
+    static bool TakeCaret(int32_t x, int32_t y, int32_t height);
 
     /// <summary>
     /// The palette's colour <paramref name="color"/> as the display shows it now (its brightness's steps in), as

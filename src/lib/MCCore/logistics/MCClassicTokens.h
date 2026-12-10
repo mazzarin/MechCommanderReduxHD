@@ -173,6 +173,13 @@ namespace MCClassicTokens
         inline constexpr int LightHeight = 16;
         inline constexpr int StatusTop = 2;
         inline constexpr int StatusSize = 11;
+        /// <summary>
+        /// The lights' backing (lsc_p0, the briefing bar's metal), under them on every screen that shows them in a match
+        /// (release 12's MCLogistics::DrawScreenChrome): it covers PURCHASING's and the 'MECH BAY's INVENTORY title.
+        /// </summary>
+        inline constexpr std::string_view BackArt = "art:logart/lsc_p0";
+        inline constexpr int BackLeft = 211;
+        inline constexpr int BackWidth = 228;
     }
 
     /// <summary>
@@ -1138,10 +1145,6 @@ namespace MCClassicTokens
         inline constexpr std::array<int32_t, 2> EachLeft = {343, 537};
         inline constexpr int32_t EachTop = 389;
 
-        /// <summary>The lights' backing picture, in the bar's row.</summary>
-        inline constexpr int32_t LightsBackLeft = 211;
-        inline constexpr int32_t LightsBackWidth = 228;
-
         /// <summary>The map's description's box, and its lines' inset and pitch.</summary>
         inline constexpr int32_t DescriptionLeft = 383;
         inline constexpr int32_t DescriptionTop = 53;
@@ -1432,8 +1435,8 @@ namespace MCClassicTokens
         MCCssToken{"--k-room-each2-left", Room::EachLeft[1]},
         MCCssToken{"--k-room-each-top", Room::EachTop},
         // The bar's row: the lights (their backing, each light and its status), the ticker, the clock.
-        MCCssToken{"--k-room-lights-back-left", Room::LightsBackLeft},
-        MCCssToken{"--k-room-lights-back-width", Room::LightsBackWidth},
+        MCCssToken{"--k-room-lights-back-left", Lights::BackLeft},
+        MCCssToken{"--k-room-lights-back-width", Lights::BackWidth},
         MCCssToken{"--k-room-lights-back-height", Lights::LightHeight},
         MCCssToken{"--k-room-lights-left", Lights::LightsLeft},
         MCCssToken{"--k-room-light-width", Lights::LightWidth},

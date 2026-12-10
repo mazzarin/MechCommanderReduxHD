@@ -9,6 +9,7 @@
 #include "camera/MCMainWindow.h"
 #include "engine/MCByteFlag.h"
 #include "gui/MCGuiChatWindow.h"
+#include "logistics/MCClassicTokens.h"
 #include "gui/MCGuiEvent.h"
 #include "gui/MCGuiSystem.h"
 #include "iface/MCBattleDeck.h"
@@ -1465,9 +1466,9 @@ namespace
     constexpr int32_t ChatTop = 0x22;
     constexpr int32_t ChatWidth = 0x82;
     constexpr int32_t ChatHeight = 0x99;
-    /// <summary>Where the typed line's letters start and its first line's top (MCGuiChatInput's).</summary>
+    /// <summary>Where the typed line's letters start and its first line's top (MCGuiChatInput's; CLASSIC's top).</summary>
     constexpr int32_t TypedLeft = 0x14;
-    constexpr int32_t TypedTop = 1;
+    constexpr int32_t TypedTop = MCClassicTokens::ChatBox::TextTop;
     /// <summary>The chat's lines in the test: to all, a player's, the one typed (none in another word).</summary>
     const std::string ToAll = "YANKEE TWO";
     const std::string Said = "XRAY FOUR";
@@ -1628,8 +1629,9 @@ TEST_CASE_ISOLATED("game: CLASSIC sets 1998's battle words in the menus' letters
     Frames(1);
     CHECK(!menus.Deck().MouseOver());
 
-    // A match's chat box: a line to all; a player's, the sender's name in their colour and the text running on from
-    // it in another, as Saira's letters end; the typed line at 1998's place, its caret after its last letter.
+    // A match's chat box, in 1998's letters (the briefing chat's): a line to all; a player's, the sender's name in their
+    // colour and the text running on from it in another; the typed line at 1998's place, its caret after its last
+    // letter.
     const MCGuiHandle<MCGuiChatWindow> chat =
         MCGuiTree::MakeChild<MCGuiChatWindow>(*ScreenWindow(), ChatLeft, ChatTop, ChatWidth, ChatHeight);
     REQUIRE(MCGuiTree::Alive(chat));
@@ -1645,22 +1647,29 @@ TEST_CASE_ISOLATED("game: CLASSIC sets 1998's battle words in the menus' letters
     Rml::Element* const said = WordHolding(*words, Said);
     REQUIRE(said != nullptr);
     std::cout << std::format("  a player's line: {}\n", said->GetInnerRML());
-    CHECK(said->IsClassSet("red"));
     REQUIRE_EQ(said->GetNumChildren(), 2);
-    CHECK(said->GetChild(1)->IsClassSet("white"));
     CHECK(said->GetChild(1)->GetAbsoluteLeft() > said->GetAbsoluteLeft());
+    CHECK(said->GetProperty<Rml::String>("font-family") != said->GetChild(1)->GetProperty<Rml::String>("font-family"));
     Rml::Element* const typed = WordHolding(*words, Typed);
     REQUIRE(typed != nullptr);
-    CHECK(typed->GetLastChild()->IsClassSet("caret"));
     const Rml::Vector2f typedAt = typed->GetAbsoluteOffset(Rml::BoxArea::Border) / unit;
-    CHECK_EQ(static_cast<int>(std::lround(typedAt.x)), input.GlobalX() + TypedLeft + DataLeft);
-    CHECK_EQ(static_cast<int>(std::lround(typedAt.y)), input.GlobalY() + TypedTop + DataUp);
+    CHECK_EQ(static_cast<int>(std::lround(typedAt.x)), input.GlobalX() + TypedLeft);
+    CHECK_EQ(static_cast<int>(std::lround(typedAt.y)), input.GlobalY() + TypedTop);
+    const auto shownCarets = [&words]
+    {
+        Rml::ElementList found;
+        words->Document()->get().GetElementsByClassName(found, "caret");
+        std::erase_if(found, [](Rml::Element* caret) { return !caret->IsVisible(); });
+        return found;
+    };
+
+    REQUIRE_EQ(shownCarets().size(), size_t{1});
+    const Rml::Vector2f caretAt = shownCarets().front()->GetAbsoluteOffset(Rml::BoxArea::Border) / unit;
+    CHECK_EQ(static_cast<int>(std::lround(caretAt.x)), input.GlobalX() + input.CursorX);
     // The caret blinks: none in the phase 1998 drew it in the ground's colour.
     input.CursorVisible = true;
     Frames(1);
-    Rml::Element* const blinked = WordHolding(*words, Typed);
-    REQUIRE(blinked != nullptr);
-    CHECK(!blinked->GetLastChild()->IsClassSet("caret"));
+    CHECK(shownCarets().empty());
     input.CursorVisible = false;
     Frames(1);
 
@@ -1776,7 +1785,32 @@ TEST_CASE_ISOLATED("game: CLASSIC's PAYLOAD list draws 1998's range icons and co
     Rml::ElementList carets;
     words->Document()->get().GetElementsByClassName(carets, "caret");
     std::erase_if(carets, [](Rml::Element* caret) { return !caret->IsVisible(); });
-    CHECK(!carets.empty());
+    REQUIRE(!carets.empty());
+
+    // The chat in 1998's letters (the briefing's, the user's, 9 Dec): the caret where 1998 drew it, as low empty as with
+    // a letter typed; the typed line the briefing box's 3 pixels under its top; the history in from the box's left.
+    const auto topOf = [](Rml::Element& word) { return word.GetProperty<float>("top"); };
+    const auto leftOf = [](Rml::Element& word) { return word.GetProperty<float>("left"); };
+    const float emptyCaretTop = topOf(*carets.front()->GetParentNode());
+    CHECK_EQ(emptyCaretTop, static_cast<float>(MCClassicTokens::ChatBox::CaretTop));
+    input.Text = "a";
+    input.SetCursorPos(1);
+    Frames(1);
+    Rml::Element* const typed = WordElement(*words, "a");
+    REQUIRE(typed != nullptr);
+    CHECK(typed->GetProperty<Rml::String>("font-family").starts_with("mc-"));
+    CHECK_EQ(topOf(*typed), static_cast<float>(MCClassicTokens::ChatBox::TextTop));
+    carets.clear();
+    words->Document()->get().GetElementsByClassName(carets, "caret");
+    std::erase_if(carets, [](Rml::Element* caret) { return !caret->IsVisible(); });
+    REQUIRE(!carets.empty());
+    CHECK_EQ(topOf(*carets.front()->GetParentNode()), emptyCaretTop);
+    chat->AddLine(MCGuiChatWindow::NoticeLine("Over here"));
+    Frames(1);
+    Rml::Element* const line = WordHolding(*words, "Over here");
+    REQUIRE(line != nullptr);
+    CHECK(line->GetProperty<Rml::String>("font-family").starts_with("mc-"));
+    CHECK_EQ(leftOf(*line), static_cast<float>(MCClassicTokens::Campaign::ChatInset));
     GuiSystem().ReleaseText();
     MCGuiTree::Close(*chat);
 }

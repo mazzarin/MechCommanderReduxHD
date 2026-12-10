@@ -1789,7 +1789,14 @@ void MCCampaignClassic::PaintChat(MCPainter& painter) const
 
 void MCCampaignClassic::PaintLights(MCPainter& painter) const
 {
-    // Right of the left column, over the bar's top.
+    // Right of the left column, over the bar's top, on their backing.
+    if (_Lights.empty())
+    {
+        return;
+    }
+
+    painter.Picture(MCClassicTokens::Lights::BackLeft + LeftExtra(), 0, MCClassicTokens::Lights::BackWidth,
+                    MCClassicTokens::Lights::LightHeight, MCClassicTokens::Lights::BackArt);
     MCPainter lights = painter.At(MCClassicTokens::Lights::LightsLeft + LeftExtra(), 0);
     int left = 0;
 
