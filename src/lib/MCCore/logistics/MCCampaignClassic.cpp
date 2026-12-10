@@ -18,6 +18,7 @@
 #include "main/MCLogistics.h"
 #include "main/MCLogisticsShared.h"
 #include "network/MCMultiPlayer.h"
+#include "sprite/MCHdArt.h"
 #include "sound/MCSoundSystem.h"
 #include "ui/MCRmlClassic.h"
 #include "main/MCGameContext.h"
@@ -2147,18 +2148,51 @@ void MCCampaignClassic::PaintBar(MCPainter& painter) const
         painter.Text(TickerLeft, TickerTop, *MedWhiteFont, _Ticker, tickerWidth);
     }
 
+    const bool strip = MCHdArt::Active();
+
+    if (strip)
+    {
+        // The lights first: the strip's feather lies over the last one's metal.
+        PaintLights(painter);
+        PaintBarStrip(painter);
+    }
+
     const std::string points = std::to_string(ResourcePoints);
     MCPainter right = painter.At(_Extra, 0);
     right.Fill(PointsLeft, PointsTop, PointsWidth, BackHeight, Black);
     right.Text(PointsRight - MedWhiteFont->Width(points), FiguresTop, *MedWhiteFont, points);
     right.Fill(ClockLeft, PointsTop, ClockWidth, BackHeight, Black);
-    // The gap between the two boxes: the lights' backing's plain metal, as on every page.
-    const int gapLeft = PointsLeft + PointsWidth;
-    right.Clipped(gapLeft, PointsTop, ClockLeft - gapLeft, BackHeight)
-        .Picture(gapLeft - MCClassicTokens::Lights::PlainLeft, 0, MCClassicTokens::Lights::BackWidth,
-                 MCClassicTokens::Lights::LightHeight, MCClassicTokens::Lights::BackArt);
+
+    if (!strip)
+    {
+        // The gap between the two boxes: the lights' backing's plain metal, as on every page.
+        const int gapLeft = PointsLeft + PointsWidth;
+        right.Clipped(gapLeft, PointsTop, ClockLeft - gapLeft, BackHeight)
+            .Picture(gapLeft - MCClassicTokens::Lights::PlainLeft, 0, MCClassicTokens::Lights::BackWidth,
+                     MCClassicTokens::Lights::LightHeight, MCClassicTokens::Lights::BackArt);
+    }
+
     right.Text(ClockTextLeft, FiguresTop, *MedWhiteFont, MCPort::StrTime());
-    PaintLights(painter);
+
+    if (!strip)
+    {
+        PaintLights(painter);
+    }
+}
+
+void MCCampaignClassic::PaintBarStrip(MCPainter& painter) const
+{
+    using namespace MCClassicTokens::BarStrip;
+    const int left = Left + LeftExtra();
+    const int end = Right + _Extra;
+
+    // Past the art's width (a stage wider than 32:9), the strip again, fading in over its own end.
+    for (int at = left; at < end; at += Width - StripFeather)
+    {
+        painter.Clipped(at, 0, std::min(Width, end - at), Rows).Picture(at, 0, Width, Rows, Art);
+    }
+
+    painter.Picture(RpLeft + _Extra, 0, RpWidth, Rows, RpArt);
 }
 
 MCPainter MCCampaignClassic::PanePainter(std::vector<MCDrawn>& drawn)

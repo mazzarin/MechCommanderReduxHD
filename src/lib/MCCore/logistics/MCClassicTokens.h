@@ -161,7 +161,11 @@ namespace MCClassicTokens
         /// metal, the list's black, INVENTORY INFORMATION's metal, its well's grey right of its words.
         /// </summary>
         inline constexpr std::array<MCPainter::MCBand, 5> PageBands = {
-            {{14, 88, 150, 40}, {88, 102, 150, 40}, {102, 381, 100, 60}, {381, 394, 150, 40}, {394, 480, 182, 20}}};
+            {{14, 88, 150, 40, "../art/wide_lspbk00_14.png", 209},
+             {88, 102, 150, 40, "../art/wide_lspbk00_88.png", 190},
+             {102, 381, 100, 60, "../art/wide_lspbk00_102.png", 193},
+             {381, 394, 150, 40, "../art/wide_lspbk00_381.png", 190},
+             {394, 480, 182, 20, "../art/wide_lspbk00_394.png", 209}}};
     }
 
     /// <summary>A match's players' lights in the bar's row (MCClassicMatch::Lights).</summary>
@@ -186,6 +190,28 @@ namespace MCClassicTokens
         /// speck grown to a blot.
         /// </summary>
         inline constexpr int PlainLeft = 200;
+    }
+
+    /// <summary>
+    /// Port-only (the user's, 9 Dec: "it should be one metal bar all the way across"): with HD art on, the bar from the
+    /// lights' end to its right end is one strip of the menus' brushed metal (tools/upscale/bar_strip.py), under RP's box
+    /// and the clock's, on every page and stage width, not the page's bar widened by repeated slices; its first
+    /// <see cref="StripFeather"/> pixels fade in over the page's own bar, and RP is drawn again on it.
+    /// </summary>
+    namespace BarStrip
+    {
+        inline constexpr std::string_view Art = "../art/bar_metal.png";
+        /// <summary>The most lights a match shows (six players), the strip's left their end less its feather.</summary>
+        inline constexpr int MostLights = 6;
+        inline constexpr int StripFeather = 8;
+        inline constexpr int Left = Lights::LightsLeft + MostLights * Lights::LightWidth - StripFeather;
+        inline constexpr int Width = 1400;
+        inline constexpr int Rows = 15;
+        /// <summary>Where it ends: the bar's right end's last two columns, its bevel, are the page's.</summary>
+        inline constexpr int Right = 638;
+        inline constexpr std::string_view RpArt = "../art/bar_rp.png";
+        inline constexpr int RpLeft = 494;
+        inline constexpr int RpWidth = 26;
     }
 
     /// <summary>
@@ -289,12 +315,13 @@ namespace MCClassicTokens
         /// width): each band's slice, a stretch of the left column alike across (the bar's under the ticker, a header's metal,
         /// a pane's black between its edges), repeated across the extra width.
         /// </summary>
-        inline constexpr std::array<MCPainter::MCBand, 6> Bands = {{{0, 14, 100, 40},
-                                                                    {14, 88, 150, 40},
-                                                                    {88, 102, 150, 40},
-                                                                    {102, 330, 100, 60},
-                                                                    {330, 345, 150, 40},
-                                                                    {345, 480, 100, 60}}};
+        inline constexpr std::array<MCPainter::MCBand, 6> Bands = {
+            {{0, 14, 100, 40},
+             {14, 88, 150, 40, "../art/wide_lsbbk00_14.png", 209},
+             {88, 102, 150, 40, "../art/wide_lsbbk00_88.png", 190},
+             {102, 330, 100, 60, "../art/wide_lsbbk00_102.png", 193},
+             {330, 345, 150, 40, "../art/wide_lsbbk00_330.png", 190},
+             {345, 480, 100, 60, "../art/wide_lsbbk00_345.png", 204}}};
         /// <summary>The page buttons' slice past their words, repeated across the extra width.</summary>
         inline constexpr int ButtonSliceLeft = 170;
         inline constexpr int ButtonSliceWidth = 30;

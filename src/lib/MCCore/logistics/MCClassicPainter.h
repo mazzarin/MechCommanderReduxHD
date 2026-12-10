@@ -104,7 +104,21 @@ public:
         int Bottom = 0;
         int SliceLeft = 0;
         int SliceWidth = 0;
+        /// <summary>
+        /// Port-only (the user's, 9 Dec): with HD art on, the app's picture drawn across the extra width in place of the
+        /// slice repeated (tools/upscale/wide_pieces.py), its materials never repeating: from the slice's left on to
+        /// <see cref="Through"/>, where the slice's stretch of the picture ends at an edge of its art, and as much
+        /// further as the extra width, its first <see cref="PieceFeather"/> pixels fading in over the slice. None: the
+        /// slice repeated, as without HD.
+        /// </summary>
+        std::string_view Piece{};
+        int Through = 0;
     };
+
+    /// <summary>A band's piece's width past its <see cref="MCBand::Through"/> (past the widest stage's extra width; past
+    /// it the piece again), and its left's fade.</summary>
+    static constexpr int PieceExtra = 1100;
+    static constexpr int PieceFeather = 4;
 
     /// <summary>
     /// Port-only: a picture <paramref name="width"/> x <paramref name="height"/> at (<paramref name="x"/>,
@@ -113,6 +127,9 @@ public:
     /// </summary>
     void PictureWidened(int x, int y, int width, int height, std::string_view source, int extra,
                         const MCBand& band) const;
+    /// <summary>Port-only: <see cref="PictureWidened"/> with the band's piece across the extra width.</summary>
+    void PicturePieced(int x, int y, int width, int height, std::string_view source, int extra,
+                       const MCBand& band) const;
     /// <summary>
     /// Port-only: a slice of a picture (a stretch alike across from <see cref="SliceLeft"/>) repeated across
     /// <see cref="Extra"/> pixels, what's right of it moved right as much.

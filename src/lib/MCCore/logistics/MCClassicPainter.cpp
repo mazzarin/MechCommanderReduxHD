@@ -5,6 +5,7 @@
 #include "logistics/MCChatView.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCSoftwareRenderer.h"
+#include "sprite/MCHdArt.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlGameFonts.h"
 #include "ui/MCRmlModel.h"
@@ -205,8 +206,32 @@ void MCPainter::Picture(int x, int y, int width, int height, std::string_view so
 void MCPainter::PictureWidened(int x, int y, int width, int height, std::string_view source, int extra,
                                const MCBand& band) const
 {
+    if (!band.Piece.empty() && extra > 0 && MCHdArt::Active())
+    {
+        PicturePieced(x, y, width, height, source, extra, band);
+        return;
+    }
+
     const MCStretch stretch{.SliceLeft = band.SliceLeft, .SliceWidth = band.SliceWidth, .Extra = extra};
     PictureStretched(x, y, width, height, source, band.Top, band.Bottom, {&stretch, 1});
+}
+
+void MCPainter::PicturePieced(int x, int y, int width, int height, std::string_view source, int extra,
+                              const MCBand& band) const
+{
+    // The picture left of the slice and the slice's first pixels the piece fades in over, the picture from the end of
+    // the slice's stretch on moved by the extra width, the piece between (again past its width).
+    const int rows = band.Bottom - band.Top;
+    const int pieceWidth = band.Through - band.SliceLeft + PieceExtra;
+    const int end = band.Through + extra;
+    Clipped(x, y + band.Top, band.SliceLeft + PieceFeather, rows).Picture(x, y, width, height, source);
+    Clipped(x + end, y + band.Top, width - band.Through, rows).Picture(x + extra, y, width, height, source);
+
+    for (int at = band.SliceLeft; at < end; at += pieceWidth - PieceFeather)
+    {
+        Clipped(x + at, y + band.Top, std::min(pieceWidth, end - at), rows)
+            .Picture(x + at, y + band.Top, pieceWidth, rows, band.Piece);
+    }
 }
 
 void MCPainter::PictureStretched(int x, int y, int width, int height, std::string_view source, int top, int bottom,
