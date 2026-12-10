@@ -47,6 +47,12 @@ public:
     void Mouse(int kind, int x, int y, int button);
     /// <summary>The held arrows' 200 ms repeats.</summary>
     void Frame();
+    /// <summary>
+    /// Port-only (co-op in CLASSIC): a co-op seat's lists replaced under the page (an order's answer, the host's seat
+    /// sent): what was held let go, the pick found again by what it was (MCPlanningActions::Find), the inventory shown
+    /// again where it was scrolled.
+    /// </summary>
+    void CatchUp();
 
     /// <summary>
     /// Port-only: whether a knob, the force's column or a weapon list's holds the mouse's press (the mouse kept in the
@@ -221,5 +227,10 @@ private:
     std::weak_ptr<MCLogMech> _GrabbedList;
     int _GrabbedTop = 0;
     uint64_t _RepeatAt = 0;
+    /// <summary>MCPlanningActions::Replaced as the lists were last shown, and the pick as it was then.</summary>
+    uint64_t _Replaced = 0;
+    std::optional<MCPlanningActions::MCUnitKey> _PickedKey;
+    /// <summary>The 'Mech whose knob is held, as it was (the host's own seat is replaced while a knob is dragged).</summary>
+    std::optional<MCPlanningActions::MCUnitKey> _KnobKey;
     int _MouseY = 0;
 };

@@ -35,6 +35,7 @@
 #include "linkup/MCFidpGroup.h"
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCCampaignClassic.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopOrders.h"
@@ -1715,6 +1716,7 @@ namespace
     constexpr std::string_view CoopPlayOption = "coop-play";
     /// <summary>Each co-op two-game test's port.</summary>
     constexpr std::string_view CoopLoadPort = "29055";
+    constexpr std::string_view CoopClassicLoadPort = "29292";
     constexpr std::string_view CoopScriptedPort = "29056";
     constexpr std::string_view CoopLossyPort = "29057";
     constexpr std::string_view CoopSeatsPort = "29058";
@@ -1926,6 +1928,9 @@ namespace
     {
         MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); }, frame);
         MCCampaignScreen& screen = MCRemadeTest::CampaignScreen(MCCampaignScreen::MCTab::Briefing);
+        // Port-only (co-op in CLASSIC): the planning in the style INTERFACE STYLE picks, a co-op campaign's too.
+        CHECK_EQ(screen.DocumentPath() == MCCampaignClassic::Document,
+                 MCTestGame::BootOptions.MenusStyle == MCInterfaceStyle::Classic);
 
         if (!bought.empty())
         {
@@ -2163,12 +2168,14 @@ namespace
         Pilots,
         /// <summary>Port-only ("In the mission"): 1-1 paused, marked, resumed, struck from the pool, then aborted (PlayTogetherAsHost).</summary>
         Together,
+        /// <summary>Port-only (co-op in CLASSIC): <see cref="Load"/> with both games' INTERFACE STYLE CLASSIC.</summary>
+        ClassicLoad,
     };
 
-    constexpr std::array<std::string_view, 19> CoopPlayNames{
-        "load",     "scripted",  "lossy",      "seats",       "orders",  "newer",      "fielded",
-        "campaign", "host-drop", "resend",     "destruction", "revive",  "difficulty", "screens",
-        "big-save", "beside",    "digest-hit", "pilots",      "together"};
+    constexpr std::array<std::string_view, 20> CoopPlayNames{
+        "load",     "scripted",  "lossy",      "seats",       "orders",   "newer",       "fielded",
+        "campaign", "host-drop", "resend",     "destruction", "revive",   "difficulty",  "screens",
+        "big-save", "beside",    "digest-hit", "pilots",      "together", "classic-load"};
 
     std::string_view NameOf(MCCoopPlay play)
     {
@@ -4228,18 +4235,28 @@ namespace
     }
 
     /// <summary>
-    /// A co-op guest's move on its screen (<paramref name="move"/>): one order sent, nothing done here; then the host's
-    /// answer, <paramref name="expected"/>, taken by the screen (its lists filled again).
+    /// A co-op guest's move on its screen (<paramref name="move"/>): shown here at once (<paramref name="shown"/>, checked
+    /// before any answer), one order sent (a knob's within the frames after); then the host's answer,
+    /// <paramref name="expected"/>, taken by the screen (its lists filled again).
     /// </summary>
-    void Ordered(std::string_view what, const std::function<void()>& move, MCCoopAnswer expected = MCCoopAnswer::Done)
+    void Ordered(std::string_view what, const std::function<void()>& move, MCCoopAnswer expected = MCCoopAnswer::Done,
+                 const std::function<void()>& shown = {})
     {
         const MCTest::Scope scope(what);
         MCCoopSession& session = CoopSessionHeld();
         const uint16_t sent = session.OrdersSent;
+        const uint16_t answered = session.OrdersAnswered;
         move();
+
+        if (shown)
+        {
+            CHECK_EQ(session.OrdersAnswered, answered);
+            shown();
+        }
+
+        MCTwoGames::PlayTo(what, [&session, sent]
+                           { return session.OrdersSent != sent && session.OrdersAnswered == session.OrdersSent; });
         CHECK_EQ(session.OrdersSent, static_cast<uint16_t>(sent + 1));
-        CHECK(MCPlanningActions::Waiting());
-        MCTwoGames::PlayTo(what, [&session] { return session.OrdersAnswered == session.OrdersSent; });
         CHECK_EQ(session.LastAnswer, expected);
         MCTwoGames::PacedFrame();
         MCTwoGames::PacedFrame();
@@ -4359,7 +4376,8 @@ namespace
         REQUIRE(MCMechBay::StructureDamaged(LabMech(tabs)));
         REQUIRE(MCMechBay::ItemsDamaged(LabMech(tabs)));
 
-        // The armour slider dragged: one order, its thing waiting; the drag's last place the next once it's answered.
+        // The armour slider dragged (the user's, 9 Dec: "show it now"): shown at once, nothing waiting, the drag's places
+        // sent as one order (its last).
         const int32_t pointsBefore = ResourcePoints;
         const int32_t armourBefore = MCMechBay::Points(LabMech(tabs).Armor, false);
         const int32_t knob = MCMechBay::KnobAt(LabMech(tabs), MCKnob::Armor);
@@ -4367,13 +4385,13 @@ namespace
         REQUIRE(halfway > knob + 1);
         const uint16_t sent = session.OrdersSent;
         tabs.MoveSlider(MCKnob::Armor, halfway - 1);
-        CHECK(MCPlanningActions::Waiting());
-        CHECK_EQ(tabs.Rows().front().What, std::string(PendingWords));
-        CHECK(!tabs.Rows().front().CanRepair);
+        CHECK(ResourcePoints < pointsBefore);
+        CHECK(tabs.Rows().front().What != PendingWords);
         tabs.MoveSlider(MCKnob::Armor, halfway);
-        CHECK_EQ(session.OrdersSent, static_cast<uint16_t>(sent + 1));
+        CHECK(std::abs(MCMechBay::KnobAt(LabMech(tabs), MCKnob::Armor) - halfway) <= KnobRounding);
+        CHECK_EQ(session.OrdersSent, sent);
         MCTwoGames::PlayTo("the slider's last place", [&session, sent]
-                           { return session.OrdersSent == sent + 2 && session.OrdersAnswered == session.OrdersSent; });
+                           { return session.OrdersSent == sent + 1 && session.OrdersAnswered == session.OrdersSent; });
         MCTwoGames::PacedFrame();
         CHECK(std::abs(MCMechBay::KnobAt(LabMech(tabs), MCKnob::Armor) - halfway) <= KnobRounding);
         CHECK(tabs.Rows().front().What != PendingWords);
@@ -4431,15 +4449,13 @@ namespace
         const std::string partName = MasterComponentList[masterID].Name;
         const int32_t each = MasterComponentList[masterID].ResourcePoints;
         const int32_t points = ResourcePoints;
-        Ordered("parts bought",
-                [&]
-                {
-                    Deal(tabs, MCPlace::Store, StorePartRow(masterID), copies);
-                    CHECK_EQ(ResourcePoints, points);
-                    CHECK_EQ(tabs.StoreGoods()[StorePartRow(masterID)].Why, std::string(PendingWords));
-                    tabs.PressDeal();
-                    CHECK(!tabs.DealOpen());
-                });
+        Ordered(
+            "parts bought", [&] { Deal(tabs, MCPlace::Store, StorePartRow(masterID), copies); }, MCCoopAnswer::Done,
+            [&]
+            {
+                CHECK_EQ(ResourcePoints, points - copies * each);
+                CHECK(tabs.StoreGoods()[StorePartRow(masterID)].Why.empty());
+            });
         CHECK_EQ(ResourcePoints, points - copies * each);
         CHECK(tabs.StoreGoods()[StorePartRow(masterID)].Why.empty());
         const std::shared_ptr<MCLogInventoryItem> spare = SparePart(masterID);
@@ -5391,6 +5407,11 @@ namespace
             MCTestGame::BootOptions.WindowHeight = TogetherWindowHeight;
         }
 
+        if (play == MCCoopPlay::ClassicLoad)
+        {
+            MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+        }
+
         REQUIRE(MCTestGame::StartLogistics());
         MCTestGuest::OpenLan();
         MCTwoGames::PlayTo("the host's room",
@@ -5537,7 +5558,7 @@ namespace
             return;
         }
 
-        if (play == MCCoopPlay::Load)
+        if (play == MCCoopPlay::Load || play == MCCoopPlay::ClassicLoad)
         {
             return;
         }
@@ -5672,6 +5693,11 @@ namespace
         {
             MCTestGame::BootOptions.WindowWidth = TogetherWindowWidth;
             MCTestGame::BootOptions.WindowHeight = TogetherWindowHeight;
+        }
+
+        if (play == MCCoopPlay::ClassicLoad)
+        {
+            MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
         }
 
         REQUIRE(MCTestGame::StartLogistics());
@@ -5971,7 +5997,7 @@ namespace
         {
             guestAsked = PlayFocusAsHost(folder.Path(), play, guest, ann);
         }
-        else if (play != MCCoopPlay::Load && play != MCCoopPlay::Pilots)
+        else if (play != MCCoopPlay::Load && play != MCCoopPlay::ClassicLoad && play != MCCoopPlay::Pilots)
         {
             if (play == MCCoopPlay::Lossy)
             {
@@ -6052,6 +6078,16 @@ TEST_CASE_ISOLATED(
     "game: two games load a campaign mission in co-op, the mission's units under the computer commanders")
 {
     PlayCoop(CoopLoadPort, MCCoopPlay::Load);
+}
+
+/// <summary>
+/// Port-only (co-op in CLASSIC; SPEC-coop.md: every co-op screen in both styles): as the load test before, with both
+/// games' INTERFACE STYLE CLASSIC: the co-op campaign's planning opens release 12's pages on both, the players' one
+/// pool dropped through them, and the mission loads alike.
+/// </summary>
+TEST_CASE_ISOLATED("game: two games load a campaign mission in co-op through CLASSIC's pages")
+{
+    PlayCoop(CoopClassicLoadPort, MCCoopPlay::ClassicLoad);
 }
 
 /// <summary>
@@ -6154,12 +6190,12 @@ TEST_CASE_ISOLATED("game: co-op campaign: a guest's purchases and pilots go thro
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a co-op guest's planning screens act through
-/// the host, each move one order (the screen's own calls on its seat as single player's), its thing waiting meanwhile:
-/// under its open 'MECH BAY the seat replaced by the host (points, damage) keeps the pick; a repair slider dragged (its
-/// last place sent after the answer), REPAIR ALL, REFIT ALL (its window's REFIT the order), REPAIR FORCE and REFIT FORCE;
-/// two parts bought (pressed again while out, nothing sent) and one sold; a 'Mech bought and into the force, a
+/// the host, each move one order (the screen's own calls on its seat as single player's), shown at once (the user's, 9
+/// Dec: "show it now"), nothing waiting: under its open 'MECH BAY the seat replaced by the host (points, damage) keeps
+/// the pick; a repair slider dragged (its places one order, its last), REPAIR ALL, REFIT ALL (its window's REFIT the
+/// order), REPAIR FORCE and REFIT FORCE; two parts bought (paid for before the answer) and one sold; a 'Mech bought and into the force, a
 /// MechWarrior moved into it, another boarded, one out, a part taken out and fitted again, the 'Mech out and sold, a
-/// MechWarrior dismissed. A buy the host refuses (the guest's view behind) says so in a sentence naming the part. The
+/// MechWarrior dismissed. A buy the host refuses (the guest's view behind) is undone and says so in a sentence naming the part. The
 /// host's own buy is done at once. Both games hold the same save at the end, byte for byte.
 /// </summary>
 TEST_CASE_ISOLATED("game: a co-op guest's planning screens act through the host, each move waiting on its answer")

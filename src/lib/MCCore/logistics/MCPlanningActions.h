@@ -3,9 +3,11 @@
 // remade PURCHASING and 'MECH BAY (logistics/MCLogisticsTabs) and the CLASSIC ones call, by MCStore's and MCMechBay's own
 // names and arguments. Outside a co-op campaign's planning, and on its host, each is theirs, straight through: single
 // player and matches unchanged, and the host's own actions done at once, its seat's state sent to the guests once the
-// frame's actions are done, at most every quarter second while it keeps changing (Tend). On a co-op guest the seat is the host's to change: an action goes to it as an order
-// (logistics/MCCoopOrders), done nowhere here, and its answer comes with the seat's state, which replaces the seat's
-// lists (and the shop's) under the screen; until then the seat takes no other action (Waiting). A pick-up (Assign,
+// frame's actions are done, at most every quarter second while it keeps changing (Tend). On a co-op guest the seat is the
+// host's to change: an action goes to it as an order (logistics/MCCoopOrders) and is shown here at once (the user's, 9
+// Dec: "show it now"), as single player's; its answer comes with the seat's state, which replaces the seat's lists (and
+// the shop's) under the screen, the orders still out done again on it (Reconcile), a refusal undone so and said
+// (TakeAnswer). Orders go one after another, none waiting on the last's answer. A pick-up (Assign,
 // TakeOut) is the screen's own, done here and never sent: its put-down (Board, FirePilot, ToSpares) sends the one order
 // the two make, its putting back (Unassign, PutBack) none. The drop (MCDeploy) is each game's own, told to the others by
 // its deploy messages: it has no orders, and OutOfDrop is done here everywhere. Read-only queries (SalePrice, KnobsOf,
@@ -36,9 +38,9 @@ namespace MCPlanningActions
     /// <summary>Why an action wasn't done here.</summary>
     enum class MCAway : uint8_t
     {
-        /// <summary>A co-op guest's: sent to the host as an order, its answer to come (<see cref="Waiting"/> until then).</summary>
+        /// <summary>A co-op guest's: sent to the host as an order and not done here (none now: every order is shown at once).</summary>
         Sent,
-        /// <summary>A co-op guest's: an order of its seat is still out; nothing done or sent.</summary>
+        /// <summary>A co-op guest's: refused while an order was out (none now: orders go one after another).</summary>
         Waiting,
         /// <summary>A co-op guest's: the thing isn't in its seat's lists (nothing to name in an order); nothing done or sent.</summary>
         NotHeld,
@@ -56,7 +58,16 @@ namespace MCPlanningActions
     /// </summary>
     bool Repairs();
 
-    /// <summary>Whether a co-op guest's order is out, its answer not come: its seat takes no other action.</summary>
+    /// <summary>
+    /// Port-only (the user's, 9 Dec): the screen this frame holds something a seat state mustn't be swapped under (a
+    /// deal's window, a carried thing, a knob held): a co-op guest's own seat state waits for the first frame with none
+    /// (MCCoopSession's held states, taken by <see cref="Tend"/>).
+    /// </summary>
+    void Busy();
+    /// <summary>Whether the screen held something this frame or the last (<see cref="Busy"/>).</summary>
+    bool Holding();
+
+    /// <summary>Whether a co-op guest's order is out, its answer not come (its seat still takes more).</summary>
     bool Waiting();
 
     /// <summary>
@@ -91,10 +102,18 @@ namespace MCPlanningActions
         std::string Sentence;
     };
 
-    /// <summary>The answer to this game's last order, once, as it comes; none before (or with none out).</summary>
+    /// <summary>This game's next refused order, once, as its answer comes, oldest first; none with none refused.</summary>
     std::optional<MCAnswered> TakeAnswer();
 
-    /// <summary>The thing the order out is on, as a screen names it (a unit's file, a MechWarrior's callsign, a part's name); empty with none out.</summary>
+    /// <summary>
+    /// A co-op guest's own seat just replaced by the host's state answering its order <paramref name="order"/> (0: none,
+    /// the host's own change), <paramref name="answer"/>: that order no longer out (a refusal kept for
+    /// <see cref="TakeAnswer"/>), and the orders still out done again on the seat (MCCoopOrders::Apply), as shown.
+    /// </summary>
+    /// <param name="replaced">Whether the seat was replaced (else the orders still out stand as shown, not done again).</param>
+    void Reconcile(uint16_t order, MCCoopAnswer answer, bool replaced = true);
+
+    /// <summary>The thing the oldest order out is on, as a screen names it (a unit's file, a MechWarrior's callsign, a part's name); empty with none out.</summary>
     std::string WaitingOn();
 
     // ---- MCStore's (logistics/MCStore.h): a guest's, an order each ----

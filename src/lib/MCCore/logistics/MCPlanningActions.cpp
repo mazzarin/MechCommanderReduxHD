@@ -18,6 +18,8 @@
 #include "network/MCMultiPlayer.h"
 #include "object/MCMasterComponent.h"
 
+#include <algorithm>
+#include <deque>
 #include <format>
 #include <limits>
 #include <type_traits>
@@ -39,8 +41,23 @@ namespace
         int64_t Cost = 0;
     };
 
-    /// <summary>This game's order out (a co-op guest's), until its answer is taken (TakeAnswer).</summary>
-    std::optional<MCOut> TheOut;
+    /// <summary>
+    /// This game's orders out (a co-op guest's), oldest first, each shown here at once: until its answer comes they're
+    /// done again on each seat state the host sends (Reconcile).
+    /// </summary>
+    std::deque<MCOut> TheOut;
+    /// <summary>
+    /// A guest's repair knob moved and shown, its order not yet sent: a drag moves it every frame, so its last place
+    /// goes at most every <c>OwnSeatGap</c> (Tend), and before any other order (Send).
+    /// </summary>
+    std::optional<MCOut> TheKnobWanted;
+    /// <summary>When a guest's knob order last went (SDL_GetTicks); none yet.</summary>
+    std::optional<uint64_t> TheKnobSent;
+    /// <summary>Whether a screen said it holds something (Busy) this frame, and the last.</summary>
+    bool TheBusy = false;
+    bool TheWasBusy = false;
+    /// <summary>The refusals answered and not yet taken (TakeAnswer), oldest first.</summary>
+    std::deque<MCPlanningActions::MCAnswered> TheAnswers;
     /// <summary>
     /// A pick-up held (Assign, TakeOut): a guest's, its order begun (the MechWarrior's spare place and callsign; the
     /// 'Mech's place and file, the part and copy), for its put-down to send.
@@ -113,22 +130,56 @@ namespace
     }
 
     /// <summary>
+    /// <paramref name="warrior"/> aboard <paramref name="mech"/> as the 'MECH BAY's drag does it: one aboard back to the
+    /// spares first, then the pick-up's Assign and the put-down's Board.
+    /// </summary>
+    void BoardPilotHere(MCLogWarrior& warrior, MCLogMech& mech)
+    {
+        const MCLogistics& logistics = *GlobalLog();
+
+        if (mech.PilotIndex >= 0 && MCMechBay::PilotOut(mech) != nullptr)
+        {
+            logistics.NumberPilots();
+        }
+
+        MCMechBay::Assign(warrior);
+        MCMechBay::Board(warrior, mech, mech.SlotIndex);
+        logistics.NumberPilots();
+    }
+
+    /// <summary>
     /// A guest's order sent to the host, numbered, kept as out with its things' names (<paramref name="thing"/>,
     /// <paramref name="other"/>) and price (<paramref name="cost"/>) until its answer.
     /// </summary>
-    std::unexpected<MCAway> Send(MCCoopOrder order, std::string thing, std::string other = {}, int64_t cost = 0)
+    void SendNow(MCCoopOrder order, std::string thing, std::string other = {}, int64_t cost = 0)
     {
         MCCoopSession& session = *Planning();
         session.SendOrder(order);
         order.Number = session.OrdersSent;
         SDL_Log("Planning: order %u (operation %u on %s) sent to the co-op host", order.Number,
                 static_cast<uint32_t>(order.Op), thing.c_str());
-        TheOut = MCOut{.Number = order.Number,
-                       .Order = std::move(order),
-                       .Thing = std::move(thing),
-                       .Other = std::move(other),
-                       .Cost = cost};
-        return std::unexpected(MCAway::Sent);
+        TheOut.push_back(MCOut{.Number = order.Number,
+                               .Order = std::move(order),
+                               .Thing = std::move(thing),
+                               .Other = std::move(other),
+                               .Cost = cost});
+    }
+
+    /// <summary>The knob's last place waiting (<c>TheKnobWanted</c>) sent now.</summary>
+    void SendKnob()
+    {
+        if (std::optional<MCOut> knob = std::exchange(TheKnobWanted, std::nullopt); knob.has_value())
+        {
+            SendNow(std::move(knob->Order), std::move(knob->Thing));
+            TheKnobSent = SDL_GetTicks();
+        }
+    }
+
+    /// <summary>A guest's order sent as <see cref="SendNow"/>, after the knob's last place if one waits.</summary>
+    void Send(MCCoopOrder order, std::string thing, std::string other = {}, int64_t cost = 0)
+    {
+        SendKnob();
+        SendNow(std::move(order), std::move(thing), std::move(other), cost);
     }
 
     /// <summary>A guest's action on a thing its seat's lists don't hold: nothing sent (logged).</summary>
@@ -137,12 +188,6 @@ namespace
         SDL_Log("Planning: %.*s of %.*s not sent to the co-op host: this seat's lists don't hold it",
                 static_cast<int>(action.size()), action.data(), static_cast<int>(thing.size()), thing.data());
         return std::unexpected(MCAway::NotHeld);
-    }
-
-    /// <summary>Why a guest's action can't go now: an order of its seat out; none when it can.</summary>
-    std::optional<std::unexpected<MCAway>> Held()
-    {
-        return MCPlanningActions::Waiting() ? std::optional(std::unexpected(MCAway::Waiting)) : std::nullopt;
     }
 
     /// <summary>
@@ -366,19 +411,45 @@ uint64_t MCPlanningActions::Replaced()
     return MCCoopCompany::ImagesRead();
 }
 
+void MCPlanningActions::Busy()
+{
+    TheBusy = true;
+}
+
+bool MCPlanningActions::Holding()
+{
+    return TheBusy || TheWasBusy;
+}
+
 void MCPlanningActions::Tend()
 {
     const MCOptionalRef<MCCoopSession> session = Planning();
+    TheWasBusy = std::exchange(TheBusy, false);
+
+    // A guest's own seat states held under the player's hand, taken on the first frame it holds nothing.
+    if (session.has_value() && !TheWasBusy)
+    {
+        session->get().TakeHeldSeatStates();
+    }
 
     // Outside a co-op planning nothing is out, held or to send.
     if (!session.has_value())
     {
-        TheOut.reset();
+        TheOut.clear();
+        TheAnswers.clear();
+        TheKnobWanted.reset();
+        TheKnobSent.reset();
         TheLift.reset();
         TheLiftHeld = false;
         TheOwnSeatChanged = false;
         TheOwnSeatSent.reset();
         return;
+    }
+
+    // A guest's knob dragged: its last place sent at most every OwnSeatGap.
+    if (TheKnobWanted.has_value() && (!TheKnobSent.has_value() || SDL_GetTicks() - *TheKnobSent >= OwnSeatGap))
+    {
+        SendKnob();
     }
 
     if (TheOwnSeatSent.has_value() && SDL_GetTicks() - *TheOwnSeatSent < OwnSeatGap)
@@ -393,7 +464,8 @@ void MCPlanningActions::SendOwnSeat()
 {
     const MCOptionalRef<MCCoopSession> session = Planning();
 
-    if (!session.has_value() || !TheOwnSeatChanged || TheLiftHeld || !session->get().Hosting)
+    // Nor under the host's hand: its lists are replaced as the seat is read back (a deal's window, a carry, a knob).
+    if (!session.has_value() || !TheOwnSeatChanged || TheLiftHeld || Holding() || !session->get().Hosting)
     {
         return;
     }
@@ -405,225 +477,225 @@ void MCPlanningActions::SendOwnSeat()
 
 std::optional<MCPlanningActions::MCAnswered> MCPlanningActions::TakeAnswer()
 {
-    const MCOptionalRef<MCCoopSession> session = Planning();
-
-    if (!TheOut.has_value() || !session.has_value() || session->get().OrdersAnswered != TheOut->Number)
+    if (TheAnswers.empty())
     {
         return std::nullopt;
     }
 
-    const MCCoopAnswer answer = session->get().LastAnswer;
-    MCAnswered answered{.Order = TheOut->Order,
-                        .Answer = answer,
-                        .Sentence = answer == MCCoopAnswer::Done ? std::string() : Sentence(*TheOut, answer)};
-    TheOut.reset();
+    MCAnswered answered = std::move(TheAnswers.front());
+    TheAnswers.pop_front();
     return answered;
+}
+
+void MCPlanningActions::Reconcile(uint16_t order, MCCoopAnswer answer, bool replaced)
+{
+    // The answered order (and any before it, whose answers this game missed) no longer out; a refusal's sentence kept.
+    if (order != 0 && std::ranges::any_of(TheOut, [order](const MCOut& out) { return out.Number == order; }))
+    {
+        while (!TheOut.empty())
+        {
+            const MCOut out = std::move(TheOut.front());
+            TheOut.pop_front();
+
+            if (out.Number == order)
+            {
+                if (answer != MCCoopAnswer::Done)
+                {
+                    TheAnswers.push_back(
+                        MCAnswered{.Order = out.Order, .Answer = answer, .Sentence = Sentence(out, answer)});
+                }
+
+                break;
+            }
+        }
+    }
+
+    if (!replaced)
+    {
+        return;
+    }
+
+    // The orders still out shown again on the host's seat, as the host will do them.
+    for (const MCOut& out : TheOut)
+    {
+        if (const MCCoopAnswer again = MCCoopOrders::Apply(out.Order); again != MCCoopAnswer::Done)
+        {
+            SDL_Log("Planning: order %u (operation %u) not shown again on the host's seat: answer %u", out.Number,
+                    static_cast<uint32_t>(out.Order.Op), static_cast<uint32_t>(again));
+        }
+    }
+
+    // A knob's place not yet sent, too.
+    if (TheKnobWanted.has_value())
+    {
+        MCCoopOrders::Apply(TheKnobWanted->Order);
+    }
 }
 
 std::string MCPlanningActions::WaitingOn()
 {
-    return Waiting() && TheOut.has_value() ? TheOut->Thing : std::string();
+    return TheOut.empty() ? std::string() : TheOut.front().Thing;
 }
 
 // MCStore's
 
 MCPlanningActions::MCActed<void> MCPlanningActions::BuyMechs(MCPurMech& purMech, int32_t quantity, int32_t each)
 {
-    if (!Guest())
+    if (Guest())
     {
-        MCStore::BuyMechs(purMech, quantity, each);
-        Changed();
-        return {};
+        const std::optional<int16_t> row = RowOf(GlobalLog()->PurMechList->Mechs, purMech);
+        const bool shown = purMech.CurVariant >= 0 &&
+                           static_cast<size_t>(purMech.CurVariant) < purMech.Variants.size() &&
+                           purMech.Variants[static_cast<size_t>(purMech.CurVariant)] != nullptr;
+
+        if (!row.has_value() || !shown)
+        {
+            return NotHeld("a buy", "a store 'Mech");
+        }
+
+        const MCPurMechData& data = *purMech.Variants[static_cast<size_t>(purMech.CurVariant)];
+        Send(MCCoopOrder{.Op = MCCoopOp::BuyMechs,
+                         .Index = *row,
+                         .Other = static_cast<int16_t>(purMech.CurVariant),
+                         .Count = static_cast<int16_t>(quantity),
+                         .Name = data.FileName},
+             data.Name, {}, static_cast<int64_t>(each) * quantity);
     }
 
-    if (const auto held = Held(); held.has_value())
-    {
-        return *held;
-    }
-
-    const std::optional<int16_t> row = RowOf(GlobalLog()->PurMechList->Mechs, purMech);
-    const bool shown = purMech.CurVariant >= 0 && static_cast<size_t>(purMech.CurVariant) < purMech.Variants.size() &&
-                       purMech.Variants[static_cast<size_t>(purMech.CurVariant)] != nullptr;
-
-    if (!row.has_value() || !shown)
-    {
-        return NotHeld("a buy", "a store 'Mech");
-    }
-
-    const MCPurMechData& data = *purMech.Variants[static_cast<size_t>(purMech.CurVariant)];
-    return Send(MCCoopOrder{.Op = MCCoopOp::BuyMechs,
-                            .Index = *row,
-                            .Other = static_cast<int16_t>(purMech.CurVariant),
-                            .Count = static_cast<int16_t>(quantity),
-                            .Name = data.FileName},
-                data.Name, {}, static_cast<int64_t>(each) * quantity);
+    MCStore::BuyMechs(purMech, quantity, each);
+    Changed();
+    return {};
 }
 
 MCPlanningActions::MCActed<void> MCPlanningActions::HirePilot(MCPurPilotData& pilot, int32_t cost)
 {
-    if (!Guest())
+    if (Guest())
     {
-        MCStore::HirePilot(pilot, cost);
-        Changed();
-        return {};
+        const std::optional<int16_t> row = RowOf(GlobalLog()->PurPilotList->Pilots, pilot);
+
+        if (!row.has_value())
+        {
+            return NotHeld("a hire", pilot.Callsign);
+        }
+
+        Send(MCCoopOrder{.Op = MCCoopOp::HirePilot, .Index = *row, .Name = pilot.FileName}, pilot.Callsign, {}, cost);
     }
 
-    if (const auto held = Held(); held.has_value())
-    {
-        return *held;
-    }
-
-    const std::optional<int16_t> row = RowOf(GlobalLog()->PurPilotList->Pilots, pilot);
-
-    if (!row.has_value())
-    {
-        return NotHeld("a hire", pilot.Callsign);
-    }
-
-    return Send(MCCoopOrder{.Op = MCCoopOp::HirePilot, .Index = *row, .Name = pilot.FileName}, pilot.Callsign, {},
-                cost);
+    MCStore::HirePilot(pilot, cost);
+    Changed();
+    return {};
 }
 
 MCPlanningActions::MCActed<MCStore::MCPartRow> MCPlanningActions::BuyParts(MCLogInventoryItem& part, int32_t quantity,
                                                                            int32_t each,
                                                                            std::shared_ptr<MCLogInventoryItem>& spare)
 {
-    if (!Guest())
+    if (Guest())
     {
-        const MCStore::MCPartRow row = MCStore::BuyParts(part, quantity, each, spare);
-        Changed();
-        return row;
+        Send(MCCoopOrder{.Op = MCCoopOp::BuyParts, .Index = part.MasterID, .Count = static_cast<int16_t>(quantity)},
+             MasterComponentList[part.MasterID].Name, {}, static_cast<int64_t>(each) * quantity);
     }
 
-    if (const auto held = Held(); held.has_value())
-    {
-        return *held;
-    }
-
-    return Send(MCCoopOrder{.Op = MCCoopOp::BuyParts, .Index = part.MasterID, .Count = static_cast<int16_t>(quantity)},
-                MasterComponentList[part.MasterID].Name, {}, static_cast<int64_t>(each) * quantity);
+    const MCStore::MCPartRow row = MCStore::BuyParts(part, quantity, each, spare);
+    Changed();
+    return row;
 }
 
 MCPlanningActions::MCActed<void> MCPlanningActions::BuyVehicles(MCPurVehicle& purVehicle, int32_t quantity,
                                                                 int32_t each)
 {
-    if (!Guest())
+    if (Guest())
     {
-        MCStore::BuyVehicles(purVehicle, quantity, each);
-        Changed();
-        return {};
+        const std::optional<int16_t> row = RowOf(GlobalLog()->PurVehicleList->Vehicles, purVehicle);
+
+        if (!row.has_value() || purVehicle.Data == nullptr)
+        {
+            return NotHeld("a buy", "a store vehicle");
+        }
+
+        Send(MCCoopOrder{.Op = MCCoopOp::BuyVehicles,
+                         .Index = *row,
+                         .Count = static_cast<int16_t>(quantity),
+                         .Name = purVehicle.Data->FileName},
+             purVehicle.Data->Name, {}, static_cast<int64_t>(each) * quantity);
     }
 
-    if (const auto held = Held(); held.has_value())
-    {
-        return *held;
-    }
-
-    const std::optional<int16_t> row = RowOf(GlobalLog()->PurVehicleList->Vehicles, purVehicle);
-
-    if (!row.has_value() || purVehicle.Data == nullptr)
-    {
-        return NotHeld("a buy", "a store vehicle");
-    }
-
-    return Send(MCCoopOrder{.Op = MCCoopOp::BuyVehicles,
-                            .Index = *row,
-                            .Count = static_cast<int16_t>(quantity),
-                            .Name = purVehicle.Data->FileName},
-                purVehicle.Data->Name, {}, static_cast<int64_t>(each) * quantity);
+    MCStore::BuyVehicles(purVehicle, quantity, each);
+    Changed();
+    return {};
 }
 
 MCPlanningActions::MCActed<void> MCPlanningActions::SellMech(MCLogMech& sold, int32_t price)
 {
-    if (!Guest())
+    if (Guest())
     {
-        MCStore::SellMech(sold, price);
-        Changed();
-        return {};
+        const std::optional<int16_t> row = RowOf(GlobalLog()->MechList->Mechs, sold);
+
+        if (!row.has_value())
+        {
+            return NotHeld("a sale", sold.FileName);
+        }
+
+        Send(MCCoopOrder{.Op = MCCoopOp::SellMech, .Index = *row, .Name = sold.FileName}, sold.FileName);
     }
 
-    if (const auto held = Held(); held.has_value())
-    {
-        return *held;
-    }
-
-    const std::optional<int16_t> row = RowOf(GlobalLog()->MechList->Mechs, sold);
-
-    if (!row.has_value())
-    {
-        return NotHeld("a sale", sold.FileName);
-    }
-
-    return Send(MCCoopOrder{.Op = MCCoopOp::SellMech, .Index = *row, .Name = sold.FileName}, sold.FileName);
+    MCStore::SellMech(sold, price);
+    Changed();
+    return {};
 }
 
 MCPlanningActions::MCActed<void> MCPlanningActions::FirePilot(MCLogWarrior& warrior, int32_t price)
 {
     TheLiftHeld = false;
 
-    if (!Guest())
+    if (Guest())
     {
-        MCStore::FirePilot(warrior, price);
-        Changed();
-        return {};
+        const std::optional<int16_t> row = SpareRow(warrior);
+        TheLift.reset();
+
+        if (!row.has_value())
+        {
+            return NotHeld("a dismissal", warrior.Callsign);
+        }
+
+        Send(MCCoopOrder{.Op = MCCoopOp::FirePilot, .Index = *row, .Name = warrior.Callsign}, warrior.Callsign);
     }
 
-    if (const auto held = Held(); held.has_value())
-    {
-        return *held;
-    }
-
-    const std::optional<int16_t> row = SpareRow(warrior);
-    TheLift.reset();
-
-    if (!row.has_value())
-    {
-        return NotHeld("a dismissal", warrior.Callsign);
-    }
-
-    return Send(MCCoopOrder{.Op = MCCoopOp::FirePilot, .Index = *row, .Name = warrior.Callsign}, warrior.Callsign);
+    MCStore::FirePilot(warrior, price);
+    Changed();
+    return {};
 }
 
 MCPlanningActions::MCActed<bool> MCPlanningActions::SellParts(MCLogInventoryItem& sold, int32_t quantity, int32_t each)
 {
-    if (!Guest())
+    if (Guest())
     {
-        const bool none = MCStore::SellParts(sold, quantity, each);
-        Changed();
-        return none;
+        Send(MCCoopOrder{.Op = MCCoopOp::SellParts, .Index = sold.MasterID, .Count = static_cast<int16_t>(quantity)},
+             MasterComponentList[sold.MasterID].Name);
     }
 
-    if (const auto held = Held(); held.has_value())
-    {
-        return *held;
-    }
-
-    return Send(MCCoopOrder{.Op = MCCoopOp::SellParts, .Index = sold.MasterID, .Count = static_cast<int16_t>(quantity)},
-                MasterComponentList[sold.MasterID].Name);
+    const bool none = MCStore::SellParts(sold, quantity, each);
+    Changed();
+    return none;
 }
 
 MCPlanningActions::MCActed<void> MCPlanningActions::SellVehicle(MCLogVehicle& sold, int32_t price)
 {
-    if (!Guest())
+    if (Guest())
     {
-        MCStore::SellVehicle(sold, price);
-        Changed();
-        return {};
+        const std::optional<int16_t> row = RowOf(GlobalLog()->VehicleList->Vehicles, sold);
+
+        if (!row.has_value())
+        {
+            return NotHeld("a sale", sold.FileName);
+        }
+
+        Send(MCCoopOrder{.Op = MCCoopOp::SellVehicle, .Index = *row, .Name = sold.FileName}, sold.FileName);
     }
 
-    if (const auto held = Held(); held.has_value())
-    {
-        return *held;
-    }
-
-    const std::optional<int16_t> row = RowOf(GlobalLog()->VehicleList->Vehicles, sold);
-
-    if (!row.has_value())
-    {
-        return NotHeld("a sale", sold.FileName);
-    }
-
-    return Send(MCCoopOrder{.Op = MCCoopOp::SellVehicle, .Index = *row, .Name = sold.FileName}, sold.FileName);
+    MCStore::SellVehicle(sold, price);
+    Changed();
+    return {};
 }
 
 // MCMechBay's
@@ -632,11 +704,6 @@ MCPlanningActions::MCActed<void> MCPlanningActions::Assign(MCLogWarrior& warrior
 {
     if (Guest())
     {
-        if (const auto held = Held(); held.has_value())
-        {
-            return *held;
-        }
-
         // The pick-up's place among the spares, before it moves them out of it, for the put-down's order.
         const std::optional<int16_t> row = RowOf(GlobalLog()->WarriorList->Warriors, warrior);
         TheLift = row.has_value()
@@ -661,63 +728,53 @@ MCPlanningActions::MCActed<void> MCPlanningActions::Board(MCLogWarrior& warrior,
 {
     TheLiftHeld = false;
 
-    if (!Guest())
+    if (Guest())
     {
-        MCMechBay::Board(warrior, mech, row);
-        Changed();
-        return {};
+        const std::optional<int16_t> spare = SpareRow(warrior);
+        const std::optional<int16_t> force = RowOf(GlobalLog()->ForceMechList->Mechs, mech);
+        TheLift.reset();
+
+        if (!spare.has_value() || !force.has_value())
+        {
+            return NotHeld("a boarding", warrior.Callsign);
+        }
+
+        Send(MCCoopOrder{.Op = MCCoopOp::BoardPilot,
+                         .Index = *spare,
+                         .Other = *force,
+                         .Name = warrior.Callsign,
+                         .OtherName = mech.FileName},
+             warrior.Callsign, mech.FileName);
     }
 
-    if (const auto held = Held(); held.has_value())
-    {
-        return *held;
-    }
-
-    const std::optional<int16_t> spare = SpareRow(warrior);
-    const std::optional<int16_t> force = RowOf(GlobalLog()->ForceMechList->Mechs, mech);
-    TheLift.reset();
-
-    if (!spare.has_value() || !force.has_value())
-    {
-        return NotHeld("a boarding", warrior.Callsign);
-    }
-
-    return Send(MCCoopOrder{.Op = MCCoopOp::BoardPilot,
-                            .Index = *spare,
-                            .Other = *force,
-                            .Name = warrior.Callsign,
-                            .OtherName = mech.FileName},
-                warrior.Callsign, mech.FileName);
+    MCMechBay::Board(warrior, mech, row);
+    Changed();
+    return {};
 }
 
 MCPlanningActions::MCActed<std::shared_ptr<MCLogWarrior>> MCPlanningActions::PilotOut(MCLogMech& mech)
 {
-    if (!Guest())
+    if (Guest())
     {
-        std::shared_ptr<MCLogWarrior> pilot = MCMechBay::PilotOut(mech);
+        const std::optional<int16_t> force = RowOf(GlobalLog()->ForceMechList->Mechs, mech);
 
-        if (pilot != nullptr)
+        if (!force.has_value())
         {
-            Changed();
+            return NotHeld("a MechWarrior's leaving", mech.FileName);
         }
 
-        return pilot;
+        Send(MCCoopOrder{.Op = MCCoopOp::PilotOut, .Index = *force, .Name = mech.FileName},
+             CallsignAboard(*GlobalLog(), mech), mech.FileName);
     }
 
-    if (const auto held = Held(); held.has_value())
+    std::shared_ptr<MCLogWarrior> pilot = MCMechBay::PilotOut(mech);
+
+    if (pilot != nullptr)
     {
-        return *held;
+        Changed();
     }
 
-    const std::optional<int16_t> force = RowOf(GlobalLog()->ForceMechList->Mechs, mech);
-
-    if (!force.has_value())
-    {
-        return NotHeld("a MechWarrior's leaving", mech.FileName);
-    }
-
-    return Send(MCCoopOrder{.Op = MCCoopOp::PilotOut, .Index = *force, .Name = mech.FileName},
-                CallsignAboard(*GlobalLog(), mech), mech.FileName);
+    return pilot;
 }
 
 MCPlanningActions::MCActed<std::optional<MCMechBay::MCTaken>> MCPlanningActions::TakeOut(MCLogMech& mech,
@@ -726,11 +783,6 @@ MCPlanningActions::MCActed<std::optional<MCMechBay::MCTaken>> MCPlanningActions:
 {
     if (Guest())
     {
-        if (const auto held = Held(); held.has_value())
-        {
-            return *held;
-        }
-
         // The 'Mech and the copy as they are before the pick-up, for the put-down's order.
         std::optional<MCCoopOrder> lift = MechOrder(MCCoopOp::TakeOutPart, mech);
 
@@ -753,28 +805,23 @@ MCPlanningActions::MCActed<MCMechBay::MCSpareRow> MCPlanningActions::ToSpares(
 {
     TheLiftHeld = false;
 
-    if (!Guest())
+    if (Guest())
     {
-        const MCMechBay::MCSpareRow row = MCMechBay::ToSpares(taken, spare);
-        Changed();
-        return row;
+        const std::optional<MCCoopOrder> lift = std::exchange(TheLift, std::nullopt);
+        const std::string name = MasterComponentList[taken.MasterID].Name;
+
+        if (!lift.has_value() || lift->Op != MCCoopOp::TakeOutPart || lift->Other != taken.MasterID ||
+            lift->Value != taken.ItemNum)
+        {
+            return NotHeld("a part's taking out", name);
+        }
+
+        Send(*lift, name);
     }
 
-    if (const auto held = Held(); held.has_value())
-    {
-        return *held;
-    }
-
-    const std::optional<MCCoopOrder> lift = std::exchange(TheLift, std::nullopt);
-    const std::string name = MasterComponentList[taken.MasterID].Name;
-
-    if (!lift.has_value() || lift->Op != MCCoopOp::TakeOutPart || lift->Other != taken.MasterID ||
-        lift->Value != taken.ItemNum)
-    {
-        return NotHeld("a part's taking out", name);
-    }
-
-    return Send(*lift, name);
+    const MCMechBay::MCSpareRow row = MCMechBay::ToSpares(taken, spare);
+    Changed();
+    return row;
 }
 
 MCPlanningActions::MCActed<void> MCPlanningActions::PutBack(MCLogMech& mech, const MCMechBay::MCTaken& taken)
@@ -787,266 +834,243 @@ MCPlanningActions::MCActed<void> MCPlanningActions::PutBack(MCLogMech& mech, con
 
 MCPlanningActions::MCActed<void> MCPlanningActions::OutOfDrop(MCLogMech& mech)
 {
-    if (const auto held = Held(); held.has_value())
-    {
-        return *held;
-    }
-
     MCMechBay::OutOfDrop(mech);
     return {};
 }
 
 MCPlanningActions::MCActed<bool> MCPlanningActions::Fit(MCLogMech& mech, uint8_t masterID)
 {
-    if (!Guest())
+    if (Guest())
     {
-        const bool fitted = MCMechBay::Fit(mech, masterID);
+        std::optional<MCCoopOrder> order = MechOrder(MCCoopOp::FitPart, mech);
 
-        if (fitted)
+        if (!order.has_value())
         {
-            Changed();
+            return NotHeld("a part's fitting", mech.FileName);
         }
 
-        return fitted;
+        order->Other = masterID;
+        Send(*order, MasterComponentList[masterID].Name, mech.FileName);
     }
 
-    if (const auto held = Held(); held.has_value())
+    const bool fitted = MCMechBay::Fit(mech, masterID);
+
+    if (fitted)
     {
-        return *held;
+        Changed();
     }
 
-    std::optional<MCCoopOrder> order = MechOrder(MCCoopOp::FitPart, mech);
-
-    if (!order.has_value())
-    {
-        return NotHeld("a part's fitting", mech.FileName);
-    }
-
-    order->Other = masterID;
-    return Send(*order, MasterComponentList[masterID].Name, mech.FileName);
+    return fitted;
 }
 
 MCPlanningActions::MCActed<std::string> MCPlanningActions::Refit(MCLogMech& mech,
                                                                  std::vector<std::shared_ptr<MCLogInventoryItem>>& used)
 {
-    if (!Guest())
+    if (Guest())
     {
-        std::string missing = MCMechBay::Refit(mech, used);
-        Changed();
-        return missing;
+        const std::optional<MCCoopOrder> order = MechOrder(MCCoopOp::RefitSpares, mech);
+
+        if (!order.has_value())
+        {
+            return NotHeld("a refit", mech.FileName);
+        }
+
+        Send(*order, mech.FileName);
     }
 
-    if (const auto held = Held(); held.has_value())
-    {
-        return *held;
-    }
-
-    const std::optional<MCCoopOrder> order = MechOrder(MCCoopOp::RefitSpares, mech);
-    return order.has_value() ? Send(*order, mech.FileName) : NotHeld("a refit", mech.FileName);
+    std::string missing = MCMechBay::Refit(mech, used);
+    Changed();
+    return missing;
 }
 
 MCPlanningActions::MCActed<void> MCPlanningActions::StripUnrepaired(MCLogMech& mech)
 {
-    if (!Guest())
+    if (Guest())
     {
-        MCMechBay::StripUnrepaired(mech);
-        Changed();
-        return {};
+        const std::optional<MCCoopOrder> order = MechOrder(MCCoopOp::StripUnrepaired, mech);
+
+        if (!order.has_value())
+        {
+            return NotHeld("a refit's stripping", mech.FileName);
+        }
+
+        Send(*order, mech.FileName);
     }
 
-    if (const auto held = Held(); held.has_value())
-    {
-        return *held;
-    }
-
-    const std::optional<MCCoopOrder> order = MechOrder(MCCoopOp::StripUnrepaired, mech);
-    return order.has_value() ? Send(*order, mech.FileName) : NotHeld("a refit's stripping", mech.FileName);
+    MCMechBay::StripUnrepaired(mech);
+    Changed();
+    return {};
 }
 
 MCPlanningActions::MCActed<bool> MCPlanningActions::RepairAll(MCLogMech& mech)
 {
-    if (!Guest())
+    if (Guest())
     {
-        const bool shortOfPoints = MCMechBay::RepairAll(mech);
-        Changed();
-        return shortOfPoints;
+        const std::optional<MCCoopOrder> order = MechOrder(MCCoopOp::RepairMech, mech);
+
+        if (!order.has_value())
+        {
+            return NotHeld("a repair", mech.FileName);
+        }
+
+        Send(*order, mech.FileName);
     }
 
-    if (const auto held = Held(); held.has_value())
-    {
-        return *held;
-    }
-
-    const std::optional<MCCoopOrder> order = MechOrder(MCCoopOp::RepairMech, mech);
-    return order.has_value() ? Send(*order, mech.FileName) : NotHeld("a repair", mech.FileName);
+    const bool shortOfPoints = MCMechBay::RepairAll(mech);
+    Changed();
+    return shortOfPoints;
 }
 
 MCPlanningActions::MCActed<std::optional<int32_t>> MCPlanningActions::MoveKnob(MCLogMech& mech,
                                                                                const MCMechBay::MCKnobs& knobs,
                                                                                MCMechBay::MCKnob knob, int32_t position)
 {
-    if (!Guest())
+    if (Guest())
     {
+        std::optional<MCCoopOrder> order = MechOrder(MCCoopOp::MoveKnob, mech);
+
+        if (!order.has_value())
+        {
+            return NotHeld("a repair", mech.FileName);
+        }
+
+        order->Other = static_cast<int16_t>(knob);
+        order->Value = static_cast<int16_t>(position);
         std::optional<int32_t> moved = MCMechBay::MoveKnob(mech, knobs, knob, position);
+
+        // Another knob's, or another 'Mech's, waiting goes first.
+        if (TheKnobWanted.has_value() &&
+            (TheKnobWanted->Order.Other != order->Other || TheKnobWanted->Order.Index != order->Index ||
+             TheKnobWanted->Order.Place != order->Place))
+        {
+            SendKnob();
+        }
 
         if (moved.has_value())
         {
-            Changed();
+            TheKnobWanted = MCOut{.Order = std::move(*order), .Thing = mech.FileName};
         }
 
         return moved;
     }
 
-    if (const auto held = Held(); held.has_value())
+    std::optional<int32_t> moved = MCMechBay::MoveKnob(mech, knobs, knob, position);
+
+    if (moved.has_value())
     {
-        return *held;
+        Changed();
     }
 
-    std::optional<MCCoopOrder> order = MechOrder(MCCoopOp::MoveKnob, mech);
-
-    if (!order.has_value())
-    {
-        return NotHeld("a repair", mech.FileName);
-    }
-
-    order->Other = static_cast<int16_t>(knob);
-    order->Value = static_cast<int16_t>(position);
-    return Send(*order, mech.FileName);
+    return moved;
 }
 
 MCPlanningActions::MCActed<bool> MCPlanningActions::JoinForce(MCLogMech& mech)
 {
-    if (!Guest())
+    if (Guest())
     {
-        const bool joined = MCMechBay::JoinForce(mech);
+        const std::optional<int16_t> row = RowOf(GlobalLog()->MechList->Mechs, mech);
 
-        if (joined)
+        if (!row.has_value())
         {
-            Changed();
+            return NotHeld("a 'Mech's joining", mech.FileName);
         }
 
-        return joined;
+        Send(MCCoopOrder{.Op = MCCoopOp::JoinForce, .Kind = MCCoopUnitKind::Mech, .Index = *row, .Name = mech.FileName},
+             mech.FileName);
     }
 
-    if (const auto held = Held(); held.has_value())
+    const bool joined = MCMechBay::JoinForce(mech);
+
+    if (joined)
     {
-        return *held;
+        Changed();
     }
 
-    const std::optional<int16_t> row = RowOf(GlobalLog()->MechList->Mechs, mech);
-
-    if (!row.has_value())
-    {
-        return NotHeld("a 'Mech's joining", mech.FileName);
-    }
-
-    return Send(
-        MCCoopOrder{.Op = MCCoopOp::JoinForce, .Kind = MCCoopUnitKind::Mech, .Index = *row, .Name = mech.FileName},
-        mech.FileName);
+    return joined;
 }
 
 MCPlanningActions::MCActed<bool> MCPlanningActions::JoinForce(MCLogVehicle& vehicle)
 {
-    if (!Guest())
+    if (Guest())
     {
-        const bool joined = MCMechBay::JoinForce(vehicle);
+        const std::optional<int16_t> row = RowOf(GlobalLog()->VehicleList->Vehicles, vehicle);
 
-        if (joined)
+        if (!row.has_value())
         {
-            Changed();
+            return NotHeld("a vehicle's joining", vehicle.FileName);
         }
 
-        return joined;
+        Send(
+            MCCoopOrder{
+                .Op = MCCoopOp::JoinForce, .Kind = MCCoopUnitKind::Vehicle, .Index = *row, .Name = vehicle.FileName},
+            vehicle.FileName);
     }
 
-    if (const auto held = Held(); held.has_value())
+    const bool joined = MCMechBay::JoinForce(vehicle);
+
+    if (joined)
     {
-        return *held;
+        Changed();
     }
 
-    const std::optional<int16_t> row = RowOf(GlobalLog()->VehicleList->Vehicles, vehicle);
-
-    if (!row.has_value())
-    {
-        return NotHeld("a vehicle's joining", vehicle.FileName);
-    }
-
-    return Send(
-        MCCoopOrder{
-            .Op = MCCoopOp::JoinForce, .Kind = MCCoopUnitKind::Vehicle, .Index = *row, .Name = vehicle.FileName},
-        vehicle.FileName);
+    return joined;
 }
 
 MCPlanningActions::MCActed<bool> MCPlanningActions::LeaveForce(MCLogMech& mech)
 {
-    if (!Guest())
+    if (Guest())
     {
-        const bool freed = MCMechBay::LeaveForce(mech);
-        Changed();
-        return freed;
+        const std::optional<int16_t> row = RowOf(GlobalLog()->ForceMechList->Mechs, mech);
+
+        if (!row.has_value())
+        {
+            return NotHeld("a 'Mech's leaving", mech.FileName);
+        }
+
+        Send(
+            MCCoopOrder{.Op = MCCoopOp::LeaveForce, .Kind = MCCoopUnitKind::Mech, .Index = *row, .Name = mech.FileName},
+            mech.FileName);
     }
 
-    if (const auto held = Held(); held.has_value())
-    {
-        return *held;
-    }
-
-    const std::optional<int16_t> row = RowOf(GlobalLog()->ForceMechList->Mechs, mech);
-
-    if (!row.has_value())
-    {
-        return NotHeld("a 'Mech's leaving", mech.FileName);
-    }
-
-    return Send(
-        MCCoopOrder{.Op = MCCoopOp::LeaveForce, .Kind = MCCoopUnitKind::Mech, .Index = *row, .Name = mech.FileName},
-        mech.FileName);
+    const bool freed = MCMechBay::LeaveForce(mech);
+    Changed();
+    return freed;
 }
 
 MCPlanningActions::MCActed<void> MCPlanningActions::LeaveForce(MCLogVehicle& vehicle)
 {
-    if (!Guest())
+    if (Guest())
     {
-        MCMechBay::LeaveForce(vehicle);
-        Changed();
-        return {};
+        const std::optional<int16_t> row = RowOf(GlobalLog()->ForceVehicleList->Vehicles, vehicle);
+
+        if (!row.has_value())
+        {
+            return NotHeld("a vehicle's leaving", vehicle.FileName);
+        }
+
+        Send(
+            MCCoopOrder{
+                .Op = MCCoopOp::LeaveForce, .Kind = MCCoopUnitKind::Vehicle, .Index = *row, .Name = vehicle.FileName},
+            vehicle.FileName);
     }
 
-    if (const auto held = Held(); held.has_value())
-    {
-        return *held;
-    }
-
-    const std::optional<int16_t> row = RowOf(GlobalLog()->ForceVehicleList->Vehicles, vehicle);
-
-    if (!row.has_value())
-    {
-        return NotHeld("a vehicle's leaving", vehicle.FileName);
-    }
-
-    return Send(
-        MCCoopOrder{
-            .Op = MCCoopOp::LeaveForce, .Kind = MCCoopUnitKind::Vehicle, .Index = *row, .Name = vehicle.FileName},
-        vehicle.FileName);
+    MCMechBay::LeaveForce(vehicle);
+    Changed();
+    return {};
 }
 
 // The remade 'MECH BAY's own
 
 MCPlanningActions::MCActed<bool> MCPlanningActions::RepairEach(const std::vector<std::shared_ptr<MCLogMech>>& mechs)
 {
-    if (!Guest())
+    if (Guest())
     {
-        const bool shortOfPoints = MCMechBay::RepairEach(mechs);
-        Changed();
-        return shortOfPoints;
+        Send(MCCoopOrder{.Op = MCCoopOp::RepairForce}, "The force");
     }
 
-    if (const auto held = Held(); held.has_value())
-    {
-        return *held;
-    }
-
-    return Send(MCCoopOrder{.Op = MCCoopOp::RepairForce}, "The force");
+    const bool shortOfPoints = MCMechBay::RepairEach(mechs);
+    Changed();
+    return shortOfPoints;
 }
 
 MCPlanningActions::MCActed<std::vector<std::vector<std::string>>> MCPlanningActions::RefitEach(
@@ -1078,66 +1102,64 @@ MCPlanningActions::MCActed<void> MCPlanningActions::BoardPilot(MCLogWarrior& war
 {
     if (Guest())
     {
-        if (const auto held = Held(); held.has_value())
+        const MCLogistics& logistics = *GlobalLog();
+        const std::optional<int16_t> spare = RowOf(logistics.WarriorList->Warriors, warrior);
+        const std::optional<int16_t> force = RowOf(logistics.ForceMechList->Mechs, mech);
+        TheLift.reset();
+        TheLiftHeld = false;
+
+        if (!spare.has_value() || !force.has_value())
         {
-            return *held;
+            return NotHeld("a boarding", warrior.Callsign);
         }
 
-        TheLift.reset();
-        return Board(warrior, mech, mech.SlotIndex);
+        Send(MCCoopOrder{.Op = MCCoopOp::BoardPilot,
+                         .Index = *spare,
+                         .Other = *force,
+                         .Name = warrior.Callsign,
+                         .OtherName = mech.FileName},
+             warrior.Callsign, mech.FileName);
     }
 
-    // One aboard goes back to the spares first; then the pick-up's Assign and the put-down's Board.
-    const MCLogistics& logistics = *GlobalLog();
-
-    if (mech.PilotIndex >= 0 && MCMechBay::PilotOut(mech) != nullptr)
-    {
-        logistics.NumberPilots();
-    }
-
-    MCMechBay::Assign(warrior);
-    MCMechBay::Board(warrior, mech, mech.SlotIndex);
-    logistics.NumberPilots();
+    BoardPilotHere(warrior, mech);
     Changed();
     return {};
 }
 
 MCPlanningActions::MCActed<void> MCPlanningActions::MovePilot(MCLogMech& from, MCLogMech& to)
 {
-    if (!Guest())
-    {
-        // One carrying none moves none (its PilotIndex, -1, reads as the first MechWarrior aboard: MCLogWarriorList's).
-        const std::shared_ptr<MCLogWarrior> pilot = from.PilotIndex >= 0 ? MCMechBay::PilotOut(from) : nullptr;
+    const MCLogistics& logistics = *GlobalLog();
 
-        if (pilot == nullptr)
+    if (Guest())
+    {
+        const std::optional<int16_t> source = RowOf(logistics.ForceMechList->Mechs, from);
+        const std::optional<int16_t> target = RowOf(logistics.ForceMechList->Mechs, to);
+
+        if (!source.has_value() || !target.has_value())
         {
-            return {};
+            return NotHeld("a MechWarrior's move", from.FileName);
         }
 
-        GlobalLog()->NumberPilots();
-        return BoardPilot(*pilot, to);
+        Send(MCCoopOrder{.Op = MCCoopOp::MovePilot,
+                         .Index = *source,
+                         .Other = *target,
+                         .Name = from.FileName,
+                         .OtherName = to.FileName},
+             CallsignAboard(logistics, from), to.FileName);
     }
 
-    if (const auto held = Held(); held.has_value())
+    // One carrying none moves none (its PilotIndex, -1, reads as the first MechWarrior aboard: MCLogWarriorList's).
+    const std::shared_ptr<MCLogWarrior> pilot = from.PilotIndex >= 0 ? MCMechBay::PilotOut(from) : nullptr;
+
+    if (pilot == nullptr)
     {
-        return *held;
+        return {};
     }
 
-    const MCLogistics& logistics = *GlobalLog();
-    const std::optional<int16_t> source = RowOf(logistics.ForceMechList->Mechs, from);
-    const std::optional<int16_t> target = RowOf(logistics.ForceMechList->Mechs, to);
-
-    if (!source.has_value() || !target.has_value())
-    {
-        return NotHeld("a MechWarrior's move", from.FileName);
-    }
-
-    return Send(MCCoopOrder{.Op = MCCoopOp::MovePilot,
-                            .Index = *source,
-                            .Other = *target,
-                            .Name = from.FileName,
-                            .OtherName = to.FileName},
-                CallsignAboard(logistics, from), to.FileName);
+    logistics.NumberPilots();
+    BoardPilotHere(*pilot, to);
+    Changed();
+    return {};
 }
 
 MCPlanningActions::MCActed<void> MCPlanningActions::SendRefit(MCOptionalRef<MCLogMech> mech, bool ok)
@@ -1148,17 +1170,8 @@ MCPlanningActions::MCActed<void> MCPlanningActions::SendRefit(MCOptionalRef<MCLo
         return std::unexpected(MCAway::NotHeld);
     }
 
-    if (const auto held = Held(); held.has_value())
-    {
-        return *held;
-    }
-
-    if (!mech.has_value())
-    {
-        return Send(MCCoopOrder{.Op = MCCoopOp::RefitForce, .Value = static_cast<int16_t>(ok)}, "The force");
-    }
-
-    std::optional<MCCoopOrder> order = MechOrder(MCCoopOp::RefitMech, mech->get());
+    std::optional<MCCoopOrder> order = mech.has_value() ? MechOrder(MCCoopOp::RefitMech, mech->get())
+                                                        : std::optional(MCCoopOrder{.Op = MCCoopOp::RefitForce});
 
     if (!order.has_value())
     {
@@ -1166,7 +1179,10 @@ MCPlanningActions::MCActed<void> MCPlanningActions::SendRefit(MCOptionalRef<MCLo
     }
 
     order->Value = static_cast<int16_t>(ok);
-    return Send(*order, mech->get().FileName);
+    Send(*order, mech.has_value() ? mech->get().FileName : std::string("The force"));
+    // Shown at once: the host's own operation on this seat (MCCoopOrders::Apply), its answer to come.
+    MCCoopOrders::Apply(*order);
+    return {};
 }
 
 // A unit picked

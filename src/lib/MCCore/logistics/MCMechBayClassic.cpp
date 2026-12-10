@@ -33,6 +33,7 @@ namespace
     using namespace MCClassicTokens::MechBay;
 
     using MCTab = MCClassicInventory::MCTab;
+    using MCClassicParts::Done;
     using MCClassicParts::LeftButton;
     using MCClassicParts::MCZone;
     using MCClassicParts::MouseMove;
@@ -224,7 +225,7 @@ void MCMechBayClassic::OnHide()
 
     if (carry.Taken.has_value() && carry.Mech != nullptr)
     {
-        MCMechBay::PutBack(*carry.Mech, *carry.Taken);
+        MCPlanningActions::PutBack(*carry.Mech, *carry.Taken);
     }
     else if (carry.Inventory.has_value() && carry.Inventory->Part != nullptr)
     {
@@ -233,7 +234,7 @@ void MCMechBayClassic::OnHide()
     }
     else if (carry.Inventory.has_value() && carry.Inventory->Warrior != nullptr && !carry.Right)
     {
-        MCMechBay::Unassign(*carry.Inventory->Warrior);
+        MCPlanningActions::Unassign(*carry.Inventory->Warrior);
     }
 }
 
@@ -605,7 +606,11 @@ void MCMechBayClassic::InventoryMouse(int kind, int x, int y, int button)
         // Dragged, the MechWarrior is assigned (release 12's): it leaves the list.
         if (!right)
         {
-            MCMechBay::Assign(*row->Warrior);
+            if (!Done(MCPlanningActions::Assign(*row->Warrior)))
+            {
+                return;
+            }
+
             _Inventory.SetUp(MCTab::Pilots, false, false);
         }
 
@@ -750,12 +755,15 @@ void MCMechBayClassic::MechRowMouse(int kind, int x, int y, int button, const st
         PlayLogSound(PickedUpSound);
         mech->Inventory->LoadDescription(0, *copy->Item);
         _Inventory.ShowRepairItem(copy->Item);
-        const std::optional<MCMechBay::MCTaken> taken = MCMechBay::TakeOut(*mech, *copy->Item, copy->ItemNum);
+        const MCPlanningActions::MCActed<std::optional<MCMechBay::MCTaken>> takenOut =
+            MCPlanningActions::TakeOut(*mech, *copy->Item, copy->ItemNum);
 
-        if (!taken.has_value())
+        if (!Done(takenOut) || !takenOut->has_value())
         {
             return;
         }
+
+        const std::optional<MCMechBay::MCTaken>& taken = *takenOut;
 
         const auto [iconX, iconY] = _Host.IconAt(RowPickupFromMouse);
         _Carry =
@@ -881,7 +889,7 @@ void MCMechBayClassic::KnobMouse(int kind, int x, int y, int button)
     // Release 12's row took every move while the knob was held: its help and box first, then the knob's repair (the
     // box's picture worked out again at the next move).
     MechRowHover(kind, x, y, mech, _Knob->Top, true);
-    MCMechBay::MoveKnob(*mech, _Knob->Knobs, _Knob->Knob, PaneX(x) - UnitsLeft);
+    static_cast<void>(MCPlanningActions::MoveKnob(*mech, _Knob->Knobs, _Knob->Knob, PaneX(x) - UnitsLeft));
     RowOf(mech).Look.reset();
 }
 
@@ -890,7 +898,8 @@ void MCMechBayClassic::RepairAll(const std::shared_ptr<MCLogMech>& mech)
     PlayLogSound(PickedUpSound);
     RowOf(mech).Look.reset();
 
-    if (MCMechBay::RepairAll(*mech))
+    if (const MCPlanningActions::MCActed<bool> shortOfPoints = MCPlanningActions::RepairAll(*mech);
+        Done(shortOfPoints) && *shortOfPoints)
     {
         // The message takes the button's release.
         _ButtonHeld.reset();
@@ -903,7 +912,14 @@ void MCMechBayClassic::RefitAll(const std::shared_ptr<MCLogMech>& mech)
 {
     PlayLogSound(PickedUpSound);
     std::vector<std::shared_ptr<MCLogInventoryItem>> used;
-    std::string missing = MCMechBay::Refit(*mech, used);
+    MCPlanningActions::MCActed<std::string> refit = MCPlanningActions::Refit(*mech, used);
+
+    if (!Done(refit))
+    {
+        return;
+    }
+
+    std::string missing = std::move(*refit);
 
     if (missing.empty())
     {
@@ -922,8 +938,10 @@ void MCMechBayClassic::RefitAll(const std::shared_ptr<MCLogMech>& mech)
                         {
                             // Release 12's StripUnrepaired, then its SetUpCompInv(false, true). Its picture for the
                             // box stays as it was (release 12's DragPort wasn't made again).
-                            MCMechBay::StripUnrepaired(*stripped);
-                            _Inventory.SetUp(MCTab::Components, false, true);
+                            if (Done(MCPlanningActions::StripUnrepaired(*stripped)))
+                            {
+                                _Inventory.SetUp(MCTab::Components, false, true);
+                            }
                         }
                     });
 }
@@ -991,10 +1009,8 @@ void MCMechBayClassic::DropFromRow(const MCCarry& carry, int x, int y)
     {
         PlayLogSound(PlacedSound);
 
-        if (onInventory)
+        if (onInventory && Done(MCPlanningActions::LeaveForce(*carry.Vehicle)))
         {
-            MCMechBay::LeaveForce(*carry.Vehicle);
-
             if (SelectedVehicle() == carry.Vehicle)
             {
                 _SelectedVehicle.reset();
@@ -1016,10 +1032,17 @@ void MCMechBayClassic::DropFromRow(const MCCarry& carry, int x, int y)
 
         if (onInventory)
         {
-            MCMechBay::OutOfDrop(*mech);
             std::shared_ptr<MCLogInventoryItem> spare;
 
-            if (MCMechBay::ToSpares(*carry.Taken, spare) == MCMechBay::MCSpareRow::Listed)
+            if (!Done(MCPlanningActions::OutOfDrop(*mech)))
+            {
+                MCPlanningActions::PutBack(*mech, *carry.Taken);
+                return;
+            }
+
+            if (const MCPlanningActions::MCActed<MCMechBay::MCSpareRow> row =
+                    MCPlanningActions::ToSpares(*carry.Taken, spare);
+                Done(row) && *row == MCMechBay::MCSpareRow::Listed)
             {
                 GlobalLog()->ReIndexInventory();
                 _Inventory.SetUp(MCTab::Components, false, true);
@@ -1029,7 +1052,7 @@ void MCMechBayClassic::DropFromRow(const MCCarry& carry, int x, int y)
         }
 
         const std::shared_ptr<MCLogMech> picked = SelectedMech();
-        MCMechBay::PutBack(picked != nullptr ? *picked : *mech, *carry.Taken);
+        MCPlanningActions::PutBack(picked != nullptr ? *picked : *mech, *carry.Taken);
         _Inventory.SetUp(MCTab::Components, false, true);
         return;
     }
@@ -1039,7 +1062,14 @@ void MCMechBayClassic::DropFromRow(const MCCarry& carry, int x, int y)
         // The MechWarrior onto the inventory leaves the 'Mech; anywhere else they stay.
         if (onInventory)
         {
-            if (const std::shared_ptr<MCLogWarrior> pilot = MCMechBay::PilotOut(*mech); pilot != nullptr)
+            const MCPlanningActions::MCActed<std::shared_ptr<MCLogWarrior>> out = MCPlanningActions::PilotOut(*mech);
+
+            if (!Done(out))
+            {
+                return;
+            }
+
+            if (const std::shared_ptr<MCLogWarrior>& pilot = *out; pilot != nullptr)
             {
                 _Inventory.SetUp(MCTab::Pilots, true, true);
                 PlayPilotSpeech(pilot->PilotAudio, PilotSpeech);
@@ -1061,7 +1091,7 @@ void MCMechBayClassic::DropFromRow(const MCCarry& carry, int x, int y)
     Select(std::shared_ptr<MCLogMech>());
     PlayLogSound(PlacedSound);
 
-    if (MCMechBay::LeaveForce(*mech))
+    if (const MCPlanningActions::MCActed<bool> left = MCPlanningActions::LeaveForce(*mech); Done(left) && *left)
     {
         _Inventory.SetUp(MCTab::Pilots, true, true);
     }
@@ -1093,20 +1123,30 @@ void MCMechBayClassic::DropSpare(const MCCarry& carry, int x, int y)
         }
         else
         {
-            MCMechBay::Assign(warrior);
+            if (!Done(MCPlanningActions::Assign(warrior)))
+            {
+                return;
+            }
+
             _Inventory.SetUp(MCTab::Pilots, false, true);
         }
 
         if (target != nullptr)
         {
             // Aboard the picked 'Mech.
-            MCMechBay::Board(warrior, *target, target->SlotIndex);
+            if (!Done(MCPlanningActions::Board(warrior, *target, target->SlotIndex)))
+            {
+                MCPlanningActions::Unassign(warrior);
+                _Inventory.SetUp(MCTab::Pilots, false, true);
+                return;
+            }
+
             _Inventory.SetUp(MCTab::Pilots, false, true);
             PlayPilotSpeech(warrior.PilotAudio, PilotSpeech);
             return;
         }
 
-        MCMechBay::Unassign(warrior);
+        MCPlanningActions::Unassign(warrior);
         _Inventory.SetUp(MCTab::Pilots, false, true);
         PlayLogSound(overInventory ? PlacedSound : RefusedSound);
         return;
@@ -1190,7 +1230,16 @@ void MCMechBayClassic::DropPart(MCLogInventoryItem& part, bool right, int x, int
         return;
     }
 
-    if (!MCMechBay::Fit(*target, part.MasterID))
+    const MCPlanningActions::MCActed<bool> fitted = MCPlanningActions::Fit(*target, part.MasterID);
+
+    // A co-op guest's sent: the part back on its row until the answer's lists come; refused here: back, refused.
+    if (!fitted.has_value())
+    {
+        giveBack(fitted.error() == MCPlanningActions::MCAway::Sent ? PlacedSound : RefusedSound);
+        return;
+    }
+
+    if (!*fitted)
     {
         _Host.ShowMessage(GameString(TooHeavyMessage));
         giveBack(RefusedSound);
@@ -1204,9 +1253,15 @@ void MCMechBayClassic::DropPart(MCLogInventoryItem& part, bool right, int x, int
 bool MCMechBayClassic::JoinForce(const MCClassicInventory::MCRow& row, bool placedSound)
 {
     const MCTab tab = row.Mech != nullptr ? MCTab::Mechs : MCTab::Vehicles;
-    const bool joined = row.Mech != nullptr ? MCMechBay::JoinForce(*row.Mech) : MCMechBay::JoinForce(*row.Vehicle);
+    const MCPlanningActions::MCActed<bool> joined =
+        row.Mech != nullptr ? MCPlanningActions::JoinForce(*row.Mech) : MCPlanningActions::JoinForce(*row.Vehicle);
 
-    if (!joined)
+    if (!Done(joined))
+    {
+        return false;
+    }
+
+    if (!*joined)
     {
         RefuseJoin(tab);
         return false;
@@ -1237,8 +1292,66 @@ void MCMechBayClassic::RefuseJoin(MCTab tab)
     _Host.ShowMessage(GameString(ForceFullMessage));
 }
 
+void MCMechBayClassic::CatchUp()
+{
+    if (!MCClassicParts::ListsReplaced(_Replaced))
+    {
+        const std::shared_ptr<MCLogMech> mech = SelectedMech();
+        const std::shared_ptr<MCLogVehicle> vehicle = SelectedVehicle();
+        _PickedKey = mech != nullptr      ? MCPlanningActions::KeyOf(*mech)
+                     : vehicle != nullptr ? MCPlanningActions::KeyOf(*vehicle)
+                                          : std::nullopt;
+        const std::shared_ptr<MCLogMech> knobbed = _Knob.has_value() ? _Knob->Mech.lock() : nullptr;
+        _KnobKey = knobbed != nullptr ? MCPlanningActions::KeyOf(*knobbed) : std::nullopt;
+        return;
+    }
+
+    _Carry.reset();
+
+    // A knob held stays held on its 'Mech found again (the host's seat is sent, and replaced, as it's dragged).
+    if (const std::shared_ptr<MCLogPart> knobbed =
+            _Knob.has_value() && _KnobKey.has_value() ? MCPlanningActions::Find(*_KnobKey, false) : nullptr;
+        knobbed != nullptr && knobbed->PartType == MCClassicParts::MechPartType)
+    {
+        _Knob->Mech = std::static_pointer_cast<MCLogMech>(knobbed);
+    }
+    else
+    {
+        _Knob.reset();
+    }
+
+    _ButtonHeld.reset();
+    _Grabbed = MCGrab::None;
+    _GrabbedList.reset();
+    _Inventory.Unlift();
+    _Rows.clear();
+    const std::shared_ptr<MCLogPart> found =
+        _PickedKey.has_value() ? MCPlanningActions::Find(*_PickedKey) : std::shared_ptr<MCLogPart>();
+    _SelectedMech.reset();
+    _SelectedVehicle.reset();
+
+    if (found != nullptr && found->PartType == MCClassicParts::MechPartType)
+    {
+        _SelectedMech = std::static_pointer_cast<MCLogMech>(found);
+    }
+    else if (found != nullptr)
+    {
+        _SelectedVehicle = std::static_pointer_cast<MCLogVehicle>(found);
+    }
+
+    _Inventory.SetUp(_Inventory.Tab(), false, true);
+}
+
 void MCMechBayClassic::Frame()
 {
+    CatchUp();
+
+    // Port-only (co-op): a carried thing or a knob held holds the host's seat state back until it's let go.
+    if (_Carry.has_value() || _Knob.has_value())
+    {
+        MCPlanningActions::Busy();
+    }
+
     const uint64_t now = NowMs();
 
     if (_Grabbed == MCGrab::None || now < _RepeatAt)

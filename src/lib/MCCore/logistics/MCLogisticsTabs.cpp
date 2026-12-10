@@ -814,18 +814,13 @@ MCLogisticsTabs::MCLogisticsTabs(MCCampaignScreen& screen) : _Screen(screen)
 MCLogisticsTabs::~MCLogisticsTabs() = default;
 
 // Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a co-op seat's planning. A guest's moves go to
-// the host as orders (MCPlanningActions): the thing waits on its answer, the seat's other moves refused meanwhile; the
-// answer's seat state replaces the lists under the screen, and the picks are found again by what they were.
+// the host as orders (MCPlanningActions), each shown here at once (the user's, 9 Dec: "show it now"); the answer's seat
+// state replaces the lists under the screen, and the picks are found again by what they were.
 
 bool MCLogisticsTabs::Held()
 {
-    if (!MCPlanningActions::Waiting())
-    {
-        return false;
-    }
-
-    PlayLogSound(RefusedSound);
-    return true;
+    // A guest's moves are no longer held while an order is out: each is shown at once, its order after the last.
+    return false;
 }
 
 void MCLogisticsTabs::Waits(const MCThing& thing)
@@ -1122,6 +1117,12 @@ bool MCLogisticsTabs::Answers()
 {
     CatchUp();
 
+    // Port-only (the user's, 9 Dec): the deal's window or a card dragged holds the host's seat state back until done.
+    if (_DealOpen || !_Lifted.empty())
+    {
+        MCPlanningActions::Busy();
+    }
+
     // A refit sent from its window: its 'Mech's row (or the force's) waits.
     if (const std::optional<MCRefitSent> sent = std::exchange(TheRefitSent, std::nullopt);
         sent.has_value() && MCPlanningActions::Waiting())
@@ -1350,17 +1351,15 @@ MCCampaignScreen::MCUnitRow MCLogisticsTabs::UnitRow(const MCLogPart& unit) cons
     const std::shared_ptr<MCLogMech> own =
         inForce != logistics.ForceMechList->Mechs.end() && mech.LocalPart != 0 ? *inForce : nullptr;
     const bool lab = _LabPart.lock().get() == &unit;
-    // Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op campaign's too, its buttons dark while a
-    // guest's order is out.
-    const bool waiting = MCPlanningActions::Waiting();
+    // Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op campaign's too.
     row.Buttons = own != nullptr && MCPlanningActions::Repairs();
     row.Live = row.Buttons && lab && _Screen.Tab() == MCTab::MechBay;
 
     if (row.Buttons)
     {
-        row.CanRepair = MCMechBay::StructureDamaged(mech) && !waiting;
+        row.CanRepair = MCMechBay::StructureDamaged(mech);
         row.RepairPrice = PriceLine(RepairCost(mech));
-        row.CanRefit = MCMechBay::ItemsDamaged(mech) && !waiting;
+        row.CanRefit = MCMechBay::ItemsDamaged(mech);
         row.RefitPrice = row.CanRefit ? PriceLine(MCMechBay::PlanRefit({own}).Cost) : std::string();
     }
 
@@ -3174,23 +3173,6 @@ void MCLogisticsTabs::MoveSlider(MCMechBay::MCKnob knob, int position)
         return;
     }
 
-    // Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op guest's order out. On this 'Mech (a drag
-    // moves the slider many times), the slider's last place is sent once the answer comes (Answers); else the slider
-    // goes back where the 'Mech stands, quietly.
-    if (MCPlanningActions::Waiting())
-    {
-        if (Pending(MCThing{.Unit = mech, .Place = MCPlace::Force}))
-        {
-            _KnobWanted = std::pair{knob, position};
-        }
-        else
-        {
-            Refill();
-        }
-
-        return;
-    }
-
     static_cast<void>(MCPlanningActions::OutOfDrop(*mech));
 
     if (const MCPlanningActions::MCActed<std::optional<int32_t>> moved =
@@ -3246,13 +3228,6 @@ void MCLogisticsTabs::FillForceRepair()
         const std::vector<std::shared_ptr<MCLogMech>> refitted = MCMechBay::ForceToRefit();
         _CanRefitForce = !refitted.empty();
         refitCost = _CanRefitForce ? MCMechBay::PlanRefit(refitted).Cost : 0;
-    }
-
-    // Port-only (the workspace's SPEC-coop.md, "Between missions"): dark while a co-op guest's order is out.
-    if (MCPlanningActions::Waiting())
-    {
-        _CanRepairForce = false;
-        _CanRefitForce = false;
     }
 
     _RepairForcePrice = PriceLine(cost);
@@ -3506,10 +3481,9 @@ void MCLogisticsTabs::GuestRefit(const std::vector<std::shared_ptr<MCLogMech>>& 
     {
         const std::vector<std::shared_ptr<MCLogMech>> again = FoundAgain(keys);
 
-        if (again.empty() || MCPlanningActions::Waiting())
+        if (again.empty())
         {
-            SDL_Log("Planning: a refit's order not sent (%zu of %zu 'Mechs found, an order out: %d)", again.size(),
-                    keys.size(), static_cast<int>(MCPlanningActions::Waiting()));
+            SDL_Log("Planning: a refit's order not sent (%zu of %zu 'Mechs found)", again.size(), keys.size());
             PlayLogSound(RefusedSound);
             return;
         }

@@ -1472,14 +1472,17 @@ void MCCampaignClassic::PaintBriefingLook(MCPainter& painter)
     const bool hammer = GlobalLog() != nullptr && GlobalLog()->HammerDown;
     const std::string most = std::to_string(MaxDeployTonnage);
     right.Text(TonsRight - BlueFont->Width(most), PanelTop, hammer ? *RedFont : *YellowDropFont, most);
-    const std::string tons = std::to_string(CurDeployTonnage);
-    const bool over = MaxDeployTonnage < CurDeployTonnage;
+    // Port-only (co-op in CLASSIC): a co-op drop's weight the players' one pool (MCDeploy::TeamTons), the mission's
+    // weight shared; single player's and a match's their own.
+    const int32_t dropped = MCDeploy::TeamTons();
+    const std::string tons = std::to_string(dropped);
+    const bool over = MaxDeployTonnage < dropped;
     right.Text(TonsRight - (over ? RedFont : BlueFont)->Width(tons), TonsTop, over ? *RedFont : *YellowDropFont, tons);
 
     if (MaxDeployTonnage != 0)
     {
-        const int ramp = std::min(
-            static_cast<int32_t>(static_cast<double>(CurDeployTonnage) / MaxDeployTonnage * RampPixels), RampWidth);
+        const int ramp =
+            std::min(static_cast<int32_t>(static_cast<double>(dropped) / MaxDeployTonnage * RampPixels), RampWidth);
 
         if (ramp > 0)
         {
@@ -1490,7 +1493,7 @@ void MCCampaignClassic::PaintBriefingLook(MCPainter& painter)
     // BEGIN MISSION: pressed while clicked or locked, lit when the drop can go.
     bool ready = CurDeployTonnage >= 1;
 
-    if (ready && (MaxDeployTonnage < CurDeployTonnage || GlobalLog() == nullptr || !GlobalLog()->RequiredAssigned()))
+    if (ready && (over || GlobalLog() == nullptr || !GlobalLog()->RequiredAssigned()))
     {
         ready = hammer;
     }
@@ -1723,6 +1726,25 @@ void MCCampaignClassic::FollowChat(MCRmlModel& model)
     _Box.Place(ChatBoxLeft, ChatBoxTop, _Extra);
     const std::string typed = say != nullptr ? _Box.Typed(*say) : std::string();
     _Box.Update(focused != nullptr && focused == say, typed, MCPort::Milliseconds());
+}
+
+void MCCampaignClassic::TakeAnswer()
+{
+    // A message or question open holds the host's seat state back until it's answered (its OK may act on its thing).
+    if (_Message.has_value())
+    {
+        MCPlanningActions::Busy();
+    }
+
+    const std::optional<MCPlanningActions::MCAnswered> answered = MCPlanningActions::TakeAnswer();
+
+    if (!answered.has_value() || answered->Answer == MCCoopAnswer::Done || answered->Sentence.empty())
+    {
+        return;
+    }
+
+    PlayLogSound(MCClassicParts::RefusedSound);
+    ShowMessage(answered->Sentence);
 }
 
 void MCCampaignClassic::PaintChat(MCPainter& painter) const
@@ -2385,6 +2407,7 @@ void MCCampaignClassic::Show(MCRmlModel& model)
     _Lights = MultiPlayer() != nullptr && GlobalLog() != nullptr ? MCClassicMatch::Lights(GlobalLog()->Room.Players())
                                                                  : std::vector<MCClassicMatch::MCLight>();
     FollowChat(model);
+    TakeAnswer();
 
     if (_Page == MCTab::Purchasing)
     {

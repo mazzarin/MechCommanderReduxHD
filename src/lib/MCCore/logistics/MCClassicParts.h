@@ -8,6 +8,8 @@
 
 #include "logistics/MCClassicPainter.h"
 #include "logistics/MCClassicTokens.h"
+#include "logistics/MCPlanningActions.h"
+#include "main/MCLogisticsShared.h"
 
 #include <cstdint>
 #include <functional>
@@ -95,6 +97,27 @@ namespace MCClassicParts
     inline constexpr uint32_t PlacedSound = 0x34;
     inline constexpr uint32_t RefusedSound = 0x33;
     inline constexpr uint32_t TabSound = 0x36;
+
+    /// <summary>
+    /// Port-only (co-op in CLASSIC; the workspace's SPEC-coop.md, "Between missions"): whether a planning action
+    /// (MCPlanningActions) was done here. A co-op guest's sent to the host isn't yet (its answer comes); one refused here
+    /// (an order still out, or its thing not in the seat's lists) plays release 12's refused sound.
+    /// </summary>
+    template <class T> bool Done(const MCPlanningActions::MCActed<T>& acted)
+    {
+        if (!acted.has_value() && acted.error() != MCPlanningActions::MCAway::Sent)
+        {
+            PlayLogSound(RefusedSound);
+        }
+
+        return acted.has_value();
+    }
+
+    /// <summary>
+    /// Port-only (co-op in CLASSIC): whether a co-op seat's lists were replaced (MCPlanningActions::Replaced) since
+    /// <paramref name="seen"/>, which is brought up to date; never outside a co-op campaign.
+    /// </summary>
+    bool ListsReplaced(uint64_t& seen);
     /// <summary>A MechWarrior's speech when picked up, and when placed.</summary>
     inline constexpr int32_t PilotPickedSpeech = 10;
     inline constexpr int32_t PilotSpeech = 2;

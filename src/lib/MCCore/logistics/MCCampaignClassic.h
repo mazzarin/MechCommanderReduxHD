@@ -254,6 +254,11 @@ private:
     void PaintChat(MCPainter& painter) const;
     /// <summary>The chat's history laid out again for new lines or a new width, its box's line and caret.</summary>
     void FollowChat(MCRmlModel& model);
+    /// <summary>
+    /// Port-only (co-op in CLASSIC): a co-op guest's order answered: refused, its one sentence in the message box
+    /// with release 12's refused sound ("Atlas AS7-D wasn't bought: not enough RP.").
+    /// </summary>
+    void TakeAnswer();
     /// <summary>A match's lights along the bar's top (release 12's MCMPPlayerLightsView), right of the left column.</summary>
     void PaintLights(MCPainter& painter) const;
     /// <summary>A match's lances' lines to their drop zones on the map (release 12's DrawDropZoneMarker).</summary>

@@ -51,6 +51,11 @@ public:
     bool Key(bool accept);
     /// <summary>The held arrows' 200 ms repeats.</summary>
     void Frame();
+    /// <summary>
+    /// Port-only (co-op in CLASSIC): a co-op seat's lists replaced under the page (an order's answer, the host's seat
+    /// sent): what was held let go, both lists shown again where they were scrolled.
+    /// </summary>
+    void CatchUp();
     /// <summary>Whether the purchase dialog is up (it takes every event).</summary>
     bool DialogShown() const { return _Deal.has_value(); }
     /// <summary>Port-only: whether the store's column holds the mouse's press (the mouse kept in the store's terms).</summary>
@@ -171,4 +176,6 @@ private:
     int _Grabbed = 0;
     uint64_t _RepeatAt = 0;
     int _MouseY = 0;
+    /// <summary>MCPlanningActions::Replaced as the lists were last shown.</summary>
+    uint64_t _Replaced = 0;
 };

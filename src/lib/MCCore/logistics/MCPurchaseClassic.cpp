@@ -102,6 +102,7 @@ namespace
     constexpr int32_t TripledWeapon = 4;
     constexpr double Tripled = 3.0;
 
+    using MCClassicParts::Done;
     using MCClassicParts::MCZone;
 
     static_assert(MCClassicTokens::Purchase::TabHover.size() == MCClassicInventory::Tabs);
@@ -832,7 +833,11 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
                             return;
                         }
 
-                        MCStore::BuyMechs(*bought, quantity, _Deal->UnitCost);
+                        if (!Done(MCPlanningActions::BuyMechs(*bought, quantity, _Deal->UnitCost)))
+                        {
+                            return;
+                        }
+
                         GlobalLog()->NumberMechs();
                         _Inventory.SetUp(MCTab::Mechs, true, true);
                         WarnNearLimit();
@@ -867,7 +872,11 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
                             return;
                         }
 
-                        MCStore::HirePilot(*hired, _Deal->UnitCost);
+                        if (!Done(MCPlanningActions::HirePilot(*hired, _Deal->UnitCost)))
+                        {
+                            return;
+                        }
+
                         GlobalLog()->NumberPilots();
                         _Inventory.SetUp(MCTab::Pilots, true, true);
                         // The store's pilots listed again in a picture 3 pixels narrower, where they were scrolled to.
@@ -907,8 +916,15 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
                         }
 
                         std::shared_ptr<MCLogInventoryItem> spare;
+                        const MCPlanningActions::MCActed<MCStore::MCPartRow> row =
+                            MCPlanningActions::BuyParts(*bought, quantity, _Deal->UnitCost, spare);
 
-                        if (MCStore::BuyParts(*bought, quantity, _Deal->UnitCost, spare) == MCStore::MCPartRow::Listed)
+                        if (!Done(row))
+                        {
+                            return;
+                        }
+
+                        if (*row == MCStore::MCPartRow::Listed)
                         {
                             GlobalLog()->ReIndexInventory();
                         }
@@ -951,7 +967,11 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
                             return;
                         }
 
-                        MCStore::BuyVehicles(*bought, quantity, _Deal->UnitCost);
+                        if (!Done(MCPlanningActions::BuyVehicles(*bought, quantity, _Deal->UnitCost)))
+                        {
+                            return;
+                        }
+
                         GlobalLog()->NumberVehicles();
                         _Inventory.SetUp(MCTab::Vehicles, true, true);
                         WarnNearLimit();
@@ -1018,9 +1038,9 @@ void MCPurchaseClassic::OfferSale(const MCClassicInventory::MCRow& row)
             {
                 _Inventory.Unlift();
 
-                if (const std::shared_ptr<MCLogMech> sold = weak.lock(); accepted && sold != nullptr)
+                if (const std::shared_ptr<MCLogMech> sold = weak.lock();
+                    accepted && sold != nullptr && Done(MCPlanningActions::SellMech(*sold, price)))
                 {
-                    MCStore::SellMech(*sold, price);
                     GlobalLog()->ReIndexInventory();
                     GlobalLog()->NumberMechs();
                 }
@@ -1049,9 +1069,12 @@ void MCPurchaseClassic::OfferSale(const MCClassicInventory::MCRow& row)
                         if (const std::shared_ptr<MCLogWarrior> sold = weak.lock(); accepted && sold != nullptr)
                         {
                             PlayPilotSpeech(sold->PilotAudio, PilotSpeech);
-                            MCMechBay::Assign(*sold);
-                            MCStore::FirePilot(*sold, price);
-                            GlobalLog()->NumberPilots();
+
+                            if (Done(MCPlanningActions::Assign(*sold)) &&
+                                Done(MCPlanningActions::FirePilot(*sold, price)))
+                            {
+                                GlobalLog()->NumberPilots();
+                            }
                         }
 
                         relist();
@@ -1073,9 +1096,14 @@ void MCPurchaseClassic::OfferSale(const MCClassicInventory::MCRow& row)
                                                                                                   int32_t quantity)
                     {
                         if (const std::shared_ptr<MCLogInventoryItem> sold = weak.lock();
-                            accepted && quantity != 0 && sold != nullptr && MCStore::SellParts(*sold, quantity, price))
+                            accepted && quantity != 0 && sold != nullptr)
                         {
-                            GlobalLog()->ReIndexInventory();
+                            if (const MCPlanningActions::MCActed<bool> none =
+                                    MCPlanningActions::SellParts(*sold, quantity, price);
+                                Done(none) && *none)
+                            {
+                                GlobalLog()->ReIndexInventory();
+                            }
                         }
 
                         relist();
@@ -1110,9 +1138,9 @@ void MCPurchaseClassic::OfferSale(const MCClassicInventory::MCRow& row)
                     {
                         _Inventory.Unlift();
 
-                        if (const std::shared_ptr<MCLogVehicle> sold = weak.lock(); accepted && sold != nullptr)
+                        if (const std::shared_ptr<MCLogVehicle> sold = weak.lock();
+                            accepted && sold != nullptr && Done(MCPlanningActions::SellVehicle(*sold, price)))
                         {
-                            MCStore::SellVehicle(*sold, price);
                             GlobalLog()->NumberVehicles();
                         }
 
@@ -1208,8 +1236,30 @@ void MCPurchaseClassic::DialogMouse(int kind, int x, int y, int button)
     }
 }
 
+void MCPurchaseClassic::CatchUp()
+{
+    if (!MCClassicParts::ListsReplaced(_Replaced))
+    {
+        return;
+    }
+
+    _Carry.reset();
+    _Deal.reset();
+    _Inventory.Unlift();
+    _Inventory.SetUp(_Inventory.Tab(), false, true);
+    ShowStore(_StoreTab, true);
+}
+
 void MCPurchaseClassic::Frame()
 {
+    CatchUp();
+
+    // Port-only (co-op): a deal's window or a carried thing holds the host's seat state back until it's done.
+    if (_Deal.has_value() || _Carry.has_value())
+    {
+        MCPlanningActions::Busy();
+    }
+
     const uint64_t now = NowMs();
 
     if (_Deal.has_value() && _Deal->Held != 0 && now >= _Deal->RepeatAt)

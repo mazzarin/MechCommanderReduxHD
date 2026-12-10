@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCCoopSession.h"
+#include "logistics/MCPlanningActions.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFile.h"
 #include "lib/MCPacketFile.h"
@@ -1440,6 +1441,14 @@ void MCCoopSession::TakeSeatStatePiece(MCCoopImagePiece piece)
     session.TakeSeatState(head, whole);
 }
 
+void MCCoopSession::TakeHeldSeatStates()
+{
+    for (auto& [head, image] : std::exchange(_HeldSeatStates, {}))
+    {
+        TakeSeatState(head, image);
+    }
+}
+
 void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image)
 {
     if (head.CampaignId != Campaign.Id || head.Seat >= Campaign.Seats.size() || head.Seat >= SeatImages.size())
@@ -1450,11 +1459,28 @@ void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const u
     }
 
     const bool own = OwnSeatIn == head.Seat;
+
+    // Port-only (the user's, 9 Dec): never under the player's hand; taken once the screen holds nothing.
+    if (own && MCPlanningActions::Holding())
+    {
+        _HeldSeatStates.emplace_back(head, std::vector<uint8_t>(image.begin(), image.end()));
+        return;
+    }
+
     std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(image);
 
     if (!company.has_value())
     {
         SDL_Log("Co-op: seat %u's state from the host refused: %s", head.Seat, company.error().c_str());
+
+        // Its order answered all the same (nothing replaced, so nothing done again): this game's view stays its own.
+        if (own && head.Order != 0)
+        {
+            OrdersAnswered = head.Order;
+            LastAnswer = head.Answer;
+            MCPlanningActions::Reconcile(head.Order, head.Answer, false);
+        }
+
         return;
     }
 
@@ -1478,6 +1504,12 @@ void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const u
         LastAnswer = head.Answer;
         const std::string_view words = AnswerWords(head.Answer);
         SDL_Log("Co-op: order %u answered: %.*s", head.Order, static_cast<int>(words.size()), words.data());
+    }
+
+    // Port-only (the user's, 9 Dec: "show it now"): this game's orders still out shown again on its seat as replaced.
+    if (own)
+    {
+        MCPlanningActions::Reconcile(OwnSeat() == head.Seat ? head.Order : 0, head.Answer);
     }
 
     MCDeploy::Changed();

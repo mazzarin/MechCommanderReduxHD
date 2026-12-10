@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCClassicParts.h"
+#include "logistics/MCCoopSession.h"
 #include "MCPort.h"
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiGlobals.h"
@@ -1247,4 +1248,10 @@ void MCClassicParts::PaintVehicleRow(MCPainter& painter, const MCLogVehicle& veh
     {
         back.Shade(0, 0, width, height);
     }
+}
+
+bool MCClassicParts::ListsReplaced(uint64_t& seen)
+{
+    const uint64_t replaced = MCPlanningActions::Replaced();
+    return std::exchange(seen, replaced) != replaced && MCCoopSession::Current().has_value();
 }

@@ -13,7 +13,6 @@
 #include "logistics/MCMissionNames.h"
 #include "logistics/MCOperationVideo.h"
 #include "logistics/MCCampaignClassic.h"
-#include "logistics/MCCoopSession.h"
 #include "iface/MCInterfaceTypes.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCSmuti.h"
@@ -373,14 +372,12 @@ namespace
 {
     /// <summary>
     /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the campaign's document in the style INTERFACE STYLE picks:
-    /// release 12's pages (MCCampaignClassic), in single player and in a match, else the remade ones; a co-op
-    /// campaign's always the remade ones (release 12 had no co-op, and its planning is drawn only there).
+    /// release 12's pages (MCCampaignClassic), in single player, a match and a co-op campaign (SPEC-coop.md: every co-op
+    /// screen in both styles), else the remade ones.
     /// </summary>
     const char* StyleDocument()
     {
-        return InterfaceStyle() == MCInterfaceStyle::Classic && !MCCoopSession::Current().has_value()
-                   ? MCCampaignClassic::Document
-                   : ScreenDocument;
+        return InterfaceStyle() == MCInterfaceStyle::Classic ? MCCampaignClassic::Document : ScreenDocument;
     }
 }
 
