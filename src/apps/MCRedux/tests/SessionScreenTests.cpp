@@ -2404,6 +2404,67 @@ TEST_CASE_ISOLATED("game: the session screen names a guest whose game data diffe
 }
 
 /// <summary>
+/// Port-only (Redux HD): a guest shown a room with no map is asked once about a stock map (MCMultiPlayer::SendWarmUpInquiry),
+/// so its game (releases 9-13's too, which hash nothing ahead) reads every match's data before the host picks one; its
+/// answer, whatever it says, checks nothing. The map picked then is asked about and loads as ever.
+/// </summary>
+TEST_CASE_ISOLATED("game: a guest in a room with no map is asked about a stock one, its answer checking nothing")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Address = "127.0.0.1:29311";
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    manager.ConnectTcp(Address);
+    MCTestGuest::HostOnLan("Commander", "Warm-up game", 6);
+    Settle();
+    REQUIRE(manager.DirectPlay != nullptr);
+
+    // The inquiries' names (MCMultiPlayer::SendHeldInquiry: the name right after the header).
+    const auto asked = [](Guest& guest)
+    {
+        std::vector<std::string> names;
+
+        for (const std::vector<uint8_t>& message : guest.Watched(MCMPMessageType::FileInquiry))
+        {
+            const std::span<const uint8_t> rest = std::span(message).subspan(sizeof(MCFIGuaranteedMessageHeader));
+            names.emplace_back(rest.begin(), std::ranges::find(rest, uint8_t{0}));
+        }
+
+        return names;
+    };
+
+    // Its answer says it hasn't the map: unheeded.
+    Guest guest;
+    guest.Watch(MCMPMessageType::FileInquiry);
+    guest.AnswerFiles(0);
+    REQUIRE(guest.Join(*manager.DirectPlay, Address));
+    REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(guest.Id()); }));
+    REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, guest.Id()));
+    const uint32_t hostId = manager.MyPlayer()->Id;
+    guest.SendRules(hostId, MCMatchRule::Supported);
+    const std::vector<std::string> warmUp = {std::string(MCMultiPlayer::WarmUpMission)};
+    REQUIRE(SettleUntil([&] { return asked(guest) == warmUp; }));
+    Settle();
+    const MCMenuDialog& dialog = *GlobalLog()->Message;
+    CHECK(!dialog.IsShowing());
+    CHECK(!MCRmlDialogs::Shown());
+
+    // A map picked: asked about, its answer checked, the map loaded; the stock map not asked about again.
+    constexpr std::string_view Mission = "BRCHLINE";
+    const std::string missionFile = GamePath(SavePath, Mission, ".mpk");
+    guest.AnswerFiles(MCMissionDataHash(missionFile));
+    GlobalLog()->Room.LoadMission(Mission);
+    CHECK(SettleUntil([&] { return guest.MissionsLoaded() == 1 && !dialog.IsShowing(); }));
+    CHECK((asked(guest) == std::vector<std::string>{warmUp.front(), missionFile}));
+}
+
+/// <summary>
 /// Port-only (Redux HD): the host's map check is worked out over the frames after the pick, its inquiry held until then
 /// (the first of a run read every file in the pick's frame), from the parts kept while their files are the same: the
 /// map picked again after the host's own data changed is asked about with the new data's hash, where the map's name

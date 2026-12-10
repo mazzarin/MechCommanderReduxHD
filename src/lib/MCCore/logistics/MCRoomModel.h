@@ -202,6 +202,11 @@ public:
     /// </summary>
     std::set<uint32_t> ShownReady;
     /// <summary>
+    /// Port-only (Redux HD): the guests asked about a stock map while the room had none (MCMultiPlayer::SendWarmUpInquiry),
+    /// each once.
+    /// </summary>
+    std::set<uint32_t> WarmedUp;
+    /// <summary>
     /// Port-only (hotfix 0.8.1): the players the host was told it can't check the game data of (an older build's, MCO's
     /// own game's), told once a room (opened afresh: Activate), not again at each map.
     /// </summary>

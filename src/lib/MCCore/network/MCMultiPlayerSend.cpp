@@ -1573,6 +1573,33 @@ void MCMultiPlayer::SendHeldInquiry(std::string_view fileName, const std::option
     }
 }
 
+void MCMultiPlayer::SendWarmUpInquiry(uint32_t to)
+{
+    WarmUpsAsked.insert_or_assign(to, std::chrono::steady_clock::now());
+    SendHeldInquiry(WarmUpMission, std::set<uint32_t>{to});
+}
+
+bool MCMultiPlayer::TakeWarmUpReport(uint32_t from, std::string_view fileName)
+{
+    const auto asked = WarmUpsAsked.find(from);
+
+    if (asked == WarmUpsAsked.end() || !MCIEquals(fileName, WarmUpMission))
+    {
+        return false;
+    }
+
+    const std::chrono::duration<double, std::milli> took = std::chrono::steady_clock::now() - asked->second;
+    WarmUpsAsked.erase(asked);
+
+    // The host asked about the same map since: the answer is that inquiry's too (a game still working on a map's
+    // report answers a second inquiry about it once). One about it still held goes out later, and is answered anew.
+    const bool held = HeldInquiry.has_value() && MCIEquals(HeldInquiry->Job.MissionFile(), fileName);
+    const bool askedSince = MCIEquals(AskedFile, fileName) && !held;
+    SDL_Log("Multiplayer: player %u's answer to the warm-up inquiry came in %.0f ms%s", from, took.count(),
+            askedSince ? ", and answers the host's inquiry about the same map" : "");
+    return !askedSince;
+}
+
 void MCMultiPlayer::OweFileReport(uint32_t to, std::string_view fileName)
 {
     // The same file's work goes on (a host showing its room again asks again); another's is dropped.

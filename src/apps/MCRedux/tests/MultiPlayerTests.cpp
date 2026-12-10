@@ -3561,6 +3561,32 @@ namespace
         std::filesystem::create_directories(path.parent_path());
         std::ofstream(path, std::ios::binary).write(contents.data(), static_cast<std::streamsize>(contents.size()));
     }
+
+    /// <summary>
+    /// Port-only (Redux HD): the small game's data (<see cref="DataGameFiles"/>, <see cref="WriteDataMission"/>) on disk,
+    /// in a context of its own (nothing kept from another, no archives), so its parts are kept by their files' stamps.
+    /// </summary>
+    struct MCDiskDataGame
+    {
+        MCDiskDataGame()
+        {
+            Scope.Context().SetFiles(std::make_unique<MCDiskFileSource>());
+            Scope.Context().SetFastFiles(std::make_unique<MCFastFileSet>());
+            MCFileSystem::SetGameRoot(Game.Path());
+            MCFileSystem::SetUserRoot(User.Path());
+
+            for (const auto& [path, contents] : DataGameFiles)
+            {
+                WriteUnder(Game.Path(), path, contents);
+            }
+
+            WriteDataMission();
+        }
+
+        MCScratchFolder Game{"mc-data-hash", "game"};
+        MCScratchFolder User{"mc-data-hash", "user"};
+        MCTestContextScope Scope;
+    };
 }
 
 /// <summary>
@@ -3572,20 +3598,9 @@ namespace
 TEST_CASE("network: the game data's hash is kept while its files' sizes and times are the same, a slice at a time")
 {
     const RetailPaths paths;
-    const MCScratchFolder game("mc-data-hash", "game");
-    const MCScratchFolder user("mc-data-hash", "user");
-    MCTestContextScope scope;
-    scope.Context().SetFiles(std::make_unique<MCDiskFileSource>());
-    scope.Context().SetFastFiles(std::make_unique<MCFastFileSet>());
-    MCFileSystem::SetGameRoot(game.Path());
-    MCFileSystem::SetUserRoot(user.Path());
-
-    for (const auto& [path, contents] : DataGameFiles)
-    {
-        WriteUnder(game.Path(), path, contents);
-    }
-
-    WriteDataMission();
+    const MCDiskDataGame dataGame;
+    const MCScratchFolder& game = dataGame.Game;
+    const MCScratchFolder& user = dataGame.User;
 
     // A slice at a time: one file a step, given no time.
     MCDataHashJob sliced(DataMission);
@@ -3629,6 +3644,66 @@ TEST_CASE("network: the game data's hash is kept while its files' sizes and time
     MCDataHashJob overridden(DataMission);
     CHECK(overridden.Finish() != *report);
     CHECK(overridden.FilesRead() > 0u);
+}
+
+/// <summary>
+/// Port-only (Redux HD): every match's part worked out ahead (MCSharedDataHashJob: a game in a room, before any map is
+/// picked) is kept, so a map's report then reads its map's files alone, and says what a report worked out whole does.
+/// </summary>
+TEST_CASE("network: every match's part of the hash worked out ahead leaves a map's report its own files to read")
+{
+    const RetailPaths paths;
+    MCDataHashes whole;
+    size_t wholeRead = 0;
+
+    {
+        const MCDiskDataGame dataGame;
+        MCDataHashJob job(DataMission);
+        whole = job.Finish();
+        wholeRead = job.FilesRead();
+    }
+
+    const MCDiskDataGame dataGame;
+    MCSharedDataHashJob warmUp;
+    int32_t steps = 0;
+
+    // A slice at a time: one file a step, given no time.
+    while (!warmUp.Step(std::chrono::steady_clock::duration::zero()))
+    {
+        steps++;
+    }
+
+    CHECK(steps > 1);
+    MCDataHashJob job(DataMission);
+    CHECK_EQ(job.Finish(), whole);
+    CHECK(job.FilesRead() > 0u);
+    CHECK(job.FilesRead() + MCSharedDataFiles().size() <= wholeRead);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a game a launcher started works every match's part out whole in its load
+/// (MCMultiPlayer::HashSharedDataNow), so its first map's report reads the map's files alone; asked again, nothing.
+/// </summary>
+TEST_CASE("network: a launcher's game works every match's part of the hash out whole, its first report its map's alone")
+{
+    const RetailPaths paths;
+    size_t wholeRead = 0;
+
+    {
+        const MCDiskDataGame dataGame;
+        MCDataHashJob job(DataMission);
+        job.Finish();
+        wholeRead = job.FilesRead();
+    }
+
+    const MCDiskDataGame dataGame;
+    MCMultiPlayer game;
+    game.HashSharedDataNow();
+    game.HashSharedDataNow();
+    MCDataHashJob job(DataMission);
+    job.Finish();
+    CHECK(job.FilesRead() > 0u);
+    CHECK(job.FilesRead() + MCSharedDataFiles().size() <= wholeRead);
 }
 
 /// <summary>
