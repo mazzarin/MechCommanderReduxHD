@@ -1152,6 +1152,31 @@ size_t MCDataHashJob::FilesRead() const
     return _Work->Shared.FilesRead() + _Work->Mission.FilesRead();
 }
 
+/// <summary>Port-only (Redux HD): the shared part's work, the kept parts held while it works on them.</summary>
+struct MCSharedDataHashJob::MCWork
+{
+    MCWork(std::shared_ptr<MCKeptDataHashes> kept, bool playing)
+        : Kept(std::move(kept)), Shared(SharedPart(*Kept, playing))
+    {
+    }
+
+    std::shared_ptr<MCKeptDataHashes> Kept;
+    MCPartHash Shared;
+};
+
+MCSharedDataHashJob::MCSharedDataHashJob() : _Work(std::make_unique<MCWork>(KeptHashes(), MCReleaseData::Playing()))
+{
+}
+
+MCSharedDataHashJob::~MCSharedDataHashJob() = default;
+MCSharedDataHashJob::MCSharedDataHashJob(MCSharedDataHashJob&&) noexcept = default;
+MCSharedDataHashJob& MCSharedDataHashJob::operator=(MCSharedDataHashJob&&) noexcept = default;
+
+bool MCSharedDataHashJob::Step(std::chrono::steady_clock::duration budget)
+{
+    return _Work->Shared.Step(std::chrono::steady_clock::now() + budget) != nullptr;
+}
+
 std::vector<std::string> MCSharedDataFiles()
 {
     MCDataFiles files = SharedFiles();

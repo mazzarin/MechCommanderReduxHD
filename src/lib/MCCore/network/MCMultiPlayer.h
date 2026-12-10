@@ -733,8 +733,9 @@ public:
 
     /// <summary>
     /// Runs the SessionManager's message pump. Port-only (Redux HD): then works on this game's hashing, a share of the
-    /// frame (MCDataHashSlice): its inquiry held (<see cref="SendFileInquiry"/>), then the file report owed the host
-    /// (<see cref="OweFileReport"/>).
+    /// frame (MCDataHashSlice): every match's part first, from the game's first frame with a session on (the
+    /// LAN or INTERNET screen; <see cref="SharedWarmUp"/>), then its inquiry held (<see cref="SendFileInquiry"/>), then
+    /// the file report owed the host (<see cref="OweFileReport"/>).
     /// </summary>
     int32_t ProcessReceiveList();
 
@@ -1083,6 +1084,21 @@ public:
     /// </summary>
     void OweFileReport(uint32_t to, std::string_view fileName);
 
+    /// <summary>
+    /// Port-only (Redux HD): asks player <paramref name="to"/>, a newcomer to a room with no map yet, about a stock map
+    /// (<see cref="WarmUpMission"/>), unheld, so a game without its own warm-up (<see cref="SharedWarmUp"/>: releases
+    /// 9-13) works out and keeps every match's part of its report before the host picks a map, which then reads only the
+    /// map's files. Its answer goes unheeded (<see cref="TakeWarmUpReport"/>).
+    /// </summary>
+    void SendWarmUpInquiry(uint32_t to);
+
+    /// <summary>
+    /// Port-only (Redux HD): whether player <paramref name="from"/>'s report on mission file <paramref name="fileName"/>
+    /// answers only a warm-up inquiry (<see cref="SendWarmUpInquiry"/>), not one the host asked about since: logged,
+    /// with how long it took, and to go unheeded.
+    /// </summary>
+    bool TakeWarmUpReport(uint32_t from, std::string_view fileName);
+
     /// <summary>Sends player <paramref name="to"/> the report <paramref name="value"/> on mission file <paramref name="fileName"/>.</summary>
     void SendFileReport(uint32_t to, std::string_view fileName, uint32_t value);
 
@@ -1306,6 +1322,20 @@ public:
 
     /// <summary>Port-only (Redux HD): the file report owed the host, if one is.</summary>
     std::optional<MCOwedReport> OwedReport;
+    /// <summary>
+    /// Port-only (Redux HD): every match's part of a report worked out ahead of any inquiry (MCSharedDataHashJob), held
+    /// inquiries and owed reports waiting for it, so its files are read once: made at the first frame (once a match's
+    /// data is the one read, MCReleaseData::SetPlaying), let go once the part is kept (<see cref="SharedWarmedUp"/>).
+    /// </summary>
+    std::optional<MCSharedDataHashJob> SharedWarmUp;
+    bool SharedWarmedUp = false;
+    /// <summary>
+    /// Port-only (Redux HD): the stock map a warm-up inquiry asks about (<see cref="SendWarmUpInquiry"/>): one every
+    /// install has, loose in the game folder.
+    /// </summary>
+    static constexpr std::string_view WarmUpMission = "data\\savegame\\ARENA.mpk";
+    /// <summary>Port-only (Redux HD): the players asked a warm-up inquiry, and when, for the log.</summary>
+    std::map<uint32_t, std::chrono::steady_clock::time_point> WarmUpsAsked;
     /// <summary>
     /// Port-only (Redux HD): when <see cref="ProcessReceiveList"/> last ran (once a frame), for the frame's share its
     /// hashing takes.

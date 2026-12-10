@@ -96,8 +96,12 @@ namespace
     constexpr int32_t LightCheckingIn = 2;
     /// <summary>Betty's "launch" as the match starts.</summary>
     constexpr uint32_t StartSample = 0x19;
-    /// <summary>How long the file check's wait stays once every player has the file (the original's second).</summary>
-    constexpr int32_t FilesCheckedCloseMs = 1000;
+    /// <summary>
+    /// How long the file check's wait stays once every player has the file. Port-only (Redux HD): none, where the
+    /// original's second held every guest's load of the map that long after the check (9 Dec: a check now takes a
+    /// fraction of one).
+    /// </summary>
+    constexpr int32_t FilesCheckedCloseMs = 0;
 
     /// <summary>
     /// Port: names the players whose game data differ from the host's (as good as without the mission), as a sentence
@@ -1504,6 +1508,9 @@ auto MCRoomModel::GiveNewcomerTheRoom(uint32_t playerId) -> bool
     else
     {
         SendPointsTo(playerId);
+        // Port-only (Redux HD): a stock map asked of it meanwhile, so its game reads every match's data before a map is
+        // picked, and the pick's check reads that map's files alone.
+        MultiPlayer()->SendWarmUpInquiry(playerId);
     }
 
     // Every player's rules and the match's options, as at any opening (every build takes them again).
@@ -1994,9 +2001,9 @@ auto MCRoomModel::FilesAnswered() -> void
             return;
         }
 
-        // Everyone has it: the waiting dialog closes itself (at once when none was said: the host alone).
+        // Everyone has it: the waiting dialog closes itself.
         MCMenuDialog& dialog = *GlobalLog()->Message;
-        dialog.CloseIn(dialog.IsShowing() ? FilesCheckedCloseMs : 0);
+        dialog.CloseIn(FilesCheckedCloseMs);
         dialog.Ok.Exec = nullptr;
         CheckGoodToGo();
         return;

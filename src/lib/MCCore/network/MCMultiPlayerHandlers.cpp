@@ -1988,6 +1988,13 @@ void HandleAppFileReport(uint32_t fromID, std::span<const uint8_t> msg)
     // Port: a player whose mission or gameplay data differ from this game's is as good as without the file; one whose
     // build says nothing of them (an older one) has it, unchecked.
     const auto value = static_cast<uint32_t>(ReadLinkupMessage<MCMPLongMessage>(msg).Value);
+
+    // Port-only (Redux HD): the answer to a warm-up inquiry alone (MCMultiPlayer::SendWarmUpInquiry) checks nothing.
+    if (Game().TakeWarmUpReport(fromID, MessageText(msg, sizeof(MCMPFileNameMessage))))
+    {
+        return;
+    }
+
     const MCFileCheck check = Game().CheckFileReport(fromID, value);
 
     if (check == MCFileCheck::Differs)

@@ -772,6 +772,23 @@ int32_t MCMultiPlayer::ProcessReceiveList()
     const Clock::time_point until = now + MCDataHashSlice(frame);
     const auto left = [until] { return std::max(Clock::duration::zero(), until - Clock::now()); };
 
+    // Port-only (Redux HD): every match's part first, so a check, held or owed, reads its map's files alone.
+    if (!SharedWarmedUp)
+    {
+        if (!SharedWarmUp.has_value())
+        {
+            SharedWarmUp.emplace();
+        }
+
+        if (!SharedWarmUp->Step(left()))
+        {
+            return 0;
+        }
+
+        SharedWarmUp.reset();
+        SharedWarmedUp = true;
+    }
+
     if (HeldInquiry.has_value())
     {
         if (const std::optional<MCDataHashes> hash = HeldInquiry->Job.Step(left()); hash.has_value())

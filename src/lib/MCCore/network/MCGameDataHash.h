@@ -162,6 +162,31 @@ private:
 };
 
 /// <summary>
+/// Port-only (Redux HD): every match's part (<see cref="MCSharedDataHash"/>) worked out a slice at a time and kept, ahead
+/// of any map's check, so a check reads only its map's files: the shared part is nearly all of a report's reading (1325
+/// files against a map's 23), which a slow machine's frames stretched to ten seconds once the host had picked a map.
+/// </summary>
+class MCSharedDataHashJob
+{
+public:
+    /// <summary>Every match's part, as the game finds its files now.</summary>
+    MCSharedDataHashJob();
+    ~MCSharedDataHashJob();
+
+    MCSharedDataHashJob(MCSharedDataHashJob&&) noexcept;
+    MCSharedDataHashJob& operator=(MCSharedDataHashJob&&) noexcept;
+    MCSharedDataHashJob(const MCSharedDataHashJob&) = delete;
+    MCSharedDataHashJob& operator=(const MCSharedDataHashJob&) = delete;
+
+    /// <summary>Works on the part for about <paramref name="budget"/> (a file at least); whether it's kept now.</summary>
+    bool Step(std::chrono::steady_clock::duration budget);
+
+private:
+    struct MCWork;
+    std::unique_ptr<MCWork> _Work;
+};
+
+/// <summary>
 /// Port-only (Redux HD): how long a frame works on a sliced hash (<see cref="MCDataHashJob::Step"/>) after a frame of
 /// <paramref name="frame"/> (none known: zero): a share of the frame, so the hash takes about as long at any frame rate,
 /// where a fixed slice took a frame a millisecond of work; a millisecond at least, and no more than a 30 Hz frame's
