@@ -4862,12 +4862,15 @@ namespace
     void ShotInStyle(MCInterfaceStyle style, std::string_view name)
     {
         TacticalInterface()->SetStyle(style);
+        // Drawn, so the shot is of these frames (the games kept in step draw nothing otherwise).
+        MCTwoGames::DrawSteps = true;
 
         for (int32_t frame = 0; frame < StyleFrames; frame++)
         {
             MCTwoGames::PacedFrame();
         }
 
+        MCTwoGames::DrawSteps = false;
         MCScreenInput::SaveWindowShot(std::format("{}_{}", name, StyleName(style)));
     }
 

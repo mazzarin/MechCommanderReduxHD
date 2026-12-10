@@ -16,6 +16,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -23,6 +24,9 @@
 
 namespace MCTwoGames
 {
+    /// <summary>While set, <see cref="StepFrame"/>'s frames are drawn and shown, for a shot of the window.</summary>
+    inline bool DrawSteps = false;
+
     /// <summary>While one lives, frames draw nothing (UpdateDisplay's DrawNothing), set back however its scope ends.</summary>
     struct MCDrawingNothing
     {
@@ -179,9 +183,16 @@ namespace MCTwoGames
             std::this_thread::sleep_for(StepPoll);
         }
 
-        // Nothing drawn: no one looks at these games, and drawing was nine-tenths of their frames' time.
+        // Nothing drawn unless asked (DrawSteps): no one looks at these games, and drawing was nine-tenths of their
+        // frames' time.
         {
-            const MCDrawingNothing undrawn;
+            std::optional<MCDrawingNothing> undrawn;
+
+            if (!DrawSteps)
+            {
+                undrawn.emplace();
+            }
+
             MCTestGame::RunFrame(StepFrameSeconds);
         }
 
