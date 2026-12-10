@@ -3167,14 +3167,22 @@ namespace
     }
 
     /// <summary>
-    /// The host: plays 1-2 on the scripted orders; when it hasn't ended within the scripted cap, ended on the host's game
-    /// as a big win (<see cref="EndOnHostAsWin"/>). 1-2's script decides an objective only while it's undecided, so
-    /// marking them met wouldn't end it, and its time run out ends it as a loss, which keeps nothing to compare. Said which
-    /// it was.
+    /// How long the campaign test plays 1-2, in the mission's seconds: its lances dropped and on their way, which is all
+    /// the test's checks of the second mission need (its results' rules, the skills, both games' saves). Played to its
+    /// cap, 1-2 ended at 1500 s on the host's word all the same, nothing salvaged or dealt (9 Dec), in six minutes.
+    /// </summary>
+    constexpr float CampaignSecondMissionSeconds = 60.0f;
+
+    /// <summary>
+    /// The host: plays 1-2 on the scripted orders for <see cref="CampaignSecondMissionSeconds"/>; unless it has ended by
+    /// then, ended on the host's game as a big win (<see cref="EndOnHostAsWin"/>). 1-2's script decides an objective
+    /// only while it's undecided, so marking them met wouldn't end it, and its time run out ends it as a loss, which
+    /// keeps nothing to compare. Said which it was.
     /// </summary>
     MCScriptedRun PlayCampaignMission(MCTestGuest::PeerProcess& ann)
     {
-        MCScriptedRun run = PlayScripted(MCTwoGames::PacedFrame, [&ann] { return ann.Ended(); });
+        MCScriptedRun run = PlayScripted(MCTwoGames::PacedFrame, [&ann]
+                                         { return ann.Ended() || ScenarioTime >= CampaignSecondMissionSeconds; });
 
         if (run.Result != 0)
         {
@@ -3182,7 +3190,7 @@ namespace
             return run;
         }
 
-        std::cout << "  the mission didn't end in its cap: ended on the host as a big win, its objectives met\n";
+        std::cout << "  the mission played its seconds: ended on the host as a big win, its objectives met\n";
         EndOnHostAsWin();
         run.Result = ScenarioResult;
         return run;
@@ -3214,7 +3222,7 @@ namespace
             MCScriptedRun run =
                 PlayScripted(MCTwoGames::PacedFrame, [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
 
-            // Past its cap, on until the host ends the mission (PlayCampaignMission).
+            // On until the host ends the mission (PlayCampaignMission).
             if (run.Result == 0)
             {
                 MCTwoGames::PlayTo("the host's end of the mission", [] { return ScenarioResult != 0; });
@@ -5420,6 +5428,7 @@ namespace
     void PlayCoopAsGuest(const std::filesystem::path& folder, std::string_view port, MCCoopPlay play)
     {
         MCTwoGames::HostEnded = folder / CoopHostEndedSignal;
+        MCTwoGames::KeepInStep(folder, CoopGuestName);
 
         // The together test's games play at the shots' window.
         if (play == MCCoopPlay::Together)
@@ -5696,6 +5705,8 @@ namespace
     void PlayCoopAsHost(std::string_view port, MCCoopPlay play)
     {
         MCScratchFolder folder("mc_tests_coop", port);
+        // The two games' missions in step with each other, as fast as the slower runs them, not the wall's clock.
+        MCTwoGames::KeepInStep(folder.Path(), CoopHostName);
         // Before this game opens its sockets, which the peer would hold too.
         MCTestGuest::PeerProcess ann(CoopGuestName,
                                      {{std::string(CoopGuestFolderOption), MCFileSystem::ToUtf8(folder.Path())},
@@ -6288,7 +6299,7 @@ TEST_CASE_ISOLATED("game: co-op campaign: each seat's units are fielded as its s
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission" and "Done means"): two games play the new
 /// campaign's 1-1 on the scripted orders, then 1-2 from the campaign's deal: each player's 'Mechs 1-1 left undroppable
 /// repaired in the 'MECH BAY first (REPAIR ALL through its order, a guest's seat the same on both games after), boarded
-/// if their MechWarrior left them; 1-2 ended on the host as a big win when it doesn't end in its cap.
+/// if their MechWarrior left them; 1-2 played its first minute, then ended on the host as a big win.
 /// After each, the host's REMATCH hosts the room again at the campaign's next mission, the guest back in its seat by
 /// its key; both games' saves are byte for byte the same; each seat's points are its own plus its share of the
 /// earnings, each salvaged 'Mech is in the seat of the unit that disabled it, the parts and the rest are dealt in turn
