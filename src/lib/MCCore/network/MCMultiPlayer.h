@@ -1314,6 +1314,8 @@ public:
         /// the hash took many frames: the messages' order is the same however fast the hash.
         /// </summary>
         uint32_t Pumps = 0;
+        /// <summary>Port-only (Redux HD): the pumps it waits at least (<see cref="Pumps"/>).</summary>
+        static constexpr uint32_t LeastPumps = 2;
     };
 
     /// <summary>Port-only (Redux HD): the inquiry held, if one is.</summary>

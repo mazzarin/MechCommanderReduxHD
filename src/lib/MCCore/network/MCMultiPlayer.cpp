@@ -789,10 +789,7 @@ int32_t MCMultiPlayer::ProcessReceiveList()
         SharedWarmedUp = true;
     }
 
-    // Port-only (Redux HD): the pumps an inquiry waits at least (MCHeldInquiry::Pumps).
-    constexpr uint32_t InquiryLeastPumps = 2;
-
-    if (HeldInquiry.has_value() && ++HeldInquiry->Pumps >= InquiryLeastPumps)
+    if (HeldInquiry.has_value() && ++HeldInquiry->Pumps >= MCHeldInquiry::LeastPumps)
     {
         if (const std::optional<MCDataHashes> hash = HeldInquiry->Job.Step(left()); hash.has_value())
         {
