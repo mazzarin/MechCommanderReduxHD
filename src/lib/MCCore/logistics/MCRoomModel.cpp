@@ -1290,6 +1290,21 @@ auto MCRoomModel::WatchRoom() -> void
         }
     }
 
+    // Port-only (Redux HD): each guest shown the room with its game up, while the room has no map, asked once about a
+    // stock one, so its game reads every match's data before a map is picked and the pick's check reads that map's files
+    // alone (MCMultiPlayer::SendWarmUpInquiry). Not in a configured match, whose map is asked about at once.
+    if (MissionFile.empty() && !GameConfiguration.Active && !game.InLogistics && !game.InMission)
+    {
+        for (const MCSeat& seat : Seats)
+        {
+            if (seat.Id != NoPlayer && seat.Id != manager.MyPlayerID && ShownReady.contains(seat.Id) &&
+                WarmedUp.insert(seat.Id).second)
+            {
+                game.SendWarmUpInquiry(seat.Id);
+            }
+        }
+    }
+
     // START waits for a player who joined until it is shown.
     if (!AllShown())
     {
@@ -1508,9 +1523,6 @@ auto MCRoomModel::GiveNewcomerTheRoom(uint32_t playerId) -> bool
     else
     {
         SendPointsTo(playerId);
-        // Port-only (Redux HD): a stock map asked of it meanwhile, so its game reads every match's data before a map is
-        // picked, and the pick's check reads that map's files alone.
-        MultiPlayer()->SendWarmUpInquiry(playerId);
     }
 
     // Every player's rules and the match's options, as at any opening (every build takes them again).

@@ -1308,6 +1308,12 @@ public:
     {
         std::optional<std::set<uint32_t>> To;
         MCDataHashJob Job;
+        /// <summary>
+        /// Port-only (Redux HD): the network pumps since it was asked (<see cref="ProcessReceiveList"/>): it goes out
+        /// from the second on, so never in the frame it was asked, after what the room sends then (its points), as when
+        /// the hash took many frames: the messages' order is the same however fast the hash.
+        /// </summary>
+        uint32_t Pumps = 0;
     };
 
     /// <summary>Port-only (Redux HD): the inquiry held, if one is.</summary>
