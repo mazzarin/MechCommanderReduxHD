@@ -28,6 +28,7 @@ int MouseScreenY = 240;
 std::array<float, FrameGraphLength> FrameRateArray = {};
 size_t FrPointer = 0;
 bool KeepScreenBlack = false;
+bool DrawNothing = false;
 int32_t ShotNum = 0;
 
 namespace
@@ -491,7 +492,7 @@ int32_t UpdateDisplay(bool screenShot, bool staticNoise, int32_t noiseChance, bo
 
         // Port-only (SPEC-menus.md's stage 1): a change of screen's dark frames draw nothing (they show black), so none
         // draws the screens halfway through the work between them.
-        if (!loadingScreen && !MCScreenChange::Dark())
+        if (!loadingScreen && !MCScreenChange::Dark() && !DrawNothing)
         {
             MCFrameLog::Scope draw("draw");
             DrawScreenWindow();
@@ -528,7 +529,7 @@ int32_t UpdateDisplay(bool screenShot, bool staticNoise, int32_t noiseChance, bo
     // battlefield as the mission starts up (MCScenario::StartingUp's) is the battle's, drawn as ever.
     if (staticNoise && noiseChance != 0)
     {
-        DrawStatic(noiseChance, showProgress || loadingScreen ? MCStatic::DiceOnly : MCStatic::Drawn);
+        DrawStatic(noiseChance, showProgress || loadingScreen || DrawNothing ? MCStatic::DiceOnly : MCStatic::Drawn);
     }
 
     if (showProgress)
@@ -584,7 +585,10 @@ int32_t UpdateDisplay(bool screenShot, bool staticNoise, int32_t noiseChance, bo
     }
 
     // Port-only: ahead in a frame loop (MCFramesAhead), unless a palette waits to go in after the frame is shown.
-    PresentScreen(MCFramesAhead::On() && gui.PendingPalette.empty());
+    if (!DrawNothing)
+    {
+        PresentScreen(MCFramesAhead::On() && gui.PendingPalette.empty());
+    }
 
     if (changing)
     {
