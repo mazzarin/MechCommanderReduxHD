@@ -222,12 +222,20 @@ void MCPainter::PicturePieced(int x, int y, int width, int height, std::string_v
     // The picture left of the slice and the slice's first pixels the piece fades in over, the picture from the end of
     // the slice's stretch on moved by the extra width, the piece between (again past its width).
     const int rows = band.Bottom - band.Top;
-    const int pieceWidth = band.Through - band.SliceLeft + PieceExtra;
+    const int left = band.PieceLeft.value_or(band.SliceLeft);
+    const int feather = band.PieceLeft.has_value() ? 0 : PieceFeather;
+    const int pieceWidth = band.Through - left + PieceExtra;
     const int end = band.Through + extra;
-    Clipped(x, y + band.Top, band.SliceLeft + PieceFeather, rows).Picture(x, y, width, height, source);
+
+    if (left + feather > 0)
+    {
+        Clipped(x, y + band.Top, left + feather, rows).Picture(x, y, width, height, source);
+    }
+
     Clipped(x + end, y + band.Top, width - band.Through, rows).Picture(x + extra, y, width, height, source);
 
-    for (int at = band.SliceLeft; at < end; at += pieceWidth - PieceFeather)
+    // Past its width (a stage wider than 32:9), the piece again, fading in over its own end or butting on it.
+    for (int at = left; at < end; at += pieceWidth - feather)
     {
         Clipped(x + at, y + band.Top, std::min(pieceWidth, end - at), rows)
             .Picture(x + at, y + band.Top, pieceWidth, rows, band.Piece);

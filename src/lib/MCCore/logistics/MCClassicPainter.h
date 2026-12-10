@@ -113,6 +113,11 @@ public:
         /// </summary>
         std::string_view Piece{};
         int Through = 0;
+        /// <summary>
+        /// Where a header's piece starts instead, unfaded: its bar's left end, its words drawn in it (a fade's join in
+        /// brushed metal showed, the user's, 9 Dec: "a very obvious seam"). None: the slice's left, fading in.
+        /// </summary>
+        std::optional<int> PieceLeft{};
     };
 
     /// <summary>A band's piece's width past its <see cref="MCBand::Through"/> (past the widest stage's extra width; past

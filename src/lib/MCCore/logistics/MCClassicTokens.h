@@ -162,9 +162,9 @@ namespace MCClassicTokens
         /// </summary>
         inline constexpr std::array<MCPainter::MCBand, 5> PageBands = {
             {{14, 88, 150, 40, "../art/wide_lspbk00_14.png", 209},
-             {88, 102, 150, 40, "../art/wide_lspbk00_88.png", 190},
+             {88, 102, 150, 40, "../art/wide_lspbk00_88.png", 190, 2},
              {102, 381, 100, 60, "../art/wide_lspbk00_102.png", 193},
-             {381, 394, 150, 40, "../art/wide_lspbk00_381.png", 190},
+             {381, 394, 150, 40, "../art/wide_lspbk00_381.png", 190, 2},
              {394, 480, 182, 20, "../art/wide_lspbk00_394.png", 209}}};
     }
 
@@ -318,9 +318,9 @@ namespace MCClassicTokens
         inline constexpr std::array<MCPainter::MCBand, 6> Bands = {
             {{0, 14, 100, 40},
              {14, 88, 150, 40, "../art/wide_lsbbk00_14.png", 209},
-             {88, 102, 150, 40, "../art/wide_lsbbk00_88.png", 190},
+             {88, 102, 150, 40, "../art/wide_lsbbk00_88.png", 190, 2},
              {102, 330, 100, 60, "../art/wide_lsbbk00_102.png", 193},
-             {330, 345, 150, 40, "../art/wide_lsbbk00_330.png", 190},
+             {330, 345, 150, 40, "../art/wide_lsbbk00_330.png", 190, 2},
              {345, 480, 100, 60, "../art/wide_lsbbk00_345.png", 204}}};
         /// <summary>The page buttons' slice past their words, repeated across the extra width.</summary>
         inline constexpr int ButtonSliceLeft = 170;
