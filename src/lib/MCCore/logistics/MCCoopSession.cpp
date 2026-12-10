@@ -1441,12 +1441,27 @@ void MCCoopSession::TakeSeatStatePiece(MCCoopImagePiece piece)
     session.TakeSeatState(head, whole);
 }
 
+namespace
+{
+    /// <summary>The most answers held behind a guest's held seat state (each an order this game sent).</summary>
+    constexpr size_t MostHeldAnswers = 256;
+}
+
 void MCCoopSession::TakeHeldSeatStates()
 {
-    for (auto& [head, image] : std::exchange(_HeldSeatStates, {}))
+    if (!_HeldSeatState.has_value())
     {
-        TakeSeatState(head, image);
+        return;
     }
+
+    // The orders the held states before the newest answered, then the newest taken (its orders still out done again).
+    for (const auto& [order, answer] : std::exchange(_HeldAnswers, {}))
+    {
+        MCPlanningActions::Reconcile(order, answer, false);
+    }
+
+    const auto [head, image] = *std::exchange(_HeldSeatState, std::nullopt);
+    TakeSeatState(head, image);
 }
 
 void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image)
@@ -1463,7 +1478,13 @@ void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const u
     // Port-only (the user's, 9 Dec): never under the player's hand; taken once the screen holds nothing.
     if (own && MCPlanningActions::Holding())
     {
-        _HeldSeatStates.emplace_back(head, std::vector<uint8_t>(image.begin(), image.end()));
+        // The newest kept whole; one it replaces leaves only its answer (a host can't grow what's held).
+        if (_HeldSeatState.has_value() && _HeldSeatState->first.Order != 0 && _HeldAnswers.size() < MostHeldAnswers)
+        {
+            _HeldAnswers.emplace_back(_HeldSeatState->first.Order, _HeldSeatState->first.Answer);
+        }
+
+        _HeldSeatState.emplace(head, std::vector<uint8_t>(image.begin(), image.end()));
         return;
     }
 

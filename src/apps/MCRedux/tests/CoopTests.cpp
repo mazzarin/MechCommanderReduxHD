@@ -1932,6 +1932,27 @@ namespace
         CHECK_EQ(screen.DocumentPath() == MCCampaignClassic::Document,
                  MCTestGame::BootOptions.MenusStyle == MCInterfaceStyle::Classic);
 
+        // --classic-shots <folder>: each planning page as this game shows it (tools/classic/hd_check.sh's co-op shots).
+        if (const std::optional<std::string_view> folder = MCTest::Option("classic-shots"); folder.has_value())
+        {
+            std::filesystem::create_directories(*folder);
+            const std::string who = MultiPlayer() != nullptr && MCCoopSession::Current().has_value() &&
+                                            MCCoopSession::Current()->get().Hosting
+                                        ? "host"
+                                        : "guest";
+
+            for (const auto& [tab, name] : {std::pair{MCCampaignScreen::MCTab::Purchasing, "purchasing"},
+                                            std::pair{MCCampaignScreen::MCTab::MechBay, "mechbay"},
+                                            std::pair{MCCampaignScreen::MCTab::Briefing, "briefing"}})
+            {
+                screen.ChooseTab(tab);
+                frame();
+                frame();
+                CHECK(MCTestGame::SaveWholeWindow(std::filesystem::path(*folder) /
+                                                  std::format("coop {} {}.png", who, name)));
+            }
+        }
+
         if (!bought.empty())
         {
             MCRemadeTest::FieldChassis(screen, bought);

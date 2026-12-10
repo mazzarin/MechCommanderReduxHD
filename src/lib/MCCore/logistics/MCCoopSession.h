@@ -479,10 +479,12 @@ private:
     /// <summary>A guest: the seat <paramref name="head"/> names replaced by <paramref name="image"/>, the host's.</summary>
     void TakeSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image);
     /// <summary>
-    /// A guest's own seat states come while its screen held something (a deal's window, a carried thing, a knob): taken
-    /// once it holds none (<see cref="TakeHeldSeatStates"/>), so nothing is swapped under the player's hand.
+    /// A guest's own seat state come while its screen held something (a deal's window, a carried thing, a knob): the
+    /// newest only, taken once it holds none (<see cref="TakeHeldSeatStates"/>), so nothing is swapped under the
+    /// player's hand; the orders the ones before it answered (at most <c>MostHeldAnswers</c>), for their refusals.
     /// </summary>
-    std::vector<std::pair<MCCoopImageHead, std::vector<uint8_t>>> _HeldSeatStates;
+    std::optional<std::pair<MCCoopImageHead, std::vector<uint8_t>>> _HeldSeatState;
+    std::vector<std::pair<uint16_t, MCCoopAnswer>> _HeldAnswers;
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Between missions"): what a seat read again from its image takes of the
     /// one it replaces: the damage each 'Mech arrived with (MCLogMech::Arrived, the repair sliders' floor), kept through
