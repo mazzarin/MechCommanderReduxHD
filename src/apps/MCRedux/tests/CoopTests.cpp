@@ -1641,6 +1641,16 @@ namespace
         MCTestGame::RunFrame(FixedFrameSeconds);
     }
 
+    /// <summary>
+    /// One frame of single player's mission, as FixedFrame but drawing and showing nothing (MCDrawingNothing): no one
+    /// looks, and the play is the same.
+    /// </summary>
+    void FixedFrameUndrawn()
+    {
+        const MCTwoGames::MCDrawingNothing undrawn;
+        FixedFrame();
+    }
+
     /// <summary>What a scripted run of 1-1 came to: its objectives' steps in turn and its result.</summary>
     struct MCScriptedRun
     {
@@ -7199,7 +7209,7 @@ TEST_CASE_ISOLATED("game: single player plays 1-1 with its starting lance on the
     NewCampaign();
     IntoTheMission(StartingLance, {}, FixedFrame);
     MCPort::SeedRand(MissionDice);
-    const MCScriptedRun run = PlayScripted(FixedFrame);
+    const MCScriptedRun run = PlayScripted(FixedFrameUndrawn);
 
     for (const MCObjectiveStep& step : run.Steps)
     {
