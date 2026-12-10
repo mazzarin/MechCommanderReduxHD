@@ -149,4 +149,6 @@ protected:
 private:
     /// <summary>The words set now, the document's clips' in order (those after them hidden).</summary>
     std::vector<MCWord> _Words;
+    /// <summary>The layer's unit the words were set at (none yet: 0).</summary>
+    float _Unit = 0.0f;
 };

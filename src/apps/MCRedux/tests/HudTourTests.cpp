@@ -1466,6 +1466,11 @@ namespace
     constexpr int32_t ChatTop = 0x22;
     constexpr int32_t ChatWidth = 0x82;
     constexpr int32_t ChatHeight = 0x99;
+    /// <summary>The tests' window, and a larger one the battle's words are shown larger in.</summary>
+    constexpr MCMenusPictures::MCWindowSize TestWindow{.Width = 640, .Height = 480};
+    constexpr MCMenusPictures::MCWindowSize LargeChatWindow{.Width = 1280, .Height = 960};
+    /// <summary>INTERFACE SIZE in it (percent): the battle drawn twice as large.</summary>
+    constexpr int32_t LargeChatInterfaceSize = 200;
     /// <summary>Where the typed line's letters start and its first line's top (MCGuiChatInput's; CLASSIC's top).</summary>
     constexpr int32_t TypedLeft = 0x14;
     constexpr int32_t TypedTop = MCClassicTokens::ChatBox::TextTop;
@@ -1811,6 +1816,24 @@ TEST_CASE_ISOLATED("game: CLASSIC's PAYLOAD list draws 1998's range icons and co
     REQUIRE(line != nullptr);
     CHECK(line->GetProperty<Rml::String>("font-family").starts_with("mc-"));
     CHECK_EQ(leftOf(*line), static_cast<float>(MCClassicTokens::Campaign::ChatInset));
+
+    // In a larger window, 1998's letters as large as the 1998 picture under them (the user's, 10 Dec: "the font is way
+    // too small"): each word scaled by the layer's unit from its top left, the window's other words not.
+    const int32_t interfaceSize = std::exchange(GInterfaceSize, LargeChatInterfaceSize);
+    REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), LargeChatWindow.Width, LargeChatWindow.Height));
+    Frames(MCMenusPictures::MenusSettleFrames);
+    const float unit = words->Document()->get().GetContext()->GetDensityIndependentPixelRatio();
+    CHECK(unit > 1.0f);
+    Rml::Element* const scaled = WordHolding(*words, "Over here");
+    REQUIRE(scaled != nullptr);
+    const Rml::Property* const transform = scaled->GetLocalProperty(Rml::PropertyId::Transform);
+    REQUIRE(transform != nullptr);
+    CHECK_EQ(transform->ToString(), std::format("scale({}, {})", unit, unit));
+    CHECK_EQ(scaled->GetProperty<float>("transform-origin-x"), 0.0f);
+    std::cout << std::format("  {}\n", MCMenusPictures::WindowNow(*MCInput::Display(), "classic-chat"));
+    GInterfaceSize = interfaceSize;
+    REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), TestWindow.Width, TestWindow.Height));
+    Frames(MCMenusPictures::MenusSettleFrames);
     GuiSystem().ReleaseText();
     MCGuiTree::Close(*chat);
 }

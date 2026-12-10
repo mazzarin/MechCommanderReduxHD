@@ -438,6 +438,33 @@ auto MCGuiSystem::FadeDownCurrentPalette(std::span<const std::function<void()>> 
     _Display->SetFade(0);
 }
 
+auto MCGuiSystem::Shown(std::span<const uint8_t> colors, int32_t count) const -> bool
+{
+    // A movie's palette is all 256 entries, and one waiting replaces what's shown: neither is this one.
+    if (!_DisplayReady || SmackerWindow != nullptr || !PendingPalette.empty())
+    {
+        return false;
+    }
+
+    const std::vector<MCVfxRgb> entries = RgbEntries(colors.first(static_cast<size_t>(count) * 3));
+    const int32_t end = std::min(count, EndGameColor);
+
+    // The game's entries as TweakPalette sets them from six-bit ones (the rest are Windows' own, never set).
+    for (int32_t i = FirstGameColor; i < end; i++)
+    {
+        const MCVfxRgb& entry = entries[static_cast<size_t>(i)];
+        const MCVfxRgb& shown = CurrentPalette[static_cast<size_t>(i)];
+
+        if (shown.R != static_cast<uint8_t>(entry.R << 2) || shown.G != static_cast<uint8_t>(entry.G << 2) ||
+            shown.B != static_cast<uint8_t>(entry.B << 2))
+        {
+            return false;
+        }
+    }
+
+    return end > FirstGameColor;
+}
+
 auto MCGuiSystem::ActivatePalette(std::span<const uint8_t> colors, int32_t first, int32_t count) -> void
 {
     if (first != 0)
@@ -454,7 +481,7 @@ auto MCGuiSystem::ActivatePalette(std::span<const uint8_t> colors, int32_t first
     std::ranges::copy(entries, PendingPalette.begin());
 }
 
-auto MCGuiSystem::ActivatePaletteFromTga(std::string_view fileName) -> void
+auto MCGuiSystem::ActivatePaletteFromTga(std::string_view fileName, MCPaletteChange change) -> void
 {
     std::string path = std::format("{}{}", std::string_view(ArtPath), fileName);
     // Port: through MCShapeFile, so with a version 2 pack its colours come from the pack's copy.
@@ -486,7 +513,16 @@ auto MCGuiSystem::ActivatePaletteFromTga(std::string_view fileName) -> void
     const MCTgaPalette bytes = ReadTgaPalette(tga);
     std::array<MCVfxRgb, 256> palette = {};
     std::ranges::copy(RgbEntries(bytes), palette.begin());
-    ActivatePalette(bytes, 0, 0x100);
+
+    // Port-only: a palette shown already, when the caller says so, is no change and no fade (a co-op guest's planning
+    // read its palette again with each answer from the host, and the whole screen went black and back on every buy or
+    // sale). Every other caller fades as the original did, even to the same palette: screens' changes rely on it.
+    if (change == MCPaletteChange::UnlessShown && Shown(bytes, PaletteColours))
+    {
+        return;
+    }
+
+    ActivatePalette(bytes, 0, PaletteColours);
     InitAlphaLookup(palette);
 }
 

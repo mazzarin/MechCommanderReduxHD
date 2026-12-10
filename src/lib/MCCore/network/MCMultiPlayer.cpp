@@ -161,7 +161,15 @@ MCMultiPlayer::MCMultiPlayer()
     IsMPlayerGame = false;
 }
 
-MCMultiPlayer::~MCMultiPlayer() = default;
+MCMultiPlayer::~MCMultiPlayer()
+{
+    // Port-only (co-op): the campaign a co-op game read goes with the game, as starting one let go of single player's
+    // (RETURN TO GAME read "Original campaign" after a co-op game was left, the user's, 9 Dec).
+    if (const std::shared_ptr<MCLogistics> logistics = GlobalLog(); logistics != nullptr)
+    {
+        logistics->CurrentMission = -1;
+    }
+}
 
 int32_t MCMultiPlayer::Start()
 {

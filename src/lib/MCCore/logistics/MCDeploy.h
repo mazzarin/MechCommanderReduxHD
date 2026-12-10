@@ -57,6 +57,13 @@ namespace MCDeploy
     int32_t GroupTons(size_t group);
 
     /// <summary>
+    /// Port-only (co-op): group <paramref name="group"/>'s tons as its label shows them: in a co-op game, every unit its
+    /// slots show, a teammate's too (theirs counted 0 by <see cref="GroupTons"/>, which this player's drop adds up);
+    /// otherwise <see cref="GroupTons"/>.
+    /// </summary>
+    int32_t ShownGroupTons(size_t group);
+
+    /// <summary>
     /// Adds up the drop's tons (CurDeployTonnage) from the groups the player can fill, as the original's CalcTonnages and,
     /// in a match, MpCalcTonnages did.
     /// </summary>

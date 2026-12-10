@@ -448,6 +448,26 @@ auto MCDeploy::GroupTons(size_t group) -> int32_t
     return occupied ? SlotsTons(group) : 0;
 }
 
+auto MCDeploy::ShownGroupTons(size_t group) -> int32_t
+{
+    if (MultiPlayer() == nullptr || !MCCoopIds::Played())
+    {
+        return GroupTons(group);
+    }
+
+    int32_t tons = 0;
+
+    for (size_t slot = group * GroupSlots; slot < (group + 1) * GroupSlots; slot++)
+    {
+        if (const std::shared_ptr<MCLogPart> part = SlotUnit(slot); part != nullptr)
+        {
+            tons = static_cast<int32_t>(static_cast<float>(tons) + part->CurTonnage);
+        }
+    }
+
+    return tons;
+}
+
 auto MCDeploy::CountTons() -> void
 {
     TheRevision++;

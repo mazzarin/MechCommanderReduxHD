@@ -23,6 +23,15 @@ class MCPacketFile;
 /// </summary>
 enum MCCursorType : int32_t;
 
+/// <summary>Port-only: whether a palette activated is one the screen fades to even when it's the palette shown.</summary>
+enum class MCPaletteChange : uint8_t
+{
+    /// <summary>Always, as the original did: a change of screen relies on its fade.</summary>
+    Always,
+    /// <summary>Not when it's the palette shown already (MCGuiSystem::Shown): nothing to fade to.</summary>
+    UnlessShown,
+};
+
 /// <summary>
 /// The application: the root of the window tree (the screen window is its child), with the display, the palette and
 /// its gamma, the mouse cursor, the per-frame callbacks, the objects holding the mouse or the keyboard, the modal
@@ -187,6 +196,8 @@ public:
     bool CanChangeScreen() const;
     /// <summary>The fade's levels, a second's worth (the original's palette steps).</summary>
     static constexpr int32_t FadeLevels = 0x100;
+    /// <summary>A whole palette's colours.</summary>
+    static constexpr int32_t PaletteColours = 0x100;
     /// <summary>
     /// Port-only: the level of the fade (of <see cref="FadeLevels"/>) long work given it waits for, an eighth of the
     /// light left: a piece's time darkens the step after it by as much (256 levels a second), which can't be seen there.
@@ -197,8 +208,16 @@ public:
     /// <paramref name="count"/> entries in <see cref="PendingPalette"/> for the next frame to fade to.
     /// </summary>
     void ActivatePalette(std::span<const uint8_t> colors, int32_t first, int32_t count);
-    /// <summary>Activates the palette of TGA file <paramref name="fileName"/> (under <c>ArtPath</c>).</summary>
-    void ActivatePaletteFromTga(std::string_view fileName);
+    /// <summary>
+    /// Port-only: whether the <paramref name="count"/> entries of <paramref name="colors"/> from entry 0 (six-bit) are
+    /// the palette shown, none waiting (<see cref="ActivatePalette"/> would fade to the same colours).
+    /// </summary>
+    bool Shown(std::span<const uint8_t> colors, int32_t count) const;
+    /// <summary>
+    /// Activates the palette of TGA file <paramref name="fileName"/> (under <c>ArtPath</c>); with
+    /// <see cref="MCPaletteChange::UnlessShown"/>, not when it's the palette shown already (<see cref="Shown"/>).
+    /// </summary>
+    void ActivatePaletteFromTga(std::string_view fileName, MCPaletteChange change = MCPaletteChange::Always);
     /// <summary>Shows a movie's palette (8-bit entries, all 256).</summary>
     void ActivateSmackerPalette(std::span<const uint8_t> colors);
 

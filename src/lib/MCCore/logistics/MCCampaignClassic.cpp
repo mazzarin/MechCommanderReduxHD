@@ -1460,7 +1460,7 @@ void MCCampaignClassic::PaintBriefingLook(MCPainter& painter)
 
         const int top = LabelTops[group];
         right.Picture(LabelLeft, top, LabelWidth, LabelHeight, std::format(LabelFormat, group + 2));
-        const std::string tons = std::to_string(MCDeploy::GroupTons(group));
+        const std::string tons = std::to_string(MCDeploy::ShownGroupTons(group));
         const int width = group == 0 && !multiplayer ? BlackFont->Width(tons) : BlueFont->Width(tons);
         right.Text(LabelTonsRight - width, top + LabelTonsDown, *BlackFont, tons);
     }

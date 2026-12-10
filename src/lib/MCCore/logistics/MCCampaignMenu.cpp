@@ -1105,7 +1105,7 @@ void MCCampaignScreen::FillCards()
         }
 
         shown.Closed = !open;
-        shown.Tons = open ? MCCampaignMenu::TonsText(MCDeploy::GroupTons(group)) : std::string();
+        shown.Tons = open ? MCCampaignMenu::TonsText(MCDeploy::ShownGroupTons(group)) : std::string();
         _Groups.push_back(std::move(shown));
     }
 

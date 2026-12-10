@@ -465,6 +465,27 @@ TEST_CASE_ISOLATED("game: a co-op host's computer 'Mech finds single player's pa
 }
 
 /// <summary>
+/// Port-only (co-op): the campaign a co-op game read goes with the game (the user's, 9 Dec: RETURN TO GAME read "Original
+/// campaign" after a co-op game was left), as starting one let go of single player's.
+/// </summary>
+TEST_CASE_ISOLATED("game: leaving a co-op game lets go of its campaign: no RETURN TO GAME")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCGameContext::Current().SetMultiPlayer(std::make_shared<MCMultiPlayer>());
+    // The co-op campaign's mission, as its seat's read sets it.
+    GlobalLog()->CurrentMission = 0;
+    CHECK(MCMainMenuModel::Choices().Returns);
+    MCGameContext::Current().SetMultiPlayer(nullptr);
+    CHECK_EQ(GlobalLog()->CurrentMission, -1);
+    CHECK(!MCMainMenuModel::Choices().Returns);
+}
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's "Same battle" notes): a co-op host's update of its units, which it sends at the
 /// end of each frame, leaves each pilot's last target and its orders as they are (its status chunk's target, which reads
 /// the pilot's), for its own brain to forget a target no longer worth shooting as single player's does; 1998's (a
@@ -1707,6 +1728,27 @@ namespace
 namespace
 {
     /// <summary>
+    /// In a co-op game, the drop's groups' labels add up to the team's tons, a teammate's units counted in theirs (the
+    /// user's, 10 Dec: a teammate's 'Mech's group read "0 T.").
+    /// </summary>
+    void CheckGroupLabels()
+    {
+        if (MultiPlayer() == nullptr || !MCCoopIds::Played())
+        {
+            return;
+        }
+
+        int32_t labelled = 0;
+
+        for (size_t group = 0; group < MCDeploy::Groups; group++)
+        {
+            labelled += MCDeploy::ShownGroupTons(group);
+        }
+
+        CHECK_EQ(labelled, MCDeploy::TeamTons());
+    }
+
+    /// <summary>
     /// The co-op two-game tests' options, the guest's role: the folder the two games share, the host's port and what it
     /// plays after the load (MCCoopPlay's name). The host's port, given to a test run on its own, is its host's too (the
     /// test's own port taken beside a suite).
@@ -1971,6 +2013,7 @@ namespace
 
         frame();
         REQUIRE(MCDeploy::CanBegin());
+        CheckGroupLabels();
         screen.PressBegin();
         MCTwoGames::PlayTo(
             "the mission",
@@ -7818,6 +7861,7 @@ namespace
         }
 
         REQUIRE(MCDeploy::CanBegin());
+        CheckGroupLabels();
         screen.PressBegin();
         MCTwoGames::PlayTo(
             "the mission",

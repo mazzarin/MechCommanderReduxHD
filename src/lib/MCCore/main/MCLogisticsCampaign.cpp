@@ -673,7 +673,11 @@ auto MCLogistics::ReadCampaignPalette(MCCampaignReading& reading) -> int32_t
         MCDeploy::SetLocked(false);
     }
 
-    GuiSystem().ActivatePaletteFromTga(ArtPath + "logart\\lsrupm05.tga");
+    // Port-only (Redux HD): a co-op seat's company read in a session (again with each answer from the host) fades to its
+    // palette only when it isn't the one shown, not black and back on every buy or sale (the user's, 10 Dec).
+    GuiSystem().ActivatePaletteFromTga(ArtPath + "logart\\lsrupm05.tga", reading.LeavesPlanning()
+                                                                             ? MCPaletteChange::UnlessShown
+                                                                             : MCPaletteChange::Always);
 
     return 0;
 }

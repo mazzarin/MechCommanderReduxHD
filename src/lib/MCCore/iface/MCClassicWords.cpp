@@ -10,6 +10,7 @@
 #include "platform/MCInput.h"
 #include "ui/MCRmlGameFonts.h"
 
+#include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/StringUtilities.h>
@@ -210,9 +211,9 @@ namespace
 
     /// <summary>
     /// <paramref name="clip"/> and the word in it set to <paramref name="word"/>, where it differs from
-    /// <paramref name="was"/> (none: all of it).
+    /// <paramref name="was"/> (none: all of it), at the layer's unit <paramref name="unit"/>.
     /// </summary>
-    void Set(Rml::Element& clip, const MCClassicWords::MCWord& word, const MCClassicWords::MCWord* was)
+    void Set(Rml::Element& clip, const MCClassicWords::MCWord& word, const MCClassicWords::MCWord* was, float unit)
     {
         const auto differs = [was](auto member, const auto& now) { return was == nullptr || (*was).*member != now; };
         Rml::Element& letters = *clip.GetFirstChild();
@@ -238,11 +239,27 @@ namespace
         }
 
         if (differs(&MCClassicWords::MCWord::X, word.X) || differs(&MCClassicWords::MCWord::Y, word.Y) ||
-            differs(&MCClassicWords::MCWord::W, word.W))
+            differs(&MCClassicWords::MCWord::W, word.W) || differs(&MCClassicWords::MCWord::Family, word.Family))
         {
             letters.SetProperty(Rml::PropertyId::Left, Rml::Property(static_cast<float>(word.X), Rml::Unit::DP));
             letters.SetProperty(Rml::PropertyId::Top, Rml::Property(static_cast<float>(word.Y), Rml::Unit::DP));
-            letters.SetProperty(Rml::PropertyId::Width, Rml::Property(static_cast<float>(word.W), Rml::Unit::DP));
+
+            // Port-only (the user's, 10 Dec: "the font is way too small"): 1998's letters are drawn a font pixel to a
+            // pixel of the layer (MCRmlGameFonts: a bitmap font has one size), so the word is laid out in game pixels
+            // and scaled by the layer's unit from its top left, as large as the 1998 picture under it.
+            if (word.Family.empty())
+            {
+                letters.SetProperty(Rml::PropertyId::Width, Rml::Property(static_cast<float>(word.W), Rml::Unit::DP));
+                letters.RemoveProperty(Rml::PropertyId::Transform);
+                letters.RemoveProperty(Rml::PropertyId::TransformOriginX);
+                letters.RemoveProperty(Rml::PropertyId::TransformOriginY);
+            }
+            else
+            {
+                letters.SetProperty(Rml::PropertyId::Width, Rml::Property(static_cast<float>(word.W), Rml::Unit::PX));
+                letters.SetProperty("transform", std::format("scale({})", unit));
+                letters.SetProperty("transform-origin", "0 0");
+            }
         }
 
         if (differs(&MCClassicWords::MCWord::Colour, word.Colour))
@@ -518,7 +535,22 @@ auto MCClassicWords::BeforeLayout() -> void
     std::vector<MCWord> now = std::exchange(Caught(), {});
     const MCOptionalRef<Rml::ElementDocument> document = Document();
 
-    if (now == _Words || !document.has_value())
+    if (!document.has_value())
+    {
+        return;
+    }
+
+    // A new unit (the window resized) sets every word again: 1998's letters are scaled by it (Set).
+    const Rml::Context* const context = document->get().GetContext();
+    const float unit = context != nullptr ? context->GetDensityIndependentPixelRatio() : 1.0f;
+
+    if (unit != _Unit)
+    {
+        _Unit = unit;
+        _Words.clear();
+    }
+
+    if (now == _Words)
     {
         return;
     }
@@ -547,7 +579,7 @@ auto MCClassicWords::BeforeLayout() -> void
 
         if (at < now.size())
         {
-            Set(clip, now[at], at < _Words.size() ? &_Words[at] : nullptr);
+            Set(clip, now[at], at < _Words.size() ? &_Words[at] : nullptr, _Unit);
         }
         else if (at < _Words.size())
         {
