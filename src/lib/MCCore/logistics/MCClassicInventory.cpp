@@ -618,8 +618,9 @@ void MCClassicInventory::PaintInfo(MCPainter& painter) const
         write(DetailsRight, DetailsRows[1], mech->ExtraName1);
         write(DetailsRight, DetailsRows[2], mech->ExtraName2);
         write(DetailsLeft, DetailsRows[2], std::format("{} m/s", mech->MaxRunSpeed));
-        MCClassicParts::PaintDescription(painter, mech->Description, DescriptionLeft, DescriptionTop, DescriptionWidth,
-                                         DescriptionHeight);
+        // Port-only (the user's, 9 Dec): the descriptions wrap as much wider as the box on a wide stage.
+        MCClassicParts::PaintDescription(painter, mech->Description, DescriptionLeft, DescriptionTop,
+                                         DescriptionWidth + extra, DescriptionHeight);
         return;
     }
 
@@ -641,7 +642,7 @@ void MCClassicInventory::PaintInfo(MCPainter& painter) const
         write(VehicleArmorLeft, DetailsRows[0], vehicle->ArmorClassName);
         write(DetailsLeft, DetailsRows[2], std::format("{} m/s", vehicle->MaxMoveSpeed));
         MCClassicParts::PaintDescription(painter, vehicle->Description, DescriptionLeft, DescriptionTop,
-                                         DescriptionWidth, DescriptionHeight);
+                                         DescriptionWidth + extra, DescriptionHeight);
         return;
     }
 
@@ -658,7 +659,7 @@ void MCClassicInventory::PaintInfo(MCPainter& painter) const
         // A pip a point of health, a part point too.
         MCClassicParts::PaintPips(painter, PipLeft, PipTop, static_cast<int>(std::ceil(warrior->Health)));
         MCClassicParts::PaintDescription(painter, warrior->Description, PilotDescriptionLeft, PilotDescriptionTop,
-                                         DescriptionWidth, PilotDescriptionHeight);
+                                         DescriptionWidth + extra, PilotDescriptionHeight);
         return;
     }
 
@@ -671,6 +672,6 @@ void MCClassicInventory::PaintInfo(MCPainter& painter) const
         write(DetailsLeft, DetailsRows[1], texts.Damage);
         write(DetailsLeft, DetailsRows[0], texts.Recycle);
         MCClassicParts::PaintDescription(painter, part->Description, DescriptionLeft, DescriptionTop,
-                                         ComponentDescriptionWidth, DescriptionHeight);
+                                         ComponentDescriptionWidth + extra, DescriptionHeight);
     }
 }
