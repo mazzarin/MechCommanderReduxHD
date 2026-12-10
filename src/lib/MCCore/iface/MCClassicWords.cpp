@@ -540,9 +540,11 @@ auto MCClassicWords::BeforeLayout() -> void
         return;
     }
 
-    // A new unit (the window resized) sets every word again: 1998's letters are scaled by it (Set).
+    // A new unit (the window resized) sets every word again: 1998's letters are scaled by it (Set). The clips shown
+    // before are still hidden past the new words.
     const Rml::Context* const context = document->get().GetContext();
     const float unit = context != nullptr ? context->GetDensityIndependentPixelRatio() : 1.0f;
+    const size_t shown = _Words.size();
 
     if (unit != _Unit)
     {
@@ -581,7 +583,7 @@ auto MCClassicWords::BeforeLayout() -> void
         {
             Set(clip, now[at], at < _Words.size() ? &_Words[at] : nullptr, _Unit);
         }
-        else if (at < _Words.size())
+        else if (at < shown)
         {
             clip.SetProperty(Rml::PropertyId::Display, Rml::Property(Rml::Style::Display::None));
         }
