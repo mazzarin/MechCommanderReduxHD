@@ -5,6 +5,7 @@
 #include "MCTest.h"
 #include "MCTestGuest.h"
 #include "TestGame.h"
+#include "gui/MCUpdateDisplay.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
@@ -15,6 +16,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -22,6 +24,18 @@
 
 namespace MCTwoGames
 {
+    /// <summary>While set, <see cref="StepFrame"/>'s frames are drawn and shown, for a shot of the window.</summary>
+    inline bool DrawSteps = false;
+
+    /// <summary>While one lives, frames draw nothing (UpdateDisplay's DrawNothing), set back however its scope ends.</summary>
+    struct MCDrawingNothing
+    {
+        MCDrawingNothing() { DrawNothing = true; }
+        ~MCDrawingNothing() { DrawNothing = false; }
+        MCDrawingNothing(const MCDrawingNothing&) = delete;
+        MCDrawingNothing& operator=(const MCDrawingNothing&) = delete;
+    };
+
     /// <summary>How long a game waits for the other, which boots and loads beside it on a loaded machine.</summary>
     inline constexpr std::chrono::seconds PeerWait{90};
     /// <summary>The match's seconds in one of the clock's, the same in both games, and the least time a frame takes.</summary>
@@ -149,29 +163,55 @@ namespace MCTwoGames
     }
 
     /// <summary>
+    /// In a mission, on a game kept in step (<see cref="KeepInStep"/>): runs single player's frame, undrawn, once no other
+    /// game in its mission is more than <see cref="StepAhead"/> behind, and says its time; false, running nothing,
+    /// elsewhere.
+    /// </summary>
+    inline bool StepFrame()
+    {
+        if (StepFolder.empty() || StepTime() == OutOfMission)
+        {
+            return false;
+        }
+
+        const auto most = std::chrono::steady_clock::now() + StepStalled;
+
+        for (std::optional<float> slowest = SlowestStepTime();
+             slowest.has_value() && *slowest < ScenarioTime - StepAhead && std::chrono::steady_clock::now() < most;
+             slowest = SlowestStepTime())
+        {
+            std::this_thread::sleep_for(StepPoll);
+        }
+
+        // Nothing drawn unless asked (DrawSteps): no one looks at these games, and drawing was nine-tenths of their
+        // frames' time.
+        {
+            std::optional<MCDrawingNothing> undrawn;
+
+            if (!DrawSteps)
+            {
+                undrawn.emplace();
+            }
+
+            MCTestGame::RunFrame(StepFrameSeconds);
+        }
+
+        SayStepTime(StepTime());
+        return true;
+    }
+
+    /// <summary>
     /// Runs a frame as long as the clock's time since the last (at <see cref="MatchSpeed"/>), so that both games' matches
     /// go on together: the tests' frames are a fixed length, however fast each game runs them. In a mission, a game kept
-    /// in step (<see cref="KeepInStep"/>) runs single player's frame instead, once no other game in its mission is more
-    /// than <see cref="StepAhead"/> behind.
+    /// in step runs <see cref="StepFrame"/>'s instead.
     /// </summary>
     inline void PacedFrame()
     {
         static std::chrono::steady_clock::time_point last = std::chrono::steady_clock::now();
 
-        if (!StepFolder.empty() && StepTime() != OutOfMission)
+        if (StepFrame())
         {
-            const auto most = std::chrono::steady_clock::now() + StepStalled;
-
-            for (std::optional<float> slowest = SlowestStepTime();
-                 slowest.has_value() && *slowest < ScenarioTime - StepAhead && std::chrono::steady_clock::now() < most;
-                 slowest = SlowestStepTime())
-            {
-                std::this_thread::sleep_for(StepPoll);
-            }
-
-            MCTestGame::RunFrame(StepFrameSeconds);
             last = std::chrono::steady_clock::now();
-            SayStepTime(StepTime());
             return;
         }
 

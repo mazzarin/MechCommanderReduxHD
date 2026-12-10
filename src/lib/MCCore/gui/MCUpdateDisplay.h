@@ -30,6 +30,12 @@ extern bool KeepScreenBlack;
 /// mission's load and out after it from BEGIN MISSION, up for the load alone from a game segment (MCMission).
 /// </summary>
 extern bool LoadingScreenUp;
+/// <summary>
+/// Port-only: while set, <see cref="UpdateDisplay"/> draws and shows nothing (the tests' two-game missions, kept in step
+/// by their mission time, where no one looks): play runs in the frame's callbacks, not its draws, and the static's dice
+/// are still rolled as a drawn frame rolls them, so the play is the same.
+/// </summary>
+extern bool DrawNothing;
 /// <summary>The screenshot counter ("scrn%04d.tga").</summary>
 extern int32_t ShotNum;
 /// <summary>Clears the screen buffer and shows it (with the cursor).</summary>

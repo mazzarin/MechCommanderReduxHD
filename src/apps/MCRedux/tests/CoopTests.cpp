@@ -4921,12 +4921,15 @@ namespace
     void ShotInStyle(MCInterfaceStyle style, std::string_view name)
     {
         TacticalInterface()->SetStyle(style);
+        // Drawn, so the shot is of these frames (the games kept in step draw nothing otherwise).
+        MCTwoGames::DrawSteps = true;
 
         for (int32_t frame = 0; frame < StyleFrames; frame++)
         {
             MCTwoGames::PacedFrame();
         }
 
+        MCTwoGames::DrawSteps = false;
         MCScreenInput::SaveWindowShot(std::format("{}_{}", name, StyleName(style)));
     }
 
@@ -7999,7 +8002,8 @@ namespace
     /// <summary>
     /// The co-op games' frame: the game's own fifteenth of a second, paced at SweepPace by the clock, so both games' play
     /// goes on together. Frames fallen behind (the game busy, or waiting in the menus) catch up a quarter of a second at
-    /// most, then keep pace from there.
+    /// most, then keep pace from there. In the mission, the games keep in step with each other instead
+    /// (MCTwoGames::StepFrame).
     /// </summary>
     void SweepFrame()
     {
@@ -8008,6 +8012,13 @@ namespace
         const auto interval =
             std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(FixedFrameSeconds / SweepPace));
         static Clock::time_point due = Clock::now();
+
+        if (MCTwoGames::StepFrame())
+        {
+            due = Clock::now();
+            return;
+        }
+
         std::this_thread::sleep_until(due);
         MCTestGame::RunFrame(FixedFrameSeconds);
         due = std::max(due + interval, Clock::now() - std::chrono::duration_cast<Clock::duration>(MostBehind));
@@ -10147,6 +10158,7 @@ namespace
     void SweepGuest(const MCSweepSetup& setup, const std::filesystem::path& folder, size_t seat)
     {
         MCTwoGames::HostEnded = folder / CoopHostEndedSignal;
+        MCTwoGames::KeepInStep(folder, SweepNames[seat]);
         const std::vector<MCSweepUnit> force = ReadForce(ReferencePath(setup));
         REQUIRE(!force.empty());
         REQUIRE(MCTestGame::StartLogistics());
@@ -10216,6 +10228,7 @@ namespace
         const auto guestEnded = [&guests]
         { return std::ranges::any_of(guests, [](const auto& guest) { return guest->Ended(); }); };
 
+        MCTwoGames::KeepInStep(folder.Path(), SweepNames[0]);
         REQUIRE(MCTestGame::StartLogistics());
         MCTestGuest::OpenLan();
         MCTestGuest::HostFromLan(std::format("127.0.0.1:{}", setup.Port), SweepNames[0], CoopGameName,
