@@ -3681,6 +3681,32 @@ TEST_CASE("network: every match's part of the hash worked out ahead leaves a map
 }
 
 /// <summary>
+/// Port-only (Redux HD): a game a launcher started works every match's part out whole in its load
+/// (MCMultiPlayer::HashSharedDataNow), so its first map's report reads the map's files alone; asked again, nothing.
+/// </summary>
+TEST_CASE("network: a launcher's game works every match's part of the hash out whole, its first report its map's alone")
+{
+    const RetailPaths paths;
+    size_t wholeRead = 0;
+
+    {
+        const MCDiskDataGame dataGame;
+        MCDataHashJob job(DataMission);
+        job.Finish();
+        wholeRead = job.FilesRead();
+    }
+
+    const MCDiskDataGame dataGame;
+    MCMultiPlayer game;
+    game.HashSharedDataNow();
+    game.HashSharedDataNow();
+    MCDataHashJob job(DataMission);
+    job.Finish();
+    CHECK(job.FilesRead() > 0u);
+    CHECK(job.FilesRead() + MCSharedDataFiles().size() <= wholeRead);
+}
+
+/// <summary>
 /// Port-only (Redux HD): a sliced hash (a guest's report, the host's check) works a share of the frame before
 /// (MCDataHashSlice), so it takes about as long at 30 Hz as at 240 Hz, where a millisecond a frame took eight times as
 /// long: a quarter of the frame, a millisecond at least and 8 ms at most (a load's long frame).

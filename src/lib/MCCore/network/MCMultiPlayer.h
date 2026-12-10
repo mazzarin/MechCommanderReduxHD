@@ -740,6 +740,15 @@ public:
     int32_t ProcessReceiveList();
 
     /// <summary>
+    /// Port-only (Redux HD): works out and keeps every match's part of a report (<see cref="SharedWarmUp"/>) whole, now,
+    /// for a game a launcher started (-host, -join): it has no LAN or INTERNET screen to work it out on a slice at a
+    /// time, and its first check may be asked as it joins (a configured match, a room whose map is picked), so its load
+    /// takes the reading (about 2.4 s on a 2014 laptop, 50 ms on an M4 Pro) and its first check reads the map's files
+    /// alone.
+    /// </summary>
+    void HashSharedDataNow();
+
+    /// <summary>
     /// Sends chat <paramref name="text"/> to <paramref name="toID"/> (0 = everyone). Port-only (Redux HD): marked as
     /// <paramref name="kind"/> (a player's line, or the game's notice), after its NUL (MCChatKind).
     /// </summary>

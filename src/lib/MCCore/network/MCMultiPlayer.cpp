@@ -819,6 +819,23 @@ int32_t MCMultiPlayer::ProcessReceiveList()
     return 0;
 }
 
+void MCMultiPlayer::HashSharedDataNow()
+{
+    if (SharedWarmedUp)
+    {
+        return;
+    }
+
+    if (!SharedWarmUp.has_value())
+    {
+        SharedWarmUp.emplace();
+    }
+
+    SharedWarmUp->Finish();
+    SharedWarmUp.reset();
+    SharedWarmedUp = true;
+}
+
 int MCMultiPlayer::PlayersInSession() const
 {
     return static_cast<int>(SessionManager->GetPlayers(nullptr).size());

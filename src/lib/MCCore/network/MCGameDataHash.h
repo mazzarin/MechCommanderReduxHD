@@ -181,6 +181,9 @@ public:
     /// <summary>Works on the part for about <paramref name="budget"/> (a file at least); whether it's kept now.</summary>
     bool Step(std::chrono::steady_clock::duration budget);
 
+    /// <summary>Works the part out to the end, and keeps it.</summary>
+    void Finish();
+
 private:
     struct MCWork;
     std::unique_ptr<MCWork> _Work;

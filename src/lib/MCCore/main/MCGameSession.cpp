@@ -114,6 +114,11 @@ MCGameSession::MCGameSession()
     {
         MCGameContext::Current().SetMultiPlayer(nullptr);
     }
+    else
+    {
+        // Port-only (Redux HD): a launcher's game reads every match's data for its map checks in its load.
+        MultiPlayer()->HashSharedDataNow();
+    }
 
     MCGameContext::Current().SetMission(std::make_unique<MCMission>());
 

@@ -1177,6 +1177,11 @@ bool MCSharedDataHashJob::Step(std::chrono::steady_clock::duration budget)
     return _Work->Shared.Step(std::chrono::steady_clock::now() + budget) != nullptr;
 }
 
+void MCSharedDataHashJob::Finish()
+{
+    _Work->Shared.Step(std::nullopt);
+}
+
 std::vector<std::string> MCSharedDataFiles()
 {
     MCDataFiles files = SharedFiles();
