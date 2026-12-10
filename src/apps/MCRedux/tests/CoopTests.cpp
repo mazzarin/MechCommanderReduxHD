@@ -1731,8 +1731,9 @@ namespace
 namespace
 {
     /// <summary>
-    /// In a co-op game, the drop's groups' labels add up to the team's tons, a teammate's units counted in theirs (the
-    /// user's, 10 Dec: a teammate's 'Mech's group read "0 T.").
+    /// In a co-op game, the drop's groups' labels count a teammate's units shown in them as well as this player's (the
+    /// user's, 10 Dec: a teammate's 'Mech's group read "0 T."): more than this player's drop when a teammate's show, else
+    /// as much. (The team's tons, MCDeploy::TeamTons, wait on the teammates' own word of theirs, which can come later.)
     /// </summary>
     void CheckGroupLabels()
     {
@@ -1742,13 +1743,28 @@ namespace
         }
 
         int32_t labelled = 0;
+        bool teammates = false;
 
         for (size_t group = 0; group < MCDeploy::Groups; group++)
         {
             labelled += MCDeploy::ShownGroupTons(group);
+
+            for (size_t place = 0; place < MCDeploy::GroupSlots; place++)
+            {
+                const MCLogistics::DeploySlot& own = GlobalLog()->DeploySlots[group][place];
+                teammates = teammates || (own.Unit < 0 && own.Vehicle < 0 &&
+                                          MCDeploy::SlotUnit(group * MCDeploy::GroupSlots + place) != nullptr);
+            }
         }
 
-        CHECK_EQ(labelled, MCDeploy::TeamTons());
+        if (teammates)
+        {
+            CHECK(labelled > CurDeployTonnage);
+        }
+        else
+        {
+            CHECK_EQ(labelled, CurDeployTonnage);
+        }
     }
 
     /// <summary>
