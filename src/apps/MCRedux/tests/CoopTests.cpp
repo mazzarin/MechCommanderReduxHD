@@ -3248,9 +3248,6 @@ namespace
         for (size_t round = 0;
              round < MostCampaignRounds && std::cmp_less(CoopSessionHeld().Campaign.Mission, MissionsInARow); round++)
         {
-            MCCoopSession& session = CoopSessionHeld();
-            const uint32_t serial = session.Campaign.Serial;
-
             if (round == 0)
             {
                 IntoTheCoopMission(1);
@@ -3262,6 +3259,9 @@ namespace
                 MCTwoGames::Say(folder / std::format("{}{}", CoopGuestForceFile, round), SeatForceText());
                 IntoTheMission(units, {});
             }
+
+            // The save the mission started from, its force made (a force's orders can make a newer one).
+            const uint32_t serial = CoopSessionHeld().Campaign.Serial;
 
             MCScriptedRun run =
                 PlayScripted(MCTwoGames::PacedFrame, [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
@@ -3312,7 +3312,6 @@ namespace
             const int32_t played = session.Campaign.Mission;
             MCTest::Scope scope(std::format("campaign round {}, mission {}", round, played));
             const uint32_t turn = session.Campaign.DealTurn;
-            const uint32_t serial = session.Campaign.Serial;
             // The seats before it, as the planning holds them, every player's force made.
             MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
             size_t units = CoopChassis(0).size();
@@ -3343,6 +3342,8 @@ namespace
 
             const std::vector<MCSeatHeld> before = SeatsHeld(session);
             IntoTheMission(units, {});
+            // The save the mission started from, every force made (a force's orders can make a newer one).
+            const uint32_t serial = session.Campaign.Serial;
             const MCFieldedSkills started = FieldedBattleSkills(session);
             GiveFieldedExperience(session);
 

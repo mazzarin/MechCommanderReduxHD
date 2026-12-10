@@ -75,9 +75,23 @@ namespace MCTwoGames
         const std::filesystem::path said = StepFolder / StepName;
         std::filesystem::path unfinished = said;
         unfinished += ".part";
-        std::ofstream(unfinished) << time;
+
+        if (!(std::ofstream(unfinished) << time))
+        {
+            std::cout << std::format("  this game's mission time wasn't written to {}\n",
+                                     MCFileSystem::ToUtf8(unfinished));
+            return;
+        }
+
+        // Another game reading the old one at that moment can hold it on Windows: said again next frame.
         std::error_code error;
         std::filesystem::rename(unfinished, said, error);
+
+        if (error)
+        {
+            std::cout << std::format("  this game's mission time wasn't put in {}: {}\n", MCFileSystem::ToUtf8(said),
+                                     error.message());
+        }
     }
 
     /// <summary>
