@@ -2152,6 +2152,11 @@ void MCCampaignClassic::PaintBar(MCPainter& painter) const
     right.Fill(PointsLeft, PointsTop, PointsWidth, BackHeight, Black);
     right.Text(PointsRight - MedWhiteFont->Width(points), FiguresTop, *MedWhiteFont, points);
     right.Fill(ClockLeft, PointsTop, ClockWidth, BackHeight, Black);
+    // The gap between the two boxes: the lights' backing's plain metal, as on every page.
+    const int gapLeft = PointsLeft + PointsWidth;
+    right.Clipped(gapLeft, PointsTop, ClockLeft - gapLeft, BackHeight)
+        .Picture(gapLeft - MCClassicTokens::Lights::PlainLeft, 0, MCClassicTokens::Lights::BackWidth,
+                 MCClassicTokens::Lights::LightHeight, MCClassicTokens::Lights::BackArt);
     right.Text(ClockTextLeft, FiguresTop, *MedWhiteFont, MCPort::StrTime());
     PaintLights(painter);
 }

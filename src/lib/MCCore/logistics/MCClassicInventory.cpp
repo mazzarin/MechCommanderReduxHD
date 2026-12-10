@@ -15,6 +15,7 @@
 #include "main/MCLogWarriorList.h"
 #include "main/MCLogistics.h"
 #include "main/MCLogisticsShared.h"
+#include "sprite/MCHdArt.h"
 #include "object/MCMasterComponent.h"
 #include "ui/MCRmlArt.h"
 
@@ -558,7 +559,17 @@ void MCClassicInventory::PaintInfo(MCPainter& painter) const
 
     const std::string_view info = InfoArt[static_cast<size_t>(*_InfoArt)];
 
-    if (extra > 0)
+    if (extra > 0 && extra <= StoneWidth - StoneFeather && MCHdArt::Active())
+    {
+        // The box to its edge's bevel, the stone across the extra width (fading in over the box's), then its edge.
+        const int stoneLeft = InfoLeft + StoneAt - StoneFeather;
+        painter.Clipped(InfoLeft, InfoTop, StoneAt, InfoHeight).Picture(InfoLeft, InfoTop, InfoWidth, InfoHeight, info);
+        painter.Clipped(stoneLeft, InfoTop, StoneFeather + extra, InfoHeight)
+            .Picture(stoneLeft, InfoTop, StoneWidth, InfoHeight, StoneArt);
+        painter.Clipped(InfoLeft + StoneAt + extra, InfoTop, InfoWidth - StoneAt, InfoHeight)
+            .Picture(InfoLeft + extra, InfoTop, InfoWidth, InfoHeight, info);
+    }
+    else if (extra > 0)
     {
         painter.PictureWidened(InfoLeft, InfoTop, InfoWidth, InfoHeight, info, extra, InfoBand);
     }

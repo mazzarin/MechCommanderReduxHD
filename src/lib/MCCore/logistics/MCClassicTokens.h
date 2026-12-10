@@ -180,6 +180,12 @@ namespace MCClassicTokens
         inline constexpr std::string_view BackArt = "art:logart/lsc_p0";
         inline constexpr int BackLeft = 211;
         inline constexpr int BackWidth = 228;
+        /// <summary>
+        /// Port-only (the user's, 9 Dec): the backing's plain metal (from its column <see cref="PlainLeft"/>) also laid in
+        /// the bar's gap between RP's box and the clock's, the same strip on every page: the HD pictures' gap held a 1998
+        /// speck grown to a blot.
+        /// </summary>
+        inline constexpr int PlainLeft = 200;
     }
 
     /// <summary>
@@ -945,6 +951,17 @@ namespace MCClassicTokens
         inline constexpr MCPainter::MCBand InfoBand{.Bottom = InfoHeight,
                                                     .SliceLeft = InventoryList::PageBands.back().SliceLeft - InfoLeft,
                                                     .SliceWidth = InventoryList::PageBands.back().SliceWidth};
+
+        /// <summary>
+        /// Port-only (the user's, 9 Dec): with HD art on, the box's stone across a wide stage's extra width, the menus'
+        /// granite never repeating (tools/upscale/info_stone.py), not its slice repeated: from where its right edge's bevel
+        /// starts, the art's first <see cref="StoneFeather"/> pixels fading in over the box's own stone, the box's edge
+        /// after it. Past the art's width the slice repeats as without HD.
+        /// </summary>
+        inline constexpr std::string_view StoneArt = "../art/info_stone.png";
+        inline constexpr int StoneWidth = 720;
+        inline constexpr int StoneFeather = 8;
+        inline constexpr int StoneAt = 204;
 
         /// <summary>A row's art's size.</summary>
         inline constexpr int RowArtWidth = 171;
