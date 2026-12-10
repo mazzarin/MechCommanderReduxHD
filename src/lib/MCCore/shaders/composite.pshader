@@ -990,6 +990,23 @@ bool IsWater(uint index)
     return index - FirstWaterBlue < WaterBlues || index - FirstWaterColor < WaterColors;
 }
 
+// Port-only (the sun's relief): whether something stands on the ground at a world texel (a unit, a building, an object:
+// channels.hlsli's StandingMark), told from the ground in a GPU world (mode.y), whose ground the terrain layer marks.
+bool IsStanding(float2 texel)
+{
+    const float2 at = clamp(round(texel), 0.0, worldSize.xy - 1.0);
+    return mode.y != 0.0 && WorldTexelAt(at).a < StandingMarkTop;
+}
+
+// Port-only (HD lighting's living water, the weather): whether a world texel is the water's: its index one of the
+// water's, on the ground. What stands on it is never water, whatever its colours: a 'Mech's paint (a co-op guest's
+// grey-blue) can draw in the water's blues, which rippled as water (the user's, 10 Dec). The software renderer's world
+// can't tell them apart (IsStanding).
+bool IsWaterAt(float2 texel)
+{
+    return IsWater(WorldIndexAt(texel)) && !IsStanding(texel);
+}
+
 // The fog of war's edge on the HD ground at a texel of the index target (`drawn`): how many of its tile's corners the
 // fog leaves seen, kept in its slopes' low bits (1 to 3; 0 where all are, and off the ground).
 uint FogEdgeOf(float4 drawn)
@@ -1067,7 +1084,7 @@ float LandAround(float2 texel, float distance)
 
     for (uint i = 0; i < ShoreDirections; ++i)
     {
-        land += IsWater(WorldIndexAt(texel + ShoreSteps[i] * texels)) ? 0.0 : 1.0;
+        land += IsWaterAt(texel + ShoreSteps[i] * texels) ? 0.0 : 1.0;
     }
 
     return land / ShoreDirections;
@@ -1082,7 +1099,7 @@ float3 LivingWater(float3 color, float2 texel, out float glint)
     glint = 0.0;
     const uint index = WorldIndexAt(texel);
 
-    if (water.x <= 0.0 || !IsWater(index))
+    if (water.x <= 0.0 || !IsWaterAt(texel))
     {
         return color;
     }
@@ -1176,14 +1193,6 @@ bool IsCanopy(float2 texel)
 {
     const float2 at = clamp(round(texel), 0.0, worldSize.xy - 1.0);
     return abs(WorldTexelAt(at).a - SwayMark) < SwayMarkNear;
-}
-
-// Port-only (the sun's relief): whether something stands on the ground at a world texel (a unit, a building, an object:
-// channels.hlsli's StandingMark), told from the ground in a GPU world (mode.y), whose ground the terrain layer marks.
-bool IsStanding(float2 texel)
-{
-    const float2 at = clamp(round(texel), 0.0, worldSize.xy - 1.0);
-    return mode.y != 0.0 && WorldTexelAt(at).a < StandingMarkTop;
 }
 
 // The point of crown cell `cell` (meters), and its own values (0 to 1) for its rate, beat and swell.
@@ -1450,7 +1459,7 @@ float3 OvercastAt(float2 texel)
         return float3(1.0, 1.0, 1.0);
     }
 
-    const float wet = IsWater(WorldIndexAt(texel)) ? 0.0 : weather.z;
+    const float wet = IsWaterAt(texel) ? 0.0 : weather.z;
     const float3 overcast = (1.0 - weather.x) * OvercastTint * (1.0 - wet);
     return lerp(overcast, FlashLight / max(AmbientLight(), LeastAmbient), LightningAt(texel));
 }
@@ -1677,7 +1686,7 @@ float3 SteppedPuddleAt(float3 color, float2 texel)
 // stands on the ground is darker, its bright metal glossed with it. As it is without the wet look or on water.
 float3 WetAt(float3 color, float3 art, float2 texel)
 {
-    if (wetLook.x <= 0.0 || IsWater(WorldIndexAt(texel)))
+    if (wetLook.x <= 0.0 || IsWaterAt(texel))
     {
         return color;
     }
@@ -1852,7 +1861,7 @@ float SnowAmountAt(float2 texel, float2 slope, float blocked)
 // edge darkened as the haze darkens the ground (FogEdgeShade). As it is without the cover.
 float3 SnowAt(float3 color, float3 art, float2 texel, float4 specked)
 {
-    if (snow.z <= 0.0 || IsWater(WorldIndexAt(texel)))
+    if (snow.z <= 0.0 || IsWaterAt(texel))
     {
         return color;
     }

@@ -20702,6 +20702,110 @@ TEST_CASE_ISOLATED("game: water under the fog of war's edge keeps its index thro
 
 namespace
 {
+    /// <summary>The fewest of a 'Mech's pixels its paint draws in the water's blues for the painted water test.</summary>
+    constexpr size_t LeastPaintedBlues = 50;
+
+    /// <summary>Whether a palette index is one of the water's blues (MCGpuChannels::FirstWaterBlue and the ones after).</summary>
+    bool IsWaterBlue(uint8_t index)
+    {
+        return static_cast<uint32_t>(index) - MCGpuChannels::FirstWaterBlue < MCGpuChannels::WaterBlues;
+    }
+
+    /// <summary>
+    /// The pixels <paramref name="actor"/>'s paint scheme (FadeTableIndex) draws in the water's blues on the screen
+    /// (the GPU's indices), against its own paint's <paramref name="unpainted"/>: the scheme set, frames run.
+    /// </summary>
+    std::vector<size_t> PaintedBlues(MCMechActor& actor, int32_t scheme, const std::vector<uint8_t>& unpainted)
+    {
+        actor.FadeTableIndex = scheme;
+        MCTestGame::RunFrame(FrameSeconds);
+        MCTestGame::RunFrame(FrameSeconds);
+        const std::vector<uint8_t> painted = MCInput::Display()->ComposeScreen();
+        REQUIRE_EQ(painted.size(), unpainted.size());
+        std::vector<size_t> blues;
+
+        for (size_t i = 0; i < painted.size(); ++i)
+        {
+            if (IsWaterBlue(painted[i]) && painted[i] != unpainted[i])
+            {
+                blues.push_back(i);
+            }
+        }
+
+        return blues;
+    }
+}
+
+/// <summary>
+/// Port-only (HD lighting's living water): a 'Mech standing still in a paint scheme that draws it in the water's blues (a
+/// co-op guest's grey-blue) holds still on the screen the GPU draws, the living water moving only the water on the
+/// ground: red before, its armour rippled as water does (the user's, 10 Dec). Mission 1's 'Mech, painted in each scheme
+/// in turn, the one drawing the most of it in the water's blues measured.
+/// </summary>
+TEST_CASE_ISOLATED("game: a 'Mech painted in the water's blues holds still under the living water")
+{
+    if (!MCTestGame::Available() || StartScaledUp(MCGpuDrawing::On) == nullptr)
+    {
+        return;
+    }
+
+    const std::shared_ptr<MCMover> mover = GetMoverFromPartId(PlayerMechPartId);
+    REQUIRE(mover != nullptr);
+    REQUIRE(mover->ObjectClass == MCObjectClass::BattleMech);
+    const auto actor = std::static_pointer_cast<MCMechActor>(mover->Appearance);
+    REQUIRE(actor != nullptr);
+    Eye()->ChangeTarget(mover, true);
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+    const int lightingWas = GHdLighting;
+    GHdLighting = HdLightingOn;
+    REQUIRE(MCSceneLights::Lighting().Water > 0.0f);
+
+    const int32_t ownScheme = actor->FadeTableIndex;
+    MCTestGame::RunFrame(FrameSeconds);
+    MCTestGame::RunFrame(FrameSeconds);
+    const std::vector<uint8_t> unpainted = display->ComposeScreen();
+    int32_t scheme = ownScheme;
+    std::vector<size_t> blues;
+
+    for (int32_t candidate = 0; GamePalette().GetFadeTable(candidate).has_value(); ++candidate)
+    {
+        if (std::vector<size_t> drawn = PaintedBlues(*actor, candidate, unpainted); drawn.size() > blues.size())
+        {
+            scheme = candidate;
+            blues = std::move(drawn);
+        }
+    }
+
+    REQUIRE(blues.size() >= LeastPaintedBlues);
+    blues = PaintedBlues(*actor, scheme, unpainted);
+    const auto first = display->ReadFrame();
+    REQUIRE(first.has_value());
+
+    for (int32_t frame = 0; frame < FoggedWaterFrames; ++frame)
+    {
+        MCTestGame::RunFrame(FrameSeconds);
+    }
+
+    const auto later = display->ReadFrame();
+    REQUIRE(later.has_value());
+    size_t moved = 0;
+
+    for (const size_t i : blues)
+    {
+        const SDL_Color a = (*first)[i];
+        const SDL_Color b = (*later)[i];
+        moved += std::max({std::abs(a.r - b.r), std::abs(a.g - b.g), std::abs(a.b - b.b)}) > MovedBy ? 1 : 0;
+    }
+
+    std::cout << std::format("  paint scheme {}: {} pixels in the water's blues, {} moving in half a second\n", scheme,
+                             blues.size(), moved);
+    CHECK_EQ(moved, size_t{0});
+    actor->FadeTableIndex = ownScheme;
+    GHdLighting = lightingWas;
+}
+
+namespace
+{
     /// <summary>--hd-walk's frames unless --hd-walk-frames says, at 30 a second (WaterFrameSeconds).</summary>
     constexpr int32_t WalkFrames = 240;
     /// <summary>
