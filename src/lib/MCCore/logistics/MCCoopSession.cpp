@@ -2181,6 +2181,14 @@ bool MCCoopSession::ApplySeat(size_t seat, MCCoopAfterMission& after, std::set<i
     return true;
 }
 
+void MCCoopSession::ReadSeatsBack()
+{
+    for (size_t seat = 0; seat < Campaign.Seats.size(); seat++)
+    {
+        ReadSeatBack(seat, MCArrivals::Anew);
+    }
+}
+
 void MCCoopSession::ApplyResults()
 {
     const MCOptionalRef<MCCoopSession> current = Current();
@@ -2205,14 +2213,16 @@ void MCCoopSession::ApplyResults()
     after.Applied = true;
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
 
-    if (!after.Won || logistics == nullptr)
+    if (logistics == nullptr)
     {
-        if (after.Won)
-        {
-            SDL_Log("Co-op: campaign %s's mission %d results not applied: no logistics", session.Campaign.Id.c_str(),
-                    after.Mission);
-        }
+        SDL_Log("Co-op: campaign %s's mission %d results not applied: no logistics", session.Campaign.Id.c_str(),
+                after.Mission);
+        return;
+    }
 
+    if (!after.Won)
+    {
+        session.ReadSeatsBack();
         return;
     }
 
@@ -2244,6 +2254,7 @@ void MCCoopSession::ApplyResults()
     {
         SDL_Log("Co-op: campaign %s took mission %d's results on no seat: it stays at mission %d",
                 session.Campaign.Id.c_str(), after.Mission, session.Campaign.Mission);
+        session.ReadSeatsBack();
         return;
     }
 
@@ -2262,12 +2273,7 @@ void MCCoopSession::ApplyResults()
                 session.Campaign.Id.c_str(), after.Mission, missionBefore);
         session.Campaign.Mission = missionBefore;
         session.Campaign.DealTurn = dealTurnBefore;
-
-        for (size_t seat = 0; seat < session.Campaign.Seats.size(); seat++)
-        {
-            session.ReadSeatBack(seat, MCArrivals::Anew);
-        }
-
+        session.ReadSeatsBack();
         return;
     }
 

@@ -519,6 +519,12 @@ private:
     void Gather(MCCoopAfterMission& after);
     /// <summary>The host: seat <paramref name="seat"/> read back from its image with its results file (<see cref="ApplyResults"/>).</summary>
     bool ApplySeat(size_t seat, MCCoopAfterMission& after, std::set<int32_t>& killed);
+    /// <summary>
+    /// The host, the campaign kept where it was (a lost mission, results taken on no seat, a save not made): every seat
+    /// read back from its image as it was, which also leaves the logistics, made new on the way back from the mission,
+    /// at the campaign's mission and shop again, so the next room's saves are made (<see cref="ApplyResults"/>).
+    /// </summary>
+    void ReadSeatsBack();
 
     /// <summary>The host's: the seats whose players finished the mission, noted at its end (<see cref="MissionEnded"/>).</summary>
     std::optional<std::vector<size_t>> _Finishers;

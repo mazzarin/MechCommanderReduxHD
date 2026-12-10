@@ -1640,6 +1640,9 @@ namespace
          {.Objective = 1, .Status = MCScenarioObjective::Succeeded},
          {.Objective = 2, .Status = MCScenarioObjective::Succeeded}}};
     constexpr uint32_t MissionWonBig = 5;
+    /// <summary>A mission's result when it's lost (the player's force gone), and the least that's a win.</summary>
+    constexpr uint32_t MissionLost = 1;
+    constexpr uint32_t MissionWonFrom = 4;
     /// <summary>
     /// The longest a scripted 1-1 is played, in the mission's seconds: past the latest end seen in co-op with lost and
     /// late messages (1146 s, 8 Dec), as a mission cut short would leave its two games' units mid-battle to compare.
@@ -1844,6 +1847,11 @@ namespace
     constexpr std::chrono::milliseconds WordPoll{100};
     /// <summary>The missions the campaign test plays in a row: 1-1 and 1-2.</summary>
     constexpr size_t MissionsInARow = 2;
+    /// <summary>
+    /// The most rounds the campaign test plays them in: a lost mission is played again (REPLAY MISSION), as 1-1 played
+    /// to its end is lost about one time in ten.
+    /// </summary>
+    constexpr size_t MostCampaignRounds = MissionsInARow + 2;
     /// <summary>
     /// The most the campaign test's guest game runs: both missions to their caps at the co-op pace, with their loads and
     /// the planning between them.
@@ -3210,14 +3218,56 @@ namespace
     }
 
     /// <summary>
-    /// The host: plays 1-2 on the scripted orders; when it hasn't ended within the scripted cap, ended on the host's game
-    /// as a big win (<see cref="EndOnHostAsWin"/>). 1-2's script decides an objective only while it's undecided, so
-    /// marking them met wouldn't end it, and its time run out ends it as a loss, which keeps nothing to compare. Said which
-    /// it was.
+    /// The mission ended on the host's game as a loss, the result sent so every game ends (<see cref="EndOnHostAsWin"/>).
+    /// </summary>
+    void EndOnHostAsLoss()
+    {
+        ScenarioResult = MissionLost;
+        MultiPlayer()->SendEndScenario(static_cast<int32_t>(ScenarioResult));
+    }
+
+    /// <summary>
+    /// How long the campaign test's first round plays 1-1 before the host ends it as a loss, in the mission's seconds:
+    /// so that every run plays a lost mission again (REPLAY MISSION), the campaign kept at its start.
+    /// </summary>
+    constexpr float CampaignLostRoundSeconds = 30.0f;
+
+    /// <summary>
+    /// The host: the campaign test's first round, 1-1 on the scripted orders for <see cref="CampaignLostRoundSeconds"/>,
+    /// then ended on the host as a loss (<see cref="EndOnHostAsLoss"/>), unless it has ended by then.
+    /// </summary>
+    MCScriptedRun PlayLostRound(MCTestGuest::PeerProcess& ann)
+    {
+        MCScriptedRun run = PlayScripted(MCTwoGames::PacedFrame,
+                                         [&ann] { return ann.Ended() || ScenarioTime >= CampaignLostRoundSeconds; });
+
+        if (run.Result == 0)
+        {
+            std::cout << "  the first round played its seconds: ended on the host as a loss\n";
+            EndOnHostAsLoss();
+            run.Result = ScenarioResult;
+        }
+
+        return run;
+    }
+
+    /// <summary>
+    /// How long the campaign test plays 1-2, in the mission's seconds: its lances dropped and on their way, which is all
+    /// the test's checks of the second mission need (its results' rules, the skills, both games' saves). Played to its
+    /// cap, 1-2 ended at 1500 s on the host's word all the same, nothing salvaged or dealt (9 Dec), in six minutes.
+    /// </summary>
+    constexpr float CampaignSecondMissionSeconds = 60.0f;
+
+    /// <summary>
+    /// The host: plays 1-2 on the scripted orders for <see cref="CampaignSecondMissionSeconds"/>; unless it has ended by
+    /// then, ended on the host's game as a big win (<see cref="EndOnHostAsWin"/>). 1-2's script decides an objective
+    /// only while it's undecided, so marking them met wouldn't end it, and its time run out ends it as a loss, which
+    /// keeps nothing to compare. Said which it was.
     /// </summary>
     MCScriptedRun PlayCampaignMission(MCTestGuest::PeerProcess& ann)
     {
-        MCScriptedRun run = PlayScripted(MCTwoGames::PacedFrame, [&ann] { return ann.Ended(); });
+        MCScriptedRun run = PlayScripted(MCTwoGames::PacedFrame, [&ann]
+                                         { return ann.Ended() || ScenarioTime >= CampaignSecondMissionSeconds; });
 
         if (run.Result != 0)
         {
@@ -3225,24 +3275,23 @@ namespace
             return run;
         }
 
-        std::cout << "  the mission didn't end in its cap: ended on the host as a big win, its objectives met\n";
+        std::cout << "  the mission played its seconds: ended on the host as a big win, its objectives met\n";
         EndOnHostAsWin();
         run.Result = ScenarioResult;
         return run;
     }
 
     /// <summary>
-    /// The guest's part of the campaign test: 1-1 then 1-2 from the campaign's deal, saying after each its result and its
-    /// save once it holds the host's after the mission; then in the host's room until its test ends.
+    /// The guest's part of the campaign test, round by round until the campaign has played 1-1 and 1-2 (a lost one
+    /// played again): the first from the campaign's deal, saying after each its result and its save once it holds the
+    /// host's after the mission; then in the host's room until its test ends.
     /// </summary>
     void PlayCampaignAsGuest(const std::filesystem::path& folder)
     {
-        for (size_t mission = 0; mission < MissionsInARow; mission++)
+        for (size_t round = 0;
+             round < MostCampaignRounds && std::cmp_less(CoopSessionHeld().Campaign.Mission, MissionsInARow); round++)
         {
-            MCCoopSession& session = CoopSessionHeld();
-            const uint32_t serial = session.Campaign.Serial;
-
-            if (mission == 0)
+            if (round == 0)
             {
                 IntoTheCoopMission(1);
             }
@@ -3250,29 +3299,38 @@ namespace
             {
                 // The force made, the seat as this game holds it said: the host's copy of it must be the same.
                 const size_t units = CampaignForce(1);
-                MCTwoGames::Say(folder / std::format("{}{}", CoopGuestForceFile, mission), SeatForceText());
+                MCTwoGames::Say(folder / std::format("{}{}", CoopGuestForceFile, round), SeatForceText());
                 IntoTheMission(units, {});
             }
+
+            // The save the mission started from, its force made (a force's orders can make a newer one).
+            const uint32_t serial = CoopSessionHeld().Campaign.Serial;
 
             MCScriptedRun run =
                 PlayScripted(MCTwoGames::PacedFrame, [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
 
-            // Past its cap, on until the host ends the mission (PlayCampaignMission).
+            // On until the host ends the mission (PlayCampaignMission).
             if (run.Result == 0)
             {
                 MCTwoGames::PlayTo("the host's end of the mission", [] { return ScenarioResult != 0; });
                 run.Result = ScenarioResult;
             }
 
-            MCTwoGames::Say(folder / std::format("{}{}", CoopGuestResultFile, mission), std::format("{}", run.Result));
-            // The host's rematch: back in its room, the campaign's save after the mission taken.
+            MCTwoGames::Say(folder / std::format("{}{}", CoopGuestResultFile, round), std::format("{}", run.Result));
+            // The host's rematch (REPLAY MISSION after a loss): back in its room, a new session, the campaign's save
+            // after the mission taken: a newer one after a win, the same after a loss, which keeps nothing.
+            const std::shared_ptr<MCFidpSession> matchRoom = MultiPlayer()->SessionManager->CurrentSession();
+            const bool won = run.Result >= MissionWonFrom;
             MCTwoGames::PlayTo("the host's save after the mission",
-                               [serial]
+                               [serial, won, &matchRoom]
                                {
-                                   return HoldsHostsCampaign() && CoopSessionHeld().Campaign.Serial > serial &&
-                                          MultiPlayer()->InMission == 0;
+                                   const uint32_t now = CoopSessionHeld().Campaign.Serial;
+                                   const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+                                   return HoldsHostsCampaign() && (won ? now > serial : now == serial) &&
+                                          game->InMission == 0 && game->SessionManager->CurrentSession() != nullptr &&
+                                          game->SessionManager->CurrentSession() != matchRoom;
                                });
-            SayBytes(folder / std::format("{}{}", CoopGuestAfterFile, mission), CoopSaveMade());
+            SayBytes(folder / std::format("{}{}", CoopGuestAfterFile, round), CoopSaveMade());
         }
 
         // Back in the room after the last mission until the host has seen it seated (the next mission's file checked on
@@ -3281,30 +3339,30 @@ namespace
     }
 
     /// <summary>
-    /// The host's part of the campaign test, the room's first planning begun: 1-1 then 1-2, each won or lost as it plays
-    /// out; after each, the room hosted again (REMATCH) at the campaign's next mission, the guest back in its seat, both
-    /// games' saves byte for byte the same, and the results as the rules say (<see cref="CheckAfterMission"/>).
+    /// The host's part of the campaign test, the room's first planning begun, round by round: 1-1 lost after its first
+    /// seconds (<see cref="PlayLostRound"/>), played again to its end, then 1-2, a lost one played again; after each, the
+    /// room hosted again (REMATCH, or REPLAY MISSION after a loss) at the campaign's mission, the guest back in its seat,
+    /// both games' saves byte for byte the same, and the results as the rules say (<see cref="CheckAfterMission"/>).
     /// </summary>
     void PlayCampaignAsHost(const std::filesystem::path& folder, MCTestGuest::PeerProcess& ann)
     {
         MCCoopSession& session = CoopSessionHeld();
         MCSessionManager& manager = *MultiPlayer()->SessionManager;
 
-        for (size_t mission = 0; mission < MissionsInARow; mission++)
+        for (size_t round = 0; std::cmp_less(session.Campaign.Mission, MissionsInARow); round++)
         {
-            MCTest::Scope scope(std::format("campaign mission {}", mission));
-            const auto played = static_cast<int32_t>(mission);
-            REQUIRE_EQ(session.Campaign.Mission, played);
+            REQUIRE(round < MostCampaignRounds);
+            const int32_t played = session.Campaign.Mission;
+            MCTest::Scope scope(std::format("campaign round {}, mission {}", round, played));
             const uint32_t turn = session.Campaign.DealTurn;
-            const uint32_t serial = session.Campaign.Serial;
             // The seats before it, as the planning holds them, every player's force made.
             MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
             size_t units = CoopChassis(0).size();
 
-            if (mission > 0)
+            if (round > 0)
             {
                 units = CampaignForce(0);
-                const std::filesystem::path guestForce = folder / std::format("{}{}", CoopGuestForceFile, mission);
+                const std::filesystem::path guestForce = folder / std::format("{}{}", CoopGuestForceFile, round);
                 MCTwoGames::PlayTo("the guest's force",
                                    [&guestForce, &ann] { return std::filesystem::exists(guestForce) || ann.Ended(); });
 
@@ -3327,15 +3385,18 @@ namespace
 
             const std::vector<MCSeatHeld> before = SeatsHeld(session);
             IntoTheMission(units, {});
+            // The save the mission started from, every force made (a force's orders can make a newer one).
+            const uint32_t serial = session.Campaign.Serial;
             const MCFieldedSkills started = FieldedBattleSkills(session);
             GiveFieldedExperience(session);
 
-            const MCScriptedRun run = mission == 0
+            const MCScriptedRun run = round == 0 ? PlayLostRound(ann)
+                                      : played == 0
                                           ? PlayScripted(MCTwoGames::PacedFrame, [&ann] { return ann.Ended(); })
                                           : PlayCampaignMission(ann);
             REQUIRE(run.Result != 0);
-            std::cout << std::format("  campaign mission {} ended {} at {:.0f} s\n", mission, run.Result, ScenarioTime);
-            const std::filesystem::path guestResult = folder / std::format("{}{}", CoopGuestResultFile, mission);
+            std::cout << std::format("  campaign mission {} ended {} at {:.0f} s\n", played, run.Result, ScenarioTime);
+            const std::filesystem::path guestResult = folder / std::format("{}{}", CoopGuestResultFile, round);
             MCTwoGames::PlayTo("the guest's result",
                                [&guestResult, &ann] { return std::filesystem::exists(guestResult) || ann.Ended(); });
             std::ifstream said(guestResult);
@@ -3365,7 +3426,17 @@ namespace
                                    return MCTestGuest::PlayerNamed(CoopGuestName) != nullptr &&
                                           GlobalLog()->Room.CanStart && MCTestGuest::DialogText().empty();
                                });
-            CHECK(session.Campaign.Serial > serial);
+
+            // A win's save is a newer one; a loss keeps the one before it.
+            if (session.AfterMission.has_value() && session.AfterMission->Won)
+            {
+                CHECK(session.Campaign.Serial > serial);
+            }
+            else
+            {
+                CHECK_EQ(session.Campaign.Serial, serial);
+            }
+
             CHECK_EQ(session.Campaign.SeatOf(manager.MyPlayerID), std::optional<size_t>(0));
             CHECK_EQ(session.Campaign.SeatOf(MCTestGuest::PlayerNamed(CoopGuestName)->Id), std::optional<size_t>(1));
             CheckAfterMission(session, before, turn, played);
@@ -3376,7 +3447,7 @@ namespace
             }
 
             // Every game's copy of the save the same, the host's kept.
-            const std::filesystem::path guestSave = folder / std::format("{}{}", CoopGuestAfterFile, mission);
+            const std::filesystem::path guestSave = folder / std::format("{}{}", CoopGuestAfterFile, round);
             MCTwoGames::PlayTo("the guest's save after the mission",
                                [&guestSave, &ann] { return std::filesystem::exists(guestSave) || ann.Ended(); });
             const std::vector<uint8_t> hostSave = CoopSaveMade();
@@ -3391,7 +3462,7 @@ namespace
             const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(session.Campaign.Id);
             CHECK((kept.has_value() && *kept == hostSave));
 
-            if (mission + 1 < MissionsInARow)
+            if (std::cmp_less(session.Campaign.Mission, MissionsInARow))
             {
                 const MCGuiHandle<MCRoomScreen> screen = RoomScreen();
                 REQUIRE(screen);
@@ -5463,6 +5534,7 @@ namespace
     void PlayCoopAsGuest(const std::filesystem::path& folder, std::string_view port, MCCoopPlay play)
     {
         MCTwoGames::HostEnded = folder / CoopHostEndedSignal;
+        MCTwoGames::KeepInStep(folder, CoopGuestName);
 
         // The together test's games play at the shots' window.
         if (play == MCCoopPlay::Together)
@@ -5739,6 +5811,8 @@ namespace
     void PlayCoopAsHost(std::string_view port, MCCoopPlay play)
     {
         MCScratchFolder folder("mc_tests_coop", port);
+        // The two games' missions in step with each other, as fast as the slower runs them, not the wall's clock.
+        MCTwoGames::KeepInStep(folder.Path(), CoopHostName);
         // Before this game opens its sockets, which the peer would hold too.
         MCTestGuest::PeerProcess ann(CoopGuestName,
                                      {{std::string(CoopGuestFolderOption), MCFileSystem::ToUtf8(folder.Path())},
@@ -6331,7 +6405,8 @@ TEST_CASE_ISOLATED("game: co-op campaign: each seat's units are fielded as its s
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission" and "Done means"): two games play the new
 /// campaign's 1-1 on the scripted orders, then 1-2 from the campaign's deal: each player's 'Mechs 1-1 left undroppable
 /// repaired in the 'MECH BAY first (REPAIR ALL through its order, a guest's seat the same on both games after), boarded
-/// if their MechWarrior left them; 1-2 ended on the host as a big win when it doesn't end in its cap.
+/// if their MechWarrior left them; 1-1 lost on the host after its first 30 s and played again (REPLAY MISSION), the
+/// campaign kept at its start; 1-2 played its first minute, then ended on the host as a big win.
 /// After each, the host's REMATCH hosts the room again at the campaign's next mission, the guest back in its seat by
 /// its key; both games' saves are byte for byte the same; each seat's points are its own plus its share of the
 /// earnings, each salvaged 'Mech is in the seat of the unit that disabled it, the parts and the rest are dealt in turn
