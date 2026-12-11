@@ -1376,6 +1376,29 @@ TEST_CASE("content removal: a recorded file that can't be looked at keeps the re
     CHECK(!disk.Files().contains(GamePath(MCInstalled::RecordPath)));
 }
 
+/// <summary>
+/// Port-only (Redux HD): a game holding the lock shared that can't take it exclusive (another copy runs) and holds it
+/// shared again still keeps a swap out: flock may let the shared hold go as it tries, so a failed try knows none held.
+/// </summary>
+TEST_CASE("update lock: a shared hold whose exclusive try failed, held shared again, keeps another copy's swap out")
+{
+    const MCScratchFolder game(Group, "lock-turns");
+    const std::unique_ptr<MCUpdateLock> playing = MCUpdateLock::Open(game.Path(), MCUpdateLock::GameLock);
+    const std::unique_ptr<MCUpdateLock> other = MCUpdateLock::Open(game.Path(), MCUpdateLock::GameLock);
+    const std::unique_ptr<MCUpdateLock> swapping = MCUpdateLock::Open(game.Path(), MCUpdateLock::GameLock);
+    REQUIRE(playing != nullptr);
+    REQUIRE(other != nullptr);
+    REQUIRE(swapping != nullptr);
+    REQUIRE(playing->TryShared());
+    REQUIRE(other->TryShared());
+    CHECK(!playing->TryExclusive());
+    REQUIRE(playing->TryShared());
+    other->Release();
+    CHECK(!swapping->TryExclusive());
+    playing->Release();
+    CHECK(swapping->TryExclusive());
+}
+
 TEST_CASE("update lock: held exclusive by one copy, another can't hold it shared; a wait for it ends at its deadline")
 {
     const MCScratchFolder game(Group, "lock-waits");

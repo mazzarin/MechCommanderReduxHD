@@ -890,11 +890,14 @@ namespace
 
     /// <summary>
     /// Puts the change of sets armed in place now, on the work's thread, under the game's lock taken exclusive, then held
-    /// shared again: while another copy of the game runs, it waits for the next start, as an update does.
+    /// shared again: while another copy of the game runs, it waits for the next start, as an update does. The lock is
+    /// turned from shared to exclusive and back (MCUpdateLock lets go between them only where the system must), and held
+    /// shared again before the game reads on: tried until it is, or <paramref name="stop"/> (the game ending).
     /// </summary>
     /// <returns>The record once the change is in (<paramref name="sets"/> installed); none when it waits.</returns>
     std::optional<MCInstalled::MCRecord> SwapNow(const MCContentUpdater::MCSetup& setup, MCUpdateDisk& disk,
-                                                 const MCInPlace& inPlace, const MCContentUpdater::MCSets& sets)
+                                                 const MCInPlace& inPlace, const MCContentUpdater::MCSets& sets,
+                                                 std::stop_token stop)
     {
         MCContentSwap::MCResult swapped;
 
@@ -905,23 +908,22 @@ namespace
         else
         {
             MCUpdateLock& lock = *inPlace.Lock;
-            lock.Release();
 
             if (lock.TryExclusive())
             {
                 swapped = MCContentSwap::Run(disk, setup.GameFolder, std::nullopt, setup.RunningBuild);
-                lock.Release();
             }
             else
             {
                 SDL_Log("Updater: another copy of the game runs: the packages' change goes in at the next start");
             }
 
-            if (!lock.SharedBy(std::chrono::steady_clock::now() + MCContentSwap::MidwayWait))
+            // Port-only (Redux HD): never on without it, where another copy's swap could change the files under this
+            // game: a copy that took it exclusive meanwhile (swapping, or removing a package) has it until it's done.
+            while (!lock.SharedBy(std::chrono::steady_clock::now() + MCContentSwap::MidwayWait) &&
+                   !stop.stop_requested())
             {
-                SDL_Log(
-                    "Updater: the game's lock can't be held again (another copy holds it to swap): the game plays on "
-                    "without it");
+                SDL_Log("Updater: the game's lock can't be held again yet (another copy holds it to swap): trying on");
             }
         }
 
@@ -1047,7 +1049,8 @@ namespace
 
                         if (GoesInNow(**change, inPlace))
                         {
-                            end->Record = SwapNow(setup, *disk, inPlace, (*change)->Content->Plan.Record.Sets);
+                            end->Record =
+                                SwapNow(setup, *disk, inPlace, (*change)->Content->Plan.Record.Sets, context.Stop);
                         }
 
                         return change;

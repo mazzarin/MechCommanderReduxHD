@@ -184,8 +184,11 @@ bool MCUpdateLock::TryExclusive()
         return false;
     }
 #else
+    // Port-only (Redux HD): flock turns a hold in place, but may let the old one go first: one it couldn't take leaves
+    // none known held, so the next take asks again.
     if (!Flock(_Handle, LOCK_EX | LOCK_NB))
     {
+        _Held = MCHeld::None;
         return false;
     }
 #endif
@@ -209,9 +212,10 @@ bool MCUpdateLock::TryShared()
         return false;
     }
 #else
-    // flock turns an exclusive hold shared in place.
+    // flock turns an exclusive hold shared in place (and, as above, one it couldn't take leaves none known held).
     if (!Flock(_Handle, LOCK_SH | LOCK_NB))
     {
+        _Held = MCHeld::None;
         return false;
     }
 #endif
