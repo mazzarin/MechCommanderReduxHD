@@ -48,7 +48,8 @@ enum class MCWithdrawExit : uint8_t
     /// <summary>No enemy within its route's range to flee: out of the fight.</summary>
     Clear,
     /// <summary>
-    /// Its route ends just ahead, at the map's edge or ground it can't cross, an enemy within its range.
+    /// Its route ends just ahead, at the map's edge or ground it can't cross, or where it stands, enemies all round
+    /// whose pulls cancel out; an enemy within its range.
     /// </summary>
     Cornered,
 };
@@ -266,6 +267,8 @@ public:
     /// (MCTeam::CalcEscapeVector, the other side's), normalized; none (all 0) with no enemy that near.
     /// </summary>
     MCVector3D CalcEscapeVector(float withdrawRange) const;
+    /// <summary>The team this pilot's unit withdraws from: the other side's (the Clans', or the Inner Sphere's).</summary>
+    std::shared_ptr<MCTeam> WithdrawsFrom() const;
     /// <summary>How far from the enemy a withdrawal's route runs (m): its order's and its moves'.</summary>
     static constexpr float WithdrawRange = 1000.0f;
     /// <summary>A pilot's <see cref="Status"/> once its unit has withdrawn (<see cref="HandleOwnVehicleWithdrawn"/>).</summary>

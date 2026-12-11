@@ -481,6 +481,26 @@ auto MCTeam::GetEcmEffect(MCVector3D position) -> float
     return 1.0f;
 }
 
+auto MCTeam::MoverWithin(MCMover& mover, float range) -> bool
+{
+    for (const int32_t partId : Roster)
+    {
+        const std::shared_ptr<MCMover> other = GetMoverFromPartId(partId);
+
+        if (other != nullptr)
+        {
+            MCVector3D otherPosition = other->GetPosition();
+
+            if (mover.DistanceFrom(otherPosition) <= range)
+            {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
 auto MCTeam::CalcEscapeVector(MCMover& mover, float range) -> MCVector3D
 {
     std::vector<MCVector3D> awayVectors(Roster.size());

@@ -119,6 +119,11 @@ public:
     /// </summary>
     MCVector3D CalcEscapeVector(MCMover& mover, float range);
     /// <summary>
+    /// Port-only (Redux HD): whether any of the team's movers is within <paramref name="range"/> of
+    /// <paramref name="mover"/>, as <see cref="CalcEscapeVector"/> counts them: one whose pulls cancel out still counts.
+    /// </summary>
+    bool MoverWithin(MCMover& mover, float range);
+    /// <summary>
     /// Adds the roster to <paramref name="counts"/>: [status 0..5] by status, [6] pilot ejected, [7] asleep, [8]
     /// gone.
     /// </summary>
