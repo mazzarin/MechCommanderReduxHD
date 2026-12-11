@@ -1447,21 +1447,29 @@ namespace
     constexpr size_t MostHeldAnswers = 256;
 }
 
+bool MCCoopSession::HoldsStateOf(size_t seat) const
+{
+    return std::ranges::any_of(_HeldSeatStates, [seat](const auto& held) { return held.first.Seat == seat; });
+}
+
 void MCCoopSession::TakeHeldSeatStates()
 {
-    if (!_HeldSeatState.has_value())
+    if (_HeldSeatStates.empty())
     {
         return;
     }
 
-    // The orders the held states before the newest answered, then the newest taken (its orders still out done again).
+    // The orders the held own states replaced answered, then the states taken as they came (this game's orders still
+    // out done again on its own).
     for (const auto& [order, answer] : std::exchange(_HeldAnswers, {}))
     {
         MCPlanningActions::Reconcile(order, answer, false);
     }
 
-    const auto [head, image] = *std::exchange(_HeldSeatState, std::nullopt);
-    TakeSeatState(head, image);
+    for (const auto& [head, image] : std::exchange(_HeldSeatStates, {}))
+    {
+        TakeSeatState(head, image);
+    }
 }
 
 void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image)
@@ -1475,16 +1483,26 @@ void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const u
 
     const bool own = OwnSeatIn == head.Seat;
 
-    // Port-only (the user's, 9 Dec): never under the player's hand; taken once the screen holds nothing.
-    if (own && MCPlanningActions::Holding())
+    // Port-only (the user's, 9 Dec): never under the player's hand; taken once the screen holds nothing. Every seat's
+    // (the release 16 review): each image holds the shop, and another seat's taken while this game's own waited left
+    // the own one, taken after it, to put an older shop and serial back.
+    if (OwnSeatIn.has_value() && MCPlanningActions::Holding())
     {
-        // The newest kept whole; one it replaces leaves only its answer (a host can't grow what's held).
-        if (_HeldSeatState.has_value() && _HeldSeatState->first.Order != 0 && _HeldAnswers.size() < MostHeldAnswers)
+        // Each seat's newest kept whole, at the back; one it replaces leaves only its answer (a host can't grow what's
+        // held: a state a seat at most).
+        if (const auto replaced =
+                std::ranges::find(_HeldSeatStates, head.Seat, [](const auto& held) { return held.first.Seat; });
+            replaced != _HeldSeatStates.end())
         {
-            _HeldAnswers.emplace_back(_HeldSeatState->first.Order, _HeldSeatState->first.Answer);
+            if (own && replaced->first.Order != 0 && _HeldAnswers.size() < MostHeldAnswers)
+            {
+                _HeldAnswers.emplace_back(replaced->first.Order, replaced->first.Answer);
+            }
+
+            _HeldSeatStates.erase(replaced);
         }
 
-        _HeldSeatState.emplace(head, std::vector<uint8_t>(image.begin(), image.end()));
+        _HeldSeatStates.emplace_back(head, std::vector<uint8_t>(image.begin(), image.end()));
         return;
     }
 
@@ -1729,7 +1747,8 @@ MCOptionalRef<const MCCoopFielded> MCCoopSession::FieldedPart(int32_t partId) co
 
 void MCCoopSession::FollowSerial(uint32_t serial)
 {
-    if (serial == Campaign.Serial)
+    // Port-only (the release 16 review): never back to an older save's serial (a state that waited, taken late).
+    if (!MCSerialBefore(Campaign.Serial, serial))
     {
         return;
     }
