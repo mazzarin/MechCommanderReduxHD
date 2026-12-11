@@ -113,6 +113,13 @@ std::string MCMapOptionsText(const MCMapPacketKeys& keys);
 std::string MCRoomPacketWithKeys(std::string_view packet, const MCMapPacketKeys& keys);
 
 /// <summary>
+/// Where the FIT text <paramref name="text"/> ends: the start of its first line that begins with FITend (blanks before it
+/// aside; a save's description follows FITend on its line), its size when it has none. A FITend in a value (a map named
+/// FITend1) isn't its end.
+/// </summary>
+size_t MCFitTextEnd(std::string_view text);
+
+/// <summary>
 /// The rows the room packet's text <paramref name="packet"/> starts at values of its own ([MatchOptions], as
 /// <see cref="MCMapOptionsText"/> writes it), in its order and the table's spelling: what the map editor shows the map
 /// maker again. A key or value MCMapOptionKeys doesn't have is left out, as is a key given again.

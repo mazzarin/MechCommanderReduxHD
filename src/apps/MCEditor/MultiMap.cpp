@@ -74,11 +74,8 @@ namespace
 
         std::string text((std::istreambuf_iterator<char>(save)), std::istreambuf_iterator<char>());
 
-        if (const size_t end = text.find(FIT_END); end != std::string::npos)
-        {
-            text.resize(end);
-        }
-
+        // Its FITend line, not a FITend in a value (a map named FITend1).
+        text.resize(MCFitTextEnd(text));
         return text;
     }
 
