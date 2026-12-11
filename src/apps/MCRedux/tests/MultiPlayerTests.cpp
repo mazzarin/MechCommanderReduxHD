@@ -4889,5 +4889,12 @@ TEST_CASE("network: two rematch players of one name each have their own choice")
                   [](const std::shared_ptr<MCFidpPlayer>& player) { return player->Id == SecondId; });
     MCRematch::PlayerLeft(SecondId);
     CHECK(MCRematch::Players()[1].Choice == MCRematch::MCChoice::Rematch);
+
+    // The next session gives the first ALEX's battle id to BOB, a newcomer: his word isn't ALEX's.
+    std::erase_if(game.SessionManager->Players,
+                  [](const std::shared_ptr<MCFidpPlayer>& player) { return player->Id == FirstId; });
+    game.SessionManager->Players.push_back(std::make_shared<MCFidpPlayer>(FirstId, DPNAME{"BOB", "BOB"}, 0));
+    MCRematch::Heard(FirstId, std::to_underlying(MCRematch::MCChoice::Done));
+    CHECK(MCRematch::Players()[1].Choice == MCRematch::MCChoice::Rematch);
     MCRematch::Forget();
 }

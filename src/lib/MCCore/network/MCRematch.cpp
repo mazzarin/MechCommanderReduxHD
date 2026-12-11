@@ -62,11 +62,14 @@ namespace
     /// The match's player session player <paramref name="playerId"/> is: the one it was in the battle or last heard for
     /// (MCRematch::MCPlayer::HeardFrom), else the first of its name whose player has left (it comes back with another
     /// id in the next session), else the first of its name (which SpeaksFor turns away). Two players of one name each
-    /// keep their own choice.
+    /// keep their own choice. The id counts only under its name (or for one gone, whose name the session no longer
+    /// knows): a battle's id given to another player in the next session isn't that player's.
     /// </summary>
     MCRematch::MCPlayer* PlayerOf(uint32_t playerId, std::string_view name)
     {
-        if (const auto heard = std::ranges::find(Match, playerId, &MCRematch::MCPlayer::HeardFrom);
+        if (const auto heard =
+                std::ranges::find_if(Match, [playerId, name](const MCRematch::MCPlayer& player)
+                                     { return player.HeardFrom == playerId && (name.empty() || player.Name == name); });
             heard != Match.end())
         {
             return &*heard;
