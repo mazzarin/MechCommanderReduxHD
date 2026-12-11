@@ -460,6 +460,11 @@ void MCPlanningActions::Tend()
     SendOwnSeat();
 }
 
+void MCPlanningActions::Returned()
+{
+    Changed();
+}
+
 void MCPlanningActions::SendOwnSeat()
 {
     const MCOptionalRef<MCCoopSession> session = Planning();

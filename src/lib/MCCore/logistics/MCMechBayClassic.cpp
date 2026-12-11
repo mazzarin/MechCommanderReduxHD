@@ -213,6 +213,11 @@ void MCMechBayClassic::OnHide()
         row.List.Release(false);
     }
 
+    ReturnCarry();
+}
+
+void MCMechBayClassic::ReturnCarry()
+{
     if (!_Carry.has_value())
     {
         return;
@@ -236,6 +241,14 @@ void MCMechBayClassic::OnHide()
     {
         MCPlanningActions::Unassign(*carry.Inventory->Warrior);
     }
+    else
+    {
+        return;
+    }
+
+    // Port-only (Redux HD; the release 16 review): a co-op host's seat saved while it was carried (another player's
+    // order answered meanwhile) kept it out of its place: the seat is sent, and saved, again.
+    MCPlanningActions::Returned();
 }
 
 void MCMechBayClassic::ShowInventory(MCTab tab)
@@ -1306,7 +1319,9 @@ void MCMechBayClassic::CatchUp()
         return;
     }
 
-    _Carry.reset();
+    // Port-only (Redux HD; the release 16 review): what was carried goes back as the page lets it go (OnHide's), never
+    // lost: a spare picked up has left its row's count until it's put down.
+    ReturnCarry();
 
     // A knob held stays held on its 'Mech found again (the host's seat is sent, and replaced, as it's dragged).
     if (const std::shared_ptr<MCLogPart> knobbed =

@@ -85,6 +85,13 @@ namespace MCPlanningActions
     void Tend();
 
     /// <summary>
+    /// Port-only (Redux HD): a thing a screen took in hand (a spare picked up, a part taken out of its 'Mech) put back
+    /// where it was, nothing done with it: a co-op host's seat saved while it was held (another player's order answered)
+    /// kept it out of its place, so the seat is sent again (<see cref="Tend"/>).
+    /// </summary>
+    void Returned();
+
+    /// <summary>
     /// The co-op host's own seat sent now if a change waits (<see cref="Tend"/>), as its drop readies (MCDeploy::Begin):
     /// every game holds the seat as the host leaves the planning with it.
     /// </summary>

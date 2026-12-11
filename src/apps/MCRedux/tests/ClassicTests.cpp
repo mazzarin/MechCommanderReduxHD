@@ -13,12 +13,20 @@
 #include "logistics/MCClassicInventory.h"
 #include "logistics/MCClassicPainter.h"
 #include "logistics/MCClassicTokens.h"
+#include "logistics/MCCoopCampaign.h"
+#include "logistics/MCCoopOrders.h"
+#include "logistics/MCCoopSession.h"
+#include "logistics/MCMechBay.h"
 #include "logistics/MCLogChat.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCRoomClassic.h"
 #include "logistics/MCRoomScreen.h"
+#include "logistics/MCSaves.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCGamePaths.h"
+#include "main/MCInventoryList.h"
+#include "main/MCLogMech.h"
+#include "main/MCLogMechList.h"
 #include "main/MCLogVehicle.h"
 #include "main/MCLogVehicleList.h"
 #include "main/MCLogistics.h"
@@ -57,6 +65,17 @@ namespace
     constexpr std::string_view RemadeRoomAddress = "127.0.0.1:29123";
     /// <summary>The CLASSIC match's test's host address, its mission, and the teams its players are put on.</summary>
     constexpr std::string_view ClassicMatchAddress = "127.0.0.1:29127";
+    /// <summary>The CLASSIC co-op planning's test's host address, its room's game, players and campaign mission.</summary>
+    constexpr std::string_view ClassicCoopAddress = "127.0.0.1:29413";
+    constexpr std::string_view ClassicCoopGame = "Classic campaign";
+    constexpr int32_t ClassicCoopPlayers = 2;
+    constexpr int32_t ClassicCoopMission = 5;
+    constexpr std::array<std::string_view, 2> ClassicCoopSeats = {"Fox", "Ironside"};
+    /// <summary>Where the 'MECH BAY's force's first row is picked (release 12's test's "select first").</summary>
+    constexpr int32_t ForceFirstRowX = 300;
+    constexpr int32_t ForceFirstRowY = 60;
+    /// <summary>The co-op seat the CLASSIC planning's test changes under the host's carry (Ironside's).</summary>
+    constexpr size_t ClassicOtherSeat = 1;
     constexpr std::string_view ClassicMatchMission = "ARENA";
     constexpr int8_t HostTeam = 1;
     constexpr int8_t GuestTeam = 2;
@@ -938,4 +957,124 @@ TEST_CASE_ISOLATED("game: CLASSIC's PURCHASING doesn't sell a vehicle the missio
     offerBack();
     CHECK(!std::ranges::contains(logistics->VehicleList->Vehicles, vehicle));
     CHECK(ResourcePoints > points);
+}
+
+namespace
+{
+    /// <summary>The spares (components' copies) in <paramref name="list"/>, all told.</summary>
+    int32_t SparesIn(const MCInventoryList& list)
+    {
+        int32_t spares = 0;
+
+        for (const std::shared_ptr<MCLogInventoryItem>& item : list.Items)
+        {
+            spares += item->Count;
+        }
+
+        return spares;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the release 16 review): a co-op host's spare carried on CLASSIC's 'MECH BAY (picked up off its
+/// INVENTORY row) while another seat changes (another player's purchase answered) goes back to its row as the page lets
+/// go of the carry, and the host's seat is saved again with it. The page dropped the carry, the copy taken off the row
+/// lost, and the host's save kept the loss.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host's spare carried on CLASSIC's 'MECH BAY isn't lost to another player's purchase")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    REQUIRE(MCTestGame::StartLogistics([&saves] { saves.emplace(); }));
+
+    // A lone co-op host's planning: its kept campaign's room, BEGIN PLANNING.
+    const std::string kept =
+        MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, ClassicCoopSeats, ClassicCoopMission);
+    MCTestGuest::OpenLan();
+    MCTestGuest::HostFromLan(ClassicCoopAddress, ClassicCoopSeats[0], ClassicCoopGame, ClassicCoopPlayers);
+    REQUIRE(SettleUntil(MCTestGuest::InRoom));
+    REQUIRE(MCCoopSession::HostInRoom(MCSaves::StartFileOf(MCSaves::MCCampaign::Original), kept));
+    REQUIRE(RoomScreenShown());
+    MCRoomScreen& room = *RoomScreen();
+    REQUIRE(SettleUntil([&room] { return room.Coop().Seen().CanBegin; }));
+    room.PressBegin();
+    REQUIRE(SettleUntil([] { return MCCampaignMenu::Shown() && !MCScreenChange::Running(); }));
+    const MCOptionalRef<MCCoopSession> current = MCCoopSession::Current();
+    REQUIRE(current.has_value());
+    MCCoopSession& session = *current;
+    const std::optional<size_t> own = session.OwnSeatIn;
+    REQUIRE(own.has_value());
+
+    const auto settle = []
+    {
+        Settle();
+        // The slide between pages over (release 12's held the frame till it was).
+        RunFramesFor(MostSlideWaitMs, [] { return !Sliding(); });
+        REQUIRE(!Sliding());
+    };
+
+    // A part out of the force's first 'Mech to the spares (sent at once): it fits that 'Mech again, the page's pick,
+    // so its row isn't greyed. The 'MECH BAY's INVENTORY on the spares.
+    REQUIRE(!GlobalLog()->ForceMechList->Mechs.empty());
+    const std::vector<MCMechBay::MCFittedCopy> fitted =
+        MCMechBay::FittedCopies(*GlobalLog()->ForceMechList->Mechs.front());
+    REQUIRE(!fitted.empty());
+    REQUIRE(MCCoopOrders::TakeOutPart(MCCoopBayList::Force, 0, fitted.front().Item->MasterID,
+                                      static_cast<uint8_t>(fitted.front().Copy->ItemNum)) ==
+            std::optional(MCCoopAnswer::Done));
+    // Its seat sent and read back before the page is shown (the page picks the force's first 'Mech as it shows).
+    settle();
+
+    REQUIRE(MCCampaignMenu::Screen()->get().Classic().has_value());
+    ShowPage(MCCampaignScreen::MCTab::MechBay);
+    settle();
+    // The force's first 'Mech picked (release 12's test's "select first").
+    StageClick(ForceFirstRowX, ForceFirstRowY);
+    settle();
+    ShowInventory(MCClassicInventory::MCTab::Components);
+    settle();
+    const int32_t spares = SparesIn(*GlobalLog()->ComponentInventory);
+    REQUIRE(spares > 0);
+
+    // A row's copy picked up, the button held (its release puts it down): the first row shown not greyed
+    // (a press on a greyed one takes nothing).
+    float rowX = 0.0f;
+    float rowY = 0.0f;
+    const int32_t rowsShown = MCClassicTokens::InventoryList::Height / MCClassicTokens::InventoryList::RowHeight;
+
+    for (int32_t row = 0; row < rowsShown && SparesIn(*GlobalLog()->ComponentInventory) == spares; row++)
+    {
+        std::tie(rowX, rowY) =
+            OnStage(MCClassicTokens::InventoryList::Left + MCClassicTokens::InventoryList::RowWidth / 2,
+                    MCClassicTokens::InventoryList::Top + MCClassicTokens::InventoryList::RowHeight * row +
+                        MCClassicTokens::InventoryList::RowHeight / 2);
+        PixelMove(rowX, rowY, Frame);
+        PixelButton(LeftButton, true, rowX, rowY, Frame);
+
+        if (SparesIn(*GlobalLog()->ComponentInventory) == spares)
+        {
+            PixelButton(LeftButton, false, rowX, rowY, Frame);
+        }
+    }
+
+    REQUIRE_EQ(SparesIn(*GlobalLog()->ComponentInventory), spares - 1);
+
+    // Another seat changed meanwhile (the host saves the campaign, the seat read back): the carry let go, its copy back.
+    session.SeatChanged(ClassicOtherSeat);
+    const uint32_t serial = session.Campaign.Serial;
+    Settle();
+    CHECK_EQ(SparesIn(*GlobalLog()->ComponentInventory), spares);
+
+    // The host's own seat saved again with it (its image every guest holds).
+    CHECK(SettleUntil([&session, serial] { return session.Campaign.Serial != serial; }));
+    std::expected<MCCoopCompany, std::string> image = MCCoopCompany::FromImage(session.SeatImages[*own]);
+    REQUIRE(image.has_value());
+    CHECK_EQ(SparesIn(*image->ComponentInventory), spares);
+    PixelButton(LeftButton, false, rowX, rowY, Frame);
 }
