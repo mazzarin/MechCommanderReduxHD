@@ -436,6 +436,17 @@ TEST_CASE("network: a weapon fire chunk packs its target, weapon and missiles, a
     CHECK_EQ(fire.Data, 0u | (7u << 2) | (1u << 7) | (3u << 8) | (7u << 12) | (9u << 16) | (5u << 20) | (5u << 25));
     CHECK(received.EqualTo(fire) != 0);
 
+    // Port-only (Redux HD; co-op): a flight the anti-missile systems take out whole, as a co-op host's Elemental sends
+    // it (no hit location drawn): 6 missiles, none past 4 shots; the guest spends the shot and the shots as the host.
+    fire.Init();
+    fire.BuildTarget(target, std::nullopt, 7, 1, 0.0f, 6, 0, 4, -1);
+    received = RoundTrip(fire, *attacker);
+    CHECK(received.EqualTo(fire) != 0);
+    CHECK_EQ(received.NumMissiles, 6);
+    CHECK_EQ(received.NumMissilesPastAms, 0);
+    CHECK_EQ(received.NumAntiMissileShots, 4);
+    CHECK_EQ(received.HitLocation, -1);
+
     // At a map cell, only the missiles fired go: all of them count as past the anti-missile systems.
     fire.Init();
     fire.TargetType = 3;

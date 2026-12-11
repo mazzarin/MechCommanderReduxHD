@@ -498,6 +498,13 @@ auto MCElemental::FireWeapon(std::shared_ptr<MCGameObject> target, float targetT
 
                 AimWeaponFX(*this, *fx, *target, shot, targetHotSpot);
             }
+            else
+            {
+                // Port-only (Redux HD; co-op): a flight the target's anti-missile systems take out whole still spent the
+                // shot, the recycle and their ammunition: the guests replay it, no missile left to draw.
+                SendShot(*this, target, std::nullopt, weaponIndex, 1, entryAngle, missilesFired, missilesPastAMS,
+                         antiMissileShots, hitLocation);
+            }
         }
         else
         {
