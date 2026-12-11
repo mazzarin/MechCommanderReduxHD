@@ -1362,6 +1362,42 @@ TEST_CASE("co-op drop: a place off open ground moves to the nearest spot that fi
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op unit placed off open ground
+/// keeps its distance from every other player's unit (MCCoopOpenSpot), a later part already on open ground too: the
+/// first unit on a cliff, the second 71 units east on the only open ground, within 20 units of it. The first finds no
+/// spot that far from the second and stays.
+/// </summary>
+TEST_CASE("co-op drop: a unit moved off a cliff keeps apart from a later unit already on open ground")
+{
+    constexpr float ApartMeters = 10.0f;
+    constexpr float ReachMeters = 100.0f;
+    constexpr float SecondEastOf = 71.0f;
+    constexpr float OpenWithin = 20.0f;
+    const float apart = ApartMeters * WorldUnitsPerMeter;
+    const MCVector3D first(100.0f, 200.0f, 0.0f);
+    const MCVector3D second(first.X + SecondEastOf, first.Y, 0.0f);
+    const std::array<MCVector3D, 2> units{first, second};
+    const auto open = [&](const MCVector3D& spot)
+    { return std::hypot(spot.X - second.X, spot.Y - second.Y) <= OpenWithin; };
+
+    REQUIRE(!open(first));
+    REQUIRE(open(second));
+    REQUIRE(apart > OpenWithin);
+
+    const std::optional<MCVector3D> spot = MCCoopOpenSpot(units, 0, ReachMeters, apart, open);
+    const MCVector3D starts = spot.value_or(first);
+    CHECK(std::hypot(starts.X - second.X, starts.Y - second.Y) >= apart);
+    CHECK(!spot.has_value());
+
+    // Open ground wide enough: it starts on it, apart from the second.
+    const auto wide = [&](const MCVector3D& place) { return place.X - first.X >= SecondEastOf - 2.0f * apart; };
+    const std::optional<MCVector3D> found = MCCoopOpenSpot(units, 0, ReachMeters, apart, wide);
+    REQUIRE(found.has_value());
+    CHECK(wide(*found));
+    CHECK(std::hypot(found->X - second.X, found->Y - second.Y) >= apart);
+}
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op lance beside a zone moves
 /// whole (MCNearestGroupMove): not at all when each unit fits where it is, else by the nearest move on MCNearestSpot's
 /// rings at which every unit fits, a unit already on open ground moving with its lance; none past the reach.
