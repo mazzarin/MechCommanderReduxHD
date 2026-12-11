@@ -1516,6 +1516,80 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS' missions are read ahead and kept, one r
 
 namespace
 {
+    /// <summary>The single mission of a player's whose script comes after it (the r16 review's).</summary>
+    constexpr std::string_view LateScriptSolo = "LATESCRIPT";
+    constexpr std::string_view LateScriptScenario = "latescript";
+
+    /// <summary>The release's single mission <paramref name="name"/> as the last look found it (YOUR MISSIONS' own).</summary>
+    MCOptionalRef<const MCSoloMissions::MCMission> YoursFound(std::string_view name)
+    {
+        for (const MCSoloMissions::MCSource& source : MCSoloMissions::Game().Sources())
+        {
+            for (const MCSoloMissions::MCMission& mission : source.Missions)
+            {
+                if (MCMissionNames::Lowered(mission.Solo.Name) == MCMissionNames::Lowered(name))
+                {
+                    return mission;
+                }
+            }
+        }
+
+        return std::nullopt;
+    }
+}
+
+/// <summary>
+/// The r16 review: a single mission is read again once its script comes (a player's .sol whose .abl is added after):
+/// its script and what that includes are stamped with its other files. Its row said "missing" until the game restarted.
+/// </summary>
+TEST_CASE_ISOLATED("game: SOLO MISSIONS reads a mission again once its missing script is added, which plays then")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const PutFiles put;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics(
+        [&pinned]
+        {
+            pinned.emplace();
+            CopySolo(LateScriptSolo);
+            PutText(SoloCampaignFile(LateScriptSolo), CampaignOf(LateScriptScenario));
+            PutText(MissionFile(LateScriptScenario),
+                    std::format("FITini\n[Campaign]\nst BriefingFile = \"{0}.txt\"\nl MaxTonnage = 245\n"
+                                "[Script]\nst ScenarioScript = \"{0}\"\nFITend\n",
+                                LateScriptScenario));
+            PutText(MissionFile(LateScriptScenario, ".txt"), std::string(UnheadedText));
+        }));
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+    MCSoloMissions& missions = MCSoloMissions::Game();
+    const std::vector<std::string> order;
+    missions.Settle();
+    missions.Look(order);
+    missions.Settle();
+    MCOptionalRef<const MCSoloMissions::MCMission> found = YoursFound(LateScriptSolo);
+    REQUIRE(found.has_value());
+    CHECK_EQ(found->get().Solo.Stop.Fault, MCSaves::MCSoloFault::NoScript);
+
+    // Its script written (in the user folder, a file of its own whose stamp a look tells): the next look reads it again.
+    const std::filesystem::path script = MCFileSystem::ResolveWrite(MissionFile(LateScriptScenario, ".abl"));
+    std::ofstream(script) << "fsm latescript : integer;\nendfsm.\n";
+    const uint64_t reads = missions.Reads();
+    missions.Look(order);
+    missions.Settle();
+    found = YoursFound(LateScriptSolo);
+    REQUIRE(found.has_value());
+    CHECK(found->get().Solo.Plays());
+    CHECK_EQ(missions.Reads(), reads + 1);
+    std::error_code removed;
+    std::filesystem::remove(script, removed);
+}
+
+namespace
+{
     /// <summary>
     /// The missions the pictures' test saves the original campaign at: a map each, none its first's (the campaign's own
     /// screens draw that one too).

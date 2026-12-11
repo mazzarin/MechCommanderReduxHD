@@ -296,17 +296,16 @@ void MCSoloMissions::LookIn(MCJob& job, const std::shared_ptr<MCFanCampaign::MCR
         const auto was = std::ranges::find_if(kept, [&name](const MCKeptMission& mission)
                                               { return Lowered(mission.Mission.Solo.Name) == Lowered(name); });
 
-        if (was != kept.end() && was->Gold == gold &&
-            std::ranges::equal(was->Mission.Solo.Files, was->Stamps, {},
-                               [&release](const std::string& file) { return StampOf(*release, file); }))
+        // Port-only (the r16 review): its script and what that includes stamped too, so an .abl added (a mission whose
+        // script was missing) makes it playable at the next look, not the next start.
+        if (was != kept.end() && was->Gold == gold && StampsOf(*release, was->Mission) == was->Stamps)
         {
             looked.Release.push_back(*was);
             continue;
         }
 
         MCKeptMission read{.Mission = ReadMission(std::move(name), *release), .Gold = gold};
-        std::ranges::transform(read.Mission.Solo.Files, std::back_inserter(read.Stamps),
-                               [&release](const std::string& file) { return StampOf(*release, file); });
+        read.Stamps = StampsOf(*release, read.Mission);
         looked.Release.push_back(std::move(read));
         looked.Reads++;
     }
@@ -366,6 +365,20 @@ auto MCSoloMissions::StampOf(MCFanCampaign::MCReader& reader, const std::string&
     return stamp;
 }
 
+auto MCSoloMissions::StampsOf(MCFanCampaign::MCReader& reader, const MCMission& mission) -> std::vector<MCFileStamp>
+{
+    std::vector<MCFileStamp> stamps;
+    stamps.reserve(mission.Solo.Files.size() + mission.Scripts.size());
+
+    for (const std::vector<std::string>& files : {std::cref(mission.Solo.Files), std::cref(mission.Scripts)})
+    {
+        std::ranges::transform(files, std::back_inserter(stamps),
+                               [&reader](const std::string& file) { return StampOf(reader, file); });
+    }
+
+    return stamps;
+}
+
 auto MCSoloMissions::ReadPackage(const MCJob& job, const MCToRead& package, uint64_t& reads)
     -> std::optional<std::vector<MCMission>>
 {
@@ -398,11 +411,12 @@ auto MCSoloMissions::ReadPackage(const MCJob& job, const MCToRead& package, uint
 auto MCSoloMissions::ReadMission(std::string name, MCFanCampaign::MCReader& reader) -> MCMission
 {
     MCMission mission{.Solo = MCSaves::ReadSolo(std::move(name), reader)};
-    mission.Key = KeyOf(mission.Solo, reader);
+    mission.Key = KeyOf(mission.Solo, reader, mission.Scripts);
     return mission;
 }
 
-uint64_t MCSoloMissions::KeyOf(const MCSaves::MCSolo& solo, MCFanCampaign::MCReader& reader)
+uint64_t MCSoloMissions::KeyOf(const MCSaves::MCSolo& solo, MCFanCampaign::MCReader& reader,
+                               std::vector<std::string>& scripts)
 {
     // Each file's hash, then its script's and the files that includes', in the order met: hashed together.
     std::vector<uint64_t> parts;
@@ -439,7 +453,11 @@ uint64_t MCSoloMissions::KeyOf(const MCSaves::MCSolo& solo, MCFanCampaign::MCRea
             continue;
         }
 
-        if (const std::optional<std::vector<uint8_t>> bytes = add(GamePath(MissionPath, file)); bytes.has_value())
+        std::string gamePath = GamePath(MissionPath, file);
+        const std::optional<std::vector<uint8_t>> bytes = add(gamePath);
+        scripts.push_back(std::move(gamePath));
+
+        if (bytes.has_value())
         {
             std::ranges::move(IncludedBy(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size())),
                               std::back_inserter(queue));
