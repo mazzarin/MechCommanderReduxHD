@@ -5,6 +5,7 @@
 #include "UnitRecord.h"
 #include "resource.h"
 #include "EditorFiles.h"
+#include "terrain/MCMapPictures.h"
 
 namespace
 {
@@ -18,9 +19,22 @@ namespace
     /// <summary>A map file's extension.</summary>
     const char* const MAP_EXTENSION = ".fit";
 
-    /// <summary>The files a map is made of in Data\Terrain, deleted with it (".log24.tga" twice).</summary>
-    inline constexpr const char* MAP_FILE_EXTENSIONS[] = {
-        ".elv", ".pre", ".bdg", ".gmm", ".dat", ".tga", ".log24.tga", ".log24.tga", ".log.tga", ".obj", ".fit"};
+    /// <summary>
+    /// The files a map is made of in Data\Terrain, deleted with it. Port-only (Redux HD): with its own briefing map and
+    /// minimap (MCMapPictures' files; their suffixes' literals end in a null); the original's second ".log24.tga" gone.
+    /// </summary>
+    inline constexpr const char* MAP_FILE_EXTENSIONS[] = {".elv",
+                                                          ".pre",
+                                                          ".bdg",
+                                                          ".gmm",
+                                                          ".dat",
+                                                          ".tga",
+                                                          ".log24.tga",
+                                                          ".log.tga",
+                                                          ".obj",
+                                                          ".fit",
+                                                          MCMapPictures::BriefingMapSuffix.data(),
+                                                          MCMapPictures::MinimapSuffix.data()};
     /// <summary>The files a mission is made of in Data\Missions, deleted with it.</summary>
     inline constexpr const char* MISSION_FILE_SUFFIXES[] = {".abl",      ".fit",     "_MP.abi", "_LOP.abi",
                                                             "_INIT.abi", "_STR.abi", "_Var.abi"};

@@ -293,6 +293,14 @@ TEST_CASE("map editor: a match map's room packet carries its needs, time limit a
     CHECK_EQ(anyGame.Needs.Features, 0u);
     CHECK(!anyGame.Seconds.has_value());
     CHECK((anyGame.Options == MCMapOptions{}));
+
+    // [Multiplayer] the last block: its keys go before FITend, which stays the text's last line.
+    const std::string last = MCRoomPacketWithKeys("FITini\r\n[Multiplayer]\r\nst MapFileName = \"x\"\r\nFITend",
+                                                  MCMapPacketKeys{.Needs = "Renegades", .MissionTime = TwentyMinutes});
+    CHECK_EQ(last, std::string("FITini\r\n[Multiplayer]\r\nst MapFileName = \"x\"\r\nst Needs = \"Renegades\"\r\n"
+                               "ul MissionTime = 1200\r\nFITend"));
+    CHECK_EQ(MCMapNeedsOfPacket(last), std::string("Renegades"));
+    CHECK_EQ(MCRoomPacketWithKeys(last, MCMapPacketKeys{.Needs = "Renegades", .MissionTime = TwentyMinutes}), last);
 }
 
 /// <summary>
@@ -330,6 +338,20 @@ TEST_CASE("map editor: a Quick Save's room packet keeps the needs of the mission
              std::string());
     CHECK_EQ(MCMapNeedsOfPacket("[MULTIPLAYER]\r\n  st needs = \"ComputerUnits\" \r\nFITend"),
              std::string("ComputerUnits"));
+
+    // The save's text read back to its FITend line (its description straight after), not to a FITend in its names (a
+    // map named FITend1): its needs and starting values kept.
+    constexpr std::string_view FitEnd = "FITend";
+    const std::string named = MCRoomPacketWithKeys(Filled(PacketTemplate, "FITend1", 900),
+                                                   MCMapPacketKeys{.Needs = units, .Options = {{"Sensors", "off"}}});
+    const std::string saved = named + "A map named FITend1.\r\n";
+    const std::string_view savedText = std::string_view(saved).substr(0, MCFitTextEnd(saved));
+    CHECK_EQ(savedText.size(), named.size() - FitEnd.size());
+    CHECK_EQ(MCMapNeedsOfPacket(savedText), units);
+    CHECK((MCMapOptionsOfPacket(savedText) == std::vector<MCMapOptionValue>{{"Sensors", "off"}}));
+    CHECK_EQ(MCFitTextEnd("  FITend \r\n"), 0u);
+    constexpr std::string_view NameLine = "st Name = \"FITend\"";
+    CHECK_EQ(MCFitTextEnd(NameLine), NameLine.size());
 }
 
 /// <summary>

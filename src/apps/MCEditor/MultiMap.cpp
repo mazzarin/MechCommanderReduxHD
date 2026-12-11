@@ -74,11 +74,8 @@ namespace
 
         std::string text((std::istreambuf_iterator<char>(save)), std::istreambuf_iterator<char>());
 
-        if (const size_t end = text.find(FIT_END); end != std::string::npos)
-        {
-            text.resize(end);
-        }
-
+        // Its FITend line, not a FITend in a value (a map named FITend1).
+        text.resize(MCFitTextEnd(text));
         return text;
     }
 
@@ -282,11 +279,11 @@ bool MultiMap::saveMission(DaoDatabase& database, CString& name, MissionSave sav
     mission.Update();
     mission.FindLast(filter);
     const long missionId = mission.m_MissionID;
-    // Original behaviour: whether the rows were written isn't looked at.
-    saveUnits(database, missionId);
-    writeDropZones(database, missionId);
+    // Port: rows not all written stop the save, which rolls them back (DaoTransaction); the original went on.
+    const bool unitsWritten = saveUnits(database, missionId, save);
+    const bool rowsWritten = writeDropZones(database, missionId) && unitsWritten;
     mission.Close();
-    return writeSave(name, nullptr, save);
+    return rowsWritten && writeSave(name, nullptr, save);
 }
 
 bool MultiMap::writeSave(const CString& name, const char* saveName, MissionSave kind)

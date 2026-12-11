@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <sstream>
 
 // The mission's records and files (0x00458d50, 0x004598e0, 0x0045ab80, 0x0045b450, 0x00470a90, 0x00471990,
 // 0x0047de60): the NewMissions row, the units with the warrior FIT, the structures and their links, the objectives,
@@ -184,6 +185,15 @@ namespace
         e->Delete();
     }
 
+    /// <summary>Port: says a database error while writing the mission's rows (its description) and deletes it.</summary>
+    void reportDatabaseError(DaoException* e)
+    {
+        CString caption;
+        caption.LoadString(IDS_MCEDITOR);
+        MessageBoxA(nullptr, e->m_strDescription, caption, MB_OK);
+        e->Delete();
+    }
+
     /// <summary>Deletes the rows of <paramref name="records"/> that <paramref name="filter"/> finds.</summary>
     void deleteRows(DaoRecordset& records, const CString& filter)
     {
@@ -212,7 +222,7 @@ std::optional<std::vector<char>> EditorMap::readTemplate(const CString& path)
     return text;
 }
 
-bool EditorMap::saveUnits(DaoDatabase& database, long missionId)
+bool EditorMap::saveUnits(DaoDatabase& database, long missionId, MissionSave save)
 {
     try
     {
@@ -229,7 +239,7 @@ bool EditorMap::saveUnits(DaoDatabase& database, long missionId)
         deleteRows(scripting, filter);
         UnitRecord units(&database);
         deleteRows(units, filter);
-        const bool unitsWritten = writeUnits(database, missionId);
+        const bool unitsWritten = writeUnits(database, missionId, save);
         bool written = writeStructures(database, missionId) && unitsWritten;
         guardWarningShown = false;
         long number = 0;
@@ -272,12 +282,13 @@ bool EditorMap::saveUnits(DaoDatabase& database, long missionId)
     }
     catch (DaoException* e)
     {
-        e->Delete();
+        // Port: said, as the save stops on it (the original went on without a word).
+        reportDatabaseError(e);
         return false;
     }
 }
 
-bool EditorMap::writeUnits(DaoDatabase& database, long missionId)
+bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave save)
 {
     // The warrior FIT is named after the mission's script.
     MissionRecordSet mission(&database);
@@ -298,7 +309,7 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId)
     CString warriorPath = dataPath() + "\\Data\\Missions\\Warriors\\";
     warriorPath += mission.m_ScriptFileName;
     warriorPath += ".fit";
-    std::ofstream warriors(static_cast<LPCTSTR>(warriorPath));
+    std::ostringstream warriors;
     warriors << "FITini\n";
 
     assignForceGroups();
@@ -395,6 +406,16 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId)
     }
 
     warriors << "FITend\n";
+
+    // Port-only (Redux HD): the orders are numbered as the rows are, and the mission FIT that numbers the warriors is
+    // written from the rows by a full save only; a Quick Save keeps the orders its last full save wrote beside it, so
+    // a unit added or moved in the roster since doesn't take another's orders.
+    if (save == MissionSave::Full)
+    {
+        std::ofstream orders(static_cast<LPCTSTR>(warriorPath));
+        orders << warriors.str();
+    }
+
     return true;
 }
 
@@ -766,7 +787,7 @@ bool EditorMap::checkMissionSize()
     return true;
 }
 
-bool SingleMap::saveMission(DaoDatabase& database, CString& name, MissionSave /*save*/)
+bool SingleMap::saveMission(DaoDatabase& database, CString& name, MissionSave save)
 {
     const CString path = dataPath();
     missionText.write(path + "\\Data\\Missions\\" + (name + ".txt"), artillerySmall, artilleryLarge, artillerySensor,
@@ -805,10 +826,15 @@ bool SingleMap::saveMission(DaoDatabase& database, CString& name, MissionSave /*
     mission.Update();
     mission.FindLast(filter);
     const long missionId = mission.m_MissionID;
-    // Original behaviour: whether the rows were written isn't looked at.
-    saveUnits(database, missionId);
-    writeDropZones(database, missionId);
+    // Port: rows not all written stop the save, which rolls them back (DaoTransaction); the original went on.
+    const bool unitsWritten = saveUnits(database, missionId, save);
+    const bool rowsWritten = writeDropZones(database, missionId) && unitsWritten;
     mission.Close();
+
+    if (!rowsWritten)
+    {
+        return false;
+    }
 
     // The campaign file: Teditor\campaign.txt with the mission's name in it.
     const std::optional<std::vector<char>> campaign = readTemplate(path + "\\Teditor\\campaign.txt");

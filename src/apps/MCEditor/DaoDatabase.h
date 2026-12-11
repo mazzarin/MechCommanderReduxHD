@@ -83,7 +83,10 @@ public:
     /// <summary>Begins a transaction on <paramref name="database"/>, which is open.</summary>
     /// <remarks>Throws <see cref="DaoException"/> when it can't begin.</remarks>
     explicit DaoTransaction(DaoDatabase& database);
-    /// <summary>Commits what wasn't committed: the rows written before a failure stay, as each row did before.</summary>
+    /// <summary>
+    /// Rolls back what wasn't committed: a save that fails part way (a return or a throw before <see cref="Commit"/>)
+    /// leaves the mission's rows as its last save wrote them, not half replaced.
+    /// </summary>
     ~DaoTransaction();
     DaoTransaction(const DaoTransaction&) = delete;
     DaoTransaction& operator=(const DaoTransaction&) = delete;

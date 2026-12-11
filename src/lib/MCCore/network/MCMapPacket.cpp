@@ -159,6 +159,23 @@ namespace
     }
 }
 
+size_t MCFitTextEnd(std::string_view text)
+{
+    for (size_t at = 0; at < text.size();)
+    {
+        const size_t end = std::min(text.find('\n', at), text.size());
+
+        if (Trimmed(text.substr(at, end - at)).starts_with(FitEnd))
+        {
+            return at;
+        }
+
+        at = end + 1;
+    }
+
+    return text.size();
+}
+
 std::string MCRoomPacketWithKeys(std::string_view packet, const MCMapPacketKeys& keys)
 {
     std::vector<std::string_view> lines;
@@ -207,7 +224,8 @@ std::string MCRoomPacketWithKeys(std::string_view packet, const MCMapPacketKeys&
 
         text += line;
 
-        if (inMultiplayer && !Trimmed(line).empty())
+        // Not FITend, where [Multiplayer] is the last block.
+        if (inMultiplayer && !Trimmed(line).empty() && Trimmed(line) != FitEnd)
         {
             multiplayerEnd = text.size();
         }
