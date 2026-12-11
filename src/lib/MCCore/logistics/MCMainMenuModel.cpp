@@ -128,7 +128,8 @@ namespace
     /// <paramref name="entry"/>'s CONTINUE and page from its campaign's saves: its latest's mission and picture, else its
     /// first mission's picture; when its latest was saved, none without one.
     /// </summary>
-    std::optional<SDL_Time> FillFromSaves(MCMainMenuModel::MCCampaignEntry& entry, MCSaves& saves)
+    std::optional<SDL_Time> FillFromSaves(MCMainMenuModel::MCCampaignEntry& entry, MCSaves& saves,
+                                          const std::vector<MCFanCampaign::MCPackage>& installed)
     {
         std::optional<SDL_Time> saved;
         // Port-only (the Astra review's a4-9): the latest's mission's map as the saves' look read it.
@@ -146,7 +147,7 @@ namespace
         }
         else
         {
-            entry.Scenario = saves.FirstScenarioOf(entry.Campaign, entry.Package);
+            entry.Scenario = saves.FirstScenarioOf(entry.Campaign, entry.Package, installed);
         }
 
         entry.Picture =
@@ -439,13 +440,16 @@ auto MCMainMenuModel::Campaigns() -> MCCampaignList
     // Port-only (Redux HD): the saves as known (MCSaves::Look reads them again off the game's thread).
     MCSaves& saves = MCSaves::Game();
     MCCampaignList list;
+    // Port-only (the r16 review): the game folder's packages looked at once for every row (each unstarted one's first
+    // mission looked at them again).
+    const std::vector<MCFanCampaign::MCPackage> installed = MCFanCampaign::Installed(MCFileSystem::GameRoot());
     std::optional<size_t> newest;
     SDL_Time newestSaved = 0;
 
     // The one picked as it opens: the latest save's campaign.
     const auto add = [&](MCCampaignEntry entry)
     {
-        if (const std::optional<SDL_Time> saved = FillFromSaves(entry, saves);
+        if (const std::optional<SDL_Time> saved = FillFromSaves(entry, saves, installed);
             saved.has_value() && (!newest.has_value() || *saved > newestSaved))
         {
             newest = list.Campaigns.size();
@@ -474,7 +478,6 @@ auto MCMainMenuModel::Campaigns() -> MCCampaignList
     // Port-only (SPEC-campaigns.md): the fan campaigns: the release's packages in its list's order, got or not (the
     // updater's), then any other package in the game folder (a copy without updates, the tests'); a package's in its
     // slots' order, its campaigns' rows saying the same of it.
-    const std::vector<MCFanCampaign::MCPackage> installed = MCFanCampaign::Installed(MCFileSystem::GameRoot());
     const std::vector<MCUpdater::MCCampaignPackage>& offered = OfferedPackages();
     const auto addGot =
         [&](const MCFanCampaign::MCPackage& package, MCOptionalRef<const MCUpdater::MCCampaignPackage> shown)

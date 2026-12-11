@@ -132,6 +132,12 @@ private:
     /// or went, or its stage changed).
     /// </summary>
     uint64_t _ListRevision = 0;
+    /// <summary>
+    /// Port-only (the r16 review): a package came or went since the saves were last looked at: they're looked at again
+    /// (off the game's thread) once no look runs, so a package got again shows its saves' CONTINUE and LOAD, and one
+    /// removed stops counting them.
+    /// </summary>
+    bool _LookWanted = false;
     /// <summary>Port-only: REMOVE's question (LOAD GAME's window: its sheet is this screen's too).</summary>
     MCGuiHandle<MCSavesDialog> _Dialog;
     /// <summary>

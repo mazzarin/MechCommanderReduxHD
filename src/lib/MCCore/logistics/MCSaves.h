@@ -16,11 +16,8 @@ namespace MCMissionLogisticsBridge
     struct MCSaveParts;
 }
 
-namespace MCFanCampaign
-{
-    class MCReader;
-}
 #include "lib/MCOptionalRef.h"
+#include "main/MCFanCampaign.h"
 
 #include <SDL3/SDL_time.h>
 
@@ -422,6 +419,12 @@ public:
     /// </summary>
     size_t MissionsOf(MCCampaign campaign, const std::optional<std::string>& package);
     std::string FirstScenarioOf(MCCampaign campaign, const std::optional<std::string>& package);
+    /// <summary>
+    /// Port-only (the r16 review): the same, the game folder's packages as <paramref name="installed"/> has them
+    /// (MCFanCampaign::Installed's, taken once for all of CAMPAIGNS' rows), not looked at again.
+    /// </summary>
+    std::string FirstScenarioOf(MCCampaign campaign, const std::optional<std::string>& package,
+                                const std::vector<MCFanCampaign::MCPackage>& installed);
 
     /// <summary>
     /// The campaign's master mission file ("mechcmdr1") and start file ("start0", the save NEW CAMPAIGN opens), as the
@@ -539,15 +542,25 @@ private:
     {
         std::optional<std::string> Package;
         std::string Name;
+        /// <summary>Port-only (the r16 review): its package's campaign.json's stamp; a new version's reads it again.</summary>
+        MCFanCampaign::MCManifestStamp Stamp;
         bool Removed = false;
         std::shared_ptr<MCFanCampaign::MCReader> Reader;
+        /// <summary>
+        /// Port-only (the r16 review): its campaigns whose scenarios aren't kept yet (the slots its package fills), read
+        /// by its look off the game's thread (Scenarios) and kept as it's taken in: CAMPAIGNS' first fill reads none of
+        /// its package's archives on the game's thread.
+        /// </summary>
+        std::array<bool, Campaigns> Unread{};
+        std::array<std::optional<std::vector<MCScenario>>, Campaigns> Scenarios;
     };
 
     /// <summary>A campaign's data's scenarios and names, as read once (<see cref="KeptFacts"/>).</summary>
     struct MCFacts
     {
-        /// <summary>The package's name they were read for (MCLookedCampaign's).</summary>
+        /// <summary>The package's name and stamp they were read for (MCLookedCampaign's).</summary>
         std::string Name;
+        MCFanCampaign::MCManifestStamp Stamp;
         /// <summary>Its campaigns' scenarios, by campaign, and their names by scenario (lower case).</summary>
         std::array<std::optional<std::vector<MCScenario>>, Campaigns> Scenarios;
         std::unordered_map<std::string, MCNamed> Named;
@@ -569,6 +582,8 @@ private:
         /// <summary>Port-only: its campaign's package (none: the release's), and whether it was removed.</summary>
         std::optional<std::string> Package;
         bool Removed = false;
+        /// <summary>Its package's stamp (MCLookedCampaign's): another version got names its save again.</summary>
+        MCFanCampaign::MCManifestStamp Stamp;
 
         /// <summary>Whether it's the same file as <paramref name="other"/>, unchanged.</summary>
         bool Same(const MCSeen& other) const;
@@ -612,7 +627,13 @@ private:
     /// The campaigns a look reads saves of (the game's thread's): the data in play's, then the release's own when a fan
     /// campaign is in play, then every other package the game knows (MCFanCampaign::Known), each with a reader.
     /// </summary>
-    static std::vector<MCLookedCampaign> CampaignsToLook();
+    std::vector<MCLookedCampaign> CampaignsToLook();
+
+    /// <summary>
+    /// <paramref name="campaign"/>'s campaigns its look reads the scenarios of: those of <paramref name="fills"/> whose
+    /// scenarios aren't kept (MCLookedCampaign::Unread).
+    /// </summary>
+    void MarkUnread(MCLookedCampaign& campaign, const std::array<bool, Campaigns>& fills);
 
     /// <summary>The data in play's campaign, read as the game reads its files (no reader).</summary>
     static MCLookedCampaign InPlayCampaign();
@@ -637,6 +658,8 @@ private:
     const std::vector<MCScenario>& ScenariosOf(MCCampaign campaign, const MCLookedCampaign& data);
     /// <summary>The same of package <paramref name="package"/>'s (none: the release's own); none for one not installed.</summary>
     const std::vector<MCScenario>& ScenariosOf(MCCampaign campaign, const std::optional<std::string>& package);
+    const std::vector<MCScenario>& ScenariosOf(MCCampaign campaign, const std::optional<std::string>& package,
+                                               const std::vector<MCFanCampaign::MCPackage>& installed);
     /// <summary>
     /// Whether the game's data folders changed since the scenarios and names were read (the tests' own installs, a fan
     /// campaign's data changed in place): they're forgotten then, to be read again.
