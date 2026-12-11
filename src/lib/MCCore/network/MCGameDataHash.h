@@ -52,8 +52,8 @@ enum class MCDataHashVersion : uint8_t
     /// <summary>
     /// MCMatchRule::DataHashV3: the brain parameter file in (its computer units' orders, which a match plays), the
     /// map's Redux HD pictures out (they only show it); every match's files only those the game's own archives
-    /// (StockArchives) or loose files hold, and the pilots' profiles and brains the mission's scenario names among its
-    /// own, so a map's archive changes its own data alone.
+    /// (StockArchives) or loose files hold, and the pilots' profiles and brains and its computer units' profiles the
+    /// mission's scenario names among its own, so a map's archive changes its own data alone.
     /// </summary>
     V3 = 3,
 };

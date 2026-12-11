@@ -445,6 +445,51 @@ TEST_CASE("release copy: a map's own archive bringing pilots' files leaves every
     }
 }
 
+/// <summary>
+/// Port-only (Redux HD): version 3 counts the profiles of the map's computer units (its parts' ObjectProfile, which
+/// MCScenario loads), a map's own archive's among them: two copies of a map whose archives' unit profiles differ differ;
+/// a player's part, whose unit is the player's own, is left out.
+/// </summary>
+TEST_CASE("release copy: a map's computer units' profiles from its own archive count in its data")
+{
+    static constexpr std::string_view Mission = "data\\savegame\\STOCK.MPK";
+    static constexpr std::string_view Profile = "data\\missions\\profiles\\pm999999.fit";
+    static constexpr std::string_view PlayersProfile = "data\\missions\\profiles\\pm999998.fit";
+    const auto setUp = [](const std::filesystem::path& folder, std::string_view units, std::string_view players)
+    {
+        WriteRelease(folder);
+        WriteMission(folder / "data" / "savegame" / "STOCK.MPK", "stock");
+        Write(folder / "data" / "missions" / "stock.fit",
+              "FITini\n[Parts]\nul NumParts = 2\n[Part1]\nst ObjectProfile = \"pm999998\"\nb PlayerPart = TRUE\n"
+              "[Part2]\nst ObjectProfile = \"pm999999\"\n[TerrainSystem]\nst TerrainFileName = \"stock\"\nFITend\n");
+        WriteArchive(folder / "STARBASE.FST", {{Profile, std::string(units)}, {PlayersProfile, std::string(players)}});
+        InstallRelease(folder);
+    };
+
+    const auto report = [](const std::filesystem::path& game, const std::filesystem::path& user)
+    {
+        const MCGameFiles files(game, user);
+        MCGameContext::Current().SetMultiPlayer(std::make_shared<MCMultiPlayer>());
+        const MCDataHashes reports = MCDataHashJob(Mission).Finish();
+        MCGameContext::Current().SetMultiPlayer(nullptr);
+        return reports;
+    };
+
+    const MCScratchFolder first(Group, "unit-profiles-first");
+    const MCScratchFolder firstUser(Group, "unit-profiles-first-user");
+    const MCScratchFolder other(Group, "unit-profiles-other");
+    const MCScratchFolder otherUser(Group, "unit-profiles-other-user");
+    const MCScratchFolder players(Group, "unit-profiles-players");
+    const MCScratchFolder playersUser(Group, "unit-profiles-players-user");
+    setUp(first.Path(), "FITini\nFITend\n", "FITini\nFITend\n");
+    setUp(other.Path(), "FITini\n[General]\nFITend\n", "FITini\nFITend\n");
+    setUp(players.Path(), "FITini\nFITend\n", "FITini\n[General]\nFITend\n");
+    const MCDataHashes firstReports = report(first.Path(), firstUser.Path());
+    REQUIRE(firstReports.V3 != 0u);
+    CHECK(report(other.Path(), otherUser.Path()).V3 != firstReports.V3);
+    CHECK_EQ(report(players.Path(), playersUser.Path()).V3, firstReports.V3);
+}
+
 TEST_CASE("release copy: the component list kept across missions is read again when a match begins and ends")
 {
     // The release's game system and components (MISSION.FST, MISC.FST), and a mod renaming a weapon.

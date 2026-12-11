@@ -179,6 +179,14 @@ namespace
     constexpr std::string_view WarriorBlockFormat = "Warrior{}";
     constexpr std::string_view ProfileKey = "Profile";
     constexpr std::string_view BrainKey = "Brain";
+    /// <summary>A mission's parts: their block, count and each one's (Part n is its file's Part{n}, MCScenarioPart).</summary>
+    constexpr std::string_view PartsBlock = "Parts";
+    constexpr std::string_view NumPartsKey = "NumParts";
+    constexpr std::string_view PartBlockFormat = "Part{}";
+    constexpr std::string_view ObjectProfileKey = "ObjectProfile";
+    constexpr std::string_view PlayerPartKey = "PlayerPart";
+    /// <summary>A part's profile when it has none (MCScenario's load).</summary>
+    constexpr std::string_view NoProfile = "NONE";
     /// <summary>The length hashed for a file the game hasn't (no file is that long).</summary>
     constexpr uint64_t MissingLength = std::numeric_limits<uint64_t>::max();
     /// <summary>What a report says of a file the game hasn't (the original's report too).</summary>
@@ -820,6 +828,27 @@ namespace
             if (const MCFitResult<std::string> brain = scenario.Read<std::string>(BrainKey))
             {
                 files.Add(GamePath(WarriorPath, *brain, ScriptExtension), FromV3);
+            }
+        }
+
+        // Port-only (Redux HD): from version 3, its computer units' profiles (each part's ObjectProfile, which
+        // MCScenario loads from the profiles' folder), which a map's own archive may bring too; a player's part's unit
+        // is the player's own. Up to the first part the mission lacks, as the pilots are.
+        const uint32_t numParts =
+            scenario.SeekBlock(PartsBlock) == 0 ? scenario.Read<uint32_t>(NumPartsKey).value_or(0) : 0;
+
+        for (uint32_t part = 1; part <= numParts; part++)
+        {
+            if (scenario.SeekBlock(std::format(PartBlockFormat, part)) != 0)
+            {
+                break;
+            }
+
+            const MCFitResult<std::string> profile = scenario.Read<std::string>(ObjectProfileKey);
+
+            if (profile && *profile != NoProfile && !scenario.Read<bool>(PlayerPartKey).value_or(false))
+            {
+                files.Add(GamePath(ProfilePath, *profile, FitExtension), FromV3);
             }
         }
 
