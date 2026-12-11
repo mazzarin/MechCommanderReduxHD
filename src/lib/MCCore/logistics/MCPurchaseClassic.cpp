@@ -998,14 +998,16 @@ void MCPurchaseClassic::OfferSale(const MCClassicInventory::MCRow& row)
     // What answers the offer: the list again from where it was, its box blank.
     const auto relist = [this] { _Inventory.SetUp(_Inventory.Tab(), false, true); };
 
+    // A unit the mission needs isn't for sale (a 'Mech or a vehicle: the APC from 1-3 on), as the remade PURCHASING and
+    // 1998's (its vehicle block's OfferSale) refuse it.
+    if ((row.Mech != nullptr && row.Mech->Required) || (row.Vehicle != nullptr && row.Vehicle->Required))
+    {
+        relist();
+        return;
+    }
+
     if (row.Mech != nullptr)
     {
-        if (row.Mech->Required)
-        {
-            relist();
-            return;
-        }
-
         const int32_t price = MCStore::SalePrice(*row.Mech);
         const MCLogMech& mech = *row.Mech;
         std::vector<std::optional<int32_t>> states;

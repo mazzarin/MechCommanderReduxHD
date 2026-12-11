@@ -10,6 +10,7 @@
 #include "logistics/MCCampaignClassic.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCChatView.h"
+#include "logistics/MCClassicInventory.h"
 #include "logistics/MCClassicPainter.h"
 #include "logistics/MCClassicTokens.h"
 #include "logistics/MCLogChat.h"
@@ -18,6 +19,8 @@
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCGamePaths.h"
+#include "main/MCLogVehicle.h"
+#include "main/MCLogVehicleList.h"
 #include "main/MCLogistics.h"
 #include "network/MCGameDataHash.h"
 #include "network/MCMultiPlayer.h"
@@ -866,4 +869,73 @@ TEST_CASE_ISOLATED("game: CLASSIC's colour tokens are their palette entries' col
     }
 
     CHECK(checked > 0);
+}
+
+/// <summary>
+/// CLASSIC's PURCHASING sells no unit the mission needs (the APC from 1-3 on), as the remade PURCHASING and 1998's
+/// refuse it: a vehicle bought into the INVENTORY, marked required, dragged onto the store opens no sale and stays; once
+/// not required the same drag sells it.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's PURCHASING doesn't sell a vehicle the mission needs")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    REQUIRE(MCTestGame::StartLogistics([&saves] { saves.emplace(); }));
+    const auto settle = []
+    {
+        for (int32_t frame = 0; frame < LogisticsSettleFrames; frame++)
+        {
+            MCTestGame::RunFrame(Frame);
+        }
+
+        RunFramesFor(MostSlideWaitMs, [] { return !Sliding(); });
+    };
+
+    settle();
+    NewCampaign();
+    settle();
+    ShowPage(MCCampaignScreen::MCTab::Purchasing);
+    settle();
+
+    // A vehicle bought from the store's VEHICLES (release 12's test's tab, drag and accept).
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    ResourcePoints = EnoughPoints;
+    MCTestGame::StockStore(StockEach);
+    StageClick(202, 335);
+    settle();
+    DragToInventory();
+    settle();
+    StageClick(316, 299, true);
+    settle();
+    REQUIRE(logistics->VehicleList->Vehicles.size() == 1);
+    const std::shared_ptr<MCLogVehicle> vehicle = logistics->VehicleList->Vehicles.front();
+    ShowInventory(MCClassicInventory::MCTab::Vehicles);
+    settle();
+
+    // Its INVENTORY row dragged onto the store, then the sale's accept where one would open.
+    const int32_t rowX = MCClassicTokens::InventoryList::Left + MCClassicTokens::InventoryList::RowWidth / 2;
+    const int32_t rowY = MCClassicTokens::InventoryList::Top + MCClassicTokens::InventoryList::RowHeight / 2;
+    const auto offerBack = [&]
+    {
+        StageDrag(rowX, rowY, 300, 80, LogisticsDragFrames);
+        settle();
+        StageClick(316, 299, true);
+        settle();
+    };
+
+    vehicle->Required = true;
+    const int32_t points = ResourcePoints;
+    offerBack();
+    CHECK(std::ranges::contains(logistics->VehicleList->Vehicles, vehicle));
+    CHECK_EQ(ResourcePoints, points);
+
+    vehicle->Required = false;
+    offerBack();
+    CHECK(!std::ranges::contains(logistics->VehicleList->Vehicles, vehicle));
+    CHECK(ResourcePoints > points);
 }
