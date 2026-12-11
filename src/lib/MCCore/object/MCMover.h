@@ -56,6 +56,12 @@ public:
     int32_t GetGroupId() override;
     /// <summary>Wakes or puts to sleep; a shut-down mover's pilot is ordered to power up when woken.</summary>
     void SetAwake(int awake) override;
+
+    /// <summary>
+    /// Port-only (Redux HD): sets the awake flag alone, ordering nothing (<see cref="SetAwake"/> powers up a shut-down
+    /// unit it wakes): for co-op's resend, whose unit's state the host's resend sets in full.
+    /// </summary>
+    void SetAwakeFlag(bool awake);
     /// <summary>Sets the part id and registers the mover in the scenario's mover roster.</summary>
     void SetPartId(int32_t newPartId) override;
     void ReduceAntiMissileAmmo(int32_t numShots) override;

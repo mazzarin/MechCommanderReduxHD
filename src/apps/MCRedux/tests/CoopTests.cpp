@@ -6989,6 +6989,45 @@ TEST_CASE_ISOLATED("game: a co-op resend of a shut-down unit's own state leaves 
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a resend that wakes a shut-down unit, the host's awake
+/// and still shut down (its heat, say), only sets its awake flag: the unit stays shut down, as the host's is, rather than
+/// being ordered to power up (MCMover::SetAwake) and shut down again by the next resend.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op resend that wakes a shut-down unit leaves it shut down, awake")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCMover> mech = GetMoverFromPartId(MCMover::FirstPartId);
+    REQUIRE(mech != nullptr);
+    constexpr int32_t ShutDownStatus = 5;
+    constexpr int32_t MostFrames = 150;
+    mech->ShutDown();
+
+    for (int32_t frame = 0; frame < MostFrames && mech->Status != ShutDownStatus; frame++)
+    {
+        MCTestGame::RunFrame(FixedFrameSeconds);
+    }
+
+    REQUIRE_EQ(mech->Status, ShutDownStatus);
+    MCCoopUnitState hosts = MCCoopStateOf(*mech, 0);
+    hosts.Awake = 1;
+    mech->SetAwake(0);
+    CHECK(MCCoopSetState(*mech, hosts));
+    CHECK(mech->GetAwake() != 0);
+
+    for (int32_t frame = 0; frame < MostFrames; frame++)
+    {
+        MCTestGame::RunFrame(FixedFrameSeconds);
+    }
+
+    CHECK_EQ(mech->Status, ShutDownStatus);
+}
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op start file has the mission's
 /// inactive player-side parts as single player's force of one lance has them, the host's (commander 0) in its second
 /// group: 2-1's Hunchback IIC, whose escort its script watches as that group's first unit (PLAYER_LANCE1; without it

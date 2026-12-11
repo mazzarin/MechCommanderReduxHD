@@ -222,6 +222,11 @@ auto MCMover::SetAwake(int awake) -> void
     }
 }
 
+auto MCMover::SetAwakeFlag(bool awake) -> void
+{
+    Flags = static_cast<decltype(Flags)>((Flags & 0xfe) | (awake ? 1 : 0));
+}
+
 auto MCMover::RelFacingDelta(MCVector3D goalPos, MCVector3D targetPos) -> float
 {
     const float goalFacing = RelFacingTo(goalPos, -1);
