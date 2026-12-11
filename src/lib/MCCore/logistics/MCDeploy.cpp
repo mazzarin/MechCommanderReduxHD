@@ -688,6 +688,9 @@ auto MCDeploy::Place(MCLogPart& part, size_t slot) -> MCRefusal
     const MCLogistics::DeploySlot& deploy = DeploySlotOf(slot);
     const bool filled = deploy.Unit > -1 || deploy.Vehicle > -1;
     const bool placed = filled ? PlaceOverOccupant(part, slot) : PlaceInEmpty(part, slot);
+    // Port-only (Redux HD; the release 16 review): the drop's tons told whatever the placing did (one refused over
+    // another unit has taken that one out), so the other players' pool weighs it.
+    TellCoopDrop();
     return placed ? MCRefusal::None : MCRefusal::TooHeavy;
 }
 
@@ -727,7 +730,10 @@ auto MCDeploy::Send(MCLogPart& part, std::optional<size_t> group) -> MCRefusal
             }
 
             TheRevision++;
-            return PlaceInEmpty(part, slot) ? MCRefusal::None : MCRefusal::TooHeavy;
+            const bool placed = PlaceInEmpty(part, slot);
+            // Port-only (Redux HD): as Place's.
+            TellCoopDrop();
+            return placed ? MCRefusal::None : MCRefusal::TooHeavy;
         }
     }
 

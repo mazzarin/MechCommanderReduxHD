@@ -84,6 +84,7 @@ namespace
     constexpr std::string_view PrintPort = "29093";
     constexpr std::string_view LoneExitPort = "29094";
     constexpr std::string_view ReadyBuyPort = "29411";
+    constexpr std::string_view DropToldPort = "29412";
     /// <summary>The store's stock of each part in the lone host's planning tests (MCTestGame::StockStore).</summary>
     constexpr int32_t LoneStock = 4;
     /// <summary>The most units the ready test drops.</summary>
@@ -1211,4 +1212,55 @@ TEST_CASE_ISOLATED("game: a co-op host who buys and readies in one frame keeps i
     }
 
     CHECK_EQ(dropped, units.size());
+}
+
+/// <summary>
+/// Port-only (Redux HD; the release 16 review): a co-op player's drop is told to the other players as each unit goes
+/// into it (dragged onto a slot, or sent to a lance) and as one refused over another takes that one out: the tons and
+/// units they weigh the team's pool by are the drop's. Only a drop that counted its tons again was told: a guest's
+/// units placed showed the host the team's pool without them.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op player's drop is told to the others as each unit goes in or out")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(DropToldPort, TwoSeats);
+    BeginLonePlanning();
+    std::vector<std::shared_ptr<MCLogPart>> units = MCDeploy::ReadyUnits();
+    std::erase_if(units, [](const std::shared_ptr<MCLogPart>& unit)
+                  { return MCDeploy::CantDrop(*unit) != MCDeploy::MCRefusal::None; });
+    REQUIRE(units.size() >= ReadyUnits);
+    const MCMultiPlayer& game = *MultiPlayer();
+    const auto told = [&game](int32_t units)
+    { return game.CoopDropSent == std::optional(std::tuple(CurDeployTonnage, units, false)); };
+
+    // The first unit sent to a lance (READY AREA's right click), then taken out again.
+    REQUIRE(MCDeploy::Lift(*units[0]) == MCDeploy::MCRefusal::None);
+    REQUIRE(MCDeploy::Send(*units[0], std::nullopt) == MCDeploy::MCRefusal::None);
+    REQUIRE(CurDeployTonnage > 0);
+    CHECK(told(1));
+    const std::optional<size_t> slot = MCDeploy::SlotOf(*units[0]);
+    REQUIRE(slot.has_value());
+    REQUIRE(MCDeploy::TakeOut(*slot));
+    CHECK(told(0));
+
+    // Dragged onto the slot.
+    REQUIRE(MCDeploy::Lift(*units[0]) == MCDeploy::MCRefusal::None);
+    REQUIRE(MCDeploy::Place(*units[0], *slot) == MCDeploy::MCRefusal::None);
+    CHECK(told(1));
+
+    // The second dragged over it, too heavy for what's left: the first out, the second not in.
+    const int32_t limit = std::exchange(MaxDeployTonnage, static_cast<int32_t>(units[1]->CurTonnage) - 1);
+    REQUIRE(MCDeploy::Lift(*units[1]) == MCDeploy::MCRefusal::None);
+    CHECK(MCDeploy::Place(*units[1], *slot) == MCDeploy::MCRefusal::TooHeavy);
+    MCDeploy::Unlift(*units[1]);
+    MaxDeployTonnage = limit;
+    CHECK_EQ(CurDeployTonnage, 0);
+    CHECK(told(0));
 }
