@@ -246,16 +246,17 @@ public:
     /// then each objective with a value set: its Objectives row and its script (<see cref="Objective::writeScripting"/>).
     /// </summary>
     /// <returns>Whether everything was written; false after a database error.</returns>
-    /// <remarks>0x00458d50 (MissionSave.cpp).</remarks>
-    bool saveUnits(DaoDatabase& database, long missionId);
+    /// <remarks>0x00458d50 (MissionSave.cpp). Port-only (Redux HD): <paramref name="save"/>, for writeUnits.</remarks>
+    bool saveUnits(DaoDatabase& database, long missionId, MissionSave save);
     /// <summary>
     /// Puts each side's units in force groups (<see cref="assignForceGroups"/>), then writes a MissionAssignments row per
     /// unit, side by side in the order the rows are read back (MCUnitSidePasses, force group, role), and its orders to
-    /// the mission's warrior FIT (Data\Missions\Warriors\&lt;ScriptFileName&gt;.fit).
+    /// the mission's warrior FIT (Data\Missions\Warriors\&lt;ScriptFileName&gt;.fit). Port-only (Redux HD): the orders
+    /// on a full <paramref name="save"/> only, as the mission FIT that numbers the warriors is.
     /// </summary>
     /// <returns>true.</returns>
     /// <remarks>0x004598e0.</remarks>
-    bool writeUnits(DaoDatabase& database, long missionId);
+    bool writeUnits(DaoDatabase& database, long missionId, MissionSave save);
     /// <summary>Port-only (Redux HD): whether this is a match (multiplayer) map.</summary>
     bool isMatchMap() const;
     /// <summary>

@@ -280,7 +280,7 @@ bool MultiMap::saveMission(DaoDatabase& database, CString& name, MissionSave sav
     mission.FindLast(filter);
     const long missionId = mission.m_MissionID;
     // Original behaviour: whether the rows were written isn't looked at.
-    saveUnits(database, missionId);
+    saveUnits(database, missionId, save);
     writeDropZones(database, missionId);
     mission.Close();
     return writeSave(name, nullptr, save);
