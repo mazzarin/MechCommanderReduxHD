@@ -45,6 +45,16 @@ namespace
         return error == WSAEWOULDBLOCK || error == WSAEINPROGRESS || error == WSAEALREADY;
     }
 
+    /// <summary>
+    /// Port-only (Redux HD): whether the last call failed for want of the system's sockets or buffers, which no other
+    /// port has either.
+    /// </summary>
+    bool OutOfSockets()
+    {
+        const int error = WSAGetLastError();
+        return error == WSAEMFILE || error == WSAENOBUFS;
+    }
+
     void CloseNative(NativeSocket socket)
     {
         closesocket(socket);
@@ -62,6 +72,11 @@ namespace
     bool WouldBlock()
     {
         return errno == EWOULDBLOCK || errno == EAGAIN || errno == EINPROGRESS;
+    }
+
+    bool OutOfSockets()
+    {
+        return errno == EMFILE || errno == ENFILE || errno == ENOBUFS || errno == ENOMEM;
     }
 
     void CloseNative(NativeSocket socket)
@@ -342,13 +357,17 @@ namespace
     using MCPortPair = MCSocketTransport::MCPortPair;
     using MCOpenNative = NativeSocket (*)(uint32_t ip, uint16_t port);
 
-    /// <summary>Port-only (Redux HD): TCP listening and UDP on <paramref name="port"/>, or neither.</summary>
-    std::optional<MCPortPair> PairOn(uint32_t ip, uint16_t port)
+    /// <summary>
+    /// Port-only (Redux HD): TCP listening and UDP on <paramref name="port"/>, or neither, with
+    /// <paramref name="outOfSockets"/> set where the system had no socket to give (<see cref="OutOfSockets"/>).
+    /// </summary>
+    std::optional<MCPortPair> PairOn(uint32_t ip, uint16_t port, bool& outOfSockets)
     {
         const NativeSocket listener = ListenAlone(ip, port);
 
         if (listener == NativeInvalid)
         {
+            outOfSockets = OutOfSockets();
             return std::nullopt;
         }
 
@@ -356,6 +375,7 @@ namespace
 
         if (udp == NativeInvalid)
         {
+            outOfSockets = OutOfSockets();
             CloseNative(listener);
             return std::nullopt;
         }
@@ -405,15 +425,17 @@ namespace
 
     /// <summary>
     /// Port-only (Redux HD): a pair on ports drawn at random from <paramref name="first"/> to <paramref name="last"/>,
-    /// then on every one of them from a random start.
+    /// then on every one of them from a random start. The system out of sockets (<paramref name="outOfSockets"/> set)
+    /// ends the search at once, not after tens of thousands of failing calls.
     /// </summary>
-    std::optional<MCPortPair> PairInRange(uint32_t ip, int first, int last, std::minstd_rand& random)
+    std::optional<MCPortPair> PairInRange(uint32_t ip, int first, int last, std::minstd_rand& random,
+                                          bool& outOfSockets)
     {
         std::uniform_int_distribution<int> draw(first, last);
 
-        for (int drawn = 0; drawn < PortDraws; drawn++)
+        for (int drawn = 0; drawn < PortDraws && !outOfSockets; drawn++)
         {
-            if (auto pair = PairOn(ip, static_cast<uint16_t>(draw(random))))
+            if (auto pair = PairOn(ip, static_cast<uint16_t>(draw(random)), outOfSockets))
             {
                 return pair;
             }
@@ -422,9 +444,9 @@ namespace
         const int count = last - first + 1;
         const int start = draw(random) - first;
 
-        for (int step = 0; step < count; step++)
+        for (int step = 0; step < count && !outOfSockets; step++)
         {
-            if (auto pair = PairOn(ip, static_cast<uint16_t>(first + (start + step) % count)))
+            if (auto pair = PairOn(ip, static_cast<uint16_t>(first + (start + step) % count), outOfSockets))
             {
                 return pair;
             }
@@ -525,15 +547,16 @@ std::optional<MCSocketTransport::MCPortPair> MCSocketTransport::ListenTcpAndUdpO
     }
 
     std::minstd_rand random{std::random_device{}()};
+    bool outOfSockets = false;
 
     if (!pair)
     {
-        pair = PairInRange(ip, DynamicPortFirst, DynamicPortLast, random);
+        pair = PairInRange(ip, DynamicPortFirst, DynamicPortLast, random, outOfSockets);
     }
 
-    if (!pair)
+    if (!pair && !outOfSockets)
     {
-        pair = PairInRange(ip, LowPortFirst, DynamicPortFirst - 1, random);
+        pair = PairInRange(ip, LowPortFirst, DynamicPortFirst - 1, random, outOfSockets);
     }
 
     return pair;

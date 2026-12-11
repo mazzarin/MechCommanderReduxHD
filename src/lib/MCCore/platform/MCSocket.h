@@ -273,7 +273,10 @@ public:
     /// one kind alone (100 or 200 at a time), the other kind's next ports can all fall in it. Both are kept from other
     /// programs, and never take a port another socket of their kind holds on any address.
     /// </summary>
-    /// <returns>Both, or nothing when no port from 16384 up was free for both.</returns>
+    /// <returns>
+    /// Both, or nothing when no port from 16384 up was free for both, or at once when the system has no socket to give
+    /// (out of descriptors, buffers or memory).
+    /// </returns>
     std::optional<MCPortPair> ListenTcpAndUdpOn(uint32_t ip);
 
     /// <summary>A socket <see cref="Wait"/> watches, and what it found.</summary>
