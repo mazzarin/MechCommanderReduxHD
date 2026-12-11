@@ -293,6 +293,14 @@ TEST_CASE("map editor: a match map's room packet carries its needs, time limit a
     CHECK_EQ(anyGame.Needs.Features, 0u);
     CHECK(!anyGame.Seconds.has_value());
     CHECK((anyGame.Options == MCMapOptions{}));
+
+    // [Multiplayer] the last block: its keys go before FITend, which stays the text's last line.
+    const std::string last = MCRoomPacketWithKeys("FITini\r\n[Multiplayer]\r\nst MapFileName = \"x\"\r\nFITend",
+                                                  MCMapPacketKeys{.Needs = "Renegades", .MissionTime = TwentyMinutes});
+    CHECK_EQ(last, std::string("FITini\r\n[Multiplayer]\r\nst MapFileName = \"x\"\r\nst Needs = \"Renegades\"\r\n"
+                               "ul MissionTime = 1200\r\nFITend"));
+    CHECK_EQ(MCMapNeedsOfPacket(last), std::string("Renegades"));
+    CHECK_EQ(MCRoomPacketWithKeys(last, MCMapPacketKeys{.Needs = "Renegades", .MissionTime = TwentyMinutes}), last);
 }
 
 /// <summary>

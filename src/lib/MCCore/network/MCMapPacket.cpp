@@ -224,7 +224,8 @@ std::string MCRoomPacketWithKeys(std::string_view packet, const MCMapPacketKeys&
 
         text += line;
 
-        if (inMultiplayer && !Trimmed(line).empty())
+        // Not FITend, where [Multiplayer] is the last block.
+        if (inMultiplayer && !Trimmed(line).empty() && Trimmed(line) != FitEnd)
         {
             multiplayerEnd = text.size();
         }
