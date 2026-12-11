@@ -184,11 +184,11 @@ bool MCUpdateLock::TryExclusive()
         return false;
     }
 #else
-    // Port-only (Redux HD): flock turns a hold in place, but may let the old one go first: one it couldn't take leaves
-    // none known held, so the next take asks again.
+    // Port-only (Redux HD): flock turns a hold in place, but may let the old one go first (the Mac keeps it): one it
+    // couldn't take asks for the shared hold again, so what's known held is what is.
     if (!Flock(_Handle, LOCK_EX | LOCK_NB))
     {
-        _Held = MCHeld::None;
+        _Held = _Held == MCHeld::Shared && Flock(_Handle, LOCK_SH | LOCK_NB) ? MCHeld::Shared : MCHeld::None;
         return false;
     }
 #endif
@@ -212,10 +212,10 @@ bool MCUpdateLock::TryShared()
         return false;
     }
 #else
-    // flock turns an exclusive hold shared in place (and, as above, one it couldn't take leaves none known held).
+    // flock turns an exclusive hold shared in place (and, as above, one it couldn't take asks for the old hold again).
     if (!Flock(_Handle, LOCK_SH | LOCK_NB))
     {
-        _Held = MCHeld::None;
+        _Held = _Held == MCHeld::Exclusive && Flock(_Handle, LOCK_EX | LOCK_NB) ? MCHeld::Exclusive : MCHeld::None;
         return false;
     }
 #endif
