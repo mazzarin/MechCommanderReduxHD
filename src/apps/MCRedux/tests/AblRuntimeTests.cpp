@@ -683,6 +683,25 @@ TEST_CASE("abl modules: a pilot's orders set its brain's cells and statics")
     REQUIRE_EQ(carried.Open("data\\missions\\warriors\\startParams.fit"), 0);
     check(carried, 12);
 
+    // Fractions of nine characters, written without their leading 0 as hand-written files have them, carried as they
+    // came: with the 0 an element runs past the nine characters the reader takes (OB-139).
+    abl.Add("data\\missions\\warriors\\fractions.fit",
+            "FITini\n[Warrior2]\nl NumCells = 0\nl NumStaticVars = 1\n"
+            "\n[Warrior2Static0]\nl Type = 3\nst Name = \"Path1\"\nl NumValues = 4\n"
+            "f[4] Values = \n.12345678,\n-.1234567,\n.5,\n-1500,\nFITend\n");
+    MCFitIniFile fractions;
+    REQUIRE_EQ(fractions.Open("data\\missions\\warriors\\fractions.fit"), 0);
+    const MCBrainParametersRead fractionsRead = MCReadBrainParameters(fractions, 2);
+    REQUIRE(fractionsRead.Parameters.has_value());
+    const std::string fractionsText = MCBrainParametersText(*fractionsRead.Parameters, 12);
+    CHECK(fractionsText.contains("-.1234567,"));
+    abl.Add("data\\missions\\warriors\\fractionsCarried.fit", "FITini\n" + fractionsText + "FITend\n");
+    MCFitIniFile fractionsCarried;
+    REQUIRE_EQ(fractionsCarried.Open("data\\missions\\warriors\\fractionsCarried.fit"), 0);
+    const MCBrainParametersRead fractionsBack = MCReadBrainParameters(fractionsCarried, 12);
+    REQUIRE(fractionsBack.Parameters.has_value());
+    CHECK(*fractionsBack.Parameters == *fractionsRead.Parameters);
+
     // A pilot without a section keeps its brain as it is.
     const auto unordered = std::make_shared<MCMechWarrior>();
     REQUIRE_EQ(unordered->SetBrain(brain), 0);

@@ -4372,7 +4372,7 @@ TEST_CASE("network: a match map's computer units carry their orders into the sta
         .Statics = {{.Name = "Reals", .Value = std::vector<float>{1e8f, 1.5e-5f, -0.25f, -12345.6f}},
                     {.Name = "Big", .Value = 3.4e38f}}};
     const std::string realsText = MCBrainParametersText(reals, 4);
-    CHECK(realsText.contains("\n1e8,\n1.5e-5,\n-0.25,\n-12345.6,\n"));
+    CHECK(realsText.contains("\n1e8,\n1.5e-5,\n-.25,\n-12345.6,\n"));
     files.AddFile("data\\missions\\warriors\\reals.fit", "FITini\n" + realsText + "FITend\n");
     MCFitIniFile realsFile;
     REQUIRE_EQ(realsFile.Open("data\\missions\\warriors\\reals.fit"), 0);
