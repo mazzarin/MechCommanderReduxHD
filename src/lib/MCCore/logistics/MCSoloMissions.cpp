@@ -239,11 +239,12 @@ void MCSoloMissions::Look(const std::vector<std::string>& order)
         }
 
         // Readers made on the game's thread, read on the look's; each package's place in what it finds made here, so
-        // the game's thread can take in one read while the look reads the next.
+        // the game's thread can take in one read while the look reads the next. Port-only (the r16 review): made from
+        // the one look at the installed packages above, not each looking at them again.
         toRead.push_back(MCToRead{.Package = package.Id,
                                   .Folder = package.Folder,
                                   .Stamp = stamp.value_or(MCStamp{.Written = std::filesystem::file_time_type::max()}),
-                                  .Reader = std::make_shared<MCFanCampaign::MCReader>(package.Id)});
+                                  .Reader = std::make_shared<MCFanCampaign::MCReader>(package.Id, installed)});
         job->Looked.Read.push_back(MCKept{.Package = package.Id, .Stamp = toRead.back().Stamp});
     }
 

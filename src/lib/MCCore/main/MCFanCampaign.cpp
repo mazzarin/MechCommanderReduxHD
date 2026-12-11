@@ -857,7 +857,13 @@ auto MCFanCampaign::Installed(const std::filesystem::path& gameFolder) -> std::v
 auto MCFanCampaign::Known(const std::filesystem::path& gameFolder, const std::filesystem::path& userFolder)
     -> std::vector<MCPackage>
 {
-    std::vector<MCPackage> packages = Installed(gameFolder);
+    return KnownFrom(Installed(gameFolder), userFolder);
+}
+
+auto MCFanCampaign::KnownFrom(std::vector<MCPackage> installed, const std::filesystem::path& userFolder)
+    -> std::vector<MCPackage>
+{
+    std::vector<MCPackage> packages = std::move(installed);
 
     if (userFolder.empty())
     {
@@ -958,6 +964,12 @@ struct MCFanCampaign::MCReader::MCParts
 };
 
 MCFanCampaign::MCReader::MCReader(std::optional<std::string> id)
+    // Copied, not moved: the argument is read for the packages first (the order arguments are made in isn't fixed).
+    : MCReader(id, id.has_value() ? Installed(MCFileSystem::GameRoot()) : std::vector<MCPackage>())
+{
+}
+
+MCFanCampaign::MCReader::MCReader(std::optional<std::string> id, const std::vector<MCPackage>& installed)
     : _Id(std::move(id)), _Parts(std::make_unique<MCParts>())
 {
     MCDiskFileSource& files = _Parts->Files;
@@ -970,7 +982,6 @@ MCFanCampaign::MCReader::MCReader(std::optional<std::string> id)
         const std::filesystem::path folder = MCFileSystem::FromUtf8(Folder) / MCFileSystem::FromUtf8(*_Id);
         // The packages it sits on as the game folder has them (Installed checks them, its manifests read once): one it
         // can't play (removed, a base missing) is read over the game's data alone, as before there were bases.
-        const std::vector<MCPackage> installed = Installed(MCFileSystem::GameRoot());
         const auto package = std::ranges::find(installed, *_Id, &MCPackage::Id);
         files.SetCampaignRoots(MCFileSystem::GameRoot() / folder, MCFileSystem::UserRoot() / folder,
                                package != installed.end() ? BaseFoldersOf(*package)
