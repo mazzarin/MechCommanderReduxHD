@@ -134,6 +134,11 @@ private:
         List
     };
 
+    /// <summary>
+    /// What's carried put back where it came from (a spare's copy on its row, a part in its 'Mech, a MechWarrior dragged
+    /// off the list back on it), the carry over.
+    /// </summary>
+    void ReturnCarry();
     /// <summary>Release 12's 'MECH BAY's greyed rows: a part the picked 'Mech can't take, a MechWarrior with no seat in it.</summary>
     bool Greyed(const MCClassicInventory::MCRow& row) const;
     std::shared_ptr<MCLogMech> SelectedMech() const;
