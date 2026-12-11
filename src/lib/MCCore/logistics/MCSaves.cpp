@@ -565,7 +565,7 @@ bool MCSaves::MCSeen::Same(const MCSeen& other) const
 {
     return Name == other.Name && InUserFolder == other.InUserFolder && InGameFolder == other.InGameFolder &&
            File == other.File && Size == other.Size && Written == other.Written && Package == other.Package &&
-           Removed == other.Removed;
+           Removed == other.Removed && Stamp == other.Stamp;
 }
 
 auto MCSaves::LookIn(const std::string& folder, const std::vector<MCSeen>& known,
@@ -589,7 +589,8 @@ auto MCSaves::LookIn(const std::string& folder, const std::vector<MCSeen>& known
                         .InUserFolder = found.InUserFolder,
                         .InGameFolder = found.InGameFolder,
                         .Package = campaign.Package,
-                        .Removed = campaign.Removed};
+                        .Removed = campaign.Removed,
+                        .Stamp = campaign.Stamp};
             const std::string gamePath = GamePath(folder, seen.Name, SaveExtension);
             seen.File = reader.has_value() ? reader->get().Resolve(gamePath) : MCFileSystem::Resolve(gamePath);
 
@@ -668,6 +669,7 @@ auto MCSaves::CampaignsToLook() -> std::vector<MCLookedCampaign>
         {
             campaigns.push_back({.Package = package.Id,
                                  .Name = package.Name,
+                                 .Stamp = package.Stamp,
                                  .Removed = package.Removed,
                                  .Reader = std::make_shared<MCFanCampaign::MCReader>(package.Id)});
         }
@@ -692,10 +694,11 @@ auto MCSaves::KeptFacts(const MCLookedCampaign& campaign) -> MCFacts&
     DataChanged();
     MCFacts& facts = _Facts[campaign.Package.value_or(std::string())];
 
-    // A package changed (another version got) since its data was read: read again.
-    if (facts.Name != campaign.Name)
+    // A package changed (another version got) since its data was read: read again. Port-only (the r16 review): by its
+    // campaign.json's stamp too, so an update keeping its name (a mission added) isn't named from the old list.
+    if (facts.Name != campaign.Name || facts.Stamp != campaign.Stamp)
     {
-        facts = MCFacts{.Name = campaign.Name};
+        facts = MCFacts{.Name = campaign.Name, .Stamp = campaign.Stamp};
     }
 
     return facts;
@@ -1056,6 +1059,7 @@ auto MCSaves::ScenariosOf(MCCampaign campaign, const std::optional<std::string>&
         }
 
         data.Name = found->Name;
+        data.Stamp = found->Stamp;
     }
 
     // Read once, then kept (KeptFacts): the reader made only when they aren't.

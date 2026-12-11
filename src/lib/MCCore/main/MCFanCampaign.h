@@ -175,6 +175,19 @@ namespace MCFanCampaign
         std::string Summary;
     };
 
+    /// <summary>
+    /// Port-only (the r16 review): a package's <c>campaign.json</c> as read: its version, and the file's size and time.
+    /// Each version got changes it, so what was read of the package's data before is read again.
+    /// </summary>
+    struct MCManifestStamp
+    {
+        std::optional<std::string> Version;
+        std::uintmax_t Size = 0;
+        std::filesystem::file_time_type Written;
+
+        bool operator==(const MCManifestStamp&) const = default;
+    };
+
     /// <summary>A package in the game folder: its id, its names, its folder, its size and its campaigns.</summary>
     struct MCPackage
     {
@@ -197,6 +210,8 @@ namespace MCFanCampaign
         /// its saves left in the user folder.
         /// </summary>
         bool Removed = false;
+        /// <summary>Its <c>campaign.json</c>'s stamp (the record's, for a removed one).</summary>
+        MCManifestStamp Stamp;
 
         /// <summary>Its campaign in slot <paramref name="expansion"/>; none when it fills only the other.</summary>
         const MCCampaign* CampaignIn(bool expansion) const;

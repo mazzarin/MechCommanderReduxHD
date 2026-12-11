@@ -16,11 +16,8 @@ namespace MCMissionLogisticsBridge
     struct MCSaveParts;
 }
 
-namespace MCFanCampaign
-{
-    class MCReader;
-}
 #include "lib/MCOptionalRef.h"
+#include "main/MCFanCampaign.h"
 
 #include <SDL3/SDL_time.h>
 
@@ -539,6 +536,8 @@ private:
     {
         std::optional<std::string> Package;
         std::string Name;
+        /// <summary>Port-only (the r16 review): its package's campaign.json's stamp; a new version's reads it again.</summary>
+        MCFanCampaign::MCManifestStamp Stamp;
         bool Removed = false;
         std::shared_ptr<MCFanCampaign::MCReader> Reader;
     };
@@ -546,8 +545,9 @@ private:
     /// <summary>A campaign's data's scenarios and names, as read once (<see cref="KeptFacts"/>).</summary>
     struct MCFacts
     {
-        /// <summary>The package's name they were read for (MCLookedCampaign's).</summary>
+        /// <summary>The package's name and stamp they were read for (MCLookedCampaign's).</summary>
         std::string Name;
+        MCFanCampaign::MCManifestStamp Stamp;
         /// <summary>Its campaigns' scenarios, by campaign, and their names by scenario (lower case).</summary>
         std::array<std::optional<std::vector<MCScenario>>, Campaigns> Scenarios;
         std::unordered_map<std::string, MCNamed> Named;
@@ -569,6 +569,8 @@ private:
         /// <summary>Port-only: its campaign's package (none: the release's), and whether it was removed.</summary>
         std::optional<std::string> Package;
         bool Removed = false;
+        /// <summary>Its package's stamp (MCLookedCampaign's): another version got names its save again.</summary>
+        MCFanCampaign::MCManifestStamp Stamp;
 
         /// <summary>Whether it's the same file as <paramref name="other"/>, unchanged.</summary>
         bool Same(const MCSeen& other) const;

@@ -242,8 +242,9 @@ namespace
                                          .Folder = folder,
                                          .Bytes = CountIn(manifest, BytesMember).value_or(0)};
         // A package's record in the user folder (WriteRecord's) gives its title as the package's gave it.
-        package.Title = StringIn(manifest, TitleMember)
-                            .value_or(MCFanCampaign::TitleOf(package.Name, StringIn(manifest, VersionMember)));
+        package.Stamp.Version = StringIn(manifest, VersionMember);
+        package.Title =
+            StringIn(manifest, TitleMember).value_or(MCFanCampaign::TitleOf(package.Name, package.Stamp.Version));
 
         if (const auto campaigns = manifest.find(CampaignsMember); campaigns != manifest.end() && campaigns->is_array())
         {
@@ -426,6 +427,8 @@ namespace
 
             if (read.Package.has_value())
             {
+                read.Package->Stamp.Size = read.Size;
+                read.Package->Stamp.Written = read.Written;
                 packages.push_back(*read.Package);
             }
 
