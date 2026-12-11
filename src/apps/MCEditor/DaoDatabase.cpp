@@ -445,12 +445,11 @@ DaoTransaction::DaoTransaction(DaoDatabase& database) : m_pConnection(database.G
 
 DaoTransaction::~DaoTransaction()
 {
-    // Left by a return or a throw before Commit: what was written is kept, as each row was before. The throw that left
-    // reports the failure; a commit that fails here too is rolled back, its message for the debugger.
-    if (CString error; m_pConnection != nullptr && !execute(m_pConnection, "COMMIT;", error))
+    // Left by a return or a throw before Commit: the save failed, and whatever left reports it; its rows go back to
+    // the last save's. A rollback that fails too leaves its message for the debugger.
+    if (CString error; m_pConnection != nullptr && !execute(m_pConnection, "ROLLBACK;", error))
     {
-        TRACE("The mission database's transaction couldn't be committed: %s\n", static_cast<LPCTSTR>(error));
-        sqlite3_exec(m_pConnection, "ROLLBACK;", nullptr, nullptr, nullptr);
+        TRACE("The mission database's transaction couldn't be rolled back: %s\n", static_cast<LPCTSTR>(error));
     }
 }
 

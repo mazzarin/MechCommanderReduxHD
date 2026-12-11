@@ -185,6 +185,15 @@ namespace
         e->Delete();
     }
 
+    /// <summary>Port: says a database error while writing the mission's rows (its description) and deletes it.</summary>
+    void reportDatabaseError(DaoException* e)
+    {
+        CString caption;
+        caption.LoadString(IDS_MCEDITOR);
+        MessageBoxA(nullptr, e->m_strDescription, caption, MB_OK);
+        e->Delete();
+    }
+
     /// <summary>Deletes the rows of <paramref name="records"/> that <paramref name="filter"/> finds.</summary>
     void deleteRows(DaoRecordset& records, const CString& filter)
     {
@@ -273,7 +282,8 @@ bool EditorMap::saveUnits(DaoDatabase& database, long missionId, MissionSave sav
     }
     catch (DaoException* e)
     {
-        e->Delete();
+        // Port: said, as the save stops on it (the original went on without a word).
+        reportDatabaseError(e);
         return false;
     }
 }
@@ -816,10 +826,15 @@ bool SingleMap::saveMission(DaoDatabase& database, CString& name, MissionSave sa
     mission.Update();
     mission.FindLast(filter);
     const long missionId = mission.m_MissionID;
-    // Original behaviour: whether the rows were written isn't looked at.
-    saveUnits(database, missionId, save);
-    writeDropZones(database, missionId);
+    // Port: rows not all written stop the save, which rolls them back (DaoTransaction); the original went on.
+    const bool unitsWritten = saveUnits(database, missionId, save);
+    const bool rowsWritten = writeDropZones(database, missionId) && unitsWritten;
     mission.Close();
+
+    if (!rowsWritten)
+    {
+        return false;
+    }
 
     // The campaign file: Teditor\campaign.txt with the mission's name in it.
     const std::optional<std::vector<char>> campaign = readTemplate(path + "\\Teditor\\campaign.txt");
