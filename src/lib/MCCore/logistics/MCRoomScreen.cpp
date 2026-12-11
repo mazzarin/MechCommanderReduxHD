@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "main/MCTelemetry.h"
 #include "logistics/MCRoomScreen.h"
 #include "gui/MCScreenFlow.h"
 #include "iface/MCInterfaceTypes.h"
@@ -406,6 +407,7 @@ MCOptionalRef<Rml::Element> MCRoomScreen::FirstFocus(Rml::ElementDocument& docum
 void MCRoomScreen::OnShow()
 {
     SDL_Log("Room: shown");
+    MCTelemetry::OpeningScreenShown();
     MCRmlDialogs::SetPlace(Room().Name());
     _Dragged.reset();
     _Chat.Forget();
