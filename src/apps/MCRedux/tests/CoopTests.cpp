@@ -1854,6 +1854,12 @@ namespace
     /// </summary>
     constexpr std::string_view SyncHostReadySignal = "sync-ready";
     constexpr std::string_view SyncHostSaveFile = "sync-host-save";
+    /// <summary>
+    /// Its refusal's words: the guest's ask for the host's view of its seat without points; the host's save after its
+    /// own change then.
+    /// </summary>
+    constexpr std::string_view SyncGuestLowerSignal = "sync-lower";
+    constexpr std::string_view SyncHostLoweredFile = "sync-host-lowered";
     /// <summary>The fielded test's guest's word: the units the mission fields from the seats, and its start file.</summary>
     constexpr std::string_view CoopGuestFieldedFile = "guest-fielded";
     /// <summary>The beside test's guest's word: where the guest's lance beside the mission's zone starts (BesideSeen).</summary>
@@ -4826,7 +4832,8 @@ namespace
     /// <summary>
     /// The seat states' order test's guest: its screen busy, its order's answer held, then the host's own change (a
     /// newer serial, the shop changed); its screen let go: the campaign's serial, its copy and its save the host's
-    /// newest.
+    /// newest. Then busy again, the host's change, and a buy shown here that the host refuses: once let go, the copy
+    /// kept is the host's, without the buy.
     /// </summary>
     void SyncSeatsAsGuest(const std::filesystem::path& folder)
     {
@@ -4870,10 +4877,58 @@ namespace
         const std::expected<std::vector<uint8_t>, std::string> copy = MCCoopCampaign::ReadCopy(session.Campaign.Id);
         CHECK((copy.has_value() && *copy == newest));
         CHECK(CoopSaveMade() == newest);
+
+        // The host's view of this seat without points, and its own change (a newer serial); then, the screen busy, a
+        // buy shown here at once that the host refuses (its answer at that serial, after the change).
+        MCTwoGames::Say(folder / SyncGuestLowerSignal, "1");
+        const std::filesystem::path lowered = folder / SyncHostLoweredFile;
+        MCTwoGames::PlayTo("the host's second change", [&] { return std::filesystem::exists(lowered); }, BusyFrame);
+        const std::vector<uint8_t> refusing = BytesSaid(lowered);
+        const std::expected<MCCoopCopy, std::string> later = MCCoopCampaign::Facts(refusing);
+        REQUIRE(later.has_value());
+        MCTwoGames::PlayTo(
+            "the host's second change come",
+            [&] { return session.HoldsStateOf(*hosts) || session.Campaign.Serial == later->Serial; }, BusyFrame);
+        const std::vector<std::shared_ptr<MCLogInventoryItem>>& shop = GlobalLog()->PurchaseComponents->Items;
+        const auto cheap =
+            std::ranges::find_if(shop,
+                                 [points = ResourcePoints](const std::shared_ptr<MCLogInventoryItem>& item)
+                                 {
+                                     return MCStore::Lists(*item) && item->Count != 0 &&
+                                            MasterComponentList[item->MasterID].ResourcePoints <= points;
+                                 });
+        REQUIRE(cheap != shop.end());
+        std::shared_ptr<MCLogInventoryItem> spare;
+        CHECK(MCPlanningActions::BuyParts(**cheap, 1, MasterComponentList[(*cheap)->MasterID].ResourcePoints, spare)
+                  .has_value());
+        MCTwoGames::PlayTo("the refusal held", [&session, own] { return session.HoldsStateOf(*own); }, BusyFrame);
+
+        // Let go: the buy undone, the copy kept the host's (its view of this seat), not this game's with the buy.
+        MCTwoGames::PlayTo("the refusal taken",
+                           [&]
+                           {
+                               return !session.HoldsStateOf(*own) && !session.HoldsStateOf(*hosts) &&
+                                      session.OrdersAnswered == session.OrdersSent;
+                           });
+        MCTwoGames::PacedFrame();
+        CHECK_EQ(session.LastAnswer, MCCoopAnswer::Refused);
+        CHECK_EQ(ResourcePoints, 0);
+        const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(session.Campaign.Id);
+        CHECK((kept.has_value() && *kept == refusing));
+        CHECK(CoopSaveMade() == refusing);
+
+        if (!MCTestGuest::DialogText().empty())
+        {
+            MCTestGuest::PressDialogOk();
+        }
+
         MCTwoGames::Say(folder / CoopGuestPlannedSignal, "1");
     }
 
-    /// <summary>The seat states' order test's host: the guest's order answered, then its own change, its save said.</summary>
+    /// <summary>
+    /// The seat states' order test's host: the guest's order answered, then its own change, its save said; then the
+    /// guest's seat without points here alone, its own change again, its save said.
+    /// </summary>
     void SyncSeatsAsHost(const std::filesystem::path& folder, MCCoopSession& session, MCTestGuest::PeerProcess& ann)
     {
         const uint32_t serial = session.Campaign.Serial;
@@ -4883,6 +4938,17 @@ namespace
         REQUIRE(session.Campaign.Serial != serial);
         HostBuysAPart();
         SayBytes(folder / SyncHostSaveFile, CoopSaveMade());
+
+        // The guest's seat without points in this game's save alone, then a change of its own (a newer serial, saved
+        // with it): the guest's next buy is refused.
+        MCTwoGames::PlayTo("the guest's ask", [&folder, &ann]
+                           { return std::filesystem::exists(folder / SyncGuestLowerSignal) || ann.Ended(); });
+        REQUIRE(std::filesystem::exists(folder / SyncGuestLowerSignal));
+        const std::optional<size_t> guestSeat = session.Campaign.SeatOf(MCTestGuest::PlayerNamed(CoopGuestName)->Id);
+        REQUIRE(guestSeat.has_value());
+        session.Campaign.Seats[*guestSeat].Company.ResourcePoints = 0;
+        HostBuysAPart();
+        SayBytes(folder / SyncHostLoweredFile, CoopSaveMade());
         MCTwoGames::PlayTo("the guest's checks", [&folder, &ann]
                            { return std::filesystem::exists(folder / CoopGuestPlannedSignal) || ann.Ended(); });
         CHECK(ann.Passed());
@@ -11278,7 +11344,10 @@ TEST_CASE_ISOLATED("game: train cars resent off their rails move alone, the cars
 /// Port-only (Redux HD; the release 16 review): a co-op guest's screen holds something (a deal's window, a carried
 /// thing) while the host answers its order and then makes a change of its own: once let go, the guest's campaign is at
 /// the host's newest serial, its copy and save the host's byte for byte. The guest took the host's change at once and
-/// its own older state after it, putting the serial and the shop back, and kept the older copy.
+/// its own older state after it, putting the serial and the shop back, and kept the older copy. Then a buy shown on the
+/// guest's seat at once, which the host refuses after another change of its own: the copy the guest keeps is the
+/// host's, without the buy (it kept its own seat as shown, the buy in it, and the refusal at the same serial didn't
+/// keep it again).
 /// </summary>
 TEST_CASE_ISOLATED("game: co-op campaign: seat states held behind a guest's busy screen leave it at the host's newest")
 {

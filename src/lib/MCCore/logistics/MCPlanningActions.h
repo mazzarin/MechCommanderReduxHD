@@ -71,6 +71,12 @@ namespace MCPlanningActions
     bool Waiting();
 
     /// <summary>
+    /// Port-only (Redux HD): whether a co-op guest's seat holds what the host hasn't answered: an order out, a knob's
+    /// place not yet sent, or a thing in hand (<see cref="Holding"/>). Its copy of the campaign is kept only when not.
+    /// </summary>
+    bool AheadOfHost();
+
+    /// <summary>
     /// How many times a co-op seat's state (or a save) has been read into the logistics, each replacing its lists and the
     /// shop's with new ones: a screen holding a pick finds it again by what it was once this changes.
     /// </summary>

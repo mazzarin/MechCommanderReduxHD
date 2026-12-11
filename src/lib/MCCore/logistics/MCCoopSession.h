@@ -302,6 +302,12 @@ public:
     /// taken now, in the order they came.
     /// </summary>
     void TakeHeldSeatStates();
+    /// <summary>
+    /// A guest: the host's save at the serial it follows kept (<see cref="KeepHosts"/>) once this game's seat is as the
+    /// host holds it (MCPlanningActions::AheadOfHost): each frame of the planning (MCPlanningActions::Tend), and as the
+    /// serial moves.
+    /// </summary>
+    void KeepIfDue();
     /// <summary>A guest: whether a state of seat <paramref name="seat"/> waits behind its busy screen (<see cref="TakeHeldSeatStates"/>).</summary>
     bool HoldsStateOf(size_t seat) const;
 
@@ -512,8 +518,13 @@ private:
     /// guest holds it.
     /// </summary>
     void ReadSeatBack(size_t seat, MCArrivals arrivals);
-    /// <summary>A guest: the save at the host's serial <paramref name="serial"/> made from the seats it holds, and kept.</summary>
+    /// <summary>
+    /// A guest: the save at the host's serial <paramref name="serial"/> made from the seats it holds, and kept
+    /// (<see cref="KeepIfDue"/>).
+    /// </summary>
     void FollowSerial(uint32_t serial);
+    /// <summary>A guest: whether the save at the serial followed is still to be kept (<see cref="KeepIfDue"/>).</summary>
+    bool _KeepDue = false;
     /// <summary>The host: the seats whose players are in the session now (its own always), in seat order.</summary>
     std::vector<size_t> SeatsHere() const;
     /// <summary>

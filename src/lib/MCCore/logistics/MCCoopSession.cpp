@@ -1754,6 +1754,21 @@ void MCCoopSession::FollowSerial(uint32_t serial)
     }
 
     Campaign.Serial = serial;
+    _KeepDue = true;
+    KeepIfDue();
+}
+
+void MCCoopSession::KeepIfDue()
+{
+    // Port-only (the release 16 review): this game's seat as the host holds it, nothing of its own on it (an order out,
+    // a knob's place unsent, a thing in hand): the host refusing one (its answer at the same serial) left the copy
+    // kept with what was refused.
+    if (!_KeepDue || MCPlanningActions::AheadOfHost())
+    {
+        return;
+    }
+
+    _KeepDue = false;
 
     // The same seats make the host's bytes (MCCoopCampaign::Image): this game keeps the copy the host keeps.
     if (const std::expected<std::vector<uint8_t>, std::string> save = MakeSave(); save.has_value())
@@ -1762,8 +1777,8 @@ void MCCoopSession::FollowSerial(uint32_t serial)
     }
     else
     {
-        SDL_Log("Co-op: campaign %s's save at the host's serial %u wasn't made: %s", Campaign.Id.c_str(), serial,
-                save.error().c_str());
+        SDL_Log("Co-op: campaign %s's save at the host's serial %u wasn't made: %s", Campaign.Id.c_str(),
+                Campaign.Serial, save.error().c_str());
     }
 }
 
