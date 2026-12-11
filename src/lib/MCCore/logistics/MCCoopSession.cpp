@@ -10,6 +10,7 @@
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCoopOrders.h"
 #include "logistics/MCDeploy.h"
+#include "logistics/MCLogChat.h"
 #include "logistics/MCMechBay.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCPurPilotList.h"
@@ -569,6 +570,7 @@ bool MCCoopSession::ChooseMission()
 
 bool MCCoopSession::Commit()
 {
+    const uint32_t serial = Campaign.Serial;
     std::expected<std::vector<uint8_t>, std::string> save = MakeSave();
 
     // A save that changed (a seat's player, a new deal) is a newer one.
@@ -581,6 +583,7 @@ bool MCCoopSession::Commit()
     if (!save.has_value())
     {
         SDL_Log("Co-op: campaign %s's save wasn't made: %s", Campaign.Id.c_str(), save.error().c_str());
+        Campaign.Serial = serial;
         return false;
     }
 
@@ -588,14 +591,34 @@ bool MCCoopSession::Commit()
 
     if (!images.has_value())
     {
+        Campaign.Serial = serial;
+        return false;
+    }
+
+    // Port-only (the r16 review): kept on this game's disk before it's the campaign's, so a save the disk didn't take
+    // (logged) is never shared: the campaign stays at the save before it on every game, as the host's restart would
+    // find it, and the player is told. The save held is kept already (read from the copy, or kept when taken).
+    if (const MCCoopKept kept = *save == _Save ? MCCoopKept::NotNewer : MCCoopCampaign::KeepCopy(*save);
+        kept == MCCoopKept::NotWritten || kept == MCCoopKept::Refused)
+    {
+        Campaign.Serial = serial;
+        _NotSavedUntold = true;
         return false;
     }
 
     _Save = std::move(*save);
     SeatImages = std::move(*images);
-    // (A refusal or a disk that didn't take it is logged; the session goes on with the save it holds.)
-    MCCoopCampaign::KeepCopy(_Save);
     return true;
+}
+
+void MCCoopSession::TellNotSaved()
+{
+    if (const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+        _NotSavedUntold && logistics != nullptr && logistics->Chat != nullptr)
+    {
+        logistics->Chat->AddLine(NotSavedText);
+        _NotSavedUntold = false;
+    }
 }
 
 void MCCoopSession::Share()
@@ -839,6 +862,9 @@ void MCCoopSession::TendRoom()
     MCCoopSession& session = *current;
     const uint32_t me = OwnId();
     std::set<uint32_t> there;
+    // Port-only (the r16 review): a save the disk didn't take (after a mission's results, which the menus' way back
+    // clears the chat after) said in the room's chat.
+    session.TellNotSaved();
 
     for (const MCRoomModel::MCSeat& seat : logistics->Room.Seats)
     {

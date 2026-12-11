@@ -10,6 +10,7 @@
 #include "linkup/MCSessionManager.h"
 #include "gui/MCGuiEvent.h"
 #include "gui/MCScreenChange.h"
+#include "lib/MCFile.h"
 #include "lib/MCRandomId.h"
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopSession.h"
@@ -21,12 +22,14 @@
 #include "logistics/MCSoloMenu.h"
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCSaves.h"
+#include "main/MCGamePaths.h"
 #include "main/MCLogistics.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerMessages.h"
 #include "platform/MCDirectPlay.h"
 #include "ui/MCRmlDialog.h"
 #include "platform/MCDisplay.h"
+#include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
 
 #include <RmlUi/Core/Element.h>
@@ -1963,6 +1966,44 @@ namespace MCTestGuest
         REQUIRE_EQ(MCCoopCampaign::KeepCopy(*image), MCCoopKept::Kept);
         GlobalLog()->CurrentMission = -1;
         return kept.Id;
+    }
+
+    /// <summary>Port-only (the r16 review): where a copy blocked (<see cref="BlockCoopCopy"/>) waits, beside its place.</summary>
+    inline constexpr std::string_view BlockedCopySuffix = ".held";
+
+    /// <summary>The file of co-op campaign <paramref name="id"/>'s copy in this game's save folder.</summary>
+    inline std::filesystem::path CoopCopyFile(std::string_view id)
+    {
+        return MCFileSystem::ResolveWrite(GamePath(SavePath, id, MCCoopCampaign::CopyExtension));
+    }
+
+    /// <summary>
+    /// Port-only (the r16 review): where this game keeps co-op campaign <paramref name="id"/>'s copy, a folder made in
+    /// place of the file (the copy there set aside): it can't be written, as on a full disk.
+    /// </summary>
+    inline void BlockCoopCopy(std::string_view id)
+    {
+        const std::filesystem::path copy = CoopCopyFile(id);
+
+        if (std::filesystem::exists(copy))
+        {
+            std::filesystem::rename(copy, copy.string() + std::string(BlockedCopySuffix));
+        }
+
+        REQUIRE(std::filesystem::create_directory(copy));
+    }
+
+    /// <summary>Port-only (the r16 review): campaign <paramref name="id"/>'s copy as before <see cref="BlockCoopCopy"/>: its folder gone, the copy set aside back.</summary>
+    inline void UnblockCoopCopy(std::string_view id)
+    {
+        const std::filesystem::path copy = CoopCopyFile(id);
+        const std::filesystem::path held = copy.string() + std::string(BlockedCopySuffix);
+        REQUIRE(std::filesystem::remove(copy));
+
+        if (std::filesystem::exists(held))
+        {
+            std::filesystem::rename(held, copy);
+        }
     }
 
     /// <summary>
