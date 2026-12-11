@@ -15,6 +15,7 @@
 #include "linkup/MCFidpMessage.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
+#include "network/MCRematch.h"
 #include "linkup/MCSessionManager.h"
 #include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
@@ -4842,4 +4843,40 @@ TEST_CASE("network: a match map's third side takes its name and whom it fights f
     CHECK_EQ(MCFeaturesShown(MCMatchFeature::ManyTurrets | MCMatchFeature::AlliedSide),
              std::string("TURRETS AND UNITS"));
     CHECK((MCMatchFeature::Supported & MCMatchFeature::AlliedSide) != 0);
+}
+
+/// <summary>
+/// Port-only (SPEC-rematch.md): two guests of one name each choose for themselves: a choice is the match's player's the
+/// session's player was in the battle (MCRematch::MCPlayer::HeardFrom), its name only for one who has left; the first
+/// ALEX's REMATCH, the second's DONE, and the second's leaving later leaves the first's REMATCH.
+/// </summary>
+TEST_CASE("network: two rematch players of one name each have their own choice")
+{
+    constexpr uint32_t HostId = 1;
+    constexpr uint32_t FirstId = 2;
+    constexpr uint32_t SecondId = 3;
+    ClientGame client;
+    MCMultiPlayer& game = *client.Game;
+    REQUIRE_EQ(game.Start(), 0);
+
+    for (const auto& [id, name] : {std::pair{HostId, "HOST"}, std::pair{FirstId, "ALEX"}, std::pair{SecondId, "ALEX"}})
+    {
+        game.SessionManager->Players.push_back(std::make_shared<MCFidpPlayer>(id, DPNAME{name, name}, 0));
+    }
+
+    MCRematch::MatchStarts({{.Name = "HOST", .Me = true, .HeardFrom = HostId},
+                            {.Name = "ALEX", .Chooses = true, .HeardFrom = FirstId},
+                            {.Name = "ALEX", .Chooses = true, .HeardFrom = SecondId}});
+    MCRematch::Heard(FirstId, std::to_underlying(MCRematch::MCChoice::Rematch));
+    MCRematch::Heard(SecondId, std::to_underlying(MCRematch::MCChoice::Done));
+    const std::span<const MCRematch::MCPlayer> players = MCRematch::Players();
+    REQUIRE_EQ(players.size(), 3u);
+    CHECK(players[1].Choice == MCRematch::MCChoice::Rematch);
+    CHECK(players[2].Choice == MCRematch::MCChoice::Done);
+
+    std::erase_if(game.SessionManager->Players, [](const std::shared_ptr<MCFidpPlayer>& player)
+                  { return player->Id == SecondId; });
+    MCRematch::PlayerLeft(SecondId);
+    CHECK(MCRematch::Players()[1].Choice == MCRematch::MCChoice::Rematch);
+    MCRematch::Forget();
 }

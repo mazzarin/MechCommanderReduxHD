@@ -50,16 +50,39 @@ namespace
         return player != nullptr ? player->Name : std::string();
     }
 
+    /// <summary>Whether session player <paramref name="playerId"/> is in this game's session.</summary>
+    bool InSession(uint32_t playerId)
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+        return playerId != 0 && game != nullptr && game->SessionManager != nullptr &&
+               game->SessionManager->GetPlayer(playerId) != nullptr;
+    }
+
+    /// <summary>
+    /// The match's player session player <paramref name="playerId"/> is: the one it was in the battle or last heard for
+    /// (MCRematch::MCPlayer::HeardFrom), else the first of its name whose player has left (it comes back with another
+    /// id in the next session), else the first of its name (which SpeaksFor turns away). Two players of one name each
+    /// keep their own choice.
+    /// </summary>
+    MCRematch::MCPlayer* PlayerOf(uint32_t playerId, std::string_view name)
+    {
+        if (const auto heard = std::ranges::find(Match, playerId, &MCRematch::MCPlayer::HeardFrom); heard != Match.end())
+        {
+            return &*heard;
+        }
+
+        const auto free = std::ranges::find_if(Match, [name](const MCRematch::MCPlayer& player)
+                                               { return player.Name == name && !InSession(player.HeardFrom); });
+        return free != Match.end() ? &*free : PlayerNamed(name);
+    }
+
     /// <summary>
     /// Whether session player <paramref name="playerId"/> speaks for the match's <paramref name="player"/>: the one it was
     /// heard from, or any of its name once that one has gone (it comes back with another id in the next session).
     /// </summary>
     bool SpeaksFor(MCRematch::MCPlayer& player, uint32_t playerId)
     {
-        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-
-        if (player.HeardFrom != 0 && player.HeardFrom != playerId && game != nullptr &&
-            game->SessionManager != nullptr && game->SessionManager->GetPlayer(player.HeardFrom) != nullptr)
+        if (player.HeardFrom != playerId && InSession(player.HeardFrom))
         {
             SDL_Log("Rematch: player %u says it's %s, heard from player %u still here; ignored", playerId,
                     player.Name.c_str(), player.HeardFrom);
@@ -167,7 +190,7 @@ auto MCRematch::Own() -> MCChoice
 auto MCRematch::Heard(uint32_t playerId, int32_t value) -> void
 {
     const std::string name = NameOf(playerId);
-    MCPlayer* player = PlayerNamed(name);
+    MCPlayer* player = PlayerOf(playerId, name);
 
     if (player == nullptr || player->Me || value < std::to_underlying(MCChoice::None) ||
         value > std::to_underlying(MCChoice::Done))
@@ -188,9 +211,9 @@ auto MCRematch::Heard(uint32_t playerId, int32_t value) -> void
 
 auto MCRematch::PlayerLeft(uint32_t playerId) -> void
 {
-    MCPlayer* player = PlayerNamed(NameOf(playerId));
+    MCPlayer* player = PlayerOf(playerId, NameOf(playerId));
 
-    if (player != nullptr && !player->Me && player->Choice != MCChoice::Rematch)
+    if (player != nullptr && !player->Me && player->Choice != MCChoice::Rematch && SpeaksFor(*player, playerId))
     {
         SDL_Log("Rematch: %s left without REMATCH", player->Name.c_str());
         Set(*player, MCChoice::Done);
@@ -199,7 +222,7 @@ auto MCRematch::PlayerLeft(uint32_t playerId) -> void
 
 auto MCRematch::RoomOpenedBy(uint32_t playerId) -> void
 {
-    MCPlayer* player = PlayerNamed(NameOf(playerId));
+    MCPlayer* player = PlayerOf(playerId, NameOf(playerId));
 
     if (player != nullptr && !player->Me && player->Chooses && player->Choice == MCChoice::None &&
         SpeaksFor(*player, playerId))
@@ -220,6 +243,12 @@ auto MCRematch::TellAgain() -> void
 auto MCRematch::Other(std::string_view name) -> const MCPlayer*
 {
     const MCPlayer* player = PlayerNamed(name);
+    return player != nullptr && !player->Me ? player : nullptr;
+}
+
+auto MCRematch::OtherOf(uint32_t playerId) -> const MCPlayer*
+{
+    const MCPlayer* player = PlayerOf(playerId, NameOf(playerId));
     return player != nullptr && !player->Me ? player : nullptr;
 }
 

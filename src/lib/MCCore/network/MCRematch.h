@@ -54,6 +54,12 @@ namespace MCRematch
     /// <summary>The match's player named <paramref name="name"/>, other than this game's (none for a name not in it).</summary>
     const MCPlayer* Other(std::string_view name);
 
+    /// <summary>
+    /// The match's player session player <paramref name="playerId"/> is, other than this game's: the one it was in the
+    /// battle, else one of its name (two players of one name each their own).
+    /// </summary>
+    const MCPlayer* OtherOf(uint32_t playerId);
+
     /// <summary>No match's choices kept: a room left, a match's way back to the games.</summary>
     void Forget();
 

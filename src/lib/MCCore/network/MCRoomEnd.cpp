@@ -1849,8 +1849,8 @@ auto MCRoomEnd::OnResults(uint32_t playerId) -> bool
         return false;
     }
 
-    const std::shared_ptr<MCFidpPlayer> player = game->SessionManager->GetPlayer(playerId);
-    const MCRematch::MCPlayer* other = player != nullptr ? MCRematch::Other(player->Name) : nullptr;
+    const MCRematch::MCPlayer* other =
+        game->SessionManager->GetPlayer(playerId) != nullptr ? MCRematch::OtherOf(playerId) : nullptr;
     return other != nullptr && other->Chooses && other->Choice != MCRematch::MCChoice::Rematch;
 }
 
