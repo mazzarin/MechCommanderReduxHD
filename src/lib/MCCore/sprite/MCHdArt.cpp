@@ -7725,16 +7725,17 @@ namespace
     }
 
     /// <summary>
-    /// The maps' own HD pictures read off the game's thread since the last look, kept (the game's thread).
+    /// The maps' own HD pictures read off the game's thread since the last look, kept; with <paramref name="wait"/>,
+    /// those still being read too, their reads' ends waited for (the game's thread).
     /// </summary>
-    void KeepMapPicturesRead()
+    void KeepMapPicturesRead(bool wait = false)
     {
         State& state = TheState();
         std::vector<uint64_t> done;
 
         for (const auto& [hash, reading] : state.MapPicturesReading)
         {
-            if (ReadDone(reading))
+            if (wait || ReadDone(reading))
             {
                 done.push_back(hash);
             }
@@ -7742,7 +7743,7 @@ namespace
 
         for (const uint64_t hash : done)
         {
-            static_cast<void>(TakeMapPictureRead(hash, false));
+            static_cast<void>(TakeMapPictureRead(hash, wait));
         }
     }
 }
@@ -9269,6 +9270,14 @@ void MCHdArt::SettleMapPictures()
 {
     // Each waited for as it goes (its future's end); its file stays noted, read again at its draw.
     TheState().MapPicturesReading.clear();
+}
+
+void MCHdArt::KeepMapPictures()
+{
+    if (Active())
+    {
+        KeepMapPicturesRead(true);
+    }
 }
 
 void MCHdArt::SetMapPictureReadForTests(std::function<void(const MCFastFileSet&)> reading)
