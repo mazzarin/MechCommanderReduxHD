@@ -4885,8 +4885,8 @@ TEST_CASE("network: two rematch players of one name each have their own choice")
     CHECK(players[1].Choice == MCRematch::MCChoice::Rematch);
     CHECK(players[2].Choice == MCRematch::MCChoice::Done);
 
-    std::erase_if(game.SessionManager->Players, [](const std::shared_ptr<MCFidpPlayer>& player)
-                  { return player->Id == SecondId; });
+    std::erase_if(game.SessionManager->Players,
+                  [](const std::shared_ptr<MCFidpPlayer>& player) { return player->Id == SecondId; });
     MCRematch::PlayerLeft(SecondId);
     CHECK(MCRematch::Players()[1].Choice == MCRematch::MCChoice::Rematch);
     MCRematch::Forget();

@@ -66,7 +66,8 @@ namespace
     /// </summary>
     MCRematch::MCPlayer* PlayerOf(uint32_t playerId, std::string_view name)
     {
-        if (const auto heard = std::ranges::find(Match, playerId, &MCRematch::MCPlayer::HeardFrom); heard != Match.end())
+        if (const auto heard = std::ranges::find(Match, playerId, &MCRematch::MCPlayer::HeardFrom);
+            heard != Match.end())
         {
             return &*heard;
         }
