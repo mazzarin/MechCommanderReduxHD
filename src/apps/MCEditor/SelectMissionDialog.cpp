@@ -14,9 +14,6 @@ namespace
     /// <summary>How many icons the list's image list starts with, and grows by.</summary>
     inline constexpr int ICON_COUNT = 2;
 
-    /// <summary>The files a map is made of in Data\Terrain, deleted with its mission (".log24.tga" twice).</summary>
-    inline constexpr const char* MAP_FILE_EXTENSIONS[] = {
-        ".elv", ".pre", ".bdg", ".gmm", ".dat", ".tga", ".log24.tga", ".log24.tga", ".log.tga", ".obj", ".fit"};
     /// <summary>The files a mission is made of in Data\Missions, deleted with it.</summary>
     inline constexpr const char* MISSION_FILE_SUFFIXES[] = {".abl",      ".fit",     "_MP.abi", "_LOP.abi",
                                                             "_INIT.abi", "_STR.abi", "_Var.abi"};
@@ -255,7 +252,7 @@ void SelectMissionDialog::deleteMission()
     const CString missionBase = dataPath + "\\Data\\Missions\\" + selectedName;
     const CString mapBase = dataPath + "\\Data\\Terrain\\" + selectedName;
 
-    for (const char* extension : MAP_FILE_EXTENSIONS)
+    for (const char* extension : EDITOR_MAP_FILE_EXTENSIONS)
     {
         DeleteFile(mapBase + extension);
     }

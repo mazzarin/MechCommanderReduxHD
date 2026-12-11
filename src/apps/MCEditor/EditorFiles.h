@@ -5,9 +5,28 @@
 // files. The port works in its own folder (the game folder, or the one -d/--data names) and, when the files are
 // missing, copies them from an installed editor or extracts them from the Gold CD's editor setup.
 
+#include "terrain/MCMapPictures.h"
 #include <expected>
 #include <string>
 #include <vector>
+
+/// <summary>
+/// The files a map is made of in Data\Terrain, deleted with it (SAVE AS's and SELECT MISSION's delete). Port-only
+/// (Redux HD): one list for both, with its own briefing map and minimap (MCMapPictures' files; their suffixes' literals
+/// end in a null); the original's second ".log24.tga" gone.
+/// </summary>
+inline constexpr const char* EDITOR_MAP_FILE_EXTENSIONS[] = {".elv",
+                                                             ".pre",
+                                                             ".bdg",
+                                                             ".gmm",
+                                                             ".dat",
+                                                             ".tga",
+                                                             ".log24.tga",
+                                                             ".log.tga",
+                                                             ".obj",
+                                                             ".fit",
+                                                             MCMapPictures::BriefingMapSuffix.data(),
+                                                             MCMapPictures::MinimapSuffix.data()};
 
 /// <summary>
 /// The game folder the editor works in, without a trailing backslash: the one <see cref="SetEditorDataPath"/> set, else

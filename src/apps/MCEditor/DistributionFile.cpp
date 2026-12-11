@@ -114,8 +114,14 @@ bool rewriteMissionFile(CString& name, const CString& copyName, const char* fold
 
         // EB-137 fixed: the original replaces the name's first place in the line, which can be in its key (a map named
         // Brain rewrote BrainParameterFile's key, not its value); the port replaces it in the quoted value only.
-        const int value = lowerLine.Find('"') + 1;
-        const int at = next < lines.GetSize() && lowerLine.Find(lines[next]) != -1 ? lowerLine.Find(name, value) : -1;
+        // The list moves on as the original's did, at the line it names that holds the name.
+        const bool listed = next < lines.GetSize() && lowerLine.Find(lines[next]) != -1 && lowerLine.Find(name) != -1;
+        const int at = listed ? lowerLine.Find(name, lowerLine.Find('"') + 1) : -1;
+
+        if (listed)
+        {
+            next++;
+        }
 
         if (at != -1)
         {
@@ -123,7 +129,6 @@ bool rewriteMissionFile(CString& name, const CString& copyName, const char* fold
             rewritten += copyName;
             rewritten += line.Mid(at + name.GetLength());
             copy.WriteString(rewritten);
-            next++;
         }
         else
         {
