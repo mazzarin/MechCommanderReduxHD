@@ -923,16 +923,20 @@ auto MCMechWarrior::MoveUnbraked() const -> bool
     return CurTacOrder.Code == MCTacticalOrderCode::Capture && MCMechBrakingInForce();
 }
 
+auto MCMechWarrior::WithdrawsFrom() const -> std::shared_ptr<MCTeam>
+{
+    if (Team.lock() == InnerSphereTeam() || Team.lock() == AlliedTeam())
+    {
+        return ClanTeam();
+    }
+
+    return InnerSphereTeam();
+}
+
 auto MCMechWarrior::CalcEscapeVector(float withdrawRange) const -> MCVector3D
 {
     const auto mover = std::static_pointer_cast<MCMover>(LockObject(Vehicle));
-
-    if (Team.lock() == InnerSphereTeam() || Team.lock() == AlliedTeam())
-    {
-        return ClanTeam()->CalcEscapeVector(*mover, withdrawRange);
-    }
-
-    return InnerSphereTeam()->CalcEscapeVector(*mover, withdrawRange);
+    return WithdrawsFrom()->CalcEscapeVector(*mover, withdrawRange);
 }
 
 auto MCMechWarrior::CalcWithdrawGoal(float withdrawRange) const -> MCVector3D
@@ -1010,8 +1014,9 @@ auto MCMechWarrior::AtWithdrawExit() const -> MCWithdrawExit
         return MCWithdrawExit::None;
     }
 
-    // No enemy near to flee: its route ends where it stands (CalcWithdrawGoal).
-    if (const MCVector3D away = CalcEscapeVector(WithdrawRange); away.X == 0.0f && away.Y == 0.0f && away.Z == 0.0f)
+    // No enemy near to flee: its route ends where it stands (CalcWithdrawGoal). Enemies near whose pulls cancel out
+    // (as many on each side, as far) end it there too, but corner it.
+    if (!WithdrawsFrom()->MoverWithin(*mover, WithdrawRange))
     {
         return MCWithdrawExit::Clear;
     }

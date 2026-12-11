@@ -12,6 +12,7 @@
 #include "object/MCBattleMech.h"
 #include "object/MCBattleMechType.h"
 #include "object/MCMechGameSystem.h"
+#include "sprite/MCMechStops.h"
 #include "terrain/MCTerrain.h"
 
 // The mover's movement: its move goals, the paths it plans, and the path locks.
@@ -147,12 +148,14 @@ namespace
     /// <summary>
     /// Port-only (Redux HD): which movers took each cell in their range locks, by part id (MCMover::RangeLockHoldersOf),
     /// once for each mover's lock (two movers sharing an id each have theirs), a cell's list kept when it empties (no
-    /// allocation as units lock and unlock each frame), and whether each mover files under its own roster slot.
+    /// allocation as units lock and unlock each frame), whether each mover files under its own roster slot, and whether
+    /// every lock was filed (none are while braking, their only reader, isn't in force: never in a match).
     /// </summary>
     struct RangeLockFiling
     {
         std::unordered_map<uint64_t, std::vector<int32_t>> Holders;
         bool ByRoster = true;
+        bool Whole = true;
     };
 
     auto TheRangeLockFiling() -> RangeLockFiling&
@@ -163,7 +166,17 @@ namespace
 
     void FileRangeLock(const MCPathRangeLock& cell, int32_t partId)
     {
-        TheRangeLockFiling().Holders[RangeLockKey(cell)].push_back(partId);
+        RangeLockFiling& filing = TheRangeLockFiling();
+
+        // Braking's HolderOf is the filing's only reader: while braking isn't in force (a match's whole mission), none
+        // filed. The mission's filing is short of these from then on, so a braking turned on after walks the roster.
+        if (!MCMechBrakingInForce())
+        {
+            filing.Whole = false;
+            return;
+        }
+
+        filing.Holders[RangeLockKey(cell)].push_back(partId);
     }
 
     void UnfileRangeLock(const MCPathRangeLock& cell, int32_t partId)
@@ -189,7 +202,8 @@ auto MCMover::RangeLockHoldersOf(const MCPathRangeLock& cell) -> std::span<const
 
 auto MCMover::RangeLocksFiledByRoster() -> bool
 {
-    return TheRangeLockFiling().ByRoster;
+    const RangeLockFiling& filing = TheRangeLockFiling();
+    return filing.ByRoster && filing.Whole;
 }
 
 auto MCMover::ForgetRangeLocks() -> void

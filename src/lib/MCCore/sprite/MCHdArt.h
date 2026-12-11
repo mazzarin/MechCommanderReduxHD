@@ -1304,6 +1304,13 @@ namespace MCHdArt
     void SettleMapPictures();
 
     /// <summary>
+    /// Port-only (SPEC-menus.md: no late read): waits for the maps' own pictures' reads off the game's thread
+    /// (<see cref="NoteMapPicture"/>) and keeps them, so the battle's first draw of its minimap finds its HD copy
+    /// rather than waiting on the read. A load's end (MCMission::StartInterface). The game's thread's.
+    /// </summary>
+    void KeepMapPictures();
+
+    /// <summary>
     /// Port-only, for the tests: <paramref name="reading"/> runs as each map picture's read off the game's thread
     /// starts, given the archives it reads; none, nothing runs.
     /// </summary>

@@ -906,6 +906,50 @@ TEST_CASE_ISOLATED("game: a co-op host's cornered withdrawing unit stays while a
     MCSetMatchFeaturesInForce(0);
 }
 
+/// <summary>
+/// Port-only (Redux HD; SPEC-coop.md, "The script"): a co-op host's withdrawing unit between two of the players' units
+/// exactly opposite, as far each side, has nowhere to flee (their pulls cancel out): cornered, not clear of the fight.
+/// It once counted as clear, and left in front of them. Mission 1-1's first Clan unit stands in, put on whole world
+/// units so the two sides' pulls cancel exactly, the players' other units past the route's range.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a co-op host's withdrawing unit between two enemies whose pulls cancel is cornered, not clear")
+{
+    /// <summary>How much farther than the route's range the players' other units are put off.</summary>
+    constexpr float PastRange = 1.2f;
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCMover> unit = FirstClanUnit();
+    REQUIRE(unit != nullptr);
+    const std::vector<std::shared_ptr<MCMover>> players = InnerSphereTeam()->GetRoster();
+    REQUIRE(players.size() >= 2);
+    const std::shared_ptr<MCMechWarrior> pilot = unit->GetPilot();
+    unit->Withdrawing = true;
+
+    // On whole world units, so its offsets from the two are exact and opposite.
+    MCVector3D place = unit->GetPosition();
+    place = MCVector3D(std::round(place.X), std::round(place.Y), std::round(place.Z));
+    unit->SetPosition(place);
+    const float halfSide = WorldUnitsMapSide * 0.5f;
+    const float farOff = MCMechWarrior::WithdrawRange * PastRange / MetersPerWorldUnit;
+    PutUnits(players, place + MCVector3D(place.X + farOff <= halfSide ? farOff : -farOff, 0.0f, 0.0f));
+    MCVector3D farPlace = players.back()->GetPosition();
+    REQUIRE(unit->DistanceFrom(farPlace) > MCMechWarrior::WithdrawRange);
+    PutUnits(std::span(players).first(1), place + MCVector3D(WithdrawBeside, 0.0f, 0.0f));
+    PutUnits(std::span(players).subspan(1, 1), place - MCVector3D(WithdrawBeside, 0.0f, 0.0f));
+    const MCVector3D away = pilot->CalcEscapeVector(MCMechWarrior::WithdrawRange);
+    REQUIRE(away.X == 0.0f);
+    REQUIRE(away.Y == 0.0f);
+    REQUIRE(away.Z == 0.0f);
+
+    CHECK(pilot->AtWithdrawExit() == MCWithdrawExit::Cornered);
+}
+
 TEST_CASE("co-op: a mission's messages name it in their header, its type and flags kept")
 {
     const uint16_t effects = GuaranteedHeader(MCMPMessageType::CoopEffects);

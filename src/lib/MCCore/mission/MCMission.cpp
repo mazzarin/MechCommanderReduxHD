@@ -1352,6 +1352,8 @@ auto MCMission::StartInterface() -> void
     TacticalInterface()->StartScenario();
     MCLogistics::ReadTexturesAhead(MCHdArt::ReadAs::Load);
     MCHdArt::WaitForLoadReads();
+    // Port-only (SPEC-menus.md: no late read): the map's own HD minimap (MCMinimap::Load's note) kept by the load's end.
+    MCHdArt::KeepMapPictures();
     MCHdArt::KeepReadAhead();
 
     // Port-only (SPEC-first-use.md: HD craters and footprints): theirs, read at the load, kept from here too.

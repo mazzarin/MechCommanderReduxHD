@@ -20,6 +20,7 @@
 #include "object/MCStatusChunk.h"
 #include "object/MCTacOrderQueue.h"
 #include "object/MCWeaponShotInfo.h"
+#include "sprite/MCMechStops.h"
 #include "object/MCBattleMech.h"
 #include "object/MCBattleMechType.h"
 #include "object/MCDebris.h"
@@ -665,6 +666,62 @@ TEST_CASE("mover: a range lock holds the path's next cells, as many as asked, an
     CHECK_EQ(mover->SetPathRangeLock(1, 10), -1);
     CHECK_EQ(std::ssize(mover->PathRangeLocks), 4);
     CHECK(locked(5));
+}
+
+/// <summary>
+/// Port-only (Redux HD): range locks are filed by their cells (MCMover::RangeLockHoldersOf) only while braking, the
+/// filing's one reader, is in force; a lock taken without it leaves the mission's filing short, so braking turned on
+/// after walks the roster (MCMover::RangeLocksFiledByRoster) until the next mission's.
+/// </summary>
+TEST_CASE("mover: range locks are filed only while braking is in force, the filing walked by roster once short")
+{
+    constexpr int32_t Steps = 4;
+    constexpr int32_t Row = 4;
+    MCTinyMap map(8);
+    const auto pilot = std::make_shared<MCMechWarrior>();
+    const auto mover = std::make_shared<MCMover>();
+    mover->Pilot = pilot;
+    mover->SetPartId(MCMover::FirstPartId);
+    MCMovePath& path = *pilot->MoveOrders.Path[0];
+    path.SetNumSteps(Steps);
+
+    for (int32_t i = 0; i < Steps; i++)
+    {
+        MCPathStep& step = path.StepList[static_cast<size_t>(i)];
+        step.TileR = static_cast<int16_t>(Row / MapCellDim);
+        step.CellR = static_cast<int16_t>(Row % MapCellDim);
+        step.TileC = static_cast<int16_t>(i / MapCellDim);
+        step.CellC = static_cast<int16_t>(i % MapCellDim);
+    }
+
+    const MCPathRangeLock first{Row / MapCellDim, 0, Row % MapCellDim, 0};
+    const int previous = GMechBraking;
+
+    // Braking off: nothing filed, and the filing short.
+    GMechBraking = 0;
+    MCMover::ForgetRangeLocks();
+    REQUIRE_EQ(mover->SetPathRangeLock(1, Steps), 0);
+    CHECK(MCMover::RangeLockHoldersOf(first).empty());
+    CHECK(!MCMover::RangeLocksFiledByRoster());
+    REQUIRE_EQ(mover->SetPathRangeLock(0, 0), 0);
+
+    // Braking on from the mission's start: filed, by roster.
+    GMechBraking = 1;
+    MCMover::ForgetRangeLocks();
+    REQUIRE_EQ(mover->SetPathRangeLock(1, Steps), 0);
+    CHECK(std::ranges::equal(MCMover::RangeLockHoldersOf(first), std::array{MCMover::FirstPartId}));
+    CHECK(MCMover::RangeLocksFiledByRoster());
+
+    // Turned off mid-mission: the next lock isn't filed, and braking on again walks the roster.
+    GMechBraking = 0;
+    REQUIRE_EQ(mover->SetPathRangeLock(1, Steps), 0);
+    GMechBraking = 1;
+    CHECK(MCMover::RangeLockHoldersOf(first).empty());
+    CHECK(!MCMover::RangeLocksFiledByRoster());
+    REQUIRE_EQ(mover->SetPathRangeLock(0, 0), 0);
+
+    GMechBraking = previous;
+    MCMover::ForgetRangeLocks();
 }
 
 TEST_CASE("status chunk: the body state, a jump to a cell and an eject order pack into one word and unpack the same")

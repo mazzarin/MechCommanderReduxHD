@@ -154,7 +154,8 @@ public:
     /// <summary>
     /// Port-only (Redux HD): whether every mover's range locks are filed under the roster slot it stands in
     /// (<see cref="RangeLockHoldersOf"/>): false from a mover given a second part id in the roster, or an id another
-    /// live mover holds, until the next mission's roster.
+    /// live mover holds, or from a lock taken while braking wasn't in force (MCMechBrakingInForce: none filed then),
+    /// until the next mission's roster.
     /// </summary>
     static bool RangeLocksFiledByRoster();
     /// <summary>Port-only (Redux HD): empties the range locks' filing for a new mission's roster.</summary>

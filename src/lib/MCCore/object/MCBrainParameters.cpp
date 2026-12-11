@@ -21,13 +21,20 @@ namespace
     constexpr int32_t UnknownStaticType = 0x29b;
 
     /// <summary>
-    /// <paramref name="value"/> as the shortest text that reads back as it, its exponent's sign and leading zeros left out
-    /// ("1e8", "1.5e-5"), so it's no longer than the text it was read from: an array's element has to fit the nine
-    /// characters MCFitIniFile reads of each.
+    /// <paramref name="value"/> as the shortest text that reads back as it, a fraction's leading 0 (".125", "-.5") and
+    /// its exponent's sign and leading zeros left out ("1e8", "1.5e-5"), so it's no longer than the text it was read
+    /// from: an array's element has to fit the nine characters MCFitIniFile reads of each.
     /// </summary>
     std::string RealText(float value)
     {
         std::string text = std::format("{}", value);
+        const size_t sign = text.starts_with('-') ? 1 : 0;
+
+        if (text.compare(sign, 2, "0.") == 0)
+        {
+            text.erase(sign, 1);
+        }
+
         const size_t exponent = text.find('e');
 
         if (exponent == std::string::npos)

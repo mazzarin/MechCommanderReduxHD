@@ -7,8 +7,25 @@
 #include "object/MCTeam.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGameSystem.h"
+#include "network/MCMatchFeatures.h"
+#include "network/MCMultiPlayer.h"
 
 int32_t MCObjectQueue::ObjectsInList = 0;
+
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD): whether <paramref name="object"/> is a unit of a match map's third side
+    /// (MCMatchFeature::Renegades, its commander MCForces::RenegadesCommander). Alongside a team
+    /// (MCMatchFeature::AlliedSide) its units share that team's list, but not its roster: a script's 500 and 501 leave
+    /// them out, as GetGroupMovers does.
+    /// </summary>
+    bool OnThirdSide(MCBaseObject& object)
+    {
+        return MCMatchHas(MCMatchFeature::Renegades) && IsMoverClass(object.ObjectClass) &&
+               static_cast<MCGameObject&>(object).GetCommanderId() == MCForces::RenegadesCommander;
+    }
+}
 
 MCObjectQueue::MCObjectQueue()
 {
@@ -311,12 +328,13 @@ auto MCObjectQueue::FindObjectInGroup(std::shared_ptr<MCBaseObject> current, int
 
     if (groupId == 500)
     {
-        return step(*InnerSphereMechList(), [](MCBaseObject& object) { return object.UnderPlayerControl() != 0; });
+        return step(*InnerSphereMechList(),
+                    [](MCBaseObject& object) { return object.UnderPlayerControl() != 0 && !OnThirdSide(object); });
     }
 
     if (groupId == 501)
     {
-        return step(*ClanMechList(), [](MCBaseObject&) { return true; });
+        return step(*ClanMechList(), [](MCBaseObject& object) { return !OnThirdSide(object); });
     }
 
     if (groupId == 502)

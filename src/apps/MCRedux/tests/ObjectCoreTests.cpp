@@ -2,6 +2,7 @@
 #include "MCTest.h"
 #include "main/MCGameContext.h"
 #include "network/MCMatchFeatures.h"
+#include "network/MCMultiPlayer.h"
 #include "mission/MCScenario.h"
 #include "object/MCBattleMech.h"
 #include "object/MCBigGameObject.h"
@@ -9,6 +10,7 @@
 #include "object/MCCollisionSystem.h"
 #include "object/MCContactSystem.h"
 #include "object/MCForces.h"
+#include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
 #include "object/MCObjectType.h"
 #include "object/MCObjectTypeManager.h"
@@ -378,6 +380,43 @@ TEST_CASE("team contacts: a third side alongside a team joins that team, on its 
     CHECK(ThirdSideTeam() == RenegadesTeam());
     CHECK_EQ(ThirdSideAlignment(), MCRenegadesAlignment);
     CHECK_EQ(Forces().ThirdSide.Name, std::string(MCRenegadesName));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a match map's third side alongside a team (MCMatchFeature::AlliedSide) shares that team's mech
+/// list, but a script's team groups (500 and 501) walk the team's units only, as its roster (GetGroupMovers) does.
+/// </summary>
+TEST_CASE("object groups: a team's group leaves out the third side alongside it")
+{
+    /// <summary>A script's group ids for the Inner Sphere's team and the Clans'.</summary>
+    constexpr int32_t InnerSphereGroup = 500;
+    constexpr int32_t ClanGroup = 501;
+    MCTestContextScope scope;
+    scope.Context().SetObjectSystem(std::make_shared<MCObjectSystem>(std::make_unique<MCObjectTypeManager>()));
+
+    for (const int32_t group : {InnerSphereGroup, ClanGroup})
+    {
+        MCTest::Scope groupScope(std::format("group {}", group));
+        const bool innerSphere = group == InnerSphereGroup;
+        const std::shared_ptr<MCObjectList> list = innerSphere ? InnerSphereMechList() : ClanMechList();
+        const auto teamUnit = std::make_shared<MCBattleMech>();
+        teamUnit->SetCommanderId(MCForces::ComputerCommander(innerSphere ? MCForces::InnerSphereId : MCForces::ClanId));
+        const auto thirdSideUnit = std::make_shared<MCBattleMech>();
+        thirdSideUnit->SetCommanderId(MCForces::RenegadesCommander);
+        list->Add(thirdSideUnit);
+        list->Add(teamUnit);
+
+        MCSetMatchFeaturesInForce(MCMatchFeature::Renegades | MCMatchFeature::AlliedSide);
+        const std::shared_ptr<MCBaseObject> first = MCObjectQueue::FindObjectInGroup(nullptr, group);
+        CHECK(first.get() == teamUnit.get());
+        CHECK(MCObjectQueue::FindObjectInGroup(first, group) == nullptr);
+
+        // Outside such a match the commander means nothing: the group walks the whole list, as the original's.
+        MCSetMatchFeaturesInForce(0);
+        CHECK(MCObjectQueue::FindObjectInGroup(nullptr, group).get() == thirdSideUnit.get());
+        list->Release(*thirdSideUnit);
+        list->Release(*teamUnit);
+    }
 }
 
 /// <summary>A sensor's contacts are ids with slots too; the original held 200 and missed the rest (OB-145).</summary>

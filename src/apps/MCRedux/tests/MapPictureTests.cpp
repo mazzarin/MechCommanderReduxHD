@@ -8,6 +8,7 @@
 #include "ai/MCMoveSystem.h"
 #include "ai/MCScenarioMap.h"
 #include "color/MCPalette.h"
+#include "lib/MCFastFileSet.h"
 #include "lib/MCFile.h"
 #include "lib/MCPacketFile.h"
 #include "lib/MCZstd.h"
@@ -31,6 +32,7 @@
 #include "zstd.h"
 
 #include <set>
+#include <thread>
 
 // Port-only (Redux HD, SPEC-editor.md's new-style briefing map and minimap): the map pictures' drawing
 // (terrain/MCMapPictures.h), the files it writes read back by the game, the game's use of a map's own pictures
@@ -749,6 +751,48 @@ TEST_CASE("map pictures: a map's own HD picture is read ahead from its note, bef
     MCHdArt::KeepReadAhead();
     std::filesystem::remove(terrain / "own.log.hd");
     const std::shared_ptr<const MCHdArt::Frame> own = MCHdArt::FindPicture(briefing, OwnWidth, OwnHeight);
+    CHECK(own != nullptr);
+
+    if (own != nullptr)
+    {
+        CHECK(ShowsColour(*own, OwnColour));
+    }
+
+    GHdArt = previous;
+    MCHdArt::SetPackFolder({});
+}
+
+/// <summary>
+/// A load's end keeps the map's own HD pictures still being read (MCHdArt::KeepMapPictures, MCMission::StartInterface's):
+/// the read's end waited for there, the battle's first draw of its minimap finds its HD copy kept, with no read to wait
+/// on. Before, a slow read was still going at that draw, which waited for it. The read here is held up to stand in.
+/// </summary>
+TEST_CASE("map pictures: a load's end keeps a map's own HD picture still being read, so its draw waits on nothing")
+{
+    constexpr std::chrono::milliseconds ReadLength{200};
+    constexpr uint8_t FirstIndex = 191;
+    const MCScratchFolder scratch("mc_map_pictures", "load end");
+    const std::filesystem::path terrain = scratch.Path() / "terrain";
+    std::filesystem::create_directories(terrain);
+    const std::vector<uint8_t> minimap = PicturePixels(FirstIndex);
+    WriteOwnPicture(terrain / "own.tga.hd", minimap, OwnColour);
+    // A pack without the map's picture.
+    WritePack(scratch.Path() / "pack", PicturePixels(1), PackColour);
+    MCHdArt::SetMapPictureReadForTests([ReadLength](const MCFastFileSet&) { std::this_thread::sleep_for(ReadLength); });
+
+    const int previous = GHdArt;
+    GHdArt = 1;
+    MCHdArt::SetPackFolder(scratch.Path() / "pack");
+    const uint64_t hash = MCHdArt::PictureHash(minimap, OwnWidth, OwnHeight);
+    MCHdArt::NoteMapPicture(MCFileSystem::ToUtf8(terrain / "own.tga"), minimap, OwnWidth, OwnHeight);
+    CHECK(MCHdArt::PictureBeingRead(hash));
+
+    MCHdArt::KeepMapPictures();
+    CHECK(!MCHdArt::PictureBeingRead(hash));
+    MCHdArt::SetMapPictureReadForTests(nullptr);
+    // Kept: its draw reads nothing, so it shows with its file gone.
+    std::filesystem::remove(terrain / "own.tga.hd");
+    const std::shared_ptr<const MCHdArt::Frame> own = MCHdArt::FindPicture(minimap, OwnWidth, OwnHeight);
     CHECK(own != nullptr);
 
     if (own != nullptr)
