@@ -32,6 +32,11 @@ struct MCSavedGameLoad
     std::vector<MCScreenChange::MCPiece> Job;
     /// <summary>The load's result once its job has run: 0 loaded, else refused.</summary>
     std::shared_ptr<int32_t> Result;
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): the sentence saying why it was refused ("Darkest Hours no longer has this save's
+    /// mission."), once its job has run; empty for a save refused with no more to say than that.
+    /// </summary>
+    std::shared_ptr<std::string> Why;
 };
 
 class MCSaves
@@ -225,6 +230,8 @@ public:
         /// <summary>Its MissionNumber: the scenario of its campaign's master mission file it opens on.</summary>
         int32_t MissionNumber = 0;
         uint32_t ResourcePoints = 0;
+        /// <summary>Port-only (SPEC-campaigns.md): a fan campaign's save's package and mission; none for another's.</summary>
+        std::optional<MCFanCampaign::MCSaveRecord> Record;
 
         bool operator==(const MCSettings&) const = default;
     };

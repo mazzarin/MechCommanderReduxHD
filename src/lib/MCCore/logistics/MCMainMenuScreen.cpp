@@ -570,7 +570,7 @@ void MCMainMenuScreens::Play(MCRmlScreen& from, std::string name, bool campaign,
         MCFanCampaign::ChangePiece(std::move(package), std::move(then), [](const std::string&) {})};
     MCScreenFlow::Change(
         std::move(change),
-        [self, name = std::move(name), result = std::move(load.Result)]
+        [self, name = std::move(name), result = std::move(load.Result), why = std::move(load.Why)]
         {
             const std::shared_ptr<MCRmlScreen> screen = self.lock();
 
@@ -588,7 +588,7 @@ void MCMainMenuScreens::Play(MCRmlScreen& from, std::string name, bool campaign,
 
             // Refused: the screen again, saying so.
             screen->Show();
-            MCRmlDialogs::Show(MCRmlDialog::MCSay{.Text = std::string(MCSavesMenu::RefusedText)});
+            MCRmlDialogs::Show(MCRmlDialog::MCSay{.Text = MCSavesMenu::RefusedLine(*why)});
         },
         std::move(job));
 }

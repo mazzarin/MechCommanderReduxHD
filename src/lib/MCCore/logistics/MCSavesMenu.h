@@ -297,6 +297,12 @@ namespace MCSavesMenu
     /// message, the questions.
     /// </summary>
     inline constexpr std::string_view RefusedText = "This save couldn't be loaded.";
+    /// <summary>What a refused load says: its own sentence (MCSavedGameLoad::Why), else <see cref="RefusedText"/>.</summary>
+    inline std::string RefusedLine(const std::string& why)
+    {
+        return why.empty() ? std::string(RefusedText) : why;
+    }
+
     inline constexpr std::string_view DiskFullText = "Couldn't save: the disk is full.";
     inline constexpr std::string_view SaveFailedText = "Couldn't save the game.";
     inline constexpr std::string_view NameRefusedText = "That name can't be used.";

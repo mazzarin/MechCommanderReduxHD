@@ -2,6 +2,7 @@
 #include "main/MCFanCampaign.h"
 #include "lib/MCFastFileSet.h"
 #include "lib/MCFilesAhead.h"
+#include "lib/MCFitIniFile.h"
 #include "lib/MCReleaseData.h"
 #include "logistics/MCLogPort.h"
 #include "logistics/MCMatchMaps.h"
@@ -30,6 +31,19 @@ namespace
     /// Bengal Lancers' 2,000 of them in 360 KB), so a larger file isn't one.
     /// </summary>
     constexpr std::uintmax_t MostManifestBytes = 4 << 20;
+
+    /// <summary>
+    /// A save's record of its campaign (MCFanCampaign::WriteSaveRecord): its block, and that block's package, version,
+    /// mission and the packages it sits on (Base0 and Base0Version, as many as Bases says).
+    /// </summary>
+    constexpr std::string_view RecordBlock = "FanCampaign";
+    constexpr std::string_view RecordPackage = "Package";
+    constexpr std::string_view RecordVersion = "Version";
+    constexpr std::string_view RecordMission = "Mission";
+    constexpr std::string_view RecordBases = "Bases";
+
+    /// <summary>The most bytes of a version a save's record keeps ("4.2", "Reloaded").</summary>
+    constexpr size_t MostVersionBytes = 63;
 
     /// <summary>How a list of authors is joined: "magicX, Salgoth and WolfCross".</summary>
     constexpr std::string_view ListComma = ", ";
@@ -608,8 +622,9 @@ auto MCFanCampaign::Find(const std::filesystem::path& gameFolder, const std::fil
     }
 
     // The packages it sits on, each read as it is now (a start's, a change's: a few small files).
+    std::map<std::string, std::optional<std::string>> versions;
     const MCBaseLookup baseOf =
-        [&package](const std::string& base) -> std::expected<std::vector<std::string>, std::string>
+        [&package, &versions](const std::string& base) -> std::expected<std::vector<std::string>, std::string>
     {
         std::expected<MCPackage, std::string> read =
             ReadPackage(package.parent_path() / MCFileSystem::FromUtf8(base), base);
@@ -619,6 +634,7 @@ auto MCFanCampaign::Find(const std::filesystem::path& gameFolder, const std::fil
             return std::unexpected(std::move(read.error()));
         }
 
+        versions[base] = std::move(read->Stamp.Version);
         return std::move(read->Over);
     };
 
@@ -627,13 +643,18 @@ auto MCFanCampaign::Find(const std::filesystem::path& gameFolder, const std::fil
         return std::unexpected(std::format("the campaign {} in {}: {}", id, MCFileSystem::ToUtf8(package), *refused));
     }
 
+    std::vector<std::optional<std::string>> baseVersions;
+    std::ranges::transform(manifest->Over, std::back_inserter(baseVersions),
+                           [&versions](const std::string& base) { return versions[base]; });
     return MCPlayed{.Id = std::string(id),
                     .Name = manifest->Name,
                     .Title = manifest->Title,
                     .Package = package,
                     .Writes = userFolder / MCFileSystem::FromUtf8(Folder) / MCFileSystem::FromUtf8(id),
                     .Over = manifest->Over,
-                    .Bases = BaseFoldersOf(*manifest)};
+                    .Bases = BaseFoldersOf(*manifest),
+                    .Version = manifest->Stamp.Version,
+                    .BaseVersions = std::move(baseVersions)};
 }
 
 auto MCFanCampaign::Choose(const std::filesystem::path& gameFolder, const std::filesystem::path& userFolder,
@@ -835,6 +856,92 @@ MCScreenChange::MCPiece MCFanCampaign::ChangePiece(std::optional<std::string> id
 void MCFanCampaign::Shown()
 {
     MCRmlArt::ReleaseChangedArt();
+}
+
+auto MCFanCampaign::PlayedScenarios(std::span<const std::string> scenarios, std::optional<uint32_t> last)
+    -> std::span<const std::string>
+{
+    return scenarios.first(std::min(scenarios.size(), last.has_value() ? size_t{*last} + 1 : scenarios.size()));
+}
+
+void MCFanCampaign::WriteSaveRecord(MCFitIniFile& file, std::string_view mission)
+{
+    const std::optional<MCPlayed>& played = InPlay();
+
+    if (!played.has_value())
+    {
+        return;
+    }
+
+    // A version is its author's own words: what a FIT text can't hold left out.
+    const auto writeVersion = [&file](std::string_view entry, const std::optional<std::string>& version)
+    {
+        if (version.has_value())
+        {
+            std::string held;
+            std::ranges::copy_if(*version | std::views::take(MostVersionBytes), std::back_inserter(held),
+                                 MCFitIniFile::TextHolds);
+            file.WriteIdString(entry, held);
+        }
+    };
+
+    file.WriteBlock(RecordBlock);
+    file.WriteIdString(RecordPackage, played->Id);
+    writeVersion(RecordVersion, played->Version);
+
+    if (!mission.empty())
+    {
+        file.WriteIdString(RecordMission, mission);
+    }
+
+    file.WriteIdULong(RecordBases, static_cast<uint32_t>(played->Over.size()));
+
+    for (size_t base = 0; base < played->Over.size(); base++)
+    {
+        file.WriteIdString(std::format("Base{}", base), played->Over[base]);
+
+        if (base < played->BaseVersions.size())
+        {
+            writeVersion(std::format("Base{}Version", base), played->BaseVersions[base]);
+        }
+    }
+}
+
+auto MCFanCampaign::ReadSaveRecord(MCFitIniFile& file) -> std::optional<MCSaveRecord>
+{
+    if (file.SeekBlock(RecordBlock) != 0)
+    {
+        return std::nullopt;
+    }
+
+    const MCFitResult<std::string> package = file.Read<std::string>(RecordPackage);
+    const MCFitResult<std::string> mission = file.Read<std::string>(RecordMission);
+
+    if (!package.has_value() || !mission.has_value() || mission->empty())
+    {
+        return std::nullopt;
+    }
+
+    return MCSaveRecord{.Package = *package, .Mission = *mission};
+}
+
+auto MCFanCampaign::MissionNow(std::span<const std::string> scenarios, int32_t number, std::string_view mission)
+    -> std::optional<int32_t>
+{
+    std::optional<int32_t> nearest;
+
+    for (size_t index = 0; index < scenarios.size(); index++)
+    {
+        const auto place = static_cast<int32_t>(index);
+
+        if (MCIEquals(scenarios[index], mission) &&
+            (!nearest.has_value() || std::abs(place - number) < std::abs(*nearest - number)))
+        {
+            nearest = place;
+        }
+    }
+
+    return nearest;
 }
 
 auto MCFanCampaign::Held() -> const std::optional<std::string>&

@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "MCScratchFolder.h"
 #include "MCTest.h"
+#include "MCTestFans.h"
 #include "MCTestGuest.h"
 #include "MCTestArchive.h"
 #include "RemadeScreens.h"
@@ -18,6 +19,7 @@
 #include "logistics/MCCampaignsMenu.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCBriefingText.h"
+#include "logistics/MCCoopCampaign.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCLogisticsTabs.h"
 #include "logistics/MCMechBay.h"
@@ -1093,6 +1095,231 @@ namespace
         screen.Pick(static_cast<int>(save - screen.Saves().begin()));
         screen.PressMain();
         Settle();
+    }
+}
+
+namespace
+{
+    /// <summary>A package of the tests whose campaign is MechCommander's, its missions as each version lists them.</summary>
+    constexpr std::string_view VersionsId = "versions-pack";
+    constexpr std::string_view VersionsGroup = "mc_campaign_versions_tests";
+
+    /// <summary>
+    /// The package's campaign file: the game's own, its first scenarios <paramref name="missions"/>, those up to
+    /// <paramref name="last"/> the ones it plays.
+    /// </summary>
+    MCTestFans::MCFanFile VersionsMaster(std::span<const std::string_view> missions, size_t last)
+    {
+        const std::optional<std::vector<uint8_t>> master =
+            MCFanCampaign::MCReader(std::nullopt).Read(GamePath(MissionPath, "mechcmdr1", ".fit"));
+        REQUIRE(master.has_value());
+        std::istringstream lines(std::string(master->begin(), master->end()));
+        std::string text;
+
+        for (std::string line; std::getline(lines, line);)
+        {
+            size_t index = missions.size();
+
+            if (line.starts_with("st Scenario"))
+            {
+                index = static_cast<size_t>(std::atoi(line.c_str() + std::string_view("st Scenario").size()));
+            }
+
+            text += line.starts_with("ul LastScenario") ? std::format("ul LastScenario = {}\r", last)
+                    : index < missions.size() ? std::format("st Scenario{} = \"{}\"\r", index, missions[index])
+                                              : line;
+            text += '\n';
+        }
+
+        return MCTestFans::MCFanFile{.Path = "data/missions/mechcmdr1.fit",
+                                     .Bytes = std::vector<uint8_t>(text.begin(), text.end())};
+    }
+
+    /// <summary>The package's campaign.json at <paramref name="version"/>.</summary>
+    std::string VersionsManifest(std::string_view version)
+    {
+        return std::format(R"j({{"id": "{}", "name": "Versions {}", "version": "{}",
+            "campaigns": [{{"slot": "original", "name": "Versions", "missions": 4}}]}})j",
+                           VersionsId, version, version);
+    }
+
+    /// <summary>The bytes of the tests' package's save <paramref name="name"/> on the disk.</summary>
+    std::vector<char> VersionsSaveBytes(std::string_view name)
+    {
+        std::ifstream file(MCFileSystem::Resolve(GamePath(SavePath, name, ".sav")), std::ios::binary);
+        REQUIRE(file.good());
+        return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    }
+
+    /// <summary>The user folder's part for the tests' package (its saves), gone before the test and after it.</summary>
+    class VersionsSaves
+    {
+    public:
+        VersionsSaves() { Remove(); }
+        ~VersionsSaves() { Remove(); }
+        VersionsSaves(const VersionsSaves&) = delete;
+        VersionsSaves& operator=(const VersionsSaves&) = delete;
+
+    private:
+        static void Remove()
+        {
+            std::error_code error;
+            std::filesystem::remove_all(MCTestGame::UserFolder() / MCFileSystem::FromUtf8(MCFanCampaign::Folder) /
+                                            MCFileSystem::FromUtf8(VersionsId),
+                                        error);
+
+            if (error)
+            {
+                std::cout << "  can't remove the package's saves: " << error.message() << "\n";
+            }
+        }
+    };
+}
+
+/// <summary>
+/// Port-only (SPEC-campaigns.md): a fan campaign's save says its package's version and names the mission it opens on, so
+/// after an update that puts a mission before it, or moves it, LOAD GAME opens that mission; one whose mission the
+/// campaign no longer plays is refused in a sentence naming the campaign, the save left alone. A save without the record
+/// opens the mission at its number, as before; an update that changes only art changes nothing. The game's own campaigns'
+/// saves hold no record.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a fan campaign's save opens its mission after an update moves it, and is refused once it's gone")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // The save folder as it is in play (a pinned one is in the user's folder, where a package in play isn't read), the
+    // package's folder for its saves gone before and after.
+    const VersionsSaves packageSaves;
+    const MCTestGame::SaveGameCleanup ownSaves;
+    REQUIRE(MCTestGame::StartLogistics());
+    Settle();
+    NewCampaign();
+    Settle();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    const auto settingsOf = [](std::string_view name)
+    {
+        const std::vector<uint8_t> bytes = ReadSave(name).Packets.front();
+        return std::string(bytes.begin(), bytes.end());
+    };
+
+    REQUIRE_EQ(logistics->SaveCampaign("p3own"), 0);
+    CHECK(!settingsOf("p3own").contains("[FanCampaign]"));
+
+    constexpr std::string_view Named = "Third mission";
+    constexpr std::string_view Unnamed = "Third mission, unnamed";
+    constexpr std::string_view ThirdMission = "mis0103";
+    constexpr int32_t Number = 2;
+
+    struct MCVersion
+    {
+        std::string_view What;
+        std::string_view Version;
+        std::vector<std::string_view> Missions;
+        size_t Last;
+        /// <summary>Where the save's mission is in it; none when it's gone.</summary>
+        std::optional<int32_t> Place;
+    };
+
+    const std::array<MCVersion, 6> versions{{
+        {"as saved", "1", {"mis0101", "mis0102", "mis0103", "mis0104"}, 3, Number},
+        {"art only", "1.1", {"mis0101", "mis0102", "mis0103", "mis0104"}, 3, Number},
+        {"one inserted", "2", {"mis0101", "mis0201", "mis0102", "mis0103", "mis0104"}, 4, 3},
+        {"moved first", "3", {"mis0103", "mis0101", "mis0102", "mis0104"}, 3, 0},
+        {"gone", "4", {"mis0101", "mis0102", "mis0104", "mis0105"}, 3, std::nullopt},
+        {"left unplayed", "5", {"mis0101", "mis0102", "mis0104", "mis0103"}, 2, std::nullopt},
+    }};
+    std::vector<char> saved;
+
+    for (const MCVersion& version : versions)
+    {
+        MCTest::Scope entry(version.What);
+        const std::string manifest = VersionsManifest(version.Version);
+        const std::array<MCTestFans::MCFanFile, 1> files{VersionsMaster(version.Missions, version.Last)};
+        const std::array<MCTestFans::MCFanManifest, 1> packages{{{VersionsId, manifest, files}}};
+        MCSoloMissions::Game().Settle();
+        MCSaves::Game().Settle();
+        const MCTestFans::MCFansGot fans(VersionsGroup, packages);
+
+        if (!fans.Linked())
+        {
+            return;
+        }
+
+        logistics->SetUpMainScreen();
+        Settle();
+        REQUIRE(MCFanCampaign::Change(std::string(VersionsId)));
+
+        // The saves made with the first version: one naming its mission, one as a game before the record made it.
+        if (saved.empty())
+        {
+            NewCampaign();
+            Settle();
+            logistics->CurrentMission = Number;
+            REQUIRE_EQ(logistics->SaveCampaign(Named), 0);
+            REQUIRE_EQ(logistics->SaveCampaign(Unnamed), 0);
+            const std::string settings = settingsOf(Named);
+            CHECK(settings.contains(std::format("[FanCampaign]\r\nst Package=\"{}\"\r\nst Version=\"1\"\r\n"
+                                                "st Mission=\"{}\"\r\nul Bases=0\r\n",
+                                                VersionsId, ThirdMission)));
+            WriteSave(Unnamed, ReadSave(Unnamed),
+                      [](std::string& text) { ReplaceOnce(text, "[FanCampaign]", "[Unnamed]"); });
+            saved = VersionsSaveBytes(Named);
+
+            // A co-op seat's image with a package in play (no co-op plays one yet): read back, it gives the same bytes.
+            std::optional<MCCoopCompany> company = MCCoopCompany::ReadStart("start0");
+            REQUIRE(company.has_value());
+            const std::expected<std::vector<uint8_t>, std::string> image = company->Image();
+            REQUIRE(image.has_value());
+            std::expected<MCCoopCompany, std::string> read = MCCoopCompany::FromImage(*image);
+            REQUIRE(read.has_value());
+            const std::expected<std::vector<uint8_t>, std::string> again = read->Image();
+            REQUIRE(again.has_value());
+            CHECK(*again == *image);
+            logistics->SetUpMainScreen();
+            Settle();
+        }
+
+        // A save without the record opens the mission at its number, whichever that is now.
+        LastLogisticsMissionState = 0;
+        MCSaves::Game().Refresh();
+        LoadFromScreen(Unnamed);
+        CHECK_EQ(logistics->CurrentMission, Number);
+        REQUIRE(std::cmp_greater(Mission()->Scenarios.size(), Number));
+        CHECK_EQ(Mission()->Scenarios[Number], std::string(version.Missions[Number]));
+
+        logistics->SetUpMainScreen();
+        Settle();
+        LoadFromScreen(Named);
+
+        if (version.Place.has_value())
+        {
+            CHECK_EQ(logistics->CurrentMission, *version.Place);
+            CHECK_EQ(Mission()->Scenarios[static_cast<size_t>(logistics->CurrentMission)], std::string(ThirdMission));
+            CHECK_EQ(Mission()->CurrentScenario, *version.Place);
+            CHECK(!MCSavesMenu::Screen()->get().Shown());
+        }
+        else
+        {
+            MCSavesScreen& load = MCSavesMenu::Screen()->get();
+            CHECK(load.Shown());
+            REQUIRE(load.Dialog());
+            CHECK(load.Dialog()->Shown());
+            CHECK_EQ(load.Dialog()->Saying().Question, std::string("Versions no longer has this save's mission."));
+            CHECK_EQ(logistics->CurrentMission, Number);
+            MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+            Settle();
+        }
+
+        CHECK(VersionsSaveBytes(Named) == saved);
+        logistics->SetUpMainScreen();
+        Settle();
+        MCSaves::Game().Settle();
+        REQUIRE(MCFanCampaign::Change(std::nullopt));
+        MCFanCampaign::Hold();
     }
 }
 

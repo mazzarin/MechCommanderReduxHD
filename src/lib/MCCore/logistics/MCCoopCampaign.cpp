@@ -251,9 +251,6 @@ namespace
     /// <summary>The most bytes of a player's name a co-op save keeps: the multiplayer screens' name boxes hold 63.</summary>
     constexpr size_t MostNameBytes = 63;
 
-    /// <summary>The control character after the printable ASCII ones (DEL); those before it are below the space.</summary>
-    constexpr unsigned char DeleteCharacter = 0x7f;
-
     /// <summary>A UTF-8 byte that continues a character: its top two bits 10.</summary>
     constexpr unsigned char ContinuationMask = 0xc0;
     constexpr unsigned char ContinuationBits = 0x80;
@@ -473,13 +470,6 @@ namespace
         std::string _GamePath;
     };
 
-    /// <summary>Whether a FIT text (an st entry, between quotes) holds <paramref name="c"/>: not a quote, nor a control character.</summary>
-    bool FitTextHolds(char c)
-    {
-        const auto byte = static_cast<unsigned char>(c);
-        return c != '"' && byte >= ' ' && byte != DeleteCharacter;
-    }
-
     /// <summary>
     /// Player name <paramref name="name"/> as a co-op save writes it: what a FIT text can't hold left out, and cut to
     /// <see cref="MostNameBytes"/> at a character's start (UTF-8's).
@@ -487,7 +477,7 @@ namespace
     std::string FitName(std::string_view name)
     {
         std::string kept;
-        std::ranges::copy_if(name, std::back_inserter(kept), FitTextHolds);
+        std::ranges::copy_if(name, std::back_inserter(kept), MCFitIniFile::TextHolds);
 
         if (kept.size() > MostNameBytes)
         {

@@ -1090,7 +1090,7 @@ void MCSavesScreen::Load(const std::string& name, const std::optional<std::strin
         MCFanCampaign::ChangePiece(package, std::move(then), [](const std::string&) {})};
     MCScreenFlow::Change(
         "load game",
-        [self, name, result = std::move(load.Result)]
+        [self, name, result = std::move(load.Result), why = std::move(load.Why)]
         {
             const std::shared_ptr<MCRmlScreen> screen = self.lock();
 
@@ -1109,7 +1109,7 @@ void MCSavesScreen::Load(const std::string& name, const std::optional<std::strin
 
             // Refused: LOAD GAME again, saying so.
             saves.Show();
-            saves.Say(MCSavesDialog::MCSay{.Question = std::string(MCSavesMenu::RefusedText), .Answer = "OK"});
+            saves.Say(MCSavesDialog::MCSay{.Question = MCSavesMenu::RefusedLine(*why), .Answer = "OK"});
         },
         std::move(job));
 }

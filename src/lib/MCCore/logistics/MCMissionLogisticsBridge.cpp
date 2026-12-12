@@ -8,6 +8,7 @@
 #include "logistics/MCPurPilotList.h"
 #include "logistics/MCPurVehicleList.h"
 #include "logistics/MCUnitLimits.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCGamePaths.h"
 #include "main/MCLogistics.h"
 #include "mission/MCMission.h"
@@ -1700,6 +1701,19 @@ namespace MCMissionLogisticsBridge
         }
 
         WriteInventoryComponents(file, logistics);
+
+        // Port-only (Redux HD, SPEC-campaigns.md): a fan campaign's save says which version of its package it's of, and
+        // names the mission it opens on, so a later version that moves its missions still opens that one. Last, past
+        // every block older games look for. The game's own campaigns' saves are as they were.
+        if (!Solo)
+        {
+            const std::span<const std::string> scenarios =
+                MCFanCampaign::PlayedScenarios(Mission()->Scenarios, Mission()->LastScenario);
+            const int32_t mission = logistics.CurrentMission;
+            const bool named = mission >= 0 && static_cast<size_t>(mission) < scenarios.size();
+            MCFanCampaign::WriteSaveRecord(file, named ? std::string_view(scenarios[static_cast<size_t>(mission)])
+                                                       : std::string_view());
+        }
 
         if (const int32_t result = CloseWritten(file); result != 0)
         {
