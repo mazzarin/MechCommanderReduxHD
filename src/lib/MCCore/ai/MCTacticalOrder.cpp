@@ -1296,7 +1296,11 @@ auto MCTacticalOrder::RefitStatus(MCMechWarrior& pilot) -> bool
             if (static_cast<double>(RefitTime) + Time < ScenarioTime)
             {
                 float pointsUsed = 0.0f;
-                const int32_t finished = DoRefit(*refitee, refitter->GetRefitPoints(), pointsUsed, truck.AmmoTruck);
+                // Port fix: the round told to the other games with the points it took, not those rounded, which left a
+                // guest's unit short of the rounds (and armor) the host's got.
+                float pointsToTell = 0.0f;
+                const int32_t finished =
+                    DoRefit(*refitee, refitter->GetRefitPoints(), pointsUsed, truck.AmmoTruck, pointsToTell);
                 refitter->BurnRefitPoints(pointsUsed);
 
                 if (MultiPlayer() != nullptr)
@@ -1305,7 +1309,7 @@ auto MCTacticalOrder::RefitStatus(MCMechWarrior& pilot) -> bool
                     MCWeaponShotInfo shot;
                     shot.Init(nullptr, shotType, pointsUsed, 4, 0.0f);
                     MultiPlayer()->AddWeaponHitChunk(*refitter, shot, 0);
-                    shot.Init(nullptr, shotType, pointsUsed, 0, 0.0f);
+                    shot.Init(nullptr, shotType, pointsToTell, 0, 0.0f);
                     MultiPlayer()->AddWeaponHitChunk(*refitee, shot, 1);
                 }
 
@@ -1382,15 +1386,20 @@ auto MCTacticalOrder::GetFixedStatus(MCMechWarrior& pilot) -> bool
             if (static_cast<double>(RefitTime) + Time < ScenarioTime)
             {
                 float pointsUsed = 0.0f;
-                const int32_t finished = DoRefit(*mover, bay->GetRefitPoints(), pointsUsed, 0);
+                // (Port fix: the round's points as they were, as a truck's: RefitStatus.)
+                float pointsToTell = 0.0f;
+                const int32_t finished = DoRefit(*mover, bay->GetRefitPoints(), pointsUsed, 0, pointsToTell);
                 bay->BurnRefitPoints(pointsUsed);
 
                 if (MultiPlayer() != nullptr)
                 {
                     MCWeaponShotInfo shot;
-                    shot.Init(nullptr, RefitCause, pointsUsed, -1, 0.0f);
+                    // Port fix: a bay's last points are told a step short. The other games take them for a weapon's
+                    // damage, which all of them brings the building down; here, used up, it stands.
+                    const bool usedUp = pointsUsed > 0.0f && bay->GetRefitPoints() <= 0.0f;
+                    shot.Init(nullptr, RefitCause, usedUp ? pointsUsed - RefitPointStep : pointsUsed, -1, 0.0f);
                     MultiPlayer()->AddWeaponHitChunk(*bay, shot, 0);
-                    shot.Init(nullptr, RefitCause, pointsUsed, 0, 0.0f);
+                    shot.Init(nullptr, RefitCause, pointsToTell, 0, 0.0f);
                     MultiPlayer()->AddWeaponHitChunk(*mover, shot, 1);
                 }
 

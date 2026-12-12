@@ -1,5 +1,7 @@
 #pragma once
 
+#include "lib/MCOptionalRef.h"
+
 class MCMover;
 
 /// <summary>
@@ -17,12 +19,17 @@ extern int GRepairWalkOut;
 constexpr int32_t RefitCause = -5;
 /// <summary>An ammo truck's round, of ammunition alone (<see cref="RefitCause"/>).</summary>
 constexpr int32_t AmmoRefitCause = -6;
+/// <summary>The step refit points are spent and told in.</summary>
+constexpr float RefitPointStep = 0.25f;
 
 /// <summary>
 /// One round of repairs on <paramref name="mover"/> from <paramref name="refitPoints"/>: a share of RefitAmount
 /// spread over the armor and internal structure that need it (not destroyed arms), then the ammunition (only the
 /// ammunition with <paramref name="ammoOnly"/>). <paramref name="pointsUsed"/> gets the points spent, rounded to
-/// quarters.
+/// quarters; <paramref name="pointsToTell"/> (port-only), what a match's server tells the other games to make the same
+/// round with: quarters as its message has them, never fewer than were really spent (the round itself spends no more
+/// than it needs), nor more than there were.
 /// </summary>
 /// <returns>1 when the mover needs nothing more (or there were no points), else 0.</returns>
-int32_t DoRefit(MCMover& mover, float refitPoints, float& pointsUsed, int ammoOnly);
+int32_t DoRefit(MCMover& mover, float refitPoints, float& pointsUsed, int ammoOnly,
+                MCOptionalRef<float> pointsToTell = std::nullopt);
