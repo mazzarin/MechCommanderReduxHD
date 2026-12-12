@@ -939,3 +939,142 @@ TEST_CASE_ISOLATED("game: CLASSIC's PURCHASING doesn't sell a vehicle the missio
     CHECK(!std::ranges::contains(logistics->VehicleList->Vehicles, vehicle));
     CHECK(ResourcePoints > points);
 }
+
+/// <summary>
+/// Port-only (CLASSIC): a list shows what a frame painted, so isn't made again, when every thing painted is drawn the
+/// same with the same picture and words and the rest of the list is padding; not when one moved, says another thing or
+/// shows another picture, nor when a thing came or went.
+/// </summary>
+TEST_CASE("menus: CLASSIC makes a drawn list again only when what's painted differs from what shows")
+{
+    constexpr size_t Padded = 5;
+    const std::vector<MCDrawn> painted = {
+        {.Kind = MCPainter::PictureKind, .X = 1, .CutWidth = 2, .CutHeight = 3, .Source = "art:logart/lsbdf07"},
+        {.Kind = MCPainter::TextKind, .X = 4, .CutWidth = 5, .CutHeight = 6, .Family = "mc-green", .Text = "COMMANDO"}};
+    std::vector<MCDrawn> shown = painted;
+    MCPainter::PadTo(shown, Padded);
+    MCPainter::Style(shown, {});
+    CHECK(MCPainter::Shows(shown, painted));
+
+    const auto changed = [&](const std::function<void(std::vector<MCDrawn>&)>& change)
+    {
+        std::vector<MCDrawn> now = painted;
+        change(now);
+        return !MCPainter::Shows(shown, now);
+    };
+
+    CHECK(changed([](std::vector<MCDrawn>& now) { now.back().Text = "RAVEN"; }));
+    CHECK(changed([](std::vector<MCDrawn>& now) { now.front().Source = "art:logart/lsbdf08"; }));
+    CHECK(changed([](std::vector<MCDrawn>& now) { ++now.front().X; }));
+    CHECK(changed([](std::vector<MCDrawn>& now) { now.push_back(now.back()); }));
+    CHECK(changed([](std::vector<MCDrawn>& now) { now.pop_back(); }));
+    CHECK(changed([](std::vector<MCDrawn>& now) { now.clear(); }));
+    CHECK(changed([](std::vector<MCDrawn>& now) { now.resize(Padded + 1, now.back()); }));
+
+    // Nothing painted over a list of padding alone (the slide, between slides), and an empty list.
+    std::vector<MCDrawn> padding;
+    MCPainter::PadTo(padding, Padded);
+    CHECK(MCPainter::Shows(padding, {}));
+    CHECK(MCPainter::Shows({}, {}));
+}
+
+/// <summary>
+/// Port-only (CLASSIC): PURCHASING and the 'MECH BAY left alone make none of their drawn lists again, frame after frame
+/// (2,200 things' styles and padding each frame, a seventh of a millisecond); the mouse over a button of the bar, and a
+/// purchase, do.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's PURCHASING and MECH BAY left alone make no drawn list again; a hover and a buy do")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t OwnedUnits = 20;
+    constexpr int32_t IdleFrames = 10;
+    // The bar's clock moves on while the frames run: those frames are run again.
+    constexpr int32_t ClockTries = 20;
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    REQUIRE(MCTestGame::StartLogistics([&saves] { saves.emplace(); }));
+    const auto settle = []
+    {
+        for (int32_t frame = 0; frame < LogisticsSettleFrames; frame++)
+        {
+            MCTestGame::RunFrame(Frame);
+        }
+
+        RunFramesFor(MostSlideWaitMs, [] { return !Sliding(); });
+    };
+
+    const auto madeBy = [](const std::function<void()>& act)
+    {
+        const uint64_t before = ClassicPages().ListsMade();
+        act();
+        return ClassicPages().ListsMade() - before;
+    };
+
+    const auto idleMakes = [&madeBy]
+    {
+        uint64_t made = 0;
+
+        for (int32_t attempt = 0; attempt < ClockTries; ++attempt)
+        {
+            const std::string clock = MCPort::StrTime();
+            MCTestGame::RunFrame(Frame);
+            made = madeBy(
+                []
+                {
+                    for (int32_t frame = 0; frame < IdleFrames; ++frame)
+                    {
+                        MCTestGame::RunFrame(Frame);
+                    }
+                });
+
+            if (clock == MCPort::StrTime())
+            {
+                break;
+            }
+        }
+
+        return made;
+    };
+
+    settle();
+    NewCampaign();
+    settle();
+    ResourcePoints = EnoughPoints;
+    MCTestGame::StockStore(StockEach);
+    MCTestGame::OwnUnits(OwnedUnits);
+    ShowPage(MCCampaignScreen::MCTab::MechBay);
+    settle();
+    CHECK_EQ(idleMakes(), uint64_t{0});
+    ShowPage(MCCampaignScreen::MCTab::Purchasing);
+    settle();
+    CHECK_EQ(idleMakes(), uint64_t{0});
+
+    // The bar's first button lit under the mouse, with its help line.
+    CHECK(madeBy(
+              []
+              {
+                  StageMove(MCClassicTokens::Campaign::ButtonLeft + MCClassicTokens::Campaign::ButtonWidth / 2,
+                            MCClassicTokens::Campaign::ButtonTop + MCClassicTokens::Campaign::ButtonHeight / 2);
+                  MCTestGame::RunFrame(Frame);
+              }) > 0);
+
+    // A vehicle bought (release 12's test's tab, drag and accept): its row and the points.
+    const int32_t points = ResourcePoints;
+    StageClick(202, 335);
+    settle();
+    DragToInventory();
+    settle();
+    CHECK(madeBy(
+              []
+              {
+                  StageClick(316, 299, true);
+                  MCTestGame::RunFrame(Frame);
+              }) > 0);
+    CHECK(ResourcePoints < points);
+    settle();
+    CHECK_EQ(idleMakes(), uint64_t{0});
+}

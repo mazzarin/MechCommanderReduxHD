@@ -249,6 +249,14 @@ template <typename T> void MCCampaignClassic::Keep(MCRmlModel& model, const char
 {
     if constexpr (std::is_same_v<T, std::vector<MCDrawn>>)
     {
+        // Drawn as it shows, as every list of a page left alone is: its padding and styles, hundreds of strings a list
+        // each frame, aren't made again.
+        if (MCPainter::Shows(value, now))
+        {
+            return;
+        }
+
+        ++_ListsMade;
         MCPainter::PadTo(now, value.size());
         MCPainter::Style(now, value);
     }
