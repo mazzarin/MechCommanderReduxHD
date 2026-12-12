@@ -2393,8 +2393,7 @@ namespace
 
         for (const std::shared_ptr<MCBaseObject>& object : ObjectList()->DefaultList())
         {
-            if (const auto mover = std::dynamic_pointer_cast<MCMover>(object);
-                mover != nullptr)
+            if (const auto mover = std::dynamic_pointer_cast<MCMover>(object); mover != nullptr)
             {
                 units.push_back(std::format("{} {}", static_cast<int32_t>(mover->ObjectClass), mover->GetIfaceName()));
             }
@@ -2664,6 +2663,9 @@ namespace
     constexpr std::string_view InnerSphereZonesPort = "28937";
     constexpr std::string_view ClanZonesPort = "28939";
     constexpr std::string_view DropShareMatchPort = "28961";
+    /// <summary>The port of the match whose other team leaves, and of the one whose guest goes back to its room.</summary>
+    constexpr std::string_view EmptyTeamMatchPort = "29421";
+    constexpr std::string_view EmptyTeamGuestPort = "29422";
     constexpr std::string_view TeammateDeployPort = "28969";
     /// <summary>The room's teams (MCRoomModel::AssignPlayer's): the first plays the Inner Sphere's side, home team 0.</summary>
     constexpr int32_t InnerSphereTeam = 1;
@@ -3095,6 +3097,114 @@ TEST_CASE_ISOLATED("game: a match's BRIEFING shows the player's share of the dro
     screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
     MCTestGame::RunFrame(FlowFrame);
     CHECK_EQ(screen.WeightFree(), std::format(MCCampaignMenu::FreeFormat, MCCampaignMenu::TonsText(share)));
+}
+
+/// <summary>
+/// A match whose other team has left by the time everyone left presses BEGIN MISSION doesn't start: every game goes back
+/// to the room in the same session, with the host's picks (its map, its teams' slots), and the chat says why.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match whose other team left in its planning goes back to the room, not into battle")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    bob.Watch(MCMPMessageType::PrepareScenario);
+    MCCampaignScreen& screen = PlanMatch(ann, EmptyTeamMatchPort, InnerSphereTeam, bob);
+    const uint32_t bobId = bob.Id();
+    const uint32_t myId = MultiPlayer()->SessionManager->MyPlayerID;
+    ann.Leave();
+    REQUIRE(MCTestGuest::SettleUntil([&screen] { return screen.OtherTeam().empty(); }));
+    MCTestGuest::Settle();
+    CHECK(MCCampaignMenu::Shown());
+    CHECK(!MultiPlayer()->BothTeamsHavePlayers());
+
+    const int32_t rooms = bob.SessionScreens();
+    MultiPlayer()->SendReadyForBattle();
+    SendCheckIn(bob, myId, MCMPMessageType::ReadyForBattle,
+                MultiPlayer()->SessionManager->GetPlayer(bobId)->PlayerNumber);
+    REQUIRE(MCTestGuest::SettleUntil([] { return MCMenuScreens::Top() == MCMenuScreens::Room(); }));
+    REQUIRE(MCTestGuest::SettleUntil([&] { return bob.SessionScreens() == rooms + 1; }));
+    MCTestGuest::Settle();
+
+    // The room as it was picked, in the same session, open to a new player; no battle asked of anyone.
+    CHECK(bob.Watched(MCMPMessageType::PrepareScenario).empty());
+    CHECK(!MultiPlayer()->PrepareScenarioReceived);
+    CHECK(!MultiPlayer()->InLogistics);
+    CHECK_EQ(MultiPlayer()->SessionManager->GetPlayers(nullptr).size(), size_t{2});
+    const MCRoomPicks picks = GlobalLog()->Room.Picks();
+    CHECK_EQ(picks.Team1[0], std::string("COMMANDER"));
+    CHECK_EQ(picks.Team1[1], std::string("BOB"));
+    CHECK(picks.Mission.contains(MatchMission));
+    CHECK(std::ranges::contains(MCChatView::Read(*GlobalLog()->Chat), std::string(MCRoomEnd::NoOpponentsText),
+                                &MCChatView::MCLine::Text));
+
+    // A new opponent joins the same session, and the match is planned and started from its room again.
+    MCTestGuest::Guest eve("EVE", MCMatchRule::Supported);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    REQUIRE(eve.Join(*manager.DirectPlay, std::format("127.0.0.1:{}", EmptyTeamMatchPort)));
+    REQUIRE(MCTestGuest::SettleUntil([&] { return MCTestGuest::RoomShows(eve.Id()); }));
+    REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, eve.Id()));
+    eve.AnswerFiles(MCMissionDataHash(GamePath(SavePath, MatchMission, ".mpk")));
+    GlobalLog()->Room.AssignPlayer(eve.Id(), ClanTeam, 0, false);
+    const MCGuiHandle<MCRoomScreen> room = RoomScreen();
+    REQUIRE(room);
+    REQUIRE(MCTestGuest::SettleUntil([&room] { return room->Seen().CanBegin; }));
+    room->PressBegin();
+    REQUIRE(MCTestGuest::SettleUntil([] { return MCCampaignMenu::Shown(); }));
+    RunWhileChanging();
+    CHECK(MultiPlayer()->BothTeamsHavePlayers());
+}
+
+/// <summary>
+/// The guest's side of it: its host's word to show the room (SwitchScreen, as the host's game sends it going back) takes
+/// it there from the planning, the match's state gone; an earlier build's host's start with nobody on the other team
+/// makes it leave the match, saying why, rather than load a battle against no one.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a guest's planning goes back to its room with its host's, and never loads a match against no one")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    MCTestGuest::Host bob;
+    REQUIRE(bob.Open(EmptyTeamGuestPort, "BOB", "BOB'S GAME"));
+    MCTestGuest::JoinFromLan(EmptyTeamGuestPort, "ANN");
+    const uint32_t ann = MultiPlayer()->SessionManager->MyPlayerID;
+    const auto plan = [&]
+    {
+        bob.SendJoinTeam(ann, ann, InnerSphereTeam, 0);
+        bob.SendLoadMission(ann, GamePath(SavePath, MatchMission, ".mpk"));
+        MCTestGuest::Settle();
+        bob.SendStart(ann, MatchMission);
+        REQUIRE(MCTestGuest::SettleUntil([] { return MCCampaignMenu::Shown(); }));
+        RunWhileChanging();
+        MultiPlayer()->InLogistics = true;
+    };
+
+    plan();
+    bob.SendRoomAgain(ann);
+    REQUIRE(MCTestGuest::SettleUntil([] { return MCMenuScreens::Top() == MCMenuScreens::Room(); }));
+    MCTestGuest::Settle();
+    CHECK(!MultiPlayer()->InLogistics);
+    CHECK(MCTestGuest::InSession());
+
+    plan();
+    REQUIRE(!MultiPlayer()->BothTeamsHavePlayers());
+    bob.SendPrepareScenario(ann);
+    REQUIRE(MCTestGuest::SettleUntil([] { return !MCTestGuest::InSession(); }));
+    MCTestGuest::Settle();
+    CHECK(Scenario() == nullptr);
+    CHECK(MCTestGuest::OnLan());
+    CHECK_EQ(MCTestGuest::DialogText(), std::string(MCRoomEnd::NoOpponentsText));
+    bob.Close();
 }
 
 namespace

@@ -1152,6 +1152,9 @@ public:
     /// <summary>The ids of the players in the other team's group, or none without the group.</summary>
     std::optional<std::vector<uint32_t>> PlayersOnEnemyTeam() const;
 
+    /// <summary>Port-only (Redux HD): whether each of the match's two teams has a player: a match needs both to start.</summary>
+    bool BothTeamsHavePlayers() const;
+
     bool IsMyTeammate(uint32_t playerID) const;
 
     /// <summary>Whether every numbered player has checked in.</summary>

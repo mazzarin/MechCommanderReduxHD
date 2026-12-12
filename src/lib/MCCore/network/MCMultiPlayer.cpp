@@ -8,6 +8,7 @@
 #include "network/MCMechHandover.h"
 #include "network/MCMultiPlayerHandlers.h"
 #include "network/MCMcoSeats.h"
+#include "network/MCRoomEnd.h"
 #include "network/MCRemove.h"
 #include "gui/MCUpdateDisplay.h"
 #include "gui/MCGuiGlobals.h"
@@ -1643,7 +1644,26 @@ void MCMultiPlayer::PrepareOnceReady()
         return;
     }
 
+    // Port fix (Redux HD): a match with nobody left on a team went on to a battle whose loading shared the drop's slots
+    // out among no players. Everyone goes back to the room.
+    if (!MCCoopIds::Played() && !BothTeamsHavePlayers())
+    {
+        if (!MCRoomEnd::PlanningBackToRoom())
+        {
+            LeaveUnloadedMatch(MCRoomEnd::NoOpponentsText);
+        }
+
+        return;
+    }
+
     SendPrepareScenario();
+}
+
+bool MCMultiPlayer::BothTeamsHavePlayers() const
+{
+    const std::optional<std::vector<uint32_t>> home = PlayersOnHomeTeam();
+    const std::optional<std::vector<uint32_t>> enemy = PlayersOnEnemyTeam();
+    return home.has_value() && !home->empty() && enemy.has_value() && !enemy->empty();
 }
 
 bool MCMultiPlayer::AllPlayersCheckedIn()

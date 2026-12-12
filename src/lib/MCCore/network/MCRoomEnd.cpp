@@ -1719,6 +1719,42 @@ auto MCRoomEnd::LeaveRoomSaying(std::string_view line) -> bool
     return true;
 }
 
+auto MCRoomEnd::PlanningBackToRoom() -> bool
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    const MCGames games = GamesOf();
+
+    if (game == nullptr || !game->IsHost || GlobalLog() == nullptr || !GlobalLog()->Room.Made() ||
+        (games != MCGames::Lan && games != MCGames::Internet))
+    {
+        return false;
+    }
+
+    SDL_Log("Room end: nobody is left on one of the match's teams; back to the room");
+    const MCRoomPicks picks = GlobalLog()->Room.Picks();
+    MatchRoom.reset();
+    MCRematch::Forget();
+    MCMcoSeats::MatchOver();
+    game->ResetForNewGame();
+
+    if (!game->SessionManager->ReopenSession())
+    {
+        SDL_Log("Room end: the session couldn't take joins again");
+    }
+
+    DropMessage(*GlobalLog());
+    MCScreenFlow::Land(MCMenuScreens::RoomStack());
+    // Its set-up tells the guests to show the room (MCRoomModel::Activate).
+    MCMenuScreens::OpenRoom("room again");
+    // The map gave its starting values to the host's options already (as a rematch's).
+    game->MapOptionsFrom = picks.Mission;
+    GlobalLog()->Room.TakePicks(picks);
+    game->HandleOwnMessages = true;
+    game->SendChat(0, std::string(NoOpponentsText), MCChatKind::Notice);
+    game->HandleOwnMessages = false;
+    return true;
+}
+
 auto MCRoomEnd::MatchStarts() -> void
 {
     MatchRoom = RoomNow();

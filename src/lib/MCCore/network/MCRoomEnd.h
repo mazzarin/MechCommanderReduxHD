@@ -168,6 +168,17 @@ namespace MCRoomEnd
     /// <returns>Whether it left; false: not a room the menus opened, so the original's way is the caller's.</returns>
     bool LeaveRoomSaying(std::string_view line);
 
+    /// <summary>What every game's chat says as a match whose other team has left goes back to its room.</summary>
+    inline constexpr std::string_view NoOpponentsText = "There's nobody left on the other team.";
+
+    /// <summary>
+    /// Port-only (Redux HD): the host's match goes back from its planning to its room, in the same session, for every
+    /// player (nobody is left on one of its teams, so it can't start): the session takes joins again, each guest's game is
+    /// told to show the room (SwitchScreen, as any build takes it), and the host's picks stand. The chat says why.
+    /// </summary>
+    /// <returns>Whether it did; false: not a room the menus opened, or not its host's game.</returns>
+    bool PlanningBackToRoom();
+
     /// <summary>
     /// The match starts (host and guest, as the match's state is published): the room it is played from, and the host's
     /// picks, which a rematch takes again.

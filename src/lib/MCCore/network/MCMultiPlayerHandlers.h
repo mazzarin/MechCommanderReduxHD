@@ -171,7 +171,7 @@ void HandleLocalPlayerRemoved();
 /// does, saying so (a host's room ends with it, not handed on mid-start); outside the menus' rooms, the original's way
 /// (the main menu, saying so; its OK ends a launcher's game).
 /// </summary>
-void LeaveUnloadedMatch();
+void LeaveUnloadedMatch(std::string_view why = {});
 
 /// <summary>
 /// Port-only (Redux HD): a session lost while the scenario started up (MCMultiPlayer::SessionLostHeld), taken as

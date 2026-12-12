@@ -466,6 +466,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A host that drops out of a match just as the battle updates' numbers come round from 65,535 to 0
   (about every 44 minutes with 256 units) no longer leaves another player's units standing still for the rest of it: a
   game that missed the old host's last update takes the new host's (OB-274).
+- **Redux HD.** A match whose other team has left in its planning no longer starts a battle against no one, whose
+  loading divided by its players. When everyone left presses BEGIN MISSION, they go back to the room, the host's picks
+  kept.
 
 ### Graphics and Text
 

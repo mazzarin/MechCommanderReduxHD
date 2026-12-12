@@ -513,6 +513,14 @@ void HandleAppSwitchScreen(uint32_t, std::span<const uint8_t> msg)
 {
     if (ReadLinkupMessage<MCMPTwoLongMessage>(msg).Value1 == 1 && GlobalLog() != nullptr)
     {
+        // Port-only (Redux HD): the host's match has gone back from its planning to its room
+        // (MCRoomEnd::PlanningBackToRoom): the match's state goes first, as the host's did.
+        if (MCMultiPlayer& game = Game(); game.InLogistics && !game.InMission)
+        {
+            game.ResetForNewGame();
+            MCScreenFlow::Land(MCMenuScreens::RoomStack());
+        }
+
         // Port-only (SPEC-menus.md's stage 2): set up at once, shown through the flow, with the one fade.
         MCMenuScreens::OpenRoom("room");
     }
@@ -2085,10 +2093,10 @@ namespace
     }
 }
 
-void LeaveUnloadedMatch()
+void LeaveUnloadedMatch(std::string_view why)
 {
     MCMultiPlayer& game = Game();
-    const std::string_view line = game.IsHost ? UnloadedMissionText : UnloadedHostMissionText;
+    const std::string_view line = !why.empty() ? why : game.IsHost ? UnloadedMissionText : UnloadedHostMissionText;
     SDL_Log("MCMultiPlayer: the match's mission wouldn't load; leaving its room");
     // A host's room ends with it: no guest takes over a start whose mission its host couldn't load.
     game.SessionManager->HandsOn = false;

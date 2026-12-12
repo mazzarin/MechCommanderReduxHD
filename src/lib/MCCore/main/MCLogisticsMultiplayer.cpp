@@ -34,6 +34,7 @@
 #include "network/MCMapUnits.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayerHandlers.h"
+#include "network/MCRoomEnd.h"
 #include "object/MCForces.h"
 #include "object/MCMasterComponent.h"
 #include "object/MCMoverGroup.h"
@@ -1065,6 +1066,15 @@ auto MCLogistics::HandlePrepareScenarioMessage() -> bool
         return false;
     }
 
+    // Port fix (Redux HD): an earlier build's host starts a match with nobody left on a team (this one's goes back to the
+    // room, MCMultiPlayer::PrepareOnceReady), whose start file shares the drop's slots out among no players.
+    if (!MCCoopIds::Played() && !MultiPlayer()->BothTeamsHavePlayers())
+    {
+        SDL_Log("MCLogistics: a match's start with nobody on one of its teams: this game leaves it");
+        LeaveUnloadedMatch(MCRoomEnd::NoOpponentsText);
+        return false;
+    }
+
     // Port-only (the r16 review): a co-op campaign's start file written here first, from the briefing, so a game whose
     // disk doesn't take it (its units' profiles) leaves the match, as one whose mission wouldn't load does, before it
     // would play a battle the other games don't. The load writes it again (MCMission::LoadScenario).
@@ -1196,10 +1206,10 @@ auto MCLogistics::PrepareMultiplayerScenario(std::string_view scenarioName, std:
     const int32_t controlType = PlayersControlType();
     const uint32_t numHome = static_cast<uint32_t>(MultiPlayer()->PlayersOnHomeTeam()->size());
     const uint32_t numEnemy = static_cast<uint32_t>(MultiPlayer()->PlayersOnEnemyTeam()->size());
-    Assert(numEnemy != 0, numEnemy, " No Enemy Team ");
-    Assert(numHome != 0, numHome, " No Home Team ");
-    const int32_t homeSlotsPerPlayer = static_cast<int32_t>(NumDropSlots) / static_cast<int32_t>(numHome);
-    const int32_t enemySlotsPerPlayer = static_cast<int32_t>(NumDropSlots) / static_cast<int32_t>(numEnemy);
+    // Port fix: a team whose last player left as the load began shares its slots as one player's would (the original
+    // asserted, then divided by none); a match with no player on a team doesn't start (PrepareOnceReady).
+    const int32_t homeSlotsPerPlayer = static_cast<int32_t>(NumDropSlots / std::max(numHome, 1u));
+    const int32_t enemySlotsPerPlayer = static_cast<int32_t>(NumDropSlots / std::max(numEnemy, 1u));
     // Each part's commander, by part number (ended by 0xff); both sides' slots, part numbers from 1.
     std::vector<int32_t> partCommanders(NumDropSlots * 2 + 2, 0);
     int32_t partNumber = 1;
