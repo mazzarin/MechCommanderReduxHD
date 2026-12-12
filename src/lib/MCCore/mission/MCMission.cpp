@@ -1233,14 +1233,15 @@ auto MCMission::LoadScenario(std::string_view name) -> void
 
     if (GlobalGameSegment == 0)
     {
-        GlobalLog()->PrepareScenario(scenarioName, "bridge");
-
-        // Port-only (SPEC-menus.md's RETRY): the drop kept as the start file just written gives the force back, for a
-        // loss's RETRY.
+        // Port-only (SPEC-menus.md's RETRY): the drop kept by its units, as the start file gives the force back, for a
+        // loss's RETRY. Before the start: the mission's own units on the player's side then join the force's lists at
+        // the front (PrepareScenario's Raven system), and a slot's number would tell one of those.
         if (MultiPlayer() == nullptr)
         {
             MCDeploy::Keep(CurrentScenario);
         }
+
+        GlobalLog()->PrepareScenario(scenarioName, "bridge");
     }
 
     if (Logistics != nullptr)

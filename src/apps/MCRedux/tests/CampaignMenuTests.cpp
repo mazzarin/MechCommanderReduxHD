@@ -80,6 +80,9 @@
 #include <RmlUi/Core/ElementText.h>
 #include <RmlUi/Core/ElementUtilities.h>
 #include "object/MCMasterComponent.h"
+#include "object/MCMover.h"
+#include "object/MCObjectQueue.h"
+#include "object/MCObjectSystem.h"
 #include "logistics/MCMenuDialog.h"
 #include "main/MCLogisticsShared.h"
 
@@ -2379,6 +2382,139 @@ TEST_CASE_ISOLATED("game: a lost mission's RETRY drops the same force straight b
     CHECK_EQ(GlobalLog()->CurrentMission, ThreeGroups);
     CHECK_EQ(CampaignNow(), campaignAgain);
     CHECK(std::ranges::all_of(DropNow(), [](const std::string& unit) { return unit == "-"; }));
+}
+
+namespace
+{
+    /// <summary>The battle's units, every side's: each one's kind and name, sorted.</summary>
+    std::vector<std::string> BattleUnitsNow()
+    {
+        std::vector<std::string> units;
+
+        for (const std::shared_ptr<MCBaseObject>& object : ObjectList()->DefaultList())
+        {
+            if (const auto mover = std::dynamic_pointer_cast<MCMover>(object);
+                mover != nullptr)
+            {
+                units.push_back(std::format("{} {}", static_cast<int32_t>(mover->ObjectClass), mover->GetIfaceName()));
+            }
+        }
+
+        std::ranges::sort(units);
+        return units;
+    }
+
+    /// <summary>
+    /// Campaign mission <paramref name="mission"/> started with the first of READY AREA's units that fit its drop, up to
+    /// <paramref name="units"/>, the store's vehicles among them; lost, then RETRY pressed: in the mission again with no
+    /// briefing on the way, the same units in the same slots, the battle's the same.
+    /// </summary>
+    void CheckRetryOf(int32_t mission, size_t units, std::string_view save)
+    {
+        NewCampaign();
+        RunWhileChanging();
+        SaveAtAndLoad(mission, save);
+        MCLogistics& logistics = *GlobalLog();
+        REQUIRE(logistics.PurVehicleList != nullptr);
+
+        for (const std::shared_ptr<MCPurVehicle>& sold : logistics.PurVehicleList->Vehicles)
+        {
+            const std::shared_ptr<MCLogVehicle> vehicle =
+                logistics.VehicleList->AddVehicle(sold->Data->FileName, false, true, true);
+            REQUIRE(vehicle != nullptr);
+            vehicle->Assigned = true;
+        }
+
+        logistics.ReorderVehicles();
+        size_t placed = 0;
+
+        for (const std::shared_ptr<MCLogPart>& part : MCDeploy::ReadyUnits())
+        {
+            if (placed == units || !MCDeploy::Fits(*part))
+            {
+                continue;
+            }
+
+            REQUIRE(MCDeploy::Lift(*part) == MCDeploy::MCRefusal::None);
+            REQUIRE(MCDeploy::Place(*part, placed) == MCDeploy::MCRefusal::None);
+            placed++;
+        }
+
+        REQUIRE_EQ(placed, units);
+        const std::vector<std::string> drop = DropNow();
+        const auto untilPlaying = [](const std::function<void()>& watch)
+        {
+            for (int32_t frame = 0; frame < MostFramesToResults * 10 && !Playing(); frame++)
+            {
+                MCTestGame::RunFrame(FlowFrame);
+                watch();
+            }
+
+            REQUIRE(Playing());
+        };
+
+        MCCampaignScreen& screen = Shown();
+        screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
+        MCTestGame::RunFrame(FlowFrame);
+        REQUIRE(screen.CanBegin());
+        ClickOn(ElementOf(screen, "begin"));
+        untilPlaying([] {});
+        const std::vector<std::string> battle = BattleUnitsNow();
+
+        CHECK(LoseToResults().RetryShown());
+        MCTestGame::RunFrame(FlowFrame);
+        MCScreenInput::RealKey(SDL_SCANCODE_LEFT);
+        MCTestGame::RunFrame(FlowFrame);
+        MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+        std::vector<std::string> dropAgain;
+        bool briefingSeen = false;
+        untilPlaying(
+            [&]
+            {
+                briefingSeen = briefingSeen || (MCCampaignMenu::Shown() && !MCScreenChange::Dark());
+                REQUIRE(!briefingSeen);
+
+                if (GlobalLog() != nullptr && MCLoadingMenu::Shown())
+                {
+                    dropAgain = DropNow();
+                }
+            });
+        CHECK_EQ(Mission()->CurrentScenario, mission);
+        CHECK(dropAgain == drop);
+        CHECK(BattleUnitsNow() == battle);
+    }
+}
+
+/// <summary>
+/// A mission with units of its own on the player's side (1-3's 'Mech; 4-1's 'Mech and vehicle) is retried as any other.
+/// They join the force's lists at the front as the mission starts, and the drop was kept after that: a slot's number then
+/// told the mission's unit, which the start file leaves out, so RETRY found no such unit and showed the briefing (the
+/// user's, 12 Dec, Darkest Hours' third mission).
+/// </summary>
+TEST_CASE_ISOLATED("game: RETRY drops the same force again into a mission that has a 'Mech of its own")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    CheckRetryOf(2, 2, "n12dretry13");
+}
+
+TEST_CASE_ISOLATED("game: RETRY drops the same force again into a mission that has a 'Mech and a vehicle of its own")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    CheckRetryOf(18, 1, "n12dretry41");
 }
 
 /// <summary>
