@@ -2803,7 +2803,8 @@ TEST_CASE_ISOLATED("game: a co-op host switches looks as a guest's buys come, th
         CHECK_EQ(room.Order(IronsideSeat, {.Op = MCCoopOp::BuyParts, .Index = part}).Answer, MCCoopAnswer::Done);
         // (The host's screens look again at the shop it bought from: a Buy window open on it, the rows.)
         CHECK(MCPlanningActions::Replaced() > replaced);
-        REQUIRE_EQ(screen.Classic().has_value(), !classic);
+        // (The look switches on the next frame: the answer can be in before one has run.)
+        REQUIRE(SettleUntil([&screen, classic] { return screen.Classic().has_value() != classic; }));
         static_cast<void>(MCCoopOrders::BuyParts(part, 1));
         Settle();
         CHECK_EQ(inStore().Count, Stocked - 2 * (round + 1));
