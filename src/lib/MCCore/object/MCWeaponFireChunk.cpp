@@ -93,6 +93,14 @@ auto MCWeaponFireChunk::BuildMoverTarget(MCBigGameObject& target, int32_t weapon
     NumMissiles = static_cast<int8_t>(missiles);
     NumAntiMissileShots = static_cast<int8_t>(antiMissileShots);
     HitLocation = static_cast<int8_t>(location);
+
+    // Port fix: a flight shot down whole lands nowhere, but a guest's game passes over a shot at a vehicle with no
+    // location of it (IsHitLocation), its round never spent there: told as its first, which nothing lands on.
+    if (missiles > 0 && missilesPastAMS == 0 && !static_cast<MCMover&>(target).IsHitLocation(location))
+    {
+        HitLocation = 0;
+    }
+
     Assert(rosterIndex >= 0 && rosterIndex < MultiPlayer()->NumMovers, rosterIndex,
            " WeaponFireChunk.buildMoverTarget: bad targetId ");
     Assert(WeaponIndex < 0x20, WeaponIndex, " WeaponFireChunk.buildMoverTarget: bad weaponIndex ");
