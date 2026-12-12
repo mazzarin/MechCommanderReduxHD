@@ -20,7 +20,7 @@ namespace
     static_assert(ThirdSeat == static_cast<int>(MCCoopMostSeats), "a seat button for every seat a campaign has");
     /// <summary>What the tests read a seat's and a button's line as.</summary>
     constexpr std::string_view SeenSeatFormat = "{} | {} | {} | {}";
-    constexpr std::string_view SeenButtonFormat = "{}: Seat {}";
+    constexpr std::string_view SeenButtonFormat = "{}: {}";
     constexpr std::string_view HostWord = "Host";
     constexpr std::string_view OpenWord = "Open";
 
@@ -74,7 +74,8 @@ void MCCoopRoomView::Bind(MCRmlModel& model)
                std::pair{"name", &MCWaiterRow::Name}, std::pair{"colour", &MCWaiterRow::Colour},
                std::pair{"me", &MCWaiterRow::Me}, std::pair{"removable", &MCWaiterRow::Removable},
                std::pair{"to1", &MCWaiterRow::To1}, std::pair{"to2", &MCWaiterRow::To2},
-               std::pair{"to3", &MCWaiterRow::To3});
+               std::pair{"to3", &MCWaiterRow::To3}, std::pair{"word1", &MCWaiterRow::Word1},
+               std::pair{"word2", &MCWaiterRow::Word2}, std::pair{"word3", &MCWaiterRow::Word3});
     model.Value("coop_title", _Title);
     model.Value("coop_where", _Where);
     model.Value("coop_copy", _Copy);
@@ -144,7 +145,10 @@ void MCCoopRoomView::Show(MCRmlModel& model, MCOptionalRef<Rml::ElementDocument>
                         .Name = waiter.Name,
                         .Colour = waiter.Colour,
                         .Me = waiter.Me,
-                        .Removable = _Hosting && !waiter.Me};
+                        .Removable = _Hosting && !waiter.Me,
+                        .Word1 = _Model.SeatLabel(waiter.Player, FirstSeat),
+                        .Word2 = _Model.SeatLabel(waiter.Player, SecondSeat),
+                        .Word3 = _Model.SeatLabel(waiter.Player, ThirdSeat)};
         SetButtons(row, waiter.Seats);
         waiting.push_back(std::move(row));
     }
@@ -175,6 +179,12 @@ void MCCoopRoomView::Show(MCRmlModel& model, MCOptionalRef<Rml::ElementDocument>
 
 bool MCCoopRoomView::PressSeat(uint32_t player, int number)
 {
+    if (std::optional<MCRmlDialog::MCSay> question = _Model.ReplaceQuestion(player, number); question.has_value())
+    {
+        MCRmlDialogs::Show(std::move(*question));
+        return true;
+    }
+
     return _Model.Seat(player, number);
 }
 
@@ -199,7 +209,8 @@ MCCoopRoomView::MCSeen MCCoopRoomView::Seen() const
 
         for (const int number : ButtonsOf(seat))
         {
-            seen.Buttons.push_back(std::format(SeenButtonFormat, seat.Name, number));
+            seen.Buttons.push_back(
+                std::format(SeenButtonFormat, seat.Name, _Model.SeatLabel(static_cast<uint32_t>(seat.Player), number)));
         }
     }
 
@@ -209,7 +220,10 @@ MCCoopRoomView::MCSeen MCCoopRoomView::Seen() const
 
         for (const int number : ButtonsOf(waiter))
         {
-            seen.Buttons.push_back(std::format(SeenButtonFormat, waiter.Name, number));
+            const std::string& word = number == FirstSeat    ? waiter.Word1
+                                      : number == SecondSeat ? waiter.Word2
+                                                             : waiter.Word3;
+            seen.Buttons.push_back(std::format(SeenButtonFormat, waiter.Name, word));
         }
     }
 

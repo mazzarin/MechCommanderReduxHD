@@ -44,10 +44,10 @@ namespace
 
     /// <summary>
     /// Port-only (Redux HD): what marks a co-op seat's unit after a deploy message's items (MCDeployForce::SeatUnit), and
-    /// the bytes it takes with the unit's place.
+    /// the bytes it takes with the unit's number.
     /// </summary>
     constexpr uint8_t SeatUnitMark = 0xc5;
-    constexpr size_t SeatUnitBytes = 2;
+    constexpr size_t SeatUnitBytes = 1 + sizeof(uint32_t);
 
     /// <summary>
     /// Port-only (Redux HD): a co-op 'Mech's MechWarrior after a deploy message's items (MCDeployForce::Pilot): a mark,
@@ -138,7 +138,7 @@ auto PackDeployForce(const MCDeployForce& force) -> std::vector<uint8_t>
     if (force.SeatUnit.has_value())
     {
         bytes[itemsEnd] = SeatUnitMark;
-        bytes[itemsEnd + 1] = *force.SeatUnit;
+        std::memcpy(&bytes[itemsEnd + 1], &*force.SeatUnit, sizeof(uint32_t));
     }
 
     if (force.Pilot.has_value())
@@ -192,7 +192,9 @@ auto UnpackDeployForce(std::span<const uint8_t> message) -> std::optional<MCDepl
 
     if (seatUnit)
     {
-        force.SeatUnit = rest[1];
+        uint32_t number = 0;
+        std::memcpy(&number, &rest[1], sizeof(number));
+        force.SeatUnit = number;
     }
 
     if (pilot)

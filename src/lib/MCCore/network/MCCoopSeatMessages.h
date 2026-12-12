@@ -169,8 +169,14 @@ struct MCCoopImageHead
     uint32_t Revision = 0;
     /// <summary>A seat state's: the guest's order it answers (0: none), and how.</summary>
     uint16_t Order = 0;
+    /// <summary>A seat state's seat; a save's, the seat of the player it's sent (0 with none, and Next 0).</summary>
     uint8_t Seat = 0;
     MCCoopAnswer Answer = MCCoopAnswer::None;
+    /// <summary>
+    /// The number that seat gives next (MCLogistics::NextSeatNumber), past those a refused purchase used up, which the
+    /// image (the last save's) may not count yet.
+    /// </summary>
+    uint32_t Next = 0;
 
     bool operator==(const MCCoopImageHead&) const = default;
 };
@@ -283,13 +289,28 @@ enum class MCCoopOp : uint8_t
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): no operation, a guest's word that it has taken the
     /// host's save whose serial is Name (in digits): the host starts the planning, and a mission, only once each guest
-    /// has. Not answered; its Number counts for nothing.
+    /// has. Not answered; its Number counts for nothing. Its Value says what became of the guest's copy of the campaign
+    /// (MCCoopCopyKept): 0, the save is its copy now, or is held back on purpose before the planning (the guest's own
+    /// line of the campaign stays its copy); 1, taken but not kept, its disk not having taken it. The host waits for
+    /// either alike. (A game from before the 1 says 0 whatever its disk did.)
     /// </summary>
     SaveTaken = 22,
 };
 
 /// <summary>Port-only (Redux HD): how many operations there are (one past the last's value).</summary>
 inline constexpr uint8_t MCCoopOps = static_cast<uint8_t>(MCCoopOp::SaveTaken) + 1;
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): what became of a guest's copy of the campaign
+/// when it took the host's save (MCCoopOp::SaveTaken's Value). Sent as its number (MCCoopOp).
+/// </summary>
+enum class MCCoopCopyKept : int16_t
+{
+    /// <summary>The save is its copy, or is held back on purpose: the guest's own line stays its copy until the planning.</summary>
+    KeptOrHeldBack = 0,
+    /// <summary>Taken but not kept: its disk didn't take it. The next save is tried as any.</summary>
+    NotKept = 1,
+};
 
 /// <summary>Port-only (Redux HD): the kind of unit an order names. Sent as its number (MCCoopOp).</summary>
 enum class MCCoopUnitKind : uint8_t
@@ -312,9 +333,23 @@ struct MCCoopOrder
     uint16_t Number = 0;
     MCCoopOp Op = MCCoopOp::BuyMechs;
     MCCoopUnitKind Kind = MCCoopUnitKind::Mech;
+    /// <summary>
+    /// What a purchase or a part's order names in its list (the store's row, a master component), and another thing (a
+    /// variant, a knob). A seat's own thing is named by <see cref="Unit"/>: its row here is where the guest saw it.
+    /// </summary>
     int16_t Index = 0;
     int16_t Other = 0;
     int16_t Count = 1;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Planning orders"): the seat it's made on (its sender's then: refused
+    /// once the sender sits in another), the number there of the 'Mech, vehicle or MechWarrior it works on (Index's) and
+    /// of the 'Mech boarded (Other's), and the first number a purchase's things take, the seat's next; each 0 for none.
+    /// MCCoopOrders::Numbered fills them in.
+    /// </summary>
+    uint8_t Seat = 0;
+    uint32_t Unit = 0;
+    uint32_t OtherUnit = 0;
+    uint32_t First = 0;
     /// <summary>The name of the thing as the guest sees it (a unit's or variant's file, a pilot's callsign), checked.</summary>
     std::string Name;
     /// <summary>

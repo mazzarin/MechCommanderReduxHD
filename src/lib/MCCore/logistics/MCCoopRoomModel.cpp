@@ -5,6 +5,7 @@
 #include "logistics/MCCoopRoom.h"
 #include "logistics/MCCoopRows.h"
 #include "logistics/MCCoopSession.h"
+#include "logistics/MCLogChat.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMissionNames.h"
 #include "logistics/MCSaves.h"
@@ -25,6 +26,18 @@ namespace
     /// <summary>A seat whose player is away, by their name; the campaign's next new seat.</summary>
     constexpr std::string_view AbsentSeatFormat = "{}'s seat";
     constexpr std::string_view NewSeatWord = "New seat";
+    /// <summary>The host's seat buttons' words: a seat by its number; an absent player's, by whom it replaces.</summary>
+    constexpr std::string_view SeatFormat = "Seat {}";
+    constexpr std::string_view ReplaceFormat = "Replace {}";
+    /// <summary>
+    /// What replacing an absent player asks: them and the newcomer, what they lose, its answers; and what the host's
+    /// chat says when the absent player came back before the host agreed.
+    /// </summary>
+    constexpr std::string_view ReplaceQuestionFormat = "Replace {} with {}?";
+    constexpr std::string_view LosesFormat = "{} loses their company for good.";
+    constexpr std::string_view ReplaceWord = "Replace";
+    constexpr std::string_view CancelWord = "Cancel";
+    constexpr std::string_view BackFormat = "{} is back and keeps their seat.";
     /// <summary>Where the mission is: the campaign's name, its operation's and the mission's number in it.</summary>
     constexpr std::string_view WhereFormat = "{} · {}, Mission {}";
     /// <summary>Whose copy the room plays, and when it was saved ("today at 21:52", "on 5 Dec at 22:10").</summary>
@@ -50,6 +63,31 @@ namespace
         const auto found = std::ranges::find_if(table.Rows, [player](const MCCoopSeatRow& row)
                                                 { return row.Present && row.Player == player; });
         return found != table.Rows.end() ? &*found : nullptr;
+    }
+
+    /// <summary>
+    /// The host agreed to replace the absent player <paramref name="absent"/>, whose key is <paramref name="key"/>, with
+    /// player <paramref name="player"/> in seat <paramref name="seat"/> (its index): done only while that still holds.
+    /// </summary>
+    void ReplaceAgreed(uint32_t player, size_t seat, const std::string& absent, const std::string& key)
+    {
+        if (MCCoopSession::SeatPlayer(player, seat, key))
+        {
+            return;
+        }
+
+        // Refused, and logged. The absent player back is said; what else changed (the newcomer gone, a save the disk
+        // didn't take) the room shows or the chat has said.
+        const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
+        const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+        const bool back =
+            session.has_value() && std::ranges::any_of(session->get().Campaign.Seats, [&key](const MCCoopSeat& held)
+                                                       { return held.Present && held.Key == key; });
+
+        if (back && logistics != nullptr && logistics->Chat != nullptr)
+        {
+            logistics->Chat->AddLine(std::format(BackFormat, absent));
+        }
     }
 }
 
@@ -149,6 +187,7 @@ void MCCoopRoomModel::Read()
         else
         {
             seat.Open = true;
+            seat.Absent = row.Name;
             seat.Name = std::format(AbsentSeatFormat, row.Name);
             open.push_back(seat.Number);
         }
@@ -239,6 +278,51 @@ void MCCoopRoomModel::Read()
                                                        : std::string();
 }
 
+MCOptionalRef<const MCCoopRoomSeat> MCCoopRoomModel::Replaced(uint32_t player, int number) const
+{
+    const auto waiting = std::ranges::find(_Waiting, player, &MCCoopRoomWaiter::Player);
+    const auto seat = std::ranges::find(_Seats, number, &MCCoopRoomSeat::Number);
+
+    // A seated player's move leaves the absent one the company it had: only a player not in a seat replaces them.
+    if (waiting == _Waiting.end() || seat == _Seats.end() || !seat->Open || seat->New ||
+        !std::ranges::contains(waiting->Seats, number))
+    {
+        return std::nullopt;
+    }
+
+    return *seat;
+}
+
+std::string MCCoopRoomModel::SeatLabel(uint32_t player, int number) const
+{
+    const MCOptionalRef<const MCCoopRoomSeat> replaced = Replaced(player, number);
+    return replaced.has_value() ? std::format(ReplaceFormat, replaced->get().Absent) : std::format(SeatFormat, number);
+}
+
+std::optional<MCRmlDialog::MCSay> MCCoopRoomModel::ReplaceQuestion(uint32_t player, int number) const
+{
+    const MCOptionalRef<const MCCoopRoomSeat> replaced = Replaced(player, number);
+    const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
+    const auto seat = static_cast<size_t>(number - 1);
+
+    if (!replaced.has_value() || !session.has_value() || seat >= session->get().Campaign.Seats.size())
+    {
+        return std::nullopt;
+    }
+
+    // The absent player's key, not the seat's number or their name, says later whether the seat is still theirs.
+    const std::string& absent = replaced->get().Absent;
+    const auto waiting = std::ranges::find(_Waiting, player, &MCCoopRoomWaiter::Player);
+    const std::string key = session->get().Campaign.Seats[seat].Key;
+    return MCRmlDialog::MCSay{.Eyebrow = GlobalLog()->Room.Name(),
+                              .Heading = std::format(ReplaceQuestionFormat, absent, waiting->Name),
+                              .Text = std::format(LosesFormat, absent),
+                              .Main = std::string(ReplaceWord),
+                              .Other = std::string(CancelWord),
+                              .OnMain = [player, seat, absent, key] { ReplaceAgreed(player, seat, absent, key); },
+                              .Leaves = true};
+}
+
 bool MCCoopRoomModel::Seat(uint32_t player, int number)
 {
     const auto offered = [number](const std::vector<int>& seats) { return std::ranges::contains(seats, number); };
@@ -250,6 +334,13 @@ bool MCCoopRoomModel::Seat(uint32_t player, int number)
     if (!_Hosting || !offers)
     {
         SDL_Log("Co-op room: seat %d isn't offered to player %u here", number, player);
+        return false;
+    }
+
+    if (const MCOptionalRef<const MCCoopRoomSeat> replaced = Replaced(player, number); replaced.has_value())
+    {
+        SDL_Log("Co-op room: player %u isn't put in seat %d unasked: it would replace %s for good", player, number,
+                replaced->get().Absent.c_str());
         return false;
     }
 

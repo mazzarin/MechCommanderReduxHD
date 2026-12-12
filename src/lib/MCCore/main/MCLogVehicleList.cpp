@@ -101,6 +101,7 @@ auto MCLogVehicleList::AddVehicle(MCFitIniFile& file, bool required, bool sorted
     vehicle->Assigned = file.Read<bool>("Assigned").value_or(false);
     vehicle->Deployed = file.Read<bool>("Deployed").value_or(false);
     vehicle->Required = file.Read<bool>("Required").value_or(false);
+    vehicle->SeatNumber = file.Read<uint32_t>(MCLogistics::SeatNumberEntry).value_or(0);
     vehicle->DescIndex = -1;
     ReadEntry(file, "DescIndex", vehicle->DescIndex);
     vehicle->LoadDescription(vehicle->DescIndex);

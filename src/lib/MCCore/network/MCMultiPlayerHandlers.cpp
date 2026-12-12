@@ -1582,7 +1582,8 @@ void HandleAppCoopSave(uint32_t fromID, std::span<const uint8_t> msg)
 {
     std::optional<MCCoopImagePiece> piece = MCReadCoopImage(msg);
 
-    if (!piece.has_value() || piece->Head.Revision != 0 || piece->Head.Order != 0 || piece->Head.Seat != 0 ||
+    // (Its Seat and Next are its player's seat's: MCCoopSession::SendSave.)
+    if (!piece.has_value() || piece->Head.Revision != 0 || piece->Head.Order != 0 ||
         piece->Head.Answer != MCCoopAnswer::None)
     {
         Dropped("a malformed piece of a co-op save", fromID);

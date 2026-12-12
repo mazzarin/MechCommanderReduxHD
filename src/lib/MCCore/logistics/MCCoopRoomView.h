@@ -5,8 +5,8 @@
 // absent player's seat or the new one sunk and OPEN, then NOT IN A SEAT; in the map's place the mission (its picture,
 // name, where it is, whose copy, its briefing's orders; the host's CHANGE under them, opening CHOOSE CAMPAIGN) and OPTIONS
 // with DIFFICULTY in the match options'; the guest's foot line ("Waiting for Fox to begin planning", or "to seat you").
-// The host's seat buttons (SEAT 1 to SEAT 3) show on a player's card under the pointer or with the keys, as a match
-// room's TEAM 1 and TEAM 2 do.
+// The host's seat buttons (SEAT 1 to SEAT 3; REPLACE KESTREL for an absent player's seat offered to a player not in one,
+// which asks first) show on a player's card under the pointer or with the keys, as a match room's TEAM 1 and TEAM 2 do.
 
 #include "logistics/MCChooseMapWindow.h"
 #include "logistics/MCCoopRoomModel.h"
@@ -30,7 +30,7 @@ public:
         std::vector<std::string> Seats;
         /// <summary>NOT IN A SEAT's players, by name.</summary>
         std::vector<std::string> Waiting;
-        /// <summary>The host's seat buttons, each as "<name>: Seat <n>".</summary>
+        /// <summary>The host's seat buttons, each as "<name>: <its words>" ("Fox: Seat 2", "Talon: Replace Kestrel").</summary>
         std::vector<std::string> Buttons;
         std::string Title;
         std::string Where;
@@ -56,7 +56,10 @@ public:
     /// <summary>The room's eyebrow for a co-op room at <paramref name="place"/> ("LAN"): "LAN · Co-op".</summary>
     static std::string Eyebrow(std::string_view place);
 
-    /// <summary>The host's seat button: player <paramref name="player"/> to seat <paramref name="number"/> (the model's Seat).</summary>
+    /// <summary>
+    /// The host's seat button: player <paramref name="player"/> to seat <paramref name="number"/> (the model's Seat), or
+    /// the question it asks first said over the room (the model's ReplaceQuestion). Whether it was done, or asked.
+    /// </summary>
     bool PressSeat(uint32_t player, int number);
 
     MCSeen Seen() const;
@@ -96,6 +99,10 @@ private:
         bool To1 = false;
         bool To2 = false;
         bool To3 = false;
+        /// <summary>The seat buttons' words (the model's SeatLabel), each with its flag.</summary>
+        std::string Word1;
+        std::string Word2;
+        std::string Word3;
 
         bool operator==(const MCWaiterRow&) const = default;
     };

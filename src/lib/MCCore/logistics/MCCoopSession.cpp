@@ -229,6 +229,29 @@ namespace
         }
     }
 
+    /// <summary>The damage each 'Mech of a seat arrived with (MCLogMech::Arrived), by its number there.</summary>
+    using MCSeatArrivals = std::map<uint32_t, MCLogMech::ArrivalState>;
+
+    /// <summary>Each 'Mech of <paramref name="company"/>, the force's and the spares, given to <paramref name="each"/>.</summary>
+    void EachMech(const MCCoopCompany& company, const std::function<void(MCLogMech&)>& each)
+    {
+        for (const MCLogMechList* list : {company.ForceMechList.get(), company.MechList.get()})
+        {
+            for (size_t row = 0; list != nullptr && row < list->Mechs.size(); row++)
+            {
+                each(*list->Mechs[row]);
+            }
+        }
+    }
+
+    /// <summary>What the 'Mechs of <paramref name="company"/> arrived with.</summary>
+    MCSeatArrivals ArrivalsOf(const MCCoopCompany& company)
+    {
+        MCSeatArrivals arrivals;
+        EachMech(company, [&arrivals](const MCLogMech& mech) { arrivals.emplace(mech.SeatNumber, mech.Arrived); });
+        return arrivals;
+    }
+
     /// <summary><paramref name="mech"/>'s engine damage (0 with no engine), as MCLogMech::TakeArrivalState reads it.</summary>
     uint8_t EngineHits(const MCLogMech& mech)
     {
@@ -242,128 +265,40 @@ namespace
     }
 
     /// <summary>
-    /// A 'Mech of a seat as it stood: where (the force's list or the spares', its row), its file and damage, and the
-    /// damage it arrived with (MCLogMech::Arrived).
+    /// Whether <paramref name="mech"/> could have arrived as <paramref name="arrived"/> says: nothing then past what it has
+    /// (the planning only mends, and the sliders take back no further than it).
     /// </summary>
-    struct MCMechWas
+    bool CouldHaveArrived(const MCLogMech& mech, const MCLogMech::ArrivalState& arrived)
     {
-        bool Force = true;
-        size_t Row = 0;
-        std::string File;
-        std::array<int32_t, MCLogMech::NumArmorLocations> Armor{};
-        std::array<int32_t, MCLogMech::NumBodyLocations> Internals{};
-        uint8_t EngineHits = 0;
-        MCLogMech::ArrivalState Arrived;
-        bool Taken = false;
-
-        MCMechWas(const MCLogMech& mech, bool force, size_t row)
-            : Force(force), Row(row), File(mech.FileName), EngineHits(::EngineHits(mech)), Arrived(mech.Arrived)
+        const auto under = [](const auto& then, const auto& now)
         {
-            std::ranges::transform(mech.Armor, Armor.begin(), &MCLogMech::ArmorPoints::CurArmor);
-            std::ranges::transform(mech.Internals, Internals.begin(), &MCLogMech::ArmorPoints::CurArmor);
-        }
+            return std::ranges::equal(then, now, [](int32_t had, const MCLogMech::ArmorPoints& points)
+                                      { return had <= points.CurArmor; });
+        };
 
-        /// <summary>Whether <paramref name="mech"/> is of its file, its armour and engine as this was.</summary>
-        bool Alike(const MCLogMech& mech) const
-        {
-            const MCMechWas now(mech, Force, Row);
-            return File == now.File && Armor == now.Armor && Internals == now.Internals && EngineHits == now.EngineHits;
-        }
-
-        /// <summary>
-        /// Whether <paramref name="mech"/> could be this one mended or refitted: of its file, nothing it arrived with past
-        /// what it has (the planning only mends, and the sliders take back no further than it).
-        /// </summary>
-        bool CouldBe(const MCLogMech& mech) const
-        {
-            const auto under = [](const auto& was, const auto& now)
-            {
-                return std::ranges::equal(was, now, [](int32_t arrived, const MCLogMech::ArmorPoints& points)
-                                          { return arrived <= points.CurArmor; });
-            };
-
-            return File == mech.FileName && under(Arrived.Armor, mech.Armor) &&
-                   under(Arrived.Internals, mech.Internals) && Arrived.EngineHits >= ::EngineHits(mech);
-        }
-    };
-
-    /// <summary>The 'Mechs of <paramref name="company"/> as they stand, the force's first.</summary>
-    std::vector<MCMechWas> MechsOf(const MCCoopCompany& company)
-    {
-        std::vector<MCMechWas> mechs;
-
-        for (const auto& [list, force] :
-             {std::pair{company.ForceMechList.get(), true}, std::pair{company.MechList.get(), false}})
-        {
-            for (size_t row = 0; list != nullptr && row < list->Mechs.size(); row++)
-            {
-                mechs.emplace_back(*list->Mechs[row], force, row);
-            }
-        }
-
-        return mechs;
+        return under(arrived.Armor, mech.Armor) && under(arrived.Internals, mech.Internals) &&
+               arrived.EngineHits >= EngineHits(mech);
     }
 
     /// <summary>
-    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): the damage each 'Mech of <paramref
-    /// name="before"/> arrived with (MCLogMech::Arrived: where its repair sliders take back to) given to the same 'Mech in
-    /// <paramref name="after"/>, the seat read again from its image during the planning, whose 'Mechs took the damage
-    /// they were read with: single player's keep theirs the whole visit, so a repair is taken back, refunded, until the
-    /// mission. The same 'Mech is the nearest alike in its list (MCMechWas::Alike), else (mended or refitted) the nearest
-    /// it could be (MCMechWas::CouldBe), never one its arrival would mend; one found in neither (bought) keeps what it was
-    /// read with. The host's copy of a guest's seat and the guest's own seat find them from the same seat before and
-    /// after an order, so alike.
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): the damage each 'Mech arrived with
+    /// (<paramref name="before"/>: where its repair sliders take back to) given to it again in <paramref name="after"/>,
+    /// the seat read again from its image during the planning, whose 'Mechs took the damage they were read with: single
+    /// player's keep theirs the whole visit, so a repair is taken back, refunded, until the mission. Each is found by its
+    /// number in the seat; one not in the seat before (bought), or with more damage since than it arrived with, keeps what
+    /// it was read with.
     /// </summary>
-    void KeepArrivals(std::vector<MCMechWas> before, const MCCoopCompany& after)
+    void KeepArrivals(const MCSeatArrivals& before, const MCCoopCompany& after)
     {
-        struct MCMechNow
-        {
-            MCLogMech& Mech;
-            bool Force = true;
-            size_t Row = 0;
-            bool Found = false;
-        };
-
-        std::vector<MCMechNow> now;
-
-        for (const auto& [list, force] :
-             {std::pair{after.ForceMechList.get(), true}, std::pair{after.MechList.get(), false}})
-        {
-            for (size_t row = 0; list != nullptr && row < list->Mechs.size(); row++)
-            {
-                now.push_back({.Mech = *list->Mechs[row], .Force = force, .Row = row});
-            }
-        }
-
-        const auto give = [&](const auto& same)
-        {
-            for (MCMechNow& mech : now)
-            {
-                MCMechWas* found = nullptr;
-                std::pair<bool, size_t> nearest;
-
-                for (MCMechWas& was : before)
-                {
-                    const std::pair<bool, size_t> apart{was.Force != mech.Force,
-                                                        was.Row > mech.Row ? was.Row - mech.Row : mech.Row - was.Row};
-
-                    if (!mech.Found && !was.Taken && same(was, mech.Mech) && (found == nullptr || apart < nearest))
-                    {
-                        found = &was;
-                        nearest = apart;
-                    }
-                }
-
-                if (found != nullptr)
-                {
-                    mech.Mech.Arrived = found->Arrived;
-                    mech.Found = found->Taken = true;
-                }
-            }
-        };
-
-        give([](const MCMechWas& was, const MCLogMech& mech) { return was.Alike(mech) && was.CouldBe(mech); });
-        give([](const MCMechWas& was, const MCLogMech& mech) { return was.CouldBe(mech); });
+        EachMech(after,
+                 [&before](MCLogMech& mech)
+                 {
+                     if (const auto arrived = before.find(mech.SeatNumber);
+                         arrived != before.end() && CouldHaveArrived(mech, arrived->second))
+                     {
+                         mech.Arrived = arrived->second;
+                     }
+                 });
     }
 }
 
@@ -638,7 +573,7 @@ void MCCoopSession::TellNotSaved()
     if (const std::shared_ptr<MCLogistics> logistics = GlobalLog();
         _NotSavedUntold && logistics != nullptr && logistics->Chat != nullptr)
     {
-        logistics->Chat->AddLine(NotSavedText);
+        logistics->Chat->AddLine(Hosting ? NotSavedText : CopyNotSavedText);
         _NotSavedUntold = false;
     }
 }
@@ -732,7 +667,7 @@ std::optional<int32_t> MCCoopSession::PlayedDifficulty()
     return current->get()._Table.Difficulty;
 }
 
-bool MCCoopSession::SeatPlayer(uint32_t player, size_t seat)
+bool MCCoopSession::SeatPlayer(uint32_t player, size_t seat, std::optional<std::string_view> replacing)
 {
     const MCOptionalRef<MCCoopSession> current = Current();
 
@@ -746,6 +681,19 @@ bool MCCoopSession::SeatPlayer(uint32_t player, size_t seat)
     const size_t seats = session.Campaign.Seats.size();
     const auto guest = session._Guests.find(player);
     const bool sitting = session.Campaign.SeatOf(player).has_value();
+
+    // Port-only (the workspace's SPEC-coop.md, "Joining"): the player the host agreed to replace may have come back
+    // since the question was asked, or the seat be another's: nothing then is as the host was asked.
+    if (replacing.has_value() && (sitting || seat >= seats || session.Campaign.Seats[seat].Present ||
+                                  session.Campaign.Seats[seat].Key != *replacing))
+    {
+        SDL_Log(
+            "Co-op: player %u isn't seated in seat %zu of campaign %s: it isn't the absent player's the host agreed "
+            "to replace any more (key %.*s...)",
+            player, seat, session.Campaign.Id.c_str(), static_cast<int>(std::min(replacing->size(), LoggedKey)),
+            replacing->data());
+        return false;
+    }
 
     const std::vector<MCSeated> before = session.SeatedNow();
 
@@ -788,7 +736,14 @@ void MCCoopSession::SendSave(uint32_t player)
 
     SDL_Log("Co-op: campaign %s's save (serial %u, %zu bytes) sent to player %u", Campaign.Id.c_str(), Campaign.Serial,
             _Save.size(), player);
-    game->SendCoopSave(player, {.CampaignId = Campaign.Id, .Serial = Campaign.Serial}, _Save);
+    // Its player's seat's next number with it: a purchase refused since the save used some up.
+    const std::optional<size_t> seat = Campaign.SeatOf(player);
+    game->SendCoopSave(player,
+                       {.CampaignId = Campaign.Id,
+                        .Serial = Campaign.Serial,
+                        .Seat = static_cast<uint8_t>(seat.value_or(0)),
+                        .Next = seat.has_value() ? NextNumber(*seat) : 0},
+                       _Save);
     _Guests[player].Serial = Campaign.Serial;
 }
 
@@ -807,9 +762,37 @@ void MCCoopSession::SendSeatState(size_t seat, uint16_t order, MCCoopAnswer answ
                              .Revision = Revision,
                              .Order = order,
                              .Seat = static_cast<uint8_t>(seat),
-                             .Answer = answer},
+                             .Answer = answer,
+                             .Next = NextNumber(seat)},
                             SeatImages[seat]);
     Reweigh();
+}
+
+uint32_t MCCoopSession::NextNumber(size_t seat) const
+{
+    if (OwnSeatIn == seat)
+    {
+        if (const std::shared_ptr<MCLogistics> logistics = _SeatLogistics.lock(); logistics != nullptr)
+        {
+            return logistics->NextSeatNumber;
+        }
+    }
+
+    return seat < Campaign.Seats.size() ? Campaign.Seats[seat].Company.NextSeatNumber : 0;
+}
+
+void MCCoopSession::RaiseNextNumber(size_t seat, uint32_t next)
+{
+    const std::shared_ptr<MCLogistics> logistics = OwnSeatIn == seat ? _SeatLogistics.lock() : nullptr;
+
+    if (seat >= Campaign.Seats.size() || next > MCLogistics::MostSeatNumber)
+    {
+        SDL_Log("Co-op: seat %zu's next number %u isn't one of campaign %s's", seat, next, Campaign.Id.c_str());
+        return;
+    }
+
+    uint32_t& held = logistics != nullptr ? logistics->NextSeatNumber : Campaign.Seats[seat].Company.NextSeatNumber;
+    held = std::max(held, next);
 }
 
 void MCCoopSession::Weigh(int32_t tons)
@@ -875,17 +858,23 @@ void MCCoopSession::TendRoom()
     const MCOptionalRef<MCCoopSession> current = Current();
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
 
-    if (!current.has_value() || !current->get().Hosting || current->get().Campaign.Id.empty() || logistics == nullptr)
+    if (!current.has_value() || logistics == nullptr)
     {
         return;
     }
 
     MCCoopSession& session = *current;
+    // Port-only (the r16 review): a save the disk didn't take (after a mission's results, which the menus' way back
+    // clears the chat after) said in the room's chat: the host's, or a guest's copy.
+    session.TellNotSaved();
+
+    if (!session.Hosting || session.Campaign.Id.empty())
+    {
+        return;
+    }
+
     const uint32_t me = OwnId();
     std::set<uint32_t> there;
-    // Port-only (the r16 review): a save the disk didn't take (after a mission's results, which the menus' way back
-    // clears the chat after) said in the room's chat.
-    session.TellNotSaved();
 
     for (const MCRoomModel::MCSeat& seat : logistics->Room.Seats)
     {
@@ -1059,7 +1048,8 @@ bool MCCoopSession::PutOwnSeatIn()
     }
 
     // Its image read into a new company, which leaves the campaign's shop in the logistics (every seat's holds it).
-    std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(session.SeatImages[*own]);
+    std::expected<MCCoopCompany, std::string> company =
+        MCCoopCompany::FromImage(session.SeatImages[*own], {}, session.NextNumber(*own));
 
     if (!company.has_value())
     {
@@ -1196,12 +1186,25 @@ std::vector<MCCoopSession::MCSeated> MCCoopSession::SeatedNow() const
 
 void MCCoopSession::UndoSeating(const std::vector<MCSeated>& seated)
 {
+    // Each seat's next number stays where it got to: a purchase refused since the save used some up.
+    std::vector<uint32_t> next;
+
+    for (size_t seat = 0; seat < Campaign.Seats.size(); seat++)
+    {
+        next.push_back(NextNumber(seat));
+    }
+
     std::expected<MCCoopCampaign, std::string> saved = MCCoopCampaign::FromImage(_Save);
 
     if (!saved.has_value() || !TakeCampaign(std::move(*saved), _Save))
     {
         SDL_Log("Co-op: campaign %s's seats weren't put back as last saved", Campaign.Id.c_str());
         return;
+    }
+
+    for (size_t seat = 0; seat < std::min(next.size(), Campaign.Seats.size()); seat++)
+    {
+        RaiseNextNumber(seat, next[seat]);
     }
 
     for (MCCoopSeat& seat : Campaign.Seats)
@@ -1269,7 +1272,14 @@ bool MCCoopSession::TakeSavePiece(uint32_t from, MCCoopImagePiece piece)
         return true;
     }
 
-    return session.TakeHostSave(whole);
+    const bool taken = session.TakeHostSave(whole);
+
+    if (taken && head.Next != 0 && head.CampaignId == session.Campaign.Id)
+    {
+        session.RaiseNextNumber(head.Seat, head.Next);
+    }
+
+    return taken;
 }
 
 bool MCCoopSession::TakeCampaign(MCCoopCampaign campaign, std::span<const uint8_t> save)
@@ -1335,7 +1345,8 @@ bool MCCoopSession::TakeHostSave(std::span<const uint8_t> save)
     // At the results (the host's win, sent as they came up) there is no logistics to read its seats with.
     if (GlobalLog() == nullptr)
     {
-        KeepHosts(save);
+        // (One the disk didn't take is tried again on the way back, which says it and tells the host.)
+        static_cast<void>(KeepHosts(save));
         _WinSave.assign(save.begin(), save.end());
         SDL_Log("Co-op: the host's save of campaign %s kept at the results, serial %u", facts->Id.c_str(),
                 facts->Serial);
@@ -1349,20 +1360,23 @@ bool MCCoopSession::TakeHostSave(std::span<const uint8_t> save)
         return false;
     }
 
-    KeepHosts(save);
+    const MCCoopCopyKept copy = KeepHosts(save);
     SeatAsTold();
     SDL_Log("Co-op: the host's save of campaign %s taken, serial %u", Campaign.Id.c_str(), Campaign.Serial);
 
     if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr && game->SessionManager != nullptr)
     {
         // Its Number counts for nothing, but none is 0 on the wire.
-        game->SendCoopOrder({.Number = 1, .Op = MCCoopOp::SaveTaken, .Name = std::to_string(Campaign.Serial)});
+        game->SendCoopOrder({.Number = 1,
+                             .Op = MCCoopOp::SaveTaken,
+                             .Name = std::to_string(Campaign.Serial),
+                             .Value = static_cast<int16_t>(copy)});
     }
 
     return true;
 }
 
-void MCCoopSession::KeepHosts(std::span<const uint8_t> save)
+MCCoopCopyKept MCCoopSession::KeepHosts(std::span<const uint8_t> save)
 {
     // The room's first save from the host judges the copy kept: one that isn't it, nor the last this game took from a
     // host, may have been played on apart, whatever its serial (which counts saves: a campaign further on may have had
@@ -1385,26 +1399,33 @@ void MCCoopSession::KeepHosts(std::span<const uint8_t> save)
         }
     }
 
-    // (A refusal or a disk that didn't take it is logged; the session goes on with the save it holds.) Before the
-    // planning, this game's own line stays as it is: a player who leaves the room keeps theirs. A backup not written
-    // is tried again with the next save.
-    if (_Played)
+    // Before the planning, this game's own line stays as it is: a player who leaves the room keeps theirs. Held back on
+    // purpose, so nothing to say.
+    if (!_Played && *_KeptAhead)
     {
-        if (const MCCoopKept kept = MCCoopCampaign::KeepHostsCopy(save, *_KeptAhead);
-            kept == MCCoopKept::Kept || kept == MCCoopKept::NotNewer)
-        {
-            _KeptAhead = false;
-            _HostsKept.assign(save.begin(), save.end());
-        }
+        return MCCoopCopyKept::KeptOrHeldBack;
     }
-    else if (!*_KeptAhead)
+
+    // A refusal or a disk that didn't take it (logged): the session goes on with the save it holds, and the next save is
+    // tried as this one was, a backup not written with it.
+    if (const MCCoopKept kept =
+            _Played ? MCCoopCampaign::KeepHostsCopy(save, *_KeptAhead) : MCCoopCampaign::KeepCopy(save);
+        kept != MCCoopKept::Kept && kept != MCCoopKept::NotNewer)
     {
-        if (const MCCoopKept kept = MCCoopCampaign::KeepCopy(save);
-            kept == MCCoopKept::Kept || kept == MCCoopKept::NotNewer)
+        // Said once, on the room's or the planning's next frame (at the results there is no chat).
+        if (!std::exchange(_CopyNotKept, true))
         {
-            _HostsKept.assign(save.begin(), save.end());
+            _NotSavedUntold = true;
         }
+
+        return MCCoopCopyKept::NotKept;
     }
+
+    _KeptAhead = false;
+    _CopyNotKept = false;
+    _NotSavedUntold = false;
+    _HostsKept.assign(save.begin(), save.end());
+    return MCCoopCopyKept::KeptOrHeldBack;
 }
 
 void MCCoopSession::SeatAsTold()
@@ -1443,6 +1464,7 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
         session.Drops.clear();
         session.Fielded.clear();
         session._AskedIn.clear();
+        session._CopyNotKept = false;
     }
 
     session._Table = table;
@@ -1495,7 +1517,7 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
     }
 }
 
-void MCCoopSession::TakeSaveTaken(uint32_t from, std::string_view serial)
+void MCCoopSession::TakeSaveTaken(uint32_t from, std::string_view serial, int16_t copy)
 {
     const auto guest = _Guests.find(from);
 
@@ -1507,8 +1529,9 @@ void MCCoopSession::TakeSaveTaken(uint32_t from, std::string_view serial)
     }
 
     guest->second.Taken = guest->second.Serial;
-    SDL_Log("Co-op: player %u has taken campaign %s's save, serial %u", from, Campaign.Id.c_str(),
-            *guest->second.Serial);
+    guest->second.NotKept = copy != static_cast<int16_t>(MCCoopCopyKept::KeptOrHeldBack);
+    SDL_Log("Co-op: player %u has taken campaign %s's save, serial %u%s", from, Campaign.Id.c_str(),
+            *guest->second.Serial, guest->second.NotKept ? ", but not kept: its disk didn't take its copy" : "");
     CheckRoom();
 }
 
@@ -1526,7 +1549,7 @@ void MCCoopSession::TakeOrder(uint32_t from, const MCCoopOrder& order)
 
     if (order.Op == MCCoopOp::SaveTaken)
     {
-        session.TakeSaveTaken(from, order.Name);
+        session.TakeSaveTaken(from, order.Name, order.Value);
         return;
     }
 
@@ -1546,11 +1569,18 @@ void MCCoopSession::TakeOrder(uint32_t from, const MCCoopOrder& order)
     {
         SDL_Log("Co-op: player %u's order %u (seat %zu) refused: the planning hasn't begun", from, order.Number, *seat);
     }
+
+    // Made on a seat its player has since been moved from: its numbers are that seat's.
+    else if (order.Seat != *seat)
+    {
+        SDL_Log("Co-op: player %u's order %u refused: made on seat %u, and its player sits in seat %zu", from,
+                order.Number, order.Seat, *seat);
+    }
     else
     {
         // Port-only (the workspace's SPEC-coop.md, "Between missions"): the seat's 'Mechs as the guest holds them while
         // its order is out, from which the seat read back keeps what each arrived with, as the guest's does.
-        std::vector<MCMechWas> before = MechsOf(session.Campaign.Seats[*seat].Company);
+        const MCSeatArrivals before = ArrivalsOf(session.Campaign.Seats[*seat].Company);
 
         {
             MCCoopCompany& company = session.Campaign.Seats[*seat].Company;
@@ -1575,13 +1605,20 @@ void MCCoopSession::TakeOrder(uint32_t from, const MCCoopOrder& order)
         if (applied)
         {
             session.ReadSeatBack(*seat, MCArrivals::Anew);
-            KeepArrivals(std::move(before), session.Campaign.Seats[*seat].Company);
+            KeepArrivals(before, session.Campaign.Seats[*seat].Company);
         }
 
         const std::string_view words = AnswerWords(answer);
         SDL_Log("Co-op: player %u's order %u (operation %u on %d, %d, x%d, place %u, setting %d) on seat %zu: %.*s",
                 from, order.Number, static_cast<uint32_t>(order.Op), order.Index, order.Other, order.Count,
                 static_cast<uint32_t>(order.Place), order.Value, *seat, static_cast<int>(words.size()), words.data());
+
+        if (order.Unit != 0 || order.First != 0)
+        {
+            SDL_Log("Co-op: order %u's numbers: its thing %u, its other %u, from %u; the seat's next %u", order.Number,
+                    order.Unit, order.OtherUnit, order.First, session.NextNumber(*seat));
+        }
+
         MCDeploy::Changed();
     }
 
@@ -1683,7 +1720,7 @@ void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const u
         return;
     }
 
-    std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(image);
+    std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(image, {}, head.Next);
 
     if (!company.has_value())
     {
@@ -1753,7 +1790,7 @@ void MCCoopSession::ReplaceOwnSeat(MCCoopCompany company, MCArrivals arrivals)
 
     if (arrivals == MCArrivals::Kept)
     {
-        KeepArrivals(MechsOf(Campaign.Seats[seat].Company), company);
+        KeepArrivals(ArrivalsOf(Campaign.Seats[seat].Company), company);
     }
 
     Campaign.Seats[seat].Company = std::move(company);
@@ -1769,12 +1806,14 @@ void MCCoopSession::ReadSeatBack(size_t seat, MCArrivals arrivals)
         return;
     }
 
-    if (std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(SeatImages[seat]);
+    // (Its next number the one it's at: what a purchase refused or not saved used up stays used up.)
+    if (std::expected<MCCoopCompany, std::string> company =
+            MCCoopCompany::FromImage(SeatImages[seat], {}, NextNumber(seat));
         company.has_value())
     {
         if (arrivals == MCArrivals::Kept)
         {
-            KeepArrivals(MechsOf(Campaign.Seats[seat].Company), *company);
+            KeepArrivals(ArrivalsOf(Campaign.Seats[seat].Company), *company);
         }
 
         Campaign.Seats[seat].Company = std::move(*company);
@@ -1834,7 +1873,8 @@ void MCCoopSession::SeatChanged(size_t seat)
         return;
     }
 
-    if (std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(SeatImages[seat]);
+    if (std::expected<MCCoopCompany, std::string> company =
+            MCCoopCompany::FromImage(SeatImages[seat], {}, NextNumber(seat));
         company.has_value())
     {
         ReplaceOwnSeat(std::move(*company), MCArrivals::Kept);
@@ -1848,7 +1888,7 @@ void MCCoopSession::SeatChanged(size_t seat)
     MCDeploy::Changed();
 }
 
-void MCCoopSession::TakeDropPlaced(uint32_t from, size_t lance, size_t place, bool mech, uint8_t unit)
+void MCCoopSession::TakeDropPlaced(uint32_t from, size_t lance, size_t place, bool mech, uint32_t number)
 {
     const MCOptionalRef<MCCoopSession> current = Current();
 
@@ -1878,10 +1918,11 @@ void MCCoopSession::TakeDropPlaced(uint32_t from, size_t lance, size_t place, bo
         MCCoopEmptyDrop(drop->second);
     }
 
+    const auto unit = static_cast<int32_t>(std::min(number, MCLogistics::MostSeatNumber));
     drop->second[lance][place] = mech ? MCLogistics::DeploySlot{.Unit = unit, .Vehicle = -1}
                                       : MCLogistics::DeploySlot{.Unit = -1, .Vehicle = unit};
-    SDL_Log("Co-op: seat %zu's drop: lance %zu, place %zu holds its force's %s %u", *seat, lance, place,
-            mech ? "'Mech" : "vehicle", unit);
+    SDL_Log("Co-op: seat %zu's drop: lance %zu, place %zu holds its %s number %u", *seat, lance, place,
+            mech ? "'Mech" : "vehicle", number);
 }
 
 void MCCoopSession::TakeDropEmptied(uint32_t from, int32_t slot)
@@ -1919,14 +1960,50 @@ MCCoopDrop MCCoopSession::DropOf(size_t seat) const
             return logistics->DeploySlots;
         }
     }
-    else if (const auto drop = Drops.find(seat); drop != Drops.end())
+
+    MCCoopDrop placed;
+    MCCoopEmptyDrop(placed);
+    const auto drop = Drops.find(seat);
+
+    if (OwnSeatIn == seat || drop == Drops.end() || seat >= Campaign.Seats.size())
     {
-        return drop->second;
+        return placed;
     }
 
-    MCCoopDrop none;
-    MCCoopEmptyDrop(none);
-    return none;
+    // Each unit at its row now in its seat's force; one no longer in it (a sale answered since) leaves its place empty.
+    const MCCoopCompany& company = Campaign.Seats[seat].Company;
+    const auto rowOf = [seat](const auto& units, int32_t number) -> int32_t
+    {
+        const auto found = std::ranges::find_if(units, [number](const auto& unit)
+                                                { return std::cmp_equal(unit->SeatNumber, number); });
+
+        if (found == units.end())
+        {
+            SDL_Log("Co-op: seat %zu's drop holds number %d, which its force hasn't: its place is empty", seat, number);
+            return -1;
+        }
+
+        return static_cast<int32_t>(found - units.begin());
+    };
+
+    for (size_t lance = 0; lance < placed.size(); lance++)
+    {
+        for (size_t place = 0; place < placed[lance].size(); place++)
+        {
+            const MCLogistics::DeploySlot& held = drop->second[lance][place];
+
+            if (held.Unit >= 0 && company.ForceMechList != nullptr)
+            {
+                placed[lance][place].Unit = rowOf(company.ForceMechList->Mechs, held.Unit);
+            }
+            else if (held.Vehicle >= 0 && company.ForceVehicleList != nullptr)
+            {
+                placed[lance][place].Vehicle = rowOf(company.ForceVehicleList->Vehicles, held.Vehicle);
+            }
+        }
+    }
+
+    return placed;
 }
 
 MCOptionalRef<const MCCoopFielded> MCCoopSession::FieldedPart(int32_t partId) const
@@ -1953,23 +2030,24 @@ void MCCoopSession::KeepIfDue()
     // Port-only (the release 16 review): this game's seat as the host holds it, nothing of its own on it (an order out,
     // a knob's place unsent, a thing in hand): the host refusing one (its answer at the same serial) left the copy
     // kept with what was refused.
-    if (!_KeepDue || MCPlanningActions::AheadOfHost())
+    if (_KeepDue && !MCPlanningActions::AheadOfHost())
     {
-        return;
+        _KeepDue = false;
+
+        // The same seats make the host's bytes (MCCoopCampaign::Image): this game keeps the copy the host keeps. (One
+        // the disk didn't take is the player's to know, below: the host's planning waits for none.)
+        if (const std::expected<std::vector<uint8_t>, std::string> save = MakeSave(); save.has_value())
+        {
+            static_cast<void>(KeepHosts(*save));
+        }
+        else
+        {
+            SDL_Log("Co-op: campaign %s's save at the host's serial %u wasn't made: %s", Campaign.Id.c_str(),
+                    Campaign.Serial, save.error().c_str());
+        }
     }
 
-    _KeepDue = false;
-
-    // The same seats make the host's bytes (MCCoopCampaign::Image): this game keeps the copy the host keeps.
-    if (const std::expected<std::vector<uint8_t>, std::string> save = MakeSave(); save.has_value())
-    {
-        KeepHosts(*save);
-    }
-    else
-    {
-        SDL_Log("Co-op: campaign %s's save at the host's serial %u wasn't made: %s", Campaign.Id.c_str(),
-                Campaign.Serial, save.error().c_str());
-    }
+    TellNotSaved();
 }
 
 void MCCoopSession::SendOrder(MCCoopOrder order)
@@ -2009,8 +2087,8 @@ namespace
 
         if (mover == nullptr || mover->ObjectClass != MCObjectClass::BattleMech || pilot == nullptr)
         {
-            SDL_Log("Co-op: seat %zu's 'Mech %s (unit %d, part id %d) isn't in the mission %.*s: %.*s", unit.Seat,
-                    unit.Name.c_str(), unit.Unit, unit.PartId, static_cast<int>(when.size()), when.data(),
+            SDL_Log("Co-op: seat %zu's 'Mech %s (number %u, part id %d) isn't in the mission %.*s: %.*s", unit.Seat,
+                    unit.Name.c_str(), unit.Number, unit.PartId, static_cast<int>(when.size()), when.data(),
                     static_cast<int>(consequence.size()), consequence.data());
             return std::nullopt;
         }
@@ -2212,14 +2290,17 @@ void MCCoopSession::Gather(MCCoopAfterMission& after)
 
         if (unit.Kind == MCCoopUnitKind::Vehicle)
         {
-            after.GoneVehicles[unit.Seat].push_back(unit.Unit);
+            after.GoneVehicles[unit.Seat].push_back(unit.Number);
             continue;
         }
 
         if (std::optional<MCFieldedMech> fielded = FieldedMech(unit, "at its end", "no results for it");
             fielded.has_value())
         {
-            results[unit.Seat].Units.push_back(std::move(*fielded));
+            results[unit.Seat].Units.push_back({.Mech = std::move(fielded->first),
+                                                .Warrior = std::move(fielded->second),
+                                                .Number = unit.Number,
+                                                .WarriorNumber = unit.WarriorNumber});
         }
     }
 
@@ -2362,7 +2443,8 @@ std::optional<MCCoopCompany> MCCoopSession::SeatAfter(size_t seat, const MCCoopA
         return std::nullopt;
     }
 
-    std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(SeatImages[seat], name);
+    std::expected<MCCoopCompany, std::string> company =
+        MCCoopCompany::FromImage(SeatImages[seat], name, NextNumber(seat));
 
     if (!company.has_value())
     {
@@ -2376,14 +2458,14 @@ std::optional<MCCoopCompany> MCCoopSession::SeatAfter(size_t seat, const MCCoopA
         const MCCoopSeatInUse inUse(*company, *logistics);
 
         // Its vehicles the mission fielded are gone, as single player's (no vehicle comes back from a mission).
-        std::vector<int32_t> gone = after.GoneVehicles[seat];
-        std::ranges::sort(gone, std::greater{});
+        std::vector<std::shared_ptr<MCLogVehicle>>& vehicles = logistics->ForceVehicleList->Vehicles;
 
-        for (const int32_t vehicle : gone)
+        for (const uint32_t number : after.GoneVehicles[seat])
         {
-            if (logistics->ForceVehicleList->RemoveVehicle(vehicle) != 0)
+            if (std::erase_if(vehicles, [number](const std::shared_ptr<MCLogVehicle>& vehicle)
+                              { return vehicle->SeatNumber == number; }) == 0)
             {
-                SDL_Log("Co-op: seat %zu's force has no vehicle %d to lose after mission %d", seat, vehicle,
+                SDL_Log("Co-op: seat %zu's force has no vehicle number %u to lose after mission %d", seat, number,
                         after.Mission);
             }
         }
@@ -2404,6 +2486,7 @@ std::optional<MCCoopCompany> MCCoopSession::SeatAfter(size_t seat, const MCCoopA
         }
 
         logistics->NumberHoldings();
+        logistics->GiveSeatNumbers();
     }
 
     return std::move(*company);

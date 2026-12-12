@@ -43,6 +43,8 @@ namespace
     static_assert(NumberedInOrder(std::to_array({MCCoopAnswer::None, MCCoopAnswer::Done, MCCoopAnswer::NotThere,
                                                  MCCoopAnswer::Refused})),
                   "an answer's number changed: other builds read it as another");
+    static_assert(NumberedInOrder(std::to_array({MCCoopCopyKept::KeptOrHeldBack, MCCoopCopyKept::NotKept})),
+                  "what became of a guest's copy changed its number: other builds read it as another");
     static_assert(NumberedInOrder(std::to_array({MCCoopUnitKind::Mech, MCCoopUnitKind::Vehicle})),
                   "a kind of unit's number changed: other builds read it as another");
     static_assert(NumberedInOrder(std::to_array({MCCoopBayList::Force, MCCoopBayList::Spare})),
@@ -347,6 +349,7 @@ std::vector<std::vector<uint8_t>> MCCoopImageMessages(MCMPMessageType type, cons
         wire.Order = head.Order;
         wire.Seat = head.Seat;
         wire.Answer = static_cast<uint8_t>(head.Answer);
+        wire.Next = head.Next;
         std::vector<uint8_t> bytes;
         AppendLinkupMessage(bytes, wire);
         bytes.insert(bytes.end(), piece.begin(), piece.end());
@@ -380,7 +383,8 @@ std::optional<MCCoopImagePiece> MCReadCoopImage(std::span<const uint8_t> message
                                      .Revision = wire.Revision,
                                      .Order = wire.Order,
                                      .Seat = wire.Seat,
-                                     .Answer = static_cast<MCCoopAnswer>(wire.Answer)},
+                                     .Answer = static_cast<MCCoopAnswer>(wire.Answer),
+                                     .Next = wire.Next},
                             .Offset = wire.Offset,
                             .Total = wire.Total,
                             .Bytes = std::vector<uint8_t>(bytes.begin(), bytes.end())};
@@ -429,6 +433,10 @@ std::vector<uint8_t> MCCoopOrderMessage(const MCCoopOrder& order)
     head.Count = order.Count;
     head.Place = static_cast<uint8_t>(order.Place);
     head.Value = order.Value;
+    head.Seat = order.Seat;
+    head.Unit = order.Unit;
+    head.OtherUnit = order.OtherUnit;
+    head.First = order.First;
     head.NameLength = static_cast<uint8_t>(name.size());
     head.OtherNameLength = static_cast<uint8_t>(otherName.size());
     std::vector<uint8_t> bytes;
@@ -454,7 +462,7 @@ std::optional<MCCoopOrder> MCReadCoopOrder(std::span<const uint8_t> message)
     if (!name.has_value() || !otherName.has_value() || at != message.size() || head.Number == 0 ||
         head.Op >= MCCoopOps || head.Kind > static_cast<uint8_t>(MCCoopUnitKind::Vehicle) || head.Index < 0 ||
         head.Other < 0 || head.Count < 1 || head.Count > MostOrderCount ||
-        head.Place > static_cast<uint8_t>(MCCoopBayList::Spare) || head.Value < 0)
+        head.Place > static_cast<uint8_t>(MCCoopBayList::Spare) || head.Value < 0 || head.Seat >= MCCoopMostSeats)
     {
         return std::nullopt;
     }
@@ -465,6 +473,10 @@ std::optional<MCCoopOrder> MCReadCoopOrder(std::span<const uint8_t> message)
                        .Index = head.Index,
                        .Other = head.Other,
                        .Count = head.Count,
+                       .Seat = head.Seat,
+                       .Unit = head.Unit,
+                       .OtherUnit = head.OtherUnit,
+                       .First = head.First,
                        .Name = std::move(*name),
                        .OtherName = std::move(*otherName),
                        .Place = static_cast<MCCoopBayList>(head.Place),

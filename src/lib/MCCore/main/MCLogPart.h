@@ -52,6 +52,11 @@ public:
     int32_t ResourcePoints = 0;
     /// <summary>The value of the bare chassis.</summary>
     int32_t BaseResourcePoints = 0;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): its number in its co-op seat, which the
+    /// seat's orders, its drop and the mission name it by; 0 outside a co-op campaign (MCLogistics::GiveSeatNumbers).
+    /// </summary>
+    uint32_t SeatNumber = 0;
     /// <summary>The part's number in the scenario file the force is written to (its Mates entry).</summary>
     int32_t PartNumber = 0;
     /// <summary>The description's index in the object description file (-1 = none).</summary>

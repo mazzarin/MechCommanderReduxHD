@@ -85,7 +85,8 @@ struct MCCoopCompany
     /// vehicles, the spare pilots (an assigned one flying no mech among them, unassigned), then each spare component's
     /// copies one at a time; the resource points split evenly, the rest a point each to the first seats. Everything
     /// moves through the lists' own functions, each kind in the start's order, and each share is numbered as a load
-    /// numbers its lists (MCLogistics::ReadCampaignBlocks), put in GlobalLog() while it is. The start is left empty.
+    /// numbers its lists (MCLogistics::ReadCampaignBlocks), put in GlobalLog() while it is, its things given numbers of
+    /// its own from 1 (MCLogistics::GiveSeatNumbers). The start is left empty.
     /// </summary>
     static std::vector<MCCoopCompany> Deal(MCCoopCompany& start, size_t seats);
 
@@ -94,18 +95,22 @@ struct MCCoopCompany
     /// is), made in memory with the company put in GlobalLog(): its holdings, and the campaign's parts as GlobalLog()
     /// holds them (its mission, planet and shop). The same holdings and campaign give the same bytes: what a save writes
     /// that is neither is written as none, the clocks of time played (TotalScenarioTime, TotalLogisticsTime: 0) and the
-    /// drop (no vehicle Deployed: the drop isn't saved, and the load takes a force vehicle out of it).
+    /// drop (no vehicle Deployed: the drop isn't saved, and the load takes a force vehicle out of it). Each thing's
+    /// profile holds its number in the seat, and the campaign file the seat's next (MCLogistics::GiveSeatNumbers, which
+    /// numbers here what isn't yet): entries single player's saves have none of, and its load passes over.
     /// </summary>
     /// <returns>The bytes, or why they weren't made (logged).</returns>
     std::expected<std::vector<uint8_t>, std::string> Image();
 
     /// <summary>
     /// A company read from its image (<see cref="Image"/>) by single player's load of a save (MCLogistics::LoadCampaign,
-    /// as LOAD GAME loads one) into a new company put in GlobalLog(), the image written for it to a file of its own in
-    /// this game's temp folder in the save folder (where the game keeps SaveTempPath) and deleted after. The campaign's parts (its mission, planet, master file
-    /// and shop) are read into GlobalLog() as the load reads them: every seat's image holds the same, so seats read one
-    /// after another leave the campaign's. An image that isn't a save (damaged, cut short) is refused before the load
-    /// begins; one the load refuses leaves GlobalLog() with no campaign, as a refused save does.
+    /// as LOAD GAME loads one) into a new company put in GlobalLog(), from its bytes: nothing is written to the disk, so
+    /// an order a full disk refuses is undone all the same. The campaign's parts (its mission, planet, master file and
+    /// shop) are read into GlobalLog() as the load reads them: every seat's image holds the same, so seats read one after
+    /// another leave the campaign's. An image that isn't a save (damaged, cut short) is refused before the load begins;
+    /// one the load refuses leaves GlobalLog() with no campaign, as a refused save does. Its things are numbered
+    /// (MCLogistics::GiveSeatNumbers; an image from before the numbers in its lists' order), its next at least
+    /// <paramref name="next"/>: what the seat has given since the image, used up by a purchase refused or not saved.
     /// </summary>
     /// <remarks>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): with <paramref name="results"/> (a co-op
@@ -115,7 +120,7 @@ struct MCCoopCompany
     /// </remarks>
     /// <returns>The company, or why it wasn't read (logged).</returns>
     static std::expected<MCCoopCompany, std::string> FromImage(std::span<const uint8_t> image,
-                                                               std::string_view results = {});
+                                                               std::string_view results = {}, uint32_t next = 0);
 
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Between missions"): how many images <see cref="FromImage"/> has read,
@@ -142,6 +147,11 @@ struct MCCoopCompany
     MCCoopDrop DeploySlots{};
     /// <summary>The resource points (single player's are the global ResourcePoints).</summary>
     int32_t ResourcePoints = 0;
+    /// <summary>
+    /// The number it gives next (the workspace's SPEC-coop.md, "Planning orders"; MCLogistics::NextSeatNumber), on past a
+    /// purchase refused or not saved; 0 for a company not yet numbered.
+    /// </summary>
+    uint32_t NextSeatNumber = 0;
 };
 
 /// <summary>
