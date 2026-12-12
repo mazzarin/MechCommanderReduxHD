@@ -1,5 +1,7 @@
 #include "stdafx.h"
 #include "logistics/MCChooseCampaignWindow.h"
+#include "logistics/MCChatView.h"
+#include "logistics/MCCoopRows.h"
 #include "logistics/MCMainMenuModel.h"
 #include "ui/MCMenusStyle.h"
 #include "ui/MCRmlArt.h"
@@ -20,7 +22,7 @@ namespace
     constexpr const char* WindowDocument = "choose_campaign.rml";
     /// <summary>Port-only (CLASSIC): its document, wearing 0.7.3's LOAD MAP screen, and its title's picture (1998's letters).</summary>
     constexpr const char* ClassicDocument = "classic/choose_campaign.rml";
-    constexpr const char* ClassicTitleArt = "../art/load_campaign.png";
+    constexpr const char* ClassicTitleArt = "../art/load_campaign_title.png";
     constexpr const char* ModelName = "choose_campaign";
     /// <summary>
     /// The document's places (choose_campaign.rml's): the campaigns' list and the co-op campaigns', their rows (each
@@ -118,6 +120,8 @@ void MCChooseCampaignWindow::MakeModels(Rml::Context& context)
     // The co-op HOST GAME's rows' type, its fields named as it names them (RmlUi's one register of types a context).
     model.List("rows", _Rows, std::pair{"name", &MCCoopRow::Name}, std::pair{"line", &MCCoopRow::Line});
     model.Value("picked_row", _PickedRow);
+    model.Value("pick_place", _PickPlace);
+    model.Value("pick_saved", _PickSaved);
     model.Value("can_choose", _CanChoose);
 
     if (DocumentPath() == ClassicDocument)
@@ -307,7 +311,7 @@ void MCChooseCampaignWindow::ListClassic()
     for (int at = 0; at < static_cast<int>(_Campaigns.size()); ++at)
     {
         const bool open = at == _PickedCampaign;
-        rows.push_back({.Name = _Campaigns[static_cast<size_t>(at)].Name,
+        rows.push_back({.Name = MCChatView::AsNameBytes(_Campaigns[static_cast<size_t>(at)].Name),
                         .Kind = open ? MCRow::MCKind::Open : MCRow::MCKind::Choice});
 
         if (!open)
@@ -322,7 +326,7 @@ void MCChooseCampaignWindow::ListClassic()
 
         for (const MCCoopRow& row : _Rows)
         {
-            rows.push_back({.Name = row.Name, .Inset = MCClassicTokens::Chooser::RowInset});
+            rows.push_back({.Name = MCChatView::AsNameBytes(row.Name), .Inset = MCClassicTokens::Chooser::RowInset});
         }
     }
 
@@ -402,6 +406,11 @@ void MCChooseCampaignWindow::ShowModel()
     Keep(_Model, "authors", _Authors, _Choose.Authors());
     Keep(_Model, "rows", _Rows, _Choose.Rows());
     Keep(_Model, "picked_row", _PickedRow, _Choose.PickedRow());
+    const std::string line = _PickedRow >= 0 ? _Rows[static_cast<size_t>(_PickedRow)].Line : std::string();
+    const size_t dot = line.find(MCCoopRows::LineDot);
+    Keep(_Model, "pick_place", _PickPlace, line.substr(0, dot));
+    Keep(_Model, "pick_saved", _PickSaved,
+         dot == std::string::npos ? std::string() : line.substr(dot + MCCoopRows::LineDot.size()));
     Keep(_Model, "can_choose", _CanChoose, _Choose.Choice().has_value());
     ListClassic();
     _Picture.Want(*this,

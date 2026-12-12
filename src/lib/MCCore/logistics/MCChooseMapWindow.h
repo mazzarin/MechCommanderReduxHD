@@ -191,6 +191,10 @@ private:
     /// <summary>The picked map's picture, a decorator (MCRmlArt::TerrainPicture).</summary>
     std::string _PickPicture;
     std::string _PickFacts;
+    /// <summary>Port-only (CLASSIC): its credit under AUTHOR, where "By" says nothing.</summary>
+    std::string _PickAuthor;
+    /// <summary>Port-only (CLASSIC): its time limit as the lobby writes it, NONE without.</summary>
+    std::string _PickTime;
     std::vector<MCDescriptionLine> _PickLines;
     /// <summary>The catalogue's revision the list was made from, and the room's map as the window opened (its file).</summary>
     uint64_t _MapsRevision = 0;

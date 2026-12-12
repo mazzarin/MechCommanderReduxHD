@@ -4,11 +4,11 @@
     <link type="text/rcss" href="classic.rcss"/>
     <link type="text/rcss" href="chooser.rcss"/>
 </head>
-<!-- Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): CHOOSE MAP as release 12's LOAD MAP screen, pixel for pixel
-     at 4:3 (logistics/MCChooserClassic): the main menu's painting, the LOAD MISSION window, its list by file as 1998's
+<!-- Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): CHOOSE MAP as release 12's LOAD MAP screen, its list and boxes
+     pixel for pixel at 4:3 (logistics/MCChooserClassic): the main menu's painting, the LOAD MISSION window, its list by file as 1998's
      (then the fan maps under COMMUNITY MAPS), the map picked's RP in its box; LOAD, or a second click on the map picked,
-     loads it into the room, CANCEL goes back. DELETE is off: 0.7.3's never deleted a map. At the left, what 0.7.3 had no
-     place for: the map picked's name, picture, authors, time limit and description. logistics/MCChooseMapWindow. -->
+     loads it into the room, CANCEL goes back. DELETE is off: 0.7.3's never deleted a map. The box is grown to the left
+     for what 0.7.3's had no place for: the map picked's name, picture, description, authors and time limit. logistics/MCChooseMapWindow. -->
 <body data-model="choose" data-event-mouseup="c_list_release()">
     <classic-stage data-attr-stage-width="c_stage_width" data-style-width="c_stage_width + 'px'">
         <div class="at" id="painting" data-if="c_wide > 0"></div>
@@ -19,10 +19,9 @@
             <div class="at button load-button" id="cancel"></div>
             <div class="at load-button" id="delete"></div>
             <div class="at button load-button load" id="pick-map" data-class-off="picked &lt; 0"></div>
-            <div class="at clip" id="pick-title" data-if="picked >= 0"><div class="text t12 white12">{{pick_name}}</div></div>
-            <div class="at" id="pick-well">
-                <div class="at pick-picture" data-if="picked >= 0" data-style-decorator="pick_picture"></div>
-                <div class="at pick-facts" data-if="picked >= 0"><div class="by" data-if="pick_by != ''">{{pick_by}}</div><div>{{pick_facts}}</div></div>
+            <div class="at" id="pick">
+                <div class="at clip pick-label" id="pick-name">{{pick_name}}</div>
+                <div class="at" id="pick-picture" data-if="picked >= 0" data-style-decorator="pick_picture"></div>
                 <div class="at pick-words" id="pick-words">
                     <div data-for="line : pick_lines">
                         <div class="para" data-if="line.kind == 'text' || line.kind == 'cut'">{{line.text}}</div>
@@ -30,6 +29,10 @@
                         <div class="rule" data-if="line.kind == 'rule'"></div>
                     </div>
                 </div>
+                <div class="at pick-label pick-field-label">AUTHOR</div>
+                <div class="at clip pick-field"><div class="text t12 white12">{{pick_author}}</div></div>
+                <div class="at pick-label pick-field-label second">TIME LIMIT</div>
+                <div class="at clip pick-field second"><div class="text t12 white12">{{pick_time}}</div></div>
             </div>
         </div>
     </classic-stage>

@@ -668,6 +668,35 @@ namespace
                          Chooser::PaneTop + y);
     }
 
+    /// <summary>
+    /// What the grown box says of the one picked: its name on GAME LIST's line, AUTHOR's field and the one beside it, each
+    /// checked to show whole (a window's document, its words as RmlUi keeps them).
+    /// </summary>
+    std::array<std::string, 3> PickSaid(const MCOptionalRef<Rml::ElementDocument>& document)
+    {
+        REQUIRE(document.has_value());
+        Rml::Element* name = document->get().GetElementById("pick-name");
+        Rml::ElementList fields;
+        document->get().GetElementsByClassName(fields, "pick-field");
+        REQUIRE(name != nullptr);
+        REQUIRE_EQ(fields.size(), size_t{2});
+        std::array<std::string, 3> said;
+        const std::array<Rml::Element*, 3> places = {name, fields[0]->GetFirstChild(), fields[1]->GetFirstChild()};
+
+        for (size_t at = 0; at < places.size(); ++at)
+        {
+            REQUIRE(places[at] != nullptr);
+            said[at] = places[at]->GetInnerRML();
+            const MCTest::Scope words(said[at]);
+            const float room =
+                at == 0 ? name->GetClientWidth()
+                        : fields[at - 1]->GetClientWidth() - static_cast<float>(MCClassicTokens::Chooser::BoxInset);
+            CHECK(places[at]->GetScrollWidth() <= room);
+        }
+
+        return said;
+    }
+
     /// <summary>Whether MODERN's CHOOSE MAP shows the map picked: its row whole in the list as scrolled.</summary>
     bool PickedInView(MCChooseMapWindow& choose)
     {
@@ -984,6 +1013,25 @@ TEST_CASE_ISOLATED("game: CLASSIC's LOAD MAP lists, picks and loads every map by
         MCScreenInput::RealKey(SDL_SCANCODE_END);
         Settle();
         CHECK_EQ(seen().Picked, static_cast<int32_t>(rows.size()) - 1);
+
+        // What the box says of each, whole; the same in every window, so in the first alone.
+        if (std::pair{width, height} == Shapes.front())
+        {
+            for (size_t at = 0; at < choose.Maps().size(); ++at)
+            {
+                choose.Pick(static_cast<int>(at));
+                Settle();
+                const auto [name, author, time] = PickSaid(choose.Document());
+                CHECK(!name.empty());
+                CHECK_EQ(author.empty(), choose.Maps()[at].By.empty());
+                CHECK(!author.starts_with("By "));
+                CHECK(!time.empty());
+            }
+
+            MCScreenInput::RealKey(SDL_SCANCODE_END);
+            Settle();
+        }
+
         // (The maps put in its order once, not for each one picked.)
         CHECK_EQ(choose.ClassicOrders(), orders);
         const int32_t most = seen().Offset;
@@ -1132,6 +1180,10 @@ TEST_CASE_ISOLATED("game: CLASSIC's room offers CHOOSE CAMPAIGN, and lists MCO's
         CHECK_EQ(seen().Picked, 2);
         CHECK_EQ(seen().Boxes[0], std::string("1"));
         CHECK_EQ(seen().Boxes[1], std::string("1"));
+        const auto [title, authors, saved] = PickSaid(choose.Document());
+        CHECK_EQ(title, choose.Model().Title());
+        CHECK_EQ(authors, choose.Model().Authors());
+        CHECK(saved.empty());
     }
 
     ShootAtEachShape("12 load campaign");
@@ -1255,6 +1307,7 @@ TEST_CASE_ISOLATED("game: CLASSIC's co-op room seats and moves its players by th
     REQUIRE(ChooseCampaignWindowShown());
     CHECK_EQ(ChooseCampaignWindow()->Model().PickedRow(), 0);
     CHECK_EQ(ChooseCampaignWindow()->Classic()->get().Seen().Rows[1], std::string("Fox, Ironside, Talon"));
+    CHECK(!PickSaid(ChooseCampaignWindow()->Document())[2].empty());
     ShootAtEachShape("14 load campaign, a saved one");
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
     Settle();

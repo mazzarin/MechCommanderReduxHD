@@ -20,10 +20,9 @@ namespace
     using MCClassicTokens::Scroll::RepeatMs;
     using MCClassicTokens::Scroll::SliderWidth;
 
-    /// <summary>The main menu's painting, as 0.7.3's LOAD MAP stood on it, its window and the art's empty one.</summary>
+    /// <summary>The main menu's painting, as 0.7.3's LOAD MAP stood on it, and its window grown to the left.</summary>
     constexpr std::string_view PaintingArt = "art:mm_bkgd";
-    constexpr std::string_view WindowArt = "art:mm_wn01";
-    constexpr std::string_view EmptyWindowArt = "art:mm_wn00";
+    constexpr std::string_view WindowArt = "../art/load_window.png";
     /// <summary>RmlUi's left mouse button.</summary>
     constexpr int LeftButton = 0;
 
@@ -166,14 +165,8 @@ void MCChooserClassic::PaintLook()
         painter.Picture(0, 0, ScreenWidth, ScreenHeight, PaintingArt);
     }
 
-    painter.Picture(WindowLeft, WindowTop, WindowWidth, WindowHeight, WindowArt);
-
-    if (!_Title.empty())
-    {
-        painter.Picture(WindowLeft + TitleLeft, WindowTop + TitleTop, TitleWidth, TitleHeight, _Title);
-    }
-
-    painter.Picture(PickLeft, WindowTop, WindowWidth, WindowHeight, EmptyWindowArt);
+    painter.Picture(GrownLeft, WindowTop, GrownWidth, WindowHeight, WindowArt);
+    painter.Picture(GrownLeft + TitleLeft, WindowTop + TitleTop, TitleWidth, TitleHeight, _Title);
     Keep("c_look", _Look, std::move(look));
 }
 

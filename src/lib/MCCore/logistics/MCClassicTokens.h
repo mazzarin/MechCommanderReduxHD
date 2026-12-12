@@ -1380,7 +1380,7 @@ namespace MCClassicTokens
         inline constexpr int DeleteLeft = 467;
         inline constexpr int FootTop = 391;
         inline constexpr int CancelTop = 110;
-        /// <summary>Port-only: where LOAD MISSION is lettered in the window, for another title's picture over it.</summary>
+        /// <summary>Port-only: where the window's title stands in it, a picture of its own.</summary>
         inline constexpr int TitleLeft = 12;
         inline constexpr int TitleTop = 12;
         inline constexpr int TitleWidth = 148;
@@ -1403,21 +1403,23 @@ namespace MCClassicTokens
         inline constexpr int BoxHeight = 0xe;
         inline constexpr int BoxInset = 2;
         /// <summary>
-        /// Port-only: the picked one's window at the left, mirroring 1998's at the right: its title where LOAD MISSION
-        /// stands, its well as wide as the list's, running on to where the buttons end.
+        /// Port-only: the box grown to the left (res/ui/art/load_window.png), with what 0.7.3's had no place for beside
+        /// the list, in the same black well: the picked one's name on GAME LIST's line, its picture as tall as the list,
+        /// its words, and two fields on OPERATION#'s line.
         /// </summary>
-        inline constexpr int PickLeft = Screen::ScreenWidth - WindowLeft - WindowWidth;
-        inline constexpr int PickTitleLeft = PickLeft + 13;
-        inline constexpr int PickTitleTop = 105;
-        inline constexpr int PickTitleHeight = 22;
-        inline constexpr int PickWellLeft = PickLeft + 13;
-        inline constexpr int PickWellTop = 144;
-        inline constexpr int PickWellWidth = 263;
-        inline constexpr int PickWellHeight = 275;
-        inline constexpr int PickPad = 10;
-        inline constexpr int PickPicture = 128;
-        inline constexpr int PickFactsLeft = PickPad + PickPicture + PickPad;
-        inline constexpr int PickWordsTop = PickPad + PickPicture + PickPad;
+        inline constexpr int GrownLeft = Screen::ScreenWidth - WindowLeft - WindowWidth;
+        inline constexpr int GrownWidth = WindowLeft + WindowWidth - GrownLeft;
+        inline constexpr int PickLeft = GrownLeft + 24;
+        inline constexpr int PickNameTop = 162;
+        inline constexpr int PickNameWidth = 310;
+        inline constexpr int PickPicture = 144;
+        inline constexpr int PickWordsLeft = GrownLeft + 179;
+        inline constexpr int PickWordsWidth = 153;
+        inline constexpr int PickFieldLabelTop = 327;
+        /// <summary>The two fields: whose it is (the longest credit fits), and its time limit or when it was saved.</summary>
+        inline constexpr int AuthorWidth = 190;
+        inline constexpr int WhenLeft = GrownLeft + 225;
+        inline constexpr int WhenWidth = 107;
         inline constexpr int PickLine = 10;
         /// <summary>Port-only: a campaign's co-op campaigns' place in from its name.</summary>
         inline constexpr int RowInset = 10;
@@ -1622,17 +1624,19 @@ namespace MCClassicTokens
         MCCssToken{"--k-load-pane-top", Chooser::PaneTop},
         MCCssToken{"--k-load-pane-width", Chooser::PaneWidth},
         MCCssToken{"--k-load-pane-height", Chooser::PaneHeight},
-        MCCssToken{"--k-load-title-left", Chooser::PickTitleLeft},
-        MCCssToken{"--k-load-title-top", Chooser::PickTitleTop},
-        MCCssToken{"--k-load-title-height", Chooser::PickTitleHeight},
-        MCCssToken{"--k-load-well-left", Chooser::PickWellLeft},
-        MCCssToken{"--k-load-well-top", Chooser::PickWellTop},
-        MCCssToken{"--k-load-well-width", Chooser::PickWellWidth},
-        MCCssToken{"--k-load-well-height", Chooser::PickWellHeight},
-        MCCssToken{"--k-load-pad", Chooser::PickPad},
+        MCCssToken{"--k-load-grown-left", Chooser::PickLeft},
+        MCCssToken{"--k-load-name-top", Chooser::PickNameTop},
+        MCCssToken{"--k-load-name-width", Chooser::PickNameWidth},
         MCCssToken{"--k-load-picture", Chooser::PickPicture},
-        MCCssToken{"--k-load-facts-left", Chooser::PickFactsLeft},
-        MCCssToken{"--k-load-words-top", Chooser::PickWordsTop},
+        MCCssToken{"--k-load-words-left", Chooser::PickWordsLeft},
+        MCCssToken{"--k-load-words-width", Chooser::PickWordsWidth},
+        MCCssToken{"--k-load-author-width", Chooser::AuthorWidth},
+        MCCssToken{"--k-load-when-left", Chooser::WhenLeft},
+        MCCssToken{"--k-load-when-width", Chooser::WhenWidth},
+        MCCssToken{"--k-load-label-top", Chooser::PickFieldLabelTop},
+        MCCssToken{"--k-load-field-top", Chooser::BoxTop},
+        MCCssToken{"--k-load-field-height", Chooser::BoxHeight},
+        MCCssToken{"--k-load-field-inset", Chooser::BoxInset},
         MCCssToken{"--k-load-line", Chooser::PickLine},
         MCCssToken{"--k-switch-room-right", StyleSwitch::RoomRight},
         MCCssToken{"--k-switch-campaign-right", StyleSwitch::CampaignRight},

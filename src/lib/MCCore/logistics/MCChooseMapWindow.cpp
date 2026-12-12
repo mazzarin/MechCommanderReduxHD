@@ -26,7 +26,10 @@ namespace
     constexpr const char* WindowDocument = "choose_map.rml";
     /// <summary>Port-only (CLASSIC): 0.7.3's LOAD MAP screen, and its fan maps' heading.</summary>
     constexpr const char* ClassicDocument = "classic/choose_map.rml";
+    constexpr const char* ClassicTitleArt = "../art/load_mission_title.png";
     constexpr const char* FanHeading = "COMMUNITY MAPS";
+    constexpr std::string_view ByWord = "By ";
+    constexpr std::string_view NoTimeWord = "NONE";
     constexpr const char* ModelName = "choose";
     /// <summary>The list of maps and its rows (choose_map.rml's).</summary>
     constexpr const char* ListId = "list";
@@ -167,12 +170,14 @@ void MCChooseMapWindow::MakeModels(Rml::Context& context)
     model.Value("pick_by", _PickBy);
     model.Value("pick_picture", _PickPicture);
     model.Value("pick_facts", _PickFacts);
+    model.Value("pick_author", _PickAuthor);
+    model.Value("pick_time", _PickTime);
     MCBindDescription(model, "pick_lines", _PickLines);
 
     if (DocumentPath() == ClassicDocument)
     {
         _Classic = _ParkedClassic != nullptr ? std::move(_ParkedClassic)
-                                             : std::make_unique<MCChooserClassic>(*this, std::string());
+                                             : std::make_unique<MCChooserClassic>(*this, ClassicTitleArt);
         _Classic->Picking = [this](int row) { Pick(_ClassicMaps.at(static_cast<size_t>(row))); };
         _Classic->Loading = [this] { PressChoose(); };
         _Classic->Bind(model);
@@ -486,6 +491,8 @@ void MCChooseMapWindow::ShowPick()
     _PickName.clear();
     _PickBy.clear();
     _PickFacts.clear();
+    _PickAuthor.clear();
+    _PickTime.clear();
     _PickLines.clear();
 
     if (any)
@@ -493,8 +500,9 @@ void MCChooseMapWindow::ShowPick()
         const MCMatchMap& map = _Maps[static_cast<size_t>(_Picked)];
         _PickName = map.Name;
         _PickBy = map.By;
+        _PickAuthor = map.By.starts_with(ByWord) ? map.By.substr(ByWord.size()) : map.By;
         _PickFacts = FactsOf(map);
-
+        _PickTime = map.Seconds > 0 ? TimeOf(map) : std::string(NoTimeWord);
         _PickLines = MCDescriptionLines(MCDescriptionRows(map.Description, false));
     }
 
@@ -503,7 +511,8 @@ void MCChooseMapWindow::ShowPick()
 
     if (_Model != nullptr)
     {
-        for (const char* name : {"picked", "pick_name", "pick_by", "pick_facts", "pick_lines"})
+        for (const char* name :
+             {"picked", "pick_name", "pick_by", "pick_facts", "pick_author", "pick_time", "pick_lines"})
         {
             _Model->Changed(name);
         }

@@ -119,6 +119,9 @@ private:
     std::string _Authors;
     std::vector<MCCoopRow> _Rows;
     int _PickedRow = -1;
+    /// <summary>Port-only (CLASSIC): the picked row's line's two parts: where it stands and when it was saved.</summary>
+    std::string _PickPlace;
+    std::string _PickSaved;
     bool _CanChoose = false;
 };
 
