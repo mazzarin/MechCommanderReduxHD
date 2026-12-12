@@ -2667,6 +2667,9 @@ namespace
     /// <summary>The port of the match whose other team leaves, and of the one whose guest goes back to its room.</summary>
     constexpr std::string_view EmptyTeamMatchPort = "29421";
     constexpr std::string_view EmptyTeamGuestPort = "29422";
+    /// <summary>The ports of the matches whose last player not ready leaves: a guest, the host.</summary>
+    constexpr std::string_view LastUnreadyPort = "29432";
+    constexpr std::string_view UnreadyHostPort = "29433";
     constexpr std::string_view TeammateDeployPort = "28969";
     /// <summary>The room's teams (MCRoomModel::AssignPlayer's): the first plays the Inner Sphere's side, home team 0.</summary>
     constexpr int32_t InnerSphereTeam = 1;
@@ -3158,6 +3161,64 @@ TEST_CASE_ISOLATED("game: a match whose other team left in its planning goes bac
     REQUIRE(MCTestGuest::SettleUntil([] { return MCCampaignMenu::Shown(); }));
     RunWhileChanging();
     CHECK(MultiPlayer()->BothTeamsHavePlayers());
+}
+
+/// <summary>
+/// The last player not ready leaving a match's planning (the scan's multiplayer 2, co-op 5): the others, ready, their
+/// drops locked, go on into the battle. Red before: only a ready message was looked at, and nobody had one left to send.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match whose last player not ready leaves its planning starts for the others")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    ann.Watch(MCMPMessageType::PrepareScenario);
+    MCCampaignScreen& screen = PlanMatch(ann, LastUnreadyPort, InnerSphereTeam, bob);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    MultiPlayer()->SendReadyForBattle();
+    SendCheckIn(ann, manager.MyPlayerID, MCMPMessageType::ReadyForBattle, manager.GetPlayer(ann.Id())->PlayerNumber);
+    REQUIRE(MCTestGuest::SettleUntil([&screen] { return screen.ReadyCount() == "2"; }));
+    MCTestGuest::Settle();
+    CHECK(ann.Watched(MCMPMessageType::PrepareScenario).empty());
+    bob.Leave();
+    REQUIRE(MCTestGuest::SettleUntil([&ann] { return !ann.Watched(MCMPMessageType::PrepareScenario).empty(); }));
+    CHECK(MultiPlayer()->PrepareScenarioReceived);
+}
+
+/// <summary>
+/// The same with the planning's host the one to leave, not ready, and the session this game's: it knew who was ready all
+/// along (a ready message reaches every game), so the match starts. BOB is made the match's host to this game, its
+/// session's all the same, so his leaving makes it the host as a session rolled over does. Red before: only the host
+/// counted who was ready, and the new one started at nobody.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match whose host leaves its planning, not ready, starts for the others from the new host")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    ann.Watch(MCMPMessageType::PrepareScenario);
+    MCCampaignScreen& screen = PlanMatch(ann, UnreadyHostPort, InnerSphereTeam, bob);
+    MCMultiPlayer& game = *MultiPlayer();
+    MCSessionManager& manager = *game.SessionManager;
+    game.HostID = bob.Id();
+    game.ServerID = bob.Id();
+    game.IsHost = false;
+    game.IsServer = false;
+    game.SendReadyForBattle();
+    SendCheckIn(ann, manager.MyPlayerID, MCMPMessageType::ReadyForBattle, manager.GetPlayer(ann.Id())->PlayerNumber);
+    REQUIRE(MCTestGuest::SettleUntil([&screen] { return screen.ReadyCount() == "2"; }));
+    bob.Leave();
+    REQUIRE(MCTestGuest::SettleUntil([&ann] { return !ann.Watched(MCMPMessageType::PrepareScenario).empty(); }));
+    CHECK(game.IsHost);
+    CHECK(game.PrepareScenarioReceived);
 }
 
 /// <summary>

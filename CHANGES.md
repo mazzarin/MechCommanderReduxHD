@@ -497,6 +497,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   too, where the mission ended for both.
 - **Redux HD.** Winning a co-op campaign's last mission keeps the win. The campaign is saved as won, with the mission's
   results, before the ending plays, and shows as Won in the list of campaigns.
+- When the last player who isn't ready leaves during the planning, the others go on without them, where they stayed
+  locked in it.
 
 ### Graphics and Text
 

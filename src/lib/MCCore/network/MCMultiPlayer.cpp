@@ -1744,7 +1744,13 @@ void MCMultiPlayer::SetServer(uint32_t newServerID)
         SendChat(0, MCFormatPrintf(LoadGameString(0x378, 0xfe).c_str(), MCChatView::AsNameBytes(me->Name).c_str()),
                  MCChatKind::Notice);
         HandleOwnMessages = false;
-        PlayerCheckedIn.fill(0);
+
+        // Port fix (Redux HD): who is ready in the planning stays known: none says so again to a new server, as they do
+        // that they have loaded.
+        if (!InLogistics || PrepareScenarioReceived)
+        {
+            PlayerCheckedIn.fill(0);
+        }
     }
 
     if (InMission && IsServer && !wasServer)
@@ -1946,6 +1952,12 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
 
         GlobalLog()->HandleLostPlayer(playerID, onHomeTeam ? 1 : 0);
     }
+
+    // Port fix (Redux HD): the player gone may have been the last not ready, whose ready message every other's locked drop
+    // waited on: looked at again next frame, once the session no longer counts it (a new host's game too, which knows who
+    // is ready as every game does). A launcher's match ends here instead (HandleLostPlayer).
+    PrepareWaits =
+        PrepareWaits || (IsHost && InLogistics && !PrepareScenarioReceived && (!LaunchedFromLobby || coopGoesOn));
 
     if (IsServer && AllPlayersCheckedIn() && PrepareScenarioReceived)
     {
