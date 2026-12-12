@@ -722,3 +722,69 @@ TEST_CASE_ISOLATED("game: a guest's lance icon orders and lances broken up reach
     CHECK(GetMoverFromPartId(513)->Group.lock() == nullptr);
     CHECK(GetMoverFromPartId(514)->Group.lock() == nullptr);
 }
+
+/// <summary>
+/// The Renegades (both teams' enemy) set off either team's mines, a 'Mech's and a vehicle's step alike, the mines of the
+/// side stepped on shown and spent (the scan's combat 8); each team's units set off the other's alone, as 1998's. Red
+/// before: the Renegades walked over Team 1's.
+/// </summary>
+TEST_CASE_ISOLATED("game: the Renegades' units set off both teams' mines, each team's the other's alone")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    // A tile's overlay: the Inner Sphere's mines' state (2, laid; 3, spent) at bit 11, the Clans' at 13, how many times
+    // each was seen near at 25 and 27.
+    constexpr uint32_t MineBits = 0x1e007800u;
+    constexpr uint32_t Laid = 2;
+    constexpr uint32_t Spent = 3;
+    MCScenarioMap& map = GameMap();
+
+    for (const int32_t part : {512, 908})
+    {
+        const std::shared_ptr<MCMover> unit = GetMoverFromPartId(part);
+        REQUIRE(unit != nullptr);
+        const int32_t was = unit->Alignment;
+
+        for (const int32_t alignment : {1, -1, MCRenegadesAlignment})
+        {
+            for (const int32_t mines : {1, -1})
+            {
+                const MCTest::Scope scope(std::format("unit {} of side {} on side {}'s mines", part, alignment, mines));
+                const std::shared_ptr<MCObjectPosition> at = unit->ObjPosition.lock();
+                REQUIRE(at != nullptr);
+                // A cell of the tile a laid mine is in.
+                const int32_t shift = mines == 1 ? 11 : 13;
+                const int32_t seen = mines == 1 ? 25 : 27;
+                MCMapTile& tile = map.Map[map.Width * at->TileR + at->TileC];
+                tile.Overlay = (tile.Overlay & ~MineBits) | (Laid << shift);
+                const int32_t cellR = at->CellR;
+                const int32_t cellC = at->CellC;
+                bool found = false;
+
+                for (int32_t cell = 0; cell < MapCellDim * MapCellDim && !found; cell++)
+                {
+                    at->CellR = cell / MapCellDim;
+                    at->CellC = cell % MapCellDim;
+                    found = (mines == 1 ? map.GetInnerSphereMine(at->TileR, at->TileC, at->CellR, at->CellC)
+                                        : map.GetClanMine(at->TileR, at->TileC, at->CellR, at->CellC)) != 0;
+                }
+
+                REQUIRE(found);
+                unit->Alignment = alignment;
+                unit->MineCheck();
+                const bool enemy = MCAtWar(alignment, mines);
+                CHECK_EQ((tile.Overlay >> shift) & 3, enemy ? Spent : Laid);
+                CHECK_EQ((tile.Overlay >> seen) & 3, enemy ? 1u : 0u);
+                tile.Overlay &= ~MineBits;
+                at->CellR = cellR;
+                at->CellC = cellC;
+            }
+        }
+
+        unit->Alignment = was;
+    }
+}

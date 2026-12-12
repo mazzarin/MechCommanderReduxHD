@@ -503,6 +503,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   locked in it.
 - A player who isn't the host can eject, power up or power down a whole lance from its icon, and a unit taken out of a
   lance no longer follows the lance's orders. The host never heard of either.
+- **Redux HD.** A match's Renegades set off Team 1's mines as well as Team 2's.
 
 ### Graphics and Text
 

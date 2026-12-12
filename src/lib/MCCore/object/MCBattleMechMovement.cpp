@@ -216,7 +216,8 @@ auto MCBattleMech::MineCheck() -> void
     if (SteppedOnMine != 0)
     {
         const MCMapTile& tile = map.Map[ObjPosition.lock()->TileR * map.Width + ObjPosition.lock()->TileC];
-        const uint32_t state = Alignment == -1 ? tile.Overlay >> 11 : tile.Overlay >> 13;
+        const bool innerSphereMine = EnemyMineSide() == 1;
+        const uint32_t state = innerSphereMine ? tile.Overlay >> 11 : tile.Overlay >> 13;
 
         if ((state & 3) == 0)
         {
@@ -225,7 +226,7 @@ auto MCBattleMech::MineCheck() -> void
             const int32_t tileC = ObjPosition.lock()->TileC;
             MCMapTile& here = map.Map[map.Width * tileR + tileC];
 
-            if (GetAlignment() == -1)
+            if (innerSphereMine)
             {
                 here.Overlay = (here.Overlay & 0xffffefff) | 0x800;
             }
@@ -236,21 +237,18 @@ auto MCBattleMech::MineCheck() -> void
 
             if (MultiPlayer() != nullptr)
             {
-                MultiPlayer()->AddMineChunk(tileR * 3, tileC * 3, Alignment != -1 ? 1 : 0, 1, 0);
+                MultiPlayer()->AddMineChunk(tileR * 3, tileC * 3, innerSphereMine ? 0 : 1, 1, 0);
                 map = GameMap();
             }
         }
     }
 
-    const uint32_t mine = Alignment == -1 ? map.GetInnerSphereMine(ObjPosition.lock()->TileR, ObjPosition.lock()->TileC,
-                                                                   ObjPosition.lock()->CellR, ObjPosition.lock()->CellC)
-                                          : map.GetClanMine(ObjPosition.lock()->TileR, ObjPosition.lock()->TileC,
-                                                            ObjPosition.lock()->CellR, ObjPosition.lock()->CellC);
-
-    if (mine == 0)
+    if (!OnEnemyMine(map))
     {
         return;
     }
+
+    const bool innerSphereMine = EnemyMineSide() == 1;
 
     int32_t firstRow = ObjPosition.lock()->TileR - 1;
     int32_t firstCol = ObjPosition.lock()->TileC - 1;
@@ -291,15 +289,14 @@ auto MCBattleMech::MineCheck() -> void
             }
 
             MCMapTile& tile = GameMap().Map[GameMap().Width * row + col];
-            const bool innerSphere = GetAlignment() == -1;
-            uint32_t count = ((innerSphere ? tile.Overlay >> 25 : tile.Overlay >> 27) & 3) + 1;
+            uint32_t count = ((innerSphereMine ? tile.Overlay >> 25 : tile.Overlay >> 27) & 3) + 1;
 
             if (count > 3)
             {
                 count = 3;
             }
 
-            if (GetAlignment() == -1)
+            if (innerSphereMine)
             {
                 tile.Overlay = (tile.Overlay & 0xf9ffffff) | (count << 25);
             }
@@ -314,7 +311,7 @@ auto MCBattleMech::MineCheck() -> void
     const int32_t tileC = ObjPosition.lock()->TileC;
     MCMapTile& here = GameMap().Map[GameMap().Width * tileR + tileC];
 
-    if (GetAlignment() == -1)
+    if (innerSphereMine)
     {
         here.Overlay |= 0x1800;
     }
@@ -326,7 +323,7 @@ auto MCBattleMech::MineCheck() -> void
     if (MultiPlayer() != nullptr)
     {
         MultiPlayer()->AddMineChunk(tileR * 3 + ObjPosition.lock()->CellR, tileC * 3 + ObjPosition.lock()->CellC,
-                                    Alignment != -1 ? 1 : 0, 3, 2);
+                                    innerSphereMine ? 0 : 1, 3, 2);
     }
 
     Pilot.lock()->PausePath();
