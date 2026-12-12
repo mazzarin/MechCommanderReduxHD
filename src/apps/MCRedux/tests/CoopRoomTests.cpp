@@ -1703,13 +1703,16 @@ TEST_CASE_ISOLATED("game: a co-op host's seat change and buy its disk can't save
                                      { return line.Text == MCCoopSession::NotSavedText; });
     };
 
-    // The seats swapped: as they were, for the room and the save.
+    // The seats swapped: as they were, for the room and the save. A number a refused purchase used up since the last
+    // save (a planning left for the room) stays used up.
+    const uint32_t next = ++CompanyOf(KestrelSeat).NextSeatNumber;
     MCTestGuest::BlockCoopCopy(id);
     static_cast<void>(room.Coop().PressSeat(kestrel->Id(), static_cast<int>(IronsideSeat + 1)));
     Settle();
     CHECK_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
     CHECK_EQ(Session().Campaign.SeatOf(kestrel->Id()), std::optional(KestrelSeat));
     CHECK_EQ(Session().Campaign.Serial, serial);
+    CHECK_EQ(CompanyOf(KestrelSeat).NextSeatNumber, next);
     CHECK(room.Coop().Seen().Seats == seats);
     CHECK_EQ(told(), 1);
     MCTestGuest::UnblockCoopCopy(id);
