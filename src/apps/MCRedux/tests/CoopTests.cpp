@@ -128,6 +128,7 @@
 #include <bit>
 #include <set>
 #include <sstream>
+#include <chrono>
 #include <thread>
 #include <tuple>
 
@@ -7455,6 +7456,8 @@ namespace
     constexpr std::string_view CoopLauncherPlanningPort = "29122";
     constexpr std::string_view LauncherGuestMissionSignal = "guest-mission";
     constexpr std::string_view LauncherGuestRoomFile = "guest-room";
+    /// <summary>The host's word that the mission is about to end: a slow guest stands still over it.</summary>
+    constexpr std::string_view LauncherEndingSignal = "ending";
     constexpr std::string_view LauncherHostCheckedSignal = "host-checked";
     /// <summary>The host's word in the planning test that its planning is up (the guest leaves it then).</summary>
     constexpr std::string_view LauncherHostPlanningSignal = "host-planning";
@@ -7602,7 +7605,21 @@ namespace
         MCTwoGames::Say(folder / LauncherGuestMissionSignal, "1");
 
         // The host's end of the mission: its results, with DONE alone (NEXT MISSION is the host's).
-        MCTwoGames::PlayTo("the results", [] { return Mission()->ResultsUp(); });
+        // This game slow as it comes: the end and the host's save with the win reach it in one frame.
+        const auto slowAtTheEnd = [&folder, stood = false]() mutable
+        {
+            constexpr auto Stands = std::chrono::milliseconds(1500);
+
+            if (!stood && std::filesystem::exists(folder / LauncherEndingSignal))
+            {
+                stood = true;
+                std::this_thread::sleep_for(Stands);
+            }
+
+            MCTwoGames::PacedFrame();
+        };
+
+        MCTwoGames::PlayTo("the results", [] { return Mission()->ResultsUp(); }, slowAtTheEnd);
         const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
         REQUIRE(results.has_value());
         CHECK(!results->get().RematchShown());
@@ -7686,6 +7703,10 @@ namespace
                            [&guestMission, &ann] { return std::filesystem::exists(guestMission) || ann.Ended(); });
         MCTwoGames::PlayTo("the mission's first seconds", [] { return ScenarioTime >= LauncherMissionSeconds; });
         const uint32_t serial = CoopSessionHeld().Campaign.Serial;
+        // (The guest standing still before the end goes.)
+        MCTwoGames::Say(folder.Path() / LauncherEndingSignal, "1");
+        constexpr auto GuestSees = std::chrono::milliseconds(200);
+        std::this_thread::sleep_for(GuestSees);
         EndOnHostAsWin();
 
         // The results: NEXT MISSION, theirs to press, never closing by themselves; the game doesn't end at them.
