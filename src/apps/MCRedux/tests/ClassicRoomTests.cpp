@@ -408,7 +408,6 @@ namespace
 
     void HostRoom(std::string_view address, bool classic, int32_t players = Players)
     {
-        GClassicRoom = classic;
         MCTestGame::BootOptions.MenusStyle = classic ? MCInterfaceStyle::Classic : MCInterfaceStyle::Modern;
         REQUIRE(MCTestGame::StartLogistics());
         AttachArt();
@@ -651,7 +650,6 @@ TEST_CASE_ISOLATED("game: CLASSIC's co-op room seats and moves its players by th
     }
 
     const MCTestGame::KeepPrefs kept;
-    GClassicRoom = true;
     MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
     std::optional<MCTestGame::PinnedSaves> saves;
     REQUIRE(MCTestGame::StartLogistics([&saves] { saves.emplace(); }));
@@ -787,7 +785,6 @@ TEST_CASE_ISOLATED("tool: --classic-room-shots shoots a guest's CLASSIC room at 
     }
 
     MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
-    GClassicRoom = true;
     MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
     REQUIRE(MCTestGame::StartLogistics());
     AttachArt();

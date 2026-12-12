@@ -184,12 +184,12 @@ namespace
     }
 
     /// <summary>
-    /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the room's document: the remade one in every style;
-    /// release 12's (MCRoomClassic) under CLASSIC only where GClassicRoom asks for it.
+    /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the room's document: release 12's (MCRoomClassic)
+    /// under CLASSIC, the remade one under MODERN.
     /// </summary>
     const char* StyleDocument()
     {
-        return GClassicRoom && InterfaceStyle() == MCInterfaceStyle::Classic ? MCRoomClassic::Document : RoomDocument;
+        return InterfaceStyle() == MCInterfaceStyle::Classic ? MCRoomClassic::Document : RoomDocument;
     }
 }
 
