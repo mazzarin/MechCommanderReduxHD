@@ -33,29 +33,60 @@ namespace
         return *purMech.Variants[static_cast<size_t>(purMech.CurVariant)];
     }
 
-    /// <summary>
-    /// Takes <paramref name="part"/> out of whichever of <paramref name="force"/> and <paramref name="spares"/> holds it
-    /// (the original's sale found it in the force, where its drag had put it; the remade one sells a spare).
-    /// </summary>
-    template <typename Part, typename List, typename IndexOf, typename Remove>
-    void TakeOut(const Part& part, List& force, List& spares, IndexOf indexOf, Remove remove)
+    /// <summary>Whether <paramref name="list"/> holds <paramref name="thing"/> itself.</summary>
+    template <typename Listed, typename Thing>
+    bool Holds(const std::vector<std::shared_ptr<Listed>>& list, const Thing& thing)
     {
-        const std::shared_ptr<const Part> shown = std::static_pointer_cast<const Part>(part.shared_from_this());
+        return std::ranges::any_of(list,
+                                   [&thing](const std::shared_ptr<Listed>& held) { return held.get() == &thing; });
+    }
 
-        if (const int32_t index = indexOf(force, shown); index >= 0)
+    /// <summary>The offer for a thing worth <paramref name="value"/>, <paramref name="most"/> of it.</summary>
+    MCStore::MCSale SaleOf(int32_t value, int32_t most = 1)
+    {
+        return {.Each = MCStore::SalePrice(value), .Most = most};
+    }
+
+    /// <summary>No sale, for <paramref name="why"/>.</summary>
+    MCStore::MCSale NoSale(MCStore::MCRefusal why)
+    {
+        return {.Why = why};
+    }
+
+    /// <summary>The undamaged weapons and equipment of <paramref name="mech"/>, sold, put among the spare parts.</summary>
+    void StripToSpares(const MCLogMech& mech)
+    {
+        MCInventoryList& spares = *GlobalLog()->ComponentInventory;
+
+        for (const std::shared_ptr<MCLogInventoryItem>& item : mech.Inventory->Items)
         {
-            remove(force, static_cast<uint8_t>(index));
-            return;
-        }
+            const uint8_t masterID = item->MasterID;
+            const MCComponentForm form = MasterComponentList[masterID].Form;
 
-        if (const int32_t index = indexOf(spares, shown); index >= 0)
-        {
-            remove(spares, static_cast<uint8_t>(index));
-            return;
-        }
+            if (!IsWeapon(form) && !IsEquipment(form) && form != MCComponentForm::Jammer)
+            {
+                continue;
+            }
 
-        SDL_Log("MCStore: a sold %s (%s) was in neither the force nor the spares",
-                part.PartType == 1 ? "mech" : "vehicle", part.FileName.c_str());
+            // Every undamaged copy goes back to the spare components.
+            for (const std::shared_ptr<MCLogInventoryStat>& stat : item->Stats)
+            {
+                if (stat->Hits != 0)
+                {
+                    continue;
+                }
+
+                std::shared_ptr<MCLogInventoryItem> stockItem =
+                    spares.GetItemInfo(spares.GetIndexFromMasterID(masterID));
+
+                if (stockItem == nullptr)
+                {
+                    stockItem = MCMechBay::AddSpare(masterID);
+                }
+
+                ++stockItem->Count;
+            }
+        }
     }
 
     /// <summary>The game's strings a part's texts read, and the buffer the original read them into.</summary>
@@ -192,25 +223,52 @@ MCStore::MCRefusal MCStore::WhyNotBuy(const MCPurVehicle& purVehicle)
     return data.NumAvailable == 0 ? MCRefusal::SoldOut : Afford(data.Cost);
 }
 
-int32_t MCStore::SalePrice(MCLogMech& mech)
+MCStore::MCSale MCStore::Offer(MCLogPart& unit)
 {
-    mech.CalcMechCost(false);
-    return SalePrice(mech.ResourcePoints);
+    const MCLogistics& logistics = *GlobalLog();
+    const bool mech = unit.PartType == MCLogPart::MechPart;
+
+    if (mech ? !Holds(logistics.MechList->Mechs, unit) : !Holds(logistics.VehicleList->Vehicles, unit))
+    {
+        return NoSale(MCRefusal::NotSpare);
+    }
+
+    if (unit.Required)
+    {
+        return NoSale(MCRefusal::Required);
+    }
+
+    if (!mech)
+    {
+        return SaleOf(static_cast<const MCLogVehicle&>(unit).VehicleResourcePoints);
+    }
+
+    auto& sold = static_cast<MCLogMech&>(unit);
+    sold.CalcMechCost(false);
+    return SaleOf(sold.ResourcePoints);
 }
 
-int32_t MCStore::SalePrice(const MCLogWarrior& warrior)
+MCStore::MCSale MCStore::Offer(const MCLogWarrior& warrior)
 {
-    return SalePrice(GlobalLog()->PilotCosts[warrior.Rank]);
+    const MCLogistics& logistics = *GlobalLog();
+
+    if (warrior.Assigned || !Holds(logistics.WarriorList->Warriors, warrior))
+    {
+        return NoSale(MCRefusal::NotSpare);
+    }
+
+    return SaleOf(logistics.PilotCosts[warrior.Rank]);
 }
 
-int32_t MCStore::SalePrice(const MCLogInventoryItem& part)
+MCStore::MCSale MCStore::Offer(const MCLogInventoryItem& part)
 {
-    return SalePrice(MasterComponentList[part.MasterID].ResourcePoints);
-}
+    if (!Holds(GlobalLog()->ComponentInventory->Items, part))
+    {
+        return NoSale(MCRefusal::NotSpare);
+    }
 
-int32_t MCStore::SalePrice(const MCLogVehicle& vehicle)
-{
-    return SalePrice(vehicle.VehicleResourcePoints);
+    return part.Count <= 0 ? NoSale(MCRefusal::SoldOut)
+                           : SaleOf(MasterComponentList[part.MasterID].ResourcePoints, part.Count);
 }
 
 void MCStore::BuyMechs(MCPurMech& purMech, int32_t quantity, int32_t each)
@@ -282,104 +340,98 @@ void MCStore::BuyVehicles(MCPurVehicle& purVehicle, int32_t quantity, int32_t ea
     ResourcePoints -= each * quantity;
 }
 
-void MCStore::SellMech(MCLogMech& sold, int32_t price)
+MCStore::MCRefusal MCStore::Sell(MCLogPart& unit)
 {
-    // A force 'Mech (the original's sale found it there, where its drag had put it) leaves the force first as the
-    // 'MECH BAY takes one out: out of the drop, its MechWarrior freed, the drop's slots numbered again.
+    const MCSale sale = Offer(unit);
+
+    if (!sale)
+    {
+        return sale.Why;
+    }
+
     const MCLogistics& logistics = *GlobalLog();
+    // Held until its list has let it go.
+    const std::shared_ptr<MCLogPart> held = unit.shared_from_this();
 
-    if (const auto mech = std::static_pointer_cast<const MCLogMech>(sold.shared_from_this());
-        logistics.ForceMechList->GetMechIndex(mech) >= 0 && MCMechBay::LeaveForce(sold))
+    if (unit.PartType == MCLogPart::MechPart)
     {
-        logistics.NumberPilots();
+        const auto mech = std::static_pointer_cast<const MCLogMech>(held);
+        StripToSpares(*mech);
+        logistics.MechList->RemoveMech(static_cast<uint8_t>(logistics.MechList->GetMechIndex(mech)));
+        logistics.ReorderMechs();
+        logistics.ReIndexInventory();
+        logistics.NumberMechs();
+    }
+    else
+    {
+        logistics.VehicleList->RemoveVehicle(static_cast<uint8_t>(
+            logistics.VehicleList->GetVehicleIndex(std::static_pointer_cast<const MCLogVehicle>(held))));
+        logistics.ReorderVehicles();
+        logistics.NumberVehicles();
     }
 
-    MCInventoryList& spares = *logistics.ComponentInventory;
-
-    for (const std::shared_ptr<MCLogInventoryItem>& item : sold.Inventory->Items)
-    {
-        const uint8_t masterID = item->MasterID;
-        const MCComponentForm form = MasterComponentList[masterID].Form;
-
-        if (!IsWeapon(form) && !IsEquipment(form) && form != MCComponentForm::Jammer)
-        {
-            continue;
-        }
-
-        // Every undamaged copy goes back to the spare components.
-        for (const std::shared_ptr<MCLogInventoryStat>& stat : item->Stats)
-        {
-            if (stat->Hits != 0)
-            {
-                continue;
-            }
-
-            std::shared_ptr<MCLogInventoryItem> stockItem = spares.GetItemInfo(spares.GetIndexFromMasterID(masterID));
-
-            if (stockItem == nullptr)
-            {
-                stockItem = MCMechBay::AddSpare(masterID);
-            }
-
-            ++stockItem->Count;
-        }
-    }
-
-    TakeOut(
-        sold, *logistics.ForceMechList, *logistics.MechList,
-        [](const MCLogMechList& list, const std::shared_ptr<const MCLogMech>& mech) { return list.GetMechIndex(mech); },
-        [](MCLogMechList& list, uint8_t index) { list.RemoveMech(index); });
-    logistics.ReorderMechs();
-    ResourcePoints += price;
+    ResourcePoints += sale.Each;
+    return MCRefusal::None;
 }
 
-void MCStore::FirePilot(MCLogWarrior& warrior, int32_t price)
+MCStore::MCRefusal MCStore::Sell(MCLogWarrior& warrior)
 {
+    const MCSale sale = Offer(warrior);
+
+    if (!sale)
+    {
+        return sale.Why;
+    }
+
+    const MCLogistics& logistics = *GlobalLog();
+    // Held until its list has let it go.
+    const std::shared_ptr<MCLogWarrior> held =
+        *std::ranges::find_if(logistics.WarriorList->Warriors, [&warrior](const std::shared_ptr<MCLogWarrior>& spare)
+                              { return spare.get() == &warrior; });
+    // The original's drag had taken the pilot up (among the assigned) before its dialog.
+    MCMechBay::Assign(warrior);
     const int32_t row = warrior.ListIndex;
-    const int32_t descIndex = warrior.DescIndex;
-    MCLogistics& logistics = *GlobalLog();
     const bool wasSold = std::exchange(warrior.Sold, true);
 
-    // The original's sale found the pilot among the assigned, where its drag had put them; the remade one sells a
-    // spare, out of the pilot list. OB-098 (fixed): the pilot himself goes, whatever his id, and only one gone is paid
-    // for.
+    // OB-098 (fixed): the pilot himself goes, whatever his id, and only one gone is paid for.
     if (logistics.AssignedWarriorList->RemoveWarrior(warrior) != 0 &&
         logistics.WarriorList->RemoveWarrior(warrior) != 0)
     {
         warrior.Sold = wasSold;
         SDL_Log("MCStore: %s isn't among the company's pilots: not dismissed, nothing paid", warrior.Callsign.c_str());
-        return;
+        return MCRefusal::NotSpare;
     }
 
-    logistics.PurPilotList->SetPilotStatus(descIndex, MCPurPilotData::SoldBack);
+    logistics.PurPilotList->SetPilotStatus(warrior.DescIndex, MCPurPilotData::SoldBack);
     logistics.ShiftPilots(row, -1);
     logistics.ReorderWarriors();
-    ResourcePoints += price;
+    logistics.NumberPilots();
+    ResourcePoints += sale.Each;
+    return MCRefusal::None;
 }
 
-bool MCStore::SellParts(MCLogInventoryItem& sold, int32_t quantity, int32_t each)
+MCStore::MCRefusal MCStore::Sell(MCLogInventoryItem& part, int32_t quantity)
 {
-    sold.Count -= quantity;
-    ResourcePoints += each * quantity;
-    return sold.Count == 0;
-}
+    const MCSale sale = Offer(part);
 
-void MCStore::SellVehicle(MCLogVehicle& sold, int32_t price)
-{
-    const MCLogistics& logistics = *GlobalLog();
-
-    // A force vehicle leaves the force first as the 'MECH BAY takes one out (as SellMech's 'Mech).
-    if (const auto vehicle = std::static_pointer_cast<const MCLogVehicle>(sold.shared_from_this());
-        logistics.ForceVehicleList->GetVehicleIndex(vehicle) >= 0)
+    if (!sale)
     {
-        MCMechBay::LeaveForce(sold);
+        return sale.Why;
     }
 
-    TakeOut(
-        sold, *logistics.ForceVehicleList, *logistics.VehicleList,
-        [](const MCLogVehicleList& list, const std::shared_ptr<const MCLogVehicle>& vehicle)
-        { return list.GetVehicleIndex(vehicle); },
-        [](MCLogVehicleList& list, uint8_t index) { list.RemoveVehicle(index); });
-    logistics.ReorderVehicles();
-    ResourcePoints += price;
+    if (quantity < 1 || quantity > sale.Most)
+    {
+        return MCRefusal::SoldOut;
+    }
+
+    part.Count -= quantity;
+    ResourcePoints += sale.Each * quantity;
+
+    // The last one's row goes.
+    if (part.Count == 0)
+    {
+        GlobalLog()->ReIndexInventory();
+    }
+
+    return MCRefusal::None;
 }

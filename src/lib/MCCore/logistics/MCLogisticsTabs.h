@@ -476,10 +476,10 @@ private:
     /// </summary>
     static MCThing Now(const MCThing& thing);
     /// <summary>
-    /// Whether <paramref name="now"/> (where it is now, <see cref="Now"/>) sells, <paramref name="count"/> of it: SELL
-    /// lights for it, its sale opens and is confirmed only so.
+    /// What the store gives for <paramref name="thing"/> (MCStore::Offer): SELL lights for it and its sale opens only if
+    /// it sells.
     /// </summary>
-    static bool Sells(const MCThing& now, int32_t count = 1);
+    static MCStore::MCSale SaleOf(const MCThing& thing);
     /// <summary>The card the element is in (its id: force3, store0), if any.</summary>
     static std::optional<std::pair<MCPlace, size_t>> CardOf(MCOptionalRef<const Rml::Element> element);
     /// <summary>Where a drag is let go: the column, and the card under it if any (its index in its list).</summary>

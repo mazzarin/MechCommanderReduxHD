@@ -21,6 +21,9 @@ public:
     /// <summary>The part as a <typeparamref name="T"/> that shares its ownership (its list's).</summary>
     template <typename T> std::shared_ptr<T> SharedAs() { return std::static_pointer_cast<T>(shared_from_this()); }
 
+    /// <summary><see cref="PartType"/> of a 'Mech (else a vehicle).</summary>
+    static constexpr int32_t MechPart = 1;
+
     /// <summary>1 for a <see cref="MCLogMech"/>, 2 for a <see cref="MCLogVehicle"/> (a profile's ControlDataType).</summary>
     int32_t PartType = 0;
     /// <summary>

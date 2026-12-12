@@ -998,9 +998,15 @@ void MCPurchaseClassic::OfferSale(const MCClassicInventory::MCRow& row)
     // What answers the offer: the list again from where it was, its box blank.
     const auto relist = [this] { _Inventory.SetUp(_Inventory.Tab(), false, true); };
 
-    // A unit the mission needs isn't for sale (a 'Mech or a vehicle: the APC from 1-3 on), as the remade PURCHASING and
-    // 1998's (its vehicle block's OfferSale) refuse it.
-    if ((row.Mech != nullptr && row.Mech->Required) || (row.Vehicle != nullptr && row.Vehicle->Required))
+    // What the store won't take (a unit the mission needs: the APC from 1-3 on) opens no sale, as 1998's (its vehicle
+    // block's OfferSale).
+    const MCStore::MCSale sale = row.Mech != nullptr      ? MCStore::Offer(*row.Mech)
+                                 : row.Vehicle != nullptr ? MCStore::Offer(*row.Vehicle)
+                                 : row.Warrior != nullptr ? MCStore::Offer(*row.Warrior)
+                                 : row.Part != nullptr    ? MCStore::Offer(*row.Part)
+                                                          : MCStore::MCSale{.Why = MCStore::MCRefusal::NotSpare};
+
+    if (!sale)
     {
         relist();
         return;
@@ -1008,7 +1014,6 @@ void MCPurchaseClassic::OfferSale(const MCClassicInventory::MCRow& row)
 
     if (row.Mech != nullptr)
     {
-        const int32_t price = MCStore::SalePrice(*row.Mech);
         const MCLogMech& mech = *row.Mech;
         std::vector<std::optional<int32_t>> states;
 
@@ -1021,7 +1026,7 @@ void MCPurchaseClassic::OfferSale(const MCClassicInventory::MCRow& row)
         _Inventory.Lift(row);
         Open(MCDeal{
             .Type = 1,
-            .UnitCost = -price,
+            .UnitCost = -sale.Each,
             .Most = 1,
             .Title = mech.FileName,
             .Subtitle =
@@ -1036,15 +1041,13 @@ void MCPurchaseClassic::OfferSale(const MCClassicInventory::MCRow& row)
                 painter.Line(SaleBarLeft + 1, DiagramBarBottom, SaleBarLeft + 1, DiagramBarBottom - bar, BarMid);
             },
             .Answer =
-                [this, relist, weak = std::weak_ptr<MCLogMech>(row.Mech), price](bool accepted, int32_t)
+                [this, relist, weak = std::weak_ptr<MCLogMech>(row.Mech)](bool accepted, int32_t)
             {
                 _Inventory.Unlift();
 
-                if (const std::shared_ptr<MCLogMech> sold = weak.lock();
-                    accepted && sold != nullptr && Done(MCPlanningActions::SellMech(*sold, price)))
+                if (const std::shared_ptr<MCLogMech> sold = weak.lock(); accepted && sold != nullptr)
                 {
-                    GlobalLog()->ReIndexInventory();
-                    GlobalLog()->NumberMechs();
+                    static_cast<void>(Done(MCPlanningActions::SellUnit(*sold)));
                 }
 
                 relist();
@@ -1054,28 +1057,24 @@ void MCPurchaseClassic::OfferSale(const MCClassicInventory::MCRow& row)
 
     if (row.Warrior != nullptr)
     {
-        const int32_t price = MCStore::SalePrice(*row.Warrior);
         _Inventory.Lift(row);
         Open(MCDeal{.Type = FireType,
-                    .UnitCost = -price,
+                    .UnitCost = -sale.Each,
                     .Most = 1,
                     .Title = row.Warrior->Callsign,
                     .Subtitle = GameString(PilotSaleSubtitle),
                     .Picture = [portrait = MCClassicParts::PortraitSource(row.Warrior->Picture)](MCPainter& painter)
                     { painter.Picture(0, 0, DialogPictureSize, DialogPictureSize, portrait); },
                     .Answer =
-                        [this, relist, weak = std::weak_ptr<MCLogWarrior>(row.Warrior), price](bool accepted, int32_t)
+                        [this, relist, weak = std::weak_ptr<MCLogWarrior>(row.Warrior)](bool accepted, int32_t)
                     {
                         _Inventory.Unlift();
 
                         if (const std::shared_ptr<MCLogWarrior> sold = weak.lock(); accepted && sold != nullptr)
                         {
-                            PlayPilotSpeech(sold->PilotAudio, PilotSpeech);
-
-                            if (Done(MCPlanningActions::Assign(*sold)) &&
-                                Done(MCPlanningActions::FirePilot(*sold, price)))
+                            if (Done(MCPlanningActions::FirePilot(*sold)))
                             {
-                                GlobalLog()->NumberPilots();
+                                PlayPilotSpeech(sold->PilotAudio, PilotSpeech);
                             }
                         }
 
@@ -1086,36 +1085,29 @@ void MCPurchaseClassic::OfferSale(const MCClassicInventory::MCRow& row)
 
     if (row.Part != nullptr)
     {
-        const int32_t price = MCStore::SalePrice(*row.Part);
-        Open(MCDeal{.Type = SellPartType,
-                    .UnitCost = -price,
-                    .Most = row.Part->Count,
-                    .Title = MasterComponentList[row.Part->MasterID].Name,
-                    .Picture = [index = row.Part->RangeIndex](MCPainter& painter)
-                    { painter.Picture(0, 0, DialogPictureSize, DialogPictureSize, Art("lscicc", index)); },
-                    .Answer =
-                        [this, relist, weak = std::weak_ptr<MCLogInventoryItem>(row.Part), price](bool accepted,
-                                                                                                  int32_t quantity)
-                    {
-                        if (const std::shared_ptr<MCLogInventoryItem> sold = weak.lock();
-                            accepted && quantity != 0 && sold != nullptr)
-                        {
-                            if (const MCPlanningActions::MCActed<bool> none =
-                                    MCPlanningActions::SellParts(*sold, quantity, price);
-                                Done(none) && *none)
-                            {
-                                GlobalLog()->ReIndexInventory();
-                            }
-                        }
+        Open(MCDeal{
+            .Type = SellPartType,
+            .UnitCost = -sale.Each,
+            .Most = sale.Most,
+            .Title = MasterComponentList[row.Part->MasterID].Name,
+            .Picture = [index = row.Part->RangeIndex](MCPainter& painter)
+            { painter.Picture(0, 0, DialogPictureSize, DialogPictureSize, Art("lscicc", index)); },
+            .Answer =
+                [this, relist, weak = std::weak_ptr<MCLogInventoryItem>(row.Part)](bool accepted, int32_t quantity)
+            {
+                if (const std::shared_ptr<MCLogInventoryItem> sold = weak.lock();
+                    accepted && quantity != 0 && sold != nullptr)
+                {
+                    static_cast<void>(Done(MCPlanningActions::SellParts(*sold, quantity)));
+                }
 
-                        relist();
-                    }});
+                relist();
+            }});
         return;
     }
 
     if (row.Vehicle != nullptr)
     {
-        const int32_t price = MCStore::SalePrice(*row.Vehicle);
         std::vector<std::optional<int32_t>> states;
 
         for (int32_t location = 0; location < VehicleLocations; ++location)
@@ -1125,7 +1117,7 @@ void MCPurchaseClassic::OfferSale(const MCClassicInventory::MCRow& row)
 
         _Inventory.Lift(row);
         Open(MCDeal{.Type = 7,
-                    .UnitCost = -price,
+                    .UnitCost = -sale.Each,
                     .Most = 1,
                     .Title = row.Vehicle->FileName,
                     .Picture =
@@ -1136,14 +1128,13 @@ void MCPurchaseClassic::OfferSale(const MCClassicInventory::MCRow& row)
                         painter.Picture(0, 0, OutlineWidth, OutlineHeight, outline);
                     },
                     .Answer =
-                        [this, relist, weak = std::weak_ptr<MCLogVehicle>(row.Vehicle), price](bool accepted, int32_t)
+                        [this, relist, weak = std::weak_ptr<MCLogVehicle>(row.Vehicle)](bool accepted, int32_t)
                     {
                         _Inventory.Unlift();
 
-                        if (const std::shared_ptr<MCLogVehicle> sold = weak.lock();
-                            accepted && sold != nullptr && Done(MCPlanningActions::SellVehicle(*sold, price)))
+                        if (const std::shared_ptr<MCLogVehicle> sold = weak.lock(); accepted && sold != nullptr)
                         {
-                            GlobalLog()->NumberVehicles();
+                            static_cast<void>(Done(MCPlanningActions::SellUnit(*sold)));
                         }
 
                         relist();

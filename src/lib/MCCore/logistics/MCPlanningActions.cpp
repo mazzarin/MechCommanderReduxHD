@@ -190,6 +190,18 @@ namespace
         return std::unexpected(MCAway::NotHeld);
     }
 
+    /// <summary>What a sale did here: the seat changed, or the store's refusal (<paramref name="why"/>).</summary>
+    std::expected<void, MCAway> Sold(MCStore::MCRefusal why)
+    {
+        if (why != MCStore::MCRefusal::None)
+        {
+            return std::unexpected(MCAway::Refused);
+        }
+
+        Changed();
+        return {};
+    }
+
     /// <summary>
     /// The force's or the spares' 'Mech <paramref name="mech"/> as an order names it: its list, row and file; none when
     /// this seat holds it in neither.
@@ -641,33 +653,41 @@ MCPlanningActions::MCActed<void> MCPlanningActions::BuyVehicles(MCPurVehicle& pu
     return {};
 }
 
-MCPlanningActions::MCActed<void> MCPlanningActions::SellMech(MCLogMech& sold, int32_t price)
+MCPlanningActions::MCActed<void> MCPlanningActions::SellUnit(MCLogPart& sold)
 {
+    if (!MCStore::Offer(sold))
+    {
+        return std::unexpected(MCAway::Refused);
+    }
+
     if (Guest())
     {
-        const std::optional<int16_t> row = RowOf(GlobalLog()->MechList->Mechs, sold);
+        const bool mech = sold.PartType == MCLogPart::MechPart;
+        const std::optional<int16_t> row =
+            mech ? RowOf(GlobalLog()->MechList->Mechs, sold) : RowOf(GlobalLog()->VehicleList->Vehicles, sold);
 
         if (!row.has_value())
         {
             return NotHeld("a sale", sold.FileName);
         }
 
-        Send(MCCoopOrder{.Op = MCCoopOp::SellMech, .Index = *row, .Name = sold.FileName}, sold.FileName);
+        Send(MCCoopOrder{.Op = mech ? MCCoopOp::SellMech : MCCoopOp::SellVehicle, .Index = *row, .Name = sold.FileName},
+             sold.FileName);
     }
 
-    MCStore::SellMech(sold, price);
-    Changed();
-    return {};
+    return Sold(MCStore::Sell(sold));
 }
 
-MCPlanningActions::MCActed<void> MCPlanningActions::FirePilot(MCLogWarrior& warrior, int32_t price)
+MCPlanningActions::MCActed<void> MCPlanningActions::FirePilot(MCLogWarrior& warrior)
 {
-    TheLiftHeld = false;
+    if (!MCStore::Offer(warrior))
+    {
+        return std::unexpected(MCAway::Refused);
+    }
 
     if (Guest())
     {
-        const std::optional<int16_t> row = SpareRow(warrior);
-        TheLift.reset();
+        const std::optional<int16_t> row = RowOf(GlobalLog()->WarriorList->Warriors, warrior);
 
         if (!row.has_value())
         {
@@ -677,41 +697,23 @@ MCPlanningActions::MCActed<void> MCPlanningActions::FirePilot(MCLogWarrior& warr
         Send(MCCoopOrder{.Op = MCCoopOp::FirePilot, .Index = *row, .Name = warrior.Callsign}, warrior.Callsign);
     }
 
-    MCStore::FirePilot(warrior, price);
-    Changed();
-    return {};
+    return Sold(MCStore::Sell(warrior));
 }
 
-MCPlanningActions::MCActed<bool> MCPlanningActions::SellParts(MCLogInventoryItem& sold, int32_t quantity, int32_t each)
+MCPlanningActions::MCActed<void> MCPlanningActions::SellParts(MCLogInventoryItem& sold, int32_t quantity)
 {
+    if (quantity < 1 || quantity > MCStore::Offer(sold).Most)
+    {
+        return std::unexpected(MCAway::Refused);
+    }
+
     if (Guest())
     {
         Send(MCCoopOrder{.Op = MCCoopOp::SellParts, .Index = sold.MasterID, .Count = static_cast<int16_t>(quantity)},
              MasterComponentList[sold.MasterID].Name);
     }
 
-    const bool none = MCStore::SellParts(sold, quantity, each);
-    Changed();
-    return none;
-}
-
-MCPlanningActions::MCActed<void> MCPlanningActions::SellVehicle(MCLogVehicle& sold, int32_t price)
-{
-    if (Guest())
-    {
-        const std::optional<int16_t> row = RowOf(GlobalLog()->VehicleList->Vehicles, sold);
-
-        if (!row.has_value())
-        {
-            return NotHeld("a sale", sold.FileName);
-        }
-
-        Send(MCCoopOrder{.Op = MCCoopOp::SellVehicle, .Index = *row, .Name = sold.FileName}, sold.FileName);
-    }
-
-    MCStore::SellVehicle(sold, price);
-    Changed();
-    return {};
+    return Sold(MCStore::Sell(sold, quantity));
 }
 
 // MCMechBay's

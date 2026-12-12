@@ -5139,9 +5139,8 @@ namespace
 /// <summary>
 /// A 'Mech picked in PURCHASING's INVENTORY that the 'MECH BAY then puts back in the force (its MechWarrior aboard again)
 /// and BRIEFING in the drop is the force's when DEAL is pressed: no sale opens, and it keeps its slot and the drop its tons
-/// (WIP 13 sold it as stored, its slot left naming a 'Mech gone, and the next frame's tons read a null one). A force
-/// 'Mech sold all the same (MCStore's sale, which 1998's made from the force) leaves the force as the 'MECH BAY takes it
-/// out: its slot empty, its tons off the drop's, its MechWarrior free.
+/// (WIP 13 sold it as stored, its slot left naming a 'Mech gone, and the next frame's tons read a null one). The
+/// store's own sale (MCStore::Sell, every screen's) refuses a force's 'Mech.
 /// </summary>
 TEST_CASE_ISOLATED("game: PURCHASING doesn't sell a picked 'Mech the MECH BAY has since put in the drop")
 {
@@ -5207,18 +5206,13 @@ TEST_CASE_ISOLATED("game: PURCHASING doesn't sell a picked 'Mech the MECH BAY ha
     CHECK(MCDeploy::SlotOf(*mech) == std::optional(slot));
     CHECK_EQ(CurDeployTonnage, tons);
 
-    // A force 'Mech sold all the same, by MCStore's own sale: out of the force as the 'MECH BAY takes it out.
-    MCStore::SellMech(*mech, 0);
-    const MCLogistics::DeploySlot& deploy =
-        logistics->DeploySlots[slot / MCDeploy::GroupSlots][slot % MCDeploy::GroupSlots];
-    CHECK_EQ(deploy.Unit, -1);
-    CHECK(!std::ranges::contains(logistics->ForceMechList->Mechs, mech));
-    CHECK(!std::ranges::contains(logistics->MechList->Mechs, mech));
-    CHECK_EQ(CurDeployTonnage, tons - static_cast<int32_t>(mech->CurTonnage));
-    CHECK(!own->Assigned);
-    screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
-    MCTestGame::RunFrame(FlowFrame);
-    CHECK(MCDeploy::SlotUnit(slot) == nullptr);
+    // The store's own sale refuses it too.
+    const int32_t points = ResourcePoints;
+    CHECK(MCStore::Sell(*mech) == MCStore::MCRefusal::NotSpare);
+    CHECK_EQ(ResourcePoints, points);
+    CHECK(std::ranges::contains(logistics->ForceMechList->Mechs, mech));
+    CHECK(MCDeploy::SlotOf(*mech) == std::optional(slot));
+    CHECK(PilotOf(*mech) == own);
 }
 
 /// <summary>

@@ -44,6 +44,8 @@ namespace MCPlanningActions
         Waiting,
         /// <summary>A co-op guest's: the thing isn't in its seat's lists (nothing to name in an order); nothing done or sent.</summary>
         NotHeld,
+        /// <summary>The store doesn't take it now (MCStore::Offer says why): nothing done or sent.</summary>
+        Refused,
     };
 
     /// <summary>What an action did: done here, with MCStore's or MCMechBay's own result; or why not (<see cref="MCAway"/>).</summary>
@@ -136,15 +138,14 @@ namespace MCPlanningActions
     MCActed<MCStore::MCPartRow> BuyParts(MCLogInventoryItem& part, int32_t quantity, int32_t each,
                                          std::shared_ptr<MCLogInventoryItem>& spare);
     MCActed<void> BuyVehicles(MCPurVehicle& purVehicle, int32_t quantity, int32_t each);
-    MCActed<void> SellMech(MCLogMech& sold, int32_t price);
-    /// <summary>A guest's: the MechWarrior picked up (<see cref="Assign"/>) named at the place they were picked up from.</summary>
-    MCActed<void> FirePilot(MCLogWarrior& warrior, int32_t price);
-    MCActed<bool> SellParts(MCLogInventoryItem& sold, int32_t quantity, int32_t each);
-    MCActed<void> SellVehicle(MCLogVehicle& sold, int32_t price);
+    /// <summary>A spare 'Mech's or vehicle's sale, at MCStore's offer as it is now (every sale's below too).</summary>
+    MCActed<void> SellUnit(MCLogPart& sold);
+    MCActed<void> FirePilot(MCLogWarrior& warrior);
+    MCActed<void> SellParts(MCLogInventoryItem& sold, int32_t quantity);
 
     // ---- MCMechBay's (logistics/MCMechBay.h) ----
 
-    /// <summary>A pick-up: done here everywhere, a guest's remembered for its put-down's order (Board, FirePilot).</summary>
+    /// <summary>A pick-up: done here everywhere, a guest's remembered for its put-down's order (Board).</summary>
     MCActed<void> Assign(MCLogWarrior& warrior);
     /// <summary>The pick-up put back: done here everywhere, no order.</summary>
     MCActed<void> Unassign(MCLogWarrior& warrior);

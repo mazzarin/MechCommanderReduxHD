@@ -919,7 +919,6 @@ TEST_CASE_ISOLATED("game: a MechWarrior numbered past 255 is dismissed, or lost,
 {
     constexpr int32_t Past = 300;
     constexpr int32_t LowByte = Past & 0xff;
-    constexpr int32_t Price = 1234;
     constexpr float Deadly = 6.0f;
     constexpr size_t Hired = 3;
 
@@ -955,15 +954,17 @@ TEST_CASE_ISOLATED("game: a MechWarrior numbered past 255 is dismissed, or lost,
         dismissed = spares[1]->Callsign;
         killed = spares[2]->Callsign;
         const int32_t points = ResourcePoints;
-        MCStore::FirePilot(*spares[1], Price);
-        CHECK_EQ(ResourcePoints, points + Price);
+        const int32_t price = MCStore::Offer(*spares[1]).Each;
+        CHECK(price > 0);
+        CHECK(MCStore::Sell(*spares[1]) == MCStore::MCRefusal::None);
+        CHECK_EQ(ResourcePoints, points + price);
         CHECK(!logistics.WarriorList->Exists(dismissed));
         CHECK(logistics.WarriorList->Exists(stays));
         CHECK(spares[1]->Sold);
 
         // Not the company's any more: nothing paid again.
-        MCStore::FirePilot(*spares[1], Price);
-        CHECK_EQ(ResourcePoints, points + Price);
+        CHECK(MCStore::Sell(*spares[1]) == MCStore::MCRefusal::NotSpare);
+        CHECK_EQ(ResourcePoints, points + price);
         CHECK_EQ(logistics.WarriorList->GetWarriorCount(), static_cast<int32_t>(Hired - 1));
         spares[2]->SetWounds(Deadly);
         CHECK_EQ(spares[2]->WarriorStatus, MCLogWarrior::StatusKilled);
