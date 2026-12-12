@@ -1608,6 +1608,41 @@ TEST_CASE("co-op: the seat, seat table, save and order messages carry what they 
     CHECK(!MCReadCoopImage(withField(answerAt, uint8_t{4})).has_value());
     CHECK(!MCReadCoopImage(withField(sizeof(MCFIGuaranteedMessageHeader), uint8_t{'g'})).has_value());
 
+    // A seat's state: what its save leaves out, a 'Mech's and a vehicle's each by its number, then the save; a save alone
+    // (no order yet) too. A slider off its track put on it.
+    MCCoopUnsaved unsaved;
+    unsaved.Mechs.push_back(
+        {.Number = 70'004,
+         .Price = 9'275,
+         .Rating = 41,
+         .Arrived = {.Armor = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 255},
+                     .Internals = {11, 12, 13, 14, 15, 16, 17, 18},
+                     .EngineHits = 2},
+         .Sliders = {.Armor = MCMechBay::KnobLeft, .Internal = 250, .Engine = MCMechBay::KnobRight}});
+    unsaved.Mechs.push_back({.Number = 3, .Sliders = {.Armor = 0, .Internal = 30'000, .Engine = -1}});
+    unsaved.Vehicles.push_back({.Number = 70'005, .Price = 1'200});
+    const std::vector<uint8_t> stateImage = MCCoopStateImage(unsaved, image);
+    const std::optional<MCCoopSeatState> state = MCReadCoopState(stateImage);
+    REQUIRE(state.has_value());
+    CHECK(state->Image == image);
+    REQUIRE_EQ(state->Unsaved.Mechs.size(), 2u);
+    CHECK(state->Unsaved.Mechs.front() == unsaved.Mechs.front());
+    CHECK((state->Unsaved.Mechs.back().Sliders == MCLogMech::RepairSliderKnobs{.Armor = MCMechBay::KnobLeft,
+                                                                               .Internal = MCMechBay::KnobRight,
+                                                                               .Engine = MCMechBay::KnobLeft}));
+    CHECK(state->Unsaved.Vehicles == unsaved.Vehicles);
+    const std::optional<MCCoopSeatState> savedAlone = MCReadCoopState(MCCoopStateImage({}, image));
+    REQUIRE(savedAlone.has_value());
+    CHECK(savedAlone->Image == image);
+    CHECK(savedAlone->Unsaved.Mechs.empty());
+    // Cut short anywhere before the save's first byte, and no save at all: nothing.
+    const size_t saveAt = stateImage.size() - image.size();
+
+    for (size_t bytes = 0; bytes <= saveAt; bytes++)
+    {
+        CHECK(!MCReadCoopState(std::span(stateImage).first(bytes)).has_value());
+    }
+
     // An order: its number, operation, kind, indexes, count, its seat, its things' numbers there, and their names.
     const MCCoopOrder order{.Number = 3,
                             .Op = MCCoopOp::BoardPilot,

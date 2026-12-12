@@ -2183,9 +2183,9 @@ namespace
 
     /// <summary>
     /// A lone co-op host's planning under CLASSIC (its kept campaign's room, BEGIN PLANNING), a part taken out of the
-    /// force's first 'Mech to the spares (sent and its seat read back at once, as another seat's change reads it), then the
-    /// 'MECH BAY shown: the page picks the force's first 'Mech as it shows. Hands the session. The host's at
-    /// <paramref name="address"/>, each test's its own: the suite runs them at once.
+    /// force's first 'Mech to the spares and another seat changed (another player's purchase done), then the 'MECH BAY
+    /// shown: the page picks the force's first 'Mech as it shows. Hands the session. The host's at <paramref
+    /// name="address"/>, each test's its own: the suite runs them at once.
     /// </summary>
     MCCoopSession& CoopHostOnClassicMechBay(std::optional<MCTestGame::PinnedSaves>& saves, std::string_view address)
     {
@@ -2214,6 +2214,7 @@ namespace
                                           static_cast<uint8_t>(fitted.front().Copy->ItemNum)) ==
                 std::optional(MCCoopAnswer::Done));
         REQUIRE(MCCampaignMenu::Screen()->get().Classic().has_value());
+        current->get().SeatChanged(ClassicOtherSeat);
         ShowPage(MCCampaignScreen::MCTab::MechBay);
         SettleSlid();
         return *current;
@@ -2221,11 +2222,12 @@ namespace
 }
 
 /// <summary>
-/// Port-only (Redux HD; the release 16 review's tests): a co-op host's CLASSIC 'MECH BAY shown on the frame its seat is
-/// read back (a change of its own just sent) keeps the force's first 'Mech it picks as it shows. It lost the pick, every
-/// spare row then greyed.
+/// Port-only (Redux HD; the release 16 review's tests): a co-op host's CLASSIC 'MECH BAY shown on the frame another
+/// player's order is done keeps the force's first 'Mech it picks as it shows. It lost the pick, every spare row then
+/// greyed.
 /// </summary>
-TEST_CASE_ISOLATED("game: a co-op host's CLASSIC 'MECH BAY keeps its pick when the seat is read back as it shows")
+TEST_CASE_ISOLATED(
+    "game: a co-op host's CLASSIC 'MECH BAY keeps its pick when another player's order is done as it shows")
 {
     if (!MCTestGame::Available())
     {
@@ -2287,7 +2289,7 @@ TEST_CASE_ISOLATED("game: a co-op host's spare carried on CLASSIC's 'MECH BAY is
 
     REQUIRE_EQ(SparesIn(*GlobalLog()->ComponentInventory), spares - 1);
 
-    // Another seat changed meanwhile (the host saves the campaign, the seat read back): the carry let go, its copy back.
+    // Another seat changed meanwhile (the host saves the campaign): the carry let go, its copy back.
     session.SeatChanged(ClassicOtherSeat);
     const uint32_t serial = session.Campaign.Serial;
     Settle();

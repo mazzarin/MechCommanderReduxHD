@@ -2653,12 +2653,16 @@ namespace
             REQUIRE_EQ(logistics.AssignedWarriorList->GetWarriorInfo(mech.PilotIndex, pilot), 0);
             pilot->Skills[PilotingSkill] = FieldedPiloting;
             pilot->Skills[GunnerySkill] = FieldedGunnery;
+            // (Both as a save after a mission reads: the mission's start skills, the damage it arrived with.)
+            pilot->StartingSkills = pilot->Skills;
 
             for (MCLogMech::ArmorPoints& location : mech.Armor)
             {
                 location.CurArmor = location.CurArmor > ArmourCut ? location.CurArmor - ArmourCut : 0;
                 armour += location.CurArmor;
             }
+
+            mech.TakeArrivalState();
 
             std::cout << std::format("  seat {}'s {} and {}: piloting {}, gunnery {}, armour {:.0f}\n", seat,
                                      mech.FileName, pilot->Callsign, static_cast<int32_t>(FieldedPiloting),
@@ -5251,6 +5255,9 @@ namespace
             const std::vector<MCMechBay::MCFittedCopy> copies = MCMechBay::FittedCopies(mech);
             REQUIRE(!copies.empty());
             copies.front().Copy->Hits = ScreensWeaponHits;
+            // (The damage it arrived with, its sliders there, as a save after a mission reads.)
+            mech.TakeArrivalState();
+            MCMechBay::PlaceKnobs(mech);
 
             if (points.has_value())
             {

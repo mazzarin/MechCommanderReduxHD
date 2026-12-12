@@ -122,13 +122,19 @@ namespace MCMatchFeature
     /// </summary>
     inline constexpr uint32_t AllTech = 8192;
     /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Planning orders"): a co-op seat's state carries what its save leaves out
+    /// (MCCoopUnsaved) before it. A co-op room needs it with <see cref="Coop"/>: a game without it would read no seat
+    /// state, so it's turned away at the door, told it's for CO-OP.
+    /// </summary>
+    inline constexpr uint32_t CoopStates = 16384;
+    /// <summary>
     /// Every feature this build has that a map can need (each named in MCMatchFeatureNames); co-op is a room's, not a
     /// map's.
     /// </summary>
     inline constexpr uint32_t MapNeeds = ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades |
                                          MoreUnits | AlliedSide | WeatherPlay | NightLights | UnitOrders;
     /// <summary>Every feature this build has: a map's needs, co-op, REMATCH for every player, and All tech.</summary>
-    inline constexpr uint32_t Supported = MapNeeds | Coop | CoopNumbers | RematchAll | AllTech;
+    inline constexpr uint32_t Supported = MapNeeds | Coop | CoopNumbers | CoopStates | RematchAll | AllTech;
 } // namespace MCMatchFeature
 
 /// <summary>Port-only (Redux HD): a feature a map can need, as its room packet names it and as the menus name it.</summary>
@@ -161,10 +167,12 @@ inline constexpr std::array MCMatchFeatureNames = {
     MCMatchFeatureName{.Bit = MCMatchFeature::UnitOrders, .Word = "UnitOrders", .Shown = "UNITS"},
     MCMatchFeatureName{.Bit = MCMatchFeature::CoopNumbers, .Word = "CoopNumbers", .Shown = "CO-OP", .Plural = false},
     MCMatchFeatureName{.Bit = MCMatchFeature::AllTech, .Word = "AllTech", .Shown = "TECH BASE", .Plural = false},
+    MCMatchFeatureName{.Bit = MCMatchFeature::CoopStates, .Word = "CoopStates", .Shown = "CO-OP", .Plural = false},
 };
 
 /// <summary>Port-only (Redux HD): what a co-op room needs of every game: co-op and what it relies on.</summary>
-inline constexpr uint32_t MCCoopNeeds = MCMatchFeature::Coop | MCMatchFeature::CoopRelies | MCMatchFeature::CoopNumbers;
+inline constexpr uint32_t MCCoopNeeds =
+    MCMatchFeature::Coop | MCMatchFeature::CoopRelies | MCMatchFeature::CoopNumbers | MCMatchFeature::CoopStates;
 
 /// <summary>Port-only (Redux HD): what a map needs of every game in its room (its room packet's <c>Needs</c>).</summary>
 struct MCMatchNeeds

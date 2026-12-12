@@ -415,9 +415,9 @@ public:
     void SendOrder(MCCoopOrder order);
 
     /// <summary>
-    /// The host changed seat <paramref name="seat"/> itself (its own order, or what a mission's results did to it): the
-    /// campaign saved again, the seat held as its image reads (as every guest holds it: this game's own put back into
-    /// GlobalLog() so, its drop put back and told again), and its state sent to every guest.
+    /// The host changed seat <paramref name="seat"/> itself (its own order): the campaign saved again and the seat's state
+    /// sent to every guest, the seat kept as it is. A save its disk doesn't take undoes the change (<see
+    /// cref="ReadSeatBack"/>: this game's own put back into GlobalLog(), its drop put back and told again).
     /// </summary>
     void SeatChanged(size_t seat);
 
@@ -659,28 +659,27 @@ private:
     std::vector<std::pair<MCCoopImageHead, std::vector<uint8_t>>> _HeldSeatStates;
     std::vector<std::pair<uint16_t, MCCoopAnswer>> _HeldAnswers;
     /// <summary>
-    /// Port-only (the workspace's SPEC-coop.md, "Between missions"): what a seat read again from its image takes of the
-    /// one it replaces: the damage each 'Mech arrived with (MCLogMech::Arrived, the repair sliders' floor), kept through
-    /// the planning's changes (an order, a seat changed) as single player keeps it the whole visit; taken anew from a
-    /// new save (a mission's results).
-    /// </summary>
-    enum class MCArrivals : uint8_t
-    {
-        Kept,
-        Anew,
-    };
-
-    /// <summary>
     /// This game's seat, in GlobalLog() for the planning, replaced by <paramref name="company"/>; its drop (this game's
     /// own, never in a save) kept by unit and put back (MCDeploy::Keep, PutBackKept), which tells the other games each
     /// unit's place in the seat's force again, and each place it no longer fills.
     /// </summary>
-    void ReplaceOwnSeat(MCCoopCompany company, MCArrivals arrivals);
+    void ReplaceOwnSeat(MCCoopCompany company);
     /// <summary>
-    /// The host: seat <paramref name="seat"/> (a guest's) held as its image reads (MCCoopCompany::FromImage), as every
-    /// guest holds it.
+    /// Port-only (the workspace's SPEC-coop.md, "Planning orders"): the host's: what each seat's image leaves out
+    /// (MCCoopUnsaved), taken with it (<see cref="Commit"/>): sent with the image, and what an order undone is read back
+    /// with. None for a planning's seats until its first order, held as their images read.
     /// </summary>
-    void ReadSeatBack(size_t seat, MCArrivals arrivals);
+    std::vector<MCCoopUnsaved> _SeatUnsaved;
+    void TakeUnsaved();
+    /// <summary>The seats' images as a save holds them (<see cref="SeatImages"/>): what they leave out is nothing known.</summary>
+    void HoldImages(std::vector<std::vector<uint8_t>> images);
+    /// <summary>Seat <paramref name="seat"/> as last saved: its image read, with what it leaves out; none when it doesn't read (logged).</summary>
+    std::optional<MCCoopCompany> SeatAsSaved(size_t seat) const;
+    /// <summary>
+    /// Seat <paramref name="seat"/> held as last saved again (<see cref="SeatAsSaved"/>), the shop with it: an order undone
+    /// that the host's disk didn't take. An order done is never read back.
+    /// </summary>
+    void ReadSeatBack(size_t seat);
     /// <summary>
     /// A guest: the save at the host's serial <paramref name="serial"/> made from the seats it holds, and kept
     /// (<see cref="KeepIfDue"/>).
@@ -709,9 +708,9 @@ private:
     std::optional<MCCoopCompany> SeatAfter(size_t seat, const MCCoopAfterMission& after,
                                            std::set<int32_t>& killed) const;
     /// <summary>
-    /// The host, the campaign kept where it was (a lost mission, a seat's results unread, a save not made): every seat
-    /// read back from its image as it was, which also leaves the logistics, made new on the way back from the mission,
-    /// at the campaign's mission and shop again, so the next room's saves are made (<see cref="ApplyResults"/>).
+    /// After a mission, the campaign moved on and saved or kept where it was (a lost mission, a seat's results unread, a
+    /// save not made): every seat read from its image, which also leaves the logistics, made new on the way back from the
+    /// mission, at the campaign's mission and shop, so the next room's saves are made (<see cref="ApplyResults"/>).
     /// </summary>
     void ReadSeatsBack();
 

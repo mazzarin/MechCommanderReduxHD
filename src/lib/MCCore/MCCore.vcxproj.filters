@@ -570,6 +570,9 @@
     <ClCompile Include="logistics\MCCoopSession.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCCoopUnsaved.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCDeploy.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -2237,6 +2240,9 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCCoopSession.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCCoopUnsaved.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCDeploy.h">

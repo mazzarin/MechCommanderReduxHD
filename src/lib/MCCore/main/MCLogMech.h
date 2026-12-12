@@ -55,6 +55,8 @@ public:
         std::array<int32_t, NumBodyLocations> Internals{};
         /// <summary>The engine's damage level (its copy's hits; 0 when the mech has no engine).</summary>
         uint8_t EngineHits = 0;
+
+        bool operator==(const ArrivalState&) const = default;
     };
 
     /// <summary>
@@ -67,6 +69,8 @@ public:
         int32_t Internal = 0;
         /// <summary>0x127, 0x113, 0xff or 0xeb for engine damage 0..3.</summary>
         int32_t Engine = 0;
+
+        bool operator==(const RepairSliderKnobs&) const = default;
     };
 
     MCLogMech();

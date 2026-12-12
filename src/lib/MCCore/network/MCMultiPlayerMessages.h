@@ -913,6 +913,48 @@ struct MCMPCoopImageMessage : public MCFIGuaranteedMessageHeader
 static_assert(sizeof(MCMPCoopImageMessage) == 0x42);
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): how a seat state's image (CoopSeatState)
+/// begins: how many of its 'Mechs and vehicles say what the seat's save leaves out (MCCoopUnsaved), each a <see
+/// cref="MCMPCoopUnsavedMech"/> or <see cref="MCMPCoopUnsavedVehicle"/> after it, then the seat's save.
+/// </summary>
+struct MCMPCoopUnsavedCounts
+{
+    uint16_t Mechs = 0;
+    uint16_t Vehicles = 0;
+};
+
+static_assert(sizeof(MCMPCoopUnsavedCounts) == 4);
+
+/// <summary>
+/// Port-only (Redux HD): a 'Mech's unsaved parts: its number in its seat, its chassis's price and battle rating, the
+/// armour, internal structure and engine damage it arrived with, and its repair sliders' places (on the 1998 panel, in
+/// pixels).
+/// </summary>
+struct MCMPCoopUnsavedMech
+{
+    uint32_t Number = 0;
+    int32_t Price = 0;
+    int32_t Rating = 0;
+    std::array<uint8_t, 11> Armor{};
+    std::array<uint8_t, 8> Internals{};
+    uint8_t EngineHits = 0;
+    int16_t ArmorSlider = 0;
+    int16_t InternalSlider = 0;
+    int16_t EngineSlider = 0;
+};
+
+static_assert(sizeof(MCMPCoopUnsavedMech) == 0x26);
+
+/// <summary>Port-only (Redux HD): a vehicle's unsaved part: its number in its seat, and its price with no components.</summary>
+struct MCMPCoopUnsavedVehicle
+{
+    uint32_t Number = 0;
+    int32_t Price = 0;
+};
+
+static_assert(sizeof(MCMPCoopUnsavedVehicle) == 8);
+
+/// <summary>
 /// Port-only (Redux HD): a co-op guest's logistics operation (MCMPMessageType::CoopOrder): its number (the guest's
 /// count), what it is (MCCoopOp), on what (a kind, an index and another) and how many, a 'Mech bay order's place
 /// (MCCoopBayList) and setting, its seat, its thing's number there and its other thing's, the first number a purchase

@@ -372,6 +372,8 @@ private:
         size_t Row = 0;
         /// <summary>A store 'Mech's or vehicle's file, a MechWarrior's callsign.</summary>
         std::string Name;
+        /// <summary>A MechWarrior's number in a co-op seat (MCLogWarrior::SeatNumber; 0: none).</summary>
+        uint32_t Number = 0;
         uint8_t MasterID = 0;
         uint8_t ItemNum = 0;
     };

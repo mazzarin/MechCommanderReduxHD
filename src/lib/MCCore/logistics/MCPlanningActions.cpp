@@ -67,6 +67,8 @@ namespace
     bool TheLiftHeld = false;
     /// <summary>The co-op host's own seat changed by its actions since it was last sent (Tend).</summary>
     bool TheOwnSeatChanged = false;
+    /// <summary>The co-op guests' orders the host has done on the shop its screens show (ChangedElsewhere).</summary>
+    uint64_t TheChangesElsewhere = 0;
     /// <summary>
     /// The least time between two sends of the co-op host's own seat while it changes, in milliseconds (SDL_GetTicks):
     /// a slider dragged would otherwise save the campaign, and keep it on disk, every frame.
@@ -403,15 +405,32 @@ namespace
     }
 
     /// <summary>
-    /// <paramref name="key"/> found in its own list (<paramref name="same"/>), its file and MechWarrior's, else (with
-    /// <paramref name="nearest"/>) its file's alone; then so in the other; with <paramref name="nearest"/>, else its own
-    /// list's nearest row.
+    /// <paramref name="key"/> found by its number in either list, where it has one; else in its own list (<paramref
+    /// name="same"/>), its file and MechWarrior's, else (with <paramref name="nearest"/>) its file's alone; then so in the
+    /// other; with <paramref name="nearest"/>, else its own list's nearest row. A numbered one gone is found no further
+    /// without <paramref name="nearest"/>; with it, as one with no number.
     /// </summary>
     template <class Unit>
     std::shared_ptr<MCLogPart> FindIn(const MCLogistics& logistics, const std::vector<std::shared_ptr<Unit>>& same,
                                       const std::vector<std::shared_ptr<Unit>>& other,
                                       const MCPlanningActions::MCUnitKey& key, bool nearest)
     {
+        if (key.Number != 0)
+        {
+            for (const std::vector<std::shared_ptr<Unit>>* list : {&same, &other})
+            {
+                if (const auto found = std::ranges::find(*list, key.Number, &Unit::SeatNumber); found != list->end())
+                {
+                    return *found;
+                }
+            }
+
+            if (!nearest)
+            {
+                return nullptr;
+            }
+        }
+
         for (const std::vector<std::shared_ptr<Unit>>* list : {&same, &other})
         {
             for (const bool callsign : {true, false})
@@ -452,7 +471,12 @@ bool MCPlanningActions::AheadOfHost()
 
 uint64_t MCPlanningActions::Replaced()
 {
-    return MCCoopCompany::ImagesRead();
+    return MCCoopCompany::ImagesRead() + TheChangesElsewhere;
+}
+
+void MCPlanningActions::ChangedElsewhere()
+{
+    ++TheChangesElsewhere;
 }
 
 void MCPlanningActions::Busy()
@@ -520,7 +544,8 @@ void MCPlanningActions::SendOwnSeat()
 {
     const MCOptionalRef<MCCoopSession> session = Planning();
 
-    // Nor under the host's hand: its lists are replaced as the seat is read back (a deal's window, a carry, a knob).
+    // Nor under the host's hand (a deal's window, a carry, a knob): a save its disk doesn't take undoes the change, its
+    // lists read back.
     if (!session.has_value() || !TheOwnSeatChanged || TheLiftHeld || Holding() || !session->get().Hosting)
     {
         return;
@@ -1278,7 +1303,8 @@ std::optional<MCPlanningActions::MCUnitKey> MCPlanningActions::KeyOf(const MCLog
                                  .Force = force,
                                  .Row = static_cast<size_t>(*row),
                                  .File = mech.FileName,
-                                 .Callsign = CallsignAboard(*logistics, mech)};
+                                 .Callsign = CallsignAboard(*logistics, mech),
+                                 .Number = mech.SeatNumber};
             }
         }
 
@@ -1292,7 +1318,11 @@ std::optional<MCPlanningActions::MCUnitKey> MCPlanningActions::KeyOf(const MCLog
     {
         if (const std::optional<int16_t> row = RowOf(*list, vehicle); row.has_value())
         {
-            return MCUnitKey{.Mech = false, .Force = force, .Row = static_cast<size_t>(*row), .File = vehicle.FileName};
+            return MCUnitKey{.Mech = false,
+                             .Force = force,
+                             .Row = static_cast<size_t>(*row),
+                             .File = vehicle.FileName,
+                             .Number = vehicle.SeatNumber};
         }
     }
 

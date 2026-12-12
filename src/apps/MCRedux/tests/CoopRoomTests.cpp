@@ -138,6 +138,8 @@ namespace
     constexpr std::string_view LeftNewcomerPort = "29645";
     constexpr std::string_view LeftNewPort = "29647";
     constexpr std::string_view LeftAskedPort = "29648";
+    constexpr std::string_view EveryFieldPort = "29649";
+    constexpr std::string_view UndonePort = "29650";
     /// <summary>Two vehicles' profiles, of two kinds.</summary>
     constexpr std::array<std::string_view, 2> VehicleProfiles = {"PV20600", "PV21800"};
     /// <summary>A win's result (ScenarioResult: 4 or 5).</summary>
@@ -472,6 +474,46 @@ namespace
 
             REQUIRE(SettleUntil(answered));
             return *answer;
+        }
+
+        /// <summary>
+        /// Seat <paramref name="seat"/> as a guest's game makes it of the state the host sent last, which is that seat's: put
+        /// together from its messages, its save read and given what it leaves out. Read as another game reads it: the shop in
+        /// GlobalLog() is the one its save holds (<see cref="MCShopAside"/>).
+        /// </summary>
+        MCCoopCompany AsSent(size_t seat) const
+        {
+            std::optional<std::pair<MCCoopImageHead, std::vector<uint8_t>>> sent;
+            const auto whole = [&]
+            {
+                MCCoopAssembly assembly;
+
+                for (const std::vector<uint8_t>& message : _Guests.front()->Watched(MCMPMessageType::CoopSeatState))
+                {
+                    std::optional<MCCoopImagePiece> piece = MCReadCoopImage(message);
+                    REQUIRE(piece.has_value());
+                    MCCoopImageHead head;
+
+                    if (std::vector<uint8_t> bytes;
+                        assembly.Take(std::move(*piece), bytes, head) == MCCoopAssembly::MCTaken::Whole &&
+                        head.Revision == Session().Revision)
+                    {
+                        sent.emplace(head, std::move(bytes));
+                    }
+                }
+
+                return sent.has_value();
+            };
+
+            REQUIRE(SettleUntil(whole));
+            REQUIRE_EQ(sent->first.Seat, seat);
+            const std::optional<MCCoopSeatState> state = MCReadCoopState(sent->second);
+            REQUIRE(state.has_value());
+            std::expected<MCCoopCompany, std::string> company =
+                MCCoopCompany::FromImage(state->Image, {}, sent->first.Next);
+            REQUIRE(company.has_value());
+            state->Unsaved.GiveTo(*company);
+            return std::move(*company);
         }
 
     private:
@@ -2438,6 +2480,20 @@ TEST_CASE_ISOLATED("game: a co-op order works on the 'Mech its number names, nev
 
     CHECK_EQ(BooksOfSeat(IronsideSeat), before);
 
+    // A screen's picks of the two, found again by their numbers below.
+    const auto keyOf = [](uint32_t number)
+    {
+        const MCCoopSeatInUse inUse(CompanyOf(IronsideSeat));
+        const std::vector<std::shared_ptr<MCLogMech>>& mechs = GlobalLog()->MechList->Mechs;
+        const auto found = std::ranges::find(mechs, number, &MCLogMech::SeatNumber);
+        REQUIRE(found != mechs.end());
+        return MCPlanningActions::KeyOf(**found);
+    };
+
+    const auto wornKey = keyOf(worn);
+    const auto wholeKey = keyOf(whole);
+    REQUIRE(wornKey.has_value() && wholeKey.has_value());
+
     // The worn one sold, its row said the whole one's; sold again (a second click), nothing: the whole one stays.
     MCCoopOrder sale = MechOrderOf(MCCoopOp::SellMech, worn, file);
     sale.Index = CompanyOf(IronsideSeat).MechList->Mechs.front()->SeatNumber == worn ? 1 : 0;
@@ -2445,6 +2501,13 @@ TEST_CASE_ISOLATED("game: a co-op order works on the 'Mech its number names, nev
     CHECK(NumbersIn(CompanyOf(IronsideSeat).MechList->Mechs) == std::vector{whole});
     CHECK_EQ(room.Order(IronsideSeat, sale).Answer, MCCoopAnswer::NotThere);
     CHECK(NumbersIn(CompanyOf(IronsideSeat).MechList->Mechs) == std::vector{whole});
+
+    // The one sold is no pick any more, its twin not taken for it; the twin is, wherever its row is now.
+    const MCCoopSeatInUse inUse(CompanyOf(IronsideSeat));
+    CHECK(MCPlanningActions::Find(*wornKey, false) == nullptr);
+    const std::shared_ptr<MCLogPart> stays = MCPlanningActions::Find(*wholeKey, false);
+    REQUIRE(stays != nullptr);
+    CHECK_EQ(stays->SeatNumber, whole);
 }
 
 /// <summary>
@@ -2722,7 +2785,6 @@ TEST_CASE_ISOLATED("game: a co-op host switches looks as a guest's buys come, th
     constexpr int32_t Stocked = 9;
     constexpr int32_t Rounds = 4;
     const uint8_t part = MCStore::ListedParts().front()->MasterID;
-    // (Each order's answer makes the host's lists again.)
     const auto inStore = [part]() -> MCLogInventoryItem&
     {
         const MCInventoryList& store = *GlobalLog()->PurchaseComponents;
@@ -2737,7 +2799,10 @@ TEST_CASE_ISOLATED("game: a co-op host switches looks as a guest's buys come, th
         const MCTest::Scope scope(std::format("round {}", round));
         const bool classic = MCMenusStyle::Classic();
         MCMenusStyle::Press();
+        const uint64_t replaced = MCPlanningActions::Replaced();
         CHECK_EQ(room.Order(IronsideSeat, {.Op = MCCoopOp::BuyParts, .Index = part}).Answer, MCCoopAnswer::Done);
+        // (The host's screens look again at the shop it bought from: a Buy window open on it, the rows.)
+        CHECK(MCPlanningActions::Replaced() > replaced);
         REQUIRE_EQ(screen.Classic().has_value(), !classic);
         static_cast<void>(MCCoopOrders::BuyParts(part, 1));
         Settle();
@@ -2803,12 +2868,92 @@ namespace
         return LoadLogString(static_cast<uint32_t>(*description + names));
     }
 
+    /// <summary>The damage the list's repairs mend: the engine's, and what each location of armour and structure is left with.</summary>
+    constexpr uint8_t EngineHitsTaken = 2;
+    constexpr uint8_t PointsLeft = 1;
+    /// <summary>The middle of the repair sliders' track.</summary>
+    constexpr int32_t KnobMiddle = (MCMechBay::KnobLeft + MCMechBay::KnobRight) / 2;
+    /// <summary>How many 'Mechs with damaged parts the list refits: from the spares, bought for, and with the force.</summary>
+    constexpr int32_t DamagedMechs = 3;
+
     /// <summary>
-    /// The list done in single player and as a guest's orders: a part bought, too many refused, one sold; two 'Mechs
-    /// bought, one put in the force and a MechWarrior hired and put aboard; a 'Mech repaired and its repair taken back; a
-    /// part taken out; the MechWarrior out and dismissed; a vehicle bought, put in the force and taken out; a 'Mech out of
-    /// the force. (None sold: what a 'Mech or a vehicle bought this visit sells for, its base price, isn't yet in a co-op
-    /// seat's state.)
+    /// Seat <paramref name="seat"/> ready for the list, and told to the guests: rich, its first 'Mech damaged all over,
+    /// <c>DamagedMechs</c> more in its force with a weapon of each kind damaged (one of the first's spare), and a
+    /// MechWarrior to hire.
+    /// </summary>
+    void ReadyForList(size_t seat)
+    {
+        {
+            std::optional<MCCoopSeatInUse> inUse;
+
+            if (Session().OwnSeatIn != seat)
+            {
+                inUse.emplace(CompanyOf(seat));
+            }
+
+            MCLogistics& logistics = *GlobalLog();
+            ResourcePoints = PlentyOfPoints;
+            MCTestGame::StockStore(PlentyOfStock);
+            MCLogMech& first = *logistics.ForceMechList->Mechs.front();
+            MCMechBay::EngineOf(first)->Hits = EngineHitsTaken;
+            const auto worn = [](MCLogMech::ArmorPoints& location)
+            { location.CurArmor = std::min(location.CurArmor, PointsLeft); };
+            std::ranges::for_each(first.Armor, worn);
+            std::ranges::for_each(first.Internals, worn);
+            first.CalcMechCost(true);
+            first.TakeArrivalState();
+
+            for (int32_t damaged = 0; damaged < DamagedMechs; damaged++)
+            {
+                const std::shared_ptr<MCLogMech> mech =
+                    logistics.ForceMechList->AddMech(AlikeProfile, false, false, true);
+                mech->Assigned = true;
+                int32_t spares = 1;
+
+                for (const std::shared_ptr<MCLogInventoryItem>& item : mech->Inventory->Items)
+                {
+                    if (!IsWeapon(ComponentForm(item->MasterID)))
+                    {
+                        continue;
+                    }
+
+                    item->Stats.front()->Hits = 1;
+
+                    // The first kind has one spare, the others none.
+                    const MCInventoryList& held = *logistics.ComponentInventory;
+                    const std::shared_ptr<MCLogInventoryItem> spare =
+                        held.GetItemInfo(held.GetIndexFromMasterID(item->MasterID));
+                    (spare != nullptr ? spare : MCMechBay::AddSpare(item->MasterID))->Count = std::exchange(spares, 0);
+                }
+
+                mech->CalcMechCost(true);
+                mech->TakeArrivalState();
+            }
+
+            // One to hire, as a later mission's store has (the first's has none).
+            const auto offShop =
+                std::ranges::find(logistics.PurPilotList->Pilots, MCPurPilotData::OffShop, &MCPurPilotData::Status);
+            REQUIRE(offShop != logistics.PurPilotList->Pilots.end());
+            (*offShop)->Status = MCPurPilotData::ForHire;
+            logistics.NumberHoldings();
+            logistics.ReIndexInventory();
+        }
+
+        Session().SeatChanged(seat);
+    }
+
+    /// <summary>The 'Mech the list buys: none of the seats' is one.</summary>
+    constexpr std::string_view BoughtProfile = "PM101100";
+
+    /// <summary>The list for what the store sells now: that 'Mech, its first vehicle, MechWarrior and part.</summary>
+    std::vector<MCListed> ListFromStore();
+
+    /// <summary>
+    /// The list done in single player and as a guest's orders, every kind of order in it: a part bought, too many refused,
+    /// one sold; two 'Mechs bought, one put in the force and a MechWarrior hired and put aboard; a 'Mech repaired, its
+    /// repairs taken back and left part done, then the force's repaired; damaged parts refitted from the spares, taken off,
+    /// and bought for; a part taken out and fitted again; a MechWarrior moved, out and dismissed; a vehicle bought, put in
+    /// the force, taken out and sold; the 'Mechs bought sold, for what their visit's price gives, and the repaired one.
     /// </summary>
     std::vector<MCListed> SameList(const std::string& mech, const std::string& vehicle, const std::string& pilot,
                                    const std::string& callsign, uint8_t part)
@@ -2825,8 +2970,19 @@ namespace
             return order;
         };
 
-        const auto firstFile = [](const MCLogistics& logistics)
-        { return logistics.ForceMechList->Mechs.front()->FileName; };
+        // The 'Mech that came back damaged, by what it arrived with.
+        const auto onWorn = [](MCCoopOp op, const std::vector<std::shared_ptr<MCLogMech>>& mechs)
+        {
+            const auto worn = std::ranges::find_if(mechs, [](const std::shared_ptr<MCLogMech>& mech)
+                                                   { return mech->Arrived.EngineHits == EngineHitsTaken; });
+            REQUIRE(worn != mechs.end());
+            return MCCoopOrder{.Op = op,
+                               .Index = static_cast<int16_t>(worn - mechs.begin()),
+                               .Unit = (*worn)->SeatNumber,
+                               .Name = (*worn)->FileName,
+                               .Place = MCCoopBayList::Force};
+        };
+
         const auto inForce = [](MCCoopOrder order)
         {
             order.Place = MCCoopBayList::Force;
@@ -2837,6 +2993,29 @@ namespace
         {
             order.Kind = MCCoopUnitKind::Vehicle;
             return order;
+        };
+
+        // Its slider moved; the first 'Mech with a part damaged worked on.
+        const auto knob = [onWorn](const MCLogistics& logistics, MCMechBay::MCKnob which, int32_t place)
+        {
+            MCCoopOrder order = onWorn(MoveKnob, logistics.ForceMechList->Mechs);
+            order.Other = static_cast<int16_t>(which);
+            order.Value = static_cast<int16_t>(place);
+            return order;
+        };
+
+        const auto onDamaged = [](MCCoopOp op, const MCLogistics& logistics)
+        {
+            const std::vector<std::shared_ptr<MCLogMech>>& mechs = logistics.ForceMechList->Mechs;
+            const auto damaged = std::ranges::find_if(mechs, [](const std::shared_ptr<MCLogMech>& mech)
+                                                      { return MCMechBay::ItemsDamaged(*mech); });
+            REQUIRE(damaged != mechs.end());
+            return MCCoopOrder{.Op = op,
+                               .Index = static_cast<int16_t>(damaged - mechs.begin()),
+                               .Place = MCCoopBayList::Force,
+                               .Value = 1,
+                               .Unit = (*damaged)->SeatNumber,
+                               .Name = (*damaged)->FileName};
         };
 
         return {
@@ -2871,17 +3050,23 @@ namespace
                  return aboard(OnLast(BoardPilot, logistics.WarriorList->Warriors, callsign, PilotCallsign), logistics,
                                mechName);
              }},
-            {"a repair", [=](const MCLogistics& logistics)
-             { return inForce(OnLast(RepairMech, logistics.ForceMechList->Mechs, firstFile(logistics), PartFile)); }},
-            {"the repair taken back",
-             [=](const MCLogistics& logistics)
-             {
-                 MCCoopOrder order =
-                     inForce(OnLast(MoveKnob, logistics.ForceMechList->Mechs, firstFile(logistics), PartFile));
-                 order.Other = static_cast<int16_t>(MCMechBay::MCKnob::Armor);
-                 order.Value = MCMechBay::KnobLeft;
-                 return order;
-             }},
+            {"a repair",
+             [=](const MCLogistics& logistics) { return onWorn(RepairMech, logistics.ForceMechList->Mechs); }},
+            {"the armour's repair taken back", [=](const MCLogistics& logistics)
+             { return knob(logistics, MCMechBay::MCKnob::Armor, MCMechBay::KnobLeft); }},
+            {"the structure's half done",
+             [=](const MCLogistics& logistics) { return knob(logistics, MCMechBay::MCKnob::Internal, KnobMiddle); }},
+            {"the engine's taken back", [=](const MCLogistics& logistics)
+             { return knob(logistics, MCMechBay::MCKnob::Engine, MCMechBay::EngineKnob(EngineHitsTaken)); }},
+            {"the force repaired", [=](const MCLogistics&) { return MCCoopOrder{.Op = RepairForce}; }},
+            {"and its armour half done",
+             [=](const MCLogistics& logistics) { return knob(logistics, MCMechBay::MCKnob::Armor, KnobMiddle); }},
+            {"a 'Mech's parts from the spares",
+             [=](const MCLogistics& logistics) { return onDamaged(RefitSpares, logistics); }},
+            {"what had no spare off it",
+             [=](const MCLogistics& logistics) { return onDamaged(StripUnrepaired, logistics); }},
+            {"another's parts bought", [=](const MCLogistics& logistics) { return onDamaged(RefitMech, logistics); }},
+            {"the force's parts bought", [=](const MCLogistics&) { return MCCoopOrder{.Op = RefitForce, .Value = 1}; }},
             {"a refit with nothing to refit", [=](const MCLogistics&) { return MCCoopOrder{.Op = RefitForce}; }},
             {"a part out",
              [=](const MCLogistics& logistics)
@@ -2892,6 +3077,30 @@ namespace
                  REQUIRE(!copies.empty());
                  order.Other = copies.front().Item->MasterID;
                  order.Value = static_cast<uint8_t>(copies.front().Copy->ItemNum);
+                 return order;
+             }},
+            {"and fitted again",
+             [=](const MCLogistics& logistics)
+             {
+                 MCCoopOrder order = inForce(OnLast(FitPart, logistics.ForceMechList->Mechs, mechName, PartFile));
+                 const MCLogMech& to = *logistics.ForceMechList->Mechs[static_cast<size_t>(order.Index)];
+                 const auto spare = std::ranges::find_if(
+                     logistics.ComponentInventory->Items,
+                     [&to](const std::shared_ptr<MCLogInventoryItem>& item)
+                     {
+                         return item->Count > 0 && IsWeapon(ComponentForm(item->MasterID)) &&
+                                MCMechBay::WhyNotFit(item->MasterID, MCMechBay::FittedTons(item->MasterID),
+                                                     std::cref(to)) == MCMechBay::MCFit::None;
+                     });
+                 REQUIRE(spare != logistics.ComponentInventory->Items.end());
+                 order.Other = (*spare)->MasterID;
+                 return order;
+             }},
+            {"another's MechWarrior aboard it",
+             [=](const MCLogistics& logistics)
+             {
+                 MCCoopOrder order = aboard(onWorn(MovePilot, logistics.ForceMechList->Mechs), logistics, mechName);
+                 order.Pilot = NumberAboard(logistics, order.Index);
                  return order;
              }},
             {"the MechWarrior out",
@@ -2918,17 +3127,448 @@ namespace
              { return ofVehicles(OnLast(JoinForce, logistics.VehicleList->Vehicles, vehicleName, PartFile)); }},
             {"the vehicle out of it", [=](const MCLogistics& logistics)
              { return ofVehicles(OnLast(LeaveForce, logistics.ForceVehicleList->Vehicles, vehicleName, PartFile)); }},
+            {"the vehicle sold", [=](const MCLogistics& logistics)
+             { return ofVehicles(OnLast(SellVehicle, logistics.VehicleList->Vehicles, vehicleName, PartFile)); }},
             {"the new 'Mech out of the force", [=](const MCLogistics& logistics)
              { return OnLast(LeaveForce, logistics.ForceMechList->Mechs, mechName, PartFile); }},
+            {"and sold", [=](const MCLogistics& logistics)
+             { return OnLast(SellMech, logistics.MechList->Mechs, mechName, PartFile); }},
+            {"the other one sold", [=](const MCLogistics& logistics)
+             { return OnLast(SellMech, logistics.MechList->Mechs, mechName, PartFile); }},
+            {"the repaired 'Mech out of the force",
+             [=](const MCLogistics& logistics) { return onWorn(LeaveForce, logistics.ForceMechList->Mechs); }},
+            {"and sold too", [=](const MCLogistics& logistics) { return onWorn(SellMech, logistics.MechList->Mechs); }},
         };
+    }
+
+    std::vector<MCListed> ListFromStore()
+    {
+        const MCLogistics& logistics = *GlobalLog();
+        REQUIRE(!logistics.PurVehicleList->Vehicles.empty());
+        const auto hire =
+            std::ranges::find(logistics.PurPilotList->Pilots, MCPurPilotData::ForHire, &MCPurPilotData::Status);
+        REQUIRE(hire != logistics.PurPilotList->Pilots.end());
+        const auto part = std::ranges::find_if(logistics.PurchaseComponents->Items,
+                                               [](const std::shared_ptr<MCLogInventoryItem>& item)
+                                               { return MCStore::Lists(*item) && item->Count >= 2; });
+        REQUIRE(part != logistics.PurchaseComponents->Items.end());
+        return SameList(std::string(BoughtProfile), logistics.PurVehicleList->Vehicles.front()->Data->FileName,
+                        (*hire)->FileName, (*hire)->Callsign, (*part)->MasterID);
+    }
+
+    // ---- Every field of a seat and its shop ----
+
+    /// <summary>The bytes <paramref name="points"/> (armour or structure, by location) as they read.</summary>
+    template <size_t Locations> std::string PointsText(const std::array<MCLogMech::ArmorPoints, Locations>& points)
+    {
+        std::string text;
+
+        for (const MCLogMech::ArmorPoints& location : points)
+        {
+            text += std::format(" {}/{}", location.CurArmor, location.MaxArmor);
+        }
+
+        return text;
+    }
+
+    /// <summary><paramref name="values"/> as numbers, in order.</summary>
+    template <class Values> std::string NumbersText(const Values& values)
+    {
+        std::string text;
+
+        for (const auto value : values)
+        {
+            if constexpr (std::is_floating_point_v<std::remove_cvref_t<decltype(value)>>)
+            {
+                text += std::format(" {}", value);
+            }
+            else
+            {
+                text += std::format(" {}", static_cast<int32_t>(value));
+            }
+        }
+
+        return text;
+    }
+
+    /// <summary>The lines of a seat and its shop, each thing's fields by their names: <see cref="EveryField"/>.</summary>
+    class MCFieldLines
+    {
+    public:
+        void Thing(std::string thing) { _Thing = std::move(thing); }
+
+        template <class Value> void Add(std::string_view field, const Value& value)
+        {
+            if constexpr (std::is_same_v<Value, char>)
+            {
+                Lines.push_back(std::format("{} {}: {}", _Thing, field, static_cast<int32_t>(value)));
+            }
+            else
+            {
+                Lines.push_back(std::format("{} {}: {}", _Thing, field, value));
+            }
+        }
+
+        std::vector<std::string> Lines;
+
+    private:
+        std::string _Thing;
+    };
+
+    /// <summary>Whose an inventory is: a 'Mech's or a vehicle's parts, or rows with how many there are (the spares, the store's).</summary>
+    enum class MCPartsOf : uint8_t
+    {
+        Mech,
+        Vehicle,
+        Rows,
+    };
+
+    /// <summary>
+    /// Every field of an inventory's items, in their order, and of a unit's parts' copies; but not a copy's id (StatID,
+    /// NextStatID: a game's own count of those it made, by which it finds them), nor which way it faces (FacesForward,
+    /// which the game reads and nothing uses), nor a vehicle's item numbers (no order names its parts), nor, of the spares
+    /// and the store's, the one copy that stands for the row.
+    /// </summary>
+    void AddInventory(MCFieldLines& lines, const std::string& thing, const MCInventoryList& inventory, MCPartsOf of)
+    {
+        for (size_t row = 0; row < inventory.Items.size(); row++)
+        {
+            const MCLogInventoryItem& item = *inventory.Items[row];
+            lines.Thing(std::format("{} part {} ({})", thing, row, item.Name));
+            lines.Add("MasterID", item.MasterID);
+            lines.Add("MasterValue", item.MasterValue);
+            lines.Add("SortOrder", item.SortOrder);
+            lines.Add("Count", item.Count);
+            lines.Add("RangeIndex", item.RangeIndex);
+            lines.Add("Description", item.Description);
+            lines.Add("InventoryIndex", item.InventoryIndex);
+            lines.Add("ListIndex", item.ListIndex);
+
+            for (size_t copy = 0; of != MCPartsOf::Rows && copy < item.Stats.size(); copy++)
+            {
+                const MCLogInventoryStat& stat = *item.Stats[copy];
+                lines.Add(std::format("copy {}", copy),
+                          std::format("hits {} amount {} at {}", stat.Hits, stat.Amount, stat.Location));
+
+                if (of == MCPartsOf::Mech)
+                {
+                    lines.Add(std::format("copy {} ItemNum", copy), stat.ItemNum);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Every field MCLogPart gives a 'Mech and a vehicle, but its ProfileName (the file its last save wrote it to, named
+    /// anew by each), its ListIndex (its row, numbered anew before it is used) and its ResourcePoints (a 'Mech's worked out
+    /// as it is offered, MCStore::Offer, which a spare's "sells for" says; a vehicle's are its own field).
+    /// </summary>
+    void AddPart(MCFieldLines& lines, const MCLogPart& part)
+    {
+        lines.Add("PartType", part.PartType);
+        lines.Add("WeightClassName", part.WeightClassName);
+        lines.Add("ChassisClassName", part.ChassisClassName);
+        lines.Add("FileName", part.FileName);
+        lines.Add("NameIndex", part.NameIndex);
+        lines.Add("CurTonnage", part.CurTonnage);
+        lines.Add("IconName", part.IconName);
+        lines.Add("Status", part.Status);
+        lines.Add("Chassis", part.Chassis);
+        lines.Add("BaseResourcePoints", part.BaseResourcePoints);
+        lines.Add("SeatNumber", part.SeatNumber);
+        lines.Add("PartNumber", part.PartNumber);
+        lines.Add("DescIndex", part.DescIndex);
+        lines.Add("Description", part.Description);
+        lines.Add("EngineTonnage", part.EngineTonnage);
+        lines.Add("EngineRating", part.EngineRating);
+        lines.Add("ArmorType", part.ArmorType);
+        lines.Add("ArmorTonnage", part.ArmorTonnage);
+        lines.Add("NumOther", part.NumOther);
+        lines.Add("NumWeapons", part.NumWeapons);
+        lines.Add("NumAmmo", part.NumAmmo);
+        lines.Add("BattleRating", part.BattleRating);
+        lines.Add("Assigned", part.Assigned);
+        lines.Add("Deployed", part.Deployed);
+        lines.Add("Required", part.Required);
+        lines.Add("NotMineYet", part.NotMineYet);
+        lines.Add("LocalPart", part.LocalPart);
+        lines.Add("CommanderID", part.CommanderID);
+        lines.Add("ReadWithWidgets", part.ReadWithWidgets);
+        lines.Add("DropLance", part.DropLance);
+        lines.Add("DropSlot", part.DropSlot);
+
+        // (Its row in the force: a spare's is where it last was.)
+        if (part.Assigned)
+        {
+            lines.Add("SlotIndex", part.SlotIndex);
+        }
+    }
+
+    /// <summary>Every field of a 'Mech's, but its ItemSlots, which each save makes anew of its parts.</summary>
+
+    void AddMech(MCFieldLines& lines, const std::string& thing, const MCLogMech& mech)
+    {
+        lines.Thing(thing);
+        AddPart(lines, mech);
+        lines.Add("ExtraName1", mech.ExtraName1);
+        lines.Add("ExtraName2", mech.ExtraName2);
+        lines.Add("MechName", mech.MechName);
+        lines.Add("UsedTonnage", mech.UsedTonnage);
+        lines.Add("FreeTonnage", mech.FreeTonnage);
+        lines.Add("WeaponTonnage", mech.WeaponTonnage);
+        lines.Add("PilotIndex", mech.PilotIndex);
+        lines.Add("NameVariant", mech.NameVariant);
+        lines.Add("SellValue", mech.SellValue);
+        lines.Add("SortKey", mech.SortKey);
+        lines.Add("MaxRunSpeed", mech.MaxRunSpeed);
+        lines.Add("Armor", PointsText(mech.Armor));
+        lines.Add("HasCase", NumbersText(mech.HasCase));
+        lines.Add("Internals", PointsText(mech.Internals));
+        lines.Add("HotSpotNumber", NumbersText(mech.HotSpotNumber));
+        lines.Add("ChassisBR", mech.ChassisBR);
+        lines.Add("PilotModifier", mech.PilotModifier);
+        lines.Add("Arrived.Armor", NumbersText(mech.Arrived.Armor));
+        lines.Add("Arrived.Internals", NumbersText(mech.Arrived.Internals));
+        lines.Add("Arrived.EngineHits", mech.Arrived.EngineHits);
+        lines.Add("RepairSliders", std::format("{} {} {}", mech.RepairSliders.Armor, mech.RepairSliders.Internal,
+                                               mech.RepairSliders.Engine));
+        std::string folders;
+
+        for (const std::filesystem::path& folder : mech.HdFolders)
+        {
+            folders += folder.string() + ";";
+        }
+
+        lines.Add("HdFolders", folders);
+        AddInventory(lines, thing, *mech.Inventory, MCPartsOf::Mech);
+    }
+
+    void AddVehicle(MCFieldLines& lines, const std::string& thing, const MCLogVehicle& vehicle)
+    {
+        lines.Thing(thing);
+        AddPart(lines, vehicle);
+        lines.Add("Crew", vehicle.Crew);
+        lines.Add("MaxMoveSpeed", vehicle.MaxMoveSpeed);
+        lines.Add("CurInternalStructure", NumbersText(vehicle.CurInternalStructure));
+        lines.Add("MaxArmorPoints", NumbersText(vehicle.MaxArmorPoints));
+        lines.Add("CurArmorPoints", NumbersText(vehicle.CurArmorPoints));
+        lines.Add("VehicleResourcePoints", vehicle.VehicleResourcePoints);
+        lines.Add("BaseVehicleResourcePoints", vehicle.BaseVehicleResourcePoints);
+        lines.Add("WeightClassName (vehicle)", vehicle.WeightClassName);
+        lines.Add("ArmorClassName", vehicle.ArmorClassName);
+        AddInventory(lines, thing, *vehicle.Inventory, MCPartsOf::Vehicle);
+    }
+
+    /// <summary>
+    /// Every field of a MechWarrior's, but their FileName and ListIndex (as a unit's ProfileName and ListIndex) and their
+    /// Id, a game's own count of those it read.
+    /// </summary>
+    void AddWarrior(MCFieldLines& lines, const std::string& thing, const MCLogWarrior& warrior)
+    {
+        lines.Thing(thing);
+        lines.Add("Name", warrior.Name);
+        lines.Add("SeatNumber", warrior.SeatNumber);
+        lines.Add("Callsign", warrior.Callsign);
+        lines.Add("Picture", warrior.Picture);
+        lines.Add("PilotVideo", warrior.PilotVideo);
+        lines.Add("PilotAudio", warrior.PilotAudio);
+        lines.Add("Brain", warrior.Brain);
+        lines.Add("PaintScheme", warrior.PaintScheme);
+        lines.Add("Rank", warrior.Rank);
+        lines.Add("NameIndex", warrior.NameIndex);
+        lines.Add("DescIndex", warrior.DescIndex);
+        lines.Add("Description", warrior.Description);
+        lines.Add("Personality", NumbersText(warrior.Personality));
+        lines.Add("Skills", NumbersText(warrior.Skills));
+        lines.Add("OriginalSkills", NumbersText(warrior.OriginalSkills));
+        lines.Add("StartingSkills", NumbersText(warrior.StartingSkills));
+        lines.Add("SkillPoints", NumbersText(warrior.SkillPoints));
+        lines.Add("MechClass", warrior.MechClass);
+        lines.Add("MechType", warrior.MechType);
+        lines.Add("WeaponClass", warrior.WeaponClass);
+        lines.Add("WeaponTypes", NumbersText(warrior.WeaponTypes));
+        lines.Add("Wounds", warrior.Wounds);
+        lines.Add("Health", warrior.Health);
+        lines.Add("WarriorStatus", warrior.WarriorStatus);
+        lines.Add("DropLance", warrior.DropLance);
+        lines.Add("DropSlot", warrior.DropSlot);
+        lines.Add("Assigned", warrior.Assigned);
+        lines.Add("Deployed", warrior.Deployed);
+        lines.Add("Sold", warrior.Sold);
+        lines.Add("NotMineYet", warrior.NotMineYet);
+        lines.Add("Ejected", warrior.Ejected);
+    }
+
+    /// <summary>What the store sells, every field the screens show or a purchase uses, in its lists' order.</summary>
+    void AddShop(MCFieldLines& lines, const MCLogistics& logistics)
+    {
+        for (size_t row = 0; row < logistics.PurMechList->Mechs.size(); row++)
+        {
+            for (const std::unique_ptr<MCPurMechData>& data : logistics.PurMechList->Mechs[row]->Variants)
+            {
+                if (data != nullptr)
+                {
+                    lines.Thing(std::format("store 'Mech {}", row));
+                    lines.Add("sold", std::format("{} x{} at {} rated {}", data->FileName, data->NumAvailable,
+                                                  data->Cost, data->BattleRating));
+                }
+            }
+        }
+
+        for (size_t row = 0; row < logistics.PurVehicleList->Vehicles.size(); row++)
+        {
+            const MCPurVehicleData& data = *logistics.PurVehicleList->Vehicles[row]->Data;
+            lines.Thing(std::format("store vehicle {}", row));
+            lines.Add("sold",
+                      std::format("{} x{} at {} from {}", data.FileName, data.NumAvailable, data.Cost, data.BaseCost));
+        }
+
+        for (size_t row = 0; row < logistics.PurPilotList->Pilots.size(); row++)
+        {
+            const MCPurPilotData& pilot = *logistics.PurPilotList->Pilots[row];
+            lines.Thing(std::format("store MechWarrior {}", row));
+            lines.Add("hired", std::format("{} {} at {}", pilot.FileName, pilot.Status, pilot.Cost));
+        }
+
+        AddInventory(lines, "store", *logistics.PurchaseComponents, MCPartsOf::Rows);
+    }
+
+    /// <summary>
+    /// Every field of the seat in GlobalLog() and of the store, a line each, sorted: what the host holds after an order, and what a
+    /// guest makes of the state it's sent, must be the same.
+    /// </summary>
+    std::vector<std::string> EveryField()
+    {
+        const MCLogistics& logistics = *GlobalLog();
+        MCFieldLines lines;
+        lines.Thing("seat");
+        lines.Add("ResourcePoints", ResourcePoints);
+        lines.Add("NextSeatNumber", logistics.NextSeatNumber);
+        const auto each = [&lines](std::string_view list, const auto& things, const auto& add)
+        {
+            for (size_t row = 0; row < things.size(); row++)
+            {
+                add(lines, std::format("{} {}", list, row), *things[row]);
+            }
+        };
+
+        each("force 'Mech", logistics.ForceMechList->Mechs, AddMech);
+        each("spare 'Mech", logistics.MechList->Mechs, AddMech);
+        each("force vehicle", logistics.ForceVehicleList->Vehicles, AddVehicle);
+        each("spare vehicle", logistics.VehicleList->Vehicles, AddVehicle);
+        const auto sells = [](MCFieldLines& add, const std::string& thing, MCLogPart& part)
+        {
+            add.Thing(thing);
+            add.Add("sells for", MCStore::Offer(part).Each);
+        };
+
+        each("spare 'Mech", logistics.MechList->Mechs, sells);
+        each("spare vehicle", logistics.VehicleList->Vehicles, sells);
+        each("MechWarrior aboard", logistics.AssignedWarriorList->Warriors, AddWarrior);
+        each("spare MechWarrior", logistics.WarriorList->Warriors, AddWarrior);
+        AddInventory(lines, "spares", *logistics.ComponentInventory, MCPartsOf::Rows);
+        AddShop(lines, logistics);
+        std::ranges::sort(lines.Lines);
+        return std::move(lines.Lines);
+    }
+
+    /// <summary>The host's shop put aside while a guest's state is read in its place (a seat's save holds the shop), then back.</summary>
+    class MCShopAside
+    {
+    public:
+        MCShopAside()
+            : _Mechs(std::exchange(GlobalLog()->PurMechList, std::make_unique<MCPurMechList>()))
+            , _Vehicles(std::exchange(GlobalLog()->PurVehicleList, std::make_unique<MCPurVehicleList>()))
+            , _Pilots(std::exchange(GlobalLog()->PurPilotList, std::make_unique<MCPurPilotList>()))
+            , _Parts(std::exchange(GlobalLog()->PurchaseComponents, std::make_unique<MCInventoryList>()))
+        {
+        }
+
+        ~MCShopAside()
+        {
+            GlobalLog()->PurMechList = std::move(_Mechs);
+            GlobalLog()->PurVehicleList = std::move(_Vehicles);
+            GlobalLog()->PurPilotList = std::move(_Pilots);
+            GlobalLog()->PurchaseComponents = std::move(_Parts);
+        }
+
+        MCShopAside(const MCShopAside&) = delete;
+        MCShopAside& operator=(const MCShopAside&) = delete;
+
+    private:
+        std::unique_ptr<MCPurMechList> _Mechs;
+        std::unique_ptr<MCPurVehicleList> _Vehicles;
+        std::unique_ptr<MCPurPilotList> _Pilots;
+        std::unique_ptr<MCInventoryList> _Parts;
+    };
+
+    /// <summary><see cref="EveryField"/> of seat <paramref name="seat"/> as the host holds it, its shop with it.</summary>
+    std::vector<std::string> FieldsOfHosts(size_t seat)
+    {
+        std::optional<MCCoopSeatInUse> inUse;
+
+        // (The host's own seat is in GlobalLog() already.)
+        if (Session().OwnSeatIn != seat)
+        {
+            inUse.emplace(CompanyOf(seat));
+        }
+
+        return EveryField();
+    }
+
+    /// <summary>
+    /// Checks that <paramref name="one"/> and <paramref name="other"/> (<see cref="EveryField"/>) are the same, saying each
+    /// line one has and the other hasn't (<paramref name="ones"/>, <paramref name="others"/>: whose it is).
+    /// </summary>
+    void CheckSameFields(const std::vector<std::string>& one, std::string_view ones,
+                         const std::vector<std::string>& other, std::string_view others)
+    {
+        const auto alone =
+            [](const std::vector<std::string>& has, const std::vector<std::string>& hasnt, std::string_view whose)
+        {
+            std::vector<std::string> lines;
+            std::ranges::set_difference(has, hasnt, std::back_inserter(lines));
+
+            for (const std::string& line : lines)
+            {
+                FAIL_CHECK(std::format("{} alone: {}", whose, line));
+            }
+        };
+
+        CHECK(one == other);
+        alone(one, other, ones);
+        alone(other, one, others);
+    }
+
+    /// <summary>
+    /// Checks that seat <paramref name="seat"/> as the host holds it, its shop with it, is what a guest of
+    /// <paramref name="room"/> makes of the state sent last (that seat's), field by field; and with
+    /// <paramref name="saved"/> (an order done: a refused purchase's number used up waits for the next save), that the
+    /// guest's save of it is the host's to the byte, as the copies they keep are.
+    /// </summary>
+    void CheckGuestsHoldAsHost(const MCPlanningRoom& room, size_t seat, bool saved)
+    {
+        const std::vector<std::string> hosts = FieldsOfHosts(seat);
+        const MCShopAside shop;
+        MCCoopCompany company = room.AsSent(seat);
+        {
+            const MCCoopSeatInUse inUse(company);
+            CheckSameFields(hosts, "the host", EveryField(), "the guest");
+        }
+
+        if (saved)
+        {
+            const std::expected<std::vector<uint8_t>, std::string> image = company.Image();
+            REQUIRE(image.has_value());
+            CHECK(*image == Session().SeatImages[seat]);
+        }
     }
 }
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Done means"): the same list of buys, sales, repairs, hires and
 /// force changes done in single player (the operations at their rows, nothing numbered) and as a co-op guest's orders
-/// gives the same company, store and money after every order, refused ones too; and what the guest makes of the state
-/// sent is the host's company, with the same numbers.
+/// gives the same company, store and money after every order, refused ones too, the sales of what was bought with it.
 /// </summary>
 TEST_CASE_ISOLATED("game: the same list in single player and as a co-op guest's orders gives the same books")
 {
@@ -2942,33 +3582,9 @@ TEST_CASE_ISOLATED("game: the same list in single player and as a co-op guest's 
     StartRoomGame(pinned);
     MCPlanningRoom room(SameListPort, TwoSeats);
 
-    // The seat rich, its first 'Mech worn.
-    {
-        const MCCoopSeatInUse inUse(CompanyOf(IronsideSeat));
-        MCLogMech& first = *GlobalLog()->ForceMechList->Mechs.front();
-        first.Armor[0].CurArmor = WornArmour;
-        ResourcePoints = PlentyOfPoints;
-
-        // One to hire, as a later mission's store has (the first's has none).
-        const auto offShop =
-            std::ranges::find(GlobalLog()->PurPilotList->Pilots, MCPurPilotData::OffShop, &MCPurPilotData::Status);
-        REQUIRE(offShop != GlobalLog()->PurPilotList->Pilots.end());
-        (*offShop)->Status = MCPurPilotData::ForHire;
-    }
-
-    Session().SeatChanged(IronsideSeat);
+    ReadyForList(IronsideSeat);
     const MCLogistics& logistics = *GlobalLog();
-    const std::string mech = StoreMech().Data.FileName;
-    REQUIRE(!logistics.PurVehicleList->Vehicles.empty());
-    const std::string vehicle = logistics.PurVehicleList->Vehicles.front()->Data->FileName;
-    const auto hire =
-        std::ranges::find(logistics.PurPilotList->Pilots, MCPurPilotData::ForHire, &MCPurPilotData::Status);
-    REQUIRE(hire != logistics.PurPilotList->Pilots.end());
-    const auto part =
-        std::ranges::find_if(logistics.PurchaseComponents->Items, [](const std::shared_ptr<MCLogInventoryItem>& item)
-                             { return MCStore::Lists(*item) && item->Count >= 2; });
-    REQUIRE(part != logistics.PurchaseComponents->Items.end());
-    const std::vector<MCListed> list = SameList(mech, vehicle, (*hire)->FileName, (*hire)->Callsign, (*part)->MasterID);
+    const std::vector<MCListed> list = ListFromStore();
 
     // Single player's: the seat as its save reads, nothing numbered, each operation at its row.
     std::vector<std::pair<MCCoopAnswer, std::string>> single;
@@ -3000,18 +3616,148 @@ TEST_CASE_ISOLATED("game: the same list in single player and as a co-op guest's 
 
         CHECK_EQ(room.Order(IronsideSeat, order).Answer, single[at].first);
         CHECK_EQ(BooksOfSeat(IronsideSeat), single[at].second);
+    }
+}
 
-        // The guest's, from the state sent.
-        std::expected<MCCoopCompany, std::string> guests = MCCoopCompany::FromImage(Session().SeatImages[IronsideSeat]);
-        REQUIRE(guests.has_value());
-        const MCCoopCompany& hosts = CompanyOf(IronsideSeat);
-        CHECK(NumbersIn(guests->ForceMechList->Mechs) == NumbersIn(hosts.ForceMechList->Mechs));
-        CHECK(NumbersIn(guests->MechList->Mechs) == NumbersIn(hosts.MechList->Mechs));
-        CHECK(NumbersIn(guests->VehicleList->Vehicles) == NumbersIn(hosts.VehicleList->Vehicles));
-        CHECK(NumbersIn(guests->WarriorList->Warriors) == NumbersIn(hosts.WarriorList->Warriors));
-        CHECK(NumbersIn(guests->AssignedWarriorList->Warriors) == NumbersIn(hosts.AssignedWarriorList->Warriors));
-        const MCCoopSeatInUse inUse(*guests);
-        CHECK_EQ(MCTestGame::BooksOf(logistics), single[at].second);
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): the host never reads a seat back from its save
+/// after an order, so what it holds must be what its guests make of the state they're sent: every field of the seat and
+/// the shop, after every kind of order, done or refused, a guest's and the host's own.
+/// </summary>
+TEST_CASE_ISOLATED("game: after every kind of co-op order the host's seat is, field by field, the one its guests read")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    MCPlanningRoom room(EveryFieldPort, TwoSeats);
+    const size_t own = *Session().OwnSeatIn;
+
+    for (const size_t seat : {IronsideSeat, own})
+    {
+        const MCTest::Scope whose(seat == own ? "the host's own" : "a guest's");
+        ReadyForList(seat);
+        CheckGuestsHoldAsHost(room, seat, true);
+        const uint64_t imagesRead = MCCoopCompany::ImagesRead();
+        uint64_t guestsRead = 0;
+        std::set<MCCoopOp> done;
+
+        for (const MCListed& listed : ListFromStore())
+        {
+            const MCTest::Scope scope(listed.What);
+            MCCoopAnswer answer = MCCoopAnswer::None;
+            MCCoopOrder order;
+
+            if (seat == own)
+            {
+                order = listed.Make(*GlobalLog());
+                answer = MCCoopOrders::Apply(order);
+                Session().OwnSeatChanged();
+            }
+            else
+            {
+                {
+                    const MCCoopSeatInUse inUse(CompanyOf(seat));
+                    order = listed.Make(*GlobalLog());
+                }
+
+                answer = room.Order(seat, order).Answer;
+            }
+
+            if (answer == MCCoopAnswer::Done)
+            {
+                done.insert(order.Op);
+            }
+
+            // (Read once for the guest, by this check: the host's game reads none.)
+            CheckGuestsHoldAsHost(room, seat, answer == MCCoopAnswer::Done);
+            CHECK_EQ(MCCoopCompany::ImagesRead() - imagesRead, ++guestsRead);
+        }
+
+        // Every kind done once at least (SaveTaken is no operation).
+        for (uint8_t op = 0; op < static_cast<uint8_t>(MCCoopOp::SaveTaken); op++)
+        {
+            const MCTest::Scope scope(std::format("operation {}", op));
+            CHECK(done.contains(static_cast<MCCoopOp>(op)));
+        }
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): an order the host's disk can't save is undone
+/// whole, a guest's or the host's own: the seat and the shop are, field by field, as they were, what no save says of them
+/// too (what a 'Mech bought sells for, the damage one arrived with, a repair's slider).
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a co-op order the host's disk can't save leaves every field of the seat and the shop as it was")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    MCPlanningRoom room(UndonePort, TwoSeats);
+    const size_t own = *Session().OwnSeatIn;
+    const std::string id = Session().Campaign.Id;
+
+    for (const size_t seat : {IronsideSeat, own})
+    {
+        const MCTest::Scope whose(seat == own ? "the host's own" : "a guest's");
+        ReadyForList(seat);
+        const std::vector<MCListed> list = ListFromStore();
+        const auto give = [&room, seat, own](const MCListed& listed)
+        {
+            if (seat == own)
+            {
+                static_cast<void>(MCCoopOrders::Apply(listed.Make(*GlobalLog())));
+                Session().OwnSeatChanged();
+                return;
+            }
+
+            MCCoopOrder order;
+            {
+                const MCCoopSeatInUse inUse(CompanyOf(seat));
+                order = listed.Make(*GlobalLog());
+            }
+
+            static_cast<void>(room.Order(seat, order));
+        };
+
+        // As far as a 'Mech bought and a repair half done; then one more of each kind that touches them, refused.
+        const auto last = std::ranges::find(list, std::string_view("the structure's half done"), &MCListed::What);
+        REQUIRE(last != list.end());
+        std::ranges::for_each(list.begin(), last + 1, give);
+        const std::vector<std::string> before = FieldsOfHosts(seat);
+        const uint32_t serial = Session().Campaign.Serial;
+
+        for (const std::string_view what : {"and sold", "the engine's taken back", "a vehicle bought"})
+        {
+            const MCTest::Scope scope(what);
+            const auto undone = std::ranges::find(list, what, &MCListed::What);
+            REQUIRE(undone != list.end());
+            MCTestGuest::BlockCoopCopy(id);
+            std::optional<MCTempBlocked> blocked(std::in_place);
+            give(*undone);
+            blocked.reset();
+            MCTestGuest::UnblockCoopCopy(id);
+            CHECK_EQ(Session().Campaign.Serial, serial);
+            std::vector<std::string> after = FieldsOfHosts(seat);
+
+            // (A purchase undone uses its numbers up.)
+            const auto next = [](std::vector<std::string>& lines)
+            { std::erase_if(lines, [](const std::string& line) { return line.contains("NextSeatNumber"); }); };
+            std::vector<std::string> was = before;
+            next(was);
+            next(after);
+            CheckSameFields(was, "before", after, "after");
+        }
     }
 }
 
@@ -3457,11 +4203,13 @@ TEST_CASE_ISOLATED("game: a co-op host who buys and readies in one frame keeps i
     MCDeploy::CountTons();
     const int32_t tons = CurDeployTonnage;
     REQUIRE(tons > 0);
+    const uint32_t revision = Session().Revision;
     const uint64_t replaced = MCPlanningActions::Replaced();
     REQUIRE(MCDeploy::Begin() == MCDeploy::MCBegin::Ready);
 
-    // The seat sent and read back, the drop put back: its units in it, ready.
-    CHECK(MCPlanningActions::Replaced() > replaced);
+    // The seat sent as it is, its lists and drop left alone: its units in it, ready.
+    CHECK(Session().Revision > revision);
+    CHECK_EQ(MCPlanningActions::Replaced(), replaced);
     CHECK(MCDeploy::Locked());
     CHECK_EQ(CurDeployTonnage, tons);
 

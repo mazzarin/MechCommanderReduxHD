@@ -213,6 +213,7 @@
     <ClCompile Include="logistics\MCCoopRoomView.cpp" />
     <ClCompile Include="logistics\MCCoopRows.cpp" />
     <ClCompile Include="logistics\MCCoopSession.cpp" />
+    <ClCompile Include="logistics\MCCoopUnsaved.cpp" />
     <ClCompile Include="logistics\MCDeploy.cpp" />
     <ClCompile Include="logistics\MCDueArtNotice.cpp" />
     <ClCompile Include="logistics\MCFanMaps.cpp" />
@@ -835,6 +836,7 @@
     <ClInclude Include="logistics\MCCoopRoomView.h" />
     <ClInclude Include="logistics\MCCoopRows.h" />
     <ClInclude Include="logistics\MCCoopSession.h" />
+    <ClInclude Include="logistics\MCCoopUnsaved.h" />
     <ClInclude Include="logistics\MCDeploy.h" />
     <ClInclude Include="logistics\MCDueArtNotice.h" />
     <ClInclude Include="logistics\MCFanMaps.h" />

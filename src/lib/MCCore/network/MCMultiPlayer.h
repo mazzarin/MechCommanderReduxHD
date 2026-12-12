@@ -1037,7 +1037,7 @@ public:
     void SendCoopSave(uint32_t to, const MCCoopImageHead& head, std::span<const uint8_t> save);
 
     /// <summary>
-    /// Port-only (Redux HD): a co-op host's seat state <paramref name="image"/> (one seat's company) in pieces, to every
+    /// Port-only (Redux HD): a co-op host's seat state <paramref name="image"/> (MCCoopStateImage) in pieces, to every
     /// player (MCMPMessageType::CoopSeatState).
     /// </summary>
     void SendCoopSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image);

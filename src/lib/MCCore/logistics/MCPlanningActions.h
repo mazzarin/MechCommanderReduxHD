@@ -79,16 +79,19 @@ namespace MCPlanningActions
     bool AheadOfHost();
 
     /// <summary>
-    /// How many times a co-op seat's state (or a save) has been read into the logistics, each replacing its lists and the
-    /// shop's with new ones: a screen holding a pick finds it again by what it was once this changes.
+    /// How many times what the planning's screens show has changed but by them: a co-op seat's state (or a save) read into
+    /// the logistics, its lists and the shop's new ones, or a guest's order done on the host's shop (<see
+    /// cref="ChangedElsewhere"/>). A screen holding a pick finds it again by what it was once this changes.
     /// </summary>
     uint64_t Replaced();
+    /// <summary>The co-op host: a guest's order done, on the shop its own screens show (<see cref="Replaced"/>).</summary>
+    void ChangedElsewhere();
 
     /// <summary>
     /// The frame's end of the planning's actions (MCGuiSystem's frame): the co-op host's own seat, changed by the frame's
-    /// actions and no pick-up held, saved and sent to the guests (MCCoopSession::OwnSeatChanged), which replaces its lists
-    /// with the seat as its image reads (as every guest holds it). While it keeps changing (a slider dragged changes it
-    /// each frame) it is sent at most every <c>OwnSeatGap</c>: each send saves the campaign whole and keeps it on disk.
+    /// actions and no pick-up held, saved and sent to the guests (MCCoopSession::OwnSeatChanged), its own lists as they
+    /// are. While it keeps changing (a slider dragged changes it each frame) it is sent at most every <c>OwnSeatGap</c>:
+    /// each send saves the campaign whole and keeps it on disk.
     /// </summary>
     void Tend();
 
@@ -206,7 +209,10 @@ namespace MCPlanningActions
 
     // ---- A unit picked, found again once the lists are replaced (Replaced) ----
 
-    /// <summary>What a unit is, to find it again: its list (the force's or the spares', a 'Mech's or a vehicle's), its row there, its file and MechWarrior.</summary>
+    /// <summary>
+    /// What a unit is, to find it again: its list (the force's or the spares', a 'Mech's or a vehicle's), its row there, its
+    /// file and MechWarrior, and its number in a co-op seat (MCLogPart::SeatNumber; 0: none).
+    /// </summary>
     struct MCUnitKey
     {
         bool Mech = true;
@@ -214,6 +220,7 @@ namespace MCPlanningActions
         size_t Row = 0;
         std::string File;
         std::string Callsign;
+        uint32_t Number = 0;
 
         bool operator==(const MCUnitKey&) const = default;
     };
@@ -222,9 +229,10 @@ namespace MCPlanningActions
     std::optional<MCUnitKey> KeyOf(const MCLogPart& unit);
 
     /// <summary>
-    /// The unit <paramref name="key"/> was, in the logistics as they are now: the one of its file and MechWarrior nearest
-    /// its row in its list, else in the other (it joined or left the force); with <paramref name="nearest"/>, else of its
-    /// file alone, and one gone the nearest row of its list (none when the list is empty).
+    /// The unit <paramref name="key"/> was, in the logistics as they are now: in a co-op seat the one of its number,
+    /// wherever it is now; else the one of its file and MechWarrior nearest its row in its list, else in the other (it
+    /// joined or left the force). With <paramref name="nearest"/>, else of its file alone, and one gone the nearest row of
+    /// its list (none when the list is empty).
     /// </summary>
     std::shared_ptr<MCLogPart> Find(const MCUnitKey& key, bool nearest = true);
 }

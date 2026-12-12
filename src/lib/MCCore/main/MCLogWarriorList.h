@@ -56,8 +56,8 @@ public:
     /// <summary>
     /// Deletes <paramref name="warrior"/> itself, as a list of mechs does its own. OB-098 (fixed): the original deleted
     /// the first warrior whose id was the low byte of this one's, so one numbered past 255 stayed and another could go in
-    /// his place. Ids never start again while the logistics is up, and a co-op order's seat read back gives its pilots
-    /// new ones.
+    /// his place. Ids never start again while the logistics is up, and a co-op guest's seat read from the host's state
+    /// gives its pilots new ones.
     /// </summary>
     /// <returns>0, or -1 when he isn't in the list.</returns>
     int32_t RemoveWarrior(const MCLogWarrior& warrior);

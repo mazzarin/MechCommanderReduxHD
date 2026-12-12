@@ -2,11 +2,13 @@
 
 // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): co-op's messages between missions, built and
 // read here apart from the game, so the tests take them apart: a guest's ask for its seat (CoopSeat), the host's seat
-// table (CoopSeats), a campaign's save and one seat's company sent in pieces (CoopSave, CoopSeatState) and put back
-// together (MCCoopAssembly), and a guest's logistics operation (CoopOrder). A read refuses what isn't as built: cut
+// table (CoopSeats), a campaign's save and one seat's company (its save and what that leaves out: MCCoopStateImage) sent
+// in pieces (CoopSave, CoopSeatState) and put back together (MCCoopAssembly), and a guest's logistics operation
+// (CoopOrder). A read refuses what isn't as built: cut
 // short or padded, an id or key that isn't one, a name too long or holding what a save can't, a piece outside its
 // image, an operation, kind or place unknown, a setting below zero, a difficulty or planet unknown.
 
+#include "logistics/MCCoopUnsaved.h"
 #include "network/MCMultiPlayerMessages.h"
 
 #include <cstdint>
@@ -199,6 +201,22 @@ struct MCCoopImagePiece
 /// </summary>
 std::vector<std::vector<uint8_t>> MCCoopImageMessages(MCMPMessageType type, const MCCoopImageHead& head,
                                                       std::span<const uint8_t> image);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a seat's state, as a CoopSeatState's image
+/// carries it: its save's bytes (MCCoopCompany::Image) and what they leave out.
+/// </summary>
+struct MCCoopSeatState
+{
+    MCCoopUnsaved Unsaved;
+    std::vector<uint8_t> Image;
+};
+
+/// <summary>Port-only (Redux HD): the image of a CoopSeatState: <paramref name="unsaved"/>, then the save <paramref name="image"/>.</summary>
+std::vector<uint8_t> MCCoopStateImage(const MCCoopUnsaved& unsaved, std::span<const uint8_t> image);
+
+/// <summary>Port-only (Redux HD): the state a CoopSeatState's image holds, put back together; none when cut short or with no save.</summary>
+std::optional<MCCoopSeatState> MCReadCoopState(std::span<const uint8_t> bytes);
 
 /// <summary>Port-only (Redux HD): the piece a CoopSave or CoopSeatState message carries; none when malformed.</summary>
 std::optional<MCCoopImagePiece> MCReadCoopImage(std::span<const uint8_t> message);

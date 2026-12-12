@@ -222,8 +222,7 @@ namespace MCTestGame
     /// <summary>
     /// The seat in <paramref name="logistics"/> and the store as their screens show them, without the seat's numbers: its
     /// points, its 'Mechs (their MechWarriors, armour and parts), vehicles, MechWarriors and spare parts, then the
-    /// store's stock and prices; a line each. (Not what a 'Mech just bought sells for, which a co-op seat's state leaves
-    /// out, as a save does: its base price.)
+    /// store's stock and prices; a line each. (What a unit sells for shows once it is sold.)
     /// </summary>
     std::string BooksOf(const MCLogistics& logistics);
 

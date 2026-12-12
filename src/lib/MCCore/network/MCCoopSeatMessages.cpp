@@ -155,6 +155,16 @@ namespace
         return type == MCMPMessageType::CoopSave || type == MCMPMessageType::CoopSeatState;
     }
 
+    static_assert(std::tuple_size_v<decltype(MCMPCoopUnsavedMech::Armor)> == MCLogMech::NumArmorLocations &&
+                      std::tuple_size_v<decltype(MCMPCoopUnsavedMech::Internals)> == MCLogMech::NumBodyLocations,
+                  "a 'Mech's locations as a seat state carries them aren't the 'Mech's");
+
+    /// <summary>A repair slider's place, on its track (what another machine sent may not be).</summary>
+    int32_t OnTrack(int16_t place)
+    {
+        return std::clamp<int32_t>(place, MCMechBay::KnobLeft, MCMechBay::KnobRight);
+    }
+
     /// <summary>The most bytes of an image one message carries.</summary>
     constexpr size_t PieceBytes = MCMultiPlayer::MaxWireMessage - sizeof(MCMPCoopImageMessage);
 }
@@ -357,6 +367,91 @@ std::vector<std::vector<uint8_t>> MCCoopImageMessages(MCMPMessageType type, cons
     }
 
     return messages;
+}
+
+std::vector<uint8_t> MCCoopStateImage(const MCCoopUnsaved& unsaved, std::span<const uint8_t> image)
+{
+    std::vector<uint8_t> bytes;
+    AppendLinkupMessage(bytes, MCMPCoopUnsavedCounts{.Mechs = static_cast<uint16_t>(unsaved.Mechs.size()),
+                                                     .Vehicles = static_cast<uint16_t>(unsaved.Vehicles.size())});
+
+    for (const MCCoopUnsaved::MCMech& mech : unsaved.Mechs)
+    {
+        MCMPCoopUnsavedMech wire{.Number = mech.Number,
+                                 .Price = mech.Price,
+                                 .Rating = mech.Rating,
+                                 .EngineHits = mech.Arrived.EngineHits,
+                                 .ArmorSlider = static_cast<int16_t>(mech.Sliders.Armor),
+                                 .InternalSlider = static_cast<int16_t>(mech.Sliders.Internal),
+                                 .EngineSlider = static_cast<int16_t>(mech.Sliders.Engine)};
+        // (Each location's points are a byte's, as the 'Mech's are.)
+        const auto points = [](int32_t arrived) { return static_cast<uint8_t>(arrived); };
+        std::ranges::transform(mech.Arrived.Armor, wire.Armor.begin(), points);
+        std::ranges::transform(mech.Arrived.Internals, wire.Internals.begin(), points);
+        AppendLinkupMessage(bytes, wire);
+    }
+
+    for (const MCCoopUnsaved::MCVehicle& vehicle : unsaved.Vehicles)
+    {
+        AppendLinkupMessage(bytes, MCMPCoopUnsavedVehicle{.Number = vehicle.Number, .Price = vehicle.Price});
+    }
+
+    bytes.insert(bytes.end(), image.begin(), image.end());
+    return bytes;
+}
+
+std::optional<MCCoopSeatState> MCReadCoopState(std::span<const uint8_t> bytes)
+{
+    size_t at = 0;
+    const std::optional<MCMPCoopUnsavedCounts> counts = ReadNextLinkup<MCMPCoopUnsavedCounts>(bytes, at);
+
+    if (!counts.has_value())
+    {
+        return std::nullopt;
+    }
+
+    MCCoopSeatState state;
+
+    for (uint16_t mech = 0; mech < counts->Mechs; mech++)
+    {
+        const std::optional<MCMPCoopUnsavedMech> wire = ReadNextLinkup<MCMPCoopUnsavedMech>(bytes, at);
+
+        if (!wire.has_value())
+        {
+            return std::nullopt;
+        }
+
+        MCCoopUnsaved::MCMech& read = state.Unsaved.Mechs.emplace_back();
+        read.Number = wire->Number;
+        read.Price = wire->Price;
+        read.Rating = wire->Rating;
+        std::ranges::copy(wire->Armor, read.Arrived.Armor.begin());
+        std::ranges::copy(wire->Internals, read.Arrived.Internals.begin());
+        read.Arrived.EngineHits = wire->EngineHits;
+        read.Sliders = {.Armor = OnTrack(wire->ArmorSlider),
+                        .Internal = OnTrack(wire->InternalSlider),
+                        .Engine = OnTrack(wire->EngineSlider)};
+    }
+
+    for (uint16_t vehicle = 0; vehicle < counts->Vehicles; vehicle++)
+    {
+        const std::optional<MCMPCoopUnsavedVehicle> wire = ReadNextLinkup<MCMPCoopUnsavedVehicle>(bytes, at);
+
+        if (!wire.has_value())
+        {
+            return std::nullopt;
+        }
+
+        state.Unsaved.Vehicles.push_back({.Number = wire->Number, .Price = wire->Price});
+    }
+
+    if (at == bytes.size())
+    {
+        return std::nullopt;
+    }
+
+    state.Image.assign(bytes.begin() + static_cast<ptrdiff_t>(at), bytes.end());
+    return state;
 }
 
 std::optional<MCCoopImagePiece> MCReadCoopImage(std::span<const uint8_t> message)

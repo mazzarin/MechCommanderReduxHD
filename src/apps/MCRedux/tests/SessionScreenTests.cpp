@@ -3279,14 +3279,15 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     // them, before 9 Dec, Ann's 0x369c6fcdc71f4673 and Cal's 0x3fa3ec5f0604339c). Since 9 Dec no braking in the match's
     // rules, and the host's game says braking's old rules (MCMatchRule::Said) among its own. With 0xfff, before CoopNumbers,
     // Ann's 0x4d5f9ae8d4a34d1f and Cal's 0x2b45049bb71c0604; with 0x1fff, before AllTech, Ann's 0x8e794dc9adc7d489
-    // and Cal's 0x69c99b01033b1e1f: the same messages but for those bits.
+    // and Cal's 0x69c99b01033b1e1f; with 0x3fff, before CoopStates, Ann's 0x181f5c28b0baf631 and Cal's
+    // 0xbf7b784d48a2aaf9: the same messages but for those bits.
     constexpr std::array<uint16_t, 47> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7,  7,  41, 7,   41, 43,
                                                    43, 37, 39, 43, 43, 43, 43, 49, 3,  50, 7,  42, 49, 41,  41, 44,
                                                    44, 43, 43, 37, 39, 43, 43, 7,  41, 33, 33, 5,  13, 260, 40};
-    constexpr uint64_t AnnDigest = 0x181f5c28b0baf631ull;
+    constexpr uint64_t AnnDigest = 0xa372d52d80b59279ull;
     constexpr std::array<uint16_t, 21> CalTypes = {2,  3,  3,  3,  50, 16, 7,  42, 49, 41, 41,
                                                    44, 44, 43, 43, 37, 39, 43, 43, 7,  41};
-    constexpr uint64_t CalDigest = 0xbf7b784d48a2aaf9ull;
+    constexpr uint64_t CalDigest = 0x11622f28f0120a85ull;
     MCTestGuest::CheckRecorded(ann, ids, hostId, ann.Instance(), AnnTypes, AnnDigest);
     MCTestGuest::CheckRecorded(cal, ids, hostId, ann.Instance(), CalTypes, CalDigest);
 }
@@ -3744,9 +3745,9 @@ namespace
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The room and the door"): a co-op room lets in only games with
 /// co-op and the units' features it relies on. FAY's game, this build's, comes in; DAN's, a Redux HD with every match
-/// feature but co-op, HAL's, a Redux HD whose co-op orders name things by their rows (no CoopNumbers), and EVE's,
-/// MCX.EXE's or an older build's (its join says nothing), are refused at the door, each told the match's CO-OP, and the
-/// host's chat says so.
+/// feature but co-op, HAL's, a Redux HD whose co-op orders name things by their rows (no CoopNumbers), IDA's, one that
+/// reads no more of a seat's state than its save (no CoopStates), and EVE's, MCX.EXE's or an older build's (its join says
+/// nothing), are refused at the door, each told the match's CO-OP, and the host's chat says so.
 /// </summary>
 TEST_CASE_ISOLATED("game: a co-op room lets in only games with co-op, telling an older build and MCX.EXE why")
 {
@@ -3792,12 +3793,16 @@ TEST_CASE_ISOLATED("game: a co-op room lets in only games with co-op, telling an
     Settle();
     CHECK_EQ(lastLine(), squeezed("DAN can't join: this match's CO-OP needs a newer Redux HD."));
 
-    Guest hal("HAL", MCMatchRule::Supported);
-    hal.SayItHas(MCMatchFeature::Supported & ~MCMatchFeature::CoopNumbers);
-    CHECK(!hal.Join(*manager.DirectPlay, CoopHostAddress));
-    CHECK_EQ(hal.Refusal(), std::string("CO-OP"));
-    Settle();
-    CHECK_EQ(lastLine(), squeezed("HAL can't join: this match's CO-OP needs a newer Redux HD."));
+    for (const auto& [name, lacks] :
+         {std::pair{"HAL", MCMatchFeature::CoopNumbers}, std::pair{"IDA", MCMatchFeature::CoopStates}})
+    {
+        Guest older(name, MCMatchRule::Supported);
+        older.SayItHas(MCMatchFeature::Supported & ~lacks);
+        CHECK(!older.Join(*manager.DirectPlay, CoopHostAddress));
+        CHECK_EQ(older.Refusal(), std::string("CO-OP"));
+        Settle();
+        CHECK_EQ(lastLine(), squeezed(std::format("{} can't join: this match's CO-OP needs a newer Redux HD.", name)));
+    }
 
     Guest eve("EVE");
     CHECK(!eve.Join(*manager.DirectPlay, CoopHostAddress));

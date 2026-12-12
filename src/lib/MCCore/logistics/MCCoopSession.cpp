@@ -244,78 +244,6 @@ namespace
             logistics->Room.CheckGoodToGo();
         }
     }
-
-    /// <summary>The damage each 'Mech of a seat arrived with (MCLogMech::Arrived), by its number there.</summary>
-    using MCSeatArrivals = std::map<uint32_t, MCLogMech::ArrivalState>;
-
-    /// <summary>Each 'Mech of <paramref name="company"/>, the force's and the spares, given to <paramref name="each"/>.</summary>
-    void EachMech(const MCCoopCompany& company, const std::function<void(MCLogMech&)>& each)
-    {
-        for (const MCLogMechList* list : {company.ForceMechList.get(), company.MechList.get()})
-        {
-            for (size_t row = 0; list != nullptr && row < list->Mechs.size(); row++)
-            {
-                each(*list->Mechs[row]);
-            }
-        }
-    }
-
-    /// <summary>What the 'Mechs of <paramref name="company"/> arrived with.</summary>
-    MCSeatArrivals ArrivalsOf(const MCCoopCompany& company)
-    {
-        MCSeatArrivals arrivals;
-        EachMech(company, [&arrivals](const MCLogMech& mech) { arrivals.emplace(mech.SeatNumber, mech.Arrived); });
-        return arrivals;
-    }
-
-    /// <summary><paramref name="mech"/>'s engine damage (0 with no engine), as MCLogMech::TakeArrivalState reads it.</summary>
-    uint8_t EngineHits(const MCLogMech& mech)
-    {
-        if (mech.Inventory == nullptr)
-        {
-            return 0;
-        }
-
-        const std::shared_ptr<MCLogInventoryStat> engine = MCMechBay::EngineOf(mech);
-        return engine != nullptr ? engine->Hits : 0;
-    }
-
-    /// <summary>
-    /// Whether <paramref name="mech"/> could have arrived as <paramref name="arrived"/> says: nothing then past what it has
-    /// (the planning only mends, and the sliders take back no further than it).
-    /// </summary>
-    bool CouldHaveArrived(const MCLogMech& mech, const MCLogMech::ArrivalState& arrived)
-    {
-        const auto under = [](const auto& then, const auto& now)
-        {
-            return std::ranges::equal(then, now, [](int32_t had, const MCLogMech::ArmorPoints& points)
-                                      { return had <= points.CurArmor; });
-        };
-
-        return under(arrived.Armor, mech.Armor) && under(arrived.Internals, mech.Internals) &&
-               arrived.EngineHits >= EngineHits(mech);
-    }
-
-    /// <summary>
-    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): the damage each 'Mech arrived with
-    /// (<paramref name="before"/>: where its repair sliders take back to) given to it again in <paramref name="after"/>,
-    /// the seat read again from its image during the planning, whose 'Mechs took the damage they were read with: single
-    /// player's keep theirs the whole visit, so a repair is taken back, refunded, until the mission. Each is found by its
-    /// number in the seat; one not in the seat before (bought), or with more damage since than it arrived with, keeps what
-    /// it was read with.
-    /// </summary>
-    void KeepArrivals(const MCSeatArrivals& before, const MCCoopCompany& after)
-    {
-        EachMech(after,
-                 [&before](MCLogMech& mech)
-                 {
-                     if (const auto arrived = before.find(mech.SeatNumber);
-                         arrived != before.end() && CouldHaveArrived(mech, arrived->second))
-                     {
-                         mech.Arrived = arrived->second;
-                     }
-                 });
-    }
 }
 
 std::string MCCoopSeatKey(std::string_view campaignId, std::string_view secret)
@@ -579,7 +507,22 @@ bool MCCoopSession::Commit()
 
     _Save = std::move(*save);
     SeatImages = std::move(*images);
+    TakeUnsaved();
     return true;
+}
+
+void MCCoopSession::HoldImages(std::vector<std::vector<uint8_t>> images)
+{
+    SeatImages = std::move(images);
+    _SeatUnsaved.clear();
+}
+
+void MCCoopSession::TakeUnsaved()
+{
+    const MCOwnSeatOut out(*this);
+    _SeatUnsaved.clear();
+    std::ranges::transform(Campaign.Seats, std::back_inserter(_SeatUnsaved),
+                           [](const MCCoopSeat& seat) { return MCCoopUnsaved::Of(seat.Company); });
 }
 
 bool MCCoopSession::KeepSave(std::span<const uint8_t> save)
@@ -807,6 +750,9 @@ void MCCoopSession::SendSeatState(size_t seat, uint16_t order, MCCoopAnswer answ
         return;
     }
 
+    // With what its save leaves out; none for a seat as its save reads (no order yet in this planning).
+    const std::vector<uint8_t> state =
+        MCCoopStateImage(seat < _SeatUnsaved.size() ? _SeatUnsaved[seat] : MCCoopUnsaved{}, SeatImages[seat]);
     Revision++;
     game->SendCoopSeatState({.CampaignId = Campaign.Id,
                              .Serial = Campaign.Serial,
@@ -815,7 +761,7 @@ void MCCoopSession::SendSeatState(size_t seat, uint16_t order, MCCoopAnswer answ
                              .Seat = static_cast<uint8_t>(seat),
                              .Answer = answer,
                              .Next = NextNumber(seat)},
-                            SeatImages[seat]);
+                            state);
     Reweigh();
 }
 
@@ -1115,6 +1061,18 @@ bool MCCoopSession::PutOwnSeatIn()
         return false;
     }
 
+    // Each planning begins from the campaign's save on every game: the host's other seats, which it keeps from then on as
+    // their orders leave them, are held as their own games read them.
+    session._SeatUnsaved.clear();
+
+    for (size_t seat = 0; session.Hosting && seat < session.Campaign.Seats.size(); seat++)
+    {
+        if (seat != *own)
+        {
+            session.ReadSeatBack(seat);
+        }
+    }
+
     // Its image read into a new company, which leaves the campaign's shop in the logistics (every seat's holds it).
     std::expected<MCCoopCompany, std::string> company =
         MCCoopCompany::FromImage(session.SeatImages[*own], {}, session.NextNumber(*own));
@@ -1370,7 +1328,7 @@ bool MCCoopSession::TakeCampaign(MCCoopCampaign campaign, std::span<const uint8_
     if (!OwnSeatIn.has_value())
     {
         Campaign = std::move(campaign);
-        SeatImages = std::move(*images);
+        HoldImages(std::move(*images));
         return true;
     }
 
@@ -1399,9 +1357,9 @@ bool MCCoopSession::TakeCampaign(MCCoopCampaign campaign, std::span<const uint8_
     // While the seat is in, its place in the campaign holds the logistics' own holdings, which the new campaign keeps.
     MCCoopCompany held = std::move(Campaign.Seats[own].Company);
     Campaign = std::move(campaign);
-    SeatImages = std::move(*images);
+    HoldImages(std::move(*images));
     Campaign.Seats[own].Company = std::move(held);
-    ReplaceOwnSeat(std::move(*company), MCArrivals::Anew);
+    ReplaceOwnSeat(std::move(*company));
     MCDeploy::Changed();
     SDL_Log("Co-op: campaign %s's save (serial %u) taken during the planning: seat %zu's put in again",
             Campaign.Id.c_str(), Campaign.Serial, own);
@@ -1537,7 +1495,7 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
     if (table.CampaignId != session._Table.CampaignId && !session.OwnSeatIn.has_value())
     {
         session.Campaign = {};
-        session.SeatImages.clear();
+        session.HoldImages({});
         session.Drops.clear();
         session.Fielded.clear();
         session._AskedIn.clear();
@@ -1660,34 +1618,22 @@ void MCCoopSession::TakeOrder(uint32_t from, const MCCoopOrder& order)
     }
     else
     {
-        // Port-only (the workspace's SPEC-coop.md, "Between missions"): the seat's 'Mechs as the guest holds them while
-        // its order is out, from which the seat read back keeps what each arrived with, as the guest's does.
-        const MCSeatArrivals before = ArrivalsOf(session.Campaign.Seats[*seat].Company);
-
         {
             MCCoopCompany& company = session.Campaign.Seats[*seat].Company;
             const MCCoopSeatInUse inUse(company);
             answer = MCCoopOrders::Apply(order);
         }
 
-        // The campaign saved again (a newer serial, kept), the seat's image taken from it, and the seat held as its
-        // image reads, as the guest takes it: what a save doesn't keep (a 'Mech's base price, read back as the price it
-        // was saved at) is then the same on both games. Port-only (the r16 review): a save not kept (a full disk)
-        // refuses the order, the seat read back from the image before it (the order undone), as the guest holds it.
-        const bool applied = answer == MCCoopAnswer::Done;
-
-        if (applied && !session.Commit())
+        // The campaign saved again (a newer serial, kept): the seat stays as the order left it, what its save leaves out
+        // sent with it. Port-only (the r16 review): a save not kept (a full disk) refuses the order, the seat and the shop
+        // read back as they were before it, as the guest holds them.
+        if (answer == MCCoopAnswer::Done && !session.Commit())
         {
             SDL_Log("Co-op: campaign %s wasn't saved after player %u's order %u (seat %zu): the order is undone",
                     session.Campaign.Id.c_str(), from, order.Number, *seat);
             answer = MCCoopAnswer::Refused;
             session.TellNotSaved();
-        }
-
-        if (applied)
-        {
-            session.ReadSeatBack(*seat, MCArrivals::Anew);
-            KeepArrivals(before, session.Campaign.Seats[*seat].Company);
+            session.ReadSeatBack(*seat);
         }
 
         const std::string_view words = AnswerWords(answer);
@@ -1701,6 +1647,8 @@ void MCCoopSession::TakeOrder(uint32_t from, const MCCoopOrder& order)
                     order.Unit, order.OtherUnit, order.First, session.NextNumber(*seat));
         }
 
+        // (The shop the host's screens show is the one the order bought from.)
+        MCPlanningActions::ChangedElsewhere();
         MCDeploy::Changed();
     }
 
@@ -1802,7 +1750,10 @@ void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const u
         return;
     }
 
-    std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(image, {}, head.Next);
+    std::optional<MCCoopSeatState> state = MCReadCoopState(image);
+    std::expected<MCCoopCompany, std::string> company =
+        state.has_value() ? MCCoopCompany::FromImage(state->Image, {}, head.Next)
+                          : std::unexpected(std::string("cut short, or no save in it"));
 
     if (!company.has_value())
     {
@@ -1819,12 +1770,13 @@ void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const u
         return;
     }
 
-    SeatImages[head.Seat].assign(image.begin(), image.end());
+    state->Unsaved.GiveTo(*company);
+    SeatImages[head.Seat] = std::move(state->Image);
     Revision = head.Revision;
 
     if (own)
     {
-        ReplaceOwnSeat(std::move(*company), MCArrivals::Kept);
+        ReplaceOwnSeat(std::move(*company));
     }
     else
     {
@@ -1851,7 +1803,7 @@ void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const u
     Reweigh();
 }
 
-void MCCoopSession::ReplaceOwnSeat(MCCoopCompany company, MCArrivals arrivals)
+void MCCoopSession::ReplaceOwnSeat(MCCoopCompany company)
 {
     const std::shared_ptr<MCLogistics> logistics = _SeatLogistics.lock();
     const size_t seat = *OwnSeatIn;
@@ -1869,41 +1821,49 @@ void MCCoopSession::ReplaceOwnSeat(MCCoopCompany company, MCArrivals arrivals)
     const MCCoopDrop before = logistics->DeploySlots;
     MCDeploy::Keep(logistics->CurrentMission);
     Campaign.Seats[seat].Company.SwapWith(*logistics);
-
-    if (arrivals == MCArrivals::Kept)
-    {
-        KeepArrivals(ArrivalsOf(Campaign.Seats[seat].Company), company);
-    }
-
     Campaign.Seats[seat].Company = std::move(company);
     Campaign.Seats[seat].Company.SwapWith(*logistics);
     MCDeploy::PutBackKept();
     TellEmptied(*logistics, before);
 }
 
-void MCCoopSession::ReadSeatBack(size_t seat, MCArrivals arrivals)
+std::optional<MCCoopCompany> MCCoopSession::SeatAsSaved(size_t seat) const
 {
     if (seat >= Campaign.Seats.size() || seat >= SeatImages.size())
     {
-        return;
+        return std::nullopt;
     }
 
     // (Its next number the one it's at: what a purchase refused or not saved used up stays used up.)
-    if (std::expected<MCCoopCompany, std::string> company =
-            MCCoopCompany::FromImage(SeatImages[seat], {}, NextNumber(seat));
-        company.has_value())
-    {
-        if (arrivals == MCArrivals::Kept)
-        {
-            KeepArrivals(ArrivalsOf(Campaign.Seats[seat].Company), *company);
-        }
+    std::expected<MCCoopCompany, std::string> company =
+        MCCoopCompany::FromImage(SeatImages[seat], {}, NextNumber(seat));
 
-        Campaign.Seats[seat].Company = std::move(*company);
-    }
-    else
+    if (!company.has_value())
     {
         SDL_Log("Co-op: seat %zu of campaign %s wasn't read back from its image: %s", seat, Campaign.Id.c_str(),
                 company.error().c_str());
+        return std::nullopt;
+    }
+
+    if (seat < _SeatUnsaved.size())
+    {
+        _SeatUnsaved[seat].GiveTo(*company);
+    }
+
+    return std::move(*company);
+}
+
+void MCCoopSession::ReadSeatBack(size_t seat)
+{
+    std::optional<MCCoopCompany> company = SeatAsSaved(seat);
+
+    if (company.has_value() && OwnSeatIn == seat)
+    {
+        ReplaceOwnSeat(std::move(*company));
+    }
+    else if (company.has_value())
+    {
+        Campaign.Seats[seat].Company = std::move(*company);
     }
 }
 
@@ -1924,7 +1884,7 @@ void MCCoopSession::SeatChanged(size_t seat)
         return;
     }
 
-    // The campaign saved again (a newer serial, kept), the seat's image taken from it, and sent.
+    // The campaign saved again (a newer serial, kept), the seat's image taken from it, and sent: the seat stays as it is.
     const bool saved = Commit();
 
     if (seat >= SeatImages.size())
@@ -1939,32 +1899,17 @@ void MCCoopSession::SeatChanged(size_t seat)
     }
     else
     {
-        // Not saved, so not sent: the change is undone, the seat and the store read back from its image before it (below),
-        // as the guests hold them.
+        // Not saved, so not sent: the change is undone, the seat and the store read back as they were before it, as the
+        // guests hold them.
         SDL_Log("Co-op: campaign %s wasn't saved after a change of seat %zu: the change is undone", Campaign.Id.c_str(),
                 seat);
         TellNotSaved();
+        ReadSeatBack(seat);
     }
 
-    // The seat held as its image reads, as the guests take it: what a save doesn't keep (a 'Mech's base price, read
-    // back as the price it was saved at; the order of the force's lists, which the drop names its units by) is then
-    // the same on every game. This game's own seat put back into its planning so, its drop put back and told again.
     if (OwnSeatIn != seat)
     {
-        ReadSeatBack(seat, MCArrivals::Kept);
-        return;
-    }
-
-    if (std::expected<MCCoopCompany, std::string> company =
-            MCCoopCompany::FromImage(SeatImages[seat], {}, NextNumber(seat));
-        company.has_value())
-    {
-        ReplaceOwnSeat(std::move(*company), MCArrivals::Kept);
-    }
-    else
-    {
-        SDL_Log("Co-op: this game's seat %zu of campaign %s wasn't read back from its image: %s", seat,
-                Campaign.Id.c_str(), company.error().c_str());
+        MCPlanningActions::ChangedElsewhere();
     }
 
     MCDeploy::Changed();
@@ -2578,9 +2523,16 @@ std::optional<MCCoopCompany> MCCoopSession::SeatAfter(size_t seat, const MCCoopA
 
 void MCCoopSession::ReadSeatsBack()
 {
+    // As a save reads, what it leaves out none of them's: each guest's game reads the same.
+    _SeatUnsaved.clear();
+
     for (size_t seat = 0; seat < Campaign.Seats.size(); seat++)
     {
-        ReadSeatBack(seat, MCArrivals::Anew);
+        // (This game's own in its place too: the planning's logistics it was in went with the mission.)
+        if (std::optional<MCCoopCompany> company = SeatAsSaved(seat); company.has_value())
+        {
+            Campaign.Seats[seat].Company = std::move(*company);
+        }
     }
 }
 
@@ -2743,11 +2695,7 @@ bool MCCoopSession::Apply(MCCoopAfterMission& after)
     _TopUps = std::move(topUps);
     _TopUpsOf = Campaign.Id;
 
-    for (size_t seat = 0; seat < Campaign.Seats.size(); seat++)
-    {
-        ReadSeatBack(seat, MCArrivals::Anew);
-    }
-
+    ReadSeatsBack();
     SDL_Log("Co-op: campaign %s took mission %d's results on %zu seats: at mission %d, serial %u, the deal's turn %u",
             Campaign.Id.c_str(), after.Mission, seats, Campaign.Mission, Campaign.Serial, Campaign.DealTurn);
     Share();
@@ -2959,7 +2907,7 @@ bool MCCoopSession::TakeOverRoom()
 
     session.Hosting = true;
     session._Save = std::move(*save);
-    session.SeatImages = std::move(*images);
+    session.HoldImages(std::move(*images));
     session._SaveUnkept = MCCoopCampaign::ReadCopy(session.Campaign.Id) != session._Save;
     session._CopySaved = table.CopySaved;
     // A new campaign's table names no copy: its first planning hasn't begun.

@@ -921,6 +921,7 @@ MCLogisticsTabs::MCThingKey MCLogisticsTabs::KeyOf(const MCThing& thing) const
         key.Kind = MCKind::Warrior;
         key.Row = RowIn(logistics->WarriorList->Warriors, *warrior);
         key.Name = warrior->Callsign;
+        key.Number = warrior->SeatNumber;
     }
 
     return key;
@@ -1026,7 +1027,8 @@ std::optional<MCLogisticsTabs::MCThing> MCLogisticsTabs::Again(const MCThingKey&
         case MCKind::Warrior:
         {
             // A spare, or one picked among them since put aboard; else (nearest) the nearest spare.
-            const auto named = [&key](const MCLogWarrior& warrior) { return warrior.Callsign == key.Name; };
+            const auto named = [&key](const MCLogWarrior& warrior)
+            { return key.Number != 0 ? warrior.SeatNumber == key.Number : warrior.Callsign == key.Name; };
             std::shared_ptr<MCLogWarrior> warrior = NearestIn(logistics->WarriorList->Warriors, key.Row, named);
 
             if (warrior == nullptr)
@@ -1194,14 +1196,15 @@ bool MCLogisticsTabs::Answers()
 
     PlayLogSound(PlacedSound);
 
-    // A unit that joined the force: the lab's, its knobs where it arrived (MoveUnit's): the force's last of its file.
+    // A unit that joined the force: the lab's, its knobs where it arrived (MoveUnit's).
     if (answered->Order.Op == MCCoopOp::JoinForce)
     {
         if (const std::shared_ptr<MCLogPart> unit =
                 MCPlanningActions::Find({.Mech = answered->Order.Kind == MCCoopUnitKind::Mech,
                                          .Force = true,
                                          .Row = std::numeric_limits<size_t>::max(),
-                                         .File = answered->Order.Name},
+                                         .File = answered->Order.Name,
+                                         .Number = answered->Order.Unit},
                                         false);
             unit != nullptr)
         {

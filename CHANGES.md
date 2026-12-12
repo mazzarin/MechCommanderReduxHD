@@ -559,6 +559,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   everyone keeps their seat, and the host who left finds theirs on coming back. The room stayed up with no campaign in
   it, and nobody could begin. A player left as host before having a seat or the save goes back to the list of games,
   told why, and the room passes to the next.
+- **Redux HD.** In a co-op campaign a 'Mech or vehicle bought and sold before the next mission pays back what it does in
+  single player. It paid back much less. A 'Mech's repair sliders stay where they were left too.
 
 ### Graphics and Text
 
