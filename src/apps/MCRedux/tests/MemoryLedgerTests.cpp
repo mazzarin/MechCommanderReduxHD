@@ -249,7 +249,6 @@ TEST_CASE("memory ledger: an archive's tables count while it's open, the HD art'
 {
     if (!MCTestGame::Available())
     {
-        std::cout << "  (skipped: no game install)\n";
         return;
     }
 

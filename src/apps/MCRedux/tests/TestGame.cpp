@@ -529,13 +529,18 @@ namespace MCTestGame
 
             if (!std::filesystem::is_regular_file(root / "SYSTEM.CFG"))
             {
-                std::cout << "  (skipped: pass --game <the MechCommander Gold install>)\n";
                 return false;
             }
 
             MCFileSystem::SetGameRoot(root);
             return true;
         }();
+
+        if (!available)
+        {
+            MCTest::ReportSkip("pass --game <the MechCommander Gold install>");
+        }
+
         return available;
     }
 

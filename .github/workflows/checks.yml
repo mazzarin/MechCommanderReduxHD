@@ -48,7 +48,7 @@ jobs:
       - name: Build
         run: msbuild src\MCRedux.slnx -p:Configuration=Release -p:Platform=x64 -m
 
-      # The game: tests need the retail install (--game), which the runner doesn't have; they pass with a note.
+      # The game: tests need the retail install (--game), which the runner doesn't have; they're skipped, and counted so.
       - name: Test
         run: src\build\bin\x64\Release\mc_tests.exe
 
@@ -71,6 +71,6 @@ jobs:
           cmake -S src/mac -B src/mac/build
           cmake --build src/mac/build --parallel "$(sysctl -n hw.ncpu)"
 
-      # As on Windows, the game's tests pass with a note without the retail install.
+      # As on Windows, the game's tests are skipped without the retail install.
       - name: Test
         run: src/mac/build/mc_tests

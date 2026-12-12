@@ -70,7 +70,8 @@ namespace MCTest
 
     /// <summary>
     /// Starts this program's test <paramref name="name"/> in a process of its own, as another machine for the test that
-    /// starts it (a multiplayer game's other player): the run's options and <paramref name="options"/> go with it, and
+    /// starts it (a multiplayer game's other player): the run's options and <paramref name="options"/> (in place of the
+    /// run's of the same name) go with it, and
     /// its temporary folder (so its user folder) is its own, or <paramref name="tempFolder"/> (another run sharing one).
     /// The future holds its end, which comes after ten minutes at most, or <paramref name="life"/> (a longer run's peer:
     /// co-op's sweep). Start it before this process opens a socket another is to find closed: the peer holds what this
@@ -176,6 +177,13 @@ namespace MCTest
 
     /// <summary>Notes one passed check, for the runner's totals.</summary>
     void ReportPass();
+
+    /// <summary>
+    /// Says the running test can't run here, for want of the game's files (<paramref name="reason"/>: what to give it):
+    /// it ends as skipped, counted and listed apart from those that passed, unless a check of it fails. With
+    /// <c>--missing-game fail</c> that fails it instead. The test then returns by itself.
+    /// </summary>
+    void ReportSkip(std::string_view reason);
 
     /// <summary>A value as text for a failure message: <c>std::format</c>'s form when it has one.</summary>
     template <typename T> std::string Describe(const T& value)
