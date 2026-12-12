@@ -2350,7 +2350,12 @@ namespace
 
         REQUIRE(Mission()->State == MCMissionState::Results);
         REQUIRE(MCResultsMenu::Screen().has_value());
-        return MCResultsMenu::Screen()->get();
+        // Counted: Enter while they count finishes the count alone (MCResultsScreen::OnKey).
+        MCResultsScreen& results = MCResultsMenu::Screen()->get();
+        results.Skip();
+        MCTestGame::RunFrame(MissionFrame);
+        REQUIRE(results.Finished());
+        return results;
     }
 }
 
