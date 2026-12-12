@@ -507,6 +507,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   too, where the mission ended for both.
 - **Redux HD.** Winning a co-op campaign's last mission keeps the win. The campaign is saved as won, with the mission's
   results, before the ending plays, and shows as Won in the list of campaigns.
+- **Redux HD.** A co-op win counts for every player or for none. When one player's results couldn't be read, the
+  campaign moved on and that player lost what the mission earned them. Now it stays at the mission for everyone, and the
+  other players' chat says the host couldn't save it. SAVE AGAIN tries the whole win again, with the 'Mechs the mission
+  hands over, which the second try left out.
 - **Redux HD.** Pausing a co-op mission stops all of its script's timers. Those set by the script itself ran on through
   the pause.
 - When the last player who isn't ready leaves during the planning, the others go on without them, where they stayed

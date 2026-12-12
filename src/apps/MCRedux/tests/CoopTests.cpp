@@ -3766,6 +3766,14 @@ namespace
                                       game->SessionManager->CurrentSession() != nullptr &&
                                       game->SessionManager->CurrentSession() != matchRoom && MCTestGuest::InRoom();
                            });
+        // The win they had together isn't the campaign's: said to the guest too.
+        MCTwoGames::PlayTo("the chat saying it",
+                           []
+                           {
+                               return std::ranges::any_of(GlobalLog()->Chat->Lines,
+                                                          [](const MCLogChat::HistoryLine& line)
+                                                          { return line.Text == MCCoopSession::HostNotSavedText; });
+                           });
         SayBytes(folder / std::format("{}{}", CoopGuestAfterFile, 0), CoopSaveMade());
         MCTwoGames::PlayTo("the host's test's end", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
     }

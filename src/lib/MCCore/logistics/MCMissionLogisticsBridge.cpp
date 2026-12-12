@@ -983,14 +983,15 @@ namespace MCMissionLogisticsBridge
         {
             WritePacketBlock(file, "Mech", mechIndex, packet);
 
-            // A 'Mech joining the bay is the player's, as single player's results write one.
-            if (notAssigned)
-            {
-                mech.NotMineYet = false;
-            }
+            // A 'Mech joining the bay is the player's, as single player's results write one; in the mission it stays as it
+            // was, so results gathered again (a save that failed, tried again) still find it handed over (MissionGifts).
+            const bool notMineYet = mech.NotMineYet;
+            mech.NotMineYet = notMineYet && !notAssigned;
 
-            if (const int32_t result = MissionResultsMechProfileWriter(ProfileName(packet), mech, notAssigned);
-                result != 0)
+            const int32_t result = MissionResultsMechProfileWriter(ProfileName(packet), mech, notAssigned);
+            mech.NotMineYet = notMineYet;
+
+            if (result != 0)
             {
                 return result;
             }

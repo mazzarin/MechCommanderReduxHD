@@ -12,12 +12,15 @@
 #include "iface/MCTacticalInterface.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopSession.h"
+#include "logistics/MCMissionLogisticsBridge.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCCoopMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
+#include "object/MCBattleMech.h"
 #include "object/MCMover.h"
 #include "platform/MCInput.h"
 #include "terrain/MCMinimap.h"
@@ -261,6 +264,31 @@ TEST_CASE_ISOLATED("game: a co-op host's pause stops the mission script's timers
     play(Pause);
     CHECK(!runs(ScriptTimer));
     GamePaused = false;
+}
+
+/// <summary>
+/// Port-only (Redux HD; the scan's co-op 6): a co-op seat's results written leave a 'Mech the mission hands over as it
+/// was, not the player's yet, so results gathered again (a save that failed, tried again) hand it over too. Red before:
+/// the first writing made it the player's in the mission, and the second gathering found none.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op seat's results leave a handed-over 'Mech to be gathered again")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartMissionOne(MCInterfaceStyle::Classic);
+    const std::shared_ptr<MCMover> mover = GetMoverFromPartId(PlayerMechPart);
+    REQUIRE(mover != nullptr);
+    REQUIRE(mover->ObjectClass == MCObjectClass::BattleMech);
+    const auto mech = std::static_pointer_cast<MCBattleMech>(mover);
+    mech->NotMineYet = true;
+    const std::string name = MCCoopTempName("coophanded");
+    int32_t firstSpare = 0;
+    REQUIRE_EQ(MCMissionLogisticsBridge::CoopSeatResultsWriter(name, {.Bay = {mech}}, firstSpare), 0);
+    CHECK(mech->NotMineYet);
+    MCFileSystem::RemoveFile(GamePath(SavePath, name, ".pkk"));
 }
 
 /// <summary>
