@@ -14,6 +14,7 @@
 #include "main/MCLogisticsShared.h"
 #include "main/MCMPPlayerLights.h"
 #include "network/MCMultiPlayer.h"
+#include "sprite/MCHdArt.h"
 #include "ui/MCRmlClassic.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlArt.h"
@@ -36,8 +37,6 @@ namespace
     using namespace MCClassicTokens::Blink;
     using namespace MCClassicTokens::Room;
 
-    constexpr int32_t HistoryShownTop = MCClassicMatch::HistoryHeight(HistoryWidth) - HistoryShown;
-
     /// <summary>The time limit's word with none (the game's string 0x37f, NONE) and the string's buffer.</summary>
     constexpr uint32_t NoTimeString = 0x37f;
     constexpr int NoTimeBuffer = 0xfe;
@@ -45,56 +44,93 @@ namespace
     /// <summary>Release 12's RP spinners' step (MCLogSpinnerButton).</summary>
     constexpr int32_t SpinStep = 1000;
 
-    /// <summary>The CLASSIC document's RP boxes.</summary>
-    constexpr std::array<const char*, 2> PointsIds = {"c-points1", "c-points2"};
+    /// <summary>The chat's box.</summary>
     constexpr const char* SayId = "say";
-    constexpr const char* ValueAttribute = "value";
+
+    /// <summary>The CLASSIC document's chat's scroll bar, and its RP boxes.</summary>
+    constexpr const char* ChatBarId = "chat-bar";
+    constexpr std::array<const char*, 2> PointsIds = {"c-points1", "c-points2"};
 
     /// <summary>
-    /// Release 12's MATCH OPTIONS list (its MCLogOptionList and MCLogScrollList, as MCMatchOptionsTab set them): its
-    /// place on the screen, rows two lines of 11, ten shown under the titles and over the status line, the setting
-    /// boxes 64 wide, the descriptions running to the scroll bar.
+    /// The text box of <paramref name="document"/> that has the keys (the chat's, an RP box), none with no such one: a
+    /// click on its words gives them to a part inside it, which the context says is in focus.
     /// </summary>
-    namespace MCOptionList
+    Rml::Element* TypedIn(Rml::ElementDocument& document)
     {
-        using namespace MCClassicTokens::Room::OptionList;
-
-        constexpr std::string_view OptionTitle = "OPTION";
-        constexpr std::string_view SettingTitle = "SETTING";
-        constexpr std::string_view LockedHint = "THE HOST SETS THESE.";
-        /// <summary>A change's sound (MCLogOptionList's ChangedSound).</summary>
-        constexpr uint32_t ChangedSound = 15;
-        /// <summary>RmlUi's right mouse button.</summary>
-        constexpr int RightButton = 1;
-
-        /// <summary>
-        /// The lines <paramref name="text"/> wraps over at <paramref name="width"/> pixels in the white font: broken at
-        /// spaces, a word wider than a line cut where it fills one (release 12's WrapLines).
-        /// </summary>
-        std::vector<std::string> WrapLines(std::string_view text, int32_t width)
+        for (const char* id : {SayId, PointsIds[0], PointsIds[1]})
         {
-            std::vector<std::string> lines;
-
-            while (!text.empty())
+            if (Rml::Element* box = document.GetElementById(id); box != nullptr && box->IsPseudoClassSet("focus"))
             {
-                int32_t fits = WhiteFont->CharactersToWidth(text, width, true);
+                return box;
+            }
+        }
 
-                if (fits <= 0)
-                {
-                    fits = std::max(WhiteFont->CharactersToWidth(text, width, false), 1);
-                }
+        return nullptr;
+    }
 
-                lines.emplace_back(text.substr(0, static_cast<size_t>(fits)));
-                text.remove_prefix(static_cast<size_t>(fits));
+    constexpr const char* ValueAttribute = "value";
 
-                while (text.starts_with(' '))
-                {
-                    text.remove_prefix(1);
-                }
+    /// <summary>Port-only: what a right-click on a player the host can remove does, said on the ticker.</summary>
+    constexpr std::string_view RemoveHelp = "RIGHT-CLICK: REMOVE";
+    constexpr std::string_view LockedHint = "THE HOST SETS THESE.";
+    constexpr std::string_view DifficultyLabel = "DIFFICULTY";
+    constexpr std::string_view DifficultyLine = "THE HOST'S, FOR EVERY PLAYER.";
+    /// <summary>A change's sound (MCLogOptionList's ChangedSound).</summary>
+    constexpr uint32_t ChangedSound = 15;
+    /// <summary>RmlUi's right mouse button.</summary>
+    constexpr int RightButton = 1;
+    /// <summary>
+    /// Port-only: how much wider a setting's box grows on a wide stage, for MISSION'S naming the mission's own.
+    /// </summary>
+    constexpr int WiderBox = 40;
+    /// <summary>The looks of a slot's words (room.rcss).</summary>
+    constexpr std::string_view NameLook = "name";
+    constexpr std::string_view LineLook = "line";
+    constexpr std::string_view HeadingLook = "heading";
+    constexpr std::string_view HeldLook = "held";
+    /// <summary>The room's picture, SESSION CONTROL pressed in, and EXIT MULTIPLAYER plain, lit and held.</summary>
+    constexpr std::string_view Background = "art:ses_bk00";
+    constexpr std::string_view SessionArt = "art:bg_session";
+    constexpr std::string_view ExitPlainArt = "art:bn_exit";
+    constexpr std::string_view ExitLitArt = "art:bh_exit";
+    constexpr std::string_view ExitHeldArt = "art:bg_exit";
+    /// <summary>The foot's lines past the first stand this far apart, the box growing up from its place.</summary>
+    constexpr int FootLineStep = 10;
+
+    /// <summary>
+    /// The lines <paramref name="text"/> wraps over at <paramref name="width"/> pixels in the white font: broken at
+    /// spaces, a word wider than a line cut where it fills one (release 12's WrapLines).
+    /// </summary>
+    std::vector<std::string> WrapLines(std::string_view text, int32_t width)
+    {
+        std::vector<std::string> lines;
+
+        while (!text.empty())
+        {
+            int32_t fits = WhiteFont->CharactersToWidth(text, width, true);
+
+            if (fits <= 0)
+            {
+                fits = std::max(WhiteFont->CharactersToWidth(text, width, false), 1);
             }
 
-            return lines;
+            lines.emplace_back(text.substr(0, static_cast<size_t>(fits)));
+            text.remove_prefix(static_cast<size_t>(fits));
+
+            while (text.starts_with(' '))
+            {
+                text.remove_prefix(1);
+            }
         }
+
+        return lines;
+    }
+
+    /// <summary><paramref name="text"/> as far as it fits <paramref name="width"/> pixels of the white font, for the document.</summary>
+    std::string Fitted(std::string_view text, int32_t width)
+    {
+        const int32_t fits = std::max(WhiteFont->CharactersToWidth(text, width, false), 0);
+        return MCChatView::AsUtf8(text.substr(0, static_cast<size_t>(fits)));
     }
 
     MCRoomModel& Room()
@@ -110,31 +146,10 @@ namespace
         return MCChatView::AsUtf8(text);
     }
 
-    /// <summary><paramref name="text"/> cut to <paramref name="width"/> pixels as MCGuiFont::WriteString cut it.</summary>
-    std::string CutTo(const MCGuiFont& font, std::string text, int32_t width)
-    {
-        while (!text.empty() && width < font.Width(text))
-        {
-            text.pop_back();
-        }
-
-        return text;
-    }
-
-    /// <summary>The players' numbers as the lights and names number them: by id, from 1.</summary>
-    int NumberOf(const std::vector<MCRoomModel::MCPlayer>& players, uint32_t id)
-    {
-        const auto found = std::ranges::find(players, id, &MCRoomModel::MCPlayer::Id);
-        return found != players.end() ? static_cast<int>(found - players.begin()) + 1 : 0;
-    }
 }
 
-MCRoomClassic::MCRoomClassic(MCRoomScreen& screen) : _Screen(screen)
+MCRoomClassic::MCRoomClassic(MCRoomScreen& screen) : _Screen(screen), _ChatScroll(HistoryShown)
 {
-    for (int32_t y = RailTop; y < RailBottom; y += RailTile)
-    {
-        _Rail.push_back(MCBox{.Y = y});
-    }
 }
 
 void MCRoomClassic::Bind(MCRmlModel& model)
@@ -143,28 +158,20 @@ void MCRoomClassic::Bind(MCRmlModel& model)
     model.Value("c_ticker", _Ticker);
     model.Value("c_clock", _Clock);
     model.List("c_lights", _Lights, std::pair{"number", &MCLight::Number}, std::pair{"status", &MCLight::Status});
+    model.Value("c_stage_width", _StageWidth);
+    model.Value("c_wide", _Wide);
+    MCPainter::Bind(model, "c_back", _Back);
+    MCPainter::Bind(model, "c_session", _Session);
+    MCPainter::Bind(model, "c_exit_plain", _ExitPlain);
+    MCPainter::Bind(model, "c_exit_lit", _ExitLit);
+    MCPainter::Bind(model, "c_exit_held", _ExitHeld);
+    model.Value("c_help", _Help);
     model.Value("c_options_front", _OptionsFront);
     model.Value("c_chat_blink", _ChatBlink);
-    model.List("c_chat", _ChatRuns, std::pair{"x", &MCRun::X}, std::pair{"y", &MCRun::Y},
-               std::pair{"family", &MCRun::Family}, std::pair{"height", &MCRun::Height},
-               std::pair{"shown", &MCRun::Shown}, std::pair{"text", &MCRun::Text});
+    MCPainter::Bind(model, "c_chat", _ChatDrawn);
     model.Value("c_team_chat", _TeamChat);
-    model.List("c_say_runs", _SayRuns, std::pair{"x", &MCRun::X}, std::pair{"y", &MCRun::Y},
-               std::pair{"text", &MCRun::Text});
-    model.Value("c_chat_caret_on", _ChatCaretOn);
-    model.Value("c_chat_caret_x", _ChatCaretX);
-    model.Value("c_chat_caret_y", _ChatCaretY);
     model.Value("c_points_caret_on", _PointsCaretOn);
     model.Value("c_points_caret_x", _PointsCaretX);
-    const auto names = [&model](const std::string& name, std::vector<MCName>& list)
-    {
-        model.List(name, list, std::pair{"open", &MCName::Open}, std::pair{"id", &MCName::Id},
-                   std::pair{"number", &MCName::Number}, std::pair{"name", &MCName::Name});
-    };
-
-    names("c_pool", _Pool);
-    names("c_slots1", _Slots1);
-    names("c_slots2", _Slots2);
     model.Value("c_mission", _Mission);
     model.Value("c_map", _Map);
     model.Value("c_time", _Time);
@@ -180,17 +187,24 @@ void MCRoomClassic::Bind(MCRmlModel& model)
     model.Value("c_is_top2", _IsOnTop[1]);
     model.Value("c_load_map_on", _LoadMapOn);
     model.Value("c_begin_on", _BeginOn);
-    model.Value("c_waits", _Waits);
-    model.Value("c_waits_left", _WaitsLeft);
+    model.Value("c_lets_in", _LetsIn);
+    model.List("c_waits", _Waits, std::pair{"text", &MCFootRow::Text}, std::pair{"left", &MCFootRow::Left},
+               std::pair{"top", &MCFootRow::Top});
+    model.Value("c_waits_top", _WaitsTop);
+    model.Value("c_waits_height", _WaitsHeight);
     model.Value("c_update", _Update);
     model.Value("c_update_left", _UpdateLeft);
-    model.List("c_opt_texts", _OptTexts, std::pair{"x", &MCText::X}, std::pair{"y", &MCText::Y},
-               std::pair{"text", &MCText::Text}, std::pair{"colour", &MCText::Colour});
-    model.List("c_rail", _Rail, std::pair{"x", &MCBox::X}, std::pair{"y", &MCBox::Y}, std::pair{"width", &MCBox::Width},
-               std::pair{"height", &MCBox::Height}, std::pair{"colour", &MCBox::Colour});
-    model.List("c_opt_boxes", _OptBoxes, std::pair{"x", &MCBox::X}, std::pair{"y", &MCBox::Y},
-               std::pair{"width", &MCBox::Width}, std::pair{"height", &MCBox::Height},
-               std::pair{"colour", &MCBox::Colour});
+    model.List("c_options", _Options, std::pair{"row", &MCOptionSlot::Row}, std::pair{"first", &MCOptionSlot::First},
+               std::pair{"first_look", &MCOptionSlot::FirstLook}, std::pair{"second", &MCOptionSlot::Second},
+               std::pair{"second_look", &MCOptionSlot::SecondLook}, std::pair{"setting", &MCOptionSlot::Setting},
+               std::pair{"value", &MCOptionSlot::Value}, std::pair{"can", &MCOptionSlot::Can},
+               std::pair{"dim", &MCOptionSlot::Dim});
+    model.Value("c_opt_first", _OptFirst);
+    model.Value("c_opt_box_left", _OptBoxLeft);
+    model.Value("c_opt_box_width", _OptBoxWidth);
+    model.Value("c_opt_thumb_top", _OptThumbTop);
+    model.Value("c_opt_thumb_height", _OptThumbHeight);
+    model.Value("c_opt_hint", _OptHint);
 
     const auto argument = [](const Rml::VariantList& arguments, size_t at)
     { return arguments.size() > at ? arguments[at].Get<int>() : 0; };
@@ -232,29 +246,79 @@ void MCRoomClassic::Bind(MCRmlModel& model)
                     _Screen.PressBegin();
                 });
     model.Event("c_update", [this](const Rml::VariantList&) { MCRoomScreen::PressUpdate(); });
-    // MATCH OPTIONS' list: the mouse over it lights the host's setting box under it; a press changes it (or pages the
-    // list); the wheel scrolls it a row a notch.
-    model.Event("c_opt_move",
-                [this, argument](const Rml::VariantList& arguments)
+    model.Event("c_remove_help", [this, argument](const Rml::VariantList& arguments)
+                { Set("c_help", _Help, argument(arguments, 0) != 0 ? std::string(RemoveHelp) : std::string()); });
+    // MATCH OPTIONS: a row pressed steps its option on (the right button back); the wheel scrolls the list a row a
+    // notch, a press on the scroll bar's track a page, and its thumb goes with the mouse.
+    model.Event("c_opt_step",
+                [argument](const Rml::VariantList& arguments)
                 {
-                    const auto [x, y] = OnList(argument(arguments, 0), argument(arguments, 1));
-                    _OptHovered = ChangeableAt(x, y);
-                });
-    model.Event("c_opt_leave", [this](const Rml::VariantList&) { _OptHovered.reset(); });
-    model.Event("c_opt_press",
-                [this, argument](const Rml::VariantList& arguments)
-                {
-                    const auto [x, y] = OnList(argument(arguments, 0), argument(arguments, 1));
-                    PressOption(x, y, argument(arguments, 2) == MCOptionList::RightButton ? -1 : 1);
+                    if (StepMatchOption(argument(arguments, 0), argument(arguments, 1) == RightButton ? -1 : 1))
+                    {
+                        PlayLogSound(ChangedSound);
+                    }
                 });
     model.Event("c_opt_wheel",
                 [this](const Rml::VariantList& arguments)
                 {
+                    // A slot a notch; a trackpad's small turns add up to one.
+                    _OptWheel += !arguments.empty() ? arguments[0].Get<float>() : 0.0f;
+                    const float notches = std::trunc(_OptWheel);
+                    _OptWheel -= notches;
+                    ScrollOptions(_OptFirst + static_cast<int>(notches));
+                });
+    model.Event("c_opt_page", [this, argument](const Rml::VariantList& arguments)
+                { ScrollOptions(_OptFirst + argument(arguments, 0) * OptionList::VisibleRows); });
+    model.Event("c_opt_grab", [this, argument](const Rml::VariantList& arguments)
+                { _ThumbHeld = MCThumbHeld{.Y = argument(arguments, 0), .First = _OptFirst}; });
+    model.Event("c_opt_drag",
+                [this, argument](const Rml::VariantList& arguments)
+                {
+                    const int travel = OptionList::TrackHeight - ThumbHeight();
+
+                    if (_ThumbHeld.has_value() && travel > 0)
+                    {
+                        const int most = static_cast<int>(_Options.size()) - OptionList::VisibleRows;
+                        const int moved = argument(arguments, 0) - _ThumbHeld->Y;
+                        ScrollOptions(_ThumbHeld->First +
+                                      static_cast<int>(std::lround(static_cast<double>(moved) * most / travel)));
+                    }
+                });
+    model.Event("c_opt_drop", [this](const Rml::VariantList&) { _ThumbHeld.reset(); });
+    // The chat's scroll bar, as BRIEFING's: its arrows, its track and its slider.
+    const auto chatRow = [this, argument](const Rml::VariantList& arguments)
+    { return argument(arguments, 0) - ChatBarTop(); };
+    model.Event("c_chat_press",
+                [this, chatRow, argument](const Rml::VariantList& arguments)
+                {
+                    // The left button alone, and only once there's a line to scroll (BRIEFING's panes' rule).
+                    if (argument(arguments, 1) == 0 && _ChatScroll.ContentHeight() > 0)
+                    {
+                        _ChatMouse = chatRow(arguments);
+                        _ChatScroll.Press(_ChatMouse);
+                        _ChatRepeatAt = MCClassicParts::NowMs() + MCClassicTokens::Scroll::RepeatMs;
+                    }
+                });
+    model.Event("c_chat_drag",
+                [this, chatRow](const Rml::VariantList& arguments)
+                {
+                    _ChatMouse = chatRow(arguments);
+
+                    if (_ChatScroll.Grabbed())
+                    {
+                        _ChatScroll.Drag(_ChatMouse);
+                    }
+                });
+    model.Event("c_chat_release", [this](const Rml::VariantList&) { _ChatScroll.Release(true); });
+    model.Event("c_chat_wheel",
+                [this](const Rml::VariantList& arguments)
+                {
                     const float delta = !arguments.empty() ? arguments[0].Get<float>() : 0.0f;
-                    const int32_t step = delta > 0.0f ? 1 : delta < 0.0f ? -1 : 0;
-                    _OptFirst =
-                        std::clamp(_OptFirst + step, 0,
-                                   std::max(static_cast<int32_t>(_OptSlots.size()) - MCOptionList::VisibleRows, 0));
+                    // A trackpad's small turns add up to parts of a notch, as BRIEFING's panes take them.
+                    _ChatWheel += delta * static_cast<float>(MCClassicParts::WheelParts);
+                    const float parts = std::trunc(_ChatWheel);
+                    _ChatWheel -= parts;
+                    _ChatScroll.Wheel(static_cast<int>(parts));
                 });
 }
 
@@ -282,6 +346,14 @@ void MCRoomClassic::OnShow()
 
 template <typename T> void MCRoomClassic::Keep(MCRmlModel& model, const char* name, T& value, T now)
 {
+    if constexpr (std::is_same_v<T, std::vector<MCDrawn>>)
+    {
+        if (!MCPainter::Finish(now, value))
+        {
+            return;
+        }
+    }
+
     model.Keep(name, value, std::move(now));
 }
 
@@ -307,13 +379,13 @@ void MCRoomClassic::Show(MCRmlModel& model, const MCFoot& foot)
     }
 
     const std::vector<MCRoomModel::MCPlayer> players = Room().Players();
+    ShowStage(model);
     ShowTop(model, players);
-    ShowNames(model, players);
     ShowMission(model);
     ShowTeams(model, players, foot);
     ShowChat(model);
     ShowFoot(model, foot);
-    ShowOptions(model);
+    ShowOptions(model, foot);
     ShowTyping(model);
 }
 
@@ -326,41 +398,47 @@ void MCRoomClassic::ShowTyping(MCRmlModel& model)
         return;
     }
 
-    Rml::Context* context = document->get().GetContext();
-    const Rml::Element* focused = context != nullptr ? context->GetFocusElement() : nullptr;
+    Rml::Element* focused = TypedIn(document->get());
     const std::string focusedId = focused != nullptr ? focused->GetId() : std::string();
     Rml::Element* say = document->get().GetElementById(SayId);
+
     // The chat's box placed first: the line cut to the rows it holds.
-    _Box.Place(BoxLeft, BoxTop, 0);
+    if (say != nullptr)
+    {
+        MCClassicMatch::TypeAtEnd(*say);
+    }
+
+    _Box.Place(BoxLeft, BoxTop, _Wide);
     const std::string typed = say != nullptr ? _Box.Typed(*say) : std::string();
     const auto pointsAt = std::ranges::find(PointsIds, focusedId);
     const bool onPoints = pointsAt != PointsIds.end();
+
+    // The RP box's line grows at its end too (release 12's boxes), where its caret is drawn: cleared, it reads 0.
+    if (onPoints)
+    {
+        MCClassicMatch::TypeAtEnd(*focused);
+    }
+
     const std::string pointsTyped = onPoints ? focused->GetAttribute<Rml::String>(ValueAttribute, "") : std::string();
     const uint32_t now = MCPort::Milliseconds();
 
-    // The chat's box: its rows and caret (the caret stays as it was when the keys move away, as release 12's did).
+    // The chat's box: its rows and caret (the caret stays as it was when the keys move away, as release 12's did), drawn
+    // with the window it's in.
+    _Box.Update(focusedId == SayId, typed, now);
 
-    if (_Box.Update(focusedId == SayId, typed, now))
+    if (!_OptionsFront)
     {
-        const MCGuiFont& font = *WhiteFont;
-        std::vector<MCRun> runs;
-
-        for (const MCClassicMatch::MCChatBox::MCRow& row : _Box.Rows())
-        {
-            runs.push_back(MCRun{.X = row.X,
-                                 .Y = row.Y,
-                                 .Family = MCRmlGameFonts::FamilyOf(font),
-                                 .Height = font.Height(),
-                                 .Shown = font.Height(),
-                                 .Text = MCChatView::AsUtf8(row.Text)});
-        }
-
-        Keep(model, "c_say_runs", _SayRuns, std::move(runs));
+        std::vector<MCDrawn> drawn;
+        MCPainter painter(drawn);
+        MCClassicMatch::PaintChatWindow(painter, {.Left = OptionList::Left,
+                                                  .Top = OptionList::Top,
+                                                  .Height = OptionList::Height,
+                                                  .Extra = _Wide,
+                                                  .Runs = _ChatRuns,
+                                                  .Scroll = _ChatScroll,
+                                                  .Box = _Box});
+        Keep(model, "c_chat", _ChatDrawn, std::move(drawn));
     }
-
-    Keep(model, "c_chat_caret_on", _ChatCaretOn, _Box.CaretOn());
-    Keep(model, "c_chat_caret_x", _ChatCaretX, _Box.CaretX());
-    Keep(model, "c_chat_caret_y", _ChatCaretY, _Box.CaretY());
 
     // An RP box's caret: the keys moved to it, its blink starts from now; let go, it hides.
     if (focusedId != _FocusedId)
@@ -400,37 +478,53 @@ void MCRoomClassic::ShowTop(MCRmlModel& model, const std::vector<MCRoomModel::MC
     Keep(model, "c_lights", _Lights, MCClassicMatch::Lights(players));
 }
 
-void MCRoomClassic::ShowNames(MCRmlModel& model, const std::vector<MCRoomModel::MCPlayer>& players)
+void MCRoomClassic::ShowStage(MCRmlModel& model)
 {
-    // The players on no team down the list by id; each team's three places (release 12's MCPlayerNameObject).
-    std::vector<MCName> pool;
-    std::array<std::vector<MCName>, 2> slots;
+    // As BRIEFING's (MCCampaignClassic): the stage as wide as the window, the left column taking what's past 640, the
+    // rest of the page 1998's moved right (it fills the window's height, so past 16:9 too).
+    const Rml::Vector2i window = _Screen.Layer().Context().GetDimensions();
+    const int width = MCRmlClassic::FillingWidth(window.x, window.y);
+    const std::pair<int, bool> from{width, MCHdArt::Active()};
 
-    for (std::vector<MCName>& team : slots)
+    if (_StageFrom == from)
     {
-        team.resize(MCRoomModel::TeamSlots);
+        return;
     }
 
-    for (const MCRoomModel::MCPlayer& player : players)
+    _StageFrom = from;
+    Keep(model, "c_stage_width", _StageWidth, width);
+    Keep(model, "c_wide", _Wide, width - ScreenWidth);
+    std::vector<MCDrawn> back;
+    MCPainter(back).PictureInBands(ScreenWidth, ScreenHeight, Background, _Wide, Bands);
+    Keep(model, "c_back", _Back, std::move(back));
+    // The bar's two buttons, as much wider as the column.
+    const auto button = [this, &model](const char* name, std::vector<MCDrawn>& list, std::string_view art)
     {
-        const MCName name{.Open = false,
-                          .Id = static_cast<int>(player.Id),
-                          .Number = NumberOf(players, player.Id),
-                          .Name = MCChatView::AsUtf8(player.Name)};
+        using namespace MCClassicTokens::Campaign;
+        std::vector<MCDrawn> drawn;
+        MCPainter painter(drawn);
 
-        if ((player.Team == MCRoomModel::Team1 || player.Team == MCRoomModel::Team2) && player.Slot >= 0 &&
-            static_cast<size_t>(player.Slot) < MCRoomModel::TeamSlots)
+        if (_Wide > 0)
         {
-            slots[static_cast<size_t>(player.Team - MCRoomModel::Team1)][static_cast<size_t>(player.Slot)] = name;
-            continue;
+            painter.PictureWidened(
+                0, 0, ButtonWidth, ButtonHeight, art, _Wide,
+                {.Bottom = ButtonHeight, .SliceLeft = ButtonSliceLeft, .SliceWidth = ButtonSliceWidth});
+        }
+        else
+        {
+            painter.Picture(0, 0, ButtonWidth, ButtonHeight, art);
         }
 
-        pool.push_back(name);
-    }
+        Keep(model, name, list, std::move(drawn));
+    };
 
-    Keep(model, "c_pool", _Pool, std::move(pool));
-    Keep(model, "c_slots1", _Slots1, std::move(slots[0]));
-    Keep(model, "c_slots2", _Slots2, std::move(slots[1]));
+    button("c_session", _Session, SessionArt);
+    button("c_exit_plain", _ExitPlain, ExitPlainArt);
+    button("c_exit_lit", _ExitLit, ExitLitArt);
+    button("c_exit_held", _ExitHeld, ExitHeldArt);
+    const int boxWidth = OptionList::SettingWidth + std::min(_Wide, WiderBox);
+    Keep(model, "c_opt_box_width", _OptBoxWidth, boxWidth);
+    Keep(model, "c_opt_box_left", _OptBoxLeft, OptionList::ScrollBarLeft + _Wide - OptionList::SettingGap - boxWidth);
 }
 
 void MCRoomClassic::ShowMission(MCRmlModel& model)
@@ -469,9 +563,7 @@ void MCRoomClassic::ShowTeams(MCRmlModel& model, const std::vector<MCRoomModel::
     // The points as figures (release 12's boxes had no commas), a box being typed in kept as typed; and each team's
     // points per player on it.
     const MCOptionalRef<Rml::ElementDocument> document = _Screen.Document();
-    const Rml::Element* focused = document.has_value() && document->get().GetContext() != nullptr
-                                      ? document->get().GetContext()->GetFocusElement()
-                                      : nullptr;
+    const Rml::Element* focused = document.has_value() ? TypedIn(document->get()) : nullptr;
     const auto typing = [focused](size_t at) { return focused != nullptr && focused->GetId() == PointsIds[at]; };
     std::array<std::string*, 2> points = {&_Points1, &_Points2};
     std::array<std::string*, 2> each = {&_Each1, &_Each2};
@@ -496,7 +588,6 @@ void MCRoomClassic::ShowTeams(MCRmlModel& model, const std::vector<MCRoomModel::
 
 void MCRoomClassic::ShowChat(MCRmlModel& model)
 {
-    // Laid out again only when the chat has new lines (or was cleared).
     const std::shared_ptr<MCLogChat> chat = GlobalLog()->Chat;
 
     if (chat == nullptr)
@@ -504,12 +595,13 @@ void MCRoomClassic::ShowChat(MCRmlModel& model)
         return;
     }
 
-    const std::pair<size_t, size_t> from{chat->LinesAdded, chat->Clears};
+    MCClassicMatch::FollowHistory(*chat, HistoryWidth + _Wide, _ChatFrom, _ChatRuns, _ChatScroll);
 
-    if (_ChatFrom != from)
+    // A scroll arrow held repeats, as BRIEFING's does.
+    if (_ChatScroll.HeldArrow() != 0 && MCClassicParts::NowMs() >= _ChatRepeatAt)
     {
-        _ChatFrom = from;
-        Keep(model, "c_chat", _ChatRuns, ChatRuns(*chat));
+        _ChatRepeatAt = MCClassicParts::NowMs() + MCClassicTokens::Scroll::RepeatMs;
+        _ChatScroll.Repeat(_ChatMouse);
     }
 
     // Port-only (release 12's MCMatchOptionsTab): MULTIPLAYER CHAT's tab blinks behind MATCH OPTIONS while a line
@@ -525,52 +617,64 @@ void MCRoomClassic::ShowChat(MCRmlModel& model)
 
 void MCRoomClassic::ShowFoot(MCRmlModel& model, const MCFoot& foot)
 {
-    const MCRoomModel& room = Room();
     Keep(model, "c_load_map_on", _LoadMapOn, foot.Hosting);
     Keep(model, "c_begin_on", _BeginOn, foot.Hosting && foot.CanBegin);
 
-    // Whom the start waits for, centred and cut to its box; else the update's line, centred (release 12's
-    // DrawStartWaits and MCUpdateNotice).
+    Keep(model, "c_lets_in", _LetsIn, foot.LetsIn);
+
+    // Whom the start waits for, centred in its box, over as many lines as it takes (release 12 cut it at the box's
+    // edge), the box growing up from its place; else the update's line, centred (release 12's DrawStartWaits and
+    // MCUpdateNotice).
     const MCGuiFont& font = *WhiteFont;
-    const std::string waits = CutTo(font, room.StartWaits, FootLineInside);
-    Keep(model, "c_waits", _Waits, MCChatView::AsUtf8(waits));
-    Keep(model, "c_waits_left", _WaitsLeft,
-         FootLineLeft + std::max((FootLineWidth - font.Width(room.StartWaits)) / 2, 1));
-    const std::string update = room.StartWaits.empty() ? foot.Update : std::string();
+
+    if (_WaitsFrom != foot.Waits)
+    {
+        _WaitsFrom = foot.Waits;
+        const std::vector<std::string> lines = WrapLines(foot.Waits, FootLineInside);
+        const int more = std::max(static_cast<int>(lines.size()) - 1, 0) * FootLineStep;
+        std::vector<MCFootRow> rows;
+
+        for (const std::string& line : lines)
+        {
+            rows.push_back(MCFootRow{.Text = MCChatView::AsUtf8(line),
+                                     .Left = FootLineLeft + std::max((FootLineWidth - font.Width(line)) / 2, 1),
+                                     .Top = WaitsTextTop - more + static_cast<int>(rows.size()) * FootLineStep});
+        }
+
+        Keep(model, "c_waits", _Waits, std::move(rows));
+        Keep(model, "c_waits_top", _WaitsTop, FootLineTop - more);
+        Keep(model, "c_waits_height", _WaitsHeight, FootLineHeight + more);
+    }
+
+    const std::string update = foot.Waits.empty() ? foot.Update : std::string();
     Keep(model, "c_update", _Update, MCChatView::AsUtf8(update));
     Keep(model, "c_update_left", _UpdateLeft, FootLineLeft + (FootLineWidth - font.Width(update)) / 2);
 }
 
-std::vector<MCRoomClassic::MCRun> MCRoomClassic::ChatRuns(const MCLogChat& chat)
+std::vector<MCRoomClassic::MCOptionSlot> MCRoomClassic::OptionSlots(const MCFoot& foot) const
 {
-    std::vector<MCRun> runs;
+    const int nameWidth = _OptBoxLeft - OptionList::SettingGap - OptionList::NameLeft;
+    const int lineWidth = OptionList::LineWidth + _Wide;
+    const int valueWidth = _OptBoxWidth - 2 * OptionList::BoxTextLeft;
+    std::vector<MCOptionSlot> slots;
 
-    for (const MCClassicMatch::MCHistoryRun& piece : MCClassicMatch::HistoryRuns(chat, HistoryWidth, HistoryShownTop))
+    // Port-only: a co-op campaign's own.
+    if (foot.Difficulty.has_value())
     {
-        const MCSmuti::MCRun& run = piece.Run;
-        runs.push_back(MCRun{.X = run.X,
-                             .Y = run.Y - HistoryShownTop,
-                             .Family = MCRmlGameFonts::FamilyOf(*run.Font),
-                             .Height = run.Font->Height(),
-                             .Shown = piece.Shown,
-                             .Text = MCChatView::AsUtf8(run.Text)});
+        slots.push_back(MCOptionSlot{.First = std::string(DifficultyLabel),
+                                     .FirstLook = std::string(NameLook),
+                                     .Second = Fitted(DifficultyLine, lineWidth),
+                                     .SecondLook = std::string(LineLook),
+                                     .Setting = true,
+                                     .Value = Fitted(*foot.Difficulty, valueWidth)});
+        return slots;
     }
 
-    return runs;
-}
-
-void MCRoomClassic::ShowOptions(MCRmlModel& model)
-{
-    using namespace MCOptionList;
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-    std::vector<MCText> texts;
-    std::vector<MCBox> boxes;
 
-    if (!_OptionsFront || game == nullptr)
+    if (game == nullptr)
     {
-        Keep(model, "c_opt_texts", _OptTexts, std::move(texts));
-        Keep(model, "c_opt_boxes", _OptBoxes, std::move(boxes));
-        return;
+        return slots;
     }
 
     // The rows' values as the match plays them; each option a player's game lacks held, saying whose (release 12's
@@ -587,233 +691,91 @@ void MCRoomClassic::ShowOptions(MCRmlModel& model)
         }
     }
 
-    const auto firstHeldMore = [&rows](int32_t row) { return rows[static_cast<size_t>(row)].IsHeading() ? 0 : 1; };
-
-    if (held != _OptHeld || _OptSlots.empty())
+    for (size_t at = 0; at < rows.size(); ++at)
     {
-        _OptHeld = held;
-        _OptHeldLines.assign(rows.size(), {});
-        _OptSlots.clear();
-
-        for (size_t row = 0; row < rows.size(); ++row)
-        {
-            const auto option = static_cast<int32_t>(row);
-            _OptHeldLines[row] = WrapLines(held[row], LineWidth);
-            _OptSlots.push_back(MCSlot{.Row = option});
-            const auto further = std::max(static_cast<int32_t>(_OptHeldLines[row].size()) - firstHeldMore(option), 0);
-
-            for (int32_t part = 1; part <= (further + LinesPerRow - 1) / LinesPerRow; part++)
-            {
-                _OptSlots.push_back(MCSlot{.Row = option, .Part = part});
-            }
-        }
-
-        _OptFirst = std::clamp(_OptFirst, 0, std::max(static_cast<int32_t>(_OptSlots.size()) - VisibleRows, 0));
-    }
-
-    // An option under a held heading is held by it.
-    const auto heldReason = [&rows, &held](int32_t row) -> std::string_view
-    {
-        if (!held[static_cast<size_t>(row)].empty() || rows[static_cast<size_t>(row)].IsHeading())
-        {
-            return held[static_cast<size_t>(row)];
-        }
-
-        for (int32_t above = row - 1; above >= 0; above--)
-        {
-            if (rows[static_cast<size_t>(above)].IsHeading())
-            {
-                return held[static_cast<size_t>(above)];
-            }
-        }
-
-        return {};
-    };
-
-    const auto write = [&texts](int32_t x, int32_t y, std::string_view text, std::string_view colour, int32_t width)
-    {
-        const auto fits = static_cast<size_t>(std::max(WhiteFont->CharactersToWidth(text, width, false), 0));
-        const std::string_view shown = text.substr(0, fits);
-
-        if (!shown.empty())
-        {
-            texts.push_back(MCText{.X = x, .Y = y, .Text = MCChatView::AsUtf8(shown), .Colour = std::string(colour)});
-        }
-
-        return WhiteFont->Width(shown);
-    };
-
-    const auto fill = [&boxes](int32_t x0, int32_t y0, int32_t x1, int32_t y1, std::string_view colour)
-    {
-        boxes.push_back(
-            MCBox{.X = x0, .Y = y0, .Width = x1 - x0 + 1, .Height = y1 - y0 + 1, .Colour = std::string(colour)});
-    };
-
-    const auto outline = [&fill](int32_t x0, int32_t y0, int32_t x1, int32_t y1, std::string_view colour)
-    {
-        fill(x0, y0, x1, y0, colour);
-        fill(x0, y1, x1, y1, colour);
-        fill(x0, y0, x0, y1, colour);
-        fill(x1, y0, x1, y1, colour);
-    };
-
-    // The frame: its fill and outline, the titles' rule, the scroll bar, the status line.
-    const auto slots = static_cast<int32_t>(_OptSlots.size());
-    fill(0, 0, Width - 1, Height - 1, Fill);
-    outline(0, 0, Width - 1, Height - 1, Outline);
-    fill(1, TitleLineY, Width - 2, TitleLineY, Line);
-    fill(ScrollBarLeft, RowsTop, Width - 3, RowsTop + TrackHeight - 1, Track);
-    const int32_t thumbHeight = std::clamp(TrackHeight * VisibleRows / std::max(slots, 1), MinThumbHeight, TrackHeight);
-    const int32_t thumbTop = RowsTop + (TrackHeight - thumbHeight) * _OptFirst / std::max(slots - VisibleRows, 1);
-    fill(ScrollBarLeft, thumbTop, Width - 3, thumbTop + thumbHeight - 1, Thumb);
-    const int32_t statusTop = Height - StatusHeight;
-    fill(1, statusTop, Width - 2, statusTop, Line);
-    write(HeadingLeft, statusTop + StatusTextOffset, _Hosting ? std::string_view() : LockedHint, Hint,
-          Width - 2 * HeadingLeft);
-    write(HeadingLeft, TitleTop, OptionTitle, Title, SettingLeft - HeadingLeft);
-    write(SettingLeft + BoxTextLeft, TitleTop, SettingTitle, Title, SettingWidth);
-
-    // The rows shown: a heading on its second line; an option's name and what it does (or why it's held), its setting
-    // in its box; a held reason's further lines under its row.
-    const int32_t shownSlots = std::min(VisibleRows, slots - _OptFirst);
-
-    for (int32_t shown = 0; shown < shownSlots; shown++)
-    {
-        const MCSlot& slot = _OptSlots[static_cast<size_t>(_OptFirst + shown)];
-        const MCOptionRow& row = rows[static_cast<size_t>(slot.Row)];
-        const int32_t top = RowsTop + shown * RowHeight;
-        const std::vector<std::string>& lines = _OptHeldLines[static_cast<size_t>(slot.Row)];
-
-        if (slot.Part > 0)
-        {
-            const int32_t first = (slot.Part - 1) * LinesPerRow + firstHeldMore(slot.Row);
-
-            for (int32_t line = 0; line < LinesPerRow && first + line < static_cast<int32_t>(lines.size()); line++)
-            {
-                write(NameLeft, top + line * LineHeight + TextOffset, lines[static_cast<size_t>(first + line)], Heading,
-                      LineWidth);
-            }
-
-            continue;
-        }
+        const MCOptionRow& row = rows[at];
+        const auto option = static_cast<int32_t>(at);
+        const std::vector<std::string> why = WrapLines(held[at], lineWidth);
+        // A heading is on its slot's second line, its reason all under it; an option's reason starts on its second.
+        size_t line = 0;
 
         if (row.IsHeading())
         {
-            write(HeadingLeft, top + LineHeight + TextOffset, row.Label, Heading, ScrollBarLeft - HeadingLeft);
-            continue;
-        }
-
-        const bool shows = heldReason(slot.Row).empty();
-        write(NameLeft, top + TextOffset, row.Label, shows ? Name : Dim, NameWidth);
-
-        if (!lines.empty())
-        {
-            write(NameLeft, top + LineHeight + TextOffset, lines.front(), Heading, LineWidth);
+            slots.push_back(
+                MCOptionSlot{.Second = Fitted(row.Label, OptionList::ScrollBarLeft + _Wide - OptionList::HeadingLeft),
+                             .SecondLook = std::string(HeadingLook)});
         }
         else
         {
-            write(NameLeft, top + LineHeight + TextOffset,
-                  row.Line != nullptr ? row.Line() : std::string(row.Description), Description, LineWidth);
+            const MCMatchOptionNow now = MatchOptionNow(option);
+            const auto choice =
+                std::ranges::find(row.Choices, row.Value.has_value() ? row.Value->get() : 0, &MCOptionChoice::Value);
+            // MISSION'S names the mission's own where the box holds it.
+            const std::string_view plain = choice != row.Choices.end() ? choice->Name : std::string_view("?");
+            const bool whole = !now.Name.empty() && WhiteFont->Width(now.Name) <= valueWidth;
+            const std::string second = !why.empty()          ? why.front()
+                                       : row.Line != nullptr ? row.Line()
+                                                             : std::string(row.Description);
+            slots.push_back(MCOptionSlot{.Row = option,
+                                         .First = Fitted(row.Label, nameWidth),
+                                         .FirstLook = std::string(NameLook),
+                                         .Second = Fitted(second, lineWidth),
+                                         .SecondLook = std::string(why.empty() ? LineLook : HeldLook),
+                                         .Setting = true,
+                                         .Value = Fitted(whole ? std::string_view(now.Name) : plain, valueWidth),
+                                         .Can = CanSetMatchOption(option),
+                                         .Dim = !MatchOptionHeld(option).empty()});
+            line = why.empty() ? 0 : 1;
         }
 
-        outline(SettingLeft, top, SettingLeft + SettingWidth - 1, top + LineHeight - 2,
-                _OptHovered == slot.Row ? HoverLine : Line);
-        const int value = row.Value.has_value() ? row.Value->get() : 0;
-        const auto choice = std::ranges::find(row.Choices, value, &MCOptionChoice::Value);
-        write(SettingLeft + BoxTextLeft, top + 1, choice != row.Choices.end() ? choice->Name : std::string_view("?"),
-              shows ? BoxText : Dim, SettingWidth - 2 * BoxTextLeft);
-    }
-
-    Keep(model, "c_opt_texts", _OptTexts, std::move(texts));
-    Keep(model, "c_opt_boxes", _OptBoxes, std::move(boxes));
-}
-
-std::pair<int, int> MCRoomClassic::OnList(int x, int y) const
-{
-    const Rml::Vector2i window = _Screen.Layer().Context().GetDimensions();
-    const auto [stageX, stageY] = MCRmlClassic::StagePoint(window.x, window.y, x, y);
-    return {stageX - MCOptionList::Left, stageY - MCOptionList::Top};
-}
-
-std::optional<int32_t> MCRoomClassic::ChangeableAt(int x, int y) const
-{
-    using namespace MCOptionList;
-    const int shown = (y - RowsTop) / RowHeight;
-
-    if (!_Hosting || y < RowsTop || shown >= VisibleRows || _OptFirst + shown >= static_cast<int>(_OptSlots.size()) ||
-        x < 1 || x >= ScrollBarLeft)
-    {
-        return std::nullopt;
-    }
-
-    const int32_t row = _OptSlots[static_cast<size_t>(_OptFirst + shown)].Row;
-    const std::span<const MCOptionRow> rows = MatchOptionRows();
-
-    if (rows[static_cast<size_t>(row)].IsHeading() || !MatchOptionHeld(row).empty())
-    {
-        return std::nullopt;
-    }
-
-    return row;
-}
-
-void MCRoomClassic::PressOption(int x, int y, int step)
-{
-    using namespace MCOptionList;
-
-    // The scroll bar: a page up or down of the thumb (release 12's PressScrollBar, its drag left out).
-    if (x >= ScrollBarLeft && x < Width - 1 && y >= RowsTop && y < RowsTop + TrackHeight)
-    {
-        const auto slots = static_cast<int32_t>(_OptSlots.size());
-        const int32_t thumbHeight =
-            std::clamp(TrackHeight * VisibleRows / std::max(slots, 1), MinThumbHeight, TrackHeight);
-        const int32_t thumbTop = RowsTop + (TrackHeight - thumbHeight) * _OptFirst / std::max(slots - VisibleRows, 1);
-
-        if (y < thumbTop || y >= thumbTop + thumbHeight)
+        for (; line < why.size(); line += OptionList::LinesPerRow)
         {
-            _OptFirst = std::clamp(_OptFirst + (y < thumbTop ? -VisibleRows : VisibleRows), 0,
-                                   std::max(slots - VisibleRows, 0));
-        }
-
-        return;
-    }
-
-    // An option the host can change steps to its next value offered (the right button the one before), sent as the
-    // host's change.
-    const std::optional<int32_t> row = ChangeableAt(x, y);
-
-    if (!row.has_value())
-    {
-        return;
-    }
-
-    const MCOptionRow& option = MatchOptionRows()[static_cast<size_t>(*row)];
-    std::vector<int32_t> offered;
-
-    for (const MCOptionChoice& choice : option.Choices)
-    {
-        if (choice.Offered == nullptr || choice.Offered())
-        {
-            offered.push_back(choice.Value);
+            const std::string second = line + 1 < why.size() ? why[line + 1] : std::string();
+            slots.push_back(MCOptionSlot{.First = Fitted(why[line], lineWidth),
+                                         .FirstLook = std::string(HeldLook),
+                                         .Second = Fitted(second, lineWidth),
+                                         .SecondLook = std::string(HeldLook)});
         }
     }
 
-    if (offered.empty() || !option.Value.has_value())
+    return slots;
+}
+
+void MCRoomClassic::ShowOptions(MCRmlModel& model, const MCFoot& foot)
+{
+    // Read while the list shows.
+    if (!_OptionsFront)
     {
+        _ThumbHeld.reset();
         return;
     }
 
-    const auto found = std::ranges::find(offered, option.Value->get());
-    const ptrdiff_t at = found != offered.end() ? std::distance(offered.begin(), found) : 0;
-    const ptrdiff_t count = std::ssize(offered);
-    const int32_t value = offered[static_cast<size_t>(((at + step) % count + count) % count)];
-    option.Value->get() = value;
-    PlayLogSound(ChangedSound);
+    Keep(model, "c_options", _Options, OptionSlots(foot));
+    Keep(model, "c_opt_hint", _OptHint, _Hosting ? std::string() : std::string(LockedHint));
+    ScrollOptions(_OptFirst);
+}
 
-    if (option.Changed != nullptr)
-    {
-        option.Changed(value);
-    }
+int MCRoomClassic::ThumbHeight() const
+{
+    return std::clamp(OptionList::TrackHeight * OptionList::VisibleRows /
+                          std::max(static_cast<int>(_Options.size()), 1),
+                      OptionList::MinThumbHeight, OptionList::TrackHeight);
+}
+
+void MCRoomClassic::ScrollOptions(int first)
+{
+    const int most = std::max(static_cast<int>(_Options.size()) - OptionList::VisibleRows, 0);
+    const int height = ThumbHeight();
+    Set("c_opt_first", _OptFirst, std::clamp(first, 0, most));
+    Set("c_opt_thumb_height", _OptThumbHeight, height);
+    Set("c_opt_thumb_top", _OptThumbTop, (OptionList::TrackHeight - height) * _OptFirst / std::max(most, 1));
+}
+
+int MCRoomClassic::ChatBarTop() const
+{
+    const MCOptionalRef<Rml::ElementDocument> document = _Screen.Document();
+    Rml::Element* bar = document.has_value() ? document->get().GetElementById(ChatBarId) : nullptr;
+    return bar != nullptr ? static_cast<int>(std::lround(bar->GetAbsoluteOffset(Rml::BoxArea::Border).y)) : 0;
 }
 
 void MCRoomClassic::PressTab(bool options)
@@ -855,6 +817,17 @@ void MCRoomClassic::PressTech(int8_t team, int8_t techBase)
     {
         _Screen.PickTechBase(team, techBase);
     }
+}
+
+MCRoomClassic::MCSeen MCRoomClassic::Seen() const
+{
+    return {.Wide = _Wide,
+            .OptionsFront = _OptionsFront,
+            .FirstOption = _OptFirst,
+            .OptionSlots = static_cast<int>(_Options.size()),
+            .Ticker = _Ticker,
+            .TeamChat = _TeamChat,
+            .ChatOffset = _ChatScroll.Offset()};
 }
 
 const char* MCRoomClassic::PointsId(size_t at)

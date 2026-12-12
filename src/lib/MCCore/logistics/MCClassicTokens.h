@@ -384,6 +384,7 @@ namespace MCClassicTokens
         inline constexpr int ChatTop = 0x65;
         inline constexpr int ChatWidth = 0xbf;
         inline constexpr int ChatHeight = 0xe7;
+        inline constexpr std::string_view ChatFrameArt = "art:logart/lsbdw04";
         inline constexpr int ChatFrameWidth = 194;
         inline constexpr int ChatFrameHeight = 37;
         inline constexpr MCPainter::MCBand ChatFrameBand{.Bottom = ChatFrameHeight, .SliceLeft = 100, .SliceWidth = 40};
@@ -1114,23 +1115,22 @@ namespace MCClassicTokens
             inline constexpr int32_t LineWidth = ScrollBarLeft - SettingGap / 2 - NameLeft;
             inline constexpr int32_t VisibleRows = (Height - RowsTop - StatusHeight) / RowHeight;
             inline constexpr int32_t TrackHeight = VisibleRows * RowHeight;
-            /// <summary>Its colours, the logistics palette's entries (lsrupm05).</summary>
-            inline constexpr std::string_view Fill = "#000000";        // 0x10
-            inline constexpr std::string_view Outline = "#303030";     // 0x13
-            inline constexpr std::string_view Track = "#202020";       // 0x12
-            inline constexpr std::string_view Thumb = "#747474";       // 0x17
-            inline constexpr std::string_view Line = "#404040";        // 0x14
-            inline constexpr std::string_view HoverLine = "#7cd4ec";   // 0xe3
-            inline constexpr std::string_view Title = "#949494";       // 0x19
-            inline constexpr std::string_view Name = "#7cd4ec";        // 0xe3
-            inline constexpr std::string_view Dim = "#646464";         // 0x16
-            inline constexpr std::string_view Description = "#949494"; // 0x19
-            inline constexpr std::string_view BoxText = "#dcdcdc";     // 0x1d
-            inline constexpr std::string_view Heading = "#fca03c";     // 0xac
-            inline constexpr std::string_view Hint = "#7cd4ec";        // 0xe3
         }
 
         // ---- The room's document (room.rml, room.rcss): the places and colours only it has ----
+
+        /// <summary>
+        /// Port-only: the room's picture's bands, top to bottom, for a stage wider than 640 (its left column taking the
+        /// extra width, as BRIEFING's): the bar under the ticker, the buttons' black, COMMUNICATIONS' metal, the chat's
+        /// black, PLAYER LIST's metal and the list's black.
+        /// </summary>
+        inline constexpr std::array<MCPainter::MCBand, 6> Bands = {
+            {{0, 15, 100, 40},
+             {15, 53, 100, 40},
+             {53, 64, 110, 40, "../art/wide_ses_bk00_53.png", 150, 2},
+             {64, 332, 100, 60, "../art/wide_ses_bk00_64.png", 179},
+             {332, 344, 80, 40, "../art/wide_ses_bk00_332.png", 120, 2},
+             {344, 480, 100, 60, "../art/wide_ses_bk00_344.png", 199}}};
 
         /// <summary>LOAD MAP and BEGIN PLANNING's buttons.</summary>
         inline constexpr int32_t LoadMapLeft = 263;
@@ -1141,6 +1141,17 @@ namespace MCClassicTokens
         inline constexpr int32_t BeginTop = 436;
         inline constexpr int32_t BeginWidth = 122;
         inline constexpr int32_t BeginHeight = 19;
+
+        /// <summary>
+        /// Port-only: a co-op campaign's SEATS, over both teams' panels: its place, its title's height and a seat's (three
+        /// seats at most).
+        /// </summary>
+        inline constexpr int32_t SeatsLeft = 237;
+        inline constexpr int32_t SeatsTop = 264;
+        inline constexpr int32_t SeatsWidth = 376;
+        inline constexpr int32_t SeatsHeight = 148;
+        inline constexpr int32_t SeatsHead = 21;
+        inline constexpr int32_t SeatsRow = 42;
 
         /// <summary>The PLAYER LIST's well, a bar of its height under each name on no team, and the names' place.</summary>
         inline constexpr int32_t PoolWellLeft = 31;
@@ -1391,10 +1402,6 @@ namespace MCClassicTokens
         MCCssToken{"--k-room-update-text", 0, "#fca03c", Room::UpdateTextColour},
         MCCssToken{"--k-room-waits-text-top", Room::WaitsTextTop},
         // The chat's TEAM button, the box that takes the keys and the black ground under both, in the chat window.
-        MCCssToken{"--k-room-chat-box-left", Room::BoxLeft - Room::OptionList::Left},
-        MCCssToken{"--k-room-chat-box-top", Room::BoxTop - Room::OptionList::Top},
-        MCCssToken{"--k-room-chat-box-width", ChatBox::Width},
-        MCCssToken{"--k-room-chat-box-height", ChatBox::Height},
         MCCssToken{"--k-room-team-left", Room::BoxLeft + ChatBox::TeamLeft - Room::OptionList::Left},
         MCCssToken{"--k-room-team-top", Room::BoxTop + ChatBox::TeamTop - Room::OptionList::Top},
         MCCssToken{"--k-room-team-width", ChatBox::TeamWidth},
@@ -1407,43 +1414,49 @@ namespace MCClassicTokens
         MCCssToken{"--k-room-window-top", Room::OptionList::Top},
         MCCssToken{"--k-room-window-width", Room::OptionList::Width},
         MCCssToken{"--k-room-window-height", Room::OptionList::Height},
-        MCCssToken{"--k-room-frame-top", Room::OptionList::Height - Campaign::ChatFrameHeight},
-        MCCssToken{"--k-room-frame-width", Campaign::ChatFrameWidth},
-        MCCssToken{"--k-room-frame-height", Campaign::ChatFrameHeight},
-        MCCssToken{"--k-room-history-left", Room::HistoryLeft},
         MCCssToken{"--k-room-history-top", Room::HistoryTop},
-        MCCssToken{"--k-room-history-width", Room::HistoryWidth},
         MCCssToken{"--k-room-history-height", Room::HistoryShown},
         MCCssToken{"--k-room-scroll-left", Room::ScrollLeft},
         MCCssToken{"--k-room-scroll-width", Scroll::SliderWidth},
-        MCCssToken{"--k-room-rail-tile", Room::RailTile},
-        MCCssToken{"--k-room-arrow-up-height", Scroll::ArrowHeight},
-        MCCssToken{"--k-room-arrow-down-top", Room::HistoryTop + Room::HistoryShown - Parts::DownHeight},
-        MCCssToken{"--k-room-arrow-down-height", Parts::DownHeight},
-        MCCssToken{"--k-room-slider-top", Room::SliderTop},
-        MCCssToken{"--k-room-slider-height", Room::SliderHeight},
-        MCCssToken{"--k-room-slider-line", Room::SliderLine},
-        MCCssToken{"--k-room-slider-fill-width", Parts::SliderColumns[3].first},
-        MCCssToken{"--k-room-slider-edge-left", Room::SliderColumnLeft[0]},
-        MCCssToken{"--k-room-slider-dark-left", Room::SliderColumnLeft[1]},
-        MCCssToken{"--k-room-slider-light-left", Room::SliderColumnLeft[2]},
-        MCCssToken{"--k-room-slider-fill-left", Room::SliderColumnLeft[3]},
-        MCCssToken{"--k-room-slider-shadow-left", Room::SliderColumnLeft[4]},
-        MCCssToken{"--k-room-slider-dark2-left", Room::SliderColumnLeft[5]},
-        MCCssToken{"--k-room-slider-edge2-left", Room::SliderColumnLeft[6]},
-        MCCssToken{"--k-room-slider-edge", 0, "#3c3838", Parts::SliderEdge},
-        MCCssToken{"--k-room-slider-light", 0, "#c8c8c8", Parts::SliderLight},
-        MCCssToken{"--k-room-slider-fill", 0, "#a8a8a8", Parts::SliderFill},
-        MCCssToken{"--k-room-slider-shadow", 0, "#747474", Parts::SliderShadow},
-        MCCssToken{"--k-room-slider-highlight-left", Room::ScrollLeft + Parts::SliderHighlightLeft},
-        MCCssToken{"--k-room-slider-highlight-width", Parts::SliderHighlightWidth},
-        MCCssToken{"--k-room-slider-shadow-row-left", Room::ScrollLeft + Parts::SliderShadowLeft},
-        MCCssToken{"--k-room-slider-shadow-row-top", Room::SliderTop + Room::SliderHeight - Room::SliderLine},
-        MCCssToken{"--k-room-slider-shadow-row-width", Parts::SliderShadowWidth},
+        // MATCH OPTIONS' list: its titles, rows, setting boxes and scroll bar.
+        MCCssToken{"--k-opt-title-top", Room::OptionList::TitleTop},
+        MCCssToken{"--k-opt-title-line", Room::OptionList::TitleLineY},
+        MCCssToken{"--k-opt-rows-top", Room::OptionList::RowsTop},
+        MCCssToken{"--k-opt-rows-height", Room::OptionList::TrackHeight},
+        MCCssToken{"--k-opt-row", Room::OptionList::RowHeight},
+        MCCssToken{"--k-opt-line", Room::OptionList::LineHeight},
+        MCCssToken{"--k-opt-first-line", Room::OptionList::TextOffset},
+        MCCssToken{"--k-opt-second-line", Room::OptionList::LineHeight + Room::OptionList::TextOffset},
+        MCCssToken{"--k-opt-heading-left", Room::OptionList::HeadingLeft},
+        MCCssToken{"--k-opt-name-left", Room::OptionList::NameLeft},
+        MCCssToken{"--k-opt-box-text-left", Room::OptionList::BoxTextLeft},
+        MCCssToken{"--k-opt-box-height", Room::OptionList::LineHeight - 1},
+        MCCssToken{"--k-opt-scroll-left", Room::OptionList::ScrollBarLeft},
+        MCCssToken{"--k-opt-scroll-width", Room::OptionList::ScrollBarWidth - 1},
+        MCCssToken{"--k-opt-status-top", Room::OptionList::Height - Room::OptionList::StatusHeight},
+        MCCssToken{"--k-opt-status-text",
+                   Room::OptionList::Height - Room::OptionList::StatusHeight + Room::OptionList::StatusTextOffset},
+        MCCssToken{"--k-opt-outline", 0, "#303030", 0x13},
+        MCCssToken{"--k-opt-track", 0, "#202020", 0x12},
+        MCCssToken{"--k-opt-thumb", 0, "#747474", 0x17},
+        MCCssToken{"--k-opt-rule", 0, "#404040", 0x14},
+        MCCssToken{"--k-opt-title", 0, "#949494", 0x19},
+        MCCssToken{"--k-opt-name", 0, "#7cd4ec", 0xe3},
+        MCCssToken{"--k-opt-dim", 0, "#646464", 0x16},
+        MCCssToken{"--k-opt-box-text", 0, "#dcdcdc", 0x1d},
+        MCCssToken{"--k-opt-heading", 0, "#fca03c", 0xac},
+        // Port-only: a co-op campaign's SEATS over the teams' place: TEAM 1's blue and the panels' stone.
+        MCCssToken{"--k-seats-left", Room::SeatsLeft},
+        MCCssToken{"--k-seats-top", Room::SeatsTop},
+        MCCssToken{"--k-seats-width", Room::SeatsWidth},
+        MCCssToken{"--k-seats-height", Room::SeatsHeight},
+        MCCssToken{"--k-seats-head", Room::SeatsHead},
+        MCCssToken{"--k-seats-row", Room::SeatsRow},
+        MCCssToken{"--k-seats-blue", 0, "#0c346c", 0x80},
+        MCCssToken{"--k-seats-stone", 0, "#3c3838", 0x35},
         // The carets: the chat's height, the width both share and their colour.
         MCCssToken{"--k-room-caret-width", Campaign::CaretWidth},
         MCCssToken{"--k-room-caret", 0, "#fcfcfc", Campaign::CaretColour},
-        MCCssToken{"--k-room-chat-caret-height", Room::ChatCaretHeight},
         // The player list, the map's box and the chat's tabs.
         MCCssToken{"--k-room-pool-left", Room::PoolWellLeft},
         MCCssToken{"--k-room-pool-well-top", Room::PoolWellTop},

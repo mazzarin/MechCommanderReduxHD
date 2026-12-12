@@ -436,3 +436,95 @@ auto MatchOptionHolds(MCMultiPlayer& game) -> std::vector<MCMatchOptionHold>
 
     return holds;
 }
+
+MCMatchOptionNow MatchOptionNow(int32_t row)
+{
+    const std::span<const MCOptionRow> rows = MatchOptionRows();
+    MCMatchOptionNow now;
+
+    if (row < 0 || static_cast<size_t>(row) >= rows.size())
+    {
+        return now;
+    }
+
+    const MCOptionRow& option = rows[static_cast<size_t>(row)];
+    const int value = option.Value.has_value() ? option.Value->get() : 0;
+
+    for (const MCOptionChoice& choice : option.Choices)
+    {
+        std::string name = MCChoiceName(choice);
+
+        if (choice.Value == value)
+        {
+            now.Name = name;
+        }
+
+        if (choice.Offered == nullptr || choice.Offered())
+        {
+            now.Offered.push_back(choice.Value);
+            now.Names.push_back(std::move(name));
+        }
+    }
+
+    const auto found = std::ranges::find(now.Offered, value);
+    now.Choice = found != now.Offered.end() ? static_cast<int32_t>(found - now.Offered.begin()) : -1;
+    return now;
+}
+
+bool CanSetMatchOption(int32_t row)
+{
+    const std::span<const MCOptionRow> rows = MatchOptionRows();
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    return game != nullptr && game->IsHost != 0 && row >= 0 && static_cast<size_t>(row) < rows.size() &&
+           !rows[static_cast<size_t>(row)].IsHeading() && MatchOptionHeld(row).empty();
+}
+
+bool SetMatchOption(int32_t row, int32_t choice)
+{
+    if (!CanSetMatchOption(row))
+    {
+        return false;
+    }
+
+    ReadMatchOptions();
+    const MCMatchOptionNow now = MatchOptionNow(row);
+
+    if (choice < 0 || static_cast<size_t>(choice) >= now.Offered.size() || choice == now.Choice)
+    {
+        return false;
+    }
+
+    // The 1998 list's change: the value set, then its change (sent to the guests as the list sends it).
+    const MCOptionRow& option = MatchOptionRows()[static_cast<size_t>(row)];
+    const int32_t value = now.Offered[static_cast<size_t>(choice)];
+    SDL_Log("MATCH OPTIONS: the host sets %.*s to %d", static_cast<int>(option.Label.size()), option.Label.data(),
+            value);
+
+    if (option.Value.has_value())
+    {
+        option.Value->get() = value;
+    }
+
+    if (option.Changed != nullptr)
+    {
+        option.Changed(value);
+    }
+
+    return true;
+}
+
+bool StepMatchOption(int32_t row, int32_t steps)
+{
+    ReadMatchOptions();
+    const MCMatchOptionNow now = MatchOptionNow(row);
+    const auto count = static_cast<int32_t>(now.Offered.size());
+
+    if (count == 0)
+    {
+        return false;
+    }
+
+    // A value none of the room's choices steps from the first, as the 1998 list's click.
+    const int32_t from = std::max(now.Choice, 0);
+    return SetMatchOption(row, ((from + steps) % count + count) % count);
+}

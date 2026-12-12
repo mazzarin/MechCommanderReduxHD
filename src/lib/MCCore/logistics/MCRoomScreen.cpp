@@ -172,6 +172,17 @@ namespace
 
 namespace
 {
+    /// <summary>A co-op guest's foot line in CLASSIC's room: the host, then what it's waited for ("to begin planning").</summary>
+    constexpr std::string_view WaitingForFormat = "Waiting for {} {}";
+
+    /// <summary><paramref name="text"/> in 1998's capitals (its plain letters).</summary>
+    std::string Capitals(std::string text)
+    {
+        std::ranges::transform(text, text.begin(),
+                               [](unsigned char letter) { return static_cast<char>(std::toupper(letter)); });
+        return text;
+    }
+
     /// <summary>
     /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the room's document: the remade one in every style;
     /// release 12's (MCRoomClassic) under CLASSIC only where GClassicRoom asks for it.
@@ -213,15 +224,16 @@ void MCRoomScreen::MakeModels(Rml::Context& context)
     const auto slotFields = [&model](const std::string& name, std::vector<MCSlot>& slots)
     {
         model.List(name, slots, std::pair{"open", &MCSlot::Open}, std::pair{"id", &MCSlot::Id},
-                   std::pair{"name", &MCSlot::Name}, std::pair{"colour", &MCSlot::Colour},
-                   std::pair{"host", &MCSlot::Host}, std::pair{"me", &MCSlot::Me}, std::pair{"away", &MCSlot::Away},
-                   std::pair{"note", &MCSlot::Note});
+                   std::pair{"number", &MCSlot::Number}, std::pair{"name", &MCSlot::Name},
+                   std::pair{"colour", &MCSlot::Colour}, std::pair{"host", &MCSlot::Host}, std::pair{"me", &MCSlot::Me},
+                   std::pair{"away", &MCSlot::Away}, std::pair{"note", &MCSlot::Note});
     };
 
     slotFields("slots1", _Slots1);
     slotFields("slots2", _Slots2);
-    model.List("pool", _Pool, std::pair{"id", &MCCard::Id}, std::pair{"name", &MCCard::Name},
-               std::pair{"colour", &MCCard::Colour}, std::pair{"host", &MCCard::Host}, std::pair{"me", &MCCard::Me});
+    model.List("pool", _Pool, std::pair{"id", &MCCard::Id}, std::pair{"number", &MCCard::Number},
+               std::pair{"name", &MCCard::Name}, std::pair{"colour", &MCCard::Colour}, std::pair{"host", &MCCard::Host},
+               std::pair{"me", &MCCard::Me});
     model.List("waiting", _Waiting, std::pair{"name", &MCWaitingCard::Name}, std::pair{"mark", &MCWaitingCard::Mark},
                std::pair{"seat", &MCWaitingCard::Seat}, std::pair{"away", &MCWaitingCard::Away});
     model.Value("has_map", _HasMap);
@@ -260,6 +272,8 @@ void MCRoomScreen::MakeModels(Rml::Context& context)
         { PressJoin(static_cast<uint32_t>(argument(arguments, 0)), static_cast<int8_t>(argument(arguments, 1))); });
     model.Event("drag", [this, argument](const Rml::VariantList& arguments)
                 { _Dragged = static_cast<uint32_t>(argument(arguments, 0)); });
+    // Port-only (CLASSIC): CHOOSE CAMPAIGN's button there.
+    model.Event("choose_campaign", [this](const Rml::VariantList&) { PressChooseCampaign(); });
     model.Event("drop",
                 [this, argument](const Rml::VariantList& arguments)
                 {
@@ -285,6 +299,7 @@ void MCRoomScreen::OnLoaded(Rml::ElementDocument& document)
         _SayBox = document.GetElementById(SayId) != nullptr ? document.GetElementById(SayId)->GetObserverPtr()
                                                             : Rml::ObserverPtr<Rml::Element>();
         OnChatLine(SayId, [this](const std::string& line) { _Classic->Said(line); });
+        ListenForRemove();
         return;
     }
 
@@ -355,6 +370,27 @@ void MCRoomScreen::OnLoaded(Rml::ElementDocument& document)
     OnClick("change-campaign", [this] { PressChooseCampaign(); });
     OnClick("view-options", [this] { PressOptions(); });
     OnClick("update", [this] { PressUpdate(); });
+    ListenForRemove();
+    TakeKeysFirst();
+
+    for (const int8_t team : {MCRoomModel::Team1, MCRoomModel::Team2})
+    {
+        const size_t at = static_cast<size_t>(team - MCRoomModel::Team1);
+        OnChange(TechIds[at], [this, team](int choice)
+                 { PickTechBase(team, choice == ClanChoice ? MCRoomModel::Clan : MCRoomModel::InnerSphere); });
+        OnText(PointsIds[at], [this, team](const std::string& typed, bool /*enter*/) { TypePoints(team, typed); });
+    }
+
+    OnChatLine(SayId,
+               [this](const std::string& line)
+               {
+                   Rml::Element* to = _ToSwitch.get();
+                   Say(line, to != nullptr && MCRmlKit::Choice(*to) == TeamChoice && _CanTeamChat);
+               });
+}
+
+void MCRoomScreen::ListenForRemove()
+{
     // Port-only (Redux HD): the host's REMOVE on another player's card, by its right-click (Enter: OnKey).
     Listen(TeamsId, Rml::EventId::Mousedown,
            [this](Rml::Event& event)
@@ -373,22 +409,6 @@ void MCRoomScreen::OnLoaded(Rml::ElementDocument& document)
                    }
                }
            });
-    TakeKeysFirst();
-
-    for (const int8_t team : {MCRoomModel::Team1, MCRoomModel::Team2})
-    {
-        const size_t at = static_cast<size_t>(team - MCRoomModel::Team1);
-        OnChange(TechIds[at], [this, team](int choice)
-                 { PickTechBase(team, choice == ClanChoice ? MCRoomModel::Clan : MCRoomModel::InnerSphere); });
-        OnText(PointsIds[at], [this, team](const std::string& typed, bool /*enter*/) { TypePoints(team, typed); });
-    }
-
-    OnChatLine(SayId,
-               [this](const std::string& line)
-               {
-                   Rml::Element* to = _ToSwitch.get();
-                   Say(line, to != nullptr && MCRmlKit::Choice(*to) == TeamChoice && _CanTeamChat);
-               });
 }
 
 MCOptionalRef<Rml::Element> MCRoomScreen::FirstFocus(Rml::ElementDocument& document)
@@ -487,11 +507,23 @@ MCRoomClassic::MCFoot MCRoomScreen::ClassicFoot() const
 {
     // The update's line as release 12's room said it, in 1998's capitals, while nobody is waited for.
     const bool updateShows = GlobalLog() != nullptr && Room().StartWaits.empty() && MCLobbyUpdate::InRoom();
+    // Port-only: whom or what the room waits for, the shared line's words in capitals: the players away, the map's hold,
+    // MCO's waiting players, or (a co-op room's guest's) the host.
+    const std::string waits = !Room().StartWaits.empty() ? Room().StartWaits
+                              : !_Waits.empty()          ? Capitals(_Waits)
+                              : !_McoLine.empty()        ? Capitals(_McoLine)
+                              : _Coop.Shown() && !_Hosting && !_WaitName.empty()
+                                  ? Capitals(std::format(WaitingForFormat, _WaitName, _Coop.Model().WaitWhat()))
+                                  : std::string();
     return MCRoomClassic::MCFoot{.Hosting = _Hosting,
                                  .CanTeams = _CanTeams,
                                  .CanForces = _CanForces,
                                  .CanBegin = _LetsIn ? _CanLetIn : _CanBegin,
                                  .CanTeamChat = _CanTeamChat,
+                                 .LetsIn = _LetsIn,
+                                 .Waits = waits,
+                                 .Difficulty =
+                                     _Coop.Shown() ? std::optional(Capitals(_Coop.Model().Difficulty())) : std::nullopt,
                                  .Update = updateShows ? UpdateLineText() : std::string()};
 }
 
@@ -741,6 +773,7 @@ void MCRoomScreen::ShowTeams(const std::vector<MCRoomModel::MCPlayer>& players,
     for (const MCRoomModel::MCPlayer& player : players)
     {
         const std::string colour = MCChatView::ColourOf(player.Number);
+        const int number = static_cast<int>(&player - players.data()) + 1;
 
         if (player.Team == MCRoomModel::Team1 || player.Team == MCRoomModel::Team2)
         {
@@ -750,6 +783,7 @@ void MCRoomScreen::ShowTeams(const std::vector<MCRoomModel::MCPlayer>& players,
             {
                 team[static_cast<size_t>(player.Slot)] = MCSlot{.Open = false,
                                                                 .Id = static_cast<int>(player.Id),
+                                                                .Number = number,
                                                                 .Name = player.Name,
                                                                 .Colour = colour,
                                                                 .Host = player.Host,
@@ -760,6 +794,7 @@ void MCRoomScreen::ShowTeams(const std::vector<MCRoomModel::MCPlayer>& players,
         }
 
         pool.push_back(MCCard{.Id = static_cast<int>(player.Id),
+                              .Number = number,
                               .Name = player.Name,
                               .Colour = colour,
                               .Host = player.Host,

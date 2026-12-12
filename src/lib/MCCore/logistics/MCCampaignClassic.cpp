@@ -107,7 +107,6 @@ namespace
     constexpr int BriefingButton = 1;
 
     /// <summary>The match's chat window's frame along its bottom.</summary>
-    constexpr std::string_view ChatFrameArt = "art:logart/lsbdw04";
 
     constexpr std::string_view CoveredArt = "art:logart/lsbdf06";
 
@@ -251,14 +250,12 @@ template <typename T> void MCCampaignClassic::Keep(MCRmlModel& model, const char
     {
         // Drawn as it shows, as every list of a page left alone is: its padding and styles, hundreds of strings a list
         // each frame, aren't made again.
-        if (MCPainter::Shows(value, now))
+        if (!MCPainter::Finish(now, value))
         {
             return;
         }
 
         ++_ListsMade;
-        MCPainter::PadTo(now, value.size());
-        MCPainter::Style(now, value);
     }
 
     model.Keep(name, value, std::move(now));
@@ -1708,25 +1705,7 @@ void MCCampaignClassic::FollowChat(MCRmlModel& model)
         return;
     }
 
-    // The history laid out again for new lines (or a clear) or a new width: a new width's from its end, as release 12's
-    // set up anew.
-    const MCLogChat& chat = *logistics->Chat;
-    const int width = ChatHistoryWidth + _Extra;
-    const std::array<size_t, 3> from = {chat.LinesAdded, chat.Clears, static_cast<size_t>(width)};
-
-    if (_ChatFrom != from)
-    {
-        const bool fresh = !_ChatFrom.has_value() || (*_ChatFrom)[2] != from[2];
-        _ChatFrom = from;
-        _ChatRuns = MCClassicMatch::HistoryRuns(chat, width, 0);
-
-        if (fresh)
-        {
-            constexpr float End = 100.0f;
-            _ChatScroll.Show(MCClassicMatch::HistoryHeight(width), false);
-            _ChatScroll.SetScrollPos(End);
-        }
-    }
+    MCClassicMatch::FollowHistory(*logistics->Chat, ChatHistoryWidth + _Extra, _ChatFrom, _ChatRuns, _ChatScroll);
 
     // The box: the line in the document's box and whether it has the keys.
     const MCOptionalRef<Rml::ElementDocument> document = _Screen.Document();
@@ -1765,64 +1744,20 @@ void MCCampaignClassic::TakeAnswer()
 
 void MCCampaignClassic::PaintChat(MCPainter& painter) const
 {
-    using MCBox = MCClassicMatch::MCChatBox;
-    MCPainter window = painter.At(ChatLeft, ChatTop);
-    const int width = ChatWidth + _Extra;
-    const int frameTop = ChatHeight - ChatFrameHeight;
-
-    // Its frame along its bottom, cut at its edge.
-    MCPainter frame = window.Clipped(0, frameTop, width, ChatFrameHeight);
-
-    if (_Extra > 0)
-    {
-        frame.PictureWidened(0, frameTop, ChatFrameWidth, ChatFrameHeight, ChatFrameArt, _Extra, ChatFrameBand);
-    }
-    else
-    {
-        frame.Picture(0, frameTop, ChatFrameWidth, ChatFrameHeight, ChatFrameArt);
-    }
-
-    // The history in its pane, scrolled; each run cut at its line's strip.
-    const int historyWidth = ChatHistoryWidth + _Extra;
-    window.Fill(ChatInset, ChatInset, historyWidth, ChatPaneHeight, Black);
-    const int offset = _ChatScroll.Offset();
-    MCPainter view =
-        window.Clipped(ChatInset, ChatInset, historyWidth, ChatPaneHeight).At(ChatInset, ChatInset - offset);
-
-    for (const MCClassicMatch::MCHistoryRun& piece : _ChatRuns)
-    {
-        const MCSmuti::MCRun& run = piece.Run;
-
-        if (run.Y + piece.Shown <= offset || run.Y >= offset + ChatPaneHeight)
-        {
-            continue;
-        }
-
-        view.Clipped(run.X, run.Y, MCPainter::Uncut, piece.Shown).Text(run.X, run.Y, *run.Font, run.Text);
-    }
-
-    MCClassicParts::PaintColumn(window, ChatInset + historyWidth, ChatInset, ChatPaneHeight, _ChatScroll);
-
-    // The box: its black, TEAM (pressed in, lit under the mouse), the line's rows and the caret.
-    window.Fill(ChatInset, ChatHeight - ChatBoxUp, ChatPaneWidth + _Extra, MCClassicTokens::ChatBox::Height, Black);
+    // TEAM pressed in while the chat goes to the team, lit under the mouse.
     constexpr size_t Up = 0;
     constexpr size_t Lit = 1;
     constexpr size_t Pressed = 2;
-    painter.Picture(TeamZone.Left, TeamZone.Top, MCClassicTokens::ChatBox::TeamWidth,
-                    MCClassicTokens::ChatBox::TeamHeight,
-                    MCBox::TeamArt[_TeamChat  ? Pressed
-                                   : _TeamLit ? Lit
-                                              : Up]);
-
-    for (const MCBox::MCRow& row : _Box.Rows())
-    {
-        painter.Text(row.X, row.Y, *WhiteFont, row.Text);
-    }
-
-    if (_Box.CaretOn())
-    {
-        painter.Fill(_Box.CaretX(), _Box.CaretY(), CaretWidth, MCBox::CaretHeight(), CaretColour);
-    }
+    MCClassicMatch::PaintChatWindow(painter, {.Left = ChatLeft,
+                                              .Top = ChatTop,
+                                              .Height = ChatHeight,
+                                              .Extra = _Extra,
+                                              .Runs = _ChatRuns,
+                                              .Scroll = _ChatScroll,
+                                              .Box = _Box,
+                                              .Team = _TeamChat  ? Pressed
+                                                      : _TeamLit ? Lit
+                                                                 : Up});
 }
 
 void MCCampaignClassic::PaintLights(MCPainter& painter) const

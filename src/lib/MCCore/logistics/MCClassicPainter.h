@@ -194,6 +194,11 @@ public:
     /// only what moved.
     /// </summary>
     static void Style(std::vector<MCDrawn>& drawn, const std::vector<MCDrawn>& shown);
+    /// <summary>
+    /// <paramref name="drawn"/> (as painted) padded and styled to take the place of <paramref name="shown"/>; false, left
+    /// as it was, when it draws just what that one shows.
+    /// </summary>
+    static bool Finish(std::vector<MCDrawn>& drawn, const std::vector<MCDrawn>& shown);
 
 private:
     /// <summary>A box on the screen: its left, top, and the first column and row past it.</summary>

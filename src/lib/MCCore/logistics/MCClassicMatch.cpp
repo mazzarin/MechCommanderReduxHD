@@ -4,6 +4,7 @@
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
 #include "logistics/MCChatView.h"
+#include "logistics/MCClassicParts.h"
 #include "logistics/MCClassicTokens.h"
 #include "logistics/MCLogChat.h"
 #include "main/MCLogistics.h"
@@ -132,15 +133,10 @@ void MCClassicMatch::TypeAtEnd(Rml::Element& box)
         return;
     }
 
+    // Always put there: a value the game sets (a cleared RP box's 0) leaves RmlUi's caret before it, its selection saying
+    // otherwise.
     const int end = static_cast<int>(Rml::StringUtilities::LengthUTF8(input->GetValue()));
-    int start = 0;
-    int last = 0;
-    input->GetSelection(&start, &last, nullptr);
-
-    if (start != end || last != end)
-    {
-        input->SetSelectionRange(end, end);
-    }
+    input->SetSelectionRange(end, end);
 }
 
 void MCClassicMatch::MCChatBox::Place(int32_t left, int32_t top, int32_t extra)
@@ -275,4 +271,85 @@ void MCClassicMatch::MCChatBox::Layout()
     const std::vector<std::string_view> measured = Broken(_Typed, false);
     _CaretX = _Left + (measured.empty() ? (_TypedIn ? TextX : FirstCaretX) : font.Width(measured.back()) + TextX + 1);
     _CaretY = _Top + CaretTop + (measured.empty() ? 0 : static_cast<int32_t>(measured.size() - 1) * rowStep);
+}
+
+void MCClassicMatch::FollowHistory(const MCLogChat& chat, int32_t width, std::optional<std::array<size_t, 3>>& from,
+                                   std::vector<MCHistoryRun>& runs, MCClassicParts::MCScroll& scroll)
+{
+    const std::array<size_t, 3> now = {chat.LinesAdded, chat.Clears, static_cast<size_t>(width)};
+
+    if (from == now)
+    {
+        return;
+    }
+
+    const bool fresh = !from.has_value() || (*from)[2] != now[2];
+    from = now;
+    runs = HistoryRuns(chat, width, 0);
+
+    if (fresh)
+    {
+        constexpr float End = 100.0f;
+        scroll.Show(HistoryHeight(width), false);
+        scroll.SetScrollPos(End);
+    }
+}
+
+void MCClassicMatch::PaintChatWindow(MCPainter& painter, const MCChatWindow& chat)
+{
+    using namespace MCClassicTokens::Campaign;
+    MCPainter window = painter.At(chat.Left, chat.Top);
+    const int frameTop = chat.Height - ChatFrameHeight;
+    const int paneHeight = chat.Height - (ChatHeight - ChatPaneHeight);
+
+    // Its frame along its bottom, cut at its edge.
+    MCPainter frame = window.Clipped(0, frameTop, ChatWidth + chat.Extra, ChatFrameHeight);
+
+    if (chat.Extra > 0)
+    {
+        frame.PictureWidened(0, frameTop, ChatFrameWidth, ChatFrameHeight, ChatFrameArt, chat.Extra, ChatFrameBand);
+    }
+    else
+    {
+        frame.Picture(0, frameTop, ChatFrameWidth, ChatFrameHeight, ChatFrameArt);
+    }
+
+    // The history in its pane, scrolled; each run cut at its line's strip.
+    const int historyWidth = ChatHistoryWidth + chat.Extra;
+    window.Fill(ChatInset, ChatInset, historyWidth, paneHeight, Black);
+    const int offset = chat.Scroll.Offset();
+    MCPainter view = window.Clipped(ChatInset, ChatInset, historyWidth, paneHeight).At(ChatInset, ChatInset - offset);
+
+    for (const MCHistoryRun& piece : chat.Runs)
+    {
+        const MCSmuti::MCRun& run = piece.Run;
+
+        if (run.Y + piece.Shown <= offset || run.Y >= offset + paneHeight)
+        {
+            continue;
+        }
+
+        view.Clipped(run.X, run.Y, MCPainter::Uncut, piece.Shown).Text(run.X, run.Y, *run.Font, run.Text);
+    }
+
+    MCClassicParts::PaintColumn(window, ChatInset + historyWidth, ChatInset, paneHeight, chat.Scroll);
+
+    // The box: its black, TEAM, the line's rows and the caret.
+    const int boxTop = chat.Height - ChatBoxUp;
+    window.Fill(ChatInset, boxTop, ChatPaneWidth + chat.Extra, MCClassicTokens::ChatBox::Height, Black);
+
+    if (chat.Team.has_value())
+    {
+        window.Picture(ChatInset + TeamLeft, boxTop + TeamTop, TeamWidth, TeamHeight, MCChatBox::TeamArt[*chat.Team]);
+    }
+
+    for (const MCChatBox::MCRow& row : chat.Box.Rows())
+    {
+        painter.Text(row.X, row.Y, *WhiteFont, row.Text);
+    }
+
+    if (chat.Box.CaretOn())
+    {
+        painter.Fill(chat.Box.CaretX(), chat.Box.CaretY(), CaretWidth, MCChatBox::CaretHeight(), CaretColour);
+    }
 }

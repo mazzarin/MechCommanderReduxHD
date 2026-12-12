@@ -145,7 +145,7 @@ void MCMatchOptionsWindow::OnLoaded(Rml::ElementDocument& /*document*/)
 
                    if (std::from_chars(number.data(), number.data() + number.size(), row).ec == std::errc())
                    {
-                       Changed(row, choice);
+                       SetMatchOption(row, choice);
                    }
                });
 }
@@ -212,30 +212,18 @@ std::vector<int32_t> MCMatchOptionsWindow::RowsOf(MCTab tab)
 
 auto MCMatchOptionsWindow::RowNow(int32_t row) -> MCRowNow
 {
-    const std::span<const MCOptionRow> rows = MatchOptionRows();
-    const MCOptionRow& option = rows[static_cast<size_t>(row)];
-    const int value = option.Value.has_value() ? option.Value->get() : 0;
-    MCRowNow now{.Row = row, .HeldBy = MatchOptionHeldBy(row)};
+    MCMatchOptionNow option = MatchOptionNow(row);
+    MCRowNow now{.Row = row,
+                 .Offered = std::move(option.Offered),
+                 .Choice = option.Choice,
+                 .Value = MCRmlDialogs::AsSentence(option.Name),
+                 .HeldBy = MatchOptionHeldBy(row)};
 
-    // The choices the room plays (the 1998 list's: those it doesn't are skipped), and the value's word.
-    for (const MCOptionChoice& choice : option.Choices)
+    for (const std::string& name : option.Names)
     {
-        const std::string name = MCRmlDialogs::AsSentence(MCChoiceName(choice));
-
-        if (choice.Value == value)
-        {
-            now.Value = name;
-        }
-
-        if (choice.Offered == nullptr || choice.Offered())
-        {
-            now.Offered.push_back(choice.Value);
-            now.Words.push_back(name);
-        }
+        now.Words.push_back(MCRmlDialogs::AsSentence(name));
     }
 
-    const auto found = std::ranges::find(now.Offered, value);
-    now.Choice = found != now.Offered.end() ? static_cast<int32_t>(found - now.Offered.begin()) : -1;
     now.Stepper = now.Offered.size() > MostSwitchChoices;
     return now;
 }
@@ -440,52 +428,9 @@ void MCMatchOptionsWindow::Refresh()
     }
 }
 
-void MCMatchOptionsWindow::Changed(int32_t row, int32_t choice)
-{
-    if (!Hosting() || !PlaceOf(row).has_value() || !MatchOptionHeldBy(row).empty())
-    {
-        return;
-    }
-
-    ReadMatchOptions();
-    const MCRowNow now = RowNow(row);
-
-    if (choice < 0 || static_cast<size_t>(choice) >= now.Offered.size() || choice == now.Choice)
-    {
-        return;
-    }
-
-    // The 1998 list's change: the value set, then its change (sent to the guests as the list sends it).
-    const MCOptionRow& option = MatchOptionRows()[static_cast<size_t>(row)];
-    const int32_t value = now.Offered[static_cast<size_t>(choice)];
-    SDL_Log("MATCH OPTIONS: the host sets %.*s to %d", static_cast<int>(option.Label.size()), option.Label.data(),
-            value);
-
-    if (option.Value.has_value())
-    {
-        option.Value->get() = value;
-    }
-
-    if (option.Changed != nullptr)
-    {
-        option.Changed(value);
-    }
-}
-
 void MCMatchOptionsWindow::Step(int32_t row, int32_t steps)
 {
-    ReadMatchOptions();
-    const MCRowNow now = RowNow(row);
-    const auto count = static_cast<int32_t>(now.Offered.size());
-
-    if (count == 0)
-    {
-        return;
-    }
-
-    // A value none of the room's choices steps from the first, as the 1998 list's click.
-    const int32_t from = std::max(now.Choice, 0);
-    Changed(row, ((from + steps) % count + count) % count);
+    StepMatchOption(row, steps);
 }
 
 void MCMatchOptionsWindow::PressDone()

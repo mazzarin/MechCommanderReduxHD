@@ -101,8 +101,6 @@ private:
     void Build();
     /// <summary>The rows' values read again: the document's rows built again when their layout changed, else set.</summary>
     void Refresh();
-    /// <summary>A control's change (its row's index among the offered values), the 1998 list's change of its value.</summary>
-    static void Changed(int32_t row, int32_t choice);
     static bool Hosting();
 
     MCTab _Tab = MCTab::Forces;

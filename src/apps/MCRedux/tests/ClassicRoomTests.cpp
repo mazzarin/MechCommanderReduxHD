@@ -1,0 +1,778 @@
+#include "stdafx.h"
+#include "MCMenusPictures.h"
+#include "MCTest.h"
+#include "MCTestGuest.h"
+#include "RemadeScreens.h"
+#include "ScreenInput.h"
+#include "TestGame.h"
+#include "linkup/MCSessionManager.h"
+#include "logistics/MCChooseCampaignWindow.h"
+#include "logistics/MCChooseMapWindow.h"
+#include "logistics/MCClassicTokens.h"
+#include "logistics/MCCoopRoomView.h"
+#include "logistics/MCCoopSession.h"
+#include "logistics/MCLogChat.h"
+#include "logistics/MCMatchOptionRows.h"
+#include "logistics/MCMatchOptionsWindow.h"
+#include "logistics/MCRoomClassic.h"
+#include "logistics/MCRoomScreen.h"
+#include "main/MCGamePaths.h"
+#include "main/MCLogistics.h"
+#include "main/MCPrefs.h"
+#include "main/MCSystemConfig.h"
+#include "network/MCGameDataHash.h"
+#include "network/MCMatchFeatures.h"
+#include "network/MCMcoSeats.h"
+#include "network/MCMultiPlayer.h"
+#include "network/MCRoomEnd.h"
+#include "platform/MCDisplay.h"
+#include "platform/MCInput.h"
+#include "platform/MCPresenter.h"
+#include "sprite/MCHdArt.h"
+#include "ui/MCRmlClassic.h"
+#include "ui/MCRmlFlow.h"
+#include "ui/MCRmlLayer.h"
+
+#include <RmlUi/Core/Context.h>
+#include <RmlUi/Core/ElementDocument.h>
+
+#include <charconv>
+#include <filesystem>
+#include <functional>
+
+// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the room in its two skins, the remade one and 0.7.3's
+// (logistics/MCRoomClassic), over the one room they share (logistics/MCRoomScreen): the same actions by the mouse and
+// the keys do the same in both, 0.7.3's at every window size; and, with --classic-room-shots <folder>, its pictures.
+
+using MCClassicTokens::Room::OptionList::HeadingLeft;
+using MCTestGuest::Guest;
+using MCTestGuest::Host;
+using MCTestGuest::Settle;
+using MCTestGuest::SettleUntil;
+namespace Places = MCClassicTokens::Room;
+namespace OptionPlaces = MCClassicTokens::Room::OptionList;
+
+namespace
+{
+    constexpr std::string_view HostName = "Commander";
+    constexpr std::string_view GuestName = "Guest";
+    constexpr std::string_view RemadeAddress = "127.0.0.1:29131";
+    constexpr std::string_view ClassicAddress = "127.0.0.1:29132";
+    constexpr std::string_view CampaignAddress = "127.0.0.1:29133";
+    constexpr std::string_view CoopPort = "127.0.0.1:29134";
+    constexpr std::string_view ShotsAddress = "127.0.0.1:29135";
+    constexpr std::string_view GuestShotsPort = "29136";
+    constexpr int32_t Players = 6;
+    constexpr int32_t CampaignPlayers = 3;
+    constexpr float Frame = 1.0f / 15.0f;
+    constexpr int32_t DragFrames = 4;
+    /// <summary>How long the art's HD pictures are given to load before a shot.</summary>
+    constexpr uint32_t ArtWaitMs = 1500;
+    constexpr size_t MostDigits = 7;
+    constexpr int32_t TypedPoints = 5000;
+    constexpr std::string_view ChatLine = "hello there";
+    /// <summary>WEATHER's row of MATCH OPTIONS' (under its first heading, PLAY).</summary>
+    constexpr int32_t WeatherRow = 1;
+    constexpr std::string_view RemoveGuest = "Remove Guest from the game? They can't come back for 10 minutes.";
+    /// <summary>The campaign's mission the co-op rooms play, and its seats.</summary>
+    constexpr int32_t CoopMission = 5;
+    constexpr std::array<std::string_view, 3> CoopSeats = {"Fox", "Ironside", "Kestrel"};
+    constexpr size_t IronsideSeat = 1;
+    /// <summary>A key the campaign keeps no seat for.</summary>
+    constexpr size_t NewcomerKey = 7;
+
+    /// <summary>The windows the lobby is clicked through at: 4:3 at 1998's size and twice it, 16:9, 21:9, and a scale that
+    /// isn't whole.</summary>
+    constexpr std::array Windows = {std::pair{640, 480}, std::pair{1280, 960}, std::pair{1920, 1080},
+                                    std::pair{3440, 1440}, std::pair{1500, 1000}};
+
+    MCRoomModel& Room()
+    {
+        return GlobalLog()->Room;
+    }
+
+    MCRoomScreen& Screen()
+    {
+        REQUIRE(RoomScreenShown());
+        return *RoomScreen();
+    }
+
+    MCRoomClassic::MCSeen Classic()
+    {
+        const MCOptionalRef<MCRoomClassic> classic = Screen().Classic();
+        REQUIRE(classic.has_value());
+        return classic->get().Seen();
+    }
+
+    /// <summary>REMOVE's question as it stands open; empty with none.</summary>
+    std::string RemoveAsked()
+    {
+        const std::shared_ptr<MCQuestionWindow> question = MCRemadeTest::OnTop<MCQuestionWindow>();
+        return question != nullptr ? MCRemadeTest::Words(*question, "heading") : std::string();
+    }
+
+    Rml::Element& Find(const std::string& selector)
+    {
+        const MCOptionalRef<Rml::ElementDocument> document = Screen().Document();
+        REQUIRE(document.has_value());
+        Rml::Element* element = document->get().QuerySelector(selector);
+        REQUIRE(element != nullptr);
+        return *element;
+    }
+
+    /// <summary>The middle of a pixel of 0.7.3's room in the window's pixels, <paramref name="right"/>: of the part a wide
+    /// window moves right.</summary>
+    std::pair<float, float> At(int32_t x, int32_t y, bool right)
+    {
+        const Rml::Vector2i window = MCRmlFlow::Menus().Menus().Context().GetDimensions();
+        const int32_t wide = Classic().Wide;
+        const int32_t stageWidth = MCRmlClassic::ScreenWidth + wide;
+        const MCRmlClassic::MCView view = MCRmlClassic::ViewOf(window.x, window.y, stageWidth);
+        const double stageX = x + 0.5 + (right ? wide : 0);
+        return {static_cast<float>(view.X + stageX * view.Width / stageWidth),
+                static_cast<float>(view.Y + (y + 0.5) * view.Height / MCRmlClassic::ScreenHeight)};
+    }
+
+    struct MCSpot
+    {
+        int32_t X = 0;
+        int32_t Y = 0;
+        bool Right = false;
+    };
+
+    void Move(MCSpot spot)
+    {
+        const auto [x, y] = At(spot.X, spot.Y, spot.Right);
+        MCScreenInput::PixelMove(x, y, Frame);
+    }
+
+    void Click(MCSpot spot, uint8_t button = SDL_BUTTON_LEFT)
+    {
+        const auto [x, y] = At(spot.X, spot.Y, spot.Right);
+        MCScreenInput::PixelMove(x, y, Frame);
+        MCScreenInput::PixelButton(button, true, x, y, Frame);
+        MCScreenInput::PixelButton(button, false, x, y, Frame);
+        Settle();
+    }
+
+    void DragPixels(std::pair<float, float> from, std::pair<float, float> to)
+    {
+        MCScreenInput::PixelMove(from.first, from.second, Frame);
+        MCScreenInput::PixelButton(SDL_BUTTON_LEFT, true, from.first, from.second, Frame);
+
+        for (int32_t step = 1; step <= DragFrames; ++step)
+        {
+            const float share = static_cast<float>(step) / DragFrames;
+            MCScreenInput::PixelMove(from.first + (to.first - from.first) * share,
+                                     from.second + (to.second - from.second) * share, Frame);
+        }
+
+        MCScreenInput::PixelButton(SDL_BUTTON_LEFT, false, to.first, to.second, Frame);
+        Settle();
+    }
+
+    void Drag(MCSpot from, MCSpot to)
+    {
+        DragPixels(At(from.X, from.Y, from.Right), At(to.X, to.Y, to.Right));
+    }
+
+    std::pair<float, float> MiddleOf(Rml::Element& element)
+    {
+        const Rml::Vector2f at =
+            element.GetAbsoluteOffset(Rml::BoxArea::Border) + element.GetBox().GetSize(Rml::BoxArea::Border) / 2.0f;
+        return {at.x, at.y};
+    }
+
+    /// <summary>0.7.3's places: a name on no team, a team's place, MATCH OPTIONS' rows.</summary>
+    MCSpot PoolName(int32_t at)
+    {
+        constexpr int32_t In = 10;
+        return {Places::PoolNameLeft + In, Places::PoolNameTop + Places::PoolStep * at + In, false};
+    }
+
+    MCSpot TeamPlace(size_t team, int32_t slot)
+    {
+        constexpr int32_t In = 9;
+        return {Places::TeamPlaceLeft[team] + In, Places::TeamPlaceTop + Places::TeamPlaceStep * slot + In, true};
+    }
+
+    MCSpot OptionRow(int32_t shown)
+    {
+        constexpr int32_t In = 5;
+        return {OptionPlaces::Left + HeadingLeft + In,
+                OptionPlaces::Top + OptionPlaces::RowsTop + shown * OptionPlaces::RowHeight + In, false};
+    }
+
+    MCSpot ChatTab()
+    {
+        return {Places::TabZoneLeft + Places::TabZoneWidth / 2, Places::TabZoneTop + Places::TabZoneHeight / 2, true};
+    }
+
+    MCSpot OptionsTab()
+    {
+        return {Places::TabZoneLeft + Places::TabZoneWidth / 2, Places::TabBehindTop + Places::TabBehindHeight / 2,
+                true};
+    }
+
+    MCSpot ChatKeys()
+    {
+        constexpr int32_t In = 40;
+        return {Places::BoxLeft + In, Places::BoxTop + MCClassicTokens::ChatBox::Height / 2, false};
+    }
+
+    MCSpot Points(size_t team)
+    {
+        constexpr int32_t In = 30;
+        return {Places::PointsLeft[team] + In, Places::PointsFillTop + Places::PointsFillHeight / 2, true};
+    }
+
+    int8_t TeamOf(uint32_t id)
+    {
+        const std::vector<MCRoomModel::MCPlayer> players = Room().Players();
+        const auto found = std::ranges::find(players, id, &MCRoomModel::MCPlayer::Id);
+        REQUIRE(found != players.end());
+        return found->Team;
+    }
+
+    int32_t OptionChoice(int32_t row)
+    {
+        ReadMatchOptions();
+        return MatchOptionNow(row).Choice;
+    }
+
+    /// <summary>Whether the chat's newest lines have <paramref name="text"/>.</summary>
+    bool Said(std::string_view text)
+    {
+        const std::vector<std::string> chat = Screen().Seen().Chat;
+        return std::ranges::any_of(chat, [text](const std::string& line) { return line.ends_with(text); });
+    }
+
+    /// <summary>
+    /// The room's actions, each done in the skin shown (the remade room's by its elements, 0.7.3's at its places), with
+    /// what they leave in the room the same.
+    /// </summary>
+    void DoRoomActions(uint32_t host, uint32_t guest, bool classic)
+    {
+        MCRoomScreen& room = Screen();
+        const auto act = [classic](const std::function<void()>& remade, const std::function<void()>& its)
+        {
+            classic ? its() : remade();
+            Settle();
+        };
+
+        // The host on team 1, back to the players on no team, and on it again; then the guest on team 2.
+        const auto card = [](uint32_t id) { return std::format("[data-remove=\"{}\"]", id); };
+        const auto hostTo1 = [&]
+        {
+            act([&] { MCTestGuest::RealClickOn(Find("#pool .person.me .button")); },
+                [&] { Drag(PoolName(0), TeamPlace(0, 0)); });
+        };
+
+        hostTo1();
+        CHECK_EQ(TeamOf(host), MCRoomModel::Team1);
+        act([&] { DragPixels(MiddleOf(Find(".in-team.me .name")), MiddleOf(Find("#pool .pool-head"))); },
+            [&] { Drag(TeamPlace(0, 0), PoolName(3)); });
+        CHECK_EQ(TeamOf(host), MCRoomModel::NoTeam);
+        hostTo1();
+        act([&] { MCTestGuest::RealClickOn(Find(card(guest) + " .button:last-child")); },
+            [&] { Drag(PoolName(0), TeamPlace(1, 0)); });
+        CHECK_EQ(TeamOf(guest), MCRoomModel::Team2);
+
+        // Team 1's tech base and points, typed.
+        for (const int8_t tech : {MCRoomModel::Clan, MCRoomModel::InnerSphere})
+        {
+            const bool clan = tech == MCRoomModel::Clan;
+            constexpr int32_t In = 8;
+            act([&] { MCTestGuest::RealClickOn(*Find("#tech1").GetChild(clan ? 1 : 0)); },
+                [&]
+                {
+                    Click({(clan ? Places::TechClanLeft : Places::TechIsLeft)[0] + In,
+                           Places::TechTop + Places::TechHeight / 2, true});
+                });
+            CHECK_EQ(Room().TechBase(MCRoomModel::Team1), tech);
+        }
+
+        act([&] { MCTestGuest::RealClickOn(Find("#points1")); },
+            [&]
+            {
+                Click(Points(0));
+                MCScreenInput::RealKey(SDL_SCANCODE_END);
+
+                for (size_t digit = 0; digit < MostDigits; ++digit)
+                {
+                    MCScreenInput::RealKey(SDL_SCANCODE_BACKSPACE);
+                            Find("#c-points1").IsPseudoClassSet("focus"));
+                }
+            });
+
+        if (classic)
+        {
+        }
+
+        MCTestGuest::RealType(std::to_string(TypedPoints));
+
+        if (classic)
+        {
+        }
+
+        Settle();
+        CHECK_EQ(Room().Points(MCRoomModel::Team1), TypedPoints);
+
+        // The chat, its box clicked with the keys still in the points' box.
+        const std::string line = std::format("{} {}", ChatLine, SDL_GetTicksNS());
+        act([&] { MCTestGuest::RealClickOn(Find("#say")); }, [&] { Click(ChatKeys()); });
+        MCTestGuest::RealType(line);
+        MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+        Settle();
+        CHECK_EQ(Room().Points(MCRoomModel::Team1), TypedPoints);
+        CHECK(Said(line));
+
+        // MATCH OPTIONS' WEATHER a choice on and back.
+        const int32_t weather = OptionChoice(WeatherRow);
+        act(
+            [&]
+            {
+                MCTestGuest::RealClickOn(Find("#view-options"));
+                Settle();
+                MatchOptionsWindow()->ShowTab(MCMatchOptionsWindow::MCTab::Play);
+                MCMatchOptionsWindow::Step(WeatherRow, 1);
+            },
+            [&]
+            {
+                Click(OptionsTab());
+                Click(OptionRow(WeatherRow));
+            });
+        CHECK_EQ(OptionChoice(WeatherRow), weather + 1);
+        act(
+            [&]
+            {
+                MCMatchOptionsWindow::Step(WeatherRow, -1);
+                MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+            },
+            [&]
+            {
+                Click(OptionRow(WeatherRow), SDL_BUTTON_RIGHT);
+                Click(ChatTab());
+            });
+        CHECK_EQ(OptionChoice(WeatherRow), weather);
+
+        // CHOOSE MAP over the room, and REMOVE's question on the guest, each left by Escape.
+        act([&] { MCTestGuest::RealClickOn(Find("#choose-map")); },
+            [&] { Click({Places::LoadMapLeft + Places::LoadMapWidth / 2, Places::LoadMapTop + 8, true}); });
+        CHECK(ChooseMapWindowShown());
+        MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+        Settle();
+        CHECK(!ChooseMapWindowShown());
+        act([&] { MCTestGuest::RealClickOn(Find(card(guest)), SDL_BUTTON_RIGHT); },
+            [&] { Click(TeamPlace(1, 0), SDL_BUTTON_RIGHT); });
+        CHECK_EQ(RemoveAsked(), std::string(RemoveGuest));
+        MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+        Settle();
+        CHECK_EQ(RemoveAsked(), std::string());
+    }
+
+    /// <summary>A guest whose game has all this one's rules, in the room at <paramref name="address"/>.</summary>
+    std::unique_ptr<Guest> JoinRoom(std::string_view address, std::string_view name)
+    {
+        MCSessionManager& manager = *MultiPlayer()->SessionManager;
+        auto guest = std::make_unique<Guest>(std::string(name), MCMatchRule::Supported);
+        guest->SayItHas(MCMatchFeature::Supported);
+
+        if (MCCoopSession::Current().has_value())
+        {
+            guest->AnswerFiles(MCMissionDataHash(Room().MissionFile));
+        }
+
+        REQUIRE(guest->Join(*manager.DirectPlay, address));
+        REQUIRE(SettleUntil([&guest] { return MCTestGuest::RoomShows(guest->Id()); }));
+        REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, guest->Id()));
+        guest->SendRules(manager.MyPlayerID, MCMatchRule::Supported, MCMatchFeature::Supported);
+        Settle();
+        return guest;
+    }
+
+    void HostRoom(std::string_view address, bool classic, int32_t players = Players)
+    {
+        GClassicRoom = classic;
+        MCTestGame::BootOptions.MenusStyle = classic ? MCInterfaceStyle::Classic : MCInterfaceStyle::Modern;
+        REQUIRE(MCTestGame::StartLogistics());
+        MCTestGuest::OpenLan();
+        REQUIRE(MultiPlayer() != nullptr);
+        MultiPlayer()->SessionManager->ConnectTcp(address);
+        MCTestGuest::HostOnLan(HostName, "Test game", players);
+        Settle();
+        REQUIRE(MultiPlayer()->SessionManager->DirectPlay != nullptr);
+        REQUIRE(RoomScreenShown());
+        REQUIRE_EQ(Screen().Classic().has_value(), classic);
+    }
+
+    void SetWindow(int32_t width, int32_t height)
+    {
+        REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), width, height));
+        Settle();
+    }
+
+    /// <summary>What only 0.7.3's room has: its lists, scroll bars, spinners, tabs, TEAM and lights, by the mouse.</summary>
+    void ClickClassicOwn()
+    {
+        // The lists and the points are read as the model has them.
+        const int32_t points = Room().Points(MCRoomModel::Team1);
+        constexpr int32_t Step = 1000;
+        constexpr int32_t In = 3;
+        Click({Places::SpinLeft[0] + In, Places::SpinUpTop + In, true});
+        CHECK_EQ(Room().Points(MCRoomModel::Team1), points + Step);
+        Click({Places::SpinLeft[0] + In, Places::SpinDownTop + In, true});
+        CHECK_EQ(Room().Points(MCRoomModel::Team1), points);
+
+        // TEAM in and out; the light names its player on the ticker.
+        const MCSpot team{Places::BoxLeft + MCClassicTokens::ChatBox::TeamLeft + In, Places::BoxTop + In, false};
+        const bool toTeam = Classic().TeamChat;
+        Click(team);
+        CHECK_EQ(Classic().TeamChat, !toTeam);
+        Click(team);
+        CHECK_EQ(Classic().TeamChat, toTeam);
+        Move({MCClassicTokens::Lights::LightsLeft + In, In, true});
+        Settle();
+        CHECK_EQ(Classic().Ticker, std::string(HostName));
+
+        // The chat's scroll bar: its up arrow, the wheel over the history.
+        const int32_t end = Classic().ChatOffset;
+        const int32_t barX = OptionPlaces::Left + Places::ScrollLeft + In;
+        Click({barX, OptionPlaces::Top + Places::HistoryTop + In, true});
+                MCRmlFlow::Menus().Menus().Context().GetHoverElement()->GetAddress().c_str());
+                // A wide room may show the whole chat, nothing of it to scroll.
+                CHECK((Classic().ChatOffset < end || end == 0));
+                Move({OptionPlaces::Left + Places::HistoryLeft + In, OptionPlaces::Top + Places::HistoryTop + In,
+                      false});
+                MCScreenInput::RealWheel(-Players);
+                Settle();
+                CHECK_EQ(Classic().ChatOffset, end);
+
+                // MATCH OPTIONS: every option a choice on by a press and back by the right button, the wheel bringing each up.
+                Click(OptionsTab());
+                REQUIRE(Classic().OptionsFront);
+                const auto rows = static_cast<int32_t>(MatchOptionRows().size());
+
+                for (int32_t row = 0; row < rows; ++row)
+                {
+                    if (MatchOptionRows()[static_cast<size_t>(row)].IsHeading())
+                    {
+                        continue;
+                    }
+
+                    Move(OptionRow(0));
+
+                    while (Classic().FirstOption + OptionPlaces::VisibleRows <= row)
+                    {
+                        const int32_t first = Classic().FirstOption;
+                        MCScreenInput::RealWheel(-1);
+                        Settle();
+                        REQUIRE_EQ(Classic().FirstOption, first + 1);
+                    }
+
+                    const MCTest::Scope option(std::string(MatchOptionRows()[static_cast<size_t>(row)].Label));
+                    const MCSpot spot = OptionRow(row - Classic().FirstOption);
+                    const int32_t choice = OptionChoice(row);
+                    const auto count = static_cast<int32_t>(MatchOptionNow(row).Offered.size());
+                    Click(spot);
+                    CHECK_EQ(OptionChoice(row), (choice + 1) % count);
+                    Click(spot, SDL_BUTTON_RIGHT);
+                    CHECK_EQ(OptionChoice(row), choice);
+                }
+
+                // Its thumb dragged to the top and the foot, and its track pressed over and under it.
+                const int32_t most = Classic().OptionSlots - OptionPlaces::VisibleRows;
+                REQUIRE(most > 0);
+                CHECK_EQ(Classic().FirstOption, most);
+                const int32_t trackX = OptionPlaces::Left + OptionPlaces::ScrollBarLeft + In;
+                const int32_t trackTop = OptionPlaces::Top + OptionPlaces::RowsTop;
+                const int32_t trackFoot = trackTop + OptionPlaces::TrackHeight;
+                constexpr int32_t FarOff = 100;
+                Drag({trackX, trackFoot - In, true}, {trackX, trackTop - FarOff / 2, true});
+                CHECK_EQ(Classic().FirstOption, 0);
+                Drag({trackX, trackTop + In, true}, {trackX, trackFoot + FarOff, true});
+                CHECK_EQ(Classic().FirstOption, most);
+                Click({trackX, trackTop + In, true});
+                CHECK_EQ(Classic().FirstOption, std::max(most - OptionPlaces::VisibleRows, 0));
+                Click({trackX, trackFoot - In, true});
+                CHECK_EQ(Classic().FirstOption, most);
+                MCScreenInput::RealWheel(rows);
+                Settle();
+                CHECK_EQ(Classic().FirstOption, 0);
+                Click(ChatTab());
+                CHECK(!Classic().OptionsFront);
+    }
+
+    std::optional<std::filesystem::path> ShotsFolder()
+    {
+        const std::optional<std::string_view> folder = MCTest::Option("classic-room-shots");
+        return folder.has_value() ? std::optional(std::filesystem::path(*folder)) : std::nullopt;
+    }
+
+    /// <summary>The lobby as it stands, at 4:3, 16:9 and 21:9, when --classic-room-shots asks.</summary>
+    void ShootAtEachShape(std::string_view name)
+    {
+        const std::optional<std::filesystem::path> folder = ShotsFolder();
+
+        if (!folder.has_value())
+        {
+            return;
+        }
+
+        std::filesystem::create_directories(*folder);
+
+        for (const auto& [shape, width, height] :
+             {std::tuple{"4x3", 1280, 960}, std::tuple{"16x9", 1920, 1080}, std::tuple{"21x9", 2580, 1080}})
+        {
+            SetWindow(width, height);
+            MCScreenInput::PixelMove(0.0f, 0.0f, Frame);
+            SDL_Delay(ArtWaitMs);
+            Settle();
+            CHECK(MCTestGame::SaveWholeWindow(*folder / std::format("{} {}.png", name, shape)));
+        }
+    }
+
+    /// <summary>With --hd-pack, its HD art, as the pictures are judged.</summary>
+    void AttachArt()
+    {
+        if (const std::optional<std::string_view> pack = MCTest::Option("hd-pack"); pack.has_value())
+        {
+            GHdArt = 1;
+            MCHdArt::SetPackFolder(std::filesystem::absolute(std::filesystem::path(*pack)));
+            GlobalLog()->AttachHdArt();
+            MCRmlFlow::Menus();
+        }
+    }
+}
+
+/// <summary>Port-only (SPEC-menus.md's INTERFACE STYLE): the room's actions in the remade skin, as 0.7.3's next do them.</summary>
+TEST_CASE_ISOLATED("game: the room's actions by the mouse and keys leave the room the same, the remade skin's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    HostRoom(RemadeAddress, false);
+    const std::unique_ptr<Guest> guest = JoinRoom(RemadeAddress, GuestName);
+    DoRoomActions(MultiPlayer()->SessionManager->MyPlayerID, guest->Id(), false);
+}
+
+/// <summary>
+/// Port-only (CLASSIC): 0.7.3's room at every window size: the actions the remade skin's test does, and all it has of its
+/// own (its spinners, TEAM, lights, both scroll bars, every match option stepped both ways), then EXIT MULTIPLAYER.
+/// </summary>
+TEST_CASE_ISOLATED("game: the room's actions by the mouse and keys leave the room the same, CLASSIC's at every window")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    HostRoom(ClassicAddress, true);
+    const std::unique_ptr<Guest> guest = JoinRoom(ClassicAddress, GuestName);
+    const uint32_t host = MultiPlayer()->SessionManager->MyPlayerID;
+
+    for (const auto& [width, height] : Windows)
+    {
+        const MCTest::Scope window(std::format("{}x{}", width, height));
+        SetWindow(width, height);
+        CHECK_EQ(Classic().Wide, MCRmlClassic::FillingWidth(width, height) - MCRmlClassic::ScreenWidth);
+
+        for (const uint32_t player : {host, guest->Id()})
+        {
+            Screen().Drop(player, MCRoomModel::NoTeam, 0);
+        }
+
+        Settle();
+        DoRoomActions(host, guest->Id(), true);
+        ClickClassicOwn();
+    }
+
+    constexpr int32_t In = 60;
+    Click({MCClassicTokens::Campaign::ButtonLeft + In,
+           MCClassicTokens::Campaign::ButtonTop + MCClassicTokens::Campaign::ButtonStep + 8, false});
+    CHECK(SettleUntil([] { return !RoomScreenShown(); }));
+}
+
+/// <summary>
+/// Port-only (CLASSIC): what 0.7.3 never had, in its room: CHOOSE CAMPAIGN for a room of three, MCO's players waiting in
+/// the PLAYER LIST with REMOVE, LET IN in BEGIN PLANNING's place.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's room offers CHOOSE CAMPAIGN, and lists MCO's waiting players with LET IN")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    HostRoom(CampaignAddress, true, CampaignPlayers);
+    AttachArt();
+    ShootAtEachShape("2 choose campaign");
+    REQUIRE(Find("#choose-campaign").IsVisible(true));
+    SetWindow(Windows[2].first, Windows[2].second);
+    constexpr int32_t ChooseTop = 227;
+    Click({Places::LoadMapLeft + Places::LoadMapWidth / 2, ChooseTop, true});
+    REQUIRE(ChooseCampaignWindowShown());
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    Settle();
+    CHECK(!ChooseCampaignWindowShown());
+
+    MCMcoSeats::SetWaitingForTests(
+        std::vector{MCMcoSeats::MCWaiting{.Name = "Clanner", .Ready = true, .ClientId = "seat-1"}});
+    Settle();
+    CHECK(Find(".name.waiting").IsVisible(true));
+    CHECK(Find("#let-in").IsVisible(true));
+    CHECK(!Find("#begin").IsVisible(true));
+    ShootAtEachShape("3 waiting on mco");
+    SetWindow(Windows[0].first, Windows[0].second);
+    Click(PoolName(1), SDL_BUTTON_RIGHT);
+    CHECK_EQ(RemoveAsked(), std::string("Remove Clanner from the game? They can't come back for 10 minutes."));
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    MCMcoSeats::SetWaitingForTests({});
+    Settle();
+}
+
+/// <summary>
+/// Port-only (CLASSIC; the workspace's SPEC-coop.md, "Joining"): a co-op campaign's room in 0.7.3's: SEATS over the
+/// teams' place and the players not in a seat in the PLAYER LIST, from the model the remade room's are; the host's
+/// buttons on both seat and move them, at every window size.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's co-op room seats and moves its players by the host's buttons at every window")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    GClassicRoom = true;
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    REQUIRE(MCTestGame::StartLogistics([&saves] { saves.emplace(); }));
+    const std::string copy = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, CoopSeats, CoopMission);
+    MCTestGuest::OpenLan();
+    MCTestGuest::HostFromLan(CoopPort, CoopSeats[0], "Saturday campaign", CampaignPlayers);
+    REQUIRE(SettleUntil(MCTestGuest::InRoom));
+    REQUIRE(MCCoopSession::HostInRoom(MCSaves::StartFileOf(MCSaves::MCCampaign::Original), copy));
+    AttachArt();
+    const auto join = [](std::string_view name, size_t key)
+    {
+        std::unique_ptr<Guest> guest = JoinRoom(CoopPort, name);
+        guest->AskSeat(MultiPlayer()->SessionManager->MyPlayerID, MCTestGuest::CoopSecretFor(key));
+        REQUIRE(SettleUntil([&guest] { return MCCoopSession::Current()->get().Asked(guest->Id()); }));
+        Settle();
+        return guest;
+    };
+
+    const std::unique_ptr<Guest> ironside = join(CoopSeats[IronsideSeat], IronsideSeat);
+    const std::unique_ptr<Guest> talon = join("Talon", NewcomerKey);
+    const MCCoopRoomView::MCSeen seen = Screen().Coop().Seen();
+    REQUIRE(seen.Shown);
+    REQUIRE_EQ(seen.Seats.size(), CoopSeats.size());
+    REQUIRE_EQ(seen.Waiting.size(), size_t{1});
+    CHECK(Find("#seats").IsVisible(true));
+    ShootAtEachShape("4 co-op host");
+
+    // Fox and Ironside change seats by the first seat's button (its right one SEAT 3 when that's open too), and back.
+    const auto seatOf = [](uint32_t player) { return MCCoopSession::Current()->get().Campaign.SeatOf(player); };
+
+    for (const auto& [width, height] : Windows)
+    {
+        const MCTest::Scope window(std::format("{}x{}", width, height));
+        SetWindow(width, height);
+        // Ironside's row's leftmost button (SEAT 1 of 1 and 3), in from the panel's right edge.
+        constexpr int32_t ButtonIn = 80;
+        constexpr int32_t RowMiddle = 20;
+        const MCSpot button{Places::SeatsLeft + Places::SeatsWidth - ButtonIn,
+                            Places::SeatsTop + Places::SeatsHead + Places::SeatsRow + RowMiddle, true};
+        Click(button);
+        CHECK_EQ(seatOf(ironside->Id()), std::optional(size_t{0}));
+        Click(button);
+        CHECK_EQ(seatOf(ironside->Id()), std::optional(IronsideSeat));
+    }
+
+    // Talon into Kestrel's, by the button on the PLAYER LIST.
+    SetWindow(Windows[2].first, Windows[2].second);
+    constexpr int32_t ListRight = Places::PoolNameLeft + Places::PlayerNameWidth;
+    Click({ListRight + Classic().Wide - 8, Places::PoolNameTop + 8, false});
+    CHECK_EQ(seatOf(talon->Id()), std::optional(CoopSeats.size() - 1));
+    ShootAtEachShape("5 co-op seated");
+    Click(OptionsTab());
+    ShootAtEachShape("6 co-op options");
+}
+
+/// <summary>Scratch (classic-room-wide): --classic-room-shots &lt;folder&gt;: a match's room and its MATCH OPTIONS.</summary>
+TEST_CASE_ISOLATED("tool: --classic-room-shots shoots CLASSIC's room at 4:3, 16:9 and 21:9")
+{
+    if (!ShotsFolder().has_value() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+    HostRoom(ShotsAddress, true);
+    const std::unique_ptr<Guest> ann = JoinRoom(ShotsAddress, "Ann");
+    const std::unique_ptr<Guest> bob = JoinRoom(ShotsAddress, "Bob");
+    AttachArt();
+    Screen().PressJoin(MultiPlayer()->SessionManager->MyPlayerID, MCRoomModel::Team1);
+    Screen().PressJoin(ann->Id(), MCRoomModel::Team2);
+    constexpr std::string_view ShotMission = "ARENA";
+    const uint32_t held = MCMissionDataHash(GamePath(SavePath, ShotMission, ".mpk"));
+    ann->AnswerFiles(held);
+    bob->AnswerFiles(held);
+    Room().ChooseMission(std::string(ShotMission));
+    Settle();
+    MCRoomScreen::Say("Ready when you are.", false);
+    Settle();
+    ShootAtEachShape("1 match host");
+    Click(OptionsTab());
+    ShootAtEachShape("7 match options");
+    Click(ChatTab());
+
+    // The match over, the host's REMATCH: its room again, the guests' places kept.
+    const std::shared_ptr<MCFidpSession> firstRoom = MultiPlayer()->SessionManager->CurrentSession();
+    MCRoomEnd::MatchStarts();
+    MCRoomEnd::Rematch();
+    REQUIRE(SettleUntil([&] { return !ann->RoomEnds().empty() && !bob->RoomEnds().empty(); }));
+    ann->Leave();
+    bob->Leave();
+    REQUIRE(SettleUntil([&firstRoom]
+                        { return RoomScreenShown() && MultiPlayer()->SessionManager->CurrentSession() != firstRoom; }));
+    Settle();
+    ShootAtEachShape("8 rematch host");
+}
+
+/// <summary>Port-only (CLASSIC): a guest's room, its host's map and teams set, with --classic-room-shots.</summary>
+TEST_CASE_ISOLATED("tool: --classic-room-shots shoots a guest's CLASSIC room at 4:3, 16:9 and 21:9")
+{
+    if (!ShotsFolder().has_value() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+    GClassicRoom = true;
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    Host bob;
+    REQUIRE(bob.Open(GuestShotsPort, "Bob", "Steel Rain"));
+    MCTestGuest::JoinFromLan(GuestShotsPort, "Ann");
+    const uint32_t ann = MultiPlayer()->SessionManager->MyPlayerID;
+    bob.SendNumbers(ann, {bob.Id(), ann});
+    REQUIRE(SettleUntil([&bob] { return MultiPlayer()->SessionManager->ServerID == bob.Id() && RoomScreenShown(); }));
+    AttachArt();
+    bob.SendLoadMission(ann, GamePath(SavePath, "ARENA", ".mpk"));
+    bob.SendJoinTeam(ann, bob.Id(), MCRoomModel::Team1, 0);
+    bob.SendJoinTeam(ann, ann, MCRoomModel::Team2, 0);
+    REQUIRE(SettleUntil([ann] { return Room().LoadedMission == "ARENA" && Room().Team2Players[0] == ann; }));
+    GlobalLog()->Chat->ProcessChatString(bob.Id(), "Evening all.", ChatToAll);
+    Settle();
+    ShootAtEachShape("9 match guest");
+    Click(OptionsTab());
+    ShootAtEachShape("10 match options guest");
+}
