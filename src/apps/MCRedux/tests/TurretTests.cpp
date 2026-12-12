@@ -1,5 +1,8 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "MCTestGuest.h"
+#include "TestGame.h"
+#include "ai/MCMoveGeometry.h"
 #include "fakes/MCMemoryFileSource.h"
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
@@ -8,9 +11,17 @@
 #include "object/MCBattleMech.h"
 #include "object/MCElemental.h"
 #include "object/MCGroundVehicle.h"
+#include "object/MCMasterComponent.h"
+#include "object/MCLaser.h"
+#include "object/MCObjectSystem.h"
+#include "object/MCProjectileLaser.h"
+#include "object/MCBullet.h"
 #include "object/MCTurret.h"
 #include "object/MCTurretType.h"
+#include "object/MCWeaponFireChunk.h"
 #include "network/MCMatchFeatures.h"
+#include "network/MCMultiPlayer.h"
+#include "engine/MCByteFlag.h"
 #include "terrain/MCTerrain.h"
 #include "platform/MCUtf8Path.h"
 
@@ -59,6 +70,71 @@ namespace
         return std::string("FITini\n[TurretData]\nul DmgLevel = 40\nf AttackRadius = 300.0\nf MaxTurretYawRate = 45.0\n"
                            "l WeaponType = 12\nl PilotSkill = 10\n") +
                std::string(extra) + std::string(ObjectTypeBlock);
+    }
+
+    /// <summary>The booted mission's first turret whose weapon isn't a missile launcher, or none.</summary>
+    std::shared_ptr<MCTurret> GunTurret()
+    {
+        for (const std::shared_ptr<MCObjectList>& list : ObjectList()->Lists())
+        {
+            for (const std::shared_ptr<MCBaseObject>& object : *list)
+            {
+                const auto turret = std::dynamic_pointer_cast<MCTurret>(object);
+
+                if (turret != nullptr && turret->Destroyed == 0 &&
+                    MasterComponentList[turret->TypeAs<MCTurretType>().WeaponType].Form !=
+                        MCComponentForm::WeaponMissile)
+                {
+                    return turret;
+                }
+            }
+        }
+
+        return nullptr;
+    }
+
+    /// <summary>The point the weapon effect <paramref name="shot"/> flies to.</summary>
+    std::optional<MCVector3D> LandingOf(const std::shared_ptr<MCBaseObject>& shot)
+    {
+        if (const auto bolt = std::dynamic_pointer_cast<MCProjectileLaser>(shot); bolt != nullptr)
+        {
+            return bolt->TargetPosition;
+        }
+
+        if (const auto beam = std::dynamic_pointer_cast<MCLaser>(shot); beam != nullptr)
+        {
+            return beam->TargetPosition;
+        }
+
+        const auto bullet = std::dynamic_pointer_cast<MCBullet>(shot);
+        return bullet != nullptr ? bullet->TargetPosition : std::nullopt;
+    }
+
+    /// <summary>Every shot in the air now.</summary>
+    std::vector<std::shared_ptr<MCBaseObject>> ShotsInTheAir()
+    {
+        std::vector<std::shared_ptr<MCBaseObject>> shots;
+
+        for (const std::shared_ptr<MCBaseObject>& shot : *WeaponList())
+        {
+            shots.push_back(shot);
+        }
+
+        return shots;
+    }
+
+    /// <summary>Where the one shot in the air that isn't among <paramref name="before"/> flies to.</summary>
+    std::optional<MCVector3D> NewLanding(const std::vector<std::shared_ptr<MCBaseObject>>& before)
+    {
+        for (const std::shared_ptr<MCBaseObject>& shot : ShotsInTheAir())
+        {
+            if (!std::ranges::contains(before, shot))
+            {
+                return LandingOf(shot);
+            }
+        }
+
+        return std::nullopt;
     }
 }
 
@@ -261,4 +337,92 @@ TEST_CASE("turret: one on the Renegades' side targets both teams' units")
     CHECK(LockObject(turret->Target) == nullptr);
     type->HandleCollision(*turret, *innerSphere);
     CHECK(LockObject(turret->Target) == innerSphere);
+}
+
+/// <summary>
+/// A turret's shot that misses lands by its target on the other players' games as on the host's, a laser's or cannon's
+/// and a missile volley's: the point the host sends is its own shot's (OB-012), and a guest's shot flies to that cell,
+/// at the ground's height there (OB-286). The original sent a laser's or cannon's point before moving it to the target,
+/// so a guest saw every such miss fly off to the middle of the map, and replayed no missed volley at all.
+/// </summary>
+TEST_CASE_ISOLATED("game: a host's turret's missed shot lands by its target on a guest's game too (OB-012, OB-286)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t TargetPart = 0x200;
+    constexpr float TargetOff = 200.0f;
+    constexpr int32_t NeverHits = -1000;
+    // The scatter's reach: up to 50 on the host; a guest's adds its own, up to 10, round the middle of the sent cell.
+    constexpr float HostReach = 51.0f;
+    constexpr float GuestExtra = 11.0f;
+    constexpr float HeightSlack = 0.01f;
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCTurret> turret = GunTurret();
+    REQUIRE(turret != nullptr);
+    const auto target = std::dynamic_pointer_cast<MCMover>(ObjectList()->FindObjectFromPart(TargetPart));
+    REQUIRE(target != nullptr);
+    MCVector3D place = turret->GetPosition();
+    place.X += TargetOff;
+    target->SetPosition(place);
+    turret->SetAlignment(-1);
+    Terrain()->ClanVisibleBits->ResetAll(true);
+    auto& type = turret->TypeAs<MCTurretType>();
+    type.PilotSkill = NeverHits;
+    const auto launcher = std::ranges::find_if(
+        MasterComponentList, [](const MCMasterComponent& part)
+        { return part.Form == MCComponentForm::WeaponMissile && (part.WeaponFlags & 1) == 0 && part.NumMissiles > 0; });
+    REQUIRE(launcher != MasterComponentList.end());
+    const auto missiles = static_cast<int32_t>(std::distance(MasterComponentList.begin(), launcher));
+    const std::shared_ptr<MCMultiPlayer> game = MCTestGuest::HostMatch("29174", "BOB", "TURRETMISS", 2);
+
+    for (const int32_t weapon : {type.WeaponType, missiles})
+    {
+        type.WeaponType = weapon;
+        turret->ClearWeaponFireChunks(0);
+        std::vector<std::shared_ptr<MCBaseObject>> before = ShotsInTheAir();
+        turret->FireWeapon(target);
+        const std::optional<MCVector3D> hosts = NewLanding(before);
+        REQUIRE(hosts.has_value());
+        CHECK(std::abs(hosts->X - place.X) <= HostReach);
+        CHECK(std::abs(hosts->Y - place.Y) <= HostReach);
+
+        // The point sent is the host's shot's.
+        REQUIRE_EQ(turret->WeaponFireChunks[0].size(), 1u);
+        MCWeaponFireChunk sent;
+        sent.Init();
+        sent.Data = turret->WeaponFireChunks[0].front();
+        sent.Unpack(*turret);
+        int32_t cellR = 0;
+        int32_t cellC = 0;
+        WorldCoordToMapCell(*hosts, cellR, cellC);
+        CHECK_EQ(int32_t{sent.TargetCell[0]}, cellR);
+        CHECK_EQ(int32_t{sent.TargetCell[1]}, cellC);
+
+        // A guest's game replays it there, on the ground.
+        game->IsServer = 0;
+        before = ShotsInTheAir();
+        turret->WeaponFireChunks[1] = {sent.Data};
+        turret->UpdateWeaponFireChunks(1);
+        game->IsServer = 1;
+        const std::optional<MCVector3D> guests = NewLanding(before);
+        CHECK(guests.has_value());
+
+        if (!guests.has_value())
+        {
+            continue;
+        }
+
+        const float reach = static_cast<float>(MetersPerCell()) + GuestExtra;
+        CHECK(std::abs(guests->X - hosts->X) <= reach);
+        CHECK(std::abs(guests->Y - hosts->Y) <= reach);
+        const float halfSide = WorldUnitsMapSide * 0.5f;
+        MCVector3D middle;
+        middle.X = (static_cast<float>(sent.TargetCell[1]) + 0.5f) * MetersPerCell() - halfSide;
+        middle.Y = halfSide - (static_cast<float>(sent.TargetCell[0]) + 0.5f) * MetersPerCell();
+        CHECK(std::abs(guests->Z - GameMap().GetTerrainElevation(middle)) <= HeightSlack);
+    }
 }

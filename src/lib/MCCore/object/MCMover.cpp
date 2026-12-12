@@ -9,6 +9,7 @@
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "mission/MCCoopIds.h"
+#include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCContactSystem.h"
 #include "object/MCForces.h"
@@ -1783,4 +1784,40 @@ auto MCMover::SetSelected(int32_t newSelected) -> void
 
     Selected = newSelected;
     DeselectTime = 0.0f;
+}
+
+auto MCMover::EnemyMineSide() const -> int32_t
+{
+    if (Alignment == MCRenegadesAlignment)
+    {
+        return RenegadesMineSide;
+    }
+
+    return Alignment == -1 ? 1 : -1;
+}
+
+auto MCMover::OnEnemyMine(const MCScenarioMap& map) -> bool
+{
+    const auto mineOf = [this, &map](int32_t side)
+    {
+        const auto at = ObjPosition.lock();
+        return (side == 1 ? map.GetInnerSphereMine(at->TileR, at->TileC, at->CellR, at->CellC)
+                          : map.GetClanMine(at->TileR, at->TileC, at->CellR, at->CellC)) != 0;
+    };
+
+    if (Alignment != MCRenegadesAlignment)
+    {
+        return mineOf(EnemyMineSide());
+    }
+
+    for (const int32_t side : {-1, 1})
+    {
+        if (mineOf(side))
+        {
+            RenegadesMineSide = side;
+            return true;
+        }
+    }
+
+    return false;
 }

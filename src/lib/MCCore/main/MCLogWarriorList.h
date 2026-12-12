@@ -52,9 +52,14 @@ public:
     /// <returns>0, or -1 past the end.</returns>
     int32_t RemoveWarriorAtIndex(int32_t index);
 
-    /// <summary>Deletes the warrior whose id is <paramref name="id"/> (compared as a byte, as the original's was passed).</summary>
-    /// <returns>0, or -1 when there is none.</returns>
-    int32_t RemoveWarrior(uint8_t id);
+    /// <summary>
+    /// Deletes <paramref name="warrior"/> itself, as a list of mechs does its own. OB-098 (fixed): the original deleted
+    /// the first warrior whose id was the low byte of this one's, so one numbered past 255 stayed and another could go in
+    /// his place. Ids never start again while the logistics is up, and a co-op order's seat read back gives its pilots
+    /// new ones.
+    /// </summary>
+    /// <returns>0, or -1 when he isn't in the list.</returns>
+    int32_t RemoveWarrior(const MCLogWarrior& warrior);
 
     int32_t GetWarriorCount() const { return static_cast<int32_t>(Warriors.size()); }
 

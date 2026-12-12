@@ -18,20 +18,23 @@
 #pick { flex: 0 0 212dp; box-sizing: border-box; padding-left: var(--s-12); border-left: var(--line) var(--c-rule); display: flex; flex-direction: column; }
 #pick > .column { flex: 1 1 0; }
 #pick > .column > * { flex: 0 0 auto; }
-.c-when { flex: 0 0 56dp; }
-.c-rp { flex: 0 0 52dp; }
-.c-saved { flex: 0 0 92dp; }
+/* The facts' columns as wide as their widest ("Before", 888,888, "Yesterday 20:48") and the 8 between two columns, that
+   the cell before keeps: the rest is MISSION's. */
+#saves .c-when, #saves .c-rp, #saves .c-saved, #saves .c-removed { padding-left: 0; }
+.c-when { flex: 0 0 44dp; }
+.c-rp { flex: 0 0 53dp; }
+.c-saved { flex: 0 0 89dp; }
 /* Port-only (SPEC-campaigns.md): a removed campaign's save, REMOVED across its facts' columns. */
-.c-removed { flex: 0 0 200dp; }
+.c-removed { flex: 0 0 186dp; }
 /* Port-only (SPEC-menus.md, "LOAD GAME"): the campaigns with saves at the saves' left, a line each (a long name on two,
    whole), the page narrower beside them. Left and Right are the screen's in either list (MCSavesScreen::OnKey), not
    RmlUi's moves to whatever row is nearest. */
-#choices { flex: 0 0 220dp; }
+#choices { flex: 0 0 190dp; }
 #choices > * { flex: 0 0 auto; }
 #choices > .scroll-box { flex: 1 1 0; }
 #choices .list-row { height: auto; min-height: 16dp; white-space: normal; }
 #choices .list-row .cell.grow { white-space: normal; word-break: break-word; }
-#body.choosing #pick { flex: 0 0 196dp; }
+#body.choosing #pick { flex: 0 0 176dp; }
 #body.choosing .list-row { nav-left: none; nav-right: none; }
 
 /* A row's mission in white, the rest grey; the picked row's all white. A mission or name too long for its column
@@ -60,8 +63,8 @@
 @media (max-aspect-ratio: 3/2) {
     #pick { flex: 0 0 176dp; }
     #choices { flex: 0 0 160dp; }
-    #body.choosing #pick { flex: 0 0 176dp; }
     #body.choosing #saves .c-rp, #body.choosing #saves .c-saved { display: none; }
+    #body.choosing #saves .c-when, #body.choosing #saves .c-removed { flex: 0 0 53dp; }
 }
 
 /* A window over the screen (DELETE's question, an overwrite's, a message): the question as its title, what it means

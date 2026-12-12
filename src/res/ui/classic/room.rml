@@ -24,7 +24,6 @@
         <div class="fill" style="left: var(--k-room-pool-left)px; top: var(--k-room-pool-well-top)px; height: var(--k-room-pool-well-height)px; background-color: var(--k-black);" data-style-width="(var(--k-room-pool-width) + c_wide) + 'px'"></div>
         <div class="fill" data-for="card, n : pool" data-if="!coop" style="left: var(--k-room-pool-left)px; height: var(--k-room-pool-height)px; background-color: var(--k-room-pool-bar);" data-style-width="(var(--k-room-pool-width) + c_wide) + 'px'" data-style-top="(var(--k-room-pool-top) + var(--k-room-pool-step) * n) + 'px'"></div>
         <div class="fill" data-for="wait, n : waiting" data-if="!coop" style="left: var(--k-room-pool-left)px; height: var(--k-room-pool-height)px; background-color: var(--k-room-pool-bar);" data-style-width="(var(--k-room-pool-width) + c_wide) + 'px'" data-style-top="(var(--k-room-pool-top) + var(--k-room-pool-step) * (pool.size + n)) + 'px'"></div>
-        <div class="fill" data-for="wait, n : coop_waiting" data-if="coop" style="left: var(--k-room-pool-left)px; height: var(--k-room-pool-height)px; background-color: var(--k-room-pool-bar);" data-style-width="(var(--k-room-pool-width) + c_wide) + 'px'" data-style-top="(var(--k-room-pool-top) + var(--k-room-pool-step) * n) + 'px'"></div>
 
         <!-- The map's box, its picture stretched over it (a co-op mission's briefing map as the shared room has it). -->
         <div class="right" data-style-left="c_wide + 'px'">
@@ -44,7 +43,7 @@
         </div>
 
         <div class="right" data-style-left="c_wide + 'px'">
-        <div class="at clip t10" style="left: var(--k-room-info-left)px; top: var(--k-room-info-top)px; width: 126px; height: var(--k-letters-10)px;"><div class="text t10 white10" data-if="!coop">{{c_mission}}</div><div class="text t10 white10" data-if="coop">{{coop_title}}</div></div>
+        <div class="at clip t10" style="left: var(--k-room-info-left)px; top: var(--k-room-info-top)px; width: var(--k-add-mission-width)px; height: var(--k-letters-10)px;"><div class="text t10 white10" data-if="!coop">{{c_mission}}</div><div class="text t10 white10" data-if="coop">{{coop_title}}</div></div>
         <div class="text t10 white10" data-if="!coop" style="left: var(--k-room-info-left)px; top: var(--k-room-info-map-top)px;">{{c_map}}</div>
         <div class="text t10 white10" data-if="!coop" style="left: var(--k-room-info-time-left)px; top: var(--k-room-info-top)px;">{{c_time}}</div>
 
@@ -142,13 +141,14 @@
         <div class="at clip name waiting" data-for="wait, n : waiting" data-if="!coop" data-class-removable="hosting &amp;&amp; !wait.away" data-attr-data-remove-name="wait.name" data-attr-data-remove-seat="wait.seat" data-event-mouseover="c_remove_help(hosting &amp;&amp; !wait.away ? 1 : 0)" data-event-mouseout="c_remove_help(0)" style="left: var(--k-room-pool-name-left)px;" data-style-width="(var(--k-room-name-width) + c_wide) + 'px'" data-style-top="(var(--k-room-pool-name-top) + var(--k-room-pool-step) * (pool.size + n)) + 'px'">
             <div class="text t12 open">{{wait.name}}</div><div class="note">{{wait.mark}}</div>
         </div>
-        <div class="at clip name" data-for="wait, n : coop_waiting" data-if="coop" data-class-removable="wait.removable" data-attr-data-remove="wait.player" data-event-mouseover="c_remove_help(wait.removable ? 1 : 0)" data-event-mouseout="c_remove_help(0)" style="left: var(--k-room-pool-name-left)px;" data-style-width="(var(--k-room-name-width) + c_wide) + 'px'" data-style-top="(var(--k-room-pool-name-top) + var(--k-room-pool-step) * n) + 'px'">
-            <div class="text t12 white12">{{wait.name}}</div>
-            <div class="seat-side">
-                <div class="mark" data-if="wait.to1 || wait.to2 || wait.to3">SEAT</div>
-                <div class="button plate" data-if="wait.to1" data-event-click="coop_seat(wait.player, 1)">1</div>
-                <div class="button plate" data-if="wait.to2" data-event-click="coop_seat(wait.player, 2)">2</div>
-                <div class="button plate" data-if="wait.to3" data-event-click="coop_seat(wait.player, 3)">3</div>
+        <div class="at" id="coop-waits" data-if="coop" data-style-width="(var(--k-room-pool-left) + var(--k-room-pool-width) - var(--k-room-pool-name-left) + c_wide) + 'px'">
+            <div class="coop-wait" data-for="wait, n : coop_waiting" data-class-removable="wait.removable" data-attr-data-remove="wait.player" data-event-mouseover="c_remove_help(wait.removable ? 1 : 0)" data-event-mouseout="c_remove_help(0)">
+                <div class="wait-name"><div class="wait-bar"></div><div class="text t12 white12">{{wait.name}}</div></div>
+                <div class="wait-seats">
+                    <div class="button plate" data-if="wait.to1" data-event-click="coop_seat(wait.player, 1)">{{wait.word1 | to_upper}}</div>
+                    <div class="button plate" data-if="wait.to2" data-event-click="coop_seat(wait.player, 2)">{{wait.word2 | to_upper}}</div>
+                    <div class="button plate" data-if="wait.to3" data-event-click="coop_seat(wait.player, 3)">{{wait.word3 | to_upper}}</div>
+                </div>
             </div>
         </div>
         <div class="right" data-style-left="c_wide + 'px'">

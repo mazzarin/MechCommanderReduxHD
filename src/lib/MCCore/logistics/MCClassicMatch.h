@@ -8,6 +8,7 @@
 #include "logistics/MCClassicParts.h"
 #include "logistics/MCSmuti.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <string>
@@ -33,10 +34,16 @@ namespace MCClassicMatch
     /// <summary>Release 12's chat history picture: as many rows of its width as its 100000 bytes hold.</summary>
     inline constexpr int32_t HistoryBytes = 100000;
 
-    /// <summary>The history picture's rows at <paramref name="width"/> pixels across.</summary>
+    /// <summary>Release 12's width of a match's history, the widest it was.</summary>
+    inline constexpr int32_t HistoryMostWidth = 171;
+
+    /// <summary>
+    /// The history picture's rows at <paramref name="width"/> pixels across; on a wide window (port-only) as many as at
+    /// release 12's width, or a short history would stand off the window's foot.
+    /// </summary>
     constexpr int32_t HistoryHeight(int32_t width)
     {
-        return HistoryBytes / width;
+        return HistoryBytes / std::min(width, HistoryMostWidth);
     }
 
     /// <summary>A piece of the history's text in its picture (its top 0): the formatter's run, its rows shown.</summary>

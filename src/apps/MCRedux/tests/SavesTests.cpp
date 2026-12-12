@@ -37,6 +37,7 @@
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/ElementUtilities.h>
 #include <RmlUi/Core/Input.h>
 
 #include <condition_variable>
@@ -1414,9 +1415,9 @@ TEST_CASE_ISOLATED("game: LOAD GAME, its DELETE question and SAVE GAME draw the 
     };
 
     constexpr std::array<MCDrawn, 3> Drawn = {{
-        {"load", {0x12e87b52, 0x2c6fffdd, 0x85c673d7}},
-        {"delete", {0x090fcfa8, 0x654677f2, 0x7da38d1e}},
-        {"save", {0x0d8cc87b, 0x5717db2e, 0x3aa2134d}},
+        {"load", {0xe7d6137a, 0x124f1bb4, 0xc91f9a2a}},
+        {"delete", {0xa91afe51, 0x1046af5c, 0x9dd9de08}},
+        {"save", {0x4819931e, 0xef46e623, 0xd2cdd33c}},
     }};
 
     const auto drawEach = [&display](const MCDrawn& drawn)
@@ -1523,6 +1524,165 @@ TEST_CASE_ISOLATED("game: LOAD GAME and SAVE GAME lay out and read at every wind
     REQUIRE(MCScreenFlow::Open(MCMenuScreens::Save()));
     RunWhileChanging();
     screen.Pick(0);
+    check("save");
+}
+
+namespace
+{
+    /// <summary>The longest words of the missions' names, 1998's and the fan campaigns', as their briefings write them.</summary>
+    constexpr std::array<std::string_view, 12> LongestMissionWords = {
+        "REINFORCEMENTS", "ADMINISTRATION", "QUARTERMASTER", "RE-EDUCATION", "HEADQUARTERS",   "DIVERSIONARY",
+        "TRANSMISSION",   "INTERDICTION",   "COMMANDERS",    "EXTERMINATE",  "reinforcements", "headquarters"};
+
+    /// <summary>The room <paramref name="element"/> has for its text, and <paramref name="text"/>'s width in its letters.</summary>
+    std::pair<float, float> RoomFor(Rml::Element& element, std::string_view text)
+    {
+        return {element.GetBox().GetSize(Rml::BoxArea::Content).x,
+                static_cast<float>(Rml::ElementUtilities::GetStringWidth(&element, std::string(text)))};
+    }
+
+    /// <summary>The first element under <paramref name="parent"/> of class <paramref name="name"/> shown; none.</summary>
+    MCOptionalRef<Rml::Element> ShownOf(Rml::Element& parent, const char* name)
+    {
+        Rml::ElementList found;
+        parent.GetElementsByClassName(found, name);
+        const auto shown =
+            std::ranges::find_if(found, [](const Rml::Element* element) { return element->IsVisible(true); });
+        return shown != found.end() ? MCOptionalRef<Rml::Element>(**shown) : std::nullopt;
+    }
+}
+
+/// <summary>
+/// The saves' columns hold what they can show whole (you, 11 Dec, of "Masakar / i" under MISSION: "little sloppy"): at
+/// every window the players' reports name, a list long enough for its rail, MISSION takes the missions' longest word and
+/// SAVED, RP and DATE their widest, on LOAD GAME (the campaigns beside it) and on SAVE GAME; on a wide window a mission
+/// of three words and the longest campaign's name keep to a line. A removed
+/// campaign's save has REMOVED in line with SAVED, its mission's words whole too.
+/// </summary>
+TEST_CASE_ISOLATED("game: the saves' columns hold their longest words whole at every window the players' reports name")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // More saves than the list shows at once.
+    constexpr int32_t Saves = 24;
+    constexpr std::string_view OneLine = "Interdict Clan supplies";
+    constexpr std::string_view LongestCampaign = "Darkest Hours: Expansion Campaign";
+    constexpr std::string_view LongestCampaignWord = "MechCommander";
+    constexpr float WideShape = 1.5f;
+    constexpr float HalfPixel = 0.5f;
+    constexpr MCMenusPictures::MCWindowSize WideWindow{1920, 1080};
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    NewCampaign();
+    RunWhileChanging();
+
+    for (int32_t save = 0; save < Saves; save++)
+    {
+        REQUIRE_EQ(MCLogistics::SaveCampaign(std::format("Save {}", save)), 0);
+    }
+
+    MCMenuScreens::LeaveCampaign();
+    RunWhileChanging();
+
+    const auto check = [&](std::string_view what)
+    {
+        MCRmlMenus& menus = MCRmlMenus::Running()->get();
+        const MCSavesScreen& screen = MCSavesMenu::Screen()->get();
+
+        // The second row as a removed campaign's save shows: REMOVED in its facts' place (a wide window shows them all).
+        menus.SetWindow(WideWindow.Width, WideWindow.Height);
+        menus.Frame();
+        menus.Frame();
+        Rml::Element& removed = *MCTestGuest::RowsOf(screen).at(1);
+        const MCOptionalRef<Rml::Element> when = ShownOf(removed, "c-when");
+        const MCOptionalRef<Rml::Element> points = ShownOf(removed, "c-rp");
+        const MCOptionalRef<Rml::Element> date = ShownOf(removed, "c-saved");
+        REQUIRE(when.has_value() && points.has_value() && date.has_value());
+        when->get().SetClassNames("cell c-removed");
+        points->get().SetProperty("display", "none");
+        date->get().SetProperty("display", "none");
+
+        for (const MCMenusPictures::MCWindowSize& window : MCMenusPictures::PlayersWindows)
+        {
+            menus.SetWindow(window.Width, window.Height);
+            menus.Frame();
+            menus.Frame();
+            const float unit = MCRmlMenus::MenusUnit(window.Width, window.Height);
+            const std::string where = std::format("{} {}x{}: ", what, window.Width, window.Height);
+            Rml::Element& saves = *MCTestGuest::RowsOf(screen).front();
+            std::string cut;
+            const auto holdsIn = [&](Rml::Element& row, const char* column, std::string_view text)
+            {
+                const MCOptionalRef<Rml::Element> cell = ShownOf(row, column);
+
+                if (!cell.has_value())
+                {
+                    return;
+                }
+
+                if (const auto [room, width] = RoomFor(cell->get(), text); width > room)
+                {
+                    cut += std::format("{} has {:.0f} units for '{}', {:.0f} wide; ", column, room / unit, text,
+                                       width / unit);
+                }
+            };
+
+            const auto holds = [&](const char* column, std::string_view text) { holdsIn(saves, column, text); };
+            const bool wide = static_cast<float>(window.Width) > WideShape * static_cast<float>(window.Height);
+
+            for (const std::string_view word : LongestMissionWords)
+            {
+                holds("grow", word);
+                holdsIn(removed, "grow", word);
+            }
+
+            holdsIn(removed, "c-removed", "Removed");
+            const float line = ShownOf(saves, "c-when")->get().GetAbsoluteLeft();
+            CHECK(std::abs(when->get().GetAbsoluteLeft() - line) < HalfPixel);
+
+            for (Rml::Element* campaign : MCTestGuest::RowsOf(screen, "choice-list"))
+            {
+                holdsIn(*campaign, "grow", wide ? LongestCampaign : LongestCampaignWord);
+            }
+
+            if (wide)
+            {
+                holds("grow", OneLine);
+            }
+
+            for (const std::string_view when : {"Before", "After", "Named"})
+            {
+                holds("c-when", when);
+            }
+
+            for (const std::string_view date : {"Yesterday 20:48", "28 Nov 20:48", "28 Nov 2026"})
+            {
+                holds("c-saved", date);
+            }
+
+            holds("c-rp", "888,888");
+            CHECK_EQ(where + cut, where);
+        }
+
+        // The row as it was, for the screen's next showing.
+        when->get().SetClassNames("cell c-when");
+        points->get().RemoveProperty("display");
+        date->get().RemoveProperty("display");
+    };
+
+    REQUIRE(MCScreenFlow::Open(MCMenuScreens::Load()));
+    RunWhileChanging();
+    REQUIRE(MCSavesMenu::Screen().has_value());
+    REQUIRE_EQ(MCSavesMenu::Screen()->get().Rows().size(), static_cast<size_t>(Saves));
+    check("load");
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    RunWhileChanging();
+    REQUIRE(MCScreenFlow::Open(MCMenuScreens::Save()));
+    RunWhileChanging();
     check("save");
 }
 

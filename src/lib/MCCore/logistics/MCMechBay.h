@@ -30,12 +30,14 @@ namespace MCMechBay
     /// </summary>
     inline constexpr int32_t ForceUnits = 0xf;
 
-    /// <summary>A repair knob.</summary>
+    /// <summary>
+    /// A repair knob. A co-op guest's order names it by its number (MCCoopOp::MoveKnob): never reused or renumbered.
+    /// </summary>
     enum class MCKnob : uint8_t
     {
-        Armor,
-        Internal,
-        Engine
+        Armor = 0,
+        Internal = 1,
+        Engine = 2
     };
 
     /// <summary>The knobs' track: the original's 61 pixels (a knob's position), empty to whole.</summary>

@@ -3,7 +3,6 @@
 #include "engine/MCFont.h"
 #include "gui/MCGuiPort.h"
 #include "iface/MCBattleModel.h"
-#include "iface/MCClassicWords.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCTacticalInterface.h"
 #include "main/MCMissionGlobals.h"
@@ -47,13 +46,7 @@ auto MCVideoWindow::Draw() -> void
     LineFont()->Scaled = false;
     LineFont()->Scale = 1.0f;
     FillBox(1, 1, static_cast<int16_t>(Width() - 2), 0xb, 0x10);
-
-    // Port-only (Redux HD): in CLASSIC, in the menus' letters (MCClassicWords).
-    if (!MCClassicWords::Take(CallsignColor, star->Callsign, GlobalX() + CallsignX, GlobalY() + CallsignY))
-    {
-        LineFont()->Print(CallsignX, CallsignY, star->Callsign, CallsignColor, DisplayPort->Frame());
-    }
-
+    LineFont()->Print(CallsignX, CallsignY, star->Callsign, CallsignColor, DisplayPort->Frame());
     LineFont()->Scale = 2.0f;
     LineFont()->Scaled = true;
 }

@@ -231,13 +231,14 @@ void MCRoomClassic::Bind(MCRmlModel& model)
                     PressTech(static_cast<int8_t>(argument(arguments, 0)),
                               argument(arguments, 1) != 0 ? MCRoomModel::Clan : MCRoomModel::InnerSphere);
                 });
-    model.Event("c_team_chat", [this](const Rml::VariantList&) { Set("c_team_chat", _TeamChat, !_TeamChat); });
+    model.Event("c_team_chat",
+                [this](const Rml::VariantList&) { Set("c_team_chat", _TeamChat, _CanTeamChat && !_TeamChat); });
     model.Event("c_leave", [this](const Rml::VariantList&) { _Screen.PressLeave(); });
     model.Event("c_load_map", [this](const Rml::VariantList&) { _Screen.PressChooseMap(); });
     model.Event("c_begin",
                 [this](const Rml::VariantList&)
                 {
-                    if (Room().LetsIn())
+                    if (_LetsIn)
                     {
                         _Screen.PressLetIn();
                         return;
@@ -334,7 +335,7 @@ void MCRoomClassic::TypedPoints(int8_t team, const std::string& typed) const
 void MCRoomClassic::Said(const std::string& line) const
 {
     // TEAM's button pressed in, a player on a team says it to the team (release 12's MCLogChatInput).
-    MCRoomScreen::Say(line, _TeamChat && _CanTeamChat);
+    MCRoomScreen::Say(line, _TeamChat);
 }
 
 void MCRoomClassic::OnShow()
@@ -611,15 +612,16 @@ void MCRoomClassic::ShowChat(MCRmlModel& model)
         _ChatSeen = chat->LinesAdded;
     }
 
+    // TEAM's button comes back out for a player no longer on a team, whose lines go to all.
+    Keep(model, "c_team_chat", _TeamChat, _TeamChat && _CanTeamChat);
     Keep(model, "c_chat_blink", _ChatBlink,
          _OptionsFront && chat->LinesAdded > _ChatSeen && (MCPort::Milliseconds() / BlinkMs) % 2 == 0);
 }
 
 void MCRoomClassic::ShowFoot(MCRmlModel& model, const MCFoot& foot)
 {
-    Keep(model, "c_load_map_on", _LoadMapOn, foot.Hosting);
-    Keep(model, "c_begin_on", _BeginOn, foot.Hosting && foot.CanBegin);
-
+    Keep(model, "c_load_map_on", _LoadMapOn, foot.CanTeams);
+    Keep(model, "c_begin_on", _BeginOn, foot.CanBegin);
     Keep(model, "c_lets_in", _LetsIn, foot.LetsIn);
 
     // Whom the start waits for, centred in its box, over as many lines as it takes (release 12 cut it at the box's

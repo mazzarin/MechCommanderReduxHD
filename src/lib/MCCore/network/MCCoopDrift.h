@@ -43,16 +43,17 @@ inline constexpr size_t MCCoopMaxLocations = 16;
 
 /// <summary>
 /// Port-only (Redux HD): what a train car's place (MCCoopUnitState::Place) holds, in order: its position's three
-/// coordinates, its train's speed and the speed the train drives toward.
+/// coordinates, its train's speed and the speed the train drives toward. Sent in that order: never reused or renumbered
+/// (MCCoopOp).
 /// </summary>
 enum class MCCoopPlace : uint8_t
 {
-    X,
-    Y,
-    Z,
-    Speed,
-    DesiredSpeed,
-    Count,
+    X = 0,
+    Y = 1,
+    Z = 2,
+    Speed = 3,
+    DesiredSpeed = 4,
+    Count = 5,
 };
 
 /// <summary>Port-only (Redux HD): the most values a unit's place carries (a train car's MCCoopPlace::Count).</summary>
@@ -73,14 +74,15 @@ inline constexpr uint8_t MCCoopCarWrecked = 2;
 
 /// <summary>
 /// Port-only (Redux HD): a unit's status as co-op's digest compares it: its steps between (starting up, shutting down)
-/// taken as where they lead, as two games a moment apart may be.
+/// taken as where they lead, as two games a moment apart may be. Sent as its number: never reused or renumbered
+/// (MCCoopOp).
 /// </summary>
 enum class MCCoopStatus : uint8_t
 {
-    Running,
-    ShutDown,
-    Disabled,
-    Destroyed,
+    Running = 0,
+    ShutDown = 1,
+    Disabled = 2,
+    Destroyed = 3,
 };
 
 /// <summary>Port-only (Redux HD): a unit's state as co-op's digest covers it and its resend carries it.</summary>

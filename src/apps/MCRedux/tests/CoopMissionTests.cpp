@@ -3,17 +3,24 @@
 #include "MCTestGuest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "fakes/MCManualClock.h"
+#include "gui/MCGuiGlobals.h"
+#include "gui/MCGuiSystem.h"
+#include "gui/MCGuiTimerManager.h"
 #include "iface/MCBattleModel.h"
 #include "iface/MCInterfaceTypes.h"
 #include "iface/MCTacticalInterface.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopSession.h"
+#include "logistics/MCMissionLogisticsBridge.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCCoopMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
+#include "object/MCBattleMech.h"
 #include "object/MCMover.h"
 #include "platform/MCInput.h"
 #include "terrain/MCMinimap.h"
@@ -184,6 +191,104 @@ TEST_CASE_ISOLATED("game: a co-op host's pause is refused until every game has l
     MCSetMatchFeaturesInForce(0);
     CHECK(!MCCoopMission::CanPause());
     CHECK(!MCCoopMission::CanMark());
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and marks"): while the host has a co-op
+/// mission paused, its script's timers (settimer, the wall clock's) stand still and go on after with the time they had
+/// left; an ordinary timer runs on, and in single player's pause a script's does too, as 1998's. Red before: the script's
+/// timer ran out in the pause.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host's pause stops the mission script's timers, single player's doesn't")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view HostName = "BOB";
+    constexpr int32_t Places = 2;
+    // A script's timers' ids are 7 to 14 (settimer); one no script has, for the ordinary timer.
+    constexpr int16_t ScriptTimer = 14;
+    constexpr int16_t OtherTimer = 99;
+    constexpr int32_t OtherEvent = MCScriptTimerEvent + 1;
+    constexpr uint32_t Lasts = 400;
+    constexpr uint32_t Pause = 1000;
+    constexpr uint32_t FrameLasts = 50;
+    StartMissionOne(MCInterfaceStyle::Classic);
+    const std::shared_ptr<MCMultiPlayer> game = MCTestGuest::HostMatch("29471", HostName, "COOPTIMERS", Places);
+    REQUIRE(game != nullptr);
+    MCGuiTimerManager& timers = *GuiSystem().TimerManager;
+    const auto start = [&timers](int16_t id, int32_t event)
+    { timers.AddTimer(GuiSystem().weak_from_this(), id, Lasts, event, 0, false); };
+    const auto runs = [&timers](int16_t id) { return timers.GetTimer(GuiSystem(), id) != nullptr; };
+    const auto left = [&timers](int16_t id)
+    {
+        const std::shared_ptr<MCGuiTimer> timer = timers.GetTimer(GuiSystem(), id);
+        return timer != nullptr ? static_cast<int32_t>(timer->LastTime + timer->Interval - MCPort::Milliseconds()) : 0;
+    };
+
+    // The timers' frames for a while of the wall clock (no frame of the game runs with the session up).
+    auto& clock = dynamic_cast<MCManualClock&>(MCGameContext::Current().Clock());
+    const auto play = [&](uint32_t lasts)
+    {
+        for (uint32_t played = 0; played < lasts; played += FrameLasts)
+        {
+            clock.Advance(static_cast<uint64_t>(FrameLasts) * SDL_NS_PER_MS);
+            timers.RunTimers();
+        }
+    };
+
+    MCSetMatchFeaturesInForce(MCMatchFeature::Coop);
+    start(ScriptTimer, MCScriptTimerEvent);
+    start(OtherTimer, OtherEvent);
+    timers.RunTimers();
+    GamePaused = true;
+    play(Pause);
+    CHECK(runs(ScriptTimer));
+    CHECK(!runs(OtherTimer));
+    // What it had left as the pause came.
+    CHECK_EQ(left(ScriptTimer), static_cast<int32_t>(Lasts));
+
+    // Let go, it runs on, then out.
+    GamePaused = false;
+    play(Lasts - FrameLasts);
+    CHECK(runs(ScriptTimer));
+    play(2 * FrameLasts);
+    CHECK(!runs(ScriptTimer));
+
+    // Single player's rules: it runs on under a pause.
+    MCSetMatchFeaturesInForce(0);
+    start(ScriptTimer, MCScriptTimerEvent);
+    GamePaused = true;
+    play(Pause);
+    CHECK(!runs(ScriptTimer));
+    GamePaused = false;
+}
+
+/// <summary>
+/// Port-only (Redux HD; the scan's co-op 6): a co-op seat's results written leave a 'Mech the mission hands over as it
+/// was, not the player's yet, so results gathered again (a save that failed, tried again) hand it over too. Red before:
+/// the first writing made it the player's in the mission, and the second gathering found none.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op seat's results leave a handed-over 'Mech to be gathered again")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartMissionOne(MCInterfaceStyle::Classic);
+    const std::shared_ptr<MCMover> mover = GetMoverFromPartId(PlayerMechPart);
+    REQUIRE(mover != nullptr);
+    REQUIRE(mover->ObjectClass == MCObjectClass::BattleMech);
+    const auto mech = std::static_pointer_cast<MCBattleMech>(mover);
+    mech->NotMineYet = true;
+    const std::string name = MCCoopTempName("coophanded");
+    int32_t firstSpare = 0;
+    REQUIRE_EQ(MCMissionLogisticsBridge::CoopSeatResultsWriter(name, {.Bay = {mech}}, firstSpare), 0);
+    CHECK(mech->NotMineYet);
+    MCFileSystem::RemoveFile(GamePath(SavePath, name, ".pkk"));
 }
 
 /// <summary>

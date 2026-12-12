@@ -145,18 +145,18 @@ std::optional<MCCoopSeatTable> MCReadCoopSeats(std::span<const uint8_t> message)
 
 /// <summary>
 /// Port-only (Redux HD): how the host answered a guest's order, in the seat state it sends after it
-/// (MCMPCoopImageMessage::Answer).
+/// (MCMPCoopImageMessage::Answer). Sent as its number: never reused or renumbered (MCCoopOp).
 /// </summary>
 enum class MCCoopAnswer : uint8_t
 {
     /// <summary>The seat state answers no order (a change of the host's own, or a seat sent again).</summary>
-    None,
+    None = 0,
     /// <summary>Done, as single player's logistics does it.</summary>
-    Done,
+    Done = 1,
     /// <summary>No such thing, or not the one the order names (the guest's view was behind): nothing done.</summary>
-    NotThere,
+    NotThere = 2,
     /// <summary>Single player's rules refuse it (the points don't pay, sold out, the force full...): nothing done.</summary>
-    Refused,
+    Refused = 3,
 };
 
 /// <summary>Port-only (Redux HD): what a co-op image's pieces say of it besides its bytes.</summary>
@@ -225,80 +225,84 @@ private:
     std::vector<uint8_t> _Bytes;
 };
 
-/// <summary>Port-only (Redux HD): a co-op guest's logistics operation, as single player's screens make them.</summary>
+/// <summary>
+/// Port-only (Redux HD): a co-op guest's logistics operation, as single player's screens make them. Sent as its number,
+/// which another build reads: a number is never reused or renumbered. A new operation takes the next number, last in the
+/// list, with MCCoopOps past it; one no longer used keeps its number (MCCoopSeatMessages.cpp checks them).
+/// </summary>
 enum class MCCoopOp : uint8_t
 {
     /// <summary>Buys Count of the store's mech Index, its variant Other.</summary>
-    BuyMechs,
+    BuyMechs = 0,
     /// <summary>Buys Count of the store's vehicle Index.</summary>
-    BuyVehicles,
+    BuyVehicles = 1,
     /// <summary>Buys Count of the store's part of master component Index.</summary>
-    BuyParts,
+    BuyParts = 2,
     /// <summary>Hires the store's pilot Index.</summary>
-    HirePilot,
+    HirePilot = 3,
     /// <summary>Sells the spare mech Index.</summary>
-    SellMech,
+    SellMech = 4,
     /// <summary>Sells the spare vehicle Index.</summary>
-    SellVehicle,
+    SellVehicle = 5,
     /// <summary>Sells Count of the spare part of master component Index.</summary>
-    SellParts,
+    SellParts = 6,
     /// <summary>Dismisses the spare pilot Index.</summary>
-    FirePilot,
+    FirePilot = 7,
     /// <summary>Puts the spare unit Index (a mech or vehicle, its Kind) in the force.</summary>
-    JoinForce,
+    JoinForce = 8,
     /// <summary>Takes the force's unit Index (its Kind) out of the force.</summary>
-    LeaveForce,
+    LeaveForce = 9,
     /// <summary>Puts the spare pilot Index aboard the force's mech Other (its pilot, if any, out first).</summary>
-    BoardPilot,
+    BoardPilot = 10,
     /// <summary>Takes the force's mech Index's pilot out.</summary>
-    PilotOut,
+    PilotOut = 11,
     /// <summary>REPAIR ALL on the mech Index of Place: its engine, then structure, then armor, as far as the points go.</summary>
-    RepairMech,
+    RepairMech = 12,
     /// <summary>REPAIR FORCE: REPAIR ALL on each damaged force mech in turn, until the points run short.</summary>
-    RepairForce,
+    RepairForce = 13,
     /// <summary>Moves repair knob Other (MCMechBay::MCKnob) of the mech Index of Place to the track's place Value.</summary>
-    MoveKnob,
+    MoveKnob = 14,
     /// <summary>REFIT ALL on the mech Index of Place; Value 1: the player's OK to the refit's question, else 0.</summary>
-    RefitMech,
+    RefitMech = 15,
     /// <summary>REFIT FORCE; Value 1: the player's OK to the refit's question, else 0.</summary>
-    RefitForce,
+    RefitForce = 16,
     /// <summary>Fits a spare part of master component Other into the mech Index of Place.</summary>
-    FitPart,
+    FitPart = 17,
     /// <summary>Takes copy Value (its item number) of the part of master component Other out of the mech Index of Place.</summary>
-    TakeOutPart,
+    TakeOutPart = 18,
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Between missions"): the pilot of the force's mech Index moved aboard the
     /// force's mech Other (its pilot, if any, out first), in one step: the 'MECH BAY's drag of a FORCE card's photo onto
     /// another (MCLogisticsTabs::MovePilot), whose spare place between the two only the host knows.
     /// </summary>
-    MovePilot,
+    MovePilot = 19,
     /// <summary>1998's REFIT ALL on the mech Index of Place: its damaged parts swapped for spares alone (MCMechBay::Refit).</summary>
-    RefitSpares,
+    RefitSpares = 20,
     /// <summary>1998's refit question's OK on the mech Index of Place: its damaged parts with no spare taken off.</summary>
-    StripUnrepaired,
+    StripUnrepaired = 21,
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): no operation, a guest's word that it has taken the
     /// host's save whose serial is Name (in digits): the host starts the planning, and a mission, only once each guest
     /// has. Not answered; its Number counts for nothing.
     /// </summary>
-    SaveTaken,
+    SaveTaken = 22,
 };
 
 /// <summary>Port-only (Redux HD): how many operations there are (one past the last's value).</summary>
 inline constexpr uint8_t MCCoopOps = static_cast<uint8_t>(MCCoopOp::SaveTaken) + 1;
 
-/// <summary>Port-only (Redux HD): the kind of unit an order names.</summary>
+/// <summary>Port-only (Redux HD): the kind of unit an order names. Sent as its number (MCCoopOp).</summary>
 enum class MCCoopUnitKind : uint8_t
 {
-    Mech,
-    Vehicle,
+    Mech = 0,
+    Vehicle = 1,
 };
 
-/// <summary>Port-only (Redux HD): the list the mech a 'Mech bay order names is in.</summary>
+/// <summary>Port-only (Redux HD): the list the mech a 'Mech bay order names is in. Sent as its number (MCCoopOp).</summary>
 enum class MCCoopBayList : uint8_t
 {
-    Force,
-    Spare,
+    Force = 0,
+    Spare = 1,
 };
 
 /// <summary>Port-only (Redux HD): a co-op guest's logistics operation (MCMPMessageType::CoopOrder).</summary>

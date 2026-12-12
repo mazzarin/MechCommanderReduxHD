@@ -237,6 +237,9 @@ input.text.field.small.rp-box { width: 48dp; color: var(--c-cream); }
 .seat-top .away { font-size: var(--font-text); line-height: var(--leading-text); font-weight: var(--weight-caps); text-transform: none; letter-spacing: 0; color: var(--c-grey); }
 .seat-facts { font-size: var(--font-fine); line-height: var(--leading-fine); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); white-space: nowrap; }
 #coop-words .para { margin-bottom: var(--s-2); }
+/* A player not in a seat: the host's buttons name whom they replace (REPLACE KESTREL), a name of up to 16 characters
+   each: past the card's width they go on under one another at its right. */
+.person.seatless { height: auto; min-height: 20dp; flex-wrap: wrap; justify-content: flex-end; padding-top: var(--s-2); padding-bottom: var(--s-2); }
 
 /* Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): CHOOSE CAMPAIGN, CHOOSE MAP's window for a co-op
    campaign: 1998's campaigns at the left under their group's name, a row each on two lines as CAMPAIGNS has them; the

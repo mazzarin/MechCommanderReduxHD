@@ -445,7 +445,11 @@ void HandleAppPlayerCheckInReceipt(uint32_t fromID, std::span<const uint8_t> msg
 
 void HandleAppStartPlanning(uint32_t, std::span<const uint8_t>)
 {
-    Game().InLogistics = true;
+    MCMultiPlayer& game = Game();
+    game.InLogistics = true;
+    // Port fix (Redux HD): nobody ready yet (the receipts of the planning's start counted here: the host's own count
+    // starts again as it sends this).
+    game.PlayerCheckedIn.fill(0);
 }
 
 void HandleAppReadyForBattle(uint32_t fromID, std::span<const uint8_t> msg)
@@ -469,10 +473,14 @@ void HandleAppReadyForBattle(uint32_t fromID, std::span<const uint8_t> msg)
         GlobalLog()->PlayerLights->SetPlayerStatus(fromID, 2);
     }
 
-    if (game.IsHost)
+    // Port fix (Redux HD): every game knows who is ready, not the host's alone: one may be the host once it leaves.
+    if (game.IsHost || (game.InLogistics && !game.PrepareScenarioReceived))
     {
         game.PlayerCheckedIn[static_cast<size_t>(ready.CheckInId)] = static_cast<int32_t>(fromID);
+    }
 
+    if (game.IsHost)
+    {
         game.PrepareOnceReady();
     }
 }
@@ -1492,8 +1500,9 @@ namespace
         const MCMultiPlayer& game = Game();
         const bool mine = game.SessionManager != nullptr && fromID == game.SessionManager->MyPlayerID;
 
-        // (The host's win comes to its guests at the results: MCCoopSession::TakeResults.)
-        if (mine || (game.InMission && (toHost || !MCCoopSession::Playing() || ScenarioResult == 0)))
+        // (The host's win comes to its guests at the results, MCCoopSession::TakeResults, on a slow guest's game in the
+        // frame that takes the mission's end: the end's message counts, the mission's own result coming a frame later.)
+        if (mine || (game.InMission && (toHost || !MCCoopSession::Playing() || game.ScenarioResult == 0)))
         {
             Dropped(std::format("{} outside a co-op room or its planning", what), fromID);
             return false;

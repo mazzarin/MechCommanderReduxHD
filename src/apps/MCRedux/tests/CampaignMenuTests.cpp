@@ -2151,6 +2151,96 @@ TEST_CASE_ISOLATED("game: the results' NEXT MISSION and REPLAY MISSION go back t
     CHECK_EQ(MCScreenFlow::StackText(), std::string("main > solo missions"));
 }
 
+/// <summary>
+/// OB-287 (fixed): a mission's required units are required again as it is played again after a loss (REPLAY MISSION reads
+/// the mission's start file, as RETRY does), and from a save of that briefing; the next mission, this one won, doesn't
+/// require them. Red before: the start file left the flag out.
+/// </summary>
+TEST_CASE_ISOLATED("game: a mission played again still requires its required units, the next doesn't (OB-287)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup cleanup;
+    StartFirstBriefing();
+    const auto required = []
+    {
+        const MCLogistics& logistics = *GlobalLog();
+        const auto count = [](const auto& units)
+        { return static_cast<size_t>(std::ranges::count_if(units, [](const auto& unit) { return unit->Required; })); };
+        const size_t mechs = count(logistics.MechList->Mechs) + count(logistics.ForceMechList->Mechs);
+        const size_t vehicles = count(logistics.VehicleList->Vehicles) + count(logistics.ForceVehicleList->Vehicles);
+        return std::pair{mechs, vehicles};
+    };
+
+    // A 'Mech of the company's and a vehicle waiting in it, both required by the mission.
+    MCLogistics& logistics = *GlobalLog();
+    REQUIRE(logistics.PurVehicleList != nullptr);
+    REQUIRE(!logistics.PurVehicleList->Vehicles.empty());
+    const std::shared_ptr<MCLogVehicle> vehicle =
+        logistics.VehicleList->AddVehicle(logistics.PurVehicleList->Vehicles.front()->Data->FileName, true, true, true);
+    REQUIRE(vehicle != nullptr);
+    vehicle->Assigned = true;
+    logistics.ReorderVehicles();
+    REQUIRE(!logistics.ForceMechList->Mechs.empty());
+    logistics.ForceMechList->Mechs.front()->Required = true;
+    const std::pair<size_t, size_t> both{1, 1};
+    CHECK(required() == both);
+
+    // The required units dropped, and the mission begun.
+    const auto begin = []
+    {
+        MCCampaignScreen& screen = Shown();
+        screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
+        MCTestGame::RunFrame(FlowFrame);
+        CHECK(!screen.CanBegin());
+        size_t placed = 0;
+
+        for (const std::shared_ptr<MCLogPart>& part : MCDeploy::ReadyUnits())
+        {
+            if (part->Required)
+            {
+                REQUIRE(MCDeploy::Lift(*part) == MCDeploy::MCRefusal::None);
+                REQUIRE(MCDeploy::Place(*part, placed) == MCDeploy::MCRefusal::None);
+                placed++;
+            }
+        }
+
+        REQUIRE_EQ(placed, size_t{2});
+        MCTestGame::RunFrame(FlowFrame);
+        REQUIRE(screen.CanBegin());
+        ClickOn(ElementOf(screen, "begin"));
+
+        for (int32_t frame = 0; frame < MostFramesToResults * 10 && !Playing(); frame++)
+        {
+            MCTestGame::RunFrame(FlowFrame);
+        }
+
+        REQUIRE(Playing());
+    };
+
+    begin();
+    EndAndCloseResults(Lost);
+    REQUIRE(GlobalLog() != nullptr);
+    CHECK_EQ(GlobalLog()->CurrentMission, 0);
+    CHECK(required() == both);
+    CHECK(!GlobalLog()->RequiredAssigned());
+
+    constexpr std::string_view Saved = "n12drequired";
+    REQUIRE_EQ(MCLogistics::SaveCampaign(Saved), 0);
+    REQUIRE_EQ(GlobalLog()->LoadCampaign(Saved, ".sav", false, true), 0);
+    CHECK(required() == both);
+
+    begin();
+    EndAndCloseResults(Won);
+    REQUIRE(GlobalLog() != nullptr);
+    CHECK_EQ(GlobalLog()->CurrentMission, 1);
+    // (The mission may give a vehicle of its own to take.)
+    CHECK_EQ(required().first, size_t{0});
+}
+
 namespace
 {
     /// <summary>A part's type: a 'Mech (MCLogPart::PartType).</summary>
@@ -2260,7 +2350,12 @@ namespace
 
         REQUIRE(Mission()->State == MCMissionState::Results);
         REQUIRE(MCResultsMenu::Screen().has_value());
-        return MCResultsMenu::Screen()->get();
+        // Counted: Enter while they count finishes the count alone (MCResultsScreen::OnKey).
+        MCResultsScreen& results = MCResultsMenu::Screen()->get();
+        results.Skip();
+        MCTestGame::RunFrame(MissionFrame);
+        REQUIRE(results.Finished());
+        return results;
     }
 }
 
@@ -2667,6 +2762,9 @@ namespace
     /// <summary>The port of the match whose other team leaves, and of the one whose guest goes back to its room.</summary>
     constexpr std::string_view EmptyTeamMatchPort = "29421";
     constexpr std::string_view EmptyTeamGuestPort = "29422";
+    /// <summary>The ports of the matches whose last player not ready leaves: a guest, the host.</summary>
+    constexpr std::string_view LastUnreadyPort = "29432";
+    constexpr std::string_view UnreadyHostPort = "29433";
     constexpr std::string_view TeammateDeployPort = "28969";
     /// <summary>The room's teams (MCRoomModel::AssignPlayer's): the first plays the Inner Sphere's side, home team 0.</summary>
     constexpr int32_t InnerSphereTeam = 1;
@@ -3158,6 +3256,64 @@ TEST_CASE_ISOLATED("game: a match whose other team left in its planning goes bac
     REQUIRE(MCTestGuest::SettleUntil([] { return MCCampaignMenu::Shown(); }));
     RunWhileChanging();
     CHECK(MultiPlayer()->BothTeamsHavePlayers());
+}
+
+/// <summary>
+/// The last player not ready leaving a match's planning (the scan's multiplayer 2, co-op 5): the others, ready, their
+/// drops locked, go on into the battle. Red before: only a ready message was looked at, and nobody had one left to send.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match whose last player not ready leaves its planning starts for the others")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    ann.Watch(MCMPMessageType::PrepareScenario);
+    MCCampaignScreen& screen = PlanMatch(ann, LastUnreadyPort, InnerSphereTeam, bob);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    MultiPlayer()->SendReadyForBattle();
+    SendCheckIn(ann, manager.MyPlayerID, MCMPMessageType::ReadyForBattle, manager.GetPlayer(ann.Id())->PlayerNumber);
+    REQUIRE(MCTestGuest::SettleUntil([&screen] { return screen.ReadyCount() == "2"; }));
+    MCTestGuest::Settle();
+    CHECK(ann.Watched(MCMPMessageType::PrepareScenario).empty());
+    bob.Leave();
+    REQUIRE(MCTestGuest::SettleUntil([&ann] { return !ann.Watched(MCMPMessageType::PrepareScenario).empty(); }));
+    CHECK(MultiPlayer()->PrepareScenarioReceived);
+}
+
+/// <summary>
+/// The same with the planning's host the one to leave, not ready, and the session this game's: it knew who was ready all
+/// along (a ready message reaches every game), so the match starts. BOB is made the match's host to this game, its
+/// session's all the same, so his leaving makes it the host as a session rolled over does. Red before: only the host
+/// counted who was ready, and the new one started at nobody.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match whose host leaves its planning, not ready, starts for the others from the new host")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    ann.Watch(MCMPMessageType::PrepareScenario);
+    MCCampaignScreen& screen = PlanMatch(ann, UnreadyHostPort, InnerSphereTeam, bob);
+    MCMultiPlayer& game = *MultiPlayer();
+    MCSessionManager& manager = *game.SessionManager;
+    game.HostID = bob.Id();
+    game.ServerID = bob.Id();
+    game.IsHost = false;
+    game.IsServer = false;
+    game.SendReadyForBattle();
+    SendCheckIn(ann, manager.MyPlayerID, MCMPMessageType::ReadyForBattle, manager.GetPlayer(ann.Id())->PlayerNumber);
+    REQUIRE(MCTestGuest::SettleUntil([&screen] { return screen.ReadyCount() == "2"; }));
+    bob.Leave();
+    REQUIRE(MCTestGuest::SettleUntil([&ann] { return !ann.Watched(MCMPMessageType::PrepareScenario).empty(); }));
+    CHECK(game.IsHost);
+    CHECK(game.PrepareScenarioReceived);
 }
 
 /// <summary>

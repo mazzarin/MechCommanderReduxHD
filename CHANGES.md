@@ -326,6 +326,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   doorway between the map's areas, and when the unit's path paused on the way (for a pivot, a mine or a group's wait),
   the original planned it again to the leg's doorway alone, and the order ended there. The computer's units finish such
   moves too (OB-272).
+- A pilot who ejects just before a killing hit survives it, badly hurt (OB-288). The original rolled for the escape, and
+  the ejection's own wound then killed every pilot who had made it.
 
 ### Logistics and Menus
 
@@ -370,6 +372,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   MechWarriors by callsign, so the gift overwrote yours when yours was in the force, and the force's pilots each moved
   one place, the last past the list (OB-275). 1998's campaigns give no MechWarriors; fan campaigns do (Prometheus
   gives BURNOUT twice).
+- Dismissing a MechWarrior, losing one in a mission or taking a 'Mech out of a match's drop always removes that
+  MechWarrior. The original looked for them by the last byte of their number, and gives out a new number each time it
+  reads a MechWarrior: past 255, another one could go in their place, or the dead one stay. A dismissal pays only for a
+  MechWarrior who leaves (OB-098).
 - After a mission, a 'Mech in the force without a MechWarrior (one taken out of it on the 'MECH BAY) stays in the
   force. The original read the first MechWarrior as its pilot: when that MechWarrior ejected or was killed, the
   pilotless 'Mech went to the 'Mech bay in place of theirs, every other 'Mech's MechWarrior moved up one, and the game
@@ -407,6 +413,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A campaign save the disk doesn't take, before a mission or after one, says so and can be tried again. The
   original went on in silence, and the next LOAD GAME was a mission back. In a co-op campaign, a seat change or a buy by
   the host that can't be saved is undone, so every player has the same campaign.
+- A lost mission played again still requires the vehicle or 'Mech it required the first time (OB-287).
 
 ### Mission Scripts
 
@@ -437,6 +444,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A critical hit from the host's game now marks its component hit on the other players' games too, so destroying its
   body location later doesn't hit the component a second time there. In co-op this set off a second ammunition
   explosion on a guest's game and killed a pilot the host's game kept alive (OB-279).
+- A turret's shot that misses now lands by its target on the other players' games, as on the host's. Before, they saw
+  every laser or cannon shot that missed fly off toward the middle of the map (OB-012), and never saw a missile volley
+  that missed (OB-286).
 - Searching for a host by address lists only that host's game. Before, any machine that answered could show up in its
   place.
 - A message too big for the receive buffer is dropped. In the original it stopped every later message from arriving.
@@ -496,6 +506,29 @@ adds are in the [README](README.md#what-redux-hd-adds).
   whose parts are gone asks again before it takes a weapon off.
 - **Redux HD.** A co-op mission's win is saved and sent to every player as the results come up, so a guest who leaves
   them before the host has it in their copy of the campaign.
+- **Redux HD.** A co-op player's vehicles, and 'Mechs that are alike, stay in order when the campaign is loaded. The
+  vehicle that was dropped is the one used up, and the one picked of two alike is the one sold.
+- **Redux HD.** A co-op mission goes on when the only other player leaves it. The host plays on and commands their units
+  too, where the mission ended for both.
+- **Redux HD.** Winning a co-op campaign's last mission keeps the win. The campaign is saved as won, with the mission's
+  results, before the ending plays, and shows as Won in the list of campaigns.
+- **Redux HD.** A co-op win counts for every player or for none. When one player's results couldn't be read, the
+  campaign moved on and that player lost what the mission earned them. Now it stays at the mission for everyone, and the
+  other players' chat says the host couldn't save it. SAVE AGAIN tries the whole win again, with the 'Mechs the mission
+  hands over, which the second try left out.
+- **Redux HD.** In a co-op room, the host's button that gives an absent player's seat to a newcomer names who is
+  replaced ("Replace Kestrel") and asks first, as that player loses their company for good. It read "Seat 3" and was
+  done at once. If they come back before the host answers, they keep their seat.
+- **Redux HD.** Pausing a co-op mission stops all of its script's timers. Those set by the script itself ran on through
+  the pause.
+- When the last player who isn't ready leaves during the planning, the others go on without them, where they stayed
+  locked in it.
+- A player who isn't the host can eject, power up or power down a whole lance from its icon, and a unit taken out of a
+  lance no longer follows the lance's orders. The host never heard of either.
+- **Redux HD.** A match's Renegades set off Team 1's mines as well as Team 2's.
+- Repairs in a match give a unit the same armor and ammunition on every player's game. The other players' games could
+  fall short of the host's.
+- A used-up repair bay stands on every player's game, as on the host's, where it fell on the others'.
 
 ### Graphics and Text
 
@@ -632,7 +665,6 @@ These bugs are in the original MechCommander Gold. Some of these bugs are kept o
 
 - **A damaged engine can be removed from a mech by an item repair.**
 - Moving two mechs, vehicles or pilots in a row between lists can corrupt both lists.
-- Removing a unit from its drop slot, or loading a campaign, can remove the wrong pilot.
 - A lance holding only vehicles can show 0 tons.
 - Pilots of the same rank are listed in a scrambled order in the mission results.
 - Non-weapon equipment shows a range of "0.0 m".

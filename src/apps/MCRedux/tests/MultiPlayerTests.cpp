@@ -803,6 +803,18 @@ namespace
                 CHECK_EQ(shot.NumMissilesPastAms, 0);
                 CHECK(shot.NumAntiMissileShots > 0);
                 CHECK_EQ(shot.TargetId, target->NetRosterIndex);
+
+                // The shot as a guest's game replays it, from before it: its round spent there too.
+                MCAmmoTally& ammo = shooter.AmmoTypeTotal[static_cast<size_t>(fired.AmmoIndex)];
+                ammo.CurAmount = before;
+                fired.ReadyTime = 0.0f;
+                MultiPlayer()->IsServer = false;
+                const std::array<uint64_t, 1> sent = {shooter.WeaponFireChunks[0][0]};
+                shooter.AddWeaponFireChunks(1, sent);
+                shooter.UpdateWeaponFireChunks(1);
+                shooter.NumWeaponFireChunks[1] = 0;
+                MultiPlayer()->IsServer = true;
+                CHECK_EQ(before - ammo.CurAmount, round);
             }
         }
 
@@ -829,10 +841,9 @@ TEST_CASE_ISOLATED("game: a 'Mech's and a vehicle's missiles all shot down still
     REQUIRE(vehicle != nullptr);
     const auto game = std::make_shared<MCMultiPlayer>();
     game->IsServer = true;
-    game->NumMovers = 2;
-    mech->NetRosterIndex = 0;
-    vehicle->NetRosterIndex = 1;
     MCGameContext::Current().SetMultiPlayer(game);
+    game->AddToMoverRoster(mech);
+    game->AddToMoverRoster(vehicle);
     constexpr int32_t Flights = 5;
 
     {

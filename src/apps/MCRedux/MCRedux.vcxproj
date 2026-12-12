@@ -381,12 +381,6 @@
     <CopyFileToFolders Include="..\..\res\ui\battle_deck.rcss">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
-    <CopyFileToFolders Include="..\..\res\ui\battle_words.rml">
-      <DestinationFolders>$(OutDir)ui</DestinationFolders>
-    </CopyFileToFolders>
-    <CopyFileToFolders Include="..\..\res\ui\battle_words.rcss">
-      <DestinationFolders>$(OutDir)ui</DestinationFolders>
-    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\coop_banner.rml">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>

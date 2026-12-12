@@ -51,7 +51,8 @@ std::vector<MCCoopRow> MCCoopRows::RowsOf(MCSaves::MCCampaign campaign, std::spa
 
     for (const MCCoopCopy& copy : CopiesOf(campaign, copies))
     {
-        const std::string stands = StandsOf(MCSaves::ReleaseMission(campaign, copy.Mission));
+        const std::string stands =
+            copy.Won ? std::string(WonWord) : StandsOf(MCSaves::ReleaseMission(campaign, copy.Mission));
         const std::string date = copy.Saved != 0 ? saves.DateText(copy.Saved) : std::string();
         std::string line = stands;
 

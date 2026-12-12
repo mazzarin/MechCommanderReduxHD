@@ -746,14 +746,17 @@ auto MCTurret::UpdateWeaponFireChunks(int32_t which) -> int32_t
 
             case 3:
             {
-                // A point on the ground: the middle of the target cell, at height 0.
+                // A point on the ground: the middle of the target cell. OB-286 (fixed): the original put it at height 0
+                // and passed no missiles, so a turret's miss on high ground landed off to the side and a missed volley
+                // never showed, though the chunk carries its missiles (and a mover's replay does both).
                 const float halfSide = WorldUnitsMapSide * 0.5f;
                 MCVector3D point;
                 point.X = (static_cast<float>(chunk.TargetCell[1]) + 0.5f) * MetersPerCell() - halfSide;
                 point.Y =
                     (halfSide - static_cast<float>(chunk.TargetCell[0]) * MetersPerCell()) - MetersPerCell() * 0.5f;
                 point.Z = 0.0f;
-                HandleWeaponFire(0, nullptr, point, chunk.Hit, 0.0f, 0, 0, 0, 0);
+                point.Z = GameMap().GetTerrainElevation(point);
+                HandleWeaponFire(0, nullptr, point, chunk.Hit, 0.0f, chunk.NumMissiles, chunk.NumMissilesPastAms, 0, 0);
                 break;
             }
 
@@ -955,20 +958,19 @@ auto MCTurret::FireWeapon(std::shared_ptr<MCGameObject> target) -> void
             MCWeaponShotInfo shot;
             shot.Init(SharedAs<MCGameObject>(), type.WeaponType, weapon.Damage, -1, entryAngle);
             std::shared_ptr<MCGameObject> fx = CreateWeaponFX(weapon);
-            MCVector3D landing(25.0f, 25.0f, 0.0f);
+            // OB-012 (fixed): the original sent the chunk before the point was scattered and moved to the target, so
+            // the other players saw every such miss fly to (25, 25, 0), by the middle of the map.
+            MCVector3D landing = ScatterPoint(25.0f, 0);
+            const MCVector3D targetPosition = target->GetPosition();
+            landing.X += targetPosition.X;
+            landing.Y += targetPosition.Y;
+            landing.Z += targetPosition.Z;
 
-            // Original behaviour (OB-012): the chunk goes out before the point is scattered and moved to the target,
-            // so other players see the shot land at (25, 25, 0).
             if (MultiPlayer() != nullptr && MultiPlayer()->IsServer != 0)
             {
                 SendFireChunk(*this, nullptr, *target, landing, 0, 0.0f, 0, 0, 0, 0);
             }
 
-            landing = ScatterPoint(25.0f, 0);
-            const MCVector3D targetPosition = target->GetPosition();
-            landing.X += targetPosition.X;
-            landing.Y += targetPosition.Y;
-            landing.Z += targetPosition.Z;
             LaunchWeaponFX(*this, std::move(fx), nullptr, landing, shot, 0);
         }
     }

@@ -1127,9 +1127,9 @@ namespace MCClassicTokens
         inline constexpr std::array<MCPainter::MCBand, 6> Bands = {
             {{0, 15, 100, 40},
              {15, 53, 100, 40},
-             {53, 64, 110, 40, "../art/wide_ses_bk00_53.png", 150, 2},
+             {53, 64, 160, 40, "../art/wide_ses_bk00_53.png", 202, 2},
              {64, 332, 100, 60, "../art/wide_ses_bk00_64.png", 179},
-             {332, 344, 80, 40, "../art/wide_ses_bk00_332.png", 120, 2},
+             {332, 344, 160, 40, "../art/wide_ses_bk00_332.png", 200, 2},
              {344, 480, 100, 60, "../art/wide_ses_bk00_344.png", 199}}};
 
         /// <summary>LOAD MAP and BEGIN PLANNING's buttons.</summary>
@@ -1152,6 +1152,49 @@ namespace MCClassicTokens
         inline constexpr int32_t SeatsHeight = 148;
         inline constexpr int32_t SeatsHead = 21;
         inline constexpr int32_t SeatsRow = 42;
+
+        /// <summary>
+        /// Port-only: the sizes of what 0.7.3's room never had (its buttons and their letters, a co-op room's seats, its
+        /// players not in one and its orders), in its pixels.
+        /// </summary>
+        namespace Added
+        {
+            inline constexpr int32_t Line = 1;
+            inline constexpr int32_t Gap = 2;
+            inline constexpr int32_t GapWide = 4;
+            inline constexpr int32_t Pad = 5;
+            inline constexpr int32_t PadWide = 6;
+            inline constexpr int32_t LoadMapRaisedTop = 199;
+            inline constexpr int32_t ChooseCampaignLeft = 254;
+            inline constexpr int32_t ChooseCampaignTop = 220;
+            inline constexpr int32_t ChooseCampaignWidth = 112;
+            inline constexpr int32_t ChooseCampaignSize = 13;
+            inline constexpr int32_t LetInWidth = 120;
+            inline constexpr int32_t PlateHeight = 17;
+            inline constexpr int32_t PlateSize = 14;
+            inline constexpr int32_t SmallPlateHeight = 13;
+            inline constexpr int32_t SmallPlateSize = 11;
+            inline constexpr int32_t WaitBarLeft = 20;
+            inline constexpr int32_t WaitGap = 3;
+            inline constexpr int32_t NoteHeight = 14;
+            inline constexpr int32_t OrdersLine = 10;
+            inline constexpr int32_t OrdersBarWidth = 9;
+            inline constexpr int32_t OrdersThumbHeight = 12;
+            inline constexpr int32_t SeatsTitleHeight = 19;
+            inline constexpr int32_t SeatsTitleSize = 15;
+            inline constexpr int32_t SeatHeight = 38;
+            inline constexpr int32_t SeatInside = 36;
+            inline constexpr int32_t SeatNumberWidth = 22;
+            inline constexpr int32_t SeatNumberSize = 18;
+            inline constexpr int32_t SeatCardLeft = 25;
+            inline constexpr int32_t SeatFactsTop = 22;
+            inline constexpr int32_t SeatSideTop = 10;
+            inline constexpr int32_t SeatSideHeight = 16;
+            inline constexpr int32_t SeatButtonWidth = 44;
+            inline constexpr int32_t SeatButtonHeight = 14;
+            inline constexpr int32_t SeatButtonSize = 12;
+            inline constexpr int32_t MissionNameWidth = 126;
+        }
 
         /// <summary>The PLAYER LIST's well, a bar of its height under each name on no team, and the names' place.</summary>
         inline constexpr int32_t PoolWellLeft = 31;
@@ -1454,6 +1497,44 @@ namespace MCClassicTokens
         MCCssToken{"--k-seats-row", Room::SeatsRow},
         MCCssToken{"--k-seats-blue", 0, "#0c346c", 0x80},
         MCCssToken{"--k-seats-stone", 0, "#3c3838", 0x35},
+        // Port-only: what 0.7.3's room never had; a button's light from its top, and held.
+        MCCssToken{"--k-add-line", Room::Added::Line},
+        MCCssToken{"--k-add-gap", Room::Added::Gap},
+        MCCssToken{"--k-add-gap-wide", Room::Added::GapWide},
+        MCCssToken{"--k-add-pad", Room::Added::Pad},
+        MCCssToken{"--k-add-pad-wide", Room::Added::PadWide},
+        MCCssToken{"--k-add-load-map-raised", Room::Added::LoadMapRaisedTop},
+        MCCssToken{"--k-add-campaign-left", Room::Added::ChooseCampaignLeft},
+        MCCssToken{"--k-add-campaign-top", Room::Added::ChooseCampaignTop},
+        MCCssToken{"--k-add-campaign-width", Room::Added::ChooseCampaignWidth},
+        MCCssToken{"--k-add-campaign-size", Room::Added::ChooseCampaignSize},
+        MCCssToken{"--k-add-let-in-width", Room::Added::LetInWidth},
+        MCCssToken{"--k-add-plate-height", Room::Added::PlateHeight},
+        MCCssToken{"--k-add-plate-size", Room::Added::PlateSize},
+        MCCssToken{"--k-add-small-height", Room::Added::SmallPlateHeight},
+        MCCssToken{"--k-add-small-size", Room::Added::SmallPlateSize},
+        MCCssToken{"--k-add-wait-bar-left", Room::Added::WaitBarLeft},
+        MCCssToken{"--k-add-wait-gap", Room::Added::WaitGap},
+        MCCssToken{"--k-add-side-height", Room::Added::NoteHeight},
+        MCCssToken{"--k-add-orders-line", Room::Added::OrdersLine},
+        MCCssToken{"--k-add-orders-bar", Room::Added::OrdersBarWidth},
+        MCCssToken{"--k-add-orders-thumb", Room::Added::OrdersThumbHeight},
+        MCCssToken{"--k-add-title-height", Room::Added::SeatsTitleHeight},
+        MCCssToken{"--k-add-title-size", Room::Added::SeatsTitleSize},
+        MCCssToken{"--k-add-seat-height", Room::Added::SeatHeight},
+        MCCssToken{"--k-add-seat-inside", Room::Added::SeatInside},
+        MCCssToken{"--k-add-number-width", Room::Added::SeatNumberWidth},
+        MCCssToken{"--k-add-number-size", Room::Added::SeatNumberSize},
+        MCCssToken{"--k-add-card-left", Room::Added::SeatCardLeft},
+        MCCssToken{"--k-add-facts-top", Room::Added::SeatFactsTop},
+        MCCssToken{"--k-add-seat-side-top", Room::Added::SeatSideTop},
+        MCCssToken{"--k-add-seat-side-height", Room::Added::SeatSideHeight},
+        MCCssToken{"--k-add-seat-button-width", Room::Added::SeatButtonWidth},
+        MCCssToken{"--k-add-seat-button-height", Room::Added::SeatButtonHeight},
+        MCCssToken{"--k-add-seat-button-size", Room::Added::SeatButtonSize},
+        MCCssToken{"--k-add-mission-width", Room::Added::MissionNameWidth},
+        MCCssToken{"--k-add-plate-light", 0, "#c8c8c8", 0x1c},
+        MCCssToken{"--k-add-plate-held", 0, "#303030", 0x13},
         // The carets: the chat's height, the width both share and their colour.
         MCCssToken{"--k-room-caret-width", Campaign::CaretWidth},
         MCCssToken{"--k-room-caret", 0, "#fcfcfc", Campaign::CaretColour},

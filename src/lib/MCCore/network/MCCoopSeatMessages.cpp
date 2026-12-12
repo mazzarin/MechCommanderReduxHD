@@ -3,12 +3,60 @@
 #include "lib/MCFatal.h"
 #include "lib/MCRandomId.h"
 #include "lib/MCSha256.h"
+#include "logistics/MCMechBay.h"
+#include "network/MCCoopDrift.h"
 #include "network/MCMultiPlayer.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace
 {
+    /// <summary>
+    /// Whether each of <paramref name="values"/> has its place in the list as its number: 0, 1, 2 and on, none twice.
+    /// </summary>
+    template <typename T, size_t Count> consteval bool NumberedInOrder(const std::array<T, Count>& values)
+    {
+        for (size_t number = 0; number < Count; number++)
+        {
+            if (static_cast<size_t>(std::to_underlying(values[number])) != number)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // What co-op sends as a number, each in its number's place, as released builds read it: a new one goes last in its
+    // list, and nothing in a list moves or goes.
+    constexpr auto Ops = std::to_array<MCCoopOp>({
+        MCCoopOp::BuyMechs,    MCCoopOp::BuyVehicles,     MCCoopOp::BuyParts,    MCCoopOp::HirePilot,
+        MCCoopOp::SellMech,    MCCoopOp::SellVehicle,     MCCoopOp::SellParts,   MCCoopOp::FirePilot,
+        MCCoopOp::JoinForce,   MCCoopOp::LeaveForce,      MCCoopOp::BoardPilot,  MCCoopOp::PilotOut,
+        MCCoopOp::RepairMech,  MCCoopOp::RepairForce,     MCCoopOp::MoveKnob,    MCCoopOp::RefitMech,
+        MCCoopOp::RefitForce,  MCCoopOp::FitPart,         MCCoopOp::TakeOutPart, MCCoopOp::MovePilot,
+        MCCoopOp::RefitSpares, MCCoopOp::StripUnrepaired, MCCoopOp::SaveTaken,
+    });
+    static_assert(NumberedInOrder(Ops), "a co-op order's number changed: other builds read it as another order");
+    static_assert(Ops.size() == MCCoopOps, "a new co-op order goes last in MCCoopOp and in this list");
+    static_assert(NumberedInOrder(std::to_array({MCCoopAnswer::None, MCCoopAnswer::Done, MCCoopAnswer::NotThere,
+                                                 MCCoopAnswer::Refused})),
+                  "an answer's number changed: other builds read it as another");
+    static_assert(NumberedInOrder(std::to_array({MCCoopUnitKind::Mech, MCCoopUnitKind::Vehicle})),
+                  "a kind of unit's number changed: other builds read it as another");
+    static_assert(NumberedInOrder(std::to_array({MCCoopBayList::Force, MCCoopBayList::Spare})),
+                  "a 'Mech bay list's number changed: other builds read it as another");
+    static_assert(NumberedInOrder(std::to_array({MCMechBay::MCKnob::Armor, MCMechBay::MCKnob::Internal,
+                                                 MCMechBay::MCKnob::Engine})),
+                  "a repair knob's number changed: other builds read it as another");
+    static_assert(NumberedInOrder(std::to_array({MCCoopStatus::Running, MCCoopStatus::ShutDown, MCCoopStatus::Disabled,
+                                                 MCCoopStatus::Destroyed})),
+                  "a unit status's number changed: other builds read it as another");
+    static_assert(NumberedInOrder(std::to_array({MCCoopPlace::X, MCCoopPlace::Y, MCCoopPlace::Z, MCCoopPlace::Speed,
+                                                 MCCoopPlace::DesiredSpeed, MCCoopPlace::Count})),
+                  "a train car's place changed its order: other builds read it as another");
+
     /// <summary>The control character after the printable ASCII ones (DEL); those before it are below the space.</summary>
     constexpr unsigned char DeleteCharacter = 0x7f;
 

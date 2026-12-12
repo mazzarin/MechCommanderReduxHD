@@ -194,6 +194,11 @@ bool MCCoopMission::PausedByHost()
     return BattleOpen() && TacticalInterface()->Battle().PausedBy.has_value();
 }
 
+bool MCCoopMission::Paused()
+{
+    return GamePaused && MultiPlayer() != nullptr && MCCoopIds::InForce();
+}
+
 void MCCoopMission::MissionEnding()
 {
     if (BattleOpen())

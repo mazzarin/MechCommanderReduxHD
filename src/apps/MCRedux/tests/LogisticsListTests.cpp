@@ -190,10 +190,19 @@ TEST_CASE("logistics: a pilot list orders pilots by rank, then callsign, and hea
     CHECK_EQ(list.GetID(1), 2);
     CHECK_EQ(list.GetID(6), -1);
 
-    // A pilot is removed by its id compared as a byte (OB-098): id 300 is never found as 300 & 0xff.
-    list.AddWarrior(Warrior(0, "Stray", 300), false);
-    CHECK_EQ(list.RemoveWarrior(static_cast<uint8_t>(300)), -1);
-    CHECK_EQ(list.RemoveWarrior(3), 0);
+    // The pilot himself goes, whatever his id (OB-098, fixed): the original's byte of 300 took 44, and he stayed.
+    const std::shared_ptr<MCLogWarrior> stray = Warrior(0, "Stray", 300);
+    const std::shared_ptr<MCLogWarrior> twin = Warrior(0, "Twin", 300 & 0xff);
+    list.AddWarrior(twin, false);
+    list.AddWarrior(stray, false);
+    CHECK_EQ(list.RemoveWarrior(*stray), 0);
+    CHECK(!list.Exists("Stray"));
+    CHECK(list.Exists("Twin"));
+    CHECK_EQ(list.RemoveWarrior(*stray), -1);
+    CHECK_EQ(list.RemoveWarrior(*twin), 0);
+    const std::shared_ptr<MCLogWarrior> beast = list.Warriors[2];
+    REQUIRE_EQ(beast->Callsign, std::string("Beast"));
+    CHECK_EQ(list.RemoveWarrior(*beast), 0);
     CHECK(!list.Exists("Beast"));
     std::string profile = "kept";
     CHECK_EQ(list.GetWarriorProfile(99, profile), -1);

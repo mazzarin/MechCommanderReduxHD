@@ -164,6 +164,11 @@ struct MCCoopAfterMission
     std::vector<int32_t> FirstSpare;
     std::vector<size_t> Spares;
     std::vector<std::vector<int32_t>> GoneVehicles;
+    /// <summary>
+    /// Whether it was the campaign's last: a win finishes the campaign (MCCoopCampaign::Won), which stays at it, as no
+    /// mission follows.
+    /// </summary>
+    bool Last = false;
     /// <summary>Whether the campaign has taken them (ApplyResults).</summary>
     bool Applied = false;
 };
@@ -177,6 +182,11 @@ public:
     /// disk): the change that made it (a mission's results, an order) is dropped.
     /// </summary>
     static constexpr std::string_view NotSavedText = "Couldn't save the co-op campaign.";
+    /// <summary>
+    /// Port-only (Redux HD): what a guest's chat says in the host's next room when the campaign's save there is the one
+    /// from before a mission they won together: the host's game kept none of its results (<see cref="Apply"/>).
+    /// </summary>
+    static constexpr std::string_view HostNotSavedText = "The host couldn't save the co-op campaign.";
 
     /// <summary>The session's co-op campaign (MultiPlayer()'s), once the host has one or a guest has been told of one.</summary>
     static MCOptionalRef<MCCoopSession> Current();
@@ -227,8 +237,11 @@ public:
     /// seated in seat <paramref name="seat"/>: one not in a seat (by the key it asked with) in an absent player's seat or
     /// the campaign's next new one (MCCoopCampaign::SeatAt); one seated moved there, whoever had it taking theirs
     /// (MCCoopCampaign::MoveSeat). The campaign saved, kept and shared. Whether it was done (logged when not).
+    /// <paramref name="replacing"/> is the key of the absent player the host agreed to replace
+    /// (MCCoopRoomModel::ReplaceQuestion), who loses the seat's company for good: asked a while ago, so it's done only
+    /// while the seat is still that player's and they're still away, and changes nothing otherwise.
     /// </summary>
-    static bool SeatPlayer(uint32_t player, size_t seat);
+    static bool SeatPlayer(uint32_t player, size_t seat, std::optional<std::string_view> replacing = std::nullopt);
 
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "The room and the door"): the difficulty this game plays a co-op mission
@@ -297,6 +310,11 @@ public:
     static void TakeResults();
     /// <summary>A guest at a won mission's results: whether the host's save with the win is still to come.</summary>
     static bool AwaitsWin();
+    /// <summary>
+    /// Whether the co-op mission played was its campaign's last and is won: the ending follows its results on every game,
+    /// not a room (MCRoomEnd::OffersRematch).
+    /// </summary>
+    static bool CampaignWon();
 
     /// <summary>
     /// The host's room hosted again after a co-op mission (network/MCRoomEnd.h's rematch, the session new), or port-only
@@ -583,12 +601,21 @@ private:
     /// cref="GatherResults"/>).
     /// </summary>
     void Gather(MCCoopAfterMission& after);
-    /// <summary>The results gathered (<see cref="AfterMission"/>) applied with GlobalLog(), saved and sent: whether they were.</summary>
-    bool Apply(MCCoopAfterMission& after);
-    /// <summary>The host: seat <paramref name="seat"/> read back from its image with its results file (<see cref="ApplyResults"/>).</summary>
-    bool ApplySeat(size_t seat, MCCoopAfterMission& after, std::set<int32_t>& killed);
     /// <summary>
-    /// The host, the campaign kept where it was (a lost mission, results taken on no seat, a save not made): every seat
+    /// The results gathered (<see cref="AfterMission"/>) applied with GlobalLog(), saved and sent: whether they were. To
+    /// every seat, a player's there or away, or to none: one whose results weren't written or don't read leaves the
+    /// campaign and each seat as before the mission, as a save not made does, and the player is told.
+    /// </summary>
+    bool Apply(MCCoopAfterMission& after);
+    /// <summary>
+    /// The host: seat <paramref name="seat"/>'s company after the mission, read from its image with its results file (<see
+    /// cref="ApplyResults"/>), the shop's MechWarriors killed there added to <paramref name="killed"/>; none when they
+    /// don't read (logged). The campaign's own seat is left as it is.
+    /// </summary>
+    std::optional<MCCoopCompany> SeatAfter(size_t seat, const MCCoopAfterMission& after,
+                                           std::set<int32_t>& killed) const;
+    /// <summary>
+    /// The host, the campaign kept where it was (a lost mission, a seat's results unread, a save not made): every seat
     /// read back from its image as it was, which also leaves the logistics, made new on the way back from the mission,
     /// at the campaign's mission and shop again, so the next room's saves are made (<see cref="ApplyResults"/>).
     /// </summary>
@@ -639,6 +666,11 @@ private:
     /// disk as it comes, taken on the way back (<see cref="ApplyResults"/>).
     /// </summary>
     std::vector<uint8_t> _WinSave;
+    /// <summary>
+    /// A guest's, back from a mission won without the host's save of the win: the serial of the campaign's save from
+    /// before it, until the host's next room says its own (<see cref="TakeSeatTable"/>).
+    /// </summary>
+    std::optional<uint32_t> _WinUnheard;
     /// <summary>A guest's: the last save of a host's it kept: its copy while that's the one, not its own line.</summary>
     std::vector<uint8_t> _HostsKept;
     /// <summary>The logistics this game's seat is in for the planning (<see cref="OwnSeatIn"/>).</summary>

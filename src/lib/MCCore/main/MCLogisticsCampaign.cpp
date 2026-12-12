@@ -189,6 +189,15 @@ namespace
     /// </summary>
     constexpr int32_t MostCopies = 1000;
 
+    /// <summary>Puts <paramref name="unit"/>, just read into <paramref name="list"/>, after those read before it.</summary>
+    template <typename Unit> void PutLast(std::vector<std::shared_ptr<Unit>>& list, const std::shared_ptr<Unit>& unit)
+    {
+        if (const auto at = std::ranges::find(list, unit); at != list.end())
+        {
+            std::rotate(at, at + 1, list.end());
+        }
+    }
+
     /// <summary>The copies a unit entry asks for: its NumAvailable (1 when missing).</summary>
     int32_t AskedCopies(MCFitIniFile& file)
     {
@@ -454,6 +463,13 @@ struct MCLogistics::MCCampaignReading
     /// session: MCCampaignLoad::CoopSeat).
     /// </summary>
     bool LeavesPlanning() const { return MultiPlayer() != nullptr && Kind == MCCampaignLoad::CoopSeat; }
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): whether the units stay in the order
+    /// they were saved in: a co-op seat's image, whose units the players' orders, drops and losses name by their places,
+    /// on each game as it last read the seat. Single player's load puts each vehicle, and a 'Mech like one read before
+    /// it, in front, as 1998's did, which its way back from a mission counts on; a start file's the same.
+    /// </summary>
+    bool KeepsOrder() const { return Kind == MCCampaignLoad::CoopSeat && (LoadForce || !Results.empty()); }
 };
 
 MCLogistics::MCCampaignReading::MCCampaignReading(MCLogistics& logistics, std::string_view saveName,
@@ -926,6 +942,16 @@ auto MCLogistics::ReadCampaignMechs(MCCampaignReading& reading) -> int32_t
 
     if (!reading.Match() && !reading.QuickStart)
     {
+        const auto addMech = [&](MCLogMechList& list, int32_t packet)
+        {
+            const std::shared_ptr<MCLogMech> mech = list.AddMech(packetFile, packet);
+
+            if (reading.KeepsOrder())
+            {
+                PutLast(list.Mechs, mech);
+            }
+        };
+
         // Port fix: a unit entry asking for more copies than MostCopies refuses the save (none of them made, once its
         // vehicles are read).
         const uint32_t numMechs =
@@ -943,7 +969,7 @@ auto MCLogistics::ReadCampaignMechs(MCCampaignReading& reading) -> int32_t
             {
                 for (int32_t copy = CopiesOf(file, tooManyCopies); copy > 0; copy--)
                 {
-                    MechList->AddMech(packetFile, packet);
+                    addMech(*MechList, packet);
                 }
             });
         const uint32_t numAssignedMechs =
@@ -953,7 +979,7 @@ auto MCLogistics::ReadCampaignMechs(MCCampaignReading& reading) -> int32_t
             file, "Mech", static_cast<int32_t>(numMechs), numAssignedMechs, " could not find mech block ",
             " could not find Mech Data ",
             [&](const std::string& profile) { MechList->AddMech(profile, false, true, true); },
-            [&](int32_t packet) { ForceMechList->AddMech(packetFile, packet); });
+            [&](int32_t packet) { addMech(*ForceMechList, packet); });
     }
 
     return 0;
@@ -972,6 +998,18 @@ auto MCLogistics::ReadCampaignVehicles(MCCampaignReading& reading) -> int32_t
 
     if (!reading.Match() && !reading.QuickStart)
     {
+        const auto addVehicle = [&](MCLogVehicleList& list, int32_t packet)
+        {
+            std::shared_ptr<MCLogVehicle> vehicle = list.AddVehicle(packetFile, packet);
+
+            if (reading.KeepsOrder())
+            {
+                PutLast(list.Vehicles, vehicle);
+            }
+
+            return vehicle;
+        };
+
         const uint32_t numVehicles =
             ReadForceCount(file, SpareVehicles.Block, SpareVehicles.Count, " could not read vehicle count ");
         ReadForceEntries(
@@ -997,7 +1035,7 @@ auto MCLogistics::ReadCampaignVehicles(MCCampaignReading& reading) -> int32_t
                 {
                     result = packetFile.SeekPacket(packet);
                     Assert(result == 0, 0, " Vehicle Packet Not Found ");
-                    list.AddVehicle(packetFile, packet);
+                    addVehicle(list, packet);
                 }
             });
         const uint32_t numAssignedVehicles =
@@ -1008,7 +1046,7 @@ auto MCLogistics::ReadCampaignVehicles(MCCampaignReading& reading) -> int32_t
             [&](const std::string& profile) { VehicleList->AddVehicle(profile, false, false, true); },
             [&](int32_t packet)
             {
-                std::shared_ptr<MCLogVehicle> vehicle = ForceVehicleList->AddVehicle(packetFile, packet);
+                const std::shared_ptr<MCLogVehicle> vehicle = addVehicle(*ForceVehicleList, packet);
 
                 if (loadForce || newCampaign)
                 {
@@ -1201,6 +1239,15 @@ auto MCLogistics::ReadCampaignMission(MCCampaignReading& reading) -> int32_t
         file.Close();
         result = file.Open(resultFile, resultFile.GetPacketSize());
         Assert(result == 0, 0, " could not open mission result file ");
+
+        // OB-287 (fixed): what the mission won required, the next doesn't (its start file said none, in the original).
+        const auto requireNone = [](const auto& units)
+        { std::ranges::for_each(units, [](const auto& unit) { unit->Required = false; }); };
+        requireNone(MechList->Mechs);
+        requireNone(ForceMechList->Mechs);
+        requireNone(VehicleList->Vehicles);
+        requireNone(ForceVehicleList->Vehicles);
+
         result = file.SeekBlock("General");
         Assert(result == 0, 0, " could not find General Block in mission file ");
         PurchaseFile = ReadRequiredText(file, "purchaseFile", 0x7f, " cound not read purchasing file in campain file ");
@@ -1289,6 +1336,14 @@ auto MCLogistics::ReadCampaignMission(MCCampaignReading& reading) -> int32_t
         }
 
         resultFile.Close();
+
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op campaign's last mission won
+        // stays its mission, with its shop: none follows it, and the purchase file has no more.
+        if (reading.Kind == MCCampaignLoad::CoopSeat &&
+            std::cmp_greater_equal(CurrentMission, Mission()->LastScenario + 1))
+        {
+            CurrentMission = savedMission;
+        }
     }
 
     return 0;
@@ -1384,9 +1439,9 @@ auto MCLogistics::ReadCampaignShopEnd(MCCampaignReading& reading) -> int32_t
 
         const int32_t descIndex = pilot->DescIndex;
 
-        // Original behaviour (OB-098): the pilot is removed by its id compared as a byte. Port fix: an id
-        // the byte doesn't hold (256 or more) found no pilot, and the scan began again for ever; it moves on.
-        if (WarriorList->RemoveWarrior(static_cast<uint8_t>(pilot->Id)) != 0)
+        // OB-098 (fixed): the pilot himself (MCLogWarriorList::RemoveWarrior), where the original's byte of his id took
+        // another pilot or none, and with none began the scan again for ever.
+        if (WarriorList->RemoveWarrior(*pilot) != 0)
         {
             index++;
             continue;

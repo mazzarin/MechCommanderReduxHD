@@ -1914,6 +1914,13 @@ auto MCMission::EndToMainMenu() -> void
         StartLogistics();
     }
 
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op campaign's session ends with it.
+    if (MultiPlayer() != nullptr)
+    {
+        MCMcoSeats::MatchOver();
+        MCGameContext::Current().SetMultiPlayer(nullptr);
+    }
+
     LastLogisticsMissionState = 0;
     State = MCMissionState::Logistics;
     NextState = MCMissionState::Logistics;

@@ -69,6 +69,13 @@ public:
     /// a Process with no port, and take it away after.
     /// </summary>
     MCOptionalRef<std::vector<MCRun>> Runs;
+    /// <summary>
+    /// Port-only (CLASSIC's BRIEFING on a window wider than 1998's): whether an item's lines, which the texts break by
+    /// hand at 1998's width (<c>%n%t9</c> under a "*", "- ", "1-" or "1.)"), join into one that wraps at
+    /// <see cref="Width"/>, its further lines as far in as the tab put them. Every other line stays as written. The
+    /// caller sets it around its calls.
+    /// </summary>
+    bool JoinsItems = false;
     /// <summary>The wrap width in pixels.</summary>
     int32_t Width = 0;
     /// <summary>The pixel width of the pending line buffer.</summary>
@@ -92,28 +99,14 @@ public:
     /// <summary>Set while a <c>%c</c> centred line was written directly (the buffer must not be flushed).</summary>
     bool Centered = false;
 
-    /// <summary>A point on the screen.</summary>
-    struct MCScreenPoint
-    {
-        int32_t X = 0;
-        int32_t Y = 0;
-    };
-
-    /// <summary>
-    /// Port-only (Redux HD): where the port's top left shows on the screen while CLASSIC's battle sets 1998's words in
-    /// the menus' letters (MCClassicWords, the chat's lines): <see cref="Process"/> hands its letters there and writes
-    /// none into the port. None: it writes them. The caller sets it around its calls.
-    /// </summary>
-    std::optional<MCScreenPoint> TakeAt;
-
 private:
     /// <summary>
-    /// Whether <paramref name="text"/>, at (<paramref name="x"/>, <see cref="CurY"/>) in the port, was handed to
-    /// CLASSIC's words (<see cref="TakeAt"/>); a piece further along the line handed last runs on from it.
+    /// How far into <paramref name="rest"/>, the text behind a line's end, the item's next words are where they join
+    /// the line before (<see cref="JoinsItems"/>), their tab kept as <see cref="Hang"/>; none: a line of its own.
     /// </summary>
-    bool Taken(int32_t x, std::string_view text);
-    /// <summary>The line a piece was last handed on in this <see cref="Process"/>; none yet.</summary>
-    std::optional<int32_t> TakenY;
+    std::optional<size_t> JoinedAt(std::string_view rest);
+    /// <summary>How far in the lines an item's text wraps onto start (<see cref="JoinsItems"/>); 0 for other text.</summary>
+    int32_t Hang = 0;
     /// <summary>The buffer's character <paramref name="index"/> (0 past its end).</summary>
     char At(int32_t index) const;
     /// <summary>Sets the buffer's character <paramref name="index"/>, growing it as needed.</summary>
@@ -124,6 +117,6 @@ private:
     void WriteLine(int32_t xPos);
     /// <summary>Whether what is laid out is written: into a port, or as <see cref="Runs"/>.</summary>
     bool Writes() const;
-    /// <summary>Writes <paramref name="text"/> at (<paramref name="x"/>, <paramref name="y"/>) in the font, into the port (unless the battle's words take it: <see cref="Taken"/>) and the runs, where there are.</summary>
+    /// <summary>Writes <paramref name="text"/> at (<paramref name="x"/>, <paramref name="y"/>) in the font, into the port and the runs, where there are.</summary>
     void Write(int32_t x, int32_t y, std::string_view text);
 };

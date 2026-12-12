@@ -169,7 +169,6 @@ auto MCTerrain::Unload() -> void
     if (const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface(); tactical != nullptr)
     {
         tactical->DropModern();
-        tactical->DropClassicWords();
         tactical->Battle().CloseMinimap();
         tactical->Battle().CloseFog();
     }
@@ -388,8 +387,6 @@ auto MCTerrain::Load(std::string_view fileName) -> std::expected<void, std::stri
         {
             return made;
         }
-
-        tactical->MakeClassicWords();
     }
     else
     {
