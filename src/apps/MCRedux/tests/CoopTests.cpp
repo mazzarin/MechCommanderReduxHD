@@ -1958,6 +1958,9 @@ namespace
     /// </summary>
     constexpr std::string_view SyncGuestLowerSignal = "sync-lower";
     constexpr std::string_view SyncHostLoweredFile = "sync-host-lowered";
+    /// <summary>Its one save of two seats' words: the guest is ready for it; the host's save with both.</summary>
+    constexpr std::string_view SyncGuestPendingSignal = "sync-guest-pending";
+    constexpr std::string_view SyncHostPendingFile = "sync-host-pending";
     /// <summary>The fielded test's guest's word: the units the mission fields from the seats, and its start file.</summary>
     constexpr std::string_view CoopGuestFieldedFile = "guest-fielded";
     /// <summary>The beside test's guest's word: where the guest's lance beside the mission's zone starts (BesideSeen).</summary>
@@ -2039,8 +2042,8 @@ namespace
     /// Each game's own seat in its planning, as piece 1's two-seat deal of START0 gives it: the host's seat 0 and the
     /// guest's seat 1 (CoopSeatText).
     /// </summary>
-    constexpr std::string_view CoopHostSeat = "force Commando A/BEAST, Firestarter W/LYNX; pilots ; points 2500";
-    constexpr std::string_view CoopGuestSeat = "force Commando W/HUNTER; pilots HAWK; points 2500";
+    constexpr std::string_view CoopHostSeat = "force Commando A/BEAST, Firestarter W/LYNX; pilots ; points 5000";
+    constexpr std::string_view CoopGuestSeat = "force Commando W/HUNTER; pilots HAWK; points 5000";
     /// <summary>
     /// The 'Mechs each co-op player buys and fields, by chassis: single player's starting lance (START0.PKK) between two,
     /// the host's Firestarter and a Commando and the guest's other Commando, 1-1's whole 85 tons, the players' one pool.
@@ -5424,6 +5427,16 @@ namespace
             MCTestGuest::PressDialogOk();
         }
 
+        // The host's change not yet sent, saved with a change of this seat's that comes first: both at one serial, the
+        // copy kept the host's once both have come.
+        MCTwoGames::Say(folder / SyncGuestPendingSignal, "1");
+        const std::filesystem::path pending = folder / SyncHostPendingFile;
+        MCTwoGames::PlayTo("the host's third change", [&pending] { return std::filesystem::exists(pending); });
+        const std::vector<uint8_t> together = BytesSaid(pending);
+        MCTwoGames::PlayTo("both seats of the one save", [&together] { return CoopSaveMade() == together; });
+        MCTwoGames::PacedFrame();
+        const std::expected<std::vector<uint8_t>, std::string> whole = MCCoopCampaign::ReadCopy(session.Campaign.Id);
+        CHECK((whole.has_value() && *whole == together));
         MCTwoGames::Say(folder / CoopGuestPlannedSignal, "1");
     }
 
@@ -5451,6 +5464,19 @@ namespace
         session.Campaign.Seats[*guestSeat].Company.ResourcePoints = 0;
         HostBuysAPart();
         SayBytes(folder / SyncHostLoweredFile, CoopSaveMade());
+
+        // A change of its own waiting to be sent as the guest's seat is changed, saved and sent; its own sent after.
+        MCTwoGames::PlayTo("the guest's copy kept", [&folder, &ann]
+                           { return std::filesystem::exists(folder / SyncGuestPendingSignal) || ann.Ended(); });
+        REQUIRE(std::filesystem::exists(folder / SyncGuestPendingSignal));
+        ResourcePoints++;
+        session.Campaign.Seats[*guestSeat].Company.ResourcePoints = 1;
+        session.SeatChanged(*guestSeat);
+        const uint32_t together = session.Campaign.Serial;
+        MCTwoGames::PacedFrame();
+        session.OwnSeatChanged();
+        CHECK_EQ(session.Campaign.Serial, together);
+        SayBytes(folder / SyncHostPendingFile, CoopSaveMade());
         MCTwoGames::PlayTo("the guest's checks", [&folder, &ann]
                            { return std::filesystem::exists(folder / CoopGuestPlannedSignal) || ann.Ended(); });
         CHECK(ann.Passed());

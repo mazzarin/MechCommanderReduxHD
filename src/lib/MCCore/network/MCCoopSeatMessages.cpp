@@ -437,6 +437,7 @@ std::vector<uint8_t> MCCoopOrderMessage(const MCCoopOrder& order)
     head.Unit = order.Unit;
     head.OtherUnit = order.OtherUnit;
     head.First = order.First;
+    head.Pilot = order.Pilot;
     head.NameLength = static_cast<uint8_t>(name.size());
     head.OtherNameLength = static_cast<uint8_t>(otherName.size());
     std::vector<uint8_t> bytes;
@@ -477,6 +478,7 @@ std::optional<MCCoopOrder> MCReadCoopOrder(std::span<const uint8_t> message)
                        .Unit = head.Unit,
                        .OtherUnit = head.OtherUnit,
                        .First = head.First,
+                       .Pilot = head.Pilot,
                        .Name = std::move(*name),
                        .OtherName = std::move(*otherName),
                        .Place = static_cast<MCCoopBayList>(head.Place),

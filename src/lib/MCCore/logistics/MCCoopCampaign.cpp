@@ -8,7 +8,10 @@
 #include "lib/MCRandomId.h"
 #include "lib/MCSha256.h"
 #include "logistics/MCDeploy.h"
+#include "logistics/MCMechBay.h"
 #include "logistics/MCMissionLogisticsBridge.h"
+#include "logistics/MCPurMechList.h"
+#include "logistics/MCPurPilotList.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCGamePaths.h"
@@ -17,6 +20,7 @@
 #include "main/MCLogMechList.h"
 #include "main/MCLogVehicle.h"
 #include "main/MCLogVehicleList.h"
+#include "main/MCLogWarriorList.h"
 #include "network/MCCoopSeatMessages.h"
 #include "platform/MCFileSystem.h"
 #include "update/MCUpdateDisk.h"
@@ -175,22 +179,24 @@ namespace
         }
     }
 
-    /// <summary>
-    /// Splits the start's resource points evenly among the shares, the rest a point each to the first seats.
-    /// </summary>
-    void SplitPoints(MCCoopCompany& start, std::vector<MCCoopCompany>& shares)
+    /// <summary>Gives each share all of the start's resource points: a seat has units to mend and replace of its own.</summary>
+    void GivePoints(MCCoopCompany& start, std::vector<MCCoopCompany>& shares)
     {
-        const auto seats = static_cast<int32_t>(shares.size());
-        const int32_t each = start.ResourcePoints / seats;
-        const int32_t rest = start.ResourcePoints % seats;
-
-        for (int32_t seat = 0; seat < seats; seat++)
+        for (MCCoopCompany& share : shares)
         {
-            shares[static_cast<size_t>(seat)].ResourcePoints = each + (seat < rest ? 1 : 0);
+            share.ResourcePoints = start.ResourcePoints;
         }
 
         start.ResourcePoints = 0;
     }
+
+    /// <summary>
+    /// What three finishers are paid between them, for each <see cref="ThreePaidOf"/> points a mission earns: 40% each,
+    /// where a third each left all three short of what one player or two could buy.
+    /// </summary>
+    constexpr int64_t ThreePaid = 6;
+    constexpr int64_t ThreePaidOf = 5;
+    constexpr size_t ThreeFinishers = 3;
 
     /// <summary>
     /// The co-op save's layout this game writes (MCCoopCampaign's remarks), and the oldest it reads; another's is
@@ -1043,7 +1049,7 @@ std::vector<MCCoopCompany> MCCoopCompany::Deal(MCCoopCompany& start, size_t seat
         [](MCLogWarriorList& list, std::shared_ptr<MCLogWarrior> pilot) { list.AddWarrior(std::move(pilot), false); });
     turn = DealPilotsWithoutMechs(start, shares, turn);
     DealComponents(start, shares, turn);
-    SplitPoints(start, shares);
+    GivePoints(start, shares);
 
     for (MCCoopCompany& share : shares)
     {
@@ -1771,9 +1777,10 @@ std::vector<int32_t> MCCoopCampaign::SplitEarnings(int32_t points, std::span<con
         return shares;
     }
 
-    const auto paid = static_cast<int32_t>(round.size());
-    const int32_t each = points / paid;
-    const int32_t rest = points % paid;
+    const int64_t pay = round.size() == ThreeFinishers ? points * ThreePaid / ThreePaidOf : points;
+    const auto paid = static_cast<int64_t>(round.size());
+    const auto each = static_cast<int32_t>(pay / paid);
+    const auto rest = static_cast<int32_t>(pay % paid);
 
     for (size_t place = 0; place < round.size(); place++)
     {
@@ -1781,6 +1788,122 @@ std::vector<int32_t> MCCoopCampaign::SplitEarnings(int32_t points, std::span<con
     }
 
     return shares;
+}
+
+namespace
+{
+    /// <summary>The lower of two prices, either of them none.</summary>
+    std::optional<int32_t> Lower(std::optional<int32_t> first, std::optional<int32_t> second)
+    {
+        return first.has_value() && second.has_value() ? std::min(*first, *second) : first.has_value() ? first : second;
+    }
+
+    /// <summary>
+    /// The least that makes <paramref name="mech"/> fit to drop again (MCDeploy::DamageRefusal): its engine mended, and
+    /// a point of structure in each location destroyed; 0 when it's fit as it is.
+    /// </summary>
+    int32_t LeastRepair(const MCLogistics& logistics, const MCLogMech& mech)
+    {
+        if (MCDeploy::DamageRefusal(mech) == MCDeploy::MCRefusal::None)
+        {
+            return 0;
+        }
+
+        const std::shared_ptr<MCLogInventoryStat> engine = MCMechBay::EngineOf(mech);
+        const auto destroyed = static_cast<int32_t>(std::ranges::count_if(
+            mech.Internals, [](const MCLogMech::ArmorPoints& location) { return location.CurArmor == 0; }));
+        return (engine != nullptr ? engine->Hits * logistics.EngineCost : 0) + destroyed * logistics.InternalCost;
+    }
+
+    /// <summary>
+    /// The <paramref name="buyer"/>th cheapest (from 1) of <paramref name="prices"/>, what the last of that many buyers
+    /// pays for one each; the dearest when there are fewer, none when there are none.
+    /// </summary>
+    std::optional<int32_t> PriceFor(std::vector<int32_t> prices, size_t buyer)
+    {
+        if (prices.empty())
+        {
+            return std::nullopt;
+        }
+
+        std::ranges::sort(prices);
+        return prices[std::clamp(buyer, size_t{1}, prices.size()) - 1];
+    }
+
+    /// <summary>What the last of <paramref name="buyers"/> pays for the cheapest 'Mech left in the store; none: none in stock.</summary>
+    std::optional<int32_t> MechPrice(const MCLogistics& logistics, size_t buyers)
+    {
+        std::vector<int32_t> prices;
+
+        for (const std::shared_ptr<MCPurMech>& mech : logistics.PurMechList->Mechs)
+        {
+            for (const std::unique_ptr<MCPurMechData>& variant : mech->Variants)
+            {
+                if (variant != nullptr && variant->NumAvailable != 0)
+                {
+                    // Below none is a store that never runs out of it.
+                    const size_t stock =
+                        variant->NumAvailable < 0 ? buyers : static_cast<size_t>(variant->NumAvailable);
+                    prices.insert(prices.end(), std::min(stock, buyers), variant->Cost);
+                }
+            }
+        }
+
+        return PriceFor(std::move(prices), buyers);
+    }
+
+    /// <summary>What the last of <paramref name="buyers"/> pays for the cheapest MechWarrior left for hire; none: none is.</summary>
+    std::optional<int32_t> HirePrice(const MCLogistics& logistics, size_t buyers)
+    {
+        std::vector<int32_t> prices;
+
+        for (const std::shared_ptr<MCPurPilotData>& pilot : logistics.PurPilotList->Pilots)
+        {
+            if (pilot->Status == MCPurPilotData::ForHire)
+            {
+                prices.push_back(pilot->Cost);
+            }
+        }
+
+        return PriceFor(std::move(prices), buyers);
+    }
+}
+
+int32_t MCCoopTopUp(const MCCoopCompany& company, const MCLogistics& logistics, size_t buyers)
+{
+    if (logistics.PurMechList == nullptr || logistics.PurPilotList == nullptr)
+    {
+        SDL_Log("Co-op: no store to price a seat's way back to the field by");
+        return 0;
+    }
+
+    const std::optional<int32_t> forSale = MechPrice(logistics, buyers);
+    std::optional<int32_t> own;
+
+    for (const MCLogMechList* list : {company.ForceMechList.get(), company.MechList.get()})
+    {
+        for (const std::shared_ptr<MCLogMech>& mech : list->Mechs)
+        {
+            own = Lower(own, LeastRepair(logistics, *mech));
+        }
+    }
+
+    const bool hasPilot = !company.WarriorList->Warriors.empty() || !company.AssignedWarriorList->Warriors.empty();
+    const std::optional<int32_t> hire = HirePrice(logistics, buyers);
+    const std::optional<int32_t> mech = Lower(own, forSale);
+
+    // Nothing the points could put right: no 'Mech owned or for sale, or nobody to fly one.
+    if (!mech.has_value() || (!hasPilot && !hire.has_value()))
+    {
+        return 0;
+    }
+
+    if (company.ResourcePoints >= *mech + (hasPilot ? 0 : *hire))
+    {
+        return 0;
+    }
+
+    return std::max(forSale.value_or(*mech) + hire.value_or(0) - company.ResourcePoints, 0);
 }
 
 std::vector<size_t> MCCoopCampaign::DealInTurn(std::span<const size_t> finishers, uint32_t dealTurn, size_t things)

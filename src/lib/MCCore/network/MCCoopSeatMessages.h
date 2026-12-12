@@ -350,6 +350,12 @@ struct MCCoopOrder
     uint32_t Unit = 0;
     uint32_t OtherUnit = 0;
     uint32_t First = 0;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Planning orders"): the number of the MechWarrior moved or taken out
+    /// (MovePilot's, PilotOut's), aboard the 'Mech as the guest sees it: the order is for them alone, whoever an order
+    /// refused before it left there. 0 for none; MCCoopOrders::Numbered fills it in.
+    /// </summary>
+    uint32_t Pilot = 0;
     /// <summary>The name of the thing as the guest sees it (a unit's or variant's file, a pilot's callsign), checked.</summary>
     std::string Name;
     /// <summary>

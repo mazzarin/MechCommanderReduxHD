@@ -786,6 +786,21 @@ namespace
         return true;
     }
 
+    /// <summary>Whether <paramref name="op"/> works on whoever is aboard a force 'Mech: a MechWarrior's move or leaving.</summary>
+    bool TakesPilot(MCCoopOp op)
+    {
+        return op == MCCoopOp::MovePilot || op == MCCoopOp::PilotOut;
+    }
+
+    /// <summary>The number of the MechWarrior aboard the force's 'Mech at <paramref name="row"/>; 0 with none.</summary>
+    uint32_t PilotAt(const MCLogistics& logistics, int16_t row)
+    {
+        const std::shared_ptr<MCLogMech> mech = At(logistics.ForceMechList->Mechs, row);
+        const std::shared_ptr<MCLogWarrior> pilot =
+            mech != nullptr ? At(logistics.AssignedWarriorList->Warriors, mech->PilotIndex) : nullptr;
+        return pilot != nullptr ? pilot->SeatNumber : 0;
+    }
+
     /// <summary>The number <paramref name="numbers"/> has at <paramref name="row"/>; 0 past its end, or with none.</summary>
     uint32_t NumberAt(const std::optional<MCRowNumbers>& numbers, int16_t row)
     {
@@ -900,6 +915,7 @@ MCCoopOrder MCCoopOrders::Numbered(MCCoopOrder order)
     order.Unit = order.Unit != 0 ? order.Unit : NumberAt(lists.Unit, order.Index);
     order.OtherUnit = order.OtherUnit != 0 ? order.OtherUnit : NumberAt(lists.Other, order.Other);
     order.First = TakesNumbers(order.Op) ? logistics->NextSeatNumber : 0;
+    order.Pilot = TakesPilot(order.Op) ? PilotAt(*logistics, order.Index) : 0;
     return order;
 }
 
@@ -927,6 +943,13 @@ MCCoopAnswer MCCoopOrders::Apply(const MCCoopOrder& order)
     {
         SDL_Log("Co-op: operation %u: the seat's list hasn't number %u, or its force %u",
                 static_cast<uint32_t>(order.Op), order.Unit, order.OtherUnit);
+        return MCCoopAnswer::NotThere;
+    }
+
+    if (TakesPilot(order.Op) && PilotAt(*logistics, found.Index) != order.Pilot)
+    {
+        SDL_Log("Co-op: operation %u: number %u's MechWarrior isn't number %u", static_cast<uint32_t>(order.Op),
+                order.Unit, order.Pilot);
         return MCCoopAnswer::NotThere;
     }
 

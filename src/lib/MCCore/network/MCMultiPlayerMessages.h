@@ -894,7 +894,7 @@ static_assert(sizeof(MCMPCoopImageMessage) == 0x42);
 /// Port-only (Redux HD): a co-op guest's logistics operation (MCMPMessageType::CoopOrder): its number (the guest's
 /// count), what it is (MCCoopOp), on what (a kind, an index and another) and how many, a 'Mech bay order's place
 /// (MCCoopBayList) and setting, its seat, its thing's number there and its other thing's, the first number a purchase
-/// takes (0: none), then its thing's name's bytes and its other thing's, which the host checks.
+/// takes and the number of the MechWarrior moved or taken out (0: none), then its thing's name's bytes and its other thing's, which the host checks.
 /// </summary>
 struct MCMPCoopOrderMessage : public MCFIGuaranteedMessageHeader
 {
@@ -910,11 +910,12 @@ struct MCMPCoopOrderMessage : public MCFIGuaranteedMessageHeader
     uint32_t Unit = 0;
     uint32_t OtherUnit = 0;
     uint32_t First = 0;
+    uint32_t Pilot = 0;
     uint8_t NameLength = 0;
     uint8_t OtherNameLength = 0;
 };
 
-static_assert(sizeof(MCMPCoopOrderMessage) == 0x24);
+static_assert(sizeof(MCMPCoopOrderMessage) == 0x28);
 
 #pragma pack(pop)
 

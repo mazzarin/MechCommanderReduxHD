@@ -528,6 +528,16 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** In a co-op room, the host's button that gives an absent player's seat to a newcomer names who is
   replaced ("Replace Kestrel") and asks first, as that player loses their company for good. It read "Seat 3" and was
   done at once. If they come back before the host answers, they keep their seat.
+- **Redux HD.** In a co-op campaign every player starts with the campaign's full starting resource points, and three
+  players who finish a mission earn 40% of its points each. A share of each left three players short of what one player
+  or two could buy.
+- **Redux HD.** A co-op player with no 'Mech and MechWarrior left to field after a won mission, nor the points to repair
+  or replace them, is given enough for the store's cheapest 'Mech and MechWarrior. The chat tells everyone.
+- **Redux HD.** A co-op guest's move of a MechWarrior between 'Mechs is for the one they saw. When the host had refused
+  the move before it, another MechWarrior could be moved instead.
+- **Redux HD.** A co-op guest's copy of the campaign has everything the host's has when two players shop at the same
+  moment. The host's own last purchase could be missing from it.
+- Selling a 'Mech or vehicle when more than 256 are stored sells the one picked. It could take the first one away.
 - **Redux HD.** A co-op player whose copy of the campaign couldn't be saved is told so in the chat and plays on, and the
   next save is tried as usual. Only the game's log said so.
 - **Redux HD.** Pausing a co-op mission stops all of its script's timers. Those set by the script itself ran on through

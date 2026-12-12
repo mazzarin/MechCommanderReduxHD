@@ -62,8 +62,8 @@ namespace
     constexpr std::string_view GuestName = "Guest";
     constexpr std::string_view RemadeAddress = "127.0.0.1:29131";
     constexpr std::string_view ClassicAddress = "127.0.0.1:29132";
-    constexpr std::string_view CampaignAddress = "127.0.0.1:29133";
-    constexpr std::string_view CoopPort = "127.0.0.1:29134";
+    constexpr std::string_view CampaignAddress = "127.0.0.1:29606";
+    constexpr std::string_view CoopPort = "127.0.0.1:29607";
     constexpr std::string_view ShotsAddress = "127.0.0.1:29135";
     constexpr std::string_view GuestShotsPort = "29136";
     constexpr std::string_view SwitchAddress = "127.0.0.1:29137";
