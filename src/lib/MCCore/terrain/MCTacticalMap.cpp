@@ -1660,6 +1660,13 @@ auto MCTacticalMap::SetID(int32_t partId) -> void
         return;
     }
 
+    // Port fix: asked before the pictures go. A train's car (an ally's, so clicked) left the unit shown before on the
+    // page without its pilot's picture, and drawing it crashed.
+    if (obj == nullptr || !IsMoverClass(obj->ObjectClass))
+    {
+        return;
+    }
+
     // The pictures of the unit shown before go: each port starts empty again.
     for (std::unique_ptr<MCGuiPort>& port : InfoPorts)
     {
@@ -1667,11 +1674,6 @@ auto MCTacticalMap::SetID(int32_t partId) -> void
         {
             port = std::make_unique<MCGuiPort>();
         }
-    }
-
-    if (obj == nullptr || !IsMoverClass(obj->ObjectClass))
-    {
-        return;
     }
 
     // Port fix: the original leaves the shape file's name unset for elementals and other movers (whatever the stack

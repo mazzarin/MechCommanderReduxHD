@@ -306,7 +306,17 @@ auto MCTacticalMap::DrawInfoPage() -> void
                 continue;
             }
 
-            VfxPaneCopy(InfoPorts[static_cast<size_t>(shown)]->Frame(), 0, 0, DisplayPort->Frame(), xPos, 0xc4, 0xfff);
+            // Port fix: the pictures go by seat (SetID), and were drawn by how many showed before; one who came aboard
+            // with the vehicle on the page (a prisoner) had none, and drawing it crashed. It's loaded as they're first
+            // drawn.
+            MCGuiPort& picture = *InfoPorts[static_cast<size_t>(seat)];
+
+            if (picture.SharedFrame() == nullptr)
+            {
+                picture.Init(passenger->Picture.data());
+            }
+
+            VfxPaneCopy(picture.Frame(), 0, 0, DisplayPort->Frame(), xPos, 0xc4, 0xfff);
             const int32_t yPos = 0xa6 - (GreenFont->Height() + 2) * shown;
             WriteText(*this, *GreenFont, Port().Frame(), xPos, yPos, passenger->Name);
             shown++;

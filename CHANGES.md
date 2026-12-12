@@ -286,6 +286,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   shows in no player's colour (OB-271).
 - **Redux HD.** A match map whose ready-made force names a mech version the game doesn't have no longer ends the game
   as planning begins. The mech's standard version takes its place.
+- The DATA page no longer crashes when a pilot comes aboard the vehicle it shows (a prison captured), or when a friendly
+  train is clicked while it shows a 'Mech.
+- A pilot's video no longer crashes when the mission takes the pilot's unit away as it plays.
 
 ### Combat
 

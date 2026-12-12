@@ -2,7 +2,13 @@
 #include "MCTest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "iface/MCBattleModel.h"
 #include "iface/MCClassicWords.h"
+#include "iface/MCMechBar.h"
+#include "iface/MCTacticalInterface.h"
+#include "object/MCGroundVehicle.h"
+#include "object/MCObjectQueue.h"
+#include "object/MCObjectSystem.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGameSystem.h"
 #include "object/MCMechWarrior.h"
@@ -61,4 +67,127 @@ TEST_CASE_ISOLATED("game: the tactical map's video window matches the pre-render
     CHECK_EQ(settle("done"), 0xd9566f22u);
     MCTestGame::OnPresent = nullptr;
     CHECK_EQ(presents, 0x82dbb42au);
+}
+
+namespace
+{
+    void Frames(int32_t frames)
+    {
+        for (int32_t frame = 0; frame < frames; frame++)
+        {
+            MCTestGame::RunFrame(1.0f / 15.0f);
+        }
+    }
+
+    /// <summary>Frames enough for a page or a change on it to be drawn.</summary>
+    constexpr int32_t DrawnFrames = 10;
+}
+
+/// <summary>
+/// The DATA page shows a vehicle as a pilot comes aboard (a prison captured): the next draw listed the newcomer with a
+/// picture never loaded, and crashed.
+/// </summary>
+TEST_CASE_ISOLATED("game: DATA draws a pilot who comes aboard the vehicle it shows")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    std::shared_ptr<MCGroundVehicle> vehicle;
+
+    for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId && vehicle == nullptr; partId++)
+    {
+        vehicle = std::dynamic_pointer_cast<MCGroundVehicle>(GetMoverFromPartId(partId));
+    }
+
+    REQUIRE(vehicle != nullptr);
+    vehicle->Seats = 2;
+    REQUIRE(vehicle->Passengers[0].expired());
+    TacticalInterface()->ShowUnitData(vehicle->PartId);
+    Frames(DrawnFrames);
+    const uint32_t empty = ScreenHash();
+
+    const std::shared_ptr<MCMover> mech = GetMoverFromPartId(MCMover::FirstPartId);
+    REQUIRE(mech != nullptr);
+    REQUIRE(mech->GetPilot() != nullptr);
+    // The second seat: the pictures are loaded by seat.
+    vehicle->Passengers[1] = mech->GetPilot();
+    Frames(DrawnFrames);
+    CHECK(ScreenHash() != empty);
+    CHECK(TacticalInterface()->Battle().DataObject.lock().get() == vehicle.get());
+}
+
+/// <summary>
+/// DATA open on a 'Mech, then asked for something that doesn't move (a click on a friendly train's car): the 'Mech stays
+/// on the page with its pilot's picture, where the picture went and the next draw crashed.
+/// </summary>
+TEST_CASE_ISOLATED("game: DATA keeps its 'Mech when asked for an object that isn't a unit")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCMover> mech = GetMoverFromPartId(MCMover::FirstPartId);
+    REQUIRE(mech != nullptr);
+    TacticalInterface()->ShowUnitData(mech->PartId);
+    Frames(DrawnFrames);
+    std::shared_ptr<MCBaseObject> fixed;
+
+    for (const std::shared_ptr<MCBaseObject>& object : ObjectList()->DefaultList())
+    {
+        if (!IsMoverClass(object->ObjectClass) && object->PartId > 0 &&
+            ObjectList()->FindObjectFromPart(object->PartId) == object)
+        {
+            fixed = object;
+            break;
+        }
+    }
+
+    REQUIRE(fixed != nullptr);
+    TacticalInterface()->SetDataUnit(fixed->PartId);
+    TacticalMap()->RefreshPage();
+    Frames(DrawnFrames);
+    CHECK(TacticalInterface()->Battle().DataObject.lock().get() == mech.get());
+}
+
+/// <summary>
+/// A pilot's video whose unit the mission takes away, as it starts and while it plays: the name shows with no unit to
+/// point to, where the window read through none and crashed.
+/// </summary>
+TEST_CASE_ISOLATED("game: a pilot's video plays on when the mission takes the pilot's unit away")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCTacticalMap> map = TacticalMap();
+    REQUIRE(map != nullptr);
+    REQUIRE(map->VideoWindow != nullptr);
+    const std::shared_ptr<MCMover> mover = GetMoverFromPartId(MCMover::FirstPartId);
+    REQUIRE(mover != nullptr);
+    const std::shared_ptr<MCMechWarrior> pilot = mover->GetPilot();
+    REQUIRE(pilot != nullptr);
+    const std::shared_ptr<MCGameObject> vehicle = pilot->GetVehicle();
+
+    // Gone as it plays.
+    map->VideoWindow->SetStar(pilot);
+    Frames(1);
+    pilot->Vehicle.reset();
+    map->VideoWindow->Update();
+    map->VideoWindow->Display();
+    CHECK(TacticalInterface()->Battle().Speaker.lock().get() == pilot.get());
+    map->VideoWindow->SetStar(nullptr);
+    CHECK(TacticalInterface()->Battle().Speaker.expired());
+
+    // Gone before it starts.
+    map->VideoWindow->SetStar(pilot);
+    CHECK_EQ(TacticalInterface()->MechBar->VideoId, -1);
+    map->VideoWindow->SetStar(nullptr);
+    pilot->Vehicle = vehicle;
 }

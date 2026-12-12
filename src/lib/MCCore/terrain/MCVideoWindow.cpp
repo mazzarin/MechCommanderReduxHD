@@ -72,7 +72,8 @@ auto MCVideoWindow::Update() -> void
     if (BlinkTime + 0.5 < ScenarioTime)
     {
         BlinkOn = !BlinkOn;
-        iface->MechBar->VideoId = BlinkOn ? star->GetVehicle()->PartId : -1;
+        const std::shared_ptr<MCGameObject> vehicle = star->GetVehicle();
+        iface->MechBar->VideoId = BlinkOn && vehicle != nullptr ? vehicle->PartId : -1;
     }
 
     // Track the unit on the tactical map.
@@ -84,8 +85,19 @@ auto MCVideoWindow::Update() -> void
 auto MCVideoWindow::TrackStar(float& mapX, float& mapY) -> void
 {
     // The unit on the tactical map, or the window's anchor (its bottom centre) when it is off the map area.
+    // Port fix: or gone, the mission having taken it away as its pilot spoke (the original read through none).
+    const std::shared_ptr<MCMechWarrior> star = TacticalInterface()->Battle().Speaker.lock();
+    const std::shared_ptr<MCGameObject> vehicle = star != nullptr ? star->GetVehicle() : nullptr;
+
+    if (vehicle == nullptr)
+    {
+        mapX = static_cast<float>(Width() / 2 + GlobalX());
+        mapY = static_cast<float>(GlobalY());
+        return;
+    }
+
     const std::shared_ptr<MCTacticalMap> map = TacticalMap();
-    MCVector3D position = TacticalInterface()->Battle().Speaker.lock()->GetVehicle()->GetPosition();
+    MCVector3D position = vehicle->GetPosition();
     map->WorldToTacMap(position, true);
     mapX = static_cast<float>(map->GlobalX()) + position.X;
     mapY = static_cast<float>(map->GlobalY()) + position.Y;
@@ -127,7 +139,8 @@ auto MCVideoWindow::SetStar(std::shared_ptr<MCMechWarrior> newStar) -> void
         BlinkOn = false;
         TacticalInterface()->Battle().Speaker = newStar;
         BlinkTime = static_cast<float>(ScenarioTime - 0.5);
-        TacticalInterface()->MechBar->VideoId = newStar->GetVehicle()->PartId;
+        const std::shared_ptr<MCGameObject> vehicle = newStar->GetVehicle();
+        TacticalInterface()->MechBar->VideoId = vehicle != nullptr ? vehicle->PartId : -1;
         Update();
         return;
     }
@@ -135,8 +148,11 @@ auto MCVideoWindow::SetStar(std::shared_ptr<MCMechWarrior> newStar) -> void
     if (const std::shared_ptr<MCMechWarrior> star = TacticalInterface()->Battle().Speaker.lock(); star != nullptr)
     {
         TacticalInterface()->MechBar->VideoId = -1;
-        const std::shared_ptr<MCGameObject> vehicle = star->GetVehicle();
-        vehicle->SetSelected(TacticalInterface()->IsSelected(vehicle->PartId) ? 1 : 0);
+
+        if (const std::shared_ptr<MCGameObject> vehicle = star->GetVehicle(); vehicle != nullptr)
+        {
+            vehicle->SetSelected(TacticalInterface()->IsSelected(vehicle->PartId) ? 1 : 0);
+        }
     }
 
     TacticalInterface()->Battle().Speaker.reset();
