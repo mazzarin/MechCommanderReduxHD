@@ -672,6 +672,244 @@ TEST_CASE("network: a world update of more chunks than a message holds goes in p
 
 /// <summary>The multiplayer game is a context system: absent in a single-player game, a scope's own while it lasts.</summary>
 TEST_CASE("network: the multiplayer game is the context's, and gone with it")
+/// <summary>
+/// A match's end goes after the hits, kills and critical hits its server still held for the next update, so its guests
+/// take them while their games still count them (the scan's multiplayer 3: the end was sent in the script's turn, the
+/// last shots after it, and the unit whose loss ended the match stood whole in the guests' results).
+/// </summary>
+TEST_CASE("network: a match's end goes after the hits and kills its server still holds")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    scope.Context().SetScenario(std::make_unique<MCScenario>());
+    MCMultiPlayer& game = InstallGame(scope);
+    REQUIRE_EQ(game.Start(), 0);
+    game.IsServer = true;
+    game.NumMovers = 1;
+    const auto mover = std::make_shared<FakeMover>();
+    mover->NetRosterIndex = 0;
+    game.MoverRoster[0] = mover;
+    MCWeaponHitChunk hit = EmptyWeaponHitChunk();
+    hit.Damage = 5.0f;
+    game.AddWeaponHitChunk(hit);
+    game.AddPilotKillStat(*mover, 2);
+    constexpr std::array<uint8_t, 1> Critical{0x10};
+    mover->AddCriticalHitChunks(0, Critical);
+    constexpr int32_t Won = 4;
+    game.SendEndScenario(Won);
+
+    std::vector<MCMPMessageType> sent;
+
+    for (const std::shared_ptr<MCFidpMessage>& message : game.SessionManager->PreIDGroupMessages)
+    {
+        sent.push_back(static_cast<MCMPMessageType>(message->Type()));
+    }
+
+    CHECK(std::ranges::contains(sent, MCMPMessageType::WeaponHitUpdate));
+    CHECK(std::ranges::contains(sent, MCMPMessageType::WorldStateUpdate));
+    CHECK(std::ranges::contains(sent, MCMPMessageType::MoverCriticalHitUpdate));
+    REQUIRE(!sent.empty());
+    CHECK(sent.back() == MCMPMessageType::EndScenario);
+    CHECK(game.WeaponHitChunks.empty());
+}
+
+namespace
+{
+    /// <summary>The loaded mission's first mover of <paramref name="kind"/> that has a weapon, whole.</summary>
+    std::shared_ptr<MCMover> FirstArmed(MCObjectClass kind)
+    {
+        for (int32_t part = MCMover::FirstPartId; part < MCMover::EndPartId; part++)
+        {
+            const std::shared_ptr<MCMover> mover = GetMoverFromPartId(part);
+
+            if (mover != nullptr && mover->ObjectClass == kind && mover->NumWeapons > 0 && mover->IsDisabled() == 0 &&
+                mover->GetPilot() != nullptr)
+            {
+                return mover;
+            }
+        }
+
+        return nullptr;
+    }
+
+    /// <summary>
+    /// A match's server has <paramref name="shooter"/> fire missiles at <paramref name="target"/>, beside it, whose
+    /// anti-missile systems take every flight out whole, till <paramref name="flights"/> have gone: each round spent is
+    /// a shot sent to the guests, so their games spend it too.
+    /// </summary>
+    void CheckFlightsShotDown(MCMover& shooter, const std::shared_ptr<MCMover>& target, int32_t flights)
+    {
+        // The shooter's first weapon a missile launcher with ammunition, whatever it was.
+        const auto launcher = std::ranges::find_if(
+            MasterComponentList, [](const MCMasterComponent& part)
+            { return part.Form == MCComponentForm::WeaponMissile && part.MissileType != 0 && part.NumMissiles > 0; });
+        REQUIRE(launcher != MasterComponentList.end());
+        constexpr int32_t Rounds = 1000;
+        const int32_t weapon = shooter.NumOther;
+        MCInventoryItem& fired = shooter.Inventory[static_cast<size_t>(weapon)];
+        fired.MasterID = static_cast<uint8_t>(launcher - MasterComponentList.begin());
+        fired.AmmoIndex = static_cast<int16_t>(shooter.NumAmmoTypes());
+        shooter.AmmoTypeTotal.push_back(
+            {.MasterId = launcher->AmmoMasterId, .CurAmount = Rounds, .StartAmount = Rounds});
+
+        // The target's: a Clan system that stops every missile.
+        constexpr int32_t Volleys = 30;
+        AntiMissileSystemStats[1][0] = Volleys;
+        MCInventoryItem& system = target->Inventory[static_cast<size_t>(target->NumOther)];
+        system.MasterID = static_cast<uint8_t>(MasterClanAntiMissileSystemID);
+        system.AmmoIndex = static_cast<int16_t>(target->NumAmmoTypes());
+        target->AmmoTypeTotal.push_back({.MasterId = MasterComponentList[system.MasterID].AmmoMasterId,
+                                         .CurAmount = Rounds,
+                                         .StartAmount = Rounds});
+        target->NumAntiMissileSystems = 1;
+        target->AntiMissileSystem[0] = static_cast<uint8_t>(target->NumOther);
+        constexpr int8_t SureAim = 100;
+        shooter.GetPilot()->Skills[SkillGunnery] = SureAim;
+        // Beside the shooter, where its team sees, at the launcher's short range (past its least): a side a try, as the
+        // ground hides it on some.
+        const float apart = (launcher->WeaponRange[0] + launcher->WeaponRange[1]) * 0.5f * WorldUnitsPerMeter;
+        constexpr std::array<std::pair<float, float>, 4> Sides{
+            {{1.0f, 0.0f}, {-1.0f, 0.0f}, {0.0f, 1.0f}, {0.0f, -1.0f}}};
+        constexpr int32_t MostTries = 400;
+        int32_t shotDown = 0;
+
+        for (int32_t tries = 0; tries < MostTries && shotDown < flights; tries++)
+        {
+            shooter.NumWeaponFireChunks[0] = 0;
+            fired.ReadyTime = 0.0f;
+            const auto [x, y] = Sides[static_cast<size_t>(tries) % Sides.size()];
+            MCVector3D beside = shooter.GetPosition();
+            beside.X += x * apart;
+            beside.Y += y * apart;
+            target->SetPosition(beside);
+            const int32_t before = shooter.AmmoTypeTotal[static_cast<size_t>(fired.AmmoIndex)].CurAmount;
+            shooter.FireWeapon(target, 0.0f, weapon, 0, -1, std::nullopt);
+            const int32_t round = before - shooter.AmmoTypeTotal[static_cast<size_t>(fired.AmmoIndex)].CurAmount;
+            REQUIRE_EQ(shooter.NumWeaponFireChunks[0], round);
+
+            if (round == 0)
+            {
+                continue;
+            }
+
+            MCWeaponFireChunk shot;
+            shot.Init();
+            shot.Data = shooter.WeaponFireChunks[0][0];
+            shot.Unpack(shooter);
+
+            if (shot.Hit != 0)
+            {
+                shotDown++;
+                CHECK_EQ(shot.NumMissilesPastAms, 0);
+                CHECK(shot.NumAntiMissileShots > 0);
+                CHECK_EQ(shot.TargetId, target->NetRosterIndex);
+            }
+        }
+
+        CHECK_EQ(shotDown, flights);
+    }
+}
+
+/// <summary>
+/// Missiles the target's anti-missile systems take out whole are sent to a match's guests as any shot is (the scan's
+/// co-op 12): nothing was, so on a guest's game the 'Mech or vehicle kept the round, and the target the ammunition that
+/// stopped it, and a weapon the server's game had empty still showed rounds.
+/// </summary>
+TEST_CASE_ISOLATED("game: a 'Mech's and a vehicle's missiles all shot down still spend their round on every game")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCMover> mech = FirstArmed(MCObjectClass::BattleMech);
+    const std::shared_ptr<MCMover> vehicle = FirstArmed(MCObjectClass::GroundVehicle);
+    REQUIRE(mech != nullptr);
+    REQUIRE(vehicle != nullptr);
+    const auto game = std::make_shared<MCMultiPlayer>();
+    game->IsServer = true;
+    game->NumMovers = 2;
+    mech->NetRosterIndex = 0;
+    vehicle->NetRosterIndex = 1;
+    MCGameContext::Current().SetMultiPlayer(game);
+    constexpr int32_t Flights = 5;
+
+    {
+        MCTest::Scope part("the 'Mech's");
+        CheckFlightsShotDown(*mech, vehicle, Flights);
+    }
+
+    {
+        MCTest::Scope part("the vehicle's");
+        CheckFlightsShotDown(*vehicle, mech, Flights);
+    }
+
+    MCGameContext::Current().SetMultiPlayer(nullptr);
+}
+
+/// <summary>
+/// An ammunition truck's round of repairs on a guest's game gives its unit ammunition alone, as the server's did (the
+/// scan's multiplayer 6: the guest looked for the truck's mark in the points spent, so it mended armor too, and the unit
+/// stood stronger there than on the server's); a repair truck's round mends armor.
+/// </summary>
+TEST_CASE_ISOLATED("game: an ammunition truck's round on a guest's game reloads its unit and mends nothing")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCMover> mech = FirstArmed(MCObjectClass::BattleMech);
+    REQUIRE(mech != nullptr);
+    REQUIRE(mech->NumAmmoTypes() > 0);
+    const auto game = std::make_shared<MCMultiPlayer>();
+    game->NumMovers = 1;
+    game->MoverRoster[0] = mech;
+    mech->NetRosterIndex = 0;
+    MCGameContext::Current().SetMultiPlayer(game);
+    const int32_t players = NumLanPlayers;
+    NumLanPlayers = 2;
+    const auto round = [&game](int32_t cause)
+    {
+        constexpr float Points = 10.0f;
+        MCWeaponHitChunk refit = EmptyWeaponHitChunk();
+        refit.Cause = static_cast<int8_t>(cause);
+        refit.Damage = Points;
+        refit.Refit = 1;
+        game->WeaponHitChunks.clear();
+        game->AddWeaponHitChunk(refit);
+        std::vector<uint8_t> message = Message(MCMPMessageType::WeaponHitUpdate, {0, 0, 0, 0, 0, 0, 1});
+        PutWord(message, game->WeaponHitChunks.front());
+        HandleAppWeaponHitUpdate(1, message);
+    };
+
+    const auto totalAmmo = [&mech]
+    {
+        int32_t total = 0;
+
+        for (const MCAmmoTally& ammo : mech->AmmoTypeTotal)
+        {
+            total += ammo.CurAmount;
+        }
+
+        return total;
+    };
+
+    mech->Armor[MechHead].CurArmor = 0.0f;
+    const MCAmmoTally& ammo = mech->AmmoTypeTotal.front();
+    mech->ReduceAmmo(ammo.MasterId, ammo.CurAmount);
+    const int32_t before = totalAmmo();
+    round(AmmoRefitCause);
+    CHECK_EQ(mech->Armor[MechHead].CurArmor, 0.0f);
+    CHECK(totalAmmo() > before);
+    round(RefitCause);
+    CHECK(mech->Armor[MechHead].CurArmor > 0.0f);
+    NumLanPlayers = players;
+    MCGameContext::Current().SetMultiPlayer(nullptr);
+}
+
 {
     CHECK(MultiPlayer() == nullptr);
 

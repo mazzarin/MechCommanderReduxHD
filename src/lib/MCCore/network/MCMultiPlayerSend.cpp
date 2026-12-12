@@ -792,6 +792,12 @@ int32_t MCMultiPlayer::SendEndScenario(int32_t result)
         // (SPEC-coop.md, "After the mission"): the players who finish it, for its earnings and deal.
         MCCoopSession::MissionEnded();
     }
+    else
+    {
+        // Port fix: a match's last hits, kills and critical hits, held for the next update, went after the end (or never),
+        // when its guests' games take no more: the unit whose loss ended it stood whole in their results.
+        SendHeldUpdates();
+    }
 
     auto end = StartGuaranteedMessage<MCMPLongMessage>(MCMPMessageType::EndScenario);
     end.Value = result;

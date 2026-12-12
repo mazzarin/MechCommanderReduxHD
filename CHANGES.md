@@ -471,6 +471,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A match whose other team has left in its planning no longer starts a battle against no one, whose
   loading divided by its players. When everyone left presses BEGIN MISSION, they go back to the room, the host's picks
   kept.
+- The last hits and kills before a match ends count on every player's game. The host sent the match's end ahead of those
+  it still held, so a guest's results could miss them.
 
 ### Graphics and Text
 

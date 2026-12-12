@@ -644,7 +644,22 @@ void HandleAppStartScenario(uint32_t fromID, std::span<const uint8_t> msg)
 
 void HandleAppEndScenario(uint32_t, std::span<const uint8_t> msg)
 {
-    Game().ScenarioResult = ReadLinkupMessage<MCMPLongMessage>(msg).Value;
+    MCMultiPlayer& game = Game();
+
+    // Port fix: the critical hits come with the end wait in their units' queues for the units' next turn, which the end
+    // leaves none of: made now, for the results.
+    if (InMultiplayerMission() && !game.IsServer)
+    {
+        for (int32_t index = 0; index < game.NumMovers; index++)
+        {
+            if (const std::shared_ptr<MCMover> mover = game.RosterMover(index); mover != nullptr)
+            {
+                mover->UpdateCriticalHitChunks(1);
+            }
+        }
+    }
+
+    game.ScenarioResult = ReadLinkupMessage<MCMPLongMessage>(msg).Value;
 }
 
 void HandleAppLights(uint32_t fromID, std::span<const uint8_t> msg)
