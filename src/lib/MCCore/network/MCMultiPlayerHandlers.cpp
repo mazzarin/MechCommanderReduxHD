@@ -473,17 +473,7 @@ void HandleAppReadyForBattle(uint32_t fromID, std::span<const uint8_t> msg)
     {
         game.PlayerCheckedIn[static_cast<size_t>(ready.CheckInId)] = static_cast<int32_t>(fromID);
 
-        // Port-only (Redux HD): a co-op room's drop is the players' one pool; while it is over (two ready at once, each
-        // before the other's drop reached it), their games unready them and the next ready starts it.
-        if (game.AllPlayersCheckedIn() && (!MCCoopIds::Played() || MCDeploy::DropFits()))
-        {
-            game.SendPrepareScenario();
-        }
-        else if (game.AllPlayersCheckedIn())
-        {
-            SDL_Log("Co-op drop: every player is ready, the team's %d tons over the mission's %d", MCDeploy::TeamTons(),
-                    MaxDeployTonnage);
-        }
+        game.PrepareOnceReady();
     }
 }
 

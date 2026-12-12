@@ -266,6 +266,8 @@ namespace
                 return "wasn't fitted";
             case MCCoopOp::TakeOutPart:
                 return "wasn't taken out";
+            case MCCoopOp::SaveTaken:
+                break;
         }
 
         return "wasn't changed";
@@ -307,6 +309,7 @@ namespace
             case MCCoopOp::LeaveForce:
             case MCCoopOp::PilotOut:
             case MCCoopOp::TakeOutPart:
+            case MCCoopOp::SaveTaken:
                 break;
         }
 

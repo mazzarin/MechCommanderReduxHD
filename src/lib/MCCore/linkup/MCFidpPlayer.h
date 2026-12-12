@@ -4,6 +4,9 @@
 
 #include "linkup/MCLinkupMessages.h"
 
+#include <deque>
+#include <optional>
+
 class MCFidpMessage;
 
 /// <summary>
@@ -95,6 +98,18 @@ public:
     uint32_t Flags = 0;
     /// <summary>Guaranteed messages sent to this player, waiting to be verified, oldest first.</summary>
     std::vector<std::shared_ptr<MCFidpMessage>> VerifyList;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): guaranteed messages not sent to this
+    /// player yet, in the order they go: a co-op image's pieces (MCSessionManager::SendInTurn) and everything guaranteed
+    /// sent it since, each once it holds few enough unverified.
+    /// </summary>
+    std::deque<std::vector<uint8_t>> Waiting;
+    /// <summary>Port-only: how long, in ms, it has verified nothing while messages wait for it.</summary>
+    uint64_t StalledMs = 0;
+    /// <summary>Port-only: when <see cref="StalledMs"/> was last counted (the performance counter's ticks); 0: not yet.</summary>
+    uint64_t StallCounted = 0;
+    /// <summary>Port-only: the number of its oldest unverified message when <see cref="StalledMs"/> was last counted; none: none.</summary>
+    std::optional<uint8_t> StalledOn;
     /// <summary>Guaranteed messages received from this player, by their number, until processed in order.</summary>
     std::array<std::shared_ptr<MCFidpMessage>, SendCounts> IncomingMessages{};
     /// <summary>The next slot of <see cref="Latencies"/> to write.</summary>

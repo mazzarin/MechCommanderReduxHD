@@ -23,8 +23,8 @@ namespace
         SetLinkupHeader(message, static_cast<uint16_t>((LinkupHeaderOf(message) | set) & ~clear));
     }
 
-    /// <summary>The pause between WaitForRoom's receive passes, in milliseconds.</summary>
-    constexpr uint32_t RoomWaitStepMs = 1;
+    /// <summary>The most one pass counts towards a player's stall (MCFidpPlayer::StalledMs), in milliseconds.</summary>
+    constexpr uint64_t MostStallStepMs = 250;
 }
 
 void MCSessionManager::SendSystemInformation()
@@ -219,7 +219,11 @@ void MCSessionManager::SendMessageToGroup(uint32_t groupID, std::span<uint8_t> m
 
     const std::vector<std::shared_ptr<MCFidpPlayer>> list = groupID == 0 ? Players : GetPlayerListForGroup(groupID);
 
-    if (!_SessionLocked || !LaunchedFromLobby)
+    // Port-only (SendInTurn): while messages wait for a member, each member is sent its own, that one's after them.
+    const bool waited = std::ranges::any_of(list, [](const std::shared_ptr<MCFidpPlayer>& player)
+                                            { return player != nullptr && !player->Waiting.empty(); });
+
+    if (!_SessionLocked || !LaunchedFromLobby || waited)
     {
         for (const std::shared_ptr<MCFidpPlayer>& player : list)
         {
@@ -363,30 +367,44 @@ void MCSessionManager::SendMessageToPlayerGuaranteed(uint32_t playerID, std::spa
         return;
     }
 
-    if ((LinkupHeaderOf(message) & FIMSG_TYPE_MASK) != PlayerRemovedType &&
-        (!player->HasPlayerNumber || (player->IsVerifyListFull() && RemovePlayerFromGame(*player) == 0)))
+    if ((LinkupHeaderOf(message) & FIMSG_TYPE_MASK) != PlayerRemovedType)
     {
-        return;
+        if (!player->HasPlayerNumber || (player->IsVerifyListFull() && RemovePlayerFromGame(*player) == 0))
+        {
+            return;
+        }
+
+        // Port-only (SendInTurn): after what waits for the player, so it gets all in the order sent.
+        if (std::scoped_lock lock(CriticalSection); firstSend && !player->Waiting.empty())
+        {
+            player->Waiting.emplace_back(message.begin(), message.end());
+            return;
+        }
     }
 
+    SendGuaranteedNow(*player, message, firstSend);
+}
+
+void MCSessionManager::SendGuaranteedNow(MCFidpPlayer& player, std::span<uint8_t> message, bool firstSend)
+{
     std::scoped_lock lock(CriticalSection);
 
-    if (firstSend && player->PlayerNumber >= 0 && player->PlayerNumber < MaxLinkupPlayers)
+    if (firstSend && player.PlayerNumber >= 0 && player.PlayerNumber < MaxLinkupPlayers)
     {
-        player->OutgoingSendCount++;
-        SetLinkupSendCount(message, player->PlayerNumber, player->OutgoingSendCount);
+        player.OutgoingSendCount++;
+        SetLinkupSendCount(message, player.PlayerNumber, player.OutgoingSendCount);
     }
 
     ChangeHeaderFlags(message, FIMSG_GUARANTEED, FIMSG_GROUP_MESSAGE);
-    const int32_t result = SendPlainMessage(playerID, message);
-    const std::shared_ptr<MCFidpMessage> msg = CopyToFreeMessage(message, playerID);
-    player->AddToVerifyList(msg);
+    const int32_t result = SendPlainMessage(player.Id, message);
+    const std::shared_ptr<MCFidpMessage> msg = CopyToFreeMessage(message, player.Id);
+    player.AddToVerifyList(msg);
 
     if (result != 0)
     {
         // Original behaviour: a failed send is backdated so it is resent at once. Port fix: by the counter's ticks, which
         // the verify list keeps (the original took timeGetTime's milliseconds).
-        msg->SendTime -= static_cast<uint64_t>(player->ResendDelay) * TicksPerMs();
+        msg->SendTime -= static_cast<uint64_t>(player.ResendDelay) * TicksPerMs();
 
         if (!msg->WasResent)
         {
@@ -530,40 +548,72 @@ std::optional<std::string> MCSessionManager::GetStats()
     return stats;
 }
 
-bool MCSessionManager::WaitForRoom(uint32_t playerID, int32_t most, std::chrono::steady_clock::duration& left)
+void MCSessionManager::SendInTurn(uint32_t playerID, const std::vector<std::vector<uint8_t>>& messages)
 {
-    const auto full = [this, playerID, most]
+    std::scoped_lock lock(CriticalSection);
+    const std::shared_ptr<MCFidpPlayer> player = GetPlayer(playerID);
+
+    if (player == nullptr || IsMyPlayer(*player) || !player->HasPlayerNumber)
     {
-        const std::shared_ptr<MCFidpPlayer> player = GetPlayer(playerID);
-        return player != nullptr && player->HasPlayerNumber && !IsMyPlayer(*player) &&
-               player->VerifyCountDifference() > most;
-    };
-
-    const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-    const std::chrono::steady_clock::time_point end =
-        start + std::max(left, std::chrono::steady_clock::duration::zero());
-    bool room = true;
-
-    while (full())
-    {
-        if (std::chrono::steady_clock::now() >= end)
-        {
-            room = false;
-            break;
-        }
-
-        {
-            std::scoped_lock lock(CriticalSection);
-            ReceiveThread();
-            UpdateGuaranteedMessages();
-        }
-
-        if (full())
-        {
-            SDL_Delay(RoomWaitStepMs);
-        }
+        SDL_Log("MCSessionManager: %zu messages for player %u not sent: it isn't in the game", messages.size(),
+                playerID);
+        return;
     }
 
-    left = std::max(end - std::chrono::steady_clock::now(), std::chrono::steady_clock::duration::zero());
-    return room;
+    std::ranges::copy(messages, std::back_inserter(player->Waiting));
+    SendWaiting(*player);
+}
+
+void MCSessionManager::SendWaiting(MCFidpPlayer& player)
+{
+    // A player removed from the game is sent nothing more.
+    if (!player.HasPlayerNumber)
+    {
+        player.Waiting.clear();
+    }
+
+    while (!player.Waiting.empty() && player.VerifyCountDifference() < RoomInTurn)
+    {
+        std::vector<uint8_t> message = std::move(player.Waiting.front());
+        player.Waiting.pop_front();
+        SendGuaranteedNow(player, message, true);
+    }
+
+    if (player.Waiting.empty())
+    {
+        player.StalledMs = 0;
+        player.StallCounted = 0;
+        player.StalledOn.reset();
+        return;
+    }
+
+    const std::optional<uint8_t> oldest =
+        player.VerifyList.empty() ? std::nullopt : std::optional(player.SendCountOf(*player.VerifyList.front()));
+    const auto now = static_cast<uint64_t>(MCPort::PerformanceCounter());
+
+    if (player.StallCounted == 0 || oldest != player.StalledOn)
+    {
+        player.StalledMs = 0;
+    }
+    else
+    {
+        // A long frame of this game's own (a load) counts as a short one: the player had no chance to answer it.
+        player.StalledMs += std::min((now - player.StallCounted) / TicksPerMs(), MostStallStepMs);
+    }
+
+    // The part of a millisecond not counted yet stays for the next pass: a fast game's frames are a few each.
+    if (player.StallCounted == 0 || oldest != player.StalledOn || now - player.StallCounted >= TicksPerMs())
+    {
+        player.StallCounted = now;
+    }
+
+    player.StalledOn = oldest;
+
+    if (player.StalledMs >= StallPatienceMs)
+    {
+        SDL_Log("MCSessionManager: player %u verified nothing for %llu ms with %zu messages waiting for it: removed",
+                player.Id, static_cast<unsigned long long>(player.StalledMs), player.Waiting.size());
+        player.Waiting.clear();
+        RemovePlayerFromGame(player);
+    }
 }

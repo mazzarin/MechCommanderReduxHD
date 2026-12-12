@@ -853,164 +853,177 @@ TEST_CASE("linkup: a burst of guaranteed messages is taken whole in one receive 
     }
 }
 
+namespace
+{
+    /// <summary><paramref name="count"/> burst messages, valued from <paramref name="first"/>, as a co-op image's pieces are made.</summary>
+    std::vector<std::vector<uint8_t>> BurstPieces(uint32_t count, uint32_t first = 0)
+    {
+        std::vector<std::vector<uint8_t>> pieces;
+
+        for (uint32_t index = 0; index < count; index++)
+        {
+            MCFIValueMessage message;
+            message.Header = FIMSG_GUARANTEED | BurstType;
+            message.Value = first + index;
+            const std::span<uint8_t> bytes = LinkupBytes(message);
+            pieces.emplace_back(bytes.begin(), bytes.end());
+        }
+
+        return pieces;
+    }
+
+    /// <summary>A second guest, <paramref name="other"/>, in the session <paramref name="host"/> hosts at <paramref name="address"/>.</summary>
+    std::shared_ptr<MCFidpPlayer> JoinSecond(MCSessionManager& host, MCSessionManager& guest, MCSessionManager& other,
+                                             std::string_view address)
+    {
+        other.ConnectTcp(address);
+        const std::shared_ptr<MCFidpSession> found = FindSession(host, other);
+        REQUIRE(found != nullptr);
+        const _GUID instance = found->SessionDesc.guidInstance;
+        REQUIRE_EQ(WhilePumping(host, [&] { return other.JoinSession(instance, "Other"); }), 0);
+        REQUIRE(Exchange(host, other,
+                         [&]
+                         {
+                             guest.ProcessMessages();
+                             return other.HasPlayerNumber && guest.Players.size() == host.Players.size();
+                         }));
+        std::shared_ptr<MCFidpPlayer> otherOnHost = host.GetPlayer(other.MyPlayerID);
+        REQUIRE(otherOnHost != nullptr);
+        return otherOnHost;
+    }
+}
+
 /// <summary>
-/// Port-only (Redux HD; the workspace's SPEC-coop.md): a long send that waits for room before each message, as a co-op
-/// save or seat's pieces do (<c>SendImagePaced</c>), keeps a player that answers in the game however many follow: 400
-/// here, a save of 180 KB (about 34 'Mechs a seat for three seats). No more than the room and the one sent after it
-/// ever wait for a verify, and each arrives once, in order. After bertbargo1-YES's MechCommanderCoop's test.
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): messages sent in turn, as a co-op save's
+/// pieces are (<c>SendInTurn</c>), reach an answering player over its frames, however many: 400 here, a save of 180 KB
+/// (about 34 'Mechs a seat for three seats). It never holds more than the room unverified; what is sent it after them,
+/// alone or to everyone, comes after them, all in order. After bertbargo1-YES's MechCommanderCoop's test.
 /// </summary>
-TEST_CASE("linkup: a long guaranteed send that waits for room keeps an answering player in the game")
+TEST_CASE("linkup: messages sent in turn all reach an answering player, in order, what's sent after them last")
 {
     MCTestContextScope scope;
     scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
     constexpr uint32_t Count = 400;
-    constexpr int32_t Room = 96;
-    // The whole send's budget, generous: a loaded machine's thread may lag, and an answering player is never given up.
-    constexpr std::chrono::seconds Budget{60};
     MCSessionManager host(TestApplication);
     MCSessionManager guest(TestApplication);
     const std::shared_ptr<MCFidpPlayer> guestOnHost = HostWithGuest(host, guest, "127.0.0.1:29131");
     std::vector<uint32_t> received;
-    std::atomic<bool> removed = false;
-    guest.ApplicationCallback = [&received, &removed](MCFidpMessage& msg)
-    {
-        removed = removed || msg.Type() == static_cast<uint16_t>(MCLinkupMessageType::PlayerRemoved);
-        KeepBurstValue(msg, received);
-    };
+    guest.ApplicationCallback = [&received](MCFidpMessage& msg) { KeepBurstValue(msg, received); };
 
-    // The guest plays its frames on a thread of its own while the host is inside one call, as a guest's game does. No
-    // REQUIRE until the thread is joined: nothing may leave this scope while it runs.
-    std::atomic<bool> stop = false;
-    std::thread guestFrames(
-        [&]
-        {
-            while (!stop)
-            {
-                guest.ProcessMessages();
-                SDL_Delay(1);
-            }
-        });
-    bool everGaveUp = false;
+    host.SendInTurn(guest.MyPlayerID, BurstPieces(Count));
+    CHECK_EQ(guestOnHost->VerifyCountDifference(), MCSessionManager::RoomInTurn);
+    CHECK_EQ(guestOnHost->Waiting.size(), static_cast<size_t>(Count - MCSessionManager::RoomInTurn));
+    // One to it alone, then one to everyone, then two more in turn.
+    SendBurstMessage(host, guest, Count);
+    std::vector<uint8_t> toAll = BurstPieces(1, Count + 1).front();
+    host.SendMessageToGroup(0, toAll);
+    host.SendInTurn(guest.MyPlayerID, BurstPieces(2, Count + 2));
     int32_t mostUnverified = 0;
-    std::chrono::steady_clock::duration left = Budget;
-
-    for (uint32_t index = 0; index < Count; index++)
-    {
-        everGaveUp = !host.WaitForRoom(guest.MyPlayerID, Room, left) || everGaveUp;
-        SendBurstMessage(host, guest, index);
-        mostUnverified = std::max(mostUnverified, guestOnHost->VerifyCountDifference());
-    }
-
-    // A room of none waits for every one to be verified.
-    const bool allVerified = host.WaitForRoom(guest.MyPlayerID, 0, left);
-    stop = true;
-    guestFrames.join();
-    CHECK(!everGaveUp);
-    CHECK(allVerified);
+    REQUIRE(Exchange(host, guest,
+                     [&]
+                     {
+                         mostUnverified = std::max(mostUnverified, guestOnHost->VerifyCountDifference());
+                         return received.size() >= Count + 4;
+                     }));
+    CHECK(received == InOrder(Count + 4));
+    CHECK(mostUnverified <= MCSessionManager::RoomInTurn);
+    CHECK(guestOnHost->Waiting.empty());
     CHECK(guestOnHost->HasPlayerNumber);
-    CHECK(mostUnverified <= Room + 1);
-    REQUIRE(Exchange(host, guest, [&] { return received.size() >= Count; }));
-    CHECK(received == InOrder(Count));
-    CHECK(!removed);
 }
 
 /// <summary>
-/// Port-only (Redux HD; the workspace's SPEC-coop.md): a player that doesn't answer holds a send that waits for room
-/// only for its patience, which is then spent: the send's later waits for it don't wait at all. The player stays in
-/// the game until the layer's own limit, as before. After bertbargo1-YES's MechCommanderCoop's test.
+/// Port-only (Redux HD; the release 16 review): a player that stops answering holds up neither the host's frames nor the
+/// other player's messages; what waits for it never passes the room, and once it has verified nothing for the patience
+/// it's removed from the game. The host waited on it, 5 s a send, then passed the linkup's window.
 /// </summary>
-TEST_CASE("linkup: a send that waits for room gives up on a player that doesn't answer after its patience")
+TEST_CASE("linkup: a player that stops answering holds up no one, and is removed after its patience")
 {
     MCTestContextScope scope;
     scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
-    constexpr uint32_t Count = 3;
-    constexpr std::chrono::milliseconds Patience{50};
+    constexpr uint32_t Count = 300;
+    constexpr uint64_t PatienceMs = 400;
+    constexpr std::string_view Address = "127.0.0.1:29132";
     MCSessionManager host(TestApplication);
     MCSessionManager guest(TestApplication);
-    const std::shared_ptr<MCFidpPlayer> guestOnHost = HostWithGuest(host, guest, "127.0.0.1:29132");
-
-    // The guest handles nothing from here on: three wait for its verify.
-    for (uint32_t index = 0; index < Count; index++)
-    {
-        SendBurstMessage(host, guest, index);
-    }
-
-    std::chrono::steady_clock::duration left = Patience;
-    CHECK(host.WaitForRoom(guest.MyPlayerID, Count, left));
-    const std::chrono::steady_clock::duration leftBefore = left;
-    CHECK(leftBefore > std::chrono::steady_clock::duration::zero());
-    const std::chrono::steady_clock::time_point before = std::chrono::steady_clock::now();
-    CHECK(!host.WaitForRoom(guest.MyPlayerID, Count - 1, left));
-    const std::chrono::steady_clock::time_point spent = std::chrono::steady_clock::now();
-    CHECK(spent - before >= leftBefore);
-    CHECK(left == std::chrono::steady_clock::duration::zero());
-    // The budget spent, a later wait for the player gives up at once.
-    CHECK(!host.WaitForRoom(guest.MyPlayerID, Count - 1, left));
-    CHECK(std::chrono::steady_clock::now() - spent < Patience);
-    CHECK_EQ(guestOnHost->VerifyCountDifference(), static_cast<int32_t>(Count));
-    CHECK(guestOnHost->HasPlayerNumber);
-    // Nobody else is waited for, even with no budget: the host itself, or a player not in the game.
-    CHECK(host.WaitForRoom(host.MyPlayerID, 0, left));
-    CHECK(host.WaitForRoom(guest.MyPlayerID + 1000, 0, left));
-}
-
-/// <summary>
-/// Port-only (Redux HD; the workspace's SPEC-coop.md): a player that makes room only just inside the patience, time
-/// after time, holds a long send no longer than the patience in all, not the patience a message, as a co-op image's
-/// pieces wait (<c>SendImagePaced</c>): a review found that, on a slow link or on purpose, one player could hold the
-/// sender's game for minutes. The player stays in the game and still gets every message, in order.
-/// </summary>
-TEST_CASE("linkup: a send that waits for room waits for a slow player no longer than its patience in all")
-{
-    MCTestContextScope scope;
-    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
-    constexpr uint32_t Count = 40;
-    constexpr int32_t Room = 1;
-    constexpr std::chrono::milliseconds Patience{250};
-    // The guest's frame: under the patience, so each wait alone would be met (two messages a frame: about 4 s in all).
-    constexpr uint32_t GuestFrameMs = 200;
-    // A loaded machine's lag beyond the patience.
-    constexpr std::chrono::seconds Slack{1};
-    MCSessionManager host(TestApplication);
-    MCSessionManager guest(TestApplication);
-    const std::shared_ptr<MCFidpPlayer> guestOnHost = HostWithGuest(host, guest, "127.0.0.1:29135");
+    MCSessionManager silent(TestApplication);
+    HostWithGuest(host, guest, Address);
+    const std::shared_ptr<MCFidpPlayer> silentOnHost = JoinSecond(host, guest, silent, Address);
+    host.StallPatienceMs = PatienceMs;
     std::vector<uint32_t> received;
-    std::atomic<bool> removed = false;
-    guest.ApplicationCallback = [&received, &removed](MCFidpMessage& msg)
-    {
-        removed = removed || msg.Type() == static_cast<uint16_t>(MCLinkupMessageType::PlayerRemoved);
-        KeepBurstValue(msg, received);
-    };
+    guest.ApplicationCallback = [&received](MCFidpMessage& msg) { KeepBurstValue(msg, received); };
 
-    // As the long send's test: no REQUIRE until the thread is joined.
-    std::atomic<bool> stop = false;
-    std::thread guestFrames(
-        [&]
-        {
-            while (!stop)
-            {
-                SDL_Delay(GuestFrameMs);
-                guest.ProcessMessages();
-            }
-        });
-    bool gaveUp = false;
-    std::chrono::steady_clock::duration left = Patience;
-    const std::chrono::steady_clock::time_point before = std::chrono::steady_clock::now();
-
-    for (uint32_t index = 0; index < Count; index++)
-    {
-        gaveUp = !host.WaitForRoom(guest.MyPlayerID, Room, left) || gaveUp;
-        SendBurstMessage(host, guest, index);
-    }
-
-    const std::chrono::steady_clock::duration took = std::chrono::steady_clock::now() - before;
-    stop = true;
-    guestFrames.join();
-    CHECK(took < Patience + Slack);
-    CHECK(gaveUp);
-    CHECK(left == std::chrono::steady_clock::duration::zero());
-    CHECK(guestOnHost->HasPlayerNumber);
+    // The silent one handles nothing from here on. Nothing here waits for it.
+    const auto start = std::chrono::steady_clock::now();
+    host.SendInTurn(silent.MyPlayerID, BurstPieces(Count));
+    host.SendInTurn(guest.MyPlayerID, BurstPieces(Count));
     REQUIRE(Exchange(host, guest, [&] { return received.size() >= Count; }));
     CHECK(received == InOrder(Count));
-    CHECK(!removed);
+    CHECK(!silentOnHost->Waiting.empty());
+    CHECK(silentOnHost->VerifyCountDifference() <= MCSessionManager::RoomInTurn);
+    CHECK(silentOnHost->HasPlayerNumber);
+
+    REQUIRE(Exchange(host, guest, [&] { return !silentOnHost->HasPlayerNumber; }));
+    CHECK(std::chrono::steady_clock::now() - start >= std::chrono::milliseconds(PatienceMs));
+    CHECK(silentOnHost->Waiting.empty());
+    // Sent nothing more, the others still in.
+    host.SendInTurn(silent.MyPlayerID, BurstPieces(1));
+    CHECK(silentOnHost->Waiting.empty());
+    CHECK(host.GetPlayer(guest.MyPlayerID)->HasPlayerNumber);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the release 16 review): a player that answers slowly, always inside the patience, is waited for
+/// as long as it takes and gets every message in order; one that leaves half way takes what waits for it along, and a
+/// player joining after it is sent its own from the start.
+/// </summary>
+TEST_CASE("linkup: messages sent in turn wait for a slow player, and go with one that leaves")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    constexpr uint32_t Count = 300;
+    constexpr uint64_t PatienceMs = 400;
+    constexpr auto GuestFrame = std::chrono::milliseconds(150);
+    constexpr std::string_view Address = "127.0.0.1:29135";
+    MCSessionManager host(TestApplication);
+    std::optional<MCSessionManager> guest(std::in_place, TestApplication);
+    const std::shared_ptr<MCFidpPlayer> guestOnHost = HostWithGuest(host, *guest, Address);
+    host.StallPatienceMs = PatienceMs;
+    std::vector<uint32_t> received;
+    guest->ApplicationCallback = [&received](MCFidpMessage& msg) { KeepBurstValue(msg, received); };
+    host.SendInTurn(guest->MyPlayerID, BurstPieces(Count));
+    auto guestNext = std::chrono::steady_clock::now();
+
+    while (received.size() < Count && guestOnHost->HasPlayerNumber)
+    {
+        host.ProcessMessages();
+
+        if (std::chrono::steady_clock::now() >= guestNext)
+        {
+            guest->ProcessMessages();
+            guestNext = std::chrono::steady_clock::now() + GuestFrame;
+        }
+
+        SDL_Delay(1);
+    }
+
+    CHECK(received == InOrder(Count));
+    CHECK(guestOnHost->HasPlayerNumber);
+
+    // Half sent, the guest leaves; another joins and is sent its own.
+    host.SendInTurn(guest->MyPlayerID, BurstPieces(Count));
+    CHECK(!guestOnHost->Waiting.empty());
+    const uint32_t left = guest->MyPlayerID;
+    guest.reset();
+    MCSessionManager next(TestApplication);
+    next.ConnectTcp(Address);
+    const std::shared_ptr<MCFidpSession> found = FindSession(host, next);
+    REQUIRE(found != nullptr);
+    const _GUID instance = found->SessionDesc.guidInstance;
+    REQUIRE_EQ(WhilePumping(host, [&] { return next.JoinSession(instance, "Next"); }), 0);
+    REQUIRE(Exchange(host, next, [&] { return next.HasPlayerNumber && host.GetPlayer(left) == nullptr; }));
+    received.clear();
+    next.ApplicationCallback = [&received](MCFidpMessage& msg) { KeepBurstValue(msg, received); };
+    host.SendInTurn(next.MyPlayerID, BurstPieces(Count));
+    REQUIRE(Exchange(host, next, [&] { return received.size() >= Count; }));
+    CHECK(received == InOrder(Count));
 }

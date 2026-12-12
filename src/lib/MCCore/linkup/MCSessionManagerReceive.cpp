@@ -434,6 +434,7 @@ void MCSessionManager::UpdateGuaranteedMessages()
         if (!IsMyPlayer(*player))
         {
             UpdatePlayerGuaranteedMessages(*player, now);
+            SendWaiting(*player);
         }
     }
 }

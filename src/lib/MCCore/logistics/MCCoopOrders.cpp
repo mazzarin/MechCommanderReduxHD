@@ -786,6 +786,9 @@ MCCoopAnswer MCCoopOrders::Apply(const MCCoopOrder& order)
             return DoRefitSpares(*logistics, order);
         case MCCoopOp::StripUnrepaired:
             return DoStripUnrepaired(*logistics, order);
+        case MCCoopOp::SaveTaken:
+            // The session's (MCCoopSession::TakeOrder): nothing to do on a seat.
+            break;
     }
 
     return MCCoopAnswer::NotThere;

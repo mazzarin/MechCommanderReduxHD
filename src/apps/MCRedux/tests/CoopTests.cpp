@@ -1956,6 +1956,13 @@ namespace
     constexpr std::string_view CoopBigSaveProfile = "PM100100";
     constexpr size_t CoopMostUnverified = 128;
     /// <summary>
+    /// The big save's test's outage: after so many of the save's pieces nothing this game sends reaches the guest for so
+    /// long; and the longest frame the host may take meanwhile (it waited on the guest, up to 5 s).
+    /// </summary>
+    constexpr int32_t CoopOutagePieces = 40;
+    constexpr std::chrono::milliseconds CoopOutage{3000};
+    constexpr std::chrono::milliseconds CoopMostHostFrame{1000};
+    /// <summary>
     /// The beside test's mission, 1-2 (the campaign's second): its one zone is in a forest clearing its briefing has the
     /// force burn its way out of, and the places beside the zone are outside the clearing but for the last. The key of
     /// its kept campaign's second seat, which the guest takes as a newcomer.
@@ -6040,6 +6047,58 @@ namespace
     }
 
     /// <summary>
+    /// The big save's test: the host seats <paramref name="guest"/>, sent the save; after CoopOutagePieces of its pieces
+    /// nothing the host sends reaches the guest for CoopOutage. The host's frames go on meanwhile, BEGIN PLANNING off until
+    /// the guest has the whole save.
+    /// </summary>
+    void SeatThroughOutage(MCSessionManager& manager, uint32_t guest, const MCRoomModel& room)
+    {
+        using Clock = std::chrono::steady_clock;
+        const auto pieces = std::make_shared<int32_t>(0);
+        const auto back = std::make_shared<std::optional<Clock::time_point>>();
+        manager.SendFault = [pieces, back](uint32_t, std::span<const uint8_t> message)
+        {
+            if (back->has_value())
+            {
+                return MCSessionManager::MCSendFault{.Lost = Clock::now() < **back};
+            }
+
+            if (ReadLinkupMessage<MCFIMessageHeader>(message).Type() ==
+                    static_cast<uint16_t>(MCMPMessageType::CoopSave) &&
+                ++*pieces == CoopOutagePieces)
+            {
+                *back = Clock::now() + CoopOutage;
+            }
+
+            return MCSessionManager::MCSendFault{};
+        };
+
+        Clock::duration worst{};
+        const auto timed = [&worst](const std::function<void()>& frame)
+        {
+            const Clock::time_point before = Clock::now();
+            frame();
+            worst = std::max(worst, Clock::now() - before);
+        };
+
+        timed([guest] { REQUIRE(MCCoopSession::SeatPlayer(guest, 1)); });
+        REQUIRE(back->has_value());
+        bool beganEarly = false;
+        MCTwoGames::PlayTo(
+            "the save after the outage", [&room] { return room.CanStart; },
+            [&]
+            {
+                timed(MCTwoGames::PacedFrame);
+                beganEarly = beganEarly || (room.CanStart && Clock::now() < **back);
+            });
+        manager.SendFault = nullptr;
+        CHECK(!beganEarly);
+        CHECK(worst < CoopMostHostFrame);
+        SDL_Log("Co-op: the big save's sending, the host's longest frame %lld ms",
+                static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(worst).count()));
+    }
+
+    /// <summary>
     /// The host's game of a co-op two-game test at <paramref name="port"/>: hosts the campaign's first mission's co-op
     /// room, the guest's game (this test in its role) joining, loads it, checks both games' units, and plays on as
     /// <paramref name="play"/> says: 1-1 on the scripted orders ends on both games as single player's run does, with
@@ -6179,7 +6238,15 @@ namespace
             MCTwoGames::PlayTo("the guest waiting", [&] { return CoopSessionHeld().Asked(guest) || ann.Ended(); });
             CHECK(!CoopSessionHeld().Campaign.SeatOf(guest).has_value());
             CHECK(!room.CanStart);
-            REQUIRE(MCCoopSession::SeatPlayer(guest, 1));
+
+            if (play == MCCoopPlay::BigSave)
+            {
+                SeatThroughOutage(manager, guest, room);
+            }
+            else
+            {
+                REQUIRE(MCCoopSession::SeatPlayer(guest, 1));
+            }
         }
 
         MCTwoGames::PlayTo("the mission's data check and the guest seated",
@@ -6193,6 +6260,7 @@ namespace
 
         // Both games hold the same save: the guest's made from the seats it holds is the host's, byte for byte.
         const std::filesystem::path guestSave = folder.Path() / CoopGuestSaveFile;
+
         MCTwoGames::PlayTo("the guest's save",
                            [&guestSave, &ann] { return std::filesystem::exists(guestSave) || ann.Ended(); });
         const std::vector<uint8_t> hostSave = CoopSaveMade();

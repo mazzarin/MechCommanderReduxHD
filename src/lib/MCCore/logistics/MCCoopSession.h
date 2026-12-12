@@ -229,6 +229,12 @@ public:
     /// campaign's save. True when this game hosts no co-op campaign.
     /// </summary>
     static bool EveryoneSeated(std::span<const uint32_t> players);
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): whether every seated guest has taken the
+    /// last save this host sent it: a mission starts only then (a save after a mission may still be on its way to a
+    /// guest already planning). True on any game that hosts no co-op campaign.
+    /// </summary>
+    static bool SavesTaken();
 
     /// <summary>
     /// The planning begins (MCLogistics::LoadMatchMission, its match's file read): this game's seat's company put into
@@ -427,6 +433,8 @@ private:
         /// may differ (a campaign played on apart).
         /// </summary>
         std::optional<uint32_t> Serial;
+        /// <summary>The serial of the last save it said it took (MCCoopOp::SaveTaken); none: none.</summary>
+        std::optional<uint32_t> Taken;
     };
 
     /// <summary>While it lives, this game's seat is out of GlobalLog() (if it was in), back in after.</summary>
@@ -456,6 +464,8 @@ private:
     /// taken from it. Whether it was made (logged when not).
     /// </summary>
     bool Commit();
+    /// <summary>The host's: guest <paramref name="from"/> has taken the save of serial <paramref name="serial"/> (MCCoopOp::SaveTaken).</summary>
+    void TakeSaveTaken(uint32_t from, std::string_view serial);
     /// <summary>The host: the seat table to everyone, the save to every guest seated that holds another, the room's start checked.</summary>
     void Share();
     /// <summary>The host: a new campaign dealt again among its seats, its id and serial kept. Whether it read.</summary>

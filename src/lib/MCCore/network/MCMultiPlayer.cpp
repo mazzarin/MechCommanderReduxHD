@@ -17,6 +17,8 @@
 #include "linkup/MCFidpMessage.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
+#include "logistics/MCCoopSession.h"
+#include "logistics/MCDeploy.h"
 #include "logistics/MCLogChat.h"
 #include "logistics/MCChatView.h"
 #include "logistics/MCMenuDialog.h"
@@ -770,6 +772,11 @@ int32_t MCMultiPlayer::ProcessReceiveList()
 {
     Assert(SessionManager != nullptr, 0);
     SessionManager->ProcessMessages();
+
+    if (PrepareWaits && IsHost && SessionManager->MyPlayer() != nullptr)
+    {
+        PrepareOnceReady();
+    }
 
     // Port-only (Redux HD): this game's hashing, a share of the frame (MCDataHashSlice: a whole read of the shared data
     // took 60-110 ms in one frame): the inquiry held, sent once its hash is worked out, then the report owed, sent so.
@@ -1605,6 +1612,38 @@ MCFileCheck MCMultiPlayer::CheckFileReport(uint32_t playerId, uint32_t value) co
             AskedFile.c_str(), MCDataHashVersionName(compared).data(), value, ours,
             check == MCFileCheck::Same ? "the same" : "different");
     return check;
+}
+
+void MCMultiPlayer::PrepareOnceReady()
+{
+    const bool waited = std::exchange(PrepareWaits, false);
+
+    if (!AllPlayersCheckedIn())
+    {
+        return;
+    }
+
+    // Port-only (Redux HD): a co-op room's drop is the players' one pool; while it is over (two ready at once, each
+    // before the other's drop reached it), their games unready them and the next ready starts it.
+    if (MCCoopIds::Played() && !MCDeploy::DropFits())
+    {
+        SDL_Log("Co-op drop: every player is ready, the team's %d tons over the mission's %d", MCDeploy::TeamTons(),
+                MaxDeployTonnage);
+        return;
+    }
+
+    if (!MCCoopSession::SavesTaken())
+    {
+        if (!waited)
+        {
+            SDL_Log("Co-op: every player is ready; the mission waits for a guest to take the campaign's save");
+        }
+
+        PrepareWaits = true;
+        return;
+    }
+
+    SendPrepareScenario();
 }
 
 bool MCMultiPlayer::AllPlayersCheckedIn()

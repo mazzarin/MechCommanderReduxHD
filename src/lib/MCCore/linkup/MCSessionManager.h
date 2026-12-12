@@ -438,6 +438,10 @@ public:
     int ReceiveThread();
     /// <summary>Resends every player's overdue unverified messages.</summary>
     void UpdateGuaranteedMessages();
+    /// <summary>Port-only: sends <paramref name="player"/> what waits for it (<see cref="SendInTurn"/>) while it has room.</summary>
+    void SendWaiting(MCFidpPlayer& player);
+    /// <summary>Port-only: numbers (when <paramref name="firstSend"/>) and sends a guaranteed message at once, past any that wait.</summary>
+    void SendGuaranteedNow(MCFidpPlayer& player, std::span<uint8_t> message, bool firstSend);
 
     // ---- sending ----
 
@@ -470,18 +474,29 @@ public:
     /// <summary>Sends the guaranteed <paramref name="message"/> to the server.</summary>
     void SendMessageToServerGuaranteed(std::span<uint8_t> message);
     /// <summary>
-    /// Port-only (Redux HD; the workspace's SPEC-coop.md): receives and resends as a frame does until player
-    /// <paramref name="playerID"/> holds at most <paramref name="most"/> of this machine's guaranteed messages
-    /// unverified, for at most <paramref name="left"/> by the wall clock (the game's may stand still), and takes the
-    /// time it waited off <paramref name="left"/>: a long send passes one budget to every wait for a player, so a player
-    /// that makes room just in time, again and again, holds it no longer than the budget in all. The receive pass only
-    /// queues what arrives, so the players don't change while it waits.
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the most of this machine's guaranteed
+    /// messages a player may hold unverified when the next one waiting for it goes. 1998's linkup removes a player
+    /// holding more than 127, and a late campaign's save passed that in one frame: 450 bytes a piece, a three-seat save
+    /// passes 128 pieces at about nine 'Mechs a seat more than START0 deals. A quarter of the window is left for the
+    /// game's own messages. The fan co-op fork (bertbargo1-YES's MechCommanderCoop) found it.
     /// </summary>
-    /// <returns>
-    /// Whether the player does then (one gone, or not numbered yet, does at once); when not, <paramref name="left"/> is
-    /// spent.
-    /// </returns>
-    bool WaitForRoom(uint32_t playerID, int32_t most, std::chrono::steady_clock::duration& left);
+    static constexpr int32_t RoomInTurn = 96;
+    /// <summary>
+    /// Port-only: how long a player messages wait for may verify none before it's removed from the game (its game gone
+    /// still, or its link): long past a load's or a dragged window's pause, as no one waits on it but the messages.
+    /// </summary>
+    static constexpr uint64_t DefaultStallPatienceMs = 30000;
+    /// <summary>Port-only: the patience used, <see cref="DefaultStallPatienceMs"/> but in tests.</summary>
+    uint64_t StallPatienceMs = DefaultStallPatienceMs;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): sends the guaranteed
+    /// <paramref name="messages"/> to player <paramref name="playerID"/> over as many frames as it takes, each once the
+    /// player holds fewer than <see cref="RoomInTurn"/> unverified, without waiting here. Every guaranteed message sent
+    /// the player after them, alone or to a group, goes after them, so it gets all in the order they were sent; the
+    /// others get theirs at once. One that verifies nothing for <see cref="StallPatienceMs"/> is removed from the game
+    /// (logged); one that leaves takes what waits for it along.
+    /// </summary>
+    void SendInTurn(uint32_t playerID, const std::vector<std::vector<uint8_t>>& messages);
     /// <summary>Sends the plain <paramref name="message"/> to everyone.</summary>
     void BroadcastMessage(std::span<const uint8_t> message);
     /// <summary>

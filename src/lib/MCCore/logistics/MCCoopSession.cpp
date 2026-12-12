@@ -925,7 +925,36 @@ bool MCCoopSession::EveryoneSeated(std::span<const uint32_t> players)
                                    const auto guest = session._Guests.find(player);
                                    return session.Campaign.SeatOf(player).has_value() &&
                                           guest != session._Guests.end() &&
-                                          guest->second.Serial == session.Campaign.Serial;
+                                          guest->second.Serial == session.Campaign.Serial &&
+                                          guest->second.Taken == session.Campaign.Serial;
+                               });
+}
+
+bool MCCoopSession::SavesTaken()
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || !current->get().Hosting)
+    {
+        return true;
+    }
+
+    const MCCoopSession& session = *current;
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    // A guest gone takes none (TendRoom forgets it only in the room).
+    const auto gone = [&game](uint32_t player)
+    {
+        const std::shared_ptr<MCFidpPlayer> guest =
+            game != nullptr && game->SessionManager != nullptr ? game->SessionManager->GetPlayer(player) : nullptr;
+        return guest == nullptr || !guest->HasPlayerNumber;
+    };
+
+    return std::ranges::all_of(session._Guests,
+                               [&](const auto& guest)
+                               {
+                                   return guest.second.Taken == guest.second.Serial ||
+                                          !session.Campaign.SeatOf(guest.first).has_value() || gone(guest.first);
                                });
 }
 
@@ -1229,6 +1258,12 @@ void MCCoopSession::TakeHostSave(std::span<const uint8_t> save)
     KeepHosts(save);
     SeatAsTold();
     SDL_Log("Co-op: the host's save of campaign %s taken, serial %u", Campaign.Id.c_str(), Campaign.Serial);
+
+    if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr && game->SessionManager != nullptr)
+    {
+        // Its Number counts for nothing, but none is 0 on the wire.
+        game->SendCoopOrder({.Number = 1, .Op = MCCoopOp::SaveTaken, .Name = std::to_string(Campaign.Serial)});
+    }
 }
 
 void MCCoopSession::KeepHosts(std::span<const uint8_t> save)
@@ -1348,6 +1383,23 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
     }
 }
 
+void MCCoopSession::TakeSaveTaken(uint32_t from, std::string_view serial)
+{
+    const auto guest = _Guests.find(from);
+
+    // Only the save last sent it: one before it was overtaken on its way.
+    if (guest == _Guests.end() || !guest->second.Serial.has_value() || serial != std::to_string(*guest->second.Serial))
+    {
+        SDL_Log("Co-op: player %u took a save of campaign %s that isn't the last sent it", from, Campaign.Id.c_str());
+        return;
+    }
+
+    guest->second.Taken = guest->second.Serial;
+    SDL_Log("Co-op: player %u has taken campaign %s's save, serial %u", from, Campaign.Id.c_str(),
+            *guest->second.Serial);
+    CheckRoom();
+}
+
 void MCCoopSession::TakeOrder(uint32_t from, const MCCoopOrder& order)
 {
     const MCOptionalRef<MCCoopSession> current = Current();
@@ -1359,6 +1411,13 @@ void MCCoopSession::TakeOrder(uint32_t from, const MCCoopOrder& order)
     }
 
     MCCoopSession& session = *current;
+
+    if (order.Op == MCCoopOp::SaveTaken)
+    {
+        session.TakeSaveTaken(from, order.Name);
+        return;
+    }
+
     const std::optional<size_t> seat = session.Campaign.SeatOf(from);
 
     if (!seat.has_value() || *seat >= session.SeatImages.size())
