@@ -208,13 +208,28 @@ namespace
         }
     }
 
+    /// <summary>
+    /// Moves the game's clock on to the next day's <paramref name="sinceNoon"/> nanoseconds past noon (the manual clock
+    /// starts at noon), so the bar's clock shows the same however many frames came before.
+    /// </summary>
+    void SetTimeOfDay(uint64_t sinceNoon)
+    {
+        constexpr uint64_t Day = 24ull * 60 * 60 * 1'000'000'000;
+        auto& clock = dynamic_cast<MCManualClock&>(MCGameContext::Current().Clock());
+        clock.Advance(Day - clock.Nanoseconds() % Day + sinceNoon);
+    }
+
     /// <summary>A new campaign's first briefing with the remade screens, logistics up.</summary>
     void StartFirstBriefing()
     {
+        // As long after noon as the start takes on an idle machine, when the pictures' hashes were recorded.
+        constexpr uint64_t BriefingShown = 1'133'333'356;
         REQUIRE(MCTestGame::StartLogistics());
         RunWhileChanging();
         NewCampaign();
         RunWhileChanging();
+        // The screens' changes take as many frames as their pictures take to be read: more on a busy machine.
+        SetTimeOfDay(BriefingShown);
     }
 
     /// <summary>
