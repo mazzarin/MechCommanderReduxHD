@@ -1300,6 +1300,13 @@ auto MCBattleMech::FireWeapon(std::shared_ptr<MCGameObject> target, float target
                     }
                 }
             }
+            else if (MultiPlayer() != nullptr && MultiPlayer()->IsServer != 0)
+            {
+                // Port fix: a flight the target's anti-missile systems take out whole still spent the shot, the recycle and
+                // their ammunition: the guests replay it, no missile left to draw.
+                SendTargetFireChunk(*this, target, targetPoint, chunkWeapon, 1, entryAngle, missiles, 0,
+                                    antiMissileShots, MCWeaponFireChunk::NoHitLocation);
+            }
         }
         else
         {

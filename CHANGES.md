@@ -473,6 +473,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   kept.
 - The last hits and kills before a match ends count on every player's game. The host sent the match's end ahead of those
   it still held, so a guest's results could miss them.
+- A missile flight shot down whole still spends its round on the other players' games, whose ammunition count ran ahead
+  of the host's.
+- An ammunition truck reloads its unit on the other players' games too, and doesn't repair it there.
 
 ### Graphics and Text
 

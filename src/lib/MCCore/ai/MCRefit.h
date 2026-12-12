@@ -13,6 +13,11 @@ extern int GRepairWalkOut;
 /// <summary>Whether a repaired mech walks out of its bay by itself: RepairWalkOut, outside a match.</summary>
 [[nodiscard]] bool MCRepairWalkOutInForce();
 
+/// <summary>What a round of repairs a match's server sends says it is (MCWeaponHitChunk::Cause).</summary>
+constexpr int32_t RefitCause = -5;
+/// <summary>An ammo truck's round, of ammunition alone (<see cref="RefitCause"/>).</summary>
+constexpr int32_t AmmoRefitCause = -6;
+
 /// <summary>
 /// One round of repairs on <paramref name="mover"/> from <paramref name="refitPoints"/>: a share of RefitAmount
 /// spread over the armor and internal structure that need it (not destroyed arms), then the ammunition (only the

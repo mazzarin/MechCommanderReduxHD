@@ -1301,7 +1301,7 @@ auto MCTacticalOrder::RefitStatus(MCMechWarrior& pilot) -> bool
 
                 if (MultiPlayer() != nullptr)
                 {
-                    const int32_t shotType = -5 - (truck.AmmoTruck != 0 ? 1 : 0);
+                    const int32_t shotType = truck.AmmoTruck != 0 ? AmmoRefitCause : RefitCause;
                     MCWeaponShotInfo shot;
                     shot.Init(nullptr, shotType, pointsUsed, 4, 0.0f);
                     MultiPlayer()->AddWeaponHitChunk(*refitter, shot, 0);
@@ -1388,9 +1388,9 @@ auto MCTacticalOrder::GetFixedStatus(MCMechWarrior& pilot) -> bool
                 if (MultiPlayer() != nullptr)
                 {
                     MCWeaponShotInfo shot;
-                    shot.Init(nullptr, -5, pointsUsed, -1, 0.0f);
+                    shot.Init(nullptr, RefitCause, pointsUsed, -1, 0.0f);
                     MultiPlayer()->AddWeaponHitChunk(*bay, shot, 0);
-                    shot.Init(nullptr, -5, pointsUsed, 0, 0.0f);
+                    shot.Init(nullptr, RefitCause, pointsUsed, 0, 0.0f);
                     MultiPlayer()->AddWeaponHitChunk(*mover, shot, 1);
                 }
 

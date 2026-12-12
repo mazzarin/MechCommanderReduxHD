@@ -1788,7 +1788,7 @@ void HandleAppWeaponHitUpdate(uint32_t fromID, std::span<const uint8_t> msg)
         }
 
         float pointsUsed = 0.0f;
-        DoRefit(*mover, chunk.Damage, pointsUsed, chunk.Damage == -6.0f ? 1 : 0);
+        DoRefit(*mover, chunk.Damage, pointsUsed, chunk.Cause == AmmoRefitCause ? 1 : 0);
     }
 }
 

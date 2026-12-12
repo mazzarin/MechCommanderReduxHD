@@ -18,6 +18,9 @@ class MCGameObject;
 class MCWeaponFireChunk
 {
 public:
+    /// <summary>A shot with no missile left to land (a flight shot down): its <see cref="HitLocation"/>.</summary>
+    static constexpr int32_t NoHitLocation = -1;
+
     /// <summary>Clears the chunk (no hit location).</summary>
     void Init();
     /// <summary>

@@ -4,6 +4,7 @@
 #include "fakes/MCLoopbackTransport.h"
 #include "fixtures/MCTinyMap.h"
 #include "TestGame.h"
+#include "ai/MCRefit.h"
 #include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
 #include "MCScratchFolder.h"
@@ -43,6 +44,7 @@
 #include "object/MCFire.h"
 #include "object/MCMasterComponent.h"
 #include "object/MCMechWarrior.h"
+#include "object/MCMoverGameSystem.h"
 #include "object/MCMiscTerrainObject.h"
 #include "object/MCMiscTerrainObjectType.h"
 #include "object/MCObjectQueue.h"
@@ -670,8 +672,6 @@ TEST_CASE("network: a world update of more chunks than a message holds goes in p
     CHECK_EQ(game.WorldStateChunkTally[MCWorldStateChunk::Mine], 0);
 }
 
-/// <summary>The multiplayer game is a context system: absent in a single-player game, a scope's own while it lasts.</summary>
-TEST_CASE("network: the multiplayer game is the context's, and gone with it")
 /// <summary>
 /// A match's end goes after the hits, kills and critical hits its server still held for the next update, so its guests
 /// take them while their games still count them (the scan's multiplayer 3: the end was sent in the script's turn, the
@@ -910,6 +910,8 @@ TEST_CASE_ISOLATED("game: an ammunition truck's round on a guest's game reloads 
     MCGameContext::Current().SetMultiPlayer(nullptr);
 }
 
+/// <summary>The multiplayer game is a context system: absent in a single-player game, a scope's own while it lasts.</summary>
+TEST_CASE("network: the multiplayer game is the context's, and gone with it")
 {
     CHECK(MultiPlayer() == nullptr);
 
