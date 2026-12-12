@@ -437,7 +437,10 @@ public:
     static int32_t RefusalAhead(std::string_view saveName, bool solo, MCFitIniFile& settings,
                                 MCTelemetry::MCRefusedLoad& read);
 
-    /// <summary>Writes the deployed force into the mission's start file <paramref name="startFile"/> and the profiles.</summary>
+    /// <summary>
+    /// Writes the deployed force into the mission's start file <paramref name="startFile"/> and the profiles. Port-only
+    /// (the r16 review): 0, or WRITE_ERR when a co-op start file's profile wasn't written (the file still whole).
+    /// </summary>
     int32_t PrepareScenario(std::string_view scenarioName, std::string_view startFile);
 
     /// <summary>Gives mech <paramref name="mechIndex"/> pilot <paramref name="pilotIndex"/> (a negative one takes it off).</summary>
@@ -549,9 +552,12 @@ public:
     /// </returns>
     bool LoadMatchMission(std::string_view mission);
 
-    /// <summary>The host started the mission: its scenario requested.</summary>
+    /// <summary>
+    /// The host started the mission: its scenario requested. Port-only (the r16 review): a co-op campaign's start file
+    /// written first; one not written leaves the match (MCMultiPlayerHandlers' LeaveUnloadedMatch).
+    /// </summary>
     /// <returns>Whether it was: port fix, only a match's mission loaded is (LoadMatchMission).</returns>
-    bool HandlePrepareScenarioMessage() const;
+    bool HandlePrepareScenarioMessage();
 
     /// <summary>Writes the multiplayer start file <paramref name="startFile"/> (every player's drop slots) and the profiles.</summary>
     int32_t PrepareMultiplayerScenario(std::string_view scenarioName, std::string_view startFile);
@@ -603,6 +609,8 @@ public:
         /// <summary>The start file's warriors and parts with them (their highest numbers).</summary>
         int32_t Warriors = 0;
         int32_t Parts = 0;
+        /// <summary>Port-only (the r16 review): whether every profile they name was written (the start file fails if not).</summary>
+        bool Written = true;
     };
 
     /// <summary>

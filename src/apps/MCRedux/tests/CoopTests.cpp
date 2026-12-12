@@ -1816,6 +1816,8 @@ namespace
     constexpr std::string_view CoopTogetherPort = "29176";
     /// <summary>Port-only (the r16 review): the test of a won mission whose save the host's disk doesn't take.</summary>
     constexpr std::string_view CoopSaveBlockedPort = "29317";
+    /// <summary>Port-only (the r16 review): the test of a guest whose start file's profiles aren't written.</summary>
+    constexpr std::string_view CoopProfileBlockedPort = "29319";
     constexpr std::string_view CoopHostName = "BOB";
     constexpr std::string_view CoopGuestName = "ANN";
     constexpr std::string_view CoopGameName = "Co-op";
@@ -1998,6 +2000,29 @@ namespace
     }
 
     /// <summary>
+    /// On the briefing tab of <paramref name="screen"/>, the first <paramref name="mechs"/> of its units that can leave
+    /// READY AREA dropped, and BEGIN MISSION pressed, played in <paramref name="frame"/>s.
+    /// </summary>
+    void DropAndBegin(MCCampaignScreen& screen, size_t mechs, const std::function<void()>& frame)
+    {
+        screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
+        frame();
+        const std::vector<std::shared_ptr<MCLogPart>> ready = DroppableUnits();
+        REQUIRE(ready.size() >= mechs);
+
+        for (const std::shared_ptr<MCLogPart>& unit : std::span(ready).first(mechs))
+        {
+            CHECK(MCDeploy::Lift(*unit) == MCDeploy::MCRefusal::None);
+            CHECK(MCDeploy::Send(*unit, std::nullopt) == MCDeploy::MCRefusal::None);
+        }
+
+        frame();
+        REQUIRE(MCDeploy::CanBegin());
+        CheckGroupLabels();
+        screen.PressBegin();
+    }
+
+    /// <summary>
     /// The briefing, <paramref name="mechs"/> 'Mechs dropped (a co-op player's <paramref name="bought"/> first, by
     /// chassis: it starts with none; else the first of single player's own), and the mission's load, played in
     /// <paramref name="frame"/>s.
@@ -2037,21 +2062,7 @@ namespace
             MCRemadeTest::FieldChassis(screen, bought);
         }
 
-        screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
-        frame();
-        const std::vector<std::shared_ptr<MCLogPart>> ready = DroppableUnits();
-        REQUIRE(ready.size() >= mechs);
-
-        for (const std::shared_ptr<MCLogPart>& unit : std::span(ready).first(mechs))
-        {
-            CHECK(MCDeploy::Lift(*unit) == MCDeploy::MCRefusal::None);
-            CHECK(MCDeploy::Send(*unit, std::nullopt) == MCDeploy::MCRefusal::None);
-        }
-
-        frame();
-        REQUIRE(MCDeploy::CanBegin());
-        CheckGroupLabels();
-        screen.PressBegin();
+        DropAndBegin(screen, mechs, frame);
         MCTwoGames::PlayTo(
             "the mission",
             []
@@ -2273,12 +2284,15 @@ namespace
         ClassicLoad,
         /// <summary>Port-only (the r16 review): 1-1 won on the host, whose disk doesn't take the campaign's save.</summary>
         SaveBlocked,
+        /// <summary>Port-only (the r16 review): the start, the guest's disk not taking its start file's profiles.</summary>
+        ProfileBlocked,
     };
 
-    constexpr std::array<std::string_view, 21> CoopPlayNames{
-        "load",     "scripted",  "lossy",      "seats",       "orders",   "newer",        "fielded",
-        "campaign", "host-drop", "resend",     "destruction", "revive",   "difficulty",   "screens",
-        "big-save", "beside",    "digest-hit", "pilots",      "together", "classic-load", "save-blocked"};
+    constexpr std::array<std::string_view, 22> CoopPlayNames{
+        "load",       "scripted",     "lossy",        "seats",          "orders",      "newer",
+        "fielded",    "campaign",     "host-drop",    "resend",         "destruction", "revive",
+        "difficulty", "screens",      "big-save",     "beside",         "digest-hit",  "pilots",
+        "together",   "classic-load", "save-blocked", "profile-blocked"};
 
     std::string_view NameOf(MCCoopPlay play)
     {
@@ -3501,6 +3515,70 @@ namespace
                 screen->PressBegin();
             }
         }
+    }
+
+    /// <summary>The file a guest says in whether it left the match (and the dialog it was left with) or played on.</summary>
+    constexpr std::string_view CoopGuestLeftFile = "guest-left";
+    /// <summary>The guest's word when it left the match, before the dialog's words.</summary>
+    constexpr std::string_view LeftWord = "left: ";
+
+    /// <summary>Whether this game is in no session (it left the match).</summary>
+    bool OutOfTheSession()
+    {
+        return MultiPlayer() == nullptr || MultiPlayer()->SessionManager->CurrentSession() == nullptr;
+    }
+
+    /// <summary>
+    /// The guest's word on its way into the match (<see cref="CoopGuestLeftFile"/>): it left (out of the session, the
+    /// dialog it shows), or it went on into <paramref name="went"/>.
+    /// </summary>
+    void SayLeftOr(const std::filesystem::path& folder, std::string_view went)
+    {
+        MCTwoGames::Say(folder / CoopGuestLeftFile, OutOfTheSession()
+                                                        ? std::format("{}{}", LeftWord, MCTestGuest::DialogText())
+                                                        : std::string(went));
+    }
+
+    /// <summary>
+    /// The host: the guest's word that it left the match (<see cref="SayLeftOr"/>), and the guest gone from the session.
+    /// </summary>
+    void CheckGuestLeft(const std::filesystem::path& folder, MCTestGuest::PeerProcess& ann)
+    {
+        const std::filesystem::path word = folder / CoopGuestLeftFile;
+        MCTwoGames::PlayTo("the guest's word", [&word, &ann] { return std::filesystem::exists(word) || ann.Ended(); });
+        std::ifstream read(word);
+        const std::string said(std::istreambuf_iterator<char>(read), {});
+        std::cout << std::format("  the guest: {}\n", said);
+        CHECK(said.starts_with(LeftWord));
+        MCTwoGames::PlayTo("the guest gone", [] { return MCTestGuest::PlayerNamed(CoopGuestName) == nullptr; });
+    }
+
+    /// <summary>The most profiles the profile-blocked test's guest can't write (warr0001 on): past any mission's parts.</summary>
+    constexpr int32_t BlockedProfiles = 400;
+
+    /// <summary>
+    /// The guest's part of the profile-blocked test, the briefing up: its disk refusing every MechWarrior profile a
+    /// start file writes (a folder in each one's place, as a full disk refuses them), its 'Mechs dropped and BEGIN
+    /// MISSION pressed: once the host starts, its start file fails and it leaves the match, saying so.
+    /// </summary>
+    void PlayProfileBlockedAsGuest(const std::filesystem::path& folder)
+    {
+        for (int32_t part = 1; part <= BlockedProfiles; part++)
+        {
+            std::filesystem::create_directories(
+                MCFileSystem::ResolveWrite(GamePath(SaveTempPath, std::format("warr{:04}", part), ".fit")));
+        }
+
+        DropAndBegin(MCRemadeTest::CampaignScreen(MCCampaignScreen::MCTab::Briefing), CoopChassis(1).size(),
+                     MCTwoGames::PacedFrame);
+        MCTwoGames::PlayTo("the match left or its mission",
+                           []
+                           {
+                               return OutOfTheSession() ||
+                                      (MultiPlayer()->InMission && Scenario() != nullptr && !Scenario()->StartingUp);
+                           });
+        SayLeftOr(folder, "played");
+        MCTwoGames::PlayTo("the host's test's end", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
     }
 
     /// <summary>How long the save-blocked test plays 1-1 before the host ends it as a big win, in the mission's seconds.</summary>
@@ -5771,6 +5849,12 @@ namespace
             return;
         }
 
+        if (play == MCCoopPlay::ProfileBlocked)
+        {
+            PlayProfileBlockedAsGuest(folder);
+            return;
+        }
+
         // The fielded test: this seat's first 'Mech as the host changed it (the host's own changed first, its state
         // ahead of this seat's).
         if (play == MCCoopPlay::Fielded)
@@ -6176,6 +6260,16 @@ namespace
             return;
         }
 
+        // Port-only (the r16 review): the guest whose start file fails leaves; this game plays the mission without it.
+        if (play == MCCoopPlay::ProfileBlocked)
+        {
+            IntoTheCoopMission(0);
+            CheckGuestLeft(folder.Path(), ann);
+            ended.Say();
+            CHECK(ann.Passed());
+            return;
+        }
+
         if (play == MCCoopPlay::SaveBlocked)
         {
             PlaySaveBlockedAsHost(folder.Path(), ann);
@@ -6559,6 +6653,17 @@ TEST_CASE_ISOLATED("game: co-op campaign: each seat's units are fielded as its s
 TEST_CASE_ISOLATED("game: co-op campaign: two games play 1-1 then 1-2, the results each seat's as the rules say")
 {
     PlayCoop(CoopCampaignPort, MCCoopPlay::Campaign);
+}
+
+/// <summary>
+/// Port-only (the r16 review): two games start 1-1 of a new co-op campaign, the guest's disk refusing the MechWarrior
+/// profiles its start file writes (a folder in each one's place, as a full disk refuses them): the guest leaves the match
+/// as one whose mission wouldn't load, and the host plays on without it (red before: the guest left its 'Mech out of its
+/// start file, the units after it numbered apart from the host's, and played a battle the host didn't).
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op campaign: a guest whose start file can't be written leaves the match")
+{
+    PlayCoop(CoopProfileBlockedPort, MCCoopPlay::ProfileBlocked);
 }
 
 /// <summary>

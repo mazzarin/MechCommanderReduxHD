@@ -228,6 +228,9 @@ namespace
         std::string _Text;
     };
 
+    /// <summary>The start file a mission's load writes and reads (MCMission::LoadScenario's), in the save folder.</summary>
+    constexpr std::string_view CoopStartFile = "bridge";
+
     /// <summary>A match's players' units' ControlType in its start file: the server's game runs them, the others follow.</summary>
     constexpr int32_t ServerControlType = 2;
     constexpr int32_t GuestControlType = 3;
@@ -1043,11 +1046,22 @@ auto MCLogistics::LoadMatchMission(std::string_view mission) -> bool
     return true;
 }
 
-auto MCLogistics::HandlePrepareScenarioMessage() const -> bool
+auto MCLogistics::HandlePrepareScenarioMessage() -> bool
 {
     if (MpMissionName.empty())
     {
         SDL_Log("MCLogistics: a match's start with no mission loaded, refused");
+        return false;
+    }
+
+    // Port-only (the r16 review): a co-op campaign's start file written here first, from the briefing, so a game whose
+    // disk doesn't take it (its units' profiles) leaves the match, as one whose mission wouldn't load does, before it
+    // would play a battle the other games don't. The load writes it again (MCMission::LoadScenario).
+    if (MCCoopSession::Playing() && PrepareScenario(MpMissionName, CoopStartFile) != 0)
+    {
+        SDL_Log("MCLogistics: co-op mission %s's start file wasn't written: this game leaves the match",
+                MpMissionName.c_str());
+        LeaveUnloadedMatch();
         return false;
     }
 
@@ -1460,6 +1474,7 @@ auto MCLogistics::CoopSeatsForceText(MCCoopSession& session, int32_t warriors, i
     MCCoopGroups groups;
     session.Fielded.clear();
     int32_t fielded = 0;
+    bool written = true;
     const auto filled = [](const DeploySlot& place) { return place.Unit >= 0 || place.Vehicle >= 0; };
 
     // Each lance's places in turn (every game the same order): the seat whose drop holds a unit there, its unit
@@ -1557,18 +1572,21 @@ auto MCLogistics::CoopSeatsForceText(MCCoopSession& session, int32_t warriors, i
 
             if (mech)
             {
-                // Its MechWarrior's own profile, single player's way; its brain its own.
+                // Its MechWarrior's own profile, single player's way; its brain its own. Port-only (the r16 review): one
+                // not written fails the start file, the unit still fielded, so the numbers after it stay every game's
+                // (a match's profile in its place, logged).
                 const std::optional<std::string> profile = WriteCoopPilotProfile(*pilot, partNumber);
 
                 if (!profile.has_value())
                 {
-                    SDL_Log("MCLogistics: co-op seat %zu's 'Mech %d (lance %zu, place %zu) left out: its MechWarrior "
-                            "has no profile",
+                    SDL_Log("MCLogistics: co-op seat %zu's 'Mech %d (lance %zu, place %zu): its MechWarrior's profile "
+                            "wasn't written; the start file fails",
                             *owner, index, lance, place);
-                    continue;
+                    written = false;
                 }
 
-                WriteWarriorBlock(out, warriorNumber, *profile, pilot->Brain.empty() ? PlayersBrain : pilot->Brain);
+                WriteWarriorBlock(out, warriorNumber, profile.value_or(MatchProfileOf(*pilot)),
+                                  pilot->Brain.empty() ? PlayersBrain : pilot->Brain);
                 record.Name = fieldedMech->FileName;
                 record.Callsign = pilot->Callsign;
             }
@@ -1584,8 +1602,9 @@ auto MCLogistics::CoopSeatsForceText(MCCoopSession& session, int32_t warriors, i
 
             if (!WriteUnitProfile(part, profileName, weaponBans))
             {
-                SDL_Log("MCLogistics: co-op seat %zu's %s %d's profile %s wasn't written", *owner,
+                SDL_Log("MCLogistics: co-op seat %zu's %s %d's profile %s wasn't written; the start file fails", *owner,
                         mech ? "'Mech" : "vehicle", index, profileName.c_str());
+                written = false;
             }
 
             WritePartBlock(out, part, facts, profileName, warriorNumber);
@@ -1605,7 +1624,7 @@ auto MCLogistics::CoopSeatsForceText(MCCoopSession& session, int32_t warriors, i
     WriteCoopGroups(out, groups);
     SDL_Log("MCLogistics: the co-op start file fields %d units from campaign %s's %zu seats", fielded,
             session.Campaign.Id.c_str(), seats);
-    return {.Text = out.Text(), .Warriors = warriors + fielded, .Parts = parts + fielded};
+    return {.Text = out.Text(), .Warriors = warriors + fielded, .Parts = parts + fielded, .Written = written};
 }
 
 auto MCLogistics::FindMPMechList(uint32_t playerID, bool teammate) -> MCOptionalRef<MCLogMechList>
