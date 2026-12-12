@@ -491,6 +491,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   whose parts are gone asks again before it takes a weapon off.
 - **Redux HD.** A co-op mission's win is saved and sent to every player as the results come up, so a guest who leaves
   them before the host has it in their copy of the campaign.
+- **Redux HD.** A co-op player's vehicles, and 'Mechs that are alike, stay in order when the campaign is loaded. The
+  vehicle that was dropped is the one used up, and the one picked of two alike is the one sold.
 
 ### Graphics and Text
 

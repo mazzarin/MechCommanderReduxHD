@@ -835,6 +835,81 @@ TEST_CASE_ISOLATED("game: co-op save: a mech one seat bought, a pilot the other 
 }
 
 /// <summary>
+/// A seat's units keep their order through its image (the scan's co-op 4, campaigns 1 to 3): the orders, the drop and a
+/// mission's losses name a unit by its place, on games that last read the seat at different times. Two vehicles in the
+/// force and two spare, two 'Mechs alike in the bay, one damaged, and in the force: read back, each is where it was, and
+/// the bytes the same. Red before: the vehicles came back the other way round, and the 'Mechs alike.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op save: a seat's vehicles and 'Mechs alike come back in the order they were")
+{
+    constexpr std::array<std::string_view, 2> VehicleProfiles = {"PV20600", "PV21800"};
+    constexpr std::string_view MechProfile = "PM100100";
+    constexpr std::array<uint8_t, 2> Conditions = {1, 7};
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const StartedCampaign started;
+    MCCoopCampaign campaign = DealtCampaign(2);
+    MCCoopCompany& company = campaign.Seats[1].Company;
+
+    {
+        const MCCoopSeatInUse inUse(company);
+        MCLogistics& logistics = *GlobalLog();
+
+        for (const std::string_view profile : VehicleProfiles)
+        {
+            logistics.VehicleList->AddVehicle(profile, false, false, false);
+            logistics.ForceVehicleList->AddVehicle(profile, false, false, false)->Assigned = true;
+        }
+
+        for (const uint8_t armor : Conditions)
+        {
+            logistics.MechList->AddMech(MechProfile, false, true, false)->Armor[0].CurArmor = armor;
+        }
+
+        logistics.NumberHoldings();
+    }
+
+    const auto vehicles = [](const MCLogVehicleList& list)
+    {
+        std::string names;
+
+        for (const std::shared_ptr<MCLogVehicle>& vehicle : list.Vehicles)
+        {
+            names += std::format("{} ", vehicle->NameIndex);
+        }
+
+        return names;
+    };
+
+    const auto mechs = [](const MCLogMechList& list)
+    {
+        std::string names;
+
+        for (const std::shared_ptr<MCLogMech>& mech : list.Mechs)
+        {
+            names += std::format("{}:{} ", mech->FileName, mech->Armor[0].CurArmor);
+        }
+
+        return names;
+    };
+
+    const std::expected<std::vector<uint8_t>, std::string> image = campaign.Image();
+    REQUIRE(image.has_value());
+    std::expected<MCCoopCampaign, std::string> read = MCCoopCampaign::FromImage(*image);
+    REQUIRE(read.has_value());
+    const MCCoopCompany& back = read->Seats[1].Company;
+    CHECK_EQ(vehicles(*back.ForceVehicleList), vehicles(*company.ForceVehicleList));
+    CHECK_EQ(vehicles(*back.VehicleList), vehicles(*company.VehicleList));
+    CHECK_EQ(mechs(*back.MechList), mechs(*company.MechList));
+    CHECK_EQ(mechs(*back.ForceMechList), mechs(*company.ForceMechList));
+    CHECK_EQ(FirstDifference(read->Image(), image), std::optional<size_t>());
+}
+
+/// <summary>
 /// A game keeps the newest copy of each campaign in its save folder (<i>Id</i>.coop), which LOAD GAME doesn't list:
 /// a save whose serial is newer takes the copy's place, an older or the same one doesn't; each campaign's copy apart,
 /// listed by its id, serial, mission and names. A copy that doesn't read (another campaign's under its name, one cut
