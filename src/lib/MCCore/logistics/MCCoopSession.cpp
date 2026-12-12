@@ -10,6 +10,7 @@
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCoopOrders.h"
 #include "logistics/MCDeploy.h"
+#include "logistics/MCLogChat.h"
 #include "logistics/MCMechBay.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCPurPilotList.h"
@@ -429,6 +430,27 @@ bool MCCoopSession::Playing()
     return session.has_value() && !session->get().Campaign.Id.empty() && MCCoopIds::Played();
 }
 
+bool MCCoopSession::Unheld()
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!MCCoopIds::Played() || !current.has_value() || current->get().Hosting)
+    {
+        return false;
+    }
+
+    const MCCoopSession& session = *current;
+
+    if (session._Table.CampaignId.empty())
+    {
+        return false;
+    }
+
+    // (An older serial with a seat's state still waiting is the host's, not yet taken: TakeHeldSeatStates.)
+    const bool behind = session.Campaign.Serial != session._Table.Serial && session._HeldSeatStates.empty();
+    return session.Campaign.Id != session._Table.CampaignId || session.SeatImages.empty() || behind;
+}
+
 MCOptionalRef<MCCoopSession> MCCoopSession::Make(bool hosting)
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
@@ -569,6 +591,7 @@ bool MCCoopSession::ChooseMission()
 
 bool MCCoopSession::Commit()
 {
+    const uint32_t serial = Campaign.Serial;
     std::expected<std::vector<uint8_t>, std::string> save = MakeSave();
 
     // A save that changed (a seat's player, a new deal) is a newer one.
@@ -581,6 +604,7 @@ bool MCCoopSession::Commit()
     if (!save.has_value())
     {
         SDL_Log("Co-op: campaign %s's save wasn't made: %s", Campaign.Id.c_str(), save.error().c_str());
+        Campaign.Serial = serial;
         return false;
     }
 
@@ -588,14 +612,34 @@ bool MCCoopSession::Commit()
 
     if (!images.has_value())
     {
+        Campaign.Serial = serial;
+        return false;
+    }
+
+    // Port-only (the r16 review): kept on this game's disk before it's the campaign's, so a save the disk didn't take
+    // (logged) is never shared: the campaign stays at the save before it on every game, as the host's restart would
+    // find it, and the player is told. The save held is kept already (read from the copy, or kept when taken).
+    if (const MCCoopKept kept = *save == _Save ? MCCoopKept::NotNewer : MCCoopCampaign::KeepCopy(*save);
+        kept == MCCoopKept::NotWritten || kept == MCCoopKept::Refused)
+    {
+        Campaign.Serial = serial;
+        _NotSavedUntold = true;
         return false;
     }
 
     _Save = std::move(*save);
     SeatImages = std::move(*images);
-    // (A refusal or a disk that didn't take it is logged; the session goes on with the save it holds.)
-    MCCoopCampaign::KeepCopy(_Save);
     return true;
+}
+
+void MCCoopSession::TellNotSaved()
+{
+    if (const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+        _NotSavedUntold && logistics != nullptr && logistics->Chat != nullptr)
+    {
+        logistics->Chat->AddLine(NotSavedText);
+        _NotSavedUntold = false;
+    }
 }
 
 void MCCoopSession::Share()
@@ -839,6 +883,9 @@ void MCCoopSession::TendRoom()
     MCCoopSession& session = *current;
     const uint32_t me = OwnId();
     std::set<uint32_t> there;
+    // Port-only (the r16 review): a save the disk didn't take (after a mission's results, which the menus' way back
+    // clears the chat after) said in the room's chat.
+    session.TellNotSaved();
 
     for (const MCRoomModel::MCSeat& seat : logistics->Room.Seats)
     {
@@ -1448,13 +1495,19 @@ void MCCoopSession::TakeOrder(uint32_t from, const MCCoopOrder& order)
 
         // The campaign saved again (a newer serial, kept), the seat's image taken from it, and the seat held as its
         // image reads, as the guest takes it: what a save doesn't keep (a 'Mech's base price, read back as the price it
-        // was saved at) is then the same on both games.
-        if (answer == MCCoopAnswer::Done && !session.Commit())
+        // was saved at) is then the same on both games. Port-only (the r16 review): a save not kept (a full disk)
+        // refuses the order, the seat read back from the image before it (the order undone), as the guest holds it.
+        const bool applied = answer == MCCoopAnswer::Done;
+
+        if (applied && !session.Commit())
         {
-            SDL_Log("Co-op: campaign %s wasn't saved after player %u's order %u (seat %zu)",
+            SDL_Log("Co-op: campaign %s wasn't saved after player %u's order %u (seat %zu): the order is undone",
                     session.Campaign.Id.c_str(), from, order.Number, *seat);
+            answer = MCCoopAnswer::Refused;
+            session.TellNotSaved();
         }
-        else if (answer == MCCoopAnswer::Done)
+
+        if (applied)
         {
             session.ReadSeatBack(*seat, MCArrivals::Anew);
             KeepArrivals(std::move(before), session.Campaign.Seats[*seat].Company);

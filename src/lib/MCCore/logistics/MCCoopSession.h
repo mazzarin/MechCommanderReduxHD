@@ -172,11 +172,24 @@ struct MCCoopAfterMission
 class MCCoopSession
 {
 public:
+    /// <summary>
+    /// Port-only (the r16 review): what the host's chat says when the campaign's save wasn't kept on its disk (a full
+    /// disk): the change that made it (a mission's results, an order) is dropped.
+    /// </summary>
+    static constexpr std::string_view NotSavedText = "Couldn't save the co-op campaign.";
+
     /// <summary>The session's co-op campaign (MultiPlayer()'s), once the host has one or a guest has been told of one.</summary>
     static MCOptionalRef<MCCoopSession> Current();
 
     /// <summary>Whether this game plays a co-op campaign now: a co-op room's (MCCoopIds::Played) whose campaign it holds.</summary>
     static bool Playing();
+
+    /// <summary>
+    /// Port-only (the r16 review): whether this game, a guest in a co-op room, was told the room's campaign (its seat
+    /// table) but doesn't hold the host's save of it (none came, or one was dropped: another campaign's, one that didn't
+    /// read, a piece out of order), so it would plan and play with a company that isn't its seat's.
+    /// </summary>
+    static bool Unheld();
 
     // ---- The host's ----
 
@@ -461,11 +474,14 @@ private:
     bool ChooseMission();
     /// <summary>
     /// The host: the campaign saved again (its serial a step on when the save changed), kept, and each seat's image
-    /// taken from it. Whether it was made (logged when not).
+    /// taken from it. Whether it was made and kept (logged when not; its serial as it was, the save before it held,
+    /// and a disk that didn't take it to be said in the chat: <see cref="TellNotSaved"/>).
     /// </summary>
     bool Commit();
     /// <summary>The host's: guest <paramref name="from"/> has taken the save of serial <paramref name="serial"/> (MCCoopOp::SaveTaken).</summary>
     void TakeSaveTaken(uint32_t from, std::string_view serial);
+    /// <summary>The host: a save its disk didn't take (Commit), not yet said, said in the chat (<see cref="NotSavedText"/>).</summary>
+    void TellNotSaved();
     /// <summary>The host: the seat table to everyone, the save to every guest seated that holds another, the room's start checked.</summary>
     void Share();
     /// <summary>The host: a new campaign dealt again among its seats, its id and serial kept. Whether it read.</summary>
@@ -586,6 +602,8 @@ private:
     /// </summary>
     std::string _KeepingIn;
     bool _Played = false;
+    /// <summary>The host's: a save its disk didn't take, not yet said (<see cref="TellNotSaved"/>).</summary>
+    bool _NotSavedUntold = false;
     std::optional<bool> _KeptAhead;
     /// <summary>The logistics this game's seat is in for the planning (<see cref="OwnSeatIn"/>).</summary>
     std::weak_ptr<MCLogistics> _SeatLogistics;

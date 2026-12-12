@@ -931,11 +931,15 @@ namespace
         MCCoopCopy Facts;
     };
 
-    /// <summary>Why a kept copy wasn't read: none is kept, or what's wrong with the one that is.</summary>
+    /// <summary>
+    /// Why a kept copy wasn't read: none is kept, or what's wrong with the one that is; and its bytes when they read
+    /// whole but aren't a save of the campaign this game reads (another version's, damaged, another campaign's).
+    /// </summary>
     struct MCCopyUnread
     {
         bool None = false;
         std::string Reason;
+        std::optional<std::vector<uint8_t>> Bytes;
     };
 
     /// <summary>
@@ -972,12 +976,13 @@ namespace
 
         if (!read.has_value())
         {
-            return std::unexpected(MCCopyUnread{.Reason = std::move(read.error())});
+            return std::unexpected(MCCopyUnread{.Reason = std::move(read.error()), .Bytes = std::move(bytes)});
         }
 
         if (read->Facts.Id != id)
         {
-            return std::unexpected(MCCopyUnread{.Reason = std::format("it holds campaign {}'s save", read->Facts.Id)});
+            return std::unexpected(MCCopyUnread{.Reason = std::format("it holds campaign {}'s save", read->Facts.Id),
+                                                .Bytes = std::move(bytes)});
         }
 
         return MCKeptCopy{.Bytes = std::move(bytes), .Facts = std::move(read->Facts)};
@@ -1553,6 +1558,28 @@ namespace
         const std::string gamePath = CopyPath(facts.Id);
         const auto bytesOf = [](std::span<const uint8_t> bytes)
         { return std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()); };
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a copy kept, backed up beside it
+        // before the save offered takes its place, named by its serial (none: 0) and when it was written, so two copies
+        // at one serial (a campaign played on apart) each keep their own; its bytes as read, or with none (too long to
+        // read) copied as they are. Whether it was written (logged).
+        const auto backUpKept = [&](const std::optional<std::vector<uint8_t>>& bytes, uint32_t serial)
+        {
+            const std::string backup =
+                GamePath(SavePath, std::format("{}-{}-{}", facts.Id, serial, MCCoopCampaign::CopySaved(facts.Id)),
+                         MCCoopCampaign::BackupExtension);
+
+            if (bytes.has_value() ? !PutBytesDurably(*MakeDisk(), MCFileSystem::ResolveWrite(backup), bytesOf(*bytes))
+                                  : !MCFileSystem::CopyFile(gamePath, backup))
+            {
+                SDL_Log("Co-op: %s wasn't written: %s stays, the save offered (serial %u) not kept", backup.c_str(),
+                        gamePath.c_str(), facts.Serial);
+                return false;
+            }
+
+            SDL_Log("Co-op: %s backed up as %s: the save offered, serial %u, takes its place", gamePath.c_str(),
+                    backup.c_str(), facts.Serial);
+            return true;
+        };
 
         if (const std::expected<MCKeptCopy, MCCopyUnread> kept = ReadKept(facts.Id); kept.has_value())
         {
@@ -1561,30 +1588,23 @@ namespace
                 return MCCoopKept::NotNewer;
             }
 
-            // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): named by its serial and when it
-            // was written, so two copies at one serial (a campaign played on apart) each keep their own.
-            if (backUp)
+            if (backUp && !backUpKept(kept->Bytes, kept->Facts.Serial))
             {
-                const std::string backup =
-                    GamePath(SavePath,
-                             std::format("{}-{}-{}", facts.Id, kept->Facts.Serial, MCCoopCampaign::CopySaved(facts.Id)),
-                             MCCoopCampaign::BackupExtension);
-
-                if (!PutBytesDurably(*MakeDisk(), MCFileSystem::ResolveWrite(backup), bytesOf(kept->Bytes)))
-                {
-                    SDL_Log("Co-op: %s wasn't written: %s, serial %u, stays, the host's save (serial %u) not kept",
-                            backup.c_str(), gamePath.c_str(), kept->Facts.Serial, facts.Serial);
-                    return MCCoopKept::NotWritten;
-                }
-
-                SDL_Log("Co-op: %s, serial %u, backed up as %s: the host's save, serial %u, takes its place",
-                        gamePath.c_str(), kept->Facts.Serial, backup.c_str(), facts.Serial);
+                return MCCoopKept::NotWritten;
             }
         }
         else if (!kept.error().None)
         {
-            SDL_Log("Co-op: %s refused (%s): the save offered, serial %u, takes its place", gamePath.c_str(),
-                    kept.error().Reason.c_str(), facts.Serial);
+            // Port-only (the r16 review): a copy this game doesn't read (a later version's, damaged) may still be the
+            // campaign's furthest: backed up first, whatever the caller asked; one that doesn't read at all (the disk
+            // failing) stays, the save offered not kept.
+            SDL_Log("Co-op: %s refused (%s): the save offered, serial %u, takes its place once it's backed up",
+                    gamePath.c_str(), kept.error().Reason.c_str(), facts.Serial);
+
+            if (!backUpKept(kept.error().Bytes, 0))
+            {
+                return MCCoopKept::NotWritten;
+            }
         }
 
         if (!PutBytesDurably(*MakeDisk(), MCFileSystem::ResolveWrite(gamePath), bytesOf(image)))

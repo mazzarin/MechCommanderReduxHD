@@ -20,6 +20,7 @@
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCGamesScreen.h"
+#include "logistics/MCLogChat.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCPlanningActions.h"
@@ -35,6 +36,7 @@
 #include "network/MCGameDataHash.h"
 #include "network/MCInternetCopy.h"
 #include "network/MCCoopListing.h"
+#include "network/MCCoopSeatMessages.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCMasterComponent.h"
@@ -83,6 +85,8 @@ namespace
     constexpr std::string_view NewerCopyPort = "29091";
     constexpr std::string_view PrintPort = "29093";
     constexpr std::string_view LoneExitPort = "29094";
+    /// <summary>Port-only (the r16 review): the room of the guest's order the host's disk can't save.</summary>
+    constexpr std::string_view OrderBlockedPort = "29318";
     constexpr std::string_view ReadyBuyPort = "29411";
     constexpr std::string_view DropToldPort = "29412";
     /// <summary>The store's stock of each part in the lone host's planning tests (MCTestGame::StockStore).</summary>
@@ -752,6 +756,81 @@ TEST_CASE_ISOLATED("game: a lone co-op host's EXIT from its briefing leaves the 
     REQUIRE(MultiPlayer() != nullptr);
     CHECK(MultiPlayer()->SessionManager->MyPlayer() == nullptr);
     CHECK_EQ(MultiPlayer()->CoopOthersTons(), 0);
+}
+
+/// <summary>
+/// Port-only (the r16 review): in a co-op campaign's planning, a guest's buy that the host's disk can't save (a folder
+/// where the campaign's copy goes, as a full disk refuses it) is refused and undone: the guest's seat as its image
+/// reads, its points as they were, the campaign at its serial (red before: the order answered done, the host's seat
+/// changed, and the guest sent the seat's image from before it).
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest's order the host's disk can't save is refused and undone")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(OrderBlockedPort, TwoSeats);
+    MCRoomScreen& room = RoomShown();
+    const std::unique_ptr<Guest> ironside =
+        JoinAndAsk(OrderBlockedPort, IronsideName, MCTestGuest::CoopSecretFor(IronsideSeat));
+    REQUIRE_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
+    ironside->Watch(MCMPMessageType::CoopSeatState);
+    REQUIRE(SettleUntil([&room] { return room.Coop().Seen().CanBegin; }));
+    room.PressBegin();
+    REQUIRE(SettleUntil([] { return MCCampaignMenu::Shown() && !MCScreenChange::Running(); }));
+    REQUIRE(Session().OwnSeatIn.has_value());
+
+    // A part of the store's that Ironside's seat can pay for.
+    const MCCoopCompany& seat = Session().Campaign.Seats[IronsideSeat].Company;
+    const int32_t points = seat.ResourcePoints;
+    const std::vector<std::shared_ptr<MCLogInventoryItem>>& parts = GlobalLog()->PurchaseComponents->Items;
+    const auto part = std::ranges::find_if(parts,
+                                           [points](const std::shared_ptr<MCLogInventoryItem>& item)
+                                           {
+                                               return MCStore::Lists(*item) && item->Count != 0 &&
+                                                      MasterComponentList[item->MasterID].ResourcePoints <= points;
+                                           });
+    REQUIRE(part != parts.end());
+    const uint32_t serial = Session().Campaign.Serial;
+    const std::vector<uint8_t> image = Session().SeatImages[IronsideSeat];
+    const std::string id = Session().Campaign.Id;
+
+    // Ironside buys it, the host's disk refusing the campaign's save.
+    constexpr uint16_t BuyOrder = 1;
+    MCTestGuest::BlockCoopCopy(id);
+    MCCoopSession::TakeOrder(ironside->Id(),
+                             MCCoopOrder{.Number = BuyOrder, .Op = MCCoopOp::BuyParts, .Index = (*part)->MasterID});
+    const auto answered = [&ironside]() -> std::optional<MCCoopImageHead>
+    {
+        for (const std::vector<uint8_t>& message : ironside->Watched(MCMPMessageType::CoopSeatState))
+        {
+            if (const std::optional<MCCoopImagePiece> piece = MCReadCoopImage(message);
+                piece.has_value() && piece->Head.Order == BuyOrder)
+            {
+                return piece->Head;
+            }
+        }
+
+        return std::nullopt;
+    };
+
+    REQUIRE(SettleUntil([&answered] { return answered().has_value(); }));
+    CHECK_EQ(answered()->Answer, MCCoopAnswer::Refused);
+    CHECK_EQ(answered()->Serial, serial);
+    CHECK_EQ(Session().Campaign.Serial, serial);
+    CHECK(Session().SeatImages[IronsideSeat] == image);
+    CHECK_EQ(Session().Campaign.Seats[IronsideSeat].Company.ResourcePoints, points);
+    const std::expected<std::vector<uint8_t>, std::string> held =
+        Session().Campaign.Seats[IronsideSeat].Company.Image();
+    CHECK((held.has_value() && *held == image));
+    CHECK(std::ranges::any_of(GlobalLog()->Chat->Lines, [](const MCLogChat::HistoryLine& line)
+                              { return line.Text == MCCoopSession::NotSavedText; }));
+    MCTestGuest::UnblockCoopCopy(id);
 }
 
 /// <summary>
