@@ -223,14 +223,20 @@ std::vector<std::string_view> MCClassicMatch::MCChatBox::Broken(std::string_view
     return broken;
 }
 
-std::string MCClassicMatch::MCChatBox::Typed(Rml::Element& say) const
+std::string MCClassicMatch::MCChatBox::Typed(Rml::Element& say)
 {
     Rml::String value = say.GetAttribute<Rml::String>(ValueAttribute, "");
+
+    if (value == _Value)
+    {
+        return MCChatView::AsChatBytes(value);
+    }
+
     std::string typed = MCChatView::AsChatBytes(value);
     bool cut = false;
 
-    // A letter at a time off the end (a whole UTF-8 character) until the rows fit.
-    while (!value.empty() && Broken(typed, true).size() > MostRows)
+    // A letter at a time off the end (a whole UTF-8 character) until the rows fit, or it's as long as it was.
+    while (value.size() > _Value.size() && Broken(typed, true).size() > MostRows)
     {
         size_t end = value.size() - 1;
 
@@ -249,7 +255,20 @@ std::string MCClassicMatch::MCChatBox::Typed(Rml::Element& say) const
         say.SetAttribute(ValueAttribute, value);
     }
 
+    _Value = value;
     return typed;
+}
+
+std::string_view MCClassicMatch::MCChatBox::EndShown() const
+{
+    std::string_view shown = _Typed;
+
+    while (Broken(shown, true).size() > MostRows)
+    {
+        shown.remove_prefix(1);
+    }
+
+    return shown;
 }
 
 void MCClassicMatch::MCChatBox::Layout()
@@ -259,16 +278,17 @@ void MCClassicMatch::MCChatBox::Layout()
 
     // Drawn broken at spaces.
     _Rows.clear();
+    const std::string_view shown = EndShown();
     int32_t rowTop = _Top + TextTop;
 
-    for (const std::string_view text : Broken(_Typed, true))
+    for (const std::string_view text : Broken(shown, true))
     {
         _Rows.push_back(MCRow{.X = _Left + TextX, .Y = rowTop, .Text = std::string(text)});
         rowTop += rowStep;
     }
 
     // The caret after the last row as release 12 measured its rows, without breaking at spaces.
-    const std::vector<std::string_view> measured = Broken(_Typed, false);
+    const std::vector<std::string_view> measured = Broken(shown, false);
     _CaretX = _Left + (measured.empty() ? (_TypedIn ? TextX : FirstCaretX) : font.Width(measured.back()) + TextX + 1);
     _CaretY = _Top + CaretTop + (measured.empty() ? 0 : static_cast<int32_t>(measured.size() - 1) * rowStep);
 }

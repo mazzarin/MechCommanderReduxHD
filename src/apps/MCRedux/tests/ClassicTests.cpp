@@ -1749,6 +1749,71 @@ TEST_CASE_ISOLATED("game: buys, sales, repairs and refits come out the same whic
 }
 
 /// <summary>
+/// Port-only (SPEC-menus.md's INTERFACE STYLE; the review of 12 Dec): the 'Mech worked on sent back to the spares in
+/// MODERN, then F7: CLASSIC's 'MECH BAY works on one that is in the force, as when it left the one picked there, and a
+/// MechWarrior put aboard goes to none but the one picked, every other keeping its own.
+/// </summary>
+TEST_CASE_ISOLATED("game: a 'Mech sent to the spares in MODERN isn't the one CLASSIC's 'MECH BAY puts a MechWarrior in")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    StartSales(MCInterfaceStyle::Modern, saves);
+    constexpr int32_t WindowWidth = 1280;
+    constexpr int32_t WindowHeight = 960;
+    REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), WindowWidth, WindowHeight));
+    const MCLogistics& logistics = *GlobalLog();
+    using MCPlace = MCLogisticsTabs::MCPlace;
+
+    // Once picked in MODERN alone, once in CLASSIC first, which keeps its own pick over the switch.
+    for (const bool inClassicFirst : {false, true})
+    {
+        const MCTest::Scope scope(inClassicFirst ? "picked in CLASSIC first" : "picked in MODERN");
+        SwitchTo(inClassicFirst);
+        const std::shared_ptr<MCLogPart> sent = logistics.ForceMechList->Mechs.front();
+        static_cast<void>(WorkOnFirst(MCShelf::Mechs));
+        SettleSales();
+        SwitchTo(false);
+        SwitchScreen().Logistics().Send(MCPlace::Force, 0);
+        SettleSales();
+        REQUIRE(!std::ranges::contains(logistics.ForceMechList->Mechs, sent));
+        REQUIRE(!logistics.ForceMechList->Mechs.empty());
+        std::vector<std::shared_ptr<MCLogWarrior>> aboard;
+
+        for (const std::shared_ptr<MCLogMech>& mech : logistics.ForceMechList->Mechs)
+        {
+            aboard.push_back(MCClassicParts::PilotOf(*mech));
+            REQUIRE(aboard.back() != nullptr);
+        }
+
+        const size_t spares = logistics.WarriorList->Warriors.size();
+        REQUIRE(spares > 0);
+        SwitchTo(true);
+        SettleSales();
+        const std::shared_ptr<MCLogPart> picked = ClassicPages().MechBay().PickedUnit();
+        CHECK(std::ranges::contains(logistics.ForceMechList->Mechs, picked));
+        OpenShelf(MCCampaignScreen::MCTab::MechBay, MCShelf::Pilots);
+        const auto [x, y] = OnStage(FirstRowX, FirstRowY);
+        PixelMove(x, y, Frame);
+        PixelButton(SDL_BUTTON_RIGHT, true, x, y, Frame);
+        PixelButton(SDL_BUTTON_RIGHT, false, x, y, Frame);
+        SettleSales();
+        REQUIRE_EQ(logistics.ForceMechList->Mechs.size(), aboard.size());
+
+        for (size_t at = 0; at < aboard.size(); ++at)
+        {
+            CHECK(MCClassicParts::PilotOf(*logistics.ForceMechList->Mechs[at]) == aboard[at]);
+        }
+
+        CHECK_EQ(logistics.WarriorList->Warriors.size(), spares);
+    }
+}
+
+/// <summary>
 /// Port-only (SPEC-menus.md's INTERFACE STYLE): a match's planning switched as it goes: a line half typed and one that
 /// comes as it switches, the players' ready lights, a buy in one look sold in the other; then ANN gone in a switch's own
 /// frame.
@@ -1781,6 +1846,30 @@ TEST_CASE_ISOLATED("game: a match's planning keeps its chat, ready lights and bu
     RealKey(SDL_SCANCODE_RETURN);
     REQUIRE(SettleUntil([] { return ChatEndsWith("On my way"); }));
     CHECK_EQ(screen.Tab(), MCCampaignScreen::MCTab::Briefing);
+
+    // A line longer than CLASSIC's box holds goes over to it and back, and is sent, whole.
+    SwitchTo(false);
+    constexpr int32_t Repeats = 30;
+    constexpr std::string_view Again = "hold ";
+    constexpr std::string_view Ending = "WAIT FOR ME";
+    std::string longLine;
+
+    for (int32_t at = 0; at < Repeats; ++at)
+    {
+        longLine += Again;
+    }
+
+    longLine += Ending;
+    MCTestGuest::RealType(longLine);
+    Settle();
+    SwitchTo(true);
+    Settle();
+    SwitchTo(false);
+    Settle();
+    SwitchTo(true);
+    Settle();
+    RealKey(SDL_SCANCODE_RETURN);
+    CHECK(SettleUntil([Ending] { return ChatEndsWith(Ending); }));
 
     // A part bought in each look, sold in the other at a match's full price.
     ResourcePoints = SwitchPoints;

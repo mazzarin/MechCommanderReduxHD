@@ -112,10 +112,13 @@ namespace MCClassicMatch
         /// </summary>
         bool Update(bool focused, const std::string& typed, uint32_t now);
         /// <summary>
-        /// Port-only (the user's, 9 Dec): the line in <paramref name="say"/> (the chat's bytes), its value cut back a
-        /// letter at a time to the rows the box holds, as the battle's chat refuses a third row. Placed first.
+        /// Port-only (the user's, 9 Dec): the line in <paramref name="say"/> (the chat's bytes), letters typed past the
+        /// rows the box holds taken off again, as the battle's chat refuses a third row. A longer line it was given
+        /// (<see cref="Take"/>, or a window made narrower) stays whole, its end shown. Placed first.
         /// </summary>
-        std::string Typed(Rml::Element& say) const;
+        std::string Typed(Rml::Element& say);
+        /// <summary>Port-only: the line MODERN's box had (ui/MCMenusStyle.h), kept whole however long.</summary>
+        void Take(const std::string& value) { _Value = value; }
 
         const std::vector<MCRow>& Rows() const { return _Rows; }
         bool CaretOn() const { return _Caret; }
@@ -128,12 +131,16 @@ namespace MCClassicMatch
         void Layout();
         /// <summary>The line's rows: the first as far as fits beside TEAM, the rest as far as fit (at spaces when asked).</summary>
         std::vector<std::string_view> Broken(std::string_view line, bool atSpaces) const;
+        /// <summary>The line's end, as much as the box's rows hold.</summary>
+        std::string_view EndShown() const;
 
         /// <summary>None until placed (the first place lays the box out).</summary>
         int32_t _Left = -1;
         int32_t _Top = 0;
         int32_t _Extra = 0;
         std::string _Typed;
+        /// <summary>The line's value as last read (UTF-8).</summary>
+        std::string _Value;
         bool _TypedIn = false;
         bool _Focused = false;
         uint32_t _FocusFrom = 0;

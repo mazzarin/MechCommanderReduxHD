@@ -712,6 +712,7 @@ void MCCampaignScreen::TakeTyped()
         box != nullptr)
     {
         box->SetValue(_Say);
+        _Classic->TakeSaid(_Say);
     }
 
     if (std::ranges::find(SayIds, _StyleKept->Typing.Id) != SayIds.end())

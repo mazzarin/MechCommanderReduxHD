@@ -62,6 +62,8 @@ public:
 
     /// <summary>The maps listed, and which is picked (-1: none).</summary>
     const std::vector<MCMatchMap>& Maps() const { return _Maps; }
+    /// <summary>For the tests: the times CLASSIC's order of the maps was made.</summary>
+    uint64_t ClassicOrders() const { return _ClassicOrders; }
     int Picked() const { return _Picked; }
     /// <summary>Port-only (Redux HD): the picked fan map's credit line, shown under its name; empty for none.</summary>
     const std::string& PickBy() const { return _PickBy; }
@@ -123,6 +125,8 @@ private:
     void ShowPick();
     /// <summary>Port-only (CLASSIC): the skin's rows, the maps by their files as 0.7.3 listed them, and its pick.</summary>
     void ListClassic();
+    /// <summary>LOAD MAP's rows made in its order: once for the maps as they are, not for each one picked.</summary>
+    void OrderClassic();
 
     /// <summary>
     /// The keys' focus put on the picked map once its row is laid out (the list's rows come with the model's next
@@ -168,9 +172,11 @@ private:
     std::unique_ptr<MCChooserClassic> _Classic;
     /// <summary>CLASSIC's skin while MODERN shows (ui/MCMenusStyle.h): its list as it was scrolled.</summary>
     std::unique_ptr<MCChooserClassic> _ParkedClassic;
-    /// <summary>The row picked as the style before this one was left; none once it's shown.</summary>
-    std::optional<int> _PickedLeft;
+    /// <summary>What was picked as MODERN was left; none once its list shows again.</summary>
+    std::optional<std::string> _PickedLeft;
     std::vector<int> _ClassicMaps;
+    std::vector<MCChooserClassic::MCRow> _ClassicRows;
+    uint64_t _ClassicOrders = 0;
     /// <summary>The picked map's row still waits for the keys' focus (the window just opened).</summary>
     bool _FocusPicked = false;
     std::vector<MCMatchMap> _Maps;

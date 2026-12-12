@@ -205,7 +205,8 @@ void MCChooseCampaignWindow::FocusPicked()
     row->Focus(focused != nullptr && focused->IsPseudoClassSet(FocusVisible));
 
     // Back from CLASSIC with the same one picked: the list stays where it was scrolled.
-    if (std::exchange(_PickedLeft, std::nullopt) != _PickedRow)
+    if (const std::optional<MCCoopChoice> left = std::exchange(_PickedLeft, std::nullopt);
+        !left.has_value() || left != _Choose.Choice())
     {
         row->ScrollIntoView(Rml::ScrollAlignment::Nearest);
     }
@@ -262,11 +263,15 @@ MCOptionalRef<const MCChooserClassic> MCChooseCampaignWindow::Classic() const
 void MCChooseCampaignWindow::OnStyleLeft()
 {
     _Picture.Drop();
-    _PickedLeft = _PickedRow;
 
     if (_Classic != nullptr)
     {
+        _Classic->LetGo();
         _ParkedClassic = std::move(_Classic);
+    }
+    else
+    {
+        _PickedLeft = _Choose.Choice();
     }
 
     _Model.reset();
@@ -330,7 +335,7 @@ void MCChooseCampaignWindow::ListClassic()
         boxes = {std::to_string(place->first), std::to_string(place->second), ""};
     }
 
-    _Classic->List(std::move(rows), picked, std::move(boxes));
+    _Classic->List(rows, picked, std::move(boxes));
 }
 
 void MCChooseCampaignWindow::PickClassic(int row)

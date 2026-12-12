@@ -15,6 +15,7 @@
 #include "logistics/MCChooseMapWindow.h"
 #include "logistics/MCCoopRoomView.h"
 #include "logistics/MCQuestionWindow.h"
+#include "logistics/MCMatchOptionsWindow.h"
 #include "logistics/MCRoomClassic.h"
 #include "logistics/MCRoomModel.h"
 #include "network/MCRoomEnd.h"
@@ -268,6 +269,8 @@ private:
         MCTyping Typing;
         bool ToTeam = false;
         bool Options = false;
+        /// <summary>MODERN's MATCH OPTIONS' tab as it was left.</summary>
+        MCMatchOptionsWindow::MCTab OptionsTab = MCMatchOptionsWindow::MCTab::Forces;
     };
 
     MCStyleKept _StyleKept;

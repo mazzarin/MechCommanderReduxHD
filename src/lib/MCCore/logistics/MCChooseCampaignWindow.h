@@ -104,8 +104,8 @@ private:
     std::unique_ptr<MCChooserClassic> _Classic;
     /// <summary>CLASSIC's skin while MODERN shows (ui/MCMenusStyle.h): its list as it was scrolled.</summary>
     std::unique_ptr<MCChooserClassic> _ParkedClassic;
-    /// <summary>The row picked as the style before this one was left; none once it's shown.</summary>
-    std::optional<int> _PickedLeft;
+    /// <summary>What was picked as MODERN was left; none once its list shows again.</summary>
+    std::optional<MCCoopChoice> _PickedLeft;
     /// <summary>The picked row's next mission's briefing map.</summary>
     MCRmlPictureSlot _Picture;
     /// <summary>The picked co-op campaign's row still waits for the keys' focus (the window just opened).</summary>

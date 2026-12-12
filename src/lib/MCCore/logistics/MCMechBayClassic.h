@@ -166,6 +166,12 @@ private:
     /// <summary>The force's rows: its 'Mechs, then its vehicles (release 12's ShowForce).</summary>
     static std::vector<MCUnit> Units();
     /// <summary>
+    /// The unit picked let go of once it has left the force (MODERN's 'MECH BAY sent it to the spares with this one
+    /// parked: its row's place is another's now); with none picked, the force's first 'Mech.
+    /// </summary>
+    void KeepPickInForce();
+    static bool InForce(const MCLogPart& unit);
+    /// <summary>
     /// The row a mouse event goes to and its top (release 12's pane's: a press to the first whose rows hold it, any
     /// other event, left of the column, to the first whose box holds it).
     /// </summary>

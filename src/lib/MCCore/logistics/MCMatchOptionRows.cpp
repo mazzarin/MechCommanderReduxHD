@@ -2,6 +2,9 @@
 #include "logistics/MCMatchOptionRows.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCCoopRoom.h"
+#include "logistics/MCCoopSession.h"
+#include "main/MCLogistics.h"
 #include "main/MCWeaponBans.h"
 #include "network/MCMultiPlayer.h"
 #include "sprite/MCSceneLights.h"
@@ -471,12 +474,21 @@ MCMatchOptionNow MatchOptionNow(int32_t row)
     return now;
 }
 
+auto PlaysCoopCampaign() -> bool
+{
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    return MCCoopSession::Current().has_value() && logistics != nullptr && logistics->Room.Made() &&
+           MCCoopRoom::MissionOf(logistics->Room.LoadedMission).has_value();
+}
+
 bool CanSetMatchOption(int32_t row)
 {
     const std::span<const MCOptionRow> rows = MatchOptionRows();
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-    return game != nullptr && game->IsHost != 0 && row >= 0 && static_cast<size_t>(row) < rows.size() &&
-           !rows[static_cast<size_t>(row)].IsHeading() && MatchOptionHeld(row).empty();
+    // Port-only (Redux HD): a co-op campaign plays as its mission does, by none of a match's options.
+    return game != nullptr && game->IsHost != 0 && !PlaysCoopCampaign() && row >= 0 &&
+           static_cast<size_t>(row) < rows.size() && !rows[static_cast<size_t>(row)].IsHeading() &&
+           MatchOptionHeld(row).empty();
 }
 
 bool SetMatchOption(int32_t row, int32_t choice)

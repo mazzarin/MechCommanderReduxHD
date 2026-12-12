@@ -352,8 +352,9 @@ void MCRoomClassic::Unbind()
     _Help.clear();
 }
 
-void MCRoomClassic::Take(bool optionsFront, bool teamChat)
+void MCRoomClassic::Take(bool optionsFront, bool teamChat, const std::string& typed)
 {
+    _Box.Take(typed);
     Set("c_options_front", _OptionsFront, optionsFront);
     Set("c_team_chat", _TeamChat, teamChat);
 }
@@ -772,7 +773,16 @@ void MCRoomClassic::ShowOptions(MCRmlModel& model, const MCFoot& foot)
         return;
     }
 
-    Keep(model, "c_options", _Options, OptionSlots(foot));
+    MCOptionsFrom from{.Played = MatchOptionsKey(), .Difficulty = foot.Difficulty, .Wide = _Wide, .Hosting = _Hosting};
+    std::ranges::transform(Room().Players(), std::back_inserter(from.Names), &MCRoomModel::MCPlayer::Name);
+
+    if (from != _OptionsFrom)
+    {
+        _OptionsFrom = std::move(from);
+        _OptionsMade++;
+        Keep(model, "c_options", _Options, OptionSlots(foot));
+    }
+
     Keep(model, "c_opt_hint", _OptHint, _Hosting ? std::string() : std::string(LockedHint));
     ScrollOptions(_OptFirst);
 }
@@ -850,7 +860,8 @@ MCRoomClassic::MCSeen MCRoomClassic::Seen() const
             .Ticker = _Ticker,
             .Help = _Help,
             .TeamChat = _TeamChat,
-            .ChatOffset = _ChatScroll.Offset()};
+            .ChatOffset = _ChatScroll.Offset(),
+            .OptionsMade = _OptionsMade};
 }
 
 size_t MCRoomClassic::PointsAt(std::string_view id)

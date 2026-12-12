@@ -269,7 +269,7 @@ void MCChooseMapWindow::FocusPicked()
     row.Focus(focused != nullptr && focused->IsPseudoClassSet(FocusVisible));
 
     // Back from CLASSIC with the same one picked: the list stays where it was scrolled.
-    if (std::exchange(_PickedLeft, std::nullopt) != _Picked)
+    if (std::exchange(_PickedLeft, std::nullopt) != _Maps[static_cast<size_t>(_Picked)].File)
     {
         row.ScrollIntoView(Rml::ScrollAlignment::Nearest);
     }
@@ -287,11 +287,14 @@ MCOptionalRef<const MCChooserClassic> MCChooseMapWindow::Classic() const
 
 void MCChooseMapWindow::OnStyleLeft()
 {
-    _PickedLeft = _Picked;
-
     if (_Classic != nullptr)
     {
+        _Classic->LetGo();
         _ParkedClassic = std::move(_Classic);
+    }
+    else if (_Picked >= 0 && static_cast<size_t>(_Picked) < _Maps.size())
+    {
+        _PickedLeft = _Maps[static_cast<size_t>(_Picked)].File;
     }
 
     _Model.reset();
@@ -320,7 +323,22 @@ void MCChooseMapWindow::ListClassic()
         return;
     }
 
-    std::vector<MCChooserClassic::MCRow> rows;
+    if (_ClassicRows.empty())
+    {
+        OrderClassic();
+    }
+
+    const auto picked = std::ranges::find(_ClassicMaps, _Picked);
+    const bool any = _Picked >= 0 && picked != _ClassicMaps.end();
+    // RESOURCE POINTS, which 0.7.3 left empty for a match's map: what it starts each team with.
+    _Classic->List(_ClassicRows, any ? static_cast<int>(picked - _ClassicMaps.begin()) : -1,
+                   {"", "", any ? PointsOf(_Maps[static_cast<size_t>(_Picked)]) : std::string()});
+}
+
+void MCChooseMapWindow::OrderClassic()
+{
+    std::vector<MCChooserClassic::MCRow>& rows = _ClassicRows;
+    _ClassicOrders++;
     _ClassicMaps.clear();
 
     for (const bool fan : {false, true})
@@ -358,12 +376,6 @@ void MCChooseMapWindow::ListClassic()
             _ClassicMaps.push_back(at);
         }
     }
-
-    const auto picked = std::ranges::find(_ClassicMaps, _Picked);
-    const bool any = _Picked >= 0 && picked != _ClassicMaps.end();
-    // RESOURCE POINTS, which 0.7.3 left empty for a match's map: what it starts each team with.
-    _Classic->List(std::move(rows), any ? static_cast<int>(picked - _ClassicMaps.begin()) : -1,
-                   {"", "", any ? PointsOf(_Maps[static_cast<size_t>(_Picked)]) : std::string()});
 }
 
 void MCChooseMapWindow::OnDestroy()
@@ -425,6 +437,7 @@ void MCChooseMapWindow::TakeMaps()
                                    : _RoomsMap;
     _Maps = catalogue.Maps();
     _MapsRevision = catalogue.Revision();
+    _ClassicRows.clear();
     const auto rooms = std::ranges::find_if(_Maps, [this](const MCMatchMap& map) { return IsFile(map, _RoomsMap); });
     _RoomsPreview = rooms != _Maps.end() ? PreviewOf(*rooms) : std::string();
     // Port-only (the menus' playtest, 24 Nov): 1998's NA maps left out, the match options' ARTILLERY OFF and PROBES OFF
@@ -511,11 +524,26 @@ void MCChooseMapWindow::ReadNeighbours()
     const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
     std::vector<std::string> sources;
 
-    for (const int at : {_Picked - 1, _Picked + 1})
+    // The ones before and after it in the list shown: CLASSIC's is by the files' names.
+    const auto listed = _Classic != nullptr ? std::ranges::find(_ClassicMaps, _Picked) : _ClassicMaps.end();
+    const bool byFile = listed != _ClassicMaps.end();
+    const int place = byFile ? static_cast<int>(listed - _ClassicMaps.begin()) : _Picked;
+    const int count = static_cast<int>(byFile ? _ClassicMaps.size() : _Maps.size());
+
+    for (const int step : {-1, 1})
     {
-        if (_Picked >= 0 && at >= 0 && static_cast<size_t>(at) < _Maps.size())
+        int at = place + step;
+
+        // Past COMMUNITY MAPS, its heading.
+        if (byFile && at >= 0 && at < count && _ClassicMaps[static_cast<size_t>(at)] < 0)
         {
-            sources.push_back(PreviewOf(_Maps[static_cast<size_t>(at)]));
+            at += step;
+        }
+
+        if (_Picked >= 0 && at >= 0 && at < count)
+        {
+            const int map = byFile ? _ClassicMaps[static_cast<size_t>(at)] : at;
+            sources.push_back(PreviewOf(_Maps[static_cast<size_t>(map)]));
         }
     }
 

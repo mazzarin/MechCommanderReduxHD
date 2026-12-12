@@ -63,6 +63,12 @@ struct MCMatchOptionNow
     std::string Name;
 };
 
+/// <summary>
+/// Port-only (Redux HD): whether the room plays a co-op campaign, by none of these options. By the mission the room has
+/// loaded too: the session's campaign outlives its room.
+/// </summary>
+bool PlaysCoopCampaign();
+
 /// <summary>Row <paramref name="row"/> as last read (<see cref="ReadMatchOptions"/>); empty for a heading or no row.</summary>
 MCMatchOptionNow MatchOptionNow(int32_t row);
 

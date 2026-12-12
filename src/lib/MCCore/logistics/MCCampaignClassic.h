@@ -77,6 +77,8 @@ public:
     void Resume(MCCampaignScreen::MCTab tab, const MCHandover& from);
     /// <summary>Port-only: what MODERN hands over but its kind (the first time: after <see cref="SetUp"/>).</summary>
     void Take(const MCHandover& from);
+    /// <summary>The chat's line MODERN had, whole.</summary>
+    void TakeSaid(const std::string& typed) { _Box.Take(typed); }
     /// <summary>
     /// Escape: a message closed, a yes-or-no question's CANCEL (OB-074, fixed; the refit question's too), PURCHASING's
     /// dialog's CANCEL, the operation's video stopped while it plays (release 12's); whether it did anything.

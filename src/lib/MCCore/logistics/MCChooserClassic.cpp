@@ -114,13 +114,13 @@ void MCChooserClassic::Bind(MCRmlModel& model)
                 });
 }
 
-void MCChooserClassic::List(std::vector<MCRow> rows, int picked, MCBoxes boxes)
+void MCChooserClassic::List(const std::vector<MCRow>& rows, int picked, MCBoxes boxes)
 {
     const bool anew = rows != _Rows || picked != _Picked;
 
     if (rows != _Rows)
     {
-        _Rows = std::move(rows);
+        _Rows = rows;
         _Presses = 0;
         // Never shorter than its pane (MCFileScrollPane's LayoutFiles).
         _Scroll.Show(std::max(static_cast<int>(_Rows.size()) * LineHeight(), PaneHeight), true);
@@ -326,6 +326,8 @@ bool MCChooserClassic::Key(int key)
     if (row.has_value())
     {
         Pick(*row);
+        // Picked already, its list scrolled away from it.
+        ScrollTo(_Picked);
     }
 
     return true;

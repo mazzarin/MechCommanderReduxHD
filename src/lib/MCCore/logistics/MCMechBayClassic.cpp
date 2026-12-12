@@ -201,12 +201,25 @@ void MCMechBayClassic::SetUp()
                      true, true);
     std::erase_if(_Rows, [](const auto& row) { return row.first.expired(); });
 
-    // Nothing picked yet: the force's first 'Mech (none when the force has none).
-    if (SelectedMech() == nullptr && SelectedVehicle() == nullptr)
+    KeepPickInForce();
+}
+
+bool MCMechBayClassic::InForce(const MCLogPart& unit)
+{
+    return std::ranges::any_of(Units(), [&unit](const MCUnit& held)
+                               { return held.Mech.get() == &unit || held.Vehicle.get() == &unit; });
+}
+
+void MCMechBayClassic::KeepPickInForce()
+{
+    if (const std::shared_ptr<MCLogPart> picked = PickedUnit(); picked != nullptr && InForce(*picked))
     {
-        const std::vector<MCUnit> units = Units();
-        Select(!units.empty() ? units.front().Mech : std::shared_ptr<MCLogMech>());
+        return;
     }
+
+    // None picked: the force's first 'Mech (none when the force has none).
+    const std::vector<MCUnit> units = Units();
+    Select(!units.empty() ? units.front().Mech : std::shared_ptr<MCLogMech>());
 }
 
 void MCMechBayClassic::OnHide()
@@ -279,7 +292,13 @@ std::shared_ptr<MCLogPart> MCMechBayClassic::PickedUnit() const
 
 void MCMechBayClassic::PickUnit(const std::shared_ptr<MCLogPart>& unit)
 {
-    if (unit == nullptr || unit == PickedUnit())
+    if (unit == nullptr || !InForce(*unit))
+    {
+        KeepPickInForce();
+        return;
+    }
+
+    if (unit == PickedUnit())
     {
         return;
     }
