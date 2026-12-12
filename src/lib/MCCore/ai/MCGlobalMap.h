@@ -147,6 +147,8 @@ public:
     /// search asserts below it).
     /// </summary>
     static constexpr int32_t MaxPathSteps = 80;
+    /// <summary>The most steps the path cost table's byte tells: a longer route is as far.</summary>
+    static constexpr int32_t MostPathCost = 0xff;
 
     /// <summary>Reads a global map file (see <see cref="Write"/>); the door search uses <paramref name="openList"/>.</summary>
     /// <returns>

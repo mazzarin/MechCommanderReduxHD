@@ -23,6 +23,8 @@ inline constexpr int32_t MAX_PRESERVED_TILES = 300;
 inline constexpr int32_t MAX_STEPS_PER_MOVEPATH = 200;
 /// <summary>Steps of a long-range (door to door) path: the size of GlobalMap::calcPathCostTable's path buffer.</summary>
 inline constexpr int32_t MAX_GLOBAL_PATH = 80;
+/// <summary>The most steps the path cost table's byte tells: a longer route is as far.</summary>
+inline constexpr int32_t MOST_PATH_COST = 0xff;
 /// <summary>Doors the door build list holds while a <see cref="GlobalMap"/> is computed (0x48058 bytes / 0x3b).</summary>
 inline constexpr int32_t MAX_BUILD_DOORS = 5000;
 /// <summary>Version stamp at the start of a global map file.</summary>

@@ -1092,15 +1092,20 @@ auto MCGlobalMap::CalcDoorLinks(const MCScenarioMap& map, MCMoveMap& pathFinder,
 auto MCGlobalMap::CalcPathCostTable() -> void
 {
     PathCostTable.assign(static_cast<size_t>(NumAreas * NumAreas), 0);
-    std::array<MCGlobalPathStep, MaxPathSteps> path{};
+    // Room for a step through every door: only the count is kept, not held to a pilot's MaxPathSteps.
+    std::vector<MCGlobalPathStep> path(static_cast<size_t>(NumDoors) + 2);
 
     for (int32_t startArea = 0; startArea < NumAreas; startArea++)
     {
         for (int32_t goalArea = 0; goalArea < NumAreas; goalArea++)
         {
             const size_t entry = static_cast<size_t>(startArea * NumAreas + goalArea);
+            // OB-285 (fixed): the original kept the count's low byte, over the 255 its search had put there, so a route
+            // of 256 steps was saved as 0, no route.
             PathCostTable[entry] =
-                startArea == goalArea ? 0 : static_cast<uint8_t>(CalcPath(startArea, goalArea, path));
+                startArea == goalArea
+                    ? 0
+                    : static_cast<uint8_t>(std::min(CalcPath(startArea, goalArea, path), MostPathCost));
         }
     }
 }
@@ -1348,7 +1353,7 @@ auto MCGlobalMap::CalcPath(int32_t startArea, int32_t goalArea, std::span<MCGlob
 
         if (entry != numSteps)
         {
-            entry = count > 0xff ? 0xff : static_cast<uint8_t>(numSteps);
+            entry = static_cast<uint8_t>(std::min(numSteps, MostPathCost));
         }
     }
 

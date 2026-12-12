@@ -2681,8 +2681,10 @@ void GlobalMap::calcPathCostTable()
                 }
                 else
                 {
+                    // OB-285 (fixed), as in the game's MCGlobalMap: the original kept the count's low byte, so a route
+                    // of 256 steps was saved as 0, no route.
                     pathCostTable[startArea * numAreas + goalArea] =
-                        static_cast<uint8_t>(search.calcPath(startArea, goalArea, path));
+                        static_cast<uint8_t>((std::min)(search.calcPath(startArea, goalArea, path), MOST_PATH_COST));
                 }
             }
         }
@@ -2975,7 +2977,7 @@ int32_t GlobalMap::calcPath(int32_t startArea, int32_t goalArea, GlobalPathStep*
 
         if (entry != numSteps)
         {
-            entry = count > 0xff ? 0xff : static_cast<uint8_t>(numSteps);
+            entry = static_cast<uint8_t>((std::min)(numSteps, MOST_PATH_COST));
         }
     }
 

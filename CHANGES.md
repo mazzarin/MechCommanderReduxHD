@@ -532,6 +532,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Long words in the editor's tables, `System.cfg` and the dispatch text, and a dispatch file shorter than 256 bytes,
   no longer overrun memory.
 - The pathfinding maps no longer overrun memory on maps with more than 5000 doors or very long routes.
+- A saved map no longer marks a place as out of reach when the way there crosses exactly 256 areas, or a multiple of
+  256. A unit working its way off blocked ground looks for a spot that leads to its goal, and passed over those
+  (OB-285). No map in the game or among the fan maps has a route that long, so every one plays as before.
 - Packing very small or very large packets into save and distribution files no longer overruns memory.
 - A side with more than four objectives no longer overruns the objectives dialog.
 - Thinning a forest no longer reads freed memory, and a dock's overlay no longer comes from leftover memory.

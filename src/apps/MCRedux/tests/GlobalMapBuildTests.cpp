@@ -524,3 +524,145 @@ TEST_CASE_ISOLATED("game: a global map built from a terrain's movement map is th
                                  (*written)->NumDoors, (*written)->NumDoorLinks);
     }
 }
+
+namespace
+{
+    /// <summary>An empty global map of one tile, read from a file as the game reads one, for a test to fill.</summary>
+    std::expected<std::unique_ptr<MCGlobalMap>, std::string> EmptyGlobalMap(const std::filesystem::path& path)
+    {
+        constexpr int32_t TempDoors = 2;
+        constexpr int32_t SpareLinks = 2;
+        constexpr int32_t EmptyLinks = TempDoors * 2 * SpareLinks;
+        constexpr uint8_t NoArea = 0xff;
+        const std::string name = MCFileSystem::ToUtf8(path);
+        MCFile file;
+
+        if (file.Create(name) != 0)
+        {
+            return std::unexpected(std::format("can't write {}", name));
+        }
+
+        // The version, two unused words, the height and width, the sectors' side, height and width, then the areas,
+        // doors, door entries and links.
+        for (const int32_t word :
+             {MCGlobalMap::FileVersion, 0, 0, 1, 1, MCGlobalMap::DefaultSectorDim, 1, 1, 0, 0, 0, EmptyLinks})
+        {
+            file.WriteLong(word);
+        }
+
+        std::vector<uint8_t> rest(1 + EmptyLinks * sizeof(MCDoorLink) + TempDoors * MCGlobalMap::DoorRecordSize);
+        rest.front() = NoArea;
+        file.Write(rest);
+        file.Close();
+        return ReadGlobalMap(name);
+    }
+
+    /// <summary>Makes <paramref name="map"/> a corridor of <paramref name="areas"/> one-tile areas, a door between each
+    /// and the next.</summary>
+    void MakeCorridor(MCGlobalMap& map, int32_t areas)
+    {
+        constexpr int8_t MostAreaDoors = 2;
+        constexpr size_t SpareLinks = 2;
+        /// <summary>A door's direction from its first area: east.</summary>
+        constexpr int8_t East = 1;
+        constexpr int8_t West = 3;
+        map.Height = 1;
+        map.Width = areas;
+        map.NumAreas = areas;
+        map.NumDoors = areas - 1;
+        map.SmallAreaMap.clear();
+        map.AreaMap.clear();
+        map.Areas.assign(static_cast<size_t>(areas) + 1, {});
+        map.Doors.assign(static_cast<size_t>(map.NumDoors) + 2, {});
+        map.DoorInfos.clear();
+        map.DoorLinks.clear();
+
+        for (int32_t area = 0; area < areas; area++)
+        {
+            map.AreaMap.push_back(static_cast<int16_t>(area));
+            MCGlobalMapArea& info = map.Areas[static_cast<size_t>(area)];
+            info.FirstDoorInfo = static_cast<int32_t>(map.DoorInfos.size());
+
+            // The door before it (this area its second side), then the one after (its first).
+            if (area > 0)
+            {
+                map.DoorInfos.push_back({static_cast<int16_t>(area - 1), 1});
+            }
+
+            if (area < map.NumDoors)
+            {
+                map.DoorInfos.push_back({static_cast<int16_t>(area), 0});
+            }
+
+            info.NumDoors = static_cast<int32_t>(map.DoorInfos.size()) - info.FirstDoorInfo;
+        }
+
+        for (int32_t index = 0; index < map.NumDoors + 2; index++)
+        {
+            MCGlobalMapDoor& door = map.Doors[static_cast<size_t>(index)];
+            const bool real = index < map.NumDoors;
+            door.Open = 1;
+
+            if (real)
+            {
+                door.Col = static_cast<int16_t>(index);
+                door.Length = 1;
+                door.Direction = {East, West};
+                door.Area = {static_cast<int16_t>(index), static_cast<int16_t>(index + 1)};
+            }
+
+            for (size_t side = 0; side < 2; side++)
+            {
+                door.FirstLink[side] = static_cast<int32_t>(map.DoorLinks.size());
+
+                // A real door links to the other door of each side's area; a temporary one has room for an area's.
+                if (real && side == 0 && index > 0)
+                {
+                    map.DoorLinks.push_back({static_cast<int16_t>(index - 1), 1, 1});
+                }
+                else if (real && side == 1 && index + 1 < map.NumDoors)
+                {
+                    map.DoorLinks.push_back({static_cast<int16_t>(index + 1), 0, 1});
+                }
+                else if (!real && side == 0)
+                {
+                    map.DoorLinks.resize(map.DoorLinks.size() + MostAreaDoors);
+                }
+
+                door.NumLinks[side] =
+                    static_cast<int8_t>(static_cast<int32_t>(map.DoorLinks.size()) - door.FirstLink[side]);
+                map.DoorLinks.resize(map.DoorLinks.size() + SpareLinks);
+            }
+        }
+
+        map.NumDoorInfos = static_cast<int32_t>(map.DoorInfos.size());
+        map.NumDoorLinks = static_cast<int32_t>(map.DoorLinks.size());
+    }
+}
+
+/// <summary>
+/// OB-285: a saved map's path cost table holds a route of 255 steps or more as 255, where the original kept the count's
+/// low byte: 0, no route at all, for one of 256 steps, and 1 for one of 257.
+/// </summary>
+TEST_CASE("global map: a route of 256 steps or more is saved as 255, not as no route (OB-285)")
+{
+    constexpr int32_t Areas = 259;
+    constexpr int32_t MostCost = 0xff;
+    const MCScratchFolder scratch("global-map-build", "corridor");
+    std::expected<std::unique_ptr<MCGlobalMap>, std::string> map = EmptyGlobalMap(scratch.Path() / "empty.gmm");
+    REQUIRE_EQ(map.has_value() ? std::string() : map.error(), std::string());
+    MakeCorridor(**map, Areas);
+    const std::expected<std::unique_ptr<MCGlobalMap>, std::string> read =
+        WriteGlobalMap(**map, scratch.Path() / "corridor.gmm");
+    REQUIRE_EQ(read.has_value() ? std::string() : read.error(), std::string());
+
+    // Through n doors, a route has n + 1 steps: the last is into the goal.
+    for (int32_t goal = 1; goal < Areas; goal++)
+    {
+        MCTest::Scope scope(std::format("to area {}", goal));
+        CHECK_EQ((*read)->GetPathCost(0, goal), std::min(goal + 1, MostCost));
+        CHECK_EQ((*read)->GetPathCost(goal, 0), std::min(goal + 1, MostCost));
+    }
+
+    CHECK_EQ((*read)->GetPathCost(0, 0), 0);
+}
