@@ -144,7 +144,7 @@ public:
     void Skip();
 
     /// <summary>The way on (NEXT MISSION, REPLAY MISSION, DONE): out of the mission, unless a rematch is under way.</summary>
-    void MoveOn() const;
+    void MoveOn();
     /// <summary>REMATCH: it goes, and the rematch begins (network/MCRoomEnd.h).</summary>
     void Rematch();
     /// <summary>RETRY (a loss's, beside REPLAY MISSION): the same mission again with the same drop (MCMission::Retry).</summary>
@@ -260,6 +260,8 @@ private:
     std::string _BestSide;
     std::string _BestCommander;
     std::string _BestColour;
+    /// <summary>Port-only (Redux HD): DONE pressed, waiting for a co-op host's save with the win, until then at most.</summary>
+    std::optional<double> _MoveOnBy;
     /// <summary>A launcher's match closes its results by itself (MCMissionEnd::TimesOut), from when they came up.</summary>
     std::optional<double> _ClosesAt;
 };

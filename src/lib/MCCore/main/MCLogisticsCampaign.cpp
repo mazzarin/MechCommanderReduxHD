@@ -675,6 +675,12 @@ auto MCLogistics::ReadCampaignPalette(MCCampaignReading& reading) -> int32_t
 
     // Port-only (Redux HD): a co-op seat's company read in a session (again with each answer from the host) fades to its
     // palette only when it isn't the one shown, not black and back on every buy or sale (the user's, 10 Dec).
+    // At a mission's results (MakeToRead) the battle's stays.
+    if (_OnlyReads)
+    {
+        return 0;
+    }
+
     GuiSystem().ActivatePaletteFromTga(ArtPath + "logart\\lsrupm05.tga", reading.LeavesPlanning()
                                                                              ? MCPaletteChange::UnlessShown
                                                                              : MCPaletteChange::Always);

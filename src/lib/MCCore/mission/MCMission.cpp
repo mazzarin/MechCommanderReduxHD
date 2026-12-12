@@ -894,6 +894,8 @@ auto MCMission::Run() -> int32_t
 
                 Scenario()->SetupBonus();
                 ShowResults();
+                // Port-only (Redux HD): a co-op host's win saved and sent now, before a guest can leave.
+                MCCoopSession::TakeResults();
                 State = MCMissionState::Results;
                 _PlayingLogisticsMusic = 0;
             }

@@ -386,6 +386,11 @@ public:
     /// <summary>Saves the campaign as <paramref name="fileName"/>.</summary>
     static int32_t SaveCampaign(std::string_view fileName);
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a logistics to read companies with while
+    /// none is up (a mission's results): its lists and sort tables, no screens; a company's load leaves the palette shown.
+    /// </summary>
+    static std::shared_ptr<MCLogistics> MakeToRead();
+    /// <summary>
     /// Port-only (Redux HD): what the game's own saves say when the disk doesn't take them, as 1998's went by in
     /// silence (the campaign then a mission back on the next LOAD GAME), and their answers.
     /// </summary>
@@ -469,6 +474,8 @@ public:
     /// answer) on without it to <paramref name="then"/>.
     /// </summary>
     static void AskToSaveAgain(const std::string& name, std::string_view goOn, const std::function<void()>& then);
+    /// <summary>Port-only: made by <see cref="MakeToRead"/>.</summary>
+    bool _OnlyReads = false;
     /// <summary>Port-only: the mission whose save before it SaveThenLaunch saw to; none once loaded.</summary>
     std::optional<int32_t> _SavedMission;
     /// <summary>Port-only: the save after a won mission not made, still to be told (<see cref="TellNotSaved"/>).</summary>

@@ -138,6 +138,14 @@ namespace
     }
 }
 
+auto MCLogistics::MakeToRead() -> std::shared_ptr<MCLogistics>
+{
+    auto logistics = std::make_shared<MCLogistics>();
+    logistics->_OnlyReads = true;
+    logistics->ReadSortTables();
+    return logistics;
+}
+
 auto MCLogistics::ReadSortTables() -> void
 {
     char line[256];

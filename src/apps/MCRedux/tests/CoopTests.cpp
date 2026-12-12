@@ -7414,7 +7414,14 @@ namespace
         // DONE ends a launcher's co-op game at its results, as a launcher's match's.
         if (leaving == MCLauncherGuest::ChoosesDone)
         {
+            const std::string id = CoopSessionHeld().Campaign.Id;
             CHECK(GameEndOn([&results] { results->get().MoveOn(); }) == std::optional<int32_t>(0));
+            // The win in its copy, though it left before the host moved on (the scan's co-op 1).
+            const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(id);
+            REQUIRE(kept.has_value());
+            const std::expected<MCCoopCopy, std::string> facts = MCCoopCampaign::Facts(*kept);
+            REQUIRE(facts.has_value());
+            CHECK_EQ(facts->Mission, CoopSecondMission);
             return;
         }
 
@@ -7481,6 +7488,7 @@ namespace
         MCTwoGames::PlayTo("the guest's mission",
                            [&guestMission, &ann] { return std::filesystem::exists(guestMission) || ann.Ended(); });
         MCTwoGames::PlayTo("the mission's first seconds", [] { return ScenarioTime >= LauncherMissionSeconds; });
+        const uint32_t serial = CoopSessionHeld().Campaign.Serial;
         EndOnHostAsWin();
 
         // The results: NEXT MISSION, theirs to press, never closing by themselves; the game doesn't end at them.
@@ -7491,7 +7499,6 @@ namespace
         CHECK_EQ(results->get().RematchWord(), std::string(MCResultsMenu::NextMissionWord));
         CHECK(!MCMissionEnd::TimesOut());
         CHECK(MCRoomEnd::TakesOnAfterMatch());
-        const uint32_t serial = CoopSessionHeld().Campaign.Serial;
 
         // The guest's DONE ends its game: its player leaves the session, these results staying up with NEXT MISSION.
         if (leaving == MCLauncherGuest::ChoosesDone)

@@ -288,6 +288,15 @@ public:
     /// turn a seat on, saved (its serial on), kept and sent. A loss leaves the campaign as it was, as single player's.
     /// </summary>
     static void ApplyResults();
+    /// <summary>
+    /// The host, as a won mission's results come up: its results gathered, applied, saved and sent at once
+    /// (<see cref="GatherResults"/>, <see cref="ApplyResults"/>, with a logistics made to read the seats), so a guest
+    /// that leaves the results first has the win in its copy. A disk that didn't take the save says so, to try again; left
+    /// so, the way back from the results tries once more.
+    /// </summary>
+    static void TakeResults();
+    /// <summary>A guest at a won mission's results: whether the host's save with the win is still to come.</summary>
+    static bool AwaitsWin();
 
     /// <summary>
     /// The host's room hosted again after a co-op mission (network/MCRoomEnd.h's rematch, the session new), or port-only
@@ -574,6 +583,8 @@ private:
     /// cref="GatherResults"/>).
     /// </summary>
     void Gather(MCCoopAfterMission& after);
+    /// <summary>The results gathered (<see cref="AfterMission"/>) applied with GlobalLog(), saved and sent: whether they were.</summary>
+    bool Apply(MCCoopAfterMission& after);
     /// <summary>The host: seat <paramref name="seat"/> read back from its image with its results file (<see cref="ApplyResults"/>).</summary>
     bool ApplySeat(size_t seat, MCCoopAfterMission& after, std::set<int32_t>& killed);
     /// <summary>
@@ -621,6 +632,13 @@ private:
     /// <summary>The host's: a save its disk didn't take, not yet said (<see cref="TellNotSaved"/>).</summary>
     bool _NotSavedUntold = false;
     std::optional<bool> _KeptAhead;
+    /// <summary>The host's: the mission's results applied already, as they came up (<see cref="TakeResults"/>).</summary>
+    bool _TookResults = false;
+    /// <summary>
+    /// A guest's: the host's save that came at the results, where no logistics is up to read its seats with: kept on the
+    /// disk as it comes, taken on the way back (<see cref="ApplyResults"/>).
+    /// </summary>
+    std::vector<uint8_t> _WinSave;
     /// <summary>A guest's: the last save of a host's it kept: its copy while that's the one, not its own line.</summary>
     std::vector<uint8_t> _HostsKept;
     /// <summary>The logistics this game's seat is in for the planning (<see cref="OwnSeatIn"/>).</summary>

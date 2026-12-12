@@ -1492,7 +1492,8 @@ namespace
         const MCMultiPlayer& game = Game();
         const bool mine = game.SessionManager != nullptr && fromID == game.SessionManager->MyPlayerID;
 
-        if (mine || game.InMission)
+        // (The host's win comes to its guests at the results: MCCoopSession::TakeResults.)
+        if (mine || (game.InMission && (toHost || !MCCoopSession::Playing() || ScenarioResult == 0)))
         {
             Dropped(std::format("{} outside a co-op room or its planning", what), fromID);
             return false;
@@ -1787,6 +1788,8 @@ void HandleAppWeaponHitUpdate(uint32_t fromID, std::span<const uint8_t> msg)
             continue;
         }
 
+        // Port fix: the original looked for an ammo truck's round in the points it spent, never -6, so its guests' games
+        // gave a unit armor where the server's gave it ammunition alone.
         float pointsUsed = 0.0f;
         DoRefit(*mover, chunk.Damage, pointsUsed, chunk.Cause == AmmoRefitCause ? 1 : 0);
     }

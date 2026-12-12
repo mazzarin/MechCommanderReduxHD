@@ -3,6 +3,7 @@
 #include "iface/MCMechIcon.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCChatView.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCRoomScreen.h"
 #include "main/MCGameStrings.h"
@@ -745,6 +746,11 @@ void MCResultsScreen::OnFrame()
         _Model->Changed();
     }
 
+    if (_MoveOnBy.has_value())
+    {
+        MoveOn();
+    }
+
     // A launcher's match: its results close by themselves (1998's 90 seconds), as a press of DONE.
     if (_ClosesAt.has_value() && RmlNow() >= *_ClosesAt)
     {
@@ -825,8 +831,22 @@ void MCResultsScreen::Skip()
     _Count.Skip();
 }
 
-void MCResultsScreen::MoveOn() const
+void MCResultsScreen::MoveOn()
 {
+    // Port-only (Redux HD): a co-op guest with the win, once the host's save has brought it (a moment after the results).
+    if (_Match && MCCoopSession::AwaitsWin())
+    {
+        constexpr double MostWaitSeconds = 3.0;
+        _MoveOnBy = _MoveOnBy.value_or(RmlNow() + MostWaitSeconds);
+
+        if (RmlNow() < *_MoveOnBy)
+        {
+            return;
+        }
+    }
+
+    _MoveOnBy.reset();
+
     // Port-only (Redux HD): a rematch under way closes them itself (network/MCRoomEnd.h).
     // Port-only (SPEC-rematch.md): DONE told to everyone first, where every player chooses; a host's waits for its
     // step to the room's next session, which then closes the results to hand the room on.

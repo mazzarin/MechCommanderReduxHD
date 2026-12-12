@@ -489,6 +489,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** Co-op players shopping at the same time no longer buy what another has just bought. A Buy window whose
   stock or price has changed offers the thing again, a 'Mech bought is always the variant the window showed, and a refit
   whose parts are gone asks again before it takes a weapon off.
+- **Redux HD.** A co-op mission's win is saved and sent to every player as the results come up, so a guest who leaves
+  them before the host has it in their copy of the campaign.
 
 ### Graphics and Text
 
