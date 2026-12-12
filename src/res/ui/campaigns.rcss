@@ -15,7 +15,7 @@
 .group { box-sizing: border-box; height: 20dp; padding: 7dp 6dp 0 6dp /* place */; }
 
 /* A campaign: its name, and under it its authors, its missions and where the player is. Two lines, so a long name
-   (Darkest Hours: Original Campaign Merge) keeps the list's width. */
+   (Darkest Hours: Original Campaign) keeps the list's width. */
 .camp-row { box-sizing: border-box; height: 32dp; padding: 3dp 6dp 0 6dp /* place */; }
 .camp-name { font-size: var(--font-text); line-height: var(--leading-text); }
 .camp-line { font-size: var(--font-data); line-height: var(--leading-data); color: var(--c-grey); }
