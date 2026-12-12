@@ -3775,6 +3775,8 @@ namespace
                                                           [](const MCLogChat::HistoryLine& line)
                                                           { return line.Text == MCCoopSession::HostNotSavedText; });
                            });
+        // (The host's table, at this game's serial already, comes before its save, which this game's is made from.)
+        MCTwoGames::PlayTo("the host's save read", [] { return GlobalLog()->CurrentMission >= 0; });
         SayBytes(folder / std::format("{}{}", CoopGuestAfterFile, 0), CoopSaveMade());
         MCTwoGames::PlayTo("the host's test's end", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
     }
