@@ -199,6 +199,13 @@ namespace MCMechBay
 
     MCRefitPlan PlanRefit(const std::vector<std::shared_ptr<MCLogMech>>& mechs);
 
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): what <paramref name="plan"/>'s question
+    /// asks the player's OK to, in short: what it costs and whether the resource points pay it, how many parts are
+    /// bought, come off and have no spare. A plan whose quote has changed since isn't the one answered.
+    /// </summary>
+    std::string RefitQuote(const MCRefitPlan& plan);
+
     /// <summary>The plan's buys: each part into the spares, the store's count down and the resource points paying.</summary>
     void BuyForRefit(const MCRefitPlan& plan);
 

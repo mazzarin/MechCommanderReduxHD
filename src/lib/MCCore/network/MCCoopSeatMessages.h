@@ -315,7 +315,7 @@ struct MCCoopOrder
     std::string Name;
     /// <summary>
     /// The name of the other thing (Other) as the guest sees it, checked: a MechWarrior's 'Mech's file (BoardPilot,
-    /// MovePilot).
+    /// MovePilot). A refit's: what its question said (MCMechBay::RefitQuote), the OK good for that alone.
     /// </summary>
     std::string OtherName;
     /// <summary>A 'Mech bay order's: the list its mech (Index) is in.</summary>

@@ -798,6 +798,20 @@ MCMechBay::MCRefitPlan MCMechBay::PlanRefit(const std::vector<std::shared_ptr<MC
     return plan;
 }
 
+std::string MCMechBay::RefitQuote(const MCRefitPlan& plan)
+{
+    const auto parts = [](const std::vector<MCRefitDrop>& drops)
+    {
+        return std::accumulate(drops.begin(), drops.end(), size_t{0},
+                               [](size_t sum, const MCRefitDrop& drop) { return sum + drop.Parts.size(); });
+    };
+
+    const int32_t bought = std::accumulate(plan.Buys.begin(), plan.Buys.end(), 0,
+                                           [](int32_t sum, const MCRefitBuy& buy) { return sum + buy.Count; });
+    return std::format("{}{}/{}/{}/{}", plan.Cost, plan.Cost > ResourcePoints ? "-" : "", bought, parts(plan.Drops),
+                       parts(plan.Unspared));
+}
+
 void MCMechBay::BuyForRefit(const MCRefitPlan& plan)
 {
     for (const MCRefitBuy& buy : plan.Buys)

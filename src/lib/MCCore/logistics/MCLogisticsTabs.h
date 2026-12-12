@@ -376,6 +376,8 @@ private:
         int32_t Count = 1;
         /// <summary>1998's purchase type: the arrows work for purchases and a part's sale.</summary>
         int32_t Type = 0;
+        /// <summary>A store 'Mech's: the variant offered (MCPurMech::Variants).</summary>
+        int32_t Variant = 0;
     };
 
     /// <summary>
@@ -440,6 +442,11 @@ private:
     /// </summary>
     void CatchUp();
     void KeepKeys();
+    /// <summary>
+    /// Port-only: whether the store still sells <paramref name="deal"/> as it was offered, its price the same, as many
+    /// left and the points paying: a co-op player may have bought while its window was open.
+    /// </summary>
+    static bool StillSold(const MCDeal& deal);
     /// <summary>
     /// Port-only: a co-op guest's order out (MCPlanningActions::Waiting): the move refused with its sound, nothing done.
     /// </summary>
@@ -562,6 +569,8 @@ private:
     std::optional<MCThingKey> _InvPickedKey;
     std::optional<MCThingKey> _LabKey;
     std::optional<MCThingKey> _DealKey;
+    /// <summary>Port-only: each store 'Mech's shown variant, by its first variant's file (a co-op seat's state resets them).</summary>
+    std::map<std::string, int32_t> _ShownVariants;
     std::optional<MCThingKey> _PendingKey;
     uint64_t _Replaced = 0;
     std::optional<MCThing> _Pending;
@@ -634,10 +643,10 @@ private:
     /// comes off (each 'Mech's on its own line when <paramref name="force"/>); REFIT does it. Short of the price: the
     /// spares alone, then 1998's question whether to take off what is still damaged.
     /// </summary>
-    void Refit(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const std::string& heading, bool force);
+    static void Refit(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const std::string& heading, bool force);
     /// <summary>The refit with the spares alone, then 1998's question (the store's parts, <paramref name="cost"/> RP, not paid for).</summary>
-    void RefitFromSpares(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const std::string& heading, int32_t cost,
-                         bool force);
+    static void RefitFromSpares(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const std::string& heading,
+                                int32_t cost, bool force);
 };
 
 namespace MCLogisticsTabsWords

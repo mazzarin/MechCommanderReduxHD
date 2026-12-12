@@ -504,11 +504,19 @@ namespace
     /// <paramref name="mechs"/> refitted as MCLogisticsTabs::Refit does it, <paramref name="ok"/> the player's answer
     /// to its question: the store's parts too dear, the spares alone, then on OK what they didn't refit comes off;
     /// nothing to buy and nothing coming off, refitted at once (no question); else on OK the store's parts bought and
-    /// what neither had comes off, on CANCEL nothing.
+    /// what neither had comes off, on CANCEL nothing. An OK to a question whose plan has changed since
+    /// (<paramref name="quote"/>, MCMechBay::RefitQuote's; empty: any) is refused: it would take off what the player
+    /// was told is bought.
     /// </summary>
-    MCCoopAnswer DoRefit(MCLogistics& logistics, const std::vector<std::shared_ptr<MCLogMech>>& mechs, bool ok)
+    MCCoopAnswer DoRefit(MCLogistics& logistics, const std::vector<std::shared_ptr<MCLogMech>>& mechs, bool ok,
+                         std::string_view quote)
     {
         const MCMechBay::MCRefitPlan plan = MCMechBay::PlanRefit(mechs);
+
+        if (ok && !quote.empty() && quote != MCMechBay::RefitQuote(plan))
+        {
+            return MCCoopAnswer::Refused;
+        }
 
         if (!plan.Damaged)
         {
@@ -564,7 +572,7 @@ namespace
             return MCCoopAnswer::Refused;
         }
 
-        return DoRefit(logistics, {*mech}, order.Value != 0);
+        return DoRefit(logistics, {*mech}, order.Value != 0, order.OtherName);
     }
 
     /// <summary>REFIT FORCE (MCLogisticsTabs::RefitForce): the force 'Mechs with a part damaged.</summary>
@@ -577,7 +585,7 @@ namespace
             return MCCoopAnswer::Refused;
         }
 
-        return DoRefit(logistics, damaged, order.Value != 0);
+        return DoRefit(logistics, damaged, order.Value != 0, order.OtherName);
     }
 
     /// <summary>The spare part <paramref name="order"/> fits into its 'Mech (MCLogisticsTabs::FitPart).</summary>

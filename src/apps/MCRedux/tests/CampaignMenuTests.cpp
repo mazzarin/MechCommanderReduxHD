@@ -22,6 +22,7 @@
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMatchMaps.h"
+#include "logistics/MCCoopCampaign.h"
 #include "logistics/MCMechBay.h"
 #include "logistics/MCMissionNames.h"
 #include "logistics/MCMenuScreens.h"
@@ -5967,6 +5968,152 @@ TEST_CASE_ISOLATED("game: REFIT FORCE buys the store's parts at the price it say
     CHECK(!MCMechBay::ItemsDamaged(*mechs[0]));
     CHECK(!MCMechBay::ItemsDamaged(*mechs[2]));
     CHECK_EQ(ResourcePoints, price - 1);
+}
+
+namespace
+{
+    /// <summary>
+    /// This game's company and store read again from their image, as a co-op seat's state read here replaces them (another
+    /// player's buy).
+    /// </summary>
+    void ReadSeatAgain()
+    {
+        MCCoopCompany held;
+        held.SwapWith(*GlobalLog());
+        const std::expected<std::vector<uint8_t>, std::string> image = held.Image();
+        REQUIRE(image.has_value());
+        std::expected<MCCoopCompany, std::string> read = MCCoopCompany::FromImage(*image);
+        REQUIRE(read.has_value());
+        read->SwapWith(*GlobalLog());
+    }
+}
+
+/// <summary>
+/// Another co-op player's buy while a Buy window is open (the scan's campaigns 4 and 5): the last of a part already gone
+/// isn't bought too (its stock went to -1: no limit), fewer left offered again as many as there are, and a 'Mech's
+/// variant is the one offered, though the store's lists were made again.
+/// </summary>
+TEST_CASE_ISOLATED("game: a Buy window confirms only what the store still has, and the variant it offered")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    ResourcePoints = RepairPoints;
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    tabs.ChooseKind(MCLogisticsTabs::MCKind::Components);
+    MCTestGame::RunFrame(FlowFrame);
+    const std::shared_ptr<MCLogInventoryItem> part = MCStore::ListedParts().front();
+    part->Count = 1;
+    MCTestGame::RunFrame(FlowFrame);
+    tabs.Pick(MCLogisticsTabs::MCPlace::Store, 0);
+    tabs.PressDeal();
+    REQUIRE(tabs.DealOpen());
+    part->Count = 0;
+    tabs.DealConfirm();
+    CHECK_EQ(part->Count, 0);
+    CHECK_EQ(ResourcePoints, RepairPoints);
+    CHECK(!tabs.DealOpen());
+
+    // Three chosen, two left: offered again, then bought.
+    part->Count = 3;
+    MCTestGame::RunFrame(FlowFrame);
+    tabs.PressDeal();
+    REQUIRE(tabs.DealOpen());
+    tabs.DealCount(3);
+    part->Count = 2;
+    tabs.DealConfirm();
+    CHECK_EQ(part->Count, 2);
+    CHECK_EQ(ResourcePoints, RepairPoints);
+    REQUIRE(tabs.DealOpen());
+    tabs.DealCount(3);
+    tabs.DealConfirm();
+    CHECK_EQ(part->Count, 0);
+    CHECK(!tabs.DealOpen());
+    MCRmlDialogs::Close();
+
+    // A 'Mech with two variants in store, the second picked, the store made again under its window.
+    // (The campaign's start has none in stock.)
+    REQUIRE(!GlobalLog()->PurMechList->Mechs.empty());
+    constexpr size_t Row = 0;
+    constexpr size_t Other = 2;
+    MCPurMech& kind = *GlobalLog()->PurMechList->Mechs[Row];
+
+    for (const std::unique_ptr<MCPurMechData>& data : kind.Variants)
+    {
+        data->NumAvailable = 1;
+    }
+
+    kind.CurVariant = 0;
+    const std::string file = kind.Variants[Other]->FileName;
+    const int32_t cost = kind.Variants[Other]->Cost;
+    const size_t stored = GlobalLog()->MechList->Mechs.size();
+    const auto named =
+        std::ranges::count_if(GlobalLog()->MechList->Mechs,
+                              [&file](const std::shared_ptr<MCLogMech>& mech) { return mech->ProfileName == file; });
+    ResourcePoints = cost;
+    tabs.ChooseKind(MCLogisticsTabs::MCKind::Mechs);
+    MCTestGame::RunFrame(FlowFrame);
+    tabs.ChooseVariantOf(Row, static_cast<int>(Other));
+    tabs.Pick(MCLogisticsTabs::MCPlace::Store, Row);
+    tabs.PressDeal();
+    REQUIRE(tabs.DealOpen());
+    MCTestGame::RunFrame(FlowFrame);
+    ReadSeatAgain();
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(tabs.DealOpen());
+    tabs.DealConfirm();
+    CHECK_EQ(GlobalLog()->MechList->Mechs.size(), stored + 1);
+    CHECK_EQ(std::ranges::count_if(GlobalLog()->MechList->Mechs, [&file](const std::shared_ptr<MCLogMech>& mech)
+                                   { return mech->ProfileName == file; }),
+             named + 1);
+    CHECK_EQ(ResourcePoints, 0);
+}
+
+/// <summary>
+/// REFIT's question answered after another co-op player bought the store's part (the scan's campaigns 6): asked again,
+/// the weapon now coming off said, and nothing done until that's answered.
+/// </summary>
+TEST_CASE_ISOLATED("game: a refit whose part another player has bought asks again before the weapon comes off")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    ResourcePoints = RepairPoints;
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    const std::shared_ptr<MCLogMech> mech = GlobalLog()->ForceMechList->Mechs.front();
+    const std::shared_ptr<MCLogInventoryItem> weapon = WeaponOf(*mech, true);
+    REQUIRE(weapon != nullptr);
+    const std::shared_ptr<MCLogInventoryItem> storePart = StorePart(weapon->MasterID);
+    NoSpares(weapon->MasterID);
+    storePart->Count = 1;
+    weapon->Stats.front()->Hits = 1;
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    tabs.Pick(MCLogisticsTabs::MCPlace::Force, 0);
+    MCTestGame::RunFrame(FlowFrame);
+    tabs.RefitAll();
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(MCRmlDialogs::Shown());
+    CHECK(MCRmlDialogs::Dialog()->Said().Text.starts_with("Buy 1 part"));
+    storePart->Count = 0;
+    MCRmlDialogs::Dialog()->PressMain();
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(MCMechBay::ItemsDamaged(*mech));
+    CHECK_EQ(ResourcePoints, RepairPoints);
+    REQUIRE(MCRmlDialogs::Shown());
+    CHECK(MCRmlDialogs::Dialog()->Said().Text.starts_with("Not in the store"));
+    MCRmlDialogs::Dialog()->PressMain();
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(!MCMechBay::ItemsDamaged(*mech));
+    CHECK_EQ(storePart->Count, 0);
 }
 
 /// <summary>

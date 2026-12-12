@@ -1060,6 +1060,18 @@ void MCLogisticsTabs::CatchUp()
     _Replaced = replaced;
     _Due = true;
 
+    // The store's 'Mechs show the variants they did.
+    if (const std::shared_ptr<MCLogistics> logistics = GlobalLog(); logistics != nullptr)
+    {
+        for (const std::shared_ptr<MCPurMech>& purMech : logistics->PurMechList->Mechs)
+        {
+            if (const auto shown = _ShownVariants.find(StoreMechFile(*purMech)); shown != _ShownVariants.end())
+            {
+                purMech->CurVariant = shown->second;
+            }
+        }
+    }
+
     // The lab's 'Mech first: a payload's pick is one of its parts.
     if (const std::optional<MCThing> lab = _LabKey.has_value() ? Again(*_LabKey, true) : std::nullopt; lab.has_value())
     {
@@ -1111,6 +1123,15 @@ void MCLogisticsTabs::KeepKeys()
     _PickedKey = keep(_Picked);
     _InvPickedKey = keep(_InvPicked);
     _DealKey = _Deal.has_value() ? keep(_Deal->Thing) : std::nullopt;
+    _ShownVariants.clear();
+
+    if (const std::shared_ptr<MCLogistics> logistics = GlobalLog(); logistics != nullptr)
+    {
+        for (const std::shared_ptr<MCPurMech>& purMech : logistics->PurMechList->Mechs)
+        {
+            _ShownVariants[StoreMechFile(*purMech)] = purMech->CurVariant;
+        }
+    }
 }
 
 bool MCLogisticsTabs::Answers()
@@ -2144,6 +2165,8 @@ void MCLogisticsTabs::FillDeal()
     }
 
     const MCDeal& deal = *_Deal;
+    // Kept as it's offered: the lists replaced before they're next filled find its thing again (CatchUp).
+    _DealKey = KeyOf(deal.Thing);
     const int64_t total = static_cast<int64_t>(deal.Each) * deal.Count;
     _DealTitle = std::string(deal.Sale ? SellWord : BuyWord);
     _DealEach = Points(deal.Each);
@@ -3288,6 +3311,7 @@ void MCLogisticsTabs::RefitAll()
     }
 
     Refit({mech}, std::format(RefitMechHeadingFormat, MechName(*mech)), false);
+    Refill();
 }
 
 void MCLogisticsTabs::RefitForce()
@@ -3298,6 +3322,7 @@ void MCLogisticsTabs::RefitForce()
     }
 
     Refit(MCMechBay::ForceToRefit(), std::string(RefitForceHeading), true);
+    Refill();
 }
 
 std::string MCLogisticsTabs::MechName(const MCLogMech& mech)
@@ -3336,31 +3361,34 @@ void MCLogisticsTabs::Refit(const std::vector<std::shared_ptr<MCLogMech>>& mechs
     if (plan.Cost == 0 && plan.Drops.empty())
     {
         static_cast<void>(MCPlanningActions::RefitEach(mechs, false));
-        Refill();
+        // The lists filled again (Refill's mark), here and below: a window's answer holds no tabs.
+        MCDeploy::Changed();
         return;
     }
 
-    MCRmlDialogs::Show(MCRmlDialog::MCSay{.Heading = heading,
-                                          .Text = RefitQuestion(plan, force),
-                                          .Main = std::string(RefitWord),
-                                          .Other = std::string(CancelWord),
-                                          .OnMain = [keys = KeysOf(mechs)]
-                                          {
-                                              // Planned again on the answer: the window stood over the screen, so
-                                              // nothing changed meanwhile, the price checked all the same.
-                                              const std::vector<std::shared_ptr<MCLogMech>> mechs = FoundAgain(keys);
-                                              const MCMechBay::MCRefitPlan again = MCMechBay::PlanRefit(mechs);
+    MCRmlDialogs::Show(
+        MCRmlDialog::MCSay{.Heading = heading,
+                           .Text = RefitQuestion(plan, force),
+                           .Main = std::string(RefitWord),
+                           .Other = std::string(CancelWord),
+                           .OnMain = [keys = KeysOf(mechs), quote = MCMechBay::RefitQuote(plan), heading, force]
+                           {
+                               // Planned again on the answer: a co-op player may have bought the store's
+                               // part or spent the points meanwhile. Not what was answered: asked again.
+                               const std::vector<std::shared_ptr<MCLogMech>> mechs = FoundAgain(keys);
+                               const MCMechBay::MCRefitPlan again = MCMechBay::PlanRefit(mechs);
 
-                                              if (again.Cost > ResourcePoints)
-                                              {
-                                                  return;
-                                              }
+                               if (MCMechBay::RefitQuote(again) != quote)
+                               {
+                                   Refit(mechs, heading, force);
+                                   return;
+                               }
 
-                                              static_cast<void>(MCPlanningActions::BuyForRefit(again));
-                                              static_cast<void>(MCPlanningActions::RefitEach(mechs, true));
-                                              // The lists filled again (Refill's mark: the window holds no tabs).
-                                              MCDeploy::Changed();
-                                          }});
+                               static_cast<void>(MCPlanningActions::BuyForRefit(again));
+                               static_cast<void>(MCPlanningActions::RefitEach(mechs, true));
+                               // The lists filled again (Refill's mark: the window holds no tabs).
+                               MCDeploy::Changed();
+                           }});
 }
 
 std::string MCLogisticsTabs::RefitQuestion(const MCMechBay::MCRefitPlan& plan, bool force)
@@ -3436,7 +3464,7 @@ void MCLogisticsTabs::RefitFromSpares(const std::vector<std::shared_ptr<MCLogMec
     }
 
     const std::vector<std::string> lines = MissingLines(left, force);
-    Refill();
+    MCDeploy::Changed();
 
     // A store's part costs only where there was no spare, so one is always missing; nothing asked otherwise.
     if (lines.empty())
@@ -3477,9 +3505,16 @@ void MCLogisticsTabs::GuestRefit(const std::vector<std::shared_ptr<MCLogMech>>& 
 
     // The answer's order: the host refits as this screen would (MCCoopOrders' DoRefit), the 'Mechs out of this game's
     // own drop as the refit takes them.
-    const auto send = [force, keys = KeysOf(mechs)](bool ok)
+    const auto send = [force, heading, quote = MCMechBay::RefitQuote(plan), keys = KeysOf(mechs)](bool ok)
     {
         const std::vector<std::shared_ptr<MCLogMech>> again = FoundAgain(keys);
+
+        // Another player bought the store's part or spent the points while the question stood: asked again.
+        if (ok && !again.empty() && MCMechBay::RefitQuote(MCMechBay::PlanRefit(again)) != quote)
+        {
+            GuestRefit(again, heading, force);
+            return;
+        }
 
         if (again.empty())
         {
@@ -3567,7 +3602,11 @@ void MCLogisticsTabs::OfferDeal(const MCThing& offered)
         }
 
         const MCPurMechData& data = *shownData;
-        deal = {.Thing = thing, .Each = data.Cost, .Most = MaxPurchase(data.NumAvailable), .Type = BuyMechType};
+        deal = {.Thing = thing,
+                .Each = data.Cost,
+                .Most = MaxPurchase(data.NumAvailable),
+                .Type = BuyMechType,
+                .Variant = purMech->CurVariant};
         _DealName = data.Name;
         what = TonsAndClass(data.CurTonnage);
         picture = MCCampaignMenu::Pictured(MCRmlArt::WholeUnitSource(true, data.NameIndex));
@@ -3755,6 +3794,32 @@ void MCLogisticsTabs::DealCancel()
     Changed();
 }
 
+bool MCLogisticsTabs::StillSold(const MCDeal& deal)
+{
+    const auto sold = [&deal](int32_t each, int32_t most)
+    { return each == deal.Each && deal.Count <= most && static_cast<int64_t>(each) * deal.Count <= ResourcePoints; };
+
+    if (const std::shared_ptr<MCPurMech> purMech = deal.Thing.StoreMech.lock(); purMech != nullptr)
+    {
+        const MCOptionalRef<const MCPurMechData> data = ShownVariant(*purMech);
+        return data.has_value() && purMech->CurVariant == deal.Variant &&
+               sold(data->get().Cost, MaxPurchase(data->get().NumAvailable));
+    }
+
+    if (const std::shared_ptr<MCPurPilotData> pilot = deal.Thing.StorePilot.lock(); pilot != nullptr)
+    {
+        return pilot->Status == MCPurPilotData::ForHire && sold(pilot->Cost, 1);
+    }
+
+    if (const std::shared_ptr<MCPurVehicle> purVehicle = deal.Thing.StoreVehicle.lock(); purVehicle != nullptr)
+    {
+        return sold(purVehicle->Data->Cost, MaxPurchase(purVehicle->Data->NumAvailable));
+    }
+
+    const std::shared_ptr<MCLogInventoryItem> part = deal.Thing.Part.lock();
+    return part != nullptr && sold(MasterComponentList[part->MasterID].ResourcePoints, MCStore::MostParts(part->Count));
+}
+
 void MCLogisticsTabs::DealConfirm()
 {
     if (!_Deal.has_value())
@@ -3766,6 +3831,22 @@ void MCLogisticsTabs::DealConfirm()
     _Deal.reset();
     // A sale where it is now, as its offer was: one moved meanwhile (a match's teammate, the tests) isn't sold.
     const MCThing thing = Now(deal.Thing);
+
+    // Port-only: the variant offered, whichever the row shows now.
+    if (const std::shared_ptr<MCPurMech> purMech = thing.StoreMech.lock(); purMech != nullptr)
+    {
+        static_cast<void>(ShowVariant(*purMech, deal.Variant));
+    }
+
+    // Port-only (the workspace's SPEC-coop.md, "Between missions"): what another co-op player's buy changed meanwhile is
+    // offered again as it is now (sold out or too dear, refused as any offer).
+    if (!deal.Sale && !StillSold(deal))
+    {
+        Refill();
+        _Screen.SetKeys();
+        OfferDeal(thing);
+        return;
+    }
 
     // Each through the planning's actions (Port-only: a co-op guest's an order, its thing waiting on the host's
     // answer; the workspace's SPEC-coop.md, "Between missions").

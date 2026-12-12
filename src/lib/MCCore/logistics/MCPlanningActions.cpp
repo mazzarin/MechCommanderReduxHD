@@ -297,6 +297,7 @@ namespace
                 return "not enough RP";
             case MCCoopOp::RefitMech:
             case MCCoopOp::RefitForce:
+                return out.Order.OtherName.empty() ? "nothing to refit" : "the store's parts or your RP have changed";
             case MCCoopOp::RefitSpares:
             case MCCoopOp::StripUnrepaired:
                 return "nothing to refit";
@@ -1194,6 +1195,14 @@ MCPlanningActions::MCActed<void> MCPlanningActions::SendRefit(MCOptionalRef<MCLo
     }
 
     order->Value = static_cast<int16_t>(ok);
+
+    if (ok)
+    {
+        order->OtherName = MCMechBay::RefitQuote(MCMechBay::PlanRefit(
+            mech.has_value() ? std::vector{std::static_pointer_cast<MCLogMech>(mech->get().shared_from_this())}
+                             : MCMechBay::ForceToRefit()));
+    }
+
     Send(*order, mech.has_value() ? mech->get().FileName : std::string("The force"));
     // Shown at once: the host's own operation on this seat (MCCoopOrders::Apply), its answer to come.
     MCCoopOrders::Apply(*order);

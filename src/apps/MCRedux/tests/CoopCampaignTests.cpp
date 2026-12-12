@@ -2108,6 +2108,24 @@ TEST_CASE_ISOLATED(
         });
     bay.CheckNothingDone(refit(true), MCCoopAnswer::Refused);
 
+    // An OK to a question whose plan has changed since (another player spent the points: the weapons would come off).
+    BayTest changed(TwoMechSeat,
+                    [&damageBoth](MCLogistics& logistics)
+                    {
+                        damageBoth(logistics);
+                        ResourcePoints = PlentyOfPoints;
+                    });
+    MCCoopOrder answered{.Op = MCCoopOp::RefitForce, .Value = 1};
+    changed.OnOrderCopy(
+        [&answered](MCLogistics&)
+        {
+            answered.OtherName = MCMechBay::RefitQuote(MCMechBay::PlanRefit(MCMechBay::ForceToRefit()));
+            ResourcePoints = 0;
+            return 0;
+        });
+    changed.CheckNothingDone([&answered] { return std::optional(MCCoopOrders::Apply(answered)); },
+                             MCCoopAnswer::Refused);
+
     BayTest poor(TwoMechSeat,
                  [&damageBoth](MCLogistics& logistics)
                  {

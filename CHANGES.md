@@ -483,6 +483,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   takes its place, even when the host's has been saved more often.
 - **Redux HD.** A co-op host leaving during the planning ends it for everyone, each player with the campaign as last
   saved. With two guests left, their planning stayed up with no one to answer it.
+- **Redux HD.** Co-op players shopping at the same time no longer buy what another has just bought. A Buy window whose
+  stock or price has changed offers the thing again, a 'Mech bought is always the variant the window showed, and a refit
+  whose parts are gone asks again before it takes a weapon off.
 
 ### Graphics and Text
 
