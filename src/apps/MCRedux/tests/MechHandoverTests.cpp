@@ -674,12 +674,27 @@ TEST_CASE_ISOLATED("game: a guest's lance icon orders and lances broken up reach
         CHECK_EQ(GetMoverFromPartId(part)->GetPilot()->Status, Active);
     }
 
-    // What the host's game makes of a lance's word, its lance as it was: who is left in it.
-    const auto onHost = [&](std::span<const uint8_t> told)
+    // What the host's game makes of a lance's word, its lance as it was and on the move: who is left in it, each of the
+    // three still on its orders (red before: those left in it stopped).
+    const std::array units = {GetMoverFromPartId(512), GetMoverFromPartId(513), GetMoverFromPartId(514)};
+    const MCVector3D goal = GetMoverFromPartId(896)->GetPosition();
+    const auto onHost = [&](std::span<const uint8_t> told, bool keepsOrders = true)
     {
-        const std::array units = {GetMoverFromPartId(512), GetMoverFromPartId(513), GetMoverFromPartId(514)};
         HomeCommander()->SetGroup(0, units, 0);
+
+        for (const std::shared_ptr<MCMover>& unit : units)
+        {
+            unit->GetPilot()->CurTacOrder = MoveOrder(goal);
+            REQUIRE(MovingOnOrders(*unit));
+        }
+
         HandleAppPlayerMoverGroup(me, told);
+
+        for (const std::shared_ptr<MCMover>& unit : units)
+        {
+            CHECK(MovingOnOrders(*unit) == (keepsOrders || unit->Group.lock() == nullptr));
+        }
+
         std::vector<int32_t> parts;
 
         for (const std::shared_ptr<MCMover>& unit : HomeCommander()->GetGroup(0)->GetMovers())
@@ -712,13 +727,17 @@ TEST_CASE_ISOLATED("game: a guest's lance icon orders and lances broken up reach
     CHECK_EQ(lance->NumMovers(), 2);
     CHECK((onHost(told[0]) == std::vector<int32_t>{512, 514}));
     CHECK(GetMoverFromPartId(513)->Group.lock() == nullptr);
+    CHECK(lance->GetPoint() == units[0]);
+    // An earlier build's word of it ends before what became of the lance: made anew, as that build's own.
+    CHECK((onHost(std::span(told[0]).first(sizeof(MCMPPlayerMoverGroupMessage)), false) ==
+           std::vector<int32_t>{512, 514}));
 
     // The point: the lance is no more.
     breakUp(512);
     told = sally.Watched(MCMPMessageType::PlayerMoverGroup);
     REQUIRE_EQ(told.size(), size_t{2});
     CHECK_EQ(lance->NumMovers(), 0);
-    CHECK((onHost(told[1]) == std::vector<int32_t>{512}));
+    CHECK((onHost(told[1]) == std::vector<int32_t>{}));
     CHECK(GetMoverFromPartId(513)->Group.lock() == nullptr);
     CHECK(GetMoverFromPartId(514)->Group.lock() == nullptr);
 }

@@ -974,14 +974,14 @@ int32_t MCMultiPlayer::SendPlayerOrder(MCTacticalOrder& order, bool queued, std:
 }
 
 int32_t MCMultiPlayer::SendPlayerMoverGroup(int32_t groupId, std::span<const std::shared_ptr<MCMover>> movers,
-                                            int32_t pointIndex)
+                                            int32_t pointIndex, MCLanceChange change)
 {
     if (pointIndex >= static_cast<int32_t>(movers.size()) || pointIndex < 0)
     {
         return 0;
     }
 
-    auto message = StartGuaranteedMessage<MCMPPlayerMoverGroupMessage>(MCMPMessageType::PlayerMoverGroup);
+    auto message = StartGuaranteedMessage<MCMPPlayerLanceMessage>(MCMPMessageType::PlayerMoverGroup);
     message.CheckInId = static_cast<int8_t>(CheckInId);
     message.GroupId = static_cast<int8_t>(groupId);
     uint16_t members = 0;
@@ -992,8 +992,9 @@ int32_t MCMultiPlayer::SendPlayerMoverGroup(int32_t groupId, std::span<const std
     }
 
     message.Members = static_cast<uint16_t>(members << 4 | movers[pointIndex]->NetPlayerId);
+    message.Change = change;
     PutMessage(message);
-    SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPPlayerMoverGroupMessage)));
+    SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPPlayerLanceMessage)));
     return 0;
 }
 

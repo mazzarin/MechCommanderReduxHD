@@ -940,7 +940,8 @@ public:
     int32_t SendPlayerOrder(MCTacticalOrder& order, bool queued, std::span<const int32_t> moverParts,
                             std::span<const std::weak_ptr<MCMoverGroup>> groups, bool fromGroup);
 
-    int32_t SendPlayerMoverGroup(int32_t groupId, std::span<const std::shared_ptr<MCMover>> movers, int32_t pointIndex);
+    int32_t SendPlayerMoverGroup(int32_t groupId, std::span<const std::shared_ptr<MCMover>> movers, int32_t pointIndex,
+                                 MCLanceChange change = MCLanceChange::Made);
 
     int32_t SendPlayerArtillery(int32_t strikeType, const MCVector3D& location, int32_t seconds);
 

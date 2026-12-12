@@ -549,7 +549,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - When the last player who isn't ready leaves during the planning, the others go on without them, where they stayed
   locked in it.
 - A player who isn't the host can eject, power up or power down a whole lance from its icon, and a unit taken out of a
-  lance no longer follows the lance's orders. The host never heard of either.
+  lance no longer follows the lance's orders. The host never heard of either. The rest of the lance goes on with its
+  orders.
 - **Redux HD.** A match's Renegades set off Team 1's mines as well as Team 2's.
 - Repairs in a match give a unit the same armor and ammunition on every player's game. The other players' games could
   fall short of the host's.

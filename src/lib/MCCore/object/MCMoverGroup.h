@@ -32,6 +32,12 @@ public:
     /// Removes <paramref name="mover"/> (the last member fills its slot). Removing the point disbands the group.
     /// </summary>
     int Remove(MCMover& mover);
+    /// <summary>
+    /// Port-only (Redux HD): takes every member but <paramref name="kept"/> out, the rest's orders left running.
+    /// Whether it could: not (and nothing changed) when one of them isn't a member, or <paramref name="point"/> isn't
+    /// its point.
+    /// </summary>
+    bool KeepOnly(std::span<const std::shared_ptr<MCMover>> kept, const std::shared_ptr<MCMover>& point);
     int IsMember(const MCMover& mover) const;
     /// <summary>Tells every member it has no group, clears the interface's point mark, and empties the group (the
     /// original's name is lost; MechCommander 2's is <c>disband</c>).</summary>

@@ -114,7 +114,8 @@ namespace
     /// Port fix: a match's other games, its host's above all (which carries out a lance's orders), told who is left of
     /// each of <paramref name="lances"/>, as of a lance made (MCTacticalInterface::SetUnit): the original said nothing, so
     /// a unit taken out of a guest's lance went on with it there. One with nobody left is told as its point alone, which
-    /// takes the others out on every build's game (a message names one unit at least); no order goes to it.
+    /// takes the others out on every build's game (a message names one unit at least); no order goes to it. The units
+    /// out and the rest keep their orders, as here (MCLanceChange).
     /// </summary>
     void TellBrokenLances(const MCBrokenLances& lances)
     {
@@ -126,6 +127,7 @@ namespace
         for (const auto& [lance, point] : lances)
         {
             std::vector<std::shared_ptr<MCMover>> members = lance->GetMovers();
+            const MCLanceChange change = members.empty() ? MCLanceChange::BrokenUp : MCLanceChange::UnitsOut;
 
             if (members.empty() && point != nullptr)
             {
@@ -135,7 +137,7 @@ namespace
             if (const auto leader = std::ranges::find(members, point); leader != members.end())
             {
                 MultiPlayer()->SendPlayerMoverGroup(lance->GetId(), members,
-                                                    static_cast<int32_t>(leader - members.begin()));
+                                                    static_cast<int32_t>(leader - members.begin()), change);
             }
         }
     }

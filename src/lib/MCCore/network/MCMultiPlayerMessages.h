@@ -545,6 +545,28 @@ struct MCMPPlayerMoverGroupMessage : public MCFIGuaranteedMessageHeader
 
 static_assert(sizeof(MCMPPlayerMoverGroupMessage) == 0xc);
 
+/// <summary>
+/// Port-only (Redux HD): what a mover group's message says of a lance: made anew (all an earlier build's says), units
+/// taken out of it, or broken up. Sent as its number.
+/// </summary>
+enum class MCLanceChange : uint8_t
+{
+    Made = 0,
+    UnitsOut = 1,
+    BrokenUp = 2,
+};
+
+/// <summary>
+/// Port-only (Redux HD): the player mover group message with what became of the lance after it. Units taken out leave
+/// the others' orders running, where a lance made anew clears them. An earlier build reads the group and leaves it.
+/// </summary>
+struct MCMPPlayerLanceMessage : public MCMPPlayerMoverGroupMessage
+{
+    MCLanceChange Change = MCLanceChange::Made;
+};
+
+static_assert(sizeof(MCMPPlayerLanceMessage) == 0xd);
+
 /// <summary>Player artillery (guaranteed): the target's x and y and the packed ArtilleryChunk.</summary>
 /// <remarks>Fixed layout.</remarks>
 struct MCMPPlayerArtilleryMessage : public MCFIGuaranteedMessageHeader

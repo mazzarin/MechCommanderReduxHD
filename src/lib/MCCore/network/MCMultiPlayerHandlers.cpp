@@ -911,7 +911,7 @@ void HandleAppPlayerOrder(uint32_t fromID, std::span<const uint8_t> msg)
 
 void HandleAppPlayerMoverGroup(uint32_t fromID, std::span<const uint8_t> msg)
 {
-    const auto message = ReadLinkupMessage<MCMPPlayerMoverGroupMessage>(msg);
+    const auto message = ReadLinkupMessage<MCMPPlayerLanceMessage>(msg);
 
     if (!InMultiplayerMission())
     {
@@ -963,6 +963,19 @@ void HandleAppPlayerMoverGroup(uint32_t fromID, std::span<const uint8_t> msg)
     }
 
     Assert(i < numMovers, 0, " handleAppPlayerMoverGroup: bad pointMover ");
+
+    // Port-only (Redux HD): units out of a lance leave the rest to their orders, as on their player's own game.
+    if (message.Change == MCLanceChange::BrokenUp)
+    {
+        commander->GetGroup(message.GroupId)->Disband();
+        return;
+    }
+
+    if (message.Change == MCLanceChange::UnitsOut && commander->GetGroup(message.GroupId)->KeepOnly(movers, pointMover))
+    {
+        return;
+    }
+
     commander->SetGroup(message.GroupId, movers, pointIndex);
 }
 

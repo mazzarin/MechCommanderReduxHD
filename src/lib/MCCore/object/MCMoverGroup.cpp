@@ -99,6 +99,25 @@ auto MCMoverGroup::Remove(MCMover& mover) -> int
     return 1;
 }
 
+bool MCMoverGroup::KeepOnly(std::span<const std::shared_ptr<MCMover>> kept, const std::shared_ptr<MCMover>& point)
+{
+    if (point == nullptr || point != GetPoint() || !std::ranges::contains(kept, point) ||
+        !std::ranges::all_of(kept, [this](const std::shared_ptr<MCMover>& mover) { return IsMember(*mover) != 0; }))
+    {
+        return false;
+    }
+
+    for (const std::shared_ptr<MCMover>& mover : GetMovers())
+    {
+        if (mover != nullptr && !std::ranges::contains(kept, mover))
+        {
+            Remove(*mover);
+        }
+    }
+
+    return true;
+}
+
 auto MCMoverGroup::IsMember(const MCMover& mover) const -> int
 {
     return std::ranges::any_of(Movers, [&mover](const std::weak_ptr<MCMover>& member)
