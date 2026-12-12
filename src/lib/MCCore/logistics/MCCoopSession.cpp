@@ -2161,7 +2161,8 @@ void MCCoopSession::GatherResults()
                              .Won = ScenarioResult >= WonFrom,
                              .Mission = session.Campaign.Mission,
                              .DealTurn = session.Campaign.DealTurn,
-                             .Finishers = session._Finishers.value_or(session.SeatsHere())};
+                             .Finishers = session._Finishers.value_or(session.SeatsHere()),
+                             .Last = CampaignWon()};
 
     // Single player's loss keeps nothing: its campaign goes back to the mission's start (MCMission::BackToLogistics).
     if (!after.Won)
@@ -2497,6 +2498,10 @@ bool MCCoopSession::Apply(MCCoopAfterMission& after)
     // image reads (as every guest holds it), and sent.
     const int32_t missionBefore = Campaign.Mission;
     const uint32_t dealTurnBefore = Campaign.DealTurn;
+    const bool wonBefore = Campaign.Won;
+
+    // (The last one won: the campaign stays at it, finished.)
+    Campaign.Won = Campaign.Won || after.Last;
     Campaign.Mission = logistics->CurrentMission;
     Campaign.RotateDeal();
 
@@ -2508,6 +2513,7 @@ bool MCCoopSession::Apply(MCCoopAfterMission& after)
                 Campaign.Id.c_str(), after.Mission, missionBefore);
         Campaign.Mission = missionBefore;
         Campaign.DealTurn = dealTurnBefore;
+        Campaign.Won = wonBefore;
         ReadSeatsBack();
         return false;
     }
@@ -2610,6 +2616,12 @@ void MCCoopSession::TakeResults()
                                               .OnMain = [] { TakeResults(); }},
                            MCRmlFlow::MCOn::Mission);
     }
+}
+
+bool MCCoopSession::CampaignWon()
+{
+    return Playing() && ScenarioResult >= WonFrom &&
+           static_cast<uint32_t>(Mission()->CurrentScenario) == Mission()->LastScenario;
 }
 
 bool MCCoopSession::AwaitsWin()

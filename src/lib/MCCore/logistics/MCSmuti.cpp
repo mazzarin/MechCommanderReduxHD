@@ -3,9 +3,71 @@
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiPort.h"
-#include "iface/MCClassicWords.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFile.h"
+
+namespace
+{
+    /// <summary>The code that ends a line.</summary>
+    constexpr std::string_view LineEndCode = "%n";
+
+    /// <summary>The text of the line <paramref name="rest"/> starts with: no control characters, font codes or tab.</summary>
+    std::string LineWords(std::string_view rest)
+    {
+        std::string words;
+
+        for (size_t i = 0; i < rest.size() && !rest.substr(i).starts_with(LineEndCode); i++)
+        {
+            if (rest[i] == '%' && i + 1 < rest.size())
+            {
+                const char code = rest[++i];
+
+                if (code == 'f')
+                {
+                    // %fc3 or %fs.
+                    i += rest.substr(i + 1).starts_with('c') ? 2 : 1;
+                }
+                else if (code == 't')
+                {
+                    while (i + 1 < rest.size() && rest[i + 1] >= '0' && rest[i + 1] <= '9')
+                    {
+                        i++;
+                    }
+                }
+                else
+                {
+                    words += code;
+                }
+            }
+            else if (static_cast<uint8_t>(rest[i]) > 0x1f)
+            {
+                words += rest[i];
+            }
+        }
+
+        return words;
+    }
+
+    /// <summary>Whether the line <paramref name="words"/> starts an item: "*", "- ", "1-" or "1.)".</summary>
+    bool StartsItem(std::string_view words)
+    {
+        const size_t digits = std::min(words.find_first_not_of("0123456789"), words.size());
+        const std::string_view mark = words.substr(digits);
+        return digits > 0 ? mark.starts_with('-') || mark.starts_with(".)")
+                          : mark.starts_with('*') || mark.starts_with("- ");
+    }
+
+    /// <summary>
+    /// Whether the line <paramref name="words"/> is all capitals: a label or heading, a line of its own ("OBJECTIVE
+    /// TIME LIMIT- 06:00", "*ENEMY ACES").
+    /// </summary>
+    bool IsLabel(std::string_view words)
+    {
+        const auto upper = [](char c) { return c >= 'A' && c <= 'Z'; };
+        const auto lower = [](char c) { return c >= 'a' && c <= 'z'; };
+        return std::ranges::any_of(words, upper) && std::ranges::none_of(words, lower);
+    }
+}
 
 auto MCSmuti::ProcessFile(std::string_view fileName, MCOptionalRef<MCGuiPort> port, int32_t width) -> int32_t
 {
@@ -47,29 +109,6 @@ auto MCSmuti::Line() const -> std::string_view
     return buffer.substr(0, buffer.find('\0'));
 }
 
-auto MCSmuti::Taken(int32_t x, std::string_view text) -> bool
-{
-    if (!TakeAt.has_value() || !MCClassicWords::Catching())
-    {
-        return false;
-    }
-
-    if (text.empty())
-    {
-        return true;
-    }
-
-    // A piece along the line from the one handed last (the text after a colour code) runs on from it: Saira's letters
-    // end where 1998's didn't.
-    if (!(x > 0 && TakenY == CurY && MCClassicWords::TakeAfter(*Font, text)))
-    {
-        MCClassicWords::Take(*Font, text, TakeAt->X + x, TakeAt->Y + CurY);
-    }
-
-    TakenY = CurY;
-    return true;
-}
-
 auto MCSmuti::WriteLine(int32_t xPos) -> void
 {
     Write(xPos, CurY, Line());
@@ -82,7 +121,7 @@ auto MCSmuti::Writes() const -> bool
 
 auto MCSmuti::Write(int32_t x, int32_t y, std::string_view text) -> void
 {
-    if (Port.has_value() && !Taken(x, text))
+    if (Port.has_value())
     {
         Font->WriteString(Port->get().Frame(), x, y, text);
     }
@@ -91,6 +130,56 @@ auto MCSmuti::Write(int32_t x, int32_t y, std::string_view text) -> void
     {
         Runs->get().push_back(MCRun{.X = x, .Y = y, .Font = Font, .Text = std::string(text)});
     }
+}
+
+auto MCSmuti::JoinedAt(std::string_view rest) -> std::optional<size_t>
+{
+    const std::string words = LineWords(rest);
+
+    if (words.find_first_not_of(' ') == std::string::npos || IsLabel(words) || StartsItem(words))
+    {
+        return std::nullopt;
+    }
+
+    // The tab, behind the file's own line end and font codes that change nothing ("%fc2%t9", the item's colour again).
+    const std::string colour = std::format("%fc{}", FontColor);
+    constexpr std::array<std::string_view, 3> Sizes = {"%fs", "%fm", "%fl"};
+    const std::string_view size = Sizes[static_cast<size_t>(FontSize)];
+    constexpr std::string_view TabCode = "%t";
+    size_t at = 0;
+
+    for (; at < rest.size() && !rest.substr(at).starts_with(TabCode);)
+    {
+        const std::string_view here = rest.substr(at);
+        const size_t step = static_cast<uint8_t>(here.front()) <= 0x1f ? 1
+                            : here.starts_with(colour)                 ? colour.size()
+                            : here.starts_with(size)                   ? size.size()
+                                                                       : 0;
+
+        if (step == 0)
+        {
+            return std::nullopt;
+        }
+
+        at += step;
+    }
+
+    if (at >= rest.size())
+    {
+        return std::nullopt;
+    }
+
+    const std::string_view digits = rest.substr(at + TabCode.size());
+    int32_t tab = 0;
+    const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), tab);
+
+    if (error != std::errc())
+    {
+        return std::nullopt;
+    }
+
+    Hang = tab;
+    return static_cast<size_t>(end - rest.data());
 }
 
 auto MCSmuti::Process(std::string_view text, MCOptionalRef<MCGuiPort> port, int32_t width, int32_t startY) -> int32_t
@@ -111,7 +200,15 @@ auto MCSmuti::Process(std::string_view text, MCOptionalRef<MCGuiPort> port, int3
     FontColor = 3;
     LineLength = 0;
     LineStartX = 0;
-    TakenY.reset();
+    Hang = 0;
+    // Whether the line being laid out is an item's, the next able to join it (JoinsItems).
+    const auto openItem = [this](std::string_view rest)
+    {
+        const std::string words = JoinsItems ? LineWords(rest) : std::string();
+        return StartsItem(words) && !IsLabel(words);
+    };
+
+    bool item = openItem(text);
 
     // The text's characters as the original walked them: 0 at and past the end.
     const auto size = static_cast<ptrdiff_t>(text.size());
@@ -341,6 +438,24 @@ auto MCSmuti::Process(std::string_view text, MCOptionalRef<MCGuiPort> port, int3
 
                 case 'n':
                 {
+                    const std::string_view rest = text.substr(static_cast<size_t>(p) + 1);
+
+                    if (const std::optional<size_t> joined = item ? JoinedAt(rest) : std::nullopt; joined.has_value())
+                    {
+                        // The words run on, a space between (the text may have left one).
+                        if (LineLength > 0 && At(LineLength - 1) != ' ')
+                        {
+                            CheckWrap(' ');
+                            append(' ');
+                            CurX += Font->Width(' ');
+                        }
+
+                        p += static_cast<ptrdiff_t>(*joined);
+                        break;
+                    }
+
+                    item = openItem(rest);
+                    Hang = 0;
                     Put(LineLength, '\0');
                     WriteLine(LineStartX);
                     LineStartX = 0;
@@ -444,7 +559,7 @@ auto MCSmuti::CheckWrap(uint8_t nextChar) -> void
     }
 
     Put(count, '\0');
-    LineStartX = 0;
+    LineStartX = Hang;
     CurX = Font->Width(Line());
     LineLength = count;
     CurY += Font->Height() + 1;

@@ -43,7 +43,7 @@ namespace MCMainMenuModel
     /// <summary>
     /// Port-only (SPEC-campaigns.md): a campaign's names, by its slot and package (none: the release's own) among
     /// <paramref name="known"/> (MCFanCampaign::Known's): its whole one, for CONTINUE's line, LOAD GAME's stepper and a
-    /// save's page ("Original campaign", "Darkest Hours: Original Campaign Merge"), and its short one, for LOAD GAME's
+    /// save's page ("Original campaign", "Darkest Hours: Original Campaign"), and its short one, for LOAD GAME's
     /// column ("Original", "DH Original"). A package the game doesn't know is named by its id.
     /// </summary>
     struct MCCampaignNames

@@ -17,6 +17,7 @@
 #include "logistics/MCCoopOrders.h"
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCMechBay.h"
+#include "logistics/MCPurPilotList.h"
 #include "logistics/MCLogChat.h"
 #include "logistics/MCLogisticsTabs.h"
 #include "logistics/MCMainMenuModel.h"
@@ -1075,6 +1076,15 @@ namespace
             }
             case MCSaleKind::MechWarriors:
             {
+                // A company between missions may have none spare: one hired.
+                if (logistics.WarriorList->Warriors.empty())
+                {
+                    const std::vector<std::shared_ptr<MCPurPilotData>>& pilots = logistics.PurPilotList->Pilots;
+                    const auto hire = std::ranges::find(pilots, MCPurPilotData::OffShop, &MCPurPilotData::Status);
+                    REQUIRE(hire != pilots.end());
+                    MCStore::HirePilot(**hire, 0);
+                }
+
                 REQUIRE(!logistics.WarriorList->Warriors.empty());
                 thing.Warrior = logistics.WarriorList->Warriors.front();
                 break;
@@ -1082,6 +1092,13 @@ namespace
             case MCSaleKind::Components:
             {
                 const std::vector<std::shared_ptr<MCLogInventoryItem>>& spares = logistics.ComponentInventory->Items;
+
+                if (spares.empty())
+                {
+                    REQUIRE(!logistics.PurchaseComponents->Items.empty());
+                    MCMechBay::AddSpare(logistics.PurchaseComponents->Items.front()->MasterID);
+                }
+
                 REQUIRE(!spares.empty());
 
                 for (const std::shared_ptr<MCLogInventoryItem>& spare : spares)

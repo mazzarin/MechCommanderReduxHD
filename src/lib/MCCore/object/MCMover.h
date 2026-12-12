@@ -169,6 +169,14 @@ public:
     virtual int CrashAvoidanceSystem() { return 0; }
     virtual void UpdateHustleTime();
     virtual void MineCheck() {}
+    /// <summary>
+    /// The side whose mines this unit sets off, steps clear of and shows (1 the Inner Sphere's, -1 the Clans'): its
+    /// enemy's, the Clans' for any but theirs, as the original's. Port-only (Redux HD): the Renegades', both teams'
+    /// enemy (MCMatchFeature::Renegades), the last whose mine they stepped on (<see cref="OnEnemyMine"/>).
+    /// </summary>
+    int32_t EnemyMineSide() const;
+    /// <summary>Whether the unit stands on an enemy's mine (<see cref="EnemyMineSide"/> says whose).</summary>
+    bool OnEnemyMine(const MCScenarioMap& map);
     virtual void UpdateMovement() {}
     virtual int32_t BounceToAdjCell();
     virtual int32_t SetGroup(std::shared_ptr<MCMoverGroup> newGroup);
@@ -528,6 +536,8 @@ public:
     bool DisableThisFrame = false;
     /// <summary>The group (lance).</summary>
     std::weak_ptr<MCMoverGroup> Group;
+    /// <summary>Port-only (Redux HD): a Renegades' unit's <see cref="EnemyMineSide"/>.</summary>
+    int32_t RenegadesMineSide = -1;
     /// <summary>
     /// The mover's rank in its order (SortMoverList, the group's order spread; copied into
     /// TacticalOrder::selectionIndex); -1 for none.

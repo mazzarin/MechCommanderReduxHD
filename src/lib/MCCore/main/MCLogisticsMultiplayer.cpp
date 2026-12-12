@@ -1788,10 +1788,10 @@ auto MCLogistics::RemoveForceAtDropSlot(int32_t slotIndex, uint32_t playerID, bo
         // (HandleDeployForceMessage).
         MCHdArt::MechTakenOff(mech.HdFolders);
 
-        // Original behaviour (OB-098): the pilot is removed by its id compared as a byte.
+        // OB-098 (fixed): the pilot himself, whatever his id (MCLogWarriorList::RemoveWarrior).
         if (const std::shared_ptr<MCLogWarrior> pilot = mech.NetworkPilot.lock())
         {
-            MpWarriorList->RemoveWarrior(static_cast<uint8_t>(pilot->Id));
+            MpWarriorList->RemoveWarrior(*pilot);
         }
 
         if (const MCOptionalRef<MCLogMechList> list = FindMPMechList(playerID, teamTable))

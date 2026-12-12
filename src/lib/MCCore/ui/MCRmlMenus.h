@@ -117,7 +117,7 @@ public:
     MCRmlLayer& Deck() const { return *_Deck; }
     /// <summary>
     /// Port-only (Redux HD): whether the deck's layer narrows its unit to fit the deck's widest band across
-    /// (<see cref="DeckUnit"/>: MODERN's deck) or keeps the mission's, a game pixel (CLASSIC's words at 1998's places):
+    /// (<see cref="DeckUnit"/>: MODERN's deck) or keeps the mission's, a game pixel (CLASSIC):
     /// at once, so a screen made on it next is laid out and its letters made at its unit, not again in the next frame.
     /// </summary>
     void SetDeckFits(bool fits);
@@ -202,8 +202,8 @@ private:
     std::unique_ptr<Rml::FontEngineInterface> _Fonts;
     std::unique_ptr<MCRmlKit> _Kit;
     std::unique_ptr<MCRmlLayer> _Deck;
-    /// <summary>Whether the deck's layer fits the deck (MODERN) or keeps the mission's unit (CLASSIC's words).</summary>
-    bool _DeckFits = true;
+    /// <summary>Whether the deck's layer fits the deck (MODERN) or keeps the mission's unit (CLASSIC).</summary>
+    bool _DeckFits = false;
     std::unique_ptr<MCRmlLayer> _Mission;
     std::unique_ptr<MCRmlLayer> _Menus;
     std::function<bool()> _InputHeld;

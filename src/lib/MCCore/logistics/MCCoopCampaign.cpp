@@ -211,6 +211,8 @@ namespace
     constexpr std::string_view SerialEntry = "Serial";
     constexpr std::string_view PlanetEntry = "Planet";
     constexpr std::string_view MissionEntry = "Mission";
+    /// <summary>The campaign finished (none in a save made before it was written: not finished).</summary>
+    constexpr std::string_view WonEntry = "Won";
     constexpr std::string_view DealTurnEntry = "DealTurn";
     constexpr std::string_view SeatsEntry = "Seats";
     constexpr std::string_view OpeningsEntry = "Openings";
@@ -768,7 +770,11 @@ namespace
             return std::unexpected(std::format("it holds {} packets, its header {}", file.GetNumPackets(), packets));
         }
 
-        MCCoopRead read{.Facts = {.Id = std::move(*id), .Serial = *serial, .Planet = *planet, .Mission = *mission},
+        MCCoopRead read{.Facts = {.Id = std::move(*id),
+                                  .Serial = *serial,
+                                  .Planet = *planet,
+                                  .Mission = *mission,
+                                  .Won = ReadEntry<bool>(header, CoopBlock, WonEntry).value_or(false)},
                         .DealTurn = *dealTurn};
         int32_t packet = HeaderPacket + 1;
 
@@ -859,6 +865,7 @@ namespace
         file.WriteIdULong(SerialEntry, campaign.Serial);
         file.WriteIdLong(PlanetEntry, campaign.Planet);
         file.WriteIdLong(MissionEntry, campaign.Mission);
+        file.WriteIdBoolean(WonEntry, campaign.Won);
         file.WriteIdULong(DealTurnEntry, campaign.DealTurn);
         file.WriteIdULong(SeatsEntry, static_cast<uint32_t>(campaign.Seats.size()));
         file.WriteIdULong(OpeningsEntry, static_cast<uint32_t>(campaign.Openings.size()));
@@ -1477,6 +1484,7 @@ std::expected<MCCoopCampaign, std::string> MCCoopCampaign::FromImage(std::span<c
     campaign.Serial = read->Facts.Serial;
     campaign.Planet = read->Facts.Planet;
     campaign.Mission = read->Facts.Mission;
+    campaign.Won = read->Facts.Won;
     campaign.DealTurn = read->DealTurn;
 
     for (size_t seat = 0; seat < read->Seats.size(); seat++)

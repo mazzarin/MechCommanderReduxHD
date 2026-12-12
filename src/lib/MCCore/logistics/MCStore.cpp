@@ -391,9 +391,18 @@ MCStore::MCRefusal MCStore::Sell(MCLogWarrior& warrior)
     // The original's drag had taken the pilot up (among the assigned) before its dialog.
     MCMechBay::Assign(warrior);
     const int32_t row = warrior.ListIndex;
-    warrior.Sold = true;
+    const bool wasSold = std::exchange(warrior.Sold, true);
+
+    // OB-098 (fixed): the pilot himself goes, whatever his id, and only one gone is paid for.
+    if (logistics.AssignedWarriorList->RemoveWarrior(warrior) != 0 &&
+        logistics.WarriorList->RemoveWarrior(warrior) != 0)
+    {
+        warrior.Sold = wasSold;
+        SDL_Log("MCStore: %s isn't among the company's pilots: not dismissed, nothing paid", warrior.Callsign.c_str());
+        return MCRefusal::NotSpare;
+    }
+
     logistics.PurPilotList->SetPilotStatus(warrior.DescIndex, MCPurPilotData::SoldBack);
-    logistics.AssignedWarriorList->RemoveWarrior(static_cast<uint8_t>(warrior.Id));
     logistics.ShiftPilots(row, -1);
     logistics.ReorderWarriors();
     logistics.NumberPilots();

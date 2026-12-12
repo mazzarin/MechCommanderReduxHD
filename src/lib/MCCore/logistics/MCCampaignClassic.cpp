@@ -354,11 +354,14 @@ void MCCampaignClassic::WrapMission()
     MCSmuti& formatter = GuiSystem().TextFormatter;
     const std::string text = _Mission.empty() ? std::string() : MCSmuti::ReadFile(_Mission);
     const int width = MissionTextWidth + _Extra;
+    // Wider than 1998's, the bullets and objectives fill the pane: the texts break them by hand at 1998's width.
+    formatter.JoinsItems = _Extra > 0;
     _MissionHeight = std::max(formatter.Process(text, std::nullopt, width, 0), MissionLeast);
     _MissionRuns.clear();
     formatter.Runs = _MissionRuns;
     formatter.Process(text, std::nullopt, width, 0);
     formatter.Runs.reset();
+    formatter.JoinsItems = false;
     _MissionScroll.Show(_MissionHeight + MissionBottom, false);
 }
 

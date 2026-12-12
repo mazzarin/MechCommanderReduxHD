@@ -107,6 +107,39 @@ namespace
         return -1;
     }
 
+    /// <summary>The lances a key breaks up, each with its point before.</summary>
+    using MCBrokenLances = std::vector<std::pair<std::shared_ptr<MCMoverGroup>, std::shared_ptr<MCMover>>>;
+
+    /// <summary>
+    /// Port fix: a match's other games, its host's above all (which carries out a lance's orders), told who is left of
+    /// each of <paramref name="lances"/>, as of a lance made (MCTacticalInterface::SetUnit): the original said nothing, so
+    /// a unit taken out of a guest's lance went on with it there. One with nobody left is told as its point alone, which
+    /// takes the others out on every build's game (a message names one unit at least); no order goes to it.
+    /// </summary>
+    void TellBrokenLances(const MCBrokenLances& lances)
+    {
+        if (MultiPlayer() == nullptr)
+        {
+            return;
+        }
+
+        for (const auto& [lance, point] : lances)
+        {
+            std::vector<std::shared_ptr<MCMover>> members = lance->GetMovers();
+
+            if (members.empty() && point != nullptr)
+            {
+                members.push_back(point);
+            }
+
+            if (const auto leader = std::ranges::find(members, point); leader != members.end())
+            {
+                MultiPlayer()->SendPlayerMoverGroup(lance->GetId(), members,
+                                                    static_cast<int32_t>(leader - members.begin()));
+            }
+        }
+    }
+
     /// <summary>The artillery button (0-3) <paramref name="key"/> arms, or -1.</summary>
     int32_t ArtilleryKey(const MCTacticalInterface& iface, uint32_t key)
     {
@@ -428,7 +461,10 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
             }
             else if (is(MCKeyCommand::BreakLances) && AnySelected())
             {
-                // Break up the selected movers' lances; a point takes its whole lance with it.
+                // Break up the selected movers' lances; a point takes its whole lance with it. (The lances broken up,
+                // each with its point until then, for the host.)
+                MCBrokenLances broken;
+
                 for (int32_t partId : SelectedMovers)
                 {
                     const std::shared_ptr<MCForceUnit> unit = _Battle->FindUnit(partId);
@@ -455,9 +491,18 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
                     if (const auto member = std::static_pointer_cast<MCMover>(LockObject(unit->Mover));
                         member != nullptr && member->Group.lock() != nullptr)
                     {
-                        member->Group.lock()->Remove(*member);
+                        const std::shared_ptr<MCMoverGroup> group = member->Group.lock();
+
+                        if (!std::ranges::contains(broken, group, &MCBrokenLances::value_type::first))
+                        {
+                            broken.emplace_back(group, group->GetPoint());
+                        }
+
+                        group->Remove(*member);
                     }
                 }
+
+                TellBrokenLances(broken);
 
                 // Original behaviour (OB-157): each deselected lance leaves the list, so the walk skips every other one.
                 for (size_t i = 0; i < SelectedLances.size(); i++)

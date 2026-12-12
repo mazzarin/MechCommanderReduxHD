@@ -201,6 +201,8 @@ struct MCCoopCopy
     int32_t Planet = 0;
     /// <summary>Its current mission (<see cref="MCCoopCampaign::Mission"/>).</summary>
     int32_t Mission = 0;
+    /// <summary>Whether it's finished: its last mission won (<see cref="MCCoopCampaign::Won"/>).</summary>
+    bool Won = false;
     /// <summary>Its seats' players' names, in seat order.</summary>
     std::vector<std::string> Names;
     /// <summary>
@@ -229,7 +231,7 @@ enum class MCCoopKept : uint8_t
 /// </summary>
 /// <remarks>
 /// Its save (<see cref="Image"/>) is one packet file (lib/MCPacketFile.h, checksummed): packet 0 a FIT file, [Coop]
-/// Version, Id, Serial, Planet, Mission, DealTurn, Seats, Openings, then for each seat [Seat<i>n</i>] Key, Name and the
+/// Version, Id, Serial, Planet, Mission, Won, DealTurn, Seats, Openings, then for each seat [Seat<i>n</i>] Key, Name and the
 /// SHA-256 of its image (Digest), and for each opening [Opening<i>n</i>] Digest; then each seat's image
 /// (MCCoopCompany::Image), then each opening's, raw. A game keeps the newest copy of each campaign in its save folder,
 /// as <i>Id</i>.coop (LOAD GAME lists .sav files only; the co-op HOST GAME lists the copies).
@@ -416,6 +418,8 @@ struct MCCoopCampaign
     int32_t Planet = 0;
     /// <summary>The campaign's current mission (MCLogistics::CurrentMission).</summary>
     int32_t Mission = 0;
+    /// <summary>Whether it's finished: its last mission won, at which it stays (hosted again, that mission plays again).</summary>
+    bool Won = false;
     /// <summary>The seats, in the order they were opened.</summary>
     std::vector<MCCoopSeat> Seats;
     /// <summary>The seat the next deal after a mission starts at (it moves on a seat each deal).</summary>

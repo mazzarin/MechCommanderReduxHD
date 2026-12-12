@@ -30,6 +30,8 @@ namespace MCCoopRows
 {
     /// <summary>The words: a new campaign's row, and the dot between a row's parts.</summary>
     inline constexpr std::string_view NewCampaignWord = "New campaign";
+    /// <summary>Where a finished campaign stands.</summary>
+    inline constexpr std::string_view WonWord = "Won";
     inline constexpr std::string_view LineDot = " · ";
     inline constexpr std::string_view NamesComma = ", ";
 

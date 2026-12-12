@@ -7,6 +7,7 @@
 #include "logistics/MCInternetMenu.h"
 #include "logistics/MCLogChat.h"
 #include "logistics/MCMainMenuModel.h"
+#include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCRegistrySettings.h"
 #include "main/MCLogistics.h"
@@ -1980,6 +1981,12 @@ void ShowGamesNow(MCGamesWhere where)
         if (MCMenuScreens::Top() != MCMenuScreens::Main())
         {
             logistics->NoteTop(MCMenuScreens::Main());
+        }
+        else
+        {
+            // Port-only: logistics' screen already, as on the way back from a match, which shows the main menu first: its
+            // panel still shown under the games, the flow took it for the screen on top, and BACK asked "Quit the game?".
+            MCMainMenuScreens::HideAll();
         }
 
         logistics->LogisticsState = where == MCGamesWhere::Internet ? InternetState : LanState;

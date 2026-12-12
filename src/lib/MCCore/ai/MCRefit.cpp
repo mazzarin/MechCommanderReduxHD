@@ -35,7 +35,8 @@ namespace
     }
 }
 
-auto DoRefit(MCMover& mover, float refitPoints, float& pointsUsed, int ammoOnly) -> int32_t
+auto DoRefit(MCMover& mover, float refitPoints, float& pointsUsed, int ammoOnly, MCOptionalRef<float> pointsToTell)
+    -> int32_t
 {
     float pointsLeft = refitPoints;
     int32_t finished = 0;
@@ -242,5 +243,13 @@ auto DoRefit(MCMover& mover, float refitPoints, float& pointsUsed, int ammoOnly)
     const float used = refitPoints - pointsLeft;
     pointsUsed = 0.0f < used && used < 0.25f ? 0.25f : used;
     pointsUsed = static_cast<float>(static_cast<int32_t>((static_cast<double>(pointsUsed) + 0.125) * 4.0)) * 0.25f;
+
+    if (pointsToTell.has_value())
+    {
+        const float above = std::floor(used / RefitPointStep + 1.0f) * RefitPointStep;
+        const float there = std::floor(std::max(refitPoints, 0.0f) / RefitPointStep) * RefitPointStep;
+        pointsToTell->get() = std::min(above, there);
+    }
+
     return finished;
 }

@@ -2,6 +2,7 @@
 #include "MCTest.h"
 #include "MCTestGuest.h"
 #include "TestGame.h"
+#include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCMechBar.h"
@@ -10,6 +11,7 @@
 #include "linkup/MCFidpPlayer.h"
 #include "main/MCGameContext.h"
 #include "mission/MCScenario.h"
+#include "network/MCMatchFeatures.h"
 #include "network/MCMechHandover.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerHandlers.h"
@@ -18,6 +20,7 @@
 #include "object/MCForces.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
+#include "object/MCMoverGroup.h"
 
 // Port-only (Redux HD): a dropped player's units handed to a teammate still playing (network/MCMechHandover.h).
 
@@ -605,4 +608,183 @@ TEST_CASE_ISOLATED("game: a dropped player's units pass over a teammate whose ga
     CHECK_EQ(ann.Watched(MCMPMessageType::Handover).size(), size_t{2});
     CHECK((RosterParts(*game, 4) == Roster{909, 934, 956, 980, 921, 932, 920, 933, 968}));
     ann.Leave();
+}
+
+/// <summary>
+/// A guest's lance orders reach the host (the scan's mainprogram 5 and 6): eject, power up and power down on a lance's
+/// icon go to it as the lance's, nothing given here alone; a unit taken out of a lance is out of it on the host too, and
+/// the lance's point taken out frees them all there. Mission 1 as a match, this game (ANN) a guest of SALLY's. Red
+/// before: neither said a word to the host.
+/// </summary>
+TEST_CASE_ISOLATED("game: a guest's lance icon orders and lances broken up reach the host")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    constexpr std::string_view port = "29435";
+    const std::shared_ptr<MCMultiPlayer> game = HostMatch(port, "ANN");
+    MCTestGuest::Guest sally("SALLY", MCMatchRule::Supported);
+    REQUIRE_EQ(JoinMatch(sally, port), 1);
+    const std::array forces = {MCForce{.Player = 0, .Team = InnerSphereTeam(), .Parts = {512, 513, 514}},
+                               MCForce{.Player = 1, .Team = ClanTeam(), .Parts = {896, 908, 909}}};
+    MakeMatch(*game, forces);
+    sally.Watch(MCMPMessageType::PlayerOrder);
+    sally.Watch(MCMPMessageType::PlayerMoverGroup);
+    MCTestGuest::Settle();
+
+    // SALLY's game serves the match as ANN gives an order, which goes to it (this game's frames stay a server's).
+    const uint32_t me = game->SessionManager->MyPlayer()->Id;
+    const uint32_t server = std::exchange(game->SessionManager->ServerID, sally.Id());
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    const std::shared_ptr<MCMoverGroup> lance = HomeCommander()->GetGroup(0);
+    REQUIRE_EQ(lance->NumMovers(), 3);
+    // The message's flag for lance 0 (SendPlayerOrder: bit lance + 1).
+    constexpr uint8_t FirstLance = 2;
+    constexpr int32_t Active = 0;
+    size_t sent = 0;
+
+    for (const auto& [mode, code] : {std::pair{MCInterfaceMode::PowerDown, MCTacticalOrderCode::PowerDown},
+                                     std::pair{MCInterfaceMode::PowerUp, MCTacticalOrderCode::PowerUp},
+                                     std::pair{MCInterfaceMode::Eject, MCTacticalOrderCode::Eject}})
+    {
+        iface->SetMode(mode);
+        game->IsServer = false;
+        iface->ClickLance(lance, false);
+        game->IsServer = true;
+        MCTestGuest::SettleUntil([&] { return sally.Watched(MCMPMessageType::PlayerOrder).size() > sent; });
+        const std::vector<std::vector<uint8_t>> orders = sally.Watched(MCMPMessageType::PlayerOrder);
+        REQUIRE_EQ(orders.size(), ++sent);
+        const auto message = ReadLinkupMessage<MCMPPlayerOrderMessage>(orders.back());
+        CHECK_EQ(int{message.Flags}, int{FirstLance});
+        MCTacticalOrder order;
+        order.Reset();
+        order.Data[0] = message.PackedOrder[0];
+        order.Data[1] = message.PackedOrder[1];
+        order.Unpack();
+        CHECK(order.Code == code);
+    }
+
+    game->SessionManager->ServerID = server;
+
+    for (const int32_t part : {512, 513, 514})
+    {
+        CHECK_EQ(GetMoverFromPartId(part)->GetPilot()->Status, Active);
+    }
+
+    // What the host's game makes of a lance's word, its lance as it was: who is left in it.
+    const auto onHost = [&](std::span<const uint8_t> told)
+    {
+        const std::array units = {GetMoverFromPartId(512), GetMoverFromPartId(513), GetMoverFromPartId(514)};
+        HomeCommander()->SetGroup(0, units, 0);
+        HandleAppPlayerMoverGroup(me, told);
+        std::vector<int32_t> parts;
+
+        for (const std::shared_ptr<MCMover>& unit : HomeCommander()->GetGroup(0)->GetMovers())
+        {
+            parts.push_back(unit->PartId);
+        }
+
+        std::ranges::sort(parts);
+        return parts;
+    };
+
+    const auto breakUp = [&](int32_t part)
+    {
+        iface->SetMode(MCInterfaceMode::None);
+        iface->ClearMechSelection();
+        iface->SelectMech(part);
+        MCGuiEvent event;
+        event.Clear();
+        constexpr int32_t KeyDownEvent = 9;
+        constexpr int16_t F5 = 0x3f;
+        event.Type = KeyDownEvent;
+        event.ScanCode = F5;
+        iface->HandleEvent(event);
+        MCTestGuest::Settle();
+    };
+
+    breakUp(513);
+    std::vector<std::vector<uint8_t>> told = sally.Watched(MCMPMessageType::PlayerMoverGroup);
+    REQUIRE_EQ(told.size(), size_t{1});
+    CHECK_EQ(lance->NumMovers(), 2);
+    CHECK((onHost(told[0]) == std::vector<int32_t>{512, 514}));
+    CHECK(GetMoverFromPartId(513)->Group.lock() == nullptr);
+
+    // The point: the lance is no more.
+    breakUp(512);
+    told = sally.Watched(MCMPMessageType::PlayerMoverGroup);
+    REQUIRE_EQ(told.size(), size_t{2});
+    CHECK_EQ(lance->NumMovers(), 0);
+    CHECK((onHost(told[1]) == std::vector<int32_t>{512}));
+    CHECK(GetMoverFromPartId(513)->Group.lock() == nullptr);
+    CHECK(GetMoverFromPartId(514)->Group.lock() == nullptr);
+}
+
+/// <summary>
+/// The Renegades (both teams' enemy) set off either team's mines, a 'Mech's and a vehicle's step alike, the mines of the
+/// side stepped on shown and spent (the scan's combat 8); each team's units set off the other's alone, as 1998's. Red
+/// before: the Renegades walked over Team 1's.
+/// </summary>
+TEST_CASE_ISOLATED("game: the Renegades' units set off both teams' mines, each team's the other's alone")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    // A tile's overlay: the Inner Sphere's mines' state (2, laid; 3, spent) at bit 11, the Clans' at 13, how many times
+    // each was seen near at 25 and 27.
+    constexpr uint32_t MineBits = 0x1e007800u;
+    constexpr uint32_t Laid = 2;
+    constexpr uint32_t Spent = 3;
+    MCScenarioMap& map = GameMap();
+
+    for (const int32_t part : {512, 908})
+    {
+        const std::shared_ptr<MCMover> unit = GetMoverFromPartId(part);
+        REQUIRE(unit != nullptr);
+        const int32_t was = unit->Alignment;
+
+        for (const int32_t alignment : {1, -1, MCRenegadesAlignment})
+        {
+            for (const int32_t mines : {1, -1})
+            {
+                const MCTest::Scope scope(std::format("unit {} of side {} on side {}'s mines", part, alignment, mines));
+                const std::shared_ptr<MCObjectPosition> at = unit->ObjPosition.lock();
+                REQUIRE(at != nullptr);
+                // A cell of the tile a laid mine is in.
+                const int32_t shift = mines == 1 ? 11 : 13;
+                const int32_t seen = mines == 1 ? 25 : 27;
+                MCMapTile& tile = map.Map[map.Width * at->TileR + at->TileC];
+                tile.Overlay = (tile.Overlay & ~MineBits) | (Laid << shift);
+                const int32_t cellR = at->CellR;
+                const int32_t cellC = at->CellC;
+                bool found = false;
+
+                for (int32_t cell = 0; cell < MapCellDim * MapCellDim && !found; cell++)
+                {
+                    at->CellR = cell / MapCellDim;
+                    at->CellC = cell % MapCellDim;
+                    found = (mines == 1 ? map.GetInnerSphereMine(at->TileR, at->TileC, at->CellR, at->CellC)
+                                        : map.GetClanMine(at->TileR, at->TileC, at->CellR, at->CellC)) != 0;
+                }
+
+                REQUIRE(found);
+                unit->Alignment = alignment;
+                unit->MineCheck();
+                const bool enemy = MCAtWar(alignment, mines);
+                CHECK_EQ((tile.Overlay >> shift) & 3, enemy ? Spent : Laid);
+                CHECK_EQ((tile.Overlay >> seen) & 3, enemy ? 1u : 0u);
+                tile.Overlay &= ~MineBits;
+                at->CellR = cellR;
+                at->CellC = cellC;
+            }
+        }
+
+        unit->Alignment = was;
+    }
 }

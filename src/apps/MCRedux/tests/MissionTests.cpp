@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "MCTestGuest.h"
 #include "TestGame.h"
 #include "ai/MCMoveGeometry.h"
 #include "ai/MCRefit.h"
@@ -10,6 +11,8 @@
 #include "engine/MCByteFlag.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
+#include "network/MCMultiPlayer.h"
+#include "network/MCMultiPlayerHandlers.h"
 #include "object/MCBattleMech.h"
 #include "object/MCBattleMechType.h"
 #include "object/MCBuildingMarines.h"
@@ -1362,4 +1365,183 @@ TEST_CASE_ISOLATED("game: without RepairWalkOut a repaired mech stays in its bay
     MCVector3D inBay = repaired.Mover->GetPosition();
     RunUntil(WalkOutSeconds, [] { return false; });
     CHECK(repaired.Mover->DistanceFrom(inBay) < StayedMeters);
+}
+
+/// <summary>
+/// OB-288 (fixed): a pilot hit dead in the cockpit whose roll lets them out (EscapesThruEjection) ejects alive, with one
+/// wound to spare; one whose roll doesn't dies, and an ordered ejection costs its one wound as it did. Red before: the
+/// ejection's own wound killed every pilot the roll had let out.
+/// </summary>
+TEST_CASE_ISOLATED("game: a pilot whose roll lets them out of a killing hit ejects alive (OB-288)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    constexpr float Killing = 6.0f;
+    constexpr int32_t Ejected = 3;
+    constexpr int32_t Dead = 4;
+    const auto pilotOf = [](int32_t part)
+    {
+        const std::shared_ptr<MCMover> mover = GetMoverFromPartId(part);
+        REQUIRE(mover != nullptr);
+        std::shared_ptr<MCMechWarrior> pilot = mover->GetPilot();
+        REQUIRE(pilot != nullptr);
+        pilot->Wounds = 0.0f;
+        return pilot;
+    };
+
+    const std::shared_ptr<MCMechWarrior> out = pilotOf(512);
+    out->EscapesThruEjection = 1;
+    out->Injure(Killing, 1);
+    CHECK_EQ(out->Status, Ejected);
+    CHECK_EQ(out->Wounds, Killing - 1.0f);
+
+    const std::shared_ptr<MCMechWarrior> ordered = pilotOf(513);
+    ordered->Wounds = 2.0f;
+    GetMoverFromPartId(513)->HandleEjection();
+    CHECK_EQ(ordered->Status, Ejected);
+    CHECK_EQ(ordered->Wounds, 3.0f);
+
+    const std::shared_ptr<MCMechWarrior> lost = pilotOf(514);
+    lost->EscapesThruEjection = 0;
+    lost->Injure(Killing, 1);
+    CHECK_EQ(lost->Status, Dead);
+}
+
+/// <summary>
+/// A match's repairs come out alike on a guest (the scan's combat 6 and 7, missions 3 and 4): a round at a bay gives the
+/// guest's unit the armor and the rounds the host's got, whatever few were missing, and the bay whose last points a round
+/// spends stands there as on the host. Each round made as the host, then its message taken as a guest, from where the
+/// unit and the bay were. Red before: the points told were rounded, so the guest got fewer, and the bay fell.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match's repair bay gives a guest's unit what the host's got, and stands used up")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(17));
+    constexpr std::string_view Port = "29436";
+    const std::shared_ptr<MCMultiPlayer> game = MCTestGuest::HostMatch(Port, "ANN", "REPAIRS", 2);
+    NumLanPlayers = 2;
+    game->InMission = true;
+    const std::shared_ptr<MCTreeBuilding> bay = FindHomeMechBay();
+    REQUIRE(bay != nullptr);
+    const std::shared_ptr<MCMover> mover = GetMoverFromPartId(0x201);
+    REQUIRE(mover != nullptr);
+    game->AddToMoverRoster(mover);
+    REQUIRE(!mover->AmmoTypeTotal.empty());
+    const float whole = bay->GetRefitPoints();
+    const float wholeDamage = bay->GetDamage();
+
+    struct MCState
+    {
+        std::vector<float> Armor;
+        std::vector<int32_t> Ammo;
+        bool operator==(const MCState&) const = default;
+    };
+
+    const auto state = [&mover]
+    {
+        MCState now;
+
+        for (const MCArmorLocation& armor : mover->Armor)
+        {
+            now.Armor.push_back(armor.CurArmor);
+        }
+
+        for (int32_t i = 0; i < mover->NumAmmoTypes(); i++)
+        {
+            now.Ammo.push_back(mover->AmmoTypeTotal[i].CurAmount);
+        }
+
+        return now;
+    };
+
+    // A round of repairs of so many missing rounds (of the type so numbered) and points of armor, the bay with so many
+    // refit points left.
+    const auto round = [&](int32_t type, int32_t missingRounds, float missingArmor, float left)
+    {
+        const MCTest::Scope scope(
+            std::format("{} rounds of type {}, {} armor, {} points left", missingRounds, type, missingArmor, left));
+        const auto damaged = [&]
+        {
+            for (MCArmorLocation& armor : mover->Armor)
+            {
+                armor.CurArmor = static_cast<float>(armor.MaxArmor);
+            }
+
+            mover->Armor[0].CurArmor -= missingArmor;
+
+            for (int32_t i = 0; i < mover->NumAmmoTypes(); i++)
+            {
+                MCAmmoTally& ammo = mover->AmmoTypeTotal[i];
+                ammo.CurAmount = ammo.StartAmount - (i == type ? missingRounds : 0);
+            }
+
+            bay->SetDamage(whole - left + wholeDamage);
+        };
+
+        damaged();
+        game->IsServer = true;
+        game->WeaponHitChunks.clear();
+        bay->RefitBuddy = mover;
+        mover->RefitBuddy = bay;
+        MCTacticalOrder repair;
+        repair.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::GetFixed, 0);
+        repair.Target = bay;
+        constexpr uint8_t Repairing = 3;
+        repair.Stage = Repairing;
+        repair.Time = -RefitTime - 1.0f;
+        repair.Status(*mover->GetPilot());
+        const MCState host = state();
+        CHECK(bay->IsDestroyed() == 0);
+        const std::vector<uint32_t> chunks = game->WeaponHitChunks;
+        REQUIRE_EQ(chunks.size(), size_t{2});
+
+        damaged();
+        game->IsServer = false;
+        std::vector<uint8_t> message(9);
+        message[8] = static_cast<uint8_t>(chunks.size());
+
+        for (const uint32_t chunk : chunks)
+        {
+            const auto bytes = std::bit_cast<std::array<uint8_t, sizeof(chunk)>>(chunk);
+            message.insert(message.end(), bytes.begin(), bytes.end());
+        }
+
+        HandleAppWeaponHitUpdate(game->ServerID, message);
+        CHECK(state() == host);
+        CHECK(bay->IsDestroyed() == 0);
+        game->IsServer = true;
+        return host;
+    };
+
+    constexpr float Plenty = 50.0f;
+    // Enough of each for the points told to have been rounded down, a quarter point's worth and more.
+    constexpr int32_t MostRounds = 120;
+    const int32_t mostArmor = mover->Armor[0].MaxArmor;
+
+    for (int32_t type = 0; type < mover->NumAmmoTypes(); type++)
+    {
+        for (int32_t missing = 1; missing <= std::min(MostRounds, mover->AmmoTypeTotal[type].StartAmount); missing++)
+        {
+            round(type, missing, 0.0f, Plenty);
+            round(type, missing, static_cast<float>(missing % mostArmor), Plenty);
+        }
+    }
+
+    for (int32_t missing = 1; missing <= mostArmor; missing++)
+    {
+        round(0, 0, static_cast<float>(missing), Plenty);
+    }
+
+    // The bay's last points: a whole one, a part of a round.
+    round(0, 0, 8.0f, 0.5f);
+    round(0, 0, 8.0f, 0.25f);
+    bay->SetDamage(wholeDamage);
 }
