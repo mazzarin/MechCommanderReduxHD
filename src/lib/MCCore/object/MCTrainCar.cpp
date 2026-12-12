@@ -592,9 +592,10 @@ auto MCTrainCar::MineCheck() -> void
         return;
     }
 
-    // Each side's mines only go off under the other side.
-    const uint32_t mine = Alignment == -1 || Alignment == 0 ? GameMap().GetInnerSphereMine(tileR, tileC, cellR, cellC)
-                                                            : GameMap().GetClanMine(tileR, tileC, cellR, cellC);
+    // Each side's mines only go off under the other side (the Inner Sphere's under a car of neither).
+    const bool innerSphereMine = Alignment == -1 || Alignment == 0;
+    const uint32_t mine = innerSphereMine ? GameMap().GetInnerSphereMine(tileR, tileC, cellR, cellC)
+                                          : GameMap().GetClanMine(tileR, tileC, cellR, cellC);
 
     if (mine == 0)
     {
@@ -609,7 +610,7 @@ auto MCTrainCar::MineCheck() -> void
     HandleWeaponHit(shot, MultiPlayer() != nullptr ? 1 : 0);
     MCMapTile& tile = GameMap().TileAt(tileR, tileC);
 
-    if (GetAlignment() == -1 || GetAlignment() == 0)
+    if (innerSphereMine)
     {
         tile.Overlay |= 0x1800;
     }
@@ -620,8 +621,9 @@ auto MCTrainCar::MineCheck() -> void
 
     if (MultiPlayer() != nullptr)
     {
-        MultiPlayer()->AddMineChunk(cellR + tileR * 3, cellC + tileC * 3, Alignment == -1 || Alignment != 0 ? 0 : 1, 3,
-                                    2);
+        // OB-289 (fixed): the side of the mine spent above (1: the Clans'). The original sent the other side's for a car
+        // of the Inner Sphere's or of neither, so the other games spent that one and kept the real one live.
+        MultiPlayer()->AddMineChunk(cellR + tileR * 3, cellC + tileC * 3, innerSphereMine ? 0 : 1, 3, 2);
     }
 }
 

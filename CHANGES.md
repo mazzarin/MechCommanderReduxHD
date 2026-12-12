@@ -453,6 +453,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Every guaranteed message a player's game sends in one frame is taken in the next. The original took 40 from each
   player a frame and left the rest to be sent again 1.5 seconds later, so they arrived late, and another burst in that
   time could drop the player from the game (OB-282).
+- A train car that sets off a mine now spends the same mine on the other players' games as on the host's. The original
+  told them the other side's for a car of the Inner Sphere's or of neither side, so their games lost that mine and kept
+  the one that had gone off (OB-289).
+- The mines an artillery strike sets off now go off once on the other players' games, where they did on the host's. In
+  the original each went off twice there, the second time off to the side (OB-290).
 - A host can no longer make the other players' games quit by announcing more players than a session holds: the extra
   player is left out.
 - The host turns away floods of connections, drops connections that never join, and answers only so many LAN searches

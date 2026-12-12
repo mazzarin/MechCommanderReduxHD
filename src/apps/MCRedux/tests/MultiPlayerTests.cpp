@@ -4,6 +4,7 @@
 #include "fakes/MCLoopbackTransport.h"
 #include "fixtures/MCTinyMap.h"
 #include "TestGame.h"
+#include "ai/MCMoveGeometry.h"
 #include "ai/MCRefit.h"
 #include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
@@ -34,8 +35,10 @@
 #include "network/MCMultiPlayerHandlers.h"
 #include "network/MCWideMoverMessages.h"
 #include "network/MCWideTurretMessages.h"
+#include "object/MCArtillery.h"
 #include "object/MCArtilleryChunk.h"
 #include "object/MCBrainParameters.h"
+#include "object/MCCollisionSystem.h"
 #include "object/MCCommander.h"
 #include "object/MCForces.h"
 #include "object/MCBattleMech.h"
@@ -51,6 +54,7 @@
 #include "object/MCObjectSystem.h"
 #include "object/MCObjectTypeManager.h"
 #include "object/MCStatusChunk.h"
+#include "object/MCTrainCar.h"
 #include "object/MCTurret.h"
 #include "object/MCTurretType.h"
 #include "object/MCWeaponFireChunk.h"
@@ -5148,4 +5152,260 @@ TEST_CASE("network: two rematch players of one name each have their own choice")
     MCRematch::Heard(FirstId, std::to_underlying(MCRematch::MCChoice::Done));
     CHECK(MCRematch::Players()[1].Choice == MCRematch::MCChoice::Rematch);
     MCRematch::Forget();
+}
+
+namespace
+{
+    /// <summary>A map tile's mine bits, the Inner Sphere's and the Clans', and each side's when its mine is spent.</summary>
+    constexpr uint32_t MineBits = 0x7800;
+    constexpr uint32_t InnerSphereSpent = 0x1800;
+    constexpr uint32_t ClanSpent = 0x6000;
+    /// <summary>A live mine of each side on one tile.</summary>
+    constexpr uint32_t BothLive = 0x5000;
+
+    /// <summary>
+    /// A two-player game without a session in the booted mission: the host's until <see cref="MCMultiPlayer::IsServer"/>
+    /// says otherwise, so one map is the host's, then a guest's.
+    /// </summary>
+    struct MineGame
+    {
+        MineGame()
+        {
+            Game->IsServer = true;
+            Game->InMission = true;
+            NumLanPlayers = 2;
+            MCGameContext::Current().SetMultiPlayer(Game);
+        }
+
+        ~MineGame()
+        {
+            NumLanPlayers = 1;
+            MCGameContext::Current().SetMultiPlayer(nullptr);
+        }
+
+        MineGame(const MineGame&) = delete;
+        MineGame& operator=(const MineGame&) = delete;
+
+        /// <summary>The mine chunks this game has queued for the others, taken off the queue with all else in it.</summary>
+        std::vector<uint32_t> TakeMines() const
+        {
+            std::vector<uint32_t> mines = std::exchange(Game->WorldStateChunks, {});
+            std::erase_if(mines,
+                          [](uint32_t data)
+                          {
+                              MCWorldStateChunk chunk;
+                              chunk.Data = data;
+                              return !chunk.Unpack() || chunk.Type != MCWorldStateChunk::Mine;
+                          });
+            return mines;
+        }
+
+        std::shared_ptr<MCMultiPlayer> Game = std::make_shared<MCMultiPlayer>();
+    };
+
+    /// <summary>The host's world-state update of <paramref name="chunks"/> arrives.</summary>
+    void ReceiveWorldState(const std::vector<uint32_t>& chunks)
+    {
+        std::vector<uint8_t> world =
+            Message(MCMPMessageType::WorldStateUpdate, {0, 0, 0, 0, 0, 0, static_cast<uint8_t>(chunks.size()), 0});
+
+        for (const uint32_t chunk : chunks)
+        {
+            PutWord(world, chunk);
+        }
+
+        HandleAppWorldStateUpdate(1, world);
+    }
+
+    /// <summary>Sets the mine bits of <paramref name="tile"/> to <paramref name="bits"/>.</summary>
+    void SetMines(MCMapTile& tile, uint32_t bits)
+    {
+        tile.Overlay = (tile.Overlay & ~MineBits) | bits;
+    }
+
+    /// <summary>Where each mine's blast that <paramref name="act"/> sets off stands, in the order they go off.</summary>
+    template <class Act> std::vector<MCVector3D> MineBlastsOf(Act&& act)
+    {
+        const auto blasts = []
+        {
+            std::vector<std::shared_ptr<MCBaseObject>> found;
+
+            for (const std::shared_ptr<MCBaseObject>& object : ObjectList()->DefaultList())
+            {
+                if (object->ObjectClass == MCObjectClass::Explosion &&
+                    static_cast<MCGameObject&>(*object).GetObjectType()->ObjTypeNum == MineExplosion)
+                {
+                    found.push_back(object);
+                }
+            }
+
+            return found;
+        };
+
+        const std::vector<std::shared_ptr<MCBaseObject>> before = blasts();
+        act();
+        std::vector<MCVector3D> places;
+
+        for (const std::shared_ptr<MCBaseObject>& blast : blasts())
+        {
+            if (!std::ranges::contains(before, blast))
+            {
+                places.push_back(static_cast<MCGameObject&>(*blast).GetPosition());
+            }
+        }
+
+        return places;
+    }
+}
+
+/// <summary>
+/// A train car over a mine spends the same side's mine on a guest's game as on the host's, whichever side the car is
+/// on, with one blast in the car's cell (OB-289). The original sent the other side's for a car of the Inner Sphere's or
+/// of no side, so a guest's game spent that one and kept the real one live. 2-5's lead car, over a tile with a live
+/// mine of each side.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a train car over a mine spends the same side's mine on a guest's game as on the host's (OB-289)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // 2-5, the campaign's eleventh game segment.
+    constexpr int32_t TrainsSegment = 11;
+    REQUIRE(MCTestGame::StartMission(TrainsSegment));
+    int32_t tileR = 0;
+    int32_t tileC = 0;
+    const auto car = std::static_pointer_cast<MCTrainCar>(ObjectList()->FindIf(
+        [&tileR, &tileC](MCBaseObject& object)
+        {
+            if (object.ObjectClass != MCObjectClass::TrainCar)
+            {
+                return false;
+            }
+
+            int32_t cellR = 0;
+            int32_t cellC = 0;
+            MCScenarioMap::WorldToMapPos(static_cast<MCGameObject&>(object).GetPosition(), tileR, tileC, cellR, cellC);
+            return GameMap().OnMap(tileR, tileC);
+        }));
+    REQUIRE(car != nullptr);
+    // The tile's middle cell: one a laid mine covers (MineLayout).
+    MCVector3D middle = MapTileCellToWorldPos(tileR, tileC, 1, 1);
+    car->SetPosition(middle);
+    MCMapTile& tile = GameMap().TileAt(tileR, tileC);
+    const MineGame match;
+
+    // The side of the mine that goes off under a car of each alignment: the other side's, the Inner Sphere's for none.
+    for (const auto& [alignment, spent] :
+         {std::pair(-1, InnerSphereSpent), std::pair(0, InnerSphereSpent), std::pair(1, ClanSpent)})
+    {
+        MCTest::Scope entry(std::format("alignment {}", alignment));
+        car->SetAlignment(alignment);
+        match.Game->IsServer = true;
+        SetMines(tile, BothLive);
+        car->MineCheck();
+        CHECK_EQ(tile.Overlay & MineBits, BothLive | spent);
+        const std::vector<uint32_t> sent = match.TakeMines();
+        REQUIRE_EQ(sent.size(), 1u);
+
+        match.Game->IsServer = false;
+        SetMines(tile, BothLive);
+        const std::vector<MCVector3D> blasts = MineBlastsOf([&sent] { ReceiveWorldState(sent); });
+        CHECK_EQ(tile.Overlay & MineBits, BothLive | spent);
+        REQUIRE_EQ(blasts.size(), 1u);
+        CHECK(MCTestGame::CellAt(blasts.front()) == MCTestGame::CellAt(middle));
+    }
+}
+
+/// <summary>
+/// A strike sets off the mines around it once on a guest's game, when the host's word of them comes and where the
+/// host's went off, whether the guest's own copy of the strike lands before that word or after it (OB-290). The
+/// original's guest set them off itself and then again at the host's word, at the tile's corner rather than its middle.
+/// Mission 1-1, a small strike on a tile with a live mine of each side; single player's and the host's go off as ever.
+/// </summary>
+TEST_CASE_ISOLATED("game: a strike's mines go off once on a guest's game, at the host's word and place (OB-290)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t SmallStrike = 0;
+    constexpr int32_t NominalTime = -1;
+    constexpr int32_t Commander = 0;
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCCommander> commander = CommanderById(Commander);
+    REQUIRE(commander != nullptr);
+    const int32_t tileR = GameMap().Height / 2;
+    const int32_t tileC = GameMap().Width / 2;
+    MCMapTile& tile = GameMap().TileAt(tileR, tileC);
+    const MCVector3D target = MapTileCellToWorldPos(tileR, tileC, 1, 1);
+
+    // No mine in the tiles round it but the test's own.
+    for (int32_t row = tileR - 1; row <= tileR + 1; row++)
+    {
+        for (int32_t col = tileC - 1; col <= tileC + 1; col++)
+        {
+            SetMines(GameMap().TileAt(row, col), 0);
+        }
+    }
+
+    // A strike called on this game lands, and the frame's collisions are checked as the mission checks them.
+    const auto land = [&commander, &target]
+    {
+        commander->SetNumSmallStrikes(1);
+        CallArtillery(Commander, SmallStrike, target, NominalTime, 0);
+        std::shared_ptr<MCArtillery> strike;
+
+        for (const std::shared_ptr<MCBaseObject>& object : ObjectList()->DefaultList())
+        {
+            if (object->ObjectClass == MCObjectClass::Artillery)
+            {
+                strike = std::static_pointer_cast<MCArtillery>(object);
+            }
+        }
+
+        REQUIRE(strike != nullptr);
+        strike->SetJustCreated();
+        strike->TimeToImpact = 0.0f;
+        strike->Update();
+        REQUIRE(strike->HasImpacted);
+        CollisionSystem().CheckObjects();
+        REQUIRE(ObjectList()->Remove(*strike));
+    };
+
+    SetMines(tile, BothLive);
+    const std::vector<MCVector3D> single = MineBlastsOf(land);
+    CHECK_EQ(tile.Overlay & MineBits, MineBits);
+    REQUIRE_EQ(single.size(), 2u);
+
+    const MineGame match;
+    SetMines(tile, BothLive);
+    const std::vector<MCVector3D> hosts = MineBlastsOf(land);
+    CHECK_EQ(tile.Overlay & MineBits, MineBits);
+    REQUIRE_EQ(hosts.size(), single.size());
+    const std::vector<uint32_t> sent = match.TakeMines();
+    REQUIRE_EQ(sent.size(), hosts.size());
+
+    // A guest's own strike lands first: nothing until the host's word, and nothing queued of its own.
+    match.Game->IsServer = false;
+    SetMines(tile, BothLive);
+    CHECK_EQ(MineBlastsOf(land).size(), 0u);
+    CHECK_EQ(tile.Overlay & MineBits, BothLive);
+    CHECK_EQ(match.TakeMines().size(), 0u);
+    const std::vector<MCVector3D> guests = MineBlastsOf([&sent] { ReceiveWorldState(sent); });
+    CHECK_EQ(tile.Overlay & MineBits, MineBits);
+    REQUIRE_EQ(guests.size(), hosts.size());
+
+    for (size_t i = 0; i < guests.size(); i++)
+    {
+        MCTest::Scope entry(std::format("blast {}", i));
+        CHECK(MCTestGame::CellAt(guests[i]) == MCTestGame::CellAt(hosts[i]));
+    }
+
+    // The host's word first: the guest's own strike, landing after, finds them spent.
+    CHECK_EQ(MineBlastsOf(land).size(), 0u);
+    CHECK_EQ(tile.Overlay & MineBits, MineBits);
 }

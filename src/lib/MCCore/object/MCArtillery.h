@@ -62,8 +62,8 @@ public:
     /// <summary>Selected by the mouse-over event (0x1c), deselected by 0x1d.</summary>
     int32_t HandleEvent(MCObjectEvent& event) override;
     /// <summary>
-    /// After impact: sets off the mines in the 3x3 map tiles around the strike and runs collision checks with the
-    /// terrain objects of the 3x3 terrain blocks around it.
+    /// After impact: sets off the mines in the 3x3 map tiles around the strike (not on a guest's game, whose go off at
+    /// the host's word) and runs collision checks with the terrain objects of the 3x3 terrain blocks around it.
     /// </summary>
     void HandleStaticCollision() override;
     /// <summary>Projects the strike to the screen; true when its sprite is inside the main camera.</summary>
