@@ -4,11 +4,11 @@
 // inventory blocks), in one place both the 1998 purchase screen's blocks and the remade PURCHASING
 // (logistics/MCPurchasing) call: what a thing costs and pays back, how many may be bought, why one can't be, and the
 // purchases and sales themselves (the force's lists, the store's stock and the resource points changed as the
-// original's confirmed dialogs did); which parts the store lists, and a part's texts. The sounds, the words and the
-// screens' rows are the caller's.
+// original's confirmed dialogs did); which parts the store lists, and a part's texts. What sells, and for how much,
+// is decided here alone: both screens and a co-op host's orders ask Offer and sell through Sell. The sounds, the words
+// and a purchase's rows are the caller's.
 
-class MCLogMech;
-class MCLogVehicle;
+class MCLogPart;
 class MCLogWarrior;
 class MCPurMech;
 class MCPurPilotData;
@@ -30,8 +30,11 @@ namespace MCStore
         SoldOut,
         /// <summary>The mission requires the unit: the original never offers its sale.</summary>
         Required,
-        /// <summary>Port-only: the unit is in the force; only a spare sells (the original's inventory alone sold).</summary>
-        InForce
+        /// <summary>
+        /// Port-only: not among the spares (a unit in the force, a MechWarrior aboard, a part fitted), or not the
+        /// player's: only a spare sells (the original's inventory alone sold).
+        /// </summary>
+        NotSpare
     };
 
     /// <summary>The store lists the parts whose sort order (their place in <c>objsort.rsp</c>) is under this.</summary>
@@ -105,17 +108,32 @@ namespace MCStore
     /// <summary>Why <paramref name="purVehicle"/> can't be bought, without the unit limit's warning.</summary>
     MCRefusal WhyNotBuy(const MCPurVehicle& purVehicle);
 
-    /// <summary>What <paramref name="mech"/> sells for (its value worked out again first, as the original's offer did).</summary>
-    int32_t SalePrice(MCLogMech& mech);
+    /// <summary>
+    /// Port-only: what the store gives for a thing of the player's (<see cref="Offer"/>), or why it doesn't sell.
+    /// </summary>
+    struct MCSale
+    {
+        /// <summary>Why it doesn't sell.</summary>
+        MCRefusal Why = MCRefusal::None;
+        /// <summary>The resource points each pays back; 0 when it doesn't sell.</summary>
+        int32_t Each = 0;
+        /// <summary>How many sell in one deal; 0 when it doesn't sell.</summary>
+        int32_t Most = 0;
 
-    /// <summary>What <paramref name="warrior"/>'s dismissal pays back (their rank's cost).</summary>
-    int32_t SalePrice(const MCLogWarrior& warrior);
+        /// <summary>Whether it sells.</summary>
+        explicit operator bool() const { return Why == MCRefusal::None; }
+    };
 
-    /// <summary>What a spare <paramref name="part"/> sells for.</summary>
-    int32_t SalePrice(const MCLogInventoryItem& part);
-
-    /// <summary>What <paramref name="vehicle"/> sells for.</summary>
-    int32_t SalePrice(const MCLogVehicle& vehicle);
+    /// <summary>
+    /// Port-only: what a sale of <paramref name="unit"/> gives now, the one rule both menu styles' PURCHASING and a co-op
+    /// host's orders ask: a spare 'Mech or vehicle the mission doesn't need (a 'Mech's value worked out again first, as
+    /// the original's offer did).
+    /// </summary>
+    MCSale Offer(MCLogPart& unit);
+    /// <summary>What dismissing <paramref name="warrior"/> pays back (their rank's cost): a spare MechWarrior's.</summary>
+    MCSale Offer(const MCLogWarrior& warrior);
+    /// <summary>What a spare <paramref name="part"/> sells for, and how many there are.</summary>
+    MCSale Offer(const MCLogInventoryItem& part);
 
     /// <summary>
     /// Buys <paramref name="quantity"/> of <paramref name="purMech"/>'s shown variant at <paramref name="each"/>: they
@@ -153,25 +171,21 @@ namespace MCStore
     void BuyVehicles(MCPurVehicle& purVehicle, int32_t quantity, int32_t each);
 
     /// <summary>
-    /// Sells <paramref name="sold"/> for <paramref name="price"/>: its undamaged weapons and equipment go to the spare
-    /// parts, the mech leaves the player's lists (a force mech the force first, as the 'MECH BAY takes it out: out of
-    /// the drop, its pilot freed) and the resource points take the price.
+    /// Sells <paramref name="unit"/> at its <see cref="Offer"/>, asked again here (it may have changed since a screen
+    /// showed it): it leaves the player's spares, a 'Mech's undamaged weapons and equipment going to the spare parts, the
+    /// INVENTORY's rows are numbered again and the resource points take the price.
     /// </summary>
-    void SellMech(MCLogMech& sold, int32_t price);
+    /// <returns>Why it wasn't sold, nothing changed; <see cref="MCRefusal::None"/> when it was.</returns>
+    [[nodiscard]] MCRefusal Sell(MCLogPart& unit);
 
     /// <summary>
-    /// Dismisses <paramref name="warrior"/> for <paramref name="price"/>: sold back to the store's list, out of the
-    /// player's MechWarriors, the resource points taking the price. The caller says the pilot's line.
+    /// Dismisses <paramref name="warrior"/> at their <see cref="Offer"/>: sold back to the store's list, out of the
+    /// player's MechWarriors. The caller says the pilot's line.
     /// </summary>
-    void FirePilot(MCLogWarrior& warrior, int32_t price);
+    /// <returns>As the unit's.</returns>
+    [[nodiscard]] MCRefusal Sell(MCLogWarrior& warrior);
 
-    /// <summary>Sells <paramref name="quantity"/> of the spare <paramref name="sold"/> at <paramref name="each"/>.</summary>
-    /// <returns>Whether none are left (the inventory is listed again).</returns>
-    bool SellParts(MCLogInventoryItem& sold, int32_t quantity, int32_t each);
-
-    /// <summary>
-    /// Sells <paramref name="sold"/> for <paramref name="price"/>: it leaves the player's lists (a force vehicle the force
-    /// first, as the 'MECH BAY takes it out of the drop).
-    /// </summary>
-    void SellVehicle(MCLogVehicle& sold, int32_t price);
+    /// <summary>Sells <paramref name="quantity"/> of the spare <paramref name="part"/> at its <see cref="Offer"/>.</summary>
+    /// <returns>As the unit's; <see cref="MCRefusal::SoldOut"/> when there aren't that many.</returns>
+    [[nodiscard]] MCRefusal Sell(MCLogInventoryItem& part, int32_t quantity);
 }

@@ -2552,7 +2552,7 @@ namespace
         MCInventoryList& spares = *GlobalLog()->ComponentInventory;
         const std::shared_ptr<MCLogInventoryItem> spare = spares.GetItemInfo(spares.GetIndexFromMasterID(masterID));
         REQUIRE(spare != nullptr);
-        const int32_t salePrice = MCStore::SalePrice(*spare);
+        const int32_t salePrice = MCStore::Offer(*spare).Each;
         give(MCCoopOrders::SellParts(masterID, 1), MCCoopAnswer::Done);
         const int32_t afterParts = points - 2 * each + salePrice;
         CHECK_EQ(ResourcePoints, afterParts);
@@ -2581,7 +2581,7 @@ namespace
         const std::vector<std::shared_ptr<MCLogMech>>& spareMechs = GlobalLog()->MechList->Mechs;
         const auto sold = std::ranges::find(spareMechs, std::string("Commando W"), &MCLogMech::FileName);
         REQUIRE(sold != spareMechs.end());
-        const int32_t mechPrice = MCStore::SalePrice(**sold);
+        const int32_t mechPrice = MCStore::Offer(**sold).Each;
         give(MCCoopOrders::SellMech(static_cast<int16_t>(sold - spareMechs.begin())), MCCoopAnswer::Done);
         CHECK_EQ(CoopSeatText(), std::format("force ; pilots HAWK, HUNTER; points {}", afterParts + mechPrice));
         CHECK(GlobalLog()->MechList->Mechs.empty());
@@ -4941,7 +4941,7 @@ namespace
         CHECK(tabs.StoreGoods()[StorePartRow(masterID)].Why.empty());
         const std::shared_ptr<MCLogInventoryItem> spare = SparePart(masterID);
         REQUIRE(spare != nullptr);
-        const int32_t salePrice = MCStore::SalePrice(*spare);
+        const int32_t salePrice = MCStore::Offer(*spare).Each;
         Ordered("a part sold", [&] { Deal(tabs, MCPlace::Stock, StockRow(tabs, partName)); });
         CHECK_EQ(ResourcePoints, points - copies * each + salePrice);
 

@@ -147,6 +147,20 @@ namespace
         return MCCoopAnswer::Done;
     }
 
+    /// <summary>A sale's answer: the store's own (<paramref name="why"/>; MCStore::Sell).</summary>
+    MCCoopAnswer SaleAnswer(MCStore::MCRefusal why)
+    {
+        switch (why)
+        {
+            case MCStore::MCRefusal::None:
+                return MCCoopAnswer::Done;
+            case MCStore::MCRefusal::NotSpare:
+                return MCCoopAnswer::NotThere;
+            default:
+                return MCCoopAnswer::Refused;
+        }
+    }
+
     /// <summary>The spare 'Mech <paramref name="order"/> sells.</summary>
     MCCoopAnswer DoSellMech(MCLogistics& logistics, const MCCoopOrder& order)
     {
@@ -157,16 +171,7 @@ namespace
             return MCCoopAnswer::NotThere;
         }
 
-        // As 1998's INVENTORY rows alone sold: a stored unit the mission doesn't need.
-        if (mech->Required)
-        {
-            return MCCoopAnswer::Refused;
-        }
-
-        MCStore::SellMech(*mech, MCStore::SalePrice(*mech));
-        logistics.ReIndexInventory();
-        logistics.NumberMechs();
-        return MCCoopAnswer::Done;
+        return SaleAnswer(MCStore::Sell(*mech));
     }
 
     /// <summary>The spare vehicle <paramref name="order"/> sells.</summary>
@@ -179,14 +184,7 @@ namespace
             return MCCoopAnswer::NotThere;
         }
 
-        if (vehicle->Required)
-        {
-            return MCCoopAnswer::Refused;
-        }
-
-        MCStore::SellVehicle(*vehicle, MCStore::SalePrice(*vehicle));
-        logistics.NumberVehicles();
-        return MCCoopAnswer::Done;
+        return SaleAnswer(MCStore::Sell(*vehicle));
     }
 
     /// <summary>The spare parts <paramref name="order"/> sells.</summary>
@@ -199,17 +197,7 @@ namespace
             return MCCoopAnswer::NotThere;
         }
 
-        if (spare->Count < order.Count)
-        {
-            return MCCoopAnswer::Refused;
-        }
-
-        if (MCStore::SellParts(*spare, order.Count, MCStore::SalePrice(*spare)))
-        {
-            logistics.ReIndexInventory();
-        }
-
-        return MCCoopAnswer::Done;
+        return SaleAnswer(MCStore::Sell(*spare, order.Count));
     }
 
     /// <summary>The spare MechWarrior <paramref name="order"/> dismisses.</summary>
@@ -217,17 +205,12 @@ namespace
     {
         const std::shared_ptr<MCLogWarrior> warrior = At(logistics.WarriorList->Warriors, order.Index);
 
-        if (warrior == nullptr || warrior->Callsign != order.Name || warrior->Assigned)
+        if (warrior == nullptr || warrior->Callsign != order.Name)
         {
             return MCCoopAnswer::NotThere;
         }
 
-        // 1998's sale took the MechWarrior up (assigning it) before the dialog.
-        const int32_t price = MCStore::SalePrice(*warrior);
-        MCMechBay::Assign(*warrior);
-        MCStore::FirePilot(*warrior, price);
-        logistics.NumberPilots();
-        return MCCoopAnswer::Done;
+        return SaleAnswer(MCStore::Sell(*warrior));
     }
 
     /// <summary>The spare unit <paramref name="order"/> puts in the force.</summary>

@@ -77,7 +77,7 @@ public:
 namespace MCClassicParts
 {
     /// <summary>A unit's part type when it's a 'Mech (MCLogPart::PartType).</summary>
-    inline constexpr int32_t MechPartType = 1;
+    inline constexpr int32_t MechPartType = MCLogPart::MechPart;
     using MCClassicTokens::MCZone;
 
     /// <summary>The mouse's events as the campaign page passes them on (MCCampaignClassic::OnMouse), and its buttons.</summary>

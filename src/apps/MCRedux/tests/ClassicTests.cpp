@@ -18,10 +18,14 @@
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCMechBay.h"
 #include "logistics/MCLogChat.h"
+#include "logistics/MCLogisticsTabs.h"
 #include "logistics/MCMainMenuModel.h"
+#include "logistics/MCPurMechList.h"
+#include "logistics/MCPurVehicleList.h"
 #include "logistics/MCRoomClassic.h"
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCSaves.h"
+#include "logistics/MCStore.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCGamePaths.h"
 #include "main/MCInventoryList.h"
@@ -29,9 +33,12 @@
 #include "main/MCLogMechList.h"
 #include "main/MCLogVehicle.h"
 #include "main/MCLogVehicleList.h"
+#include "main/MCLogWarrior.h"
+#include "main/MCLogWarriorList.h"
 #include "main/MCLogistics.h"
 #include "network/MCGameDataHash.h"
 #include "network/MCMultiPlayer.h"
+#include "object/MCMasterComponent.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
 #include "platform/MCUtf8Path.h"
@@ -477,6 +484,25 @@ namespace
     void DragToInventory()
     {
         StageDrag(300, 80, 100, 200, LogisticsDragFrames);
+    }
+
+    /// <summary>The INVENTORY's first row, a place over the store, and the sale dialog's accept, on the stage.</summary>
+    constexpr int32_t FirstRowX = MCClassicTokens::InventoryList::Left + MCClassicTokens::InventoryList::RowWidth / 2;
+    constexpr int32_t FirstRowY = MCClassicTokens::InventoryList::Top + MCClassicTokens::InventoryList::RowHeight / 2;
+    constexpr int32_t StoreDropX = 300;
+    constexpr int32_t StoreDropY = 80;
+    constexpr int32_t AcceptX = 316;
+    constexpr int32_t AcceptY = 299;
+
+    /// <summary>A sale's step settled: its frames run, and any slide between pages over.</summary>
+    void SettleSales()
+    {
+        for (int32_t frame = 0; frame < LogisticsSettleFrames; frame++)
+        {
+            MCTestGame::RunFrame(Frame);
+        }
+
+        RunFramesFor(MostSlideWaitMs, [] { return !Sliding(); });
     }
 }
 
@@ -957,6 +983,326 @@ TEST_CASE_ISOLATED("game: CLASSIC's PURCHASING doesn't sell a vehicle the missio
     offerBack();
     CHECK(!std::ranges::contains(logistics->VehicleList->Vehicles, vehicle));
     CHECK(ResourcePoints > points);
+}
+
+namespace
+{
+    using MCSaleKind = MCLogisticsTabs::MCKind;
+
+    /// <summary>One thing of the player's, as the sales' table tries it: one of these.</summary>
+    struct MCSaleThing
+    {
+        std::shared_ptr<MCLogPart> Unit;
+        std::shared_ptr<MCLogWarrior> Warrior;
+        std::shared_ptr<MCLogInventoryItem> Part;
+    };
+
+    /// <summary>A way to sell: the thing offered, then the offer taken; each a screen's, or a co-op guest's order.</summary>
+    struct MCSaleWay
+    {
+        std::function<void(MCSaleKind kind, const MCSaleThing& thing)> Offer;
+        std::function<void()> Take;
+    };
+
+    /// <summary>What changes before a sale's offer, or between it and its taking.</summary>
+    enum class MCSaleChange : uint8_t
+    {
+        None,
+        /// <summary>The mission needs the unit (the APC from 1-3 on).</summary>
+        Required,
+        /// <summary>The unit joined the force; the MechWarrior was taken up by the 'MECH BAY; the part's copies went.</summary>
+        NotSpare,
+    };
+
+    /// <summary>A row of the sales' table: what is tried, and whether it sells.</summary>
+    struct MCSaleCase
+    {
+        std::string_view Name;
+        MCSaleKind Kind;
+        MCSaleChange Before;
+        MCSaleChange After;
+        bool Sells;
+    };
+
+    constexpr std::array SaleCases = {
+        MCSaleCase{"a spare 'Mech", MCSaleKind::Mechs, MCSaleChange::None, MCSaleChange::None, true},
+        MCSaleCase{"a 'Mech the mission needs", MCSaleKind::Mechs, MCSaleChange::Required, MCSaleChange::None, false},
+        MCSaleCase{"a 'Mech needed once offered", MCSaleKind::Mechs, MCSaleChange::None, MCSaleChange::Required, false},
+        MCSaleCase{"a 'Mech in the force once offered", MCSaleKind::Mechs, MCSaleChange::None, MCSaleChange::NotSpare,
+                   false},
+        MCSaleCase{"a spare vehicle", MCSaleKind::Vehicles, MCSaleChange::None, MCSaleChange::None, true},
+        MCSaleCase{"a vehicle the mission needs (an APC from 1-3 on)", MCSaleKind::Vehicles, MCSaleChange::Required,
+                   MCSaleChange::None, false},
+        MCSaleCase{"a vehicle needed once offered", MCSaleKind::Vehicles, MCSaleChange::None, MCSaleChange::Required,
+                   false},
+        MCSaleCase{"a vehicle in the force once offered", MCSaleKind::Vehicles, MCSaleChange::None,
+                   MCSaleChange::NotSpare, false},
+        MCSaleCase{"a spare MechWarrior", MCSaleKind::MechWarriors, MCSaleChange::None, MCSaleChange::None, true},
+        MCSaleCase{"a MechWarrior aboard once offered", MCSaleKind::MechWarriors, MCSaleChange::None,
+                   MCSaleChange::NotSpare, false},
+        MCSaleCase{"a spare part", MCSaleKind::Components, MCSaleChange::None, MCSaleChange::None, true},
+        MCSaleCase{"a part gone once offered", MCSaleKind::Components, MCSaleChange::None, MCSaleChange::NotSpare,
+                   false},
+    };
+
+    /// <summary>The spare part the table sells, and how many of it there are.</summary>
+    constexpr int32_t SaleCopies = 2;
+
+    /// <summary>The one spare of <paramref name="kind"/>: every other spare of its kind gone, so it is its list's first row.</summary>
+    MCSaleThing OneSpare(MCSaleKind kind)
+    {
+        MCLogistics& logistics = *GlobalLog();
+        MCSaleThing thing;
+
+        switch (kind)
+        {
+            case MCSaleKind::Mechs:
+            {
+                logistics.MechList->Mechs.clear();
+                MCStore::BuyMechs(*logistics.PurMechList->Mechs.front(), 1, 0);
+                thing.Unit = logistics.MechList->Mechs.front();
+                logistics.NumberMechs();
+                break;
+            }
+            case MCSaleKind::Vehicles:
+            {
+                REQUIRE(!logistics.PurVehicleList->Vehicles.empty());
+                logistics.VehicleList->Vehicles.clear();
+                MCStore::BuyVehicles(*logistics.PurVehicleList->Vehicles.front(), 1, 0);
+                thing.Unit = logistics.VehicleList->Vehicles.front();
+                logistics.NumberVehicles();
+                break;
+            }
+            case MCSaleKind::MechWarriors:
+            {
+                REQUIRE(!logistics.WarriorList->Warriors.empty());
+                thing.Warrior = logistics.WarriorList->Warriors.front();
+                break;
+            }
+            case MCSaleKind::Components:
+            {
+                const std::vector<std::shared_ptr<MCLogInventoryItem>>& spares = logistics.ComponentInventory->Items;
+                REQUIRE(!spares.empty());
+
+                for (const std::shared_ptr<MCLogInventoryItem>& spare : spares)
+                {
+                    spare->Count = 0;
+                }
+
+                thing.Part = spares.front();
+                thing.Part->Count = SaleCopies;
+                logistics.ReIndexInventory();
+                break;
+            }
+        }
+
+        return thing;
+    }
+
+    /// <summary>The campaign's price for <paramref name="thing"/>: half its worth, from its own figures.</summary>
+    int32_t HalfWorth(const MCSaleThing& thing)
+    {
+        if (thing.Warrior != nullptr)
+        {
+            return GlobalLog()->PilotCosts[thing.Warrior->Rank] / 2;
+        }
+
+        if (thing.Part != nullptr)
+        {
+            return MasterComponentList[thing.Part->MasterID].ResourcePoints / 2;
+        }
+
+        if (thing.Unit->PartType != MCLogPart::MechPart)
+        {
+            return static_cast<const MCLogVehicle&>(*thing.Unit).VehicleResourcePoints / 2;
+        }
+
+        auto& mech = static_cast<MCLogMech&>(*thing.Unit);
+        mech.CalcMechCost(false);
+        return mech.ResourcePoints / 2;
+    }
+
+    void Change(MCSaleChange change, const MCSaleThing& thing)
+    {
+        if (change == MCSaleChange::Required)
+        {
+            thing.Unit->Required = true;
+        }
+        else if (change == MCSaleChange::NotSpare && thing.Warrior != nullptr)
+        {
+            MCMechBay::Assign(*thing.Warrior);
+        }
+        else if (change == MCSaleChange::NotSpare && thing.Part != nullptr)
+        {
+            thing.Part->Count = 0;
+        }
+        else if (change == MCSaleChange::NotSpare && thing.Unit->PartType == MCLogPart::MechPart)
+        {
+            MCMechBay::JoinForce(static_cast<MCLogMech&>(*thing.Unit));
+        }
+        else if (change == MCSaleChange::NotSpare)
+        {
+            MCMechBay::JoinForce(static_cast<MCLogVehicle&>(*thing.Unit));
+        }
+    }
+
+    /// <summary>The player's copies of <paramref name="thing"/>, in the spares or the force.</summary>
+    int32_t Held(const MCSaleThing& thing)
+    {
+        const MCLogistics& logistics = *GlobalLog();
+
+        if (thing.Part != nullptr)
+        {
+            return thing.Part->Count;
+        }
+
+        if (thing.Warrior != nullptr)
+        {
+            return static_cast<int32_t>(std::ranges::count(logistics.WarriorList->Warriors, thing.Warrior) +
+                                        std::ranges::count(logistics.AssignedWarriorList->Warriors, thing.Warrior));
+        }
+
+        return static_cast<int32_t>(std::ranges::count(logistics.MechList->Mechs, thing.Unit) +
+                                    std::ranges::count(logistics.ForceMechList->Mechs, thing.Unit) +
+                                    std::ranges::count(logistics.VehicleList->Vehicles, thing.Unit) +
+                                    std::ranges::count(logistics.ForceVehicleList->Vehicles, thing.Unit));
+    }
+
+    /// <summary>
+    /// The sales' table (<see cref="SaleCases"/>) through <paramref name="way"/>: what sells pays half its worth and is
+    /// the player's no more; what doesn't pays nothing and stays.
+    /// </summary>
+    void CheckSales(const MCSaleWay& way)
+    {
+        MCTestGame::StockStore(StockEach);
+
+        for (const MCSaleCase& tried : SaleCases)
+        {
+            MCTest::Scope scope{std::string(tried.Name)};
+            const MCSaleThing thing = OneSpare(tried.Kind);
+            const int32_t price = HalfWorth(thing);
+            CHECK(price > 0);
+            Change(tried.Before, thing);
+            way.Offer(tried.Kind, thing);
+            Change(tried.After, thing);
+            const int32_t points = ResourcePoints;
+            const int32_t held = Held(thing);
+            way.Take();
+            CHECK_EQ(ResourcePoints - points, tried.Sells ? price : 0);
+            CHECK_EQ(held - Held(thing), tried.Sells ? 1 : 0);
+        }
+    }
+
+    /// <summary>The game at a new campaign's PURCHASING in <paramref name="style"/>.</summary>
+    void StartSales(MCInterfaceStyle style, std::optional<MCTestGame::PinnedSaves>& saves)
+    {
+        MCTestGame::BootOptions.MenusStyle = style;
+        REQUIRE(MCTestGame::StartLogistics([&saves] { saves.emplace(); }));
+        SettleSales();
+        NewCampaign();
+        SettleSales();
+        ShowPage(MCCampaignScreen::MCTab::Purchasing);
+        SettleSales();
+    }
+}
+
+/// <summary>
+/// The release 16 review: what sells is one rule (MCStore::Offer, MCStore::Sell). CLASSIC's PURCHASING through the sales'
+/// table: each thing's INVENTORY row dragged onto the store, then the dialog's accept, where one opened.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's PURCHASING sells by the sales' one table")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> saves;
+    StartSales(MCInterfaceStyle::Classic, saves);
+    CheckSales({.Offer =
+                    [](MCSaleKind kind, const MCSaleThing&)
+                {
+                    using MCTab = MCClassicInventory::MCTab;
+                    ShowInventory(kind == MCSaleKind::Mechs          ? MCTab::Mechs
+                                  : kind == MCSaleKind::Vehicles     ? MCTab::Vehicles
+                                  : kind == MCSaleKind::MechWarriors ? MCTab::Pilots
+                                                                     : MCTab::Components);
+                    SettleSales();
+                    StageDrag(FirstRowX, FirstRowY, StoreDropX, StoreDropY, LogisticsDragFrames);
+                    SettleSales();
+                },
+                .Take =
+                    []
+                {
+                    StageClick(AcceptX, AcceptY, true);
+                    SettleSales();
+                }});
+}
+
+/// <summary>The same table through the remade PURCHASING: each thing picked, SELL, then the window's SELL.</summary>
+TEST_CASE_ISOLATED("game: the remade PURCHASING sells by the sales' one table")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> saves;
+    StartSales(MCInterfaceStyle::Modern, saves);
+    REQUIRE(MCCampaignMenu::Screen().has_value());
+    MCLogisticsTabs& tabs = MCCampaignMenu::Screen()->get().Logistics();
+    CheckSales({.Offer =
+                    [&tabs](MCSaleKind kind, const MCSaleThing&)
+                {
+                    tabs.ChooseKind(kind);
+                    MCTestGame::RunFrame(Frame);
+                    const bool unit = kind == MCSaleKind::Mechs || kind == MCSaleKind::Vehicles;
+                    tabs.Pick(unit ? MCLogisticsTabs::MCPlace::Stored : MCLogisticsTabs::MCPlace::Stock, 0);
+                    MCTestGame::RunFrame(Frame);
+                    tabs.Sell();
+                },
+                .Take =
+                    [&tabs]
+                {
+                    tabs.DealConfirm();
+                    MCTestGame::RunFrame(Frame);
+                }});
+}
+
+/// <summary>
+/// The same table through a co-op guest's orders, as its host does them on the guest's seat (MCCoopOrders::Apply): an
+/// order names the thing as the guest saw it, and what has changed since is refused or not there.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host sells a guest's things by the sales' one table")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> saves;
+    StartSales(MCInterfaceStyle::Modern, saves);
+    MCCoopOrder order;
+    CheckSales({.Offer =
+                    [&order](MCSaleKind kind, const MCSaleThing& thing)
+                {
+                    order = {.Op = kind == MCSaleKind::Mechs          ? MCCoopOp::SellMech
+                                   : kind == MCSaleKind::Vehicles     ? MCCoopOp::SellVehicle
+                                   : kind == MCSaleKind::MechWarriors ? MCCoopOp::FirePilot
+                                                                      : MCCoopOp::SellParts,
+                             .Index = thing.Part != nullptr ? static_cast<int16_t>(thing.Part->MasterID) : int16_t{0},
+                             .Count = 1,
+                             .Name = thing.Unit != nullptr      ? thing.Unit->FileName
+                                     : thing.Warrior != nullptr ? thing.Warrior->Callsign
+                                                                : std::string()};
+                },
+                .Take =
+                    [&order]
+                {
+                    const int32_t points = ResourcePoints;
+                    const MCCoopAnswer answer = MCCoopOrders::Apply(order);
+                    CHECK_EQ(answer == MCCoopAnswer::Done, ResourcePoints != points);
+                }});
 }
 
 /// <summary>
