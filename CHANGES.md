@@ -408,8 +408,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** RETRY goes straight back into a mission that has units of its own on your side, as into the others. It
   stopped at the briefing.
 - **Redux HD.** A campaign save the disk doesn't take, before a mission or after one, says so and can be tried again. The
-  original went on in silence, and the next LOAD GAME was a mission back. In a co-op campaign, a seat change or a buy by
-  the host that can't be saved is undone, so every player has the same campaign.
+  original went on in silence, and the next LOAD GAME was a mission back. In a co-op campaign, a seat change or any
+  player's buy that can't be saved is undone, even when the disk is full, so every player has the same campaign.
 - A lost mission played again still requires the vehicle or 'Mech it required the first time (OB-287).
 
 ### Mission Scripts

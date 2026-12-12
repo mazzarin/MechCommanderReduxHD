@@ -431,10 +431,12 @@ public:
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op seat's company (CoopSeat) read
     /// with <paramref name="results"/> (a results file in the save folder, as a mission's "&lt;mission&gt;.pkk") comes back
     /// from its save's mission with them, as single player's after a won mission: the time passing, the results
-    /// applied, the next mission's shop.
+    /// applied, the next mission's shop. With <paramref name="image"/> the save is those bytes, the name the log's
+    /// alone: a seat is read, or an order undone, with nothing written to the disk.
     /// </remarks>
     int32_t LoadCampaign(std::string_view saveName, std::string_view extension, bool newCampaign, bool loadForce,
-                         MCCampaignLoad kind = MCCampaignLoad::Played, std::string_view results = {});
+                         MCCampaignLoad kind = MCCampaignLoad::Played, std::string_view results = {},
+                         std::span<const uint8_t> image = {});
 
     /// <summary>
     /// Port-only (SPEC-menus.md's changes of screen): <see cref="LoadCampaign"/> as a change's pieces, one a step of its

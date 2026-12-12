@@ -834,11 +834,57 @@ TEST_CASE_ISOLATED("game: a lone co-op host's EXIT from its briefing leaves the 
     CHECK_EQ(MultiPlayer()->CoopOthersTons(), 0);
 }
 
+namespace
+{
+    /// <summary>
+    /// While it lives this game's temp folder takes no file (a file stands in its place), as a full disk's takes none:
+    /// with MCTestGuest::BlockCoopCopy, the host's disk takes nothing anywhere.
+    /// </summary>
+    class MCTempBlocked
+    {
+    public:
+        MCTempBlocked()
+            : _Folder(MCFileSystem::ResolveWrite(GamePath(SavePath, MCCoopTempName("blocked"), "")).parent_path())
+            , _Held(_Folder)
+        {
+            _Held += ".held";
+
+            if (std::filesystem::exists(_Folder))
+            {
+                std::filesystem::rename(_Folder, _Held);
+            }
+
+            std::filesystem::create_directories(_Folder.parent_path());
+            std::ofstream(_Folder) << "blocked";
+            REQUIRE(std::filesystem::is_regular_file(_Folder));
+        }
+
+        ~MCTempBlocked()
+        {
+            std::error_code error;
+            std::filesystem::remove(_Folder, error);
+
+            if (std::filesystem::exists(_Held, error))
+            {
+                std::filesystem::rename(_Held, _Folder, error);
+            }
+        }
+
+        MCTempBlocked(const MCTempBlocked&) = delete;
+        MCTempBlocked& operator=(const MCTempBlocked&) = delete;
+
+    private:
+        std::filesystem::path _Folder;
+        std::filesystem::path _Held;
+    };
+}
+
 /// <summary>
 /// Port-only (the r16 review): in a co-op campaign's planning, a guest's buy that the host's disk can't save (a folder
-/// where the campaign's copy goes, as a full disk refuses it) is refused and undone: the guest's seat as its image
-/// reads, its points as they were, the campaign at its serial (red before: the order answered done, the host's seat
-/// changed, and the guest sent the seat's image from before it).
+/// where the campaign's copy goes and a temp folder that takes no file, as a full disk refuses both) is refused and
+/// undone: the guest's seat as its image reads, its points as they were, the campaign at its serial (red before: the
+/// order answered done, the host's seat changed, and the guest sent the seat's image from before it; then refused, the
+/// host's seat still changed, as reading it back wrote a file of its own).
 /// </summary>
 TEST_CASE_ISOLATED("game: a co-op guest's order the host's disk can't save is refused and undone")
 {
@@ -879,6 +925,7 @@ TEST_CASE_ISOLATED("game: a co-op guest's order the host's disk can't save is re
     // Ironside buys it, the host's disk refusing the campaign's save.
     constexpr uint16_t BuyOrder = 1;
     MCTestGuest::BlockCoopCopy(id);
+    std::optional<MCTempBlocked> blocked(std::in_place);
     MCCoopSession::TakeOrder(ironside->Id(),
                              MCCoopOrder{.Number = BuyOrder, .Op = MCCoopOp::BuyParts, .Index = (*part)->MasterID});
     const auto answered = [&ironside]() -> std::optional<MCCoopImageHead>
@@ -906,6 +953,7 @@ TEST_CASE_ISOLATED("game: a co-op guest's order the host's disk can't save is re
     CHECK((held.has_value() && *held == image));
     CHECK(std::ranges::any_of(GlobalLog()->Chat->Lines, [](const MCLogChat::HistoryLine& line)
                               { return line.Text == MCCoopSession::NotSavedText; }));
+    blocked.reset();
     MCTestGuest::UnblockCoopCopy(id);
 }
 

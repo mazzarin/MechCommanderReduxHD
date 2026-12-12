@@ -101,8 +101,8 @@ struct MCCoopCompany
 
     /// <summary>
     /// A company read from its image (<see cref="Image"/>) by single player's load of a save (MCLogistics::LoadCampaign,
-    /// as LOAD GAME loads one) into a new company put in GlobalLog(), the image written for it to a file of its own in
-    /// this game's temp folder in the save folder (where the game keeps SaveTempPath) and deleted after. The campaign's parts (its mission, planet, master file
+    /// as LOAD GAME loads one) into a new company put in GlobalLog(), from its bytes: nothing is written to the disk, so
+    /// an order a full disk refuses is undone all the same. The campaign's parts (its mission, planet, master file
     /// and shop) are read into GlobalLog() as the load reads them: every seat's image holds the same, so seats read one
     /// after another leave the campaign's. An image that isn't a save (damaged, cut short) is refused before the load
     /// begins; one the load refuses leaves GlobalLog() with no campaign, as a refused save does.
