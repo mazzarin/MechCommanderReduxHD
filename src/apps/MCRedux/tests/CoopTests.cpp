@@ -6052,9 +6052,14 @@ namespace
             // host's save is this game's copy, the further-on copy it brought kept beside it as its one backup.
             if (play == MCCoopPlay::Newer)
             {
-                const std::expected<std::vector<uint8_t>, std::string> copy =
-                    MCCoopCampaign::ReadCopy(CoopSessionHeld().Campaign.Id);
-                CHECK((copy.has_value() && *copy == CoopSaveMade()));
+                // (Kept on the frame after its last order's answer: MCCoopSession::KeepIfDue.)
+                MCTwoGames::PlayTo("the host's save kept",
+                                   []
+                                   {
+                                       const std::expected<std::vector<uint8_t>, std::string> copy =
+                                           MCCoopCampaign::ReadCopy(CoopSessionHeld().Campaign.Id);
+                                       return copy.has_value() && *copy == CoopSaveMade();
+                                   });
                 const std::vector<std::string> backups =
                     MCFileSystem::FindFiles(GamePath(SavePath, "*", MCCoopCampaign::BackupExtension));
                 REQUIRE_EQ(backups.size(), size_t{1});

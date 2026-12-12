@@ -833,9 +833,9 @@ TEST_CASE("fan campaign: a campaign's first mission is the one its start file op
 /// <summary>
 /// The r16 review: a package's update that keeps its id and name but changes its missions (one put before another) names
 /// its saves from the new list at the next look, not the old one kept for the session: a save at its second mission
-/// opens on the one now second.
+/// opens on the one now second. (Isolated: reading the saves reads the game's texts, once a process, from this install.)
 /// </summary>
-TEST_CASE("fan campaign: a package's update keeping its name names its saves from its new missions")
+TEST_CASE_ISOLATED("fan campaign: a package's update keeping its name names its saves from its new missions")
 {
     const MCCampaignFolders folders("update");
     const std::filesystem::path install = folders.Install.Path();
