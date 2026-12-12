@@ -136,9 +136,12 @@ auto MCLogWarriorList::ReplaceWarrior(MCPacketFile& file, int32_t packet) -> int
     const std::string callsign =
         ReadRequiredText(profile, "Callsign", 0xff, " Could not find CallSign in General Block ");
 
+    const uint32_t seatNumber = profile.Read<uint32_t>(MCLogistics::SeatNumberEntry).value_or(0);
+
     // The warrior with that callsign takes the saved state.
-    const auto found = std::ranges::find_if(Warriors, [&](const std::shared_ptr<MCLogWarrior>& warrior)
-                                            { return warrior->Callsign == callsign; });
+    const auto found = std::ranges::find_if(
+        Warriors, [&](const std::shared_ptr<MCLogWarrior>& warrior)
+        { return seatNumber != 0 ? warrior->SeatNumber == seatNumber : warrior->Callsign == callsign; });
 
     if (found == Warriors.end())
     {
@@ -181,6 +184,7 @@ auto MCLogWarriorList::AddWarrior(MCFitIniFile& file, bool sorted) -> int32_t
     warrior->PilotAudio =
         ReadRequiredText(file, "pilotAudio", 0xff, " Could not find Pilotaudio in Pilot General Block ");
     warrior->Brain = ReadRequiredText(file, "Brain", 0xff, " Could not find Brain in Pilot General Block ");
+    warrior->SeatNumber = file.Read<uint32_t>(MCLogistics::SeatNumberEntry).value_or(0);
 
     warrior->DescIndex = -1;
     ReadEntry(file, "DescIndex", warrior->DescIndex);

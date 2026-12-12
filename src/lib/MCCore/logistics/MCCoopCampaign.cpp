@@ -193,11 +193,13 @@ namespace
     }
 
     /// <summary>
-    /// The co-op save's layout this game writes and reads (MCCoopCampaign's remarks); another's is refused. 3: its seats
-    /// keep their players' public keys (MCCoopSeatKey), each campaign's its own; versions 1 and 2 kept keys and prints
-    /// that seated by being known.
+    /// The co-op save's layout this game writes (MCCoopCampaign's remarks), and the oldest it reads; another's is
+    /// refused. 4: each seat's things are numbered (MCLogistics::GiveSeatNumbers); a version 3 save's are as it's read,
+    /// in its lists' order. 3: its seats keep their players' public keys (MCCoopSeatKey), each campaign's its own;
+    /// versions 1 and 2 kept keys and prints that seated by being known.
     /// </summary>
-    constexpr int32_t CoopSaveVersion = 3;
+    constexpr int32_t CoopSaveVersion = 4;
+    constexpr int32_t OldestCoopSave = 3;
 
     /// <summary>The co-op save's packet holding its header (a FIT file); each seat's and opening's image follows it.</summary>
     constexpr int32_t HeaderPacket = 0;
@@ -261,7 +263,7 @@ namespace
     /// <summary>The name a seat's image is made and read under in memory (for the log's lines: it's never on the disk).</summary>
     constexpr std::string_view SeatImageName = "coopseat";
 
-    /// <summary>A seat's image's file's extension while the load reads it, in this game's temp folder.</summary>
+    /// <summary>A seat's image's extension while the load reads it (the reports' kind of save).</summary>
     constexpr std::string_view SeatExtension = ".seat";
 
     /// <summary>The name a co-op save is made and read under in memory (for the log's lines).</summary>
@@ -302,18 +304,20 @@ namespace
 
     /// <summary>
     /// Single player's load (MCLogistics::LoadCampaign) of save <paramref name="name"/><paramref name="extension"/> in the
-    /// save folder into <paramref name="company"/>, put in <paramref name="logistics"/> while it reads; a co-op
+    /// save folder, or of <paramref name="image"/>'s bytes by that name, into <paramref name="company"/>, put in
+    /// <paramref name="logistics"/> while it reads; a co-op
     /// campaign's file, never a single mission's (Solo off: the load names a single mission's master file after its
     /// save), read as a seat's (MCCampaignLoad::CoopSeat: single player's in a session too, its planning left as it is).
     /// The load's result.
     /// </summary>
     int32_t LoadCompany(MCCoopCompany& company, MCLogistics& logistics, std::string_view name,
-                        std::string_view extension, bool loadForce, std::string_view results = {})
+                        std::string_view extension, bool loadForce, std::string_view results = {},
+                        std::span<const uint8_t> image = {})
     {
         const MCCoopSeatInUse inUse(company, logistics);
         Solo = false;
-        return logistics.LoadCampaign(name, extension, false, loadForce, MCLogistics::MCCampaignLoad::CoopSeat,
-                                      results);
+        return logistics.LoadCampaign(name, extension, false, loadForce, MCLogistics::MCCampaignLoad::CoopSeat, results,
+                                      image);
     }
 
     /// <summary>
@@ -439,40 +443,6 @@ int32_t MCCoopDropWeight(int32_t missionTons, std::span<const std::optional<floa
 
 namespace
 {
-    /// <summary>The seats' images read this run (the game's thread's): each one's file a name of its own.</summary>
-    uint32_t SeatReads = 0;
-
-    /// <summary>
-    /// The name the load opens a seat's image's file by, for its next read (MCLogistics::LoadCampaign opens a save by its
-    /// name in SavePath): a file of its own in this game's temp folder in the save folder (temp\<i>process</i>\, where
-    /// the game keeps SaveTempPath; the tests' pinned save folder its own).
-    /// </summary>
-    std::string NextSeatReadName()
-    {
-        return MCCoopTempName(std::format("{}{}", SeatImageName, ++SeatReads));
-    }
-
-    /// <summary>A file of the game's (a seat's image written for the load) deleted as this goes; the log says when it can't be.</summary>
-    class MCDeletedAfter
-    {
-    public:
-        explicit MCDeletedAfter(std::string gamePath) : _GamePath(std::move(gamePath)) {}
-
-        ~MCDeletedAfter()
-        {
-            if (!MCFileSystem::RemoveFile(_GamePath))
-            {
-                SDL_Log("Co-op: %s, written to read a seat's image, can't be deleted", _GamePath.c_str());
-            }
-        }
-
-        MCDeletedAfter(const MCDeletedAfter&) = delete;
-        MCDeletedAfter& operator=(const MCDeletedAfter&) = delete;
-
-    private:
-        std::string _GamePath;
-    };
-
     /// <summary>Whether a FIT text (an st entry, between quotes) holds <paramref name="c"/>: not a quote, nor a control character.</summary>
     bool FitTextHolds(char c)
     {
@@ -726,10 +696,10 @@ namespace
             return std::unexpected(version.error());
         }
 
-        if (*version != CoopSaveVersion)
+        if (*version < OldestCoopSave || *version > CoopSaveVersion)
         {
-            return std::unexpected(
-                std::format("it's a co-op save of version {}; this game reads version {}", *version, CoopSaveVersion));
+            return std::unexpected(std::format("it's a co-op save of version {}; this game reads versions {} to {}",
+                                               *version, OldestCoopSave, CoopSaveVersion));
         }
 
         std::expected<std::string, std::string> id = ReadEntry<std::string>(header, CoopBlock, IdEntry);
@@ -1031,6 +1001,7 @@ void MCCoopCompany::SwapWith(MCLogistics& logistics)
     std::swap(ComponentInventory, logistics.ComponentInventory);
     std::swap(DeploySlots, logistics.DeploySlots);
     std::swap(ResourcePoints, ::ResourcePoints);
+    std::swap(NextSeatNumber, logistics.NextSeatNumber);
 }
 
 std::optional<MCCoopCompany> MCCoopCompany::ReadStart(std::string_view startFile)
@@ -1091,6 +1062,7 @@ std::vector<MCCoopCompany> MCCoopCompany::Deal(MCCoopCompany& start, size_t seat
         if (const std::shared_ptr<MCLogistics> logistics = GlobalLog())
         {
             logistics->NumberHoldings();
+            logistics->GiveSeatNumbers(true);
         }
     }
 
@@ -1108,6 +1080,7 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopCompany::Image()
 
     const MCCoopSeatInUse inUse(*this, *logistics);
     const MCHeldForImage held(*logistics);
+    logistics->GiveSeatNumbers();
     const std::expected<MCMissionLogisticsBridge::MCSaveParts, int32_t> parts =
         MCMissionLogisticsBridge::PackSaveGame(SeatImageName);
 
@@ -1133,7 +1106,7 @@ uint64_t MCCoopCompany::ImagesRead()
 }
 
 std::expected<MCCoopCompany, std::string> MCCoopCompany::FromImage(std::span<const uint8_t> image,
-                                                                   std::string_view results)
+                                                                   std::string_view results, uint32_t next)
 {
     if (const std::expected<MCSeatFacts, std::string> facts = SeatFacts(image); !facts.has_value())
     {
@@ -1150,34 +1123,25 @@ std::expected<MCCoopCompany, std::string> MCCoopCompany::FromImage(std::span<con
     // The shop's lists made again by the load, and the company's own new: counted for the screens' picks.
     ++TheImagesRead;
 
-    // The load reads a save from the disk: its profiles are the save's packets, which a file in memory gives none of.
-    const std::string readName = NextSeatReadName();
-    const std::string gamePath = GamePath(SavePath, readName, SeatExtension);
-    MCFile file;
-
-    if (const int32_t created = file.Create(gamePath); created != NO_ERR)
-    {
-        return Refused(std::format("{} can't be made to read a seat's image ({})", gamePath, CodeText(created)));
-    }
-
-    const MCDeletedAfter deleted(gamePath);
-    const int32_t written = file.Write(image);
-    file.Close();
-
-    if (!std::cmp_equal(written, image.size()) || file.WriteFailed())
-    {
-        return Refused(
-            std::format("{} came up short ({} of {} bytes of a seat's image)", gamePath, written, image.size()));
-    }
-
     MCCoopCompany company;
 
+    if (next > MCLogistics::MostSeatNumber)
+    {
+        SDL_Log("Co-op: a seat's next number %u isn't one a game gives: its image's taken", next);
+    }
+    else
+    {
+        company.NextSeatNumber = next;
+    }
+
     // As LOAD GAME loads a save: no new campaign, the save's force. With results, as single player's way back from a
-    // won mission loads its start: the time passing, the results applied, the next mission's shop.
-    if (const int32_t result = LoadCompany(company, *logistics, readName, SeatExtension, results.empty(), results);
+    // won mission loads its start: the time passing, the results applied, the next mission's shop. Read from its bytes:
+    // an order the disk refuses (a full one) is undone from the image before it, which needs no disk of its own.
+    if (const int32_t result =
+            LoadCompany(company, *logistics, SeatImageName, SeatExtension, results.empty(), results, image);
         result != 0)
     {
-        return Refused(std::format("a seat's image ({}) was refused by the load ({})", gamePath, CodeText(result)));
+        return Refused(std::format("a seat's image was refused by the load ({})", CodeText(result)));
     }
 
     CopiesInFileOrder(company);

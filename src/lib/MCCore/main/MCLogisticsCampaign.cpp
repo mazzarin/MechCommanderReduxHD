@@ -248,6 +248,19 @@ namespace
     }
 
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): opens save <paramref name="image"/> in
+    /// memory as <see cref="OpenSave"/> opens a file, its packets opened from it.
+    /// </summary>
+    int32_t OpenSaveImage(MCPacketFile& file, const std::string& name, std::span<const uint8_t> image)
+    {
+        file.SetMostLength(MostSaveFile);
+        const int32_t result = file.OpenImage(name, {image.begin(), image.end()});
+        file.SetMostUnpacked(MostSavePacket);
+        file.TakeChildren();
+        return result;
+    }
+
+    /// <summary>
     /// The Assigned flag of the [General] block of the profile in packet <paramref name="packet"/> (required, failing
     /// with <paramref name="readError"/>, when there is one).
     /// </summary>
@@ -402,7 +415,8 @@ namespace
 struct MCLogistics::MCCampaignReading
 {
     MCCampaignReading(MCLogistics& logistics, std::string_view saveName, std::string_view extension, bool newCampaign,
-                      bool loadForce, MCCampaignLoad kind = MCCampaignLoad::Played, std::string_view results = {});
+                      bool loadForce, MCCampaignLoad kind = MCCampaignLoad::Played, std::string_view results = {},
+                      std::span<const uint8_t> image = {});
     MCCampaignReading(const MCCampaignReading&) = delete;
     MCCampaignReading& operator=(const MCCampaignReading&) = delete;
     ~MCCampaignReading();
@@ -419,6 +433,8 @@ struct MCLogistics::MCCampaignReading
     /// with (LoadCampaign's), the save's mission played; none for any other load.
     /// </summary>
     std::string Results;
+    /// <summary>Port-only (Redux HD): the save's bytes, its caller's while it reads; none for a save read from its file.</summary>
+    std::span<const uint8_t> Image;
     MCTelemetry::MCRefusedLoad Read;
     MCPacketFile PacketFile;
     MCFitIniFile File;
@@ -459,7 +475,8 @@ struct MCLogistics::MCCampaignReading
 
 MCLogistics::MCCampaignReading::MCCampaignReading(MCLogistics& logistics, std::string_view saveName,
                                                   std::string_view extension, bool newCampaign, bool loadForce,
-                                                  MCCampaignLoad kind, std::string_view results)
+                                                  MCCampaignLoad kind, std::string_view results,
+                                                  std::span<const uint8_t> image)
     : Logistics(logistics.weak_from_this())
     , SaveName(saveName)
     , Extension(extension)
@@ -467,6 +484,7 @@ MCLogistics::MCCampaignReading::MCCampaignReading(MCLogistics& logistics, std::s
     , LoadForce(loadForce)
     , Kind(kind)
     , Results(results)
+    , Image(image)
 {
     // The file's kind, for the reports: its extension, without the dot, in lower case.
     std::string fileKind(extension.substr(extension.starts_with('.') ? 1 : 0));
@@ -485,9 +503,9 @@ MCLogistics::MCCampaignReading::~MCCampaignReading()
 }
 
 auto MCLogistics::LoadCampaign(std::string_view saveName, std::string_view extension, bool newCampaign, bool loadForce,
-                               MCCampaignLoad kind, std::string_view results) -> int32_t
+                               MCCampaignLoad kind, std::string_view results, std::span<const uint8_t> image) -> int32_t
 {
-    MCCampaignReading reading(*this, saveName, extension, newCampaign, loadForce, kind, results);
+    MCCampaignReading reading(*this, saveName, extension, newCampaign, loadForce, kind, results, image);
 
     for (const MCCampaignStep& step : CampaignSteps())
     {
@@ -748,7 +766,9 @@ auto MCLogistics::ReadCampaignStart(MCCampaignReading& reading) -> int32_t
 
     // A save that can't be opened is refused (issue #25: the original went on reading it); the caller stays where it
     // is, and the next load fills the lists again.
-    int32_t result = OpenSave(packetFile, GamePath(SavePath, saveName, extension));
+    const std::string savePath = GamePath(SavePath, saveName, extension);
+    int32_t result =
+        reading.Image.empty() ? OpenSave(packetFile, savePath) : OpenSaveImage(packetFile, savePath, reading.Image);
     Assert(result == 0, 0, " campaign file NOT Valid! ");
 
     if (result != 0)
@@ -802,6 +822,22 @@ auto MCLogistics::ReadCampaignStart(MCCampaignReading& reading) -> int32_t
 
     result = file.SeekBlock("General");
     Assert(result == 0, 0, " could not find General Block in campaign file ");
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op seat's next number (none in a save
+    // from before the numbers: its things numbered in their lists' order once they're read), or the one it's read from
+    // (MCCoopCompany::FromImage's), whichever is further on.
+    const uint32_t seatNext = reading.Kind == MCCampaignLoad::CoopSeat ? NextSeatNumber : 0;
+    uint32_t savedNext = reading.Kind == MCCampaignLoad::CoopSeat && result == 0
+                             ? file.Read<uint32_t>(NextSeatNumberEntry).value_or(0)
+                             : 0;
+
+    if (savedNext > MostSeatNumber)
+    {
+        SDL_Log("MCLogistics: a co-op seat's next number %u isn't one a game gives: numbered anew", savedNext);
+        savedNext = 0;
+    }
+
+    NextSeatNumber = std::max(seatNext, savedNext);
 
     if (!reading.Match())
     {
@@ -1182,6 +1218,13 @@ auto MCLogistics::ReadCampaignMission(MCCampaignReading& reading) -> int32_t
     int32_t& savedMission = reading.SavedMission;
     int32_t result = 0;
 
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op seat's things each numbered before a
+    // mission's results, which name them so.
+    if (reading.Kind == MCCampaignLoad::CoopSeat)
+    {
+        GiveSeatNumbers();
+    }
+
     // Time passes between missions: the pilots heal.
     if (!newCampaign && !loadForce)
     {
@@ -1334,6 +1377,12 @@ auto MCLogistics::ReadCampaignMission(MCCampaignReading& reading) -> int32_t
         {
             CurrentMission = savedMission;
         }
+
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): what a co-op mission gave numbered.
+        if (reading.Kind == MCCampaignLoad::CoopSeat)
+        {
+            GiveSeatNumbers();
+        }
     }
 
     return 0;
@@ -1467,6 +1516,50 @@ auto MCLogistics::NumberHoldings() const -> void
     for (const std::shared_ptr<MCLogMech>& mech : ForceMechList->Mechs)
     {
         mech->CalcBR();
+    }
+}
+
+auto MCLogistics::GiveSeatNumbers(bool anew) -> void
+{
+    std::vector<std::reference_wrapper<uint32_t>> numbers;
+    const auto add = [&numbers](const auto& things)
+    {
+        for (const auto& thing : things)
+        {
+            numbers.emplace_back(thing->SeatNumber);
+        }
+    };
+
+    add(ForceMechList->Mechs);
+    add(MechList->Mechs);
+    add(ForceVehicleList->Vehicles);
+    add(VehicleList->Vehicles);
+    add(AssignedWarriorList->Warriors);
+    add(WarriorList->Warriors);
+    NextSeatNumber = anew ? 1 : std::max<uint32_t>(NextSeatNumber, 1);
+    std::set<uint32_t> given;
+
+    if (anew)
+    {
+        std::ranges::for_each(numbers, [](uint32_t& number) { number = 0; });
+    }
+
+    for (uint32_t& number : numbers)
+    {
+        if (number != 0 && (number >= NextSeatNumber || !given.insert(number).second))
+        {
+            SDL_Log("MCLogistics: a co-op seat's number %u isn't one thing's of it (its next %u): given anew", number,
+                    NextSeatNumber);
+            number = 0;
+        }
+    }
+
+    for (uint32_t& number : numbers)
+    {
+        if (number == 0)
+        {
+            number = NextSeatNumber++;
+        }
     }
 }
 

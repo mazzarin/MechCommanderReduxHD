@@ -28,7 +28,8 @@ public:
 
     /// <summary>
     /// Gives the warrior whose callsign the save's packet <paramref name="packet"/> names that packet's skills,
-    /// status and wounds, and a new id.
+    /// status and wounds, and a new id. Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op
+    /// seat's results name the warrior by their number in the seat, not the callsign.
     /// </summary>
     /// <returns>0, or 5 when no warrior has the callsign.</returns>
     int32_t ReplaceWarrior(MCPacketFile& file, int32_t packet);

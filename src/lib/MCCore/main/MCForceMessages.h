@@ -46,10 +46,10 @@ struct MCDeployForce
     std::vector<uint8_t> Items;
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): in a co-op campaign, the unit's
-    /// place in its player's seat's force (its ForceMechList for a mech, its ForceVehicleList for a vehicle), which every
-    /// game holds: the mission fields that unit, not the name's stock one. None in a match.
+    /// number in its player's seat (MCLogPart::SeatNumber; "Planning orders"), which every game holds: the mission fields
+    /// that unit, not the name's stock one. None in a match.
     /// </summary>
-    std::optional<uint8_t> SeatUnit;
+    std::optional<uint32_t> SeatUnit;
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): in a co-op game, a 'Mech's
     /// MechWarrior as its player's campaign has it; none in a match, whose pilots are their profiles' (by name index).
@@ -62,7 +62,7 @@ struct MCDeployForce
 /// Clan side, bits 2-3 name variant, bits 4-5 lance, bits 6-7 slot), the name indexes, a pad byte, the item count and
 /// each item's master id as a 16-bit value. A count over 255 keeps its low byte, and only that many items are sent,
 /// as the original's message size did. Port-only (Redux HD): after the items, a co-op seat's unit
-/// (<see cref="MCDeployForce::SeatUnit"/>) as two bytes, a mark and the unit's place, then a co-op 'Mech's MechWarrior
+/// (<see cref="MCDeployForce::SeatUnit"/>), a mark and the unit's 32-bit number, then a co-op 'Mech's MechWarrior
 /// (<see cref="MCDeployForce::Pilot"/>), a mark and its state, each when it has one; a match's message is as before.
 /// </summary>
 std::vector<uint8_t> PackDeployForce(const MCDeployForce& force);

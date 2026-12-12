@@ -24,7 +24,20 @@ namespace MCCoopOrders
     /// a knob where it is or an engine level the points don't reach, a part that doesn't fit. A thing not where the
     /// order says, or not the one it names (the guest's view behind), isn't there.
     /// </summary>
+    /// <remarks>
+    /// In a seat whose things are numbered (MCLogistics::GiveSeatNumbers; the workspace's SPEC-coop.md, "Planning
+    /// orders") the order's numbers say which thing it is, its rows only where the guest saw it: one the list it names
+    /// doesn't hold isn't there. A purchase's numbers must be the seat's next, else it's refused and uses none up; done or
+    /// refused otherwise, they're used up.
+    /// </remarks>
     MCCoopAnswer Apply(const MCCoopOrder& order);
+
+    /// <summary>
+    /// <paramref name="order"/> as this game's seat sends it (the workspace's SPEC-coop.md, "Planning orders"): its seat,
+    /// the numbers of the things at its rows in GlobalLog()'s lists (one the order names already stays: a MechWarrior
+    /// picked up is at no row) and a purchase's first. As it is in a seat not numbered.
+    /// </summary>
+    MCCoopOrder Numbered(MCCoopOrder order);
 
     /// <summary>
     /// Gives <paramref name="order"/>: in a co-op campaign's planning a guest sends it to the host (none: the answer

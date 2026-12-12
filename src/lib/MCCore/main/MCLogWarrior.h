@@ -35,6 +35,11 @@ public:
     std::string Name;
     /// <summary>A unique id (<see cref="MCLogistics::NextWarriorID"/>).</summary>
     int32_t Id = 0;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): its number in its co-op seat, which the
+    /// seat's orders, its drop and the mission name it by; 0 outside a co-op campaign (MCLogistics::GiveSeatNumbers).
+    /// </summary>
+    uint32_t SeatNumber = 0;
     std::string Callsign;
     std::string Picture;
     std::string PilotVideo;

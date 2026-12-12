@@ -900,24 +900,24 @@ namespace
     }
 
     /// <summary>
-    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): what a deploy message says of a
-    /// unit at place <paramref name="index"/> of this player's force in a co-op campaign (MCDeployForce::SeatUnit): its
-    /// place, which every game finds in this player's seat; none in a match, or past what the message holds (logged).
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): what a deploy message says of this
+    /// player's unit <paramref name="part"/> in a co-op campaign (MCDeployForce::SeatUnit): its number in their seat,
+    /// which every game finds it there by; none in a match.
     /// </summary>
-    std::optional<uint8_t> CoopSeatUnit(int32_t index)
+    std::optional<uint32_t> CoopSeatUnit(const MCLogPart& part)
     {
         if (!MCCoopSession::Playing())
         {
             return std::nullopt;
         }
 
-        if (index < 0 || index > std::numeric_limits<uint8_t>::max())
+        if (part.SeatNumber == 0)
         {
-            SDL_Log("MCLogistics: a co-op drop's unit at %d of the force isn't one a deploy message names", index);
+            SDL_Log("MCLogistics: a co-op drop's %s has no number in its seat", part.FileName.c_str());
             return std::nullopt;
         }
 
-        return static_cast<uint8_t>(index);
+        return part.SeatNumber;
     }
 }
 
@@ -942,8 +942,7 @@ auto MCLogistics::SendAddMechMessage(const MCLogMech& mech, int lance, int slot)
     force.NameIndex = static_cast<uint8_t>(mech.NameIndex);
     force.PilotNameIndex = static_cast<uint8_t>(pilot->NameIndex);
     force.Items = DeployItems(*mech.Inventory);
-    force.SeatUnit =
-        CoopSeatUnit(ForceMechList->GetMechIndex(std::static_pointer_cast<const MCLogMech>(mech.shared_from_this())));
+    force.SeatUnit = CoopSeatUnit(mech);
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): in co-op, its MechWarrior as this
     // player's campaign has it, which every game's start file gives the pilot.
@@ -969,8 +968,7 @@ auto MCLogistics::SendAddVehicleMessage(const MCLogVehicle& vehicle, int lance, 
     force.Slot = SlotBits(slot);
     force.NameIndex = static_cast<uint8_t>(vehicle.NameIndex);
     force.Items = DeployItems(*vehicle.Inventory);
-    force.SeatUnit = CoopSeatUnit(
-        ForceVehicleList->GetVehicleIndex(std::static_pointer_cast<const MCLogVehicle>(vehicle.shared_from_this())));
+    force.SeatUnit = CoopSeatUnit(vehicle);
     std::vector<uint8_t> message = PackDeployForce(force);
     SendToAll(message);
 }
@@ -1610,6 +1608,8 @@ auto MCLogistics::CoopSeatsForceText(MCCoopSession& session, int32_t warriors, i
                                   pilot->Brain.empty() ? PlayersBrain : pilot->Brain);
                 record.Name = fieldedMech->FileName;
                 record.Callsign = pilot->Callsign;
+                record.Number = fieldedMech->SeatNumber;
+                record.WarriorNumber = pilot->SeatNumber;
             }
             else
             {
@@ -1617,6 +1617,7 @@ auto MCLogistics::CoopSeatsForceText(MCCoopSession& session, int32_t warriors, i
                 WriteWarriorBlock(out, warriorNumber, vehicle->Crew, CrewBrain(*vehicle));
                 vehicle->Deployed = true;
                 record.Name = vehicle->FileName;
+                record.Number = vehicle->SeatNumber;
             }
 
             MCLogPart& part = mech ? static_cast<MCLogPart&>(*fieldedMech) : *vehicle;

@@ -71,16 +71,27 @@ namespace
 
     std::optional<MCKeptDrop> TheKeptDrop;
 
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op seat's unit's number in its key, so
+    /// of two alike the same goes back; nothing where nothing is numbered.
+    /// </summary>
+    std::string SeatNumberKey(const MCLogPart& part)
+    {
+        return part.SeatNumber != 0 ? std::format("|#{}", part.SeatNumber) : std::string();
+    }
+
     std::string MechKey(const MCLogistics& logistics, const MCLogMech& mech)
     {
         std::shared_ptr<MCLogWarrior> pilot;
         logistics.AssignedWarriorList->GetWarriorInfo(mech.PilotIndex, pilot);
-        return pilot != nullptr ? std::format("{}|{}|{}", mech.FileName, pilot->Callsign, pilot->Name) : mech.FileName;
+        return (pilot != nullptr ? std::format("{}|{}|{}", mech.FileName, pilot->Callsign, pilot->Name)
+                                 : mech.FileName) +
+               SeatNumberKey(mech);
     }
 
     std::string VehicleKey(const MCLogVehicle& vehicle)
     {
-        std::string key = vehicle.FileName;
+        std::string key = vehicle.FileName + SeatNumberKey(vehicle);
 
         for (size_t at = 0; at < MCLogVehicle::NumLocations; at++)
         {

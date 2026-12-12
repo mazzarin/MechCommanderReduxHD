@@ -124,6 +124,13 @@ public:
     /// <returns>0, or the error its kind gives (a FIT file without blocks).</returns>
     virtual int32_t OpenImage(std::string_view fileName, std::vector<uint8_t> image);
 
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): lets a file open in memory take
+    /// children, as a file on disk does, each read whole into memory at its open: a save read from its bytes. Closing the
+    /// file closes them. Nothing for a file not open in memory.
+    /// </summary>
+    void TakeChildren();
+
     /// <summary>What kind of file this is.</summary>
     virtual MCFileClass GetFileClass() const { return MCFileClass::Base; }
 
@@ -264,6 +271,8 @@ protected:
         /// </summary>
         std::filesystem::path Path;
         uint32_t Length = 0;
+        /// <summary>Port-only (Redux HD): the file is in memory and takes children (<see cref="TakeChildren"/>).</summary>
+        bool InMemory = false;
     };
 
     /// <summary>
@@ -274,6 +283,9 @@ protected:
 
     /// <summary>The state of the file on disk this file reads: its own, or its parents'; null for a file in memory.</summary>
     std::shared_ptr<OpenState> DiskState() const;
+
+    /// <summary>The state of the file a child's bytes come from, open on disk or in memory; null once it has closed.</summary>
+    std::shared_ptr<OpenState> RootState() const;
 
     /// <summary>Whether this is a child whose parent (or a parent of it) has closed.</summary>
     bool Orphaned() const;
@@ -303,7 +315,8 @@ protected:
     MCFileMode _FileMode = MCFileMode::Read;
     /// <summary>
     /// The state children read through, while the file is open and takes children: a file opened from disk (with
-    /// its disk file) or a child window. A file read whole into memory has none and takes no children.
+    /// its disk file) or a child window. A file read whole into memory has none and takes no children, unless asked to
+    /// (<see cref="TakeChildren"/>).
     /// </summary>
     std::shared_ptr<OpenState> _State;
     /// <summary>Cached length.</summary>

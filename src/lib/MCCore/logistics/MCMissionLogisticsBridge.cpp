@@ -133,6 +133,27 @@ namespace
         return WRITE_ERR;
     }
 
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op seat's thing's number there in its
+    /// profile's [General]; nothing for none, so a profile outside a co-op campaign is as it always was.
+    /// </summary>
+    void WriteSeatNumber(MCFitIniFile& file, uint32_t number)
+    {
+        if (number != 0)
+        {
+            file.WriteIdULong(MCLogistics::SeatNumberEntry, number);
+        }
+    }
+
+    /// <summary>
+    /// <see cref="WriteSeatNumber"/> in a save's profile alone (<see cref="PartsInMemory"/>): a mission's start file says
+    /// what its units are, not their numbers.
+    /// </summary>
+    void WriteSavedSeatNumber(MCFitIniFile& file, uint32_t number)
+    {
+        WriteSeatNumber(file, PartsInMemory.has_value() ? number : 0);
+    }
+
     /// <summary>The name of profile <paramref name="index"/> ("tpak<i>n</i>").</summary>
     std::string ProfileName(uint32_t index)
     {
@@ -963,11 +984,13 @@ namespace MCMissionLogisticsBridge
         file.WriteIdULong("NumWarriors", numWarriors);
         uint32_t packet = 0;
 
-        for (const auto& [mech, warrior] : results.Units)
+        for (const MCCoopSeatUnit& unit : results.Units)
         {
             WritePacketBlock(file, "Warrior", packet, packet);
 
-            if (const int32_t result = MissionResultsWarriorProfileWriter(ProfileName(packet), *warrior); result != 0)
+            if (const int32_t result =
+                    MissionResultsWarriorProfileWriter(ProfileName(packet), *unit.Warrior, unit.WarriorNumber);
+                result != 0)
             {
                 return result;
             }
@@ -979,7 +1002,7 @@ namespace MCMissionLogisticsBridge
         const auto numMechs = static_cast<uint32_t>(results.Units.size() + results.Bay.size());
         file.WriteIdULong("NumMechs", numMechs);
         uint32_t mechIndex = 0;
-        const auto writeMech = [&](MCBattleMech& mech, bool notAssigned) -> int32_t
+        const auto writeMech = [&](MCBattleMech& mech, bool notAssigned, uint32_t seatNumber) -> int32_t
         {
             WritePacketBlock(file, "Mech", mechIndex, packet);
 
@@ -988,7 +1011,7 @@ namespace MCMissionLogisticsBridge
             const bool notMineYet = mech.NotMineYet;
             mech.NotMineYet = notMineYet && !notAssigned;
 
-            const int32_t result = MissionResultsMechProfileWriter(ProfileName(packet), mech, notAssigned);
+            const int32_t result = MissionResultsMechProfileWriter(ProfileName(packet), mech, notAssigned, seatNumber);
             mech.NotMineYet = notMineYet;
 
             if (result != 0)
@@ -1001,9 +1024,9 @@ namespace MCMissionLogisticsBridge
             return 0;
         };
 
-        for (const auto& [mech, warrior] : results.Units)
+        for (const MCCoopSeatUnit& unit : results.Units)
         {
-            if (const int32_t result = writeMech(*mech, false); result != 0)
+            if (const int32_t result = writeMech(*unit.Mech, false, unit.Number); result != 0)
             {
                 return result;
             }
@@ -1011,7 +1034,7 @@ namespace MCMissionLogisticsBridge
 
         for (const std::shared_ptr<MCBattleMech>& mech : results.Bay)
         {
-            if (const int32_t result = writeMech(*mech, true); result != 0)
+            if (const int32_t result = writeMech(*mech, true, 0); result != 0)
             {
                 return result;
             }
@@ -1037,7 +1060,8 @@ namespace MCMissionLogisticsBridge
         return PackResults(fileName, fitName, static_cast<int32_t>(packet));
     }
 
-    int32_t MissionResultsMechProfileWriter(std::string_view fileName, MCBattleMech& mech, bool notAssigned)
+    int32_t MissionResultsMechProfileWriter(std::string_view fileName, MCBattleMech& mech, bool notAssigned,
+                                            uint32_t seatNumber)
     {
         MCFitIniFile file;
 
@@ -1049,6 +1073,7 @@ namespace MCMissionLogisticsBridge
         file.WriteBlock("Header");
         file.WriteIdString("FileType", "MechProfile");
         file.WriteBlock("General");
+        WriteSeatNumber(file, seatNumber);
         file.WriteIdString("MechType", mech.IfaceName);
         file.WriteIdString("Name", mech.DebugStatus);
         file.WriteIdFloat("CurTonnage", mech.GetTonnage());
@@ -1136,7 +1161,7 @@ namespace MCMissionLogisticsBridge
         return 0;
     }
 
-    int32_t MissionResultsWarriorProfileWriter(std::string_view fileName, MCMechWarrior& warrior)
+    int32_t MissionResultsWarriorProfileWriter(std::string_view fileName, MCMechWarrior& warrior, uint32_t seatNumber)
     {
         MCFitIniFile file;
 
@@ -1146,6 +1171,7 @@ namespace MCMissionLogisticsBridge
         }
 
         file.WriteBlock("General");
+        WriteSeatNumber(file, seatNumber);
         file.WriteIdString("Name", warrior.Name);
         file.WriteIdString("Callsign", warrior.Callsign);
         file.WriteIdLong("paintScheme", warrior.PaintScheme);
@@ -1357,6 +1383,7 @@ namespace MCMissionLogisticsBridge
         file.WriteBlock("Header");
         file.WriteIdString("FileType", "MechProfile");
         file.WriteBlock("General");
+        WriteSavedSeatNumber(file, mech.SeatNumber);
         file.WriteIdString("MechType", mech.FileName);
         file.WriteIdString("Name", mech.MechName);
         file.WriteIdFloat("CurTonnage", mech.CurTonnage);
@@ -1484,6 +1511,7 @@ namespace MCMissionLogisticsBridge
         file.WriteBlock("Header");
         file.WriteIdString("FileType", "GroundVehicleProfile");
         file.WriteBlock("General");
+        WriteSavedSeatNumber(file, vehicle.SeatNumber);
         file.WriteIdString("Name", vehicle.FileName);
         file.WriteIdFloat("CurTonnage", vehicle.CurTonnage);
         file.WriteIdLong("NameIndex", vehicle.NameIndex);
@@ -1564,6 +1592,7 @@ namespace MCMissionLogisticsBridge
         }
 
         file.WriteBlock("General");
+        WriteSavedSeatNumber(file, warrior.SeatNumber);
         file.WriteIdString("Name", warrior.Name);
         file.WriteIdString("Callsign", warrior.Callsign);
         file.WriteIdLong("paintScheme", warrior.PaintScheme);
@@ -1618,6 +1647,13 @@ namespace MCMissionLogisticsBridge
         file.WriteIdLong("MissionNumber", logistics.CurrentMission);
         file.WriteIdFloat("LastScenarioTime", TotalScenarioTime);
         file.WriteIdFloat("LastLogisticsTime", TotalLogisticsTime);
+
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op seat's next number.
+        if (logistics.NextSeatNumber != 0)
+        {
+            file.WriteIdULong(MCLogistics::NextSeatNumberEntry, logistics.NextSeatNumber);
+        }
+
         file.WriteBlock("ResourcePoints");
         file.WriteIdULong("numPoints", static_cast<uint32_t>(ResourcePoints));
 

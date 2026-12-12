@@ -65,9 +65,15 @@ std::shared_ptr<MCFile::OpenState> MCFile::DiskState() const
         return _State != nullptr && _State->Disk.has_value() ? _State : nullptr;
     }
 
+    const std::shared_ptr<OpenState> root = RootState();
+    return root != nullptr && root->Disk.has_value() ? root : nullptr;
+}
+
+std::shared_ptr<MCFile::OpenState> MCFile::RootState() const
+{
     for (std::shared_ptr<OpenState> state = _ParentState.lock(); state != nullptr; state = state->Parent.lock())
     {
-        if (state->Disk.has_value())
+        if (state->Disk.has_value() || state->InMemory)
         {
             return state;
         }
@@ -78,7 +84,15 @@ std::shared_ptr<MCFile::OpenState> MCFile::DiskState() const
 
 bool MCFile::Orphaned() const
 {
-    return _IsChild && DiskState() == nullptr;
+    return _IsChild && RootState() == nullptr;
+}
+
+void MCFile::TakeChildren()
+{
+    if (_InRam && !_IsChild && _FileMode == MCFileMode::Read)
+    {
+        _State = std::make_shared<OpenState>(OpenState{.Length = GetLength(), .InMemory = true});
+    }
 }
 
 void MCFile::CloseIfOrphaned()
@@ -250,7 +264,8 @@ int32_t MCFile::OpenChild(MCFile& parent, uint32_t length, bool readWhole)
         return TOO_MANY_CHILDREN;
     }
 
-    if (readWhole)
+    // (A child of a file in memory has no window on the disk: read whole.)
+    if (readWhole || parent._State->InMemory)
     {
         _State.reset();
         _InRam = true;
@@ -622,7 +637,7 @@ int32_t MCFile::Write(std::span<const uint8_t> data)
 bool MCFile::IsOpen() const
 {
     // A child is open while its parents are (its own bytes in memory included).
-    return _IsChild ? DiskState() != nullptr : _InRam || DiskState() != nullptr;
+    return _IsChild ? RootState() != nullptr : _InRam || DiskState() != nullptr;
 }
 
 uint32_t MCFile::GetLength()

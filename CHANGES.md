@@ -408,8 +408,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** RETRY goes straight back into a mission that has units of its own on your side, as into the others. It
   stopped at the briefing.
 - **Redux HD.** A campaign save the disk doesn't take, before a mission or after one, says so and can be tried again. The
-  original went on in silence, and the next LOAD GAME was a mission back. In a co-op campaign, a seat change or a buy by
-  the host that can't be saved is undone, so every player has the same campaign.
+  original went on in silence, and the next LOAD GAME was a mission back. In a co-op campaign, a seat change or any
+  player's buy that can't be saved is undone, even when the disk is full, so every player has the same campaign.
 - A lost mission played again still requires the vehicle or 'Mech it required the first time (OB-287).
 
 ### Mission Scripts
@@ -518,6 +518,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   next save is tried as usual. Only the game's log said so.
 - **Redux HD.** Pausing a co-op mission stops all of its script's timers. Those set by the script itself ran on through
   the pause.
+- **Redux HD.** A co-op player's buys, sales, repairs and force changes always work on the 'Mech, vehicle or MechWarrior
+  picked. Each has its own number in its player's company, so one sold or repaired while the host is still answering is
+  never another of the same kind, and a repaired 'Mech keeps the damage it came back with. Campaigns saved before this
+  open as before. Everyone in the room needs this version.
 - When the last player who isn't ready leaves during the planning, the others go on without them, where they stayed
   locked in it.
 - A player who isn't the host can eject, power up or power down a whole lance from its icon, and a unit taken out of a
