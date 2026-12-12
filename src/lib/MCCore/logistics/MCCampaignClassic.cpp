@@ -442,10 +442,11 @@ void MCCampaignClassic::PutCarryBack()
 
 bool MCCampaignClassic::Back()
 {
-    // Original behaviour (OB-074): Escape is the message box's OK.
+    // OB-074 (fixed): Escape is a yes-or-no question's CANCEL, as the remade screens' is (at the refit question it was
+    // OK, which took the damaged parts off); it closes a message with one button.
     if (_Message.has_value())
     {
-        CloseMessage(true);
+        CloseMessage(!_Message->TwoButton);
         return true;
     }
 

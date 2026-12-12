@@ -330,7 +330,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 ### Logistics and Menus
 
 - Escape answers a yes-or-no question with CANCEL; it used to answer OK, so Escape on "Are you sure you want to exit?"
-  left the game (OB-074). A message with one button still closes with Escape.
+  left the game, and at the 'Mech bay's refit question took the damaged parts off (OB-074). A message with one button
+  still closes with Escape.
+- A campaign with weapons and sensors of its own (LosTech's) keeps the spare ones. A save, a mission's start and its
+  results listed only the original's 50 parts, so the others were gone after each.
 - Dragging the scroll thumb of a logistics text box no longer crashes.
 - Stray text no longer follows the refit dialog's messages.
 - Dropping a unit with the right mouse button when no drop slot is free no longer corrupts memory, and a unit that is
