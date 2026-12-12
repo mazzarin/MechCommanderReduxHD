@@ -59,9 +59,12 @@ public:
     /// <summary>The skin's values and events put in the window's model.</summary>
     void Bind(MCRmlModel& model);
     /// <summary>
-    /// The list's rows and the one picked (-1: none), scrolled to it when it isn't in view; the boxes' words.
+    /// The list's rows and the one picked (-1: none), scrolled to it when either's new and it isn't in view; the boxes'
+    /// words.
     /// </summary>
     void List(std::vector<MCRow> rows, int picked, MCBoxes boxes);
+    /// <summary>The window opens anew: the next <see cref="List"/> shows its picked row, wherever the list was left.</summary>
+    void Forget() { _Picked = -1; }
     /// <summary>The values as the window stands, each frame: the stage as wide as the game's window, a held arrow's step.</summary>
     void Show(MCRmlModel& model);
     /// <summary>The arrows, PAGE UP and DOWN, HOME and END (RmlUi's key) pick along the list; whether it was one.</summary>

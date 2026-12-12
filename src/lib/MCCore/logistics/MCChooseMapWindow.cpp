@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <array>
 #include <span>
+#include <utility>
 
 namespace
 {
@@ -170,7 +171,8 @@ void MCChooseMapWindow::MakeModels(Rml::Context& context)
 
     if (DocumentPath() == ClassicDocument)
     {
-        _Classic = std::make_unique<MCChooserClassic>(*this, std::string());
+        _Classic = _ParkedClassic != nullptr ? std::move(_ParkedClassic)
+                                             : std::make_unique<MCChooserClassic>(*this, std::string());
         _Classic->Picking = [this](int row) { Pick(_ClassicMaps.at(static_cast<size_t>(row))); };
         _Classic->Loading = [this] { PressChoose(); };
         _Classic->Bind(model);
@@ -265,7 +267,12 @@ void MCChooseMapWindow::FocusPicked()
     Rml::Element& row = *rows[static_cast<size_t>(_Picked)];
     // The ring as it was: a keys player sees it on the map, a mouse player sees none.
     row.Focus(focused != nullptr && focused->IsPseudoClassSet(FocusVisible));
-    row.ScrollIntoView(Rml::ScrollAlignment::Nearest);
+
+    // Back from CLASSIC with the same one picked: the list stays where it was scrolled.
+    if (std::exchange(_PickedLeft, std::nullopt) != _Picked)
+    {
+        row.ScrollIntoView(Rml::ScrollAlignment::Nearest);
+    }
 }
 
 std::string MCChooseMapWindow::StyleDocument() const
@@ -280,7 +287,13 @@ MCOptionalRef<const MCChooserClassic> MCChooseMapWindow::Classic() const
 
 void MCChooseMapWindow::OnStyleLeft()
 {
-    _Classic.reset();
+    _PickedLeft = _Picked;
+
+    if (_Classic != nullptr)
+    {
+        _ParkedClassic = std::move(_Classic);
+    }
+
     _Model.reset();
 }
 
@@ -356,6 +369,7 @@ void MCChooseMapWindow::ListClassic()
 void MCChooseMapWindow::OnDestroy()
 {
     _Classic.reset();
+    _ParkedClassic.reset();
     _Model.reset();
     MCRmlScreen::OnDestroy();
 }
@@ -363,6 +377,14 @@ void MCChooseMapWindow::OnDestroy()
 void MCChooseMapWindow::OpenOver(std::string_view roomsMap)
 {
     Restyle();
+    _ParkedClassic.reset();
+    _PickedLeft.reset();
+
+    if (_Classic != nullptr)
+    {
+        _Classic->Forget();
+    }
+
     // Port-only (the WIP 14 review): the maps as last looked at, at once, and a look for any change since started (taken
     // in as the window shows, OnFrame); only an opening before any look has ended waits for one.
     MCMatchMapCatalogue& catalogue = MCMatchMapCatalogue::Game();

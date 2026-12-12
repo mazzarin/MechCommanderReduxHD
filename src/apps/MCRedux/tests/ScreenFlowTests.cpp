@@ -524,7 +524,7 @@ TEST_CASE_ISOLATED("screen flow: a launcher's LEAVE draws its frames, and lays o
     MCTestGuest::PressInRoom("leave");
     MCTestGame::RunFrame(FrameSeconds);
     REQUIRE(Asks(MCMenuScreens::LeaveGameQuestion));
-    CheckMenusFrames("launcher leave", {0x7bc38635, 0xa7e8efeb, 0x3aa4f9af});
+    CheckMenusFrames("launcher leave", {0x852951cd, 0x4ed6eefe, 0xf636c31c});
     PressEscape();
     MCTestGame::RunFrame(FrameSeconds);
     CHECK(!Asks(MCMenuScreens::LeaveGameQuestion));

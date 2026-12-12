@@ -116,6 +116,8 @@ void MCChooserClassic::Bind(MCRmlModel& model)
 
 void MCChooserClassic::List(std::vector<MCRow> rows, int picked, MCBoxes boxes)
 {
+    const bool anew = rows != _Rows || picked != _Picked;
+
     if (rows != _Rows)
     {
         _Rows = std::move(rows);
@@ -127,7 +129,7 @@ void MCChooserClassic::List(std::vector<MCRow> rows, int picked, MCBoxes boxes)
     _Picked = picked;
     _Boxes = std::move(boxes);
 
-    if (_Picked >= 0)
+    if (anew && _Picked >= 0)
     {
         ScrollTo(_Picked);
     }
@@ -157,9 +159,9 @@ void MCChooserClassic::PaintLook()
     std::vector<MCDrawn> look;
     MCPainter painter(look, _Left);
 
-    // 1998's painting in the middle of the port's wider one, which has the same middle; past that one's width it's
-    // drawn larger (the document's), alone.
-    if (_StageWidth <= PaintingWidth)
+    // 1998's painting on its own 4:3 screen; a wider one has the main menu's alone (the document's), the same scene
+    // painted on to the sides: 1998's on top of it would show its edges.
+    if (_Wide == 0)
     {
         painter.Picture(0, 0, ScreenWidth, ScreenHeight, PaintingArt);
     }

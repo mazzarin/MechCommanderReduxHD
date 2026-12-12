@@ -1393,8 +1393,6 @@ namespace MCClassicTokens
         inline constexpr int BoxTop = PaneTop + 0xa5;
         inline constexpr int BoxHeight = 0xe;
         inline constexpr int BoxInset = 2;
-        /// <summary>Port-only: the main menu's painting as the port widened it (res/ui/art/main_menu.png): its width.</summary>
-        inline constexpr int PaintingWidth = 1152;
         /// <summary>
         /// Port-only: the picked one's window at the left, mirroring 1998's at the right: its title where LOAD MISSION
         /// stands, its well as wide as the list's, running on to where the buttons end.

@@ -796,6 +796,11 @@ TEST_CASE_ISOLATED("game: CLASSIC's LOAD MAP lists, picks and loads every map by
         CHECK_EQ(seen().Picked, Third);
         CHECK(!seen().Boxes[2].empty());
         const std::string picked = choose.Maps()[static_cast<size_t>(choose.Picked())].File;
+        // Scrolled on past it: there after the switches too.
+        MCScreenInput::RealWheel(-Third);
+        Settle();
+        const int32_t scrolled = seen().Offset;
+        CHECK(scrolled > 0);
         MCScreenInput::RealKey(SDL_SCANCODE_F7);
         Settle();
         REQUIRE(ChooseMapWindowShown());
@@ -804,6 +809,7 @@ TEST_CASE_ISOLATED("game: CLASSIC's LOAD MAP lists, picks and loads every map by
         MCScreenInput::RealKey(SDL_SCANCODE_F7);
         Settle();
         CHECK_EQ(seen().Picked, Third);
+        CHECK_EQ(seen().Offset, scrolled);
         MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
         Settle();
         CHECK(!ChooseMapWindowShown());

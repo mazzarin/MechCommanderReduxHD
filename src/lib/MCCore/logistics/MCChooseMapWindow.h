@@ -12,6 +12,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -165,6 +166,10 @@ private:
     std::unique_ptr<MCRmlModel> _Model;
     /// <summary>Port-only (CLASSIC): LOAD MAP's skin, and the map (its place in the maps) each of its rows is; -1 a heading.</summary>
     std::unique_ptr<MCChooserClassic> _Classic;
+    /// <summary>CLASSIC's skin while MODERN shows (ui/MCMenusStyle.h): its list as it was scrolled.</summary>
+    std::unique_ptr<MCChooserClassic> _ParkedClassic;
+    /// <summary>The row picked as the style before this one was left; none once it's shown.</summary>
+    std::optional<int> _PickedLeft;
     std::vector<int> _ClassicMaps;
     /// <summary>The picked map's row still waits for the keys' focus (the window just opened).</summary>
     bool _FocusPicked = false;

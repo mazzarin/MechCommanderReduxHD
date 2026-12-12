@@ -13,6 +13,7 @@
 #include <RmlUi/Core/Input.h>
 
 #include <format>
+#include <utility>
 
 namespace
 {
@@ -121,7 +122,8 @@ void MCChooseCampaignWindow::MakeModels(Rml::Context& context)
 
     if (DocumentPath() == ClassicDocument)
     {
-        _Classic = std::make_unique<MCChooserClassic>(*this, ClassicTitleArt);
+        _Classic = _ParkedClassic != nullptr ? std::move(_ParkedClassic)
+                                             : std::make_unique<MCChooserClassic>(*this, ClassicTitleArt);
         _Classic->Picking = [this](int row) { PickClassic(row); };
         _Classic->Loading = [this] { PressChoose(); };
         _Classic->Bind(model);
@@ -201,7 +203,12 @@ void MCChooseCampaignWindow::FocusPicked()
     Rml::Element* focused = context != nullptr ? context->GetFocusElement() : nullptr;
     // The ring as it was: a keys player sees it on the row, a mouse player sees none.
     row->Focus(focused != nullptr && focused->IsPseudoClassSet(FocusVisible));
-    row->ScrollIntoView(Rml::ScrollAlignment::Nearest);
+
+    // Back from CLASSIC with the same one picked: the list stays where it was scrolled.
+    if (std::exchange(_PickedLeft, std::nullopt) != _PickedRow)
+    {
+        row->ScrollIntoView(Rml::ScrollAlignment::Nearest);
+    }
 }
 
 bool MCChooseCampaignWindow::OnTyped(const SDL_KeyboardEvent& key)
@@ -255,7 +262,13 @@ MCOptionalRef<const MCChooserClassic> MCChooseCampaignWindow::Classic() const
 void MCChooseCampaignWindow::OnStyleLeft()
 {
     _Picture.Drop();
-    _Classic.reset();
+    _PickedLeft = _PickedRow;
+
+    if (_Classic != nullptr)
+    {
+        _ParkedClassic = std::move(_Classic);
+    }
+
     _Model.reset();
 }
 
@@ -343,6 +356,7 @@ void MCChooseCampaignWindow::OnDestroy()
 {
     _Picture.Drop();
     _Classic.reset();
+    _ParkedClassic.reset();
     _Model.reset();
     MCRmlScreen::OnDestroy();
 }
@@ -350,6 +364,14 @@ void MCChooseCampaignWindow::OnDestroy()
 void MCChooseCampaignWindow::OpenOver(const std::optional<MCCoopChoice>& pick)
 {
     Restyle();
+    _ParkedClassic.reset();
+    _PickedLeft.reset();
+
+    if (_Classic != nullptr)
+    {
+        _Classic->Forget();
+    }
+
     _Choose.Read(pick);
     ShowModel();
     _FocusPicked = true;
