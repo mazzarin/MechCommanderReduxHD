@@ -14,7 +14,9 @@
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCoopOrders.h"
+#include "logistics/MCCampaignClassic.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCClassicTokens.h"
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopRoomModel.h"
 #include "logistics/MCCoopRoomView.h"
@@ -40,12 +42,15 @@
 #include "network/MCCoopSeatMessages.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCMultiPlayerHandlers.h"
 #include "object/MCMasterComponent.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
 #include "platform/MCPresenter.h"
+#include "ui/MCRmlClassic.h"
 #include "ui/MCRmlDialog.h"
+#include "ui/MCRmlLayer.h"
 
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
@@ -91,6 +96,16 @@ namespace
     constexpr std::string_view HostBlockedPort = "29425";
     constexpr std::string_view ReadyBuyPort = "29411";
     constexpr std::string_view DropToldPort = "29412";
+    /// <summary>The rooms of the ready players who pick again.</summary>
+    constexpr std::string_view PickAgainPort = "29427";
+    constexpr std::string_view PickAgainClassicPort = "29428";
+    constexpr std::string_view GuestPicksAgainPort = "29429";
+    constexpr std::string_view PickAgainAsGuestPort = "29430";
+    /// <summary>What the guest's drop weighs in those rooms.</summary>
+    constexpr int32_t GuestDropTons = 20;
+    /// <summary>A press's frame, and how long the guest's game is waited for at most to hear this one's ask.</summary>
+    constexpr float PressFrame = 1.0f / 15.0f;
+    constexpr uint64_t MostAskWaitMs = 5000;
     /// <summary>The store's stock of each part in the lone host's planning tests (MCTestGame::StockStore).</summary>
     constexpr int32_t LoneStock = 4;
     /// <summary>The most units the ready test drops.</summary>
@@ -1429,4 +1444,292 @@ TEST_CASE_ISOLATED("game: a co-op player's drop is told to the others as each un
     MaxDeployTonnage = limit;
     CHECK_EQ(CurDeployTonnage, 0);
     CHECK(told(0));
+}
+
+namespace
+{
+    /// <summary>
+    /// Fox's room on <paramref name="port"/> with Ironside in its seat, its planning begun (BRIEFING): Ironside's game,
+    /// which keeps the drops and the answers it is sent.
+    /// </summary>
+    std::unique_ptr<Guest> PlanWithIronside(std::string_view port)
+    {
+        HostKeptRoom(port, TwoSeats);
+        MCRoomScreen& room = RoomShown();
+        std::unique_ptr<Guest> ironside = JoinAndAsk(port, IronsideName, MCTestGuest::CoopSecretFor(IronsideSeat));
+        REQUIRE_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
+        ironside->Watch(MCMPMessageType::CoopDrop);
+        ironside->Watch(MCMPMessageType::CoopUnready);
+        REQUIRE(SettleUntil([&room] { return room.Coop().Seen().CanBegin; }));
+        room.PressBegin();
+        REQUIRE(SettleUntil([] { return MCCampaignMenu::Shown() && !MCScreenChange::Running(); }));
+        return ironside;
+    }
+
+    /// <summary>The first of this player's units that can drop, sent into it: its slot.</summary>
+    size_t DropOne()
+    {
+        std::vector<std::shared_ptr<MCLogPart>> units = MCDeploy::ReadyUnits();
+        std::erase_if(units, [](const std::shared_ptr<MCLogPart>& unit)
+                      { return MCDeploy::CantDrop(*unit) != MCDeploy::MCRefusal::None; });
+        REQUIRE(!units.empty());
+        REQUIRE(MCDeploy::Lift(*units.front()) == MCDeploy::MCRefusal::None);
+        REQUIRE(MCDeploy::Send(*units.front(), std::nullopt) == MCDeploy::MCRefusal::None);
+        const std::optional<size_t> slot = MCDeploy::SlotOf(*units.front());
+        REQUIRE(slot.has_value());
+        return *slot;
+    }
+
+    /// <summary>The guest's drop told (one unit of <paramref name="tons"/>), ready or not, as its game tells it.</summary>
+    void GuestDrop(Guest& guest, int32_t tons, bool ready)
+    {
+        const uint32_t host = MultiPlayer()->SessionManager->MyPlayerID;
+        MCMPCoopDropMessage drop{};
+        drop.Header = PlainHeader(MCMPMessageType::CoopDrop);
+        drop.Tons = tons;
+        drop.Units = 1;
+        drop.Ready = ready ? 1 : 0;
+        guest.SendTo(host, drop);
+
+        if (ready)
+        {
+            const std::shared_ptr<MCFidpPlayer> player = MultiPlayer()->SessionManager->GetPlayer(guest.Id());
+            REQUIRE(player != nullptr);
+            MCMPPlayerCheckInMessage checkIn{};
+            checkIn.Header = PlainHeader(MCMPMessageType::ReadyForBattle);
+            checkIn.CheckInId = static_cast<int8_t>(player->PlayerNumber);
+            guest.SendTo(host, checkIn);
+        }
+
+        REQUIRE(SettleUntil([&guest, tons] { return MultiPlayer()->CoopDropTons[guest.Id()] == tons; }));
+        Settle();
+    }
+
+    /// <summary>The guest's word of CoopUnready: its ask, or (as the host) its answer.</summary>
+    void GuestUnready(Guest& guest)
+    {
+        MCMPLongMessage word{};
+        word.Header = PlainHeader(MCMPMessageType::CoopUnready);
+        guest.SendTo(MultiPlayer()->SessionManager->MyPlayerID, word);
+        Settle();
+    }
+
+    /// <summary>Whether player <paramref name="id"/> is ready on this (the host's) game.</summary>
+    bool CheckedIn(uint32_t id)
+    {
+        return std::ranges::contains(MultiPlayer()->PlayerCheckedIn, static_cast<int32_t>(id));
+    }
+
+    /// <summary>BEGIN MISSION pressed: CLASSIC's by a click on its picture, the remade one's press.</summary>
+    void PressBeginMission()
+    {
+        MCCampaignScreen& screen = *MCCampaignMenu::Screen();
+        const MCOptionalRef<MCCampaignClassic> classic = screen.Classic();
+
+        if (!classic.has_value())
+        {
+            screen.PressBegin();
+            Settle();
+            return;
+        }
+
+        constexpr float Middle = 0.5f;
+        constexpr uint8_t LeftButton = 1;
+        constexpr auto Button = MCClassicTokens::Campaign::LaunchClick;
+        const Rml::Vector2i window = screen.Layer().Context().GetDimensions();
+        const int32_t width = MCRmlClassic::ScreenWidth + classic->get().Extra();
+        const MCRmlClassic::MCView view = MCRmlClassic::ViewOf(window.x, window.y, width);
+        const float stageX =
+            Middle * static_cast<float>(Button.Left + Button.Right) + static_cast<float>(classic->get().Extra());
+        const float stageY = Middle * static_cast<float>(Button.Top + Button.Bottom);
+        const auto x = static_cast<float>(view.X + stageX * view.Width / width);
+        const auto y = static_cast<float>(view.Y + stageY * view.Height / MCRmlClassic::ScreenHeight);
+        MCScreenInput::PixelMove(x, y, PressFrame);
+        MCScreenInput::PixelButton(LeftButton, true, x, y, PressFrame);
+        MCScreenInput::PixelButton(LeftButton, false, x, y, PressFrame);
+        Settle();
+    }
+
+    /// <summary>
+    /// The host readies with all the mission's weight, then picks again in <paramref name="style"/>'s BRIEFING: its drop
+    /// unlocked and told not ready, a lighter one leaves the guest its tons, and the mission starts once both are ready.
+    /// </summary>
+    void HostPicksAgain(std::string_view port, MCInterfaceStyle style)
+    {
+        MCTestGame::BootOptions.MenusStyle = style;
+        const MCTestGame::KeepPrefs keptPrefs;
+        std::optional<MCTestGame::PinnedSaves> pinned;
+        StartRoomGame(pinned);
+        const std::unique_ptr<Guest> ironside = PlanWithIronside(port);
+        MCMultiPlayer& game = *MultiPlayer();
+        const uint32_t me = game.SessionManager->MyPlayerID;
+        const std::string shot = style == MCInterfaceStyle::Classic ? "classic" : "remade";
+        const size_t slot = DropOne();
+        MaxDeployTonnage = CurDeployTonnage;
+        Settle();
+        Shot(std::format("{} 1 not ready", shot));
+
+        // All the tons the host's, ready: the guest has none to drop.
+        PressBeginMission();
+        REQUIRE(MCDeploy::Locked());
+        REQUIRE(CheckedIn(me));
+        Shot(std::format("{} 2 ready", shot));
+
+        // Pressed again: not ready, the drop the player's to change, the guest told.
+        PressBeginMission();
+        CHECK(!MCDeploy::Locked());
+        CHECK(!CheckedIn(me));
+        REQUIRE(!ironside->Watched(MCMPMessageType::CoopDrop).empty());
+        CHECK_EQ(ReadLinkupMessage<MCMPCoopDropMessage>(ironside->Watched(MCMPMessageType::CoopDrop).back()).Ready, 0);
+        REQUIRE(MCDeploy::TakeOut(slot));
+        MaxDeployTonnage += GuestDropTons;
+        DropOne();
+
+        // The guest ready with the tons left, then the host again: the mission starts.
+        GuestDrop(*ironside, GuestDropTons, true);
+        REQUIRE(CheckedIn(ironside->Id()));
+        CHECK(!game.PrepareScenarioReceived);
+        PressBeginMission();
+        CHECK(game.PrepareScenarioReceived);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the release 16 review): a ready co-op player presses BEGIN MISSION again to pick again, till the
+/// mission starts. It stayed down: a player ready with all the mission's weight left a teammate none to be ready with,
+/// and neither could start the mission nor change the drop.
+/// </summary>
+TEST_CASE_ISOLATED("game: a ready co-op player presses BEGIN MISSION again to pick again")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    HostPicksAgain(PickAgainPort, MCInterfaceStyle::Modern);
+}
+
+/// <summary>The same on CLASSIC's BRIEFING, whose button comes up.</summary>
+TEST_CASE_ISOLATED("game: a ready co-op player presses CLASSIC's BEGIN MISSION again to pick again")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    HostPicksAgain(PickAgainClassicPort, MCInterfaceStyle::Classic);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the release 16 review): the other order: the guest ready first with all the weight asks the host
+/// to pick again, which answers with its check-in cleared; with a lighter drop both are ready and the mission starts. An
+/// ask that comes after the start was sent gets no answer, and changes nothing: the guest's drop goes as every game has
+/// it.
+/// </summary>
+TEST_CASE_ISOLATED("game: a ready co-op guest picks again till the host starts the mission, not after")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = PlanWithIronside(GuestPicksAgainPort);
+    MCMultiPlayer& game = *MultiPlayer();
+    const auto answers = [&ironside] { return ironside->Watched(MCMPMessageType::CoopUnready).size(); };
+    DropOne();
+    MaxDeployTonnage = CurDeployTonnage + GuestDropTons;
+    GuestDrop(*ironside, MaxDeployTonnage, true);
+    REQUIRE(CheckedIn(ironside->Id()));
+    REQUIRE(!MCDeploy::CanBegin());
+
+    // Its ask answered, the guest no longer ready; with its lighter drop the host can be.
+    GuestUnready(*ironside);
+    CHECK_EQ(answers(), size_t{1});
+    CHECK(!CheckedIn(ironside->Id()));
+    GuestDrop(*ironside, GuestDropTons, false);
+    REQUIRE(MCDeploy::CanBegin());
+    PressBeginMission();
+    CHECK(!game.PrepareScenarioReceived);
+
+    // The guest ready again: the start sent. A late ask changes nothing, nor does the host's own press.
+    GuestDrop(*ironside, GuestDropTons, true);
+    REQUIRE(game.PrepareScenarioReceived);
+    const size_t before = answers();
+    GuestUnready(*ironside);
+    CHECK_EQ(answers(), before);
+    CHECK_EQ(game.CoopDropTons[ironside->Id()], GuestDropTons);
+    CHECK(!MCDeploy::PickAgain());
+    CHECK(MCDeploy::Locked());
+}
+
+/// <summary>
+/// Port-only (Redux HD; the release 16 review): a ready co-op guest's BEGIN MISSION pressed again asks the host, once,
+/// and the drop stays as it was ready till the host's answer: a start on its way finds the drop every game has. The
+/// answer gives the drop back; one that comes after the start changes nothing.
+/// </summary>
+TEST_CASE_ISOLATED("game: a ready co-op guest's drop stays as it is till the host lets it pick again")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = PlanWithIronside(PickAgainAsGuestPort);
+    MCMultiPlayer& game = *MultiPlayer();
+    MCSessionManager& manager = *game.SessionManager;
+    DropOne();
+    MCCampaignScreen& screen = *MCCampaignMenu::Screen();
+    screen.PressBegin();
+    REQUIRE(MCDeploy::Locked());
+
+    // From here on this game is the guest, Ironside's the host (no frame drawn between: only the messages are at issue).
+    const uint32_t me = manager.MyPlayerID;
+    game.IsHost = false;
+    game.HostID = ironside->Id();
+    const uint32_t server = std::exchange(game.ServerID, ironside->Id());
+    const uint32_t sessionServer = std::exchange(manager.ServerID, ironside->Id());
+    const auto asks = [&ironside] { return ironside->Watched(MCMPMessageType::CoopUnready).size(); };
+    const auto answer = [&ironside]
+    {
+        MCMPLongMessage word{};
+        word.Header = PlainHeader(MCMPMessageType::CoopUnready);
+        HandleAppCoopUnready(ironside->Id(), LinkupBytes(word));
+    };
+
+    // Asked once, however often it's pressed; the drop still ready.
+    screen.PressBegin();
+    screen.PressBegin();
+    CHECK(MCDeploy::Locked());
+
+    for (uint64_t until = SDL_GetTicks() + MostAskWaitMs; asks() == 0 && SDL_GetTicks() < until;)
+    {
+        SDL_Delay(1);
+    }
+
+    CHECK_EQ(asks(), size_t{1});
+
+    // The host's answer gives it back. One never asked for changes nothing.
+    answer();
+    CHECK(!MCDeploy::Locked());
+    CHECK(game.CoopDropSent == std::optional(std::tuple(CurDeployTonnage, 1, false)));
+    MCDeploy::SetLocked(true);
+    answer();
+    CHECK(MCDeploy::Locked());
+
+    // The start heard before the answer: the drop goes as it was ready.
+    screen.PressBegin();
+    game.PrepareScenarioReceived = true;
+    answer();
+    CHECK(MCDeploy::Locked());
+    game.PrepareScenarioReceived = false;
+    game.IsHost = true;
+    game.HostID = me;
+    game.ServerID = server;
+    manager.ServerID = sessionServer;
 }

@@ -214,6 +214,23 @@ namespace MCDeploy
     /// </summary>
     bool Locked();
 
+    /// <summary>
+    /// Port-only (Redux HD): whether a ready co-op player can pick again (<see cref="PickAgain"/>): until the mission's
+    /// start is sent or heard, and not while a guest's ask awaits its answer. Never in a match, whose READY stays as
+    /// 1998's.
+    /// </summary>
+    bool CanPickAgain();
+
+    /// <summary>
+    /// Port-only (Redux HD): BEGIN MISSION pressed again by a ready co-op player: no longer ready, the drop its to change
+    /// (a player ready with all the mission's weight leaves a teammate none to be ready with). The host's at once; a
+    /// guest's once the host answers (<see cref="PickAgainAnswered"/>). Whether it did anything.
+    /// </summary>
+    bool PickAgain();
+
+    /// <summary>Port-only (Redux HD): the host's answer to a guest's <see cref="PickAgain"/>; none asked for, or the start heard, nothing.</summary>
+    void PickAgainAnswered();
+
     /// <summary>The ready lock set or let go (a load lets it go), the count bumped.</summary>
     void SetLocked(bool locked);
 

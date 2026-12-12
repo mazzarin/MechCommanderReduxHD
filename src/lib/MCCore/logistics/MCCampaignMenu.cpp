@@ -27,6 +27,7 @@
 #include "main/MCSystemConfig.h"
 #include "main/MCMPPlayerLights.h"
 #include "mission/MCMission.h"
+#include "mission/MCCoopIds.h"
 #include "network/MCMultiPlayer.h"
 #include "platform/MCInput.h"
 #include "sound/MCSoundSystem.h"
@@ -101,6 +102,9 @@ namespace
     constexpr std::string_view SlotPrefix = "slot";
     /// <summary>What a vehicle's card says it is, under its name (a 'Mech without a MechWarrior's says NO PILOT).</summary>
     constexpr std::string_view VehicleWord = "Vehicle";
+    /// <summary>BEGIN MISSION's word, and a ready co-op player's, whose press takes it back (MCDeploy::PickAgain).</summary>
+    constexpr std::string_view BeginWord = "Begin mission";
+    constexpr std::string_view PickAgainWord = "Pick again";
 
     /// <summary>1998's sounds: a unit picked up and put down (MCMechBriefBlock's), BEGIN MISSION's, the units' limit's.</summary>
     constexpr uint32_t PickedUpSound = 0x35;
@@ -446,6 +450,7 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
     model.Value("weightOver", _WeightOver);
     model.Value("canBegin", _CanBegin);
     model.Value("locked", _Locked);
+    model.Value("beginWord", _BeginWord);
     model.Value("keysCarry", _KeysCarry);
     model.Value("weightTons", _WeightTons);
     model.Value("chatOpen", _ChatOpen);
@@ -1192,8 +1197,9 @@ void MCCampaignScreen::FillWeight()
                            : std::format(MCCampaignMenu::FreeFormat, MCCampaignMenu::TonsText(Tons(-over)));
     _WeightMore = weight.Adds && weight.Total != weight.Base;
     _WeightOver = weight.Refused || over > 0;
-    _CanBegin = MCDeploy::CanBegin() && !MCDeploy::Locked();
     _Locked = MCDeploy::Locked();
+    _CanBegin = _Locked ? MCDeploy::CanPickAgain() : MCDeploy::CanBegin();
+    _BeginWord = _Locked && MCCoopIds::Played() ? PickAgainWord : BeginWord;
 }
 
 bool MCCampaignScreen::StepRamp(double now)
@@ -1775,8 +1781,15 @@ void MCCampaignScreen::PressBegin()
 {
     // A match's BEGIN MISSION once pressed is said: 1998's button stayed down and took no more presses
     // (MCBriefingScreen::HandleClick's !MCDeploy::Locked()). Another would send the ready word and its line again.
+    // Port-only (Redux HD): a co-op player's takes it back, the drop the player's to change.
     if (MCDeploy::Locked())
     {
+        if (MCDeploy::PickAgain())
+        {
+            FillWeight();
+            Changed();
+        }
+
         return;
     }
 

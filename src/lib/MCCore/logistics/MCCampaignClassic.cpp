@@ -1091,6 +1091,13 @@ void MCCampaignClassic::Launch()
 {
     if (MCDeploy::Locked())
     {
+        // Port-only (Redux HD): a ready co-op player's comes up again, the drop the player's to change. A match's stays
+        // down, as 1998's.
+        if (MCDeploy::PickAgain())
+        {
+            PlayLogSound(ButtonSound);
+        }
+
         return;
     }
 

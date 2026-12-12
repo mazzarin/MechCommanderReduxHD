@@ -1011,6 +1011,11 @@ public:
     /// either changed since last told (MCMPMessageType::CoopDrop).
     /// </summary>
     void SendCoopDrop(int32_t tons, int32_t units, bool ready);
+    /// <summary>
+    /// Port-only (Redux HD): to player <paramref name="to"/>, a ready co-op guest's ask to pick again, or the host's
+    /// answer to it (MCMPMessageType::CoopUnready).
+    /// </summary>
+    void SendCoopUnready(uint32_t to);
 
     /// <summary>Port-only (Redux HD): the tons the other players of a co-op room have dropped (CoopDropTons).</summary>
     int32_t CoopOthersTons() const;
