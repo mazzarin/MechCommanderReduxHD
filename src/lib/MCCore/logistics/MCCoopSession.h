@@ -608,6 +608,8 @@ private:
     /// <summary>The host's: a save its disk didn't take, not yet said (<see cref="TellNotSaved"/>).</summary>
     bool _NotSavedUntold = false;
     std::optional<bool> _KeptAhead;
+    /// <summary>A guest's: the last save of a host's it kept: its copy while that's the one, not its own line.</summary>
+    std::vector<uint8_t> _HostsKept;
     /// <summary>The logistics this game's seat is in for the planning (<see cref="OwnSeatIn"/>).</summary>
     std::weak_ptr<MCLogistics> _SeatLogistics;
     /// <summary>The saves being put together, by sender, and the seat states (the host's).</summary>

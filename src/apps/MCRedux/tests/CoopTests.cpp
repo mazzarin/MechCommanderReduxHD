@@ -1876,6 +1876,7 @@ namespace
     constexpr std::string_view CoopSeatsPort = "29058";
     constexpr std::string_view CoopOrdersPort = "29059";
     constexpr std::string_view CoopNewerPort = "29060";
+    constexpr std::string_view CoopApartPort = "29423";
     constexpr std::string_view CoopFieldedPort = "29061";
     constexpr std::string_view CoopCampaignPort = "29062";
     constexpr std::string_view CoopHostDropPort = "29080";
@@ -1992,6 +1993,8 @@ namespace
     constexpr uint32_t CoopOlderSerial = 4;
     constexpr uint32_t CoopNewerSerial = 20;
     constexpr int32_t CoopNewerMark = 4321;
+    /// <summary>The apart test's: the guest's copy's serial, below the host's.</summary>
+    constexpr uint32_t CoopApartSerial = 2;
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "The room and the door"): the difficulty test's Preferences: the host's
     /// HARD, the guest's own EASY; and the guest's word of the difficulty its mission plays at.
@@ -2393,13 +2396,22 @@ namespace
         SaveUnread,
         /// <summary>Port-only (the release 16 review): the seats, then seat states come while the guest's screen is busy.</summary>
         SeatSync,
+        /// <summary>As <see cref="Newer"/>, the guest's copy played on apart with fewer saves: the host's serial higher.</summary>
+        Apart,
     };
 
-    constexpr std::array<std::string_view, 24> CoopPlayNames{
-        "load",       "scripted",     "lossy",        "seats",           "orders",      "newer",
-        "fielded",    "campaign",     "host-drop",    "resend",          "destruction", "revive",
-        "difficulty", "screens",      "big-save",     "beside",          "digest-hit",  "pilots",
-        "together",   "classic-load", "save-blocked", "profile-blocked", "save-unread", "seat-sync"};
+    constexpr std::array<std::string_view, 25> CoopPlayNames{
+        "load",         "scripted",        "lossy",       "seats",     "orders",
+        "newer",        "fielded",         "campaign",    "host-drop", "resend",
+        "destruction",  "revive",          "difficulty",  "screens",   "big-save",
+        "beside",       "digest-hit",      "pilots",      "together",  "classic-load",
+        "save-blocked", "profile-blocked", "save-unread", "seat-sync", "apart"};
+
+    /// <summary>Whether the guest of <paramref name="play"/> brings a copy of the host's campaign played on apart.</summary>
+    bool BringsOwnCopy(MCCoopPlay play)
+    {
+        return play == MCCoopPlay::Newer || play == MCCoopPlay::Apart;
+    }
 
     std::string_view NameOf(MCCoopPlay play)
     {
@@ -6054,7 +6066,7 @@ namespace
                            [&folder] { return std::filesystem::exists(folder / CoopHostingSignal); });
 
         // A further-on copy of the host's campaign, kept before joining.
-        if (play == MCCoopPlay::Newer)
+        if (BringsOwnCopy(play))
         {
             REQUIRE_EQ(MCCoopCampaign::KeepCopy(BytesSaid(folder / CoopNewerCopyFile)), MCCoopKept::Kept);
         }
@@ -6085,7 +6097,7 @@ namespace
 
         // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the room plays the host's save, not
         // the further-on copy this game brought, which stays its copy until the planning begins.
-        if (play == MCCoopPlay::Newer)
+        if (BringsOwnCopy(play))
         {
             CHECK(CoopSessionHeld().Campaign.Seats[0].Company.ResourcePoints != CoopNewerMark);
             const std::expected<std::vector<uint8_t>, std::string> copy =
@@ -6102,13 +6114,13 @@ namespace
             return;
         }
 
-        if (play == MCCoopPlay::Orders || play == MCCoopPlay::Newer)
+        if (play == MCCoopPlay::Orders || BringsOwnCopy(play))
         {
             GuestOrders();
 
             // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): once the planning has begun, the
             // host's save is this game's copy, the further-on copy it brought kept beside it as its one backup.
-            if (play == MCCoopPlay::Newer)
+            if (BringsOwnCopy(play))
             {
                 // (Kept on the frame after its last order's answer: MCCoopSession::KeepIfDue.)
                 MCTwoGames::PlayTo("the host's save kept",
@@ -6121,7 +6133,9 @@ namespace
                 const std::vector<std::string> backups =
                     MCFileSystem::FindFiles(GamePath(SavePath, "*", MCCoopCampaign::BackupExtension));
                 REQUIRE_EQ(backups.size(), size_t{1});
-                CHECK(backups[0].starts_with(std::format("{}-{}-", CoopSessionHeld().Campaign.Id, CoopNewerSerial)));
+                CHECK(
+                    backups[0].starts_with(std::format("{}-{}-", CoopSessionHeld().Campaign.Id,
+                                                       play == MCCoopPlay::Apart ? CoopApartSerial : CoopNewerSerial)));
                 CHECK(BytesSaid(MCFileSystem::Resolve(GamePath(SavePath, backups[0]))) ==
                       BytesSaid(folder / CoopNewerCopyFile));
             }
@@ -6433,7 +6447,7 @@ namespace
         // test's seats are dealt), the guest a further-on one (its host's seat marked).
         std::string kept;
 
-        if (play == MCCoopPlay::Newer)
+        if (BringsOwnCopy(play))
         {
             MCCoopCampaign campaign = MCTestGuest::OwnCoopCampaign(CoopHostName, 0);
             REQUIRE(campaign.Seat(CoopBesideAwayKey, CoopGuestName, 1).has_value());
@@ -6443,7 +6457,7 @@ namespace
             REQUIRE(older.has_value());
             REQUIRE_EQ(MCCoopCampaign::KeepCopy(*older), MCCoopKept::Kept);
             campaign.Seats[0].Company.ResourcePoints = CoopNewerMark;
-            campaign.Serial = CoopNewerSerial;
+            campaign.Serial = play == MCCoopPlay::Apart ? CoopApartSerial : CoopNewerSerial;
             const std::expected<std::vector<uint8_t>, std::string> newer = campaign.Image();
             REQUIRE(newer.has_value());
             SayBytes(folder.Path() / CoopNewerCopyFile, *newer);
@@ -6586,7 +6600,7 @@ namespace
 
         // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the room plays this game's save, not
         // the guest's further-on copy (the host's seat as marked in it); on to the planning (the orders' test's).
-        if (play == MCCoopPlay::Newer)
+        if (BringsOwnCopy(play))
         {
             CHECK(session.Campaign.Seats[0].Company.ResourcePoints != CoopNewerMark);
         }
@@ -6607,7 +6621,7 @@ namespace
             return;
         }
 
-        if (play == MCCoopPlay::Orders || play == MCCoopPlay::Newer)
+        if (play == MCCoopPlay::Orders || BringsOwnCopy(play))
         {
             // The host's own operation: done here, its seat's state sent; then the guest's through it.
             const std::vector<std::shared_ptr<MCLogInventoryItem>>& parts = GlobalLog()->PurchaseComponents->Items;
@@ -7112,6 +7126,16 @@ namespace
     constexpr std::string_view LauncherGuestMissionSignal = "guest-mission";
     constexpr std::string_view LauncherGuestRoomFile = "guest-room";
     constexpr std::string_view LauncherHostCheckedSignal = "host-checked";
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): as the test before, the guest's copy played
+/// on apart with fewer saves than the host's since (the scan's co-op 3): a lower serial says nothing of how far on it
+/// is, so it's backed up all the same, not lost to the host's.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op campaign: a guest's copy played on apart is backed up, its serial below the host's too")
+{
+    PlayCoop(CoopApartPort, MCCoopPlay::Apart);
+}
+
     /// <summary>The host's word in the planning test that its planning is up (the guest leaves it then).</summary>
     constexpr std::string_view LauncherHostPlanningSignal = "host-planning";
     /// <summary>

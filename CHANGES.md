@@ -479,6 +479,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A co-op player leaving in battle no longer earns the others a bigger bonus for dropping light. It's
   counted from the units that dropped.
 - A mission that ends while a slower player's game is still starting it no longer freezes that game. Its results come up.
+- **Redux HD.** Your copy of a co-op campaign, played on apart from the host's, is always backed up before the host's
+  takes its place, even when the host's has been saved more often.
 
 ### Graphics and Text
 

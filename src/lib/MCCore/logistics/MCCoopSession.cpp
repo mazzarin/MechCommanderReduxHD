@@ -1316,8 +1316,9 @@ bool MCCoopSession::TakeHostSave(std::span<const uint8_t> save)
 
 void MCCoopSession::KeepHosts(std::span<const uint8_t> save)
 {
-    // The room's first save from the host judges the copy kept: one as far on as it or further, and not it (perhaps a
-    // campaign played on apart: two copies of one serial may differ), is this game's own line.
+    // The room's first save from the host judges the copy kept: one that isn't it, nor the last this game took from a
+    // host, may have been played on apart, whatever its serial (which counts saves: a campaign further on may have had
+    // fewer than one replayed and shopped in), so it's taken as this game's own line and backed up.
     if (!_KeptAhead.has_value())
     {
         const std::expected<MCCoopCopy, std::string> hosts = MCCoopCampaign::Facts(save);
@@ -1325,12 +1326,13 @@ void MCCoopSession::KeepHosts(std::span<const uint8_t> save)
             hosts.has_value() ? MCCoopCampaign::ReadCopy(hosts->Id) : std::unexpected(hosts.error());
         const std::expected<MCCoopCopy, std::string> keptFacts =
             kept.has_value() ? MCCoopCampaign::Facts(*kept) : std::unexpected(kept.error());
-        _KeptAhead = keptFacts.has_value() && keptFacts->Serial >= hosts->Serial && !std::ranges::equal(*kept, save);
+        _KeptAhead =
+            keptFacts.has_value() && !std::ranges::equal(*kept, save) && !std::ranges::equal(*kept, _HostsKept);
 
         if (*_KeptAhead)
         {
-            SDL_Log("Co-op: this game's copy of campaign %s (serial %u) is its own, as far on as the host's (%u) or "
-                    "further: the room plays the host's, this copy backed up before the host's takes its place",
+            SDL_Log("Co-op: this game's copy of campaign %s (serial %u) isn't the host's (serial %u): the room plays "
+                    "the host's, this copy backed up before the host's takes its place",
                     hosts->Id.c_str(), keptFacts->Serial, hosts->Serial);
         }
     }
@@ -1344,11 +1346,16 @@ void MCCoopSession::KeepHosts(std::span<const uint8_t> save)
             kept == MCCoopKept::Kept || kept == MCCoopKept::NotNewer)
         {
             _KeptAhead = false;
+            _HostsKept.assign(save.begin(), save.end());
         }
     }
     else if (!*_KeptAhead)
     {
-        MCCoopCampaign::KeepCopy(save);
+        if (const MCCoopKept kept = MCCoopCampaign::KeepCopy(save);
+            kept == MCCoopKept::Kept || kept == MCCoopKept::NotNewer)
+        {
+            _HostsKept.assign(save.begin(), save.end());
+        }
     }
 }
 
