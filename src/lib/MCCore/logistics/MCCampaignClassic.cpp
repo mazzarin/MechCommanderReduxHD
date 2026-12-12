@@ -431,6 +431,8 @@ MCCampaignClassic::MCHandover MCCampaignClassic::Leave()
 {
     OnHide();
     _Model.reset();
+    // The mouse is over nothing here as it comes back.
+    _Ticker.clear();
     return {.Kind = KindShown(), .Unit = _BoxUnit.lock(), .Worked = _MechBay.PickedUnit(), .ToTeam = _TeamChat};
 }
 
@@ -526,6 +528,21 @@ bool MCCampaignClassic::Back()
     }
 
     return false;
+}
+
+std::string MCCampaignClassic::MessageWords() const
+{
+    std::string words;
+
+    if (_Message.has_value())
+    {
+        for (const MCMessageLine& line : _Message->Lines)
+        {
+            words += words.empty() ? line.Text : " " + line.Text;
+        }
+    }
+
+    return words;
 }
 
 bool MCCampaignClassic::OnKey(int key)
@@ -758,6 +775,12 @@ bool MCCampaignClassic::BarHover(int x, int y)
     if (Moved(PointsZone, _Extra).Holds(x, y))
     {
         ShowHelp(PointsHelp);
+        return true;
+    }
+
+    if (Moved(MCClassicTokens::StyleSwitch::Zone, _Extra).Holds(x, y))
+    {
+        _Ticker = MCClassicTokens::StyleSwitch::Help;
         return true;
     }
 

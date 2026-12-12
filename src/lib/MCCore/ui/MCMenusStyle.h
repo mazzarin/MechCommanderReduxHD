@@ -27,7 +27,8 @@ namespace MCMenusStyle
 
     /// <summary>
     /// The player's switch, done on the next frame (a button's press is still being handled by the document that goes):
-    /// nothing unless every menu screen shown has both styles and nothing is held half done (a dialog, a drag).
+    /// nothing unless every menu screen shown has both styles and nothing is held half done (a dialog, a drag). Pressed as
+    /// screens change, or while a co-op guest's order waits for the host's answer, it is done when that ends.
     /// </summary>
     void Press();
     /// <summary>The switch asked for made (the menus' frame, before the screens').</summary>

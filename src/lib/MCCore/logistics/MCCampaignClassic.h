@@ -98,6 +98,10 @@ public:
     bool Sliding() const { return _Slide.has_value(); }
     /// <summary>The 'MECH BAY's page: a test's look.</summary>
     const MCMechBayClassic& MechBay() const { return _MechBay; }
+    /// <summary>The red help line as it stands (a test's look).</summary>
+    const std::string& HelpLine() const { return _Ticker; }
+    /// <summary>The message box's words, its lines joined by a space; empty with none up (a test's look).</summary>
+    std::string MessageWords() const;
     const MCPurchaseClassic& Purchase() const { return _Purchase; }
     /// <summary>How much wider than 640 the stage is as last shown (a window wider than 4:3).</summary>
     int Extra() const override { return _Extra; }

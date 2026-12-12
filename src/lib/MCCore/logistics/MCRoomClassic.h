@@ -92,6 +92,8 @@ public:
         int FirstOption = 0;
         int OptionSlots = 0;
         std::string Ticker;
+        /// <summary>The red line over the ticker: what the mouse is on does (empty for the ticker).</summary>
+        std::string Help;
         bool TeamChat = false;
         int ChatOffset = 0;
     };

@@ -114,6 +114,7 @@
 #include "sprite/MCMechActor.h"
 #include "sprite/MCMechStops.h"
 #include "terrain/MCTerrain.h"
+#include "ui/MCMenusStyle.h"
 #include "ui/MCRmlDialog.h"
 
 #include <charconv>
@@ -1899,6 +1900,7 @@ namespace
     constexpr std::string_view CoopDifficultyPort = "29090";
     /// <summary>Port-only (the workspace's SPEC-coop.md, "Between missions"): the planning screens' test's.</summary>
     constexpr std::string_view CoopScreensPort = "29092";
+    constexpr std::string_view CoopScreensSwitchedPort = "29486";
     constexpr std::string_view CoopBigSavePort = "29133";
     constexpr std::string_view CoopBesidePort = "29134";
     constexpr std::string_view CoopDigestHitPort = "29075";
@@ -2384,6 +2386,8 @@ namespace
         Difficulty,
         /// <summary>Port-only ("Between missions"): the seats, then the guest's moves on its planning screens.</summary>
         Screens,
+        /// <summary>The same, both games switching between CLASSIC and MODERN as the other shops (F7).</summary>
+        ScreensSwitched,
         /// <summary>The host's kept campaign, a save of more pieces than a player may hold unverified, the guest seated.</summary>
         BigSave,
         /// <summary>The host's kept campaign at 1-2, the guest's lance beside its one zone: where it starts.</summary>
@@ -2412,12 +2416,13 @@ namespace
         GuestLeaves,
     };
 
-    constexpr std::array<std::string_view, 27> CoopPlayNames{
-        "load",       "scripted",     "lossy",        "seats",           "orders",      "newer",
-        "fielded",    "campaign",     "host-drop",    "resend",          "destruction", "revive",
-        "difficulty", "screens",      "big-save",     "beside",          "digest-hit",  "pilots",
-        "together",   "classic-load", "save-blocked", "profile-blocked", "save-unread", "seat-sync",
-        "apart",      "last-mission", "guest-leaves"};
+    constexpr std::array<std::string_view, 28> CoopPlayNames{
+        "load",         "scripted",     "lossy",           "seats",       "orders",
+        "newer",        "fielded",      "campaign",        "host-drop",   "resend",
+        "destruction",  "revive",       "difficulty",      "screens",     "screens-switched",
+        "big-save",     "beside",       "digest-hit",      "pilots",      "together",
+        "classic-load", "save-blocked", "profile-blocked", "save-unread", "seat-sync",
+        "apart",        "last-mission", "guest-leaves"};
 
     /// <summary>Whether the guest of <paramref name="play"/> brings a copy of the host's campaign played on apart.</summary>
     bool BringsOwnCopy(MCCoopPlay play)
@@ -4849,6 +4854,25 @@ namespace
         return MCCampaignMenu::Screen()->get();
     }
 
+    /// <summary>Whether the planning screens' test switches its look as it goes (ScreensSwitched).</summary>
+    bool SwitchesLooks = false;
+
+    /// <summary>The other look shown by the player's switch (F7's), where the test switches.</summary>
+    void SwitchLook()
+    {
+        if (!SwitchesLooks)
+        {
+            return;
+        }
+
+        const bool classic = MCMenusStyle::Classic();
+        MCMenusStyle::Press();
+        MCTwoGames::PacedFrame();
+        // Pressed as the planning comes up, it is done once it's up.
+        MCTwoGames::PlayTo("the other look", [classic] { return MCMenusStyle::Classic() != classic; });
+        CHECK_EQ(CampaignScreenHeld().Classic().has_value(), !classic);
+    }
+
     /// <summary>
     /// A co-op guest's move on its screen (<paramref name="move"/>): shown here at once (<paramref name="shown"/>, checked
     /// before any answer), one order sent (a knob's within the frames after); then the host's answer,
@@ -4869,12 +4893,35 @@ namespace
             shown();
         }
 
+        // F7 with the order out: the switch waits for its answer, not lost.
+        const bool switched = SwitchesLooks && !MCRmlDialogs::Shown();
+        const bool classic = MCMenusStyle::Classic();
+
+        if (switched)
+        {
+            MCMenusStyle::Press();
+        }
+
         MCTwoGames::PlayTo(what, [&session, sent]
                            { return session.OrdersSent != sent && session.OrdersAnswered == session.OrdersSent; });
         CHECK_EQ(session.OrdersSent, static_cast<uint16_t>(sent + 1));
         CHECK_EQ(session.LastAnswer, expected);
         MCTwoGames::PacedFrame();
         MCTwoGames::PacedFrame();
+
+        if (switched)
+        {
+            CHECK_EQ(MCMenusStyle::Classic(), !classic);
+
+            // A refusal is said in the look the switch came to, its message holding the next one till it's closed.
+            if (expected == MCCoopAnswer::Refused)
+            {
+                return;
+            }
+
+            SwitchLook();
+            MCTwoGames::PacedFrame();
+        }
     }
 
     /// <summary>The row of the force's 'Mech of file <paramref name="file"/> in GlobalLog().</summary>
@@ -5150,9 +5197,21 @@ namespace
         Ordered(
             "a buy the host refuses", [&] { Deal(tabs, MCPlace::Store, StorePartRow(masterID)); },
             MCCoopAnswer::Refused);
-        CHECK_EQ(MCTestGuest::DialogText(), std::format("{} wasn't bought: not enough RP.", partName));
+        const std::string refusal = std::format("{} wasn't bought: not enough RP.", partName);
         CHECK_EQ(ResourcePoints, 0);
-        MCTestGuest::PressDialogOk();
+
+        if (const MCOptionalRef<MCCampaignClassic> classic = screen.Classic(); classic.has_value())
+        {
+            CHECK_EQ(classic->get().MessageWords(), refusal);
+            MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+            CHECK(classic->get().MessageWords().empty());
+        }
+        else
+        {
+            CHECK_EQ(MCTestGuest::DialogText(), refusal);
+            MCTestGuest::PressDialogOk();
+        }
+
         std::cout << std::format("  the guest's screens: {}; {} bought and sold; HUNTER dismissed\n", CoopSeatText(),
                                  bought);
         SayBytes(folder / CoopGuestScreensFile, CoopSaveMade());
@@ -5217,7 +5276,13 @@ namespace
 
         const auto word = [&folder, &ann](std::string_view name)
         {
-            MCTwoGames::PlayTo(name, [&] { return std::filesystem::exists(folder / name) || ann.Ended(); });
+            MCTwoGames::PlayTo(name,
+                               [&]
+                               {
+                                   // Switched as the guest's orders come, each a frame or so apart.
+                                   SwitchLook();
+                                   return std::filesystem::exists(folder / name) || ann.Ended();
+                               });
             REQUIRE(std::filesystem::exists(folder / name));
         };
 
@@ -6377,8 +6442,9 @@ namespace
             return;
         }
 
-        if (play == MCCoopPlay::Screens)
+        if (play == MCCoopPlay::Screens || play == MCCoopPlay::ScreensSwitched)
         {
+            SwitchesLooks = play == MCCoopPlay::ScreensSwitched;
             PlanOnScreensAsGuest(folder);
             return;
         }
@@ -6912,8 +6978,9 @@ namespace
             return;
         }
 
-        if (play == MCCoopPlay::Screens)
+        if (play == MCCoopPlay::Screens || play == MCCoopPlay::ScreensSwitched)
         {
+            SwitchesLooks = play == MCCoopPlay::ScreensSwitched;
             PlanOnScreensAsHost(folder.Path(), session, ann);
             return;
         }
@@ -7301,6 +7368,16 @@ TEST_CASE_ISOLATED("game: co-op campaign: a guest's purchases and pilots go thro
 TEST_CASE_ISOLATED("game: a co-op guest's planning screens act through the host, each move waiting on its answer")
 {
     PlayCoop(CoopScreensPort, MCCoopPlay::Screens);
+}
+
+/// <summary>
+/// Port-only (SPEC-menus.md's INTERFACE STYLE): the same planning with both games switching between CLASSIC and MODERN:
+/// the guest with each order still out, the switch done when its answer comes, and back; the host at every frame it waits,
+/// as the guest's orders come. The same seats, points and saves.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op planning's host and guest switch looks as each other's orders come")
+{
+    PlayCoop(CoopScreensSwitchedPort, MCCoopPlay::ScreensSwitched);
 }
 
 /// <summary>

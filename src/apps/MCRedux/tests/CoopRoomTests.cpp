@@ -25,6 +25,7 @@
 #include "logistics/MCDeploy.h"
 #include "logistics/MCGamesScreen.h"
 #include "logistics/MCLogChat.h"
+#include "logistics/MCLogisticsTabs.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCMechBay.h"
@@ -61,6 +62,7 @@
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
 #include "platform/MCPresenter.h"
+#include "ui/MCMenusStyle.h"
 #include "ui/MCRmlClassic.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlLayer.h"
@@ -130,6 +132,9 @@ namespace
     constexpr std::string_view PickAgainClassicPort = "29428";
     constexpr std::string_view GuestPicksAgainPort = "29429";
     constexpr std::string_view PickAgainAsGuestPort = "29430";
+    constexpr std::string_view PickAgainFromClassicPort = "29487";
+    constexpr std::string_view PickAgainFromModernPort = "29488";
+    constexpr std::string_view SwitchedShopPort = "29489";
     /// <summary>What the guest's drop weighs in those rooms.</summary>
     constexpr int32_t GuestDropTons = 20;
     /// <summary>A press's frame, and how long the guest's game is waited for at most to hear this one's ask.</summary>
@@ -574,135 +579,11 @@ namespace
         return held;
     }
 
-    /// <summary>
-    /// The seat in <paramref name="logistics"/> and the store as their screens show them, without the seat's numbers: its
-    /// points, its 'Mechs (their MechWarriors, armour and parts), vehicles, MechWarriors and spare parts, then the
-    /// store's stock and prices; a line each. (Not what a 'Mech just bought sells for, which a co-op seat's state leaves
-    /// out, as a save does: its base price.)
-    /// </summary>
-    std::string BooksOf(const MCLogistics& logistics)
-    {
-        std::string text = std::format("points {}\n", ResourcePoints);
-
-        for (const auto& [word, list] :
-             {std::pair{"force", logistics.ForceMechList.get()}, std::pair{"spare", logistics.MechList.get()}})
-        {
-            for (const std::shared_ptr<MCLogMech>& mech : list->Mechs)
-            {
-                std::shared_ptr<MCLogWarrior> pilot;
-
-                if (mech->PilotIndex >= 0)
-                {
-                    logistics.AssignedWarriorList->GetWarriorInfo(mech->PilotIndex, pilot);
-                }
-
-                std::string armour;
-
-                for (const MCLogMech::ArmorPoints& points : mech->Armor)
-                {
-                    armour += std::format(" {}", points.CurArmor);
-                }
-
-                for (const MCLogMech::ArmorPoints& points : mech->Internals)
-                {
-                    armour += std::format(" {}", points.CurArmor);
-                }
-
-                std::vector<std::string> parts;
-                std::ranges::transform(MCMechBay::FittedCopies(*mech), std::back_inserter(parts),
-                                       [](const MCMechBay::MCFittedCopy& copy)
-                                       { return std::format(" {}:{}", copy.Item->MasterID, copy.Copy->Hits); });
-                std::ranges::sort(parts);
-                text +=
-                    std::format("{} {} {}{} |", word, mech->FileName, pilot != nullptr ? pilot->Callsign : "-", armour);
-
-                for (const std::string& part : parts)
-                {
-                    text += part;
-                }
-
-                text += '\n';
-            }
-        }
-
-        for (const auto& [word, list] :
-             {std::pair{"force", logistics.ForceVehicleList.get()}, std::pair{"spare", logistics.VehicleList.get()}})
-        {
-            for (const std::shared_ptr<MCLogVehicle>& vehicle : list->Vehicles)
-            {
-                text += std::format("{} {}\n", word, vehicle->FileName);
-            }
-        }
-
-        std::vector<std::string> pilots;
-        std::ranges::transform(logistics.WarriorList->Warriors, std::back_inserter(pilots),
-                               [](const std::shared_ptr<MCLogWarrior>& warrior) { return warrior->Callsign; });
-        std::ranges::sort(pilots);
-
-        for (const std::string& pilot : pilots)
-        {
-            text += std::format("pilot {}\n", pilot);
-        }
-
-        for (const auto& [word, list] : {std::pair{"spare part", logistics.ComponentInventory.get()},
-                                         std::pair{"store part", logistics.PurchaseComponents.get()}})
-        {
-            std::map<uint8_t, int32_t> counts;
-
-            for (const std::shared_ptr<MCLogInventoryItem>& item : list->Items)
-            {
-                if (item->Count != 0)
-                {
-                    counts[item->MasterID] += item->Count;
-                }
-            }
-
-            for (const auto& [masterID, count] : counts)
-            {
-                text += std::format("{} {} x{}\n", word, masterID, count);
-            }
-        }
-
-        std::vector<std::string> store;
-
-        for (const std::shared_ptr<MCPurMech>& mech : logistics.PurMechList->Mechs)
-        {
-            for (const std::unique_ptr<MCPurMechData>& data : mech->Variants)
-            {
-                if (data != nullptr)
-                {
-                    store.push_back(
-                        std::format("store {} x{} at {}\n", data->FileName, data->NumAvailable, data->Cost));
-                }
-            }
-        }
-
-        for (const std::shared_ptr<MCPurVehicle>& vehicle : logistics.PurVehicleList->Vehicles)
-        {
-            store.push_back(std::format("store {} x{} at {}\n", vehicle->Data->FileName, vehicle->Data->NumAvailable,
-                                        vehicle->Data->Cost));
-        }
-
-        for (const std::shared_ptr<MCPurPilotData>& pilot : logistics.PurPilotList->Pilots)
-        {
-            store.push_back(std::format("store {} {} at {}\n", pilot->FileName, pilot->Status, pilot->Cost));
-        }
-
-        std::ranges::sort(store);
-
-        for (const std::string& line : store)
-        {
-            text += line;
-        }
-
-        return text;
-    }
-
-    /// <summary><see cref="BooksOf"/> seat <paramref name="seat"/> as the host holds it.</summary>
+    /// <summary><see cref="MCTestGame::BooksOf"/> seat <paramref name="seat"/> as the host holds it.</summary>
     std::string BooksOfSeat(size_t seat)
     {
         const MCCoopSeatInUse inUse(CompanyOf(seat));
-        return BooksOf(*GlobalLog());
+        return MCTestGame::BooksOf(*GlobalLog());
     }
 
     // ---- The two-game tests: the guest's view ----
@@ -2217,6 +2098,60 @@ TEST_CASE_ISOLATED("game: two co-op guests buy the last 'Mech of a kind while th
     CHECK_EQ(PartsHeld(*GlobalLog(), masterID), parts);
 }
 
+/// <summary>
+/// Port-only (SPEC-menus.md's INTERFACE STYLE): a guest's buys reaching the host in the very frame it switches looks, and
+/// the host's own buy right after each switch: the one stock goes down for both, whichever look shows, and MODERN's store
+/// says what is left.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host switches looks as a guest's buys come, the shop's stock one for both")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    MCPlanningRoom room(SwitchedShopPort, TwoSeats);
+    CompanyOf(IronsideSeat).ResourcePoints = PlentyOfPoints;
+    ResourcePoints = PlentyOfPoints;
+    MCCampaignScreen& screen = MCCampaignMenu::Screen()->get();
+    screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    screen.Logistics().ChooseKind(MCLogisticsTabs::MCKind::Components);
+    Settle();
+    constexpr int32_t Stocked = 9;
+    constexpr int32_t Rounds = 4;
+    const uint8_t part = MCStore::ListedParts().front()->MasterID;
+    // (Each order's answer makes the host's lists again.)
+    const auto inStore = [part]() -> MCLogInventoryItem&
+    {
+        const MCInventoryList& store = *GlobalLog()->PurchaseComponents;
+        return *store.GetItemInfo(store.GetIndexFromMasterID(part));
+    };
+
+    inStore().Count = Stocked;
+    const int32_t hosts = PartsHeld(*GlobalLog(), part);
+
+    for (int32_t round = 0; round < Rounds; ++round)
+    {
+        const MCTest::Scope scope(std::format("round {}", round));
+        const bool classic = MCMenusStyle::Classic();
+        MCMenusStyle::Press();
+        CHECK_EQ(room.Order(IronsideSeat, {.Op = MCCoopOp::BuyParts, .Index = part}).Answer, MCCoopAnswer::Done);
+        REQUIRE_EQ(screen.Classic().has_value(), !classic);
+        static_cast<void>(MCCoopOrders::BuyParts(part, 1));
+        Settle();
+        CHECK_EQ(inStore().Count, Stocked - 2 * (round + 1));
+        CHECK_EQ(PartsHeld(*GlobalLog(), part), hosts + round + 1);
+
+        if (!screen.Classic().has_value())
+        {
+            CHECK(screen.Logistics().StoreGoods().front().Avail.contains(std::to_string(inStore().Count)));
+        }
+    }
+}
+
 namespace
 {
     /// <summary>
@@ -2436,7 +2371,7 @@ TEST_CASE_ISOLATED("game: the same list in single player and as a co-op guest's 
         for (const MCListed& listed : list)
         {
             const MCCoopAnswer answer = MCCoopOrders::Apply(listed.Make(logistics));
-            single.emplace_back(answer, BooksOf(logistics));
+            single.emplace_back(answer, MCTestGame::BooksOf(logistics));
         }
     }
 
@@ -2465,7 +2400,7 @@ TEST_CASE_ISOLATED("game: the same list in single player and as a co-op guest's 
         CHECK(NumbersIn(guests->WarriorList->Warriors) == NumbersIn(hosts.WarriorList->Warriors));
         CHECK(NumbersIn(guests->AssignedWarriorList->Warriors) == NumbersIn(hosts.AssignedWarriorList->Warriors));
         const MCCoopSeatInUse inUse(*guests);
-        CHECK_EQ(BooksOf(logistics), single[at].second);
+        CHECK_EQ(MCTestGame::BooksOf(logistics), single[at].second);
     }
 }
 
@@ -3088,7 +3023,8 @@ namespace
     /// The host readies with all the mission's weight, then picks again in <paramref name="style"/>'s BRIEFING: its drop
     /// unlocked and told not ready, a lighter one leaves the guest its tons, and the mission starts once both are ready.
     /// </summary>
-    void HostPicksAgain(std::string_view port, MCInterfaceStyle style)
+    /// <param name="switches">F7 pressed between each press and the next, and in the mission's start's own frame.</param>
+    void HostPicksAgain(std::string_view port, MCInterfaceStyle style, bool switches = false)
     {
         MCTestGame::BootOptions.MenusStyle = style;
         const MCTestGame::KeepPrefs keptPrefs;
@@ -3099,6 +3035,18 @@ namespace
         const uint32_t me = game.SessionManager->MyPlayerID;
         const std::string shot = style == MCInterfaceStyle::Classic ? "classic" : "remade";
         const size_t slot = DropOne();
+        const auto switchLook = [switches]
+        {
+            if (!switches)
+            {
+                return;
+            }
+
+            const bool classic = MCMenusStyle::Classic();
+            MCScreenInput::RealKey(SDL_SCANCODE_F7);
+            CHECK_EQ(MCCampaignMenu::Screen()->get().Classic().has_value(), !classic);
+        };
+
         MaxDeployTonnage = CurDeployTonnage;
         Settle();
         Shot(std::format("{} 1 not ready", shot));
@@ -3108,6 +3056,9 @@ namespace
         REQUIRE(MCDeploy::Locked());
         REQUIRE(CheckedIn(me));
         Shot(std::format("{} 2 ready", shot));
+        switchLook();
+        CHECK(MCDeploy::Locked());
+        CHECK(CheckedIn(me));
 
         // Pressed again: not ready, the drop the player's to change, the guest told.
         PressBeginMission();
@@ -3115,6 +3066,8 @@ namespace
         CHECK(!CheckedIn(me));
         REQUIRE(!ironside->Watched(MCMPMessageType::CoopDrop).empty());
         CHECK_EQ(ReadLinkupMessage<MCMPCoopDropMessage>(ironside->Watched(MCMPMessageType::CoopDrop).back()).Ready, 0);
+        switchLook();
+        CHECK(!MCDeploy::Locked());
         REQUIRE(MCDeploy::TakeOut(slot));
         MaxDeployTonnage += GuestDropTons;
         DropOne();
@@ -3123,7 +3076,19 @@ namespace
         GuestDrop(*ironside, GuestDropTons, true);
         REQUIRE(CheckedIn(ironside->Id()));
         CHECK(!game.PrepareScenarioReceived);
-        PressBeginMission();
+
+        if (switches)
+        {
+            // The start in the switch's own frame.
+            MCMenusStyle::Press();
+            MCCampaignMenu::Screen()->get().PressBegin();
+            Settle();
+        }
+        else
+        {
+            PressBeginMission();
+        }
+
         CHECK(game.PrepareScenarioReceived);
     }
 }
@@ -3152,6 +3117,31 @@ TEST_CASE_ISOLATED("game: a ready co-op player presses CLASSIC's BEGIN MISSION a
     }
 
     HostPicksAgain(PickAgainClassicPort, MCInterfaceStyle::Classic);
+}
+
+/// <summary>
+/// Port-only (SPEC-menus.md's INTERFACE STYLE): ready in one look, F7, and picked again in the other; the mission's start
+/// in a switch's own frame.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op player ready in one look picks again in the other, from CLASSIC")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    HostPicksAgain(PickAgainFromClassicPort, MCInterfaceStyle::Classic, true);
+}
+
+/// <summary>The same from MODERN.</summary>
+TEST_CASE_ISOLATED("game: a co-op player ready in one look picks again in the other, from MODERN")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    HostPicksAgain(PickAgainFromModernPort, MCInterfaceStyle::Modern, true);
 }
 
 /// <summary>
@@ -3220,6 +3210,11 @@ TEST_CASE_ISOLATED("game: a ready co-op guest's drop stays as it is till the hos
     DropOne();
     MCCampaignScreen& screen = *MCCampaignMenu::Screen();
     screen.PressBegin();
+    REQUIRE(MCDeploy::Locked());
+    // Ready in one look, its ask made in the other.
+    const bool classic = MCMenusStyle::Classic();
+    MCScreenInput::RealKey(SDL_SCANCODE_F7);
+    REQUIRE_EQ(screen.Classic().has_value(), !classic);
     REQUIRE(MCDeploy::Locked());
 
     // From here on this game is the guest, Ironside's the host (no frame drawn between: only the messages are at issue).

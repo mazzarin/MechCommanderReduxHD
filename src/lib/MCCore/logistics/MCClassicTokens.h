@@ -734,16 +734,25 @@ namespace MCClassicTokens
     }
 
     /// <summary>
-    /// Port-only (SPEC-menus.md's INTERFACE STYLE): the MODERN button on the bar's bare metal, between the sixth light and
-    /// RP, as tall as CLAN (its picture is made from it, res/ui/art/style_modern.png): from the bar's right end, as they are.
+    /// Port-only (SPEC-menus.md's INTERFACE STYLE): the switch to MODERN, a black box on the bar as tall as the clock's:
+    /// left of the clock's in the room, of RP's word on the campaign's pages, keeping to the bar's right end. Its picture
+    /// (res/ui/art/style_switch.png) has the box's lit edges round it.
     /// </summary>
-    namespace StyleButton
+    namespace StyleSwitch
     {
-        inline constexpr int Left = 446;
-        inline constexpr int Top = 1;
-        inline constexpr int Width = 46;
-        inline constexpr int Height = 14;
-        inline constexpr int Right = Screen::ScreenWidth - Left - Width;
+        inline constexpr int BoxWidth = 17;
+        inline constexpr int Edge = 1;
+        inline constexpr int RoomLeft = 569;
+        inline constexpr int CampaignLeft = 475;
+        inline constexpr int Top = Campaign::PointsTop - Edge;
+        inline constexpr int Width = BoxWidth + 2 * Edge;
+        inline constexpr int Height = Campaign::BackHeight + 2 * Edge;
+        inline constexpr int RoomRight = Screen::ScreenWidth - RoomLeft - BoxWidth - Edge;
+        inline constexpr int CampaignRight = Screen::ScreenWidth - CampaignLeft - BoxWidth - Edge;
+        /// <summary>On the campaign's pages, where the red help line says what it does.</summary>
+        inline constexpr Campaign::MCZone Zone{CampaignLeft - Edge, Top, CampaignLeft - Edge + Width - 1,
+                                               Top + Height - 1};
+        inline constexpr std::string_view Help = "Switch to the modern menus (F7)";
     }
 
     /// <summary>The parts the pages share: a unit's tile, a 'MECH BAY row, the weapon list, the sliders (MCClassicParts).</summary>
@@ -1625,10 +1634,11 @@ namespace MCClassicTokens
         MCCssToken{"--k-load-facts-left", Chooser::PickFactsLeft},
         MCCssToken{"--k-load-words-top", Chooser::PickWordsTop},
         MCCssToken{"--k-load-line", Chooser::PickLine},
-        MCCssToken{"--k-style-right", StyleButton::Right},
-        MCCssToken{"--k-style-top", StyleButton::Top},
-        MCCssToken{"--k-style-width", StyleButton::Width},
-        MCCssToken{"--k-style-height", StyleButton::Height},
+        MCCssToken{"--k-switch-room-right", StyleSwitch::RoomRight},
+        MCCssToken{"--k-switch-campaign-right", StyleSwitch::CampaignRight},
+        MCCssToken{"--k-switch-top", StyleSwitch::Top},
+        MCCssToken{"--k-switch-width", StyleSwitch::Width},
+        MCCssToken{"--k-switch-height", StyleSwitch::Height},
         MCCssToken{"--k-add-plate-light", 0, "#c8c8c8", 0x1c},
         MCCssToken{"--k-add-plate-held", 0, "#303030", 0x13},
         // The carets: the chat's height, the width both share and their colour.

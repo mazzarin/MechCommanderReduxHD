@@ -30,6 +30,7 @@ input.box { position: absolute; display: block; background-color: transparent; b
 /* A box that only takes the keys: its words drawn as release 12 broke them, apart from it. */
 input.keys { color: rgba(0, 0, 0, 0); }
 
-/* Port-only: MODERN, on the bar beside RP and the clock (ui/MCMenusStyle.h). */
-#style-button { right: var(--k-style-right)px; top: var(--k-style-top)px; width: var(--k-style-width)px; height: var(--k-style-height)px; decorator: image(../art/style_modern.png); }
-#style-button:active { decorator: image(../art/style_modern_held.png); }
+/* Port-only: the switch to MODERN, on the bar by RP and the clock (ui/MCMenusStyle.h). */
+#style-button { right: var(--k-switch-campaign-right)px; top: var(--k-switch-top)px; width: var(--k-switch-width)px; height: var(--k-switch-height)px; decorator: image(../art/style_switch.png); }
+#style-button.room { right: var(--k-switch-room-right)px; }
+#style-button:active { decorator: image(../art/style_switch_held.png); }

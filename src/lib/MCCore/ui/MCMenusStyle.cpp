@@ -31,7 +31,8 @@ void MCMenusStyle::Press()
 
 void MCMenusStyle::Tend()
 {
-    if (!std::exchange(Pressed, false) || MCScreenChange::Running())
+    // (A press as one screen gives way to the next is the next one's, once it's up.)
+    if (MCScreenChange::Running() || !std::exchange(Pressed, false))
     {
         return;
     }
@@ -45,9 +46,16 @@ void MCMenusStyle::Tend()
 
     std::vector<std::shared_ptr<MCRmlScreen>> shown = menus->get().Menus().ShownTopFirst();
 
-    if (shown.empty() ||
-        !std::ranges::all_of(shown, [](const std::shared_ptr<MCRmlScreen>& screen) { return screen->SwitchesStyle(); }))
+    if (shown.empty() || !std::ranges::all_of(shown, [](const std::shared_ptr<MCRmlScreen>& screen)
+                                              { return screen->SwitchesStyle() || screen->SwitchesSoon(); }))
     {
+        return;
+    }
+
+    if (!std::ranges::all_of(shown, &MCRmlScreen::SwitchesStyle))
+    {
+        // Done once what is waited for has come.
+        Pressed = true;
         return;
     }
 

@@ -25,6 +25,7 @@
 #include "logistics/MCMenuDialog.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCPurMechList.h"
+#include "logistics/MCPurPilotList.h"
 #include "logistics/MCPurVehicleList.h"
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCUnitLimits.h"
@@ -204,6 +205,124 @@ namespace MCTestGame
     {
         const auto [at, length] = FitValueAt(text, key);
         text.replace(at, length, value);
+        return text;
+    }
+
+    std::string BooksOf(const MCLogistics& logistics)
+    {
+        std::string text = std::format("points {}\n", ResourcePoints);
+
+        for (const auto& [word, list] :
+             {std::pair{"force", logistics.ForceMechList.get()}, std::pair{"spare", logistics.MechList.get()}})
+        {
+            for (const std::shared_ptr<MCLogMech>& mech : list->Mechs)
+            {
+                std::shared_ptr<MCLogWarrior> pilot;
+
+                if (mech->PilotIndex >= 0)
+                {
+                    logistics.AssignedWarriorList->GetWarriorInfo(mech->PilotIndex, pilot);
+                }
+
+                std::string armour;
+
+                for (const MCLogMech::ArmorPoints& points : mech->Armor)
+                {
+                    armour += std::format(" {}", points.CurArmor);
+                }
+
+                for (const MCLogMech::ArmorPoints& points : mech->Internals)
+                {
+                    armour += std::format(" {}", points.CurArmor);
+                }
+
+                std::vector<std::string> parts;
+                std::ranges::transform(MCMechBay::FittedCopies(*mech), std::back_inserter(parts),
+                                       [](const MCMechBay::MCFittedCopy& copy)
+                                       { return std::format(" {}:{}", copy.Item->MasterID, copy.Copy->Hits); });
+                std::ranges::sort(parts);
+                text +=
+                    std::format("{} {} {}{} |", word, mech->FileName, pilot != nullptr ? pilot->Callsign : "-", armour);
+
+                for (const std::string& part : parts)
+                {
+                    text += part;
+                }
+
+                text += '\n';
+            }
+        }
+
+        for (const auto& [word, list] :
+             {std::pair{"force", logistics.ForceVehicleList.get()}, std::pair{"spare", logistics.VehicleList.get()}})
+        {
+            for (const std::shared_ptr<MCLogVehicle>& vehicle : list->Vehicles)
+            {
+                text += std::format("{} {}\n", word, vehicle->FileName);
+            }
+        }
+
+        std::vector<std::string> pilots;
+        std::ranges::transform(logistics.WarriorList->Warriors, std::back_inserter(pilots),
+                               [](const std::shared_ptr<MCLogWarrior>& warrior) { return warrior->Callsign; });
+        std::ranges::sort(pilots);
+
+        for (const std::string& pilot : pilots)
+        {
+            text += std::format("pilot {}\n", pilot);
+        }
+
+        for (const auto& [word, list] : {std::pair{"spare part", logistics.ComponentInventory.get()},
+                                         std::pair{"store part", logistics.PurchaseComponents.get()}})
+        {
+            std::map<uint8_t, int32_t> counts;
+
+            for (const std::shared_ptr<MCLogInventoryItem>& item : list->Items)
+            {
+                if (item->Count != 0)
+                {
+                    counts[item->MasterID] += item->Count;
+                }
+            }
+
+            for (const auto& [masterID, count] : counts)
+            {
+                text += std::format("{} {} x{}\n", word, masterID, count);
+            }
+        }
+
+        std::vector<std::string> store;
+
+        for (const std::shared_ptr<MCPurMech>& mech : logistics.PurMechList->Mechs)
+        {
+            for (const std::unique_ptr<MCPurMechData>& data : mech->Variants)
+            {
+                if (data != nullptr)
+                {
+                    store.push_back(
+                        std::format("store {} x{} at {}\n", data->FileName, data->NumAvailable, data->Cost));
+                }
+            }
+        }
+
+        for (const std::shared_ptr<MCPurVehicle>& vehicle : logistics.PurVehicleList->Vehicles)
+        {
+            store.push_back(std::format("store {} x{} at {}\n", vehicle->Data->FileName, vehicle->Data->NumAvailable,
+                                        vehicle->Data->Cost));
+        }
+
+        for (const std::shared_ptr<MCPurPilotData>& pilot : logistics.PurPilotList->Pilots)
+        {
+            store.push_back(std::format("store {} {} at {}\n", pilot->FileName, pilot->Status, pilot->Cost));
+        }
+
+        std::ranges::sort(store);
+
+        for (const std::string& line : store)
+        {
+            text += line;
+        }
+
         return text;
     }
 

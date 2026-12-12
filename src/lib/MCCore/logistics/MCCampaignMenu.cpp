@@ -600,8 +600,12 @@ bool MCCampaignScreen::SwitchesStyle() const
 {
     // Nothing held half done, nor (a co-op guest's) an order the host hasn't answered: its answer is the style's that
     // asked.
-    return GlobalLog() != nullptr && !_WantedTab.has_value() && !_WantedKind.has_value() &&
-           !MCPlanningActions::Waiting() &&
+    return SwitchesSoon() && !_WantedTab.has_value() && !_WantedKind.has_value() && !MCPlanningActions::Waiting();
+}
+
+bool MCCampaignScreen::SwitchesSoon() const
+{
+    return GlobalLog() != nullptr &&
            (_Classic != nullptr ? !_Classic->Holds() : !_Carry.has_value() && !_Logistics->Holds());
 }
 

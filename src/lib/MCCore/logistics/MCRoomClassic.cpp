@@ -246,6 +246,12 @@ void MCRoomClassic::Bind(MCRmlModel& model)
     model.Event("c_update", [this](const Rml::VariantList&) { MCRoomScreen::PressUpdate(); });
     model.Event("c_remove_help", [this, argument](const Rml::VariantList& arguments)
                 { Set("c_help", _Help, argument(arguments, 0) != 0 ? std::string(RemoveHelp) : std::string()); });
+    model.Event("c_switch_help",
+                [this, argument](const Rml::VariantList& arguments)
+                {
+                    Set("c_help", _Help,
+                        argument(arguments, 0) != 0 ? std::string(MCClassicTokens::StyleSwitch::Help) : std::string());
+                });
     // MATCH OPTIONS: a row pressed steps its option on (the right button back); the wheel scrolls the list a row a
     // notch, a press on the scroll bar's track a page, and its thumb goes with the mouse.
     model.Event("c_opt_step",
@@ -342,6 +348,8 @@ void MCRoomClassic::Unbind()
     _ThumbHeld.reset();
     _ChatScroll.Release(false);
     _FocusedId.clear();
+    // The mouse is over nothing of the next document it shows: no leaving to clear it.
+    _Help.clear();
 }
 
 void MCRoomClassic::Take(bool optionsFront, bool teamChat)
@@ -840,6 +848,7 @@ MCRoomClassic::MCSeen MCRoomClassic::Seen() const
             .FirstOption = _OptFirst,
             .OptionSlots = static_cast<int>(_Options.size()),
             .Ticker = _Ticker,
+            .Help = _Help,
             .TeamChat = _TeamChat,
             .ChatOffset = _ChatScroll.Offset()};
 }

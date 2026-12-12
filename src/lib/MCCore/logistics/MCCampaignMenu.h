@@ -447,6 +447,7 @@ public:
     void OnFrame() override;
     std::string StyleDocument() const override;
     bool SwitchesStyle() const override;
+    bool SwitchesSoon() const override;
     void OnDestroy() override;
 
     /// <summary>PURCHASING and the 'MECH BAY (logistics/MCLogisticsTabs).</summary>

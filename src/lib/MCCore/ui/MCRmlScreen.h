@@ -112,6 +112,11 @@ public:
     /// </summary>
     virtual bool SwitchesStyle() const { return !StyleDocument().empty(); }
     /// <summary>
+    /// Port-only: whether it doesn't switch (<see cref="SwitchesStyle"/>) only until what comes by itself does (a host's
+    /// answer): the player's press is kept till then.
+    /// </summary>
+    virtual bool SwitchesSoon() const { return false; }
+    /// <summary>
     /// Port-only: the screen drawn in the menus' style now (<see cref="StyleDocument"/>), where it stands: its document
     /// and models made again in the other one, what it holds kept (<see cref="OnStyleLeft"/>,
     /// <see cref="OnStyleTaken"/>), its scrolled lists where they were when that style last showed. Never hidden on the
