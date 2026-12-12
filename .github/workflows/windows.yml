@@ -351,7 +351,7 @@ jobs:
         shell: pwsh
         run: Get-Content src\build\generated\MCVersion.h
 
-      # The game: tests need the retail install (--game), which the runner doesn't have; they pass with a note. The
+      # The game: tests need the retail install (--game), which the runner doesn't have; they're skipped, and counted so. The
       # reports' backend asks the live reports Worker its region and sends it a report it refuses (nothing kept). The
       # internet games' WebSocket opens the games service's list (it hosts nothing) and must refuse badssl.com's hosts
       # with bad certificates. The isolated tests run as many at a time as the runner has processors (--jobs).
