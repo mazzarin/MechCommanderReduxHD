@@ -45,7 +45,7 @@ public:
     virtual void ShowMessage(std::string text) = 0;
     /// <summary>
     /// Release 12's REFIT ALL question (its MCRefitDialog): the damaged parts with no spare, <paramref name="missing"/>
-    /// comma-separated, and its OK (Return, Escape too), which runs <paramref name="strip"/>; CANCEL leaves them.
+    /// comma-separated, and its OK (Return), which runs <paramref name="strip"/>; CANCEL (Escape) leaves them.
     /// </summary>
     virtual void ShowRefit(std::string missing, std::function<void()> strip) = 0;
     /// <summary>

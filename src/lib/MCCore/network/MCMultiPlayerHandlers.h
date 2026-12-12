@@ -107,6 +107,11 @@ void HandleAppCoopUnits(uint32_t fromID, std::span<const uint8_t> msg);
 /// </summary>
 void HandleAppCoopDrop(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>
+/// Port-only (Redux HD): a ready co-op guest asks to pick again (MCMPMessageType::CoopUnready): the host clears its
+/// check-in and answers with the same, unless it has sent the mission's start; a guest's answer gives its drop back.
+/// </summary>
+void HandleAppCoopUnready(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op host takes a guest's ask for its
 /// seat (MCMPMessageType::CoopSeat).
 /// </summary>

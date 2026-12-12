@@ -52,8 +52,8 @@ public:
     void ShowPage(MCCampaignScreen::MCTab tab);
     void OnHide();
     /// <summary>
-    /// Escape: the message box's OK (OB-074; the refit question's too), PURCHASING's dialog's CANCEL, the operation's
-    /// video stopped while it plays (release 12's); whether it did anything.
+    /// Escape: a message closed, a yes-or-no question's CANCEL (OB-074, fixed; the refit question's too), PURCHASING's
+    /// dialog's CANCEL, the operation's video stopped while it plays (release 12's); whether it did anything.
     /// </summary>
     bool Back();
     /// <summary>A key on the page: Return is the message box's OK and PURCHASING's dialog's ACCEPT; whether it took it.</summary>

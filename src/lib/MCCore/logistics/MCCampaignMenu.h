@@ -682,7 +682,10 @@ private:
     std::string _WeightFree;
     bool _WeightMore = false;
     bool _WeightOver = false;
+    /// <summary>Whether BEGIN MISSION takes a press: the drop can go, or (co-op) a ready player can pick again.</summary>
     bool _CanBegin = false;
+    /// <summary>The button's word: BEGIN MISSION's, or a ready co-op player's.</summary>
+    std::string _BeginWord;
     /// <summary>A match's player ready (MCDeploy::Locked): PURCHASING's and the 'MECH BAY's tabs dim, held.</summary>
     bool _Locked = false;
     /// <summary>A unit carried by the keys: the empty slots take the focus.</summary>

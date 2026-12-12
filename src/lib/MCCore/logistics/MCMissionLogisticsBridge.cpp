@@ -14,6 +14,7 @@
 #include "mission/MCScenario.h"
 #include "object/MCBattleMech.h"
 #include "object/MCForces.h"
+#include "main/MCLogisticsShared.h"
 #include "object/MCMasterComponent.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCObjectSystem.h"
@@ -167,11 +168,50 @@ namespace
         file.WriteBlock(std::format("Item:{}", item));
     }
 
-    /// <summary>Writes the 50 "Componant" blocks: each one's comment line, id and the count from <paramref name="countOf"/>.</summary>
+    /// <summary>Whether the company keeps spares of component <paramref name="id"/>: a weapon, a sensor, an ECM or a probe.</summary>
+    bool KeptAsSpare(uint8_t id)
+    {
+        if (id >= MasterComponentList.size())
+        {
+            return false;
+        }
+
+        const MCComponentForm form = MasterComponentList[id].Form;
+        return IsWeapon(form) || IsEquipment(form) || form == MCComponentForm::Jammer;
+    }
+
+    /// <summary>
+    /// The parts outside the 50 that <paramref name="countOf"/> counts some of, by id. None in 1998's campaigns, whose
+    /// parts are all among the 50; a fan campaign's own component table can have more (LosTech's).
+    /// </summary>
+    template <typename CountFn> std::vector<uint8_t> OtherSpares(CountFn countOf)
+    {
+        std::vector<uint8_t> others;
+
+        for (size_t component = 0; component < MasterComponentList.size(); component++)
+        {
+            const auto id = static_cast<uint8_t>(component);
+
+            if (component <= std::numeric_limits<uint8_t>::max() && KeptAsSpare(id) && countOf(id) > 0 &&
+                !std::ranges::contains(FitComponents, id, &MCFitComponent::Id))
+            {
+                others.push_back(id);
+            }
+        }
+
+        return others;
+    }
+
+    /// <summary>
+    /// Writes the 50 "Componant" blocks: each one's comment line, id and the count from <paramref name="countOf"/>.
+    /// Port fix: then one for each other part it counts some of (<see cref="OtherSpares"/>); the original left those out,
+    /// so a save, a mission's start and its results lost them.
+    /// </summary>
     template <typename CountFn> void WriteComponents(MCFitIniFile& file, CountFn countOf)
     {
+        const std::vector<uint8_t> others = OtherSpares(countOf);
         file.WriteBlock("Components");
-        file.WriteIdULong("NumComponents", static_cast<uint32_t>(FitComponents.size()));
+        file.WriteIdULong("NumComponents", static_cast<uint32_t>(FitComponents.size() + others.size()));
 
         for (size_t i = 0; i < FitComponents.size(); i++)
         {
@@ -179,6 +219,13 @@ namespace
             file.WriteLine(FitComponents[i].Comment);
             file.WriteIdUChar("ComponantId", FitComponents[i].Id);
             file.WriteIdLong("NumAvailable", countOf(FitComponents[i].Id));
+        }
+
+        for (size_t i = 0; i < others.size(); i++)
+        {
+            file.WriteBlock(std::format("Componant{}", FitComponents.size() + i));
+            file.WriteIdUChar("ComponantId", others[i]);
+            file.WriteIdLong("NumAvailable", countOf(others[i]));
         }
     }
 

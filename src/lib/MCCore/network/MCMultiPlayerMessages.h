@@ -237,6 +237,12 @@ enum class MCMPMessageType : uint16_t
     /// </summary>
     CoopMark = 80,
     /// <summary>
+    /// Port-only (Redux HD): a ready co-op guest's ask to pick again (<c>MCMPLongMessage</c>, its value unused), to the
+    /// host, whose game starts the mission; the same back, from the host, when it may: its check-in cleared, the mission
+    /// not started till it's ready again. None back once the start is sent: the guest's drop goes as it was ready.
+    /// </summary>
+    CoopUnready = 81,
+    /// <summary>
     /// Port-only (Redux HD; SPEC-rematch.md): a player's choice on its match's results (<c>MCMPLongMessage</c>, its value
     /// an <c>MCRematch::MCChoice</c>), sent to everyone as it's made, and again by each game as it joins the room's next
     /// session (network/MCRematch.h). Only between builds with MCMatchFeature::RematchAll; 69-89 are co-op's.

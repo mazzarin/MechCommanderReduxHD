@@ -570,6 +570,12 @@ void MCMultiPlayer::SendCoopDrop(int32_t tons, int32_t units, bool ready)
     SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPCoopDropMessage)));
 }
 
+void MCMultiPlayer::SendCoopUnready(uint32_t to)
+{
+    PutMessage(StartGuaranteedMessage<MCMPLongMessage>(MCMPMessageType::CoopUnready));
+    SessionManager->SendMessageToPlayerGuaranteed(to, Outgoing(sizeof(MCMPLongMessage)), true);
+}
+
 namespace
 {
     /// <summary>Port-only (Redux HD): sends each of <paramref name="messages"/>, built apart, to the server (the room's host).</summary>

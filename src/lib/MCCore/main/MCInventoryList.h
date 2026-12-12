@@ -78,6 +78,8 @@ public:
     /// inventory is reindexed (as the original's new inventory block did; the lists make the rows now).
     /// </summary>
     static void ListAsSpare(MCLogInventoryItem& item);
+    /// <summary>Lists component <paramref name="masterID"/>, not in the inventory yet, with no copies, after the others' rows.</summary>
+    std::shared_ptr<MCLogInventoryItem> AddSpare(uint8_t masterID);
 
     /// <summary>
     /// Loads the description of <paramref name="item"/>, or of the item at <paramref name="index"/> when it is null,

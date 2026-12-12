@@ -375,6 +375,21 @@ namespace
     }
 
     /// <summary>
+    /// Adds <paramref name="count"/> spares of component <paramref name="masterID"/> to <paramref name="inventory"/>. Port
+    /// fix: a part the game's list (allcomp.fit) doesn't have is listed first, after the others' rows, as one bought or
+    /// taken off a 'Mech is (MCInventoryList::AddSpare); a mission's results left its salvage out.
+    /// </summary>
+    void AddSpares(MCInventoryList& inventory, uint8_t masterID, int32_t count)
+    {
+        if (inventory.GetIndexFromMasterID(masterID) == -1)
+        {
+            inventory.AddSpare(masterID);
+        }
+
+        inventory.AddCountToItem(count, masterID);
+    }
+
+    /// <summary>
     /// The save refused at its component entry <paramref name="index"/> of <paramref name="count"/>, which didn't read
     /// (<paramref name="error"/>), noted in <paramref name="read"/> for the reports.
     /// </summary>
@@ -1069,6 +1084,14 @@ auto MCLogistics::ReadCampaignComponents(MCCampaignReading& reading) -> int32_t
             Assert(result == 0, 0, " could not read component entry in allcomp ");
             const auto masterID =
                 ReadRequired<uint8_t>(allComponents, "ComponantID", " could not read component entry in allcomp ");
+
+            // Port fix: a component listed twice (LosTech's MRM-40) is listed once: its second entry counted a copy, so
+            // each load gave the company one.
+            if (ComponentInventory->GetIndexFromMasterID(masterID) != -1)
+            {
+                continue;
+            }
+
             ComponentInventory->AddItem(
                 masterID, ComponentInventory->CreateStat(static_cast<uint8_t>(index), 0, 0, 0, 0xff), true);
             ComponentInventory->LoadDescription(ComponentInventory->GetIndexFromMasterID(masterID), std::nullopt);
@@ -1090,20 +1113,7 @@ auto MCLogistics::ReadCampaignComponents(MCCampaignReading& reading) -> int32_t
                 return RefusedComponent(read, index, count, entry.error());
             }
 
-            MCInventoryList& inventory = *ComponentInventory;
-
-            if (inventory.GetIndexFromMasterID(entry->MasterID) == -1)
-            {
-                inventory.AddItem(entry->MasterID,
-                                  inventory.CreateStat(static_cast<uint8_t>(index), 0, 0,
-                                                       static_cast<int16_t>(entry->Available), 0xff),
-                                  true);
-                inventory.LoadDescription(inventory.GetIndexFromMasterID(entry->MasterID), std::nullopt);
-            }
-            else
-            {
-                inventory.AddCountToItem(entry->Available, entry->MasterID);
-            }
+            AddSpares(*ComponentInventory, entry->MasterID, entry->Available);
         }
     }
 
@@ -1316,7 +1326,7 @@ auto MCLogistics::ReadCampaignMission(MCCampaignReading& reading) -> int32_t
                 const auto masterID = ReadRequired<uint8_t>(file, "ComponantID", "Could not find Component Master ID");
                 const auto available =
                     ReadRequired<int32_t>(file, "NumAvailable", "Could not find Component numAvailable");
-                ComponentInventory->AddCountToItem(available, masterID);
+                AddSpares(*ComponentInventory, masterID, available);
             }
         }
 

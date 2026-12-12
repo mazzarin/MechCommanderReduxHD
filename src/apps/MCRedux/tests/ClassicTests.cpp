@@ -960,6 +960,62 @@ TEST_CASE_ISOLATED("game: CLASSIC's PURCHASING doesn't sell a vehicle the missio
     CHECK(ResourcePoints > points);
 }
 
+/// <summary>
+/// OB-074 under CLASSIC (the release 16 review): Escape at the 'MECH BAY's refit question is its CANCEL, as every
+/// yes-or-no question's: the damaged parts stay on. It answered OK, which took them off. Enter is still OK, and Escape
+/// still closes a message with one button.
+/// </summary>
+TEST_CASE_ISOLATED("game: Escape at CLASSIC's refit question cancels it, the damaged parts kept (OB-074)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    REQUIRE(MCTestGame::StartLogistics([&saves] { saves.emplace(); }));
+    Settle();
+    NewCampaign();
+    Settle();
+    ShowPage(MCCampaignScreen::MCTab::MechBay);
+    RunFramesFor(MostSlideWaitMs, [] { return !Sliding(); });
+    const MCOptionalRef<MCCampaignClassic> found = MCCampaignMenu::Screen()->get().Classic();
+    REQUIRE(found.has_value());
+    MCCampaignClassic& classic = *found;
+    // What the 'MECH BAY asks its questions through.
+    MCClassicHost& host = classic;
+    int32_t stripped = 0;
+    const auto ask = [&host, &stripped]
+    {
+        host.ShowRefit("Medium Laser", [&stripped] { stripped++; });
+        Settle();
+    };
+
+    // Escape: cancelled, and closed (nothing left for the page's own Escape to close).
+    ask();
+    RealKey(SDL_SCANCODE_ESCAPE);
+    Settle();
+    CHECK_EQ(stripped, 0);
+    CHECK(MCCampaignMenu::Shown());
+    CHECK(!classic.Back());
+
+    // Enter: OK.
+    ask();
+    RealKey(SDL_SCANCODE_RETURN);
+    Settle();
+    CHECK_EQ(stripped, 1);
+    CHECK(!classic.Back());
+
+    // One button: Escape closes it.
+    host.ShowMessage("Not enough resource points.");
+    Settle();
+    RealKey(SDL_SCANCODE_ESCAPE);
+    Settle();
+    CHECK(MCCampaignMenu::Shown());
+    CHECK(!classic.Back());
+}
+
 namespace
 {
     /// <summary>The spares (components' copies) in <paramref name="list"/>, all told.</summary>

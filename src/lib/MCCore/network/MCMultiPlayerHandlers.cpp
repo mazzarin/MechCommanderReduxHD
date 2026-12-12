@@ -1518,6 +1518,34 @@ namespace
     }
 }
 
+void HandleAppCoopUnready(uint32_t fromID, std::span<const uint8_t>)
+{
+    MCMultiPlayer& game = Game();
+
+    if (!MCCoopIds::Played() || GlobalLog() == nullptr ||
+        !CoopSeatsMessageTaken(fromID, game.IsHost, "a co-op player's unready"))
+    {
+        return;
+    }
+
+    if (!game.IsHost)
+    {
+        MCDeploy::PickAgainAnswered();
+        return;
+    }
+
+    // The start sent already: the guest's drop goes with it as it was ready, which it still is.
+    if (game.PrepareScenarioReceived)
+    {
+        SDL_Log("Co-op drop: player %u asks to pick again after the mission's start was sent", fromID);
+        return;
+    }
+
+    // Off the host's checks before the answer, so no other player's ready starts the mission meanwhile.
+    game.ClearCheckIn(fromID);
+    game.SendCoopUnready(fromID);
+}
+
 void HandleAppCoopSeat(uint32_t fromID, std::span<const uint8_t> msg)
 {
     const std::optional<MCCoopSeatAsk> ask = MCReadCoopSeat(msg);
@@ -2536,6 +2564,12 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
         case MCMPMessageType::CoopDrop:
         {
             HandleAppCoopDrop(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopUnready:
+        {
+            HandleAppCoopUnready(fromID, bytes);
             break;
         }
 

@@ -45,6 +45,8 @@ namespace
 
     uint64_t TheRevision = 0;
     bool TheLock = false;
+    /// <summary>Port-only (Redux HD): a ready co-op guest asked the host to pick again, its answer awaited.</summary>
+    bool TheUnreadyAsked = false;
     /// <summary>
     /// Port-only (Redux HD): a ready co-op player's drop being put back (MCDeploy::PutBackKept): its steps aren't told
     /// to the other players, each telling the drop not ready, only where it ends.
@@ -831,9 +833,50 @@ auto MCDeploy::Locked() -> bool
     return TheLock;
 }
 
+auto MCDeploy::CanPickAgain() -> bool
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    return TheLock && !TheUnreadyAsked && game != nullptr && MCCoopIds::Played() && !game->PrepareScenarioReceived &&
+           !game->InMission;
+}
+
+auto MCDeploy::PickAgain() -> bool
+{
+    if (!CanPickAgain())
+    {
+        return false;
+    }
+
+    // The host's game starts the mission, so its own player is unready at once. A guest's asks first, its drop as it
+    // was ready till the answer: the start may be on its way, and every game plays the drops it has then.
+    if (MultiPlayer()->IsHost)
+    {
+        Unready();
+        return true;
+    }
+
+    TheUnreadyAsked = true;
+    TheRevision++;
+    MultiPlayer()->SendCoopUnready(MultiPlayer()->ServerID);
+    return true;
+}
+
+auto MCDeploy::PickAgainAnswered() -> void
+{
+    if (!TheUnreadyAsked || !TheLock || MultiPlayer()->PrepareScenarioReceived)
+    {
+        SDL_Log("Co-op drop: the host's word to pick again comes too late, or wasn't asked for");
+        return;
+    }
+
+    Unready();
+}
+
 auto MCDeploy::SetLocked(bool locked) -> void
 {
     TheLock = locked;
+    // (A drop locked again as its seat is replaced, PutBackKept, still awaits its answer.)
+    TheUnreadyAsked = TheUnreadyAsked && locked;
     TheRevision++;
 }
 

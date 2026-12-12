@@ -332,7 +332,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 ### Logistics and Menus
 
 - Escape answers a yes-or-no question with CANCEL; it used to answer OK, so Escape on "Are you sure you want to exit?"
-  left the game (OB-074). A message with one button still closes with Escape.
+  left the game, and at the 'Mech bay's refit question took the damaged parts off (OB-074). A message with one button
+  still closes with Escape.
+- A campaign with weapons and sensors of its own (LosTech's) keeps the spare ones. A save, a mission's start and its
+  results listed only the original's 50 parts, so the others were gone after each.
 - Dragging the scroll thumb of a logistics text box no longer crashes.
 - Stray text no longer follows the refit dialog's messages.
 - Dropping a unit with the right mouse button when no drop slot is free no longer corrupts memory, and a unit that is
@@ -496,6 +499,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   takes its place, even when the host's has been saved more often.
 - **Redux HD.** A co-op host leaving during the planning ends it for everyone, each player with the campaign as last
   saved. With two guests left, their planning stayed up with no one to answer it.
+- **Redux HD.** A co-op player who is ready can press Begin Mission again to pick again, until the mission starts. A
+  player ready with all the mission's weight left a teammate none to drop, and neither could start or change anything.
 - **Redux HD.** Co-op players shopping at the same time no longer buy what another has just bought. A Buy window whose
   stock or price has changed offers the thing again, a 'Mech bought is always the variant the window showed, and a refit
   whose parts are gone asks again before it takes a weapon off.

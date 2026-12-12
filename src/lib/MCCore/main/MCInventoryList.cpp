@@ -182,6 +182,15 @@ auto MCInventoryList::AddItem(uint8_t masterID, std::shared_ptr<MCLogInventorySt
     return statID;
 }
 
+auto MCInventoryList::AddSpare(uint8_t masterID) -> std::shared_ptr<MCLogInventoryItem>
+{
+    AddItem(masterID, CreateStat(masterID, 0, 1, 0, 0xff), false);
+    std::shared_ptr<MCLogInventoryItem> item = GetItemInfo(GetIndexFromMasterID(masterID));
+    ListAsSpare(*item);
+    item->InventoryIndex = NumItems() - 1;
+    return item;
+}
+
 auto MCInventoryList::RemoveItem(uint8_t masterID, int32_t statID) -> int32_t
 {
     auto position = Items.begin();
