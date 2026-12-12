@@ -187,6 +187,11 @@ public:
     /// from before a mission they won together: the host's game kept none of its results (<see cref="Apply"/>).
     /// </summary>
     static constexpr std::string_view HostNotSavedText = "The host couldn't save the co-op campaign.";
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): what a guest's chat says when its disk
+    /// didn't take its copy of the campaign (<see cref="KeepHosts"/>): once, until a copy is kept again. It plays on.
+    /// </summary>
+    static constexpr std::string_view CopyNotSavedText = "Your copy of the co-op campaign wasn't saved.";
 
     /// <summary>The session's co-op campaign (MultiPlayer()'s), once the host has one or a guest has been told of one.</summary>
     static MCOptionalRef<MCCoopSession> Current();
@@ -431,6 +436,17 @@ public:
     bool Asked(uint32_t player) const { return _Guests.contains(player); }
 
     /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): the host's: whether guest
+    /// <paramref name="player"/> said its disk didn't take the last save it has taken (MCCoopCopyKept::NotKept): it plays
+    /// on, but its copy of the campaign isn't that save.
+    /// </summary>
+    bool CopyNotKept(uint32_t player) const
+    {
+        const auto guest = _Guests.find(player);
+        return guest != _Guests.end() && guest->second.NotKept;
+    }
+
+    /// <summary>
     /// The campaign's save as this game holds it now (MCCoopCampaign::Image, its own seat taken out of GlobalLog() while
     /// it's made): the same on every game of the session.
     /// </summary>
@@ -476,8 +492,13 @@ private:
         /// may differ (a campaign played on apart).
         /// </summary>
         std::optional<uint32_t> Serial;
-        /// <summary>The serial of the last save it said it took (MCCoopOp::SaveTaken); none: none.</summary>
+        /// <summary>
+        /// The serial of the last save it said it took (MCCoopOp::SaveTaken); none: none. Taken, which is what the
+        /// planning and a mission wait for, isn't kept: see <see cref="NotKept"/>.
+        /// </summary>
         std::optional<uint32_t> Taken;
+        /// <summary>Whether it said that save isn't its copy of the campaign, its disk not having taken it.</summary>
+        bool NotKept = false;
     };
 
     /// <summary>While it lives, this game's seat is out of GlobalLog() (if it was in), back in after.</summary>
@@ -508,9 +529,16 @@ private:
     /// and a disk that didn't take it to be said in the chat: <see cref="TellNotSaved"/>).
     /// </summary>
     bool Commit();
-    /// <summary>The host's: guest <paramref name="from"/> has taken the save of serial <paramref name="serial"/> (MCCoopOp::SaveTaken).</summary>
-    void TakeSaveTaken(uint32_t from, std::string_view serial);
-    /// <summary>The host: a save its disk didn't take (Commit), not yet said, said in the chat (<see cref="NotSavedText"/>).</summary>
+    /// <summary>
+    /// The host's: guest <paramref name="from"/> has taken the save of serial <paramref name="serial"/>
+    /// (MCCoopOp::SaveTaken), and what became of its copy of the campaign, <paramref name="copy"/> (its Value:
+    /// MCCoopCopyKept; any but 0 isn't kept).
+    /// </summary>
+    void TakeSaveTaken(uint32_t from, std::string_view serial, int16_t copy);
+    /// <summary>
+    /// A save this game's disk didn't take, not yet said, said in the chat: the host's (Commit: <see
+    /// cref="NotSavedText"/>), a guest's copy (KeepHosts: <see cref="CopyNotSavedText"/>).
+    /// </summary>
     void TellNotSaved();
     /// <summary>A player in a seat: the seat's key, and who sits in it.</summary>
     struct MCSeated
@@ -548,9 +576,11 @@ private:
     /// A guest: the host's save <paramref name="save"/> kept as its copy of the campaign: once the planning has begun
     /// in this room, whatever the serial of the copy kept (backed up first if it's this game's own line: as far on as
     /// the room's first save from the host or further, and not it); before, only a newer one
-    /// (<see cref="MCCoopCampaign::KeepCopy"/>), and none over this game's own line.
+    /// (<see cref="MCCoopCampaign::KeepCopy"/>), and none over this game's own line. One the disk didn't take is said in
+    /// the chat (<see cref="CopyNotSavedText"/>), once until one is kept again, and the next is tried as any: what
+    /// became of it, for the host (MCCoopOp::SaveTaken). One held back over this game's own line is neither.
     /// </summary>
-    void KeepHosts(std::span<const uint8_t> save);
+    MCCoopCopyKept KeepHosts(std::span<const uint8_t> save);
     /// <summary>A guest: the seats' players as the host's table last told them.</summary>
     void SeatAsTold();
     /// <summary>A guest: the seat <paramref name="head"/> names replaced by <paramref name="image"/>, the host's.</summary>
@@ -656,8 +686,10 @@ private:
     /// </summary>
     std::string _KeepingIn;
     bool _Played = false;
-    /// <summary>The host's: a save its disk didn't take, not yet said (<see cref="TellNotSaved"/>).</summary>
+    /// <summary>A save this game's disk didn't take, the host's or a guest's copy, not yet said (<see cref="TellNotSaved"/>).</summary>
     bool _NotSavedUntold = false;
+    /// <summary>A guest's: its disk didn't take the last copy tried (<see cref="KeepHosts"/>), which is said once.</summary>
+    bool _CopyNotKept = false;
     std::optional<bool> _KeptAhead;
     /// <summary>The host's: the mission's results applied already, as they came up (<see cref="TakeResults"/>).</summary>
     bool _TookResults = false;

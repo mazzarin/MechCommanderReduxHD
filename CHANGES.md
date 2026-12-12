@@ -514,6 +514,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** In a co-op room, the host's button that gives an absent player's seat to a newcomer names who is
   replaced ("Replace Kestrel") and asks first, as that player loses their company for good. It read "Seat 3" and was
   done at once. If they come back before the host answers, they keep their seat.
+- **Redux HD.** A co-op player whose copy of the campaign couldn't be saved is told so in the chat and plays on, and the
+  next save is tried as usual. Only the game's log said so.
 - **Redux HD.** Pausing a co-op mission stops all of its script's timers. Those set by the script itself ran on through
   the pause.
 - When the last player who isn't ready leaves during the planning, the others go on without them, where they stayed

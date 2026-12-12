@@ -283,13 +283,28 @@ enum class MCCoopOp : uint8_t
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): no operation, a guest's word that it has taken the
     /// host's save whose serial is Name (in digits): the host starts the planning, and a mission, only once each guest
-    /// has. Not answered; its Number counts for nothing.
+    /// has. Not answered; its Number counts for nothing. Its Value says what became of the guest's copy of the campaign
+    /// (MCCoopCopyKept): 0, the save is its copy now, or is held back on purpose before the planning (the guest's own
+    /// line of the campaign stays its copy); 1, taken but not kept, its disk not having taken it. The host waits for
+    /// either alike. (A game from before the 1 says 0 whatever its disk did.)
     /// </summary>
     SaveTaken = 22,
 };
 
 /// <summary>Port-only (Redux HD): how many operations there are (one past the last's value).</summary>
 inline constexpr uint8_t MCCoopOps = static_cast<uint8_t>(MCCoopOp::SaveTaken) + 1;
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): what became of a guest's copy of the campaign
+/// when it took the host's save (MCCoopOp::SaveTaken's Value). Sent as its number (MCCoopOp).
+/// </summary>
+enum class MCCoopCopyKept : int16_t
+{
+    /// <summary>The save is its copy, or is held back on purpose: the guest's own line stays its copy until the planning.</summary>
+    KeptOrHeldBack = 0,
+    /// <summary>Taken but not kept: its disk didn't take it. The next save is tried as any.</summary>
+    NotKept = 1,
+};
 
 /// <summary>Port-only (Redux HD): the kind of unit an order names. Sent as its number (MCCoopOp).</summary>
 enum class MCCoopUnitKind : uint8_t

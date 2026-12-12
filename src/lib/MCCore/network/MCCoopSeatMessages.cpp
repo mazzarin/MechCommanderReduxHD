@@ -43,6 +43,8 @@ namespace
     static_assert(NumberedInOrder(std::to_array({MCCoopAnswer::None, MCCoopAnswer::Done, MCCoopAnswer::NotThere,
                                                  MCCoopAnswer::Refused})),
                   "an answer's number changed: other builds read it as another");
+    static_assert(NumberedInOrder(std::to_array({MCCoopCopyKept::KeptOrHeldBack, MCCoopCopyKept::NotKept})),
+                  "what became of a guest's copy changed its number: other builds read it as another");
     static_assert(NumberedInOrder(std::to_array({MCCoopUnitKind::Mech, MCCoopUnitKind::Vehicle})),
                   "a kind of unit's number changed: other builds read it as another");
     static_assert(NumberedInOrder(std::to_array({MCCoopBayList::Force, MCCoopBayList::Spare})),

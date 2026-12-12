@@ -638,7 +638,7 @@ void MCCoopSession::TellNotSaved()
     if (const std::shared_ptr<MCLogistics> logistics = GlobalLog();
         _NotSavedUntold && logistics != nullptr && logistics->Chat != nullptr)
     {
-        logistics->Chat->AddLine(NotSavedText);
+        logistics->Chat->AddLine(Hosting ? NotSavedText : CopyNotSavedText);
         _NotSavedUntold = false;
     }
 }
@@ -888,17 +888,23 @@ void MCCoopSession::TendRoom()
     const MCOptionalRef<MCCoopSession> current = Current();
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
 
-    if (!current.has_value() || !current->get().Hosting || current->get().Campaign.Id.empty() || logistics == nullptr)
+    if (!current.has_value() || logistics == nullptr)
     {
         return;
     }
 
     MCCoopSession& session = *current;
+    // Port-only (the r16 review): a save the disk didn't take (after a mission's results, which the menus' way back
+    // clears the chat after) said in the room's chat: the host's, or a guest's copy.
+    session.TellNotSaved();
+
+    if (!session.Hosting || session.Campaign.Id.empty())
+    {
+        return;
+    }
+
     const uint32_t me = OwnId();
     std::set<uint32_t> there;
-    // Port-only (the r16 review): a save the disk didn't take (after a mission's results, which the menus' way back
-    // clears the chat after) said in the room's chat.
-    session.TellNotSaved();
 
     for (const MCRoomModel::MCSeat& seat : logistics->Room.Seats)
     {
@@ -1348,7 +1354,8 @@ bool MCCoopSession::TakeHostSave(std::span<const uint8_t> save)
     // At the results (the host's win, sent as they came up) there is no logistics to read its seats with.
     if (GlobalLog() == nullptr)
     {
-        KeepHosts(save);
+        // (One the disk didn't take is tried again on the way back, which says it and tells the host.)
+        static_cast<void>(KeepHosts(save));
         _WinSave.assign(save.begin(), save.end());
         SDL_Log("Co-op: the host's save of campaign %s kept at the results, serial %u", facts->Id.c_str(),
                 facts->Serial);
@@ -1362,20 +1369,23 @@ bool MCCoopSession::TakeHostSave(std::span<const uint8_t> save)
         return false;
     }
 
-    KeepHosts(save);
+    const MCCoopCopyKept copy = KeepHosts(save);
     SeatAsTold();
     SDL_Log("Co-op: the host's save of campaign %s taken, serial %u", Campaign.Id.c_str(), Campaign.Serial);
 
     if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr && game->SessionManager != nullptr)
     {
         // Its Number counts for nothing, but none is 0 on the wire.
-        game->SendCoopOrder({.Number = 1, .Op = MCCoopOp::SaveTaken, .Name = std::to_string(Campaign.Serial)});
+        game->SendCoopOrder({.Number = 1,
+                             .Op = MCCoopOp::SaveTaken,
+                             .Name = std::to_string(Campaign.Serial),
+                             .Value = static_cast<int16_t>(copy)});
     }
 
     return true;
 }
 
-void MCCoopSession::KeepHosts(std::span<const uint8_t> save)
+MCCoopCopyKept MCCoopSession::KeepHosts(std::span<const uint8_t> save)
 {
     // The room's first save from the host judges the copy kept: one that isn't it, nor the last this game took from a
     // host, may have been played on apart, whatever its serial (which counts saves: a campaign further on may have had
@@ -1398,26 +1408,33 @@ void MCCoopSession::KeepHosts(std::span<const uint8_t> save)
         }
     }
 
-    // (A refusal or a disk that didn't take it is logged; the session goes on with the save it holds.) Before the
-    // planning, this game's own line stays as it is: a player who leaves the room keeps theirs. A backup not written
-    // is tried again with the next save.
-    if (_Played)
+    // Before the planning, this game's own line stays as it is: a player who leaves the room keeps theirs. Held back on
+    // purpose, so nothing to say.
+    if (!_Played && *_KeptAhead)
     {
-        if (const MCCoopKept kept = MCCoopCampaign::KeepHostsCopy(save, *_KeptAhead);
-            kept == MCCoopKept::Kept || kept == MCCoopKept::NotNewer)
-        {
-            _KeptAhead = false;
-            _HostsKept.assign(save.begin(), save.end());
-        }
+        return MCCoopCopyKept::KeptOrHeldBack;
     }
-    else if (!*_KeptAhead)
+
+    // A refusal or a disk that didn't take it (logged): the session goes on with the save it holds, and the next save is
+    // tried as this one was, a backup not written with it.
+    if (const MCCoopKept kept =
+            _Played ? MCCoopCampaign::KeepHostsCopy(save, *_KeptAhead) : MCCoopCampaign::KeepCopy(save);
+        kept != MCCoopKept::Kept && kept != MCCoopKept::NotNewer)
     {
-        if (const MCCoopKept kept = MCCoopCampaign::KeepCopy(save);
-            kept == MCCoopKept::Kept || kept == MCCoopKept::NotNewer)
+        // Said once, on the room's or the planning's next frame (at the results there is no chat).
+        if (!std::exchange(_CopyNotKept, true))
         {
-            _HostsKept.assign(save.begin(), save.end());
+            _NotSavedUntold = true;
         }
+
+        return MCCoopCopyKept::NotKept;
     }
+
+    _KeptAhead = false;
+    _CopyNotKept = false;
+    _NotSavedUntold = false;
+    _HostsKept.assign(save.begin(), save.end());
+    return MCCoopCopyKept::KeptOrHeldBack;
 }
 
 void MCCoopSession::SeatAsTold()
@@ -1456,6 +1473,7 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
         session.Drops.clear();
         session.Fielded.clear();
         session._AskedIn.clear();
+        session._CopyNotKept = false;
     }
 
     session._Table = table;
@@ -1508,7 +1526,7 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
     }
 }
 
-void MCCoopSession::TakeSaveTaken(uint32_t from, std::string_view serial)
+void MCCoopSession::TakeSaveTaken(uint32_t from, std::string_view serial, int16_t copy)
 {
     const auto guest = _Guests.find(from);
 
@@ -1520,8 +1538,9 @@ void MCCoopSession::TakeSaveTaken(uint32_t from, std::string_view serial)
     }
 
     guest->second.Taken = guest->second.Serial;
-    SDL_Log("Co-op: player %u has taken campaign %s's save, serial %u", from, Campaign.Id.c_str(),
-            *guest->second.Serial);
+    guest->second.NotKept = copy != static_cast<int16_t>(MCCoopCopyKept::KeptOrHeldBack);
+    SDL_Log("Co-op: player %u has taken campaign %s's save, serial %u%s", from, Campaign.Id.c_str(),
+            *guest->second.Serial, guest->second.NotKept ? ", but not kept: its disk didn't take its copy" : "");
     CheckRoom();
 }
 
@@ -1539,7 +1558,7 @@ void MCCoopSession::TakeOrder(uint32_t from, const MCCoopOrder& order)
 
     if (order.Op == MCCoopOp::SaveTaken)
     {
-        session.TakeSaveTaken(from, order.Name);
+        session.TakeSaveTaken(from, order.Name, order.Value);
         return;
     }
 
@@ -1966,23 +1985,24 @@ void MCCoopSession::KeepIfDue()
     // Port-only (the release 16 review): this game's seat as the host holds it, nothing of its own on it (an order out,
     // a knob's place unsent, a thing in hand): the host refusing one (its answer at the same serial) left the copy
     // kept with what was refused.
-    if (!_KeepDue || MCPlanningActions::AheadOfHost())
+    if (_KeepDue && !MCPlanningActions::AheadOfHost())
     {
-        return;
+        _KeepDue = false;
+
+        // The same seats make the host's bytes (MCCoopCampaign::Image): this game keeps the copy the host keeps. (One
+        // the disk didn't take is the player's to know, below: the host's planning waits for none.)
+        if (const std::expected<std::vector<uint8_t>, std::string> save = MakeSave(); save.has_value())
+        {
+            static_cast<void>(KeepHosts(*save));
+        }
+        else
+        {
+            SDL_Log("Co-op: campaign %s's save at the host's serial %u wasn't made: %s", Campaign.Id.c_str(),
+                    Campaign.Serial, save.error().c_str());
+        }
     }
 
-    _KeepDue = false;
-
-    // The same seats make the host's bytes (MCCoopCampaign::Image): this game keeps the copy the host keeps.
-    if (const std::expected<std::vector<uint8_t>, std::string> save = MakeSave(); save.has_value())
-    {
-        KeepHosts(*save);
-    }
-    else
-    {
-        SDL_Log("Co-op: campaign %s's save at the host's serial %u wasn't made: %s", Campaign.Id.c_str(),
-                Campaign.Serial, save.error().c_str());
-    }
+    TellNotSaved();
 }
 
 void MCCoopSession::SendOrder(MCCoopOrder order)
