@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "MCTestGuest.h"
 #include "TestGame.h"
 #include "ai/MCMoveGeometry.h"
 #include "ai/MCRefit.h"
@@ -10,6 +11,8 @@
 #include "engine/MCByteFlag.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
+#include "network/MCMultiPlayer.h"
+#include "network/MCMultiPlayerHandlers.h"
 #include "object/MCBattleMech.h"
 #include "object/MCBattleMechType.h"
 #include "object/MCBuildingMarines.h"
@@ -1362,4 +1365,48 @@ TEST_CASE_ISOLATED("game: without RepairWalkOut a repaired mech stays in its bay
     MCVector3D inBay = repaired.Mover->GetPosition();
     RunUntil(WalkOutSeconds, [] { return false; });
     CHECK(repaired.Mover->DistanceFrom(inBay) < StayedMeters);
+}
+
+/// <summary>
+/// OB-286 (fixed): a pilot hit dead in the cockpit whose roll lets them out (EscapesThruEjection) ejects alive, with one
+/// wound to spare; one whose roll doesn't dies, and an ordered ejection costs its one wound as it did. Red before: the
+/// ejection's own wound killed every pilot the roll had let out.
+/// </summary>
+TEST_CASE_ISOLATED("game: a pilot whose roll lets them out of a killing hit ejects alive (OB-286)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    constexpr float Killing = 6.0f;
+    constexpr int32_t Ejected = 3;
+    constexpr int32_t Dead = 4;
+    const auto pilotOf = [](int32_t part)
+    {
+        const std::shared_ptr<MCMover> mover = GetMoverFromPartId(part);
+        REQUIRE(mover != nullptr);
+        std::shared_ptr<MCMechWarrior> pilot = mover->GetPilot();
+        REQUIRE(pilot != nullptr);
+        pilot->Wounds = 0.0f;
+        return pilot;
+    };
+
+    const std::shared_ptr<MCMechWarrior> out = pilotOf(512);
+    out->EscapesThruEjection = 1;
+    out->Injure(Killing, 1);
+    CHECK_EQ(out->Status, Ejected);
+    CHECK_EQ(out->Wounds, Killing - 1.0f);
+
+    const std::shared_ptr<MCMechWarrior> ordered = pilotOf(513);
+    ordered->Wounds = 2.0f;
+    GetMoverFromPartId(513)->HandleEjection();
+    CHECK_EQ(ordered->Status, Ejected);
+    CHECK_EQ(ordered->Wounds, 3.0f);
+
+    const std::shared_ptr<MCMechWarrior> lost = pilotOf(514);
+    lost->EscapesThruEjection = 0;
+    lost->Injure(Killing, 1);
+    CHECK_EQ(lost->Status, Dead);
 }

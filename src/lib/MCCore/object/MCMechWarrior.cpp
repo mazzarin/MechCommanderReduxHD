@@ -547,6 +547,14 @@ auto MCMechWarrior::CheckSkill(int32_t skillId, float factor) -> int32_t
     return margin;
 }
 
+namespace
+{
+    /// <summary>The wounds that kill a pilot.</summary>
+    constexpr float DeadlyWounds = 6.0f;
+    /// <summary>What an ejection costs a pilot, ordered or not.</summary>
+    constexpr float EjectionWounds = 1.0f;
+}
+
 auto MCMechWarrior::Injure(float numWounds, int checkEject) -> int
 {
     if (Status != 0)
@@ -561,7 +569,7 @@ auto MCMechWarrior::Injure(float numWounds, int checkEject) -> int
 
     Wounds = numWounds + Wounds;
 
-    if (static_cast<double>(Wounds) < 6.0)
+    if (Wounds < DeadlyWounds)
     {
         return 0;
     }
@@ -578,18 +586,20 @@ auto MCMechWarrior::Injure(float numWounds, int checkEject) -> int
         if (EscapesThruEjection != 0)
         {
             points = points + SkillSuccess[SkillPiloting];
-            Wounds = 5.0f;
+            // OB-286 (fixed): the pilot out alive, with one wound to spare: the ejection itself costs one (Eject). 1998
+            // left them five before it, so the sixth killed every pilot whose roll let them out.
+            Wounds = DeadlyWounds - 1.0f - EjectionWounds;
             NumSkillSuccesses[SkillPiloting][1]++;
             SkillPoints[SkillPiloting] = points;
 
             if (mover->HandleEjection() == 0)
             {
-                Wounds = 6.0f;
+                Wounds = DeadlyWounds;
             }
         }
     }
 
-    if (static_cast<double>(Wounds) >= 6.0)
+    if (Wounds >= DeadlyWounds)
     {
         RadioMessage(MCRadioMessageType::Death, 0);
         Status = 4;
@@ -620,12 +630,12 @@ auto MCMechWarrior::Eject() -> void
         return;
     }
 
-    if (Wounds < 6.0f)
+    if (Wounds < DeadlyWounds)
     {
-        Wounds = Wounds + 1.0f;
+        Wounds = Wounds + EjectionWounds;
     }
 
-    if (Wounds < 6.0f)
+    if (Wounds < DeadlyWounds)
     {
         RadioMessage(MCRadioMessageType::Ejecting, 0);
         Status = 3;

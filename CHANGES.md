@@ -326,6 +326,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   doorway between the map's areas, and when the unit's path paused on the way (for a pivot, a mine or a group's wait),
   the original planned it again to the leg's doorway alone, and the order ended there. The computer's units finish such
   moves too (OB-272).
+- A pilot who ejects just before a killing hit survives it, badly hurt (OB-286). The original rolled for the escape, and
+  the ejection's own wound then killed every pilot who had made it.
 
 ### Logistics and Menus
 
