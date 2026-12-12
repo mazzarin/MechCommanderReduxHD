@@ -1815,10 +1815,25 @@ namespace
         return (engine != nullptr ? engine->Hits * logistics.EngineCost : 0) + destroyed * logistics.InternalCost;
     }
 
-    /// <summary>The store's cheapest 'Mech in stock; none when it has none.</summary>
-    std::optional<int32_t> CheapestMech(const MCLogistics& logistics)
+    /// <summary>
+    /// The <paramref name="buyer"/>th cheapest (from 1) of <paramref name="prices"/>, what the last of that many buyers
+    /// pays for one each; the dearest when there are fewer, none when there are none.
+    /// </summary>
+    std::optional<int32_t> PriceFor(std::vector<int32_t> prices, size_t buyer)
     {
-        std::optional<int32_t> cheapest;
+        if (prices.empty())
+        {
+            return std::nullopt;
+        }
+
+        std::ranges::sort(prices);
+        return prices[std::clamp(buyer, size_t{1}, prices.size()) - 1];
+    }
+
+    /// <summary>What the last of <paramref name="buyers"/> pays for the cheapest 'Mech left in the store; none: none in stock.</summary>
+    std::optional<int32_t> MechPrice(const MCLogistics& logistics, size_t buyers)
+    {
+        std::vector<int32_t> prices;
 
         for (const std::shared_ptr<MCPurMech>& mech : logistics.PurMechList->Mechs)
         {
@@ -1826,32 +1841,35 @@ namespace
             {
                 if (variant != nullptr && variant->NumAvailable != 0)
                 {
-                    cheapest = Lower(cheapest, variant->Cost);
+                    // Below none is a store that never runs out of it.
+                    const size_t stock =
+                        variant->NumAvailable < 0 ? buyers : static_cast<size_t>(variant->NumAvailable);
+                    prices.insert(prices.end(), std::min(stock, buyers), variant->Cost);
                 }
             }
         }
 
-        return cheapest;
+        return PriceFor(std::move(prices), buyers);
     }
 
-    /// <summary>The store's cheapest MechWarrior for hire; none when it has none.</summary>
-    std::optional<int32_t> CheapestPilot(const MCLogistics& logistics)
+    /// <summary>What the last of <paramref name="buyers"/> pays for the cheapest MechWarrior left for hire; none: none is.</summary>
+    std::optional<int32_t> HirePrice(const MCLogistics& logistics, size_t buyers)
     {
-        std::optional<int32_t> cheapest;
+        std::vector<int32_t> prices;
 
         for (const std::shared_ptr<MCPurPilotData>& pilot : logistics.PurPilotList->Pilots)
         {
             if (pilot->Status == MCPurPilotData::ForHire)
             {
-                cheapest = Lower(cheapest, pilot->Cost);
+                prices.push_back(pilot->Cost);
             }
         }
 
-        return cheapest;
+        return PriceFor(std::move(prices), buyers);
     }
 }
 
-int32_t MCCoopTopUp(const MCCoopCompany& company, const MCLogistics& logistics)
+int32_t MCCoopTopUp(const MCCoopCompany& company, const MCLogistics& logistics, size_t buyers)
 {
     if (logistics.PurMechList == nullptr || logistics.PurPilotList == nullptr)
     {
@@ -1859,7 +1877,7 @@ int32_t MCCoopTopUp(const MCCoopCompany& company, const MCLogistics& logistics)
         return 0;
     }
 
-    const std::optional<int32_t> forSale = CheapestMech(logistics);
+    const std::optional<int32_t> forSale = MechPrice(logistics, buyers);
     std::optional<int32_t> own;
 
     for (const MCLogMechList* list : {company.ForceMechList.get(), company.MechList.get()})
@@ -1871,7 +1889,7 @@ int32_t MCCoopTopUp(const MCCoopCompany& company, const MCLogistics& logistics)
     }
 
     const bool hasPilot = !company.WarriorList->Warriors.empty() || !company.AssignedWarriorList->Warriors.empty();
-    const std::optional<int32_t> hire = CheapestPilot(logistics);
+    const std::optional<int32_t> hire = HirePrice(logistics, buyers);
     const std::optional<int32_t> mech = Lower(own, forSale);
 
     // Nothing the points could put right: no 'Mech owned or for sale, or nobody to fly one.

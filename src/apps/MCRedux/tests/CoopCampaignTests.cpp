@@ -2940,6 +2940,9 @@ TEST_CASE_ISOLATED("game: co-op seats: a company with nothing left to field is t
     company.VehicleList->AddVehicle("PV20600", false, false, false);
     CHECK_EQ(topUpAt(0), Both);
 
+    // Two players short at once: the one 'Mech and MechWarrior at those prices are the other's, perhaps.
+    CHECK_EQ(MCCoopTopUp(company, logistics, 2), DearMech + DearPilot);
+
     // None to be had at any price: no points would help.
     for (const std::shared_ptr<MCPurMech>& sold : logistics.PurMechList->Mechs)
     {

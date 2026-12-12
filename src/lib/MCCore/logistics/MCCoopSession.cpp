@@ -2638,12 +2638,19 @@ bool MCCoopSession::Apply(MCCoopAfterMission& after)
 
     // A seat left with nothing to field in the next mission given the points to (none follows the last).
     std::vector<MCTopUp> topUps;
+    const auto buyers = static_cast<size_t>(std::ranges::count_if(
+        Campaign.Seats, [&logistics](const MCCoopSeat& seat) { return MCCoopTopUp(seat.Company, *logistics) > 0; }));
 
     for (size_t seat = 0; seat < seats && !after.Last; seat++)
     {
         MCCoopCompany& company = Campaign.Seats[seat].Company;
 
-        if (const int32_t points = MCCoopTopUp(company, *logistics); points > 0)
+        if (MCCoopTopUp(company, *logistics) <= 0)
+        {
+            continue;
+        }
+
+        if (const int32_t points = MCCoopTopUp(company, *logistics, buyers); points > 0)
         {
             SDL_Log("Co-op: seat %zu of campaign %s can field nothing after mission %d with %d points: %d more", seat,
                     Campaign.Id.c_str(), after.Mission, company.ResourcePoints, points);

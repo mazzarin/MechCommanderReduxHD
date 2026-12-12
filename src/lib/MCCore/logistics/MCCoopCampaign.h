@@ -182,9 +182,10 @@ private:
 /// <paramref name="company"/> when it can't field a 'Mech and a MechWarrior in the next mission: none fit that it owns,
 /// and its points pay for neither the least repair that makes one so nor the cheapest from the store of
 /// <paramref name="logistics"/>. They bring its points up to the store's cheapest 'Mech and MechWarrior. Vehicles
-/// don't count. 0 when it can, or when no points would help.
+/// don't count. 0 when it can, or when no points would help. With <paramref name="buyers"/> companies short at once the
+/// prices are the last one's, the others having bought the cheaper: the store is everyone's.
 /// </summary>
-int32_t MCCoopTopUp(const MCCoopCompany& company, const MCLogistics& logistics);
+int32_t MCCoopTopUp(const MCCoopCompany& company, const MCLogistics& logistics, size_t buyers = 1);
 
 /// <summary>Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): one player's place in a co-op campaign.</summary>
 struct MCCoopSeat

@@ -1881,22 +1881,35 @@ TEST_CASE_ISOLATED("game: a co-op win leaves nobody with nothing to field, and t
     const std::vector<int32_t> before = PointsOfSeats();
     Session().AfterMission = WinFor(0);
     MCCoopSession::ApplyResults();
-    int32_t mech = std::numeric_limits<int32_t>::max();
-    int32_t hire = std::numeric_limits<int32_t>::max();
+    // Two are short: the second cheapest of each, so that whoever shops last can still pay.
+    std::vector<int32_t> mechs;
+    std::vector<int32_t> hires;
 
     for (const std::shared_ptr<MCPurMech>& sold : GlobalLog()->PurMechList->Mechs)
     {
         for (const std::unique_ptr<MCPurMechData>& variant : sold->Variants)
         {
-            mech = variant != nullptr && variant->NumAvailable != 0 ? std::min(mech, variant->Cost) : mech;
+            if (variant != nullptr)
+            {
+                mechs.insert(mechs.end(), static_cast<size_t>(std::max(variant->NumAvailable, 0)), variant->Cost);
+            }
         }
     }
 
     for (const std::shared_ptr<MCPurPilotData>& pilot : GlobalLog()->PurPilotList->Pilots)
     {
-        hire = pilot->Status == MCPurPilotData::ForHire ? std::min(hire, pilot->Cost) : hire;
+        if (pilot->Status == MCPurPilotData::ForHire)
+        {
+            hires.push_back(pilot->Cost);
+        }
     }
 
+    REQUIRE(mechs.size() > 1);
+    REQUIRE(hires.size() > 1);
+    std::ranges::sort(mechs);
+    std::ranges::sort(hires);
+    const int32_t mech = mechs[1];
+    const int32_t hire = hires[1];
     const std::vector<int32_t> after{mech + hire, before[IronsideSeat], mech + hire};
     CHECK(PointsOfSeats() == after);
     const auto line = [&](std::string_view name)
