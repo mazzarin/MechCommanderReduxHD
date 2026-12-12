@@ -69,6 +69,13 @@ public:
     /// a Process with no port, and take it away after.
     /// </summary>
     MCOptionalRef<std::vector<MCRun>> Runs;
+    /// <summary>
+    /// Port-only (CLASSIC's BRIEFING on a window wider than 1998's): whether an item's lines, which the texts break by
+    /// hand at 1998's width (<c>%n%t9</c> under a "*", "- ", "1-" or "1.)"), join into one that wraps at
+    /// <see cref="Width"/>, its further lines as far in as the tab put them. Every other line stays as written. The
+    /// caller sets it around its calls.
+    /// </summary>
+    bool JoinsItems = false;
     /// <summary>The wrap width in pixels.</summary>
     int32_t Width = 0;
     /// <summary>The pixel width of the pending line buffer.</summary>
@@ -93,6 +100,13 @@ public:
     bool Centered = false;
 
 private:
+    /// <summary>
+    /// How far into <paramref name="rest"/>, the text behind a line's end, the item's next words are where they join
+    /// the line before (<see cref="JoinsItems"/>), their tab kept as <see cref="Hang"/>; none: a line of its own.
+    /// </summary>
+    std::optional<size_t> JoinedAt(std::string_view rest);
+    /// <summary>How far in the lines an item's text wraps onto start (<see cref="JoinsItems"/>); 0 for other text.</summary>
+    int32_t Hang = 0;
     /// <summary>The buffer's character <paramref name="index"/> (0 past its end).</summary>
     char At(int32_t index) const;
     /// <summary>Sets the buffer's character <paramref name="index"/>, growing it as needed.</summary>

@@ -203,6 +203,63 @@ TEST_CASE("game: the text formatter wraps a line at the last space that fits and
     CHECK(last < (200 - textWidth) / 2 + textWidth);
 }
 
+/// <summary>
+/// Port-only (CLASSIC's BRIEFING on a wide window): an item's lines, broken by hand at 1998's width ("%n%t9"), join and
+/// wrap at the pane's, as far in as their tab; labels, headings and FIRE SUPPORT:'s tabbed lines stay their own. At
+/// 1998's width (JoinsItems off) each line stays as written.
+/// </summary>
+TEST_CASE("game: a briefing's hand-broken bullets join and fill a wide pane, and stay as written at 1998's width")
+{
+    LogisticsScreen screen;
+
+    if (!screen.LoadRetail())
+    {
+        return;
+    }
+
+    // Each line as laid out, its x before it.
+    const auto lines = [](std::string_view text, bool joins, int32_t width)
+    {
+        MCSmuti formatter;
+        std::vector<MCSmuti::MCRun> runs;
+        formatter.Runs = runs;
+        formatter.JoinsItems = joins;
+        formatter.Process(text, std::nullopt, width, 0);
+        std::vector<std::string> said;
+
+        for (const MCSmuti::MCRun& run : runs)
+        {
+            if (!run.Text.empty())
+            {
+                said.push_back(std::format("{} {}", run.X, run.Text));
+            }
+        }
+
+        return said;
+    };
+
+    using Lines = std::vector<std::string>;
+    constexpr int32_t Wide = 2000;
+
+    constexpr std::string_view Bullet = "*One two%n\r\n%t9three four.%n%t9five%n*Six%nSeven%n%t9eight";
+    CHECK(
+        (lines(Bullet, false, Wide) == Lines{"0 *One two", "9 three four.", "9 five", "0 *Six", "0 Seven", "9 eight"}));
+    CHECK((lines(Bullet, true, Wide) == Lines{"0 *One two three four. five", "0 *Six", "0 Seven", "9 eight"}));
+    // Objectives, either mark; a space the text left isn't doubled; the item's colour said again changes nothing.
+    CHECK(
+        (lines("1-Hold the %n%t9ridge%n2.) Go%n%t12home", true, Wide) == Lines{"0 1-Hold the ridge", "0 2.) Go home"}));
+    CHECK((lines("%fc21-Take it and%n%fc2%t9defend", true, Wide) == Lines{"0 1-Take it and defend"}));
+    // Lines of their own: FIRE SUPPORT:'s, a label under an objective, a heading's message.
+    CHECK((lines("FIRE SUPPORT:%n%t12ARTILLERY: 0%n%t12Probe: 1", true, Wide) ==
+           Lines{"0 FIRE SUPPORT:", "12 ARTILLERY: 0", "12 Probe: 1"}));
+    CHECK((lines("1-Take it%n%t9TIME LIMIT- 06:00", true, Wide) == Lines{"0 1-Take it", "9 TIME LIMIT- 06:00"}));
+    CHECK((lines("*ENEMY ACES%n%t9Two are here", true, Wide) == Lines{"0 *ENEMY ACES", "9 Two are here"}));
+
+    // Too long for the pane, a joined item wraps as far in as its tab; the next line starts at the edge again.
+    const int32_t width = GreenFont->Width(std::string_view("*aaaa bbbb cc"));
+    CHECK((lines("*aaaa%n%t9bbbb%n%t9cccc dddd%nEnd", true, width) == Lines{"0 *aaaa bbbb", "9 cccc dddd", "0 End"}));
+}
+
 TEST_CASE("game: a colour code at the end of a text writes the line before it again after itself (OB-163)")
 {
     LogisticsScreen screen;
