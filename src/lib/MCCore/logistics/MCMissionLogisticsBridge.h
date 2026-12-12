@@ -20,11 +20,20 @@ namespace MCMissionLogisticsBridge
     /// <summary>After a mission: writes the surviving force, the salvage and the component counts to <paramref name="fileName"/>.</summary>
     int32_t MissionResultsStartingFitWriter(std::string_view fileName);
 
-    /// <summary>After a mission: writes <paramref name="mech"/>'s profile (<paramref name="notAssigned"/>: it has no pilot slot).</summary>
-    int32_t MissionResultsMechProfileWriter(std::string_view fileName, MCBattleMech& mech, bool notAssigned);
+    /// <summary>
+    /// After a mission: writes <paramref name="mech"/>'s profile (<paramref name="notAssigned"/>: it has no pilot slot).
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op seat's own names itself by its
+    /// number there, <paramref name="seatNumber"/> (0: none).
+    /// </summary>
+    int32_t MissionResultsMechProfileWriter(std::string_view fileName, MCBattleMech& mech, bool notAssigned,
+                                            uint32_t seatNumber = 0);
 
-    /// <summary>After a mission: writes <paramref name="warrior"/>'s profile.</summary>
-    int32_t MissionResultsWarriorProfileWriter(std::string_view fileName, MCMechWarrior& warrior);
+    /// <summary>
+    /// After a mission: writes <paramref name="warrior"/>'s profile; port-only, a co-op seat's own with its number there
+    /// (<paramref name="seatNumber"/>; 0: none).
+    /// </summary>
+    int32_t MissionResultsWarriorProfileWriter(std::string_view fileName, MCMechWarrior& warrior,
+                                               uint32_t seatNumber = 0);
 
     /// <summary>What a mission salvaged, as its results count it (<see cref="MissionSalvage"/>).</summary>
     struct MCMissionSalvage
@@ -57,6 +66,16 @@ namespace MCMissionLogisticsBridge
     /// </summary>
     std::vector<MCMissionGift> MissionGifts();
 
+    /// <summary>Port-only (Redux HD): one of a co-op seat's own 'Mechs in the mission, with its MechWarrior.</summary>
+    struct MCCoopSeatUnit
+    {
+        std::shared_ptr<MCBattleMech> Mech;
+        std::shared_ptr<MCMechWarrior> Warrior;
+        /// <summary>Their numbers in the seat (MCLogPart::SeatNumber, MCLogWarrior::SeatNumber), which the results name them by.</summary>
+        uint32_t Number = 0;
+        uint32_t WarriorNumber = 0;
+    };
+
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): what a co-op mission gives one seat, as
     /// single player's results give the player (<see cref="CoopSeatResultsWriter"/>).
@@ -66,7 +85,7 @@ namespace MCMissionLogisticsBridge
         /// <summary>The seat's share of the earnings.</summary>
         uint32_t Points = 0;
         /// <summary>The seat's own 'Mechs in the mission, each with its MechWarrior (its pilot slot's).</summary>
-        std::vector<std::pair<std::shared_ptr<MCBattleMech>, std::shared_ptr<MCMechWarrior>>> Units;
+        std::vector<MCCoopSeatUnit> Units;
         /// <summary>'Mechs joining the seat's 'Mech bay with no pilot slot: its salvage, a handed-over 'Mech.</summary>
         std::vector<std::shared_ptr<MCBattleMech>> Bay;
         /// <summary>MechWarriors the mission hands over joining its spare pilots, after the results' own (not read by the load).</summary>

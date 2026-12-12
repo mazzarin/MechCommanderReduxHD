@@ -169,8 +169,14 @@ struct MCCoopImageHead
     uint32_t Revision = 0;
     /// <summary>A seat state's: the guest's order it answers (0: none), and how.</summary>
     uint16_t Order = 0;
+    /// <summary>A seat state's seat; a save's, the seat of the player it's sent (0 with none, and Next 0).</summary>
     uint8_t Seat = 0;
     MCCoopAnswer Answer = MCCoopAnswer::None;
+    /// <summary>
+    /// The number that seat gives next (MCLogistics::NextSeatNumber), past those a refused purchase used up, which the
+    /// image (the last save's) may not count yet.
+    /// </summary>
+    uint32_t Next = 0;
 
     bool operator==(const MCCoopImageHead&) const = default;
 };
@@ -312,9 +318,23 @@ struct MCCoopOrder
     uint16_t Number = 0;
     MCCoopOp Op = MCCoopOp::BuyMechs;
     MCCoopUnitKind Kind = MCCoopUnitKind::Mech;
+    /// <summary>
+    /// What a purchase or a part's order names in its list (the store's row, a master component), and another thing (a
+    /// variant, a knob). A seat's own thing is named by <see cref="Unit"/>: its row here is where the guest saw it.
+    /// </summary>
     int16_t Index = 0;
     int16_t Other = 0;
     int16_t Count = 1;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Planning orders"): the seat it's made on (its sender's then: refused
+    /// once the sender sits in another), the number there of the 'Mech, vehicle or MechWarrior it works on (Index's) and
+    /// of the 'Mech boarded (Other's), and the first number a purchase's things take, the seat's next; each 0 for none.
+    /// MCCoopOrders::Numbered fills them in.
+    /// </summary>
+    uint8_t Seat = 0;
+    uint32_t Unit = 0;
+    uint32_t OtherUnit = 0;
+    uint32_t First = 0;
     /// <summary>The name of the thing as the guest sees it (a unit's or variant's file, a pilot's callsign), checked.</summary>
     std::string Name;
     /// <summary>

@@ -553,6 +553,26 @@ public:
     void NumberHoldings() const;
 
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): gives each 'Mech, vehicle and MechWarrior
+    /// of the co-op seat held here that has no number its seat's next, in the lists' order: the force's 'Mechs, the
+    /// spares, the vehicles so, then the MechWarriors. One with a number the seat never gave (past its next, or another
+    /// thing's too: a save from another game) is given a new one. A seat with no next number is numbered from 1; so is
+    /// one numbered <paramref name="anew"/> (a share just dealt), whatever numbers its things had.
+    /// </summary>
+    void GiveSeatNumbers(bool anew = false);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): the number the co-op seat held here gives
+    /// next, none given twice; 0 outside a co-op campaign, where nothing is numbered.
+    /// </summary>
+    uint32_t NextSeatNumber = 0;
+    /// <summary>The entry a save keeps each of them in (a thing's profile's [General], its campaign file's).</summary>
+    static constexpr std::string_view SeatNumberEntry = "SeatNumber";
+    static constexpr std::string_view NextSeatNumberEntry = "NextSeatNumber";
+    /// <summary>The most a seat's next number may be in a save read: one past it was never a game's.</summary>
+    static constexpr uint32_t MostSeatNumber = 1u << 30;
+
+    /// <summary>
     /// Readies the store's descriptions (each mech's variant shown, the vehicles', the components', the pilots' for
     /// hire) as the 1998 store's panes did as the shop was read (PrepareInfoDescription).
     /// </summary>

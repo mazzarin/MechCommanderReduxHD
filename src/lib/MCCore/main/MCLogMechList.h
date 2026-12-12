@@ -41,6 +41,10 @@ public:
     std::shared_ptr<MCLogMech> AddMech(std::string_view fileName, bool required, bool sorted, bool widgets);
 
     /// <summary>Replaces the mech flown by the pilot that the save's packet <paramref name="packet"/> names with that packet's mech.</summary>
+    /// <remarks>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op seat's results name the mech by its
+    /// number in the seat, whichever pilot flies it; the mech that takes its place keeps its number and its pilot.
+    /// </remarks>
     /// <returns>0, or 5 when no mech has that pilot.</returns>
     int32_t ReplaceMech(MCPacketFile& file, int32_t packet);
 

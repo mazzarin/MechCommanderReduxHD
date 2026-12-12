@@ -193,11 +193,13 @@ namespace
     }
 
     /// <summary>
-    /// The co-op save's layout this game writes and reads (MCCoopCampaign's remarks); another's is refused. 3: its seats
-    /// keep their players' public keys (MCCoopSeatKey), each campaign's its own; versions 1 and 2 kept keys and prints
-    /// that seated by being known.
+    /// The co-op save's layout this game writes (MCCoopCampaign's remarks), and the oldest it reads; another's is
+    /// refused. 4: each seat's things are numbered (MCLogistics::GiveSeatNumbers); a version 3 save's are as it's read,
+    /// in its lists' order. 3: its seats keep their players' public keys (MCCoopSeatKey), each campaign's its own;
+    /// versions 1 and 2 kept keys and prints that seated by being known.
     /// </summary>
-    constexpr int32_t CoopSaveVersion = 3;
+    constexpr int32_t CoopSaveVersion = 4;
+    constexpr int32_t OldestCoopSave = 3;
 
     /// <summary>The co-op save's packet holding its header (a FIT file); each seat's and opening's image follows it.</summary>
     constexpr int32_t HeaderPacket = 0;
@@ -314,8 +316,8 @@ namespace
     {
         const MCCoopSeatInUse inUse(company, logistics);
         Solo = false;
-        return logistics.LoadCampaign(name, extension, false, loadForce, MCLogistics::MCCampaignLoad::CoopSeat,
-                                      results, image);
+        return logistics.LoadCampaign(name, extension, false, loadForce, MCLogistics::MCCampaignLoad::CoopSeat, results,
+                                      image);
     }
 
     /// <summary>
@@ -694,10 +696,10 @@ namespace
             return std::unexpected(version.error());
         }
 
-        if (*version != CoopSaveVersion)
+        if (*version < OldestCoopSave || *version > CoopSaveVersion)
         {
-            return std::unexpected(
-                std::format("it's a co-op save of version {}; this game reads version {}", *version, CoopSaveVersion));
+            return std::unexpected(std::format("it's a co-op save of version {}; this game reads versions {} to {}",
+                                               *version, OldestCoopSave, CoopSaveVersion));
         }
 
         std::expected<std::string, std::string> id = ReadEntry<std::string>(header, CoopBlock, IdEntry);
@@ -999,6 +1001,7 @@ void MCCoopCompany::SwapWith(MCLogistics& logistics)
     std::swap(ComponentInventory, logistics.ComponentInventory);
     std::swap(DeploySlots, logistics.DeploySlots);
     std::swap(ResourcePoints, ::ResourcePoints);
+    std::swap(NextSeatNumber, logistics.NextSeatNumber);
 }
 
 std::optional<MCCoopCompany> MCCoopCompany::ReadStart(std::string_view startFile)
@@ -1059,6 +1062,7 @@ std::vector<MCCoopCompany> MCCoopCompany::Deal(MCCoopCompany& start, size_t seat
         if (const std::shared_ptr<MCLogistics> logistics = GlobalLog())
         {
             logistics->NumberHoldings();
+            logistics->GiveSeatNumbers(true);
         }
     }
 
@@ -1076,6 +1080,7 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopCompany::Image()
 
     const MCCoopSeatInUse inUse(*this, *logistics);
     const MCHeldForImage held(*logistics);
+    logistics->GiveSeatNumbers();
     const std::expected<MCMissionLogisticsBridge::MCSaveParts, int32_t> parts =
         MCMissionLogisticsBridge::PackSaveGame(SeatImageName);
 
@@ -1101,7 +1106,7 @@ uint64_t MCCoopCompany::ImagesRead()
 }
 
 std::expected<MCCoopCompany, std::string> MCCoopCompany::FromImage(std::span<const uint8_t> image,
-                                                                   std::string_view results)
+                                                                   std::string_view results, uint32_t next)
 {
     if (const std::expected<MCSeatFacts, std::string> facts = SeatFacts(image); !facts.has_value())
     {
@@ -1119,6 +1124,15 @@ std::expected<MCCoopCompany, std::string> MCCoopCompany::FromImage(std::span<con
     ++TheImagesRead;
 
     MCCoopCompany company;
+
+    if (next > MCLogistics::MostSeatNumber)
+    {
+        SDL_Log("Co-op: a seat's next number %u isn't one a game gives: its image's taken", next);
+    }
+    else
+    {
+        company.NextSeatNumber = next;
+    }
 
     // As LOAD GAME loads a save: no new campaign, the save's force. With results, as single player's way back from a
     // won mission loads its start: the time passing, the results applied, the next mission's shop. Read from its bytes:

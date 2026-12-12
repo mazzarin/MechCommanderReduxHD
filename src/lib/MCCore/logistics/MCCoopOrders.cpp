@@ -707,6 +707,110 @@ namespace
         return MCCoopAnswer::Done;
     }
 
+    /// <summary>Whether <paramref name="op"/> gives the seat new numbered things: its 'Mechs, vehicles and MechWarriors bought.</summary>
+    bool TakesNumbers(MCCoopOp op)
+    {
+        return op == MCCoopOp::BuyMechs || op == MCCoopOp::BuyVehicles || op == MCCoopOp::HirePilot;
+    }
+
+    /// <summary>The co-op things a seat numbers, a list's numbers in its rows' order.</summary>
+    using MCRowNumbers = std::vector<uint32_t>;
+
+    /// <summary>The numbers of <paramref name="things"/> (a list's 'Mechs, vehicles or MechWarriors), by row.</summary>
+    template <class T> MCRowNumbers NumbersOf(const std::vector<std::shared_ptr<T>>& things)
+    {
+        MCRowNumbers numbers;
+        std::ranges::transform(things, std::back_inserter(numbers),
+                               [](const std::shared_ptr<T>& thing) { return thing->SeatNumber; });
+        return numbers;
+    }
+
+    /// <summary>The seat's lists <paramref name="order"/>'s rows are of: its thing's (Index, Unit) and its other's (Other, OtherUnit).</summary>
+    struct MCOrderLists
+    {
+        std::optional<MCRowNumbers> Unit;
+        std::optional<MCRowNumbers> Other;
+    };
+
+    /// <summary>The lists of <paramref name="logistics"/>' seat <paramref name="order"/> works on; none for the store's or the parts'.</summary>
+    MCOrderLists ListsOf(const MCLogistics& logistics, const MCCoopOrder& order)
+    {
+        const bool mech = order.Kind == MCCoopUnitKind::Mech;
+
+        switch (order.Op)
+        {
+            case MCCoopOp::SellMech:
+                return {.Unit = NumbersOf(logistics.MechList->Mechs)};
+            case MCCoopOp::SellVehicle:
+                return {.Unit = NumbersOf(logistics.VehicleList->Vehicles)};
+            case MCCoopOp::FirePilot:
+                return {.Unit = NumbersOf(logistics.WarriorList->Warriors)};
+            case MCCoopOp::JoinForce:
+                return {.Unit =
+                            mech ? NumbersOf(logistics.MechList->Mechs) : NumbersOf(logistics.VehicleList->Vehicles)};
+            case MCCoopOp::LeaveForce:
+                return {.Unit = mech ? NumbersOf(logistics.ForceMechList->Mechs)
+                                     : NumbersOf(logistics.ForceVehicleList->Vehicles)};
+            case MCCoopOp::BoardPilot:
+                return {.Unit = NumbersOf(logistics.WarriorList->Warriors),
+                        .Other = NumbersOf(logistics.ForceMechList->Mechs)};
+            case MCCoopOp::PilotOut:
+                return {.Unit = NumbersOf(logistics.ForceMechList->Mechs)};
+            case MCCoopOp::MovePilot:
+                return {.Unit = NumbersOf(logistics.ForceMechList->Mechs),
+                        .Other = NumbersOf(logistics.ForceMechList->Mechs)};
+            case MCCoopOp::RepairMech:
+            case MCCoopOp::MoveKnob:
+            case MCCoopOp::RefitMech:
+            case MCCoopOp::FitPart:
+            case MCCoopOp::TakeOutPart:
+            case MCCoopOp::RefitSpares:
+            case MCCoopOp::StripUnrepaired:
+                return {.Unit = NumbersOf(MechsAt(logistics, order.Place))};
+            case MCCoopOp::BuyMechs:
+            case MCCoopOp::BuyVehicles:
+            case MCCoopOp::BuyParts:
+            case MCCoopOp::HirePilot:
+            case MCCoopOp::SellParts:
+            case MCCoopOp::RepairForce:
+            case MCCoopOp::RefitForce:
+            case MCCoopOp::SaveTaken:
+                break;
+        }
+
+        return {};
+    }
+
+    /// <summary>
+    /// <paramref name="row"/> set to where <paramref name="numbers"/> has <paramref name="number"/>; false when it's
+    /// nowhere in them (no numbers: nothing to find).
+    /// </summary>
+    bool FindRow(const std::optional<MCRowNumbers>& numbers, uint32_t number, int16_t& row)
+    {
+        if (!numbers.has_value())
+        {
+            return true;
+        }
+
+        const auto found = number != 0 ? std::ranges::find(*numbers, number) : numbers->end();
+
+        if (found == numbers->end() || found - numbers->begin() > std::numeric_limits<int16_t>::max())
+        {
+            return false;
+        }
+
+        row = static_cast<int16_t>(found - numbers->begin());
+        return true;
+    }
+
+    /// <summary>The number <paramref name="numbers"/> has at <paramref name="row"/>; 0 past its end, or with none.</summary>
+    uint32_t NumberAt(const std::optional<MCRowNumbers>& numbers, int16_t row)
+    {
+        return numbers.has_value() && row >= 0 && static_cast<size_t>(row) < numbers->size()
+                   ? (*numbers)[static_cast<size_t>(row)]
+                   : 0;
+    }
+
     /// <summary>An order of <paramref name="op"/> on <paramref name="index"/> naming <paramref name="name"/>.</summary>
     MCCoopOrder OrderOf(MCCoopOp op, int16_t index, std::string_view name)
     {
@@ -735,6 +839,85 @@ namespace
         order.Place = place;
         return order;
     }
+
+    /// <summary><paramref name="order"/> done on <paramref name="logistics"/>' seat, its things at its rows.</summary>
+    MCCoopAnswer DoOrder(MCLogistics& logistics, const MCCoopOrder& order)
+    {
+        switch (order.Op)
+        {
+            case MCCoopOp::BuyMechs:
+                return DoBuyMechs(logistics, order);
+            case MCCoopOp::BuyVehicles:
+                return DoBuyVehicles(logistics, order);
+            case MCCoopOp::BuyParts:
+                return DoBuyParts(logistics, order);
+            case MCCoopOp::HirePilot:
+                return DoHirePilot(logistics, order);
+            case MCCoopOp::SellMech:
+                return DoSellMech(logistics, order);
+            case MCCoopOp::SellVehicle:
+                return DoSellVehicle(logistics, order);
+            case MCCoopOp::SellParts:
+                return DoSellParts(logistics, order);
+            case MCCoopOp::FirePilot:
+                return DoFirePilot(logistics, order);
+            case MCCoopOp::JoinForce:
+                return DoJoinForce(logistics, order);
+            case MCCoopOp::LeaveForce:
+                return DoLeaveForce(logistics, order);
+            case MCCoopOp::BoardPilot:
+                return DoBoardPilot(logistics, order);
+            case MCCoopOp::PilotOut:
+                return DoPilotOut(logistics, order);
+            case MCCoopOp::RepairMech:
+                return DoRepairMech(logistics, order);
+            case MCCoopOp::RepairForce:
+                return DoRepairForce();
+            case MCCoopOp::MoveKnob:
+                return DoMoveKnob(logistics, order);
+            case MCCoopOp::RefitMech:
+                return DoRefitMech(logistics, order);
+            case MCCoopOp::RefitForce:
+                return DoRefitForce(logistics, order);
+            case MCCoopOp::FitPart:
+                return DoFitPart(logistics, order);
+            case MCCoopOp::TakeOutPart:
+                return DoTakeOutPart(logistics, order);
+            case MCCoopOp::MovePilot:
+                return DoMovePilot(logistics, order);
+            case MCCoopOp::RefitSpares:
+                return DoRefitSpares(logistics, order);
+            case MCCoopOp::StripUnrepaired:
+                return DoStripUnrepaired(logistics, order);
+            case MCCoopOp::SaveTaken:
+                // The session's (MCCoopSession::TakeOrder): nothing to do on a seat.
+                break;
+        }
+
+        return MCCoopAnswer::NotThere;
+    }
+}
+
+MCCoopOrder MCCoopOrders::Numbered(MCCoopOrder order)
+{
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    if (logistics == nullptr || logistics->NextSeatNumber == 0)
+    {
+        return order;
+    }
+
+    if (const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
+        session.has_value() && session->get().OwnSeatIn.has_value())
+    {
+        order.Seat = static_cast<uint8_t>(*session->get().OwnSeatIn);
+    }
+
+    const MCOrderLists lists = ListsOf(*logistics, order);
+    order.Unit = order.Unit != 0 ? order.Unit : NumberAt(lists.Unit, order.Index);
+    order.OtherUnit = order.OtherUnit != 0 ? order.OtherUnit : NumberAt(lists.Other, order.Other);
+    order.First = TakesNumbers(order.Op) ? logistics->NextSeatNumber : 0;
+    return order;
 }
 
 MCCoopAnswer MCCoopOrders::Apply(const MCCoopOrder& order)
@@ -748,63 +931,46 @@ MCCoopAnswer MCCoopOrders::Apply(const MCCoopOrder& order)
         return MCCoopAnswer::NotThere;
     }
 
-    switch (order.Op)
+    if (logistics->NextSeatNumber == 0)
     {
-        case MCCoopOp::BuyMechs:
-            return DoBuyMechs(*logistics, order);
-        case MCCoopOp::BuyVehicles:
-            return DoBuyVehicles(*logistics, order);
-        case MCCoopOp::BuyParts:
-            return DoBuyParts(*logistics, order);
-        case MCCoopOp::HirePilot:
-            return DoHirePilot(*logistics, order);
-        case MCCoopOp::SellMech:
-            return DoSellMech(*logistics, order);
-        case MCCoopOp::SellVehicle:
-            return DoSellVehicle(*logistics, order);
-        case MCCoopOp::SellParts:
-            return DoSellParts(*logistics, order);
-        case MCCoopOp::FirePilot:
-            return DoFirePilot(*logistics, order);
-        case MCCoopOp::JoinForce:
-            return DoJoinForce(*logistics, order);
-        case MCCoopOp::LeaveForce:
-            return DoLeaveForce(*logistics, order);
-        case MCCoopOp::BoardPilot:
-            return DoBoardPilot(*logistics, order);
-        case MCCoopOp::PilotOut:
-            return DoPilotOut(*logistics, order);
-        case MCCoopOp::RepairMech:
-            return DoRepairMech(*logistics, order);
-        case MCCoopOp::RepairForce:
-            return DoRepairForce();
-        case MCCoopOp::MoveKnob:
-            return DoMoveKnob(*logistics, order);
-        case MCCoopOp::RefitMech:
-            return DoRefitMech(*logistics, order);
-        case MCCoopOp::RefitForce:
-            return DoRefitForce(*logistics, order);
-        case MCCoopOp::FitPart:
-            return DoFitPart(*logistics, order);
-        case MCCoopOp::TakeOutPart:
-            return DoTakeOutPart(*logistics, order);
-        case MCCoopOp::MovePilot:
-            return DoMovePilot(*logistics, order);
-        case MCCoopOp::RefitSpares:
-            return DoRefitSpares(*logistics, order);
-        case MCCoopOp::StripUnrepaired:
-            return DoStripUnrepaired(*logistics, order);
-        case MCCoopOp::SaveTaken:
-            // The session's (MCCoopSession::TakeOrder): nothing to do on a seat.
-            break;
+        return DoOrder(*logistics, order);
     }
 
-    return MCCoopAnswer::NotThere;
+    // A numbered seat: each thing where its number is now in the list the order names.
+    const MCOrderLists lists = ListsOf(*logistics, order);
+    MCCoopOrder found = order;
+
+    if (!FindRow(lists.Unit, order.Unit, found.Index) || !FindRow(lists.Other, order.OtherUnit, found.Other))
+    {
+        SDL_Log("Co-op: operation %u: the seat's list hasn't number %u, or its force %u",
+                static_cast<uint32_t>(order.Op), order.Unit, order.OtherUnit);
+        return MCCoopAnswer::NotThere;
+    }
+
+    if (!TakesNumbers(order.Op))
+    {
+        return DoOrder(*logistics, found);
+    }
+
+    if (order.First != logistics->NextSeatNumber)
+    {
+        SDL_Log("Co-op: a purchase of numbers from %u refused: the seat's next is %u", order.First,
+                logistics->NextSeatNumber);
+        return MCCoopAnswer::Refused;
+    }
+
+    // Its numbers used up whether it's done or not: an order its player sent after it may name what it would have made.
+    const MCCoopAnswer answer = DoOrder(*logistics, found);
+    logistics->GiveSeatNumbers();
+    logistics->NextSeatNumber =
+        std::max(logistics->NextSeatNumber, order.First + static_cast<uint32_t>(std::max<int32_t>(order.Count, 1)));
+    return answer;
 }
 
 std::optional<MCCoopAnswer> MCCoopOrders::Give(MCCoopOrder order)
 {
     const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
+    order = Numbered(std::move(order));
 
     // Out of a co-op campaign's planning: single player's (a match's too) here.
     if (!session.has_value() || !session->get().OwnSeatIn.has_value())

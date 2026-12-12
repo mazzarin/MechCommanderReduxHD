@@ -79,6 +79,12 @@ struct MCCoopFielded
     /// <summary>A 'Mech or a vehicle, and its place in the seat's force then (ForceMechList, ForceVehicleList).</summary>
     MCCoopUnitKind Kind = MCCoopUnitKind::Mech;
     int32_t Unit = -1;
+    /// <summary>
+    /// Its number in its seat and its MechWarrior's (0: a vehicle's crew), which its results name them by (the
+    /// workspace's SPEC-coop.md, "Planning orders"; MCLogistics::GiveSeatNumbers).
+    /// </summary>
+    uint32_t Number = 0;
+    uint32_t WarriorNumber = 0;
     /// <summary>Its numbers in the start file: its Part&lt;n&gt; (the scenario's Parts[n]) and its pilot's Warrior&lt;n&gt;.</summary>
     int32_t Part = 0;
     int32_t Warrior = 0;
@@ -157,13 +163,13 @@ struct MCCoopAfterMission
     std::vector<MCCoopDealt> Dealt;
     /// <summary>
     /// By seat: its results file (MCMissionLogisticsBridge::CoopSeatResultsWriter, empty when none was written), the
-    /// packet of the first spare MechWarrior in it and how many there are, and the places in its force of the vehicles
-    /// the mission fielded (gone, as single player's are).
+    /// packet of the first spare MechWarrior in it and how many there are, and the numbers of the vehicles the mission
+    /// fielded from it (gone, as single player's are).
     /// </summary>
     std::vector<std::string> ResultsFiles;
     std::vector<int32_t> FirstSpare;
     std::vector<size_t> Spares;
-    std::vector<std::vector<int32_t>> GoneVehicles;
+    std::vector<std::vector<uint32_t>> GoneVehicles;
     /// <summary>
     /// Whether it was the campaign's last: a win finishes the campaign (MCCoopCampaign::Won), which stays at it, as no
     /// mission follows.
@@ -397,13 +403,14 @@ public:
     /// <paramref name="place"/> of lance <paramref name="lance"/> (MCMPMessageType::DeployForce): recorded as that
     /// seat's drop.
     /// </summary>
-    static void TakeDropPlaced(uint32_t from, size_t lance, size_t place, bool mech, uint8_t unit);
+    static void TakeDropPlaced(uint32_t from, size_t lance, size_t place, bool mech, uint32_t number);
     /// <summary>Player <paramref name="from"/>'s drop place <paramref name="slot"/> (lance * 4 + place) emptied (RemoveForce).</summary>
     static void TakeDropEmptied(uint32_t from, int32_t slot);
 
     /// <summary>
     /// The drop of seat <paramref name="seat"/> as this game holds it: its own seat's, GlobalLog()'s while it's in for
-    /// the planning; another's, as its player's game told it (<see cref="TakeDropPlaced"/>). Empty when there's none.
+    /// the planning; another's, as its player's game told it (<see cref="TakeDropPlaced"/>), each unit at its row in
+    /// the seat's force now. Empty when there's none.
     /// </summary>
     MCCoopDrop DropOf(size_t seat) const;
 
@@ -534,6 +541,12 @@ private:
     void SendSave(uint32_t player);
     /// <summary>The host: seat <paramref name="seat"/>'s state to everyone, answering order <paramref name="order"/> (0: none).</summary>
     void SendSeatState(size_t seat, uint16_t order, MCCoopAnswer answer);
+    /// <summary>
+    /// The number seat <paramref name="seat"/> gives next as this game holds it (the workspace's SPEC-coop.md, "Planning
+    /// orders"), and it raised to <paramref name="next"/>, the host's.
+    /// </summary>
+    uint32_t NextNumber(size_t seat) const;
+    void RaiseNextNumber(size_t seat, uint32_t next);
     /// <summary>
     /// The campaign replaced by <paramref name="campaign"/> read from save <paramref name="save"/> (its seats' images
     /// taken from it), this game's seat put back into GlobalLog() if it was in.

@@ -4,7 +4,9 @@
 #include "TestGame.h"
 #include "ai/MCMoveGeometry.h"
 #include "lib/MCFile.h"
+#include "lib/MCPacketFile.h"
 #include "lib/MCRandomId.h"
+#include "lib/MCSha256.h"
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopOrders.h"
 #include "logistics/MCDeploy.h"
@@ -20,6 +22,10 @@
 #include "main/MCInventoryList.h"
 #include "main/MCLogMech.h"
 #include "main/MCLogMechList.h"
+#include "main/MCLogVehicle.h"
+#include "main/MCLogVehicleList.h"
+#include "main/MCLogWarrior.h"
+#include "main/MCLogWarriorList.h"
 #include "main/MCLogistics.h"
 #include "main/MCLogisticsShared.h"
 #include "network/MCCoopSeatMessages.h"
@@ -1230,6 +1236,178 @@ TEST_CASE_ISOLATED("game: co-op save: a damaged co-op save or seat's image is re
     CHECK(MCCoopCampaign::FromImage(*image).has_value());
 }
 
+namespace
+{
+    /// <summary>The packets of <paramref name="file"/> (a save's image), unpacked.</summary>
+    std::vector<std::vector<uint8_t>> PacketsIn(std::span<const uint8_t> file)
+    {
+        MCPacketFile packed;
+        REQUIRE_EQ(packed.OpenImage("image", {file.begin(), file.end()}), 0);
+        std::vector<std::vector<uint8_t>> packets;
+
+        for (int32_t packet = 0; packet < packed.GetNumPackets(); packet++)
+        {
+            REQUIRE_EQ(packed.SeekPacket(packet), 0);
+            std::vector<uint8_t>& bytes = packets.emplace_back(static_cast<size_t>(packed.GetPacketSize()));
+            REQUIRE_EQ(packed.ReadPacket(packet, bytes), packed.GetPacketSize());
+        }
+
+        return packets;
+    }
+
+    /// <summary><paramref name="packets"/> as a co-op save's file holds them: each raw.</summary>
+    std::vector<uint8_t> CoopFileOf(std::span<const std::vector<uint8_t>> packets)
+    {
+        MCPacketFile file;
+        REQUIRE_EQ(file.Open("coop", MCFileMode::CreateInMemory), 0);
+        file.Reserve(static_cast<int32_t>(packets.size()), true);
+
+        for (size_t packet = 0; packet < packets.size(); packet++)
+        {
+            file.WritePacket(static_cast<int32_t>(packet), packets[packet], MCPacketStorage::Raw);
+        }
+
+        return file.CloseToImage();
+    }
+
+    /// <summary>A save's text <paramref name="bytes"/> without its lines that name <paramref name="entry"/> (and how many went).</summary>
+    size_t TakeLinesOut(std::vector<uint8_t>& bytes, std::string_view entry)
+    {
+        std::string text(bytes.begin(), bytes.end());
+        const std::string wanted = std::format(" {}=", entry);
+        size_t gone = 0;
+
+        for (size_t at = text.find(wanted); at != std::string::npos; at = text.find(wanted))
+        {
+            const size_t start = text.rfind('\n', at) + 1;
+            text.erase(start, text.find('\n', at) + 1 - start);
+            gone++;
+        }
+
+        bytes.assign(text.begin(), text.end());
+        return gone;
+    }
+
+    /// <summary><paramref name="text"/>'s every <paramref name="from"/> made <paramref name="to"/>.</summary>
+    void Replace(std::string& text, std::string_view from, std::string_view to)
+    {
+        for (size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size()))
+        {
+            text.replace(at, from.size(), to);
+        }
+    }
+
+    /// <summary>
+    /// Co-op save <paramref name="save"/> as version <paramref name="version"/> made it before the numbers: none in its
+    /// seats' images, each image's digest in its header its own.
+    /// </summary>
+    std::vector<uint8_t> WithoutNumbers(std::span<const uint8_t> save, int32_t version)
+    {
+        std::vector<std::vector<uint8_t>> packets = PacketsIn(save);
+        std::string header(packets.front().begin(), packets.front().end());
+        Replace(header, "Version=4", std::format("Version={}", version));
+
+        for (std::vector<uint8_t>& image : std::views::drop(packets, 1))
+        {
+            std::vector<std::vector<uint8_t>> parts = PacketsIn(image);
+            size_t gone = 0;
+
+            for (std::vector<uint8_t>& part : parts)
+            {
+                gone += TakeLinesOut(part, MCLogistics::SeatNumberEntry);
+                gone += TakeLinesOut(part, MCLogistics::NextSeatNumberEntry);
+            }
+
+            CHECK(gone > 1);
+            const std::expected<std::vector<uint8_t>, int32_t> packed =
+                MCMissionLogisticsBridge::PackSaveImage("seat", parts);
+            REQUIRE(packed.has_value());
+            Replace(header, MCSha256::Hex(MCSha256::Of(image)), MCSha256::Hex(MCSha256::Of(*packed)));
+            image = *packed;
+        }
+
+        packets.front().assign(header.begin(), header.end());
+        return CoopFileOf(packets);
+    }
+
+    /// <summary>The numbers of <paramref name="company"/>'s things, in its lists' order (MCLogistics::GiveSeatNumbers').</summary>
+    std::vector<uint32_t> NumbersOf(const MCCoopCompany& company)
+    {
+        std::vector<uint32_t> numbers;
+        const auto add = [&numbers](const auto& things)
+        {
+            for (const auto& thing : things)
+            {
+                numbers.push_back(thing->SeatNumber);
+            }
+        };
+
+        add(company.ForceMechList->Mechs);
+        add(company.MechList->Mechs);
+        add(company.ForceVehicleList->Vehicles);
+        add(company.VehicleList->Vehicles);
+        add(company.AssignedWarriorList->Warriors);
+        add(company.WarriorList->Warriors);
+        return numbers;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a dealt campaign's things are each numbered in
+/// their seat, from 1 in their lists' order; its save keeps them and each seat's next. A version 3 save, from before the
+/// numbers, opens the same campaign, numbered so; its next save is of this version. Another version's is refused.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op save: one from before the numbers opens, its things numbered in their lists' order")
+{
+    constexpr int32_t BeforeNumbers = 3;
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const StartedCampaign started;
+    MCCoopCampaign campaign = DealtCampaign(2);
+    const std::expected<std::vector<uint8_t>, std::string> image = campaign.Image();
+    REQUIRE(image.has_value());
+    const auto inOrder = [](const MCCoopCompany& company)
+    {
+        std::vector<uint32_t> numbers(NumbersOf(company).size());
+        std::ranges::iota(numbers, 1u);
+        return !numbers.empty() && NumbersOf(company) == numbers && company.NextSeatNumber == numbers.size() + 1;
+    };
+
+    for (const MCCoopSeat& seat : campaign.Seats)
+    {
+        CHECK(inOrder(seat.Company));
+    }
+
+    std::expected<MCCoopCampaign, std::string> read = MCCoopCampaign::FromImage(*image);
+    REQUIRE(read.has_value());
+
+    for (const MCCoopSeat& seat : read->Seats)
+    {
+        CHECK(inOrder(seat.Company));
+    }
+
+    std::expected<MCCoopCampaign, std::string> older = MCCoopCampaign::FromImage(WithoutNumbers(*image, BeforeNumbers));
+    REQUIRE(older.has_value());
+    REQUIRE_EQ(older->Seats.size(), campaign.Seats.size());
+
+    for (const MCCoopSeat& seat : older->Seats)
+    {
+        CHECK(inOrder(seat.Company));
+    }
+
+    const std::expected<std::vector<uint8_t>, std::string> again = older->Image();
+    CHECK((again.has_value() && *again == *image));
+
+    for (const int32_t version : {BeforeNumbers - 1, BeforeNumbers + 2})
+    {
+        CHECK(!MCCoopCampaign::FromImage(WithoutNumbers(*image, version)).has_value());
+    }
+}
+
 /// <summary>
 /// The drop isn't saved (the load takes a force vehicle out of it): the expansion's campaign, a seat's spare Centipede
 /// in the drop, gives the same save as with it out, and it's still in the drop after.
@@ -1398,7 +1576,8 @@ TEST_CASE("co-op: the seat, seat table, save and order messages carry what they 
                                     .Revision = 2,
                                     .Order = 9,
                                     .Seat = 1,
-                                    .Answer = MCCoopAnswer::Done};
+                                    .Answer = MCCoopAnswer::Done,
+                                    .Next = 70'000};
     const std::vector<std::vector<uint8_t>> states =
         MCCoopImageMessages(MCMPMessageType::CoopSeatState, stateHead, std::span(image).first(10));
     REQUIRE(states.size() == 1);
@@ -1415,8 +1594,9 @@ TEST_CASE("co-op: the seat, seat table, save and order messages carry what they 
         return message;
     };
 
-    // The piece's fields, from its end: its answer, seat, order, count, total and offset (MCMPCoopImageMessage).
-    constexpr size_t answerAt = sizeof(MCMPCoopImageMessage) - sizeof(uint8_t);
+    // The piece's fields, from its end: its seat's next number, its answer, seat, order, count, total and offset
+    // (MCMPCoopImageMessage).
+    constexpr size_t answerAt = sizeof(MCMPCoopImageMessage) - sizeof(uint32_t) - sizeof(uint8_t);
     constexpr size_t seatAt = answerAt - sizeof(uint8_t);
     constexpr size_t totalAt = seatAt - 2 * sizeof(uint16_t) - sizeof(uint32_t);
     constexpr size_t offsetAt = totalAt - sizeof(uint32_t);
@@ -1426,13 +1606,17 @@ TEST_CASE("co-op: the seat, seat table, save and order messages carry what they 
     CHECK(!MCReadCoopImage(withField(answerAt, uint8_t{4})).has_value());
     CHECK(!MCReadCoopImage(withField(sizeof(MCFIGuaranteedMessageHeader), uint8_t{'g'})).has_value());
 
-    // An order: its number, operation, kind, indexes, count and the things' names.
+    // An order: its number, operation, kind, indexes, count, its seat, its things' numbers there, and their names.
     const MCCoopOrder order{.Number = 3,
                             .Op = MCCoopOp::BoardPilot,
                             .Kind = MCCoopUnitKind::Mech,
                             .Index = 2,
                             .Other = 1,
                             .Count = 1,
+                            .Seat = 2,
+                            .Unit = 70'001,
+                            .OtherUnit = 12,
+                            .First = 70'002,
                             .Name = "HUNTER",
                             .OtherName = "atlas"};
     const std::vector<uint8_t> orderMessage = MCCoopOrderMessage(order);
@@ -1750,7 +1934,8 @@ namespace
         /// <summary><paramref name="order"/> (made by the test) answered <paramref name="expected"/>: nothing changed.</summary>
         void CheckNothingDone(const MCCoopOrder& order, MCCoopAnswer expected)
         {
-            CheckNothingDone([&order] { return std::optional(MCCoopOrders::Apply(order)); }, expected);
+            CheckNothingDone([&order] { return std::optional(MCCoopOrders::Apply(MCCoopOrders::Numbered(order))); },
+                             expected);
         }
 
         /// <summary><paramref name="look"/> with the order's copy in GlobalLog(), the store as before each: what it gives.</summary>

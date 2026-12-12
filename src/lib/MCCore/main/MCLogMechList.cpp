@@ -76,6 +76,7 @@ auto MCLogMechList::AddMech(std::string_view fileName, bool required, bool sorte
 auto MCLogMechList::ReplaceMech(MCPacketFile& file, int32_t packet) -> int32_t
 {
     int32_t pilot = 0;
+    uint32_t seatNumber = 0;
     {
         MCFitIniFile profile;
         int32_t result = file.SeekPacket(packet);
@@ -85,11 +86,13 @@ auto MCLogMechList::ReplaceMech(MCPacketFile& file, int32_t packet) -> int32_t
         result = profile.SeekBlock("General");
         Assert(result == 0, static_cast<uint32_t>(result), " Bad Saved Mech file ");
         pilot = ReadRequired<int32_t>(profile, "Pilot", " No Pilot in Saved Mech file ");
+        seatNumber = profile.Read<uint32_t>(MCLogistics::SeatNumberEntry).value_or(0);
     }
 
     // The mech flown by that pilot is replaced by the saved one.
     const auto found =
-        std::ranges::find_if(Mechs, [&](const std::shared_ptr<MCLogMech>& mech) { return mech->PilotIndex == pilot; });
+        std::ranges::find_if(Mechs, [&](const std::shared_ptr<MCLogMech>& mech)
+                             { return seatNumber != 0 ? mech->SeatNumber == seatNumber : mech->PilotIndex == pilot; });
 
     if (found == Mechs.end())
     {
@@ -98,8 +101,9 @@ auto MCLogMechList::ReplaceMech(MCPacketFile& file, int32_t packet) -> int32_t
 
     // Port fix (OB-090): the original freed the mech but not its widgets, which went on pointing at it (the repair
     // block from the repair screen's list), nor its other names. The port deletes it whole.
+    const int32_t flownBy = (*found)->PilotIndex;
     Delete(static_cast<size_t>(found - Mechs.begin()));
-    AddMech(file, packet);
+    AddMech(file, packet)->PilotIndex = flownBy;
     return 0;
 }
 
@@ -309,6 +313,7 @@ auto MCLogMechList::AddMech(MCFitIniFile& file, bool required, bool sorted, bool
     mech->Required = file.Read<bool>("Required").value_or(false);
     mech->NotMineYet = file.Read<bool>("NotMineYet").value_or(false);
     mech->PilotIndex = file.Read<int32_t>("Pilot").value_or(-1);
+    mech->SeatNumber = file.Read<uint32_t>(MCLogistics::SeatNumberEntry).value_or(0);
     CheckKey(ReadText(file, "MechType", 0x28, text), 9);
 
     // The sort key: the name's place in the mech order, three variants apart.

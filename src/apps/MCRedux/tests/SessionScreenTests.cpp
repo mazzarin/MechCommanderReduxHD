@@ -3739,8 +3739,9 @@ namespace
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The room and the door"): a co-op room lets in only games with
 /// co-op and the units' features it relies on. FAY's game, this build's, comes in; DAN's, a Redux HD with every match
-/// feature but co-op, and EVE's, MCX.EXE's or an older build's (its join says nothing), are refused at the door, each
-/// told the match's CO-OP, and the host's chat says so.
+/// feature but co-op, HAL's, a Redux HD whose co-op orders name things by their rows (no CoopNumbers), and EVE's,
+/// MCX.EXE's or an older build's (its join says nothing), are refused at the door, each told the match's CO-OP, and the
+/// host's chat says so.
 /// </summary>
 TEST_CASE_ISOLATED("game: a co-op room lets in only games with co-op, telling an older build and MCX.EXE why")
 {
@@ -3785,6 +3786,13 @@ TEST_CASE_ISOLATED("game: a co-op room lets in only games with co-op, telling an
     CHECK_EQ(dan.Refusal(), std::string("CO-OP"));
     Settle();
     CHECK_EQ(lastLine(), squeezed("DAN can't join: this match's CO-OP needs a newer Redux HD."));
+
+    Guest hal("HAL", MCMatchRule::Supported);
+    hal.SayItHas(MCMatchFeature::Supported & ~MCMatchFeature::CoopNumbers);
+    CHECK(!hal.Join(*manager.DirectPlay, CoopHostAddress));
+    CHECK_EQ(hal.Refusal(), std::string("CO-OP"));
+    Settle();
+    CHECK_EQ(lastLine(), squeezed("HAL can't join: this match's CO-OP needs a newer Redux HD."));
 
     Guest eve("EVE");
     CHECK(!eve.Join(*manager.DirectPlay, CoopHostAddress));

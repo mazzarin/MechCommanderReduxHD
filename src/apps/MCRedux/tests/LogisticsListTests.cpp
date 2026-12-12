@@ -450,15 +450,16 @@ TEST_CASE("logistics: deploy and remove force messages pack and unpack")
     CHECK(!vehicleBack.SeatUnit.has_value());
     CHECK(!back.SeatUnit.has_value());
 
-    // Port-only (Redux HD): a co-op seat's unit follows the items, two bytes (a mark and its place in the seat's force).
+    // Port-only (Redux HD): a co-op seat's unit follows the items, five bytes (a mark and its number in the seat).
+    constexpr uint32_t SeatsUnit = 0x01020304;
     MCDeployForce seatMech = mech;
-    seatMech.SeatUnit = 2;
+    seatMech.SeatUnit = SeatsUnit;
     const std::vector<uint8_t> seatBytes = PackDeployForce(seatMech);
-    REQUIRE_EQ(seatBytes.size(), bytes.size() + 2);
+    REQUIRE_EQ(seatBytes.size(), bytes.size() + 1 + sizeof(uint32_t));
     CHECK(std::ranges::equal(std::span(seatBytes).first(bytes.size()), bytes));
     REQUIRE(UnpackDeployForce(seatBytes).has_value());
     const MCDeployForce seatBack = *UnpackDeployForce(seatBytes);
-    CHECK(seatBack.SeatUnit == std::optional<uint8_t>(2));
+    CHECK(seatBack.SeatUnit == std::optional(SeatsUnit));
     CHECK(seatBack.Items == mech.Items);
     // A byte past the items that isn't the mark names no seat's unit.
     std::vector<uint8_t> unmarked = seatBytes;
@@ -562,7 +563,7 @@ TEST_CASE("logistics: a co-op deploy message carries its seat's unit and its Mec
     const std::optional<MCDeployForce> back = UnpackDeployForce(bytes);
     REQUIRE(back.has_value());
     CHECK(back->Items == mech.Items);
-    CHECK(back->SeatUnit == std::optional<uint8_t>(3));
+    CHECK(back->SeatUnit == std::optional<uint32_t>(3));
     REQUIRE(back->Pilot.has_value());
     CHECK(*back->Pilot == *mech.Pilot);
 

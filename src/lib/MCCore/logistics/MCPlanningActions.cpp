@@ -101,6 +101,18 @@ namespace
         }
     }
 
+    /// <summary>
+    /// What was just bought or hired on a co-op seat numbered (the workspace's SPEC-coop.md, "Planning orders"): the
+    /// numbers its order took (MCCoopOrders::Numbered), as the host gives them.
+    /// </summary>
+    void NumberBought()
+    {
+        if (Planning().has_value())
+        {
+            GlobalLog()->GiveSeatNumbers();
+        }
+    }
+
     /// <summary>The row of <paramref name="thing"/> in <paramref name="list"/>; none when it isn't there.</summary>
     template <class Listed, class Thing>
     std::optional<int16_t> RowOf(const std::vector<std::shared_ptr<Listed>>& list, const Thing& thing)
@@ -154,6 +166,7 @@ namespace
     void SendNow(MCCoopOrder order, std::string thing, std::string other = {}, int64_t cost = 0)
     {
         MCCoopSession& session = *Planning();
+        order = MCCoopOrders::Numbered(std::move(order));
         session.SendOrder(order);
         order.Number = session.OrdersSent;
         SDL_Log("Planning: order %u (operation %u on %s) sent to the co-op host", order.Number,
@@ -165,10 +178,18 @@ namespace
                                .Cost = cost});
     }
 
-    /// <summary>The knob's last place waiting (<c>TheKnobWanted</c>) sent now.</summary>
+    /// <summary>Whether <paramref name="order"/> was made on the seat this game plans now (the host may have moved its player).</summary>
+    bool OnThisSeat(const MCCoopOrder& order)
+    {
+        const MCOptionalRef<MCCoopSession> session = Planning();
+        return session.has_value() && session->get().OwnSeatIn == size_t{order.Seat};
+    }
+
+    /// <summary>The knob's last place waiting (<c>TheKnobWanted</c>) sent now; one of another seat's 'Mech goes nowhere.</summary>
     void SendKnob()
     {
-        if (std::optional<MCOut> knob = std::exchange(TheKnobWanted, std::nullopt); knob.has_value())
+        if (std::optional<MCOut> knob = std::exchange(TheKnobWanted, std::nullopt);
+            knob.has_value() && OnThisSeat(knob->Order))
         {
             SendNow(std::move(knob->Order), std::move(knob->Thing));
             TheKnobSent = SDL_GetTicks();
@@ -200,12 +221,14 @@ namespace
 
         if (const std::optional<int16_t> row = RowOf(logistics.ForceMechList->Mechs, mech); row.has_value())
         {
-            return MCCoopOrder{.Op = op, .Index = *row, .Name = mech.FileName, .Place = MCCoopBayList::Force};
+            return MCCoopOrder{
+                .Op = op, .Index = *row, .Unit = mech.SeatNumber, .Name = mech.FileName, .Place = MCCoopBayList::Force};
         }
 
         if (const std::optional<int16_t> row = RowOf(logistics.MechList->Mechs, mech); row.has_value())
         {
-            return MCCoopOrder{.Op = op, .Index = *row, .Name = mech.FileName, .Place = MCCoopBayList::Spare};
+            return MCCoopOrder{
+                .Op = op, .Index = *row, .Unit = mech.SeatNumber, .Name = mech.FileName, .Place = MCCoopBayList::Spare};
         }
 
         return std::nullopt;
@@ -217,7 +240,7 @@ namespace
     /// </summary>
     std::optional<int16_t> SpareRow(const MCLogWarrior& warrior)
     {
-        if (TheLift.has_value() && TheLift->Op == MCCoopOp::BoardPilot && TheLift->Name == warrior.Callsign)
+        if (TheLift.has_value() && TheLift->Op == MCCoopOp::BoardPilot && TheLift->Unit == warrior.SeatNumber)
         {
             return TheLift->Index;
         }
@@ -531,9 +554,15 @@ void MCPlanningActions::Reconcile(uint16_t order, MCCoopAnswer answer, bool repl
         return;
     }
 
-    // The orders still out shown again on the host's seat, as the host will do them.
+    // The orders still out shown again on the host's seat, as the host will do them: those made on this seat (one made
+    // before the host moved this player to another is refused).
     for (const MCOut& out : TheOut)
     {
+        if (!OnThisSeat(out.Order))
+        {
+            continue;
+        }
+
         if (const MCCoopAnswer again = MCCoopOrders::Apply(out.Order); again != MCCoopAnswer::Done)
         {
             SDL_Log("Planning: order %u (operation %u) not shown again on the host's seat: answer %u", out.Number,
@@ -542,7 +571,7 @@ void MCPlanningActions::Reconcile(uint16_t order, MCCoopAnswer answer, bool repl
     }
 
     // A knob's place not yet sent, too.
-    if (TheKnobWanted.has_value())
+    if (TheKnobWanted.has_value() && OnThisSeat(TheKnobWanted->Order))
     {
         MCCoopOrders::Apply(TheKnobWanted->Order);
     }
@@ -579,6 +608,7 @@ MCPlanningActions::MCActed<void> MCPlanningActions::BuyMechs(MCPurMech& purMech,
     }
 
     MCStore::BuyMechs(purMech, quantity, each);
+    NumberBought();
     Changed();
     return {};
 }
@@ -598,6 +628,7 @@ MCPlanningActions::MCActed<void> MCPlanningActions::HirePilot(MCPurPilotData& pi
     }
 
     MCStore::HirePilot(pilot, cost);
+    NumberBought();
     Changed();
     return {};
 }
@@ -637,6 +668,7 @@ MCPlanningActions::MCActed<void> MCPlanningActions::BuyVehicles(MCPurVehicle& pu
     }
 
     MCStore::BuyVehicles(purVehicle, quantity, each);
+    NumberBought();
     Changed();
     return {};
 }
@@ -674,7 +706,9 @@ MCPlanningActions::MCActed<void> MCPlanningActions::FirePilot(MCLogWarrior& warr
             return NotHeld("a dismissal", warrior.Callsign);
         }
 
-        Send(MCCoopOrder{.Op = MCCoopOp::FirePilot, .Index = *row, .Name = warrior.Callsign}, warrior.Callsign);
+        Send(
+            MCCoopOrder{.Op = MCCoopOp::FirePilot, .Index = *row, .Unit = warrior.SeatNumber, .Name = warrior.Callsign},
+            warrior.Callsign);
     }
 
     MCStore::FirePilot(warrior, price);
@@ -722,9 +756,11 @@ MCPlanningActions::MCActed<void> MCPlanningActions::Assign(MCLogWarrior& warrior
     {
         // The pick-up's place among the spares, before it moves them out of it, for the put-down's order.
         const std::optional<int16_t> row = RowOf(GlobalLog()->WarriorList->Warriors, warrior);
-        TheLift = row.has_value()
-                      ? std::optional(MCCoopOrder{.Op = MCCoopOp::BoardPilot, .Index = *row, .Name = warrior.Callsign})
-                      : std::nullopt;
+        TheLift =
+            row.has_value()
+                ? std::optional(MCCoopOrder{
+                      .Op = MCCoopOp::BoardPilot, .Index = *row, .Unit = warrior.SeatNumber, .Name = warrior.Callsign})
+                : std::nullopt;
     }
 
     MCMechBay::Assign(warrior);
@@ -758,6 +794,7 @@ MCPlanningActions::MCActed<void> MCPlanningActions::Board(MCLogWarrior& warrior,
         Send(MCCoopOrder{.Op = MCCoopOp::BoardPilot,
                          .Index = *spare,
                          .Other = *force,
+                         .Unit = warrior.SeatNumber,
                          .Name = warrior.Callsign,
                          .OtherName = mech.FileName},
              warrior.Callsign, mech.FileName);
@@ -956,7 +993,7 @@ MCPlanningActions::MCActed<std::optional<int32_t>> MCPlanningActions::MoveKnob(M
 
         // Another knob's, or another 'Mech's, waiting goes first.
         if (TheKnobWanted.has_value() &&
-            (TheKnobWanted->Order.Other != order->Other || TheKnobWanted->Order.Index != order->Index ||
+            (TheKnobWanted->Order.Other != order->Other || TheKnobWanted->Order.Unit != order->Unit ||
              TheKnobWanted->Order.Place != order->Place))
         {
             SendKnob();
@@ -964,7 +1001,7 @@ MCPlanningActions::MCActed<std::optional<int32_t>> MCPlanningActions::MoveKnob(M
 
         if (moved.has_value())
         {
-            TheKnobWanted = MCOut{.Order = std::move(*order), .Thing = mech.FileName};
+            TheKnobWanted = MCOut{.Order = MCCoopOrders::Numbered(std::move(*order)), .Thing = mech.FileName};
         }
 
         return moved;
@@ -1132,6 +1169,7 @@ MCPlanningActions::MCActed<void> MCPlanningActions::BoardPilot(MCLogWarrior& war
         Send(MCCoopOrder{.Op = MCCoopOp::BoardPilot,
                          .Index = *spare,
                          .Other = *force,
+                         .Unit = warrior.SeatNumber,
                          .Name = warrior.Callsign,
                          .OtherName = mech.FileName},
              warrior.Callsign, mech.FileName);
