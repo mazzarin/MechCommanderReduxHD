@@ -13,7 +13,6 @@
 class MCBaseObject;
 class MCBattleDeck;
 class MCBattleModel;
-class MCClassicWords;
 class MCCommandParser;
 class MCFloatHelp;
 class MCFriendlyMechIcon;
@@ -297,14 +296,6 @@ public:
     /// play's frames read and unpack none.
     /// </summary>
     void MakeDeckPictures() const;
-    /// <summary>
-    /// Port-only (Redux HD; SPEC-menus.md, CLASSIC's first step): makes CLASSIC's words in the menus' letters over a
-    /// loaded battle (MCClassicWords, on the deck's layer at the mission's unit), when the style is CLASSIC and the
-    /// menus' RmlUi runs (not with 1998's bitmap letters, tests only).
-    /// </summary>
-    void MakeClassicWords();
-    /// <summary>Port-only (Redux HD): drops CLASSIC's words: 1998 writes its own.</summary>
-    void DropClassicWords();
     /// <summary>The support whose press or targeting holds the mouse, when one does (<see cref="HoldsSupport"/>).</summary>
     int32_t AimedSupport() const { return _AimedSupport; }
     /// <summary>
@@ -476,8 +467,6 @@ private:
     int32_t _AimedSupport = 0;
     /// <summary>Port-only (Redux HD): MODERN's deck, while a battle shows in MODERN.</summary>
     MCGuiHandle<MCBattleDeck> _Deck;
-    /// <summary>Port-only (Redux HD): CLASSIC's words in the menus' letters, while CLASSIC shows.</summary>
-    MCGuiHandle<MCClassicWords> _Words;
     /// <summary>The interface style (<see cref="Style"/>).</summary>
     MCInterfaceStyle _Style = MCInterfaceStyle::Classic;
     /// <summary>The player's style when <see cref="FollowStyleSetting"/> last looked.</summary>

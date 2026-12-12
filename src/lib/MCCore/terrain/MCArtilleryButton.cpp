@@ -3,7 +3,6 @@
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiSystem.h"
 #include "iface/MCBattleModel.h"
-#include "iface/MCClassicWords.h"
 #include "iface/MCTacticalInterface.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
@@ -50,11 +49,7 @@ auto MCArtilleryButton::Draw() -> void
         font = WhiteFont;
     }
 
-    // Port-only (Redux HD): in CLASSIC, in the menus' letters (MCClassicWords).
-    if (!MCClassicWords::Take(*font, count, GlobalX() + CountX, GlobalY() + CountY, MCClassicWords::MCLook::Count))
-    {
-        font->WriteString(DisplayPort->Frame(), CountX, CountY, count.data(), -1);
-    }
+    font->WriteString(DisplayPort->Frame(), CountX, CountY, count.data(), -1);
 }
 
 auto MCArtilleryButton::IsHeld() const -> bool

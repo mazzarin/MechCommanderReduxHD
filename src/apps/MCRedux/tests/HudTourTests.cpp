@@ -11,10 +11,10 @@
 #include "gui/MCGuiChatWindow.h"
 #include "logistics/MCClassicTokens.h"
 #include "gui/MCGuiEvent.h"
+#include "gui/MCGuiFont.h"
 #include "gui/MCGuiSystem.h"
 #include "iface/MCBattleDeck.h"
 #include "iface/MCBattleModel.h"
-#include "iface/MCClassicWords.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCOrderSink.h"
@@ -417,8 +417,6 @@ TEST_CASE_ISOLATED("game: the HUD tour drives 1998's battle interface through it
         return;
     }
 
-    // 1998's bitmap letters: what the tour records is the 8-bit screen with its words.
-    MCClassicWords::SetBitmapLetters(true);
     REQUIRE(MCTestGame::StartMission(1));
     const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
     const std::shared_ptr<MCTacticalMap> map = TacticalMap();
@@ -1414,77 +1412,6 @@ TEST_CASE_ISOLATED("game: MODERN's deck plays a pilot's radio video in its corne
 
 namespace
 {
-    /// <summary>CLASSIC's words as the deck's layer shows them; none when none shows.</summary>
-    std::shared_ptr<MCClassicWords> ShownWords()
-    {
-        const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
-        const MCOptionalRef<MCRmlScreen> top = menus.has_value() ? menus->get().Deck().Top() : std::nullopt;
-        return top.has_value() ? std::dynamic_pointer_cast<MCClassicWords>(top->get().shared_from_this()) : nullptr;
-    }
-
-    /// <summary>The words the screen sets now, as shown.</summary>
-    std::vector<Rml::Element*> ShownWordElements(const MCClassicWords& words)
-    {
-        Rml::ElementList found;
-        words.Document()->get().GetElementsByClassName(found, "word");
-        // Those past the words now are hidden with their clips, kept for later.
-        std::erase_if(found, [](Rml::Element* word)
-                      { return word->GetParentNode()->GetComputedValues().display() == Rml::Style::Display::None; });
-        return found;
-    }
-
-    /// <summary>The shown word whose text is <paramref name="text"/>; none without one.</summary>
-    Rml::Element* WordElement(const MCClassicWords& words, const std::string& text)
-    {
-        for (Rml::Element* word : ShownWordElements(words))
-        {
-            if (word->GetInnerRML() == text)
-            {
-                return word;
-            }
-        }
-
-        return nullptr;
-    }
-
-    /// <summary>The shown word whose letters hold <paramref name="text"/>; none without one.</summary>
-    Rml::Element* WordHolding(const MCClassicWords& words, const std::string& text)
-    {
-        for (Rml::Element* word : ShownWordElements(words))
-        {
-            if (word->GetInnerRML().contains(text))
-            {
-                return word;
-            }
-        }
-
-        return nullptr;
-    }
-
-    /// <summary>A match's chat box on the map (MCTacticalMap's): its top left and size.</summary>
-    constexpr int32_t ChatLeft = 6;
-    constexpr int32_t ChatTop = 0x22;
-    constexpr int32_t ChatWidth = 0x82;
-    constexpr int32_t ChatHeight = 0x99;
-    /// <summary>The tests' window, and a larger one the battle's words are shown larger in.</summary>
-    constexpr MCMenusPictures::MCWindowSize TestWindow{.Width = 640, .Height = 480};
-    constexpr MCMenusPictures::MCWindowSize LargeChatWindow{.Width = 1280, .Height = 960};
-    /// <summary>INTERFACE SIZE in it (percent): the battle drawn twice as large.</summary>
-    constexpr int32_t LargeChatInterfaceSize = 200;
-    /// <summary>Where the typed line's letters start and its first line's top (MCGuiChatInput's; CLASSIC's top).</summary>
-    constexpr int32_t TypedLeft = 0x14;
-    constexpr int32_t TypedTop = MCClassicTokens::ChatBox::TextTop;
-    /// <summary>The chat's lines in the test: to all, a player's, the one typed (none in another word).</summary>
-    const std::string ToAll = "YANKEE TWO";
-    const std::string Said = "XRAY FOUR";
-    const std::string Typed = "ZULU NINE";
-    /// <summary>Saira's box from 1998's letters' top left at the floor: a pixel left, two up (the Data look).</summary>
-    constexpr int32_t DataLeft = -1;
-    constexpr int32_t DataUp = -2;
-}
-
-namespace
-{
     /// <summary>
     /// Mission 1 played in <paramref name="style"/>, each page shown (MODERN's DATA in its three views): the menus'
     /// letters made in play from its first frame on (MCRmlRecorder's LettersUse), each listed.
@@ -1497,7 +1424,6 @@ namespace
         Frames(2);
         const std::shared_ptr<MCBattleDeck> deck = ShownDeck();
         REQUIRE((deck != nullptr) == (style == MCInterfaceStyle::Modern));
-        REQUIRE((ShownWords() != nullptr) == (style == MCInterfaceStyle::Classic));
         std::vector<MCFirstUse> letters;
         const auto take = [&letters]
         {
@@ -1555,165 +1481,42 @@ TEST_CASE_ISOLATED("game: MODERN's deck makes none of its letters in play as its
     }
 }
 
-/// <summary>
-/// Port-only (SPEC-first-use.md): CLASSIC's words make none of the menus' letters in play, from its first frame on, as
-/// each page first shows: each look's letters (a callsign's, an objective's number's) are made in the load.
-/// </summary>
-TEST_CASE_ISOLATED("game: CLASSIC's words make none of their letters in play as its pages first show")
+namespace
 {
-    if (MCTestGame::Available())
+    /// <summary>
+    /// The first column and row of <paramref name="object"/>'s box on the screen shown in <paramref name="color"/>, from
+    /// its column <paramref name="left"/>; none.
+    /// </summary>
+    std::optional<std::pair<int32_t, int32_t>> FirstDrawn(MCGuiObject& object, int32_t left, uint8_t color)
     {
-        CHECK(LettersMadeInPlay(MCInterfaceStyle::Classic).empty());
-    }
-}
+        const std::vector<uint8_t> screen = MCScreenInput::ShownScreen();
+        const int32_t across = ScreenWindow()->Width();
+        std::optional<std::pair<int32_t, int32_t>> first;
 
-/// <summary>
-/// Port-only (Redux HD; SPEC-menus.md, CLASSIC's first step): mission 1 in CLASSIC sets 1998's words in the menus'
-/// letters, on the deck's layer at the mission's unit: each card in play's callsign; the status line, at 1998's place;
-/// none taking the mouse, a move over a word the battle's; a match's chat box, its lines and its typed line with the
-/// caret. MODERN drops them and fits its layer, CLASSIC makes them again; with 1998's bitmap letters (tests only) none
-/// are made.
-/// </summary>
-TEST_CASE_ISOLATED("game: CLASSIC sets 1998's battle words in the menus' letters at their places, taking no clicks")
-{
-    if (!MCTestGame::Available())
-    {
-        return;
-    }
-
-    MCTestGame::BootOptions.Started = [] { TacticalInterface()->SetStyle(MCInterfaceStyle::Classic); };
-    REQUIRE(MCTestGame::StartMission(1));
-    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
-    REQUIRE(iface->Style() == MCInterfaceStyle::Classic);
-    Frames(2);
-    std::shared_ptr<MCClassicWords> words = ShownWords();
-    REQUIRE(words != nullptr);
-    CHECK(MCClassicWords::Catching());
-    const MCRmlMenus& menus = MCRmlMenus::Running()->get();
-    CHECK_EQ(menus.Deck().Unit(), menus.Mission().Unit());
-
-    // Each card in play's callsign.
-    int callsigns = 0;
-
-    for (const std::shared_ptr<MCForceUnit>& unit : iface->Battle().Force)
-    {
-        const std::shared_ptr<MCBaseObject> object = unit->Mover.lock();
-        const auto mover = std::dynamic_pointer_cast<MCMover>(object);
-        const std::shared_ptr<MCMechWarrior> pilot = mover != nullptr ? mover->GetPilot() : nullptr;
-
-        if (unit->Active && mover != nullptr && mover->ObjectClass == MCObjectClass::BattleMech && pilot != nullptr &&
-            !pilot->Callsign.empty())
+        for (int32_t y = 0; y < object.Height(); y++)
         {
-            if (WordElement(*words, pilot->Callsign) == nullptr)
+            for (int32_t x = left; x < object.Width(); x++)
             {
-                std::cout << std::format("  no word for the callsign {}\n", pilot->Callsign);
+                const int32_t at = (object.GlobalY() + y) * across + object.GlobalX() + x;
+
+                if (screen.at(static_cast<size_t>(at)) == color)
+                {
+                    first = first.has_value() ? std::pair(std::min(first->first, x), first->second) : std::pair(x, y);
+                }
             }
-
-            CHECK(WordElement(*words, pilot->Callsign) != nullptr);
-            callsigns++;
         }
+
+        return first;
     }
-
-    CHECK(callsigns > 0);
-
-    // The status line, at 1998's place: its letters' top left (21, 226) on the map, Saira's box a pixel left, two up.
-    const std::shared_ptr<MCTacticalMap> map = TacticalMap();
-    REQUIRE(map != nullptr);
-    const std::string status = map->StatusText.value_or(LoadGameString(0x97, 0xfe));
-    Rml::Element* const line = WordElement(*words, status);
-    std::cout << std::format("  the status line: {}\n", status);
-    REQUIRE(line != nullptr);
-    const float unit = menus.Deck().Unit();
-    const Rml::Vector2f at = line->GetAbsoluteOffset(Rml::BoxArea::Border) / unit;
-    CHECK_EQ(static_cast<int>(std::lround(at.x)), map->GlobalX() + 0x15 + DataLeft);
-    CHECK_EQ(static_cast<int>(std::lround(at.y)), map->GlobalY() + 0xe2 + DataUp);
-
-    // No word takes the mouse: over one, the battle is over what lies there.
-    const Rml::Vector2f middle = PixelMiddle(*line);
-    MCScreenInput::PixelMove(middle.x, middle.y, DeckFrame);
-    Frames(1);
-    CHECK(!menus.Deck().MouseOver());
-
-    // A match's chat box, in 1998's letters (the briefing chat's): a line to all; a player's, the sender's name in their
-    // colour and the text running on from it in another; the typed line at 1998's place, its caret after its last
-    // letter.
-    const MCGuiHandle<MCGuiChatWindow> chat =
-        MCGuiTree::MakeChild<MCGuiChatWindow>(*ScreenWindow(), ChatLeft, ChatTop, ChatWidth, ChatHeight);
-    REQUIRE(MCGuiTree::Alive(chat));
-    chat->ShowGuiWindow(true);
-    chat->AddLine(MCGuiChatWindow::NoticeLine(ToAll));
-    chat->AddLine(MCGuiChatWindow::PlayerLine(0, Said, -1));
-    MCGuiChatInput& input = *chat->ChatInput;
-    input.Text = Typed;
-    input.SetCursorPos(static_cast<int32_t>(input.Text.size()));
-    input.CursorVisible = false;
-    Frames(1);
-    CHECK(WordElement(*words, ToAll) != nullptr);
-    Rml::Element* const said = WordHolding(*words, Said);
-    REQUIRE(said != nullptr);
-    std::cout << std::format("  a player's line: {}\n", said->GetInnerRML());
-    REQUIRE_EQ(said->GetNumChildren(), 2);
-    CHECK(said->GetChild(1)->GetAbsoluteLeft() > said->GetAbsoluteLeft());
-    CHECK(said->GetProperty<Rml::String>("font-family") != said->GetChild(1)->GetProperty<Rml::String>("font-family"));
-    Rml::Element* const typed = WordHolding(*words, Typed);
-    REQUIRE(typed != nullptr);
-    const Rml::Vector2f typedAt = typed->GetAbsoluteOffset(Rml::BoxArea::Border) / unit;
-    CHECK_EQ(static_cast<int>(std::lround(typedAt.x)), input.GlobalX() + TypedLeft);
-    CHECK_EQ(static_cast<int>(std::lround(typedAt.y)), input.GlobalY() + TypedTop);
-    const auto shownCarets = [&words]
-    {
-        Rml::ElementList found;
-        words->Document()->get().GetElementsByClassName(found, "caret");
-        std::erase_if(found, [](Rml::Element* caret) { return !caret->IsVisible(); });
-        return found;
-    };
-
-    REQUIRE_EQ(shownCarets().size(), size_t{1});
-    const Rml::Vector2f caretAt = shownCarets().front()->GetAbsoluteOffset(Rml::BoxArea::Border) / unit;
-    CHECK_EQ(static_cast<int>(std::lround(caretAt.x)), input.GlobalX() + input.CursorX);
-    // The caret blinks: none in the phase 1998 drew it in the ground's colour.
-    input.CursorVisible = true;
-    Frames(1);
-    CHECK(shownCarets().empty());
-    input.CursorVisible = false;
-    Frames(1);
-
-    // The window as it shows (saved by --shots).
-    std::cout << std::format("  {}\n", MCMenusPictures::WindowNow(*MCInput::Display(), "classic-words"));
-    MCGuiTree::Close(*chat);
-
-    // MODERN drops them and fits its layer; CLASSIC makes them again.
-    iface->SetStyle(MCInterfaceStyle::Modern);
-    Frames(1);
-    CHECK(!MCClassicWords::Catching());
-    CHECK(ShownWords() == nullptr);
-    iface->SetStyle(MCInterfaceStyle::Classic);
-    Frames(2);
-    words = ShownWords();
-    REQUIRE(words != nullptr);
-    CHECK(!ShownWordElements(*words).empty());
-    CHECK_EQ(menus.Deck().Unit(), menus.Mission().Unit());
-
-    // With 1998's bitmap letters, none.
-    iface->SetStyle(MCInterfaceStyle::Modern);
-    MCClassicWords::SetBitmapLetters(true);
-    iface->SetStyle(MCInterfaceStyle::Classic);
-    Frames(1);
-    CHECK(!MCClassicWords::Catching());
-    CHECK(ShownWords() == nullptr);
-    Frames(1);
-    std::cout << std::format("  {}\n", MCMenusPictures::WindowNow(*MCInput::Display(), "classic-bitmap"));
-    MCClassicWords::SetBitmapLetters(false);
 }
 
 /// <summary>
-/// Port-only (Redux HD; CLASSIC's words): DATA's PAYLOAD list in CLASSIC as 1998 wrote it (you, 9 Dec, a LAN match:
-/// "the data payload for a mech has issues"): each weapon's range icon its shape in its range's colour, no "{" letter;
-/// its name in the blue font's colour (0xe3), where 1998's letters stood; the lines past the list's box cut off, not
-/// over the FRONT and REAR buttons. A match's chat line, clicked, shows its caret at once ("slow to show the cursor").
+/// Port-only (Redux HD; the user's, 11 Dec: CLASSIC's battle in 1998's letters): the game writes its own words, so the
+/// tour's recording above is what CLASSIC shows. Here what it doesn't reach: the longest callsign, FIRESTORM, fits its
+/// card; a match's chat box as the briefing's (the user's, 9 Dec): the history in from the box's left, the typed line 3
+/// pixels under its top, its caret there at once when the line is given the keys, and gone in its blink's other phase.
 /// </summary>
-TEST_CASE_ISOLATED("game: CLASSIC's PAYLOAD list draws 1998's range icons and colours, cut at its box; a chat line's "
-                   "caret shows at once")
+TEST_CASE_ISOLATED("game: CLASSIC's battle fits the longest callsign on its card, and its chat sits as the briefing's")
 {
     if (!MCTestGame::Available())
     {
@@ -1722,118 +1525,49 @@ TEST_CASE_ISOLATED("game: CLASSIC's PAYLOAD list draws 1998's range icons and co
 
     MCTestGame::BootOptions.Started = [] { TacticalInterface()->SetStyle(MCInterfaceStyle::Classic); };
     REQUIRE(MCTestGame::StartMission(1));
-    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
     Frames(2);
-    const auto mech = std::ranges::find_if(iface->Battle().Force,
-                                           [](const auto& unit)
-                                           {
-                                               const std::shared_ptr<MCBaseObject> mover = unit->Mover.lock();
-                                               return unit->Active && mover != nullptr &&
-                                                      mover->ObjectClass == MCObjectClass::BattleMech;
-                                           });
-    REQUIRE(mech != iface->Battle().Force.end());
-    const auto mover = std::dynamic_pointer_cast<MCMover>((*mech)->Mover.lock());
-    REQUIRE(mover != nullptr);
-    iface->SetDataUnit((*mech)->PartId);
-    iface->ShowPage(MCTacmapPage::Info);
-    Frames(1);
-    const std::shared_ptr<MCTacticalMap> map = TacticalMap();
-    REQUIRE(map != nullptr);
-    map->SetDataDisplayMode(2, 0);
-    Frames(2);
-    const std::shared_ptr<MCClassicWords> words = ShownWords();
-    REQUIRE(words != nullptr);
-    std::cout << std::format("  {}\n", MCMenusPictures::WindowNow(*MCInput::Display(), "classic-payload"));
 
-    // The weapons: an icon each, its name beside it in 1998's blue, no brace.
-    int weapons = 0;
-    std::string firstWeapon;
+    // 1998's card: its name from column 5 of a ground that ends at 0x31.
+    constexpr int32_t NameLeft = 5;
+    constexpr int32_t GroundRight = 0x31;
+    CHECK(NameLeft + WhiteFont->Width(std::string_view("FIRESTORM")) <= GroundRight + 1);
 
-    for (const MCTacticalMap::MCPayloadLine& line : MCTacticalMap::PayloadOf(*mover))
-    {
-        if (line.Kind == MCTacticalMap::MCPayloadLine::MCKind::Weapon)
-        {
-            firstWeapon = weapons == 0 ? line.Name : firstWeapon;
-            weapons++;
-        }
-    }
-
-    REQUIRE(weapons > 0);
-    Rml::ElementList icons;
-    words->Document()->get().GetElementsByClassName(icons, "icon");
-    std::erase_if(icons, [](Rml::Element* icon) { return !icon->IsVisible(); });
-    CHECK_EQ(static_cast<int>(icons.size()), weapons);
-    const std::vector<Rml::Element*> shown = ShownWordElements(*words);
-    CHECK(std::ranges::none_of(shown, [](Rml::Element* word) { return word->GetInnerRML().contains('{'); }));
-    Rml::Element* const name = WordElement(*words, firstWeapon);
-    REQUIRE(name != nullptr);
-    CHECK(name->IsClassSet("palette"));
-    // The blue font's letters are the palette's 0xe3.
-    const Rml::Colourb blue = name->GetComputedValues().color();
-    CHECK_EQ(std::format("#{:02x}{:02x}{:02x}", blue.red, blue.green, blue.blue), MCClassicWords::PaletteColour(0xe3));
-
-    // Every word cut at its clip, the list's box (RmlUi cuts overflow only where it counts some).
-    for (Rml::Element* word : shown)
-    {
-        CHECK(word->GetParentNode()->GetComputedValues().clip() == Rml::Style::Clip::Type::Always);
-    }
-
-    // A match's chat line given the keys: its caret at once, not half a second on.
+    // The chat's box on the map (MCTacticalMap's), the typed line's letters past its team button, white its caret.
+    constexpr int32_t ChatLeft = 6;
+    constexpr int32_t ChatTop = 0x22;
+    constexpr int32_t ChatWidth = 0x82;
+    constexpr int32_t ChatHeight = 0x99;
+    constexpr int32_t TypedLeft = 0x14;
+    constexpr uint8_t White = 0x1f;
     const MCGuiHandle<MCGuiChatWindow> chat =
-        MCGuiTree::MakeChild<MCGuiChatWindow>(*ScreenWindow(), ChatLeft, ChatTop, ChatWidth, ChatHeight);
+        MCGuiTree::MakeChild<MCGuiChatWindow>(*TacticalMap(), ChatLeft, ChatTop, ChatWidth, ChatHeight);
     REQUIRE(MCGuiTree::Alive(chat));
     chat->ShowGuiWindow(true);
+    chat->AddLine(MCGuiChatWindow::NoticeLine("HHH"));
     MCGuiChatInput& input = *chat->ChatInput;
     GuiSystem().SetText(std::weak_ptr<MCGuiObject>(chat->ChatInput.Lock()));
     CHECK(!input.CursorVisible);
     Frames(1);
-    Rml::ElementList carets;
-    words->Document()->get().GetElementsByClassName(carets, "caret");
-    std::erase_if(carets, [](Rml::Element* caret) { return !caret->IsVisible(); });
-    REQUIRE(!carets.empty());
 
-    // The chat in 1998's letters (the briefing's, the user's, 9 Dec): the caret where 1998 drew it, as low empty as with
-    // a letter typed; the typed line the briefing box's 3 pixels under its top; the history in from the box's left.
-    const auto topOf = [](Rml::Element& word) { return word.GetProperty<float>("top"); };
-    const auto leftOf = [](Rml::Element& word) { return word.GetProperty<float>("left"); };
-    const float emptyCaretTop = topOf(*carets.front()->GetParentNode());
-    CHECK_EQ(emptyCaretTop, static_cast<float>(MCClassicTokens::ChatBox::CaretTop));
-    input.Text = "a";
-    input.SetCursorPos(1);
-    Frames(1);
-    Rml::Element* const typed = WordElement(*words, "a");
-    REQUIRE(typed != nullptr);
-    CHECK(typed->GetProperty<Rml::String>("font-family").starts_with("mc-"));
-    CHECK_EQ(topOf(*typed), static_cast<float>(MCClassicTokens::ChatBox::TextTop));
-    carets.clear();
-    words->Document()->get().GetElementsByClassName(carets, "caret");
-    std::erase_if(carets, [](Rml::Element* caret) { return !caret->IsVisible(); });
-    REQUIRE(!carets.empty());
-    CHECK_EQ(topOf(*carets.front()->GetParentNode()), emptyCaretTop);
-    chat->AddLine(MCGuiChatWindow::NoticeLine("Over here"));
-    Frames(1);
-    Rml::Element* const line = WordHolding(*words, "Over here");
-    REQUIRE(line != nullptr);
-    CHECK(line->GetProperty<Rml::String>("font-family").starts_with("mc-"));
-    CHECK_EQ(leftOf(*line), static_cast<float>(MCClassicTokens::Campaign::ChatInset));
+    const auto history = FirstDrawn(*chat, 0, White);
+    REQUIRE(history.has_value());
+    // 1998's glyphs leave their first column blank.
+    CHECK_EQ(history->first, MCClassicTokens::Campaign::ChatInset + 1);
 
-    // In a larger window, 1998's letters as large as the 1998 picture under them (the user's, 10 Dec: "the font is way
-    // too small"): each word scaled by the layer's unit from its top left, the window's other words not.
-    const int32_t interfaceSize = std::exchange(GInterfaceSize, LargeChatInterfaceSize);
-    REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), LargeChatWindow.Width, LargeChatWindow.Height));
-    Frames(MCMenusPictures::MenusSettleFrames);
-    const float unit = words->Document()->get().GetContext()->GetDensityIndependentPixelRatio();
-    CHECK(unit > 1.0f);
-    Rml::Element* const scaled = WordHolding(*words, "Over here");
-    REQUIRE(scaled != nullptr);
-    const Rml::Property* const transform = scaled->GetLocalProperty(Rml::PropertyId::Transform);
-    REQUIRE(transform != nullptr);
-    CHECK_EQ(transform->ToString(), std::format("scale({}, {})", unit, unit));
-    CHECK_EQ(scaled->GetProperty<float>("transform-origin-x"), 0.0f);
-    std::cout << std::format("  {}\n", MCMenusPictures::WindowNow(*MCInput::Display(), "classic-chat"));
-    GInterfaceSize = interfaceSize;
-    REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), TestWindow.Width, TestWindow.Height));
-    Frames(MCMenusPictures::MenusSettleFrames);
+    // The caret of an empty line, then the line's letters a pixel under it.
+    const auto caret = FirstDrawn(input, TypedLeft, White);
+    REQUIRE(caret.has_value());
+    CHECK_EQ(caret->first, input.CursorX);
+    CHECK_EQ(caret->second, MCClassicTokens::ChatBox::CaretTop);
+    input.CursorVisible = true;
+    Frames(1);
+    CHECK(!FirstDrawn(input, TypedLeft, White).has_value());
+    input.Text = "HHH";
+    Frames(1);
+    const auto typed = FirstDrawn(input, TypedLeft, White);
+    REQUIRE(typed.has_value());
+    CHECK_EQ(typed->first, TypedLeft + 1);
+    CHECK(typed->second >= MCClassicTokens::ChatBox::TextTop);
     GuiSystem().ReleaseText();
     MCGuiTree::Close(*chat);
 }

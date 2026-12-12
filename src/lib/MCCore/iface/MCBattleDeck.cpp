@@ -5,7 +5,6 @@
 #include "camera/MCViewWindow.h"
 #include "gui/MCGuiSystem.h"
 #include "iface/MCBattleModel.h"
-#include "iface/MCClassicWords.h"
 #include "iface/MCMechIcon.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFatal.h"
@@ -47,6 +46,22 @@
 
 namespace
 {
+    /// <summary>
+    /// The palette's colour <paramref name="color"/> as the display shows it now (its brightness's steps in), as
+    /// <c>#rrggbb</c>.
+    /// </summary>
+    std::string PaletteColour(uint8_t color)
+    {
+        std::array<MCVfxRgb, 1> entry{};
+
+        if (const std::shared_ptr<MCDisplay> display = MCInput::Display(); display != nullptr)
+        {
+            display->GetPalette(color, entry);
+        }
+
+        return std::format("#{:02x}{:02x}{:02x}", entry[0].R, entry[0].G, entry[0].B);
+    }
+
     /// <summary>The deck's document.</summary>
     constexpr const char* DeckDocument = "battle_deck.rml";
     /// <summary>The map's well's element, whose box the minimap fills.</summary>
@@ -978,14 +993,14 @@ auto MCBattleDeck::FillSchematic(const std::shared_ptr<MCMover>& mover) -> void
                           .Y = Pixels(DiagramBarTop - DiagramTop, scale),
                           .W = Pixels(DiagramBarRight - DiagramBarLeft + 1, scale),
                           .H = Pixels(DiagramBarBottom - DiagramBarTop + 1, scale),
-                          .Colour = MCClassicWords::PaletteColour(BarGround)};
+                          .Colour = PaletteColour(BarGround)};
         bars.push_back(bar);
 
         if (length != 0)
         {
             MCDrawn fill = bar;
             fill.W = Pixels(static_cast<float>(length + 1), scale);
-            fill.Colour = MCClassicWords::PaletteColour(MCTacticalMap::BarColor(effectiveness));
+            fill.Colour = PaletteColour(MCTacticalMap::BarColor(effectiveness));
             bars.push_back(std::move(fill));
         }
 
@@ -1022,7 +1037,7 @@ auto MCBattleDeck::FillSchematic(const std::shared_ptr<MCMover>& mover) -> void
                             .Y = found->Top,
                             .W = found->Width,
                             .H = found->Height,
-                            .Colour = MCClassicWords::PaletteColour(ink)});
+                            .Colour = PaletteColour(ink)});
             }
         };
 

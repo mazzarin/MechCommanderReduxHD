@@ -4,7 +4,6 @@
 #include "gui/MCGuiButton.h"
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiSystem.h"
-#include "iface/MCClassicWords.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFatal.h"
 #include "linkup/MCFidpMessage.h"
@@ -34,6 +33,8 @@ namespace
     constexpr int16_t AltScanCode = 0x38;
     /// <summary>Where the text starts, past the team button.</summary>
     constexpr int32_t TextX = 0x14;
+    /// <summary>The typed line's caret's colour, the palette's white.</summary>
+    constexpr int32_t CaretColor = 0x1f;
     /// <summary>The text colour (the chat formatter's %fc) of a message to all, and of the game's own lines.</summary>
     constexpr int32_t ToAllColor = 6;
 
@@ -99,36 +100,15 @@ auto MCGuiChatInput::ShowCaret() -> void
 
 auto MCGuiChatInput::Draw() -> void
 {
+    DrawAndCheck(0);
+
+    // Port: the caret, which the original drew into the picture in Display (a vertical line a text line high; it blinks:
+    // none while CursorVisible). Port-only (the user's, 9 Dec): as low as the briefing chat's (MCClassicTokens::ChatBox).
+    if (!CursorVisible)
     {
-        // Port-only (Redux HD): in CLASSIC's battle, the typed line and its caret drawn by MCClassicWords in 1998's
-        // letters (the briefing chat's, the user's, 9 Dec), cut at the line's box, the briefing box's 3 pixels under its
-        // top (MCClassicTokens::ChatBox); the caret a line where 1998 drew it, as low.
-        std::optional<MCClassicWords::MCClip> clip;
-        std::optional<MCClassicWords::MCOldLetters> letters;
-
-        if (MCClassicWords::Catching())
-        {
-            clip.emplace(GlobalX(), GlobalY(), Width(), Height());
-            letters.emplace();
-        }
-
-        DrawAndCheck(0);
-
-        if (clip.has_value())
-        {
-            if (!CursorVisible)
-            {
-                MCClassicWords::TakeCaret(GlobalX() + CursorX, GlobalY() + CursorY + MCClassicTokens::ChatBox::CaretTop,
-                                          InputFont->Height() + MCClassicTokens::ChatBox::RowGap + 1);
-            }
-        }
-        else
-        {
-            // Port: the caret, which the original drew into the picture in Display (a vertical line a text line
-            // high; in the background colour while CursorVisible, so it blinks).
-            const int32_t bottom = InputFont->Height() + 3 + CursorY;
-            VfxLineDraw(DisplayPort->Frame(), CursorX, CursorY, CursorX, bottom, CursorVisible ? 0x10 : 0x1f);
-        }
+        const int32_t top = CursorY + MCClassicTokens::ChatBox::CaretTop;
+        const int32_t bottom = top + InputFont->Height() + MCClassicTokens::ChatBox::RowGap;
+        VfxLineDraw(DisplayPort->Frame(), CursorX, top, CursorX, bottom, CaretColor);
     }
 
     MCGuiObject::Draw();
@@ -146,21 +126,15 @@ auto MCGuiChatInput::DrawAndCheck(int32_t maxLines) -> bool
     }
 
     int32_t extraLines = 0;
-    // A piece of the line at (TextX, lineY): handed to CLASSIC's words, or written into the picture.
     const auto write = [this](int32_t lineY, std::string_view piece)
-    {
-        if (!MCClassicWords::Take(*InputFont, piece, GlobalX() + TextX, GlobalY() + lineY))
-        {
-            InputFont->WriteString(DisplayPort->Frame(), TextX, lineY, piece);
-        }
-    };
+    { InputFont->WriteString(DisplayPort->Frame(), TextX, lineY, piece); };
 
     if (!Text.empty())
     {
         // The first line leaves room for the team button; the next ones break at spaces.
         std::string_view line = Text;
-        // Port-only: CLASSIC's rows the briefing box's 3 under its top (1998's 1 sat on its edge).
-        int32_t lineY = MCClassicWords::Catching() ? MCClassicTokens::ChatBox::TextTop : 1;
+        // Port-only: the rows the briefing box's 3 under its top (1998's 1 sat on its edge).
+        int32_t lineY = MCClassicTokens::ChatBox::TextTop;
         int32_t fits = InputFont->CharactersToWidth(line, Width() - 0x18, false);
 
         while (fits > 0 && std::cmp_less(fits, line.size()) && (draw || extraLines < maxLines))
@@ -419,28 +393,22 @@ auto MCGuiChatWindow::Draw() -> void
         lineY -= chatLine.Height;
     }
 
+    // Port-only (the user's, 9 Dec): the briefing chat history's inset in from the box's left (MCClassicTokens), so the
+    // lines are laid out without a port, then written.
+    std::vector<MCSmuti::MCRun> runs;
+    formatter.Runs = runs;
+
+    for (const ChatLine& chatLine : ChatLines)
     {
-        // Port-only (Redux HD): in CLASSIC's battle, the lines drawn by MCClassicWords in 1998's letters, the briefing
-        // history's inset in from the box's left (MCClassicTokens::Campaign::ChatInset), cut at the box as the lines
-        // scrolled off its top were.
-        std::optional<MCClassicWords::MCClip> clip;
-        std::optional<MCClassicWords::MCOldLetters> letters;
+        formatter.Process(chatLine.Text, std::nullopt, HistoryWidth(), lineY);
+        lineY += chatLine.Height;
+    }
 
-        if (MCClassicWords::Catching())
-        {
-            clip.emplace(GlobalX(), GlobalY(), Width(), Height());
-            letters.emplace();
-            formatter.TakeAt =
-                MCSmuti::MCScreenPoint{.X = GlobalX() + MCClassicTokens::Campaign::ChatInset, .Y = GlobalY()};
-        }
+    formatter.Runs.reset();
 
-        for (const ChatLine& chatLine : ChatLines)
-        {
-            formatter.Process(chatLine.Text, Port(), HistoryWidth(), lineY);
-            lineY += chatLine.Height;
-        }
-
-        formatter.TakeAt.reset();
+    for (const MCSmuti::MCRun& run : runs)
+    {
+        run.Font->WriteString(Port().Frame(), run.X + MCClassicTokens::Campaign::ChatInset, run.Y, run.Text);
     }
 
     MCGuiObject::Draw();

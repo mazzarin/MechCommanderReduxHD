@@ -6,7 +6,6 @@
 #include "gui/MCGuiFont.h"
 #include "gui/MCFloatHelp.h"
 #include "iface/MCBattleModel.h"
-#include "iface/MCClassicWords.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCOrderSink.h"
@@ -147,13 +146,7 @@ auto MCFriendlyMechIcon::DrawIcon(MCGuiPort& target) -> void
     // A vehicle with a name shows it instead of its pilot.
     if (shown->ObjectClass == MCObjectClass::GroundVehicle)
     {
-        // Port-only (Redux HD): in CLASSIC, in the menus' letters (MCClassicWords).
-        if (!MCClassicWords::Take(*WhiteFont, shown->GetIfaceName(), GlobalX() + NameX, GlobalY() + NameY,
-                                  MCClassicWords::MCLook::Callsign))
-        {
-            WhiteFont->WriteString(target.Frame(), NameX, NameY, shown->GetIfaceName(), -1);
-        }
-
+        WhiteFont->WriteString(target.Frame(), NameX, NameY, shown->GetIfaceName(), -1);
         return;
     }
 
@@ -228,11 +221,7 @@ auto MCFriendlyMechIcon::DrawPilot(MCGuiPort& target) -> void
 
     if (shown->ObjectClass == MCObjectClass::BattleMech && !pilot->Callsign.empty())
     {
-        if (!MCClassicWords::Take(*WhiteFont, pilot->Callsign, GlobalX() + NameX, GlobalY() + NameY,
-                                  MCClassicWords::MCLook::Callsign))
-        {
-            WhiteFont->WriteString(target.Frame(), NameX, NameY, pilot->Callsign.data(), -1);
-        }
+        WhiteFont->WriteString(target.Frame(), NameX, NameY, pilot->Callsign.data(), -1);
     }
 }
 
