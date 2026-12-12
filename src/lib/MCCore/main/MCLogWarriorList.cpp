@@ -294,10 +294,10 @@ auto MCLogWarriorList::RemoveWarriorAtIndex(int32_t index) -> int32_t
     return 0;
 }
 
-auto MCLogWarriorList::RemoveWarrior(uint8_t id) -> int32_t
+auto MCLogWarriorList::RemoveWarrior(const MCLogWarrior& warrior) -> int32_t
 {
-    const auto found = std::ranges::find_if(Warriors, [&](const std::shared_ptr<MCLogWarrior>& warrior)
-                                            { return static_cast<uint32_t>(warrior->Id) == id; });
+    const auto found = std::ranges::find_if(Warriors, [&](const std::shared_ptr<MCLogWarrior>& entry)
+                                            { return entry.get() == &warrior; });
 
     if (found == Warriors.end())
     {

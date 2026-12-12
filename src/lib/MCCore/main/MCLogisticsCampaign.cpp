@@ -1429,9 +1429,9 @@ auto MCLogistics::ReadCampaignShopEnd(MCCampaignReading& reading) -> int32_t
 
         const int32_t descIndex = pilot->DescIndex;
 
-        // Original behaviour (OB-098): the pilot is removed by its id compared as a byte. Port fix: an id
-        // the byte doesn't hold (256 or more) found no pilot, and the scan began again for ever; it moves on.
-        if (WarriorList->RemoveWarrior(static_cast<uint8_t>(pilot->Id)) != 0)
+        // OB-098 (fixed): the pilot himself (MCLogWarriorList::RemoveWarrior), where the original's byte of his id took
+        // another pilot or none, and with none began the scan again for ever.
+        if (WarriorList->RemoveWarrior(*pilot) != 0)
         {
             index++;
             continue;

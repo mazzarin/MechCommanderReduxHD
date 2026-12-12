@@ -910,6 +910,75 @@ TEST_CASE_ISOLATED("game: co-op save: a seat's vehicles and 'Mechs alike come ba
 }
 
 /// <summary>
+/// OB-098 (fixed; the scan's co-op 3): MechWarriors are numbered as they're read, never again from the start while the
+/// logistics is up, and every co-op order reads a seat anew: the numbers pass 255. One dismissed past it goes himself,
+/// paid once, and the one whose number is the low byte of his stays; one killed past it is gone as the seat is next
+/// read. Red before: the other went, and the killed stayed.
+/// </summary>
+TEST_CASE_ISOLATED("game: a MechWarrior numbered past 255 is dismissed, or lost, himself (OB-098)")
+{
+    constexpr int32_t Past = 300;
+    constexpr int32_t LowByte = Past & 0xff;
+    constexpr int32_t Price = 1234;
+    constexpr float Deadly = 6.0f;
+    constexpr size_t Hired = 3;
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const StartedCampaign started;
+    MCCoopCampaign campaign = DealtCampaign(2);
+    MCCoopCompany& company = campaign.Seats[1].Company;
+    std::string dismissed;
+    std::string stays;
+    std::string killed;
+
+    {
+        const MCCoopSeatInUse inUse(company);
+        MCLogistics& logistics = *GlobalLog();
+
+        for (const std::shared_ptr<MCPurPilotData>& pilot : logistics.PurPilotList->Pilots)
+        {
+            if (pilot->Status == MCPurPilotData::OffShop && logistics.WarriorList->Warriors.size() < Hired)
+            {
+                MCStore::HirePilot(*pilot, 0);
+            }
+        }
+
+        const std::vector<std::shared_ptr<MCLogWarrior>> spares = logistics.WarriorList->Warriors;
+        REQUIRE_EQ(spares.size(), Hired);
+        spares[0]->Id = LowByte;
+        spares[1]->Id = Past;
+        stays = spares[0]->Callsign;
+        dismissed = spares[1]->Callsign;
+        killed = spares[2]->Callsign;
+        const int32_t points = ResourcePoints;
+        MCStore::FirePilot(*spares[1], Price);
+        CHECK_EQ(ResourcePoints, points + Price);
+        CHECK(!logistics.WarriorList->Exists(dismissed));
+        CHECK(logistics.WarriorList->Exists(stays));
+        CHECK(spares[1]->Sold);
+
+        // Not the company's any more: nothing paid again.
+        MCStore::FirePilot(*spares[1], Price);
+        CHECK_EQ(ResourcePoints, points + Price);
+        CHECK_EQ(logistics.WarriorList->GetWarriorCount(), static_cast<int32_t>(Hired - 1));
+        spares[2]->SetWounds(Deadly);
+        CHECK_EQ(spares[2]->WarriorStatus, MCLogWarrior::StatusKilled);
+    }
+
+    const std::expected<std::vector<uint8_t>, std::string> image = company.Image();
+    REQUIRE(image.has_value());
+    GlobalLog()->NextWarriorID = Past;
+    const std::expected<MCCoopCompany, std::string> read = MCCoopCompany::FromImage(*image);
+    REQUIRE(read.has_value());
+    CHECK(read->WarriorList->Exists(stays));
+    CHECK(!read->WarriorList->Exists(killed));
+}
+
+/// <summary>
 /// A game keeps the newest copy of each campaign in its save folder (<i>Id</i>.coop), which LOAD GAME doesn't list:
 /// a save whose serial is newer takes the copy's place, an older or the same one doesn't; each campaign's copy apart,
 /// listed by its id, serial, mission and names. A copy that doesn't read (another campaign's under its name, one cut

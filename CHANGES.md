@@ -369,6 +369,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   MechWarriors by callsign, so the gift overwrote yours when yours was in the force, and the force's pilots each moved
   one place, the last past the list (OB-275). 1998's campaigns give no MechWarriors; fan campaigns do (Prometheus
   gives BURNOUT twice).
+- Dismissing a MechWarrior, losing one in a mission or taking a 'Mech out of a match's drop always removes that
+  MechWarrior. The original looked for them by the last byte of their number, and gives out a new number each time it
+  reads a MechWarrior: past 255, another one could go in their place, or the dead one stay. A dismissal pays only for a
+  MechWarrior who leaves (OB-098).
 - After a mission, a 'Mech in the force without a MechWarrior (one taken out of it on the 'MECH BAY) stays in the
   force. The original read the first MechWarrior as its pilot: when that MechWarrior ejected or was killed, the
   pilotless 'Mech went to the 'Mech bay in place of theirs, every other 'Mech's MechWarrior moved up one, and the game
@@ -503,14 +507,6 @@ adds are in the [README](README.md#what-redux-hd-adds).
   too, where the mission ended for both.
 - **Redux HD.** Winning a co-op campaign's last mission keeps the win. The campaign is saved as won, with the mission's
   results, before the ending plays, and shows as Won in the list of campaigns.
-- When the last player who isn't ready leaves during the planning, the others go on without them, where they stayed
-  locked in it.
-- A player who isn't the host can eject, power up or power down a whole lance from its icon, and a unit taken out of a
-  lance no longer follows the lance's orders. The host never heard of either.
-- **Redux HD.** A match's Renegades set off Team 1's mines as well as Team 2's.
-- Repairs in a match give a unit the same armor and ammunition on every player's game. The other players' games could
-  fall short of the host's.
-- A used-up repair bay stands on every player's game, as on the host's, where it fell on the others'.
 
 ### Graphics and Text
 
@@ -647,7 +643,6 @@ These bugs are in the original MechCommander Gold. Some of these bugs are kept o
 
 - **A damaged engine can be removed from a mech by an item repair.**
 - Moving two mechs, vehicles or pilots in a row between lists can corrupt both lists.
-- Removing a unit from its drop slot, or loading a campaign, can remove the wrong pilot.
 - A lance holding only vehicles can show 0 tons.
 - Pilots of the same rank are listed in a scrambled order in the mission results.
 - Non-weapon equipment shows a range of "0.0 m".

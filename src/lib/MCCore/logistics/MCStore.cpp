@@ -336,17 +336,22 @@ void MCStore::SellMech(MCLogMech& sold, int32_t price)
 void MCStore::FirePilot(MCLogWarrior& warrior, int32_t price)
 {
     const int32_t row = warrior.ListIndex;
-    warrior.Sold = true;
+    const int32_t descIndex = warrior.DescIndex;
     MCLogistics& logistics = *GlobalLog();
-    logistics.PurPilotList->SetPilotStatus(warrior.DescIndex, MCPurPilotData::SoldBack);
+    const bool wasSold = std::exchange(warrior.Sold, true);
 
     // The original's sale found the pilot among the assigned, where its drag had put them; the remade one sells a
-    // spare, out of the pilot list.
-    if (logistics.AssignedWarriorList->RemoveWarrior(static_cast<uint8_t>(warrior.Id)) < 0)
+    // spare, out of the pilot list. OB-098 (fixed): the pilot himself goes, whatever his id, and only one gone is paid
+    // for.
+    if (logistics.AssignedWarriorList->RemoveWarrior(warrior) != 0 &&
+        logistics.WarriorList->RemoveWarrior(warrior) != 0)
     {
-        logistics.WarriorList->RemoveWarrior(static_cast<uint8_t>(warrior.Id));
+        warrior.Sold = wasSold;
+        SDL_Log("MCStore: %s isn't among the company's pilots: not dismissed, nothing paid", warrior.Callsign.c_str());
+        return;
     }
 
+    logistics.PurPilotList->SetPilotStatus(descIndex, MCPurPilotData::SoldBack);
     logistics.ShiftPilots(row, -1);
     logistics.ReorderWarriors();
     ResourcePoints += price;
