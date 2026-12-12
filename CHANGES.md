@@ -478,6 +478,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - An ammunition truck reloads its unit on the other players' games too, and doesn't repair it there.
 - **Redux HD.** A co-op player leaving in battle no longer earns the others a bigger bonus for dropping light. It's
   counted from the units that dropped.
+- A mission that ends while a slower player's game is still starting it no longer freezes that game. Its results come up.
 
 ### Graphics and Text
 

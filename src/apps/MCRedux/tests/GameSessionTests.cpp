@@ -437,6 +437,37 @@ TEST_CASE_ISOLATED("game: a launcher's game stopped on its match's results scree
     IsMPlayerGame = false;
 }
 
+/// <summary>
+/// A mission's result that comes while this game still counts its start-up's turns ends the mission (the scan's missions
+/// 1: a match's or a co-op mission's server ended it as a slower guest's game still started up; with a result the
+/// guest's scenario runs no more, so the start-up never ended, nor the mission, and the game stood frozen).
+/// </summary>
+TEST_CASE_ISOLATED("game: a result that comes in a mission's start-up turns ends it, the results up")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    constexpr float FrameSeconds = 1.0f / 15.0f;
+    constexpr int32_t EarlyTurn = 3;
+    constexpr uint32_t LostResult = 1;
+    constexpr int32_t MostFrames = 60;
+    Turn = EarlyTurn;
+    MCTestGame::RunFrame(FrameSeconds);
+    REQUIRE(Scenario()->StartingUp);
+    ScenarioResult = LostResult;
+
+    for (int32_t frame = 0; frame < MostFrames && !Mission()->ResultsUp(); frame++)
+    {
+        MCTestGame::RunFrame(FrameSeconds);
+    }
+
+    CHECK(Mission()->ResultsUp());
+    CHECK(!Scenario()->StartingUp);
+}
+
 namespace
 {
     /// <summary>

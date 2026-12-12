@@ -866,8 +866,14 @@ auto MCMission::Run() -> int32_t
         }
         case MCMissionState::Scenario:
         {
-            if ((ScenarioResult != 0 || EndScenarioRequested != 0) && !Scenario()->StartingUp)
+            // Port fix: a result ends the mission in its start-up's turns too. A match's or a co-op mission's server can
+            // end it as a slower guest's game still counts them: that game's scenario runs no more with a result, so its
+            // start-up never ended, and it stood frozen.
+            if (ScenarioResult != 0 || (EndScenarioRequested != 0 && !Scenario()->StartingUp))
             {
+                Scenario()->StartingUp = false;
+                Scenario()->StartUpCountdown = 0;
+
                 // Port-only (SPEC-menus.md, "A pause menu"): a pause still up as the mission ends goes first. Port-only
                 // (Redux HD): a co-op guest's pause by its host, its banner and the marks with it.
                 MCPauseScreen::MissionEnding();
@@ -1279,13 +1285,13 @@ auto MCMission::LoadScenario(std::string_view name) -> void
     }
 
     MCGameContext::Current().SetScenario(std::make_unique<MCScenario>());
+    Scenario()->DroppedTons = MCDeploy::TeamTons();
 
     if (GlobalGameSegment == 0)
     {
         scenarioName = "bridge";
     }
 
-    Scenario()->DroppedTons = MCDeploy::TeamTons();
     // Port: the scenario's windows are made at the window's size.
     MCFollowWindowSize();
 
