@@ -21,6 +21,8 @@ namespace
     constexpr int32_t NotLoaded = -1;
     /// <summary>A save's load result when the save was refused by its check, before its load began.</summary>
     constexpr int32_t RefusedUnread = -2;
+    /// <summary>Why a fan campaign's save is refused when its campaign's installed version no longer has its mission.</summary>
+    constexpr std::string_view MissionGoneFormat = "{} no longer has this save's mission.";
     /// <summary>The briefing's music, on once a save is loaded (MCMission's BriefingTrack).</summary>
     constexpr int32_t BriefingMusic = 0x16;
     constexpr std::string_view SaveExtension = ".sav";
@@ -452,8 +454,10 @@ auto MCSaves::ReadSettings(const std::string& gamePath) -> std::optional<MCSetti
         return std::nullopt;
     }
 
-    return MCSettings{
-        .Campaign = static_cast<MCCampaign>(planet), .MissionNumber = *mission, .ResourcePoints = *points};
+    return MCSettings{.Campaign = static_cast<MCCampaign>(planet),
+                      .MissionNumber = *mission,
+                      .ResourcePoints = *points,
+                      .Record = MCFanCampaign::ReadSaveRecord(settings)};
 }
 
 auto MCSaves::ReadScenarios(std::string_view master, MCOptionalRef<MCFanCampaign::MCReader> reader)
@@ -919,7 +923,29 @@ void MCSaves::ReadSave(MCSave& save, const MCSettings& settings, const MCLookedC
     const std::vector<MCScenario>& scenarios = data.Removed ? None : ScenariosOf(settings.Campaign, data);
     save.Campaign = settings.Campaign;
     save.ResourcePoints = settings.ResourcePoints;
-    const int32_t missionNumber = settings.MissionNumber;
+    int32_t missionNumber = settings.MissionNumber;
+
+    // Port-only (SPEC-campaigns.md): the mission a fan campaign's save names, where its campaign's installed version has
+    // it. One it no longer has is listed by the save's name, and refused by its load.
+    if (!data.Removed && settings.Record.has_value() && settings.Record->Package == data.Package)
+    {
+        std::vector<std::string> files;
+        std::ranges::copy(scenarios | std::views::filter(&MCScenario::InCampaign) |
+                              std::views::transform(&MCScenario::File),
+                          std::back_inserter(files));
+        const std::optional<int32_t> now =
+            MCFanCampaign::MissionNow(files, settings.MissionNumber, settings.Record->Mission);
+
+        if (!now.has_value())
+        {
+            SDL_Log("MCSaves: the save %s's mission %s isn't in its campaign any more", save.Name.c_str(),
+                    settings.Record->Mission.c_str());
+            return;
+        }
+
+        missionNumber = *now;
+    }
+
     // The game's own saves name their mission (the one begun or played); a named save is the briefing's it was made at.
     std::optional<size_t> scenario;
 
@@ -963,6 +989,14 @@ void MCSaves::ReadSave(MCSave& save, const MCSettings& settings, const MCLookedC
     if (!byNumbers(MCWhen::Before, BeforeNames[campaign]) && !byNumbers(MCWhen::After, AfterNames[campaign]))
     {
         save.When = MCWhen::Named;
+    }
+
+    // Port-only (SPEC-campaigns.md): its missions moved since it was made, the numbers in the game's own save's name are
+    // another mission's now: it's before the mission it opens on, whichever it was named for.
+    if (missionNumber != settings.MissionNumber)
+    {
+        scenario = static_cast<size_t>(missionNumber);
+        save.When = save.When == MCWhen::Named ? MCWhen::Named : MCWhen::Before;
     }
 
     // A removed package's save: listed by its numbers, never loaded (Removed).
@@ -1657,10 +1691,10 @@ SDL_Time MCSaves::Now() const
 
 MCSavedGameLoad MCSaves::LoadSavedGameAhead(std::string_view name, bool campaign)
 {
-    MCSavedGameLoad load{.Result = std::make_shared<int32_t>(NotLoaded)};
+    MCSavedGameLoad load{.Result = std::make_shared<int32_t>(NotLoaded), .Why = std::make_shared<std::string>()};
     load.Job.push_back(
         {.Part = "saves.check",
-         .Run = [name = std::string(name), campaign, result = load.Result]
+         .Run = [name = std::string(name), campaign, result = load.Result, why = load.Why]
          {
              const std::string_view extension = campaign ? SaveExtension : SoloExtension;
              const std::string gamePath = GamePath(SavePath, name, extension);
@@ -1684,7 +1718,15 @@ MCSavedGameLoad MCSaves::LoadSavedGameAhead(std::string_view name, bool campaign
                  refused.Bytes = packets.FileSize();
                  refused.Packets = packets.GetNumPackets();
 
-                 if (MCLogistics::RefusalAhead(name, !campaign, settings, refused) == 0)
+                 const int32_t ahead = MCLogistics::RefusalAhead(name, !campaign, settings, refused);
+
+                 // Port-only (SPEC-campaigns.md): the campaign's, in play by now (its data changed to before the load).
+                 if (ahead == MCLogistics::MissionGone && MCFanCampaign::InPlay().has_value())
+                 {
+                     *why = std::format(MissionGoneFormat, MCFanCampaign::InPlay()->Title);
+                 }
+
+                 if (ahead == 0)
                  {
                      std::vector<MCScreenChange::MCPiece> pieces{{.Run = [campaign]
                                                                   {

@@ -124,6 +124,12 @@ public:
     /// </remarks>
     template <MCFitValue T> MCFitResult<T> Read(std::string_view name);
 
+    /// <summary>
+    /// Port-only (Redux HD): whether a FIT text (an st entry, between quotes) holds <paramref name="c"/>: not a quote, nor
+    /// a control character.
+    /// </summary>
+    static bool TextHolds(char c);
+
     /// <summary>The element count of the array entry <paramref name="name"/> (<c>l[n] name = ...</c>).</summary>
     template <MCFitNumber T> MCFitResult<uint32_t> ArraySize(std::string_view name);
 

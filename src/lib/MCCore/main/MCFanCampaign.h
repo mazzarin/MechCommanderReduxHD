@@ -3,6 +3,7 @@
 #include "gui/MCScreenChange.h"
 #include "lib/MCOptionalRef.h"
 
+class MCFitIniFile;
 struct MCFoundFile;
 
 #include <cstdint>
@@ -11,6 +12,7 @@ struct MCFoundFile;
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -74,6 +76,13 @@ namespace MCFanCampaign
         /// </summary>
         std::vector<std::string> Over;
         std::vector<std::filesystem::path> Bases;
+        /// <summary>
+        /// Its version, and those of the packages it sits on, in <see cref="Over"/>'s order, as each one's
+        /// <c>campaign.json</c> gives it (none when it doesn't): what a save says it was made with
+        /// (<see cref="WriteSaveRecord"/>).
+        /// </summary>
+        std::optional<std::string> Version;
+        std::vector<std::optional<std::string>> BaseVersions;
     };
 
     /// <summary>
@@ -151,6 +160,46 @@ namespace MCFanCampaign
 
     /// <summary>A campaign started or a save loaded: the package in play is the one held (<see cref="Held"/>).</summary>
     void Hold();
+
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): what a fan campaign's save says of the mission it opens on: the package it's of, and
+    /// the mission's scenario ("mis0203"), which a later version of the package may have at another place.
+    /// </summary>
+    struct MCSaveRecord
+    {
+        std::string Package;
+        std::string Mission;
+
+        bool operator==(const MCSaveRecord&) const = default;
+    };
+
+    /// <summary>
+    /// The scenarios a campaign plays of those its master mission file lists (<paramref name="scenarios"/>): up to its
+    /// <paramref name="last"/> (its LastScenario; all without one). MechCommander's lists 71 and plays 30.
+    /// </summary>
+    std::span<const std::string> PlayedScenarios(std::span<const std::string> scenarios, std::optional<uint32_t> last);
+
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): writes the package in play into a save's campaign file <paramref name="file"/>, a
+    /// block of its own ([FanCampaign]) older games never look for: its id and version, those of the packages it sits
+    /// on, and <paramref name="mission"/>, the scenario the save opens on (left out when empty: the campaign's end).
+    /// Nothing for the game's own campaigns, whose saves are as they were.
+    /// </summary>
+    void WriteSaveRecord(MCFitIniFile& file, std::string_view mission);
+
+    /// <summary>
+    /// The record in a save's campaign file <paramref name="file"/> (<see cref="WriteSaveRecord"/>), whose current block
+    /// changes; none for the game's own campaigns' saves, those made before there was one, and one at a campaign's end.
+    /// </summary>
+    std::optional<MCSaveRecord> ReadSaveRecord(MCFitIniFile& file);
+
+    /// <summary>
+    /// Where the mission a save names by number <paramref name="number"/> and by scenario <paramref name="mission"/> is
+    /// in its campaign's <paramref name="scenarios"/> now (those it plays, <see cref="PlayedScenarios"/>): at its number
+    /// when that's still the scenario, else at the nearest place that has it (a campaign may list one twice); none when
+    /// the campaign no longer does.
+    /// </summary>
+    std::optional<int32_t> MissionNow(std::span<const std::string> scenarios, int32_t number, std::string_view mission);
 
     /// <summary>A campaign a package holds, as its <c>campaign.json</c> gives it.</summary>
     struct MCCampaign

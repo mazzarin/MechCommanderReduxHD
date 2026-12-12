@@ -226,6 +226,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   system, as Windows lists them. A loose file still comes before any archive.
 - **Redux HD.** The HD pack keeps at most 128 of its archives open at once, so a long session can't run out of the
   files the system lets a game open and lose HD art for what it shows later.
+- **Redux HD.** A fan campaign's save remembers which mission it opens on by name, so it still opens that mission after
+  an update moves it. If the campaign no longer has the mission, LOAD GAME says so and leaves the save alone.
 
 ### Mission Editor
 

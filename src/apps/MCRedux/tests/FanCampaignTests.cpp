@@ -220,12 +220,16 @@ namespace
     /// <summary>
     /// The package's start file (or a save) at <paramref name="path"/>, opening on scenario <paramref name="mission"/>:
     /// a packet file whose one packet is its settings, written by the game's writer in the user folder and copied there.
+    /// A save naming <paramref name="recorded"/>, its mission's scenario, says it's the package's (MCFanCampaign's record).
     /// </summary>
-    void WriteStart(const std::filesystem::path& path, int32_t mission)
+    void WriteStart(const std::filesystem::path& path, int32_t mission, std::string_view recorded = {})
     {
+        const std::string record =
+            recorded.empty() ? std::string()
+                             : std::format("[FanCampaign]\r\nst Package=\"{}\"\r\nst Mission=\"{}\"\r\n", Id, recorded);
         const std::string settings = std::format("FITini\r\n[Planet]\r\nl Setting=0\r\n[General]\r\nl MissionNumber={}"
-                                                 "\r\n[ResourcePoints]\r\nul numPoints=1000\r\nFITend\r\n",
-                                                 mission);
+                                                 "\r\n[ResourcePoints]\r\nul numPoints=1000\r\n{}FITend\r\n",
+                                                 mission, record);
         const std::string written = GamePath(SavePath, "written-start", ".pkk");
         {
             MCPacketFile out;
@@ -853,6 +857,7 @@ TEST_CASE_ISOLATED("fan campaign: a package's update keeping its name names its 
     const MCCampaignFiles files(folders, false);
     constexpr int32_t SecondMission = 1;
     WriteStart(SaveFolderIn(folders.Writes()) / "fan.sav", SecondMission);
+    WriteStart(SaveFolderIn(folders.Writes()) / "named.sav", SecondMission, "second");
     const std::optional<std::string> fan = std::string(Id);
     MCSaves& saves = MCSaves::Game();
     saves.Refresh();
@@ -867,6 +872,47 @@ TEST_CASE_ISOLATED("fan campaign: a package's update keeping its name names its 
     save = saves.Find("fan", fan);
     REQUIRE(save.has_value());
     CHECK_EQ(save->get().OpensScenario, std::string("added"));
+
+    // A save that names its mission opens on it wherever it is; gone, or left past the last one played, it's listed by
+    // its name alone, and not continued.
+    save = saves.Find("named", fan);
+    REQUIRE(save.has_value());
+    CHECK(save->get().Read);
+    CHECK_EQ(save->get().OpensScenario, std::string("second"));
+    WriteManifest(install, Id, std::format(Manifest, 3));
+    Write(missions / "mechcmdr1.fit", MasterOf({"first", "added"}));
+    saves.Refresh();
+    save = saves.Find("named", fan);
+    REQUIRE(save.has_value());
+    CHECK(!save->get().Read);
+    save = saves.Find("fan", fan);
+    REQUIRE(save.has_value());
+    CHECK(save->get().Read);
+}
+
+/// <summary>
+/// Port-only (SPEC-campaigns.md): the mission a save names, found in its campaign's missions: at its number, else the
+/// nearest place that has it, its case aside; only among those the campaign plays.
+/// </summary>
+TEST_CASE("fan campaign: a save's mission is found where its campaign has it now")
+{
+    const std::vector<std::string> scenarios{"one", "two", "ONE", "three", "past"};
+    static constexpr int32_t Gone = -1;
+    const auto now = [&scenarios](int32_t number, std::string_view mission, std::optional<uint32_t> last)
+    {
+        return MCFanCampaign::MissionNow(MCFanCampaign::PlayedScenarios(scenarios, last), number, mission)
+            .value_or(Gone);
+    };
+
+    CHECK_EQ(now(1, "two", 3), 1);
+    CHECK_EQ(now(0, "one", 3), 0);
+    CHECK_EQ(now(2, "one", 3), 2);
+    CHECK_EQ(now(3, "one", 3), 2);
+    CHECK_EQ(now(0, "three", 3), 3);
+    CHECK_EQ(now(4, "past", 3), Gone);
+    CHECK_EQ(now(1, "past", std::nullopt), 4);
+    CHECK_EQ(now(1, "four", 3), Gone);
+    CHECK(!MCFanCampaign::MissionNow({}, 0, "one").has_value());
 }
 
 namespace

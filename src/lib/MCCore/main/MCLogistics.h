@@ -455,7 +455,9 @@ public:
     /// campaign's lists, told before it begins: a mission number its campaign has none to play at (past its end, or the
     /// end itself) or none at all, a spare unit asking for more copies than a campaign could hold, or a component entry
     /// that doesn't read. 0 when none; else the load's error, <paramref name="read"/> saying why as the load would.
+    /// <see cref="MissionGone"/>: a fan campaign's save whose mission the campaign's installed version no longer has.
     /// </summary>
+    static constexpr int32_t MissionGone = -3;
     static int32_t RefusalAhead(std::string_view saveName, bool solo, MCFitIniFile& settings,
                                 MCTelemetry::MCRefusedLoad& read);
 

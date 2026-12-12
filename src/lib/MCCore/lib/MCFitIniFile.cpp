@@ -104,6 +104,9 @@ namespace
         }
     }
 
+    /// <summary>The control character after the printable ASCII ones (DEL); those before it are below the space.</summary>
+    constexpr unsigned char DeleteCharacter = 0x7f;
+
     /// <summary>The type tag of an entry of <typeparamref name="T"/>.</summary>
     template <MCFitValue T> constexpr std::string_view TypeTag()
     {
@@ -719,6 +722,12 @@ int32_t MCFitIniFile::WriteIdUShort(std::string_view varName, uint16_t value)
 int32_t MCFitIniFile::WriteIdUChar(std::string_view varName, uint8_t value)
 {
     return WriteText(std::format("uc {}={}\r\n", varName, value));
+}
+
+bool MCFitIniFile::TextHolds(char c)
+{
+    const auto byte = static_cast<unsigned char>(c);
+    return c != '"' && byte >= ' ' && byte != DeleteCharacter;
 }
 
 int32_t MCFitIniFile::WriteIdString(std::string_view varName, std::string_view text)

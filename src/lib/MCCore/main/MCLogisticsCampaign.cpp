@@ -13,6 +13,7 @@
 #include "logistics/MCPurPilotList.h"
 #include "logistics/MCPurVehicleList.h"
 #include "logistics/MCUnitLimits.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCGamePaths.h"
 #include "main/MCLogisticsShared.h"
 #include "main/MCSystemConfig.h"
@@ -355,6 +356,32 @@ namespace
         return !solo ? std::string(planet == 0 ? "mechcmdr1" : "xmechcmdr1") : std::format("campaign{}", saveName);
     }
 
+    /// <summary>
+    /// Port-only (Redux HD, SPEC-campaigns.md): the place in <paramref name="scenarios"/> of the mission the save
+    /// <paramref name="file"/> (its settings, whose current block changes) opens on: its number
+    /// <paramref name="number"/>, unless it's a save of the fan campaign in play that names its mission, which an update
+    /// may have moved. None when the campaign no longer has it.
+    /// </summary>
+    std::optional<int32_t> SavedMissionNow(MCFitIniFile& file, int32_t number, std::span<const std::string> scenarios)
+    {
+        const std::optional<MCFanCampaign::MCSaveRecord> record = MCFanCampaign::ReadSaveRecord(file);
+
+        if (!record.has_value() || record->Package != MCFanCampaign::InPlayId())
+        {
+            return number;
+        }
+
+        const std::optional<int32_t> now = MCFanCampaign::MissionNow(scenarios, number, record->Mission);
+
+        if (now != number)
+        {
+            SDL_Log("MCLogistics: the save's mission %d, %s, is %s in %s now", number, record->Mission.c_str(),
+                    now.has_value() ? std::format("mission {}", *now).c_str() : "gone", record->Package.c_str());
+        }
+
+        return now;
+    }
+
     /// <summary>A save's component entry: the component (its master ID) and how many the force has.</summary>
     struct MCComponentEntry
     {
@@ -613,16 +640,25 @@ auto MCLogistics::RefusalAhead(std::string_view saveName, bool solo, MCFitIniFil
 
     const size_t scenarios = lists->Scenarios.size();
     read.Scenarios = static_cast<int32_t>(scenarios);
+    const std::optional<int32_t> mission =
+        solo
+            ? *number
+            : SavedMissionNow(settings, *number, MCFanCampaign::PlayedScenarios(lists->Scenarios, lists->LastScenario));
 
-    if (*number < 0 || static_cast<size_t>(*number) > scenarios)
+    if (!mission.has_value())
     {
-        SDL_Log("MCLogistics: %s names mission %d of %zu", name.c_str(), *number, scenarios);
+        return Refused(read, MCLoadRefusal::MissionPast, MissionGone);
+    }
+
+    if (*mission < 0 || static_cast<size_t>(*mission) > scenarios)
+    {
+        SDL_Log("MCLogistics: %s names mission %d of %zu", name.c_str(), *mission, scenarios);
         return Refused(read, MCLoadRefusal::MissionPast, READ_ERR);
     }
 
-    if (static_cast<size_t>(*number) == scenarios)
+    if (static_cast<size_t>(*mission) == scenarios)
     {
-        SDL_Log("MCLogistics: %s names the campaign's end, mission %d", name.c_str(), *number);
+        SDL_Log("MCLogistics: %s names the campaign's end, mission %d", name.c_str(), *mission);
         return Refused(read, MCLoadRefusal::CampaignEnd, READ_ERR);
     }
 
@@ -886,17 +922,26 @@ auto MCLogistics::ReadCampaignStart(MCCampaignReading& reading) -> int32_t
         {
             read.Mission = *number;
             read.Scenarios = static_cast<int32_t>(Mission()->Scenarios.size());
+            const std::optional<int32_t> mission =
+                Solo ? *number
+                     : SavedMissionNow(file, *number,
+                                       MCFanCampaign::PlayedScenarios(Mission()->Scenarios, Mission()->LastScenario));
+
+            if (!mission.has_value())
+            {
+                return Refused(read, MCLoadRefusal::MissionPast, MissionGone);
+            }
 
             // Issue #25: the number picks the campaign's scenario (or, one past the last, its end); one the campaign
             // doesn't have refuses the save.
-            if (*number < 0 || static_cast<size_t>(*number) > Mission()->Scenarios.size())
+            if (*mission < 0 || static_cast<size_t>(*mission) > Mission()->Scenarios.size())
             {
                 SDL_Log("MCLogistics: %.*s names mission %d of %zu", static_cast<int>(saveName.size()), saveName.data(),
-                        *number, Mission()->Scenarios.size());
+                        *mission, Mission()->Scenarios.size());
                 return Refused(read, MCLoadRefusal::MissionPast, READ_ERR);
             }
 
-            savedMission = *number;
+            savedMission = *mission;
             CurrentMission = savedMission;
 
             // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op seat coming back from
