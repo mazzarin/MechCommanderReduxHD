@@ -357,15 +357,15 @@ MCStore::MCRefusal MCStore::Sell(MCLogPart& unit)
     {
         const auto mech = std::static_pointer_cast<const MCLogMech>(held);
         StripToSpares(*mech);
-        logistics.MechList->RemoveMech(static_cast<uint8_t>(logistics.MechList->GetMechIndex(mech)));
+        logistics.MechList->RemoveMech(*mech);
         logistics.ReorderMechs();
         logistics.ReIndexInventory();
         logistics.NumberMechs();
     }
     else
     {
-        logistics.VehicleList->RemoveVehicle(static_cast<uint8_t>(
-            logistics.VehicleList->GetVehicleIndex(std::static_pointer_cast<const MCLogVehicle>(held))));
+        // Port fix: by what it is, as the 'Mech above. The original's row of 8 bits sold the 257th as the first.
+        logistics.VehicleList->RemoveVehicle(static_cast<const MCLogVehicle&>(*held));
         logistics.ReorderVehicles();
         logistics.NumberVehicles();
     }

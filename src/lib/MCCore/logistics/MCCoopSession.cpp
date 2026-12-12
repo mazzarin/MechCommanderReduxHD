@@ -8,9 +8,11 @@
 #include "lib/MCSha256.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCChatView.h"
 #include "logistics/MCCoopOrders.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCLogChat.h"
+#include "logistics/MCMatchMaps.h"
 #include "logistics/MCMechBay.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCPurPilotList.h"
@@ -575,6 +577,29 @@ void MCCoopSession::TellNotSaved()
     {
         logistics->Chat->AddLine(Hosting ? NotSavedText : CopyNotSavedText);
         _NotSavedUntold = false;
+    }
+}
+
+void MCCoopSession::TellTopUps()
+{
+    const std::vector<MCTopUp> given = std::exchange(_TopUps, {});
+
+    if (given.empty() || _TopUpsOf != Campaign.Id || MultiPlayer() == nullptr)
+    {
+        return;
+    }
+
+    for (const MCTopUp& topUp : given)
+    {
+        // An absent player's is in their seat when they're back: nobody here to tell of it.
+        if (topUp.Seat < Campaign.Seats.size() && Campaign.Seats[topUp.Seat].Present)
+        {
+            const std::string line = std::format(TopUpFormat, MCChatView::AsNameBytes(Campaign.Seats[topUp.Seat].Name),
+                                                 MCGroupedPoints(topUp.Points));
+            // The guests', then this game's own: what it sends doesn't come back to it.
+            MultiPlayer()->SendChat(0, line, MCChatKind::Notice);
+            MultiPlayer()->ShowChat(line, MCChatKind::Notice);
+        }
     }
 }
 
@@ -2015,11 +2040,13 @@ MCOptionalRef<const MCCoopFielded> MCCoopSession::FieldedPart(int32_t partId) co
 void MCCoopSession::FollowSerial(uint32_t serial)
 {
     // Port-only (the release 16 review): never back to an older save's serial (a state that waited, taken late).
-    if (!MCSerialBefore(Campaign.Serial, serial))
+    if (serial != Campaign.Serial && !MCSerialBefore(Campaign.Serial, serial))
     {
         return;
     }
 
+    // The same serial again is another seat's part of that save: a guest's order saved with a change of the host's own
+    // not yet sent (MCPlanningActions::Tend). The copy kept at the first lacks it, so it's kept again.
     Campaign.Serial = serial;
     _KeepDue = true;
     KeepIfDue();
@@ -2609,6 +2636,22 @@ bool MCCoopSession::Apply(MCCoopAfterMission& after)
         logistics->PurPilotList->SetPilotStatus(pilot, MCPurPilotData::Killed);
     }
 
+    // A seat left with nothing to field in the next mission given the points to (none follows the last).
+    std::vector<MCTopUp> topUps;
+
+    for (size_t seat = 0; seat < seats && !after.Last; seat++)
+    {
+        MCCoopCompany& company = Campaign.Seats[seat].Company;
+
+        if (const int32_t points = MCCoopTopUp(company, *logistics); points > 0)
+        {
+            SDL_Log("Co-op: seat %zu of campaign %s can field nothing after mission %d with %d points: %d more", seat,
+                    Campaign.Id.c_str(), after.Mission, company.ResourcePoints, points);
+            company.ResourcePoints += points;
+            topUps.push_back({.Seat = seat, .Points = points});
+        }
+    }
+
     // The campaign at its next mission, the deal's turn a seat on; saved (its serial on), kept, each seat held as its
     // image reads (as every guest holds it), and sent.
     const int32_t missionBefore = Campaign.Mission;
@@ -2632,6 +2675,9 @@ bool MCCoopSession::Apply(MCCoopAfterMission& after)
         ReadSeatsBack();
         return false;
     }
+
+    _TopUps = std::move(topUps);
+    _TopUpsOf = Campaign.Id;
 
     for (size_t seat = 0; seat < Campaign.Seats.size(); seat++)
     {

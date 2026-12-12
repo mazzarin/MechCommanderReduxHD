@@ -492,6 +492,11 @@ void MCPlanningActions::Tend()
         return;
     }
 
+    if (session->get().Hosting)
+    {
+        session->get().TellTopUps();
+    }
+
     // A guest's knob dragged: its last place sent at most every OwnSeatGap.
     if (TheKnobWanted.has_value() && (!TheKnobSent.has_value() || SDL_GetTicks() - *TheKnobSent >= OwnSeatGap))
     {

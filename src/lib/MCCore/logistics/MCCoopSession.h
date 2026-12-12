@@ -198,6 +198,11 @@ public:
     /// didn't take its copy of the campaign (<see cref="KeepHosts"/>): once, until a copy is kept again. It plays on.
     /// </summary>
     static constexpr std::string_view CopyNotSavedText = "Your copy of the co-op campaign wasn't saved.";
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): what everyone's chat says of a player
+    /// given resource points to field a 'Mech again: their name, then the points (<see cref="TellTopUps"/>).
+    /// </summary>
+    static constexpr std::string_view TopUpFormat = "{} has nothing left to field. High Command sends {} RP.";
 
     /// <summary>The session's co-op campaign (MultiPlayer()'s), once the host has one or a guest has been told of one.</summary>
     static MCOptionalRef<MCCoopSession> Current();
@@ -368,6 +373,11 @@ public:
     /// serial moves.
     /// </summary>
     void KeepIfDue();
+    /// <summary>
+    /// The host, each frame of its planning (MCPlanningActions::Tend): the seats topped up after the last mission
+    /// (<see cref="MCCoopTopUp"/>) said in everyone's chat, once.
+    /// </summary>
+    void TellTopUps();
     /// <summary>A guest: whether a state of seat <paramref name="seat"/> waits behind its busy screen (<see cref="TakeHeldSeatStates"/>).</summary>
     bool HoldsStateOf(size_t seat) const;
 
@@ -701,6 +711,16 @@ private:
     bool _Played = false;
     /// <summary>A save this game's disk didn't take, the host's or a guest's copy, not yet said (<see cref="TellNotSaved"/>).</summary>
     bool _NotSavedUntold = false;
+    /// <summary>The host's: a seat topped up after the last mission, and by how much, not yet said (<see cref="TellTopUps"/>).</summary>
+    struct MCTopUp
+    {
+        size_t Seat = 0;
+        int32_t Points = 0;
+    };
+
+    std::vector<MCTopUp> _TopUps;
+    /// <summary>The campaign they're of.</summary>
+    std::string _TopUpsOf;
     /// <summary>A guest's: its disk didn't take the last copy tried (<see cref="KeepHosts"/>), which is said once.</summary>
     bool _CopyNotKept = false;
     std::optional<bool> _KeptAhead;

@@ -83,8 +83,7 @@ struct MCCoopCompany
     /// Deals <paramref name="start"/> among <paramref name="seats"/> new companies (one at least) in one running turn,
     /// from the first seat: each force mech with its pilot, then the spare mechs, the spare vehicles, the force
     /// vehicles, the spare pilots (an assigned one flying no mech among them, unassigned), then each spare component's
-    /// copies one at a time; the resource points split evenly, the rest a point each to the first seats. Everything
-    /// moves through the lists' own functions, each kind in the start's order, and each share is numbered as a load
+    /// copies one at a time; each the start's resource points whole. Everything moves through the lists' own functions, each kind in the start's order, and each share is numbered as a load
     /// numbers its lists (MCLogistics::ReadCampaignBlocks), put in GlobalLog() while it is, its things given numbers of
     /// its own from 1 (MCLogistics::GiveSeatNumbers). The start is left empty.
     /// </summary>
@@ -177,6 +176,15 @@ private:
     /// <summary>The logistics the company is in (none when there was none to put it in).</summary>
     MCOptionalRef<MCLogistics> _Logistics;
 };
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): the resource points given to
+/// <paramref name="company"/> when it can't field a 'Mech and a MechWarrior in the next mission: none fit that it owns,
+/// and its points pay for neither the least repair that makes one so nor the cheapest from the store of
+/// <paramref name="logistics"/>. They bring its points up to the store's cheapest 'Mech and MechWarrior. Vehicles
+/// don't count. 0 when it can, or when no points would help.
+/// </summary>
+int32_t MCCoopTopUp(const MCCoopCompany& company, const MCLogistics& logistics);
 
 /// <summary>Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): one player's place in a co-op campaign.</summary>
 struct MCCoopSeat
@@ -400,8 +408,8 @@ struct MCCoopCampaign
 
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a mission's earnings
-    /// <paramref name="points"/> split evenly among <paramref name="finishers"/>, the rest a point each to the first of
-    /// them in the deal's order (<see cref="DealRound"/> from <paramref name="dealTurn"/>): each of the
+    /// <paramref name="points"/> paid to <paramref name="finishers"/> alike: all of it to one, half each to two, 40% each
+    /// to three. The points over go one each to the first of them in the deal's order (<see cref="DealRound"/> from <paramref name="dealTurn"/>): each of the
     /// <paramref name="seats"/> seats' share, a seat whose player didn't finish none. All of it to nobody when none did.
     /// </summary>
     static std::vector<int32_t> SplitEarnings(int32_t points, std::span<const size_t> finishers, size_t seats,

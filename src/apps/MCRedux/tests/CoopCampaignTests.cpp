@@ -407,10 +407,11 @@ TEST_CASE("co-op seats: the host moves a player to another seat, whoever had it 
 }
 
 /// <summary>
-/// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a mission's earnings split evenly among the
-/// players who finished it, the rest a point each from the deal's turn; a player who left before the end paid nothing.
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a mission's earnings paid alike to the
+/// players who finished it, half each to two and 40% each to three, the rest a point each from the deal's turn; a player
+/// who left before the end paid nothing.
 /// </summary>
-TEST_CASE("co-op after a mission: the earnings split evenly among the finishers, the rest from the deal's turn")
+TEST_CASE("co-op after a mission: half the earnings each to two finishers, 40% each to three, the rest from the turn")
 {
     constexpr int32_t Even = 3000;
     constexpr int32_t Odd = 3001;
@@ -424,10 +425,10 @@ TEST_CASE("co-op after a mission: the earnings split evenly among the finishers,
     CHECK_EQ(MCCoopCampaign::SplitEarnings(Odd, two, 2, 0), (std::vector<int32_t>{1501, 1500}));
     CHECK_EQ(MCCoopCampaign::SplitEarnings(Odd, two, 2, 1), (std::vector<int32_t>{1500, 1501}));
 
-    // Three: 1000 a third, 1001 one over from the turn, 1002 two over from it.
-    CHECK_EQ(MCCoopCampaign::SplitEarnings(ThreeWays * 3, three, 3, 2), (std::vector<int32_t>{1000, 1000, 1000}));
-    CHECK_EQ(MCCoopCampaign::SplitEarnings(ThreeWays * 3 + 1, three, 3, 2), (std::vector<int32_t>{1000, 1000, 1001}));
-    CHECK_EQ(MCCoopCampaign::SplitEarnings(ThreeWays * 3 + 2, three, 3, 2), (std::vector<int32_t>{1001, 1000, 1001}));
+    // Three: 40% each, what is over a point each from the turn.
+    CHECK_EQ(MCCoopCampaign::SplitEarnings(ThreeWays * 3, three, 3, 2), (std::vector<int32_t>{1200, 1200, 1200}));
+    CHECK_EQ(MCCoopCampaign::SplitEarnings(ThreeWays * 3 + 1, three, 3, 2), (std::vector<int32_t>{1200, 1200, 1201}));
+    CHECK_EQ(MCCoopCampaign::SplitEarnings(ThreeWays * 3 + 2, three, 3, 2), (std::vector<int32_t>{1201, 1200, 1201}));
 
     // Seat 1's player left before the end: the two who finished split it all, the turn (1) passing to seat 2.
     CHECK_EQ(MCCoopCampaign::SplitEarnings(Odd, leftOne, 3, 1), (std::vector<int32_t>{1500, 0, 1501}));
@@ -521,7 +522,7 @@ TEST_CASE("co-op seats: a seat put in and taken back out leaves the logistics' o
 /// <summary>
 /// 1998's campaign's start (START0: in the force a Commando A flown by BEAST, a Commando W by HUNTER and a Firestarter W
 /// by LYNX; HAWK spare; seven spare components of six kinds; 5000 RP), as single player's NEW CAMPAIGN reads it, dealt
-/// in one running turn: between two seats and among three, each mech with its pilot, the points split; a third seat
+/// in one running turn: between two seats and among three, each mech with its pilot, the points whole to each; a third seat
 /// opened later holds what the three-seat deal's third had; the logistics' own holdings as they were, and a seat's
 /// while it is put in.
 /// </summary>
@@ -554,11 +555,11 @@ TEST_CASE_ISOLATED("game: co-op seats: START0 dealt between two seats and among 
     CheckHoldings(HoldingsOf(two.Seats[0].Company),
                   {.Force = "Commando A/BEAST, Firestarter W/LYNX",
                    .Components = "Heavy Flamer x1, SR Missile Pack x1, LRM Rack x1, Sensor - Basic x1",
-                   .Points = 2500});
+                   .Points = 5000});
     CheckHoldings(HoldingsOf(two.Seats[1].Company), {.Force = "Commando W/HUNTER",
                                                      .Pilots = "HAWK",
                                                      .Components = "Laser x1, SR Missile Pack x1, Light Autocannon x1",
-                                                     .Points = 2500});
+                                                     .Points = 5000});
     REQUIRE_EQ(two.Openings.size(), size_t{1});
 
     MCCoopCampaign three = DealtCampaign(3);
@@ -566,13 +567,13 @@ TEST_CASE_ISOLATED("game: co-op seats: START0 dealt between two seats and among 
     CheckHoldings(HoldingsOf(three.Seats[0].Company), {.Force = "Commando A/BEAST",
                                                        .Pilots = "HAWK",
                                                        .Components = "SR Missile Pack x1, Light Autocannon x1",
-                                                       .Points = 1667});
+                                                       .Points = 5000});
     CheckHoldings(HoldingsOf(three.Seats[1].Company),
                   {.Force = "Commando W/HUNTER",
                    .Components = "Heavy Flamer x1, SR Missile Pack x1, Sensor - Basic x1",
-                   .Points = 1667});
+                   .Points = 5000});
     CheckHoldings(HoldingsOf(three.Seats[2].Company),
-                  {.Force = "Firestarter W/LYNX", .Components = "Laser x1, LRM Rack x1", .Points = 1666});
+                  {.Force = "Firestarter W/LYNX", .Components = "Laser x1, LRM Rack x1", .Points = 5000});
 
     // A third player later: what the three-seat deal's third had.
     CHECK_EQ(two.Seat(CyKey, Cy, CyPlayer), std::optional<size_t>(2));
@@ -676,7 +677,7 @@ TEST_CASE_ISOLATED("game: co-op seats: the expansion's start dealt between two s
                    .Components =
                        "Heavy Flamer x1, PPC x1, Laser x2, Large Laser x1, ST SR Missile Pack x1, SR Missile Pack "
                        "x3, LRM Rack x3, Light Autocannon x1, Sensor - Basic x1",
-                   .Points = 5000});
+                   .Points = 10000});
     CheckHoldings(HoldingsOf(campaign.Seats[1].Company),
                   {.Force = "Raven J/BARON, Bushwacker W/THUNDER",
                    .Vehicles = "Centipede",
@@ -684,7 +685,7 @@ TEST_CASE_ISOLATED("game: co-op seats: the expansion's start dealt between two s
                    .Components =
                        "Heavy Flamer x1, Laser x2, Large PS Laser x1, ST SR Missile Pack x2, SR Missile Pack x3, "
                        "LRM Rack x2, Autocannon x1, Light Autocannon x1, Sensor - Basic x1",
-                   .Points = 5000});
+                   .Points = 10000});
 
     for (const MCCoopSeat& seat : campaign.Seats)
     {
@@ -1639,6 +1640,7 @@ TEST_CASE("co-op: the seat, seat table, save and order messages carry what they 
                                 .Op = MCCoopOp::MovePilot,
                                 .Index = 0,
                                 .Other = 1,
+                                .Pilot = 70'003,
                                 .Name = "Commando A",
                                 .OtherName = "Firestarter W"};
     CHECK(MCReadCoopOrder(MCCoopOrderMessage(moveOrder)) == std::optional(moveOrder));
@@ -2856,4 +2858,134 @@ TEST_CASE_ISOLATED("game: co-op drop: a mission too light for a unit each is rai
     const MCCoopCompany empty;
     CHECK(!lightest(empty).has_value());
     CHECK_EQ(MCCoopDropWeight(FourOneTons, (std::vector<std::optional<float>>{CommandoTons, std::nullopt})), 25);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a company is topped up only when it can't
+/// field a 'Mech and a MechWarrior: none fit of its own, and its points short of both the least repair and the store's
+/// cheapest; then up to the cheapest 'Mech and MechWarrior in the store. A vehicle doesn't count.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op seats: a company with nothing left to field is topped up, one that can pay isn't")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t DearMech = 20000;
+    constexpr int32_t CheapMech = 14000;
+    constexpr int32_t DearPilot = 5000;
+    constexpr int32_t CheapPilot = 3200;
+    constexpr int32_t Both = CheapMech + CheapPilot;
+    const StartedCampaign started;
+    const MCLogistics& logistics = *GlobalLog();
+    // Bob's: a Commando W flown by HUNTER, no spare MechWarrior.
+    MCCoopCampaign campaign = DealtCampaign(3);
+    MCCoopCompany& company = campaign.Seats[1].Company;
+    REQUIRE_EQ(company.ForceMechList->Mechs.size(), size_t{1});
+    REQUIRE(company.WarriorList->Warriors.empty());
+
+    for (const std::shared_ptr<MCPurMech>& mech : logistics.PurMechList->Mechs)
+    {
+        for (const std::unique_ptr<MCPurMechData>& variant : mech->Variants)
+        {
+            variant->Cost = DearMech;
+            variant->NumAvailable = 1;
+        }
+    }
+
+    for (const std::shared_ptr<MCPurPilotData>& pilot : logistics.PurPilotList->Pilots)
+    {
+        pilot->Cost = DearPilot;
+        pilot->Status = MCPurPilotData::ForHire;
+    }
+
+    REQUIRE(logistics.PurMechList->Mechs.size() > 1);
+    REQUIRE(logistics.PurPilotList->Pilots.size() > 1);
+    logistics.PurMechList->Mechs.back()->Variants.back()->Cost = CheapMech;
+    logistics.PurPilotList->Pilots.back()->Cost = CheapPilot;
+    // Cheaper still, but sold out, and hired.
+    logistics.PurMechList->Mechs.front()->Variants.front()->Cost = 1;
+    logistics.PurMechList->Mechs.front()->Variants.front()->NumAvailable = 0;
+    logistics.PurPilotList->Pilots.front()->Cost = 1;
+    logistics.PurPilotList->Pilots.front()->Status = MCPurPilotData::Hired;
+
+    const auto topUpAt = [&](int32_t points)
+    {
+        company.ResourcePoints = points;
+        return MCCoopTopUp(company, logistics);
+    };
+
+    // Fit and flown: nothing, with no points at all.
+    CHECK_EQ(topUpAt(0), 0);
+
+    // Too damaged to drop: short of the least repair by a point, then not; its armour doesn't matter.
+    MCLogMech& mech = *company.ForceMechList->Mechs.front();
+    Damage(mech);
+    const int32_t repair = EngineHitsTaken * logistics.EngineCost + logistics.InternalCost;
+    CHECK_EQ(topUpAt(repair - 1), Both - (repair - 1));
+    CHECK_EQ(topUpAt(repair), 0);
+
+    // And its MechWarrior dead: the repair and the cheapest hire.
+    const std::shared_ptr<MCLogWarrior> pilot = company.AssignedWarriorList->Warriors.front();
+    company.AssignedWarriorList->Warriors.clear();
+    CHECK_EQ(topUpAt(repair + CheapPilot - 1), Both - (repair + CheapPilot - 1));
+    CHECK_EQ(topUpAt(repair + CheapPilot), 0);
+
+    // No 'Mech, the MechWarrior alive: the cheapest 'Mech; a vehicle changes nothing.
+    company.AssignedWarriorList->Warriors.push_back(pilot);
+    company.ForceMechList->Mechs.clear();
+    CHECK_EQ(topUpAt(CheapMech), 0);
+    CHECK_EQ(topUpAt(0), Both);
+    company.VehicleList->AddVehicle("PV20600", false, false, false);
+    CHECK_EQ(topUpAt(0), Both);
+
+    // None to be had at any price: no points would help.
+    for (const std::shared_ptr<MCPurMech>& sold : logistics.PurMechList->Mechs)
+    {
+        for (const std::unique_ptr<MCPurMechData>& variant : sold->Variants)
+        {
+            variant->NumAvailable = 0;
+        }
+    }
+
+    CHECK_EQ(topUpAt(0), 0);
+}
+
+/// <summary>
+/// Port fix: of more than 256 spare 'Mechs or vehicles (a fan campaign's start may give them) the one sold is the one
+/// picked. Red before: its row cut to 8 bits, the 257th's sale took the first away.
+/// </summary>
+TEST_CASE_ISOLATED("game: the 257th spare 'Mech and vehicle sold are the ones that go, not the first")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    static constexpr size_t Spares = 257;
+    const StartedCampaign started;
+    const MCLogistics& logistics = *GlobalLog();
+    logistics.MechList->Clear();
+    logistics.VehicleList->Clear();
+
+    for (size_t unit = 0; unit < Spares; unit++)
+    {
+        logistics.MechList->AddMech("PM100100", false, true, false);
+        logistics.VehicleList->AddVehicle("PV20600", false, false, false);
+    }
+
+    const auto checkLastSold = [](const auto& units)
+    {
+        REQUIRE_EQ(units.size(), Spares);
+        const auto first = units.front();
+        const auto last = units.back();
+        CHECK(MCStore::Sell(*last) == MCStore::MCRefusal::None);
+        CHECK_EQ(units.size(), Spares - 1);
+        CHECK(std::ranges::contains(units, first));
+        CHECK(!std::ranges::contains(units, last));
+    };
+
+    checkLastSold(logistics.MechList->Mechs);
+    checkLastSold(logistics.VehicleList->Vehicles);
 }
