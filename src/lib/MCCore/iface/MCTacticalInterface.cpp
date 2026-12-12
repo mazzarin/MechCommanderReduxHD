@@ -2,7 +2,6 @@
 #include "gui/MCGuiChatWindow.h"
 #include "iface/MCTacticalInterface.h"
 #include "iface/MCBattleDeck.h"
-#include "iface/MCClassicWords.h"
 #include "iface/MCBattleModel.h"
 #include "iface/MCTouchpadNotice.h"
 #include "camera/MCCamera.h"
@@ -216,38 +215,6 @@ auto MCTacticalInterface::MakeModern() -> void
     MakeDeckPictures();
 }
 
-auto MCTacticalInterface::MakeClassicWords() -> void
-{
-    const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
-
-    if (_Style != MCInterfaceStyle::Classic || !BattleOpen() || !menus.has_value() || _Words != nullptr ||
-        MCClassicWords::BitmapLetters())
-    {
-        return;
-    }
-
-    // At the mission's unit: 1998's places are its screen's pixels.
-    menus->get().SetDeckFits(false);
-    _Words = menus->get().Deck().CreateChild<MCClassicWords>([](MCClassicWords&) {});
-
-    if (const std::expected<void, std::string> opened = _Words->Open(); !opened.has_value())
-    {
-        Assert(false, 0, std::format("CLASSIC's words could not be made: {}", opened.error()).c_str());
-    }
-
-    _Words->MakeLetters();
-}
-
-auto MCTacticalInterface::DropClassicWords() -> void
-{
-    if (const std::shared_ptr<MCClassicWords> words = _Words.Lock(); words != nullptr)
-    {
-        words->Close();
-    }
-
-    _Words = {};
-}
-
 auto MCTacticalInterface::MakeDeckPictures() const -> void
 {
     // Port-only (SPEC-first-use.md): the deck's pictures, those its model puts in too (the bar's glyphs, the force's
@@ -269,6 +236,12 @@ auto MCTacticalInterface::DropModern() -> void
     }
 
     _Deck = {};
+
+    // The layer at the mission's unit again: in CLASSIC it holds only what co-op shows over the battle.
+    if (const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running(); menus.has_value())
+    {
+        menus->get().SetDeckFits(false);
+    }
 }
 
 auto MCTacticalInterface::DeckPlaysRadio() const -> bool
@@ -402,7 +375,6 @@ auto MCTacticalInterface::MakeClassic() -> void
     }
 
     map->RefreshPage();
-    MakeClassicWords();
 }
 
 auto MCTacticalInterface::DropClassic() -> void
@@ -416,7 +388,6 @@ auto MCTacticalInterface::DropClassic() -> void
 
     _Battle->Speaker.reset();
     CloseGuiObject(MechBar);
-    DropClassicWords();
 
     if (const std::shared_ptr<MCTerrain> terrain = Terrain(); terrain != nullptr)
     {
@@ -651,11 +622,6 @@ auto MCTacticalInterface::StartScenario() -> void
     if (const std::shared_ptr<MCBattleDeck> deck = _Deck.Lock(); deck != nullptr)
     {
         deck->MakeLetters();
-    }
-
-    if (const std::shared_ptr<MCClassicWords> words = _Words.Lock(); words != nullptr)
-    {
-        words->MakeLetters();
     }
 
     DragTarget.reset();

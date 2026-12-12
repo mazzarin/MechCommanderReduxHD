@@ -3,7 +3,6 @@
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiSystem.h"
 #include "iface/MCBattleModel.h"
-#include "iface/MCClassicWords.h"
 #include "iface/MCTacticalInterface.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
@@ -50,11 +49,10 @@ auto MCArtilleryButton::Draw() -> void
         font = WhiteFont;
     }
 
-    // Port-only (Redux HD): in CLASSIC, in the menus' letters (MCClassicWords).
-    if (!MCClassicWords::Take(*font, count, GlobalX() + CountX, GlobalY() + CountY, MCClassicWords::MCLook::Count))
-    {
-        font->WriteString(DisplayPort->Frame(), CountX, CountY, count.data(), -1);
-    }
+    // Port-only (the user's, 12 Dec: "seems offcenter"): the small strike's picture has its bars a pixel further left
+    // than the others', so its count goes between them there (the original's sat a pixel right of them).
+    const int32_t left = CommandId == MCBattleModel::SupportCommands.front() ? CountX - 1 : CountX;
+    font->WriteString(DisplayPort->Frame(), left, CountY, count.data(), -1);
 }
 
 auto MCArtilleryButton::IsHeld() const -> bool
