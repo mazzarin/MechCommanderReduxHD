@@ -732,7 +732,7 @@ std::optional<int32_t> MCCoopSession::PlayedDifficulty()
     return current->get()._Table.Difficulty;
 }
 
-bool MCCoopSession::SeatPlayer(uint32_t player, size_t seat)
+bool MCCoopSession::SeatPlayer(uint32_t player, size_t seat, std::optional<std::string_view> replacing)
 {
     const MCOptionalRef<MCCoopSession> current = Current();
 
@@ -746,6 +746,19 @@ bool MCCoopSession::SeatPlayer(uint32_t player, size_t seat)
     const size_t seats = session.Campaign.Seats.size();
     const auto guest = session._Guests.find(player);
     const bool sitting = session.Campaign.SeatOf(player).has_value();
+
+    // Port-only (the workspace's SPEC-coop.md, "Joining"): the player the host agreed to replace may have come back
+    // since the question was asked, or the seat be another's: nothing then is as the host was asked.
+    if (replacing.has_value() && (sitting || seat >= seats || session.Campaign.Seats[seat].Present ||
+                                  session.Campaign.Seats[seat].Key != *replacing))
+    {
+        SDL_Log(
+            "Co-op: player %u isn't seated in seat %zu of campaign %s: it isn't the absent player's the host agreed "
+            "to replace any more (key %.*s...)",
+            player, seat, session.Campaign.Id.c_str(), static_cast<int>(std::min(replacing->size(), LoggedKey)),
+            replacing->data());
+        return false;
+    }
 
     const std::vector<MCSeated> before = session.SeatedNow();
 

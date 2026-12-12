@@ -99,6 +99,7 @@ namespace
     constexpr std::string_view WinWholePort = "29472";
     constexpr std::string_view WinVehiclePort = "29473";
     constexpr std::string_view OrdersByRowPort = "29474";
+    constexpr std::string_view ReplacePort = "29601";
     /// <summary>Two vehicles' profiles, of two kinds.</summary>
     constexpr std::array<std::string_view, 2> VehicleProfiles = {"PV20600", "PV21800"};
     /// <summary>A win's result (ScenarioResult: 4 or 5).</summary>
@@ -377,6 +378,8 @@ namespace
             CHECK(!Session().Campaign.SeatOf(guest).has_value());
             CHECK(!GlobalLog()->Room.CanStart);
             REQUIRE(RoomShown().Coop().PressSeat(guest, static_cast<int>(KestrelSeat + 1)));
+            REQUIRE(MCRmlDialogs::Shown());
+            MCRmlDialogs::Dialog()->PressMain();
         }
 
         MCTwoGames::PlayTo("the guest seated", [guest] { return Session().Campaign.SeatOf(guest).has_value(); });
@@ -597,8 +600,9 @@ TEST_CASE_ISOLATED("game: the co-op room shows its seats, mission and difficulty
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a newcomer to a campaign begun (a key it keeps no
-/// seat for) waits under NOT IN A SEAT, BEGIN PLANNING off; the host's SEAT 3 on its card (Kestrel's seat, she being
-/// away), pressed from the keys, seats it there: Kestrel's company its own, the seat kept for its key, BEGIN PLANNING on.
+/// seat for) waits under NOT IN A SEAT, BEGIN PLANNING off; the host's REPLACE KESTREL on its card (she being away),
+/// pressed from the keys and agreed to, seats it there: Kestrel's company its own, the seat kept for its key, BEGIN
+/// PLANNING on.
 /// </summary>
 TEST_CASE_ISOLATED("game: a co-op room's newcomer waits until the host seats them in an absent player's seat")
 {
@@ -616,24 +620,27 @@ TEST_CASE_ISOLATED("game: a co-op room's newcomer waits until the host seats the
     const std::string talonSecret = MCTestGuest::CoopSecretFor(NewcomerKeySeat);
     const std::unique_ptr<Guest> talon = JoinAndAsk(NewcomerPort, TalonName, talonSecret);
 
-    // Talon waits: not in a seat, the room's start off; the host's SEAT 3 (Kestrel's, open) on its card alone.
+    // Talon waits: not in a seat, the room's start off; the host's REPLACE KESTREL (seat 3's, open) on its card alone.
     MCCoopRoomView::MCSeen seen = room.Coop().Seen();
     CHECK_EQ(seen.Waiting, std::vector<std::string>{std::string(TalonName)});
     CHECK(!Session().Campaign.SeatOf(talon->Id()).has_value());
     CHECK(seen.Seats[KestrelSeat].starts_with(SeatStart(KestrelSeat, "Kestrel's seat", "Open")));
-    CHECK(std::ranges::contains(seen.Buttons, "Talon: Seat 3"));
-    CHECK(!std::ranges::contains(seen.Buttons, "Talon: Seat 2"));
+    CHECK_EQ(
+        std::ranges::count_if(seen.Buttons, [](const std::string& button) { return button.starts_with("Talon: "); }),
+        1);
+    CHECK(std::ranges::contains(seen.Buttons, "Talon: Replace Kestrel"));
     Settle();
     CHECK(!GlobalLog()->Room.CanStart);
     CHECK(!room.Seen().CanBegin);
     const std::string kestrels = FactsIn(seen.Seats[KestrelSeat]);
 
-    // From the keys: SEAT 3 on Talon's card, Enter.
-    Rml::Element* button = WaitingSeatButton(room, "Seat 3");
+    // From the keys: REPLACE KESTREL on Talon's card, Enter; then its question's REPLACE.
+    Rml::Element* button = WaitingSeatButton(room, "Replace Kestrel");
     REQUIRE(button != nullptr);
     button->Focus(true);
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Settle();
+    MCTestGuest::PressDialogOk();
     CHECK_EQ(Session().Campaign.SeatOf(talon->Id()), std::optional(KestrelSeat));
     CHECK_EQ(Session().Campaign.Seats[KestrelSeat].Key, MCCoopSeatKey(Session().Campaign.Id, talonSecret));
     CHECK_EQ(Session().Campaign.Seats[KestrelSeat].Name, std::string(TalonName));
@@ -641,6 +648,123 @@ TEST_CASE_ISOLATED("game: a co-op room's newcomer waits until the host seats the
     CHECK(seen.Waiting.empty());
     CHECK_EQ(seen.Seats[KestrelSeat], SeatStart(KestrelSeat, TalonName) + kestrels);
     CHECK(SettleUntil([&room] { return room.Seen().CanBegin; }));
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining" and "Done means"): the host's button that gives an absent
+/// player's seat to a newcomer names whom it replaces and asks first, saying they lose their company for good. CANCEL
+/// changes nothing; nor does REPLACE once the absent player has come back, or once the seat is another absent player's;
+/// agreed to while they're away, the seat and its company are the newcomer's. Red before: "Seat 3", done unasked.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op room's host is asked before an absent player is replaced for good")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(ReplacePort, ThreeSeats);
+    MCRoomScreen& room = RoomShown();
+    const std::string talonSecret = MCTestGuest::CoopSecretFor(NewcomerKeySeat);
+    const std::unique_ptr<Guest> talon = JoinAndAsk(ReplacePort, TalonName, talonSecret);
+    const std::string id = Session().Campaign.Id;
+    const std::string kestrelKey = MCCoopSeatKey(id, MCTestGuest::CoopSecretFor(KestrelSeat));
+    constexpr int SeatOfIronside = static_cast<int>(IronsideSeat + 1);
+    constexpr int SeatOfKestrel = static_cast<int>(KestrelSeat + 1);
+
+    // What replacing could change: who holds each seat and who sits there, the save and the copy kept.
+    const auto holdings = [&id]
+    {
+        std::vector<std::tuple<std::string, std::string, bool, uint32_t>> seats;
+        std::ranges::transform(
+            Session().Campaign.Seats, std::back_inserter(seats), [](const MCCoopSeat& seat)
+            { return std::tuple(seat.Key, seat.Name, seat.Present, seat.Present ? seat.Player : 0); });
+        return std::tuple(seats, Session().Campaign.Serial, Session().SeatImages, MCCoopCampaign::ReadCopy(id));
+    };
+
+    // Ironside's and Kestrel's seats, both away: each button by its player's name.
+    CHECK_EQ(
+        room.Coop().Seen().Buttons,
+        (std::vector<std::string>{"Fox: Seat 2", "Fox: Seat 3", "Talon: Replace Ironside", "Talon: Replace Kestrel"}));
+    Rml::Element* button = WaitingSeatButton(room, "Replace Kestrel");
+    CHECK(button != nullptr);
+
+    if (button != nullptr)
+    {
+        button->Focus(true);
+        Shot("coop_room_replace");
+    }
+
+    // Asked, then cancelled: nothing changed.
+    const auto before = holdings();
+    REQUIRE(room.Coop().PressSeat(talon->Id(), SeatOfKestrel));
+    Settle();
+    REQUIRE(MCRmlDialogs::Shown());
+    CHECK_EQ(MCRmlDialogs::Dialog()->Said().Eyebrow, RoomGameName);
+    CHECK_EQ(MCRmlDialogs::Dialog()->Said().Heading, "Replace Kestrel with Talon?");
+    CHECK_EQ(MCRmlDialogs::Dialog()->Said().Text, "Kestrel loses their company for good.");
+    CHECK_EQ(MCRmlDialogs::Dialog()->Said().Main, "Replace");
+    CHECK_EQ(MCRmlDialogs::Dialog()->Said().Other, "Cancel");
+    Shot("coop_room_replace_question");
+    MCRmlDialogs::Dialog()->PressOther();
+    Settle();
+    CHECK(!MCRmlDialogs::Shown());
+    CHECK(holdings() == before);
+    CHECK_EQ(room.Coop().Seen().Waiting, std::vector<std::string>{std::string(TalonName)});
+    // The button that asks nothing never replaces anyone, whatever drew it.
+    CHECK(!MCCoopRoomModel(room.Coop().Model()).Seat(talon->Id(), SeatOfKestrel));
+    CHECK(holdings() == before);
+
+    // Asked again with Kestrel in the room, and she takes her seat before the host agrees: hers still, said in the host's
+    // chat. (A player joining now would end the question unanswered, the room's file check said in its place.)
+    const std::unique_ptr<Guest> kestrel = JoinRoom(ReplacePort, KestrelName);
+    Settle();
+    REQUIRE(room.Coop().PressSeat(talon->Id(), SeatOfKestrel));
+    Settle();
+    kestrel->AskSeat(MultiPlayer()->SessionManager->MyPlayerID, MCTestGuest::CoopSecretFor(KestrelSeat));
+    REQUIRE(SettleUntil([&kestrel] { return Session().Campaign.SeatOf(kestrel->Id()).has_value(); }));
+    Settle();
+    REQUIRE_EQ(Session().Campaign.SeatOf(kestrel->Id()), std::optional(KestrelSeat));
+    const auto back = holdings();
+    MCTestGuest::PressDialogOk();
+    CHECK(holdings() == back);
+    CHECK_EQ(Session().Campaign.Seats[KestrelSeat].Key, kestrelKey);
+    CHECK(!Session().Campaign.SeatOf(talon->Id()).has_value());
+    constexpr std::string_view KestrelIsBack = "Kestrel is back and keeps their seat.";
+    CHECK_EQ(TimesSaid(KestrelIsBack), 1);
+
+    // Asked of Ironside's seat, which is then Kestrel's (the host moved her there, and she left): not the player the host
+    // agreed to replace, so no one is.
+    const std::optional<MCRmlDialog::MCSay> ofIronside =
+        room.Coop().Model().ReplaceQuestion(talon->Id(), SeatOfIronside);
+    REQUIRE(ofIronside.has_value());
+    CHECK_EQ(ofIronside->Heading, "Replace Ironside with Talon?");
+    REQUIRE(room.Coop().PressSeat(kestrel->Id(), SeatOfIronside));
+    const uint32_t kestrelId = kestrel->Id();
+    kestrel->Leave();
+    REQUIRE(SettleUntil([kestrelId] { return !Session().Campaign.SeatOf(kestrelId).has_value(); }));
+    Settle();
+    const auto moved = holdings();
+    ofIronside->OnMain();
+    Settle();
+    CHECK(holdings() == moved);
+    CHECK_EQ(Session().Campaign.Seats[IronsideSeat].Key, kestrelKey);
+    CHECK_EQ(TimesSaid(KestrelIsBack), 1);
+
+    // Agreed to while she's away: the seat Talon's, its company as it was, Kestrel's key in none.
+    CHECK(std::ranges::contains(room.Coop().Seen().Buttons, "Talon: Replace Kestrel"));
+    const std::string company = FactsIn(room.Coop().Seen().Seats[IronsideSeat]);
+    REQUIRE(room.Coop().PressSeat(talon->Id(), SeatOfIronside));
+    Settle();
+    MCTestGuest::PressDialogOk();
+    CHECK_EQ(Session().Campaign.SeatOf(talon->Id()), std::optional(IronsideSeat));
+    CHECK_EQ(Session().Campaign.Seats[IronsideSeat].Key, MCCoopSeatKey(id, talonSecret));
+    CHECK(std::ranges::none_of(Session().Campaign.Seats,
+                               [&kestrelKey](const MCCoopSeat& seat) { return seat.Key == kestrelKey; }));
+    CHECK_EQ(room.Coop().Seen().Seats[IronsideSeat], SeatStart(IronsideSeat, TalonName) + company);
 }
 
 /// <summary>
@@ -671,8 +795,10 @@ TEST_CASE_ISOLATED("game: a co-op room's host seats a newcomer in a third seat o
     CHECK(!room.Seen().CanBegin);
     const std::string opening = FactsIn(seen.Seats[KestrelSeat]);
 
-    // SEAT 3 pressed (as its click does): the campaign's third seat opened for Talon, with the company it opens with.
+    // SEAT 3 pressed (as its click does), asking nothing: the campaign's third seat opened for Talon, with the company
+    // it opens with.
     REQUIRE(room.Coop().PressSeat(talon->Id(), static_cast<int>(KestrelSeat + 1)));
+    CHECK(!MCRmlDialogs::Shown());
     Settle();
     REQUIRE_EQ(Session().Campaign.Seats.size(), ThreeSeats.size());
     CHECK_EQ(Session().Campaign.SeatOf(talon->Id()), std::optional(KestrelSeat));

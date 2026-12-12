@@ -3,11 +3,14 @@
 // both INTERFACE STYLEs (the remade room draws it, logistics/MCCoopRoomView; CLASSIC's will): the campaign's seats,
 // numbered, each with its player or as an absent player's seat or the campaign's next new one, and its company; the
 // players not in a seat; the host's seat buttons (a player not in a seat seated in an absent player's seat or the new
-// one, a seated one moved); the mission the room plays, from its briefing (the co-op room's packet names it MIS0101); the
-// host's difficulty; and what the foot says or does. Read from the room (MCRoomModel) and the session's seat table
+// one, a seated one moved), each with its words and, where it replaces an absent player for good, the question it asks
+// first; the mission the room plays, from its briefing (the co-op room's packet names it MIS0101); the host's
+// difficulty; and what the foot says or does. Read from the room (MCRoomModel) and the session's seat table
 // (MCCoopSession::TableShown): the host's as it stands, a guest's as told.
 
+#include "lib/MCOptionalRef.h"
 #include "network/MCCoopSeatMessages.h"
+#include "ui/MCRmlDialog.h"
 
 #include <cstdint>
 #include <optional>
@@ -31,6 +34,8 @@ struct MCCoopRoomSeat
     /// <summary>No one sits there: an absent player's seat, or the campaign's next new one (<see cref="New"/>).</summary>
     bool Open = false;
     bool New = false;
+    /// <summary>The absent player whose seat it is, by name ("Kestrel"); empty for a seat taken and for the new one.</summary>
+    std::string Absent;
     /// <summary>Its company: "6 mechs · 8 pilots · 412,800 RP".</summary>
     std::string Facts;
     /// <summary>The host's: the seats (their numbers) its player can be moved to.</summary>
@@ -106,8 +111,25 @@ public:
     const std::string& WaitWhat() const { return _WaitWhat; }
 
     /// <summary>
-    /// The host's seat button: player <paramref name="player"/> seated in, or moved to, seat <paramref name="number"/>
-    /// (MCCoopSession::SeatPlayer), when the room offers it that seat. Whether it was done (logged when not).
+    /// The words on the host's button that puts player <paramref name="player"/> in seat <paramref name="number"/>:
+    /// "Seat 3"; for a player not in a seat and an absent player's seat, whom it replaces: "Replace Kestrel".
+    /// </summary>
+    std::string SeatLabel(uint32_t player, int number) const;
+
+    /// <summary>
+    /// What that button asks first, for either room to say as it says its questions: an absent player replaced by one
+    /// not in a seat loses the seat's company for good, so the question names them both ("Replace Kestrel with Talon?"),
+    /// its answer REPLACE and its way back CANCEL, which changes nothing. Its OnMain is the host agreeing: it's asked of
+    /// the campaign again then (MCCoopSession::SeatPlayer's <c>replacing</c>), and where the absent player has come back
+    /// meanwhile nothing changes, the host's chat saying so. It keeps nothing of this model, which may be gone by then.
+    /// None for a button that asks nothing: the new seat's, and a seated player's move (both keep a company).
+    /// </summary>
+    std::optional<MCRmlDialog::MCSay> ReplaceQuestion(uint32_t player, int number) const;
+
+    /// <summary>
+    /// The host's seat button that asks nothing: player <paramref name="player"/> seated in, or moved to, seat
+    /// <paramref name="number"/> (MCCoopSession::SeatPlayer), when the room offers it that seat. Whether it was done
+    /// (logged when not): an absent player is never replaced here (<see cref="ReplaceQuestion"/> does it, once agreed).
     /// </summary>
     bool Seat(uint32_t player, int number);
 
@@ -120,6 +142,12 @@ public:
 private:
     /// <summary>The mission of planet <paramref name="planet"/>'s campaign's mission <paramref name="mission"/> read from its briefing.</summary>
     static MCCoopRoomMission ReadMission(uint8_t planet, uint16_t mission);
+
+    /// <summary>
+    /// The absent player's seat that the host's button for player <paramref name="player"/>, not in a seat, and seat
+    /// <paramref name="number"/> gives away for good; none for any other button.
+    /// </summary>
+    MCOptionalRef<const MCCoopRoomSeat> Replaced(uint32_t player, int number) const;
 
     bool _Shown = false;
     bool _Hosting = false;

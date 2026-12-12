@@ -511,6 +511,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   campaign moved on and that player lost what the mission earned them. Now it stays at the mission for everyone, and the
   other players' chat says the host couldn't save it. SAVE AGAIN tries the whole win again, with the 'Mechs the mission
   hands over, which the second try left out.
+- **Redux HD.** In a co-op room, the host's button that gives an absent player's seat to a newcomer names who is
+  replaced ("Replace Kestrel") and asks first, as that player loses their company for good. It read "Seat 3" and was
+  done at once. If they come back before the host answers, they keep their seat.
 - **Redux HD.** Pausing a co-op mission stops all of its script's timers. Those set by the script itself ran on through
   the pause.
 - When the last player who isn't ready leaves during the planning, the others go on without them, where they stayed

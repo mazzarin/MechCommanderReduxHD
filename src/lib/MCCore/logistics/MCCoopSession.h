@@ -237,8 +237,11 @@ public:
     /// seated in seat <paramref name="seat"/>: one not in a seat (by the key it asked with) in an absent player's seat or
     /// the campaign's next new one (MCCoopCampaign::SeatAt); one seated moved there, whoever had it taking theirs
     /// (MCCoopCampaign::MoveSeat). The campaign saved, kept and shared. Whether it was done (logged when not).
+    /// <paramref name="replacing"/> is the key of the absent player the host agreed to replace
+    /// (MCCoopRoomModel::ReplaceQuestion), who loses the seat's company for good: asked a while ago, so it's done only
+    /// while the seat is still that player's and they're still away, and changes nothing otherwise.
     /// </summary>
-    static bool SeatPlayer(uint32_t player, size_t seat);
+    static bool SeatPlayer(uint32_t player, size_t seat, std::optional<std::string_view> replacing = std::nullopt);
 
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "The room and the door"): the difficulty this game plays a co-op mission

@@ -14,7 +14,8 @@
      any other player's card (a right-click, or Enter with the keys on it), asked first (MCRoomScreen).
      Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op campaign's room (coop, logistics/MCCoopRoomView)
      shows SEATS, numbered (each its player's card with its company, an absent player's seat or the new one OPEN), then
-     NOT IN A SEAT, in the teams' place, the host's SEAT buttons on a player's card as TEAM 1 and TEAM 2 are; the mission
+     NOT IN A SEAT, in the teams' place, the host's SEAT buttons on a player's card as TEAM 1 and TEAM 2 are (an absent
+     player's seat naming whom it replaces, "Replace Kestrel", asked first); the mission
      and its briefing in the map's place (the host's CHANGE under it opening CHOOSE CAMPAIGN), OPTIONS with DIFFICULTY in
      the match options'; a guest's foot line its own. Port-only (Redux HD; SPEC-coop.md, "Hosting"): a room of two or
      three with nothing chosen offers its host CHOOSE CAMPAIGN under CHOOSE MAP (logistics/MCChooseCampaignWindow). -->
@@ -53,14 +54,14 @@
                     </div>
                     <div class="pool-drop" data-if="coop &amp;&amp; coop_waiting.size > 0">
                         <div class="pool-head"><div class="pool-name">Not in a seat</div><div class="grow"></div></div>
-                        <div class="person" data-for="wait : coop_waiting" data-class-me="wait.me"
+                        <div class="person seatless" data-for="wait : coop_waiting" data-class-me="wait.me"
                              data-class-removable="wait.removable" data-attr-data-remove="wait.player"
                              data-attr-data-hint-right="wait.removable ? 'Remove' : ''">
                             <div data-attr-class="'name ' + wait.colour">{{wait.name}}</div>
                             <div class="grow"></div>
-                            <div class="button small" data-if="wait.to1" data-event-click="coop_seat(wait.player, 1)" data-hint="To seat 1">Seat 1</div>
-                            <div class="button small" data-if="wait.to2" data-event-click="coop_seat(wait.player, 2)" data-hint="To seat 2">Seat 2</div>
-                            <div class="button small" data-if="wait.to3" data-event-click="coop_seat(wait.player, 3)" data-hint="To seat 3">Seat 3</div>
+                            <div class="button small" data-if="wait.to1" data-event-click="coop_seat(wait.player, 1)" data-hint="To seat 1">{{wait.word1}}</div>
+                            <div class="button small" data-if="wait.to2" data-event-click="coop_seat(wait.player, 2)" data-hint="To seat 2">{{wait.word2}}</div>
+                            <div class="button small" data-if="wait.to3" data-event-click="coop_seat(wait.player, 3)" data-hint="To seat 3">{{wait.word3}}</div>
                         </div>
                     </div>
                     <div class="team" data-if="!coop">
