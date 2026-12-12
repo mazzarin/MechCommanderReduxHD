@@ -795,7 +795,8 @@ auto MCDeploy::Begin() -> MCBegin
             return MCBegin::TooManyUnits;
         }
 
-        Mission()->RequestScenario(Mission()->Scenarios[Mission()->CurrentScenario]);
+        Logistics().SaveThenLaunch([]
+                                   { Mission()->RequestScenario(Mission()->Scenarios[Mission()->CurrentScenario]); });
         return MCBegin::Ready;
     }
 

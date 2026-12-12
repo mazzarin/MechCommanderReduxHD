@@ -820,6 +820,12 @@ auto MCMission::Run() -> int32_t
             MCMcoSeats::Frame();
             ShowDueArtNotice();
 
+            // Port-only (Redux HD): the campaign's save after the mission just won, when the disk didn't take it.
+            if (Logistics != nullptr && MultiPlayer() == nullptr)
+            {
+                Logistics->TellNotSaved();
+            }
+
             EscapedSmackerMovie = 0;
             MovieOver = 0;
             GuiSystem().SetCursorVisible(true);

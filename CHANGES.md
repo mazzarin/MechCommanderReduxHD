@@ -401,6 +401,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
     torso's turn, and each shot read its starting point from outside the mech's body locations.
 - **Redux HD.** RETRY goes straight back into a mission that has units of its own on your side, as into the others. It
   stopped at the briefing.
+- **Redux HD.** A campaign save the disk doesn't take, before a mission or after one, says so and can be tried again. The
+  original went on in silence, and the next LOAD GAME was a mission back. In a co-op campaign, a seat change or a buy by
+  the host that can't be saved is undone, so every player has the same campaign.
 
 ### Mission Scripts
 

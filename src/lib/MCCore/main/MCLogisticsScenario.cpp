@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "main/MCLogistics.h"
+#include "gui/MCScreenChange.h"
 #include "ai/MCMoveGeometry.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
@@ -16,6 +17,7 @@
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCMoverGroup.h"
+#include "ui/MCRmlDialog.h"
 
 namespace
 {
@@ -124,6 +126,69 @@ namespace
 
 }
 
+auto MCLogistics::BeforeMissionName() const -> std::string
+{
+    // The automatic "before the mission" save, named after the operation and mission.
+    MCFitIniFile masterFile;
+    int32_t result = masterFile.Open(GamePath(MissionPath, MissionName, ".fit"));
+    Assert(result == 0, 0, " could not open master mission file ");
+    result = masterFile.SeekBlock("OpInfo");
+    Assert(result == 0, 0, " could not find operation information in master mission file");
+    const auto operationNumber = ReadRequired<int32_t>(masterFile, std::format("Scenario{}Operation", CurrentMission),
+                                                       " could not find operation number in master mission file ");
+    const auto missionNumber = ReadRequired<int32_t>(masterFile, std::format("Scenario{}Mission", CurrentMission),
+                                                     " could not find mission number in master mission file ");
+    // "Operation %d Mission %d" (a printf format from the string table).
+    const std::string format = LoadGameString(CurPlanet == 0 ? 0x37b : 0x387, 199);
+    return MCFormatPrintf(format.c_str(), operationNumber, missionNumber);
+}
+
+auto MCLogistics::SaveOrAsk(const std::string& name, std::string_view goOn, const std::function<void()>& then) -> void
+{
+    if (SaveCampaign(name) != 0)
+    {
+        AskToSaveAgain(name, goOn, then);
+    }
+    else if (then != nullptr)
+    {
+        then();
+    }
+}
+
+auto MCLogistics::AskToSaveAgain(const std::string& name, std::string_view goOn, const std::function<void()>& then)
+    -> void
+{
+    SDL_Log("The campaign's save %s wasn't made: the player is asked", name.c_str());
+    MCRmlDialogs::Show(
+        MCRmlDialog::MCSay{.Text = std::string(CampaignNotSavedText),
+                           .Main = std::string(SaveAgainWord),
+                           .Other = std::string(goOn),
+                           .OnMain = [name, again = std::string(goOn), then] { SaveOrAsk(name, again, then); },
+                           .OnOther = then});
+}
+
+auto MCLogistics::SaveThenLaunch(const std::function<void()>& launch) -> void
+{
+    if (Solo)
+    {
+        launch();
+        return;
+    }
+
+    LastLogisticsMissionState = CurrentMission;
+    // Saved or given up on: not again as the mission loads (PrepareScenario).
+    _SavedMission = CurrentMission;
+    SaveOrAsk(BeforeMissionName(), LaunchUnsavedWord, launch);
+}
+
+auto MCLogistics::TellNotSaved() -> void
+{
+    if (_NotSaved.has_value() && !MCScreenChange::Running() && !MCRmlDialogs::Shown())
+    {
+        AskToSaveAgain(*std::exchange(_NotSaved, std::nullopt), GoOnUnsavedWord, {});
+    }
+}
+
 auto MCLogistics::PrepareScenario(std::string_view scenarioName, std::string_view startFile) -> int32_t
 {
     LastLogisticsMissionState = CurrentMission;
@@ -133,27 +198,13 @@ auto MCLogistics::PrepareScenario(std::string_view scenarioName, std::string_vie
         return PrepareMultiplayerScenario(scenarioName, startFile);
     }
 
+    // Port-only (Redux HD): saved already as it was launched (SaveThenLaunch), where a save not made can be tried again.
+    if (!Solo && std::exchange(_SavedMission, std::nullopt) != CurrentMission)
     {
-        // The automatic "before the mission" save, named after the operation and mission.
-        MCFitIniFile masterFile;
-        int32_t result = masterFile.Open(GamePath(MissionPath, MissionName, ".fit"));
-        Assert(result == 0, 0, " could not open master mission file ");
-        result = masterFile.SeekBlock("OpInfo");
-        Assert(result == 0, 0, " could not find operation information in master mission file");
-        const auto operationNumber =
-            ReadRequired<int32_t>(masterFile, std::format("Scenario{}Operation", LastLogisticsMissionState),
-                                  " could not find operation number in master mission file ");
-        const auto missionNumber =
-            ReadRequired<int32_t>(masterFile, std::format("Scenario{}Mission", LastLogisticsMissionState),
-                                  " could not find mission number in master mission file ");
+        SaveCampaign(BeforeMissionName());
+    }
 
-        if (!Solo)
-        {
-            // "Operation %d Mission %d" (a printf format from the string table).
-            const std::string format = LoadGameString(CurPlanet == 0 ? 0x37b : 0x387, 199);
-            SaveCampaign(MCFormatPrintf(format.c_str(), operationNumber, missionNumber));
-        }
-
+    {
         // Write the deployed mechs (with their pilots) and vehicles as mech####/warr#### profiles.
         int32_t profileNumber = 0;
 

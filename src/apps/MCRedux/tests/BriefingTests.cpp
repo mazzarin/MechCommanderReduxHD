@@ -2825,6 +2825,104 @@ TEST_CASE_ISOLATED("tool: --solo-walk plays a solo mission from SOLO MISSIONS' P
     }
 }
 
+namespace
+{
+    /// <summary>The game's own save before (or after) mission <paramref name="mission"/> of operation 1.</summary>
+    std::filesystem::path GamesSave(uint32_t format, int32_t mission)
+    {
+        constexpr int32_t FormatLength = 199;
+        const std::string name = MCFormatPrintf(LoadGameString(format, FormatLength).c_str(), 1, mission);
+        return MCFileSystem::ResolveWrite(GamePath(SavePath, name, ".sav"));
+    }
+}
+
+/// <summary>
+/// The game's own saves the disk doesn't take (the scan's main program 1; a folder in each one's place), before the
+/// mission and after it's won: the player is told and the save tried again, the mission waiting for the answer, where
+/// both went by in silence and the next LOAD GAME was a mission back.
+/// </summary>
+TEST_CASE_ISOLATED("game: a campaign save the disk doesn't take, before a mission or after it, is told and tried again")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr uint32_t BeforeFormat = 0x37b;
+    constexpr uint32_t AfterFormat = 0x37a;
+    const std::string label = "saves";
+    REQUIRE(MCTestGame::StartLogistics());
+    Settle();
+    NewCampaign();
+    Settle();
+    const std::filesystem::path before = GamesSave(BeforeFormat, 1);
+    // (A failed run's may be left in the tests' folder.)
+    std::filesystem::remove_all(before);
+    REQUIRE(std::filesystem::create_directories(before / "in the way"));
+    REQUIRE(MCRemadeTest::CrewAndDeploy(label) > 0);
+    REQUIRE(MCRemadeTest::Press(ShowDeploy(), "begin"));
+    Settle();
+    REQUIRE(MCRmlDialogs::Shown());
+    CHECK_EQ(MCRmlDialogs::Dialog()->Said().Text, std::string(MCLogistics::CampaignNotSavedText));
+    CHECK(Mission()->State == MCMissionState::Logistics);
+
+    // Still in the way: asked again. Then made, and the mission plays.
+    MCRmlDialogs::Dialog()->PressMain();
+    Settle();
+    REQUIRE(MCRmlDialogs::Shown());
+    CHECK(Mission()->State == MCMissionState::Logistics);
+    std::filesystem::remove_all(before);
+    MCRmlDialogs::Dialog()->PressMain();
+    CHECK(std::filesystem::is_regular_file(before));
+
+    for (int32_t frame = 0; frame < MostFramesToLoad && Mission()->State != MCMissionState::Scenario; frame++)
+    {
+        MCTestGame::RunFrame(ToolFrameSeconds);
+    }
+
+    REQUIRE(Mission()->State == MCMissionState::Scenario);
+
+    // Won, the save after it in the way: told at the next briefing, and made there.
+    std::vector<std::filesystem::path> after;
+
+    for (const int32_t mission : {1, 2})
+    {
+        after.push_back(GamesSave(AfterFormat, mission));
+        std::filesystem::remove_all(after.back());
+        REQUIRE(std::filesystem::create_directories(after.back() / "in the way"));
+    }
+
+    while (Scenario()->StartingUp)
+    {
+        MCTestGame::RunFrame(ToolFrameSeconds);
+    }
+
+    REQUIRE(WinToResults());
+    ScenarioResult = WonResult;
+    Mission()->CloseResultsScreen();
+
+    for (int32_t frame = 0; frame < MostFramesToBriefing && !MCRmlDialogs::Shown(); frame++)
+    {
+        MCTestGame::RunFrame(ToolFrameSeconds);
+    }
+
+    REQUIRE(MCRmlDialogs::Shown());
+    CHECK_EQ(MCRmlDialogs::Dialog()->Said().Text, std::string(MCLogistics::CampaignNotSavedText));
+    CHECK_EQ(GlobalLog()->CurrentMission, 1);
+
+    for (const std::filesystem::path& blocked : after)
+    {
+        std::filesystem::remove_all(blocked);
+    }
+
+    MCRmlDialogs::Dialog()->PressMain();
+    Settle();
+    CHECK(!MCRmlDialogs::Shown());
+    CHECK_EQ(std::ranges::count_if(after, [](const std::filesystem::path& made)
+                                   { return std::filesystem::is_regular_file(made); }),
+             1);
+}
+
 /// <summary>
 /// Tool (Redux HD's fan campaigns, SPEC-campaigns.md): <c>--campaign-load &lt;save&gt;</c> lists the saves as LOAD GAME's
 /// ALL does (every campaign's), then picks that one there and presses LOAD, and prints the briefing it opens on and the

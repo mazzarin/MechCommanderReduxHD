@@ -1348,7 +1348,9 @@ auto MCLogistics::ReadCampaignShopEnd(MCCampaignReading& reading) -> int32_t
         {
             // "Operation %d Mission %d" (a printf format from the string table).
             const std::string format = LoadGameString(CurPlanet == 0 ? 0x37a : 0x386, 199);
-            SaveCampaign(MCFormatPrintf(format.c_str(), reading.OperationNumber, reading.MissionNumber));
+            const std::string name = MCFormatPrintf(format.c_str(), reading.OperationNumber, reading.MissionNumber);
+            // Port-only (Redux HD): one not made is said at the briefing, where it's tried again (TellNotSaved).
+            _NotSaved = SaveCampaign(name) != 0 ? std::optional(name) : std::nullopt;
         }
     }
 

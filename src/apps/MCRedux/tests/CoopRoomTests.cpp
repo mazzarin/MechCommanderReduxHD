@@ -13,6 +13,7 @@
 #include "lib/MCSha256.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCCoopOrders.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopRoomModel.h"
@@ -87,6 +88,7 @@ namespace
     constexpr std::string_view LoneExitPort = "29094";
     /// <summary>Port-only (the r16 review): the room of the guest's order the host's disk can't save.</summary>
     constexpr std::string_view OrderBlockedPort = "29318";
+    constexpr std::string_view HostBlockedPort = "29425";
     constexpr std::string_view ReadyBuyPort = "29411";
     constexpr std::string_view DropToldPort = "29412";
     /// <summary>The store's stock of each part in the lone host's planning tests (MCTestGame::StockStore).</summary>
@@ -831,6 +833,91 @@ TEST_CASE_ISOLATED("game: a co-op guest's order the host's disk can't save is re
     CHECK(std::ranges::any_of(GlobalLog()->Chat->Lines, [](const MCLogChat::HistoryLine& line)
                               { return line.Text == MCCoopSession::NotSavedText; }));
     MCTestGuest::UnblockCoopCopy(id);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the scan's co-op 8 and 9): what a co-op host does that its disk can't save is undone, said in
+/// the chat and done on a second try: two guests' seats swapped in the room, and the host's own buy in the planning (the
+/// host's game alone held each, the guests' seats and store as before).
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host's seat change and buy its disk can't save are undone, and can be tried again")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(HostBlockedPort, ThreeSeats);
+    MCRoomScreen& room = RoomShown();
+    const std::unique_ptr<Guest> ironside =
+        JoinAndAsk(HostBlockedPort, IronsideName, MCTestGuest::CoopSecretFor(IronsideSeat));
+    const std::unique_ptr<Guest> kestrel =
+        JoinAndAsk(HostBlockedPort, KestrelName, MCTestGuest::CoopSecretFor(KestrelSeat));
+    REQUIRE(SettleUntil([&room] { return room.Coop().Seen().CanBegin; }));
+    const std::string id = Session().Campaign.Id;
+    const uint32_t serial = Session().Campaign.Serial;
+    const std::vector<std::string> seats = room.Coop().Seen().Seats;
+    const auto told = []
+    {
+        return std::ranges::count_if(GlobalLog()->Chat->Lines, [](const MCLogChat::HistoryLine& line)
+                                     { return line.Text == MCCoopSession::NotSavedText; });
+    };
+
+    // The seats swapped: as they were, for the room and the save.
+    MCTestGuest::BlockCoopCopy(id);
+    static_cast<void>(room.Coop().PressSeat(kestrel->Id(), static_cast<int>(IronsideSeat + 1)));
+    Settle();
+    CHECK_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
+    CHECK_EQ(Session().Campaign.SeatOf(kestrel->Id()), std::optional(KestrelSeat));
+    CHECK_EQ(Session().Campaign.Serial, serial);
+    CHECK(room.Coop().Seen().Seats == seats);
+    CHECK_EQ(told(), 1);
+    MCTestGuest::UnblockCoopCopy(id);
+    REQUIRE(room.Coop().PressSeat(kestrel->Id(), static_cast<int>(IronsideSeat + 1)));
+    Settle();
+    CHECK_EQ(Session().Campaign.SeatOf(kestrel->Id()), std::optional(IronsideSeat));
+    CHECK_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(KestrelSeat));
+
+    // The host's buy: its points and the store as they were, then bought.
+    REQUIRE(SettleUntil([&room] { return room.Coop().Seen().CanBegin; }));
+    room.PressBegin();
+    REQUIRE(SettleUntil([] { return MCCampaignMenu::Shown() && !MCScreenChange::Running(); }));
+    REQUIRE(Session().OwnSeatIn.has_value());
+    const int32_t points = ResourcePoints;
+    const std::vector<std::shared_ptr<MCLogInventoryItem>>& parts = GlobalLog()->PurchaseComponents->Items;
+    const auto part = std::ranges::find_if(parts,
+                                           [points](const std::shared_ptr<MCLogInventoryItem>& item)
+                                           {
+                                               return MCStore::Lists(*item) && item->Count > 0 &&
+                                                      MasterComponentList[item->MasterID].ResourcePoints <= points;
+                                           });
+    REQUIRE(part != parts.end());
+    const uint8_t masterID = (*part)->MasterID;
+    const int32_t stocked = (*part)->Count;
+    const auto inStore = [masterID]
+    {
+        const MCInventoryList& store = *GlobalLog()->PurchaseComponents;
+        return store.GetItemInfo(store.GetIndexFromMasterID(masterID))->Count;
+    };
+
+    const uint32_t planned = Session().Campaign.Serial;
+    const auto saidBefore = told();
+    MCTestGuest::BlockCoopCopy(id);
+    static_cast<void>(MCCoopOrders::BuyParts(masterID, 1));
+    Settle();
+    CHECK_EQ(ResourcePoints, points);
+    CHECK_EQ(inStore(), stocked);
+    CHECK_EQ(Session().Campaign.Serial, planned);
+    CHECK_EQ(told(), saidBefore + 1);
+    MCTestGuest::UnblockCoopCopy(id);
+    static_cast<void>(MCCoopOrders::BuyParts(masterID, 1));
+    Settle();
+    CHECK(ResourcePoints < points);
+    CHECK_EQ(inStore(), stocked - 1);
+    CHECK(MCSerialBefore(planned, Session().Campaign.Serial));
 }
 
 /// <summary>

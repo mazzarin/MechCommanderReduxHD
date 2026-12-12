@@ -746,6 +746,8 @@ bool MCCoopSession::SeatPlayer(uint32_t player, size_t seat)
     const auto guest = session._Guests.find(player);
     const bool sitting = session.Campaign.SeatOf(player).has_value();
 
+    const std::vector<MCSeated> before = session.SeatedNow();
+
     // One seated moves (whoever had the seat taking theirs); one waiting sits by the key it asked with.
     const bool seated = sitting ? session.Campaign.MoveSeat(player, seat)
                         : guest != session._Guests.end()
@@ -764,16 +766,13 @@ bool MCCoopSession::SeatPlayer(uint32_t player, size_t seat)
     SDL_Log("Co-op: the host seated player %u in seat %zu of campaign %s", player, seat, session.Campaign.Id.c_str());
 
     // A new campaign before its first planning: dealt again among its seats.
-    if (session._Fresh && session.Campaign.Seats.size() > seats && !session.Deal())
+    if ((session._Fresh && session.Campaign.Seats.size() > seats && !session.Deal()) || !session.Commit())
     {
+        session.UndoSeating(before);
         return false;
     }
 
-    if (session.Commit())
-    {
-        session.Share();
-    }
-
+    session.Share();
     return true;
 }
 
@@ -1152,6 +1151,7 @@ void MCCoopSession::TakeSeatAsk(uint32_t from, const MCCoopSeatAsk& ask)
     }
 
     const size_t seats = session.Campaign.Seats.size();
+    const std::vector<MCSeated> before = session.SeatedNow();
     const std::optional<size_t> seat = session.Campaign.Seat(guest.Key, ask.Name, from);
 
     if (!seat.has_value())
@@ -1166,15 +1166,52 @@ void MCCoopSession::TakeSeatAsk(uint32_t from, const MCCoopSeatAsk& ask)
             session.Campaign.Id.c_str());
 
     // A new campaign before its first planning: dealt again among its seats.
-    if (session._Fresh && session.Campaign.Seats.size() > seats && !session.Deal())
+    if ((session._Fresh && session.Campaign.Seats.size() > seats && !session.Deal()) || !session.Commit())
     {
+        // It waits, not in a seat, as a newcomer: the host's to seat (SeatPlayer), the save tried again.
+        session.UndoSeating(before);
+        session.SendTable();
+        CheckRoom();
         return;
     }
 
-    if (session.Commit())
+    session.Share();
+}
+
+std::vector<MCCoopSession::MCSeated> MCCoopSession::SeatedNow() const
+{
+    std::vector<MCSeated> seated;
+
+    for (const MCCoopSeat& seat : Campaign.Seats)
     {
-        session.Share();
+        if (seat.Present)
+        {
+            seated.push_back({.Key = seat.Key, .Player = seat.Player});
+        }
     }
+
+    return seated;
+}
+
+void MCCoopSession::UndoSeating(const std::vector<MCSeated>& seated)
+{
+    std::expected<MCCoopCampaign, std::string> saved = MCCoopCampaign::FromImage(_Save);
+
+    if (!saved.has_value() || !TakeCampaign(std::move(*saved), _Save))
+    {
+        SDL_Log("Co-op: campaign %s's seats weren't put back as last saved", Campaign.Id.c_str());
+        return;
+    }
+
+    for (MCCoopSeat& seat : Campaign.Seats)
+    {
+        const auto was = std::ranges::find(seated, seat.Key, &MCSeated::Key);
+        seat.Present = was != seated.end();
+        seat.Player = was != seated.end() ? was->Player : 0;
+    }
+
+    SDL_Log("Co-op: campaign %s's seats put back as last saved (serial %u)", Campaign.Id.c_str(), Campaign.Serial);
+    TellNotSaved();
 }
 
 bool MCCoopSession::Deal()
@@ -1747,13 +1784,26 @@ void MCCoopSession::SeatChanged(size_t seat)
     }
 
     // The campaign saved again (a newer serial, kept), the seat's image taken from it, and sent.
-    if (!Commit() || seat >= SeatImages.size())
+    const bool saved = Commit();
+
+    if (seat >= SeatImages.size())
     {
-        SDL_Log("Co-op: campaign %s wasn't saved after a change of seat %zu", Campaign.Id.c_str(), seat);
+        SDL_Log("Co-op: campaign %s has no image of seat %zu after its change", Campaign.Id.c_str(), seat);
         return;
     }
 
-    SendSeatState(seat, 0, MCCoopAnswer::None);
+    if (saved)
+    {
+        SendSeatState(seat, 0, MCCoopAnswer::None);
+    }
+    else
+    {
+        // Not saved, so not sent: the change is undone, the seat and the store read back from its image before it (below),
+        // as the guests hold them.
+        SDL_Log("Co-op: campaign %s wasn't saved after a change of seat %zu: the change is undone", Campaign.Id.c_str(),
+                seat);
+        TellNotSaved();
+    }
 
     // The seat held as its image reads, as the guests take it: what a save doesn't keep (a 'Mech's base price, read
     // back as the price it was saved at; the order of the force's lists, which the drop names its units by) is then

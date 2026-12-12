@@ -485,6 +485,19 @@ private:
     void TakeSaveTaken(uint32_t from, std::string_view serial);
     /// <summary>The host: a save its disk didn't take (Commit), not yet said, said in the chat (<see cref="NotSavedText"/>).</summary>
     void TellNotSaved();
+    /// <summary>A player in a seat: the seat's key, and who sits in it.</summary>
+    struct MCSeated
+    {
+        std::string Key;
+        uint32_t Player = 0;
+    };
+
+    std::vector<MCSeated> SeatedNow() const;
+    /// <summary>
+    /// The host: a seating its disk didn't take undone: the campaign as last saved, which every guest holds, with
+    /// <paramref name="seated"/> in their seats as before it, and the player told (<see cref="TellNotSaved"/>).
+    /// </summary>
+    void UndoSeating(const std::vector<MCSeated>& seated);
     /// <summary>The host: the seat table to everyone, the save to every guest seated that holds another, the room's start checked.</summary>
     void Share();
     /// <summary>The host: a new campaign dealt again among its seats, its id and serial kept. Whether it read.</summary>

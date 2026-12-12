@@ -385,6 +385,21 @@ public:
 
     /// <summary>Saves the campaign as <paramref name="fileName"/>.</summary>
     static int32_t SaveCampaign(std::string_view fileName);
+    /// <summary>
+    /// Port-only (Redux HD): what the game's own saves say when the disk doesn't take them, as 1998's went by in
+    /// silence (the campaign then a mission back on the next LOAD GAME), and their answers.
+    /// </summary>
+    static constexpr std::string_view CampaignNotSavedText = "Couldn't save the campaign.";
+    static constexpr std::string_view SaveAgainWord = "Try again";
+    static constexpr std::string_view LaunchUnsavedWord = "Launch anyway";
+    static constexpr std::string_view GoOnUnsavedWord = "Continue";
+    /// <summary>
+    /// Port-only (Redux HD): the campaign's save before its mission made (a solo mission's none), then
+    /// <paramref name="launch"/>; one the disk doesn't take asks first: again, or launched all the same.
+    /// </summary>
+    void SaveThenLaunch(const std::function<void()>& launch);
+    /// <summary>Port-only (Redux HD): the save after a won mission, not made, asked about once the briefing is up.</summary>
+    void TellNotSaved();
 
     /// <summary>What a campaign's load reads (<see cref="LoadCampaign"/>).</summary>
     enum class MCCampaignLoad : uint8_t
@@ -442,6 +457,22 @@ public:
     /// (the r16 review): 0, or WRITE_ERR when a co-op start file's profile wasn't written (the file still whole).
     /// </summary>
     int32_t PrepareScenario(std::string_view scenarioName, std::string_view startFile);
+    /// <summary>The name of the save before the mission ("Operation 1 Mission 2").</summary>
+    std::string BeforeMissionName() const;
+    /// <summary>
+    /// Port-only (Redux HD): the campaign saved as <paramref name="name"/>, then <paramref name="then"/> (if any); one
+    /// not made is asked about (<see cref="AskToSaveAgain"/>).
+    /// </summary>
+    static void SaveOrAsk(const std::string& name, std::string_view goOn, const std::function<void()>& then);
+    /// <summary>
+    /// Port-only (Redux HD): says the save <paramref name="name"/> wasn't made: tried again, or (<paramref name="goOn"/>'s
+    /// answer) on without it to <paramref name="then"/>.
+    /// </summary>
+    static void AskToSaveAgain(const std::string& name, std::string_view goOn, const std::function<void()>& then);
+    /// <summary>Port-only: the mission whose save before it SaveThenLaunch saw to; none once loaded.</summary>
+    std::optional<int32_t> _SavedMission;
+    /// <summary>Port-only: the save after a won mission not made, still to be told (<see cref="TellNotSaved"/>).</summary>
+    std::optional<std::string> _NotSaved;
 
     /// <summary>Gives mech <paramref name="mechIndex"/> pilot <paramref name="pilotIndex"/> (a negative one takes it off).</summary>
     void SetPilot(int32_t mechIndex, int32_t pilotIndex) const;
