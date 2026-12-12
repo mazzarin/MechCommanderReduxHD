@@ -33,6 +33,7 @@
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
 #include "linkup/MCFidpGroup.h"
+#include "linkup/MCFidpMessage.h"
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignClassic.h"
@@ -1816,8 +1817,9 @@ namespace
     constexpr std::string_view CoopTogetherPort = "29176";
     /// <summary>Port-only (the r16 review): the test of a won mission whose save the host's disk doesn't take.</summary>
     constexpr std::string_view CoopSaveBlockedPort = "29317";
-    /// <summary>Port-only (the r16 review): the test of a guest whose start file's profiles aren't written.</summary>
+    /// <summary>Port-only (the r16 review): the tests of a guest whose start file's profiles aren't written, and one whose save is dropped.</summary>
     constexpr std::string_view CoopProfileBlockedPort = "29319";
+    constexpr std::string_view CoopSaveDroppedPort = "29320";
     constexpr std::string_view CoopHostName = "BOB";
     constexpr std::string_view CoopGuestName = "ANN";
     constexpr std::string_view CoopGameName = "Co-op";
@@ -2286,13 +2288,15 @@ namespace
         SaveBlocked,
         /// <summary>Port-only (the r16 review): the start, the guest's disk not taking its start file's profiles.</summary>
         ProfileBlocked,
+        /// <summary>Port-only (the r16 review): the guest seated, the host's save to it dropped; the planning begun.</summary>
+        SaveDropped,
     };
 
-    constexpr std::array<std::string_view, 22> CoopPlayNames{
-        "load",       "scripted",     "lossy",        "seats",          "orders",      "newer",
-        "fielded",    "campaign",     "host-drop",    "resend",         "destruction", "revive",
-        "difficulty", "screens",      "big-save",     "beside",         "digest-hit",  "pilots",
-        "together",   "classic-load", "save-blocked", "profile-blocked"};
+    constexpr std::array<std::string_view, 23> CoopPlayNames{
+        "load",       "scripted",     "lossy",        "seats",           "orders",      "newer",
+        "fielded",    "campaign",     "host-drop",    "resend",          "destruction", "revive",
+        "difficulty", "screens",      "big-save",     "beside",          "digest-hit",  "pilots",
+        "together",   "classic-load", "save-blocked", "profile-blocked", "save-dropped"};
 
     std::string_view NameOf(MCCoopPlay play)
     {
@@ -3578,6 +3582,36 @@ namespace
                                       (MultiPlayer()->InMission && Scenario() != nullptr && !Scenario()->StartingUp);
                            });
         SayLeftOr(folder, "played");
+        MCTwoGames::PlayTo("the host's test's end", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
+    }
+
+    /// <summary>
+    /// The guest's part of the save-dropped test: the host's co-op save dropped as it comes (as one that doesn't read
+    /// is), it joins and asks for its seat from the host's table; once the host begins planning it leaves the match,
+    /// saying so, rather than plan with the match store's company.
+    /// </summary>
+    void PlaySaveDroppedAsGuest(const std::filesystem::path& folder, std::string_view port)
+    {
+        MCSessionManager& manager = *MultiPlayer()->SessionManager;
+        manager.ApplicationCallback = [taken = manager.ApplicationCallback](MCFidpMessage& message)
+        {
+            if (static_cast<MCMPMessageType>(message.Type()) != MCMPMessageType::CoopSave)
+            {
+                taken(message);
+            }
+        };
+
+        MCTestGuest::JoinFromLan(port, CoopGuestName);
+        MCTwoGames::PlayTo("the host's seats",
+                           []
+                           {
+                               const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
+                               return session.has_value() && !session->get().Table().CampaignId.empty();
+                           });
+        CHECK(CoopSessionHeld().Campaign.Id.empty());
+        MCTwoGames::PlayTo("the match left or its briefing",
+                           [] { return OutOfTheSession() || MCCampaignMenu::Shown(); });
+        SayLeftOr(folder, "planned");
         MCTwoGames::PlayTo("the host's test's end", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
     }
 
@@ -5771,6 +5805,12 @@ namespace
             GameDifficulty = CoopGuestDifficulty;
         }
 
+        if (play == MCCoopPlay::SaveDropped)
+        {
+            PlaySaveDroppedAsGuest(folder, port);
+            return;
+        }
+
         MCTestGuest::JoinFromLan(port, CoopGuestName);
         MCTwoGames::PlayTo("the host's campaign", HoldsHostsCampaign);
         SayBytes(folder / CoopGuestSaveFile, CoopSaveMade());
@@ -6171,6 +6211,19 @@ namespace
         CHECK_EQ(session.Campaign.SeatOf(guest), std::optional<size_t>(1));
         CHECK_EQ(session.Campaign.Seats[0].Name, std::string(CoopHostName));
         CHECK_EQ(session.Campaign.Seats[1].Name, std::string(CoopGuestName));
+
+        // Port-only (the r16 review): the guest without the host's save leaves once the planning begins.
+        if (play == MCCoopPlay::SaveDropped)
+        {
+            const MCGuiHandle<MCRoomScreen> screen = RoomScreen();
+            REQUIRE(screen);
+            MCTwoGames::PlayTo("BEGIN PLANNING", [&screen] { return screen->Seen().CanBegin; });
+            screen->PressBegin();
+            CheckGuestLeft(folder.Path(), ann);
+            ended.Say();
+            CHECK(ann.Passed());
+            return;
+        }
 
         // Both games hold the same save: the guest's made from the seats it holds is the host's, byte for byte.
         const std::filesystem::path guestSave = folder.Path() / CoopGuestSaveFile;
@@ -6664,6 +6717,16 @@ TEST_CASE_ISOLATED("game: co-op campaign: two games play 1-1 then 1-2, the resul
 TEST_CASE_ISOLATED("game: co-op campaign: a guest whose start file can't be written leaves the match")
 {
     PlayCoop(CoopProfileBlockedPort, MCCoopPlay::ProfileBlocked);
+}
+
+/// <summary>
+/// Port-only (the r16 review): a co-op guest seated in a new campaign whose host's save never reaches it (dropped, as one
+/// that doesn't read is) leaves the match once the host begins planning (red before: it planned and would play with the
+/// match store's company, not its seat's).
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op campaign: a guest without the host's save leaves when the planning begins")
+{
+    PlayCoop(CoopSaveDroppedPort, MCCoopPlay::SaveDropped);
 }
 
 /// <summary>

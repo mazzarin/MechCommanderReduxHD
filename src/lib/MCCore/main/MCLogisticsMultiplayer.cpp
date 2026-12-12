@@ -1021,6 +1021,17 @@ auto MCLogistics::LoadMatchMission(std::string_view mission) -> bool
         return false;
     }
 
+    // Port-only (the r16 review): a co-op room's guest without the host's save of its campaign leaves rather than plan
+    // and play with the match store's company.
+    if (MCCoopSession::Unheld())
+    {
+        SDL_Log(
+            "MCLogistics: co-op mission %.*s refused: this game doesn't hold the host's save of the room's campaign",
+            static_cast<int>(mission.size()), mission.data());
+        MpMissionName.clear();
+        return false;
+    }
+
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op campaign's planning is this
     // game's seat's: its company, the campaign's shop and points, not the match store's.
     if (MCCoopSession::Playing() && !MCCoopSession::PutOwnSeatIn())

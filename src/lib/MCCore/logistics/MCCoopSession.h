@@ -184,6 +184,13 @@ public:
     /// <summary>Whether this game plays a co-op campaign now: a co-op room's (MCCoopIds::Played) whose campaign it holds.</summary>
     static bool Playing();
 
+    /// <summary>
+    /// Port-only (the r16 review): whether this game, a guest in a co-op room, was told the room's campaign (its seat
+    /// table) but doesn't hold the host's save of it (none came, or one was dropped: another campaign's, one that didn't
+    /// read, a piece out of order), so it would plan and play with a company that isn't its seat's.
+    /// </summary>
+    static bool Unheld();
+
     // ---- The host's ----
 
     /// <summary>

@@ -430,6 +430,27 @@ bool MCCoopSession::Playing()
     return session.has_value() && !session->get().Campaign.Id.empty() && MCCoopIds::Played();
 }
 
+bool MCCoopSession::Unheld()
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!MCCoopIds::Played() || !current.has_value() || current->get().Hosting)
+    {
+        return false;
+    }
+
+    const MCCoopSession& session = *current;
+
+    if (session._Table.CampaignId.empty())
+    {
+        return false;
+    }
+
+    // (An older serial with a seat's state still waiting is the host's, not yet taken: TakeHeldSeatStates.)
+    const bool behind = session.Campaign.Serial != session._Table.Serial && !session._HeldSeatState.has_value();
+    return session.Campaign.Id != session._Table.CampaignId || session.SeatImages.empty() || behind;
+}
+
 MCOptionalRef<MCCoopSession> MCCoopSession::Make(bool hosting)
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
