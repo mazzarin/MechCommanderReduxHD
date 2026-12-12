@@ -975,6 +975,74 @@ namespace
     }
 }
 
+namespace
+{
+    /// <summary>The slide between pages over, settled (release 12's held the frame till it was).</summary>
+    void SettleSlid()
+    {
+        Settle();
+        RunFramesFor(MostSlideWaitMs, [] { return !Sliding(); });
+        REQUIRE(!Sliding());
+    }
+
+    /// <summary>
+    /// A lone co-op host's planning under CLASSIC (its kept campaign's room, BEGIN PLANNING), a part taken out of the
+    /// force's first 'Mech to the spares (sent and its seat read back at once, as another seat's change reads it), then the
+    /// 'MECH BAY shown: the page picks the force's first 'Mech as it shows. Hands the session.
+    /// </summary>
+    MCCoopSession& CoopHostOnClassicMechBay(std::optional<MCTestGame::PinnedSaves>& saves)
+    {
+        MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+        REQUIRE(MCTestGame::StartLogistics([&saves] { saves.emplace(); }));
+        const std::string kept =
+            MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, ClassicCoopSeats, ClassicCoopMission);
+        MCTestGuest::OpenLan();
+        MCTestGuest::HostFromLan(ClassicCoopAddress, ClassicCoopSeats[0], ClassicCoopGame, ClassicCoopPlayers);
+        REQUIRE(SettleUntil(MCTestGuest::InRoom));
+        REQUIRE(MCCoopSession::HostInRoom(MCSaves::StartFileOf(MCSaves::MCCampaign::Original), kept));
+        REQUIRE(RoomScreenShown());
+        MCRoomScreen& room = *RoomScreen();
+        REQUIRE(SettleUntil([&room] { return room.Coop().Seen().CanBegin; }));
+        room.PressBegin();
+        REQUIRE(SettleUntil([] { return MCCampaignMenu::Shown() && !MCScreenChange::Running(); }));
+        const MCOptionalRef<MCCoopSession> current = MCCoopSession::Current();
+        REQUIRE(current.has_value());
+
+        // The part fits that 'Mech again, the page's pick, so its row isn't greyed.
+        REQUIRE(!GlobalLog()->ForceMechList->Mechs.empty());
+        const std::vector<MCMechBay::MCFittedCopy> fitted =
+            MCMechBay::FittedCopies(*GlobalLog()->ForceMechList->Mechs.front());
+        REQUIRE(!fitted.empty());
+        REQUIRE(MCCoopOrders::TakeOutPart(MCCoopBayList::Force, 0, fitted.front().Item->MasterID,
+                                          static_cast<uint8_t>(fitted.front().Copy->ItemNum)) ==
+                std::optional(MCCoopAnswer::Done));
+        REQUIRE(MCCampaignMenu::Screen()->get().Classic().has_value());
+        ShowPage(MCCampaignScreen::MCTab::MechBay);
+        SettleSlid();
+        return *current;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the release 16 review's tests): a co-op host's CLASSIC 'MECH BAY shown on the frame its seat is
+/// read back (a change of its own just sent) keeps the force's first 'Mech it picks as it shows. It lost the pick, every
+/// spare row then greyed.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host's CLASSIC 'MECH BAY keeps its pick when the seat is read back as it shows")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    CoopHostOnClassicMechBay(saves);
+    const MCOptionalRef<MCCampaignClassic> classic = MCCampaignMenu::Screen()->get().Classic();
+    REQUIRE(classic.has_value());
+    CHECK(classic->get().MechBay().PickedMech() == GlobalLog()->ForceMechList->Mechs.front());
+}
+
 /// <summary>
 /// Port-only (Redux HD; the release 16 review): a co-op host's spare carried on CLASSIC's 'MECH BAY (picked up off its
 /// INVENTORY row) while another seat changes (another player's purchase answered) goes back to its row as the page lets
@@ -988,55 +1056,12 @@ TEST_CASE_ISOLATED("game: a co-op host's spare carried on CLASSIC's 'MECH BAY is
         return;
     }
 
-    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
     const MCTestGame::KeepPrefs keptPrefs;
     std::optional<MCTestGame::PinnedSaves> saves;
-    REQUIRE(MCTestGame::StartLogistics([&saves] { saves.emplace(); }));
-
-    // A lone co-op host's planning: its kept campaign's room, BEGIN PLANNING.
-    const std::string kept =
-        MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, ClassicCoopSeats, ClassicCoopMission);
-    MCTestGuest::OpenLan();
-    MCTestGuest::HostFromLan(ClassicCoopAddress, ClassicCoopSeats[0], ClassicCoopGame, ClassicCoopPlayers);
-    REQUIRE(SettleUntil(MCTestGuest::InRoom));
-    REQUIRE(MCCoopSession::HostInRoom(MCSaves::StartFileOf(MCSaves::MCCampaign::Original), kept));
-    REQUIRE(RoomScreenShown());
-    MCRoomScreen& room = *RoomScreen();
-    REQUIRE(SettleUntil([&room] { return room.Coop().Seen().CanBegin; }));
-    room.PressBegin();
-    REQUIRE(SettleUntil([] { return MCCampaignMenu::Shown() && !MCScreenChange::Running(); }));
-    const MCOptionalRef<MCCoopSession> current = MCCoopSession::Current();
-    REQUIRE(current.has_value());
-    MCCoopSession& session = *current;
+    MCCoopSession& session = CoopHostOnClassicMechBay(saves);
     const std::optional<size_t> own = session.OwnSeatIn;
     REQUIRE(own.has_value());
-
-    const auto settle = []
-    {
-        Settle();
-        // The slide between pages over (release 12's held the frame till it was).
-        RunFramesFor(MostSlideWaitMs, [] { return !Sliding(); });
-        REQUIRE(!Sliding());
-    };
-
-    // A part out of the force's first 'Mech to the spares (sent at once): it fits that 'Mech again, the page's pick,
-    // so its row isn't greyed. The 'MECH BAY's INVENTORY on the spares.
-    REQUIRE(!GlobalLog()->ForceMechList->Mechs.empty());
-    const std::vector<MCMechBay::MCFittedCopy> fitted =
-        MCMechBay::FittedCopies(*GlobalLog()->ForceMechList->Mechs.front());
-    REQUIRE(!fitted.empty());
-    REQUIRE(MCCoopOrders::TakeOutPart(MCCoopBayList::Force, 0, fitted.front().Item->MasterID,
-                                      static_cast<uint8_t>(fitted.front().Copy->ItemNum)) ==
-            std::optional(MCCoopAnswer::Done));
-    // Its seat sent and read back before the page is shown (the page picks the force's first 'Mech as it shows).
-    settle();
-
-    REQUIRE(MCCampaignMenu::Screen()->get().Classic().has_value());
-    ShowPage(MCCampaignScreen::MCTab::MechBay);
-    settle();
-    // The force's first 'Mech picked (release 12's test's "select first").
-    StageClick(ForceFirstRowX, ForceFirstRowY);
-    settle();
+    const auto settle = [] { SettleSlid(); };
     ShowInventory(MCClassicInventory::MCTab::Components);
     settle();
     const int32_t spares = SparesIn(*GlobalLog()->ComponentInventory);

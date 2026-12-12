@@ -38,6 +38,8 @@ public:
     void OnHide();
     /// <summary>Release 12's SetUp*Inv(true, true) alone: a test's step.</summary>
     void ShowInventory(MCTab tab);
+    /// <summary>The 'Mech picked (none: a vehicle or nothing): a test's look.</summary>
+    std::shared_ptr<MCLogMech> PickedMech() const { return SelectedMech(); }
     /// <summary>
     /// Port-only: the page on tab <paramref name="tab"/> as a press of it shows it, its lists from the top, the
     /// logistics' tab left as it is: a copy's (what the page would show, its lists' sizes made ahead).
@@ -146,6 +148,8 @@ private:
     /// <summary>Release 12's SelectMech: the 'Mech picked (none: no unit), the pilots' or components' list set up again.</summary>
     void Select(const std::shared_ptr<MCLogMech>& mech);
     void Select(const std::shared_ptr<MCLogVehicle>& vehicle);
+    /// <summary>The key of the unit just picked (<paramref name="unit"/>; none: nothing), to find it again (CatchUp).</summary>
+    void PickedNow(const std::shared_ptr<const MCLogPart>& unit);
     /// <summary>The pilots' or components' list set up again for a new pick (their greyed rows).</summary>
     void RefreshForPick();
     MCRowState& RowOf(const std::shared_ptr<MCLogMech>& mech);

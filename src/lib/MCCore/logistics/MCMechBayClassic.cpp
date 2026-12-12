@@ -155,6 +155,7 @@ void MCMechBayClassic::Select(const std::shared_ptr<MCLogMech>& mech)
 {
     _SelectedMech = mech;
     _SelectedVehicle.reset();
+    PickedNow(mech);
     RefreshForPick();
 }
 
@@ -162,7 +163,16 @@ void MCMechBayClassic::Select(const std::shared_ptr<MCLogVehicle>& vehicle)
 {
     _SelectedVehicle = vehicle;
     _SelectedMech.reset();
+    PickedNow(vehicle);
     RefreshForPick();
+}
+
+void MCMechBayClassic::PickedNow(const std::shared_ptr<const MCLogPart>& unit)
+{
+    // Port-only (Redux HD; co-op): the pick's key is taken as it's made, not only on a frame with the lists as they were:
+    // a seat read back before the page's first frame (it picks the force's first 'Mech as it shows) found no key and lost
+    // the pick, every spare row then greyed.
+    _PickedKey = unit != nullptr ? MCPlanningActions::KeyOf(*unit) : std::nullopt;
 }
 
 void MCMechBayClassic::RefreshForPick()
