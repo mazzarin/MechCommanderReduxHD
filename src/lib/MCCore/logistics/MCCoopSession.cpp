@@ -1415,13 +1415,19 @@ void MCCoopSession::TakeOrder(uint32_t from, const MCCoopOrder& order)
 
         // The campaign saved again (a newer serial, kept), the seat's image taken from it, and the seat held as its
         // image reads, as the guest takes it: what a save doesn't keep (a 'Mech's base price, read back as the price it
-        // was saved at) is then the same on both games.
-        if (answer == MCCoopAnswer::Done && !session.Commit())
+        // was saved at) is then the same on both games. Port-only (the r16 review): a save not kept (a full disk)
+        // refuses the order, the seat read back from the image before it (the order undone), as the guest holds it.
+        const bool applied = answer == MCCoopAnswer::Done;
+
+        if (applied && !session.Commit())
         {
-            SDL_Log("Co-op: campaign %s wasn't saved after player %u's order %u (seat %zu)",
+            SDL_Log("Co-op: campaign %s wasn't saved after player %u's order %u (seat %zu): the order is undone",
                     session.Campaign.Id.c_str(), from, order.Number, *seat);
+            answer = MCCoopAnswer::Refused;
+            session.TellNotSaved();
         }
-        else if (answer == MCCoopAnswer::Done)
+
+        if (applied)
         {
             session.ReadSeatBack(*seat, MCArrivals::Anew);
             KeepArrivals(std::move(before), session.Campaign.Seats[*seat].Company);
