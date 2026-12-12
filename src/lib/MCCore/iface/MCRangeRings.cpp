@@ -1,5 +1,7 @@
 #include "stdafx.h"
 #include "iface/MCRangeRings.h"
+#include "ai/MCMoveSystem.h"
+#include "ai/MCScenarioMap.h"
 #include "camera/MCCamera.h"
 #include "camera/MCViewWindow.h"
 #include "engine/MCElement.h"
@@ -58,6 +60,13 @@ namespace
     /// <summary>Halvings of a ring's step that find where it crosses another's edge.</summary>
     constexpr int32_t EdgeHalvings = 6;
 
+    /// <summary>
+    /// How far beyond another ring's edge (world units) this one must lie before the two are taken as apart, or inside
+    /// it before this one is taken as covered whole: well past the float rounding of a point on a ring's edge, so a ring
+    /// left out could never have covered a point.
+    /// </summary>
+    constexpr float RingSlack = 1.0f;
+
     /// <summary>A ring of one of the selected units, on the ground round it.</summary>
     struct MCGroundRing
     {
@@ -66,6 +75,13 @@ namespace
         float Radius = 0.0f;
     };
 
+    /// <summary>Whether <paramref name="a"/> and <paramref name="b"/> are the same ring, exactly.</summary>
+    bool SameRing(const MCGroundRing& a, const MCGroundRing& b)
+    {
+        return a.Centre.X == b.Centre.X && a.Centre.Y == b.Centre.Y && a.Centre.Z == b.Centre.Z && a.Band == b.Band &&
+               a.Radius == b.Radius;
+    }
+
     /// <summary>A line from one point to the next on the world's picture.</summary>
     struct MCRingSegment
     {
@@ -73,35 +89,128 @@ namespace
         MCVector2D To;
     };
 
-    /// <summary>Rings' lines on the world's picture, in one colour.</summary>
+    /// <summary>
+    /// A ring's lines in its band's colour, placed by the terrain's projection (MCTerrain::ProjectTerrain) before the
+    /// camera's place is taken off: the same however the view scrolls.
+    /// </summary>
+    struct MCRingPath
+    {
+        uint8_t Color = 0;
+        std::vector<MCRingSegment> Segments;
+    };
+
+    using MCRingPaths = std::vector<MCRingPath>;
+
+    /// <summary>
+    /// Everything the rings' lines are worked out from: the selection's rings, the world's picture's scale on the
+    /// screen (how many points a ring has), the camera's angle, the terrain's projection and the map under them (each
+    /// point's height). While all are the same the lines are too, and a frame draws the ones worked out before.
+    /// </summary>
+    /// <remarks>
+    /// A bridge or wall knocked down under a ring's edge changes the ground's height there without changing these: the
+    /// ring follows it once anything here changes (a unit moves, the zoom, RANGE RINGS let go and held again).
+    /// </remarks>
+    struct MCRingInputs
+    {
+        std::vector<MCGroundRing> Rings;
+        float Scale = 0.0f;
+        float CosAngle = 0.0f;
+        float SinAngle = 0.0f;
+        float ProjectionCos = 0.0f;
+        float ProjectionSin = 0.0f;
+        MCVector2D TopLeft2d;
+        MCVector3D TopLeft3d;
+        const MCScenarioMap* Map = nullptr;
+        const MCMapTile* Tiles = nullptr;
+    };
+
+    /// <summary>Whether <paramref name="a"/> and <paramref name="b"/> give the same lines.</summary>
+    bool SameInputs(const MCRingInputs& a, const MCRingInputs& b)
+    {
+        return a.Scale == b.Scale && a.CosAngle == b.CosAngle && a.SinAngle == b.SinAngle &&
+               a.ProjectionCos == b.ProjectionCos && a.ProjectionSin == b.ProjectionSin &&
+               a.TopLeft2d.X == b.TopLeft2d.X && a.TopLeft2d.Y == b.TopLeft2d.Y && a.TopLeft3d.X == b.TopLeft3d.X &&
+               a.TopLeft3d.Y == b.TopLeft3d.Y && a.TopLeft3d.Z == b.TopLeft3d.Z && a.Map == b.Map &&
+               a.Tiles == b.Tiles && std::ranges::equal(a.Rings, b.Rings, SameRing);
+    }
+
+    /// <summary>Working space for a ring's lines, kept from one ring and frame to the next.</summary>
+    struct MCRingWork
+    {
+        /// <summary>The other rings of its band that reach it (indices into the rings).</summary>
+        std::vector<size_t> Others;
+        /// <summary>Each point's side: outside every other ring (1) or inside one (0); the last the first's.</summary>
+        std::vector<uint8_t> PointOutside;
+        /// <summary>Each point's place on the terrain's projection, once worked out (PointMade 1).</summary>
+        std::vector<MCVector2D> Points;
+        std::vector<uint8_t> PointMade;
+    };
+
+    /// <summary>
+    /// The lines the frames draw while the rings show, and what they were worked out from. A frame's element shares
+    /// them; they're worked out again in place when no element holds them any more, else afresh.
+    /// </summary>
+    struct MCRingCache
+    {
+        bool Valid = false;
+        MCRingInputs Inputs;
+        std::shared_ptr<MCRingPaths> Paths;
+        MCRingWork Work;
+        /// <summary>The frame's inputs, gathered into a kept buffer before they're compared.</summary>
+        MCRingInputs Now;
+        uint64_t Rebuilds = 0;
+    };
+
+    MCRingCache& Cache()
+    {
+        static MCRingCache cache;
+        return cache;
+    }
+
+    /// <summary>
+    /// <paramref name="projected"/>, a point on the terrain's projection, on the camera's picture: as MCCamera::Project
+    /// places it, the camera's <paramref name="screenUL"/> taken off and half the view, <paramref name="half"/>, added.
+    /// </summary>
+    MCVector2D OnPicture(const MCVector2D& projected, const MCVector2D& screenUL, const MCVector2D& half)
+    {
+        return MCVector2D((projected.X - screenUL.X) + half.X, (projected.Y - screenUL.Y) + half.Y);
+    }
+
+    /// <summary>Rings' lines on the world's picture, each ring in its band's colour.</summary>
     class MCRingElement : public MCElement
     {
     public:
-        MCRingElement(std::vector<MCRingSegment> segments, uint8_t color, float width)
-            : MCElement(RingDepth), _Segments(std::move(segments)), _Color(color), _Width(width)
+        MCRingElement(std::shared_ptr<const MCRingPaths> paths, MCVector2D screenUL, MCVector2D half, float width)
+            : MCElement(RingDepth), _Paths(std::move(paths)), _ScreenUL(screenUL), _Half(half), _Width(width)
         {
         }
 
         void Draw() override
         {
-            for (const MCRingSegment& segment : _Segments)
+            for (const MCRingPath& path : *_Paths)
             {
-                const auto x0 = static_cast<int32_t>(std::lround(segment.From.X));
-                const auto y0 = static_cast<int32_t>(std::lround(segment.From.Y));
-                const auto x1 = static_cast<int32_t>(std::lround(segment.To.X));
-                const auto y1 = static_cast<int32_t>(std::lround(segment.To.Y));
-
-                // Points closer than a pixel: the next line carries on from this one.
-                if (x0 != x1 || y0 != y1)
+                for (const MCRingSegment& segment : path.Segments)
                 {
-                    VfxLineDrawWide(*GlobalPane, x0, y0, x1, y1, _Color, _Width);
+                    const MCVector2D from = OnPicture(segment.From, _ScreenUL, _Half);
+                    const MCVector2D to = OnPicture(segment.To, _ScreenUL, _Half);
+                    const auto x0 = static_cast<int32_t>(std::lround(from.X));
+                    const auto y0 = static_cast<int32_t>(std::lround(from.Y));
+                    const auto x1 = static_cast<int32_t>(std::lround(to.X));
+                    const auto y1 = static_cast<int32_t>(std::lround(to.Y));
+
+                    // Points closer than a pixel: the next line carries on from this one.
+                    if (x0 != x1 || y0 != y1)
+                    {
+                        VfxLineDrawWide(*GlobalPane, x0, y0, x1, y1, path.Color, _Width);
+                    }
                 }
             }
         }
 
     private:
-        std::vector<MCRingSegment> _Segments;
-        uint8_t _Color = 0;
+        std::shared_ptr<const MCRingPaths> _Paths;
+        MCVector2D _ScreenUL;
+        MCVector2D _Half;
         float _Width = 1.0f;
     };
 
@@ -112,29 +221,28 @@ namespace
     }
 
     /// <summary>
-    /// <paramref name="camera"/>'s picture of <paramref name="ring"/>'s edge point <paramref name="angle"/>, on the
-    /// ground.
+    /// <paramref name="ring"/>'s edge point <paramref name="angle"/> on the ground, on the terrain's projection.
     /// </summary>
-    MCVector2D GroundEdgePoint(const MCCamera& camera, const MCGroundRing& ring, float angle)
+    MCVector2D GroundEdgePoint(const MCGroundRing& ring, float angle)
     {
         MCVector3D point = EdgePoint(ring, angle);
         point.Z = MCTerrain::GetTerrainElevation(point);
-        return camera.Project(point);
+        return MCTerrain::ProjectTerrain(point);
     }
 
     /// <summary>
-    /// Whether <paramref name="point"/> is inside another of <paramref name="rings"/> than <paramref name="self"/>'s,
-    /// of its band: there the band's outline is that ring's, not this one's.
+    /// Whether <paramref name="point"/> is inside one of <paramref name="rings"/>' rings <paramref name="others"/>:
+    /// there the band's outline is that ring's, not this one's.
     /// </summary>
-    bool InsideAnother(std::span<const MCGroundRing> rings, size_t self, const MCVector3D& point)
+    bool InsideAnother(std::span<const MCGroundRing> rings, std::span<const size_t> others, const MCVector3D& point)
     {
-        for (size_t other = 0; other < rings.size(); other++)
+        for (const size_t other : others)
         {
             const MCGroundRing& ring = rings[other];
             const float dx = point.X - ring.Centre.X;
             const float dy = point.Y - ring.Centre.Y;
 
-            if (other != self && ring.Band == rings[self].Band && dx * dx + dy * dy < ring.Radius * ring.Radius)
+            if (dx * dx + dy * dy < ring.Radius * ring.Radius)
             {
                 return true;
             }
@@ -144,25 +252,52 @@ namespace
     }
 
     /// <summary>
-    /// The lines of <paramref name="rings"/>' ring <paramref name="self"/> on <paramref name="camera"/>'s picture of
-    /// the world, each point on the ground there, but where another ring of its band covers it: the selection's rings
-    /// of a band drawn as the edge of their reach together. <paramref name="scale"/> is the screen's pixels per picture
-    /// pixel.
+    /// Into <paramref name="segments"/>, the lines of <paramref name="inputs"/>' ring <paramref name="self"/> on the
+    /// terrain's projection, each point on the ground there, but where another ring of its band covers it: the
+    /// selection's rings of a band drawn as the edge of their reach together. Only the rings of its band that reach it
+    /// are tried, and each point on the ground is worked out once, however many lines end there.
     /// </summary>
-    std::vector<MCRingSegment> RingSegments(const MCCamera& camera, std::span<const MCGroundRing> rings, size_t self,
-                                            float scale)
+    void RingSegments(const MCRingInputs& inputs, size_t self, MCRingWork& work, std::vector<MCRingSegment>& segments)
     {
+        segments.clear();
+        const std::span<const MCGroundRing> rings = inputs.Rings;
         const MCGroundRing& ring = rings[self];
+        work.Others.clear();
+
+        for (size_t other = 0; other < rings.size(); other++)
+        {
+            const MCGroundRing& them = rings[other];
+
+            if (other == self || them.Band != ring.Band)
+            {
+                continue;
+            }
+
+            const float between = std::hypot(them.Centre.X - ring.Centre.X, them.Centre.Y - ring.Centre.Y);
+
+            // Wholly inside the other: none of this ring drawn.
+            if (between + ring.Radius + RingSlack < them.Radius)
+            {
+                return;
+            }
+
+            // Near enough to cover some of this ring (apart from it, it covers none).
+            if (between <= ring.Radius + them.Radius + RingSlack)
+            {
+                work.Others.push_back(other);
+            }
+        }
 
         // On flat ground a circle is drawn as an ellipse radius * sqrt(2) * CosAngle across and * SinAngle down
         // (MCCamera's projection turns the world 45 degrees).
-        const float across = ring.Radius * std::numbers::sqrt2_v<float> * camera.CosAngle;
-        const float down = ring.Radius * std::numbers::sqrt2_v<float> * camera.SinAngle;
-        const float length = 2.0f * std::numbers::pi_v<float> * std::max(across, down) * scale;
+        const float across = ring.Radius * std::numbers::sqrt2_v<float> * inputs.CosAngle;
+        const float down = ring.Radius * std::numbers::sqrt2_v<float> * inputs.SinAngle;
+        const float length = 2.0f * std::numbers::pi_v<float> * std::max(across, down) * inputs.Scale;
         const int32_t count =
             std::clamp(static_cast<int32_t>(std::ceil(length / PointSpacing)), FewestPoints, MostPoints);
         const float step = 2.0f * std::numbers::pi_v<float> / static_cast<float>(count);
-        const auto outside = [&](float angle) { return !InsideAnother(rings, self, EdgePoint(ring, angle)); };
+        const std::span<const size_t> others = work.Others;
+        const auto outside = [&](float angle) { return !InsideAnother(rings, others, EdgePoint(ring, angle)); };
 
         // Where the ring crosses another's edge between an angle outside and one inside.
         const auto crossing = [&](float out, float in)
@@ -176,23 +311,38 @@ namespace
             return out;
         };
 
-        // Each point's side, the last the first's (the ring closes).
-        std::vector<bool> pointOutside(static_cast<size_t>(count) + 1);
+        const auto points = static_cast<size_t>(count) + 1;
+        work.PointOutside.assign(points, 1);
+        work.Points.resize(points);
+        work.PointMade.assign(points, 0);
 
-        for (int32_t i = 0; i < count; i++)
+        if (!others.empty())
         {
-            pointOutside[static_cast<size_t>(i)] = outside(step * static_cast<float>(i));
+            for (int32_t i = 0; i < count; i++)
+            {
+                work.PointOutside[static_cast<size_t>(i)] = outside(step * static_cast<float>(i)) ? 1 : 0;
+            }
+
+            work.PointOutside.back() = work.PointOutside.front();
         }
 
-        pointOutside.back() = pointOutside.front();
-        std::vector<MCRingSegment> segments;
+        // Point i on the ground, worked out the first time a line ends there.
+        const auto pointAt = [&](size_t i)
+        {
+            if (work.PointMade[i] == 0)
+            {
+                work.Points[i] = GroundEdgePoint(ring, step * static_cast<float>(i));
+                work.PointMade[i] = 1;
+            }
+
+            return work.Points[i];
+        };
 
         for (int32_t i = 0; i < count; i++)
         {
-            float from = step * static_cast<float>(i);
-            float to = step * static_cast<float>(i + 1);
-            const bool fromOutside = pointOutside[static_cast<size_t>(i)];
-            const bool toOutside = pointOutside[static_cast<size_t>(i) + 1];
+            const auto at = static_cast<size_t>(i);
+            const bool fromOutside = work.PointOutside[at] != 0;
+            const bool toOutside = work.PointOutside[at + 1] != 0;
 
             if (!fromOutside && !toOutside)
             {
@@ -201,17 +351,123 @@ namespace
 
             if (!toOutside)
             {
-                to = crossing(from, to);
+                const float to = crossing(step * static_cast<float>(i), step * static_cast<float>(i + 1));
+                segments.push_back(MCRingSegment{pointAt(at), GroundEdgePoint(ring, to)});
             }
             else if (!fromOutside)
             {
-                from = crossing(to, from);
+                const float from = crossing(step * static_cast<float>(i + 1), step * static_cast<float>(i));
+                segments.push_back(MCRingSegment{GroundEdgePoint(ring, from), pointAt(at + 1)});
             }
+            else
+            {
+                segments.push_back(MCRingSegment{pointAt(at), pointAt(at + 1)});
+            }
+        }
+    }
 
-            segments.push_back(MCRingSegment{GroundEdgePoint(camera, ring, from), GroundEdgePoint(camera, ring, to)});
+    /// <summary>Into <paramref name="paths"/>, the lines of every ring of <paramref name="inputs"/>, in order.</summary>
+    void RingPaths(const MCRingInputs& inputs, MCRingWork& work, MCRingPaths& paths)
+    {
+        paths.resize(inputs.Rings.size());
+
+        for (size_t ring = 0; ring < inputs.Rings.size(); ring++)
+        {
+            paths[ring].Color = MCRangeRings::ColorOf(inputs.Rings[ring].Band);
+            RingSegments(inputs, ring, work, paths[ring].Segments);
+        }
+    }
+
+    /// <summary>
+    /// Into <paramref name="inputs"/>, what the selection's rings for <paramref name="camera"/> are worked out from now
+    /// (its rings' buffer kept); false when the interface has no command parser.
+    /// </summary>
+    bool GatherInputs(const MCCamera& camera, MCRingInputs& inputs)
+    {
+        const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+
+        if (iface == nullptr || iface->CommandParser == nullptr)
+        {
+            return false;
         }
 
-        return segments;
+        inputs.Rings.clear();
+
+        for (const std::shared_ptr<MCMover>& mover : iface->CommandParser->SubjectMovers())
+        {
+            if (mover->IsDestroyed() != 0)
+            {
+                continue;
+            }
+
+            for (const MCRing& ring : MCRangeRings::RingsOf(*mover))
+            {
+                inputs.Rings.push_back(
+                    MCGroundRing{.Centre = mover->Position, .Band = ring.Band, .Radius = ring.Radius});
+            }
+        }
+
+        const MCOptionalRef<const MCScenarioMap> map = LoadedGameMap();
+        inputs.Scale = std::max(MCOverlay.ScaleX, MCOverlay.ScaleY);
+        inputs.CosAngle = camera.CosAngle;
+        inputs.SinAngle = camera.SinAngle;
+        inputs.ProjectionCos = MCTerrain::ProjectionCos;
+        inputs.ProjectionSin = MCTerrain::ProjectionSin;
+        inputs.TopLeft2d = MCTerrain::MapTopLeft2d100;
+        inputs.TopLeft3d = MCTerrain::MapTopLeft3d100;
+        inputs.Map = map.has_value() ? &map->get() : nullptr;
+        inputs.Tiles = map.has_value() ? map->get().Map.data() : nullptr;
+        return true;
+    }
+
+    /// <summary>
+    /// The selection's rings' lines for <paramref name="camera"/> now: the ones worked out before while nothing they
+    /// come from has changed, else worked out again; none when the interface has no command parser.
+    /// </summary>
+    std::shared_ptr<const MCRingPaths> CurrentPaths(const MCCamera& camera)
+    {
+        MCRingCache& cache = Cache();
+
+        if (!GatherInputs(camera, cache.Now))
+        {
+            return nullptr;
+        }
+
+        if (!cache.Valid || cache.Paths == nullptr || !SameInputs(cache.Now, cache.Inputs))
+        {
+            std::swap(cache.Inputs, cache.Now);
+
+            // Last frame's element gone (the draw list is emptied each frame): its buffers are worked out again.
+            if (cache.Paths == nullptr || cache.Paths.use_count() > 1)
+            {
+                cache.Paths = std::make_shared<MCRingPaths>();
+            }
+
+            RingPaths(cache.Inputs, cache.Work, *cache.Paths);
+            cache.Valid = true;
+            cache.Rebuilds++;
+        }
+
+        return cache.Paths;
+    }
+
+    /// <summary>The lines of <paramref name="paths"/> on <paramref name="camera"/>'s picture, ring by ring.</summary>
+    std::vector<MCRangeRings::MCRingLine> PlacedLines(const MCRingPaths& paths, const MCCamera& camera)
+    {
+        const MCVector2D half(camera.HalfWidth, camera.HalfHeight);
+        std::vector<MCRangeRings::MCRingLine> lines;
+
+        for (const MCRingPath& path : paths)
+        {
+            for (const MCRingSegment& segment : path.Segments)
+            {
+                lines.push_back(MCRangeRings::MCRingLine{.Color = path.Color,
+                                                         .From = OnPicture(segment.From, camera.ScreenUL, half),
+                                                         .To = OnPicture(segment.To, camera.ScreenUL, half)});
+            }
+        }
+
+        return lines;
     }
 }
 
@@ -290,37 +546,22 @@ auto MCRangeRings::Shown() -> bool
 
 auto MCRangeRings::Draw(const MCCamera& camera) -> void
 {
+    if (!Shown())
+    {
+        // Held again, they're worked out afresh.
+        Cache().Valid = false;
+        return;
+    }
+
     // The main view's camera only (the world's units place themselves by it).
-    if (!Shown() || &camera != Eye().get())
+    if (&camera != Eye().get())
     {
         return;
     }
 
-    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    const std::shared_ptr<const MCRingPaths> paths = CurrentPaths(camera);
 
-    if (iface->CommandParser == nullptr)
-    {
-        return;
-    }
-
-    const float scale = std::max(MCOverlay.ScaleX, MCOverlay.ScaleY);
-    const float width = scale > 0.0f ? RingScreenWidth / scale : RingScreenWidth;
-    std::vector<MCGroundRing> rings;
-
-    for (const std::shared_ptr<MCMover>& mover : iface->CommandParser->SubjectMovers())
-    {
-        if (mover->IsDestroyed() != 0)
-        {
-            continue;
-        }
-
-        for (const MCRing& ring : RingsOf(*mover))
-        {
-            rings.push_back(MCGroundRing{.Centre = mover->Position, .Band = ring.Band, .Radius = ring.Radius});
-        }
-    }
-
-    if (rings.empty())
+    if (paths == nullptr || paths->empty())
     {
         return;
     }
@@ -328,11 +569,37 @@ auto MCRangeRings::Draw(const MCCamera& camera) -> void
     MCElementBuffer& elements = ElementList();
     elements.OpenGroup(RingDepth, false);
 
-    for (size_t ring = 0; ring < rings.size(); ring++)
+    if (std::ranges::any_of(*paths, [](const MCRingPath& path) { return !path.Segments.empty(); }))
     {
-        if (std::vector<MCRingSegment> segments = RingSegments(camera, rings, ring, scale); !segments.empty())
-        {
-            elements.Add(elements.Make<MCRingElement>(std::move(segments), ColorOf(rings[ring].Band), width));
-        }
+        const float scale = std::max(MCOverlay.ScaleX, MCOverlay.ScaleY);
+        const float width = scale > 0.0f ? RingScreenWidth / scale : RingScreenWidth;
+        elements.Add(elements.Make<MCRingElement>(paths, camera.ScreenUL,
+                                                  MCVector2D(camera.HalfWidth, camera.HalfHeight), width));
     }
+}
+
+auto MCRangeRings::Lines(const MCCamera& camera, bool cached) -> std::vector<MCRingLine>
+{
+    if (cached)
+    {
+        const std::shared_ptr<const MCRingPaths> paths = CurrentPaths(camera);
+        return paths == nullptr ? std::vector<MCRingLine>{} : PlacedLines(*paths, camera);
+    }
+
+    MCRingInputs inputs;
+
+    if (!GatherInputs(camera, inputs))
+    {
+        return {};
+    }
+
+    MCRingWork work;
+    MCRingPaths paths;
+    RingPaths(inputs, work, paths);
+    return PlacedLines(paths, camera);
+}
+
+auto MCRangeRings::Rebuilds() -> uint64_t
+{
+    return Cache().Rebuilds;
 }

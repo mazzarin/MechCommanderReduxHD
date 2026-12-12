@@ -70,6 +70,8 @@ public:
     void Show(MCRmlModel& model);
     /// <summary>Whether a slide between pages shows (until the first frame drawn after its quarter-second).</summary>
     bool Sliding() const { return _Slide.has_value(); }
+    /// <summary>The 'MECH BAY's page: a test's look.</summary>
+    const MCMechBayClassic& MechBay() const { return _MechBay; }
     /// <summary>How much wider than 640 the stage is as last shown (a window wider than 4:3).</summary>
     int Extra() const override { return _Extra; }
     int LeftExtra() const override;
@@ -88,6 +90,8 @@ public:
     /// the bar waits for.
     /// </summary>
     const std::vector<std::string>& PagesPictures() const { return _PagesPictures; }
+    /// <summary>Port-only: how many of the lists drawn were made anew so far: none in a frame that draws what shows.</summary>
+    uint64_t ListsMade() const { return _ListsMade; }
 
 private:
     /// <summary>A unit carried from READY AREA or a slot (release 12's MCDragIcon), and the icon's top left.</summary>
@@ -364,6 +368,7 @@ private:
     /// <summary>The page a press of the bar left, until the page it pressed shows (the screen may wait for its pictures).</summary>
     std::optional<MCCampaignScreen::MCTab> _SlideFrom;
     std::vector<std::string> _PagesPictures;
+    uint64_t _ListsMade = 0;
 
     // What the document draws (each a part of the page, in release 12's draw order).
     int _PageModel = 0;

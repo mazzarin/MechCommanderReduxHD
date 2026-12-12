@@ -908,6 +908,122 @@ TEST_CASE_ISOLATED("game: co-op save: a game keeps the newest copy of each campa
 }
 
 /// <summary>
+/// Port-only (Redux HD): HOST GAME's and CHOOSE CAMPAIGN's lists of kept copies read a copy whole only once its file has
+/// changed (its size or time): a copy unchanged since it was read is listed as it was, unread; one written since is read
+/// again; loading a copy reads it whole.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op save: the kept copies' list reads a copy again only once its file has changed")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const StartedCampaign started;
+    MCCoopCampaign campaign = DealtCampaign(2);
+    campaign.Serial = 1;
+    const std::expected<std::vector<uint8_t>, std::string> first = campaign.Image();
+    REQUIRE(first.has_value());
+    campaign.Serial = 2;
+    const std::expected<std::vector<uint8_t>, std::string> second = campaign.Image();
+    REQUIRE(second.has_value());
+    REQUIRE(MCCoopCampaign::KeepCopy(*first) == MCCoopKept::Kept);
+    const auto serialListed = [&campaign]() -> std::optional<uint32_t>
+    {
+        const std::vector<MCCoopCopy> copies = MCCoopCampaign::Copies();
+        const auto copy = std::ranges::find(copies, campaign.Id, &MCCoopCopy::Id);
+        return copy != copies.end() ? std::optional(copy->Serial) : std::nullopt;
+    };
+
+    CHECK_EQ(serialListed(), std::optional<uint32_t>(1));
+
+    // Its bytes spoilt behind the list's back, its size and time as they were: listed as read, unread; loading it
+    // reads it whole, and refuses it.
+    const std::filesystem::path file =
+        MCFileSystem::Resolve(GamePath(SavePath, campaign.Id, MCCoopCampaign::CopyExtension));
+    const std::filesystem::file_time_type written = std::filesystem::last_write_time(file);
+    const auto overwrite = [&file](std::span<const uint8_t> bytes)
+    {
+        std::ofstream out(file, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    };
+
+    overwrite(std::vector<uint8_t>(first->size()));
+    std::filesystem::last_write_time(file, written);
+    CHECK_EQ(serialListed(), std::optional<uint32_t>(1));
+    CHECK(!MCCoopCampaign::ReadCopy(campaign.Id).has_value());
+
+    // Its time moved on: read again, refused, left out.
+    constexpr std::chrono::seconds Later{2};
+    std::filesystem::last_write_time(file, written + Later);
+    CHECK_EQ(serialListed(), std::nullopt);
+
+    // A newer save kept in its place: read, listed.
+    REQUIRE(MCCoopCampaign::KeepCopy(*second) == MCCoopKept::Kept);
+    CHECK_EQ(serialListed(), std::optional<uint32_t>(2));
+}
+
+/// <summary>
+/// Port-only (the r16 review): a copy kept that this game doesn't read (another kind of file, one cut short, as a later
+/// version's or a damaged one is) may still be its campaign's furthest: before a save takes its place, the host's or a
+/// newer one, its bytes are backed up beside it (<i>Id</i>-0-<i>time</i>.coopbackup), as they were. One that can't be
+/// read at all (a folder in its place) stays, the save not kept (red before: the save written over it, no backup).
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op save: a copy kept that doesn't read is backed up before a save takes its place")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const StartedCampaign started;
+    MCCoopCampaign campaign = DealtCampaign(2);
+    const std::expected<std::vector<uint8_t>, std::string> image = campaign.Image();
+    REQUIRE(image.has_value());
+    const std::string copy = GamePath(SavePath, campaign.Id, MCCoopCampaign::CopyExtension);
+    const std::string backups = GamePath(SavePath, "*", MCCoopCampaign::BackupExtension);
+    const std::string garbage = "not a co-op save";
+    const std::vector<std::pair<std::string_view, std::vector<uint8_t>>> unread = {
+        {"another kind of file", std::vector<uint8_t>(garbage.begin(), garbage.end())},
+        {"cut short",
+         std::vector<uint8_t>(image->begin(), image->begin() + static_cast<std::ptrdiff_t>(image->size() / 2))},
+    };
+
+    for (const bool hosts : {true, false})
+    {
+        for (const auto& [what, bytes] : unread)
+        {
+            MCTest::Scope scope(std::format("{}, {}", what, hosts ? "the host's save" : "a newer save"));
+
+            {
+                std::ofstream file(MCFileSystem::ResolveWrite(copy), std::ios::binary | std::ios::trunc);
+                file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+            }
+
+            REQUIRE(!MCCoopCampaign::ReadCopy(campaign.Id).has_value());
+            CHECK((hosts ? MCCoopCampaign::KeepHostsCopy(*image, true) : MCCoopCampaign::KeepCopy(*image)) ==
+                  MCCoopKept::Kept);
+            CHECK_EQ(FirstDifference(MCCoopCampaign::ReadCopy(campaign.Id), image), std::optional<size_t>());
+            const std::vector<std::string> made = MCFileSystem::FindFiles(backups);
+            REQUIRE_EQ(made.size(), size_t{1});
+            CHECK(made[0].starts_with(std::format("{}-0-", campaign.Id)));
+            const std::filesystem::path backup = MCFileSystem::Resolve(GamePath(SavePath, made[0]));
+            std::ifstream read(backup, std::ios::binary);
+            CHECK(std::vector<uint8_t>(std::istreambuf_iterator<char>(read), {}) == bytes);
+            read.close();
+            REQUIRE(MCFileSystem::RemoveFile(GamePath(SavePath, made[0])));
+        }
+    }
+
+    // A folder in its place: it doesn't read at all, so it stays, the save not kept.
+    MCTestGuest::BlockCoopCopy(campaign.Id);
+    CHECK(MCCoopCampaign::KeepHostsCopy(*image, true) == MCCoopKept::NotWritten);
+    CHECK(MCCoopCampaign::KeepCopy(*image) == MCCoopKept::NotWritten);
+    CHECK(std::filesystem::is_directory(MCFileSystem::Resolve(copy)));
+    MCTestGuest::UnblockCoopCopy(campaign.Id);
+}
+
+/// <summary>
 /// A co-op save damaged (a byte changed, two swapped so its checksum still adds up, cut short, empty, another file) is
 /// refused before anything loads: read, checked or offered to keep; a seat's image damaged too. The logistics stays at
 /// its campaign, its own holdings as they were, and the save itself still reads.

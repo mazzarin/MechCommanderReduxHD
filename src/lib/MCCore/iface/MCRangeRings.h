@@ -7,6 +7,8 @@
 // rings of a band are drawn as one outline, the edge of their reach together. A player option (PREFS "RangeRings",
 // main/MCHdSettings.h): off by default, on in the personal build.
 
+#include "lib/MCVector2D.h"
+
 class MCCamera;
 class MCMover;
 
@@ -47,7 +49,33 @@ namespace MCRangeRings
     /// <summary>
     /// Adds the selected units' rings to the draw list for <paramref name="camera"/> when they show, each following
     /// the ground, under every unit and object, the markers and the interface; where a ring of one unit lies inside
-    /// another's of its band, it isn't drawn (each band one outline).
+    /// another's of its band, it isn't drawn (each band one outline). Their lines are worked out again only when the
+    /// selection's rings, the zoom, the camera's angle or the map change: a still selection's draw the same lines each
+    /// frame, the view's scroll taken off as they're drawn.
     /// </summary>
     void Draw(const MCCamera& camera);
+
+    /// <summary>Port-only, for tests: a line of the rings on the world's picture, in its band's colour.</summary>
+    struct MCRingLine
+    {
+        uint8_t Color = 0;
+        MCVector2D From;
+        MCVector2D To;
+
+        bool operator==(const MCRingLine& other) const
+        {
+            return Color == other.Color && From.X == other.From.X && From.Y == other.From.Y && To.X == other.To.X &&
+                   To.Y == other.To.Y;
+        }
+    };
+
+    /// <summary>
+    /// Port-only, for tests: the selected units' rings' lines on <paramref name="camera"/>'s picture now, as
+    /// <see cref="Draw"/> draws them: from the lines kept from before while nothing they come from has changed
+    /// (<paramref name="cached"/>), or worked out afresh.
+    /// </summary>
+    std::vector<MCRingLine> Lines(const MCCamera& camera, bool cached);
+
+    /// <summary>Port-only, for tests: how many times the rings' lines have been worked out for drawing.</summary>
+    uint64_t Rebuilds();
 }

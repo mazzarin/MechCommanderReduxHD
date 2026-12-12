@@ -34,7 +34,6 @@
 #include "gui/MCGuiButton.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCHardwareCursor.h"
-#include "iface/MCClassicWords.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCFriendlyMechIcon.h"
 #include "iface/MCMechBar.h"
@@ -17409,10 +17408,6 @@ TEST_CASE_ISOLATED("game: HD art outlines the tactical map's objective numbers, 
     {
         return;
     }
-
-    // 1998's bitmap letters: the outline is drawn under the 8-bit screen's numbers (CLASSIC sets them in the menus'
-    // letters, over it, from its first step).
-    MCClassicWords::SetBitmapLetters(true);
 
     const std::shared_ptr<MCVulkanRenderer> renderer = StartScaledUp(MCGpuDrawing::On);
 

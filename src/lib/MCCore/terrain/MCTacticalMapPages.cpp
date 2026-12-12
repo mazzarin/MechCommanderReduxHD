@@ -7,7 +7,6 @@
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiScrollTextObject.h"
 #include "iface/MCBattleModel.h"
-#include "iface/MCClassicWords.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCMsvcSort.h"
 #include "main/MCMissionGlobals.h"
@@ -127,15 +126,11 @@ namespace
 
     /// <summary>
     /// Writes <paramref name="text"/> in <paramref name="font"/> at (<paramref name="x"/>, <paramref name="y"/>) on
-    /// <paramref name="map"/>'s pane <paramref name="pane"/>. Port-only (Redux HD): in CLASSIC, in the menus' letters
-    /// (MCClassicWords).
+    /// <paramref name="pane"/>.
     /// </summary>
-    void WriteText(MCGuiObject& map, MCGuiFont& font, MCPane& pane, int32_t x, int32_t y, std::string text)
+    void WriteText(MCGuiFont& font, MCPane& pane, int32_t x, int32_t y, std::string text)
     {
-        if (!MCClassicWords::Take(font, text, map.GlobalX() + x, map.GlobalY() + y))
-        {
-            font.WriteString(pane, x, y, text.data(), -1);
-        }
+        font.WriteString(pane, x, y, text.data(), -1);
     }
 
     /// <summary>The info page's unit line: the column it is centred on, and its letters' top.</summary>
@@ -190,7 +185,7 @@ auto MCTacticalMap::Draw() -> void
 
     // The status line: a button's help, or the default text.
     FillBox(0x15, 0xe2, 0x87, 0xe8, 0x10);
-    WriteText(*this, *BlueFont, Port().Frame(), 0x15, 0xe2, StatusText.has_value() ? *StatusText : TableString(0x97));
+    WriteText(*BlueFont, Port().Frame(), 0x15, 0xe2, StatusText.has_value() ? *StatusText : TableString(0x97));
     MCGuiObject::Draw();
 }
 
@@ -272,11 +267,7 @@ auto MCTacticalMap::DrawInfoPage() -> void
             MCFormatPrintf(TableString(0x81).c_str(), mover->GetIfaceName().data(), weightClass.c_str(), tonnage);
         line.resize(std::min<size_t>(line.size(), 63));
 
-        if (!MCClassicWords::TakeCentred(*BlueFont, line, GlobalX(), 2 * InfoCentreX, GlobalY() + InfoLineY))
-        {
-            BlueFont->WriteString(Port().Frame(), InfoCentreX - TextWidth(*BlueFont, line) / 2, InfoLineY, line.data(),
-                                  -1);
-        }
+        BlueFont->WriteString(Port().Frame(), InfoCentreX - TextWidth(*BlueFont, line) / 2, InfoLineY, line.data(), -1);
     }
     else if (obj->ObjectClass == MCObjectClass::GroundVehicle)
     {
@@ -285,11 +276,8 @@ auto MCTacticalMap::DrawInfoPage() -> void
         line.resize(std::min<size_t>(line.size(), 63));
 
         // Measured in greenFont, written in blueFont (as the original).
-        if (!MCClassicWords::TakeCentred(*BlueFont, line, GlobalX(), 2 * InfoCentreX, GlobalY() + InfoLineY))
-        {
-            BlueFont->WriteString(Port().Frame(), InfoCentreX - TextWidth(*GreenFont, line) / 2, InfoLineY, line.data(),
-                                  -1);
-        }
+        BlueFont->WriteString(Port().Frame(), InfoCentreX - TextWidth(*GreenFont, line) / 2, InfoLineY, line.data(),
+                              -1);
 
         // The passengers, with their pictures.
         const auto vehicle =
@@ -308,7 +296,7 @@ auto MCTacticalMap::DrawInfoPage() -> void
 
             VfxPaneCopy(InfoPorts[static_cast<size_t>(shown)]->Frame(), 0, 0, DisplayPort->Frame(), xPos, 0xc4, 0xfff);
             const int32_t yPos = 0xa6 - (GreenFont->Height() + 2) * shown;
-            WriteText(*this, *GreenFont, Port().Frame(), xPos, yPos, passenger->Name);
+            WriteText(*GreenFont, Port().Frame(), xPos, yPos, passenger->Name);
             shown++;
             xPos += 0x23;
         }
@@ -322,16 +310,16 @@ auto MCTacticalMap::DrawMapPage() -> void
 
     if (Scenario()->TimeLimit < 0)
     {
-        WriteText(*this, *WhiteFont, page, 0x3c, 0xab, TableString(0xbc));
+        WriteText(*WhiteFont, page, 0x3c, 0xab, TableString(0xbc));
     }
     else if (MapTimeShown)
     {
         FillBox(0x37, 0xaa, 0x88, 0xb2, 0x12);
-        WriteText(*this, *(MapTimeRed ? RedFont : WhiteFont), page, 0x3c, 0xab, MapTimeText);
+        WriteText(*(MapTimeRed ? RedFont : WhiteFont), page, 0x3c, 0xab, MapTimeText);
     }
 
     // The minimap, the battle model's, in 1998's square.
-    Minimap().Draw(DisplayPort->Frame(), GlobalX(), GlobalY());
+    Minimap().Draw(DisplayPort->Frame());
 }
 
 auto MCTacticalMap::AddSalvageString(MCGameObject& obj) const -> void
@@ -533,8 +521,8 @@ auto MCTacticalMap::DrawPilot(MCMechWarrior& pilot) -> void
     }
 
     // The callsign and the rank. Port fix: a rank above 3 printed an uninitialised buffer; it prints nothing.
-    WriteText(*this, *WhiteFont, frame, 10, 0x23, pilot.Callsign);
-    WriteText(*this, *WhiteFont, frame, 0x33, 0x23, pilot.Rank <= 3 ? TableString(0x86 + pilot.Rank) : std::string());
+    WriteText(*WhiteFont, frame, 10, 0x23, pilot.Callsign);
+    WriteText(*WhiteFont, frame, 0x33, 0x23, pilot.Rank <= 3 ? TableString(0x86 + pilot.Rank) : std::string());
 }
 
 auto MCTacticalMap::DrawWeapons() const -> void

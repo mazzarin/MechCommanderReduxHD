@@ -218,7 +218,7 @@ namespace
     }
 
     /// <summary>
-    /// The package's start file at <paramref name="path"/> in its folder, opening on scenario <paramref name="mission"/>:
+    /// The package's start file (or a save) at <paramref name="path"/>, opening on scenario <paramref name="mission"/>:
     /// a packet file whose one packet is its settings, written by the game's writer in the user folder and copied there.
     /// </summary>
     void WriteStart(const std::filesystem::path& path, int32_t mission)
@@ -828,6 +828,45 @@ TEST_CASE("fan campaign: a campaign's first mission is the one its start file op
 
     CHECK_EQ(MCSaves::Game().FirstScenarioOf(MCSaves::MCCampaign::Original, std::string(Id)), std::string("opened"));
     CHECK_EQ(MCSaves::Game().FirstScenarioOf(MCSaves::MCCampaign::Expansion, std::string(Id)), std::string("present"));
+}
+
+/// <summary>
+/// The r16 review: a package's update that keeps its id and name but changes its missions (one put before another) names
+/// its saves from the new list at the next look, not the old one kept for the session: a save at its second mission
+/// opens on the one now second. (Isolated: reading the saves reads the game's texts, once a process, from this install.)
+/// </summary>
+TEST_CASE_ISOLATED("fan campaign: a package's update keeping its name names its saves from its new missions")
+{
+    const MCCampaignFolders folders("update");
+    const std::filesystem::path install = folders.Install.Path();
+    const std::filesystem::path missions = PackageIn(install) / "data" / "missions";
+    constexpr std::string_view Manifest = R"j({{"id": "fan-pack", "name": "Fan Pack", "version": "{}",
+        "campaigns": [{{"slot": "original", "name": "Updated"}}]}})j";
+    WriteManifest(install, Id, std::format(Manifest, 1));
+    Write(missions / "mechcmdr1.fit", MasterOf({"first", "second"}));
+
+    for (const std::string_view mission : {"first", "second", "added"})
+    {
+        Write(missions / std::format("{}.fit", mission), "a mission");
+    }
+
+    const MCCampaignFiles files(folders, false);
+    constexpr int32_t SecondMission = 1;
+    WriteStart(SaveFolderIn(folders.Writes()) / "fan.sav", SecondMission);
+    const std::optional<std::string> fan = std::string(Id);
+    MCSaves& saves = MCSaves::Game();
+    saves.Refresh();
+    MCOptionalRef<const MCSaves::MCSave> save = saves.Find("fan", fan);
+    REQUIRE(save.has_value());
+    CHECK_EQ(save->get().OpensScenario, std::string("second"));
+
+    // Its next version: the same id and name, a mission put before the second.
+    WriteManifest(install, Id, std::format(Manifest, 2));
+    Write(missions / "mechcmdr1.fit", MasterOf({"first", "added", "second"}));
+    saves.Refresh();
+    save = saves.Find("fan", fan);
+    REQUIRE(save.has_value());
+    CHECK_EQ(save->get().OpensScenario, std::string("added"));
 }
 
 namespace

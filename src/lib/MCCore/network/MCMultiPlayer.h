@@ -1156,6 +1156,16 @@ public:
 
     /// <summary>Whether every numbered player has checked in.</summary>
     bool AllPlayersCheckedIn();
+    /// <summary>
+    /// The host's: the mission prepared once every player is ready for battle and, in a co-op room, the drop fits and
+    /// every guest has taken the last save sent it (<see cref="PrepareWaits"/> until then).
+    /// </summary>
+    void PrepareOnceReady();
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): every player was ready and the mission
+    /// waits for a guest to take the campaign's save: looked at again every frame (the guest's word, or its leaving).
+    /// </summary>
+    bool PrepareWaits = false;
 
     void SwitchServers();
 

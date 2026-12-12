@@ -45,6 +45,11 @@ namespace
 
     uint64_t TheRevision = 0;
     bool TheLock = false;
+    /// <summary>
+    /// Port-only (Redux HD): a ready co-op player's drop being put back (MCDeploy::PutBackKept): its steps aren't told
+    /// to the other players, each telling the drop not ready, only where it ends.
+    /// </summary>
+    bool TheQuiet = false;
 
     /// <summary>
     /// A unit of the drop kept for a loss's RETRY (MCDeploy::Keep), by what the mission's start file gives back, its
@@ -110,7 +115,7 @@ namespace
     /// </summary>
     void TellCoopDrop()
     {
-        if (MultiPlayer() == nullptr || !MCCoopIds::Played())
+        if (TheQuiet || MultiPlayer() == nullptr || !MCCoopIds::Played())
         {
             return;
         }
@@ -125,6 +130,25 @@ namespace
         }
 
         MultiPlayer()->SendCoopDrop(CurDeployTonnage, units, MCDeploy::Locked());
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): a ready co-op player no longer ready: the drop unlocked for the player to pick again, the
+    /// host's check-in of it cleared (here, or by the drop it tells) and its light the team's again.
+    /// </summary>
+    void Unready()
+    {
+        MCDeploy::SetLocked(false);
+        MCMultiPlayer& game = *MultiPlayer();
+        const uint32_t me = game.SessionManager->MyPlayer()->Id;
+        game.ClearCheckIn(me);
+
+        if (Logistics().PlayerLights != nullptr)
+        {
+            Logistics().PlayerLights->SetPlayerStatus(me, MCDeploy::OnTeamLight);
+        }
+
+        TellCoopDrop();
     }
 
     /// <summary>The drop's tons with <paramref name="part"/>'s added (or, with <paramref name="sign"/> -1, taken off).</summary>
@@ -522,17 +546,7 @@ auto MCDeploy::TeamChanged() -> void
     // host's check-in of it is cleared (here, or by the drop it tells).
     SDL_Log("Co-op drop: the team's %d tons are over the mission's %d; this player picks again", TeamTons(),
             MaxDeployTonnage);
-    SetLocked(false);
-    MCMultiPlayer& game = *MultiPlayer();
-    const uint32_t me = game.SessionManager->MyPlayer()->Id;
-    game.ClearCheckIn(me);
-
-    if (Logistics().PlayerLights != nullptr)
-    {
-        Logistics().PlayerLights->SetPlayerStatus(me, MCDeploy::OnTeamLight);
-    }
-
-    TellCoopDrop();
+    Unready();
 }
 
 auto MCDeploy::DropFits() -> bool
@@ -674,6 +688,9 @@ auto MCDeploy::Place(MCLogPart& part, size_t slot) -> MCRefusal
     const MCLogistics::DeploySlot& deploy = DeploySlotOf(slot);
     const bool filled = deploy.Unit > -1 || deploy.Vehicle > -1;
     const bool placed = filled ? PlaceOverOccupant(part, slot) : PlaceInEmpty(part, slot);
+    // Port-only (Redux HD; the release 16 review): the drop's tons told whatever the placing did (one refused over
+    // another unit has taken that one out), so the other players' pool weighs it.
+    TellCoopDrop();
     return placed ? MCRefusal::None : MCRefusal::TooHeavy;
 }
 
@@ -713,7 +730,10 @@ auto MCDeploy::Send(MCLogPart& part, std::optional<size_t> group) -> MCRefusal
             }
 
             TheRevision++;
-            return PlaceInEmpty(part, slot) ? MCRefusal::None : MCRefusal::TooHeavy;
+            const bool placed = PlaceInEmpty(part, slot);
+            // Port-only (Redux HD): as Place's.
+            TellCoopDrop();
+            return placed ? MCRefusal::None : MCRefusal::TooHeavy;
         }
     }
 
@@ -779,10 +799,11 @@ auto MCDeploy::Begin() -> MCBegin
         return MCBegin::Ready;
     }
 
-    SetLocked(true);
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a co-op host's own seat, a change of it
-    // waiting (MCPlanningActions::Tend sends it at most every quarter second), sent before it readies.
+    // waiting (MCPlanningActions::Tend sends it at most every quarter second), sent before it readies: sending reads the
+    // seat back and puts its drop back, which a locked drop refuses.
     MCPlanningActions::SendOwnSeat();
+    SetLocked(true);
     // Port-only (Redux HD): a co-op player's drop, ready, goes before its ready message, so the host weighs the team's
     // drop with its tons when it is the last to be ready (HandleAppReadyForBattle).
     TellCoopDrop();
@@ -855,6 +876,72 @@ auto MCDeploy::Kept(int32_t mission) -> bool
     return TheKeptDrop.has_value() && TheKeptDrop->Mission == mission;
 }
 
+namespace MCDeploy
+{
+    namespace
+    {
+        /// <summary><see cref="PutBackKept"/>'s units put back into their slots, the drop not locked.</summary>
+        bool PutBackUnits()
+        {
+            MCLogistics& logistics = Logistics();
+            // The drop's tons from its slots (none, as the load left them).
+            CountTons();
+
+            for (size_t slot = 0; slot < Slots; slot++)
+            {
+                const std::optional<MCKeptUnit>& kept = TheKeptDrop->Slots[slot];
+
+                if (!kept.has_value())
+                {
+                    continue;
+                }
+
+                const std::shared_ptr<MCLogPart> part =
+                    kept->Mech ? std::shared_ptr<MCLogPart>(Waiting(logistics.ForceMechList->Mechs, kept->Key,
+                                                                    [&logistics](const MCLogMech& mech)
+                                                                    { return MechKey(logistics, mech); }))
+                               : Waiting(logistics.ForceVehicleList->Vehicles, kept->Key, VehicleKey);
+                // One that doesn't go back takes the rest out again: the drop empty, as REPLAY MISSION leaves it.
+                const auto notBack = [&kept, slot](const char* why)
+                {
+                    SDL_Log("MCDeploy: mission %d's drop not put back: slot %zu's unit (%s) %s", TheKeptDrop->Mission,
+                            slot, kept->Key.c_str(), why);
+
+                    for (size_t placed = 0; placed < slot; placed++)
+                    {
+                        TakeOut(placed);
+                    }
+
+                    return false;
+                };
+
+                if (part == nullptr)
+                {
+                    return notBack("isn't in the force");
+                }
+
+                if (!Open(slot))
+                {
+                    return notBack("has its slot shut");
+                }
+
+                if (Lift(*part) != MCRefusal::None)
+                {
+                    return notBack("can't drop");
+                }
+
+                if (Place(*part, slot) != MCRefusal::None)
+                {
+                    Unlift(*part);
+                    return notBack("is over the limit");
+                }
+            }
+
+            return true;
+        }
+    }
+}
+
 auto MCDeploy::PutBackKept() -> bool
 {
     if (!TheKeptDrop.has_value())
@@ -862,59 +949,29 @@ auto MCDeploy::PutBackKept() -> bool
         return false;
     }
 
-    MCLogistics& logistics = Logistics();
-    // The drop's tons from its slots (none, as the load left them).
-    CountTons();
+    // Port-only (Redux HD; the release 16 review): a ready co-op player's seat replaced (the host's answer to an order
+    // sent before READY) has its drop put back still ready: the lock lifted while the units go back (Lift and Place
+    // refuse a locked drop), the other players told only where it ends. One that doesn't go back leaves the player
+    // not ready with the drop empty, as a team over the pool does (TeamChanged), never ready with nothing in it.
+    const bool ready = Locked();
+    TheLock = false;
+    TheQuiet = ready;
+    const bool back = PutBackUnits();
+    TheQuiet = false;
 
-    for (size_t slot = 0; slot < Slots; slot++)
+    if (!ready)
     {
-        const std::optional<MCKeptUnit>& kept = TheKeptDrop->Slots[slot];
-
-        if (!kept.has_value())
-        {
-            continue;
-        }
-
-        const std::shared_ptr<MCLogPart> part =
-            kept->Mech ? std::shared_ptr<MCLogPart>(Waiting(logistics.ForceMechList->Mechs, kept->Key,
-                                                            [&logistics](const MCLogMech& mech)
-                                                            { return MechKey(logistics, mech); }))
-                       : Waiting(logistics.ForceVehicleList->Vehicles, kept->Key, VehicleKey);
-        // One that doesn't go back takes the rest out again: the drop empty, as REPLAY MISSION leaves it.
-        const auto notBack = [&kept, slot](const char* why)
-        {
-            SDL_Log("MCDeploy: mission %d's drop not put back: slot %zu's unit (%s) %s", TheKeptDrop->Mission, slot,
-                    kept->Key.c_str(), why);
-
-            for (size_t placed = 0; placed < slot; placed++)
-            {
-                TakeOut(placed);
-            }
-
-            return false;
-        };
-
-        if (part == nullptr)
-        {
-            return notBack("isn't in the force");
-        }
-
-        if (!Open(slot))
-        {
-            return notBack("has its slot shut");
-        }
-
-        if (Lift(*part) != MCRefusal::None)
-        {
-            return notBack("can't drop");
-        }
-
-        if (Place(*part, slot) != MCRefusal::None)
-        {
-            Unlift(*part);
-            return notBack("is over the limit");
-        }
+        return back;
     }
 
-    return true;
+    if (back)
+    {
+        SetLocked(true);
+        TellCoopDrop();
+        return true;
+    }
+
+    SDL_Log("Co-op drop: this ready player's drop didn't go back as its seat was replaced; it picks again");
+    Unready();
+    return false;
 }

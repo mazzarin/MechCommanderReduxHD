@@ -71,6 +71,12 @@ namespace MCPlanningActions
     bool Waiting();
 
     /// <summary>
+    /// Port-only (Redux HD): whether a co-op guest's seat holds what the host hasn't answered: an order out, a knob's
+    /// place not yet sent, or a thing in hand (<see cref="Holding"/>). Its copy of the campaign is kept only when not.
+    /// </summary>
+    bool AheadOfHost();
+
+    /// <summary>
     /// How many times a co-op seat's state (or a save) has been read into the logistics, each replacing its lists and the
     /// shop's with new ones: a screen holding a pick finds it again by what it was once this changes.
     /// </summary>
@@ -83,6 +89,13 @@ namespace MCPlanningActions
     /// each frame) it is sent at most every <c>OwnSeatGap</c>: each send saves the campaign whole and keeps it on disk.
     /// </summary>
     void Tend();
+
+    /// <summary>
+    /// Port-only (Redux HD): a thing a screen took in hand (a spare picked up, a part taken out of its 'Mech) put back
+    /// where it was, nothing done with it: a co-op host's seat saved while it was held (another player's order answered)
+    /// kept it out of its place, so the seat is sent again (<see cref="Tend"/>).
+    /// </summary>
+    void Returned();
 
     /// <summary>
     /// The co-op host's own seat sent now if a change waits (<see cref="Tend"/>), as its drop readies (MCDeploy::Begin):

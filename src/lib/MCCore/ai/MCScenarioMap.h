@@ -237,6 +237,15 @@ std::optional<MCVector3D> MCNearestSpot(const MCVector3D& point, float meters,
 std::optional<MCVector3D> MCNearestGroupMove(std::span<const MCVector3D> group, float meters,
                                              const std::function<bool(const MCVector3D&)>& fits);
 
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): the spot a co-op player's unit,
+/// <paramref name="unit"/> of the players' <paramref name="units"/> (in their parts' order), placed off open ground starts
+/// at: the nearest (<see cref="MCNearestSpot"/> out to <paramref name="meters"/>) that is <paramref name="open"/> and at
+/// least <paramref name="apart"/> world units from each of the other players' units; none when none is.
+/// </summary>
+std::optional<MCVector3D> MCCoopOpenSpot(std::span<const MCVector3D> units, size_t unit, float meters, float apart,
+                                         const std::function<bool(const MCVector3D&)>& open);
+
 /// <summary>The gap between <see cref="MCNearestSpot"/>'s rings, and how many spots each has.</summary>
 inline constexpr float MCSpotRingMeters = 5.0f;
 inline constexpr int32_t MCSpotRingSpots = 24;

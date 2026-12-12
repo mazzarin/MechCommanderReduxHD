@@ -407,6 +407,28 @@ TEST_CASE_ISOLATED("range rings: held V draws the selected mech's rings at its w
         CHECK(insideShowing <= inside / 4);
         CHECK(outsideShowing >= outside * 3 / 4);
 
+        // The selection standing still, and the view scrolled: each frame draws the lines worked out before, the
+        // same as worked out afresh.
+        {
+            constexpr float ScrollPixels = 6.0f;
+            const uint64_t rebuilds = MCRangeRings::Rebuilds();
+            MCTestGame::RunFrame(frame);
+            Eye()->ScrollCamera(ScrollPixels, ScrollPixels);
+            MCTestGame::RunFrame(frame);
+            CHECK_EQ(MCRangeRings::Rebuilds(), rebuilds);
+            Eye()->ScrollCamera(-ScrollPixels, -ScrollPixels);
+            MCTestGame::RunFrame(frame);
+            CHECK_EQ(MCRangeRings::Rebuilds(), rebuilds);
+
+            // Out of a frame's draw the picture's scale is another: worked out once for it, then kept.
+            const std::vector<MCRangeRings::MCRingLine> kept = MCRangeRings::Lines(*Eye(), true);
+            const uint64_t keptRebuilds = MCRangeRings::Rebuilds();
+            CHECK(!kept.empty());
+            CHECK(MCRangeRings::Lines(*Eye(), true) == kept);
+            CHECK_EQ(MCRangeRings::Rebuilds(), keptRebuilds);
+            CHECK(MCRangeRings::Lines(*Eye(), false) == kept);
+        }
+
         iface->ClearMechSelection();
         iface->SelectMech(lead->PartId);
         iface->CommandParser->AddSubject(lead->PartId);

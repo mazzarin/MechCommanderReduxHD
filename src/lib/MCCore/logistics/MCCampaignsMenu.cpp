@@ -409,6 +409,19 @@ void MCCampaignsScreen::OnFrame()
     MCSaves& saves = MCSaves::Game();
     saves.Update();
 
+    // Port-only (the r16 review): a package came or went: its saves looked at again, a look already under way having
+    // begun before it (its saves were marked removed, or counted after a REMOVE, until the screen was left).
+    if (MCUpdater::ListRevision() != _ListRevision)
+    {
+        _LookWanted = true;
+    }
+
+    if (_LookWanted && !saves.Looking())
+    {
+        _LookWanted = false;
+        saves.Look();
+    }
+
     // Port-only (SPEC-campaigns.md): a package came or went, or its stage changed; port-only (the Astra review's a7-11):
     // a download's bytes alone move its rows' lines and the page, not the list (made again from the game folder).
     if (saves.Revision() != _Revision || MCUpdater::ListRevision() != _ListRevision)

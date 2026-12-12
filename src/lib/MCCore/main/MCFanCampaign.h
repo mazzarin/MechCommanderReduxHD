@@ -175,6 +175,19 @@ namespace MCFanCampaign
         std::string Summary;
     };
 
+    /// <summary>
+    /// Port-only (the r16 review): a package's <c>campaign.json</c> as read: its version, and the file's size and time.
+    /// Each version got changes it, so what was read of the package's data before is read again.
+    /// </summary>
+    struct MCManifestStamp
+    {
+        std::optional<std::string> Version;
+        std::uintmax_t Size = 0;
+        std::filesystem::file_time_type Written;
+
+        bool operator==(const MCManifestStamp&) const = default;
+    };
+
     /// <summary>A package in the game folder: its id, its names, its folder, its size and its campaigns.</summary>
     struct MCPackage
     {
@@ -197,6 +210,8 @@ namespace MCFanCampaign
         /// its saves left in the user folder.
         /// </summary>
         bool Removed = false;
+        /// <summary>Its <c>campaign.json</c>'s stamp (the record's, for a removed one).</summary>
+        MCManifestStamp Stamp;
 
         /// <summary>Its campaign in slot <paramref name="expansion"/>; none when it fills only the other.</summary>
         const MCCampaign* CampaignIn(bool expansion) const;
@@ -219,6 +234,12 @@ namespace MCFanCampaign
     std::vector<MCPackage> Known(const std::filesystem::path& gameFolder, const std::filesystem::path& userFolder);
 
     /// <summary>
+    /// <see cref="Known"/> from <paramref name="installed"/>, the game folder's packages as <see cref="Installed"/> found
+    /// them (port-only, the r16 review: a look's one snapshot, the game folder not looked at again).
+    /// </summary>
+    std::vector<MCPackage> KnownFrom(std::vector<MCPackage> installed, const std::filesystem::path& userFolder);
+
+    /// <summary>
     /// Port-only (SPEC-campaigns.md: LOAD GAME's ALL, the main menu's CONTINUE, CAMPAIGNS' pages): a campaign's data
     /// read without playing it, as the game's files would be were it in play: the release's own (<paramref name="id"/>
     /// none), or package <paramref name="id"/>'s over it (and over the packages it sits on, as <see cref="Installed"/>
@@ -230,6 +251,13 @@ namespace MCFanCampaign
     {
     public:
         explicit MCReader(std::optional<std::string> id);
+
+        /// <summary>
+        /// Port-only (the r16 review): a reader of package <paramref name="id"/>'s data, the packages it sits on as
+        /// <paramref name="installed"/> (<see cref="Installed"/>'s, taken once for a look's readers) has them: the game
+        /// folder isn't looked at again for each.
+        /// </summary>
+        MCReader(std::optional<std::string> id, const std::vector<MCPackage>& installed);
         ~MCReader();
         MCReader(const MCReader&) = delete;
         MCReader& operator=(const MCReader&) = delete;

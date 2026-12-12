@@ -5,7 +5,6 @@
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiPort.h"
 #include "iface/MCBattleModel.h"
-#include "iface/MCClassicWords.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFatal.h"
 #include "main/MCGamePaths.h"
@@ -114,14 +113,6 @@ namespace
             const auto [xPos, yPos] = MapPixel(map, MCVector3D(objective.Position[0], objective.Position[1], 0.0f));
             AGEllipseFill(map.MapPane, xPos, yPos, 2, 2, ObjectiveDotColor);
             const std::string number = std::format("{}", i + 1);
-
-            // Port-only (Redux HD): in CLASSIC, in the menus' letters (MCClassicWords), with no outline under them.
-            if (MCClassicWords::Take(ObjectiveNumberColor, number, map.FrameScreenX + map.MapPane.X0 + xPos,
-                                     map.FrameScreenY + map.MapPane.Y0 + yPos, MCClassicWords::MCLook::Number))
-            {
-                continue;
-            }
-
             int32_t numberX = xPos;
 
             if (outlined)
@@ -483,11 +474,8 @@ auto MCMinimap::SetScrollMapPosition(int32_t x, int32_t y) -> void
     }
 }
 
-auto MCMinimap::Draw(MCPane& frame, int32_t screenX, int32_t screenY) -> void
+auto MCMinimap::Draw(MCPane& frame) -> void
 {
-    FrameScreenX = screenX;
-    FrameScreenY = screenY;
-
     // The square, as corners and as a pane on the frame's window.
     const int32_t squareLeft = Square.Left;
     const int32_t squareTop = Square.Top;

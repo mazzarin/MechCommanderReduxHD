@@ -276,10 +276,16 @@ enum class MCCoopOp : uint8_t
     RefitSpares,
     /// <summary>1998's refit question's OK on the mech Index of Place: its damaged parts with no spare taken off.</summary>
     StripUnrepaired,
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): no operation, a guest's word that it has taken the
+    /// host's save whose serial is Name (in digits): the host starts the planning, and a mission, only once each guest
+    /// has. Not answered; its Number counts for nothing.
+    /// </summary>
+    SaveTaken,
 };
 
 /// <summary>Port-only (Redux HD): how many operations there are (one past the last's value).</summary>
-inline constexpr uint8_t MCCoopOps = static_cast<uint8_t>(MCCoopOp::StripUnrepaired) + 1;
+inline constexpr uint8_t MCCoopOps = static_cast<uint8_t>(MCCoopOp::SaveTaken) + 1;
 
 /// <summary>Port-only (Redux HD): the kind of unit an order names.</summary>
 enum class MCCoopUnitKind : uint8_t

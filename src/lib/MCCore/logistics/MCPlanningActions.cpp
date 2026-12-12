@@ -266,6 +266,8 @@ namespace
                 return "wasn't fitted";
             case MCCoopOp::TakeOutPart:
                 return "wasn't taken out";
+            case MCCoopOp::SaveTaken:
+                break;
         }
 
         return "wasn't changed";
@@ -307,6 +309,7 @@ namespace
             case MCCoopOp::LeaveForce:
             case MCCoopOp::PilotOut:
             case MCCoopOp::TakeOutPart:
+            case MCCoopOp::SaveTaken:
                 break;
         }
 
@@ -406,6 +409,11 @@ bool MCPlanningActions::Waiting()
     return session.has_value() && !session->get().Hosting && session->get().OrdersSent != session->get().OrdersAnswered;
 }
 
+bool MCPlanningActions::AheadOfHost()
+{
+    return Waiting() || Holding() || TheKnobWanted.has_value();
+}
+
 uint64_t MCPlanningActions::Replaced()
 {
     return MCCoopCompany::ImagesRead();
@@ -426,10 +434,12 @@ void MCPlanningActions::Tend()
     const MCOptionalRef<MCCoopSession> session = Planning();
     TheWasBusy = std::exchange(TheBusy, false);
 
-    // A guest's own seat states held under the player's hand, taken on the first frame it holds nothing.
+    // A guest's seat states held under the player's hand, taken on the first frame it holds nothing; its copy kept
+    // once the seat is the host's.
     if (session.has_value() && !TheWasBusy)
     {
         session->get().TakeHeldSeatStates();
+        session->get().KeepIfDue();
     }
 
     // Outside a co-op planning nothing is out, held or to send.
@@ -458,6 +468,11 @@ void MCPlanningActions::Tend()
     }
 
     SendOwnSeat();
+}
+
+void MCPlanningActions::Returned()
+{
+    Changed();
 }
 
 void MCPlanningActions::SendOwnSeat()

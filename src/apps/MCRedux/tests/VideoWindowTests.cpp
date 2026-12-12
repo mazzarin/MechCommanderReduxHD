@@ -2,7 +2,6 @@
 #include "MCTest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
-#include "iface/MCClassicWords.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGameSystem.h"
 #include "object/MCMechWarrior.h"
@@ -25,9 +24,6 @@ TEST_CASE_ISOLATED("game: the tactical map's video window matches the pre-render
         return;
     }
 
-    // 1998's bitmap letters: the frames recorded are the 8-bit screen with its words (CLASSIC sets them in the menus'
-    // letters, over it).
-    MCClassicWords::SetBitmapLetters(true);
     REQUIRE(MCTestGame::StartMission(1));
     const std::shared_ptr<MCTacticalMap> map = TacticalMap();
     REQUIRE(map != nullptr);
@@ -54,11 +50,11 @@ TEST_CASE_ISOLATED("game: the tactical map's video window matches the pre-render
     };
 
     // (Recorded again for OB-182: the map's objective numbers at the font's double scale under the hover tag.)
-    CHECK_EQ(settle("idle"), 0xa9e4a145u);
+    CHECK_EQ(settle("idle"), 0x9c359005u);
     map->VideoWindow->SetStar(pilot);
-    CHECK_EQ(settle("speaking"), 0x49ccf27du);
+    CHECK_EQ(settle("speaking"), 0x9a39d7bdu);
     map->VideoWindow->SetStar(nullptr);
-    CHECK_EQ(settle("done"), 0xd9566f22u);
+    CHECK_EQ(settle("done"), 0xdf33ba62u);
     MCTestGame::OnPresent = nullptr;
-    CHECK_EQ(presents, 0x82dbb42au);
+    CHECK_EQ(presents, 0xc94b44aau);
 }

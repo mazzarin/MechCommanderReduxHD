@@ -249,6 +249,14 @@ template <typename T> void MCCampaignClassic::Keep(MCRmlModel& model, const char
 {
     if constexpr (std::is_same_v<T, std::vector<MCDrawn>>)
     {
+        // Drawn as it shows, as every list of a page left alone is: its padding and styles, hundreds of strings a list
+        // each frame, aren't made again.
+        if (MCPainter::Shows(value, now))
+        {
+            return;
+        }
+
+        ++_ListsMade;
         MCPainter::PadTo(now, value.size());
         MCPainter::Style(now, value);
     }
@@ -346,11 +354,14 @@ void MCCampaignClassic::WrapMission()
     MCSmuti& formatter = GuiSystem().TextFormatter;
     const std::string text = _Mission.empty() ? std::string() : MCSmuti::ReadFile(_Mission);
     const int width = MissionTextWidth + _Extra;
+    // Wider than 1998's, the bullets and objectives fill the pane: the texts break them by hand at 1998's width.
+    formatter.JoinsItems = _Extra > 0;
     _MissionHeight = std::max(formatter.Process(text, std::nullopt, width, 0), MissionLeast);
     _MissionRuns.clear();
     formatter.Runs = _MissionRuns;
     formatter.Process(text, std::nullopt, width, 0);
     formatter.Runs.reset();
+    formatter.JoinsItems = false;
     _MissionScroll.Show(_MissionHeight + MissionBottom, false);
 }
 
