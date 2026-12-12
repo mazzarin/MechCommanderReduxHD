@@ -14,6 +14,8 @@
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCGamesScreen.h"
+#include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuDialog.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCRoomScreen.h"
@@ -1457,4 +1459,148 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a LAN host's DONE during its
     REQUIRE(annNext.Join(*manager.DirectPlay, address));
     REQUIRE(SettleUntil([] { return Mission()->State != MCMissionState::Results; }));
     IsMPlayerGame = false;
+}
+
+namespace
+{
+    /// <summary>
+    /// BACK clicked (or Escape pressed) on <paramref name="where"/>'s games after a match: MULTIPLAYER, the main menu
+    /// under it, and nothing asked.
+    /// </summary>
+    void GoBackFromGames(MCGamesWhere where, MCLeaveBy by)
+    {
+        Settle();
+        const bool lan = where == MCGamesWhere::Lan;
+        CHECK_EQ(MCScreenFlow::StackText(),
+                 std::string(lan ? "main > multiplayer > lan" : "main > multiplayer > internet"));
+        CHECK(!MCMainMenuScreens::Shown(MCMainPanel::Main));
+
+        if (by == MCLeaveBy::Click)
+        {
+            const MCGuiHandle<MCGamesScreen> games = MCTestGuest::Games(where);
+            REQUIRE(games);
+            Rml::Element* back = MCTestGuest::ElementOf(*games, "back");
+            REQUIRE(back != nullptr);
+            MCTestGuest::RealClickOn(*back);
+        }
+        else
+        {
+            RealKey(SDL_SCANCODE_ESCAPE);
+        }
+
+        CHECK(SettleUntil([] { return MCTestGuest::OnAccess(); }));
+        CHECK_EQ(MCScreenFlow::StackText(), std::string("main > multiplayer"));
+        CHECK(DialogText().empty());
+    }
+
+    /// <summary>DONE on a match's results, <paramref name="where"/>'s games shown, then the way back from them.</summary>
+    void DoneThenBack(MCGamesWhere where, MCLeaveBy by)
+    {
+        const std::shared_ptr<MCResultsScreen> results = PlayToResults();
+        REQUIRE(results != nullptr);
+        results->MoveOn();
+        REQUIRE(SettleUntil([&] { return MCTestGuest::OnGames(where); }));
+        IsMPlayerGame = false;
+        GoBackFromGames(where, by);
+    }
+}
+
+/// <summary>
+/// The LAN games a host's DONE goes to after its match, its guests gone (a co-op battle's the same): BACK goes to
+/// MULTIPLAYER. It asked "Quit the game?", the main menu left shown under the games.
+/// </summary>
+TEST_CASE_ISOLATED("game: BACK on the LAN games after a host's match goes to MULTIPLAYER")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    HostMatchRoom("127.0.0.1:28942");
+    MCRoomEnd::MatchStarts();
+    MultiPlayer()->InMission = true;
+    IsMPlayerGame = true;
+    DoneThenBack(MCGamesWhere::Lan, MCLeaveBy::Click);
+}
+
+/// <summary>The same for a guest, its host's game still there at its DONE: Escape on the LAN games.</summary>
+TEST_CASE_ISOLATED("game: Escape on the LAN games after a guest's match goes to MULTIPLAYER")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "28936";
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    Host bob;
+    REQUIRE(bob.Open(Port, "BOB", "BOB'S GAME"));
+    JoinBobsMatch(bob, Port);
+    DoneThenBack(MCGamesWhere::Lan, MCLeaveBy::Escape);
+    bob.Close();
+}
+
+/// <summary>
+/// The same for a guest whose host's game goes in the middle of the battle: the LAN games say why, then BACK.
+/// </summary>
+TEST_CASE_ISOLATED("game: BACK on the LAN games after a match lost with its host goes to MULTIPLAYER")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "28938";
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    Host bob;
+    REQUIRE(bob.Open(Port, "BOB", "BOB'S GAME"));
+    JoinBobsMatch(bob, Port);
+    bob.Close();
+    REQUIRE(SettleUntil([] { return GlobalLog() != nullptr && OnLan(); }));
+    IsMPlayerGame = false;
+    Settle();
+    CHECK_EQ(DialogText(), std::string("Lost the connection to BOB's game."));
+    PressDialogOk();
+    GoBackFromGames(MCGamesWhere::Lan, MCLeaveBy::Click);
+}
+
+/// <summary>The same on INTERNET, after an internet game's match.</summary>
+TEST_CASE_ISOLATED("game: BACK on INTERNET after a match goes to MULTIPLAYER")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "28940";
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope scope(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    Host bob;
+    REQUIRE(bob.Open(Port, "BOB", "BOB'S GAME"));
+    MCSessionManager& manager = JoinBobsMatch(bob, Port);
+
+    // The match's internet game: Bob's, joined, its link open; the match started in it.
+    MCInternetSpots::MCBobsGame bobsGame;
+    REQUIRE(manager.BeginInternet(false, MCFakeGames::GameCode, false));
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            static_cast<void>(bobsGame.Game->Update());
+            return manager.Internet != nullptr && manager.Internet->Update() == MCInternetGame::Stage::Ready;
+        }));
+    MCRoomEnd::MatchStarts();
+    DoneThenBack(MCGamesWhere::Internet, MCLeaveBy::Click);
+    bob.Close();
 }
