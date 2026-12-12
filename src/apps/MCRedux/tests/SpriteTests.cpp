@@ -2744,16 +2744,12 @@ namespace
 } // namespace
 
 /// <summary>
-/// With HDStops a mech walking or running on is drawn paced by the ground it covers (MCDrawnMode::Paced): its legs go
-/// on a frame for each MCDrawnStrideMetres it moves, as far as its art's planted foot moves back a frame, so the foot
-/// stays put where, played at its gesture's own rate, the 1998 legs slide 14-42% of the ground (mission 1's mech's walk
-/// 18%, its run 39%), each frame by the ground covered then (none jumps); braking to its move's end (MechBraking), they
-/// reach the frame its stride gives way to the stop at with it, and hand back to its own gestures there: drawn as it
-/// plays through its stop, and standing at its move's end. Without, its legs play at the gesture's own rate, as the
-/// original.
+/// With HDStops a mech walking or running on plays its legs at its gesture's own rate, as the original does (and as
+/// without): its planted feet slide, the 1998 art's foot moving back less than the ground covered (MCDrawnStrideMetres).
+/// Paced by the ground covered instead, the feet stayed put but the legs went 1.2 to 1.6 times as fast as 1998's, which
+/// read as the mechs moving too fast (you, 12 Dec).
 /// </summary>
-TEST_CASE_ISOLATED("game: with HDStops a walking or running mech's legs are drawn paced by the ground it covers, "
-                   "handing back to its stop")
+TEST_CASE_ISOLATED("game: with HDStops a walking or running mech's legs keep the original's pace")
 {
     if (!MCTestGame::Available())
     {
@@ -2777,13 +2773,10 @@ TEST_CASE_ISOLATED("game: with HDStops a walking or running mech's legs are draw
     constexpr float Metres = 300.0f;
     constexpr float UnmeasuredMetres = 100.0f;
     constexpr uint32_t RunParam = 1;
-    constexpr float PaceTolerance = 0.01f;
+    // The slopes on the way change the original's own pace by 2 or 3 in a hundred; pacing by the ground made it 20 or more.
+    constexpr float PaceTolerance = 0.05f;
     // The least a 1998 stride's planted foot slides, a share of the ground (every tree's 14% or more): with room.
     constexpr float LeastSlide = 0.1f;
-    // The most a frame's step may lie off the ground it covers that frame, frames (none jumps).
-    constexpr float MostOff = 0.05f;
-    // The frames the legs may be drawn on their own once the mech's stop has started (the drawn's way into it).
-    constexpr int32_t MostOwnInStop = 2;
     constexpr float TurnWay = 180.0f;
     float way = 10.0f;
 
@@ -2815,9 +2808,8 @@ TEST_CASE_ISOLATED("game: with HDStops a walking or running mech's legs are draw
                                     -1, run ? RunParam : 0);
             float metres = 0.0f;
             float frames = 0.0f;
-            float mostOff = 0.0f;
             int32_t steady = 0;
-            int32_t ownInStop = 0;
+            int32_t drawnApart = 0;
             std::optional<float> lastLegs;
             int32_t still = 0;
 
@@ -2834,42 +2826,34 @@ TEST_CASE_ISOLATED("game: with HDStops a walking or running mech's legs are draw
                 const bool measured =
                     std::hypot(at.X - start.X, at.Y - start.Y) * MetersPerWorldUnit < Metres - UnmeasuredMetres;
                 const bool striding = measured && actor->CurrentGesture == stride && !actor->InTransition &&
-                                      actor->DrawnGesture() == stride && (stops == 0 || drawnOn);
+                                      actor->DrawnGesture() == stride;
 
                 if (striding && lastLegs.has_value())
                 {
                     const float step = std::fmod(legs - *lastLegs + count, count);
                     frames += step;
                     metres += moved;
-                    mostOff = std::max(mostOff, std::fabs(step - moved / *footMetres));
                     ++steady;
+                    drawnApart += drawnOn ? 1 : 0;
                 }
 
                 lastLegs = striding ? std::optional(legs) : std::nullopt;
-                const bool stopping = actor->CurrentGesture == MCStopGesture::WalkToStand ||
-                                      actor->CurrentGesture == MCStopGesture::RunToWalk;
-                ownInStop += stopping && drawnOn ? 1 : 0;
                 still = actor->CurrentGesture == MCStopGesture::Stand && !actor->InTransition ? still + 1 : 0;
             }
 
             REQUIRE(still == StillFrames);
             REQUIRE(steady >= SteadyFrames);
             const float paced = frames * *footMetres / metres;
-            std::cout << std::format("  {}, HDStops {}: {:.1f} frames over {:.1f} metres, {:.3f} of the art's pace, a "
-                                     "frame's step at most {:.3f} off its ground's, {} frames drawn on in the stop\n",
-                                     run ? "running" : "walking", stops, frames, metres, paced, mostOff, ownInStop);
-
-            if (stops != 0)
-            {
-                CHECK(std::fabs(paced - 1.0f) < PaceTolerance);
-                CHECK(mostOff < MostOff);
-                CHECK(ownInStop <= MostOwnInStop);
-                CHECK(!actor->DrawnStride.has_value());
-            }
-            else
-            {
-                CHECK(paced < 1.0f - LeastSlide);
-            }
+            const MCGestureData& data = tree.Gestures[static_cast<size_t>(stride)];
+            const float own = std::fabs(data.FrameRate) * metres / data.StartVelocity;
+            std::cout << std::format("  {}, HDStops {}: {:.1f} frames over {:.1f} metres, {:.1f} at the gesture's own "
+                                     "rate, {:.3f} of the art's pace\n",
+                                     run ? "running" : "walking", stops, frames, metres, own, paced);
+            // Walking on, the mech's own frames are what's drawn.
+            CHECK_EQ(drawnApart, 0);
+            CHECK(std::fabs(frames / own - 1.0f) < PaceTolerance);
+            CHECK(paced < 1.0f - LeastSlide);
+            CHECK(!actor->DrawnStride.has_value());
         }
     }
 
@@ -2996,10 +2980,8 @@ TEST_CASE_ISOLATED("game: with HDStops a mech held up mid-stride holds its strid
 
                 if (f->DrawnGesture != prev->DrawnGesture)
                 {
-                    // Or dropped to standing as the original stops: the mech standing still, from too far to settle; or
-                    // drawn paced, with the mech at its move's end.
-                    const bool dropped = !f->Held && f->Gesture == MCStopGesture::Stand &&
-                                         ((f->Still && !prev->Near) || prev->Mode == MCDrawnMode::Paced);
+                    // Or dropped to standing as the original stops, the mech standing still, from too far to settle.
+                    const bool dropped = !f->Held && f->Gesture == MCStopGesture::Stand && f->Still && !prev->Near;
                     CHECK((byArt(prev->DrawnGesture, f->DrawnGesture) || dropped));
                     continue;
                 }

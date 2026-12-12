@@ -297,27 +297,6 @@ namespace
     /// <summary>Port-only (HDStops): the frames within which a stride drawn on is put on the stride played.</summary>
     constexpr float InStepFrames = 0.5f;
 
-    /// <summary>
-    /// Port-only (HDStops): the frames a stride drawn paced (MCDrawnMode::Paced) at legs frame <paramref name="legs"/>
-    /// of a gesture of <paramref name="count"/> moves on by as the mech covers <paramref name="moved"/> metres: as its
-    /// art's planted foot moves, <paramref name="metres"/> a frame; before a planned stop (<paramref name="stop"/>),
-    /// the frames to the one its stride gives way at, plus the whole strides nearest its pace, over the metres the mech
-    /// covers until then. Just past that frame, it's there: it waits for the mech.
-    /// </summary>
-    auto PacedFrames(float legs, float count, float metres, const std::optional<MCPacedStop>& stop, float moved)
-        -> float
-    {
-        if (!stop.has_value() || !(stop->Metres > 0.0f))
-        {
-            return moved / metres;
-        }
-
-        const float toGiveWay = std::fmod(std::fmod(static_cast<float>(stop->GiveWay) - legs, count) + count, count);
-        const float frames = toGiveWay > count - InStepFrames ? 0.0f : toGiveWay;
-        const float strides = std::max(0.0f, std::round((stop->Metres / metres - frames) / count));
-        return std::min(moved, stop->Metres) * (frames + strides * count) / stop->Metres;
-    }
-
     /// <summary>Port-only (HDStops): Hermite's smooth step of <paramref name="share"/> (0 to 1, clamped).</summary>
     auto SmoothStep(float share) -> float
     {
@@ -942,14 +921,6 @@ auto MCMechActor::FitStop(std::optional<float> metresLeft) -> bool
         }
 
         StrideRate = room > 0.0f ? std::clamp(own / room, MinStrideRate, MaxStrideRate) : MaxStrideRate;
-
-        // Port-only (HDStops): the stride drawn paced reaches the frame it gives way at as the mech does.
-        if (TransitionStep == 0 && WalkOrRun(CurrentGesture))
-        {
-            PacedStop = MCPacedStop{CurrentGesture,
-                                    QuickGiveWay.value_or(StopStepFrame(tree, CurrentGesture, NextGesture)), room};
-        }
-
         return false;
     }
 
@@ -1004,9 +975,6 @@ auto MCMechActor::FitStop(std::optional<float> metresLeft) -> bool
     }
 
     StrideRate = plan->Rate;
-    // Port-only (HDStops): the stride drawn paced reaches the frame the stop starts at as the mech does.
-    PacedStop = MCPacedStop{CurrentGesture, until,
-                            *metresLeft - StopMetresFrom(tree, CurrentStateGesture, 0, extraWalks, walkRate)};
 
     // The stride that ends in the stop, before the frame it gives way at (a transition doesn't go round past its end).
     if (plan->Strides != 0 || frame > static_cast<float>(until))
@@ -1239,33 +1207,9 @@ auto MCMechActor::StepDrawnStride(const MCBattleMech& mech) -> void
 
     LastPosition = position;
 
-    // Walking or running on (to a planned stop's stride's end, as FitStop gave it), the stride drawn paced.
-    const std::optional<MCPacedStop> pacedStop = std::exchange(PacedStop, std::nullopt);
-    const bool striding = GHdStops != 0 && WalkOrRun(CurrentGesture) && !PlayBackwards && SingleStepMode == 0 &&
-                          CurrentFrame[MCMechPart::Legs] >= 0 &&
-                          (!InTransition || (pacedStop.has_value() && pacedStop->Gesture == CurrentGesture));
-    const std::optional<float> strideMetres = striding ? MCDrawnStrideMetres(*MechTree, CurrentGesture) : std::nullopt;
-
     if (!DrawnStride.has_value())
     {
-        if (!strideMetres.has_value())
-        {
-            return;
-        }
-
-        // From the frames as played, and as far into them.
-        const float legsAt = LegsAt();
-        const float share = legsAt - std::floor(legsAt);
-        MCDrawnStride paced{CurrentGesture, {}, InCombatMode || CombatModeRaising || CombatModeLowering};
-        paced.Mode = MCDrawnMode::Paced;
-        paced.MechGesture = CurrentGesture;
-
-        for (int32_t part = 0; part < MechPartCount; ++part)
-        {
-            paced.Frame[part] = static_cast<float>(std::max(CurrentFrame[part], 0)) + share;
-        }
-
-        DrawnStride = paced;
+        return;
     }
 
     MCDrawnStride& drawn = *DrawnStride;
@@ -1276,29 +1220,6 @@ auto MCMechActor::StepDrawnStride(const MCBattleMech& mech) -> void
     {
         DrawnStride.reset();
         return;
-    }
-
-    // Drawn paced, dropped to standing with the mech at its move's end, as the original stops (braking, it hands back
-    // to the stop before then); held up, held.
-    if (drawn.Mode == MCDrawnMode::Paced && CurrentGesture == MCStopGesture::Stand && !mech.MoveHeldUp())
-    {
-        DrawnStride.reset();
-        return;
-    }
-
-    // Drawn paced in step with the frame the mech has just left its walk or run at (a planned stop's stride's end,
-    // reached with it): handed back to its own gestures as it goes on.
-    if (drawn.Mode == MCDrawnMode::Paced && CurrentGesture != drawn.MechGesture && drawn.MechGesture == drawn.Gesture)
-    {
-        const auto strideFrames = static_cast<float>(MechTree->Gestures[static_cast<size_t>(drawn.Gesture)].NumFrames);
-        const float off =
-            std::remainder(drawn.Frame[MCMechPart::Legs] - static_cast<float>(drawn.MechFrame), strideFrames);
-
-        if (std::fabs(off) < InStepFrames)
-        {
-            DrawnStride.reset();
-            return;
-        }
     }
 
     // Where the mech left its walk or run for the gesture after (the frame it was last on), for the drawn to leave them
@@ -1320,8 +1241,7 @@ auto MCMechActor::StepDrawnStride(const MCBattleMech& mech) -> void
     const bool drawnStride = WalkOrRun(drawn.Gesture);
     drawn.StillSeconds = restart && moved < StillMetres ? drawn.StillSeconds + FrameLength : 0.0f;
     const bool still = CurrentGesture == MCStopGesture::Stand && moved < StillMetres;
-    MCDrawnMode mode = strideMetres.has_value() && !restart && drawn.Gesture == CurrentGesture ? MCDrawnMode::Paced
-                                                                                               : MCDrawnMode::Following;
+    MCDrawnMode mode = MCDrawnMode::Following;
 
     if (restart && drawn.Gesture != MCStopGesture::Stand)
     {
@@ -1339,8 +1259,7 @@ auto MCMechActor::StepDrawnStride(const MCBattleMech& mech) -> void
         return;
     }
 
-    // Where the mech leaves its walk or run is noted afresh once held, or paced again.
-    if ((mode == MCDrawnMode::Held || mode == MCDrawnMode::Paced) && drawn.Mode != mode)
+    if (mode == MCDrawnMode::Held && drawn.Mode != MCDrawnMode::Held)
     {
         drawn.WalkLeftAt.reset();
         drawn.RunLeftAt.reset();
@@ -1367,12 +1286,6 @@ auto MCMechActor::StepDrawnStride(const MCBattleMech& mech) -> void
     if (!(frames > 0.0f))
     {
         DrawnStride.reset();
-        return;
-    }
-
-    if (mode == MCDrawnMode::Paced)
-    {
-        PlayDrawnStride(PacedFrames(legs, frames, *strideMetres, pacedStop, moved), drawn.Gesture, false);
         return;
     }
 
@@ -1531,9 +1444,10 @@ auto MCMechActor::PlantedLift(const MCBattleMech& mech) -> std::optional<float>
             : std::nullopt;
     const std::optional<MCDrawnFeet> feet = metres.has_value() ? mech.DrawnFeet(true) : std::nullopt;
 
-    const auto count = static_cast<float>(MechTree->Gestures[static_cast<size_t>(gesture)].NumFrames);
+    const MCGestureData& data = MechTree->Gestures[static_cast<size_t>(gesture)];
+    const auto count = static_cast<float>(data.NumFrames);
 
-    if (!feet.has_value() || feet->Gesture != gesture || !(count > 0.0f))
+    if (!feet.has_value() || feet->Gesture != gesture || !(count > 0.0f) || !(std::fabs(data.FrameRate) > 0.0f))
     {
         Planted.reset();
         return std::nullopt;
@@ -1548,8 +1462,9 @@ auto MCMechActor::PlantedLift(const MCBattleMech& mech) -> std::optional<float>
     const MCFootStep& nextFoot = feet->Feet[1 - planted];
     const float until = count - since(nextFoot);
 
-    // Each foot's step put where it was or will be: the ground the legs cover a frame (paced, the mech's), back or on.
-    const float frameUnits = *metres * WorldUnitsPerMeter;
+    // Each foot's step put where it was or will be: the ground the mech covers a frame of its legs (fitted to a stop by
+    // StrideRate, its speed the gesture's), back or on.
+    const float frameUnits = data.StartVelocity / (std::fabs(data.FrameRate) * StrideRate) * WorldUnitsPerMeter;
     const auto stepAt = [&](const MCFootStep& foot, float frames)
     {
         MCVector3D at = mech.FootPoint(foot, feet->Degrees);
@@ -2063,8 +1978,8 @@ auto MCMechActor::LegsStepNow(int32_t frame, int32_t frames, int32_t drawn) cons
     return MCLegsStepOf(frame, frames, drawn, CurrentTime[MCMechPart::Legs] * rate, PlayBackwards, !InTransition);
 }
 
-auto MCMechActor::LegsInBetween(int32_t gesture, int32_t frameNow, float facing, const MCShape& legs, bool asPlayed,
-                                std::optional<float> pacedShare) -> MCLegsDrawn
+auto MCMechActor::LegsInBetween(int32_t gesture, int32_t frameNow, float facing, const MCShape& legs, bool asPlayed)
+    -> MCLegsDrawn
 {
     DrawnLegs = MechTree->DrawnFacing(gesture, 0, facing);
     DrawnLegsGesture = gesture;
@@ -2143,25 +2058,12 @@ auto MCMechActor::LegsInBetween(int32_t gesture, int32_t frameNow, float facing,
     // On the way to the next frame: the in-between over both frames' boxes (or their turn middles'). Only where the GPU
     // draws the pack's frames: drawn by the CPU, the frame itself (played backwards, not the one before it). Stepped by
     // the frame as played, between the frames the art draws (never past its last: the frame there would be read from
-    // beyond the table). Port-only (HDStops): paced, by the way through its frame the stride drawn on is, round its
-    // loop.
+    // beyond the table).
     const bool gpuDraws = MCRenderer::GpuDrawing() == MCGpuDrawing::On;
-    const auto stepNow = [&]() -> std::optional<MCLegsStep>
-    {
-        if (!gpuDraws)
-        {
-            return std::nullopt;
-        }
 
-        if (pacedShare.has_value())
-        {
-            return MCLegsStepOf(frameNow, frames, VfxShapeCount(table), *pacedShare, false, true);
-        }
-
-        return asPlayed ? LegsStepNow(frameNow, frames, VfxShapeCount(table)) : std::nullopt;
-    };
-
-    if (const std::optional<MCLegsStep> step = stepNow(); step.has_value())
+    if (const std::optional<MCLegsStep> step =
+            asPlayed && gpuDraws ? LegsStepNow(frameNow, frames, VfxShapeCount(table)) : std::nullopt;
+        step.has_value())
     {
         const std::optional<FrameBox> from = boxOf(step->From);
         const std::optional<FrameBox> to = boxOf(step->To);
@@ -2609,9 +2511,9 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
             DrawnStride->Frame[part] += static_cast<float>(heldFrame[part]) - std::floor(DrawnStride->Frame[part]);
             drawnFrame[part] = heldFrame[part];
 
-            // Its stride plays again, in step with it: hand back to it (never while paced: it plays at its own pace).
+            // Its stride plays again, in step with it: hand back to it.
             if (part == MCMechPart::Legs && CurrentGesture == DrawnStride->Gesture &&
-                drawnFrame[part] == CurrentFrame[part] && DrawnStride->Mode != MCDrawnMode::Paced)
+                drawnFrame[part] == CurrentFrame[part])
             {
                 DrawnStride.reset();
             }
@@ -2631,12 +2533,9 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
         // they play, the frame before when played backwards).
         if (part == MCMechPart::Legs)
         {
-            const bool paced = held(part) && DrawnStride->Mode == MCDrawnMode::Paced;
-            const float legsFrame = paced ? DrawnStride->Frame[MCMechPart::Legs] : 0.0f;
-            const bool asPlayed = !paced && drawnShape[part] == shapes[part] && drawnFrame[part] == CurrentFrame[part];
+            const bool asPlayed = drawnShape[part] == shapes[part] && drawnFrame[part] == CurrentFrame[part];
             const MCLegsDrawn legs =
-                LegsInBetween(DrawnGesture(), drawnFrame[part], LegsFacing(*mech), *drawnShape[part], asPlayed,
-                              paced ? std::optional(legsFrame - std::floor(legsFrame)) : std::nullopt);
+                LegsInBetween(DrawnGesture(), drawnFrame[part], LegsFacing(*mech), *drawnShape[part], asPlayed);
             drawnFrame[part] = legs.Frame;
             legsMiddle = legs.InBetween;
         }

@@ -22,13 +22,6 @@ enum class MCDrawnMode : uint8_t
     Following,
     /// <summary>Settling where the mech stands: stepped the short way round to where its stop starts, then the stop.</summary>
     Settling,
-    /// <summary>
-    /// Walking or running on: moved on by the ground the mech covers as its art's planted foot moves
-    /// (MCDrawnStrideMetres), so the foot stays put where the 1998 legs, played at the gesture's own rate, slide 14-42%
-    /// of the ground; before a planned stop, so as to reach the frame its stride gives way at with the mech
-    /// (<see cref="MCPacedStop"/>).
-    /// </summary>
-    Paced,
 };
 
 /// <summary>
@@ -105,17 +98,6 @@ struct MCDrawnStride
     /// <summary>The legs' frame the mech last left its walk and run at since held (where the drawn leaves them).</summary>
     std::optional<int32_t> WalkLeftAt;
     std::optional<int32_t> RunLeftAt;
-};
-
-/// <summary>
-/// Port-only (HDStops): a planned stop's stride (MechBraking's: MCMechActor::FitStop) for the stride drawn paced to end
-/// with it: the walk or run, the legs' frame it gives way to the stop at, and the metres the mech covers until then.
-/// </summary>
-struct MCPacedStop
-{
-    int32_t Gesture = 0;
-    int32_t GiveWay = 0;
-    float Metres = 0.0f;
 };
 
 /// <summary>The value of the mech actor's fields the original left uninitialised (0 with the port's fix).</summary>
@@ -360,14 +342,12 @@ public:
     void HoldStride(const MCBattleMech& mech);
 
     /// <summary>
-    /// Port-only (HDStops): moves the stride drawn on, and draws a walk or run on paced by the ground the mech covers
-    /// (<see cref="MCDrawnMode::Paced"/>) for its art's planted foot to stay put: held
-    /// (<see cref="MCDrawnMode::Held"/>) by the ground the mech covers while it stands or sets off with its move held
-    /// up; after its gestures (Following) once it goes on, through the tree's art between them, played faster or slower
-    /// (<see cref="MaxStrideRate"/>, <see cref="MinStrideRate"/>) until in step (render hands back to them); settled to
-    /// standing in place (Settling), briskly, once the mech has stood still <see cref="HoldMostSeconds"/> or stands
-    /// with nowhere to go, if it's near where its art stops (else dropped to standing, as the original stops). Dropped
-    /// on a gesture beyond walking, running and standing.
+    /// Port-only (HDStops): moves the stride drawn on: held (<see cref="MCDrawnMode::Held"/>) by the ground the mech
+    /// covers while it stands or sets off with its move held up; after its gestures (Following) once it goes on, through
+    /// the tree's art between them, played faster or slower (<see cref="MaxStrideRate"/>, <see cref="MinStrideRate"/>)
+    /// until in step (render hands back to them); settled to standing in place (Settling), briskly, once the mech has
+    /// stood still <see cref="HoldMostSeconds"/> or stands with nowhere to go, if it's near where its art stops (else
+    /// dropped to standing, as the original stops). Dropped on a gesture beyond walking, running and standing.
     /// </summary>
     void StepDrawnStride(const MCBattleMech& mech);
 
@@ -423,12 +403,9 @@ public:
     /// and HD art pack's in-between to draw them as, where the pack has it: with HDTurns, the turn middle
     /// (MCSpriteTree::TurnMiddle); and drawn as they play (<paramref name="asPlayed"/>), the in-between of the way
     /// through their frame toward the next (<see cref="LegsStepNow"/>), of the turn middle too, so the foot they stand
-    /// on stays put while the mech moves between frames; drawn paced (<paramref name="pacedShare"/>: HDStops' stride
-    /// drawn on, <see cref="MCDrawnMode::Paced"/>), that of the way it is through its frame. Each with where it lies
-    /// round its frame.
+    /// on stays put while the mech moves between frames. Each with where it lies round its frame.
     /// </summary>
-    MCLegsDrawn LegsInBetween(int32_t gesture, int32_t frame, float facing, const MCShape& legs, bool asPlayed,
-                              std::optional<float> pacedShare);
+    MCLegsDrawn LegsInBetween(int32_t gesture, int32_t frame, float facing, const MCShape& legs, bool asPlayed);
 
     /// <summary>
     /// Port-only (HD art): playing <paramref name="frames"/> frames, at frame <paramref name="frame"/>, the step of the
@@ -632,11 +609,6 @@ public:
     std::optional<MCDrawnStride> DrawnStride;
     /// <summary>Port-only (HDStops): where the mech was at the last update.</summary>
     std::optional<MCVector3D> LastPosition;
-    /// <summary>
-    /// Port-only (HDStops): the planned stop's stride FitStop last fitted, for the next update's stride drawn paced
-    /// (<see cref="StepDrawnStride"/> takes it).
-    /// </summary>
-    std::optional<MCPacedStop> PacedStop;
     /// <summary>
     /// Port-only (HDStops): the foot a walking or running mech stands on, and the ground's height under it.
     /// </summary>
