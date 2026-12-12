@@ -367,7 +367,18 @@ auto MCTacticalInterface::ClickLance(const std::weak_ptr<MCMoverGroup>& lance, b
         MCTacticalOrder order;
         order.Reset();
         order.Reset(MCOrderOrigin::Player, code, 1);
-        Orders().Give(*lance.lock(), order, {});
+
+        // Port fix: a guest's goes to the host's game, as any order of theirs does (the original gave it to the pilots
+        // here alone, and the host never heard).
+        if (MultiPlayer() != nullptr && MultiPlayer()->IsServer == 0)
+        {
+            Orders().SendToServer(order, false, {}, std::span(&lance, 1), false);
+        }
+        else
+        {
+            Orders().Give(*lance.lock(), order, {});
+        }
+
         UpdateInterface();
         return;
     }

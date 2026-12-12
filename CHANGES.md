@@ -501,6 +501,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   results, before the ending plays, and shows as Won in the list of campaigns.
 - When the last player who isn't ready leaves during the planning, the others go on without them, where they stayed
   locked in it.
+- A player who isn't the host can eject, power up or power down a whole lance from its icon, and a unit taken out of a
+  lance no longer follows the lance's orders. The host never heard of either.
 
 ### Graphics and Text
 
