@@ -1188,6 +1188,8 @@ namespace MCMissionLogisticsBridge
 
     int32_t LogisticsStartingFitWriter(std::string_view fileName, bool skipDeployed)
     {
+        // OB-287 (fixed): each unit's profile says whether the mission requires it, as a save's does: the original left it
+        // out here, so a lost mission played again (REPLAY MISSION, RETRY) could be begun without the unit it requires.
         MCLogistics& logistics = *Mission()->Logistics;
         const std::string fitName = TempFit(fileName);
         MCFitIniFile file;
@@ -1225,7 +1227,7 @@ namespace MCMissionLogisticsBridge
                                               {
                                                   const uint32_t packet = index + numAssWarriors + numWarriors;
                                                   WritePacketBlock(file, "Mech", index, packet);
-                                                  return LogisticsMechProfileWriter(ProfileName(packet), mech, false);
+                                                  return LogisticsMechProfileWriter(ProfileName(packet), mech, true);
                                               });
             result != 0)
         {
@@ -1245,7 +1247,7 @@ namespace MCMissionLogisticsBridge
                                                   const uint32_t packet =
                                                       index + numMechs + numAssWarriors + numWarriors;
                                                   WritePacketBlock(file, "Mech", index + numMechs, packet);
-                                                  return LogisticsMechProfileWriter(ProfileName(packet), mech, false);
+                                                  return LogisticsMechProfileWriter(ProfileName(packet), mech, true);
                                               });
             result != 0)
         {
@@ -1265,7 +1267,7 @@ namespace MCMissionLogisticsBridge
         {
             const uint32_t packet = vehicleIndex + numAssMechs + numMechs + numAssWarriors + numWarriors;
             WritePacketBlock(file, "Vehicle", vehicleIndex, packet);
-            const int32_t written = LogisticsVehicleProfileWriter(ProfileName(packet), vehicle, false);
+            const int32_t written = LogisticsVehicleProfileWriter(ProfileName(packet), vehicle, true);
 
             if (written == 0)
             {
@@ -1301,7 +1303,7 @@ namespace MCMissionLogisticsBridge
                                const uint32_t packet =
                                    index + numVehicles + numAssMechs + numMechs + numAssWarriors + numWarriors;
                                WritePacketBlock(file, "Vehicle", index + numVehicles, packet);
-                               return LogisticsVehicleProfileWriter(ProfileName(packet), vehicle, false);
+                               return LogisticsVehicleProfileWriter(ProfileName(packet), vehicle, true);
                            });
             result != 0)
         {

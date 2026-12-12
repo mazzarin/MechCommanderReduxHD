@@ -1229,6 +1229,15 @@ auto MCLogistics::ReadCampaignMission(MCCampaignReading& reading) -> int32_t
         file.Close();
         result = file.Open(resultFile, resultFile.GetPacketSize());
         Assert(result == 0, 0, " could not open mission result file ");
+
+        // OB-287 (fixed): what the mission won required, the next doesn't (its start file said none, in the original).
+        const auto requireNone = [](const auto& units)
+        { std::ranges::for_each(units, [](const auto& unit) { unit->Required = false; }); };
+        requireNone(MechList->Mechs);
+        requireNone(ForceMechList->Mechs);
+        requireNone(VehicleList->Vehicles);
+        requireNone(ForceVehicleList->Vehicles);
+
         result = file.SeekBlock("General");
         Assert(result == 0, 0, " could not find General Block in mission file ");
         PurchaseFile = ReadRequiredText(file, "purchaseFile", 0x7f, " cound not read purchasing file in campain file ");
