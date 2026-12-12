@@ -1631,6 +1631,75 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopCampaign::ReadCopy(std::s
     return std::move(kept->Bytes);
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD): a kept copy's file as it stood when <see cref="MCCoopCampaign::Copies"/> last read it
+    /// whole: its size, when it was written, and its facts.
+    /// </summary>
+    struct MCCopyRead
+    {
+        std::uintmax_t Size = 0;
+        std::filesystem::file_time_type Written;
+        MCCoopCopy Facts;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): each kept copy's last read whole, by its file (resolved), so HOST GAME's and CHOOSE
+    /// CAMPAIGN's lists read only the copies written since (unpacking one and checking its seats' digests is over half
+    /// a millisecond late in a campaign). Loading a copy (ReadCopy) always reads it whole.
+    /// </summary>
+    std::map<std::filesystem::path, MCCopyRead>& CopyReads()
+    {
+        static std::map<std::filesystem::path, MCCopyRead> reads;
+        return reads;
+    }
+
+    /// <summary>
+    /// Campaign <paramref name="id"/>'s kept copy's facts, its saved time its file's (<see cref="MCCoopCampaign::Copies"/>),
+    /// or why it's refused: read whole unless its file's size and time are those it was last read whole at.
+    /// </summary>
+    std::expected<MCCoopCopy, std::string> CopyFacts(std::string_view id)
+    {
+        const std::filesystem::path file = MCFileSystem::Resolve(CopyPath(id));
+        std::error_code sizeError;
+        std::error_code timeError;
+        const std::uintmax_t size = std::filesystem::file_size(file, sizeError);
+        const std::filesystem::file_time_type written = std::filesystem::last_write_time(file, timeError);
+
+        // A file the disk can't tell the size or time of (one a test holds in memory) is read whole each time.
+        const bool known = !sizeError && !timeError;
+        std::map<std::filesystem::path, MCCopyRead>& reads = CopyReads();
+
+        if (known)
+        {
+            if (const auto read = reads.find(file);
+                read != reads.end() && read->second.Size == size && read->second.Written == written)
+            {
+                return read->second.Facts;
+            }
+        }
+
+        std::expected<MCKeptCopy, MCCopyUnread> kept = ReadKept(id);
+
+        if (!kept.has_value())
+        {
+            // Not remembered: what refused it may pass (another program holding the file), its size and time the same.
+            return std::unexpected(std::move(kept.error().Reason));
+        }
+
+        // Port-only (the workspace's SPEC-coop.md, "Hosting"): its file's time, the copy's date in HOST GAME.
+        kept->Facts.Saved = known ? MCSaves::TimeOf(written) : MCCoopCampaign::CopySaved(id);
+
+        if (known)
+        {
+            reads.insert_or_assign(file, MCCopyRead{.Size = size, .Written = written, .Facts = kept->Facts});
+        }
+
+        return std::move(kept->Facts);
+    }
+}
+
 std::vector<MCCoopCopy> MCCoopCampaign::Copies()
 {
     std::vector<MCCoopCopy> copies;
@@ -1648,17 +1717,15 @@ std::vector<MCCoopCopy> MCCoopCampaign::Copies()
             continue;
         }
 
-        std::expected<MCKeptCopy, MCCopyUnread> kept = ReadKept(id);
+        std::expected<MCCoopCopy, std::string> facts = CopyFacts(id);
 
-        if (!kept.has_value())
+        if (!facts.has_value())
         {
-            SDL_Log("Co-op: %s refused: %s", CopyPath(id).c_str(), kept.error().Reason.c_str());
+            SDL_Log("Co-op: %s refused: %s", CopyPath(id).c_str(), facts.error().c_str());
             continue;
         }
 
-        // Port-only (the workspace's SPEC-coop.md, "Hosting"): its file's time, the copy's date in HOST GAME.
-        kept->Facts.Saved = CopySaved(id);
-        copies.push_back(std::move(kept->Facts));
+        copies.push_back(std::move(*facts));
     }
 
     return copies;

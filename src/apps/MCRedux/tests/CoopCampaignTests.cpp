@@ -908,6 +908,62 @@ TEST_CASE_ISOLATED("game: co-op save: a game keeps the newest copy of each campa
 }
 
 /// <summary>
+/// Port-only (Redux HD): HOST GAME's and CHOOSE CAMPAIGN's lists of kept copies read a copy whole only once its file has
+/// changed (its size or time): a copy unchanged since it was read is listed as it was, unread; one written since is read
+/// again; loading a copy reads it whole.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op save: the kept copies' list reads a copy again only once its file has changed")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const StartedCampaign started;
+    MCCoopCampaign campaign = DealtCampaign(2);
+    campaign.Serial = 1;
+    const std::expected<std::vector<uint8_t>, std::string> first = campaign.Image();
+    REQUIRE(first.has_value());
+    campaign.Serial = 2;
+    const std::expected<std::vector<uint8_t>, std::string> second = campaign.Image();
+    REQUIRE(second.has_value());
+    REQUIRE(MCCoopCampaign::KeepCopy(*first) == MCCoopKept::Kept);
+    const auto serialListed = [&campaign]() -> std::optional<uint32_t>
+    {
+        const std::vector<MCCoopCopy> copies = MCCoopCampaign::Copies();
+        const auto copy = std::ranges::find(copies, campaign.Id, &MCCoopCopy::Id);
+        return copy != copies.end() ? std::optional(copy->Serial) : std::nullopt;
+    };
+
+    CHECK_EQ(serialListed(), std::optional<uint32_t>(1));
+
+    // Its bytes spoilt behind the list's back, its size and time as they were: listed as read, unread; loading it
+    // reads it whole, and refuses it.
+    const std::filesystem::path file =
+        MCFileSystem::Resolve(GamePath(SavePath, campaign.Id, MCCoopCampaign::CopyExtension));
+    const std::filesystem::file_time_type written = std::filesystem::last_write_time(file);
+    const auto overwrite = [&file](std::span<const uint8_t> bytes)
+    {
+        std::ofstream out(file, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    };
+
+    overwrite(std::vector<uint8_t>(first->size()));
+    std::filesystem::last_write_time(file, written);
+    CHECK_EQ(serialListed(), std::optional<uint32_t>(1));
+    CHECK(!MCCoopCampaign::ReadCopy(campaign.Id).has_value());
+
+    // Its time moved on: read again, refused, left out.
+    constexpr std::chrono::seconds Later{2};
+    std::filesystem::last_write_time(file, written + Later);
+    CHECK_EQ(serialListed(), std::nullopt);
+
+    // A newer save kept in its place: read, listed.
+    REQUIRE(MCCoopCampaign::KeepCopy(*second) == MCCoopKept::Kept);
+    CHECK_EQ(serialListed(), std::optional<uint32_t>(2));
+}
+
+/// <summary>
 /// A co-op save damaged (a byte changed, two swapped so its checksum still adds up, cut short, empty, another file) is
 /// refused before anything loads: read, checked or offered to keep; a seat's image damaged too. The logistics stays at
 /// its campaign, its own holdings as they were, and the save itself still reads.

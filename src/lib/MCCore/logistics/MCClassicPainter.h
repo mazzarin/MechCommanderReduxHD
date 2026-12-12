@@ -184,6 +184,11 @@ public:
     /// </summary>
     static void PadTo(std::vector<MCDrawn>& drawn, size_t size);
     /// <summary>
+    /// Whether <paramref name="shown"/> (a list as shown: styled, padded) shows just what <paramref name="drawn"/> (as
+    /// painted) draws: padding and styling it would make the same list again.
+    /// </summary>
+    static bool Shows(const std::vector<MCDrawn>& shown, const std::vector<MCDrawn>& drawn);
+    /// <summary>
     /// The styles of each thing in <paramref name="drawn"/> made (<see cref="MCDrawn::BoxStyle"/>'s): taken from the
     /// one at its place in <paramref name="shown"/> (the list as shown) where that one is drawn alike, so a frame makes
     /// only what moved.
