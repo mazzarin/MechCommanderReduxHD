@@ -1500,8 +1500,9 @@ namespace
         const MCMultiPlayer& game = Game();
         const bool mine = game.SessionManager != nullptr && fromID == game.SessionManager->MyPlayerID;
 
-        // (The host's win comes to its guests at the results: MCCoopSession::TakeResults.)
-        if (mine || (game.InMission && (toHost || !MCCoopSession::Playing() || ScenarioResult == 0)))
+        // (The host's win comes to its guests at the results, MCCoopSession::TakeResults, on a slow guest's game in the
+        // frame that takes the mission's end: the end's message counts, the mission's own result coming a frame later.)
+        if (mine || (game.InMission && (toHost || !MCCoopSession::Playing() || game.ScenarioResult == 0)))
         {
             Dropped(std::format("{} outside a co-op room or its planning", what), fromID);
             return false;
