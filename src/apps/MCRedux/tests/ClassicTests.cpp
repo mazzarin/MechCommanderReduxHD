@@ -88,8 +88,6 @@ namespace
     constexpr std::string_view ClassicMatchMission = "ARENA";
     constexpr int8_t HostTeam = 1;
     constexpr int8_t GuestTeam = 2;
-    /// <summary>The remade room's document, and a picture of the remade screens', of a map and of 1998's.</summary>
-    constexpr std::string_view RemadeRoomDocument = "room.rml";
     constexpr std::string_view RemadePicture = "art/main_menu.png";
     constexpr std::string_view MapPicture = "map:mis0101";
     constexpr std::string_view Picture1998 = "art:logart/lsrupm00";
@@ -316,11 +314,11 @@ namespace
 }
 
 /// <summary>
-/// Port-only (CLASSIC; you, 8 Dec: "I could see the session lobby staying modern no matter what"): under INTERFACE STYLE
-/// CLASSIC the room is the remade one. At the tests' 640x480 window, where release 12 drew its 1998 pictures, the menus
+/// Port-only (CLASSIC; you, 12 Dec: CLASSIC's lobby for "every player"): under INTERFACE STYLE CLASSIC the room is 0.7.3's.
+/// At the tests' 640x480 window, where release 12 drew its 1998 pictures, the menus
 /// draw 1998's pictures as it did, and the remade screens' own pictures and the maps HD with HD ART on.
 /// </summary>
-TEST_CASE_ISOLATED("game: under CLASSIC the room is the remade one, its own pictures HD at a 640x480 window")
+TEST_CASE_ISOLATED("game: under CLASSIC the room is 0.7.3's, the remade screens' pictures HD at a 640x480 window")
 {
     if (!MCTestGame::Available())
     {
@@ -344,7 +342,7 @@ TEST_CASE_ISOLATED("game: under CLASSIC the room is the remade one, its own pict
     REQUIRE(SettleUntil([] { return RoomScreenShown(); }));
     const MCGuiHandle<MCRoomScreen> room = RoomScreen();
     REQUIRE(room);
-    CHECK_EQ(room->DocumentPath(), std::string(RemadeRoomDocument));
+    CHECK_EQ(room->DocumentPath(), std::string(MCRoomClassic::Document));
 }
 
 /// <summary>
@@ -362,7 +360,6 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's room through release 
 
     MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
     MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
-    GClassicRoom = true;
     REQUIRE(MCTestGame::StartLogistics());
     MCTestGuest::OpenLan();
     REQUIRE(MultiPlayer() != nullptr);

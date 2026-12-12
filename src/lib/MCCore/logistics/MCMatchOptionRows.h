@@ -48,6 +48,40 @@ std::string MatchOptionHeld(int32_t row);
 std::vector<std::string> MatchOptionHeldBy(int32_t row);
 
 /// <summary>
+/// Port-only (Redux HD): an option's row as the match plays it now, for every MATCH OPTIONS that sets it: the remade
+/// window's and CLASSIC's (logistics/MCRoomClassic.h).
+/// </summary>
+struct MCMatchOptionNow
+{
+    /// <summary>The values the room plays, in the order a click steps through them (those it doesn't are skipped).</summary>
+    std::vector<int32_t> Offered;
+    /// <summary>Their names (MCChoiceName).</summary>
+    std::vector<std::string> Names;
+    /// <summary>The value's index among them; -1 when it's none of them.</summary>
+    int32_t Choice = -1;
+    /// <summary>The value's name; empty when no choice has it.</summary>
+    std::string Name;
+};
+
+/// <summary>Row <paramref name="row"/> as last read (<see cref="ReadMatchOptions"/>); empty for a heading or no row.</summary>
+MCMatchOptionNow MatchOptionNow(int32_t row);
+
+/// <summary>Whether this game's player sets row <paramref name="row"/>: an option, the host's, held by no player's game.</summary>
+bool CanSetMatchOption(int32_t row);
+
+/// <summary>
+/// The host's change of row <paramref name="row"/> to choice <paramref name="choice"/> of those offered, sent to the
+/// guests; whether it changed (not for a held row, a guest's, or the choice it has).
+/// </summary>
+bool SetMatchOption(int32_t row, int32_t choice);
+
+/// <summary>
+/// Row <paramref name="row"/> stepped <paramref name="steps"/> choices on (back, when less than 0) among those offered,
+/// round past either end; whether it changed (<see cref="SetMatchOption"/>).
+/// </summary>
+bool StepMatchOption(int32_t row, int32_t steps);
+
+/// <summary>
 /// Why an option is held, for the other players (<paramref name="names"/>, as shown) whose game doesn't have it, every
 /// one named: "TELL BOB, ANN AND SALLY TO UPGRADE." (the list wraps it over as many lines as it needs,
 /// MCLogOptionList::SetHeld). Empty for no players.

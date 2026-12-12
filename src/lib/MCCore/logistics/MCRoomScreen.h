@@ -101,6 +101,9 @@ public:
     /// </summary>
     MCCoopRoomView& Coop() { return _Coop; }
 
+    /// <summary>0.7.3's skin over this room; none under the remade one.</summary>
+    MCOptionalRef<MCRoomClassic> Classic() const { return MCOptionalOf(_Classic.get()); }
+
     /// <summary>What a player's presses do (and the tests'): each the model's action, as a click would.</summary>
     void PressBegin() const;
     /// <summary>The host's LET IN (the foot's button while anyone waits on MCO, in BEGIN PLANNING's place).</summary>
@@ -157,6 +160,8 @@ private:
     {
         bool Open = true;
         int Id = 0;
+        /// <summary>Its player's number, by the room's order from 1 (CLASSIC's P1 to P6); 0 for none in the room.</summary>
+        int Number = 0;
         std::string Name;
         std::string Colour;
         bool Host = false;
@@ -175,6 +180,7 @@ private:
     struct MCCard
     {
         int Id = 0;
+        int Number = 0;
         std::string Name;
         std::string Colour;
         bool Host = false;
@@ -240,6 +246,8 @@ private:
     /// document (the style INTERFACE STYLE picked as the room was made); none for MODERN's.
     /// </summary>
     MCRoomClassic::MCFoot ClassicFoot() const;
+    /// <summary>The host's REMOVE by a right-click on a card marked removable, in either style's room.</summary>
+    void ListenForRemove();
 
     std::unique_ptr<MCRmlModel> _Model;
     std::unique_ptr<MCRoomClassic> _Classic;

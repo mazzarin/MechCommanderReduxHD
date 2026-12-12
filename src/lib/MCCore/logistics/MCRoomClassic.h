@@ -19,13 +19,6 @@ class MCLogChat;
 class MCRmlModel;
 class MCRoomScreen;
 
-/// <summary>
-/// Port-only (CLASSIC): whether the room is release 12's (MCRoomClassic) under INTERFACE STYLE CLASSIC; off, the room
-/// is the remade one in every style (you, 8 Dec: "I could see the session lobby staying modern no matter what"). Its
-/// tool test (--classic-shots) turns it on.
-/// </summary>
-inline bool GClassicRoom = false;
-
 /// <summary>The CLASSIC room's values in the room's model, and its controls.</summary>
 class MCRoomClassic
 {
@@ -33,55 +26,40 @@ public:
     /// <summary>The CLASSIC room's document.</summary>
     static constexpr const char* Document = "classic/room.rml";
 
-    /// <summary>A piece of text where 1998 wrote it: its cell's top left, its font's family and height, its rows shown.</summary>
-    struct MCRun
-    {
-        int X = 0;
-        int Y = 0;
-        std::string Family;
-        int Height = 0;
-        /// <summary>Its rows shown, from its top (the 1998 chat's message strip ends under it).</summary>
-        int Shown = 0;
-        std::string Text;
-
-        bool operator==(const MCRun&) const = default;
-    };
-
     /// <summary>A player's light along the top: its number's picture and its status's (none, on a team, blinking).</summary>
     using MCLight = MCClassicMatch::MCLight;
 
-    /// <summary>A player's name in the list or a team's place (an open place has no player).</summary>
-    struct MCName
+    /// <summary>
+    /// A slot of MATCH OPTIONS' list, two lines high (release 12's MCLogOptionList): an option with its setting's box, a
+    /// heading, or a held reason's further lines.
+    /// </summary>
+    struct MCOptionSlot
     {
-        bool Open = true;
-        int Id = 0;
-        int Number = 0;
-        std::string Name;
+        /// <summary>MatchOptionRows' row; -1 for a co-op room's own.</summary>
+        int Row = -1;
+        /// <summary>Its first line's words and its second's, each with its look (room.rcss's).</summary>
+        std::string First;
+        std::string FirstLook;
+        std::string Second;
+        std::string SecondLook;
+        bool Setting = false;
+        std::string Value;
+        /// <summary>The player changes it here: its box lights under the mouse.</summary>
+        bool Can = false;
+        /// <summary>Held: its name and value dim.</summary>
+        bool Dim = false;
 
-        bool operator==(const MCName&) const = default;
+        bool operator==(const MCOptionSlot&) const = default;
     };
 
-    /// <summary>A line of MATCH OPTIONS' list: the white font in one colour (1998's FontColors), cut as it was.</summary>
-    struct MCText
+    /// <summary>A line of the foot's box, centred in it.</summary>
+    struct MCFootRow
     {
-        int X = 0;
-        int Y = 0;
         std::string Text;
-        std::string Colour;
+        int Left = 0;
+        int Top = 0;
 
-        bool operator==(const MCText&) const = default;
-    };
-
-    /// <summary>A box of MATCH OPTIONS' list filled in one colour (its frame, rules, scroll bar and setting boxes).</summary>
-    struct MCBox
-    {
-        int X = 0;
-        int Y = 0;
-        int Width = 0;
-        int Height = 0;
-        std::string Colour;
-
-        bool operator==(const MCBox&) const = default;
+        bool operator==(const MCFootRow&) const = default;
     };
 
     /// <summary>What the room's screen worked out for both styles, each frame.</summary>
@@ -93,11 +71,32 @@ public:
         /// <summary>BEGIN PLANNING on: the host's start (or LET IN) can go.</summary>
         bool CanBegin = false;
         bool CanTeamChat = false;
+        /// <summary>The host's button is LET IN, MCO's players waiting.</summary>
+        bool LetsIn = false;
+        /// <summary>Port-only: whom or what the room waits for, in 1998's capitals; empty when it waits for nothing.</summary>
+        std::string Waits;
+        /// <summary>Port-only: a co-op campaign's difficulty in 1998's capitals, the room being one's; none for a match's.</summary>
+        std::optional<std::string> Difficulty;
         /// <summary>The update's line in 1998's capitals; empty with none.</summary>
         std::string Update;
     };
 
     explicit MCRoomClassic(MCRoomScreen& screen);
+
+    /// <summary>For the tests: how the skin stands.</summary>
+    struct MCSeen
+    {
+        /// <summary>How much wider than 640 the stage is.</summary>
+        int Wide = 0;
+        bool OptionsFront = false;
+        int FirstOption = 0;
+        int OptionSlots = 0;
+        std::string Ticker;
+        bool TeamChat = false;
+        int ChatOffset = 0;
+    };
+
+    MCSeen Seen() const;
 
     /// <summary>The CLASSIC values and events put in the room's model.</summary>
     void Bind(MCRmlModel& model);
@@ -112,12 +111,6 @@ public:
     /// <summary>The values as the room stands, the model told of those that changed; a held spinner stepped.</summary>
     void Show(MCRmlModel& model, const MCFoot& foot);
 
-    /// <summary>
-    /// The chat's lines as release 12's history drew them: each laid out by the game's text formatter (MCSmuti) at the
-    /// chat's width, the newest at the bottom, in the history's shown rows (top 0).
-    /// </summary>
-    static std::vector<MCRun> ChatRuns(const MCLogChat& chat);
-
 private:
     /// <summary>A spinner held: its team and way, and when it steps next (release 12's MCLogSpinnerButton).</summary>
     struct MCSpin
@@ -131,19 +124,26 @@ private:
     /// <summary>A value changed from an event, the model told.</summary>
     template <typename T> void Set(const char* name, T& value, T now);
     void ShowTop(MCRmlModel& model, const std::vector<MCRoomModel::MCPlayer>& players);
-    void ShowNames(MCRmlModel& model, const std::vector<MCRoomModel::MCPlayer>& players);
+    /// <summary>The stage as wide as the window, its left column taking what's past 640, and that column's pictures.</summary>
+    void ShowStage(MCRmlModel& model);
     void ShowMission(MCRmlModel& model);
     void ShowTeams(MCRmlModel& model, const std::vector<MCRoomModel::MCPlayer>& players, const MCFoot& foot);
     void ShowChat(MCRmlModel& model);
     void ShowFoot(MCRmlModel& model, const MCFoot& foot);
-    void ShowOptions(MCRmlModel& model);
+    void ShowOptions(MCRmlModel& model, const MCFoot& foot);
     /// <summary>The chat box's typed line and the caret of the box with the keys, as release 12 drew them.</summary>
     void ShowTyping(MCRmlModel& model);
-    /// <summary>A point of the window (the menus' pixels) on MATCH OPTIONS' list (its top left 0, 0).</summary>
-    std::pair<int, int> OnList(int x, int y) const;
-    /// <summary>The option row a point of the list is on that the host can change; none for another point.</summary>
-    std::optional<int32_t> ChangeableAt(int x, int y) const;
-    void PressOption(int x, int y, int step);
+    /// <summary>MATCH OPTIONS' slots as the match plays its options now.</summary>
+    std::vector<MCOptionSlot> OptionSlots(const MCFoot& foot) const;
+    /// <summary>The list scrolled to slot <paramref name="first"/> at its top, as far as it goes.</summary>
+    void ScrollOptions(int first);
+    /// <summary>The thumb's height, and how far down its track it goes, for the list's slots.</summary>
+    int ThumbHeight() const;
+    /// <summary>
+    /// The chat's scroll bar's top, in the stage's units, which RmlUi gives an event's mouse in too (through the
+    /// stage's scale).
+    /// </summary>
+    int ChatBarTop() const;
     void PressTab(bool options);
     void PressSpin(int8_t team, int step);
     static void Spin(int8_t team, int step);
@@ -160,47 +160,58 @@ private:
     std::string _Clock;
     std::vector<MCLight> _Lights;
     bool _OptionsFront = false;
-    /// <summary>MATCH OPTIONS' list (release 12's MCLogOptionList): its slots (a row, or a part of a held reason's
-    /// further lines), the first shown, the row under the mouse, and what it draws.</summary>
-    struct MCSlot
+    /// <summary>MATCH OPTIONS' list: its slots, the first shown, its boxes' places, its thumb, and the thumb held.</summary>
+    std::vector<MCOptionSlot> _Options;
+    int _OptFirst = 0;
+    int _OptBoxLeft = 0;
+    int _OptBoxWidth = 0;
+    int _OptThumbTop = 0;
+    int _OptThumbHeight = 0;
+    std::string _OptHint;
+    struct MCThumbHeld
     {
-        int32_t Row = 0;
-        int32_t Part = 0;
+        int Y = 0;
+        int First = 0;
     };
 
-    std::vector<MCSlot> _OptSlots;
-    std::vector<std::vector<std::string>> _OptHeldLines;
-    std::vector<std::string> _OptHeld;
-    int32_t _OptFirst = 0;
-    std::optional<int32_t> _OptHovered;
-    std::vector<MCText> _OptTexts;
-    std::vector<MCBox> _OptBoxes;
-    /// <summary>The chat's scroll rail: its 1998 tile repeated down the bar (RmlUi would scale a decorator's tile).</summary>
-    std::vector<MCBox> _Rail;
+    std::optional<MCThumbHeld> _ThumbHeld;
+    /// <summary>The stage's width and how much wider than 640 it is, and what the column's pictures were made for.</summary>
+    int _StageWidth = MCClassicTokens::Screen::ScreenWidth;
+    int _Wide = 0;
+    std::optional<std::pair<int, bool>> _StageFrom;
+    std::vector<MCDrawn> _Back;
+    std::vector<MCDrawn> _Session;
+    std::vector<MCDrawn> _ExitPlain;
+    std::vector<MCDrawn> _ExitLit;
+    std::vector<MCDrawn> _ExitHeld;
+    /// <summary>Port-only: what a right-click does, on the ticker over its player while the mouse is on one to remove.</summary>
+    std::string _Help;
     bool _ChatBlink = false;
     size_t _ChatSeen = 0;
-    std::vector<MCRun> _ChatRuns;
-    std::optional<std::pair<size_t, size_t>> _ChatFrom;
+    std::vector<MCClassicMatch::MCHistoryRun> _ChatRuns;
+    std::optional<std::array<size_t, 3>> _ChatFrom;
+    MCClassicParts::MCScroll _ChatScroll;
+    /// <summary>The mouse on the chat's scroll bar, in rows from its top.</summary>
+    int _ChatMouse = 0;
+    /// <summary>When the chat's held scroll arrow steps again (MCClassicParts::NowMs).</summary>
+    uint64_t _ChatRepeatAt = 0;
+    /// <summary>What's left of a notch of MATCH OPTIONS' wheel.</summary>
+    float _OptWheel = 0.0f;
+    float _ChatWheel = 0.0f;
+    std::vector<MCDrawn> _ChatDrawn;
     bool _TeamChat = false;
     /// <summary>
-    /// The chat box (its line's rows and caret), its rows as the model shows them. The box with the keys, since when,
+    /// The chat box (its line's rows and caret). The box with the keys, since when,
     /// and the RP box's blink's ticks so far; the RP box's figure; whether its caret shows.
     /// </summary>
     MCClassicMatch::MCChatBox _Box;
-    std::vector<MCRun> _SayRuns;
     std::string _FocusedId;
     std::string _PointsTyped;
     uint32_t _FocusFrom = 0;
     uint32_t _Ticks = 0;
     bool _PointsCaret = false;
-    bool _ChatCaretOn = false;
-    int _ChatCaretX = 0;
-    int _ChatCaretY = 0;
     bool _PointsCaretOn = false;
     int _PointsCaretX = 0;
-    std::vector<MCName> _Pool;
-    std::vector<MCName> _Slots1;
-    std::vector<MCName> _Slots2;
     std::string _Mission;
     std::string _Map;
     std::string _Time;
@@ -216,8 +227,11 @@ private:
     std::array<bool, 2> _IsOnTop = {false, false};
     bool _LoadMapOn = false;
     bool _BeginOn = false;
-    std::string _Waits;
-    int _WaitsLeft = 0;
+    bool _LetsIn = false;
+    std::string _WaitsFrom;
+    std::vector<MCFootRow> _Waits;
+    int _WaitsTop = 0;
+    int _WaitsHeight = 0;
     std::string _Update;
     int _UpdateLeft = 0;
 };

@@ -5,8 +5,10 @@
 // lights along the top (its MCMPPlayerLightsView).
 
 #include "logistics/MCRoomModel.h"
+#include "logistics/MCClassicParts.h"
 #include "logistics/MCSmuti.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <string>
@@ -32,10 +34,16 @@ namespace MCClassicMatch
     /// <summary>Release 12's chat history picture: as many rows of its width as its 100000 bytes hold.</summary>
     inline constexpr int32_t HistoryBytes = 100000;
 
-    /// <summary>The history picture's rows at <paramref name="width"/> pixels across.</summary>
+    /// <summary>Release 12's width of a match's history, the widest it was.</summary>
+    inline constexpr int32_t HistoryMostWidth = 171;
+
+    /// <summary>
+    /// The history picture's rows at <paramref name="width"/> pixels across; on a wide window (port-only) as many as at
+    /// release 12's width, or a short history would stand off the window's foot.
+    /// </summary>
     constexpr int32_t HistoryHeight(int32_t width)
     {
-        return HistoryBytes / width;
+        return HistoryBytes / std::min(width, HistoryMostWidth);
     }
 
     /// <summary>A piece of the history's text in its picture (its top 0): the formatter's run, its rows shown.</summary>
@@ -135,4 +143,31 @@ namespace MCClassicMatch
         int32_t _CaretY = 0;
         std::vector<MCRow> _Rows;
     };
+
+    /// <summary>
+    /// The chat's history laid out again in <paramref name="runs"/> when it has new lines (or a clear) or a new
+    /// <paramref name="width"/> since <paramref name="from"/>; a new width's shown from its end, as release 12's was set up.
+    /// </summary>
+    void FollowHistory(const MCLogChat& chat, int32_t width, std::optional<std::array<size_t, 3>>& from,
+                       std::vector<MCHistoryRun>& runs, MCClassicParts::MCScroll& scroll);
+
+    /// <summary>
+    /// Release 12's chat window as BRIEFING and the room draw it: its frame along its foot, the history in its pane with
+    /// its scroll bar, and the box with the line typed, its caret and TEAM.
+    /// </summary>
+    struct MCChatWindow
+    {
+        int Left = 0;
+        int Top = 0;
+        int Height = 0;
+        /// <summary>How much wider than 1998's its column is (a wide stage).</summary>
+        int Extra = 0;
+        const std::vector<MCHistoryRun>& Runs;
+        const MCClassicParts::MCScroll& Scroll;
+        const MCChatBox& Box;
+        /// <summary>TEAM's picture (MCChatBox::TeamArt's); none where the page's own button is TEAM.</summary>
+        std::optional<size_t> Team;
+    };
+
+    void PaintChatWindow(MCPainter& painter, const MCChatWindow& chat);
 }

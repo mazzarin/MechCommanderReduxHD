@@ -9,58 +9,84 @@
      three places, the map's box, names and description, the teams' tech bases and RP with their spinners, the lights
      and ticker along the top with the clock, the chat (its history laid out by the game's text formatter) or MATCH
      OPTIONS behind it, and along the foot the update's line and BEGIN PLANNING. In 1998's draw order: the screen's own,
-     then its children, the lights, chat window and ticker in front. The room's model (logistics/MCRoomClassic). -->
+     then its children, the lights, chat window and ticker in front. The room's model (logistics/MCRoomClassic).
+     Port-only (Redux HD): in a window wider than 4:3 the stage is as wide as the window (c_stage_width), its left column
+     taking what's past 640 (c_wide) and the rest, .right, 1998's moved right, as BRIEFING's. What 0.7.3 never had is
+     drawn in its look from the values both styles' rooms share (logistics/MCRoomScreen): a match's players not back yet
+     in their places, MCO's players waiting down the PLAYER LIST, the host's REMOVE (a right-click, said on the ticker),
+     CHOOSE CAMPAIGN under LOAD MAP, LET IN in BEGIN PLANNING's place, and a co-op campaign's SEATS over the teams' place,
+     its players not in a seat in the PLAYER LIST, its mission and orders in the map's. -->
 <body data-model="room">
-    <classic-stage data-event-dragdrop="drop(0, 0)">
-        <img class="at" style="left: 0px; top: 0px; width: var(--k-screen-width)px; height: var(--k-screen-height)px;" src="art:ses_bk00"/>
+    <classic-stage id="teams" data-attr-stage-width="c_stage_width" data-style-width="c_stage_width + 'px'" data-event-dragdrop="drop(0, 0)">
+        <div class="at clip" data-for="d : c_back" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
 
         <!-- The PLAYER LIST's well, a bar under each name on no team. -->
-        <div class="fill" style="left: var(--k-room-pool-left)px; top: var(--k-room-pool-well-top)px; width: var(--k-room-pool-width)px; height: var(--k-room-pool-well-height)px; background-color: var(--k-black);"></div>
-        <div class="fill" data-for="card, n : c_pool" style="left: var(--k-room-pool-left)px; width: var(--k-room-pool-width)px; height: var(--k-room-pool-height)px; background-color: var(--k-room-pool-bar);" data-style-top="(var(--k-room-pool-top) + var(--k-room-pool-step) * n) + 'px'"></div>
+        <div class="fill" style="left: var(--k-room-pool-left)px; top: var(--k-room-pool-well-top)px; height: var(--k-room-pool-well-height)px; background-color: var(--k-black);" data-style-width="(var(--k-room-pool-width) + c_wide) + 'px'"></div>
+        <div class="fill" data-for="card, n : pool" data-if="!coop" style="left: var(--k-room-pool-left)px; height: var(--k-room-pool-height)px; background-color: var(--k-room-pool-bar);" data-style-width="(var(--k-room-pool-width) + c_wide) + 'px'" data-style-top="(var(--k-room-pool-top) + var(--k-room-pool-step) * n) + 'px'"></div>
+        <div class="fill" data-for="wait, n : waiting" data-if="!coop" style="left: var(--k-room-pool-left)px; height: var(--k-room-pool-height)px; background-color: var(--k-room-pool-bar);" data-style-width="(var(--k-room-pool-width) + c_wide) + 'px'" data-style-top="(var(--k-room-pool-top) + var(--k-room-pool-step) * (pool.size + n)) + 'px'"></div>
 
-        <!-- The map's box, its picture stretched over it. -->
+        <!-- The map's box, its picture stretched over it (a co-op mission's briefing map as the shared room has it). -->
+        <div class="right" data-style-left="c_wide + 'px'">
         <div class="fill" style="left: var(--k-room-map-left)px; top: var(--k-room-map-top)px; width: var(--k-room-map-width)px; height: var(--k-room-map-height)px; background-color: var(--k-black);"></div>
-        <img class="at" data-if="c_map_picture != ''" data-attr-src="c_map_picture" style="left: var(--k-room-map-left)px; top: var(--k-room-map-top)px; width: var(--k-room-map-width)px; height: var(--k-room-map-height)px;"/>
+        <div class="at" data-if="coop" data-style-decorator="map_picture" style="left: var(--k-room-map-left)px; top: var(--k-room-map-top)px; width: var(--k-room-map-width)px; height: var(--k-room-map-height)px;"></div>
+        <img class="at" data-if="!coop &amp;&amp; c_map_picture != ''" data-attr-src="c_map_picture" style="left: var(--k-room-map-left)px; top: var(--k-room-map-top)px; width: var(--k-room-map-width)px; height: var(--k-room-map-height)px;"/>
+        </div>
 
         <!-- MULTIPLAYER CHAT and MATCH OPTIONS: the chat's tab in front (the art's own, MATCH OPTIONS behind it), or MATCH
              OPTIONS', the chat's blinking behind it while a line waits. -->
+        <div class="right" data-style-left="c_wide + 'px'">
         <img class="at" data-if="!c_options_front" style="left: var(--k-room-tab-left)px; top: var(--k-room-tab-behind-top)px; width: var(--k-room-tab-width)px; height: var(--k-room-tab-behind-height)px;" src="classic-tabs:behind"/>
         <img class="at" data-if="c_options_front" style="left: var(--k-room-tab-left)px; top: var(--k-room-tab-top)px; width: var(--k-room-tab-width)px; height: var(--k-room-tab-height)px;" src="classic-tabs:front"/>
         <img class="at" data-if="c_chat_blink" style="left: var(--k-room-tab-blink-left)px; top: var(--k-room-tab-top)px; width: var(--k-room-tab-blink-width)px; height: var(--k-room-tab-blink-height)px;" src="art:logart/lsbdw08"/>
         <div class="at" style="left: var(--k-room-tab-zone-left)px; top: var(--k-room-tab-zone-top)px; width: var(--k-room-tab-zone-width)px; height: var(--k-room-tab-zone-height)px;" data-event-click="c_tab(0)"></div>
         <div class="at" style="left: var(--k-room-tab-zone-left)px; top: var(--k-room-tab-behind-top)px; width: var(--k-room-tab-zone-width)px; height: var(--k-room-tab-behind-height)px;" data-event-click="c_tab(1)"></div>
+        </div>
 
-        <div class="text t10 white10" style="left: var(--k-room-info-left)px; top: var(--k-room-info-top)px;">{{c_mission}}</div>
-        <div class="text t10 white10" style="left: var(--k-room-info-left)px; top: var(--k-room-info-map-top)px;">{{c_map}}</div>
-        <div class="text t10 white10" style="left: var(--k-room-info-time-left)px; top: var(--k-room-info-top)px;">{{c_time}}</div>
+        <div class="right" data-style-left="c_wide + 'px'">
+        <div class="at clip t10" style="left: var(--k-room-info-left)px; top: var(--k-room-info-top)px; width: var(--k-add-mission-width)px; height: var(--k-letters-10)px;"><div class="text t10 white10" data-if="!coop">{{c_mission}}</div><div class="text t10 white10" data-if="coop">{{coop_title}}</div></div>
+        <div class="text t10 white10" data-if="!coop" style="left: var(--k-room-info-left)px; top: var(--k-room-info-map-top)px;">{{c_map}}</div>
+        <div class="text t10 white10" data-if="!coop" style="left: var(--k-room-info-time-left)px; top: var(--k-room-info-top)px;">{{c_time}}</div>
 
         <!-- Whom the start waits for. -->
-        <div class="at" id="waits" data-if="c_waits != ''"></div>
-        <div class="text t8 white" data-if="c_waits != ''" style="top: var(--k-room-waits-text-top)px;" data-style-left="c_waits_left + 'px'">{{c_waits}}</div>
+        <div class="at" id="waits" data-if="c_waits.size > 0" data-style-top="c_waits_top + 'px'" data-style-height="c_waits_height + 'px'"></div>
+        <div class="text t8 white" data-for="line : c_waits" data-style-left="line.left + 'px'" data-style-top="line.top + 'px'">{{line.text}}</div>
 
         <!-- Each team's points per player. -->
-        <div class="text t12 white12" style="left: var(--k-room-each1-left)px; top: var(--k-room-each-top)px;">{{c_each1}}</div>
-        <div class="text t12 white12" style="left: var(--k-room-each2-left)px; top: var(--k-room-each-top)px;">{{c_each2}}</div>
+        <div class="text t12 white12" data-if="!coop" style="left: var(--k-room-each1-left)px; top: var(--k-room-each-top)px;">{{c_each1}}</div>
+        <div class="text t12 white12" data-if="!coop" style="left: var(--k-room-each2-left)px; top: var(--k-room-each-top)px;">{{c_each2}}</div>
 
         <!-- The lights' backing; the ticker's player on its dark red ground (release 12's back pane, palette 0xed); the clock. -->
         <img class="at" style="left: var(--k-room-lights-back-left)px; top: 0px; width: var(--k-room-lights-back-width)px; height: var(--k-room-lights-back-height)px;" src="art:logart/lsc_p0"/>
-        <div class="fill" style="left: var(--k-room-ticker-left)px; top: var(--k-room-ticker-top)px; width: var(--k-room-ticker-width)px; height: var(--k-room-ticker-height)px; background-color: var(--k-room-ticker-back);"></div>
-        <div class="at clip" style="left: var(--k-room-ticker-left)px; top: var(--k-room-ticker-top)px; width: var(--k-room-ticker-width)px; height: var(--k-room-ticker-height)px;"><div class="text t10 white10" style="left: 0px; top: 0px;">{{c_ticker}}</div></div>
+        </div>
+        <div class="fill" style="left: var(--k-room-ticker-left)px; top: var(--k-room-ticker-top)px; height: var(--k-room-ticker-height)px; background-color: var(--k-room-ticker-back);" data-style-width="(var(--k-room-ticker-width) + c_wide) + 'px'"></div>
+        <div class="at clip" style="left: var(--k-room-ticker-left)px; top: var(--k-room-ticker-top)px; height: var(--k-room-ticker-height)px;" data-style-width="(var(--k-room-ticker-width) + c_wide) + 'px'"><div class="text t10 white10" data-if="c_help == ''" style="left: 0px; top: 0px;">{{c_ticker}}</div><div class="text t10 white10" data-if="c_help != ''" style="left: 0px; top: 0px;">{{c_help}}</div></div>
+        <div class="right" data-style-left="c_wide + 'px'">
         <div class="fill" style="left: var(--k-room-clock-left)px; top: var(--k-room-clock-top)px; width: var(--k-room-clock-width)px; height: var(--k-room-clock-height)px; background-color: var(--k-black);"></div>
         <div class="text t10 white10" style="left: var(--k-room-clock-text-left)px; top: var(--k-room-clock-text-top)px;">{{c_clock}}</div>
+        </div>
 
-        <!-- SESSION CONTROL and EXIT MULTIPLAYER. -->
-        <img class="at" style="left: var(--k-room-bar-left)px; top: var(--k-room-bar-top)px; width: var(--k-room-bar-width)px; height: var(--k-room-bar-height)px;" src="art:bg_session"/>
-        <div class="at button" id="exit" data-event-click="c_leave"></div>
+        <!-- SESSION CONTROL and EXIT MULTIPLAYER, as wide as the column. -->
+        <div class="at" style="left: var(--k-room-bar-left)px; top: var(--k-room-bar-top)px;"><div class="at clip" data-for="d : c_session" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div></div>
+        <div class="at button" id="exit" data-style-width="(var(--k-room-bar-width) + c_wide) + 'px'" data-event-click="c_leave">
+            <div class="plain"><div class="at clip" data-for="d : c_exit_plain" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div></div>
+            <div class="lit"><div class="at clip" data-for="d : c_exit_lit" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div></div>
+            <div class="held"><div class="at clip" data-for="d : c_exit_held" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div></div>
+        </div>
 
-        <div class="at button" id="load-map" data-class-off="!c_load_map_on" data-event-click="c_load_map"></div>
-        <div class="at button" id="begin" data-class-off="!c_begin_on" data-event-click="c_begin"></div>
+        <div class="right" data-style-left="c_wide + 'px'">
+        <!-- LOAD MAP, with CHOOSE CAMPAIGN under it in a room of two or three with nothing chosen, or alone in a co-op one. -->
+        <div class="at button" id="load-map" data-if="!coop" data-class-off="!c_load_map_on" data-class-raised="can_campaign" data-event-click="c_load_map"></div>
+        <div class="at button plate" id="choose-campaign" data-if="can_campaign || (coop &amp;&amp; coop_can_change)" data-class-alone="coop" data-event-click="choose_campaign">CHOOSE CAMPAIGN</div>
+        <div class="at button" id="begin" data-if="!c_lets_in" data-class-off="!c_begin_on" data-event-click="c_begin"></div>
+        <div class="at button plate" id="let-in" data-if="c_lets_in" data-class-off="!c_begin_on" data-event-click="c_begin">LET IN</div>
 
         <!-- The map's description, a line of the packet a row, none wrapped. -->
         <div class="at clip" style="left: var(--k-room-description-left)px; top: var(--k-room-description-top)px; width: var(--k-room-description-width)px; height: var(--k-room-description-height)px; background-color: var(--k-black);">
-            <div class="text t8 white" data-for="line, k : c_description" style="left: var(--k-room-description-inset)px;" data-style-top="(var(--k-room-description-inset) + var(--k-room-description-pitch) * k) + 'px'">{{line}}</div>
+            <div class="orders" data-if="coop"><div class="where">{{coop_where}}</div><div class="where" data-if="coop_copy != ''">{{coop_copy}}</div><div class="para" data-for="line : coop_lines">{{line.text}}</div></div>
+            <div class="text t8 white" data-for="line, k : c_description" data-if="!coop" style="left: var(--k-room-description-inset)px;" data-style-top="(var(--k-room-description-inset) + var(--k-room-description-pitch) * k) + 'px'">{{line}}</div>
         </div>
 
+        <div class="group" data-if="!coop">
         <!-- Each team's RP, typed by the host. -->
         <div class="fill" style="left: var(--k-room-points1-left)px; top: var(--k-room-points-top)px; width: var(--k-room-points-width)px; height: var(--k-room-points-height)px; background-color: var(--k-black);"></div>
         <div class="text t12 white12" style="left: var(--k-room-points1-text-left)px; top: var(--k-room-points-text-top)px;">{{c_points1}}</div>
@@ -81,18 +107,58 @@
         <div class="at button tech clan" style="left: var(--k-room-tech2-clan-left)px;" data-class-picked="c_tech2 == 1" data-class-front="!c_is_top2" data-event-click="c_tech(2, 1)"></div>
 
         <!-- Where a dragged name goes: a team's place, or back to the list from anywhere else (the stage's). -->
-        <div class="at drop" data-for="slot, s : c_slots1" style="left: var(--k-room-place1-left)px;" data-style-top="(var(--k-room-place-top) + var(--k-room-place-step) * s - (s == 2 ? var(--k-room-place-last-less) : 0)) + 'px'" data-event-dragdrop="drop(1, s)"></div>
-        <div class="at drop" data-for="slot, s : c_slots2" style="left: var(--k-room-place2-left)px;" data-style-width="(s == 2 ? var(--k-room-place-last-width) : var(--k-room-place-width)) + 'px'" data-style-top="(var(--k-room-place-top) + var(--k-room-place-step) * s - (s == 2 ? var(--k-room-place-last-less) : 0)) + 'px'" data-event-dragdrop="drop(2, s)"></div>
+        <div class="at drop" data-for="slot, s : slots1" style="left: var(--k-room-place1-left)px;" data-style-top="(var(--k-room-place-top) + var(--k-room-place-step) * s - (s == 2 ? var(--k-room-place-last-less) : 0)) + 'px'" data-event-dragdrop="drop(1, s)"></div>
+        <div class="at drop" data-for="slot, s : slots2" style="left: var(--k-room-place2-left)px;" data-style-width="(s == 2 ? var(--k-room-place-last-width) : var(--k-room-place-width)) + 'px'" data-style-top="(var(--k-room-place-top) + var(--k-room-place-step) * s - (s == 2 ? var(--k-room-place-last-less) : 0)) + 'px'" data-event-dragdrop="drop(2, s)"></div>
 
-        <!-- The players' names: on no team down the list, then each team's places. -->
-        <div class="at clip name" data-for="card, n : c_pool" style="left: var(--k-room-pool-name-left)px;" data-style-top="(var(--k-room-pool-name-top) + var(--k-room-pool-step) * n) + 'px'" data-class-drags="can_teams" data-event-dragstart="drag(card.id)" data-event-dragdrop="drop(0, 0)">
+        </div>
+
+        <!-- A co-op campaign's SEATS: each its player's name and company, or whose it is and OPEN, with the host's buttons that
+             seat its player elsewhere. -->
+        <div class="at" id="seats" data-if="coop">
+            <div class="seats-title"><div class="slant">SEATS</div></div>
+            <div class="seat" data-for="seat, s : coop_seats" data-style-top="(var(--k-seats-head) + var(--k-seats-row) * s) + 'px'">
+                <div class="seat-number">{{seat.number}}</div>
+                <div class="seat-card" data-class-removable="seat.removable" data-attr-data-remove="seat.player" data-event-mouseover="c_remove_help(seat.removable ? 1 : 0)" data-event-mouseout="c_remove_help(0)">
+                    <div class="text t12 white12" data-if="!seat.open">{{seat.name}}</div>
+                    <div class="text t12 open" data-if="seat.open">{{seat.name}}</div>
+                    <div class="text t8 facts">{{seat.facts}}</div>
+                    <div class="seat-side">
+                        <div class="mark" data-if="seat.host">HOST</div><div class="mark" data-if="seat.open">OPEN</div>
+                        <div class="button plate" data-if="seat.to1" data-event-click="coop_seat(seat.player, 1)">SEAT 1</div>
+                        <div class="button plate" data-if="seat.to2" data-event-click="coop_seat(seat.player, 2)">SEAT 2</div>
+                        <div class="button plate" data-if="seat.to3" data-event-click="coop_seat(seat.player, 3)">SEAT 3</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        </div>
+
+        <!-- The players' names: on no team down the list (then MCO's players waiting, and a match's whose place is taken),
+             then each team's places, a player not back from the match yet dim in theirs. -->
+        <div class="at clip name" data-for="card, n : pool" data-if="!coop" data-class-removable="hosting &amp;&amp; !card.me" data-attr-data-remove="card.id" data-event-mouseover="c_remove_help(hosting &amp;&amp; !card.me ? 1 : 0)" data-event-mouseout="c_remove_help(0)" style="left: var(--k-room-pool-name-left)px;" data-style-width="(var(--k-room-name-width) + c_wide) + 'px'" data-style-top="(var(--k-room-pool-name-top) + var(--k-room-pool-step) * n) + 'px'" data-class-drags="can_teams" data-event-dragstart="drag(card.id)" data-event-dragdrop="drop(0, 0)">
             <img data-attr-src="'art:ses_p' + card.number"/><div class="text t12 white12">{{card.name}}</div>
         </div>
-        <div class="at clip name" data-for="slot, s : c_slots1" data-if="!slot.open" style="left: var(--k-room-place1-name-left)px;" data-style-top="(var(--k-room-place-name-top) + var(--k-room-place-step) * s) + 'px'" data-class-drags="can_teams" data-event-dragstart="drag(slot.id)" data-event-dragdrop="drop(1, s)">
-            <img data-attr-src="'art:ses_p' + slot.number"/><div class="text t12 white12">{{slot.name}}</div>
+        <div class="at clip name waiting" data-for="wait, n : waiting" data-if="!coop" data-class-removable="hosting &amp;&amp; !wait.away" data-attr-data-remove-name="wait.name" data-attr-data-remove-seat="wait.seat" data-event-mouseover="c_remove_help(hosting &amp;&amp; !wait.away ? 1 : 0)" data-event-mouseout="c_remove_help(0)" style="left: var(--k-room-pool-name-left)px;" data-style-width="(var(--k-room-name-width) + c_wide) + 'px'" data-style-top="(var(--k-room-pool-name-top) + var(--k-room-pool-step) * (pool.size + n)) + 'px'">
+            <div class="text t12 open">{{wait.name}}</div><div class="note">{{wait.mark}}</div>
         </div>
-        <div class="at clip name" data-for="slot, s : c_slots2" data-if="!slot.open" style="left: var(--k-room-place2-name-left)px;" data-style-top="(var(--k-room-place-name-top) + var(--k-room-place-step) * s) + 'px'" data-class-drags="can_teams" data-event-dragstart="drag(slot.id)" data-event-dragdrop="drop(2, s)">
-            <img data-attr-src="'art:ses_p' + slot.number"/><div class="text t12 white12">{{slot.name}}</div>
+        <div class="at" id="coop-waits" data-if="coop" data-style-width="(var(--k-room-pool-left) + var(--k-room-pool-width) - var(--k-room-pool-name-left) + c_wide) + 'px'">
+            <div class="coop-wait" data-for="wait, n : coop_waiting" data-class-removable="wait.removable" data-attr-data-remove="wait.player" data-event-mouseover="c_remove_help(wait.removable ? 1 : 0)" data-event-mouseout="c_remove_help(0)">
+                <div class="wait-name"><div class="wait-bar"></div><div class="text t12 white12">{{wait.name}}</div></div>
+                <div class="wait-seats">
+                    <div class="button plate" data-if="wait.to1" data-event-click="coop_seat(wait.player, 1)">{{wait.word1 | to_upper}}</div>
+                    <div class="button plate" data-if="wait.to2" data-event-click="coop_seat(wait.player, 2)">{{wait.word2 | to_upper}}</div>
+                    <div class="button plate" data-if="wait.to3" data-event-click="coop_seat(wait.player, 3)">{{wait.word3 | to_upper}}</div>
+                </div>
+            </div>
+        </div>
+        <div class="right" data-style-left="c_wide + 'px'">
+        <div class="group" data-if="!coop">
+        <div class="at clip name" data-for="slot, s : slots1" data-if="!slot.open" data-class-removable="hosting &amp;&amp; !slot.me &amp;&amp; !slot.away" data-attr-data-remove="slot.id" data-event-mouseover="c_remove_help(hosting &amp;&amp; !slot.me &amp;&amp; !slot.away ? 1 : 0)" data-event-mouseout="c_remove_help(0)" style="left: var(--k-room-place1-name-left)px;" data-style-top="(var(--k-room-place-name-top) + var(--k-room-place-step) * s) + 'px'" data-class-drags="can_teams &amp;&amp; !slot.away" data-event-dragstart="drag(slot.id)" data-event-dragdrop="drop(1, s)">
+            <img data-if="!slot.away" data-attr-src="'art:ses_p' + slot.number"/><div class="text t12 white12" data-if="!slot.away">{{slot.name}}</div><div class="text t12 open" data-if="slot.away">{{slot.name}}</div><div class="note" data-if="slot.away">{{slot.note}}</div>
+        </div>
+        <div class="at clip name" data-for="slot, s : slots2" data-if="!slot.open" data-class-removable="hosting &amp;&amp; !slot.me &amp;&amp; !slot.away" data-attr-data-remove="slot.id" data-event-mouseover="c_remove_help(hosting &amp;&amp; !slot.me &amp;&amp; !slot.away ? 1 : 0)" data-event-mouseout="c_remove_help(0)" style="left: var(--k-room-place2-name-left)px;" data-style-top="(var(--k-room-place-name-top) + var(--k-room-place-step) * s) + 'px'" data-class-drags="can_teams &amp;&amp; !slot.away" data-event-dragstart="drag(slot.id)" data-event-dragdrop="drop(2, s)">
+            <img data-if="!slot.away" data-attr-src="'art:ses_p' + slot.number"/><div class="text t12 white12" data-if="!slot.away">{{slot.name}}</div><div class="text t12 open" data-if="slot.away">{{slot.name}}</div><div class="note" data-if="slot.away">{{slot.note}}</div>
+        </div>
         </div>
 
         <!-- The update's line. -->
@@ -106,40 +172,39 @@
             <img class="at" data-if="light.status != ''" style="left: 0px; top: var(--k-room-light-status-top)px; width: var(--k-room-light-status-size)px; height: var(--k-room-light-status-size)px;" data-attr-src="light.status"/>
         </div>
 
-        <!-- The chat window (2, 66 on the stage): its frame, the history, the scroll bar at its end, and the box typed in
-             with TEAM. -->
-        <div class="at" id="chat-window" data-if="!c_options_front">
-            <div class="at clip" style="left: 0px; top: var(--k-room-frame-top)px; width: var(--k-room-window-width)px; height: var(--k-room-frame-height)px;"><img class="at" style="left: 0px; top: 0px; width: var(--k-room-frame-width)px; height: var(--k-room-frame-height)px;" src="art:logart/lsbdw04"/></div>
-            <div class="at clip" style="left: var(--k-room-history-left)px; top: var(--k-room-history-top)px; width: var(--k-room-history-width)px; height: var(--k-room-history-height)px; background-color: var(--k-black);">
-                <div class="at clip" data-for="run : c_chat" data-style-left="run.x + 'px'" data-style-top="run.y + 'px'" data-style-height="run.shown + 'px'">
-                    <div class="text" style="position: relative;" data-style-font-family="run.family" data-style-font-size="run.height + 'px'" data-style-line-height="run.height + 'px'">{{run.text}}</div>
-                </div>
-            </div>
-            <div class="fill" style="left: var(--k-room-scroll-left)px; top: var(--k-room-history-top)px; width: var(--k-room-scroll-width)px; height: var(--k-room-history-height)px; background-color: var(--k-black);"></div>
-            <div class="at rail" data-for="tile : c_rail" data-style-top="tile.y + 'px'"><img class="at rail-tile" src="art:logart/scroll"/></div>
-            <img class="at" style="left: var(--k-room-scroll-left)px; top: var(--k-room-history-top)px; width: var(--k-room-scroll-width)px; height: var(--k-room-arrow-up-height)px;" src="art:logart/supbup"/>
-            <img class="at" style="left: var(--k-room-scroll-left)px; top: var(--k-room-arrow-down-top)px; width: var(--k-room-scroll-width)px; height: var(--k-room-arrow-down-height)px;" src="art:logart/sdnbup"/>
-            <div class="fill slider-column" style="left: var(--k-room-slider-edge-left)px; background-color: var(--k-room-slider-edge);"></div>
-            <div class="fill slider-column" style="left: var(--k-room-slider-dark-left)px; background-color: var(--k-black);"></div>
-            <div class="fill slider-column" style="left: var(--k-room-slider-light-left)px; background-color: var(--k-room-slider-light);"></div>
-            <div class="fill slider-column" style="left: var(--k-room-slider-fill-left)px; width: var(--k-room-slider-fill-width)px; background-color: var(--k-room-slider-fill);"></div>
-            <div class="fill slider-column" style="left: var(--k-room-slider-shadow-left)px; background-color: var(--k-room-slider-shadow);"></div>
-            <div class="fill slider-column" style="left: var(--k-room-slider-dark2-left)px; background-color: var(--k-black);"></div>
-            <div class="fill slider-column" style="left: var(--k-room-slider-edge2-left)px; background-color: var(--k-room-slider-edge);"></div>
-            <div class="fill" style="left: var(--k-room-slider-highlight-left)px; top: var(--k-room-slider-top)px; width: var(--k-room-slider-highlight-width)px; height: var(--k-room-slider-line)px; background-color: var(--k-room-slider-light);"></div>
-            <div class="fill" style="left: var(--k-room-slider-shadow-row-left)px; top: var(--k-room-slider-shadow-row-top)px; width: var(--k-room-slider-shadow-row-width)px; height: var(--k-room-slider-line)px; background-color: var(--k-room-slider-shadow);"></div>
-            <div class="fill" style="left: var(--k-room-chat-box-left)px; top: var(--k-room-chat-box-top)px; width: var(--k-room-chat-box-width)px; height: var(--k-room-chat-box-height)px; background-color: var(--k-black);"></div>
-            <div class="at" id="team" data-class-on="c_team_chat" data-event-click="c_team_chat"></div>
-            <div class="text t8 white" data-for="run : c_say_runs" data-style-left="(run.x - var(--k-room-window-left)) + 'px'" data-style-top="(run.y - var(--k-room-window-top)) + 'px'">{{run.text}}</div>
-            <input type="text" class="box keys t8 white" id="say" style="left: var(--k-room-keys-left)px; top: var(--k-room-keys-top)px; width: var(--k-room-keys-width)px; height: var(--k-chat-keys-height)px;" maxlength="255" data-line=""/>
-            <div class="fill caret" data-if="c_chat_caret_on" style="height: var(--k-room-chat-caret-height)px;" data-style-left="(c_chat_caret_x - var(--k-room-window-left)) + 'px'" data-style-top="(c_chat_caret_y - var(--k-room-window-top)) + 'px'"></div>
         </div>
 
-        <!-- MATCH OPTIONS in the chat's place (2, 66 on the stage), drawn as release 12's list drew it: its frame, titles,
-             rows, scroll bar and status line; the mouse read on the list as a whole. -->
-        <div class="at clip" id="options" data-if="c_options_front" data-event-mousemove="c_opt_move(ev.mouse_x, ev.mouse_y)" data-event-mousedown="c_opt_press(ev.mouse_x, ev.mouse_y, ev.button)" data-event-mousescroll="c_opt_wheel(ev.wheel_delta_y)" data-event-mouseout="c_opt_leave">
-            <div class="fill" data-for="box : c_opt_boxes" data-style-left="box.x + 'px'" data-style-top="box.y + 'px'" data-style-width="box.width + 'px'" data-style-height="box.height + 'px'" data-style-background-color="box.colour"></div>
-            <div class="text t8" data-for="line : c_opt_texts" data-style-left="line.x + 'px'" data-style-top="line.y + 'px'" data-style-color="line.colour">{{line.text}}</div>
+        <!-- The chat window: its frame, the history, the scroll bar at its end and the line typed, drawn as BRIEFING's is
+             (MCClassicMatch::PaintChatWindow); over them TEAM, the box that takes the keys and the bar's mouse. -->
+        <div id="chat" data-if="!c_options_front" data-event-mousescroll="c_chat_wheel(ev.wheel_delta_y)">
+            <div class="at clip" data-for="d : c_chat" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+            <div class="at" id="chat-window" data-style-width="(var(--k-room-window-width) + c_wide) + 'px'">
+                <div class="at" id="team" data-class-on="c_team_chat" data-event-click="c_team_chat"></div>
+                <input type="text" class="box keys t8 white" id="say" style="left: var(--k-room-keys-left)px; top: var(--k-room-keys-top)px; height: var(--k-chat-keys-height)px;" data-style-width="(var(--k-room-keys-width) + c_wide) + 'px'" maxlength="255" data-line=""/>
+                <div class="at" id="chat-bar" data-style-left="(var(--k-room-scroll-left) + c_wide) + 'px'" data-event-mousedown="c_chat_press(ev.mouse_y, ev.button)" data-event-mousemove="c_chat_drag(ev.mouse_y)" data-event-drag="c_chat_drag(ev.mouse_y)" data-event-dragend="c_chat_release" data-event-mouseup="c_chat_release"></div>
+            </div>
+        </div>
+
+        <!-- MATCH OPTIONS in the chat's place, as release 12's list looked: its titles, its slots two lines high, an option's
+             setting in its box (a press steps it on, the right button back), the scroll bar and the status line. -->
+        <div class="at clip" id="options" data-if="c_options_front" data-style-width="(var(--k-room-window-width) + c_wide) + 'px'" data-event-mousescroll="c_opt_wheel(ev.wheel_delta_y)">
+            <div class="text t8 title" style="left: var(--k-opt-heading-left)px;">OPTION</div>
+            <div class="text t8 title" data-style-left="(c_opt_box_left + var(--k-opt-box-text-left)) + 'px'">SETTING</div>
+            <div class="rule" style="top: var(--k-opt-title-line)px;"></div>
+            <div class="at clip" id="option-rows" data-style-width="(var(--k-opt-scroll-left) + c_wide) + 'px'">
+                <div class="at option" data-for="opt, n : c_options" data-class-can="opt.can" data-class-dim="opt.dim" data-style-width="(var(--k-opt-scroll-left) + c_wide) + 'px'" data-style-top="((n - c_opt_first) * var(--k-opt-row)) + 'px'" data-event-mousedown="c_opt_step(opt.row, ev.button)">
+                    <div data-attr-class="'text t8 first ' + opt.first_look">{{opt.first}}</div>
+                    <div data-attr-class="'text t8 second ' + opt.second_look">{{opt.second}}</div>
+                    <div class="setting" data-if="opt.setting" data-style-left="c_opt_box_left + 'px'" data-style-width="c_opt_box_width + 'px'"><div class="text t8">{{opt.value}}</div></div>
+                </div>
+            </div>
+            <div class="at" id="option-bar" data-style-left="(var(--k-opt-scroll-left) + c_wide) + 'px'">
+                <div class="at page" style="top: 0px;" data-style-height="c_opt_thumb_top + 'px'" data-event-mousedown="c_opt_page(-1)"></div>
+                <div class="at page" style="bottom: 0px;" data-style-height="(var(--k-opt-rows-height) - c_opt_thumb_top - c_opt_thumb_height) + 'px'" data-event-mousedown="c_opt_page(1)"></div>
+                <div class="at thumb" data-style-top="c_opt_thumb_top + 'px'" data-style-height="c_opt_thumb_height + 'px'" data-event-mousedown="c_opt_grab(ev.mouse_y)" data-event-drag="c_opt_drag(ev.mouse_y)" data-event-dragend="c_opt_drop" data-event-mouseup="c_opt_drop"></div>
+            </div>
+            <div class="rule" style="top: var(--k-opt-status-top)px;"></div>
+            <div class="text t8 hint">{{c_opt_hint}}</div>
         </div>
     </classic-stage>
 </body>

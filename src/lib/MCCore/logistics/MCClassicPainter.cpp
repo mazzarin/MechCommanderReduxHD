@@ -394,6 +394,18 @@ void MCPainter::Style(std::vector<MCDrawn>& drawn, const std::vector<MCDrawn>& s
     }
 }
 
+bool MCPainter::Finish(std::vector<MCDrawn>& drawn, const std::vector<MCDrawn>& shown)
+{
+    if (Shows(shown, drawn))
+    {
+        return false;
+    }
+
+    PadTo(drawn, shown.size());
+    Style(drawn, shown);
+    return true;
+}
+
 void MCPainter::Bind(MCRmlModel& model, const std::string& name, std::vector<MCDrawn>& drawn)
 {
     model.List(name, drawn, std::pair{"box", &MCDrawn::BoxStyle}, std::pair{"picture", &MCDrawn::PictureStyle},

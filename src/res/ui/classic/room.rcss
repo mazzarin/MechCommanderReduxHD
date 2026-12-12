@@ -3,14 +3,30 @@
    0x12 #202020, 0x18 #848484, 0x1a #a8a8a8, 0x1c #c8c8c8, 0x17 #747474, 0x35 #3c3838; the update's amber 0xac #fca03c. */
 
 /* SESSION CONTROL, always pressed in; EXIT MULTIPLAYER lit under the mouse, pressed in while held. */
-#exit { left: var(--k-room-bar-left)px; top: var(--k-room-exit-top)px; width: var(--k-room-bar-width)px; height: var(--k-room-bar-height)px; decorator: image(art:bn_exit); }
-#exit:hover { decorator: image(art:bh_exit); }
-#exit:active { decorator: image(art:bg_exit); }
+#exit { left: var(--k-room-bar-left)px; top: var(--k-room-exit-top)px; height: var(--k-room-bar-height)px; }
+#exit .plain, #exit .lit, #exit .held { display: none; pointer-events: none; }
+#exit .plain { display: block; }
+#exit:hover .plain, #exit:active .plain, #exit:active .lit { display: none; }
+#exit:hover .lit, #exit:active .held { display: block; }
+#exit:active .lit { display: none; }
 
 /* LOAD MAP: the host's (the same picture under the mouse), a guest's off. */
 #load-map { left: var(--k-room-load-map-left)px; top: var(--k-room-load-map-top)px; width: var(--k-room-load-map-width)px; height: var(--k-room-load-map-height)px; decorator: image(art:ses_bh_map); }
 #load-map:active { decorator: image(art:ses_bg_map); }
 #load-map.off { decorator: image(art:ses_bn_map); }
+/* Port-only: in a room that can choose a campaign, LOAD MAP up in its well, CHOOSE CAMPAIGN under it (alone in a co-op
+   campaign's, at LOAD MAP's place). */
+#load-map.raised { top: var(--k-add-load-map-raised)px; }
+#choose-campaign { left: var(--k-add-campaign-left)px; top: var(--k-add-campaign-top)px; width: var(--k-add-campaign-width)px; height: var(--k-add-plate-height)px; font-size: var(--k-add-campaign-size)px; }
+#choose-campaign.alone { top: var(--k-room-load-map-top)px; }
+#let-in { left: var(--k-room-begin-left)px; top: var(--k-room-begin-top)px; width: var(--k-add-let-in-width)px; height: var(--k-add-plate-height)px; }
+
+/* Port-only: a button 0.7.3 had no picture of, as its own were painted: raised grey metal in a black edge, its word
+   black; pressed in dark, its word white; off, its word grey. */
+.plate { border: var(--k-add-line)px var(--k-black); border-radius: var(--k-add-gap)px; decorator: vertical-gradient(var(--k-add-plate-light) var(--k-opt-thumb)); color: var(--k-black); text-align: center; font-family: Saira; font-weight: 700; font-size: var(--k-add-plate-size)px; line-height: var(--k-add-plate-height)px; white-space: nowrap; }
+.plate:active { decorator: vertical-gradient(var(--k-opt-track) var(--k-add-plate-held)); color: var(--k-room-caret); }
+.plate.off { color: var(--k-opt-dim); }
+.plate.off:active { decorator: vertical-gradient(var(--k-add-plate-light) var(--k-opt-thumb)); color: var(--k-opt-dim); }
 
 /* BEGIN PLANNING: on once the host can start, else off (a guest's always). */
 #begin { left: var(--k-room-begin-left)px; top: var(--k-room-begin-top)px; width: var(--k-room-begin-width)px; height: var(--k-room-begin-height)px; decorator: image(art:ses_bh_begin); }
@@ -35,6 +51,21 @@
 /* A player's name: its number's picture, then the name, cut at the place's edge. */
 .name { width: var(--k-room-name-width)px; height: var(--k-room-name-height)px; }
 .name.drags { drag: clone; }
+.name .open, .seat .open { font-family: mc-white12-ink; color: var(--k-opt-title); }
+/* Port-only: at a name's right: a player's note ("On results", "Waiting"), or the seats the host can give it. */
+.name .note { position: absolute; right: var(--k-add-gap)px; top: var(--k-add-gap-wide)px; font-family: mc-white-ink; font-size: var(--k-letters-8)px; line-height: var(--k-letters-8)px; color: var(--k-opt-heading); background-color: var(--k-black); }
+.seat-side { position: absolute; right: var(--k-add-gap)px; top: var(--k-add-line)px; height: var(--k-add-side-height)px; display: flex; flex-direction: row; align-items: center; }
+.seat-side .mark { font-family: mc-white-ink; font-size: var(--k-letters-8)px; line-height: var(--k-letters-8)px; color: var(--k-opt-heading); margin-right: var(--k-add-gap-wide)px; }
+.seat-side .button { margin-left: var(--k-add-gap)px; }
+/* A co-op room's players not in a seat, each with the host's buttons under their name, which may name whom they replace. */
+#coop-waits { left: var(--k-room-pool-name-left)px; top: var(--k-room-pool-name-top)px; }
+.coop-wait { display: block; margin-bottom: var(--k-add-pad)px; pointer-events: auto; }
+.wait-name { display: block; position: relative; height: var(--k-room-name-height)px; }
+/* The PLAYER LIST's bar, which starts 20 in from a name's left (k-room-pool-left from k-room-pool-name-left). */
+.wait-bar { display: block; position: absolute; left: var(--k-add-wait-bar-left)px; right: 0px; top: var(--k-add-line)px; height: var(--k-room-pool-height)px; background-color: var(--k-room-pool-bar); }
+.wait-name .text { left: var(--k-room-name-text-left)px; top: var(--k-room-name-text-top)px; }
+.wait-seats { display: block; text-align: right; }
+.wait-seats .button { display: inline-block; padding: 0 var(--k-add-pad)px; height: var(--k-add-small-height)px; line-height: var(--k-add-small-height)px; font-size: var(--k-add-small-size)px; margin: var(--k-add-gap)px 0 0 var(--k-add-wait-gap)px; }
 .name img { position: absolute; left: var(--k-room-name-number-left)px; top: var(--k-room-name-number-top)px; width: var(--k-room-name-number-width)px; height: var(--k-room-name-number-height)px; }
 .name .text { left: var(--k-room-name-text-left)px; top: var(--k-room-name-text-top)px; }
 
@@ -51,18 +82,61 @@
 #team:hover { decorator: image(art:lsbdw06); }
 #team.on { decorator: image(art:lsbdw07); }
 
-/* The chat's scroll bar, at the history's end: its rail, ends and slider as 1998's MCScrollPane built them. */
-#chat-window { left: var(--k-room-window-left)px; top: var(--k-room-window-top)px; width: var(--k-room-window-width)px; height: var(--k-room-window-height)px; }
-.rail { left: var(--k-room-scroll-left)px; width: var(--k-room-scroll-width)px; height: var(--k-room-rail-tile)px; }
-.rail-tile { left: 0px; top: 0px; width: var(--k-room-scroll-width)px; height: var(--k-room-rail-tile)px; }
-.slider-column { top: var(--k-room-slider-top)px; width: var(--k-room-slider-line)px; height: var(--k-room-slider-height)px; }
+/* The chat window's mouse: its picture is drawn whole (c_chat), the bar's at the history's end. */
+#chat > .at { pointer-events: none; }
+#chat > #chat-window { pointer-events: auto; left: var(--k-room-window-left)px; top: var(--k-room-window-top)px; height: var(--k-room-window-height)px; }
+#chat-bar { top: var(--k-room-history-top)px; width: var(--k-room-scroll-width)px; height: var(--k-room-history-height)px; drag: drag; }
+
+/* Port-only: what the window's extra width moves right, and a group shown or hidden whole. */
+.right { position: absolute; top: 0px; width: 0px; height: 0px; }
+.group { position: absolute; left: 0px; top: 0px; width: 0px; height: 0px; }
+
+/* Port-only: a co-op mission's orders in the description's box, wrapped and scrolled. */
+.orders { position: absolute; left: 0px; top: 0px; width: 100%; height: 100%; padding: var(--k-add-gap)px; box-sizing: border-box; overflow-y: auto; overflow-x: hidden; font-family: mc-white; font-size: var(--k-letters-8)px; line-height: var(--k-add-orders-line)px; }
+.orders .where { display: block; font-family: mc-white-ink; color: var(--k-opt-title); }
+.orders .para { display: block; margin-top: var(--k-add-pad-wide)px; }
+.orders scrollbarvertical { width: var(--k-add-orders-bar)px; }
+.orders scrollbarvertical slidertrack { width: var(--k-add-orders-bar)px; background-color: var(--k-opt-track); }
+.orders scrollbarvertical sliderbar { width: var(--k-add-orders-bar)px; min-height: var(--k-add-orders-thumb)px; background-color: var(--k-opt-thumb); }
+.orders scrollbarvertical sliderarrowdec, .orders scrollbarvertical sliderarrowinc { width: 0px; height: 0px; }
+
+/* Port-only: a co-op campaign's SEATS over both teams' panels: TEAM 1's blue title over the panels' stone, a black well
+   for each seat's number and its player. */
+#seats { left: var(--k-seats-left)px; top: var(--k-seats-top)px; width: var(--k-seats-width)px; height: var(--k-seats-height)px; background-color: var(--k-seats-stone); border: var(--k-add-line)px var(--k-black); box-sizing: border-box; }
+/* Slanted as the art's TEAM 1 is: the face has no italic. */
+.seats-title .slant { display: inline-block; transform: skewX(-12deg); }
+.seats-title { position: absolute; left: 0px; top: 0px; right: 0px; height: var(--k-add-title-height)px; padding-left: var(--k-add-pad)px; background-color: var(--k-seats-blue); border-bottom: var(--k-add-line)px var(--k-black); color: var(--k-room-caret); font-family: Saira; font-weight: 700; font-size: var(--k-add-title-size)px; line-height: var(--k-add-title-height)px; }
+.seat { position: absolute; left: var(--k-add-pad)px; right: var(--k-add-pad)px; height: var(--k-add-seat-height)px; }
+.seat-number { position: absolute; left: 0px; top: var(--k-add-gap)px; width: var(--k-add-number-width)px; height: var(--k-add-seat-inside)px; background-color: var(--k-black); color: var(--k-opt-name); font-family: Saira; font-weight: 700; font-size: var(--k-add-number-size)px; line-height: var(--k-add-seat-inside)px; text-align: center; }
+.seat-card { position: absolute; left: var(--k-add-card-left)px; right: 0px; top: var(--k-add-gap)px; height: var(--k-add-seat-inside)px; background-color: var(--k-black); overflow: hidden; clip: always; }
+.seat-card .text { left: var(--k-add-pad-wide)px; top: var(--k-add-pad)px; }
+.seat-card .facts { top: var(--k-add-facts-top)px; font-family: mc-white-ink; color: var(--k-opt-title); }
+.seat-card .seat-side { top: var(--k-add-seat-side-top)px; right: var(--k-add-pad-wide)px; height: var(--k-add-seat-side-height)px; }
+.seat-card .seat-side .button { width: var(--k-add-seat-button-width)px; height: var(--k-add-seat-button-height)px; line-height: var(--k-add-seat-button-height)px; font-size: var(--k-add-seat-button-size)px; }
 
 /* The chat box's and RP boxes' words are drawn as plain text, the chat's as release 12 broke them over its rows (the
    boxes themselves only take the keys); the box with the keys shows release 12's caret, a pixel after the text. */
 .caret { width: var(--k-room-caret-width)px; background-color: var(--k-room-caret); }
 
-/* MATCH OPTIONS: release 12's list in the chat's place, its lines in the game's white font in each one's colour; the
-   mouse read by the list, not its lines. */
-#options { left: var(--k-room-window-left)px; top: var(--k-room-window-top)px; width: var(--k-room-window-width)px; height: var(--k-room-window-height)px; }
-#options .fill, #options .text { pointer-events: none; }
-#options .text { font-family: mc-white-ink; }
+/* MATCH OPTIONS: release 12's list in the chat's place, its lines in the game's white font in each one's colour. */
+#options { left: var(--k-room-window-left)px; top: var(--k-room-window-top)px; height: var(--k-room-window-height)px; box-sizing: border-box; border: var(--k-add-line)px var(--k-opt-outline); background-color: var(--k-black); }
+#options .text { font-family: mc-white-ink; pointer-events: none; }
+#options .rule { position: absolute; left: 0px; right: 0px; height: var(--k-add-line)px; margin-top: -var(--k-add-line)px; background-color: var(--k-opt-rule); }
+#options .title { top: var(--k-opt-title-top)px; color: var(--k-opt-title); margin: -var(--k-add-line)px 0 0 -var(--k-add-line)px; }
+#options .hint { left: var(--k-opt-heading-left)px; top: var(--k-opt-status-text)px; color: var(--k-opt-name); margin: -var(--k-add-line)px 0 0 -var(--k-add-line)px; }
+#option-rows { left: -var(--k-add-line)px; top: var(--k-opt-rows-top)px; margin-top: -var(--k-add-line)px; height: var(--k-opt-rows-height)px; }
+.option { left: 0px; height: var(--k-opt-row)px; }
+.option .first { left: var(--k-opt-name-left)px; top: var(--k-opt-first-line)px; }
+.option .second { left: var(--k-opt-name-left)px; top: var(--k-opt-second-line)px; }
+.option .name { width: auto; height: auto; color: var(--k-opt-name); }
+.option .line { color: var(--k-opt-title); }
+.option .held { color: var(--k-opt-heading); }
+.option .heading { left: var(--k-opt-heading-left)px; color: var(--k-opt-heading); }
+.option.dim .name { color: var(--k-opt-dim); }
+.setting { position: absolute; top: 0px; height: var(--k-opt-box-height)px; box-sizing: border-box; border: var(--k-add-line)px var(--k-opt-rule); }
+.setting .text { left: var(--k-opt-box-text-left)px; top: var(--k-add-line)px; margin: -var(--k-add-line)px 0 0 -var(--k-add-line)px; color: var(--k-opt-box-text); }
+.option.dim .setting .text { color: var(--k-opt-dim); }
+.option.can:hover .setting { border-color: var(--k-opt-name); }
+#option-bar { top: var(--k-opt-rows-top)px; width: var(--k-opt-scroll-width)px; height: var(--k-opt-rows-height)px; margin: -var(--k-add-line)px 0 0 -var(--k-add-line)px; background-color: var(--k-opt-track); }
+#option-bar .page { left: 0px; width: 100%; }
+#option-bar .thumb { left: 0px; width: 100%; background-color: var(--k-opt-thumb); drag: drag; }
