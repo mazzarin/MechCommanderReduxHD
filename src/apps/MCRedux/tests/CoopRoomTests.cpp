@@ -1428,7 +1428,7 @@ namespace
     /// other two-game tests').
     /// </summary>
     constexpr std::string_view LanWordsPort = "29110";
-    constexpr std::string_view LanListPort = "29111";
+    constexpr std::string_view LanListPort = "29476";
     /// <summary>The looks a search on this machine takes for a room's words before giving up (this game's frames between).</summary>
     constexpr int32_t SearchLooks = 200;
 
