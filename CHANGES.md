@@ -476,6 +476,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A missile flight shot down whole still spends its round on the other players' games, whose ammunition count ran ahead
   of the host's.
 - An ammunition truck reloads its unit on the other players' games too, and doesn't repair it there.
+- **Redux HD.** A co-op player leaving in battle no longer earns the others a bigger bonus for dropping light. It's
+  counted from the units that dropped.
 
 ### Graphics and Text
 

@@ -5810,10 +5810,24 @@ namespace
             GlobalLog()->Room.Assign(manager.MyPlayerID, 1, 0);
             REQUIRE(MCCoopSession::HostKept(id));
             CHECK_EQ(CoopSessionHeld().Campaign.SeatOf(manager.MyPlayerID), std::optional<size_t>(seat));
+        const int32_t dropped = MCDeploy::TeamTons();
             CHECK_EQ(CoopSessionHeld().Campaign.Mission, mission);
             std::ofstream(folder / ThreeRehostingSignal).put('1');
             MCTwoGames::PlayTo("ANN in its own seat",
                                []
+
+        // The weight left for the tonnage bonus is the drop's, BOB's tons still in it (the scan's co-op 13).
+        {
+            const std::shared_ptr<const MCScenario> scenario = Scenario();
+            const auto bonus =
+                std::ranges::find_if(std::views::iota(0, MCObjectiveList::MaxObjectives), [&scenario](int32_t slot)
+                                     { return scenario->Objectives[slot].Type == MCScenarioObjective::TonnageBonus; });
+            REQUIRE(bonus != std::views::iota(0, MCObjectiveList::MaxObjectives).end());
+            CHECK(MCDeploy::TeamTons() < dropped);
+            CHECK_EQ(scenario->Objectives[*bonus].Points,
+                     (MaxDeployTonnage - dropped) / scenario->BonusTonnageDivisor * scenario->BonusPointsPerTon);
+        }
+
                                {
                                    const std::shared_ptr<MCFidpPlayer> ann = MCTestGuest::PlayerNamed(CoopGuestName);
                                    return ann != nullptr &&

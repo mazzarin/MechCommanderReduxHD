@@ -224,6 +224,11 @@ public:
     uint32_t MissionStartTime = 0;
     /// <summary>Seconds since <see cref="MissionStartTime"/>.</summary>
     float RunningTime = 0.0f;
+    /// <summary>
+    /// The tons dropped, as the mission began: the player's, or port-only (Redux HD) a co-op team's
+    /// (MCDeploy::TeamTons), kept from then, as a player who leaves during it is no longer in the team's.
+    /// </summary>
+    int32_t DroppedTons = 0;
     /// <summary>Tons of unused drop weight per bonus unit (<c>BonusTonnageDivisor</c>).</summary>
     int32_t BonusTonnageDivisor = 5;
     /// <summary>Resource points per bonus unit (<c>BonusPointsPerTon</c>).</summary>

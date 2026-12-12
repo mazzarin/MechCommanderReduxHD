@@ -1285,6 +1285,7 @@ auto MCMission::LoadScenario(std::string_view name) -> void
         scenarioName = "bridge";
     }
 
+    Scenario()->DroppedTons = MCDeploy::TeamTons();
     // Port: the scenario's windows are made at the window's size.
     MCFollowWindowSize();
 
