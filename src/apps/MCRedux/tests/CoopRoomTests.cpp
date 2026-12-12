@@ -111,7 +111,7 @@ namespace
     constexpr std::string_view UnkeptCopyPort = "29602";
     constexpr std::string_view OwnLinePort = "29603";
     constexpr std::string_view NumbersPort = "29475";
-    constexpr std::string_view BoughtPort = "29476";
+    constexpr std::string_view BoughtPort = "29481";
     constexpr std::string_view MovedSeatPort = "29477";
     constexpr std::string_view ArrivedPort = "29478";
     constexpr std::string_view LastMechPort = "29479";
