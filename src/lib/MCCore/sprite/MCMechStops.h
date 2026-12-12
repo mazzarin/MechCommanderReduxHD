@@ -377,10 +377,10 @@ struct MCKnownStops
 
 /// <summary>
 /// Port-only (HDStops): how far a planted foot moves back a frame in a tree's 1998 legs art, its walk's and its run's,
-/// in metres: the ground the legs cover a frame where the foot stays put. The art's foot moves back 14-42% less than
-/// the mech covers at its gesture's speed (the Masakari's 18% walking, 25% running), so played at that speed a planted
-/// foot slides. Measured from each tree's legs across the screen by mc_tests --mech-strides-table
-/// (tests/HdArtTests.cpp), which writes the table (sprite/MCMechStridesKnown.h).
+/// in metres: the ground the legs would cover a frame for the foot to stay put. It moves back 14-42% less than the mech
+/// covers at its gesture's speed (the Masakari's 18% walking, 25% running), so a planted foot slides, as the original's.
+/// Measured from each tree's legs across the screen by mc_tests --mech-strides-table (tests/HdArtTests.cpp), which
+/// writes the table (sprite/MCMechStridesKnown.h).
 /// </summary>
 struct MCKnownStrides
 {
