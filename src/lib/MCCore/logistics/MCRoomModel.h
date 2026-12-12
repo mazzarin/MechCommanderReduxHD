@@ -200,6 +200,12 @@ public:
     /// <summary>Port-only (Redux HD): the room has rolled over to this game, whose next look shows it again (TakeOverRoom).</summary>
     bool TakingOver = false;
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): why this game can't carry on the co-op campaign of a
+    /// room rolled over to it, said as it leaves once every other game is back from the rollover (one still on its way
+    /// would lose the session with it); none otherwise.
+    /// </summary>
+    std::optional<std::string> CoopEnds;
+    /// <summary>
     /// Port-only (the personal build): the host's guests whose game was up (they had pinged) when they were last shown
     /// the room; one shown before it was up is shown it again once it is.
     /// </summary>
@@ -426,6 +432,12 @@ public:
     /// </summary>
     void ShowRoomAgain();
 
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): once every other game is back from the rollover,
+    /// leaves the co-op room this game can't carry on (<see cref="CoopEnds"/>), saying why on its games.
+    /// </summary>
+    void LeaveCoopRoom();
+
     /// <summary>Port-only (the personal build): whether every player in the session is on the screen.</summary>
     bool AllShown() const;
 
@@ -537,9 +549,12 @@ public:
     /// <summary>
     /// Port-only (Redux HD): the room's host has gone and its session rolled over to this game, which hosts the room
     /// now: the host's controls come to this room, the match options are what the room played, and the room as it
-    /// stands (every player's picks, the mission) is shown to everyone again from here.
+    /// stands (every player's picks, the mission) is shown to everyone again from here. A co-op room's campaign goes on
+    /// under this game too (MCCoopSession::TakeOverRoom); when this game holds nothing to carry it on from, it leaves the
+    /// room to its games, saying why (<paramref name="host"/>, the host gone, named), and the room goes on to the next
+    /// game that can. A launcher's room is taken over as a match's.
     /// </summary>
-    void TakeOverRoom();
+    void TakeOverRoom(std::string_view host);
 
     /// <summary>Loads mission <paramref name="fileName"/> chosen by the host and tells the others.</summary>
     void LoadMission(std::string_view fileName);

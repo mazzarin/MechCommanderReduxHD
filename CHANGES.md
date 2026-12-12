@@ -555,6 +555,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Repairs in a match give a unit the same armor and ammunition on every player's game. The other players' games could
   fall short of the host's.
 - A used-up repair bay stands on every player's game, as on the host's, where it fell on the others'.
+- **Redux HD.** A co-op room goes on with its campaign when its host leaves. The next player hosts it from the last save,
+  everyone keeps their seat, and the host who left finds theirs on coming back. The room stayed up with no campaign in
+  it, and nobody could begin. A player left as host before having a seat or the save goes back to the list of games,
+  told why, and the room passes to the next.
 
 ### Graphics and Text
 

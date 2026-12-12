@@ -1726,6 +1726,14 @@ void MCMultiPlayer::ClearCheckIn(uint32_t playerID)
 
 void MCMultiPlayer::SwitchServers()
 {
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op campaign's server is its host, whose game
+    // holds the campaign and answers every order. (1998 made the player whose machine has the most memory the server as
+    // the match starts: in a room taken over, whose new host never heard its own or the others', whoever joined since.)
+    if (MCCoopIds::Played())
+    {
+        return;
+    }
+
     if (IsServer)
     {
         SessionManager->SwitchServers();
@@ -1937,7 +1945,8 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
             // room is this game's now, as everyone picked it.
             if (IsHost && !wasHost && MCMenuScreens::Top() == MCMenuScreens::Room())
             {
-                GlobalLog()->Room.TakeOverRoom();
+                GlobalLog()->Room.TakeOverRoom(leaving != nullptr ? std::string_view(leaving->Name)
+                                                                  : std::string_view());
             }
         }
 

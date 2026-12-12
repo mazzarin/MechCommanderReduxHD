@@ -142,6 +142,9 @@ namespace MCTestGuest
         /// <summary>Whether this player's session was lost under it (DPSYS_SESSIONLOST: its host gone or ended it).</summary>
         bool Lost() const { return _Lost; }
 
+        /// <summary>Whether this player's machine hosts the session, its host gone (DPSYS_HOST: the rollover came to it).</summary>
+        bool Hosts() const { return _Hosts; }
+
         /// <summary>
         /// Holds this player's game back on the network from now on (<paramref name="held"/>): its listener does nothing,
         /// so what comes for it waits unread and it answers nothing, as a host slow to answer; or lets it go on.
@@ -183,7 +186,7 @@ namespace MCTestGuest
                         {
                             const std::span<const uint8_t> message =
                                 std::span<const uint8_t>(buffer).first(std::min<size_t>(size, buffer.size()));
-                            NoteLost(from, message);
+                            NoteSession(from, message);
                             Take(from, message);
                         }
 
@@ -282,8 +285,11 @@ namespace MCTestGuest
             Send(to, message);
         }
 
-        /// <summary>Notes the system's message that the session is lost (its type the first of its words).</summary>
-        void NoteLost(uint32_t from, std::span<const uint8_t> message)
+        /// <summary>
+        /// Notes the system's messages that the session is lost, or this machine's to host (its type the first of its
+        /// words).
+        /// </summary>
+        void NoteSession(uint32_t from, std::span<const uint8_t> message)
         {
             uint32_t type = 0;
 
@@ -291,6 +297,7 @@ namespace MCTestGuest
             {
                 std::memcpy(&type, message.data(), sizeof(type));
                 _Lost = _Lost || type == DPSYS_SESSIONLOST;
+                _Hosts = _Hosts || type == DPSYS_HOST;
             }
         }
 
@@ -325,6 +332,7 @@ namespace MCTestGuest
         std::atomic<int32_t> _Updatings = 0;
         std::atomic<int32_t> _RestartOffs = 0;
         std::atomic<bool> _Lost = false;
+        std::atomic<bool> _Hosts = false;
         /// <summary>Whether the listener is held back (<see cref="Hold"/>).</summary>
         std::atomic<bool> _Held = false;
         /// <summary>What each RoomEnds said (guarded by <see cref="_Mutex"/>).</summary>

@@ -104,6 +104,15 @@ namespace
     constexpr int32_t FilesCheckedCloseMs = 0;
 
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): what a game says on its games as it leaves a co-op
+    /// room it can't carry on, the room's host gone: it had no seat yet, or not the campaign's save; and the host's name
+    /// when the session no longer has it.
+    /// </summary>
+    constexpr std::string_view CoopNoSeatFormat = "{} left before you had a seat.";
+    constexpr std::string_view CoopSaveNotHereFormat = "{} left before you had the campaign's save.";
+    constexpr std::string_view SomeHost = "The host";
+
+    /// <summary>
     /// Port: names the players whose game data differ from the host's (as good as without the mission), as a sentence
     /// names them, and what to do (port-only, Redux HD; your wording, 9 Dec): both games updated, or every game where
     /// several differ.
@@ -775,6 +784,7 @@ auto MCRoomModel::Activate(bool refresh) -> void
     // The view's tabs and buttons a new room's (SPEC-menus.md's stage 2: EXIT goes back one screen, as Escape does), and
     // its names hidden, each at its row.
     ToView([](MCRoomView& view) { view.Opening(); });
+    CoopEnds.reset();
 
     for (MCSeat& seat : Seats)
     {
@@ -1203,11 +1213,19 @@ auto MCRoomModel::WatchRoom() -> void
         return;
     }
 
+    // Port-only (the workspace's SPEC-coop.md, "Leaving"): a co-op room this game can't carry on.
+    if (CoopEnds.has_value())
+    {
+        LeaveCoopRoom();
+        return;
+    }
+
     // Port-only (Redux HD): a room rolled over to this game (TakeOverRoom), its options taken already: shown again.
     if (std::exchange(TakingOver, false))
     {
         SDL_Log("Session screen: this game hosts the room now (its host has gone), %zu players in it", players.size());
         ShowRoomAgain();
+        MCCoopSession::RoomTakenOver();
         return;
     }
 
@@ -1792,7 +1810,7 @@ auto MCRoomModel::PlaceBackInSlots() -> void
     }
 }
 
-auto MCRoomModel::TakeOverRoom() -> void
+auto MCRoomModel::TakeOverRoom(std::string_view host) -> void
 {
     // Port-only (Redux HD): the host's choices were what the room played, as far as every game in it plays them; this
     // game's own (its command line's) are no longer the room's, and what the room played is this host's own now, the
@@ -1806,8 +1824,38 @@ auto MCRoomModel::TakeOverRoom() -> void
         game->MapOptionsFrom = game->RoomMap.Packet;
     }
 
+    // Port-only (the workspace's SPEC-coop.md, "Leaving"): a co-op room's campaign with it, from the save this game holds.
+    if (LaunchedFromLobby == 0 && MCCoopRoom::MissionOf(LoadedMission).has_value() && !MCCoopSession::TakeOverRoom())
+    {
+        const std::string_view named = !host.empty() ? host : SomeHost;
+        CoopEnds = MCCoopSession::SeatTold() ? std::format(CoopSaveNotHereFormat, named)
+                                             : std::format(CoopNoSeatFormat, named);
+        CheckGoodToGo();
+    }
+
     // Shown again on the room's next look (WatchRoom), once the host's leave is through.
     TakingOver = true;
+}
+
+auto MCRoomModel::LeaveCoopRoom() -> void
+{
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+
+    if (manager.DirectPlay != nullptr &&
+        std::ranges::any_of(manager.GetPlayers(nullptr), [&manager](const auto& player)
+                            { return player != nullptr && manager.DirectPlay->ComingBack(player->Id); }))
+    {
+        return;
+    }
+
+    const std::string line = *std::exchange(CoopEnds, std::nullopt);
+    TakingOver = false;
+    SDL_Log("Session screen: this game can't carry on the co-op room it was left: %s", line.c_str());
+
+    if (!MCRoomEnd::LeaveRoomSaying(line))
+    {
+        SDL_Log("Session screen: the co-op room can't be left to its games: not a room the menus opened");
+    }
 }
 
 auto MCRoomModel::SetPointsOf(int8_t team, int32_t resourcePoints) -> void
@@ -2452,7 +2500,7 @@ auto MCRoomModel::CheckGoodToGo() -> void
     // Port-only: while a guest away updating has its place kept, its line is in the update's line's place, and START
     // asks before it starts without it.
     StartWaits = MCLobbyUpdate::StartWaitsText();
-    CanStart = goodToGo;
+    CanStart = goodToGo && !CoopEnds.has_value();
     ToView([](MCRoomView& view) { view.ShowStart(); });
 }
 

@@ -20,6 +20,7 @@
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCClassicTokens.h"
 #include "logistics/MCCoopCampaign.h"
+#include "logistics/MCCoopRoom.h"
 #include "logistics/MCCoopRoomModel.h"
 #include "logistics/MCCoopRoomView.h"
 #include "logistics/MCCoopSession.h"
@@ -59,6 +60,7 @@
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerHandlers.h"
+#include "network/MCRoomEnd.h"
 #include "object/MCMasterComponent.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
@@ -127,6 +129,15 @@ namespace
     constexpr std::string_view SameListPort = "29480";
     constexpr std::string_view TopUpPort = "29604";
     constexpr std::string_view PilotPort = "29605";
+    /// <summary>The rooms whose host leaves them to this game.</summary>
+    constexpr std::string_view LeftHeldPort = "29640";
+    constexpr std::string_view LeftNoSavePort = "29641";
+    constexpr std::string_view LeftNoSeatPort = "29642";
+    constexpr std::string_view LeftOwnLinePort = "29643";
+    constexpr std::string_view LeftUnkeptPort = "29644";
+    constexpr std::string_view LeftNewcomerPort = "29645";
+    constexpr std::string_view LeftNewPort = "29647";
+    constexpr std::string_view LeftAskedPort = "29648";
     /// <summary>Two vehicles' profiles, of two kinds.</summary>
     constexpr std::array<std::string_view, 2> VehicleProfiles = {"PV20600", "PV21800"};
     /// <summary>A win's result (ScenarioResult: 4 or 5).</summary>
@@ -1100,17 +1111,17 @@ namespace
 {
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): the room's campaign as a copy of it at serial
-    /// <paramref name="serial"/>, Fox's resource points <see cref="NewerCopyMark"/>; its first seat (Fox's, this game's)
-    /// kept for key <paramref name="hostKey"/>.
+    /// <paramref name="serial"/>, Fox's resource points <see cref="NewerCopyMark"/>; seat <paramref name="seat"/> (the
+    /// first: Fox's, this game's) kept for key <paramref name="key"/>.
     /// </summary>
-    std::vector<uint8_t> NewerCopy(uint32_t serial, std::string_view hostKey)
+    std::vector<uint8_t> NewerCopy(uint32_t serial, std::string_view key, size_t seat = 0)
     {
         const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(Session().Campaign.Id);
         REQUIRE(kept.has_value());
         std::expected<MCCoopCampaign, std::string> copy = MCCoopCampaign::FromImage(*kept);
         REQUIRE(copy.has_value());
         copy->Serial = serial;
-        copy->Seats[0].Key = hostKey;
+        copy->Seats.at(seat).Key = key;
         copy->Seats[0].Company.ResourcePoints = NewerCopyMark;
         // An image is the logistics' at its mission (the room's is the campaign's).
         const int32_t mission = std::exchange(GlobalLog()->CurrentMission, copy->Mission);
@@ -1143,14 +1154,11 @@ namespace
     }
 
     /// <summary>
-    /// The host's game (the peer's): Fox hosts the campaign kept with the guest's seat (Ironside's), and with
-    /// <paramref name="ownLine"/> leaves the guest a further line of it to bring. The guest seated and its save taken, kept
-    /// or not, BEGIN PLANNING is on and the mission's start would wait for nothing; then a save each time the guest asks.
+    /// The host's game's room (the peer's), open for the guest: Fox hosts the campaign kept with the guest's seat
+    /// (Ironside's), and with <paramref name="ownLine"/> leaves the guest a further line of it to bring.
     /// </summary>
-    void HostForACopy(const std::filesystem::path& folder, std::string_view port, bool ownLine)
+    void OpenForACopy(const std::filesystem::path& folder, std::string_view port, bool ownLine)
     {
-        std::optional<MCTestGame::PinnedSaves> pinned;
-        REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
         MCTwoGames::PlayTo("the guest's key", [&folder] { return std::filesystem::exists(folder / GuestCopyFile); });
         std::array<std::string, 2> copies{};
         std::ifstream said(folder / GuestCopyFile);
@@ -1168,6 +1176,18 @@ namespace
         }
 
         MCTwoGames::Say(folder / HostingSignal, id);
+    }
+
+    /// <summary>
+    /// The host's game (the peer's): Fox hosts the campaign kept with the guest's seat (Ironside's), and with
+    /// <paramref name="ownLine"/> leaves the guest a further line of it to bring. The guest seated and its save taken, kept
+    /// or not, BEGIN PLANNING is on and the mission's start would wait for nothing; then a save each time the guest asks.
+    /// </summary>
+    void HostForACopy(const std::filesystem::path& folder, std::string_view port, bool ownLine)
+    {
+        std::optional<MCTestGame::PinnedSaves> pinned;
+        REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+        OpenForACopy(folder, port, ownLine);
         MCRoomScreen& room = RoomShown();
         MCTwoGames::PlayTo("the guest's save taken",
                            [&room]
@@ -1199,6 +1219,55 @@ namespace
         CHECK(MCCoopSession::SavesTaken());
     }
 
+    /// <summary>The campaign a guest joins with its own copy (<see cref="JoinWithACopy"/>), and its own further line of it.</summary>
+    struct MCJoined
+    {
+        std::string Id;
+        std::vector<uint8_t> OwnLine;
+    };
+
+    /// <summary>
+    /// The guest's game, started: joins <paramref name="fox"/>'s room (<see cref="OpenForACopy"/>) as Ironside, its folder
+    /// not taking the campaign's copy, or (<paramref name="ownLine"/>) with its own further line of the campaign kept;
+    /// the host's save held.
+    /// </summary>
+    MCJoined JoinWithACopy(const std::filesystem::path& folder, MCTestGuest::PeerProcess& fox, std::string_view port,
+                           bool ownLine)
+    {
+        MCTwoGames::Say(folder / GuestCopyFile, MCCoopSeatSecret());
+        MCTestGuest::OpenLan();
+        MCTwoGames::PlayTo("the host's room",
+                           [&] { return std::filesystem::exists(folder / HostingSignal) || fox.Ended(); });
+        REQUIRE(!fox.Ended());
+        const auto read = [&folder](std::string_view name)
+        {
+            std::ifstream file(folder / name, std::ios::binary);
+            return std::string(std::istreambuf_iterator<char>(file), {});
+        };
+
+        const std::string own = ownLine ? read(OwnLineFile) : std::string();
+        MCJoined joined{.Id = read(HostingSignal), .OwnLine = {own.begin(), own.end()}};
+
+        if (ownLine)
+        {
+            REQUIRE_EQ(MCCoopCampaign::KeepCopy(joined.OwnLine), MCCoopKept::Kept);
+        }
+        else
+        {
+            MCTestGuest::BlockCoopCopy(joined.Id);
+        }
+
+        MCTestGuest::JoinFromLan(port, IronsideName);
+        MCTwoGames::PlayTo("the host's campaign",
+                           [&joined]
+                           {
+                               const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
+                               return session.has_value() && session->get().Campaign.Id == joined.Id &&
+                                      !session->get().SeatImages.empty();
+                           });
+        return joined;
+    }
+
     /// <summary>
     /// The guest's game (this test's): joins Fox's room as Ironside, whose seat the campaign keeps, its folder not taking
     /// the campaign's copy, or (<paramref name="ownLine"/>) with its own further line of the campaign kept. Its chat and
@@ -1214,40 +1283,9 @@ namespace
                                       {std::string(GuestOption), std::string(ownLine ? OwnLineGuest : UnkeptGuest)}});
         std::optional<MCTestGame::PinnedSaves> pinned;
         StartRoomGame(pinned);
-        MCTwoGames::Say(folder.Path() / GuestCopyFile, MCCoopSeatSecret());
-        MCTestGuest::OpenLan();
-        MCTwoGames::PlayTo("the host's room", [&folder, &fox]
-                           { return std::filesystem::exists(folder.Path() / HostingSignal) || fox.Ended(); });
-        REQUIRE(!fox.Ended());
-        const auto read = [&folder](std::string_view name)
-        {
-            std::ifstream file(folder.Path() / name, std::ios::binary);
-            return std::string(std::istreambuf_iterator<char>(file), {});
-        };
-
-        const std::string id = read(HostingSignal);
-        const std::string own = ownLine ? read(OwnLineFile) : std::string();
-        const std::vector<uint8_t> ownBytes(own.begin(), own.end());
-
-        if (ownLine)
-        {
-            REQUIRE_EQ(MCCoopCampaign::KeepCopy(ownBytes), MCCoopKept::Kept);
-        }
-        else
-        {
-            MCTestGuest::BlockCoopCopy(id);
-        }
-
+        const auto [id, ownBytes] = JoinWithACopy(folder.Path(), fox, port, ownLine);
         // In the room: told once when the save it took isn't its copy; its own line, held back on purpose, not a word.
-        MCTestGuest::JoinFromLan(port, IronsideName);
         const ptrdiff_t unkept = ownLine ? 0 : 1;
-        MCTwoGames::PlayTo("the host's campaign",
-                           [&id]
-                           {
-                               const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
-                               return session.has_value() && session->get().Campaign.Id == id &&
-                                      !session->get().SeatImages.empty();
-                           });
         CHECK(SettleUntil([unkept] { return TimesSaid(MCCoopSession::CopyNotSavedText) == unkept; }));
 
         // The planning begins for both games all the same.
@@ -1337,6 +1375,426 @@ TEST_CASE_ISOLATED("game: a co-op guest whose copy can't be saved is told so, pl
 TEST_CASE_ISOLATED("game: a co-op guest's own line of the campaign, held back in the room, isn't a copy not saved")
 {
     PlayACopy(OwnLinePort, true);
+}
+
+namespace
+{
+    // ---- The room goes on under its next host ----
+
+    /// <summary>The bytes of this game's copy of campaign <paramref name="id"/>; empty without one.</summary>
+    std::vector<uint8_t> KeptBytes(std::string_view id)
+    {
+        return MCCoopCampaign::ReadCopy(id).value_or(std::vector<uint8_t>());
+    }
+
+    /// <summary>The save this game's co-op session makes of what it holds.</summary>
+    std::vector<uint8_t> SaveHeld()
+    {
+        return Session().MakeSave().value_or(std::vector<uint8_t>());
+    }
+
+    /// <summary>This game, hosting its room, its guest instead, told <paramref name="table"/> by a host elsewhere.</summary>
+    void AsGuestTold(const MCCoopSeatTable& table)
+    {
+        MultiPlayer()->IsHost = 0;
+        Session().Hosting = false;
+        MCCoopSession::TakeSeatTable(table);
+    }
+
+    /// <summary>That host gone, the room this game's, as a rollover leaves it (MCMultiPlayer::PlayerLeftGame).</summary>
+    void HostGone()
+    {
+        MultiPlayer()->IsHost = 1;
+        GlobalLog()->Room.TakeOverRoom(IronsideName);
+    }
+
+    /// <summary>The save the host was sending lost with it: none of it held.</summary>
+    void LoseSaveHeld()
+    {
+        Session().Campaign = {};
+        Session().SeatImages.clear();
+    }
+
+    /// <summary>The room left for the LAN games, which say <paramref name="line"/>.</summary>
+    void CheckLeftSaying(std::string_view line)
+    {
+        CHECK(!Session().Hosting);
+        CHECK(!GlobalLog()->Room.CanStart);
+        REQUIRE(SettleUntil([] { return MCTestGuest::OnLan() && !MCTestGuest::DialogText().empty(); }));
+        CHECK_EQ(MCTestGuest::DialogText(), std::string(line));
+    }
+
+    /// <summary>
+    /// The host's game (the peer's) of a room it leaves: Fox's (<see cref="OpenForACopy"/>), by its EXIT once the test's
+    /// game has seen it.
+    /// </summary>
+    void HostUntilLeft(const std::filesystem::path& folder, std::string_view port, bool ownLine)
+    {
+        std::optional<MCTestGame::PinnedSaves> pinned;
+        REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+        OpenForACopy(folder, port, ownLine);
+        MCTwoGames::PlayTo("the word to leave", [&folder] { return std::filesystem::exists(folder / SeenSignal); });
+        MCRoomEnd::Leave();
+        Settle();
+    }
+
+    /// <summary>The co-op room as its host sees it, in the look shown.</summary>
+    void CheckHostsRoom()
+    {
+        MCRoomScreen& room = RoomShown();
+        REQUIRE(SettleUntil([&room] { return room.Coop().Seen().CanBegin; }));
+        const MCCoopRoomView::MCSeen seen = room.Coop().Seen();
+        REQUIRE_EQ(seen.Seats.size(), size_t{3});
+        CHECK(seen.Seats[0].starts_with(SeatStart(0, "Fox's seat", "Open")));
+        CHECK(seen.Seats[IronsideSeat].starts_with(SeatStart(IronsideSeat, IronsideName, "Host")));
+        CHECK(seen.Copy.starts_with("Ironside's copy"));
+        CHECK(seen.CanChange);
+        CHECK(room.Seen().Hosting);
+        Rml::Element* const begin = MCTestGuest::ElementOf(room, "begin");
+        REQUIRE(begin != nullptr);
+        CHECK(begin->IsVisible(true));
+    }
+
+    /// <summary>
+    /// The guest's game (this test's): in Fox's room with its own line of the campaign kept, or
+    /// (<paramref name="ownLine"/> false) its folder not taking the campaign's copy; Fox leaves, and this game hosts
+    /// Fox's campaign on, in both looks, into its planning.
+    /// </summary>
+    void CarryOnWithACopy(std::string_view port, bool ownLine)
+    {
+        MCScratchFolder folder("mc_tests_coop_left", port);
+        // Before this game opens its sockets, which the peer would hold too.
+        MCTestGuest::PeerProcess fox(HostName,
+                                     {{std::string(FolderOption), MCFileSystem::ToUtf8(folder.Path())},
+                                      {std::string(PortOption), std::string(port)},
+                                      {std::string(GuestOption), std::string(ownLine ? OwnLineGuest : UnkeptGuest)}});
+        const MCTestGame::KeepPrefs keptPrefs;
+        std::optional<MCTestGame::PinnedSaves> pinned;
+        StartRoomGame(pinned);
+        const auto [id, ownBytes] = JoinWithACopy(folder.Path(), fox, port, ownLine);
+        const std::vector<uint8_t> saved = SaveHeld();
+        const uint32_t serial = Session().Campaign.Serial;
+        CHECK(saved != ownBytes);
+        Settle();
+        MCTwoGames::Say(folder.Path() / SeenSignal, "1");
+        MCTwoGames::PlayTo("the room this game's", [] { return MultiPlayer()->IsHost != 0 && Session().Hosting; });
+
+        // The campaign everyone was looking at, not the copy on this game's disk.
+        CHECK(SaveHeld() == saved);
+        CHECK_EQ(Session().Campaign.Serial, serial);
+        CHECK(Session().Campaign.Seats[0].Company.ResourcePoints != NewerCopyMark);
+        CheckHostsRoom();
+        Shot(std::format("left to its guest {} 1", ownLine ? "with its own line" : "unkept"));
+        MCMenusStyle::Press();
+        Settle();
+        CheckHostsRoom();
+        Shot(std::format("left to its guest {} 2 the other look", ownLine ? "with its own line" : "unkept"));
+        MCMenusStyle::Press();
+        Settle();
+        CHECK(MCCoopListings::Hosted().has_value());
+
+        // This game's own line stays its copy until the planning, then is backed up.
+        CHECK(KeptBytes(id) == ownBytes);
+        const ptrdiff_t unkept = TimesSaid(MCCoopSession::NotSavedText);
+        RoomShown().PressBegin();
+        REQUIRE(SettleUntil([] { return MCCampaignMenu::Shown() && !MCScreenChange::Running(); }));
+        REQUIRE(Session().OwnSeatIn.has_value());
+
+        if (ownLine)
+        {
+            CHECK(KeptBytes(id) == saved);
+            const std::vector<std::string> backups =
+                MCFileSystem::FindFiles(GamePath(SavePath, std::format("{}-*", id), MCCoopCampaign::BackupExtension));
+            REQUIRE_EQ(backups.size(), size_t{1});
+            CHECK_EQ(TimesSaid(MCCoopSession::NotSavedText), unkept);
+        }
+        else
+        {
+            // Not taken by the disk still: said, and kept with the campaign's next change once it can be.
+            CHECK_EQ(TimesSaid(MCCoopSession::NotSavedText), unkept + 1);
+            MCTestGuest::UnblockCoopCopy(id);
+            Session().SeatChanged(IronsideSeat);
+            ResourcePoints++;
+            Session().SeatChanged(IronsideSeat);
+            CHECK(MCSerialBefore(serial, Session().Campaign.Serial));
+            CHECK_EQ(KeptSerial(id), std::optional(Session().Campaign.Serial));
+        }
+
+        CHECK(fox.Passed());
+    }
+
+    /// <summary>A left room's test's part: the host's when its options say so, else the guest's.</summary>
+    void PlayLeftRoom(std::string_view port, bool ownLine)
+    {
+        if (!MCTestGame::Available())
+        {
+            return;
+        }
+
+        if (const auto folder = MCTest::Option(FolderOption); folder.has_value())
+        {
+            const auto hostPort = MCTest::Option(PortOption);
+            const auto guest = MCTest::Option(GuestOption);
+            REQUIRE(hostPort.has_value());
+            REQUIRE(guest.has_value());
+            HostUntilLeft(MCFileSystem::FromUtf8(*folder), *hostPort, *guest == OwnLineGuest);
+            return;
+        }
+
+        CarryOnWithACopy(port, ownLine);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op room whose host leaves goes on under this
+/// game with the campaign its players were looking at, the host's, not this player's own line of it: the same save and
+/// serial, the host's seat kept open for them, BEGIN PLANNING, CHANGE and the rest of the host's in both looks. The own
+/// line stays this game's copy until the planning begins, then is kept beside it as a backup. Red before: the new host
+/// hosted no campaign (no seats, no orders).
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op room's next host carries on its campaign, not their own line of it, which is kept")
+{
+    PlayLeftRoom(LeftOwnLinePort, true);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): the same with a disk that didn't take the campaign's
+/// copy: the room goes on from the save this game holds, which the chat says isn't saved, until its disk takes it.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op room's next host carries on its campaign though its disk didn't take the copy")
+{
+    PlayLeftRoom(LeftUnkeptPort, false);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): the room left to this game while the host's save was
+/// on its way goes on from this game's copy when that's the campaign the room showed; its room a new one, signed by this
+/// game's key under a nonce of its own, listed as the campaign's.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op room left to a guest goes on from the save it holds, or the copy it keeps")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(LeftHeldPort, TwoSeats);
+    const std::string id = Session().Campaign.Id;
+    const std::vector<uint8_t> saved = KeptBytes(id);
+    REQUIRE(!saved.empty());
+
+    for (const bool held : {true, false})
+    {
+        const MCTest::Scope scope(held ? "the save held" : "the copy kept");
+        const MCCoopSeatTable told = Session().TableShown();
+        AsGuestTold(told);
+
+        if (!held)
+        {
+            LoseSaveHeld();
+        }
+
+        HostGone();
+        REQUIRE(Session().Hosting);
+        CHECK(SaveHeld() == saved);
+        CHECK(KeptBytes(id) == saved);
+        CHECK_EQ(Session().Campaign.SeatOf(MultiPlayer()->SessionManager->MyPlayerID), std::optional<size_t>(0));
+        const MCCoopSeatTable table = Session().TableShown();
+        CHECK_EQ(table.Serial, told.Serial);
+        CHECK(table.Nonce != told.Nonce);
+        CHECK(MCCoopTableSigned(table));
+        REQUIRE(SettleUntil([] { return RoomShown().Coop().Seen().CanBegin; }));
+        CHECK(MCCoopListings::Hosted().has_value());
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a new campaign's room left to this game before its
+/// first planning is a new campaign still: a player who comes then is dealt in at once, as under its first host.
+/// </summary>
+TEST_CASE_ISOLATED("game: a new co-op campaign's room left to a guest still deals in who comes")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    MCTestGuest::OpenLan();
+    MCTestGuest::HostFromLan(std::format(HostAddressFormat, LeftNewPort), HostName, RoomGameName, RoomPlayers);
+    REQUIRE(SettleUntil(MCTestGuest::InRoom));
+    REQUIRE(MCCoopSession::HostInRoom(MCSaves::StartFileOf(MCSaves::MCCampaign::Original), std::nullopt));
+    Settle();
+    const auto mechs = [](size_t seat) { return Session().TableShown().Rows.at(seat).Stock.Mechs; };
+    const uint16_t alone = mechs(0);
+    AsGuestTold(Session().TableShown());
+    HostGone();
+    REQUIRE(SettleUntil([] { return RoomShown().Coop().Seen().CanBegin; }));
+    CHECK_EQ(RoomShown().Coop().Seen().Copy, std::string("New campaign"));
+    const std::unique_ptr<Guest> ironside =
+        JoinAndAsk(LeftNewPort, IronsideName, MCTestGuest::CoopSecretFor(IronsideSeat));
+    CHECK_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
+    // The start's 'Mechs dealt again between the two.
+    CHECK_EQ(mechs(0) + mechs(IronsideSeat), int32_t{alone});
+    CHECK(mechs(IronsideSeat) > 0);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a game left a co-op room it holds nothing to carry on
+/// from leaves it for its games, saying why in one line: its copy another line of the campaign and the host's save not
+/// here yet; or no seat in it.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op room left to a guest with no seat, or without its save yet, is left saying why")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(LeftNoSavePort, TwoSeats);
+    const std::string id = Session().Campaign.Id;
+    // This game's copy another line of the campaign, at the room's serial.
+    const std::vector<uint8_t> own = NewerCopy(Session().Campaign.Serial, MCCoopSeatKey(id));
+    REQUIRE_EQ(MCCoopCampaign::KeepHostsCopy(own, false), MCCoopKept::Kept);
+    AsGuestTold(Session().TableShown());
+    LoseSaveHeld();
+    HostGone();
+    CheckLeftSaying("Ironside left before you had the campaign's save.");
+    CHECK(KeptBytes(id) == own);
+    MCTestGuest::PressDialogOk();
+
+    // Not in a seat: none kept for this game's key, the host gone before seating it.
+    const std::string kept = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, TwoSeats, RoomMission);
+    MCTestGuest::HostFromLan(std::format(HostAddressFormat, LeftNoSeatPort), HostName, RoomGameName, RoomPlayers);
+    REQUIRE(SettleUntil(MCTestGuest::InRoom));
+    REQUIRE(MCCoopSession::HostInRoom(MCSaves::StartFileOf(MCSaves::MCCampaign::Original), kept));
+    Settle();
+    MCCoopSeatTable table = Session().TableShown();
+    table.Rows[0].Present = false;
+    table.Rows[0].Player = 0;
+    Session().Campaign.Seats[0].Key = MCCoopSeatKey(kept, MCTestGuest::CoopSecretFor(NewcomerKeySeat));
+    // (A newcomer keeps no copy of the campaign.)
+    MCTestGuest::BlockCoopCopy(kept);
+    AsGuestTold(table);
+    HostGone();
+    CheckLeftSaying("Ironside left before you had a seat.");
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): the room's next host told in its seat table: this
+/// guest asks it for its seat by the save the last host gave it, which seats that host, though its own copy is a line of
+/// the campaign the host has no seat in; without that save, or the table unsigned, it isn't asked.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest asks the room's next host for its seat, whatever line its own copy is")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(LeftAskedPort, TwoSeats);
+    const std::string id = Session().Campaign.Id;
+    const std::string ironsideSecret = MCTestGuest::CoopSecretFor(IronsideSeat);
+    const std::unique_ptr<Guest> ironside = JoinAndAsk(LeftAskedPort, IronsideName, ironsideSecret);
+    ironside->Watch(MCMPMessageType::CoopSeat);
+    const std::string strangerKey = MCCoopSeatKey(id, MCTestGuest::CoopSecretFor(NewcomerKeySeat));
+    REQUIRE_EQ(
+        MCCoopCampaign::KeepHostsCopy(NewerCopy(Session().Campaign.Serial + 1, strangerKey, IronsideSeat), false),
+        MCCoopKept::Kept);
+
+    // Ironside's room now, nobody but Ironside seated in it yet; this game's asks go to it.
+    MCCoopSeatTable table = Session().TableShown();
+    table.Rows[0].Present = false;
+    table.Rows[0].Player = 0;
+    MultiPlayer()->SessionManager->ServerID = ironside->Id();
+    const auto told = [&table, &ironsideSecret](bool signedByHost)
+    {
+        MCCoopSignTable(table, MCRandomId(), ironsideSecret);
+
+        if (!signedByHost)
+        {
+            table.HostSignature[0] ^= 1;
+        }
+
+        AsGuestTold(table);
+        Settle();
+    };
+
+    const auto asks = [&ironside] { return ironside->Watched(MCMPMessageType::CoopSeat).size(); };
+
+    told(false);
+    CHECK_EQ(asks(), size_t{0});
+    told(true);
+    CHECK_EQ(asks(), size_t{1});
+    LoseSaveHeld();
+    told(true);
+    CHECK_EQ(asks(), size_t{1});
+    MultiPlayer()->SessionManager->ServerID = MultiPlayer()->SessionManager->MyPlayerID;
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): Fox's room left to a newcomer not in a seat, another
+/// player joined after it: the newcomer's game leaves it, saying why, only once the other's is back from the rollover,
+/// so the room goes on to that player's game. Left at once, the other lost the session.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op room left to a newcomer goes on to the next player's game once it's back")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    if (const auto folder = MCTest::Option(FolderOption); folder.has_value())
+    {
+        HostUntilLeft(MCFileSystem::FromUtf8(*folder), LeftNewcomerPort, false);
+        return;
+    }
+
+    MCScratchFolder folder("mc_tests_coop_left", LeftNewcomerPort);
+    MCTestGuest::PeerProcess fox(HostName, {{std::string(FolderOption), MCFileSystem::ToUtf8(folder.Path())}});
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    // Ironside's seat is another game's: this one is new to the campaign.
+    MCTwoGames::Say(folder.Path() / GuestCopyFile, MCTestGuest::CoopSecretFor(IronsideSeat));
+    MCTestGuest::OpenLan();
+    MCTwoGames::PlayTo("the host's room", [&folder, &fox]
+                       { return std::filesystem::exists(folder.Path() / HostingSignal) || fox.Ended(); });
+    REQUIRE(!fox.Ended());
+    MCTestGuest::JoinFromLan(LeftNewcomerPort, TalonName);
+    MCRoomModel& room = GlobalLog()->Room;
+    MCTwoGames::PlayTo("the campaign's room",
+                       [&room] { return MCCoopRoom::MissionOf(room.LoadedMission).has_value(); });
+    Guest ironside(std::string(IronsideName), MCMatchRule::Supported);
+    ironside.SayItHas(MCMatchFeature::Supported);
+    ironside.AnswerFiles(MCMissionDataHash(GamePath(SavePath, room.LoadedMission, MCMatchMapExtension)));
+    MCDirectPlay noHostHere;
+    REQUIRE(ironside.Join(noHostHere, std::format(HostAddressFormat, LeftNewcomerPort)));
+    REQUIRE(SettleUntil([&ironside] { return MCTestGuest::RoomShows(ironside.Id()); }));
+    CHECK(!MCCoopSession::SeatTold());
+    // Ironside's game slow to come back: this one still in the room, nothing to begin there.
+    ironside.Hold(true);
+    MCTwoGames::Say(folder.Path() / SeenSignal, "1");
+    MCTwoGames::PlayTo("the room this game's", [] { return MultiPlayer()->IsHost != 0; });
+    Settle();
+    CHECK(MCTestGuest::InRoom());
+    CHECK(!room.CanStart);
+    CHECK(!ironside.Hosts());
+    ironside.Hold(false);
+    MCTwoGames::PlayTo("the LAN games", [] { return MCTestGuest::OnLan() && !MCTestGuest::DialogText().empty(); });
+    CHECK_EQ(MCTestGuest::DialogText(), std::string("Fox left before you had a seat."));
+    CHECK(SettleUntil([&ironside] { return ironside.Hosts(); }));
+    CHECK(fox.Passed());
 }
 
 /// <summary>

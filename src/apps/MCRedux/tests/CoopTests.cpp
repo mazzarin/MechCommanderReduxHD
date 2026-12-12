@@ -81,6 +81,7 @@
 #include "mission/MCMissionEnd.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
+#include "network/MCCoopListing.h"
 #include "network/MCCoopDrift.h"
 #include "network/MCCoopMessages.h"
 #include "network/MCCoopSeatMessages.h"
@@ -2312,6 +2313,14 @@ namespace
         return session.has_value() && !session->get().Campaign.Id.empty() &&
                session->get().Campaign.Id == session->get().Table().CampaignId &&
                session->get().Campaign.Serial == session->get().Table().Serial && session->get().OwnSeat().has_value();
+    }
+
+    /// <summary>Whether the room's seat table, as its host last told it, seats this game's player.</summary>
+    bool SeatedInRoom()
+    {
+        const uint32_t me = MultiPlayer()->SessionManager->MyPlayerID;
+        return std::ranges::any_of(CoopSessionHeld().Table().Rows,
+                                   [me](const MCCoopSeatRow& row) { return row.Present && row.Player == me; });
     }
 
     /// <summary>
@@ -6363,6 +6372,177 @@ namespace
     }
 
     /// <summary>
+    /// The test of three games whose room's host leaves it: its port; ANN's word that the room goes on under its game;
+    /// CAT's order answered there; the save of ANN's planning after it.
+    /// </summary>
+    constexpr std::string_view ThreeCarriedPort = "29646";
+    constexpr std::string_view ThreeCarriedSignal = "three-carried";
+    constexpr std::string_view ThreeOrderedSignal = "three-ordered";
+    constexpr std::string_view ThreeAfterFile = "three-after";
+
+    /// <summary>Whether player <paramref name="name"/> sits in seat <paramref name="seat"/> of the campaign this game hosts.</summary>
+    bool SitsIn(std::string_view name, size_t seat)
+    {
+        const std::shared_ptr<MCFidpPlayer> player = MCTestGuest::PlayerNamed(name);
+        return player != nullptr && CoopSessionHeld().Campaign.SeatOf(player->Id) == std::optional(seat);
+    }
+
+    /// <summary>Into the planning of ANN's room, and its save once CAT's order is in it: this game's the same.</summary>
+    void PlanInCarriedRoom(const std::filesystem::path& folder)
+    {
+        MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
+        const std::filesystem::path after = folder / ThreeAfterFile;
+        MCTwoGames::PlayTo("the save with CAT's order",
+                           [&after] { return std::filesystem::exists(after) && CoopSaveMade() == BytesSaid(after); });
+    }
+
+    /// <summary>
+    /// ANN's part of the test of three games whose room's host leaves: the campaign hosted on by its game, CAT seated
+    /// again and BOB's seat kept, then BOB back in it, the planning begun and CAT's order done.
+    /// </summary>
+    void CarryRoomOn(const std::filesystem::path& folder, const std::vector<uint8_t>& saved,
+                     const MCCoopSeatTable& told)
+    {
+        MCTwoGames::PlayTo("the room this game's",
+                           [] { return MultiPlayer()->IsHost != 0 && CoopSessionHeld().Hosting; });
+        MCCoopSession& session = CoopSessionHeld();
+        CHECK(CoopSaveMade() == saved);
+        CHECK_EQ(session.OwnSeat(), std::optional<size_t>(1));
+        const MCGuiHandle<MCRoomScreen> screen = RoomScreen();
+        REQUIRE(screen);
+        MCTwoGames::PlayTo("CAT seated again",
+                           [&screen] { return SitsIn(CoopThirdName, 2) && screen->Coop().Seen().CanBegin; });
+        CHECK(!session.Campaign.Seats[0].Present);
+        CHECK_EQ(session.Campaign.Seats.size(), ThreePlayers);
+        CHECK(session.TableShown().Nonce != told.Nonce);
+        CHECK(MCCoopListings::Hosted().has_value());
+        CHECK(std::ranges::any_of(GlobalLog()->Chat->Lines, [](const MCLogChat::HistoryLine& line)
+                                  { return line.Text.contains("BOB has left the game."); }));
+        // The campaign still a new one, its save the same: nobody dealt again for coming back.
+        CHECK(CoopSaveMade() == saved);
+        std::ofstream(folder / ThreeCarriedSignal).put('1');
+        MCTwoGames::PlayTo("BOB back in its seat",
+                           [&screen] { return SitsIn(CoopHostName, 0) && screen->Coop().Seen().CanBegin; });
+        CHECK_EQ(session.Campaign.Seats.size(), ThreePlayers);
+        CHECK(CoopSaveMade() == saved);
+        screen->PressBegin();
+        MCTwoGames::PlayTo("CAT's order", [&folder] { return std::filesystem::exists(folder / ThreeOrderedSignal); });
+        CHECK(CoopSaveMade() != saved);
+        SayBytes(folder / ThreeAfterFile, CoopSaveMade());
+    }
+
+    /// <summary>
+    /// A guest's part of the test of three games whose room's host leaves: seated in BOB's new campaign, then ANN's
+    /// (<see cref="CarryRoomOn"/>), or CAT's, in its seat of ANN's room with the same save, a part of the store bought by
+    /// its order in the planning; its copy at the end ANN's.
+    /// </summary>
+    void CarryThreeAsGuest(const std::filesystem::path& folder, std::string_view name)
+    {
+        SitInThreeRoom(folder, name, ThreeCarriedPort);
+        const MCCoopSeatTable told = CoopSessionHeld().Table();
+        const std::vector<uint8_t> saved = CoopSaveMade();
+        const std::string id = told.CampaignId;
+
+        if (name == CoopGuestName)
+        {
+            CarryRoomOn(folder, saved, told);
+        }
+        else
+        {
+            MCTwoGames::PlayTo(
+                "ANN's room", [&told]
+                { return HoldsHostsCampaign() && CoopSessionHeld().Table().Nonce != told.Nonce && SeatedInRoom(); });
+            CHECK_EQ(CoopSessionHeld().OwnSeat(), std::optional<size_t>(2));
+            CHECK_EQ(CoopSessionHeld().Table().CampaignId, id);
+            CHECK(CoopSaveMade() == saved);
+            MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
+            const std::vector<std::shared_ptr<MCLogInventoryItem>> parts = MCStore::ListedParts();
+            const auto part = std::ranges::find_if(
+                parts, [](const std::shared_ptr<MCLogInventoryItem>& item)
+                { return item->Count != 0 && MasterComponentList[item->MasterID].ResourcePoints <= ResourcePoints; });
+            REQUIRE(part != parts.end());
+            CHECK(!MCCoopOrders::BuyParts((*part)->MasterID, 1).has_value());
+            MCTwoGames::PlayTo("ANN's answer", [] { return CoopSessionHeld().OrdersAnswered == 1; });
+            CHECK_EQ(CoopSessionHeld().LastAnswer, MCCoopAnswer::Done);
+            std::ofstream(folder / ThreeOrderedSignal).put('1');
+            PlanInCarriedRoom(folder);
+        }
+
+        const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(id);
+        REQUIRE(kept.has_value());
+        CHECK(*kept == BytesSaid(folder / ThreeAfterFile));
+        SayBytes(ThreeWord(folder, ThreeKeptFile, name), *kept);
+        MCTwoGames::PlayTo("the test's end", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
+    }
+
+    /// <summary>
+    /// The host's part of the test of three games whose room's host leaves: BOB's room of three left by its EXIT; once
+    /// it goes on under ANN's game, BOB joins it and sits in its own seat with the same save, and plans with the others.
+    /// </summary>
+    void CarryThreeAsHost()
+    {
+        MCScratchFolder folder("mc_tests_coop_three_carried", ThreeCarriedPort);
+        const std::vector<std::unique_ptr<MCTestGuest::PeerProcess>> guests = ThreeGuests(folder.Path());
+
+        struct MCHostEnd
+        {
+            std::filesystem::path Signal;
+            ~MCHostEnd() { std::ofstream(Signal).put('1'); }
+        };
+
+        const auto guestEnded = [&guests]
+        { return std::ranges::any_of(guests, [](const auto& guest) { return guest->Ended(); }); };
+
+        {
+            const MCHostEnd ended{folder.Path() / CoopHostEndedSignal};
+            OpenThreeRoom(folder.Path(), ThreeCarriedPort, guestEnded);
+            const std::vector<uint8_t> saved = CoopSaveMade();
+            const auto wait = [&](std::string_view what, const std::filesystem::path& said)
+            {
+                MCTwoGames::PlayTo(what, [&] { return std::filesystem::exists(said) || guestEnded(); });
+                REQUIRE(std::filesystem::exists(said));
+            };
+
+            for (const std::string_view name : {CoopGuestName, CoopThirdName})
+            {
+                const std::filesystem::path said = ThreeWord(folder.Path(), ThreeSaveFile, name);
+                wait("a guest's save", said);
+                CHECK(BytesSaid(said) == saved);
+            }
+
+            // EXIT: the room goes on under ANN's game, which BOB finds on the LAN as it was.
+            MCRoomEnd::Leave();
+            MCTwoGames::PlayTo("the LAN games", [] { return MCTestGuest::OnLan() && !MCScreenChange::Running(); });
+            wait("ANN's room", folder.Path() / ThreeCarriedSignal);
+            // (LAN's search, as the list's: a game that has taken a room over takes joins on a port of its own, which an
+            // address typed doesn't give.)
+            MultiPlayer()->SessionManager->ConnectTcp(std::format(":{}", ThreeCarriedPort));
+            MCGamesScreen& lan = *MCTestGuest::Games(MCGamesWhere::Lan);
+            lan.SetPlayerName(std::string(CoopHostName));
+            MCTwoGames::PlayTo("ANN's room on the list", [&lan] { return !lan.Seen().Rows.empty(); });
+            MCTestGuest::JoinLanRow(lan, 0);
+            MCTwoGames::PlayTo("its seat in ANN's room",
+                               [&guestEnded] { return (HoldsHostsCampaign() && SeatedInRoom()) || guestEnded(); });
+            CHECK(!CoopSessionHeld().Hosting);
+            CHECK_EQ(CoopSessionHeld().OwnSeat(), std::optional<size_t>(0));
+            CHECK(CoopSaveMade() == saved);
+            PlanInCarriedRoom(folder.Path());
+
+            for (const std::string_view name : {CoopGuestName, CoopThirdName})
+            {
+                const std::filesystem::path kept = ThreeWord(folder.Path(), ThreeKeptFile, name);
+                wait("a guest's copy", kept);
+                CHECK(BytesSaid(kept) == CoopSaveMade());
+            }
+        }
+
+        for (const std::unique_ptr<MCTestGuest::PeerProcess>& guest : guests)
+        {
+            CHECK(guest->Passed());
+        }
+    }
+
+    /// <summary>
     /// The guest's game: joins the host's co-op room at <paramref name="port"/>, is seated in its campaign and takes its
     /// save, loads the mission, says the units it has, and plays on as <paramref name="play"/> says, saying its outcome.
     /// </summary>
@@ -7343,6 +7523,32 @@ TEST_CASE_ISOLATED("game: a co-op planning whose host leaves ends on both guests
     }
 
     PlanThreeAsHost();
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): three games in a co-op room, and the host leaves it:
+/// the room goes on under the next player's game with the campaign, new still, from the save it holds: the third player
+/// seated again by its key, the host's seat kept, open, and theirs again as they come back to the room. The planning
+/// then begins, and the third player's order is done by the new host, the three games' saves and copies the same.
+/// Red before: the room rolled over to a game that hosted no campaign, seated nobody and answered no order.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op room whose host leaves goes on with its campaign under the next player's game")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    if (const auto name = MCTest::Option(CoopThreeNameOption); name.has_value())
+    {
+        const auto folder = MCTest::Option(CoopGuestFolderOption);
+        REQUIRE(folder.has_value());
+        REQUIRE((*name == CoopGuestName || *name == CoopThirdName));
+        CarryThreeAsGuest(MCFileSystem::FromUtf8(*folder), *name);
+        return;
+    }
+
+    CarryThreeAsHost();
 }
 
 /// <summary>
