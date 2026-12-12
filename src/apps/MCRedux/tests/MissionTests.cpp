@@ -1368,11 +1368,11 @@ TEST_CASE_ISOLATED("game: without RepairWalkOut a repaired mech stays in its bay
 }
 
 /// <summary>
-/// OB-286 (fixed): a pilot hit dead in the cockpit whose roll lets them out (EscapesThruEjection) ejects alive, with one
+/// OB-288 (fixed): a pilot hit dead in the cockpit whose roll lets them out (EscapesThruEjection) ejects alive, with one
 /// wound to spare; one whose roll doesn't dies, and an ordered ejection costs its one wound as it did. Red before: the
 /// ejection's own wound killed every pilot the roll had let out.
 /// </summary>
-TEST_CASE_ISOLATED("game: a pilot whose roll lets them out of a killing hit ejects alive (OB-286)")
+TEST_CASE_ISOLATED("game: a pilot whose roll lets them out of a killing hit ejects alive (OB-288)")
 {
     if (!MCTestGame::Available())
     {

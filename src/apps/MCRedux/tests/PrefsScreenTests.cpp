@@ -992,7 +992,9 @@ TEST_CASE_ISOLATED("game: a match's pause: the battle goes on, and LEAVE MATCH a
     ClickOn(Find(*shown, "leave"));
     question = MCRemadeTest::OnTop<MCQuestionWindow>(MCRemadeTest::MCLayer::Mission);
     REQUIRE(question != nullptr);
-    ClickOn(Find(*question, "yes"));
+    // Enter answers.
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    RunFrames(SettleFrames);
     // The pause and its question gone (the match's remade results may come up on the layer as it ends).
     CHECK(!shown->Shown());
     CHECK(MCRemadeTest::OnTop<MCQuestionWindow>(MCRemadeTest::MCLayer::Mission) == nullptr);

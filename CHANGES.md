@@ -326,7 +326,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   doorway between the map's areas, and when the unit's path paused on the way (for a pivot, a mine or a group's wait),
   the original planned it again to the leg's doorway alone, and the order ended there. The computer's units finish such
   moves too (OB-272).
-- A pilot who ejects just before a killing hit survives it, badly hurt (OB-286). The original rolled for the escape, and
+- A pilot who ejects just before a killing hit survives it, badly hurt (OB-288). The original rolled for the escape, and
   the ejection's own wound then killed every pilot who had made it.
 
 ### Logistics and Menus
@@ -437,6 +437,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A critical hit from the host's game now marks its component hit on the other players' games too, so destroying its
   body location later doesn't hit the component a second time there. In co-op this set off a second ammunition
   explosion on a guest's game and killed a pilot the host's game kept alive (OB-279).
+- A turret's shot that misses now lands by its target on the other players' games, as on the host's. Before, they saw
+  every laser or cannon shot that missed fly off toward the middle of the map (OB-012), and never saw a missile volley
+  that missed (OB-286).
 - Searching for a host by address lists only that host's game. Before, any machine that answered could show up in its
   place.
 - A message too big for the receive buffer is dropped. In the original it stopped every later message from arriving.
