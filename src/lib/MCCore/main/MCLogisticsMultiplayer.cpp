@@ -980,8 +980,8 @@ auto MCLogistics::HandleLostPlayer(uint32_t playerID, int) const -> void
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op campaign's planning goes on without a guest
     // who left it, on either INTERFACE STYLE's screens and from a launcher too, their seat waiting in the save: the chat
-    // says it (the host's line). Its host leaving ends it as before.
-    const bool coopGoesOn = game != nullptr && !game->HostLeft && MCCoopSession::Playing();
+    // says it (the host's line). Its host leaving ends it (MCMultiPlayer::PlayerLeftGame; a launcher's as a match's, here).
+    const bool coopGoesOn = game != nullptr && (!game->HostLeft || LaunchedFromLobby == 0) && MCCoopSession::Playing();
     const bool endsGame = LaunchedFromLobby != 0 && game != nullptr && !coopGoesOn;
 
     // "<player> has left the game" (or, in a lobby game, the variant that ends it).

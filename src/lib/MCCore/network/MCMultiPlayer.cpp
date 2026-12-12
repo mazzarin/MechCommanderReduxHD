@@ -1826,6 +1826,21 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
         return;
     }
 
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op campaign's planning ends on every game as its
+    // host leaves: the campaign is the host's, and no other game answers an order, so the guests left waited on no one.
+    // Each keeps the host's last save, to host it again. A launcher's game ends as its host leaves anyway
+    // (MCLogistics::HandleLostPlayer).
+    if (InLogistics && !InMission && playerID == hostId && !LaunchedFromLobby && MCCoopSession::Playing())
+    {
+        const std::string line = leaving != nullptr
+                                     ? MCFormatPrintf(LoadGameString(PlayerLeftString, PlayerLeftStringLength).c_str(),
+                                                      MCChatView::AsNameBytes(leaving->Name).c_str())
+                                     : MCRoomEnd::GuestLine();
+        SDL_Log("Co-op: player %u, the planning's host, has left: the planning ends here", playerID);
+        LeaveUnloadedMatch(line);
+        return;
+    }
+
     if (playerID == HostID)
     {
         HostID = SessionManager->ServerID;
