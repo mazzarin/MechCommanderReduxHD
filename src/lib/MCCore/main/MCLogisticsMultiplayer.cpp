@@ -632,10 +632,10 @@ auto MCLogistics::InitializeMultiplayer() -> void
 
     const MPMatchState& match = MultiPlayer()->Match;
     const int8_t techBase = MultiPlayer()->HomeTeam == 0 ? match.Team1TechBase : match.Team2TechBase;
-    // Port-only (Redux HD): Mix's shop is the Clans' with the Inner Sphere's, whose 'Mechs are listed first: each list
+    // Port-only (Redux HD): All's shop is the Clans' with the Inner Sphere's, whose 'Mechs are listed first: each list
     // read goes before those read already (SetUpMPPurchasing).
     PurchaseFile = techBase == MCTechBase::InnerSphere ? "ispur" : "clanpur";
-    PurchaseFileToo = techBase == MCTechBase::Mix ? "ispur" : "";
+    PurchaseFileToo = techBase == MCTechBase::All ? "ispur" : "";
     MultiplayerInitialized = true;
 }
 

@@ -689,7 +689,7 @@ TEST_CASE_ISOLATED("game: a LAN host's REMATCH hosts its room again with the mat
     // 0x82e56eb0527b4651; with UnitOrders and DataHashV3, before 9 Dec, 0x44ebb713b4bb680e and 0x663481153c61819b). Since
     // 9 Dec no braking in the match's rules, and the host's game says braking's old rules (MCMatchRule::Said) among its
     // own. With 0xfff, before CoopNumbers, 0xab1dd4213d4c24a0 and 0x99e341bc4ad5ac57; with
-    // 0x1fff, before MixTech, 0x023d73ae4cf18ca5 and 0xb94ad6ff64d24ee5: the same messages but for those bits.
+    // 0x1fff, before AllTech, 0x023d73ae4cf18ca5 and 0xb94ad6ff64d24ee5: the same messages but for those bits.
     const std::array firstIds = {MCTestGuest::MCNamedId{firstHost, "HOST"}, MCTestGuest::MCNamedId{ann.Id(), "ANN"}};
     const std::array againIds = {MCTestGuest::MCNamedId{manager.MyPlayerID, "HOST"},
                                  MCTestGuest::MCNamedId{annAgain.Id(), "ANN"}};

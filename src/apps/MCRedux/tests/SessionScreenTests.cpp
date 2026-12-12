@@ -173,7 +173,7 @@ TEST_CASE_ISOLATED(
     Settle();
     REQUIRE(RoomScreenShown());
     MCRoomScreen& room = *RoomScreen();
-    CheckMenusFrames("room host", {0xd1384db2, 0xcc3f8dda, 0x94da9002});
+    CheckMenusFrames("room host", {0x19e9b4d9, 0x8f1662b0, 0x192fb8d7});
 
     // The teams picked, points and tech bases set, a line each way in the chat.
     room.PressJoin(hostId, MCRoomModel::Team1);
@@ -191,7 +191,7 @@ TEST_CASE_ISOLATED(
     CHECK(teams.Team2.front() == "Ann");
     CHECK_EQ(teams.Points1, std::string("300,000"));
     CHECK_EQ(teams.Tech2, std::string("Clan"));
-    CheckMenusFrames("room teams", {0xc0b28233, 0xdef1611d, 0x5928cbbb});
+    CheckMenusFrames("room teams", {0xfe419b44, 0xebcf3c2b, 0xb59ceb42});
     menus.SetClock({});
 
     // CHOOSE MAP: the room packets by name, the first picked; from the keys, the next.
@@ -230,12 +230,12 @@ TEST_CASE_ISOLATED(
                                      return name;
                                  }));
     CHECK_EQ(choose.Picked(), 0);
-    CheckMenusFrames("room choose map", {0x2e5a1d07, 0xa88c8ff5, 0x7851facd});
+    CheckMenusFrames("room choose map", {0x1a6712ad, 0x04d24956, 0x6334331a});
     // The keys' focus is on the picked map: Down picks the next.
     MCScreenInput::RealKey(SDL_SCANCODE_DOWN);
     Settle();
     CHECK_EQ(choose.Picked(), 1);
-    CheckMenusFrames("room choose map keys", {0x0aef50d7, 0xf4435d2e, 0x26bd3a13});
+    CheckMenusFrames("room choose map keys", {0x37da2d51, 0x9d7a4e8d, 0x01108128});
 
     // Capture Base (Locked): its description longer than its place, scrolling with its rail and fade, its banners the
     // menus' own.
@@ -243,7 +243,7 @@ TEST_CASE_ISOLATED(
     REQUIRE(locked != choose.Maps().end());
     choose.Pick(static_cast<int>(locked - choose.Maps().begin()));
     Settle();
-    CheckMenusFrames("room choose map locked", {0x509bf72f, 0x99be0fce, 0xc011da63});
+    CheckMenusFrames("room choose map locked", {0xff2a8e4d, 0x7f9b389d, 0xfddccffc});
 
     // Capture Base: its points and no time limit, CHOOSE loads it (the guest has the same file).
     const auto capture = std::ranges::find(choose.Maps(), std::string("CPTRBASE"), &MCMatchMap::File);
@@ -252,7 +252,7 @@ TEST_CASE_ISOLATED(
     CHECK_EQ(MCChooseMapWindow::FactsOf(*capture), std::string("300,000 RP a team. No time limit."));
     choose.Pick(static_cast<int>(capture - choose.Maps().begin()));
     Settle();
-    CheckMenusFrames("room choose map picked", {0xcb7ce82c, 0x3f87528c, 0x4f8bedcb});
+    CheckMenusFrames("room choose map picked", {0x0e7af7c6, 0x6d4ffed7, 0x4f62a908});
     guest.AnswerFiles(MCMissionDataHash(GamePath(SavePath, "CPTRBASE", ".mpk")));
     choose.PressChoose();
     REQUIRE(SettleUntil([&] { return guest.MissionsLoaded() == 1; }));
@@ -260,7 +260,7 @@ TEST_CASE_ISOLATED(
     CHECK(!ChooseMapWindowShown());
     CHECK_EQ(room.Seen().Map, std::string("Capture Base"));
     CHECK(!room.Seen().MapText.empty());
-    CheckMenusFrames("room map", {0x04e09d3a, 0x2f148f4d, 0x9fccf747});
+    CheckMenusFrames("room map", {0xfd42fc45, 0xa0ff53af, 0xef6981b6});
 
     // CHANGE opens it again, the room's map picked; ENTER on it (the keys' focus there) chooses it again, as its row's
     // ENTER does in every list.
@@ -286,15 +286,15 @@ TEST_CASE_ISOLATED(
     MCTestGuest::PressInRoom("view-options");
     REQUIRE(MatchOptionsWindowShown());
     MCMatchOptionsWindow& options = *MatchOptionsWindow();
-    CheckMenusFrames("match options forces", {0x7c9e942f, 0xd5dfd630, 0x02689acc});
+    CheckMenusFrames("match options forces", {0x84da4d81, 0xfc65ce7a, 0x8d120717});
     options.ShowTab(MCMatchOptionsWindow::MCTab::Play);
     Settle();
-    CheckMenusFrames("match options play", {0x9770bf75, 0x4a8bba53, 0xf5764634});
+    CheckMenusFrames("match options play", {0xe96bf66a, 0xbb69d569, 0x5c6c461f});
     // Q and E move the tabs, as the briefing's do.
     MCScreenInput::RealKey(SDL_SCANCODE_E);
     Settle();
     CHECK(options.Tab() == MCMatchOptionsWindow::MCTab::Weapons);
-    CheckMenusFrames("match options weapons", {0x0365f490, 0x837f5060, 0x76bdfa36});
+    CheckMenusFrames("match options weapons", {0x71997a67, 0xa4be9052, 0x6a9ea953});
     options.PressDone();
     Settle();
 }
@@ -1784,7 +1784,7 @@ TEST_CASE_ISOLATED("game: a room shows MCO's waiting players, and its host lets 
     CHECK_EQ(seen.Status, std::string("Waiting for Kerensky to get ready."));
     CHECK_EQ(seen.Start, std::string("Let in"));
     CHECK(!seen.CanLetIn);
-    CheckMenusFrames("room let in off", {0xa4ef8c01, 0x8954727c, 0x372a3acc});
+    CheckMenusFrames("room let in off", {0xfb57b456, 0xd21614ea, 0x89bebb19});
     MCTestGuest::PressInRoom("begin");
     room.PressLetIn();
     Settle();
@@ -1796,7 +1796,7 @@ TEST_CASE_ISOLATED("game: a room shows MCO's waiting players, and its host lets 
     seen = room.Seen();
     CHECK_EQ(seen.Status, std::string("Clanner and Kerensky are waiting in MechCommander Online."));
     CHECK(seen.CanLetIn);
-    CheckMenusFrames("room let in", {0x86bb29ab, 0xb5680d39, 0x3d5a00b2});
+    CheckMenusFrames("room let in", {0xdcc1bef4, 0x5c6b852f, 0xbffe6d47});
     Rml::Element* button = MCTestGuest::ElementOf(room, "begin");
     REQUIRE(button != nullptr);
     button->Focus(true);
@@ -1811,7 +1811,7 @@ TEST_CASE_ISOLATED("game: a room shows MCO's waiting players, and its host lets 
     seen = room.Seen();
     CHECK_EQ(seen.Status, std::string("Couldn't let Clanner and Kerensky in. Try again."));
     CHECK(seen.CanLetIn);
-    CheckMenusFrames("room let in failed", {0x08ed52c9, 0x9b915bd8, 0x05c143fb});
+    CheckMenusFrames("room let in failed", {0x29a78236, 0xb03105d6, 0x51ca3b66});
     MCMcoSeats::FailLetInForTests(false);
     MCTestGuest::PressInRoom("begin");
     CHECK_EQ(MCMcoSeats::LetInsForTests(), 3);
@@ -1933,11 +1933,11 @@ TEST_CASE_ISOLATED("game: the host's REMOVE on a room's card asks first, by a ri
     CHECK(cardOf("data-remove", annId)->IsPseudoClassSet("focus-visible"));
     REQUIRE(!room.Keys.empty());
     CHECK_EQ(room.Keys.front().Does, std::string("Remove"));
-    CheckMenusFrames("room remove card", {0xa9511e96, 0xdca59a26, 0xdea571a3});
+    CheckMenusFrames("room remove card", {0xb8de3085, 0x611fc96c, 0x436d1702});
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Settle();
     REQUIRE_EQ(RemoveQuestion(), std::string("Remove Ann from the game? They can't come back for 10 minutes."));
-    CheckMenusFrames("room remove", {0xe7aeef20, 0x13a46562, 0xe063ea79});
+    CheckMenusFrames("room remove", {0xddbad8fa, 0x4291dc0c, 0x71203142});
     PressRemoveAnswer();
     REQUIRE(SettleUntil([&] { return ann.Lost(); }));
     Settle();
@@ -3278,7 +3278,7 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     // 0x7ff, before UnitOrders and the rules' DataHashV3, Ann's 0x36c389dad9825d89 and Cal's 0x244f496aa79ff8c5; with
     // them, before 9 Dec, Ann's 0x369c6fcdc71f4673 and Cal's 0x3fa3ec5f0604339c). Since 9 Dec no braking in the match's
     // rules, and the host's game says braking's old rules (MCMatchRule::Said) among its own. With 0xfff, before CoopNumbers,
-    // Ann's 0x4d5f9ae8d4a34d1f and Cal's 0x2b45049bb71c0604; with 0x1fff, before MixTech, Ann's 0x8e794dc9adc7d489
+    // Ann's 0x4d5f9ae8d4a34d1f and Cal's 0x2b45049bb71c0604; with 0x1fff, before AllTech, Ann's 0x8e794dc9adc7d489
     // and Cal's 0x69c99b01033b1e1f: the same messages but for those bits.
     constexpr std::array<uint16_t, 47> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7,  7,  41, 7,   41, 43,
                                                    43, 37, 39, 43, 43, 43, 43, 49, 3,  50, 7,  42, 49, 41,  41, 44,
@@ -3814,7 +3814,7 @@ TEST_CASE_ISOLATED("game: a co-op room lets in only games with co-op, telling an
 
 namespace
 {
-    constexpr std::string_view MixHostAddress = "127.0.0.1:29483";
+    constexpr std::string_view AllHostAddress = "127.0.0.1:29483";
 
     /// <summary>What a match's shop sells: its 'Mechs' files and its components, as their numbers, and how many others.</summary>
     struct MCShopGoods
@@ -3849,11 +3849,11 @@ namespace
 }
 
 /// <summary>
-/// Port-only (Redux HD): Mix tech. Its shop sells both sides' 'Mechs and components, each once, with the vehicles and
+/// Port-only (Redux HD): All tech. Its shop sells both sides' 'Mechs and components, each once, with the vehicles and
 /// pilots either has. A game without it (an earlier Redux HD) in the room holds the start, the host told whom to have
-/// upgrade, until the teams are off Mix, and is refused at the door while one is on it; one with it comes in.
+/// upgrade, until the teams are off All, and is refused at the door while one is on it; one with it comes in.
 /// </summary>
-TEST_CASE_ISOLATED("game: a team on Mix tech shops from both sides, and its room needs every game to know it")
+TEST_CASE_ISOLATED("game: a team on All tech shops from both sides, and its room needs every game to know it")
 {
     if (!MCTestGame::Available())
     {
@@ -3864,52 +3864,52 @@ TEST_CASE_ISOLATED("game: a team on Mix tech shops from both sides, and its room
     MCTestGuest::OpenLan();
     REQUIRE(MultiPlayer() != nullptr);
     MCSessionManager& manager = *MultiPlayer()->SessionManager;
-    manager.ConnectTcp(MixHostAddress);
-    MCTestGuest::HostOnLan("Commander", "Mix game", static_cast<int32_t>(MCRoomModel::MaxPlayers));
+    manager.ConnectTcp(AllHostAddress);
+    MCTestGuest::HostOnLan("Commander", "All game", static_cast<int32_t>(MCRoomModel::MaxPlayers));
     Settle();
     MCRoomModel& room = GlobalLog()->Room;
     room.LoadMission(PlainMission);
 
     Guest old("OLD", MCMatchRule::Supported);
-    old.SayItHas(MCMatchFeature::Supported & ~MCMatchFeature::MixTech);
-    REQUIRE(old.Join(*manager.DirectPlay, MixHostAddress));
+    old.SayItHas(MCMatchFeature::Supported & ~MCMatchFeature::AllTech);
+    REQUIRE(old.Join(*manager.DirectPlay, AllHostAddress));
     REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShowsReady(old.Id()); }));
     CHECK_EQ(room.MapHeld, std::string());
-    room.SetTechBase(MCRoomModel::Team1, MCRoomModel::Mix);
-    CHECK_EQ(room.TechBase(MCRoomModel::Team1), MCRoomModel::Mix);
-    CHECK_EQ(room.MapHeld, std::string("Tell OLD to upgrade for Mix tech."));
+    room.SetTechBase(MCRoomModel::Team1, MCRoomModel::All);
+    CHECK_EQ(room.TechBase(MCRoomModel::Team1), MCRoomModel::All);
+    CHECK_EQ(room.MapHeld, std::string("Tell OLD to upgrade for tech base All."));
     room.SetTechBase(MCRoomModel::Team1, MCRoomModel::Clan);
     CHECK_EQ(room.MapHeld, std::string());
-    room.SetTechBase(MCRoomModel::Team2, MCRoomModel::Mix);
+    room.SetTechBase(MCRoomModel::Team2, MCRoomModel::All);
     old.Leave();
     Settle();
 
     Guest late("LATE", MCMatchRule::Supported);
-    late.SayItHas(MCMatchFeature::Supported & ~MCMatchFeature::MixTech);
-    CHECK(!late.Join(*manager.DirectPlay, MixHostAddress));
-    CHECK_EQ(late.Refusal(), std::string("MIX TECH"));
+    late.SayItHas(MCMatchFeature::Supported & ~MCMatchFeature::AllTech);
+    CHECK(!late.Join(*manager.DirectPlay, AllHostAddress));
+    CHECK_EQ(late.Refusal(), std::string("TECH BASE"));
 
     Guest ann("ANN", MCMatchRule::Supported);
     ann.SayItHas(MCMatchFeature::Supported);
-    REQUIRE(ann.Join(*manager.DirectPlay, MixHostAddress));
+    REQUIRE(ann.Join(*manager.DirectPlay, AllHostAddress));
     REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShowsReady(ann.Id()); }));
     CHECK_EQ(room.MapHeld, std::string());
 
     const MCShopGoods innerSphere = ShopOf("ispur");
     const MCShopGoods clan = ShopOf("clanpur");
-    const MCShopGoods mix = ShopOf("clanpur", "ispur");
+    const MCShopGoods all = ShopOf("clanpur", "ispur");
     std::multiset<std::string> mechs = innerSphere.Mechs;
     mechs.insert(clan.Mechs.begin(), clan.Mechs.end());
-    CHECK(mix.Mechs == mechs);
-    CHECK_EQ(mix.Mechs.size(), size_t{24});
+    CHECK(all.Mechs == mechs);
+    CHECK_EQ(all.Mechs.size(), size_t{24});
     std::multiset<uint8_t> components;
     std::ranges::set_union(innerSphere.Components, clan.Components, std::inserter(components, components.end()));
-    CHECK(mix.Components == components);
-    CHECK_EQ(mix.Components.size(), size_t{49});
-    CHECK_EQ(mix.Vehicles, innerSphere.Vehicles);
-    CHECK_EQ(mix.Vehicles, clan.Vehicles);
-    CHECK_EQ(mix.Pilots, innerSphere.Pilots);
-    CHECK_EQ(mix.Pilots, clan.Pilots);
+    CHECK(all.Components == components);
+    CHECK_EQ(all.Components.size(), size_t{49});
+    CHECK_EQ(all.Vehicles, innerSphere.Vehicles);
+    CHECK_EQ(all.Vehicles, clan.Vehicles);
+    CHECK_EQ(all.Pilots, innerSphere.Pilots);
+    CHECK_EQ(all.Pilots, clan.Pilots);
     ann.Leave();
     Settle();
 }

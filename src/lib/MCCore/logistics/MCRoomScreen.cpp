@@ -48,7 +48,7 @@ namespace
     constexpr std::string_view LanAccess = "On this network";
     constexpr std::string_view InnerSphereName = "Inner Sphere";
     constexpr std::string_view ClanName = "Clan";
-    constexpr std::string_view MixName = "Mix tech";
+    constexpr std::string_view AllTechName = "All tech";
     constexpr std::string_view OpenPlace = "Open";
     constexpr std::string_view HostMark = " (host)";
     constexpr std::string_view ViewWord = "View";
@@ -96,23 +96,23 @@ namespace
     constexpr std::string_view OkWord = "OK";
 
     /// <summary>The kit's choices of the tech base switch: Inner Sphere, then Clan.</summary>
-    constexpr int MixChoice = 0;
+    constexpr int AllTechChoice = 0;
     constexpr int InnerSphereChoice = 1;
     constexpr int ClanChoice = 2;
 
     /// <summary>The tech base switch's choice for <paramref name="techBase"/> (MCTechBase), and back.</summary>
     constexpr int ChoiceOf(int8_t techBase)
     {
-        return techBase == MCRoomModel::Mix    ? MixChoice
+        return techBase == MCRoomModel::All    ? AllTechChoice
                : techBase == MCRoomModel::Clan ? ClanChoice
                                                : InnerSphereChoice;
     }
 
     constexpr int8_t TechBaseOf(int choice)
     {
-        return choice == MixChoice    ? MCRoomModel::Mix
-               : choice == ClanChoice ? MCRoomModel::Clan
-                                      : MCRoomModel::InnerSphere;
+        return choice == AllTechChoice ? MCRoomModel::All
+               : choice == ClanChoice  ? MCRoomModel::Clan
+                                       : MCRoomModel::InnerSphere;
     }
 
     /// <summary>The chat's switch: Team, then All.</summary>
@@ -746,7 +746,7 @@ void MCRoomScreen::ShowTeams(const std::vector<MCRoomModel::MCPlayer>& players,
     const auto techName = [&room](int8_t team)
     {
         const int8_t techBase = room.TechBase(team);
-        return std::string(techBase == MCRoomModel::Mix    ? MixName
+        return std::string(techBase == MCRoomModel::All    ? AllTechName
                            : techBase == MCRoomModel::Clan ? ClanName
                                                            : InnerSphereName);
     };

@@ -282,11 +282,11 @@ namespace
         CHECK_EQ(TeamOf(guest), MCRoomModel::Team2);
 
         // Team 1's tech base and points, typed.
-        for (const int8_t tech : {MCRoomModel::Mix, MCRoomModel::Clan, MCRoomModel::InnerSphere})
+        for (const int8_t tech : {MCRoomModel::All, MCRoomModel::Clan, MCRoomModel::InnerSphere})
         {
             constexpr int32_t In = 8;
-            const int choice = tech == MCRoomModel::Mix ? 0 : tech == MCRoomModel::InnerSphere ? 1 : 2;
-            const int32_t left = std::array{Places::TechMixLeft, Places::TechIsLeft,
+            const int choice = tech == MCRoomModel::All ? 0 : tech == MCRoomModel::InnerSphere ? 1 : 2;
+            const int32_t left = std::array{Places::TechAllLeft, Places::TechIsLeft,
                                             Places::TechClanLeft}[static_cast<size_t>(choice)][0];
             act([&] { MCTestGuest::RealClickOn(*Find("#tech1").GetChild(choice)); },
                 [&] { Click({left + In, Places::TechTop + Places::TechHeight / 2, true}); });

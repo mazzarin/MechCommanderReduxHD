@@ -1468,7 +1468,8 @@ std::vector<std::string> MCMultiPlayer::RowsRefusing(uint32_t rules, uint32_t fe
     }
 
     // Port-only (Redux HD): what the room's map needs that the joiner's game lacks, a row each as players see it, once
-    // (the map's WEATHER as the host's), and a team's Mix tech; a need this build doesn't know is the host's own to lack, and keeps no one out.
+    // (the map's WEATHER as the host's), and a team's All tech; a need this build doesn't know is the host's own to
+    // lack, and keeps no one out.
     const uint32_t needed =
         RoomNeeds.Features | (GlobalLog() != nullptr && GlobalLog()->Room.Made() ? GlobalLog()->Room.TechNeeds() : 0);
 

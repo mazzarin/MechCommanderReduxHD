@@ -14,8 +14,8 @@
      taking what's past 640 (c_wide) and the rest, .right, 1998's moved right, as BRIEFING's. What 0.7.3 never had is
      drawn in its look from the values both styles' rooms share (logistics/MCRoomScreen): a match's players not back yet
      in their places, MCO's players waiting down the PLAYER LIST, the host's REMOVE (a right-click, said on the ticker),
-     CAMPAIGN under LOAD MAP, MIX before the tech bases, LET IN in BEGIN PLANNING's place, and a co-op campaign's SEATS over the teams' place,
-     its players not in a seat in the PLAYER LIST, its mission and orders in the map's. -->
+     CAMPAIGN under LOAD MAP, ALL before the tech bases, LET IN in BEGIN PLANNING's place, and a co-op campaign's SEATS over
+     the teams' place, its players not in a seat in the PLAYER LIST, its mission and orders in the map's. -->
 <body data-model="room">
     <classic-stage id="teams" data-attr-stage-width="c_stage_width" data-style-width="c_stage_width + 'px'" data-event-dragdrop="drop(0, 0)">
         <div class="at clip" data-for="d : c_back" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
@@ -101,10 +101,10 @@
         <div class="at spin down" style="left: var(--k-room-spin2-left)px; top: var(--k-room-spin-down-top)px;" data-event-mousedown="c_spin(2, -1)" data-event-mouseup="c_spin_stop()" data-event-mouseout="c_spin_stop()"></div>
 
         <!-- The tech bases. -->
-        <div class="at button tech mix" style="left: var(--k-room-tech1-mix-left)px;" data-class-picked="c_tech1 == 0" data-class-front="c_tech_front1 == 0" data-event-click="c_tech(1, 0)"></div>
+        <div class="at button tech all" style="left: var(--k-room-tech1-all-left)px;" data-class-picked="c_tech1 == 0" data-class-front="c_tech_front1 == 0" data-event-click="c_tech(1, 0)"></div>
         <div class="at button tech is" style="left: var(--k-room-tech1-is-left)px;" data-class-picked="c_tech1 == 1" data-class-front="c_tech_front1 == 1" data-event-click="c_tech(1, 1)"></div>
         <div class="at button tech clan" style="left: var(--k-room-tech1-clan-left)px;" data-class-picked="c_tech1 == -1" data-class-front="c_tech_front1 == -1" data-event-click="c_tech(1, -1)"></div>
-        <div class="at button tech mix" style="left: var(--k-room-tech2-mix-left)px;" data-class-picked="c_tech2 == 0" data-class-front="c_tech_front2 == 0" data-event-click="c_tech(2, 0)"></div>
+        <div class="at button tech all" style="left: var(--k-room-tech2-all-left)px;" data-class-picked="c_tech2 == 0" data-class-front="c_tech_front2 == 0" data-event-click="c_tech(2, 0)"></div>
         <div class="at button tech is" style="left: var(--k-room-tech2-is-left)px;" data-class-picked="c_tech2 == 1" data-class-front="c_tech_front2 == 1" data-event-click="c_tech(2, 1)"></div>
         <div class="at button tech clan" style="left: var(--k-room-tech2-clan-left)px;" data-class-picked="c_tech2 == -1" data-class-front="c_tech_front2 == -1" data-event-click="c_tech(2, -1)"></div>
 

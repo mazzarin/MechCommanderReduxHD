@@ -251,10 +251,10 @@
     <CopyFileToFolders Include="..\..\res\ui\art\room_campaign_held.png">
       <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
     </CopyFileToFolders>
-    <CopyFileToFolders Include="..\..\res\ui\art\room_mix.png">
+    <CopyFileToFolders Include="..\..\res\ui\art\room_all.png">
       <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
     </CopyFileToFolders>
-    <CopyFileToFolders Include="..\..\res\ui\art\room_mix_held.png">
+    <CopyFileToFolders Include="..\..\res\ui\art\room_all_held.png">
       <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
     </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\art\wide_ses_bk00_53.png">
@@ -341,10 +341,10 @@
     <CopyFileToFolders Include="..\..\res\ui\art\hd\room_campaign_held.png">
       <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
     </CopyFileToFolders>
-    <CopyFileToFolders Include="..\..\res\ui\art\hd\room_mix.png">
+    <CopyFileToFolders Include="..\..\res\ui\art\hd\room_all.png">
       <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
     </CopyFileToFolders>
-    <CopyFileToFolders Include="..\..\res\ui\art\hd\room_mix_held.png">
+    <CopyFileToFolders Include="..\..\res\ui\art\hd\room_all_held.png">
       <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
     </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\art\hd\wide_ses_bk00_53.png">
