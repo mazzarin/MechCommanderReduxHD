@@ -49,7 +49,10 @@ auto MCArtilleryButton::Draw() -> void
         font = WhiteFont;
     }
 
-    font->WriteString(DisplayPort->Frame(), CountX, CountY, count.data(), -1);
+    // Port-only (the user's, 12 Dec: "seems offcenter"): the small strike's picture has its bars a pixel further left
+    // than the others', so its count goes between them there (the original's sat a pixel right of them).
+    const int32_t left = CommandId == MCBattleModel::SupportCommands.front() ? CountX - 1 : CountX;
+    font->WriteString(DisplayPort->Frame(), left, CountY, count.data(), -1);
 }
 
 auto MCArtilleryButton::IsHeld() const -> bool

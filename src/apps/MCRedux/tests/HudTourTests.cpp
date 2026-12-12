@@ -369,24 +369,24 @@ namespace
 
     // Recorded on personal cacbd876 (mission 1, the tests' 640x480 window, the software renderer).
     constexpr auto RecordedLegs = std::to_array<MCRecordedLeg>({
-        {"the objectives revealed", 0xad988461},
-        {"pages by key", 0x93555e77},
-        {"pages by tab", 0x16b08a32},
+        {"the objectives revealed", 0xc8fb61e1},
+        {"pages by key", 0xa22ff477},
+        {"pages by tab", 0xbf1e3932},
         {"palette and map hidden", 0xc6f27e4d},
-        {"palette and map back", 0x59dbe019},
-        {"cards pick", 0x4925915f},
-        {"box select", 0x5a6997ca},
-        {"card orders", 0x92f1d66a},
-        {"data views", 0x37277630},
-        {"lance linked", 0x4be8cdfb},
-        {"point killed", 0x924eb04d},
-        {"refit hover", 0xdadbda9b},
-        {"support by key", 0x48e51a65},
-        {"support by click", 0x5ed74d1c},
-        {"salvage", 0xe6898dfc},
-        {"map zoom and click", 0x75436670},
+        {"palette and map back", 0x99169d99},
+        {"cards pick", 0x79cf495f},
+        {"box select", 0x846cd68a},
+        {"card orders", 0x17502aea},
+        {"data views", 0x417c53f0},
+        {"lance linked", 0x27b3693b},
+        {"point killed", 0xa3254ecd},
+        {"refit hover", 0x3c746a1b},
+        {"support by key", 0xddf9013f},
+        {"support by click", 0x40fdb3fa},
+        {"salvage", 0xc40754c8},
+        {"map zoom and click", 0x80a612c6},
     });
-    constexpr uint32_t RecordedTour = 0x45b7c8e2;
+    constexpr uint32_t RecordedTour = 0x3cc777f0;
     constexpr int32_t RecordedPresents = 477;
     constexpr uint32_t RecordedOrders = 0xdf6ae875;
     constexpr size_t RecordedOrderCount = 3;
