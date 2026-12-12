@@ -1317,6 +1317,14 @@ auto MCLogistics::ReadCampaignMission(MCCampaignReading& reading) -> int32_t
         }
 
         resultFile.Close();
+
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op campaign's last mission won
+        // stays its mission, with its shop: none follows it, and the purchase file has no more.
+        if (reading.Kind == MCCampaignLoad::CoopSeat &&
+            std::cmp_greater_equal(CurrentMission, Mission()->LastScenario + 1))
+        {
+            CurrentMission = savedMission;
+        }
     }
 
     return 0;

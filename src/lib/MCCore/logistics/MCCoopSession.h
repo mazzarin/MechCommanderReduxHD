@@ -164,6 +164,11 @@ struct MCCoopAfterMission
     std::vector<int32_t> FirstSpare;
     std::vector<size_t> Spares;
     std::vector<std::vector<int32_t>> GoneVehicles;
+    /// <summary>
+    /// Whether it was the campaign's last: a win finishes the campaign (MCCoopCampaign::Won), which stays at it, as no
+    /// mission follows.
+    /// </summary>
+    bool Last = false;
     /// <summary>Whether the campaign has taken them (ApplyResults).</summary>
     bool Applied = false;
 };
@@ -297,6 +302,11 @@ public:
     static void TakeResults();
     /// <summary>A guest at a won mission's results: whether the host's save with the win is still to come.</summary>
     static bool AwaitsWin();
+    /// <summary>
+    /// Whether the co-op mission played was its campaign's last and is won: the ending follows its results on every game,
+    /// not a room (MCRoomEnd::OffersRematch).
+    /// </summary>
+    static bool CampaignWon();
 
     /// <summary>
     /// The host's room hosted again after a co-op mission (network/MCRoomEnd.h's rematch, the session new), or port-only

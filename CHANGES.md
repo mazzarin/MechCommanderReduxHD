@@ -495,6 +495,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   vehicle that was dropped is the one used up, and the one picked of two alike is the one sold.
 - **Redux HD.** A co-op mission goes on when the only other player leaves it. The host plays on and commands their units
   too, where the mission ended for both.
+- **Redux HD.** Winning a co-op campaign's last mission keeps the win. The campaign is saved as won, with the mission's
+  results, before the ending plays, and shows as Won in the list of campaigns.
 
 ### Graphics and Text
 

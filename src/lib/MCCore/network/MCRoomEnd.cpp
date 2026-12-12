@@ -2028,6 +2028,12 @@ auto MCRoomEnd::StartWithout() -> void
 
 auto MCRoomEnd::OffersRematch() -> bool
 {
+    // Port-only (Redux HD): nothing follows a co-op campaign's last mission won but the ending.
+    if (MCCoopSession::CampaignWon())
+    {
+        return false;
+    }
+
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op host's NEXT MISSION
     // goes on in its session, with its guests or none (one who dropped mid-mission comes back to the room there).
     if (OffersGoingOn())
