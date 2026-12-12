@@ -1261,10 +1261,5 @@ void MCMechBay::LeaveForce(MCLogVehicle& vehicle)
 
 std::shared_ptr<MCLogInventoryItem> MCMechBay::AddSpare(uint8_t masterID)
 {
-    MCInventoryList& spares = *GlobalLog()->ComponentInventory;
-    spares.AddItem(masterID, spares.CreateStat(masterID, 0, 1, 0, 0xff), false);
-    std::shared_ptr<MCLogInventoryItem> item = spares.GetItemInfo(spares.GetIndexFromMasterID(masterID));
-    MCInventoryList::ListAsSpare(*item);
-    item->InventoryIndex = spares.NumItems() - 1;
-    return item;
+    return GlobalLog()->ComponentInventory->AddSpare(masterID);
 }

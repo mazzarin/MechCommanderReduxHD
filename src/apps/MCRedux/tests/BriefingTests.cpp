@@ -36,6 +36,7 @@
 #include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
 #include "main/MCGameStrings.h"
+#include "main/MCInventoryList.h"
 #include "main/MCLogMechList.h"
 #include "main/MCLogWarrior.h"
 #include "main/MCLogWarriorList.h"
@@ -51,6 +52,7 @@
 #include "network/MCGameDataHash.h"
 #include "object/MCBattleMech.h"
 #include "object/MCForces.h"
+#include "object/MCMasterComponent.h"
 #include "object/MCMover.h"
 #include "object/MCTeam.h"
 #include "object/MCObjectType.h"
@@ -919,6 +921,154 @@ TEST_CASE_ISOLATED("game: a saved campaign loads back with its units, pilots, sp
     CHECK_EQ(loaded.Mission, saved.Mission);
     MCFileSystem::RemoveFile(GamePath(SavePath, "p3roundtrip", ".sav"));
     MCFileSystem::RemoveFile(GamePath(SavePath, "p3roundtrip", ".pur"));
+}
+
+namespace
+{
+    /// <summary>A component outside the 50 a save lists, 1998's table's undefined: a missile weapon in these tests.</summary>
+    constexpr uint8_t UnlistedPart = 0xa2;
+    /// <summary>How many spares of it the tests hold, and how many a mission salvages.</summary>
+    constexpr int32_t UnlistedSpares = 3;
+    constexpr int32_t UnlistedSalvaged = 2;
+    constexpr std::string_view UnlistedSave = "p3unlisted";
+    constexpr std::string_view UnlistedStart = "p3unlistedstart";
+    constexpr std::string_view UnlistedResults = "p3unlistedresults";
+
+    /// <summary>A save's, a start's or a mission's results' component entries in their order: each id and count.</summary>
+    std::vector<std::pair<uint8_t, int32_t>> ComponentsIn(MCFitIniFile& file)
+    {
+        REQUIRE_EQ(file.SeekBlock("Components"), 0);
+        const MCFitResult<uint32_t> count = file.Read<uint32_t>("NumComponents");
+        REQUIRE(count.has_value());
+        std::vector<std::pair<uint8_t, int32_t>> components;
+
+        for (uint32_t index = 0; index < *count; index++)
+        {
+            REQUIRE_EQ(file.SeekBlock(std::format("Componant{}", index)), 0);
+            components.emplace_back(file.Read<uint8_t>("ComponantID").value_or(0),
+                                    file.Read<int32_t>("NumAvailable").value_or(-1));
+        }
+
+        CHECK_EQ(file.SeekBlock(std::format("Componant{}", *count)), BLOCK_NOT_FOUND);
+        return components;
+    }
+
+    /// <summary><see cref="ComponentsIn"/> packed file <paramref name="name"/> (a start's or results'), its first packet.</summary>
+    std::vector<std::pair<uint8_t, int32_t>> ComponentsPacked(std::string_view name)
+    {
+        MCPacketFile packed;
+        REQUIRE_EQ(packed.Open(GamePath(SavePath, name, ".pkk")), 0);
+        REQUIRE_EQ(packed.SeekPacket(0), 0);
+        MCFitIniFile file;
+        REQUIRE_EQ(file.Open(packed, packed.GetPacketSize()), 0);
+        return ComponentsIn(file);
+    }
+
+    /// <summary>Checks that <paramref name="components"/> are the 50 in their order, then <paramref name="others"/>.</summary>
+    void CheckComponents(const std::vector<std::pair<uint8_t, int32_t>>& components,
+                         const std::vector<std::pair<uint8_t, int32_t>>& others)
+    {
+        REQUIRE_EQ(components.size(), FitComponents.size() + others.size());
+
+        for (size_t index = 0; index < FitComponents.size(); index++)
+        {
+            CHECK_EQ(components[index].first, FitComponents[index].Id);
+        }
+
+        CHECK(std::ranges::equal(components | std::views::drop(FitComponents.size()), others));
+    }
+}
+
+/// <summary>
+/// Port-only (the release 16 review): a spare part outside the 50 a save lists (LosTech's campaigns have 'Mechs with over
+/// 60 kinds of weapon and sensor that aren't among them) is kept by a save, a mission's start and its results, after
+/// the 50 in their order. It was gone at the next save or mission. Without one, a save lists the 50 alone, as 1998's,
+/// and ammunition or another part that's never a spare isn't listed.
+/// </summary>
+TEST_CASE_ISOLATED("game: a spare part outside the 50 a save lists is kept through a save, a mission and its salvage")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> saves;
+    REQUIRE(MCTestGame::StartLogistics([&saves] { saves.emplace(); }));
+    Settle();
+    NewCampaign();
+    Settle();
+    MCLogistics& logistics = *GlobalLog();
+    MasterComponentList[UnlistedPart].Form = MCComponentForm::WeaponMissile;
+    const auto saved = []
+    {
+        const std::expected<MCMissionLogisticsBridge::MCSaveParts, int32_t> parts =
+            MCMissionLogisticsBridge::PackSaveGame(UnlistedSave);
+        REQUIRE(parts.has_value());
+        return parts->Packets;
+    };
+
+    const auto spares = [&logistics] { return logistics.ComponentInventory->GetItemCount(UnlistedPart); };
+    const std::vector<std::vector<uint8_t>> before = saved();
+
+    // Listed with none (the last one sold): the save is the one it was, byte for byte.
+    const std::shared_ptr<MCLogInventoryItem> spare = MCMechBay::AddSpare(UnlistedPart);
+    REQUIRE_EQ(spare->Count, 0);
+    CHECK(saved() == before);
+
+    // Some of it: through a save and its load, twice.
+    spare->Count = UnlistedSpares;
+
+    for (int32_t time = 0; time < 2; time++)
+    {
+        MCTest::Scope scope(std::format("time {}", time));
+        REQUIRE_EQ(logistics.SaveCampaign(UnlistedSave), 0);
+        REQUIRE_EQ(logistics.LoadCampaign(UnlistedSave, ".sav", false, true), 0);
+        CHECK_EQ(spares(), UnlistedSpares);
+        // Every part with copies has a row of its own in the INVENTORY.
+        const auto rows = static_cast<int32_t>(std::ranges::count_if(
+            logistics.ComponentInventory->Items, [](const auto& item) { return item->Count != 0; }));
+        CHECK_EQ(logistics.ReIndexInventory(), rows);
+    }
+
+    // A mission's start: the 50, then it.
+    REQUIRE_EQ(MCMissionLogisticsBridge::LogisticsStartingFitWriter(UnlistedStart, false), 0);
+    CheckComponents(ComponentsPacked(UnlistedStart), {{UnlistedPart, UnlistedSpares}});
+
+    // A mission's results with some of it salvaged (and ammunition, which is no spare), taken by a company with none.
+    const auto ammo = std::ranges::find(MasterComponentList, MCComponentForm::Ammo, &MCMasterComponent::Form);
+    REQUIRE(ammo != MasterComponentList.end());
+    MCMissionLogisticsBridge::MCCoopSeatResults results;
+    results.Parts[UnlistedPart] = UnlistedSalvaged;
+    results.Parts[FitComponents.front().Id] = 1;
+    results.Parts[static_cast<uint8_t>(ammo - MasterComponentList.begin())] = 1;
+    int32_t firstSpare = 0;
+    REQUIRE_EQ(MCMissionLogisticsBridge::CoopSeatResultsWriter(UnlistedResults, results, firstSpare), 0);
+    CheckComponents(ComponentsPacked(UnlistedResults), {{UnlistedPart, UnlistedSalvaged}});
+
+    for (const int32_t had : {0, UnlistedSpares})
+    {
+        MCTest::Scope scope(std::format("{} before the mission", had));
+        const std::shared_ptr<MCLogInventoryItem> item =
+            logistics.ComponentInventory->GetItemInfo(logistics.ComponentInventory->GetIndexFromMasterID(UnlistedPart));
+
+        if (item == nullptr)
+        {
+            MCMechBay::AddSpare(UnlistedPart)->Count = had;
+        }
+        else
+        {
+            item->Count = had;
+        }
+
+        // The mission's start written, then loaded with its results, as the next briefing does.
+        const int32_t mission = logistics.CurrentMission;
+        REQUIRE_EQ(MCMissionLogisticsBridge::LogisticsStartingFitWriter(UnlistedStart, false), 0);
+        logistics.CurrentMission = mission + 1;
+        REQUIRE_EQ(logistics.LoadCampaign(UnlistedStart, ".pkk", false, false, MCLogistics::MCCampaignLoad::Played,
+                                          UnlistedResults),
+                   0);
+        CHECK_EQ(spares(), had + UnlistedSalvaged);
+    }
 }
 
 TEST_CASE_ISOLATED("game: a save naming a mission the campaign doesn't have is refused")
