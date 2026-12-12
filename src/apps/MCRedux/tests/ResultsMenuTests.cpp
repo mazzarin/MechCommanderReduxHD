@@ -553,6 +553,41 @@ TEST_CASE_ISOLATED(
 }
 
 /// <summary>
+/// Space or Enter as a mission's results count (the user's, 12 Dec: "i pressed space at a mission debrief and i think
+/// it jumped straight to the next mission"): the rest of the count shown and the results kept; pressed again, the
+/// way on (REPLAY MISSION here).
+/// </summary>
+TEST_CASE_ISOLATED("game: Space or Enter finishes the results' count first, and only the next press moves on")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+
+    for (const SDL_Scancode key : {SDL_SCANCODE_SPACE, SDL_SCANCODE_RETURN})
+    {
+        REQUIRE(MCTestGame::StartLogistics());
+        REQUIRE(MCTestGame::StartCampaignMission());
+        EndMission(Lost, true);
+        const std::shared_ptr<MCResultsScreen> results = TheResults();
+        REQUIRE(results != nullptr);
+        REQUIRE(!results->Finished());
+
+        MCScreenInput::RealKey(key);
+        RunFrames(SettleFrames);
+        CHECK(results->Finished());
+        CHECK(Mission()->State == MCMissionState::Results);
+        REQUIRE(TheResults() == results);
+
+        MCScreenInput::RealKey(key);
+        RunWhileChanging();
+        CheckOnBriefing(0);
+    }
+}
+
+/// <summary>
 /// A long salvage (the user's, 26 Nov: "the salvage bar overflows": mission 6's six 'Mechs and five parts ran past the
 /// panel's foot, over the HUD strip): every 'Mech on mission 1's map salvaged and thirty parts, more rows than the room
 /// under the objectives holds at any window. At the frames' windows, 16:9 and 21:9 the list scrolls inside that room,

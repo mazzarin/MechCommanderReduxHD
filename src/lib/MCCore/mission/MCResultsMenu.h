@@ -140,8 +140,13 @@ public:
     /// </summary>
     void SetUp();
 
-    /// <summary>Escape: the rest of the count shown at once, silently.</summary>
+    /// <summary>Escape (and Enter or Space while it counts): the rest of the count shown at once, silently.</summary>
     void Skip();
+    /// <summary>
+    /// Enter or Space while the results count: the rest shown (<see cref="Skip"/>), not the button with the focus
+    /// pressed, so that a key meant to hurry the count doesn't leave results nobody has read. Counted, they press it.
+    /// </summary>
+    bool OnKey(int key, int modifiers) override;
 
     /// <summary>The way on (NEXT MISSION, REPLAY MISSION, DONE): out of the mission, unless a rematch is under way.</summary>
     void MoveOn() const;

@@ -273,7 +273,7 @@ namespace
 MCResultsScreen::MCResultsScreen()
 {
     SetDocument(ScreenDocument);
-    // Escape skips the count, as 1998's did; the results' only ways on are their buttons.
+    // Escape skips the count, as 1998's did (Enter and Space too: OnKey); the results' only ways on are their buttons.
     Back = [this] { Skip(); };
     // A match's best pilot's pictures, bound in single player too (an empty decorator is no picture's syntax error).
     _BestMech = MCCampaignScreen::NoPicture;
@@ -348,6 +348,8 @@ void MCResultsScreen::OnLoaded(Rml::ElementDocument& /*document*/)
     OnClick(RematchId, [this] { Rematch(); });
     OnClick(RetryId, [this] { Retry(); });
     OnChange(PagesId, [this](int at) { ShowPage(static_cast<size_t>(std::max(at, 0))); });
+    // Before RmlUi's own presses: NEXT MISSION has the focus from the first frame.
+    TakeKeysFirst();
 }
 
 void MCResultsScreen::OnDestroy()
@@ -823,6 +825,20 @@ auto MCResultsScreen::ShowChoices() -> bool
 void MCResultsScreen::Skip()
 {
     _Count.Skip();
+}
+
+bool MCResultsScreen::OnKey(int key, int /*modifiers*/)
+{
+    const bool presses =
+        key == Rml::Input::KI_RETURN || key == Rml::Input::KI_NUMPADENTER || key == Rml::Input::KI_SPACE;
+
+    if (!presses || Finished())
+    {
+        return false;
+    }
+
+    Skip();
+    return true;
 }
 
 void MCResultsScreen::MoveOn() const

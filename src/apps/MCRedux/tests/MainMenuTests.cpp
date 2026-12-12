@@ -1201,10 +1201,10 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus work from the keys")
     Press(SDL_SCANCODE_ESCAPE);
     REQUIRE(OnMainMenu());
 
-    // Escape: QUIT's question, the focus on CANCEL; Escape keeps the game.
+    // Escape: QUIT's question, the focus on its answer, for Enter; Escape keeps the game.
     Press(SDL_SCANCODE_ESCAPE);
     REQUIRE(QuitQuestion() != nullptr);
-    CHECK_EQ(FocusId(), "no");
+    CHECK_EQ(FocusId(), "yes");
     Press(SDL_SCANCODE_ESCAPE);
     CHECK(QuitQuestion() == nullptr);
     CHECK(OnMainMenu());

@@ -4,9 +4,9 @@
 
 /// <summary>
 /// Port-only (SPEC-menus.md, "Dialogs"; stage 6): a question over a remade screen (<c>ui/dialog_ask.rml</c>), modal:
-/// its heading the question ("Remove the HD pack?", "Exit multiplayer?"), CANCEL and its act ("Remove"), CANCEL the
-/// focus's (each such question gives something up). CANCEL, Escape and the act each close it; the act's work runs as it
-/// closes.
+/// its heading the question ("Remove the HD pack?", "Exit multiplayer?"), CANCEL and its act ("Remove"), the act
+/// the focus's, so that Enter answers as in every other dialog (the user's, 12 Dec: "you cant press enter to confirm").
+/// CANCEL, Escape and the act each close it; the act's work runs as it closes.
 /// </summary>
 class MCQuestionWindow final : public MCRmlScreen
 {
