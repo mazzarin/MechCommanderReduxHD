@@ -378,6 +378,12 @@ void MCSessionManager::SendMessageToPlayerGuaranteed(uint32_t playerID, std::spa
         if (std::scoped_lock lock(CriticalSection); firstSend && !player->Waiting.empty())
         {
             player->Waiting.emplace_back(message.begin(), message.end());
+
+            if (player->Waiting.size() > MostWaiting)
+            {
+                GiveUpOn(*player, "too many messages wait for it");
+            }
+
             return;
         }
     }
@@ -561,7 +567,23 @@ void MCSessionManager::SendInTurn(uint32_t playerID, const std::vector<std::vect
     }
 
     std::ranges::copy(messages, std::back_inserter(player->Waiting));
+
+    if (player->Waiting.size() > MostWaiting)
+    {
+        GiveUpOn(*player, "too many messages wait for it");
+        return;
+    }
+
     SendWaiting(*player);
+}
+
+void MCSessionManager::GiveUpOn(MCFidpPlayer& player, std::string_view why)
+{
+    SDL_Log("MCSessionManager: player %u given up on: %.*s (%zu waiting, none verified for %llu ms)", player.Id,
+            static_cast<int>(why.size()), why.data(), player.Waiting.size(),
+            static_cast<unsigned long long>(player.StalledMs));
+    player.Waiting.clear();
+    RemovePlayerFromGame(player);
 }
 
 void MCSessionManager::SendWaiting(MCFidpPlayer& player)
@@ -611,9 +633,6 @@ void MCSessionManager::SendWaiting(MCFidpPlayer& player)
 
     if (player.StalledMs >= StallPatienceMs)
     {
-        SDL_Log("MCSessionManager: player %u verified nothing for %llu ms with %zu messages waiting for it: removed",
-                player.Id, static_cast<unsigned long long>(player.StalledMs), player.Waiting.size());
-        player.Waiting.clear();
-        RemovePlayerFromGame(player);
+        GiveUpOn(player, "it stopped answering");
     }
 }

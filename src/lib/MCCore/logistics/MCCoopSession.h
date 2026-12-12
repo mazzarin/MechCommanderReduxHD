@@ -310,8 +310,11 @@ public:
     static void TakeSeatAsk(uint32_t from, const MCCoopSeatAsk& ask);
     /// <summary>A guest takes the host's seat table (CoopSeats).</summary>
     static void TakeSeatTable(const MCCoopSeatTable& table);
-    /// <summary>A piece of a save from <paramref name="from"/> (CoopSave): the host's to a guest.</summary>
-    static void TakeSavePiece(uint32_t from, MCCoopImagePiece piece);
+    /// <summary>
+    /// A piece of a save from <paramref name="from"/> (CoopSave): the host's to a guest. False when the save can't be
+    /// taken (logged): the host's room waits for this game's word that it has it, so the caller leaves.
+    /// </summary>
+    static bool TakeSavePiece(uint32_t from, MCCoopImagePiece piece);
     /// <summary>The host takes guest <paramref name="from"/>'s logistics operation (CoopOrder).</summary>
     static void TakeOrder(uint32_t from, const MCCoopOrder& order);
     /// <summary>A guest takes a piece of a seat's state from the host (CoopSeatState).</summary>
@@ -500,7 +503,7 @@ private:
     /// </summary>
     bool TakeCampaign(MCCoopCampaign campaign, std::span<const uint8_t> save);
     /// <summary>A guest: the save the host sent taken.</summary>
-    void TakeHostSave(std::span<const uint8_t> save);
+    bool TakeHostSave(std::span<const uint8_t> save);
     /// <summary>
     /// A guest: the host's save <paramref name="save"/> kept as its copy of the campaign: once the planning has begun
     /// in this room, whatever the serial of the copy kept (backed up first if it's this game's own line: as far on as

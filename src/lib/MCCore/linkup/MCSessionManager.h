@@ -440,6 +440,8 @@ public:
     void UpdateGuaranteedMessages();
     /// <summary>Port-only: sends <paramref name="player"/> what waits for it (<see cref="SendInTurn"/>) while it has room.</summary>
     void SendWaiting(MCFidpPlayer& player);
+    /// <summary>Port-only: the player removed from the game, what waits for it dropped, saying <paramref name="why"/>.</summary>
+    void GiveUpOn(MCFidpPlayer& player, std::string_view why);
     /// <summary>Port-only: numbers (when <paramref name="firstSend"/>) and sends a guaranteed message at once, past any that wait.</summary>
     void SendGuaranteedNow(MCFidpPlayer& player, std::span<uint8_t> message, bool firstSend);
 
@@ -486,6 +488,12 @@ public:
     /// still, or its link): long past a load's or a dragged window's pause, as no one waits on it but the messages.
     /// </summary>
     static constexpr uint64_t DefaultStallPatienceMs = 30000;
+    /// <summary>
+    /// Port-only: the most messages that may wait for one player (about 2 MB of a co-op image's pieces: several of a
+    /// late campaign's saves): one that answers just often enough to stay, while more is sent it than it takes, is
+    /// removed from the game past it, so its line can't grow without end.
+    /// </summary>
+    static constexpr size_t MostWaiting = 4096;
     /// <summary>Port-only: the patience used, <see cref="DefaultStallPatienceMs"/> but in tests.</summary>
     uint64_t StallPatienceMs = DefaultStallPatienceMs;
     /// <summary>
@@ -494,7 +502,8 @@ public:
     /// player holds fewer than <see cref="RoomInTurn"/> unverified, without waiting here. Every guaranteed message sent
     /// the player after them, alone or to a group, goes after them, so it gets all in the order they were sent; the
     /// others get theirs at once. One that verifies nothing for <see cref="StallPatienceMs"/> is removed from the game
-    /// (logged); one that leaves takes what waits for it along.
+    /// (logged), as is one with more than <see cref="MostWaiting"/> waiting; one that
+    /// leaves takes what waits for it along.
     /// </summary>
     void SendInTurn(uint32_t playerID, const std::vector<std::vector<uint8_t>>& messages);
     /// <summary>Sends the plain <paramref name="message"/> to everyone.</summary>

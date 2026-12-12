@@ -1196,14 +1196,14 @@ bool MCCoopSession::Deal()
     return true;
 }
 
-void MCCoopSession::TakeSavePiece(uint32_t from, MCCoopImagePiece piece)
+bool MCCoopSession::TakeSavePiece(uint32_t from, MCCoopImagePiece piece)
 {
     const MCOptionalRef<MCCoopSession> current = Current();
 
     if (!current.has_value())
     {
         SDL_Log("Co-op: player %u's save dropped: this game holds no co-op campaign", from);
-        return;
+        return true;
     }
 
     MCCoopSession& session = *current;
@@ -1213,11 +1213,11 @@ void MCCoopSession::TakeSavePiece(uint32_t from, MCCoopImagePiece piece)
     switch (session._SavePieces[from].Take(std::move(piece), whole, head))
     {
         case MCCoopAssembly::MCTaken::More:
-            return;
+            return true;
         case MCCoopAssembly::MCTaken::OutOfOrder:
         {
             SDL_Log("Co-op: a piece of player %u's save out of order; the save is dropped", from);
-            return;
+            return false;
         }
         case MCCoopAssembly::MCTaken::Whole:
             break;
@@ -1228,11 +1228,10 @@ void MCCoopSession::TakeSavePiece(uint32_t from, MCCoopImagePiece piece)
     {
         SDL_Log("Co-op: player %u's save dropped: campaign %s's room plays this game's", from,
                 session.Campaign.Id.c_str());
+        return true;
     }
-    else
-    {
-        session.TakeHostSave(whole);
-    }
+
+    return session.TakeHostSave(whole);
 }
 
 bool MCCoopSession::TakeCampaign(MCCoopCampaign campaign, std::span<const uint8_t> save)
@@ -1285,21 +1284,21 @@ bool MCCoopSession::TakeCampaign(MCCoopCampaign campaign, std::span<const uint8_
     return true;
 }
 
-void MCCoopSession::TakeHostSave(std::span<const uint8_t> save)
+bool MCCoopSession::TakeHostSave(std::span<const uint8_t> save)
 {
     const std::expected<MCCoopCopy, std::string> facts = MCCoopCampaign::Facts(save);
 
     if (!facts.has_value() || facts->Id != _Table.CampaignId)
     {
         SDL_Log("Co-op: the host's save dropped: it isn't the room's campaign %s's", _Table.CampaignId.c_str());
-        return;
+        return false;
     }
 
     std::expected<MCCoopCampaign, std::string> read = MCCoopCampaign::FromImage(save);
 
     if (!read.has_value() || !TakeCampaign(std::move(*read), save))
     {
-        return;
+        return false;
     }
 
     KeepHosts(save);
@@ -1311,6 +1310,8 @@ void MCCoopSession::TakeHostSave(std::span<const uint8_t> save)
         // Its Number counts for nothing, but none is 0 on the wire.
         game->SendCoopOrder({.Number = 1, .Op = MCCoopOp::SaveTaken, .Name = std::to_string(Campaign.Serial)});
     }
+
+    return true;
 }
 
 void MCCoopSession::KeepHosts(std::span<const uint8_t> save)

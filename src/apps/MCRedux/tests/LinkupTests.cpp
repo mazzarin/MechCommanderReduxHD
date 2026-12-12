@@ -972,6 +972,29 @@ TEST_CASE("linkup: a player that stops answering holds up no one, and is removed
 }
 
 /// <summary>
+/// Port-only (Redux HD; the release 16 review): no more than MostWaiting messages ever wait for a player that answers
+/// slower than it's sent them: one more and it's removed from the game, its line dropped.
+/// </summary>
+TEST_CASE("linkup: a player more messages wait for than the most is removed")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    MCSessionManager host(TestApplication);
+    MCSessionManager guest(TestApplication);
+    const std::shared_ptr<MCFidpPlayer> guestOnHost = HostWithGuest(host, guest, "127.0.0.1:29136");
+    constexpr uint32_t Fits = MCSessionManager::MostWaiting;
+
+    // The room's worth goes at once; the line is then filled to its most.
+    host.SendInTurn(guest.MyPlayerID, BurstPieces(Fits));
+    host.SendInTurn(guest.MyPlayerID, BurstPieces(MCSessionManager::RoomInTurn));
+    CHECK_EQ(guestOnHost->Waiting.size(), MCSessionManager::MostWaiting);
+    CHECK(guestOnHost->HasPlayerNumber);
+    SendBurstMessage(host, guest, Fits);
+    CHECK(guestOnHost->Waiting.empty());
+    CHECK(!guestOnHost->HasPlayerNumber);
+}
+
+/// <summary>
 /// Port-only (Redux HD; the release 16 review): a player that answers slowly, always inside the patience, is waited for
 /// as long as it takes and gets every message in order; one that leaves half way takes what waits for it along, and a
 /// player joining after it is sent its own from the start.

@@ -1530,9 +1530,11 @@ void HandleAppCoopSave(uint32_t fromID, std::span<const uint8_t> msg)
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): the host's to its guests alone, the
     // host's save being the one played.
-    if (CoopSeatsMessageTaken(fromID, false, "a piece of a co-op save"))
+    if (CoopSeatsMessageTaken(fromID, false, "a piece of a co-op save") &&
+        !MCCoopSession::TakeSavePiece(fromID, std::move(*piece)))
     {
-        MCCoopSession::TakeSavePiece(fromID, std::move(*piece));
+        // The host waits for every guest to have the save (MCCoopSession::SavesTaken): one that can't take it leaves.
+        LeaveUnloadedMatch();
     }
 }
 
