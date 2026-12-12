@@ -203,8 +203,8 @@ namespace
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op player's unit, part
     /// <paramref name="part"/> of <paramref name="parts"/>, placed off open ground (a place of a mission's zone on a
     /// cliff or a building, or of a lance beside one that no move put on open ground: CoopLancesOnOpenGround) starts at
-    /// the nearest open spot clear of the players' units placed before it: the same on every game, each loading the
-    /// same map and start file. Where none is near, it stays.
+    /// the nearest open spot clear of every other player's unit, those after it already on open ground too
+    /// (MCCoopOpenSpot): the same on every game, each loading the same map and start file. Where none is near, it stays.
     /// </summary>
     void CoopUnitOnOpenGround(std::vector<MCPart>& parts, int32_t part)
     {
@@ -226,33 +226,34 @@ namespace
             return;
         }
 
-        const float apart = CoopUnitsApartMeters * WorldUnitsPerMeter;
-        const auto clear = [&](const MCVector3D& spot)
+        // The players' units in their parts' order, this one among them.
+        std::vector<MCVector3D> units;
+        size_t unit = 0;
+
+        for (int32_t other = 1; static_cast<size_t>(other) < parts.size(); other++)
         {
-            if (!GameMap().CellPassable(spot))
+            if (other == part)
             {
-                return false;
+                unit = units.size();
             }
 
-            for (int32_t other = 1; other < part; other++)
+            if (players(other))
             {
                 const std::array<float, 3>& placed = parts[static_cast<size_t>(other)].Position;
-
-                if (players(other) && std::hypot(placed[0] - spot.X, placed[1] - spot.Y) < apart)
-                {
-                    return false;
-                }
+                units.emplace_back(placed[0], placed[1], placed[2]);
             }
+        }
 
-            return true;
-        };
+        const float apart = CoopUnitsApartMeters * WorldUnitsPerMeter;
+        const auto open = [](const MCVector3D& spot) { return GameMap().CellPassable(spot); };
 
-        if (const std::optional<MCVector3D> open = MCNearestSpot(at, CoopOpenGroundMeters, clear); open.has_value())
+        if (const std::optional<MCVector3D> spot = MCCoopOpenSpot(units, unit, CoopOpenGroundMeters, apart, open);
+            spot.has_value())
         {
             SDL_Log("Co-op: part %d placed off open ground at (%.0f, %.0f) starts at (%.0f, %.0f)", part, at.X, at.Y,
-                    open->X, open->Y);
-            position[0] = open->X;
-            position[1] = open->Y;
+                    spot->X, spot->Y);
+            position[0] = spot->X;
+            position[1] = spot->Y;
         }
         else
         {

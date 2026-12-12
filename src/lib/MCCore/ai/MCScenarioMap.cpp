@@ -587,3 +587,27 @@ auto MCNearestGroupMove(std::span<const MCVector3D> group, float meters,
 
     return MCVector3D(spot->X - first.X, spot->Y - first.Y, 0.0f);
 }
+
+auto MCCoopOpenSpot(std::span<const MCVector3D> units, size_t unit, float meters, float apart,
+                    const std::function<bool(const MCVector3D&)>& open) -> std::optional<MCVector3D>
+{
+    const auto clear = [&](const MCVector3D& spot)
+    {
+        if (!open(spot))
+        {
+            return false;
+        }
+
+        for (size_t other = 0; other < units.size(); other++)
+        {
+            if (other != unit && std::hypot(units[other].X - spot.X, units[other].Y - spot.Y) < apart)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    };
+
+    return MCNearestSpot(units[unit], meters, clear);
+}

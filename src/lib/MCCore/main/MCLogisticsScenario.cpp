@@ -1016,7 +1016,8 @@ auto MCLogistics::WriteStartFile(std::string_view scenarioName, std::string_view
         WriteCoopBlocks(in, out);
         in.Close();
         out.Close();
-        return 0;
+        // Port-only (the r16 review): written whole, failed if a profile it names wasn't (MCCoopForce::Written).
+        return force.Written ? 0 : WRITE_ERR;
     }
 
     // The force's pilots (vehicle crews from their profiles). The salvage went to the head of the lists, so the

@@ -10,6 +10,7 @@
 #include "linkup/MCSessionManager.h"
 #include "gui/MCGuiEvent.h"
 #include "gui/MCScreenChange.h"
+#include "lib/MCFile.h"
 #include "lib/MCRandomId.h"
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopSession.h"
@@ -21,12 +22,14 @@
 #include "logistics/MCSoloMenu.h"
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCSaves.h"
+#include "main/MCGamePaths.h"
 #include "main/MCLogistics.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerMessages.h"
 #include "platform/MCDirectPlay.h"
 #include "ui/MCRmlDialog.h"
 #include "platform/MCDisplay.h"
+#include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
 
 #include <RmlUi/Core/Element.h>
@@ -615,20 +618,90 @@ namespace MCTestGuest
         /// messages (MCFidpPlayer's OutgoingSendCount), the count at every player number's place, the host's among
         /// them: the host takes a count once, so an ask again (the room switched to another campaign) is the next.
         /// </summary>
-        void AskSeat(uint32_t to, const MCCoopSeatAsk& seat)
+        void AskSeat(uint32_t to, const MCCoopSeatAsk& seat) { SendCounted(to, MCCoopSeatMessage(seat)); }
+
+    private:
+        /// <summary>Sends <paramref name="message"/> counted as a game counts its guaranteed ones (<see cref="AskSeat"/>).</summary>
+        void SendCounted(uint32_t to, std::vector<uint8_t> message)
         {
-            std::vector<uint8_t> ask = MCCoopSeatMessage(seat);
+            const uint8_t count = _Counted++;
 
             for (int32_t number = 0; number < MaxLinkupPlayers; number++)
             {
-                SetLinkupSendCount(ask, number, _SeatAsks);
+                SetLinkupSendCount(message, number, count);
             }
 
-            _SeatAsks++;
-            SendBytes(to, ask);
+            SendBytes(to, message);
         }
 
-    private:
+        /// <summary>
+        /// Verifies each guaranteed message from <paramref name="from"/>, as a game's linkup does, from the first co-op
+        /// seat table on (those before it then, too): a co-op save's pieces go only as the ones before are verified
+        /// (MCSessionManager::SendInTurn). Outside co-op this guest verifies nothing, as before.
+        /// </summary>
+        void VerifyInCoop(uint32_t from, std::span<const uint8_t> message)
+        {
+            if (message.size() < sizeof(MCFIGuaranteedMessageHeader) ||
+                (LinkupHeaderOf(message) & FIMSG_GUARANTEED) == 0)
+            {
+                return;
+            }
+
+            const uint16_t type = ReadLinkupMessage<MCFIMessageHeader>(message).Type();
+
+            if (type == static_cast<uint16_t>(MCLinkupMessageType::PlayerNumbers))
+            {
+                const auto numbers = ReadLinkupMessage<MCFIPlayerNumbersMessage>(message);
+                const auto mine = std::ranges::find(numbers.PlayerIDs, Id());
+                _Number =
+                    mine != numbers.PlayerIDs.end() ? static_cast<int32_t>(mine - numbers.PlayerIDs.begin()) : _Number;
+            }
+
+            _InCoop = _InCoop || type == static_cast<uint16_t>(MCMPMessageType::CoopSeats);
+
+            if (_Number >= 0)
+            {
+                _ToVerify.push_back(LinkupSendCount(message, _Number));
+            }
+
+            if (!_InCoop)
+            {
+                return;
+            }
+
+            for (const uint8_t count : std::exchange(_ToVerify, {}))
+            {
+                MCFIVerifyMessage verify;
+                verify.Header = LinkupHeader(MCLinkupMessageType::Verify);
+                verify.Count = 1;
+                std::ranges::fill(verify.Entries.front().SendCount, count);
+                SendBytes(from, LinkupBytes(verify, verify.WireSize()));
+            }
+        }
+
+        /// <summary>
+        /// Says a co-op save is taken once its last piece comes (the first time it does), as a game's guest does
+        /// (MCCoopOp::SaveTaken): the host's room waits for it.
+        /// </summary>
+        void SaySaveTaken(uint32_t from, std::span<const uint8_t> message)
+        {
+            if (message.size() < sizeof(MCFIMessageHeader) || ReadLinkupMessage<MCFIMessageHeader>(message).Type() !=
+                                                                  static_cast<uint16_t>(MCMPMessageType::CoopSave))
+            {
+                return;
+            }
+
+            const std::optional<MCCoopImagePiece> piece = MCReadCoopImage(message);
+
+            if (piece.has_value() && piece->Offset + piece->Bytes.size() == piece->Total &&
+                _LastPieces.emplace(message.begin(), message.end()).second)
+            {
+                SendCounted(from,
+                            MCCoopOrderMessage(
+                                {.Number = 1, .Op = MCCoopOp::SaveTaken, .Name = std::to_string(piece->Head.Serial)}));
+            }
+        }
+
         /// <summary>
         /// How long a guest pings (<see cref="Ping"/>), and how often: as long as a test waits for an answer. A host
         /// hears no ping from a player it hasn't taken in yet, and a slow machine's host takes a guest in after its
@@ -640,7 +713,13 @@ namespace MCTestGuest
 
         void Take(uint32_t from, std::span<const uint8_t> message) override
         {
+            if (from != 0)
+            {
+                VerifyInCoop(from, message);
+            }
+
             Answer(from, message);
+            SaySaveTaken(from, message);
             Keep(message);
             KeepWatched(message);
             KeepRecorded(from, message);
@@ -849,7 +928,13 @@ namespace MCTestGuest
         /// <summary>What the guest's file reports say (<see cref="AnswerFiles"/>).</summary>
         std::atomic<uint32_t> _FileAnswer = 0;
         /// <summary>Port-only (Redux HD): the seats asked for so far (<see cref="AskSeat"/>), its next ask's count.</summary>
-        uint8_t _SeatAsks = 0;
+        std::atomic<uint8_t> _Counted = 0;
+        /// <summary>The saves' last pieces taken (<see cref="SaySaveTaken"/>), as they came.</summary>
+        std::set<std::vector<uint8_t>> _LastPieces;
+        /// <summary>This guest's number in the session (-1 until told), whether the room is co-op, and the counts to verify (<see cref="VerifyInCoop"/>).</summary>
+        int32_t _Number = -1;
+        bool _InCoop = false;
+        std::vector<uint8_t> _ToVerify;
         /// <summary>The load missions the host sent.</summary>
         std::atomic<int32_t> _MissionsLoaded = 0;
         /// <summary>
@@ -1963,6 +2048,44 @@ namespace MCTestGuest
         REQUIRE_EQ(MCCoopCampaign::KeepCopy(*image), MCCoopKept::Kept);
         GlobalLog()->CurrentMission = -1;
         return kept.Id;
+    }
+
+    /// <summary>Port-only (the r16 review): where a copy blocked (<see cref="BlockCoopCopy"/>) waits, beside its place.</summary>
+    inline constexpr std::string_view BlockedCopySuffix = ".held";
+
+    /// <summary>The file of co-op campaign <paramref name="id"/>'s copy in this game's save folder.</summary>
+    inline std::filesystem::path CoopCopyFile(std::string_view id)
+    {
+        return MCFileSystem::ResolveWrite(GamePath(SavePath, id, MCCoopCampaign::CopyExtension));
+    }
+
+    /// <summary>
+    /// Port-only (the r16 review): where this game keeps co-op campaign <paramref name="id"/>'s copy, a folder made in
+    /// place of the file (the copy there set aside): it can't be written, as on a full disk.
+    /// </summary>
+    inline void BlockCoopCopy(std::string_view id)
+    {
+        const std::filesystem::path copy = CoopCopyFile(id);
+
+        if (std::filesystem::exists(copy))
+        {
+            std::filesystem::rename(copy, copy.string() + std::string(BlockedCopySuffix));
+        }
+
+        REQUIRE(std::filesystem::create_directory(copy));
+    }
+
+    /// <summary>Port-only (the r16 review): campaign <paramref name="id"/>'s copy as before <see cref="BlockCoopCopy"/>: its folder gone, the copy set aside back.</summary>
+    inline void UnblockCoopCopy(std::string_view id)
+    {
+        const std::filesystem::path copy = CoopCopyFile(id);
+        const std::filesystem::path held = copy.string() + std::string(BlockedCopySuffix);
+        REQUIRE(std::filesystem::remove(copy));
+
+        if (std::filesystem::exists(held))
+        {
+            std::filesystem::rename(held, copy);
+        }
     }
 
     /// <summary>

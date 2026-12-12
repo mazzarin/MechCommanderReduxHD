@@ -336,8 +336,9 @@ struct MCCoopCampaign
 
     /// <summary>
     /// Keeps co-op save <paramref name="image"/> (checked, <see cref="Facts"/>) as its campaign's copy in the save folder
-    /// (<i>Id</i>.coop) when its serial is newer than the copy kept's (or none is, or that one doesn't read): written
-    /// durably, beside it and renamed over it, as a save is (MCMissionLogisticsBridge::CommitSave).
+    /// (<i>Id</i>.coop) when its serial is newer than the copy kept's (or none is, or that one doesn't read: backed up
+    /// first, <see cref="BackupExtension"/>, its serial 0; one that can't be read at all stays): written durably, beside
+    /// it and renamed over it, as a save is (MCMissionLogisticsBridge::CommitSave).
     /// </summary>
     /// <returns>What became of it (logged unless kept or not newer).</returns>
     static MCCoopKept KeepCopy(std::span<const uint8_t> image);

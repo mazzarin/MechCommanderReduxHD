@@ -10,6 +10,7 @@
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCoopOrders.h"
 #include "logistics/MCDeploy.h"
+#include "logistics/MCLogChat.h"
 #include "logistics/MCMechBay.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCPurPilotList.h"
@@ -429,6 +430,27 @@ bool MCCoopSession::Playing()
     return session.has_value() && !session->get().Campaign.Id.empty() && MCCoopIds::Played();
 }
 
+bool MCCoopSession::Unheld()
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!MCCoopIds::Played() || !current.has_value() || current->get().Hosting)
+    {
+        return false;
+    }
+
+    const MCCoopSession& session = *current;
+
+    if (session._Table.CampaignId.empty())
+    {
+        return false;
+    }
+
+    // (An older serial with a seat's state still waiting is the host's, not yet taken: TakeHeldSeatStates.)
+    const bool behind = session.Campaign.Serial != session._Table.Serial && session._HeldSeatStates.empty();
+    return session.Campaign.Id != session._Table.CampaignId || session.SeatImages.empty() || behind;
+}
+
 MCOptionalRef<MCCoopSession> MCCoopSession::Make(bool hosting)
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
@@ -569,6 +591,7 @@ bool MCCoopSession::ChooseMission()
 
 bool MCCoopSession::Commit()
 {
+    const uint32_t serial = Campaign.Serial;
     std::expected<std::vector<uint8_t>, std::string> save = MakeSave();
 
     // A save that changed (a seat's player, a new deal) is a newer one.
@@ -581,6 +604,7 @@ bool MCCoopSession::Commit()
     if (!save.has_value())
     {
         SDL_Log("Co-op: campaign %s's save wasn't made: %s", Campaign.Id.c_str(), save.error().c_str());
+        Campaign.Serial = serial;
         return false;
     }
 
@@ -588,14 +612,34 @@ bool MCCoopSession::Commit()
 
     if (!images.has_value())
     {
+        Campaign.Serial = serial;
+        return false;
+    }
+
+    // Port-only (the r16 review): kept on this game's disk before it's the campaign's, so a save the disk didn't take
+    // (logged) is never shared: the campaign stays at the save before it on every game, as the host's restart would
+    // find it, and the player is told. The save held is kept already (read from the copy, or kept when taken).
+    if (const MCCoopKept kept = *save == _Save ? MCCoopKept::NotNewer : MCCoopCampaign::KeepCopy(*save);
+        kept == MCCoopKept::NotWritten || kept == MCCoopKept::Refused)
+    {
+        Campaign.Serial = serial;
+        _NotSavedUntold = true;
         return false;
     }
 
     _Save = std::move(*save);
     SeatImages = std::move(*images);
-    // (A refusal or a disk that didn't take it is logged; the session goes on with the save it holds.)
-    MCCoopCampaign::KeepCopy(_Save);
     return true;
+}
+
+void MCCoopSession::TellNotSaved()
+{
+    if (const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+        _NotSavedUntold && logistics != nullptr && logistics->Chat != nullptr)
+    {
+        logistics->Chat->AddLine(NotSavedText);
+        _NotSavedUntold = false;
+    }
 }
 
 void MCCoopSession::Share()
@@ -839,6 +883,9 @@ void MCCoopSession::TendRoom()
     MCCoopSession& session = *current;
     const uint32_t me = OwnId();
     std::set<uint32_t> there;
+    // Port-only (the r16 review): a save the disk didn't take (after a mission's results, which the menus' way back
+    // clears the chat after) said in the room's chat.
+    session.TellNotSaved();
 
     for (const MCRoomModel::MCSeat& seat : logistics->Room.Seats)
     {
@@ -925,7 +972,36 @@ bool MCCoopSession::EveryoneSeated(std::span<const uint32_t> players)
                                    const auto guest = session._Guests.find(player);
                                    return session.Campaign.SeatOf(player).has_value() &&
                                           guest != session._Guests.end() &&
-                                          guest->second.Serial == session.Campaign.Serial;
+                                          guest->second.Serial == session.Campaign.Serial &&
+                                          guest->second.Taken == session.Campaign.Serial;
+                               });
+}
+
+bool MCCoopSession::SavesTaken()
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || !current->get().Hosting)
+    {
+        return true;
+    }
+
+    const MCCoopSession& session = *current;
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    // A guest gone takes none (TendRoom forgets it only in the room).
+    const auto gone = [&game](uint32_t player)
+    {
+        const std::shared_ptr<MCFidpPlayer> guest =
+            game != nullptr && game->SessionManager != nullptr ? game->SessionManager->GetPlayer(player) : nullptr;
+        return guest == nullptr || !guest->HasPlayerNumber;
+    };
+
+    return std::ranges::all_of(session._Guests,
+                               [&](const auto& guest)
+                               {
+                                   return guest.second.Taken == guest.second.Serial ||
+                                          !session.Campaign.SeatOf(guest.first).has_value() || gone(guest.first);
                                });
 }
 
@@ -1120,14 +1196,14 @@ bool MCCoopSession::Deal()
     return true;
 }
 
-void MCCoopSession::TakeSavePiece(uint32_t from, MCCoopImagePiece piece)
+bool MCCoopSession::TakeSavePiece(uint32_t from, MCCoopImagePiece piece)
 {
     const MCOptionalRef<MCCoopSession> current = Current();
 
     if (!current.has_value())
     {
         SDL_Log("Co-op: player %u's save dropped: this game holds no co-op campaign", from);
-        return;
+        return true;
     }
 
     MCCoopSession& session = *current;
@@ -1137,11 +1213,11 @@ void MCCoopSession::TakeSavePiece(uint32_t from, MCCoopImagePiece piece)
     switch (session._SavePieces[from].Take(std::move(piece), whole, head))
     {
         case MCCoopAssembly::MCTaken::More:
-            return;
+            return true;
         case MCCoopAssembly::MCTaken::OutOfOrder:
         {
             SDL_Log("Co-op: a piece of player %u's save out of order; the save is dropped", from);
-            return;
+            return false;
         }
         case MCCoopAssembly::MCTaken::Whole:
             break;
@@ -1152,11 +1228,10 @@ void MCCoopSession::TakeSavePiece(uint32_t from, MCCoopImagePiece piece)
     {
         SDL_Log("Co-op: player %u's save dropped: campaign %s's room plays this game's", from,
                 session.Campaign.Id.c_str());
+        return true;
     }
-    else
-    {
-        session.TakeHostSave(whole);
-    }
+
+    return session.TakeHostSave(whole);
 }
 
 bool MCCoopSession::TakeCampaign(MCCoopCampaign campaign, std::span<const uint8_t> save)
@@ -1209,26 +1284,34 @@ bool MCCoopSession::TakeCampaign(MCCoopCampaign campaign, std::span<const uint8_
     return true;
 }
 
-void MCCoopSession::TakeHostSave(std::span<const uint8_t> save)
+bool MCCoopSession::TakeHostSave(std::span<const uint8_t> save)
 {
     const std::expected<MCCoopCopy, std::string> facts = MCCoopCampaign::Facts(save);
 
     if (!facts.has_value() || facts->Id != _Table.CampaignId)
     {
         SDL_Log("Co-op: the host's save dropped: it isn't the room's campaign %s's", _Table.CampaignId.c_str());
-        return;
+        return false;
     }
 
     std::expected<MCCoopCampaign, std::string> read = MCCoopCampaign::FromImage(save);
 
     if (!read.has_value() || !TakeCampaign(std::move(*read), save))
     {
-        return;
+        return false;
     }
 
     KeepHosts(save);
     SeatAsTold();
     SDL_Log("Co-op: the host's save of campaign %s taken, serial %u", Campaign.Id.c_str(), Campaign.Serial);
+
+    if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr && game->SessionManager != nullptr)
+    {
+        // Its Number counts for nothing, but none is 0 on the wire.
+        game->SendCoopOrder({.Number = 1, .Op = MCCoopOp::SaveTaken, .Name = std::to_string(Campaign.Serial)});
+    }
+
+    return true;
 }
 
 void MCCoopSession::KeepHosts(std::span<const uint8_t> save)
@@ -1348,6 +1431,23 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
     }
 }
 
+void MCCoopSession::TakeSaveTaken(uint32_t from, std::string_view serial)
+{
+    const auto guest = _Guests.find(from);
+
+    // Only the save last sent it: one before it was overtaken on its way.
+    if (guest == _Guests.end() || !guest->second.Serial.has_value() || serial != std::to_string(*guest->second.Serial))
+    {
+        SDL_Log("Co-op: player %u took a save of campaign %s that isn't the last sent it", from, Campaign.Id.c_str());
+        return;
+    }
+
+    guest->second.Taken = guest->second.Serial;
+    SDL_Log("Co-op: player %u has taken campaign %s's save, serial %u", from, Campaign.Id.c_str(),
+            *guest->second.Serial);
+    CheckRoom();
+}
+
 void MCCoopSession::TakeOrder(uint32_t from, const MCCoopOrder& order)
 {
     const MCOptionalRef<MCCoopSession> current = Current();
@@ -1359,6 +1459,13 @@ void MCCoopSession::TakeOrder(uint32_t from, const MCCoopOrder& order)
     }
 
     MCCoopSession& session = *current;
+
+    if (order.Op == MCCoopOp::SaveTaken)
+    {
+        session.TakeSaveTaken(from, order.Name);
+        return;
+    }
+
     const std::optional<size_t> seat = session.Campaign.SeatOf(from);
 
     if (!seat.has_value() || *seat >= session.SeatImages.size())
@@ -1389,13 +1496,19 @@ void MCCoopSession::TakeOrder(uint32_t from, const MCCoopOrder& order)
 
         // The campaign saved again (a newer serial, kept), the seat's image taken from it, and the seat held as its
         // image reads, as the guest takes it: what a save doesn't keep (a 'Mech's base price, read back as the price it
-        // was saved at) is then the same on both games.
-        if (answer == MCCoopAnswer::Done && !session.Commit())
+        // was saved at) is then the same on both games. Port-only (the r16 review): a save not kept (a full disk)
+        // refuses the order, the seat read back from the image before it (the order undone), as the guest holds it.
+        const bool applied = answer == MCCoopAnswer::Done;
+
+        if (applied && !session.Commit())
         {
-            SDL_Log("Co-op: campaign %s wasn't saved after player %u's order %u (seat %zu)",
+            SDL_Log("Co-op: campaign %s wasn't saved after player %u's order %u (seat %zu): the order is undone",
                     session.Campaign.Id.c_str(), from, order.Number, *seat);
+            answer = MCCoopAnswer::Refused;
+            session.TellNotSaved();
         }
-        else if (answer == MCCoopAnswer::Done)
+
+        if (applied)
         {
             session.ReadSeatBack(*seat, MCArrivals::Anew);
             KeepArrivals(std::move(before), session.Campaign.Seats[*seat].Company);
@@ -1447,21 +1560,29 @@ namespace
     constexpr size_t MostHeldAnswers = 256;
 }
 
+bool MCCoopSession::HoldsStateOf(size_t seat) const
+{
+    return std::ranges::any_of(_HeldSeatStates, [seat](const auto& held) { return held.first.Seat == seat; });
+}
+
 void MCCoopSession::TakeHeldSeatStates()
 {
-    if (!_HeldSeatState.has_value())
+    if (_HeldSeatStates.empty())
     {
         return;
     }
 
-    // The orders the held states before the newest answered, then the newest taken (its orders still out done again).
+    // The orders the held own states replaced answered, then the states taken as they came (this game's orders still
+    // out done again on its own).
     for (const auto& [order, answer] : std::exchange(_HeldAnswers, {}))
     {
         MCPlanningActions::Reconcile(order, answer, false);
     }
 
-    const auto [head, image] = *std::exchange(_HeldSeatState, std::nullopt);
-    TakeSeatState(head, image);
+    for (const auto& [head, image] : std::exchange(_HeldSeatStates, {}))
+    {
+        TakeSeatState(head, image);
+    }
 }
 
 void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image)
@@ -1475,16 +1596,26 @@ void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const u
 
     const bool own = OwnSeatIn == head.Seat;
 
-    // Port-only (the user's, 9 Dec): never under the player's hand; taken once the screen holds nothing.
-    if (own && MCPlanningActions::Holding())
+    // Port-only (the user's, 9 Dec): never under the player's hand; taken once the screen holds nothing. Every seat's
+    // (the release 16 review): each image holds the shop, and another seat's taken while this game's own waited left
+    // the own one, taken after it, to put an older shop and serial back.
+    if (OwnSeatIn.has_value() && MCPlanningActions::Holding())
     {
-        // The newest kept whole; one it replaces leaves only its answer (a host can't grow what's held).
-        if (_HeldSeatState.has_value() && _HeldSeatState->first.Order != 0 && _HeldAnswers.size() < MostHeldAnswers)
+        // Each seat's newest kept whole, at the back; one it replaces leaves only its answer (a host can't grow what's
+        // held: a state a seat at most).
+        if (const auto replaced =
+                std::ranges::find(_HeldSeatStates, head.Seat, [](const auto& held) { return held.first.Seat; });
+            replaced != _HeldSeatStates.end())
         {
-            _HeldAnswers.emplace_back(_HeldSeatState->first.Order, _HeldSeatState->first.Answer);
+            if (own && replaced->first.Order != 0 && _HeldAnswers.size() < MostHeldAnswers)
+            {
+                _HeldAnswers.emplace_back(replaced->first.Order, replaced->first.Answer);
+            }
+
+            _HeldSeatStates.erase(replaced);
         }
 
-        _HeldSeatState.emplace(head, std::vector<uint8_t>(image.begin(), image.end()));
+        _HeldSeatStates.emplace_back(head, std::vector<uint8_t>(image.begin(), image.end()));
         return;
     }
 
@@ -1729,12 +1860,28 @@ MCOptionalRef<const MCCoopFielded> MCCoopSession::FieldedPart(int32_t partId) co
 
 void MCCoopSession::FollowSerial(uint32_t serial)
 {
-    if (serial == Campaign.Serial)
+    // Port-only (the release 16 review): never back to an older save's serial (a state that waited, taken late).
+    if (!MCSerialBefore(Campaign.Serial, serial))
     {
         return;
     }
 
     Campaign.Serial = serial;
+    _KeepDue = true;
+    KeepIfDue();
+}
+
+void MCCoopSession::KeepIfDue()
+{
+    // Port-only (the release 16 review): this game's seat as the host holds it, nothing of its own on it (an order out,
+    // a knob's place unsent, a thing in hand): the host refusing one (its answer at the same serial) left the copy
+    // kept with what was refused.
+    if (!_KeepDue || MCPlanningActions::AheadOfHost())
+    {
+        return;
+    }
+
+    _KeepDue = false;
 
     // The same seats make the host's bytes (MCCoopCampaign::Image): this game keeps the copy the host keeps.
     if (const std::expected<std::vector<uint8_t>, std::string> save = MakeSave(); save.has_value())
@@ -1743,8 +1890,8 @@ void MCCoopSession::FollowSerial(uint32_t serial)
     }
     else
     {
-        SDL_Log("Co-op: campaign %s's save at the host's serial %u wasn't made: %s", Campaign.Id.c_str(), serial,
-                save.error().c_str());
+        SDL_Log("Co-op: campaign %s's save at the host's serial %u wasn't made: %s", Campaign.Id.c_str(),
+                Campaign.Serial, save.error().c_str());
     }
 }
 

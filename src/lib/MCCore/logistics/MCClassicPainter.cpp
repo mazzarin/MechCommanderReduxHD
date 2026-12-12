@@ -25,6 +25,14 @@ namespace
     /// <summary>The font family of words not drawn (one always there).</summary>
     constexpr std::string_view UnusedFamily = "mc-white";
 
+    /// <summary>Whether the styles (<see cref="MCPainter::Style"/>) of two things are alike: every value they're made from.</summary>
+    bool StyledAlike(const MCDrawn& a, const MCDrawn& b)
+    {
+        return a.Kind == b.Kind && a.X == b.X && a.Y == b.Y && a.CutWidth == b.CutWidth && a.CutHeight == b.CutHeight &&
+               a.InX == b.InX && a.InY == b.InY && a.Width == b.Width && a.Height == b.Height && a.Colour == b.Colour &&
+               a.Family == b.Family;
+    }
+
     /// <summary>The palette's entries as read (black for every entry if it can't be read, and for the reserved ones).</summary>
     const std::array<SDL_Color, PaletteSize>& PaletteColours()
     {
@@ -341,21 +349,30 @@ void MCPainter::PadTo(std::vector<MCDrawn>& drawn, size_t size)
     }
 }
 
+bool MCPainter::Shows(const std::vector<MCDrawn>& shown, const std::vector<MCDrawn>& drawn)
+{
+    if (drawn.size() > shown.size())
+    {
+        return false;
+    }
+
+    // What's past the things drawn is padding, all of it once its first is: a thing drawn always has a width (Add).
+    if (drawn.size() < shown.size() && shown[drawn.size()].CutWidth != 0)
+    {
+        return false;
+    }
+
+    return std::ranges::equal(drawn, std::span(shown).first(drawn.size()), [](const MCDrawn& a, const MCDrawn& b)
+                              { return StyledAlike(a, b) && a.Source == b.Source && a.Text == b.Text; });
+}
+
 void MCPainter::Style(std::vector<MCDrawn>& drawn, const std::vector<MCDrawn>& shown)
 {
-    // Drawn alike: every value the styles are made from the same.
-    const auto alike = [](const MCDrawn& a, const MCDrawn& b)
-    {
-        return a.Kind == b.Kind && a.X == b.X && a.Y == b.Y && a.CutWidth == b.CutWidth && a.CutHeight == b.CutHeight &&
-               a.InX == b.InX && a.InY == b.InY && a.Width == b.Width && a.Height == b.Height && a.Colour == b.Colour &&
-               a.Family == b.Family;
-    };
-
     for (size_t at = 0; at < drawn.size(); ++at)
     {
         MCDrawn& thing = drawn[at];
 
-        if (at < shown.size() && alike(thing, shown[at]))
+        if (at < shown.size() && StyledAlike(thing, shown[at]))
         {
             thing.BoxStyle = shown[at].BoxStyle;
             thing.PictureStyle = shown[at].PictureStyle;
