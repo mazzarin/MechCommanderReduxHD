@@ -1803,6 +1803,8 @@ namespace
             frames++;
             longFrames += ScenarioTime - before > LongFrameSeconds ? 1 : 0;
             longest = std::max(longest, ScenarioTime - before);
+            // (A game that lost its match in that frame has no mission.)
+            REQUIRE(Scenario() != nullptr);
             NoteObjectives(last, run.Steps);
         }
 
@@ -3490,6 +3492,7 @@ namespace
                                {
                                    const uint32_t now = CoopSessionHeld().Campaign.Serial;
                                    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+                                   // (Read, not only told of: a loss's save is the one held before.)
                                    return HoldsHostsCampaign() && (won ? now > serial : now == serial) &&
                                           game->InMission == 0 && game->SessionManager->CurrentSession() != nullptr &&
                                           game->SessionManager->CurrentSession() != matchRoom;
@@ -3780,6 +3783,27 @@ namespace
         EndOnHostAsWin();
 
         MCTwoGames::PlayTo("the results", [] { return Mission()->ResultsUp() && MCRoomEnd::OffersRematch(); });
+
+        // Said over the results as they come up, and again when it's tried again; then gone on without.
+        for (int32_t asked = 0; asked < 2; asked++)
+        {
+            MCTwoGames::PlayTo("the dialog saying it", [] { return MCRmlDialogs::Shown(); });
+            REQUIRE(MCRmlDialogs::Shown());
+            CHECK_EQ(MCRmlDialogs::Dialog(MCRmlFlow::MCOn::Mission)->Said().Text,
+                     std::string(MCCoopSession::NotSavedText));
+            CHECK_EQ(session.Campaign.Mission, played);
+            CHECK_EQ(session.Campaign.Serial, serial);
+
+            if (asked == 0)
+            {
+                MCRmlDialogs::Dialog(MCRmlFlow::MCOn::Mission)->PressMain();
+            }
+            else
+            {
+                MCRmlDialogs::Dialog(MCRmlFlow::MCOn::Mission)->PressOther();
+            }
+        }
+
         const std::shared_ptr<MCFidpSession> matchRoom = manager.CurrentSession();
         MCRoomEnd::Rematch();
         MCTwoGames::PlayTo("the room again",

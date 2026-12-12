@@ -7,6 +7,7 @@
 #include "TestGame.h"
 #include "gui/MCUpdateDisplay.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "platform/MCFileSystem.h"
@@ -169,7 +170,9 @@ namespace MCTwoGames
     /// </summary>
     inline bool StepFrame()
     {
-        if (StepFolder.empty() || StepTime() == OutOfMission)
+        // Over the results the mission's time stands, and a game stepping on it would run its clock minutes ahead of
+        // one still catching up with the end, giving up on its answers: paced by the wall's clock there.
+        if (StepFolder.empty() || StepTime() == OutOfMission || ScenarioResult != 0)
         {
             return false;
         }
