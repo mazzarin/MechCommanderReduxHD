@@ -279,6 +279,12 @@ void MCPurchaseClassic::OnHide()
     _StoreScroll.Release(false);
 }
 
+void MCPurchaseClassic::Resume(std::optional<MCTab> tab)
+{
+    _Inventory.SetUp(tab.value_or(_Inventory.Tab()), tab.has_value(), true);
+    ListStore(tab.value_or(_StoreTab), !tab.has_value());
+}
+
 void MCPurchaseClassic::ShowInventory(MCTab tab)
 {
     _Inventory.SetUp(tab, true, true);

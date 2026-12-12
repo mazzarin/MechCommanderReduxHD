@@ -32,7 +32,7 @@
 namespace
 {
     /// <summary>The HD settings with no row on the HD OPTIONS page yet (PREFS alone sets them).</summary>
-    constexpr std::array<std::string_view, 3> Unlisted = {"MoreUnits", "RepairWalkOut", "InterfaceStyle"};
+    constexpr std::array<std::string_view, 4> Unlisted = {"MoreUnits", "RepairWalkOut", "MenusStyle", "InterfaceStyle"};
 
     /// <summary>Whether <paramref name="setting"/> has a row on the HD OPTIONS page.</summary>
     bool Listed(const MCHdSettings::MCSetting& setting)
@@ -109,18 +109,19 @@ TEST_CASE("hd settings: each HD setting has its own key and global, off in the o
         CHECK_EQ(setting.Original, setting.Least);
         CHECK(setting.Personal >= setting.Least);
         CHECK(setting.Personal <= setting.Most);
-        // A choice of two is written as a boolean, but the fleck style's, a number; the interface style is one (CLASSIC
-        // alone offered).
-        CHECK_EQ(setting.Boolean, setting.Most == 1 && setting.Key != "HDFlecks");
-        CHECK((setting.Personal != setting.Original) == (setting.Key != "HDFlecks" && setting.Key != "InterfaceStyle" &&
-                                                         setting.Key != "MechBraking" && !setting.Player));
+        // A choice of two is written as a boolean, but the fleck style's and the menus' style's, numbers; the interface
+        // style is one (CLASSIC alone offered).
+        CHECK_EQ(setting.Boolean, setting.Most == 1 && setting.Key != "HDFlecks" && setting.Key != "MenusStyle");
+        CHECK((setting.Personal != setting.Original) ==
+              (setting.Key != "HDFlecks" && setting.Key != "InterfaceStyle" && setting.Key != "MenusStyle" &&
+               setting.Key != "MechBraking" && !setting.Player));
         // The tests keep the original's defaults (only the app calls UseHdByDefault and UsePersonalGameplay).
         CHECK_EQ(MCHdSettings::Default(setting), setting.Original);
         CHECK_EQ(setting.Gameplay,
                  setting.Key == "MechBraking" || setting.Key == "MoreUnits" || setting.Key == "RepairWalkOut");
     }
 
-    CHECK_EQ(keys.size(), size_t{21});
+    CHECK_EQ(keys.size(), size_t{22});
 }
 
 /// <summary>

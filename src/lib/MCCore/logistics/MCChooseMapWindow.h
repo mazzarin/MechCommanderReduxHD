@@ -6,11 +6,13 @@
 // time limit; beside them the picked one's picture, points, time limit and description. CHOOSE (Enter, or a double
 // click on a map) loads it into the room, as 1998's LOAD MAP did; CANCEL (Escape) goes back.
 
+#include "logistics/MCChooserClassic.h"
 #include "logistics/MCMatchMaps.h"
 #include "ui/MCRmlScreen.h"
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -60,6 +62,8 @@ public:
 
     /// <summary>The maps listed, and which is picked (-1: none).</summary>
     const std::vector<MCMatchMap>& Maps() const { return _Maps; }
+    /// <summary>For the tests: the times CLASSIC's order of the maps was made.</summary>
+    uint64_t ClassicOrders() const { return _ClassicOrders; }
     int Picked() const { return _Picked; }
     /// <summary>Port-only (Redux HD): the picked fan map's credit line, shown under its name; empty for none.</summary>
     const std::string& PickBy() const { return _PickBy; }
@@ -89,12 +93,18 @@ public:
     /// </summary>
     int OriginalCount() const { return _FanFrom; }
 
+    /// <summary>For the tests: CLASSIC's skin, LOAD MAP's (none in MODERN).</summary>
+    MCOptionalRef<const MCChooserClassic> Classic() const;
+
+    std::string StyleDocument() const override;
     void OnFrame() override;
     void OnDestroy() override;
 
 protected:
     void MakeModels(Rml::Context& context) override;
     void OnLoaded(Rml::ElementDocument& document) override;
+    void OnStyleLeft() override;
+    void OnStyleTaken(bool shown) override;
     void OnHide() override;
     bool OnKey(int key, int modifiers) override;
 
@@ -113,6 +123,10 @@ private:
     /// <summary>The list and the picked map's side put in the model.</summary>
     void ShowMaps();
     void ShowPick();
+    /// <summary>Port-only (CLASSIC): the skin's rows, the maps by their files as 0.7.3 listed them, and its pick.</summary>
+    void ListClassic();
+    /// <summary>LOAD MAP's rows made in its order: once for the maps as they are, not for each one picked.</summary>
+    void OrderClassic();
 
     /// <summary>
     /// The keys' focus put on the picked map once its row is laid out (the list's rows come with the model's next
@@ -154,6 +168,15 @@ private:
     void LetPreviewGo();
 
     std::unique_ptr<MCRmlModel> _Model;
+    /// <summary>Port-only (CLASSIC): LOAD MAP's skin, and the map (its place in the maps) each of its rows is; -1 a heading.</summary>
+    std::unique_ptr<MCChooserClassic> _Classic;
+    /// <summary>CLASSIC's skin while MODERN shows (ui/MCMenusStyle.h): its list as it was scrolled.</summary>
+    std::unique_ptr<MCChooserClassic> _ParkedClassic;
+    /// <summary>What was picked as MODERN was left; none once its list shows again.</summary>
+    std::optional<std::string> _PickedLeft;
+    std::vector<int> _ClassicMaps;
+    std::vector<MCChooserClassic::MCRow> _ClassicRows;
+    uint64_t _ClassicOrders = 0;
     /// <summary>The picked map's row still waits for the keys' focus (the window just opened).</summary>
     bool _FocusPicked = false;
     std::vector<MCMatchMap> _Maps;
@@ -168,6 +191,10 @@ private:
     /// <summary>The picked map's picture, a decorator (MCRmlArt::TerrainPicture).</summary>
     std::string _PickPicture;
     std::string _PickFacts;
+    /// <summary>Port-only (CLASSIC): its credit under AUTHOR, where "By" says nothing.</summary>
+    std::string _PickAuthor;
+    /// <summary>Port-only (CLASSIC): its time limit as the lobby writes it, NONE without.</summary>
+    std::string _PickTime;
     std::vector<MCDescriptionLine> _PickLines;
     /// <summary>The catalogue's revision the list was made from, and the room's map as the window opened (its file).</summary>
     uint64_t _MapsRevision = 0;

@@ -13,6 +13,7 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class MCRoomModel;
@@ -82,6 +83,8 @@ public:
     /// scenario ("mis0203"); empty when the campaign's data names none.
     /// </summary>
     const std::string& Scenario() const { return _Scenario; }
+    /// <summary>Port-only (CLASSIC): that mission's operation and its place in it, from 1; none with no scenario.</summary>
+    std::optional<std::pair<int, int>> Place() const { return _Place; }
 
     /// <summary>A campaign picked (its rows read, the first picked), and a row; whether the pick changed.</summary>
     bool PickCampaign(int at);
@@ -112,4 +115,5 @@ private:
     std::vector<MCCoopRow> _Rows;
     int _PickedRow = -1;
     std::string _Scenario;
+    std::optional<std::pair<int, int>> _Place;
 };

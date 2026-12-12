@@ -201,12 +201,25 @@ void MCMechBayClassic::SetUp()
                      true, true);
     std::erase_if(_Rows, [](const auto& row) { return row.first.expired(); });
 
-    // Nothing picked yet: the force's first 'Mech (none when the force has none).
-    if (SelectedMech() == nullptr && SelectedVehicle() == nullptr)
+    KeepPickInForce();
+}
+
+bool MCMechBayClassic::InForce(const MCLogPart& unit)
+{
+    return std::ranges::any_of(Units(), [&unit](const MCUnit& held)
+                               { return held.Mech.get() == &unit || held.Vehicle.get() == &unit; });
+}
+
+void MCMechBayClassic::KeepPickInForce()
+{
+    if (const std::shared_ptr<MCLogPart> picked = PickedUnit(); picked != nullptr && InForce(*picked))
     {
-        const std::vector<MCUnit> units = Units();
-        Select(!units.empty() ? units.front().Mech : std::shared_ptr<MCLogMech>());
+        return;
     }
+
+    // None picked: the force's first 'Mech (none when the force has none).
+    const std::vector<MCUnit> units = Units();
+    Select(!units.empty() ? units.front().Mech : std::shared_ptr<MCLogMech>());
 }
 
 void MCMechBayClassic::OnHide()
@@ -259,6 +272,44 @@ void MCMechBayClassic::ReturnCarry()
     // Port-only (Redux HD; the release 16 review): a co-op host's seat saved while it was carried (another player's
     // order answered meanwhile) kept it out of its place: the seat is sent, and saved, again.
     MCPlanningActions::Returned();
+}
+
+void MCMechBayClassic::Resume(std::optional<MCTab> tab)
+{
+    _Inventory.SetUp(tab.value_or(_Inventory.Tab()), tab.has_value(), true);
+    std::erase_if(_Rows, [](const auto& row) { return row.first.expired(); });
+}
+
+std::shared_ptr<MCLogPart> MCMechBayClassic::PickedUnit() const
+{
+    if (std::shared_ptr<MCLogMech> mech = SelectedMech(); mech != nullptr)
+    {
+        return mech;
+    }
+
+    return SelectedVehicle();
+}
+
+void MCMechBayClassic::PickUnit(const std::shared_ptr<MCLogPart>& unit)
+{
+    if (unit == nullptr || !InForce(*unit))
+    {
+        KeepPickInForce();
+        return;
+    }
+
+    if (unit == PickedUnit())
+    {
+        return;
+    }
+
+    if (unit->PartType == MCClassicParts::MechPartType)
+    {
+        Select(std::static_pointer_cast<MCLogMech>(unit));
+        return;
+    }
+
+    Select(std::static_pointer_cast<MCLogVehicle>(unit));
 }
 
 void MCMechBayClassic::ShowInventory(MCTab tab)

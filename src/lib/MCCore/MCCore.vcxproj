@@ -200,6 +200,7 @@
     <ClCompile Include="logistics\MCChooseCampaignModel.cpp" />
     <ClCompile Include="logistics\MCChooseCampaignWindow.cpp" />
     <ClCompile Include="logistics\MCChooseMapWindow.cpp" />
+    <ClCompile Include="logistics\MCChooserClassic.cpp" />
     <ClCompile Include="logistics\MCClassicInventory.cpp" />
     <ClCompile Include="logistics\MCClassicMatch.cpp" />
     <ClCompile Include="logistics\MCClassicPainter.cpp" />
@@ -609,6 +610,7 @@
     <ClCompile Include="terrain\MCTerrainWindow.cpp" />
     <ClCompile Include="terrain\MCToolPalButton.cpp" />
     <ClCompile Include="terrain\MCVideoWindow.cpp" />
+    <ClCompile Include="ui\MCMenusStyle.cpp" />
     <ClCompile Include="ui\MCRmlArt.cpp" />
     <ClCompile Include="ui\MCRmlChecks.cpp" />
     <ClCompile Include="ui\MCRmlClassic.cpp" />
@@ -819,6 +821,7 @@
     <ClInclude Include="logistics\MCChooseCampaignModel.h" />
     <ClInclude Include="logistics\MCChooseCampaignWindow.h" />
     <ClInclude Include="logistics\MCChooseMapWindow.h" />
+    <ClInclude Include="logistics\MCChooserClassic.h" />
     <ClInclude Include="logistics\MCClassicInventory.h" />
     <ClInclude Include="logistics\MCClassicMatch.h" />
     <ClInclude Include="logistics\MCClassicPainter.h" />
@@ -1182,6 +1185,7 @@
     <ClInclude Include="terrain\MCToolPalButton.h" />
     <ClInclude Include="terrain\MCVertex.h" />
     <ClInclude Include="terrain\MCVideoWindow.h" />
+    <ClInclude Include="ui\MCMenusStyle.h" />
     <ClInclude Include="ui\MCRmlArt.h" />
     <ClInclude Include="ui\MCRmlChecks.h" />
     <ClInclude Include="ui\MCRmlClassic.h" />

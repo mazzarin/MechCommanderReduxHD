@@ -129,7 +129,8 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
 .status .eyebrow { line-height: var(--h-menu-in); padding-top: 0.67dp /* place */; margin-right: var(--s-4); }
 .status .money { line-height: var(--h-menu-in); }
 .status .vrule { width: 1dp; height: 28dp; margin: 0dp var(--s-12); background-color: var(--c-rule); }
-#mainmenu { margin-right: var(--s-12); }
+#mainmenu { margin-right: var(--s-4); }
+#style-button { margin-right: var(--s-12); }
 .tabs { display: flex; flex-direction: row; }
 .tab { cursor: pointer; }
 /* A tab held (PURCHASING and the 'MECH BAY once a match's player is ready): dim, as an off button's words. */

@@ -154,9 +154,10 @@ public:
     /// </summary>
     static bool Held(SDL_Keycode key);
 
-private:
     /// <summary>The screens shown, the top first, each pinned while the caller holds them.</summary>
     std::vector<std::shared_ptr<MCRmlScreen>> ShownTopFirst() const;
+
+private:
     /// <summary>TakeKey's for one screen.</summary>
     bool TakeKeyOn(MCRmlScreen& screen, int key, int modifiers);
 

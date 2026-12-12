@@ -12,8 +12,8 @@ enum class MCInterfaceStyle : uint8_t
 };
 
 /// <summary>
-/// Port-only (Redux HD): PREFS "InterfaceStyle": the battle's interface and briefing's, PURCHASING's and MECH BAY's, 0
-/// CLASSIC (1998's) or 1 MODERN. Every build offers CLASSIC alone while MODERN is rethought: main/MCHdSettings.cpp's table
+/// Port-only (Redux HD): PREFS "InterfaceStyle": the battle's interface, 0 CLASSIC (1998's) or 1 MODERN (the menus
+/// have their own: ui/MCMenusStyle.h). Every build offers CLASSIC alone while MODERN is rethought: main/MCHdSettings.cpp's table
 /// reads a PREFS MODERN as CLASSIC and no row sets it; the tests and the recorder set it here. The battle follows it at
 /// once (MCTacticalInterface).
 /// </summary>

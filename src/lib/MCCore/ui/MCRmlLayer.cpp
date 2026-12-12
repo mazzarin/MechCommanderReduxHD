@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "ui/MCRmlLayer.h"
+#include "ui/MCMenusStyle.h"
 #include "ui/MCRmlKit.h"
 #include "platform/MCInput.h"
 
@@ -534,6 +535,17 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
             // typed (the campaign screen's 1998 cheat codes) any key, those the menus don't use too.
             if (GiveRawKey(*this, event.key) || GiveTyped(event.key))
             {
+                return true;
+            }
+
+            // Port-only (SPEC-menus.md's INTERFACE STYLE): CLASSIC's menus or MODERN's, while typing too.
+            if (event.key.key == MCMenusStyle::Key)
+            {
+                if (!event.key.repeat)
+                {
+                    MCMenusStyle::Press();
+                }
+
                 return true;
             }
 

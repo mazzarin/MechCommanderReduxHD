@@ -31,6 +31,8 @@
             <div class="text" data-attr-style="d.words">{{d.text}}</div>
         </div>
 
+        <div class="at button" id="style-button"></div>
+
         <div class="at clip" data-for="d : c_mission" data-attr-style="d.box">
             <img class="at" data-attr-src="d.source" data-attr-style="d.picture"/>
             <div class="text" data-attr-style="d.words">{{d.text}}</div>

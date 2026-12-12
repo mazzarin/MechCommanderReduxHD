@@ -29,6 +29,7 @@
 #include "platform/MCInput.h"
 #include "platform/MCPresenter.h"
 #include "sprite/MCHdArt.h"
+#include "ui/MCMenusStyle.h"
 #include "ui/MCRmlClassic.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlFlow.h"
@@ -36,9 +37,11 @@
 
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/Elements/ElementFormControlInput.h>
 
 #include <charconv>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 
 // Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the room in its two skins, the remade one and 0.7.3's
@@ -63,6 +66,9 @@ namespace
     constexpr std::string_view CoopPort = "127.0.0.1:29607";
     constexpr std::string_view ShotsAddress = "127.0.0.1:29135";
     constexpr std::string_view GuestShotsPort = "29136";
+    constexpr std::string_view SwitchAddress = "127.0.0.1:29137";
+    constexpr std::string_view MapsAddress = "127.0.0.1:29138";
+    constexpr std::string_view HandoverAddress = "127.0.0.1:29490";
     constexpr int32_t Players = 6;
     constexpr int32_t CampaignPlayers = 3;
     constexpr float Frame = 1.0f / 15.0f;
@@ -223,6 +229,13 @@ namespace
         return {Places::BoxLeft + In, Places::BoxTop + MCClassicTokens::ChatBox::Height / 2, false};
     }
 
+    /// <summary>The bar's switch to MODERN.</summary>
+    MCSpot StyleSwitchSpot()
+    {
+        namespace Switch = MCClassicTokens::StyleSwitch;
+        return {Switch::RoomLeft + Switch::BoxWidth / 2, Switch::Top + Switch::Height / 2, true};
+    }
+
     MCSpot Points(size_t team)
     {
         constexpr int32_t In = 30;
@@ -252,15 +265,20 @@ namespace
 
     /// <summary>
     /// The room's actions, each done in the skin shown (the remade room's by its elements, 0.7.3's at its places), with
-    /// what they leave in the room the same.
+    /// what they leave in the room the same; <paramref name="between"/>, if any, done after each one's press, before what
+    /// it left is looked at.
     /// </summary>
-    void DoRoomActions(uint32_t host, uint32_t guest, bool classic)
+    void DoRoomActions(uint32_t host, uint32_t guest, const std::function<void()>& between = {})
     {
-        MCRoomScreen& room = Screen();
-        const auto act = [classic](const std::function<void()>& remade, const std::function<void()>& its)
+        const auto act = [&between](const std::function<void()>& remade, const std::function<void()>& its)
         {
-            classic ? its() : remade();
+            Screen().Classic().has_value() ? its() : remade();
             Settle();
+
+            if (between)
+            {
+                between();
+            }
         };
 
         // The host on team 1, back to the players on no team, and on it again; then the guest on team 2.
@@ -293,27 +311,20 @@ namespace
             CHECK_EQ(Room().TechBase(MCRoomModel::Team1), tech);
         }
 
-        act([&] { MCTestGuest::RealClickOn(Find("#points1")); },
-            [&]
-            {
-                Click(Points(0));
-                MCScreenInput::RealKey(SDL_SCANCODE_END);
+        act([&] { MCTestGuest::RealClickOn(Find("#points1")); }, [&] { Click(Points(0)); });
 
-                for (size_t digit = 0; digit < MostDigits; ++digit)
-                {
-                    MCScreenInput::RealKey(SDL_SCANCODE_BACKSPACE);
-                }
-            });
-
-        if (classic)
+        // A click selects MODERN's figure; 0.7.3's box types on at its end, so it's emptied first.
+        if (Screen().Classic().has_value())
         {
+            MCScreenInput::RealKey(SDL_SCANCODE_END);
+
+            for (size_t digit = 0; digit < MostDigits; ++digit)
+            {
+                MCScreenInput::RealKey(SDL_SCANCODE_BACKSPACE);
+            }
         }
 
         MCTestGuest::RealType(std::to_string(TypedPoints));
-
-        if (classic)
-        {
-        }
 
         Settle();
         CHECK_EQ(Room().Points(MCRoomModel::Team1), TypedPoints);
@@ -404,10 +415,11 @@ namespace
         }
     }
 
-    void HostRoom(std::string_view address, bool classic, int32_t players = Players)
+    void HostRoom(std::string_view address, bool classic, int32_t players = Players,
+                  const std::function<void()>& afterBoot = {})
     {
         MCTestGame::BootOptions.MenusStyle = classic ? MCInterfaceStyle::Classic : MCInterfaceStyle::Modern;
-        REQUIRE(MCTestGame::StartLogistics());
+        REQUIRE(MCTestGame::StartLogistics(afterBoot));
         AttachArt();
         MCTestGuest::OpenLan();
         REQUIRE(MultiPlayer() != nullptr);
@@ -520,7 +532,8 @@ namespace
     }
 
     /// <summary>The lobby as it stands, at 4:3, 16:9 and 21:9, when --classic-room-shots asks.</summary>
-    void ShootAtEachShape(std::string_view name)
+    /// <param name="overSwitch">The mouse over the bar's switch to MODERN; else out of the way.</param>
+    void ShootAtEachShape(std::string_view name, bool overSwitch = false)
     {
         const std::optional<std::filesystem::path> folder = ShotsFolder();
 
@@ -540,6 +553,13 @@ namespace
             MCScreenInput::PixelMove(0.0f, 0.0f, Frame);
             SDL_Delay(ArtWaitMs);
             Settle();
+
+            if (overSwitch)
+            {
+                Move(StyleSwitchSpot());
+                Settle();
+            }
+
             CHECK(MCTestGame::SaveWholeWindow(*folder / std::format("{} {}.png", name, shape)));
         }
     }
@@ -556,7 +576,7 @@ TEST_CASE_ISOLATED("game: the room's actions by the mouse and keys leave the roo
     const MCTestGame::KeepPrefs kept;
     HostRoom(RemadeAddress, false);
     const std::unique_ptr<Guest> guest = JoinRoom(RemadeAddress, GuestName);
-    DoRoomActions(MultiPlayer()->SessionManager->MyPlayerID, guest->Id(), false);
+    DoRoomActions(MultiPlayer()->SessionManager->MyPlayerID, guest->Id());
 }
 
 /// <summary>
@@ -587,7 +607,7 @@ TEST_CASE_ISOLATED("game: the room's actions by the mouse and keys leave the roo
         }
 
         Settle();
-        DoRoomActions(host, guest->Id(), true);
+        DoRoomActions(host, guest->Id());
         ClickClassicOwn();
     }
 
@@ -595,6 +615,501 @@ TEST_CASE_ISOLATED("game: the room's actions by the mouse and keys leave the roo
     Click({MCClassicTokens::Campaign::ButtonLeft + In,
            MCClassicTokens::Campaign::ButtonTop + MCClassicTokens::Campaign::ButtonStep + 8, false});
     CHECK(SettleUntil([] { return !RoomScreenShown(); }));
+}
+
+namespace
+{
+    /// <summary>The menus' style switched by its key: the room now in the other.</summary>
+    void SwitchStyle()
+    {
+        const bool classic = Screen().Classic().has_value();
+        MCScreenInput::RealKey(SDL_SCANCODE_F7);
+        Settle();
+        CHECK_EQ(Screen().Classic().has_value(), !classic);
+        CHECK_EQ(MCMenusStyle::Classic(), !classic);
+    }
+
+    std::string SayTyped()
+    {
+        const auto* box = dynamic_cast<const Rml::ElementFormControlInput*>(&Find("#say"));
+        REQUIRE(box != nullptr);
+        return box->GetValue();
+    }
+
+    constexpr std::array Shapes = {std::pair{1280, 960}, std::pair{1920, 1080}, std::pair{3440, 1440}};
+
+    /// <summary>A point of a CLASSIC chooser's stage in the window's pixels.</summary>
+    std::pair<float, float> OnChooser(int32_t x, int32_t y)
+    {
+        const Rml::Vector2i window = MCRmlFlow::Menus().Menus().Context().GetDimensions();
+        const int32_t stage = MCRmlClassic::FillingWidth(window.x, window.y);
+        const MCRmlClassic::MCView view = MCRmlClassic::ViewOf(window.x, window.y, stage);
+        const float scale = static_cast<float>(view.Height) / MCRmlClassic::ScreenHeight;
+        return {static_cast<float>(view.X) + static_cast<float>(x) * scale,
+                static_cast<float>(view.Y) + static_cast<float>(y) * scale};
+    }
+
+    /// <summary>A row of the LOAD MAP window's list clicked in the window's pixels.</summary>
+    void ClickRow(const MCChooserClassic& classic, int32_t row)
+    {
+        const auto [x, y] = classic.PointOf(row);
+        const auto [left, top] = OnChooser(x, y);
+        MCScreenInput::PixelMove(left, top, Frame);
+        MCScreenInput::PixelButton(SDL_BUTTON_LEFT, true, left, top, Frame);
+        MCScreenInput::PixelButton(SDL_BUTTON_LEFT, false, left, top, Frame);
+    }
+
+    /// <summary>The middle of the list's scroll bar, <paramref name="y"/> down the list's pane.</summary>
+    std::pair<float, float> OnListBar(const MCChooserClassic& classic, int32_t y)
+    {
+        namespace Chooser = MCClassicTokens::Chooser;
+        return OnChooser(classic.Seen().Left + Chooser::PaneLeft + Chooser::PaneWidth -
+                             MCClassicTokens::Scroll::SliderWidth / 2,
+                         Chooser::PaneTop + y);
+    }
+
+    /// <summary>
+    /// What the grown box says of the one picked: its name on GAME LIST's line, AUTHOR's field and the one beside it, each
+    /// checked to show whole (a window's document, its words as RmlUi keeps them).
+    /// </summary>
+    std::array<std::string, 3> PickSaid(const MCOptionalRef<Rml::ElementDocument>& document)
+    {
+        REQUIRE(document.has_value());
+        Rml::Element* name = document->get().GetElementById("pick-name");
+        Rml::ElementList fields;
+        document->get().GetElementsByClassName(fields, "pick-field");
+        REQUIRE(name != nullptr);
+        REQUIRE_EQ(fields.size(), size_t{2});
+        std::array<std::string, 3> said;
+        const std::array<Rml::Element*, 3> places = {name, fields[0]->GetFirstChild(), fields[1]->GetFirstChild()};
+
+        for (size_t at = 0; at < places.size(); ++at)
+        {
+            REQUIRE(places[at] != nullptr);
+            said[at] = places[at]->GetInnerRML();
+            const MCTest::Scope words(said[at]);
+            const float room =
+                at == 0 ? name->GetClientWidth()
+                        : fields[at - 1]->GetClientWidth() - static_cast<float>(MCClassicTokens::Chooser::BoxInset);
+            CHECK(places[at]->GetScrollWidth() <= room);
+        }
+
+        return said;
+    }
+
+    /// <summary>Whether MODERN's CHOOSE MAP shows the map picked: its row whole in the list as scrolled.</summary>
+    bool PickedInView(MCChooseMapWindow& choose)
+    {
+        const MCOptionalRef<Rml::ElementDocument> document = choose.Document();
+        REQUIRE(document.has_value());
+        Rml::Element* list = document->get().GetElementById("list");
+        REQUIRE(list != nullptr);
+        Rml::ElementList rows;
+        list->GetElementsByClassName(rows, "list-row");
+        std::erase_if(rows, [](Rml::Element* row) { return !row->IsVisible(); });
+        REQUIRE(static_cast<size_t>(choose.Picked()) < rows.size());
+        Rml::Element& row = *rows[static_cast<size_t>(choose.Picked())];
+        constexpr float Rounding = 1.0f;
+        const float top =
+            row.GetAbsoluteOffset(Rml::BoxArea::Border).y - list->GetAbsoluteOffset(Rml::BoxArea::Border).y;
+        return top >= -Rounding &&
+               top + row.GetBox().GetSize(Rml::BoxArea::Border).y <= list->GetClientHeight() + Rounding;
+    }
+}
+
+/// <summary>
+/// Port-only (SPEC-menus.md's INTERFACE STYLE; you, 12 Dec: "a simple button or keyboard which switches between view
+/// modes"): the room's actions with the style switched after each one's press, at 4:3, 16:9 and 21:9: what each leaves is
+/// the same (a team, the points typed, the chat, MATCH OPTIONS' window or tab, CHOOSE MAP over the room); REMOVE's
+/// question holds the style until it's answered. Then a chat line switched away from as it's typed: its words, its caret,
+/// TEAM and the keys stay, and Enter sends it whole. The choice is kept in the settings; the battle's stays CLASSIC.
+/// </summary>
+TEST_CASE_ISOLATED("game: F7 switches the room between CLASSIC and MODERN mid-way, everything in it as it stood")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    HostRoom(SwitchAddress, true);
+    const std::unique_ptr<Guest> guest = JoinRoom(SwitchAddress, GuestName);
+    const uint32_t host = MultiPlayer()->SessionManager->MyPlayerID;
+    const auto between = []
+    {
+        if (RemoveAsked().empty())
+        {
+            SwitchStyle();
+            return;
+        }
+
+        const bool classic = Screen().Classic().has_value();
+        MCScreenInput::RealKey(SDL_SCANCODE_F7);
+        Settle();
+        CHECK_EQ(Screen().Classic().has_value(), classic);
+    };
+
+    for (const auto& [width, height] : Shapes)
+    {
+        const MCTest::Scope window(std::format("{}x{}", width, height));
+        SetWindow(width, height);
+
+        for (const uint32_t player : {host, guest->Id()})
+        {
+            Screen().Drop(player, MCRoomModel::NoTeam, 0);
+        }
+
+        Settle();
+
+        // From each style, so every action is done in both.
+        for (const bool classic : {true, false})
+        {
+            const MCTest::Scope from(classic ? "from CLASSIC" : "from MODERN");
+
+            if (Screen().Classic().has_value() != classic)
+            {
+                SwitchStyle();
+            }
+
+            for (const uint32_t player : {host, guest->Id()})
+            {
+                Screen().Drop(player, MCRoomModel::NoTeam, 0);
+            }
+
+            Settle();
+            DoRoomActions(host, guest->Id(), between);
+        }
+    }
+
+    if (!Screen().Classic().has_value())
+    {
+        SwitchStyle();
+    }
+
+    // Half a line to the team, then the key; the rest typed on; back by the key, and sent.
+    Screen().PressJoin(host, MCRoomModel::Team1);
+    Settle();
+    constexpr int32_t In = 3;
+    Click({Places::BoxLeft + MCClassicTokens::ChatBox::TeamLeft + In, Places::BoxTop + In, false});
+    REQUIRE(Classic().TeamChat);
+    Click(ChatKeys());
+    MCTestGuest::RealType("half a ");
+    SwitchStyle();
+    REQUIRE(!Screen().Classic().has_value());
+    CHECK_EQ(SayTyped(), std::string("half a "));
+    MCTestGuest::RealType("line");
+    Settle();
+    CHECK_EQ(SayTyped(), std::string("half a line"));
+    SwitchStyle();
+    CHECK(Classic().TeamChat);
+    CHECK_EQ(SayTyped(), std::string("half a line"));
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    Settle();
+    CHECK(Said("half a line"));
+    CHECK_EQ(SayTyped(), std::string());
+
+    // CLASSIC's: the red help line says what it does, whole, while the mouse is on it; a click switches, and the line is
+    // clear on the way back.
+    for (const auto& [width, height] : Shapes)
+    {
+        SetWindow(width, height);
+        Move(StyleSwitchSpot());
+        Settle();
+        CHECK_EQ(Classic().Help, std::string(MCClassicTokens::StyleSwitch::Help));
+        MCScreenInput::PixelMove(0.0f, 0.0f, Frame);
+        Settle();
+        CHECK(Classic().Help.empty());
+        Click(StyleSwitchSpot());
+        REQUIRE(!Screen().Classic().has_value());
+        MCScreenInput::PixelMove(0.0f, 0.0f, Frame);
+        MCScreenInput::RealKey(SDL_SCANCODE_F7);
+        Settle();
+        CHECK(Classic().Help.empty());
+    }
+
+    // MODERN's button, which takes the keys from the line (it goes on in CLASSIC), then the battle's own style untouched.
+    SwitchStyle();
+    MCTestGuest::RealType("and more");
+    MCTestGuest::RealClickOn(Find("#style-button"));
+    Settle();
+    CHECK(Screen().Classic().has_value());
+    CHECK_EQ(SayTyped(), std::string("and more"));
+    MCTestGuest::RealType("!");
+    Settle();
+    CHECK_EQ(SayTyped(), std::string("and more!"));
+    CHECK(InterfaceStyle() == MCInterfaceStyle::Classic);
+    SwitchStyle();
+    FinishPrefsWrites();
+    std::ifstream prefs(MCTestGame::PrefsPath());
+    const std::string saved((std::istreambuf_iterator<char>(prefs)), std::istreambuf_iterator<char>());
+    CHECK(saved.contains("MenusStyle=1"));
+    CHECK(!saved.contains("InterfaceStyle"));
+}
+
+/// <summary>
+/// Port-only (SPEC-menus.md's INTERFACE STYLE; the review of 12 Dec): what is half done in the room goes over F7 whole:
+/// an RP figure typed on at its end whatever commas the other look puts in, a chat line longer than CLASSIC's box holds
+/// (a narrower window's too) to its end, MATCH OPTIONS on the tab it was left on.
+/// </summary>
+TEST_CASE_ISOLATED("game: an RP figure, a long chat line and MATCH OPTIONS' tab go over F7 as they stand")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    HostRoom(HandoverAddress, true);
+    Screen().PressJoin(MultiPlayer()->SessionManager->MyPlayerID, MCRoomModel::Team1);
+    Settle();
+
+    // A digit typed in the other look goes on the end, past each comma MODERN's figure has and CLASSIC's hasn't.
+    for (const bool classic : {true, false})
+    {
+        for (const auto& [typed, now] :
+             {std::pair{"5000", 50001}, std::pair{"999", 9991}, std::pair{"999999", 9999991}})
+        {
+            const MCTest::Scope figure(std::format("{} typed in {}", typed, classic ? "CLASSIC" : "MODERN"));
+
+            if (Screen().Classic().has_value() != classic)
+            {
+                SwitchStyle();
+            }
+
+            if (classic)
+            {
+                Click(Points(0));
+                MCScreenInput::RealKey(SDL_SCANCODE_END);
+
+                for (size_t digit = 0; digit < MostDigits; ++digit)
+                {
+                    MCScreenInput::RealKey(SDL_SCANCODE_BACKSPACE);
+                }
+            }
+            else
+            {
+                MCTestGuest::RealClickOn(Find("#points1"));
+            }
+
+            MCTestGuest::RealType(typed);
+            Settle();
+            SwitchStyle();
+            MCTestGuest::RealType("1");
+            Settle();
+            CHECK_EQ(Room().Points(MCRoomModel::Team1), now);
+        }
+    }
+
+    // The chat's line: 150 letters and more, its end the part that matters.
+    constexpr int32_t Words = 18;
+    constexpr std::string_view Ending = "WAIT FOR ME";
+    std::string draft;
+
+    for (int32_t word = 0; word < Words; ++word)
+    {
+        draft += std::format("word{:02}  ", word);
+    }
+
+    draft += Ending;
+
+    if (Screen().Classic().has_value())
+    {
+        SwitchStyle();
+    }
+
+    SetWindow(Shapes[0].first, Shapes[0].second);
+    MCTestGuest::RealClickOn(Find("#say"));
+    MCTestGuest::RealType(draft);
+    Settle();
+    REQUIRE_EQ(SayTyped(), draft);
+    SwitchStyle();
+    CHECK_EQ(SayTyped(), draft);
+    // Wide, then narrow again.
+    SetWindow(Shapes[2].first, Shapes[2].second);
+    SetWindow(Shapes[0].first, Shapes[0].second);
+    CHECK_EQ(SayTyped(), draft);
+    // CLASSIC's box takes no more than it holds, and gives up only what the player takes off.
+    Click(ChatKeys());
+    MCTestGuest::RealType("x");
+    Settle();
+    CHECK_EQ(SayTyped(), draft);
+    MCScreenInput::RealKey(SDL_SCANCODE_BACKSPACE);
+    Settle();
+    CHECK_EQ(SayTyped(), draft.substr(0, draft.size() - 1));
+    MCTestGuest::RealType("E");
+    Settle();
+    SwitchStyle();
+    CHECK_EQ(SayTyped(), draft.substr(0, draft.size() - 1));
+    SwitchStyle();
+    Click(ChatKeys());
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    Settle();
+    CHECK(Said(draft.substr(draft.size() - Ending.size(), Ending.size() - 1)));
+    CHECK_EQ(SayTyped(), std::string());
+
+    // MATCH OPTIONS on WEAPONS, over to CLASSIC's tab and back.
+    SwitchStyle();
+    Screen().PressOptions();
+    Settle();
+    REQUIRE(MatchOptionsWindowShown());
+    MatchOptionsWindow()->ShowTab(MCMatchOptionsWindow::MCTab::Weapons);
+    Settle();
+    SwitchStyle();
+    CHECK(Classic().OptionsFront);
+
+    // Its rows made again for a change, not each frame.
+    const uint64_t made = Classic().OptionsMade;
+    Settle();
+    CHECK_EQ(Classic().OptionsMade, made);
+    REQUIRE(StepMatchOption(WeatherRow, 1));
+    Settle();
+    CHECK(Classic().OptionsMade > made);
+    SwitchStyle();
+    REQUIRE(MatchOptionsWindowShown());
+    CHECK(MatchOptionsWindow()->Tab() == MCMatchOptionsWindow::MCTab::Weapons);
+}
+
+/// <summary>
+/// Port-only (CLASSIC): LOAD MAP, 0.7.3's window over CHOOSE MAP's model, at 4:3, 16:9 and 21:9: every map's there by its
+/// file, the community's under their heading; picked by the mouse and the keys; switched with one picked, the same one
+/// picked in both; a second click, and Enter, choose it, Escape doesn't.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's LOAD MAP lists, picks and loads every map by the mouse and the keys")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    HostRoom(MapsAddress, true);
+
+    for (const auto& [width, height] : Shapes)
+    {
+        const MCTest::Scope shape(std::format("{}x{}", width, height));
+        SetWindow(width, height);
+        Click({Places::LoadMapLeft + Places::LoadMapWidth / 2, Places::LoadMapTop + 8, true});
+        REQUIRE(ChooseMapWindowShown());
+        MCChooseMapWindow& choose = *ChooseMapWindow();
+        const auto seen = [&choose]
+        {
+            REQUIRE(choose.Classic().has_value());
+            return choose.Classic()->get().Seen();
+        };
+
+        const uint64_t orders = choose.ClassicOrders();
+        const std::vector<std::string> rows = seen().Rows;
+        const auto heading = static_cast<int32_t>(std::ranges::find(rows, "COMMUNITY MAPS") - rows.begin());
+        CHECK_EQ(rows.size(), choose.Maps().size() + (static_cast<size_t>(heading) < rows.size() ? 1 : 0));
+        CHECK(std::ranges::is_sorted(rows.begin(), rows.begin() + heading));
+
+        // The keys: from the top down, over the heading, to the end, the one picked always in view.
+        MCScreenInput::RealKey(SDL_SCANCODE_HOME);
+        Settle();
+        CHECK_EQ(seen().Picked, 0);
+        MCScreenInput::RealKey(SDL_SCANCODE_DOWN);
+        Settle();
+        CHECK_EQ(seen().Picked, 1);
+        MCScreenInput::RealKey(SDL_SCANCODE_END);
+        Settle();
+        CHECK_EQ(seen().Picked, static_cast<int32_t>(rows.size()) - 1);
+
+        // What the box says of each, whole; the same in every window, so in the first alone.
+        if (std::pair{width, height} == Shapes.front())
+        {
+            for (size_t at = 0; at < choose.Maps().size(); ++at)
+            {
+                choose.Pick(static_cast<int>(at));
+                Settle();
+                const auto [name, author, time] = PickSaid(choose.Document());
+                CHECK(!name.empty());
+                CHECK_EQ(author.empty(), choose.Maps()[at].By.empty());
+                CHECK(!author.starts_with("By "));
+                CHECK(!time.empty());
+            }
+
+            MCScreenInput::RealKey(SDL_SCANCODE_END);
+            Settle();
+        }
+
+        // (The maps put in its order once, not for each one picked.)
+        CHECK_EQ(choose.ClassicOrders(), orders);
+        const int32_t most = seen().Offset;
+        REQUIRE(most > 0);
+        MCScreenInput::RealKey(SDL_SCANCODE_HOME);
+        Settle();
+        REQUIRE_EQ(seen().Offset, 0);
+
+        // The slider dragged a little moves the list a little, whatever the window's scale.
+        constexpr int32_t Little = 4;
+        constexpr int32_t LeastShare = 4;
+        constexpr int32_t OnSlider = MCClassicTokens::Scroll::ArrowHeight + 5;
+        DragPixels(OnListBar(choose.Classic()->get(), OnSlider), OnListBar(choose.Classic()->get(), OnSlider + Little));
+        CHECK(seen().Offset > 0);
+        CHECK(seen().Offset < most / LeastShare);
+        MCScreenInput::RealKey(SDL_SCANCODE_HOME);
+        Settle();
+
+        // An arrow held as the menus switch is let go with them.
+        const auto [arrowX, arrowY] = OnListBar(choose.Classic()->get(), MCClassicTokens::Chooser::PaneHeight - 5);
+        MCScreenInput::PixelMove(arrowX, arrowY, Frame);
+        MCScreenInput::PixelButton(SDL_BUTTON_LEFT, true, arrowX, arrowY, Frame);
+        MCScreenInput::RealKey(SDL_SCANCODE_F7);
+        MCScreenInput::PixelMove(0.0f, 0.0f, Frame);
+        MCScreenInput::PixelButton(SDL_BUTTON_LEFT, false, 0.0f, 0.0f, Frame);
+        MCScreenInput::RealKey(SDL_SCANCODE_F7);
+        const int32_t held = seen().Offset;
+        SDL_Delay(static_cast<uint32_t>(2 * MCClassicTokens::Scroll::RepeatMs));
+        Settle();
+        CHECK_EQ(seen().Offset, held);
+        MCScreenInput::RealKey(SDL_SCANCODE_HOME);
+        Settle();
+
+        // The mouse: the third row, then the window switched away and back on it.
+        constexpr int32_t Third = 2;
+        ClickRow(choose.Classic()->get(), Third);
+        Settle();
+        CHECK_EQ(seen().Picked, Third);
+        CHECK(!seen().Boxes[2].empty());
+        const std::string picked = choose.Maps()[static_cast<size_t>(choose.Picked())].File;
+        // Scrolled on past it: there after the switches too.
+        MCScreenInput::RealWheel(-Third);
+        Settle();
+        const int32_t scrolled = seen().Offset;
+        CHECK(scrolled > 0);
+        MCScreenInput::RealKey(SDL_SCANCODE_F7);
+        Settle();
+        REQUIRE(ChooseMapWindowShown());
+        CHECK(!choose.Classic().has_value());
+        CHECK_EQ(choose.Maps()[static_cast<size_t>(choose.Picked())].File, picked);
+        MCScreenInput::RealKey(SDL_SCANCODE_F7);
+        Settle();
+        CHECK_EQ(seen().Picked, Third);
+        CHECK_EQ(seen().Offset, scrolled);
+
+        // Another picked in CLASSIC, far down: MODERN's list shows it, though it was left at its top.
+        MCScreenInput::RealKey(SDL_SCANCODE_END);
+        Settle();
+        const int32_t last = seen().Picked;
+        MCScreenInput::RealKey(SDL_SCANCODE_F7);
+        Settle();
+        REQUIRE(!choose.Classic().has_value());
+        CHECK(PickedInView(choose));
+        MCScreenInput::RealKey(SDL_SCANCODE_F7);
+        Settle();
+        CHECK_EQ(seen().Picked, last);
+        MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+        Settle();
+        CHECK(!ChooseMapWindowShown());
+        Click({Places::LoadMapLeft + Places::LoadMapWidth / 2, Places::LoadMapTop + 8, true});
+        MCScreenInput::RealKey(SDL_SCANCODE_HOME);
+        Settle();
+        ClickRow(choose.Classic()->get(), Third);
+        ClickRow(choose.Classic()->get(), Third);
+        Settle();
+        CHECK(!ChooseMapWindowShown());
+        CHECK_EQ(Room().LoadedMission, std::filesystem::path(picked).stem().string());
+    }
 }
 
 /// <summary>
@@ -609,13 +1124,70 @@ TEST_CASE_ISOLATED("game: CLASSIC's room offers CHOOSE CAMPAIGN, and lists MCO's
     }
 
     const MCTestGame::KeepPrefs kept;
-    HostRoom(CampaignAddress, true, CampaignPlayers);
+    // No co-op campaign an earlier test kept, which would stand above New campaign.
+    std::optional<MCTestGame::PinnedSaves> saves;
+    HostRoom(CampaignAddress, true, CampaignPlayers, [&saves] { saves.emplace(); });
     ShootAtEachShape("2 choose campaign");
     REQUIRE(Find("#choose-campaign").IsVisible(true));
     SetWindow(Windows[2].first, Windows[2].second);
     constexpr int32_t ChooseTop = 227;
     Click({Places::LoadMapLeft + Places::LoadMapWidth / 2, ChooseTop, true});
     REQUIRE(ChooseCampaignWindowShown());
+
+    // 0.7.3's LOAD MAP's look: each campaign, the picked one open with a new one under it; down and up go through every
+    // row they can pick, and a switch to MODERN and back keeps the pick.
+    MCChooseCampaignWindow& choose = *ChooseCampaignWindow();
+
+    for (const auto& [width, height] : Shapes)
+    {
+        const MCTest::Scope shape(std::format("{}x{}", width, height));
+        SetWindow(width, height);
+        const auto seen = [&choose]
+        {
+            REQUIRE(choose.Classic().has_value());
+            return choose.Classic()->get().Seen();
+        };
+
+        MCScreenInput::RealKey(SDL_SCANCODE_HOME);
+        Settle();
+        const size_t campaigns = choose.Model().Campaigns().size();
+        CHECK_EQ(seen().Rows.size(), campaigns + choose.Model().Rows().size());
+        CHECK_EQ(seen().Picked, 1);
+        CHECK_EQ(choose.Model().PickedCampaign(), 0);
+
+        for (size_t at = 1; at < campaigns; ++at)
+        {
+            MCScreenInput::RealKey(SDL_SCANCODE_DOWN);
+            Settle();
+            CHECK_EQ(choose.Model().PickedCampaign(), static_cast<int32_t>(at));
+            CHECK(choose.Model().Choice().has_value());
+        }
+
+        MCScreenInput::RealKey(SDL_SCANCODE_UP);
+        Settle();
+        CHECK_EQ(choose.Model().PickedCampaign(), static_cast<int32_t>(campaigns) - 2);
+        ClickRow(choose.Classic()->get(), 0);
+        Settle();
+        CHECK_EQ(choose.Model().PickedCampaign(), 0);
+        MCScreenInput::RealKey(SDL_SCANCODE_DOWN);
+        Settle();
+        MCScreenInput::RealKey(SDL_SCANCODE_F7);
+        Settle();
+        CHECK(!choose.Classic().has_value());
+        CHECK_EQ(choose.Model().PickedCampaign(), 1);
+        MCScreenInput::RealKey(SDL_SCANCODE_F7);
+        Settle();
+        CHECK_EQ(seen().Picked, 2);
+        CHECK_EQ(seen().Boxes[0], std::string("1"));
+        CHECK_EQ(seen().Boxes[1], std::string("1"));
+        const auto [title, authors, saved] = PickSaid(choose.Document());
+        CHECK_EQ(title, choose.Model().Title());
+        CHECK_EQ(authors, choose.Model().Authors());
+        CHECK(saved.empty());
+    }
+
+    ShootAtEachShape("12 load campaign");
+    SetWindow(Windows[2].first, Windows[2].second);
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
     Settle();
     CHECK(!ChooseCampaignWindowShown());
@@ -727,8 +1299,62 @@ TEST_CASE_ISOLATED("game: CLASSIC's co-op room seats and moves its players by th
 
     CHECK_EQ(seatOf(talon->Id()), std::optional(CoopSeats.size() - 1));
     ShootAtEachShape("5 co-op seated");
+
+    // CHANGE: LOAD CAMPAIGN over it, on the campaign it plays, its players and when it was saved.
+    ShowChooseCampaignWindow(MCCoopChoice{.Campaign = MCSaves::MCCampaign::Original, .Kept = copy},
+                             [](const MCCoopChoice&) {});
+    Settle();
+    REQUIRE(ChooseCampaignWindowShown());
+    CHECK_EQ(ChooseCampaignWindow()->Model().PickedRow(), 0);
+    CHECK_EQ(ChooseCampaignWindow()->Classic()->get().Seen().Rows[1], std::string("Fox, Ironside, Talon"));
+    CHECK(!PickSaid(ChooseCampaignWindow()->Document())[2].empty());
+    ShootAtEachShape("14 load campaign, a saved one");
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    Settle();
     Click(OptionsTab());
     ShootAtEachShape("6 co-op options");
+
+    // F7 from the campaign's DIFFICULTY: MODERN's room, which shows it, not a match's options, none of which the host can
+    // change here; back on the same tab.
+    REQUIRE(Classic().OptionsFront);
+    const std::optional<uint32_t> rules = MultiPlayer()->Played.Rules;
+    MCScreenInput::RealKey(SDL_SCANCODE_F7);
+    Settle();
+    REQUIRE(!Screen().Classic().has_value());
+    CHECK(!MatchOptionsWindowShown());
+    Screen().PressOptions();
+    Settle();
+    CHECK(!MatchOptionsWindowShown());
+    CHECK(!StepMatchOption(WeatherRow, 1));
+    CHECK(!MultiPlayer()->Played.Weather.has_value());
+    CHECK(MultiPlayer()->Played.Rules == rules);
+
+    if (MatchOptionsWindowShown())
+    {
+        MatchOptionsWindow()->Hide();
+    }
+
+    MCScreenInput::RealKey(SDL_SCANCODE_F7);
+    Settle();
+    CHECK(Classic().OptionsFront);
+
+    // A match's map in the room, the session still holding the campaign it hosted: the match's options are the host's.
+    GlobalLog()->Room.ChooseMission("ARENA");
+    Settle();
+    REQUIRE(MCCoopSession::Current().has_value());
+    REQUIRE(!Screen().Coop().Seen().Shown);
+    CHECK(CanSetMatchOption(WeatherRow));
+
+    // (These guests' files aren't the game's: the room says so first.)
+    if (MCRmlDialogs::Shown())
+    {
+        MCRmlDialogs::Dialog()->PressMain();
+        Settle();
+    }
+
+    MCScreenInput::RealKey(SDL_SCANCODE_F7);
+    Settle();
+    CHECK(MatchOptionsWindowShown());
 }
 
 /// <summary>--classic-room-shots &lt;folder&gt;: a match's CLASSIC room, its MATCH OPTIONS and its REMATCH.</summary>
@@ -747,6 +1373,18 @@ TEST_CASE_ISOLATED("tool: --classic-room-shots shoots CLASSIC's room at 4:3, 16:
     const std::unique_ptr<Guest> bob = JoinRoom(ShotsAddress, "Bob", BeforeRematchAll);
     Screen().PressJoin(MultiPlayer()->SessionManager->MyPlayerID, MCRoomModel::Team1);
     Screen().PressJoin(ann->Id(), MCRoomModel::Team2);
+    // Six players' lights (before a map of fewer), and the mouse over the bar's switch.
+    std::vector<std::unique_ptr<Guest>> more;
+
+    for (const std::string_view name : {"Cat", "Dan", "Eve"})
+    {
+        more.push_back(JoinRoom(ShotsAddress, name));
+    }
+
+    ShootAtEachShape("15 six players, the switch's help", true);
+    more.clear();
+    Settle();
+
     constexpr std::string_view ShotMission = "ARENA";
     const uint32_t held = MCMissionDataHash(GamePath(SavePath, ShotMission, ".mpk"));
     ann->AnswerFiles(held);
@@ -756,6 +1394,22 @@ TEST_CASE_ISOLATED("tool: --classic-room-shots shoots CLASSIC's room at 4:3, 16:
     MCRoomScreen::Say("Ready when you are.", false);
     Settle();
     ShootAtEachShape("1 match host");
+
+    SetWindow(Windows[1].first, Windows[1].second);
+    Click({Places::LoadMapLeft + Places::LoadMapWidth / 2, Places::LoadMapTop + 8, true});
+    REQUIRE(ChooseMapWindowShown());
+    ShootAtEachShape("11 load map");
+    // The community map with the longest credit, where the copy has any.
+    const std::vector<MCMatchMap>& maps = ChooseMapWindow()->Maps();
+    ChooseMapWindow()->Pick(static_cast<int>(
+        std::ranges::max_element(maps, {}, [](const MCMatchMap& map) { return map.By.size(); }) - maps.begin()));
+    Settle();
+    ShootAtEachShape("11b load map, a community one");
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    Settle();
+    SwitchStyle();
+    ShootAtEachShape("13 modern room");
+    SwitchStyle();
     Click(OptionsTab());
     ShootAtEachShape("7 match options");
     Click(ChatTab());

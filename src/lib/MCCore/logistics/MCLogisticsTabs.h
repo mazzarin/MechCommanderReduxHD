@@ -191,6 +191,16 @@ public:
     /// <summary>The model let go of: the campaign's goes as its screen is destroyed, before these tabs.</summary>
     void Unbind() { _Model.reset(); }
 
+    /// <summary>
+    /// Port-only (SPEC-menus.md's INTERFACE STYLE): whether a deal's window is open or a card held.
+    /// </summary>
+    bool Holds() const { return _Deal.has_value() || _Hold.has_value() || !_Lifted.empty(); }
+    /// <summary>
+    /// Port-only: the kind of goods and the lab's unit as CLASSIC leaves them, before the tabs show again: a kind it
+    /// didn't change keeps what was picked here.
+    /// </summary>
+    void Take(MCKind kind, const std::shared_ptr<MCLogPart>& lab);
+
     /// <summary>PURCHASING (or the 'MECH BAY) shown: everything read afresh.</summary>
     void Show(MCCampaignScreen::MCTab tab);
     /// <summary>

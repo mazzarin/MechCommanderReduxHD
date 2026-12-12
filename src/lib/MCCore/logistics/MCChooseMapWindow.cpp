@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCChooseMapWindow.h"
+#include "ui/MCMenusStyle.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlFlow.h"
 #include "ui/MCRmlLayer.h"
@@ -18,10 +19,17 @@
 #include <algorithm>
 #include <array>
 #include <span>
+#include <utility>
 
 namespace
 {
     constexpr const char* WindowDocument = "choose_map.rml";
+    /// <summary>Port-only (CLASSIC): 0.7.3's LOAD MAP screen, and its fan maps' heading.</summary>
+    constexpr const char* ClassicDocument = "classic/choose_map.rml";
+    constexpr const char* ClassicTitleArt = "../art/load_mission_title.png";
+    constexpr const char* FanHeading = "COMMUNITY MAPS";
+    constexpr std::string_view ByWord = "By ";
+    constexpr std::string_view NoTimeWord = "NONE";
     constexpr const char* ModelName = "choose";
     /// <summary>The list of maps and its rows (choose_map.rml's).</summary>
     constexpr const char* ListId = "list";
@@ -120,7 +128,7 @@ void MCDescriptionToTop(MCOptionalRef<Rml::ElementDocument> document, const char
 
 MCChooseMapWindow::MCChooseMapWindow()
 {
-    SetDocument(WindowDocument);
+    SetDocument(StyleDocument());
     Modal = true;
     Keys = {{"ENTER", "Choose"}, {"ESC", "Cancel"}};
     Back = [this] { Hide(); };
@@ -162,7 +170,21 @@ void MCChooseMapWindow::MakeModels(Rml::Context& context)
     model.Value("pick_by", _PickBy);
     model.Value("pick_picture", _PickPicture);
     model.Value("pick_facts", _PickFacts);
+    model.Value("pick_author", _PickAuthor);
+    model.Value("pick_time", _PickTime);
     MCBindDescription(model, "pick_lines", _PickLines);
+
+    if (DocumentPath() == ClassicDocument)
+    {
+        _Classic = _ParkedClassic != nullptr ? std::move(_ParkedClassic)
+                                             : std::make_unique<MCChooserClassic>(*this, ClassicTitleArt);
+        _Classic->Picking = [this](int row) { Pick(_ClassicMaps.at(static_cast<size_t>(row))); };
+        _Classic->Loading = [this] { PressChoose(); };
+        _Classic->Bind(model);
+        // What was picked as the window opened, before there was a document to show it.
+        ListClassic();
+    }
+
     const auto at = [](const Rml::VariantList& arguments) { return arguments.empty() ? -1 : arguments[0].Get<int>(); };
     model.Event("pick", [this, at](const Rml::VariantList& arguments) { Pick(at(arguments)); });
     model.Event("choose",
@@ -181,6 +203,11 @@ void MCChooseMapWindow::OnLoaded(Rml::ElementDocument& /*document*/)
 
 bool MCChooseMapWindow::OnKey(int key, int /*modifiers*/)
 {
+    if (_Classic != nullptr && _Classic->Key(key))
+    {
+        return true;
+    }
+
     // Enter chooses the map picked, wherever the keys' focus is.
     if (key == Rml::Input::KI_RETURN || key == Rml::Input::KI_NUMPADENTER)
     {
@@ -203,7 +230,11 @@ void MCChooseMapWindow::OnFrame()
         TakeMaps();
     }
 
-    if (_FocusPicked)
+    if (_Classic != nullptr && _Model != nullptr)
+    {
+        _Classic->Show(*_Model);
+    }
+    else if (_FocusPicked)
     {
         FocusPicked();
     }
@@ -241,17 +272,136 @@ void MCChooseMapWindow::FocusPicked()
     Rml::Element& row = *rows[static_cast<size_t>(_Picked)];
     // The ring as it was: a keys player sees it on the map, a mouse player sees none.
     row.Focus(focused != nullptr && focused->IsPseudoClassSet(FocusVisible));
-    row.ScrollIntoView(Rml::ScrollAlignment::Nearest);
+
+    // Back from CLASSIC with the same one picked: the list stays where it was scrolled.
+    if (std::exchange(_PickedLeft, std::nullopt) != _Maps[static_cast<size_t>(_Picked)].File)
+    {
+        row.ScrollIntoView(Rml::ScrollAlignment::Nearest);
+    }
+}
+
+std::string MCChooseMapWindow::StyleDocument() const
+{
+    return MCMenusStyle::Classic() ? ClassicDocument : WindowDocument;
+}
+
+MCOptionalRef<const MCChooserClassic> MCChooseMapWindow::Classic() const
+{
+    return _Classic != nullptr ? MCOptionalRef<const MCChooserClassic>(*_Classic) : std::nullopt;
+}
+
+void MCChooseMapWindow::OnStyleLeft()
+{
+    if (_Classic != nullptr)
+    {
+        _Classic->LetGo();
+        _ParkedClassic = std::move(_Classic);
+    }
+    else if (_Picked >= 0 && static_cast<size_t>(_Picked) < _Maps.size())
+    {
+        _PickedLeft = _Maps[static_cast<size_t>(_Picked)].File;
+    }
+
+    _Model.reset();
+}
+
+void MCChooseMapWindow::OnStyleTaken(bool shown)
+{
+    if (shown)
+    {
+        _FocusPicked = true;
+        return;
+    }
+
+    ListClassic();
+
+    if (_Classic != nullptr)
+    {
+        _Classic->Show(*_Model);
+    }
+}
+
+void MCChooseMapWindow::ListClassic()
+{
+    if (_Classic == nullptr)
+    {
+        return;
+    }
+
+    if (_ClassicRows.empty())
+    {
+        OrderClassic();
+    }
+
+    const auto picked = std::ranges::find(_ClassicMaps, _Picked);
+    const bool any = _Picked >= 0 && picked != _ClassicMaps.end();
+    // RESOURCE POINTS, which 0.7.3 left empty for a match's map: what it starts each team with.
+    _Classic->List(_ClassicRows, any ? static_cast<int>(picked - _ClassicMaps.begin()) : -1,
+                   {"", "", any ? PointsOf(_Maps[static_cast<size_t>(_Picked)]) : std::string()});
+}
+
+void MCChooseMapWindow::OrderClassic()
+{
+    std::vector<MCChooserClassic::MCRow>& rows = _ClassicRows;
+    _ClassicOrders++;
+    _ClassicMaps.clear();
+
+    for (const bool fan : {false, true})
+    {
+        std::vector<int> maps;
+
+        for (int at = 0; at < static_cast<int>(_Maps.size()); ++at)
+        {
+            if (_Maps[static_cast<size_t>(at)].Fan == fan)
+            {
+                maps.push_back(at);
+            }
+        }
+
+        // 0.7.3's order: the files' names, in capitals as 1998's are.
+        const auto name = [this](int at)
+        {
+            std::string file = std::filesystem::path(_Maps[static_cast<size_t>(at)].File).stem().string();
+            std::ranges::transform(file, file.begin(),
+                                   [](unsigned char letter) { return static_cast<char>(std::toupper(letter)); });
+            return file;
+        };
+
+        std::ranges::sort(maps, {}, name);
+
+        if (fan && !maps.empty())
+        {
+            rows.push_back({.Name = FanHeading, .Kind = MCChooserClassic::MCRow::MCKind::Heading});
+            _ClassicMaps.push_back(-1);
+        }
+
+        for (const int at : maps)
+        {
+            rows.push_back({.Name = name(at)});
+            _ClassicMaps.push_back(at);
+        }
+    }
 }
 
 void MCChooseMapWindow::OnDestroy()
 {
+    _Classic.reset();
+    _ParkedClassic.reset();
     _Model.reset();
     MCRmlScreen::OnDestroy();
 }
 
 void MCChooseMapWindow::OpenOver(std::string_view roomsMap)
 {
+    Restyle();
+    _ParkedClassic.reset();
+    _PickedLeft.reset();
+
+    if (_Classic != nullptr)
+    {
+        _Classic->Forget();
+    }
+
     // Port-only (the WIP 14 review): the maps as last looked at, at once, and a look for any change since started (taken
     // in as the window shows, OnFrame); only an opening before any look has ended waits for one.
     MCMatchMapCatalogue& catalogue = MCMatchMapCatalogue::Game();
@@ -292,6 +442,7 @@ void MCChooseMapWindow::TakeMaps()
                                    : _RoomsMap;
     _Maps = catalogue.Maps();
     _MapsRevision = catalogue.Revision();
+    _ClassicRows.clear();
     const auto rooms = std::ranges::find_if(_Maps, [this](const MCMatchMap& map) { return IsFile(map, _RoomsMap); });
     _RoomsPreview = rooms != _Maps.end() ? PreviewOf(*rooms) : std::string();
     // Port-only (the menus' playtest, 24 Nov): 1998's NA maps left out, the match options' ARTILLERY OFF and PROBES OFF
@@ -340,6 +491,8 @@ void MCChooseMapWindow::ShowPick()
     _PickName.clear();
     _PickBy.clear();
     _PickFacts.clear();
+    _PickAuthor.clear();
+    _PickTime.clear();
     _PickLines.clear();
 
     if (any)
@@ -347,8 +500,9 @@ void MCChooseMapWindow::ShowPick()
         const MCMatchMap& map = _Maps[static_cast<size_t>(_Picked)];
         _PickName = map.Name;
         _PickBy = map.By;
+        _PickAuthor = map.By.starts_with(ByWord) ? map.By.substr(ByWord.size()) : map.By;
         _PickFacts = FactsOf(map);
-
+        _PickTime = map.Seconds > 0 ? TimeOf(map) : std::string(NoTimeWord);
         _PickLines = MCDescriptionLines(MCDescriptionRows(map.Description, false));
     }
 
@@ -357,12 +511,14 @@ void MCChooseMapWindow::ShowPick()
 
     if (_Model != nullptr)
     {
-        for (const char* name : {"picked", "pick_name", "pick_by", "pick_facts", "pick_lines"})
+        for (const char* name :
+             {"picked", "pick_name", "pick_by", "pick_facts", "pick_author", "pick_time", "pick_lines"})
         {
             _Model->Changed(name);
         }
     }
 
+    ListClassic();
     ShowPreview(any ? PreviewOf(_Maps[static_cast<size_t>(_Picked)]) : std::string());
     ReadNeighbours();
 }
@@ -377,11 +533,26 @@ void MCChooseMapWindow::ReadNeighbours()
     const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
     std::vector<std::string> sources;
 
-    for (const int at : {_Picked - 1, _Picked + 1})
+    // The ones before and after it in the list shown: CLASSIC's is by the files' names.
+    const auto listed = _Classic != nullptr ? std::ranges::find(_ClassicMaps, _Picked) : _ClassicMaps.end();
+    const bool byFile = listed != _ClassicMaps.end();
+    const int place = byFile ? static_cast<int>(listed - _ClassicMaps.begin()) : _Picked;
+    const int count = static_cast<int>(byFile ? _ClassicMaps.size() : _Maps.size());
+
+    for (const int step : {-1, 1})
     {
-        if (_Picked >= 0 && at >= 0 && static_cast<size_t>(at) < _Maps.size())
+        int at = place + step;
+
+        // Past COMMUNITY MAPS, its heading.
+        if (byFile && at >= 0 && at < count && _ClassicMaps[static_cast<size_t>(at)] < 0)
         {
-            sources.push_back(PreviewOf(_Maps[static_cast<size_t>(at)]));
+            at += step;
+        }
+
+        if (_Picked >= 0 && at >= 0 && at < count)
+        {
+            const int map = byFile ? _ClassicMaps[static_cast<size_t>(at)] : at;
+            sources.push_back(PreviewOf(_Maps[static_cast<size_t>(map)]));
         }
     }
 

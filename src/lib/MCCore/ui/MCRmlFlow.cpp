@@ -1,13 +1,13 @@
 #include "stdafx.h"
 #include "ui/MCRmlFlow.h"
 #include "gui/MCScreenChange.h"
-#include "iface/MCInterfaceTypes.h"
 #include "lib/MCFatal.h"
 #include "logistics/MCIdleCheck.h"
 #include "logistics/MCSettingsModel.h"
 #include "main/MCHdSettings.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
+#include "ui/MCMenusStyle.h"
 #include "ui/MCRmlClassic.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlLayer.h"
@@ -38,8 +38,7 @@ namespace
     MCRmlArt::MCHd HdArt(int width, int height)
     {
         const bool hd = MCHdSettings::Find(HdArtKey).Value.get() != 0;
-        return {hd, GInterfaceStyle != std::to_underlying(MCInterfaceStyle::Classic) ||
-                        MCRmlClassic::DrawnSharp(MCRmlClassic::ViewOf(width, height), hd)};
+        return {hd, !MCMenusStyle::Classic() || MCRmlClassic::DrawnSharp(MCRmlClassic::ViewOf(width, height), hd)};
     }
 
     /// <summary>Closes the kind's screen, if one is made (an afresh kind's as it hides, or before it's made again).</summary>
@@ -237,6 +236,7 @@ void MCRmlFlow::Tend()
     // Port-only (stage 6): the mission's layer too (the pause, Preferences over the battlefield).
     if (const MCOptionalRef<MCRmlMenus> running = MCRmlMenus::Running(); running.has_value())
     {
+        MCMenusStyle::Tend();
         running->get().Menus().Tend();
         running->get().Mission().Tend();
         // Port-only (Redux HD): the battle's deck, MODERN's.

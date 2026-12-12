@@ -1427,6 +1427,29 @@ MCCampaignScreen::MCUnitRow MCLogisticsTabs::UnitRow(const MCLogPart& unit) cons
     return row;
 }
 
+void MCLogisticsTabs::Take(MCKind kind, const std::shared_ptr<MCLogPart>& lab)
+{
+    if (static_cast<int>(kind) != _Kind)
+    {
+        _Kind = static_cast<int>(kind);
+        _Picked.reset();
+        _InvPicked.reset();
+    }
+
+    if (lab == nullptr || lab == _LabPart.lock())
+    {
+        return;
+    }
+
+    _Picked.reset();
+    _LabPart = lab;
+
+    if (lab->PartType == MechPart)
+    {
+        _Knobs = MCMechBay::KnobsOf(static_cast<const MCLogMech&>(*lab));
+    }
+}
+
 void MCLogisticsTabs::Show(MCTab tab)
 {
     Leave();

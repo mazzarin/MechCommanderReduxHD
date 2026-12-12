@@ -173,7 +173,7 @@ TEST_CASE_ISOLATED(
     Settle();
     REQUIRE(RoomScreenShown());
     MCRoomScreen& room = *RoomScreen();
-    CheckMenusFrames("room host", {0x19e9b4d9, 0x8f1662b0, 0x192fb8d7});
+    CheckMenusFrames("room host", {0x3b0e8aae, 0x1a55b032, 0x55e5c085});
 
     // The teams picked, points and tech bases set, a line each way in the chat.
     room.PressJoin(hostId, MCRoomModel::Team1);
@@ -191,7 +191,7 @@ TEST_CASE_ISOLATED(
     CHECK(teams.Team2.front() == "Ann");
     CHECK_EQ(teams.Points1, std::string("300,000"));
     CHECK_EQ(teams.Tech2, std::string("Clan"));
-    CheckMenusFrames("room teams", {0xfe419b44, 0xebcf3c2b, 0xb59ceb42});
+    CheckMenusFrames("room teams", {0xa2d605cb, 0x269f12c1, 0x48702dc0});
     menus.SetClock({});
 
     // CHOOSE MAP: the room packets by name, the first picked; from the keys, the next.
@@ -230,12 +230,12 @@ TEST_CASE_ISOLATED(
                                      return name;
                                  }));
     CHECK_EQ(choose.Picked(), 0);
-    CheckMenusFrames("room choose map", {0x1a6712ad, 0x04d24956, 0x6334331a});
+    CheckMenusFrames("room choose map", {0x174598cd, 0x07598eda, 0x9d1ec011});
     // The keys' focus is on the picked map: Down picks the next.
     MCScreenInput::RealKey(SDL_SCANCODE_DOWN);
     Settle();
     CHECK_EQ(choose.Picked(), 1);
-    CheckMenusFrames("room choose map keys", {0x37da2d51, 0x9d7a4e8d, 0x01108128});
+    CheckMenusFrames("room choose map keys", {0x32a92ed5, 0xf0e4bff1, 0x2983d7ef});
 
     // Capture Base (Locked): its description longer than its place, scrolling with its rail and fade, its banners the
     // menus' own.
@@ -243,7 +243,7 @@ TEST_CASE_ISOLATED(
     REQUIRE(locked != choose.Maps().end());
     choose.Pick(static_cast<int>(locked - choose.Maps().begin()));
     Settle();
-    CheckMenusFrames("room choose map locked", {0xff2a8e4d, 0x7f9b389d, 0xfddccffc});
+    CheckMenusFrames("room choose map locked", {0x5a1bd2a1, 0xbbbc8a45, 0x345faa9f});
 
     // Capture Base: its points and no time limit, CHOOSE loads it (the guest has the same file).
     const auto capture = std::ranges::find(choose.Maps(), std::string("CPTRBASE"), &MCMatchMap::File);
@@ -252,7 +252,7 @@ TEST_CASE_ISOLATED(
     CHECK_EQ(MCChooseMapWindow::FactsOf(*capture), std::string("300,000 RP a team. No time limit."));
     choose.Pick(static_cast<int>(capture - choose.Maps().begin()));
     Settle();
-    CheckMenusFrames("room choose map picked", {0x0e7af7c6, 0x6d4ffed7, 0x4f62a908});
+    CheckMenusFrames("room choose map picked", {0x2b0ceab6, 0x9908d987, 0x5e7d5cd7});
     guest.AnswerFiles(MCMissionDataHash(GamePath(SavePath, "CPTRBASE", ".mpk")));
     choose.PressChoose();
     REQUIRE(SettleUntil([&] { return guest.MissionsLoaded() == 1; }));
@@ -260,7 +260,7 @@ TEST_CASE_ISOLATED(
     CHECK(!ChooseMapWindowShown());
     CHECK_EQ(room.Seen().Map, std::string("Capture Base"));
     CHECK(!room.Seen().MapText.empty());
-    CheckMenusFrames("room map", {0xfd42fc45, 0xa0ff53af, 0xef6981b6});
+    CheckMenusFrames("room map", {0x83f3e54e, 0x8fdd72d1, 0x7c519534});
 
     // CHANGE opens it again, the room's map picked; ENTER on it (the keys' focus there) chooses it again, as its row's
     // ENTER does in every list.
@@ -286,15 +286,15 @@ TEST_CASE_ISOLATED(
     MCTestGuest::PressInRoom("view-options");
     REQUIRE(MatchOptionsWindowShown());
     MCMatchOptionsWindow& options = *MatchOptionsWindow();
-    CheckMenusFrames("match options forces", {0x84da4d81, 0xfc65ce7a, 0x8d120717});
+    CheckMenusFrames("match options forces", {0x32d88735, 0xb9e86937, 0xc33a5098});
     options.ShowTab(MCMatchOptionsWindow::MCTab::Play);
     Settle();
-    CheckMenusFrames("match options play", {0xe96bf66a, 0xbb69d569, 0x5c6c461f});
+    CheckMenusFrames("match options play", {0x193837c2, 0x864ea518, 0xdb0ab870});
     // Q and E move the tabs, as the briefing's do.
     MCScreenInput::RealKey(SDL_SCANCODE_E);
     Settle();
     CHECK(options.Tab() == MCMatchOptionsWindow::MCTab::Weapons);
-    CheckMenusFrames("match options weapons", {0x71997a67, 0xa4be9052, 0x6a9ea953});
+    CheckMenusFrames("match options weapons", {0x2cec5927, 0xd2798c57, 0x99446064});
     options.PressDone();
     Settle();
 }
@@ -458,7 +458,7 @@ TEST_CASE_ISOLATED("game: a LAN guest's room shows the map its host loads, and w
     CHECK_EQ(seen.Points1, std::string("300,000"));
     CHECK_EQ(seen.Points2, std::string("300,000"));
     CHECK_EQ(seen.Status, std::string("Waiting for Bob to choose the teams."));
-    CheckMenusFrames("room guest map", {0xdd01cf7f, 0x873ab4c5, 0xb84901a8});
+    CheckMenusFrames("room guest map", {0xdcae997c, 0xd88805a3, 0xe04c713e});
 
     // Bob on team 1, Ann on team 2 with the Clan's mechs, a line each way: the room waits for Bob to begin planning.
     bob.SendJoinTeam(ann, bob.Id(), MCRoomModel::Team1, 0);
@@ -478,7 +478,7 @@ TEST_CASE_ISOLATED("game: a LAN guest's room shows the map its host loads, and w
     CHECK(seen.Team2.front() == "Ann");
     CHECK_EQ(seen.Map, std::string("Capture Base"));
     CHECK_EQ(seen.Status, std::string("Waiting for Bob to begin planning."));
-    CheckMenusFrames("room guest", {0xc3427981, 0xd323c7bd, 0x2484c410});
+    CheckMenusFrames("room guest", {0xb9b8600a, 0x2546ed8b, 0x81d6709e});
 
     // A guest's MATCH OPTIONS: VIEW, the values, the host setting them.
     MCTestGuest::PressInRoom("view-options");
@@ -486,7 +486,7 @@ TEST_CASE_ISOLATED("game: a LAN guest's room shows the map its host loads, and w
     MCMatchOptionsWindow& options = *MatchOptionsWindow();
     options.ShowTab(MCMatchOptionsWindow::MCTab::Weapons);
     Settle();
-    CheckMenusFrames("match options guest", {0x9dab30ca, 0xa4994360, 0x03927d8b});
+    CheckMenusFrames("match options guest", {0x31a0894a, 0x285dde59, 0x0fe2979c});
     options.PressDone();
     Settle();
 
@@ -500,7 +500,7 @@ TEST_CASE_ISOLATED("game: a LAN guest's room shows the map its host loads, and w
     CHECK(!seen.MapText.empty());
     CHECK_EQ(seen.Points1, std::string("600,000"));
     CHECK_EQ(seen.Status, std::string("Waiting for Bob to begin planning."));
-    CheckMenusFrames("room guest change map", {0xa7f63430, 0x1358a7e1, 0xa665f7d9});
+    CheckMenusFrames("room guest change map", {0x41452b73, 0x4a8ab127, 0x70edef0f});
 
     // A 1998 map its packet names by its file's abbreviation (DValley): the room shows the app's name; the room keeps
     // the packet's own, which it sends (the service lists it, other builds read it).
@@ -1784,7 +1784,7 @@ TEST_CASE_ISOLATED("game: a room shows MCO's waiting players, and its host lets 
     CHECK_EQ(seen.Status, std::string("Waiting for Kerensky to get ready."));
     CHECK_EQ(seen.Start, std::string("Let in"));
     CHECK(!seen.CanLetIn);
-    CheckMenusFrames("room let in off", {0xfb57b456, 0xd21614ea, 0x89bebb19});
+    CheckMenusFrames("room let in off", {0x0f0ce4fd, 0xecd152a4, 0x4691641b});
     MCTestGuest::PressInRoom("begin");
     room.PressLetIn();
     Settle();
@@ -1796,7 +1796,7 @@ TEST_CASE_ISOLATED("game: a room shows MCO's waiting players, and its host lets 
     seen = room.Seen();
     CHECK_EQ(seen.Status, std::string("Clanner and Kerensky are waiting in MechCommander Online."));
     CHECK(seen.CanLetIn);
-    CheckMenusFrames("room let in", {0xdcc1bef4, 0x5c6b852f, 0xbffe6d47});
+    CheckMenusFrames("room let in", {0x7b5b902f, 0x8554ab21, 0xe5fa1fb1});
     Rml::Element* button = MCTestGuest::ElementOf(room, "begin");
     REQUIRE(button != nullptr);
     button->Focus(true);
@@ -1811,7 +1811,7 @@ TEST_CASE_ISOLATED("game: a room shows MCO's waiting players, and its host lets 
     seen = room.Seen();
     CHECK_EQ(seen.Status, std::string("Couldn't let Clanner and Kerensky in. Try again."));
     CHECK(seen.CanLetIn);
-    CheckMenusFrames("room let in failed", {0x29a78236, 0xb03105d6, 0x51ca3b66});
+    CheckMenusFrames("room let in failed", {0x4528afb9, 0x7e060e00, 0x56d6f9a0});
     MCMcoSeats::FailLetInForTests(false);
     MCTestGuest::PressInRoom("begin");
     CHECK_EQ(MCMcoSeats::LetInsForTests(), 3);
@@ -1933,11 +1933,11 @@ TEST_CASE_ISOLATED("game: the host's REMOVE on a room's card asks first, by a ri
     CHECK(cardOf("data-remove", annId)->IsPseudoClassSet("focus-visible"));
     REQUIRE(!room.Keys.empty());
     CHECK_EQ(room.Keys.front().Does, std::string("Remove"));
-    CheckMenusFrames("room remove card", {0xb8de3085, 0x611fc96c, 0x436d1702});
+    CheckMenusFrames("room remove card", {0x7bf734d2, 0x05807b1a, 0x765200dc});
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Settle();
     REQUIRE_EQ(RemoveQuestion(), std::string("Remove Ann from the game? They can't come back for 10 minutes."));
-    CheckMenusFrames("room remove", {0xddbad8fa, 0x4291dc0c, 0x71203142});
+    CheckMenusFrames("room remove", {0xb86229a6, 0x8b130bad, 0xfc0cf505});
     PressRemoveAnswer();
     REQUIRE(SettleUntil([&] { return ann.Lost(); }));
     Settle();

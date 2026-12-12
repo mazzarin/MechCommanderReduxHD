@@ -1,6 +1,9 @@
 #include "stdafx.h"
 #include "logistics/MCChooseCampaignWindow.h"
+#include "logistics/MCChatView.h"
+#include "logistics/MCCoopRows.h"
 #include "logistics/MCMainMenuModel.h"
+#include "ui/MCMenusStyle.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlFlow.h"
 #include "ui/MCRmlLayer.h"
@@ -12,10 +15,14 @@
 #include <RmlUi/Core/Input.h>
 
 #include <format>
+#include <utility>
 
 namespace
 {
     constexpr const char* WindowDocument = "choose_campaign.rml";
+    /// <summary>Port-only (CLASSIC): its document, wearing 0.7.3's LOAD MAP screen, and its title's picture (1998's letters).</summary>
+    constexpr const char* ClassicDocument = "classic/choose_campaign.rml";
+    constexpr const char* ClassicTitleArt = "../art/load_campaign_title.png";
     constexpr const char* ModelName = "choose_campaign";
     /// <summary>
     /// The document's places (choose_campaign.rml's): the campaigns' list and the co-op campaigns', their rows (each
@@ -91,7 +98,7 @@ namespace
 
 MCChooseCampaignWindow::MCChooseCampaignWindow() : _Picture(PictureId, PictureFit)
 {
-    SetDocument(WindowDocument);
+    SetDocument(StyleDocument());
     Modal = true;
     Keys = {{std::string(EnterKey), std::string(ChooseWord)}, {std::string(EscapeKey), std::string(CancelWord)}};
     Back = [this] { Hide(); };
@@ -113,7 +120,21 @@ void MCChooseCampaignWindow::MakeModels(Rml::Context& context)
     // The co-op HOST GAME's rows' type, its fields named as it names them (RmlUi's one register of types a context).
     model.List("rows", _Rows, std::pair{"name", &MCCoopRow::Name}, std::pair{"line", &MCCoopRow::Line});
     model.Value("picked_row", _PickedRow);
+    model.Value("pick_place", _PickPlace);
+    model.Value("pick_saved", _PickSaved);
     model.Value("can_choose", _CanChoose);
+
+    if (DocumentPath() == ClassicDocument)
+    {
+        _Classic = _ParkedClassic != nullptr ? std::move(_ParkedClassic)
+                                             : std::make_unique<MCChooserClassic>(*this, ClassicTitleArt);
+        _Classic->Picking = [this](int row) { PickClassic(row); };
+        _Classic->Loading = [this] { PressChoose(); };
+        _Classic->Bind(model);
+        // What was picked as the window opened, before there was a document to show it.
+        ListClassic();
+    }
+
     model.Event("pick_campaign", [this](const Rml::VariantList& arguments) { PickCampaign(IndexOf(arguments)); });
     model.Event("pick_row", [this](const Rml::VariantList& arguments) { PickRow(IndexOf(arguments)); });
     model.Event("choose_row",
@@ -135,6 +156,11 @@ void MCChooseCampaignWindow::OnLoaded(Rml::ElementDocument& /*document*/)
 
 bool MCChooseCampaignWindow::OnKey(int key, int /*modifiers*/)
 {
+    if (_Classic != nullptr && _Classic->Key(key))
+    {
+        return true;
+    }
+
     // Enter chooses the co-op campaign picked, wherever the keys' focus is, as CHOOSE MAP's.
     if (key == Rml::Input::KI_RETURN || key == Rml::Input::KI_NUMPADENTER)
     {
@@ -147,7 +173,11 @@ bool MCChooseCampaignWindow::OnKey(int key, int /*modifiers*/)
 
 void MCChooseCampaignWindow::OnFrame()
 {
-    if (_FocusPicked)
+    if (_Classic != nullptr && _Model != nullptr)
+    {
+        _Classic->Show(*_Model);
+    }
+    else if (_FocusPicked)
     {
         FocusPicked();
     }
@@ -177,7 +207,13 @@ void MCChooseCampaignWindow::FocusPicked()
     Rml::Element* focused = context != nullptr ? context->GetFocusElement() : nullptr;
     // The ring as it was: a keys player sees it on the row, a mouse player sees none.
     row->Focus(focused != nullptr && focused->IsPseudoClassSet(FocusVisible));
-    row->ScrollIntoView(Rml::ScrollAlignment::Nearest);
+
+    // Back from CLASSIC with the same one picked: the list stays where it was scrolled.
+    if (const std::optional<MCCoopChoice> left = std::exchange(_PickedLeft, std::nullopt);
+        !left.has_value() || left != _Choose.Choice())
+    {
+        row->ScrollIntoView(Rml::ScrollAlignment::Nearest);
+    }
 }
 
 bool MCChooseCampaignWindow::OnTyped(const SDL_KeyboardEvent& key)
@@ -218,15 +254,133 @@ void MCChooseCampaignWindow::OnHide()
     _Picture.Drop();
 }
 
+std::string MCChooseCampaignWindow::StyleDocument() const
+{
+    return MCMenusStyle::Classic() ? ClassicDocument : WindowDocument;
+}
+
+MCOptionalRef<const MCChooserClassic> MCChooseCampaignWindow::Classic() const
+{
+    return _Classic != nullptr ? MCOptionalRef<const MCChooserClassic>(*_Classic) : std::nullopt;
+}
+
+void MCChooseCampaignWindow::OnStyleLeft()
+{
+    _Picture.Drop();
+
+    if (_Classic != nullptr)
+    {
+        _Classic->LetGo();
+        _ParkedClassic = std::move(_Classic);
+    }
+    else
+    {
+        _PickedLeft = _Choose.Choice();
+    }
+
+    _Model.reset();
+}
+
+void MCChooseCampaignWindow::OnStyleTaken(bool shown)
+{
+    if (shown)
+    {
+        _FocusPicked = true;
+        return;
+    }
+
+    ListClassic();
+
+    if (_Classic != nullptr)
+    {
+        _Classic->Show(*_Model);
+    }
+}
+
+void MCChooseCampaignWindow::ListClassic()
+{
+    if (_Classic == nullptr)
+    {
+        return;
+    }
+
+    using MCRow = MCChooserClassic::MCRow;
+    std::vector<MCRow> rows;
+    int picked = -1;
+
+    for (int at = 0; at < static_cast<int>(_Campaigns.size()); ++at)
+    {
+        const bool open = at == _PickedCampaign;
+        rows.push_back({.Name = MCChatView::AsNameBytes(_Campaigns[static_cast<size_t>(at)].Name),
+                        .Kind = open ? MCRow::MCKind::Open : MCRow::MCKind::Choice});
+
+        if (!open)
+        {
+            continue;
+        }
+
+        if (_PickedRow >= 0)
+        {
+            picked = static_cast<int>(rows.size()) + _PickedRow;
+        }
+
+        for (const MCCoopRow& row : _Rows)
+        {
+            rows.push_back({.Name = MCChatView::AsNameBytes(row.Name), .Inset = MCClassicTokens::Chooser::RowInset});
+        }
+    }
+
+    // OPERATION# and MISSION#, as 0.7.3's said where a save goes on.
+    const std::optional<std::pair<int, int>> place = _Choose.Place();
+    MCChooserClassic::MCBoxes boxes;
+
+    if (place.has_value())
+    {
+        boxes = {std::to_string(place->first), std::to_string(place->second), ""};
+    }
+
+    _Classic->List(rows, picked, std::move(boxes));
+}
+
+void MCChooseCampaignWindow::PickClassic(int row)
+{
+    const int own = row - _PickedCampaign - 1;
+
+    if (own >= 0 && own < static_cast<int>(_Rows.size()))
+    {
+        PickRow(own);
+        return;
+    }
+
+    if (row <= _PickedCampaign)
+    {
+        PickCampaign(row);
+        return;
+    }
+
+    PickCampaign(row - static_cast<int>(_Rows.size()));
+}
+
 void MCChooseCampaignWindow::OnDestroy()
 {
     _Picture.Drop();
+    _Classic.reset();
+    _ParkedClassic.reset();
     _Model.reset();
     MCRmlScreen::OnDestroy();
 }
 
 void MCChooseCampaignWindow::OpenOver(const std::optional<MCCoopChoice>& pick)
 {
+    Restyle();
+    _ParkedClassic.reset();
+    _PickedLeft.reset();
+
+    if (_Classic != nullptr)
+    {
+        _Classic->Forget();
+    }
+
     _Choose.Read(pick);
     ShowModel();
     _FocusPicked = true;
@@ -252,7 +406,13 @@ void MCChooseCampaignWindow::ShowModel()
     Keep(_Model, "authors", _Authors, _Choose.Authors());
     Keep(_Model, "rows", _Rows, _Choose.Rows());
     Keep(_Model, "picked_row", _PickedRow, _Choose.PickedRow());
+    const std::string line = _PickedRow >= 0 ? _Rows[static_cast<size_t>(_PickedRow)].Line : std::string();
+    const size_t dot = line.find(MCCoopRows::LineDot);
+    Keep(_Model, "pick_place", _PickPlace, line.substr(0, dot));
+    Keep(_Model, "pick_saved", _PickSaved,
+         dot == std::string::npos ? std::string() : line.substr(dot + MCCoopRows::LineDot.size()));
     Keep(_Model, "can_choose", _CanChoose, _Choose.Choice().has_value());
+    ListClassic();
     _Picture.Want(*this,
                   _Choose.Scenario().empty() ? std::string() : MCRmlArt::MapSource(_Choose.Scenario(), std::nullopt));
 }

@@ -246,6 +246,12 @@ void MCRoomClassic::Bind(MCRmlModel& model)
     model.Event("c_update", [this](const Rml::VariantList&) { MCRoomScreen::PressUpdate(); });
     model.Event("c_remove_help", [this, argument](const Rml::VariantList& arguments)
                 { Set("c_help", _Help, argument(arguments, 0) != 0 ? std::string(RemoveHelp) : std::string()); });
+    model.Event("c_switch_help",
+                [this, argument](const Rml::VariantList& arguments)
+                {
+                    Set("c_help", _Help,
+                        argument(arguments, 0) != 0 ? std::string(MCClassicTokens::StyleSwitch::Help) : std::string());
+                });
     // MATCH OPTIONS: a row pressed steps its option on (the right button back); the wheel scrolls the list a row a
     // notch, a press on the scroll bar's track a page, and its thumb goes with the mouse.
     model.Event("c_opt_step",
@@ -333,6 +339,24 @@ void MCRoomClassic::Said(const std::string& line) const
 {
     // TEAM's button pressed in, a player on a team says it to the team (release 12's MCLogChatInput).
     MCRoomScreen::Say(line, _TeamChat);
+}
+
+void MCRoomClassic::Unbind()
+{
+    _Model.reset();
+    _Spinning.reset();
+    _ThumbHeld.reset();
+    _ChatScroll.Release(false);
+    _FocusedId.clear();
+    // The mouse is over nothing of the next document it shows: no leaving to clear it.
+    _Help.clear();
+}
+
+void MCRoomClassic::Take(bool optionsFront, bool teamChat, const std::string& typed)
+{
+    _Box.Take(typed);
+    Set("c_options_front", _OptionsFront, optionsFront);
+    Set("c_team_chat", _TeamChat, teamChat);
 }
 
 void MCRoomClassic::OnShow()
@@ -749,7 +773,16 @@ void MCRoomClassic::ShowOptions(MCRmlModel& model, const MCFoot& foot)
         return;
     }
 
-    Keep(model, "c_options", _Options, OptionSlots(foot));
+    MCOptionsFrom from{.Played = MatchOptionsKey(), .Difficulty = foot.Difficulty, .Wide = _Wide, .Hosting = _Hosting};
+    std::ranges::transform(Room().Players(), std::back_inserter(from.Names), &MCRoomModel::MCPlayer::Name);
+
+    if (from != _OptionsFrom)
+    {
+        _OptionsFrom = std::move(from);
+        _OptionsMade++;
+        Keep(model, "c_options", _Options, OptionSlots(foot));
+    }
+
     Keep(model, "c_opt_hint", _OptHint, _Hosting ? std::string() : std::string(LockedHint));
     ScrollOptions(_OptFirst);
 }
@@ -825,8 +858,15 @@ MCRoomClassic::MCSeen MCRoomClassic::Seen() const
             .FirstOption = _OptFirst,
             .OptionSlots = static_cast<int>(_Options.size()),
             .Ticker = _Ticker,
+            .Help = _Help,
             .TeamChat = _TeamChat,
-            .ChatOffset = _ChatScroll.Offset()};
+            .ChatOffset = _ChatScroll.Offset(),
+            .OptionsMade = _OptionsMade};
+}
+
+size_t MCRoomClassic::PointsAt(std::string_view id)
+{
+    return static_cast<size_t>(std::ranges::find(PointsIds, id) - PointsIds.begin());
 }
 
 const char* MCRoomClassic::PointsId(size_t at)
