@@ -113,7 +113,7 @@ namespace
 
         if (MultiPlayer() != nullptr)
         {
-            // OB-288 (fixed): the cell it goes off in. The original sent the tile's first, so the other games saw the
+            // OB-290 (fixed): the cell it goes off in. The original sent the tile's first, so the other games saw the
             // blast off to the side.
             MultiPlayer()->AddMineChunk(tileR * 3 + MiddleCell, tileC * 3 + MiddleCell, side, 3, 2);
         }
@@ -464,7 +464,7 @@ auto MCArtillery::HandleStaticCollision() -> void
     int32_t vertexNumber = 0;
     GetBlockAndVertexNumber(blockNumber, vertexNumber);
 
-    // Mines in the 3x3 map tiles around the strike go off. OB-288 (fixed): on the host's game (or single player's) only,
+    // Mines in the 3x3 map tiles around the strike go off. OB-290 (fixed): on the host's game (or single player's) only,
     // as under a 'Mech, a vehicle or a train: a guest's go off at the host's word (ApplyMine). The original's guest set
     // them off itself when its own copy of the strike landed, then again at that word.
     const bool setsOffMines = MultiPlayer() == nullptr || MultiPlayer()->IsServer != 0;

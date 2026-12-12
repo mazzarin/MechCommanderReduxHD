@@ -4954,12 +4954,12 @@ namespace
 
 /// <summary>
 /// A train car over a mine spends the same side's mine on a guest's game as on the host's, whichever side the car is
-/// on, with one blast in the car's cell (OB-287). The original sent the other side's for a car of the Inner Sphere's or
+/// on, with one blast in the car's cell (OB-289). The original sent the other side's for a car of the Inner Sphere's or
 /// of no side, so a guest's game spent that one and kept the real one live. 2-5's lead car, over a tile with a live
 /// mine of each side.
 /// </summary>
 TEST_CASE_ISOLATED(
-    "game: a train car over a mine spends the same side's mine on a guest's game as on the host's (OB-287)")
+    "game: a train car over a mine spends the same side's mine on a guest's game as on the host's (OB-289)")
 {
     if (!MCTestGame::Available())
     {
@@ -5015,11 +5015,11 @@ TEST_CASE_ISOLATED(
 
 /// <summary>
 /// A strike sets off the mines around it once on a guest's game, when the host's word of them comes and where the
-/// host's went off, whether the guest's own copy of the strike lands before that word or after it (OB-288). The
+/// host's went off, whether the guest's own copy of the strike lands before that word or after it (OB-290). The
 /// original's guest set them off itself and then again at the host's word, at the tile's corner rather than its middle.
 /// Mission 1-1, a small strike on a tile with a live mine of each side; single player's and the host's go off as ever.
 /// </summary>
-TEST_CASE_ISOLATED("game: a strike's mines go off once on a guest's game, at the host's word and place (OB-288)")
+TEST_CASE_ISOLATED("game: a strike's mines go off once on a guest's game, at the host's word and place (OB-290)")
 {
     if (!MCTestGame::Available())
     {

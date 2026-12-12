@@ -621,7 +621,7 @@ auto MCTrainCar::MineCheck() -> void
 
     if (MultiPlayer() != nullptr)
     {
-        // OB-287 (fixed): the side of the mine spent above (1: the Clans'). The original sent the other side's for a car
+        // OB-289 (fixed): the side of the mine spent above (1: the Clans'). The original sent the other side's for a car
         // of the Inner Sphere's or of neither, so the other games spent that one and kept the real one live.
         MultiPlayer()->AddMineChunk(cellR + tileR * 3, cellC + tileC * 3, innerSphereMine ? 0 : 1, 3, 2);
     }
