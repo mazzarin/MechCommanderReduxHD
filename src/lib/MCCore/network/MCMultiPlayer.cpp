@@ -1882,11 +1882,12 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
 
     ServerID = SessionManager->ServerID;
 
-    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a launcher's co-op mission goes on without a guest
-    // who left, its units handed to a teammate (below), where a launcher's match down to two players ends.
-    const bool launcherCoop = LaunchedFromLobby && MCCoopIds::InForce();
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op mission, or its planning, goes on without a
+    // guest who left, its units handed to a teammate (below), the host alone too, where a match down to one player (a
+    // launcher's to two) ends.
+    const bool coopGoesOn = MCCoopIds::InForce() || MCCoopSession::Playing();
 
-    if (!launcherCoop && (!LaunchedFromLobby ? NumPlayers() < 2 : NumPlayers() == 2))
+    if (!coopGoesOn && (!LaunchedFromLobby ? NumPlayers() < 2 : NumPlayers() == 2))
     {
         Mission()->EndScenarioRequested = EndFromNetwork;
     }

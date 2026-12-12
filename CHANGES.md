@@ -493,6 +493,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   them before the host has it in their copy of the campaign.
 - **Redux HD.** A co-op player's vehicles, and 'Mechs that are alike, stay in order when the campaign is loaded. The
   vehicle that was dropped is the one used up, and the one picked of two alike is the one sold.
+- **Redux HD.** A co-op mission goes on when the only other player leaves it. The host plays on and commands their units
+  too, where the mission ended for both.
 
 ### Graphics and Text
 
