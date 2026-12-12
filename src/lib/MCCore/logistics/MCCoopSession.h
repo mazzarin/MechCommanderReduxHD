@@ -311,10 +311,18 @@ public:
     /// <summary>A guest takes a piece of a seat's state from the host (CoopSeatState).</summary>
     static void TakeSeatStatePiece(MCCoopImagePiece piece);
     /// <summary>
-    /// Port-only (the user's, 9 Dec): a guest's own seat states held while its screen was busy
-    /// (MCPlanningActions::Holding) taken now, oldest first.
+    /// Port-only (the user's, 9 Dec): a guest's seat states held while its screen was busy (MCPlanningActions::Holding)
+    /// taken now, in the order they came.
     /// </summary>
     void TakeHeldSeatStates();
+    /// <summary>
+    /// A guest: the host's save at the serial it follows kept (<see cref="KeepHosts"/>) once this game's seat is as the
+    /// host holds it (MCPlanningActions::AheadOfHost): each frame of the planning (MCPlanningActions::Tend), and as the
+    /// serial moves.
+    /// </summary>
+    void KeepIfDue();
+    /// <summary>A guest: whether a state of seat <paramref name="seat"/> waits behind its busy screen (<see cref="TakeHeldSeatStates"/>).</summary>
+    bool HoldsStateOf(size_t seat) const;
 
     // ---- The orders (MCCoopOrders) ----
 
@@ -495,11 +503,13 @@ private:
     /// <summary>A guest: the seat <paramref name="head"/> names replaced by <paramref name="image"/>, the host's.</summary>
     void TakeSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image);
     /// <summary>
-    /// A guest's own seat state come while its screen held something (a deal's window, a carried thing, a knob): the
-    /// newest only, taken once it holds none (<see cref="TakeHeldSeatStates"/>), so nothing is swapped under the
-    /// player's hand; the orders the ones before it answered (at most <c>MostHeldAnswers</c>), for their refusals.
+    /// A guest's seat states come while its screen held something (a deal's window, a carried thing, a knob): each
+    /// seat's newest, in the order the newest came, taken once it holds none (<see cref="TakeHeldSeatStates"/>), so
+    /// nothing is swapped under the player's hand (every seat's image holds the shop). Taken in that order, the last
+    /// is the newest: the campaign's serial and shop are never an older state's. The orders this game's own states
+    /// replaced answered (at most <c>MostHeldAnswers</c>), for their refusals.
     /// </summary>
-    std::optional<std::pair<MCCoopImageHead, std::vector<uint8_t>>> _HeldSeatState;
+    std::vector<std::pair<MCCoopImageHead, std::vector<uint8_t>>> _HeldSeatStates;
     std::vector<std::pair<uint16_t, MCCoopAnswer>> _HeldAnswers;
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Between missions"): what a seat read again from its image takes of the
@@ -524,8 +534,13 @@ private:
     /// guest holds it.
     /// </summary>
     void ReadSeatBack(size_t seat, MCArrivals arrivals);
-    /// <summary>A guest: the save at the host's serial <paramref name="serial"/> made from the seats it holds, and kept.</summary>
+    /// <summary>
+    /// A guest: the save at the host's serial <paramref name="serial"/> made from the seats it holds, and kept
+    /// (<see cref="KeepIfDue"/>).
+    /// </summary>
     void FollowSerial(uint32_t serial);
+    /// <summary>A guest: whether the save at the serial followed is still to be kept (<see cref="KeepIfDue"/>).</summary>
+    bool _KeepDue = false;
     /// <summary>The host: the seats whose players are in the session now (its own always), in seat order.</summary>
     std::vector<size_t> SeatsHere() const;
     /// <summary>

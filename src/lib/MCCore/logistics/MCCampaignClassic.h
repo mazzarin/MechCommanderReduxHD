@@ -70,6 +70,8 @@ public:
     void Show(MCRmlModel& model);
     /// <summary>Whether a slide between pages shows (until the first frame drawn after its quarter-second).</summary>
     bool Sliding() const { return _Slide.has_value(); }
+    /// <summary>The 'MECH BAY's page: a test's look.</summary>
+    const MCMechBayClassic& MechBay() const { return _MechBay; }
     /// <summary>How much wider than 640 the stage is as last shown (a window wider than 4:3).</summary>
     int Extra() const override { return _Extra; }
     int LeftExtra() const override;

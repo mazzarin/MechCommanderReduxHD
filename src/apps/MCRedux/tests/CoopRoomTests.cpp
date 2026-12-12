@@ -18,13 +18,16 @@
 #include "logistics/MCCoopRoomModel.h"
 #include "logistics/MCCoopRoomView.h"
 #include "logistics/MCCoopSession.h"
+#include "logistics/MCDeploy.h"
 #include "logistics/MCGamesScreen.h"
 #include "logistics/MCLogChat.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
+#include "logistics/MCPlanningActions.h"
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCStore.h"
+#include "logistics/MCUnitLimits.h"
 #include "main/MCInventoryList.h"
 #include "main/MCLogistics.h"
 #include "main/MCPrefs.h"
@@ -84,6 +87,12 @@ namespace
     constexpr std::string_view LoneExitPort = "29094";
     /// <summary>Port-only (the r16 review): the room of the guest's order the host's disk can't save.</summary>
     constexpr std::string_view OrderBlockedPort = "29318";
+    constexpr std::string_view ReadyBuyPort = "29411";
+    constexpr std::string_view DropToldPort = "29412";
+    /// <summary>The store's stock of each part in the lone host's planning tests (MCTestGame::StockStore).</summary>
+    constexpr int32_t LoneStock = 4;
+    /// <summary>The most units the ready test drops.</summary>
+    constexpr size_t ReadyUnits = 2;
     /// <summary>A newer copy's mark: Fox's resource points in it.</summary>
     constexpr int32_t NewerCopyMark = 123'456;
     /// <summary>The shots' option (the frames' window: MCTestGuest::CoopFramesWindow).</summary>
@@ -197,6 +206,16 @@ namespace
         REQUIRE(SettleUntil([&guest] { return Session().Asked(guest->Id()); }));
         Settle();
         return guest;
+    }
+
+    /// <summary>Fox alone in its room, Ironside's seat open: BEGIN PLANNING opens the briefing, co-op's.</summary>
+    void BeginLonePlanning()
+    {
+        MCRoomScreen& room = RoomShown();
+        REQUIRE(SettleUntil([&room] { return room.Coop().Seen().CanBegin; }));
+        room.PressBegin();
+        REQUIRE(SettleUntil([] { return MCCampaignMenu::Shown() && !MCScreenChange::Running(); }));
+        REQUIRE(MCCoopIds::Played());
     }
 
     /// <summary>The mission's place, as the room should say it ("MechCommander · Skyhook, Mission 3").</summary>
@@ -725,11 +744,7 @@ TEST_CASE_ISOLATED("game: a lone co-op host's EXIT from its briefing leaves the 
     HostKeptRoom(LoneExitPort, TwoSeats);
     MCRoomScreen& room = RoomShown();
 
-    // Fox alone, Ironside's seat open: BEGIN PLANNING opens the briefing, co-op's.
-    REQUIRE(SettleUntil([&room] { return room.Coop().Seen().CanBegin; }));
-    room.PressBegin();
-    REQUIRE(SettleUntil([] { return MCCampaignMenu::Shown() && !MCScreenChange::Running(); }));
-    REQUIRE(MCCoopIds::Played());
+    BeginLonePlanning();
 
     // EXIT: the room left, the briefing drawn as it goes, the LAN games where it lands.
     MCMenuScreens::LeaveCampaign();
@@ -1211,4 +1226,120 @@ TEST_CASE_ISOLATED("game: LAN lists a co-op room as co-op, its campaign and miss
     }
 
     ListAndJoin(LanListPort);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the release 16 review): a co-op host buys a part on PURCHASING and readies (BEGIN MISSION) in one
+/// frame, the seat's change not yet sent: readying sends it, which reads the seat back and puts its drop back, and the
+/// drop keeps its units, still ready. The drop was locked first and refused its units going back: the player stayed
+/// ready with nothing in the drop (a guest the same, the host's answer to its order coming after its READY).
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host who buys and readies in one frame keeps its drop, ready")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(ReadyBuyPort, TwoSeats);
+    BeginLonePlanning();
+
+    // A part bought as PURCHASING buys it (the seat's change sent at the frame's end).
+    MCTestGame::StockStore(LoneStock);
+    const std::vector<std::shared_ptr<MCLogInventoryItem>> store = MCStore::ListedParts();
+    const int32_t points = ResourcePoints;
+    const auto part = std::ranges::find_if(
+        store, [points](const std::shared_ptr<MCLogInventoryItem>& item)
+        { return item->Count != 0 && MasterComponentList[item->MasterID].ResourcePoints <= points; });
+    REQUIRE(part != store.end());
+    std::shared_ptr<MCLogInventoryItem> spare;
+    REQUIRE(MCPlanningActions::BuyParts(**part, 1, MasterComponentList[(*part)->MasterID].ResourcePoints, spare)
+                .has_value());
+
+    // In the same frame, units dropped and READY.
+    std::vector<std::shared_ptr<MCLogPart>> units = MCDeploy::ReadyUnits();
+    std::erase_if(units, [](const std::shared_ptr<MCLogPart>& unit)
+                  { return MCDeploy::CantDrop(*unit) != MCDeploy::MCRefusal::None; });
+    REQUIRE(!units.empty());
+    units.resize(std::min(units.size(), ReadyUnits));
+
+    for (const std::shared_ptr<MCLogPart>& unit : units)
+    {
+        REQUIRE(MCDeploy::Lift(*unit) == MCDeploy::MCRefusal::None);
+        REQUIRE(MCDeploy::Send(*unit, std::nullopt) == MCDeploy::MCRefusal::None);
+    }
+
+    MCDeploy::CountTons();
+    const int32_t tons = CurDeployTonnage;
+    REQUIRE(tons > 0);
+    const uint64_t replaced = MCPlanningActions::Replaced();
+    REQUIRE(MCDeploy::Begin() == MCDeploy::MCBegin::Ready);
+
+    // The seat sent and read back, the drop put back: its units in it, ready.
+    CHECK(MCPlanningActions::Replaced() > replaced);
+    CHECK(MCDeploy::Locked());
+    CHECK_EQ(CurDeployTonnage, tons);
+
+    size_t dropped = 0;
+
+    for (size_t slot = 0; slot < MCDeploy::Slots; slot++)
+    {
+        dropped += MCDeploy::SlotUnit(slot) != nullptr ? 1 : 0;
+    }
+
+    CHECK_EQ(dropped, units.size());
+}
+
+/// <summary>
+/// Port-only (Redux HD; the release 16 review): a co-op player's drop is told to the other players as each unit goes
+/// into it (dragged onto a slot, or sent to a lance) and as one refused over another takes that one out: the tons and
+/// units they weigh the team's pool by are the drop's. Only a drop that counted its tons again was told: a guest's
+/// units placed showed the host the team's pool without them.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op player's drop is told to the others as each unit goes in or out")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(DropToldPort, TwoSeats);
+    BeginLonePlanning();
+    std::vector<std::shared_ptr<MCLogPart>> units = MCDeploy::ReadyUnits();
+    std::erase_if(units, [](const std::shared_ptr<MCLogPart>& unit)
+                  { return MCDeploy::CantDrop(*unit) != MCDeploy::MCRefusal::None; });
+    REQUIRE(units.size() >= ReadyUnits);
+    const MCMultiPlayer& game = *MultiPlayer();
+    const auto told = [&game](int32_t units)
+    { return game.CoopDropSent == std::optional(std::tuple(CurDeployTonnage, units, false)); };
+
+    // The first unit sent to a lance (READY AREA's right click), then taken out again.
+    REQUIRE(MCDeploy::Lift(*units[0]) == MCDeploy::MCRefusal::None);
+    REQUIRE(MCDeploy::Send(*units[0], std::nullopt) == MCDeploy::MCRefusal::None);
+    REQUIRE(CurDeployTonnage > 0);
+    CHECK(told(1));
+    const std::optional<size_t> slot = MCDeploy::SlotOf(*units[0]);
+    REQUIRE(slot.has_value());
+    REQUIRE(MCDeploy::TakeOut(*slot));
+    CHECK(told(0));
+
+    // Dragged onto the slot.
+    REQUIRE(MCDeploy::Lift(*units[0]) == MCDeploy::MCRefusal::None);
+    REQUIRE(MCDeploy::Place(*units[0], *slot) == MCDeploy::MCRefusal::None);
+    CHECK(told(1));
+
+    // The second dragged over it, too heavy for what's left: the first out, the second not in.
+    const int32_t limit = std::exchange(MaxDeployTonnage, static_cast<int32_t>(units[1]->CurTonnage) - 1);
+    REQUIRE(MCDeploy::Lift(*units[1]) == MCDeploy::MCRefusal::None);
+    CHECK(MCDeploy::Place(*units[1], *slot) == MCDeploy::MCRefusal::TooHeavy);
+    MCDeploy::Unlift(*units[1]);
+    MaxDeployTonnage = limit;
+    CHECK_EQ(CurDeployTonnage, 0);
+    CHECK(told(0));
 }

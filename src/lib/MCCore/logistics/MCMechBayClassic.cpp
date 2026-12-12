@@ -155,6 +155,7 @@ void MCMechBayClassic::Select(const std::shared_ptr<MCLogMech>& mech)
 {
     _SelectedMech = mech;
     _SelectedVehicle.reset();
+    PickedNow(mech);
     RefreshForPick();
 }
 
@@ -162,7 +163,16 @@ void MCMechBayClassic::Select(const std::shared_ptr<MCLogVehicle>& vehicle)
 {
     _SelectedVehicle = vehicle;
     _SelectedMech.reset();
+    PickedNow(vehicle);
     RefreshForPick();
+}
+
+void MCMechBayClassic::PickedNow(const std::shared_ptr<const MCLogPart>& unit)
+{
+    // Port-only (Redux HD; co-op): the pick's key is taken as it's made, not only on a frame with the lists as they were:
+    // a seat read back before the page's first frame (it picks the force's first 'Mech as it shows) found no key and lost
+    // the pick, every spare row then greyed.
+    _PickedKey = unit != nullptr ? MCPlanningActions::KeyOf(*unit) : std::nullopt;
 }
 
 void MCMechBayClassic::RefreshForPick()
@@ -213,6 +223,11 @@ void MCMechBayClassic::OnHide()
         row.List.Release(false);
     }
 
+    ReturnCarry();
+}
+
+void MCMechBayClassic::ReturnCarry()
+{
     if (!_Carry.has_value())
     {
         return;
@@ -236,6 +251,14 @@ void MCMechBayClassic::OnHide()
     {
         MCPlanningActions::Unassign(*carry.Inventory->Warrior);
     }
+    else
+    {
+        return;
+    }
+
+    // Port-only (Redux HD; the release 16 review): a co-op host's seat saved while it was carried (another player's
+    // order answered meanwhile) kept it out of its place: the seat is sent, and saved, again.
+    MCPlanningActions::Returned();
 }
 
 void MCMechBayClassic::ShowInventory(MCTab tab)
@@ -1306,7 +1329,9 @@ void MCMechBayClassic::CatchUp()
         return;
     }
 
-    _Carry.reset();
+    // Port-only (Redux HD; the release 16 review): what was carried goes back as the page lets it go (OnHide's), never
+    // lost: a spare picked up has left its row's count until it's put down.
+    ReturnCarry();
 
     // A knob held stays held on its 'Mech found again (the host's seat is sent, and replaced, as it's dragged).
     if (const std::shared_ptr<MCLogPart> knobbed =

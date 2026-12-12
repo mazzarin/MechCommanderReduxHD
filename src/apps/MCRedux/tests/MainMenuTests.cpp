@@ -14,6 +14,7 @@
 #include "gui/MCScreenFlow.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFile.h"
+#include "lib/MCPacketFile.h"
 #include "linkup/MCFidpSession.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCCampaignsMenu.h"
@@ -1512,6 +1513,232 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS' missions are read ahead and kept, one r
     REQUIRE(MCTestGuest::OnSolo());
     CHECK_EQ(MCTestGuest::SoloScreen().Rows().size(), rows);
     CHECK_EQ(missions.Reads(), ahead + 1);
+}
+
+namespace
+{
+    /// <summary>The single mission of a player's whose script comes after it (the r16 review's).</summary>
+    constexpr std::string_view LateScriptSolo = "LATESCRIPT";
+    constexpr std::string_view LateScriptScenario = "latescript";
+
+    /// <summary>The release's single mission <paramref name="name"/> as the last look found it (YOUR MISSIONS' own).</summary>
+    MCOptionalRef<const MCSoloMissions::MCMission> YoursFound(std::string_view name)
+    {
+        for (const MCSoloMissions::MCSource& source : MCSoloMissions::Game().Sources())
+        {
+            for (const MCSoloMissions::MCMission& mission : source.Missions)
+            {
+                if (MCMissionNames::Lowered(mission.Solo.Name) == MCMissionNames::Lowered(name))
+                {
+                    return mission;
+                }
+            }
+        }
+
+        return std::nullopt;
+    }
+}
+
+/// <summary>
+/// The r16 review: a single mission is read again once its script comes (a player's .sol whose .abl is added after):
+/// its script and what that includes are stamped with its other files. Its row said "missing" until the game restarted.
+/// </summary>
+TEST_CASE_ISOLATED("game: SOLO MISSIONS reads a mission again once its missing script is added, which plays then")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const PutFiles put;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics(
+        [&pinned]
+        {
+            pinned.emplace();
+            CopySolo(LateScriptSolo);
+            PutText(SoloCampaignFile(LateScriptSolo), CampaignOf(LateScriptScenario));
+            PutText(MissionFile(LateScriptScenario),
+                    std::format("FITini\n[Campaign]\nst BriefingFile = \"{0}.txt\"\nl MaxTonnage = 245\n"
+                                "[Script]\nst ScenarioScript = \"{0}\"\nFITend\n",
+                                LateScriptScenario));
+            PutText(MissionFile(LateScriptScenario, ".txt"), std::string(UnheadedText));
+        }));
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+    MCSoloMissions& missions = MCSoloMissions::Game();
+    const std::vector<std::string> order;
+    missions.Settle();
+    missions.Look(order);
+    missions.Settle();
+    MCOptionalRef<const MCSoloMissions::MCMission> found = YoursFound(LateScriptSolo);
+    REQUIRE(found.has_value());
+    CHECK_EQ(found->get().Solo.Stop.Fault, MCSaves::MCSoloFault::NoScript);
+
+    // Its script written (in the user folder, a file of its own whose stamp a look tells): the next look reads it again.
+    const std::filesystem::path script = MCFileSystem::ResolveWrite(MissionFile(LateScriptScenario, ".abl"));
+    std::ofstream(script) << "fsm latescript : integer;\nendfsm.\n";
+    const uint64_t reads = missions.Reads();
+    missions.Look(order);
+    missions.Settle();
+    found = YoursFound(LateScriptSolo);
+    REQUIRE(found.has_value());
+    CHECK(found->get().Solo.Plays());
+    CHECK_EQ(missions.Reads(), reads + 1);
+    std::error_code removed;
+    std::filesystem::remove(script, removed);
+}
+
+namespace
+{
+    /// <summary>A package removed and got again under CAMPAIGNS (the r16 review's), its campaign two missions long.</summary>
+    constexpr std::string_view ReturningGroup = "mc_returning_package_tests";
+    constexpr std::string_view ReturningPackId = "back-pack";
+    constexpr std::string_view ReturningManifest = R"j({"id": "back-pack", "name": "Back Pack 1", "version": "1",
+        "campaigns": [{"slot": "original", "name": "Back Again", "credit": "A fan", "missions": 2}]})j";
+    constexpr std::string_view ReturningCampaign = "Back Again";
+    constexpr std::string_view ReturningMaster = "FITini\n[Movies]\nul numMovies = 0\n[Scenarios]\n"
+                                                 "ul numScenarios = 2\nul LastScenario = 1\n"
+                                                 "st Scenario0 = \"backone\"\nst Scenario1 = \"backtwo\"\nFITend\n";
+    constexpr std::string_view ReturningSave = "back save";
+    /// <summary>Where the package's folder is moved while it's away: no package's name (a '.' in it).</summary>
+    constexpr std::string_view AwaySuffix = ".away";
+
+    /// <summary>The user folder's writes of package <paramref name="id"/> (its saves, its record), taken away after.</summary>
+    class MCPackageWrites
+    {
+    public:
+        explicit MCPackageWrites(std::string_view id)
+            : _Folder(MCFileSystem::UserRoot() / MCFileSystem::FromUtf8(MCFanCampaign::Folder) /
+                      MCFileSystem::FromUtf8(id))
+        {
+        }
+
+        ~MCPackageWrites()
+        {
+            std::error_code error;
+            std::filesystem::remove_all(_Folder, error);
+        }
+
+        MCPackageWrites(const MCPackageWrites&) = delete;
+        MCPackageWrites& operator=(const MCPackageWrites&) = delete;
+
+        const std::filesystem::path& Folder() const { return _Folder; }
+
+    private:
+        std::filesystem::path _Folder;
+    };
+
+    /// <summary>
+    /// A save named <paramref name="name"/> of the original campaign at its first mission in <paramref name="writes"/>'
+    /// save folder: a packet file of its settings, written by the game's writer in the user folder and moved there.
+    /// </summary>
+    void WriteFanSave(const std::filesystem::path& writes, std::string_view name)
+    {
+        constexpr std::string_view Settings = "FITini\r\n[Planet]\r\nl Setting=0\r\n[General]\r\nl MissionNumber=0\r\n"
+                                              "[ResourcePoints]\r\nul numPoints=1000\r\nFITend\r\n";
+        const std::string written = GamePath(SavePath, "written-fan-save", ".sav");
+        {
+            MCPacketFile out;
+            REQUIRE_EQ(out.Create(written), 0);
+            out.Reserve(1);
+            const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(Settings.data()), Settings.size());
+            REQUIRE_EQ(out.WritePacket(0, bytes, MCPacketStorage::Raw), static_cast<int32_t>(bytes.size()));
+        }
+
+        std::string folder = SavePath;
+        std::ranges::replace(folder, '\\', '/');
+        const std::filesystem::path saves = writes / MCFileSystem::FromUtf8(folder);
+        std::filesystem::create_directories(saves);
+        std::filesystem::rename(MCFileSystem::ResolveWrite(written),
+                                saves / MCFileSystem::FromUtf8(std::format("{}.sav", name)));
+    }
+
+    /// <summary>CAMPAIGNS' row of <paramref name="name"/> as the screen shows it (REQUIREs it listed).</summary>
+    const MCMainMenuModel::MCCampaignEntry& CampaignsRow(std::string_view name)
+    {
+        const std::vector<MCMainMenuModel::MCCampaignEntry>& rows = CampaignsScreen().Campaigns();
+        const auto found = std::ranges::find(rows, name, &MCMainMenuModel::MCCampaignEntry::Name);
+        REQUIRE(found != rows.end());
+        return *found;
+    }
+}
+
+/// <summary>
+/// The r16 review: a package got again while CAMPAIGNS shows (removed, its saves kept) shows its saves' CONTINUE and LOAD
+/// once the saves are looked at again, which its coming starts (off the game's thread). They stayed hidden, its saves
+/// marked removed, until the screen was left.
+/// </summary>
+TEST_CASE_ISOLATED("game: CAMPAIGNS shows a package's saves again once it's got again")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+    const std::vector<uint8_t> master(ReturningMaster.begin(), ReturningMaster.end());
+    const std::array<MCTestFans::MCFanFile, 1> files{{{"data/missions/mechcmdr1.fit", master}}};
+    const std::array<MCTestFans::MCFanManifest, 1> packages{{{ReturningPackId, ReturningManifest, files}}};
+    MCSoloMissions::Game().Settle();
+    const MCTestFans::MCFansGot fans(ReturningGroup, packages);
+
+    if (!fans.Linked())
+    {
+        return;
+    }
+
+    // Played once: its record (what the game keeps of it, so its saves are named once it's gone) and a save.
+    const MCPackageWrites writes(ReturningPackId);
+    std::filesystem::create_directories(writes.Folder());
+    std::ofstream(writes.Folder() / MCFileSystem::FromUtf8(MCFanCampaign::Manifest)) << ReturningManifest;
+    WriteFanSave(writes.Folder(), ReturningSave);
+    const std::optional<std::string> package = std::string(ReturningPackId);
+    MCSaves& saves = MCSaves::Game();
+    saves.Refresh();
+    REQUIRE(saves.Latest(MCSaves::MCCampaign::Original, package).has_value());
+
+    // Removed: its save kept, marked so, off CONTINUE.
+    const std::filesystem::path folder = MCFileSystem::GameRoot() / MCFileSystem::FromUtf8(MCFanCampaign::Folder) /
+                                         MCFileSystem::FromUtf8(ReturningPackId);
+    std::filesystem::path away = folder;
+    away += MCFileSystem::FromUtf8(AwaySuffix);
+    std::filesystem::rename(folder, away);
+    saves.Refresh();
+    const MCOptionalRef<const MCSaves::MCSave> kept = saves.Find(ReturningSave, package);
+    REQUIRE(kept.has_value());
+    CHECK(kept->get().Removed);
+
+    // CAMPAIGNS shows it as the updater lists it, got: no save to continue.
+    MCMainMenuModel::SetPackagesForTests(std::vector{MCUpdater::MCCampaignPackage{
+        .Id = std::string(ReturningPackId),
+        .Name = "Back Pack 1",
+        .Campaigns = {{.Slot = std::string(MCFanCampaign::OriginalSlot), .Name = std::string(ReturningCampaign)}},
+        .Installed = true,
+        .Chosen = true}});
+    Click(MCMainPanel::Main, "campaigns");
+    REQUIRE(OnCampaigns());
+    CHECK(CampaignsRow(ReturningCampaign).Latest.empty());
+
+    // Got again: the updater's list moves (a stand-in backend set), and the frames run until the saves' look is in.
+    std::filesystem::rename(away, folder);
+    {
+        const MCTestUpdater::MCFakeUpdater updater;
+
+        for (int32_t frame = 0; frame < MostChangeFrames && CampaignsRow(ReturningCampaign).Latest.empty(); frame++)
+        {
+            MCTestGame::RunFrame(FlowFrame);
+        }
+    }
+
+    CHECK_EQ(CampaignsRow(ReturningCampaign).Latest, std::string(ReturningSave));
+    const MCOptionalRef<const MCSaves::MCSave> latest = saves.Latest(MCSaves::MCCampaign::Original, package);
+    REQUIRE(latest.has_value());
+    CHECK_EQ(latest->get().Name, std::string(ReturningSave));
+    MCMainMenuModel::SetPackagesForTests(std::nullopt);
 }
 
 namespace

@@ -49,6 +49,7 @@
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCMechBay.h"
 #include "logistics/MCPauseScreen.h"
+#include "logistics/MCPlanningActions.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurPilotList.h"
@@ -1364,6 +1365,42 @@ TEST_CASE("co-op drop: a place off open ground moves to the nearest spot that fi
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op unit placed off open ground
+/// keeps its distance from every other player's unit (MCCoopOpenSpot), a later part already on open ground too: the
+/// first unit on a cliff, the second 71 units east on the only open ground, within 20 units of it. The first finds no
+/// spot that far from the second and stays.
+/// </summary>
+TEST_CASE("co-op drop: a unit moved off a cliff keeps apart from a later unit already on open ground")
+{
+    constexpr float ApartMeters = 10.0f;
+    constexpr float ReachMeters = 100.0f;
+    constexpr float SecondEastOf = 71.0f;
+    constexpr float OpenWithin = 20.0f;
+    const float apart = ApartMeters * WorldUnitsPerMeter;
+    const MCVector3D first(100.0f, 200.0f, 0.0f);
+    const MCVector3D second(first.X + SecondEastOf, first.Y, 0.0f);
+    const std::array<MCVector3D, 2> units{first, second};
+    const auto open = [&](const MCVector3D& spot)
+    { return std::hypot(spot.X - second.X, spot.Y - second.Y) <= OpenWithin; };
+
+    REQUIRE(!open(first));
+    REQUIRE(open(second));
+    REQUIRE(apart > OpenWithin);
+
+    const std::optional<MCVector3D> spot = MCCoopOpenSpot(units, 0, ReachMeters, apart, open);
+    const MCVector3D starts = spot.value_or(first);
+    CHECK(std::hypot(starts.X - second.X, starts.Y - second.Y) >= apart);
+    CHECK(!spot.has_value());
+
+    // Open ground wide enough: it starts on it, apart from the second.
+    const auto wide = [&](const MCVector3D& place) { return place.X - first.X >= SecondEastOf - 2.0f * apart; };
+    const std::optional<MCVector3D> found = MCCoopOpenSpot(units, 0, ReachMeters, apart, wide);
+    REQUIRE(found.has_value());
+    CHECK(wide(*found));
+    CHECK(std::hypot(found->X - second.X, found->Y - second.Y) >= apart);
+}
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op lance beside a zone moves
 /// whole (MCNearestGroupMove): not at all when each unit fits where it is, else by the nearest move on MCNearestSpot's
 /// rings at which every unit fits, a unit already on open ground moving with its lance; none past the reach.
@@ -1820,6 +1857,8 @@ namespace
     /// <summary>Port-only (the r16 review): the tests of a guest whose start file's profiles aren't written, and one whose save is dropped.</summary>
     constexpr std::string_view CoopProfileBlockedPort = "29319";
     constexpr std::string_view CoopSaveDroppedPort = "29320";
+    /// <summary>Port-only (the release 16 review): the seat states' order test's.</summary>
+    constexpr std::string_view CoopSeatSyncPort = "29414";
     constexpr std::string_view CoopHostName = "BOB";
     constexpr std::string_view CoopGuestName = "ANN";
     constexpr std::string_view CoopGameName = "Co-op";
@@ -1852,6 +1891,18 @@ namespace
     constexpr std::string_view CoopGuestRefusalSignal = "guest-refusal";
     constexpr std::string_view CoopHostLoweredSignal = "host-lowered";
     constexpr std::string_view CoopGuestScreensFile = "guest-screens";
+    /// <summary>
+    /// The seat states' order test's words: the host's serial noted; its save after its own change (the guest's order
+    /// answered before it).
+    /// </summary>
+    constexpr std::string_view SyncHostReadySignal = "sync-ready";
+    constexpr std::string_view SyncHostSaveFile = "sync-host-save";
+    /// <summary>
+    /// Its refusal's words: the guest's ask for the host's view of its seat without points; the host's save after its
+    /// own change then.
+    /// </summary>
+    constexpr std::string_view SyncGuestLowerSignal = "sync-lower";
+    constexpr std::string_view SyncHostLoweredFile = "sync-host-lowered";
     /// <summary>The fielded test's guest's word: the units the mission fields from the seats, and its start file.</summary>
     constexpr std::string_view CoopGuestFieldedFile = "guest-fielded";
     /// <summary>The beside test's guest's word: where the guest's lance beside the mission's zone starts (BesideSeen).</summary>
@@ -2290,13 +2341,15 @@ namespace
         ProfileBlocked,
         /// <summary>Port-only (the r16 review): the guest seated, the host's save to it dropped; the planning begun.</summary>
         SaveDropped,
+        /// <summary>Port-only (the release 16 review): the seats, then seat states come while the guest's screen is busy.</summary>
+        SeatSync,
     };
 
-    constexpr std::array<std::string_view, 23> CoopPlayNames{
-        "load",       "scripted",     "lossy",        "seats",           "orders",      "newer",
-        "fielded",    "campaign",     "host-drop",    "resend",          "destruction", "revive",
-        "difficulty", "screens",      "big-save",     "beside",          "digest-hit",  "pilots",
-        "together",   "classic-load", "save-blocked", "profile-blocked", "save-dropped"};
+    constexpr std::array<std::string_view, 24> CoopPlayNames{
+        "load",       "scripted",     "lossy",        "seats",           "orders",       "newer",
+        "fielded",    "campaign",     "host-drop",    "resend",          "destruction",  "revive",
+        "difficulty", "screens",      "big-save",     "beside",          "digest-hit",   "pilots",
+        "together",   "classic-load", "save-blocked", "profile-blocked", "save-dropped", "seat-sync"};
 
     std::string_view NameOf(MCCoopPlay play)
     {
@@ -4999,6 +5052,155 @@ namespace
         CHECK(ann.Passed());
     }
 
+    // ---- Port-only (Redux HD; the release 16 review): seat states come while a guest's screen is busy ----
+
+    /// <summary>The host's seat in the campaign (its first: CoopHostName's).</summary>
+    constexpr size_t SyncHostSeat = 0;
+
+    /// <summary>A guest's frame with its screen holding something (a deal's window, a carried thing, a knob).</summary>
+    void BusyFrame()
+    {
+        MCPlanningActions::Busy();
+        MCTwoGames::PacedFrame();
+    }
+
+    /// <summary>The host's own purchase: one of the first part of the store its points pay for, done and sent at once.</summary>
+    void HostBuysAPart()
+    {
+        const std::vector<std::shared_ptr<MCLogInventoryItem>> store = MCStore::ListedParts();
+        const int32_t points = ResourcePoints;
+        const auto part = std::ranges::find_if(
+            store, [points](const std::shared_ptr<MCLogInventoryItem>& item)
+            { return item->Count != 0 && MasterComponentList[item->MasterID].ResourcePoints <= points; });
+        REQUIRE(part != store.end());
+        CHECK(MCCoopOrders::BuyParts((*part)->MasterID, 1) == std::optional(MCCoopAnswer::Done));
+    }
+
+    /// <summary>
+    /// The seat states' order test's guest: its screen busy, its order's answer held, then the host's own change (a
+    /// newer serial, the shop changed); its screen let go: the campaign's serial, its copy and its save the host's
+    /// newest. Then busy again, the host's change, and a buy shown here that the host refuses: once let go, the copy
+    /// kept is the host's, without the buy.
+    /// </summary>
+    void SyncSeatsAsGuest(const std::filesystem::path& folder)
+    {
+        MCCoopSession& session = CoopSessionHeld();
+        const std::optional<size_t> own = session.OwnSeatIn;
+        REQUIRE(own.has_value());
+        const std::optional<size_t> hosts = SyncHostSeat;
+        MCTwoGames::PlayTo("the host's serial noted",
+                           [&folder] { return std::filesystem::exists(folder / SyncHostReadySignal); });
+
+        // A part bought through the host, its answer held behind the busy screen.
+        const int32_t points = ResourcePoints;
+        const std::vector<std::shared_ptr<MCLogInventoryItem>> store = MCStore::ListedParts();
+        const auto part = std::ranges::find_if(
+            store, [points](const std::shared_ptr<MCLogInventoryItem>& item)
+            { return item->Count != 0 && MasterComponentList[item->MasterID].ResourcePoints <= points; });
+        REQUIRE(part != store.end());
+        BusyFrame();
+        CHECK(!MCCoopOrders::BuyParts((*part)->MasterID, 1).has_value());
+        MCTwoGames::PlayTo("the answer held", [&session, own] { return session.HoldsStateOf(*own); }, BusyFrame);
+
+        // The host's own change after it: taken (or, held too) while the screen is busy.
+        const std::filesystem::path hostSave = folder / SyncHostSaveFile;
+        MCTwoGames::PlayTo("the host's change", [&] { return std::filesystem::exists(hostSave); }, BusyFrame);
+        const std::vector<uint8_t> newest = BytesSaid(hostSave);
+        const std::expected<MCCoopCopy, std::string> facts = MCCoopCampaign::Facts(newest);
+        REQUIRE(facts.has_value());
+        MCTwoGames::PlayTo(
+            "the host's change come",
+            [&] { return session.HoldsStateOf(*hosts) || session.Campaign.Serial == facts->Serial; }, BusyFrame);
+
+        // The screen let go: every state taken, the host's newest last.
+        MCTwoGames::PlayTo("the held states taken",
+                           [&]
+                           {
+                               return !session.HoldsStateOf(*own) && !session.HoldsStateOf(*hosts) &&
+                                      session.OrdersAnswered == session.OrdersSent;
+                           });
+        MCTwoGames::PacedFrame();
+        CHECK_EQ(session.Campaign.Serial, facts->Serial);
+        const std::expected<std::vector<uint8_t>, std::string> copy = MCCoopCampaign::ReadCopy(session.Campaign.Id);
+        CHECK((copy.has_value() && *copy == newest));
+        CHECK(CoopSaveMade() == newest);
+
+        // The host's view of this seat without points, and its own change (a newer serial); then, the screen busy, a
+        // buy shown here at once that the host refuses (its answer at that serial, after the change).
+        MCTwoGames::Say(folder / SyncGuestLowerSignal, "1");
+        const std::filesystem::path lowered = folder / SyncHostLoweredFile;
+        MCTwoGames::PlayTo("the host's second change", [&] { return std::filesystem::exists(lowered); }, BusyFrame);
+        const std::vector<uint8_t> refusing = BytesSaid(lowered);
+        const std::expected<MCCoopCopy, std::string> later = MCCoopCampaign::Facts(refusing);
+        REQUIRE(later.has_value());
+        MCTwoGames::PlayTo(
+            "the host's second change come",
+            [&] { return session.HoldsStateOf(*hosts) || session.Campaign.Serial == later->Serial; }, BusyFrame);
+        const std::vector<std::shared_ptr<MCLogInventoryItem>>& shop = GlobalLog()->PurchaseComponents->Items;
+        const auto cheap =
+            std::ranges::find_if(shop,
+                                 [points = ResourcePoints](const std::shared_ptr<MCLogInventoryItem>& item)
+                                 {
+                                     return MCStore::Lists(*item) && item->Count != 0 &&
+                                            MasterComponentList[item->MasterID].ResourcePoints <= points;
+                                 });
+        REQUIRE(cheap != shop.end());
+        std::shared_ptr<MCLogInventoryItem> spare;
+        CHECK(MCPlanningActions::BuyParts(**cheap, 1, MasterComponentList[(*cheap)->MasterID].ResourcePoints, spare)
+                  .has_value());
+        MCTwoGames::PlayTo("the refusal held", [&session, own] { return session.HoldsStateOf(*own); }, BusyFrame);
+
+        // Let go: the buy undone, the copy kept the host's (its view of this seat), not this game's with the buy.
+        MCTwoGames::PlayTo("the refusal taken",
+                           [&]
+                           {
+                               return !session.HoldsStateOf(*own) && !session.HoldsStateOf(*hosts) &&
+                                      session.OrdersAnswered == session.OrdersSent;
+                           });
+        MCTwoGames::PacedFrame();
+        CHECK_EQ(session.LastAnswer, MCCoopAnswer::Refused);
+        CHECK_EQ(ResourcePoints, 0);
+        const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(session.Campaign.Id);
+        CHECK((kept.has_value() && *kept == refusing));
+        CHECK(CoopSaveMade() == refusing);
+
+        if (!MCTestGuest::DialogText().empty())
+        {
+            MCTestGuest::PressDialogOk();
+        }
+
+        MCTwoGames::Say(folder / CoopGuestPlannedSignal, "1");
+    }
+
+    /// <summary>
+    /// The seat states' order test's host: the guest's order answered, then its own change, its save said; then the
+    /// guest's seat without points here alone, its own change again, its save said.
+    /// </summary>
+    void SyncSeatsAsHost(const std::filesystem::path& folder, MCCoopSession& session, MCTestGuest::PeerProcess& ann)
+    {
+        const uint32_t serial = session.Campaign.Serial;
+        MCTwoGames::Say(folder / SyncHostReadySignal, "1");
+        MCTwoGames::PlayTo("the guest's order answered",
+                           [&session, &ann, serial] { return session.Campaign.Serial != serial || ann.Ended(); });
+        REQUIRE(session.Campaign.Serial != serial);
+        HostBuysAPart();
+        SayBytes(folder / SyncHostSaveFile, CoopSaveMade());
+
+        // The guest's seat without points in this game's save alone, then a change of its own (a newer serial, saved
+        // with it): the guest's next buy is refused.
+        MCTwoGames::PlayTo("the guest's ask", [&folder, &ann]
+                           { return std::filesystem::exists(folder / SyncGuestLowerSignal) || ann.Ended(); });
+        REQUIRE(std::filesystem::exists(folder / SyncGuestLowerSignal));
+        const std::optional<size_t> guestSeat = session.Campaign.SeatOf(MCTestGuest::PlayerNamed(CoopGuestName)->Id);
+        REQUIRE(guestSeat.has_value());
+        session.Campaign.Seats[*guestSeat].Company.ResourcePoints = 0;
+        HostBuysAPart();
+        SayBytes(folder / SyncHostLoweredFile, CoopSaveMade());
+        MCTwoGames::PlayTo("the guest's checks", [&folder, &ann]
+                           { return std::filesystem::exists(folder / CoopGuestPlannedSignal) || ann.Ended(); });
+        CHECK(ann.Passed());
+    }
+
     // ---- Port-only (Redux HD; the workspace's SPEC-coop.md, "In the mission"): the players' controls together ----
 
     /// <summary>When, in the mission's seconds, the together test's host pauses: its start-up long over on both games.</summary>
@@ -5871,6 +6073,12 @@ namespace
             return;
         }
 
+        if (play == MCCoopPlay::SeatSync)
+        {
+            SyncSeatsAsGuest(folder);
+            return;
+        }
+
         if (play == MCCoopPlay::Campaign)
         {
             PlayCampaignAsGuest(folder);
@@ -6295,6 +6503,12 @@ namespace
         if (play == MCCoopPlay::Screens)
         {
             PlanOnScreensAsHost(folder.Path(), session, ann);
+            return;
+        }
+
+        if (play == MCCoopPlay::SeatSync)
+        {
+            SyncSeatsAsHost(folder.Path(), session, ann);
             return;
         }
 
@@ -11454,4 +11668,18 @@ TEST_CASE_ISOLATED("game: train cars resent off their rails move alone, the cars
     { return ((to.first - from.first) * forward.X + (to.second - from.second) * forward.Y) / length; };
     CHECK(along(after.front(), later.front()) > 0.0f);
     CHECK(later.back() == after.back());
+}
+
+/// <summary>
+/// Port-only (Redux HD; the release 16 review): a co-op guest's screen holds something (a deal's window, a carried
+/// thing) while the host answers its order and then makes a change of its own: once let go, the guest's campaign is at
+/// the host's newest serial, its copy and save the host's byte for byte. The guest took the host's change at once and
+/// its own older state after it, putting the serial and the shop back, and kept the older copy. Then a buy shown on the
+/// guest's seat at once, which the host refuses after another change of its own: the copy the guest keeps is the
+/// host's, without the buy (it kept its own seat as shown, the buy in it, and the refusal at the same serial didn't
+/// keep it again).
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op campaign: seat states held behind a guest's busy screen leave it at the host's newest")
+{
+    PlayCoop(CoopSeatSyncPort, MCCoopPlay::SeatSync);
 }

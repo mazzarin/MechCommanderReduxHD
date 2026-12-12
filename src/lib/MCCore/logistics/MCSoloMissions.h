@@ -44,6 +44,11 @@ public:
         uint64_t Key = 0;
         /// <summary>The other packages that carry a copy of it, which isn't listed again under them (their wins are its).</summary>
         std::vector<std::string> AlsoIn;
+        /// <summary>
+        /// The game paths of its script and the files that includes, as its key read them (a missing one too): stamped
+        /// with its other files, so a script added, changed or taken away reads it again (its row's NoScript with it).
+        /// </summary>
+        std::vector<std::string> Scripts;
     };
 
     /// <summary>A source's missions, in their files' order (a series stays together), copies listed before left out.</summary>
@@ -173,8 +178,9 @@ private:
     };
 
     /// <summary>
-    /// One of the release's own as read (Gold's or the player's), its files' stamps then: read again only once one
-    /// changed (its size or time, or it came or went), as each look reads them.
+    /// One of the release's own as read (Gold's or the player's), its files' stamps then (those its read opened, then its
+    /// script's and the files that includes, StampsOf): read again only once one changed (its size or time, or it came or
+    /// went), as each look reads them.
     /// </summary>
     struct MCKeptMission
     {
@@ -243,8 +249,14 @@ private:
                                                              uint64_t& reads);
     /// <summary><paramref name="name"/> read through <paramref name="reader"/>, and its content's key.</summary>
     static MCMission ReadMission(std::string name, MCFanCampaign::MCReader& reader);
-    /// <summary>The mission's content's key: every file its read opened, its script and the files that includes.</summary>
-    static uint64_t KeyOf(const MCSaves::MCSolo& solo, MCFanCampaign::MCReader& reader);
+    /// <summary>
+    /// The mission's content's key: every file its read opened, its script and the files that includes (their game paths
+    /// put in <paramref name="scripts"/>, a missing one too).
+    /// </summary>
+    static uint64_t KeyOf(const MCSaves::MCSolo& solo, MCFanCampaign::MCReader& reader,
+                          std::vector<std::string>& scripts);
+    /// <summary>The stamps now of <paramref name="mission"/>'s files: those its read opened, then its scripts'.</summary>
+    static std::vector<MCFileStamp> StampsOf(MCFanCampaign::MCReader& reader, const MCMission& mission);
     /// <summary>The look's first <paramref name="parts"/> taken in (those not yet), the sources made again.</summary>
     void TakeParts(size_t parts);
     /// <summary>Port-only (the Astra review's a7-6): a stamp no campaign.json has: its package read again at the next look.</summary>
