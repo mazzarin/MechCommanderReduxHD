@@ -7462,7 +7462,7 @@ namespace
     /// MISSION (<see cref="LauncherRoomLine"/>); and the host's word that its checks of the room are done.
     /// </summary>
     constexpr std::string_view CoopLauncherPort = "29120";
-    constexpr std::string_view CoopLauncherDonePort = "29121";
+    constexpr std::string_view CoopLauncherDonePort = "29482";
     constexpr std::string_view CoopLauncherPlanningPort = "29122";
     constexpr std::string_view LauncherGuestMissionSignal = "guest-mission";
     constexpr std::string_view LauncherGuestRoomFile = "guest-room";
