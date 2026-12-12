@@ -3274,14 +3274,15 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     // 0x859753926ff3d6c1; with 0x5ff, RematchAll alone, Ann's 0x3ed8beb720a64989 and Cal's 0xbb2dd3ff89f6abb3; with
     // 0x7ff, before UnitOrders and the rules' DataHashV3, Ann's 0x36c389dad9825d89 and Cal's 0x244f496aa79ff8c5; with
     // them, before 9 Dec, Ann's 0x369c6fcdc71f4673 and Cal's 0x3fa3ec5f0604339c). Since 9 Dec no braking in the match's
-    // rules, and the host's game says braking's old rules (MCMatchRule::Said) among its own.
+    // rules, and the host's game says braking's old rules (MCMatchRule::Said) among its own. With 0xfff, before CoopNumbers,
+    // Ann's 0x4d5f9ae8d4a34d1f and Cal's 0x2b45049bb71c0604: the same messages but for that bit.
     constexpr std::array<uint16_t, 47> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7,  7,  41, 7,   41, 43,
                                                    43, 37, 39, 43, 43, 43, 43, 49, 3,  50, 7,  42, 49, 41,  41, 44,
                                                    44, 43, 43, 37, 39, 43, 43, 7,  41, 33, 33, 5,  13, 260, 40};
-    constexpr uint64_t AnnDigest = 0x4d5f9ae8d4a34d1full;
+    constexpr uint64_t AnnDigest = 0x8e794dc9adc7d489ull;
     constexpr std::array<uint16_t, 21> CalTypes = {2,  3,  3,  3,  50, 16, 7,  42, 49, 41, 41,
                                                    44, 44, 43, 43, 37, 39, 43, 43, 7,  41};
-    constexpr uint64_t CalDigest = 0x2b45049bb71c0604ull;
+    constexpr uint64_t CalDigest = 0x69c99b01033b1e1full;
     MCTestGuest::CheckRecorded(ann, ids, hostId, ann.Instance(), AnnTypes, AnnDigest);
     MCTestGuest::CheckRecorded(cal, ids, hostId, ann.Instance(), CalTypes, CalDigest);
 }

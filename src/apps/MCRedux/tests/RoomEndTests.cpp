@@ -688,15 +688,15 @@ TEST_CASE_ISOLATED("game: a LAN host's REMATCH hosts its room again with the mat
     // 0x33a1b01eb24567d9; with 0x7ff, before UnitOrders and the rules' DataHashV3, 0xfc2e3507e2c6f74d and
     // 0x82e56eb0527b4651; with UnitOrders and DataHashV3, before 9 Dec, 0x44ebb713b4bb680e and 0x663481153c61819b). Since
     // 9 Dec no braking in the match's rules, and the host's game says braking's old rules (MCMatchRule::Said) among its
-    // own.
+    // own. With 0xfff, before CoopNumbers, 0xab1dd4213d4c24a0 and 0x99e341bc4ad5ac57: the same messages but for that bit.
     const std::array firstIds = {MCTestGuest::MCNamedId{firstHost, "HOST"}, MCTestGuest::MCNamedId{ann.Id(), "ANN"}};
     const std::array againIds = {MCTestGuest::MCNamedId{manager.MyPlayerID, "HOST"},
                                  MCTestGuest::MCNamedId{annAgain.Id(), "ANN"}};
     constexpr std::array<uint16_t, 24> FirstTypes = {2,  3, 3,  3,  50, 16, 42, 49, 44, 44, 7,  7,
                                                      41, 7, 41, 43, 43, 37, 39, 43, 43, 43, 43, 55};
-    constexpr uint64_t FirstDigest = 0xab1dd4213d4c24a0ull;
+    constexpr uint64_t FirstDigest = 0x023d73ae4cf18ca5ull;
     constexpr std::array<uint16_t, 17> AgainTypes = {2, 3, 3, 3, 50, 16, 50, 7, 41, 41, 44, 44, 49, 37, 39, 43, 43};
-    constexpr uint64_t AgainDigest = 0x99e341bc4ad5ac57ull;
+    constexpr uint64_t AgainDigest = 0xb94ad6ff64d24ee5ull;
     MCTestGuest::CheckRecorded(ann, firstIds, firstHost, ann.Instance(), FirstTypes, FirstDigest);
     MCTestGuest::CheckRecorded(annAgain, againIds, manager.MyPlayerID, annAgain.Instance(), AgainTypes, AgainDigest);
 }
