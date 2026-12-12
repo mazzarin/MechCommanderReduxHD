@@ -1164,11 +1164,8 @@ namespace MCClassicTokens
             inline constexpr int32_t GapWide = 4;
             inline constexpr int32_t Pad = 5;
             inline constexpr int32_t PadWide = 6;
-            inline constexpr int32_t LoadMapRaisedTop = 199;
-            inline constexpr int32_t ChooseCampaignLeft = 254;
-            inline constexpr int32_t ChooseCampaignTop = 220;
-            inline constexpr int32_t ChooseCampaignWidth = 112;
-            inline constexpr int32_t ChooseCampaignSize = 13;
+            inline constexpr int32_t LoadMapRaisedTop = 198;
+            inline constexpr int32_t ChooseCampaignTop = 218;
             inline constexpr int32_t LetInWidth = 120;
             inline constexpr int32_t PlateHeight = 17;
             inline constexpr int32_t PlateSize = 14;
@@ -1272,11 +1269,12 @@ namespace MCClassicTokens
 
         /// <summary>
         /// The tech base toggles (39 x 14 in one row of the teams' columns): their top, size and lefts, IS then CLAN of each
-        /// team.
+        /// team. Port-only (Redux HD): MIX before them, a pixel over IS as IS is over CLAN.
         /// </summary>
         inline constexpr int32_t TechTop = 268;
         inline constexpr int32_t TechWidth = 39;
         inline constexpr int32_t TechHeight = 14;
+        inline constexpr std::array<int32_t, 2> TechMixLeft = {301, 495};
         inline constexpr std::array<int32_t, 2> TechIsLeft = {339, 533};
         inline constexpr std::array<int32_t, 2> TechClanLeft = {377, 571};
 
@@ -1409,6 +1407,8 @@ namespace MCClassicTokens
         MCCssToken{"--k-room-tech-top", Room::TechTop},
         MCCssToken{"--k-room-tech-width", Room::TechWidth},
         MCCssToken{"--k-room-tech-height", Room::TechHeight},
+        MCCssToken{"--k-room-tech1-mix-left", Room::TechMixLeft[0]},
+        MCCssToken{"--k-room-tech2-mix-left", Room::TechMixLeft[1]},
         MCCssToken{"--k-room-tech1-is-left", Room::TechIsLeft[0]},
         MCCssToken{"--k-room-tech1-clan-left", Room::TechClanLeft[0]},
         MCCssToken{"--k-room-tech2-is-left", Room::TechIsLeft[1]},
@@ -1504,10 +1504,7 @@ namespace MCClassicTokens
         MCCssToken{"--k-add-pad", Room::Added::Pad},
         MCCssToken{"--k-add-pad-wide", Room::Added::PadWide},
         MCCssToken{"--k-add-load-map-raised", Room::Added::LoadMapRaisedTop},
-        MCCssToken{"--k-add-campaign-left", Room::Added::ChooseCampaignLeft},
         MCCssToken{"--k-add-campaign-top", Room::Added::ChooseCampaignTop},
-        MCCssToken{"--k-add-campaign-width", Room::Added::ChooseCampaignWidth},
-        MCCssToken{"--k-add-campaign-size", Room::Added::ChooseCampaignSize},
         MCCssToken{"--k-add-let-in-width", Room::Added::LetInWidth},
         MCCssToken{"--k-add-plate-height", Room::Added::PlateHeight},
         MCCssToken{"--k-add-plate-size", Room::Added::PlateSize},

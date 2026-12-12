@@ -221,10 +221,10 @@ private:
     std::string _Points2;
     std::string _Each1;
     std::string _Each2;
-    int _Tech1 = 0;
-    int _Tech2 = 1;
-    /// <summary>A team's I.S. toggle drawn over its CLAN one (the one clicked last is in front; CLAN at first).</summary>
-    std::array<bool, 2> _IsOnTop = {false, false};
+    int _Tech1 = MCTechBase::InnerSphere;
+    int _Tech2 = MCTechBase::Clan;
+    /// <summary>The tech base toggle drawn over a team's others (the one clicked last is in front; CLAN at first).</summary>
+    std::array<int, 2> _TechFront = {MCTechBase::Clan, MCTechBase::Clan};
     bool _LoadMapOn = false;
     bool _BeginOn = false;
     bool _LetsIn = false;

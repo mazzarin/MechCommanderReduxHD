@@ -245,6 +245,18 @@
     <CopyFileToFolders Include="..\..\res\ui\art\wide_lspbk00_88.png">
       <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\room_campaign.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\room_campaign_held.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\room_mix.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\room_mix_held.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\art\wide_ses_bk00_53.png">
       <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
     </CopyFileToFolders>
@@ -321,6 +333,18 @@
       <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
     </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\art\hd\wide_lspbk00_88.png">
+      <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd\room_campaign.png">
+      <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd\room_campaign_held.png">
+      <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd\room_mix.png">
+      <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd\room_mix_held.png">
       <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
     </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\art\hd\wide_ses_bk00_53.png">

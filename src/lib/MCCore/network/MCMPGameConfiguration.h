@@ -18,6 +18,23 @@ enum class MCWeatherKind : uint8_t;
 enum class MCTimeOfDay : uint8_t;
 
 /// <summary>
+/// A team's tech base, as the room's messages number it: what its players' shop sells. Mix is port-only (Redux HD;
+/// MCMatchFeature::MixTech): both sides' 'Mechs and components.
+/// </summary>
+namespace MCTechBase
+{
+    inline constexpr int8_t InnerSphere = 1;
+    inline constexpr int8_t Clan = -1;
+    inline constexpr int8_t Mix = 0;
+
+    /// <summary>Whether <paramref name="techBase"/> is one of the three.</summary>
+    constexpr bool Is(int32_t techBase)
+    {
+        return techBase == InnerSphere || techBase == Clan || techBase == Mix;
+    }
+} // namespace MCTechBase
+
+/// <summary>
 /// Port: what a match's host chose beyond the original's settings (the session screen's MATCH OPTIONS; a launcher's
 /// -matchweather, -matchtime and -matchbraking): the weather and time of day every player sees in place of the mission's
 /// own (a player's HD weather or HD lighting off still shows the original's look), and the rules the host wants. Each is
@@ -64,9 +81,9 @@ struct MPGameConfiguration
     /// <summary>Resource points for each player of team 1 and team 2; -1 keeps the mission file's.</summary>
     int32_t Team1RpPerPlayer = -1;
     int32_t Team2RpPerPlayer = -1;
-    /// <summary>1 Inner Sphere, -1 Clan, 0 keeps the mission's.</summary>
-    int8_t Team1TechBase = 0;
-    int8_t Team2TechBase = 0;
+    /// <summary>The teams' tech bases (MCTechBase); none keeps the mission's.</summary>
+    std::optional<int8_t> Team1TechBase;
+    std::optional<int8_t> Team2TechBase;
     std::vector<MPGamePlayer> Roster;
     /// <summary>The match's weather, time of day and rules (-matchweather, -matchtime, -matchbraking, -matchpilot, the bans).</summary>
     MCMatchOptions Options;
@@ -136,9 +153,9 @@ struct MPMatchState
 
     std::array<uint32_t, TeamSlots> Team1Players = {NoPlayer, NoPlayer, NoPlayer};
     std::array<uint32_t, TeamSlots> Team2Players = {NoPlayer, NoPlayer, NoPlayer};
-    /// <summary>1 Inner Sphere, -1 Clan.</summary>
-    int8_t Team1TechBase = 1;
-    int8_t Team2TechBase = -1;
+    /// <summary>The teams' tech bases (MCTechBase).</summary>
+    int8_t Team1TechBase = MCTechBase::InnerSphere;
+    int8_t Team2TechBase = MCTechBase::Clan;
     /// <summary>A team's pool, shared out among its players when the mission loads.</summary>
     int32_t Team1Points = 0;
     int32_t Team2Points = 0;

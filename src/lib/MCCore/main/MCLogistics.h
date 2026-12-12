@@ -313,8 +313,12 @@ public:
     /// <summary>The rest of the shop read (its pilots): the current mission's purchase file.</summary>
     std::string EndCampaignShop(MCShopReading& shop);
 
-    /// <summary>Sets up what can be bought in a multiplayer game.</summary>
-    void SetUpMPPurchasing(std::string_view purchaseFile);
+    /// <summary>
+    /// Sets up what can be bought in a multiplayer game: <paramref name="purchaseFile"/>'s list. Port-only (Redux HD):
+    /// with the 'Mechs and components of <paramref name="fileToo"/> that aren't on it (Mix tech: the two sides' lists
+    /// have the same vehicles and pilots), unless empty.
+    /// </summary>
+    void SetUpMPPurchasing(std::string_view purchaseFile, std::string_view fileToo = {});
 
     /// <summary>Port: takes the pilots for hire more skilled than <paramref name="most"/> off the shop (MOST SKILLED PILOT).</summary>
     void HidePilotsAbove(MCPilotRank most) const;
@@ -765,6 +769,8 @@ public:
     int32_t CurrentMission = 0;
     /// <summary>The campaign's purchase file (the save's "purchaseFile"; written to starting fits as PurchaseFile).</summary>
     std::string PurchaseFile;
+    /// <summary>Port-only (Redux HD): a match's second list, whose 'Mechs and components Mix tech's shop adds; else empty.</summary>
+    std::string PurchaseFileToo;
     /// <summary>The count of MCReleaseData::Switches the sort orders and game system's values were read at.</summary>
     uint32_t KeptTablesSwitches = 0;
     /// <summary>Every pilot the player has.</summary>

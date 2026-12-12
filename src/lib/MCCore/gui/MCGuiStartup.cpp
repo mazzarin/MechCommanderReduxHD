@@ -728,7 +728,9 @@ auto ParseCommandLine(std::string_view commandLine) -> void
         {
             if (hasArgument)
             {
-                const auto techBase = static_cast<int8_t>(MCIEquals(words[i + 1], "clan") ? -1 : 1);
+                const int8_t techBase = MCIEquals(words[i + 1], "clan")  ? MCTechBase::Clan
+                                        : MCIEquals(words[i + 1], "mix") ? MCTechBase::Mix
+                                                                         : MCTechBase::InnerSphere;
                 (MCIEquals(word, "-team1tech") ? GameConfiguration.Team1TechBase : GameConfiguration.Team2TechBase) =
                     techBase;
                 i++;

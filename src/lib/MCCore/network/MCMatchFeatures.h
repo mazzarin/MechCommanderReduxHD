@@ -116,13 +116,19 @@ namespace MCMatchFeature
     /// </summary>
     inline constexpr uint32_t CoopNumbers = 4096;
     /// <summary>
+    /// No map's need: a team's tech base can be Mix (MCTechBase::Mix), whose shop sells both sides' 'Mechs and
+    /// components. A room with a team on Mix needs it of every game (MCRoomModel::TechNeeds): an earlier one keeps the
+    /// team's last tech base and would fill its shop with that side's alone.
+    /// </summary>
+    inline constexpr uint32_t MixTech = 8192;
+    /// <summary>
     /// Every feature this build has that a map can need (each named in MCMatchFeatureNames); co-op is a room's, not a
     /// map's.
     /// </summary>
     inline constexpr uint32_t MapNeeds = ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades |
                                          MoreUnits | AlliedSide | WeatherPlay | NightLights | UnitOrders;
-    /// <summary>Every feature this build has: a map's needs, co-op, and REMATCH for every player.</summary>
-    inline constexpr uint32_t Supported = MapNeeds | Coop | CoopNumbers | RematchAll;
+    /// <summary>Every feature this build has: a map's needs, co-op, REMATCH for every player, and Mix tech.</summary>
+    inline constexpr uint32_t Supported = MapNeeds | Coop | CoopNumbers | RematchAll | MixTech;
 } // namespace MCMatchFeature
 
 /// <summary>Port-only (Redux HD): a feature a map can need, as its room packet names it and as the menus name it.</summary>
@@ -154,6 +160,7 @@ inline constexpr std::array MCMatchFeatureNames = {
     MCMatchFeatureName{.Bit = MCMatchFeature::Coop, .Word = "Coop", .Shown = "CO-OP", .Plural = false},
     MCMatchFeatureName{.Bit = MCMatchFeature::UnitOrders, .Word = "UnitOrders", .Shown = "UNITS"},
     MCMatchFeatureName{.Bit = MCMatchFeature::CoopNumbers, .Word = "CoopNumbers", .Shown = "CO-OP", .Plural = false},
+    MCMatchFeatureName{.Bit = MCMatchFeature::MixTech, .Word = "MixTech", .Shown = "MIX TECH", .Plural = false},
 };
 
 /// <summary>Port-only (Redux HD): what a co-op room needs of every game: co-op and what it relies on.</summary>

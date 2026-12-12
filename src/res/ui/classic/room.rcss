@@ -14,10 +14,11 @@
 #load-map { left: var(--k-room-load-map-left)px; top: var(--k-room-load-map-top)px; width: var(--k-room-load-map-width)px; height: var(--k-room-load-map-height)px; decorator: image(art:ses_bh_map); }
 #load-map:active { decorator: image(art:ses_bg_map); }
 #load-map.off { decorator: image(art:ses_bn_map); }
-/* Port-only: in a room that can choose a campaign, LOAD MAP up in its well, CHOOSE CAMPAIGN under it (alone in a co-op
-   campaign's, at LOAD MAP's place). */
+/* Port-only: in a room that can choose a campaign, LOAD MAP up in its well, CAMPAIGN under it (alone in a co-op campaign's,
+   at LOAD MAP's place), its size and lettering (the workspace's tools/upscale/room_buttons.py draws it and MIX). */
 #load-map.raised { top: var(--k-add-load-map-raised)px; }
-#choose-campaign { left: var(--k-add-campaign-left)px; top: var(--k-add-campaign-top)px; width: var(--k-add-campaign-width)px; height: var(--k-add-plate-height)px; font-size: var(--k-add-campaign-size)px; }
+#choose-campaign { left: var(--k-room-load-map-left)px; top: var(--k-add-campaign-top)px; width: var(--k-room-load-map-width)px; height: var(--k-room-load-map-height)px; decorator: image(../art/room_campaign.png); }
+#choose-campaign:active { decorator: image(../art/room_campaign_held.png); }
 #choose-campaign.alone { top: var(--k-room-load-map-top)px; }
 #let-in { left: var(--k-room-begin-left)px; top: var(--k-room-begin-top)px; width: var(--k-add-let-in-width)px; height: var(--k-add-plate-height)px; }
 
@@ -40,9 +41,12 @@
 .spin.down { decorator: image(art:ses_bh_rpdn); }
 .spin.down:active { decorator: image(art:ses_bg_rpdn); }
 
-/* A team's tech base toggles, 39x14 in one column: the one picked pressed in; the one clicked last in front. */
+/* A team's tech base toggles, 39x14 in one column: the one picked pressed in; the one clicked last in front.
+   Port-only: MIX, drawn as CLAN. */
 .tech { top: var(--k-room-tech-top)px; width: var(--k-room-tech-width)px; height: var(--k-room-tech-height)px; z-index: 1; }
 .tech.front { z-index: 2; }
+.tech.mix { decorator: image(../art/room_mix.png); }
+.tech.mix.picked { decorator: image(../art/room_mix_held.png); }
 .tech.is { decorator: image(art:ses_bh_is); }
 .tech.is.picked { decorator: image(art:ses_bg_is); }
 .tech.clan { decorator: image(art:ses_bh_clan); }

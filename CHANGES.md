@@ -187,6 +187,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   BRAKING row, and its game joins an older Redux HD host that chose BRAKING, whose game still brakes until it updates.
   With it on, a mech sent to capture isn't braked (the
   capture halts it, as the original's), and a mech knocked down mid-stop falls at once.
+- **Redux HD.** The host can set a team's tech base to **MIX**, beside I.S. and CLAN: its players buy both sides'
+  'Mechs and components. Every player's game needs to have it.
 - **Redux HD.** The session screen has a second tab under MULTIPLAYER CHAT, **MATCH OPTIONS**, where the host picks
   the match's weather (the mission's own, clear, rain, a downpour, light snow, snow or a blizzard), its time of day
   (the mission's own, day, dusk or night), and whether there are artillery strikes, sensor probes, sensors and

@@ -48,6 +48,7 @@ namespace
     constexpr std::string_view LanAccess = "On this network";
     constexpr std::string_view InnerSphereName = "Inner Sphere";
     constexpr std::string_view ClanName = "Clan";
+    constexpr std::string_view MixName = "Mix tech";
     constexpr std::string_view OpenPlace = "Open";
     constexpr std::string_view HostMark = " (host)";
     constexpr std::string_view ViewWord = "View";
@@ -95,8 +96,25 @@ namespace
     constexpr std::string_view OkWord = "OK";
 
     /// <summary>The kit's choices of the tech base switch: Inner Sphere, then Clan.</summary>
-    constexpr int InnerSphereChoice = 0;
-    constexpr int ClanChoice = 1;
+    constexpr int MixChoice = 0;
+    constexpr int InnerSphereChoice = 1;
+    constexpr int ClanChoice = 2;
+
+    /// <summary>The tech base switch's choice for <paramref name="techBase"/> (MCTechBase), and back.</summary>
+    constexpr int ChoiceOf(int8_t techBase)
+    {
+        return techBase == MCRoomModel::Mix    ? MixChoice
+               : techBase == MCRoomModel::Clan ? ClanChoice
+                                               : InnerSphereChoice;
+    }
+
+    constexpr int8_t TechBaseOf(int choice)
+    {
+        return choice == MixChoice    ? MCRoomModel::Mix
+               : choice == ClanChoice ? MCRoomModel::Clan
+                                      : MCRoomModel::InnerSphere;
+    }
+
     /// <summary>The chat's switch: Team, then All.</summary>
     constexpr int TeamChoice = 0;
     constexpr int AllChoice = 1;
@@ -376,8 +394,7 @@ void MCRoomScreen::OnLoaded(Rml::ElementDocument& document)
     for (const int8_t team : {MCRoomModel::Team1, MCRoomModel::Team2})
     {
         const size_t at = static_cast<size_t>(team - MCRoomModel::Team1);
-        OnChange(TechIds[at], [this, team](int choice)
-                 { PickTechBase(team, choice == ClanChoice ? MCRoomModel::Clan : MCRoomModel::InnerSphere); });
+        OnChange(TechIds[at], [this, team](int choice) { PickTechBase(team, TechBaseOf(choice)); });
         OnText(PointsIds[at], [this, team](const std::string& typed, bool /*enter*/) { TypePoints(team, typed); });
     }
 
@@ -727,7 +744,13 @@ void MCRoomScreen::ShowTeams(const std::vector<MCRoomModel::MCPlayer>& players,
 {
     const MCRoomModel& room = Room();
     const auto techName = [&room](int8_t team)
-    { return std::string(room.TechBase(team) == MCRoomModel::Clan ? ClanName : InnerSphereName); };
+    {
+        const int8_t techBase = room.TechBase(team);
+        return std::string(techBase == MCRoomModel::Mix    ? MixName
+                           : techBase == MCRoomModel::Clan ? ClanName
+                                                           : InnerSphereName);
+    };
+
     Keep("tech1_name", _Tech1Name, techName(MCRoomModel::Team1));
     Keep("tech2_name", _Tech2Name, techName(MCRoomModel::Team2));
 
@@ -1053,7 +1076,7 @@ void MCRoomScreen::ShowControls()
 
         if (Rml::Element* tech = _TechBoxes[at].get(); tech != nullptr)
         {
-            const int choice = room.TechBase(team) == MCRoomModel::Clan ? ClanChoice : InnerSphereChoice;
+            const int choice = ChoiceOf(room.TechBase(team));
 
             if (MCRmlKit::Choice(*tech) != choice)
             {

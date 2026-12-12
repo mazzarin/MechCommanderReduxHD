@@ -140,6 +140,7 @@ namespace
     /// what it needs (a later build's map).
     /// </summary>
     constexpr std::string_view UpgradeForMapFormat = "Tell {} to upgrade for this map's {}.";
+    constexpr std::string_view UpgradeForMixFormat = "Tell {} to upgrade for Mix tech.";
     constexpr std::string_view UpdateForMapLine = "Update your game to play this map.";
 
     /// <summary>
@@ -509,6 +510,11 @@ auto MCRoomModel::TechBase(int8_t team) const -> int8_t
     return team == Team1 ? Team1TechBase : team == Team2 ? Team2TechBase : InnerSphere;
 }
 
+auto MCRoomModel::TechNeeds() const -> uint32_t
+{
+    return Team1TechBase == Mix || Team2TechBase == Mix ? MCMatchFeature::MixTech : 0;
+}
+
 auto MCRoomModel::HasMission() const -> bool
 {
     return Hosting() ? !MissionFile.empty() : !LoadedMission.empty();
@@ -546,7 +552,7 @@ auto MCRoomModel::JoinTeam(uint32_t playerId, int8_t team) -> void
 
 auto MCRoomModel::SetTechBase(int8_t team, int8_t techBase) -> void
 {
-    if (Made() && CanChangeForces() && IsTeam(team) && (techBase == InnerSphere || techBase == Clan))
+    if (Made() && CanChangeForces() && IsTeam(team) && MCTechBase::Is(techBase))
     {
         PickTechBase(team, techBase);
     }
@@ -2466,8 +2472,8 @@ auto MCRoomModel::MapHeldLine() const -> std::string
         return std::string(UpdateForMapLine);
     }
 
-    const std::vector<uint32_t> lacking =
-        needs.Features != 0 ? game->PlayersLacking(needs.Features) : std::vector<uint32_t>();
+    const uint32_t needed = needs.Features | TechNeeds();
+    const std::vector<uint32_t> lacking = needed != 0 ? game->PlayersLacking(needed) : std::vector<uint32_t>();
 
     if (!Hosting() || lacking.empty())
     {
@@ -2487,7 +2493,12 @@ auto MCRoomModel::MapHeldLine() const -> std::string
 
     for (const uint32_t id : lacking)
     {
-        missing |= needs.Features & ~game->FeaturesOf(id);
+        missing |= needed & ~game->FeaturesOf(id);
+    }
+
+    if (missing == MCMatchFeature::MixTech)
+    {
+        return std::format(UpgradeForMixFormat, names);
     }
 
     std::string shown = MCFeaturesShown(missing);
@@ -2497,7 +2508,7 @@ auto MCRoomModel::MapHeldLine() const -> std::string
 
 auto MCRoomModel::SetTeamTechBase(int8_t team, int8_t techBase) -> void
 {
-    if (techBase != InnerSphere && techBase != Clan)
+    if (!MCTechBase::Is(techBase))
     {
         return;
     }
@@ -2526,6 +2537,8 @@ auto MCRoomModel::PickTechBase(int8_t team, int8_t techBase) -> void
     if (MultiPlayer()->IsHost != 0)
     {
         SendTwoLongs(GuaranteedHeader(MCMPMessageType::TechbaseChange), team, techBase);
+        // Port-only (Redux HD): Mix holds the start while a game in the room doesn't know it (TechNeeds).
+        CheckGoodToGo();
     }
 }
 

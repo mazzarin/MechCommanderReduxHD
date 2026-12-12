@@ -535,8 +535,8 @@ void MPBeginConfiguredMatch()
 
     match.Team1Points = info->Team1Points;
     match.Team2Points = info->Team2Points;
-    match.Team1TechBase = 1;
-    match.Team2TechBase = -1;
+    match.Team1TechBase = MCTechBase::InnerSphere;
+    match.Team2TechBase = MCTechBase::Clan;
 
     if (info->Locked)
     {
@@ -555,15 +555,16 @@ void MPBeginConfiguredMatch()
             match.Team2Points = GameConfiguration.Team2RpPerPlayer * teamSize(match.Team2Players);
         }
 
-        if (GameConfiguration.Team1TechBase != 0)
-        {
-            match.Team1TechBase = GameConfiguration.Team1TechBase;
-        }
+        match.Team1TechBase = GameConfiguration.Team1TechBase.value_or(match.Team1TechBase);
+        match.Team2TechBase = GameConfiguration.Team2TechBase.value_or(match.Team2TechBase);
+    }
 
-        if (GameConfiguration.Team2TechBase != 0)
-        {
-            match.Team2TechBase = GameConfiguration.Team2TechBase;
-        }
+    // Port-only (Redux HD): a team on Mix needs every game to know it (MCMatchFeature::MixTech).
+    if ((match.Team1TechBase == MCTechBase::Mix || match.Team2TechBase == MCTechBase::Mix) &&
+        !game->PlayersLacking(MCMatchFeature::MixTech).empty())
+    {
+        GiveUp("a player's game doesn't have Mix tech");
+        return;
     }
 
     Pending.Match = match;
@@ -686,8 +687,8 @@ void MPHandleStartMatch(uint32_t fromId, std::span<const uint8_t> message)
     }
 
     if (start.NumPlayers == 0 || start.NumPlayers > MCMPStartMatchMessage::MaxMatchPlayers ||
-        (start.Team1TechBase != 1 && start.Team1TechBase != -1) ||
-        (start.Team2TechBase != 1 && start.Team2TechBase != -1) || start.Team1Points < 0 || start.Team2Points < 0)
+        !MCTechBase::Is(start.Team1TechBase) || !MCTechBase::Is(start.Team2TechBase) || start.Team1Points < 0 ||
+        start.Team2Points < 0)
     {
         drop("bad settings");
         return;

@@ -183,8 +183,8 @@ void MCRoomClassic::Bind(MCRmlModel& model)
     model.Value("c_each2", _Each2);
     model.Value("c_tech1", _Tech1);
     model.Value("c_tech2", _Tech2);
-    model.Value("c_is_top1", _IsOnTop[0]);
-    model.Value("c_is_top2", _IsOnTop[1]);
+    model.Value("c_tech_front1", _TechFront[0]);
+    model.Value("c_tech_front2", _TechFront[1]);
     model.Value("c_load_map_on", _LoadMapOn);
     model.Value("c_begin_on", _BeginOn);
     model.Value("c_lets_in", _LetsIn);
@@ -225,12 +225,9 @@ void MCRoomClassic::Bind(MCRmlModel& model)
     model.Event("c_spin", [this, argument](const Rml::VariantList& arguments)
                 { PressSpin(static_cast<int8_t>(argument(arguments, 0)), argument(arguments, 1)); });
     model.Event("c_spin_stop", [this](const Rml::VariantList&) { _Spinning.reset(); });
-    model.Event("c_tech",
-                [this, argument](const Rml::VariantList& arguments)
-                {
-                    PressTech(static_cast<int8_t>(argument(arguments, 0)),
-                              argument(arguments, 1) != 0 ? MCRoomModel::Clan : MCRoomModel::InnerSphere);
-                });
+    model.Event(
+        "c_tech", [this, argument](const Rml::VariantList& arguments)
+        { PressTech(static_cast<int8_t>(argument(arguments, 0)), static_cast<int8_t>(argument(arguments, 1))); });
     model.Event("c_team_chat",
                 [this](const Rml::VariantList&) { Set("c_team_chat", _TeamChat, _CanTeamChat && !_TeamChat); });
     model.Event("c_leave", [this](const Rml::VariantList&) { _Screen.PressLeave(); });
@@ -558,8 +555,8 @@ void MCRoomClassic::ShowMission(MCRmlModel& model)
 void MCRoomClassic::ShowTeams(MCRmlModel& model, const std::vector<MCRoomModel::MCPlayer>& players, const MCFoot& foot)
 {
     const MCRoomModel& room = Room();
-    Keep(model, "c_tech1", _Tech1, room.TechBase(MCRoomModel::Team1) == MCRoomModel::Clan ? 1 : 0);
-    Keep(model, "c_tech2", _Tech2, room.TechBase(MCRoomModel::Team2) == MCRoomModel::Clan ? 1 : 0);
+    Keep(model, "c_tech1", _Tech1, static_cast<int>(room.TechBase(MCRoomModel::Team1)));
+    Keep(model, "c_tech2", _Tech2, static_cast<int>(room.TechBase(MCRoomModel::Team2)));
 
     // The points as figures (release 12's boxes had no commas), a box being typed in kept as typed; and each team's
     // points per player on it.
@@ -813,7 +810,7 @@ void MCRoomClassic::PressTech(int8_t team, int8_t techBase)
 {
     // The toggle clicked comes in front of its pair (release 12's: a child clicked was brought to front).
     const size_t at = static_cast<size_t>(team - MCRoomModel::Team1);
-    Set(at == 0 ? "c_is_top1" : "c_is_top2", _IsOnTop[at], techBase == MCRoomModel::InnerSphere);
+    Set(at == 0 ? "c_tech_front1" : "c_tech_front2", _TechFront[at], static_cast<int>(techBase));
 
     if (_Hosting && _CanForces)
     {

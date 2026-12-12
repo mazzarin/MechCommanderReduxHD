@@ -40,6 +40,9 @@ namespace
         int32_t CountW = 0;
     };
 
+    /// <summary>What a match's list without a component's block says.</summary>
+    constexpr std::string_view MatchComponentError = " Could not find Purchasing Component block";
+
     /// <summary>How long a frame's slice of the shop's mechs may read (a mech is three profiles, about 1 ms on the M4 Pro).</summary>
     constexpr double ShopMechsSliceMs = MCScreenChange::FrameBudgetMs / 2;
 
@@ -181,10 +184,12 @@ namespace
 
     /// <summary>
     /// Adds the Componant# blocks to the shop's component list, each with its widgets. <paramref name="blockError"/>:
-    /// the campaign files' message has a typo ("omponent") the multiplayer one lacks.
+    /// the campaign files' message has a typo ("omponent") the multiplayer one lacks. Port-only (Redux HD):
+    /// <paramref name="firstNumber"/> is the number the first takes, past another list's; from there on, a component the
+    /// shop has already is left as it is.
     /// </summary>
     void ReadPurchaseComponents(MCFitIniFile& file, int32_t numComponents, MCInventoryList& components,
-                                std::string_view blockError)
+                                std::string_view blockError, int32_t firstNumber = 0)
     {
         for (int32_t component = 0; component < numComponents; ++component)
         {
@@ -194,10 +199,16 @@ namespace
                 ReadRequired<uint8_t>(file, "ComponantID", " Could not find Purchasing Component masterID");
             const auto numAvailable =
                 ReadRequired<int32_t>(file, "NumAvailable", " Could not find Purchasing Component Num Available");
-            components.AddItem(
-                masterID,
-                components.CreateStat(static_cast<uint8_t>(component), 0, 0, static_cast<int16_t>(numAvailable), 0xff),
-                true);
+
+            if (firstNumber > 0 && components.GetItemInfo(components.GetIndexFromMasterID(masterID)) != nullptr)
+            {
+                continue;
+            }
+
+            components.AddItem(masterID,
+                               components.CreateStat(static_cast<uint8_t>(firstNumber + component), 0, 0,
+                                                     static_cast<int16_t>(numAvailable), 0xff),
+                               true);
             components.LoadDescription(components.GetIndexFromMasterID(masterID), std::nullopt);
         }
     }
@@ -397,7 +408,7 @@ auto MCLogistics::EndCampaignShop(MCShopReading& shop) -> std::string
     return shop.MissionPurchaseFile;
 }
 
-auto MCLogistics::SetUpMPPurchasing(std::string_view purchaseFile) -> void
+auto MCLogistics::SetUpMPPurchasing(std::string_view purchaseFile, std::string_view fileToo) -> void
 {
     MCFitIniFile purchasing;
     ResetShop(*this);
@@ -406,8 +417,18 @@ auto MCLogistics::SetUpMPPurchasing(std::string_view purchaseFile) -> void
     ReadPurchaseGifts(purchasing, header.NumGifts, *MechList, *VehicleList);
     ReadPurchaseMechs(purchasing, header.NumMechs, *PurMechList);
     ReadPurchaseVehicles(purchasing, header.NumVehicles, *PurVehicleList, true);
-    ReadPurchaseComponents(purchasing, header.NumComponents, *PurchaseComponents,
-                           " Could not find Purchasing Component block");
+    ReadPurchaseComponents(purchasing, header.NumComponents, *PurchaseComponents, MatchComponentError);
+
+    // Port-only (Redux HD): Mix tech's other side: no 'Mech is on both lists, and a component on both is sold once.
+    if (!fileToo.empty())
+    {
+        MCFitIniFile too;
+        OpenPurchaseFile(too, fileToo, " could not open mission purchasing file ");
+        const MCPurchaseHeader more = ReadPurchaseHeader(too, true);
+        ReadPurchaseMechs(too, more.NumMechs, *PurMechList);
+        ReadPurchaseComponents(too, more.NumComponents, *PurchaseComponents, MatchComponentError, header.NumComponents);
+        too.Close();
+    }
 
     for (int32_t warrior = 0; warrior < header.NumWarriors; ++warrior)
     {

@@ -9,6 +9,7 @@
 
 #include "gui/MCGuiRef.h"
 #include "lib/MCOptionalRef.h"
+#include "network/MCMPGameConfiguration.h"
 
 enum class MCFileCheck : uint8_t;
 class MCRoomTicker;
@@ -80,10 +81,12 @@ public:
     static constexpr int8_t Team1 = 1;
     static constexpr int8_t Team2 = 2;
     /// <summary>The tech bases, as the original kept them.</summary>
-    static constexpr int8_t InnerSphere = 1;
-    static constexpr int8_t Clan = -1;
+    static constexpr int8_t InnerSphere = MCTechBase::InnerSphere;
+    static constexpr int8_t Clan = MCTechBase::Clan;
+    /// <summary>Port-only (Redux HD): both sides' 'Mechs and components (MCMatchFeature::MixTech).</summary>
+    static constexpr int8_t Mix = MCTechBase::Mix;
 
-    /// <summary>Team 1's tech base (<see cref="InnerSphere"/> or <see cref="Clan"/>).</summary>
+    /// <summary>Team 1's tech base (<see cref="InnerSphere"/>, <see cref="Clan"/> or <see cref="Mix"/>).</summary>
     int8_t Team1TechBase = InnerSphere;
     /// <summary>Team 2's tech base.</summary>
     int8_t Team2TechBase = Clan;
@@ -314,6 +317,12 @@ public:
     /// <summary>Team <paramref name="team"/>'s points and tech base.</summary>
     int32_t Points(int8_t team) const;
     int8_t TechBase(int8_t team) const;
+
+    /// <summary>
+    /// Port-only (Redux HD): what the teams' tech bases need of every game in the room, as its map's needs
+    /// (MCMultiPlayer::RoomNeeds): MCMatchFeature::MixTech with a team on Mix.
+    /// </summary>
+    uint32_t TechNeeds() const;
     /// <summary>
     /// Whether the room has a mission as this game holds it: the host's loaded (its file, which the match plays), a
     /// guest's read as its host named it (<see cref="LoadedMission"/>: a guest has no file of the room's).
@@ -553,7 +562,7 @@ public:
     /// </summary>
     void CheckGoodToGo();
 
-    /// <summary>Sets team <paramref name="team"/>'s tech base (1 Inner Sphere, -1 Clan) and its toggles.</summary>
+    /// <summary>Sets team <paramref name="team"/>'s tech base (MCTechBase) and its toggles.</summary>
     void SetTeamTechBase(int8_t team, int8_t techBase);
 
     /// <summary>

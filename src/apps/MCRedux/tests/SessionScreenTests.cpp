@@ -34,6 +34,9 @@
 #include "logistics/MCChatView.h"
 #include "logistics/MCLogChat.h"
 #include "logistics/MCMenuDialog.h"
+#include "logistics/MCPurMechList.h"
+#include "logistics/MCPurPilotList.h"
+#include "logistics/MCPurVehicleList.h"
 #include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
 #include "main/MCGameStrings.h"
@@ -3275,14 +3278,15 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     // 0x7ff, before UnitOrders and the rules' DataHashV3, Ann's 0x36c389dad9825d89 and Cal's 0x244f496aa79ff8c5; with
     // them, before 9 Dec, Ann's 0x369c6fcdc71f4673 and Cal's 0x3fa3ec5f0604339c). Since 9 Dec no braking in the match's
     // rules, and the host's game says braking's old rules (MCMatchRule::Said) among its own. With 0xfff, before CoopNumbers,
-    // Ann's 0x4d5f9ae8d4a34d1f and Cal's 0x2b45049bb71c0604: the same messages but for that bit.
+    // Ann's 0x4d5f9ae8d4a34d1f and Cal's 0x2b45049bb71c0604; with 0x1fff, before MixTech, Ann's 0x8e794dc9adc7d489
+    // and Cal's 0x69c99b01033b1e1f: the same messages but for those bits.
     constexpr std::array<uint16_t, 47> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7,  7,  41, 7,   41, 43,
                                                    43, 37, 39, 43, 43, 43, 43, 49, 3,  50, 7,  42, 49, 41,  41, 44,
                                                    44, 43, 43, 37, 39, 43, 43, 7,  41, 33, 33, 5,  13, 260, 40};
-    constexpr uint64_t AnnDigest = 0x8e794dc9adc7d489ull;
+    constexpr uint64_t AnnDigest = 0x181f5c28b0baf631ull;
     constexpr std::array<uint16_t, 21> CalTypes = {2,  3,  3,  3,  50, 16, 7,  42, 49, 41, 41,
                                                    44, 44, 43, 43, 37, 39, 43, 43, 7,  41};
-    constexpr uint64_t CalDigest = 0x69c99b01033b1e1full;
+    constexpr uint64_t CalDigest = 0xbf7b784d48a2aaf9ull;
     MCTestGuest::CheckRecorded(ann, ids, hostId, ann.Instance(), AnnTypes, AnnDigest);
     MCTestGuest::CheckRecorded(cal, ids, hostId, ann.Instance(), CalTypes, CalDigest);
 }
@@ -3805,6 +3809,108 @@ TEST_CASE_ISOLATED("game: a co-op room lets in only games with co-op, telling an
              std::string("YOUR GAME DOESN'T HAVE THIS MATCH'S CO-OP. UPDATE YOUR GAME TO JOIN."));
 
     fay.Leave();
+    Settle();
+}
+
+namespace
+{
+    constexpr std::string_view MixHostAddress = "127.0.0.1:29483";
+
+    /// <summary>What a match's shop sells: its 'Mechs' files and its components, as their numbers, and how many others.</summary>
+    struct MCShopGoods
+    {
+        std::multiset<std::string> Mechs;
+        std::multiset<uint8_t> Components;
+        size_t Vehicles = 0;
+        size_t Pilots = 0;
+    };
+
+    MCShopGoods ShopOf(std::string_view file, std::string_view fileToo = {})
+    {
+        MCLogistics& logistics = *GlobalLog();
+        logistics.SetUpMPPurchasing(file, fileToo);
+        MCShopGoods goods;
+        goods.Vehicles = logistics.PurVehicleList->Vehicles.size();
+        goods.Pilots = logistics.PurPilotList->Pilots.size();
+
+        for (const std::shared_ptr<MCPurMech>& mech : logistics.PurMechList->Mechs)
+        {
+            goods.Mechs.insert(mech->Variants[0]->FileName);
+        }
+
+        for (const std::shared_ptr<MCLogInventoryItem>& item : logistics.PurchaseComponents->Items)
+        {
+            goods.Components.insert(item->MasterID);
+            CHECK_EQ(item->Stats.size(), size_t{1});
+        }
+
+        return goods;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): Mix tech. Its shop sells both sides' 'Mechs and components, each once, with the vehicles and
+/// pilots either has. A game without it (an earlier Redux HD) in the room holds the start, the host told whom to have
+/// upgrade, until the teams are off Mix, and is refused at the door while one is on it; one with it comes in.
+/// </summary>
+TEST_CASE_ISOLATED("game: a team on Mix tech shops from both sides, and its room needs every game to know it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    manager.ConnectTcp(MixHostAddress);
+    MCTestGuest::HostOnLan("Commander", "Mix game", static_cast<int32_t>(MCRoomModel::MaxPlayers));
+    Settle();
+    MCRoomModel& room = GlobalLog()->Room;
+    room.LoadMission(PlainMission);
+
+    Guest old("OLD", MCMatchRule::Supported);
+    old.SayItHas(MCMatchFeature::Supported & ~MCMatchFeature::MixTech);
+    REQUIRE(old.Join(*manager.DirectPlay, MixHostAddress));
+    REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShowsReady(old.Id()); }));
+    CHECK_EQ(room.MapHeld, std::string());
+    room.SetTechBase(MCRoomModel::Team1, MCRoomModel::Mix);
+    CHECK_EQ(room.TechBase(MCRoomModel::Team1), MCRoomModel::Mix);
+    CHECK_EQ(room.MapHeld, std::string("Tell OLD to upgrade for Mix tech."));
+    room.SetTechBase(MCRoomModel::Team1, MCRoomModel::Clan);
+    CHECK_EQ(room.MapHeld, std::string());
+    room.SetTechBase(MCRoomModel::Team2, MCRoomModel::Mix);
+    old.Leave();
+    Settle();
+
+    Guest late("LATE", MCMatchRule::Supported);
+    late.SayItHas(MCMatchFeature::Supported & ~MCMatchFeature::MixTech);
+    CHECK(!late.Join(*manager.DirectPlay, MixHostAddress));
+    CHECK_EQ(late.Refusal(), std::string("MIX TECH"));
+
+    Guest ann("ANN", MCMatchRule::Supported);
+    ann.SayItHas(MCMatchFeature::Supported);
+    REQUIRE(ann.Join(*manager.DirectPlay, MixHostAddress));
+    REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShowsReady(ann.Id()); }));
+    CHECK_EQ(room.MapHeld, std::string());
+
+    const MCShopGoods innerSphere = ShopOf("ispur");
+    const MCShopGoods clan = ShopOf("clanpur");
+    const MCShopGoods mix = ShopOf("clanpur", "ispur");
+    std::multiset<std::string> mechs = innerSphere.Mechs;
+    mechs.insert(clan.Mechs.begin(), clan.Mechs.end());
+    CHECK(mix.Mechs == mechs);
+    CHECK_EQ(mix.Mechs.size(), size_t{24});
+    std::multiset<uint8_t> components;
+    std::ranges::set_union(innerSphere.Components, clan.Components, std::inserter(components, components.end()));
+    CHECK(mix.Components == components);
+    CHECK_EQ(mix.Components.size(), size_t{49});
+    CHECK_EQ(mix.Vehicles, innerSphere.Vehicles);
+    CHECK_EQ(mix.Vehicles, clan.Vehicles);
+    CHECK_EQ(mix.Pilots, innerSphere.Pilots);
+    CHECK_EQ(mix.Pilots, clan.Pilots);
+    ann.Leave();
     Settle();
 }
 

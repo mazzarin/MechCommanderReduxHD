@@ -1466,7 +1466,7 @@ auto MCLogistics::ReadCampaignShop(MCCampaignReading& reading) -> int32_t
     }
     else
     {
-        SetUpMPPurchasing(PurchaseFile);
+        SetUpMPPurchasing(PurchaseFile, PurchaseFileToo);
         ReadyStoreDescriptions();
     }
 
