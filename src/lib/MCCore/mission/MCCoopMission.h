@@ -44,6 +44,12 @@ namespace MCCoopMission
     bool PausedByHost();
 
     /// <summary>
+    /// Whether a co-op mission is paused by its host here, on the host's game or a guest's: its clock and its script's
+    /// timers stand still (MCScenario::Run, MCGuiTimerManager::RunTimers).
+    /// </summary>
+    bool Paused();
+
+    /// <summary>
     /// The mission ends (its results come, or a map's preview ends): a co-op pause goes with it, the banner closed and
     /// every mark gone.
     /// </summary>

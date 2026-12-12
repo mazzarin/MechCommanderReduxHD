@@ -4,6 +4,9 @@
 #include "gui/MCGuiSystem.h"
 #include "lib/MCFatal.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCCoopMission.h"
+
+#include <utility>
 
 MCGuiTimerManager::MCGuiTimerManager()
 {
@@ -43,6 +46,7 @@ auto MCGuiTimerManager::AddTimer(std::weak_ptr<MCGuiObject> target, int16_t id, 
     if (_Timers.empty())
     {
         GuiSystem().AddCallback(RunTimersCallback);
+        _LastRun = MCPort::Milliseconds();
     }
 
     auto timer = std::make_shared<MCGuiTimer>();
@@ -198,12 +202,22 @@ auto MCGuiTimerManager::UnlockTimers() -> void
 auto MCGuiTimerManager::RunTimers() -> void
 {
     const uint32_t now = MCPort::Milliseconds();
+    const uint32_t sinceLast = now - std::exchange(_LastRun, now);
+    const bool scriptsWait = MCCoopMission::Paused();
     int32_t count = NumTimers();
 
     // The index runs on past a timer removed by its own handler, so the timer after it waits for the next frame.
     for (int32_t i = 0; i < NumTimers(); i++)
     {
         const std::shared_ptr<MCGuiTimer> timer = GetTimer(i);
+
+        // Put off by as long as the pause has lasted since the last frame, not due meanwhile.
+        if (scriptsWait && timer->EventType == MCScriptTimerEvent)
+        {
+            timer->LastTime += sinceLast;
+            continue;
+        }
+
         const uint32_t due = timer->LastTime + timer->Interval;
 
         if (timer->UseScenarioTime)

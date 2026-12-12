@@ -4,6 +4,12 @@
 
 class MCGuiObject;
 
+/// <summary>
+/// The event a mission script's timer sends as it ends (settimer): nothing handles it, the script asking how long its
+/// timer has left (checktimer).
+/// </summary>
+inline constexpr int32_t MCScriptTimerEvent = 0x1406;
+
 /// <summary>A running GUI timer: sends a timer event (or a given event, once) to an object every interval.</summary>
 /// <remarks>Original source: <c>gui\asystem.cpp</c> (<c>aTimer</c>).</remarks>
 struct MCGuiTimer
@@ -67,7 +73,10 @@ public:
 
     /// <summary>
     /// Fires the due timers: a timer event with the timer's id, or the timer's own event (after which the timer goes,
-    /// unless the handler changed the timers).
+    /// unless the handler changed the timers). Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and
+    /// marks"): while a co-op mission's host has it paused (MCCoopMission::Paused), its script's timers
+    /// (MCScriptTimerEvent) stand still, each keeping the time it had left. They count the wall clock: in single player's
+    /// pause they run on, as 1998's.
     /// </summary>
     void RunTimers();
 
@@ -100,6 +109,8 @@ private:
     void RemoveTimersOf(const std::weak_ptr<MCGuiObject>& target, int32_t id);
 
     std::vector<std::shared_ptr<MCGuiTimer>> _Timers;
+    /// <summary>When the timers last ran (ms), or the first of them was added since.</summary>
+    uint32_t _LastRun = 0;
     std::vector<TimerToWhack> _TimersToWhack;
     bool _Locked = false;
     /// <summary>The timer whose event is being handled while locked.</summary>

@@ -507,6 +507,16 @@ adds are in the [README](README.md#what-redux-hd-adds).
   too, where the mission ended for both.
 - **Redux HD.** Winning a co-op campaign's last mission keeps the win. The campaign is saved as won, with the mission's
   results, before the ending plays, and shows as Won in the list of campaigns.
+- **Redux HD.** Pausing a co-op mission stops all of its script's timers. Those set by the script itself ran on through
+  the pause.
+- When the last player who isn't ready leaves during the planning, the others go on without them, where they stayed
+  locked in it.
+- A player who isn't the host can eject, power up or power down a whole lance from its icon, and a unit taken out of a
+  lance no longer follows the lance's orders. The host never heard of either.
+- **Redux HD.** A match's Renegades set off Team 1's mines as well as Team 2's.
+- Repairs in a match give a unit the same armor and ammunition on every player's game. The other players' games could
+  fall short of the host's.
+- A used-up repair bay stands on every player's game, as on the host's, where it fell on the others'.
 
 ### Graphics and Text
 

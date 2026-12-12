@@ -91,7 +91,8 @@ auto ExecHbSetTimer(MCAblRuntime& abl) -> MCAblTypeId
     {
         // Original behaviour: the time is read as a real even when the script passed an integer.
         GuiSystem().AddTimer(GuiSystem().weak_from_this(), timerId,
-                             static_cast<int32_t>(static_cast<double>(abl.Top().Real) * 1000.0), 0x1406, 0, false);
+                             static_cast<int32_t>(static_cast<double>(abl.Top().Real) * 1000.0), MCScriptTimerEvent, 0,
+                             false);
     }
 
     abl.Top().Integer = timerId;
