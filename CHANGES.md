@@ -399,6 +399,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   - The Rail Gun and Light Gauss Rifle get a critical slot. The original took them for equipment and gave them none.
     They still fired, but critical hits and losing their location never destroyed them, their fire arc ignored the
     torso's turn, and each shot read its starting point from outside the mech's body locations.
+- **Redux HD.** RETRY goes straight back into a mission that has units of its own on your side, as into the others. It
+  stopped at the briefing.
 
 ### Mission Scripts
 
