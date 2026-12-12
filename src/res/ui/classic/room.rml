@@ -65,6 +65,8 @@
         <div class="text t10 white10" style="left: var(--k-room-clock-text-left)px; top: var(--k-room-clock-text-top)px;">{{c_clock}}</div>
         </div>
 
+        <div class="at button" id="style-button"></div>
+
         <!-- SESSION CONTROL and EXIT MULTIPLAYER, as wide as the column. -->
         <div class="at" style="left: var(--k-room-bar-left)px; top: var(--k-room-bar-top)px;"><div class="at clip" data-for="d : c_session" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div></div>
         <div class="at button" id="exit" data-style-width="(var(--k-room-bar-width) + c_wide) + 'px'" data-event-click="c_leave">

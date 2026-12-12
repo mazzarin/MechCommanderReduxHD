@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "MCMenusPictures.h"
 #include "MCTest.h"
 #include "MCTestGuest.h"
 #include "ScreenInput.h"
@@ -16,6 +17,7 @@
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopOrders.h"
 #include "logistics/MCCoopSession.h"
+#include "logistics/MCDeploy.h"
 #include "logistics/MCMechBay.h"
 #include "logistics/MCPurPilotList.h"
 #include "logistics/MCLogChat.h"
@@ -1218,6 +1220,104 @@ namespace
         SettleSales();
         ShowPage(MCCampaignScreen::MCTab::Purchasing);
         SettleSales();
+    }
+}
+
+/// <summary>
+/// Port-only (SPEC-menus.md's INTERFACE STYLE; you, 12 Dec): the campaign's pages switched by F7 and back, each where it
+/// stands: the tab, the store's kind and its scroll, a unit put in the drop, the 'MECH BAY's one worked on; nothing
+/// bought or moved by it. Not while a sale's window is open.
+/// </summary>
+TEST_CASE_ISOLATED("game: F7 switches BRIEFING, PURCHASING and the 'MECH BAY between CLASSIC and MODERN as they stand")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using MCTab = MCCampaignScreen::MCTab;
+    using MCKind = MCLogisticsTabs::MCKind;
+    const MCTestGame::KeepPrefs kept;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    StartSales(MCInterfaceStyle::Classic, saves);
+    MCCampaignScreen& screen = MCCampaignMenu::Screen()->get();
+    const auto press = []
+    {
+        RealKey(SDL_SCANCODE_F7);
+        SettleSales();
+    };
+
+    const auto toggle = [&screen, &press]
+    {
+        const bool classic = screen.Classic().has_value();
+        const MCTab tab = screen.Tab();
+        press();
+        REQUIRE_EQ(screen.Classic().has_value(), !classic);
+        CHECK(screen.Shown());
+        CHECK(screen.Error().empty());
+        CHECK(screen.Tab() == tab);
+    };
+
+    for (const auto& [width, height] : {std::pair{1280, 960}, std::pair{1920, 1080}, std::pair{3440, 1440}})
+    {
+        const MCTest::Scope window(std::format("{}x{}", width, height));
+        REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), width, height));
+        SettleSales();
+        const int32_t points = ResourcePoints;
+
+        // PURCHASING: the kind one picks the other shows.
+        ShowPage(MCTab::Purchasing);
+        SettleSales();
+        toggle();
+        screen.Logistics().ChooseKind(MCKind::Components);
+        SettleSales();
+        toggle();
+        CHECK(screen.Classic()->get().Purchase().StoreTab() == MCClassicInventory::MCTab::Components);
+        toggle();
+        CHECK(screen.Logistics().Kind() == MCKind::Components);
+        // A sale's window open holds the style.
+        screen.Logistics().ChooseKind(MCKind::Mechs);
+        screen.Logistics().Pick(MCLogisticsTabs::MCPlace::Store, 0);
+        screen.Logistics().PressDeal();
+        SettleSales();
+
+        if (screen.Logistics().DealOpen())
+        {
+            press();
+            CHECK(!screen.Classic().has_value());
+            screen.Logistics().DealCancel();
+            SettleSales();
+        }
+
+        // The 'MECH BAY: the one worked on.
+        screen.ChooseTab(MCTab::MechBay);
+        SettleSales();
+        const auto& force = GlobalLog()->ForceMechList->Mechs;
+        REQUIRE(force.size() > 1);
+        screen.Logistics().Pick(MCLogisticsTabs::MCPlace::Aboard, 1);
+        SettleSales();
+        REQUIRE(screen.Logistics().LabUnit() == force[1]);
+        toggle();
+        CHECK(screen.Classic()->get().MechBay().PickedMech() == force[1]);
+        toggle();
+        CHECK(screen.Logistics().LabUnit() == force[1]);
+
+        // BRIEFING: a unit sent into the drop in one is in it in the other, and back out.
+        screen.ChooseTab(MCTab::Briefing);
+        SettleSales();
+        const size_t ready = MCDeploy::ReadyCount();
+        screen.SendReady(0, std::nullopt);
+        SettleSales();
+        CHECK_EQ(MCDeploy::ReadyCount(), ready - 1);
+        toggle();
+        toggle();
+        CHECK_EQ(MCDeploy::ReadyCount(), ready - 1);
+        screen.SendBack(0);
+        SettleSales();
+        CHECK_EQ(MCDeploy::ReadyCount(), ready);
+        toggle();
+        CHECK_EQ(ResourcePoints, points);
+        CHECK(InterfaceStyle() == MCInterfaceStyle::Classic);
     }
 }
 

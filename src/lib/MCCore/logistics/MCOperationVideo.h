@@ -128,6 +128,9 @@ public:
     /// </summary>
     void DockAt(float left, float width, float bottom);
 
+    /// <summary>Port-only: the briefing under it switches style, the video stopped (each style plays its own).</summary>
+    bool SwitchesStyle() const override { return true; }
+
     /// <summary>PAUSE (Space), and CLOSE (Escape): the window gone, the video with it.</summary>
     void TogglePause();
     void Close();

@@ -1,0 +1,31 @@
+<rml>
+<head>
+    <title>Load campaign</title>
+    <link type="text/rcss" href="classic.rcss"/>
+    <link type="text/rcss" href="chooser.rcss"/>
+</head>
+<!-- Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE and SPEC-coop.md's "Hosting"): CHOOSE CAMPAIGN in release 12's
+     LOAD MAP screen (logistics/MCChooserClassic), which had none: 1998's campaigns in its list, the one picked open, its
+     co-op campaigns under it and a new one; OPERATION# and MISSION# say where the one picked goes on. LOAD, or a second
+     click on it, hosts it in the room, CANCEL goes back. At the left, the one picked: its campaign's name and authors, its
+     next mission's map, its players, where it stands and when it was saved. logistics/MCChooseCampaignWindow. -->
+<body data-model="choose_campaign" data-event-mousemove="c_list_drag(ev.mouse_y)" data-event-mouseup="c_list_release()">
+    <classic-stage data-attr-stage-width="c_stage_width" data-style-width="c_stage_width + 'px'">
+        <div class="at" id="painting" data-if="c_wide > 0"></div>
+        <div class="at clip" data-for="d : c_look" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at clip" data-for="d : c_list" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at" data-style-left="c_left + 'px'">
+            <div class="at" id="list-pane" data-event-mousedown="c_list_press(ev.mouse_x, ev.mouse_y, ev.button)" data-event-dblclick="c_list_twice(ev.mouse_x, ev.mouse_y)" data-event-mousescroll="c_list_wheel(ev.wheel_delta_y)"></div>
+            <div class="at button load-button" id="cancel"></div>
+            <div class="at load-button" id="delete"></div>
+            <div class="at button load-button load" id="pick-campaign" data-class-off="!can_choose"></div>
+            <div class="at clip" id="pick-title"><div class="text t12 white12">{{title}}</div></div>
+            <div class="at" id="pick-well">
+                <div class="at pick-picture" id="pick-picture"></div>
+                <div class="at pick-facts"><div class="by">{{authors}}</div></div>
+                <div class="at pick-words"><div data-for="row, i : rows" data-if="i == picked_row"><div class="label">{{row.name}}</div><div class="para">{{row.line}}</div></div></div>
+            </div>
+        </div>
+    </classic-stage>
+</body>
+</rml>

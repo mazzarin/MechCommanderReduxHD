@@ -45,13 +45,6 @@ namespace
     constexpr std::string_view NoPilotPicture = "art:pilot{:02}";
     constexpr std::string_view NoPilotPortrait = "art:logart/pilot{:02}";
 
-    /// <summary>The scroll column's art (release 12's MCScrollPane).</summary>
-    constexpr std::string_view TrackArt = "art:logart/scroll";
-    constexpr std::string_view UpArt = "art:logart/supbup";
-    constexpr std::string_view DownArt = "art:logart/sdnbup";
-    constexpr std::string_view UpHeldArt = "art:logart/lscsb03";
-    constexpr std::string_view DownHeldArt = "art:logart/lscsb04";
-
     /// <summary>The weapon list's ranges (by long range) and its headings' strings.</summary>
     constexpr int ListCount = 4;
     constexpr uint32_t ShortTitle = 0x55;
@@ -779,26 +772,27 @@ std::optional<size_t> MCClassicParts::ListRowAt(const MCListPlace& list, const M
     return std::nullopt;
 }
 
-void MCClassicParts::PaintColumn(MCPainter& painter, int x, int y, int height, const MCScroll& scroll)
+void MCClassicParts::PaintColumn(MCPainter& painter, int x, int y, int height, const MCScroll& scroll,
+                                 const MCColumnArt& art)
 {
     // The column, drawn in place: wiped, its track tiles, its arrows.
     painter.Fill(x, y, SliderWidth, height, Wiped);
 
     for (int tile = 0; tile < height / TrackHeight - 1; ++tile)
     {
-        painter.Picture(x, y + TrackHeight * tile + 1, SliderWidth, TrackHeight, TrackArt);
+        painter.Picture(x, y + TrackHeight * tile + 1, SliderWidth, TrackHeight, art.Track);
     }
 
-    painter.Picture(x, y, SliderWidth, UpHeight, UpArt);
-    painter.Picture(x, y + height - DownHeight, SliderWidth, DownHeight, DownArt);
+    painter.Picture(x, y, SliderWidth, UpHeight, art.Up);
+    painter.Picture(x, y + height - DownHeight, SliderWidth, DownHeight, art.Down);
 
-    if (scroll.HeldArrow() < 0)
+    if (scroll.HeldArrow() < 0 && !art.UpHeld.empty())
     {
-        painter.Picture(x, y, SliderWidth, UpHeldHeight, UpHeldArt);
+        painter.Picture(x, y, SliderWidth, UpHeldHeight, art.UpHeld);
     }
-    else if (scroll.HeldArrow() > 0)
+    else if (scroll.HeldArrow() > 0 && !art.DownHeld.empty())
     {
-        painter.Picture(x, y + height - DownHeldHeight, SliderWidth, DownHeldHeight, DownHeldArt);
+        painter.Picture(x, y + height - DownHeldHeight, SliderWidth, DownHeldHeight, art.DownHeld);
     }
 
     const int rows = scroll.SliderHeight();

@@ -7,6 +7,9 @@
 #include "gui/MCScreenChange.h"
 #include "lib/MCOptionalRef.h"
 
+#include <map>
+#include <string>
+
 namespace Rml
 {
     class Context;
@@ -97,6 +100,24 @@ public:
     /// screen over the battlefield, made in the load: its first frames are play's, as a page's first show is.
     /// </summary>
     void MakeLetters() const;
+
+    /// <summary>
+    /// Port-only (SPEC-menus.md's INTERFACE STYLE): the document of the style the menus are in, for a screen drawn in
+    /// both (a path as <see cref="SetDocument"/>'s); empty for one drawn in one.
+    /// </summary>
+    virtual std::string StyleDocument() const { return {}; }
+    /// <summary>
+    /// Port-only: whether the menus' style can switch while this screen shows: it has both, and holds nothing half done (a
+    /// drag, a deal).
+    /// </summary>
+    virtual bool SwitchesStyle() const { return !StyleDocument().empty(); }
+    /// <summary>
+    /// Port-only: the screen drawn in the menus' style now (<see cref="StyleDocument"/>), where it stands: its document
+    /// and models made again in the other one, what it holds kept (<see cref="OnStyleLeft"/>,
+    /// <see cref="OnStyleTaken"/>), its scrolled lists where they were when that style last showed. Never hidden on the
+    /// way, so nothing it watches stops. Nothing when it's in that style already.
+    /// </summary>
+    void Restyle();
 
     /// <summary>Shows the prepared screen, over the layer's others, its focus where the player most likely wants it.</summary>
     void Show();
@@ -202,6 +223,36 @@ protected:
     /// <summary>The document read, before its first layout: the screen finds its elements and listens to them.</summary>
     virtual void OnLoaded(Rml::ElementDocument& /*document*/) {}
     /// <summary>
+    /// Port-only: the text box with the keys (its id; empty with none), its words and what's selected in them, which a
+    /// screen changing style carries to the other's box.
+    /// </summary>
+    struct MCTyping
+    {
+        std::string Id;
+        std::string Words;
+        int From = 0;
+        int To = 0;
+    };
+
+    MCTyping Typing() const;
+    /// <summary>
+    /// Port-only: the box to type on in: <paramref name="typing"/>'s, or, the keys in none (the small button's click takes
+    /// them), chat box <paramref name="say"/> when it has <paramref name="words"/> not sent, at their end.
+    /// </summary>
+    static MCTyping TypingOr(MCTyping typing, const std::string& say, const std::string& words);
+    /// <summary>Port-only: box <paramref name="id"/>, if it shows, given the keys with the selection (or the caret at the end) of <paramref name="typing"/>.</summary>
+    void TakeTyping(const std::string& id, const MCTyping& typing) const;
+    /// <summary>
+    /// Port-only: the screen about to change style (<see cref="Restyle"/>), its document still there: what only the
+    /// document or its skin holds kept (a line typed), and its models let go, as <see cref="OnDestroy"/> does.
+    /// </summary>
+    virtual void OnStyleLeft() {}
+    /// <summary>
+    /// Port-only: the other style's document read, not shown yet: its models filled, what was kept put back. Again with
+    /// <paramref name="shown"/> once it shows (the keys' focus).
+    /// </summary>
+    virtual void OnStyleTaken(bool /*shown*/) {}
+    /// <summary>
     /// Port-only (SPEC-menus.md: no late read): the pictures the screen's model puts in later, not in its document yet
     /// (a list's rows for another of its choices: PURCHASING's other kinds), read ahead with those it hides
     /// (<see cref="ReadPictures"/>); none here.
@@ -276,6 +327,10 @@ private:
     void Record();
     /// <summary>The document can't be read (the log says why).</summary>
     void Unreadable();
+    /// <summary>The document closed, its listeners taken off first.</summary>
+    void CloseDocument();
+    /// <summary>The document put on the context, modal or not, over those shown.</summary>
+    void ShowDocument();
 
     std::string _Path;
     /// <summary>The document's text, read with its style sheets for its read (empty once read).</summary>
@@ -309,6 +364,8 @@ private:
     std::vector<std::shared_ptr<MCRmlArt::MCPicturesAhead>> _Pictures;
     /// <summary>Port-only: those it hides as it's prepared (its other tabs), read ahead too, until it hides.</summary>
     std::vector<std::shared_ptr<MCRmlArt::MCPicturesAhead>> _Hidden;
+    /// <summary>Port-only: how far each style's lists were scrolled as it was left: by its document, each by its id.</summary>
+    std::map<std::string, std::map<std::string, float>> _Scrolled;
     bool _Recorded = false;
     bool _Shown = false;
     bool _Destroyed = false;

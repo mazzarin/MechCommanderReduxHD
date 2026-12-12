@@ -106,6 +106,15 @@ public:
     void Said(const std::string& line) const;
     /// <summary>The RP boxes' ids (<paramref name="at"/> 0 for team 1).</summary>
     static const char* PointsId(size_t at);
+    /// <summary>Which of them has id <paramref name="id"/>; past the last when none does.</summary>
+    static size_t PointsAt(std::string_view id);
+    /// <summary>
+    /// Port-only (SPEC-menus.md's INTERFACE STYLE): the room switched to MODERN: the model let go, what's held with it; the
+    /// rest (its lists' scrolls, its ticker) kept for the way back, where <see cref="Bind"/> takes the new model.
+    /// </summary>
+    void Unbind();
+    /// <summary>Port-only: MATCH OPTIONS' tab in front or the chat's, and TEAM pressed in or not, as MODERN had them.</summary>
+    void Take(bool optionsFront, bool teamChat);
     /// <summary>As the room opens: on its chat, as release 12's did.</summary>
     void OnShow();
     /// <summary>The values as the room stands, the model told of those that changed; a held spinner stepped.</summary>

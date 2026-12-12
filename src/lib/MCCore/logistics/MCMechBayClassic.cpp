@@ -261,6 +261,38 @@ void MCMechBayClassic::ReturnCarry()
     MCPlanningActions::Returned();
 }
 
+void MCMechBayClassic::Resume(std::optional<MCTab> tab)
+{
+    _Inventory.SetUp(tab.value_or(_Inventory.Tab()), tab.has_value(), true);
+    std::erase_if(_Rows, [](const auto& row) { return row.first.expired(); });
+}
+
+std::shared_ptr<MCLogPart> MCMechBayClassic::PickedUnit() const
+{
+    if (std::shared_ptr<MCLogMech> mech = SelectedMech(); mech != nullptr)
+    {
+        return mech;
+    }
+
+    return SelectedVehicle();
+}
+
+void MCMechBayClassic::PickUnit(const std::shared_ptr<MCLogPart>& unit)
+{
+    if (unit == nullptr || unit == PickedUnit())
+    {
+        return;
+    }
+
+    if (unit->PartType == MCClassicParts::MechPartType)
+    {
+        Select(std::static_pointer_cast<MCLogMech>(unit));
+        return;
+    }
+
+    Select(std::static_pointer_cast<MCLogVehicle>(unit));
+}
+
 void MCMechBayClassic::ShowInventory(MCTab tab)
 {
     _Inventory.SetUp(tab, true, true);

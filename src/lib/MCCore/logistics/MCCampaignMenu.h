@@ -445,6 +445,8 @@ public:
     /// </summary>
     bool OnTyped(const SDL_KeyboardEvent& key) override;
     void OnFrame() override;
+    std::string StyleDocument() const override;
+    bool SwitchesStyle() const override;
     void OnDestroy() override;
 
     /// <summary>PURCHASING and the 'MECH BAY (logistics/MCLogisticsTabs).</summary>
@@ -460,6 +462,8 @@ public:
 protected:
     void MakeModels(Rml::Context& context) override;
     void OnLoaded(Rml::ElementDocument& document) override;
+    void OnStyleLeft() override;
+    void OnStyleTaken(bool shown) override;
     void OnShow() override;
     void OnHide() override;
     MCOptionalRef<Rml::Element> FirstFocus(Rml::ElementDocument& document) override;
@@ -567,6 +571,12 @@ private:
     bool FillPlayers();
     /// <summary>TEAM (true) or ALL chosen in one of the chat's places, the others following.</summary>
     void ChooseWhoReads(bool toTeam);
+    /// <summary>The document's mouse and the tabs let go of, before either goes.</summary>
+    void LetGoDocument();
+    /// <summary>MODERN's page filled as the campaign stands, on its tab; the chat's lines to the team or to all.</summary>
+    void FillRemade(bool toTeam);
+    /// <summary>Port-only: the line typed in the other style's chat box put in this one's, and the keys if it had them.</summary>
+    void TakeTyped();
     /// <summary>The line typed sent on Enter, as the room's chat sends it, the boxes emptied.</summary>
     void SayTyped(const std::string& typed);
     /// <summary>The chat's boxes emptied (the line they share, <see cref="_Say"/>).</summary>
@@ -584,6 +594,13 @@ private:
     /// their document (the style INTERFACE STYLE picked as it was made, single player); none for MODERN's.
     /// </summary>
     std::unique_ptr<MCCampaignClassic> _Classic;
+    /// <summary>
+    /// Port-only (SPEC-menus.md's INTERFACE STYLE): CLASSIC's pages while the screen shows in MODERN, for the way back; none
+    /// once a mission's set up anew.
+    /// </summary>
+    std::unique_ptr<MCCampaignClassic> _ParkedClassic;
+    struct MCStyleKept;
+    std::unique_ptr<MCStyleKept> _StyleKept;
     int _Tab = 0;
     /// <summary>
     /// Port-only (the WIP 14 and 15 reviews): a choice's wait for the pictures it draws (a tab pressed, a list's kind,

@@ -733,6 +733,19 @@ namespace MCClassicTokens
         inline constexpr int PilotIconFromRowX = 5;
     }
 
+    /// <summary>
+    /// Port-only (SPEC-menus.md's INTERFACE STYLE): the MODERN button on the bar's bare metal, between the sixth light and
+    /// RP, as tall as CLAN (its picture is made from it, res/ui/art/style_modern.png): from the bar's right end, as they are.
+    /// </summary>
+    namespace StyleButton
+    {
+        inline constexpr int Left = 446;
+        inline constexpr int Top = 1;
+        inline constexpr int Width = 46;
+        inline constexpr int Height = 14;
+        inline constexpr int Right = Screen::ScreenWidth - Left - Width;
+    }
+
     /// <summary>The parts the pages share: a unit's tile, a 'MECH BAY row, the weapon list, the sliders (MCClassicParts).</summary>
     namespace Parts
     {
@@ -1343,6 +1356,67 @@ namespace MCClassicTokens
     }
 
     /// <summary>
+    /// Release 12's LOAD MAP screen (its data/art/loadscreen.fit and MCFileScrollPane), which CLASSIC's CHOOSE MAP and
+    /// CHOOSE CAMPAIGN wear (MCChooserClassic).
+    /// </summary>
+    namespace Chooser
+    {
+        inline constexpr int WindowLeft = 335;
+        inline constexpr int WindowTop = 93;
+        inline constexpr int WindowWidth = 290;
+        inline constexpr int WindowHeight = 339;
+        inline constexpr int ButtonWidth = 63;
+        inline constexpr int ButtonHeight = 14;
+        inline constexpr int LoadLeft = 538;
+        inline constexpr int DeleteLeft = 467;
+        inline constexpr int FootTop = 391;
+        inline constexpr int CancelTop = 110;
+        /// <summary>Port-only: where LOAD MISSION is lettered in the window, for another title's picture over it.</summary>
+        inline constexpr int TitleLeft = 12;
+        inline constexpr int TitleTop = 12;
+        inline constexpr int TitleWidth = 148;
+        inline constexpr int TitleHeight = 20;
+        /// <summary>The file list: its pane, its slider's column at its right.</summary>
+        inline constexpr int PaneLeft = 359;
+        inline constexpr int PaneTop = 172;
+        inline constexpr int PaneWidth = 240;
+        inline constexpr int PaneHeight = 144;
+        /// <summary>A line: its words' left, a pixel more than its font's height, the picked one's bar.</summary>
+        inline constexpr int NameLeft = 1;
+        inline constexpr int LineGap = 1;
+        inline constexpr int BarLeft = 1;
+        inline constexpr int BarRight = PaneWidth - 0x12;
+        inline constexpr uint8_t PickedBar = 0x14;
+        /// <summary>The boxes under it: OPERATION#, MISSION#, RESOURCE POINTS, their words two pixels in.</summary>
+        inline constexpr std::array<int, 3> BoxLeft = {PaneLeft, PaneLeft + 0x49, PaneLeft + 0x90};
+        inline constexpr std::array<int, 3> BoxWidth = {0x37, 0x37, 0x60};
+        inline constexpr int BoxTop = PaneTop + 0xa5;
+        inline constexpr int BoxHeight = 0xe;
+        inline constexpr int BoxInset = 2;
+        /// <summary>Port-only: the main menu's painting as the port widened it (res/ui/art/main_menu.png): its width.</summary>
+        inline constexpr int PaintingWidth = 1152;
+        /// <summary>
+        /// Port-only: the picked one's window at the left, mirroring 1998's at the right: its title where LOAD MISSION
+        /// stands, its well as wide as the list's, running on to where the buttons end.
+        /// </summary>
+        inline constexpr int PickLeft = Screen::ScreenWidth - WindowLeft - WindowWidth;
+        inline constexpr int PickTitleLeft = PickLeft + 13;
+        inline constexpr int PickTitleTop = 105;
+        inline constexpr int PickTitleHeight = 22;
+        inline constexpr int PickWellLeft = PickLeft + 13;
+        inline constexpr int PickWellTop = 144;
+        inline constexpr int PickWellWidth = 263;
+        inline constexpr int PickWellHeight = 275;
+        inline constexpr int PickPad = 10;
+        inline constexpr int PickPicture = 128;
+        inline constexpr int PickFactsLeft = PickPad + PickPicture + PickPad;
+        inline constexpr int PickWordsTop = PickPad + PickPicture + PickPad;
+        inline constexpr int PickLine = 10;
+        /// <summary>Port-only: a campaign's co-op campaigns' place in from its name.</summary>
+        inline constexpr int RowInset = 10;
+    }
+
+    /// <summary>
     /// A value CLASSIC's sheets and documents (ui/classic/) name as var(--k-...): a number of 1998 pixels, written in bare
     /// (the document puts px after it, var(--k-x)px, so a data expression can count with it too), or a colour as
     /// "#rrggbb" (<see cref="Colour"/> set). The game writes each in as it reads a sheet or a document
@@ -1530,6 +1604,33 @@ namespace MCClassicTokens
         MCCssToken{"--k-add-seat-button-height", Room::Added::SeatButtonHeight},
         MCCssToken{"--k-add-seat-button-size", Room::Added::SeatButtonSize},
         MCCssToken{"--k-add-mission-width", Room::Added::MissionNameWidth},
+        // LOAD MAP's screen (chooser.rcss).
+        MCCssToken{"--k-load-button-width", Chooser::ButtonWidth},
+        MCCssToken{"--k-load-button-height", Chooser::ButtonHeight},
+        MCCssToken{"--k-load-left", Chooser::LoadLeft},
+        MCCssToken{"--k-load-delete-left", Chooser::DeleteLeft},
+        MCCssToken{"--k-load-foot-top", Chooser::FootTop},
+        MCCssToken{"--k-load-cancel-top", Chooser::CancelTop},
+        MCCssToken{"--k-load-pane-left", Chooser::PaneLeft},
+        MCCssToken{"--k-load-pane-top", Chooser::PaneTop},
+        MCCssToken{"--k-load-pane-width", Chooser::PaneWidth},
+        MCCssToken{"--k-load-pane-height", Chooser::PaneHeight},
+        MCCssToken{"--k-load-title-left", Chooser::PickTitleLeft},
+        MCCssToken{"--k-load-title-top", Chooser::PickTitleTop},
+        MCCssToken{"--k-load-title-height", Chooser::PickTitleHeight},
+        MCCssToken{"--k-load-well-left", Chooser::PickWellLeft},
+        MCCssToken{"--k-load-well-top", Chooser::PickWellTop},
+        MCCssToken{"--k-load-well-width", Chooser::PickWellWidth},
+        MCCssToken{"--k-load-well-height", Chooser::PickWellHeight},
+        MCCssToken{"--k-load-pad", Chooser::PickPad},
+        MCCssToken{"--k-load-picture", Chooser::PickPicture},
+        MCCssToken{"--k-load-facts-left", Chooser::PickFactsLeft},
+        MCCssToken{"--k-load-words-top", Chooser::PickWordsTop},
+        MCCssToken{"--k-load-line", Chooser::PickLine},
+        MCCssToken{"--k-style-right", StyleButton::Right},
+        MCCssToken{"--k-style-top", StyleButton::Top},
+        MCCssToken{"--k-style-width", StyleButton::Width},
+        MCCssToken{"--k-style-height", StyleButton::Height},
         MCCssToken{"--k-add-plate-light", 0, "#c8c8c8", 0x1c},
         MCCssToken{"--k-add-plate-held", 0, "#303030", 0x13},
         // The carets: the chat's height, the width both share and their colour.

@@ -58,6 +58,15 @@ public:
     void CatchUp();
     /// <summary>Whether the purchase dialog is up (it takes every event).</summary>
     bool DialogShown() const { return _Deal.has_value(); }
+    /// <summary>Port-only: whether a deal's window is open or a thing is carried.</summary>
+    bool Holds() const { return _Deal.has_value() || _Carry.has_value(); }
+    /// <summary>Port-only: the store's tab shown.</summary>
+    MCTab StoreTab() const { return _StoreTab; }
+    /// <summary>
+    /// Port-only (SPEC-menus.md's INTERFACE STYLE): the page back as it was left for MODERN, its lists as they are now;
+    /// on <paramref name="tab"/>, both from the top, when MODERN changed the kind.
+    /// </summary>
+    void Resume(std::optional<MCTab> tab);
     /// <summary>Port-only: whether the store's column holds the mouse's press (the mouse kept in the store's terms).</summary>
     bool HoldsPane() const;
 

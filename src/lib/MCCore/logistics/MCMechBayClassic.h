@@ -34,6 +34,15 @@ public:
     /// first 'Mech picked when no unit is.
     /// </summary>
     void SetUp();
+    /// <summary>Port-only: whether a thing is carried or a knob held.</summary>
+    bool Holds() const { return _Carry.has_value() || _Knob.has_value(); }
+    /// <summary>Port-only: the inventory's tab shown.</summary>
+    MCTab ShownTab() const { return _Inventory.Tab(); }
+    /// <summary>Port-only (SPEC-menus.md's INTERFACE STYLE): the page back from MODERN, as MCPurchaseClassic::Resume's.</summary>
+    void Resume(std::optional<MCTab> tab);
+    /// <summary>Port-only: the unit picked, and <paramref name="unit"/> picked (MODERN's one worked on).</summary>
+    std::shared_ptr<MCLogPart> PickedUnit() const;
+    void PickUnit(const std::shared_ptr<MCLogPart>& unit);
     /// <summary>The page left: anything carried put back, a knob let go.</summary>
     void OnHide();
     /// <summary>Release 12's SetUp*Inv(true, true) alone: a test's step.</summary>

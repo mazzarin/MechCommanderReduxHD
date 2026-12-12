@@ -3,6 +3,7 @@
 #include "MCTest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "ui/MCMenusStyle.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlFlow.h"
@@ -606,7 +607,7 @@ namespace MCTestGame
             if (battle != wasBattle)
             {
                 wasBattle = battle;
-                GInterfaceStyle = std::to_underlying(battle ? BootOptions.BattleStyle : BootOptions.MenusStyle);
+                GInterfaceStyle = std::to_underlying(battle ? BootOptions.BattleStyle : MCInterfaceStyle::Classic);
             }
         }
 
@@ -1008,7 +1009,7 @@ namespace MCTestGame
 
                 if (menusBoot)
                 {
-                    GInterfaceStyle = std::to_underlying(BootOptions.MenusStyle);
+                    GMenusStyle = std::to_underlying(BootOptions.MenusStyle);
                 }
 
                 if (BootOptions.Started)

@@ -35,6 +35,7 @@
 #include "sound/MCHdAudio.h"
 #include "sprite/MCHdArt.h"
 #include "sprite/MCOpeningLists.h"
+#include "ui/MCMenusStyle.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlFlow.h"
 #include "ui/MCRmlMenus.h"
@@ -91,7 +92,7 @@ namespace
     void UsePlayersHdRemade(const std::filesystem::path& pack)
     {
         UsePlayersHd(pack);
-        GInterfaceStyle = std::to_underlying(MCInterfaceStyle::Modern);
+        GMenusStyle = std::to_underlying(MCInterfaceStyle::Modern);
     }
 
     /// <summary>

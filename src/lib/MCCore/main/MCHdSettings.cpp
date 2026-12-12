@@ -17,6 +17,7 @@
 #include "sprite/MCParticles.h"
 #include "sprite/MCSceneLights.h"
 #include "sprite/MCWeather.h"
+#include "ui/MCMenusStyle.h"
 
 namespace
 {
@@ -86,8 +87,16 @@ namespace
         MCSetting{.Key = "RepairWalkOut", .Value = GRepairWalkOut, .Gameplay = true},
         // RangeRings lets RANGE RINGS show the selected units' weapons' ranges on the ground (iface/MCRangeRings.h).
         MCSetting{.Key = "RangeRings", .Value = GRangeRings},
-        // InterfaceStyle picks 1998's interface (CLASSIC) or the remade one (MODERN) for the battle, briefing, PURCHASING
-        // and MECH BAY (iface/MCInterfaceTypes.h). CLASSIC alone is offered while MODERN is rethought: no row sets it,
+        // MenusStyle picks CLASSIC's menus (0.7.3's) or MODERN's for the room, briefing, PURCHASING and MECH BAY
+        // (ui/MCMenusStyle.h): F7 there switches it, no row does.
+        MCSetting{.Key = "MenusStyle",
+                  .Value = GMenusStyle,
+                  .Most = std::to_underlying(MCInterfaceStyle::Modern),
+                  .Boolean = false,
+                  .Original = std::to_underlying(MCInterfaceStyle::Classic),
+                  .Personal = std::to_underlying(MCInterfaceStyle::Classic)},
+        // InterfaceStyle picks 1998's interface (CLASSIC) or the remade one (MODERN) for the battle
+        // (iface/MCInterfaceTypes.h). CLASSIC alone is offered while MODERN is rethought: no row sets it,
         // and a PREFS MODERN reads as CLASSIC; the tests and the recorder set GInterfaceStyle themselves.
         MCSetting{.Key = "InterfaceStyle",
                   .Value = GInterfaceStyle,

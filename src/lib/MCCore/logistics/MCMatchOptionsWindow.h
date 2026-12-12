@@ -30,6 +30,8 @@ public:
 
     /// <summary>Opens over the room at FORCES.</summary>
     void OpenOver();
+    /// <summary>Port-only: the room under it switches style with it: CLASSIC's MATCH OPTIONS are a tab of the room's.</summary>
+    bool SwitchesStyle() const override { return true; }
 
     /// <summary>An option's row as a player reads it (the tests').</summary>
     struct MCSeenRow

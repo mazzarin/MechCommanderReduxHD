@@ -145,11 +145,14 @@ public:
     void OnFrame() override;
     /// <summary>Enter with the keys on a card the host removes asks REMOVE's question (the chat's box keeps its Enter).</summary>
     bool OnKey(int key, int modifiers) override;
+    std::string StyleDocument() const override;
     void OnDestroy() override;
 
 protected:
     void MakeModels(Rml::Context& context) override;
     void OnLoaded(Rml::ElementDocument& document) override;
+    void OnStyleLeft() override;
+    void OnStyleTaken(bool shown) override;
     void OnShow() override;
     void OnHide() override;
     MCOptionalRef<Rml::Element> FirstFocus(Rml::ElementDocument& document) override;
@@ -251,6 +254,23 @@ private:
 
     std::unique_ptr<MCRmlModel> _Model;
     std::unique_ptr<MCRoomClassic> _Classic;
+    /// <summary>
+    /// Port-only (SPEC-menus.md's INTERFACE STYLE): CLASSIC's skin while the room shows in MODERN, for the way back; none
+    /// once the room opens anew.
+    /// </summary>
+    std::unique_ptr<MCRoomClassic> _ParkedClassic;
+
+    /// <summary>Port-only: what one style hands the other: the chat's line typed, TEAM or ALL, MATCH OPTIONS open.</summary>
+    struct MCStyleKept
+    {
+        std::string Typed;
+        /// <summary>The box with the keys, by its MODERN id.</summary>
+        MCTyping Typing;
+        bool ToTeam = false;
+        bool Options = false;
+    };
+
+    MCStyleKept _StyleKept;
     /// <summary>The card being dragged (its player's id).</summary>
     std::optional<uint32_t> _Dragged;
 

@@ -11,6 +11,7 @@
 
 #include "gui/MCGuiRef.h"
 #include "logistics/MCChooseCampaignModel.h"
+#include "logistics/MCChooserClassic.h"
 #include "ui/MCRmlPictureSlot.h"
 #include "ui/MCRmlScreen.h"
 
@@ -65,12 +66,18 @@ public:
     void PressChoose();
     void PressCancel();
 
+    /// <summary>For the tests: CLASSIC's skin, LOAD MAP's (none in MODERN).</summary>
+    MCOptionalRef<const MCChooserClassic> Classic() const;
+
+    std::string StyleDocument() const override;
     void OnFrame() override;
     void OnDestroy() override;
 
 protected:
     void MakeModels(Rml::Context& context) override;
     void OnLoaded(Rml::ElementDocument& document) override;
+    void OnStyleLeft() override;
+    void OnStyleTaken(bool shown) override;
     void OnHide() override;
     bool OnKey(int key, int modifiers) override;
     /// <summary>Left and Right between the lists (before RmlUi, whose moves stay within a list that scrolls).</summary>
@@ -80,6 +87,12 @@ private:
     /// <summary>The model's lists and picks put in the document's, each change said; the picked row's picture wanted.</summary>
     void ShowModel();
     /// <summary>
+    /// Port-only (CLASSIC): the skin's one list: each campaign, the picked one's co-op campaigns and a new one under it.
+    /// </summary>
+    void ListClassic();
+    /// <summary>Port-only (CLASSIC): row <paramref name="row"/> of that list picked.</summary>
+    void PickClassic(int row);
+    /// <summary>
     /// The keys' focus put on the picked co-op campaign once its row is laid out (the rows come with the model's next
     /// update), its list scrolled to it, as CHOOSE MAP's: the arrows then move the pick.
     /// </summary>
@@ -87,6 +100,8 @@ private:
 
     MCChooseCampaignModel _Choose;
     std::unique_ptr<MCRmlModel> _Model;
+    /// <summary>Port-only (CLASSIC): LOAD MAP's skin.</summary>
+    std::unique_ptr<MCChooserClassic> _Classic;
     /// <summary>The picked row's next mission's briefing map.</summary>
     MCRmlPictureSlot _Picture;
     /// <summary>The picked co-op campaign's row still waits for the keys' focus (the window just opened).</summary>

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "ui/MCRmlScreen.h"
+#include "ui/MCMenusStyle.h"
 #include "lib/MCFirstUse.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlKit.h"
@@ -11,6 +12,7 @@
 #include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/ComputedValues.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/Elements/ElementFormControlInput.h>
 #include <RmlUi/Core/ElementText.h>
 #include <RmlUi/Core/FontEngineInterface.h>
 #include <RmlUi/Core/Mesh.h>
@@ -43,7 +45,7 @@ namespace
     /// The keys whose hints a hint line too short for all it says drops, the first first (round 16: ENTER, then SPACE),
     /// as named in lower case; the mouse's hints go next, the other keys' stay (MCRmlKit::Fit).
     /// </summary>
-    constexpr std::array<std::string_view, 2> DroppedFirst = {"enter", "space"};
+    constexpr std::array<std::string_view, 3> DroppedFirst = {"f7", "enter", "space"};
     /// <summary>An element the focus goes to first when the screen shows (the look's convention).</summary>
     constexpr const char* FirstFocusAttribute = "data-first";
     /// <summary>The arrow keys, which the hint line boxes one by one, narrower (the look's <c>.key.updown</c>).</summary>
@@ -218,6 +220,12 @@ void MCRmlScreen::Read()
     document->Hide();
     Layer().Kit().Attach(*document);
     OnLoaded(*document);
+
+    // Port-only (SPEC-menus.md's INTERFACE STYLE): the small button of a screen drawn in both styles, as the key.
+    if (ElementById(MCMenusStyle::ButtonId).has_value())
+    {
+        OnClick(MCMenusStyle::ButtonId, [] { MCMenusStyle::Press(); });
+    }
 }
 
 void MCRmlScreen::Unreadable()
@@ -569,6 +577,11 @@ void MCRmlScreen::Show()
 
     OnShow();
     ShowKeys();
+    ShowDocument();
+}
+
+void MCRmlScreen::ShowDocument()
+{
     Rml::ElementDocument& document = Document()->get();
     document.Show(Modal ? Rml::ModalFlag::Modal : Rml::ModalFlag::None, Rml::FocusFlag::Document);
 
@@ -591,8 +604,15 @@ void MCRmlScreen::ShowKeys()
 
     // The hint line's right: the screen's own keys, each boxed before what it does.
     std::string keys;
+    std::vector<MCRmlKeyHint> hints = Keys;
 
-    for (const MCRmlKeyHint& hint : Keys)
+    // Port-only (SPEC-menus.md's INTERFACE STYLE): CLASSIC's documents have no hint line.
+    if (!StyleDocument().empty())
+    {
+        hints.push_back({MCMenusStyle::KeyName, MCMenusStyle::ClassicWord});
+    }
+
+    for (const MCRmlKeyHint& hint : hints)
     {
         const auto first = std::ranges::find(DroppedFirst, Rml::StringUtilities::ToLower(hint.Key));
         const std::string turn = first == DroppedFirst.end() ? std::string()
@@ -816,6 +836,16 @@ void MCRmlScreen::Destroy()
     _Pictures.clear();
     _Hidden.clear();
 
+    CloseDocument();
+
+    if (_Layer.has_value())
+    {
+        Layer().Remove(*this);
+    }
+}
+
+void MCRmlScreen::CloseDocument()
+{
     if (const MCOptionalRef<Rml::ElementDocument> document = Document(); document.has_value())
     {
         // The listeners off their elements first: RmlUi destroys a closed document's elements a frame later. One whose
@@ -839,10 +869,150 @@ void MCRmlScreen::Destroy()
         document->get().Close();
         _Document.reset();
     }
+}
 
-    if (_Layer.has_value())
+namespace
+{
+    /// <summary>Calls <paramref name="act"/> with each element of <paramref name="root"/> that has an id.</summary>
+    void EachWithId(Rml::Element& root, const std::function<void(Rml::Element&)>& act)
     {
-        Layer().Remove(*this);
+        for (int at = 0; at < root.GetNumChildren(); ++at)
+        {
+            Rml::Element& child = *root.GetChild(at);
+
+            if (!child.GetId().empty())
+            {
+                act(child);
+            }
+
+            EachWithId(child, act);
+        }
+    }
+}
+
+MCRmlScreen::MCTyping MCRmlScreen::Typing() const
+{
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+
+    // The focus may be on a part inside the box (a click on its words).
+    for (const Rml::Element* at = document.has_value() ? document->get().GetFocusLeafNode() : nullptr; at != nullptr;
+         at = at->GetParentNode())
+    {
+        if (const auto* box = dynamic_cast<const Rml::ElementFormControlInput*>(at); box != nullptr)
+        {
+            MCTyping typing{.Id = box->GetId(), .Words = box->GetValue()};
+            box->GetSelection(&typing.From, &typing.To, nullptr);
+
+            // RmlUi doesn't say where the caret is with nothing selected: the words' end, where a line is typed.
+            if (typing.From == typing.To)
+            {
+                typing.From = typing.To = static_cast<int>(Rml::StringUtilities::LengthUTF8(typing.Words));
+            }
+
+            return typing;
+        }
+    }
+
+    return {};
+}
+
+MCRmlScreen::MCTyping MCRmlScreen::TypingOr(MCTyping typing, const std::string& say, const std::string& words)
+{
+    if (!typing.Id.empty() || words.empty())
+    {
+        return typing;
+    }
+
+    const int end = static_cast<int>(Rml::StringUtilities::LengthUTF8(words));
+    return {.Id = say, .Words = words, .From = end, .To = end};
+}
+
+void MCRmlScreen::TakeTyping(const std::string& id, const MCTyping& typing) const
+{
+    const MCOptionalRef<Rml::Element> element = ElementById(id);
+    auto* box = element.has_value() ? dynamic_cast<Rml::ElementFormControlInput*>(&element->get()) : nullptr;
+
+    if (box == nullptr || !box->IsVisible(true))
+    {
+        return;
+    }
+
+    box->Focus(false);
+    box->SetSelectionRange(typing.From, typing.To);
+}
+
+void MCRmlScreen::Restyle()
+{
+    const std::string wanted = StyleDocument();
+
+    if (_Destroyed || wanted.empty() || wanted == _Path)
+    {
+        return;
+    }
+
+    if (!_Document)
+    {
+        _Path = wanted;
+        return;
+    }
+
+    std::map<std::string, float>& scrolled = _Scrolled[_Path];
+    scrolled.clear();
+    EachWithId(Document()->get(),
+               [&scrolled](Rml::Element& element)
+               {
+                   if (const float top = element.GetScrollTop(); top > 0.0f)
+                   {
+                       scrolled[element.GetId()] = top;
+                   }
+               });
+
+    // Its models let go, then its document, as a screen destroyed lets them go; the layer keeps it in its place.
+    const bool shown = std::exchange(_Shown, false);
+    OnStyleLeft();
+    CloseDocument();
+    _Path = wanted;
+    _Recorded = false;
+    _Pictures.clear();
+    _Hidden.clear();
+    ReadStyle();
+    Read();
+
+    if (!_Document)
+    {
+        return;
+    }
+
+    // Filled, laid out and its pictures in before it shows: its first frame is whole.
+    OnStyleTaken(false);
+    Layer().Context().Update();
+    LayOut();
+    ReadPictures();
+
+    for (const std::shared_ptr<MCRmlArt::MCPicturesAhead>& pictures : _Pictures)
+    {
+        pictures->Finish();
+    }
+
+    Record();
+
+    if (!shown)
+    {
+        return;
+    }
+
+    ShowKeys();
+    ShowDocument();
+    OnStyleTaken(true);
+    // Laid out as shown, for the lists to have what they scroll.
+    Layer().Context().Update();
+
+    for (const auto& [id, top] : _Scrolled[_Path])
+    {
+        if (const MCOptionalRef<Rml::Element> element = ElementById(id); element.has_value())
+        {
+            element->get().SetScrollTop(top);
+        }
     }
 }
 

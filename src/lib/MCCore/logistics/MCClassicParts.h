@@ -251,11 +251,31 @@ namespace MCClassicParts
     std::optional<size_t> ListRowAt(const MCListPlace& list, const MCScroll& scroll, size_t rows, int x, int y,
                                     bool press, int& top);
 
+    /// <summary>A slider's column's pictures: its track and its arrows, plain and held (none: an arrow held looks plain).</summary>
+    struct MCColumnArt
+    {
+        std::string_view Track;
+        std::string_view Up;
+        std::string_view Down;
+        std::string_view UpHeld;
+        std::string_view DownHeld;
+    };
+
+    /// <summary>The logistics pages' column, and the splash screens' (LOAD GAME's, LOAD MAP's: no held arrows).</summary>
+    inline constexpr MCColumnArt LogisticsColumn = {.Track = "art:logart/scroll",
+                                                    .Up = "art:logart/supbup",
+                                                    .Down = "art:logart/sdnbup",
+                                                    .UpHeld = "art:logart/lscsb03",
+                                                    .DownHeld = "art:logart/lscsb04"};
+    inline constexpr MCColumnArt SplashColumn = {
+        .Track = "art:logart/splashscroll", .Up = "art:logart/splashsupbup", .Down = "art:logart/splashsdnbup"};
+
     /// <summary>
     /// A pane's slider column <paramref name="height"/> rows high at the painter's (<paramref name="x"/>,
     /// <paramref name="y"/>) (release 12's DrawSliderColumn): its track, arrows, an arrow held, the slider.
     /// </summary>
-    void PaintColumn(MCPainter& painter, int x, int y, int height, const MCScroll& scroll);
+    void PaintColumn(MCPainter& painter, int x, int y, int height, const MCScroll& scroll,
+                     const MCColumnArt& art = LogisticsColumn);
 
     /// <summary>A 'Mech's weapons and equipment as release 12's repair block listed them (SetWeaponLists).</summary>
     struct MCWeaponLists

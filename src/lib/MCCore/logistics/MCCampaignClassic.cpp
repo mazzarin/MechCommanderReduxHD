@@ -341,6 +341,7 @@ void MCCampaignClassic::SetUp(MCTab tab)
     _SlideFrom.reset();
     ShowPage(tab);
     GrowLists();
+    _IsSetUp = true;
 }
 
 void MCCampaignClassic::WrapMission()
@@ -414,6 +415,69 @@ void MCCampaignClassic::OnHide()
     _Message.reset();
     PutCarryBack();
     LetGoColumns();
+}
+
+bool MCCampaignClassic::SetUpOnce() const
+{
+    return _IsSetUp && GlobalLog() != nullptr && GlobalLog()->BriefingTextPath == _Mission;
+}
+
+bool MCCampaignClassic::Holds() const
+{
+    return _Carry.has_value() || _Message.has_value() || _Slide.has_value() || _Purchase.Holds() || _MechBay.Holds();
+}
+
+MCCampaignClassic::MCHandover MCCampaignClassic::Leave()
+{
+    OnHide();
+    _Model.reset();
+    return {.Kind = KindShown(), .Unit = _BoxUnit.lock(), .Worked = _MechBay.PickedUnit(), .ToTeam = _TeamChat};
+}
+
+MCClassicInventory::MCTab MCCampaignClassic::KindShown() const
+{
+    return _Page == MCTab::MechBay ? _MechBay.ShownTab() : _Purchase.StoreTab();
+}
+
+void MCCampaignClassic::Resume(MCTab tab, const MCHandover& from)
+{
+    const bool changed = from.Kind != KindShown();
+
+    if (changed && GlobalLog() != nullptr)
+    {
+        GlobalLog()->CurrentInvTab = static_cast<int32_t>(from.Kind);
+    }
+
+    if (tab != _Page)
+    {
+        ShowPage(tab);
+    }
+    else if (tab == MCTab::Purchasing)
+    {
+        _Purchase.Resume(changed ? std::optional(from.Kind) : std::nullopt);
+    }
+    else if (tab == MCTab::MechBay)
+    {
+        _MechBay.Resume(changed ? std::optional(from.Kind) : std::nullopt);
+    }
+    else
+    {
+        MCDeploy::CountTons();
+    }
+
+    Take(from);
+    ListPagesPictures();
+}
+
+void MCCampaignClassic::Take(const MCHandover& from)
+{
+    _TeamChat = from.ToTeam;
+    _MechBay.PickUnit(from.Worked);
+
+    if (from.Unit != nullptr)
+    {
+        ShowBox(from.Unit);
+    }
 }
 
 void MCCampaignClassic::LetGoColumns()

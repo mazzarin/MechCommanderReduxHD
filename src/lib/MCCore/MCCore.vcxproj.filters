@@ -531,6 +531,9 @@
     <ClCompile Include="logistics\MCChooseMapWindow.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCChooserClassic.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCClassicInventory.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -1595,6 +1598,9 @@
     <ClCompile Include="terrain\MCVideoWindow.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
+    <ClCompile Include="ui\MCMenusStyle.cpp">
+      <Filter>ui</Filter>
+    </ClCompile>
     <ClCompile Include="ui\MCRmlArt.cpp">
       <Filter>ui</Filter>
     </ClCompile>
@@ -2189,6 +2195,9 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCChooseMapWindow.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCChooserClassic.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCClassicInventory.h">
@@ -3271,6 +3280,9 @@
     </ClInclude>
     <ClInclude Include="terrain\MCVideoWindow.h">
       <Filter>terrain</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\MCMenusStyle.h">
+      <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="ui\MCRmlArt.h">
       <Filter>ui</Filter>

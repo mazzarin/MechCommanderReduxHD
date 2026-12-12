@@ -102,6 +102,7 @@ void MCChooseCampaignModel::ReadRows(const std::optional<std::string>& kept)
 void MCChooseCampaignModel::ReadScenario()
 {
     _Scenario.clear();
+    _Place.reset();
 
     if (!Holds(_Campaigns, _PickedCampaign) || !Holds(_Rows, _PickedRow))
     {
@@ -123,6 +124,7 @@ void MCChooseCampaignModel::ReadScenario()
     }
 
     _Scenario = mission.Scenario;
+    _Place = std::pair(static_cast<int>(mission.Operation), static_cast<int>(mission.Mission));
 }
 
 std::string MCChooseCampaignModel::Logged(const MCCoopChoice& choice)

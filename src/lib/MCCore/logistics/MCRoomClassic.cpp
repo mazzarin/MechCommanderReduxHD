@@ -335,6 +335,21 @@ void MCRoomClassic::Said(const std::string& line) const
     MCRoomScreen::Say(line, _TeamChat);
 }
 
+void MCRoomClassic::Unbind()
+{
+    _Model.reset();
+    _Spinning.reset();
+    _ThumbHeld.reset();
+    _ChatScroll.Release(false);
+    _FocusedId.clear();
+}
+
+void MCRoomClassic::Take(bool optionsFront, bool teamChat)
+{
+    Set("c_options_front", _OptionsFront, optionsFront);
+    Set("c_team_chat", _TeamChat, teamChat);
+}
+
 void MCRoomClassic::OnShow()
 {
     // Release 12's room opened on its chat (MCSessionScreen::Activate).
@@ -827,6 +842,11 @@ MCRoomClassic::MCSeen MCRoomClassic::Seen() const
             .Ticker = _Ticker,
             .TeamChat = _TeamChat,
             .ChatOffset = _ChatScroll.Offset()};
+}
+
+size_t MCRoomClassic::PointsAt(std::string_view id)
+{
+    return static_cast<size_t>(std::ranges::find(PointsIds, id) - PointsIds.begin());
 }
 
 const char* MCRoomClassic::PointsId(size_t at)

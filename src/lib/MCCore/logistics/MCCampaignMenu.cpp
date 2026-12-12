@@ -13,7 +13,6 @@
 #include "logistics/MCMissionNames.h"
 #include "logistics/MCOperationVideo.h"
 #include "logistics/MCCampaignClassic.h"
-#include "iface/MCInterfaceTypes.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCSmuti.h"
 #include "logistics/MCUnitLimits.h"
@@ -31,6 +30,7 @@
 #include "network/MCMultiPlayer.h"
 #include "platform/MCInput.h"
 #include "sound/MCSoundSystem.h"
+#include "ui/MCMenusStyle.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlFlow.h"
@@ -44,6 +44,7 @@
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/Elements/ElementFormControlInput.h>
 #include <RmlUi/Core/EventListener.h>
 #include <RmlUi/Core/Input.h>
 #include <RmlUi/Core/SystemInterface.h>
@@ -375,19 +376,27 @@ private:
 namespace
 {
     /// <summary>
-    /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the campaign's document in the style INTERFACE STYLE picks:
-    /// release 12's pages (MCCampaignClassic), in single player, a match and a co-op campaign (SPEC-coop.md: every co-op
-    /// screen in both styles), else the remade ones.
+    /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the campaign's document in the menus' style: release 12's
+    /// pages (MCCampaignClassic), in single player, a match and a co-op campaign (SPEC-coop.md: every co-op screen in
+    /// both styles), else the remade ones.
     /// </summary>
-    const char* StyleDocument()
+    const char* DocumentNow()
     {
-        return InterfaceStyle() == MCInterfaceStyle::Classic ? MCCampaignClassic::Document : ScreenDocument;
+        return MCMenusStyle::Classic() ? MCCampaignClassic::Document : ScreenDocument;
     }
 }
 
+/// <summary>Port-only: what one style hands the other as the screen switches: the chat's line typed there too.</summary>
+struct MCCampaignScreen::MCStyleKept
+{
+    MCCampaignClassic::MCHandover From;
+    /// <summary>The chat's box, when it had the keys.</summary>
+    MCTyping Typing;
+};
+
 MCCampaignScreen::MCCampaignScreen()
 {
-    SetDocument(StyleDocument());
+    SetDocument(DocumentNow());
     _Logistics = std::make_unique<MCLogisticsTabs>(*this);
     Back = [this]
     {
@@ -497,7 +506,7 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
 
     if (DocumentPath() == MCCampaignClassic::Document)
     {
-        _Classic = std::make_unique<MCCampaignClassic>(*this);
+        _Classic = _ParkedClassic != nullptr ? std::move(_ParkedClassic) : std::make_unique<MCCampaignClassic>(*this);
         _Classic->Bind(model);
     }
 }
@@ -560,6 +569,15 @@ void MCCampaignScreen::OnLoaded(Rml::ElementDocument& document)
 
 void MCCampaignScreen::OnDestroy()
 {
+    LetGoDocument();
+    _Classic.reset();
+    _ParkedClassic.reset();
+    _Model.reset();
+    MCRmlScreen::OnDestroy();
+}
+
+void MCCampaignScreen::LetGoDocument()
+{
     if (const MCOptionalRef<Rml::ElementDocument> document = Document(); document.has_value() && _Events != nullptr)
     {
         for (const Rml::EventId event : ListenedEvents)
@@ -568,11 +586,134 @@ void MCCampaignScreen::OnDestroy()
         }
     }
 
+    _Events.reset();
     // The tabs (made with the screen, kept until its memory goes) let go of the model before it goes.
     _Logistics->Unbind();
-    _Classic.reset();
+}
+
+std::string MCCampaignScreen::StyleDocument() const
+{
+    return DocumentNow();
+}
+
+bool MCCampaignScreen::SwitchesStyle() const
+{
+    // Nothing held half done, nor (a co-op guest's) an order the host hasn't answered: its answer is the style's that
+    // asked.
+    return GlobalLog() != nullptr && !_WantedTab.has_value() && !_WantedKind.has_value() &&
+           !MCPlanningActions::Waiting() &&
+           (_Classic != nullptr ? !_Classic->Holds() : !_Carry.has_value() && !_Logistics->Holds());
+}
+
+void MCCampaignScreen::OnStyleLeft()
+{
+    _StyleKept = std::make_unique<MCStyleKept>();
+    _StyleKept->Typing = Typing();
+
+    if (_Classic != nullptr)
+    {
+        _StyleKept->From = _Classic->Leave();
+        const MCOptionalRef<Rml::Element> say = ElementById(MCCampaignMenu::ClassicSayId);
+
+        if (const auto* typed =
+                say.has_value() ? dynamic_cast<const Rml::ElementFormControlInput*>(&say->get()) : nullptr;
+            typed != nullptr)
+        {
+            _Say = typed->GetValue();
+        }
+
+        _StyleKept->Typing = TypingOr(std::move(_StyleKept->Typing), MCCampaignMenu::ClassicSayId, _Say);
+        _ParkedClassic = std::move(_Classic);
+    }
+    else
+    {
+        _StyleKept->From = {.Kind = static_cast<MCClassicInventory::MCTab>(_Logistics->Kind()),
+                            .Unit = _PickedUnit.lock(),
+                            .Worked = _Logistics->LabUnit(),
+                            .ToTeam = _ToTeam};
+        _StyleKept->Typing = TypingOr(std::move(_StyleKept->Typing), SayIds[0], _Say);
+        MCVideoMenu::Close();
+        MCVideoMenu::Unprepare();
+        _VideoDocked = false;
+        _KindWait = {};
+    }
+
+    _TabWait = {};
+    LetGoDocument();
     _Model.reset();
-    MCRmlScreen::OnDestroy();
+}
+
+void MCCampaignScreen::OnStyleTaken(bool shown)
+{
+    if (_StyleKept == nullptr || _Model == nullptr || GlobalLog() == nullptr)
+    {
+        return;
+    }
+
+    if (shown)
+    {
+        TakeTyped();
+        ReadLaterPictures();
+        return;
+    }
+
+    const MCCampaignClassic::MCHandover& from = _StyleKept->From;
+    const MCTab tab = Tab();
+    _Chat.Forget();
+
+    if (_Classic != nullptr)
+    {
+        // The first time here in this mission: set up as it opens, on the tab MODERN shows.
+        if (_Classic->SetUpOnce())
+        {
+            _Classic->Resume(tab, from);
+        }
+        else
+        {
+            GlobalLog()->CurrentInvTab = static_cast<int32_t>(from.Kind);
+            _Classic->SetUp(tab);
+            _Classic->Take(from);
+        }
+
+        _Classic->Show(*_Model);
+        Changed();
+        return;
+    }
+
+    _PickedUnit = from.Unit;
+    MCDeploy::CountTons();
+    _Logistics->Take(static_cast<MCLogisticsTabs::MCKind>(from.Kind), from.Worked);
+    FillRemade(from.ToTeam);
+}
+
+void MCCampaignScreen::TakeTyped()
+{
+    if (_Classic == nullptr)
+    {
+        // The chat's places share the line; the one that shows takes the keys.
+        if (_StyleKept->Typing.Id == MCCampaignMenu::ClassicSayId)
+        {
+            for (const char* id : SayIds)
+            {
+                TakeTyping(id, _StyleKept->Typing);
+            }
+        }
+
+        return;
+    }
+
+    const MCOptionalRef<Rml::Element> say = ElementById(MCCampaignMenu::ClassicSayId);
+
+    if (auto* box = say.has_value() ? dynamic_cast<Rml::ElementFormControlInput*>(&say->get()) : nullptr;
+        box != nullptr)
+    {
+        box->SetValue(_Say);
+    }
+
+    if (std::ranges::find(SayIds, _StyleKept->Typing.Id) != SayIds.end())
+    {
+        TakeTyping(MCCampaignMenu::ClassicSayId, _StyleKept->Typing);
+    }
 }
 
 void MCCampaignScreen::OnShow()
@@ -646,6 +787,7 @@ MCOptionalRef<Rml::Element> MCCampaignScreen::FirstFocus(Rml::ElementDocument& d
 
 void MCCampaignScreen::SetUp(MCTab tab)
 {
+    _ParkedClassic.reset();
     _Carry.reset();
     _WhyCard.reset();
     _WantedTab.reset();
@@ -671,11 +813,17 @@ void MCCampaignScreen::SetUp(MCTab tab)
         return;
     }
 
+    _PickedUnit.reset();
+    FillRemade(true);
+}
+
+void MCCampaignScreen::FillRemade(bool toTeam)
+{
+    const MCTab tab = Tab();
     ReadBriefing();
     FillBar();
     FillPlayers();
-    ChooseWhoReads(true);
-    _PickedUnit.reset();
+    ChooseWhoReads(toTeam);
     FillCards();
     FillWeight();
     _ShownOn = SegmentsOf(Weighed().Base);
@@ -2475,7 +2623,7 @@ namespace
     void CloseOtherStyle()
     {
         if (const std::shared_ptr<MCCampaignScreen> made = TheScreen().Lock();
-            made != nullptr && !made->Shown() && made->DocumentPath() != StyleDocument())
+            made != nullptr && !made->Shown() && made->DocumentPath() != DocumentNow())
         {
             made->Close();
         }

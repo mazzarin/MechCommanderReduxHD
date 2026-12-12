@@ -2,7 +2,6 @@
 #include "main/MCTelemetry.h"
 #include "logistics/MCRoomScreen.h"
 #include "gui/MCScreenFlow.h"
-#include "iface/MCInterfaceTypes.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCChatView.h"
@@ -24,6 +23,7 @@
 #include "network/MCMcoSeats.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCRemove.h"
+#include "ui/MCMenusStyle.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlFlow.h"
@@ -205,15 +205,109 @@ namespace
     /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the room's document: release 12's (MCRoomClassic)
     /// under CLASSIC, the remade one under MODERN.
     /// </summary>
-    const char* StyleDocument()
+    const char* DocumentNow()
     {
-        return InterfaceStyle() == MCInterfaceStyle::Classic ? MCRoomClassic::Document : RoomDocument;
+        return MCMenusStyle::Classic() ? MCRoomClassic::Document : RoomDocument;
     }
+}
+
+std::string MCRoomScreen::StyleDocument() const
+{
+    return DocumentNow();
+}
+
+void MCRoomScreen::OnStyleLeft()
+{
+    const auto* say = dynamic_cast<const Rml::ElementFormControlInput*>(_SayBox.get());
+    Rml::Element* to = _ToSwitch.get();
+    _StyleKept = {.Typed = say != nullptr ? say->GetValue() : Rml::String(),
+                  .Typing = Typing(),
+                  .ToTeam = _Classic != nullptr ? _Classic->Seen().TeamChat
+                                                : to != nullptr && MCRmlKit::Choice(*to) == TeamChoice,
+                  .Options = _Classic != nullptr ? _Classic->Seen().OptionsFront : MatchOptionsWindowShown()};
+    _StyleKept.Typing = TypingOr(std::move(_StyleKept.Typing), SayId, _StyleKept.Typed);
+
+    if (const size_t at = MCRoomClassic::PointsAt(_StyleKept.Typing.Id); at < PointsIds.size())
+    {
+        _StyleKept.Typing.Id = PointsIds[at];
+    }
+
+    _Dragged.reset();
+    _PointsJustFocused.reset();
+
+    if (_Classic != nullptr)
+    {
+        _Classic->Unbind();
+        _ParkedClassic = std::move(_Classic);
+    }
+    else if (MatchOptionsWindowShown())
+    {
+        // CLASSIC's is a tab of the room's.
+        MatchOptionsWindow()->Hide();
+    }
+
+    _Model.reset();
+    _TechBoxes = {};
+    _PointsBoxes = {};
+    _ToSwitch = {};
+    _SayBox = {};
+}
+
+void MCRoomScreen::OnStyleTaken(bool shown)
+{
+    if (shown)
+    {
+        // CLASSIC's points boxes have ids of their own.
+        const auto points = std::ranges::find(PointsIds, _StyleKept.Typing.Id);
+        const bool classicPoints = _Classic != nullptr && points != PointsIds.end();
+        TakeTyping(classicPoints ? MCRoomClassic::PointsId(static_cast<size_t>(points - PointsIds.begin()))
+                                 : _StyleKept.Typing.Id,
+                   _StyleKept.Typing);
+
+        if (_Classic == nullptr && _StyleKept.Options)
+        {
+            ShowMatchOptionsWindow();
+        }
+
+        return;
+    }
+
+    if (auto* say = dynamic_cast<Rml::ElementFormControlInput*>(_SayBox.get()); say != nullptr)
+    {
+        say->SetValue(_StyleKept.Typed);
+    }
+
+    if (Rml::Element* to = _ToSwitch.get(); to != nullptr)
+    {
+        MCRmlKit::SetChoice(*to, _StyleKept.ToTeam ? TeamChoice : AllChoice);
+    }
+
+    if (_Classic != nullptr)
+    {
+        _Classic->Take(_StyleKept.Options, _StyleKept.ToTeam);
+    }
+
+    // The room's model goes with logistics.
+    if (GlobalLog() == nullptr || _Model == nullptr)
+    {
+        return;
+    }
+
+    _Chat.Forget();
+    ShowRoom();
+    ShowControls();
+
+    if (_Classic != nullptr)
+    {
+        _Classic->Show(*_Model, ClassicFoot());
+    }
+
+    _Model->Changed();
 }
 
 MCRoomScreen::MCRoomScreen()
 {
-    SetDocument(StyleDocument());
+    SetDocument(DocumentNow());
     Keys = {{std::string(EnterKey), std::string(SayWord)}, {std::string(EscapeKey), std::string(LeaveWord)}};
     Back = [] { MCScreenFlow::Back(); };
 }
@@ -278,7 +372,7 @@ void MCRoomScreen::MakeModels(Rml::Context& context)
 
     if (DocumentPath() == MCRoomClassic::Document)
     {
-        _Classic = std::make_unique<MCRoomClassic>(*this);
+        _Classic = _ParkedClassic != nullptr ? std::move(_ParkedClassic) : std::make_unique<MCRoomClassic>(*this);
         _Classic->Bind(model);
     }
 
@@ -447,6 +541,7 @@ void MCRoomScreen::OnShow()
     MCTelemetry::OpeningScreenShown();
     MCRmlDialogs::SetPlace(Room().Name());
     _Dragged.reset();
+    _ParkedClassic.reset();
     _Chat.Forget();
 
     // The WIP 16 review: a line kept unsent (across UPDATE) keeps its TEAM too, while the player can still team-chat
@@ -497,6 +592,7 @@ void MCRoomScreen::OnDestroy()
     }
 
     _Classic.reset();
+    _ParkedClassic.reset();
     _Model.reset();
     MCRmlScreen::OnDestroy();
 }
@@ -1342,7 +1438,7 @@ void ShowRoomScreen()
     // Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the room in the style INTERFACE STYLE picks as it opens; one
     // made in the other style is made again.
     if (const std::shared_ptr<MCRoomScreen> made = Made().Lock();
-        made != nullptr && !made->Shown() && made->DocumentPath() != StyleDocument())
+        made != nullptr && !made->Shown() && made->DocumentPath() != DocumentNow())
     {
         made->Close();
     }

@@ -29,3 +29,7 @@ classic-stage { display: block; position: absolute; left: 0; top: 0; width: var(
 input.box { position: absolute; display: block; background-color: transparent; border-width: 0; padding: 0; margin: 0; white-space: pre; caret-color: rgba(0, 0, 0, 0); }
 /* A box that only takes the keys: its words drawn as release 12 broke them, apart from it. */
 input.keys { color: rgba(0, 0, 0, 0); }
+
+/* Port-only: MODERN, on the bar beside RP and the clock (ui/MCMenusStyle.h). */
+#style-button { right: var(--k-style-right)px; top: var(--k-style-top)px; width: var(--k-style-width)px; height: var(--k-style-height)px; decorator: image(../art/style_modern.png); }
+#style-button:active { decorator: image(../art/style_modern_held.png); }

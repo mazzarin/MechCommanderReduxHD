@@ -51,6 +51,32 @@ public:
     /// <summary>A page shown: release 12's SetUpBriefingScreen, SetUpPurchaseScreen or SetUpRepairScreen.</summary>
     void ShowPage(MCCampaignScreen::MCTab tab);
     void OnHide();
+
+    /// <summary>
+    /// Port-only (SPEC-menus.md's INTERFACE STYLE): what one style hands the other, beside what logistics holds: the kind of
+    /// goods shown, READY AREA's picked unit, the 'MECH BAY's, and whether the chat's lines go to the team.
+    /// </summary>
+    struct MCHandover
+    {
+        MCClassicInventory::MCTab Kind = MCClassicInventory::MCTab::Mechs;
+        std::shared_ptr<MCLogPart> Unit;
+        std::shared_ptr<MCLogPart> Worked;
+        bool ToTeam = false;
+    };
+
+    /// <summary>Port-only: whether something is held half done: a carry, a deal, a knob, a message, a slide.</summary>
+    bool Holds() const;
+    /// <summary>Port-only: whether the pages are set up for the mission logistics has now.</summary>
+    bool SetUpOnce() const;
+    /// <summary>Port-only: CLASSIC left for MODERN: what it hands over, the video stopped, its model let go.</summary>
+    MCHandover Leave();
+    /// <summary>
+    /// Port-only: back from MODERN on <paramref name="tab"/> (<see cref="Bind"/> done): the page where it was left, its
+    /// lists as scrolled, or another shown; what MODERN changed taken.
+    /// </summary>
+    void Resume(MCCampaignScreen::MCTab tab, const MCHandover& from);
+    /// <summary>Port-only: what MODERN hands over but its kind (the first time: after <see cref="SetUp"/>).</summary>
+    void Take(const MCHandover& from);
     /// <summary>
     /// Escape: a message closed, a yes-or-no question's CANCEL (OB-074, fixed; the refit question's too), PURCHASING's
     /// dialog's CANCEL, the operation's video stopped while it plays (release 12's); whether it did anything.
@@ -72,6 +98,7 @@ public:
     bool Sliding() const { return _Slide.has_value(); }
     /// <summary>The 'MECH BAY's page: a test's look.</summary>
     const MCMechBayClassic& MechBay() const { return _MechBay; }
+    const MCPurchaseClassic& Purchase() const { return _Purchase; }
     /// <summary>How much wider than 640 the stage is as last shown (a window wider than 4:3).</summary>
     int Extra() const override { return _Extra; }
     int LeftExtra() const override;
@@ -226,6 +253,8 @@ private:
     MCRmlClassic::MCView OperationView() const;
     /// <summary>READY AREA's tiles across: release 12's three, more as the pane is wider.</summary>
     int ReadyColumnCount() const;
+    /// <summary>Port-only: the kind of goods the page shows, or (BRIEFING) PURCHASING last did.</summary>
+    MCClassicInventory::MCTab KindShown() const;
     void BriefingSetUp();
     /// <summary>A unit carried in BRIEFING put back where it was lifted from (MCDeploy::Unlift), the carry ended.</summary>
     void PutCarryBack();
@@ -290,6 +319,7 @@ private:
     MCOptionalRef<MCRmlModel> _Model;
     MCCampaignScreen::MCTab _Page = MCCampaignScreen::MCTab::Briefing;
     int _PageShown = 0;
+    bool _IsSetUp = false;
     /// <summary>
     /// Port-only: how much wider than 640 the stage is (each page fills a window wider than 4:3, its left column taking
     /// the width, the rest moved right).

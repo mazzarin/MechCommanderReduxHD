@@ -1,0 +1,33 @@
+/* Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): release 12's LOAD MAP screen (its data/art/loadscreen.fit), worn
+   by CHOOSE MAP and CHOOSE CAMPAIGN: what logistics/MCChooserClassic doesn't paint. */
+
+/* The main menu's painting past the 1998 screen's sides (art/main_menu.png: its middle 640 are 1998's). */
+#painting { left: 0px; top: 0px; width: 100%; height: 100%; decorator: image(../art/main_menu.png cover center center); }
+
+/* LOAD, DELETE and CANCEL, as the art has them: lit, pressed in, off. */
+.load-button { width: var(--k-load-button-width)px; height: var(--k-load-button-height)px; }
+.load { left: var(--k-load-left)px; top: var(--k-load-foot-top)px; decorator: image(art:mm_bh02); }
+.load:active { decorator: image(art:mm_bg02); }
+.load.off, .load.off:active { decorator: image(art:mm_bn02); }
+#delete { left: var(--k-load-delete-left)px; top: var(--k-load-foot-top)px; decorator: image(art:mm_bn01); }
+#cancel { left: var(--k-load-left)px; top: var(--k-load-cancel-top)px; decorator: image(art:mm_bh00); }
+#cancel:active { decorator: image(art:mm_bg00); }
+
+/* The list's place, for the mouse; its lines are painted. */
+#list-pane { left: var(--k-load-pane-left)px; top: var(--k-load-pane-top)px; width: var(--k-load-pane-width)px; height: var(--k-load-pane-height)px; drag: drag; }
+
+/* Port-only: the one picked, in the art's empty window at the left: its name, and the list's
+   black well with its picture, what it is and its words. */
+#pick-title { left: var(--k-load-title-left)px; top: var(--k-load-title-top)px; width: var(--k-load-well-width)px; height: var(--k-load-title-height)px; text-transform: uppercase; }
+#pick-well { left: var(--k-load-well-left)px; top: var(--k-load-well-top)px; width: var(--k-load-well-width)px; height: var(--k-load-well-height)px; box-sizing: border-box; border: var(--k-add-line)px var(--k-opt-outline); background-color: var(--k-black); font-family: mc-white; font-size: var(--k-letters-8)px; line-height: var(--k-load-line)px; }
+.pick-picture { left: var(--k-load-pad)px; top: var(--k-load-pad)px; width: var(--k-load-picture)px; height: var(--k-load-picture)px; }
+.pick-facts { left: var(--k-load-facts-left)px; top: var(--k-load-pad)px; right: var(--k-load-pad)px; height: var(--k-load-picture)px; overflow: hidden; clip: always; }
+.pick-facts .by, .pick-words .label { font-family: mc-blue; }
+.pick-facts div { display: block; margin-bottom: var(--k-load-pad)px; }
+.pick-words { left: var(--k-load-pad)px; top: var(--k-load-words-top)px; right: var(--k-add-line)px; bottom: var(--k-add-line)px; overflow-y: auto; overflow-x: hidden; }
+.pick-words .para, .pick-words .label { display: block; margin-right: var(--k-load-pad)px; margin-bottom: var(--k-add-gap-wide)px; }
+.pick-words .rule { display: block; height: var(--k-add-line)px; margin: var(--k-add-gap-wide)px var(--k-load-pad)px var(--k-add-gap-wide)px 0px; background-color: var(--k-opt-outline); }
+.pick-words scrollbarvertical { width: var(--k-add-orders-bar)px; }
+.pick-words scrollbarvertical slidertrack { width: var(--k-add-orders-bar)px; background-color: var(--k-opt-track); }
+.pick-words scrollbarvertical sliderbar { width: var(--k-add-orders-bar)px; min-height: var(--k-add-orders-thumb)px; background-color: var(--k-opt-thumb); }
+.pick-words scrollbarvertical sliderarrowdec, .pick-words scrollbarvertical sliderarrowinc { width: 0px; height: 0px; }
