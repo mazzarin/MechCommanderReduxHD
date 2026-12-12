@@ -2773,7 +2773,8 @@ TEST_CASE_ISOLATED("game: with HDStops a walking or running mech's legs keep the
     constexpr float Metres = 300.0f;
     constexpr float UnmeasuredMetres = 100.0f;
     constexpr uint32_t RunParam = 1;
-    constexpr float PaceTolerance = 0.01f;
+    // The slopes on the way change the original's own pace by 2 or 3 in a hundred; pacing by the ground made it 20 or more.
+    constexpr float PaceTolerance = 0.05f;
     // The least a 1998 stride's planted foot slides, a share of the ground (every tree's 14% or more): with room.
     constexpr float LeastSlide = 0.1f;
     constexpr float TurnWay = 180.0f;
@@ -2808,6 +2809,7 @@ TEST_CASE_ISOLATED("game: with HDStops a walking or running mech's legs keep the
             float metres = 0.0f;
             float frames = 0.0f;
             int32_t steady = 0;
+            int32_t drawnApart = 0;
             std::optional<float> lastLegs;
             int32_t still = 0;
 
@@ -2832,6 +2834,7 @@ TEST_CASE_ISOLATED("game: with HDStops a walking or running mech's legs keep the
                     frames += step;
                     metres += moved;
                     ++steady;
+                    drawnApart += drawnOn ? 1 : 0;
                 }
 
                 lastLegs = striding ? std::optional(legs) : std::nullopt;
@@ -2846,6 +2849,8 @@ TEST_CASE_ISOLATED("game: with HDStops a walking or running mech's legs keep the
             std::cout << std::format("  {}, HDStops {}: {:.1f} frames over {:.1f} metres, {:.1f} at the gesture's own "
                                      "rate, {:.3f} of the art's pace\n",
                                      run ? "running" : "walking", stops, frames, metres, own, paced);
+            // Walking on, the mech's own frames are what's drawn.
+            CHECK_EQ(drawnApart, 0);
             CHECK(std::fabs(frames / own - 1.0f) < PaceTolerance);
             CHECK(paced < 1.0f - LeastSlide);
             CHECK(!actor->DrawnStride.has_value());
