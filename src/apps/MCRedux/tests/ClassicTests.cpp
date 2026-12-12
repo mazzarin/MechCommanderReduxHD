@@ -66,7 +66,8 @@ namespace
     /// <summary>The CLASSIC match's test's host address, its mission, and the teams its players are put on.</summary>
     constexpr std::string_view ClassicMatchAddress = "127.0.0.1:29127";
     /// <summary>The CLASSIC co-op planning's test's host address, its room's game, players and campaign mission.</summary>
-    constexpr std::string_view ClassicCoopAddress = "127.0.0.1:29413";
+    constexpr std::string_view ClassicPickAddress = "127.0.0.1:29413";
+    constexpr std::string_view ClassicCarryAddress = "127.0.0.1:29415";
     constexpr std::string_view ClassicCoopGame = "Classic campaign";
     constexpr int32_t ClassicCoopPlayers = 2;
     constexpr int32_t ClassicCoopMission = 5;
@@ -988,16 +989,17 @@ namespace
     /// <summary>
     /// A lone co-op host's planning under CLASSIC (its kept campaign's room, BEGIN PLANNING), a part taken out of the
     /// force's first 'Mech to the spares (sent and its seat read back at once, as another seat's change reads it), then the
-    /// 'MECH BAY shown: the page picks the force's first 'Mech as it shows. Hands the session.
+    /// 'MECH BAY shown: the page picks the force's first 'Mech as it shows. Hands the session. The host's at
+    /// <paramref name="address"/>, each test's its own: the suite runs them at once.
     /// </summary>
-    MCCoopSession& CoopHostOnClassicMechBay(std::optional<MCTestGame::PinnedSaves>& saves)
+    MCCoopSession& CoopHostOnClassicMechBay(std::optional<MCTestGame::PinnedSaves>& saves, std::string_view address)
     {
         MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
         REQUIRE(MCTestGame::StartLogistics([&saves] { saves.emplace(); }));
         const std::string kept =
             MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, ClassicCoopSeats, ClassicCoopMission);
         MCTestGuest::OpenLan();
-        MCTestGuest::HostFromLan(ClassicCoopAddress, ClassicCoopSeats[0], ClassicCoopGame, ClassicCoopPlayers);
+        MCTestGuest::HostFromLan(address, ClassicCoopSeats[0], ClassicCoopGame, ClassicCoopPlayers);
         REQUIRE(SettleUntil(MCTestGuest::InRoom));
         REQUIRE(MCCoopSession::HostInRoom(MCSaves::StartFileOf(MCSaves::MCCampaign::Original), kept));
         REQUIRE(RoomScreenShown());
@@ -1037,7 +1039,7 @@ TEST_CASE_ISOLATED("game: a co-op host's CLASSIC 'MECH BAY keeps its pick when t
 
     const MCTestGame::KeepPrefs keptPrefs;
     std::optional<MCTestGame::PinnedSaves> saves;
-    CoopHostOnClassicMechBay(saves);
+    CoopHostOnClassicMechBay(saves, ClassicPickAddress);
     const MCOptionalRef<MCCampaignClassic> classic = MCCampaignMenu::Screen()->get().Classic();
     REQUIRE(classic.has_value());
     CHECK(classic->get().MechBay().PickedMech() == GlobalLog()->ForceMechList->Mechs.front());
@@ -1058,7 +1060,7 @@ TEST_CASE_ISOLATED("game: a co-op host's spare carried on CLASSIC's 'MECH BAY is
 
     const MCTestGame::KeepPrefs keptPrefs;
     std::optional<MCTestGame::PinnedSaves> saves;
-    MCCoopSession& session = CoopHostOnClassicMechBay(saves);
+    MCCoopSession& session = CoopHostOnClassicMechBay(saves, ClassicCarryAddress);
     const std::optional<size_t> own = session.OwnSeatIn;
     REQUIRE(own.has_value());
     const auto settle = [] { SettleSlid(); };
