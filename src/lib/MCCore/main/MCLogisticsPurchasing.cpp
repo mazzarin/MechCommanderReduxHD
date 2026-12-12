@@ -419,7 +419,7 @@ auto MCLogistics::SetUpMPPurchasing(std::string_view purchaseFile, std::string_v
     ReadPurchaseVehicles(purchasing, header.NumVehicles, *PurVehicleList, true);
     ReadPurchaseComponents(purchasing, header.NumComponents, *PurchaseComponents, MatchComponentError);
 
-    // Port-only (Redux HD): Mix tech's other side: no 'Mech is on both lists, and a component on both is sold once.
+    // Port-only (Redux HD): All tech's other side: no 'Mech is on both lists, and a component on both is sold once.
     if (!fileToo.empty())
     {
         MCFitIniFile too;

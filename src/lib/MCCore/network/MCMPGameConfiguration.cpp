@@ -559,11 +559,11 @@ void MPBeginConfiguredMatch()
         match.Team2TechBase = GameConfiguration.Team2TechBase.value_or(match.Team2TechBase);
     }
 
-    // Port-only (Redux HD): a team on Mix needs every game to know it (MCMatchFeature::MixTech).
-    if ((match.Team1TechBase == MCTechBase::Mix || match.Team2TechBase == MCTechBase::Mix) &&
-        !game->PlayersLacking(MCMatchFeature::MixTech).empty())
+    // Port-only (Redux HD): a team on All needs every game to know it (MCMatchFeature::AllTech).
+    if ((match.Team1TechBase == MCTechBase::All || match.Team2TechBase == MCTechBase::All) &&
+        !game->PlayersLacking(MCMatchFeature::AllTech).empty())
     {
-        GiveUp("a player's game doesn't have Mix tech");
+        GiveUp("a player's game doesn't have All tech");
         return;
     }
 

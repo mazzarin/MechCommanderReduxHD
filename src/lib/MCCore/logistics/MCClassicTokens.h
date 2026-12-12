@@ -1282,12 +1282,12 @@ namespace MCClassicTokens
 
         /// <summary>
         /// The tech base toggles (39 x 14 in one row of the teams' columns): their top, size and lefts, IS then CLAN of each
-        /// team. Port-only (Redux HD): MIX before them, a pixel over IS as IS is over CLAN.
+        /// team. Port-only (Redux HD): ALL before them, a pixel over IS as IS is over CLAN.
         /// </summary>
         inline constexpr int32_t TechTop = 268;
         inline constexpr int32_t TechWidth = 39;
         inline constexpr int32_t TechHeight = 14;
-        inline constexpr std::array<int32_t, 2> TechMixLeft = {301, 495};
+        inline constexpr std::array<int32_t, 2> TechAllLeft = {301, 495};
         inline constexpr std::array<int32_t, 2> TechIsLeft = {339, 533};
         inline constexpr std::array<int32_t, 2> TechClanLeft = {377, 571};
 
@@ -1481,8 +1481,8 @@ namespace MCClassicTokens
         MCCssToken{"--k-room-tech-top", Room::TechTop},
         MCCssToken{"--k-room-tech-width", Room::TechWidth},
         MCCssToken{"--k-room-tech-height", Room::TechHeight},
-        MCCssToken{"--k-room-tech1-mix-left", Room::TechMixLeft[0]},
-        MCCssToken{"--k-room-tech2-mix-left", Room::TechMixLeft[1]},
+        MCCssToken{"--k-room-tech1-all-left", Room::TechAllLeft[0]},
+        MCCssToken{"--k-room-tech2-all-left", Room::TechAllLeft[1]},
         MCCssToken{"--k-room-tech1-is-left", Room::TechIsLeft[0]},
         MCCssToken{"--k-room-tech1-clan-left", Room::TechClanLeft[0]},
         MCCssToken{"--k-room-tech2-is-left", Room::TechIsLeft[1]},

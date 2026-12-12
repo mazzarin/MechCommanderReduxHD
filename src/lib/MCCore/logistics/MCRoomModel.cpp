@@ -140,7 +140,7 @@ namespace
     /// what it needs (a later build's map).
     /// </summary>
     constexpr std::string_view UpgradeForMapFormat = "Tell {} to upgrade for this map's {}.";
-    constexpr std::string_view UpgradeForMixFormat = "Tell {} to upgrade for Mix tech.";
+    constexpr std::string_view UpgradeForAllFormat = "Tell {} to upgrade for tech base All.";
     constexpr std::string_view UpdateForMapLine = "Update your game to play this map.";
 
     /// <summary>
@@ -512,7 +512,7 @@ auto MCRoomModel::TechBase(int8_t team) const -> int8_t
 
 auto MCRoomModel::TechNeeds() const -> uint32_t
 {
-    return Team1TechBase == Mix || Team2TechBase == Mix ? MCMatchFeature::MixTech : 0;
+    return Team1TechBase == All || Team2TechBase == All ? MCMatchFeature::AllTech : 0;
 }
 
 auto MCRoomModel::HasMission() const -> bool
@@ -2496,9 +2496,9 @@ auto MCRoomModel::MapHeldLine() const -> std::string
         missing |= needed & ~game->FeaturesOf(id);
     }
 
-    if (missing == MCMatchFeature::MixTech)
+    if (missing == MCMatchFeature::AllTech)
     {
-        return std::format(UpgradeForMixFormat, names);
+        return std::format(UpgradeForAllFormat, names);
     }
 
     std::string shown = MCFeaturesShown(missing);
@@ -2537,7 +2537,7 @@ auto MCRoomModel::PickTechBase(int8_t team, int8_t techBase) -> void
     if (MultiPlayer()->IsHost != 0)
     {
         SendTwoLongs(GuaranteedHeader(MCMPMessageType::TechbaseChange), team, techBase);
-        // Port-only (Redux HD): Mix holds the start while a game in the room doesn't know it (TechNeeds).
+        // Port-only (Redux HD): All holds the start while a game in the room doesn't know it (TechNeeds).
         CheckGoodToGo();
     }
 }

@@ -18,19 +18,19 @@ enum class MCWeatherKind : uint8_t;
 enum class MCTimeOfDay : uint8_t;
 
 /// <summary>
-/// A team's tech base, as the room's messages number it: what its players' shop sells. Mix is port-only (Redux HD;
-/// MCMatchFeature::MixTech): both sides' 'Mechs and components.
+/// A team's tech base, as the room's messages number it: what its players' shop sells. All is port-only (Redux HD;
+/// MCMatchFeature::AllTech): both sides' 'Mechs and components.
 /// </summary>
 namespace MCTechBase
 {
     inline constexpr int8_t InnerSphere = 1;
     inline constexpr int8_t Clan = -1;
-    inline constexpr int8_t Mix = 0;
+    inline constexpr int8_t All = 0;
 
     /// <summary>Whether <paramref name="techBase"/> is one of the three.</summary>
     constexpr bool Is(int32_t techBase)
     {
-        return techBase == InnerSphere || techBase == Clan || techBase == Mix;
+        return techBase == InnerSphere || techBase == Clan || techBase == All;
     }
 } // namespace MCTechBase
 

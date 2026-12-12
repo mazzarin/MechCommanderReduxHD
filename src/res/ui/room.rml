@@ -68,7 +68,7 @@
                     <div class="team" data-if="!coop">
                         <div class="team-head">
                             <div class="team-name">Team 1</div><div class="grow"></div>
-                            <div class="switch small" id="tech1" data-if="hosting" data-class-off="!can_forces" data-hint="Tech base"><div>Mix</div><div>IS</div><div>Clan</div></div>
+                            <div class="switch small" id="tech1" data-if="hosting" data-class-off="!can_forces" data-hint="Tech base"><div>All</div><div>IS</div><div>Clan</div></div>
                             <div class="rp-label" data-if="hosting">RP</div>
                             <input type="text" class="field small rp-box" id="points1" data-if="hosting" data-class-off="!can_forces" data-attrif-disabled="!can_forces" maxlength="9"/>
                             <div class="team-what" data-if="!hosting">{{tech1_name}}</div>
@@ -92,7 +92,7 @@
                     <div class="team" data-if="!coop">
                         <div class="team-head">
                             <div class="team-name">Team 2</div><div class="grow"></div>
-                            <div class="switch small" id="tech2" data-if="hosting" data-class-off="!can_forces" data-hint="Tech base"><div>Mix</div><div>IS</div><div>Clan</div></div>
+                            <div class="switch small" id="tech2" data-if="hosting" data-class-off="!can_forces" data-hint="Tech base"><div>All</div><div>IS</div><div>Clan</div></div>
                             <div class="rp-label" data-if="hosting">RP</div>
                             <input type="text" class="field small rp-box" id="points2" data-if="hosting" data-class-off="!can_forces" data-attrif-disabled="!can_forces" maxlength="9"/>
                             <div class="team-what" data-if="!hosting">{{tech2_name}}</div>

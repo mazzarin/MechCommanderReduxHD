@@ -83,10 +83,10 @@ public:
     /// <summary>The tech bases, as the original kept them.</summary>
     static constexpr int8_t InnerSphere = MCTechBase::InnerSphere;
     static constexpr int8_t Clan = MCTechBase::Clan;
-    /// <summary>Port-only (Redux HD): both sides' 'Mechs and components (MCMatchFeature::MixTech).</summary>
-    static constexpr int8_t Mix = MCTechBase::Mix;
+    /// <summary>Port-only (Redux HD): both sides' 'Mechs and components (MCMatchFeature::AllTech).</summary>
+    static constexpr int8_t All = MCTechBase::All;
 
-    /// <summary>Team 1's tech base (<see cref="InnerSphere"/>, <see cref="Clan"/> or <see cref="Mix"/>).</summary>
+    /// <summary>Team 1's tech base (<see cref="InnerSphere"/>, <see cref="Clan"/> or <see cref="All"/>).</summary>
     int8_t Team1TechBase = InnerSphere;
     /// <summary>Team 2's tech base.</summary>
     int8_t Team2TechBase = Clan;
@@ -320,7 +320,7 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD): what the teams' tech bases need of every game in the room, as its map's needs
-    /// (MCMultiPlayer::RoomNeeds): MCMatchFeature::MixTech with a team on Mix.
+    /// (MCMultiPlayer::RoomNeeds): MCMatchFeature::AllTech with a team on All.
     /// </summary>
     uint32_t TechNeeds() const;
     /// <summary>
