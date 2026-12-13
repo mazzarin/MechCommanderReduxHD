@@ -5,9 +5,12 @@
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "gui/MCGuiChatWindow.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCChatView.h"
 #include "logistics/MCChooseCampaignWindow.h"
 #include "logistics/MCChooseMapWindow.h"
+#include "logistics/MCClassicMatch.h"
 #include "logistics/MCClassicTokens.h"
 #include "logistics/MCCoopRoomView.h"
 #include "logistics/MCCoopSession.h"
@@ -17,6 +20,7 @@
 #include "logistics/MCRoomClassic.h"
 #include "logistics/MCRoomScreen.h"
 #include "main/MCGamePaths.h"
+#include "main/MCGameStrings.h"
 #include "main/MCLogistics.h"
 #include "main/MCPrefs.h"
 #include "main/MCSystemConfig.h"
@@ -43,6 +47,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 
 // Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the room in its two skins, the remade one and 0.7.3's
 // (logistics/MCRoomClassic), over the one room they share (logistics/MCRoomScreen): the same actions by the mouse and
@@ -69,6 +74,7 @@ namespace
     constexpr std::string_view SwitchAddress = "127.0.0.1:29137";
     constexpr std::string_view MapsAddress = "127.0.0.1:29138";
     constexpr std::string_view HandoverAddress = "127.0.0.1:29490";
+    constexpr std::string_view NoticesAddress = "127.0.0.1:29701";
     constexpr int32_t Players = 6;
     constexpr int32_t CampaignPlayers = 3;
     constexpr float Frame = 1.0f / 15.0f;
@@ -1496,4 +1502,85 @@ TEST_CASE_ISOLATED("tool: --classic-room-shots shoots a guest's CLASSIC room at 
     ShootAtEachShape("9 match guest");
     Click(OptionsTab());
     ShootAtEachShape("10 match options guest");
+}
+
+namespace
+{
+    /// <summary>BRIEFING's "%s has entered the mission." and the buffer it is cut to (MCDeploy's ReadyString).</summary>
+    constexpr uint32_t EnteredString = 0x379;
+    constexpr int EnteredLength = 199;
+    /// <summary>A chat history wide enough for each of the notices test's lines on one row.</summary>
+    constexpr int32_t WideHistory = 600;
+
+    /// <summary>The rows CLASSIC's chat history draws <paramref name="chat"/> in (each its runs' words), top first.</summary>
+    std::vector<std::string> ClassicRows(const MCLogChat& chat)
+    {
+        std::map<int32_t, std::vector<std::pair<int32_t, std::string>>> rows;
+
+        for (const MCClassicMatch::MCHistoryRun& piece : MCClassicMatch::HistoryRuns(chat, WideHistory, 0))
+        {
+            rows[piece.Run.Y].emplace_back(piece.Run.X, piece.Run.Text);
+        }
+
+        std::vector<std::string> shown;
+
+        for (auto& [y, runs] : rows)
+        {
+            std::ranges::sort(runs);
+            std::string row;
+
+            for (const auto& [x, text] : runs)
+            {
+                row += text;
+            }
+
+            shown.push_back(row);
+        }
+
+        return shown;
+    }
+}
+
+/// <summary>
+/// Port-only (the 0.8.6 trial's playtest: "error in these system strings"): the game's notices a game sends as its
+/// player's line show in CLASSIC's chat as the game's own lines do, as MODERN's chat shows them: "Guest has left the
+/// game.", the new server's "Commander is now the server." with its name the sentence's subject, BRIEFING's "%s has
+/// entered the mission." (1998's, unmarked: by its text), none with its sayer's name in front; a player's own line keeps
+/// it. The match's chat box takes them so too (red before: "Commander: is now the server.").
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's chat shows the game's notices as the game's, no sayer's name in front")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    HostRoom(NoticesAddress, true);
+    MCLogChat& chat = *GlobalLog()->Chat;
+    const uint32_t me = MultiPlayer()->SessionManager->MyPlayerID;
+    const std::string entered =
+        MCFormatPrintf(LoadGameString(EnteredString, EnteredLength).c_str(), std::string(HostName).c_str());
+    chat.ProcessChatString(me, "Guest has left the game.", ChatToAll, MCChatKind::Notice);
+    chat.ProcessChatString(me, "is now the server.", ChatToAll, MCChatKind::Notice);
+    chat.ProcessChatString(me, entered, ChatToAll);
+    chat.ProcessChatString(me, std::string(ChatLine), ChatToAll, MCChatKind::Said);
+    Settle();
+
+    const std::vector<std::string> rows = ClassicRows(chat);
+    REQUIRE(rows.size() >= 4);
+    const std::vector<std::string> last(rows.end() - 4, rows.end());
+    CHECK_EQ(last[0], std::string("Guest has left the game."));
+    CHECK_EQ(last[1], std::format("{} is now the server.", HostName));
+    CHECK_EQ(last[2], entered);
+    CHECK(last[3].starts_with(std::format("{}:", HostName)));
+    CHECK(last[3].ends_with(ChatLine));
+
+    // The match's chat box: the line as the battle has it (MCGuiChatWindow's), the game's own notice line.
+    const std::string battleLine = MCGuiChatWindow::PlayerLine(me, "is now the server.", ChatToAll);
+    CHECK_EQ(MCChatView::NoticeBytes(battleLine, std::string(HostName), MCChatKind::Notice),
+             std::optional(std::format("{} is now the server.", HostName)));
+    CHECK(!MCChatView::NoticeBytes(MCGuiChatWindow::PlayerLine(me, ChatLine, ChatToAll), std::string(HostName),
+                                   MCChatKind::Said)
+               .has_value());
 }

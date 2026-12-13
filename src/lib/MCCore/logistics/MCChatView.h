@@ -74,6 +74,15 @@ public:
     static MCLine ReadLine(std::string_view text, const std::optional<std::string>& sender,
                            std::optional<MCChatKind> kind);
 
+    /// <summary>
+    /// Port-only (the 0.8.6 trial's playtest): a game's notice sent as its player's line, as the game's own sentence in
+    /// the chat's 1998 bytes, as <see cref="ReadLine"/> shows it: "%fc1FALCON: %fc6is now the server." as "FALCON is now
+    /// the server.", "%fc1FALCON: %fc6ANN has left the game." as "ANN has left the game."; none for any other line. For
+    /// CLASSIC's chats, which draw the lines' bytes.
+    /// </summary>
+    static std::optional<std::string> NoticeBytes(std::string_view text, const std::optional<std::string>& sender,
+                                                  std::optional<MCChatKind> kind);
+
     /// <summary>A player's name's colour class (the look's), by the player's number as the chat's colours go; grey for none.</summary>
     static std::string ColourOf(int32_t playerNumber);
 

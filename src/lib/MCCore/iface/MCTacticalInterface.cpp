@@ -99,6 +99,16 @@ namespace
             }
         }
     }
+
+    /// <summary>
+    /// Port-only (the 0.8.6 trial's playtest): <paramref name="line"/> as CLASSIC's chat box draws it: a game's notice
+    /// sent as its player's line as the game's own notices are ("MAZZARIN2 is now the server."), as the deck shows it.
+    /// </summary>
+    std::string ClassicChatText(const MCBattleChatLine& line)
+    {
+        const std::optional<std::string> notice = MCChatView::NoticeBytes(line.Text, line.Sender, line.Kind);
+        return notice.has_value() ? MCGuiChatWindow::NoticeLine(*notice) : line.Text;
+    }
 }
 
 auto TacticalInterface() -> std::shared_ptr<MCTacticalInterface>
@@ -358,7 +368,7 @@ auto MCTacticalInterface::MakeClassic() -> void
     {
         for (const MCBattleChatLine& line : _Battle->Chat)
         {
-            map->ChatWindow->AddLine(line.Text);
+            map->ChatWindow->AddLine(ClassicChatText(line));
         }
     }
 
@@ -822,7 +832,7 @@ auto MCTacticalInterface::AddChatLine(MCBattleChatLine line) -> void
 {
     if (const std::shared_ptr<MCTacticalMap> map = TacticalMap(); map != nullptr && map->ChatWindow != nullptr)
     {
-        map->ChatWindow->AddLine(line.Text);
+        map->ChatWindow->AddLine(ClassicChatText(line));
     }
 
     _Battle->Chat.push_back(std::move(line));
