@@ -44,7 +44,7 @@ namespace
     /// The page's picture (lspbk00), drawn as it is (on a wide stage its left column in bands, its right part on its own:
     /// MCClassicInventory::PaintPicture).
     /// </summary>
-    constexpr std::string_view Background = "art:logart/lspbk00";
+    constexpr std::string_view Background = MCClassicTokens::InventoryList::PurchasePicture;
 
     constexpr std::string_view StoreBackground = "art:logart/lsrbk01";
     /// <summary>The store's sort orders that get a row (MCStore::Lists).</summary>

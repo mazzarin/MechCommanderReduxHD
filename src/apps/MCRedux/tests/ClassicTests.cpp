@@ -2532,7 +2532,11 @@ TEST_CASE_ISOLATED("game: CLASSIC's wide pages draw a fan campaign's own pieces 
 
     for (const auto& [name, hash] : {std::pair{"logart/lspbk00", MCClassicTokens::InventoryList::PurchaseRetailPicture},
                                      {"logart/lsrbk00", MCClassicTokens::InventoryList::MechBayRetailPicture},
-                                     {"ses_bk00", MCClassicTokens::Room::RetailPicture}})
+                                     {"ses_bk00", MCClassicTokens::Room::RetailPicture},
+                                     {"logart/lsciim", MCClassicTokens::Inventory::RetailInfoPictures[0]},
+                                     {"logart/lsciip", MCClassicTokens::Inventory::RetailInfoPictures[1]},
+                                     {"logart/lsciic", MCClassicTokens::Inventory::RetailInfoPictures[2]},
+                                     {"logart/lsciiv", MCClassicTokens::Inventory::RetailInfoPictures[3]}})
     {
         const MCArtFile art = ReadArtFile(name);
         const MCTest::Scope scope{std::string(name)};

@@ -172,6 +172,8 @@ namespace MCClassicTokens
         /// WideScheme).
         /// </summary>
         inline constexpr uint64_t PurchaseRetailPicture = 0x13cb58312a048ec9;
+        inline constexpr std::string_view PurchasePicture = "art:logart/lspbk00";
+        inline constexpr std::string_view MechBayPicture = "art:logart/lsrbk00";
         inline constexpr uint64_t MechBayRetailPicture = 0x43085cf39b93fea4;
     }
 
@@ -207,7 +209,14 @@ namespace MCClassicTokens
     /// </summary>
     namespace BarStrip
     {
-        inline constexpr std::string_view Art = "../art/bar_metal.png";
+        inline constexpr std::string_view Art = "art/bar_metal.png";
+        /// <summary>
+        /// Port-only (the user's, 13 Dec): the strip's and RP's keys among a page's wide pieces (MCRmlArt::WideScheme,
+        /// MCHdArt::PieceHash: below any band's top row): the app's for retail's pages, a fan campaign's page its own, else
+        /// none, its own bar showing.
+        /// </summary>
+        inline constexpr int StripKey = -1;
+        inline constexpr int RpKey = -2;
         /// <summary>The most lights a match shows (six players), the strip's left their end less its feather.</summary>
         inline constexpr int MostLights = 6;
         inline constexpr int StripFeather = 8;
@@ -216,7 +225,7 @@ namespace MCClassicTokens
         inline constexpr int Rows = 15;
         /// <summary>Where it ends: the bar's right end's last two columns, its bevel, are the page's.</summary>
         inline constexpr int Right = 638;
-        inline constexpr std::string_view RpArt = "../art/bar_rp.png";
+        inline constexpr std::string_view RpArt = "art/bar_rp.png";
         inline constexpr int RpLeft = 494;
         inline constexpr int RpWidth = 26;
     }
@@ -336,6 +345,7 @@ namespace MCClassicTokens
         /// <see cref="Bands"/>' pieces are cut from: another page (a fan campaign's) draws its own (MCRmlArt's WideScheme).
         /// </summary>
         inline constexpr uint64_t RetailPicture = 0x54ec2b489c46dba7;
+        inline constexpr std::string_view Picture = "art:logart/lsbbk00";
         /// <summary>The page buttons' slice past their words, repeated across the extra width.</summary>
         inline constexpr int ButtonSliceLeft = 170;
         inline constexpr int ButtonSliceWidth = 30;
@@ -1022,7 +1032,14 @@ namespace MCClassicTokens
         /// starts, the art's first <see cref="StoneFeather"/> pixels fading in over the box's own stone, the box's edge
         /// after it. Past the art's width the slice repeats as without HD.
         /// </summary>
-        inline constexpr std::string_view StoneArt = "../art/info_stone.png";
+        inline constexpr std::string_view StoneArt = "art/info_stone.png";
+        /// <summary>
+        /// Port-only (the user's, 13 Dec): retail's boxes' pixels' hashes (MCHdArt::PictureHash of lsciim, lsciip, lsciic,
+        /// lsciiv, by tab), which the stone is cut from: a fan campaign's box draws its own (MCRmlArt's WideScheme, keyed by
+        /// its band's top, 0), else its own slices.
+        /// </summary>
+        inline constexpr std::array<uint64_t, 4> RetailInfoPictures = {0xabe078bbcf81b097, 0xbafbe6b25c5957d6,
+                                                                       0x2d01bb953717a623, 0xe48b823e2c655c1b};
         inline constexpr int StoneWidth = 720;
         inline constexpr int StoneFeather = 8;
         inline constexpr int StoneAt = 204;

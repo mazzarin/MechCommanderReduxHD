@@ -79,7 +79,10 @@ namespace MCRmlArt
     /// <summary>A <c>wide:</c> picture's parts (<see cref="WideScheme"/>).</summary>
     struct MCWide
     {
-        /// <summary>The band's top row in the page's picture, and the piece's 1998 size.</summary>
+        /// <summary>
+        /// The piece's key in the page: its band's top row in the page's picture (a negative key for a piece of no band:
+        /// the bar's strip and RP, MCClassicTokens::BarStrip), and the piece's 1998 size.
+        /// </summary>
         int32_t Top = 0;
         int32_t Width = 0;
         int32_t Height = 0;

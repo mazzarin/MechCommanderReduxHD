@@ -285,6 +285,8 @@ private:
     void PaintBar(MCPainter& painter) const;
     /// <summary>With HD art on, the bar's one metal strip from the lights' end and RP on it (MCClassicTokens::BarStrip).</summary>
     void PaintBarStrip(MCPainter& painter) const;
+    /// <summary>The page in view's picture and retail's page's pixels' hash (MCClassicTokens' RetailPicture).</summary>
+    std::pair<std::string_view, uint64_t> PagePicture() const;
     /// <summary>BRIEFING's own (release 12's PaintLook): its picture and what's on it, the unit box.</summary>
     void PaintBriefingLook(MCPainter& painter);
     /// <summary>The mission's pane (on the mission's tab): its text scrolled in its view, its column.</summary>

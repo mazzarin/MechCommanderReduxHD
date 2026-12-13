@@ -19,6 +19,7 @@
 #include "main/MCLogisticsShared.h"
 #include "network/MCMultiPlayer.h"
 #include "sprite/MCHdArt.h"
+#include "ui/MCRmlArt.h"
 #include "sound/MCSoundSystem.h"
 #include "ui/MCRmlClassic.h"
 #include "main/MCGameContext.h"
@@ -84,7 +85,7 @@ namespace
     constexpr uint32_t SlideSound = 0x36;
 
     /// <summary>BRIEFING's pictures (release 12's MCBriefingScreen).</summary>
-    constexpr std::string_view Background = "art:logart/lsbbk00";
+    constexpr std::string_view Background = MCClassicTokens::Campaign::Picture;
     constexpr std::string_view LabelFormat = "art:logart/lsbdf0{}";
     constexpr std::string_view PanelArt = "art:logart/lsbdf07";
     constexpr std::string_view RampArt = "art:logart/lsbdf05";
@@ -2247,14 +2248,45 @@ void MCCampaignClassic::PaintBarStrip(MCPainter& painter) const
     using namespace MCClassicTokens::BarStrip;
     const int left = Left + LeftExtra();
     const int end = Right + _Extra;
+    // Port-only (the user's, 13 Dec): the page's own strip and RP (a fan campaign's page's), the app's on retail's, else
+    // none: the page's own bar under them shows.
+    const auto [page, retail] = PagePicture();
+    const auto piece = [page, retail](int key, int width, std::string_view app)
+    {
+        return MCRmlArt::WideSource(MCRmlArt::MCWide{.Top = key,
+                                                     .Width = width,
+                                                     .Height = Rows,
+                                                     .RetailHash = retail,
+                                                     .AppPiece = std::string(app),
+                                                     .Page = std::string(page)});
+    };
+
+    const std::string strip = piece(StripKey, Width, Art);
 
     // Past the art's width (a stage wider than 32:9), the strip again, fading in over its own end.
     for (int at = left; at < end; at += Width - StripFeather)
     {
-        painter.Clipped(at, 0, std::min(Width, end - at), Rows).Picture(at, 0, Width, Rows, Art);
+        painter.Clipped(at, 0, std::min(Width, end - at), Rows).Picture(at, 0, Width, Rows, strip);
     }
 
-    painter.Picture(RpLeft + _Extra, 0, RpWidth, Rows, RpArt);
+    painter.Picture(RpLeft + _Extra, 0, RpWidth, Rows, piece(RpKey, RpWidth, RpArt));
+}
+
+std::pair<std::string_view, uint64_t> MCCampaignClassic::PagePicture() const
+{
+    switch (_Page)
+    {
+        case MCTab::Purchasing:
+            return {MCClassicTokens::InventoryList::PurchasePicture,
+                    MCClassicTokens::InventoryList::PurchaseRetailPicture};
+        case MCTab::MechBay:
+            return {MCClassicTokens::InventoryList::MechBayPicture,
+                    MCClassicTokens::InventoryList::MechBayRetailPicture};
+        case MCTab::Briefing:
+            break;
+    }
+
+    return {Background, MCClassicTokens::Campaign::RetailPicture};
 }
 
 MCPainter MCCampaignClassic::PanePainter(std::vector<MCDrawn>& drawn)
