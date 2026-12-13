@@ -1387,7 +1387,15 @@ void MCRoomScreen::PickTechBase(int8_t team, int8_t techBase)
 
 void MCRoomScreen::Say(std::string_view text, bool toTeam)
 {
-    MCChatView::Say(text, toTeam);
+    const std::optional<std::string> said = MCChatView::Say(text, toTeam);
+
+    // Port-only (Redux HD; SPEC-mco-hosting.md's "The chat"): only the ready room's line to all is said in its MCO room
+    // too, from this game's seat there, as the session got it. A team's line, and every other screen's (the briefing's,
+    // the campaign's), stay in the session.
+    if (said.has_value() && !toTeam)
+    {
+        MCMcoSeats::PlayerSaid(*said);
+    }
 }
 
 void MCRoomScreen::PressChooseMap()

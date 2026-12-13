@@ -63,6 +63,13 @@ namespace MCMcoSeats
     /// before GO, said in that room (MCMcoRooms::Say).
     /// </summary>
     void Said(std::string_view text);
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "The chat"): <paramref name="text"/> (UTF-8), a player's line to all
+    /// in the ready room (MCRoomScreen::Say), <see cref="Said"/>: in an internet game only while someone reads its MCO
+    /// room (a player waiting in it, or a player in the session whose build isn't known to be Redux HD's), asked at
+    /// each line; in a match MCO's room started, always.
+    /// </summary>
+    void PlayerSaid(std::string_view text);
     /// <summary>A guest: the host <paramref name="fromId"/> passes on a line of its MCO room (McoChat), put in the chat.</summary>
     void HostSaidChat(uint32_t fromId, std::span<const uint8_t> bytes);
 

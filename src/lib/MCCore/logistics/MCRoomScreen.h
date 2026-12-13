@@ -116,7 +116,10 @@ public:
     static void TypePoints(int8_t team, std::string_view typed);
     /// <summary>The host's tech base switch for team <paramref name="team"/>.</summary>
     void PickTechBase(int8_t team, int8_t techBase);
-    /// <summary>A chat line sent, to the player's team or to all, as ENTER in the chat's box sends it.</summary>
+    /// <summary>
+    /// A chat line sent, to the player's team or to all, as ENTER in the chat's box sends it. Port-only (Redux HD;
+    /// SPEC-mco-hosting.md's "The chat"): a line to all said in the room's MCO room too (MCMcoSeats::PlayerSaid).
+    /// </summary>
     static void Say(std::string_view text, bool toTeam);
     void PressChooseMap();
     /// <summary>
