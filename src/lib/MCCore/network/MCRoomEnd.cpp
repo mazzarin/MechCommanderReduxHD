@@ -1398,6 +1398,13 @@ auto MCRoomEnd::ShowGames(MCGames games, std::string_view line, std::function<vo
                          {
                              DropMessage(*GlobalLog());
 
+                             // Port-only (the workspace's SPEC-coop.md, "Leaving"): back at the games to stay, a co-op
+                             // campaign goes with its room; on the way to the room hosted again (then's wait) it's kept.
+                             if (then == nullptr)
+                             {
+                                 MCCoopSession::LetGo();
+                             }
+
                              if (games != MCGames::Lan)
                              {
                                  ShowInternetScreen();
@@ -2185,6 +2192,7 @@ auto MCRoomEnd::LeaveToGames() -> void
     }
 
     MultiPlayer()->LeaveSession();
+    MCCoopSession::LetGo();
 
     GlobalLog()->ResetPlayerLights();
 

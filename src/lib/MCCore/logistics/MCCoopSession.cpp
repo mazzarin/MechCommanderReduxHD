@@ -862,8 +862,21 @@ void MCCoopSession::ForgetRoomLeft()
 
     SDL_Log("Co-op: campaign %s, which this game hosted, went with its room: another game hosts this one",
             current->get().Campaign.Id.c_str());
+    LetGo();
+}
+
+void MCCoopSession::LetGo()
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value())
+    {
+        return;
+    }
+
+    SDL_Log("Co-op: campaign %s let go of, with the room it was played in", current->get().Campaign.Id.c_str());
     TakeOwnSeatOut();
-    game->CoopSession.reset();
+    MultiPlayer()->CoopSession.reset();
 }
 
 void MCCoopSession::TendRoom()

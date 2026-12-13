@@ -563,6 +563,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   single player. It paid back much less. A 'Mech's repair sliders stay where they were left too.
 - **Redux HD.** Repairs work in a co-op campaign under CLASSIC. Its 'MECH BAY's sliders, REPAIR ALL and REFIT ALL did
   nothing there.
+- **Redux HD.** A co-op host who leaves their room can host an ordinary match next. Its players were all put on one team,
+  and it could never begin. A player who leaves a co-op room and comes back gets their seat each time, not only once.
 
 ### Graphics and Text
 

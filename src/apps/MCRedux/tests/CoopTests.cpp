@@ -6593,6 +6593,8 @@ namespace
     /// </summary>
     constexpr std::string_view ThreeCarriedPort = "29646";
     constexpr std::string_view ThreeCarriedSignal = "three-carried";
+    /// <summary>BOB's word that it left ANN's room again and is back in it.</summary>
+    constexpr std::string_view ThreeBackAgainSignal = "three-back-again";
     constexpr std::string_view ThreeOrderedSignal = "three-ordered";
     constexpr std::string_view ThreeAfterFile = "three-after";
 
@@ -6637,8 +6639,12 @@ namespace
         // The campaign still a new one, its save the same: nobody dealt again for coming back.
         CHECK(CoopSaveMade() == saved);
         std::ofstream(folder / ThreeCarriedSignal).put('1');
-        MCTwoGames::PlayTo("BOB back in its seat",
-                           [&screen] { return SitsIn(CoopHostName, 0) && screen->Coop().Seen().CanBegin; });
+        MCTwoGames::PlayTo("BOB back in its seat, again",
+                           [&folder, &screen]
+                           {
+                               return std::filesystem::exists(folder / ThreeBackAgainSignal) &&
+                                      SitsIn(CoopHostName, 0) && screen->Coop().Seen().CanBegin;
+                           });
         CHECK_EQ(session.Campaign.Seats.size(), ThreePlayers);
         CHECK(CoopSaveMade() == saved);
         screen->PressBegin();
@@ -6693,7 +6699,8 @@ namespace
 
     /// <summary>
     /// The host's part of the test of three games whose room's host leaves: BOB's room of three left by its EXIT; once
-    /// it goes on under ANN's game, BOB joins it and sits in its own seat with the same save, and plans with the others.
+    /// it goes on under ANN's game, BOB joins it and sits in its own seat with the same save, leaves it and comes back to
+    /// its seat again, and plans with the others.
     /// </summary>
     void CarryThreeAsHost()
     {
@@ -6730,18 +6737,30 @@ namespace
             MCRoomEnd::Leave();
             MCTwoGames::PlayTo("the LAN games", [] { return MCTestGuest::OnLan() && !MCScreenChange::Running(); });
             wait("ANN's room", folder.Path() / ThreeCarriedSignal);
-            // (LAN's search, as the list's: a game that has taken a room over takes joins on a port of its own, which an
-            // address typed doesn't give.)
-            MultiPlayer()->SessionManager->ConnectTcp(std::format(":{}", ThreeCarriedPort));
-            MCGamesScreen& lan = *MCTestGuest::Games(MCGamesWhere::Lan);
-            lan.SetPlayerName(std::string(CoopHostName));
-            MCTwoGames::PlayTo("ANN's room on the list", [&lan] { return !lan.Seen().Rows.empty(); });
-            MCTestGuest::JoinLanRow(lan, 0);
-            MCTwoGames::PlayTo("its seat in ANN's room",
-                               [&guestEnded] { return (HoldsHostsCampaign() && SeatedInRoom()) || guestEnded(); });
-            CHECK(!CoopSessionHeld().Hosting);
-            CHECK_EQ(CoopSessionHeld().OwnSeat(), std::optional<size_t>(0));
-            CHECK(CoopSaveMade() == saved);
+            const auto joinAnns = [&guestEnded, &saved](std::string_view step)
+            {
+                const MCTest::Scope scope(step);
+                // (LAN's search, as the list's: a game that has taken a room over takes joins on a port of its own, which
+                // an address typed doesn't give.)
+                MultiPlayer()->SessionManager->ConnectTcp(std::format(":{}", ThreeCarriedPort));
+                MCGamesScreen& lan = *MCTestGuest::Games(MCGamesWhere::Lan);
+                lan.SetPlayerName(std::string(CoopHostName));
+                MCTwoGames::PlayTo("ANN's room on the list", [&lan] { return !lan.Seen().Rows.empty(); });
+                MCTestGuest::JoinLanRow(lan, 0);
+                MCTwoGames::PlayTo("its seat in ANN's room",
+                                   [&guestEnded] { return (HoldsHostsCampaign() && SeatedInRoom()) || guestEnded(); });
+                CHECK(!CoopSessionHeld().Hosting);
+                CHECK_EQ(CoopSessionHeld().OwnSeat(), std::optional<size_t>(0));
+                CHECK(CoopSaveMade() == saved);
+            };
+
+            joinAnns("back once");
+            // Out of the room and into it again, the same room still.
+            MCRoomEnd::Leave();
+            MCTwoGames::PlayTo("the LAN games again",
+                               [] { return MCTestGuest::OnLan() && !MCScreenChange::Running(); });
+            joinAnns("back twice");
+            std::ofstream(folder.Path() / ThreeBackAgainSignal).put('1');
             PlanInCarriedRoom(folder.Path());
 
             for (const std::string_view name : {CoopGuestName, CoopThirdName})

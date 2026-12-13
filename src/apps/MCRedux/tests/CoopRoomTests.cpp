@@ -138,6 +138,13 @@ namespace
     constexpr std::string_view LeftNewcomerPort = "29645";
     constexpr std::string_view LeftNewPort = "29647";
     constexpr std::string_view LeftAskedPort = "29648";
+    /// <summary>The co-op room left for the games, and the ordinary match hosted after it.</summary>
+    constexpr std::string_view LeftForGamesPort = "29652";
+    constexpr std::string_view LeftPlanningPort = "29654";
+    constexpr std::string_view MatchAfterPort = "29653";
+    constexpr std::string_view MatchAfterName = "Saturday match";
+    constexpr int32_t MatchAfterPlayers = 6;
+    constexpr std::string_view MatchAfterMission = "ARENA";
     constexpr std::string_view EveryFieldPort = "29649";
     constexpr std::string_view UndonePort = "29650";
     /// <summary>Two vehicles' profiles, of two kinds.</summary>
@@ -1728,6 +1735,68 @@ TEST_CASE_ISOLATED("game: a co-op room left to a guest with no seat, or without 
     AsGuestTold(table);
     HostGone();
     CheckLeftSaying("Ironside left before you had a seat.");
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a host who leaves its co-op room, or its planning, for
+/// the games has let its campaign go: the ordinary match it hosts next keeps its players' teams, can begin and tells its guest of no
+/// campaign (red before: the campaign stayed, so every player went to team 1 and the match could never begin).
+/// </summary>
+TEST_CASE_ISOLATED("game: a host who leaves its co-op room for the games hosts an ordinary match after it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+
+    // Out of the planning, then out of the room itself.
+    for (const std::string_view port : {LeftPlanningPort, LeftForGamesPort})
+    {
+        const bool planning = port == LeftPlanningPort;
+        const MCTest::Scope scope(planning ? "from the planning" : "from the room");
+        HostKeptRoom(port, TwoSeats);
+
+        if (planning)
+        {
+            BeginLonePlanning();
+            MCMenuScreens::ExitToGames();
+        }
+        else
+        {
+            MCRoomEnd::Leave();
+        }
+
+        REQUIRE(SettleUntil([] { return MCTestGuest::OnLan() && !MCScreenChange::Running(); }));
+        CHECK(!MCCoopSession::Current().has_value());
+        CHECK_EQ(GlobalLog()->NextSeatNumber, uint32_t{0});
+    }
+
+    const std::string address = std::format(HostAddressFormat, MatchAfterPort);
+    MCTestGuest::HostFromLan(address, HostName, MatchAfterName, MatchAfterPlayers);
+    REQUIRE(SettleUntil(MCTestGuest::InRoom));
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    const auto ironside = std::make_unique<Guest>(std::string(IronsideName), MCMatchRule::Supported);
+    ironside->Watch(MCMPMessageType::CoopSeats);
+    ironside->Watch(MCMPMessageType::CoopSave);
+    ironside->AnswerFiles(MCMissionDataHash(GamePath(SavePath, MatchAfterMission, ".mpk")));
+    REQUIRE(ironside->Join(*manager.DirectPlay, address));
+    REQUIRE(
+        SettleUntil([&ironside] { return MCTestGuest::RoomShows(ironside->Id()) && ironside->SessionScreens() > 0; }));
+    REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, ironside->Id()));
+    MCRoomModel& room = GlobalLog()->Room;
+    room.AssignPlayer(manager.MyPlayerID, MCRoomModel::Team1, 0, false);
+    room.AssignPlayer(ironside->Id(), MCRoomModel::Team2, 0, false);
+    room.LoadMission(std::string(MatchAfterMission));
+    REQUIRE(SettleUntil([&ironside] { return ironside->MissionsLoaded() == 1 && MCTestGuest::DialogText().empty(); }));
+    Settle();
+    CHECK(std::ranges::contains(room.Team2Players, ironside->Id()));
+    CHECK(RoomShown().Seen().CanBegin);
+    CHECK(ironside->Watched(MCMPMessageType::CoopSeats).empty());
+    CHECK(ironside->Watched(MCMPMessageType::CoopSave).empty());
 }
 
 /// <summary>

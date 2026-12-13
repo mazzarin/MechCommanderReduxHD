@@ -246,6 +246,13 @@ public:
     /// player is.
     /// </summary>
     static void ForgetRoomLeft();
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Leaving"): this game has left its room for the games: the campaign it
+    /// held there, its own or its host's, is let go of, this game's seat out of the logistics. The next room it hosts or
+    /// joins starts with none. (On its own way to the room's next session, a rematch's, it keeps the campaign.)
+    /// </summary>
+    static void LetGo();
     /// <summary>
     /// The room's tick (MCRoomModel::Tend): the host tells the newcomers the seats, and frees a gone player's seat.
     /// Port-only (the workspace's SPEC-coop.md, "Joining"): it puts every player on the room's first team, as the co-op
