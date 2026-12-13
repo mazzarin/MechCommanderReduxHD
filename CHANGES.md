@@ -422,6 +422,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - The 'MECH BAY's weapon list (CLASSIC's, in Redux HD) takes off the copy of a weapon whose line was picked (OB-291).
   With two of one weapon, one damaged, listed after a weapon of the same range, the original took off the sound one and
   left the damaged one fitted.
+- The store sells every part a purchase list names (OB-292). The original listed only the 50 parts placed first in the
+  game's sort file, so a fan pack's new weapons (LosTech's Thunderbolt and Clan LRM-15) were never on sale.
+- Every spare part you hold has its own INVENTORY row (OB-293). The original numbered the rows up to the count of
+  kinds, so a part outside the sort file's places, or one past that count, shared the first row.
 
 ### Mission Scripts
 

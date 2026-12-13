@@ -912,25 +912,38 @@ auto MCLogistics::ShowSessionScreen(bool palette) -> void
 auto MCLogistics::ReIndexInventory() const -> int32_t
 {
     // Give each component with copies the next inventory row, in the order of the widgets' inventory indexes;
-    // components with none get -1.
+    // components with none get -1. OB-293 (fixed): the original gave rows by index 0 up to the number of components
+    // alone, so one whose index was -1 (no place in objsort.rsp), past that number or another's kept no row of its own
+    // (its row number stayed, 0 for most: it hid under the first row). Those now follow, in the list's order.
+    const std::vector<std::shared_ptr<MCLogInventoryItem>>& items = ComponentInventory->Items;
     const int32_t numItems = ComponentInventory->NumItems();
-    int32_t row = 0;
+    std::vector<MCLogInventoryItem*> ordered;
+    ordered.reserve(items.size());
 
     for (int32_t index = 0; index < numItems; index++)
     {
-        const auto found =
-            std::ranges::find_if(ComponentInventory->Items, [&](const std::shared_ptr<MCLogInventoryItem>& item)
-                                 { return item->InventoryIndex == index; });
-        Assert(found != ComponentInventory->Items.end(), 0,
-               "Could not reindex player inventory. Probably an old savegame");
+        const auto found = std::ranges::find_if(items, [index](const std::shared_ptr<MCLogInventoryItem>& item)
+                                                { return item->InventoryIndex == index; });
 
-        if (found == ComponentInventory->Items.end())
+        if (found != items.end())
         {
-            continue;
+            ordered.push_back(found->get());
         }
+    }
 
-        MCLogInventoryItem& item = **found;
-        item.ListIndex = item.Count == 0 ? -1 : row++;
+    for (const std::shared_ptr<MCLogInventoryItem>& item : items)
+    {
+        if (std::ranges::find(ordered, item.get()) == ordered.end())
+        {
+            ordered.push_back(item.get());
+        }
+    }
+
+    int32_t row = 0;
+
+    for (MCLogInventoryItem* item : ordered)
+    {
+        item->ListIndex = item->Count == 0 ? -1 : row++;
     }
 
     return row;

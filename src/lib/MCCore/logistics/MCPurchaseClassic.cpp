@@ -47,7 +47,7 @@ namespace
     constexpr std::string_view Background = "art:logart/lspbk00";
 
     constexpr std::string_view StoreBackground = "art:logart/lsrbk01";
-    /// <summary>The store's sort orders that get a row (MCStore::Lists).</summary>
+    /// <summary>Each tab's row picture.</summary>
     constexpr std::array<std::string_view, MCClassicInventory::Tabs> RowArt = {
         "art:logart/lspbim00", "art:logart/lspbip00", "art:logart/lspbic00", "art:logart/lspbiv00"};
 

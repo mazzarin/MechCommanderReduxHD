@@ -104,7 +104,7 @@ namespace
     {
         const std::shared_ptr<MCLogInventoryItem> part = ItemOf(*logistics.PurchaseComponents, order.Index);
 
-        if (part == nullptr || !MCStore::Lists(*part))
+        if (part == nullptr)
         {
             return MCCoopAnswer::NotThere;
         }

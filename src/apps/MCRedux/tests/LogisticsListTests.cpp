@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "MCTest.h"
 #include "gui/MCGuiGlobals.h"
+#include "logistics/MCStore.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCForceMessages.h"
 #include "main/MCGameContext.h"
@@ -396,6 +397,73 @@ TEST_CASE("logistics: an inventory's lookups stop at the copies it holds (OB-091
     list.Clear();
     CHECK_EQ(list.NumItems(), 0);
     CHECK_EQ(list.GetMasterIDFromIndex(-1), 0xff);
+}
+
+/// <summary>
+/// OB-292 (fixed): the store lists every part its purchase list sells. The original listed only parts with a place 0 to
+/// 49 in objsort.rsp, so LosTech's parts placed 50 to 100, or a patch's part with none, were never on sale.
+/// </summary>
+TEST_CASE("logistics: the store lists every part for sale, placed ones first in their order (OB-292)")
+{
+    LogisticsScope scope;
+    MCLogistics& logistics = scope.Logistics;
+    logistics.PurchaseComponents = std::make_unique<MCInventoryList>();
+    constexpr std::array<std::pair<uint8_t, int32_t>, 4> Parts = {{{200, -1}, {150, 60}, {120, 10}, {90, -1}}};
+
+    for (const auto& [masterID, place] : Parts)
+    {
+        std::vector<std::shared_ptr<MCLogInventoryStat>> copies;
+        copies.push_back(Copy(0, 0));
+        logistics.PurchaseComponents->Items.push_back(Item(masterID, std::move(copies)));
+        logistics.PurchaseComponents->Items.back()->SortOrder = place;
+    }
+
+    std::vector<uint8_t> listed;
+
+    for (const std::shared_ptr<MCLogInventoryItem>& part : MCStore::ListedParts())
+    {
+        listed.push_back(part->MasterID);
+    }
+
+    // By place (10, then 60), then the unplaced in the list's order (the highest master id first).
+    const std::vector<uint8_t> expected = {120, 150, 200, 90};
+    CHECK_EQ(listed, expected);
+}
+
+/// <summary>
+/// OB-293 (fixed): every spare part the player has gets an INVENTORY row. The original gave rows by inventory index 0 up
+/// to the number of kinds, so a part with none (its objsort.rsp place -1) or one past that number was never listed.
+/// </summary>
+TEST_CASE("logistics: every spare part held gets its own inventory row (OB-293)")
+{
+    LogisticsScope scope;
+    MCLogistics& logistics = scope.Logistics;
+    logistics.ComponentInventory = std::make_unique<MCInventoryList>();
+    // Master id, inventory index, count: one placed, one with no place, one past the number of kinds, one with none
+    // left, and two sharing an index (a bought part's NumItems() - 1 meeting a placed part's).
+    constexpr std::array<std::array<int32_t, 3>, 6> Parts = {
+        {{200, 1, 2}, {180, -1, 1}, {160, 40, 3}, {140, 0, 0}, {120, 2, 1}, {100, 2, 1}}};
+
+    for (const auto& [masterID, index, count] : Parts)
+    {
+        std::vector<std::shared_ptr<MCLogInventoryStat>> copies;
+        copies.push_back(Copy(0, 0));
+        logistics.ComponentInventory->Items.push_back(Item(static_cast<uint8_t>(masterID), std::move(copies)));
+        logistics.ComponentInventory->Items.back()->Count = count;
+        logistics.ComponentInventory->Items.back()->InventoryIndex = index;
+    }
+
+    CHECK_EQ(logistics.ReIndexInventory(), 5);
+    std::vector<int32_t> rows;
+
+    for (const std::shared_ptr<MCLogInventoryItem>& item : logistics.ComponentInventory->Items)
+    {
+        rows.push_back(item->ListIndex);
+    }
+
+    // Indexes 1 and 2 (the first holding it) as the original; the rest after them in the list's order.
+    const std::vector<int32_t> expected = {0, 2, 3, -1, 1, 4};
+    CHECK_EQ(rows, expected);
 }
 
 TEST_CASE("logistics: deploy and remove force messages pack and unpack")

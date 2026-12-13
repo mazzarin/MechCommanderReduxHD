@@ -109,24 +109,13 @@ namespace
     }
 }
 
-bool MCStore::Lists(const MCLogInventoryItem& part)
-{
-    return part.SortOrder >= 0 && part.SortOrder < SortOrders;
-}
-
 std::vector<std::shared_ptr<MCLogInventoryItem>> MCStore::ListedParts()
 {
-    std::vector<std::shared_ptr<MCLogInventoryItem>> parts;
+    std::vector<std::shared_ptr<MCLogInventoryItem>> parts = GlobalLog()->PurchaseComponents->Items;
 
-    for (const std::shared_ptr<MCLogInventoryItem>& item : GlobalLog()->PurchaseComponents->Items)
-    {
-        if (Lists(*item))
-        {
-            parts.push_back(item);
-        }
-    }
-
-    std::ranges::stable_sort(parts, {}, &MCLogInventoryItem::SortOrder);
+    // A part with no place (-1) after the placed ones.
+    std::ranges::stable_sort(parts, {}, [](const std::shared_ptr<MCLogInventoryItem>& part)
+                             { return part->SortOrder >= 0 ? part->SortOrder : std::numeric_limits<int32_t>::max(); });
     return parts;
 }
 

@@ -37,16 +37,11 @@ namespace MCStore
         NotSpare
     };
 
-    /// <summary>The store lists the parts whose sort order (their place in <c>objsort.rsp</c>) is under this.</summary>
-    inline constexpr int32_t SortOrders = 50;
-
     /// <summary>
-    /// Whether the store lists <paramref name="part"/>: its sort order 0 to 49 (the original numbered the store's rows
-    /// over these only).
+    /// The parts for sale the store lists, every one: those placed in objsort.rsp in their places, then the others in
+    /// the store's order (the highest master id first). OB-292 (fixed): the original listed the parts placed 0 to 49
+    /// only, so a part placed past them (LosTech places 101) or not at all (a patch's new part) was never on sale.
     /// </summary>
-    bool Lists(const MCLogInventoryItem& part);
-
-    /// <summary>The parts for sale the store lists (<see cref="Lists"/>), in their sort order.</summary>
     std::vector<std::shared_ptr<MCLogInventoryItem>> ListedParts();
 
     /// <summary>The texts a part's row and details show, worked out from the master component.</summary>

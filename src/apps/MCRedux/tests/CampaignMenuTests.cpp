@@ -3950,21 +3950,10 @@ TEST_CASE_ISOLATED("game: a match's remade briefing whose link is lost goes back
 
 namespace
 {
-    /// <summary>The store's parts in PURCHASING's order (1998's: those it sorts, by their sort order).</summary>
+    /// <summary>The store's parts in PURCHASING's order.</summary>
     std::vector<std::shared_ptr<MCLogInventoryItem>> StoreParts()
     {
-        std::vector<std::shared_ptr<MCLogInventoryItem>> parts;
-
-        for (const std::shared_ptr<MCLogInventoryItem>& item : GlobalLog()->PurchaseComponents->Items)
-        {
-            if (item->SortOrder >= 0 && item->SortOrder < MCStore::SortOrders)
-            {
-                parts.push_back(item);
-            }
-        }
-
-        std::ranges::stable_sort(parts, {}, &MCLogInventoryItem::SortOrder);
-        return parts;
+        return MCStore::ListedParts();
     }
 
     /// <summary>The spare parts in the INVENTORY's order (1998's rows).</summary>

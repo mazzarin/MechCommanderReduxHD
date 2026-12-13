@@ -2643,7 +2643,7 @@ namespace
             std::ranges::find_if(std::views::reverse(parts),
                                  [points](const std::shared_ptr<MCLogInventoryItem>& item)
                                  {
-                                     return MCStore::Lists(*item) && MCStore::MostParts(item->Count) >= 2 &&
+                                     return MCStore::MostParts(item->Count) >= 2 &&
                                             2 * MasterComponentList[item->MasterID].ResourcePoints <= points;
                                  });
         REQUIRE(part != std::views::reverse(parts).end());
@@ -6220,13 +6220,9 @@ namespace
             "the host's second change come",
             [&] { return session.HoldsStateOf(*hosts) || session.Campaign.Serial == later->Serial; }, BusyFrame);
         const std::vector<std::shared_ptr<MCLogInventoryItem>>& shop = GlobalLog()->PurchaseComponents->Items;
-        const auto cheap =
-            std::ranges::find_if(shop,
-                                 [points = ResourcePoints](const std::shared_ptr<MCLogInventoryItem>& item)
-                                 {
-                                     return MCStore::Lists(*item) && item->Count != 0 &&
-                                            MasterComponentList[item->MasterID].ResourcePoints <= points;
-                                 });
+        const auto cheap = std::ranges::find_if(
+            shop, [points = ResourcePoints](const std::shared_ptr<MCLogInventoryItem>& item)
+            { return item->Count != 0 && MasterComponentList[item->MasterID].ResourcePoints <= points; });
         REQUIRE(cheap != shop.end());
         std::shared_ptr<MCLogInventoryItem> spare;
         CHECK(MCPlanningActions::BuyParts(**cheap, 1, MasterComponentList[(*cheap)->MasterID].ResourcePoints, spare)
@@ -8054,13 +8050,9 @@ namespace
             // The host's own operation: done here, its seat's state sent; then the guest's through it.
             const std::vector<std::shared_ptr<MCLogInventoryItem>>& parts = GlobalLog()->PurchaseComponents->Items;
             const int32_t points = ResourcePoints;
-            const auto part =
-                std::ranges::find_if(parts,
-                                     [points](const std::shared_ptr<MCLogInventoryItem>& item)
-                                     {
-                                         return MCStore::Lists(*item) && item->Count != 0 &&
-                                                MasterComponentList[item->MasterID].ResourcePoints <= points;
-                                     });
+            const auto part = std::ranges::find_if(
+                parts, [points](const std::shared_ptr<MCLogInventoryItem>& item)
+                { return item->Count != 0 && MasterComponentList[item->MasterID].ResourcePoints <= points; });
             REQUIRE(part != parts.end());
             const int32_t cost = MasterComponentList[(*part)->MasterID].ResourcePoints;
             CHECK(MCCoopOrders::BuyParts((*part)->MasterID, 1) == std::optional(MCCoopAnswer::Done));

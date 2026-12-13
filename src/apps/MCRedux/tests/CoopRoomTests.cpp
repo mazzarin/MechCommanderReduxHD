@@ -2352,12 +2352,9 @@ TEST_CASE_ISOLATED("game: a co-op guest's order the host's disk can't save is re
     const MCCoopCompany& seat = Session().Campaign.Seats[IronsideSeat].Company;
     const int32_t points = seat.ResourcePoints;
     const std::vector<std::shared_ptr<MCLogInventoryItem>>& parts = GlobalLog()->PurchaseComponents->Items;
-    const auto part = std::ranges::find_if(parts,
-                                           [points](const std::shared_ptr<MCLogInventoryItem>& item)
-                                           {
-                                               return MCStore::Lists(*item) && item->Count != 0 &&
-                                                      MasterComponentList[item->MasterID].ResourcePoints <= points;
-                                           });
+    const auto part = std::ranges::find_if(
+        parts, [points](const std::shared_ptr<MCLogInventoryItem>& item)
+        { return item->Count != 0 && MasterComponentList[item->MasterID].ResourcePoints <= points; });
     REQUIRE(part != parts.end());
     const uint32_t serial = Session().Campaign.Serial;
     const std::vector<uint8_t> image = Session().SeatImages[IronsideSeat];
@@ -2456,12 +2453,9 @@ TEST_CASE_ISOLATED("game: a co-op host's seat change and buy its disk can't save
     REQUIRE(Session().OwnSeatIn.has_value());
     const int32_t points = ResourcePoints;
     const std::vector<std::shared_ptr<MCLogInventoryItem>>& parts = GlobalLog()->PurchaseComponents->Items;
-    const auto part = std::ranges::find_if(parts,
-                                           [points](const std::shared_ptr<MCLogInventoryItem>& item)
-                                           {
-                                               return MCStore::Lists(*item) && item->Count > 0 &&
-                                                      MasterComponentList[item->MasterID].ResourcePoints <= points;
-                                           });
+    const auto part = std::ranges::find_if(
+        parts, [points](const std::shared_ptr<MCLogInventoryItem>& item)
+        { return item->Count > 0 && MasterComponentList[item->MasterID].ResourcePoints <= points; });
     REQUIRE(part != parts.end());
     const uint8_t masterID = (*part)->MasterID;
     const int32_t stocked = (*part)->Count;
@@ -2747,12 +2741,9 @@ TEST_CASE_ISOLATED("game: a co-op guest's order on one of two 'Mechs alike takes
             static_cast<int16_t>(ofVariant(*guests->MechList, Whole) - guests->MechList->Mechs.begin());
         const std::vector<std::shared_ptr<MCLogInventoryItem>>& parts = GlobalLog()->PurchaseComponents->Items;
         const int32_t points = Session().Campaign.Seats[IronsideSeat].Company.ResourcePoints;
-        const auto part = std::ranges::find_if(parts,
-                                               [points](const std::shared_ptr<MCLogInventoryItem>& item)
-                                               {
-                                                   return MCStore::Lists(*item) && item->Count > 0 &&
-                                                          MasterComponentList[item->MasterID].ResourcePoints <= points;
-                                               });
+        const auto part = std::ranges::find_if(
+            parts, [points](const std::shared_ptr<MCLogInventoryItem>& item)
+            { return item->Count > 0 && MasterComponentList[item->MasterID].ResourcePoints <= points; });
         REQUIRE(part != parts.end());
         MCCoopSession::TakeOrder(ironside->Id(), MCCoopOrder{.Number = ++number,
                                                              .Op = MCCoopOp::BuyParts,
@@ -3480,9 +3471,9 @@ namespace
         const auto hire =
             std::ranges::find(logistics.PurPilotList->Pilots, MCPurPilotData::ForHire, &MCPurPilotData::Status);
         REQUIRE(hire != logistics.PurPilotList->Pilots.end());
-        const auto part = std::ranges::find_if(logistics.PurchaseComponents->Items,
-                                               [](const std::shared_ptr<MCLogInventoryItem>& item)
-                                               { return MCStore::Lists(*item) && item->Count >= 2; });
+        const auto part =
+            std::ranges::find_if(logistics.PurchaseComponents->Items,
+                                 [](const std::shared_ptr<MCLogInventoryItem>& item) { return item->Count >= 2; });
         REQUIRE(part != logistics.PurchaseComponents->Items.end());
         return SameList(std::string(BoughtProfile), logistics.PurVehicleList->Vehicles.front()->Data->FileName,
                         (*hire)->FileName, (*hire)->Callsign, (*part)->MasterID);
