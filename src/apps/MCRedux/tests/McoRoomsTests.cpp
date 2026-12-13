@@ -1721,3 +1721,109 @@ TEST_CASE("mco rooms: quitting cuts short a request MCO stalls on rather than wa
     rooms.reset();
     CHECK(Clock::now() - quit < QuitMost);
 }
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "Seats"): quitting lets go of the seat the game still holds in an MCO
+/// room, a guest's quiet seat leaving the room and the host's closing it, without signing out; one MCO stalls on is
+/// waited for a moment at most.
+/// </summary>
+TEST_CASE("mco rooms: quitting lets go of the room's seat still held, a moment at most, never signing out")
+{
+    /// <summary>A quit's wait past QuitSeatWait at most: the job's own turn and the clock's grain.</summary>
+    constexpr auto QuitSlack = std::chrono::milliseconds(800);
+    MCService mco;
+    MCMcoRooms host(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    MCMcoRooms guest(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    host.OpenLobby("ANN");
+    guest.OpenLobby("BOB");
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Listed && guest.Seen().Listed; }));
+    host.HostBoth(SteelRain());
+    REQUIRE(Within(HeardMs, [&] { return !OnlyRoom(mco).empty(); }));
+    const std::string roomId = OnlyRoom(mco);
+    guest.CloseLobby();
+    guest.Sit(roomId, "Steel Rain", 6, "K7QF");
+    REQUIRE(Within(HeardMs, [&] { return guest.Seen().Seated; }));
+    REQUIRE(mco.SeatOf(roomId, "BOB").has_value());
+
+    // The guest's quiet seat: out of the room by the time the quit goes on, the room still the host's.
+    const size_t unregistered = mco.Asked("unregister_peer");
+    guest.LetSeatGoAtQuit();
+    CHECK(!mco.SeatOf(roomId, "BOB").has_value());
+    CHECK_EQ(mco.Asked("unregister_peer"), unregistered + 1);
+    CHECK(mco.RoomOf(roomId).has_value());
+
+    // The host's seat, MCO stalling on it: the quit waits a moment at most; the room closes once MCO takes it.
+    mco.Hold("unregister_peer");
+    const Clock::time_point quit = Clock::now();
+    host.LetSeatGoAtQuit();
+    CHECK(Clock::now() - quit < MCMcoRooms::QuitSeatWait + QuitSlack);
+    CHECK(mco.RoomOf(roomId).has_value());
+    mco.LetGo();
+    REQUIRE(Within(HeardMs, [&] { return mco.RoomIds().empty(); }));
+    CHECK_EQ(mco.Asked("logout"), size_t{0});
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "Seats"): a LEAVE asked before the quit goes first; the seat it let go
+/// isn't asked out again, nor a game with no seat.
+/// </summary>
+TEST_CASE("mco rooms: quitting after a LEAVE already asked lets it go first and asks nothing more")
+{
+    MCService mco;
+    MCMcoRooms host(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    MCMcoRooms lobby(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    host.OpenLobby("ANN");
+    lobby.OpenLobby("BOB");
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Listed && lobby.Seen().Listed; }));
+    host.HostBoth(SteelRain());
+    REQUIRE(Within(HeardMs, [&] { return !OnlyRoom(mco).empty(); }));
+
+    host.Leave();
+    host.LetSeatGoAtQuit();
+    CHECK(mco.RoomIds().empty());
+    lobby.LetSeatGoAtQuit();
+    CHECK_EQ(mco.Asked("unregister_peer"), size_t{0});
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "The chat"): a line said from a quiet seat while it's being left, the
+/// next seat asked for behind it, isn't sent from the seat taken next; that seat's own lines are.
+/// </summary>
+TEST_CASE("mco rooms: a line said from a seat being left isn't sent from the seat taken next")
+{
+    MCService mco;
+    MCMcoRooms host(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    MCMcoRooms other(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    MCMcoRooms guest(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    host.OpenLobby("ANN");
+    other.OpenLobby("CID");
+    guest.OpenLobby("BOB");
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Listed && other.Seen().Listed && guest.Seen().Listed; }));
+    host.HostBoth(SteelRain());
+    REQUIRE(Within(HeardMs, [&] { return !OnlyRoom(mco).empty(); }));
+    const std::string steelRain = OnlyRoom(mco);
+    other.HostBoth({.Name = "Night Raid", .MaxPlayers = 6, .Password = "Q2ZX", .GamePort = 28882});
+    REQUIRE(Within(HeardMs, [&] { return mco.RoomIds().size() == 2; }));
+    const std::vector<std::string> rooms = mco.RoomIds();
+    const std::string nightRaid = rooms[0] == steelRain ? rooms[1] : rooms[0];
+    guest.CloseLobby();
+    guest.Sit(steelRain, "Steel Rain", 6, "K7QF");
+    REQUIRE(Within(HeardMs, [&] { return mco.SeatOf(steelRain, "BOB").has_value() && guest.Seen().Seated; }));
+    const auto saidIn = [&](const std::string& roomId, std::string_view text)
+    {
+        return std::ranges::any_of(mco.MessagesIn(roomId),
+                                   [&](const Json& line) { return line.value("message", "") == text; });
+    };
+
+    // Its leaving held at MCO, the next seat asked for behind it, and a line said meanwhile from the seat still shown.
+    mco.Hold("register_peer");
+    guest.Unsit();
+    guest.Sit(nightRaid, "Night Raid", 6, "Q2ZX");
+    guest.SayBoth("for steel rain");
+    mco.LetGo();
+    REQUIRE(Within(HeardMs, [&] { return mco.SeatOf(nightRaid, "BOB").has_value(); }));
+    guest.SayBoth("for night raid");
+    REQUIRE(Within(HeardMs, [&] { return saidIn(nightRaid, "for night raid"); }));
+    CHECK(!saidIn(nightRaid, "for steel rain"));
+    CHECK(!saidIn(steelRain, "for steel rain"));
+}

@@ -57,6 +57,13 @@ namespace
     constexpr std::string_view RegisterAction = "register_peer";
     constexpr std::string_view RecoverAction = "recover_peer";
     constexpr std::string_view UnregisterAction = "unregister_peer";
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Seats"): the seat a request is for, by its room and MCO's count of
+    /// the player's joins as it was taken, which a join's or host's answer gives. A service without them ignores them.
+    /// </summary>
+    constexpr std::string_view ExpectedRoomField = "expected_room_id";
+    constexpr std::string_view ExpectedJoinField = "expected_room_join_order";
+    constexpr std::string_view JoinOrderField = "room_join_order";
     constexpr std::string_view ResetAction = "reset_profile";
     /// <summary>The lobby requests that carry no identity_ids (the launcher's PostCoreAsync).</summary>
     constexpr std::array<std::string_view, 4> NoIdentityActions = {RegisterAction, RecoverAction, UnregisterAction,
@@ -901,15 +908,36 @@ namespace MCMcoApi
         return {};
     }
 
-    MCResult<void> MCService::Register(MCPeer& peer)
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Seats"): <paramref name="seat"/>, when given, named in
+    /// <paramref name="fields"/> as the one the request is for: its room once known, and MCO's join order where it gave
+    /// one.
+    /// </summary>
+    static void ExpectSeat(MCFields& fields, MCOptionalRef<const MCSeat> seat)
     {
-        const MCFields extra = {{"username", peer.Username},
-                                {"room", std::string(LobbyRoom)},
-                                {"is_host", std::string(Zero)},
-                                {"max_players", std::string(LobbyPlayers)},
-                                {"status", std::string(OnlineStatus)},
-                                {"stream_url", ""},
-                                {"away_message", ""}};
+        if (!seat || !IsHex(seat->get().RoomId, ClientIdDigits))
+        {
+            return;
+        }
+
+        fields.emplace_back(ExpectedRoomField, seat->get().RoomId);
+
+        if (seat->get().JoinOrder > 0)
+        {
+            fields.emplace_back(ExpectedJoinField, std::to_string(seat->get().JoinOrder));
+        }
+    }
+
+    MCResult<void> MCService::Register(MCPeer& peer, MCOptionalRef<const MCSeat> expected)
+    {
+        MCFields extra = {{"username", peer.Username},
+                          {"room", std::string(LobbyRoom)},
+                          {"is_host", std::string(Zero)},
+                          {"max_players", std::string(LobbyPlayers)},
+                          {"status", std::string(OnlineStatus)},
+                          {"stream_url", ""},
+                          {"away_message", ""}};
+        ExpectSeat(extra, expected);
         const auto answer = RegisterWith(peer, extra);
 
         if (!answer)
@@ -984,7 +1012,8 @@ namespace MCMcoApi
                       .RoomId = room.RoomId,
                       .Host = false,
                       .Ready = ready,
-                      .LastMessageId = NumberOf(answer->Object, "room_last_message_id", 0)};
+                      .LastMessageId = NumberOf(answer->Object, "room_last_message_id", 0),
+                      .JoinOrder = NumberOf(answer->Object, JoinOrderField, 0)};
     }
 
     MCResult<MCSeat> MCService::HostRoom(MCPeer& peer, std::string_view name, int32_t maxPlayers,
@@ -1011,7 +1040,8 @@ namespace MCMcoApi
         MCSeat seat{.Room = std::string(name),
                     .Host = true,
                     .Ready = true,
-                    .LastMessageId = NumberOf(answer->Object, "room_last_message_id", 0)};
+                    .LastMessageId = NumberOf(answer->Object, "room_last_message_id", 0),
+                    .JoinOrder = NumberOf(answer->Object, JoinOrderField, 0)};
 
         if (const auto named = answer->Object.find("peer"); named != answer->Object.end() && named->is_object())
         {
@@ -1105,13 +1135,14 @@ namespace MCMcoApi
         return state;
     }
 
-    MCResult<void> MCService::SendMessage(MCPeer& peer, std::string_view text, std::string_view requestId)
+    MCResult<void> MCService::SendMessage(MCPeer& peer, std::string_view text, std::string_view requestId,
+                                          MCOptionalRef<const MCSeat> expected)
     {
-        const auto answer = AskChat("send_message",
-                                    {{"message", std::string(text)},
-                                     {"request_id", std::string(requestId)},
-                                     {"rich_text_version", std::string(RichTextVersion)}},
-                                    peer);
+        MCFields extra = {{"message", std::string(text)},
+                          {"request_id", std::string(requestId)},
+                          {"rich_text_version", std::string(RichTextVersion)}};
+        ExpectSeat(extra, expected);
+        const auto answer = AskChat("send_message", extra, peer);
 
         if (!answer)
         {
@@ -1220,9 +1251,9 @@ namespace MCMcoApi
         return ticket;
     }
 
-    MCResult<void> MCService::LeaveRoom(MCPeer& peer)
+    MCResult<void> MCService::LeaveRoom(MCPeer& peer, MCOptionalRef<const MCSeat> expected)
     {
-        return Register(peer);
+        return Register(peer, expected);
     }
 
     MCResult<void> MCService::UpdateRoom(MCPeer& peer, const MCSeat& seat, std::string_view name,
@@ -1307,9 +1338,11 @@ namespace MCMcoApi
         return build.empty() ? std::nullopt : std::optional<std::string>(build);
     }
 
-    MCResult<void> MCService::Unregister(MCPeer& peer)
+    MCResult<void> MCService::Unregister(MCPeer& peer, MCOptionalRef<const MCSeat> expected)
     {
-        const auto answer = AskChat(UnregisterAction, {}, peer);
+        MCFields extra;
+        ExpectSeat(extra, expected);
+        const auto answer = AskChat(UnregisterAction, extra, peer);
 
         if (!answer)
         {

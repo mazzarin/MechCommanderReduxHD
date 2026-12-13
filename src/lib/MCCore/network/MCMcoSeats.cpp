@@ -1609,6 +1609,40 @@ void MCMcoSeats::Said(std::string_view text)
     }
 }
 
+void MCMcoSeats::PlayerSaid(std::string_view text)
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game == nullptr || game->SessionManager == nullptr || !MCMcoRooms::Available())
+    {
+        return;
+    }
+
+    // A match MCO's room started (hotfix 0.8.1): always said there too (Said), where its players read it, a base Redux
+    // host on its READY ROOM (no chat) and those still on their way through the relay.
+    if (InternetGame() == nullptr)
+    {
+        Said(text);
+        return;
+    }
+
+    // Port-only (Redux HD; SPEC-mco-hosting.md's "The chat"): an internet game's line is said in its MCO room only where
+    // someone reads it there. A Redux HD build (its rules' REMATCH, as the room's word to a guest goes by: ReduxHd)
+    // reads its room's chat in the session, MCO's waiting players' lines brought in by the host. A player waiting in
+    // MCO's room reads it there, as does a build without the rules, or one whose rules haven't come. Asked at each
+    // line: players join, leave and are let in.
+    const auto readsSession = [&](uint32_t player)
+    {
+        const auto rules = game->PlayerRules.find(player);
+        return rules != game->PlayerRules.end() && ReduxHd(rules->second);
+    };
+
+    if (!Waiting().empty() || !std::ranges::all_of(GuestsOf(*game->SessionManager), readsSession))
+    {
+        Said(text);
+    }
+}
+
 void MCMcoSeats::HostSaidChat(uint32_t fromId, std::span<const uint8_t> bytes)
 {
     const std::shared_ptr<MCMultiPlayer> game = InternetGame();

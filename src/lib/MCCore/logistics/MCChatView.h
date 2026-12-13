@@ -88,9 +88,11 @@ public:
 
     /// <summary>
     /// What's typed (<paramref name="text"/>, UTF-8) said to all or to the player's team, as the 1998 chat box said it:
-    /// sent to the room, and put in the chat. Nothing without a game, or when nothing typed is the box's.
+    /// sent to the room, and put in the chat. Nothing without a game, or when nothing typed is the box's. Port-only
+    /// (Redux HD): the line as the session got it (UTF-8), none when nothing was said. It stays in the session: only
+    /// the ready room's says it in an MCO room too (MCRoomScreen::Say).
     /// </summary>
-    static void Say(std::string_view text, bool toTeam);
+    static std::optional<std::string> Say(std::string_view text, bool toTeam);
 
     /// <summary>
     /// What's typed (UTF-8) as the 1998 chat box sends it: its characters (printable ASCII, and 0xbf-0xfd: the code

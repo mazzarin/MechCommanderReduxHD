@@ -466,8 +466,10 @@ TEST_CASE_ISOLATED("game: the host's START in a MechCommander Online room takes 
     CHECK_EQ(bobs.Game.Joined().size(), size_t{1});
     CHECK_EQ(RoomPlace(), "Internet");
 
-    // Port-only (hotfix 0.8.1; the tester's note): a line to all in the match's chat is said in MCO's room too, from
-    // the game's own seat, where a base Redux host on its READY ROOM (no chat) reads it; a team's line isn't.
+    // Port-only (hotfix 0.8.1; the tester's note): a line to all in the match's ready room is said in MCO's room too,
+    // from the game's own seat, where a base Redux host on its READY ROOM (no chat) reads it; a team's line isn't.
+    // Port-only (Redux HD; SPEC-mco-hosting.md's "The chat"): nor is another screen's (the briefing's: MCChatView's
+    // alone), said first so that it would be there by the room's line.
     const auto inMco = [&](std::string_view text)
     {
         return std::ranges::any_of(
@@ -475,10 +477,12 @@ TEST_CASE_ISOLATED("game: the host's START in a MechCommander Online room takes 
             { return line.value("username", "") == screen.PlayerName() && line.value("message", "") == text; });
     };
 
-    MCChatView::Say("to my team", true);
-    MCChatView::Say("on my way", false);
+    MCChatView::Say("briefing stays native", false);
+    MCRoomScreen::Say("to my team", true);
+    MCRoomScreen::Say("on my way", false);
     CHECK(SettleUntil([&] { return inMco("on my way"); }));
     CHECK(!inMco("to my team"));
+    CHECK(!inMco("briefing stays native"));
     CHECK_EQ(std::ranges::count_if(MCChatView::Read(*GlobalLog()->Chat),
                                    [](const MCChatView::MCLine& line) { return line.Text == "on my way"; }),
              1);
@@ -875,7 +879,8 @@ namespace
 /// <summary>
 /// SPEC-mco-hosting.md's "The chat": a game hosted from INTERNET on both brings MCO's room lines into its room only from
 /// MCO's waiting players, with MCO's own about them ("KERENSKY joined.", "KERENSKY left."), their emoji as short
-/// text; its own line is said in MCO's room from its seat there, and never comes back.
+/// text; its own line in the ready room is said in MCO's room from its seat there while someone reads it there, and
+/// never comes back; another screen's line stays in the session.
 /// </summary>
 TEST_CASE_ISOLATED("game: an internet game hosted on MechCommander Online too has its room's chat both ways, no line "
                    "twice")
@@ -914,8 +919,17 @@ TEST_CASE_ISOLATED("game: an internet game hosted on MechCommander Online too ha
     REQUIRE(SettleUntil([] { return ChatLinesWith("KERENSKY: (laughing)") == 1; }));
     CHECK_EQ(ChatLinesWith("KERENSKY: nice (thumbs up)"), size_t{1});
 
-    // The host's line: in MCO's room from its seat, and MCO's copy never back in the room.
-    MCChatView::Say("gl hf", false);
+    // The host's line: in MCO's room from its seat, and MCO's copy never back in the room. Another screen's line (the
+    // briefing's: MCChatView's alone) isn't, said first so that it would be there by the room's.
+    const auto inMco = [&](std::string_view text)
+    {
+        return std::ranges::any_of(
+            standIns.Mco.MessagesIn(roomId), [&](const Json& line)
+            { return line.value("username", "") == player && line.value("message", "") == text; });
+    };
+
+    MCChatView::Say("briefing stays native", false);
+    MCRoomScreen::Say("gl hf", false);
     REQUIRE(SettleUntil(
         [&]
         {
@@ -923,10 +937,8 @@ TEST_CASE_ISOLATED("game: an internet game hosted on MechCommander Online too ha
             return room.has_value() && std::ranges::any_of(room->Chat, [](const MCMcoChatLine& line)
                                                            { return line.Id != 0 && line.Text == "gl hf"; });
         }));
-    const std::vector<Json> said = standIns.Mco.MessagesIn(roomId);
-    CHECK(
-        std::ranges::any_of(said, [&](const Json& line)
-                            { return line.value("username", "") == player && line.value("message", "") == "gl hf"; }));
+    CHECK(inMco("gl hf"));
+    CHECK(!inMco("briefing stays native"));
     Settle();
     CHECK_EQ(ChatLinesWith("gl hf"), size_t{1});
     CHECK_EQ(ChatLinesWith("KERENSKY: anyone up for a match"), size_t{1});
@@ -937,6 +949,17 @@ TEST_CASE_ISOLATED("game: an internet game hosted on MechCommander Online too ha
     Settle();
     CHECK_EQ(ChatLinesWith("KERENSKY left."), size_t{1});
     CHECK_EQ(ChatLinesWith("KERENSKY joined."), size_t{1});
+
+    // Port-only (Redux HD; SPEC-mco-hosting.md's "The chat"): no one waiting, and no player in the session but the
+    // host: its line stays in the session. Asked at each line: someone waiting again, the next line is said there.
+    REQUIRE(SettleUntil([] { return MCMcoSeats::Waiting().empty(); }));
+    MCRoomScreen::Say("anyone else", false);
+    standIns.Mco.AddPlayer(roomId, "CAMERON", false);
+    REQUIRE(SettleUntil([] { return !MCMcoSeats::Waiting().empty(); }));
+    MCRoomScreen::Say("welcome", false);
+    CHECK(SettleUntil([&] { return inMco("welcome"); }));
+    CHECK(!inMco("anyone else"));
+    CHECK_EQ(ChatLinesWith("anyone else"), size_t{1});
 }
 
 /// <summary>

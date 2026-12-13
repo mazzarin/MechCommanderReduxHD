@@ -215,6 +215,12 @@ namespace MCMcoApi
         bool Host = false;
         bool Ready = false;
         int64_t LastMessageId = 0;
+        /// <summary>
+        /// Port-only (Redux HD; SPEC-mco-hosting.md's "Seats"): MCO's count of the player's joins as the seat was taken
+        /// (room_join_order; 0 from a service without it). The seat's later requests name it with its room, so that a
+        /// late one can't touch a newer seat.
+        /// </summary>
+        int64_t JoinOrder = 0;
     };
 
     /// <summary>A room as one poll found it.</summary>
@@ -342,9 +348,10 @@ namespace MCMcoApi
 
         /// <summary>
         /// Registers <paramref name="peer"/> in the lobby (register_peer), keeping the peer token the service gives
-        /// (a guest's first).
+        /// (a guest's first). Port-only (Redux HD; SPEC-mco-hosting.md's "Seats"): leaving <paramref name="expected"/>,
+        /// that seat named, which MCO leaves alone once the player's seat is another.
         /// </summary>
-        MCResult<void> Register(MCPeer& peer);
+        MCResult<void> Register(MCPeer& peer, MCOptionalRef<const MCSeat> expected = std::nullopt);
 
         /// <summary>
         /// The lobby's rooms and players (lobby_poll, else get_rooms where the poll has none). Port-only (Redux HD): the
@@ -356,8 +363,11 @@ namespace MCMcoApi
         /// <summary>The build MCO's Redux rooms play (redux_stock_status), or none when it names none.</summary>
         MCResult<std::optional<std::string>> StockBuild(MCPeer& peer);
 
-        /// <summary>Takes <paramref name="peer"/> out of the lobby (unregister_peer).</summary>
-        MCResult<void> Unregister(MCPeer& peer);
+        /// <summary>
+        /// Takes <paramref name="peer"/> out of the lobby (unregister_peer). Port-only (Redux HD): with its seat
+        /// <paramref name="expected"/>, named as <see cref="Register"/> names it.
+        /// </summary>
+        MCResult<void> Unregister(MCPeer& peer, MCOptionalRef<const MCSeat> expected = std::nullopt);
 
         /// <summary>
         /// Joins <paramref name="room"/> (register_peer into it, READY as asked), saying the game plays its build with
@@ -382,9 +392,11 @@ namespace MCMcoApi
 
         /// <summary>
         /// Says <paramref name="text"/> in the room <paramref name="peer"/> is in (send_message), with
-        /// <paramref name="requestId"/>, by which MCO's copy of it comes back.
+        /// <paramref name="requestId"/>, by which MCO's copy of it comes back. Port-only (Redux HD): from the seat
+        /// <paramref name="expected"/>, named as <see cref="Register"/> names it.
         /// </summary>
-        MCResult<void> SendMessage(MCPeer& peer, std::string_view text, std::string_view requestId);
+        MCResult<void> SendMessage(MCPeer& peer, std::string_view text, std::string_view requestId,
+                                   MCOptionalRef<const MCSeat> expected = std::nullopt);
 
         /// <summary>READY, or not (heartbeat).</summary>
         MCResult<void> SetReady(MCPeer& peer, MCSeat& seat, bool ready);
@@ -411,8 +423,11 @@ namespace MCMcoApi
         /// </summary>
         MCResult<MCAdmission> Ticket(MCPeer& peer, const MCMatch& match, std::string_view epoch, bool host);
 
-        /// <summary>Leaves the room for the lobby (register_peer into the Lobby).</summary>
-        MCResult<void> LeaveRoom(MCPeer& peer);
+        /// <summary>
+        /// Leaves the room for the lobby (register_peer into the Lobby). Port-only (Redux HD): the seat
+        /// <paramref name="expected"/>, named as <see cref="Register"/> names it.
+        /// </summary>
+        MCResult<void> LeaveRoom(MCPeer& peer, MCOptionalRef<const MCSeat> expected = std::nullopt);
 
         /// <summary>
         /// Port-only (Redux HD; SPEC-mco-hosting.md): the host's room told its <paramref name="name"/>,

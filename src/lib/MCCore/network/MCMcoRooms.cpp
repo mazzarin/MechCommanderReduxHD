@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <future>
 #include <random>
 #include <set>
 
@@ -1156,7 +1157,7 @@ void MCMcoRooms::DoJoin(const std::string& roomId, std::string password)
         return;
     }
 
-    _Seat = std::move(*seat);
+    TakeSeat(std::move(*seat));
     // The room's chat from its start, as MCO's launcher's room reads it: the first poll brings its latest lines.
     _Seat->LastMessageId = 0;
     _InLobby = false;
@@ -1213,7 +1214,7 @@ void MCMcoRooms::DoHost(const std::string& name, int32_t maxPlayers, std::string
         return;
     }
 
-    _Seat = std::move(*seat);
+    TakeSeat(std::move(*seat));
     _InLobby = false;
     _NextPoll = Clock::now();
     Show(
@@ -1281,7 +1282,7 @@ void MCMcoRooms::DoHostBoth(MCMcoBoth both)
     }
 
     SDL_Log("MechCommander Online: the internet game is hosted there too, as \"%s\"", both.Name.c_str());
-    _Seat = std::move(*seat);
+    TakeSeat(std::move(*seat));
     _InLobby = false;
     _NextPoll = Clock::now();
     _DescribedMax = players;
@@ -1562,7 +1563,7 @@ void MCMcoRooms::DoSit(const std::string& roomId, const std::string& name, int32
         return;
     }
 
-    _Seat = std::move(*seat);
+    TakeSeat(std::move(*seat));
     _Silent = true;
     _InLobby = false;
     _NextPoll = Clock::now();
@@ -1591,6 +1592,13 @@ void MCMcoRooms::Unsit()
                 DoLeave();
             }
         });
+}
+
+void MCMcoRooms::TakeSeat(MCMcoApi::MCSeat seat)
+{
+    _Seat = std::move(seat);
+    ++_Seats;
+    Show([&](MCMcoSeen& seen) { seen.Seats = _Seats; });
 }
 
 void MCMcoRooms::LetSeatGo(std::string left)
@@ -1658,7 +1666,7 @@ void MCMcoRooms::DoLeave()
 
     EndMatch(false);
 
-    if (const auto left = _Service->LeaveRoom(_Peer); left)
+    if (const auto left = _Service->LeaveRoom(_Peer, *_Seat); left)
     {
         // Leaving is registering back in the lobby.
         _InLobby = true;
@@ -1668,6 +1676,45 @@ void MCMcoRooms::DoLeave()
         SDL_Log("MechCommander Online: leaving the room: %s", MCMcoApi::Describe(left.error()).c_str());
     }
 
+    LetSeatGo();
+}
+
+void MCMcoRooms::LetSeatGoAtQuit()
+{
+    // After the jobs asked before it (a LEAVE's leaving, a host's handing on): the seat may be gone by then.
+    const auto done = std::make_shared<std::promise<void>>();
+    const std::future<void> finished = done->get_future();
+    Post(
+        [this, done]
+        {
+            DoLetSeatGoAtQuit();
+            done->set_value();
+        });
+
+    if (finished.wait_for(QuitSeatWait) != std::future_status::ready)
+    {
+        SDL_Log("MechCommander Online: the room's seat wasn't let go within %lld ms of quitting; MCO drops it as its "
+                "polls stop",
+                MsOf(QuitSeatWait));
+    }
+}
+
+void MCMcoRooms::DoLetSeatGoAtQuit()
+{
+    if (!_Seat)
+    {
+        return;
+    }
+
+    // Out of MCO's lobby with the seat (unregister_peer); the account isn't signed out, to be resumed at the next start.
+    if (const auto out = _Service->Unregister(_Peer, *_Seat); !out)
+    {
+        SDL_Log("MechCommander Online: letting go of the seat in room %s at the quit: %s", _Seat->RoomId.c_str(),
+                MCMcoApi::Describe(out.error()).c_str());
+        return;
+    }
+
+    _InLobby = false;
     LetSeatGo();
 }
 
@@ -1688,6 +1735,7 @@ void MCMcoRooms::Say(std::string text)
     // Shown at once, as MCO's launcher shows it; MCO's copy takes its place (TakeMessages).
     std::string requestId = MCMcoApi::NewClientId();
     bool inRoom = false;
+    uint64_t seats = 0;
     Show(
         [&](MCMcoSeen& seen)
         {
@@ -1697,6 +1745,7 @@ void MCMcoRooms::Say(std::string text)
             }
 
             inRoom = true;
+            seats = seen.Seats;
             seen.Room->Chat.push_back(MCMcoChatLine{
                 .Name = MCMcoApi::Printable(seen.Username), .Text = MCMcoApi::Printable(text), .RequestId = requestId});
 
@@ -1708,7 +1757,15 @@ void MCMcoRooms::Say(std::string text)
 
     if (inRoom)
     {
-        Post([this, text = std::move(text), requestId = std::move(requestId)] { DoSay(text, requestId); });
+        // Port-only (Redux HD): from the seat it was said in, not one taken since.
+        Post(
+            [this, seats, text = std::move(text), requestId = std::move(requestId)]
+            {
+                if (_Seats == seats)
+                {
+                    DoSay(text, requestId);
+                }
+            });
     }
 }
 
@@ -1721,10 +1778,18 @@ void MCMcoRooms::SayBoth(std::string text)
         return;
     }
 
+    // Port-only (Redux HD; SPEC-mco-hosting.md's "The chat"): from the seat it was said in, not one taken since (a seat
+    // being left and the next asked for, a line said meanwhile).
+    uint64_t seats = 0;
+    {
+        const std::scoped_lock lock(_Lock);
+        seats = _Seen.Seats;
+    }
+
     Post(
-        [this, text = std::move(text)]
+        [this, seats, text = std::move(text)]
         {
-            if (_Seat && (_Both || _Silent))
+            if (_Seat && _Seats == seats && (_Both || _Silent))
             {
                 DoSay(text, MCMcoApi::NewClientId());
             }
@@ -1738,7 +1803,7 @@ void MCMcoRooms::DoSay(const std::string& text, const std::string& requestId)
         return;
     }
 
-    const auto sent = _Service->SendMessage(_Peer, text, requestId);
+    const auto sent = _Service->SendMessage(_Peer, text, requestId, *_Seat);
 
     if (sent)
     {

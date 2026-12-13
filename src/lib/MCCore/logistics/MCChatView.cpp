@@ -6,7 +6,6 @@
 #include "logistics/MCRoomModel.h"
 #include "main/MCGameStrings.h"
 #include "main/MCLogistics.h"
-#include "network/MCMcoSeats.h"
 #include "network/MCMultiPlayer.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlModel.h"
@@ -620,7 +619,7 @@ std::string MCChatView::ColourOf(int32_t playerNumber)
                : std::string(GameColour);
 }
 
-void MCChatView::Say(std::string_view text, bool toTeam)
+std::optional<std::string> MCChatView::Say(std::string_view text, bool toTeam)
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
@@ -630,19 +629,13 @@ void MCChatView::Say(std::string_view text, bool toTeam)
     if (game == nullptr || chat == nullptr || line.empty() || game->SessionManager == nullptr ||
         game->SessionManager->MyPlayer() == nullptr)
     {
-        return;
+        return std::nullopt;
     }
 
     game->SendChat(toTeam ? game->HomeTeamGroupID : 0, line, MCChatKind::Said);
     chat->ProcessChatString(game->SessionManager->MyPlayer()->Id, line, toTeam ? TeamColour : AllColour,
                             MCChatKind::Said);
-
-    // Port-only (Redux HD; SPEC-mco-hosting.md's "The chat"): a line to all said in the internet game's MCO room too,
-    // from this game's own seat there, as the session got it; a team's stays in the session.
-    if (!toTeam)
-    {
-        MCMcoSeats::Said(AsUtf8(line));
-    }
+    return AsUtf8(line);
 }
 
 std::string MCChatView::AsChatBytes(std::string_view typed)
