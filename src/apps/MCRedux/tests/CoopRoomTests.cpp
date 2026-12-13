@@ -145,6 +145,7 @@ namespace
     constexpr std::string_view LeftLoadingPort = "29656";
     constexpr std::string_view FreshAwayPort = "29657";
     constexpr std::string_view ClassicHandsPort = "29658";
+    constexpr std::string_view StoredWeaponsPort = "29659";
     constexpr std::string_view MatchAfterPort = "29653";
     constexpr std::string_view MatchAfterName = "Saturday match";
     constexpr int32_t MatchAfterPlayers = 6;
@@ -3867,6 +3868,48 @@ namespace
         MCScreenInput::PixelButton(MCClassicStage::LeftButton, down, x, y, MCClassicStage::Frame);
         Settle();
     }
+}
+
+/// <summary>
+/// Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op player's 'Mech stored outside the force lists its
+/// weapons on the remade 'MECH BAY, as single player's does; a match lists only the force's (1998's ShowsInventory).
+/// Red before: the stored 'Mech showed none in co-op.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op player's stored 'Mech lists its weapons on the remade 'MECH BAY")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Modern;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    MCPlanningRoom room(StoredWeaponsPort, TwoSeats);
+    MCCampaignScreen& screen = MCCampaignMenu::Screen()->get();
+    REQUIRE(!screen.Classic().has_value());
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    Settle();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    REQUIRE(!GlobalLog()->ForceMechList->Mechs.empty());
+    const std::shared_ptr<MCLogMech> stored = GlobalLog()->ForceMechList->Mechs.front();
+    REQUIRE(!MCMechBay::FittedCopies(*stored).empty());
+    tabs.Send(MCLogisticsTabs::MCPlace::Force, 0);
+    Settle();
+    REQUIRE(!tabs.StoredCards().empty());
+    size_t index = 0;
+
+    while (index < tabs.StoredCards().size() && tabs.UnitAt(MCLogisticsTabs::MCPlace::Stored, index) != stored)
+    {
+        ++index;
+    }
+
+    REQUIRE(index < tabs.StoredCards().size());
+    tabs.Pick(MCLogisticsTabs::MCPlace::Stored, index);
+    Settle();
+    REQUIRE(tabs.LabUnit() == stored);
+    CHECK_EQ(tabs.FittedRows().size(), MCMechBay::FittedCopies(*stored).size());
 }
 
 /// <summary>

@@ -9,6 +9,7 @@
 #include "logistics/MCStore.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCGameStrings.h"
+#include "mission/MCCoopIds.h"
 #include "main/MCInventoryList.h"
 #include "main/MCLogMech.h"
 #include "main/MCLogMechList.h"
@@ -33,6 +34,18 @@
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/Event.h>
 #include <RmlUi/Core/SystemInterface.h>
+
+namespace
+{
+    /// <summary>
+    /// Whether a stored 'Mech's weapons are listed: single player's and co-op's, the player's own company's; a match
+    /// lists only the force's (1998's ShowsInventory).
+    /// </summary>
+    bool ListsStoredWeapons()
+    {
+        return MultiPlayer() == nullptr || MCCoopIds::Played();
+    }
+}
 
 namespace
 {
@@ -1398,7 +1411,7 @@ MCCampaignScreen::MCUnitRow MCLogisticsTabs::UnitRow(const MCLogPart& unit) cons
     }
 
     // A match lists only the player's own 'Mechs' weapons (1998's ShowsInventory).
-    if (MultiPlayer() != nullptr && own == nullptr)
+    if (!ListsStoredWeapons() && own == nullptr)
     {
         return row;
     }
@@ -2158,7 +2171,7 @@ void MCLogisticsTabs::FillLab()
     _Engine = RepairOf(mech, MCMechBay::MCKnob::Engine).Repair;
 
     // A match lists only the player's own 'Mechs' weapons (1998's ShowsInventory).
-    if (MultiPlayer() != nullptr && worked == nullptr)
+    if (!ListsStoredWeapons() && worked == nullptr)
     {
         return;
     }
