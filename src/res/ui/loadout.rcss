@@ -167,12 +167,13 @@
 .mc-plate { height: 10dp; margin: 0 -2dp /* place */; background-color: var(--c-edge); font-size: var(--font-fine); line-height: var(--h-line); font-weight: var(--weight-caps);
             letter-spacing: var(--track-02); text-transform: uppercase; text-align: center; white-space: nowrap; }
 /* The pips centred over the portrait (it sits centred in its half), each pip and gap whole pixels at the window's size
-   (the screen's pipSide and pipGap, 2 units and 1 rounded), the condition bar as tall: six alike, a lost one's edge
-   one pixel (the user's, 13 Dec: they ran past the portrait, uneven). */
+   (the screen's pipSide and pipGap, 2 units and 1 rounded), the condition bar as tall: six alike, a lost one filled in
+   the rules' colour as the battle's pips are, no edge to fall between pixels (the user's, 13 Dec: they ran past the
+   portrait, uneven). */
 .mc-gauges { display: flex; flex-direction: row; align-items: center; margin-top: var(--s-2); }
 .mc-gauges .condition { height: 2dp; }
-.mc-gauges .pip { flex: 0 0 2dp; height: 2dp; }
-.mc-gauges .pip.lost { border-width: 1px; }
+.mc-gauges .pip { flex: 0 0 auto; width: 2dp; height: 2dp; }
+.mc-gauges .pip.lost { border-width: 0dp; background-color: var(--c-rule); }
 .mc-gauges > * { flex: 0 0 auto; }
 .mc-gauges > .condition { flex: 1 1 0; margin-right: var(--s-2); }
 .mc-gauges > .health { flex: 1 1 0; justify-content: center; }
