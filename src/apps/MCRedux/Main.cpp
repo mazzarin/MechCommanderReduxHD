@@ -1061,6 +1061,14 @@ int main(int argc, char** argv)
     SetupMco(*options);
     // An internet game's leaving reaches the service before the GUI stops (RunGame ends it, waiting up to this).
     const int result = RunGame(options->GameCommandLine, InternetLeaveWait);
+
+    // Port-only (Redux HD; SPEC-mco-hosting.md's "Seats"): a quit as asked lets go of a seat still held in an MCO room,
+    // a moment at most (MCMcoRooms::QuitSeatWait).
+    if (result == EXIT_SUCCESS && MCMcoRooms::Available())
+    {
+        MCMcoRooms::Now().LetSeatGoAtQuit();
+    }
+
     // MechCommander Online's thread ends (a player whose polls stop drops out of its lobby and rooms).
     MCMcoRooms::Release();
 

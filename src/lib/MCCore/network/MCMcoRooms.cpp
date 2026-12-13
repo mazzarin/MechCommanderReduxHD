@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <future>
 #include <random>
 #include <set>
 
@@ -1668,6 +1669,45 @@ void MCMcoRooms::DoLeave()
         SDL_Log("MechCommander Online: leaving the room: %s", MCMcoApi::Describe(left.error()).c_str());
     }
 
+    LetSeatGo();
+}
+
+void MCMcoRooms::LetSeatGoAtQuit()
+{
+    // After the jobs asked before it (a LEAVE's leaving, a host's handing on): the seat may be gone by then.
+    const auto done = std::make_shared<std::promise<void>>();
+    const std::future<void> finished = done->get_future();
+    Post(
+        [this, done]
+        {
+            DoLetSeatGoAtQuit();
+            done->set_value();
+        });
+
+    if (finished.wait_for(QuitSeatWait) != std::future_status::ready)
+    {
+        SDL_Log("MechCommander Online: the room's seat wasn't let go within %lld ms of quitting; MCO drops it as its "
+                "polls stop",
+                MsOf(QuitSeatWait));
+    }
+}
+
+void MCMcoRooms::DoLetSeatGoAtQuit()
+{
+    if (!_Seat)
+    {
+        return;
+    }
+
+    // Out of MCO's lobby with the seat (unregister_peer); the account isn't signed out, to be resumed at the next start.
+    if (const auto out = _Service->Unregister(_Peer); !out)
+    {
+        SDL_Log("MechCommander Online: letting go of the seat in room %s at the quit: %s", _Seat->RoomId.c_str(),
+                MCMcoApi::Describe(out.error()).c_str());
+        return;
+    }
+
+    _InLobby = false;
     LetSeatGo();
 }
 

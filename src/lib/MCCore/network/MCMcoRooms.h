@@ -256,6 +256,12 @@ public:
     void Join(std::string roomId, std::string password, std::string guestName = {});
     void Host(std::string name, int32_t maxPlayers, std::string password);
     void Leave();
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "Seats"): the game quitting as asked lets go of the seat it still
+    /// holds in an MCO room (unregister_peer), after the leaving and handing on already asked, waiting
+    /// <see cref="QuitSeatWait"/> at most. The account stays signed in. Nothing without a seat.
+    /// </summary>
+    void LetSeatGoAtQuit();
 
     // Port-only (Redux HD; SPEC-mco-hosting.md): an internet game on MCO too. Nothing of it is said on the screens: a
     // room or a seat MCO refuses is only logged, and the game plays on our service alone.
@@ -376,6 +382,11 @@ public:
     /// <summary>The room's chat lines kept, and the longest line said (the room's chat box's, as the room screen's).</summary>
     static constexpr size_t ChatLinesKept = 100;
     static constexpr size_t SayMost = 255;
+    /// <summary>
+    /// How long a quitting game waits for its seat's letting go (<see cref="LetSeatGoAtQuit"/>); a request still under
+    /// way then is ended as MCO's thread stops, and MCO drops the seat as its polls stop.
+    /// </summary>
+    static constexpr std::chrono::milliseconds QuitSeatWait{1200};
 
     /// <summary>The screens' words.</summary>
     static constexpr std::string_view SigningInText = "Signing in...";
@@ -478,6 +489,7 @@ private:
     /// </summary>
     void LetSeatGo(std::string left = {});
     void DoLeave();
+    void DoLetSeatGoAtQuit();
     void DoStart();
     void DoSay(const std::string& text, const std::string& requestId);
     /// <summary>A poll's chat lines into the room's, the player's own taking their places.</summary>

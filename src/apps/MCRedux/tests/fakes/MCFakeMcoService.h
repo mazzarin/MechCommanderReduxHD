@@ -89,6 +89,8 @@ namespace MCFakeMcoService
     inline constexpr size_t TicketLength = 64;
     /// <summary>The form field of the request MCService::HoldSessions holds, and how often it looks to let it go.</summary>
     inline constexpr std::string_view HeldAction = "action=create_session";
+    /// <summary>A request's action field as its form names it, before the action.</summary>
+    inline constexpr std::string_view ActionField = "action=";
     inline constexpr std::chrono::milliseconds HoldStep{2};
     /// <summary>The room's chat lines a poll brings at most (as room_poll's limit asks).</summary>
     inline constexpr size_t MessagesPerPoll = 50;
@@ -238,6 +240,22 @@ namespace MCFakeMcoService
         /// </summary>
         std::atomic<bool> HoldSessions = false;
         std::atomic<bool> SessionRefused = false;
+
+        /// <summary>
+        /// Port-only (Redux HD): each request of <paramref name="action"/> (unregister_peer...) waits, as MCO takes its
+        /// time, until <see cref="LetGo"/>; one action at a time.
+        /// </summary>
+        void Hold(std::string_view action)
+        {
+            const std::scoped_lock lock(_HeldLock);
+            _Held = std::format("{}{}", ActionField, action);
+        }
+
+        void LetGo()
+        {
+            const std::scoped_lock lock(_HeldLock);
+            _Held.clear();
+        }
 
         /// <summary><paramref name="username"/> in <paramref name="roomId"/> says <paramref name="text"/> (a text line).</summary>
         void Say(std::string_view roomId, std::string_view username, std::string text)
@@ -409,7 +427,7 @@ namespace MCFakeMcoService
                                                            MCHttpSource::MCReply& reply) override
         {
             // Held outside the lock, so the test can change MCO meanwhile.
-            while (HoldSessions && post.Body.contains(HeldAction))
+            while ((HoldSessions && post.Body.contains(HeldAction)) || Holding(post.Body))
             {
                 std::this_thread::sleep_for(HoldStep);
             }
@@ -658,6 +676,33 @@ namespace MCFakeMcoService
                     {"event_player", player}};
         }
 
+        /// <summary>
+        /// <paramref name="peer"/> out of its room: a room it hosted closes for the others; a guest's leaving is said in
+        /// its chat.
+        /// </summary>
+        void OutOfRoom(MCPeer& peer)
+        {
+            if (peer.Host && !peer.RoomId.empty())
+            {
+                peer.Host = false;
+                CloseRoom(std::exchange(peer.RoomId, {}), "closed");
+            }
+            else if (!peer.RoomId.empty())
+            {
+                AppendLine(peer.RoomId, Event("left", peer.Username));
+            }
+
+            peer.RoomId.clear();
+            peer.Host = false;
+        }
+
+        /// <summary>Whether a request of <paramref name="body"/> is held (<see cref="Hold"/>).</summary>
+        bool Holding(const std::string& body) const
+        {
+            const std::scoped_lock lock(_HeldLock);
+            return !_Held.empty() && body.contains(_Held);
+        }
+
         /// <summary>A line in the room's chat, numbered on from MCO's last (under the lock).</summary>
         void AppendLine(const std::string& roomId, Json fields)
         {
@@ -742,20 +787,7 @@ namespace MCFakeMcoService
                 peer.Username = fields["username"];
                 peer.PeerToken = fresh ? NextHex(MCMcoApi::TokenDigits) : peer.PeerToken;
                 _Removed.erase(client);
-
-                // Out of a room it hosted: the room closes for the others; a guest's leaving is said in its chat.
-                if (peer.Host && !peer.RoomId.empty())
-                {
-                    peer.Host = false;
-                    CloseRoom(std::exchange(peer.RoomId, {}), "closed");
-                }
-                else if (!peer.RoomId.empty())
-                {
-                    AppendLine(peer.RoomId, Event("left", peer.Username));
-                }
-
-                peer.RoomId.clear();
-                peer.Host = false;
+                OutOfRoom(peer);
 
                 if (fields["is_host"] == "1")
                 {
@@ -814,6 +846,8 @@ namespace MCFakeMcoService
 
             if (action == "unregister_peer")
             {
+                // Port-only (Redux HD): out of MCO's lobby with its seat, as register_peer leaves one.
+                OutOfRoom(peer);
                 _Peers.erase(known);
                 return {HttpOk, Success()};
             }
@@ -1015,6 +1049,12 @@ namespace MCFakeMcoService
 
         mutable std::mutex _Lock;
         uint64_t _Made = 0;
+        /// <summary>
+        /// The action field held (<see cref="Hold"/>), empty for none; under its own lock, as a held request waits
+        /// outside _Lock.
+        /// </summary>
+        mutable std::mutex _HeldLock;
+        std::string _Held;
         std::string _AccountClient = std::string(MCMcoApi::ClientIdDigits, 'c');
         std::string _AccountToken;
         std::map<std::string, MCPeer> _Peers;
