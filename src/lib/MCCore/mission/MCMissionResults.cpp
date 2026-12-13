@@ -105,6 +105,22 @@ auto HomeSideLost(uint32_t scenarioResult, int32_t homeAlignment) -> bool
            (scenarioResult == 2 && homeAlignment == 1);
 }
 
+auto PilotResult(const std::shared_ptr<MCMechWarrior>& warrior, const MCMover& vehicle, uint32_t scenarioResult)
+    -> MCMissionPilotResult
+{
+    MCMissionPilotResult entry{.Warrior = warrior, .OldRank = static_cast<int8_t>(warrior->Rank)};
+
+    for (size_t skill = 0; skill < entry.Skills.size(); skill++)
+    {
+        entry.Skills[skill] = static_cast<int32_t>(warrior->SkillRank[skill]);
+    }
+
+    ApplyMissionExperience(*warrior, vehicle, scenarioResult);
+    Assert(entry.OldRank <= static_cast<int8_t>(warrior->Rank), 0, "Hey, how'd we drop in rank???");
+    entry.SortKey = PilotSortKey(static_cast<int8_t>(warrior->Rank), warrior->Callsign);
+    return entry;
+}
+
 auto GatherSinglePlayerResults(const MCScenario& scenario, uint32_t scenarioResult) -> MCMissionResults
 {
     MCMissionResults results;
@@ -195,18 +211,7 @@ auto GatherSinglePlayerResults(const MCScenario& scenario, uint32_t scenarioResu
             continue;
         }
 
-        MCMissionPilotResult& entry = results.Pilots.emplace_back();
-        entry.Warrior = warrior;
-        entry.OldRank = static_cast<int8_t>(warrior->Rank);
-
-        for (size_t skill = 0; skill < entry.Skills.size(); skill++)
-        {
-            entry.Skills[skill] = static_cast<int32_t>(warrior->SkillRank[skill]);
-        }
-
-        ApplyMissionExperience(*warrior, *vehicle, scenarioResult);
-        Assert(entry.OldRank <= static_cast<int8_t>(warrior->Rank), 0, "Hey, how'd we drop in rank???");
-        entry.SortKey = PilotSortKey(static_cast<int8_t>(warrior->Rank), warrior->Callsign);
+        results.Pilots.push_back(PilotResult(warrior, *vehicle, scenarioResult));
     }
 
     SortPilotResults(results.Pilots);

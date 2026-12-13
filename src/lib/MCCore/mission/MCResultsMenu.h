@@ -219,6 +219,13 @@ private:
     MCMissionResults _Results;
     MCResultsCount _Count;
     bool _Match = false;
+    /// <summary>
+    /// A match's boxes (its time, the commanders by kills, the best pilot, a side's pilots a page) rather than a
+    /// campaign's (MCMissionEnd::CampaignResults: the objectives, the RP earned, the salvage and the pilots, counted up).
+    /// </summary>
+    bool _MatchBoxes = false;
+    /// <summary>A co-op mission's: a campaign's boxes, but no salvage list, and a match's ways on.</summary>
+    bool _Coop = false;
     std::string _Eyebrow;
     std::string _Title;
     std::string _Earned;

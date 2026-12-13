@@ -2253,14 +2253,17 @@ void MCCoopSession::MissionEnded()
             session.Campaign.Seats.size());
 }
 
-void MCCoopSession::GiveExperience(uint32_t scenarioResult)
+std::vector<MCMissionPilotResult> MCCoopSession::GiveExperience(uint32_t scenarioResult)
 {
+    std::vector<MCMissionPilotResult> own;
     const MCOptionalRef<MCCoopSession> current = Current();
 
     if (!current.has_value() || !Playing() || Scenario() == nullptr)
     {
-        return;
+        return own;
     }
+
+    const std::optional<size_t> seat = current->get().OwnSeat();
 
     for (const MCCoopFielded& unit : current->get().Fielded)
     {
@@ -2273,11 +2276,40 @@ void MCCoopSession::GiveExperience(uint32_t scenarioResult)
             FieldedMech(unit, "at its results", "its MechWarrior gains nothing");
 
         // As single player's results: a 'Mech that never woke gives its pilot nothing.
-        if (fielded.has_value() && fielded->first->GetAwake() != 0)
+        if (!fielded.has_value() || fielded->first->GetAwake() == 0)
+        {
+            continue;
+        }
+
+        if (seat == unit.Seat)
+        {
+            own.push_back(PilotResult(fielded->second, *fielded->first, scenarioResult));
+        }
+        else
         {
             ApplyMissionExperience(*fielded->second, *fielded->first, scenarioResult);
         }
     }
+
+    SortPilotResults(own);
+    return own;
+}
+
+std::optional<int32_t> MCCoopSession::OwnEarnings()
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || !Playing() || Scenario() == nullptr)
+    {
+        return std::nullopt;
+    }
+
+    const MCCoopSession& session = *current;
+    const std::optional<size_t> seat = session.OwnSeat();
+    const std::vector<int32_t> shares = MCCoopCampaign::SplitEarnings(
+        Scenario()->CalcResourcePointsEarned(), session._Finishers.value_or(session.SeatsHere()),
+        session.Campaign.Seats.size(), session.Campaign.DealTurn);
+    return seat.has_value() && *seat < shares.size() ? shares[*seat] : 0;
 }
 
 void MCCoopSession::GatherResults()

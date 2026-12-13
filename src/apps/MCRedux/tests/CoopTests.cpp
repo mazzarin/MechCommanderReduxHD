@@ -1979,6 +1979,8 @@ namespace
     /// </summary>
     constexpr std::string_view CoopGuestAfterFile = "guest-after-";
     constexpr std::string_view CoopGuestResultFile = "guest-result-";
+    /// <summary>The guest's word of the RP its results showed earned, before the round's number.</summary>
+    constexpr std::string_view CoopGuestEarnedFile = "guest-earned-";
     /// <summary>The guest's word that its force for a campaign mission is made, before the mission's number.</summary>
     constexpr std::string_view CoopGuestForceFile = "guest-force-";
     /// <summary>
@@ -3306,6 +3308,56 @@ namespace
         }
     }
 
+    /// <summary>
+    /// A co-op mission's results on this game (<paramref name="result"/>), the campaign's as single player's are: the
+    /// objectives listed, the tonnage bonus after them when a win earned one, no salvage list and no match's places, and
+    /// a line for each of this game's seat's fielded 'Mechs' MechWarriors alone. The RP they show earned.
+    /// </summary>
+    int32_t CheckCoopResults(const MCCoopSession& session, uint32_t result)
+    {
+        const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
+        REQUIRE(results.has_value());
+        const MCResultsScreen& screen = *results;
+        CHECK(screen.Places().empty());
+        CHECK(screen.Salvage().empty());
+        CHECK(!screen.Objectives().empty());
+        const MCObjectiveList& objectives = Scenario()->Objectives;
+        const MCScenarioObjective& bonus = objectives[objectives.Count()];
+        const bool bonusEarned =
+            result >= MissionWonFrom && bonus.Type == MCScenarioObjective::TonnageBonus && bonus.Points > 0;
+        CHECK_EQ(std::ranges::count(screen.Objectives(), std::string(MCResultsMenu::BonusHead),
+                                    &MCResultsScreen::MCObjectiveRow::Head),
+                 bonusEarned ? 1 : 0);
+        std::set<std::string> fielded;
+
+        for (const MCCoopFielded& unit : session.Fielded)
+        {
+            const std::shared_ptr<MCMechWarrior> pilot =
+                MCMissionLogisticsBridge::ScenarioWarrior(static_cast<uint32_t>(unit.Warrior));
+            const auto mech =
+                pilot != nullptr ? std::static_pointer_cast<MCMover>(LockObject(pilot->Vehicle)) : nullptr;
+
+            if (unit.Kind == MCCoopUnitKind::Mech && session.OwnSeat() == unit.Seat && mech != nullptr &&
+                mech->GetAwake() != 0)
+            {
+                fielded.insert(pilot->Callsign);
+            }
+        }
+
+        std::set<std::string> lines;
+
+        for (const MCMissionPilotResult& line : screen.Results().Pilots)
+        {
+            const std::shared_ptr<MCMechWarrior> pilot = line.Warrior.lock();
+            REQUIRE(pilot != nullptr);
+            lines.insert(pilot->Callsign);
+        }
+
+        CHECK(!fielded.empty());
+        CHECK(lines == fielded);
+        return screen.Results().ResourcePointsEarned;
+    }
+
     /// <summary>The mission's fielded 'Mechs' MechWarriors' skills (their ranks) and skill points, by seat and callsign.</summary>
     using MCFieldedSkills = std::map<std::pair<size_t, std::string>, MCPilotSkills>;
 
@@ -3527,18 +3579,22 @@ namespace
     }
 
     /// <summary>
-    /// The mission ended on the host's game (its script runs there alone) as a big win, its objectives met, the result
-    /// sent so every game ends, as the match tests end a match their script doesn't.
+    /// The mission ended on the host's game (its script runs there alone) as a big win, its objectives met as its script
+    /// meets them (every game told, before the end), the result sent so every game ends, as the match tests end a match
+    /// their script doesn't.
     /// </summary>
     void EndOnHostAsWin()
     {
-        MCObjectiveList& objectives = Scenario()->Objectives;
+        const MCObjectiveList& objectives = Scenario()->Objectives;
 
         for (int32_t i = 0; i < objectives.Count(); i++)
         {
-            objectives.SetStatus(i, MCScenarioObjective::Succeeded);
+            static_cast<void>(
+                MCAblEffects::Make({.Routine = MCAblRoutineKey::SetObjectiveStatus,
+                                    .Integers = {i, static_cast<int32_t>(MCScenarioObjective::Succeeded)}}));
         }
 
+        MultiPlayer()->SendCoopEffects();
         ScenarioResult = MissionWonBig;
         MultiPlayer()->SendEndScenario(static_cast<int32_t>(ScenarioResult));
     }
@@ -3642,6 +3698,10 @@ namespace
                 run.Result = ScenarioResult;
             }
 
+            // Its results its own seat's (CheckCoopResults), said before its result, so they're up while it checks.
+            MCTwoGames::PlayTo("the results", [] { return Mission()->ResultsUp(); });
+            MCTwoGames::Say(folder / std::format("{}{}", CoopGuestEarnedFile, round),
+                            std::format("{}", CheckCoopResults(CoopSessionHeld(), run.Result)));
             MCTwoGames::Say(folder / std::format("{}{}", CoopGuestResultFile, round), std::format("{}", run.Result));
             // The host's rematch (REPLAY MISSION after a loss): back in its room, a new session, the campaign's save
             // after the mission taken: a newer one after a win, the same after a loss, which keeps nothing.
@@ -3734,6 +3794,7 @@ namespace
             // NEXT MISSION (REMATCH's place: a co-op room's way on with everyone, REPLAY MISSION after a loss; no
             // player chooses alone) from the results: the guest told, the room hosted again at the campaign's mission.
             MCTwoGames::PlayTo("the results", [] { return Mission()->ResultsUp() && MCRoomEnd::OffersRematch(); });
+            const int32_t earned = CheckCoopResults(session, run.Result);
             const MCFieldedSkills ended = FieldedBattleSkills(session);
             CHECK(!MCRoomEnd::OffersRematchAll());
             const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
@@ -3773,6 +3834,13 @@ namespace
             if (session.AfterMission.has_value() && session.AfterMission->Won)
             {
                 CheckPilotsEarned(session, before, started, ended);
+                // Each game's results showed the share its seat was paid.
+                REQUIRE_EQ(session.AfterMission->Shares.size(), size_t{2});
+                CHECK_EQ(earned, session.AfterMission->Shares[0]);
+                CHECK(earned > 0);
+                std::ifstream guestEarned(folder / std::format("{}{}", CoopGuestEarnedFile, round));
+                CHECK_EQ(std::string(std::istreambuf_iterator<char>(guestEarned), {}),
+                         std::format("{}", session.AfterMission->Shares[1]));
             }
 
             // Every game's copy of the save the same, the host's kept.

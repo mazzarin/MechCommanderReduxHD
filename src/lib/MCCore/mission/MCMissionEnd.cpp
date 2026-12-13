@@ -193,7 +193,7 @@ auto MCResultsCount::StepObjectives() -> void
         _StepIndex++;
     }
 
-    if (drew && MultiPlayer() == nullptr)
+    if (drew && MCMissionEnd::CampaignResults())
     {
         Play(LineSound);
         _NextDrawTime = ResultsStepTicks + MouseTicks;
@@ -274,9 +274,18 @@ auto MCMissionEnd::Gather() -> MCMissionResults
     }
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op campaign's MechWarriors gain
-    // experience as single player's pilots do; a match's pilots keep none.
-    MCCoopSession::GiveExperience(ScenarioResult);
-    return GatherMultiplayerResults(scenario);
+    // experience as single player's pilots do, and its results are the campaign's, each player's own: its seat's pilots
+    // and share of the earnings. A match's pilots keep none.
+    std::vector<MCMissionPilotResult> own = MCCoopSession::GiveExperience(ScenarioResult);
+    MCMissionResults results = GatherMultiplayerResults(scenario);
+
+    if (MCCoopIds::InForce())
+    {
+        results.Pilots = std::move(own);
+        results.ResourcePointsEarned = MCCoopSession::OwnEarnings().value_or(0);
+    }
+
+    return results;
 }
 
 auto MCMissionEnd::CommanderLines(const MCMissionResults& results) -> std::vector<MCCommanderLine>
@@ -390,8 +399,13 @@ auto MCMissionEnd::ShowsTonnageBonus() -> bool
 {
     std::shared_ptr<const MCScenario> scenario = Scenario();
     const MCScenarioObjective& bonus = scenario->Objectives[scenario->Objectives.Count()];
-    return MultiPlayer() == nullptr && bonus.Type == MCScenarioObjective::TonnageBonus && bonus.Points > 0 &&
+    return CampaignResults() && bonus.Type == MCScenarioObjective::TonnageBonus && bonus.Points > 0 &&
            ScenarioResult > WonAbove && Solo == 0;
+}
+
+auto MCMissionEnd::CampaignResults() -> bool
+{
+    return MultiPlayer() == nullptr || MCCoopIds::InForce();
 }
 
 auto MCMissionEnd::TimesOut() -> bool

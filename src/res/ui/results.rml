@@ -15,7 +15,8 @@
      rank, kills and skills; each counted up a step at a time. A match's, as 1998's: its numbers for the player's team,
      the commanders by kills and the best pilot at the left; the same twelve boxes, a side's pilots at a time under a
      switch of whose side (Z and C: Friendly first, then Enemy; past twelve a page each twelve); REMATCH (the host's;
-     a co-op mission's NEXT MISSION or REPLAY MISSION, taking everyone on) and DONE. Port-only (SPEC-rematch.md):
+     a co-op mission's NEXT MISSION or REPLAY MISSION, taking everyone on) and DONE. A co-op mission's, single player's
+     boxes, each player's own (their share of the RP, their pilots), without the salvage list, and the match's ways on. Port-only (SPEC-rematch.md):
      REMATCH on every player's, and under the title a line of the others' choices (each name in its colour, *Rematch*
      or *Done* once chosen; shown once someone has chosen), ending with why REMATCH went ("The rematch has started."). -->
 <body class="over-battle" data-model="results">
@@ -50,8 +51,8 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="eyebrow" data-if="!match">Salvage list</div>
-                        <div class="well salvage" data-if="!match">
+                        <div class="eyebrow" data-if="!match &amp;&amp; !coop">Salvage list</div>
+                        <div class="well salvage" data-if="!match &amp;&amp; !coop">
                             <div class="scroll-box salvage-box" data-if="salvage.size > 0" data-visible="salvageShown">
                                 <div class="scroller reading" id="salvage">
                                     <div class="salvage-row" data-for="s : salvage">

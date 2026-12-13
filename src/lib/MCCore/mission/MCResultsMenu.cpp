@@ -287,7 +287,8 @@ void MCResultsScreen::MakeModels(Rml::Context& context)
 {
     _Model = std::make_unique<MCRmlModel>(context, ScreenModel);
     MCRmlModel& model = *_Model;
-    model.Value("match", _Match);
+    model.Value("match", _MatchBoxes);
+    model.Value("coop", _Coop);
     model.Value("eyebrow", _Eyebrow);
     model.Value("title", _Title);
     model.Value("earned", _Earned);
@@ -367,6 +368,8 @@ void MCResultsScreen::OnDestroy()
 void MCResultsScreen::SetUp()
 {
     _Match = MultiPlayer() != nullptr;
+    _MatchBoxes = !MCMissionEnd::CampaignResults();
+    _Coop = _Match && !_MatchBoxes;
     _Begun = true;
     MCMissionEnd::Begin();
     _Count.Start();
@@ -391,8 +394,9 @@ void MCResultsScreen::SetUp()
             MCFigure{.Number = std::to_string(values[at]), .What = std::string(MCResultsMenu::FigureNames[at])});
     }
 
-    // A match's rows read the session's names, before its session is left.
-    if (_Match)
+    // A match's rows read the session's names, before its session is left. Co-op's are the campaign's, as single
+    // player's.
+    if (_MatchBoxes)
     {
         FillMatch();
     }
@@ -479,10 +483,13 @@ void MCResultsScreen::FillSinglePlayer()
     }
 
     // What the campaign gets (the bridge: the 'Mechs salvaged, and the parts from what was salvaged, each part summed).
+    // Co-op's is dealt among the players by the host's game after the results (MCCoopSession::Gather), each player's
+    // reaching its company with the host's save: the screen lists none.
     _Salvage.clear();
     std::vector<std::pair<uint8_t, int32_t>> parts;
 
-    for (const std::shared_ptr<MCGameObject>& object : MCResultsReads::Salvage())
+    for (const std::shared_ptr<MCGameObject>& object :
+         _Coop ? std::vector<std::shared_ptr<MCGameObject>>() : MCResultsReads::Salvage())
     {
         if (object->ObjectClass == MCObjectClass::BattleMech)
         {
@@ -671,7 +678,7 @@ void MCResultsScreen::ShowPage(size_t at)
 
 bool MCResultsScreen::ShowCounted()
 {
-    if (_Match)
+    if (_MatchBoxes)
     {
         return false;
     }
@@ -736,7 +743,7 @@ void MCResultsScreen::OnFrame()
         return;
     }
 
-    if (!_Match)
+    if (!_MatchBoxes)
     {
         _Count.Run(_Results);
     }
@@ -913,7 +920,7 @@ void MCResultsScreen::Retry() const
 
 bool MCResultsScreen::Finished() const
 {
-    return _Match || _Count.Finished();
+    return _MatchBoxes || _Count.Finished();
 }
 
 // MCResultsMenu

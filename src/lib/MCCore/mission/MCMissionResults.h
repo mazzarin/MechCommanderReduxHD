@@ -105,6 +105,14 @@ int32_t ApplySkillUps(float& rank, float& points, float maxSkill);
 /// </summary>
 void ApplyMissionExperience(MCMechWarrior& warrior, const MCMover& vehicle, uint32_t scenarioResult);
 
+/// <summary>
+/// Single player's line of MechWarrior <paramref name="warrior"/> of 'Mech <paramref name="vehicle"/>: its rank and
+/// skills as the scenario left them, then the experience its end gives it (<see cref="ApplyMissionExperience"/>), and its
+/// sort key.
+/// </summary>
+MCMissionPilotResult PilotResult(const std::shared_ptr<MCMechWarrior>& warrior, const MCMover& vehicle,
+                                 uint32_t scenarioResult);
+
 /// <summary>Sorts pilot lines by their key, ascending, as MCX.EXE's qsort did (equal keys included).</summary>
 void SortPilotResults(std::span<MCMissionPilotResult> pilots);
 

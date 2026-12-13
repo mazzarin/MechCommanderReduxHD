@@ -13,6 +13,7 @@
 #include "lib/MCOptionalRef.h"
 #include "lib/MCRandomId.h"
 #include "logistics/MCCoopCampaign.h"
+#include "mission/MCMissionResults.h"
 #include "network/MCCoopSeatMessages.h"
 
 #include <expected>
@@ -309,9 +310,18 @@ public:
     /// <summary>
     /// A co-op campaign's mission's results screen (MCMissionEnd::Gather, every game's): each seat's fielded 'Mechs'
     /// MechWarriors given the experience <paramref name="scenarioResult"/> brings them, as single player's results give
-    /// its pilots theirs (ApplyMissionExperience: a won mission's skill-ups), before the host gathers its results.
+    /// its pilots theirs (ApplyMissionExperience: a won mission's skill-ups), before the host gathers its results. This
+    /// game's own seat's are its results' lines, as single player's (PilotResult), in their order; none outside co-op.
     /// </summary>
-    static void GiveExperience(uint32_t scenarioResult);
+    static std::vector<MCMissionPilotResult> GiveExperience(uint32_t scenarioResult);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): this game's seat's share of a co-op
+    /// mission's earnings (MCScenario::CalcResourcePointsEarned split as the host's results pay it,
+    /// MCCoopCampaign::SplitEarnings, among the seats whose players are there at its end), its results screen's RP
+    /// earned. None outside co-op.
+    /// </summary>
+    static std::optional<int32_t> OwnEarnings();
 
     /// <summary>
     /// The host's way back from a co-op mission begins, the mission still there (MCMission::EndScenarioLeavingWayBack):

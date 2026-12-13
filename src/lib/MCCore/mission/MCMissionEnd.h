@@ -144,8 +144,18 @@ namespace MCMissionEnd
     /// <summary>The results closed: the game's input back to it.</summary>
     void End();
 
-    /// <summary>Whether the tonnage bonus is listed after the secondary objectives (single player, won, not solo).</summary>
+    /// <summary>
+    /// Whether the tonnage bonus is listed after the secondary objectives (a campaign's results, won, not solo: co-op's
+    /// pays it too).
+    /// </summary>
     bool ShowsTonnageBonus();
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): whether the results are a campaign
+    /// mission's, single player's or co-op's: its objectives, RP earned and pilots' gains counted up as 1998's single
+    /// player screen has them. A match's are its kills and places.
+    /// </summary>
+    bool CampaignResults();
 
     /// <summary>
     /// Whether a match's results close by themselves after <see cref="MatchTimeout"/> (a launcher's match; port-only:
