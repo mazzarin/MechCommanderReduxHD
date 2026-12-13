@@ -868,8 +868,8 @@ void MCMechBayClassic::MechRowMouse(int kind, int x, int y, int button, const st
         return;
     }
 
-    // A match's force is outfitted as it was bought.
-    if (MultiPlayer() != nullptr)
+    // A match's force is outfitted as it was bought; a co-op campaign's is repaired as single player's.
+    if (!MCPlanningActions::Repairs())
     {
         return;
     }

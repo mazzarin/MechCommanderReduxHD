@@ -1,0 +1,52 @@
+#pragma once
+#include <cstdint>
+#include <utility>
+
+/// <summary>
+/// Port-only (CLASSIC): what the CLASSIC screens' tests share: release 12's 640x480 coordinates in a window of any shape,
+/// and the mouse moved, clicked and dragged there as its player does.
+/// </summary>
+namespace MCClassicStage
+{
+    /// <summary>
+    /// A frame's time, and the frames a drag takes to move (RmlUi's drag starts once the mouse moves): the room's, and
+    /// release 12's logistics test's (its Drag's eight steps).
+    /// </summary>
+    inline constexpr float Frame = 1.0f / 15.0f;
+    inline constexpr int32_t DragFrames = 4;
+    inline constexpr int32_t LogisticsDragFrames = 8;
+    inline constexpr uint8_t LeftButton = 1;
+
+    /// <summary>The menus' window in pixels.</summary>
+    std::pair<int32_t, int32_t> WindowPixels();
+
+    /// <summary>
+    /// How much wider than 640 CLASSIC's campaign stage is now (a page in a window wider than 4:3), 0 on any other
+    /// screen.
+    /// </summary>
+    int32_t StageExtra();
+
+    /// <summary>The rows of 1998's right part CLASSIC's campaign page cuts off at the stage's bottom; 0 on any other screen.</summary>
+    int32_t PaneCut();
+
+    /// <summary>A point <paramref name="y"/> of release 12's right part kept above where a wide stage cuts it off.</summary>
+    int32_t AbovePaneCut(int32_t y);
+
+    /// <summary>
+    /// A point of CLASSIC's 640x480 stage, the middle of its pixel, in the window's pixels; with
+    /// <paramref name="centred"/>, a point of a box a wide stage centres (the purchase dialog, the message box).
+    /// </summary>
+    std::pair<float, float> OnStage(int32_t x, int32_t y, bool centred = false);
+
+    /// <summary>The mouse moved to a stage pixel.</summary>
+    void StageMove(int32_t x, int32_t y);
+
+    /// <summary>The left button pressed and let go at a stage pixel (<paramref name="centred"/>: OnStage's).</summary>
+    void StageClick(int32_t x, int32_t y, bool centred = false);
+
+    /// <summary>A drag on the stage in <paramref name="steps"/> moves, each at a stage pixel, as release 12's test's Drag.</summary>
+    void StageDrag(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t steps = DragFrames);
+
+    /// <summary>A point of the 'MECH BAY's first row, from the row's own left and top.</summary>
+    std::pair<int32_t, int32_t> OnFirstRow(int32_t x, int32_t y);
+}

@@ -2242,8 +2242,8 @@ TEST_CASE_ISOLATED("game: co-op 'Mech bay: REPAIR FORCE through an order repairs
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a repair knob moved through an order does
 /// what the screen's slider does (MCMechBay::MoveKnob from where the 'Mech arrived): the armour whole, then back to
-/// where it arrived (refunded), the engine whole. Refused: a knob where it is, a place off the track or no engine
-/// level's, a knob the bay hasn't, an engine level the points don't reach.
+/// where it arrived (refunded), the engine whole, and again where it stands (a guest's drag back to it). Refused: a place
+/// off the track or no engine level's, a knob the bay hasn't, an engine level the points don't reach.
 /// </summary>
 TEST_CASE_ISOLATED("game: co-op 'Mech bay: a repair knob moved through an order repairs and refunds as the screen's")
 {
@@ -2290,7 +2290,8 @@ TEST_CASE_ISOLATED("game: co-op 'Mech bay: a repair knob moved through an order 
             return 0;
         });
 
-    bay.CheckNothingDone(move(engine, whole), MCCoopAnswer::Refused);
+    // Where it stands (a guest's drag taken back to it before any other place went): done, not refused.
+    bay.CheckNothingDone(move(engine, whole), MCCoopAnswer::Done);
     bay.CheckNothingDone(move(armour, MCMechBay::KnobRight + 1), MCCoopAnswer::Refused);
     bay.CheckNothingDone(move(engine, whole - 1), MCCoopAnswer::Refused);
     MCCoopOrder noKnob = OrderNaming(MCCoopOp::MoveKnob, "Commando W");

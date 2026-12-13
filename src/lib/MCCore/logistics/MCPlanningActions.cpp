@@ -1020,7 +1020,8 @@ MCPlanningActions::MCActed<std::optional<int32_t>> MCPlanningActions::MoveKnob(M
         }
 
         order->Other = static_cast<int16_t>(knob);
-        order->Value = static_cast<int16_t>(position);
+        // (CLASSIC's drag is at any place of the mouse's; the host takes the slider's.)
+        order->Value = static_cast<int16_t>(MCMechBay::SliderPlace(knob, position));
         std::optional<int32_t> moved = MCMechBay::MoveKnob(mech, knobs, knob, position);
 
         // Another knob's, or another 'Mech's, waiting goes first.

@@ -50,6 +50,13 @@ namespace MCMechBay
     /// <summary>The engine knob's place for engine damage <paramref name="hits"/> (0 whole, to 3).</summary>
     int32_t EngineKnob(uint8_t hits);
 
+    /// <summary>
+    /// Port-only (Redux HD): where <paramref name="knob"/>'s slider stands for a drag at <paramref name="position"/>: on
+    /// the track, the engine's at one of its levels. <see cref="MoveKnob"/> does the same for both, and a co-op host
+    /// takes a guest's knob only at such a place.
+    /// </summary>
+    int32_t SliderPlace(MCKnob knob, int32_t position);
+
     /// <summary>Where a mech's knobs start (where it arrived) and how many track pixels a point takes.</summary>
     struct MCKnobs
     {

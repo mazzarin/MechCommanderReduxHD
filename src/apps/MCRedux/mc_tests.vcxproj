@@ -622,6 +622,7 @@
     <ClCompile Include="tests\CameraTests.cpp" />
     <ClCompile Include="tests\CampaignMenuTests.cpp" />
     <ClCompile Include="tests\ClassicRoomTests.cpp" />
+    <ClCompile Include="tests\ClassicStage.cpp" />
     <ClCompile Include="tests\ClassicTests.cpp" />
     <ClCompile Include="tests\ColorTests.cpp" />
     <ClCompile Include="tests\ConsoleTests.cpp" />
@@ -774,6 +775,7 @@
     <ClInclude Include="MCWebSocketOpen.h" />
     <ClInclude Include="MCWinHttp.h" />
     <ClInclude Include="stdafx.h" />
+    <ClInclude Include="tests\ClassicStage.h" />
     <ClInclude Include="tests\fakes\MCFakeGamesService.h" />
     <ClInclude Include="tests\fakes\MCFakeMcoRelay.h" />
     <ClInclude Include="tests\fakes\MCFakeMcoService.h" />

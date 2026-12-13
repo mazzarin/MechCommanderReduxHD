@@ -561,6 +561,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   told why, and the room passes to the next.
 - **Redux HD.** In a co-op campaign a 'Mech or vehicle bought and sold before the next mission pays back what it does in
   single player. It paid back much less. A 'Mech's repair sliders stay where they were left too.
+- **Redux HD.** Repairs work in a co-op campaign under CLASSIC. Its 'MECH BAY's sliders, REPAIR ALL and REFIT ALL did
+  nothing there.
 
 ### Graphics and Text
 

@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "ClassicStage.h"
 #include "MCTest.h"
 #include "MCMissionModules.h"
 #include "MCPort.h"
@@ -39,6 +40,7 @@
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignClassic.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCClassicTokens.h"
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopOrders.h"
 #include "logistics/MCCoopRoom.h"
@@ -1879,6 +1881,7 @@ namespace
     /// <summary>Each co-op two-game test's port.</summary>
     constexpr std::string_view CoopLoadPort = "29055";
     constexpr std::string_view CoopClassicLoadPort = "29292";
+    constexpr std::string_view CoopClassicRepairsPort = "29651";
     constexpr std::string_view CoopScriptedPort = "29056";
     constexpr std::string_view CoopLossyPort = "29057";
     constexpr std::string_view CoopSeatsPort = "29058";
@@ -1947,6 +1950,8 @@ namespace
     constexpr std::string_view CoopGuestRefusalSignal = "guest-refusal";
     constexpr std::string_view CoopHostLoweredSignal = "host-lowered";
     constexpr std::string_view CoopGuestScreensFile = "guest-screens";
+    /// <summary>The CLASSIC repairs' test: the guest ready on its 'MECH BAY.</summary>
+    constexpr std::string_view CoopGuestOnBaySignal = "guest-on-bay";
     /// <summary>
     /// The seat states' order test's words: the host's serial noted; its save after its own change (the guest's order
     /// answered before it).
@@ -2426,20 +2431,28 @@ namespace
         LastMission,
         /// <summary>1-1 from the campaign's deal, the guest leaving it; the host plays on.</summary>
         GuestLeaves,
+        /// <summary>Port-only (co-op in CLASSIC): both games' repairs on CLASSIC's 'MECH BAY, by its mouse.</summary>
+        ClassicRepairs,
     };
 
-    constexpr std::array<std::string_view, 28> CoopPlayNames{
-        "load",         "scripted",     "lossy",           "seats",       "orders",
-        "newer",        "fielded",      "campaign",        "host-drop",   "resend",
-        "destruction",  "revive",       "difficulty",      "screens",     "screens-switched",
-        "big-save",     "beside",       "digest-hit",      "pilots",      "together",
-        "classic-load", "save-blocked", "profile-blocked", "save-unread", "seat-sync",
-        "apart",        "last-mission", "guest-leaves"};
+    constexpr std::array<std::string_view, 29> CoopPlayNames{
+        "load",         "scripted",     "lossy",           "seats",          "orders",
+        "newer",        "fielded",      "campaign",        "host-drop",      "resend",
+        "destruction",  "revive",       "difficulty",      "screens",        "screens-switched",
+        "big-save",     "beside",       "digest-hit",      "pilots",         "together",
+        "classic-load", "save-blocked", "profile-blocked", "save-unread",    "seat-sync",
+        "apart",        "last-mission", "guest-leaves",    "classic-repairs"};
 
     /// <summary>Whether the guest of <paramref name="play"/> brings a copy of the host's campaign played on apart.</summary>
     bool BringsOwnCopy(MCCoopPlay play)
     {
         return play == MCCoopPlay::Newer || play == MCCoopPlay::Apart;
+    }
+
+    /// <summary>Whether <paramref name="play"/> is in CLASSIC on both games from their start.</summary>
+    bool InClassic(MCCoopPlay play)
+    {
+        return play == MCCoopPlay::ClassicLoad || play == MCCoopPlay::ClassicRepairs;
     }
 
     std::string_view NameOf(MCCoopPlay play)
@@ -5234,30 +5247,47 @@ namespace
     }
 
     /// <summary>
+    /// GlobalLog()'s force's first 'Mech comes back damaged: its armour cut, its first weapon or equipment hit, its
+    /// engine hit <paramref name="engineHits"/> times, where no spare of that weapon is left.
+    /// </summary>
+    void DamageFirstMech(uint8_t engineHits = 0)
+    {
+        const MCLogistics& logistics = *GlobalLog();
+        REQUIRE(!logistics.ForceMechList->Mechs.empty());
+        MCLogMech& mech = *logistics.ForceMechList->Mechs.front();
+
+        for (MCLogMech::ArmorPoints& location : mech.Armor)
+        {
+            location.CurArmor =
+                location.CurArmor > ScreensArmourCut ? static_cast<uint8_t>(location.CurArmor - ScreensArmourCut) : 0;
+        }
+
+        const std::vector<MCMechBay::MCFittedCopy> copies = MCMechBay::FittedCopies(mech);
+        REQUIRE(!copies.empty());
+        copies.front().Copy->Hits = ScreensWeaponHits;
+        MCMechBay::EngineOf(mech)->Hits = engineHits;
+
+        if (const std::shared_ptr<MCLogInventoryItem> spare = SparePart(copies.front().Item->MasterID);
+            engineHits != 0 && spare != nullptr)
+        {
+            spare->Count = 0;
+            GlobalLog()->ReIndexInventory();
+        }
+
+        // (The damage it arrived with, its sliders there, as a save after a mission reads.)
+        mech.TakeArrivalState();
+        MCMechBay::PlaceKnobs(mech);
+    }
+
+    /// <summary>
     /// The planning screens' test's host: seat <see cref="ScreensGuestSeat"/>'s first 'Mech's armour cut and a weapon
     /// copy hit (and its points <paramref name="points"/>), and the seat's state sent.
     /// </summary>
-    void DamageGuestSeat(MCCoopSession& session, std::optional<int32_t> points)
+    void DamageGuestSeat(MCCoopSession& session, std::optional<int32_t> points, uint8_t engineHits = 0)
     {
         {
             const MCCoopSeatInUse inUse(session.Campaign.Seats[ScreensGuestSeat].Company);
-            const MCLogistics& logistics = *GlobalLog();
-            REQUIRE(!logistics.ForceMechList->Mechs.empty());
-            MCLogMech& mech = *logistics.ForceMechList->Mechs.front();
-
-            for (MCLogMech::ArmorPoints& location : mech.Armor)
-            {
-                location.CurArmor = location.CurArmor > ScreensArmourCut
-                                        ? static_cast<uint8_t>(location.CurArmor - ScreensArmourCut)
-                                        : 0;
-            }
-
-            const std::vector<MCMechBay::MCFittedCopy> copies = MCMechBay::FittedCopies(mech);
-            REQUIRE(!copies.empty());
-            copies.front().Copy->Hits = ScreensWeaponHits;
-            // (The damage it arrived with, its sliders there, as a save after a mission reads.)
-            mech.TakeArrivalState();
-            MCMechBay::PlaceKnobs(mech);
+            DamageFirstMech(engineHits);
 
             if (points.has_value())
             {
@@ -5324,6 +5354,185 @@ namespace
         word(CoopGuestScreensFile);
         CHECK(BytesSaid(folder / CoopGuestScreensFile) == CoopSaveMade());
         CHECK(ann.Passed());
+    }
+
+    // ---- Port-only (Redux HD; co-op in CLASSIC): both games' repairs on CLASSIC's 'MECH BAY, by its mouse ----
+
+    /// <summary>The engine's hits each game mends, and a drag's end at no place of its slider's: short of the track's.</summary>
+    constexpr uint8_t ClassicEngineHits = 2;
+    constexpr int32_t ClassicWholeEngine = MCMechBay::KnobRight - 4;
+    /// <summary>A place past the engine's last level but one's, at none of its places either.</summary>
+    constexpr int32_t ClassicWornEngine = 0x115;
+
+    /// <summary>GlobalLog()'s force's first 'Mech, which CLASSIC's 'MECH BAY picks (a seat state makes it anew).</summary>
+    MCLogMech& FirstForceMech()
+    {
+        REQUIRE(!GlobalLog()->ForceMechList->Mechs.empty());
+        return *GlobalLog()->ForceMechList->Mechs.front();
+    }
+
+    /// <summary>The middle of a 'Mech row's lines <paramref name="rows"/>.</summary>
+    constexpr int32_t MiddleOf(std::pair<int, int> rows)
+    {
+        return (rows.first + rows.second) / 2;
+    }
+
+    /// <summary>CLASSIC's 'MECH BAY, shown whole, its first 'Mech picked.</summary>
+    void ShowClassicBay()
+    {
+        MCCampaignScreen& screen = CampaignScreenHeld();
+        REQUIRE(screen.Classic().has_value());
+        screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+        MCTwoGames::PacedFrame();
+        MCTwoGames::PlayTo("CLASSIC's 'MECH BAY", [&screen] { return !screen.Classic()->get().Sliding(); });
+        MCTwoGames::PacedFrame();
+        REQUIRE(screen.Classic()->get().MechBay().PickedMech().get() == &FirstForceMech());
+    }
+
+    /// <summary>The first 'Mech's slider dragged with the mouse from where it is to <paramref name="place"/> on its track.</summary>
+    void DragClassicSlider(MCMechBay::MCKnob knob, int32_t place)
+    {
+        const auto rows = MCClassicTokens::MechBay::KnobRows[static_cast<size_t>(knob)];
+        const auto [x, y] = MCClassicStage::OnFirstRow(MCMechBay::KnobAt(FirstForceMech(), knob), MiddleOf(rows));
+        MCClassicStage::StageDrag(x, y, MCClassicTokens::MechBay::UnitsLeft + place, y,
+                                  MCClassicStage::LogisticsDragFrames);
+    }
+
+    /// <summary>One of the first 'Mech's buttons (<paramref name="rows"/>: REPAIR ALL's or REFIT ALL's) clicked.</summary>
+    void ClickClassicButton(std::pair<int, int> rows)
+    {
+        constexpr int32_t FromRight = 20;
+        const auto [x, y] =
+            MCClassicStage::OnFirstRow(MCClassicTokens::MechBay::ButtonsRight - FromRight, MiddleOf(rows));
+        MCClassicStage::StageClick(x, y);
+    }
+
+    /// <summary>
+    /// The seat's damaged first 'Mech (DamageFirstMech, <see cref="ClassicEngineHits"/>) mended on CLASSIC's 'MECH BAY with
+    /// the mouse: the armour's slider dragged on and taken back, the engine's dragged to the track's end between two of its
+    /// places and back a level in one drag, REPAIR ALL, and REFIT ALL with its question's OK. <paramref name="settled"/>:
+    /// the step's orders done, where they are a guest's.
+    /// </summary>
+    void MendOnClassicBay(const std::function<void(std::string_view)>& settled)
+    {
+        using MCKnob = MCMechBay::MCKnob;
+        const int32_t points = ResourcePoints;
+        const int32_t armour = MCMechBay::Points(FirstForceMech().Armor, false);
+        const int32_t start = MCMechBay::KnobAt(FirstForceMech(), MCKnob::Armor);
+        const int32_t engineCost = GlobalLog()->EngineCost;
+        REQUIRE_EQ(MCMechBay::EngineOf(FirstForceMech())->Hits, ClassicEngineHits);
+
+        // The armour part of the way, then back to its floor: refunded.
+        DragClassicSlider(MCKnob::Armor, start + (MCMechBay::KnobRight - start) / 2);
+        CHECK(ResourcePoints < points);
+        settled("the armour's slider dragged");
+        CHECK(MCMechBay::Points(FirstForceMech().Armor, false) > armour);
+        CHECK(ResourcePoints < points);
+        DragClassicSlider(MCKnob::Armor, MCMechBay::KnobLeft);
+        settled("the armour's slider taken back");
+        CHECK_EQ(MCMechBay::Points(FirstForceMech().Armor, false), armour);
+        CHECK_EQ(ResourcePoints, points);
+
+        // The engine whole, let go between two of the slider's places.
+        DragClassicSlider(MCKnob::Engine, ClassicWholeEngine);
+        settled("the engine's slider dragged");
+        CHECK_EQ(MCMechBay::EngineOf(FirstForceMech())->Hits, 0);
+        CHECK_EQ(ResourcePoints, points - ClassicEngineHits * engineCost);
+
+        // Down a level, up again and down, in one drag: its last place the one it was first at.
+        {
+            const int32_t y = MCClassicTokens::MechBay::UnitsTop +
+                              MiddleOf(MCClassicTokens::MechBay::KnobRows[static_cast<size_t>(MCKnob::Engine)]);
+            const auto at = [y](int32_t place)
+            { return MCClassicStage::OnStage(MCClassicTokens::MechBay::UnitsLeft + place, y); };
+            const auto [x, pixelY] = at(MCMechBay::KnobAt(FirstForceMech(), MCKnob::Engine));
+            MCScreenInput::PixelMove(x, pixelY, MCClassicStage::Frame);
+            MCScreenInput::PixelButton(MCClassicStage::LeftButton, true, x, pixelY, MCClassicStage::Frame);
+            float last = x;
+
+            for (const int32_t place : {ClassicWornEngine, ClassicWholeEngine, ClassicWornEngine})
+            {
+                last = at(place).first;
+                MCScreenInput::PixelMove(last, pixelY, MCClassicStage::Frame);
+            }
+
+            MCScreenInput::PixelButton(MCClassicStage::LeftButton, false, last, pixelY, MCClassicStage::Frame);
+        }
+
+        settled("the engine's slider down, up and down");
+        CHECK_EQ(MCMechBay::EngineOf(FirstForceMech())->Hits, 1);
+        CHECK_EQ(ResourcePoints, points - (ClassicEngineHits - 1) * engineCost);
+
+        ClickClassicButton(MCClassicTokens::MechBay::RepairRows);
+        settled("REPAIR ALL");
+        CHECK(!MCMechBay::StructureDamaged(FirstForceMech()));
+        CHECK(ResourcePoints < points - ClassicEngineHits * engineCost);
+
+        // No spare for the weapon: the question, its OK taking the weapon off.
+        REQUIRE(MCMechBay::ItemsDamaged(FirstForceMech()));
+        const size_t fitted = MCMechBay::FittedCopies(FirstForceMech()).size();
+        ClickClassicButton(MCClassicTokens::MechBay::RefitRows);
+        // (A guest's answers wait for the question to close.)
+        MCTwoGames::PacedFrame();
+        REQUIRE(!CampaignScreenHeld().Classic()->get().MessageWords().empty());
+        MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+        settled("REFIT ALL and its question's OK");
+        CHECK(!MCMechBay::ItemsDamaged(FirstForceMech()));
+        CHECK_EQ(MCMechBay::FittedCopies(FirstForceMech()).size(), fitted - 1);
+    }
+
+    /// <summary>
+    /// The CLASSIC repairs' test's guest: on its 'MECH BAY as the host damages its seat, then mended there, each step's
+    /// orders done by the host; its save said at the end.
+    /// </summary>
+    void RepairInClassicAsGuest(const std::filesystem::path& folder)
+    {
+        MCCoopSession& session = CoopSessionHeld();
+        ShowClassicBay();
+        MCTwoGames::Say(folder / CoopGuestOnBaySignal, "1");
+        MCTwoGames::PlayTo("the host's change of this seat", [] { return ResourcePoints == ScreensPoints; });
+        MCTwoGames::PacedFrame();
+        uint16_t sent = session.OrdersSent;
+        MendOnClassicBay(
+            [&session, &sent](std::string_view step)
+            {
+                MCTwoGames::PlayTo(step, [&session, sent]
+                                   { return session.OrdersSent != sent && !MCPlanningActions::AheadOfHost(); });
+                MCTwoGames::PacedFrame();
+                CHECK_EQ(session.LastAnswer, MCCoopAnswer::Done);
+                CHECK(MCTestGuest::DialogText().empty());
+                sent = session.OrdersSent;
+            });
+        SayBytes(folder / CoopGuestScreensFile, CoopSaveMade());
+        MCTwoGames::PlayTo("the host's test's end", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
+    }
+
+    /// <summary>
+    /// The CLASSIC repairs' test's host: its own damaged 'Mech mended on its 'MECH BAY, then the guest's seat damaged and
+    /// mended by the guest; both games' saves the same at the end.
+    /// </summary>
+    void RepairInClassicAsHost(const std::filesystem::path& folder, MCCoopSession& session,
+                               MCTestGuest::PeerProcess& ann)
+    {
+        const auto word = [&folder, &ann](std::string_view name)
+        {
+            MCTwoGames::PlayTo(name, [&] { return std::filesystem::exists(folder / name) || ann.Ended(); });
+            REQUIRE(std::filesystem::exists(folder / name));
+        };
+
+        word(CoopGuestOnBaySignal);
+        DamageFirstMech(ClassicEngineHits);
+        ResourcePoints = ScreensPoints;
+        session.OwnSeatChanged();
+        ShowClassicBay();
+        const uint32_t revision = session.Revision;
+        MendOnClassicBay([](std::string_view) { MCTwoGames::PacedFrame(); });
+        MCTwoGames::PlayTo("the host's seat sent", [&session, revision]
+                           { return session.Revision > revision && !MCPlanningActions::AheadOfHost(); });
+
+        DamageGuestSeat(session, ScreensPoints, ClassicEngineHits);
+        word(CoopGuestScreensFile);
+        CHECK(BytesSaid(folder / CoopGuestScreensFile) == CoopSaveMade());
     }
 
     // ---- Port-only (Redux HD; the release 16 review): seat states come while a guest's screen is busy ----
@@ -6565,7 +6774,7 @@ namespace
             MCTestGame::BootOptions.WindowHeight = TogetherWindowHeight;
         }
 
-        if (play == MCCoopPlay::ClassicLoad)
+        if (InClassic(play))
         {
             MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
         }
@@ -6659,6 +6868,12 @@ namespace
         {
             SwitchesLooks = play == MCCoopPlay::ScreensSwitched;
             PlanOnScreensAsGuest(folder);
+            return;
+        }
+
+        if (play == MCCoopPlay::ClassicRepairs)
+        {
+            RepairInClassicAsGuest(folder);
             return;
         }
 
@@ -6961,7 +7176,7 @@ namespace
             MCTestGame::BootOptions.WindowHeight = TogetherWindowHeight;
         }
 
-        if (play == MCCoopPlay::ClassicLoad)
+        if (InClassic(play))
         {
             MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
         }
@@ -7195,6 +7410,15 @@ namespace
         {
             SwitchesLooks = play == MCCoopPlay::ScreensSwitched;
             PlanOnScreensAsHost(folder.Path(), session, ann);
+            return;
+        }
+
+        if (play == MCCoopPlay::ClassicRepairs)
+        {
+            RepairInClassicAsHost(folder.Path(), session, ann);
+            // The guest stays in the room until this game's checks are done.
+            ended.Say();
+            CHECK(ann.Passed());
             return;
         }
 
@@ -7607,6 +7831,18 @@ TEST_CASE_ISOLATED("game: co-op campaign: a guest's purchases and pilots go thro
 TEST_CASE_ISOLATED("game: a co-op guest's planning screens act through the host, each move waiting on its answer")
 {
     PlayCoop(CoopScreensPort, MCCoopPlay::Screens);
+}
+
+/// <summary>
+/// Port-only (co-op in CLASSIC; SPEC-coop.md: every co-op screen in both styles): the host's and the guest's CLASSIC
+/// 'MECH BAY mends their 'Mechs as single player's does, each with its own mouse: the armour's slider dragged on and taken
+/// back (refunded), the engine's let go between two of its places, and dragged down, up and down again, REPAIR ALL, REFIT
+/// ALL and its question's OK; the host does every order of the guest's, and both games hold the same save at the end (red
+/// before: the sliders and both buttons did nothing in co-op).
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host and guest repair and refit on CLASSIC's 'MECH BAY")
+{
+    PlayCoop(CoopClassicRepairsPort, MCCoopPlay::ClassicRepairs);
 }
 
 /// <summary>

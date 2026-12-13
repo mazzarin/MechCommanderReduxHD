@@ -36,6 +36,12 @@ namespace
     constexpr int32_t EngineTwoBelow = 0x109;
     constexpr int32_t EngineOneBelow = 0x11d;
 
+    /// <summary>The engine damage left with its knob at <paramref name="position"/>.</summary>
+    uint8_t EngineHitsAt(int32_t position)
+    {
+        return position < EngineThreeBelow ? 3 : position < EngineTwoBelow ? 2 : position < EngineOneBelow ? 1 : 0;
+    }
+
     /// <summary>A ratio of the repair order: less than the ratio when not full, by <paramref name="factor"/>.</summary>
     float Discount(float ratio, double factor)
     {
@@ -88,6 +94,11 @@ namespace
 int32_t MCMechBay::EngineKnob(uint8_t hits)
 {
     return EngineKnobs[std::min<size_t>(hits, EngineKnobs.size() - 1)];
+}
+
+int32_t MCMechBay::SliderPlace(MCKnob knob, int32_t position)
+{
+    return knob == MCKnob::Engine ? EngineKnob(EngineHitsAt(position)) : std::clamp(position, KnobLeft, KnobRight);
 }
 
 int32_t MCMechBay::Points(std::span<const MCLogMech::ArmorPoints> points, bool maximum)
@@ -229,10 +240,7 @@ std::optional<int32_t> MCMechBay::MoveKnob(MCLogMech& mech, const MCKnobs& knobs
                 return true;
             };
 
-            const uint8_t to = target < EngineThreeBelow ? 3
-                               : target < EngineTwoBelow ? 2
-                               : target < EngineOneBelow ? 1
-                                                         : 0;
+            const uint8_t to = EngineHitsAt(target);
 
             if (!level(to))
             {

@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "ClassicStage.h"
 #include "MCMenusPictures.h"
 #include "MCTest.h"
 #include "MCTestGuest.h"
@@ -67,6 +68,7 @@
 // Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the CLASSIC screens drawn as release 12 (0.7.3) drew them,
 // driven through release 12's own test steps (its SessionScreenTests' and FrameHashTests'), at any window.
 
+using namespace MCClassicStage;
 using namespace MCScreenInput;
 using MCTestGuest::Guest;
 using MCTestGuest::Settle;
@@ -103,13 +105,6 @@ namespace
     /// <summary>The window a shot is taken at when --window doesn't say.</summary>
     constexpr int32_t DefaultWidth = 1920;
     constexpr int32_t DefaultHeight = 1080;
-    /// <summary>
-    /// A frame's time, and the frames a drag takes to move (RmlUi's drag starts once the mouse moves): the room's, and
-    /// release 12's logistics test's (its Drag's eight steps).
-    /// </summary>
-    constexpr float Frame = 1.0f / 15.0f;
-    constexpr int32_t DragFrames = 4;
-    constexpr int32_t LogisticsDragFrames = 8;
     /// <summary>The frames release 12's logistics test settled each step for.</summary>
     constexpr int32_t LogisticsSettleFrames = 30;
     /// <summary>
@@ -121,122 +116,8 @@ namespace
     /// <summary>Release 12's test's points and store stock to buy with.</summary>
     constexpr int32_t EnoughPoints = 100000;
     constexpr int32_t StockEach = 2;
-    constexpr uint8_t LeftButton = 1;
     /// <summary>SDL's ticks in a second, as the menus' clock reads them.</summary>
     constexpr double NanosecondsPerSecond = 1e9;
-
-    /// <summary>The menus' window in pixels.</summary>
-    std::pair<int32_t, int32_t> WindowPixels()
-    {
-        const Rml::Vector2i size = MCRmlFlow::Menus().Menus().Context().GetDimensions();
-        return {size.x, size.y};
-    }
-
-    /// <summary>
-    /// How much wider than 640 CLASSIC's campaign stage is now (a page in a window wider than 4:3), 0 on any other
-    /// screen.
-    /// </summary>
-    int32_t StageExtra()
-    {
-        const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
-
-        if (!screen.has_value())
-        {
-            return 0;
-        }
-
-        const MCOptionalRef<MCCampaignClassic> classic = screen->get().Classic();
-        return classic.has_value() ? classic->get().Extra() : 0;
-    }
-
-    /// <summary>
-    /// Where CLASSIC's campaign page puts its right part (1998's right of x 0xd2, below the bar's row) now: its left on
-    /// the stage and its scale (more than 1 on PURCHASING and the 'MECH BAY past 16:9), and the rows of 1998's it cuts
-    /// off at the stage's bottom; 1998's on any other screen.
-    /// </summary>
-    struct MCPanePlace
-    {
-        int32_t Left = MCClassicTokens::Screen::PaneLeft;
-        double Scale = 1.0;
-        int32_t Cut = 0;
-    };
-
-    MCPanePlace PanePlace()
-    {
-        const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
-
-        if (!screen.has_value())
-        {
-            return {};
-        }
-
-        const MCOptionalRef<MCCampaignClassic> classic = screen->get().Classic();
-        return classic.has_value() ? MCPanePlace{.Left = classic->get().PaneLeft(),
-                                                 .Scale = classic->get().PaneScale(),
-                                                 .Cut = classic->get().PaneCut()}
-                                   : MCPanePlace{};
-    }
-
-    /// <summary>
-    /// Where a wide campaign page moves a point of release 12's 640x480 screen: its left column's own (left of its panes'
-    /// columns) stays, the rest moves right by the left column's extra width; its right part's (right of
-    /// MCClassicTokens::Screen::PaneLeft, below the bar's row) is drawn larger past 16:9 on PURCHASING and the 'MECH BAY.
-    /// </summary>
-    constexpr int32_t WideSplit = 176;
-
-    /// <summary>A point <paramref name="y"/> of release 12's right part kept above where a wide stage cuts it off.</summary>
-    int32_t AbovePaneCut(int32_t y)
-    {
-        constexpr int32_t Margin = 8;
-        return std::min(y, MCRmlClassic::ScreenHeight - PanePlace().Cut - Margin);
-    }
-
-    /// <summary>
-    /// A point of CLASSIC's 640x480 stage, the middle of its pixel, in the window's pixels; with
-    /// <paramref name="centred"/>, a point of a box a wide stage centres (the purchase dialog, the message box).
-    /// </summary>
-    std::pair<float, float> OnStage(int32_t x, int32_t y, bool centred = false)
-    {
-        const auto [width, height] = WindowPixels();
-        const int32_t extra = StageExtra();
-        const int32_t stageWidth = MCRmlClassic::ScreenWidth + extra;
-        const MCPanePlace pane = PanePlace();
-        // The pixel's middle on the stage.
-        double stageX = static_cast<double>(x) + 0.5;
-        double stageY = static_cast<double>(y) + 0.5;
-
-        if (centred)
-        {
-            stageX += extra / 2;
-        }
-        else if (x >= MCClassicTokens::Screen::PaneLeft && y >= MCClassicTokens::Screen::PaneTop)
-        {
-            stageX = pane.Left + (stageX - MCClassicTokens::Screen::PaneLeft) * pane.Scale;
-            stageY = MCClassicTokens::Screen::PaneTop + (stageY - MCClassicTokens::Screen::PaneTop) * pane.Scale;
-        }
-        else if (x >= WideSplit)
-        {
-            stageX += pane.Left - MCClassicTokens::Screen::PaneLeft;
-        }
-
-        const MCRmlClassic::MCView view = MCRmlClassic::ViewOf(width, height, stageWidth);
-        return {static_cast<float>(view.X + stageX * view.Width / stageWidth),
-                static_cast<float>(view.Y + stageY * view.Height / MCRmlClassic::ScreenHeight)};
-    }
-
-    void StageMove(int32_t x, int32_t y)
-    {
-        const auto [px, py] = OnStage(x, y);
-        PixelMove(px, py, Frame);
-    }
-
-    void StageClick(int32_t x, int32_t y, bool centred = false)
-    {
-        const auto [px, py] = OnStage(x, y, centred);
-        PixelMove(px, py, Frame);
-        PixelButton(LeftButton, true, px, py, Frame);
-        PixelButton(LeftButton, false, px, py, Frame);
-    }
 
     /// <summary>Whether CLASSIC's campaign page shows a slide between pages.</summary>
     bool Sliding()
@@ -261,22 +142,6 @@ namespace
         {
             MCTestGame::RunFrame(Frame);
         }
-    }
-
-    /// <summary>A drag on the stage in <paramref name="steps"/> moves, each at a stage pixel, as release 12's test's Drag.</summary>
-    void StageDrag(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t steps = DragFrames)
-    {
-        const auto [ax, ay] = OnStage(x0, y0);
-        PixelMove(ax, ay, Frame);
-        PixelButton(LeftButton, true, ax, ay, Frame);
-
-        for (int32_t step = 1; step <= steps; ++step)
-        {
-            StageMove(x0 + (x1 - x0) * step / steps, y0 + (y1 - y0) * step / steps);
-        }
-
-        const auto [bx, by] = OnStage(x1, y1);
-        PixelButton(LeftButton, false, bx, by, Frame);
     }
 
     /// <summary>
@@ -593,7 +458,7 @@ TEST_CASE_ISOLATED("tool: --classic-shots shoots CLASSIC's campaign pages throug
         {25, "purchase, inventory row", [] { StageClick(100, 120); }},
         {26, "purchase, variant", [] { StageClick(393, 32); }},
         // The store's column's down arrow, its bottom where a wide stage cuts the pane off past 16:9.
-        {27, "purchase, scroll", [] { StageClick(631, 474 - PanePlace().Cut); }},
+        {27, "purchase, scroll", [] { StageClick(631, 474 - PaneCut()); }},
         {28, "purchase, too poor",
          []
          {
@@ -1433,12 +1298,6 @@ namespace
 
         REQUIRE(tabs.DealOpen());
         tabs.DealConfirm();
-    }
-
-    /// <summary>A point of the 'MECH BAY's first row, from the row's own left and top.</summary>
-    std::pair<int32_t, int32_t> OnFirstRow(int32_t x, int32_t y)
-    {
-        return {MCClassicTokens::MechBay::UnitsLeft + x, MCClassicTokens::MechBay::UnitsTop + y};
     }
 
     /// <summary>The 'MECH BAY, the force's first 'Mech the one worked on.</summary>

@@ -435,28 +435,6 @@ namespace
         return MCCoopAnswer::Done;
     }
 
-    /// <summary>
-    /// Whether <paramref name="place"/> is one the 'MECH BAY's slider puts <paramref name="knob"/> at (MoveSlider's): on
-    /// the track, the engine's at one of its levels.
-    /// </summary>
-    bool SliderPlace(MCMechBay::MCKnob knob, int32_t place)
-    {
-        if (knob != MCMechBay::MCKnob::Engine)
-        {
-            return place >= MCMechBay::KnobLeft && place <= MCMechBay::KnobRight;
-        }
-
-        for (uint8_t hits = 0; hits <= MCMechBay::MostEngineHits; hits++)
-        {
-            if (MCMechBay::EngineKnob(hits) == place)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     /// <summary>The 'Mech's repair knob <paramref name="order"/> moves (MCLogisticsTabs::MoveSlider's).</summary>
     MCCoopAnswer DoMoveKnob(const MCLogistics& logistics, const MCCoopOrder& order)
     {
@@ -469,9 +447,10 @@ namespace
 
         const auto knob = static_cast<MCMechBay::MCKnob>(order.Other);
 
-        // A knob the bay has, at a place its slider makes, and not where it is (the slider then does nothing).
-        if (order.Other > static_cast<int16_t>(MCMechBay::MCKnob::Engine) || !SliderPlace(knob, order.Value) ||
-            order.Value == MCMechBay::KnobAt(**mech, knob))
+        // A knob the bay has, at a place its slider makes. Where it stands here is done too: a drag back to it, its
+        // places on the way not sent, leaves the guest's 'Mech as the move leaves it.
+        if (order.Other > static_cast<int16_t>(MCMechBay::MCKnob::Engine) ||
+            MCMechBay::SliderPlace(knob, order.Value) != order.Value)
         {
             return MCCoopAnswer::Refused;
         }
