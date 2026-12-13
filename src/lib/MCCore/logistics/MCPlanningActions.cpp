@@ -1017,14 +1017,8 @@ MCPlanningActions::MCActed<MCMechBay::MCSpareRow> MCPlanningActions::ToSpares(
 
 MCPlanningActions::MCActed<void> MCPlanningActions::PutBack(MCLogMech& mech, const MCMechBay::MCTaken& taken)
 {
+    // (A save made while it was out, another player's order's, numbered it in its place: MCHandEmptied.)
     MCMechBay::PutBack(mech, taken);
-
-    // (A save made while it was out, another player's order's, numbered the rest without it.)
-    if (Planning().has_value())
-    {
-        MCMissionLogisticsBridge::NumberMechItems(mech);
-    }
-
     TheLift.reset();
     TheHand = {};
     return {};
@@ -1044,7 +1038,14 @@ int32_t MCPlanningActions::PutDownSpare(MCLogInventoryItem& part, bool back)
 
 MCPlanningActions::MCHandEmptied::MCHandEmptied()
 {
-    const MCLogistics& logistics = *GlobalLog();
+    const std::shared_ptr<MCLogistics> held = GlobalLog();
+
+    if (!HandHeld() || held == nullptr)
+    {
+        return;
+    }
+
+    const MCLogistics& logistics = *held;
 
     // Put back only into the lists it came from: a seat's lists in the logistics now (MCCoopSeatInUse) aren't.
     if (const MCTakenOut* out = std::get_if<MCTakenOut>(&TheHand); out != nullptr)
@@ -1084,22 +1085,22 @@ MCPlanningActions::MCHandEmptied::~MCHandEmptied()
         return;
     }
 
-    // Taken again as it was: the part by its copy (the save numbered it anew), its place and ammunition the same.
+    // Taken again as it was: the part by its record (the save numbered it anew), its place and ammunition the same.
+    // (The constructor put it back into that 'Mech, still in its lists, so it's there to take.)
     if (MCTakenOut* out = std::get_if<MCTakenOut>(&TheHand); out != nullptr)
     {
         const std::shared_ptr<MCLogMech> mech = out->Mech.lock();
-        const MCInventoryList::MCLifted& copy = out->Taken.Copy;
 
         if (std::optional<MCMechBay::MCTaken> again =
-                mech != nullptr ? MCMechBay::TakeOut(*mech, *copy.Item, static_cast<uint8_t>(copy.Stat->ItemNum))
-                                : std::nullopt;
+                mech != nullptr ? MCMechBay::TakeOut(*mech, out->Taken.Copy) : std::nullopt;
             again.has_value())
         {
             out->Taken = std::move(*again);
         }
         else
         {
-            SDL_Log("Planning: part %u wasn't taken out of its 'Mech again after the save", out->Taken.MasterID);
+            SDL_Log("Planning: part %u wasn't taken out of its 'Mech again after the save: it stays in the 'Mech",
+                    out->Taken.MasterID);
         }
     }
     else if (const auto* warrior = std::get_if<std::weak_ptr<MCLogWarrior>>(&TheHand); warrior != nullptr)

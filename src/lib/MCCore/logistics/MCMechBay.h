@@ -321,6 +321,11 @@ namespace MCMechBay
     /// list. None when the mech holds no such copy.
     /// </summary>
     std::optional<MCTaken> TakeOut(MCLogMech& mech, const MCLogInventoryItem& item, uint8_t itemNum);
+    /// <summary>
+    /// Port-only (Redux HD): <see cref="TakeOut"/> of the copy <paramref name="copy"/> lifted before (its record,
+    /// wherever it stands now: put back, its number changed since). None when the mech doesn't hold it.
+    /// </summary>
+    std::optional<MCTaken> TakeOut(MCLogMech& mech, const MCInventoryList::MCLifted& copy);
 
     /// <summary>What a part going to the spares did to the inventory's rows.</summary>
     enum class MCSpareRow : uint8_t

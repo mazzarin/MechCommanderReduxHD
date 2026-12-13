@@ -1001,38 +1001,59 @@ bool MCMechBay::Fit(MCLogMech& mech, uint8_t masterID)
     return true;
 }
 
+namespace
+{
+    /// <summary>
+    /// <see cref="MCMechBay::TakeOut"/>'s: the copy of part <paramref name="masterID"/> that <paramref name="at"/> finds
+    /// among its copies in <paramref name="mech"/> (their end: none) taken out; <paramref name="itemNum"/> its number.
+    /// </summary>
+    template <class At>
+    std::optional<MCMechBay::MCTaken> TakeOutAt(MCLogMech& mech, uint8_t masterID, uint8_t itemNum, At at)
+    {
+        MCInventoryList& inventory = *mech.Inventory;
+        std::optional<MCInventoryList::MCLifted> copy;
+
+        if (const std::shared_ptr<MCLogInventoryItem> held =
+                inventory.GetItemInfo(inventory.GetIndexFromMasterID(masterID));
+            held != nullptr)
+        {
+            copy = inventory.Lift(masterID, static_cast<size_t>(at(held->Stats) - held->Stats.begin()));
+        }
+
+        if (!copy.has_value())
+        {
+            SDL_Log("MCMechBay: %s holds no copy %u of part %u to take out", mech.FileName.c_str(), itemNum, masterID);
+            return std::nullopt;
+        }
+
+        const float tonnage = MCMechBay::FittedTons(masterID);
+        mech.UsedTonnage -= tonnage;
+        mech.WeaponTonnage -= tonnage;
+        MCMechBay::MCTaken taken{
+            .MasterID = masterID, .ItemNum = itemNum, .Hits = copy->Stat->Hits, .Copy = *std::move(copy)};
+
+        if (UsesAmmo(masterID))
+        {
+            taken.Ammo = inventory.Lift(MasterComponentList[masterID].AmmoMasterId, 0);
+        }
+
+        mech.CalcBR();
+        return taken;
+    }
+}
+
+std::optional<MCMechBay::MCTaken> MCMechBay::TakeOut(MCLogMech& mech, const MCInventoryList::MCLifted& copy)
+{
+    return TakeOutAt(mech, copy.Item->MasterID, static_cast<uint8_t>(copy.Stat->ItemNum),
+                     [&copy](const std::vector<std::shared_ptr<MCLogInventoryStat>>& stats)
+                     { return std::ranges::find(stats, copy.Stat); });
+}
+
 std::optional<MCMechBay::MCTaken> MCMechBay::TakeOut(MCLogMech& mech, const MCLogInventoryItem& item, uint8_t itemNum)
 {
-    const uint8_t masterID = item.MasterID;
-    MCInventoryList& inventory = *mech.Inventory;
-    std::optional<MCInventoryList::MCLifted> copy;
-
-    if (const std::shared_ptr<MCLogInventoryItem> held =
-            inventory.GetItemInfo(inventory.GetIndexFromMasterID(masterID));
-        held != nullptr)
-    {
-        const auto numbered = std::ranges::find(held->Stats, int32_t{itemNum}, &MCLogInventoryStat::ItemNum);
-        copy = inventory.Lift(masterID, static_cast<size_t>(numbered - held->Stats.begin()));
-    }
-
-    if (!copy.has_value())
-    {
-        SDL_Log("MCMechBay: %s holds no copy %u of part %u to take out", mech.FileName.c_str(), itemNum, masterID);
-        return std::nullopt;
-    }
-
-    const float tonnage = FittedTons(masterID);
-    mech.UsedTonnage -= tonnage;
-    mech.WeaponTonnage -= tonnage;
-    MCTaken taken{.MasterID = masterID, .ItemNum = itemNum, .Hits = copy->Stat->Hits, .Copy = *std::move(copy)};
-
-    if (UsesAmmo(masterID))
-    {
-        taken.Ammo = inventory.Lift(MasterComponentList[masterID].AmmoMasterId, 0);
-    }
-
-    mech.CalcBR();
-    return taken;
+    return TakeOutAt(mech, item.MasterID, itemNum,
+                     [itemNum](const std::vector<std::shared_ptr<MCLogInventoryStat>>& stats)
+                     { return std::ranges::find(stats, int32_t{itemNum}, &MCLogInventoryStat::ItemNum); });
 }
 
 MCMechBay::MCSpareRow MCMechBay::ToSpares(const MCTaken& taken, std::shared_ptr<MCLogInventoryItem>& spare)
