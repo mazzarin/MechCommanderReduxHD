@@ -8933,6 +8933,22 @@ namespace
     }
 
     /// <summary>
+    /// A picture tool's frame, the camera moved first: a mission whose scenario has ended no longer runs it (PlayScenario),
+    /// nor with it the cameras' update, so the camera is updated here; its view (ScreenUL) would stay where the scenario
+    /// ended. A fan mission played as a game segment ends at once (it has no force of the player's, so it's lost), as
+    /// the Repulse's first, premiss, did: its mosaic pictured one patch of ground in every tile.
+    /// </summary>
+    void RunPictureFrame()
+    {
+        if (const std::shared_ptr<MCCamera> eye = Eye(); eye != nullptr && ScenarioResult != 0)
+        {
+            eye->Update();
+        }
+
+        MCTestGame::RunFrame(FrameSeconds);
+    }
+
+    /// <summary>
     /// The art modes <c>--hd-art-modes &lt;frame&gt;:&lt;mode&gt;,...</c> asks a picture tool to switch to as it plays,
     /// each from that frame on (the tool's frames, as its shots number them), by frame; modes as the debug console's art
     /// command names them (main/MCArtModes.h: original, hd, day, dusk, night). Without <c>--hd-original 1</c>, so the
@@ -20080,8 +20096,8 @@ TEST_CASE_ISOLATED("tool: --hd-map-shots pictures the ground across a map")
         {
             Eye()->SetPosition(
                 MCVector3D(topLeft.X + across * WorldUnitsMapSide, topLeft.Y - down * WorldUnitsMapSide, 0.0f));
-            MCTestGame::RunFrame(FrameSeconds);
-            MCTestGame::RunFrame(FrameSeconds);
+            RunPictureFrame();
+            RunPictureFrame();
             Shoot(folder, std::format("ground_{}", shot++), original);
         }
     }
@@ -20118,7 +20134,7 @@ TEST_CASE_ISOLATED("tool: --hd-map-mosaic pictures a whole map in tiles")
 
     for (int32_t frame = 0; frame < MaxZoomFrames && view->ZoomHeight != view->ZoomTarget; ++frame)
     {
-        MCTestGame::RunFrame(FrameSeconds);
+        RunPictureFrame();
     }
 
     // The game paused while the camera steps: a big map's 12,000 shots are half an hour of game time, in which the
@@ -20130,7 +20146,7 @@ TEST_CASE_ISOLATED("tool: --hd-map-mosaic pictures a whole map in tiles")
     const MCVector3D topLeft = MCTerrain::MapTopLeft3d100;
     const MCVector3D middle(topLeft.X + 0.5f * WorldUnitsMapSide, topLeft.Y - 0.5f * WorldUnitsMapSide, 0.0f);
     Eye()->SetPosition(middle);
-    MCTestGame::RunFrame(FrameSeconds);
+    RunPictureFrame();
     const MCVector2D at = Eye()->Project(middle);
     const MCVector2D alongX = Eye()->Project(MCVector3D(middle.X + Probe, middle.Y, 0.0f)) - at;
     const MCVector2D alongY = Eye()->Project(MCVector3D(middle.X, middle.Y + Probe, 0.0f)) - at;
@@ -20181,14 +20197,45 @@ TEST_CASE_ISOLATED("tool: --hd-map-mosaic pictures a whole map in tiles")
         {
             const MCVector3D point = worldAt(static_cast<float>(column) * stepX, static_cast<float>(row) * stepY);
             Eye()->SetPosition(point);
-            MCTestGame::RunFrame(FrameSeconds);
-            MCTestGame::RunFrame(FrameSeconds);
+            RunPictureFrame();
+            RunPictureFrame();
             const std::string name = std::format("tile_{}_{}", row - firstRow, column - firstColumn);
             std::cout << std::format("  {}: world {:.0f}, {:.0f}\n", name, point.X, point.Y);
             Shoot(folder, name, original);
         }
     }
 
+    GamePaused = false;
+}
+
+TEST_CASE_ISOLATED("The picture tools' camera moves on a mission that has ended")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    RevealAll();
+    MCTestGame::RunFrame(FrameSeconds);
+    // As a fan mission played as a game segment ends at once: lost, paused for the pictures.
+    constexpr uint32_t Lost = 1;
+    GamePaused = true;
+    ScenarioResult = Lost;
+    const MCVector3D topLeft = MCTerrain::MapTopLeft3d100;
+
+    for (const float fraction : {0.4f, 0.6f})
+    {
+        const MCVector3D point(topLeft.X + fraction * WorldUnitsMapSide, topLeft.Y - fraction * WorldUnitsMapSide,
+                               0.0f);
+        Eye()->SetPosition(point);
+        RunPictureFrame();
+        const MCVector2D expected = MCTerrain::ProjectTerrain(Eye()->Position);
+        CHECK(Eye()->ScreenUL.X == expected.X);
+        CHECK(Eye()->ScreenUL.Y == expected.Y);
+    }
+
+    ScenarioResult = 0;
     GamePaused = false;
 }
 
