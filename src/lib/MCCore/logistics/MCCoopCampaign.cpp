@@ -1447,6 +1447,23 @@ std::expected<MCCoopCampaign, std::string> MCCoopCampaign::FromImage(std::span<c
     campaign.Won = read->Facts.Won;
     campaign.DealTurn = read->DealTurn;
 
+    // Port-only (the workspace's SPEC-coop.md, "Seats and the save"): the openings read before the seats. Each read leaves
+    // the logistics its image's shop, a MechWarrior the company holds as its own copy has them (EndCampaignShop): an
+    // opening's copy of one a seat lost (killed, sold) would say they're still with it. Read last, a seat's image leaves
+    // the shop as the host holds it, so the campaign read gives the host's bytes again, a guest's copy among them.
+    for (size_t opening = 0; opening < read->Openings.size(); opening++)
+    {
+        std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(read->Openings[opening]);
+
+        if (!company.has_value())
+        {
+            return Refused(
+                std::format("co-op campaign {}'s opening {} didn't read: {}", campaign.Id, opening, company.error()));
+        }
+
+        campaign.Openings.push_back(std::move(*company));
+    }
+
     for (size_t seat = 0; seat < read->Seats.size(); seat++)
     {
         std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(read->Seats[seat]);
@@ -1461,19 +1478,6 @@ std::expected<MCCoopCampaign, std::string> MCCoopCampaign::FromImage(std::span<c
         taken.Key = std::move(read->Keys[seat]);
         taken.Name = std::move(read->Facts.Names[seat]);
         taken.Company = std::move(*company);
-    }
-
-    for (size_t opening = 0; opening < read->Openings.size(); opening++)
-    {
-        std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(read->Openings[opening]);
-
-        if (!company.has_value())
-        {
-            return Refused(
-                std::format("co-op campaign {}'s opening {} didn't read: {}", campaign.Id, opening, company.error()));
-        }
-
-        campaign.Openings.push_back(std::move(*company));
     }
 
     // Every image a save of the campaign's mission and planet (ReadCoopImage), the loads leave the logistics there.

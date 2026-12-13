@@ -586,6 +586,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A co-op mission plays as single player's, whatever a match before it chose: the mission's own weather
   and time of day, with artillery, sensors, probes, mines, every weapon and the drop's tonnage limit. A REMATCH keeps
   the room's choices.
+- **Redux HD.** In co-op, a MechWarrior killed in a mission stays recorded as killed when the campaign is read back
+  from its save: on a guest's game, after a restart, or when another player takes over the room.
 
 ### Graphics and Text
 

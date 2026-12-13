@@ -842,6 +842,79 @@ TEST_CASE_ISOLATED("game: co-op save: a mech one seat bought, a pilot the other 
 }
 
 /// <summary>
+/// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): a MechWarrior a seat lost in a mission round-trips
+/// killed, as the host's shop has them, though the campaign's opening (the next seat's company) holds a copy of them
+/// alive: read back, the shop says killed, and the campaign gives the same bytes, as each guest's copy must. Red before:
+/// the opening, read last, left the shop saying the MechWarrior lived (a guest's save after 1-1 had them alive).
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op save: a MechWarrior a seat lost round-trips killed, the opening's copy alive")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const StartedCampaign started;
+    MCCoopCampaign campaign = DealtCampaign(2);
+    REQUIRE_EQ(campaign.Openings.size(), size_t{1});
+    const auto holds = [](const MCCoopCompany& company, int32_t descIndex)
+    {
+        const auto in = [descIndex](const MCLogWarriorList& list)
+        {
+            return std::ranges::any_of(list.Warriors, [descIndex](const std::shared_ptr<MCLogWarrior>& warrior)
+                                       { return warrior->DescIndex == descIndex; });
+        };
+
+        return in(*company.WarriorList) || in(*company.AssignedWarriorList);
+    };
+
+    // A seat's MechWarrior the opening holds a copy of, killed in a mission: their 'Mech released to the bay, they leave
+    // the seat, and the shop marks them killed (MCLogistics::ReleaseFallen, ReadCampaignShopEnd; MCCoopSession::Apply).
+    std::shared_ptr<MCLogWarrior> lost;
+    MCCoopCompany* loser = nullptr;
+
+    for (MCCoopSeat& seat : campaign.Seats)
+    {
+        for (const std::shared_ptr<MCLogWarrior>& warrior : seat.Company.AssignedWarriorList->Warriors)
+        {
+            if (lost == nullptr && holds(campaign.Openings.front(), warrior->DescIndex))
+            {
+                lost = warrior;
+                loser = &seat.Company;
+            }
+        }
+    }
+
+    REQUIRE(lost != nullptr);
+    const int32_t descIndex = lost->DescIndex;
+
+    {
+        const MCCoopSeatInUse inUse(*loser);
+        lost->Health = 0.0f;
+        lost->WarriorStatus = MCLogWarrior::StatusKilled;
+        GlobalLog()->ReleaseFallen();
+        REQUIRE_EQ(GlobalLog()->WarriorList->RemoveWarrior(*lost), 0);
+    }
+
+    REQUIRE(!holds(*loser, descIndex));
+    GlobalLog()->PurPilotList->SetPilotStatus(descIndex, MCPurPilotData::Killed);
+    const auto shopStatus = [descIndex]
+    {
+        const std::vector<std::shared_ptr<MCPurPilotData>>& pilots = GlobalLog()->PurPilotList->Pilots;
+        const auto found = std::ranges::find(pilots, descIndex, &MCPurPilotData::DescIndex);
+        return found != pilots.end() ? (*found)->Status : -1;
+    };
+
+    const std::expected<std::vector<uint8_t>, std::string> image = campaign.Image();
+    REQUIRE(image.has_value());
+    std::expected<MCCoopCampaign, std::string> read = MCCoopCampaign::FromImage(*image);
+    REQUIRE(read.has_value());
+    CHECK_EQ(shopStatus(), MCPurPilotData::Killed);
+    CHECK(read->Openings.size() == 1 && holds(read->Openings.front(), descIndex));
+    CHECK_EQ(FirstDifference(read->Image(), image), std::optional<size_t>());
+}
+
+/// <summary>
 /// A seat's units keep their order through its image (the scan's co-op 4, campaigns 1 to 3): the orders, the drop and a
 /// mission's losses name a unit by its place, on games that last read the seat at different times. Two vehicles in the
 /// force and two spare, two 'Mechs alike in the bay, one damaged, and in the force: read back, each is where it was, and
