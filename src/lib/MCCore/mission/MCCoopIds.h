@@ -54,6 +54,12 @@ namespace MCCoopIds
     bool InForce();
 
     /// <summary>
+    /// Whether the mission played is a match's: multiplayer, not co-op's (<see cref="InForce"/>), whose 1998 rules for
+    /// players against each other apply; co-op plays single player's.
+    /// </summary>
+    bool MatchInForce();
+
+    /// <summary>
     /// Whether the match being set up plays co-op (every game in it agreed MCMatchFeature::Coop): its logistics and start
     /// file are co-op's. Before the mission's load, which puts it in force (<see cref="InForce"/>).
     /// </summary>

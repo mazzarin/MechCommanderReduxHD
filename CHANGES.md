@@ -579,6 +579,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A co-op mission's briefing and results are headed as single player's: the operation, the mission's
   number in it and its name, not the room's.
 - **Redux HD.** In co-op, the remade MECH BAY lists the weapons of a player's stored 'Mechs, as in single player.
+- **Redux HD.** In co-op, a captured building stays captured, as in single player. It could be captured again, as in a
+  match.
 
 ### Graphics and Text
 

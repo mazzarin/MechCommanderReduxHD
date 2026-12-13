@@ -16,7 +16,11 @@
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "main/MCMissionGlobals.h"
+#include "abl/MCAblEffects.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCCoopMission.h"
+#include "object/MCBuilding.h"
+#include "object/MCObjectSystem.h"
 #include "mission/MCScenario.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
@@ -152,6 +156,54 @@ TEST_CASE("co-op: a mark's ring closes in, then holds until its few seconds end"
 /// game has loaded.
 /// No frame runs with the session up: mission 1 is single player's load, which a co-op host's updates can't carry.
 /// </summary>
+/// <summary>
+/// Port-only (the workspace's SPEC-coop.md): a co-op mission's buildings are captured as single player's are, a captured
+/// one never taken again and kept so by a script's setCaptureable; a match's can be captured back (1998's multiplayer).
+/// Red before: co-op played the match's.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op mission's captured building stays captured, a match's can be taken back")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartMissionOne(MCInterfaceStyle::Classic);
+    const std::shared_ptr<MCMultiPlayer> game = MCTestGuest::HostMatch("29172", "BOB", "RECAPTURE", 2);
+    REQUIRE(game != nullptr);
+    std::shared_ptr<MCBuilding> building;
+    ObjectList()->FindIf(
+        [&building](MCBaseObject& object)
+        {
+            if (object.ObjectClass == MCObjectClass::Building)
+            {
+                building = std::dynamic_pointer_cast<MCBuilding>(object.shared_from_this());
+            }
+
+            return building != nullptr && building->IsDestroyed() == 0;
+        });
+    REQUIRE(building != nullptr);
+    building->Captureable = true;
+    const auto setCaptureable = [&building]
+    {
+        static_cast<void>(MCAblEffects::Apply(
+            {.Routine = MCAblRoutineKey::SetCaptureable, .Integers = {static_cast<int32_t>(building->PartId), 1}}));
+    };
+
+    for (const bool coop : {true, false})
+    {
+        const MCTest::Scope scope(coop ? "co-op" : "a match");
+        MCSetMatchFeaturesInForce(coop ? MCMatchFeature::Coop : 0);
+        building->Captureable = true;
+        building->SetCaptured();
+        CHECK_EQ(building->IsCaptureable() != 0, !coop);
+        setCaptureable();
+        CHECK_EQ(building->IsCaptured() != 0, coop);
+    }
+
+    MCSetMatchFeaturesInForce(0);
+}
+
 TEST_CASE_ISOLATED("game: a co-op host's pause is refused until every game has loaded the mission")
 {
     if (!MCTestGame::Available())

@@ -10,6 +10,7 @@
 #include "lib/MCDice.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCGameStrings.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCBuildingMarines.h"
@@ -255,7 +256,9 @@ auto MCBuilding::LightOnFire(float timeToBurn) -> void
 
 auto MCBuilding::IsCaptureable() -> int
 {
-    if (MultiPlayer() == nullptr)
+    // Port-only (Redux HD; the workspace's SPEC-coop.md): co-op's as single player's, a building captured not taken
+    // again; a match's can be captured back.
+    if (!MCCoopIds::MatchInForce())
     {
         return Captureable && IsCaptured() == 0 && IsDestroyed() == 0 ? 1 : 0;
     }

@@ -63,6 +63,11 @@ bool MCCoopIds::InForce()
     return MCMatchHas(MCMatchFeature::Coop);
 }
 
+bool MCCoopIds::MatchInForce()
+{
+    return MultiPlayer() != nullptr && !InForce();
+}
+
 bool MCCoopIds::Played()
 {
     return MultiPlayer() != nullptr && (MultiPlayer()->Played.Features & MCMatchFeature::Coop) != 0;

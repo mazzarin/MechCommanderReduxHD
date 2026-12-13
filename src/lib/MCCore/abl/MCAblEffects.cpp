@@ -117,7 +117,8 @@ namespace
             return 0;
         }
 
-        if (MultiPlayer())
+        // A match's buildings can be captured back (1998's multiplayer); co-op's are single player's, a capture kept.
+        if (MCCoopIds::MatchInForce())
         {
             object->ClearCaptured();
         }
