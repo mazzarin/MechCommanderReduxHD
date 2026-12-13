@@ -570,6 +570,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** When a co-op host leaves the room, the next host carries on from the host's own last save, never from
   their own copy of the campaign. It could take the shop, or the whole campaign, from a copy that only looked the same.
   It also carries on, or says why not, when the host leaves while the room is still loading.
+- **Redux HD.** A new co-op campaign keeps a player's seat if they leave the room before the first mission. The next
+  player to join was given it, and the first came back to another.
 
 ### Graphics and Text
 

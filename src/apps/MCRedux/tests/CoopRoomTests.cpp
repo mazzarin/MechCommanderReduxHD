@@ -142,6 +142,7 @@ namespace
     constexpr std::string_view LeftForGamesPort = "29652";
     constexpr std::string_view LeftPlanningPort = "29654";
     constexpr std::string_view LeftLoadingPort = "29656";
+    constexpr std::string_view FreshAwayPort = "29657";
     constexpr std::string_view MatchAfterPort = "29653";
     constexpr std::string_view MatchAfterName = "Saturday match";
     constexpr int32_t MatchAfterPlayers = 6;
@@ -1807,6 +1808,64 @@ TEST_CASE_ISOLATED("game: a new co-op campaign's room left to a guest still deal
     // The start's 'Mechs dealt again between the two.
     CHECK_EQ(mechs(0) + mechs(IronsideSeat), int32_t{alone});
     CHECK(mechs(IronsideSeat) > 0);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): in a new campaign, before its first planning, a
+/// player gone from the room keeps their seat for their return: one who comes meanwhile is dealt a new seat, and with
+/// three seats waits until the host seats them, asked before the absent player is replaced (red before: the newcomer
+/// took the absent player's seat, and that player came back to another).
+/// </summary>
+TEST_CASE_ISOLATED("game: a new co-op campaign keeps a player's seat when they leave and another comes")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    MCTestGuest::OpenLan();
+    MCTestGuest::HostFromLan(std::format(HostAddressFormat, FreshAwayPort), HostName, RoomGameName, RoomPlayers);
+    REQUIRE(SettleUntil(MCTestGuest::InRoom));
+    REQUIRE(MCCoopSession::HostInRoom(MCSaves::StartFileOf(MCSaves::MCCampaign::Original), std::nullopt));
+    Settle();
+    const std::string ironsideSecret = MCTestGuest::CoopSecretFor(IronsideSeat);
+    const std::string ironsideKey = MCCoopSeatKey(Session().Campaign.Id, ironsideSecret);
+    const auto seatOf = [](const std::unique_ptr<Guest>& guest) { return Session().Campaign.SeatOf(guest->Id()); };
+    const auto leaves = [](const std::unique_ptr<Guest>& guest)
+    {
+        const uint32_t id = guest->Id();
+        guest->Leave();
+        REQUIRE(SettleUntil([id] { return !Session().Campaign.SeatOf(id).has_value(); }));
+        Settle();
+    };
+
+    const std::unique_ptr<Guest> ironside = JoinAndAsk(FreshAwayPort, IronsideName, ironsideSecret);
+    REQUIRE_EQ(seatOf(ironside), std::optional(IronsideSeat));
+    leaves(ironside);
+
+    // Kestrel meanwhile: the third seat, the start dealt again among the three.
+    const std::unique_ptr<Guest> kestrel =
+        JoinAndAsk(FreshAwayPort, KestrelName, MCTestGuest::CoopSecretFor(KestrelSeat));
+    CHECK_EQ(seatOf(kestrel), std::optional(KestrelSeat));
+    REQUIRE_EQ(Session().Campaign.Seats.size(), MCCoopCampaign::MostSeats);
+    CHECK_EQ(Session().Campaign.Seats[IronsideSeat].Key, ironsideKey);
+    CHECK(!Session().Campaign.Seats[IronsideSeat].Present);
+    CHECK(Session().TableShown().Rows[KestrelSeat].Stock.Mechs > 0);
+
+    const std::unique_ptr<Guest> ironsideBack = JoinAndAsk(FreshAwayPort, IronsideName, ironsideSecret);
+    CHECK_EQ(seatOf(ironsideBack), std::optional(IronsideSeat));
+    CHECK_EQ(Session().Campaign.SeatOf(MultiPlayer()->SessionManager->MyPlayerID), std::optional<size_t>(0));
+
+    // Another, with no new seat to open: not in a seat, the host asked before anyone is replaced.
+    leaves(kestrel);
+    const std::unique_ptr<Guest> talon =
+        JoinAndAsk(FreshAwayPort, TalonName, MCTestGuest::CoopSecretFor(NewcomerKeySeat));
+    CHECK(!seatOf(talon).has_value());
+    CHECK(!RoomShown().Coop().Seen().CanBegin);
+    CHECK(std::ranges::contains(RoomShown().Coop().Seen().Buttons, "Talon: Replace Kestrel"));
 }
 
 /// <summary>

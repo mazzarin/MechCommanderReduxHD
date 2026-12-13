@@ -270,8 +270,9 @@ struct MCCoopCampaign
 
     /// <summary>
     /// Seats the player with key <paramref name="key"/>, named <paramref name="name"/>, the session's player
-    /// <paramref name="player"/>: in the seat kept for that key (unless another player sits there now); else, as a
-    /// newcomer, in the first seat whose player is away (its key and name become theirs); else, while there are fewer
+    /// <paramref name="player"/>: in the seat kept for that key (unless another player sits there now); else (a host's own
+    /// copy with no seat for its key; a guest is given one by MCCoopSession::TakeSeatAsk) in the first seat whose player is
+    /// away (its key and name become theirs); else, while there are fewer
     /// than <see cref="MostSeats"/>, in a new seat holding the next of <see cref="Openings"/> (an empty company when
     /// there is none). Never by order or name; an empty key is never a seat's. None when every seat is taken.
     /// </summary>

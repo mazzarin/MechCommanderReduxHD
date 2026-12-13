@@ -1166,8 +1166,11 @@ void MCCoopSession::TakeSeatAsk(uint32_t from, const MCCoopSeatAsk& ask)
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a newcomer to a campaign begun (its key holds no
     // seat) waits, not in a seat, until the host seats them (SeatPlayer); a new campaign deals everyone in as they come,
-    // until its first planning.
-    if (!session._Fresh && !session.Campaign.KeptFor(guest.Key, from))
+    // until its first planning: in a seat of their own, an absent player's kept for them as ever (the host replaces one).
+    const size_t seats = session.Campaign.Seats.size();
+    const bool kept = session.Campaign.KeptFor(guest.Key, from);
+
+    if (!kept && (!session._Fresh || seats >= MCCoopCampaign::MostSeats))
     {
         SDL_Log("Co-op: player %u (%s) waits for the host to seat them: campaign %s keeps no seat for its key "
                 "(%.*s...)",
@@ -1177,19 +1180,16 @@ void MCCoopSession::TakeSeatAsk(uint32_t from, const MCCoopSeatAsk& ask)
         return;
     }
 
-    const size_t seats = session.Campaign.Seats.size();
     const std::vector<MCSeated> before = session.SeatedNow();
-    const std::optional<size_t> seat = session.Campaign.Seat(guest.Key, ask.Name, from);
+    // (Neither is refused: the key's seat is free or theirs already, and there is room for a new one.)
+    const size_t seat = kept ? session.Campaign.Seat(guest.Key, ask.Name, from).value_or(seats) : seats;
 
-    if (!seat.has_value())
+    if (!kept)
     {
-        SDL_Log("Co-op: player %u (%s) has no seat in campaign %s: its %zu seats are taken", from, ask.Name.c_str(),
-                session.Campaign.Id.c_str(), seats);
-        session.SendTable();
-        return;
+        static_cast<void>(session.Campaign.SeatAt(guest.Key, ask.Name, from, seat));
     }
 
-    SDL_Log("Co-op: player %u (%s) seated in seat %zu of campaign %s", from, ask.Name.c_str(), *seat,
+    SDL_Log("Co-op: player %u (%s) seated in seat %zu of campaign %s", from, ask.Name.c_str(), seat,
             session.Campaign.Id.c_str());
 
     // A new campaign before its first planning: dealt again among its seats.
