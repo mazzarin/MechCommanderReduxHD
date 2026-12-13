@@ -37,7 +37,7 @@ public:
     struct MCSeenRow
     {
         std::string Name;
-        /// <summary>What it covers ("Streak racks too."), or why it's held ("Tell Ann to upgrade."); empty for none.</summary>
+        /// <summary>What it covers ("Including Streak racks."), or why it's held ("Tell Ann to upgrade."); empty for none.</summary>
         std::string Line;
         /// <summary>The value the match plays ("Mission's", "On").</summary>
         std::string Value;

@@ -31,8 +31,8 @@ inline constexpr std::array WeaponFamilies = {
     MCWeaponFamily{"LASERS", "EVERY LASER BUT THE PULSE.", MCMatchRule::NoLasers},
     MCWeaponFamily{"PULSE LASERS", "PULSE LASERS OF EVERY SIZE.", MCMatchRule::NoPulseLasers},
     MCWeaponFamily{"FLAMERS", "HEAVY FLAMERS.", MCMatchRule::NoFlamers},
-    MCWeaponFamily{"AUTOCANNONS", "ULTRAS AND LB-XS TOO.", MCMatchRule::NoAutocannons},
-    MCWeaponFamily{"GAUSS RIFLES", "LIGHT GAUSS AND RAIL GUN TOO.", MCMatchRule::NoGaussRifles},
+    MCWeaponFamily{"AUTOCANNONS", "INCLUDING ULTRAS AND LB-XS.", MCMatchRule::NoAutocannons},
+    MCWeaponFamily{"GAUSS RIFLES", "INCLUDING LIGHT GAUSS AND RAIL GUN.", MCMatchRule::NoGaussRifles},
     MCWeaponFamily{"MACHINE GUNS", "THE LIGHTEST GUNS.", MCMatchRule::NoMachineGuns},
     MCWeaponFamily{"LONG TOMS", "LONG TOM AND SNIPER GUNS.", MCMatchRule::NoLongToms},
 };

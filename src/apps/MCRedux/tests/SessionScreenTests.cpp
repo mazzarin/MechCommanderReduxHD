@@ -2142,8 +2142,16 @@ TEST_CASE_ISOLATED("game: the room's MATCH OPTIONS sets the match's options and 
 
     CHECK_EQ(value(WeatherRow), std::string("Rain"));
     CHECK_EQ(value(TimeRow), std::string("Night"));
-    // A family's row says what it covers once it's no longer held.
-    CHECK_EQ(window.Seen(FirstWeaponRow + 1).Line, std::string("Streak racks too."));
+    // A family's row says what it covers once it's no longer held: what else it includes, never "too" (the user's, 13
+    // Dec).
+    CHECK_EQ(window.Seen(FirstWeaponRow + 1).Line, std::string("Including Streak racks."));
+
+    for (int32_t row = FirstWeaponRow; row < FirstWeaponRow + WeaponRows; ++row)
+    {
+        const MCTest::Scope family(window.Seen(row).Line);
+        CHECK(!window.Seen(row).Line.ends_with("too."));
+    }
+
     sentIs(static_cast<int8_t>(MCWeatherKind::Rain), static_cast<int8_t>(MCTimeOfDay::Night),
            MCMatchRule::TimeOfDayRules | MCMatchRule::WeatherPlay | MCMatchRule::NightLights);
     // The guest heard every player's rules from the host (its own, and the host's).

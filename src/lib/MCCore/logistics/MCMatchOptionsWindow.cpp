@@ -41,16 +41,16 @@ namespace
 
     constexpr std::array FamilyWords = {
         MCFamilyWords{"LRMs", ""},
-        MCFamilyWords{"SRMs", "Streak racks too."},
+        MCFamilyWords{"SRMs", "Including Streak racks."},
         MCFamilyWords{"Thunderbolts", ""},
-        MCFamilyWords{"PPCs", "ER PPCs too."},
+        MCFamilyWords{"PPCs", "Including ER PPCs."},
         MCFamilyWords{"Lasers", "Not pulse lasers."},
         MCFamilyWords{"Pulse lasers", ""},
-        MCFamilyWords{"Flamers", "Heavy flamers too."},
-        MCFamilyWords{"Autocannons", "Ultras and LB-Xs too."},
-        MCFamilyWords{"Gauss rifles", "Light Gauss and rail gun too."},
+        MCFamilyWords{"Flamers", "Including heavy flamers."},
+        MCFamilyWords{"Autocannons", "Including Ultras and LB-Xs."},
+        MCFamilyWords{"Gauss rifles", "Including light Gauss and rail gun."},
         MCFamilyWords{"Machine guns", ""},
-        MCFamilyWords{"Long Toms", "Sniper guns too."},
+        MCFamilyWords{"Long Toms", "Including sniper guns."},
     };
 
     static_assert(FamilyWords.size() == WeaponFamilies.size(), "words for each weapon family");

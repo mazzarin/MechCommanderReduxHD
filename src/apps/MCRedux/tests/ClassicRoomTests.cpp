@@ -129,6 +129,27 @@ namespace
         return *element;
     }
 
+    /// <summary>The second line of CLASSIC's MATCH OPTIONS row named <paramref name="name"/>, as the room shows it.</summary>
+    std::string OptionLine(std::string_view name)
+    {
+        Rml::ElementList rows;
+        Find("#options").QuerySelectorAll(rows, ".option");
+
+        for (Rml::Element* row : rows)
+        {
+            const Rml::Element* first = row->QuerySelector(".first");
+            const Rml::Element* second = row->QuerySelector(".second");
+
+            if (first != nullptr && second != nullptr && first->GetInnerRML() == name)
+            {
+                return second->GetInnerRML();
+            }
+        }
+
+        FAIL(std::format("no MATCH OPTIONS row {}", name));
+        return {};
+    }
+
     /// <summary>The middle of a pixel of 0.7.3's room in the window's pixels, <paramref name="right"/>: of the part a wide
     /// window moves right.</summary>
     std::pair<float, float> At(int32_t x, int32_t y, bool right)
@@ -956,6 +977,9 @@ TEST_CASE_ISOLATED("game: an RP figure, a long chat line and MATCH OPTIONS' tab 
     Settle();
     SwitchStyle();
     CHECK(Classic().OptionsFront);
+    // The weapon families' lines say what else each includes, whole at 4:3 (the user's, 13 Dec).
+    CHECK_EQ(OptionLine("AUTOCANNONS"), std::string("INCLUDING ULTRAS AND LB-XS."));
+    CHECK_EQ(OptionLine("GAUSS RIFLES"), std::string("INCLUDING LIGHT GAUSS AND RAIL GUN."));
 
     // Its rows made again for a change, not each frame.
     const uint64_t made = Classic().OptionsMade;
