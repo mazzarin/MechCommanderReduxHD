@@ -284,7 +284,7 @@ public:
     /// <summary>
     /// Port-only (the 0.8.6 trial's playtest: "for coop difficulty, can you make it adjustable"): whether this game may
     /// set the co-op campaign's difficulty from its room: it hosts the campaign, and may change the room
-    /// (MCRoomModel::CanChangeTeams: not once BEGIN PLANNING has gone).
+    /// (MCRoomModel::CanChangeTeams). Asked by the room's screens alone, which BEGIN PLANNING closes.
     /// </summary>
     static bool CanSetDifficulty();
     /// <summary>

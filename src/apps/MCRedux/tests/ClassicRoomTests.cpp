@@ -388,7 +388,13 @@ namespace
             [&]
             {
                 MCMatchOptionsWindow::Step(WeatherRow, -1);
-                MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+
+                // Its window shut by Escape where this look opened it: one F7 brought from CLASSIC's tab comes up shut
+                // (the user's, 13 Dec), and Escape there would leave the room.
+                if (MatchOptionsWindowShown())
+                {
+                    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+                }
             },
             [&]
             {
@@ -816,7 +822,13 @@ TEST_CASE_ISOLATED("game: F7 switches the room between CLASSIC and MODERN mid-wa
         SwitchStyle();
     }
 
-    // Half a line to the team, then the key; the rest typed on; back by the key, and sent.
+    // Half a line to the team, then the key; the rest typed on; back by the key, and sent. The chat's tab in front first:
+    // MATCH OPTIONS' stays in front over a switch to MODERN and back that never opened its window.
+    if (Classic().OptionsFront)
+    {
+        Click(ChatTab());
+    }
+
     Screen().PressJoin(host, MCRoomModel::Team1);
     Settle();
     constexpr int32_t In = 3;

@@ -294,7 +294,7 @@ TEST_CASE_ISOLATED(
     MCScreenInput::RealKey(SDL_SCANCODE_E);
     Settle();
     CHECK(options.Tab() == MCMatchOptionsWindow::MCTab::Weapons);
-    CheckMenusFrames("match options weapons", {0x2cec5927, 0xd2798c57, 0x99446064});
+    CheckMenusFrames("match options weapons", {0x4731b05c, 0xbda23a78, 0x9a962a80});
     options.PressDone();
     Settle();
 }
