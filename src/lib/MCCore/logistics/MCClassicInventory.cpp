@@ -525,7 +525,7 @@ void MCClassicInventory::PaintAll(MCPainter& painter) const
     }
 }
 
-void MCClassicInventory::PaintPicture(MCPainter& painter, std::string_view picture) const
+void MCClassicInventory::PaintPicture(MCPainter& painter, std::string_view picture, uint64_t retail) const
 {
     const int extra = _Host.LeftExtra();
     const std::array<MCPainter::MCStretch, 2> bar = {
@@ -535,7 +535,7 @@ void MCClassicInventory::PaintPicture(MCPainter& painter, std::string_view pictu
     // Below the bar's row, the left column alone: the right part is drawn on its own (PaintPanePicture).
     MCPainter left = painter.Clipped(0, MCClassicTokens::Screen::PaneTop, MCClassicTokens::Screen::PaneLeft + extra,
                                      ScreenHeight - MCClassicTokens::Screen::PaneTop);
-    left.PictureInBands(ScreenWidth, ScreenHeight, picture, extra, MCClassicTokens::InventoryList::PageBands);
+    left.PictureInBands(ScreenWidth, ScreenHeight, picture, extra, MCClassicTokens::InventoryList::PageBands, retail);
 }
 
 void MCClassicInventory::PaintPanePicture(MCPainter& pane, std::string_view picture)

@@ -109,7 +109,9 @@ public:
         /// slice repeated (tools/upscale/wide_pieces.py), its materials never repeating: from the slice's left on to
         /// <see cref="Through"/>, where the slice's stretch of the picture ends at an edge of its art, and as much
         /// further as the extra width, its first <see cref="PieceFeather"/> pixels fading in over the slice. None: the
-        /// slice repeated, as without HD.
+        /// slice repeated, as without HD. As the menus' files name it (<c>art/wide_lsbbk00_14.png</c>): drawn for retail's
+        /// page alone, through MCRmlArt::WideScheme, which draws a fan campaign's own page's own piece (the user's, 13
+        /// Dec), else nothing over the page's own slices.
         /// </summary>
         std::string_view Piece{};
         int Through = 0;
@@ -129,12 +131,22 @@ public:
     /// Port-only: a picture <paramref name="width"/> x <paramref name="height"/> at (<paramref name="x"/>,
     /// <paramref name="y"/>) drawn <paramref name="extra"/> wider, its rows <paramref name="band"/>'s (from the picture's
     /// top): its part left of the slice, the slice repeated across the extra width, then its rest from the slice on.
+    /// With HD art on, the band's piece over the extra width (<see cref="PicturePieced"/>): the app's when the picture's
+    /// pixels hash to <paramref name="retail"/> (MCHdArt::PictureHash: retail's page, which the app's pieces are cut
+    /// from).
     /// </summary>
-    void PictureWidened(int x, int y, int width, int height, std::string_view source, int extra,
-                        const MCBand& band) const;
-    /// <summary>Port-only: <see cref="PictureWidened"/> with the band's piece across the extra width.</summary>
-    void PicturePieced(int x, int y, int width, int height, std::string_view source, int extra,
-                       const MCBand& band) const;
+    void PictureWidened(int x, int y, int width, int height, std::string_view source, int extra, const MCBand& band,
+                        uint64_t retail = NoRetail) const;
+    /// <summary>No retail picture's hash: a band with no piece.</summary>
+    static constexpr uint64_t NoRetail = 0;
+    /// <summary>
+    /// Port-only: <see cref="PictureWidened"/>'s slices with the band's piece over them across the extra width
+    /// (MCRmlArt::WideScheme: the pack's for this page, the app's for retail's, else clear: the page's own slices show).
+    /// </summary>
+    void PicturePieced(int x, int y, int width, int height, std::string_view source, int extra, const MCBand& band,
+                       uint64_t retail) const;
+    /// <summary>The 1998 width of <paramref name="band"/>'s piece (from its left to past its Through).</summary>
+    static int PieceWidth(const MCBand& band);
     /// <summary>
     /// Port-only: a slice of a picture (a stretch alike across from <see cref="SliceLeft"/>) repeated across
     /// <see cref="Extra"/> pixels, what's right of it moved right as much.
@@ -158,7 +170,8 @@ public:
     /// <paramref name="extra"/> wider, band by band (<see cref="PictureWidened"/>); with no extra width, whole as 1998
     /// drew it.
     /// </summary>
-    void PictureInBands(int width, int height, std::string_view source, int extra, std::span<const MCBand> bands);
+    void PictureInBands(int width, int height, std::string_view source, int extra, std::span<const MCBand> bands,
+                        uint64_t retail);
     /// <summary>
     /// Words in the 1998 chat's bytes, written as <paramref name="font"/>'s WriteString wrote them (its cells' top left),
     /// cut <paramref name="cutWidth"/> pixels right of their left (none: the screen's edge).

@@ -59,6 +59,11 @@
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlMenus.h"
 #include "ui/MCRmlSystem.h"
+#include "ui/MCRmlArt.h"
+#include "MCScratchFolder.h"
+#include "MCTestArchive.h"
+#include "platform/MCFileSystem.h"
+#include "sprite/MCShapeFile.h"
 
 #include <RmlUi/Core/Context.h>
 
@@ -2387,4 +2392,274 @@ TEST_CASE_ISOLATED("game: CLASSIC's PURCHASING and MECH BAY left alone make no d
     CHECK(ResourcePoints < points);
     settle();
     CHECK_EQ(idleMakes(), uint64_t{0});
+}
+
+namespace
+{
+    /// <summary>A TGA's header: its size, its colour map's length and entry size, and where its pixels start.</summary>
+    constexpr size_t TgaHeaderBytes = 18;
+    constexpr size_t TgaTypeAt = 2;
+    constexpr uint8_t TgaColourMapped = 1;
+    constexpr size_t TgaMapLengthAt = 5;
+    constexpr size_t TgaMapBitsAt = 7;
+    constexpr size_t TgaWidthAt = 12;
+    constexpr size_t TgaHeightAt = 14;
+    constexpr size_t TgaPixelBitsAt = 16;
+    constexpr size_t TgaDescriptorAt = 17;
+    constexpr uint8_t TgaTopDown = 0x20;
+    constexpr int BitsPerByte = 8;
+    /// <summary>An RGBA pixel's bytes.</summary>
+    constexpr size_t PixelBytes = 4;
+
+    /// <summary>A 1998 picture of the game's art (<c>logart/lsbbk00</c>): its file's bytes, and where its pixels lie.</summary>
+    struct MCArtFile
+    {
+        std::string Path;
+        std::vector<uint8_t> Bytes;
+        size_t PixelsAt = 0;
+        int32_t Width = 0;
+        int32_t Height = 0;
+
+        std::span<const uint8_t> Pixels() const
+        {
+            return std::span(Bytes).subspan(PixelsAt, static_cast<size_t>(Width) * static_cast<size_t>(Height));
+        }
+    };
+
+    /// <summary>The game's art picture <paramref name="name"/>, read as the menus read it (an 8-bit colour-mapped TGA, top down).</summary>
+    MCArtFile ReadArtFile(std::string_view name)
+    {
+        MCArtFile art{.Path = std::format("{}{}.tga", ArtPath, name)};
+        std::ranges::replace(art.Path, '/', '\\');
+        MCShapeFile file;
+        REQUIRE_EQ(file.Open(art.Path), 0);
+        art.Bytes.resize(file.FileSize());
+        file.Read(art.Bytes);
+        file.Close();
+        REQUIRE(art.Bytes.size() > TgaHeaderBytes);
+        const auto word = [&art](size_t at) { return art.Bytes[at] | (art.Bytes[at + 1] << BitsPerByte); };
+        REQUIRE_EQ(art.Bytes[TgaTypeAt], TgaColourMapped);
+        REQUIRE_EQ(art.Bytes[TgaPixelBitsAt], BitsPerByte);
+        REQUIRE((art.Bytes[TgaDescriptorAt] & TgaTopDown) != 0);
+        art.Width = word(TgaWidthAt);
+        art.Height = word(TgaHeightAt);
+        art.PixelsAt = TgaHeaderBytes + art.Bytes[0] + word(TgaMapLengthAt) * art.Bytes[TgaMapBitsAt] / BitsPerByte;
+        REQUIRE_EQ(art.Bytes.size(), art.PixelsAt + static_cast<size_t>(art.Width) * static_cast<size_t>(art.Height));
+        return art;
+    }
+
+    /// <summary>An opaque RGB PNG of one colour (the app's art, as its pieces are).</summary>
+    void WriteFilledPng(const std::filesystem::path& path, int width, int height, SDL_Color color)
+    {
+        std::filesystem::create_directories(path.parent_path());
+        const MCSdlHandle<SDL_Surface> surface(SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGB24));
+        REQUIRE(surface != nullptr);
+        SDL_FillSurfaceRect(surface.get(), nullptr, SDL_MapSurfaceRGB(surface.get(), color.r, color.g, color.b));
+        REQUIRE(SDL_SavePNG(surface.get(), MCFileSystem::ToUtf8(path).c_str()));
+    }
+
+    /// <summary>
+    /// An HD pack's picture of one colour, its 1998 size <paramref name="width"/> x <paramref name="height"/> at
+    /// <paramref name="scale"/>, without 1998 indices (a wide piece's: tools/upscale/wide_pieces.py's).
+    /// </summary>
+    std::vector<uint8_t> FilledHdf(int32_t width, int32_t height, int32_t scale, SDL_Color color)
+    {
+        MCHdArt::Frame frame;
+        frame.Scale = scale;
+        frame.Width = width * scale;
+        frame.Height = height * scale;
+        frame.Format = MCHdArt::ColorFormat::Rgba8;
+        frame.Colors.resize(static_cast<size_t>(frame.Width) * static_cast<size_t>(frame.Height) * PixelBytes);
+
+        for (size_t at = 0; at < frame.Colors.size(); at += PixelBytes)
+        {
+            std::ranges::copy(std::array{color.r, color.g, color.b, color.a},
+                              frame.Colors.begin() + static_cast<ptrdiff_t>(at));
+        }
+
+        frame.Indices.resize(static_cast<size_t>(width) * static_cast<size_t>(height) * MCHdArt::IndexBytes);
+        return MCHdArt::EncodeHdf(frame);
+    }
+
+    /// <summary>HD art, the files the test put, and the menus' pictures given put back as they were.</summary>
+    struct MCWidePiecesRestore
+    {
+        int Previous = GHdArt;
+
+        MCWidePiecesRestore() = default;
+        MCWidePiecesRestore(const MCWidePiecesRestore&) = delete;
+        MCWidePiecesRestore& operator=(const MCWidePiecesRestore&) = delete;
+
+        ~MCWidePiecesRestore()
+        {
+            MCRmlArt::SetReadsAtOnce(false);
+            MCFileSystem::ClearPutImages();
+            MCRmlArt::TexturesReleased();
+            GHdArt = Previous;
+            MCHdArt::SetPackFolder({});
+        }
+    };
+}
+
+/// <summary>
+/// Port-only (CLASSIC's wide pages, the user's, 13 Dec: a fan campaign's own page showed 1998's grey steel beside its
+/// frames at 16:9). With HD art on, each band of BRIEFING's left column that takes the extra width draws its piece over
+/// its own slices repeated: retail's page the app's piece (its pixels' hash the tokens' retail hash, which every retail
+/// page's is), another page its own piece from the pack's pictures (the fan campaigns' shared HD), named by its pixels'
+/// hash and the band's top, and with no piece of its own nothing over its own slices, never the app's grey. Read ahead
+/// as a screen reads its pictures, the same. With HD art off, the slices alone, as before.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's wide pages draw a fan campaign's own pieces with HD art, never retail's grey steel")
+{
+    if (!MCTestGame::Available() || !MCTestGame::StartLogistics())
+    {
+        return;
+    }
+
+    using namespace MCClassicTokens::Campaign;
+    constexpr std::string_view Page = "art:logart/lsbbk00";
+    constexpr int Extra = 213;
+    constexpr int HdScale = 4;
+    constexpr int PackScale = 2;
+    constexpr SDL_Color AppGrey{120, 120, 124, 255};
+    constexpr SDL_Color OwnRust{150, 70, 40, 255};
+    // BC7's rounding (the pack's colours).
+    constexpr int Tolerance = 3;
+
+    // Every retail page's pixels hash to its tokens' retail hash.
+    const MCArtFile retail = ReadArtFile("logart/lsbbk00");
+    CHECK_EQ(MCHdArt::PictureHash(retail.Pixels(), retail.Width, retail.Height), RetailPicture);
+
+    for (const auto& [name, hash] : {std::pair{"logart/lspbk00", MCClassicTokens::InventoryList::PurchaseRetailPicture},
+                                     {"logart/lsrbk00", MCClassicTokens::InventoryList::MechBayRetailPicture},
+                                     {"ses_bk00", MCClassicTokens::Room::RetailPicture}})
+    {
+        const MCArtFile art = ReadArtFile(name);
+        const MCTest::Scope scope{std::string(name)};
+        CHECK_EQ(MCHdArt::PictureHash(art.Pixels(), art.Width, art.Height), hash);
+    }
+
+    // A fan campaign's page: retail's with a pixel changed (another hash), its own piece for the band at 14 alone.
+    MCArtFile own = retail;
+    own.Bytes[own.PixelsAt] ^= 1;
+    const uint64_t ownHash = MCHdArt::PictureHash(own.Pixels(), own.Width, own.Height);
+    REQUIRE(ownHash != RetailPicture);
+    const auto bandAt = [](int top) { return *std::ranges::find(Bands, top, &MCPainter::MCBand::Top); };
+    const MCPainter::MCBand header = bandAt(14);
+    const MCPainter::MCBand pane = bandAt(102);
+    const int pieceWidth = MCPainter::PieceWidth(header);
+    const int rows = header.Bottom - header.Top;
+    const MCScratchFolder scratch("mc_classic_tests", "wide-pieces");
+    const std::filesystem::path pack = scratch.Path() / "pack";
+    const std::filesystem::path pieces = pack / "campaigns" / "HD" / "menus";
+    std::filesystem::create_directories(pieces);
+    MCTestArchive::WriteBytes(pieces / (MCHdArt::PictureName(MCHdArt::PieceHash(ownHash, header.Top)) + ".hdf"),
+                              FilledHdf(pieceWidth, rows, PackScale, OwnRust));
+    // The app's piece for the header's band, grey.
+    const std::filesystem::path ui = scratch.Path() / "ui";
+    WriteFilledPng(ui / header.Piece, pieceWidth, rows, AppGrey);
+    WriteFilledPng(ui / MCRmlArt::HdPath(header.Piece), pieceWidth * HdScale, rows * HdScale, AppGrey);
+    const MCRmlFiles files(ui);
+    const MCWidePiecesRestore restore;
+
+    // The page painted as BRIEFING paints it: its wide pieces' sources, by their band's top.
+    const auto painted = [&]
+    {
+        std::vector<MCDrawn> drawn;
+        MCPainter(drawn).PictureInBands(MCClassicTokens::Screen::ScreenWidth, MCClassicTokens::Screen::ScreenHeight,
+                                        Page, Extra, Bands, RetailPicture);
+        return drawn;
+    };
+
+    const auto pieceOf = [](const std::vector<MCDrawn>& drawn, int top)
+    {
+        const auto found = std::ranges::find_if(drawn,
+                                                [top](const MCDrawn& one)
+                                                {
+                                                    const std::optional<MCRmlArt::MCWide> wide =
+                                                        MCRmlArt::WideOf(one.Source);
+                                                    return wide.has_value() && wide->Top == top;
+                                                });
+        const MCTest::Scope scope{std::format("the wide piece in the band at {}", top)};
+        REQUIRE(found != drawn.end());
+        return found->Source;
+    };
+
+    // A picture's first pixel, and its size in HD pixels.
+    const auto first = [](const std::expected<MCRmlRecorder::MCLoaded, std::string>& loaded)
+    {
+        if (!loaded.has_value())
+        {
+            FAIL(loaded.error());
+        }
+
+        const MCUiTexture& texture = *loaded->Texture;
+        REQUIRE(texture.Pixels.size() >= PixelBytes);
+        return std::tuple{SDL_Color{texture.Pixels[0], texture.Pixels[1], texture.Pixels[2], texture.Pixels[3]},
+                          texture.Width, texture.Height, loaded->Width, loaded->Height};
+    };
+
+    const auto near = [](SDL_Color a, SDL_Color b)
+    {
+        return std::abs(a.r - b.r) <= Tolerance && std::abs(a.g - b.g) <= Tolerance &&
+               std::abs(a.b - b.b) <= Tolerance && std::abs(a.a - b.a) <= Tolerance;
+    };
+
+    // HD art off: the slices alone.
+    GHdArt = 0;
+    MCHdArt::SetPackFolder(pack);
+    CHECK(std::ranges::none_of(painted(), [](const MCDrawn& one) { return MCRmlArt::WideOf(one.Source).has_value(); }));
+
+    // Retail's page: the app's piece.
+    GHdArt = 1;
+    MCHdArt::SetPackFolder(pack);
+    REQUIRE(MCHdArt::Active());
+    const std::vector<MCDrawn> drawn = painted();
+    const std::string headerPiece = pieceOf(drawn, header.Top);
+    const std::string panePiece = pieceOf(drawn, pane.Top);
+    {
+        const auto [colour, width, height, shownWidth, shownHeight] = first(MCRmlArt::Load(headerPiece, true, files));
+        CHECK(near(colour, AppGrey));
+        CHECK_EQ(width, pieceWidth * HdScale);
+        CHECK_EQ(shownWidth, pieceWidth);
+        CHECK_EQ(shownHeight, rows);
+    }
+
+    // Under each piece, the page's own slices across the extra width: the pane's slice drawn past its 1998 place.
+    CHECK(std::ranges::any_of(drawn,
+                              [&](const MCDrawn& one)
+                              {
+                                  return one.Source == Page && one.Y == pane.Top &&
+                                         one.X > pane.SliceLeft + pane.SliceWidth && one.X < pane.Through + Extra;
+                              }));
+
+    // The campaign's page: its own piece, made at once and read ahead as a screen's; no piece of its own: clear.
+    MCFileSystem::PutImage(retail.Path, [&own] { return std::optional(own.Bytes); });
+    MCRmlArt::TexturesReleased();
+
+    for (const bool ahead : {false, true})
+    {
+        const MCTest::Scope scope{std::string(ahead ? "read ahead" : "made at once")};
+        std::shared_ptr<MCRmlArt::MCPicturesAhead> read;
+
+        if (ahead)
+        {
+            MCRmlArt::SetReadsAtOnce(true);
+            const std::array sources = {headerPiece, panePiece};
+            read = MCRmlArt::ReadAhead(sources, true, files);
+        }
+
+        const auto [colour, width, height, shownWidth, shownHeight] = first(MCRmlArt::Load(headerPiece, true, files));
+        CHECK(near(colour, OwnRust));
+        CHECK_EQ(width, pieceWidth * PackScale);
+        CHECK_EQ(height, rows * PackScale);
+        CHECK_EQ(shownWidth, pieceWidth);
+        const auto [clear, clearWidth, clearHeight, paneWidth, paneHeight] =
+            first(MCRmlArt::Load(panePiece, true, files));
+        CHECK_EQ(clear.a, 0);
+        CHECK_EQ(paneWidth, MCPainter::PieceWidth(pane));
+        CHECK_EQ(paneHeight, pane.Bottom - pane.Top);
+        MCRmlArt::SetReadsAtOnce(false);
+        MCRmlArt::TexturesReleased();
+    }
 }

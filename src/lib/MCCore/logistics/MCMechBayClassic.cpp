@@ -1449,7 +1449,7 @@ void MCMechBayClassic::Frame()
 
 void MCMechBayClassic::PaintLook(MCPainter& painter) const
 {
-    _Inventory.PaintPicture(painter, Background);
+    _Inventory.PaintPicture(painter, Background, MCClassicTokens::InventoryList::MechBayRetailPicture);
     _Inventory.PaintInfo(painter);
 }
 

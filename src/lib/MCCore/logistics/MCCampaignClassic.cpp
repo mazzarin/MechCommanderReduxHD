@@ -1698,7 +1698,7 @@ void MCCampaignClassic::PaintBriefingLook(MCPainter& painter)
 
 void MCCampaignClassic::PaintBackground(MCPainter& painter) const
 {
-    painter.PictureInBands(ScreenWidth, ScreenHeight, Background, _Extra, Bands);
+    painter.PictureInBands(ScreenWidth, ScreenHeight, Background, _Extra, Bands, RetailPicture);
 }
 
 MCRmlClassic::MCView MCCampaignClassic::OperationView() const

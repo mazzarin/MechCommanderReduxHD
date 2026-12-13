@@ -161,11 +161,18 @@ namespace MCClassicTokens
         /// metal, the list's black, INVENTORY INFORMATION's metal, its well's grey right of its words.
         /// </summary>
         inline constexpr std::array<MCPainter::MCBand, 5> PageBands = {
-            {{14, 88, 150, 40, "../art/wide_lspbk00_14.png", 209},
-             {88, 102, 150, 40, "../art/wide_lspbk00_88.png", 190, 2},
-             {102, 381, 100, 60, "../art/wide_lspbk00_102.png", 193},
-             {381, 394, 150, 40, "../art/wide_lspbk00_381.png", 190, 2},
-             {394, 480, 182, 20, "../art/wide_lspbk00_394.png", 209}}};
+            {{14, 88, 150, 40, "art/wide_lspbk00_14.png", 209},
+             {88, 102, 150, 40, "art/wide_lspbk00_88.png", 190, 2},
+             {102, 381, 100, 60, "art/wide_lspbk00_102.png", 193},
+             {381, 394, 150, 40, "art/wide_lspbk00_381.png", 190, 2},
+             {394, 480, 182, 20, "art/wide_lspbk00_394.png", 209}}};
+        /// <summary>
+        /// Port-only: retail's PURCHASING and 'MECH BAY pictures' pixels' hashes (MCHdArt::PictureHash of lspbk00, lsrbk00),
+        /// which <see cref="PageBands"/>' pieces are cut from: another page (a fan campaign's) draws its own (MCRmlArt's
+        /// WideScheme).
+        /// </summary>
+        inline constexpr uint64_t PurchaseRetailPicture = 0x13cb58312a048ec9;
+        inline constexpr uint64_t MechBayRetailPicture = 0x43085cf39b93fea4;
     }
 
     /// <summary>A match's players' lights in the bar's row (MCClassicMatch::Lights).</summary>
@@ -319,11 +326,16 @@ namespace MCClassicTokens
         /// </summary>
         inline constexpr std::array<MCPainter::MCBand, 6> Bands = {
             {{0, 14, 100, 40},
-             {14, 88, 150, 40, "../art/wide_lsbbk00_14.png", 209},
-             {88, 102, 150, 40, "../art/wide_lsbbk00_88.png", 190, 2},
-             {102, 330, 100, 60, "../art/wide_lsbbk00_102.png", 193},
-             {330, 345, 150, 40, "../art/wide_lsbbk00_330.png", 190, 2},
-             {345, 480, 100, 60, "../art/wide_lsbbk00_345.png", 204}}};
+             {14, 88, 150, 40, "art/wide_lsbbk00_14.png", 209},
+             {88, 102, 150, 40, "art/wide_lsbbk00_88.png", 190, 2},
+             {102, 330, 100, 60, "art/wide_lsbbk00_102.png", 193},
+             {330, 345, 150, 40, "art/wide_lsbbk00_330.png", 190, 2},
+             {345, 480, 100, 60, "art/wide_lsbbk00_345.png", 204}}};
+        /// <summary>
+        /// Port-only: retail BRIEFING's picture's pixels' hash (MCHdArt::PictureHash of lsbbk00), which
+        /// <see cref="Bands"/>' pieces are cut from: another page (a fan campaign's) draws its own (MCRmlArt's WideScheme).
+        /// </summary>
+        inline constexpr uint64_t RetailPicture = 0x54ec2b489c46dba7;
         /// <summary>The page buttons' slice past their words, repeated across the extra width.</summary>
         inline constexpr int ButtonSliceLeft = 170;
         inline constexpr int ButtonSliceWidth = 30;
@@ -1149,10 +1161,15 @@ namespace MCClassicTokens
         inline constexpr std::array<MCPainter::MCBand, 6> Bands = {
             {{0, 15, 100, 40},
              {15, 53, 100, 40},
-             {53, 64, 160, 40, "../art/wide_ses_bk00_53.png", 202, 2},
-             {64, 332, 100, 60, "../art/wide_ses_bk00_64.png", 179},
-             {332, 344, 160, 40, "../art/wide_ses_bk00_332.png", 200, 2},
-             {344, 480, 100, 60, "../art/wide_ses_bk00_344.png", 199}}};
+             {53, 64, 160, 40, "art/wide_ses_bk00_53.png", 202, 2},
+             {64, 332, 100, 60, "art/wide_ses_bk00_64.png", 179},
+             {332, 344, 160, 40, "art/wide_ses_bk00_332.png", 200, 2},
+             {344, 480, 100, 60, "art/wide_ses_bk00_344.png", 199}}};
+        /// <summary>
+        /// Port-only: retail's room picture's pixels' hash (MCHdArt::PictureHash of ses_bk00), which <see cref="Bands"/>'
+        /// pieces are cut from: another (a fan campaign's) draws its own (MCRmlArt's WideScheme).
+        /// </summary>
+        inline constexpr uint64_t RetailPicture = 0x258a2ae1874eb31a;
 
         /// <summary>LOAD MAP and BEGIN PLANNING's buttons.</summary>
         inline constexpr int32_t LoadMapLeft = 263;
