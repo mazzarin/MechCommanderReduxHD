@@ -1757,14 +1757,11 @@ void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const u
         return;
     }
 
-    std::optional<MCCoopSeatState> state = MCReadCoopState(image);
-    std::expected<MCCoopCompany, std::string> company =
-        state.has_value() ? MCCoopCompany::FromImage(state->Image, {}, head.Next)
-                          : std::unexpected(std::string("cut short, or no save in it"));
+    std::expected<MCSeatRead, std::string> read = ReadSeatState(image, head.Next);
 
-    if (!company.has_value())
+    if (!read.has_value())
     {
-        SDL_Log("Co-op: seat %u's state from the host refused: %s", head.Seat, company.error().c_str());
+        SDL_Log("Co-op: seat %u's state from the host refused: %s", head.Seat, read.error().c_str());
 
         // Its order answered all the same (nothing replaced, so nothing done again): this game's view stays its own.
         if (own && head.Order != 0)
@@ -1777,17 +1774,16 @@ void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const u
         return;
     }
 
-    state->Unsaved.GiveTo(*company);
-    SeatImages[head.Seat] = std::move(state->Image);
+    SeatImages[head.Seat] = std::move(read->Image);
     Revision = head.Revision;
 
     if (own)
     {
-        ReplaceOwnSeat(std::move(*company));
+        ReplaceOwnSeat(std::move(read->Company));
     }
     else
     {
-        Campaign.Seats[head.Seat].Company = std::move(*company);
+        Campaign.Seats[head.Seat].Company = std::move(read->Company);
     }
 
     FollowSerial(head.Serial);
@@ -1808,6 +1804,27 @@ void MCCoopSession::TakeSeatState(const MCCoopImageHead& head, std::span<const u
 
     MCDeploy::Changed();
     Reweigh();
+}
+
+std::expected<MCCoopSession::MCSeatRead, std::string> MCCoopSession::ReadSeatState(std::span<const uint8_t> state,
+                                                                                   uint32_t next)
+{
+    std::optional<MCCoopSeatState> read = MCReadCoopState(state);
+
+    if (!read.has_value())
+    {
+        return std::unexpected(std::string("cut short, or no save in it"));
+    }
+
+    std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(read->Image, {}, next);
+
+    if (!company.has_value())
+    {
+        return std::unexpected(std::move(company.error()));
+    }
+
+    read->Unsaved.GiveTo(*company);
+    return MCSeatRead{.Company = std::move(*company), .Image = std::move(read->Image)};
 }
 
 void MCCoopSession::ReplaceOwnSeat(MCCoopCompany company)

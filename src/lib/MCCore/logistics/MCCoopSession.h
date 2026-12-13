@@ -15,6 +15,7 @@
 #include "logistics/MCCoopCampaign.h"
 #include "network/MCCoopSeatMessages.h"
 
+#include <expected>
 #include <map>
 #include <memory>
 #include <set>
@@ -400,6 +401,20 @@ public:
     static void TakeOrder(uint32_t from, const MCCoopOrder& order);
     /// <summary>A guest takes a piece of a seat's state from the host (CoopSeatState).</summary>
     static void TakeSeatStatePiece(MCCoopImagePiece piece);
+
+    /// <summary>A seat's state read (<see cref="ReadSeatState"/>): its company, and its save.</summary>
+    struct MCSeatRead
+    {
+        MCCoopCompany Company;
+        std::vector<uint8_t> Image;
+    };
+
+    /// <summary>
+    /// A seat's state whole, as the host sends it (MCCoopStateImage), read as a guest takes it: its save read into a
+    /// company (the seat's next number <paramref name="next"/>) and given what the save leaves out (MCCoopUnsaved). Why
+    /// not: cut short, or its save refused.
+    /// </summary>
+    static std::expected<MCSeatRead, std::string> ReadSeatState(std::span<const uint8_t> state, uint32_t next);
     /// <summary>
     /// Port-only (the user's, 9 Dec): a guest's seat states held while its screen was busy (MCPlanningActions::Holding)
     /// taken now, in the order they came.

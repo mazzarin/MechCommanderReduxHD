@@ -489,8 +489,9 @@ namespace
 
         /// <summary>
         /// Seat <paramref name="seat"/> as a guest's game makes it of the state the host sent last, which is that seat's: put
-        /// together from its messages, its save read and given what it leaves out. Read as another game reads it: the shop in
-        /// GlobalLog() is the one its save holds (<see cref="MCShopAside"/>).
+        /// together from its messages and read by the guest's own reading (MCCoopSession::ReadSeatState: its save, given
+        /// what it leaves out). Read as another game reads it: the shop in GlobalLog() is the one its save holds
+        /// (<see cref="MCShopAside"/>).
         /// </summary>
         MCCoopCompany AsSent(size_t seat) const
         {
@@ -518,13 +519,10 @@ namespace
 
             REQUIRE(SettleUntil(whole));
             REQUIRE_EQ(sent->first.Seat, seat);
-            const std::optional<MCCoopSeatState> state = MCReadCoopState(sent->second);
-            REQUIRE(state.has_value());
-            std::expected<MCCoopCompany, std::string> company =
-                MCCoopCompany::FromImage(state->Image, {}, sent->first.Next);
-            REQUIRE(company.has_value());
-            state->Unsaved.GiveTo(*company);
-            return std::move(*company);
+            std::expected<MCCoopSession::MCSeatRead, std::string> read =
+                MCCoopSession::ReadSeatState(sent->second, sent->first.Next);
+            REQUIRE(read.has_value());
+            return std::move(read->Company);
         }
 
     private:
