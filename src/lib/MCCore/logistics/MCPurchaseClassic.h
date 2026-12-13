@@ -52,8 +52,10 @@ public:
     /// <summary>The held arrows' 200 ms repeats.</summary>
     void Frame();
     /// <summary>
-    /// Port-only (co-op in CLASSIC): a co-op seat's lists replaced under the page (an order's answer, the host's seat
-    /// sent): what was held let go, both lists shown again where they were scrolled.
+    /// Port-only (co-op in CLASSIC): a co-op seat's lists replaced under the page (a guest's seat state or a save read,
+    /// MCClassicParts::ListsReplaced): what was held let go, both lists shown again where they were scrolled. Another
+    /// player's order done on the host changes the shop's stock alone: what's held stays (checked again as it's bought,
+    /// MCPlanningActions::StillSold), the store's rows listed again.
     /// </summary>
     void CatchUp();
     /// <summary>Whether the purchase dialog is up (it takes every event).</summary>
@@ -187,4 +189,6 @@ private:
     int _MouseY = 0;
     /// <summary>MCPlanningActions::Replaced as the lists were last shown.</summary>
     uint64_t _Replaced = 0;
+    /// <summary>Port-only (co-op): the shop's changes by other players' orders the store's rows were listed for.</summary>
+    uint64_t _ShopSeen = 0;
 };

@@ -460,6 +460,9 @@ bool MCCoopSession::ChooseMission()
 
 bool MCCoopSession::Commit()
 {
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): what the host's screen holds in hand is
+    // saved in its place (another player's order saves the campaign while it's carried).
+    const MCPlanningActions::MCHandEmptied emptied;
     const uint32_t serial = Campaign.Serial;
     std::expected<std::vector<uint8_t>, std::string> save = MakeSave();
 

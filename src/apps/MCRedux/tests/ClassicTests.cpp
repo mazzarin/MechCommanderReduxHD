@@ -2103,9 +2103,9 @@ TEST_CASE_ISOLATED(
 
 /// <summary>
 /// Port-only (Redux HD; the release 16 review): a co-op host's spare carried on CLASSIC's 'MECH BAY (picked up off its
-/// INVENTORY row) while another seat changes (another player's purchase answered) goes back to its row as the page lets
-/// go of the carry, and the host's seat is saved again with it. The page dropped the carry, the copy taken off the row
-/// lost, and the host's save kept the loss.
+/// INVENTORY row) while another seat changes (another player's purchase answered) stays carried, the save made meanwhile
+/// holding it on its row; put down there, it's back. The page dropped the carry, the copy taken off the row lost, and the
+/// host's save kept the loss; then it let go of the carry, and the save made meanwhile was one short.
 /// </summary>
 TEST_CASE_ISOLATED("game: a co-op host's spare carried on CLASSIC's 'MECH BAY isn't lost to another player's purchase")
 {
@@ -2148,18 +2148,20 @@ TEST_CASE_ISOLATED("game: a co-op host's spare carried on CLASSIC's 'MECH BAY is
 
     REQUIRE_EQ(SparesIn(*GlobalLog()->ComponentInventory), spares - 1);
 
-    // Another seat changed meanwhile (the host saves the campaign): the carry let go, its copy back.
+    // Another seat changed meanwhile (the host saves the campaign): still carried, saved on its row.
     session.SeatChanged(ClassicOtherSeat);
-    const uint32_t serial = session.Campaign.Serial;
+    Settle();
+    CHECK(MCCampaignMenu::Screen()->get().Classic()->get().MechBay().Holds());
+    CHECK_EQ(SparesIn(*GlobalLog()->ComponentInventory), spares - 1);
+    const std::vector<uint8_t> carried = session.SeatImages[*own];
+
+    // Put down where it was picked up: back.
+    PixelButton(LeftButton, false, rowX, rowY, Frame);
     Settle();
     CHECK_EQ(SparesIn(*GlobalLog()->ComponentInventory), spares);
-
-    // The host's own seat saved again with it (its image every guest holds).
-    CHECK(SettleUntil([&session, serial] { return session.Campaign.Serial != serial; }));
-    std::expected<MCCoopCompany, std::string> image = MCCoopCompany::FromImage(session.SeatImages[*own]);
+    std::expected<MCCoopCompany, std::string> image = MCCoopCompany::FromImage(carried);
     REQUIRE(image.has_value());
     CHECK_EQ(SparesIn(*image->ComponentInventory), spares);
-    PixelButton(LeftButton, false, rowX, rowY, Frame);
 }
 
 /// <summary>

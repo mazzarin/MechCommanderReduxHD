@@ -79,6 +79,34 @@ namespace MCPlanningActions
     bool AheadOfHost();
 
     /// <summary>
+    /// Port-only (Redux HD): while it lives, what a screen holds in hand out of its place (<see cref="PickUpSpare"/>,
+    /// <see cref="Assign"/>, <see cref="TakeOut"/>) is back in it, for the co-op host's save of the campaign
+    /// (MCCoopSession::Commit), which another player's order makes while it's held; then it's in hand again, as it was.
+    /// </summary>
+    class MCHandEmptied
+    {
+    public:
+        MCHandEmptied();
+        ~MCHandEmptied();
+        MCHandEmptied(const MCHandEmptied&) = delete;
+        MCHandEmptied& operator=(const MCHandEmptied&) = delete;
+
+    private:
+        bool _Emptied = false;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): whether the store still sells <paramref name="quantity"/> of what the co-op host agreed to buy
+    /// (another player's order may have taken them while its window was open, or its row carried: the host's screens
+    /// aren't held back as a guest's are); when not, a refusal naming it is answered (<see cref="TakeAnswer"/>), as a
+    /// guest's is. Always outside a co-op host's planning.
+    /// </summary>
+    bool StillSold(const MCPurMech& purMech, int32_t quantity);
+    bool StillSold(const MCPurPilotData& pilot);
+    bool StillSold(const MCLogInventoryItem& part, int32_t quantity);
+    bool StillSold(const MCPurVehicle& purVehicle, int32_t quantity);
+
+    /// <summary>
     /// How many times what the planning's screens show has changed but by them: a co-op seat's state (or a save) read into
     /// the logistics, its lists and the shop's new ones, or a guest's order done on the host's shop (<see
     /// cref="ChangedElsewhere"/>). A screen holding a pick finds it again by what it was once this changes.
@@ -94,13 +122,6 @@ namespace MCPlanningActions
     /// each send saves the campaign whole and keeps it on disk.
     /// </summary>
     void Tend();
-
-    /// <summary>
-    /// Port-only (Redux HD): a thing a screen took in hand (a spare picked up, a part taken out of its 'Mech) put back
-    /// where it was, nothing done with it: a co-op host's seat saved while it was held (another player's order answered)
-    /// kept it out of its place, so the seat is sent again (<see cref="Tend"/>).
-    /// </summary>
-    void Returned();
 
     /// <summary>
     /// The co-op host's own seat sent now if a change waits (<see cref="Tend"/>), as its drop readies (MCDeploy::Begin):
@@ -148,14 +169,20 @@ namespace MCPlanningActions
 
     // ---- MCMechBay's (logistics/MCMechBay.h) ----
 
-    /// <summary>A pick-up: done here everywhere, a guest's remembered for its put-down's order (Board).</summary>
+    /// <summary>
+    /// A pick-up: done here everywhere, a guest's remembered for its put-down's order (Board); in hand
+    /// (<see cref="MCHandEmptied"/>) until put down.
+    /// </summary>
     MCActed<void> Assign(MCLogWarrior& warrior);
     /// <summary>The pick-up put back: done here everywhere, no order.</summary>
     MCActed<void> Unassign(MCLogWarrior& warrior);
     /// <summary>A guest's: the MechWarrior picked up (<see cref="Assign"/>) aboard the 'Mech, one order (BoardPilot).</summary>
     MCActed<void> Board(MCLogWarrior& warrior, MCLogMech& mech, int32_t row);
     MCActed<std::shared_ptr<MCLogWarrior>> PilotOut(MCLogMech& mech);
-    /// <summary>A pick-up off the 'Mech's payload: done here everywhere, a guest's remembered for <see cref="ToSpares"/>.</summary>
+    /// <summary>
+    /// A pick-up off the 'Mech's payload: done here everywhere, a guest's remembered for <see cref="ToSpares"/>; in hand
+    /// (<see cref="MCHandEmptied"/>) until put down.
+    /// </summary>
     MCActed<std::optional<MCMechBay::MCTaken>> TakeOut(MCLogMech& mech, const MCLogInventoryItem& item,
                                                        uint8_t itemNum);
     /// <summary>A guest's: the part picked up (<see cref="TakeOut"/>) to the spares, one order (TakeOutPart).</summary>
@@ -165,6 +192,16 @@ namespace MCPlanningActions
     MCActed<void> PutBack(MCLogMech& mech, const MCMechBay::MCTaken& taken);
     /// <summary>Out of the drop: the drop's, done here everywhere (its deploy messages tell the others), no order.</summary>
     MCActed<void> OutOfDrop(MCLogMech& mech);
+    /// <summary>
+    /// Port-only (Redux HD): CLASSIC's pick-up of one copy of spare <paramref name="part"/>, which its row counts no more,
+    /// in hand (<see cref="MCHandEmptied"/>) until put down (<see cref="PutDownSpare"/>). How many the row has left.
+    /// </summary>
+    int32_t PickUpSpare(const std::shared_ptr<MCLogInventoryItem>& part);
+    /// <summary>
+    /// The spare in hand (<see cref="PickUpSpare"/>) put down: back on its row with <paramref name="back"/>, else fitted
+    /// (<see cref="Fit"/>). How many the row has now.
+    /// </summary>
+    int32_t PutDownSpare(MCLogInventoryItem& part, bool back);
     /// <summary>A part fitted (its spare's count the caller's, as MCMechBay's): a guest's order FitPart.</summary>
     MCActed<bool> Fit(MCLogMech& mech, uint8_t masterID);
     /// <summary>1998's REFIT ALL (the spares alone): a guest's order RefitSpares; the parts with no spare are those left damaged.</summary>

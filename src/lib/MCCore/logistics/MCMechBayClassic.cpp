@@ -257,21 +257,13 @@ void MCMechBayClassic::ReturnCarry()
     }
     else if (carry.Inventory.has_value() && carry.Inventory->Part != nullptr)
     {
-        ++carry.Inventory->Part->Count;
+        MCPlanningActions::PutDownSpare(*carry.Inventory->Part, true);
         GlobalLog()->ReIndexInventory();
     }
     else if (carry.Inventory.has_value() && carry.Inventory->Warrior != nullptr && !carry.Right)
     {
         MCPlanningActions::Unassign(*carry.Inventory->Warrior);
     }
-    else
-    {
-        return;
-    }
-
-    // Port-only (Redux HD; the release 16 review): a co-op host's seat saved while it was carried (another player's
-    // order answered meanwhile) kept it out of its place: the seat is sent, and saved, again.
-    MCPlanningActions::Returned();
 }
 
 void MCMechBayClassic::Resume(std::optional<MCTab> tab)
@@ -664,7 +656,7 @@ void MCMechBayClassic::InventoryMouse(int kind, int x, int y, int button)
         // A copy comes off the row: dragged, a row of none goes; carried, it shows none till the drop.
         PlayLogSound(PickedUpSound);
 
-        if (--row->Part->Count == 0 && !right)
+        if (MCPlanningActions::PickUpSpare(row->Part) == 0 && !right)
         {
             GlobalLog()->ReIndexInventory();
             _Inventory.SetUp(MCTab::Components, false, false);
@@ -1270,7 +1262,7 @@ void MCMechBayClassic::DropPart(MCLogInventoryItem& part, bool right, int x, int
     {
         PlayLogSound(sound);
 
-        if (++part.Count <= 1)
+        if (MCPlanningActions::PutDownSpare(part, true) <= 1)
         {
             GlobalLog()->ReIndexInventory();
             _Inventory.SetUp(MCTab::Components, false, true);
@@ -1319,6 +1311,7 @@ void MCMechBayClassic::DropPart(MCLogInventoryItem& part, bool right, int x, int
         return;
     }
 
+    MCPlanningActions::PutDownSpare(part, false);
     PlayLogSound(PlacedSound);
     Select(target);
 }

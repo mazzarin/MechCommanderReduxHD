@@ -4,6 +4,7 @@
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiGlobals.h"
 #include "logistics/MCClassicTokens.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCMechBay.h"
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurPilotList.h"
@@ -812,6 +813,11 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
         MCPurMech& purMech = *row.Mech;
         const MCPurMechData& data = *purMech.Variants[static_cast<size_t>(purMech.CurVariant)];
 
+        if (!MCPlanningActions::StillSold(purMech, 1))
+        {
+            return;
+        }
+
         if (ResourcePoints < data.Cost)
         {
             PlayLogSound(RefusedSound);
@@ -834,7 +840,8 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
                     {
                         const std::shared_ptr<MCPurMech> bought = weak.lock();
 
-                        if (!accepted || quantity == 0 || bought == nullptr)
+                        if (!accepted || quantity == 0 || bought == nullptr ||
+                            !MCPlanningActions::StillSold(*bought, quantity))
                         {
                             return;
                         }
@@ -855,6 +862,11 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
     {
         MCPurPilotData& pilot = *row.Pilot;
 
+        if (!MCPlanningActions::StillSold(pilot))
+        {
+            return;
+        }
+
         if (ResourcePoints < pilot.Cost)
         {
             PlayLogSound(RefusedSound);
@@ -873,7 +885,7 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
                     {
                         const std::shared_ptr<MCPurPilotData> hired = weak.lock();
 
-                        if (!accepted || hired == nullptr)
+                        if (!accepted || hired == nullptr || !MCPlanningActions::StillSold(*hired))
                         {
                             return;
                         }
@@ -897,6 +909,11 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
     {
         const MCMasterComponent& component = MasterComponentList[row.Part->MasterID];
 
+        if (!MCPlanningActions::StillSold(*row.Part, 1))
+        {
+            return;
+        }
+
         if (component.ResourcePoints > ResourcePoints)
         {
             _Host.ShowMessage(GameString(TooPoorMessage));
@@ -916,7 +933,8 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
                     {
                         const std::shared_ptr<MCLogInventoryItem> bought = weak.lock();
 
-                        if (!accepted || quantity == 0 || bought == nullptr)
+                        if (!accepted || quantity == 0 || bought == nullptr ||
+                            !MCPlanningActions::StillSold(*bought, quantity))
                         {
                             return;
                         }
@@ -944,6 +962,11 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
     {
         const MCPurVehicleData& data = *row.Vehicle->Data;
 
+        if (!MCPlanningActions::StillSold(*row.Vehicle, 1))
+        {
+            return;
+        }
+
         if (ResourcePoints < data.Cost)
         {
             PlayLogSound(RefusedSound);
@@ -968,7 +991,8 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
                     {
                         const std::shared_ptr<MCPurVehicle> bought = weak.lock();
 
-                        if (!accepted || quantity == 0 || bought == nullptr)
+                        if (!accepted || quantity == 0 || bought == nullptr ||
+                            !MCPlanningActions::StillSold(*bought, quantity))
                         {
                             return;
                         }
@@ -1237,11 +1261,22 @@ void MCPurchaseClassic::DialogMouse(int kind, int x, int y, int button)
 
 void MCPurchaseClassic::CatchUp()
 {
+    const uint64_t shop = MCPlanningActions::Replaced();
+
     if (!MCClassicParts::ListsReplaced(_Replaced))
     {
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): another co-op player's order done on
+        // the host changed the shop's stock alone: what's held stays (its stock checked again as it's bought), the
+        // store's rows listed again.
+        if (std::exchange(_ShopSeen, shop) != shop && MCCoopSession::Current().has_value())
+        {
+            ListStore(_StoreTab, true);
+        }
+
         return;
     }
 
+    _ShopSeen = shop;
     _Carry.reset();
     _Deal.reset();
     _Inventory.Unlift();

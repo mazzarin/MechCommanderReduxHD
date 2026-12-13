@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "ClassicStage.h"
 #include "MCMenusPictures.h"
 #include "MCScratchFolder.h"
 #include "MCTest.h"
@@ -143,6 +144,7 @@ namespace
     constexpr std::string_view LeftPlanningPort = "29654";
     constexpr std::string_view LeftLoadingPort = "29656";
     constexpr std::string_view FreshAwayPort = "29657";
+    constexpr std::string_view ClassicHandsPort = "29658";
     constexpr std::string_view MatchAfterPort = "29653";
     constexpr std::string_view MatchAfterName = "Saturday match";
     constexpr int32_t MatchAfterPlayers = 6;
@@ -3811,6 +3813,224 @@ namespace
             CHECK(*image == Session().SeatImages[seat]);
         }
     }
+}
+
+namespace
+{
+    /// <summary>The copies of spares in <paramref name="list"/>, all told.</summary>
+    int32_t SparesAllTold(const MCInventoryList& list)
+    {
+        int32_t spares = 0;
+
+        for (const std::shared_ptr<MCLogInventoryItem>& item : list.Items)
+        {
+            spares += item->Count;
+        }
+
+        return spares;
+    }
+
+    /// <summary>A seat's image read as another game reads it, the host's shop kept aside.</summary>
+    MCCoopCompany ImageRead(std::span<const uint8_t> image)
+    {
+        const MCShopAside shop;
+        std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(image);
+        REQUIRE(company.has_value());
+        return std::move(*company);
+    }
+
+    /// <summary>CLASSIC's page <paramref name="tab"/> of the planning shown, its slide over.</summary>
+    const MCCampaignClassic& ClassicPage(MCCampaignScreen::MCTab tab)
+    {
+        MCCampaignScreen& screen = MCCampaignMenu::Screen()->get();
+        REQUIRE(screen.Classic().has_value());
+        screen.ChooseTab(tab);
+        REQUIRE(SettleUntil([&screen] { return !screen.Classic()->get().Sliding(); }));
+        Settle();
+        return screen.Classic()->get();
+    }
+
+    /// <summary>CLASSIC's points: the 'MECH BAY's first 'Mech, PURCHASING's first store row, the inventory and the window's accept.</summary>
+    constexpr std::pair<int32_t, int32_t> ClassicFirstMech = {300, 60};
+    constexpr std::pair<int32_t, int32_t> ClassicFirstStoreRow = {300, 80};
+    constexpr std::pair<int32_t, int32_t> ClassicInventory = {100, 200};
+    constexpr std::pair<int32_t, int32_t> ClassicAccept = {316, 299};
+
+    /// <summary>The mouse moved to a point of CLASSIC's stage and its button pressed (<paramref name="down"/>) or let go there.</summary>
+    void ClassicButton(std::pair<int32_t, int32_t> at, bool down)
+    {
+        const auto [x, y] = MCClassicStage::OnStage(at.first, at.second);
+
+        for (int32_t step = 0; step < MCClassicStage::DragFrames; step++)
+        {
+            MCScreenInput::PixelMove(x, y, MCClassicStage::Frame);
+        }
+
+        MCScreenInput::PixelButton(MCClassicStage::LeftButton, down, x, y, MCClassicStage::Frame);
+        Settle();
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op host on CLASSIC's screens keeps what it
+/// holds as another player's orders are done: a spare carried on the 'MECH BAY is fitted where it's put down, PURCHASING's
+/// window stays open and buys, and a part out of its 'Mech and a MechWarrior picked up stay in hand. The saves made
+/// meanwhile hold each in its place. What the other player bought since is checked as the host buys: the last one gone,
+/// the buy (or the carry's put-down) is refused and said. Where the host's lists are read back (an order its disk didn't
+/// take, undone), what's held is let go. Red before: each order let go of what the host held, and the saves made
+/// meanwhile were one short.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host's CLASSIC screens keep what it holds as another player's orders come")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    MCPlanningRoom room(ClassicHandsPort, TwoSeats);
+    CompanyOf(IronsideSeat).ResourcePoints = PlentyOfPoints;
+    ResourcePoints = PlentyOfPoints;
+    const size_t own = *Session().OwnSeatIn;
+    const std::shared_ptr<MCLogInventoryItem> stock = MCStore::ListedParts().front();
+    const auto ironsideBuys = [&room, &stock](MCCoopAnswer answer = MCCoopAnswer::Done)
+    {
+        CHECK_EQ(room.Order(IronsideSeat, {.Op = MCCoopOp::BuyParts, .Index = stock->MasterID}).Answer, answer);
+        Settle();
+    };
+
+    // A spare the force's first 'Mech takes: one of its own copies, taken out.
+    MCLogMech& first = *GlobalLog()->ForceMechList->Mechs.front();
+    {
+        const std::vector<MCMechBay::MCFittedCopy> fitted = MCMechBay::FittedCopies(first);
+        REQUIRE(!fitted.empty());
+        REQUIRE(MCCoopOrders::TakeOutPart(MCCoopBayList::Force, 0, fitted.front().Item->MasterID,
+                                          static_cast<uint8_t>(fitted.front().Copy->ItemNum)) ==
+                std::optional(MCCoopAnswer::Done));
+    }
+
+    // Carried on the 'MECH BAY (the first row it comes off) as Ironside buys: put down on the 'Mech, fitted.
+    const MCCampaignClassic& classic = ClassicPage(MCCampaignScreen::MCTab::MechBay);
+    MCCampaignMenu::Screen()->get().Classic()->get().ShowInventory(MCClassicInventory::MCTab::Components);
+    Settle();
+    const int32_t spares = SparesAllTold(*GlobalLog()->ComponentInventory);
+    const size_t fitted = MCMechBay::FittedCopies(first).size();
+    constexpr int32_t RowsShown = MCClassicTokens::InventoryList::Height / MCClassicTokens::InventoryList::RowHeight;
+
+    for (int32_t row = 0; row < RowsShown && !classic.MechBay().Holds(); row++)
+    {
+        const std::pair<int32_t, int32_t> at = {
+            MCClassicTokens::InventoryList::Left + MCClassicTokens::InventoryList::RowWidth / 2,
+            MCClassicTokens::InventoryList::Top + MCClassicTokens::InventoryList::RowHeight * row +
+                MCClassicTokens::InventoryList::RowHeight / 2};
+        ClassicButton(at, true);
+
+        if (!classic.MechBay().Holds())
+        {
+            ClassicButton(at, false);
+        }
+    }
+
+    REQUIRE(classic.MechBay().Holds());
+    REQUIRE_EQ(SparesAllTold(*GlobalLog()->ComponentInventory), spares - 1);
+    // (Busy: a guest's seat states wait, as the host's own seat's send.)
+    CHECK(MCPlanningActions::Holding());
+    ironsideBuys();
+    CHECK(classic.MechBay().Holds());
+    const std::vector<uint8_t> carried = Session().SeatImages[own];
+    ClassicButton(ClassicFirstMech, false);
+    CHECK_EQ(MCMechBay::FittedCopies(first).size(), fitted + 1);
+    CHECK_EQ(SparesAllTold(*GlobalLog()->ComponentInventory), spares - 1);
+
+    // A part out of the 'Mech in hand as Ironside buys, then a MechWarrior off the spares: still in hand, then put back.
+    const std::vector<MCMechBay::MCFittedCopy> copies = MCMechBay::FittedCopies(first);
+    const MCPlanningActions::MCActed<std::optional<MCMechBay::MCTaken>> taken =
+        MCPlanningActions::TakeOut(first, *copies.front().Item, static_cast<uint8_t>(copies.front().Copy->ItemNum));
+    REQUIRE((taken.has_value() && taken->has_value()));
+    ironsideBuys();
+    CHECK_EQ(MCMechBay::FittedCopies(first).size(), copies.size() - 1);
+    const std::vector<uint8_t> partHeld = Session().SeatImages[own];
+    REQUIRE(MCPlanningActions::PutBack(first, **taken).has_value());
+    CHECK_EQ(MCMechBay::FittedCopies(first).size(), copies.size());
+
+    REQUIRE(MCPlanningActions::PilotOut(*GlobalLog()->ForceMechList->Mechs.back()).has_value());
+    REQUIRE(!GlobalLog()->WarriorList->Warriors.empty());
+    const std::shared_ptr<MCLogWarrior> warrior = GlobalLog()->WarriorList->Warriors.front();
+    const size_t spareWarriors = GlobalLog()->WarriorList->Warriors.size();
+    REQUIRE(MCPlanningActions::Assign(*warrior).has_value());
+    ironsideBuys();
+    CHECK_EQ(GlobalLog()->WarriorList->Warriors.size(), spareWarriors - 1);
+    const std::vector<uint8_t> warriorHeld = Session().SeatImages[own];
+    REQUIRE(MCPlanningActions::Unassign(*warrior).has_value());
+
+    // The saves made meanwhile: each thing in its place.
+    CHECK_EQ(SparesAllTold(*ImageRead(carried).ComponentInventory), spares);
+    CHECK_EQ(MCMechBay::FittedCopies(*ImageRead(partHeld).ForceMechList->Mechs.front()).size(), copies.size());
+    CHECK_EQ(ImageRead(warriorHeld).WarriorList->Warriors.size(), spareWarriors);
+
+    // PURCHASING's window on the store's first part, open as Ironside buys one: the host's buy done.
+    const MCCampaignClassic& shop = ClassicPage(MCCampaignScreen::MCTab::Purchasing);
+    REQUIRE(shop.Purchase().StoreTab() == MCClassicInventory::MCTab::Components);
+    const int32_t each = MasterComponentList[stock->MasterID].ResourcePoints;
+    const int32_t hosts = PartsHeld(*GlobalLog(), stock->MasterID);
+    const auto openDeal = [&shop]
+    {
+        MCClassicStage::StageDrag(ClassicFirstStoreRow.first, ClassicFirstStoreRow.second, ClassicInventory.first,
+                                  ClassicInventory.second, MCClassicStage::LogisticsDragFrames);
+        Settle();
+        REQUIRE(shop.Purchase().DialogShown());
+    };
+
+    stock->Count = 2;
+    openDeal();
+    CHECK(MCPlanningActions::Holding());
+    ironsideBuys();
+    CHECK(shop.Purchase().DialogShown());
+    MCClassicStage::StageClick(ClassicAccept.first, ClassicAccept.second, true);
+    Settle();
+    CHECK_EQ(PartsHeld(*GlobalLog(), stock->MasterID), hosts + 1);
+    CHECK_EQ(stock->Count, 0);
+    const int32_t points = ResourcePoints;
+    CHECK_EQ(points, PlentyOfPoints - each);
+
+    // The last one Ironside's while the window is open, then while it's carried off its row: refused and said.
+    const std::string gone = std::format("{} wasn't bought: none left.", MasterComponentList[stock->MasterID].Name);
+    const auto refused = [&shop, &stock, &gone, hosts, points]
+    {
+        CHECK(!shop.Purchase().DialogShown());
+        CHECK_EQ(shop.MessageWords(), gone);
+        CHECK_EQ(PartsHeld(*GlobalLog(), stock->MasterID), hosts + 1);
+        CHECK_EQ(stock->Count, 0);
+        CHECK_EQ(ResourcePoints, points);
+        MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+        Settle();
+    };
+
+    stock->Count = 1;
+    openDeal();
+    ironsideBuys();
+    CHECK(shop.Purchase().DialogShown());
+    MCClassicStage::StageClick(ClassicAccept.first, ClassicAccept.second, true);
+    Settle();
+    refused();
+    stock->Count = 1;
+    ClassicButton(ClassicFirstStoreRow, true);
+    REQUIRE(shop.Purchase().Holds());
+    ironsideBuys();
+    CHECK(shop.Purchase().Holds());
+    ClassicButton(ClassicInventory, false);
+    refused();
+
+    // Ironside's buy undone, its save not taken by the disk (the lists read back): the window let go.
+    stock->Count = PlentyOfStock;
+    openDeal();
+    MCTestGuest::BlockCoopCopy(Session().Campaign.Id);
+    ironsideBuys(MCCoopAnswer::Refused);
+    CHECK(!shop.Purchase().DialogShown());
+    MCTestGuest::UnblockCoopCopy(Session().Campaign.Id);
 }
 
 /// <summary>

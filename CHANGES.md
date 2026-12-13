@@ -572,6 +572,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   It also carries on, or says why not, when the host leaves while the room is still loading.
 - **Redux HD.** A new co-op campaign keeps a player's seat if they leave the room before the first mission. The next
   player to join was given it, and the first came back to another.
+- **Redux HD.** A co-op host on the CLASSIC screens keeps what they're carrying and their purchase window when another
+  player's order comes in. If the other player took the last one meanwhile, the host's buy says so.
 
 ### Graphics and Text
 

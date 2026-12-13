@@ -59,9 +59,10 @@ public:
     /// <summary>The held arrows' 200 ms repeats.</summary>
     void Frame();
     /// <summary>
-    /// Port-only (co-op in CLASSIC): a co-op seat's lists replaced under the page (an order's answer, the host's seat
-    /// sent): what was held let go, the pick found again by what it was (MCPlanningActions::Find), the inventory shown
-    /// again where it was scrolled.
+    /// Port-only (co-op in CLASSIC): a co-op seat's lists replaced under the page (a guest's seat state or a save read,
+    /// MCClassicParts::ListsReplaced): what was held let go, the pick found again by what it was
+    /// (MCPlanningActions::Find), the inventory shown again where it was scrolled. Another player's order done on the
+    /// host changes none of the page's lists: nothing is let go.
     /// </summary>
     void CatchUp();
 

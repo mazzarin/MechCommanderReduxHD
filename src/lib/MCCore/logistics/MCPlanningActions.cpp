@@ -24,6 +24,7 @@
 #include <format>
 #include <limits>
 #include <type_traits>
+#include <variant>
 
 namespace
 {
@@ -64,8 +65,46 @@ namespace
     /// 'Mech's place and file, the part and copy), for its put-down to send.
     /// </summary>
     std::optional<MCCoopOrder> TheLift;
-    /// <summary>Whether a pick-up is held on any game: the host's own seat isn't sent mid-carry (Tend).</summary>
-    bool TheLiftHeld = false;
+
+    /// <summary>A part taken out of its 'Mech (TakeOut) and held.</summary>
+    struct MCTakenOut
+    {
+        std::weak_ptr<MCLogMech> Mech;
+        MCMechBay::MCTaken Taken;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): what a screen holds in hand out of its place, on any game (a part taken out of its 'Mech, a
+    /// MechWarrior picked up off the spares, a spare's copy off its row), put back for a save made meanwhile
+    /// (MCHandEmptied). The host's own seat isn't sent mid-carry (Tend): a save its disk didn't take would read the
+    /// seat back under it.
+    /// </summary>
+    std::variant<std::monostate, MCTakenOut, std::weak_ptr<MCLogWarrior>, std::weak_ptr<MCLogInventoryItem>> TheHand;
+
+    /// <summary>Whether a screen holds something in hand (TheHand).</summary>
+    bool HandHeld()
+    {
+        return !std::holds_alternative<std::monostate>(TheHand);
+    }
+
+    /// <summary>The one of <paramref name="lists"/>' things that is <paramref name="thing"/>; none when it's in none of them.</summary>
+    template <class Thing>
+    std::shared_ptr<Thing> SharedOf(std::initializer_list<const std::vector<std::shared_ptr<Thing>>*> lists,
+                                    const Thing& thing)
+    {
+        for (const std::vector<std::shared_ptr<Thing>>* list : lists)
+        {
+            if (const auto found = std::ranges::find_if(*list, [&thing](const std::shared_ptr<Thing>& in)
+                                                        { return in.get() == &thing; });
+                found != list->end())
+            {
+                return *found;
+            }
+        }
+
+        return nullptr;
+    }
+
     /// <summary>The co-op host's own seat changed by its actions since it was last sent (Tend).</summary>
     bool TheOwnSeatChanged = false;
     /// <summary>The co-op guests' orders the host has done on the shop its screens show (ChangedElsewhere).</summary>
@@ -355,6 +394,26 @@ namespace
         return "the host refused it";
     }
 
+    /// <summary>
+    /// Whether the co-op host's buy of <paramref name="quantity"/> of <paramref name="thing"/> (<paramref name="op"/>'s)
+    /// finds <paramref name="left"/> in the store (StillSold); when not, its refusal answered, naming it.
+    /// </summary>
+    bool StockHolds(MCCoopOp op, std::string_view thing, int32_t quantity, int32_t left)
+    {
+        if (!Hosting() || left >= quantity)
+        {
+            return true;
+        }
+
+        const MCOut out{.Order = {.Op = op}, .Thing = std::string(thing)};
+        TheAnswers.push_back(
+            MCPlanningActions::MCAnswered{.Order = out.Order,
+                                          .Answer = MCCoopAnswer::Refused,
+                                          .Sentence = std::format("{} {}: {}.", out.Thing, NotDone(out),
+                                                                  left == 0 ? "none left" : "not that many left")});
+        return false;
+    }
+
     /// <summary>The one sentence a refused <paramref name="out"/> says, naming its thing.</summary>
     std::string Sentence(const MCOut& out, MCCoopAnswer answer)
     {
@@ -511,7 +570,7 @@ void MCPlanningActions::Tend()
         TheKnobWanted.reset();
         TheKnobSent.reset();
         TheLift.reset();
-        TheLiftHeld = false;
+        TheHand = {};
         TheOwnSeatChanged = false;
         TheOwnSeatSent.reset();
         return;
@@ -536,18 +595,13 @@ void MCPlanningActions::Tend()
     SendOwnSeat();
 }
 
-void MCPlanningActions::Returned()
-{
-    Changed();
-}
-
 void MCPlanningActions::SendOwnSeat()
 {
     const MCOptionalRef<MCCoopSession> session = Planning();
 
     // Nor under the host's hand (a deal's window, a carry, a knob): a save its disk doesn't take undoes the change, its
     // lists read back.
-    if (!session.has_value() || !TheOwnSeatChanged || TheLiftHeld || Holding() || !session->get().Hosting)
+    if (!session.has_value() || !TheOwnSeatChanged || HandHeld() || Holding() || !session->get().Hosting)
     {
         return;
     }
@@ -626,6 +680,35 @@ std::string MCPlanningActions::WaitingOn()
 }
 
 // MCStore's
+
+bool MCPlanningActions::StillSold(const MCPurMech& purMech, int32_t quantity)
+{
+    const bool shown = purMech.CurVariant >= 0 && static_cast<size_t>(purMech.CurVariant) < purMech.Variants.size() &&
+                       purMech.Variants[static_cast<size_t>(purMech.CurVariant)] != nullptr;
+    const MCPurMechData* data = shown ? purMech.Variants[static_cast<size_t>(purMech.CurVariant)].get() : nullptr;
+    return data == nullptr ||
+           StockHolds(MCCoopOp::BuyMechs, data->Name, quantity,
+                      data->NumAvailable == 0 ? 0 : std::min(MaxPurchase(data->NumAvailable), quantity));
+}
+
+bool MCPlanningActions::StillSold(const MCPurPilotData& pilot)
+{
+    return StockHolds(MCCoopOp::HirePilot, pilot.Callsign, 1, pilot.Status == MCPurPilotData::ForHire ? 1 : 0);
+}
+
+bool MCPlanningActions::StillSold(const MCLogInventoryItem& part, int32_t quantity)
+{
+    return StockHolds(MCCoopOp::BuyParts, MasterComponentList[part.MasterID].Name, quantity,
+                      MCStore::MostParts(part.Count));
+}
+
+bool MCPlanningActions::StillSold(const MCPurVehicle& purVehicle, int32_t quantity)
+{
+    const MCPurVehicleData* data = purVehicle.Data.get();
+    return data == nullptr ||
+           StockHolds(MCCoopOp::BuyVehicles, data->Name, quantity,
+                      data->NumAvailable == 0 ? 0 : std::min(MaxPurchase(data->NumAvailable), quantity));
+}
 
 MCPlanningActions::MCActed<void> MCPlanningActions::BuyMechs(MCPurMech& purMech, int32_t quantity, int32_t each)
 {
@@ -796,8 +879,8 @@ MCPlanningActions::MCActed<void> MCPlanningActions::Assign(MCLogWarrior& warrior
                 : std::nullopt;
     }
 
+    TheHand = std::weak_ptr(SharedOf({&GlobalLog()->WarriorList->Warriors}, warrior));
     MCMechBay::Assign(warrior);
-    TheLiftHeld = true;
     return {};
 }
 
@@ -805,13 +888,13 @@ MCPlanningActions::MCActed<void> MCPlanningActions::Unassign(MCLogWarrior& warri
 {
     MCMechBay::Unassign(warrior);
     TheLift.reset();
-    TheLiftHeld = false;
+    TheHand = {};
     return {};
 }
 
 MCPlanningActions::MCActed<void> MCPlanningActions::Board(MCLogWarrior& warrior, MCLogMech& mech, int32_t row)
 {
-    TheLiftHeld = false;
+    TheHand = {};
 
     if (Guest())
     {
@@ -896,14 +979,22 @@ MCPlanningActions::MCActed<std::optional<MCMechBay::MCTaken>> MCPlanningActions:
     }
 
     std::optional<MCMechBay::MCTaken> taken = MCMechBay::TakeOut(mech, item, itemNum);
-    TheLiftHeld = taken.has_value();
+    const MCLogistics& logistics = *GlobalLog();
+
+    if (const std::shared_ptr<MCLogMech> held =
+            SharedOf({&logistics.ForceMechList->Mechs, &logistics.MechList->Mechs}, mech);
+        taken.has_value() && held != nullptr)
+    {
+        TheHand = MCTakenOut{.Mech = held, .Taken = *taken};
+    }
+
     return taken;
 }
 
 MCPlanningActions::MCActed<MCMechBay::MCSpareRow> MCPlanningActions::ToSpares(
     const MCMechBay::MCTaken& taken, std::shared_ptr<MCLogInventoryItem>& spare)
 {
-    TheLiftHeld = false;
+    TheHand = {};
 
     if (Guest())
     {
@@ -935,8 +1026,96 @@ MCPlanningActions::MCActed<void> MCPlanningActions::PutBack(MCLogMech& mech, con
     }
 
     TheLift.reset();
-    TheLiftHeld = false;
+    TheHand = {};
     return {};
+}
+
+int32_t MCPlanningActions::PickUpSpare(const std::shared_ptr<MCLogInventoryItem>& part)
+{
+    TheHand = std::weak_ptr(part);
+    return --part->Count;
+}
+
+int32_t MCPlanningActions::PutDownSpare(MCLogInventoryItem& part, bool back)
+{
+    TheHand = {};
+    return back ? ++part.Count : part.Count;
+}
+
+MCPlanningActions::MCHandEmptied::MCHandEmptied()
+{
+    const MCLogistics& logistics = *GlobalLog();
+
+    // Put back only into the lists it came from: a seat's lists in the logistics now (MCCoopSeatInUse) aren't.
+    if (const MCTakenOut* out = std::get_if<MCTakenOut>(&TheHand); out != nullptr)
+    {
+        if (const std::shared_ptr<MCLogMech> mech = out->Mech.lock();
+            mech != nullptr &&
+            SharedOf({&logistics.ForceMechList->Mechs, &logistics.MechList->Mechs}, *mech) != nullptr)
+        {
+            MCMechBay::PutBack(*mech, out->Taken);
+            _Emptied = true;
+        }
+    }
+    else if (const auto* warrior = std::get_if<std::weak_ptr<MCLogWarrior>>(&TheHand); warrior != nullptr)
+    {
+        if (const std::shared_ptr<MCLogWarrior> held = warrior->lock();
+            held != nullptr && SharedOf({&logistics.AssignedWarriorList->Warriors}, *held) != nullptr)
+        {
+            MCMechBay::Unassign(*held);
+            _Emptied = true;
+        }
+    }
+    else if (const auto* spare = std::get_if<std::weak_ptr<MCLogInventoryItem>>(&TheHand); spare != nullptr)
+    {
+        if (const std::shared_ptr<MCLogInventoryItem> held = spare->lock();
+            held != nullptr && std::ranges::contains(logistics.ComponentInventory->Items, held))
+        {
+            ++held->Count;
+            _Emptied = true;
+        }
+    }
+}
+
+MCPlanningActions::MCHandEmptied::~MCHandEmptied()
+{
+    if (!_Emptied)
+    {
+        return;
+    }
+
+    // Taken again as it was: the part by its copy (the save numbered it anew), its place and ammunition the same.
+    if (MCTakenOut* out = std::get_if<MCTakenOut>(&TheHand); out != nullptr)
+    {
+        const std::shared_ptr<MCLogMech> mech = out->Mech.lock();
+        const MCInventoryList::MCLifted& copy = out->Taken.Copy;
+
+        if (std::optional<MCMechBay::MCTaken> again =
+                mech != nullptr ? MCMechBay::TakeOut(*mech, *copy.Item, static_cast<uint8_t>(copy.Stat->ItemNum))
+                                : std::nullopt;
+            again.has_value())
+        {
+            out->Taken = std::move(*again);
+        }
+        else
+        {
+            SDL_Log("Planning: part %u wasn't taken out of its 'Mech again after the save", out->Taken.MasterID);
+        }
+    }
+    else if (const auto* warrior = std::get_if<std::weak_ptr<MCLogWarrior>>(&TheHand); warrior != nullptr)
+    {
+        if (const std::shared_ptr<MCLogWarrior> held = warrior->lock(); held != nullptr)
+        {
+            MCMechBay::Assign(*held);
+        }
+    }
+    else if (const auto* spare = std::get_if<std::weak_ptr<MCLogInventoryItem>>(&TheHand); spare != nullptr)
+    {
+        if (const std::shared_ptr<MCLogInventoryItem> held = spare->lock(); held != nullptr)
+        {
+            --held->Count;
+        }
+    }
 }
 
 MCPlanningActions::MCActed<void> MCPlanningActions::OutOfDrop(MCLogMech& mech)
@@ -1214,7 +1393,7 @@ MCPlanningActions::MCActed<void> MCPlanningActions::BoardPilot(MCLogWarrior& war
         const std::optional<int16_t> spare = RowOf(logistics.WarriorList->Warriors, warrior);
         const std::optional<int16_t> force = RowOf(logistics.ForceMechList->Mechs, mech);
         TheLift.reset();
-        TheLiftHeld = false;
+        TheHand = {};
 
         if (!spare.has_value() || !force.has_value())
         {

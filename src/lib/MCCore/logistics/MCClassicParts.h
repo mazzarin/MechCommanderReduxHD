@@ -114,8 +114,9 @@ namespace MCClassicParts
     }
 
     /// <summary>
-    /// Port-only (co-op in CLASSIC): whether a co-op seat's lists were replaced (MCPlanningActions::Replaced) since
-    /// <paramref name="seen"/>, which is brought up to date; never outside a co-op campaign.
+    /// Port-only (co-op in CLASSIC): whether a co-op seat's lists were replaced (a seat's state or a save read,
+    /// MCCoopCompany::ImagesRead) since <paramref name="seen"/>, which is brought up to date; never outside a co-op
+    /// campaign. Another player's order done on the host changes the shop's stock alone (MCPlanningActions::Replaced).
     /// </summary>
     bool ListsReplaced(uint64_t& seen);
     /// <summary>A MechWarrior's speech when picked up, and when placed.</summary>

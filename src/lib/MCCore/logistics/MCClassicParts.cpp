@@ -1246,6 +1246,6 @@ void MCClassicParts::PaintVehicleRow(MCPainter& painter, const MCLogVehicle& veh
 
 bool MCClassicParts::ListsReplaced(uint64_t& seen)
 {
-    const uint64_t replaced = MCPlanningActions::Replaced();
+    const uint64_t replaced = MCCoopCompany::ImagesRead();
     return std::exchange(seen, replaced) != replaced && MCCoopSession::Current().has_value();
 }
