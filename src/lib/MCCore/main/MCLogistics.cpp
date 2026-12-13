@@ -153,6 +153,8 @@ namespace
     /// </remarks>
     void ReadSortLine(MCFile& file, std::span<char> line, int32_t maxLength)
     {
+        // Empty until read: a window of nothing but line feeds reads no line at all.
+        line[0] = '\0';
         const int32_t lineFeeds = file.SkipLineFeeds(maxLength);
         file.ReadLine(line, maxLength - lineFeeds);
     }
