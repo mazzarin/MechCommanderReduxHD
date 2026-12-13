@@ -906,7 +906,10 @@ public:
     std::string BriefingTextPath;
     /// <summary>The mission's OperationCinema: the briefing movie played in <c>data\movies\</c> (empty when it has none).</summary>
     std::string OperationCinema;
-    /// <summary>Set when the mission file has a HammerDown1 block (or by the cheat): the drop tonnage limit is not enforced.</summary>
+    /// <summary>
+    /// Set when the mission file has a HammerDown1 block (or by the cheat): the drop tonnage limit is not enforced.
+    /// Port-only (Redux HD): cleared as each campaign or match start is read (ReadCampaignStart).
+    /// </summary>
     bool HammerDown = false;
     /// <summary>
     /// The mission's AutoPlay (the campaign file's, on each operation's first mission): the briefing starts the operation

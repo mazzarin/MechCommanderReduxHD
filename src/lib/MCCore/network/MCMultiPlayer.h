@@ -838,7 +838,7 @@ public:
 
     /// <summary>
     /// Port, the host: what the match plays of its <see cref="MatchOptions"/> among the session's players now
-    /// (MCPlayedOptions).
+    /// (MCPlayedOptions); port-only (Redux HD), a co-op room's mission none of them (single player's).
     /// </summary>
     MCMatchOptions PlayedOptions() const;
 
@@ -1395,7 +1395,8 @@ public:
     MCMatchOptions OwnOptions = GameConfiguration.Options;
     /// <summary>
     /// Port: the match options the match plays (MCScenarioLoad, the session screen's MATCH OPTIONS): those the host last
-    /// sent, on a guest its last match options message; none (the mission's own, no rules) until then.
+    /// sent, on a guest its last match options message; none (the mission's own, no rules) until then. Port-only (Redux
+    /// HD): none again as the games list joins or hosts a game (MCGameJoin::Begin), a REMATCH's room keeping them.
     /// </summary>
     MCMatchOptions Played;
     /// <summary>Set by the start-planning message: the players are in logistics.</summary>

@@ -785,6 +785,9 @@ auto MCLogistics::ReadCampaignStart(MCCampaignReading& reading) -> int32_t
     bool& quickStart = reading.QuickStart;
     int32_t& savedMission = reading.SavedMission;
 
+    // Port-only (Redux HD; the workspace's SPEC-coop.md): the drop's limit lifted only by this start's own file (a
+    // match's quick start), never a file read before it: logistics outlives a match's planning left for the room.
+    HammerDown = false;
     // Start from empty lists and inventories.
     MechList->Clear();
     ForceMechList->Clear();

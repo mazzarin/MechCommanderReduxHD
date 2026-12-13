@@ -617,6 +617,11 @@ bool MCGameJoin::Begin(MCAsk ask)
         return false;
     }
 
+    // Port-only (Redux HD; the workspace's SPEC-coop.md): a new game plays what its host says, nothing of the last room's
+    // (a co-op mission's kind among it): none until its match options come. A host that never sends them (1998's, base
+    // Redux's) leaves every mission its own.
+    multiPlayer->Played = {};
+
     if (_Ask->Where == MCGamesWhere::Lan)
     {
         SDL_Log("Games: %s %s on this network", _Ask->Hosting ? "hosting" : "joining", _Ask->Shown.c_str());

@@ -583,6 +583,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   match.
 - **Redux HD.** The raised unit limit (200 'Mechs and vehicles) holds in matches and co-op too, not only in single
   player.
+- **Redux HD.** A co-op mission plays as single player's, whatever a match before it chose: the mission's own weather
+  and time of day, with artillery, sensors, probes, mines, every weapon and the drop's tonnage limit. A REMATCH keeps
+  the room's choices.
 
 ### Graphics and Text
 

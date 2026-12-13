@@ -53,11 +53,13 @@
 #include "main/MCLogisticsShared.h"
 #include "main/MCPrefs.h"
 #include "main/MCSystemConfig.h"
+#include "main/MCWeaponBans.h"
 #include "mission/MCCoopIds.h"
 #include "network/MCGameDataHash.h"
 #include "network/MCInternetCopy.h"
 #include "network/MCCoopListing.h"
 #include "network/MCCoopSeatMessages.h"
+#include "network/MCGamesList.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerHandlers.h"
@@ -67,6 +69,8 @@
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
 #include "platform/MCPresenter.h"
+#include "sprite/MCSceneLights.h"
+#include "sprite/MCWeather.h"
 #include "ui/MCMenusStyle.h"
 #include "ui/MCRmlClassic.h"
 #include "ui/MCRmlDialog.h"
@@ -146,6 +150,7 @@ namespace
     constexpr std::string_view FreshAwayPort = "29657";
     constexpr std::string_view ClassicHandsPort = "29658";
     constexpr std::string_view StoredWeaponsPort = "29659";
+    constexpr std::string_view MatchPicksPort = "29660";
     constexpr std::string_view MatchAfterPort = "29653";
     constexpr std::string_view MatchAfterName = "Saturday match";
     constexpr int32_t MatchAfterPlayers = 6;
@@ -3910,6 +3915,82 @@ TEST_CASE_ISOLATED("game: a co-op player's stored 'Mech lists its weapons on the
     Settle();
     REQUIRE(tabs.LabUnit() == stored);
     CHECK_EQ(tabs.FittedRows().size(), MCMechBay::FittedCopies(*stored).size());
+}
+
+/// <summary>
+/// Port-only (the workspace's SPEC-coop.md): a co-op mission plays single player's, none of the host's match options
+/// a match before it chose (its weather, time of day, rules and weapon bans), and its planning holds the drop's tonnage
+/// limit a match's quick start lifted; a match after it plays the host's picks again (REMATCH's room keeps them). Red
+/// before: co-op played the host's picks, and the limit stayed lifted.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op mission plays none of the host's match options and holds the drop's limit")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    // A match's quick start lifted the drop's limit (its HammerDown1 block), its planning left for the room.
+    GlobalLog()->HammerDown = true;
+    MCPlanningRoom room(MatchPicksPort, TwoSeats);
+    CHECK(MCDeploy::LimitHolds());
+
+    // The host's match options, as a match before chose them.
+    MCMultiPlayer& game = *MultiPlayer();
+    constexpr uint32_t Picked = MCMatchRule::NoArtillery | MCMatchRule::NoSensors | MCMatchRule::NoMines |
+                                MCMatchRule::NoProbes | MCMatchRule::NoElitePilots | MCMatchRule::NoLrms |
+                                MCMatchRule::NoLongToms;
+    const MCMatchOptions picks{.Weather = MCWeatherKind::Rain,
+                               .TimeOfDay = MCTimeOfDay::Night,
+                               .Rules = Picked | MCMatchRule::WeatherRules | MCMatchRule::TimeOfDayRules};
+    game.MatchOptions = picks;
+    game.UpdateMatchOptions();
+    CHECK(MCCoopIds::Played());
+    // None played: the mission's own weather and time of day, no rule but the night's lights, no weapon banned.
+    CHECK(!game.Played.Weather.has_value());
+    CHECK(!game.Played.TimeOfDay.has_value());
+    CHECK_EQ(game.Played.Rules, std::optional(MCMatchRule::NightLights));
+    CHECK_EQ(MCPlayedWeaponBans(), 0u);
+
+    // A match's room after it: the host's picks again.
+    const MCMatchNeeds coopNeeds = game.RoomNeeds;
+    game.RoomNeeds = {};
+    const MCMatchOptions match = game.PlayedOptions();
+    CHECK(match.Weather == picks.Weather);
+    CHECK(match.TimeOfDay == picks.TimeOfDay);
+    CHECK_EQ(match.Rules.value_or(0) & Picked, Picked);
+    game.RoomNeeds = coopNeeds;
+    game.UpdateMatchOptions();
+}
+
+/// <summary>
+/// Port-only (the workspace's SPEC-coop.md): a game joined or hosted from the games list plays nothing of the last
+/// room's match options (a co-op mission's kind among them) until its host sends its own; a host that never sends any
+/// (1998's, base Redux's) leaves every mission its own. Red before: a guest kept the last room's, co-op's mark too.
+/// </summary>
+TEST_CASE_ISOLATED("game: a game joined from the games list plays nothing of the last room's match options")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const auto game = std::make_shared<MCMultiPlayer>();
+    MCGameContext::Current().SetMultiPlayer(game);
+    game->Start();
+    // The last room's: a co-op mission, a match's weather and rules.
+    game->Played = {.Weather = MCWeatherKind::Rain, .Rules = MCMatchRule::NoMines, .Features = MCCoopNeeds};
+    REQUIRE(MCCoopIds::Played());
+    MCGameJoin join;
+    CHECK(join.Begin({.Where = MCGamesWhere::Lan, .Shown = std::string(RoomGameName)}));
+    CHECK(game->Played == MCMatchOptions{});
+    CHECK(!MCCoopIds::Played());
+    MCGameContext::Current().SetMultiPlayer(nullptr);
 }
 
 /// <summary>

@@ -1535,9 +1535,20 @@ std::optional<std::string> MCMultiPlayer::AdmitJoiner(std::string_view name, std
 
 MCMatchOptions MCMultiPlayer::PlayedOptions() const
 {
-    MCMatchOptions played = MCPlayedOptions(MatchOptions, WantedRules(), AgreedRules(MCMatchRule::Supported));
     // Port-only (Redux HD): the map's needs every game has; the room starts only when that is all of them.
-    played.Features = AgreedFeatures(RoomNeeds.Features);
+    const uint32_t features = AgreedFeatures(RoomNeeds.Features);
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md): what a start plays is worked out from the room's picks and the
+    // kind of game. A co-op mission plays single player's: none of the host's match options (its weather, time of day,
+    // rules and weapon bans stay its own, for its next match or REMATCH), the night's lights as single player has them
+    // where every game plays them (the LIGHTS key's rule in multiplayer).
+    if ((RoomNeeds.Features & MCMatchFeature::Coop) != 0)
+    {
+        return {.Rules = AgreedRules(MCMatchRule::NightLights), .Features = features};
+    }
+
+    MCMatchOptions played = MCPlayedOptions(MatchOptions, WantedRules(), AgreedRules(MCMatchRule::Supported));
+    played.Features = features;
     return played;
 }
 
