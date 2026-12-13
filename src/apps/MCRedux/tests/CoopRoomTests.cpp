@@ -148,6 +148,7 @@ namespace
     constexpr std::string_view LeftPlanningPort = "29654";
     constexpr std::string_view LeftLoadingPort = "29656";
     constexpr std::string_view FreshAwayPort = "29657";
+    constexpr std::string_view AllSeatsPort = "29662";
     constexpr std::string_view ClassicHandsPort = "29658";
     constexpr std::string_view StoredWeaponsPort = "29659";
     constexpr std::string_view MatchPicksPort = "29660";
@@ -1814,6 +1815,47 @@ TEST_CASE_ISOLATED("game: a new co-op campaign's room left to a guest still deal
     // The start's 'Mechs dealt again between the two.
     CHECK_EQ(mechs(0) + mechs(IronsideSeat), int32_t{alone});
     CHECK(mechs(IronsideSeat) > 0);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): the co-op room shows every seat a campaign can have
+/// from the start: a new campaign hosted alone, its host's seat, the next new one with its company, and the third open,
+/// no company and no one seated there until the second is taken; then with a second player dealt in, the third the next
+/// new one. Red before: two rows, the third added once a second player sat.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op room shows all three seats from the start")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    MCTestGuest::OpenLan();
+    MCTestGuest::HostFromLan(std::format(HostAddressFormat, AllSeatsPort), HostName, RoomGameName, RoomPlayers);
+    REQUIRE(SettleUntil(MCTestGuest::InRoom));
+    REQUIRE(MCCoopSession::HostInRoom(MCSaves::StartFileOf(MCSaves::MCCampaign::Original), std::nullopt));
+    Settle();
+    REQUIRE_EQ(Session().Campaign.Seats.size(), size_t{1});
+    MCCoopRoomView::MCSeen seen = RoomShown().Coop().Seen();
+    REQUIRE_EQ(seen.Seats.size(), MCCoopCampaign::MostSeats);
+    CHECK(seen.Seats[0].starts_with(SeatStart(0, HostName, "Host")));
+    CHECK(seen.Seats[IronsideSeat].starts_with(SeatStart(IronsideSeat, "New seat", "Open")));
+    CHECK(FactsIn(seen.Seats[IronsideSeat]).ends_with(" RP"));
+    CHECK_EQ(seen.Seats[KestrelSeat], SeatStart(KestrelSeat, "New seat", "Open"));
+
+    // Ironside dealt in: the third the next new seat, its company shown.
+    const std::unique_ptr<Guest> ironside =
+        JoinAndAsk(AllSeatsPort, IronsideName, MCTestGuest::CoopSecretFor(IronsideSeat));
+    REQUIRE_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
+    Settle();
+    seen = RoomShown().Coop().Seen();
+    REQUIRE_EQ(seen.Seats.size(), MCCoopCampaign::MostSeats);
+    CHECK(seen.Seats[IronsideSeat].starts_with(SeatStart(IronsideSeat, IronsideName)));
+    CHECK(seen.Seats[KestrelSeat].starts_with(SeatStart(KestrelSeat, "New seat", "Open")));
+    CHECK(FactsIn(seen.Seats[KestrelSeat]).ends_with(" RP"));
 }
 
 /// <summary>

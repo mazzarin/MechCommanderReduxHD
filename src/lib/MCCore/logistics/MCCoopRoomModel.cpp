@@ -206,6 +206,14 @@ void MCCoopRoomModel::Read()
         open.push_back(number);
     }
 
+    // Every seat a campaign can have shows from the start. One past the next new seat opens once that one is taken: open,
+    // it shows no company (the table carries the next one's alone) and no one is seated there yet.
+    while (seats.size() < MCCoopMostSeats)
+    {
+        seats.push_back(MCCoopRoomSeat{
+            .Number = static_cast<int>(seats.size() + 1), .Name = std::string(NewSeatWord), .Open = true, .New = true});
+    }
+
     // The host's moves: a seated player to any other of the campaign's seats (whoever had it taking theirs).
     if (_Hosting)
     {

@@ -589,6 +589,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   the room's choices.
 - **Redux HD.** In co-op, a MechWarrior killed in a mission stays recorded as killed when the campaign is read back
   from its save: on a guest's game, after a restart, or when another player takes over the room.
+- **Redux HD.** A co-op room shows all three seats from the start. Before, it showed two and added the third once a
+  second player sat down.
 
 ### Graphics and Text
 

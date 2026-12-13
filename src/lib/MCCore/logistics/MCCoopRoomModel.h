@@ -1,7 +1,7 @@
 #pragma once
 // Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting" and "Joining"): the co-op room's state and actions, for
-// both INTERFACE STYLEs (the remade room draws it, logistics/MCCoopRoomView; CLASSIC's will): the campaign's seats,
-// numbered, each with its player or as an absent player's seat or the campaign's next new one, and its company; the
+// both INTERFACE STYLEs (the remade room draws it, logistics/MCCoopRoomView; CLASSIC's will): every seat a campaign can
+// have, numbered, each with its player or as an absent player's seat or a new one, and its company; the
 // players not in a seat; the host's seat buttons (a player not in a seat seated in an absent player's seat or the new
 // one, a seated one moved), each with its words and, where it replaces an absent player for good, the question it asks
 // first; the mission the room plays, from its briefing (the co-op room's packet names it MIS0101); the host's
@@ -36,7 +36,7 @@ struct MCCoopRoomSeat
     bool New = false;
     /// <summary>The absent player whose seat it is, by name ("Kestrel"); empty for a seat taken and for the new one.</summary>
     std::string Absent;
-    /// <summary>Its company: "6 mechs · 8 pilots · 412,800 RP".</summary>
+    /// <summary>Its company: "6 mechs · 8 pilots · 412,800 RP"; empty for a new seat past the next.</summary>
     std::string Facts;
     /// <summary>The host's: the seats (their numbers) its player can be moved to.</summary>
     std::vector<int> Moves;
@@ -84,7 +84,10 @@ public:
     /// <summary>Whether the room holds a co-op campaign (its packet a co-op room's, the campaign's seat table known).</summary>
     bool Shown() const { return _Shown; }
 
-    /// <summary>The seats, numbered, the campaign's next new one last.</summary>
+    /// <summary>
+    /// Every seat a campaign can have (MCCoopMostSeats), numbered: its seats, then its next new one, then any past it
+    /// (open, no company, no one seated there till the next is taken).
+    /// </summary>
     const std::vector<MCCoopRoomSeat>& Seats() const { return _Seats; }
 
     /// <summary>The players not in a seat, in the room's order.</summary>
