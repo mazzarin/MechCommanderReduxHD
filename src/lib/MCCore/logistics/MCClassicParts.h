@@ -287,6 +287,11 @@ namespace MCClassicParts
         std::vector<int32_t> Equipment;
         /// <summary>Each entry's copy's damage, the lists' in order.</summary>
         std::vector<int32_t> Hits;
+        /// <summary>
+        /// Each entry's copy (its place among the item's copies), the lists' in order: OB-291 (fixed), the copy a line
+        /// shows, which the sort moves with its entry.
+        /// </summary>
+        std::vector<int32_t> Copies;
         /// <summary>The copies of weapons and equipment the list's height counts (SetInventory).</summary>
         int Lines = 0;
     };

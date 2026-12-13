@@ -23,6 +23,7 @@
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuDialog.h"
+#include "logistics/MCMechBay.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurPilotList.h"
@@ -1330,6 +1331,16 @@ void MCTestGame::StockStore(int32_t count)
     for (const auto& vehicle : GlobalLog()->PurVehicleList->Vehicles)
     {
         vehicle->Data->NumAvailable = count;
+    }
+}
+
+void MCTestGame::StripFitted(MCLogMech& mech)
+{
+    for (std::vector<MCMechBay::MCFittedCopy> copies = MCMechBay::FittedCopies(mech); !copies.empty();
+         copies = MCMechBay::FittedCopies(mech))
+    {
+        const MCMechBay::MCFittedCopy& copy = copies.front();
+        REQUIRE(MCMechBay::TakeOut(mech, *copy.Item, static_cast<uint8_t>(copy.Copy->ItemNum)).has_value());
     }
 }
 

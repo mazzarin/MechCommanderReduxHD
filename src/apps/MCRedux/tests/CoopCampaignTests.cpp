@@ -2835,12 +2835,7 @@ TEST_CASE_ISOLATED("game: a 'Mech's hit copy of a weapon is the one taken out or
     MCLogMech& mech = FirstForceMech(*GlobalLog());
     MCInventoryList& inventory = *mech.Inventory;
 
-    for (std::vector<MCMechBay::MCFittedCopy> copies = MCMechBay::FittedCopies(mech); !copies.empty();
-         copies = MCMechBay::FittedCopies(mech))
-    {
-        const MCMechBay::MCFittedCopy& copy = copies.front();
-        REQUIRE(MCMechBay::TakeOut(mech, *copy.Item, static_cast<uint8_t>(copy.Copy->ItemNum)).has_value());
-    }
+    MCTestGame::StripFitted(mech);
 
     const auto energy = std::ranges::find(MasterComponentList, MCComponentForm::WeaponEnergy, &MCMasterComponent::Form);
     REQUIRE(energy != MasterComponentList.end());

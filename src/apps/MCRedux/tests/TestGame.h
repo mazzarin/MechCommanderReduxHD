@@ -340,6 +340,9 @@ namespace MCTestGame
     /// </summary>
     void StockStore(int32_t count);
 
+    /// <summary>Every part fitted to <paramref name="mech"/> taken out (thrown away, none to the spares).</summary>
+    void StripFitted(MCLogMech& mech);
+
     /// <summary>
     /// Adds spare mechs (the store's first mech) to the inventory until the player owns <paramref name="units"/> mechs
     /// and vehicles (NumUnits), as purchases or a mission's salvage would.

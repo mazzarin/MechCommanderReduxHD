@@ -27,6 +27,7 @@
 #include "logistics/MCLogChat.h"
 #include "logistics/MCLogisticsTabs.h"
 #include "logistics/MCMainMenuModel.h"
+#include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurVehicleList.h"
 #include "logistics/MCRoomClassic.h"
@@ -1216,6 +1217,12 @@ namespace
     constexpr uint8_t SwitchArmourCut = 250;
     /// <summary>Where the script drags the armour's slider, and its repair taken back.</summary>
     constexpr int32_t SwitchKnob = (MCMechBay::KnobLeft + MCMechBay::KnobRight) / 2;
+    /// <summary>A place on CLASSIC's INVENTORY a part off a 'Mech is let go of over: to the spares.</summary>
+    constexpr int32_t SparesX = 100;
+    constexpr int32_t SparesY = 200;
+    /// <summary>The window the two looks' tests play in.</summary>
+    constexpr int32_t SwitchWindowWidth = 1280;
+    constexpr int32_t SwitchWindowHeight = 960;
 
     MCCampaignScreen& SwitchScreen()
     {
@@ -1351,6 +1358,24 @@ namespace
         StageClick(x, y);
     }
 
+    /// <summary>The line of CLASSIC's weapon list <paramref name="line"/>, on the first row, dragged to the spares.</summary>
+    void DragWeaponLine(int32_t line)
+    {
+        constexpr int32_t ListX = MCClassicTokens::UnitRow::RowListLeft + 20;
+        const int32_t lineHeight = GreenFont->Height() + MCClassicTokens::UnitRow::ListLineGap;
+        const auto [x, y] =
+            OnFirstRow(ListX, MCClassicTokens::UnitRow::RowListTop + line * lineHeight + lineHeight / 2);
+        StageDrag(x, y, SparesX, SparesY, LogisticsDragFrames);
+    }
+
+    /// <summary>The master component named <paramref name="name"/>.</summary>
+    uint8_t ComponentNamed(std::string_view name)
+    {
+        const auto found = std::ranges::find(MasterComponentList, name, &MCMasterComponent::Name);
+        REQUIRE(found != MasterComponentList.end());
+        return static_cast<uint8_t>(found - MasterComponentList.begin());
+    }
+
     /// <summary>The weapon on the first line of CLASSIC's list of the first 'Mech, off to the spares.</summary>
     void TakeWeaponOff()
     {
@@ -1369,11 +1394,7 @@ namespace
 
         if (SwitchScreen().Classic().has_value())
         {
-            constexpr int32_t ListX = MCClassicTokens::UnitRow::RowListLeft + 20;
-            const int32_t lineHeight = GreenFont->Height() + MCClassicTokens::UnitRow::ListLineGap;
-            const auto [x, y] =
-                OnFirstRow(ListX, MCClassicTokens::UnitRow::RowListTop + line * lineHeight + lineHeight / 2);
-            StageDrag(x, y, 100, 200, LogisticsDragFrames);
+            DragWeaponLine(line);
             return;
         }
 
@@ -1503,9 +1524,7 @@ TEST_CASE_ISOLATED("game: buys, sales, repairs and refits come out the same whic
     const MCTestGame::KeepPrefs kept;
     std::optional<MCTestGame::PinnedSaves> saves;
     StartSales(MCInterfaceStyle::Modern, saves);
-    constexpr int32_t WindowWidth = 1280;
-    constexpr int32_t WindowHeight = 960;
-    REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), WindowWidth, WindowHeight));
+    REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), SwitchWindowWidth, SwitchWindowHeight));
     MCLogistics& logistics = *GlobalLog();
     ResourcePoints = SwitchPoints;
     MCTestGame::StockStore(SwitchStock);
@@ -1622,9 +1641,7 @@ TEST_CASE_ISOLATED("game: a 'Mech sent to the spares in MODERN isn't the one CLA
     const MCTestGame::KeepPrefs kept;
     std::optional<MCTestGame::PinnedSaves> saves;
     StartSales(MCInterfaceStyle::Modern, saves);
-    constexpr int32_t WindowWidth = 1280;
-    constexpr int32_t WindowHeight = 960;
-    REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), WindowWidth, WindowHeight));
+    REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), SwitchWindowWidth, SwitchWindowHeight));
     const MCLogistics& logistics = *GlobalLog();
     using MCPlace = MCLogisticsTabs::MCPlace;
 
@@ -1670,6 +1687,75 @@ TEST_CASE_ISOLATED("game: a 'Mech sent to the spares in MODERN isn't the one CLA
 
         CHECK_EQ(logistics.WarriorList->Warriors.size(), spares);
     }
+}
+
+/// <summary>
+/// OB-291 (fixed): a line of CLASSIC's weapon list takes off the copy it shows. A 'Mech's two Lasers, the second hit, and
+/// an SR Missile Pack in one range's list (the pack's damage the lowest: the sort lists it first, then the hit Laser):
+/// the hit Laser's line dragged to the spares throws it away, the whole one still fitted and no spare added (red before:
+/// the whole one went to the spares, the hit one left in the 'Mech).
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a line of CLASSIC's weapon list takes off the copy it shows, a hit Laser behind a missile pack")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr uint8_t LaserHits = 2;
+    const MCTestGame::KeepPrefs kept;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    StartSales(MCInterfaceStyle::Classic, saves);
+    REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), SwitchWindowWidth, SwitchWindowHeight));
+    MCLogistics& logistics = *GlobalLog();
+    const uint8_t laser = ComponentNamed("Laser");
+    const uint8_t missiles = ComponentNamed("SR Missile Pack");
+
+    for (const std::shared_ptr<MCLogInventoryItem>& spare : logistics.ComponentInventory->Items)
+    {
+        spare->Count = 0;
+    }
+
+    // The first 'Mech: its parts off, two Lasers on and the missile pack, numbered as a mission's end numbers them (a
+    // copy fitted since has none), the second Laser hit.
+    MCLogMech& mech = *logistics.ForceMechList->Mechs.front();
+    MCTestGame::StripFitted(mech);
+
+    for (const uint8_t part : {laser, laser, missiles})
+    {
+        REQUIRE(MCMechBay::Fit(mech, part));
+    }
+
+    MCMissionLogisticsBridge::NumberMechItems(mech);
+    const std::shared_ptr<MCLogInventoryItem> lasers =
+        mech.Inventory->GetItemInfo(mech.Inventory->GetIndexFromMasterID(laser));
+    REQUIRE(lasers != nullptr);
+    REQUIRE_EQ(lasers->Stats.size(), 2u);
+    REQUIRE(lasers->Stats[0]->ItemNum != lasers->Stats[1]->ItemNum);
+    lasers->Stats[1]->Hits = LaserHits;
+
+    // The three in one range's list (each empty one above it a heading's line): the missile pack, then the hit Laser.
+    const MCClassicParts::MCWeaponLists lists = MCClassicParts::WeaponLists(mech);
+    const std::array<const std::vector<int32_t>*, 3> ranges = {&lists.Short, &lists.Medium, &lists.Long};
+    const auto inRange = std::ranges::find_if(ranges, [](const std::vector<int32_t>* list) { return !list->empty(); });
+    REQUIRE(inRange != ranges.end());
+    REQUIRE_EQ((*inRange)->size(), 3u);
+    CHECK_EQ(mech.Inventory->GetMasterIDFromIndex((*inRange)->front()), missiles);
+    CHECK_EQ(lists.Hits, (std::vector<int32_t>{0, LaserHits, 0}));
+    const int32_t hitLine = static_cast<int32_t>(inRange - ranges.begin()) + 2;
+    const std::optional<MCClassicParts::MCListedCopy> shown = MCClassicParts::CopyAtLine(mech, lists, hitLine);
+    REQUIRE(shown.has_value());
+    CHECK_EQ(shown->ItemNum, lasers->Stats[1]->ItemNum);
+
+    static_cast<void>(WorkOnFirst(MCShelf::Components));
+    DragWeaponLine(hitLine);
+    SettleSales();
+    REQUIRE_EQ(lasers->Stats.size(), 1u);
+    CHECK_EQ(lasers->Stats.front()->Hits, 0);
+    const std::shared_ptr<MCLogInventoryItem> spare =
+        logistics.ComponentInventory->GetItemInfo(logistics.ComponentInventory->GetIndexFromMasterID(laser));
+    CHECK((spare == nullptr || spare->Count == 0));
 }
 
 /// <summary>

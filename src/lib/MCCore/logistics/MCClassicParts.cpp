@@ -822,6 +822,7 @@ MCClassicParts::MCWeaponLists MCClassicParts::WeaponLists(const MCLogMech& mech)
     MCWeaponLists lists;
     std::array<std::vector<int32_t>*, ListCount> entries = {&lists.Short, &lists.Medium, &lists.Long, &lists.Equipment};
     std::array<std::vector<int32_t>, ListCount> hits;
+    std::array<std::vector<int32_t>, ListCount> copies;
     int32_t position = 0;
 
     // One entry per copy, the item's position in the inventory; weapons go by long range.
@@ -855,10 +856,11 @@ MCClassicParts::MCWeaponLists MCClassicParts::WeaponLists(const MCLogMech& mech)
             entries[list]->push_back(at);
             hits[list].push_back(
                 static_cast<size_t>(copy) < item->Stats.size() ? item->Stats[static_cast<size_t>(copy)]->Hits : 0);
+            copies[list].push_back(copy);
         }
     }
 
-    // An exchange sort by damage, lowest first; the hits follow their entries.
+    // An exchange sort by damage, lowest first; the hits follow their entries, and the copies (OB-291 (fixed)).
     for (size_t list = 0; list + 1 < ListCount; ++list)
     {
         std::vector<int32_t>& sorted = *entries[list];
@@ -873,14 +875,16 @@ MCClassicParts::MCWeaponLists MCClassicParts::WeaponLists(const MCLogMech& mech)
                 {
                     std::swap(sorted[i], sorted[j]);
                     std::swap(hits[list][i], hits[list][j]);
+                    std::swap(copies[list][i], copies[list][j]);
                 }
             }
         }
     }
 
-    for (const std::vector<int32_t>& listHits : hits)
+    for (size_t list = 0; list < ListCount; ++list)
     {
-        lists.Hits.insert(lists.Hits.end(), listHits.begin(), listHits.end());
+        lists.Hits.insert(lists.Hits.end(), hits[list].begin(), hits[list].end());
+        lists.Copies.insert(lists.Copies.end(), copies[list].begin(), copies[list].end());
     }
 
     return lists;
@@ -891,8 +895,9 @@ std::optional<MCClassicParts::MCListedCopy> MCClassicParts::CopyAtLine(const MCL
 {
     const std::array<const std::vector<int32_t>*, ListCount> listed = {&lists.Short, &lists.Medium, &lists.Long,
                                                                        &lists.Equipment};
-    // Each list's heading's line.
+    // Each list's heading's line, and the entries of the lists above it.
     int heading = 0;
+    size_t above = 0;
 
     for (const std::vector<int32_t>* list : listed)
     {
@@ -906,15 +911,18 @@ std::optional<MCClassicParts::MCListedCopy> MCClassicParts::CopyAtLine(const MCL
                 return std::nullopt;
             }
 
-            // Release 12's GetInvItem: the copy is how many entries just before it are the same item.
+            // OB-291 (fixed): release 12's GetInvItem took the copy as how many entries just before it were the same
+            // item, which the sort by damage had moved: two Lasers behind an SR Missile Pack, the second hit, listed
+            // the hit one first, and its line took off the whole one. The copy is the one the line shows.
             const auto index = static_cast<size_t>(entry - 1);
-            size_t copy = 0;
+            const size_t at = above + index;
 
-            while (copy < index && (*list)[index - copy - 1] == (*list)[index])
+            if (at >= lists.Copies.size())
             {
-                ++copy;
+                return std::nullopt;
             }
 
+            const auto copy = static_cast<size_t>(lists.Copies[at]);
             std::shared_ptr<MCLogInventoryItem> item = mech.Inventory->GetItemInfo((*list)[index]);
 
             // Port fix (release 12's lists): a count above the copies has no copy to take.
@@ -928,6 +936,7 @@ std::optional<MCClassicParts::MCListedCopy> MCClassicParts::CopyAtLine(const MCL
         }
 
         heading += size + 1;
+        above += list->size();
     }
 
     return std::nullopt;

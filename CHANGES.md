@@ -419,6 +419,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   original went on in silence, and the next LOAD GAME was a mission back. In a co-op campaign, a seat change or any
   player's buy that can't be saved is undone, even when the disk is full, so every player has the same campaign.
 - A lost mission played again still requires the vehicle or 'Mech it required the first time (OB-287).
+- The 'MECH BAY's weapon list (CLASSIC's, in Redux HD) takes off the copy of a weapon whose line was picked (OB-291).
+  With two of one weapon, one damaged, listed after a weapon of the same range, the original took off the sound one and
+  left the damaged one fitted.
 
 ### Mission Scripts
 
