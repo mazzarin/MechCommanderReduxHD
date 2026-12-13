@@ -870,7 +870,8 @@ TEST_CASE_ISOLATED("game: F7 switches the room between CLASSIC and MODERN mid-wa
 /// <summary>
 /// Port-only (SPEC-menus.md's INTERFACE STYLE; the review of 12 Dec): what is half done in the room goes over F7 whole:
 /// an RP figure typed on at its end whatever commas the other look puts in, a chat line longer than CLASSIC's box holds
-/// (a narrower window's too) to its end, MATCH OPTIONS on the tab it was left on.
+/// (a narrower window's too) to its end, CLASSIC's MATCH OPTIONS tab in front again on the way back; MODERN's room with
+/// its MATCH OPTIONS shut till CHANGE opens it.
 /// </summary>
 TEST_CASE_ISOLATED("game: an RP figure, a long chat line and MATCH OPTIONS' tab go over F7 as they stand")
 {
@@ -988,9 +989,18 @@ TEST_CASE_ISOLATED("game: an RP figure, a long chat line and MATCH OPTIONS' tab 
     REQUIRE(StepMatchOption(WeatherRow, 1));
     Settle();
     CHECK(Classic().OptionsMade > made);
+
+    // MODERN's room comes up with MATCH OPTIONS shut, CHANGE opening it (the user's, 13 Dec: "the user should be able to
+    // click the 'change' button"); back in CLASSIC, its tab still in front (red before: the window opened by itself).
     SwitchStyle();
+    CHECK(!MatchOptionsWindowShown());
+    MCTestGuest::RealClickOn(Find("#view-options"));
+    Settle();
     REQUIRE(MatchOptionsWindowShown());
-    CHECK(MatchOptionsWindow()->Tab() == MCMatchOptionsWindow::MCTab::Weapons);
+    MatchOptionsWindow()->Hide();
+    Settle();
+    SwitchStyle();
+    CHECK(Classic().OptionsFront);
 }
 
 /// <summary>
@@ -1378,7 +1388,11 @@ TEST_CASE_ISOLATED("game: CLASSIC's co-op room seats and moves its players by th
         Settle();
     }
 
+    // F7 from that tab: MODERN's room, MATCH OPTIONS shut till CHANGE opens it.
     MCScreenInput::RealKey(SDL_SCANCODE_F7);
+    Settle();
+    CHECK(!MatchOptionsWindowShown());
+    MCTestGuest::RealClickOn(Find("#view-options"));
     Settle();
     CHECK(MatchOptionsWindowShown());
 }

@@ -15,7 +15,6 @@
 #include "logistics/MCChooseMapWindow.h"
 #include "logistics/MCCoopRoomView.h"
 #include "logistics/MCQuestionWindow.h"
-#include "logistics/MCMatchOptionsWindow.h"
 #include "logistics/MCRoomClassic.h"
 #include "logistics/MCRoomModel.h"
 #include "network/MCRoomEnd.h"
@@ -261,7 +260,10 @@ private:
     /// </summary>
     std::unique_ptr<MCRoomClassic> _ParkedClassic;
 
-    /// <summary>Port-only: what one style hands the other: the chat's line typed, TEAM or ALL, MATCH OPTIONS open.</summary>
+    /// <summary>
+    /// Port-only: what one style hands the other: the chat's line typed, TEAM or ALL, CLASSIC's MATCH OPTIONS tab in
+    /// front (MODERN's window is never opened for it).
+    /// </summary>
     struct MCStyleKept
     {
         std::string Typed;
@@ -269,8 +271,6 @@ private:
         MCTyping Typing;
         bool ToTeam = false;
         bool Options = false;
-        /// <summary>MODERN's MATCH OPTIONS' tab as it was left.</summary>
-        MCMatchOptionsWindow::MCTab OptionsTab = MCMatchOptionsWindow::MCTab::Forces;
     };
 
     MCStyleKept _StyleKept;

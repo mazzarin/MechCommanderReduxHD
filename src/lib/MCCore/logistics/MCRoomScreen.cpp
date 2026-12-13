@@ -235,16 +235,14 @@ void MCRoomScreen::OnStyleLeft()
 {
     const auto* say = dynamic_cast<const Rml::ElementFormControlInput*>(_SayBox.get());
     Rml::Element* to = _ToSwitch.get();
-    const MCMatchOptionsWindow::MCTab optionsTab =
-        MatchOptionsWindowShown() ? MatchOptionsWindow()->Tab() : _StyleKept.OptionsTab;
-    // A co-op campaign's options are CLASSIC's tab alone (its DIFFICULTY, which MODERN's room shows): kept for the way back.
-    const bool modernOptions = PlaysCoopCampaign() ? _StyleKept.Options : MatchOptionsWindowShown();
+    // CLASSIC's MATCH OPTIONS tab, kept for the way back while MODERN's window stays shut (a co-op campaign's options,
+    // its DIFFICULTY, are CLASSIC's tab alone); MODERN's window open, CLASSIC's tab is in front.
+    const bool modernOptions = _StyleKept.Options || MatchOptionsWindowShown();
     _StyleKept = {.Typed = say != nullptr ? say->GetValue() : Rml::String(),
                   .Typing = Typing(),
                   .ToTeam = _Classic != nullptr ? _Classic->Seen().TeamChat
                                                 : to != nullptr && MCRmlKit::Choice(*to) == TeamChoice,
-                  .Options = _Classic != nullptr ? _Classic->Seen().OptionsFront : modernOptions,
-                  .OptionsTab = optionsTab};
+                  .Options = _Classic != nullptr ? _Classic->Seen().OptionsFront : modernOptions};
     _StyleKept.Typing = TypingOr(std::move(_StyleKept.Typing), SayId, _StyleKept.Typed);
 
     if (const size_t at = MCRoomClassic::PointsAt(_StyleKept.Typing.Id); at < PointsIds.size())
@@ -291,20 +289,11 @@ void MCRoomScreen::OnStyleTaken(bool shown)
             _StyleKept.Typing.To = AmongDigits(_StyleKept.Typing.Words, _StyleKept.Typing.To, now);
         }
 
+        // Port-only (the user's, 13 Dec): MODERN's room comes up with MATCH OPTIONS shut, whatever CLASSIC had in front;
+        // CHANGE opens it.
         TakeTyping(classicPoints ? MCRoomClassic::PointsId(static_cast<size_t>(points - PointsIds.begin()))
                                  : _StyleKept.Typing.Id,
                    _StyleKept.Typing);
-
-        if (_Classic == nullptr && _StyleKept.Options)
-        {
-            PressOptions();
-
-            if (MatchOptionsWindowShown())
-            {
-                MatchOptionsWindow()->ShowTab(_StyleKept.OptionsTab);
-            }
-        }
-
         return;
     }
 
