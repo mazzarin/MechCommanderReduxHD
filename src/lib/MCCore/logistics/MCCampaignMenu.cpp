@@ -376,6 +376,13 @@ private:
 
 namespace
 {
+    /// <summary>A unit card's bar: <paramref name="condition"/> (0..1) as its width's percent and its shade.</summary>
+    void SetCondition(MCCampaignScreen::MCCard& card, float condition)
+    {
+        card.Condition = static_cast<int>(std::lround(std::clamp(condition, 0.0f, 1.0f) * WholePercent));
+        card.Shade = MCCampaignMenu::ConditionShade(condition);
+    }
+
     /// <summary>
     /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the campaign's document in the menus' style: release 12's
     /// pages (MCCampaignClassic), in single player, a match and a co-op campaign (SPEC-coop.md: every co-op screen in
@@ -1120,6 +1127,9 @@ MCCampaignScreen::MCCard MCCampaignScreen::UnitCard(const MCLogPart& part, int s
         card.Vehicle = true;
         card.Long = card.Who.size() > UnitNameLetters;
         card.Longer = card.Who.size() > SmallNameLetters;
+        // Its condition as CLASSIC's bar measures it (its firepower and armour left), a 'Mech's way (the user's, 13
+        // Dec: none drawn, the bar stood empty).
+        SetCondition(card, static_cast<float>(static_cast<const MCLogVehicle&>(part).CalcStatus()));
         return card;
     }
 
@@ -1165,9 +1175,7 @@ MCCampaignScreen::MCCard MCCampaignScreen::UnitCard(const MCLogPart& part, int s
     card.Health = warrior != nullptr ? static_cast<int>(std::clamp(std::round(warrior->Health), 0.0f, HealthPips)) : 0;
     // Its condition as it stands (a repair, a refit or a wound shows at once); without a pilot, the 'Mech's own (1998's
     // status reads none), as the logistics' cards show it.
-    const float status = warrior != nullptr ? mech.CalcStatus() : mech.CalcCondition();
-    card.Condition = static_cast<int>(std::lround(std::clamp(status, 0.0f, 1.0f) * WholePercent));
-    card.Shade = MCCampaignMenu::ConditionShade(status);
+    SetCondition(card, warrior != nullptr ? mech.CalcStatus() : mech.CalcCondition());
     return card;
 }
 

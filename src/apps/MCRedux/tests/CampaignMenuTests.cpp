@@ -1084,6 +1084,59 @@ TEST_CASE_ISOLATED("game: the planning bar's CLASSIC button stands just before R
 }
 
 /// <summary>
+/// A vehicle's card in READY AREA shows its condition as a 'Mech's does, measured as CLASSIC's bar measures it (its
+/// firepower and armour left): full when whole (the user's, 13 Dec: J. EDGAR's and PEGASUS's bars stood empty), less
+/// with an armour plate half gone.
+/// </summary>
+TEST_CASE_ISOLATED("game: a vehicle's card in READY AREA shows its condition")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCLogistics& logistics = *GlobalLog();
+    REQUIRE(logistics.PurVehicleList != nullptr);
+    REQUIRE(!logistics.PurVehicleList->Vehicles.empty());
+    const std::shared_ptr<MCLogVehicle> vehicle =
+        logistics.VehicleList->AddVehicle(logistics.PurVehicleList->Vehicles.front()->Data->FileName, true, true, true);
+    REQUIRE(vehicle != nullptr);
+    vehicle->Assigned = true;
+    logistics.ReorderVehicles();
+    MCCampaignScreen& screen = Shown();
+    // BRIEFING's cards made again from the units as they stand, as coming back from the 'MECH BAY makes them.
+    const auto refill = [&screen]
+    {
+        screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+        MCTestGame::RunFrame(FlowFrame);
+        screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
+        MCTestGame::RunFrame(FlowFrame);
+    };
+
+    refill();
+    const auto card = [&screen]
+    {
+        const std::vector<MCCampaignScreen::MCCard>& cards = screen.ReadyCards();
+        const auto found = std::ranges::find_if(cards, [](const MCCampaignScreen::MCCard& c) { return c.Vehicle; });
+        REQUIRE(found != cards.end());
+        return *found;
+    };
+
+    constexpr int Whole = 100;
+    CHECK_EQ(card().Condition, Whole);
+    CHECK(!card().Shade.empty());
+    ShotWide("ready_vehicle");
+
+    // Its front plate half gone: less, as CLASSIC's bar.
+    vehicle->CurArmorPoints[0] = static_cast<uint8_t>(vehicle->MaxArmorPoints[0] / 2);
+    refill();
+    const int expected = static_cast<int>(std::lround(vehicle->CalcStatus() * Whole));
+    CHECK(expected < Whole);
+    CHECK_EQ(card().Condition, expected);
+}
+
+/// <summary>
 /// BRIEFING moves units by 1998's rules (MCDeploy): the right button sends a READY AREA card into the first open slot and
 /// a slot's unit back; a left drag puts one in the slot it's dropped on, swapping with the one there; held over a slot
 /// with too few tons free it's refused, the slot and its card red with the reason, and let go it goes back; BEGIN

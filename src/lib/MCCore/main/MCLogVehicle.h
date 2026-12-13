@@ -20,6 +20,13 @@ public:
     /// <summary>The cost: the base value plus the components'.</summary>
     void CalcVehicleCost();
 
+    /// <summary>
+    /// The vehicle's condition (0..1) as release 12's SetBar worked it out for its status bar: its firepower left times
+    /// each location's armour left (each counting 60%, at least 40%). Worked out each time it's asked, as a 'Mech's
+    /// (MCLogMech::CalcStatus), for CLASSIC's rows and MODERN's cards alike.
+    /// </summary>
+    [[nodiscard]] double CalcStatus() const;
+
     /// <summary>Loads the description of <see cref="MCLogPart::DescIndex"/> (once; none for a negative <paramref name="descIndex"/>).</summary>
     void LoadDescription(int32_t descIndex);
 
