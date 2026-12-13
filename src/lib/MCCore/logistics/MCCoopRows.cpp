@@ -56,6 +56,12 @@ std::vector<MCCoopRow> MCCoopRows::RowsOf(MCSaves::MCCampaign campaign, std::spa
         const std::string date = copy.Saved != 0 ? saves.DateText(copy.Saved) : std::string();
         std::string line = stands;
 
+        // Port-only (Redux HD; SPEC-campaigns.md, "ALL"): a campaign started with ALL says so.
+        if (copy.AllTech)
+        {
+            line += std::format("{}{}", LineDot, AllTechWord);
+        }
+
         if (!date.empty())
         {
             line += line.empty() ? date : std::format("{}{}", LineDot, date);

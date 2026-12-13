@@ -224,9 +224,10 @@ public:
     /// <summary>
     /// Hosts a new co-op campaign in this game's room: start file <paramref name="startFile"/> (NEW CAMPAIGN's,
     /// "start0") dealt to this game's seat (dealt again among the seats as players come, until the first planning), and
-    /// the room's mission its first. Whether it could be.
+    /// the room's mission its first. Whether it could be. Port-only (Redux HD; SPEC-campaigns.md, "ALL"): its tech base
+    /// ALL with <paramref name="allTech"/> (none: as Preferences has it, GCampaignAllTech).
     /// </summary>
-    static bool HostNew(std::string_view startFile);
+    static bool HostNew(std::string_view startFile, std::optional<bool> allTech = std::nullopt);
 
     /// <summary>Hosts the copy this game keeps of co-op campaign <paramref name="id"/> in its room, at its mission. Whether it could be.</summary>
     static bool HostKept(std::string_view id);
@@ -236,9 +237,11 @@ public:
     /// up (logistics/MCCoopHostWindow): this game put on the room's first team's first place, as the co-op room's start
     /// wants its players (MCRoomModel's: no one on the second team), then the copy it keeps of campaign
     /// <paramref name="kept"/> hosted (<see cref="HostKept"/>), or with none a new campaign from start file
-    /// <paramref name="startFile"/> (<see cref="HostNew"/>). Whether it could be (logged when not).
+    /// <paramref name="startFile"/> (<see cref="HostNew"/>, ALL with <paramref name="allTech"/>). Whether it could be
+    /// (logged when not).
     /// </summary>
-    static bool HostInRoom(std::string_view startFile, const std::optional<std::string>& kept);
+    static bool HostInRoom(std::string_view startFile, const std::optional<std::string>& kept,
+                           std::optional<bool> allTech = std::nullopt);
 
     // ---- Every game's ----
 

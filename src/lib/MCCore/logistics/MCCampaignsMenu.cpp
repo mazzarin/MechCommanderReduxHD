@@ -5,10 +5,12 @@
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCSavesMenu.h"
+#include "main/MCLogistics.h"
 #include "main/MCUpdater.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlFlow.h"
+#include "ui/MCRmlKit.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlModel.h"
 
@@ -36,6 +38,10 @@ namespace
     constexpr const char* CoopId = "coop";
     constexpr const char* BackId = "back";
     constexpr const char* RemoveId = "remove";
+    /// <summary>Port-only (Redux HD; SPEC-campaigns.md, "ALL"): TECH BASE's switch, and its choices' places.</summary>
+    constexpr const char* TechId = "tech";
+    constexpr int CampaignTechChoice = 0;
+    constexpr int AllTechChoice = 1;
     /// <summary>The page's picture: the map covers its strip, centred.</summary>
     constexpr const char* PictureFit = "cover center center";
     /// <summary>The count over the list: "2 campaigns", "1 campaign".</summary>
@@ -117,6 +123,7 @@ void MCCampaignsScreen::MakeModels(Rml::Context& context)
     model.Value("mainWord", _MainWord);
     model.Value("mainIsMain", _MainIsMain);
     model.Value("removable", _Removable);
+    model.Value("techShown", _TechShown);
     model.Value("pageSay", _PageSay);
     model.Value("sayFailed", _SayFailed);
     model.Value("meter", _Meter);
@@ -153,6 +160,24 @@ void MCCampaignsScreen::OnLoaded(Rml::ElementDocument& /*document*/)
 void MCCampaignsScreen::OnShow()
 {
     MCRmlDialogs::SetPlace(std::string(MCCampaignsMenu::Place));
+    SetAllTech(GCampaignAllTech != 0);
+}
+
+bool MCCampaignsScreen::AllTech() const
+{
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+    Rml::Element* tech = document.has_value() ? document->get().GetElementById(TechId) : nullptr;
+    return tech != nullptr ? MCRmlKit::Choice(*tech) == AllTechChoice : GCampaignAllTech != 0;
+}
+
+void MCCampaignsScreen::SetAllTech(bool allTech)
+{
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+
+    if (Rml::Element* tech = document.has_value() ? document->get().GetElementById(TechId) : nullptr; tech != nullptr)
+    {
+        MCRmlKit::SetChoice(*tech, allTech ? AllTechChoice : CampaignTechChoice);
+    }
 }
 
 MCOptionalRef<Rml::Element> MCCampaignsScreen::FirstFocus(Rml::ElementDocument& document)
@@ -256,6 +281,7 @@ void MCCampaignsScreen::ShowPick()
                     ? picked->get().Size
                     : std::string();
     _Removable = picked.has_value() && picked->get().Removable;
+    _TechShown = picked.has_value() && got;
     _PageSay = picked.has_value() ? picked->get().Say : std::string();
     _SayFailed = picked.has_value() && picked->get().SayFailed;
     _Meter = picked.has_value() && picked->get().Meter >= 0
@@ -351,7 +377,7 @@ void MCCampaignsScreen::PressNew()
     if (const MCOptionalRef<const MCMainMenuModel::MCCampaignEntry> picked = PickedCampaign();
         picked.has_value() && picked->get().Stage == MCPackageStage::Got)
     {
-        MCMainMenuModel::NewCampaign(picked->get().Campaign, picked->get().Package);
+        MCMainMenuModel::NewCampaign(picked->get().Campaign, picked->get().Package, AllTech());
     }
 }
 
@@ -360,7 +386,7 @@ void MCCampaignsScreen::PressCoop()
     if (const MCOptionalRef<const MCMainMenuModel::MCCampaignEntry> picked = PickedCampaign();
         picked.has_value() && _Coop)
     {
-        MCCoopHostMenu::Open(Layer(), picked->get().Campaign);
+        MCCoopHostMenu::Open(Layer(), picked->get().Campaign, std::nullopt, AllTech());
     }
 }
 

@@ -121,6 +121,8 @@ public:
         /// loaded or continued.
         /// </summary>
         bool Removed = false;
+        /// <summary>Port-only (Redux HD; SPEC-campaigns.md, "ALL"): its campaign's tech base is ALL.</summary>
+        bool AllTech = false;
     };
 
     /// <summary>How a save went (<see cref="Write"/>).</summary>
@@ -232,6 +234,8 @@ public:
         uint32_t ResourcePoints = 0;
         /// <summary>Port-only (SPEC-campaigns.md): a fan campaign's save's package and mission; none for another's.</summary>
         std::optional<MCFanCampaign::MCSaveRecord> Record;
+        /// <summary>Port-only (Redux HD; SPEC-campaigns.md, "ALL"): its campaign's tech base is ALL (MCLogistics::AllTechEntry).</summary>
+        bool AllTech = false;
 
         bool operator==(const MCSettings&) const = default;
     };

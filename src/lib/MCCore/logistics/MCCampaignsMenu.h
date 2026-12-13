@@ -64,6 +64,15 @@ public:
     /// of the release's two (a fan campaign shows none until it's been checked for co-op).
     /// </summary>
     bool Coop() const { return _Coop; }
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-campaigns.md, "ALL"): whether TECH BASE shows on the page (the picked campaign got), and
+    /// whether ALL is chosen on it: what NEW CAMPAIGN and CO-OP start the campaign with. It shows Preferences' choice each
+    /// time the screen shows (GCampaignAllTech), which it never changes.
+    /// </summary>
+    bool TechShown() const { return _TechShown; }
+    bool AllTech() const;
+    /// <summary>Port-only: TECH BASE set to ALL with <paramref name="allTech"/>, as the player would.</summary>
+    void SetAllTech(bool allTech);
     /// <summary>Port-only: the page's sentence (a download's, its error, or why it waits); empty for none.</summary>
     const std::string& PageSay() const { return _PageSay; }
 
@@ -164,6 +173,7 @@ private:
     /// <summary>Port-only: the main action drawn as the main one (STOP is plain), REMOVE shown.</summary>
     bool _MainIsMain = true;
     bool _Removable = false;
+    bool _TechShown = false;
     /// <summary>Port-only: the page's sentence, an error's red, the download's meter's fill ("40%"; empty: none, which
     /// the rml makes 0%, as RmlUi still styles a hidden element), and a merge's summary.</summary>
     std::string _PageSay;

@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "MCPort.h"
 #include "MCTest.h"
+#include "logistics/MCStore.h"
 #include "ScreenInput.h"
 #include "MCScratchFolder.h"
 #include "MCTestGuest.h"
@@ -3923,6 +3924,16 @@ TEST_CASE_ISOLATED("game: a team on All tech shops from both sides, and its room
     CHECK_EQ(all.Vehicles, clan.Vehicles);
     CHECK_EQ(all.Pilots, innerSphere.Pilots);
     CHECK_EQ(all.Pilots, clan.Pilots);
+    // Nothing of the two lists drops out (the fans' 2008 Mix Tech Patch lost green MechWarriors and vehicles to 1998's
+    // limits): every vehicle and MechWarrior for hire, the green ones too, and every part in the store.
+    const MCLogistics& logistics = *GlobalLog();
+    CHECK_EQ(all.Vehicles, size_t{23});
+    CHECK_EQ(all.Pilots, size_t{30});
+    CHECK(std::ranges::all_of(logistics.PurPilotList->Pilots, [](const std::shared_ptr<MCPurPilotData>& pilot)
+                              { return pilot->Status == MCPurPilotData::ForHire; }));
+    CHECK(std::ranges::any_of(logistics.PurPilotList->Pilots, [](const std::shared_ptr<MCPurPilotData>& pilot)
+                              { return pilot->Rank == static_cast<int32_t>(MCPilotRank::Green); }));
+    CHECK_EQ(MCStore::ListedParts().size(), all.Components.size());
     ann.Leave();
     Settle();
 }

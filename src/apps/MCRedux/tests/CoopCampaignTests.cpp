@@ -695,6 +695,49 @@ TEST_CASE_ISOLATED("game: co-op seats: the expansion's start dealt between two s
 }
 
 /// <summary>
+/// Port-only (Redux HD; SPEC-campaigns.md, "ALL"; you, 13 Dec: the host's choice): a co-op campaign whose tech base is
+/// ALL deals its start with the Clan side in the shop (every seat's, the logistics' one), and keeps it through its save:
+/// read back, ALL, its facts say so, and it gives the same bytes. One without leaves the header as it was.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op save: a campaign on ALL deals the Clan side into its shop and keeps ALL in its save")
+{
+    constexpr size_t FirstMechs = 10;
+    constexpr size_t ClanMechs = 11;
+    constexpr std::string_view AllTechHeader = "AllTech";
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const StartedCampaign started;
+    MCLogistics& logistics = *GlobalLog();
+    const std::expected<std::vector<uint8_t>, std::string> plain = DealtCampaign(1).Image();
+    REQUIRE(plain.has_value());
+    CHECK(std::ranges::search(*plain, AllTechHeader).empty());
+    CHECK_EQ(logistics.PurMechList->Mechs.size(), FirstMechs);
+
+    MCCoopCampaign campaign;
+    campaign.AllTech = true;
+    REQUIRE(campaign.Seat(AnnKey, Ann, AnnPlayer).has_value());
+    REQUIRE(campaign.DealStart(StartFile));
+    CHECK(!logistics.StartAllTech);
+    CHECK(logistics.CampaignAllTech);
+    CHECK_EQ(logistics.PurMechList->Mechs.size(), FirstMechs + ClanMechs);
+
+    const std::expected<std::vector<uint8_t>, std::string> image = campaign.Image();
+    REQUIRE(image.has_value());
+    const std::expected<MCCoopCopy, std::string> facts = MCCoopCampaign::Facts(*image);
+    REQUIRE(facts.has_value());
+    CHECK(facts->AllTech);
+    std::expected<MCCoopCampaign, std::string> read = MCCoopCampaign::FromImage(*image);
+    REQUIRE(read.has_value());
+    CHECK(read->AllTech);
+    CHECK_EQ(logistics.PurMechList->Mechs.size(), FirstMechs + ClanMechs);
+    CHECK_EQ(FirstDifference(read->Image(), image), std::optional<size_t>());
+}
+
+/// <summary>
 /// A dealt two-seat campaign's save read back is the same campaign: each seat's key and name (as a FIT text holds it),
 /// away, and company (its mechs, each force mech's pilot, its spare pilots, components and points), its opening, its id,
 /// serial, mission and deal's turn; a third player later takes what the three-seat deal's third had. The same campaign

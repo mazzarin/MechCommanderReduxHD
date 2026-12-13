@@ -339,7 +339,7 @@ MCOptionalRef<MCCoopSession> MCCoopSession::Make(bool hosting)
     return MCOptionalOf(game->CoopSession);
 }
 
-bool MCCoopSession::HostNew(std::string_view startFile)
+bool MCCoopSession::HostNew(std::string_view startFile, std::optional<bool> allTech)
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
 
@@ -353,6 +353,7 @@ bool MCCoopSession::HostNew(std::string_view startFile)
     // Its id first: this game's seat is kept by its key in it.
     MCCoopCampaign campaign;
     campaign.Id = MCRandomId();
+    campaign.AllTech = allTech.value_or(GCampaignAllTech != 0);
 
     if (!campaign.Seat(MCCoopSeatKey(campaign.Id), OwnName(), OwnId()).has_value() || !campaign.DealStart(startFile))
     {
@@ -416,7 +417,8 @@ bool MCCoopSession::HostKept(std::string_view id)
     return session.Commit() && session.ChooseMission();
 }
 
-bool MCCoopSession::HostInRoom(std::string_view startFile, const std::optional<std::string>& kept)
+bool MCCoopSession::HostInRoom(std::string_view startFile, const std::optional<std::string>& kept,
+                               std::optional<bool> allTech)
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
@@ -431,7 +433,7 @@ bool MCCoopSession::HostInRoom(std::string_view startFile, const std::optional<s
 
     // The co-op room's players on one side, this game's in the first place.
     logistics->Room.Assign(OwnId(), MCRoomModel::Team1, HostPlace);
-    return kept.has_value() ? HostKept(*kept) : HostNew(startFile);
+    return kept.has_value() ? HostKept(*kept) : HostNew(startFile, allTech);
 }
 
 bool MCCoopSession::ChooseMission()

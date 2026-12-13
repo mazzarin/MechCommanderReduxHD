@@ -110,9 +110,11 @@ namespace MCCoopHostMenu
     /// <summary>
     /// The window opened on <paramref name="layer"/> (the menus', where CAMPAIGNS is) for
     /// <paramref name="campaign"/>, <paramref name="pick"/> picked (<see cref="MCCoopHostWindow::OpenFor"/>); made at its
-    /// first use and kept.
+    /// first use and kept. Port-only (Redux HD; SPEC-campaigns.md, "ALL"): a new campaign it hosts has its tech base ALL
+    /// with <paramref name="allTech"/> (none: as Preferences has it).
     /// </summary>
-    void Open(MCRmlLayer& layer, MCSaves::MCCampaign campaign, std::optional<std::string> pick = std::nullopt);
+    void Open(MCRmlLayer& layer, MCSaves::MCCampaign campaign, std::optional<std::string> pick = std::nullopt,
+              std::optional<bool> allTech = std::nullopt);
 
     /// <summary>The window (none before its first use, or once destroyed).</summary>
     MCGuiHandle<MCCoopHostWindow> Window();

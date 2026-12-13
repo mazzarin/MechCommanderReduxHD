@@ -442,6 +442,18 @@ namespace
         return status;
     }
 
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-campaigns.md, "ALL"): a campaign file's General entry for its tech base, written only for
+    /// ALL, so every other campaign's files are as they were.
+    /// </summary>
+    void WriteCampaignTech(MCFitIniFile& file, const MCLogistics& logistics)
+    {
+        if (logistics.CampaignAllTech)
+        {
+            file.WriteIdLong(MCLogistics::AllTechEntry, 1);
+        }
+    }
+
     /// <summary>Writes the purchase file: what the shop has left of each mech, vehicle, component and pilot.</summary>
     int32_t WritePurchaseFile(const std::string& fileName)
     {
@@ -1278,6 +1290,7 @@ namespace MCMissionLogisticsBridge
         file.WriteIdLong("Setting", CurPlanet);
         file.WriteBlock("General");
         file.WriteIdString("PurchaseFile", GlobalLog()->PurchaseFile);
+        WriteCampaignTech(file, logistics);
         file.WriteBlock("ResourcePoints");
         file.WriteIdULong("numPoints", static_cast<uint32_t>(ResourcePoints));
 
@@ -1702,6 +1715,7 @@ namespace MCMissionLogisticsBridge
         file.WriteBlock("General");
         file.WriteIdString("PurchaseFile", CurPlanet == 0 ? "purchase" : "xpur");
         file.WriteIdLong("MissionNumber", logistics.CurrentMission);
+        WriteCampaignTech(file, logistics);
         file.WriteIdFloat("LastScenarioTime", TotalScenarioTime);
         file.WriteIdFloat("LastLogisticsTime", TotalLogisticsTime);
 

@@ -495,6 +495,11 @@ struct MCLogistics::MCCampaignReading
     int32_t MissionNumber = 0;
     /// <summary>Set by a step that left more to do: it runs again.</summary>
     bool Again = false;
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-campaigns.md, "ALL"): the read is a campaign's start with ALL (MCLogistics::StartAllTech,
+    /// taken as the reading is made).
+    /// </summary>
+    bool AllTech = false;
     /// <summary>Every step run, or one refused (<see cref="EndCampaignRead"/>).</summary>
     bool Finished = false;
 
@@ -527,6 +532,7 @@ MCLogistics::MCCampaignReading::MCCampaignReading(MCLogistics& logistics, std::s
     , Kind(kind)
     , Results(results)
     , Image(image)
+    , AllTech(std::exchange(logistics.StartAllTech, false))
 {
     // The file's kind, for the reports: its extension, without the dot, in lower case.
     std::string fileKind(extension.substr(extension.starts_with('.') ? 1 : 0));
@@ -896,6 +902,8 @@ auto MCLogistics::ReadCampaignStart(MCCampaignReading& reading) -> int32_t
     if (!reading.Match())
     {
         PurchaseFile = ReadRequiredText(file, "purchaseFile", 0x7f, " cound not read purchasing file in campain file ");
+        // Port-only (Redux HD; SPEC-campaigns.md, "ALL"): its tech base, as its start gave it.
+        CampaignAllTech = reading.AllTech || file.Read<int32_t>(AllTechEntry).value_or(0) != 0;
 
         // Port-only (Redux HD): a co-op seat's company read in a session leaves the players' lights as they are.
         if (!reading.LeavesPlanning())
@@ -905,6 +913,8 @@ auto MCLogistics::ReadCampaignStart(MCCampaignReading& reading) -> int32_t
     }
     else
     {
+        // Port-only (Redux HD): a match's shop is its tech bases', never a campaign's ALL.
+        CampaignAllTech = false;
         const std::string purchaseName = MPPurchaseFileName(file);
         MCFitIniFile purchasing;
         result = purchasing.Open(GamePath(MissionPath, purchaseName, ".fit"));
@@ -1506,6 +1516,13 @@ auto MCLogistics::ReadCampaignShopEnd(MCCampaignReading& reading) -> int32_t
     const bool loadForce = reading.LoadForce;
     const std::string oldPurchaseFile = EndCampaignShop(*reading.Shop);
     reading.Shop.reset();
+
+    // Port-only (Redux HD; SPEC-campaigns.md, "ALL"): a start with ALL sells the side the campaign doesn't, from its first
+    // mission on; its saves keep the shop.
+    if (reading.AllTech)
+    {
+        AddOtherTechToShop();
+    }
 
     if (LastLogisticsMissionState < CurrentMission && !loadForce)
     {

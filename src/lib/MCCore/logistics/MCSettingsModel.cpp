@@ -63,6 +63,8 @@ namespace
     bool ReportsChanged = false;
 
     const std::vector<std::string> OffOn = {"Off", "On"};
+    /// <summary>A new campaign's tech base: its own shop, or ALL (the side it doesn't sell too).</summary>
+    const std::vector<std::string> CampaignTechChoices = {"Campaign's", "All"};
 
     /// <summary>The groups' names (cyan over their rows).</summary>
     constexpr std::string_view GameGroup = "Game";
@@ -456,6 +458,16 @@ namespace
         braking.ChangesPlay = true;
         braking.InMission = MCInMission::BetweenMissions;
         all.push_back(std::move(braking));
+        // Port-only (Redux HD; SPEC-campaigns.md, "ALL"): a new campaign's tech base (CAMPAIGNS starts from it).
+        MCSetting campaignTech = HdSetting({.Id = "campaign-tech",
+                                            .Section = MCSection::Game,
+                                            .Group = GameGroup,
+                                            .Name = "Campaign tech base",
+                                            .Key = "CampaignAllTech",
+                                            .Choices = CampaignTechChoices,
+                                            .Look = false});
+        campaignTech.ChangesPlay = true;
+        all.push_back(std::move(campaignTech));
 
         // DISPLAY: the picture's settings.
         all.push_back(MCSetting{.Id = "brightness",

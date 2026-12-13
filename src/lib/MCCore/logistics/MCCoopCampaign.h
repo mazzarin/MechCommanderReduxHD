@@ -222,6 +222,8 @@ struct MCCoopCopy
     int32_t Mission = 0;
     /// <summary>Whether it's finished: its last mission won (<see cref="MCCoopCampaign::Won"/>).</summary>
     bool Won = false;
+    /// <summary>Port-only (Redux HD; SPEC-campaigns.md, "ALL"): its tech base is ALL (<see cref="MCCoopCampaign::AllTech"/>).</summary>
+    bool AllTech = false;
     /// <summary>Its seats' players' names, in seat order.</summary>
     std::vector<std::string> Names;
     /// <summary>
@@ -440,6 +442,11 @@ struct MCCoopCampaign
     int32_t Mission = 0;
     /// <summary>Whether it's finished: its last mission won, at which it stays (hosted again, that mission plays again).</summary>
     bool Won = false;
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-campaigns.md, "ALL"): its tech base is ALL, the host's choice at its start: each deal of
+    /// its start file reads it so (MCLogistics::StartAllTech). In its save's header only when set.
+    /// </summary>
+    bool AllTech = false;
     /// <summary>The seats, in the order they were opened.</summary>
     std::vector<MCCoopSeat> Seats;
     /// <summary>The seat the next deal after a mission starts at (it moves on a seat each deal).</summary>

@@ -13,6 +13,8 @@
 #include "mission/MCMission.h"
 #include "network/MCMultiPlayer.h"
 
+int GCampaignAllTech = 0;
+
 namespace
 {
     /// <summary>The counts read from a purchase file's Header block.</summary>
@@ -236,6 +238,40 @@ namespace
         return profile;
     }
 
+    /// <summary>The two tech bases' match lists, whose 'Mechs and components a campaign's ALL adds.</summary>
+    constexpr std::array<std::string_view, 2> TechBaseLists = {"ispur", "clanpur"};
+
+    /// <summary>
+    /// Whether <paramref name="mechs"/> sells any 'Mech of the <paramref name="numMechs"/> Mech# blocks of an open purchase
+    /// file (by its A variant's file, which carries over from block to block as the shop's reading has it).
+    /// </summary>
+    bool SellsAnyMech(MCFitIniFile& file, int32_t numMechs, const MCPurMechList& mechs)
+    {
+        std::string fileA;
+        int32_t countA = 0;
+
+        for (int32_t mech = numMechs - 1; mech >= 0; --mech)
+        {
+            if (file.SeekBlock(std::format("Mech{}", mech)) != 0)
+            {
+                continue;
+            }
+
+            if (ReadEntry(file, "TypeAAvailable", countA))
+            {
+                ReadText(file, "TypeAFile", 9, fileA);
+            }
+
+            if (std::ranges::any_of(mechs.Mechs, [&fileA](const std::shared_ptr<MCPurMech>& sold)
+                                    { return MCIEquals(sold->Variants[0]->FileName, fileA); }))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// A pilot's status in the shop from the player's own copy of it (matched by DescIndex): 3 sold, 1 alive, 2 dead;
     /// <paramref name="status"/> when the player has none. The last match wins.
@@ -449,6 +485,47 @@ auto MCLogistics::SetUpMPPurchasing(std::string_view purchaseFile, std::string_v
     HidePilotsAbove(MCMostSkilledPilot(MultiPlayer()->Played.Rules.value_or(0)));
     HideBannedWeapons(MCPlayedWeaponBans());
     purchasing.Close();
+}
+
+auto MCLogistics::AddOtherTechToShop() -> void
+{
+    // Each list decided on the shop as the campaign sells it, before either adds.
+    std::vector<std::string_view> adding;
+
+    for (const std::string_view list : TechBaseLists)
+    {
+        MCFitIniFile file;
+
+        if (const int32_t result = file.Open(GamePath(MissionPath, list, ".fit")); result != 0)
+        {
+            SDL_Log("MCLogistics: ALL's list %.*s.fit didn't open (%d): the shop goes without it",
+                    static_cast<int>(list.size()), list.data(), result);
+            continue;
+        }
+
+        const MCPurchaseHeader header = ReadPurchaseHeader(file, false);
+
+        if (!SellsAnyMech(file, header.NumMechs, *PurMechList))
+        {
+            adding.push_back(list);
+        }
+    }
+
+    // The lists' components numbered past the shop's and each other's (a number a list skips stays unused).
+    int32_t nextNumber = std::max(PurchaseComponents->NumItems(), 1);
+
+    for (const std::string_view list : adding)
+    {
+        MCFitIniFile file;
+        OpenPurchaseFile(file, list, " could not open a tech base's purchasing file ");
+        const MCPurchaseHeader header = ReadPurchaseHeader(file, false);
+        ReadPurchaseMechs(file, header.NumMechs, *PurMechList);
+        // A component the shop has already is left as it is, as a match's second list's.
+        ReadPurchaseComponents(file, header.NumComponents, *PurchaseComponents, MatchComponentError, nextNumber);
+        nextNumber += header.NumComponents;
+        SDL_Log("MCLogistics: ALL: %.*s's %d 'Mechs and %d components join the campaign's shop",
+                static_cast<int>(list.size()), list.data(), header.NumMechs, header.NumComponents);
+    }
 }
 
 auto MCLogistics::HideBannedWeapons(uint32_t bans) const -> void

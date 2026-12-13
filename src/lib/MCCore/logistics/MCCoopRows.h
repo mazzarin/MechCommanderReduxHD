@@ -32,6 +32,8 @@ namespace MCCoopRows
     inline constexpr std::string_view NewCampaignWord = "New campaign";
     /// <summary>Where a finished campaign stands.</summary>
     inline constexpr std::string_view WonWord = "Won";
+    /// <summary>Port-only (Redux HD; SPEC-campaigns.md, "ALL"): a campaign whose tech base is ALL.</summary>
+    inline constexpr std::string_view AllTechWord = "All tech";
     inline constexpr std::string_view LineDot = " · ";
     inline constexpr std::string_view NamesComma = ", ";
 

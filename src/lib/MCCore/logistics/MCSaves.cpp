@@ -457,7 +457,8 @@ auto MCSaves::ReadSettings(const std::string& gamePath) -> std::optional<MCSetti
     return MCSettings{.Campaign = static_cast<MCCampaign>(planet),
                       .MissionNumber = *mission,
                       .ResourcePoints = *points,
-                      .Record = MCFanCampaign::ReadSaveRecord(settings)};
+                      .Record = MCFanCampaign::ReadSaveRecord(settings),
+                      .AllTech = ReadIn<int32_t>(settings, "General", MCLogistics::AllTechEntry).value_or(0) != 0};
 }
 
 auto MCSaves::ReadScenarios(std::string_view master, MCOptionalRef<MCFanCampaign::MCReader> reader)
@@ -923,6 +924,7 @@ void MCSaves::ReadSave(MCSave& save, const MCSettings& settings, const MCLookedC
     const std::vector<MCScenario>& scenarios = data.Removed ? None : ScenariosOf(settings.Campaign, data);
     save.Campaign = settings.Campaign;
     save.ResourcePoints = settings.ResourcePoints;
+    save.AllTech = settings.AllTech;
     int32_t missionNumber = settings.MissionNumber;
 
     // Port-only (SPEC-campaigns.md): the mission a fan campaign's save names, where its campaign's installed version has

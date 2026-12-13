@@ -27,6 +27,13 @@
 #include "logistics/MCPrefsScreen.h"
 #include "logistics/MCRegistrySettings.h"
 #include "logistics/MCSaves.h"
+#include "main/MCInventoryList.h"
+#include "main/MCHdSettings.h"
+#include "logistics/MCSettingsModel.h"
+#include "logistics/MCStore.h"
+#include "logistics/MCPurVehicleList.h"
+#include "logistics/MCPurPilotList.h"
+#include "logistics/MCPurMechList.h"
 #include "logistics/MCSoloMissions.h"
 #include "logistics/MCSavesMenu.h"
 #include "logistics/MCUpdateModel.h"
@@ -3114,6 +3121,150 @@ TEST_CASE_ISOLATED("game: the co-op HOST GAME hosts a new co-op campaign on LAN 
     CHECK_EQ(session->get().Campaign.Mission, 0);
     CHECK_EQ(session->get().Campaign.SeatOf(manager.MyPlayerID), std::optional<size_t>(0));
     CHECK(MCTestGuest::DialogText().empty());
+}
+
+namespace
+{
+    /// <summary>The 'Mechs the shop sells whose file is a Clan 'Mech's (clanpur.fit's: "PM2...").</summary>
+    size_t ClanMechsSold(const MCLogistics& logistics)
+    {
+        constexpr std::string_view ClanMechFiles = "PM2";
+        return static_cast<size_t>(std::ranges::count_if(
+            logistics.PurMechList->Mechs, [ClanMechFiles](const std::shared_ptr<MCPurMech>& mech)
+            { return std::string_view(mech->Variants[0]->FileName).starts_with(ClanMechFiles); }));
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-campaigns.md, "ALL"; you, 13 Dec): CAMPAIGNS' TECH BASE shows Preferences' choice, Campaign's
+/// unless set. NEW CAMPAIGN as it was sells the first shop 1998's did (10 I.S. 'Mechs, 21 parts, 5 vehicles, 30
+/// MechWarriors); on ALL the Clan side joins it (11 'Mechs, 21 parts), the I.S. 'Mechs the campaign brings later still
+/// later, its vehicles and MechWarriors its own. A save of it says ALL (the saves list, CAMPAIGNS' PLAYED) and loads
+/// with that shop; Preferences is left as it was.
+/// </summary>
+TEST_CASE_ISOLATED("game: NEW CAMPAIGN on TECH BASE ALL sells the Clan side from the first mission, kept in its saves")
+{
+    constexpr size_t FirstMechs = 10;
+    constexpr size_t ClanMechs = 11;
+    constexpr int32_t FirstParts = 21;
+    constexpr int32_t ClanParts = 21;
+    constexpr int32_t FirstVehicles = 5;
+    constexpr int32_t FirstPilots = 30;
+    constexpr std::string_view SaveName = "All tech";
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    REQUIRE_EQ(GCampaignAllTech, 0);
+
+    // As it was: 1998's first shop.
+    NewCampaign();
+    RunWhileChanging();
+    RequireBriefing();
+    {
+        const MCLogistics& logistics = *GlobalLog();
+        CHECK(!logistics.CampaignAllTech);
+        CHECK_EQ(logistics.PurMechList->Mechs.size(), FirstMechs);
+        CHECK_EQ(ClanMechsSold(logistics), size_t{0});
+        CHECK_EQ(logistics.PurchaseComponents->NumItems(), FirstParts);
+    }
+
+    BackFromBriefing();
+    Click(MCMainPanel::Main, "campaigns");
+    REQUIRE(OnCampaigns());
+    const std::vector<MCMainMenuModel::MCCampaignEntry>& campaigns = CampaignsScreen().Campaigns();
+    const auto original =
+        std::ranges::find_if(campaigns, [](const MCMainMenuModel::MCCampaignEntry& entry)
+                             { return entry.Campaign == MCSaves::MCCampaign::Original && !entry.Package.has_value(); });
+    REQUIRE(original != campaigns.end());
+    CampaignsScreen().Pick(static_cast<int>(original - campaigns.begin()));
+    CHECK(CampaignsScreen().TechShown());
+    CHECK(!CampaignsScreen().AllTech());
+    CampaignsScreen().SetAllTech(true);
+    REQUIRE(CampaignsScreen().AllTech());
+    CampaignsScreen().PressNew();
+    RunWhileChanging();
+    RequireBriefing();
+
+    const auto checkAllTech = [&](std::string_view when)
+    {
+        MCTest::Scope scope(when);
+        const MCLogistics& logistics = *GlobalLog();
+        CHECK(logistics.CampaignAllTech);
+        CHECK_EQ(logistics.PurMechList->Mechs.size(), FirstMechs + ClanMechs);
+        CHECK_EQ(ClanMechsSold(logistics), ClanMechs);
+        CHECK_EQ(logistics.PurchaseComponents->NumItems(), FirstParts + ClanParts);
+        CHECK_EQ(logistics.PurVehicleList->GetVehicleCount(), FirstVehicles);
+        CHECK_EQ(logistics.PurPilotList->GetPilotCount(), FirstPilots);
+        // Every part on sale, the Clan's too.
+        CHECK_EQ(MCStore::ListedParts().size(), static_cast<size_t>(FirstParts + ClanParts));
+    };
+
+    checkAllTech("started");
+    CHECK_EQ(GCampaignAllTech, 0);
+
+    REQUIRE_EQ(MCLogistics::SaveCampaign(std::string(SaveName)), 0);
+    MCSaves& saves = MCSaves::Game();
+    saves.Refresh();
+    const std::vector<MCSaves::MCSave>& all = saves.All();
+    const auto saved = std::ranges::find(all, std::string(SaveName), &MCSaves::MCSave::Name);
+    REQUIRE(saved != all.end());
+    CHECK(saved->AllTech);
+
+    // Loaded: the same shop, ALL still.
+    REQUIRE_EQ(GlobalLog()->LoadCampaign(SaveName, ".sav", false, true), 0);
+    checkAllTech("loaded");
+
+    // CAMPAIGNS says it where the campaign stands, TECH BASE back at Preferences' for the next.
+    BackFromBriefing();
+    Click(MCMainPanel::Main, "campaigns");
+    REQUIRE(OnCampaigns());
+    CHECK(!CampaignsScreen().AllTech());
+    const std::vector<MCMainMenuModel::MCCampaignEntry>& now = CampaignsScreen().Campaigns();
+    const auto standing =
+        std::ranges::find_if(now, [](const MCMainMenuModel::MCCampaignEntry& entry)
+                             { return entry.Campaign == MCSaves::MCCampaign::Original && !entry.Package.has_value(); });
+    REQUIRE(standing != now.end());
+    CHECK(standing->Played.ends_with(", all tech"));
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-campaigns.md, "ALL"): Preferences' GAME holds a new campaign's TECH BASE, Campaign's by
+/// default in every build, ALL there starting CAMPAIGNS' TECH BASE on ALL.
+/// </summary>
+TEST_CASE_ISOLATED("game: Preferences' campaign tech base starts CAMPAIGNS' TECH BASE, Campaign's by default")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    const MCHdSettings::MCSetting& setting = MCHdSettings::Find("CampaignAllTech");
+    CHECK(setting.Gameplay);
+    CHECK_EQ(MCHdSettings::Default(setting), 0);
+    const MCOptionalRef<const MCSettingsModel::MCSetting> row = MCSettingsModel::Find("campaign-tech");
+    REQUIRE(row.has_value());
+    CHECK(row->get().Section == MCSettingsModel::MCSection::Game);
+    CHECK_EQ(row->get().Choices(), (std::vector<std::string>{"Campaign's", "All"}));
+    CHECK_EQ(row->get().Get(), 0);
+
+    struct MCPrefsBack
+    {
+        ~MCPrefsBack() { GCampaignAllTech = 0; }
+    } const back;
+    row->get().Set(1);
+    CHECK_EQ(GCampaignAllTech, 1);
+    Click(MCMainPanel::Main, "campaigns");
+    REQUIRE(OnCampaigns());
+    CHECK(CampaignsScreen().AllTech());
 }
 
 /// <summary>

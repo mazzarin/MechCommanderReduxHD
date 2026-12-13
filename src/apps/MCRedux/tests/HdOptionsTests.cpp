@@ -93,8 +93,8 @@ namespace
 
 /// <summary>
 /// The table of HD settings: each PREFS key once, each value its own global, the original's defaults off (fleck style
-/// at the edge) and the personal build's on (but the fleck style, BRAKING since 7 Dec, and REPORTS, the player's own
-/// answer, off in both).
+/// at the edge) and the personal build's on (but the fleck style, BRAKING since 7 Dec, a campaign's ALL, and REPORTS,
+/// the player's own answer, off in both).
 /// </summary>
 TEST_CASE("hd settings: each HD setting has its own key and global, off in the original, on in the personal build")
 {
@@ -114,14 +114,14 @@ TEST_CASE("hd settings: each HD setting has its own key and global, off in the o
         CHECK_EQ(setting.Boolean, setting.Most == 1 && setting.Key != "HDFlecks" && setting.Key != "MenusStyle");
         CHECK((setting.Personal != setting.Original) ==
               (setting.Key != "HDFlecks" && setting.Key != "InterfaceStyle" && setting.Key != "MenusStyle" &&
-               setting.Key != "MechBraking" && !setting.Player));
+               setting.Key != "MechBraking" && setting.Key != "CampaignAllTech" && !setting.Player));
         // The tests keep the original's defaults (only the app calls UseHdByDefault and UsePersonalGameplay).
         CHECK_EQ(MCHdSettings::Default(setting), setting.Original);
-        CHECK_EQ(setting.Gameplay,
-                 setting.Key == "MechBraking" || setting.Key == "MoreUnits" || setting.Key == "RepairWalkOut");
+        CHECK_EQ(setting.Gameplay, setting.Key == "MechBraking" || setting.Key == "MoreUnits" ||
+                                       setting.Key == "RepairWalkOut" || setting.Key == "CampaignAllTech");
     }
 
-    CHECK_EQ(keys.size(), size_t{22});
+    CHECK_EQ(keys.size(), size_t{23});
 }
 
 /// <summary>

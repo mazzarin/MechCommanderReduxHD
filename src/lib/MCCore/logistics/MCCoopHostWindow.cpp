@@ -55,6 +55,16 @@ namespace
         return address;
     }
 
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-campaigns.md, "ALL"): the tech base of a new campaign the window hosts, as it was opened
+    /// (none: Preferences').
+    /// </summary>
+    std::optional<bool>& NewAllTech()
+    {
+        static std::optional<bool> allTech;
+        return allTech;
+    }
+
     MCGuiHandle<MCCoopHostWindow>& TheWindow()
     {
         static MCGuiHandle<MCCoopHostWindow> window;
@@ -67,7 +77,7 @@ namespace
     /// </summary>
     void HostInRoom(MCSaves::MCCampaign campaign, const std::optional<std::string>& kept)
     {
-        if (MCCoopSession::HostInRoom(MCSaves::StartFileOf(campaign), kept))
+        if (MCCoopSession::HostInRoom(MCSaves::StartFileOf(campaign), kept, NewAllTech()))
         {
             return;
         }
@@ -399,8 +409,11 @@ void MCCoopHostWindow::OnDestroy()
 
 // MCCoopHostMenu
 
-void MCCoopHostMenu::Open(MCRmlLayer& layer, MCSaves::MCCampaign campaign, std::optional<std::string> pick)
+void MCCoopHostMenu::Open(MCRmlLayer& layer, MCSaves::MCCampaign campaign, std::optional<std::string> pick,
+                          std::optional<bool> allTech)
 {
+    NewAllTech() = allTech;
+
     if (const std::shared_ptr<MCCoopHostWindow> window = TheWindow().Lock();
         window == nullptr || window->WasDestroyed())
     {

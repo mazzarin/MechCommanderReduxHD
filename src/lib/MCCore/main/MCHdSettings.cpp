@@ -8,6 +8,7 @@
 #include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
 #include "logistics/MCUnitLimits.h"
+#include "main/MCLogistics.h"
 #include "main/MCSystemConfig.h"
 #include "main/MCTelemetry.h"
 #include "sound/MCHdAudio.h"
@@ -83,6 +84,9 @@ namespace
         // MoreUnits (gameplay) lets the player own 100 mechs and vehicles outside a match, not 50
         // (logistics/MCUnitLimits.h).
         MCSetting{.Key = "MoreUnits", .Value = GMoreUnits, .Gameplay = true},
+        // CampaignAllTech (gameplay) starts a new campaign with its tech base ALL: the side it doesn't sell joins its shop
+        // (main/MCLogistics.h). Off by default in every build (you, 13 Dec).
+        MCSetting{.Key = "CampaignAllTech", .Value = GCampaignAllTech, .Personal = 0, .Gameplay = true},
         // RepairWalkOut (gameplay) has a mech repaired at a repair bay walk out of it by itself (ai/MCRefit.h).
         MCSetting{.Key = "RepairWalkOut", .Value = GRepairWalkOut, .Gameplay = true},
         // RangeRings lets RANGE RINGS show the selected units' weapons' ranges on the ground (iface/MCRangeRings.h).

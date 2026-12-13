@@ -140,6 +140,13 @@ namespace
         {
             const MCSaves::MCSave& save = latest->get();
             entry.Played = Stands(save.OpensOperation, save.OpensMission);
+
+            // Port-only (Redux HD; SPEC-campaigns.md, "ALL"): a campaign started with ALL says so where it stands.
+            if (save.AllTech)
+            {
+                entry.Played = std::format(MCMainMenuModel::AllTechPlayedFormat, entry.Played);
+            }
+
             entry.Latest = save.Name;
             entry.Scenario = save.OpensScenario;
             map = save.OpensMap;
@@ -851,18 +858,21 @@ namespace
 
     /// <summary>
     /// Campaign <paramref name="campaign"/>'s start (BeginCampaign's) as pieces, for a change's job: the campaign read
-    /// again, then its load from start file <paramref name="startFile"/>, a step a piece; <paramref name="firstPlanet"/>
+    /// again, then its load from start file <paramref name="startFile"/>, a step a piece (ALL with <paramref name="allTech"/>);
+    /// <paramref name="firstPlanet"/>
     /// starts it on the first planet (the expansion's keeps the planet it had). Port-only (the Astra review's a3-2): the
     /// load made as the first piece runs, so pieces never run (a refused change of data) leave the campaign held as it
     /// was: a load dropped unfinished lets go of it.
     /// </summary>
     std::vector<MCScreenChange::MCPiece> CampaignStartPieces(std::string campaign, std::string_view startFile,
-                                                             bool firstPlanet)
+                                                             bool firstPlanet, bool allTech)
     {
         // A start file it refuses leaves the briefing shown over no campaign, as the original's.
         return {{.Part = "campaign.reload",
-                 .Run = [campaign = std::move(campaign), startFile = std::string(startFile), firstPlanet]
+                 .Run = [campaign = std::move(campaign), startFile = std::string(startFile), firstPlanet, allTech]
                  {
+                     // Port-only (Redux HD; SPEC-campaigns.md, "ALL"): its tech base, for the start file's read.
+                     GlobalLog()->StartAllTech = allTech;
                      MCScreenChange::RunNext(
                          GlobalLog()->LoadCampaignPieces(startFile, ".pkk", false, false, std::make_shared<int32_t>()));
                      MissionName = campaign;
@@ -936,7 +946,7 @@ namespace
     /// place as the change's first piece.
     /// </summary>
     void StartCampaign(std::string_view campaign, std::string_view startFile, bool firstPlanet,
-                       std::optional<std::string> package)
+                       std::optional<std::string> package, bool allTech)
     {
         EnsureRegistryVersion();
         SoundSystem()->StopDigitalMusic();
@@ -949,7 +959,8 @@ namespace
         // a frame; the briefing set up once the screen is dark.
         // Refused, the start too (ShowCampaignStarted: CAMPAIGNS again, saying why, the campaign held kept in its data).
         std::vector<MCScreenChange::MCPiece> then = MCCampaignMenu::Ahead();
-        std::ranges::move(CampaignStartPieces(std::string(campaign), startFile, firstPlanet), std::back_inserter(then));
+        std::ranges::move(CampaignStartPieces(std::string(campaign), startFile, firstPlanet, allTech),
+                          std::back_inserter(then));
         std::vector<MCScreenChange::MCPiece> job{MCFanCampaign::ChangePiece(std::move(package), std::move(then),
                                                                             [](const std::string& why)
                                                                             {
@@ -967,16 +978,18 @@ namespace
     }
 }
 
-auto MCMainMenuModel::NewCampaign(MCSaves::MCCampaign campaign, std::optional<std::string> package) -> void
+auto MCMainMenuModel::NewCampaign(MCSaves::MCCampaign campaign, std::optional<std::string> package,
+                                  std::optional<bool> allTech) -> void
 {
     // The expansion's keeps the planet it had, as 1998's NEW CAMPAIGN for it did.
     StartCampaign(MCSaves::MasterFileOf(campaign), MCSaves::StartFileOf(campaign), campaign == MCCampaign::Original,
-                  std::move(package));
+                  std::move(package), allTech.value_or(GCampaignAllTech != 0));
 }
 
 void BeginCampaign(std::string_view campaign, std::string_view startFile, bool firstPlanet)
 {
-    MCScreenChange::RunPieces(CampaignStartPieces(std::string(campaign), startFile, firstPlanet));
+    MCScreenChange::RunPieces(
+        CampaignStartPieces(std::string(campaign), startFile, firstPlanet, GCampaignAllTech != 0));
     ShowCampaignStarted();
 }
 

@@ -311,9 +311,11 @@ namespace MCMainMenuModel
     /// <summary>
     /// A campaign started anew (1998's NEW CAMPAIGN and the expansion's): Betty's line, then its first briefing. Port-only
     /// (SPEC-campaigns.md): in package <paramref name="package"/>'s data (none: the release's own), changed in place first
-    /// (MCFanCampaign::Change); without one, in the data in play.
+    /// (MCFanCampaign::Change); without one, in the data in play. Port-only (Redux HD; SPEC-campaigns.md, "ALL"): with
+    /// <paramref name="allTech"/> its tech base ALL (none: as Preferences has it, GCampaignAllTech).
     /// </summary>
-    void NewCampaign(MCSaves::MCCampaign campaign, std::optional<std::string> package);
+    void NewCampaign(MCSaves::MCCampaign campaign, std::optional<std::string> package,
+                     std::optional<bool> allTech = std::nullopt);
     void NewCampaign(MCSaves::MCCampaign campaign);
 
     /// <summary>RETURN TO GAME: the briefing the main menu was opened from.</summary>
@@ -334,6 +336,8 @@ namespace MCMainMenuModel
     /// </summary>
     inline constexpr std::string_view InternetLine = "Games on the internet";
     inline constexpr std::string_view NotStarted = "Not started";
+    /// <summary>Port-only (Redux HD; SPEC-campaigns.md, "ALL"): where a campaign with ALL stands ("Operation 2, Mission 3, all tech").</summary>
+    inline constexpr std::string_view AllTechPlayedFormat = "{}, all tech";
     /// <summary>The release's own campaigns' group and their authors, as CAMPAIGNS names them.</summary>
     inline constexpr std::string_view ReleaseGroup = "MechCommander Gold";
     /// <summary>Port-only (SPEC-campaigns.md): the group the fan campaigns are listed under.</summary>

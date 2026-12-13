@@ -222,6 +222,8 @@ namespace
     constexpr std::string_view MissionEntry = "Mission";
     /// <summary>The campaign finished (none in a save made before it was written: not finished).</summary>
     constexpr std::string_view WonEntry = "Won";
+    /// <summary>Port-only (Redux HD; SPEC-campaigns.md, "ALL"): a campaign whose tech base is ALL (written only then).</summary>
+    constexpr std::string_view AllTechEntry = "AllTech";
     constexpr std::string_view DealTurnEntry = "DealTurn";
     constexpr std::string_view SeatsEntry = "Seats";
     constexpr std::string_view OpeningsEntry = "Openings";
@@ -743,7 +745,8 @@ namespace
                                   .Serial = *serial,
                                   .Planet = *planet,
                                   .Mission = *mission,
-                                  .Won = ReadEntry<bool>(header, CoopBlock, WonEntry).value_or(false)},
+                                  .Won = ReadEntry<bool>(header, CoopBlock, WonEntry).value_or(false),
+                                  .AllTech = ReadEntry<bool>(header, CoopBlock, AllTechEntry).value_or(false)},
                         .DealTurn = *dealTurn};
         int32_t packet = HeaderPacket + 1;
 
@@ -835,6 +838,12 @@ namespace
         file.WriteIdLong(PlanetEntry, campaign.Planet);
         file.WriteIdLong(MissionEntry, campaign.Mission);
         file.WriteIdBoolean(WonEntry, campaign.Won);
+
+        if (campaign.AllTech)
+        {
+            file.WriteIdBoolean(AllTechEntry, true);
+        }
+
         file.WriteIdULong(DealTurnEntry, campaign.DealTurn);
         file.WriteIdULong(SeatsEntry, static_cast<uint32_t>(campaign.Seats.size()));
         file.WriteIdULong(OpeningsEntry, static_cast<uint32_t>(campaign.Openings.size()));
@@ -1300,9 +1309,20 @@ bool MCCoopCampaign::DealStart(std::string_view startFile)
     // Seat index n's company: the seats taken share one deal; each later seat its share of an n+1 seat deal.
     std::vector<MCCoopCompany> dealt;
 
+    // Port-only (Redux HD; SPEC-campaigns.md, "ALL"): each read of the start file with the campaign's tech base.
+    const auto readStart = [this, startFile]
+    {
+        if (const std::shared_ptr<MCLogistics> logistics = GlobalLog(); logistics != nullptr)
+        {
+            logistics->StartAllTech = AllTech;
+        }
+
+        return MCCoopCompany::ReadStart(startFile);
+    };
+
     if (seated > 0)
     {
-        std::optional<MCCoopCompany> start = MCCoopCompany::ReadStart(startFile);
+        std::optional<MCCoopCompany> start = readStart();
 
         if (!start.has_value())
         {
@@ -1314,7 +1334,7 @@ bool MCCoopCampaign::DealStart(std::string_view startFile)
 
     for (size_t seat = seated; seat < MostSeats; seat++)
     {
-        std::optional<MCCoopCompany> start = MCCoopCompany::ReadStart(startFile);
+        std::optional<MCCoopCompany> start = readStart();
 
         if (!start.has_value())
         {
@@ -1448,6 +1468,7 @@ std::expected<MCCoopCampaign, std::string> MCCoopCampaign::FromImage(std::span<c
     campaign.Planet = read->Facts.Planet;
     campaign.Mission = read->Facts.Mission;
     campaign.Won = read->Facts.Won;
+    campaign.AllTech = read->Facts.AllTech;
     campaign.DealTurn = read->DealTurn;
 
     // Port-only (the workspace's SPEC-coop.md, "Seats and the save"): the openings read before the seats. Each read leaves

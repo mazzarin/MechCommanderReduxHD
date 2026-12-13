@@ -189,6 +189,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   capture halts it, as the original's), and a mech knocked down mid-stop falls at once.
 - **Redux HD.** The host can set a team's tech base to **ALL**, beside I.S. and CLAN: its players buy both sides'
   'Mechs and components. Every player's game needs to have it.
+- **Redux HD.** A new campaign can be on **ALL** too, set in Preferences (GAME) or on CAMPAIGNS' TECH BASE: the side it
+  doesn't sell joins its shop from the first mission (the Clan's, in MechCommander and Desperate Measures), and its
+  saves keep it. A co-op campaign plays the host's choice. Off unless chosen; a campaign keeps the choice it started with.
 - **Redux HD.** The session screen has a second tab under MULTIPLAYER CHAT, **MATCH OPTIONS**, where the host picks
   the match's weather (the mission's own, clear, rain, a downpour, light snow, snow or a blizzard), its time of day
   (the mission's own, day, dusk or night), and whether there are artillery strikes, sensor probes, sensors and

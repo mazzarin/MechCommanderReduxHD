@@ -94,6 +94,13 @@ struct MCLogisticsArt
     MCLogArtCache Loaded;
 };
 
+/// <summary>
+/// Port-only (Redux HD; SPEC-campaigns.md, "ALL"): PREFS "CampaignAllTech" (gameplay): 1 starts a new campaign with its
+/// tech base ALL (MCLogistics::AddOtherTechToShop), which CAMPAIGNS can change for the campaign it starts. Off by default,
+/// in every build.
+/// </summary>
+extern int GCampaignAllTech;
+
 class MCLogistics
     : public std::enable_shared_from_this<MCLogistics>
     , public MCLogisticsArtFiles
@@ -319,6 +326,13 @@ public:
     /// have the same vehicles and pilots), unless empty.
     /// </summary>
     void SetUpMPPurchasing(std::string_view purchaseFile, std::string_view fileToo = {});
+
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-campaigns.md, "ALL"): a campaign's shop given the side it doesn't sell. Of the two tech
+    /// bases' match lists (<c>ispur</c>, <c>clanpur</c>), each whose 'Mechs the shop sells none of adds its 'Mechs and the
+    /// components the shop hasn't (the two lists' vehicles and pilots are the campaign's own).
+    /// </summary>
+    void AddOtherTechToShop();
 
     /// <summary>Port: takes the pilots for hire more skilled than <paramref name="most"/> off the shop (MOST SKILLED PILOT).</summary>
     void HidePilotsAbove(MCPilotRank most) const;
@@ -771,6 +785,19 @@ public:
     std::string PurchaseFile;
     /// <summary>Port-only (Redux HD): a match's second list, whose goods All tech's shop adds; else empty.</summary>
     std::string PurchaseFileToo;
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-campaigns.md, "ALL"): the campaign's tech base is ALL, set at its start
+    /// (<see cref="StartAllTech"/>) and kept in its saves (General's <see cref="AllTechEntry"/>): its shop sold the side
+    /// it doesn't sell from its first mission. A save without the entry is the campaign's own.
+    /// </summary>
+    bool CampaignAllTech = false;
+    /// <summary>
+    /// Port-only (Redux HD): armed for the next campaign read alone (the reading takes it, whatever it reads): a start
+    /// file's read with it gives the campaign ALL (<see cref="AddOtherTechToShop"/>, <see cref="CampaignAllTech"/>).
+    /// </summary>
+    bool StartAllTech = false;
+    /// <summary>Port-only (Redux HD): the campaign file's General entry that says its tech base is ALL (1; none: its own).</summary>
+    static constexpr std::string_view AllTechEntry = "AllTech";
     /// <summary>The count of MCReleaseData::Switches the sort orders and game system's values were read at.</summary>
     uint32_t KeptTablesSwitches = 0;
     /// <summary>Every pilot the player has.</summary>
