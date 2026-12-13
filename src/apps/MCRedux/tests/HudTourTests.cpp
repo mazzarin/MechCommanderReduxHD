@@ -35,6 +35,7 @@
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
+#include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
 #include "platform/MCSmacker.h"
 #include "terrain/MCMinimap.h"
@@ -1570,4 +1571,77 @@ TEST_CASE_ISOLATED("game: CLASSIC's battle fits the longest callsign on its card
     CHECK(typed->second >= MCClassicTokens::ChatBox::TextTop);
     GuiSystem().ReleaseText();
     MCGuiTree::Close(*chat);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the user's, 13 Dec: "might as well fix the data page"): MODERN's DATA shows its MechWarrior's six
+/// health pips under the portrait, inside its width and centred under it within a pixel, six alike in whole pixels,
+/// evenly stepped, at every frame window and 1920x1080.
+/// </summary>
+TEST_CASE_ISOLATED("game: MODERN's DATA centres its six health pips under the portrait, alike")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.Started = [] { TacticalInterface()->SetStyle(MCInterfaceStyle::Modern); };
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    Frames(2);
+    const std::shared_ptr<MCBattleDeck> deck = ShownDeck();
+    REQUIRE(deck != nullptr);
+    const auto mech = std::ranges::find_if(iface->Battle().Force,
+                                           [](const auto& unit)
+                                           {
+                                               const std::shared_ptr<MCBaseObject> mover = unit->Mover.lock();
+                                               return unit->Active && mover != nullptr &&
+                                                      mover->ObjectClass == MCObjectClass::BattleMech;
+                                           });
+    REQUIRE(mech != iface->Battle().Force.end());
+    iface->SetDataUnit((*mech)->PartId);
+    iface->ShowPage(MCTacmapPage::Info);
+    Frames(2);
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+    REQUIRE(display != nullptr);
+    std::vector<MCMenusPictures::MCWindowSize> windows(MCMenusPictures::FrameWindows.begin(),
+                                                       MCMenusPictures::FrameWindows.end());
+    windows.push_back({1920, 1080});
+    constexpr float Pixel = 1.0f;
+    constexpr size_t Pips = 6;
+    const auto left = [](Rml::Element& element) { return element.GetAbsoluteOffset(Rml::BoxArea::Border).x; };
+    const auto width = [](Rml::Element& element) { return element.GetBox().GetSize(Rml::BoxArea::Border).x; };
+
+    for (const MCMenusPictures::MCWindowSize& window : windows)
+    {
+        REQUIRE(MCMenusPictures::SetWindowPixels(*display, window.Width, window.Height));
+        Frames(2);
+        const std::string where = std::format("{}x{}", window.Width, window.Height);
+        Rml::ElementList pips;
+        deck->Document()->get().QuerySelectorAll(pips, ".data .side .pip");
+        Rml::Element* face = deck->Document()->get().QuerySelector(".data .face");
+        REQUIRE(face != nullptr);
+        REQUIRE_EQ(pips.size(), Pips);
+        const float first = left(*pips.front());
+        const float side = width(*pips.front());
+        const float last = left(*pips.back()) + side;
+        const float step = left(*pips[1]) - first;
+        CHECK_EQ(where + std::format(" side whole {}", side == std::round(side)), where + " side whole true");
+
+        for (size_t i = 1; i < pips.size(); ++i)
+        {
+            CHECK_EQ(where + std::format(" {} side {}", i, width(*pips[i])),
+                     where + std::format(" {} side {}", i, side));
+            CHECK_EQ(where + std::format(" {} step {}", i, left(*pips[i]) - left(*pips[i - 1])),
+                     where + std::format(" {} step {}", i, step));
+        }
+
+        CHECK_EQ(where + std::format(" inside {}", first >= left(*face) && last <= left(*face) + width(*face)),
+                 where + " inside true");
+        CHECK_EQ(where + std::format(" centred {}",
+                                     std::abs((first + last) / 2.0f - (left(*face) + width(*face) / 2.0f)) <= Pixel),
+                 where + " centred true");
+    }
+
+    MCScreenInput::SaveWindowShot("modern_data_pips");
 }

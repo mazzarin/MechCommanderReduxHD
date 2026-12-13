@@ -5,6 +5,7 @@
 #include "lib/MCVector3D.h"
 #include "terrain/MCMinimap.h"
 #include "ui/MCRmlArt.h"
+#include "ui/MCRmlPips.h"
 #include "ui/MCRmlScreen.h"
 
 #include <chrono>
@@ -272,6 +273,8 @@ private:
     std::string _PlacesOf;
     std::vector<MCRmlArt::MCDiagramPart> _Places;
     int _DataHealth = 0;
+    /// <summary>DATA's health pips at whole pixels.</summary>
+    MCRmlPips _Pips;
     int _DataFire = 0;
     /// <summary>The minimap under the map's well, on the screen window.</summary>
     MCGuiHandle<MCDeckMinimap> _Minimap;
