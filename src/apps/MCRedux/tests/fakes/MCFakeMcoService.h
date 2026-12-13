@@ -110,6 +110,8 @@ namespace MCFakeMcoService
             std::string RoomId;
             bool Host = false;
             bool Ready = false;
+            /// <summary>Port-only (Redux HD): the player's joins and hosts so far (room_join_order).</summary>
+            int64_t JoinOrder = 0;
         };
 
         /// <summary>A room hosted.</summary>
@@ -696,6 +698,25 @@ namespace MCFakeMcoService
             peer.Host = false;
         }
 
+        /// <summary>
+        /// Port-only (Redux HD): whether a request naming the seat it's for (expected_room_id, and
+        /// expected_room_join_order when given) is for another than <paramref name="peer"/>'s, which MCO leaves alone. One
+        /// naming none is for any.
+        /// </summary>
+        static bool ForAnotherSeat(const MCPeer& peer, const MCFields& fields)
+        {
+            const auto room = fields.find("expected_room_id");
+
+            if (room == fields.end())
+            {
+                return false;
+            }
+
+            const auto order = fields.find("expected_room_join_order");
+            return room->second != peer.RoomId ||
+                   (order != fields.end() && order->second != std::to_string(peer.JoinOrder));
+        }
+
         /// <summary>Whether a request of <paramref name="body"/> is held (<see cref="Hold"/>).</summary>
         bool Holding(const std::string& body) const
         {
@@ -782,6 +803,13 @@ namespace MCFakeMcoService
                 }
 
                 MCPeer& peer = _Peers[client];
+
+                // Port-only (Redux HD): a leaving for another seat than the player's leaves it alone.
+                if (fields["room"] == MCMcoApi::LobbyRoom && !peer.PeerToken.empty() && ForAnotherSeat(peer, fields))
+                {
+                    return {HttpOk, Success({{"peer_token", peer.PeerToken}, {"peer", PeerJson(peer)}})};
+                }
+
                 const bool fresh = peer.PeerToken.empty();
                 peer.ClientId = client;
                 peer.Username = fields["username"];
@@ -802,6 +830,7 @@ namespace MCFakeMcoService
                     peer.RoomId = id;
                     peer.Host = true;
                     peer.Ready = true;
+                    peer.JoinOrder++;
                 }
                 else if (fields["room"] != MCMcoApi::LobbyRoom)
                 {
@@ -819,10 +848,13 @@ namespace MCFakeMcoService
 
                     peer.RoomId = room->first;
                     peer.Ready = fields["is_ready"] == "1";
+                    peer.JoinOrder++;
                     AppendLine(room->first, Event("joined", peer.Username));
                 }
 
-                return {HttpOk, Success({{"peer_token", peer.PeerToken}, {"peer", PeerJson(peer)}})};
+                return {HttpOk, Success({{"peer_token", peer.PeerToken},
+                                         {"peer", PeerJson(peer)},
+                                         {"room_join_order", peer.JoinOrder}})};
             }
 
             const auto known = _Peers.find(client);
@@ -842,6 +874,11 @@ namespace MCFakeMcoService
             if (PollsFailing && (action == "lobby_poll" || action == "room_poll"))
             {
                 return Error(HttpUnavailable, "server_busy", "The server is busy. Try again.");
+            }
+
+            if (action == "unregister_peer" && ForAnotherSeat(peer, fields))
+            {
+                return {HttpOk, Success()};
             }
 
             if (action == "unregister_peer")
@@ -978,6 +1015,11 @@ namespace MCFakeMcoService
             if (action == "update_room" || action == "kick_peer" || action == "transfer_host")
             {
                 return HostCall(action, fields, peer, room->second);
+            }
+
+            if (action == "send_message" && ForAnotherSeat(peer, fields))
+            {
+                return {HttpOk, Success()};
             }
 
             if (action == "send_message")

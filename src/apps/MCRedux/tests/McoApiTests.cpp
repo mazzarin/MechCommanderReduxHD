@@ -1169,3 +1169,93 @@ TEST_CASE("mco api: READY is a heartbeat; a match is published and closed by its
     CHECK(Field(mco.Asked().at(4).Post.Body, "action") == std::optional<std::string>("register_peer"));
     CHECK(Field(mco.Asked().at(4).Post.Body, "room") == std::optional<std::string>("Lobby"));
 }
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "Seats"): a joined or hosted seat keeps MCO's join order; leaving,
+/// unregistering and the chat's lines name the seat they're for by its room and that order, a seat without an order by
+/// its room alone, and a request for no seat names none.
+/// </summary>
+TEST_CASE("mco api: leaving, unregistering and the chat's lines name the seat they're for, by its room and MCO's join "
+          "order")
+{
+    MCFakeMco mco;
+    MCMcoApi::MCService service(mco, TestClient());
+    MCMcoApi::MCPeer peer = Registered();
+    mco.AnswerJson(Success(
+        {{"peer_token", PeerToken}, {"peer", {{"client_id", ClientId}, {"room_id", RoomId}}}, {"room_join_order", 3}}));
+    const auto hosted = service.HostRoom(peer, "Night Raid", 3, "", StockBuild, Content);
+    REQUIRE(hosted);
+    CHECK_EQ(hosted->JoinOrder, int64_t{3});
+    mco.AnswerJson(Success({{"peer_token", PeerToken}, {"peer", {{"client_id", ClientId}}}, {"room_join_order", 7}}));
+    const auto seat = service.JoinRoom(peer, ReduxRoom(), "", Content, true);
+    REQUIRE(seat);
+    CHECK_EQ(seat->JoinOrder, int64_t{7});
+
+    mco.AnswerJson(Success());
+    REQUIRE(service.SendMessage(peer, "gl hf", "request", *seat));
+    mco.AnswerJson(Success({{"peer_token", PeerToken}}));
+    REQUIRE(service.LeaveRoom(peer, *seat));
+    mco.AnswerJson(Success());
+    REQUIRE(service.Unregister(peer, *seat));
+    const auto asked = [&](size_t at, std::string_view field) { return Field(mco.Asked().at(at).Post.Body, field); };
+
+    for (size_t at = 2; at < 5; at++)
+    {
+        CHECK(asked(at, "expected_room_id") == std::optional<std::string>(RoomId));
+        CHECK(asked(at, "expected_room_join_order") == std::optional<std::string>("7"));
+    }
+
+    MCMcoApi::MCSeat unordered = *seat;
+    unordered.JoinOrder = 0;
+    mco.AnswerJson(Success());
+    REQUIRE(service.Unregister(peer, unordered));
+    CHECK(asked(5, "expected_room_id") == std::optional<std::string>(RoomId));
+    CHECK(!asked(5, "expected_room_join_order").has_value());
+    mco.AnswerJson(Success({{"peer_token", PeerToken}}));
+    REQUIRE(service.LeaveRoom(peer));
+    CHECK(!asked(6, "expected_room_id").has_value());
+    CHECK(!asked(6, "expected_room_join_order").has_value());
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "Seats"): on a service that knows which seat a request is for (the
+/// stand-in, as MCO's own), a late leave, unregister or line from an earlier seat leaves the player's newer seat in the
+/// same room alone; the newer seat's own leave takes it out.
+/// </summary>
+TEST_CASE("mco api: a late leave, unregister or line from an earlier seat leaves the player's newer seat alone")
+{
+    MCFakeMcoService::MCService mco;
+    mco.AddRoom(MCFakeMcoService::OthersRoom(RoomId, "Solaris Night"));
+    MCMcoApi::MCService service(
+        mco, MCFakeMcoService::Setup(mco, std::make_shared<MCFakeMcoService::MCMemoryKeys>()).Client);
+    MCMcoApi::MCPeer peer{.ClientId = ClientId, .Username = "PILOT"};
+    REQUIRE(service.Register(peer));
+    MCMcoApi::MCRoom room = ReduxRoom();
+    room.EngineBuild = std::string(MCFakeMcoService::StockBuild);
+    const auto inRoom = [&] { return mco.SeatOf(RoomId, "PILOT").has_value(); };
+    const auto saidInRoom = [&](std::string_view text)
+    {
+        return std::ranges::any_of(mco.MessagesIn(RoomId),
+                                   [&](const Json& line) { return line.value("message", "") == text; });
+    };
+
+    // The same room joined twice: only MCO's join order tells the seats apart.
+    const auto first = service.JoinRoom(peer, room, "", MCFakeMcoService::Content, true);
+    REQUIRE(first);
+    REQUIRE(service.LeaveRoom(peer, *first));
+    REQUIRE(!inRoom());
+    const auto second = service.JoinRoom(peer, room, "", MCFakeMcoService::Content, true);
+    REQUIRE(second);
+    CHECK(first->JoinOrder != second->JoinOrder);
+
+    CHECK(service.LeaveRoom(peer, *first));
+    CHECK(service.SendMessage(peer, "late", MCMcoApi::NewClientId(), *first));
+    CHECK(service.Unregister(peer, *first));
+    CHECK(inRoom());
+    CHECK(!saidInRoom("late"));
+
+    CHECK(service.SendMessage(peer, "on time", MCMcoApi::NewClientId(), *second));
+    CHECK(saidInRoom("on time"));
+    REQUIRE(service.LeaveRoom(peer, *second));
+    CHECK(!inRoom());
+}

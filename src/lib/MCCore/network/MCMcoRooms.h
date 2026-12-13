@@ -204,6 +204,11 @@ struct MCMcoSeen
     /// MCO stopped answering its polls; cleared as the game's room is hosted there again.
     /// </summary>
     bool BothUnreachable = false;
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "The chat"): the seats the game has taken, one more each time: a line
+    /// said is sent only from the seat it was said in.
+    /// </summary>
+    uint64_t Seats = 0;
     /// <summary>Each change bumps it: a screen redraws only when it has moved on.</summary>
     uint64_t Revision = 0;
 };
@@ -488,6 +493,8 @@ private:
     /// given. Leaving, the room gone and a sign-out all end here.
     /// </summary>
     void LetSeatGo(std::string left = {});
+    /// <summary>Port-only (Redux HD): <paramref name="seat"/> taken, one more of the game's seats (MCMcoSeen::Seats).</summary>
+    void TakeSeat(MCMcoApi::MCSeat seat);
     void DoLeave();
     void DoLetSeatGoAtQuit();
     void DoStart();
@@ -558,6 +565,8 @@ private:
     bool _LobbyWanted = false;
     bool _InLobby = false;
     std::optional<MCMcoApi::MCSeat> _Seat;
+    /// <summary>The seats taken (MCMcoSeen::Seats), this thread's.</summary>
+    uint64_t _Seats = 0;
     std::string _Content;
     std::string _Stock;
     /// <summary>
