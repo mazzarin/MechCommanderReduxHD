@@ -1200,6 +1200,7 @@
     <ClInclude Include="ui\MCRmlMenus.h" />
     <ClInclude Include="ui\MCRmlModel.h" />
     <ClInclude Include="ui\MCRmlPictureSlot.h" />
+    <ClInclude Include="ui\MCRmlPips.h" />
     <ClInclude Include="ui\MCRmlProbe.h" />
     <ClInclude Include="ui\MCRmlRecorder.h" />
     <ClInclude Include="ui\MCRmlScreen.h" />

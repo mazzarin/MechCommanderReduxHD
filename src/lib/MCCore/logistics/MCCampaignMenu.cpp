@@ -463,6 +463,7 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
     model.Value("warningsHead", _WarningsHead);
     model.Value("carriedLeft", _CarriedLeft);
     model.Value("carriedTop", _CarriedTop);
+    _Pips.Bind(model);
     model.Value("weightMore", _WeightMore);
     model.Value("weightOver", _WeightOver);
     model.Value("canBegin", _CanBegin);
@@ -2445,6 +2446,11 @@ void MCCampaignScreen::OnFrame()
 
     ShowWantedKind();
     KeepPick();
+
+    if (_Model != nullptr)
+    {
+        _Pips.Take(*_Model, Layer().Unit());
+    }
 
     // 1998's AutoPlay (the campaign file's, on each operation's first mission): the operation's video plays by itself
     // once BRIEFING shows whole (the change's fade in over, nothing said over it), once: the flag cleared as it starts,

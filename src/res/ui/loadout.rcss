@@ -166,13 +166,16 @@
 .mcard > * { flex: 0 0 auto; }
 .mc-plate { height: 10dp; margin: 0 -2dp /* place */; background-color: var(--c-edge); font-size: var(--font-fine); line-height: var(--h-line); font-weight: var(--weight-caps);
             letter-spacing: var(--track-02); text-transform: uppercase; text-align: center; white-space: nowrap; }
-.mc-gauges { display: flex; flex-direction: row; height: 2dp; margin-top: var(--s-2); }
+/* The pips centred over the portrait (it sits centred in its half), each pip and gap whole pixels at the window's size
+   (the screen's pipSide and pipGap, 2 units and 1 rounded), the condition bar as tall: six alike, a lost one's edge
+   one pixel (the user's, 13 Dec: they ran past the portrait, uneven). */
+.mc-gauges { display: flex; flex-direction: row; align-items: center; margin-top: var(--s-2); }
 .mc-gauges .condition { height: 2dp; }
-.mc-gauges .health { height: 2dp; }
 .mc-gauges .pip { flex: 0 0 2dp; height: 2dp; }
+.mc-gauges .pip.lost { border-width: 1px; }
 .mc-gauges > * { flex: 0 0 auto; }
 .mc-gauges > .condition { flex: 1 1 0; margin-right: var(--s-2); }
-.mc-gauges > .health { flex: 1 1 0; justify-content: flex-end; }
+.mc-gauges > .health { flex: 1 1 0; justify-content: center; }
 .mc-pics { flex: 1 1 0; display: flex; flex-direction: row; margin-top: var(--s-2); }
 .mc-pics > * { flex: 1 1 0; }
 .mc-outline { margin-right: var(--s-2); }

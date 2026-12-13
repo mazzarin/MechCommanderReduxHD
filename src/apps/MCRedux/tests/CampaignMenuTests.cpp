@@ -1137,6 +1137,71 @@ TEST_CASE_ISOLATED("game: a vehicle's card in READY AREA shows its condition")
 }
 
 /// <summary>
+/// READY AREA's cards' health pips sit centred over the pilot's portrait, inside it, six alike in whole pixels with
+/// even gaps (the user's, 13 Dec: they ran past the portrait and looked sloppy), at every frame window and 1920x1080.
+/// </summary>
+TEST_CASE_ISOLATED("game: READY AREA's health pips sit centred over the portrait, alike")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr float Pixel = 1.0f;
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
+    MCTestGame::RunFrame(FlowFrame);
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+    REQUIRE(display != nullptr);
+    std::vector<MCMenusPictures::MCWindowSize> windows(MCMenusPictures::FrameWindows.begin(),
+                                                       MCMenusPictures::FrameWindows.end());
+    windows.push_back({1920, 1080});
+
+    for (const MCMenusPictures::MCWindowSize& window : windows)
+    {
+        REQUIRE(MCMenusPictures::SetWindowPixels(*display, window.Width, window.Height));
+        MCTestGame::RunFrame(FlowFrame);
+        const std::string where = std::format("{}x{}", window.Width, window.Height);
+        Rml::ElementList pips;
+        ElementOf(screen, "ready0").QuerySelectorAll(pips, ".mc-gauges .pip");
+        Rml::Element* half = ElementOf(screen, "ready0").QuerySelector(".mc-half");
+        REQUIRE(half != nullptr);
+        REQUIRE_EQ(pips.size(), size_t{6});
+        const float halfLeft = half->GetAbsoluteOffset(Rml::BoxArea::Border).x;
+        const float halfWidth = half->GetBox().GetSize(Rml::BoxArea::Border).x;
+        const float first = pips.front()->GetAbsoluteOffset(Rml::BoxArea::Border).x;
+        const float side = pips.front()->GetBox().GetSize(Rml::BoxArea::Border).x;
+        const float last = pips.back()->GetAbsoluteOffset(Rml::BoxArea::Border).x + side;
+
+        for (size_t i = 0; i < pips.size(); ++i)
+        {
+            const float left = pips[i]->GetAbsoluteOffset(Rml::BoxArea::Border).x;
+            // Whole pixels, each the first's size, each step the first's.
+            CHECK_EQ(where + std::format(" {} side {}", i, pips[i]->GetBox().GetSize(Rml::BoxArea::Border).x),
+                     where + std::format(" {} side {}", i, side));
+            CHECK_EQ(where + std::format(" {} side whole {}", i, side == std::round(side)),
+                     where + std::format(" {} side whole true", i));
+
+            if (i > 0)
+            {
+                const float step = pips[1]->GetAbsoluteOffset(Rml::BoxArea::Border).x - first;
+                const float previous = pips[i - 1]->GetAbsoluteOffset(Rml::BoxArea::Border).x;
+                CHECK_EQ(where + std::format(" {} step {}", i, left - previous),
+                         where + std::format(" {} step {}", i, step));
+            }
+        }
+
+        // Inside the portrait's half, centred in it.
+        CHECK(first >= halfLeft);
+        CHECK(last <= halfLeft + halfWidth);
+        CHECK(std::abs((first + last) / 2.0f - (halfLeft + halfWidth / 2.0f)) <= Pixel);
+    }
+
+    ShotWide("ready_pips");
+}
+
+/// <summary>
 /// BRIEFING moves units by 1998's rules (MCDeploy): the right button sends a READY AREA card into the first open slot and
 /// a slot's unit back; a left drag puts one in the slot it's dropped on, swapping with the one there; held over a slot
 /// with too few tons free it's refused, the slot and its card red with the reason, and let go it goes back; BEGIN
@@ -1325,9 +1390,9 @@ TEST_CASE_ISOLATED("game: BRIEFING draws the same on every machine")
     };
 
     constexpr std::array<MCDrawn, 3> Drawn = {{
-        {"briefing", {0xbdb2431d, 0xe58c5eb5, 0xad417be9}},
-        {"deploy", {0xe4c1e450, 0x82499666, 0x21095552}},
-        {"deploy_heavy", {0x321e8435, 0xca887c71, 0x4899b9af}},
+        {"briefing", {0xc4f46d94, 0x5656f9c8, 0xc0d3f01d}},
+        {"deploy", {0xc73f14e1, 0x365bf37b, 0xfd9280b2}},
+        {"deploy_heavy", {0x63a3ab27, 0x80814a4f, 0xe89617fb}},
     }};
 
     const auto drawEach = [&display, &clock](const MCDrawn& drawn)
@@ -1913,7 +1978,7 @@ TEST_CASE_ISOLATED("game: the operation's video draws the same on every machine 
     MCRmlMenus& menus = MCRmlMenus::Running()->get();
     double clock = 0.0;
     menus.SetClock([&clock] { return clock; });
-    constexpr std::array<uint32_t, MCMenusPictures::FrameWindows.size()> Hashes = {0x4aae87ca, 0x619e2726, 0x2d496cb3};
+    constexpr std::array<uint32_t, MCMenusPictures::FrameWindows.size()> Hashes = {0x3db40ca7, 0x25533d2f, 0xc5358fd7};
 
     for (size_t i = 0; i < MCMenusPictures::FrameWindows.size(); i++)
     {
@@ -8151,7 +8216,7 @@ TEST_CASE_ISOLATED("game: the remade PURCHASING and MECH BAY record the logistic
         {"repair_first_mech_out", [&] { DragTo(ElementOf(screen, "force0"), ElementOf(screen, "inventory")); },
          0x5c3bdf87},
         {"briefing_after_repair",
-         [&] { ClickChoice(screen, "tabs", static_cast<int>(MCCampaignScreen::MCTab::Briefing)); }, 0xee0290a3},
+         [&] { ClickChoice(screen, "tabs", static_cast<int>(MCCampaignScreen::MCTab::Briefing)); }, 0xd72a800f},
     }};
 
     for (size_t index = 0; index < steps.size(); index++)
@@ -8165,7 +8230,7 @@ TEST_CASE_ISOLATED("game: the remade PURCHASING and MECH BAY record the logistic
                  std::format("{} {}x{}: {:#010x}", name, RecordedWindow.Width, RecordedWindow.Height, step.Expected));
     }
 
-    CHECK_EQ(frames, 0x51c05782u);
+    CHECK_EQ(frames, 0x6a450ca2u);
 }
 
 /// <summary>
