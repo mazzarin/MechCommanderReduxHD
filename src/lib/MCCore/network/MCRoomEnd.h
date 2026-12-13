@@ -189,9 +189,20 @@ namespace MCRoomEnd
     /// Whether the host's results offer REMATCH: a game the menus took to its room, the room's host, with a guest still in
     /// the session whose build takes it, or (Port-only, Redux HD) an internet game's MCO players to let in again
     /// (MCMcoSeats::HoldsMcoPlayers). Port-only (the workspace's SPEC-coop.md, "After the mission"): a launcher's co-op
-    /// host's, its NEXT MISSION in the same session, with its guests or none.
+    /// host's, its NEXT MISSION in the same session, with its guests or none; (the 0.8.6 trial's playtest) a co-op
+    /// room's host's too, every guest gone or not: the campaign's next mission's room, where a guest who left comes back
+    /// to their seat.
     /// </summary>
     bool OffersRematch();
+
+    /// <summary>
+    /// Port-only (the 0.8.6 trial's playtest): whether this game's results wait for its host's NEXT MISSION (REPLAY
+    /// MISSION after a loss), which takes it on as it always did: a co-op room's guest's (not a launcher's), its host still
+    /// in the session and the campaign not ended. The guest's own NEXT MISSION says it waits; its DONE leaves the room.
+    /// </summary>
+    bool WaitsForHost();
+    /// <summary>The host this game's results wait for (<see cref="WaitsForHost"/>), its name as typed; empty with none.</summary>
+    std::string WaitedHostName();
 
     /// <summary>
     /// Port-only (Redux HD; SPEC-rematch.md): whether this game's results offer REMATCH for every player: a match the

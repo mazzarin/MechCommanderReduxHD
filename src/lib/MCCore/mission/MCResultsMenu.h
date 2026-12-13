@@ -226,6 +226,12 @@ private:
     bool _MatchBoxes = false;
     /// <summary>A co-op mission's: a campaign's boxes, but no salvage list, and a match's ways on.</summary>
     bool _Coop = false;
+    /// <summary>
+    /// Whether the pilots' boxes have a switch over their pages: a match's sides, or (Port-only, the 0.8.6 trial's
+    /// playtest) a co-op mission's players.
+    /// </summary>
+    bool _PagesSwitched = false;
+    std::string _PagesHint;
     std::string _Eyebrow;
     std::string _Title;
     std::string _Earned;

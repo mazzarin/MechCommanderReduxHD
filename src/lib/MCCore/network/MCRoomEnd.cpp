@@ -289,9 +289,9 @@ namespace
 
     /// <summary>
     /// The host's name in the menus' capitals, as the session has it: its host's player (as the transport marks it), or
-    /// the game's host or server.
+    /// the game's host or server; none when the session holds none of them.
     /// </summary>
-    std::string HostName(const MCMultiPlayer& game, bool capitals = true)
+    std::optional<std::string> FoundHostName(const MCMultiPlayer& game, bool capitals)
     {
         const auto named = [capitals](std::string_view name) { return capitals ? Upper(name) : std::string(name); };
         MCSessionManager& manager = *game.SessionManager;
@@ -313,7 +313,13 @@ namespace
             }
         }
 
-        return std::string(capitals ? SomeHost : SomeHostSentence);
+        return std::nullopt;
+    }
+
+    /// <summary>The host's name (<see cref="FoundHostName"/>), or a host's without one.</summary>
+    std::string HostName(const MCMultiPlayer& game, bool capitals = true)
+    {
+        return FoundHostName(game, capitals).value_or(std::string(capitals ? SomeHost : SomeHostSentence));
     }
 
     /// <summary>Whether player <paramref name="id"/>'s build takes the host's word that the room ends.</summary>
@@ -2052,10 +2058,30 @@ auto MCRoomEnd::OffersRematch() -> bool
     // MCO's matches have none: MCO's own games quit after theirs. Port-only (Redux HD): an internet game's MCO players
     // come back to it through LET IN, its MCO room kept for the rematch (MCMcoSeats::KeepForRematch), so a host whose
     // other players are all MCO's has it too.
+    // Port-only (the 0.8.6 trial's playtest): a co-op room's host goes on to the campaign's next mission alone too, its
+    // guests who chose DONE coming back to their seats there (the playtest's host was left with DONE alone).
     return game != nullptr && game->IsHost && !LaunchedFromLobby && MatchRoom.has_value() && MatchRoom->Hosting &&
            MatchRoom->From != MCGames::Mco && !Ending.has_value() && !DoneWanted &&
            game->SessionManager->CurrentSession() != nullptr &&
-           (!TakingGuests(*game).empty() || (MatchRoom->From == MCGames::Internet && MCMcoSeats::HoldsMcoPlayers()));
+           (!TakingGuests(*game).empty() || MCCoopIds::Played() ||
+            (MatchRoom->From == MCGames::Internet && MCMcoSeats::HoldsMcoPlayers()));
+}
+
+auto MCRoomEnd::WaitsForHost() -> bool
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    // (A launcher's co-op guest keeps DONE alone, which ends its game: SPEC-coop.md, "After the mission".)
+    return game != nullptr && game->SessionManager != nullptr && !game->IsHost && !game->CoopHostGone &&
+           !LaunchedFromLobby && MCCoopIds::Played() && !MCCoopSession::CampaignWon() && !DoneWanted &&
+           game->SessionManager->CurrentSession() != nullptr && !WaitedHostName().empty();
+}
+
+auto MCRoomEnd::WaitedHostName() -> std::string
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    return game != nullptr && game->SessionManager != nullptr && !game->IsHost
+               ? FoundHostName(*game, false).value_or(std::string())
+               : std::string();
 }
 
 auto MCRoomEnd::Rematch() -> void

@@ -1918,6 +1918,8 @@ namespace
     constexpr std::string_view CoopTogetherPort = "29176";
     /// <summary>Port-only (the r16 review): the test of a won mission whose save the host's disk doesn't take.</summary>
     constexpr std::string_view CoopSaveBlockedPort = "29317";
+    constexpr std::string_view CoopNextMissionPort = "29741";
+    constexpr std::string_view CoopNextMissionAlonePort = "29743";
     /// <summary>Port-only (the r16 review): the tests of a guest whose start file's profiles aren't written, and one that can't read the save.</summary>
     constexpr std::string_view CoopProfileBlockedPort = "29319";
     constexpr std::string_view CoopSaveUnreadPort = "29320";
@@ -1987,6 +1989,11 @@ namespace
     constexpr std::string_view CoopGuestEarnedFile = "guest-earned-";
     /// <summary>The guest's word of the cards its results showed (CardsShown), before the round's number.</summary>
     constexpr std::string_view CoopGuestCardsFile = "guest-cards-";
+    /// <summary>The next-mission test's: the guest's results pressed on (its cards said), and its next mission's room.</summary>
+    constexpr std::string_view CoopGuestOnFile = "guest-on";
+    constexpr std::string_view CoopGuestNextRoomFile = "guest-next-room";
+    /// <summary>The next-mission test's: the host's room hosted again (the guest who chose DONE comes back to it).</summary>
+    constexpr std::string_view CoopHostAgainSignal = "host-again";
     /// <summary>The guest's word that its force for a campaign mission is made, before the mission's number.</summary>
     constexpr std::string_view CoopGuestForceFile = "guest-force-";
     /// <summary>
@@ -2320,6 +2327,13 @@ namespace
         return {std::istreambuf_iterator<char>(file), {}};
     }
 
+    /// <summary>The words of the file <paramref name="path"/>, empty before it's there.</summary>
+    std::string WordsSaid(const std::filesystem::path& path)
+    {
+        std::ifstream file(path);
+        return std::string(std::istreambuf_iterator<char>(file), {});
+    }
+
     /// <summary>Whether a guest holds the campaign the host's table tells, at its serial, and is seated in it.</summary>
     bool HoldsHostsCampaign()
     {
@@ -2444,15 +2458,44 @@ namespace
         ClassicRepairs,
         /// <summary>Port-only: 'Mechs with several copies of one weapon, some hit, taken out and put back before 1-1.</summary>
         Twins,
+        /// <summary>Port-only (the 0.8.6 trial's playtest): 1-1 won, the guest's NEXT MISSION waiting for the host's.</summary>
+        NextMission,
+        /// <summary>As <see cref="NextMission"/> in CLASSIC, the guest choosing DONE: the host goes on, the guest back.</summary>
+        NextMissionAlone,
     };
 
-    constexpr std::array<std::string_view, 30> CoopPlayNames{
-        "load",         "scripted",     "lossy",           "seats",           "orders",
-        "newer",        "fielded",      "campaign",        "host-drop",       "resend",
-        "destruction",  "revive",       "difficulty",      "screens",         "screens-switched",
-        "big-save",     "beside",       "digest-hit",      "pilots",          "together",
-        "classic-load", "save-blocked", "profile-blocked", "save-unread",     "seat-sync",
-        "apart",        "last-mission", "guest-leaves",    "classic-repairs", "twins"};
+    constexpr std::array<std::string_view, 32> CoopPlayNames{"load",
+                                                             "scripted",
+                                                             "lossy",
+                                                             "seats",
+                                                             "orders",
+                                                             "newer",
+                                                             "fielded",
+                                                             "campaign",
+                                                             "host-drop",
+                                                             "resend",
+                                                             "destruction",
+                                                             "revive",
+                                                             "difficulty",
+                                                             "screens",
+                                                             "screens-switched",
+                                                             "big-save",
+                                                             "beside",
+                                                             "digest-hit",
+                                                             "pilots",
+                                                             "together",
+                                                             "classic-load",
+                                                             "save-blocked",
+                                                             "profile-blocked",
+                                                             "save-unread",
+                                                             "seat-sync",
+                                                             "apart",
+                                                             "last-mission",
+                                                             "guest-leaves",
+                                                             "classic-repairs",
+                                                             "twins",
+                                                             "next-mission",
+                                                             "next-mission-alone"};
 
     /// <summary>Whether the guest of <paramref name="play"/> brings a copy of the host's campaign played on apart.</summary>
     bool BringsOwnCopy(MCCoopPlay play)
@@ -2464,6 +2507,15 @@ namespace
     bool InClassic(MCCoopPlay play)
     {
         return play == MCCoopPlay::ClassicLoad || play == MCCoopPlay::ClassicRepairs;
+    }
+
+    /// <summary>
+    /// Whether the host of <paramref name="play"/> is in CLASSIC from its start: both games' (InClassic), or the host's
+    /// alone, as the 0.8.6 trial's playtest had it (the HP hosting in CLASSIC, the Mac's guest in MODERN).
+    /// </summary>
+    bool HostInClassic(MCCoopPlay play)
+    {
+        return InClassic(play) || play == MCCoopPlay::NextMissionAlone;
     }
 
     std::string_view NameOf(MCCoopPlay play)
@@ -3456,22 +3508,48 @@ namespace
         return text;
     }
 
-    /// <summary>The cards this game's results screen shows (CardsText).</summary>
-    std::string CardsShown()
+    /// <summary>A results page as the tests compare them: its name, then its cards (CardsText).</summary>
+    std::string PageText(std::string_view name, std::string_view cards)
+    {
+        return std::format("{}\n{}", name, cards);
+    }
+
+    /// <summary>
+    /// This game's results screen's pages (PageText): Port-only (the 0.8.6 trial's playtest), a co-op mission's every
+    /// player's, this game's own first.
+    /// </summary>
+    std::vector<std::string> PagesShown()
     {
         const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
         REQUIRE(results.has_value());
-        std::vector<std::string> cards;
+        std::vector<std::string> pages;
 
         for (const MCResultsScreen::MCPilotPage& page : results->get().Pages())
         {
+            std::vector<std::string> cards;
+
             for (const MCResultsScreen::MCPilotCard& card : page.Cards)
             {
                 cards.push_back(CardLine(card));
             }
+
+            pages.push_back(PageText(page.Name, CardsText(std::move(cards))));
         }
 
-        return CardsText(std::move(cards));
+        return pages;
+    }
+
+    /// <summary>The cards this game's results screen shows, its pages in order (PagesShown).</summary>
+    std::string CardsShown()
+    {
+        std::string text;
+
+        for (const std::string& page : PagesShown())
+        {
+            text += page;
+        }
+
+        return text;
     }
 
     /// <summary>
@@ -3935,10 +4013,18 @@ namespace
             // Port-only (the 0.8.6 trial's review): the guest's results showed its MechWarriors' gains and promotions as
             // this game gave them (its own battle, which counts none of the guest's hits nor this test's experience,
             // gives less).
-            const std::string guestCards = CardsOf(session, 1, started, ended, startedRanks, FieldedRanks(session));
+            // Port-only (the 0.8.6 trial's playtest): every player's MechWarriors on each player's, a page each under
+            // the player's name, their own first.
+            const MCFieldedRanks endedRanks = FieldedRanks(session);
+            const std::string guestCards = CardsOf(session, 1, started, ended, startedRanks, endedRanks);
+            const std::string hostCards = CardsOf(session, 0, started, ended, startedRanks, endedRanks);
             CHECK(!guestCards.empty());
+            CHECK(!hostCards.empty());
+            const std::string guestPage = PageText(session.Campaign.Seats[1].Name, guestCards);
+            const std::string hostPage = PageText(session.Campaign.Seats[0].Name, hostCards);
             std::ifstream guestCardsSaid(folder / std::format("{}{}", CoopGuestCardsFile, round));
-            CHECK_EQ(std::string(std::istreambuf_iterator<char>(guestCardsSaid), {}), guestCards);
+            CHECK_EQ(std::string(std::istreambuf_iterator<char>(guestCardsSaid), {}), guestPage + hostPage);
+            CHECK_EQ(CardsShown(), hostPage + guestPage);
             CHECK(!MCRoomEnd::OffersRematchAll());
             const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
             REQUIRE(results.has_value());
@@ -4223,6 +4309,179 @@ namespace
                            [&guestSave, &ann] { return std::filesystem::exists(guestSave) || ann.Ended(); });
         CHECK(BytesSaid(guestSave) == CoopSaveMade());
         CHECK_EQ(session.Campaign.Serial, serial);
+    }
+
+    /// <summary>How long the next-mission test plays 1-1 before the host ends it as a big win, in the mission's seconds.</summary>
+    constexpr float NextMissionSeconds = 5.0f;
+    /// <summary>The frames the host's results show their ways on for, once the guest has chosen, before it presses on.</summary>
+    constexpr int32_t NextMissionLooks = 30;
+
+    /// <summary>
+    /// The guest's part of the next-mission test, the briefing up: into 1-1, played until the host ends it as a win. Its
+    /// results show NEXT MISSION (the host's word too), and every player's MechWarriors, its own first. Pressed, it
+    /// waits, saying for whom (red before: DONE alone, which left the campaign); the host's NEXT MISSION takes it to the
+    /// next mission's room, the campaign at 1-2 and this game in its seat. Choosing DONE instead
+    /// (<paramref name="choosesDone"/>; in MODERN, its host in CLASSIC, as the 0.8.6 trial's playtest), once the host's
+    /// save is kept, it leaves for the LAN games, then joins the host's room hosted again and sits in its seat at once.
+    /// </summary>
+    void PlayNextMissionAsGuest(const std::filesystem::path& folder, std::string_view port, bool choosesDone)
+    {
+        const int32_t played = CoopSessionHeld().Campaign.Mission;
+        const std::string id = CoopSessionHeld().Campaign.Id;
+        const uint32_t serial = CoopSessionHeld().Campaign.Serial;
+        IntoTheCoopMission(1);
+        const MCScriptedRun run =
+            PlayScripted(MCTwoGames::PacedFrame, [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
+
+        if (run.Result == 0)
+        {
+            MCTwoGames::PlayTo("the host's end of the mission", [] { return ScenarioResult != 0; });
+        }
+
+        MCTwoGames::PlayTo("the results", [] { return Mission()->ResultsUp(); });
+        const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
+        REQUIRE(results.has_value());
+        MCResultsScreen& screen = *results;
+        CHECK(screen.RematchShown());
+        CHECK_EQ(screen.RematchWord(), std::string(MCResultsMenu::NextMissionWord));
+        CHECK_EQ(screen.MoveOnWord(), std::string(MCResultsMenu::DoneWord));
+        const std::shared_ptr<MCFidpSession> matchRoom = MultiPlayer()->SessionManager->CurrentSession();
+
+        if (choosesDone)
+        {
+            // (Kept at the results, MCCoopSession::TakeHostSave; taken on the way back.)
+            MCTwoGames::PlayTo("the host's save kept",
+                               [&id, serial]
+                               {
+                                   const std::expected<std::vector<uint8_t>, std::string> copy =
+                                       MCCoopCampaign::ReadCopy(id);
+
+                                   if (!copy.has_value())
+                                   {
+                                       return false;
+                                   }
+
+                                   const std::expected<MCCoopCopy, std::string> facts = MCCoopCampaign::Facts(*copy);
+                                   return facts.has_value() && facts->Serial > serial;
+                               });
+            MCTwoGames::Say(folder / CoopGuestOnFile, CardsShown());
+            screen.MoveOn();
+            MCTwoGames::PlayTo("the LAN games", [] { return MCTestGuest::OnLan(); });
+            MCTwoGames::PlayTo("the host's room hosted again",
+                               [&folder] { return std::filesystem::exists(folder / CoopHostAgainSignal); });
+            MCGamesScreen& lan = MCTestGuest::ListOnLan(port, CoopGuestName);
+            MCTwoGames::PlayTo("the room listed again",
+                               [&lan]
+                               {
+                                   lan.PickRow(0);
+                                   return lan.Seen().CanJoin;
+                               });
+            MCTestGuest::JoinLanRow(lan, 0);
+        }
+        else
+        {
+            screen.Rematch();
+            MCTwoGames::PlayTo("the choice shown", [&screen] { return !screen.ChoicesText().empty(); });
+            CHECK(screen.RematchChosen());
+            CHECK(screen.ChoicesText().ends_with(std::format("Waiting for {}.", CoopHostName)));
+            MCTwoGames::Say(folder / CoopGuestOnFile, CardsShown());
+            MCTwoGames::PlayTo("the host's room again",
+                               [&matchRoom]
+                               {
+                                   const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+                                   return game != nullptr && game->InMission == 0 &&
+                                          game->SessionManager->CurrentSession() != nullptr &&
+                                          game->SessionManager->CurrentSession() != matchRoom && MCTestGuest::InRoom();
+                               });
+        }
+
+        // The campaign's next mission, this game in its seat, in MODERN's room.
+        MCTwoGames::PlayTo("the next mission's room",
+                           [&id, played]
+                           {
+                               return HoldsHostsCampaign() && CoopSessionHeld().Campaign.Id == id &&
+                                      CoopSessionHeld().Campaign.Mission == played + 1 &&
+                                      CoopSessionHeld().OwnSeat() == std::optional<size_t>{1};
+                           });
+        const MCGuiHandle<MCRoomScreen> room = RoomScreen();
+        REQUIRE(room);
+        CHECK(!room->Classic().has_value());
+        MCTwoGames::Say(folder / CoopGuestNextRoomFile, std::to_string(CoopSessionHeld().Campaign.Mission));
+        MCTwoGames::PlayTo("the host's test's end", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
+    }
+
+    /// <summary>
+    /// The host's part of the next-mission test, the room's first planning begun: 1-1 played a few seconds, then ended
+    /// as a big win. Its results show every player's MechWarriors, its own first, and NEXT MISSION, kept when the guest
+    /// chose DONE and left (<paramref name="guestDone"/>; red before: DONE alone). Pressed, the room is hosted again at
+    /// 1-2 and the guest is back in its seat: waiting on its results, or joining from the LAN games.
+    /// </summary>
+    void PlayNextMissionAsHost(const std::filesystem::path& folder, MCTestGuest::PeerProcess& ann, uint32_t guest,
+                               bool guestDone)
+    {
+        MCCoopSession& session = CoopSessionHeld();
+        MCSessionManager& manager = *MultiPlayer()->SessionManager;
+        const int32_t played = session.Campaign.Mission;
+        IntoTheCoopMission(0);
+        const MCScriptedRun run =
+            PlayScripted(MCTwoGames::PacedFrame, [&ann] { return ann.Ended() || ScenarioTime >= NextMissionSeconds; });
+        REQUIRE_EQ(run.Result, 0u);
+        EndOnHostAsWin();
+        MCTwoGames::PlayTo("the results", [] { return Mission()->ResultsUp(); });
+        const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
+        REQUIRE(results.has_value());
+        MCResultsScreen& screen = *results;
+
+        // Every player's MechWarriors on each player's results, a page each under the player's name, their own first.
+        const std::filesystem::path guestOn = folder / CoopGuestOnFile;
+        MCTwoGames::PlayTo("the guest's results pressed on",
+                           [&guestOn, &ann] { return std::filesystem::exists(guestOn) || ann.Ended(); });
+        const std::vector<MCResultsScreen::MCPilotPage>& pages = screen.Pages();
+        REQUIRE_EQ(pages.size(), size_t{2});
+        CHECK_EQ(pages[0].Name, session.Campaign.Seats[0].Name);
+        CHECK_EQ(pages[1].Name, session.Campaign.Seats[1].Name);
+        CHECK(!pages[0].Cards.empty());
+        CHECK(!pages[1].Cards.empty());
+        const std::vector<std::string> shown = PagesShown();
+        CHECK_EQ(WordsSaid(guestOn), shown[1] + shown[0]);
+
+        // NEXT MISSION stays, the guest gone or waiting.
+        if (guestDone)
+        {
+            MCTwoGames::PlayTo("the guest's leaving",
+                               [&manager, guest] { return manager.GetPlayer(guest) == nullptr; });
+        }
+
+        for (int32_t frame = 0; frame < NextMissionLooks; frame++)
+        {
+            MCTwoGames::PacedFrame();
+        }
+
+        REQUIRE(screen.RematchShown());
+        CHECK_EQ(screen.RematchWord(), std::string(MCResultsMenu::NextMissionWord));
+        const std::shared_ptr<MCFidpSession> matchRoom = manager.CurrentSession();
+        screen.Rematch();
+        MCTwoGames::PlayTo("the room again",
+                           [&]
+                           {
+                               return GlobalLog() != nullptr && MCTestGuest::InRoom() &&
+                                      manager.CurrentSession() != nullptr && manager.CurrentSession() != matchRoom;
+                           });
+        CHECK_EQ(session.Campaign.Mission, played + 1);
+        MCTwoGames::Say(folder / CoopHostAgainSignal, "1");
+        MCTwoGames::PlayTo("the guest back and seated",
+                           []
+                           {
+                               return MCTestGuest::PlayerNamed(CoopGuestName) != nullptr &&
+                                      GlobalLog()->Room.CanStart && MCTestGuest::DialogText().empty();
+                           });
+        const MCGuiHandle<MCRoomScreen> room = RoomScreen();
+        REQUIRE(room);
+        CHECK_EQ(room->Classic().has_value(), guestDone);
+        const std::filesystem::path guestRoom = folder / CoopGuestNextRoomFile;
+        MCTwoGames::PlayTo("the guest's next mission's room",
+                           [&guestRoom, &ann] { return std::filesystem::exists(guestRoom) || ann.Ended(); });
+        CHECK_EQ(WordsSaid(guestRoom), std::to_string(played + 1));
     }
 
     /// <summary>How long the host plays on alone once its one guest has left, in the mission's seconds.</summary>
@@ -6153,13 +6412,6 @@ namespace
         return std::format("small {} sensor {}\n", HomeCommander()->NumSmallStrikes, HomeCommander()->NumSensorStrikes);
     }
 
-    /// <summary>The words of the file <paramref name="path"/>, empty before it's there.</summary>
-    std::string WordsSaid(const std::filesystem::path& path)
-    {
-        std::ifstream file(path);
-        return std::string(std::istreambuf_iterator<char>(file), {});
-    }
-
     /// <summary>The pause shown over the mission, if any.</summary>
     std::shared_ptr<MCPauseScreen> MissionPause()
     {
@@ -7280,6 +7532,12 @@ namespace
             return;
         }
 
+        if (play == MCCoopPlay::NextMission || play == MCCoopPlay::NextMissionAlone)
+        {
+            PlayNextMissionAsGuest(folder, port, play == MCCoopPlay::NextMissionAlone);
+            return;
+        }
+
         if (play == MCCoopPlay::ProfileBlocked)
         {
             PlayProfileBlockedAsGuest(folder);
@@ -7585,7 +7843,7 @@ namespace
             MCTestGame::BootOptions.WindowHeight = TogetherWindowHeight;
         }
 
-        if (InClassic(play))
+        if (HostInClassic(play))
         {
             MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
         }
@@ -7888,6 +8146,15 @@ namespace
         {
             PlaySaveBlockedAsHost(folder.Path(), ann);
             // The guest stays in the room until this game's checks are done (PlaySaveBlockedAsGuest).
+            ended.Say();
+            CHECK(ann.Passed());
+            return;
+        }
+
+        if (play == MCCoopPlay::NextMission || play == MCCoopPlay::NextMissionAlone)
+        {
+            PlayNextMissionAsHost(folder.Path(), ann, guest, play == MCCoopPlay::NextMissionAlone);
+            // The guest stays in the next mission's room until this game's checks are done (PlayNextMissionAsGuest).
             ended.Say();
             CHECK(ann.Passed());
             return;
@@ -8410,6 +8677,28 @@ TEST_CASE_ISOLATED("game: co-op campaign: a guest that can't read the host's sav
 TEST_CASE_ISOLATED("game: co-op campaign: a win the host's disk can't save is dropped on every game, and said")
 {
     PlayCoop(CoopSaveBlockedPort, MCCoopPlay::SaveBlocked);
+}
+
+/// <summary>
+/// Port-only (the 0.8.6 trial's playtest; the workspace's SPEC-coop.md, "After the mission"): two games win 1-1 in co-op.
+/// Each one's results show every player's MechWarriors, a page each under the player's name, its own first; the guest's
+/// show NEXT MISSION too, which waits for the host's, saying so (red before: DONE alone, which left the campaign). The
+/// host's NEXT MISSION takes both games to the campaign's next mission's room, 1-2, the guest in its seat.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op campaign: past a won mission's results, both games are in the next mission's room")
+{
+    PlayCoop(CoopNextMissionPort, MCCoopPlay::NextMission);
+}
+
+/// <summary>
+/// Port-only (the 0.8.6 trial's playtest, its order): as the test before, the host in CLASSIC and the guest in MODERN,
+/// the guest choosing DONE on its results once the host's save has come: the host's NEXT MISSION stays, alone (red
+/// before: both games' results DONE alone, the playtest's), and hosts the next mission's room in CLASSIC, where the
+/// guest, joining from the LAN games, sits in its seat at once.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op campaign: a guest who chose DONE comes back to its seat in the next mission's room")
+{
+    PlayCoop(CoopNextMissionAlonePort, MCCoopPlay::NextMissionAlone);
 }
 
 /// <summary>

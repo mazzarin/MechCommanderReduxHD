@@ -343,8 +343,10 @@ public:
     /// game's own seat's are its results' lines, as single player's (PilotResult), in their order; none outside co-op.
     /// Port-only (the 0.8.6 trial's review): with the host's results (<see cref="Awarded"/>), theirs: the host's given
     /// already, a guest's shown as the host gave them (its battle, which doesn't count a guest's hits, would give less).
+    /// Port-only (the 0.8.6 trial's playtest: "in a coop i want to see how the other player(s) did"): every seat's lines,
+    /// each under its seat's name, this game's own first (empty when it fielded none), the others' in their seats' order.
     /// </summary>
-    static std::vector<MCMissionPilotResult> GiveExperience(uint32_t scenarioResult);
+    static std::vector<MCMissionPilotGroup> GiveExperience(uint32_t scenarioResult);
 
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): this game's seat's share of a co-op

@@ -274,14 +274,20 @@ auto MCMissionEnd::Gather() -> MCMissionResults
     }
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): a co-op campaign's MechWarriors gain
-    // experience as single player's pilots do, and its results are the campaign's, each player's own: its seat's pilots
-    // and share of the earnings. A match's pilots keep none.
-    std::vector<MCMissionPilotResult> own = MCCoopSession::GiveExperience(ScenarioResult);
+    // experience as single player's pilots do, and its results are the campaign's: every player's MechWarriors, this
+    // game's own seat's its pilots (the 0.8.6 trial's playtest), and its own share of the earnings. A match's pilots keep
+    // none.
+    std::vector<MCMissionPilotGroup> groups = MCCoopSession::GiveExperience(ScenarioResult);
     MCMissionResults results = GatherMultiplayerResults(scenario);
 
     if (MCCoopIds::InForce())
     {
-        results.Pilots = std::move(own);
+        if (!groups.empty() && groups.front().Own)
+        {
+            results.Pilots = groups.front().Pilots;
+        }
+
+        results.PilotGroups = std::move(groups);
         results.ResourcePointsEarned = MCCoopSession::OwnEarnings().value_or(0);
     }
 

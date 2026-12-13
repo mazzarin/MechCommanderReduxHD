@@ -79,8 +79,8 @@
                             <div class="best-lines"><div class="data caps">{{bestKills}}</div><div class="data grey">{{bestSide}}<span data-if="bestCommander != ''">, <span data-attr-class="bestColour">{{bestCommander}}</span></span></div></div>
                         </div>
                     </div>
-                    <div class="pilots" data-class-switched="match">
-                        <div class="switch small subtabs" id="pages" data-if="match" data-hint="Whose side"><div data-for="g, i : pages" data-class-on="i == pageShown">{{g.name}}</div></div>
+                    <div class="pilots" data-class-switched="pagesSwitched">
+                        <div class="switch small subtabs" id="pages" data-if="pagesSwitched" data-attr-data-hint="pagesHint"><div data-for="g, i : pages" data-class-on="i == pageShown">{{g.name}}</div></div>
                         <div class="pilot-grid"><div class="pilot-cell"><div class="well"></div></div><div class="pilot-cell"><div class="well"></div></div><div class="pilot-cell"><div class="well"></div></div><div class="pilot-cell"><div class="well"></div></div><div class="pilot-cell"><div class="well"></div></div><div class="pilot-cell"><div class="well"></div></div><div class="pilot-cell"><div class="well"></div></div><div class="pilot-cell"><div class="well"></div></div><div class="pilot-cell"><div class="well"></div></div><div class="pilot-cell"><div class="well"></div></div><div class="pilot-cell"><div class="well"></div></div><div class="pilot-cell"><div class="well"></div></div></div>
                         <div class="pilot-grid" data-for="g, i : pages" data-if="i == pageShown">
                             <div class="pilot-cell" data-for="p : g.cards" data-visible="p.shown">

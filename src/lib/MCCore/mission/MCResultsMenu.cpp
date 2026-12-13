@@ -47,6 +47,13 @@ namespace
     constexpr const char* PagesId = "pages";
     constexpr std::string_view PagesKeys = "Z C";
     constexpr std::string_view PagesKeysDo = "Change side";
+    /// <summary>Port-only (the 0.8.6 trial's playtest): a co-op mission's switch, over each player's MechWarriors.</summary>
+    constexpr std::string_view PlayerPagesKeysDo = "Change player";
+    /// <summary>The switch's hint: a match's, a co-op mission's.</summary>
+    constexpr std::string_view PagesHint = "Whose side";
+    constexpr std::string_view PlayerPagesHint = "Whose MechWarriors";
+    /// <summary>Port-only (the 0.8.6 trial's playtest): a co-op guest's line once its NEXT MISSION is pressed.</summary>
+    constexpr std::string_view WaitingFormat = "Waiting for {}.";
     /// <summary>The pilots' boxes, two columns of six (1998's): a page's cards.</summary>
     constexpr size_t PilotBoxes = 12;
     /// <summary>A side's page past its first twelve pilots: the side and the pilots' places ("Friendly 13-24").</summary>
@@ -288,6 +295,8 @@ void MCResultsScreen::MakeModels(Rml::Context& context)
     _Model = std::make_unique<MCRmlModel>(context, ScreenModel);
     MCRmlModel& model = *_Model;
     model.Value("match", _MatchBoxes);
+    model.Value("pagesSwitched", _PagesSwitched);
+    model.Value("pagesHint", _PagesHint);
     model.Value("coop", _Coop);
     model.Value("eyebrow", _Eyebrow);
     model.Value("title", _Title);
@@ -405,15 +414,20 @@ void MCResultsScreen::SetUp()
         FillSinglePlayer();
     }
 
-    // A match's switch over the boxes, from the keys too.
-    if (_Pages.size() > 1)
+    // A match's switch over the boxes (a co-op mission's over its players'), from the keys too.
+    _PagesSwitched = _Pages.size() > 1;
+    _PagesHint = _Coop ? PlayerPagesHint : PagesHint;
+
+    if (_PagesSwitched)
     {
-        Keys.push_back(MCRmlKeyHint{.Key = std::string(PagesKeys), .Does = std::string(PagesKeysDo)});
+        Keys.push_back(
+            MCRmlKeyHint{.Key = std::string(PagesKeys), .Does = std::string(_Coop ? PlayerPagesKeysDo : PagesKeysDo)});
     }
 
     MCMissionEnd::SayResult();
     MCMissionEnd::LeaveBattle();
-    _RematchShown = _Match && (MCRoomEnd::OffersRematchAll() || MCRoomEnd::OffersRematch());
+    _RematchShown =
+        _Match && (MCRoomEnd::OffersRematchAll() || MCRoomEnd::OffersRematch() || MCRoomEnd::WaitsForHost());
     _RematchChosen = false;
     _ChoicesSeen.reset();
     ShowChoices();
@@ -522,24 +536,37 @@ void MCResultsScreen::FillSinglePlayer()
     }
 
     _NoSalvageText = MCRmlDialogs::SentenceCase(GameWord(NoSalvageString)) + ".";
-    std::vector<MCPilotCard> cards;
-
-    for (const MCMissionPilotResult& result : _Results.Pilots)
+    const auto cardsOf = [this](const std::vector<MCMissionPilotResult>& results)
     {
-        const std::shared_ptr<MCMechWarrior> warrior = result.Warrior.lock();
+        std::vector<MCPilotCard> cards;
 
-        if (warrior == nullptr)
+        for (const MCMissionPilotResult& result : results)
         {
-            cards.emplace_back();
-            continue;
+            const std::shared_ptr<MCMechWarrior> warrior = result.Warrior.lock();
+            cards.push_back(warrior != nullptr ? PilotCard(*warrior, result) : MCPilotCard());
         }
 
-        cards.push_back(PilotCard(*warrior, result));
+        return cards;
+    };
+
+    _PageShown = 0;
+
+    // Port-only (the 0.8.6 trial's playtest): a co-op mission's every player's MechWarriors, a page each under the
+    // player's name, this game's own first (counted up as single player's; the others' shown with them at the end).
+    if (_Coop && !_Results.PilotGroups.empty())
+    {
+        _Pages.clear();
+
+        for (const MCMissionPilotGroup& group : _Results.PilotGroups)
+        {
+            _Pages.push_back(MCPilotPage{.Name = group.Name, .Cards = cardsOf(group.Pilots)});
+        }
+
+        return;
     }
 
     // Every pilot who dropped on the one page, twelve at most (MCDeploy's slots).
-    _Pages = {MCPilotPage{.Cards = std::move(cards)}};
-    _PageShown = 0;
+    _Pages = {MCPilotPage{.Cards = cardsOf(_Results.Pilots)}};
 }
 
 void MCResultsScreen::FillMatch()
@@ -789,7 +816,10 @@ auto MCResultsScreen::ChoicesText() const -> std::string
 auto MCResultsScreen::ShowChoices() -> bool
 {
     const uint32_t changes = MCRematch::Changes();
-    const std::string said = MCRoomEnd::ResultsLine();
+    // Port-only (the 0.8.6 trial's playtest): a co-op guest's NEXT MISSION pressed, whom it waits for.
+    const bool waits = MCRoomEnd::WaitsForHost();
+    const std::string said =
+        _RematchChosen && waits ? std::format(WaitingFormat, MCRoomEnd::WaitedHostName()) : MCRoomEnd::ResultsLine();
     const bool offered = MCRoomEnd::OffersRematchAll();
 
     if (_ChoicesSeen == changes && said == _ChoicesSaid && offered == _OfferedSeen)
@@ -825,8 +855,9 @@ auto MCResultsScreen::ShowChoices() -> bool
     // Hidden until someone has chosen, or the line says why REMATCH went.
     _ChoicesShown = chosen || !said.empty();
 
-    // REMATCH goes with the rematch started without this game (or the room's next session gone).
-    if (_RematchShown && !offered && !MCRoomEnd::OffersRematch())
+    // REMATCH goes with the rematch started without this game (or the room's next session gone); a co-op guest's NEXT
+    // MISSION with its host.
+    if (_RematchShown && !offered && !MCRoomEnd::OffersRematch() && !waits)
     {
         _RematchShown = false;
         _RematchChosen = false;
@@ -883,6 +914,20 @@ void MCResultsScreen::Rematch()
 {
     if (!_RematchShown || _RematchChosen)
     {
+        return;
+    }
+
+    // Port-only (the 0.8.6 trial's playtest): a co-op guest's NEXT MISSION waits for its host's, which takes it on.
+    if (MCRoomEnd::WaitsForHost())
+    {
+        _RematchChosen = true;
+        SDL_Log("Results: NEXT MISSION, waiting for the host's");
+
+        if (ShowChoices() && _Model != nullptr)
+        {
+            _Model->Changed();
+        }
+
         return;
     }
 

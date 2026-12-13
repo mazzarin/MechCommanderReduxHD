@@ -25,6 +25,19 @@ struct MCMissionPilotResult
     int32_t SortKey = 0;
 };
 
+/// <summary>
+/// Port-only (the 0.8.6 trial's playtest): a co-op player's MechWarriors on every player's results, under the player's
+/// name (their seat's).
+/// </summary>
+struct MCMissionPilotGroup
+{
+    std::string Name;
+    /// <summary>Their lines, sorted as a mission's own.</summary>
+    std::vector<MCMissionPilotResult> Pilots;
+    /// <summary>Whether they are this game's own seat's (its results' <see cref="MCMissionResults::Pilots"/>).</summary>
+    bool Own = false;
+};
+
 /// <summary>A commander's kill total on the multiplayer results screen.</summary>
 struct MCMissionCommanderScore
 {
@@ -67,6 +80,11 @@ struct MCMissionResults
     MCMissionStatistics Statistics;
     /// <summary>The pilot lines, sorted.</summary>
     std::vector<MCMissionPilotResult> Pilots;
+    /// <summary>
+    /// Port-only (the 0.8.6 trial's playtest): a co-op mission's every player's MechWarriors, this game's own first (its
+    /// <see cref="Pilots"/>), the others' in their seats' order; empty outside co-op.
+    /// </summary>
+    std::vector<MCMissionPilotGroup> PilotGroups;
     /// <summary>
     /// The commanders a match has: its players' and (Redux HD) its map's computer units' and the Renegades'
     /// (MCForces::MaxCommanders).

@@ -2383,21 +2383,31 @@ void MCCoopSession::TakeResultsSent(const MCCoopResults& results)
             session.Campaign.Id.c_str(), session.Campaign.Mission, results.Pilots.size());
 }
 
-std::vector<MCMissionPilotResult> MCCoopSession::GiveExperience(uint32_t scenarioResult)
+std::vector<MCMissionPilotGroup> MCCoopSession::GiveExperience(uint32_t scenarioResult)
 {
-    std::vector<MCMissionPilotResult> own;
     const MCOptionalRef<MCCoopSession> current = Current();
 
     if (!current.has_value() || !Playing() || Scenario() == nullptr)
     {
-        return own;
+        return {};
     }
 
-    const std::optional<size_t> seat = current->get().OwnSeat();
+    const MCCoopSession& session = *current;
+    const std::optional<size_t> seat = session.OwnSeat();
+    // A group for every seat, by its number; this game's own put first at the end.
+    std::vector<MCMissionPilotGroup> seats(session.Campaign.Seats.size());
+
+    for (size_t at = 0; at < seats.size(); at++)
+    {
+        seats[at].Name = session.Campaign.Seats[at].Name;
+    }
+
+    const auto groupOf = [&seats](size_t of) -> MCOptionalRef<MCMissionPilotGroup>
+    { return of < seats.size() ? MCOptionalRef<MCMissionPilotGroup>(seats[of]) : std::nullopt; };
 
     // Port-only (the 0.8.6 trial's review): the host's results, given once at its end (AwardExperience): a guest's
     // MechWarriors shown as the host gave them, its own battle never counting what a guest's units hit.
-    if (const MCCoopSession& session = *current; session.Awarded.has_value())
+    if (session.Awarded.has_value())
     {
         for (const MCCoopGains& gains : session.Awarded->Pilots)
         {
@@ -2425,47 +2435,66 @@ std::vector<MCMissionPilotResult> MCCoopSession::GiveExperience(uint32_t scenari
                 warrior.Rank = gains.Rank;
             }
 
-            if (seat == unit.Seat)
+            if (const MCOptionalRef<MCMissionPilotGroup> group = groupOf(unit.Seat); group.has_value())
             {
                 MCMissionPilotResult line{.Warrior = fielded->second, .OldRank = static_cast<int8_t>(gains.OldRank)};
                 std::ranges::copy(gains.Before, line.Skills.begin());
                 line.SortKey = PilotSortKey(static_cast<int8_t>(gains.Rank), warrior.Callsign);
-                own.push_back(line);
+                group->get().Pilots.push_back(line);
             }
         }
-
-        SortPilotResults(own);
-        return own;
     }
-
-    for (const MCCoopFielded& unit : current->get().Fielded)
+    else
     {
-        if (unit.Kind != MCCoopUnitKind::Mech)
+        for (const MCCoopFielded& unit : session.Fielded)
         {
-            continue;
-        }
+            if (unit.Kind != MCCoopUnitKind::Mech)
+            {
+                continue;
+            }
 
-        const std::optional<MCFieldedMech> fielded =
-            FieldedMech(unit, "at its results", "its MechWarrior gains nothing");
+            const std::optional<MCFieldedMech> fielded =
+                FieldedMech(unit, "at its results", "its MechWarrior gains nothing");
 
-        // As single player's results: a 'Mech that never woke gives its pilot nothing.
-        if (!fielded.has_value() || fielded->first->GetAwake() == 0)
-        {
-            continue;
-        }
+            // As single player's results: a 'Mech that never woke gives its pilot nothing.
+            if (!fielded.has_value() || fielded->first->GetAwake() == 0)
+            {
+                continue;
+            }
 
-        if (seat == unit.Seat)
-        {
-            own.push_back(PilotResult(fielded->second, *fielded->first, scenarioResult));
-        }
-        else
-        {
-            ApplyMissionExperience(*fielded->second, *fielded->first, scenarioResult);
+            // Every seat's as single player's (PilotResult gives it the mission's experience).
+            const MCMissionPilotResult line = PilotResult(fielded->second, *fielded->first, scenarioResult);
+
+            if (const MCOptionalRef<MCMissionPilotGroup> group = groupOf(unit.Seat); group.has_value())
+            {
+                group->get().Pilots.push_back(line);
+            }
         }
     }
 
-    SortPilotResults(own);
-    return own;
+    // This game's own seat's first (its results' lines, even with none), then each other seat that fielded any.
+    std::vector<MCMissionPilotGroup> groups;
+
+    if (seat.has_value() && *seat < seats.size())
+    {
+        seats[*seat].Own = true;
+        groups.push_back(std::move(seats[*seat]));
+    }
+
+    for (size_t at = 0; at < seats.size(); at++)
+    {
+        if (at != seat && !seats[at].Pilots.empty())
+        {
+            groups.push_back(std::move(seats[at]));
+        }
+    }
+
+    for (MCMissionPilotGroup& group : groups)
+    {
+        SortPilotResults(group.Pilots);
+    }
+
+    return groups;
 }
 
 std::optional<int32_t> MCCoopSession::OwnEarnings()
