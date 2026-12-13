@@ -567,6 +567,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   and it could never begin. A player who leaves a co-op room and comes back gets their seat each time, not only once.
 - **Redux HD.** In a co-op campaign a 'Mech's damaged and whole copies of one weapon stay apart. Taking out two quickly
   could lose the whole one, and a part picked up and let go could put the damage in the other arm on one player's game.
+- **Redux HD.** When a co-op host leaves the room, the next host carries on from the host's own last save, never from
+  their own copy of the campaign. It could take the shop, or the whole campaign, from a copy that only looked the same.
+  It also carries on, or says why not, when the host leaves while the room is still loading.
 
 ### Graphics and Text
 

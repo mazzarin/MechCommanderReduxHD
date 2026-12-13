@@ -355,12 +355,13 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): the host of this game's co-op room has gone and the
-    /// room is this game's (MCRoomModel::TakeOverRoom): the campaign the room showed hosted here from the host's save this
-    /// game took in it (the one the table told, else this game's kept copy when that's the campaign shown, else the last
-    /// before it), in a room of its own (<see cref="OpenAnew"/>): everyone asks for their seat again, the host gone among
+    /// room is this game's (MCRoomModel::TakeOverRoom): the campaign hosted here from the last whole save the host sent it
+    /// in the room, byte for byte (never this game's own copy, which may have been played on apart and look the same), in a
+    /// room of its own (<see cref="OpenAnew"/>): everyone asks for their seat again, the host gone among
     /// them should it come back. A new campaign stays one, dealt again as players come. This game's own line of it
     /// (<see cref="KeepHosts"/>) stays its copy until the planning begins or the campaign changes, backed up then. Whether
-    /// it could be: this game holds such a save, with a seat kept for its key (logged when not; nothing is hosted).
+    /// it could be: this game holds such a save, with a seat kept for its key (logged when not; nothing is hosted, or read:
+    /// a save's shop comes into the logistics with it).
     /// </summary>
     static bool TakeOverRoom();
     /// <summary>
@@ -369,6 +370,11 @@ public:
     /// may have gone with another just chosen).
     /// </summary>
     static void RoomTakenOver();
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Leaving"): whether this game's room is a co-op campaign's by its host's
+    /// word (a seat table), which can come before the room's mission has loaded here.
+    /// </summary>
+    static bool RoomTold();
     /// <summary>Port-only (the workspace's SPEC-coop.md, "Leaving"): whether the room's seat table, as last told, seats this game's player.</summary>
     static bool SeatTold();
 
@@ -590,11 +596,6 @@ private:
     /// </summary>
     bool OpenAnew();
     /// <summary>
-    /// A guest: this game's kept copy of the room's campaign taken (<see cref="TakeCampaign"/>), when it's the campaign the
-    /// room shows: at the table's serial and mission, its seats' names and companies the table's. Whether it was.
-    /// </summary>
-    bool TakeKeptAsShown();
-    /// <summary>
     /// The host's: guest <paramref name="from"/> has taken the save of serial <paramref name="serial"/>
     /// (MCCoopOp::SaveTaken), and what became of its copy of the campaign, <paramref name="copy"/> (its Value:
     /// MCCoopCopyKept; any but 0 isn't kept).
@@ -735,6 +736,11 @@ private:
     int64_t _CopySaved = 0;
     /// <summary>The host's: the campaign's save as last made, and the guests it knows (by session id).</summary>
     std::vector<uint8_t> _Save;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Leaving"): a guest's: the host's last whole save in this room, as its
+    /// bytes came, or as a planning's seat states made it again (<see cref="KeepIfDue"/>); none until then.
+    /// </summary>
+    std::vector<uint8_t> _HostsSave;
     /// <summary>
     /// The host's, its room taken over (<see cref="TakeOverRoom"/>): that save isn't this game's copy yet (its own line is,
     /// or its disk didn't take the host's): kept as the planning begins, or with the campaign's next change.

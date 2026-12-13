@@ -141,6 +141,7 @@ namespace
     /// <summary>The co-op room left for the games, and the ordinary match hosted after it.</summary>
     constexpr std::string_view LeftForGamesPort = "29652";
     constexpr std::string_view LeftPlanningPort = "29654";
+    constexpr std::string_view LeftLoadingPort = "29656";
     constexpr std::string_view MatchAfterPort = "29653";
     constexpr std::string_view MatchAfterName = "Saturday match";
     constexpr int32_t MatchAfterPlayers = 6;
@@ -1158,12 +1159,19 @@ TEST_CASE_ISOLATED(
 
 namespace
 {
+    /// <summary>Fox's resource points <see cref="NewerCopyMark"/> in <paramref name="campaign"/>.</summary>
+    void RicherHost(MCCoopCampaign& campaign)
+    {
+        campaign.Seats[0].Company.ResourcePoints = NewerCopyMark;
+    }
+
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): the room's campaign as a copy of it at serial
-    /// <paramref name="serial"/>, Fox's resource points <see cref="NewerCopyMark"/>; seat <paramref name="seat"/> (the
-    /// first: Fox's, this game's) kept for key <paramref name="key"/>.
+    /// <paramref name="serial"/>, played apart as <paramref name="play"/> changes it or the shop (Fox richer); seat
+    /// <paramref name="seat"/> (the first: Fox's, this game's) kept for key <paramref name="key"/>.
     /// </summary>
-    std::vector<uint8_t> NewerCopy(uint32_t serial, std::string_view key, size_t seat = 0)
+    std::vector<uint8_t> NewerCopy(uint32_t serial, std::string_view key, size_t seat = 0,
+                                   const std::function<void(MCCoopCampaign&)>& play = RicherHost)
     {
         const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(Session().Campaign.Id);
         REQUIRE(kept.has_value());
@@ -1171,7 +1179,7 @@ namespace
         REQUIRE(copy.has_value());
         copy->Serial = serial;
         copy->Seats.at(seat).Key = key;
-        copy->Seats[0].Company.ResourcePoints = NewerCopyMark;
+        play(*copy);
         // An image is the logistics' at its mission (the room's is the campaign's).
         const int32_t mission = std::exchange(GlobalLog()->CurrentMission, copy->Mission);
         const std::expected<std::vector<uint8_t>, std::string> image = copy->Image();
@@ -1442,12 +1450,35 @@ namespace
         return Session().MakeSave().value_or(std::vector<uint8_t>());
     }
 
-    /// <summary>This game, hosting its room, its guest instead, told <paramref name="table"/> by a host elsewhere.</summary>
-    void AsGuestTold(const MCCoopSeatTable& table)
+    /// <summary>A room's host elsewhere, as this game's player knows it: no player of this session.</summary>
+    constexpr uint32_t HostElsewhere = 0x7A11;
+
+    /// <summary>
+    /// This game, hosting its room, its guest instead: told <paramref name="table"/> by a host elsewhere, then sent that
+    /// host's save <paramref name="save"/> whole, as its pieces come (none when empty).
+    /// </summary>
+    void AsGuestTold(const MCCoopSeatTable& table, const std::vector<uint8_t>& save = {})
     {
         MultiPlayer()->IsHost = 0;
         Session().Hosting = false;
+        Session().Campaign = {};
+        Session().SeatImages.clear();
         MCCoopSession::TakeSeatTable(table);
+
+        if (save.empty())
+        {
+            return;
+        }
+
+        for (const std::vector<uint8_t>& message : MCCoopImageMessages(
+                 MCMPMessageType::CoopSave, {.CampaignId = table.CampaignId, .Serial = table.Serial}, save))
+        {
+            std::optional<MCCoopImagePiece> piece = MCReadCoopImage(message);
+            REQUIRE(piece.has_value());
+            REQUIRE(MCCoopSession::TakeSavePiece(HostElsewhere, std::move(*piece)));
+        }
+
+        REQUIRE(SaveHeld() == save);
     }
 
     /// <summary>That host gone, the room this game's, as a rollover leaves it (MCMultiPlayer::PlayerLeftGame).</summary>
@@ -1462,6 +1493,13 @@ namespace
     {
         Session().Campaign = {};
         Session().SeatImages.clear();
+    }
+
+    /// <summary>The room's mission as the host sees it loaded and BEGIN PLANNING lit, the room listed as the campaign's.</summary>
+    void CheckRoomGoesOn()
+    {
+        REQUIRE(SettleUntil([] { return RoomShown().Coop().Seen().CanBegin; }));
+        CHECK(MCCoopListings::Hosted().has_value());
     }
 
     /// <summary>The room left for the LAN games, which say <paramref name="line"/>.</summary>
@@ -1616,11 +1654,13 @@ TEST_CASE_ISOLATED("game: a co-op room's next host carries on its campaign thoug
 }
 
 /// <summary>
-/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): the room left to this game while the host's save was
-/// on its way goes on from this game's copy when that's the campaign the room showed; its room a new one, signed by this
-/// game's key under a nonce of its own, listed as the campaign's.
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): the room left to this game goes on from the last whole
+/// save its host sent, byte for byte, every seat and the shop: also when the host had just changed the seats, its new
+/// save still on its way, and this game's disk has another line of the campaign at that number, with another shop, or
+/// alike in all the room shows of it (red before: that line's shop, or the line itself). Its room is a new one, signed
+/// by this game's key under a nonce of its own, listed as the campaign's.
 /// </summary>
-TEST_CASE_ISOLATED("game: a co-op room left to a guest goes on from the save it holds, or the copy it keeps")
+TEST_CASE_ISOLATED("game: a co-op room left to a guest goes on from its host's last save, never its disk's copy")
 {
     if (!MCTestGame::Available())
     {
@@ -1635,29 +1675,105 @@ TEST_CASE_ISOLATED("game: a co-op room left to a guest goes on from the save it 
     const std::vector<uint8_t> saved = KeptBytes(id);
     REQUIRE(!saved.empty());
 
-    for (const bool held : {true, false})
+    // This game's own line of the campaign: none (the host's save its copy), or played apart from the same save.
+    enum class MCOwnLine : uint8_t
     {
-        const MCTest::Scope scope(held ? "the save held" : "the copy kept");
-        const MCCoopSeatTable told = Session().TableShown();
-        AsGuestTold(told);
+        None,
+        OtherShop,
+        LooksAlike,
+    };
 
-        if (!held)
+    for (const MCOwnLine line : {MCOwnLine::None, MCOwnLine::OtherShop, MCOwnLine::LooksAlike})
+    {
+        const MCTest::Scope scope(line == MCOwnLine::None        ? "no line of its own"
+                                  : line == MCOwnLine::OtherShop ? "its line's shop another"
+                                                                 : "its line alike in all the room shows");
+        MCCoopSeatTable told = Session().TableShown();
+        std::vector<uint8_t> own = saved;
+
+        if (KeptBytes(id) != saved)
         {
-            LoseSaveHeld();
+            REQUIRE_EQ(MCCoopCampaign::KeepHostsCopy(saved, false), MCCoopKept::Kept);
+        }
+
+        if (line != MCOwnLine::None)
+        {
+            own = NewerCopy(told.Serial + 1, MCCoopSeatKey(id), 0,
+                            [line](MCCoopCampaign& campaign)
+                            {
+                                if (line == MCOwnLine::OtherShop)
+                                {
+                                    const auto listed = MCStore::ListedParts();
+                                    const auto stocked =
+                                        std::ranges::find_if(listed, [](const auto& part) { return part->Count > 0; });
+                                    REQUIRE(stocked != listed.end());
+                                    --(*stocked)->Count;
+                                    return;
+                                }
+
+                                campaign.Seats[0].Company.ForceMechList->Mechs.front()->Armor[0].CurArmor = 1;
+                            });
+            REQUIRE_EQ(MCCoopCampaign::KeepHostsCopy(own, false), MCCoopKept::Kept);
+        }
+
+        AsGuestTold(told, saved);
+
+        if (line != MCOwnLine::None)
+        {
+            // The host's next save, the seats' players told already.
+            told.Serial++;
+
+            if (line == MCOwnLine::OtherShop)
+            {
+                std::swap(told.Rows[0].Name, told.Rows[1].Name);
+            }
+
+            MCCoopSession::TakeSeatTable(told);
         }
 
         HostGone();
         REQUIRE(Session().Hosting);
         CHECK(SaveHeld() == saved);
-        CHECK(KeptBytes(id) == saved);
+        CHECK(KeptBytes(id) == own);
         CHECK_EQ(Session().Campaign.SeatOf(MultiPlayer()->SessionManager->MyPlayerID), std::optional<size_t>(0));
         const MCCoopSeatTable table = Session().TableShown();
-        CHECK_EQ(table.Serial, told.Serial);
+        CHECK_EQ(table.Serial, MCCoopCampaign::Facts(saved).value_or(MCCoopCopy{}).Serial);
         CHECK(table.Nonce != told.Nonce);
         CHECK(MCCoopTableSigned(table));
-        REQUIRE(SettleUntil([] { return RoomShown().Coop().Seen().CanBegin; }));
-        CHECK(MCCoopListings::Hosted().has_value());
+        CheckRoomGoesOn();
     }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op room's host gone before this game had loaded
+/// its mission (its files still being checked): with the host's save the room goes on under this game, at the
+/// campaign's mission; without it this game leaves it, saying why (red before: an ordinary room, no campaign, no word).
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op room left to a guest before its mission has loaded goes on, or is left saying why")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(LeftLoadingPort, TwoSeats);
+    const std::vector<uint8_t> saved = KeptBytes(Session().Campaign.Id);
+
+    AsGuestTold(Session().TableShown(), saved);
+    const std::string mission = std::exchange(GlobalLog()->Room.LoadedMission, {});
+    HostGone();
+    REQUIRE(Session().Hosting);
+    CHECK(SettleUntil([&mission] { return GlobalLog()->Room.LoadedMission == mission; }));
+    CheckRoomGoesOn();
+    CHECK(SaveHeld() == saved);
+
+    AsGuestTold(Session().TableShown());
+    GlobalLog()->Room.LoadedMission.clear();
+    HostGone();
+    CheckLeftSaying("Ironside left before you had the campaign's save.");
 }
 
 /// <summary>
@@ -1681,7 +1797,7 @@ TEST_CASE_ISOLATED("game: a new co-op campaign's room left to a guest still deal
     Settle();
     const auto mechs = [](size_t seat) { return Session().TableShown().Rows.at(seat).Stock.Mechs; };
     const uint16_t alone = mechs(0);
-    AsGuestTold(Session().TableShown());
+    AsGuestTold(Session().TableShown(), SaveHeld());
     HostGone();
     REQUIRE(SettleUntil([] { return RoomShown().Coop().Seen().CanBegin; }));
     CHECK_EQ(RoomShown().Coop().Seen().Copy, std::string("New campaign"));
@@ -1695,8 +1811,8 @@ TEST_CASE_ISOLATED("game: a new co-op campaign's room left to a guest still deal
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a game left a co-op room it holds nothing to carry on
-/// from leaves it for its games, saying why in one line: its copy another line of the campaign and the host's save not
-/// here yet; or no seat in it.
+/// from leaves it for its games, saying why in one line: the host's save not here yet, whatever copy its disk has; or no
+/// seat in it.
 /// </summary>
 TEST_CASE_ISOLATED("game: a co-op room left to a guest with no seat, or without its save yet, is left saying why")
 {
@@ -1710,11 +1826,12 @@ TEST_CASE_ISOLATED("game: a co-op room left to a guest with no seat, or without 
     StartRoomGame(pinned);
     HostKeptRoom(LeftNoSavePort, TwoSeats);
     const std::string id = Session().Campaign.Id;
-    // This game's copy another line of the campaign, at the room's serial.
-    const std::vector<uint8_t> own = NewerCopy(Session().Campaign.Serial, MCCoopSeatKey(id));
-    REQUIRE_EQ(MCCoopCampaign::KeepHostsCopy(own, false), MCCoopKept::Kept);
-    AsGuestTold(Session().TableShown());
-    LoseSaveHeld();
+    // (Its copy is the room's very save, which nothing tells it; the save it was sent is the host's last room's.)
+    const std::vector<uint8_t> own = KeptBytes(id);
+    MCCoopSeatTable next = Session().TableShown();
+    AsGuestTold(next, own);
+    MCCoopSignTable(next, MCRandomId(), MCTestGuest::CoopSecretFor(IronsideSeat));
+    MCCoopSession::TakeSeatTable(next);
     HostGone();
     CheckLeftSaying("Ironside left before you had the campaign's save.");
     CHECK(KeptBytes(id) == own);
@@ -1732,7 +1849,7 @@ TEST_CASE_ISOLATED("game: a co-op room left to a guest with no seat, or without 
     Session().Campaign.Seats[0].Key = MCCoopSeatKey(kept, MCTestGuest::CoopSecretFor(NewcomerKeySeat));
     // (A newcomer keeps no copy of the campaign.)
     MCTestGuest::BlockCoopCopy(kept);
-    AsGuestTold(table);
+    AsGuestTold(table, SaveHeld());
     HostGone();
     CheckLeftSaying("Ironside left before you had a seat.");
 }
@@ -1820,12 +1937,14 @@ TEST_CASE_ISOLATED("game: a co-op guest asks the room's next host for its seat, 
     const std::unique_ptr<Guest> ironside = JoinAndAsk(LeftAskedPort, IronsideName, ironsideSecret);
     ironside->Watch(MCMPMessageType::CoopSeat);
     const std::string strangerKey = MCCoopSeatKey(id, MCTestGuest::CoopSecretFor(NewcomerKeySeat));
+    const std::vector<uint8_t> saved = SaveHeld();
     REQUIRE_EQ(
         MCCoopCampaign::KeepHostsCopy(NewerCopy(Session().Campaign.Serial + 1, strangerKey, IronsideSeat), false),
         MCCoopKept::Kept);
 
     // Ironside's room now, nobody but Ironside seated in it yet; this game's asks go to it.
     MCCoopSeatTable table = Session().TableShown();
+    AsGuestTold(table, saved);
     table.Rows[0].Present = false;
     table.Rows[0].Player = 0;
     MultiPlayer()->SessionManager->ServerID = ironside->Id();
@@ -1838,7 +1957,7 @@ TEST_CASE_ISOLATED("game: a co-op guest asks the room's next host for its seat, 
             table.HostSignature[0] ^= 1;
         }
 
-        AsGuestTold(table);
+        MCCoopSession::TakeSeatTable(table);
         Settle();
     };
 

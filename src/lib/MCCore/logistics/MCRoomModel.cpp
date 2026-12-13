@@ -1824,8 +1824,11 @@ auto MCRoomModel::TakeOverRoom(std::string_view host) -> void
         game->MapOptionsFrom = game->RoomMap.Packet;
     }
 
-    // Port-only (the workspace's SPEC-coop.md, "Leaving"): a co-op room's campaign with it, from the save this game holds.
-    if (LaunchedFromLobby == 0 && MCCoopRoom::MissionOf(LoadedMission).has_value() && !MCCoopSession::TakeOverRoom())
+    // Port-only (the workspace's SPEC-coop.md, "Leaving"): a co-op room's campaign with it, from the save this game was
+    // sent. A co-op room by its mission, or by its host's word while this game hasn't loaded that yet.
+    const bool coop = MCCoopRoom::MissionOf(LoadedMission).has_value() || MCCoopSession::RoomTold();
+
+    if (LaunchedFromLobby == 0 && coop && !MCCoopSession::TakeOverRoom())
     {
         const std::string_view named = !host.empty() ? host : SomeHost;
         CoopEnds = MCCoopSession::SeatTold() ? std::format(CoopSaveNotHereFormat, named)
