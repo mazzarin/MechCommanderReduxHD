@@ -50,6 +50,12 @@ public:
     /// <summary>The co-op room's model read again, and what changed in it said to <paramref name="model"/>.</summary>
     void Show(MCRmlModel& model, MCOptionalRef<Rml::ElementDocument> document);
 
+    /// <summary>
+    /// Port-only (the 0.8.6 trial's playtest): the host's DIFFICULTY switch under OPTIONS (room.rml's), on the difficulty
+    /// the seats last told; a guest sees the difficulty's name alone.
+    /// </summary>
+    static constexpr const char* DifficultyId = "coop-difficulty";
+
     /// <summary>Whether the room shows a co-op campaign (its model's).</summary>
     bool Shown() const { return _Shown; }
 

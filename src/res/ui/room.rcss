@@ -109,6 +109,7 @@
 .opt > * { flex: 0 0 auto; }
 .opt > .grow { flex: 1 1 0; }
 .opt-name { color: var(--c-cyan); }  /* a value's label, cyan as every screen's */
+.opt.choose { height: 20dp; line-height: 20dp; align-items: center; }  /* the host's control in the row: a small switch's height and room */
 .opt.team-cols { height: 12dp; line-height: var(--leading-data); font-size: var(--font-fine); color: var(--c-cyan); border-bottom-width: 0dp; }
 .team-col, .team-val { width: 72dp; text-align: right; }
 @media (max-aspect-ratio: 17/10) {

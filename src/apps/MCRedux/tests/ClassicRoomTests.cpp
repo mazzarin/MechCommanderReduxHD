@@ -24,6 +24,7 @@
 #include "main/MCLogistics.h"
 #include "main/MCPrefs.h"
 #include "main/MCSystemConfig.h"
+#include "network/MCCoopSeatMessages.h"
 #include "network/MCGameDataHash.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMcoSeats.h"
@@ -92,6 +93,8 @@ namespace
     /// <summary>The campaign's mission the co-op rooms play, and its seats.</summary>
     constexpr int32_t CoopMission = 5;
     constexpr std::array<std::string_view, 3> CoopSeats = {"Fox", "Ironside", "Kestrel"};
+    /// <summary>Preferences' DIFFICULTY's words as CLASSIC's co-op room shows them, by its choice.</summary>
+    constexpr std::array<std::string_view, MCCoopDifficulties> ClassicDifficulties = {"EASY", "REGULAR", "HARD"};
     constexpr size_t IronsideSeat = 1;
     /// <summary>A key the campaign keeps no seat for.</summary>
     constexpr size_t NewcomerKey = 7;
@@ -1355,6 +1358,27 @@ TEST_CASE_ISOLATED("game: CLASSIC's co-op room seats and moves its players by th
     ShootAtEachShape("6 co-op options");
     // The campaign's one option, its DIFFICULTY: the host's, said as what it does (the user's, 13 Dec).
     CHECK_EQ(Find("#options .option .second").GetInnerRML(), std::string("APPLIES TO EVERY PLAYER."));
+
+    // Port-only (the 0.8.6 trial's playtest: "for coop difficulty, can you make it adjustable"): the host's press steps
+    // it on as a match option's does, the right button back: Preferences' own setting, told to every game.
+    const auto shownDifficulty = [] { return Find("#options .option .setting .text").GetInnerRML(); };
+    const int32_t was = GameDifficulty;
+    const int32_t next = (was + 1) % MCCoopDifficulties;
+    REQUIRE_EQ(shownDifficulty(), std::string(ClassicDifficulties[static_cast<size_t>(was)]));
+    ironside->Watch(MCMPMessageType::CoopSeats);
+    Click(OptionRow(0));
+    Settle();
+    CHECK_EQ(GameDifficulty, next);
+    CHECK_EQ(MCCoopSession::PlayedDifficulty(), std::optional(next));
+    CHECK_EQ(shownDifficulty(), std::string(ClassicDifficulties[static_cast<size_t>(next)]));
+    REQUIRE(SettleUntil([&ironside] { return !ironside->Watched(MCMPMessageType::CoopSeats).empty(); }));
+    const std::optional<MCCoopSeatTable> told = MCReadCoopSeats(ironside->Watched(MCMPMessageType::CoopSeats).back());
+    REQUIRE(told.has_value());
+    CHECK_EQ(told->Difficulty, next);
+    Click(OptionRow(0), SDL_BUTTON_RIGHT);
+    Settle();
+    CHECK_EQ(GameDifficulty, was);
+    CHECK_EQ(shownDifficulty(), std::string(ClassicDifficulties[static_cast<size_t>(was)]));
 
     // F7 from the campaign's DIFFICULTY: MODERN's room, which shows it, not a match's options, none of which the host can
     // change here; back on the same tab.

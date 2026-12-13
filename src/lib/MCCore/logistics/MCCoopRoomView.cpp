@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCCoopRoomView.h"
+#include "ui/MCRmlKit.h"
 #include "ui/MCRmlModel.h"
 
 #include <algorithm>
@@ -172,6 +173,14 @@ void MCCoopRoomView::Show(MCRmlModel& model, MCOptionalRef<Rml::ElementDocument>
 
     Keep(model, "coop_lines", _Lines, std::move(lines));
     Keep(model, "coop_difficulty", _Difficulty, _Model.Difficulty());
+
+    // The host's DIFFICULTY switch on the difficulty the seats last told: its own press's, or Preferences'.
+    if (Rml::Element* box = document.has_value() ? document->get().GetElementById(DifficultyId) : nullptr;
+        box != nullptr && MCRmlKit::Choice(*box) != _Model.DifficultyChoice())
+    {
+        MCRmlKit::SetChoice(*box, _Model.DifficultyChoice());
+    }
+
     Keep(model, "coop_wait_what", _WaitWhat, _Model.WaitWhat());
     // Port-only (the workspace's SPEC-coop.md, "Hosting"): the host's CHANGE, opening CHOOSE CAMPAIGN.
     Keep(model, "coop_can_change", _CanChange, _Shown && _Model.CanChange());

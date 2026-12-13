@@ -33,9 +33,12 @@ public:
     /// A slot of MATCH OPTIONS' list, two lines high (release 12's MCLogOptionList): an option with its setting's box, a
     /// heading, or a held reason's further lines.
     /// </summary>
+    /// <summary>Port-only (the 0.8.6 trial's playtest): a co-op room's DIFFICULTY's slot's row, no match option's.</summary>
+    static constexpr int DifficultyRow = -2;
+
     struct MCOptionSlot
     {
-        /// <summary>MatchOptionRows' row; -1 for a co-op room's own.</summary>
+        /// <summary>MatchOptionRows' row; -1 for none (a heading, a reason's line); a co-op room's DIFFICULTY's own.</summary>
         int Row = -1;
         /// <summary>Its first line's words and its second's, each with its look (room.rcss's).</summary>
         std::string First;
@@ -77,6 +80,8 @@ public:
         std::string Waits;
         /// <summary>Port-only: a co-op campaign's difficulty in 1998's capitals, the room being one's; none for a match's.</summary>
         std::optional<std::string> Difficulty;
+        /// <summary>Port-only: the host may set it here (MCCoopSession::CanSetDifficulty).</summary>
+        bool CanDifficulty = false;
         /// <summary>The update's line in 1998's capitals; empty with none.</summary>
         std::string Update;
     };
@@ -182,6 +187,7 @@ private:
         /// <summary>The players' names, which a held option's reason gives.</summary>
         std::vector<std::string> Names;
         std::optional<std::string> Difficulty;
+        bool CanDifficulty = false;
         int Wide = 0;
         bool Hosting = false;
 

@@ -74,6 +74,7 @@
 #include "ui/MCMenusStyle.h"
 #include "ui/MCRmlClassic.h"
 #include "ui/MCRmlDialog.h"
+#include "ui/MCRmlKit.h"
 #include "ui/MCRmlLayer.h"
 
 #include <RmlUi/Core/Element.h>
@@ -777,6 +778,10 @@ namespace
         CHECK_EQ(seen.Difficulty, HostDifficultyName);
         CHECK_EQ(MCCoopSession::PlayedDifficulty(), std::optional<int32_t>(HostDifficulty));
         CHECK_EQ(GameDifficulty, GuestDifficulty);
+        // The host's alone to change (the 0.8.6 trial's playtest): no switch, and none set from here.
+        CHECK(!MCRemadeTest::Visible(room, MCCoopRoomView::DifficultyId));
+        CHECK(!MCCoopSession::SetDifficulty(1));
+        CHECK_EQ(GameDifficulty, GuestDifficulty);
         CHECK(!MCRemadeTest::Visible(room, "begin"));
         CHECK(!MCRemadeTest::Visible(room, "choose-map"));
         CHECK(!MCRemadeTest::Visible(room, "view-options"));
@@ -932,6 +937,36 @@ TEST_CASE_ISOLATED("game: the co-op room shows its seats, mission and difficulty
     CHECK_EQ(room.Coop().Seen().Difficulty, HostDifficultyName);
     CHECK_EQ(Session().Table().Difficulty, HostDifficulty);
     CHECK_EQ(MCCoopSession::PlayedDifficulty(), std::optional<int32_t>(HostDifficulty));
+
+    // Port-only (the 0.8.6 trial's playtest: "for coop difficulty, can you make it adjustable"): the host's switch under
+    // OPTIONS, on HARD; EASY clicked: Preferences' own setting, saved, and told to every game at once.
+    REQUIRE(MCRemadeTest::Visible(room, MCCoopRoomView::DifficultyId));
+    Rml::Element* difficulty = room.Document()->get().GetElementById(MCCoopRoomView::DifficultyId);
+    REQUIRE(difficulty != nullptr);
+    CHECK_EQ(MCRmlKit::Choice(*difficulty), HostDifficulty);
+    ironside->Watch(MCMPMessageType::CoopSeats);
+    MCTestGuest::RealClickOn(*difficulty->GetChild(GuestDifficulty));
+    Settle();
+    CHECK_EQ(GameDifficulty, GuestDifficulty);
+    CHECK_EQ(Session().Table().Difficulty, GuestDifficulty);
+    CHECK_EQ(room.Coop().Seen().Difficulty, std::string("Easy"));
+    REQUIRE(SettleUntil([&ironside] { return !ironside->Watched(MCMPMessageType::CoopSeats).empty(); }));
+    const std::optional<MCCoopSeatTable> told = MCReadCoopSeats(ironside->Watched(MCMPMessageType::CoopSeats).back());
+    REQUIRE(told.has_value());
+    CHECK_EQ(told->Difficulty, GuestDifficulty);
+    FinishPrefsWrites();
+    std::ifstream prefs(MCTestGame::PrefsPath());
+    const std::string saved((std::istreambuf_iterator<char>(prefs)), std::istreambuf_iterator<char>());
+    CHECK(saved.contains(std::format("Difficulty={}", GuestDifficulty)));
+
+    // From the keys: Right on the switch, REGULAR (Preferences' default, so no longer written).
+    difficulty->Focus(true);
+    MCScreenInput::RealKey(SDL_SCANCODE_RIGHT);
+    Settle();
+    CHECK_EQ(GameDifficulty, MCPrefsDefaults::Difficulty);
+    CHECK_EQ(Session().Table().Difficulty, MCPrefsDefaults::Difficulty);
+    CHECK_EQ(MCRmlKit::Choice(*difficulty), MCPrefsDefaults::Difficulty);
+    CHECK_EQ(room.Coop().Seen().Difficulty, std::string("Regular"));
 }
 
 /// <summary>

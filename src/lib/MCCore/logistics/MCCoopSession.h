@@ -282,6 +282,25 @@ public:
     static std::optional<int32_t> PlayedDifficulty();
 
     /// <summary>
+    /// Port-only (the 0.8.6 trial's playtest: "for coop difficulty, can you make it adjustable"): whether this game may
+    /// set the co-op campaign's difficulty from its room: it hosts the campaign, and may change the room
+    /// (MCRoomModel::CanChangeTeams: not once BEGIN PLANNING has gone).
+    /// </summary>
+    static bool CanSetDifficulty();
+    /// <summary>
+    /// Port-only (the 0.8.6 trial's playtest): the host's DIFFICULTY set to <paramref name="difficulty"/> from its co-op
+    /// room: Preferences' own setting, saved as Preferences' ACCEPT saves it, and the seats told to every game at once,
+    /// as a change in Preferences is (<see cref="TendRoom"/>). Whether it changed: nothing when this game may not
+    /// (<see cref="CanSetDifficulty"/>), for a difficulty past Preferences' three, or one it already has.
+    /// </summary>
+    static bool SetDifficulty(int32_t difficulty);
+    /// <summary>
+    /// The host's DIFFICULTY stepped <paramref name="steps"/> round Preferences' three (CLASSIC's MATCH OPTIONS row: a
+    /// press on, the right button back), as <see cref="SetDifficulty"/>. Whether it changed.
+    /// </summary>
+    static bool StepDifficulty(int32_t steps);
+
+    /// <summary>
     /// The host's START waits for this: every player of the room <paramref name="players"/> seated and sent the
     /// campaign's save. True when this game hosts no co-op campaign.
     /// </summary>

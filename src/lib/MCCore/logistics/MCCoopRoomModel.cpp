@@ -165,6 +165,7 @@ void MCCoopRoomModel::Read()
     _CanBegin = _Hosting && room.CanStart;
     _CanChange = room.CanChangeTeams();
     _Difficulty = DifficultyName(table.Difficulty);
+    _DifficultyChoice = table.Difficulty;
 
     // The seats: who sits in each, or whose it is; the campaign's next new seat last.
     std::vector<MCCoopRoomSeat> seats;

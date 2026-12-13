@@ -154,7 +154,7 @@
                         </div>
                     </div>
                     <div class="pool-head options-head" data-if="coop"><div class="pool-name">Options</div><div class="grow"></div></div>
-                    <div class="opt" data-if="coop"><div class="opt-name">Difficulty</div><div class="grow"></div><div class="opt-value">{{coop_difficulty}}</div></div>
+                    <div class="opt" data-if="coop" data-class-choose="coop_can_change"><div class="opt-name">Difficulty</div><div class="grow"></div><div class="switch small" id="coop-difficulty" data-if="coop_can_change" data-hint="Difficulty"><div>Easy</div><div>Regular</div><div>Hard</div></div><div class="opt-value" data-if="!coop_can_change">{{coop_difficulty}}</div></div>
                     <div class="map-empty" data-if="!coop &amp;&amp; !has_map">
                         <div class="map-word" data-if="!can_campaign">No map yet</div>
                         <div class="map-word" data-if="can_campaign">No map or campaign yet</div>

@@ -5,6 +5,7 @@
 #include "gui/MCGuiSystem.h"
 #include "logistics/MCChatView.h"
 #include "logistics/MCClassicTokens.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCLogChat.h"
 #include "logistics/MCMatchOptionRows.h"
 #include "logistics/MCRoomScreen.h"
@@ -254,10 +255,14 @@ void MCRoomClassic::Bind(MCRmlModel& model)
                 });
     // MATCH OPTIONS: a row pressed steps its option on (the right button back); the wheel scrolls the list a row a
     // notch, a press on the scroll bar's track a page, and its thumb goes with the mouse.
+    // Port-only (the 0.8.6 trial's playtest): a co-op room's DIFFICULTY steps as a match option does, the host's.
     model.Event("c_opt_step",
                 [argument](const Rml::VariantList& arguments)
                 {
-                    if (StepMatchOption(argument(arguments, 0), argument(arguments, 1) == RightButton ? -1 : 1))
+                    const int row = argument(arguments, 0);
+                    const int steps = argument(arguments, 1) == RightButton ? -1 : 1;
+
+                    if (row == DifficultyRow ? MCCoopSession::StepDifficulty(steps) : StepMatchOption(row, steps))
                     {
                         PlayLogSound(ChangedSound);
                     }
@@ -684,12 +689,14 @@ std::vector<MCRoomClassic::MCOptionSlot> MCRoomClassic::OptionSlots(const MCFoot
     // Port-only: a co-op campaign's own.
     if (foot.Difficulty.has_value())
     {
-        slots.push_back(MCOptionSlot{.First = std::string(DifficultyLabel),
+        slots.push_back(MCOptionSlot{.Row = DifficultyRow,
+                                     .First = std::string(DifficultyLabel),
                                      .FirstLook = std::string(NameLook),
                                      .Second = Fitted(DifficultyLine, lineWidth),
                                      .SecondLook = std::string(LineLook),
                                      .Setting = true,
-                                     .Value = Fitted(*foot.Difficulty, valueWidth)});
+                                     .Value = Fitted(*foot.Difficulty, valueWidth),
+                                     .Can = foot.CanDifficulty});
         return slots;
     }
 
@@ -773,7 +780,11 @@ void MCRoomClassic::ShowOptions(MCRmlModel& model, const MCFoot& foot)
         return;
     }
 
-    MCOptionsFrom from{.Played = MatchOptionsKey(), .Difficulty = foot.Difficulty, .Wide = _Wide, .Hosting = _Hosting};
+    MCOptionsFrom from{.Played = MatchOptionsKey(),
+                       .Difficulty = foot.Difficulty,
+                       .CanDifficulty = foot.CanDifficulty,
+                       .Wide = _Wide,
+                       .Hosting = _Hosting};
     std::ranges::transform(Room().Players(), std::back_inserter(from.Names), &MCRoomModel::MCPlayer::Name);
 
     if (from != _OptionsFrom)

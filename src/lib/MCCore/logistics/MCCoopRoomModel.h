@@ -97,6 +97,8 @@ public:
 
     /// <summary>The host's difficulty, as Preferences names it ("Regular").</summary>
     const std::string& Difficulty() const { return _Difficulty; }
+    /// <summary>The host's difficulty, as the seats last told it: Preferences' choice (0, EASY, to 2, HARD).</summary>
+    uint8_t DifficultyChoice() const { return _DifficultyChoice; }
 
     /// <summary>This game hosts the room.</summary>
     bool Hosting() const { return _Hosting; }
@@ -162,5 +164,6 @@ private:
     /// <summary>The planet and mission <see cref="_Mission"/> was read for; none yet.</summary>
     std::optional<std::pair<uint8_t, uint16_t>> _MissionOf;
     std::string _Difficulty;
+    uint8_t _DifficultyChoice = 0;
     std::string _WaitWhat;
 };

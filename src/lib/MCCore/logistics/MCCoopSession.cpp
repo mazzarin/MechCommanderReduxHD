@@ -19,6 +19,7 @@
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCPurPilotList.h"
 #include "logistics/MCSaves.h"
+#include "logistics/MCSettingsModel.h"
 #include "main/MCGamePaths.h"
 #include "main/MCInventoryList.h"
 #include "main/MCLogMech.h"
@@ -651,6 +652,34 @@ std::optional<int32_t> MCCoopSession::PlayedDifficulty()
     }
 
     return current->get()._Table.Difficulty;
+}
+
+bool MCCoopSession::CanSetDifficulty()
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    return current.has_value() && current->get().Hosting && !current->get()._Table.CampaignId.empty() &&
+           logistics != nullptr && logistics->Room.Made() && logistics->Room.CanChangeTeams();
+}
+
+bool MCCoopSession::SetDifficulty(int32_t difficulty)
+{
+    if (!CanSetDifficulty() || difficulty < 0 || difficulty >= MCCoopDifficulties || difficulty == OwnDifficulty())
+    {
+        return false;
+    }
+
+    // Preferences' own: the room's setting is no second one. Its save failing says so, as Preferences' ACCEPT's does.
+    GameDifficulty = difficulty;
+    MCSettingsModel::TellIfNotSaved(SavePrefs(), false);
+    SDL_Log("Co-op: the host set the campaign's difficulty to %d in the room", difficulty);
+    Current()->get().SendTable();
+    return true;
+}
+
+bool MCCoopSession::StepDifficulty(int32_t steps)
+{
+    return SetDifficulty(((OwnDifficulty() + steps) % MCCoopDifficulties + MCCoopDifficulties) % MCCoopDifficulties);
 }
 
 bool MCCoopSession::SeatPlayer(uint32_t player, size_t seat, std::optional<std::string_view> replacing)

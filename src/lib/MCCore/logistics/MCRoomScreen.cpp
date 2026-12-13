@@ -8,6 +8,7 @@
 #include "logistics/MCChooseCampaignWindow.h"
 #include "logistics/MCChooseMapWindow.h"
 #include "logistics/MCCoopHostWindow.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCMatchOptionRows.h"
@@ -505,6 +506,8 @@ void MCRoomScreen::OnLoaded(Rml::ElementDocument& document)
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): CHOOSE CAMPAIGN, and a co-op room's CHANGE.
     OnClick("choose-campaign", [this] { PressChooseCampaign(); });
     OnClick("change-campaign", [this] { PressChooseCampaign(); });
+    // Port-only (the 0.8.6 trial's playtest): a co-op room's host's DIFFICULTY, Preferences' own, told to every game.
+    OnChange(MCCoopRoomView::DifficultyId, [](int choice) { MCCoopSession::SetDifficulty(choice); });
     OnClick("view-options", [this] { PressOptions(); });
     OnClick("update", [this] { PressUpdate(); });
     ListenForRemove();
@@ -663,6 +666,7 @@ MCRoomClassic::MCFoot MCRoomScreen::ClassicFoot() const
                                  .Waits = waits,
                                  .Difficulty =
                                      _Coop.Shown() ? std::optional(Capitals(_Coop.Model().Difficulty())) : std::nullopt,
+                                 .CanDifficulty = _Coop.Shown() && MCCoopSession::CanSetDifficulty(),
                                  .Update = updateShows ? UpdateLineText() : std::string()};
 }
 
