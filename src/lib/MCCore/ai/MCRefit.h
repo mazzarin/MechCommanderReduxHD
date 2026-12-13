@@ -7,12 +7,14 @@ class MCMover;
 /// <summary>
 /// Port-only: PREFS "RepairWalkOut" (gameplay): 1 has a mech repaired at a repair bay walk out of it by itself, as the
 /// original's repair order means it to (OB-197: the original's power-up dropped the walk, so the mech stayed in the bay
-/// until ordered out); 0 as the original. Off by default. Outside a match only: a match keeps the original's
-/// (<see cref="MCRepairWalkOutInForce"/>).
+/// until ordered out); 0 as the original. Off by default. In every kind of game, with no match rule: the host's game,
+/// which runs every unit's orders in a match as in co-op (MCMechWarrior::MainDecisionTree), decides for them all, and a
+/// host without it keeps the original's (<see cref="MCRepairWalkOutInForce"/>). The walk is the unit's moves, which the
+/// other games are sent as any others.
 /// </summary>
 extern int GRepairWalkOut;
 
-/// <summary>Whether a repaired mech walks out of its bay by itself: RepairWalkOut, outside a match.</summary>
+/// <summary>Whether a repaired mech walks out of its bay by itself: RepairWalkOut, in every kind of game.</summary>
 [[nodiscard]] bool MCRepairWalkOutInForce();
 
 /// <summary>What a round of repairs a match's server sends says it is (MCWeaponHitChunk::Cause).</summary>

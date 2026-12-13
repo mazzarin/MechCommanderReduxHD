@@ -17,6 +17,7 @@
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "main/MCMissionGlobals.h"
 #include "abl/MCAblEffects.h"
+#include "ai/MCRefit.h"
 #include "mission/MCCoopIds.h"
 #include "mission/MCCoopMission.h"
 #include "object/MCBuilding.h"
@@ -199,6 +200,38 @@ TEST_CASE_ISOLATED("game: a co-op mission's captured building stays captured, a 
         CHECK_EQ(building->IsCaptureable() != 0, !coop);
         setCaptureable();
         CHECK_EQ(building->IsCaptured() != 0, coop);
+    }
+
+    MCSetMatchFeaturesInForce(0);
+}
+
+/// <summary>
+/// Port-only (RepairWalkOut): one rule in every kind of game, with no match rule: with RepairWalkOut a repaired mech walks
+/// out of its bay by itself in a match and in co-op as in single player, the game running the unit deciding (a match
+/// player's own, co-op's host for every seat). Red before: multiplayer kept the original's.
+/// </summary>
+TEST_CASE_ISOLATED("game: RepairWalkOut holds in a match and in co-op as in single player")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartMissionOne(MCInterfaceStyle::Classic);
+    const std::shared_ptr<MCMultiPlayer> game = MCTestGuest::HostMatch("29173", "BOB", "WALKOUT", 2);
+    REQUIRE(game != nullptr);
+
+    for (const bool coop : {false, true})
+    {
+        MCSetMatchFeaturesInForce(coop ? MCMatchFeature::Coop : 0);
+
+        for (const bool walkOut : {true, false})
+        {
+            const MCTest::Scope scope(
+                std::format("{}, RepairWalkOut {}", coop ? "co-op" : "a match", walkOut ? "on" : "off"));
+            GRepairWalkOut = walkOut ? 1 : 0;
+            CHECK_EQ(MCRepairWalkOutInForce(), walkOut);
+        }
     }
 
     MCSetMatchFeaturesInForce(0);
