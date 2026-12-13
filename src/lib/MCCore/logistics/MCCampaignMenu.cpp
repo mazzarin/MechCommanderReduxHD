@@ -7,6 +7,7 @@
 #include "gui/MCScreenFlow.h"
 #include "logistics/MCBriefingText.h"
 #include "logistics/MCChatView.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCLogPort.h"
 #include "logistics/MCLogisticsTabs.h"
 #include "logistics/MCMenuScreens.h"
@@ -2776,6 +2777,10 @@ MCCampaignMenu::MCMissionRead MCCampaignMenu::ReadMission()
     MCMissionRead read{.Title = MCMissionNames::Title(briefingFile, text, Solo ? MCSaves::SoloOf(MissionName) : ""),
                        .Briefing = MCBriefingText::Read(text)};
     const bool multiplayer = MultiPlayer() != nullptr;
+    // Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op campaign's mission headed as single player's, its
+    // title, operation and number; a match's as its side's.
+    const MCOptionalRef<MCCoopSession> coop = MCCoopIds::Played() ? MCCoopSession::Current() : std::nullopt;
+    const bool match = multiplayer && !MCCoopIds::Played();
 
     // Port-only (Redux HD's fan campaigns, 4 Dec, the user's call): a mission's objectives, time limit and fire support
     // as its battle has them (MCBriefingText::UseBattle); a match's are its rules' and its sides'.
@@ -2794,7 +2799,7 @@ MCCampaignMenu::MCMissionRead MCCampaignMenu::ReadMission()
     }
 
     // A match's side briefing: its starred title in sentence case (the app's names are the campaigns').
-    if (multiplayer)
+    if (match)
     {
         read.Title = MCRmlDialogs::AsSentence(written.Mission);
     }
@@ -2803,10 +2808,11 @@ MCCampaignMenu::MCMissionRead MCCampaignMenu::ReadMission()
     // segment's scenario: the campaign's mission is its scenario, as BackToLogistics keeps them).
     const std::shared_ptr<MCMission> game = Mission();
 
-    if (!multiplayer && !Solo && (logistics != nullptr || game != nullptr))
+    if (!match && !Solo && (logistics != nullptr || game != nullptr))
     {
+        const int32_t planet = coop.has_value() ? coop->get().Campaign.Planet : CurPlanet;
         const MCSaves::MCSave save =
-            MCSaves::Unsaved(CurPlanet == 0 ? MCSaves::MCCampaign::Original : MCSaves::MCCampaign::Expansion,
+            MCSaves::Unsaved(planet == 0 ? MCSaves::MCCampaign::Original : MCSaves::MCCampaign::Expansion,
                              logistics != nullptr ? logistics->CurrentMission : game->CurrentScenario, 0);
 
         if (save.Read)
@@ -2816,7 +2822,7 @@ MCCampaignMenu::MCMissionRead MCCampaignMenu::ReadMission()
             read.Mission = save.Mission;
         }
     }
-    else if (!multiplayer && !written.Operation.empty())
+    else if (!match && !written.Operation.empty())
     {
         read.OperationName = MCMissionNames::Operation(written.Operation);
     }

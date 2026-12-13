@@ -40,6 +40,7 @@
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignClassic.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCMissionNames.h"
 #include "logistics/MCClassicTokens.h"
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopOrders.h"
@@ -61,6 +62,7 @@
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCSaves.h"
+#include "logistics/MCSmuti.h"
 #include "logistics/MCStore.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCGameContext.h"
@@ -3313,11 +3315,16 @@ namespace
     /// objectives listed, the tonnage bonus after them when a win earned one, no salvage list and no match's places, and
     /// a line for each of this game's seat's fielded 'Mechs' MechWarriors alone. The RP they show earned.
     /// </summary>
-    int32_t CheckCoopResults(const MCCoopSession& session, uint32_t result)
+    int32_t CheckCoopResults(const MCCoopSession& session, uint32_t result, int32_t played)
     {
         const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
         REQUIRE(results.has_value());
         const MCResultsScreen& screen = *results;
+        // Headed as single player's: the operation and the mission's number in it, no room's name.
+        const MCSaves::MCSave save = MCSaves::Unsaved(MCSaves::MCCampaign::Original, played, 0);
+        REQUIRE(save.Read);
+        CHECK(
+            screen.Eyebrow().starts_with(std::format(MCResultsMenu::EyebrowFormat, save.Operation, save.Mission, "")));
         CHECK(screen.Places().empty());
         CHECK(screen.Salvage().empty());
         CHECK(!screen.Objectives().empty());
@@ -3356,6 +3363,21 @@ namespace
         CHECK(!fielded.empty());
         CHECK(lines == fielded);
         return screen.Results().ResourcePointsEarned;
+    }
+
+    /// <summary>
+    /// A co-op mission's briefing heading (<paramref name="read"/>), single player's: the campaign's mission
+    /// <paramref name="played"/>'s operation and number in it, and its briefing's title as single player's names it.
+    /// </summary>
+    void CheckCoopHeading(const MCCampaignMenu::MCMissionRead& read, int32_t played)
+    {
+        const MCSaves::MCSave save = MCSaves::Unsaved(MCSaves::MCCampaign::Original, played, 0);
+        REQUIRE(save.Read);
+        CHECK_EQ(read.Operation, save.Operation);
+        CHECK_EQ(read.Mission, save.Mission);
+        const std::string path = GlobalLog()->BriefingTextPath;
+        const std::string file = path.substr(path.find_last_of("\\/") + 1);
+        CHECK_EQ(read.Title, MCMissionNames::Title(file, MCSmuti::ReadFile(path), ""));
     }
 
     /// <summary>The mission's fielded 'Mechs' MechWarriors' skills (their ranks) and skill points, by seat and callsign.</summary>
@@ -3687,6 +3709,7 @@ namespace
 
             // The save the mission started from, its force made (a force's orders can make a newer one).
             const uint32_t serial = CoopSessionHeld().Campaign.Serial;
+            const int32_t played = CoopSessionHeld().Campaign.Mission;
 
             MCScriptedRun run =
                 PlayScripted(MCTwoGames::PacedFrame, [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
@@ -3701,7 +3724,7 @@ namespace
             // Its results its own seat's (CheckCoopResults), said before its result, so they're up while it checks.
             MCTwoGames::PlayTo("the results", [] { return Mission()->ResultsUp(); });
             MCTwoGames::Say(folder / std::format("{}{}", CoopGuestEarnedFile, round),
-                            std::format("{}", CheckCoopResults(CoopSessionHeld(), run.Result)));
+                            std::format("{}", CheckCoopResults(CoopSessionHeld(), run.Result, played)));
             MCTwoGames::Say(folder / std::format("{}{}", CoopGuestResultFile, round), std::format("{}", run.Result));
             // The host's rematch (REPLAY MISSION after a loss): back in its room, a new session, the campaign's save
             // after the mission taken: a newer one after a win, the same after a loss, which keeps nothing.
@@ -3746,6 +3769,7 @@ namespace
             const uint32_t turn = session.Campaign.DealTurn;
             // The seats before it, as the planning holds them, every player's force made.
             MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
+            CheckCoopHeading(MCCampaignMenu::ReadMission(), played);
             size_t units = CoopChassis(0).size();
 
             if (round > 0)
@@ -3794,7 +3818,7 @@ namespace
             // NEXT MISSION (REMATCH's place: a co-op room's way on with everyone, REPLAY MISSION after a loss; no
             // player chooses alone) from the results: the guest told, the room hosted again at the campaign's mission.
             MCTwoGames::PlayTo("the results", [] { return Mission()->ResultsUp() && MCRoomEnd::OffersRematch(); });
-            const int32_t earned = CheckCoopResults(session, run.Result);
+            const int32_t earned = CheckCoopResults(session, run.Result, played);
             const MCFieldedSkills ended = FieldedBattleSkills(session);
             CHECK(!MCRoomEnd::OffersRematchAll());
             const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();

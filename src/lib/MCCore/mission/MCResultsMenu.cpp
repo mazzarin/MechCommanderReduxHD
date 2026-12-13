@@ -938,9 +938,9 @@ void MCResultsMenu::BeforeMission()
 
     const MCCampaignMenu::MCMissionRead mission = MCCampaignMenu::ReadMission();
 
-    // A match: its room (LAN, Internet, a launcher's) and the room's name, then the mission's; a campaign's mission:
-    // its operation and number, then its name; a solo mission its operation's name, then its own.
-    if (MultiPlayer() != nullptr)
+    // A match: its room (LAN, Internet, a launcher's) and the room's name, then the mission's; a campaign's mission
+    // (co-op's too): its operation and number, then its name; a solo mission its operation's name, then its own.
+    if (MultiPlayer() != nullptr && !MCCoopIds::Played())
     {
         eyebrow =
             std::format(NamedFormat, std::format(NamedFormat, RoomPlace(), logistics->Room.Name()), mission.Title);
