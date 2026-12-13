@@ -602,6 +602,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   smaller gains, and a different RP share if a player left just as the mission ended.
 - **Redux HD.** A co-op guest whose host's NEXT MISSION room never comes back no longer carries the campaign into the
   next game they join. Before, if that game's host then left, the game took its room for the campaign's and left it.
+- **Redux HD.** A co-op guest's spare part fitted on the remade MECH BAY leaves the spares at once. Before, it stayed
+  there until the host answered, so quick clicks could fit the last one twice and then take out the wrong copy of a
+  weapon.
 
 ### Graphics and Text
 

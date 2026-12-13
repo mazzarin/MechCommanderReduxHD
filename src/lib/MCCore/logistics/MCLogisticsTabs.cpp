@@ -3039,11 +3039,17 @@ void MCLogisticsTabs::FitPart(const std::shared_ptr<MCLogInventoryItem>& spare)
     }
 
     // 1998's pick-up takes one copy off the row (the last one's row goes); its drop on the 'Mech fits it, or gives it
-    // back. Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op guest's copy is the host's to take.
+    // back. Port-only (the 0.8.6 trial's review; the workspace's SPEC-coop.md, "Between missions"): a co-op guest's copy
+    // too, as CLASSIC's pick-up takes it, so the copy fitted can't be fitted again before the host's answer; one the
+    // host refuses comes back with its seat's state.
     PlayLogSound(PickedSound);
-    const bool guest = MCPlanningActions::Guest();
+    const auto giveBack = [&part]
+    {
+        ++part.Count;
+        GlobalLog()->ReIndexInventory();
+    };
 
-    if (!guest && --part.Count == 0)
+    if (--part.Count == 0)
     {
         GlobalLog()->ReIndexInventory();
     }
@@ -3052,14 +3058,14 @@ void MCLogisticsTabs::FitPart(const std::shared_ptr<MCLogInventoryItem>& spare)
 
     if (!Acted(fitted, MCThing{.Part = spare, .Place = MCPlace::Stock}))
     {
+        giveBack();
         return;
     }
 
     if (!*fitted)
     {
         ShowLogMessage(TooHeavyMessage);
-        ++part.Count;
-        GlobalLog()->ReIndexInventory();
+        giveBack();
         PlayLogSound(RefusedSound);
         return;
     }

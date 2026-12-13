@@ -2774,12 +2774,7 @@ namespace
             REQUIRE(!GlobalLog()->ForceMechList->Mechs.empty());
             MCLogMech& mech = *GlobalLog()->ForceMechList->Mechs.front();
 
-            for (std::vector<MCMechBay::MCFittedCopy> copies = MCMechBay::FittedCopies(mech); !copies.empty();
-                 copies = MCMechBay::FittedCopies(mech))
-            {
-                const MCMechBay::MCFittedCopy& copy = copies.front();
-                REQUIRE(MCMechBay::TakeOut(mech, *copy.Item, static_cast<uint8_t>(copy.Copy->ItemNum)).has_value());
-            }
+            MCTestGame::StripFitted(mech);
 
             for (size_t copy = 0; copy < TwinHits.size(); copy++)
             {
@@ -5336,6 +5331,13 @@ namespace
         return spares.GetItemInfo(spares.GetIndexFromMasterID(masterID));
     }
 
+    /// <summary>How many spares of part <paramref name="masterID"/> this game's lists hold.</summary>
+    int32_t SpareCount(uint8_t masterID)
+    {
+        const std::shared_ptr<MCLogInventoryItem> spare = SparePart(masterID);
+        return spare != nullptr ? spare->Count : 0;
+    }
+
     /// <summary>The 'Mech in the 'MECH BAY's lab.</summary>
     MCLogMech& LabMech(const MCLogisticsTabs& tabs)
     {
@@ -5530,9 +5532,16 @@ namespace
         const uint8_t taken = MCMechBay::FittedCopies(LabMech(tabs)).front().Item->MasterID;
         Ordered("a part taken out", [&tabs] { tabs.Send(MCPlace::Fitted, 0); });
         CHECK_EQ(tabs.FittedRows().size(), fitted - 1);
-        Ordered("the part fitted again",
-                [&] { tabs.Send(MCPlace::Stock, StockRow(tabs, MasterComponentList[taken].Name)); });
+        // The copy fitted off the spares at once, as on CLASSIC, before the host's answer: none fitted twice (red before:
+        // the spare still there till the answer).
+        const int32_t spares = SpareCount(taken);
+        REQUIRE(spares > 0);
+        Ordered(
+            "the part fitted again",
+            [&] { tabs.Send(MCPlace::Stock, StockRow(tabs, MasterComponentList[taken].Name)); }, MCCoopAnswer::Done,
+            [&] { CHECK_EQ(SpareCount(taken), spares - 1); });
         CHECK_EQ(tabs.FittedRows().size(), fitted);
+        CHECK_EQ(SpareCount(taken), spares - 1);
 
         // The new 'Mech out of the force and sold; HUNTER dismissed.
         Ordered("the 'Mech out of the force", [&] { tabs.Send(MCPlace::Force, ForceRow(bought)); });
@@ -7293,12 +7302,20 @@ namespace
             PickUpTwin(0, true);
             PickUpTwin(0, true);
             CHECK_EQ(HitsOfTwins(), TwinHitsLeft);
-            // The whole one's spare fitted again, and that copy taken out as it lands in front of them.
-            const std::shared_ptr<MCLogInventoryItem> spare = SparePart(LightestEnergyWeapon());
-            REQUIRE((spare != nullptr && spare->Count > 0));
-            --spare->Count;
-            REQUIRE(
-                MCPlanningActions::Fit(*GlobalLog()->ForceMechList->Mechs.front(), spare->MasterID).value_or(false));
+            // The whole one's spare fitted again on the 'MECH BAY as a player does, off the spares at once (red before:
+            // the spare still there, to be fitted twice), and that copy taken out as it lands in front of them.
+            MCCampaignScreen& screen = CampaignScreenHeld();
+            MCLogisticsTabs& tabs = screen.Logistics();
+            screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+            tabs.Pick(MCLogisticsTabs::MCPlace::Force, 0);
+            tabs.ChooseStock(MCLogisticsTabs::MCStock::Components);
+            MCTwoGames::PacedFrame();
+            const uint8_t weapon = LightestEnergyWeapon();
+            const int32_t spares = SpareCount(weapon);
+            REQUIRE(spares > 0);
+            tabs.Send(MCLogisticsTabs::MCPlace::Stock, StockRow(tabs, MasterComponentList[weapon].Name));
+            CHECK_EQ(SpareCount(weapon), spares - 1);
+            REQUIRE_EQ(HitsOfTwins().size(), TwinHitsLeft.size() + 1);
             PickUpTwin(0, true);
             CHECK_EQ(HitsOfTwins(), TwinHitsLeft);
             // (Each state on the way has the orders still out done again on it.)
