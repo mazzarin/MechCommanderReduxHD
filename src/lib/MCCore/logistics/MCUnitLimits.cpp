@@ -11,10 +11,13 @@ int32_t ResourcePoints = 0;
 
 namespace
 {
-    /// <summary>Whether the raised limit applies: MoreUnits, outside a match (a match keeps the original's).</summary>
+    /// <summary>
+    /// Whether the raised limit applies: MoreUnits, in every kind of game. A shared game's purchases are each game's own
+    /// (a match's) or the co-op host's (MCCoopOrders), so the game that makes a purchase decides it.
+    /// </summary>
     bool MoreUnitsInForce()
     {
-        return GMoreUnits != 0 && MultiPlayer() == nullptr;
+        return GMoreUnits != 0;
     }
 }
 

@@ -6,16 +6,16 @@ inline constexpr int32_t OriginalMaxUnits = 50;
 /// <summary>From this many units on, a purchase warns that the limit is near.</summary>
 inline constexpr int32_t OriginalUnitWarning = 40;
 
-/// <summary>Port-only (MoreUnits): the most mechs and vehicles a player outside a match may own.</summary>
+/// <summary>Port-only (MoreUnits): the most mechs and vehicles a player may own.</summary>
 inline constexpr int32_t RaisedMaxUnits = 200;
 
-/// <summary>Port-only (MoreUnits): from this many units on, a purchase outside a match warns that the limit is near.</summary>
+/// <summary>Port-only (MoreUnits): from this many units on, a purchase warns that the limit is near.</summary>
 inline constexpr int32_t RaisedUnitWarning = 160;
 
 /// <summary>
-/// Port-only: PREFS "MoreUnits" (gameplay): 1 lets the player own <see cref="RaisedMaxUnits"/> mechs and vehicles
-/// outside a match, warned from <see cref="RaisedUnitWarning"/>; 0 as the original, 50 warned from 40. Off by default.
-/// A match keeps the original's limit (<see cref="MaxUnits"/>).
+/// Port-only: PREFS "MoreUnits" (gameplay): 1 lets the player own <see cref="RaisedMaxUnits"/> mechs and vehicles,
+/// warned from <see cref="RaisedUnitWarning"/>; 0 as the original, 50 warned from 40. Off by default. One limit in every
+/// kind of game: a match's and co-op's purchases too (<see cref="MaxUnits"/>).
 /// </summary>
 extern int GMoreUnits;
 
@@ -23,8 +23,8 @@ extern int GMoreUnits;
 extern int32_t ResourcePoints;
 
 /// <summary>
-/// The most mechs and vehicles the player may own: the original's 50, or <see cref="RaisedMaxUnits"/> with MoreUnits
-/// outside a match. Every count against the limit asks it.
+/// The most mechs and vehicles the player may own: the original's 50, or <see cref="RaisedMaxUnits"/> with MoreUnits, in
+/// every kind of game (a match's drop is held by its slots, not this). Every count against the limit asks it.
 /// </summary>
 int32_t MaxUnits();
 

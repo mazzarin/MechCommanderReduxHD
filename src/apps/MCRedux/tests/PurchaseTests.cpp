@@ -23,6 +23,7 @@
 #include "main/MCGameStrings.h"
 #include "main/MCLogistics.h"
 #include "main/MCWeaponBans.h"
+#include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCMasterComponent.h"
 #include "object/MCObjectTypeManager.h"
@@ -323,10 +324,10 @@ TEST_CASE("logistics: the unit limit caps a purchase at the room left")
 }
 
 /// <summary>
-/// Port-only (MoreUnits): with MoreUnits a player outside a match may own 200 units, warned from 160: a purchase past
-/// the original's 50 is capped only by the room under 200.
+/// Port-only (MoreUnits): with MoreUnits a player may own 200 units, warned from 160: a purchase past the original's 50
+/// is capped only by the room under 200.
 /// </summary>
-TEST_CASE("logistics: with MoreUnits a player outside a match owns up to 200 units, warned from 160")
+TEST_CASE("logistics: with MoreUnits a player owns up to 200 units, warned from 160")
 {
     if (!MCTestGame::Available())
     {
@@ -349,10 +350,11 @@ TEST_CASE("logistics: with MoreUnits a player outside a match owns up to 200 uni
 }
 
 /// <summary>
-/// Port-only (MoreUnits): a match keeps the original's limit, 50 warned from 40, whatever the player's MoreUnits says
-/// (every player buys under the same rule).
+/// Port-only (MoreUnits): one unit limit in every kind of game: in a match and in co-op MoreUnits sets it as in single
+/// player, 200 warned from 160, or the original's 50 warned from 40 without it. Red before: multiplayer kept the
+/// original's.
 /// </summary>
-TEST_CASE("logistics: in a match the unit limit stays the original's, whatever MoreUnits says")
+TEST_CASE("logistics: in a match and in co-op MoreUnits sets the unit limit as in single player")
 {
     if (!MCTestGame::Available())
     {
@@ -360,15 +362,25 @@ TEST_CASE("logistics: in a match the unit limit stays the original's, whatever M
     }
 
     ShopFixture shop;
-    const MCMoreUnitsOn moreUnits;
-    // A match (whatever its rules).
-    shop.PlayMatch(MCMatchRule::MechBraking);
-    CHECK_EQ(MaxUnits(), 50);
-    CHECK_EQ(UnitWarning(), 40);
     FillShop(shop, 30);
-    CHECK_EQ(MaxPurchase(10), 5);
-    FillShop(shop, 35);
-    CHECK_EQ(MaxPurchase(10), 0);
+
+    for (const bool coop : {false, true})
+    {
+        // A match (whatever its rules), or a co-op mission's planning.
+        shop.PlayMatch(MCMatchRule::MechBraking);
+        MultiPlayer()->Played.Features = coop ? MCMatchFeature::Coop : 0;
+
+        for (const bool more : {true, false})
+        {
+            const MCTest::Scope scope(std::format("{}, MoreUnits {}", coop ? "co-op" : "a match", more ? "on" : "off"));
+            GMoreUnits = more ? 1 : 0;
+            CHECK_EQ(MaxUnits(), more ? 200 : 50);
+            CHECK_EQ(UnitWarning(), more ? 160 : 40);
+            CHECK_EQ(MaxPurchase(10), more ? 10 : 5);
+        }
+    }
+
+    shop.PlayMatch(0);
 }
 
 TEST_CASE("game: the shop prices a mech by its profile and keeps its stock")
