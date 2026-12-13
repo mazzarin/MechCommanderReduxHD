@@ -51,6 +51,7 @@
 #include "main/MCMissionGlobals.h"
 #include "main/MCPrefs.h"
 #include "main/MCSystemConfig.h"
+#include "ui/MCMenusStyle.h"
 #include "mission/MCMission.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
@@ -350,6 +351,17 @@ namespace
     {
         // The hash isn't checked here: the tests that check it draw on the software renderer.
         static_cast<void>(DrawnWindow(name));
+    }
+
+    /// <summary>The window's picture saved (with --shots) as <paramref name="name"/> at 640x480 and 1920x1080.</summary>
+    void ShotWide(std::string_view name)
+    {
+        constexpr MCMenusPictures::MCWindowSize Wide{1920, 1080};
+        Shot(name);
+        const std::shared_ptr<MCDisplay> display = MCInput::Display();
+        REQUIRE(display != nullptr);
+        REQUIRE(MCMenusPictures::SetWindowPixels(*display, Wide.Width, Wide.Height));
+        Shot(name);
     }
 
     /// <summary>
@@ -1038,6 +1050,37 @@ TEST_CASE_ISOLATED("game: BRIEFING shows the drop's limit under its map, the tim
     menus.Frame();
     CHECK(screen.DropWeight().empty());
     CHECK_EQ(ElementOf(screen, "drop-weight").GetInnerRML(), std::string("None"));
+}
+
+/// <summary>
+/// The planning bar's CLASSIC button stands on the right, just before RP and the clock (the user's, 13 Dec: "closer to
+/// the rp/time"), MAIN MENU alone before the tabs on the left. A match's and a co-op campaign's bar is the same document.
+/// </summary>
+TEST_CASE_ISOLATED("game: the planning bar's CLASSIC button stands just before RP and the clock")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
+    MCTestGame::RunFrame(FlowFrame);
+    const auto left = [](Rml::Element& element) { return element.GetAbsoluteOffset(Rml::BoxArea::Border).x; };
+    const auto right = [&left](Rml::Element& element)
+    { return left(element) + element.GetBox().GetSize(Rml::BoxArea::Border).x; };
+    Rml::Element& button = ElementOf(screen, MCMenusStyle::ButtonId);
+    Rml::Element& tabs = ElementOf(screen, "tabs");
+    Rml::Element* status = ElementOf(screen, "topbar").QuerySelector(".status");
+    REQUIRE(status != nullptr);
+    // The tabs straight after MAIN MENU; CLASSIC after the tabs, its gap to RP no wider than it.
+    CHECK(right(ElementOf(screen, "mainmenu")) < left(tabs));
+    CHECK(right(tabs) < left(button));
+    const float gap = left(*status) - right(button);
+    CHECK(gap > 0.0f);
+    CHECK(gap < button.GetBox().GetSize(Rml::BoxArea::Border).x);
+    ShotWide("planning_bar");
 }
 
 /// <summary>
