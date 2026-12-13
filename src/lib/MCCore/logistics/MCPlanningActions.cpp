@@ -3,6 +3,7 @@
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopOrders.h"
 #include "logistics/MCCoopSession.h"
+#include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurPilotList.h"
 #include "logistics/MCPurVehicleList.h"
@@ -866,6 +867,20 @@ MCPlanningActions::MCActed<std::optional<MCMechBay::MCTaken>> MCPlanningActions:
                                                                                          const MCLogInventoryItem& item,
                                                                                          uint8_t itemNum)
 {
+    // Port-only (the workspace's SPEC-coop.md, "Between missions"): the copy by its number as a save would give it now, as
+    // the host's, which saves after each order, has it by then (the last order's may not have come back yet).
+    if (Planning().has_value())
+    {
+        const auto copy = std::ranges::find(item.Stats, int32_t{itemNum}, &MCLogInventoryStat::ItemNum);
+
+        if (copy != item.Stats.end())
+        {
+            const std::shared_ptr<MCLogInventoryStat> picked = *copy;
+            MCMissionLogisticsBridge::NumberMechItems(mech);
+            itemNum = static_cast<uint8_t>(picked->ItemNum);
+        }
+    }
+
     if (Guest())
     {
         // The 'Mech and the copy as they are before the pick-up, for the put-down's order.
@@ -912,6 +927,13 @@ MCPlanningActions::MCActed<MCMechBay::MCSpareRow> MCPlanningActions::ToSpares(
 MCPlanningActions::MCActed<void> MCPlanningActions::PutBack(MCLogMech& mech, const MCMechBay::MCTaken& taken)
 {
     MCMechBay::PutBack(mech, taken);
+
+    // (A save made while it was out, another player's order's, numbered the rest without it.)
+    if (Planning().has_value())
+    {
+        MCMissionLogisticsBridge::NumberMechItems(mech);
+    }
+
     TheLift.reset();
     TheLiftHeld = false;
     return {};

@@ -116,6 +116,12 @@ namespace MCMissionLogisticsBridge
     /// </summary>
     int32_t LogisticsStartingFitWriter(std::string_view fileName, bool skipDeployed);
 
+    /// <summary>
+    /// Port-only: gives <paramref name="mech"/>'s copies the item numbers its profile would (<see
+    /// cref="LogisticsMechProfileWriter"/>), in the inventory's order.
+    /// </summary>
+    void NumberMechItems(MCLogMech& mech);
+
     /// <summary>Writes <paramref name="mech"/>'s profile from logistics (<paramref name="writeRequired"/> adds its Required flag).</summary>
     int32_t LogisticsMechProfileWriter(std::string_view fileName, MCLogMech& mech, bool writeRequired);
 

@@ -1100,7 +1100,7 @@ void MCMechBayClassic::DropFromRow(const MCCarry& carry, int x, int y)
 
     if (carry.Taken.has_value())
     {
-        // A copy off the weapon list: to the spares (a damaged one thrown away), else back into the picked 'Mech.
+        // A copy off the weapon list: to the spares (a damaged one thrown away), else back into its 'Mech.
         _Inventory.Blank();
         PlayLogSound(PlacedSound);
 
@@ -1125,8 +1125,7 @@ void MCMechBayClassic::DropFromRow(const MCCarry& carry, int x, int y)
             return;
         }
 
-        const std::shared_ptr<MCLogMech> picked = SelectedMech();
-        MCPlanningActions::PutBack(picked != nullptr ? *picked : *mech, *carry.Taken);
+        MCPlanningActions::PutBack(*mech, *carry.Taken);
         _Inventory.SetUp(MCTab::Components, false, true);
         return;
     }

@@ -565,6 +565,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   nothing there.
 - **Redux HD.** A co-op host who leaves their room can host an ordinary match next. Its players were all put on one team,
   and it could never begin. A player who leaves a co-op room and comes back gets their seat each time, not only once.
+- **Redux HD.** In a co-op campaign a 'Mech's damaged and whole copies of one weapon stay apart. Taking out two quickly
+  could lose the whole one, and a part picked up and let go could put the damage in the other arm on one player's game.
 
 ### Graphics and Text
 

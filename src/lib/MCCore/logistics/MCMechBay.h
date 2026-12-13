@@ -9,6 +9,7 @@
 // MechWarrior boarding and leaving, a unit joining and leaving the force. The sounds, the words and the screens' rows
 // are the caller's.
 
+#include "main/MCInventoryList.h"
 #include "main/MCLogMech.h"
 
 class MCLogVehicle;
@@ -309,6 +310,9 @@ namespace MCMechBay
         uint8_t ItemNum = 0;
         /// <summary>Its damage: a damaged part is thrown away when it goes to the spares.</summary>
         uint8_t Hits = 0;
+        /// <summary>Port-only: its record and, a weapon's that uses it, its ammunition's, as they were in the 'Mech.</summary>
+        MCInventoryList::MCLifted Copy;
+        std::optional<MCInventoryList::MCLifted> Ammo;
     };
 
     /// <summary>
@@ -335,7 +339,10 @@ namespace MCMechBay
     /// </summary>
     MCSpareRow ToSpares(const MCTaken& taken, std::shared_ptr<MCLogInventoryItem>& spare);
 
-    /// <summary>A part taken out goes back into <paramref name="mech"/> as it was (with a weapon's ammunition).</summary>
+    /// <summary>
+    /// A part taken out of <paramref name="mech"/> goes back into it as it was (with a weapon's ammunition), in its old
+    /// place among the copies of its kind.
+    /// </summary>
     void PutBack(MCLogMech& mech, const MCTaken& taken);
 
     /// <summary>

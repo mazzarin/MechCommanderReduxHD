@@ -115,6 +115,27 @@ public:
     /// <returns>0 when the item went; -1 otherwise, also when a copy was removed (the original's result).</returns>
     int32_t RemoveItem(uint8_t masterID, int32_t statID);
 
+    /// <summary>
+    /// Port-only: a copy taken out of the list (<see cref="Lift"/>): its item, its record and its place among the item's
+    /// copies, to go back as it was (<see cref="PutBack"/>).
+    /// </summary>
+    struct MCLifted
+    {
+        std::shared_ptr<MCLogInventoryItem> Item;
+        std::shared_ptr<MCLogInventoryStat> Stat;
+        size_t Place = 0;
+    };
+
+    /// <summary>
+    /// Port-only: takes copy <paramref name="place"/> of component <paramref name="masterID"/> out, the last copy its item
+    /// with it, as <see cref="RemoveItem"/> does, but by its place: the stat ids come round again after 256, so two copies
+    /// can share one. None when there is no such copy.
+    /// </summary>
+    std::optional<MCLifted> Lift(uint8_t masterID, size_t place);
+
+    /// <summary>Port-only: puts <paramref name="lifted"/> back in its place, its item back with it when it went.</summary>
+    void PutBack(const MCLifted& lifted);
+
     /// <summary>The item holding the copy with stat id <paramref name="statID"/>, or null.</summary>
     std::shared_ptr<MCLogInventoryItem> GetItemStatIndex(int32_t statID) const;
 

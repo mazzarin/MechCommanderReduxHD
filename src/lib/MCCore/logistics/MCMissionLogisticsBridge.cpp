@@ -1419,6 +1419,15 @@ namespace MCMissionLogisticsBridge
         return 0;
     }
 
+    void NumberMechItems(MCLogMech& mech)
+    {
+        const auto number = [](uint8_t, MCLogInventoryStat& stat, int32_t itemNum) { stat.ItemNum = itemNum; };
+        int32_t item = 0;
+        WriteInventoryItems(*mech.Inventory, IsOtherForm, item, number);
+        WriteInventoryItems(*mech.Inventory, IsWeaponForm, item, number);
+        WriteInventoryItems(*mech.Inventory, IsAmmoForm, item, number);
+    }
+
     int32_t LogisticsMechProfileWriter(std::string_view fileName, MCLogMech& mech, bool writeRequired)
     {
         MCFitIniFile file;

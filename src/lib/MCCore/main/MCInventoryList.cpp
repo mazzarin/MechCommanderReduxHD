@@ -238,6 +238,41 @@ auto MCInventoryList::RemoveItem(uint8_t masterID, int32_t statID) -> int32_t
     return -1;
 }
 
+auto MCInventoryList::Lift(uint8_t masterID, size_t place) -> std::optional<MCLifted>
+{
+    const auto position = std::ranges::find(Items, masterID, &MCLogInventoryItem::MasterID);
+
+    if (position == Items.end() || place >= (*position)->Stats.size())
+    {
+        return std::nullopt;
+    }
+
+    MCLogInventoryItem& item = **position;
+    MCLifted lifted{.Item = *position, .Stat = item.Stats[place], .Place = place};
+    item.Stats.erase(item.Stats.begin() + static_cast<std::ptrdiff_t>(place));
+
+    if (--item.Count == 0)
+    {
+        Items.erase(position);
+    }
+
+    return lifted;
+}
+
+auto MCInventoryList::PutBack(const MCLifted& lifted) -> void
+{
+    // The list runs from the highest master id down.
+    const auto position = std::ranges::find_if(Items, [&lifted](const std::shared_ptr<MCLogInventoryItem>& item)
+                                               { return item->MasterID <= lifted.Item->MasterID; });
+    const std::shared_ptr<MCLogInventoryItem> item =
+        position != Items.end() && (*position)->MasterID == lifted.Item->MasterID
+            ? *position
+            : *Items.insert(position, lifted.Item);
+    item->Stats.insert(item->Stats.begin() + static_cast<std::ptrdiff_t>(std::min(lifted.Place, item->Stats.size())),
+                       lifted.Stat);
+    ++item->Count;
+}
+
 auto MCInventoryList::GetItemStatIndex(int32_t statID) const -> std::shared_ptr<MCLogInventoryItem>
 {
     for (const std::shared_ptr<MCLogInventoryItem>& item : Items)

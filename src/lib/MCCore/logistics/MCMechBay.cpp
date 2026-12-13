@@ -616,7 +616,6 @@ void MCMechBay::StripUnrepaired(MCLogMech& mech)
             }
 
             const uint8_t masterID = item->MasterID;
-            const uint8_t statID = stat.StatID;
 
             // Original behaviour (OB-081): the loop moves on to the next item before the removal and walks its
             // stats whatever its form.
@@ -634,7 +633,7 @@ void MCMechBay::StripUnrepaired(MCLogMech& mech)
 
             mech.UsedTonnage -= tonnage;
             mech.WeaponTonnage -= tonnage;
-            inventory.RemoveItem(masterID, statID);
+            inventory.Lift(masterID, copy);
 
             // Port fix (OB-081): when the ammunition removed was the item the walk moved on to, the original went on
             // reading it after it was freed; the walk ends there.
@@ -1006,42 +1005,34 @@ std::optional<MCMechBay::MCTaken> MCMechBay::TakeOut(MCLogMech& mech, const MCLo
 {
     const uint8_t masterID = item.MasterID;
     MCInventoryList& inventory = *mech.Inventory;
-    const int32_t index = inventory.GetIndexFromMasterID(masterID);
-    const std::shared_ptr<MCLogInventoryItem> held = inventory.GetItemInfo(index);
+    std::optional<MCInventoryList::MCLifted> copy;
 
-    if (held == nullptr || std::ranges::none_of(held->Stats, [itemNum](const std::shared_ptr<MCLogInventoryStat>& stat)
-                                                { return static_cast<uint32_t>(stat->ItemNum) == itemNum; }))
+    if (const std::shared_ptr<MCLogInventoryItem> held =
+            inventory.GetItemInfo(inventory.GetIndexFromMasterID(masterID));
+        held != nullptr)
+    {
+        const auto numbered = std::ranges::find(held->Stats, int32_t{itemNum}, &MCLogInventoryStat::ItemNum);
+        copy = inventory.Lift(masterID, static_cast<size_t>(numbered - held->Stats.begin()));
+    }
+
+    if (!copy.has_value())
     {
         SDL_Log("MCMechBay: %s holds no copy %u of part %u to take out", mech.FileName.c_str(), itemNum, masterID);
         return std::nullopt;
     }
 
     const float tonnage = FittedTons(masterID);
+    mech.UsedTonnage -= tonnage;
+    mech.WeaponTonnage -= tonnage;
+    MCTaken taken{.MasterID = masterID, .ItemNum = itemNum, .Hits = copy->Stat->Hits, .Copy = *std::move(copy)};
 
     if (UsesAmmo(masterID))
     {
-        inventory.RemoveItem(MasterComponentList[masterID].AmmoMasterId, -1);
+        taken.Ammo = inventory.Lift(MasterComponentList[masterID].AmmoMasterId, 0);
     }
 
-    // The item's place found again: the ammunition's removal can move it.
-    const std::shared_ptr<MCLogInventoryItem> taken = inventory.GetItemInfo(inventory.GetIndexFromMasterID(masterID));
-    mech.UsedTonnage -= tonnage;
-    mech.WeaponTonnage -= tonnage;
-
-    for (const std::shared_ptr<MCLogInventoryStat>& stat : taken->Stats)
-    {
-        if (static_cast<uint32_t>(stat->ItemNum) != itemNum)
-        {
-            continue;
-        }
-
-        const MCTaken out{.MasterID = masterID, .ItemNum = itemNum, .Hits = stat->Hits};
-        inventory.RemoveItem(masterID, stat->StatID);
-        mech.CalcBR();
-        return out;
-    }
-
-    return std::nullopt;
+    mech.CalcBR();
+    return taken;
 }
 
 MCMechBay::MCSpareRow MCMechBay::ToSpares(const MCTaken& taken, std::shared_ptr<MCLogInventoryItem>& spare)
@@ -1071,19 +1062,18 @@ MCMechBay::MCSpareRow MCMechBay::ToSpares(const MCTaken& taken, std::shared_ptr<
 
 void MCMechBay::PutBack(MCLogMech& mech, const MCTaken& taken)
 {
-    MCInventoryList& inventory = *mech.Inventory;
-    inventory.AddItem(taken.MasterID, inventory.CreateStat(taken.ItemNum, taken.Hits, 0, 1, 0xff), false);
-    float tonnage = MasterComponentList[taken.MasterID].Tonnage;
+    // Port-only: 1998 made the copy anew and added it as a part bought, behind the first of its kind or in front of it:
+    // a drag let go of left a hit weapon in another's place, and in the other arm of the mission.
+    mech.Inventory->PutBack(taken.Copy);
 
-    if (UsesAmmo(taken.MasterID))
+    if (taken.Ammo.has_value())
     {
-        const uint8_t ammo = MasterComponentList[taken.MasterID].AmmoMasterId;
-        inventory.AddItem(ammo, inventory.CreateStat(inventory.NextStatID, 0, 0, -1, 0xff), false);
-        tonnage = MasterComponentList[ammo].Tonnage + tonnage;
+        mech.Inventory->PutBack(*taken.Ammo);
     }
 
-    mech.UsedTonnage = tonnage + mech.UsedTonnage;
-    mech.WeaponTonnage = tonnage + mech.WeaponTonnage;
+    const float tonnage = FittedTons(taken.MasterID);
+    mech.UsedTonnage += tonnage;
+    mech.WeaponTonnage += tonnage;
     mech.CalcBR();
 }
 

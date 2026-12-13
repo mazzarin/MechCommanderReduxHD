@@ -2714,6 +2714,72 @@ TEST_CASE_ISOLATED("game: co-op 'Mech bay: a part taken out through an order goe
 }
 
 /// <summary>
+/// Port-only: of two copies of a weapon with the same id (a copy's id is one of 256, given round again), the one picked is
+/// taken out, and the hit one alone is stripped (red before: the first with the id went).
+/// </summary>
+TEST_CASE_ISOLATED("game: a 'Mech's hit copy of a weapon is the one taken out or stripped, its id another's too")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const StartedCampaign started;
+    MCLogMech& mech = FirstForceMech(*GlobalLog());
+    MCInventoryList& inventory = *mech.Inventory;
+
+    for (std::vector<MCMechBay::MCFittedCopy> copies = MCMechBay::FittedCopies(mech); !copies.empty();
+         copies = MCMechBay::FittedCopies(mech))
+    {
+        const MCMechBay::MCFittedCopy& copy = copies.front();
+        REQUIRE(MCMechBay::TakeOut(mech, *copy.Item, static_cast<uint8_t>(copy.Copy->ItemNum)).has_value());
+    }
+
+    const auto energy = std::ranges::find(MasterComponentList, MCComponentForm::WeaponEnergy, &MCMasterComponent::Form);
+    REQUIRE(energy != MasterComponentList.end());
+    const auto weapon = static_cast<uint8_t>(energy - MasterComponentList.begin());
+
+    // Two copies, their ids a whole round apart, the second hit.
+    const auto giveTwins = [&]
+    {
+        while (MCMechBay::FittedCopies(mech).size() < 2)
+        {
+            inventory.NextStatID = 0;
+            inventory.AddItem(weapon, inventory.CreateStat(0, 0, 1, 1, 0xff), false);
+        }
+
+        const std::vector<MCMechBay::MCFittedCopy> twins = MCMechBay::FittedCopies(mech);
+        REQUIRE_EQ(twins[0].Copy->StatID, twins[1].Copy->StatID);
+
+        for (size_t copy = 0; copy < twins.size(); copy++)
+        {
+            twins[copy].Copy->ItemNum = static_cast<int32_t>(copy);
+            twins[copy].Copy->Hits = copy == 0 ? 0 : WeaponHits;
+        }
+
+        return twins;
+    };
+
+    const auto checkWholeLeft = [&]
+    {
+        const std::vector<MCMechBay::MCFittedCopy> left = MCMechBay::FittedCopies(mech);
+        REQUIRE_EQ(left.size(), size_t{1});
+        CHECK_EQ(left.front().Copy->Hits, uint8_t{0});
+    };
+
+    const std::vector<MCMechBay::MCFittedCopy> twins = giveTwins();
+    const std::optional<MCMechBay::MCTaken> taken =
+        MCMechBay::TakeOut(mech, *twins[1].Item, static_cast<uint8_t>(twins[1].Copy->ItemNum));
+    REQUIRE(taken.has_value());
+    CHECK_EQ(taken->Hits, WeaponHits);
+    checkWholeLeft();
+
+    giveTwins();
+    MCMechBay::StripUnrepaired(mech);
+    checkWholeLeft();
+}
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a MechWarrior moved from one force 'Mech into
 /// another through an order, in one step, does what the screen's move does (out of the first, the second's MechWarrior
 /// to the spares, aboard the second). Onto the same 'Mech, or from one carrying none, it's refused; 'Mechs not as named

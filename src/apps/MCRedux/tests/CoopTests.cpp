@@ -1882,6 +1882,7 @@ namespace
     constexpr std::string_view CoopLoadPort = "29055";
     constexpr std::string_view CoopClassicLoadPort = "29292";
     constexpr std::string_view CoopClassicRepairsPort = "29651";
+    constexpr std::string_view CoopTwinsPort = "29655";
     constexpr std::string_view CoopScriptedPort = "29056";
     constexpr std::string_view CoopLossyPort = "29057";
     constexpr std::string_view CoopSeatsPort = "29058";
@@ -2433,15 +2434,17 @@ namespace
         GuestLeaves,
         /// <summary>Port-only (co-op in CLASSIC): both games' repairs on CLASSIC's 'MECH BAY, by its mouse.</summary>
         ClassicRepairs,
+        /// <summary>Port-only: 'Mechs with several copies of one weapon, some hit, taken out and put back before 1-1.</summary>
+        Twins,
     };
 
-    constexpr std::array<std::string_view, 29> CoopPlayNames{
-        "load",         "scripted",     "lossy",           "seats",          "orders",
-        "newer",        "fielded",      "campaign",        "host-drop",      "resend",
-        "destruction",  "revive",       "difficulty",      "screens",        "screens-switched",
-        "big-save",     "beside",       "digest-hit",      "pilots",         "together",
-        "classic-load", "save-blocked", "profile-blocked", "save-unread",    "seat-sync",
-        "apart",        "last-mission", "guest-leaves",    "classic-repairs"};
+    constexpr std::array<std::string_view, 30> CoopPlayNames{
+        "load",         "scripted",     "lossy",           "seats",           "orders",
+        "newer",        "fielded",      "campaign",        "host-drop",       "resend",
+        "destruction",  "revive",       "difficulty",      "screens",         "screens-switched",
+        "big-save",     "beside",       "digest-hit",      "pilots",          "together",
+        "classic-load", "save-blocked", "profile-blocked", "save-unread",     "seat-sync",
+        "apart",        "last-mission", "guest-leaves",    "classic-repairs", "twins"};
 
     /// <summary>Whether the guest of <paramref name="play"/> brings a copy of the host's campaign played on apart.</summary>
     bool BringsOwnCopy(MCCoopPlay play)
@@ -2695,6 +2698,119 @@ namespace
                logistics.AssignedWarriorList->GetWarriorInfo(logistics.ForceMechList->Mechs.front()->PilotIndex,
                                                              pilot) == 0 &&
                pilot->Skills[PilotingSkill] == FieldedPiloting && pilot->Skills[GunnerySkill] == FieldedGunnery;
+    }
+
+    /// <summary>
+    /// The twins test's: the hits each copy of one weapon has on a seat's first 'Mech (its only weapon), in their order;
+    /// and once the guest's player has taken out the first two.
+    /// </summary>
+    constexpr std::array<uint8_t, 4> TwinHits = {0, 3, 0, 4};
+    const std::vector<uint8_t> TwinHitsLeft = {0, 4};
+
+    /// <summary>The weapon with no ammunition that weighs the least.</summary>
+    uint8_t LightestEnergyWeapon()
+    {
+        std::optional<uint8_t> lightest;
+
+        for (size_t id = 0; id < MasterComponentList.size(); id++)
+        {
+            if (const auto part = static_cast<uint8_t>(id);
+                MasterComponentList[id].Form == MCComponentForm::WeaponEnergy &&
+                (!lightest.has_value() || MCMechBay::FittedTons(part) < MCMechBay::FittedTons(*lightest)))
+            {
+                lightest = part;
+            }
+        }
+
+        REQUIRE(lightest.has_value());
+        return *lightest;
+    }
+
+    /// <summary>GlobalLog()'s force's first 'Mech's copies of its one weapon, as its payload lists them.</summary>
+    std::vector<MCMechBay::MCFittedCopy> TwinsOf(const MCLogistics& logistics)
+    {
+        if (logistics.ForceMechList->Mechs.empty())
+        {
+            return {};
+        }
+
+        std::vector<MCMechBay::MCFittedCopy> copies = MCMechBay::FittedCopies(*logistics.ForceMechList->Mechs.front());
+        std::erase_if(copies, [weapon = LightestEnergyWeapon()](const MCMechBay::MCFittedCopy& copy)
+                      { return copy.Item->MasterID != weapon; });
+        return copies;
+    }
+
+    /// <summary>The hits each of <see cref="TwinsOf"/>'s copies has.</summary>
+    std::vector<uint8_t> HitsOfTwins()
+    {
+        std::vector<uint8_t> hits;
+        std::ranges::transform(TwinsOf(*GlobalLog()), std::back_inserter(hits),
+                               [](const MCMechBay::MCFittedCopy& copy) { return copy.Copy->Hits; });
+        return hits;
+    }
+
+    /// <summary>
+    /// The host: seat <paramref name="seat"/>'s first 'Mech armed with <see cref="TwinHits"/>' copies of one weapon
+    /// alone, on the seat (this game's own in its planning, another's put in), and the seat's state sent.
+    /// </summary>
+    void GiveSeatTwins(MCCoopSession& session, size_t seat)
+    {
+        {
+            std::optional<MCCoopSeatInUse> inUse;
+
+            if (session.OwnSeatIn != seat)
+            {
+                inUse.emplace(session.Campaign.Seats[seat].Company);
+            }
+
+            REQUIRE(!GlobalLog()->ForceMechList->Mechs.empty());
+            MCLogMech& mech = *GlobalLog()->ForceMechList->Mechs.front();
+
+            for (std::vector<MCMechBay::MCFittedCopy> copies = MCMechBay::FittedCopies(mech); !copies.empty();
+                 copies = MCMechBay::FittedCopies(mech))
+            {
+                const MCMechBay::MCFittedCopy& copy = copies.front();
+                REQUIRE(MCMechBay::TakeOut(mech, *copy.Item, static_cast<uint8_t>(copy.Copy->ItemNum)).has_value());
+            }
+
+            for (size_t copy = 0; copy < TwinHits.size(); copy++)
+            {
+                REQUIRE(MCMechBay::Fit(mech, LightestEnergyWeapon()));
+            }
+
+            const std::vector<MCMechBay::MCFittedCopy> twins = TwinsOf(*GlobalLog());
+            REQUIRE_EQ(twins.size(), TwinHits.size());
+
+            for (size_t copy = 0; copy < twins.size(); copy++)
+            {
+                twins[copy].Copy->Hits = TwinHits[copy];
+            }
+        }
+
+        session.SeatChanged(seat);
+    }
+
+    /// <summary>
+    /// This game's first 'Mech's copy <paramref name="copy"/> of its one weapon picked up, and put down again: among the
+    /// spares (<paramref name="toSpares"/>), else back in the 'Mech, as a drag let go of off the spares.
+    /// </summary>
+    void PickUpTwin(size_t copy, bool toSpares)
+    {
+        MCLogMech& mech = *GlobalLog()->ForceMechList->Mechs.front();
+        const std::vector<MCMechBay::MCFittedCopy> twins = TwinsOf(*GlobalLog());
+        REQUIRE(copy < twins.size());
+        const auto taken =
+            MCPlanningActions::TakeOut(mech, *twins[copy].Item, static_cast<uint8_t>(twins[copy].Copy->ItemNum));
+        REQUIRE((taken.has_value() && taken->has_value()));
+
+        if (!toSpares)
+        {
+            REQUIRE(MCPlanningActions::PutBack(mech, **taken).has_value());
+            return;
+        }
+
+        std::shared_ptr<MCLogInventoryItem> spare;
+        static_cast<void>(MCPlanningActions::ToSpares(**taken, spare));
     }
 
     /// <summary>The armour mission unit <paramref name="mover"/> has left, all its locations'.</summary>
@@ -6952,6 +7068,37 @@ namespace
             MCTwoGames::PlayTo("the host's change of this seat", OwnFirstMechChanged);
         }
 
+        // The twins test: this player takes out its 'Mech's first two copies of the weapon one right after the other (a
+        // whole one, then the hit one behind it), then picks another up and lets it go back into the 'Mech.
+        if (play == MCCoopPlay::Twins)
+        {
+            MCTwoGames::PlayTo("the host's change of this seat",
+                               [] { return HitsOfTwins().size() == TwinHits.size(); });
+            PickUpTwin(0, true);
+            PickUpTwin(0, true);
+            CHECK_EQ(HitsOfTwins(), TwinHitsLeft);
+            // The whole one's spare fitted again, and that copy taken out as it lands in front of them.
+            const std::shared_ptr<MCLogInventoryItem> spare = SparePart(LightestEnergyWeapon());
+            REQUIRE((spare != nullptr && spare->Count > 0));
+            --spare->Count;
+            REQUIRE(
+                MCPlanningActions::Fit(*GlobalLog()->ForceMechList->Mechs.front(), spare->MasterID).value_or(false));
+            PickUpTwin(0, true);
+            CHECK_EQ(HitsOfTwins(), TwinHitsLeft);
+            // (Each state on the way has the orders still out done again on it.)
+            bool asLeft = true;
+            MCTwoGames::PlayTo("the host's answers",
+                               [&asLeft]
+                               {
+                                   asLeft = asLeft && HitsOfTwins() == TwinHitsLeft;
+                                   return !MCPlanningActions::Waiting();
+                               });
+            CHECK(asLeft);
+            CHECK_EQ(HitsOfTwins(), TwinHitsLeft);
+            PickUpTwin(0, false);
+            CHECK_EQ(HitsOfTwins(), TwinHitsLeft);
+        }
+
         // The pilots test: this seat's MechWarriors as the host gave them their campaign state (the host's own seat's
         // given first, so ahead of this seat's).
         if (play == MCCoopPlay::Pilots)
@@ -6970,7 +7117,7 @@ namespace
             CheckCoopLoaded();
         }
 
-        if (play == MCCoopPlay::Fielded)
+        if (play == MCCoopPlay::Fielded || play == MCCoopPlay::Twins)
         {
             MCTwoGames::Say(folder / CoopGuestStartFile, StartFileSeen());
             MCTwoGames::Say(folder / CoopGuestFieldedFile, FieldedSeen());
@@ -7002,7 +7149,7 @@ namespace
             return;
         }
 
-        if (play == MCCoopPlay::Load || play == MCCoopPlay::ClassicLoad)
+        if (play == MCCoopPlay::Load || play == MCCoopPlay::ClassicLoad || play == MCCoopPlay::Twins)
         {
             return;
         }
@@ -7063,6 +7210,18 @@ namespace
     }
 
     /// <summary>
+    /// The host's check that the guest's game, its mission loaded, wrote the start file and the profiles this one did
+    /// (each 'Mech's weapons and their hits by location among them), but for each unit's ControlType (in
+    /// <paramref name="folder"/>, as it said them).
+    /// </summary>
+    void CheckSameStart(const std::filesystem::path& folder)
+    {
+        std::ifstream theirs(folder / CoopGuestStartFile);
+        const std::string start = StartFileSeen();
+        CHECK_EQ(std::string(std::istreambuf_iterator<char>(theirs), {}), start);
+    }
+
+    /// <summary>
     /// The host's checks of the fielded test, the mission loaded on both games: every unit of single player's starting
     /// lance fielded from its seat; each seat's changed 'Mech (<paramref name="changed"/>: by seat, its armour left) in
     /// the mission with its MechWarrior's changed skills and its armour as cut; and the guest's game the same: its
@@ -7105,9 +7264,7 @@ namespace
         MCTwoGames::PlayTo("the guest's fielded units", [&theirsFile] { return std::filesystem::exists(theirsFile); });
         std::ifstream theirs(theirsFile);
         CHECK_EQ(std::string(std::istreambuf_iterator<char>(theirs), {}), ours);
-        std::ifstream theirStart(folder / CoopGuestStartFile);
-        const std::string start = StartFileSeen();
-        CHECK_EQ(std::string(std::istreambuf_iterator<char>(theirStart), {}), start);
+        CheckSameStart(folder);
     }
 
     /// <summary>
@@ -7514,6 +7671,16 @@ namespace
             changed[1] = ChangeSeatsFirstMech(session, 1);
         }
 
+        // The twins test: the host's and the guest's first 'Mech with several copies of one weapon, some of them hit; this
+        // player picks one up and lets it go back into the 'Mech.
+        if (play == MCCoopPlay::Twins)
+        {
+            GiveSeatTwins(session, 0);
+            GiveSeatTwins(session, 1);
+            PickUpTwin(0, false);
+            CHECK_EQ(HitsOfTwins(), std::vector<uint8_t>(TwinHits.begin(), TwinHits.end()));
+        }
+
         // The pilots test: every seat's MechWarriors given their campaign state here, on its seat, this game's own first.
         if (play == MCCoopPlay::Pilots)
         {
@@ -7572,6 +7739,13 @@ namespace
         if (play == MCCoopPlay::Fielded)
         {
             CheckFielded(folder.Path(), changed);
+            CHECK(ann.Passed());
+            return;
+        }
+
+        if (play == MCCoopPlay::Twins)
+        {
+            CheckSameStart(folder.Path());
             CHECK(ann.Passed());
             return;
         }
@@ -7942,6 +8116,18 @@ TEST_CASE_ISOLATED("game: co-op campaign: a save of more pieces than a guest may
 TEST_CASE_ISOLATED("game: co-op campaign: each seat's units are fielded as its seat holds them, the same on both games")
 {
     PlayCoop(CoopFieldedPort, MCCoopPlay::Fielded);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): each seat's first 'Mech carries several copies
+/// of one weapon, some hit. The guest's player takes two of them out one right after the other: the ones picked go, each
+/// the host's too, though the host's save between them numbers the rest again. Each player then picks one up and lets it
+/// go back into the 'Mech: the copies keep their order. Both games start 1-1 from the same files, each weapon's hits in
+/// the same location (red before: the second went for the sound copy behind it, and one let go went in another order).
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op campaign: a 'Mech's hit and whole copies of one weapon stay apart on both games")
+{
+    PlayCoop(CoopTwinsPort, MCCoopPlay::Twins);
 }
 
 /// <summary>

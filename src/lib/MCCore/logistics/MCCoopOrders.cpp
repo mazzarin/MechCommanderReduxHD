@@ -2,6 +2,7 @@
 #include "logistics/MCCoopOrders.h"
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCMechBay.h"
+#include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurPilotList.h"
 #include "logistics/MCPurVehicleList.h"
@@ -602,7 +603,9 @@ namespace
             return mech.error();
         }
 
-        // A copy the 'Mech's payload lists (its weapons and equipment, by item number as the screen holds it).
+        // A copy the 'Mech's payload lists (its weapons and equipment), by its item number as a save gives it now
+        // (MCPlanningActions::TakeOut).
+        MCMissionLogisticsBridge::NumberMechItems(**mech);
         const std::vector<MCMechBay::MCFittedCopy> copies = MCMechBay::FittedCopies(**mech);
         const auto copy = std::ranges::find_if(copies,
                                                [&order](const MCMechBay::MCFittedCopy& fitted)
