@@ -56,13 +56,13 @@ TEST_CASE_ISOLATED("game: the tactical map's video window matches the pre-render
     };
 
     // (Recorded again for OB-182: the map's objective numbers at the font's double scale under the hover tag.)
-    CHECK_EQ(settle("idle"), 0x398f6783u);
+    CHECK_EQ(settle("idle"), 0x9c359005u);
     map->VideoWindow->SetStar(pilot);
-    CHECK_EQ(settle("speaking"), 0xfc06f843u);
+    CHECK_EQ(settle("speaking"), 0x9a39d7bdu);
     map->VideoWindow->SetStar(nullptr);
-    CHECK_EQ(settle("done"), 0xb56d5830u);
+    CHECK_EQ(settle("done"), 0xdf33ba62u);
     MCTestGame::OnPresent = nullptr;
-    CHECK_EQ(presents, 0xb3d8f182u);
+    CHECK_EQ(presents, 0xc94b44aau);
 }
 
 namespace
