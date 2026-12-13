@@ -56,6 +56,21 @@ bool MCComponentBanned(int32_t masterId, uint32_t rules);
 uint32_t MCPlayedWeaponBans();
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Match options"): while one lives, the match bans no weapon
+/// (MCPlayedWeaponBans is none). A co-op campaign's companies are read under one (MCCoopCampaign's loads): a room still
+/// plays its host's match options while the campaign is being chosen, and a campaign's weapons are never a match's to
+/// take off. Scopes nest.
+/// </summary>
+class MCWeaponBansLifted
+{
+public:
+    MCWeaponBansLifted();
+    ~MCWeaponBansLifted();
+    MCWeaponBansLifted(const MCWeaponBansLifted&) = delete;
+    MCWeaponBansLifted& operator=(const MCWeaponBansLifted&) = delete;
+};
+
+/// <summary>
 /// Port: takes every copy of a component banned by <paramref name="rules"/> (MCComponentBanned) out of
 /// <paramref name="inventory"/> (a profile's critical slots are rebuilt from it as it is written).
 /// </summary>

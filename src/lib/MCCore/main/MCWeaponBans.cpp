@@ -9,6 +9,9 @@
 
 namespace
 {
+    /// <summary>How many MCWeaponBansLifted live.</summary>
+    int32_t BansLifted = 0;
+
     /// <summary>The master component's missile types (MCMasterComponent::MissileType).</summary>
     constexpr uint8_t SrmMissiles = 1;
     constexpr uint8_t LrmMissiles = 2;
@@ -181,7 +184,17 @@ bool MCComponentBanned(int32_t masterId, uint32_t rules)
 uint32_t MCPlayedWeaponBans()
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-    return game != nullptr ? game->Played.Rules.value_or(0) & MCMatchRule::WeaponBans : 0;
+    return game != nullptr && BansLifted == 0 ? game->Played.Rules.value_or(0) & MCMatchRule::WeaponBans : 0;
+}
+
+MCWeaponBansLifted::MCWeaponBansLifted()
+{
+    BansLifted++;
+}
+
+MCWeaponBansLifted::~MCWeaponBansLifted()
+{
+    BansLifted--;
 }
 
 int32_t MCRemoveBanned(MCInventoryList& inventory, uint32_t rules)

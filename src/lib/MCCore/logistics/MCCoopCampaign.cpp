@@ -21,6 +21,7 @@
 #include "main/MCLogVehicle.h"
 #include "main/MCLogVehicleList.h"
 #include "main/MCLogWarriorList.h"
+#include "main/MCWeaponBans.h"
 #include "network/MCCoopSeatMessages.h"
 #include "platform/MCFileSystem.h"
 #include "update/MCUpdateDisk.h"
@@ -318,6 +319,8 @@ namespace
                         std::span<const uint8_t> image = {})
     {
         const MCCoopSeatInUse inUse(company, logistics);
+        // Port-only (the 0.8.6 trial's review): every weapon the seat has, whatever the room's host bans in a match.
+        const MCWeaponBansLifted bansLifted;
         Solo = false;
         return logistics.LoadCampaign(name, extension, false, loadForce, MCLogistics::MCCampaignLoad::CoopSeat, results,
                                       image);

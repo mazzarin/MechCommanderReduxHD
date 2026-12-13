@@ -152,6 +152,7 @@ namespace
     constexpr std::string_view ClassicHandsPort = "29658";
     constexpr std::string_view StoredWeaponsPort = "29659";
     constexpr std::string_view MatchPicksPort = "29660";
+    constexpr std::string_view BannedWeaponsPort = "29663";
     constexpr std::string_view MatchAfterPort = "29653";
     constexpr std::string_view MatchAfterName = "Saturday match";
     constexpr int32_t MatchAfterPlayers = 6;
@@ -4006,6 +4007,115 @@ TEST_CASE_ISOLATED("game: a co-op mission plays none of the host's match options
     CHECK_EQ(match.Rules.value_or(0) & Picked, Picked);
     game.RoomNeeds = coopNeeds;
     game.UpdateMatchOptions();
+}
+
+namespace
+{
+    /// <summary>The weapons (copies of a weapon family's component: MCWeaponFamilyOf) <paramref name="company"/> has.</summary>
+    size_t WeaponsIn(const MCCoopCompany& company)
+    {
+        size_t weapons = 0;
+        const auto count = [&weapons](const MCInventoryList& inventory)
+        {
+            for (const std::shared_ptr<MCLogInventoryItem>& item : inventory.Items)
+            {
+                if (MCWeaponFamilyOf(MasterComponentList[item->MasterID]) != 0)
+                {
+                    weapons += item->Stats.size();
+                }
+            }
+        };
+
+        for (const MCLogMechList* list : {company.MechList.get(), company.ForceMechList.get()})
+        {
+            for (const std::shared_ptr<MCLogMech>& mech : list->Mechs)
+            {
+                count(*mech->Inventory);
+            }
+        }
+
+        for (const MCLogVehicleList* list : {company.VehicleList.get(), company.ForceVehicleList.get()})
+        {
+            for (const std::shared_ptr<MCLogVehicle>& vehicle : list->Vehicles)
+            {
+                count(*vehicle->Inventory);
+            }
+        }
+
+        count(*company.ComponentInventory);
+        return weapons;
+    }
+
+    /// <summary>The weapons every company of <paramref name="campaign"/> has, seats' and openings', in order.</summary>
+    std::vector<size_t> WeaponsIn(const MCCoopCampaign& campaign)
+    {
+        std::vector<size_t> weapons;
+
+        for (const MCCoopSeat& seat : campaign.Seats)
+        {
+            weapons.push_back(WeaponsIn(seat.Company));
+        }
+
+        for (const MCCoopCompany& opening : campaign.Openings)
+        {
+            weapons.push_back(WeaponsIn(opening));
+        }
+
+        return weapons;
+    }
+
+    /// <summary>The weapons every company of the co-op campaign whose save is <paramref name="save"/> has.</summary>
+    std::vector<size_t> WeaponsIn(std::span<const uint8_t> save)
+    {
+        const std::expected<MCCoopCampaign, std::string> campaign = MCCoopCampaign::FromImage(save);
+        REQUIRE(campaign.has_value());
+        return WeaponsIn(*campaign);
+    }
+}
+
+/// <summary>
+/// Port-only (the 0.8.6 trial's review; the workspace's SPEC-coop.md, "Match options"): a kept co-op campaign hosted
+/// from a room whose host bans weapons in MATCH OPTIONS keeps every weapon its companies have, in the campaign and in
+/// the host's copy, and the bans stay the host's for its next match. Red before: the load took the banned weapons off
+/// every company before the room knew it was co-op, and the host's copy was saved without them.
+/// </summary>
+TEST_CASE_ISOLATED("game: a kept co-op campaign hosted keeps the weapons the host's match options ban")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::string kept = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, TwoSeats, RoomMission);
+    const std::vector<size_t> weapons = WeaponsIn(KeptBytes(kept));
+    REQUIRE_EQ(weapons.size(), MCCoopCampaign::MostSeats);
+    REQUIRE(std::ranges::all_of(weapons, [](size_t count) { return count > 0; }));
+
+    // The host's room bans every weapon before the campaign is chosen: the room's options and the host's own, as MATCH
+    // OPTIONS' rows change them (the next map's start at its own).
+    MCTestGuest::OpenLan();
+    MCTestGuest::HostFromLan(std::format(HostAddressFormat, BannedWeaponsPort), HostName, RoomGameName, RoomPlayers);
+    REQUIRE(SettleUntil(MCTestGuest::InRoom));
+    MCMultiPlayer& game = *MultiPlayer();
+    game.MatchOptions.Rules = game.MatchOptions.Rules.value_or(0) | MCMatchRule::WeaponBans;
+    game.OwnOptions.Rules = game.OwnOptions.Rules.value_or(0) | MCMatchRule::WeaponBans;
+    game.UpdateMatchOptions();
+    REQUIRE_EQ(MCPlayedWeaponBans(), MCMatchRule::WeaponBans);
+    REQUIRE(MCCoopSession::HostInRoom(MCSaves::StartFileOf(MCSaves::MCCampaign::Original), kept));
+    Settle();
+    REQUIRE(MCCoopIds::Played());
+    CHECK_EQ(WeaponsIn(Session().Campaign), weapons);
+    CHECK_EQ(WeaponsIn(KeptBytes(kept)), weapons);
+
+    // The bans stay the host's: a match's room after it bans them again.
+    CHECK_EQ(game.OwnOptions.Rules.value_or(0) & MCMatchRule::WeaponBans, MCMatchRule::WeaponBans);
+    const MCMatchNeeds coopNeeds = game.RoomNeeds;
+    game.RoomNeeds = {};
+    CHECK_EQ(game.PlayedOptions().Rules.value_or(0) & MCMatchRule::WeaponBans, MCMatchRule::WeaponBans);
+    game.RoomNeeds = coopNeeds;
 }
 
 /// <summary>

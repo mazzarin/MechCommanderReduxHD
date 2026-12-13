@@ -591,6 +591,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   from its save: on a guest's game, after a restart, or when another player takes over the room.
 - **Redux HD.** A co-op room shows all three seats from the start. Before, it showed two and added the third once a
   second player sat down.
+- **Redux HD.** A saved co-op campaign keeps all its weapons when hosted from a room whose MATCH OPTIONS ban some.
+  Before, the banned weapons were taken off every player's 'Mechs and vehicles as the campaign loaded, and the save
+  kept them off. The bans stay the host's for their next match.
 
 ### Graphics and Text
 
