@@ -11,6 +11,7 @@
 #include "logistics/MCInternetMenu.h"
 #include "logistics/MCLogChat.h"
 #include "logistics/MCChatView.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCMenuDialog.h"
 #include "main/MCGameStrings.h"
 #include "main/MCLogistics.h"
@@ -524,12 +525,15 @@ namespace
 
     /// <summary>
     /// The guest's wait for its host's room is over without it (ShowJoinFailed's <paramref name="text"/>). Port-only
-    /// (SPEC-memory.md's "Between missions"): no match plays next, so a rematch's held art is let go of.
+    /// (SPEC-memory.md's "Between missions"): no match plays next, so a rematch's held art is let go of. Port-only (the
+    /// 0.8.6 trial's review; the workspace's SPEC-coop.md, "Leaving"): a co-op campaign kept for the room goes with it,
+    /// as from a room left for the games: the next game joined is never taken for the campaign's room.
     /// </summary>
     void GiveUpHostWait(std::string_view text)
     {
         EndHostWait();
         MCHdArt::LetGoHold();
+        MCCoopSession::LetGo();
         ShowJoinFailed(text);
     }
 

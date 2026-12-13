@@ -3,6 +3,7 @@
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCCoopSession.h"
 #include "main/MCUpdater.h"
 #include "network/MCCoopListing.h"
 #include "network/MCInternetGame.h"
@@ -619,8 +620,10 @@ bool MCGameJoin::Begin(MCAsk ask)
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md): a new game plays what its host says, nothing of the last room's
     // (a co-op mission's kind among it): none until its match options come. A host that never sends them (1998's, base
-    // Redux's) leaves every mission its own.
+    // Redux's) leaves every mission its own. Port-only (the 0.8.6 trial's review): nor does it hold a co-op campaign of
+    // a room before (its seats and save, which a room left to this game would be taken over by).
     multiPlayer->Played = {};
+    MCCoopSession::LetGo();
 
     if (_Ask->Where == MCGamesWhere::Lan)
     {

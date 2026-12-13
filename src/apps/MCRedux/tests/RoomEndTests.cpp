@@ -11,9 +11,11 @@
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
 #include "lib/MCFile.h"
+#include "lib/MCRandomId.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCGamesScreen.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuDialog.h"
@@ -896,6 +898,66 @@ TEST_CASE_ISOLATED("game: a LAN guest whose host has a rematch joins its room ag
     // Its OK, which the waiting message had hidden, closes it with a click.
     PressDialogOk();
     CHECK(DialogText().empty());
+}
+
+/// <summary>
+/// Port-only (the 0.8.6 trial's review; the workspace's SPEC-coop.md, "Leaving"): a co-op guest whose host's NEXT MISSION
+/// room never comes back lets the campaign go once its wait is over, and a game joining another from the games list
+/// holds no campaign of a room before: an ordinary match left to it is that match (red before: the campaign stayed, and
+/// the match's room, its host gone, was taken for the campaign's and left).
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest whose rejoin fails holds no campaign in the next game it joins")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "28994";
+    constexpr std::string_view OtherPort = "28996";
+    constexpr std::string_view HostKey = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    auto bob = std::make_unique<Host>();
+    REQUIRE(bob->Open(Port, "BOB", "BOB'S GAME"));
+    JoinFromLan(Port, "ANN");
+
+    // BOB's room plays a co-op campaign, this game seated in it.
+    const MCCoopSeatTable table{
+        .CampaignId = MCRandomId(),
+        .Nonce = MCRandomId(),
+        .HostKey = std::string(HostKey),
+        .Rows = {{.Name = "BOB", .Player = 1, .Present = true},
+                 {.Name = "ANN", .Player = MultiPlayer()->SessionManager->MyPlayerID, .Present = true}}};
+    MCCoopSession::TakeSeatTable(table);
+    REQUIRE(MCCoopSession::SeatTold());
+
+    // BOB's NEXT MISSION: the campaign kept for the room hosted again, which never comes back.
+    ManualClock clock;
+    bob->Lock();
+    bob->SendRoomEnds(MultiPlayer()->SessionManager->MyPlayerID, std::to_underlying(MCRoomEnd::MCHow::Rematch));
+    REQUIRE(SettleUntil([] { return !InSession(); }));
+    CHECK(MCCoopSession::RoomTold());
+    bob->Close();
+    bob.reset();
+    Settle();
+    clock.Advance(MCLobbyUpdate::RejoinWait);
+    REQUIRE(SettleUntil([] { return DialogText() == "Couldn't join the room again: it has closed."; }));
+    CHECK(!MCCoopSession::Current().has_value());
+    PressDialogOk();
+
+    // A campaign held all the same: joining CARL's match from the LAN games lets it go, and CARL's room, left to this
+    // game, is CARL's match.
+    MCCoopSession::TakeSeatTable(table);
+    REQUIRE(MCCoopSession::RoomTold());
+    Host carl;
+    REQUIRE(carl.Open(OtherPort, "CARL", "CARL'S GAME"));
+    JoinFromLan(OtherPort, "ANN");
+    CHECK(!MCCoopSession::Current().has_value());
+    MultiPlayer()->IsHost = 1;
+    GlobalLog()->Room.TakeOverRoom("CARL");
+    CHECK(!GlobalLog()->Room.CoopEnds.has_value());
+    CHECK(!MCCoopSession::Current().has_value());
 }
 
 /// <summary>
