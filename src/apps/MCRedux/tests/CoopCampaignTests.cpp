@@ -1772,6 +1772,40 @@ TEST_CASE("co-op: the seat, seat table, save and order messages carry what they 
     CHECK(!changed([](MCCoopOrder& bad) { bad.Value = -1; }).has_value());
 }
 
+/// <summary>
+/// Port-only (the 0.8.6 trial's review; the workspace's SPEC-coop.md, "After the mission"): the host's results of a
+/// co-op mission carry each seat's share and every MechWarrior's skills and rank before and after; one malformed (cut
+/// short, padded, more seats than a campaign has, a rank past Elite) is refused.
+/// </summary>
+TEST_CASE("co-op: the results message carries the host's shares and gains, and a malformed one is refused")
+{
+    constexpr auto Elite = static_cast<uint8_t>(MCPilotRank::Elite);
+    const MCCoopResults results{
+        .Shares = {4'000, 4'000, 2'000},
+        .Pilots = {
+            MCCoopGains{.Fielded = 0, .Before = {40, 50, 30, 20}, .After = {41, 50, 30, 21}, .OldRank = 1, .Rank = 2},
+            MCCoopGains{
+                .Fielded = 7, .Before = {79, 80, 1, 0}, .After = {80, 80, 1, 0}, .OldRank = Elite, .Rank = Elite}}};
+    const std::vector<uint8_t> message = MCCoopResultsMessage(results);
+    CHECK_EQ(LinkupHeaderOf(message), GuaranteedHeader(MCMPMessageType::CoopResults));
+    CHECK(MCReadCoopResults(message) == std::optional(results));
+    CHECK(MCReadCoopResults(MCCoopResultsMessage({})) == std::optional(MCCoopResults{}));
+    CHECK(!MCReadCoopResults(Padded(message)).has_value());
+    CHECK(!MCReadCoopResults(CutShort(message)).has_value());
+
+    // More seats than a campaign has; a rank past Elite, before or after.
+    std::vector<uint8_t> seats = MCCoopResultsMessage({.Shares = {1, 2, 3}});
+    seats[sizeof(MCFIGuaranteedMessageHeader)] = static_cast<uint8_t>(MCCoopMostSeats + 1);
+    seats.insert(seats.end(), sizeof(int32_t), 0);
+    CHECK(!MCReadCoopResults(seats).has_value());
+    MCCoopResults ranked = results;
+    ranked.Pilots[0].Rank = Elite + 1;
+    CHECK(!MCReadCoopResults(MCCoopResultsMessage(ranked)).has_value());
+    ranked = results;
+    ranked.Pilots[1].OldRank = Elite + 1;
+    CHECK(!MCReadCoopResults(MCCoopResultsMessage(ranked)).has_value());
+}
+
 namespace
 {
     /// <summary>A dealt START0's seats in the 'Mech bay tests: seat 0's force a Commando A and a Firestarter W, seat 1's a Commando W.</summary>

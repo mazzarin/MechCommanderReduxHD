@@ -88,6 +88,7 @@ bool MCCoopInMission(MCMPMessageType type)
         case MCMPMessageType::CoopUnits:
         case MCMPMessageType::CoopPause:
         case MCMPMessageType::CoopMark:
+        case MCMPMessageType::CoopResults:
             return true;
         default:
             return false;

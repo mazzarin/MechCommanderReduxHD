@@ -308,10 +308,22 @@ public:
     static void MissionEnded();
 
     /// <summary>
+    /// Port-only (the 0.8.6 trial's review; the workspace's SPEC-coop.md, "After the mission"): the host's mission ends
+    /// (MCMultiPlayer::SendEndScenario, after <see cref="MissionEnded"/>; nothing of the battle runs after it): each
+    /// fielded 'Mech's MechWarrior (its 'Mech woken) given the experience <paramref name="scenarioResult"/> brings once,
+    /// as single player's results give its pilots theirs (ApplyMissionExperience: a won mission's skill-ups), and each
+    /// seat's share of the earnings, the tonnage bonus set up first (MCScenario::SetupBonus): its results
+    /// (<see cref="Awarded"/>), which it sends every guest. None outside a co-op host's mission.
+    /// </summary>
+    static std::optional<MCCoopResults> AwardExperience(uint32_t scenarioResult);
+
+    /// <summary>
     /// A co-op campaign's mission's results screen (MCMissionEnd::Gather, every game's): each seat's fielded 'Mechs'
-    /// MechWarriors given the experience <paramref name="scenarioResult"/> brings them, as single player's results give
+    /// MechWarriors with the experience <paramref name="scenarioResult"/> brings them, as single player's results give
     /// its pilots theirs (ApplyMissionExperience: a won mission's skill-ups), before the host gathers its results. This
     /// game's own seat's are its results' lines, as single player's (PilotResult), in their order; none outside co-op.
+    /// Port-only (the 0.8.6 trial's review): with the host's results (<see cref="Awarded"/>), theirs: the host's given
+    /// already, a guest's shown as the host gave them (its battle, which doesn't count a guest's hits, would give less).
     /// </summary>
     static std::vector<MCMissionPilotResult> GiveExperience(uint32_t scenarioResult);
 
@@ -319,7 +331,8 @@ public:
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): this game's seat's share of a co-op
     /// mission's earnings (MCScenario::CalcResourcePointsEarned split as the host's results pay it,
     /// MCCoopCampaign::SplitEarnings, among the seats whose players are there at its end), its results screen's RP
-    /// earned. None outside co-op.
+    /// earned: the host's share for it once it has the host's results (<see cref="Awarded"/>: a player gone between the
+    /// host's end and a guest's counts on the host's). None outside co-op.
     /// </summary>
     static std::optional<int32_t> OwnEarnings();
 
@@ -411,6 +424,11 @@ public:
     static void TakeOrder(uint32_t from, const MCCoopOrder& order);
     /// <summary>A guest takes a piece of a seat's state from the host (CoopSeatState).</summary>
     static void TakeSeatStatePiece(MCCoopImagePiece piece);
+    /// <summary>
+    /// Port-only (the 0.8.6 trial's review): a guest takes the host's results of its mission (CoopResults) for its results
+    /// screen (<see cref="Awarded"/>); refused (logged) outside a co-op guest's mission, or for other seats than its.
+    /// </summary>
+    static void TakeResultsSent(const MCCoopResults& results);
 
     /// <summary>A seat's state read (<see cref="ReadSeatState"/>): its company, and its save.</summary>
     struct MCSeatRead
@@ -558,6 +576,13 @@ public:
     std::vector<MCCoopFielded> Fielded;
     /// <summary>The host's: the last co-op mission's results (<see cref="GatherResults"/>), kept once applied.</summary>
     std::optional<MCCoopAfterMission> AfterMission;
+    /// <summary>
+    /// Port-only (the 0.8.6 trial's review): the last co-op mission's MechWarriors' gains and seats' shares as its host
+    /// awarded them at its end (<see cref="AwardExperience"/>): the host's own, a guest's as the host sent them
+    /// (<see cref="TakeResultsSent"/>), which every game's results show. None from a host that sends none; gone with the
+    /// results (<see cref="ApplyResults"/>).
+    /// </summary>
+    std::optional<MCCoopResults> Awarded;
 
 private:
     /// <summary>The host's: what it knows of a guest seated or asking.</summary>

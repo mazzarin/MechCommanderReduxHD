@@ -3,14 +3,15 @@
 // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): co-op's messages between missions, built and
 // read here apart from the game, so the tests take them apart: a guest's ask for its seat (CoopSeat), the host's seat
 // table (CoopSeats), a campaign's save and one seat's company (its save and what that leaves out: MCCoopStateImage) sent
-// in pieces (CoopSave, CoopSeatState) and put back together (MCCoopAssembly), and a guest's logistics operation
-// (CoopOrder). A read refuses what isn't as built: cut
+// in pieces (CoopSave, CoopSeatState) and put back together (MCCoopAssembly), a guest's logistics operation
+// (CoopOrder), and the host's results of a mission (CoopResults). A read refuses what isn't as built: cut
 // short or padded, an id or key that isn't one, a name too long or holding what a save can't, a piece outside its
 // image, an operation, kind or place unknown, a setting below zero, a difficulty or planet unknown.
 
 #include "logistics/MCCoopUnsaved.h"
 #include "network/MCMultiPlayerMessages.h"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -144,6 +145,50 @@ std::vector<uint8_t> MCCoopSeatsMessage(const MCCoopSeatTable& table);
 
 /// <summary>Port-only (Redux HD): the table a CoopSeats message tells; none when malformed.</summary>
 std::optional<MCCoopSeatTable> MCReadCoopSeats(std::span<const uint8_t> message);
+
+/// <summary>
+/// Port-only (the 0.8.6 trial's review; the workspace's SPEC-coop.md, "After the mission"): a fielded MechWarrior's
+/// gains in a co-op mission, as its host awarded them (MCCoopSession::AwardExperience): its unit's place in the mission's
+/// fielded units (MCCoopSession::Fielded), its skills (MCMechWarrior::SkillRank, whole) and its rank before and after.
+/// </summary>
+struct MCCoopGains
+{
+    uint16_t Fielded = 0;
+    std::array<uint8_t, MCMPCoopSkills> Before{};
+    std::array<uint8_t, MCMPCoopSkills> After{};
+    uint8_t OldRank = 0;
+    uint8_t Rank = 0;
+
+    bool operator==(const MCCoopGains&) const = default;
+};
+
+/// <summary>
+/// Port-only (the 0.8.6 trial's review; the workspace's SPEC-coop.md, "After the mission"): a co-op host's results of its
+/// mission (MCMPMessageType::CoopResults): each seat's share of the resource points earned (MCCoopCampaign::SplitEarnings
+/// among the players there at its end), and every fielded MechWarrior's gains.
+/// </summary>
+struct MCCoopResults
+{
+    std::vector<int32_t> Shares;
+    std::vector<MCCoopGains> Pilots;
+
+    bool operator==(const MCCoopResults&) const = default;
+};
+
+/// <summary>Port-only (the 0.8.6 trial's review): the most MechWarriors' gains a CoopResults message carries.</summary>
+inline constexpr size_t MCCoopMostGains = 255;
+
+/// <summary>
+/// Port-only (the 0.8.6 trial's review): the CoopResults message for <paramref name="results"/> (at most MCCoopMostSeats
+/// shares and MCCoopMostGains MechWarriors).
+/// </summary>
+std::vector<uint8_t> MCCoopResultsMessage(const MCCoopResults& results);
+
+/// <summary>
+/// Port-only (the 0.8.6 trial's review): the results a CoopResults message tells; none when malformed (more seats than a
+/// campaign has, a rank past Elite).
+/// </summary>
+std::optional<MCCoopResults> MCReadCoopResults(std::span<const uint8_t> message);
 
 /// <summary>
 /// Port-only (Redux HD): how the host answered a guest's order, in the seat state it sends after it

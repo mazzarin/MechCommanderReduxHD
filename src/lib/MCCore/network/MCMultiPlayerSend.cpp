@@ -797,6 +797,14 @@ int32_t MCMultiPlayer::SendEndScenario(int32_t result)
         SendCoopUnits(std::nullopt, everyUnit);
         // (SPEC-coop.md, "After the mission"): the players who finish it, for its earnings and deal.
         MCCoopSession::MissionEnded();
+
+        // Port-only (the 0.8.6 trial's review): its MechWarriors' gains and the seats' shares, given once now, so every
+        // game's results show the host's.
+        if (const std::optional<MCCoopResults> results = MCCoopSession::AwardExperience(static_cast<uint32_t>(result));
+            results.has_value())
+        {
+            SendCoopResults(*results);
+        }
     }
     else
     {
@@ -816,6 +824,11 @@ int32_t MCMultiPlayer::SendEndScenario(int32_t result)
     }
 
     return 0;
+}
+
+void MCMultiPlayer::SendCoopResults(const MCCoopResults& results)
+{
+    SendEach(*this, {MCCoopResultsMessage(results)}, true);
 }
 
 void MCMultiPlayer::SendCoopPause(bool paused)

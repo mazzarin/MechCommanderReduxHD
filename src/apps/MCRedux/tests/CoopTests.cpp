@@ -987,6 +987,8 @@ TEST_CASE("co-op: a mission's messages name it in their header, its type and fla
     // Port-only (SPEC-coop.md, "Pause, ending early and marks"): a pause or a mark from a mission before is dropped.
     CHECK(MCCoopInMission(MCMPMessageType::CoopPause));
     CHECK(MCCoopInMission(MCMPMessageType::CoopMark));
+    // Port-only (the 0.8.6 trial's review): so are the host's results of a mission before.
+    CHECK(MCCoopInMission(MCMPMessageType::CoopResults));
     CHECK(!MCCoopInMission(MCMPMessageType::StartScenario));
     CHECK(!MCCoopInMission(MCMPMessageType::Chat));
     CHECK(!MCCoopInMission(MCMPMessageType::PlayerCheckIn));
@@ -1983,6 +1985,8 @@ namespace
     constexpr std::string_view CoopGuestResultFile = "guest-result-";
     /// <summary>The guest's word of the RP its results showed earned, before the round's number.</summary>
     constexpr std::string_view CoopGuestEarnedFile = "guest-earned-";
+    /// <summary>The guest's word of the cards its results showed (CardsShown), before the round's number.</summary>
+    constexpr std::string_view CoopGuestCardsFile = "guest-cards-";
     /// <summary>The guest's word that its force for a campaign mission is made, before the mission's number.</summary>
     constexpr std::string_view CoopGuestForceFile = "guest-force-";
     /// <summary>
@@ -3409,6 +3413,117 @@ namespace
         return skills;
     }
 
+    /// <summary>The mission's fielded 'Mechs' MechWarriors' ranks, by seat and callsign.</summary>
+    using MCFieldedRanks = std::map<std::pair<size_t, std::string>, int32_t>;
+
+    MCFieldedRanks FieldedRanks(const MCCoopSession& session)
+    {
+        MCFieldedRanks ranks;
+
+        for (const MCCoopFielded& unit : session.Fielded)
+        {
+            if (unit.Kind == MCCoopUnitKind::Mech)
+            {
+                const std::shared_ptr<MCMechWarrior> pilot =
+                    MCMissionLogisticsBridge::ScenarioWarrior(static_cast<uint32_t>(unit.Warrior));
+                REQUIRE(pilot != nullptr);
+                ranks[{unit.Seat, unit.Callsign}] = static_cast<int8_t>(pilot->Rank);
+            }
+        }
+
+        return ranks;
+    }
+
+    /// <summary>A results card as the campaign test compares them: its name, each skill's value and gain, a promotion.</summary>
+    std::string CardLine(const MCResultsScreen::MCPilotCard& card)
+    {
+        std::string line = std::format("{}:", card.Name);
+
+        for (const MCResultsScreen::MCSkill& skill : card.Skills)
+        {
+            line += std::format(" {} {}{}", skill.Name, skill.Value, skill.Gain);
+        }
+
+        return card.Promoted ? line + " promoted" : line;
+    }
+
+    /// <summary><paramref name="cards"/>' lines (CardLine) in order, one a line.</summary>
+    std::string CardsText(std::vector<std::string> cards)
+    {
+        std::ranges::sort(cards);
+        std::string text;
+
+        for (const std::string& card : cards)
+        {
+            text += card + "\n";
+        }
+
+        return text;
+    }
+
+    /// <summary>The cards this game's results screen shows (CardsText).</summary>
+    std::string CardsShown()
+    {
+        const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
+        REQUIRE(results.has_value());
+        std::vector<std::string> cards;
+
+        for (const MCResultsScreen::MCPilotPage& page : results->get().Pages())
+        {
+            for (const MCResultsScreen::MCPilotCard& card : page.Cards)
+            {
+                cards.push_back(CardLine(card));
+            }
+        }
+
+        return CardsText(std::move(cards));
+    }
+
+    /// <summary>
+    /// The cards seat <paramref name="seat"/>'s results show by this game's (the host's) MechWarriors (CardsText): each
+    /// fielded 'Mech's that woke, its skills and rank from the mission's start (<paramref name="started"/>,
+    /// <paramref name="startedRanks"/>) to its results (<paramref name="ended"/>, <paramref name="endedRanks"/>).
+    /// </summary>
+    std::string CardsOf(const MCCoopSession& session, size_t seat, const MCFieldedSkills& started,
+                        const MCFieldedSkills& ended, const MCFieldedRanks& startedRanks,
+                        const MCFieldedRanks& endedRanks)
+    {
+        std::vector<std::string> cards;
+
+        for (const MCCoopFielded& unit : session.Fielded)
+        {
+            const std::shared_ptr<MCMechWarrior> pilot =
+                MCMissionLogisticsBridge::ScenarioWarrior(static_cast<uint32_t>(unit.Warrior));
+            const auto mech =
+                pilot != nullptr ? std::static_pointer_cast<MCMover>(LockObject(pilot->Vehicle)) : nullptr;
+
+            if (unit.Kind != MCCoopUnitKind::Mech || unit.Seat != seat || mech == nullptr || mech->GetAwake() == 0)
+            {
+                continue;
+            }
+
+            const std::pair<size_t, std::string> key{unit.Seat, unit.Callsign};
+            REQUIRE(started.contains(key));
+            REQUIRE(ended.contains(key));
+            MCResultsScreen::MCPilotCard card{.Name = pilot->Callsign,
+                                              .Promoted = startedRanks.at(key) < endedRanks.at(key)};
+
+            for (size_t at = 0; at < ResultsSkillOrder.size(); at++)
+            {
+                const auto skill = static_cast<size_t>(ResultsSkillOrder[at]);
+                const auto was = static_cast<int32_t>(started.at(key).first[skill]);
+                const auto now = static_cast<int32_t>(ended.at(key).first[skill]);
+                card.Skills.push_back({.Name = std::string(MCResultsMenu::SkillNames[at]),
+                                       .Value = std::to_string(now),
+                                       .Gain = now > was ? std::format("+{}", now - was) : std::string()});
+            }
+
+            cards.push_back(CardLine(card));
+        }
+
+        return CardsText(std::move(cards));
+    }
+
     /// <summary>
     /// The campaign test's experience: each fielded 'Mech's MechWarrior given its gunnery's rank in skill points more,
     /// so a won mission's results raise its gunnery (MCCoopSession::GiveExperience, single player's skill-ups) whatever
@@ -3723,6 +3838,7 @@ namespace
 
             // Its results its own seat's (CheckCoopResults), said before its result, so they're up while it checks.
             MCTwoGames::PlayTo("the results", [] { return Mission()->ResultsUp(); });
+            MCTwoGames::Say(folder / std::format("{}{}", CoopGuestCardsFile, round), CardsShown());
             MCTwoGames::Say(folder / std::format("{}{}", CoopGuestEarnedFile, round),
                             std::format("{}", CheckCoopResults(CoopSessionHeld(), run.Result, played)));
             MCTwoGames::Say(folder / std::format("{}{}", CoopGuestResultFile, round), std::format("{}", run.Result));
@@ -3801,6 +3917,7 @@ namespace
             // The save the mission started from, every force made (a force's orders can make a newer one).
             const uint32_t serial = session.Campaign.Serial;
             const MCFieldedSkills started = FieldedBattleSkills(session);
+            const MCFieldedRanks startedRanks = FieldedRanks(session);
             GiveFieldedExperience(session);
 
             const MCScriptedRun run = round == 0 ? PlayLostRound(ann)
@@ -3820,6 +3937,13 @@ namespace
             MCTwoGames::PlayTo("the results", [] { return Mission()->ResultsUp() && MCRoomEnd::OffersRematch(); });
             const int32_t earned = CheckCoopResults(session, run.Result, played);
             const MCFieldedSkills ended = FieldedBattleSkills(session);
+            // Port-only (the 0.8.6 trial's review): the guest's results showed its MechWarriors' gains and promotions as
+            // this game gave them (its own battle, which counts none of the guest's hits nor this test's experience,
+            // gives less).
+            const std::string guestCards = CardsOf(session, 1, started, ended, startedRanks, FieldedRanks(session));
+            CHECK(!guestCards.empty());
+            std::ifstream guestCardsSaid(folder / std::format("{}{}", CoopGuestCardsFile, round));
+            CHECK_EQ(std::string(std::istreambuf_iterator<char>(guestCardsSaid), {}), guestCards);
             CHECK(!MCRoomEnd::OffersRematchAll());
             const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
             REQUIRE(results.has_value());

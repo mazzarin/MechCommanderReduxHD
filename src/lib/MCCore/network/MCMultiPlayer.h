@@ -39,6 +39,7 @@ class MCMenuDialog;
 class MCCoopSession;
 struct MCCoopImageHead;
 struct MCCoopOrder;
+struct MCCoopResults;
 struct MCCoopSeatAsk;
 struct MCCoopSeatTable;
 class MCTacticalOrder;
@@ -930,6 +931,12 @@ public:
     /// <paramref name="on"/> or off (MCMPMessageType::Lights): a client's to the server, the server's to everyone.
     /// </summary>
     int32_t SendLights(int32_t checkInId, std::span<const std::shared_ptr<MCMover>> units, bool on);
+    /// <summary>
+    /// Port-only (the 0.8.6 trial's review): a co-op host's results of its mission, to every guest before its end
+    /// (MCMPMessageType::CoopResults).
+    /// </summary>
+    void SendCoopResults(const MCCoopResults& results);
+
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and marks"): a co-op host's pause for
     /// everyone, <paramref name="paused"/>, or its end, to every guest (MCMPMessageType::CoopPause).

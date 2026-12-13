@@ -127,8 +127,13 @@ auto MCObjectiveList::ResourcePointsEarned(uint32_t scenarioResult, bool endedEa
 auto MCObjectiveList::AddTonnageBonus(int32_t unusedTonnage, int32_t tonsPerUnit, int32_t pointsPerUnit,
                                       const std::string& nameFormat) -> void
 {
+    // Port-only (the 0.8.6 trial's review): one bonus a mission, set up again in its place: a co-op host's is set up as
+    // the mission ends, its earnings shared with it (MCCoopSession::AwardExperience), and again for its results.
+    const auto made = std::ranges::find(_Slots, MCScenarioObjective::TonnageBonus, &MCScenarioObjective::Type);
     // The original's search read one slot past the array when all nine were in use.
-    const auto unused = std::ranges::find(_Slots, MCScenarioObjective::Unused, &MCScenarioObjective::Status);
+    const auto unused = made != _Slots.end()
+                            ? made
+                            : std::ranges::find(_Slots, MCScenarioObjective::Unused, &MCScenarioObjective::Status);
     Assert(unused != _Slots.end(), MaxObjectives, " Too Many objectives in use ");
 
     MCScenarioObjective& bonus = *unused;

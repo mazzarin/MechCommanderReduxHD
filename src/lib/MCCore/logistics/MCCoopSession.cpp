@@ -2253,6 +2253,107 @@ void MCCoopSession::MissionEnded()
             session.Campaign.Seats.size());
 }
 
+namespace
+{
+    static_assert(MCMPCoopSkills == static_cast<size_t>(NumSkills));
+
+    /// <summary>
+    /// <paramref name="warrior"/>'s skills (MCMechWarrior::SkillRank) whole, as the results show them, a byte each (a
+    /// skill is at most the game's SkillMax, MaxPilotSkill).
+    /// </summary>
+    std::array<uint8_t, MCMPCoopSkills> WholeSkills(const MCMechWarrior& warrior)
+    {
+        constexpr int32_t MostByte = 255;
+        std::array<uint8_t, MCMPCoopSkills> skills{};
+
+        for (size_t skill = 0; skill < skills.size(); skill++)
+        {
+            skills[skill] =
+                static_cast<uint8_t>(std::clamp(static_cast<int32_t>(warrior.SkillRank[skill]), 0, MostByte));
+        }
+
+        return skills;
+    }
+}
+
+std::optional<MCCoopResults> MCCoopSession::AwardExperience(uint32_t scenarioResult)
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || !current->get().Hosting || current->get().Campaign.Id.empty() || !Playing() ||
+        Scenario() == nullptr)
+    {
+        return std::nullopt;
+    }
+
+    MCCoopSession& session = *current;
+    // The earnings with the tonnage bonus, as the results count them (set up once a mission: the results find it made).
+    Scenario()->SetupBonus();
+    MCCoopResults results{.Shares = MCCoopCampaign::SplitEarnings(
+                              Scenario()->CalcResourcePointsEarned(), session._Finishers.value_or(session.SeatsHere()),
+                              session.Campaign.Seats.size(), session.Campaign.DealTurn)};
+
+    for (size_t at = 0; at < session.Fielded.size() && results.Pilots.size() < MCCoopMostGains; at++)
+    {
+        const MCCoopFielded& unit = session.Fielded[at];
+
+        if (unit.Kind != MCCoopUnitKind::Mech)
+        {
+            continue;
+        }
+
+        const std::optional<MCFieldedMech> fielded = FieldedMech(unit, "at its end", "its MechWarrior gains nothing");
+
+        // As single player's results: a 'Mech that never woke gives its pilot nothing.
+        if (!fielded.has_value() || fielded->first->GetAwake() == 0)
+        {
+            continue;
+        }
+
+        MCMechWarrior& warrior = *fielded->second;
+        MCCoopGains gains{
+            .Fielded = static_cast<uint16_t>(at), .Before = WholeSkills(warrior), .OldRank = warrior.Rank};
+        ApplyMissionExperience(warrior, *fielded->first, scenarioResult);
+        gains.After = WholeSkills(warrior);
+        gains.Rank = warrior.Rank;
+        results.Pilots.push_back(gains);
+    }
+
+    SDL_Log("Co-op: campaign %s's mission %d: %zu MechWarriors given their experience at its end, its earnings shared "
+            "among %zu seats",
+            session.Campaign.Id.c_str(), session.Campaign.Mission, results.Pilots.size(), results.Shares.size());
+    session.Awarded = results;
+    return results;
+}
+
+void MCCoopSession::TakeResultsSent(const MCCoopResults& results)
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+
+    if (!current.has_value() || current->get().Hosting || current->get().Campaign.Id.empty() || !Playing() ||
+        !MCCoopIds::InForce())
+    {
+        SDL_Log("Co-op: a host's results of its mission outside a co-op guest's mission; dropped");
+        return;
+    }
+
+    MCCoopSession& session = *current;
+
+    if (results.Shares.size() != session.Campaign.Seats.size())
+    {
+        SDL_Log(
+            "Co-op: the host's results of campaign %s's mission %d share its earnings among %zu seats, not its %zu; "
+            "this game's own shown",
+            session.Campaign.Id.c_str(), session.Campaign.Mission, results.Shares.size(),
+            session.Campaign.Seats.size());
+        return;
+    }
+
+    session.Awarded = results;
+    SDL_Log("Co-op: campaign %s's mission %d: the host's results taken, %zu MechWarriors' gains",
+            session.Campaign.Id.c_str(), session.Campaign.Mission, results.Pilots.size());
+}
+
 std::vector<MCMissionPilotResult> MCCoopSession::GiveExperience(uint32_t scenarioResult)
 {
     std::vector<MCMissionPilotResult> own;
@@ -2264,6 +2365,49 @@ std::vector<MCMissionPilotResult> MCCoopSession::GiveExperience(uint32_t scenari
     }
 
     const std::optional<size_t> seat = current->get().OwnSeat();
+
+    // Port-only (the 0.8.6 trial's review): the host's results, given once at its end (AwardExperience): a guest's
+    // MechWarriors shown as the host gave them, its own battle never counting what a guest's units hit.
+    if (const MCCoopSession& session = *current; session.Awarded.has_value())
+    {
+        for (const MCCoopGains& gains : session.Awarded->Pilots)
+        {
+            if (gains.Fielded >= session.Fielded.size() || session.Fielded[gains.Fielded].Kind != MCCoopUnitKind::Mech)
+            {
+                SDL_Log("Co-op: the host's results name fielded unit %u, not a 'Mech of this mission's %zu units",
+                        gains.Fielded, session.Fielded.size());
+                continue;
+            }
+
+            const MCCoopFielded& unit = session.Fielded[gains.Fielded];
+            const std::optional<MCFieldedMech> fielded =
+                FieldedMech(unit, "at its results", "its MechWarrior's gains aren't shown");
+
+            if (!fielded.has_value())
+            {
+                continue;
+            }
+
+            MCMechWarrior& warrior = *fielded->second;
+
+            if (!session.Hosting)
+            {
+                std::ranges::copy(gains.After, std::begin(warrior.SkillRank));
+                warrior.Rank = gains.Rank;
+            }
+
+            if (seat == unit.Seat)
+            {
+                MCMissionPilotResult line{.Warrior = fielded->second, .OldRank = static_cast<int8_t>(gains.OldRank)};
+                std::ranges::copy(gains.Before, line.Skills.begin());
+                line.SortKey = PilotSortKey(static_cast<int8_t>(gains.Rank), warrior.Callsign);
+                own.push_back(line);
+            }
+        }
+
+        SortPilotResults(own);
+        return own;
+    }
 
     for (const MCCoopFielded& unit : current->get().Fielded)
     {
@@ -2306,9 +2450,12 @@ std::optional<int32_t> MCCoopSession::OwnEarnings()
 
     const MCCoopSession& session = *current;
     const std::optional<size_t> seat = session.OwnSeat();
-    const std::vector<int32_t> shares = MCCoopCampaign::SplitEarnings(
-        Scenario()->CalcResourcePointsEarned(), session._Finishers.value_or(session.SeatsHere()),
-        session.Campaign.Seats.size(), session.Campaign.DealTurn);
+    const std::vector<int32_t> shares =
+        session.Awarded.has_value()
+            ? session.Awarded->Shares
+            : MCCoopCampaign::SplitEarnings(Scenario()->CalcResourcePointsEarned(),
+                                            session._Finishers.value_or(session.SeatsHere()),
+                                            session.Campaign.Seats.size(), session.Campaign.DealTurn);
     return seat.has_value() && *seat < shares.size() ? shares[*seat] : 0;
 }
 
@@ -2607,6 +2754,7 @@ void MCCoopSession::ApplyResults()
     session._AskedIn.clear();
     session.Drops.clear();
     session._Finishers.reset();
+    session.Awarded.reset();
 
     if (const std::vector<uint8_t> save = std::exchange(session._WinSave, {}); !session.Hosting && !save.empty())
     {

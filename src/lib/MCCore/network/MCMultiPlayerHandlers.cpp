@@ -1670,6 +1670,25 @@ void HandleAppCoopPause(uint32_t fromID, std::span<const uint8_t> msg)
     MCCoopMission::TakePause(fromID, value == 1);
 }
 
+void HandleAppCoopResults(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    const std::optional<MCCoopResults> results = MCReadCoopResults(msg);
+
+    if (!results.has_value())
+    {
+        Dropped("malformed co-op results", fromID);
+        return;
+    }
+
+    if (!InMultiplayerMission() || Game().IsServer || !MCCoopIds::InForce())
+    {
+        Dropped("co-op results outside a co-op guest's mission", fromID);
+        return;
+    }
+
+    MCCoopSession::TakeResultsSent(*results);
+}
+
 void HandleAppCoopMark(uint32_t fromID, std::span<const uint8_t> msg)
 {
     if (msg.size() < sizeof(MCMPCoopMarkMessage))
@@ -2332,6 +2351,7 @@ namespace
             case MCMPMessageType::CoopSeats:
             case MCMPMessageType::CoopSeatState:
             case MCMPMessageType::CoopPause:
+            case MCMPMessageType::CoopResults:
             case MCMPMessageType::MoverCriticalHitUpdate:
             case MCMPMessageType::WeaponHitUpdate:
             case MCMPMessageType::WorldStateUpdate:
@@ -2626,6 +2646,12 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
         case MCMPMessageType::CoopMark:
         {
             HandleAppCoopMark(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopResults:
+        {
+            HandleAppCoopResults(fromID, bytes);
             break;
         }
 

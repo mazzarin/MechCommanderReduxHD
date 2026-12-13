@@ -594,6 +594,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A saved co-op campaign keeps all its weapons when hosted from a room whose MATCH OPTIONS ban some.
   Before, the banned weapons were taken off every player's 'Mechs and vehicles as the campaign loaded, and the save
   kept them off. The bans stay the host's for their next match.
+- **Redux HD.** A co-op guest's results show their MechWarriors' skill gains, promotions and RP as the host's game
+  awarded them, which is what the campaign saves. Before, the guest's game worked them out itself: it could show
+  smaller gains, and a different RP share if a player left just as the mission ended.
 
 ### Graphics and Text
 

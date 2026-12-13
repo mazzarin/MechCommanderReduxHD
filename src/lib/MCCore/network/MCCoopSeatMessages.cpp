@@ -333,6 +333,86 @@ std::optional<MCCoopSeatTable> MCReadCoopSeats(std::span<const uint8_t> message)
     return at == message.size() ? std::optional(std::move(table)) : std::nullopt;
 }
 
+std::vector<uint8_t> MCCoopResultsMessage(const MCCoopResults& results)
+{
+    Assert(results.Shares.size() <= MCCoopMostSeats && results.Pilots.size() <= MCCoopMostGains,
+           static_cast<int32_t>(results.Pilots.size()), " MCCoopSeatMessages: results of more than a mission has ");
+    const size_t seats = std::min(results.Shares.size(), MCCoopMostSeats);
+    const size_t pilots = std::min(results.Pilots.size(), MCCoopMostGains);
+    MCMPCoopResultsMessage head;
+    head.Header = GuaranteedHeader(MCMPMessageType::CoopResults);
+    head.Seats = static_cast<uint8_t>(seats);
+    head.Pilots = static_cast<uint8_t>(pilots);
+    std::vector<uint8_t> bytes;
+    AppendLinkupMessage(bytes, head);
+
+    for (const int32_t share : std::span(results.Shares).first(seats))
+    {
+        AppendLinkupMessage(bytes, share);
+    }
+
+    for (const MCCoopGains& gains : std::span(results.Pilots).first(pilots))
+    {
+        AppendLinkupMessage(bytes, MCMPCoopGainsEntry{.Fielded = gains.Fielded,
+                                                      .Before = gains.Before,
+                                                      .After = gains.After,
+                                                      .OldRank = gains.OldRank,
+                                                      .Rank = gains.Rank});
+    }
+
+    return bytes;
+}
+
+std::optional<MCCoopResults> MCReadCoopResults(std::span<const uint8_t> message)
+{
+    if (message.size() < sizeof(MCMPCoopResultsMessage))
+    {
+        return std::nullopt;
+    }
+
+    const auto head = ReadLinkupMessage<MCMPCoopResultsMessage>(message);
+
+    if (head.Seats > MCCoopMostSeats)
+    {
+        return std::nullopt;
+    }
+
+    MCCoopResults results;
+    size_t at = sizeof(MCMPCoopResultsMessage);
+
+    for (uint8_t seat = 0; seat < head.Seats; seat++)
+    {
+        const std::optional<int32_t> share = ReadNextLinkup<int32_t>(message, at);
+
+        if (!share.has_value())
+        {
+            return std::nullopt;
+        }
+
+        results.Shares.push_back(*share);
+    }
+
+    constexpr auto HighestRank = static_cast<uint8_t>(MCPilotRank::Elite);
+
+    for (uint8_t pilot = 0; pilot < head.Pilots; pilot++)
+    {
+        const std::optional<MCMPCoopGainsEntry> entry = ReadNextLinkup<MCMPCoopGainsEntry>(message, at);
+
+        if (!entry.has_value() || entry->OldRank > HighestRank || entry->Rank > HighestRank)
+        {
+            return std::nullopt;
+        }
+
+        results.Pilots.push_back(MCCoopGains{.Fielded = entry->Fielded,
+                                             .Before = entry->Before,
+                                             .After = entry->After,
+                                             .OldRank = entry->OldRank,
+                                             .Rank = entry->Rank});
+    }
+
+    return at == message.size() ? std::optional(std::move(results)) : std::nullopt;
+}
+
 std::vector<std::vector<uint8_t>> MCCoopImageMessages(MCMPMessageType type, const MCCoopImageHead& head,
                                                       std::span<const uint8_t> image)
 {

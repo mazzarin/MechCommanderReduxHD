@@ -243,6 +243,13 @@ enum class MCMPMessageType : uint16_t
     /// </summary>
     CoopUnready = 81,
     /// <summary>
+    /// Port-only (the 0.8.6 trial's review; the workspace's SPEC-coop.md, "After the mission"): a co-op host's results of
+    /// its mission (<c>MCMPCoopResultsMessage</c>, network/MCCoopSeatMessages.h), to every guest just before its end: each
+    /// seat's share of the earnings and every fielded MechWarrior's gains, which every game's results show. A guest whose
+    /// host sends none shows its own.
+    /// </summary>
+    CoopResults = 82,
+    /// <summary>
     /// Port-only (Redux HD; SPEC-rematch.md): a player's choice on its match's results (<c>MCMPLongMessage</c>, its value
     /// an <c>MCRematch::MCChoice</c>), sent to everyone as it's made, and again by each game as it joins the room's next
     /// session (network/MCRematch.h). Only between builds with MCMatchFeature::RematchAll; 69-89 are co-op's.
@@ -889,6 +896,37 @@ struct MCMPCoopSeatsEntry
 };
 
 static_assert(sizeof(MCMPCoopSeatsEntry) == 0x0e);
+
+/// <summary>Port-only (the 0.8.6 trial's review): the skills a MechWarrior's gains carry (MCMechWarrior::NumSkills).</summary>
+inline constexpr size_t MCMPCoopSkills = 4;
+
+/// <summary>
+/// Port-only (the 0.8.6 trial's review): a co-op host's results of its mission (MCMPMessageType::CoopResults): then
+/// <see cref="Seats"/> seats' shares of the resource points earned (an int32_t each), then <see cref="Pilots"/>
+/// MechWarriors' gains (<c>MCMPCoopGainsEntry</c>).
+/// </summary>
+struct MCMPCoopResultsMessage : public MCFIGuaranteedMessageHeader
+{
+    uint8_t Seats = 0;
+    uint8_t Pilots = 0;
+};
+
+static_assert(sizeof(MCMPCoopResultsMessage) == 0x0a);
+
+/// <summary>
+/// Port-only (the 0.8.6 trial's review): a MechWarrior's gains in a co-op host's results: its unit's place in the
+/// mission's fielded units (MCCoopSession::Fielded), its skills before and after (whole), its rank before and after.
+/// </summary>
+struct MCMPCoopGainsEntry
+{
+    uint16_t Fielded = 0;
+    std::array<uint8_t, MCMPCoopSkills> Before{};
+    std::array<uint8_t, MCMPCoopSkills> After{};
+    uint8_t OldRank = 0;
+    uint8_t Rank = 0;
+};
+
+static_assert(sizeof(MCMPCoopGainsEntry) == 0x0c);
 
 /// <summary>
 /// Port-only (Redux HD): a piece of a co-op image (MCMPMessageType::CoopSave: a campaign's save; CoopSeatState: one
