@@ -87,7 +87,7 @@ namespace
     /// vfx clip fixes, OB-112..128) moved the terrain overlays up a row (OB-117), and nothing else, giving 0x2bc262d5.
     /// Renderer phase 2 (zoom): the mission starts zoomed out (camera scale 1, the half-size art) in the original; now
     /// the camera stays at scale 100 and the test fixes the zoom at 480 lines, one world pixel per screen pixel, so the
-    /// frame shows the full-size art closer in: 0xdf33ba62.
+    /// frame shows the full-size art closer in: 0xb56d5830.
     /// </remarks>
     void MissionOneFrames(bool gpu)
     {
@@ -109,8 +109,8 @@ namespace
 
         const uint32_t later = ScreenHash();
         SaveShot("mission1 later", later);
-        CHECK_EQ(started, 0xdf33ba62u);
-        CHECK_EQ(later, 0xdf33ba62u);
+        CHECK_EQ(started, 0xb56d5830u);
+        CHECK_EQ(later, 0xb56d5830u);
         CheckGpuAlone(gpu);
     }
 }
@@ -559,8 +559,8 @@ namespace
         // The remade count shows its last step a frame after 1998's screen did (its 55).
         CHECK_EQ(frame, 56);
         // The battlefield under the results: the same indices on the software renderer and the GPU.
-        CHECK_EQ(frames, 0x178ded25u);
-        CHECK_EQ(finished, 0x93b1b280u);
+        CHECK_EQ(frames, 0xf1de65c5u);
+        CHECK_EQ(finished, 0x2df17102u);
 
         if (gpu)
         {
@@ -568,8 +568,8 @@ namespace
             return;
         }
 
-        CHECK_EQ(windows, 0xe1b2ea63u);
-        MCMenusPictures::CheckWindowFrames(*display, "results finished", {0xc806d899u, 0xaeb6aed7u, 0x2f88ce3cu},
+        CHECK_EQ(windows, 0x695b97aau);
+        MCMenusPictures::CheckWindowFrames(*display, "results finished", {0xa3263e36u, 0xa606fa3bu, 0xcaf4456fu},
                                            settle);
     }
 }

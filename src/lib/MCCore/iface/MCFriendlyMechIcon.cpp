@@ -25,6 +25,7 @@
 #include "terrain/MCTacticalMap.h"
 #include "vfx/MCVfxFunctions.h"
 #include "sprite/MCShapeFile.h"
+#include <algorithm>
 
 namespace
 {
@@ -35,6 +36,28 @@ namespace
     /// <summary>Where a card writes its callsign or vehicle's name on its lance's plate.</summary>
     constexpr int32_t NameX = 5;
     constexpr int32_t NameY = 3;
+
+    /// <summary>
+    /// Port-only (Redux HD; the user's, 13 Dec: "the pips aren't centered over the pilots photo"): the pilot's six
+    /// health pips, which 1998's card art drew 2 pixels in from the portrait's left and 3 from its right, redrawn across
+    /// its width, 2 pixels wide and 2 apart, a wound taking one from the right (1998 blacked 3 pixels a wound).
+    /// </summary>
+    constexpr int16_t PortraitX = 0x1c;
+    constexpr int16_t PortraitWidth = 22;
+    constexpr int16_t PipsTop = 0xb;
+    constexpr int16_t PipsBottom = 0xc;
+    constexpr int16_t PipWidth = 2;
+    constexpr int16_t PipStep = 4;
+    constexpr int32_t Pips = 6;
+    /// <summary>The art's pip red, and the card's black under them.</summary>
+    constexpr uint8_t PipColor = 0xee;
+    constexpr uint8_t Black = 0x10;
+    /// <summary>
+    /// The condition bar's length when whole (1998's 25), and a 'Mech's, 2 shorter so 2 black pixels stand between it and
+    /// the first pip, as between pips.
+    /// </summary>
+    constexpr double BarSpan = 25.0;
+    constexpr double MechBarSpan = BarSpan - PipStep + PipWidth;
 }
 
 auto MCFriendlyMechIcon::Init(int32_t xPos, int32_t yPos, int32_t width, int32_t height, std::string_view bitmapName)
@@ -210,11 +233,15 @@ auto MCFriendlyMechIcon::DrawPilot(MCGuiPort& target) -> void
         return;
     }
 
-    // The health bar loses 3 pixels per wound from its right end.
-    if (0.0f < pilot->Wounds)
+    // The pips left, from the portrait's left edge (a wound takes one from the right).
+    const auto left =
+        static_cast<int32_t>(std::clamp(static_cast<float>(Pips) - pilot->Wounds, 0.0f, static_cast<float>(Pips)));
+    FillPortBox(target, PortraitX, PipsTop, PortraitX + PortraitWidth - 1, PipsBottom, Black);
+
+    for (int32_t pip = 0; pip < left; ++pip)
     {
-        const auto left = static_cast<int16_t>(47.0f - pilot->Wounds * 3.0f);
-        FillPortBox(target, left, 0xb, 0x30, 0xd, 0x10);
+        const auto x = static_cast<int16_t>(PortraitX + pip * PipStep);
+        FillPortBox(target, x, PipsTop, static_cast<int16_t>(x + PipWidth - 1), PipsBottom, PipColor);
     }
 
     VfxPaneCopy(PilotImage->Frame(), 0, 0, target.Frame(), 0x1c, 0xe, 0xfff);
@@ -229,12 +256,14 @@ auto MCFriendlyMechIcon::DrawWeapon(MCGuiPort& target) -> void
 {
     // The bar runs from x 2 on a mech (beside the portrait), from 0xd otherwise.
     int32_t start = 2;
+    double span = MechBarSpan;
     const auto shown = std::static_pointer_cast<MCMover>(LockObject(Mover));
 
     if (shown == nullptr || shown->ObjectClass != MCObjectClass::BattleMech)
     {
         FillPortBox(target, 2, 0xb, 0x2e, 0xc, 0x10);
         start = 0xd;
+        span = BarSpan;
     }
     else
     {
@@ -247,7 +276,7 @@ auto MCFriendlyMechIcon::DrawWeapon(MCGuiPort& target) -> void
     }
 
     const float effectiveness = shown->GetTotalEffectiveness();
-    int32_t length = static_cast<int16_t>(std::floor(static_cast<double>(effectiveness) * 25.0));
+    int32_t length = static_cast<int16_t>(std::floor(static_cast<double>(effectiveness) * span));
 
     if (length == 0 && 0.001 < static_cast<double>(effectiveness))
     {

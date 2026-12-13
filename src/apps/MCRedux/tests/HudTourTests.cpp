@@ -16,6 +16,7 @@
 #include "iface/MCBattleDeck.h"
 #include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
+#include "iface/MCFriendlyMechIcon.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCOrderSink.h"
 #include "iface/MCTacticalInterface.h"
@@ -35,6 +36,7 @@
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
+#include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
 #include "platform/MCSmacker.h"
 #include "terrain/MCMinimap.h"
@@ -369,24 +371,24 @@ namespace
 
     // Recorded on personal cacbd876 (mission 1, the tests' 640x480 window, the software renderer).
     constexpr auto RecordedLegs = std::to_array<MCRecordedLeg>({
-        {"the objectives revealed", 0xc8fb61e1},
-        {"pages by key", 0xa22ff477},
-        {"pages by tab", 0xbf1e3932},
-        {"palette and map hidden", 0xc6f27e4d},
-        {"palette and map back", 0x99169d99},
-        {"cards pick", 0x79cf495f},
-        {"box select", 0x846cd68a},
-        {"card orders", 0x17502aea},
-        {"data views", 0x417c53f0},
-        {"lance linked", 0x27b3693b},
-        {"point killed", 0xa3254ecd},
-        {"refit hover", 0x3c746a1b},
-        {"support by key", 0xddf9013f},
-        {"support by click", 0x40fdb3fa},
-        {"salvage", 0xc40754c8},
-        {"map zoom and click", 0x80a612c6},
+        {"the objectives revealed", 0xd07d75e5},
+        {"pages by key", 0x1b1ba4df},
+        {"pages by tab", 0xc12dca42},
+        {"palette and map hidden", 0x21df27c5},
+        {"palette and map back", 0x9eb98101},
+        {"cards pick", 0xc3857227},
+        {"box select", 0xe657e00c},
+        {"card orders", 0xcfeb8c1e},
+        {"data views", 0xa28f71e2},
+        {"lance linked", 0x26bf964d},
+        {"point killed", 0x42f7b0e5},
+        {"refit hover", 0xf273b9e8},
+        {"support by key", 0x66a18724},
+        {"support by click", 0xa7915311},
+        {"salvage", 0x69797565},
+        {"map zoom and click", 0xc42aa508},
     });
-    constexpr uint32_t RecordedTour = 0x3cc777f0;
+    constexpr uint32_t RecordedTour = 0xf2115bb0;
     constexpr int32_t RecordedPresents = 477;
     constexpr uint32_t RecordedOrders = 0xdf6ae875;
     constexpr size_t RecordedOrderCount = 3;
@@ -1570,4 +1572,102 @@ TEST_CASE_ISOLATED("game: CLASSIC's battle fits the longest callsign on its card
     CHECK(typed->second >= MCClassicTokens::ChatBox::TextTop);
     GuiSystem().ReleaseText();
     MCGuiTree::Close(*chat);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the user's, 13 Dec: "the pips aren't centered over the pilots photo"): CLASSIC's card draws its
+/// MechWarrior's six health pips across the portrait's width, its first pip on the portrait's left edge and its last on
+/// its right, 2 pixels wide and 2 apart, 2 black pixels between the whole condition bar and the first; a wound takes one
+/// from the right.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's card draws its six health pips across the pilot's portrait")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.Started = [] { TacticalInterface()->SetStyle(MCInterfaceStyle::Classic); };
+    REQUIRE(MCTestGame::StartMission(1));
+    Frames(2);
+    const std::shared_ptr<MCFriendlyMechIcon> icon = TacticalInterface()->MechBar->GetButton(0);
+    REQUIRE(icon != nullptr);
+    const std::shared_ptr<MCMover> mover = GetMoverFromPartId(icon->PartId);
+    REQUIRE(mover != nullptr);
+    const std::shared_ptr<MCMechWarrior> pilot = mover->GetPilot();
+    REQUIRE(pilot != nullptr);
+
+    // 1998's card: the portrait from column 0x1c, 22 wide; the pips on rows 0xb and 0xc.
+    constexpr int32_t PortraitLeft = 0x1c;
+    constexpr int32_t PortraitWidth = 22;
+    constexpr std::array<int32_t, 2> PipRows{0xb, 0xc};
+    constexpr int32_t PipWidth = 2;
+    constexpr int32_t PipStep = 4;
+    constexpr int32_t Pips = 6;
+    constexpr uint8_t PipColor = 0xee;
+    constexpr uint8_t Black = 0x10;
+    const auto drawn = [&icon](int32_t row)
+    {
+        const std::vector<uint8_t> screen = MCScreenInput::ShownScreen();
+        const int32_t across = ScreenWindow()->Width();
+        std::string line;
+
+        for (int32_t x = PortraitLeft; x < PortraitLeft + PortraitWidth; x++)
+        {
+            const uint8_t at = screen.at(static_cast<size_t>((icon->GlobalY() + row) * across + icon->GlobalX() + x));
+            line += at == PipColor ? 'o' : (at == Black ? '.' : '?');
+        }
+
+        return line;
+    };
+
+    // Across the portrait's columns: a pip's ('o') from its left edge, black between them ('.').
+    const auto expected = [](int32_t shown)
+    {
+        std::string line;
+
+        for (int32_t x = 0; x < PortraitWidth; x++)
+        {
+            line += x / PipStep < shown && x % PipStep < PipWidth ? 'o' : '.';
+        }
+
+        return line;
+    };
+
+    for (const int32_t row : PipRows)
+    {
+        CHECK_EQ(drawn(row), expected(Pips));
+    }
+
+    // The condition bar whole, ending 2 black pixels before the first pip.
+    constexpr int32_t Gap = 2;
+    REQUIRE(mover->GetTotalEffectiveness() >= 1.0f);
+    const std::vector<uint8_t> screen = MCScreenInput::ShownScreen();
+    const int32_t across = ScreenWindow()->Width();
+    const auto at = [&](int32_t x)
+    { return screen.at(static_cast<size_t>((icon->GlobalY() + PipRows[0]) * across + icon->GlobalX() + x)); };
+    CHECK(at(PortraitLeft - Gap - 1) != Black);
+    CHECK_EQ(at(PortraitLeft - Gap), Black);
+    CHECK_EQ(at(PortraitLeft - 1), Black);
+
+    MCScreenInput::SaveShot("classic_card_pips", MCScreenInput::ScreenHash());
+    // And as the player sees it at 1920x1080 (saved with --shots).
+    constexpr MCMenusPictures::MCWindowSize Wide{1920, 1080};
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+    REQUIRE(display != nullptr);
+    REQUIRE(MCMenusPictures::SetWindowPixels(*display, Wide.Width, Wide.Height));
+    Frames(2);
+    MCScreenInput::SaveWindowShot("classic_card_pips_wide");
+
+    // Two wounds: two pips off the right.
+    constexpr float Wounds = 2.0f;
+    pilot->Wounds = Wounds;
+    Frames(2);
+
+    for (const int32_t row : PipRows)
+    {
+        CHECK_EQ(drawn(row), expected(Pips - static_cast<int32_t>(Wounds)));
+    }
+
+    MCScreenInput::SaveShot("classic_card_pips_wounded", MCScreenInput::ScreenHash());
 }
