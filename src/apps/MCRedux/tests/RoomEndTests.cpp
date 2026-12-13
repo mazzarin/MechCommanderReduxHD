@@ -913,8 +913,8 @@ TEST_CASE_ISOLATED("game: a co-op guest whose rejoin fails holds no campaign in 
         return;
     }
 
-    constexpr std::string_view Port = "28994";
-    constexpr std::string_view OtherPort = "28996";
+    constexpr std::string_view Port = "29664";
+    constexpr std::string_view OtherPort = "29666";
     constexpr std::string_view HostKey = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
     REQUIRE(MCTestGame::StartLogistics());
     MCTestGuest::OpenLan();
