@@ -74,7 +74,7 @@ namespace
     constexpr std::string_view RemoveHelp = "RIGHT-CLICK: REMOVE";
     constexpr std::string_view LockedHint = "THE HOST SETS THESE.";
     constexpr std::string_view DifficultyLabel = "DIFFICULTY";
-    constexpr std::string_view DifficultyLine = "THE HOST'S, FOR EVERY PLAYER.";
+    constexpr std::string_view DifficultyLine = "APPLIES TO EVERY PLAYER.";
     /// <summary>A change's sound (MCLogOptionList's ChangedSound).</summary>
     constexpr uint32_t ChangedSound = 15;
     /// <summary>RmlUi's right mouse button.</summary>

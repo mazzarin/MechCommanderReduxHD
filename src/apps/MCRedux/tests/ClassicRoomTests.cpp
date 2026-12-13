@@ -1313,6 +1313,8 @@ TEST_CASE_ISOLATED("game: CLASSIC's co-op room seats and moves its players by th
     Settle();
     Click(OptionsTab());
     ShootAtEachShape("6 co-op options");
+    // The campaign's one option, its DIFFICULTY: the host's, said as what it does (the user's, 13 Dec).
+    CHECK_EQ(Find("#options .option .second").GetInnerRML(), std::string("APPLIES TO EVERY PLAYER."));
 
     // F7 from the campaign's DIFFICULTY: MODERN's room, which shows it, not a match's options, none of which the host can
     // change here; back on the same tab.
