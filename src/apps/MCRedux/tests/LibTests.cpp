@@ -466,6 +466,32 @@ TEST_CASE("file: a line longer than the read is cut and loses the next byte")
 }
 
 /// <summary>
+/// Original behaviour: the original's lines ran to their first CR, so a line feed starting one was whitespace before
+/// its words. A reader of its CR LF files steps over them (SkipLineFeeds) within the line's window, as the sort tables
+/// do: the Repulse's objsort.rsp starts with one, which read as an empty line set every component one off.
+/// </summary>
+TEST_CASE("file: line feeds starting a line are stepped over within its window")
+{
+    MCTestContextScope scope;
+    MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+    files.AddFile("data\\sort.rsp", std::string_view("\n-1,0,none\r\n\n\n44,13,Sensor\r\n\r\n12,2,last"));
+    MCFile file;
+    REQUIRE_EQ(file.Open("data\\sort.rsp"), NO_ERR);
+    CHECK_EQ(file.SkipLineFeeds(100), 1);
+    CHECK_EQ(file.ReadLine(100), std::string("-1,0,none"));
+    CHECK_EQ(file.SkipLineFeeds(1), 1);
+    CHECK_EQ(file.SkipLineFeeds(100), 1);
+    CHECK_EQ(file.ReadLine(100), std::string("44,13,Sensor"));
+
+    // An empty line ended by a CR stays a line, as the original read it.
+    CHECK_EQ(file.SkipLineFeeds(100), 0);
+    CHECK_EQ(file.ReadLine(100), std::string());
+    CHECK_EQ(file.SkipLineFeeds(100), 0);
+    CHECK_EQ(file.ReadLine(100), std::string("12,2,last"));
+    CHECK_EQ(file.SkipLineFeeds(100), 0);
+}
+
+/// <summary>
 /// A child file is a window into its parent from the parent's read position. A parent read whole into memory (a
 /// FastFile entry, a test's memory file) takes no window children (TOO_MANY_CHILDREN, as the original), and closing
 /// a parent closes its children.

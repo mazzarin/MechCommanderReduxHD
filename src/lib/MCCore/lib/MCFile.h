@@ -177,6 +177,17 @@ public:
     /// <summary><see cref="ReadLine(std::span{char}, int32_t)"/> into bytes.</summary>
     int32_t ReadLine(std::span<uint8_t> buffer, int32_t maxLength);
 
+    /// <summary>
+    /// Moves past the line feeds that start the next line, looking at no more than <paramref name="maxLength"/> bytes.
+    /// </summary>
+    /// <remarks>
+    /// Original behaviour: the original's lines ran to their first CR, so a line feed that starts one was part of it
+    /// (as whitespace before its words), where ReadLine, which also ends a line at a line feed, would read an empty
+    /// line. A reader of the original's CR LF files calls this before ReadLine.
+    /// </remarks>
+    /// <returns>How many line feeds were stepped over.</returns>
+    int32_t SkipLineFeeds(int32_t maxLength);
+
     /// <summary>Writes one byte.</summary>
     int32_t WriteByte(uint8_t value);
 

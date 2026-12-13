@@ -541,6 +541,28 @@ int32_t MCFile::ReadLine(std::span<uint8_t> buffer, int32_t maxLength)
     return ReadLine(std::span(reinterpret_cast<char*>(buffer.data()), buffer.size()), maxLength);
 }
 
+int32_t MCFile::SkipLineFeeds(int32_t maxLength)
+{
+    CloseIfOrphaned();
+
+    if (!IsOpen() || maxLength <= 0)
+    {
+        return 0;
+    }
+
+    std::vector<uint8_t> window(static_cast<size_t>(maxLength), 0);
+    const int32_t got = ReadRawAt(_LogicalPosition, window);
+    int32_t lineFeeds = 0;
+
+    while (lineFeeds < got && window[static_cast<size_t>(lineFeeds)] == '\n')
+    {
+        ++lineFeeds;
+    }
+
+    _LogicalPosition += static_cast<uint32_t>(lineFeeds);
+    return lineFeeds;
+}
+
 int32_t MCFile::WriteRaw(std::span<const uint8_t> data)
 {
     // Port-only (Redux HD): a file made in memory grows as it's written.
