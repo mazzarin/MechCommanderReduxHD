@@ -1052,13 +1052,8 @@ namespace MCTestGame
             std::string_view What;
         };
 
-        constexpr std::array<MCClassicOpen, 3> ClassicOpen{{
-            {"in c_list at (505, 339) is cut: right",
-             "LOAD MAP's RESOURCE POINTS box cuts a map's six-figure pair (480,000 / 450,0)"},
-            {"div.note in div.at.clip.name.waiting", "a player waiting on MCO: a long name runs under the row's note"},
-            {"in c_pane lies past the window",
-             "PURCHASING's and the 'MECH BAY's right part drawn 2 pixels past the window's right at 3840x1600"},
-        }};
+        /// <summary>None open: LOAD MAP's points, a waiting player's note and the right part past 16:9 fixed (14 Dec).</summary>
+        constexpr std::array<MCClassicOpen, 0> ClassicOpen{};
 
         constexpr std::string_view Between = "; ";
 
