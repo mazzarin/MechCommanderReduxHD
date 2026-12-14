@@ -675,6 +675,12 @@ namespace MCClassicTokens
         inline constexpr int SaleBarLeft = 2;
         inline constexpr int SaleOutlineFromBar = 2;
         inline constexpr int VehicleDialogOutlineLeft = MechOutlineLeft + 1;
+        /// <summary>
+        /// Port-only (with HD art; the user's, 13 Dec: "the vehicle icon isn't centered"): a vehicle's outline at the
+        /// 'Mech's place, its drawing centred in its outline's width (MCRmlArt's CentringShift): half a pixel off the
+        /// box's middle at most (release 12's place left the Savannah's 7 pixels from the box's left, 4 from its right).
+        /// </summary>
+        inline constexpr int VehicleDialogOutlineCentred = MechOutlineLeft;
     }
 
     /// <summary>The 'MECH BAY (MCMechBayClassic).</summary>

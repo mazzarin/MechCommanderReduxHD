@@ -31,6 +31,7 @@
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurVehicleList.h"
+#include "logistics/MCPurchaseClassic.h"
 #include "logistics/MCRoomClassic.h"
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCSaves.h"
@@ -2500,6 +2501,46 @@ namespace
             MCHdArt::SetPackFolder({});
         }
     };
+}
+
+/// <summary>
+/// Port-only (the user's, 13 Dec: "the vehicle icon isn't centered in the purchase vehicle screen"): with HD art,
+/// PURCHASE VEHICLE draws a vehicle's outline centred (its drawing centred in its outline, at a 'Mech's place); without,
+/// release 12's place and 1998's pixels.
+/// </summary>
+TEST_CASE_ISOLATED("game: PURCHASE VEHICLE centres a vehicle's outline with HD art, release 12's place without")
+{
+    using namespace MCClassicTokens::Purchase;
+    const MCWidePiecesRestore restore;
+    const MCScratchFolder scratch("mc_classic_tests", "vehicle-deal");
+    const std::filesystem::path pack = scratch.Path() / "pack";
+    std::filesystem::create_directories(pack);
+    constexpr int32_t Savannah = 3;
+
+    const auto outline = []
+    {
+        std::vector<MCDrawn> drawn;
+        MCPainter painter(drawn);
+        MCPurchaseClassic::PaintVehicleDeal(painter, Savannah);
+        const auto found = std::ranges::find(drawn, MCPainter::PictureKind, &MCDrawn::Kind);
+        REQUIRE(found != drawn.end());
+        return *found;
+    };
+
+    GHdArt = 0;
+    MCHdArt::SetPackFolder(pack);
+    const MCDrawn released = outline();
+    CHECK_EQ(released.X, VehicleDialogOutlineLeft);
+    CHECK(released.Source.ends_with(MCRmlArt::AsReleasedPixels));
+
+    GHdArt = 1;
+    MCHdArt::SetPackFolder(pack);
+    REQUIRE(MCHdArt::Active());
+    const MCDrawn centred = outline();
+    CHECK_EQ(centred.X, VehicleDialogOutlineCentred);
+    // Its drawing centred in its outline (no release 12 ending), the outline half a pixel off the box's middle at most.
+    CHECK_EQ(centred.Source, MCRmlArt::WholeUnitSource(false, Savannah));
+    CHECK(std::abs((DialogPictureSize - MCClassicTokens::Tile::OutlineWidth) - 2 * VehicleDialogOutlineCentred) <= 1);
 }
 
 /// <summary>

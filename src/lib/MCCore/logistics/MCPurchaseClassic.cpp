@@ -20,6 +20,7 @@
 #include "main/MCLogisticsShared.h"
 #include "object/MCMasterComponent.h"
 #include "sound/MCSoundSystem.h"
+#include "sprite/MCHdArt.h"
 #include "ui/MCRmlArt.h"
 
 #include <algorithm>
@@ -979,13 +980,7 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
                     .UnitCost = data.Cost,
                     .Most = MaxPurchase(data.NumAvailable),
                     .Title = data.Name,
-                    .Picture =
-                        [index = data.NameIndex](MCPainter& painter)
-                    {
-                        painter.Fill(0, 0, SquareSize, SquareSize, Black);
-                        painter.Picture(VehicleDialogOutlineLeft, 0, OutlineWidth, OutlineHeight,
-                                        WholeOutline(false, index, MCRmlArt::AsReleasedPixels));
-                    },
+                    .Picture = [index = data.NameIndex](MCPainter& painter) { PaintVehicleDeal(painter, index); },
                     .Answer =
                         [this, weak = std::weak_ptr<MCPurVehicle>(row.Vehicle)](bool accepted, int32_t quantity)
                     {
@@ -1335,6 +1330,21 @@ void MCPurchaseClassic::PaintLook(MCPainter& painter) const
 void MCPurchaseClassic::PaintPaneLook(MCPainter& pane)
 {
     MCClassicInventory::PaintPanePicture(pane, Background);
+}
+
+void MCPurchaseClassic::PaintVehicleDeal(MCPainter& painter, int32_t nameIndex)
+{
+    painter.Fill(0, 0, SquareSize, SquareSize, Black);
+
+    if (MCHdArt::Active())
+    {
+        painter.Picture(VehicleDialogOutlineCentred, 0, OutlineWidth, OutlineHeight,
+                        WholeOutline(false, nameIndex, {}));
+        return;
+    }
+
+    painter.Picture(VehicleDialogOutlineLeft, 0, OutlineWidth, OutlineHeight,
+                    WholeOutline(false, nameIndex, MCRmlArt::AsReleasedPixels));
 }
 
 void MCPurchaseClassic::PaintStoreDiagram(MCPainter& painter, int x, int y, int32_t nameIndex, std::string_view ending)
