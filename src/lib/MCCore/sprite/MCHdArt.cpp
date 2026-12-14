@@ -324,6 +324,12 @@ namespace
             /// thousand looks, which each ask again would repeat.
             /// </summary>
             std::optional<int32_t> Frames = std::nullopt;
+            /// <summary>
+            /// Port-only (MCHdArt::LoadFolders): the folder a load's fill would note, found first by a unit's first steps
+            /// whichever way it's sent (MCHdArt::ReadAs::Opening), which may never be drawn: noted if the load asks for
+            /// it after all (ArchiveOf), else never, so the lists and the fill on the GPU hold none of them.
+            /// </summary>
+            std::optional<std::filesystem::path> LoadFolderUnnoted;
         };
 
         /// <summary>The archive its frames are in (found once: ArchiveOf; none there: null).</summary>
@@ -2013,12 +2019,19 @@ namespace
     /// <summary>
     /// The archive standing for the nearest of <paramref name="folder"/>'s folders (up to its pack's) that has one, and
     /// the start of its frames' entries' names there (the rest of the folder's path), found the first time: frames are
-    /// read without walking the folders' paths. None for a folder of unmade art (FrameFolder::Unmade).
+    /// read without walking the folders' paths. None for a folder of unmade art (FrameFolder::Unmade). Unless
+    /// <paramref name="loads"/> is false (a unit's first steps' asks), a load's fill notes the folder (NoteLoadFolder).
     /// </summary>
-    const FrameFolder::InArchive& ArchiveOf(FrameFolder& folder)
+    const FrameFolder::InArchive& ArchiveOf(FrameFolder& folder, bool loads = true)
     {
         if (folder.Archived.has_value())
         {
+            if (loads && folder.Archived->LoadFolderUnnoted.has_value())
+            {
+                NoteLoadFolder(*folder.Archived->LoadFolderUnnoted);
+                folder.Archived->LoadFolderUnnoted.reset();
+            }
+
             return *folder.Archived;
         }
 
@@ -2041,7 +2054,16 @@ namespace
                 if (HoldsArchive(*archive))
                 {
                     const bool hashed = at != folder.Path && IsHashName(folder.Path.filename().generic_string());
-                    NoteLoadFolder((hashed ? at : folder.Path).lexically_relative(pack));
+                    std::filesystem::path held = (hashed ? at : folder.Path).lexically_relative(pack);
+
+                    if (loads)
+                    {
+                        NoteLoadFolder(held);
+                    }
+                    else if (TheState().RecordingLoad)
+                    {
+                        found.LoadFolderUnnoted = std::move(held);
+                    }
                 }
 
                 found.Archive = std::move(archive);
@@ -7913,7 +7935,8 @@ namespace
                 folder.Loose = folder.Loose.has_value() ? folder.Loose : IsDirectory(folder.Path);
                 at->second.Hashed = folder.Names == Naming::Hash;
 
-                if (const FrameFolder::InArchive* const archived = *folder.Loose ? nullptr : &ArchiveOf(folder);
+                if (const FrameFolder::InArchive* const archived =
+                        *folder.Loose ? nullptr : &ArchiveOf(folder, kind != AheadKind::FirstSteps);
                     archived != nullptr && archived->Archive != nullptr)
                 {
                     Follow follow{FrameKey{ask.Folder, 0}, 0, archived->Archive, archived->Prefix,
