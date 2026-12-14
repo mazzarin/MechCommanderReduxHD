@@ -27,6 +27,7 @@
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/ElementText.h>
 
 #include <random>
 #include <regex>
@@ -786,6 +787,47 @@ TEST_CASE_ISOLATED("menus: the probe screen lays out and reads at every window t
             probe.Key(SDLK_E);
         }
     }
+}
+
+namespace
+{
+    /// <summary>
+    /// A page with each of the layout check's faults once: a box hiding what overflows it with its second line under
+    /// its foot, a placed button laid over a line of words, and the same faults by design (a row cut at its edge, class
+    /// cut; the kit's fade over the same words).
+    /// </summary>
+    constexpr std::string_view FaultsPage = R"(<rml><head><style>
+body, div { display: block; }
+body { width: 640px; height: 480px; font-family: Saira; font-size: 16px; line-height: 20px; color: #ffffff; }
+#hiding { width: 300px; height: 24px; overflow: hidden; }
+#cut-row { width: 300px; height: 24px; overflow: hidden; }
+#under { width: 300px; height: 40px; }
+#button { position: absolute; left: 0px; top: 60px; width: 300px; height: 30px; background-color: #123456; }
+.fade { position: absolute; left: 0px; top: 60px; width: 300px; height: 30px; background-color: #123456; }
+</style></head><body>
+<div id="hiding">first line<br/>second line</div>
+<div id="cut-row" class="cut">first row<br/>second row</div>
+<div id="under">under it</div>
+<div id="button"></div>
+<div class="fade"></div>
+</body></rml>)";
+}
+
+/// <summary>
+/// MCRmlChecks::BoxProblems finds a line cut by a box that hides what overflows it (not one its design cuts, class
+/// cut) and a placed element with a ground laid over a line of words (not the kit's fade, laid there by design).
+/// </summary>
+TEST_CASE_ISOLATED("menus: the layout check finds a line cut by its box and a button laid over words")
+{
+    MCHeadlessProbe probe(PlayersWindows[0].Width, PlayersWindows[0].Height);
+    REQUIRE_EQ(probe.Error, "");
+    Rml::ElementDocument* page = probe.Context().LoadDocumentFromMemory(std::string(FaultsPage));
+    REQUIRE(page != nullptr);
+    page->Show();
+    probe.Frames();
+    const std::string found = MCRmlChecks::BoxProblems(probe.Context());
+    page->Close();
+    CHECK_EQ(found, "'second line' is cut by div#hiding; div#button lies over 'under it' in div#under; ");
 }
 
 /// <summary>A probe resized while shown draws as one shown fresh at the new size: 1280x720 to 1920x1080, and 640x480 to 3440x1440.</summary>

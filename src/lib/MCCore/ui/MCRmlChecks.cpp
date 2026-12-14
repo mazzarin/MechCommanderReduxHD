@@ -25,6 +25,25 @@ namespace
     constexpr const char* GroundOkClass = "ground-ok";
     /// <summary>A row its design cuts at its box's edge (a map description's banner row longer than the line).</summary>
     constexpr const char* CutClass = "cut";
+    /// <summary>
+    /// A placed element its design lays over words (a list's fade, a veil), the attribute's value saying why; any other
+    /// placed element with a ground lying over a line of words hides it.
+    /// </summary>
+    constexpr const char* CoversAttribute = "data-covers";
+    /// <summary>The kit's placed elements whose design lays them over words, each with why.</summary>
+    struct MCCoverByDesign
+    {
+        const char* Class;
+        const char* Why;
+    };
+
+    constexpr std::array<MCCoverByDesign, 3> CoversByDesign{{
+        {"fade", "a scroll box's fade over its last lines: more lies below"},
+        {"veil", "a window's veil dims the screen under it"},
+        {"ring-over", "the chosen card's ring drawn round its name plate"},
+    }};
+    /// <summary>The kit's scrolling box: it hides what overflows it and scrolls to it (the wheel, the rail, the keys).</summary>
+    constexpr const char* ScrollerClass = "scroller";
     constexpr float ByteMax = 255.0f;
 
     struct MCArea
@@ -77,6 +96,22 @@ namespace
         const Rml::Style::ComputedValues& values = element.GetComputedValues();
         return values.overflow_x() != Rml::Style::Overflow::Visible ||
                values.overflow_y() != Rml::Style::Overflow::Visible;
+    }
+
+    /// <summary>Whether <paramref name="element"/> hides what overflows it (overflow hidden: it never scrolls to it).</summary>
+    bool Hides(Rml::Element& element)
+    {
+        const Rml::Style::ComputedValues& values = element.GetComputedValues();
+        return !element.IsClassSet(ScrollerClass) && (values.overflow_x() == Rml::Style::Overflow::Hidden ||
+                                                      values.overflow_y() == Rml::Style::Overflow::Hidden);
+    }
+
+    /// <summary>Whether <paramref name="element"/>'s design lays it over words (data-covers, or the kit's own).</summary>
+    bool CoversByDesignOf(Rml::Element& element)
+    {
+        return element.HasAttribute(CoversAttribute) ||
+               std::ranges::any_of(CoversByDesign,
+                                   [&](const MCCoverByDesign& cover) { return element.IsClassSet(cover.Class); });
     }
 
     /// <summary>Whether <paramref name="element"/> is a row cut at its edge by design (it clips its line).</summary>
@@ -393,9 +428,17 @@ namespace
     }
 
     /// <summary>A text's lines of words, each from its capitals' top to its baseline.</summary>
-    std::vector<MCArea> LinesOf(Rml::ElementText& text)
+    /// <summary>A line of words: its capitals' top to its baseline, and its words.</summary>
+    struct MCWordsLine
     {
-        std::vector<MCArea> lines;
+        MCArea Area;
+        std::string Words;
+    };
+
+    /// <summary>The lines of words <paramref name="text"/> draws (blank ones left out), in order.</summary>
+    std::vector<MCWordsLine> WordsLinesOf(Rml::ElementText& text)
+    {
+        std::vector<MCWordsLine> lines;
         // RmlUi sets the face at the font size cut to whole pixels.
         const float capitals = std::floor(text.GetParentNode()->GetComputedValues().font_size()) * CapHeight;
         const Rml::Vector2f origin = text.GetAbsoluteOffset(Rml::BoxArea::Border);
@@ -409,9 +452,17 @@ namespace
 
             const float left = origin.x + line.position.x;
             const float baseline = origin.y + line.position.y;
-            lines.push_back(MCArea{left, baseline - capitals, left + static_cast<float>(line.width), baseline});
+            lines.push_back(
+                {MCArea{left, baseline - capitals, left + static_cast<float>(line.width), baseline}, line.text});
         }
 
+        return lines;
+    }
+
+    std::vector<MCArea> LinesOf(Rml::ElementText& text)
+    {
+        std::vector<MCArea> lines;
+        std::ranges::transform(WordsLinesOf(text), std::back_inserter(lines), &MCWordsLine::Area);
         return lines;
     }
 
@@ -536,6 +587,159 @@ namespace
         for (int i = 0; i < element.GetNumChildren(); ++i)
         {
             LinesIn(*element.GetChild(i), inner, found);
+        }
+    }
+
+    /// <summary>The box that hides what overflows it nearest round a line, and what it shows.</summary>
+    struct MCHider
+    {
+        Rml::Element* Box = nullptr;
+        MCArea Shows;
+    };
+
+    /// <summary>
+    /// The cut lines' problems: a line of words shown (not scrolled away) but not whole inside the boxes round it that
+    /// hide what overflows them, top, foot or side (a summary's last line under a box's foot), but a row its design cuts
+    /// (class <c>cut</c>). A scrolling box's edge cuts its lines by design (its fade).
+    /// </summary>
+    void CheckCuts(Rml::Element& element, const MCArea& scrolls, const MCHider& hider, std::string& wrong)
+    {
+        if (!element.IsVisible())
+        {
+            return;
+        }
+
+        if (auto* text = dynamic_cast<Rml::ElementText*>(&element); text != nullptr)
+        {
+            if (hider.Box == nullptr || CutByDesign(*text->GetParentNode()))
+            {
+                return;
+            }
+
+            for (const MCWordsLine& line : WordsLinesOf(*text))
+            {
+                if (!line.Area.Meet(scrolls).Empty() && !line.Area.Within(hider.Shows))
+                {
+                    wrong += std::format("'{}' is cut by {}; ", line.Words, NameOf(*hider.Box));
+                }
+            }
+
+            return;
+        }
+
+        const MCArea padding = AreaOf(element, Rml::BoxArea::Padding);
+        const MCArea inner = Clips(element) && !Hides(element) ? scrolls.Meet(padding) : scrolls;
+        const MCHider within =
+            Hides(element) ? MCHider{&element, hider.Box == nullptr ? padding : hider.Shows.Meet(padding)} : hider;
+
+        for (int i = 0; i < element.GetNumChildren(); ++i)
+        {
+            CheckCuts(*element.GetChild(i), inner, within, wrong);
+        }
+    }
+
+    /// <summary>A line of words as shown, the element drawing it, and its place in the document's order.</summary>
+    struct MCShownLine
+    {
+        MCArea Area;
+        std::string Words;
+        Rml::Element* Owner = nullptr;
+        size_t Order = 0;
+    };
+
+    /// <summary>A placed element with a ground (a colour or a decorator), and its place in the document's order.</summary>
+    struct MCCover
+    {
+        Rml::Element* Element = nullptr;
+        size_t Order = 0;
+    };
+
+    /// <summary>The lines of words shown within <paramref name="clip"/>, and the placed elements with a ground.</summary>
+    void GatherCovers(Rml::Element& element, const MCArea& clip, size_t& order, std::vector<MCShownLine>& lines,
+                      std::vector<MCCover>& covers)
+    {
+        if (!element.IsVisible())
+        {
+            return;
+        }
+
+        const size_t at = order++;
+
+        if (auto* text = dynamic_cast<Rml::ElementText*>(&element); text != nullptr)
+        {
+            for (const MCWordsLine& line : WordsLinesOf(*text))
+            {
+                if (const MCArea shown = line.Area.Meet(clip); !shown.Empty())
+                {
+                    lines.push_back({shown, line.Words, text->GetParentNode(), at});
+                }
+            }
+
+            return;
+        }
+
+        const Rml::Style::ComputedValues& values = element.GetComputedValues();
+
+        if (Placed(element) && !CoversByDesignOf(element) &&
+            (values.background_color().alpha > 0 || values.has_decorator()))
+        {
+            covers.push_back({&element, at});
+        }
+
+        const MCArea inner = Clips(element) ? clip.Meet(AreaOf(element, Rml::BoxArea::Padding)) : clip;
+
+        for (int i = 0; i < element.GetNumChildren(); ++i)
+        {
+            GatherCovers(*element.GetChild(i), inner, order, lines, covers);
+        }
+    }
+
+    /// <summary>
+    /// The nearest positioned element round <paramref name="element"/> (placed, or relative: each drawn over the flow in
+    /// the document's order), itself counted; none in the flow.
+    /// </summary>
+    Rml::Element* PositionedRound(Rml::Element* element)
+    {
+        for (Rml::Element* at = element; at != nullptr; at = at->GetParentNode())
+        {
+            if (Placed(*at) || at->GetComputedValues().position() == Rml::Style::Position::Relative)
+            {
+                return at;
+            }
+        }
+
+        return nullptr;
+    }
+
+    /// <summary>
+    /// The covers' problems: a placed element with a ground (a button laid over a page) lying over a line of words it
+    /// doesn't hold and draws after (one in the flow, or in a placed element round it or before it), but one its design
+    /// lays there (<see cref="CoversAttribute"/>).
+    /// </summary>
+    void CheckCovers(Rml::ElementDocument& document, const MCArea& window, std::string& wrong)
+    {
+        std::vector<MCShownLine> lines;
+        std::vector<MCCover> covers;
+        size_t order = 0;
+        GatherCovers(document, window, order, lines, covers);
+
+        for (const MCCover& cover : covers)
+        {
+            const MCArea area = AreaOf(*cover.Element, Rml::BoxArea::Border).Meet(ClipOf(*cover.Element, window));
+
+            for (const MCShownLine& line : lines)
+            {
+                // Its own words; or words in a positioned element drawn after it, not one round it (over it).
+                Rml::Element* placed = PositionedRound(line.Owner);
+                const bool drawnOver =
+                    placed != nullptr && line.Order > cover.Order && !InsideOf(cover.Element, *placed);
+
+                if (!InsideOf(line.Owner, *cover.Element) && !drawnOver && area.Overlaps(line.Area))
+                {
+                    wrong += std::format("{} lies over '{}' in {}; ", NameOf(*cover.Element), line.Words,
+                                         NameOf(*line.Owner));
+                }
+            }
         }
     }
 
@@ -725,6 +929,8 @@ namespace MCRmlChecks
         for (Rml::ElementDocument& document : ShownDocuments(context))
         {
             CheckBoxes(document, window, window, wrong);
+            CheckCuts(document, window, MCHider{}, wrong);
+            CheckCovers(document, window, wrong);
         }
 
         return wrong;
