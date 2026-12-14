@@ -80,6 +80,12 @@ public:
     int LineOfSight(MCVector3D point) override;
     int LineOfFire(MCGameObject& target) override;
     float RelFacingTo(MCVector3D goal, int32_t bodyPart) override;
+    /// <summary>
+    /// Port-only (MCBattleMech::MoveAhead): <see cref="RelFacingTo"/>'s turn as if the mover stood at
+    /// <paramref name="from"/>, facing as it does: the degrees from its facing to the way from there to
+    /// <paramref name="goal"/>, negative to the left. Changes nothing.
+    /// </summary>
+    [[nodiscard]] float RelFacingFrom(MCVector3D from, MCVector3D goal) const;
     float RelViewFacingTo(MCVector3D goal) override;
     /// <summary>Deselecting keeps the selection a second longer (unless networked); selecting sets it.</summary>
     void SetSelected(int32_t newSelected) override;
