@@ -25,8 +25,10 @@
         display: flex; flex-direction: column; }
 #page > * { flex: 0 0 auto; }
 /* Its picture: the briefing map of the mission CONTINUE plays (its first mission's when it isn't started) covering its
-   strip, on the sunk ground while it's read; a package's own art later (campaign.json). */
-#picture { height: 84dp; margin-bottom: var(--s-8); background-color: var(--c-sunk); }
+   strip, on the sunk ground while it's read; a package's own art later (campaign.json). The strip gives up its height to
+   a long page (a two-line name, TECH BASE and a two-line summary: Darkest Hours'), the map still covering it, so the
+   page's words stay over the foot's rule. */
+#picture { flex: 0 1 84dp; min-height: 32dp; margin-bottom: var(--s-8); background-color: var(--c-sunk); }
 #page-name { margin-bottom: var(--s-2); }
 #page-authors { margin-bottom: var(--s-8); }
 #page .fact .label { flex: 0 0 64dp; }
