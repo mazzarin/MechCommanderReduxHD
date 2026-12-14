@@ -248,7 +248,13 @@ public:
         std::vector<MCBar> Skills;
         std::string Rating{NoShare};
         std::string Penalty{NoShare};
+        /// <summary>
+        /// Its damage diagram: a 'Mech's 1998's outline (MCClassicParts::DiagramSource, the user's, 14 Dec: "the outline
+        /// like classic"), against its height line; a vehicle's picture.
+        /// </summary>
         std::string Diagram{NoPicture};
+        /// <summary>A 'Mech's height line beside its outline, "11M" at its foot (MCClassicParts::HeightSource).</summary>
+        std::string Height{NoPicture};
         int Condition = 0;
         std::string Shade;
         std::string ArmorNow;
@@ -855,8 +861,13 @@ namespace MCCampaignMenu
     /// is a single capital letter; else the name whole, no letter.
     /// </summary>
     MCVariantName VariantName(std::string_view name);
-    /// <summary>A picture's source as a card's decorator (none for none): a unit standing at its place's foot.</summary>
-    std::string Pictured(std::string_view source);
+    /// <summary>Where <see cref="Pictured"/> stands a picture in its place: its middle, at its foot.</summary>
+    inline constexpr std::string_view FootMiddle = "center bottom";
+    /// <summary>
+    /// A picture's source as a card's decorator (none for none): a unit standing at its place's foot, in its middle or
+    /// at <paramref name="place"/> (RmlUi's image decorator's alignment, "right bottom").
+    /// </summary>
+    std::string Pictured(std::string_view source, std::string_view place = FootMiddle);
     /// <summary>
     /// A MechWarrior's portrait (a <see cref="PilotSource"/>) as a good's decorator (none for none): at its place's top
     /// left, level with the name beside it.

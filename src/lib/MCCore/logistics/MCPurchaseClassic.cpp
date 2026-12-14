@@ -3,6 +3,7 @@
 #include "MCPort.h"
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiGlobals.h"
+#include "logistics/MCClassicParts.h"
 #include "logistics/MCClassicTokens.h"
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCMechBay.h"
@@ -66,8 +67,6 @@ namespace
     constexpr std::array<size_t, 3> VariantDrawOrder = {0, 2, 1};
     constexpr std::array<std::string_view, 3> VariantNameArt = {"lspflma", "lspflmw", "lspflmj"};
     constexpr std::array<std::string_view, 3> SoldOutNameArt = {"lspfdma", "lspfdmw", "lspfdmj"};
-    /// <summary>The picture's shades: every location whole (release 12's store drew its tables 5 and 0 alone).</summary>
-    constexpr std::string_view WholeShades = "1111111111111111";
     constexpr int SoldOutFrame = 0x13;
     constexpr int VehicleSoldOutFrame = 6;
     constexpr std::string_view VehiclePictureFrames = "0,1,2,3,4";
@@ -1366,7 +1365,7 @@ void MCPurchaseClassic::PaintMechRow(MCPainter& painter, MCPurMech& purMech, std
     MCPainter pictureBox = row.Clipped(PictureLeft, PictureTop, PictureWidth, PictureHeight);
     pictureBox.Fill(PictureLeft, PictureTop, PictureWidth, PictureHeight, Black);
     pictureBox.Picture(PictureLeft, PictureTop, PictureWidth, PictureHeight,
-                       std::format("{}{}/{}", MCRmlArt::ClassicDiagramScheme, picture, WholeShades));
+                       MCClassicParts::WholeDiagramSource(picture));
 
     // The texts: weight, class, armour, structure, speed.
     int32_t internals = 0;

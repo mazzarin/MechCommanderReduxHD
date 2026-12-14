@@ -135,8 +135,12 @@
                                 <div class="u-skills" data-if="r.piloted"><div class="mb" data-for="s : r.skills"><div class="mb-label">{{s.label}}</div><div class="mb-rail"><div class="mb-fill" data-style-width="s.width"></div></div></div></div>
                             </div>
                             <div class="ce-up" data-if="r.mech"><div class="ce-rail"><div class="ce-fill" data-style-height="r.rating"></div><div class="ce-pen" data-style-bottom="r.rating" data-style-height="r.penalty"></div></div><div class="ce-bolt"></div></div>
-                            <div class="u-well"><div class="condition"><div data-attr-class="r.shade" data-style-width="r.condition + '%'"></div></div><div class="u-diagram" data-style-decorator="r.diagram"></div></div>
+                            <div class="u-well"><div class="condition"><div data-attr-class="r.shade" data-style-width="r.condition + '%'"></div></div><div class="u-plan" data-class-mech="r.mech"><div class="u-diagram" data-style-decorator="r.diagram"></div><div class="u-height" data-if="r.mech" data-style-decorator="r.height"></div></div></div>
                             <div class="u-repairs" data-if="r.mech" data-class-mp="mp">
+                                <div class="u-buttons">
+                                    <div class="button priced unpriced refit" data-class-dark="!r.canRefit" data-hint="Refit all"><div>Refit all</div></div>
+                                    <div class="button priced unpriced repair" data-class-dark="!r.canRepair" data-hint="Repair all"><div>Repair all</div></div>
+                                </div>
                                 <div class="u-bars">
                                     <div class="rep"><div class="uline"><div class="label">Armor</div><div class="grow"></div></div><div class="slider" data-if="!mp"><div class="slider-fill" data-style-width="r.armorShare"></div><div class="knob" data-style-left="r.armorShare"></div></div><div class="meter" data-if="mp"><div class="meter-fill" data-style-width="r.armorShare"></div></div></div>
                                     <div class="rep"><div class="uline"><div class="label">Internal</div><div class="grow"></div></div><div class="slider" data-if="!mp"><div class="slider-fill" data-style-width="r.structureShare"></div><div class="knob" data-style-left="r.structureShare"></div></div><div class="meter" data-if="mp"><div class="meter-fill" data-style-width="r.structureShare"></div></div></div>
@@ -254,7 +258,7 @@
                                         <div class="s-descol" data-if="g.warrior"><div class="s-desc">{{g.description}}</div></div>
                                         <div class="ce-up" data-if="g.rated"><div class="ce-rail"><div class="ce-fill" data-style-height="g.rating + '%'"></div></div><div class="ce-bolt"></div></div>
                                         <div class="s-well" data-if="!g.part &amp;&amp; !g.warrior">
-                                            <div class="s-diagram" data-style-decorator="g.diagram"></div>
+                                            <div class="s-diagram" data-style-decorator="g.diagram"></div><div class="s-height" data-if="g.height != 'none'" data-style-decorator="g.height"></div>
                                             <div class="s-kit"><div data-for="k, n : g.kit" data-attr-class="n &lt; g.kit.size ? 'kit ' + k.range : 'kit'"><div class="bul"></div><div class="n">{{k.count}}</div><div>{{k.name}}</div></div></div>
                                         </div>
                                         <div class="s-well blueprint" data-if="g.part" data-style-decorator="g.blueprint"></div>
@@ -285,7 +289,7 @@
                                             <div class="u-skills" data-if="r.piloted"><div class="mb" data-for="s : r.skills"><div class="mb-label">{{s.label}}</div><div class="mb-rail"><div class="mb-fill" data-style-width="s.width"></div></div><div class="mb-value">{{s.value}}</div></div></div>
                                         </div>
                                         <div class="ce-up" data-if="r.mech"><div class="ce-rail"><div class="ce-fill" data-style-height="r.rating"></div><div class="ce-pen" data-style-bottom="r.rating" data-style-height="r.penalty"></div></div><div class="ce-bolt"></div></div>
-                                        <div class="u-well"><div class="condition"><div data-attr-class="r.shade" data-style-width="r.condition + '%'"></div></div><div class="u-diagram" data-style-decorator="r.diagram"></div></div>
+                                        <div class="u-well"><div class="condition"><div data-attr-class="r.shade" data-style-width="r.condition + '%'"></div></div><div class="u-plan" data-class-mech="r.mech"><div class="u-diagram" data-style-decorator="r.diagram"></div><div class="u-height" data-if="r.mech" data-style-decorator="r.height"></div></div></div>
                                         <div class="u-repairs" data-if="r.mech" data-class-mp="mp">
                                             <div class="u-buttons" data-if="r.buttons">
                                                 <div class="button priced refit" data-class-dark="!r.canRefit" data-class-unpriced="r.refitPrice == ''" data-hint="Refit all"><div>Refit all</div><div class="price" data-if="r.refitPrice != ''">{{r.refitPrice}}</div></div>

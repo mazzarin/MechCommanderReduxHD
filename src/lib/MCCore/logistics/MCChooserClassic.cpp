@@ -11,6 +11,8 @@
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Input.h>
 
+#include <algorithm>
+
 namespace
 {
     using namespace MCClassicTokens::Chooser;
@@ -111,6 +113,19 @@ void MCChooserClassic::Bind(MCRmlModel& model)
                     _Wheel -= parts;
                     _Scroll.Wheel(static_cast<int>(parts));
                 });
+}
+
+std::string MCChooserClassic::Fitting(size_t box, std::span<const std::string> forms)
+{
+    if (forms.empty() || box >= BoxWidth.size())
+    {
+        return std::string();
+    }
+
+    const int room = BoxWidth[box] - 2 * BoxInset;
+    const auto fits =
+        std::ranges::find_if(forms, [room](const std::string& form) { return LgWhiteFont->Width(form) <= room; });
+    return fits != forms.end() ? *fits : forms.back();
 }
 
 void MCChooserClassic::List(const std::vector<MCRow>& rows, int picked, MCBoxes boxes)

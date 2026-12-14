@@ -40,6 +40,12 @@ namespace
     constexpr std::string_view TwoTeamsFormat = "{} and {} RP.";
     /// <summary>The list's points when the teams' differ.</summary>
     constexpr std::string_view BothTeamsFormat = "{} / {}";
+    /// <summary>
+    /// CLASSIC's RESOURCE POINTS box (MCChooserClassic's third) when the teams' pair is too long for it, as spaced: the
+    /// pair close, then without its groups' commas (the CLASSIC layout check, 14 Dec: "480,000 / 450,0" cut).
+    /// </summary>
+    constexpr size_t ClassicPointsBox = 2;
+    constexpr std::string_view CloseTeamsFormat = "{}/{}";
     constexpr std::string_view TimeLimitFormat = "Time limit {}.";
     constexpr std::string_view NoTimeLimit = "No time limit.";
     /// <summary>The picked map's description's scroller (choose_map.rml's).</summary>
@@ -97,6 +103,24 @@ namespace
         return map.Team1Points == map.Team2Points
                    ? MCGroupedPoints(map.Team1Points)
                    : std::format(BothTeamsFormat, MCGroupedPoints(map.Team1Points), MCGroupedPoints(map.Team2Points));
+    }
+
+    /// <summary>
+    /// The points as CLASSIC's RESOURCE POINTS box writes them: as the list does (<see cref="PointsOf"/>), or a pair
+    /// that doesn't fit it closer, then without commas.
+    /// </summary>
+    std::string ClassicPointsOf(const MCMatchMap& map)
+    {
+        if (map.Team1Points == map.Team2Points)
+        {
+            return PointsOf(map);
+        }
+
+        const std::array<std::string, 3> forms = {
+            PointsOf(map),
+            std::format(CloseTeamsFormat, MCGroupedPoints(map.Team1Points), MCGroupedPoints(map.Team2Points)),
+            std::format(CloseTeamsFormat, map.Team1Points, map.Team2Points)};
+        return MCChooserClassic::Fitting(ClassicPointsBox, forms);
     }
 }
 
@@ -337,7 +361,7 @@ void MCChooseMapWindow::ListClassic()
     const bool any = _Picked >= 0 && picked != _ClassicMaps.end();
     // RESOURCE POINTS, which 0.7.3 left empty for a match's map: what it starts each team with.
     _Classic->List(_ClassicRows, any ? static_cast<int>(picked - _ClassicMaps.begin()) : -1,
-                   {"", "", any ? PointsOf(_Maps[static_cast<size_t>(_Picked)]) : std::string()});
+                   {"", "", any ? ClassicPointsOf(_Maps[static_cast<size_t>(_Picked)]) : std::string()});
 }
 
 void MCChooseMapWindow::OrderClassic()

@@ -294,7 +294,13 @@
 /* The damage diagram big in its well (1998's black panel), the condition bar over it. */
 .u-well { flex: 0 0 84dp; display: flex; flex-direction: column; padding: var(--pad-card); background-color: var(--c-night); }
 .u-well > * { flex: 0 0 auto; }
-.u-well > .u-diagram { flex: 1 1 0; margin-top: var(--stack-gap); }
+/* The drawing: a 'Mech's 1998's outline (at most its 75 of 1998's pixels wide) and its height line (its 14, never
+   narrower, so its 11M reads whole) side by side at their feet, centred in the well (the user's, 14 Dec: "the outline
+   like classic", "the 11m line"); a vehicle's picture alone, centred. */
+.u-well > .u-plan { flex: 1 1 0; display: flex; flex-direction: row; justify-content: center; margin-top: var(--stack-gap); }
+.u-plan > .u-diagram { flex: 1 1 0; }
+.u-plan.mech > .u-diagram { max-width: 75dp; }
+.u-plan > .u-height { flex: 0 0 14dp; margin-left: var(--s-2); }   /* never narrower: its 11M whole */
 
 /* (29 Nov: the buttons 22 units and the bars 3 apart, so ENGINES and its knob stay inside the row: 104 of its 106.)
    REFIT ALL and REPAIR ALL stacked (each price under its word), over ARMOR, INTERNAL and ENGINES (each its name, what
@@ -364,16 +370,18 @@
 
 /* BRIEFING's foot row (.brief), 1998's as it stands there: as wide as the groups and the map together, its parts
    butted close (4 apart), the bars' names without their values, the parts without their tons; the mech's drawing
-   takes what the rest leave (89, 82 in a match), as tall as the well lets it (97 of the 106). In a match no buttons:
-   the bars' column 56, the payload 100. */
+   takes what the rest leave (89, 82 in a match), as tall as the well lets it (97 of the 106). REFIT ALL and REPAIR ALL
+   over the bars, in a match too (greyed, as CLASSIC's; the user's, 14 Dec), their words 2 in from their edges: the bars'
+   column 70, 56 in a match, the payload 100. */
 .urow.brief > * { margin-right: var(--s-4); }
 .urow.brief > *:last-child { margin-right: 0dp; }
 .urow.brief .u-id { flex-basis: 104dp; }
 .urow.brief .u-name.long { font-size: var(--font-text); }   /* a name too long at 14.8 (HUNCHBACK IIC W): the scale's next size */
 .urow.brief .u-well { flex: 1 1 0; padding: var(--s-2) var(--pad-card); }
-.urow.brief .u-well > .u-diagram { margin-top: var(--s-2); }
+.urow.brief .u-well > .u-plan { margin-top: var(--s-2); }
 .urow.brief .u-repairs { flex-basis: 70dp; }
 .mp .urow.brief .u-repairs { flex-basis: 56dp; }
+.urow.brief .button.priced { padding: 0dp var(--s-2); }
 .urow.brief .u-payload { flex: 0 0 94dp; }          /* 104 with its padding */
 .mp .urow.brief .u-payload { flex-basis: 90dp; }    /* 100 */
 
@@ -490,6 +498,8 @@
 .s-well { flex: 0 0 216dp; display: flex; flex-direction: row; padding: var(--pad-card); background-color: var(--c-night); }
 .s-well > * { flex: 0 0 auto; }
 .s-diagram { width: 75dp; height: 100dp; }
+/* A store 'Mech's height line against its outline, 1998's 14 wide (CLASSIC's store row; the user's, 14 Dec). */
+.s-height { width: 14dp; height: 100dp; margin-left: var(--s-2); }
 .s-kit { flex: 1 1 0; margin-left: var(--gap); }
 .kit { display: flex; flex-direction: row; height: 10dp; font-size: var(--font-fine); line-height: var(--h-line); white-space: nowrap; }
 .kit > * { flex: 0 0 auto; }
@@ -516,7 +526,7 @@
 /* Out of reach (none in stock, too dear): the name and its price dim, what it is and carries still read whole (the user,
    1 Dec: "shouldn't some of these font colors be a brighter white like the other tabs?"). */
 .srow.off .s-name, .srow.off .s-deal .st.cost > .value { color: var(--c-dim); }
-.srow.off .s-diagram, .srow.off .s-pic, .srow.off .s-partpic, .srow.off .s-well.blueprint { opacity: 0.45; }
+.srow.off .s-diagram, .srow.off .s-height, .srow.off .s-pic, .srow.off .s-partpic, .srow.off .s-well.blueprint { opacity: 0.45; }
 /* On the picked (teal) row the grey words lighter, the bars darker, as the game's picked card. */
 .srow.picked .s-sub, .srow.picked .s-desc, .srow.picked .mb-value { color: var(--c-text-chosen); }
 .srow.picked .ce-rail, .srow.picked .mb-rail { background-color: var(--c-chosen-deep); }
@@ -602,7 +612,7 @@
     .s-desc { display: none; }
     .s-body > .s-pic { display: none; }
     .srow.warrior .s-descol { display: none; }
-    .s-well { flex-basis: 183dp; }
+    .s-well { flex-basis: 199dp; }   /* 183 and the height line's 16 (14 and 2 apart) */
     .s-well.blueprint { flex-basis: 150dp; }
 }
 
@@ -707,8 +717,8 @@
 
 /* The mech */
 .u-well { flex: 0 0 100dp; }
-.rows > .urow .u-diagram, .srow .s-diagram { opacity: 0.5; }   /* the lists' other rows; BRIEFING's foot row is the picked unit */
-.rows > .urow.picked .u-diagram, .srow.picked .s-diagram { opacity: 1; }
+.rows > .urow .u-plan, .srow .s-diagram, .srow .s-height { opacity: 0.5; }   /* the lists' other rows; BRIEFING's foot row is the picked unit */
+.rows > .urow.picked .u-plan, .srow.picked .s-diagram, .srow.picked .s-height { opacity: 1; }
 
 /* The repairs: the bars, then the actions at the foot */
 .u-repairs { flex: 0 0 116dp; justify-content: space-between; }

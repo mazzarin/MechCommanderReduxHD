@@ -10,6 +10,57 @@ only the characters on a keyboard. The release script takes the entry under the 
 (version.json) and refuses a release without one.
 -->
 
+## 0.8.6
+
+- Co-op campaigns for the original MechCommander and MechCommander Gold.
+- New tech base: All, with both Inner Sphere and Clan 'Mechs and parts, in multiplayer and, as an option, in
+  campaigns.
+- Community campaigns built in and cleaned up, most bugs addressed: Darkest Hours, Exodus & Turncoat, X-Ray & DSC Raid,
+  Xenocide & Bengal Lancers, Prometheus, LosTech and The Repulse.
+- Classic interface redesigned for modern screens: the briefing, purchasing and mech bay you remember, polished and
+  broken free from 640x480.
+- Range rings: press V to see your weapon ranges.
+- LOAD GAME shows saves by campaign.
+- REMATCH as an available option for some multiplayer.
+- Map editor now supports a third team, 256 units a match, substantial performance improvements and native generation
+  of HD maps.
+- Linux/Steam Deck: Redux HD is confirmed to run under Proton!
+- 1998 cheat codes typed before a mission work again.
+- Braking removed as it was causing movement issues: back to 1998.
+- Fix for mech arms being drawn over its torso in some orientations.
+- Faster map check in multiplayer.
+- Multiplayer fixes.
+- Store fixes: every part on a store's list is for sale, and each spare part has its own row.
+
+- We've found a Star League cache and unearthed three multiplayer missions never released before: Starbase (the
+  largest MCG map ever released!), Over the Top and Clan Field Base. Consider them beta tests.
+- Updated some multiplayer maps at the request of their creator.
+- Cleaned up the match results page.
+- Performance optimizations.
+
+- Three of 1998's unreleased multiplayer maps: Achilles, Big Base Tango and Backwoods Deathmatch.
+- Improved scrolling (including touch)
+- Alt+Enter switches full screen on every screen.
+- Fix for the cursor in Original Cinema.
+- Fix for the map panel closing on Alt+Tab.
+- Fix for a crash after an error message.
+- Multiplayer fixes.
+
+- All new menus. Every screen is remade and set for the future.
+- Most screens support fast keyboard navigation.
+- CONTINUE on the main menu puts you straight back into your latest game, and CAMPAIGNS shows how far you are in each.
+- Pause in a battle changes your settings without leaving the mission.
+- Multiplayer improvements - including MCO integration
+- Community multiplayer maps by RizZen, Erratic Cheese, Harv and Belt Pirates Planetary, Safire, RoniN, Ronin-Prime,
+  Big-T, Vereth, RoadDogg, Raven The Monk, Onionbag, LnWolf666, JEST3R, GS-ShanghaiWolf, Crazybolt and others
+- A repaired mech walks out of its repair bay by itself (Single player only for now)
+- Various fixes
+
+For those updating from 0.6.8 or earlier, this is a two-part update: INSTALL downloads version 0.8.6, then press UPDATE
+on the main menu for the new HD art (7.8 GB, or 4.8 GB for the smaller set), and RESTART when it's done.
+- Remade HD art
+- Substantial performance improvements
+
 ## 0.8.2
 
 - We've found a Star League cache and unearthed three multiplayer missions never released before: Starbase, Over the

@@ -147,8 +147,13 @@ public:
         /// <summary>A store 'Mech's COMBAT EFFECTIVENESS (its fill, a percentage).</summary>
         bool Rated = false;
         int Rating = 0;
-        /// <summary>A store unit's diagram and kit; a part's blueprint (1998's 175x100).</summary>
+        /// <summary>
+        /// A store unit's diagram (a 'Mech's 1998's outline, the user's, 14 Dec: "the outline view on purchasing ...
+        /// just like classic"; its small picture filled) and kit; a part's blueprint (1998's 175x100).
+        /// </summary>
         std::string Diagram{MCCampaignScreen::NoPicture};
+        /// <summary>A store 'Mech's height line beside its outline (MCClassicParts::HeightSource).</summary>
+        std::string Height{MCCampaignScreen::NoPicture};
         std::vector<MCKitRow> Kit;
         std::string Blueprint{MCCampaignScreen::NoPicture};
         /// <summary>The picked store row's BUY can buy it (points, room, one left).</summary>
@@ -267,6 +272,11 @@ public:
     void RowChange(const std::string& control, int choice);
     /// <summary>A click in the rows: the picked store row's BUY, a force row's REFIT ALL or REPAIR ALL (its 'Mech's).</summary>
     void RowClick(Rml::Event& event);
+    /// <summary>
+    /// A click in BRIEFING's foot row (the user's, 14 Dec): its REFIT ALL or REPAIR ALL on <paramref name="unit"/>, the
+    /// unit it shows, as a force row's on the 'MECH BAY; nothing for a unit not the player's to mend.
+    /// </summary>
+    void FootClick(Rml::Event& event, const std::shared_ptr<MCLogPart>& unit);
     /// <summary>The deal window's HOW MANY (from one).</summary>
     void DealCount(int count);
     void DealConfirm();
@@ -274,6 +284,11 @@ public:
     /// <summary>A repair slider moved to <paramref name="position"/> (1998's knob pixels, KnobLeft to KnobRight).</summary>
     void MoveSlider(MCMechBay::MCKnob knob, int position);
     void RepairAll();
+    /// <summary>
+    /// REFIT ALL (<paramref name="refit"/>) or REPAIR ALL on <paramref name="mech"/>, a force 'Mech: made the one worked
+    /// on first.
+    /// </summary>
+    void Mend(const std::shared_ptr<MCLogMech>& mech, bool refit);
     /// <summary>
     /// The lab's REFIT ALL: its 'Mech's damaged weapons and equipment swapped for spares, the store's bought where there
     /// are none, what neither has coming off (<see cref="Refit"/>).
@@ -308,6 +323,8 @@ public:
     const std::vector<MCFitRow>& FittedRows() const { return _Fits; }
     const std::string& DealTitle() const { return _DealTitle; }
     bool DealOpen() const { return _DealOpen; }
+    /// <summary>The deal window's picture, as a decorator.</summary>
+    const std::string& DealPicture() const { return _DealPicture; }
     int DealCountShown() const { return _Deal.has_value() ? _Deal->Count : 0; }
     const std::string& DealTotal() const { return _DealTotal; }
     /// <summary>How many times the lists have been filled (the tests: once a change).</summary>
