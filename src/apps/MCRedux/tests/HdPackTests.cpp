@@ -3976,7 +3976,9 @@ TEST_CASE("hd art: a frame waiting as a set and asked for again sooner is read f
 {
     constexpr RunPiece Gap{0, 0, MCHdArt::ReaderRunGap + 1};
     constexpr std::array<RunPiece, 5> Pieces{Small, Gap, Small, Gap, Small};
-    constexpr size_t RunStartField = 5;
+    // A reader's read in the trace: R begun read unpacked kind archive offset bytes entries.
+    constexpr size_t RunKindField = 4;
+    constexpr size_t RunStartField = 6;
     const int previous = GHdArt;
     GHdArt = 1;
 
@@ -4002,7 +4004,8 @@ TEST_CASE("hd art: a frame waiting as a set and asked for again sooner is read f
         MCHdArt::KeepReadAhead();
         MCHdArt::CloseTrace();
 
-        // The reads' first bytes, in the order read: the frames lie in the archive in their order.
+        // The reads' kinds and first bytes, in the order read: the frames lie in the archive in their order.
+        std::vector<std::string> kinds;
         std::vector<int64_t> starts;
         std::ifstream in(trace);
 
@@ -4015,8 +4018,9 @@ TEST_CASE("hd art: a frame waiting as a set and asked for again sooner is read f
                 fields.emplace_back(part.begin(), part.end());
             }
 
-            if (fields.front() == "K" && fields.size() > RunStartField)
+            if (fields.front() == "R" && fields.size() > RunStartField)
             {
+                kinds.push_back(fields[RunKindField]);
                 starts.push_back(std::stoll(fields[RunStartField]));
             }
         }
@@ -4025,11 +4029,13 @@ TEST_CASE("hd art: a frame waiting as a set and asked for again sooner is read f
 
         if (movesAhead)
         {
+            CHECK_EQ(kinds.front(), "soon");
             CHECK_EQ(starts.front(), std::ranges::max(starts));
             CHECK(std::ranges::is_sorted(starts | std::views::drop(1)));
         }
         else
         {
+            CHECK(std::ranges::all_of(kinds, [](const std::string& kind) { return kind == "set"; }));
             CHECK(std::ranges::is_sorted(starts));
         }
 
