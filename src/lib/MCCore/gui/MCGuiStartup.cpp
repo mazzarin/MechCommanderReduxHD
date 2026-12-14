@@ -389,7 +389,14 @@ namespace
                 return;
             }
 
-            (MCIEquals(word, "-hdhold") ? settings.Hold : settings.MovesAhead) = *on;
+            if (MCIEquals(word, "-hdhold"))
+            {
+                settings.Hold = *on;
+            }
+            else
+            {
+                settings.MovesAhead = *on;
+            }
         }
         else if (MCIEquals(word, "-hdreaderpriority"))
         {
