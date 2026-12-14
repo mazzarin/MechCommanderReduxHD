@@ -75,6 +75,11 @@ namespace
     /// (nearer, it's there, and the way to it says nothing), in meters.
     /// </summary>
     constexpr float MoveAheadArrivedMeters = 20.0f;
+    /// <summary>
+    /// How far a jump a client is told of in its status chunk must land for the mech to take off (SetControlSettings;
+    /// nearer, it stays), in world units: the original's.
+    /// </summary>
+    constexpr float ClientJumpLeastDistance = 8.0f;
 }
 
 auto MCBattleMech::CanMove() -> int
@@ -1549,6 +1554,17 @@ auto MCBattleMech::MoveAhead() -> MCMoveAhead
         return ahead;
     }
 
+    // A client's jump comes in its status chunk, as SetControlSettings takes it (its pilot's orders are the server's).
+    if (MultiPlayerClient() && StatusChunk.JumpOrder != 0)
+    {
+        if (const MCVector3D landing = MapCellToWorldPos(StatusChunk.TargetCellRC[0], StatusChunk.TargetCellRC[1]);
+            DistanceFrom(landing) > ClientJumpLeastDistance)
+        {
+            ahead.Landing = toward(Position, landing);
+            return ahead;
+        }
+    }
+
     // Read as it stands: GetMovePath would swap in the next leg.
     const std::unique_ptr<MCMovePath>& path = warrior->MoveOrders.Path[0];
 
@@ -1710,7 +1726,7 @@ auto MCBattleMech::SetControlSettings(char& newRotate, char& newThrottleSetting,
     {
         JumpGoal = MapCellToWorldPos(StatusChunk.TargetCellRC[0], StatusChunk.TargetCellRC[1]);
 
-        if (DistanceFrom(JumpGoal) > 8.0f)
+        if (DistanceFrom(JumpGoal) > ClientJumpLeastDistance)
         {
             newGestureStateGoal = 6;
             startJump = true;
