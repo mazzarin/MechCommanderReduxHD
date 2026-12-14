@@ -899,6 +899,307 @@ namespace
             }
         }
     }
+
+    /// <summary>CLASSIC's stage (ui/MCRmlClassic): 1998's screen in its own pixels, drawn over the window by a transform.</summary>
+    constexpr const char* StageTag = "classic-stage";
+    /// <summary>CLASSIC's words: one line in a game font, placed where 1998 wrote it (ui/classic/classic.rcss).</summary>
+    constexpr const char* ClassicTextClass = "text";
+    constexpr const char* PictureTag = "img";
+    constexpr uint8_t OpaqueAlpha = 255;
+
+    /// <summary>
+    /// A CLASSIC screen's part (its drawn list) whose design draws it over the page's words: 1998's, release 12's
+    /// copied pixel for pixel (the CLASSIC menus' own diffs against it).
+    /// </summary>
+    struct MCClassicCover
+    {
+        std::string_view Part;
+        std::string_view Why;
+    };
+
+    constexpr std::array<MCClassicCover, 2> ClassicCoversByDesign{{
+        {"c_dialog", "a dialog drawn over its page, as 1998 drew its message boxes and the purchase dialog"},
+        {"c_icon", "the unit the mouse carries, drawn over the page under it"},
+    }};
+
+    /// <summary>
+    /// A CLASSIC list that scrolls: its pane shows the rows it scrolls past in part, cut at its top or foot, as 1998's
+    /// MCScrollPane showed them (the stores, the inventory, the weapons in a unit's look, LOAD MAP's maps, the chat).
+    /// </summary>
+    constexpr std::array<std::string_view, 5> ClassicScrolling{"c_store", "c_inventory", "c_look", "c_list", "c_chat"};
+
+    /// <summary>A line of words 1998's own layout cuts at its column (each 1998's words in its box, as release 12 drew).</summary>
+    struct MCClassicCut
+    {
+        std::string_view Words;
+        /// <summary>How many of 1998's pixels its column cuts off.</summary>
+        float By = 0.0f;
+        std::string_view Why;
+    };
+
+    constexpr std::array<MCClassicCut, 1> ClassicCutsByDesign{{
+        {"{ ST SR Missile Pack", 2.0f,
+         "1998's Clan short-range missile pack's name, a pixel and a half past the store's and the unit look's column"},
+    }};
+
+    /// <summary>
+    /// Whether 1998's design cuts <paramref name="words"/> (in <paramref name="part"/>) where <paramref name="clip"/>
+    /// cuts <paramref name="whole"/>: a scrolling list's row at its top or foot, or one of 1998's own names at its column.
+    /// </summary>
+    bool ClassicCutByDesign(std::string_view part, std::string_view words, const MCArea& whole, const MCArea& clip)
+    {
+        const bool sides = whole.Left < clip.Left - Slack || whole.Right > clip.Right + Slack;
+
+        if (!sides)
+        {
+            return std::ranges::find(ClassicScrolling, part) != ClassicScrolling.end();
+        }
+
+        const bool onlyRight =
+            whole.Left >= clip.Left - Slack && whole.Top >= clip.Top - Slack && whole.Bottom <= clip.Bottom + Slack;
+        return onlyRight &&
+               std::ranges::any_of(ClassicCutsByDesign, [&](const MCClassicCut& cut)
+                                   { return cut.Words == words && whole.Right - clip.Right <= cut.By + Slack; });
+    }
+
+    /// <summary>No box round it: nothing cuts what lies within.</summary>
+    constexpr float Unbounded = std::numeric_limits<float>::max();
+
+    /// <summary>A thing a CLASSIC screen draws: its area as shown (the boxes round it cut it), on the window.</summary>
+    struct MCClassicDrawn
+    {
+        MCArea Shown;
+        /// <summary>Its words, for a line of words; empty for a picture or a fill.</summary>
+        std::string Words;
+        Rml::Element* Element = nullptr;
+        size_t Order = 0;
+        /// <summary>The drawn list it's in (a part of the screen: <c>c_store</c>), or its element's name.</summary>
+        std::string Part;
+    };
+
+    constexpr const char* ListAttribute = "data-for";
+
+    /// <summary>
+    /// The drawn list a data-for's row element <paramref name="row"/> belongs to (RmlUi puts a list's rows before its
+    /// template, which keeps the attribute, <c>d : c_store</c>, and their tag and classes), given
+    /// <paramref name="template_"/>, the first template from it on among its siblings; empty for an element in no list.
+    /// </summary>
+    std::string ListOf(Rml::Element& row, Rml::Element* template_)
+    {
+        Rml::Element* from = row.HasAttribute(ListAttribute) ? &row : template_;
+
+        if (from == nullptr || from->GetTagName() != row.GetTagName() || from->GetClassNames() != row.GetClassNames() ||
+            !row.GetId().empty())
+        {
+            return {};
+        }
+
+        const std::string list = from->GetAttribute<Rml::String>(ListAttribute, "");
+        const size_t colon = list.find(':');
+        const size_t first = list.find_first_not_of(' ', colon == std::string::npos ? 0 : colon + 1);
+        return first == std::string::npos ? std::string{} : list.substr(first);
+    }
+
+    /// <summary>
+    /// <paramref name="area"/>, in <paramref name="element"/>'s own pixels (a CLASSIC stage's: 1998's), on the window:
+    /// the window's corners projected onto its plane (its transforms and its holders' scale and move it, never turn it).
+    /// </summary>
+    MCArea OnWindow(Rml::Element& element, const MCArea& area, const MCArea& window)
+    {
+        Rml::Vector2f first{window.Left, window.Top};
+        Rml::Vector2f last{window.Right, window.Bottom};
+
+        if (!element.Project(first) || !element.Project(last) || std::abs(last.x - first.x) < Slack ||
+            std::abs(last.y - first.y) < Slack)
+        {
+            return area;
+        }
+
+        const float across = (window.Right - window.Left) / (last.x - first.x);
+        const float down = (window.Bottom - window.Top) / (last.y - first.y);
+        return MCArea{window.Left + (area.Left - first.x) * across, window.Top + (area.Top - first.y) * down,
+                      window.Left + (area.Right - first.x) * across, window.Top + (area.Bottom - first.y) * down};
+    }
+
+    /// <summary>Which sides of <paramref name="clip"/> cut <paramref name="line"/>, and by how many of 1998's pixels.</summary>
+    std::string CutSides(const MCArea& line, const MCArea& clip)
+    {
+        std::string sides;
+        const auto side = [&](const char* name, float by)
+        {
+            if (by > Slack)
+            {
+                sides += std::format("{}{} {:.0f}", sides.empty() ? "" : ", ", name, by);
+            }
+        };
+
+        side("left", clip.Left - line.Left);
+        side("right", line.Right - clip.Right);
+        side("top", clip.Top - line.Top);
+        side("foot", line.Bottom - clip.Bottom);
+        return sides;
+    }
+
+    /// <summary>
+    /// What a CLASSIC screen's <paramref name="element"/> and all it holds draw within <paramref name="clip"/> (its
+    /// pixels): each line of words (cut by the boxes round it: a problem, but where 1998 cut it), each picture, each
+    /// fill, in order, on the window.
+    /// </summary>
+    void GatherClassic(Rml::Element& element, const MCArea& clip, const MCArea& window, const std::string& part,
+                       size_t& order, std::vector<MCClassicDrawn>& drawn, std::string& wrong)
+    {
+        if (!element.IsVisible())
+        {
+            return;
+        }
+
+        const size_t at = order++;
+        const MCArea area = AreaOf(element, Rml::BoxArea::Border);
+
+        if (element.IsClassSet(ClassicTextClass))
+        {
+            for (int i = 0; i < element.GetNumChildren(); ++i)
+            {
+                auto* text = dynamic_cast<Rml::ElementText*>(element.GetChild(i));
+
+                if (text == nullptr)
+                {
+                    continue;
+                }
+
+                // A line of 1998's words fills its font's height (its line box): its glyph cells' top to their foot.
+                for (const MCWordsLine& line : WordsLinesOf(*text))
+                {
+                    const MCArea whole{line.Area.Left, area.Top, line.Area.Right, area.Bottom};
+                    const MCArea shown = whole.Meet(clip);
+
+                    if (shown.Empty())
+                    {
+                        continue;
+                    }
+
+                    if (!whole.Within(clip) && !ClassicCutByDesign(part, line.Words, whole, clip))
+                    {
+                        wrong += std::format("'{}' in {} at ({:.0f}, {:.0f}) is cut: {}; ", line.Words, part,
+                                             whole.Left, whole.Top, CutSides(whole, clip));
+                    }
+
+                    drawn.push_back({OnWindow(element, shown, window), line.Words, &element, at, part});
+                }
+            }
+
+            return;
+        }
+
+        const Rml::Style::ComputedValues& values = element.GetComputedValues();
+
+        // A translucent fill is a shade (release 12's darkening over what it drew: the unit box's, a store row's it
+        // can't buy): the words under it still read, darker, as 1998 drew them.
+        const uint8_t ground = values.background_color().alpha;
+        const bool shade = ground > 0 && ground < OpaqueAlpha && !values.has_decorator();
+
+        if (!shade && (element.GetTagName() == PictureTag || ground > 0 || values.has_decorator()))
+        {
+            if (const MCArea shown = area.Meet(clip); !shown.Empty())
+            {
+                drawn.push_back({OnWindow(element, shown, window), {}, &element, at, part});
+            }
+        }
+
+        const MCArea inner = Clips(element) ? clip.Meet(AreaOf(element, Rml::BoxArea::Padding)) : clip;
+
+        // Each child's template: the first from it on.
+        std::vector<Rml::Element*> templates(static_cast<size_t>(element.GetNumChildren()), nullptr);
+
+        for (int i = element.GetNumChildren() - 1; i >= 0; --i)
+        {
+            Rml::Element* child = element.GetChild(i);
+            const size_t at = static_cast<size_t>(i);
+            templates[at] = child->HasAttribute(ListAttribute) ? child
+                            : at + 1 < templates.size()        ? templates[at + 1]
+                                                               : nullptr;
+        }
+
+        for (int i = 0; i < element.GetNumChildren(); ++i)
+        {
+            Rml::Element& child = *element.GetChild(i);
+            const std::string list = ListOf(child, templates[static_cast<size_t>(i)]);
+            GatherClassic(child, inner, window,
+                          !list.empty()  ? list
+                          : part.empty() ? NameOf(child)
+                                         : part,
+                          order, drawn, wrong);
+        }
+    }
+
+    /// <summary>A thing drawn as its problems name it: its words, or its tag and picture.</summary>
+    std::string ClassicNameOf(const MCClassicDrawn& thing)
+    {
+        if (!thing.Words.empty())
+        {
+            return std::format("'{}' in {}", thing.Words, thing.Part);
+        }
+
+        const std::string source = thing.Element->GetAttribute<Rml::String>("src", "");
+        const std::string name = source.empty() ? NameOf(*thing.Element) : source;
+        return name == thing.Part ? name : std::format("{} in {}", name, thing.Part);
+    }
+
+    /// <summary>
+    /// A CLASSIC screen's problems (<see cref="MCRmlChecks::ClassicProblems"/>): its words cut by the boxes round them,
+    /// anything it draws past the window, anything drawn after a line of words over it.
+    /// </summary>
+    void CheckClassic(Rml::Element& stage, const MCArea& window, std::string& wrong)
+    {
+        std::vector<MCClassicDrawn> drawn;
+        size_t order = 0;
+        GatherClassic(stage, MCArea{-Unbounded, -Unbounded, Unbounded, Unbounded}, window, {}, order, drawn, wrong);
+
+        for (const MCClassicDrawn& thing : drawn)
+        {
+            if (!thing.Shown.Within(window))
+            {
+                wrong +=
+                    std::format("{} lies past the window: ({:.0f}, {:.0f})-({:.0f}, {:.0f}); ", ClassicNameOf(thing),
+                                thing.Shown.Left, thing.Shown.Top, thing.Shown.Right, thing.Shown.Bottom);
+            }
+        }
+
+        for (const MCClassicDrawn& line : drawn)
+        {
+            if (line.Words.empty())
+            {
+                continue;
+            }
+
+            for (const MCClassicDrawn& over : drawn)
+            {
+                const bool byDesign = std::ranges::any_of(ClassicCoversByDesign, [&](const MCClassicCover& cover)
+                                                          { return cover.Part == over.Part; });
+
+                if (!byDesign && over.Order > line.Order && !InsideOf(line.Element, *over.Element) &&
+                    over.Shown.Overlaps(line.Shown))
+                {
+                    wrong += std::format("{} lies over {}; ", ClassicNameOf(over), ClassicNameOf(line));
+                }
+            }
+        }
+    }
+
+    /// <summary>The CLASSIC stages <paramref name="element"/> holds, itself counted.</summary>
+    void StagesIn(Rml::Element& element, std::vector<Rml::Element*>& found)
+    {
+        if (element.GetTagName() == StageTag)
+        {
+            found.push_back(&element);
+            return;
+        }
+
+        for (int i = 0; i < element.GetNumChildren(); ++i)
+        {
+            StagesIn(*element.GetChild(i), found);
+        }
+    }
 }
 
 namespace MCRmlChecks
@@ -952,6 +1253,25 @@ namespace MCRmlChecks
         }
 
         return failing;
+    }
+
+    std::string ClassicProblems(Rml::Context& context)
+    {
+        std::string wrong;
+        const MCArea window = WindowOf(context);
+
+        for (Rml::ElementDocument& document : ShownDocuments(context))
+        {
+            std::vector<Rml::Element*> stages;
+            StagesIn(document, stages);
+
+            for (Rml::Element* stage : stages)
+            {
+                CheckClassic(*stage, window, wrong);
+            }
+        }
+
+        return wrong;
     }
 
     std::string RhythmProblems(Rml::Context& context, float unit)
