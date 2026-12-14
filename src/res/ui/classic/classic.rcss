@@ -35,7 +35,7 @@ input.keys { color: rgba(0, 0, 0, 0); }
 #style-button.room { right: var(--k-switch-room-right)px; }
 /* Its icon over the box, white, in the labels' cyan (a fan campaign's page: its RP's colour, MCCampaignClassic's
    c_switch_ink); held, white. */
-#style-button .icon, #style-button .held { position: absolute; left: 0; top: 0; width: 100%; height: 100%; decorator: image(../art/style_switch_icon.png); }
-#style-button .icon { image-color: #7cd4ec; }
-#style-button .held { display: none; image-color: #fcfcfc; }
-#style-button:active .held { display: block; }
+#style-button .switch-icon, #style-button .switch-held { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; decorator: image(../art/style_switch_icon.png); }
+#style-button .switch-icon { image-color: var(--k-switch-ink); }
+#style-button .switch-held { display: none; image-color: var(--k-switch-held); }
+#style-button:active .switch-held { display: block; }
