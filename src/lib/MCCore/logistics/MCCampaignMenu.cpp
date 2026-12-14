@@ -71,6 +71,8 @@ namespace
     constexpr int32_t ReadyLight = 2;
     constexpr const char* TabsId = "tabs";
     constexpr const char* MapId = "bf-map";
+    /// <summary>BRIEFING's foot row's box: the picked unit's row.</summary>
+    constexpr const char* FootId = "bf-foot";
     /// <summary>A briefing map's picture drawn to fit its box with its own shape, at its left and top.</summary>
     constexpr std::string_view MapPictureFormat = "image({} contain left top)";
     /// <summary>BRIEFING's key for the operation's video (Space carries a unit there), and what it does.</summary>
@@ -544,6 +546,9 @@ void MCCampaignScreen::OnLoaded(Rml::ElementDocument& document)
     OnChangeIn("units", [this](const std::string& control, int choice) { _Logistics->RowChange(control, choice); });
     Listen("store", Rml::EventId::Click, [this](Rml::Event& event) { _Logistics->RowClick(event); });
     Listen("units", Rml::EventId::Click, [this](Rml::Event& event) { _Logistics->RowClick(event); });
+    // BRIEFING's foot row's REFIT ALL and REPAIR ALL: the unit it shows.
+    Listen(FootId, Rml::EventId::Click,
+           [this](Rml::Event& event) { _Logistics->FootClick(event, _PickedUnit.lock()); });
     OnClick("deal-cancel", [this] { _Logistics->DealCancel(); });
     OnClick("deal-confirm", [this] { _Logistics->DealConfirm(); });
     OnClick("repair-force", [this] { _Logistics->RepairForce(); });
@@ -2952,10 +2957,10 @@ std::string MCCampaignMenu::ZoneTagSource(const MCZoneTag& tag)
     return std::format(ZoneTagFormat, tag.Group, ShapeOf(tag.Tail).Corner);
 }
 
-std::string MCCampaignMenu::Pictured(std::string_view source)
+std::string MCCampaignMenu::Pictured(std::string_view source, std::string_view place)
 {
     return source.empty() ? std::string(MCCampaignScreen::NoPicture)
-                          : std::format("image({} contain center bottom)", source);
+                          : std::format("image({} contain {})", source, place);
 }
 
 std::string MCCampaignMenu::Portrait(std::string_view source)

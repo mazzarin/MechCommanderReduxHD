@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "logistics/MCLogisticsTabs.h"
 #include "logistics/MCBriefingText.h"
+#include "logistics/MCClassicParts.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCPurMechList.h"
@@ -83,6 +84,9 @@ namespace
     /// <summary>The buttons in the rows (their classes): the picked store row's BUY, a force row's REFIT ALL and REPAIR ALL.</summary>
     constexpr const char* BuyClass = "buy";
     constexpr const char* RefitClass = "refit";
+    /// <summary>A unit row's 'Mech's outline and height line, each at its foot against the other (MCUnitRow::Diagram).</summary>
+    constexpr std::string_view OutlinePlace = "right bottom";
+    constexpr std::string_view HeightPlace = "left bottom";
     constexpr const char* RepairClass = "repair";
     /// <summary>What takes a press in a row itself (a slider, a button, a switch): no pick or drag of the row from it.</summary>
     constexpr const char* ButtonClass = "button";
@@ -1315,20 +1319,21 @@ void MCLogisticsTabs::DeclareUnitRow(MCRmlModel& model)
         std::pair{"rank", &MCUnitRow::Rank}, std::pair{"face", &MCUnitRow::Face},
         std::pair{"health", &MCUnitRow::Health}, std::pair{"skills", &MCUnitRow::Skills},
         std::pair{"rating", &MCUnitRow::Rating}, std::pair{"penalty", &MCUnitRow::Penalty},
-        std::pair{"diagram", &MCUnitRow::Diagram}, std::pair{"condition", &MCUnitRow::Condition},
-        std::pair{"shade", &MCUnitRow::Shade}, std::pair{"armorNow", &MCUnitRow::ArmorNow},
-        std::pair{"armorCost", &MCUnitRow::ArmorCost}, std::pair{"armorShare", &MCUnitRow::ArmorShare},
-        std::pair{"armorKnob", &MCUnitRow::ArmorKnob}, std::pair{"structureNow", &MCUnitRow::StructureNow},
-        std::pair{"structureCost", &MCUnitRow::StructureCost}, std::pair{"structureShare", &MCUnitRow::StructureShare},
-        std::pair{"structureKnob", &MCUnitRow::StructureKnob}, std::pair{"engineNow", &MCUnitRow::EngineNow},
-        std::pair{"engineCost", &MCUnitRow::EngineCost}, std::pair{"engineShare", &MCUnitRow::EngineShare},
-        std::pair{"engineKnob", &MCUnitRow::EngineKnob}, std::pair{"live", &MCUnitRow::Live},
-        std::pair{"buttons", &MCUnitRow::Buttons}, std::pair{"canRefit", &MCUnitRow::CanRefit},
-        std::pair{"refitPrice", &MCUnitRow::RefitPrice}, std::pair{"canRepair", &MCUnitRow::CanRepair},
-        std::pair{"repairPrice", &MCUnitRow::RepairPrice}, std::pair{"payNow", &MCUnitRow::PayNow},
-        std::pair{"payOf", &MCUnitRow::PayOf}, std::pair{"payShare", &MCUnitRow::PayShare},
-        std::pair{"groups", &MCUnitRow::Groups}, std::pair{"free", &MCUnitRow::Free},
-        std::pair{"picked", &MCUnitRow::Picked}, std::pair{"target", &MCUnitRow::Target});
+        std::pair{"diagram", &MCUnitRow::Diagram}, std::pair{"height", &MCUnitRow::Height},
+        std::pair{"condition", &MCUnitRow::Condition}, std::pair{"shade", &MCUnitRow::Shade},
+        std::pair{"armorNow", &MCUnitRow::ArmorNow}, std::pair{"armorCost", &MCUnitRow::ArmorCost},
+        std::pair{"armorShare", &MCUnitRow::ArmorShare}, std::pair{"armorKnob", &MCUnitRow::ArmorKnob},
+        std::pair{"structureNow", &MCUnitRow::StructureNow}, std::pair{"structureCost", &MCUnitRow::StructureCost},
+        std::pair{"structureShare", &MCUnitRow::StructureShare}, std::pair{"structureKnob", &MCUnitRow::StructureKnob},
+        std::pair{"engineNow", &MCUnitRow::EngineNow}, std::pair{"engineCost", &MCUnitRow::EngineCost},
+        std::pair{"engineShare", &MCUnitRow::EngineShare}, std::pair{"engineKnob", &MCUnitRow::EngineKnob},
+        std::pair{"live", &MCUnitRow::Live}, std::pair{"buttons", &MCUnitRow::Buttons},
+        std::pair{"canRefit", &MCUnitRow::CanRefit}, std::pair{"refitPrice", &MCUnitRow::RefitPrice},
+        std::pair{"canRepair", &MCUnitRow::CanRepair}, std::pair{"repairPrice", &MCUnitRow::RepairPrice},
+        std::pair{"payNow", &MCUnitRow::PayNow}, std::pair{"payOf", &MCUnitRow::PayOf},
+        std::pair{"payShare", &MCUnitRow::PayShare}, std::pair{"groups", &MCUnitRow::Groups},
+        std::pair{"free", &MCUnitRow::Free}, std::pair{"picked", &MCUnitRow::Picked},
+        std::pair{"target", &MCUnitRow::Target});
 }
 
 MCCampaignScreen::MCUnitRow MCLogisticsTabs::UnitRow(const MCLogPart& unit) const
@@ -1353,6 +1358,9 @@ MCCampaignScreen::MCUnitRow MCLogisticsTabs::UnitRow(const MCLogPart& unit) cons
 
     const auto& mech = static_cast<const MCLogMech&>(unit);
     row.Mech = true;
+    // 1998's outline in its damage's shades, its height line against it (CLASSIC's block's): the two butted together.
+    row.Diagram = MCCampaignMenu::Pictured(MCClassicParts::DiagramSource(mech), OutlinePlace);
+    row.Height = MCCampaignMenu::Pictured(MCClassicParts::HeightSource(mech), HeightPlace);
 
     if (const std::shared_ptr<MCLogWarrior> warrior = AboardOf(logistics, mech); warrior != nullptr)
     {
@@ -4023,29 +4031,63 @@ void MCLogisticsTabs::RowClick(Rml::Event& event)
         const std::shared_ptr<MCLogMech> mech =
             card.has_value() && card->first == MCPlace::Force ? ForceMechAt(card->second) : nullptr;
 
-        if (mech == nullptr)
+        if (mech != nullptr)
         {
-            return;
-        }
-
-        if (mech != _LabPart.lock())
-        {
-            _LabPart = mech;
-            _Knobs = MCMechBay::KnobsOf(*mech);
-            _Picked.reset();
-            Refill();
-        }
-
-        if (at->IsClassSet(RefitClass))
-        {
-            RefitAll();
-        }
-        else
-        {
-            RepairAll();
+            Mend(mech, at->IsClassSet(RefitClass));
         }
 
         return;
+    }
+}
+
+void MCLogisticsTabs::FootClick(Rml::Event& event, const std::shared_ptr<MCLogPart>& unit)
+{
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    if (unit == nullptr || unit->PartType != MechPart || logistics == nullptr)
+    {
+        return;
+    }
+
+    for (const Rml::Element* at = event.GetTargetElement(); at != nullptr; at = at->GetParentNode())
+    {
+        if (!at->IsClassSet(RefitClass) && !at->IsClassSet(RepairClass))
+        {
+            continue;
+        }
+
+        // The player's own force 'Mech alone, as the 'MECH BAY's rows (UnitRow's buttons).
+        const auto inForce = std::ranges::find_if(logistics->ForceMechList->Mechs,
+                                                  [&unit](const std::shared_ptr<MCLogMech>& in) { return in == unit; });
+
+        if (inForce != logistics->ForceMechList->Mechs.end() && (*inForce)->LocalPart != 0)
+        {
+            Mend(*inForce, at->IsClassSet(RefitClass));
+            // BRIEFING's cards and row read again (its frame watches the deploy data, not the 'Mechs).
+            MCDeploy::Changed();
+        }
+
+        return;
+    }
+}
+
+void MCLogisticsTabs::Mend(const std::shared_ptr<MCLogMech>& mech, bool refit)
+{
+    if (mech != _LabPart.lock())
+    {
+        _LabPart = mech;
+        _Knobs = MCMechBay::KnobsOf(*mech);
+        _Picked.reset();
+        Refill();
+    }
+
+    if (refit)
+    {
+        RefitAll();
+    }
+    else
+    {
+        RepairAll();
     }
 }
 

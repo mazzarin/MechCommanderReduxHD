@@ -329,6 +329,12 @@ namespace MCClassicParts
     /// <summary>The <c>classic-diagram:</c> source of <paramref name="mech"/>'s damage diagram as it stands.</summary>
     std::string DiagramSource(const MCLogMech& mech);
 
+    /// <summary>
+    /// The source of <paramref name="mech"/>'s height line beside its diagram (<c>lscdsm##</c>: the line its height,
+    /// "11M" at its foot), as release 12's briefing box and 'MECH BAY rows drew it.
+    /// </summary>
+    std::string HeightSource(const MCLogMech& mech);
+
     /// <summary>A 'MECH BAY row's button shown pressed (release 12's _PressedButton).</summary>
     enum class MCRepairButton : uint8_t
     {

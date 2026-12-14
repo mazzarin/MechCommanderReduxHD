@@ -267,6 +267,11 @@ public:
     void RowChange(const std::string& control, int choice);
     /// <summary>A click in the rows: the picked store row's BUY, a force row's REFIT ALL or REPAIR ALL (its 'Mech's).</summary>
     void RowClick(Rml::Event& event);
+    /// <summary>
+    /// A click in BRIEFING's foot row (the user's, 14 Dec): its REFIT ALL or REPAIR ALL on <paramref name="unit"/>, the
+    /// unit it shows, as a force row's on the 'MECH BAY; nothing for a unit not the player's to mend.
+    /// </summary>
+    void FootClick(Rml::Event& event, const std::shared_ptr<MCLogPart>& unit);
     /// <summary>The deal window's HOW MANY (from one).</summary>
     void DealCount(int count);
     void DealConfirm();
@@ -274,6 +279,11 @@ public:
     /// <summary>A repair slider moved to <paramref name="position"/> (1998's knob pixels, KnobLeft to KnobRight).</summary>
     void MoveSlider(MCMechBay::MCKnob knob, int position);
     void RepairAll();
+    /// <summary>
+    /// REFIT ALL (<paramref name="refit"/>) or REPAIR ALL on <paramref name="mech"/>, a force 'Mech: made the one worked
+    /// on first.
+    /// </summary>
+    void Mend(const std::shared_ptr<MCLogMech>& mech, bool refit);
     /// <summary>
     /// The lab's REFIT ALL: its 'Mech's damaged weapons and equipment swapped for spares, the store's bought where there
     /// are none, what neither has coming off (<see cref="Refit"/>).

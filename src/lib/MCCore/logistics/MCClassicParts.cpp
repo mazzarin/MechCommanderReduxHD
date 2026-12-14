@@ -1020,7 +1020,7 @@ void MCClassicParts::PaintBriefingBlock(MCPainter& painter, const MCLogMech& mec
             std::format("{}{}{:02}", ArtScheme, ChassisNames[static_cast<size_t>(mech.NameVariant)], mech.NameIndex));
     }
 
-    painter.Picture(SideLeft, SideTop, SideWidth, SideHeight, std::format("{}lscdsm{:02}", ArtScheme, mech.NameIndex));
+    painter.Picture(SideLeft, SideTop, SideWidth, SideHeight, HeightSource(mech));
     painter.Text(TonnageLeft, TonnageTop, *BlueDropFont,
                  MCFormatPrintf(LoadGameString(TonnageString, StringBuffer).c_str(),
                                 static_cast<double>(mech.CurTonnage), mech.WeightClassName.c_str()));
@@ -1064,6 +1064,11 @@ std::string MCClassicParts::DiagramSource(const MCLogMech& mech)
     return std::format("{}{}/{}", MCRmlArt::ClassicDiagramScheme, mech.NameIndex, shades);
 }
 
+std::string MCClassicParts::HeightSource(const MCLogMech& mech)
+{
+    return std::format("{}lscdsm{:02}", ArtScheme, mech.NameIndex);
+}
+
 void MCClassicParts::PaintRepairRow(MCPainter& painter, const MCLogMech& mech, const MCRepairLook& look,
                                     const MCScroll& list, const MCWeaponLists& lists)
 {
@@ -1079,8 +1084,7 @@ void MCClassicParts::PaintRepairRow(MCPainter& painter, const MCLogMech& mech, c
             std::format("{}{}{:02}", ArtScheme, ChassisNames[static_cast<size_t>(mech.NameVariant)], mech.NameIndex));
     }
 
-    painter.Picture(RepairSideLeft, SideTop, SideWidth, SideHeight,
-                    std::format("{}lscdsm{:02}", ArtScheme, mech.NameIndex));
+    painter.Picture(RepairSideLeft, SideTop, SideWidth, SideHeight, HeightSource(mech));
     painter.Text(TonnageLeft, TonnageTop, *BlueDropFont,
                  MCFormatPrintf(LoadGameString(TonnageString, StringBuffer).c_str(),
                                 static_cast<double>(mech.CurTonnage), mech.WeightClassName.c_str()));
