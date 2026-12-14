@@ -1571,7 +1571,8 @@ auto MCBattleMech::MoveAhead() -> MCMoveAhead
 
     // No path yet (an order's is planned a step or more after it's given, and the mech turns as it is): the way to
     // what the order heads for.
-    if (path == nullptr || path->CurStep >= path->NumSteps)
+    // The whole path, a hold-up's steps too (NumSteps stops short of them while it waits).
+    if (path == nullptr || path->CurStep >= path->NumStepsWhenNotPaused)
     {
         const MCTacticalOrder& order = warrior->CurTacOrder;
         std::optional<MCVector3D> goal;
@@ -1624,7 +1625,7 @@ auto MCBattleMech::MoveAhead() -> MCMoveAhead
     MCVector3D from = Position;
     float along = 0.0f;
 
-    const auto steps = std::min(path->NumSteps, static_cast<int32_t>(path->StepList.size()));
+    const auto steps = std::min(path->NumStepsWhenNotPaused, static_cast<int32_t>(path->StepList.size()));
 
     for (int32_t step = path->CurStep; step < steps && along <= reach; ++step)
     {

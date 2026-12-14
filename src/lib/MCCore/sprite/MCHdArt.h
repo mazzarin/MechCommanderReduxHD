@@ -540,8 +540,8 @@ namespace MCHdArt
     /// <summary>
     /// Port-only (SPEC-first-use.md: the camera's surroundings): has the readers read <paramref name="packets"/> whole,
     /// ahead of their first draws, as <paramref name="as"/> (Soon and Starts are the load's under
-    /// <see cref="MCOpeningViewAsks"/>, Opening read after them): a unit's or object's in or near the view. A packet's archive entries neighbour
-    /// each other, so it is one read or a few. Nothing when HD art doesn't draw numbered folders, and none of a frame
+    /// <see cref="MCOpeningViewAsks"/>, Opening read after them and the sets): a unit's or object's in or near the view.
+    /// A packet's archive entries neighbour each other, so it is one read or a few. Nothing when HD art doesn't draw numbered folders, and none of a frame
     /// kept, read, looked at or asked for already.
     /// </summary>
     void ReadPacketsAhead(std::span<const PacketAhead> packets, ReadAs as);

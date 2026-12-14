@@ -2399,8 +2399,8 @@ auto MCMechActor::ReadAhead() -> void
         // starts, or first in this one's.
         if (settings.NextStartsAhead)
         {
-            (movesAhead ? moveStarts : soon)
-                .insert((movesAhead ? moveStarts : soon).begin(), starts.begin(), starts.end());
+            std::vector<MCHdArt::PacketAhead>& first = movesAhead ? moveStarts : soon;
+            first.insert(first.begin(), starts.begin(), starts.end());
         }
     }
 

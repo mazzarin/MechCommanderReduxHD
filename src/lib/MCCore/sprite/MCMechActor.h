@@ -119,10 +119,6 @@ namespace MCGestureGoal
 } // namespace MCGestureGoal
 
 /// <summary>
-/// Port-only (SPEC-first-use.md: a turn's frames by its direction): what MCMechActor::MovesAhead asked for in place of
-/// the asks MCMechActor::ReadAhead makes of any mech, which it then leaves out.
-/// </summary>
-/// <summary>
 /// Port-only (MCMechActor::MovesAhead): the state a standing mech last had its first steps whichever way it's sent asked
 /// for in: its legs' and upper parts' gestures, the legs' frame, its move's goal and its torso's turn from its legs in
 /// whole facings. They're asked for again only once it changes, not each frame it stands so (an ask is made once
@@ -139,6 +135,10 @@ struct MCOpeningAsked
     bool operator==(const MCOpeningAsked&) const = default;
 };
 
+/// <summary>
+/// Port-only (SPEC-first-use.md: a turn's frames by its direction): what MCMechActor::MovesAhead asked for in place of
+/// the asks MCMechActor::ReadAhead makes of any mech, which it then leaves out.
+/// </summary>
 struct MCMovesAsked
 {
     /// <summary>

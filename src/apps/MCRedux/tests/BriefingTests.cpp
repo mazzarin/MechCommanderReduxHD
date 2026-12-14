@@ -2172,7 +2172,9 @@ namespace
     constexpr uint32_t WonResult = 4;
     /// <summary>The bytes of a megabyte, for the tools' lines.</summary>
     constexpr double ToolBytesPerMb = 1024.0 * 1024.0;
-    /// <summary>How far a check's jump goes (--campaign-jumps): this share of the jets' reach, or of the way there.</summary>
+    /// <summary>
+    /// How far a check's jump goes (--campaign-jumps): this share of the jets' reach, or of the way there.
+    /// </summary>
     constexpr float ToolJumpShare = 0.5f;
     /// <summary>A gigabyte's bytes as a shift (--campaign-memory, --campaign-card).</summary>
     constexpr int BytesPerGbShift = 30;
@@ -2559,10 +2561,11 @@ namespace
     /// own art. With <c>--campaign-next-starts off</c>, the frames a transition's next gesture and the gun up start on
     /// aren't read at the facings a turn comes to (MCHdArt::ReaderSettings::NextStartsAhead), and with
     /// <c>--campaign-moves-ahead off</c>, the player's mechs' aren't read by where their moves take them
-    /// (MCHdArt::ReaderSettings::MovesAhead), to measure them (with no pack too). With <c>--campaign-memory &lt;GB&gt;</c>, the game plans
-    /// as a machine with that much memory (MCMemoryRoom::SetMachineBytes: a memory tier's, as <c>-hdmemory</c>), and with
-    /// <c>--campaign-card &lt;GB&gt;</c> as one drawing on a card of its own with that much (MCMemoryRoom::SetCardBytes,
-    /// as <c>-hdcard</c>).
+    /// (MCHdArt::ReaderSettings::MovesAhead), to measure them (with no pack too). With
+    /// <c>--campaign-memory &lt;GB&gt;</c>, the game plans as a machine with that much memory
+    /// (MCMemoryRoom::SetMachineBytes: a memory tier's, as <c>-hdmemory</c>), and with <c>--campaign-card &lt;GB&gt;</c>
+    /// as one drawing on a card of its own with that much (MCMemoryRoom::SetCardBytes, as <c>-hdcard</c>); both only
+    /// with a pack.
     /// </summary>
     void BootWithHdOption()
     {
