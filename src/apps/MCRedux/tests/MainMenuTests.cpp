@@ -383,7 +383,7 @@ namespace
     constexpr std::string_view LastSolo = "THEGUNS";
     constexpr size_t GoldSolos = 3;
     /// <summary>Xenocide &amp; Bengal Lancers' solo missions, as the release's content list counts them.</summary>
-    constexpr uint64_t XenocideSolos = 51;
+    constexpr uint64_t XenocideSolos = 49;
     /// <summary>X-Ray &amp; DSC Raid's.</summary>
     constexpr uint64_t XraySolos = 1;
     /// <summary>The windows SOLO MISSIONS' long list is walked from the keys at: 4:3, 16:9 and 21:9 (3440x1440's).</summary>
