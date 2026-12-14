@@ -84,6 +84,14 @@ namespace
         std::array<SDL_Color, ColorCount> Colors{};
     };
 
+    /// <summary>
+    /// Port-only (MCRmlArt::LetteringColour): brightness's weights in thousandths, how far below a zone's middle
+    /// brightness its lettering lies, and how far apart a colour's components are when it isn't grey.
+    /// </summary>
+    constexpr std::array<int, 3> LetteringLuma = {299, 587, 114};
+    constexpr int LetteringBelow = 40;
+    constexpr int LetteringSpread = 24;
+
     bool IsKey(const SDL_Color& color)
     {
         return color.r >= KeyLeast && color.b >= KeyLeast && color.g == 0;
@@ -1033,7 +1041,8 @@ namespace
                     wide.Page.c_str(), wide.Top, MCHdArt::PictureName(pageHash).c_str());
         }
 
-        if (hd && pageHash == wide.RetailHash)
+        // A piece the app has none of (a band's end piece) is the pack's or none.
+        if (hd && !wide.AppPiece.empty() && pageHash == wide.RetailHash)
         {
             return LoadAppArt(wide.AppPiece, true, files);
         }
@@ -3814,6 +3823,71 @@ namespace MCRmlArt
         }
 
         return wide;
+    }
+
+    std::optional<SDL_Color> LetteringColour(std::string_view source, MCZone zone)
+    {
+        const std::expected<std::string, std::string> path = GameFile(source);
+        const std::expected<std::vector<uint8_t>, std::string> bytes =
+            path.has_value() ? ReadGameBytes(*path) : std::unexpected(path.error());
+        const std::expected<MCArtPicture, std::string> picture =
+            bytes.has_value() ? ParseArt(*bytes, *path) : std::unexpected(bytes.error());
+
+        if (!picture.has_value())
+        {
+            SDL_Log("Menus: %s's lettering can't be read (%s)", std::string(source).c_str(), picture.error().c_str());
+            return std::nullopt;
+        }
+
+        // The zone's pixels and their brightness, the zone kept within the picture.
+        const int right = std::min(zone.Left + zone.Width, picture->Width);
+        const int bottom = std::min(zone.Top + zone.Height, picture->Height);
+        std::vector<SDL_Color> colours;
+
+        for (int y = std::max(zone.Top, 0); y < bottom; ++y)
+        {
+            for (int x = std::max(zone.Left, 0); x < right; ++x)
+            {
+                colours.push_back(picture->Colors[picture->Pixels[static_cast<size_t>(y) * picture->Width + x]]);
+            }
+        }
+
+        if (colours.empty())
+        {
+            return std::nullopt;
+        }
+
+        const auto brightness = [](const SDL_Color& colour)
+        { return (LetteringLuma[0] * colour.r + LetteringLuma[1] * colour.g + LetteringLuma[2] * colour.b) / 1000; };
+        std::vector<int> levels(colours.size());
+        std::ranges::transform(colours, levels.begin(), brightness);
+        std::vector<int> sorted = levels;
+        std::ranges::nth_element(sorted, sorted.begin() + static_cast<ptrdiff_t>(sorted.size() / 2));
+        const int middle = sorted[sorted.size() / 2];
+
+        // The lettering: well darker than the zone's middle and not grey; its commonest colour (its face: the
+        // shadow's darker pixels are fewer).
+        std::map<uint32_t, int> counts;
+
+        for (size_t at = 0; at < colours.size(); ++at)
+        {
+            const SDL_Color& colour = colours[at];
+            const int spread = std::max({colour.r, colour.g, colour.b}) - std::min({colour.r, colour.g, colour.b});
+
+            if (levels[at] < middle - LetteringBelow && spread >= LetteringSpread)
+            {
+                ++counts[(static_cast<uint32_t>(colour.r) << 16) | (static_cast<uint32_t>(colour.g) << 8) | colour.b];
+            }
+        }
+
+        if (counts.empty())
+        {
+            return std::nullopt;
+        }
+
+        const uint32_t commonest = std::ranges::max_element(counts, {}, &std::pair<const uint32_t, int>::second)->first;
+        return SDL_Color{static_cast<uint8_t>(commonest >> 16), static_cast<uint8_t>(commonest >> 8),
+                         static_cast<uint8_t>(commonest), Opaque};
     }
 
     std::string CampaignPicture(std::string_view id, std::string_view slot)

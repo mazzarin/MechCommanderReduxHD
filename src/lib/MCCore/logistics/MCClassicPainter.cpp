@@ -257,6 +257,16 @@ void MCPainter::PicturePieced(int x, int y, int width, int height, std::string_v
         Clipped(x + at, y + band.Top, std::min(pieceWidth, end - at), rows)
             .Picture(x + at, y + band.Top, pieceWidth, rows, piece);
     }
+
+    // Where the page goes on, its own last columns fading in over the piece: a fan campaign's end piece, else none.
+    const std::string ending = MCRmlArt::WideSource(MCRmlArt::MCWide{.Top = EndKey(band.Top),
+                                                                     .Width = EndFeather,
+                                                                     .Height = rows,
+                                                                     .RetailHash = NoRetail,
+                                                                     .AppPiece = {},
+                                                                     .Page = std::string(source)});
+    Clipped(x + end - EndFeather, y + band.Top, EndFeather, rows)
+        .Picture(x + end - EndFeather, y + band.Top, EndFeather, rows, ending);
 }
 
 void MCPainter::PictureStretched(int x, int y, int width, int height, std::string_view source, int top, int bottom,

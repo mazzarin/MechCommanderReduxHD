@@ -264,7 +264,7 @@
     <CopyFileToFolders Include="..\..\res\ui\art\room_campaign_held.png">
       <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
     </CopyFileToFolders>
-    <CopyFileToFolders Include="..\..\res\ui\art\style_switch_held.png">
+    <CopyFileToFolders Include="..\..\res\ui\art\style_switch_icon.png">
       <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
     </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\art\room_all.png">
@@ -369,7 +369,7 @@
     <CopyFileToFolders Include="..\..\res\ui\art\hd\room_campaign_held.png">
       <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
     </CopyFileToFolders>
-    <CopyFileToFolders Include="..\..\res\ui\art\hd\style_switch_held.png">
+    <CopyFileToFolders Include="..\..\res\ui\art\hd\style_switch_icon.png">
       <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
     </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\art\hd\room_all.png">

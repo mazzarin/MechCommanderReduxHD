@@ -5,6 +5,7 @@
 #include "MCTestGuest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "gui/MCGuiPort.h"
 #include "gui/MCScreenChange.h"
 #include "iface/MCInterfaceTypes.h"
 #include "lib/MCFile.h"
@@ -2502,6 +2503,70 @@ namespace
 }
 
 /// <summary>
+/// Port-only (CLASSIC's switch to MODERN, the user's, 13 Dec: its cyan icon stood out on a fan campaign's rust and tan
+/// bars). Its icon takes the colour of the page's RP lettering when that isn't grey: a page's lettering is the commonest
+/// colour of the RP zone's pixels well darker than the zone's middle; retail's grey RP gives none (the labels' cyan).
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's switch to MODERN takes a fan campaign's page's RP colour, retail's its cyan")
+{
+    if (!MCTestGame::Available() || !MCTestGame::StartLogistics())
+    {
+        return;
+    }
+
+    using namespace MCClassicTokens;
+    constexpr std::string_view Page = "art:logart/lsbbk00";
+    constexpr MCRmlArt::MCZone Rp{
+        .Left = BarStrip::RpLeft, .Top = 0, .Width = BarStrip::RpWidth, .Height = BarStrip::Rows};
+    constexpr uint8_t Ground = 250;
+    constexpr uint8_t Letters = 251;
+    constexpr SDL_Color Light{200, 190, 170, 255};
+    constexpr SDL_Color Rust{150, 40, 30, 255};
+    constexpr SDL_Color Grey{60, 60, 64, 255};
+    // The lettering's block in the zone: fewer pixels than the ground's, so the middle brightness is the ground's.
+    constexpr int LettersWidth = 12;
+    constexpr int LettersHeight = 8;
+    constexpr int LettersTop = 3;
+
+    CHECK(!MCRmlArt::LetteringColour(Page, Rp).has_value());
+
+    const MCArtFile retail = ReadArtFile("logart/lsbbk00");
+    const size_t colours = TgaHeaderBytes + retail.Bytes[0];
+    const auto page = [&](SDL_Color letters)
+    {
+        MCArtFile own = retail;
+
+        for (const auto& [index, colour] : {std::pair{Ground, Light}, {Letters, letters}})
+        {
+            own.Bytes[colours + index * MCTgaColorBytes] = colour.b;
+            own.Bytes[colours + index * MCTgaColorBytes + 1] = colour.g;
+            own.Bytes[colours + index * MCTgaColorBytes + 2] = colour.r;
+        }
+
+        for (int y = Rp.Top; y < Rp.Top + Rp.Height; ++y)
+        {
+            for (int x = Rp.Left; x < Rp.Left + Rp.Width; ++x)
+            {
+                const bool letter = y >= LettersTop && y < LettersTop + LettersHeight && x < Rp.Left + LettersWidth;
+                own.Bytes[own.PixelsAt + static_cast<size_t>(y) * own.Width + x] = letter ? Letters : Ground;
+            }
+        }
+
+        MCFileSystem::PutImage(retail.Path, [own] { return std::optional(own.Bytes); });
+    };
+
+    page(Rust);
+    const std::optional<SDL_Color> rust = MCRmlArt::LetteringColour(Page, Rp);
+    REQUIRE(rust.has_value());
+    CHECK_EQ(rust->r, Rust.r);
+    CHECK_EQ(rust->g, Rust.g);
+    CHECK_EQ(rust->b, Rust.b);
+
+    page(Grey);
+    CHECK(!MCRmlArt::LetteringColour(Page, Rp).has_value());
+}
+
+/// <summary>
 /// Port-only (CLASSIC's wide pages, the user's, 13 Dec: a fan campaign's own page showed 1998's grey steel beside its
 /// frames at 16:9). With HD art on, each band of BRIEFING's left column that takes the extra width draws its piece over
 /// its own slices repeated: retail's page the app's piece (its pixels' hash the tokens' retail hash, which every retail
@@ -2559,6 +2624,10 @@ TEST_CASE_ISOLATED("game: CLASSIC's wide pages draw a fan campaign's own pieces 
     std::filesystem::create_directories(pieces);
     MCTestArchive::WriteBytes(pieces / (MCHdArt::PictureName(MCHdArt::PieceHash(ownHash, header.Top)) + ".hdf"),
                               FilledHdf(pieceWidth, rows, PackScale, OwnRust));
+    // Its end piece for that band, where the page goes on past the piece.
+    MCTestArchive::WriteBytes(
+        pieces / (MCHdArt::PictureName(MCHdArt::PieceHash(ownHash, MCPainter::EndKey(header.Top))) + ".hdf"),
+        FilledHdf(MCPainter::EndFeather, rows, PackScale, OwnRust));
     // The app's piece for the header's band, grey.
     const std::filesystem::path ui = scratch.Path() / "ui";
     WriteFilledPng(ui / header.Piece, pieceWidth, rows, AppGrey);
@@ -2621,6 +2690,16 @@ TEST_CASE_ISOLATED("game: CLASSIC's wide pages draw a fan campaign's own pieces 
     const std::vector<MCDrawn> drawn = painted();
     const std::string headerPiece = pieceOf(drawn, header.Top);
     const std::string panePiece = pieceOf(drawn, pane.Top);
+    const std::string headerEnd = pieceOf(drawn, MCPainter::EndKey(header.Top));
+    // The end piece where the page goes on, past the piece's stretch moved by the extra width; retail's has none.
+    CHECK(std::ranges::any_of(drawn,
+                              [&](const MCDrawn& one)
+                              {
+                                  return one.Source == headerEnd &&
+                                         one.X == header.Through + Extra - MCPainter::EndFeather &&
+                                         one.Width == MCPainter::EndFeather;
+                              }));
+    CHECK_EQ(std::get<0>(first(MCRmlArt::Load(headerEnd, true, files))).a, 0);
     {
         const auto [colour, width, height, shownWidth, shownHeight] = first(MCRmlArt::Load(headerPiece, true, files));
         CHECK(near(colour, AppGrey));
@@ -2658,6 +2737,9 @@ TEST_CASE_ISOLATED("game: CLASSIC's wide pages draw a fan campaign's own pieces 
         CHECK_EQ(width, pieceWidth * PackScale);
         CHECK_EQ(height, rows * PackScale);
         CHECK_EQ(shownWidth, pieceWidth);
+        const auto [ending, endWidth, endHeight, endShown, endRows] = first(MCRmlArt::Load(headerEnd, true, files));
+        CHECK(near(ending, OwnRust));
+        CHECK_EQ(endShown, MCPainter::EndFeather);
         const auto [clear, clearWidth, clearHeight, paneWidth, paneHeight] =
             first(MCRmlArt::Load(panePiece, true, files));
         CHECK_EQ(clear.a, 0);

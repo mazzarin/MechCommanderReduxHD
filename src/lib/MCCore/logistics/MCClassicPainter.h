@@ -126,6 +126,15 @@ public:
     /// it the piece again), and its left's fade.</summary>
     static constexpr int PieceExtra = 1100;
     static constexpr int PieceFeather = 4;
+    /// <summary>
+    /// Port-only (the user's, 13 Dec): a band's end piece, the page's own last <see cref="EndFeather"/> columns before
+    /// its Through fading in over the piece where the page goes on (a fan campaign's own, by the key
+    /// <see cref="EndKey"/> of its band's top; retail's pieces have none): a seam showed where a header's piece met
+    /// the page's own end of it.
+    /// </summary>
+    static constexpr int EndFeather = 8;
+    static constexpr int EndKeyBase = -1000;
+    static constexpr int EndKey(int top) { return EndKeyBase - top; }
 
     /// <summary>
     /// Port-only: a picture <paramref name="width"/> x <paramref name="height"/> at (<paramref name="x"/>,

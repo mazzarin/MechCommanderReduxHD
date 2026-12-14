@@ -100,6 +100,22 @@ namespace MCRmlArt
     std::string WideSource(const MCWide& wide);
     /// <summary>The parts of <c>wide:</c> source <paramref name="source"/>; none when it isn't one.</summary>
     std::optional<MCWide> WideOf(std::string_view source);
+    /// <summary>A zone of a 1998 picture, in its pixels.</summary>
+    struct MCZone
+    {
+        int Left = 0;
+        int Top = 0;
+        int Width = 0;
+        int Height = 0;
+    };
+
+    /// <summary>
+    /// Port-only (CLASSIC's switch to MODERN, the user's, 13 Dec): the colour of the lettering in <paramref name="zone"/>
+    /// of 1998 picture <paramref name="source"/> (<c>art:logart/lsbbk00</c>, as a campaign has it): the commonest colour
+    /// of its pixels well darker than the zone's middle brightness, when it isn't grey (a fan campaign's RP); none for
+    /// grey lettering (retail's) or a picture that can't be read. The game's thread.
+    /// </summary>
+    std::optional<SDL_Color> LetteringColour(std::string_view source, MCZone zone);
     /// <summary>
     /// Port-only (stage 8): a unit's outline as 1998's READY AREA tile draws it, each location coloured for its damage:
     /// <c>unit:mech/&lt;name index&gt;/&lt;states&gt;</c> or <c>unit:vehicle/...</c>, a state a location (0 to 3 its damage's

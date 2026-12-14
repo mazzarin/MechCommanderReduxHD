@@ -33,4 +33,9 @@ input.keys { color: rgba(0, 0, 0, 0); }
 /* Port-only: the switch to MODERN, on the bar by RP and the clock (ui/MCMenusStyle.h). */
 #style-button { right: var(--k-switch-campaign-right)px; top: var(--k-switch-top)px; width: var(--k-switch-width)px; height: var(--k-switch-height)px; decorator: image(../art/style_switch.png); }
 #style-button.room { right: var(--k-switch-room-right)px; }
-#style-button:active { decorator: image(../art/style_switch_held.png); }
+/* Its icon over the box, white, in the labels' cyan (a fan campaign's page: its RP's colour, MCCampaignClassic's
+   c_switch_ink); held, white. */
+#style-button .icon, #style-button .held { position: absolute; left: 0; top: 0; width: 100%; height: 100%; decorator: image(../art/style_switch_icon.png); }
+#style-button .icon { image-color: #7cd4ec; }
+#style-button .held { display: none; image-color: #fcfcfc; }
+#style-button:active .held { display: block; }

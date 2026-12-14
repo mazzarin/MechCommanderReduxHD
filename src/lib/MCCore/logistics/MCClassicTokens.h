@@ -775,6 +775,12 @@ namespace MCClassicTokens
         inline constexpr Campaign::MCZone Zone{CampaignLeft - Edge, Top, CampaignLeft - Edge + Width - 1,
                                                Top + Height - 1};
         inline constexpr std::string_view Help = "Switch to the modern menus (F7)";
+        /// <summary>
+        /// Its icon's colour (res/ui/art/style_switch_icon.png is white): the labels' light cyan (palette 0xe3) on
+        /// retail's pages; on a fan campaign's own page, its RP's lettering's (the user's, 13 Dec: it stood out on
+        /// their rust and tan bars), read from the page's RP (BarStrip's RpLeft and RpWidth, the bar's rows).
+        /// </summary>
+        inline constexpr std::string_view RetailInk = "#7cd4ec";
     }
 
     /// <summary>The parts the pages share: a unit's tile, a 'MECH BAY row, the weapon list, the sliders (MCClassicParts).</summary>

@@ -273,6 +273,7 @@ void MCCampaignClassic::Bind(MCRmlModel& model)
     model.Value("c_video_width", _VideoWidth);
     MCPainter::Bind(model, "c_look", _Look);
     model.Value("c_box_fade", _BoxFade);
+    model.Value("c_switch_ink", _SwitchInk);
     model.Value("c_pane_transform", _PaneTransform);
     model.Value("c_pane_height", _PaneHeightShown);
     MCPainter::Bind(model, "c_pane", _PaneDrawn);
@@ -2272,6 +2273,25 @@ void MCCampaignClassic::PaintBarStrip(MCPainter& painter) const
     painter.Picture(RpLeft + _Extra, 0, RpWidth, Rows, piece(RpKey, RpWidth, RpArt));
 }
 
+std::string MCCampaignClassic::SwitchInk()
+{
+    using namespace MCClassicTokens;
+    const std::string_view page = PagePicture().first;
+
+    if (const auto known = _SwitchInks.find(page); known != _SwitchInks.end())
+    {
+        return known->second;
+    }
+
+    const std::optional<SDL_Color> lettering = MCRmlArt::LetteringColour(
+        page,
+        MCRmlArt::MCZone{.Left = BarStrip::RpLeft, .Top = 0, .Width = BarStrip::RpWidth, .Height = BarStrip::Rows});
+    std::string ink = lettering.has_value()
+                          ? std::format("#{:02x}{:02x}{:02x}", lettering->r, lettering->g, lettering->b)
+                          : std::string(StyleSwitch::RetailInk);
+    return _SwitchInks.emplace(page, std::move(ink)).first->second;
+}
+
 std::pair<std::string_view, uint64_t> MCCampaignClassic::PagePicture() const
 {
     switch (_Page)
@@ -2503,6 +2523,7 @@ void MCCampaignClassic::Show(MCRmlModel& model)
     MCPainter painter(bar);
     PaintBar(painter);
     Keep(model, "c_bar", _Bar, std::move(bar));
+    Keep(model, "c_switch_ink", _SwitchInk, SwitchInk());
     std::vector<MCDrawn> slide;
     MCPainter slidePainter = PanePainter(slide);
     std::vector<MCDrawn> slideStage;
