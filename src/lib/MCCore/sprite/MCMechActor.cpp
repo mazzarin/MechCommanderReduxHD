@@ -2481,6 +2481,10 @@ auto MCMechActor::MovesAhead(MCBattleMech& mech, std::vector<MCHdArt::PacketAhea
         }
     }
 
+    // Standing with nowhere to go yet (as a mission opens): what it asks for it may never be sent to do.
+    const bool nowhereYet =
+        !InTransition && CurrentStateGesture == MCStopState::Stand && way.empty() && !ahead.Landing.has_value();
+
     if (!InTransition && CurrentStateGesture == MCStopState::Stand && !way.empty())
     {
         // A move to come from standing: it turns in place first, a facing or two a step, the stand drawn from the frame
@@ -2507,7 +2511,7 @@ auto MCMechActor::MovesAhead(MCBattleMech& mech, std::vector<MCHdArt::PacketAhea
             at(first[gesture], UpperGestureOver(first[gesture]), way.back(), false, soon);
         }
     }
-    else if (!InTransition && CurrentStateGesture == MCStopState::Stand && !ahead.Landing.has_value())
+    else if (nowhereYet)
     {
         // Standing with nowhere to go yet (as a mission opens): its first steps whichever way it's sent, at every facing
         // its parts are drawn at: the stand from the frame it's on, and the first frames of its move's first gesture,
@@ -2657,13 +2661,13 @@ auto MCMechActor::MovesAhead(MCBattleMech& mech, std::vector<MCHdArt::PacketAhea
 
     // Any mech that can jump, standing, walking or running: the first frames of the first gesture into a jump from
     // there (the jump's to its lift-off), at its facing and those either side (a jump ordered takes off where the mech
-    // faces).
+    // faces). Standing with nowhere to go yet, with its first steps: a jump is one way it may be sent.
     else if (jumps && !InTransition && CurrentStateGesture >= MCStopState::Stand &&
              CurrentStateGesture <= MCStopState::Run)
     {
         if (const std::vector<int32_t> into = transition(MCGestureGoal::Jump, CurrentStateGesture); !into.empty())
         {
-            at(into.front(), UpperGestureOver(into.front()), legsNow, true, soon,
+            at(into.front(), UpperGestureOver(into.front()), legsNow, true, nowhereYet ? opening : soon,
                into.front() == GestureJump ? toLiftOff : firstFrames);
         }
     }
