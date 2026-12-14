@@ -57,7 +57,11 @@
 .name.drags { drag: clone; }
 .name .open, .seat .open { font-family: mc-white12-ink; color: var(--k-opt-title); }
 /* Port-only: at a name's right: a player's note ("On results", "Waiting"), or the seats the host can give it. */
-.name .note { position: absolute; right: var(--k-add-gap)px; top: var(--k-add-gap-wide)px; font-family: mc-white-ink; font-size: var(--k-letters-8)px; line-height: var(--k-letters-8)px; color: var(--k-opt-heading); background-color: var(--k-black); }
+.name .note { flex: 0 0 auto; margin: var(--k-add-gap-wide)px var(--k-add-gap)px 0px auto; font-family: mc-white-ink; font-size: var(--k-letters-8)px; line-height: var(--k-letters-8)px; color: var(--k-opt-heading); background-color: var(--k-black); }
+/* A row with a note: its name whole, then the note at the row's right where it fits beside it; where it doesn't (a long
+   name in a 4:3 window), the note wraps under the row's foot, out of sight (the foot's box still says who's waiting). */
+.name.noted { display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; box-sizing: border-box; padding-left: var(--k-room-name-text-left)px; }
+.name.noted .text { position: static; flex: 0 0 auto; margin-top: var(--k-room-name-text-top)px; }
 .seat-side { position: absolute; right: var(--k-add-gap)px; top: var(--k-add-line)px; height: var(--k-add-side-height)px; display: flex; flex-direction: row; align-items: center; }
 .seat-side .mark { font-family: mc-white-ink; font-size: var(--k-letters-8)px; line-height: var(--k-letters-8)px; color: var(--k-opt-heading); margin-right: var(--k-add-gap-wide)px; }
 .seat-side .button { margin-left: var(--k-add-gap)px; }

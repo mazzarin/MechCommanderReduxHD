@@ -14,6 +14,7 @@
 
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -63,6 +64,11 @@ public:
     /// words.
     /// </summary>
     void List(const std::vector<MCRow>& rows, int picked, MCBoxes boxes);
+    /// <summary>
+    /// The first of <paramref name="forms"/> whose words fit box <paramref name="box"/> whole, inset at both ends (the
+    /// last if none does): a box's words written shorter where 0.7.3's had none so long.
+    /// </summary>
+    static std::string Fitting(size_t box, std::span<const std::string> forms);
     /// <summary>The window opens anew: the next <see cref="List"/> shows its picked row, wherever the list was left.</summary>
     void Forget() { _Picked = -1; }
     /// <summary>The values as the window stands, each frame: the stage as wide as the game's window, a held arrow's step.</summary>

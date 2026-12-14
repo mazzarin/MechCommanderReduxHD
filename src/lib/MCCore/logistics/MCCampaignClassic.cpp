@@ -914,9 +914,11 @@ void MCCampaignClassic::PlacePane()
 
     if (stageWidth > MCRmlClassic::FillingWidth(WidestPlainWidth, WidestPlainHeight))
     {
-        _PaneScale = static_cast<double>(stageWidth) * WidestPlainHeight /
-                     (static_cast<double>(WidestPlainWidth) * ScreenHeight);
-        _PaneLeft = stageWidth - static_cast<int>(std::floor(PaneWidth * _PaneScale));
+        // Its left on a whole pixel, its scale from there to the stage's right: none of it past the window.
+        const double scale = static_cast<double>(stageWidth) * WidestPlainHeight /
+                             (static_cast<double>(WidestPlainWidth) * ScreenHeight);
+        _PaneLeft = stageWidth - static_cast<int>(std::floor(PaneWidth * scale));
+        _PaneScale = static_cast<double>(stageWidth - _PaneLeft) / PaneWidth;
     }
     else
     {
