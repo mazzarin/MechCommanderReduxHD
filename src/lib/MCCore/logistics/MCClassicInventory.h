@@ -119,9 +119,10 @@ public:
     /// <summary>
     /// The page's picture <paramref name="picture"/> (lspbk00, lsrbk00) on the stage: as it is, or on a wide stage its
     /// left column as wide as the host makes it, and the bar's row: its header's label at the right part's left, RP
-    /// and the clock's backs at the stage's right end (the metal between them as much wider).
+    /// and the clock's backs at the stage's right end (the metal between them as much wider). <paramref name="retail"/>:
+    /// retail's page's pixels' hash, whose pieces the app has (MCPainter::PictureWidened).
     /// </summary>
-    void PaintPicture(MCPainter& painter, std::string_view picture) const;
+    void PaintPicture(MCPainter& painter, std::string_view picture, uint64_t retail) const;
     /// <summary>
     /// Port-only: the page's picture's right part (1998's, right of x 0xd2 and below the bar's row), on its own in
     /// 1998's places (a wide stage draws it larger past 16:9).

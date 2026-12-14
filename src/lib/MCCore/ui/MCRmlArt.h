@@ -62,6 +62,60 @@ namespace MCRmlArt
     /// release ships its picture; empty when it doesn't (a release before them) or can't name one.
     /// </summary>
     std::string CampaignPicture(std::string_view id, std::string_view slot);
+
+    /// <summary>
+    /// Port-only (CLASSIC's wide pages, the user's, 13 Dec): the piece drawn across a wide stage's extra width in a band
+    /// of a page's picture (MCPainter::PicturePieced), chosen once the page's picture is read, by its pixels:
+    /// <c>wide:&lt;top&gt;|&lt;width&gt;|&lt;height&gt;|&lt;retail hash&gt;|&lt;app piece&gt;|&lt;page&gt;</c> (<see cref="WideSource"/>).
+    /// The pack's piece for the page and band (MCHdArt::PieceHash: a fan campaign's own, in the shared HD) when one has it;
+    /// else the app's piece when the page is retail's (its pixels hash to the retail hash: the app's pieces are cut from
+    /// 1998's grey steel); else nothing (clear), so that the page's own slices drawn under it show, never 1998's grey.
+    /// Drawn with HD art alone.
+    /// </summary>
+    inline constexpr std::string_view WideScheme = "wide:";
+    /// <summary>What stands between a <c>wide:</c> source's parts.</summary>
+    inline constexpr char WideMark = '|';
+
+    /// <summary>A <c>wide:</c> picture's parts (<see cref="WideScheme"/>).</summary>
+    struct MCWide
+    {
+        /// <summary>
+        /// The piece's key in the page: its band's top row in the page's picture (a negative key for a piece of no band:
+        /// the bar's strip and RP, MCClassicTokens::BarStrip), and the piece's 1998 size.
+        /// </summary>
+        int32_t Top = 0;
+        int32_t Width = 0;
+        int32_t Height = 0;
+        /// <summary>The retail page picture's pixels' hash (MCHdArt::PictureHash), which the app's piece is cut from.</summary>
+        uint64_t RetailHash = 0;
+        /// <summary>The app's piece, as the menus' files name it (<c>art/wide_lsbbk00_14.png</c>).</summary>
+        std::string AppPiece;
+        /// <summary>The page's picture (<c>art:logart/lsbbk00</c>).</summary>
+        std::string Page;
+
+        bool operator==(const MCWide&) const = default;
+    };
+
+    /// <summary>The <c>wide:</c> source of <paramref name="wide"/>.</summary>
+    std::string WideSource(const MCWide& wide);
+    /// <summary>The parts of <c>wide:</c> source <paramref name="source"/>; none when it isn't one.</summary>
+    std::optional<MCWide> WideOf(std::string_view source);
+    /// <summary>A zone of a 1998 picture, in its pixels.</summary>
+    struct MCZone
+    {
+        int Left = 0;
+        int Top = 0;
+        int Width = 0;
+        int Height = 0;
+    };
+
+    /// <summary>
+    /// Port-only (CLASSIC's switch to MODERN, the user's, 13 Dec): the colour of the lettering in <paramref name="zone"/>
+    /// of 1998 picture <paramref name="source"/> (<c>art:logart/lsbbk00</c>, as a campaign has it): the commonest colour
+    /// of its pixels well darker than the zone's middle brightness, when it isn't grey (a fan campaign's RP); none for
+    /// grey lettering (retail's) or a picture that can't be read. The game's thread.
+    /// </summary>
+    std::optional<SDL_Color> LetteringColour(std::string_view source, MCZone zone);
     /// <summary>
     /// Port-only (stage 8): a unit's outline as 1998's READY AREA tile draws it, each location coloured for its damage:
     /// <c>unit:mech/&lt;name index&gt;/&lt;states&gt;</c> or <c>unit:vehicle/...</c>, a state a location (0 to 3 its damage's

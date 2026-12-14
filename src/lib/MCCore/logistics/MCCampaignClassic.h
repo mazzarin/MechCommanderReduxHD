@@ -15,6 +15,7 @@
 #include "logistics/MCClassicMatch.h"
 #include "logistics/MCClassicPainter.h"
 #include "logistics/MCClassicParts.h"
+#include "logistics/MCClassicTokens.h"
 #include "logistics/MCMechBayClassic.h"
 #include "logistics/MCPurchaseClassic.h"
 #include "logistics/MCSmuti.h"
@@ -23,6 +24,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -285,6 +287,13 @@ private:
     void PaintBar(MCPainter& painter) const;
     /// <summary>With HD art on, the bar's one metal strip from the lights' end and RP on it (MCClassicTokens::BarStrip).</summary>
     void PaintBarStrip(MCPainter& painter) const;
+    /// <summary>The page in view's picture and retail's page's pixels' hash (MCClassicTokens' RetailPicture).</summary>
+    std::pair<std::string_view, uint64_t> PagePicture() const;
+    /// <summary>
+    /// The switch to MODERN's icon's colour on the page in view: its picture's RP's lettering's, else retail's
+    /// (MCClassicTokens::StyleSwitch::RetailInk); read once a page.
+    /// </summary>
+    std::string SwitchInk();
     /// <summary>BRIEFING's own (release 12's PaintLook): its picture and what's on it, the unit box.</summary>
     void PaintBriefingLook(MCPainter& painter);
     /// <summary>The mission's pane (on the mission's tab): its text scrolled in its view, its column.</summary>
@@ -411,6 +420,9 @@ private:
     /// <summary>The page's own (its picture and what's on it, the unit box), and the box's darkening over it when scaled.</summary>
     std::vector<MCDrawn> _Look;
     std::string _BoxFade{MCPainter::NoColour};
+    std::string _SwitchInk{MCClassicTokens::StyleSwitch::RetailInk};
+    /// <summary>Each page picture's switch ink, as read (<see cref="SwitchInk"/>).</summary>
+    std::map<std::string_view, std::string> _SwitchInks;
     std::vector<MCDrawn> _Bar;
     std::vector<MCDrawn> _MissionDrawn;
     std::vector<MCDrawn> _ReadyDrawn;

@@ -55,7 +55,7 @@ namespace
     /// The page's picture (lsrbk00), drawn as it is (on a wide stage its left column in bands, its right part on its own:
     /// MCClassicInventory::PaintPicture).
     /// </summary>
-    constexpr std::string_view Background = "art:logart/lsrbk00";
+    constexpr std::string_view Background = MCClassicTokens::InventoryList::MechBayPicture;
 
     constexpr std::string_view UnitsBackground = "art:logart/lsrbk01";
     constexpr MCClassicParts::MCListPlace UnitsPlace{.Left = UnitsLeft,
@@ -1449,7 +1449,7 @@ void MCMechBayClassic::Frame()
 
 void MCMechBayClassic::PaintLook(MCPainter& painter) const
 {
-    _Inventory.PaintPicture(painter, Background);
+    _Inventory.PaintPicture(painter, Background, MCClassicTokens::InventoryList::MechBayRetailPicture);
     _Inventory.PaintInfo(painter);
 }
 

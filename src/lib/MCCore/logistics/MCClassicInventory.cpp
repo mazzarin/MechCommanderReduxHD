@@ -525,7 +525,7 @@ void MCClassicInventory::PaintAll(MCPainter& painter) const
     }
 }
 
-void MCClassicInventory::PaintPicture(MCPainter& painter, std::string_view picture) const
+void MCClassicInventory::PaintPicture(MCPainter& painter, std::string_view picture, uint64_t retail) const
 {
     const int extra = _Host.LeftExtra();
     const std::array<MCPainter::MCStretch, 2> bar = {
@@ -535,7 +535,7 @@ void MCClassicInventory::PaintPicture(MCPainter& painter, std::string_view pictu
     // Below the bar's row, the left column alone: the right part is drawn on its own (PaintPanePicture).
     MCPainter left = painter.Clipped(0, MCClassicTokens::Screen::PaneTop, MCClassicTokens::Screen::PaneLeft + extra,
                                      ScreenHeight - MCClassicTokens::Screen::PaneTop);
-    left.PictureInBands(ScreenWidth, ScreenHeight, picture, extra, MCClassicTokens::InventoryList::PageBands);
+    left.PictureInBands(ScreenWidth, ScreenHeight, picture, extra, MCClassicTokens::InventoryList::PageBands, retail);
 }
 
 void MCClassicInventory::PaintPanePicture(MCPainter& pane, std::string_view picture)
@@ -561,11 +561,20 @@ void MCClassicInventory::PaintInfo(MCPainter& painter) const
 
     if (extra > 0 && extra <= StoneWidth - StoneFeather && MCHdArt::Active())
     {
-        // The box to its edge's bevel, the stone across the extra width (fading in over the box's), then its edge.
+        // The box widened as without HD, the stone over the extra width (fading in over the box's), then its edge.
+        // Port-only (the user's, 13 Dec): the box's own stone (a fan campaign's box's), the app's on retail's, else none:
+        // the box's own slices show.
         const int stoneLeft = InfoLeft + StoneAt - StoneFeather;
-        painter.Clipped(InfoLeft, InfoTop, StoneAt, InfoHeight).Picture(InfoLeft, InfoTop, InfoWidth, InfoHeight, info);
+        painter.PictureWidened(InfoLeft, InfoTop, InfoWidth, InfoHeight, info, extra, InfoBand);
+        const std::string stone =
+            MCRmlArt::WideSource(MCRmlArt::MCWide{.Top = InfoBand.Top,
+                                                  .Width = StoneWidth,
+                                                  .Height = InfoHeight,
+                                                  .RetailHash = RetailInfoPictures[static_cast<size_t>(*_InfoArt)],
+                                                  .AppPiece = std::string(StoneArt),
+                                                  .Page = std::string(info)});
         painter.Clipped(stoneLeft, InfoTop, StoneFeather + extra, InfoHeight)
-            .Picture(stoneLeft, InfoTop, StoneWidth, InfoHeight, StoneArt);
+            .Picture(stoneLeft, InfoTop, StoneWidth, InfoHeight, stone);
         painter.Clipped(InfoLeft + StoneAt + extra, InfoTop, InfoWidth - StoneAt, InfoHeight)
             .Picture(InfoLeft + extra, InfoTop, InfoWidth, InfoHeight, info);
     }
