@@ -136,6 +136,28 @@ namespace
         Assert(result == 0, static_cast<uint32_t>(result), openError);
         return ReadShapeFile(file, sizeError);
     }
+
+    /// <summary>The longest line read from comp.rsp, the components' range order.</summary>
+    constexpr int32_t RangeSortLineLength = 0x28;
+    /// <summary>The longest line read from objsort.rsp, the components' sort order.</summary>
+    constexpr int32_t ObjectSortLineLength = 0xfe;
+
+    /// <summary>
+    /// Reads a sort table's next line into <paramref name="line"/>, its number read as the original's atol read it.
+    /// </summary>
+    /// <remarks>
+    /// Original behaviour: a line feed starting a line was whitespace before its number (the original's lines ran to
+    /// their first CR); the port's ReadLine would read it as an empty line, 0, and every later line one component off.
+    /// The Repulse's objsort.rsp starts with one, which hid its Plasma Gun and sorted every other component as the one
+    /// before it.
+    /// </remarks>
+    void ReadSortLine(MCFile& file, std::span<char> line, int32_t maxLength)
+    {
+        // Empty until read: a window of nothing but line feeds reads no line at all.
+        line[0] = '\0';
+        const int32_t lineFeeds = file.SkipLineFeeds(maxLength);
+        file.ReadLine(line, maxLength - lineFeeds);
+    }
 }
 
 auto MCLogistics::MakeToRead() -> std::shared_ptr<MCLogistics>
@@ -158,7 +180,7 @@ auto MCLogistics::ReadSortTables() -> void
 
     while (true)
     {
-        file.ReadLine(line, 0x28);
+        ReadSortLine(file, line, RangeSortLineLength);
 
         if (file.Eof())
         {
@@ -173,7 +195,7 @@ auto MCLogistics::ReadSortTables() -> void
 
     for (uint32_t& entry : RangeSortList)
     {
-        file.ReadLine(line, 0x28);
+        ReadSortLine(file, line, RangeSortLineLength);
         entry = static_cast<uint32_t>(std::atol(line));
     }
 
@@ -183,7 +205,7 @@ auto MCLogistics::ReadSortTables() -> void
 
     for (int32_t& sortOrder : ComponentSort)
     {
-        file.ReadLine(line, 0xfe);
+        ReadSortLine(file, line, ObjectSortLineLength);
         sortOrder = static_cast<int32_t>(std::atol(line));
     }
 

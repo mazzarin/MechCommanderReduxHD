@@ -235,16 +235,7 @@ int32_t MCFitIniFile::AfterOpen()
     // file opens. The port's ReadLine also ends a line at a line feed (Unix line endings), so they're stepped over
     // first, in the same window. LosTech's object packets from 404 on start with one: its packet table is a byte off
     // after its packet 403 grew.
-    std::array<uint8_t, MaxHeaderLength> head{};
-    const int32_t headBytes = ReadRawAt(_LogicalPosition, head);
-    int32_t lineFeeds = 0;
-
-    while (lineFeeds < headBytes && head[static_cast<size_t>(lineFeeds)] == '\n')
-    {
-        ++lineFeeds;
-    }
-
-    Seek(static_cast<int32_t>(_LogicalPosition) + lineFeeds, SEEK_SET);
+    const int32_t lineFeeds = SkipLineFeeds(MaxHeaderLength);
 
     if (!ReadFitLine(MaxHeaderLength - lineFeeds).contains(FitIniHeader))
     {
