@@ -90,16 +90,6 @@ namespace
     constexpr std::string_view OutlinePlace = "right bottom";
     constexpr std::string_view HeightPlace = "left bottom";
 
-    /// <summary>
-    /// A unit's picture on PURCHASING and the 'MECH BAY: a 'Mech's 1998's outline in its damage's shades (CLASSIC's), a
-    /// vehicle's own picture.
-    /// </summary>
-    std::string Outline(const MCLogPart& unit)
-    {
-        return unit.PartType == MechPart ? MCClassicParts::DiagramSource(static_cast<const MCLogMech&>(unit))
-                                         : MCRmlArt::UnitSource(unit);
-    }
-
     constexpr const char* RepairClass = "repair";
     /// <summary>What takes a press in a row itself (a slider, a button, a switch): no pick or drag of the row from it.</summary>
     constexpr const char* ButtonClass = "button";
@@ -1874,8 +1864,9 @@ void MCLogisticsTabs::FillStore()
                 // Round 15 (1998's purchase block): its name with the shown variant's letter, A W J beside it; AVAIL
                 // and COST; its picture, fields, description and COMBAT EFFECTIVENESS; its diagram and kit.
                 const MCPurMechData& data = *shownData;
-                // The small picture filled (the user's, 14 Dec: "the little icon should be the filled in version");
-                // the well's 1998's outline, whole, as CLASSIC's store rows draw it.
+                // As CLASSIC draws them (the user's, 14 Dec: "When in doubt, just look at classic and replicate its
+                // style"): the small picture filled, as its buy window's; the well's 1998's outline, whole, as its
+                // store row's.
                 const std::string picture = MCCampaignMenu::Pictured(MCRmlArt::WholeUnitSource(true, data.NameIndex));
                 const std::string outline = MCClassicParts::WholeDiagramSource(data.NameIndex);
                 // The letter apart from the chassis, in a place of its own (round 16): A W J beside it stays put.
@@ -2128,7 +2119,7 @@ void MCLogisticsTabs::FillInvInfo()
         _InvName = std::move(name.Chassis);
         _InvLetter = std::move(name.Letter);
         _InvWhat = TonsAndClass(unit->CurTonnage);
-        _InvPicture = MCCampaignMenu::Pictured(Outline(*unit));
+        _InvPicture = MCCampaignMenu::Pictured(MCRmlArt::UnitSource(*unit));
         _InvPicClass = std::string(UnitPictureClass);
 
         if (unit->PartType == MechPart)
@@ -3673,7 +3664,7 @@ void MCLogisticsTabs::OfferDeal(const MCThing& offered)
                 .Variant = purMech->CurVariant};
         _DealName = data.Name;
         what = TonsAndClass(data.CurTonnage);
-        picture = MCCampaignMenu::Pictured(MCClassicParts::WholeDiagramSource(data.NameIndex));
+        picture = MCCampaignMenu::Pictured(MCRmlArt::WholeUnitSource(true, data.NameIndex));
     }
     else if (const std::shared_ptr<MCPurPilotData> pilot = thing.StorePilot.lock(); pilot != nullptr)
     {
@@ -3783,7 +3774,7 @@ void MCLogisticsTabs::OfferDeal(const MCThing& offered)
                 .Type = mech ? SellMechType : SellVehicleType};
         _DealName = unit->FileName;
         what = TonsAndClass(unit->CurTonnage);
-        picture = MCCampaignMenu::Pictured(Outline(*unit));
+        picture = MCCampaignMenu::Pictured(MCRmlArt::UnitSource(*unit));
     }
     else
     {
