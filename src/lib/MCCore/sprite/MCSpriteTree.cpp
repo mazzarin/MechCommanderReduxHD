@@ -826,7 +826,8 @@ auto MCSpriteTree::SetHdNeighbours(const std::shared_ptr<MCShape>& shape, const 
 }
 
 auto MCSpriteTree::PacketsAhead(int32_t gesture, int32_t part, float rotation, bool turns,
-                                std::vector<MCHdArt::PacketAhead>& packets, std::optional<MCGestureStart> start) -> void
+                                std::vector<MCHdArt::PacketAhead>& packets, std::optional<MCGestureStart> start,
+                                MCHdArt::ReadAs as) -> void
 {
     const std::optional<MCGesturePacket> where = GesturePacket(gesture, part, rotation);
 
@@ -865,7 +866,7 @@ auto MCSpriteTree::PacketsAhead(int32_t gesture, int32_t part, float rotation, b
     {
         const uint64_t key = static_cast<uint64_t>(where->FilePart) << PartKeyShift | packet | startKey;
 
-        if (!_AskedAhead.Ask(key))
+        if (!_AskedAhead.Ask(key, as))
         {
             return;
         }

@@ -3967,6 +3967,102 @@ TEST_CASE("hd art: the readers' first read takes the less urgent reads near it, 
 }
 
 /// <summary>
+/// Port-only (SPEC-first-use.md: an urgent ask moves a frame up): with the moves' read-ahead on, a frame waiting as a set
+/// and asked for again sooner is read first, as the sooner ask's, and the rest in the order asked; with it off, the
+/// sooner ask finds it asked for already and the frames are read in the order asked. Each frame is its own read (gaps
+/// wider than a read joins across), traced in the order read, and found as drawn ones are, without a read.
+/// </summary>
+TEST_CASE("hd art: a frame waiting as a set and asked for again sooner is read first, with the moves' read-ahead on")
+{
+    constexpr RunPiece Gap{0, 0, MCHdArt::ReaderRunGap + 1};
+    constexpr size_t RunStartField = 5;
+    const int previous = GHdArt;
+    GHdArt = 1;
+
+    for (const bool movesAhead : {true, false})
+    {
+        MCTest::Scope scope(movesAhead ? "on" : "off");
+        const ReaderScope readers({.Readers = 1, .MovesAhead = movesAhead});
+        const RunArchive archive(movesAhead ? "moved-up-on" : "moved-up-off", {Small, Gap, Small, Gap, Small});
+        const ScratchFolder scratch(movesAhead ? "moved-up-on-trace" : "moved-up-off-trace");
+        const std::filesystem::path trace = scratch.Path() / "trace.tsv";
+        const size_t sooner = archive.Frames() - 1;
+        REQUIRE(MCHdArt::OpenTrace(trace));
+        MCHdArt::HoldReads(true);
+
+        for (size_t frame = 0; frame < archive.Frames(); ++frame)
+        {
+            archive.Ask(frame, MCHdArt::ReadAs::Set);
+        }
+
+        archive.Ask(sooner, MCHdArt::ReadAs::Soon);
+        MCHdArt::HoldReads(false);
+        MCHdArt::WaitForReadAhead();
+        MCHdArt::KeepReadAhead();
+        MCHdArt::CloseTrace();
+
+        // The reads' first bytes, in the order read: the frames lie in the archive in their order.
+        std::vector<int64_t> starts;
+        std::ifstream in(trace);
+
+        for (std::string line; std::getline(in, line);)
+        {
+            std::vector<std::string> fields;
+
+            for (const auto part : std::views::split(line, '\t'))
+            {
+                fields.emplace_back(part.begin(), part.end());
+            }
+
+            if (fields.front() == "K" && fields.size() > RunStartField)
+            {
+                starts.push_back(std::stoll(fields[RunStartField]));
+            }
+        }
+
+        REQUIRE_EQ(starts.size(), archive.Frames());
+
+        if (movesAhead)
+        {
+            CHECK_EQ(starts.front(), std::ranges::max(starts));
+            CHECK(std::ranges::is_sorted(starts | std::views::drop(1)));
+        }
+        else
+        {
+            CHECK(std::ranges::is_sorted(starts));
+        }
+
+        archive.CheckFound();
+    }
+
+    GHdArt = previous;
+}
+
+/// <summary>
+/// Port-only (SPEC-first-use.md: an urgent ask moves a frame up): an asker's packet is asked for once, and with the
+/// moves' read-ahead on again when asked more urgently than ever before (a first step's as its move starts, then a
+/// load's), never less; with it off, once whatever the urgency.
+/// </summary>
+TEST_CASE("hd art: a packet asked for again more urgently is asked again with the moves' read-ahead on, never less")
+{
+    constexpr uint64_t Packet = 7;
+
+    for (const bool movesAhead : {true, false})
+    {
+        MCTest::Scope scope(movesAhead ? "on" : "off");
+        const ReaderScope readers({.Readers = 1, .MovesAhead = movesAhead});
+        MCHdArt::MCAskedPackets asked;
+        CHECK(asked.Ask(Packet, MCHdArt::ReadAs::Opening));
+        CHECK(!asked.Ask(Packet, MCHdArt::ReadAs::Opening));
+        CHECK_EQ(asked.Ask(Packet, MCHdArt::ReadAs::Starts), movesAhead);
+        CHECK(!asked.Ask(Packet, MCHdArt::ReadAs::Soon));
+        CHECK(!asked.Ask(Packet, MCHdArt::ReadAs::Starts));
+        CHECK_EQ(asked.Ask(Packet, MCHdArt::ReadAs::Load), movesAhead);
+        CHECK(!asked.Ask(Packet, MCHdArt::ReadAs::Set));
+    }
+}
+
+/// <summary>
 /// Port-only (SPEC-pack-v2.md): a version 2 archive's stream is read once for all its entries waiting, asked for in any
 /// order, however much larger it is than a read of neighbouring entries takes (MCHdArt::ReaderRunBytes): one reader takes
 /// them all, the others none (each holding the run it took until all have taken theirs); and unpacked once. Kept

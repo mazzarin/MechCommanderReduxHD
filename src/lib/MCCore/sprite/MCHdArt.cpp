@@ -5233,6 +5233,44 @@ namespace
                ahead.PicturesAsked.contains(key) || ahead.Reading.contains(key) || ahead.Staged.contains(key);
     }
 
+    /// <summary>
+    /// Port-only (SPEC-first-use.md: an urgent ask moves a frame up): the number of frame <paramref name="key"/>'s read,
+    /// entry <paramref name="entry"/> of <paramref name="from"/>'s archive, when it waits as a kind less urgent than
+    /// <paramref name="kind"/> (a first step's or a set's, asked for again as a gesture's start) and is still to read,
+    /// found by its offset in the archive's index; none when it isn't waiting (read, being read, looked at) or waits as
+    /// urgently or more. Call with ReadAhead::Lock held.
+    /// </summary>
+    std::optional<uint64_t> WaitingLessUrgent(const ReadAhead& ahead, const FrameKey& key, const Follow& from,
+                                              const AheadEntry& entry, AheadKind kind)
+    {
+        if (!ahead.PicturesAsked.contains(key))
+        {
+            return std::nullopt;
+        }
+
+        const auto index = ahead.ByOffset.find(from.Archive);
+
+        if (index == ahead.ByOffset.end())
+        {
+            return std::nullopt;
+        }
+
+        const auto [first, last] = index->second.equal_range(from.Archive->File->EntryAt(entry.Index).Offset);
+
+        for (auto at = first; at != last; ++at)
+        {
+            const WaitingRead& waiting = ahead.Waiting.at(at->second);
+
+            if (KeyOf(waiting.Read) == key && std::to_underlying(waiting.Kind) > std::to_underlying(kind) &&
+                StillToRead(ahead, waiting.Read))
+            {
+                return at->second;
+            }
+        }
+
+        return std::nullopt;
+    }
+
     void ExpandAsks(ReadAhead& ahead, std::unique_lock<std::mutex>& lock, AskBatch&& batch);
 
     /// <summary>
@@ -5466,7 +5504,9 @@ namespace
     /// with theirs, those not kept, read, looked at or asked for already, in order, while they take at most the batch's
     /// room (an entry's unpacked bytes are about its frame's). Looks in the archives without ReadAhead::Lock
     /// (<paramref name="lock"/>; an archive's directory never changes once read), then takes it AskChunk frames at a
-    /// time. Those left out for want of room are asked for again once there's room (ReadAhead::LeftOutFolders).
+    /// time. Those left out for want of room are asked for again once there's room (ReadAhead::LeftOutFolders). Port-only:
+    /// with the moves' read-ahead on, a frame asked for already and still waiting as a less urgent kind
+    /// (WaitingLessUrgent) is asked as the batch's, its wait as the other's dropped.
     /// </summary>
     void ExpandAsks(ReadAhead& ahead, std::unique_lock<std::mutex>& lock, AskBatch&& batch)
     {
@@ -5518,6 +5558,8 @@ namespace
         size_t asked = 0;
         bool full = false;
         size_t fullAt = 0;
+        // Port-only: the fill's, the least urgent, move nothing; with the moves' read-ahead off, nothing moves.
+        const bool movesUp = ahead.MovesAhead && batch.Kind != AheadKind::Gpu;
 
         for (size_t start = 0;;)
         {
@@ -5539,7 +5581,15 @@ namespace
                 const std::shared_ptr<const Follow>& from = batch.Follows[next.From];
                 const FrameKey key{from->Key.Folder, next.Entry.Name};
 
-                if (!named.insert(key).second || AheadHas(ahead, key))
+                if (!named.insert(key).second)
+                {
+                    continue;
+                }
+
+                const std::optional<uint64_t> lessUrgent =
+                    movesUp ? WaitingLessUrgent(ahead, key, *from, next.Entry, batch.Kind) : std::nullopt;
+
+                if (!lessUrgent.has_value() && AheadHas(ahead, key))
                 {
                     continue;
                 }
@@ -5552,6 +5602,12 @@ namespace
                 }
 
                 asked += next.Bytes;
+
+                // Port-only: asked for already as less urgent and waiting still: that wait dropped, asked as the batch's.
+                if (lessUrgent.has_value())
+                {
+                    TakeWaiting(ahead, *lessUrgent);
+                }
 
                 // Port-only (MCHdArt::FillGpu): the fill's, the lowest of all, leave the frame to be asked for sooner.
                 if (batch.Kind != AheadKind::Gpu)
@@ -9146,7 +9202,7 @@ uint64_t MCHdArt::AheadGeneration()
     return TheState().Forgets;
 }
 
-bool MCHdArt::MCAskedPackets::Ask(uint64_t packet)
+bool MCHdArt::MCAskedPackets::Ask(uint64_t packet, ReadAs as)
 {
     const State& state = TheState();
     const auto [found, added] = _Asked.try_emplace(packet);
@@ -9154,7 +9210,16 @@ bool MCHdArt::MCAskedPackets::Ask(uint64_t packet)
 
     if (added || asked.Generation != state.Forgets)
     {
-        asked = MCAsked{.Generation = state.Forgets, .Frame = state.Frame};
+        asked = MCAsked{.Generation = state.Forgets, .Frame = state.Frame, .As = as};
+        return true;
+    }
+
+    // Port-only (SPEC-first-use.md: an urgent ask moves a frame up): with the moves' read-ahead on, asked more urgently
+    // than before (a first step's packet as its move starts), so its frames still waiting move up (ExpandAsks).
+    if (MovesAheadOn() && std::to_underlying(KindOf(as)) < std::to_underlying(KindOf(asked.As)))
+    {
+        asked.As = as;
+        asked.Frame = state.Frame;
         return true;
     }
 

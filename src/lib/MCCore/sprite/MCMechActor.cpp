@@ -2252,12 +2252,12 @@ auto MCMechActor::ReadAhead() -> void
     std::vector<MCHdArt::PacketAhead> later;
 
     // Each part's packets with the legs in gesture legs and the upper parts in upper, and with turns the facings either
-    // side.
+    // side, to be read as as (the tree asks each once, unless asked again more urgently).
     const auto add = [&](int32_t legs, int32_t upper, bool turns, std::vector<MCHdArt::PacketAhead>& packets,
-                         std::optional<MCGestureStart> start = std::nullopt)
+                         MCHdArt::ReadAs as, std::optional<MCGestureStart> start = std::nullopt)
     {
         ForEachPartDrawn(*mech, legs, upper, [&](int32_t gesture, int32_t part, float rotation)
-                         { MechTree->PacketsAhead(gesture, part, rotation, turns, packets, start); });
+                         { MechTree->PacketsAhead(gesture, part, rotation, turns, packets, start, as); });
     };
 
     // Port-only (SPEC-first-use.md: a turn's frames by its direction): where its move turns it next, its first steps'
@@ -2277,23 +2277,25 @@ auto MCMechActor::ReadAhead() -> void
     std::vector<MCHdArt::PacketAhead> heads;
     const auto addLater = [&](int32_t legs, int32_t upper, bool fromEnd = false)
     {
-        add(legs, upper, false, later);
-        add(legs, upper, true, heads, MCGestureStart{NextFirstFrames, fromEnd});
+        add(legs, upper, false, later, MCHdArt::ReadAs::Set);
+        add(legs, upper, true, heads, MCHdArt::ReadAs::Soon, MCGestureStart{NextFirstFrames, fromEnd});
     };
 
     // Port-only (SPEC-first-use.md: what comes next where a turn takes it): the frames the next gesture starts on, at
     // the part's facing and those a turn comes to. A mech sent off turns as it plays its transition (its legs a facing in
     // about 30 ms, the torso and arms faster as they turn to its aim too), and the next gesture starts at the facing it
     // has turned to by then, at the frame the hand-over gives it (a walk after the stand to walk part way through):
-    // asked only where it's drawn now, that one's first frames are read the frame they're drawn.
+    // asked only where it's drawn now, that one's first frames are read the frame they're drawn. Read as Starts with the
+    // moves' read-ahead (moveStarts), else as Soon (below).
     std::vector<MCHdArt::PacketAhead> starts;
+    const MCHdArt::ReadAs startsAs = movesAhead ? MCHdArt::ReadAs::Starts : MCHdArt::ReadAs::Soon;
 
     // A start, and with a stride gesture (a walk or run) its mirrored parts' too, which run half a cycle off the parts
     // they follow (Render's stride rule, FollowStride): at a mirrored facing a walk's legs start half way round. A
     // stride is a cycle, so a start near its last frame goes on from its first.
     const auto addStart = [&](int32_t legs, int32_t upper, const MCGestureStart& start)
     {
-        add(legs, upper, true, starts, start);
+        add(legs, upper, true, starts, startsAs, start);
 
         if (legs < 0 || static_cast<size_t>(legs) >= MechTree->Gestures.size() || !MCStrideGesture(legs))
         {
@@ -2314,7 +2316,7 @@ auto MCMechActor::ReadAhead() -> void
         {
             if (from + count > frames)
             {
-                add(legs, upper, true, starts, MCGestureStart{count});
+                add(legs, upper, true, starts, startsAs, MCGestureStart{count});
             }
         };
 
@@ -2326,7 +2328,7 @@ auto MCMechActor::ReadAhead() -> void
         }
 
         const int32_t half = HalfStrideOn(data.NumFrames, first, start.FromEnd);
-        add(legs, upper, true, starts, MCGestureStart{count, false, half});
+        add(legs, upper, true, starts, startsAs, MCGestureStart{count, false, half});
         onFromFirst(half);
     };
 
@@ -2339,19 +2341,19 @@ auto MCMechActor::ReadAhead() -> void
         const bool combat = InCombatMode || CombatModeRaising || CombatModeLowering;
         const int32_t drawnUpper = combat ? UpperGesture() : DrawnStride->Gesture;
         addStart(DrawnStride->Gesture, drawnUpper, MCGestureStart{NextFirstFrames, false, DrawnLegsFrame()});
-        add(DrawnStride->Gesture, drawnUpper, true, soon);
+        add(DrawnStride->Gesture, drawnUpper, true, soon, MCHdArt::ReadAs::Soon);
     }
 
     // Soon: the gestures drawn now, at their facing and those a turn comes to, and the one a transition plays next (a
     // jump's by where they're drawn when MovesAhead asked for them).
     if (!(moves.Jump && CurrentGesture == GestureJump))
     {
-        add(CurrentGesture, UpperGesture(), true, soon);
+        add(CurrentGesture, UpperGesture(), true, soon, MCHdArt::ReadAs::Soon);
     }
 
     if (InTransition && !(moves.Jump && NextGesture == GestureJump))
     {
-        add(NextGesture, UpperGestureOver(NextGesture), false, soon);
+        add(NextGesture, UpperGestureOver(NextGesture), false, soon, MCHdArt::ReadAs::Soon);
         addStart(NextGesture, UpperGestureOver(NextGesture), NextGestureStart());
     }
 
@@ -2382,7 +2384,7 @@ auto MCMechActor::ReadAhead() -> void
     }
     else if (CombatModeRaising)
     {
-        add(CurrentGesture, GestureCombat, true, starts, MCGestureStart{NextFirstFrames});
+        add(CurrentGesture, GestureCombat, true, starts, startsAs, MCGestureStart{NextFirstFrames});
     }
 
     // The readers' settings only when there are some, as they're read under the readers' lock.
@@ -2437,12 +2439,18 @@ auto MCMechActor::MovesAhead(MCBattleMech& mech, std::vector<MCHdArt::PacketAhea
 
     // Each part's packet of the legs in gesture legs facing legsFacing and the upper parts in upper turned with them,
     // with turns the facings either side too.
+    // Each list is read as its kind (ReadAhead), which the tree asks each packet once as, unless asked again more
+    // urgently (a first step's as its move starts).
     const auto at = [&](int32_t legs, int32_t upper, float legsFacing, bool turns,
                         std::vector<MCHdArt::PacketAhead>& packets, std::optional<MCGestureStart> start = std::nullopt)
     {
+        const MCHdArt::ReadAs as = &packets == &starts    ? MCHdArt::ReadAs::Starts
+                                   : &packets == &soon    ? MCHdArt::ReadAs::Soon
+                                   : &packets == &opening ? MCHdArt::ReadAs::Opening
+                                                          : MCHdArt::ReadAs::Set;
         ForEachPartAt(mech, legs, upper, legsFacing, legsFacing + torsoTurn,
                       [&](int32_t gesture, int32_t part, float rotation)
-                      { MechTree->PacketsAhead(gesture, part, rotation, turns, packets, start); });
+                      { MechTree->PacketsAhead(gesture, part, rotation, turns, packets, start, as); });
     };
 
     const MCGestureStart firstFrames{NextFirstFrames};

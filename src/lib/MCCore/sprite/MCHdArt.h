@@ -657,9 +657,11 @@ namespace MCHdArt
     public:
         /// <summary>
         /// Whether <paramref name="packet"/> (a number naming it to the asker) is to be asked for now: not asked for since
-        /// the readers last forgot, or its folder lost frames since it was; it is noted as asked.
+        /// the readers last forgot, or its folder lost frames since it was, or (the moves' read-ahead on,
+        /// <see cref="MovesAheadOn"/>) as <paramref name="as"/>, more urgent than any ask of it before (a first step's
+        /// asked again as a gesture's start: the readers move its frames still waiting up); it is noted as asked.
         /// </summary>
-        bool Ask(uint64_t packet);
+        bool Ask(uint64_t packet, ReadAs as = ReadAs::Set);
 
         /// <summary>
         /// Notes <paramref name="folder"/> (a folder of the pack's, as <see cref="ReadPacketAhead"/> takes it) as that of
@@ -671,7 +673,8 @@ namespace MCHdArt
     private:
         /// <summary>
         /// A packet asked for: the readers' generation it was asked in (AheadGeneration), its folder (State::Folders'
-        /// index, once noted) and the frames that folder had lost then, and the frame it was last asked for in.
+        /// index, once noted) and the frames that folder had lost then, the frame it was last asked for in, and the most
+        /// urgent it was asked as.
         /// </summary>
         struct MCAsked
         {
@@ -679,6 +682,7 @@ namespace MCHdArt
             std::optional<uint32_t> Folder;
             uint64_t Lost = 0;
             uint64_t Frame = 0;
+            ReadAs As = ReadAs::Set;
         };
 
         std::unordered_map<uint64_t, MCAsked> _Asked;
