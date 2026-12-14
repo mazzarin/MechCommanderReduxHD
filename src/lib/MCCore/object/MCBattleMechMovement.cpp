@@ -1579,9 +1579,11 @@ auto MCBattleMech::MoveAhead() -> MCMoveAhead
         switch (order.Code)
         {
             case MCTacticalOrderCode::MoveToPoint:
-            case MCTacticalOrderCode::AttackPoint:
             case MCTacticalOrderCode::JumpToPoint:
                 goal = order.GetWayPoint(0);
+                break;
+            case MCTacticalOrderCode::AttackPoint:
+                goal = order.AttackParams.TargetPoint;
                 break;
             case MCTacticalOrderCode::MoveToObject:
             case MCTacticalOrderCode::AttackObject:
@@ -1609,7 +1611,8 @@ auto MCBattleMech::MoveAhead() -> MCMoveAhead
         }
         else if (goal.has_value())
         {
-            ahead.Facings.push_back(toward(Position, *goal));
+            const float way = toward(Position, *goal);
+            ahead.Facings.push_back(reverse ? std::remainder(way + HalfTurnDegrees, FullTurnDegrees) : way);
             ahead.Seconds.push_back(0.0f);
         }
 
@@ -1621,7 +1624,9 @@ auto MCBattleMech::MoveAhead() -> MCMoveAhead
     MCVector3D from = Position;
     float along = 0.0f;
 
-    for (int32_t step = path->CurStep; step < path->NumSteps && along <= reach; ++step)
+    const auto steps = std::min(path->NumSteps, static_cast<int32_t>(path->StepList.size()));
+
+    for (int32_t step = path->CurStep; step < steps && along <= reach; ++step)
     {
         const MCPathStep& next = path->StepList[static_cast<size_t>(step)];
 

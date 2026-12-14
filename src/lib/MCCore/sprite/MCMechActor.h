@@ -122,6 +122,23 @@ namespace MCGestureGoal
 /// Port-only (SPEC-first-use.md: a turn's frames by its direction): what MCMechActor::MovesAhead asked for in place of
 /// the asks MCMechActor::ReadAhead makes of any mech, which it then leaves out.
 /// </summary>
+/// <summary>
+/// Port-only (MCMechActor::MovesAhead): the state a standing mech last had its first steps whichever way it's sent asked
+/// for in: its legs' and upper parts' gestures, the legs' frame, its move's goal and its torso's turn from its legs in
+/// whole facings. They're asked for again only once it changes, not each frame it stands so (an ask is made once
+/// anyway: the rest only look their keys up).
+/// </summary>
+struct MCOpeningAsked
+{
+    int32_t Legs = 0;
+    int32_t Upper = 0;
+    int32_t Frame = 0;
+    int32_t Goal = 0;
+    int32_t TorsoSteps = 0;
+
+    bool operator==(const MCOpeningAsked&) const = default;
+};
+
 struct MCMovesAsked
 {
     /// <summary>
@@ -182,7 +199,7 @@ public:
     /// in place, a jump's and the falls a landing may end in, added to <paramref name="starts"/> (a gesture's first
     /// frames: MCHdArt::ReadAs::Starts), <paramref name="soon"/> (whole) and <paramref name="later"/> (whole, as sets);
     /// standing with nowhere to go yet, its first steps whichever way it's sent, to <paramref name="opening"/>
-    /// (MCHdArt::ReadAs::Opening: the load's as a mission opens).
+    /// (MCHdArt::ReadAs::Opening: read right after the load's own as a mission opens), once while it stands so.
     /// </summary>
     /// <returns>What it asked for in place of ReadAhead's own asks.</returns>
     MCMovesAsked MovesAhead(MCBattleMech& mech, std::vector<MCHdArt::PacketAhead>& starts,
@@ -529,6 +546,8 @@ public:
     float JumpSpeed = 0.0f;
     /// <summary>Set from <see cref="LiftOffFrame"/> to <see cref="TouchDownFrame"/> of the jump.</summary>
     bool Airborne = false;
+    /// <summary>Port-only (MovesAhead): the state its first steps whichever way it's sent were last asked for in.</summary>
+    std::optional<MCOpeningAsked> OpeningAsked;
     /// <summary>The jump's first climbing frame after the crouch.</summary>
     int32_t LiftOffFrame = ActorUnset;
     /// <summary>The jump's first frame going down again after the climb.</summary>

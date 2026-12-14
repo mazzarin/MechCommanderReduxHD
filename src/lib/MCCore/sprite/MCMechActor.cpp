@@ -2514,27 +2514,35 @@ auto MCMechActor::MovesAhead(MCBattleMech& mech, std::vector<MCHdArt::PacketAhea
         // forward (a walk or a run, as its orders say) or back (a reverse, as it backs off from a target), from the frame
         // the hand-over starts each on. Its order's own asks have the rest in as it turns.
         const MCGestureStart standing{NextFirstFrames, false, std::max(CurrentFrame[MCMechPart::Legs], 0)};
-        std::vector<std::pair<int32_t, MCGestureStart>> setOffs;
         asked.FirstSteps = ahead.Goal;
 
-        for (const int32_t goal : {ahead.Goal, MCGestureGoal::Reverse})
+        if (const MCOpeningAsked state{CurrentGesture, UpperGesture(), standing.First, ahead.Goal,
+                                       static_cast<int32_t>(std::lround(torsoTurn / TurnStepDegrees))};
+            OpeningAsked != state)
         {
-            if (const std::vector<int32_t> first = transition(goal, MCStopState::Stand); !first.empty())
+            OpeningAsked = state;
+            std::vector<std::pair<int32_t, MCGestureStart>> setOffs;
+
+            for (const int32_t goal : {ahead.Goal, MCGestureGoal::Reverse})
             {
-                MCGestureStart start = HandOverDirection(*MechTree, first.front(), first.size() > 1 ? first[1] : -1);
-                start.Count = OpeningStepFrames;
-                setOffs.emplace_back(first.front(), start);
+                if (const std::vector<int32_t> first = transition(goal, MCStopState::Stand); !first.empty())
+                {
+                    MCGestureStart start =
+                        HandOverDirection(*MechTree, first.front(), first.size() > 1 ? first[1] : -1);
+                    start.Count = OpeningStepFrames;
+                    setOffs.emplace_back(first.front(), start);
+                }
             }
-        }
 
-        for (int32_t step = 1; step <= TurnSteps; ++step)
-        {
-            const float on = -HalfTurnDegrees + static_cast<float>(step) * TurnStepDegrees;
-            at(CurrentGesture, UpperGesture(), on, false, opening, standing);
-
-            for (const auto& [gesture, start] : setOffs)
+            for (int32_t step = 1; step <= TurnSteps; ++step)
             {
-                at(gesture, UpperGestureOver(gesture), on, false, opening, start);
+                const float on = -HalfTurnDegrees + static_cast<float>(step) * TurnStepDegrees;
+                at(CurrentGesture, UpperGesture(), on, false, opening, standing);
+
+                for (const auto& [gesture, start] : setOffs)
+                {
+                    at(gesture, UpperGestureOver(gesture), on, false, opening, start);
+                }
             }
         }
     }
