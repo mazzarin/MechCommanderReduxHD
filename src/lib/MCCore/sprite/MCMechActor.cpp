@@ -99,6 +99,12 @@ namespace
     /// its lift-off: a mech turns its legs a facing or more a game step.
     /// </summary>
     constexpr int32_t JumpTurnFrames = 3;
+    /// <summary>
+    /// Port-only (MCMechActor::MovesAhead): the frames from its lift-off a jump draws first where it lands (and either
+    /// side), as its turn in the air brings it there: read with those it turns through, ahead of the landing's rest (in
+    /// the walk tool's jumps, the landing's frames drawn late were up to four past the lift-off).
+    /// </summary>
+    constexpr int32_t LandingFirstFrames = 2 * JumpTurnFrames;
 
     /// <summary>
     /// Port-only (MCMechActor::MovesAhead): the facings a turn from <paramref name="from"/> to <paramref name="to"/>
@@ -2558,28 +2564,29 @@ auto MCMechActor::MovesAhead(MCBattleMech& mech, std::vector<MCHdArt::PacketAhea
             ? 0
             : MCFindJumpFrames(heights.first(std::min(heights.size(), static_cast<size_t>(std::max(jumpFrames, 0)))))
                   .LiftOff;
-    // To its lift-off and a turn's worth past it, where it takes off (an ask is made once for a packet and its first
-    // frame: the same ask wherever it's made).
+    // To its lift-off and a turn's worth past it, where it takes off.
     const MCGestureStart toLiftOff{liftOff + JumpTurnFrames};
 
     if (ahead.Landing.has_value() && jumps)
     {
         asked.Jump = true;
-        // In the air, from the facing it takes off at: where it lands, at the facings either side too, then a few at
-        // each facing between. An ask is made once for a packet and its first frame, so the landing's, the most
-        // frames, first.
+        // In the air, from the facing it takes off at, in the order they're drawn: a few frames from its lift-off at each
+        // facing it turns through, and its first in the air where it lands (and either side), first; then the landing's
+        // rest.
         const auto air = [&](float from)
         {
-            at(GestureJump, UpperGestureOver(GestureJump), *ahead.Landing, true, soon,
-               MCGestureStart{std::max(jumpFrames - liftOff, 0), false, liftOff});
-
             const std::vector<float> turn = TurnWay(from, *ahead.Landing);
 
             for (size_t on = 0; on + 1 < turn.size(); ++on)
             {
-                at(GestureJump, UpperGestureOver(GestureJump), turn[on], false, soon,
+                at(GestureJump, UpperGestureOver(GestureJump), turn[on], false, starts,
                    MCGestureStart{JumpTurnFrames, false, liftOff});
             }
+
+            at(GestureJump, UpperGestureOver(GestureJump), *ahead.Landing, true, starts,
+               MCGestureStart{LandingFirstFrames, false, liftOff});
+            at(GestureJump, UpperGestureOver(GestureJump), *ahead.Landing, true, soon,
+               MCGestureStart{std::max(jumpFrames - liftOff, 0), false, liftOff});
         };
 
         // Where it takes off: the jump to its lift-off and a turn's worth past it, first.

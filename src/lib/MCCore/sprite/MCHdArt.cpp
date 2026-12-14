@@ -458,7 +458,9 @@ namespace
     /// <summary>
     /// Port-only (SPEC-first-use.md): the kinds of reads, in the order the readers take them: what a load waits for, then
     /// the frames drawn next (a first draw's followers and its neighbours'), then the few a gesture to come starts on
-    /// (MCHdArt::ReadAs::Starts), then what the camera's surroundings draw soon (a unit's packets now and next:
+    /// (MCHdArt::ReadAs::Starts), then the first steps the player's units may take whichever way they're sent, asked
+    /// with the opening view and read after the load's own reads, which don't wait for them (MCHdArt::ReadAs::Opening),
+    /// then what the camera's surroundings draw soon (a unit's packets now and next:
     /// MCHdArt::ReadAs::Soon), then the sets read ahead (a screen's pictures, the
     /// objects near the view), which go as far as MCHdArt::ReaderSettings::SetReads lets them; then, when nothing else
     /// waits, the hold's (MCHdArt::StartHold), HoldReadsAtOnce at a time. Port-only: beside the hold, the mission's fill on
@@ -469,13 +471,14 @@ namespace
         Load,
         Next,
         Starts,
+        FirstSteps,
         Soon,
         Set,
         Hold,
         Gpu,
     };
 
-    constexpr size_t AheadKinds = 7;
+    constexpr size_t AheadKinds = 8;
 
     /// <summary>
     /// Port-only (MCHdArt::FillGpu): how many of the fill's reads may be in flight at once in play (a reader waits for free
@@ -3663,7 +3666,8 @@ namespace
     /// <summary>The name the trace gives reads of <paramref name="kind"/>.</summary>
     std::string_view TraceKind(AheadKind kind)
     {
-        constexpr std::array<std::string_view, AheadKinds> names{"load", "next", "start", "soon", "set", "hold", "gpu"};
+        constexpr std::array<std::string_view, AheadKinds> names{"load", "next", "start", "steps",
+                                                                 "soon", "set",  "hold",  "gpu"};
         return names[std::to_underlying(kind)];
     }
 
@@ -3952,10 +3956,10 @@ namespace
 
     /// <summary>
     /// The kind of read a reader takes next (SPEC-first-use.md: what a load waits for, the frames drawn next with the
-    /// follows still to make reads of, the frames gestures to come start on, what the camera's surroundings draw soon,
-    /// then the sets, as many at once as
-    /// SetReadsAllowed; port-only, then the hold's, when nothing else waits, HoldReadsAtOnce at a time); none while there
-    /// is none it may take.
+    /// follows still to make reads of, the frames gestures to come start on, the player's units' first steps whichever
+    /// way they're sent, what the camera's surroundings draw soon, then the sets, as many at once as SetReadsAllowed;
+    /// port-only, then the hold's, when nothing else waits, HoldReadsAtOnce at a time); none while there is none it may
+    /// take.
     /// </summary>
     std::optional<AheadKind> NextKind(const ReadAhead& ahead)
     {
@@ -3979,6 +3983,11 @@ namespace
         if (waiting(AheadKind::Starts))
         {
             return AheadKind::Starts;
+        }
+
+        if (waiting(AheadKind::FirstSteps))
+        {
+            return AheadKind::FirstSteps;
         }
 
         if (waiting(AheadKind::Soon))
@@ -7962,7 +7971,7 @@ namespace
             case MCHdArt::ReadAs::Starts:
                 return AheadKind::Starts;
             case MCHdArt::ReadAs::Opening:
-                return AheadKind::Set;
+                return AheadKind::FirstSteps;
         }
 
         return AheadKind::Set;
@@ -8074,10 +8083,12 @@ void MCHdArt::ReadPacketsAhead(std::span<const PacketAhead> packets, ReadAs as)
     }
 
     State& state = TheState();
-    // Port-only (the opening view, MCOpeningViewAsks): what's drawn now, what starts next and a unit's first steps are
-    // the load's, their folders noted; in play, the first steps are a set's.
-    const bool opening = as == ReadAs::Soon || as == ReadAs::Starts || as == ReadAs::Opening;
-    const ReadAs asked = state.OpeningView && opening ? ReadAs::Load : as == ReadAs::Opening ? ReadAs::Set : as;
+    // Port-only (the opening view, MCOpeningViewAsks): what's drawn now and what starts next are the load's, their
+    // folders noted; a unit's first steps are read after them, the load not waiting for them, and in play are a set's.
+    const bool drawnSoon = as == ReadAs::Soon || as == ReadAs::Starts;
+    const ReadAs asked = state.OpeningView && drawnSoon                ? ReadAs::Load
+                         : !state.OpeningView && as == ReadAs::Opening ? ReadAs::Set
+                                                                       : as;
 
     if (state.OpeningView && asked == ReadAs::Load)
     {

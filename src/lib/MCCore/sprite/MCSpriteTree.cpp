@@ -122,10 +122,15 @@ namespace
     constexpr uint64_t LastFramesKey = uint64_t{1} << 62;
     /// <summary>
     /// Port-only: where the frame a packet's start is asked from sits in its key (MCGestureStart::First), above the part
-    /// PAK's bits and below the start's own, so starts from different frames are each asked for.
+    /// PAK's bits and below the start's own, so starts from different frames are each asked for; and above it the frames
+    /// asked for (MCGestureStart::Count), so a longer start from the same frame is asked for too (the readers ask none of
+    /// the frames already asked: its frames past the shorter one's).
     /// </summary>
     constexpr int32_t FirstFrameKeyShift = 40;
-    constexpr int32_t FirstFrameKeyBits = 20;
+    constexpr int32_t FirstFrameKeyBits = 12;
+    constexpr int32_t CountKeyShift = FirstFrameKeyShift + FirstFrameKeyBits;
+    constexpr int32_t CountKeyBits = 10;
+    static_assert(CountKeyShift + CountKeyBits <= 62, "a start's frames sit below its own bits (LastFramesKey's)");
 
     /// <summary>
     /// The fall a fall from a run looks most like when it has no art, and the other way round: the same fall from
@@ -850,7 +855,9 @@ auto MCSpriteTree::PacketsAhead(int32_t gesture, int32_t part, float rotation, b
 
     if (start.has_value())
     {
-        startKey = start->FromEnd ? LastFramesKey : FirstFramesKey | static_cast<uint64_t>(first) << FirstFrameKeyShift;
+        startKey =
+            (start->FromEnd ? LastFramesKey : FirstFramesKey | static_cast<uint64_t>(first) << FirstFrameKeyShift) |
+            static_cast<uint64_t>(std::min(count, (1 << CountKeyBits) - 1)) << CountKeyShift;
     }
 
     std::optional<std::string> partFile;

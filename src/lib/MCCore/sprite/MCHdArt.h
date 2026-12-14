@@ -510,8 +510,9 @@ namespace MCHdArt
     /// (<see cref="WaitForLoadReads"/>); what the camera's surroundings draw soon (a unit's packets now and next), read
     /// after the frames drawn next and the few gestures to come start on (Starts: a transition's next gesture's, a mech's
     /// first steps as its move turns it, MCMechActor::MovesAhead); or a set's, read when nothing else is; or the first
-    /// steps a unit standing may take whichever way it's sent (Opening): the load's under <see cref="MCOpeningViewAsks"/>,
-    /// else a set's. Those but a load's within the cache's room for the sets.
+    /// steps a unit standing may take whichever way it's sent (Opening): under <see cref="MCOpeningViewAsks"/>, read
+    /// after the gestures to come start on, the load not waiting for them; else a set's. Those but a load's within the
+    /// cache's room for the sets.
     /// </summary>
     enum class ReadAs : uint8_t
     {
@@ -538,8 +539,8 @@ namespace MCHdArt
 
     /// <summary>
     /// Port-only (SPEC-first-use.md: the camera's surroundings): has the readers read <paramref name="packets"/> whole,
-    /// ahead of their first draws, as <paramref name="as"/> (Soon, Starts and Opening are the load's under
-    /// <see cref="MCOpeningViewAsks"/>): a unit's or object's in or near the view. A packet's archive entries neighbour
+    /// ahead of their first draws, as <paramref name="as"/> (Soon and Starts are the load's under
+    /// <see cref="MCOpeningViewAsks"/>, Opening read after them): a unit's or object's in or near the view. A packet's archive entries neighbour
     /// each other, so it is one read or a few. Nothing when HD art doesn't draw numbered folders, and none of a frame
     /// kept, read, looked at or asked for already.
     /// </summary>
@@ -983,9 +984,10 @@ namespace MCHdArt
     /// Port-only (SPEC-memory.md's "Under the loading bar": the opening view): while one lives (the end of a mission's
     /// load), what play's first frames draw is asked for as the load's own reads, which the load waits for
     /// (<see cref="WaitForLoadReads"/>): a unit's packets drawn now (<see cref="ReadAs::Soon"/>), the frames its gestures
-    /// to come start on and its first steps whichever way it's sent (<see cref="ReadAs::Starts"/>,
-    /// <see cref="ReadAs::Opening"/>) and an object's (<see cref="ReadPacketAhead"/>). A unit's sets to come stay sets. The game's thread's; the folders asked are noted
-    /// for <see cref="KeepOpeningView"/>.
+    /// to come start on (<see cref="ReadAs::Starts"/>) and an object's (<see cref="ReadPacketAhead"/>). A unit's first
+    /// steps whichever way it's sent (<see cref="ReadAs::Opening"/>) are read after the load's, which doesn't wait for
+    /// them; its sets to come stay sets. The game's thread's; the folders asked as the load's are noted for
+    /// <see cref="KeepOpeningView"/>.
     /// </summary>
     class MCOpeningViewAsks
     {
