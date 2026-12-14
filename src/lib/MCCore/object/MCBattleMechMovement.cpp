@@ -1557,7 +1557,8 @@ auto MCBattleMech::MoveAhead() -> MCMoveAhead
     // A client's jump comes in its status chunk, as SetControlSettings takes it (its pilot's orders are the server's).
     if (MultiPlayerClient() && StatusChunk.JumpOrder != 0)
     {
-        if (const MCVector3D landing = MapCellToWorldPos(StatusChunk.TargetCellRC[0], StatusChunk.TargetCellRC[1]);
+        // Not const: DistanceFrom takes the original's reference.
+        if (MCVector3D landing = MapCellToWorldPos(StatusChunk.TargetCellRC[0], StatusChunk.TargetCellRC[1]);
             DistanceFrom(landing) > ClientJumpLeastDistance)
         {
             ahead.Landing = toward(Position, landing);
