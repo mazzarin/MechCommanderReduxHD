@@ -1874,9 +1874,10 @@ void MCLogisticsTabs::FillStore()
                 // Round 15 (1998's purchase block): its name with the shown variant's letter, A W J beside it; AVAIL
                 // and COST; its picture, fields, description and COMBAT EFFECTIVENESS; its diagram and kit.
                 const MCPurMechData& data = *shownData;
-                // 1998's outline, whole, as CLASSIC's store rows draw it: the picture and the well's.
+                // The small picture filled (the user's, 14 Dec: "the little icon should be the filled in version");
+                // the well's 1998's outline, whole, as CLASSIC's store rows draw it.
+                const std::string picture = MCCampaignMenu::Pictured(MCRmlArt::WholeUnitSource(true, data.NameIndex));
                 const std::string outline = MCClassicParts::WholeDiagramSource(data.NameIndex);
-                const std::string picture = MCCampaignMenu::Pictured(outline);
                 // The letter apart from the chassis, in a place of its own (round 16): A W J beside it stays put.
                 MCCampaignMenu::MCVariantName named = MCCampaignMenu::VariantName(data.Name);
                 add(MCGood{.Picture = picture,

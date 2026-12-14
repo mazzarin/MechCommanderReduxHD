@@ -5088,8 +5088,8 @@ TEST_CASE_ISOLATED("game: BRIEFING's 'Mech row draws 1998's outline and height l
 
 /// <summary>
 /// MODERN's PURCHASING and 'MECH BAY draw a 'Mech as 1998's outline, as CLASSIC's do (the user's, 14 Dec: "the outline
-/// view on purchasing and mech bay too, just like classic"): a store 'Mech's picture and its well's, whole, its height
-/// line beside the well's; the buy window's; a force 'Mech's row in its damage's shades.
+/// view on purchasing and mech bay too, just like classic"): a store 'Mech's well's picture, whole, its height line
+/// beside it (its small picture filled, as before); the buy window's; a force 'Mech's row in its damage's shades.
 /// </summary>
 TEST_CASE_ISOLATED("game: MODERN's PURCHASING and MECH BAY draw a 'Mech as 1998's outline")
 {
@@ -5109,7 +5109,8 @@ TEST_CASE_ISOLATED("game: MODERN's PURCHASING and MECH BAY draw a 'Mech as 1998'
 
     for (const MCLogisticsTabs::MCGood& good : tabs.StoreGoods())
     {
-        CHECK(outline(good.Picture));
+        // Its small picture filled (the user's, 14 Dec: "the little icon should be the filled in version").
+        CHECK(!outline(good.Picture));
         CHECK(outline(good.Diagram));
         CHECK(good.Height.contains("lscdsm"));
     }
@@ -7298,7 +7299,7 @@ TEST_CASE_ISOLATED("game: PURCHASING and the MECH BAY draw the same on every mac
 
     screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
     tabs.Pick(MCLogisticsTabs::MCPlace::Store, 0);
-    DrawnEach(*display, clock, "purchase", {0xa8ad874c, 0xb9dca881, 0x18fdfa89});
+    DrawnEach(*display, clock, "purchase", {0xa8ad874c, 0x5e5b4d99, 0x18fdfa89});
     tabs.ChooseKind(MCLogisticsTabs::MCKind::Components);
     tabs.Pick(MCLogisticsTabs::MCPlace::Store, FirstInStore(tabs));
     DrawnEach(*display, clock, "purchase_parts", {0xdb17194b, 0xc30e1fca, 0x79e605bf});
@@ -8232,9 +8233,9 @@ TEST_CASE_ISOLATED("game: the remade PURCHASING and MECH BAY record the logistic
              ClickChoice(screen, "tabs", static_cast<int>(MCCampaignScreen::MCTab::Purchasing));
              CHECK(screen.Tab() == MCCampaignScreen::MCTab::Purchasing);
          },
-         0xb4d7fbda},
-        {"purchase_buy_drag", [&] { DragTo(ElementOf(screen, "store0"), ElementOf(screen, "inventory")); }, 0x902fbe48},
-        {"purchase_quantity_up", [] { MCScreenInput::RealKey(SDL_SCANCODE_RIGHT); }, 0x63ec8202},
+         0xa025b3ae},
+        {"purchase_buy_drag", [&] { DragTo(ElementOf(screen, "store0"), ElementOf(screen, "inventory")); }, 0x86639a47},
+        {"purchase_quantity_up", [] { MCScreenInput::RealKey(SDL_SCANCODE_RIGHT); }, 0xaa00d379},
         {"purchase_accept",
          [&]
          {
@@ -8243,31 +8244,31 @@ TEST_CASE_ISOLATED("game: the remade PURCHASING and MECH BAY record the logistic
              REQUIRE(!logistics->MechList->Mechs.empty());
              boughtMech = logistics->MechList->Mechs.back();
          },
-         0x0dcabea1},
-        {"purchase_inventory_row", [&] { ClickOn(ElementOf(screen, UnitCardId(tabs, boughtMech))); }, 0x66e2104c},
+         0x8bc32d99},
+        {"purchase_inventory_row", [&] { ClickOn(ElementOf(screen, UnitCardId(tabs, boughtMech))); }, 0x185e96e0},
         {"purchase_variant",
          [&]
          {
              ClickOn(ElementOf(screen, "store0"));
              ClickOn(*ElementOf(screen, "variants0").GetChild(1));
          },
-         0x95afcb04},
+         0xb9af1cb5},
         {"purchase_scroll",
          [&]
          {
              Hover(ElementOf(screen, "store0"));
              MCScreenInput::RealWheel(-1);
          },
-         0x09d39710},
+         0x9275cefa},
         {"purchase_too_poor",
          [&]
          {
              ResourcePoints = 0;
              DragTo(ElementOf(screen, "store0"), ElementOf(screen, "inventory"));
          },
-         0x3feb6373},
-        {"purchase_message_ok", [] { MCScreenInput::RealKey(SDL_SCANCODE_RETURN); }, 0x760fac93},
-        {"purchase_inventory_info", [&] { Hover(ElementOf(screen, UnitCardId(tabs, boughtMech))); }, 0xf8f29b88},
+         0x15faa0a9},
+        {"purchase_message_ok", [] { MCScreenInput::RealKey(SDL_SCANCODE_RETURN); }, 0xda1dd449},
+        {"purchase_inventory_info", [&] { Hover(ElementOf(screen, UnitCardId(tabs, boughtMech))); }, 0xf66b417a},
         {"purchase_pilots_tab",
          [&] { ClickChoice(screen, "kinds", static_cast<int>(MCLogisticsTabs::MCKind::MechWarriors)); }, 0x6ea6575b},
         {"purchase_components_tab",
@@ -8288,7 +8289,7 @@ TEST_CASE_ISOLATED("game: the remade PURCHASING and MECH BAY record the logistic
          0xe13b2b78},
         {"purchase_vehicle_accept", [&] { ClickOn(ElementOf(screen, "deal-confirm")); }, 0xa8104bd1},
         {"purchase_mechs_tab", [&] { ClickChoice(screen, "kinds", static_cast<int>(MCLogisticsTabs::MCKind::Mechs)); },
-         0x4b50e48a},
+         0x2f50675e},
         {"repair_again",
          [&]
          {
@@ -8357,7 +8358,7 @@ TEST_CASE_ISOLATED("game: the remade PURCHASING and MECH BAY record the logistic
                  std::format("{} {}x{}: {:#010x}", name, RecordedWindow.Width, RecordedWindow.Height, step.Expected));
     }
 
-    CHECK_EQ(frames, 0x558635e5u);
+    CHECK_EQ(frames, 0x53f1d899u);
 }
 
 /// <summary>

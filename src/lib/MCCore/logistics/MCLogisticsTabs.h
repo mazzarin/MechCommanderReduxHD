@@ -149,7 +149,7 @@ public:
         int Rating = 0;
         /// <summary>
         /// A store unit's diagram (a 'Mech's 1998's outline, the user's, 14 Dec: "the outline view on purchasing ...
-        /// just like classic") and kit; a part's blueprint (1998's 175x100).
+        /// just like classic"; its small picture filled) and kit; a part's blueprint (1998's 175x100).
         /// </summary>
         std::string Diagram{MCCampaignScreen::NoPicture};
         /// <summary>A store 'Mech's height line beside its outline (MCClassicParts::HeightSource).</summary>
