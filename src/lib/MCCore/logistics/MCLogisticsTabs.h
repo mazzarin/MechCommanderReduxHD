@@ -212,12 +212,14 @@ public:
     /// Port-only (SPEC-menus.md: no late read): the pictures every choice of the store's and the INVENTORY's switches
     /// draws (the parts' icons, the MechWarriors' portraits), its rows made only as it's chosen (COMPONENTS' 21 icons:
     /// 4.9-9.2 ms on the game's thread on the M4 Pro, 28 Nov), as RmlUi names them: read ahead with the screen's hidden
-    /// ones (MCRmlScreen::LaterPictures). The units' outlines are drawn at their first draw.
+    /// ones (MCRmlScreen::LaterPictures). The units' outlines are drawn at their first draw; the 'Mechs' height lines
+    /// beside them (1998's art) read ahead here.
     /// </summary>
     static std::vector<std::string> PicturesAhead();
     /// <summary>
     /// Port-only (the WIP 15 review): the pictures the store's and the INVENTORY's lists draw at kind
-    /// <paramref name="kind"/> (<see cref="PicturesAhead"/>'s part for it; the units' kinds only their parts' dot).
+    /// <paramref name="kind"/> (<see cref="PicturesAhead"/>'s part for it; the units' kinds their parts' dot, MECHS the
+    /// 'Mechs' height lines too).
     /// </summary>
     static std::vector<std::string> PicturesOf(MCKind kind);
     /// <summary>The store's kind the INVENTORY's switch at <paramref name="stock"/> chooses (one choice on both).</summary>

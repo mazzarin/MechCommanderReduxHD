@@ -36,6 +36,8 @@
 #include <RmlUi/Core/Event.h>
 #include <RmlUi/Core/SystemInterface.h>
 
+#include <set>
+
 namespace
 {
     /// <summary>
@@ -1508,6 +1510,7 @@ std::vector<std::string> MCLogisticsTabs::PicturesAhead()
 {
     std::vector<std::string> sources = PicturesOf(MCKind::Components);
     std::ranges::move(PicturesOf(MCKind::MechWarriors), std::back_inserter(sources));
+    std::ranges::move(PicturesOf(MCKind::Mechs), std::back_inserter(sources));
     return sources;
 }
 
@@ -1556,6 +1559,48 @@ std::vector<std::string> MCLogisticsTabs::PicturesOf(MCKind kind)
         {
             sources.push_back(MCCampaignMenu::PilotSource(warrior->Picture));
         }
+    }
+
+    // MECHS: a 'Mech's height line (1998's art, beside its outline) on every row that draws one: the store's, each
+    // variant's; the 'MECH BAY's force and BRIEFING's foot, the player's and the other players' 'Mechs.
+    if (kind == MCKind::Mechs)
+    {
+        std::set<int32_t> pictures;
+
+        if (logistics->PurMechList != nullptr)
+        {
+            for (const std::shared_ptr<MCPurMech>& purMech : logistics->PurMechList->Mechs)
+            {
+                for (const std::unique_ptr<MCPurMechData>& variant : purMech->Variants)
+                {
+                    if (variant != nullptr)
+                    {
+                        pictures.insert(variant->NameIndex);
+                    }
+                }
+            }
+        }
+
+        const auto owned = [&pictures](const std::unique_ptr<MCLogMechList>& list)
+        {
+            if (list != nullptr)
+            {
+                for (const std::shared_ptr<MCLogMech>& mech : list->Mechs)
+                {
+                    pictures.insert(mech->NameIndex);
+                }
+            }
+        };
+
+        owned(logistics->MechList);
+
+        for (const auto& side : logistics->MpMechLists)
+        {
+            std::ranges::for_each(side, owned);
+        }
+
+        std::ranges::transform(pictures, std::back_inserter(sources),
+                               [](int32_t picture) { return MCClassicParts::HeightSource(picture); });
     }
 
     // Every choice: the dot its rows' parts draw (a store mech's kit, a payload's lines), the sheet's.
