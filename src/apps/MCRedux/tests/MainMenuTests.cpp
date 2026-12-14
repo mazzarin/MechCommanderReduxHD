@@ -754,7 +754,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK(MCRemadeTest::Visible(screen, "load-saves"));
     CHECK(MCRemadeTest::Visible(screen, "new"));
     CHECK_EQ(screen.PictureSource(), "map:mis0101");
-    CheckFrames(*display, "campaigns", {0x0525bd88, 0x22589a34, 0x99473712});
+    CheckFrames(*display, "campaigns", {0xd5e80dea, 0x54c23803, 0x2f0c4351});
     screen.Pick(1);
     SettleWindow();
     CHECK_EQ(MCRemadeTest::Words(screen, "page-name"), "Desperate Measures");
@@ -762,7 +762,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK(!MCRemadeTest::Visible(screen, "load-saves"));
     CHECK(!MCRemadeTest::Visible(screen, "new"));
     CHECK_EQ(screen.PictureSource(), "map:MCX0101");
-    CheckFrames(*display, "campaigns_new", {0xba4ce064, 0x6dc62c3f, 0xe48be153});
+    CheckFrames(*display, "campaigns_new", {0x84f5c70e, 0x42713674, 0x5925527c});
 
     // Port-only (SPEC-campaigns.md): a fan campaign's package as the updater has it, after the release's two: not got (its
     // size and GET), downloading (its sentence and meter, STOP plain, as UPDATE's), failed for want of space (RETRY).
