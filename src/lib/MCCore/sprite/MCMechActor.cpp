@@ -2424,6 +2424,13 @@ auto MCMechActor::MovesAhead(MCBattleMech& mech, std::vector<MCHdArt::PacketAhea
     }
 
     const MCMoveAhead ahead = mech.MoveAhead();
+
+    // With no pilot it never moves again.
+    if (ahead.Goal == 0)
+    {
+        return asked;
+    }
+
     const float legsNow = LegsFacing(mech);
     // The torso keeps its turn from the legs as they turn.
     const float torsoTurn = TorsoFacing(mech) - legsNow;

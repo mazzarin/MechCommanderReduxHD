@@ -62,7 +62,7 @@ struct MCMoveAhead
     std::vector<float> Seconds;
     /// <summary>
     /// The gesture goal the mech's move plays (MCMechActor::SetGestureGoal's: a walk, run, reverse or limp), along
-    /// <see cref="Facings"/> or after a landing.
+    /// <see cref="Facings"/> or after a landing; none (0) with no pilot, which never moves it again.
     /// </summary>
     int32_t Goal = 0;
     /// <summary>The way a jump faces as it lands: one under way, or on the path after <see cref="Facings"/>.</summary>

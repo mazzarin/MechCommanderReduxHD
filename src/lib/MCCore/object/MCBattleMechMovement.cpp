@@ -1569,9 +1569,8 @@ auto MCBattleMech::MoveAhead() -> MCMoveAhead
     // Read as it stands: GetMovePath would swap in the next leg.
     const std::unique_ptr<MCMovePath>& path = warrior->MoveOrders.Path[0];
 
-    // No path yet (an order's is planned a step or more after it's given, and the mech turns as it is): the way to
-    // what the order heads for.
-    // The whole path, a hold-up's steps too (NumSteps stops short of them while it waits).
+    // No path yet (an order's is planned a step or more after it's given, and the mech turns as it is), or none of it
+    // left, a hold-up's steps counted (NumSteps stops short of them while it waits): the way to what the order heads for.
     if (path == nullptr || path->CurStep >= path->NumStepsWhenNotPaused)
     {
         const MCTacticalOrder& order = warrior->CurTacOrder;
