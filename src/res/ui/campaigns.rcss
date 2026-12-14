@@ -27,6 +27,11 @@
 /* Its picture: the briefing map of the mission CONTINUE plays (its first mission's when it isn't started) covering its
    strip, on the sunk ground while it's read; a package's own art later (campaign.json). */
 #picture { height: 84dp; margin-bottom: var(--s-8); background-color: var(--c-sunk); }
+/* Its words under the picture: the name, the authors and the facts as long as they are; the summary and a download's
+   sentence a text to read in the room left (a long page scrolls there, the fade at its foot). */
+#page-column { flex: 1 1 0; display: flex; flex-direction: column; }
+#page-column > * { flex: 0 0 auto; }
+#page-column > #page-box { flex: 1 1 0; }
 #page-name { margin-bottom: var(--s-2); }
 #page-authors { margin-bottom: var(--s-8); }
 #page .fact .label { flex: 0 0 64dp; }
@@ -35,6 +40,9 @@
    meter under the facts. */
 #page .fact > .button { flex: 0 0 auto; margin-top: 0; }
 #page .say { margin-top: var(--s-8); font-size: var(--font-text); line-height: var(--leading-text); }
+/* The sentence keeps the pixel RmlUi rounds a line's room up by as padding, so a line that just fits (a full disk's at
+   1366x768) stays inside its box. */
+#page-say { padding-right: 1dp /* place */; }
 #page .meter { margin-top: 6dp /* place */; }
 #page .meter-fill { background-color: var(--c-cream); }
 

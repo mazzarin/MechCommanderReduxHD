@@ -39,6 +39,7 @@
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlFlow.h"
 #include "ui/MCRmlLayer.h"
+#include "ui/MCRmlMenus.h"
 
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
@@ -66,6 +67,15 @@ namespace
 {
     constexpr std::string_view HostName = "Commander";
     constexpr std::string_view GuestName = "Guest";
+    constexpr std::string_view GameName = "Test game";
+    constexpr std::string_view LongNamesAddress = "127.0.0.1:29702";
+    /// <summary>
+    /// The longest names a room shows, each in the widest letter: a player's (its box's 16 letters: LAN's and INTERNET's
+    /// name), a game's (HOST GAME's 24).
+    /// </summary>
+    constexpr std::string_view LongestPlayer = "WWWWWWWWWWWWWWWW";
+    constexpr std::string_view LongestGuest = "MMMMMMMMMMMMMMMM";
+    constexpr std::string_view LongestGame = "WWWWWWWWWWWWWWWWWWWWWWWW";
     constexpr std::string_view RemadeAddress = "127.0.0.1:29131";
     constexpr std::string_view ClassicAddress = "127.0.0.1:29132";
     constexpr std::string_view CampaignAddress = "127.0.0.1:29606";
@@ -452,7 +462,8 @@ namespace
     }
 
     void HostRoom(std::string_view address, bool classic, int32_t players = Players,
-                  const std::function<void()>& afterBoot = {})
+                  const std::function<void()>& afterBoot = {}, std::string_view host = HostName,
+                  std::string_view game = GameName)
     {
         MCTestGame::BootOptions.MenusStyle = classic ? MCInterfaceStyle::Classic : MCInterfaceStyle::Modern;
         REQUIRE(MCTestGame::StartLogistics(afterBoot));
@@ -460,7 +471,7 @@ namespace
         MCTestGuest::OpenLan();
         REQUIRE(MultiPlayer() != nullptr);
         MultiPlayer()->SessionManager->ConnectTcp(address);
-        MCTestGuest::HostOnLan(HostName, "Test game", players);
+        MCTestGuest::HostOnLan(host, game, players);
         Settle();
         REQUIRE(MultiPlayer()->SessionManager->DirectPlay != nullptr);
         REQUIRE(RoomScreenShown());
@@ -1258,6 +1269,36 @@ TEST_CASE_ISOLATED("game: CLASSIC's room offers CHOOSE CAMPAIGN, and lists MCO's
     Click(PoolName(1), SDL_BUTTON_RIGHT);
     CHECK_EQ(RemoveAsked(), std::string("Remove Clanner from the game? They can't come back for 10 minutes."));
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    MCMcoSeats::SetWaitingForTests({});
+    Settle();
+}
+
+/// <summary>
+/// Port-only (the user's, 13 Dec: "Yes check classic screens"): CLASSIC's room with the longest names in it, its host's,
+/// a guest's, a player waiting on MCO's and the game's, at each of the players' windows: every word whole in its box,
+/// nothing past the window or over words but as 1998 drew it (MCTestGame::ClassicProblems). A campaign's name isn't
+/// one: CHOOSE CAMPAIGN lists the release's two.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's room keeps the longest names whole and clear at the players' windows")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    HostRoom(LongNamesAddress, true, Players, {}, LongestPlayer, LongestGame);
+    const std::unique_ptr<Guest> guest = JoinRoom(LongNamesAddress, LongestGuest);
+    MCMcoSeats::SetWaitingForTests(
+        std::vector{MCMcoSeats::MCWaiting{.Name = std::string(LongestPlayer), .Ready = true, .ClientId = "seat-1"}});
+
+    for (const MCMenusPictures::MCWindowSize& window : MCMenusPictures::PlayersWindows)
+    {
+        SetWindow(window.Width, window.Height);
+        const std::string where = std::format("{}x{}: ", window.Width, window.Height);
+        CHECK_EQ(where + MCTestGame::ClassicProblems(MCRmlFlow::Menus().Menus().Context()), where);
+    }
+
     MCMcoSeats::SetWaitingForTests({});
     Settle();
 }

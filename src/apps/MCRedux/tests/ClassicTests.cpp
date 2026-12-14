@@ -1108,6 +1108,64 @@ namespace
     }
 }
 
+namespace
+{
+    /// <summary>
+    /// The longest callsign a campaign gives a MechWarrior: 1998's FIRESTORM, which no fan campaign's pilot files pass
+    /// (Darkest Hours', Exodus/Turncoat's and the rest's, 13 Dec).
+    /// </summary>
+    constexpr std::string_view LongestCallsign = "FIRESTORM";
+}
+
+/// <summary>
+/// Port-only (the user's, 13 Dec: "Yes check classic screens"): CLASSIC's BRIEFING, PURCHASING (its MechWarriors shown)
+/// and the 'MECH BAY, every MechWarrior called by the longest callsign, at each of the players' windows: every word
+/// whole in its box, nothing past the window or over words but as 1998 drew it (MCTestGame::ClassicProblems).
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's pages keep the longest callsign whole and clear at the players' windows")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using MCTab = MCCampaignScreen::MCTab;
+    const MCTestGame::KeepPrefs kept;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    StartSales(MCInterfaceStyle::Classic, saves);
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    REQUIRE(!logistics->WarriorList->Warriors.empty());
+
+    for (MCLogWarriorList* list : {logistics->WarriorList.get(), logistics->AssignedWarriorList.get()})
+    {
+        for (const std::shared_ptr<MCLogWarrior>& warrior : list->Warriors)
+        {
+            warrior->Callsign = std::string(LongestCallsign);
+        }
+    }
+
+    for (const MCMenusPictures::MCWindowSize& window : MCMenusPictures::PlayersWindows)
+    {
+        REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), window.Width, window.Height));
+
+        for (const MCTab tab : {MCTab::Briefing, MCTab::Purchasing, MCTab::MechBay})
+        {
+            ShowPage(tab);
+            SettleSales();
+
+            if (tab == MCTab::Purchasing)
+            {
+                ShowInventory(MCClassicInventory::MCTab::Pilots);
+                SettleSales();
+            }
+
+            const std::string where =
+                std::format("{}x{}, page {}: ", window.Width, window.Height, static_cast<int>(tab));
+            CHECK_EQ(where + MCTestGame::ClassicProblems(MCRmlFlow::Menus().Menus().Context()), where);
+        }
+    }
+}
+
 /// <summary>
 /// Port-only (SPEC-menus.md's INTERFACE STYLE; you, 12 Dec): the campaign's pages switched by F7 and back, each where it
 /// stands: the tab, the store's kind and its scroll, a unit put in the drop, the 'MECH BAY's one worked on; nothing

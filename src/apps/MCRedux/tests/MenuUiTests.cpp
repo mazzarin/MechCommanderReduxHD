@@ -27,6 +27,7 @@
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/ElementText.h>
 
 #include <random>
 #include <regex>
@@ -786,6 +787,91 @@ TEST_CASE_ISOLATED("menus: the probe screen lays out and reads at every window t
             probe.Key(SDLK_E);
         }
     }
+}
+
+namespace
+{
+    /// <summary>
+    /// A page with each of the layout check's faults once: a box hiding what overflows it with its second line under
+    /// its foot, a placed button laid over a line of words, and the same faults by design (a row cut at its edge, class
+    /// cut; the kit's fade over the same words).
+    /// </summary>
+    constexpr std::string_view FaultsPage = R"(<rml><head><style>
+body, div { display: block; }
+body { width: 640px; height: 480px; font-family: Saira; font-size: 16px; line-height: 20px; color: #ffffff; }
+#hiding { width: 300px; height: 24px; overflow: hidden; }
+#cut-row { width: 300px; height: 24px; overflow: hidden; }
+#under { width: 300px; height: 40px; }
+#button { position: absolute; left: 0px; top: 60px; width: 300px; height: 30px; background-color: #123456; }
+.fade { position: absolute; left: 0px; top: 60px; width: 300px; height: 30px; background-color: #123456; }
+</style></head><body>
+<div id="hiding">first line<br/>second line</div>
+<div id="cut-row" class="cut">first row<br/>second row</div>
+<div id="under">under it</div>
+<div id="button"></div>
+<div class="fade"></div>
+</body></rml>)";
+}
+
+/// <summary>
+/// MCRmlChecks::BoxProblems finds a line cut by a box that hides what overflows it (not one its design cuts, class
+/// cut) and a placed element with a ground laid over a line of words (not the kit's fade, laid there by design).
+/// </summary>
+TEST_CASE_ISOLATED("menus: the layout check finds a line cut by its box and a button laid over words")
+{
+    MCHeadlessProbe probe(PlayersWindows[0].Width, PlayersWindows[0].Height);
+    REQUIRE_EQ(probe.Error, "");
+    Rml::ElementDocument* page = probe.Context().LoadDocumentFromMemory(std::string(FaultsPage));
+    REQUIRE(page != nullptr);
+    page->Show();
+    probe.Frames();
+    const std::string found = MCRmlChecks::BoxProblems(probe.Context());
+    page->Close();
+    CHECK_EQ(found, "'second line' is cut by div#hiding; div#button lies over 'under it' in div#under; ");
+}
+
+namespace
+{
+    /// <summary>
+    /// A CLASSIC screen (ui/classic's way: things placed on a 640x480 stage, each cut to its box) with each of the
+    /// CLASSIC check's faults once: words longer than their box, a fill drawn after words over them, a fill past the
+    /// window's foot; and words whole and clear.
+    /// </summary>
+    constexpr std::string_view ClassicFaultsPage = R"(<rml><head><style>
+body { display: block; width: 640px; height: 480px; margin: 0; }
+classic-stage { display: block; position: absolute; left: 0px; top: 0px; width: 640px; height: 480px; }
+div { display: block; }
+.at { position: absolute; }
+.clip { overflow: hidden; clip: always; }
+.text { position: absolute; white-space: pre; font-family: Saira; font-size: 16px; line-height: 16px; color: #ffffff; }
+</style></head><body><classic-stage>
+<div class="at clip" style="left: 10px; top: 10px; width: 40px; height: 16px;"><div class="text" style="left: 0px; top: 0px;">a line too long</div></div>
+<div class="at clip" style="left: 10px; top: 40px; width: 300px; height: 16px;"><div class="text" style="left: 0px; top: 0px;">covered</div></div>
+<div class="at clip" id="over" style="left: 10px; top: 40px; width: 200px; height: 16px; background-color: #123456;"></div>
+<div class="at clip" id="past" style="left: 10px; top: 470px; width: 20px; height: 30px; background-color: #123456;"></div>
+<div class="at clip" style="left: 10px; top: 100px; width: 300px; height: 16px;"><div class="text" style="left: 0px; top: 0px;">whole and clear</div></div>
+</classic-stage></body></rml>)";
+}
+
+/// <summary>
+/// MCRmlChecks::ClassicProblems finds a CLASSIC screen's words cut by their box, a fill drawn after words over them and
+/// a fill past the window, and nothing in words whole and clear.
+/// </summary>
+TEST_CASE_ISOLATED("menus: the CLASSIC check finds words cut by their box, a fill over words and one past the window")
+{
+    constexpr int ClassicWidth = 640;
+    constexpr int ClassicHeight = 480;
+    MCHeadlessProbe probe(ClassicWidth, ClassicHeight);
+    REQUIRE_EQ(probe.Error, "");
+    Rml::ElementDocument* page = probe.Context().LoadDocumentFromMemory(std::string(ClassicFaultsPage));
+    REQUIRE(page != nullptr);
+    page->Show();
+    probe.Frames();
+    const std::string found = MCRmlChecks::ClassicProblems(probe.Context());
+    page->Close();
+    CHECK_EQ(found,
+             "'a line too long' in div.at.clip at (10, 10) is cut: right 50; div.at.clip#past lies past the window: "
+             "(10, 470)-(30, 500); div.at.clip#over lies over 'covered' in div.at.clip; ");
 }
 
 /// <summary>A probe resized while shown draws as one shown fresh at the new size: 1280x720 to 1920x1080, and 640x480 to 3440x1440.</summary>

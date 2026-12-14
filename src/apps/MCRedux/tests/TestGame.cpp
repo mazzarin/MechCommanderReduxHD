@@ -7,6 +7,9 @@
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlFlow.h"
+#include "ui/MCRmlChecks.h"
+#include "ui/MCRmlLayer.h"
+#include "ui/MCRmlMenus.h"
 #include "fakes/MCManualClock.h"
 #include "camera/MCCamera.h"
 #include "gui/MCGuiGlobals.h"
@@ -58,6 +61,10 @@
 #include "mission/MCStagedBattle.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
+
+#include <RmlUi/Core/Context.h>
+
+#include <set>
 
 namespace
 {
@@ -1035,6 +1042,72 @@ namespace MCTestGame
 
     namespace
     {
+        /// <summary>
+        /// A CLASSIC problem left open while the CLASSIC menus' session fixes it (sent 13 Dec): words its message holds,
+        /// and what it is.
+        /// </summary>
+        struct MCClassicOpen
+        {
+            std::string_view Has;
+            std::string_view What;
+        };
+
+        constexpr std::array<MCClassicOpen, 3> ClassicOpen{{
+            {"in c_list at (505, 339) is cut: right",
+             "LOAD MAP's RESOURCE POINTS box cuts a map's six-figure pair (480,000 / 450,0)"},
+            {"div.note in div.at.clip.name.waiting", "a player waiting on MCO: a long name runs under the row's note"},
+            {"in c_pane lies past the window",
+             "PURCHASING's and the 'MECH BAY's right part drawn 2 pixels past the window's right at 3840x1600"},
+        }};
+
+        constexpr std::string_view Between = "; ";
+
+        /// <summary>The problems already reported in each test, at each window: each once.</summary>
+        std::set<std::string>& ClassicReported()
+        {
+            static std::set<std::string> reported;
+            return reported;
+        }
+
+        /// <summary>
+        /// Port-only (the user's, 13 Dec: "Yes check classic screens"): each frame the menus show a CLASSIC screen, what's
+        /// wrong with it, each problem once a test at each window: every state the tests reach is checked.
+        /// </summary>
+        void CheckClassicFrame()
+        {
+            const MCOptionalRef<MCRmlMenus> running = MCRmlMenus::Running();
+
+            if (!running.has_value())
+            {
+                return;
+            }
+
+            for (MCRmlLayer* layer : {&running->get().Menus(), &running->get().Mission()})
+            {
+                Rml::Context& context = layer->Context();
+                const std::string wrong = ClassicProblems(context);
+                const Rml::Vector2i size = context.GetDimensions();
+                const std::string where = std::format("CLASSIC at {}x{}: ", size.x, size.y);
+
+                for (size_t at = 0; at < wrong.size();)
+                {
+                    const size_t end = std::min(wrong.find(Between, at), wrong.size());
+                    const std::string problem = wrong.substr(at, end - at);
+                    at = end + Between.size();
+
+                    if (ClassicReported()
+                            .insert(std::format("{} {}{}", MCTest::CurrentTestName(), where, problem))
+                            .second)
+                    {
+                        CHECK_EQ(where + problem, where);
+                    }
+                }
+            }
+        }
+    }
+
+    namespace
+    {
         bool Boot(std::string commandLine)
         {
             // The menus stopped as the run ends, while RmlUi's own statics are all there, as the game stops them before
@@ -1174,6 +1247,27 @@ namespace MCTestGame
         return false;
     }
 
+    std::string ClassicProblems(Rml::Context& context)
+    {
+        const std::string wrong = MCRmlChecks::ClassicProblems(context);
+        std::string left;
+
+        for (size_t at = 0; at < wrong.size();)
+        {
+            const size_t end = std::min(wrong.find(Between, at), wrong.size());
+            const std::string_view problem = std::string_view(wrong).substr(at, end - at);
+            at = end + Between.size();
+
+            if (std::ranges::none_of(ClassicOpen, [&](const MCClassicOpen& known)
+                                     { return problem.find(known.Has) != std::string_view::npos; }))
+            {
+                left += std::format("{}{}", problem, Between);
+            }
+        }
+
+        return left;
+    }
+
     void RunFrame(float seconds)
     {
         FollowBattleStyle();
@@ -1201,6 +1295,9 @@ namespace MCTestGame
         {
             UpdateDisplay(0, staticNoise, noiseChance, 0, 0);
         }
+
+        // Port-only: every frame a CLASSIC screen shows, its words whole, in the window and clear.
+        CheckClassicFrame();
 
         // --frames <file>: each frame's movers, to find where two runs part.
         static std::ofstream frameLog = []

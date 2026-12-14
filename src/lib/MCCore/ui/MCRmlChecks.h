@@ -55,6 +55,17 @@ namespace MCRmlChecks
     /// </summary>
     std::string BoxProblems(Rml::Context& context);
 
+    /// <summary>
+    /// What's wrong with the context's shown CLASSIC screens (ui/classic: 1998's screens on a <c>&lt;classic-stage&gt;</c>,
+    /// each thing a picture, a fill or a line of words in a game font, cut to the box 1998 drew it in), read from RmlUi's
+    /// own boxes: a line of words cut by a box round it (its sides and by how many of 1998's pixels), anything drawn past
+    /// the window, anything drawn after a line of words over it. What 1998's layout does by design isn't one (CLASSIC is
+    /// release 12's, pixel for pixel): a shade (a translucent fill) over words, a dialog or the unit the mouse carries over
+    /// the page, a scrolling list's rows cut at its top or foot, and 1998's own names its columns cut (each listed with
+    /// why). Empty: nothing.
+    /// </summary>
+    std::string ClassicProblems(Rml::Context& context);
+
     /// <summary>The texts that fail (<see cref="MCText::Passes"/>), one a line; empty: none.</summary>
     std::string Illegible(Rml::Context& context, float unit);
 
