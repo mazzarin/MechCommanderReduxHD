@@ -1133,112 +1133,6 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus lay out and read at eve
     MCMainMenuModel::SetNetworkForTests(std::nullopt);
 }
 
-namespace
-{
-    constexpr std::string_view LongestPagesGroup = "mc_campaigns_longest_pages_tests";
-    /// <summary>
-    /// The release's packages with the longest pages, as their campaign.json gives them: Darkest Hours' two-line names
-    /// and two-line summaries, Prometheus's, and X-Ray's longest credit.
-    /// </summary>
-    constexpr std::array<MCTestFans::MCFanManifest, 3> LongestPages{{
-        {"dh42", R"j({"id": "dh42", "name": "Darkest Hours 4.2", "version": "4.2", "campaigns": [
-            {"slot": "original", "name": "Darkest Hours: Original Campaign", "credit": "RizZen", "missions": 89,
-             "summary": "MechCommander's campaign with X-Ray, Xenocide and Exodus, in one."},
-            {"slot": "expansion", "name": "Darkest Hours: Expansion Campaign", "credit": "RizZen", "missions": 41,
-             "summary": "Desperate Measures' campaign with Bengal Lancers, Turncoat and DSC Raid, in one."}]})j"},
-        {"prometheus", R"j({"id": "prometheus", "name": "Prometheus", "version": "1", "campaigns": [
-            {"slot": "original", "name": "Prometheus: Clan Campaign", "credit": "RizZen and NimoStar", "missions": 60,
-             "summary": "A Clan campaign of its own, then Darkest Hours' Original from its 35th mission."}]})j"},
-        {"xray-dsc", R"j({"id": "xray-dsc", "name": "X-Ray & DSC Raid", "version": "Reloaded", "campaigns": [
-            {"slot": "original", "name": "X-Ray", "credit": "magicX, Salgoth and WolfCross, remade by RizZen and magicX",
-             "missions": 24}]})j"},
-    }};
-    /// <summary>A got package's size on its page (Darkest Hours' 105.1 MB, the longest of the five's).</summary>
-    constexpr uint64_t LongestPageBytes = 105'100'000;
-
-    /// <summary>With --shots, the window as <paramref name="name"/> at each recorded frame's window, put back after.</summary>
-    void ShotOfPage(std::string_view name)
-    {
-        if (!MCMenusPictures::ShotPath(name).has_value())
-        {
-            return;
-        }
-
-        MCDisplay& display = *MCInput::Display();
-        int width = 0;
-        int height = 0;
-        REQUIRE(SDL_GetWindowSizeInPixels(&display.Window(), &width, &height));
-
-        for (const MCMenusPictures::MCWindowSize& window : MCMenusPictures::FrameWindows)
-        {
-            REQUIRE(MCMenusPictures::SetWindowPixels(display, window.Width, window.Height));
-            SettleWindow();
-            static_cast<void>(MCMenusPictures::WindowNow(display, name));
-        }
-
-        REQUIRE(MCMenusPictures::SetWindowPixels(display, width, height));
-        SettleWindow();
-    }
-}
-
-/// <summary>
-/// Port-only (SPEC-campaigns.md; Redux HD, "ALL"): a got fan campaign's page, its facts the most it has (PLAYED,
-/// MISSIONS, SIZE with REMOVE, TECH BASE) and its summary, inside the panel at every players' window, over its foot's
-/// rule and buttons: the longest names, summaries and credits the release's packages give.
-/// </summary>
-TEST_CASE_ISOLATED("game: CAMPAIGNS keeps a got fan campaign's longest page inside its panel")
-{
-    if (!MCTestGame::Available())
-    {
-        return;
-    }
-
-    std::optional<MCTestGame::PinnedSaves> pinned;
-    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
-    RunWhileChanging();
-    REQUIRE(OnMainMenu());
-    const MCTestFans::MCFansGot fans(LongestPagesGroup, LongestPages);
-
-    if (!fans.Linked())
-    {
-        return;
-    }
-
-    std::vector<MCUpdater::MCCampaignPackage> shown;
-
-    for (const MCTestFans::MCFanManifest& manifest : LongestPages)
-    {
-        shown.push_back({.Id = std::string(manifest.Id), .Installed = true, .Chosen = true, .Bytes = LongestPageBytes});
-    }
-
-    MCMainMenuModel::SetPackagesForTests(shown);
-    Click(MCMainPanel::Main, "campaigns");
-    REQUIRE(OnCampaigns());
-    MCCampaignsScreen& screen = CampaignsScreen();
-    size_t checked = 0;
-
-    for (size_t row = 0; row < screen.Campaigns().size(); row++)
-    {
-        const MCMainMenuModel::MCCampaignEntry& campaign = screen.Campaigns()[row];
-
-        if (!campaign.Package.has_value())
-        {
-            continue;
-        }
-
-        screen.Pick(static_cast<int>(row));
-        SettleWindow();
-        CHECK(screen.TechShown());
-        CHECK(MCRemadeTest::Visible(screen, "remove"));
-        CheckLayout(std::format("campaigns, {}", campaign.Name), MCLaidOut::Screen);
-        ShotOfPage(std::format("campaigns_longest_{}", row));
-        checked++;
-    }
-
-    CHECK_EQ(checked, size_t{4});
-    MCMainMenuModel::SetPackagesForTests(std::nullopt);
-}
-
 /// <summary>
 /// The main menu from the keys alone: the focus on its first choice as it shows, Up and Down along the choices, Enter
 /// pressing the one with the focus; CAMPAIGNS on its picked campaign, Escape back; SOLO MISSIONS' Enter playing the
@@ -1775,6 +1669,195 @@ namespace
         REQUIRE(found != rows.end());
         return *found;
     }
+}
+
+namespace
+{
+    constexpr std::string_view LongestPagesGroup = "mc_campaigns_longest_pages_tests";
+    /// <summary>The longest page's campaign (a two-line name and summary), and the one the test starts.</summary>
+    constexpr std::string_view LongestCampaignName = "Darkest Hours: Expansion Campaign";
+    constexpr std::string_view LongestStartedName = "Darkest Hours: Original Campaign";
+    /// <summary>
+    /// The release's packages with the longest pages, as their campaign.json gives them: Darkest Hours' two-line names
+    /// and two-line summaries, Prometheus's, and X-Ray's longest credit.
+    /// </summary>
+    constexpr std::array<MCTestFans::MCFanManifest, 3> LongestPages{{
+        {"dh42", R"j({"id": "dh42", "name": "Darkest Hours 4.2", "version": "4.2", "campaigns": [
+            {"slot": "original", "name": "Darkest Hours: Original Campaign", "credit": "RizZen", "missions": 89,
+             "summary": "MechCommander's campaign with X-Ray, Xenocide and Exodus, in one."},
+            {"slot": "expansion", "name": "Darkest Hours: Expansion Campaign", "credit": "RizZen", "missions": 41,
+             "summary": "Desperate Measures' campaign with Bengal Lancers, Turncoat and DSC Raid, in one."}]})j"},
+        {"prometheus", R"j({"id": "prometheus", "name": "Prometheus", "version": "1", "campaigns": [
+            {"slot": "original", "name": "Prometheus: Clan Campaign", "credit": "RizZen and NimoStar", "missions": 60,
+             "summary": "A Clan campaign of its own, then Darkest Hours' Original from its 35th mission."}]})j"},
+        {"xray-dsc", R"j({"id": "xray-dsc", "name": "X-Ray & DSC Raid", "version": "Reloaded", "campaigns": [
+            {"slot": "original", "name": "X-Ray", "credit": "magicX, Salgoth and WolfCross, remade by RizZen and magicX",
+             "missions": 24}]})j"},
+    }};
+    /// <summary>A got package's size on its page (Darkest Hours' 105.1 MB, the longest of the five's).</summary>
+    constexpr uint64_t LongestPageBytes = 105'100'000;
+    /// <summary>The save that starts Darkest Hours' original campaign in the test (CONTINUE, LOAD, NEW CAMPAIGN).</summary>
+    constexpr std::string_view LongestPageSave = "dark save";
+    /// <summary>A download's bytes so far, and a failed one's free bytes, on a page not got.</summary>
+    constexpr uint64_t LongestPageReceived = 52'000'000;
+    constexpr uint64_t LongestPageFree = 40'000'000;
+
+    /// <summary>With --shots, the window as <paramref name="name"/> at each recorded frame's window, put back after.</summary>
+    void ShotOfPage(std::string_view name)
+    {
+        if (!MCMenusPictures::ShotPath(name).has_value())
+        {
+            return;
+        }
+
+        MCDisplay& display = *MCInput::Display();
+        int width = 0;
+        int height = 0;
+        REQUIRE(SDL_GetWindowSizeInPixels(&display.Window(), &width, &height));
+
+        for (const MCMenusPictures::MCWindowSize& window : MCMenusPictures::FrameWindows)
+        {
+            REQUIRE(MCMenusPictures::SetWindowPixels(display, window.Width, window.Height));
+            SettleWindow();
+            static_cast<void>(MCMenusPictures::WindowNow(display, name));
+        }
+
+        REQUIRE(MCMenusPictures::SetWindowPixels(display, width, height));
+        SettleWindow();
+    }
+
+    /// <summary>
+    /// Every CAMPAIGNS row picked in turn and its page checked (CheckLayout) at every players' window, each named
+    /// <paramref name="state"/>; with --shots, each fan campaign's page too (ShotOfPage). The rows checked, counted.
+    /// </summary>
+    size_t CheckEveryRow(std::string_view state)
+    {
+        MCCampaignsScreen& screen = CampaignsScreen();
+        const size_t rows = screen.Campaigns().size();
+
+        for (size_t row = 0; row < rows; row++)
+        {
+            const MCMainMenuModel::MCCampaignEntry& campaign = screen.Campaigns()[row];
+            screen.Pick(static_cast<int>(row));
+            SettleWindow();
+            CheckLayout(std::format("campaigns, {}, {}", campaign.Name, state), MCLaidOut::Screen);
+
+            if (campaign.Package.has_value())
+            {
+                ShotOfPage(std::format("campaigns_longest_{}_{}", state, row));
+            }
+        }
+
+        return rows;
+    }
+}
+
+/// <summary>
+/// Port-only (SPEC-campaigns.md; Redux HD, "ALL"): every CAMPAIGNS row's page inside the panel at every players' window,
+/// over its foot's rule and buttons, in each state a page has: got and not started (its facts the most it has: PLAYED,
+/// MISSIONS, SIZE with REMOVE, TECH BASE, and its summary), got and started (CONTINUE, LOAD, NEW CAMPAIGN), and not got
+/// (GET), downloading (its sentence and meter) and failed (RETRY); the longest names, summaries and credits the
+/// release's packages give, beside the release's two campaigns.
+/// </summary>
+TEST_CASE_ISOLATED("game: CAMPAIGNS keeps every row's page inside its panel, the longest fan pages in each state")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+    {
+        const MCTestFans::MCFansGot fans(LongestPagesGroup, LongestPages);
+
+        if (!fans.Linked())
+        {
+            return;
+        }
+
+        std::vector<MCUpdater::MCCampaignPackage> got;
+
+        for (const MCTestFans::MCFanManifest& manifest : LongestPages)
+        {
+            got.push_back(
+                {.Id = std::string(manifest.Id), .Installed = true, .Chosen = true, .Bytes = LongestPageBytes});
+        }
+
+        MCMainMenuModel::SetPackagesForTests(got);
+        Click(MCMainPanel::Main, "campaigns");
+        REQUIRE(OnCampaigns());
+        MCCampaignsScreen& screen = CampaignsScreen();
+        screen.Pick(static_cast<int>(std::ranges::find(screen.Campaigns(), std::string(LongestCampaignName),
+                                                       &MCMainMenuModel::MCCampaignEntry::Name) -
+                                     screen.Campaigns().begin()));
+        SettleWindow();
+        CHECK(screen.TechShown());
+        CHECK(MCRemadeTest::Visible(screen, "remove"));
+        CHECK(MCRemadeTest::Visible(screen, "page-summary"));
+        CHECK_EQ(CheckEveryRow("got"), size_t{6});
+
+        // Started: Darkest Hours' original, a save of it.
+        const MCPackageWrites writes(LongestPages[0].Id);
+        WriteFanSave(writes.Folder(), LongestPageSave);
+        MCSaves::Game().Refresh();
+        screen.SetUp(false);
+        SettleWindow();
+        CHECK_EQ(CampaignsRow(LongestStartedName).Latest, std::string(LongestPageSave));
+        CHECK_EQ(CheckEveryRow("started"), size_t{6});
+    }
+
+    // Not got: offered, downloading, failed for want of space.
+    std::vector<MCUpdater::MCCampaignPackage> offered = {
+        {.Id = "dh42",
+         .Version = "4.2",
+         .Name = "Darkest Hours 4.2",
+         .Campaigns =
+             {{.Slot = "original", .Name = "Darkest Hours: Original Campaign", .Missions = 89, .Credit = "RizZen"},
+              {.Slot = "expansion", .Name = std::string(LongestCampaignName), .Missions = 41, .Credit = "RizZen"}},
+         .Bytes = LongestPageBytes},
+        {.Id = "xray-dsc",
+         .Version = "Reloaded",
+         .Name = "X-Ray & DSC Raid",
+         .Campaigns = {{.Slot = "original",
+                        .Name = "X-Ray",
+                        .Missions = 24,
+                        .Credit = "magicX, Salgoth and WolfCross, remade by RizZen and magicX"}},
+         .Bytes = LongestPageBytes}};
+    MCMainMenuModel::SetPackagesForTests(offered);
+    MCCampaignsScreen& screen = CampaignsScreen();
+    screen.SetUp(false);
+    SettleWindow();
+    CHECK_EQ(CheckEveryRow("not got"), size_t{5});
+
+    for (MCUpdater::MCCampaignPackage& package : offered)
+    {
+        package.Chosen = true;
+        package.Stage = MCUpdater::MCStage::Downloading;
+        package.Received = LongestPageReceived;
+        package.Expected = LongestPageBytes;
+    }
+
+    MCMainMenuModel::SetPackagesForTests(offered);
+    screen.SetUp(false);
+    SettleWindow();
+    CHECK_EQ(CheckEveryRow("downloading"), size_t{5});
+
+    for (MCUpdater::MCCampaignPackage& package : offered)
+    {
+        package.Stage = MCUpdater::MCStage::Failed;
+        package.Failure = MCUpdateWork::MCFailureKind::DiskFull;
+        package.NeededBytes = LongestPageBytes;
+        package.FreeBytes = LongestPageFree;
+    }
+
+    MCMainMenuModel::SetPackagesForTests(offered);
+    screen.SetUp(false);
+    SettleWindow();
+    CHECK_EQ(CheckEveryRow("failed"), size_t{5});
+    MCMainMenuModel::SetPackagesForTests(std::nullopt);
 }
 
 /// <summary>

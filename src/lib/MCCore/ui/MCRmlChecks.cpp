@@ -140,7 +140,9 @@ namespace
                     // Across its box: a line may run under a line box's leading, never past its sides.
                     if (letters.Left < content.Left - Slack || letters.Right > right)
                     {
-                        wrong += std::format("'{}' spills from {}; ", line.text, NameOf(element));
+                        wrong += std::format("'{}' spills from {} by {:.1f} px{}; ", line.text, NameOf(element),
+                                             std::max(content.Left - letters.Left, letters.Right - content.Right),
+                                             Wraps(element) ? "" : " (no wrap)");
                     }
                 }
 
