@@ -17236,6 +17236,93 @@ TEST_CASE_ISOLATED("game: HD art draws concave quads and quads of no area smooth
 }
 
 /// <summary>
+/// With HD art on, a quad of no area whose sides go out and back with one of them level (a laser's side with no bulge,
+/// as MCProjectileLaser::Render's corners round) shows its colour along the level side, flat and Gouraud: a level line
+/// takes its colour index from its ends, where it once found no side and showed index 0, a black line on the ground.
+/// </summary>
+TEST_CASE_ISOLATED("game: HD art draws a beam's level side in its colour")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::shared_ptr<MCVulkanRenderer> renderer = StartScaledUp(MCGpuDrawing::On);
+
+    if (renderer == nullptr)
+    {
+        return;
+    }
+
+    const std::filesystem::path pack = EmptyPack("mc_tests_hd_level_side");
+    MCPane& pane = ScreenPort()->Frame();
+    const int32_t x = (pane.X1 - pane.X0) / 2;
+    const int32_t y = (pane.Y1 - pane.Y0) / 2;
+    constexpr uint8_t Color = 0x30;
+    constexpr int32_t Fixed = 1 << 16;
+    constexpr int32_t Length = 40;
+    // Head, bulge side, tail and bulge centre, the side on the centre: level from the head, on down to the tail, and back.
+    const std::array<std::array<int32_t, 2>, 4> beam = {{{0, 0}, {Length, 0}, {Length + 15, 20}, {Length, 0}}};
+    std::array<MCScreenVertex, 4> vertices{};
+
+    for (size_t i = 0; i < vertices.size(); ++i)
+    {
+        vertices[i] = MCScreenVertex{x + beam[i][0], y + beam[i][1], Color * Fixed, 0, 0, 0};
+    }
+
+    std::array<SDL_Color, 256> colors{};
+    MCInput::Display()->GetShownColors(colors);
+    REQUIRE(!SameColor(colors[Color], colors[0]));
+
+    for (const bool gouraud : {false, true})
+    {
+        MCTest::Scope scope(gouraud ? "Gouraud" : "flat");
+        GamePaused = true;
+        std::optional<MCHdArtOn> on(std::in_place, pack);
+        MCTestGame::RunFrame(FrameSeconds);
+
+        if (gouraud)
+        {
+            VfxGouraudPolygon(pane, vertices);
+        }
+        else
+        {
+            VfxFlatPolygon(pane, vertices);
+        }
+
+        const Shown seen = ReadShown(pack.parent_path());
+        on.reset();
+        GamePaused = false;
+
+        const int32_t width = MCInput::Display()->Width();
+        REQUIRE(width > 0);
+        const float scale = static_cast<float>(seen.Width) / static_cast<float>(width);
+        // The drawn row through the level side's pixels' centres, from a window pixel in from either end.
+        constexpr float Centre = 0.5f;
+        const auto row = static_cast<int32_t>((static_cast<float>(pane.Y0 + y) + Centre) * scale);
+        const auto from = static_cast<int32_t>(std::ceil((static_cast<float>(pane.X0 + x + 1) + Centre) * scale));
+        const auto to = static_cast<int32_t>((static_cast<float>(pane.X0 + x + Length - 1) + Centre) * scale);
+        int32_t along = 0;
+        int32_t colored = 0;
+
+        for (int32_t column = from; column <= to; ++column)
+        {
+            const size_t offset = (static_cast<size_t>(row) * seen.Width + column) * BytesPerPixel;
+            const SDL_Color pixel{seen.Pixels[offset], seen.Pixels[offset + 1], seen.Pixels[offset + 2], 255};
+            ++along;
+            colored += SameColor(pixel, colors[Color]) ? 1 : 0;
+        }
+
+        std::cout << std::format("  {}: the level side: {} of {} shown pixels its colour\n",
+                                 gouraud ? "Gouraud" : "flat", colored, along);
+        CHECK(along > 0);
+        CHECK_EQ(colored, along);
+    }
+
+    std::filesystem::remove_all(pack.parent_path());
+}
+
+/// <summary>
 /// A laser's beam is two Gouraud quads whose corners' colours needn't lie on a plane: with HD art on, a quad whose tail
 /// darkens again (head 0x30, sides 0x34, tail 0x31) draws, inside, only colour indices the original's walk draws (no
 /// plane through three corners running past the fourth's colour).
