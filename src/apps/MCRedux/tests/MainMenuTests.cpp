@@ -383,9 +383,9 @@ namespace
     constexpr std::string_view LastSolo = "THEGUNS";
     constexpr size_t GoldSolos = 3;
     /// <summary>Xenocide &amp; Bengal Lancers' solo missions, as the release's content list counts them.</summary>
-    constexpr uint64_t XenocideSolos = 159;
+    constexpr uint64_t XenocideSolos = 51;
     /// <summary>X-Ray &amp; DSC Raid's.</summary>
-    constexpr uint64_t XraySolos = 26;
+    constexpr uint64_t XraySolos = 1;
     /// <summary>The windows SOLO MISSIONS' long list is walked from the keys at: 4:3, 16:9 and 21:9 (3440x1440's).</summary>
     constexpr std::array<MCMenusPictures::MCWindowSize, 3> KeyWindows = {{{640, 480}, {1280, 720}, {1280, 536}}};
     /// <summary>How far a row may lie past its list's room and still show whole (RmlUi's layout is floats).</summary>
