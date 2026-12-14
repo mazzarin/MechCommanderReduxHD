@@ -199,7 +199,7 @@ public:
     /// in place, a jump's and the falls a landing may end in, added to <paramref name="starts"/> (a gesture's first
     /// frames: MCHdArt::ReadAs::Starts), <paramref name="soon"/> (whole) and <paramref name="later"/> (whole, as sets);
     /// standing with nowhere to go yet, its first steps whichever way it's sent (and a jump's take-off where it can
-    /// jump) to <paramref name="opening"/> (MCHdArt::ReadAs::Opening: read right after the load's own as a mission
+    /// jump) to <paramref name="opening"/> (MCHdArt::ReadAs::Opening: read after the load's own and the sets as a mission
     /// opens, never waited for), its first steps once while it stands so.
     /// </summary>
     /// <returns>What it asked for in place of ReadAhead's own asks.</returns>

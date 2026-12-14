@@ -458,22 +458,22 @@ namespace
     /// <summary>
     /// Port-only (SPEC-first-use.md): the kinds of reads, in the order the readers take them: what a load waits for, then
     /// the frames drawn next (a first draw's followers and its neighbours'), then the few a gesture to come starts on
-    /// (MCHdArt::ReadAs::Starts), then the first steps the player's units may take whichever way they're sent, asked
-    /// with the opening view and read after the load's own reads, which don't wait for them (MCHdArt::ReadAs::Opening),
-    /// then what the camera's surroundings draw soon (a unit's packets now and next:
-    /// MCHdArt::ReadAs::Soon), then the sets read ahead (a screen's pictures, the
-    /// objects near the view), which go as far as MCHdArt::ReaderSettings::SetReads lets them; then, when nothing else
-    /// waits, the hold's (MCHdArt::StartHold), HoldReadsAtOnce at a time. Port-only: beside the hold, the mission's fill on
-    /// the GPU (MCHdArt::FillGpu), GpuReadsAtOnce at a time, whose frames go into the upload slots.
+    /// (MCHdArt::ReadAs::Starts), then what the camera's surroundings draw soon (a unit's packets now and next:
+    /// MCHdArt::ReadAs::Soon), then the sets read ahead (a screen's pictures, the objects near the view), which go as far
+    /// as MCHdArt::ReaderSettings::SetReads lets them; then the first steps the player's units may take whichever way
+    /// they're sent, asked with the opening view (MCHdArt::ReadAs::Opening): they may never be drawn, so they take the
+    /// readers the rest leave, and the load doesn't wait for them; then, when nothing else waits, the hold's
+    /// (MCHdArt::StartHold), HoldReadsAtOnce at a time. Port-only: beside the hold, the mission's fill on the GPU
+    /// (MCHdArt::FillGpu), GpuReadsAtOnce at a time, whose frames go into the upload slots.
     /// </summary>
     enum class AheadKind : uint8_t
     {
         Load,
         Next,
         Starts,
-        FirstSteps,
         Soon,
         Set,
+        FirstSteps,
         Hold,
         Gpu,
     };
@@ -3666,8 +3666,8 @@ namespace
     /// <summary>The name the trace gives reads of <paramref name="kind"/>.</summary>
     std::string_view TraceKind(AheadKind kind)
     {
-        constexpr std::array<std::string_view, AheadKinds> names{"load", "next", "start", "steps",
-                                                                 "soon", "set",  "hold",  "gpu"};
+        constexpr std::array<std::string_view, AheadKinds> names{"load", "next",  "start", "soon",
+                                                                 "set",  "steps", "hold",  "gpu"};
         return names[std::to_underlying(kind)];
     }
 
@@ -3985,11 +3985,6 @@ namespace
             return AheadKind::Starts;
         }
 
-        if (waiting(AheadKind::FirstSteps))
-        {
-            return AheadKind::FirstSteps;
-        }
-
         if (waiting(AheadKind::Soon))
         {
             return AheadKind::Soon;
@@ -3998,6 +3993,13 @@ namespace
         if (waiting(AheadKind::Set) && ahead.InFlight[std::to_underlying(AheadKind::Set)] < SetReadsAllowed(ahead))
         {
             return AheadKind::Set;
+        }
+
+        // Port-only (SPEC-first-use.md): a unit's first steps whichever way it's sent may never be drawn: the readers the
+        // rest leave (the sets' cap among them), before the hold and the fill, which take what's left when nothing waits.
+        if (waiting(AheadKind::FirstSteps))
+        {
+            return AheadKind::FirstSteps;
         }
 
         // Port-only (MCHdArt::FillGpu): the mission's fill on the GPU, beside the hold (from its memory once held): under

@@ -511,8 +511,8 @@ namespace MCHdArt
     /// after the frames drawn next and the few gestures to come start on (Starts: a transition's next gesture's, a mech's
     /// first steps as its move turns it, MCMechActor::MovesAhead); or a set's, read when nothing else is; or the first
     /// steps a unit standing may take whichever way it's sent (Opening): under <see cref="MCOpeningViewAsks"/>, read
-    /// after the gestures to come start on, the load not waiting for them; else a set's. Those but a load's within the
-    /// cache's room for the sets.
+    /// after the sets, the load not waiting for them; else a set's. Those but a load's within the cache's room for the
+    /// sets.
     /// </summary>
     enum class ReadAs : uint8_t
     {
