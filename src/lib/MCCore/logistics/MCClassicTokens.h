@@ -48,10 +48,8 @@ namespace MCClassicTokens
         inline constexpr uint8_t BarLight = 0xe3;
         inline constexpr uint8_t BarMid = 0xe4;
         inline constexpr uint8_t BarDark = 0xe5;
-        /// <summary>The labels' light cyan (the bar's light edge's entry) and the clock's figures' white: the switch to
-        /// MODERN's icon and its held one.</summary>
+        /// <summary>The labels' light cyan (the bar's light edge's entry): the switch to MODERN's icon.</summary>
         inline constexpr uint8_t LabelCyan = BarLight;
-        inline constexpr uint8_t FiguresWhite = 0xff;
         /// <summary>A unit's icon's edge.</summary>
         inline constexpr uint8_t IconEdge = 0xea;
         /// <summary>A weapon's range: short (green), medium (blue), long (red); a list's heading's stripe, a clan mark.</summary>
@@ -1488,7 +1486,7 @@ namespace MCClassicTokens
         // The stage and the letters (classic.rcss).
         MCCssToken{"--k-black", 0, "#000000", Colour::Black},
         MCCssToken{"--k-switch-ink", 0, StyleSwitch::RetailInk, Colour::LabelCyan},
-        MCCssToken{"--k-switch-held", 0, "#fcfcfc", Colour::FiguresWhite},
+        MCCssToken{"--k-switch-held", 0, "#fcfcfc", Campaign::CaretColour},
         MCCssToken{"--k-screen-width", Screen::ScreenWidth},
         MCCssToken{"--k-screen-height", Screen::ScreenHeight},
         MCCssToken{"--k-letters-8", Letters::LettersHeight8},
