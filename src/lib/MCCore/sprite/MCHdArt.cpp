@@ -7788,6 +7788,34 @@ std::shared_ptr<const MCHdArt::Frame> MCHdArt::FindPicture(std::span<const uint8
     return own != nullptr ? own : KeepMapPicture(hash, width, height);
 }
 
+uint64_t MCHdArt::PieceHash(uint64_t pictureHash, int32_t top)
+{
+    uint64_t hash = FnvOffset;
+
+    for (const uint64_t word : {PieceTag, pictureHash, static_cast<uint64_t>(static_cast<uint32_t>(top))})
+    {
+        hash ^= word;
+        hash *= FnvPrime;
+    }
+
+    return hash;
+}
+
+std::shared_ptr<const MCHdArt::Frame> MCHdArt::FindNamedPicture(uint64_t hash, int32_t width, int32_t height)
+{
+    if (!Active() || width <= 0 || height <= 0)
+    {
+        return nullptr;
+    }
+
+    if (const auto kept = TheState().KeptPictures.find(hash); kept != TheState().KeptPictures.end())
+    {
+        return kept->second;
+    }
+
+    return Cache(FrameKey{PictureFolderOf(hash), hash}, width, height);
+}
+
 void MCHdArt::NoteMapPicture(std::string_view path, std::span<const uint8_t> pixels, int32_t width, int32_t height)
 {
     std::string own = MCMapPictures::OwnPictureFile(path);
@@ -7976,6 +8004,17 @@ void MCHdArt::ReadPicturesAhead(std::span<const PictureAhead> pictures, ReadAs a
         }
     }
 
+    AskAhead(asks, KindOf(as), RoomIn(RoomFor(as)));
+}
+
+void MCHdArt::ReadNamedPictureAhead(uint64_t hash, int32_t width, int32_t height, ReadAs as)
+{
+    if (!Active() || width <= 0 || height <= 0 || TheState().KeptPictures.contains(hash))
+    {
+        return;
+    }
+
+    const std::array asks = {FrameAsk{PictureFolderOf(hash), hash, width, height}};
     AskAhead(asks, KindOf(as), RoomIn(RoomFor(as)));
 }
 

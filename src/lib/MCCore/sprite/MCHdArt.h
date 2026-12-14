@@ -899,6 +899,32 @@ namespace MCHdArt
     /// </summary>
     std::shared_ptr<const Frame> FindPicture(std::span<const uint8_t> pixels, int32_t width, int32_t height);
 
+    /// <summary>
+    /// Port-only (CLASSIC's wide pages, the user's, 13 Dec): the name an HD pack gives the piece drawn across a wide
+    /// stage's extra width in the band at row <paramref name="top"/> of the page picture whose pixels hash to
+    /// <paramref name="pictureHash"/> (<see cref="PictureHash"/>): a fan campaign's own page has its own pieces, cut
+    /// from it as tools/upscale/wide_pieces.py cuts the app's from 1998's, kept among the pictures (<c>menus/</c>) of the
+    /// fan campaigns' shared HD. FNV-1a over <see cref="PieceTag"/>, the picture's hash and the top, as PictureHash
+    /// mixes its words.
+    /// </summary>
+    uint64_t PieceHash(uint64_t pictureHash, int32_t top);
+    /// <summary>The word a piece's name (<see cref="PieceHash"/>) starts from: "wide", little-endian.</summary>
+    inline constexpr uint64_t PieceTag = 0x65646977;
+
+    /// <summary>
+    /// Port-only: the pack's picture named <paramref name="hash"/> (a piece's: <see cref="PieceHash"/>), its 1998 size
+    /// <paramref name="width"/> x <paramref name="height"/>, looked for in the packs a picture is (a fan campaign's HD,
+    /// the shared HD, then the pack in use) and kept as FindPicture's are; null when HD art is off or none has it.
+    /// </summary>
+    std::shared_ptr<const Frame> FindNamedPicture(uint64_t hash, int32_t width, int32_t height);
+
+    /// <summary>
+    /// Port-only: has the reading thread read the pack's picture named <paramref name="hash"/> ahead of its first draw
+    /// (FindNamedPicture's), as <see cref="ReadPicturesAhead"/> reads a picture's; <see cref="PictureBeingRead"/> says
+    /// when it's in.
+    /// </summary>
+    void ReadNamedPictureAhead(uint64_t hash, int32_t width, int32_t height, ReadAs as = ReadAs::Set);
+
     /// <summary>Port-only: a picture whose HD copy to read ahead (<see cref="ReadPicturesAhead"/>): FindPicture's.</summary>
     struct PictureAhead
     {

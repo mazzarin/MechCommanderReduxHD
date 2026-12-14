@@ -13,6 +13,11 @@ class MCBattleMech;
 class MCMover;
 class MCSpriteTree;
 
+namespace Rml
+{
+    class Context;
+}
+
 namespace MCTestGame
 {
     /// <summary>Whether map cell (<paramref name="row"/>, <paramref name="col"/>) is passable (off the map: no).</summary>
@@ -293,6 +298,12 @@ namespace MCTestGame
     /// lasting <paramref name="seconds"/> instead of the measured time.
     /// </summary>
     void RunFrame(float seconds);
+
+    /// <summary>
+    /// What's wrong with the CLASSIC screens <paramref name="context"/> shows (MCRmlChecks::ClassicProblems), but what's
+    /// left open while the CLASSIC menus' session fixes it. RunFrame checks it each frame the menus show one.
+    /// </summary>
+    std::string ClassicProblems(Rml::Context& context);
 
     /// <summary>
     /// Runs frames until no change of screen runs or waits (a press's fade out, its work, the fade in), for a few

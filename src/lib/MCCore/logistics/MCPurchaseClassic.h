@@ -76,6 +76,12 @@ public:
     void PaintLook(MCPainter& painter) const;
     /// <summary>Port-only: the page's picture's right part, under the store (in 1998's places).</summary>
     static void PaintPaneLook(MCPainter& pane);
+    /// <summary>
+    /// PURCHASE VEHICLE's picture: a vehicle's outline on its black box. With HD art centred in the box (the pack's HD
+    /// outline, its drawing centred, at MCClassicTokens::Purchase::VehicleDialogOutlineCentred); without, release 12's
+    /// place and 1998's pixels.
+    /// </summary>
+    static void PaintVehicleDeal(MCPainter& painter, int32_t nameIndex);
     void PaintInventory(MCPainter& painter) { _Inventory.PaintList(painter); }
     /// <summary>
     /// The store's pane in 1998's places: its emblem (<paramref name="emblemShift"/> pixels right: the slide's picture of

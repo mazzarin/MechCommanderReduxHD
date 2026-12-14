@@ -212,11 +212,11 @@ void MCPainter::Picture(int x, int y, int width, int height, std::string_view so
 }
 
 void MCPainter::PictureWidened(int x, int y, int width, int height, std::string_view source, int extra,
-                               const MCBand& band) const
+                               const MCBand& band, uint64_t retail) const
 {
     if (!band.Piece.empty() && extra > 0 && MCHdArt::Active())
     {
-        PicturePieced(x, y, width, height, source, extra, band);
+        PicturePieced(x, y, width, height, source, extra, band, retail);
         return;
     }
 
@@ -224,30 +224,49 @@ void MCPainter::PictureWidened(int x, int y, int width, int height, std::string_
     PictureStretched(x, y, width, height, source, band.Top, band.Bottom, {&stretch, 1});
 }
 
-void MCPainter::PicturePieced(int x, int y, int width, int height, std::string_view source, int extra,
-                              const MCBand& band) const
+int MCPainter::PieceWidth(const MCBand& band)
 {
-    // The picture left of the slice and the slice's first pixels the piece fades in over, the picture from the end of
-    // the slice's stretch on moved by the extra width, the piece between (again past its width).
+    return band.Through - band.PieceLeft.value_or(band.SliceLeft) + PieceExtra;
+}
+
+void MCPainter::PicturePieced(int x, int y, int width, int height, std::string_view source, int extra,
+                              const MCBand& band, uint64_t retail) const
+{
+    // Port-only (the user's, 13 Dec): the band as without HD, its slice repeated, under the piece: a fan campaign's
+    // page with no piece of its own shows its own picture there, never 1998's grey (the app's piece is cut from it).
+    const MCStretch stretch{.SliceLeft = band.SliceLeft, .SliceWidth = band.SliceWidth, .Extra = extra};
+    PictureStretched(x, y, width, height, source, band.Top, band.Bottom, {&stretch, 1});
+
+    // The piece from its left to the end of the slice's stretch moved by the extra width (again past its width), its
+    // first pixels fading in over the slice unless it starts at a header's bar's left end.
     const int rows = band.Bottom - band.Top;
     const int left = band.PieceLeft.value_or(band.SliceLeft);
     const int feather = band.PieceLeft.has_value() ? 0 : PieceFeather;
-    const int pieceWidth = band.Through - left + PieceExtra;
+    const int pieceWidth = PieceWidth(band);
     const int end = band.Through + extra;
-
-    if (left + feather > 0)
-    {
-        Clipped(x, y + band.Top, left + feather, rows).Picture(x, y, width, height, source);
-    }
-
-    Clipped(x + end, y + band.Top, width - band.Through, rows).Picture(x + extra, y, width, height, source);
+    const std::string piece = MCRmlArt::WideSource(MCRmlArt::MCWide{.Top = band.Top,
+                                                                    .Width = pieceWidth,
+                                                                    .Height = rows,
+                                                                    .RetailHash = retail,
+                                                                    .AppPiece = std::string(band.Piece),
+                                                                    .Page = std::string(source)});
 
     // Past its width (a stage wider than 32:9), the piece again, fading in over its own end or butting on it.
     for (int at = left; at < end; at += pieceWidth - feather)
     {
         Clipped(x + at, y + band.Top, std::min(pieceWidth, end - at), rows)
-            .Picture(x + at, y + band.Top, pieceWidth, rows, band.Piece);
+            .Picture(x + at, y + band.Top, pieceWidth, rows, piece);
     }
+
+    // Where the page goes on, its own last columns fading in over the piece: a fan campaign's end piece, else none.
+    const std::string ending = MCRmlArt::WideSource(MCRmlArt::MCWide{.Top = EndKey(band.Top),
+                                                                     .Width = EndFeather,
+                                                                     .Height = rows,
+                                                                     .RetailHash = NoRetail,
+                                                                     .AppPiece = {},
+                                                                     .Page = std::string(source)});
+    Clipped(x + end - EndFeather, y + band.Top, EndFeather, rows)
+        .Picture(x + end - EndFeather, y + band.Top, EndFeather, rows, ending);
 }
 
 void MCPainter::PictureStretched(int x, int y, int width, int height, std::string_view source, int top, int bottom,
@@ -280,7 +299,8 @@ void MCPainter::PictureStretched(int x, int y, int width, int height, std::strin
     Clipped(x + from + shift, y + top, width - from, rows).Picture(x + shift, y, width, height, source);
 }
 
-void MCPainter::PictureInBands(int width, int height, std::string_view source, int extra, std::span<const MCBand> bands)
+void MCPainter::PictureInBands(int width, int height, std::string_view source, int extra, std::span<const MCBand> bands,
+                               uint64_t retail)
 {
     if (extra <= 0)
     {
@@ -290,7 +310,7 @@ void MCPainter::PictureInBands(int width, int height, std::string_view source, i
 
     for (const MCBand& band : bands)
     {
-        PictureWidened(0, 0, width, height, source, extra, band);
+        PictureWidened(0, 0, width, height, source, extra, band, retail);
     }
 }
 

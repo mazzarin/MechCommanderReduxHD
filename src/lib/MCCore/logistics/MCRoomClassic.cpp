@@ -522,7 +522,7 @@ void MCRoomClassic::ShowStage(MCRmlModel& model)
     Keep(model, "c_stage_width", _StageWidth, width);
     Keep(model, "c_wide", _Wide, width - ScreenWidth);
     std::vector<MCDrawn> back;
-    MCPainter(back).PictureInBands(ScreenWidth, ScreenHeight, Background, _Wide, Bands);
+    MCPainter(back).PictureInBands(ScreenWidth, ScreenHeight, Background, _Wide, Bands, RetailPicture);
     Keep(model, "c_back", _Back, std::move(back));
     // The bar's two buttons, as much wider as the column.
     const auto button = [this, &model](const char* name, std::vector<MCDrawn>& list, std::string_view art)
