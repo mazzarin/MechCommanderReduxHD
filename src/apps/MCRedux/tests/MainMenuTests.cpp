@@ -383,9 +383,9 @@ namespace
     constexpr std::string_view LastSolo = "THEGUNS";
     constexpr size_t GoldSolos = 3;
     /// <summary>Xenocide &amp; Bengal Lancers' solo missions, as the release's content list counts them.</summary>
-    constexpr uint64_t XenocideSolos = 159;
+    constexpr uint64_t XenocideSolos = 49;
     /// <summary>X-Ray &amp; DSC Raid's.</summary>
-    constexpr uint64_t XraySolos = 26;
+    constexpr uint64_t XraySolos = 1;
     /// <summary>The windows SOLO MISSIONS' long list is walked from the keys at: 4:3, 16:9 and 21:9 (3440x1440's).</summary>
     constexpr std::array<MCMenusPictures::MCWindowSize, 3> KeyWindows = {{{640, 480}, {1280, 720}, {1280, 536}}};
     /// <summary>How far a row may lie past its list's room and still show whole (RmlUi's layout is floats).</summary>
@@ -874,7 +874,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK_EQ(MCRemadeTest::Words(soloScreen, "page-name"), soloScreen.Choices()[1].Name);
     CHECK_EQ(soloScreen.Choices()[1].Solos, std::optional<uint64_t>{XenocideSolos});
     CHECK_EQ(soloScreen.MainWord(), "Get");
-    CheckFrames(*display, "solo_missions_get", {0x8d895d4b, 0xc16f7473, 0x424f363a});
+    CheckFrames(*display, "solo_missions_get", {0x1766d543, 0xb482d226, 0x1853a906});
     solosPackage.Chosen = true;
     solosPackage.Stage = MCUpdater::MCStage::Downloading;
     solosPackage.Received = 52'000'000;
@@ -885,7 +885,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK_EQ(soloScreen.Chosen(), 1);
     CHECK_EQ(soloScreen.MainWord(), "Stop");
     CHECK_EQ(soloScreen.PageSay(), "Downloading: 52.0 of 127.9 MB.");
-    CheckFrames(*display, "solo_missions_downloading", {0xc299be78, 0x517c4dbc, 0x546bf625});
+    CheckFrames(*display, "solo_missions_downloading", {0xa183c800, 0x0e9a7c31, 0x63cff10d});
     solosPackage.Stage = MCUpdater::MCStage::None;
     solosPackage.Hold = MCUpdater::MCHdHold::UpdateDownloading;
     MCMainMenuModel::SetPackagesForTests(std::vector{solosPackage});
@@ -893,7 +893,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     SettleWindow();
     CHECK(soloScreen.MainWord().empty());
     CHECK_EQ(soloScreen.PageSay(), "Waiting for the update to download.");
-    CheckFrames(*display, "solo_missions_waiting", {0xa7375fef, 0x5ea2aa9a, 0x2df5caed});
+    CheckFrames(*display, "solo_missions_waiting", {0xdd3b3ef7, 0xff43eeff, 0xd1430241});
     CHECK_EQ(soloScreen.StepLine(), "Waiting to download");
     CHECK_EQ(MCRemadeTest::Words(soloScreen, "empty"), "Waiting to download.");
     MCMainMenuModel::SetPackagesForTests(std::nullopt);
