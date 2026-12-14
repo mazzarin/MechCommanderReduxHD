@@ -21,6 +21,7 @@
 #include "main/MCLogisticsShared.h"
 #include "object/MCMasterComponent.h"
 #include "sound/MCSoundSystem.h"
+#include "sprite/MCHdArt.h"
 #include "ui/MCRmlArt.h"
 
 #include <algorithm>
@@ -45,7 +46,7 @@ namespace
     /// The page's picture (lspbk00), drawn as it is (on a wide stage its left column in bands, its right part on its own:
     /// MCClassicInventory::PaintPicture).
     /// </summary>
-    constexpr std::string_view Background = "art:logart/lspbk00";
+    constexpr std::string_view Background = MCClassicTokens::InventoryList::PurchasePicture;
 
     constexpr std::string_view StoreBackground = "art:logart/lsrbk01";
     /// <summary>Each tab's row picture.</summary>
@@ -978,13 +979,7 @@ void MCPurchaseClassic::DropFromStore(const MCCarry& carry, int x, int y)
                     .UnitCost = data.Cost,
                     .Most = MaxPurchase(data.NumAvailable),
                     .Title = data.Name,
-                    .Picture =
-                        [index = data.NameIndex](MCPainter& painter)
-                    {
-                        painter.Fill(0, 0, SquareSize, SquareSize, Black);
-                        painter.Picture(VehicleDialogOutlineLeft, 0, OutlineWidth, OutlineHeight,
-                                        WholeOutline(false, index, MCRmlArt::AsReleasedPixels));
-                    },
+                    .Picture = [index = data.NameIndex](MCPainter& painter) { PaintVehicleDeal(painter, index); },
                     .Answer =
                         [this, weak = std::weak_ptr<MCPurVehicle>(row.Vehicle)](bool accepted, int32_t quantity)
                     {
@@ -1327,13 +1322,28 @@ void MCPurchaseClassic::Frame()
 
 void MCPurchaseClassic::PaintLook(MCPainter& painter) const
 {
-    _Inventory.PaintPicture(painter, Background);
+    _Inventory.PaintPicture(painter, Background, MCClassicTokens::InventoryList::PurchaseRetailPicture);
     _Inventory.PaintInfo(painter);
 }
 
 void MCPurchaseClassic::PaintPaneLook(MCPainter& pane)
 {
     MCClassicInventory::PaintPanePicture(pane, Background);
+}
+
+void MCPurchaseClassic::PaintVehicleDeal(MCPainter& painter, int32_t nameIndex)
+{
+    painter.Fill(0, 0, SquareSize, SquareSize, Black);
+
+    if (MCHdArt::Active())
+    {
+        painter.Picture(VehicleDialogOutlineCentred, 0, OutlineWidth, OutlineHeight,
+                        WholeOutline(false, nameIndex, {}));
+        return;
+    }
+
+    painter.Picture(VehicleDialogOutlineLeft, 0, OutlineWidth, OutlineHeight,
+                    WholeOutline(false, nameIndex, MCRmlArt::AsReleasedPixels));
 }
 
 void MCPurchaseClassic::PaintStoreDiagram(MCPainter& painter, int x, int y, int32_t nameIndex, std::string_view ending)

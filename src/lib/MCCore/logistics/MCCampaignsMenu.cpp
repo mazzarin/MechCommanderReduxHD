@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCCampaignsMenu.h"
+#include "logistics/MCChooseMapWindow.h"
 #include "logistics/MCCoopHostWindow.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuScreens.h"
@@ -30,6 +31,8 @@ namespace
     constexpr const char* ListId = "rows";
     constexpr const char* RowClass = "list-row";
     constexpr const char* PictureId = "picture";
+    /// <summary>The page's text to read: its summary and a download's sentence.</summary>
+    constexpr const char* WordsId = "page-words";
     constexpr const char* MainId = "main";
     /// <summary>LOAD's, not "load": the sheet it shares with LOAD GAME (saves.rcss) places that screen's panel by it.</summary>
     constexpr const char* LoadId = "load-saves";
@@ -332,6 +335,8 @@ void MCCampaignsScreen::Pick(int row)
 
     _Picked = picked;
     ShowPick();
+    // A new campaign's words from their top.
+    MCDescriptionToTop(Document(), WordsId);
     Changed();
 }
 

@@ -48,6 +48,8 @@ namespace MCClassicTokens
         inline constexpr uint8_t BarLight = 0xe3;
         inline constexpr uint8_t BarMid = 0xe4;
         inline constexpr uint8_t BarDark = 0xe5;
+        /// <summary>The labels' light cyan (the bar's light edge's entry): the switch to MODERN's icon.</summary>
+        inline constexpr uint8_t LabelCyan = BarLight;
         /// <summary>A unit's icon's edge.</summary>
         inline constexpr uint8_t IconEdge = 0xea;
         /// <summary>A weapon's range: short (green), medium (blue), long (red); a list's heading's stripe, a clan mark.</summary>
@@ -161,11 +163,20 @@ namespace MCClassicTokens
         /// metal, the list's black, INVENTORY INFORMATION's metal, its well's grey right of its words.
         /// </summary>
         inline constexpr std::array<MCPainter::MCBand, 5> PageBands = {
-            {{14, 88, 150, 40, "../art/wide_lspbk00_14.png", 209},
-             {88, 102, 150, 40, "../art/wide_lspbk00_88.png", 190, 2},
-             {102, 381, 100, 60, "../art/wide_lspbk00_102.png", 193},
-             {381, 394, 150, 40, "../art/wide_lspbk00_381.png", 190, 2},
-             {394, 480, 182, 20, "../art/wide_lspbk00_394.png", 209}}};
+            {{14, 88, 150, 40, "art/wide_lspbk00_14.png", 209},
+             {88, 102, 150, 40, "art/wide_lspbk00_88.png", 190, 2},
+             {102, 381, 100, 60, "art/wide_lspbk00_102.png", 193},
+             {381, 394, 150, 40, "art/wide_lspbk00_381.png", 190, 2},
+             {394, 480, 182, 20, "art/wide_lspbk00_394.png", 209}}};
+        /// <summary>
+        /// Port-only: retail's PURCHASING and 'MECH BAY pictures' pixels' hashes (MCHdArt::PictureHash of lspbk00, lsrbk00),
+        /// which <see cref="PageBands"/>' pieces are cut from: another page (a fan campaign's) draws its own (MCRmlArt's
+        /// WideScheme).
+        /// </summary>
+        inline constexpr uint64_t PurchaseRetailPicture = 0x13cb58312a048ec9;
+        inline constexpr std::string_view PurchasePicture = "art:logart/lspbk00";
+        inline constexpr std::string_view MechBayPicture = "art:logart/lsrbk00";
+        inline constexpr uint64_t MechBayRetailPicture = 0x43085cf39b93fea4;
     }
 
     /// <summary>A match's players' lights in the bar's row (MCClassicMatch::Lights).</summary>
@@ -200,7 +211,14 @@ namespace MCClassicTokens
     /// </summary>
     namespace BarStrip
     {
-        inline constexpr std::string_view Art = "../art/bar_metal.png";
+        inline constexpr std::string_view Art = "art/bar_metal.png";
+        /// <summary>
+        /// Port-only (the user's, 13 Dec): the strip's and RP's keys among a page's wide pieces (MCRmlArt::WideScheme,
+        /// MCHdArt::PieceHash: below any band's top row): the app's for retail's pages, a fan campaign's page its own, else
+        /// none, its own bar showing.
+        /// </summary>
+        inline constexpr int StripKey = -1;
+        inline constexpr int RpKey = -2;
         /// <summary>The most lights a match shows (six players), the strip's left their end less its feather.</summary>
         inline constexpr int MostLights = 6;
         inline constexpr int StripFeather = 8;
@@ -209,7 +227,7 @@ namespace MCClassicTokens
         inline constexpr int Rows = 15;
         /// <summary>Where it ends: the bar's right end's last two columns, its bevel, are the page's.</summary>
         inline constexpr int Right = 638;
-        inline constexpr std::string_view RpArt = "../art/bar_rp.png";
+        inline constexpr std::string_view RpArt = "art/bar_rp.png";
         inline constexpr int RpLeft = 494;
         inline constexpr int RpWidth = 26;
     }
@@ -319,11 +337,17 @@ namespace MCClassicTokens
         /// </summary>
         inline constexpr std::array<MCPainter::MCBand, 6> Bands = {
             {{0, 14, 100, 40},
-             {14, 88, 150, 40, "../art/wide_lsbbk00_14.png", 209},
-             {88, 102, 150, 40, "../art/wide_lsbbk00_88.png", 190, 2},
-             {102, 330, 100, 60, "../art/wide_lsbbk00_102.png", 193},
-             {330, 345, 150, 40, "../art/wide_lsbbk00_330.png", 190, 2},
-             {345, 480, 100, 60, "../art/wide_lsbbk00_345.png", 204}}};
+             {14, 88, 150, 40, "art/wide_lsbbk00_14.png", 209},
+             {88, 102, 150, 40, "art/wide_lsbbk00_88.png", 190, 2},
+             {102, 330, 100, 60, "art/wide_lsbbk00_102.png", 193},
+             {330, 345, 150, 40, "art/wide_lsbbk00_330.png", 190, 2},
+             {345, 480, 100, 60, "art/wide_lsbbk00_345.png", 204}}};
+        /// <summary>
+        /// Port-only: retail BRIEFING's picture's pixels' hash (MCHdArt::PictureHash of lsbbk00), which
+        /// <see cref="Bands"/>' pieces are cut from: another page (a fan campaign's) draws its own (MCRmlArt's WideScheme).
+        /// </summary>
+        inline constexpr uint64_t RetailPicture = 0x54ec2b489c46dba7;
+        inline constexpr std::string_view Picture = "art:logart/lsbbk00";
         /// <summary>The page buttons' slice past their words, repeated across the extra width.</summary>
         inline constexpr int ButtonSliceLeft = 170;
         inline constexpr int ButtonSliceWidth = 30;
@@ -651,6 +675,12 @@ namespace MCClassicTokens
         inline constexpr int SaleBarLeft = 2;
         inline constexpr int SaleOutlineFromBar = 2;
         inline constexpr int VehicleDialogOutlineLeft = MechOutlineLeft + 1;
+        /// <summary>
+        /// Port-only (with HD art; the user's, 13 Dec: "the vehicle icon isn't centered"): a vehicle's outline at the
+        /// 'Mech's place, its drawing centred in its outline's width (MCRmlArt's CentringShift): half a pixel off the
+        /// box's middle at most (release 12's place left the Savannah's 7 pixels from the box's left, 4 from its right).
+        /// </summary>
+        inline constexpr int VehicleDialogOutlineCentred = MechOutlineLeft;
     }
 
     /// <summary>The 'MECH BAY (MCMechBayClassic).</summary>
@@ -753,6 +783,12 @@ namespace MCClassicTokens
         inline constexpr Campaign::MCZone Zone{CampaignLeft - Edge, Top, CampaignLeft - Edge + Width - 1,
                                                Top + Height - 1};
         inline constexpr std::string_view Help = "Switch to the modern menus (F7)";
+        /// <summary>
+        /// Its icon's colour (res/ui/art/style_switch_icon.png is white): the labels' light cyan (palette 0xe3) on
+        /// retail's pages; on a fan campaign's own page, its RP's lettering's (the user's, 13 Dec: it stood out on
+        /// their rust and tan bars), read from the page's RP (BarStrip's RpLeft and RpWidth, the bar's rows).
+        /// </summary>
+        inline constexpr std::string_view RetailInk = "#7cd4ec";
     }
 
     /// <summary>The parts the pages share: a unit's tile, a 'MECH BAY row, the weapon list, the sliders (MCClassicParts).</summary>
@@ -1010,7 +1046,14 @@ namespace MCClassicTokens
         /// starts, the art's first <see cref="StoneFeather"/> pixels fading in over the box's own stone, the box's edge
         /// after it. Past the art's width the slice repeats as without HD.
         /// </summary>
-        inline constexpr std::string_view StoneArt = "../art/info_stone.png";
+        inline constexpr std::string_view StoneArt = "art/info_stone.png";
+        /// <summary>
+        /// Port-only (the user's, 13 Dec): retail's boxes' pixels' hashes (MCHdArt::PictureHash of lsciim, lsciip, lsciic,
+        /// lsciiv, by tab), which the stone is cut from: a fan campaign's box draws its own (MCRmlArt's WideScheme, keyed by
+        /// its band's top, 0), else its own slices.
+        /// </summary>
+        inline constexpr std::array<uint64_t, 4> RetailInfoPictures = {0xabe078bbcf81b097, 0xbafbe6b25c5957d6,
+                                                                       0x2d01bb953717a623, 0xe48b823e2c655c1b};
         inline constexpr int StoneWidth = 720;
         inline constexpr int StoneFeather = 8;
         inline constexpr int StoneAt = 204;
@@ -1149,10 +1192,15 @@ namespace MCClassicTokens
         inline constexpr std::array<MCPainter::MCBand, 6> Bands = {
             {{0, 15, 100, 40},
              {15, 53, 100, 40},
-             {53, 64, 160, 40, "../art/wide_ses_bk00_53.png", 202, 2},
-             {64, 332, 100, 60, "../art/wide_ses_bk00_64.png", 179},
-             {332, 344, 160, 40, "../art/wide_ses_bk00_332.png", 200, 2},
-             {344, 480, 100, 60, "../art/wide_ses_bk00_344.png", 199}}};
+             {53, 64, 160, 40, "art/wide_ses_bk00_53.png", 202, 2},
+             {64, 332, 100, 60, "art/wide_ses_bk00_64.png", 179},
+             {332, 344, 160, 40, "art/wide_ses_bk00_332.png", 200, 2},
+             {344, 480, 100, 60, "art/wide_ses_bk00_344.png", 199}}};
+        /// <summary>
+        /// Port-only: retail's room picture's pixels' hash (MCHdArt::PictureHash of ses_bk00), which <see cref="Bands"/>'
+        /// pieces are cut from: another (a fan campaign's) draws its own (MCRmlArt's WideScheme).
+        /// </summary>
+        inline constexpr uint64_t RetailPicture = 0x258a2ae1874eb31a;
 
         /// <summary>LOAD MAP and BEGIN PLANNING's buttons.</summary>
         inline constexpr int32_t LoadMapLeft = 263;
@@ -1443,6 +1491,8 @@ namespace MCClassicTokens
     inline constexpr std::array CssTokens = {
         // The stage and the letters (classic.rcss).
         MCCssToken{"--k-black", 0, "#000000", Colour::Black},
+        MCCssToken{"--k-switch-ink", 0, StyleSwitch::RetailInk, Colour::LabelCyan},
+        MCCssToken{"--k-switch-held", 0, "#fcfcfc", Campaign::CaretColour},
         MCCssToken{"--k-screen-width", Screen::ScreenWidth},
         MCCssToken{"--k-screen-height", Screen::ScreenHeight},
         MCCssToken{"--k-letters-8", Letters::LettersHeight8},

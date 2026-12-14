@@ -9,6 +9,8 @@
 #include "ai/MCTacticalOrder.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "camera/MCCamera.h"
+#include "camera/MCCameraList.h"
 #include "fakes/MCMemoryFileSource.h"
 #include "gui/MCGuiSmackerWindow.h"
 #include "gui/MCScreenChange.h"
@@ -2207,6 +2209,36 @@ namespace
         return count;
     }
 
+    /// <summary>
+    /// The main camera over the player's first unit in play, a few frames drawn: a battle shot shows the force, not
+    /// the fog where the camera last was.
+    /// </summary>
+    void LookAtForce()
+    {
+        constexpr int32_t FramesToDraw = 4;
+        const std::shared_ptr<MCTeam> team = HomeTeam();
+        const std::shared_ptr<MCCamera> camera = ActiveMainCamera();
+
+        if (team == nullptr || camera == nullptr)
+        {
+            return;
+        }
+
+        for (const std::shared_ptr<MCMover>& mover : team->GetRoster())
+        {
+            if (mover != nullptr && mover->IsDisabled() == 0)
+            {
+                camera->SetPosition(mover->GetPosition());
+                break;
+            }
+        }
+
+        for (int32_t frame = 0; frame < FramesToDraw; frame++)
+        {
+            MCTestGame::RunFrame(ToolFrameSeconds);
+        }
+    }
+
     /// <summary>The team the player fights: the clan's for an Inner Sphere player, else the Inner Sphere's.</summary>
     std::shared_ptr<MCTeam> EnemyTeam()
     {
@@ -2878,7 +2910,7 @@ namespace
 /// &lt;id&gt;</c>, a fan campaign's package plays (main/MCFanCampaign.h), its campaign picked from CAMPAIGNS. A
 /// briefing whose force is all lost (the walk's minute of attacks against a mission's whole garrison) gets the
 /// campaign's starting force back the same way, and says so. With <c>--shots &lt;folder&gt;</c>, each briefing's
-/// picture is saved there. With <c>--campaign-first-uses &lt;file&gt;</c>, each mission's first uses in play
+/// picture is saved there, and each battle's as its seconds of play end. With <c>--campaign-first-uses &lt;file&gt;</c>, each mission's first uses in play
 /// (SPEC-first-use.md's guard) are appended there and counted, a mission's first play (SPEC-campaigns.md's "Its
 /// read-ahead lists": its package's lists, a fresh user folder) showing whether any read is late. With
 /// <c>--campaign-briefing-hold yes</c>, each briefing waits for the hold before BEGIN MISSION, as a player reading it
@@ -2975,6 +3007,15 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
         PrintScenario(label);
         const bool last = Mission()->CurrentScenario >= static_cast<int32_t>(Mission()->LastScenario);
         const bool played = PlayFor(seconds, label);
+
+        // With --shots, the battle too as its seconds end: its ground, units and trees as a player sees them (the
+        // Repulse's standalone ships no 90-pixel ground, which drew black and smeared in 1998's widescreen builds).
+        if (MCTest::Option("shots").has_value() && played)
+        {
+            LookAtForce();
+            SaveWindowShot(std::format("walk {} {:02} {} battle", *slot, index, mission));
+        }
+
         ReportFirstUses(label, mission);
         REQUIRE(WinToResults());
         std::cout << std::format("  {}: {}, won\n", label,
