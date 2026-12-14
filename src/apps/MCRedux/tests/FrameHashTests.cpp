@@ -568,8 +568,8 @@ namespace
             return;
         }
 
-        CHECK_EQ(windows, 0xe1b2ea63u);
-        MCMenusPictures::CheckWindowFrames(*display, "results finished", {0xc806d899u, 0xaeb6aed7u, 0x2f88ce3cu},
+        CHECK_EQ(windows, 0x52be955au);
+        MCMenusPictures::CheckWindowFrames(*display, "results finished", {0x207715eeu, 0x78744485u, 0x45ded98fu},
                                            settle);
     }
 }

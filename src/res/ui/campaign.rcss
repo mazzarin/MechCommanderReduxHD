@@ -80,9 +80,8 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
 .card .condition .ok { background-color: var(--c-green); }
 .card .condition .worn { background-color: var(--c-yellow); }
 .card .condition .bad { background-color: var(--c-red); }
-.card .health { display: flex; flex-direction: row; gap: var(--s-1); width: 24dp; }
-.card .pip { box-sizing: border-box; flex: 0 0 3dp; height: 3dp; background-color: var(--c-red); }
-.card .pip.lost { background-color: transparent; border: var(--line) var(--c-dim); }
+/* The pips centred over the portrait under them, as wide (loadout.rcss's .pip and .health). */
+.card .health { display: flex; flex-direction: row; justify-content: center; gap: var(--s-1); width: 24dp; }
 .card .imgs { display: flex; flex-direction: row; gap: var(--s-4); }
 .card .pic { width: 24dp; height: 32dp; flex: 0 0 auto; }
 /* A 'Mech without a pilot: the pilot's place an open one, sunk a step and edged (a drop slot's well), and the gauges'
@@ -129,7 +128,9 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
 .status .eyebrow { line-height: var(--h-menu-in); padding-top: 0.67dp /* place */; margin-right: var(--s-4); }
 .status .money { line-height: var(--h-menu-in); }
 .status .vrule { width: 1dp; height: 28dp; margin: 0dp var(--s-12); background-color: var(--c-rule); }
-#mainmenu { margin-right: var(--s-4); }
+/* MAIN MENU on the left, the tabs 12 units on; CLASSIC on the right beside what it leaves as it is, RP and the clock,
+   12 units before them (the user's, 13 Dec: "closer to the rp/time"). */
+#mainmenu { margin-right: var(--s-12); }
 #style-button { margin-right: var(--s-12); }
 .tabs { display: flex; flex-direction: row; }
 .tab { cursor: pointer; }

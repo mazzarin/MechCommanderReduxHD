@@ -12,6 +12,7 @@
 #include "logistics/MCDeploy.h"
 #include "logistics/MCPlanningActions.h"
 #include "ui/MCRmlFigures.h"
+#include "ui/MCRmlPips.h"
 #include "ui/MCRmlScreen.h"
 
 #include <functional>
@@ -693,6 +694,8 @@ private:
     bool _ChatOpen = true;
     std::string _CarriedLeft;
     std::string _CarriedTop;
+    /// <summary>The unit cards' health pips at whole pixels.</summary>
+    MCRmlPips _Pips;
     std::vector<MCSegment> _Ramp;
     std::string _WeightNow;
     /// <summary>CURRENT DROP WEIGHT's tons ("50 tons").</summary>

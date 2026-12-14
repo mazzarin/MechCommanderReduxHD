@@ -81,54 +81,12 @@ namespace
     constexpr std::string_view VehicleMaskArt = "art:logart/vmask{:02}";
     constexpr uint32_t VehicleTonnageString = 0x53;
     constexpr int VehicleLocations = 5;
-    /// <summary>A vehicle's status (release 12's SetBar): each location's armour counts 60%, at least 40% each.</summary>
-    constexpr double ArmourShare = 0.6;
-    constexpr double ArmourFloor = 0.4;
-    constexpr size_t RearLocation = 4;
 
     /// <summary>Release 12's RepairShade of the share left: 0 none, 1 from 76%, 2 from 51%, 3 from 26%, 4 under.</summary>
     int RepairShade(uint32_t current, uint32_t maximum)
     {
         const uint32_t percent = maximum == 0 ? 0 : current * 100 / maximum;
         return percent >= 0x33 ? (percent < 0x4c ? 2 : 1) : (percent >= 0x1a ? 3 : (percent != 0 ? 4 : 0));
-    }
-
-    /// <summary>Release 12's SetBar's status of <paramref name="vehicle"/>: its firepower left times its armour.</summary>
-    double VehicleStatus(const MCLogVehicle& vehicle)
-    {
-        double working = 0.0;
-        double total = 0.0;
-
-        for (const std::shared_ptr<MCLogInventoryItem>& item : vehicle.Inventory->Items)
-        {
-            const MCMasterComponent& component = MasterComponentList[item->MasterID];
-
-            if (!IsWeapon(component.Form) || item->Stats.empty())
-            {
-                continue;
-            }
-
-            const int16_t value = WeaponWorth(component);
-
-            for (const std::shared_ptr<MCLogInventoryStat>& stat : item->Stats)
-            {
-                working += stat->Hits == 0 ? value : 0;
-                total += value;
-            }
-        }
-
-        const double firepower = total != 0.0 ? working / total : 1.0;
-        const auto armour = [&vehicle](size_t location)
-        {
-            return static_cast<double>(vehicle.CurArmorPoints[location]) / vehicle.MaxArmorPoints[location] *
-                       ArmourShare +
-                   ArmourFloor;
-        };
-
-        // A vehicle without a rear location (its maximum none) counts it whole.
-        const double rear =
-            static_cast<float>(vehicle.MaxArmorPoints[RearLocation]) != 0.0f ? armour(RearLocation) : 1.0;
-        return rear * armour(3) * armour(2) * armour(1) * armour(0) * firepower;
     }
 
     /// <summary>
@@ -1206,7 +1164,7 @@ void MCClassicParts::PaintVehicleRow(MCPainter& painter, const MCLogVehicle& veh
     const int diagramLeft = briefing ? VehicleBriefingDiagramLeft : VehicleRepairDiagramLeft;
     back.Picture(diagramLeft, DiagramTop, DiagramWidth, DiagramHeight, std::format(VehicleMaskArt, vehicle.NameIndex));
     back.Picture(diagramLeft, DiagramTop, DiagramWidth, DiagramHeight, VehicleDiagramSource(vehicle));
-    const double status = VehicleStatus(vehicle);
+    const double status = vehicle.CalcStatus();
     const auto end = static_cast<int32_t>(status * StatusBarSpan + diagramLeft);
 
     for (int y = StatusBarTop; y <= StatusBarBottom; ++y)

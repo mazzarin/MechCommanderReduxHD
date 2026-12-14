@@ -13,6 +13,7 @@
 // (MCMission::LeaveResults, MCRoomEnd::Rematch). The 1998 screen (mission/MCMissionResultsScreen) is no longer made.
 
 #include "mission/MCMissionEnd.h"
+#include "ui/MCRmlPips.h"
 #include "ui/MCRmlScreen.h"
 
 class MCRmlModel;
@@ -273,6 +274,8 @@ private:
     std::string _BestTons;
     std::string _BestMech;
     std::string _BestFace;
+    /// <summary>The unit cards' health pips at whole pixels.</summary>
+    MCRmlPips _Pips;
     int _BestHealth = 0;
     std::string _BestKills;
     std::string _BestSide;

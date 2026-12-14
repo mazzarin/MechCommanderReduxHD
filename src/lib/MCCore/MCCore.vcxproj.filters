@@ -3326,6 +3326,9 @@
     <ClInclude Include="ui\MCRmlPictureSlot.h">
       <Filter>ui</Filter>
     </ClInclude>
+    <ClInclude Include="ui\MCRmlPips.h">
+      <Filter>ui</Filter>
+    </ClInclude>
     <ClInclude Include="ui\MCRmlProbe.h">
       <Filter>ui</Filter>
     </ClInclude>

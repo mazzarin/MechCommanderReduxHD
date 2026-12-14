@@ -167,9 +167,11 @@ img { display: block; }
 .data .words { flex: 1 1 0; }
 .data .well { background-color: var(--c-deep); decorator: ninepatch(sunk, sunk-in); }
 .data .face { width: 34dp; height: 45dp; }
-.data .pips { display: flex; flex-direction: row; margin-top: var(--inline-gap); }
-.data .pip { flex: 1 1 0; height: 4dp; margin-left: var(--s-1); background-color: var(--c-red); }
-.data .pip:first-child { margin-left: 0; }
+/* The pips across the portrait's width, centred under it, each pip and gap whole pixels at the window's size (the
+   screen's widePipWidth, widePipHeight and bigPipGap; MCRmlPips): six alike (the user's, 13 Dec: they ran past the
+   portrait's right edge, uneven). */
+.data .pips { display: flex; flex-direction: row; justify-content: center; gap: var(--s-1); width: 34dp; margin-top: var(--inline-gap); }
+.data .pip { flex: 0 0 auto; width: 4.8dp /* place */; height: 4dp; background-color: var(--c-red); }
 .data .pip.lost { background-color: var(--c-rule); }
 .data .words .name { height: 12dp; color: var(--c-white); }
 .data .meter { display: flex; flex-direction: row; align-items: center; height: 11dp; }

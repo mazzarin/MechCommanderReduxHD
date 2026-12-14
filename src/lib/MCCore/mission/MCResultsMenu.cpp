@@ -299,6 +299,7 @@ void MCResultsScreen::MakeModels(Rml::Context& context)
     model.Value("pagesHint", _PagesHint);
     model.Value("coop", _Coop);
     model.Value("eyebrow", _Eyebrow);
+    _Pips.Bind(model);
     model.Value("title", _Title);
     model.Value("earned", _Earned);
     model.Value("moveOn", _MoveOn);
@@ -768,6 +769,11 @@ void MCResultsScreen::OnFrame()
     if (!_Begun)
     {
         return;
+    }
+
+    if (_Model != nullptr)
+    {
+        _Pips.Take(*_Model, Layer().Unit());
     }
 
     if (!_MatchBoxes)

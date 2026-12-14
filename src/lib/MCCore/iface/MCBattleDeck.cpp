@@ -421,6 +421,7 @@ auto MCBattleDeck::MakeModels(Rml::Context& context) -> void
     model.Value("planWidth", _PlanWidth);
     model.Value("planHeight", _PlanHeight);
     model.Value("dataHealth", _DataHealth);
+    _Pips.Bind(model);
     model.Value("dataFire", _DataFire);
 
     // A card: a click picks its unit (or gives it the order the mode holds), the right button puts the view on it.
@@ -593,6 +594,7 @@ auto MCBattleDeck::OnFrame() -> void
     MCMinimap::StepBlink();
     Fill();
     PlaceMinimap();
+    _Pips.Take(*_Model, Layer().Unit());
 
     // A card counts as its unit: the mouse coming onto one sets the cursor as over the unit (SPEC-menus.md, "The order
     // mode"), as 1998's cards do.
