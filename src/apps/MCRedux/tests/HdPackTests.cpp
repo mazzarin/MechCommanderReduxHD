@@ -3975,6 +3975,7 @@ TEST_CASE("hd art: the readers' first read takes the less urgent reads near it, 
 TEST_CASE("hd art: a frame waiting as a set and asked for again sooner is read first, with the moves' read-ahead on")
 {
     constexpr RunPiece Gap{0, 0, MCHdArt::ReaderRunGap + 1};
+    constexpr std::array<RunPiece, 5> Pieces{Small, Gap, Small, Gap, Small};
     constexpr size_t RunStartField = 5;
     const int previous = GHdArt;
     GHdArt = 1;
@@ -3983,7 +3984,7 @@ TEST_CASE("hd art: a frame waiting as a set and asked for again sooner is read f
     {
         MCTest::Scope scope(movesAhead ? "on" : "off");
         const ReaderScope readers({.Readers = 1, .MovesAhead = movesAhead});
-        const RunArchive archive(movesAhead ? "moved-up-on" : "moved-up-off", {Small, Gap, Small, Gap, Small});
+        const RunArchive archive(movesAhead ? "moved-up-on" : "moved-up-off", Pieces);
         const ScratchFolder scratch(movesAhead ? "moved-up-on-trace" : "moved-up-off-trace");
         const std::filesystem::path trace = scratch.Path() / "trace.tsv";
         const size_t sooner = archive.Frames() - 1;
