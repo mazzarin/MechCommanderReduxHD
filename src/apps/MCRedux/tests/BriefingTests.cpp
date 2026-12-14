@@ -2559,7 +2559,7 @@ namespace
     /// own art. With <c>--campaign-next-starts off</c>, the frames a transition's next gesture and the gun up start on
     /// aren't read at the facings a turn comes to (MCHdArt::ReaderSettings::NextStartsAhead), and with
     /// <c>--campaign-moves-ahead off</c>, the player's mechs' aren't read by where their moves take them
-    /// (MCHdArt::ReaderSettings::MovesAhead), to measure them. With <c>--campaign-memory &lt;GB&gt;</c>, the game plans
+    /// (MCHdArt::ReaderSettings::MovesAhead), to measure them (with no pack too). With <c>--campaign-memory &lt;GB&gt;</c>, the game plans
     /// as a machine with that much memory (MCMemoryRoom::SetMachineBytes: a memory tier's, as <c>-hdmemory</c>), and with
     /// <c>--campaign-card &lt;GB&gt;</c> as one drawing on a card of its own with that much (MCMemoryRoom::SetCardBytes,
     /// as <c>-hdcard</c>).
@@ -2567,9 +2567,18 @@ namespace
     void BootWithHdOption()
     {
         const std::optional<std::string_view> pack = MCTest::Option("campaign-hd");
+        const bool movesAhead = MCTest::Option("campaign-moves-ahead") != std::optional<std::string_view>("off");
 
+        // Without a pack, the setting alone: what it changes with no HD art (nothing, as it reads only that).
         if (!pack.has_value())
         {
+            MCTestGame::BootOptions.Started = [movesAhead]
+            {
+                MCHdArt::ReaderSettings settings = MCHdArt::GetReaderSettings();
+                settings.MovesAhead = movesAhead;
+                MCHdArt::SetReaderSettings(settings);
+            };
+
             return;
         }
 
@@ -2578,7 +2587,7 @@ namespace
         REQUIRE(memoryGb >= 0);
         REQUIRE(cardGb >= 0);
 
-        MCTestGame::BootOptions.Started = [folder = MCFileSystem::FromUtf8(*pack), memoryGb, cardGb]
+        MCTestGame::BootOptions.Started = [folder = MCFileSystem::FromUtf8(*pack), memoryGb, cardGb, movesAhead]
         {
             if (memoryGb > 0)
             {
@@ -2594,7 +2603,7 @@ namespace
             MCHdArt::ReaderSettings settings = MCHdArt::GetReaderSettings();
             settings.Hold = true;
             settings.NextStartsAhead = MCTest::Option("campaign-next-starts") != std::optional<std::string_view>("off");
-            settings.MovesAhead = MCTest::Option("campaign-moves-ahead") != std::optional<std::string_view>("off");
+            settings.MovesAhead = movesAhead;
             MCHdArt::SetReaderSettings(settings);
             MCHdArt::SetPackFolder(folder);
         };
