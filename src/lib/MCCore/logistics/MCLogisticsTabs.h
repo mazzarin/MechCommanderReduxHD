@@ -147,8 +147,13 @@ public:
         /// <summary>A store 'Mech's COMBAT EFFECTIVENESS (its fill, a percentage).</summary>
         bool Rated = false;
         int Rating = 0;
-        /// <summary>A store unit's diagram and kit; a part's blueprint (1998's 175x100).</summary>
+        /// <summary>
+        /// A store unit's diagram (a 'Mech's 1998's outline, the user's, 14 Dec: "the outline view on purchasing ...
+        /// just like classic") and kit; a part's blueprint (1998's 175x100).
+        /// </summary>
         std::string Diagram{MCCampaignScreen::NoPicture};
+        /// <summary>A store 'Mech's height line beside its outline (MCClassicParts::HeightSource).</summary>
+        std::string Height{MCCampaignScreen::NoPicture};
         std::vector<MCKitRow> Kit;
         std::string Blueprint{MCCampaignScreen::NoPicture};
         /// <summary>The picked store row's BUY can buy it (points, room, one left).</summary>
@@ -318,6 +323,8 @@ public:
     const std::vector<MCFitRow>& FittedRows() const { return _Fits; }
     const std::string& DealTitle() const { return _DealTitle; }
     bool DealOpen() const { return _DealOpen; }
+    /// <summary>The deal window's picture, as a decorator.</summary>
+    const std::string& DealPicture() const { return _DealPicture; }
     int DealCountShown() const { return _Deal.has_value() ? _Deal->Count : 0; }
     const std::string& DealTotal() const { return _DealTotal; }
     /// <summary>How many times the lists have been filled (the tests: once a change).</summary>

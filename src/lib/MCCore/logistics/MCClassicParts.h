@@ -330,9 +330,18 @@ namespace MCClassicParts
     std::string DiagramSource(const MCLogMech& mech);
 
     /// <summary>
-    /// The source of <paramref name="mech"/>'s height line beside its diagram (<c>lscdsm##</c>: the line its height,
-    /// "11M" at its foot), as release 12's briefing box and 'MECH BAY rows drew it.
+    /// The <c>classic-diagram:</c> source of the diagram of the 'Mech drawn <paramref name="nameIndex"/>, undamaged, as
+    /// release 12's store rows drew it.
     /// </summary>
+    std::string WholeDiagramSource(int32_t nameIndex);
+
+    /// <summary>
+    /// The source of the height line beside the diagram of the 'Mech drawn <paramref name="nameIndex"/> (<c>lscdsm##</c>:
+    /// the line its height, "11M" at its foot), as release 12's briefing box, 'MECH BAY and store rows drew it.
+    /// </summary>
+    std::string HeightSource(int32_t nameIndex);
+
+    /// <summary><see cref="HeightSource(int32_t)"/> of <paramref name="mech"/>.</summary>
     std::string HeightSource(const MCLogMech& mech);
 
     /// <summary>A 'MECH BAY row's button shown pressed (release 12's _PressedButton).</summary>

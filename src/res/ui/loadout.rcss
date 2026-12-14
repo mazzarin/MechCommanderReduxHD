@@ -498,6 +498,8 @@
 .s-well { flex: 0 0 216dp; display: flex; flex-direction: row; padding: var(--pad-card); background-color: var(--c-night); }
 .s-well > * { flex: 0 0 auto; }
 .s-diagram { width: 75dp; height: 100dp; }
+/* A store 'Mech's height line against its outline, 1998's 14 wide (CLASSIC's store row; the user's, 14 Dec). */
+.s-height { width: 14dp; height: 100dp; margin-left: var(--s-2); }
 .s-kit { flex: 1 1 0; margin-left: var(--gap); }
 .kit { display: flex; flex-direction: row; height: 10dp; font-size: var(--font-fine); line-height: var(--h-line); white-space: nowrap; }
 .kit > * { flex: 0 0 auto; }
@@ -524,7 +526,7 @@
 /* Out of reach (none in stock, too dear): the name and its price dim, what it is and carries still read whole (the user,
    1 Dec: "shouldn't some of these font colors be a brighter white like the other tabs?"). */
 .srow.off .s-name, .srow.off .s-deal .st.cost > .value { color: var(--c-dim); }
-.srow.off .s-diagram, .srow.off .s-pic, .srow.off .s-partpic, .srow.off .s-well.blueprint { opacity: 0.45; }
+.srow.off .s-diagram, .srow.off .s-height, .srow.off .s-pic, .srow.off .s-partpic, .srow.off .s-well.blueprint { opacity: 0.45; }
 /* On the picked (teal) row the grey words lighter, the bars darker, as the game's picked card. */
 .srow.picked .s-sub, .srow.picked .s-desc, .srow.picked .mb-value { color: var(--c-text-chosen); }
 .srow.picked .ce-rail, .srow.picked .mb-rail { background-color: var(--c-chosen-deep); }
@@ -610,7 +612,7 @@
     .s-desc { display: none; }
     .s-body > .s-pic { display: none; }
     .srow.warrior .s-descol { display: none; }
-    .s-well { flex-basis: 183dp; }
+    .s-well { flex-basis: 199dp; }   /* 183 and the height line's 16 (14 and 2 apart) */
     .s-well.blueprint { flex-basis: 150dp; }
 }
 
@@ -715,8 +717,8 @@
 
 /* The mech */
 .u-well { flex: 0 0 100dp; }
-.rows > .urow .u-plan, .srow .s-diagram { opacity: 0.5; }   /* the lists' other rows; BRIEFING's foot row is the picked unit */
-.rows > .urow.picked .u-plan, .srow.picked .s-diagram { opacity: 1; }
+.rows > .urow .u-plan, .srow .s-diagram, .srow .s-height { opacity: 0.5; }   /* the lists' other rows; BRIEFING's foot row is the picked unit */
+.rows > .urow.picked .u-plan, .srow.picked .s-diagram, .srow.picked .s-height { opacity: 1; }
 
 /* The repairs: the bars, then the actions at the foot */
 .u-repairs { flex: 0 0 116dp; justify-content: space-between; }

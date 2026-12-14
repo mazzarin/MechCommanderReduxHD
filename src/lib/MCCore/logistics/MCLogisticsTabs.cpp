@@ -84,9 +84,22 @@ namespace
     /// <summary>The buttons in the rows (their classes): the picked store row's BUY, a force row's REFIT ALL and REPAIR ALL.</summary>
     constexpr const char* BuyClass = "buy";
     constexpr const char* RefitClass = "refit";
+    /// <summary>A button greyed: nothing to do (the sheets' <c>.button.dark</c>).</summary>
+    constexpr const char* DarkClass = "dark";
     /// <summary>A unit row's 'Mech's outline and height line, each at its foot against the other (MCUnitRow::Diagram).</summary>
     constexpr std::string_view OutlinePlace = "right bottom";
     constexpr std::string_view HeightPlace = "left bottom";
+
+    /// <summary>
+    /// A unit's picture on PURCHASING and the 'MECH BAY: a 'Mech's 1998's outline in its damage's shades (CLASSIC's), a
+    /// vehicle's own picture.
+    /// </summary>
+    std::string Outline(const MCLogPart& unit)
+    {
+        return unit.PartType == MechPart ? MCClassicParts::DiagramSource(static_cast<const MCLogMech&>(unit))
+                                         : MCRmlArt::UnitSource(unit);
+    }
+
     constexpr const char* RepairClass = "repair";
     /// <summary>What takes a press in a row itself (a slider, a button, a switch): no pick or drag of the row from it.</summary>
     constexpr const char* ButtonClass = "button";
@@ -1254,17 +1267,18 @@ void MCLogisticsTabs::Bind(MCRmlModel& model)
     model.Declare<MCStat>(std::pair{"label", &MCStat::Label}, std::pair{"value", &MCStat::Value});
     model.Declare<MCKitRow>(std::pair{"count", &MCKitRow::Count}, std::pair{"name", &MCKitRow::Name},
                             std::pair{"state", &MCKitRow::State}, std::pair{"range", &MCKitRow::Range});
-    model.List(
-        "store", _Store, std::pair{"picture", &MCGood::Picture}, std::pair{"who", &MCGood::Who},
-        std::pair{"what", &MCGood::What}, std::pair{"letter", &MCGood::Letter},
-        std::pair{"variants", &MCGood::Variants}, std::pair{"price", &MCGood::Price}, std::pair{"note", &MCGood::Note},
-        std::pair{"why", &MCGood::Why}, std::pair{"off", &MCGood::Off}, std::pair{"picked", &MCGood::Picked},
-        std::pair{"part", &MCGood::Part}, std::pair{"long", &MCGood::Long}, std::pair{"warrior", &MCGood::Warrior},
-        std::pair{"health", &MCGood::Health}, std::pair{"skills", &MCGood::Skills}, std::pair{"range", &MCGood::Range},
-        std::pair{"avail", &MCGood::Avail}, std::pair{"stats", &MCGood::Stats},
-        std::pair{"description", &MCGood::Description}, std::pair{"rated", &MCGood::Rated},
-        std::pair{"rating", &MCGood::Rating}, std::pair{"diagram", &MCGood::Diagram}, std::pair{"kit", &MCGood::Kit},
-        std::pair{"blueprint", &MCGood::Blueprint}, std::pair{"canBuy", &MCGood::CanBuy});
+    model.List("store", _Store, std::pair{"picture", &MCGood::Picture}, std::pair{"who", &MCGood::Who},
+               std::pair{"what", &MCGood::What}, std::pair{"letter", &MCGood::Letter},
+               std::pair{"variants", &MCGood::Variants}, std::pair{"price", &MCGood::Price},
+               std::pair{"note", &MCGood::Note}, std::pair{"why", &MCGood::Why}, std::pair{"off", &MCGood::Off},
+               std::pair{"picked", &MCGood::Picked}, std::pair{"part", &MCGood::Part}, std::pair{"long", &MCGood::Long},
+               std::pair{"warrior", &MCGood::Warrior}, std::pair{"health", &MCGood::Health},
+               std::pair{"skills", &MCGood::Skills}, std::pair{"range", &MCGood::Range},
+               std::pair{"avail", &MCGood::Avail}, std::pair{"stats", &MCGood::Stats},
+               std::pair{"description", &MCGood::Description}, std::pair{"rated", &MCGood::Rated},
+               std::pair{"rating", &MCGood::Rating}, std::pair{"diagram", &MCGood::Diagram},
+               std::pair{"height", &MCGood::Height}, std::pair{"kit", &MCGood::Kit},
+               std::pair{"blueprint", &MCGood::Blueprint}, std::pair{"canBuy", &MCGood::CanBuy});
     // The 'MECH BAY's force, a row each (their type declared with BRIEFING's foot row: DeclareUnitRow).
     model.List("rows", _Rows, std::pair{"name", &MCCampaignScreen::MCUnitRow::Name});
     model.Value("invShown", _InvShown);
@@ -1860,7 +1874,9 @@ void MCLogisticsTabs::FillStore()
                 // Round 15 (1998's purchase block): its name with the shown variant's letter, A W J beside it; AVAIL
                 // and COST; its picture, fields, description and COMBAT EFFECTIVENESS; its diagram and kit.
                 const MCPurMechData& data = *shownData;
-                const std::string picture = MCCampaignMenu::Pictured(MCRmlArt::WholeUnitSource(true, data.NameIndex));
+                // 1998's outline, whole, as CLASSIC's store rows draw it: the picture and the well's.
+                const std::string outline = MCClassicParts::WholeDiagramSource(data.NameIndex);
+                const std::string picture = MCCampaignMenu::Pictured(outline);
                 // The letter apart from the chassis, in a place of its own (round 16): A W J beside it stays put.
                 MCCampaignMenu::MCVariantName named = MCCampaignMenu::VariantName(data.Name);
                 add(MCGood{.Picture = picture,
@@ -1879,9 +1895,9 @@ void MCLogisticsTabs::FillStore()
                            .Description = MCBriefingText::Plain(data.Description),
                            .Rated = true,
                            .Rating = RatingPercent(data.BattleRating),
-                           // TODO(round 15): 1998's damage diagram (mechrep's) once a picture source draws it; the
-                           // store's picture stands in.
-                           .Diagram = picture,
+                           .Diagram = MCCampaignMenu::Pictured(outline, OutlinePlace),
+                           .Height =
+                               MCCampaignMenu::Pictured(MCClassicParts::HeightSource(data.NameIndex), HeightPlace),
                            .Kit = data.Inventory != nullptr ? KitOf(*data.Inventory) : std::vector<MCKitRow>(),
                            .CanBuy = MCStore::WhyNotBuy(*purMech) == MCStore::MCRefusal::None},
                     MCThing{.StoreMech = purMech});
@@ -2111,7 +2127,7 @@ void MCLogisticsTabs::FillInvInfo()
         _InvName = std::move(name.Chassis);
         _InvLetter = std::move(name.Letter);
         _InvWhat = TonsAndClass(unit->CurTonnage);
-        _InvPicture = MCCampaignMenu::Pictured(MCRmlArt::UnitSource(*unit));
+        _InvPicture = MCCampaignMenu::Pictured(Outline(*unit));
         _InvPicClass = std::string(UnitPictureClass);
 
         if (unit->PartType == MechPart)
@@ -3656,7 +3672,7 @@ void MCLogisticsTabs::OfferDeal(const MCThing& offered)
                 .Variant = purMech->CurVariant};
         _DealName = data.Name;
         what = TonsAndClass(data.CurTonnage);
-        picture = MCCampaignMenu::Pictured(MCRmlArt::WholeUnitSource(true, data.NameIndex));
+        picture = MCCampaignMenu::Pictured(MCClassicParts::WholeDiagramSource(data.NameIndex));
     }
     else if (const std::shared_ptr<MCPurPilotData> pilot = thing.StorePilot.lock(); pilot != nullptr)
     {
@@ -3766,7 +3782,7 @@ void MCLogisticsTabs::OfferDeal(const MCThing& offered)
                 .Type = mech ? SellMechType : SellVehicleType};
         _DealName = unit->FileName;
         what = TonsAndClass(unit->CurTonnage);
-        picture = MCCampaignMenu::Pictured(MCRmlArt::UnitSource(*unit));
+        picture = MCCampaignMenu::Pictured(Outline(*unit));
     }
     else
     {
@@ -4054,6 +4070,12 @@ void MCLogisticsTabs::FootClick(Rml::Event& event, const std::shared_ptr<MCLogPa
         if (!at->IsClassSet(RefitClass) && !at->IsClassSet(RepairClass))
         {
             continue;
+        }
+
+        // A greyed button nothing (the 'MECH BAY's pick left as it is).
+        if (at->IsClassSet(DarkClass))
+        {
+            return;
         }
 
         // The player's own force 'Mech alone, as the 'MECH BAY's rows (UnitRow's buttons).

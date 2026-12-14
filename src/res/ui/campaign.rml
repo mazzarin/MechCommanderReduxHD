@@ -258,7 +258,7 @@
                                         <div class="s-descol" data-if="g.warrior"><div class="s-desc">{{g.description}}</div></div>
                                         <div class="ce-up" data-if="g.rated"><div class="ce-rail"><div class="ce-fill" data-style-height="g.rating + '%'"></div></div><div class="ce-bolt"></div></div>
                                         <div class="s-well" data-if="!g.part &amp;&amp; !g.warrior">
-                                            <div class="s-diagram" data-style-decorator="g.diagram"></div>
+                                            <div class="s-diagram" data-style-decorator="g.diagram"></div><div class="s-height" data-if="g.height != 'none'" data-style-decorator="g.height"></div>
                                             <div class="s-kit"><div data-for="k, n : g.kit" data-attr-class="n &lt; g.kit.size ? 'kit ' + k.range : 'kit'"><div class="bul"></div><div class="n">{{k.count}}</div><div>{{k.name}}</div></div></div>
                                         </div>
                                         <div class="s-well blueprint" data-if="g.part" data-style-decorator="g.blueprint"></div>

@@ -1064,9 +1064,22 @@ std::string MCClassicParts::DiagramSource(const MCLogMech& mech)
     return std::format("{}{}/{}", MCRmlArt::ClassicDiagramScheme, mech.NameIndex, shades);
 }
 
+std::string MCClassicParts::WholeDiagramSource(int32_t nameIndex)
+{
+    // Every location's structure and armour whole (release 12's RepairShade 1).
+    constexpr char Whole = '1';
+    return std::format("{}{}/{}", MCRmlArt::ClassicDiagramScheme, nameIndex,
+                       std::string(2 * MCRmlArt::ClassicDiagramLocations, Whole));
+}
+
+std::string MCClassicParts::HeightSource(int32_t nameIndex)
+{
+    return std::format("{}lscdsm{:02}", ArtScheme, nameIndex);
+}
+
 std::string MCClassicParts::HeightSource(const MCLogMech& mech)
 {
-    return std::format("{}lscdsm{:02}", ArtScheme, mech.NameIndex);
+    return HeightSource(mech.NameIndex);
 }
 
 void MCClassicParts::PaintRepairRow(MCPainter& painter, const MCLogMech& mech, const MCRepairLook& look,
