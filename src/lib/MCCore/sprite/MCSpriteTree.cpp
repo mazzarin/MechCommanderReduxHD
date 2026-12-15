@@ -774,6 +774,23 @@ auto MCSpriteTree::GetGesture(int32_t gesture, int32_t part, float rotation, int
     return shape;
 }
 
+namespace
+{
+    /// <summary>
+    /// Whether a mech's arms have its body drawn in them, by their boxes standing: such arms (the Centurion's) lie over
+    /// each other, 0.62 of the smaller's area or more at every facing, and arms alone (the Awesome's, Nova Cat's and
+    /// Fire Falcon's) 0.15 at most.
+    /// </summary>
+    auto BodyInArms(const MCFrameBounds& one, const MCFrameBounds& other) -> bool
+    {
+        constexpr float MostOfAnArm = 0.5f;
+        const float across = std::min(one.MinX + one.Width, other.MinX + other.Width) - std::max(one.MinX, other.MinX);
+        const float down = std::min(one.MinY + one.Height, other.MinY + other.Height) - std::max(one.MinY, other.MinY);
+        const float smaller = std::min(one.Width * one.Height, other.Width * other.Height);
+        return across > 0.0f && down > 0.0f && across * down > smaller * MostOfAnArm;
+    }
+}
+
 auto MCSpriteTree::LimpArmShift(int32_t part, float rotation, int32_t frame) -> MCVector2D
 {
     // The tree's parts 2 and 3 are the arms.
@@ -796,18 +813,24 @@ auto MCSpriteTree::LimpArmShift(int32_t part, float rotation, int32_t frame) -> 
         constexpr bool zoomedOut = true;
         const std::optional<MCGesturePacket> ownStand = GesturePacket(MCStopGesture::Stand, part, rotation);
         const std::optional<MCGesturePacket> otherStand = GesturePacket(MCStopGesture::Stand, otherPart, -rotation);
+        const std::optional<MCGesturePacket> besideStand = GesturePacket(MCStopGesture::Stand, otherPart, rotation);
         // Only between arms with art of their own: mirrored art's middles are the other side's.
         const auto load = [&](const std::optional<MCGesturePacket>& where)
         { return where.has_value() && !where->Reverse ? LoadGesturePacket(*where, zoomedOut) : nullptr; };
-        const std::array<std::shared_ptr<MCShape>, 4> shapes = {load(own), load(ownStand), load(other),
-                                                                load(otherStand)};
-
-        if (std::ranges::all_of(shapes, [](const auto& shape) { return shape != nullptr; }))
+        const std::array<std::shared_ptr<MCShape>, 5> shapes = {load(own), load(ownStand), load(other),
+                                                                load(otherStand), load(besideStand)};
+        const auto boxOf = [](const MCShape& shape, int32_t at)
         {
-            const auto middle = [](const MCShape& shape, int32_t at)
+            const std::span<const uint8_t> table = shape.FrameList();
+            return MCShapeFrameBounds(table, MCClampShapeFrame(table, at));
+        };
+
+        if (std::ranges::all_of(shapes, [](const auto& shape) { return shape != nullptr; }) &&
+            !BodyInArms(boxOf(*shapes[1], 0), boxOf(*shapes[4], 0)))
+        {
+            const auto middle = [&](const MCShape& shape, int32_t at)
             {
-                const std::span<const uint8_t> table = shape.FrameList();
-                const MCFrameBounds box = MCShapeFrameBounds(table, MCClampShapeFrame(table, at));
+                const MCFrameBounds box = boxOf(shape, at);
                 return MCVector2D(box.MinX + box.Width * Halfway, box.MinY + box.Height * Halfway);
             };
 

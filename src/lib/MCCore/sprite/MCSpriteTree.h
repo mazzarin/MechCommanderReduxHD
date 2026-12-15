@@ -286,7 +286,8 @@ public:
     /// <paramref name="rotation"/> degrees) from its own place on frame <paramref name="frame"/> of the limp, in the
     /// art's pixels, when the torso is drawn mirrored and the arm isn't: the arm's art is of a body limping on the same
     /// leg from the other side, and the mirrored body leans the other way. It goes where the other arm's art, mirrored
-    /// as the torso is, has gone since standing, by the middles of their boxes. None where either arm has no art.
+    /// as the torso is, has gone since standing, by the middles of their boxes. None where either arm has no art, or
+    /// where the arms have the body drawn in them (the Centurion's), which a move would draw twice.
     /// </summary>
     MCVector2D LimpArmShift(int32_t part, float rotation, int32_t frame);
 

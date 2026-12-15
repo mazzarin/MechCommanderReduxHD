@@ -3541,11 +3541,13 @@ namespace
         bool GunPose;
     };
 
+    constexpr uint32_t CenturionAppearance = 0x0100000F;
+
     /// <summary>All of the game's.</summary>
     constexpr std::array<HalfStrideMech, 9> HalfStrideMechs = {{{"Thor", 0x01000001, true},
                                                                 {"Awesome", 0x01000003, false},
                                                                 {"Hunchback", 0x01000009, true},
-                                                                {"Centurion", 0x0100000F, true},
+                                                                {"Centurion", CenturionAppearance, true},
                                                                 {"Hollander II", 0x010001AA, true},
                                                                 {"Nova Cat", 0x01000394, false},
                                                                 {"Shadow Cat", 0x01000397, false},
@@ -3744,6 +3746,18 @@ TEST_CASE_ISOLATED("game: a mech limping the way its art is mirrored keeps its p
                                    [&](int32_t, const MCVfxElement& element) { depths.push_back(element.Depth); });
                 REQUIRE_EQ(depths.size(), static_cast<size_t>(MechPartCount));
                 CHECK_EQ(std::ranges::count(depths, depths.front()), MechPartCount);
+
+                // Its arms have its body drawn in them: moved, they'd draw it twice.
+                if (kind.Appearance == CenturionAppearance)
+                {
+                    ForEachPartElement(*actor, drawnFrom,
+                                       [&](int32_t, const MCVfxElement& element)
+                                       {
+                                           CHECK_EQ(element.X, static_cast<int32_t>(std::floor(actor->ScreenPos.X)));
+                                           CHECK_EQ(element.Y, static_cast<int32_t>(std::floor(actor->ScreenPos.Y)));
+                                       });
+                }
+
                 const auto pixels = PartPixels(*actor, drawnFrom);
 
                 for (const MCMechPart part : {MCMechPart::Legs, MCMechPart::RightArm, MCMechPart::LeftArm})
