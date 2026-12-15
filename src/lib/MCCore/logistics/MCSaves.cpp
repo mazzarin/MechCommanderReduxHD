@@ -1131,6 +1131,24 @@ auto MCSaves::Unsaved(MCCampaign campaign, int32_t mission, uint32_t points) -> 
     return Game().Named(campaign, mission, points, InPlayCampaign());
 }
 
+auto MCSaves::Unsaved(const MCMissionLaunch& launch, float time) -> MCSave
+{
+    MCSave save;
+    Game().ReadSave(save,
+                    MCSettings{.Campaign = static_cast<MCCampaign>(launch.Planet),
+                               .MissionNumber = launch.Mission,
+                               .ResourcePoints = static_cast<uint32_t>(std::max(launch.Points, 0)),
+                               .AllTech = launch.AllTech,
+                               .InMission = MCInMission{.Scenario = launch.Scenario,
+                                                        .Operation = launch.Operation,
+                                                        .Number = launch.Number,
+                                                        .Title = launch.Title,
+                                                        .Solo = launch.SoloFile,
+                                                        .Time = time}},
+                    InPlayCampaign());
+    return save;
+}
+
 auto MCSaves::ReleaseMission(MCCampaign campaign, std::optional<int32_t> mission) -> MCSave
 {
     // The game's own data, read through a reader of its own while a fan campaign's plays.
@@ -1363,12 +1381,28 @@ std::vector<std::reference_wrapper<const MCSaves::MCSave>> MCSaves::Of(std::opti
     for (const MCSave& save : _Saves)
     {
         // A save that can't be read is every campaign's: it can be deleted wherever it's listed.
-        if (save.Package == package && (!campaign.has_value() || !save.Read || save.Campaign == *campaign))
+        if (save.Package == package && !save.IsSolo() &&
+            (!campaign.has_value() || !save.Read || save.Campaign == *campaign))
         {
             saves.emplace_back(save);
         }
     }
 
+    return saves;
+}
+
+auto MCSaves::OfSolos() const -> std::vector<std::reference_wrapper<const MCSave>>
+{
+    auto solos = _Saves | std::views::filter(&MCSave::IsSolo);
+    return {solos.begin(), solos.end()};
+}
+
+auto MCSaves::OfSolo(std::string_view solo, const std::optional<std::string>& package) const
+    -> std::vector<std::reference_wrapper<const MCSave>>
+{
+    std::vector<std::reference_wrapper<const MCSave>> saves = OfSolos();
+    std::erase_if(saves, [&](const MCSave& save)
+                  { return save.Package != package || Lowered(*save.InMission->Solo) != Lowered(solo); });
     return saves;
 }
 
@@ -1380,12 +1414,13 @@ MCOptionalRef<const MCSaves::MCSave> MCSaves::Latest(std::optional<MCCampaign> c
 MCOptionalRef<const MCSaves::MCSave> MCSaves::Latest(std::optional<MCCampaign> campaign,
                                                      const std::optional<std::string>& package) const
 {
-    const auto found = std::ranges::find_if(_Saves,
-                                            [&](const MCSave& save)
-                                            {
-                                                return save.Read && !save.Removed && save.Package == package &&
-                                                       (!campaign.has_value() || save.Campaign == *campaign);
-                                            });
+    const auto found =
+        std::ranges::find_if(_Saves,
+                             [&](const MCSave& save)
+                             {
+                                 return save.Read && !save.Removed && save.Package == package &&
+                                        (!campaign.has_value() || (save.Campaign == *campaign && !save.IsSolo()));
+                             });
     return found != _Saves.end() ? MCOptionalRef<const MCSave>(*found) : std::nullopt;
 }
 
@@ -1687,6 +1722,27 @@ std::string MCSaves::BattleTimeText(float seconds)
     return std::format("{}:{:02}", whole / SecondsPerMinute, whole % SecondsPerMinute);
 }
 
+std::string MCSaves::BattleName(const MCMissionLaunch& launch, float time)
+{
+    std::string at = BattleTimeText(time);
+    std::ranges::replace(at, ':', '.');
+    const std::string number = launch.SoloFile.has_value() ? std::string() : std::format("M{} ", launch.Number);
+    // A mission's name is its briefing's, which no file system was asked about.
+    std::string title;
+    std::ranges::copy_if(launch.Title, std::back_inserter(title),
+                         [](char letter) { return CanName(std::string_view(&letter, 1)) || letter == ' '; });
+    const size_t room = MostNameLength - number.size() - at.size() - 1;
+
+    if (title.size() > room)
+    {
+        // At a word's end, or inside a first word longer than the box.
+        const size_t space = title.rfind(' ', room);
+        title.resize(space != std::string::npos && space > 0 ? space : room);
+    }
+
+    return std::format("{}{}{}{}", number, title, title.empty() ? "" : " ", at);
+}
+
 std::string_view MCSaves::MasterFileOf(MCCampaign campaign)
 {
     return MasterFiles[static_cast<size_t>(campaign)];
@@ -1835,10 +1891,7 @@ MCSavedGameLoad MCSaves::LoadSavedGameAhead(std::string_view name, bool campaign
                  const int32_t ahead = MCLogistics::RefusalAhead(name, !campaign, settings, refused);
 
                  // Port-only (SPEC-campaigns.md): the campaign's, in play by now (its data changed to before the load).
-                 if (ahead == MCLogistics::MissionGone && MCFanCampaign::InPlay().has_value())
-                 {
-                     *why = std::format(MissionGoneFormat, MCFanCampaign::InPlay()->Title);
-                 }
+                 *why = RefusalText(ahead);
 
                  if (ahead == 0)
                  {
@@ -1859,6 +1912,13 @@ MCSavedGameLoad MCSaves::LoadSavedGameAhead(std::string_view name, bool campaign
              MCTelemetry::LoadRefused(refused);
          }});
     return load;
+}
+
+std::string MCSaves::RefusalText(int32_t ahead)
+{
+    return ahead == MCLogistics::MissionGone && MCFanCampaign::InPlay().has_value()
+               ? std::format(MissionGoneFormat, MCFanCampaign::InPlay()->Title)
+               : std::string();
 }
 
 int32_t MCSaves::RefusalAhead(std::string_view name, bool solo, std::span<const uint8_t> image)

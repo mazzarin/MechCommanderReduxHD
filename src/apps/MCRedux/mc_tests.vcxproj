@@ -740,6 +740,7 @@
     <ClCompile Include="tests\RemoveTests.cpp" />
     <ClCompile Include="tests\ResultsMenuTests.cpp" />
     <ClCompile Include="tests\RoomEndTests.cpp" />
+    <ClCompile Include="tests\SavedPlay.cpp" />
     <ClCompile Include="tests\SavesTests.cpp" />
     <ClCompile Include="tests\ScenarioTests.cpp" />
     <ClCompile Include="tests\ScreenChangeTests.cpp" />
@@ -829,6 +830,7 @@
     <ClInclude Include="tests\MCTestShapes.h" />
     <ClInclude Include="tests\MCTwoGames.h" />
     <ClInclude Include="tests\RemadeScreens.h" />
+    <ClInclude Include="tests\SavedPlay.h" />
     <ClInclude Include="tests\ScreenInput.h" />
     <ClInclude Include="tests\TestGame.h" />
   </ItemGroup>

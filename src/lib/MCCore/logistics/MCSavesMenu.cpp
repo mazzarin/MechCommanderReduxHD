@@ -8,13 +8,20 @@
 #include "logistics/MCUnitLimits.h"
 #include "main/MCFanCampaign.h"
 #include "main/MCLogistics.h"
+#include "main/MCMissionGlobals.h"
+#include "mission/MCMission.h"
+#include "save/MCMissionLaunch.h"
 #include "save/MCMissionSave.h"
+#include "save/MCMissionSaveFile.h"
+#include "save/MCQuickSave.h"
 #include "sound/MCSoundSystem.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlFlow.h"
 #include "ui/MCRmlKit.h"
 #include "ui/MCRmlLayer.h"
+#include "ui/MCRmlMenus.h"
 #include "ui/MCRmlModel.h"
+#include "ui/MCRmlSystem.h"
 
 #include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/ElementDocument.h>
@@ -38,9 +45,14 @@ namespace
     constexpr std::string_view FromMainMenu = "Main menu";
     constexpr std::string_view FromCampaigns = "Campaigns";
     constexpr std::string_view BetweenMissions = "Between missions";
+    /// <summary>Over a battle: the pause it was opened from.</summary>
+    constexpr std::string_view Paused = "Paused";
     /// <summary>The list's place with no saves to show: none at all (LOAD GAME), none of the campaign played (SAVE GAME).</summary>
     constexpr std::string_view NoSavesText = "No saves yet.";
     constexpr std::string_view NoCampaignSavesText = "No saves in this campaign yet.";
+    constexpr std::string_view NoSoloSavesText = "No saves in this mission yet.";
+    /// <summary>A single mission's save's campaign, under its name.</summary>
+    constexpr std::string_view SoloText = "Solo mission";
     /// <summary>A removed fan campaign's save's facts: "Exodus was removed.".</summary>
     constexpr std::string_view RemovedFormat = "{} was removed.";
     /// <summary>The window's buttons: a question's CANCEL, and its answer (a message's OK).</summary>
@@ -53,6 +65,10 @@ namespace
 
     /// <summary>The dot between an operation's number and name.</summary>
     constexpr std::string_view OperationDot = " · ";
+
+    /// <summary>The document's looks: over the menus' painting, or over the battle.</summary>
+    constexpr std::array<const char*, 2> MenusClasses = {"stone", "painting"};
+    constexpr const char* BattleClass = "over-battle";
 
     MCGuiHandle<MCSavesScreen>& TheScreen()
     {
@@ -360,7 +376,7 @@ void MCSavesDialog::OnDestroy()
 
 // MCSavesScreen
 
-MCSavesScreen::MCSavesScreen()
+MCSavesScreen::MCSavesScreen(MCPlace place) : _Place(place)
 {
     SetDocument(ScreenDocument);
 }
@@ -414,8 +430,18 @@ void MCSavesScreen::MakeModels(Rml::Context& context)
                 });
 }
 
-void MCSavesScreen::OnLoaded(Rml::ElementDocument& /*document*/)
+void MCSavesScreen::OnLoaded(Rml::ElementDocument& document)
 {
+    if (InBattle())
+    {
+        for (const char* menus : MenusClasses)
+        {
+            document.SetClass(menus, false);
+        }
+
+        document.SetClass(BattleClass, true);
+    }
+
     OnClick("back",
             [this]
             {
@@ -468,6 +494,7 @@ void MCSavesScreen::SetUp(MCMode mode, std::optional<MCSaves::MCCampaign> campai
     _Name = _Saving ? MCSaves::FreeName().value_or(std::string()) : std::string();
     _Picked = -1;
     _Chosen = -1;
+    _Solos = false;
 
     if (_Saving)
     {
@@ -481,7 +508,7 @@ void MCSavesScreen::SetUp(MCMode mode, std::optional<MCSaves::MCCampaign> campai
     const auto chosen = [this](MCSaves::MCCampaign slot, const std::optional<std::string>& of)
     {
         return std::ranges::find_if(_Choices, [&](const MCChoice& choice)
-                                    { return choice.Campaign == slot && choice.Package == of; });
+                                    { return !choice.Solos && choice.Campaign == slot && choice.Package == of; });
     };
 
     auto found = campaign.has_value() ? chosen(*campaign, package) : _Choices.end();
@@ -492,7 +519,8 @@ void MCSavesScreen::SetUp(MCMode mode, std::optional<MCSaves::MCCampaign> campai
 
         if (const auto newest = std::ranges::find_if(saves, &MCSaves::MCSave::Read); newest != saves.end())
         {
-            found = chosen(newest->Campaign, newest->Package);
+            found = newest->IsSolo() ? std::ranges::find_if(_Choices, &MCChoice::Solos)
+                                     : chosen(newest->Campaign, newest->Package);
         }
     }
 
@@ -507,11 +535,76 @@ void MCSavesScreen::SetUp(MCMode mode, std::optional<MCSaves::MCCampaign> campai
     if (found != _Choices.end())
     {
         _Chosen = static_cast<int>(found - _Choices.begin());
-        _Campaign = found->Campaign;
-        _Package = found->Package;
+        ShowChoice(*found);
     }
 
     Fill(std::nullopt, std::nullopt);
+}
+
+void MCSavesScreen::ShowChoice(const MCChoice& choice)
+{
+    _Solos = choice.Solos;
+    _Campaign = choice.Campaign;
+    _Package = choice.Package;
+}
+
+bool MCSavesScreen::Shows(const MCChoice& choice) const
+{
+    return choice.Solos == _Solos && (_Solos || (choice.Campaign == _Campaign && choice.Package == _Package));
+}
+
+void MCSavesScreen::SetUpInBattle(MCMode mode)
+{
+    EnsureRegistryVersion();
+    // A quick save under way is in the list too.
+    MCQuickSave::Finish();
+    MCSaves::Game().Look();
+    _Mode = mode;
+    _Saving = mode == MCMode::Save;
+    _Eyebrow = Paused;
+    _Title = _Saving ? "Save game" : "Load game";
+    _Does = _Saving ? "Save" : "Load";
+    _Picked = -1;
+    _Chosen = -1;
+    _Choices.clear();
+
+    if (const MCOptionalRef<const MCMissionLaunch> launch = Mission()->Launch(); launch.has_value())
+    {
+        _Campaign = static_cast<MCSaves::MCCampaign>(launch->get().Planet);
+        _Package = launch->get().Package;
+        _SoloMission = launch->get().SoloFile;
+        _Solos = _SoloMission.has_value();
+        _Name = _Saving ? MCSaves::BattleName(*launch, ScenarioTime) : std::string();
+    }
+
+    Fill(std::nullopt, std::nullopt);
+}
+
+std::vector<std::reference_wrapper<const MCSaves::MCSave>> MCSavesScreen::SavesShown() const
+{
+    const MCSaves& saves = MCSaves::Game();
+
+    if (_Solos)
+    {
+        return _SoloMission.has_value() ? saves.OfSolo(*_SoloMission, _Package) : saves.OfSolos();
+    }
+
+    // Port-only (SPEC-campaigns.md): the campaign's own (its package's); none with no campaign to show.
+    return _Campaign.has_value() ? saves.Of(_Campaign, _Package)
+                                 : std::vector<std::reference_wrapper<const MCSaves::MCSave>>();
+}
+
+std::optional<MCSaves::MCSave> MCSavesScreen::ThisSave() const
+{
+    if (InBattle())
+    {
+        const MCOptionalRef<const MCMissionLaunch> launch = Mission()->Launch();
+        return launch.has_value() ? std::optional(MCSaves::Unsaved(*launch, ScenarioTime)) : std::nullopt;
+    }
+
+    return GlobalLog() != nullptr ? std::optional(MCSaves::Unsaved(PlayedCampaign(), GlobalLog()->CurrentMission,
+                                                                   static_cast<uint32_t>(std::max(ResourcePoints, 0))))
+                                  : std::nullopt;
 }
 
 void MCSavesScreen::ReadChoices()
@@ -538,9 +631,12 @@ void MCSavesScreen::ListChoices()
     const std::vector<MCSaves::MCSave>& saves = MCSaves::Game().All();
     const auto readOf = [&saves](const MCChoice& choice)
     {
-        return std::ranges::any_of(
-            saves, [&](const MCSaves::MCSave& save)
-            { return save.Read && save.Campaign == choice.Campaign && save.Package == choice.Package; });
+        return std::ranges::any_of(saves,
+                                   [&](const MCSaves::MCSave& save)
+                                   {
+                                       return save.Read && !save.IsSolo() && save.Campaign == choice.Campaign &&
+                                              save.Package == choice.Package;
+                                   });
     };
 
     // A save that can't be read is every campaign's of its data (MCSaves::Of): listed under its data's first campaign
@@ -549,8 +645,8 @@ void MCSavesScreen::ListChoices()
     {
         return std::ranges::any_of(saves, [&](const MCSaves::MCSave& save)
                                    { return !save.Read && save.Package == package; }) &&
-               std::ranges::none_of(saves,
-                                    [&](const MCSaves::MCSave& save) { return save.Read && save.Package == package; });
+               std::ranges::none_of(saves, [&](const MCSaves::MCSave& save)
+                                    { return save.Read && !save.IsSolo() && save.Package == package; });
     };
 
     for (size_t index = 0; index < _Listed.size(); index++)
@@ -576,12 +672,18 @@ void MCSavesScreen::ListChoices()
                 _Choices, [&](const MCChoice& choice)
                 { return choice.Package == save.Package && (!read || choice.Campaign == campaign); });
 
-            if (save.Read == read && !listed && !chosen)
+            if (save.Read == read && !save.IsSolo() && !listed && !chosen)
             {
                 _Choices.push_back(
                     MCChoice{.Campaign = campaign, .Package = save.Package, .Name = NameOf(campaign, save.Package)});
             }
         }
+    }
+
+    // Port-only (SPEC-mission-save.md): last, the single missions, every package's together.
+    if (std::ranges::any_of(saves, &MCSaves::MCSave::IsSolo))
+    {
+        _Choices.push_back(MCChoice{.Name = std::string(MCSavesMenu::SolosText), .Solos = true});
     }
 }
 
@@ -605,8 +707,7 @@ void MCSavesScreen::Choose(int choice)
     }
 
     _Chosen = choice;
-    _Campaign = _Choices[static_cast<size_t>(choice)].Campaign;
-    _Package = _Choices[static_cast<size_t>(choice)].Package;
+    ShowChoice(_Choices[static_cast<size_t>(choice)]);
     Fill(std::nullopt, std::nullopt);
 
     // Its saves from the top, its newest picked.
@@ -693,10 +794,7 @@ std::optional<std::string> MCSavesScreen::PickedPackage() const
 
 void MCSavesScreen::Fill(std::optional<std::string> keep, const std::optional<std::string>& keepPackage)
 {
-    // Port-only (SPEC-campaigns.md): the campaign's own (its package's); none with no campaign to show.
-    std::vector<std::reference_wrapper<const MCSaves::MCSave>> saves =
-        _Campaign.has_value() ? MCSaves::Game().Of(_Campaign, _Package)
-                              : std::vector<std::reference_wrapper<const MCSaves::MCSave>>();
+    std::vector<std::reference_wrapper<const MCSaves::MCSave>> saves = SavesShown();
 
     // SAVE GAME: the player's own first (what a name writes over), then the game's, each newest first.
     if (_Saving)
@@ -776,12 +874,11 @@ void MCSavesScreen::ShowPick()
             shown = save->get();
         }
     }
-    else if (_Saving && GlobalLog() != nullptr)
+    else if (_Saving)
     {
         // Nothing picked on SAVE GAME: the save SAVE makes.
-        shown = MCSaves::Unsaved(PlayedCampaign(), GlobalLog()->CurrentMission,
-                                 static_cast<uint32_t>(std::max(ResourcePoints, 0)));
-        _PickEyebrow = "This save";
+        shown = ThisSave();
+        _PickEyebrow = shown.has_value() ? "This save" : "";
     }
 
     _PickShown = shown.has_value();
@@ -810,9 +907,12 @@ void MCSavesScreen::ShowPick()
 
     const bool read = shown.has_value() && shown->Read;
     _PickHeading = !shown.has_value() ? std::string() : read ? shown->MissionName : shown->Name;
-    _PickCampaign = read ? NameOf(shown->Campaign, shownPackage) : std::string();
-    _PickOperation = read ? std::format("{}{}{}", shown->Operation, OperationDot, shown->OperationName) : std::string();
-    _PickMission = read ? std::to_string(shown->Mission) : std::string();
+    // Port-only (SPEC-mission-save.md): a single mission's has no campaign, and no place in one.
+    const bool placed = read && !shown->IsSolo();
+    _PickCampaign = placed ? NameOf(shown->Campaign, shownPackage) : read ? std::string(SoloText) : std::string();
+    _PickOperation =
+        placed ? std::format("{}{}{}", shown->Operation, OperationDot, shown->OperationName) : std::string();
+    _PickMission = placed ? std::to_string(shown->Mission) : std::string();
     _PickSaved = read ? SavedText(*shown) : std::string();
     _PickPoints = read ? MCSaves::PointsText(shown->ResourcePoints) : std::string();
     _PickDate = !shown.has_value()     ? std::string()
@@ -826,10 +926,12 @@ void MCSavesScreen::ShowPick()
 
 void MCSavesScreen::SetControls()
 {
-    // LOAD GAME counts every campaign's saves (its campaigns at its left), SAVE GAME the campaign played's.
-    const size_t count = _Saving ? _Rows.size() : MCSaves::Game().All().size();
+    // LOAD GAME counts every campaign's saves (its campaigns at its left), SAVE GAME and a battle's the campaign
+    // played's.
+    const bool onlyPlayed = _Saving || InBattle();
+    const size_t count = onlyPlayed ? _Rows.size() : MCSaves::Game().All().size();
     _Count = count == 0 ? std::string("No saves") : count == 1 ? std::string("1 save") : std::format("{} saves", count);
-    _Empty = _Saving ? NoCampaignSavesText : NoSavesText;
+    _Empty = !onlyPlayed ? NoSavesText : _Solos ? NoSoloSavesText : NoCampaignSavesText;
     _CanDelete = _Picked >= 0;
     _CanMain = _Saving || (_Picked >= 0 && _PickRemoved.empty());
 
@@ -906,7 +1008,7 @@ void MCSavesScreen::PressMain()
 
     if (name.empty())
     {
-        name = MCSaves::FreeName().value_or(std::string());
+        name = UnusedName();
     }
 
     // Port-only (Redux HD): the disk asked at the press, not just the list: a save listed by a name differing past
@@ -985,7 +1087,7 @@ void MCSavesScreen::PressDelete()
 
             // LOAD GAME: a campaign left with no save goes from its list, the one after it shown (the one before, for
             // the last), its newest picked.
-            if (!_Saving && Gone())
+            if (!_Saving && !InBattle() && Gone())
             {
                 return;
             }
@@ -996,7 +1098,7 @@ void MCSavesScreen::PressDelete()
             // SAVE GAME: NAME follows the new pick, as a picked row's does (the first free name with none left).
             if (_Saving)
             {
-                _Name = PickedSave().value_or(MCSaves::FreeName().value_or(std::string()));
+                _Name = PickedSave().value_or(UnusedName());
                 Changed();
             }
         },
@@ -1006,11 +1108,8 @@ void MCSavesScreen::PressDelete()
 bool MCSavesScreen::Gone()
 {
     const int was = _Chosen;
-    const std::optional<MCSaves::MCCampaign> campaign = _Campaign;
-    const std::optional<std::string> package = _Package;
     ListChoices();
-    const auto still = std::ranges::find_if(_Choices, [&](const MCChoice& choice)
-                                            { return choice.Campaign == campaign && choice.Package == package; });
+    const auto still = std::ranges::find_if(_Choices, [this](const MCChoice& choice) { return Shows(choice); });
 
     if (still != _Choices.end())
     {
@@ -1019,6 +1118,7 @@ bool MCSavesScreen::Gone()
     }
 
     _Chosen = -1;
+    _Solos = false;
     _Campaign.reset();
     _Package.reset();
 
@@ -1077,18 +1177,81 @@ bool MCSavesScreen::OnKey(int key, int /*modifiers*/)
     return false;
 }
 
-void MCSavesScreen::Say(MCSavesDialog::MCSay say)
+std::string MCSavesScreen::UnusedName() const
+{
+    const MCOptionalRef<const MCMissionLaunch> launch = InBattle() ? Mission()->Launch() : std::nullopt;
+    return launch.has_value() ? MCSaves::BattleName(*launch, ScenarioTime)
+                              : MCSaves::FreeName().value_or(std::string());
+}
+
+MCSavesDialog& MCSavesScreen::TheDialog()
 {
     if (!_Dialog)
     {
         _Dialog = Layer().CreateChild<MCSavesDialog>([](MCSavesDialog&) {});
     }
 
-    _Dialog->Ask(std::move(say));
+    return *_Dialog;
+}
+
+void MCSavesScreen::ReadFilesAhead()
+{
+    if (const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running(); menus.has_value())
+    {
+        menus->get().Files().ReadAhead(ScreenDocument);
+        menus->get().Files().ReadAhead(DialogDocument);
+    }
+}
+
+void MCSavesScreen::CloseOver()
+{
+    if (const std::shared_ptr<MCSavesDialog> dialog = _Dialog.Lock(); dialog != nullptr)
+    {
+        dialog->Hide();
+    }
+}
+
+void MCSavesScreen::ReadDialogAhead()
+{
+    for (const MCScreenChange::MCPiece& piece : TheDialog().Prepare())
+    {
+        piece.Run();
+    }
+}
+
+void MCSavesScreen::Say(MCSavesDialog::MCSay say)
+{
+    TheDialog().Ask(std::move(say));
+}
+
+void MCSavesScreen::LeaveAndLoad(const std::string& name, const std::optional<std::string>& package)
+{
+    const MCOptionalRef<const MCSaves::MCSave> save = MCSaves::Game().Find(name, package);
+
+    if (!save.has_value())
+    {
+        return;
+    }
+
+    Say(MCSavesDialog::MCSay{
+        .Question = std::string(MCSavesMenu::LeaveQuestion),
+        .First = WhatText(save->get()),
+        .Second = WhenSentence(save->get()),
+        .Answer = "Load",
+        .Asks = true,
+        .Answered = [name, package, inMission = save->get().InMission.has_value()]
+        { inMission ? MCMissionSave::Play(name, package) : MCMissionSave::LeaveForCampaign(name, package); },
+    });
 }
 
 void MCSavesScreen::Load(const std::string& name, const std::optional<std::string>& package)
 {
+    if (InBattle())
+    {
+        LeaveAndLoad(name, package);
+        return;
+    }
+
     // Port-only (Redux HD; SPEC-mission-save.md): one made in a battle goes straight to it.
     if (MCSaves::Game().MadeInMission(name, package))
     {
@@ -1133,6 +1296,21 @@ void MCSavesScreen::Load(const std::string& name, const std::optional<std::strin
 
 void MCSavesScreen::Save(const std::string& name)
 {
+    // Port-only (SPEC-mission-save.md): the battle's, its music playing on.
+    if (InBattle())
+    {
+        if (const std::optional<MCSaves::MCWritten> refused =
+                MCSaves::Game().BeginWriteMission(name, MCMissionSave::Take(), MCSaves::MCThen::Look);
+            refused.has_value())
+        {
+            ShowWritten(name, *refused);
+            return;
+        }
+
+        _Writing = name;
+        return;
+    }
+
     SoundSystem()->StopDigitalMusic();
 
     // Port-only (Redux HD): the campaign packed now, the disk's work (the flushes, the rename, the folder looked at
@@ -1154,6 +1332,19 @@ void MCSavesScreen::OnFrame()
 
     if (!_Writing.has_value())
     {
+        // Over a battle: the look its opening began taken in, the pick kept.
+        if (InBattle() && Shown())
+        {
+            MCSaves::Game().Update();
+
+            if (MCSaves::Game().Revision() != _Revision)
+            {
+                // LOAD GAME's newest is the newest there is now, unless another was picked.
+                const bool keeps = _Saving || _Picked > 0;
+                Fill(keeps ? PickedSave() : std::nullopt, keeps ? PickedPackage() : std::nullopt);
+            }
+        }
+
         return;
     }
 
@@ -1171,14 +1362,17 @@ bool MCSavesScreen::OnRawKey(const SDL_KeyboardEvent& /*key*/)
 
 void MCSavesScreen::ShowWritten(const std::string& name, MCSaves::MCWritten written)
 {
-    SoundSystem()->PlayDigitalMusic(LogisticsMusic, true);
+    if (!InBattle())
+    {
+        SoundSystem()->PlayDigitalMusic(LogisticsMusic, true);
+    }
 
     if (written == MCSaves::MCWritten::Saved)
     {
         Fill(name, MCFanCampaign::InPlayId());
         Say(MCSavesDialog::MCSay{.Question = std::string(MCSavesMenu::SavedText),
                                  .Answer = "OK",
-                                 .Answered = BackToCampaign,
+                                 .Answered = InBattle() ? Back : std::function<void()>(BackToCampaign),
                                  .ClosesAfter = MCSavesMenu::SavedSeconds});
         return;
     }

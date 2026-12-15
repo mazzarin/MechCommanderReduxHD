@@ -6,6 +6,7 @@
 #include "MCTestGuest.h"
 #include "MCTestArchive.h"
 #include "RemadeScreens.h"
+#include "SavedPlay.h"
 #include "lib/MCPacketFile.h"
 #include "ai/MCTacticalOrder.h"
 #include "ScreenInput.h"
@@ -80,6 +81,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <fstream>
 #include <thread>
 
 // The menus, the briefing screen and the mission/logistics bridge (P3-log-3): the registry version, the starting
@@ -2407,6 +2409,29 @@ namespace
             std::chrono::duration<double>(1.0 / static_cast<double>(hz)));
         auto next = std::chrono::steady_clock::now();
 
+        const auto orders = [hz](int32_t frame)
+        {
+            if (frame % (ProgressSeconds * hz) == 0)
+            {
+                SendAtNearest();
+            }
+        };
+
+        // With --campaign-saves <seconds> (SPEC-mission-save.md, "Every mission"), saves on the way, each then loaded and
+        // played that long again, the last to the end.
+        std::optional<MCSavedPlay::MCMoments> saves;
+
+        if (MCTest::Option("campaign-saves").has_value())
+        {
+            saves.emplace(
+                [orders, hz](int32_t frame)
+                {
+                    orders(frame);
+                    MCTestGame::RunFrame(1.0f / static_cast<float>(hz));
+                },
+                seconds * hz, NumberOption("campaign-saves", 0) * hz);
+        }
+
         for (int32_t frame = 0; frame < seconds * hz; ++frame)
         {
             if (Scenario() == nullptr || Mission()->State != MCMissionState::Scenario)
@@ -2416,10 +2441,7 @@ namespace
                 return false;
             }
 
-            if (frame % (ProgressSeconds * hz) == 0)
-            {
-                SendAtNearest();
-            }
+            orders(frame);
 
             if (hzOption.has_value())
             {
@@ -2428,6 +2450,11 @@ namespace
             }
 
             MCTestGame::RunFrame(1.0f / static_cast<float>(hz));
+
+            if (saves.has_value())
+            {
+                saves->Played(frame);
+            }
 
             if (frame + 1 == hz)
             {
@@ -2443,6 +2470,12 @@ namespace
         }
 
         PrintGpuFill(label, "at play's end");
+
+        if (saves.has_value())
+        {
+            CHECK(saves->Replay(label));
+        }
+
         return true;
     }
 
@@ -2914,6 +2947,10 @@ namespace
 /// of 1/n s each and given 1/n s of the clock, as a display of that rate shows them (a player's at 240); without, the
 /// tool's frames of 1/15 s, each as soon as the last (a mech's next frames a frame's time after it asks for them). With
 /// <c>--campaign-framelog &lt;file&gt;</c> and <c>--campaign-trace &lt;file&gt;</c>, the run's frame log and HD trace.
+/// With <c>--campaign-saves &lt;n&gt;</c> (SPEC-mission-save.md), each mission is saved at its start, the first contact,
+/// each objective and halfway, and each save loaded as a player loads it and played n seconds again, the same, the last
+/// to the end, from where the walk goes on; and with <c>--campaign-books &lt;folder&gt;</c> the campaign at each
+/// briefing is written there, so a walk with saves and one without can be compared.
 /// </summary>
 TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn from its briefings, each ended won")
 {
@@ -2984,6 +3021,14 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
 
         PrintStore(label);
         PrintRoster(label, bay);
+
+        // With --campaign-books <folder>, the campaign as each briefing has it, to compare two walks by.
+        if (const std::optional<std::string_view> books = MCTest::Option("campaign-books"); books.has_value())
+        {
+            std::ofstream(MCFileSystem::FromUtf8(*books) / std::format("{:02}.txt", index))
+                << MCSavedPlay::CampaignText();
+        }
+
         size_t deployed = MCRemadeTest::CrewAndDeploy(label);
 
         if (deployed == 0)

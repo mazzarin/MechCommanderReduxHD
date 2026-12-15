@@ -1,0 +1,92 @@
+#pragma once
+
+// Port-only (the workspace's SPEC-mission-save.md, "Tests"): what the tests of saving in a mission share: the clock kept
+// in step, the campaign as text, a save loaded as a player loads it, and a mission played with saves taken on the way,
+// each then loaded and played again.
+
+#include "BattleState.h"
+
+#include <SDL3/SDL_scancode.h>
+#include <filesystem>
+#include <functional>
+
+namespace MCSavedPlay
+{
+    /// <summary>
+    /// How far into its millisecond the clock is. The script timers count whole ones, so two runs whose frames fall
+    /// differently within them part by one.
+    /// </summary>
+    uint64_t ClockPhase();
+    /// <summary>The clock moved within its millisecond, to <paramref name="phase"/>.</summary>
+    void MoveClockTo(uint64_t phase);
+
+    /// <summary>The live battle as text, a part of its state each (MCTestGame::PartListing).</summary>
+    using MCListings = std::array<std::string, MCTestGame::StatePartCount>;
+    MCListings Listings();
+
+    /// <summary>The lines two texts differ in, a few of them, each with the section it is in.</summary>
+    void ShowDifferences(std::string_view name, const std::string& before, const std::string& after);
+    void ShowDifferences(const MCListings& before, const MCListings& after);
+
+    /// <summary>The campaign as a save made now holds it, but the clocks of the time the player took.</summary>
+    std::string CampaignText();
+
+    /// <summary>Frames until <paramref name="done"/>; whether it came.</summary>
+    bool WaitFor(const std::function<bool()>& done);
+
+    /// <summary>A key pressed and let go as a player does, between two frames.</summary>
+    void Press(SDL_Scancode key);
+
+    /// <summary>The real path of the save <paramref name="name"/> of the campaign being played.</summary>
+    std::filesystem::path PathOf(std::string_view name);
+
+    /// <summary>The save <paramref name="name"/> of the campaign being played loaded as LOAD GAME loads it, its battle in and paused.</summary>
+    void LoadAsAPlayer(const std::string& name);
+
+    /// <summary>The pause menu's RESUME, from the keys.</summary>
+    void Resume();
+
+    /// <summary>
+    /// One play of a mission with saves taken as it goes: at its start, at the first contact, as each objective changes
+    /// and halfway. Each is then loaded as a player loads it and the same frames played again: each frame's state is the
+    /// one it had the first time.
+    /// </summary>
+    class MCMoments
+    {
+    public:
+        /// <summary>
+        /// <paramref name="frame"/> gives a frame's orders, by its number and the battle alone, and runs it; each save is
+        /// played <paramref name="after"/> frames on, the last to the end of the play; <paramref name="frames"/> is the
+        /// play's length.
+        /// </summary>
+        MCMoments(std::function<void(int32_t)> frame, int32_t frames, int32_t after);
+
+        /// <summary>Frame <paramref name="frame"/> has run: its state kept, and a save taken where there's cause.</summary>
+        void Played(int32_t frame);
+
+        /// <summary>Every save loaded and played on, a line each; the battle left at the end of the play. Whether all went the same.</summary>
+        bool Replay(std::string_view label);
+
+    private:
+        struct MCMoment
+        {
+            int32_t Frame = 0;
+            std::string Cause;
+            std::string Name;
+            uint64_t ClockPhase = 0;
+            MCListings Listed;
+        };
+
+        void Save(int32_t frame, std::string cause);
+        /// <summary>Why the battle is saved now; empty for no cause.</summary>
+        std::string CauseNow(int32_t frame);
+
+        std::function<void(int32_t)> _Frame;
+        int32_t _Frames = 0;
+        int32_t _After = 0;
+        bool _Met = false;
+        std::vector<int32_t> _Objectives;
+        std::vector<MCTestGame::MCPartHashes> _States;
+        std::vector<MCMoment> _Moments;
+    };
+}

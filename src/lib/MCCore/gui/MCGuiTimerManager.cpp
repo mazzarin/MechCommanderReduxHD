@@ -199,11 +199,46 @@ auto MCGuiTimerManager::UnlockTimers() -> void
     }
 }
 
-auto MCGuiTimerManager::RunTimers() -> void
+auto MCGuiTimerManager::HoldScripts() -> void
+{
+    _LastRun = MCPort::Milliseconds();
+    _ScriptsHeld = true;
+}
+
+auto MCGuiTimerManager::LetScriptsGo() -> void
+{
+    if (std::exchange(_ScriptsHeld, false))
+    {
+        PutScriptsOff();
+    }
+}
+
+auto MCGuiTimerManager::PutScriptsOff() -> void
 {
     const uint32_t now = MCPort::Milliseconds();
     const uint32_t sinceLast = now - std::exchange(_LastRun, now);
-    const bool scriptsWait = GamePaused;
+
+    for (const std::shared_ptr<MCGuiTimer>& timer : _Timers)
+    {
+        if (timer->EventType == MCScriptTimerEvent)
+        {
+            timer->LastTime += sinceLast;
+        }
+    }
+}
+
+auto MCGuiTimerManager::RunTimers() -> void
+{
+    const bool scriptsWait = GamePaused || _ScriptsHeld;
+
+    // Put off by as long as the pause has lasted since the last frame, not due meanwhile.
+    if (scriptsWait)
+    {
+        PutScriptsOff();
+    }
+
+    const uint32_t now = MCPort::Milliseconds();
+    _LastRun = now;
     int32_t count = NumTimers();
 
     // The index runs on past a timer removed by its own handler, so the timer after it waits for the next frame.
@@ -211,10 +246,8 @@ auto MCGuiTimerManager::RunTimers() -> void
     {
         const std::shared_ptr<MCGuiTimer> timer = GetTimer(i);
 
-        // Put off by as long as the pause has lasted since the last frame, not due meanwhile.
         if (scriptsWait && timer->EventType == MCScriptTimerEvent)
         {
-            timer->LastTime += sinceLast;
             continue;
         }
 

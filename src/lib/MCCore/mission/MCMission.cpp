@@ -1448,6 +1448,7 @@ auto MCMission::EnterSaved(std::string_view battle, const std::expected<MCSaveKe
     EnterScenario();
     std::expected<void, std::string> restored =
         keys.has_value() ? MCBattleSave::ReadView(battle, *keys) : std::unexpected(keys.error());
+    GuiSystem().TimerManager->LetScriptsGo();
 
     if (!restored.has_value())
     {

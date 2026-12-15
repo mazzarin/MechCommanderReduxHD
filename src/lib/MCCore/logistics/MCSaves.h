@@ -22,6 +22,7 @@ namespace MCMissionLogisticsBridge
 #include <SDL3/SDL_time.h>
 
 class MCFitIniFile;
+struct MCMissionLaunch;
 struct MCMissionSaveFile;
 
 /// <summary>
@@ -57,6 +58,11 @@ public:
     /// <see cref="LoadSavedGameAhead"/> refuses it. Nothing changes.
     /// </summary>
     static int32_t RefusalAhead(std::string_view name, bool solo, std::span<const uint8_t> image);
+    /// <summary>
+    /// What the player is told of a save refused as <paramref name="ahead"/> (<see cref="RefusalAhead"/>), its campaign's
+    /// data in play: a fan campaign's whose installed version no longer has its mission; else empty (it couldn't be loaded).
+    /// </summary>
+    static std::string RefusalText(int32_t ahead);
 
     /// <summary>
     /// Port-only (the same): save <paramref name="name"/>'s file, whole, as <paramref name="package"/>'s campaign keeps
@@ -163,6 +169,8 @@ public:
 
         /// <summary>Port-only (the same): whether it's its campaign's (or single mission's) quick slot.</summary>
         bool IsQuick() const;
+        /// <summary>Port-only (the same): whether it was made in a single mission's battle: no campaign's, listed apart.</summary>
+        bool IsSolo() const { return InMission.has_value() && InMission->Solo.has_value(); }
     };
 
     /// <summary>Port-only (the same): whether save <paramref name="name"/> of <paramref name="package"/>'s campaign was made in a battle.</summary>
@@ -364,6 +372,14 @@ public:
                                                          const std::optional<std::string>& package) const;
 
     /// <summary>
+    /// Port-only (SPEC-mission-save.md): the saves made in single missions' battles, newest first, of every package; or
+    /// those of mission <paramref name="solo"/> (its file's name) of <paramref name="package"/>'s.
+    /// </summary>
+    std::vector<std::reference_wrapper<const MCSave>> OfSolos() const;
+    std::vector<std::reference_wrapper<const MCSave>> OfSolo(std::string_view solo,
+                                                             const std::optional<std::string>& package) const;
+
+    /// <summary>
     /// The newest save that can be read, of <paramref name="campaign"/> or any, of the data in play or of
     /// <paramref name="package"/>'s; none without one.
     /// </summary>
@@ -454,12 +470,24 @@ public:
 
     /// <summary>The first default name with no save (the game's "savegame%03i", from 0, as today); none past 999.</summary>
     static std::optional<std::string> FreeName();
+    /// <summary>
+    /// Port-only (SPEC-mission-save.md): the name SAVE GAME's box starts with in a battle: the mission's number and name,
+    /// cut at a word to fit the box, and its time ("M3 The Ambush 12.40": no file's name takes a colon).
+    /// </summary>
+    static std::string BattleName(const MCMissionLaunch& launch, float time);
+    /// <summary>The longest name a save's box takes (ui/saves.rml's maxlength).</summary>
+    static constexpr size_t MostNameLength = 31;
 
     /// <summary>
     /// The save the campaign would make now (SAVE GAME's "This save"): <paramref name="campaign"/>'s scenario
     /// <paramref name="mission"/> (the logistics' CurrentMission) with <paramref name="points"/> RP, named, unwritten.
     /// </summary>
     static MCSave Unsaved(MCCampaign campaign, int32_t mission, uint32_t points);
+    /// <summary>
+    /// Port-only (SPEC-mission-save.md): the save the battle <paramref name="launch"/> began would make
+    /// <paramref name="time"/> seconds in, unwritten.
+    /// </summary>
+    static MCSave Unsaved(const MCMissionLaunch& launch, float time);
 
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): a co-op campaign's mission as HOST GAME and LOAD

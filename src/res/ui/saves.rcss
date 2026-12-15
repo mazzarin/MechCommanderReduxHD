@@ -5,7 +5,14 @@
 /* The main menu's painting placed whole over the stone (until it's in, the stone alone). */
 .painting { decorator: image(art/main_menu.png cover center center); }
 
+/* Over a battle (SPEC-mission-save.md), as the pause is: the battlefield under a light veil. */
+body.over-battle { background-color: transparent; }
+#veil { display: none; }
+body.over-battle #veil { display: block; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background-color: var(--c-veil-light); }
+
 #frame { padding-top: 90dp /* place */; }
+/* Over a battle, at the window's middle, as the pause and Preferences. */
+body.over-battle #frame { padding-top: var(--s-16); padding-bottom: 34dp /* place */; justify-content: center; }
 #load { height: 346dp; display: flex; flex-direction: column; }
 #load > * { flex: 0 0 auto; }
 #load > .grow { flex: 1 1 0; }
@@ -54,6 +61,8 @@
 #foot { padding-top: var(--s-8); border-top: var(--line) var(--c-rule); }
 #foot .name-label { line-height: var(--h-button); }
 #foot .field { width: 128dp; }
+/* A battle's name whole ("M3 Destroy enemy convoy 112.40"). */
+body.over-battle #foot .field { width: 200dp; }
 
 /* A window's own hint line over the screen's, in the well, so the screen's keys don't show through it. */
 .window-body #hintbar { background-color: var(--c-well); }

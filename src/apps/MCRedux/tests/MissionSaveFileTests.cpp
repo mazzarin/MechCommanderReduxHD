@@ -7,11 +7,15 @@
 #include "MCTest.h"
 #include "MCTwoGames.h"
 #include "RemadeScreens.h"
+#include "SavedPlay.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "gui/MCGuiGlobals.h"
+#include "gui/MCGuiSystem.h"
+#include "gui/MCGuiTimerManager.h"
 #include "gui/MCScreenChange.h"
 #include "iface/MCBattleNotice.h"
+#include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCMissionLogisticsBridge.h"
@@ -35,6 +39,8 @@
 
 namespace
 {
+    using namespace MCSavedPlay;
+
     constexpr uint32_t Won = 5;
     constexpr uint32_t Lost = 2;
     /// <summary>The battle saved after this many turns, and played this many more.</summary>
@@ -118,31 +124,6 @@ namespace
         REQUIRE(GlobalLog() != nullptr);
     }
 
-    /// <summary>The campaign as a save made now holds it, but the clocks of the time the player took.</summary>
-    std::string CampaignNow()
-    {
-        constexpr std::array<std::string_view, 2> Clocks = {"LastScenarioTime", "LastLogisticsTime"};
-        const std::expected<MCMissionLogisticsBridge::MCSaveParts, int32_t> parts =
-            MCMissionLogisticsBridge::PackSaveGame("compared");
-        REQUIRE(parts.has_value());
-        std::string whole;
-
-        for (const std::vector<uint8_t>& packet : parts->Packets)
-        {
-            std::istringstream lines(std::string(packet.begin(), packet.end()));
-
-            for (std::string line; std::getline(lines, line);)
-            {
-                if (std::ranges::none_of(Clocks, [&line](std::string_view clock) { return line.contains(clock); }))
-                {
-                    whole += line + '\n';
-                }
-            }
-        }
-
-        return whole;
-    }
-
     /// <summary>The first lines two texts part on.</summary>
     void ShowFirstDifference(std::string_view what, const std::string& wanted, const std::string& got)
     {
@@ -192,7 +173,7 @@ namespace
         ShowFirstDifference("the battle", wantedTurns, turns);
         CHECK(turns == wantedTurns);
         EndAndLeave(result);
-        const std::string campaign = CampaignNow();
+        const std::string campaign = CampaignText();
         const std::string wantedCampaign = TextOf(folder / CampaignFile);
         ShowFirstDifference("the campaign", wantedCampaign, campaign);
         CHECK(campaign == wantedCampaign);
@@ -227,7 +208,7 @@ namespace
         Put(folder.Path() / SaveFile, *saved);
         Put(folder.Path() / TurnsFile, Play(SavedAfter, PlayedOn));
         EndAndLeave(result);
-        Put(folder.Path() / CampaignFile, CampaignNow());
+        Put(folder.Path() / CampaignFile, CampaignText());
         const MCTest::PeerResult second =
             MCTest::StartPeer(MCTest::CurrentTestName(),
                               {{std::string(FolderOption), MCFileSystem::ToUtf8(folder.Path())},
@@ -307,27 +288,6 @@ TEST_CASE("mission save: a file damaged in any byte, or cut short, never reads a
 
 namespace
 {
-    /// <summary>The longest a write, a load or a notice takes, in frames.</summary>
-    constexpr int32_t MostWait = 600;
-
-    /// <summary>Frames until <paramref name="done"/>; whether it came.</summary>
-    bool WaitFor(const std::function<bool()>& done)
-    {
-        for (int32_t frame = 0; frame < MostWait && !done(); ++frame)
-        {
-            MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
-        }
-
-        return done();
-    }
-
-    /// <summary>A key pressed and let go as a player does, between two frames.</summary>
-    void Press(SDL_Scancode key)
-    {
-        MCScreenInput::SendKeyEvent(key, true);
-        MCScreenInput::SendKeyEvent(key, false);
-    }
-
     std::string NoticeWords()
     {
         const std::shared_ptr<MCBattleNotice> notice = MCBattleNotice::Made();
@@ -342,14 +302,6 @@ namespace
         REQUIRE(Mission()->State == MCMissionState::Scenario);
         CHECK(MCPauseScreen::Shows());
         CHECK(GamePaused);
-    }
-
-    /// <summary>RESUME, from the keys.</summary>
-    void Resume()
-    {
-        Press(SDL_SCANCODE_ESCAPE);
-        CHECK(!MCPauseScreen::Shows());
-        CHECK(!GamePaused);
     }
 
     /// <summary>The original campaign's quick slot, in the saves' folder the game uses now.</summary>
@@ -645,4 +597,259 @@ TEST_CASE_ISOLATED("game: LOAD GAME and CONTINUE load a battle's save, and a dam
         MCMenuScreens::LeaveCampaign();
         FinishChange();
     }
+}
+
+/// <summary>
+/// The saves of two missions loaded one after the other, again and again, one of them left paused for a minute: each
+/// battle is its own every time, with nothing left in it of the one before.
+/// </summary>
+TEST_CASE_ISOLATED("game: saves of two missions loaded in turn, and one left paused a minute, each go on the same")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t Before = 120;
+    constexpr int32_t After = 120;
+    constexpr int32_t PausedFrames = 60 * 15;
+    const std::array<std::string, 2> names = {"First", "Second"};
+    std::array<std::string, 2> turns;
+    std::array<uint64_t, 2> phases{};
+    std::array<MCListings, 2> listed;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    REQUIRE(MCTestGame::StartCampaignMission());
+
+    const auto saveAndPlay = [&](size_t which)
+    {
+        // A timer of the mission's script runs, as most missions have: the loading screen's time isn't its. The second
+        // mission sets the same one itself, and both run on.
+        constexpr int32_t TimerMs = 60'000;
+        GuiSystem().AddTimer(GuiSystem().weak_from_this(), MCBusyBattle::ScriptTimer, TimerMs, MCScriptTimerEvent, 0,
+                             false);
+        static_cast<void>(Play(0, Before));
+        REQUIRE(MCMissionSave::Take().Write(PathOf(names[which])));
+        phases[which] = ClockPhase();
+        listed[which] = Listings();
+        turns[which] = Play(Before, After);
+    };
+
+    saveAndPlay(0);
+    EndAndLeave(Won);
+    FinishChange();
+    REQUIRE(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+    REQUIRE_EQ(GlobalLog()->CurrentMission, 1);
+    REQUIRE(MCRemadeTest::CrewAndDeploy("the second mission") > 0);
+    MCTestGame::ParkCursor();
+    Mission()->RequestScenario(Mission()->Scenarios[1]);
+    REQUIRE(MCTestGame::CampaignScenarioStarts());
+    saveAndPlay(1);
+    CHECK(turns[0] != turns[1]);
+    MCSaves::Game().Look();
+
+    struct MCTry
+    {
+        size_t Which = 0;
+        bool WaitsPaused = false;
+        bool Plays = true;
+    };
+
+    // The last two with nothing played between: loaded over a battle that never ran.
+    constexpr std::array<MCTry, 6> Tries = {MCTry{.Which = 0},
+                                            {.Which = 1, .WaitsPaused = true},
+                                            {.Which = 1},
+                                            {.Which = 0, .WaitsPaused = true},
+                                            {.Which = 1, .Plays = false},
+                                            {.Which = 0}};
+
+    for (const MCTry& attempt : Tries)
+    {
+        LoadAsAPlayer(names[attempt.Which]);
+
+        if (!attempt.Plays)
+        {
+            continue;
+        }
+
+        const MCTestGame::MCPartHashes loaded = MCTestGame::PartHashes();
+
+        for (int32_t frame = 0; attempt.WaitsPaused && frame < PausedFrames; ++frame)
+        {
+            MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+        }
+
+        CHECK(MCTestGame::PartHashes() == loaded);
+        Resume();
+        MoveClockTo(phases[attempt.Which]);
+        ShowDifferences(listed[attempt.Which], Listings());
+        const std::string again = Play(Before, After);
+        MCTest::Scope scope(std::format("{}{}", names[attempt.Which], attempt.WaitsPaused ? ", paused a minute" : ""));
+        ShowFirstDifference(names[attempt.Which], turns[attempt.Which], again);
+        CHECK(again == turns[attempt.Which]);
+    }
+}
+
+/// <summary>
+/// The pause menu's SAVE and LOAD: SAVE GAME's panel over the battle with the battle's name typed, written and back to
+/// the pause; LOAD the campaign's saves, asking before it leaves the mission, into a battle's save or a briefing's.
+/// </summary>
+TEST_CASE_ISOLATED("game: the pause menu's SAVE writes the battle by name and its LOAD asks, then goes to any save")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using MCRemadeTest::OnTop;
+    constexpr auto Battle = MCRemadeTest::MCLayer::Mission;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Original);
+    FinishChange();
+    REQUIRE(MCSaves::Game().Write("At the briefing") == MCSaves::MCWritten::Saved);
+    const int32_t briefingPoints = ResourcePoints;
+    REQUIRE(MCTestGame::StartCampaignMission());
+    static_cast<void>(Play(0, SavedAfter));
+    const std::string battleName = MCSaves::BattleName(Mission()->Launch()->get(), ScenarioTime);
+    REQUIRE(MCSaves::CanName(battleName));
+    CHECK(battleName.starts_with("M1 "));
+    CHECK(battleName.size() <= MCSaves::MostNameLength);
+
+    const auto shot = [](const std::string& name)
+    {
+        MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+        MCScreenInput::SaveWindowShot(name);
+    };
+
+    const auto openFromPause = [](const char* button) -> std::shared_ptr<MCSavesScreen>
+    {
+        if (!MCPauseScreen::Shows())
+        {
+            Press(SDL_SCANCODE_ESCAPE);
+        }
+
+        const std::shared_ptr<MCPauseScreen> pause = OnTop<MCPauseScreen>(Battle);
+        REQUIRE(pause != nullptr);
+        REQUIRE(MCRemadeTest::Visible(*pause, button));
+        REQUIRE(MCRemadeTest::Press(*pause, button));
+        REQUIRE(WaitFor([] { return !MCSaves::Game().Looking(); }));
+        MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+        std::shared_ptr<MCSavesScreen> saves = OnTop<MCSavesScreen>(Battle);
+        REQUIRE(saves != nullptr);
+        CHECK(MCPauseScreen::Shows());
+        CHECK(GamePaused);
+        return saves;
+    };
+
+    const auto dialog = []
+    {
+        std::shared_ptr<MCSavesDialog> shown = OnTop<MCSavesDialog>(Battle);
+        REQUIRE(shown != nullptr);
+        return shown;
+    };
+
+    const auto written = [&dialog](const MCSavesScreen& saves)
+    {
+        REQUIRE(WaitFor([&saves] { return !saves.Writing(); }));
+        CHECK_EQ(dialog()->Saying().Question, std::string(MCSavesMenu::SavedText));
+        dialog()->Answer();
+        // The pause again, the battle still waiting.
+        REQUIRE(OnTop<MCPauseScreen>(Battle) != nullptr);
+        CHECK(GamePaused);
+    };
+
+    // SAVE: the battle's name typed, "This save" its page.
+    const MCTestGame::MCPartHashes battle = MCTestGame::PartHashes();
+    const uint32_t savedTurn = Turn;
+    {
+        Press(SDL_SCANCODE_ESCAPE);
+        shot("pause_with_save");
+        const std::shared_ptr<MCSavesScreen> save = openFromPause("save");
+        CHECK_EQ(save->Name(), battleName);
+        CHECK_EQ(save->Picked(), -1);
+        CHECK_EQ(MCRemadeTest::Words(*save, "pick-heading"), Mission()->Launch()->get().Title);
+        shot("save_in_battle");
+        save->PressMain();
+        written(*save);
+        CHECK(std::filesystem::exists(PathOf(battleName)));
+    }
+
+    // Picked, it's written over, asked first.
+    {
+        const std::shared_ptr<MCSavesScreen> save = openFromPause("save");
+        const auto row = std::ranges::find(save->Saves(), battleName);
+        REQUIRE(row != save->Saves().end());
+        save->Pick(static_cast<int>(row - save->Saves().begin()));
+        save->PressMain();
+        CHECK_EQ(dialog()->Saying().Question, std::string(MCSavesMenu::OverwriteQuestion));
+        shot("overwrite_in_battle");
+        dialog()->Answer();
+        written(*save);
+    }
+
+    // BACK, and Escape: the pause.
+    for (const bool key : {false, true})
+    {
+        const std::shared_ptr<MCSavesScreen> load = openFromPause("load");
+
+        if (key)
+        {
+            Press(SDL_SCANCODE_ESCAPE);
+        }
+        else
+        {
+            REQUIRE(MCRemadeTest::Press(*load, "back"));
+        }
+
+        CHECK(OnTop<MCPauseScreen>(Battle) != nullptr);
+    }
+
+    CHECK(MCTestGame::PartHashes() == battle);
+    Resume();
+    static_cast<void>(Play(SavedAfter, 30));
+
+    // LOAD: the newest picked; asked, CANCEL keeps the battle, LOAD goes to the save's, paused.
+    const auto loadNamed = [&](const std::string& name)
+    {
+        const std::shared_ptr<MCSavesScreen> load = openFromPause("load");
+        CHECK(load->Choices().empty());
+        const auto row = std::ranges::find(load->Saves(), name);
+        REQUIRE(row != load->Saves().end());
+        load->Pick(static_cast<int>(row - load->Saves().begin()));
+        shot("load_in_battle");
+        load->PressMain();
+        CHECK_EQ(dialog()->Saying().Question, std::string(MCSavesMenu::LeaveQuestion));
+        shot("leave_this_mission");
+    };
+
+    loadNamed(battleName);
+    REQUIRE(MCRemadeTest::Press(*dialog(), "cancel"));
+    CHECK(!MCScreenChange::Running());
+    CHECK(Turn > savedTurn);
+    Press(SDL_SCANCODE_ESCAPE);
+    loadNamed(battleName);
+    dialog()->Answer();
+    ComesInPaused();
+    CHECK_EQ(Turn, savedTurn);
+    CHECK(MCTestGame::PartHashes() == battle);
+    Resume();
+    static_cast<void>(Play(SavedAfter, 15));
+
+    // A save made at a briefing: there, its campaign as it was.
+    loadNamed("At the briefing");
+    dialog()->Answer();
+    FinishChange();
+    CHECK(Scenario() == nullptr);
+    REQUIRE(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+    CHECK_EQ(GlobalLog()->CurrentMission, 0);
+    CHECK_EQ(ResourcePoints, briefingPoints);
+    CHECK(!GamePaused);
+
+    // And from there a mission starts and ends as ever.
+    REQUIRE(MCTestGame::StartCampaignMission());
+    static_cast<void>(Play(0, 15));
+    EndAndLeave(Won);
+    FinishChange();
+    CHECK_EQ(GlobalLog()->CurrentMission, 1);
 }

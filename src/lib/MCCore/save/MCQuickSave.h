@@ -15,6 +15,9 @@ namespace MCQuickSave
     /// <summary>QUICK LOAD: the slot's battle in place of this one, paused; with nothing in it, the player is told.</summary>
     void Load();
 
+    /// <summary>A save being written waited for, and said.</summary>
+    void Finish();
+
     /// <summary>Each frame: a save written said on the battlefield ("Saved."), or why it wasn't.</summary>
     void Tend();
 

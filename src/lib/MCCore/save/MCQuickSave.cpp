@@ -83,6 +83,15 @@ auto MCQuickSave::Tend() -> void
     }
 }
 
+auto MCQuickSave::Finish() -> void
+{
+    while (Writing)
+    {
+        MCSaves::Game().TakeLook();
+        Tend();
+    }
+}
+
 auto MCQuickSave::Load() -> void
 {
     const std::string slot = Slot();
@@ -93,11 +102,7 @@ auto MCQuickSave::Load() -> void
     }
 
     // One being written is the one to load.
-    while (Writing)
-    {
-        MCSaves::Game().TakeLook();
-        Tend();
-    }
+    Finish();
 
     if (!MCSaves::Game().WrittenOver(slot).Exists)
     {

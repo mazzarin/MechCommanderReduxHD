@@ -238,12 +238,12 @@ auto MCSaveFields::Timers(MCSaveArchive& a) -> void
             return;
         }
 
-        const auto number = static_cast<int16_t>(id);
-        GuiSystem().AddTimer(GuiSystem().weak_from_this(), number, interval, event, 0, event == MCObjectiveTimerEvent);
-
-        if (const std::shared_ptr<MCGuiTimer> set = timers.GetTimer(GuiSystem(), number))
-        {
-            set->LastTime = static_cast<uint32_t>(began) + clock(event);
-        }
+        // (The last in the manager's order, not the one by its number: a script that sets a timer again has both run.)
+        GuiSystem().AddTimer(GuiSystem().weak_from_this(), static_cast<int16_t>(id), interval, event, 0,
+                             event == MCObjectiveTimerEvent);
+        timers.GetTimer(timers.NumTimers() - 1)->LastTime = static_cast<uint32_t>(began) + clock(event);
     }
+
+    // Until the battle opens (MCMission::EnterSaved): the loading screen's time isn't theirs.
+    timers.HoldScripts();
 }

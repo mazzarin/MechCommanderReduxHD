@@ -383,6 +383,9 @@
     <ClCompile Include="tests\RoomEndTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\SavedPlay.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\SavesTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -626,6 +629,9 @@
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\RemadeScreens.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\SavedPlay.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\ScreenInput.h">

@@ -81,6 +81,14 @@ public:
     /// </summary>
     void RunTimers();
 
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-mission-save.md): from now its script's timers stand still, as in a
+    /// pause, until let go: a saved battle's, from where its load puts them back until the battle opens, the loading
+    /// screen's time not theirs.
+    /// </summary>
+    void HoldScripts();
+    void LetScriptsGo();
+
     /// <summary>The frame callback that runs the timers.</summary>
     std::shared_ptr<MCGuiCallback> RunTimersCallback = std::make_shared<MCGuiCallback>();
 
@@ -104,6 +112,8 @@ private:
     void UnlockTimers();
     /// <summary>Whether removing <paramref name="timer"/> is put off now.</summary>
     bool PutOff(const MCGuiTimer& timer) const { return _Locked && &timer != _LockedExcept.lock().get(); }
+    /// <summary>The script's timers put off by the time since the timers last ran, which is now.</summary>
+    void PutScriptsOff();
     /// <summary>Removes timer number <paramref name="index"/> now; the last one takes the frame callback away.</summary>
     void Erase(size_t index);
     /// <summary>Removes the timers of the object <paramref name="target"/> refers to (id -1: all of them).</summary>
@@ -112,6 +122,7 @@ private:
     std::vector<std::shared_ptr<MCGuiTimer>> _Timers;
     /// <summary>When the timers last ran (ms), or the first of them was added since.</summary>
     uint32_t _LastRun = 0;
+    bool _ScriptsHeld = false;
     std::vector<TimerToWhack> _TimersToWhack;
     bool _Locked = false;
     /// <summary>The timer whose event is being handled while locked.</summary>

@@ -2,6 +2,7 @@
 
 #include "logistics/MCPrefsScreen.h"
 #include "logistics/MCQuestionWindow.h"
+#include "logistics/MCSavesMenu.h"
 #include "logistics/MCSettingsScreen.h"
 
 /// <summary>
@@ -10,7 +11,8 @@
 /// it, ABORT MISSION; multiplayer MENU, the battle playing on, LEAVE MATCH (asking "Exit multiplayer?" first); a co-op
 /// mission's host, once every game has loaded it, PAUSED for everyone, ABORT MISSION asking whether to end it for
 /// everyone (mission/MCCoopMission.h). RESUME
-/// and Escape go back to the battle; ALL PREFERENCES opens Preferences over the battlefield, which comes back to it.
+/// and Escape go back to the battle; ALL PREFERENCES opens Preferences over the battlefield, which comes back to it;
+/// single player's SAVE and LOAD, the saves' screen the same way (Redux HD; SPEC-mission-save.md).
 /// Beside them the settings players change mid-battle (the settings model's quick rows), each taking effect as it
 /// moves and kept (PREFS.CFG) as the pause closes.
 /// </summary>
@@ -79,6 +81,15 @@ private:
     void ReadPreferencesAhead();
     /// <summary>Preferences on the mission's layer, hidden, its CANCEL and ACCEPT back to this pause.</summary>
     MCGuiHandle<MCPrefsScreen> MakePreferences();
+    /// <summary>Port-only (Redux HD; SPEC-mission-save.md): SAVE and LOAD: the saves' screen over the battle, the pause hidden.</summary>
+    void OpenSaves(MCSavesScreen::MCMode mode);
+    /// <summary>The saves' screen's BACK, and a battle saved: the pause again.</summary>
+    void SavesClosed();
+    void ReadSavesAhead();
+    /// <summary>The saves' screen on the mission's layer, hidden, its BACK to this pause.</summary>
+    MCGuiHandle<MCSavesScreen> MakeSaves();
+    /// <summary>SAVE and LOAD shown where a battle is saved (single player), SAVE off while it can't be.</summary>
+    void SetSaves();
     /// <summary>ABORT MISSION (1998's Enter while paused), or LEAVE MATCH once asked.</summary>
     void LeaveMission();
     /// <summary>The changes kept, once.</summary>
@@ -105,5 +116,6 @@ private:
     /// <summary>Port-only (Redux HD): opened by a co-op mission's host who may pause it (MCCoopMission::CanPause): it pauses every game.</summary>
     bool _CoopPause = false;
     MCGuiHandle<MCPrefsScreen> _Prefs;
+    MCGuiHandle<MCSavesScreen> _Saves;
     MCGuiHandle<MCQuestionWindow> _Question;
 };

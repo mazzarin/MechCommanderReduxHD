@@ -57,6 +57,8 @@ namespace MCMissionSave
         MCRefusal Refusal = MCRefusal::Unreadable;
         /// <summary>The cause, for the log.</summary>
         std::string Why;
+        /// <summary>What the player is told, where there's more to say than that it couldn't be loaded.</summary>
+        std::string Says = {};
     };
 
     /// <summary>This build's version and commit, for the saves it makes (the program's own, told as it starts).</summary>
@@ -114,4 +116,10 @@ namespace MCMissionSave
     /// loaded changes nothing and says why; one whose battle is gone offers START MISSION, its mission's briefing.
     /// </summary>
     void Play(std::string_view name, const std::optional<std::string>& package);
+
+    /// <summary>
+    /// A battle's LOAD of a campaign's save, one made between missions: the battle left, its campaign at the briefing it
+    /// opens on; one that isn't to be loaded changes nothing and says why.
+    /// </summary>
+    void LeaveForCampaign(std::string_view name, const std::optional<std::string>& package);
 }

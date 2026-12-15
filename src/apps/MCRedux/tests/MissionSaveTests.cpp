@@ -2,10 +2,10 @@
 #include "BattleState.h"
 #include "BusyBattle.h"
 #include "MCTest.h"
+#include "SavedPlay.h"
 #include "TestGame.h"
 #include "camera/MCCamera.h"
 #include "camera/MCCameraList.h"
-#include "fakes/MCManualClock.h"
 #include "main/MCGameContext.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCMission.h"
@@ -31,55 +31,14 @@
 namespace
 {
     using namespace MCBusyBattle;
+    using MCSavedPlay::ClockPhase;
+    using MCSavedPlay::Listings;
+    using MCSavedPlay::MCListings;
+    using MCSavedPlay::MoveClockTo;
+    using MCSavedPlay::ShowDifferences;
 
     /// <summary>Each turn's state after a save, a hash a part.</summary>
     using MCPlayed = std::vector<MCTestGame::MCPartHashes>;
-
-    constexpr size_t MostShownLines = 12;
-
-    /// <summary>The lines two texts differ in, a few of them, each with the section it is in.</summary>
-    void ShowDifferences(std::string_view name, const std::string& before, const std::string& after)
-    {
-        std::istringstream first(before);
-        std::istringstream second(after);
-        std::string a;
-        std::string b;
-        std::string section;
-        size_t shown = 0;
-
-        while (shown < MostShownLines)
-        {
-            const bool hasA = static_cast<bool>(std::getline(first, a));
-            const bool hasB = static_cast<bool>(std::getline(second, b));
-
-            if (!hasA && !hasB)
-            {
-                break;
-            }
-
-            if (hasA && a.starts_with('['))
-            {
-                section = a;
-            }
-
-            if (!hasA || !hasB || a != b)
-            {
-                std::cout << std::format("  {} {}: {} | {}\n", name, section, hasA ? a.substr(0, 160) : "(end)",
-                                         hasB ? b.substr(0, 160) : "(end)");
-                shown++;
-            }
-        }
-    }
-
-    using MCListings = std::array<std::string, MCTestGame::StatePartCount>;
-
-    void ShowDifferences(const MCListings& before, const MCListings& after)
-    {
-        for (size_t part = 0; part < before.size(); part++)
-        {
-            ShowDifferences(MCTestGame::StatePartNames[part], before[part], after[part]);
-        }
-    }
 
     void ShowParts(std::string_view when, const MCTestGame::MCPartHashes& wanted, const MCTestGame::MCPartHashes& got)
     {
@@ -92,40 +51,7 @@ namespace
         }
     }
 
-    constexpr uint64_t Millisecond = 1'000'000;
-
-    MCManualClock& TestClock()
-    {
-        return dynamic_cast<MCManualClock&>(MCGameContext::Current().Clock());
-    }
-
-    /// <summary>
-    /// How far into its millisecond the clock is. The script timers count whole ones, so two runs whose frames fall
-    /// differently within them part by one.
-    /// </summary>
-    uint64_t ClockPhase()
-    {
-        return TestClock().Nanoseconds() % Millisecond;
-    }
-
-    /// <summary>The clock moved within its millisecond, to <paramref name="phase"/>.</summary>
-    void MoveClockTo(uint64_t phase)
-    {
-        // (A move back wraps the count round, as the clock's sum then does.)
-        TestClock().Advance(phase - ClockPhase());
-    }
-
-    MCListings Listings()
-    {
-        MCListings listings;
-
-        for (size_t part = 0; part < listings.size(); part++)
-        {
-            listings[part] = MCTestGame::PartListing(static_cast<MCTestGame::MCStatePart>(part));
-        }
-
-        return listings;
-    }
+    constexpr int32_t TurnsASecond = 15;
 
     /// <summary>The battle a check plays, the same each time.</summary>
     struct MCPlay
@@ -373,6 +299,95 @@ namespace
         return {.Segment = segment, .Orders = SendInto, .Looks = looks};
     }
 
+    /// <summary>
+    /// A battle played in frames of other lengths than a turn's: each of its turns' orders given in the frame that
+    /// reaches that turn's time, so the fight is the same one however fast it's drawn. A frame's length and orders come
+    /// from its number alone, so one replayed after a load is the one played before.
+    /// </summary>
+    struct MCPace
+    {
+        /// <summary>Each frame's length in seconds, and how many turns have come due by its start.</summary>
+        std::vector<float> Seconds;
+        std::vector<int32_t> Due;
+
+        /// <summary><paramref name="turns"/> turns in frames of <paramref name="length"/>'s milliseconds each.</summary>
+        MCPace(int32_t turns, const std::function<double(int32_t)>& length)
+        {
+            constexpr double TurnMs = 1000.0 / TurnsASecond;
+            // A frame that ends on a turn's time to within this reaches it, whatever the sum's rounding.
+            constexpr double Near = 1e-6;
+
+            for (double at = 0.0; Due.empty() || Due.back() <= turns;)
+            {
+                const double ms = length(static_cast<int32_t>(Seconds.size()));
+                Seconds.push_back(static_cast<float>(ms / 1000.0));
+                Due.push_back(static_cast<int32_t>(std::floor(at / TurnMs + Near)) + 1);
+                at += ms;
+            }
+        }
+
+        /// <summary>The frame that gives turn <paramref name="turn"/>'s orders.</summary>
+        int32_t FrameOf(int32_t turn) const
+        {
+            return static_cast<int32_t>(std::ranges::upper_bound(Due, turn) - Due.begin());
+        }
+
+        MCPlay Of(const MCPlay& play) const
+        {
+            const auto orders = [this, play](int32_t frame)
+            {
+                const auto at = static_cast<size_t>(frame);
+
+                for (int32_t turn = frame == 0 ? 0 : Due[at - 1]; turn < Due[at]; turn++)
+                {
+                    play.Orders(turn);
+                }
+            };
+
+            return {.Segment = play.Segment,
+                    .Orders = orders,
+                    .Looks = [this, play](int32_t frame) { return play.Looks(Due[static_cast<size_t>(frame)] - 1); },
+                    .Seconds = [this](int32_t frame) { return Seconds[static_cast<size_t>(frame)]; }};
+        }
+    };
+
+    /// <summary>A frame's milliseconds at <paramref name="rate"/> a second.</summary>
+    std::function<double(int32_t)> Steady(int32_t rate)
+    {
+        return [ms = 1000.0 / rate](int32_t) { return ms; };
+    }
+
+    /// <summary>
+    /// A frame's milliseconds on a machine that can't keep one rate: 60 to 240 a second, now and then a frame of a tenth
+    /// of a second or more.
+    /// </summary>
+    double Uneven(int32_t frame)
+    {
+        constexpr int32_t SlowEvery = 37;
+        std::mt19937 dice(static_cast<uint32_t>(frame));
+        return frame % SlowEvery == SlowEvery - 1 ? std::uniform_real_distribution(60.0, 220.0)(dice)
+                                                  : std::uniform_real_distribution(1000.0 / 240.0, 1000.0 / 60.0)(dice);
+    }
+
+    /// <summary>
+    /// <paramref name="play"/> in frames of <paramref name="length"/>'s milliseconds, saved after the frames that reach
+    /// <paramref name="savesAt"/>'s turns and played <paramref name="after"/> turns on from each.
+    /// </summary>
+    void GoesOnTheSameAt(const std::function<double(int32_t)>& length, const MCPlay& play,
+                         const std::vector<int32_t>& savesAt, int32_t after)
+    {
+        // (The last save's frames on can outrun its turns by one slow frame's.)
+        const MCPace pace(savesAt.back() + 2 * after + 1, length);
+        std::vector<int32_t> frames;
+
+        for (const int32_t turn : savesAt)
+        {
+            frames.push_back(pace.FrameOf(turn));
+        }
+
+        GoesOnTheSame(pace.Of(play), frames, pace.FrameOf(savesAt.front() + after) - frames.front());
+    }
+
     int32_t Number(std::string_view option, int32_t otherwise)
     {
         int32_t number = otherwise;
@@ -394,6 +409,12 @@ namespace
 TEST_CASE_ISOLATED("mission save: a busy battle saved at six moments goes on the same from each once loaded")
 {
     GoesOnTheSame(BusyPlay, {55, 80, 203, 305, 405, 455}, 120);
+}
+
+/// <summary>The same battle drawn unevenly, as on a machine that can't keep a rate.</summary>
+TEST_CASE_ISOLATED("mission save: a busy battle in frames of every length goes on the same once loaded")
+{
+    GoesOnTheSameAt(Uneven, BusyPlay, {55, 305}, 45);
 }
 
 /// <summary>
@@ -420,5 +441,17 @@ TEST_CASE_ISOLATED("tool: --mission-save-check saves a mission at random turns a
         picked.insert(turns(dice));
     }
 
-    GoesOnTheSame(AnyMission(segment), {picked.begin(), picked.end()}, Number("mission-save-after", 150));
+    const std::vector<int32_t> savesAt(picked.begin(), picked.end());
+    const int32_t after = Number("mission-save-after", 150);
+    // --mission-save-rate <n>: in frames of n a second (the turns above stay fifteenths); 0, uneven ones.
+    const int32_t rate = Number("mission-save-rate", TurnsASecond);
+
+    if (rate == TurnsASecond)
+    {
+        GoesOnTheSame(AnyMission(segment), savesAt, after);
+        return;
+    }
+
+    GoesOnTheSameAt(rate == 0 ? std::function<double(int32_t)>(Uneven) : Steady(rate), AnyMission(segment), savesAt,
+                    after);
 }
