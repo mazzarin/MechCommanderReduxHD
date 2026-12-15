@@ -212,8 +212,9 @@ namespace
 
                 REQUIRE(!logistics->WarriorList->Warriors.empty());
                 REQUIRE(!logistics->ForceMechList->Mechs.empty());
-                MCPlanningActions::BoardPilot(*logistics->WarriorList->Warriors.front(),
-                                              *logistics->ForceMechList->Mechs.front());
+                REQUIRE(MCPlanningActions::BoardPilot(*logistics->WarriorList->Warriors.front(),
+                                                      *logistics->ForceMechList->Mechs.front())
+                            .has_value());
                 logistics->DeploySlots[0][0].Unit = 0;
             }
         }

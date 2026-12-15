@@ -115,14 +115,19 @@ public:
     {
         Saved(name, value);
 
-        if constexpr (std::is_enum_v<T>)
+        const auto number = [&value]
         {
-            Expect(name, std::to_underlying(value) >= least && std::to_underlying(value) <= most);
-        }
-        else
-        {
-            Expect(name, std::cmp_greater_equal(value, least) && std::cmp_less_equal(value, most));
-        }
+            if constexpr (std::is_enum_v<T>)
+            {
+                return std::to_underlying(value);
+            }
+            else
+            {
+                return value;
+            }
+        }();
+        const bool fits = std::cmp_greater_equal(number, least) && std::cmp_less_equal(number, most);
+        Expect(fits || Reading() ? name : std::format("{} {} of {} to {}", name, number, least, most), fits);
     }
 
     /// <summary>A list as long as the mission's own load makes it: one read with another length is an error.</summary>

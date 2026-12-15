@@ -81,6 +81,8 @@
 #include "sprite/MCVfxBuildingAppearance.h"
 #include "terrain/MCTerrain.h"
 
+#include <print>
+
 // Port-only: every field of the classes a battle is made of is named by the save (save/MCSaveFields.h) and said to be
 // saved, rebuilt or not needed, with why. The compiler's own list of a class's fields is what the save's is held to: a
 // field added to a class and not named there fails here.

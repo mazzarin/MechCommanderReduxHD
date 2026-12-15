@@ -41,9 +41,23 @@ namespace
             MCStopVelocities(*actor.MechTree, actor.CurrentGesture, MCMechBrakingInForce());
         const uint32_t frames =
             speeds.Start == speeds.End
-                ? std::ranges::max(gestures, {}, [](const auto& gesture) { return gesture.NumFrames; }).NumFrames
+                ? std::ranges::max_element(gestures, {}, [](const auto& gesture) { return gesture.NumFrames; })
+                      ->NumFrames
                 : gestures[static_cast<size_t>(actor.CurrentGesture)].NumFrames;
         return frame >= -1 && std::cmp_less_equal(std::max(frame, 0), frames);
+    }
+
+    /// <summary>
+    /// Whether an effect's frames played are no more than its time played has: the game stops at one that has more
+    /// (MCVfxAppearance::Update). One of a single frame counts neither, whatever its file's rate.
+    /// </summary>
+    bool FitsTimePlayed(const MCVfxAppearance& effect)
+    {
+        const MCActorData& state = effect.AppearType->StateData(effect.CurrentState);
+        const uint32_t frames = effect.CurrentSubState != NoSubState
+                                    ? effect.AppearType->SubStates[effect.CurrentSubState].NumFrames
+                                    : state.NumFrames;
+        return frames <= 1 || static_cast<float>(effect.LastFrame) <= effect.CurrentTime * state.FrameRate;
     }
 
     /// <summary>Whether the bounds saved with it were measured: they are at its first draw, and kept.</summary>
@@ -263,12 +277,10 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCVfxAppearance& o) -> void
     MC_SAVED(CurrentState);
     MC_EXPECT("CurrentState", o.CurrentState >= MCActorState::Normal && o.AppearType != nullptr &&
                                   std::cmp_less(std::to_underlying(o.CurrentState), o.AppearType->States.size()));
-    // (The frames played are counted from the time played, and never past it.)
-    MC_EXPECT("LastFrame", a.Error() || static_cast<float>(o.LastFrame) <=
-                                            o.CurrentTime * o.AppearType->StateData(o.CurrentState).FrameRate);
     MC_SAVED(CurrentSubState);
     MC_EXPECT("CurrentSubState", o.CurrentSubState == NoSubState ||
                                      (o.AppearType != nullptr && o.CurrentSubState < o.AppearType->SubStates.size()));
+    MC_EXPECT("LastFrame", a.Error() || FitsTimePlayed(o));
     MC_SAVED(HazeLevel);
     MC_SAVED(DamageSet);
     MC_SAVED(TypeChanged);

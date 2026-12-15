@@ -193,7 +193,10 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMovePath& o) -> void
     // (A path's list is one longer than its steps, so the step past the last is there too.)
     MC_SAVED_WITHIN(NumSteps, 0, MCSaveLimits::LastOf(o.StepList));
     MC_SAVED_WITHIN(NumStepsWhenNotPaused, 0, MCSaveLimits::LastOf(o.StepList));
-    MC_SAVED_WITHIN(CurStep, 0, MCSaveLimits::LastOf(o.StepList));
+    // (With no steps left nothing is looked up by it: a jump ordered without a path still moves it on as it lands.)
+    MC_SAVED_WITHIN(CurStep, 0,
+                    o.NumSteps == 0 && o.NumStepsWhenNotPaused == 0 ? static_cast<int64_t>(MCSaveArchive::MostListed)
+                                                                    : MCSaveLimits::LastOf(o.StepList));
     MC_SAVED(Cost);
     MC_NOT_NEEDED(Marked, "nothing marks a path");
     MC_SAVED_WITHIN(GlobalStep, -1, MCGlobalMap::MaxPathSteps - 1);

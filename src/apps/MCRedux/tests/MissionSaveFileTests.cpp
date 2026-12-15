@@ -468,7 +468,7 @@ TEST_CASE_ISOLATED("game: F6 saves the battle and F8 goes back to it, paused, in
     MCScreenInput::SaveWindowShot("quick_save");
     const bool lit = MCMinimap::MarkersLit;
     const float savedAt = ScenarioTime;
-    const uint32_t savedTurn = Turn;
+    const int32_t savedTurn = Turn;
     Press(SDL_SCANCODE_F6);
     const std::string turns = Play(SavedAfter, PlayedOn);
     REQUIRE(std::filesystem::exists(QuickSaveFile()));
@@ -546,7 +546,7 @@ TEST_CASE_ISOLATED("game: a quick save never writes over a save the player named
     const std::string slot = MCQuickSave::Slot();
     CHECK(!MCSaves::InQuickSlot(slot).has_value());
     static_cast<void>(Play(SavedAfter, 15));
-    const uint32_t savedTurn = Turn;
+    const int32_t savedTurn = Turn;
 
     for (int32_t time = 0; time < 2; time++)
     {
@@ -717,7 +717,7 @@ TEST_CASE_ISOLATED("game: LOAD GAME and CONTINUE load a battle's save, and a dam
 
     REQUIRE(MCTestGame::StartCampaignMission());
     static_cast<void>(Play(0, SavedAfter));
-    const uint32_t savedTurn = Turn;
+    const int32_t savedTurn = Turn;
     // Only the quick save is left in the folder, the newest.
     const std::filesystem::path folder = QuickSaveFile().parent_path();
     const MCMissionSaveFile made = MCMissionSave::Take();
@@ -1154,7 +1154,7 @@ TEST_CASE_ISOLATED("game: the pause menu's SAVE writes the battle by name and it
 
     // SAVE: the battle's name typed, "This save" its page.
     const MCTestGame::MCPartHashes battle = MCTestGame::PartHashes();
-    const uint32_t savedTurn = Turn;
+    const int32_t savedTurn = Turn;
     {
         Press(SDL_SCANCODE_ESCAPE);
         shot("pause_with_save");
@@ -1505,7 +1505,7 @@ TEST_CASE_ISOLATED("game: a single mission's battle is saved, and loaded from SO
     const std::optional<MCMapPlace> place = MCMissionSave::ForcePlace();
     REQUIRE(place.has_value());
     const uint64_t phase = ClockPhase();
-    const uint32_t savedTurn = Turn;
+    const int32_t savedTurn = Turn;
     MCQuickSave::Save();
     MCQuickSave::Finish();
     const std::string on = Play(SavedAfter, PlayedOn);
