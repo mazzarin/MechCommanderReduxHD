@@ -303,11 +303,16 @@ namespace MCSavesMenu
         return why.empty() ? std::string(RefusedText) : why;
     }
 
+    /// <summary>Why a save wasn't written, in its window and on the battlefield (QUICK SAVE's).</summary>
+    std::string_view FailedText(MCSaves::MCWritten written);
+
     inline constexpr std::string_view DiskFullText = "Couldn't save: the disk is full.";
     inline constexpr std::string_view SaveFailedText = "Couldn't save the game.";
     inline constexpr std::string_view NameRefusedText = "That name can't be used.";
     inline constexpr std::string_view DeleteFailedText = "Couldn't delete the save.";
     inline constexpr std::string_view SavedText = "Game saved.";
+    /// <summary>Port-only (SPEC-mission-save.md): the quick slot's row.</summary>
+    inline constexpr std::string_view QuickText = "Quick save";
     inline constexpr std::string_view DeleteQuestion = "Delete this save?";
     inline constexpr std::string_view OverwriteQuestion = "Overwrite this saved game?";
     /// <summary>"Game saved." closes itself after this long, as 1998's did.</summary>

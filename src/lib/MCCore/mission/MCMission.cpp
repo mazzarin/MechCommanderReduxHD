@@ -39,6 +39,7 @@
 #include "gui/MCScreenChange.h"
 #include "gui/MCUpdateDisplay.h"
 #include "iface/MCBattleModel.h"
+#include "iface/MCBattleNotice.h"
 #include "iface/MCCoopBanner.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFile.h"
@@ -69,6 +70,7 @@
 #include "save/MCBattleSave.h"
 #include "save/MCMissionLaunch.h"
 #include "save/MCPlayedSettings.h"
+#include "save/MCSaveArchive.h"
 #include "sound/MCSoundSystem.h"
 #include "sprite/MCHdArt.h"
 #include "sprite/MCSceneLights.h"
@@ -921,6 +923,7 @@ auto MCMission::Run() -> int32_t
                 // (Redux HD): a co-op guest's pause by its host, its banner and the marks with it.
                 MCPauseScreen::MissionEnding();
                 MCCoopMission::MissionEnding();
+                MCBattleNotice::MissionEnding();
 
                 // Port-only (Redux HD): a map's preview ends with the game, no results (main/MCPreviewMap.h).
                 if (MCPreviewMap::Running())
@@ -1420,15 +1423,35 @@ auto MCMission::RestoreBattle(const std::string& scenarioName, std::string_view 
     State = MCMissionState::StartScenario;
     ShowLoadingScreen();
     LoadScenario(scenarioName);
-    const std::expected<MCSaveKeys, std::string> read = MCBattleSave::Read(battle);
+    return EnterSaved(battle, MCBattleSave::Read(battle));
+}
+
+auto MCMission::ReadySaved(MCMissionLaunch launch) -> void
+{
+    _Launch = std::make_unique<MCMissionLaunch>(std::move(launch));
+    _PutBack = true;
+    ShowLoadingScreen();
+}
+
+auto MCMission::LoadSaved(std::string_view battle) -> std::expected<MCSaveKeys, std::string>
+{
+    const std::string scenario = _Launch->Scenario;
+    LoadScenario(scenario);
+    _PutBack = false;
+    return MCBattleSave::Read(battle);
+}
+
+auto MCMission::EnterSaved(std::string_view battle, const std::expected<MCSaveKeys, std::string>& keys)
+    -> std::expected<void, std::string>
+{
     IntoTheBattlefield();
     EnterScenario();
     std::expected<void, std::string> restored =
-        read.has_value() ? MCBattleSave::ReadView(battle, *read) : std::unexpected(read.error());
+        keys.has_value() ? MCBattleSave::ReadView(battle, *keys) : std::unexpected(keys.error());
 
     if (!restored.has_value())
     {
-        SDL_Log("The battle saved in %s can't be restored: %s", scenarioName.c_str(), restored.error().c_str());
+        SDL_Log("The battle saved can't be restored: %s", restored.error().c_str());
         UnloadMission();
     }
 
@@ -1444,23 +1467,19 @@ auto MCMission::LeaveMission() -> void
 {
     if (Scenario() != nullptr)
     {
+        // What shows over the battlefield goes first, as at the mission's end (Run).
+        MCPauseScreen::MissionEnding();
+        MCBattleNotice::MissionEnding();
+        GamePaused = false;
         UnloadMission();
+        _PlayingLogisticsMusic = 0;
+        State = MCMissionState::Logistics;
     }
 }
 
 auto MCMission::BringLogistics() -> MCLogistics&
 {
     return Logistics != nullptr ? *Logistics : StartLogistics();
-}
-
-auto MCMission::RestoreLaunched(MCMissionLaunch launch, std::string_view battle) -> std::expected<void, std::string>
-{
-    _Launch = std::make_unique<MCMissionLaunch>(std::move(launch));
-    _PutBack = true;
-    const std::string scenario = _Launch->Scenario;
-    const std::expected<void, std::string> restored = RestoreBattle(scenario, battle);
-    _PutBack = false;
-    return restored;
 }
 
 auto MCMission::StartInterface() -> void
@@ -1487,6 +1506,8 @@ auto MCMission::StartInterface() -> void
     // Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op guest's pause banner the same, hidden until its host
     // pauses.
     MCCoopBanner::ReadAhead();
+    // Port-only (Redux HD; the workspace's SPEC-mission-save.md): QUICK SAVE's "Saved." the same.
+    MCBattleNotice::ReadAhead();
 
     // Port-only (SPEC-memory.md's fill): the mission's art was held under the loading bar (MCHdArt::StartLoadFill); the
     // hold goes on holding the archives the mission opens in play.
@@ -2145,6 +2166,11 @@ auto MCMission::StartIntoTheBattle(const std::string& scenarioName) -> void
         return;
     }
 
+    IntoTheBattle(load, enter);
+}
+
+auto MCMission::IntoTheBattle(std::function<void()> load, std::function<void()> enter) -> void
+{
     // The load runs as the change's job, live (it draws its own frames, the loading screen's bar).
     if (MCScreenChange::Start({.Name = std::string(IntoTheBattleChange),
                                .After = std::string(IntoTheMissionChange),

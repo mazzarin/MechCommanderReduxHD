@@ -67,4 +67,9 @@ struct MCMissionLaunch
 
     /// <summary>The campaign alone loaded, at the mission's briefing (START MISSION's), as <see cref="PutBack"/> does.</summary>
     std::expected<void, std::string> PutBackCampaign() const;
+    /// <summary>
+    /// Why its campaign wouldn't load, its data in play (MCLogistics::RefusalAhead), before the campaign playing is let
+    /// go; 0 for one that would.
+    /// </summary>
+    int32_t RefusalAhead() const;
 };

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "lib/MCOptionalRef.h"
-#include "ui/MCRmlScreen.h"
+#include "iface/MCBattlePlate.h"
 
 #include <memory>
 
@@ -12,7 +12,7 @@
 /// a co-op mission's loading bar and open from then on, its plate shown while the battle model names who paused
 /// (MCBattleModel::PausedBy); it takes no events.
 /// </summary>
-class MCCoopBanner final : public MCRmlScreen
+class MCCoopBanner final : public MCBattlePlate
 {
 public:
     MCCoopBanner();
@@ -28,11 +28,6 @@ public:
     static void MissionEnding();
     /// <summary>The mission's banner, while it has one (tests).</summary>
     static std::shared_ptr<MCCoopBanner> Made();
-
-    /// <summary>Whether its plate shows.</summary>
-    bool PlateShown() const;
-    /// <summary>The plate's words as they show (tests).</summary>
-    std::string Words() const;
 
 protected:
     void OnLoaded(Rml::ElementDocument& document) override;

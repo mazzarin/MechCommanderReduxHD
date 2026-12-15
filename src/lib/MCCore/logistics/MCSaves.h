@@ -22,6 +22,7 @@ namespace MCMissionLogisticsBridge
 #include <SDL3/SDL_time.h>
 
 class MCFitIniFile;
+struct MCMissionSaveFile;
 
 /// <summary>
 /// Port-only (SPEC-menus.md's changes of screen): a save's load as a change's job, run live from its press a step a
@@ -51,6 +52,20 @@ public:
     static MCSavedGameLoad LoadSavedGameAhead(std::string_view name, bool campaign);
 
     /// <summary>
+    /// Port-only (SPEC-mission-save.md): why the campaign save <paramref name="image"/> (its file's bytes), made as
+    /// <paramref name="name"/>, wouldn't load, its data in play: 0 for one that would, else as the first piece of
+    /// <see cref="LoadSavedGameAhead"/> refuses it. Nothing changes.
+    /// </summary>
+    static int32_t RefusalAhead(std::string_view name, bool solo, std::span<const uint8_t> image);
+
+    /// <summary>
+    /// Port-only (the same): save <paramref name="name"/>'s file, whole, as <paramref name="package"/>'s campaign keeps
+    /// it (none: the game's own); the error opening or reading it when it can't be read, or is past a save's length.
+    /// </summary>
+    static std::expected<std::vector<uint8_t>, int32_t> ReadFile(std::string_view name,
+                                                                 const std::optional<std::string>& package);
+
+    /// <summary>
     /// A save's load ended, its job run: the music stopped; on success (<paramref name="result"/> 0) the briefing set up
     /// and the logistics music on. Whether the game took the save (a refused one leaves no campaign).
     /// </summary>
@@ -63,12 +78,32 @@ public:
         Expansion,
     };
 
-    /// <summary>When a save was written: as its mission began, as the next briefing opened, or by the player.</summary>
+    /// <summary>
+    /// When a save was written: as its mission began, as the next briefing opened, or by the player; port-only
+    /// (SPEC-mission-save.md), in the mission's battle.
+    /// </summary>
     enum class MCWhen : uint8_t
     {
         Before,
         After,
         Named,
+        InMission,
+    };
+
+    /// <summary>Port-only (SPEC-mission-save.md): what a save made in a mission's battle says of it, in its header.</summary>
+    struct MCInMission
+    {
+        std::string Scenario;
+        /// <summary>Its operation and its number in it (0 for a single mission), and its name.</summary>
+        int32_t Operation = 0;
+        int32_t Number = 0;
+        std::string Title;
+        /// <summary>A single mission's file, by name; none for a campaign's.</summary>
+        std::optional<std::string> Solo;
+        /// <summary>The battle's time as it was saved, in seconds.</summary>
+        float Time = 0.0f;
+
+        bool operator==(const MCInMission&) const = default;
     };
 
     struct MCSave
@@ -123,7 +158,21 @@ public:
         bool Removed = false;
         /// <summary>Port-only (Redux HD; SPEC-campaigns.md, "ALL"): its campaign's tech base is ALL.</summary>
         bool AllTech = false;
+        /// <summary>Port-only (SPEC-mission-save.md): the battle it was made in (<see cref="MCWhen::InMission"/>); none for a campaign's save.</summary>
+        std::optional<MCInMission> InMission;
+
+        /// <summary>Port-only (the same): whether it's its campaign's (or single mission's) quick slot.</summary>
+        bool IsQuick() const;
     };
+
+    /// <summary>Port-only (the same): whether save <paramref name="name"/> of <paramref name="package"/>'s campaign was made in a battle.</summary>
+    bool MadeInMission(std::string_view name, const std::optional<std::string>& package) const;
+
+    /// <summary>
+    /// Port-only (SPEC-mission-save.md): the name of campaign <paramref name="campaign"/>'s quick slot, or of single
+    /// mission <paramref name="solo"/>'s.
+    /// </summary>
+    static std::string QuickName(MCCampaign campaign, const std::optional<std::string>& solo);
 
     /// <summary>How a save went (<see cref="Write"/>).</summary>
     enum class MCWritten : uint8_t
@@ -236,6 +285,8 @@ public:
         std::optional<MCFanCampaign::MCSaveRecord> Record;
         /// <summary>Port-only (Redux HD; SPEC-campaigns.md, "ALL"): its campaign's tech base is ALL (MCLogistics::AllTechEntry).</summary>
         bool AllTech = false;
+        /// <summary>Port-only (SPEC-mission-save.md): the battle it was made in; none for a campaign's save.</summary>
+        std::optional<MCInMission> InMission;
 
         bool operator==(const MCSettings&) const = default;
     };
@@ -377,6 +428,21 @@ public:
     /// </summary>
     std::optional<MCWritten> BeginWrite(std::string_view name);
 
+    /// <summary>What a write does once the save is on the disk.</summary>
+    enum class MCThen : uint8_t
+    {
+        /// <summary>The saves are looked at again, for a screen that lists them.</summary>
+        Look,
+        /// <summary>Nothing: the battle goes on, and the next screen to list them looks.</summary>
+        Nothing,
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mission-save.md): the same for <paramref name="save"/>, a mission's battle: refused as
+    /// <see cref="BeginWrite"/> refuses, else packed and written on the write's own thread.
+    /// </summary>
+    std::optional<MCWritten> BeginWriteMission(std::string_view name, MCMissionSaveFile save, MCThen then);
+
     /// <summary>
     /// Port-only (Redux HD): the write begun (<see cref="BeginWrite"/>) once it has ended, taken in (the list as its look
     /// found it), from the game's thread each frame: how it went; none while it runs, or with none begun.
@@ -450,6 +516,12 @@ public:
 
     /// <summary>Resource points as the menus write them, their thousands marked: "325,000".</summary>
     static std::string PointsText(uint32_t points);
+
+    /// <summary>
+    /// Port-only (SPEC-mission-save.md): a battle's time <paramref name="seconds"/> as the menus write it, its minutes
+    /// and seconds: "12:40".
+    /// </summary>
+    static std::string BattleTimeText(float seconds);
 
     /// <summary>When a save was written, for a list: "Today 21:52", "Yesterday 23:05", "18 Nov 23:30", "18 Nov 2025".</summary>
     std::string DateText(SDL_Time saved) const;
@@ -623,6 +695,8 @@ private:
         MCLooked Looked;
         std::optional<std::string> Writing;
         int32_t Committed = 0;
+        /// <summary>Whether it looks (a write in a battle doesn't: <see cref="MCThen::Nothing"/>).</summary>
+        bool Looks = true;
         std::jthread Thread;
     };
 
@@ -708,6 +782,12 @@ private:
     void ReadSave(MCSave& save, const MCSettings& settings, const MCLookedCampaign& data);
     /// <summary>Whether the saves' disk has room for a save.</summary>
     bool HasRoom() const;
+    /// <summary>Why a save can't be written as <paramref name="name"/>, the log told; none when it can.</summary>
+    std::optional<MCWritten> Refusal(std::string_view name) const;
+    /// <summary>
+    /// <paramref name="commit"/> (the save written, 0 or its error) run on a thread of its own, then <paramref name="then"/>.
+    /// </summary>
+    void StartWrite(std::string_view name, std::function<int32_t()> commit, MCThen then);
     /// <summary>How the write of <paramref name="name"/> went, by its result (0, or the bridge's error).</summary>
     MCWritten WrittenOf(std::string_view name, int32_t result) const;
 

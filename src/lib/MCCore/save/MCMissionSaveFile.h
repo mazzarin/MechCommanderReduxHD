@@ -24,6 +24,12 @@ struct MCMissionSaveFile
     std::expected<std::vector<uint8_t>, std::string> Pack() const;
 
     /// <summary>
+    /// The file packed and put at <paramref name="path"/> whole: whatever stops it, the one there before is kept
+    /// (PutBytesDurably). From any thread. False, the log told, when it isn't written.
+    /// </summary>
+    bool Write(const std::filesystem::path& path) const;
+
+    /// <summary>
     /// A file read back, its damaged parts named; an error for one that isn't a save at all. <paramref name="name"/> is
     /// the file's, for the log.
     /// </summary>

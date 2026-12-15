@@ -141,6 +141,8 @@
     <ClCompile Include="gui\MCUpdateDisplay.cpp" />
     <ClCompile Include="iface\MCBattleDeck.cpp" />
     <ClCompile Include="iface\MCBattleModel.cpp" />
+    <ClCompile Include="iface\MCBattleNotice.cpp" />
+    <ClCompile Include="iface\MCBattlePlate.cpp" />
     <ClCompile Include="iface\MCCommandParser.cpp" />
     <ClCompile Include="iface\MCConsoleCommands.cpp" />
     <ClCompile Include="iface\MCCoopBanner.cpp" />
@@ -542,6 +544,7 @@
     <ClCompile Include="save\MCMissionSave.cpp" />
     <ClCompile Include="save\MCMissionSaveFile.cpp" />
     <ClCompile Include="save\MCPlayedSettings.cpp" />
+    <ClCompile Include="save\MCQuickSave.cpp" />
     <ClCompile Include="save\MCSaveArchive.cpp" />
     <ClCompile Include="save\MCSaveFieldsAppearances.cpp" />
     <ClCompile Include="save\MCSaveFieldsMission.cpp" />
@@ -782,6 +785,8 @@
     <ClInclude Include="gui\MCUpdateDisplay.h" />
     <ClInclude Include="iface\MCBattleDeck.h" />
     <ClInclude Include="iface\MCBattleModel.h" />
+    <ClInclude Include="iface\MCBattleNotice.h" />
+    <ClInclude Include="iface\MCBattlePlate.h" />
     <ClInclude Include="iface\MCCommandParser.h" />
     <ClInclude Include="iface\MCConsoleCommands.h" />
     <ClInclude Include="iface\MCCoopBanner.h" />
@@ -1149,6 +1154,7 @@
     <ClInclude Include="save\MCMissionSave.h" />
     <ClInclude Include="save\MCMissionSaveFile.h" />
     <ClInclude Include="save\MCPlayedSettings.h" />
+    <ClInclude Include="save\MCQuickSave.h" />
     <ClInclude Include="save\MCSaveArchive.h" />
     <ClInclude Include="save\MCSaveFields.h" />
     <ClInclude Include="save\MCSaveFieldsParts.h" />

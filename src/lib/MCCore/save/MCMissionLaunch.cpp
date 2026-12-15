@@ -262,6 +262,11 @@ auto MCMissionLaunch::PutBackCampaign() const -> std::expected<void, std::string
     return {};
 }
 
+auto MCMissionLaunch::RefusalAhead() const -> int32_t
+{
+    return MCSaves::RefusalAhead(SoloFile.value_or(Scenario), SoloFile.has_value(), Campaign);
+}
+
 auto MCMissionLaunch::PutBack() const -> std::expected<void, std::string>
 {
     if (std::expected<void, std::string> campaign = PutBackCampaign(); !campaign.has_value())

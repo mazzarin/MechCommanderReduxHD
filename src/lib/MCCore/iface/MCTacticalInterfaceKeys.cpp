@@ -22,6 +22,7 @@
 #include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
 #include "platform/MCInput.h"
+#include "save/MCQuickSave.h"
 #include "sound/MCSoundSystem.h"
 #include "terrain/MCTacticalMap.h"
 
@@ -363,6 +364,14 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
             if (const std::optional<MCVector3D> spot = SpotUnder(MouseScreenX, MouseScreenY); spot.has_value())
             {
                 MCCoopMission::Mark(*spot);
+            }
+        }
+        else if (is(MCKeyCommand::QuickSave) || is(MCKeyCommand::QuickLoad))
+        {
+            // Port-only (Redux HD): once a press, not at a held key's repeats.
+            if ((event.LParam & MCInput::KeyWasDown) == 0)
+            {
+                is(MCKeyCommand::QuickSave) ? MCQuickSave::Save() : MCQuickSave::Load();
             }
         }
         else if (is(MCKeyCommand::MissionPage))

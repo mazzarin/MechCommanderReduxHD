@@ -107,7 +107,7 @@ namespace
         Rows(
             a, name, rows, columns,
             [&](size_t row, std::span<uint8_t> bytes) { std::ranges::copy(rowOf(row), bytes.begin()); },
-            [&](size_t row, std::span<const uint8_t> bytes) { std::ranges::copy(bytes, rowOf(row).begin()); });
+            [&](size_t row, std::span<const uint8_t> bytes) { seen->get().SetRow(row, bytes); });
     }
 
     constexpr std::string_view Transient = "a script's run leaves none of it";

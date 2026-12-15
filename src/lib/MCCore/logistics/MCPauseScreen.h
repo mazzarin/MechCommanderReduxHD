@@ -49,6 +49,12 @@ public:
     /// </summary>
     void Resume();
 
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mission-save.md): QUICK SAVE and QUICK LOAD work over the battle paused as in it.
+    /// </summary>
+    bool TakesKeys() const override { return true; }
+    bool OnRawKey(const SDL_KeyboardEvent& key) override;
+
 protected:
     void OnLoaded(Rml::ElementDocument& document) override;
     void OnShow() override;

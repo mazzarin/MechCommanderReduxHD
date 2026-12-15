@@ -58,6 +58,15 @@ auto MCByteFlag::SetRun(int32_t r, int32_t first, int32_t last) -> void
     SetBytes(_Columns * static_cast<uint32_t>(r) + static_cast<uint32_t>(from), static_cast<uint32_t>(to - from + 1));
 }
 
+auto MCByteFlag::SetRow(size_t r, std::span<const uint8_t> bytes) -> void
+{
+    if (r < _Rows)
+    {
+        MCRenderer::For(*_Window).Write(*_Window, 0, static_cast<int32_t>(r),
+                                        bytes.first(std::min<size_t>(bytes.size(), _Columns)));
+    }
+}
+
 auto MCByteFlag::SetBytes(uint32_t first, uint32_t count) -> void
 {
     // Each row's part goes through the renderer; what runs past the grid (column == columns on the last row, or a

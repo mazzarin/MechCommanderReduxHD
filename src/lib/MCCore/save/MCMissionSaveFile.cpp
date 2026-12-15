@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "save/MCMissionSaveFile.h"
 #include "lib/MCPacketFile.h"
+#include "platform/MCFileSystem.h"
+#include "update/MCUpdateDisk.h"
 
 #define XXH_INLINE_ALL
 #include <xxhash.h>
@@ -87,6 +89,19 @@ auto MCMissionSaveFile::Pack() const -> std::expected<std::vector<uint8_t>, std:
     }
 
     return packed;
+}
+
+auto MCMissionSaveFile::Write(const std::filesystem::path& path) const -> bool
+{
+    const std::expected<std::vector<uint8_t>, std::string> packed = Pack();
+
+    if (!packed.has_value())
+    {
+        SDL_Log("Mission save: %s isn't written: %s", MCFileSystem::ToUtf8(path).c_str(), packed.error().c_str());
+        return false;
+    }
+
+    return PutBytesDurably(*MakeDisk(), path, TextOf(*packed));
 }
 
 auto MCMissionSaveFile::Read(std::string_view name, std::vector<uint8_t> bytes)

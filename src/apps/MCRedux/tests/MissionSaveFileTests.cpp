@@ -6,9 +6,13 @@
 #include "MCScratchFolder.h"
 #include "MCTest.h"
 #include "MCTwoGames.h"
+#include "ScreenInput.h"
 #include "TestGame.h"
+#include "gui/MCGuiGlobals.h"
 #include "gui/MCScreenChange.h"
+#include "iface/MCBattleNotice.h"
 #include "logistics/MCMissionLogisticsBridge.h"
+#include "logistics/MCPauseScreen.h"
 #include "main/MCGamePaths.h"
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
@@ -16,6 +20,7 @@
 #include "mission/MCScenario.h"
 #include "platform/MCFileSystem.h"
 #include "save/MCMissionSave.h"
+#include "save/MCQuickSave.h"
 
 #include <filesystem>
 #include <fstream>
@@ -236,4 +241,123 @@ TEST_CASE_ISOLATED(
     "mission save: a campaign's mission loaded in a new run and lost is played again from its campaign as it was")
 {
     InANewRun(Lost);
+}
+
+namespace
+{
+    /// <summary>The longest a write, a load or a notice takes, in frames.</summary>
+    constexpr int32_t MostWait = 600;
+
+    /// <summary>Frames until <paramref name="done"/>; whether it came.</summary>
+    bool WaitFor(const std::function<bool()>& done)
+    {
+        for (int32_t frame = 0; frame < MostWait && !done(); ++frame)
+        {
+            MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+        }
+
+        return done();
+    }
+
+    /// <summary>A key pressed and let go as a player does, between two frames.</summary>
+    void Press(SDL_Scancode key)
+    {
+        MCScreenInput::SendKeyEvent(key, true);
+        MCScreenInput::SendKeyEvent(key, false);
+    }
+
+    std::string NoticeWords()
+    {
+        const std::shared_ptr<MCBattleNotice> notice = MCBattleNotice::Made();
+        return notice != nullptr && notice->PlateShown() ? notice->Words() : std::string();
+    }
+
+    /// <summary>The save's battle come in: the change over, the pause menu over it.</summary>
+    void ComesInPaused()
+    {
+        REQUIRE(MCScreenChange::Running());
+        REQUIRE(WaitFor([] { return !MCScreenChange::Running(); }));
+        REQUIRE(Mission()->State == MCMissionState::Scenario);
+        CHECK(MCPauseScreen::Shows());
+        CHECK(GamePaused);
+    }
+
+    /// <summary>RESUME, from the keys.</summary>
+    void Resume()
+    {
+        Press(SDL_SCANCODE_ESCAPE);
+        CHECK(!MCPauseScreen::Shows());
+        CHECK(!GamePaused);
+    }
+
+    const std::filesystem::path& QuickSaveFile()
+    {
+        static const std::filesystem::path path = MCTestGame::UserFolder() / "data" / "savegame" / "Quick save.sav";
+        return path;
+    }
+}
+
+/// <summary>
+/// QUICK SAVE and QUICK LOAD by their keys in a campaign's battle: the slot written with "Saved." on the battlefield,
+/// the battle playing on; QUICK LOAD back to the turn it was saved on, paused, and from RESUME the same battle; the
+/// same from the pause menu, again and again.
+/// </summary>
+TEST_CASE_ISOLATED("game: F6 saves the battle and F8 goes back to it, paused, in the battle and its pause menu")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup cleanup;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    static_cast<void>(Play(0, SavedAfter));
+
+    // Nothing saved yet: said, and the battle goes on.
+    Press(SDL_SCANCODE_F8);
+    CHECK(!MCScreenChange::Running());
+    CHECK_EQ(NoticeWords(), std::string(MCQuickSave::NothingText));
+    CHECK(!GamePaused);
+
+    // The battlefield as the player sees it, the ground explored and the minimap included.
+    const std::vector<uint8_t> shown = MCScreenInput::ShownScreen();
+    const float savedAt = ScenarioTime;
+    const uint32_t savedTurn = Turn;
+    Press(SDL_SCANCODE_F6);
+    const std::string turns = Play(SavedAfter, PlayedOn);
+    REQUIRE(std::filesystem::exists(QuickSaveFile()));
+    // (For two seconds of the player's, not of the battle's.)
+    CHECK_EQ(NoticeWords(), std::string(MCQuickSave::SavedText));
+    MCScreenInput::SaveWindowShot("quick_saved");
+
+    for (const bool fromPause : {false, true, true})
+    {
+        if (fromPause)
+        {
+            Press(SDL_SCANCODE_ESCAPE);
+            REQUIRE(MCPauseScreen::Shows());
+        }
+
+        Press(SDL_SCANCODE_F8);
+        ComesInPaused();
+        CHECK_EQ(Turn, savedTurn);
+        CHECK_EQ(ScenarioTime, savedAt);
+        CHECK(MCScreenInput::ShownScreen() == shown);
+        MCScreenInput::SaveWindowShot(std::format("quick_load_{}", fromPause ? "from_pause" : "from_battle"));
+        Resume();
+        const std::string again = Play(SavedAfter, PlayedOn);
+        ShowFirstDifference("the battle", turns, again);
+        CHECK(again == turns);
+    }
+
+    // Saved from the pause menu: "Saved." over the battle it keeps paused.
+    Press(SDL_SCANCODE_ESCAPE);
+    const std::filesystem::file_time_type before = std::filesystem::last_write_time(QuickSaveFile());
+    Press(SDL_SCANCODE_F6);
+    REQUIRE(WaitFor([] { return !NoticeWords().empty(); }));
+    CHECK_EQ(NoticeWords(), std::string(MCQuickSave::SavedText));
+    CHECK(std::filesystem::last_write_time(QuickSaveFile()) > before);
+    CHECK(GamePaused);
+    MCScreenInput::SaveWindowShot("quick_save_paused");
 }

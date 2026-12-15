@@ -7,6 +7,7 @@
 #include "mission/MCMission.h"
 #include "network/MCMultiPlayer.h"
 #include "platform/MCInput.h"
+#include "save/MCQuickSave.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlMenus.h"
 #include "ui/MCRmlSystem.h"
@@ -375,6 +376,11 @@ void MCPauseScreen::Resume()
     Unpause();
     _Open = false;
     Hide();
+}
+
+bool MCPauseScreen::OnRawKey(const SDL_KeyboardEvent& key)
+{
+    return MCQuickSave::TakeKey(key);
 }
 
 void MCPauseScreen::Keep()

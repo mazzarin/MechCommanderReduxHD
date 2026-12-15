@@ -6,6 +6,8 @@
 #include "save/MCMissionSaveFile.h"
 #include "save/MCPlayedSettings.h"
 
+class MCFitIniFile;
+
 // Port-only (Redux HD; the workspace's SPEC-mission-save.md): a mission in single player saved whole, the campaign it
 // was launched from with it, and loaded in any run of the game.
 
@@ -28,8 +30,9 @@ namespace MCMissionSave
         std::string Title;
         /// <summary>A single mission's file, by name; none for a campaign's.</summary>
         std::optional<std::string> SoloFile;
-        /// <summary>The fan campaign's package; none: the game's own.</summary>
+        /// <summary>The fan campaign's package, and its title; none: the game's own.</summary>
         std::optional<std::string> Package;
+        std::string PackageTitle;
         /// <summary>The battle's time so far, in seconds.</summary>
         float Time = 0.0f;
         /// <summary>The mission's and its map's own files as it was saved.</summary>
@@ -70,9 +73,32 @@ namespace MCMissionSave
 
     /// <summary>The header of a save's file; none for a file that isn't a mission save.</summary>
     std::optional<MCHeader> ReadHeader(const MCMissionSaveFile& file);
+    /// <summary>The same of a save's first packet, open as <paramref name="settings"/> (the saves list's).</summary>
+    std::optional<MCHeader> ReadHeader(MCFitIniFile& settings);
+
+    /// <summary>A save read whole and found good to play.</summary>
+    struct MCChecked
+    {
+        MCHeader Header;
+        MCMissionLaunch Launch;
+        /// <summary>The battle's part; none when it's damaged.</summary>
+        std::optional<std::string> Battle;
+    };
 
     /// <summary>
-    /// Plays <paramref name="file"/>'s battle from where it was saved, paused: the mission up taken out, its campaign put
+    /// <paramref name="file"/> checked as far as it can be without its campaign's data in play; nothing changes. One
+    /// whose launch reads but whose battle isn't one to go on with has no battle: <see cref="Refusal"/> says so.
+    /// </summary>
+    std::expected<MCChecked, MCRefused> Check(const MCMissionSaveFile& file);
+
+    /// <summary>
+    /// Why <paramref name="save"/> isn't one to play, its campaign's data in play: its campaign wouldn't load, its battle
+    /// is damaged or a later build's, or its map has changed. None for one that plays.
+    /// </summary>
+    std::optional<MCRefused> Refusal(const MCChecked& save);
+
+    /// <summary>
+    /// Plays <paramref name="file"/>'s battle from where it was saved, at once: the mission up taken out, its campaign put
     /// back as at its launch, the mission loaded and the battle put over it.
     /// </summary>
     /// <returns>
@@ -80,4 +106,12 @@ namespace MCMissionSave
     /// campaign is at the mission's briefing.
     /// </returns>
     std::expected<void, MCRefused> Load(const MCMissionSaveFile& file);
+
+    /// <summary>
+    /// LOAD and QUICK LOAD: save <paramref name="name"/> of <paramref name="package"/>'s campaign (none: the game's own)
+    /// played as <see cref="Load"/> does, from any screen or battle, in a change of screen: what shows fades out, the
+    /// loading screen comes, then the battlefield as it was, paused, the pause menu over it. One that isn't to be
+    /// loaded changes nothing and says why; one whose battle is gone offers START MISSION, its mission's briefing.
+    /// </summary>
+    void Play(std::string_view name, const std::optional<std::string>& package);
 }

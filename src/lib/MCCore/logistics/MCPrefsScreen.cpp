@@ -48,8 +48,6 @@ namespace
 
     /// <summary>The scan code of Escape (set 1), which stops a box waiting rather than binding.</summary>
     constexpr int16_t EscapeScanCode = 0x01;
-    /// <summary>The scan code bit Windows' extended keys carry (MCInput::MCScanCode::Extended).</summary>
-    constexpr int16_t ExtendedScanCode = 0x100;
     /// <summary>RmlUi's right mouse button.</summary>
     constexpr int RightButton = 1;
 
@@ -525,18 +523,14 @@ bool MCPrefsScreen::OnRawKey(const SDL_KeyboardEvent& key)
         return false;
     }
 
-    const MCInput::MCScanCode scan = MCInput::Win32ScanCode(key.scancode);
-    const auto code = static_cast<int16_t>(scan.Code | (scan.Extended ? ExtendedScanCode : 0));
-    const bool shift = (key.mod & SDL_KMOD_SHIFT) != 0;
-    const bool ctrl = (key.mod & SDL_KMOD_CTRL) != 0;
-    const bool alt = (key.mod & SDL_KMOD_ALT) != 0;
+    const int16_t code = MCKeyBindings::ScanCodeOf(key);
 
     if (!key.down)
     {
         // A modifier let go with no other key since it went down binds alone.
         if (_PendingModifier != 0 && _PendingModifier == code)
         {
-            Bind(MCKeyBindings::FromKeyEvent(code, shift, ctrl, alt));
+            Bind(MCKeyBindings::FromKeyEvent(key));
         }
 
         return true;
@@ -559,7 +553,7 @@ bool MCPrefsScreen::OnRawKey(const SDL_KeyboardEvent& key)
     else if (code != 0)
     {
         // A key without a code would be every such key in a mission, and PREFS couldn't name it: it waits on.
-        Bind(MCKeyBindings::FromKeyEvent(code, shift, ctrl, alt));
+        Bind(MCKeyBindings::FromKeyEvent(key));
     }
 
     return true;

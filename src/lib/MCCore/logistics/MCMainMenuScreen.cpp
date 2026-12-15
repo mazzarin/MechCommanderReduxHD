@@ -12,6 +12,7 @@
 #include "main/MCFanCampaign.h"
 #include "main/MCLogistics.h"
 #include "network/MCInternetLobby.h"
+#include "save/MCMissionSave.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlFlow.h"
 #include "ui/MCRmlLayer.h"
@@ -559,6 +560,13 @@ MCOptionalRef<MCMainMenuScreen> MCMainMenuScreens::Screen(MCMainPanel panel)
 void MCMainMenuScreens::Play(MCRmlScreen& from, std::string name, bool campaign, std::string change,
                              std::optional<std::string> package)
 {
+    // Port-only (Redux HD; SPEC-mission-save.md): CONTINUE's, made in a battle, goes straight to it.
+    if (campaign && MCSaves::Game().MadeInMission(name, package))
+    {
+        MCMissionSave::Play(name, package);
+        return;
+    }
+
     const std::weak_ptr<MCRmlScreen> self = from.weak_from_this();
     // The save loaded live from the press, a step a frame (after the briefing's document); the briefing set up once dark.
     // Port-only (SPEC-campaigns.md): first the game's data changed to its campaign's.

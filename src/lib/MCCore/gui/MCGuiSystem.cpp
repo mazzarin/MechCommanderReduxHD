@@ -37,6 +37,7 @@
 #include "platform/MCSharpPictures.h"
 #include "platform/MCFrameLog.h"
 #include "platform/MCInput.h"
+#include "save/MCQuickSave.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCSmacker.h"
 #include "sprite/MCHdArt.h"
@@ -563,6 +564,8 @@ auto MCGuiSystem::RunFrameCallbacks(bool includeAdded) -> void
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): a co-op host's own seat, changed by the
     // last frame's planning actions, sent to the guests (its lists read again) before the screens keep their lists up.
     MCPlanningActions::Tend();
+    // Port-only (Redux HD; the workspace's SPEC-mission-save.md): a quick save written, said on the battlefield.
+    MCQuickSave::Tend();
     // Port-only (SPEC-menus.md, the remade screens): the screens shown, their lists kept up and their jobs moved along.
     MCRmlFlow::Tend();
     // Port-only (SPEC-menus.md, "In the room"): a host's goodbye to its room, which goes on after its game has gone (a

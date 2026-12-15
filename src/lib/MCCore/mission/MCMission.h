@@ -13,6 +13,7 @@
 class MCFitIniFile;
 class MCGuiCallback;
 class MCLogistics;
+class MCSaveKeys;
 struct MCMissionLaunch;
 struct MCLogisticsArt;
 
@@ -165,9 +166,30 @@ public:
 
     /// <summary>
     /// Port-only (the same): the mission <paramref name="launch"/> launched, its campaign put back
-    /// (MCMissionLaunch::PutBack), loaded with <paramref name="battle"/> over it (<see cref="RestoreBattle"/>).
+    /// (MCMissionLaunch::PutBack), is the next to load, as it was launched then; the loading screen goes up. Its load
+    /// follows (<see cref="LoadSaved"/>), then the way into it (<see cref="EnterSaved"/>).
     /// </summary>
-    std::expected<void, std::string> RestoreLaunched(MCMissionLaunch launch, std::string_view battle);
+    void ReadySaved(MCMissionLaunch launch);
+
+    /// <summary>
+    /// Port-only (the same): the mission readied loaded, and <paramref name="battle"/> (MCBattleSave::Write's) put over
+    /// it, behind the loading screen.
+    /// </summary>
+    /// <returns>The units' keys in it, for <see cref="EnterSaved"/>; or what kept it from being read.</returns>
+    std::expected<MCSaveKeys, std::string> LoadSaved(std::string_view battle);
+
+    /// <summary>
+    /// Port-only (the same): the battlefield as <paramref name="battle"/> left it, from its next turn.
+    /// </summary>
+    /// <returns>What kept the battle from being restored: nothing plays then, and the mission is taken out.</returns>
+    std::expected<void, std::string> EnterSaved(std::string_view battle,
+                                                const std::expected<MCSaveKeys, std::string>& keys);
+
+    /// <summary>
+    /// Port-only: change "into the battle", the loading screen in: <paramref name="load"/> behind it, live, then it
+    /// fades out and, dark, <paramref name="enter"/> takes it down for the battlefield. At once where no change can run.
+    /// </summary>
+    static void IntoTheBattle(std::function<void()> load, std::function<void()> enter);
 
     /// <summary>Port-only: <see cref="StartScenario"/>'s last part: the scenario loaded plays (state Scenario) from the next frame.</summary>
     void EnterScenario();

@@ -10,6 +10,9 @@ namespace
     using MCKeyBindings::MCKeyTable;
     using MCKeyBindings::NoKey;
 
+    /// <summary>The scan code bit Windows' extended keys carry (MCInput::MCScanCode::Extended).</summary>
+    constexpr int16_t ExtendedScanCode = 0x100;
+
     /// <summary>A default key binding: the command, the scan code and the modifiers it needs.</summary>
     struct MCDefaultKey
     {
@@ -108,6 +111,9 @@ namespace
         {MCKeyCommand::RangeRings, 0x2f, 0},
         // Port-only (Redux HD): a co-op mark, X (free in the original's keys and the LAPTOP set).
         {MCKeyCommand::Mark, 0x2d, 0},
+        // Port-only (Redux HD): quick save and quick load, F6 and F8 (free in the original's keys).
+        {MCKeyCommand::QuickSave, 0x40, 0},
+        {MCKeyCommand::QuickLoad, 0x42, 0},
     };
 
     /// <summary>
@@ -163,6 +169,8 @@ namespace
         {MCKeyCommand::TacticalMapScrollDown, 0x150, KeyShift},
         {MCKeyCommand::TacticalMapScrollLeft, 0x14b, KeyShift},
         {MCKeyCommand::TacticalMapScrollRight, 0x14d, KeyShift},
+        {MCKeyCommand::QuickSave, 0x1f, KeyCtrl}, // ctrl+S
+        {MCKeyCommand::QuickLoad, 0x26, KeyCtrl}, // ctrl+L
     };
 
     /// <summary>
@@ -244,6 +252,9 @@ namespace
         {"COMMAND PALETTE", MCKeyCommand::TogglePalette},
         {"BIGGER INTERFACE", MCKeyCommand::InterfaceSizeUp, MCKeyCommand::InterfaceSizeUpAlternate},
         {"SMALLER INTERFACE", MCKeyCommand::InterfaceSizeDown, MCKeyCommand::InterfaceSizeDownAlternate},
+        {"SAVES"},
+        {"QUICK SAVE", MCKeyCommand::QuickSave},
+        {"QUICK LOAD", MCKeyCommand::QuickLoad},
         {"MULTIPLAYER"},
         {"CHAT", MCKeyCommand::Chat},
         {"MARK ON MAP", MCKeyCommand::Mark},
@@ -336,6 +347,8 @@ namespace
         {MCKeyCommand::Lights, "Lights"},
         {MCKeyCommand::RangeRings, "RangeRings"},
         {MCKeyCommand::Mark, "Mark"},
+        {MCKeyCommand::QuickSave, "QuickSave"},
+        {MCKeyCommand::QuickLoad, "QuickLoad"},
     };
 
     /// <summary>A key's name (as PREFS keeps it), and the Mac keyboard's label for it when that differs.</summary>
@@ -674,6 +687,18 @@ auto MCKeyBindings::Player() -> const MCKeyTable&
 void MCKeyBindings::SetPlayer(const MCKeyTable& keys)
 {
     PlayerKeys() = keys;
+}
+
+uint32_t MCKeyBindings::FromKeyEvent(const SDL_KeyboardEvent& key)
+{
+    return FromKeyEvent(ScanCodeOf(key), (key.mod & SDL_KMOD_SHIFT) != 0, (key.mod & SDL_KMOD_CTRL) != 0,
+                        (key.mod & SDL_KMOD_ALT) != 0);
+}
+
+int16_t MCKeyBindings::ScanCodeOf(const SDL_KeyboardEvent& key)
+{
+    const MCInput::MCScanCode scan = MCInput::Win32ScanCode(key.scancode);
+    return static_cast<int16_t>(scan.Code | (scan.Extended ? ExtendedScanCode : 0));
 }
 
 bool MCKeyBindings::IsModifierKey(int16_t scanCode)

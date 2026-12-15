@@ -8,6 +8,7 @@
 #include "logistics/MCUnitLimits.h"
 #include "main/MCFanCampaign.h"
 #include "main/MCLogistics.h"
+#include "save/MCMissionSave.h"
 #include "sound/MCSoundSystem.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlFlow.h"
@@ -77,14 +78,16 @@ namespace
     /// <summary>The screen's preparation's read, which the list's filling follows.</summary>
     constexpr std::string_view ReadPart = "menus.read";
 
-    std::string_view WhenText(MCSaves::MCWhen when)
+    std::string WhenText(const MCSaves::MCSave& save)
     {
-        switch (when)
+        switch (save.When)
         {
             case MCSaves::MCWhen::Before:
                 return "Before";
             case MCSaves::MCWhen::After:
                 return "After";
+            case MCSaves::MCWhen::InMission:
+                return std::format("In mission {}", MCSaves::BattleTimeText(save.InMission->Time));
             case MCSaves::MCWhen::Named:
                 break;
         }
@@ -92,20 +95,34 @@ namespace
         return "Named";
     }
 
-    /// <summary>The picked save's SAVED: "Before the mission", "After the mission", "Named".</summary>
-    std::string_view SavedText(MCSaves::MCWhen when)
+    /// <summary>The picked save's SAVED: "Before the mission", "After the mission", "In mission 12:40", "Named".</summary>
+    std::string SavedText(const MCSaves::MCSave& save)
     {
-        switch (when)
+        switch (save.When)
         {
             case MCSaves::MCWhen::Before:
                 return "Before the mission";
             case MCSaves::MCWhen::After:
                 return "After the mission";
+            case MCSaves::MCWhen::InMission:
             case MCSaves::MCWhen::Named:
-                break;
+                return WhenText(save);
         }
 
         return "Named";
+    }
+
+    /// <summary>What a save's row is named: the mission of one the game wrote, "Quick save", or the player's name for it.</summary>
+    std::string RowName(const MCSaves::MCSave& save)
+    {
+        if (save.IsQuick())
+        {
+            return std::string(MCSavesMenu::QuickText);
+        }
+
+        return save.Read && (save.When == MCSaves::MCWhen::Before || save.When == MCSaves::MCWhen::After)
+                   ? save.MissionName
+                   : save.Name;
     }
 
     /// <summary>What a save is, in DELETE's question: "Operation 2, Mission 3: Destroy enemy convoy."</summary>
@@ -116,7 +133,10 @@ namespace
             return save.Name + ".";
         }
 
-        return std::format("Operation {}, Mission {}: {}.", save.Operation, save.Mission, save.MissionName);
+        // Port-only (SPEC-mission-save.md): a single mission's has no operation.
+        return save.InMission.has_value() && save.InMission->Solo.has_value()
+                   ? save.MissionName + "."
+                   : std::format("Operation {}, Mission {}: {}.", save.Operation, save.Mission, save.MissionName);
     }
 
     /// <summary>When it was saved, in a sentence: "Saved before the mission, today at 21:52."</summary>
@@ -132,6 +152,10 @@ namespace
         else if (save.Read && save.When == MCSaves::MCWhen::After)
         {
             text += " after the mission";
+        }
+        else if (save.Read && save.When == MCSaves::MCWhen::InMission)
+        {
+            text += std::format(" {} into the mission", MCSaves::BattleTimeText(save.InMission->Time));
         }
         else if (save.Read)
         {
@@ -153,23 +177,6 @@ namespace
     MCSaves::MCCampaign PlayedCampaign()
     {
         return CurPlanet == 0 ? MCSaves::MCCampaign::Original : MCSaves::MCCampaign::Expansion;
-    }
-
-    /// <summary>Why a save wasn't written, in its window.</summary>
-    std::string_view FailedText(MCSaves::MCWritten written)
-    {
-        switch (written)
-        {
-            case MCSaves::MCWritten::BadName:
-                return MCSavesMenu::NameRefusedText;
-            case MCSaves::MCWritten::DiskFull:
-                return MCSavesMenu::DiskFullText;
-            case MCSaves::MCWritten::Saved:
-            case MCSaves::MCWritten::Failed:
-                break;
-        }
-
-        return MCSavesMenu::SaveFailedText;
     }
 
     double RmlNow()
@@ -692,8 +699,9 @@ void MCSavesScreen::Fill(std::optional<std::string> keep, const std::optional<st
     // SAVE GAME: the player's own first (what a name writes over), then the game's, each newest first.
     if (_Saving)
     {
-        std::ranges::stable_partition(saves, [](const MCSaves::MCSave& save)
-                                      { return !save.Read || save.When == MCSaves::MCWhen::Named; });
+        std::ranges::stable_partition(
+            saves, [](const MCSaves::MCSave& save)
+            { return !save.Read || save.When == MCSaves::MCWhen::Named || save.When == MCSaves::MCWhen::InMission; });
     }
 
     _Names.clear();
@@ -718,8 +726,8 @@ void MCSavesScreen::Fill(std::optional<std::string> keep, const std::optional<st
         }
 
         _Rows.push_back(MCRow{
-            .Mission = save.Read && save.When != MCSaves::MCWhen::Named ? save.MissionName : save.Name,
-            .When = save.Read ? std::string(WhenText(save.When)) : std::string(),
+            .Mission = RowName(save),
+            .When = save.Read ? WhenText(save) : std::string(),
             .Points = save.Read ? MCSaves::PointsText(save.ResourcePoints) : std::string(),
             .Date = MCSaves::Game().DateText(save.Saved),
         });
@@ -803,7 +811,7 @@ void MCSavesScreen::ShowPick()
     _PickCampaign = read ? NameOf(shown->Campaign, shownPackage) : std::string();
     _PickOperation = read ? std::format("{}{}{}", shown->Operation, OperationDot, shown->OperationName) : std::string();
     _PickMission = read ? std::to_string(shown->Mission) : std::string();
-    _PickSaved = read ? std::string(SavedText(shown->When)) : std::string();
+    _PickSaved = read ? SavedText(*shown) : std::string();
     _PickPoints = read ? MCSaves::PointsText(shown->ResourcePoints) : std::string();
     _PickDate = !shown.has_value()     ? std::string()
                 : _PickEyebrow.empty() ? MCSaves::Game().DateText(shown->Saved)
@@ -1079,6 +1087,13 @@ void MCSavesScreen::Say(MCSavesDialog::MCSay say)
 
 void MCSavesScreen::Load(const std::string& name, const std::optional<std::string>& package)
 {
+    // Port-only (Redux HD; SPEC-mission-save.md): one made in a battle goes straight to it.
+    if (MCSaves::Game().MadeInMission(name, package))
+    {
+        MCMissionSave::Play(name, package);
+        return;
+    }
+
     const std::weak_ptr<MCRmlScreen> self = weak_from_this();
     // The save loaded live from the press, a step a frame (after the briefing's document); the briefing set up once dark.
     // Port-only (SPEC-campaigns.md): first the game's data changed to its campaign's.
@@ -1167,7 +1182,7 @@ void MCSavesScreen::ShowWritten(const std::string& name, MCSaves::MCWritten writ
     }
 
     Fill(PickedSave(), PickedPackage());
-    Say(MCSavesDialog::MCSay{.Question = std::string(FailedText(written)), .Answer = "OK"});
+    Say(MCSavesDialog::MCSay{.Question = std::string(MCSavesMenu::FailedText(written)), .Answer = "OK"});
 }
 
 void MCSavesScreen::BackToCampaign()
@@ -1209,6 +1224,22 @@ void MCSavesScreen::OnDestroy()
 }
 
 // MCSavesMenu
+
+std::string_view MCSavesMenu::FailedText(MCSaves::MCWritten written)
+{
+    switch (written)
+    {
+        case MCSaves::MCWritten::BadName:
+            return NameRefusedText;
+        case MCSaves::MCWritten::DiskFull:
+            return DiskFullText;
+        case MCSaves::MCWritten::Saved:
+        case MCSaves::MCWritten::Failed:
+            break;
+    }
+
+    return SaveFailedText;
+}
 
 MCScreenFlow::MCScreenKind MCSavesMenu::Kind(MCSavesScreen::MCMode mode)
 {
