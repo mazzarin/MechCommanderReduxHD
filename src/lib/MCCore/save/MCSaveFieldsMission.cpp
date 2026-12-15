@@ -511,6 +511,10 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCCraterManager& o) -> void
     // The load made the ring as long as this game's HDFootprints has it, which needn't be what it was as saved.
     const size_t slots = o._Craters.size();
     MC_SAVED(_Craters);
+    // A free slot's -1, or one of the marks' shapes.
+    const auto drawn = [&o](const MCCraterData& mark)
+    { return mark.CraterShapeId >= -1 && mark.CraterShapeId < static_cast<int32_t>(o._Shapes.size()); };
+    MC_EXPECT("CraterShapeId", std::ranges::all_of(o._Craters, drawn));
     MC_SAVED_WITHIN(_NextSlot, 0, MCSaveLimits::LastOf(o._Craters));
 
     if (a.Reading() && !a.Error())

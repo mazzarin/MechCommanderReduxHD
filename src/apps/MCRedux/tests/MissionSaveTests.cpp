@@ -1138,6 +1138,8 @@ TEST_CASE_ISOLATED("mission save: another release's save loads what it can, and 
     refused(changed("sensors]", "_Sensors=", with("4000000000")), "too many");
     refused(changed("contacts]", "_Pool=", with("60000000")), "too many");
     refused(changed("craters]", "_NextSlot=", with("100000")), "doesn't fit");
+    refused(changed("craters]", "_Craters.0.CraterShapeId=", with("500")), "CraterShapeId");
+    refused(changed("craters]", "_Craters.0.CraterShapeId=", with("-2")), "CraterShapeId");
     refused(changed("team 0]", "_LosContacts=", with("1 65000")), "doesn't fit");
     refused(changed("team 0]", "Id=", with("7")), "Id");
     // A unit of no side: it is taken down again with the battle, its ECM with it.
