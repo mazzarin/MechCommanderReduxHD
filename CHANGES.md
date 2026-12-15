@@ -314,6 +314,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - The battle plays the same wherever you look (OB-294). The original did part of it while drawing: a building burned
   down, an explosive tank went up, a felled tree settled, and a 'Mech's jump or stride came to its end, only on your
   screen. They now happen everywhere, once a turn, as they did in view, and never while the game is paused.
+  A unit's sensor range also follows its speed every turn, not only while the tactical map is up to draw it.
 - A withdrawing unit leaves once none of its enemies is near, or once it's cornered and out of your units' sight, and a
   bailed-out vehicle crew is gone once none of your units is near enough to see it (OB-294). In the original both left
   the moment they were off your screen. A match keeps the original's rule for withdrawing units.

@@ -21,37 +21,35 @@ float SensorModifier[8] = {40.0f, 0.5f, 1.0f, 100.0f, -50.0f, 0.0f, -30.0f, -40.
 
 namespace
 {
-    /// <summary>The skilled range before it is rounded to a float (OnSensors compares it unrounded).</summary>
-    double SkilledRangeUnrounded(MCSensorSystem& sensor)
+    /// <summary>The turns a mover's range takes to change with its speed.</summary>
+    constexpr int32_t RangeChangeTurns = 6;
+
+    /// <summary>The range a sensor comes to: a mover's for its speed state, times the team multiplier.</summary>
+    double RangeToReach(const MCSensorSystem& sensor)
     {
-        if (!IsMoverClass(LockObject(sensor.Owner)->ObjectClass))
+        const std::shared_ptr<MCGameObject> owner = LockObject(sensor.Owner);
+
+        if (!IsMoverClass(owner->ObjectClass))
         {
             return static_cast<double>(sensor.Multiplier) * sensor.Range;
         }
 
-        const int32_t speedState = std::static_pointer_cast<MCMover>(LockObject(sensor.Owner))->GetSpeedState();
-        const int32_t now = Turn;
-        const double newRange = static_cast<double>(sensor.SpeedRange[speedState]) * sensor.Multiplier;
+        const int32_t speedState = std::static_pointer_cast<MCMover>(owner)->GetSpeedState();
+        return static_cast<double>(sensor.SpeedRange[speedState]) * sensor.Multiplier;
+    }
 
-        if (newRange != sensor.CurrentRange && sensor.RangeChangeTurn == -1)
-        {
-            sensor.RangeChangeTurn = Turn + 6;
-        }
+    /// <summary>The skilled range before it is rounded to a float (OnSensors compares it unrounded).</summary>
+    double SkilledRangeUnrounded(const MCSensorSystem& sensor)
+    {
+        const double newRange = RangeToReach(sensor);
 
-        if (sensor.RangeChangeTurn == -1)
+        if (sensor.RangeChangeTurn <= Turn)
         {
-            return newRange;
-        }
-
-        if (sensor.RangeChangeTurn <= now)
-        {
-            sensor.CurrentRange = static_cast<float>(newRange);
-            sensor.RangeChangeTurn = -1;
             return newRange;
         }
 
         return sensor.CurrentRange -
-               (sensor.CurrentRange - newRange) * (1.0 / static_cast<double>(sensor.RangeChangeTurn - now));
+               (sensor.CurrentRange - newRange) * (1.0 / static_cast<double>(sensor.RangeChangeTurn - Turn));
     }
 }
 
@@ -106,7 +104,32 @@ auto MCSensorSystem::SetRange(float newRange) -> void
     SpeedRange[2] = runFactor * newRange;
 }
 
-auto MCSensorSystem::GetSkilledRange() -> float
+auto MCSensorSystem::UpdateRange() -> void
+{
+    if (!IsMoverClass(LockObject(Owner)->ObjectClass))
+    {
+        return;
+    }
+
+    // OB-294 (fixed): as the float it is kept as. The original compared the product unrounded, so a range that rounding
+    // touched was never reached: its change began again each time one ended.
+    const auto newRange = static_cast<float>(RangeToReach(*this));
+
+    if (RangeChangeTurn == -1)
+    {
+        if (newRange != CurrentRange)
+        {
+            RangeChangeTurn = Turn + RangeChangeTurns;
+        }
+    }
+    else if (RangeChangeTurn <= Turn)
+    {
+        CurrentRange = newRange;
+        RangeChangeTurn = -1;
+    }
+}
+
+auto MCSensorSystem::GetSkilledRange() const -> float
 {
     // Ease toward the new range over the turns left.
     return static_cast<float>(SkilledRangeUnrounded(*this));
@@ -521,6 +544,7 @@ auto MCSensorSystem::OnSensors(MCGameObject& target) -> int
 
         MCVector3D targetPosition = target.GetPosition();
         distance = static_cast<float>(LockObject(Owner)->DistanceFrom(targetPosition));
+        UpdateRange();
         skilledRange = SkilledRangeUnrounded(*this);
         // A working probe reaches hidden targets within its share of the range.
         double probeRange = -1.0;
@@ -586,6 +610,17 @@ auto MCSensorSystemManager::NewSensor() -> std::shared_ptr<MCSensorSystem>
     std::shared_ptr<MCSensorSystem> sensor = _Sensors[_Free.back()];
     _Free.pop_back();
     return sensor;
+}
+
+auto MCSensorSystemManager::EndTurn() const -> void
+{
+    for (const std::shared_ptr<MCSensorSystem>& sensor : _Sensors)
+    {
+        if (LockObject(sensor->Owner) != nullptr && sensor->Enabled() != 0)
+        {
+            sensor->UpdateRange();
+        }
+    }
 }
 
 auto MCSensorSystemManager::FreeSensor(MCSensorSystem& sensor) -> void

@@ -326,6 +326,7 @@ auto MCScenario::Run() -> int32_t
     {
         MCFrameLog::Scope part("logic.turnend");
         ObjectList()->EndTurn();
+        SensorSystemManager().EndTurn();
     }
 
     return static_cast<int32_t>(ScenarioResult);
