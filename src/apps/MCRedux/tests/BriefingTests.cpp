@@ -3254,7 +3254,8 @@ TEST_CASE_ISOLATED("tool: --mission-saves-load loads the saves kept in a folder,
 /// changed in place to its package's, as a player's PLAY does), its briefing's READY AREA units into the drop (spare
 /// 'Mechs crewed in the 'MECH BAY first when none is ready; a force with none at all gets one of Gold's 'Mechs and
 /// MechWarriors, and the line says so), BEGIN MISSION, <c>--campaign-seconds</c> of play (a minute by default), the
-/// mission ended won and its results closed: back on SOLO MISSIONS, the mission marked WON. With <c>--campaign-hd
+/// mission ended won and its results closed: back on SOLO MISSIONS, the mission marked WON (one its own script ends as
+/// lost goes on as a loss, and the line says so). With <c>--campaign-hd
 /// &lt;pack&gt;</c>, HD art on. One that SOLO MISSIONS refuses prints why and fails. As the campaign walk: with
 /// <c>--campaign-briefing-hold yes</c> the briefing waits for the hold before BEGIN MISSION, with
 /// <c>--campaign-first-uses &lt;file&gt;</c> its first uses in play are appended there (its read-ahead lists' recording
@@ -3348,8 +3349,20 @@ TEST_CASE_ISOLATED("tool: --solo-walk plays a solo mission from SOLO MISSIONS' P
     LaunchToPlay(label);
     PrintScenario(label);
     const bool played = PlayFor(seconds, label);
+    const bool lost = !played && ScenarioResult < WonResult;
     ReportFirstUses(label, mission);
     REQUIRE(WinToResults());
+
+    // Lost by its own script (a stand-in force can't hold some): what its results say stands, so it goes on as a loss.
+    if (lost)
+    {
+        Mission()->CloseResultsScreen();
+        Settle();
+        CHECK(!MCTestGuest::OnSolo());
+        std::cout << std::format("  {}: ended by its script, lost\n", label);
+        return;
+    }
+
     std::cout << std::format("  {}: {}, won\n", label,
                              played ? std::format("played {} s", seconds) : std::string("ended by its script"));
     ScenarioResult = WonResult;
