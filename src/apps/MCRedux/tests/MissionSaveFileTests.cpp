@@ -31,6 +31,7 @@
 #include "main/MCGamePaths.h"
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
+#include "main/MCPrefs.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
@@ -38,10 +39,14 @@
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
+#include "object/MCObjectList.h"
+#include "object/MCTeam.h"
+#include "object/MCWeaponShotInfo.h"
 #include "platform/MCFileSystem.h"
 #include "save/MCMissionLaunch.h"
 #include "save/MCMissionSave.h"
 #include "save/MCMissionSaveFile.h"
+#include "save/MCPlayedSettings.h"
 #include "save/MCQuickSave.h"
 #include "terrain/MCMinimap.h"
 
@@ -1066,6 +1071,107 @@ TEST_CASE_ISOLATED("game: a loaded battle that is lost gives RETRY from the miss
     EndAndLeave(Lost);
     CHECK_EQ(GlobalLog()->CurrentMission, 0);
     CHECK_EQ(GlobalLog()->ForceMechList->Mechs.size(), NewCampaignMechs);
+}
+
+namespace
+{
+    /// <summary>A hit on everything of one side that can be destroyed: its units, its turrets and its buildings.</summary>
+    void HitAllOf(const MCTeam& side)
+    {
+        constexpr float Damage = 40.0f;
+
+        for (const std::shared_ptr<MCObjectList>& list : ObjectList()->Lists())
+        {
+            for (const std::shared_ptr<MCBaseObject> object : *list)
+            {
+                const auto thing = std::static_pointer_cast<MCGameObject>(object);
+
+                if (thing->GetAlignment() == side.Alignment && thing->IsDestroyed() == 0)
+                {
+                    MCWeaponShotInfo shot;
+                    shot.Init(nullptr, -1, Damage, 0, 0.0f);
+                    thing->HandleWeaponHit(shot, 0);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The battle fought to its end, every unit and building of one side hit turn after turn until the mission's own
+    /// script ends it: how it ended, and the campaign after its results.
+    /// </summary>
+    std::string FoughtToTheEnd(bool won)
+    {
+        constexpr int32_t MostTurns = 3000;
+        const std::shared_ptr<MCTeam> loser = won ? MCBusyBattle::EnemyTeam() : HomeTeam();
+        int32_t turns = 0;
+
+        for (; turns < MostTurns && ScenarioResult == 0; ++turns)
+        {
+            HitAllOf(*loser);
+            MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+        }
+
+        const uint32_t result = ScenarioResult;
+        std::string ended = std::format("result {} at turn {}\n", result, Turn);
+        const MCObjectiveList& objectives = Scenario()->Objectives;
+
+        for (int32_t at = 0; at < objectives.Count(); ++at)
+        {
+            ended += std::format("objective {}: {}\n", at + 1, objectives.Status(at));
+        }
+
+        std::cout << "  " << ended;
+        CHECK_EQ(result == Won, won);
+        REQUIRE(WaitFor([] { return Mission()->State == MCMissionState::Results && Mission()->ResultsUp(); }));
+        Mission()->LeaveResults();
+        REQUIRE(WaitFor([] { return !Mission()->ResultsUp() && !MCScreenChange::Running(); }));
+        return ended + CampaignText();
+    }
+
+    /// <summary>
+    /// A battle ended by its own script, then loaded from its save and fought the same: the same end, the same campaign
+    /// after it. The player has changed the difficulty meanwhile: the battle keeps the one it was saved with.
+    /// </summary>
+    void EndsTheSame(bool won)
+    {
+        if (!MCTestGame::Available())
+        {
+            return;
+        }
+
+        constexpr int32_t Easy = 0;
+        constexpr int32_t Hard = 2;
+        const std::string name = won ? "Won" : "Lost";
+        std::optional<MCTestGame::PinnedSaves> pinned;
+        REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+        const int32_t own = std::exchange(GameDifficulty, Easy);
+        REQUIRE(MCTestGame::StartCampaignMission());
+        static_cast<void>(Play(0, SavedAfter));
+        REQUIRE(MCMissionSave::Take().Write(PathOf(name)));
+        const std::string unbroken = FoughtToTheEnd(won);
+        MCSaves::Game().Look();
+        GameDifficulty = Hard;
+        LoadAsAPlayer(name);
+        CHECK_EQ(MCPlayedSettings::Of(GameDifficulty), Easy);
+        Resume();
+        const std::string loaded = FoughtToTheEnd(won);
+        ShowFirstDifference("its end and the campaign after", unbroken, loaded);
+        CHECK(loaded == unbroken);
+        // The mission over, the player's own difficulty plays again.
+        CHECK_EQ(MCPlayedSettings::Of(GameDifficulty), Hard);
+        GameDifficulty = own;
+    }
+}
+
+TEST_CASE_ISOLATED("game: a loaded battle won by its own orders leaves the campaign the unbroken one does")
+{
+    EndsTheSame(true);
+}
+
+TEST_CASE_ISOLATED("game: a loaded battle lost by its own orders leaves the campaign the unbroken one does")
+{
+    EndsTheSame(false);
 }
 
 /// <summary>
