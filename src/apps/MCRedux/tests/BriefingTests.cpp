@@ -3032,12 +3032,17 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
     }
 
     std::vector<std::string> bay;
+    // The mission played last, and how often in a row: one its script ends lost is at its briefing again.
+    int32_t last = -1;
+    int32_t plays = 0;
 
     for (;;)
     {
         REQUIRE(GlobalLog() != nullptr);
         REQUIRE(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
         const int32_t index = GlobalLog()->CurrentMission;
+        plays = index == last ? plays + 1 : 1;
+        last = index;
         const std::string mission = Mission()->Scenarios.at(static_cast<size_t>(Mission()->CurrentScenario));
         const std::string label = std::format("mission {} ({})", index, mission);
 
@@ -3061,10 +3066,13 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
 
         size_t deployed = MCRemadeTest::CrewAndDeploy(label);
 
-        if (deployed == 0)
+        // (Darkest Hours' mission 36 ends lost at once with two units, all the walk's battles had left it.)
+        REQUIRE(plays <= 2);
+
+        if (deployed == 0 || plays > 1)
         {
-            std::cout << std::format("  {}: no units left to deploy, the campaign's starting force given back\n",
-                                     label);
+            std::cout << std::format("  {}: {}, the campaign's starting force given back\n", label,
+                                     deployed == 0 ? "no units left to deploy" : "lost with what was left");
             JumpWithStartingForce(index);
             deployed = MCRemadeTest::CrewAndDeploy(label);
         }
