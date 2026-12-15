@@ -714,7 +714,9 @@
     <ClCompile Include="tests\MemoryLedgerTests.cpp" />
     <ClCompile Include="tests\MemoryRoomTests.cpp" />
     <ClCompile Include="tests\MenuUiTests.cpp" />
+    <ClCompile Include="tests\MissionEndTests.cpp" />
     <ClCompile Include="tests\MissionSaveFieldTests.cpp" />
+    <ClCompile Include="tests\MissionSaveTests.cpp" />
     <ClCompile Include="tests\MissionTests.cpp" />
     <ClCompile Include="tests\MoverTests.cpp" />
     <ClCompile Include="tests\MultiPlayerTests.cpp" />

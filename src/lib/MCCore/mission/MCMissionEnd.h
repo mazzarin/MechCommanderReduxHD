@@ -86,25 +86,6 @@ private:
 
 namespace MCMissionEnd
 {
-    /// <summary>A commander's line on a match's results: its place by kills, the player's name, the kills.</summary>
-    struct MCCommanderLine
-    {
-        /// <summary>The place (1-6) by kills, among the commanders listed.</summary>
-        int32_t Place = 0;
-        /// <summary>The player's name (kept: the session may be left before the results close).</summary>
-        std::string Name;
-        /// <summary>The session's player number (the player's colour).</summary>
-        int32_t Number = -1;
-        int32_t Score = 0;
-        /// <summary>The room's team (1 or 2) the commander's pilots fought for; 0 when it can't be told.</summary>
-        int32_t Team = 0;
-        /// <summary>
-        /// Port-only (Redux HD): the map's third side's line (MCMatchFeature::Renegades), under its name, with the
-        /// units they lost; a player's line has none.
-        /// </summary>
-        std::optional<int32_t> Losses;
-    };
-
     /// <summary>
     /// The results come up: they take the game's input (EventsToMissionResultsScreen), the battle's callbacks stop and
     /// its cursor goes.
@@ -118,7 +99,7 @@ namespace MCMissionEnd
     MCMissionResults Gather();
 
     /// <summary>
-    /// A match's commanders by kills, named while the session is there (before <see cref="LeaveBattle"/>); Port-only
+    /// A match's commanders by kills, named while the session is there (<see cref="Gather"/>); Port-only
     /// (Redux HD): the map's third side's among them, where the match has one.
     /// </summary>
     std::vector<MCCommanderLine> CommanderLines(const MCMissionResults& results);

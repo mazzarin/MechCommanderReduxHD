@@ -314,7 +314,13 @@
     <ClCompile Include="tests\MenuUiTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\MissionEndTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\MissionSaveFieldTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\MissionSaveTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\MissionTests.cpp">

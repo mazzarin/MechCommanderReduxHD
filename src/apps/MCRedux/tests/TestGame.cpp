@@ -1016,7 +1016,7 @@ namespace MCTestGame
         return false;
     }
 
-    bool ReachFirstResults(uint32_t result)
+    bool ReachFirstResults(uint32_t result, const std::function<void()>& inMission)
     {
         // Twenty seconds: the scenario's end and the results' fade in.
         constexpr int32_t MostFrames = 300;
@@ -1027,6 +1027,12 @@ namespace MCTestGame
         }
 
         REQUIRE(StartCampaignMission());
+
+        if (inMission)
+        {
+            inMission();
+        }
+
         ScenarioResult = result;
         Mission()->EndScenarioRequested = -1;
 

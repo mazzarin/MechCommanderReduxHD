@@ -724,14 +724,19 @@ TEST_CASE_ISOLATED("game: a host's REMATCH from its match's results hosts the ro
     constexpr uint32_t BothSidesLost = 3;
     const std::string address = std::format("127.0.0.1:{}", Port);
     const MCTestGame::SaveGameCleanup saves;
-    REQUIRE(MCTestGame::ReachFirstResults(BothSidesLost));
+    // A match from before its end: its way on is settled with its result.
+    auto host = std::make_shared<MCMultiPlayer>();
+    REQUIRE(MCTestGame::ReachFirstResults(BothSidesLost,
+                                          [&host]
+                                          {
+                                              MCGameContext::Current().SetMultiPlayer(host);
+                                              REQUIRE_EQ(host->Start(), 0);
+                                              host->InMission = true;
+                                          }));
     REQUIRE(GlobalLog() == nullptr);
 
     // The match's room, as the LAN games host it (here once the results are up, with no screens to host from), and ANN
     // in it; the match under way since the room's start.
-    auto host = std::make_shared<MCMultiPlayer>();
-    MCGameContext::Current().SetMultiPlayer(host);
-    REQUIRE_EQ(host->Start(), 0);
     MCSessionManager& manager = *host->SessionManager;
     manager.ConnectTcp(address);
     REQUIRE_EQ(host->CreateSession("COMMANDER'S GAME", "COMMANDER", 4), 0);

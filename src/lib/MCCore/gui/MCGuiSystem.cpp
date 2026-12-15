@@ -433,21 +433,10 @@ auto MCGuiSystem::Stop() -> void
 
     if (Mission() != nullptr)
     {
-        // Port fix: a results screen still up ends its scenario as it closes, which ends a launcher's game still in
-        // its match (KillTheGame). The original's KillTheGame left the process there; the port's throw would find no
-        // catch past RunGame's run (std::terminate). The game is ending already: the rest of the stop goes on.
-        // Port-only: with no fade into the logistics it goes back to (CanFade).
+        // Port-only (Redux HD): a game stopped at a mission's results goes nowhere after them: its win is saved already
+        // (MCMission::ShowEnd). With no fade (CanFade).
         _Stopping = true;
-
-        try
-        {
-            Mission()->CloseResultsScreen();
-        }
-        catch (const MCGameQuit& quit)
-        {
-            SDL_Log("GuiSystem: the results screen's close ended the game (code %d) as it stopped", quit.ExitCode);
-        }
-
+        Mission()->StopAtResults();
         _Stopping = false;
     }
 

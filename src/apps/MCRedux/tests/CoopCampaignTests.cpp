@@ -1849,6 +1849,29 @@ TEST_CASE("co-op: the results message carries the host's shares and gains, and a
     CHECK(!MCReadCoopResults(MCCoopResultsMessage(ranked)).has_value());
 }
 
+/// <summary>
+/// Port-only (Redux HD): what a co-op host's mission gave each seat travels whole, the first of more than a message
+/// carries; one malformed (cut short, padded, a seat past the most a campaign has, none of a component) is refused.
+/// </summary>
+TEST_CASE("co-op: the salvage message says who got what, and a malformed one is refused")
+{
+    const std::vector<MCCoopSpoil> spoils = {{.Seat = 0, .Unit = 513}, {.Seat = 1, .MasterId = 12, .Count = 3}};
+    const std::vector<uint8_t> message = MCCoopSpoilsMessage(spoils);
+    CHECK_EQ(LinkupHeaderOf(message), GuaranteedHeader(MCMPMessageType::CoopSpoils));
+    CHECK(MCReadCoopSpoils(message) == std::optional(spoils));
+    CHECK(MCReadCoopSpoils(MCCoopSpoilsMessage({})) == std::optional(std::vector<MCCoopSpoil>()));
+    CHECK(!MCReadCoopSpoils(Padded(message)).has_value());
+    CHECK(!MCReadCoopSpoils(CutShort(message)).has_value());
+    const std::vector<MCCoopSpoil> farSeat = {{.Seat = static_cast<uint8_t>(MCCoopMostSeats), .Unit = 1}};
+    CHECK(!MCReadCoopSpoils(MCCoopSpoilsMessage(farSeat)).has_value());
+    const std::vector<MCCoopSpoil> none = {{.Seat = 0, .MasterId = 1, .Count = 0}};
+    CHECK(!MCReadCoopSpoils(MCCoopSpoilsMessage(none)).has_value());
+    const std::vector<MCCoopSpoil> many(MCCoopMostSpoils + 1, spoils[0]);
+    const std::optional<std::vector<MCCoopSpoil>> read = MCReadCoopSpoils(MCCoopSpoilsMessage(many));
+    REQUIRE(read.has_value());
+    CHECK_EQ(read->size(), MCCoopMostSpoils);
+}
+
 namespace
 {
     /// <summary>A dealt START0's seats in the 'Mech bay tests: seat 0's force a Commando A and a Firestarter W, seat 1's a Commando W.</summary>

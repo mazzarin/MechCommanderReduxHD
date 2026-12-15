@@ -542,15 +542,10 @@ TEST_CASE_ISOLATED("game: the hold is kept past a mission's end only where a mis
     constexpr uint32_t Lost = 0;
     constexpr uint32_t Won = 4;
 
-    // The campaign's win: its next mission held from the results' close, its own let go of.
-    PlayToResultsAndBack(Won, false);
-    const std::vector<std::string>& missions = Mission()->Scenarios;
-    REQUIRE(missions.size() > 1);
-    CHECK(MCHdArt::HoldsFor(missions[1]));
-    CHECK(!MCHdArt::HoldsFor(missions[0]));
+    REQUIRE(MCTestGame::StartCampaignMission());
 
     // What the way back keeps, by where it goes: a loss replays the mission; a quick-start win goes to SOLO
-    // MISSIONS; a match keeps it for its rematch alone.
+    // MISSIONS; a match keeps it for its rematch alone. (Asked in the mission: once it has ended, its way on is taken.)
     const auto keeps = [](uint32_t result, bool solo)
     {
         const uint32_t wasResult = ScenarioResult;
@@ -570,6 +565,13 @@ TEST_CASE_ISOLATED("game: the hold is kept past a mission's end only where a mis
     CHECK(!MCRoomEnd::RematchAfterMatch());
     CHECK(!keeps(Won, false));
     MCGameContext::Current().SetMultiPlayer(nullptr);
+
+    // The campaign's win: its next mission held from the results' close, its own let go of.
+    EndToResultsAndBack(Won, false);
+    const std::vector<std::string>& missions = Mission()->Scenarios;
+    REQUIRE(missions.size() > 1);
+    CHECK(MCHdArt::HoldsFor(missions[1]));
+    CHECK(!MCHdArt::HoldsFor(missions[0]));
 
     // A quick-start mission won: SOLO MISSIONS (stage 2's landing; a screen of its own over the main menu since 6 Dec),
     // and nothing held.
@@ -3330,6 +3332,38 @@ namespace
         const std::string name = MCFormatPrintf(LoadGameString(format, FormatLength).c_str(), 1, mission);
         return MCFileSystem::ResolveWrite(GamePath(SavePath, name, ".sav"));
     }
+
+    /// <summary>A folder where each save goes, so the disk doesn't take it; gone with the test, however it ends.</summary>
+    struct MCSavesBlocked
+    {
+        MCSavesBlocked() = default;
+        MCSavesBlocked(const MCSavesBlocked&) = delete;
+        MCSavesBlocked& operator=(const MCSavesBlocked&) = delete;
+        ~MCSavesBlocked() { Clear(); }
+
+        void Block(const std::filesystem::path& save)
+        {
+            std::filesystem::remove_all(save);
+            REQUIRE(std::filesystem::create_directories(save / "in the way"));
+            Saves.push_back(save);
+        }
+
+        void Clear()
+        {
+            for (const std::filesystem::path& save : Saves)
+            {
+                // (A save made since is left to the tests' own clean-up.)
+                std::error_code ignored;
+
+                if (std::filesystem::is_directory(save, ignored))
+                {
+                    std::filesystem::remove_all(save, ignored);
+                }
+            }
+        }
+
+        std::vector<std::filesystem::path> Saves;
+    };
 }
 
 /// <summary>
@@ -3352,9 +3386,8 @@ TEST_CASE_ISOLATED("game: a campaign save the disk doesn't take, before a missio
     NewCampaign();
     Settle();
     const std::filesystem::path before = GamesSave(BeforeFormat, 1);
-    // (A failed run's may be left in the tests' folder.)
-    std::filesystem::remove_all(before);
-    REQUIRE(std::filesystem::create_directories(before / "in the way"));
+    MCSavesBlocked beforeBlocked;
+    beforeBlocked.Block(before);
     REQUIRE(MCRemadeTest::CrewAndDeploy(label) > 0);
     REQUIRE(MCRemadeTest::Press(ShowDeploy(), "begin"));
     Settle();
@@ -3367,7 +3400,7 @@ TEST_CASE_ISOLATED("game: a campaign save the disk doesn't take, before a missio
     Settle();
     REQUIRE(MCRmlDialogs::Shown());
     CHECK(Mission()->State == MCMissionState::Logistics);
-    std::filesystem::remove_all(before);
+    beforeBlocked.Clear();
     MCRmlDialogs::Dialog()->PressMain();
     CHECK(std::filesystem::is_regular_file(before));
 
@@ -3378,14 +3411,13 @@ TEST_CASE_ISOLATED("game: a campaign save the disk doesn't take, before a missio
 
     REQUIRE(Mission()->State == MCMissionState::Scenario);
 
-    // Won, the save after it in the way: told at the next briefing, and made there.
-    std::vector<std::filesystem::path> after;
+    // Won, the save after it in the way: told on the results, and again when tried again there. Left unanswered (a room
+    // takes a mission out so), the question goes with the results, and the next briefing asks again and makes the save.
+    MCSavesBlocked after;
 
     for (const int32_t mission : {1, 2})
     {
-        after.push_back(GamesSave(AfterFormat, mission));
-        std::filesystem::remove_all(after.back());
-        REQUIRE(std::filesystem::create_directories(after.back() / "in the way"));
+        after.Block(GamesSave(AfterFormat, mission));
     }
 
     while (Scenario()->StartingUp)
@@ -3394,8 +3426,19 @@ TEST_CASE_ISOLATED("game: a campaign save the disk doesn't take, before a missio
     }
 
     REQUIRE(WinToResults());
-    ScenarioResult = WonResult;
+    const auto asked = []
+    {
+        return MCRmlDialogs::Shown() && MCRmlDialogs::Dialog(MCRmlFlow::MCOn::Mission)->Said().Text ==
+                                            std::string(MCLogistics::CampaignNotSavedText);
+    };
+
+    REQUIRE(asked());
+    MCRmlDialogs::Dialog(MCRmlFlow::MCOn::Mission)->PressMain();
+    MCTestGame::RunFrame(ToolFrameSeconds);
+    CHECK(asked());
+    CHECK(!Mission()->WinKept());
     Mission()->CloseResultsScreen();
+    CHECK(!MCRmlDialogs::Dialog(MCRmlFlow::MCOn::Mission)->Shown());
 
     for (int32_t frame = 0; frame < MostFramesToBriefing && !MCRmlDialogs::Shown(); frame++)
     {
@@ -3406,15 +3449,11 @@ TEST_CASE_ISOLATED("game: a campaign save the disk doesn't take, before a missio
     CHECK_EQ(MCRmlDialogs::Dialog()->Said().Text, std::string(MCLogistics::CampaignNotSavedText));
     CHECK_EQ(GlobalLog()->CurrentMission, 1);
 
-    for (const std::filesystem::path& blocked : after)
-    {
-        std::filesystem::remove_all(blocked);
-    }
-
+    after.Clear();
     MCRmlDialogs::Dialog()->PressMain();
     Settle();
     CHECK(!MCRmlDialogs::Shown());
-    CHECK_EQ(std::ranges::count_if(after, [](const std::filesystem::path& made)
+    CHECK_EQ(std::ranges::count_if(after.Saves, [](const std::filesystem::path& made)
                                    { return std::filesystem::is_regular_file(made); }),
              1);
 }

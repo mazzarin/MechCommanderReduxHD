@@ -138,6 +138,11 @@ void HandleAppCoopPause(uint32_t fromID, std::span<const uint8_t> msg);
 /// </summary>
 void HandleAppCoopResults(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>
+/// Port-only (Redux HD): a co-op guest takes what its host's won mission gave each seat (MCMPMessageType::CoopSpoils);
+/// one malformed, or with no co-op guest's mission there, is dropped.
+/// </summary>
+void HandleAppCoopSpoils(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>
 /// Port-only (Redux HD): a co-op player's mark (MCMPMessageType::CoopMark) on this game's minimap; one off the map, from
 /// a player with no seat, or outside a co-op mission, is dropped.
 /// </summary>

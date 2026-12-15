@@ -139,8 +139,18 @@ struct MCCoopDealt
     int32_t Disabler = 0;
     /// <summary>A handed-over 'Mech's MechWarrior's callsign, empty when it came without one.</summary>
     std::string Callsign;
+    /// <summary>A 'Mech's own part id in the mission, the same on every game (0 for a component).</summary>
+    int32_t Unit = 0;
 
     bool operator==(const MCCoopDealt&) const = default;
+};
+
+/// <summary>Port-only (Redux HD): what a co-op mission gave one player beside their own units' results.</summary>
+struct MCCoopSpoilsOf
+{
+    /// <summary>The player's (their seat's) name.</summary>
+    std::string Name;
+    std::vector<MCCoopSpoil> Things;
 };
 
 /// <summary>
@@ -379,12 +389,18 @@ public:
     /// </summary>
     static void ApplyResults();
     /// <summary>
-    /// The host, as a won mission's results come up: its results gathered, applied, saved and sent at once
-    /// (<see cref="GatherResults"/>, <see cref="ApplyResults"/>, with a logistics made to read the seats), so a guest
-    /// that leaves the results first has the win in its copy. A disk that didn't take the save says so, to try again; left
-    /// so, the way back from the results tries once more.
+    /// The host, before a won mission's results show (MCMission::KeepWin): its results gathered
+    /// (<see cref="GatherResults"/>) applied and saved, as <see cref="ApplyResults"/> has them, with a logistics made to
+    /// read the seats: whether they were, or there were none. Asked again after a disk that didn't take the save, it
+    /// tries the same results again.
     /// </summary>
-    static void TakeResults();
+    static bool SaveWin();
+    /// <summary>Whether this game hosts the co-op mission won, its save the one every game takes.</summary>
+    static bool HoldsWin();
+    /// <summary>
+    /// The host's saved win sent to every guest, as its results come up, so one that leaves them first has it in its copy.
+    /// </summary>
+    static void TellWin();
     /// <summary>A guest at a won mission's results: whether the host's save with the win is still to come.</summary>
     static bool AwaitsWin();
     /// <summary>
@@ -453,6 +469,14 @@ public:
     /// screen (<see cref="Awarded"/>); refused (logged) outside a co-op guest's mission, or for other seats than its.
     /// </summary>
     static void TakeResultsSent(const MCCoopResults& results);
+    /// <summary>Port-only (Redux HD): a guest takes what its host's won mission gave each seat (CoopSpoils).</summary>
+    static void TakeSpoils(std::vector<MCCoopSpoil> spoils);
+    /// <summary>
+    /// Port-only (Redux HD): what the mission gave each player who got anything beside their own units' results, as every
+    /// game's results list it: this game's own first, the others' in their seats' order; none till a guest's host has
+    /// said.
+    /// </summary>
+    static std::optional<std::vector<MCCoopSpoilsOf>> Spoils();
 
     /// <summary>A seat's state read (<see cref="ReadSeatState"/>): its company, and its save.</summary>
     struct MCSeatRead
@@ -607,6 +631,11 @@ public:
     /// results (<see cref="ApplyResults"/>).
     /// </summary>
     std::optional<MCCoopResults> Awarded;
+    /// <summary>
+    /// Port-only (Redux HD): what the last co-op mission gave the seats (<see cref="Spoils"/>): the host's as it gathered
+    /// it (<see cref="GatherResults"/>), a guest's as its host told it; gone with <see cref="Awarded"/>.
+    /// </summary>
+    std::optional<std::vector<MCCoopSpoil>> Given;
 
 private:
     /// <summary>The host's: what it knows of a guest seated or asking.</summary>
@@ -782,6 +811,8 @@ private:
     /// campaign and each seat as before the mission, as a save not made does, and the player is told.
     /// </summary>
     bool Apply(MCCoopAfterMission& after);
+    /// <summary>The seats' results files (<see cref="Gather"/>) deleted, done with.</summary>
+    void DropResultsFiles();
     /// <summary>
     /// The host: seat <paramref name="seat"/>'s company after the mission, read from its image with its results file (<see
     /// cref="ApplyResults"/>), the shop's MechWarriors killed there added to <paramref name="killed"/>; none when they

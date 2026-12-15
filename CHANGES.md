@@ -427,6 +427,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A campaign save the disk doesn't take, before a mission or after one, says so and can be tried again. The
   original went on in silence, and the next LOAD GAME was a mission back. In a co-op campaign, a seat change or any
   player's buy that can't be saved is undone, even when the disk is full, so every player has the same campaign.
+- **Redux HD.** A won mission is saved as its results come up, so quitting the game on them keeps the win. It was saved
+  on the way to the next briefing, and LOAD GAME was a mission back.
 - A lost mission played again still requires the vehicle or 'Mech it required the first time (OB-287).
 - The 'MECH BAY's weapon list (CLASSIC's, in Redux HD) takes off the copy of a weapon whose line was picked (OB-291).
   With two of one weapon, one damaged, listed after a weapon of the same range, the original took off the sound one and
@@ -534,6 +536,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   whose parts are gone asks again before it takes a weapon off.
 - **Redux HD.** A co-op mission's win is saved and sent to every player as the results come up, so a guest who leaves
   them before the host has it in their copy of the campaign.
+- **Redux HD.** A co-op mission's results list the salvage under the name of each player who got it, the same on every
+  player's screen. They had no salvage list.
+- **Redux HD.** A player who left a match stays on its results, with their kills, under their own name.
 - **Redux HD.** A co-op player's vehicles, and 'Mechs that are alike, stay in order when the campaign is loaded. The
   vehicle that was dropped is the one used up, and the one picked of two alike is the one sold.
 - **Redux HD.** A co-op mission goes on when the only other player leaves it. The host plays on and commands their units
