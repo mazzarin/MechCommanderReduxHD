@@ -16,7 +16,9 @@
 #include "platform/MCFileSystem.h"
 #include "platform/MCUtf8Path.h"
 #include "save/MCBattleSave.h"
+#include "save/MCMissionSaveFile.h"
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -149,6 +151,8 @@ namespace
     struct MCSavedAt
     {
         int32_t Turn = 0;
+        /// <summary>How long the game's thread took over it.</summary>
+        double WriteMs = 0.0;
         std::string Saved;
         uint64_t ClockPhase = 0;
         MCTestGame::MCPartHashes Then{};
@@ -221,8 +225,12 @@ namespace
 
     MCSavedAt SaveNow(int32_t turn)
     {
+        const auto start = std::chrono::steady_clock::now();
+        std::string saved = MCBattleSave::Write();
+        const std::chrono::duration<double, std::milli> took = std::chrono::steady_clock::now() - start;
         return {.Turn = turn,
-                .Saved = MCBattleSave::Write(),
+                .WriteMs = took.count(),
+                .Saved = std::move(saved),
                 .ClockPhase = ClockPhase(),
                 .Then = MCTestGame::PartHashes(),
                 .Listed = Listings(),
@@ -333,8 +341,15 @@ namespace
             }
         }
 
-        std::cout << std::format("  {}: {} saves loaded, {} turns after each, the last {} bytes\n", mission,
-                                 saves.size(), after, saves.empty() ? 0 : saves.back().Saved.size());
+        // What a save costs: the game's thread stops for its text, and the file is made of it off the thread.
+        const auto slowest = std::ranges::max_element(saves, {}, &MCSavedAt::WriteMs);
+        MCMissionSaveFile file{.Header = mission, .Parts = {}, .Damaged = {}};
+        file.Add("battle", slowest->Saved);
+        const std::expected<std::vector<uint8_t>, std::string> packed = file.Pack();
+        REQUIRE(packed.has_value());
+        std::cout << std::format(
+            "  {}: {} saves loaded, {} turns after each; the slowest {:.1f} ms to write, {} bytes, {} in its file\n",
+            mission, saves.size(), after, slowest->WriteMs, slowest->Saved.size(), packed->size());
     }
 
     const MCPlay BusyPlay{.Orders = Stage, .Looks = InView};

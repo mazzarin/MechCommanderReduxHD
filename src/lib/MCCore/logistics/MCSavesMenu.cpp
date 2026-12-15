@@ -78,16 +78,17 @@ namespace
     /// <summary>The screen's preparation's read, which the list's filling follows.</summary>
     constexpr std::string_view ReadPart = "menus.read";
 
-    std::string WhenText(const MCSaves::MCSave& save)
+    /// <summary>A row's SAVED: "Before", "During" or "After" the mission, or "Named".</summary>
+    std::string_view WhenText(MCSaves::MCWhen when)
     {
-        switch (save.When)
+        switch (when)
         {
             case MCSaves::MCWhen::Before:
                 return "Before";
             case MCSaves::MCWhen::After:
                 return "After";
             case MCSaves::MCWhen::InMission:
-                return std::format("In mission {}", MCSaves::BattleTimeText(save.InMission->Time));
+                return "During";
             case MCSaves::MCWhen::Named:
                 break;
         }
@@ -105,8 +106,9 @@ namespace
             case MCSaves::MCWhen::After:
                 return "After the mission";
             case MCSaves::MCWhen::InMission:
+                return std::format("In mission {}", MCSaves::BattleTimeText(save.InMission->Time));
             case MCSaves::MCWhen::Named:
-                return WhenText(save);
+                break;
         }
 
         return "Named";
@@ -727,7 +729,7 @@ void MCSavesScreen::Fill(std::optional<std::string> keep, const std::optional<st
 
         _Rows.push_back(MCRow{
             .Mission = RowName(save),
-            .When = save.Read ? WhenText(save) : std::string(),
+            .When = save.Read ? std::string(WhenText(save.When)) : std::string(),
             .Points = save.Read ? MCSaves::PointsText(save.ResourcePoints) : std::string(),
             .Date = MCSaves::Game().DateText(save.Saved),
         });

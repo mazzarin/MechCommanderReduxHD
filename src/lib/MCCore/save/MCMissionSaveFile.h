@@ -20,6 +20,9 @@ struct MCMissionSaveFile
     void Add(std::string_view name, std::span<const uint8_t> bytes);
     void Add(std::string_view name, std::string_view text);
 
+    /// <summary>Whether the header read is the one written (it has a checksum too).</summary>
+    bool HeaderWhole() const;
+
     /// <summary>The whole file's bytes, to write; or what kept it from being made.</summary>
     std::expected<std::vector<uint8_t>, std::string> Pack() const;
 

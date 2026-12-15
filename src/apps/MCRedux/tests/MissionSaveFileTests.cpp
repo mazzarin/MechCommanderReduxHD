@@ -6,20 +6,28 @@
 #include "MCScratchFolder.h"
 #include "MCTest.h"
 #include "MCTwoGames.h"
+#include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCScreenChange.h"
 #include "iface/MCBattleNotice.h"
+#include "logistics/MCMainMenuScreen.h"
+#include "logistics/MCMenuScreens.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCPauseScreen.h"
+#include "logistics/MCSaves.h"
+#include "logistics/MCSavesMenu.h"
+#include "logistics/MCUnitLimits.h"
 #include "main/MCGamePaths.h"
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "platform/MCFileSystem.h"
+#include "save/MCMissionLaunch.h"
 #include "save/MCMissionSave.h"
+#include "save/MCMissionSaveFile.h"
 #include "save/MCQuickSave.h"
 
 #include <filesystem>
@@ -243,6 +251,60 @@ TEST_CASE_ISOLATED(
     InANewRun(Lost);
 }
 
+/// <summary>
+/// A save's file damaged in any one byte: each part, the header with them, read back as it was written or named as
+/// damaged, never read wrong; and cut short anywhere, the same.
+/// </summary>
+TEST_CASE("mission save: a file damaged in any byte, or cut short, never reads a part wrong")
+{
+    MCMissionSaveFile file;
+    file.Header = "FITini\r\n\r\n[MissionSave]\r\nl Format = 1\r\n\r\nFITend\r\n";
+    file.Add("launch", std::string_view("[launch]\nScenario=mis0101\nPoints=5000\n"));
+    file.Add("battle", std::string_view("[scenario]\nTurn=200\nTime=13.3333\n"));
+    const std::expected<std::vector<uint8_t>, std::string> packed = file.Pack();
+    REQUIRE(packed.has_value());
+    constexpr std::array<uint8_t, 3> Flips = {0x01, 0x80, 0xff};
+    int32_t refused = 0;
+    int32_t named = 0;
+
+    const auto isRight = [&](std::vector<uint8_t> bytes)
+    {
+        const std::expected<MCMissionSaveFile, std::string> read = MCMissionSaveFile::Read("damaged", std::move(bytes));
+
+        if (!read.has_value())
+        {
+            refused++;
+            return true;
+        }
+
+        named += read->Damaged.empty() ? 0 : 1;
+        // A part missing with none named would be one the file never had.
+        return (read->Header == file.Header || !read->HeaderWhole()) &&
+               std::ranges::all_of(read->Parts,
+                                   [&file](const auto& part) { return std::ranges::contains(file.Parts, part); }) &&
+               (read->Parts.size() == file.Parts.size() || !read->Damaged.empty());
+    };
+
+    for (size_t at = 0; at < packed->size(); at++)
+    {
+        for (const uint8_t flip : Flips)
+        {
+            std::vector<uint8_t> bytes = *packed;
+            bytes[at] ^= flip;
+            MCTest::Scope scope(std::format("byte {} of {} changed by {:02x}", at, packed->size(), flip));
+            CHECK(isRight(std::move(bytes)));
+        }
+
+        MCTest::Scope scope(std::format("cut at byte {} of {}", at, packed->size()));
+        CHECK(isRight({packed->begin(), packed->begin() + static_cast<std::ptrdiff_t>(at)}));
+    }
+
+    std::cout << std::format("  {} bytes: {} files refused whole, {} with a part named damaged\n", packed->size(),
+                             refused, named);
+    CHECK(refused > 0);
+    CHECK(named > 0);
+}
+
 namespace
 {
     /// <summary>The longest a write, a load or a notice takes, in frames.</summary>
@@ -290,10 +352,10 @@ namespace
         CHECK(!GamePaused);
     }
 
-    const std::filesystem::path& QuickSaveFile()
+    /// <summary>The original campaign's quick slot, in the saves' folder the game uses now.</summary>
+    std::filesystem::path QuickSaveFile()
     {
-        static const std::filesystem::path path = MCTestGame::UserFolder() / "data" / "savegame" / "Quick save.sav";
-        return path;
+        return MCFileSystem::ResolveWrite(SavePath + "Quick save.sav");
     }
 }
 
@@ -360,4 +422,227 @@ TEST_CASE_ISOLATED("game: F6 saves the battle and F8 goes back to it, paused, in
     CHECK(std::filesystem::last_write_time(QuickSaveFile()) > before);
     CHECK(GamePaused);
     MCScreenInput::SaveWindowShot("quick_save_paused");
+}
+
+namespace
+{
+    /// <summary>The 'Mechs a new campaign has.</summary>
+    constexpr size_t NewCampaignMechs = 3;
+
+    /// <summary>The save's file changed by <paramref name="change"/>, then written again.</summary>
+    void Rewrite(const std::function<void(MCMissionSaveFile&)>& change)
+    {
+        std::expected<MCMissionSaveFile, std::string> file =
+            MCMissionSaveFile::Read("a test's save", BytesOf(QuickSaveFile()));
+        REQUIRE(file.has_value());
+        change(*file);
+        REQUIRE(file->Write(QuickSaveFile()));
+        MCSaves::Game().Look();
+    }
+
+    /// <summary>The change of screen running, and any it leads to, done.</summary>
+    void FinishChange()
+    {
+        REQUIRE(WaitFor([] { return !MCScreenChange::Running(); }));
+    }
+
+    /// <summary>LOAD GAME from the main menu; its one save, the quick one, picked.</summary>
+    MCSavesScreen& OpenLoadGame()
+    {
+        REQUIRE(MCScreenFlow::Open(MCMenuScreens::Load()));
+        FinishChange();
+        REQUIRE(MCSavesMenu::Screen().has_value());
+        MCSavesScreen& load = MCSavesMenu::Screen()->get();
+        REQUIRE_EQ(load.Rows().size(), size_t{1});
+        CHECK_EQ(load.Rows()[0].Mission, std::string(MCSavesMenu::QuickText));
+        return load;
+    }
+
+    /// <summary>The dialog a refused load opens.</summary>
+    MCRmlDialog& Refused()
+    {
+        const std::shared_ptr<MCRmlDialog> dialog = MCRemadeTest::OnTop<MCRmlDialog>();
+        REQUIRE(dialog != nullptr);
+        return *dialog;
+    }
+
+    std::string RefusedWith()
+    {
+        return MCRemadeTest::Words(Refused(), "say");
+    }
+
+    /// <summary><paramref name="text"/> with the line <paramref name="name"/> holding <paramref name="value"/>.</summary>
+    std::string WithLine(std::string_view text, std::string_view name, std::string_view value)
+    {
+        const std::string start = std::format("\n{}=", name);
+        std::string changed(text);
+        const size_t at = changed.find(start);
+        REQUIRE(at != std::string::npos);
+        const size_t from = at + start.size();
+        changed.replace(from, changed.find('\n', from) - from, value);
+        return changed;
+    }
+
+    void SetPart(MCMissionSaveFile& file, std::string_view name, const std::string& text)
+    {
+        const auto part = std::ranges::find(file.Parts, name, &std::pair<std::string, std::vector<uint8_t>>::first);
+        REQUIRE(part != file.Parts.end());
+        part->second.assign(text.begin(), text.end());
+    }
+
+    void ToMainMenuFromTheBattle()
+    {
+        EndAndLeave(Lost);
+        MCMenuScreens::LeaveCampaign();
+        FinishChange();
+        REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Main());
+    }
+}
+
+/// <summary>
+/// A save made in a battle, from the menus: LOAD GAME's row says it's one, and LOAD goes straight to its battle,
+/// paused, as CONTINUE does; one that can't be loaded says why and changes nothing: a file that isn't a save, one whose
+/// campaign isn't there, and one whose battle is damaged, which offers its mission from the start.
+/// </summary>
+TEST_CASE_ISOLATED("game: LOAD GAME and CONTINUE load a battle's save, and a damaged one offers its mission's start")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    REQUIRE(MCTestGame::StartCampaignMission());
+    static_cast<void>(Play(0, SavedAfter));
+    const uint32_t savedTurn = Turn;
+    // Only the quick save is left in the folder, the newest.
+    const std::filesystem::path folder = QuickSaveFile().parent_path();
+    const MCMissionSaveFile made = MCMissionSave::Take();
+    const std::expected<MCMissionLaunch, std::string> launch = MCMissionLaunch::From(made);
+    REQUIRE(launch.has_value());
+    const int32_t points = launch->Points;
+    const auto onlyTheQuickSave = [&folder, &made]
+    {
+        std::vector<std::filesystem::path> others;
+
+        for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(folder))
+        {
+            if (entry.path().extension() == ".sav")
+            {
+                others.push_back(entry.path());
+            }
+        }
+
+        for (const std::filesystem::path& path : others)
+        {
+            std::filesystem::remove(path);
+        }
+
+        REQUIRE(made.Write(QuickSaveFile()));
+        MCSaves::Game().Look();
+    };
+
+    ToMainMenuFromTheBattle();
+    onlyTheQuickSave();
+
+    // LOAD GAME: its row, then the battle.
+    {
+        MCSavesScreen& load = OpenLoadGame();
+        CHECK_EQ(load.Rows()[0].When, std::string("During"));
+        MCScreenInput::SaveWindowShot("load_game_in_mission");
+        load.PressMain();
+        ComesInPaused();
+        CHECK_EQ(Turn, savedTurn);
+        CHECK(MCSavesMenu::Screen() == std::nullopt || !MCSavesMenu::Screen()->get().Shown());
+        Resume();
+        static_cast<void>(Play(SavedAfter, 15));
+    }
+
+    // CONTINUE: the newest save, the battle's.
+    ToMainMenuFromTheBattle();
+    onlyTheQuickSave();
+    // No campaign open, as at the game's start (with one, RETURN TO GAME is there instead).
+    GlobalLog()->CurrentMission = -1;
+    MCMainMenuScreen& main = MCMainMenuScreens::Screen(MCMainPanel::Main)->get();
+    main.Refresh();
+    REQUIRE(WaitFor([&main] { return MCRemadeTest::Visible(main, "continue"); }));
+    REQUIRE(MCRemadeTest::Press(main, "continue"));
+    ComesInPaused();
+    CHECK_EQ(Turn, savedTurn);
+    Resume();
+    ToMainMenuFromTheBattle();
+
+    // Refused with nothing changed: LOAD GAME still up under the words.
+    const auto isRefused = [](std::string_view words)
+    {
+        MCSavesScreen& load = OpenLoadGame();
+        load.PressMain();
+        FinishChange();
+        CHECK_EQ(RefusedWith(), std::string(words));
+        CHECK(load.Shown());
+        CHECK(Scenario() == nullptr);
+    };
+
+    // Its campaign's package not there.
+    onlyTheQuickSave();
+    Rewrite([](MCMissionSaveFile& file)
+            { SetPart(file, "launch", WithLine(*file.Text("launch"), "Package", "1 no-such-pack")); });
+    isRefused("This save needs no-such-pack.");
+    Refused().PressMain();
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    FinishChange();
+
+    // Not a save at all.
+    Put(QuickSaveFile(), std::string("not a save"));
+    REQUIRE(MCScreenFlow::Open(MCMenuScreens::Load()));
+    FinishChange();
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    FinishChange();
+
+    // Its battle damaged: found at the press (a byte of it changed), and once its mission is in (a value that isn't one).
+    for (const bool late : {false, true})
+    {
+        onlyTheQuickSave();
+
+        if (late)
+        {
+            Rewrite([](MCMissionSaveFile& file)
+                    { SetPart(file, "battle", WithLine(*file.Text("battle"), "Turn", "no number")); });
+        }
+        else
+        {
+            std::vector<uint8_t> bytes = BytesOf(QuickSaveFile());
+            // (The battle is most of the file.)
+            bytes[bytes.size() / 2] ^= 0xff;
+            Put(QuickSaveFile(), bytes);
+        }
+
+        MCSavesScreen& load = OpenLoadGame();
+        load.PressMain();
+        FinishChange();
+        CHECK_EQ(RefusedWith(), std::string("This battle can't be restored."));
+        MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+        MCScreenInput::SaveWindowShot(std::format("battle_gone_{}", late ? "late" : "at_the_press"));
+
+        if (!late)
+        {
+            CHECK(load.Shown());
+            CHECK_EQ(MCRemadeTest::Words(Refused(), "main"), std::string("Start mission"));
+            CHECK_EQ(MCRemadeTest::Words(Refused(), "other"), std::string("Cancel"));
+        }
+
+        Refused().PressMain();
+        FinishChange();
+
+        // The campaign as it was launched, at the mission's briefing.
+        CHECK(Scenario() == nullptr);
+        CHECK(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+        REQUIRE(GlobalLog() != nullptr);
+        CHECK_EQ(GlobalLog()->CurrentMission, 0);
+        CHECK_EQ(ResourcePoints, points);
+        CHECK_EQ(GlobalLog()->ForceMechList->Mechs.size(), NewCampaignMechs);
+        MCMenuScreens::LeaveCampaign();
+        FinishChange();
+    }
 }

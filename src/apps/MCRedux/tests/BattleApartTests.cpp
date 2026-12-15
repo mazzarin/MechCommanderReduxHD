@@ -203,7 +203,7 @@ namespace
 
     /// <summary>The battle's recorded run, part by part.</summary>
     constexpr MCTestGame::MCPartHashes RecordedBattle{0x18e5519e, 0x5c5d7121, 0xecdb6994, 0x3bcae056, 0xa2683975,
-                                                      0x6d5ec138, 0x214ff110, 0x8b480ea8, 0xc6c4fc52, 0x13e8cfcf};
+                                                      0xf4788038, 0x214ff110, 0x8b480ea8, 0xc6c4fc52, 0x13e8cfcf};
 
     /// <summary>The battle shown as <paramref name="showing"/> says is the recorded one, turn by turn.</summary>
     void BattleIsTheSame(const MCShowing& showing)

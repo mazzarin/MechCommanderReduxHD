@@ -1654,7 +1654,7 @@ TEST_CASE_ISOLATED("game: the saves' columns hold their longest words whole at e
                 holds("grow", OneLine);
             }
 
-            for (const std::string_view when : {"Before", "After", "Named"})
+            for (const std::string_view when : {"Before", "After", "During", "Named"})
             {
                 holds("c-when", when);
             }

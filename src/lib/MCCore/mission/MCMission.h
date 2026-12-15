@@ -187,9 +187,10 @@ public:
 
     /// <summary>
     /// Port-only: change "into the battle", the loading screen in: <paramref name="load"/> behind it, live, then it
-    /// fades out and, dark, <paramref name="enter"/> takes it down for the battlefield. At once where no change can run.
+    /// fades out and, dark, <paramref name="enter"/> takes it down for the battlefield; <paramref name="then"/>
+    /// once it has faded in. At once where no change can run.
     /// </summary>
-    static void IntoTheBattle(std::function<void()> load, std::function<void()> enter);
+    static void IntoTheBattle(std::function<void()> load, std::function<void()> enter, std::function<void()> then = {});
 
     /// <summary>Port-only: <see cref="StartScenario"/>'s last part: the scenario loaded plays (state Scenario) from the next frame.</summary>
     void EnterScenario();

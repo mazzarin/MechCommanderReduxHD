@@ -1452,7 +1452,7 @@ auto MCMission::EnterSaved(std::string_view battle, const std::expected<MCSaveKe
     if (!restored.has_value())
     {
         SDL_Log("The battle saved can't be restored: %s", restored.error().c_str());
-        UnloadMission();
+        LeaveMission();
     }
 
     return restored;
@@ -2169,20 +2169,27 @@ auto MCMission::StartIntoTheBattle(const std::string& scenarioName) -> void
     IntoTheBattle(load, enter);
 }
 
-auto MCMission::IntoTheBattle(std::function<void()> load, std::function<void()> enter) -> void
+auto MCMission::IntoTheBattle(std::function<void()> load, std::function<void()> enter, std::function<void()> then)
+    -> void
 {
     // The load runs as the change's job, live (it draws its own frames, the loading screen's bar).
     if (MCScreenChange::Start({.Name = std::string(IntoTheBattleChange),
                                .After = std::string(IntoTheMissionChange),
                                .Job = {{.Part = {}, .Run = load}},
                                .FadeOut = MCScreenChange::MCFadeOut::AfterJob,
-                               .Dark = {{.Part = "change.into play", .Run = enter}}}))
+                               .Dark = {{.Part = "change.into play", .Run = enter}},
+                               .Then = then}))
     {
         return;
     }
 
     load();
     enter();
+
+    if (then)
+    {
+        then();
+    }
 }
 
 auto MCMission::MatchStartedOrEnded() const -> bool

@@ -13,10 +13,14 @@ namespace
     constexpr int32_t MostUnpacked = 128 << 20;
     /// <summary>Between a part's first line, its name and checksum, and its bytes.</summary>
     constexpr char LineEnd = '\n';
+    /// <summary>The part that holds the header's checksum (Pack's and Read's own, never among Parts).</summary>
+    constexpr std::string_view HeaderPart = "header";
 
-    std::string SumOf(std::span<const uint8_t> bytes)
+    /// <summary>The checksum of part <paramref name="name"/>'s bytes, its name in it: one misnamed is damaged too.</summary>
+    std::string SumOf(std::string_view name, std::span<const uint8_t> bytes)
     {
-        return std::format("{:016x}", static_cast<uint64_t>(XXH3_64bits(bytes.data(), bytes.size())));
+        const XXH64_hash_t named = XXH3_64bits(name.data(), name.size());
+        return std::format("{:016x}", static_cast<uint64_t>(XXH3_64bits_withSeed(bytes.data(), bytes.size(), named)));
     }
 
     std::span<const uint8_t> BytesOf(std::string_view text)
@@ -56,7 +60,7 @@ auto MCMissionSaveFile::Pack() const -> std::expected<std::vector<uint8_t>, std:
     MCPacketFile file;
     file.Open("a mission save", MCFileMode::CreateInMemory);
     // The file's own checksum isn't used: one byte wrong anywhere would hide every part.
-    file.Reserve(static_cast<int32_t>(Parts.size()) + 1, false);
+    file.Reserve(static_cast<int32_t>(Parts.size()) + 2, false);
     const auto write = [&file](int32_t packet, std::span<const uint8_t> bytes)
     {
         std::vector<uint8_t> whole(bytes.begin(), bytes.end());
@@ -68,17 +72,28 @@ auto MCMissionSaveFile::Pack() const -> std::expected<std::vector<uint8_t>, std:
         return std::unexpected("its header wasn't written");
     }
 
+    const auto writePart = [&write](size_t packet, std::string_view name, std::span<const uint8_t> bytes)
+    {
+        const std::string line = std::format("{} {}{}", name, SumOf(name, bytes), LineEnd);
+        std::vector<uint8_t> whole(line.begin(), line.end());
+        whole.insert(whole.end(), bytes.begin(), bytes.end());
+        return write(static_cast<int32_t>(packet), whole);
+    };
+
     for (size_t i = 0; i < Parts.size(); i++)
     {
         const auto& [name, bytes] = Parts[i];
-        const std::string line = std::format("{} {}{}", name, SumOf(bytes), LineEnd);
-        std::vector<uint8_t> whole(line.begin(), line.end());
-        whole.insert(whole.end(), bytes.begin(), bytes.end());
 
-        if (!write(static_cast<int32_t>(i) + 1, whole))
+        if (!writePart(i + 1, name, bytes))
         {
             return std::unexpected(std::format("its part {} wasn't written", name));
         }
+    }
+
+    // The header is a FIT from its first byte, as LOAD GAME reads it: its checksum is a part of its own.
+    if (!writePart(Parts.size() + 1, HeaderPart, BytesOf(SumOf(HeaderPart, BytesOf(Header)))))
+    {
+        return std::unexpected("its header's checksum wasn't written");
     }
 
     std::vector<uint8_t> packed = file.CloseToImage();
@@ -89,6 +104,11 @@ auto MCMissionSaveFile::Pack() const -> std::expected<std::vector<uint8_t>, std:
     }
 
     return packed;
+}
+
+auto MCMissionSaveFile::HeaderWhole() const -> bool
+{
+    return !std::ranges::contains(Damaged, HeaderPart);
 }
 
 auto MCMissionSaveFile::Write(const std::filesystem::path& path) const -> bool
@@ -154,7 +174,7 @@ auto MCMissionSaveFile::Read(std::string_view name, std::vector<uint8_t> bytes)
         const std::span<const uint8_t> part = std::span(*whole).subspan(end + 1);
         const std::string_view partName = line.substr(0, space);
 
-        if (line.substr(space + 1) != SumOf(part))
+        if (line.substr(space + 1) != SumOf(partName, part))
         {
             read.Damaged.emplace_back(partName);
             continue;
@@ -163,5 +183,13 @@ auto MCMissionSaveFile::Read(std::string_view name, std::vector<uint8_t> bytes)
         read.Add(partName, part);
     }
 
+    const std::optional<std::string_view> sum = read.Text(HeaderPart);
+
+    if (sum != SumOf(HeaderPart, BytesOf(read.Header)) && !std::ranges::contains(read.Damaged, HeaderPart))
+    {
+        read.Damaged.emplace_back(HeaderPart);
+    }
+
+    std::erase_if(read.Parts, [](const auto& part) { return part.first == HeaderPart; });
     return read;
 }

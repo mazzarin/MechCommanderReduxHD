@@ -278,12 +278,12 @@ namespace
             }
         };
 
-        const auto enter = [save](const std::expected<MCSaveKeys, std::string>& keys)
+        const auto enter = [save, refused](const std::expected<MCSaveKeys, std::string>& keys)
         {
             if (const std::expected<void, MCMissionSave::MCRefused> entered = Enter(*save, keys); !entered.has_value())
             {
+                *refused = entered.error();
                 ShowAfterRefusal(entered.error().Refusal);
-                Tell(entered.error(), nullptr);
                 return;
             }
 
@@ -309,7 +309,15 @@ namespace
                  {
                      const auto keys = std::make_shared<std::expected<MCSaveKeys, std::string>>(std::unexpected(""));
                      MCMission::IntoTheBattle([save, keys] { *keys = Mission()->LoadSaved(*save->Battle); },
-                                              [enter, keys] { enter(*keys); });
+                                              [enter, keys] { enter(*keys); },
+                                              [refused]
+                                              {
+                                                  // Over the briefing, once it's up.
+                                                  if (refused->has_value())
+                                                  {
+                                                      Tell(**refused, nullptr);
+                                                  }
+                                              });
                  }
              }});
     }
@@ -408,10 +416,11 @@ auto MCMissionSave::Check(const MCMissionSaveFile& file) -> std::expected<MCChec
             std::format(NeedsPackageFormat, header->PackageTitle.empty() ? *launch->Package : header->PackageTitle));
     }
 
+    // A battle goes with the settings and the map its header names: with the header damaged, it isn't known whose.
+    const std::optional<std::string_view> battle = file.HeaderWhole() ? file.Text(BattlePart) : std::nullopt;
     return MCChecked{.Header = std::move(*header),
                      .Launch = std::move(*launch),
-                     .Battle =
-                         file.Text(BattlePart).transform([](std::string_view text) { return std::string(text); })};
+                     .Battle = battle.transform([](std::string_view text) { return std::string(text); })};
 }
 
 auto MCMissionSave::Refusal(const MCChecked& save) -> std::optional<MCRefused>
