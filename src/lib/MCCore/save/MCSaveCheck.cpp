@@ -41,6 +41,12 @@ namespace
                                    });
     }
 
+    /// <summary>Whether a sensor is an object's own.</summary>
+    bool IsOf(const std::shared_ptr<MCSensorSystem>& sensor, const MCGameObject& object)
+    {
+        return sensor->Owner.lock().get() == &object;
+    }
+
     void CheckPilot(MCSaveArchive& a, const MCMechWarrior& pilot)
     {
         const MCMoveOrders& orders = pilot.MoveOrders;
@@ -65,10 +71,17 @@ namespace
 
 auto MCSaveFields::Check(MCSaveArchive& a, MCBaseObject& object) -> void
 {
+    if (const auto* seen = dynamic_cast<const MCBigGameObject*>(&object); seen != nullptr)
+    {
+        const std::shared_ptr<MCPotentialContact> contact = seen->PotentialContact.lock();
+        a.Expect("PotentialContact", contact == nullptr || contact->Object.lock().get() == seen);
+    }
+
     if (object.ObjectClass == MCObjectClass::Artillery)
     {
         const auto& artillery = static_cast<const MCArtillery&>(object);
-        a.Expect("SensorSystem", !artillery.SensorActive || !artillery.SensorSystem.expired());
+        a.Expect("SensorSystem", artillery.SensorSystem.expired() ? !artillery.SensorActive
+                                                                  : IsOf(artillery.SensorSystem.lock(), artillery));
         return;
     }
 
@@ -81,6 +94,7 @@ auto MCSaveFields::Check(MCSaveArchive& a, MCBaseObject& object) -> void
     const std::shared_ptr<MCMechWarrior> pilot = unit.Pilot.lock();
     a.Expect("Pilot", pilot != nullptr && !pilot->Team.expired());
     a.Expect("Team", !unit.Team.expired());
+    a.Expect("SensorSystem", unit.SensorSystem.expired() || IsOf(unit.SensorSystem.lock(), unit));
     // (A gate opens for it by its side.)
     a.Expect("Alignment", unit.Alignment >= MCSaveLimits::NoSide && unit.Alignment <= MCRenegadesAlignment);
     // (One the map no longer has can be anywhere.)
@@ -252,7 +266,9 @@ auto MCSaveFields::Sever() -> void
         }
     }
 
-    for (const std::shared_ptr<MCSensorSystem>& sensor : SensorSystemManager()._Sensors)
+    MCSensorSystemManager& sensors = SensorSystemManager();
+
+    for (const std::shared_ptr<MCSensorSystem>& sensor : sensors._Sensors)
     {
         sensor->_Contacts.clear();
         sensor->Team.reset();
@@ -260,17 +276,11 @@ auto MCSaveFields::Sever() -> void
         sensor->TeamSensorSlot = NoSlot;
     }
 
+    // (Whoever had a sensor or a contact, rightly or not, has none once it is gone.)
+    sensors._Sensors.clear();
+    sensors._Free.clear();
     MCPotentialContactManager& contacts = PotentialContactManager();
     std::ranges::for_each(contacts._Lists, [](std::list<uint16_t>& list) { list.clear(); });
-
-    for (size_t id = 0; id < contacts._Pool.size(); id++)
-    {
-        MCPotentialContact& contact = *contacts._Pool[id];
-        contact.Id = static_cast<uint16_t>(id);
-        contact.ContactStatus.fill(MCContactStatus::None);
-        contact.TeamSlot.fill(NoSlot);
-        contact.SensorSlots.clear();
-        contact.ContactType = MCPotentialContactType{};
-        contact.ListEntry = contacts._Lists.front().insert(contacts._Lists.front().end(), contact.Id);
-    }
+    contacts._Pool.clear();
+    contacts._Free.clear();
 }

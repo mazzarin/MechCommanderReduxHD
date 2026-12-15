@@ -912,6 +912,13 @@ TEST_CASE_ISOLATED("mission save: another release's save loads what it can, and 
     const size_t unit = save.Saved.rfind("\n[", walks) + 2;
     const std::string mech = save.Saved.substr(unit, save.Saved.find(']', unit) + 1 - unit);
     refused(changed(mech, "Team=", with("-")), "Team");
+    // Another's contact: one thing on the sensors can't be two.
+    const std::string_view contact = "\nPotentialContact=";
+    const size_t own = save.Saved.find(contact, walks) + contact.size();
+    const size_t other = save.Saved.find(contact, own) + contact.size();
+    REQUIRE(own < other);
+    const std::string others = save.Saved.substr(other, save.Saved.find('\n', other) - other);
+    refused(changed(mech, "PotentialContact=", with(others)), "doesn't fit");
     refused(changed(mech, "Appearance.CurrentFrame=", with("30000 30000 30000 30000")), "CurrentFrame");
     refused(changed("page]", "Force.0.Lance=", with("-2")), "Lance");
 
